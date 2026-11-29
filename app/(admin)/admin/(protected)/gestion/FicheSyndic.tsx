@@ -2169,7 +2169,7 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
 /** ③ EN MODIFICATION — des champs ; « Modifier » devient « Valider » dès qu'un champ change. */
 /** 🔴 (Arno, 29/11/2026, 10h53, point 5) exporté : LE composant d’édition de contact, réutilisé tel quel par la fiche copropriété (« Créer un nouveau contact dans l’annuaire syndic »). */
 export function ContactEnModification({ e, origine, onChange, onAnnuler, onValider, onSupprimer, confirmation, onEcrire, adresses,
-  rattacheA, verifier, onVoir, immeuble }: {
+  rattacheA, rattacheTexte, verifier, onVoir, immeuble }: {
   /** LOT COPRO-CONTACTS-IMMEUBLE — un contact de l'IMMEUBLE (l'adresse de la copropriété) : catégorie en pilules,
    *  note, « Sera rattaché à : … » ; ni titre, ni « Immeubles suivis ». */
   immeuble?: string;
@@ -2181,6 +2181,9 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
   /** LOT SYNDIC-AJOUT-CONTACT-CATALOGUE-OUVERT — création DEPUIS UN BIEN : l'immeuble imposé, dit en lecture à la
    *  place des cases « Immeubles suivis ». Absent ⇒ les cases, comme avant. */
   rattacheA?: string;
+  /** 🔴 (Arno, 29/11/2026, 11h50, point 3) la PHRASE entière du rattachement d'un contact nouveau, fournie par l'appelant (la fiche copropriété :
+   *  « Sera rattaché à la copropriété … » / « … à cette copropriété ») ; elle prime sur `rattacheA`. */
+  rattacheTexte?: string;
   /** LOT SYNDIC-CONTACTS-ANTI-DOUBLON — la vérification (en quittant Prénom, Nom ou un E-mail, et au Valider). */
   verifier?: (c: ContactForm) => Promise<VerifDoublon>;
   /** « Voir dans le catalogue » : déplie la tuile du doublon dans le Catalogue. */
@@ -2384,6 +2387,8 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
           </div>
           <p className="fsy-suivis"><span className="fsy-discret">{e.nouveau ? 'Sera rattaché à :' : 'Rattaché à :'}</span> {immeuble}</p>
         </>
+      ) : rattacheTexte !== undefined && e.nouveau ? (
+        <p className="fsy-suivis" data-fsy-rattache>{rattacheTexte}</p>
       ) : rattacheA !== undefined && e.nouveau ? (
         <p className="fsy-suivis"><span className="fsy-discret">Sera rattaché à :</span> {rattacheA}</p>
       ) : (

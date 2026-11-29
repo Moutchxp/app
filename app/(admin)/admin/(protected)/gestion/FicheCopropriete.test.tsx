@@ -129,6 +129,26 @@ describe('la fiche', () => {
     expect($('[data-fcp-biens]').textContent).toBe('2 biens du portefeuille dans cette copropriété');
     expect(document.body.textContent).not.toContain('du portefeuille dans cet immeuble');
   });
+  it('🔴 (Arno, 29/11/2026, 11h50, point 3) nouveau contact du syndic : « Sera rattaché à la copropriété <Nom> » / « … à cette copropriété », et la phrase SUIT la saisie du nom (Identité)', async () => {
+    vi.useFakeTimers();
+    const avant = global.fetch;
+    global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => (String(u).includes('contactsSyndic=')
+      ? ({ json: async () => ({ etat: 'ok', syndic: { id: 2, nom: 'Cabinet A' }, contacts: [], total: 0 }) }) as unknown as Response
+      : (avant as typeof fetch)(u, init))) as unknown as typeof fetch;
+    try {
+      await ouvrir();
+      await act(async () => { ($('[data-csc-ouvrir]') as HTMLElement).click(); });
+      await act(async () => { vi.advanceTimersByTime(250); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      await act(async () => { ($('[data-csc-creer]') as HTMLElement).click(); });
+      const phrase = () => $('[data-csc-nouveau] [data-fsy-rattache]').textContent;
+      expect(phrase()).toBe('Sera rattaché à cette copropriété');
+      await saisir('[data-fcp-nom]', 'Résidence _TEST Marceau');
+      expect(phrase()).toBe('Sera rattaché à la copropriété Résidence _TEST Marceau');
+      await saisir('[data-fcp-nom]', '');
+      expect(phrase()).toBe('Sera rattaché à cette copropriété');
+      expect($('[data-csc-nouveau]').textContent).not.toContain('Résidence Les Tilleuls');
+    } finally { global.fetch = avant; vi.useRealTimers(); }
+  });
   it('🔴 (point 2) le MÊME composant que les contacts du syndic, pas de copie', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/FicheCopropriete.tsx`, 'utf8');

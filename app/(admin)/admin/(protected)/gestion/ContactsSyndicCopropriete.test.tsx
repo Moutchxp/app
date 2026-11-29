@@ -4,7 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
 import { libellesDe, TITRES_CONTACT } from '../../../../lib/gestion/syndics';
-import { ContactsSyndicCopropriete, creerEnAlerte, nouveauAuClic, nouveauDepuisRecherche } from './ContactsSyndicCopropriete';
+import { ContactsSyndicCopropriete, creerEnAlerte, nouveauAuClic, nouveauDepuisRecherche, phraseRattachement } from './ContactsSyndicCopropriete';
 
 /**
  * 🔴🔴 Arno (20/11/2026) — les contacts du syndic de cette copropriété : rattacher depuis l'annuaire COMPLET du syndic, détacher (jamais supprimer).
@@ -193,7 +193,9 @@ describe('les contacts du syndic de cette copropriété', () => {
     const boutons = [...f.querySelectorAll('button')].map((x) => x.textContent ?? '');
     expect(boutons.filter((t) => t.includes('Copier') || t.includes('Écrire'))).toEqual([]);
     expect(f.querySelector('.slm-case, [data-place-vide]')).toBeNull();
-    expect(f.textContent).toContain('Sera rattaché à : 12 rue _test');
+    // 🔴 (Arno, 29/11/2026, 11h50, point 3) plus l'adresse (« Sera rattaché à : 12 rue _test », faux) : la copropriété
+    expect(f.querySelector('[data-fsy-rattache]')!.textContent).toBe('Sera rattaché à cette copropriété');
+    expect(f.textContent).not.toContain('Sera rattaché à :');
   });
 
   it('🔴 (point 5) postes et libellés IDENTIQUES à la fenêtre syndic : Titre = les postes proposés + « Personnalisé… » (intitulé libre) ; libellés de téléphone et d’e-mail', async () => {
@@ -249,6 +251,11 @@ describe('les contacts du syndic de cette copropriété', () => {
     await cliquer(bouton('Annuler'));
     expect($('[data-csc-nouveau]')).toBeNull();
     expect(posts).toEqual([]);
+  });
+
+  it('🔴 (point 3, PUR) la phrase : le nom de la copropriété s’il est saisi, sinon « cette copropriété »', () => {
+    expect(phraseRattachement('Résidence _TEST Les Tilleuls ')).toBe('Sera rattaché à la copropriété Résidence _TEST Les Tilleuls');
+    expect(phraseRattachement('   ')).toBe('Sera rattaché à cette copropriété');
   });
 
   it('le pré-remplissage (PUR) : un e-mail, un numéro, sinon le nom', () => {

@@ -100,8 +100,17 @@ export function nouveauAuClic(q: string, alerte: boolean): EditionContact {
   return { cle: c.cle, brouillon: c, nouveau: true, depart: { ...c, coordonnees: c.coordonnees.map((k) => ({ ...k })) } };
 }
 
-export function ContactsSyndicCopropriete({ immeuble, adresse = immeuble, syndicNom, gestionnaires, onChange }: {
-  immeuble: string; /** l'adresse lisible de la copropriété (« Sera rattaché à : … ») */ adresse?: string;
+/**
+ * 🔴 (Arno, 29/11/2026, 11h50, point 3) « Sera rattaché à : 43 Avenue Marceau » était FAUX : le contact est rattaché à la COPROPRIÉTÉ (toutes ses
+ * adresses — `gestion_syndic_contact_copropriete.copropriete_id`). La phrase suit le nom saisi dans Identité, à chaque frappe. PUR.
+ */
+export function phraseRattachement(nomCopropriete: string): string {
+  const n = nomCopropriete.trim();
+  return n !== '' ? `Sera rattaché à la copropriété ${n}` : 'Sera rattaché à cette copropriété';
+}
+
+export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange }: {
+  immeuble: string; /** le « Nom de la copropriété » saisi dans Identité (vide : « cette copropriété ») */ copropriete?: string;
   syndicNom: string; gestionnaires: readonly GestionnaireSyndic[]; onChange: (g: GestionnaireSyndic[]) => void;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -218,7 +227,7 @@ export function ContactsSyndicCopropriete({ immeuble, adresse = immeuble, syndic
                     <style>{CSS_FICHE_SYNDIC}</style>
                     <p className="fcp-sous-titre fcp-sans-marge">Nouveau contact de {lu.syndic.nom} — créé dans son annuaire et rattaché à cette copropriété</p>
                     <EpureeContexte.Provider value>
-                      <ContactEnModification e={nouveau} origine={nouveau.depart ?? null} adresses={[]} rattacheA={adresse}
+                      <ContactEnModification e={nouveau} origine={nouveau.depart ?? null} adresses={[]} rattacheTexte={phraseRattachement(copropriete)}
                         onChange={(b) => setNouveau({ ...nouveau, brouillon: b })} onAnnuler={() => setNouveau(null)}
                         onValider={(p) => { void creer(p ? { ...nouveau.brouillon, ...p } : nouveau.brouillon); }} />
                     </EpureeContexte.Provider>
