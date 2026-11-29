@@ -39,7 +39,7 @@ describe('garde : chaque affichage repris passe par telephoneLisible', () => {
   const P = 'app/(admin)/admin/(protected)/';
   const FICHIERS = [
     `${P}gestion/ContactsTache.tsx`, `${P}gestion/TiersDuBien.tsx`, `${P}gestion/FenetreTache.tsx`, `${P}gestion/LocatairesConcernes.tsx`,
-    `${P}gestion/FicheCopropriete.tsx`, `${P}gestion/ContactsSyndicCopropriete.tsx`, `${P}gestion/SyndicConnuLocation.tsx`, `${P}gestion/CartesPersonnes.tsx`,
+    `${P}gestion/ContactsSyndicCopropriete.tsx`, `${P}gestion/SyndicConnuLocation.tsx`, `${P}gestion/CartesPersonnes.tsx`,
     `${P}gestion/FicheSyndic.tsx`, `${P}location/AccueilLocation.tsx`, `${P}location/ArchivageProprietaire.tsx`, `${P}location/ClientsEtBiens.tsx`,
     `${P}location/SortieLocataires.tsx`, `${P}location/FicheInterventionPreavis.tsx`, `${P}location/ModaleDossierLocation.tsx`, `${P}location/SaisieCartes.tsx`,
     `${P}location/EcransLocation.tsx`, `${P}location/CreationProprietaires.tsx`, `${P}location/RattachementProprietaires.tsx`, `${P}location/PanneauxApporteur.tsx`,
@@ -51,6 +51,12 @@ describe('garde : chaque affichage repris passe par telephoneLisible', () => {
   ];
   it.each(FICHIERS)('%s', (f) => {
     expect(readFileSync(f, 'utf8')).toMatch(/telephoneLisible\(/);
+  });
+  it('🔴 (Arno, 29/11/2026, 11h24, point 2) la fiche copropriété affiche ses numéros (habitants et gardiens, contacts du syndic) par ContactEnLignes, qui passe par telephoneLisible', () => {
+    const fiche = readFileSync(`${P}gestion/FicheCopropriete.tsx`, 'utf8');
+    expect(fiche).toContain('<ContactEnLignes g={{ id: c.id, civilite: c.civilite, prenom: c.prenom, nom: c.nom, coordonnees: c.coordonnees }}');
+    expect(fiche).not.toMatch(/k\.sorte === 'telephone' \? /);
+    expect(readFileSync(`${P}gestion/ContactsSyndicCopropriete.tsx`, 'utf8')).toContain('data-csc-tel>{telephoneLisible(k.valeur)}</span>');
   });
   it('l’écran ne garde plus l’ancien format « national » de libphonenumber, ni l’affichage par paires de la saisie du syndic', () => {
     expect(readFileSync(`${P}internautes/InternautesVue.tsx`, 'utf8')).not.toContain('lib/internaute/formatTelephone');
