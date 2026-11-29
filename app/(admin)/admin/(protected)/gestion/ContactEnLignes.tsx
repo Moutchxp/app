@@ -24,9 +24,17 @@ export interface ContactAffichable {
   coordonnees: ReadonlyArray<{ sorte: 'telephone' | 'email'; valeur: string; libelle?: string | null }>;
 }
 /** 🔴 (Arno, 29/11/2026, 11h50, point 0) le texte, la partie qui répond à la recherche surlignée (les règles de la recherche, rechercheContactSyndic). */
-export function Surligne({ texte, terme }: { texte: string; terme: string }) {
-  if (terme.trim() === '') return <>{texte}</>;
-  return <>{morceauxSurlignes(texte, terme).map((m, i) => (m.trouve ? <mark key={i} className="csc-trouve" data-csc-trouve>{m.texte}</mark> : <span key={i}>{m.texte}</span>))}</>;
+export function Surligne({ texte, terme, coupure = false }: { texte: string; terme: string;
+  /** 🔴 (décision d'Arno, 29/11/2026) une valeur n'est jamais coupée au milieu : un e-mail ne peut passer à la ligne qu'APRÈS « @ » (point de coupure naturel) */
+  coupure?: boolean }) {
+  const t = (x: string): React.ReactNode => (coupure ? avecCoupures(x) : x);
+  if (terme.trim() === '') return <>{t(texte)}</>;
+  return <>{morceauxSurlignes(texte, terme).map((m, i) => (m.trouve ? <mark key={i} className="csc-trouve" data-csc-trouve>{t(m.texte)}</mark> : <span key={i}>{t(m.texte)}</span>))}</>;
+}
+/** « a@b » → « a@ », un point de coupure (wbr), « b ». Le texte lu et copié est inchangé. */
+function avecCoupures(x: string): React.ReactNode {
+  const morceaux = x.split('@');
+  return morceaux.length === 1 ? x : morceaux.map((m, i) => (i < morceaux.length - 1 ? <span key={i}>{m}@<wbr /></span> : <span key={i}>{m}</span>));
 }
 
 /** 🔴 (Arno, 29/11/2026, 13h46, point 3) les libellés des lignes de coordonnées */
@@ -65,7 +73,7 @@ export function CoordonneesEnLignes({ coordonnees, surligne = '', emailsEnRouge 
         const rouge = emailsEnRouge.includes(cleEmailDoublon(k.valeur));
         return (
           <span key={`m${i}`} {...attributs(k)}><span className="csc-libelle">{LIBELLE_EMAIL}</span>
-            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}>{habiller(k, <Surligne texte={k.valeur} terme={surligne} />)}</span>{etiquette(k.libelle)}{gestes(k)}</span>);
+            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}>{habiller(k, <Surligne texte={k.valeur} terme={surligne} coupure />)}</span>{etiquette(k.libelle)}{gestes(k)}</span>);
       })}
     </>
   );
@@ -118,14 +126,17 @@ export const CSS_CONTACT_EN_LIGNES = `
 /* (Arno, 29/11/2026, 16h49, point 1) le libelle de la coordonnee, a droite de sa ligne, discret */
 .csc-etiquette{grid-column:3;justify-self:end;text-align:right;color:var(--color-svv-muted);font-size:.85em;white-space:nowrap;padding-left:.6em}
 /* ecran etroit : le numero d un seul tenant, le libelle de droite passe sur deux lignes s il le faut */
-@media (max-width: 600px){.csc-valeur[data-csc-tel]{white-space:nowrap}.csc-etiquette{white-space:normal;max-width:6.5em}}
+/* (decision d Arno, 29/11/2026) ecran etroit : le libelle de la coordonnee passe SOUS la valeur (petit, discret, aligne a gauche sous elle) ; le numero
+   d un seul tenant. A l ordinateur, rien ne change (libelle a droite). */
+@media (max-width: 600px){.csc-valeur[data-csc-tel]{white-space:nowrap}.csc-etiquette{grid-column:2;justify-self:start;text-align:left;padding-left:0;white-space:normal;font-size:.78em;line-height:1.2}}
 /* (Arno, 29/11/2026, 17h16, point 3) avec des gestes : libelle | valeur | libelle de la coordonnee (colonne FIXE) | gestes (colonne FIXE) — alignes en colonnes */
 .csc-coord--actions{grid-template-columns:5.6em minmax(0,1fr) 8.5em auto}
 .csc-actions{grid-column:4;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-left:.6em}
 /* ecran etroit : les gestes sous la ligne, au bord DROIT comme avant (les colonnes de Copier restent alignees : la place vide sur un telephone) */
 @media (max-width: 600px){.csc-coord--actions{grid-template-columns:5.6em minmax(0,1fr) auto}.csc-coord--actions .csc-actions{grid-column:1 / -1;justify-content:flex-end;padding:2px 0 4px}}
 .csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}
-.csc-valeur{min-width:0;overflow-wrap:anywhere}
+/* (decision d Arno, 29/11/2026) une valeur n est JAMAIS coupee au milieu : retour a la ligne aux seuls points de coupure naturels (espaces, apres « @ ») */
+.csc-valeur{min-width:0;overflow-wrap:normal;word-break:normal}
 ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
 ul.csc-grille > li{grid-column:1 / -1;display:grid;grid-template-columns:subgrid}
 /* (Arno, 29/11/2026, 13h46, point 2) interligne RESSERRE dans un contact (nom, telephones, e-mails) ; un espace plus GRAND entre deux contacts */
