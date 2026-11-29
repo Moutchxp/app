@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChampClassement, CSS_CHAMP_CLASSEMENT } from './ChampClassement';
@@ -569,9 +570,12 @@ describe('garanties d’écran (statiques)', () => {
     expect(CSS_CHAMP_CLASSEMENT).toContain(`animation-delay:0ms, ${ANIM_ETENDRE_MS}ms`);
     expect(CSS_CHAMP_CLASSEMENT).toContain(`ccl-effacer ${ANIM_EFFACER_MS}ms ease-out forwards`);
     expect(CSS_CHAMP_CLASSEMENT).toContain(ANIM_COURBE_ELASTIQUE);
-    // Le rebond demande : 1 -> 1.04 -> 0.986 -> 1.
-    expect(CSS_CHAMP_CLASSEMENT).toContain('scale(1.04)');
-    expect(CSS_CHAMP_CLASSEMENT).toContain('scale(.986)');
+    // Le rebond demande : 1 -> 1.04 -> 0.986 -> 1. (Arno, 29/11/2026) ses images-clés vivent dans app/globals.css, partagées sans copie avec le bouton
+    // « Créer un nouveau contact dans l'annuaire syndic » ; la feuille du composant s'en sert toujours.
+    expect(CSS_CHAMP_CLASSEMENT).toContain(`ccl-rebond ${ANIM_REBOND_MS}ms ease-out`);
+    const globals = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8').replace(/\s+/g, ' ');
+    expect(globals).toContain('@keyframes ccl-rebond{ 0%{transform:scale(1)} 40%{transform:scale(1.04)} 70%{transform:scale(.986)} 100%{transform:scale(1)} }');
+    expect(CSS_CHAMP_CLASSEMENT).not.toContain('@keyframes ccl-rebond');
     // Et aucune durée ecrite a la main : le total vient de la somme des deux.
     expect(ANIM_ETENDRE_MS + ANIM_REBOND_MS).toBe(ANIM_TOTAL_MS);
   });

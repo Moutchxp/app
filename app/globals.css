@@ -638,3 +638,15 @@ body {
   html:has(.svv-adm-root [aria-modal="true"]) .svv-adm-shell { visibility: hidden; }
   html:has(.svv-adm-root [aria-modal="true"]) .svv-adm-root [aria-modal="true"] { visibility: visible; }
 }
+
+/* 🔴 (Arno, 29/11/2026, 10h53, point 4) ANIMATIONS DE BOUTONS PARTAGÉES — déplacées ici, une seule définition, pour être réutilisées sans copie :
+   · ccl-rebond : le rebond léger des cases « Interne / Externe » (ChampClassement) ;
+   · pvv-pulsation : la pulsation douce des boutons micro rouges du compte rendu (CompteRenduSaisie).
+   Le bouton « Créer un nouveau contact dans l'annuaire syndic » de la fiche copropriété les enchaîne (rebond, puis pulsation continue). */
+@keyframes ccl-rebond{
+  0%{transform:scale(1)}
+  40%{transform:scale(1.04)}
+  70%{transform:scale(.986)}
+  100%{transform:scale(1)}
+}
+@keyframes pvv-pulsation{0%{box-shadow:0 0 0 0 color-mix(in srgb, var(--color-svv-red) 55%, transparent)}70%{box-shadow:0 0 0 14px color-mix(in srgb, var(--color-svv-red) 0%, transparent)}100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--color-svv-red) 0%, transparent)}}

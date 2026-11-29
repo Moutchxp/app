@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ContactsSyndicCopropriete, nouveauDepuisRecherche } from './ContactsSyndicCopropriete';
+import { ContactsSyndicCopropriete, creerEnAlerte, nouveauAuClic, nouveauDepuisRecherche } from './ContactsSyndicCopropriete';
 
 /**
  * 🔴🔴 Arno (20/11/2026) — les contacts du syndic de cette copropriété : rattacher depuis l'annuaire COMPLET du syndic, détacher (jamais supprimer).
@@ -17,9 +17,12 @@ let container: HTMLDivElement;
 let root: Root;
 let posts: Record<string, unknown>[];
 let gets: string[];
+/** la réponse de la recherche selon le texte cherché (par défaut : les deux contacts) */
+let reponse: (q: string) => unknown;
 const onChange = vi.fn();
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); posts = []; gets = []; onChange.mockClear();
+  reponse = () => ({ etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }, { ...PAUL, rattache: false }], total: 2 });
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const corps = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -27,7 +30,7 @@ beforeEach(() => {
       return ok({ etat: 'ok', gestionnaires: corps.action === 'detacher-contact-syndic' ? [] : [CLAIRE, PAUL] });
     }
     gets.push(String(u));
-    return ok({ etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }, { ...PAUL, rattache: false }], total: 2 });
+    return ok(reponse(new URL(String(u), 'http://x').searchParams.get('q') ?? ''));
   }) as unknown as typeof fetch;
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); });
@@ -132,6 +135,70 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect(posts).toEqual([{ action: 'creer-contact-syndic', immeuble: '12 rue _test',
       contact: { civilite: null, prenom: 'Zoé', nom: '_Test Nouvelle', titre: '', telephone: '', email: 'zoe@fictif.test' } }]);
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it('🔴 (Arno, 29/11/2026, 10h53, point 4) « Créer un nouveau contact dans l’annuaire syndic » : un BOUTON pleine largeur, blanc ; ROUGE quand la recherche ne trouve rien, éteint dès qu’un résultat réapparaît ou que le champ est vidé', async () => {
+    vi.useFakeTimers();
+    reponse = (q) => (q === '' || q === 'claire'
+      ? { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }], total: 1 }
+      : { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [], total: 0 });
+    rendre();
+    await cliquer($('[data-csc-ouvrir]'));
+    await attendre();
+    const bouton = () => $('[data-csc-creer]');
+    expect(bouton().textContent).toBe('Créer un nouveau contact dans l’annuaire syndic');
+    expect(bouton().tagName).toBe('BUTTON');
+    expect(bouton().className).toBe('svv-btn svv-btn-outline gst-btn csc-creer');
+    expect(bouton().hasAttribute('data-csc-creer-alerte')).toBe(false);
+    const taper = async (v: string) => { const champ = $('[data-csc-q]') as HTMLInputElement; await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, v); champ.dispatchEvent(new Event('input', { bubbles: true })); }); await attendre(); };
+    await taper('_test inconnu');
+    expect(bouton().className).toContain('csc-creer--alerte');
+    expect(bouton().hasAttribute('data-csc-creer-alerte')).toBe(true);
+    await taper('claire'); // un résultat réapparaît
+    expect(bouton().className).not.toContain('csc-creer--alerte');
+    await taper('_test inconnu');
+    expect(bouton().className).toContain('csc-creer--alerte');
+    await taper(''); // le champ vidé
+    expect(bouton().className).not.toContain('csc-creer--alerte');
+  });
+
+  it('🔴 (point 4) le CSS : blanc par défaut ; rouge avec le rebond puis la pulsation douce — les animations de nos autres boutons, prises dans globals.css (aucune copie)', async () => {
+    const src = (await import('node:fs')).readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/ContactsSyndicCopropriete.tsx`, 'utf8').replace(/\s+/g, ' ');
+    expect(src).toContain('.csc-creer{display:flex;align-items:center;justify-content:center;width:100%;');
+    expect(src).toContain('background:var(--color-svv-surface)');
+    expect(src).toContain('animation:ccl-rebond 260ms ease-out, pvv-pulsation 1.1s ease-in-out 260ms infinite');
+    expect(src).not.toContain('@keyframes');
+    const globals = (await import('node:fs')).readFileSync(`${process.cwd()}/app/globals.css`, 'utf8');
+    expect(globals.match(/@keyframes ccl-rebond\{/g)).toHaveLength(1);
+    expect(globals.match(/@keyframes pvv-pulsation\{/g)).toHaveLength(1);
+  });
+
+  it('🔴 (point 4) au clic : ROUGE → le texte recherché dans « Nom » ; BLANC → le formulaire vide', async () => {
+    vi.useFakeTimers();
+    reponse = (q) => (q === '' ? { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }], total: 1 }
+      : { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [], total: 0 });
+    rendre();
+    await cliquer($('[data-csc-ouvrir]'));
+    await attendre();
+    await cliquer($('[data-csc-creer]'));
+    expect(($('[data-csc-n-nom]') as HTMLInputElement).value).toBe('');
+    await cliquer($('[data-csc-n-annuler]'));
+    const champ = $('[data-csc-q]') as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, ' Durand-_test '); champ.dispatchEvent(new Event('input', { bubbles: true })); });
+    await attendre();
+    await cliquer($('[data-csc-creer]'));
+    expect(($('[data-csc-n-nom]') as HTMLInputElement).value).toBe('Durand-_test');
+  });
+
+  it('(point 4, PUR) rouge seulement avec un texte et zéro résultat ; Nom repris seulement si rouge', () => {
+    const vide = { etat: 'ok' as const, syndic: { id: 1, nom: 'S' }, contacts: [], total: 0 };
+    expect(creerEnAlerte('x', vide)).toBe(true);
+    expect(creerEnAlerte('  ', vide)).toBe(false);
+    expect(creerEnAlerte('x', { ...vide, total: 1 })).toBe(false);
+    expect(creerEnAlerte('x', null)).toBe(false);
+    expect(creerEnAlerte('x', { etat: 'sans_syndic' })).toBe(false);
+    expect(nouveauAuClic(' Zoé ', true).nom).toBe('Zoé');
+    expect(nouveauAuClic('Zoé', false).nom).toBe('');
   });
 
   it('le pré-remplissage (PUR) : un e-mail, un numéro, sinon le nom', () => {

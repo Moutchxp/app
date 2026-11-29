@@ -52,6 +52,18 @@ export function nouveauDepuisRecherche(q: string): Nouveau {
 }
 type Lu = { etat: 'ok'; syndic: { id: number; nom: string }; contacts: Trouve[]; total: number } | { etat: 'sans_syndic' };
 
+/**
+ * 🔴 (Arno, 29/11/2026, 10h53, point 4) le bouton « Créer un nouveau contact dans l'annuaire syndic » passe au ROUGE (rebond, puis pulsation douce) quand
+ * la recherche saisie ne donne AUCUN résultat ; il s'éteint dès qu'un résultat réapparaît ou que le champ est vidé. PUR.
+ */
+export function creerEnAlerte(q: string, lu: Lu | null): boolean {
+  return q.trim() !== '' && lu !== null && lu.etat === 'ok' && lu.total === 0;
+}
+/** Le formulaire de création au clic : vide ; s'il était rouge, le texte recherché repris dans « Nom ». PUR. */
+export function nouveauAuClic(q: string, alerte: boolean): Nouveau {
+  return { civilite: '', prenom: '', nom: alerte ? q.trim() : '', titre: '', telephone: '', email: '' };
+}
+
 export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, onChange }: {
   immeuble: string; syndicNom: string; gestionnaires: readonly GestionnaireSyndic[]; onChange: (g: GestionnaireSyndic[]) => void;
 }) {
@@ -103,6 +115,7 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
     if (nouveau === null || envoi) return;
     if (await poster({ action: 'creer-contact-syndic', contact: { ...nouveau, civilite: nouveau.civilite === '' ? null : nouveau.civilite } })) { setNouveau(null); setQ(''); }
   };
+  const alerte = creerEnAlerte(q, lu);
   const basculer = (id: number): void => setChoisis((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
 
   return (
@@ -149,9 +162,12 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
                 <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini" onClick={() => { void rattacher(); }} disabled={choisis.length === 0 || envoi}
                   data-csc-rattacher>{envoi ? 'Rattachement…' : `Rattacher à cette copropriété${choisis.length > 0 ? ` (${choisis.length})` : ''}`}</button>
                 {/* 🔴 (Arno, 20/11/2026, point 2) le contact n'existe pas : le créer dans l'annuaire du syndic (création seulement depuis les résultats) */}
+                {/* 🔴 (Arno, 29/11/2026, point 4) CE QU'IL Y AVAIT : un lien « Créer ce contact dans l'annuaire de … ». Un BOUTON pleine largeur, blanc ;
+                    rouge (rebond puis pulsation) quand la recherche ne trouve rien ; rouge, il reprend le texte cherché dans « Nom ». */}
                 {nouveau === null ? (
-                  <button type="button" className="fcp-lien csc-creer" onClick={() => { setMotif(null); setNouveau(nouveauDepuisRecherche(q)); }} disabled={envoi} data-csc-creer>
-                    Créer ce contact dans l’annuaire de {lu.syndic.nom}</button>
+                  <button type="button" className={`svv-btn svv-btn-outline gst-btn csc-creer${alerte ? ' csc-creer--alerte' : ''}`}
+                    onClick={() => { setMotif(null); setNouveau(nouveauAuClic(q, alerte)); }} disabled={envoi} data-csc-creer {...(alerte ? { 'data-csc-creer-alerte': '' } : {})}>
+                    Créer un nouveau contact dans l’annuaire syndic</button>
                 ) : (
                   <form className="csc-nouveau" onSubmit={(e) => { e.preventDefault(); void creer(); }} data-csc-nouveau>
                     <p className="fcp-sous-titre fcp-sans-marge">Nouveau contact de {lu.syndic.nom} — créé dans son annuaire et rattaché à cette copropriété</p>
@@ -194,7 +210,12 @@ const CSS_CSC = `
 .csc-choix .csc-l1{min-height:44px}
 .csc-choix--deja{cursor:default;color:var(--color-svv-muted)}
 .csc-deja{color:var(--color-svv-green-ink);font-weight:700}
-.csc-creer{display:block;min-height:44px;margin-top:6px;text-align:left}
+/* (Arno, 29/11/2026, point 4) bouton pleine largeur, fond blanc ; ROUGE quand la recherche ne trouve rien : le rebond leger (ccl-rebond), puis la
+   pulsation douce continue (pvv-pulsation) — les animations de nos autres boutons, definies une seule fois dans app/globals.css */
+.csc-creer{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:8px;background:var(--color-svv-surface);color:var(--color-svv-ink);text-align:center}
+.csc-creer--alerte,.csc-creer--alerte:hover{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-blanc);
+  animation:ccl-rebond 260ms ease-out, pvv-pulsation 1.1s ease-in-out 260ms infinite}
+@media (prefers-reduced-motion: reduce){.csc-creer--alerte{animation:none}}
 .csc-nouveau select{min-height:44px;padding:0 10px;border:1px solid var(--color-svv-line-strong);border-radius:10px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit}
 .csc-nouveau{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-surface)}
 `;

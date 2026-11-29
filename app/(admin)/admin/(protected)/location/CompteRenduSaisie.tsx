@@ -1277,7 +1277,7 @@ export const CSS_COMPTE_RENDU_SAISIE = `
 .pvv-maintien.svv-btn,.pvv-maintien--actif{transition:none}
 .pvv-maintien.svv-btn{background:var(--color-svv-ink);color:var(--color-svv-surface);border:0}
 .pvv-maintien--actif,.pvv-maintien--actif.svv-btn,.pvv-boite-cr .pvv-maintien.pvv-maintien--actif,.pvv-boite-cr .pvv-maintien.pvv-maintien--actif:hover,.pvv-boite-cr .pvv-maintien.pvv-maintien--actif:active{background:var(--color-svv-red) !important;border-color:var(--color-svv-red) !important;color:var(--color-svv-blanc) !important;animation:pvv-pulsation 1.1s ease-in-out infinite}
-@keyframes pvv-pulsation{0%{box-shadow:0 0 0 0 color-mix(in srgb, var(--color-svv-red) 55%, transparent)}70%{box-shadow:0 0 0 14px color-mix(in srgb, var(--color-svv-red) 0%, transparent)}100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--color-svv-red) 0%, transparent)}}
+/* les images-cles pvv-pulsation vivent dans app/globals.css (partage avec la fiche copropriete, Arno 29/11/2026 : une seule definition) */
 @media (prefers-reduced-motion: reduce){.pvv-maintien--actif,.pvv-maintien--actif.svv-btn{animation:none}}
 .pvv-point{display:inline-block;width:10px;height:10px;border-radius:999px;background:var(--color-svv-surface)}
 .pvv-chrono{font-variant-numeric:tabular-nums}

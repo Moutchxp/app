@@ -447,13 +447,8 @@ export const CSS_CHAMP_CLASSEMENT = `
   from{transform:scaleX(.5);background:var(--color-svv-red);color:#fff;border-color:var(--color-svv-red)}
   to{transform:scaleX(1)}
 }
-/* LE REBOND : simple, sur l'echelle, et il commence quand l'extension finit. */
-@keyframes ccl-rebond{
-  0%{transform:scale(1)}
-  40%{transform:scale(1.04)}
-  70%{transform:scale(.986)}
-  100%{transform:scale(1)}
-}
+/* LE REBOND : simple, sur l'echelle, et il commence quand l'extension finit. Ses images-cles (ccl-rebond) vivent dans app/globals.css (partage avec le bouton
+   « Creer un nouveau contact dans l'annuaire syndic » de la fiche copropriete, Arno 29/11/2026 : une seule definition). */
 @keyframes ccl-effacer{ from{opacity:1} to{opacity:0} }
 
 .ccl-case--elastique{animation-duration:${ANIM_ETENDRE_MS}ms, ${ANIM_REBOND_MS}ms;
