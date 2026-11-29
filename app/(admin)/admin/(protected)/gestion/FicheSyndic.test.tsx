@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { FicheSyndic } from './FicheSyndic';
+import { etatBoutonNote, FicheSyndic } from './FicheSyndic';
 import { BoutonSyndic } from './BoutonSyndic';
 
 /**
@@ -4296,5 +4296,57 @@ describe('🔴🔴 Arno (28/11/2026, 15h03) — la fenêtre « épurée » (ouve
     const n = document.querySelectorAll('[data-coord-cabinet]').length;
     await cliquer(document.querySelectorAll('[data-coord-cabinet]')[0].querySelector('button.fsy-mini') as Element);
     expect(document.querySelectorAll('[data-coord-cabinet]')).toHaveLength(n - 1);
+  });
+});
+
+describe('🔴🔴 Arno (29/11/2026, 11h24, point 3) — « + note » ne disparaît plus : « + note » / « − note » / désactivé « note remplie »', () => {
+  const rendre = async (epuree: boolean, note: string | null = null) => {
+    servirFiche({ ...FICHE, note });
+    await act(async () => { root.render(createElement(FicheSyndic, { syndicId: 11, onFerme: vi.fn(), onEcrire: vi.fn(), epuree })); });
+    await calmer();
+  };
+  const zone = () => document.querySelector('.fsy-corps textarea') as HTMLTextAreaElement | null;
+  const boutonsNote = () => [...document.querySelectorAll('[data-ajouter-note], [data-fermer-note]')] as HTMLButtonElement[];
+  const ecrire = async (v: string) => {
+    const z = zone() as HTMLTextAreaElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(z, v); z.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+
+  it('la règle (PUR) : fermée → ouvrir ; ouverte et vide (ou des espaces) → fermer ; remplie → « note remplie »', () => {
+    expect(etatBoutonNote(false, '')).toBe('ouvrir');
+    expect(etatBoutonNote(true, '')).toBe('fermer');
+    expect(etatBoutonNote(true, '   ')).toBe('fermer');
+    expect(etatBoutonNote(true, 'Gardien le matin')).toBe('remplie');
+    expect(etatBoutonNote(false, 'Gardien le matin')).toBe('remplie');
+  });
+
+  for (const epuree of [true, false]) {
+    it(`${epuree ? 'fenêtre épurée (Location)' : 'fenêtre de la Gestion'} : « + note » ouvre et devient « − note » ; vide, « − note » referme ; remplie, le bouton reste là, désactivé, « note remplie »`, async () => {
+      await rendre(epuree);
+      expect(zone()).toBeNull();
+      expect(boutonsNote().map((b) => [b.textContent, b.disabled])).toEqual([['+ note', false]]);
+      await cliquer(boutonsNote()[0]);
+      expect(zone()).not.toBeNull();
+      expect(boutonsNote().map((b) => [b.textContent, b.disabled])).toEqual([['− note', false]]);
+      await ecrire('   ');
+      expect(boutonsNote().map((b) => [b.textContent, b.disabled])).toEqual([['− note', false]]);
+      await cliquer(boutonsNote()[0]);
+      expect(zone()).toBeNull();
+      expect(boutonsNote().map((b) => b.textContent)).toEqual(['+ note']);
+      await cliquer(boutonsNote()[0]);
+      await ecrire('_test note');
+      expect(boutonsNote().map((b) => [b.textContent, b.disabled])).toEqual([['− note', true]]);
+      expect(document.querySelector('[data-note-remplie]')!.parentElement!.textContent).toBe('− notenote remplie');
+      await ecrire('');
+      expect(boutonsNote().map((b) => [b.textContent, b.disabled])).toEqual([['− note', false]]);
+      if (epuree) expect(boutonsNote()[0].closest('[data-coordonnees-cabinet] .fsy-ligne-ajouts')).not.toBeNull();
+    });
+  }
+
+  it('à l’ouverture de la fenêtre, une note déjà remplie s’affiche ouverte, avec son contenu, et le bouton désactivé « note remplie »', async () => {
+    await rendre(true, 'Gardien le matin');
+    expect(zone()!.value).toBe('Gardien le matin');
+    expect(boutonsNote().map((b) => [b.textContent, b.disabled])).toEqual([['− note', true]]);
+    expect(document.querySelector('[data-note-remplie]')).not.toBeNull();
   });
 });

@@ -820,6 +820,29 @@ function ActionEcrire({ email, onEcrire }: { email: string; onEcrire?: (email: s
  * « × » pour la retirer, « + téléphone » / « + e-mail » pour en ajouter. Les mêmes actions qu'avant au bout de chaque ligne (« Copier », la case,
  * « Écrire depuis gestion@ »). Le premier téléphone et le premier e-mail gardent les noms d'avant (« Téléphone standard », « E-mail contact »).
  */
+/**
+ * ══ 🔴🔴 (Arno, 29/11/2026, 11h24, point 3) LE BOUTON DE LA NOTE NE DISPARAÎT PLUS ═══════════════════════════════════════════════════════════════════════
+ * « Note vide → fermée par défaut, “+ note” l'ouvre et devient “− note” ; si la note est vide (ou seulement des espaces), “− note” la referme ; si elle
+ * contient du texte, elle reste ouverte et le bouton n'offre pas de la fermer (désactivé, avec la mention “note remplie”). À l'ouverture de la fenêtre,
+ * une note déjà remplie s'affiche ouverte. » CE QU'IL Y AVAIT : « + note » disparaissait dès que la note était ouverte. PUR.
+ */
+export function etatBoutonNote(ouverte: boolean, texte: string): 'ouvrir' | 'fermer' | 'remplie' {
+  if (texte.trim() !== '') return 'remplie';
+  return ouverte ? 'fermer' : 'ouvrir';
+}
+export function BoutonNote({ ouverte, texte, onOuvrir, onFermer }: { ouverte: boolean; texte: string; onOuvrir: () => void; onFermer: () => void }) {
+  const etat = etatBoutonNote(ouverte, texte);
+  if (etat === 'ouvrir') return <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn fsy-ajout" onClick={onOuvrir} aria-expanded={false} data-ajouter-note>+ note</button>;
+  if (etat === 'fermer') return <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn fsy-ajout" onClick={onFermer} aria-expanded data-fermer-note>− note</button>;
+  return (
+    <span className="fsy-note-remplie">
+      <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn fsy-ajout" disabled aria-expanded title="La note contient du texte : elle reste ouverte"
+        data-fermer-note data-note-remplie>− note</button>
+      <span className="fsy-discret">note remplie</span>
+    </span>
+  );
+}
+
 function CoordonneesCabinetEdit({ form, setForm, onEcrire, ajoutNote = null }: { form: SyndicForm; setForm: (f: SyndicForm) => void; onEcrire?: (email: string) => void;
   /** (Arno, 28/11/2026, 15h03) fenêtre épurée : « + note » sur la même ligne que « + téléphone » et « + e-mail », de même taille */
   ajoutNote?: React.ReactNode }) {
@@ -1017,7 +1040,12 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
   // 🔴 (Arno, 28/11/2026, 15h03) fenêtre épurée : « + note » rejoint « + téléphone » et « + e-mail » (même ligne, même taille) ; même geste
   const epuree = useContext(EpureeContexte);
   const noteDansLesAjouts = epuree && form.cabinet !== undefined;
-  const boutonNote = <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn fsy-ajout" onClick={() => setNoteOuverte(true)} data-ajouter-note>+ note</button>;
+  // 🔴 (Arno, 29/11/2026, 11h24, point 3) la note éditée ici (celle du bien depuis un bien, sinon celle du cabinet) : ouverte si on l'a ouverte ou si
+  // elle contient du texte ; « − note » la referme (vide), le bouton reste toujours là
+  const texteNote = form.lotNote !== null ? form.noteBien : form.note;
+  const noteAffichee = noteOuverte || texteNote.trim() !== '';
+  const boutonNote = <BoutonNote ouverte={noteAffichee} texte={texteNote} onOuvrir={() => setNoteOuverte(true)}
+    onFermer={() => { setNoteOuverte(false); setForm(form.lotNote !== null ? { ...form, noteBien: '' } : { ...form, note: '' }); }} />;
   /** LOT SYNDIC-MODALE-DEUX-BLOCS — depuis un bien dont l'immeuble est une copropriété de la fiche ? Et laquelle. */
   const adresseDuBien = cleDepart !== null ? (adresses.find((x) => x.cle === cleDepart)?.adresse ?? null) : null;
   /*
@@ -1089,7 +1117,7 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
       <ChampsCpVille form={form} setForm={setForm} manques={manques} libre={adresseLibre} />
 
       {form.cabinet !== undefined ? <CoordonneesCabinetEdit form={form} setForm={setForm} onEcrire={onEcrire}
-        ajoutNote={epuree && !noteOuverte && (form.lotNote !== null ? form.noteBien : form.note).trim() === '' ? boutonNote : null} /> : <>
+        ajoutNote={epuree ? boutonNote : null} /> : <>
       <div className="fsy-champ fsy-champ--groupe">
         <span>Téléphone standard</span>
         {form.telephones.map((t, i) => (
@@ -1133,25 +1161,23 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
           <p className="fsy-note-cabinet">{form.note}</p>
         </div>
       )}
-      {form.lotNote !== null ? (noteOuverte || form.noteBien.trim() !== '' ? (
+      {/* 🔴 (Arno, 29/11/2026, 11h24, point 3) le bouton reste : à sa place d'avant (ou dans la ligne des ajouts de la fenêtre épurée), SOUS la note ouverte */}
+      {form.lotNote !== null ? (noteAffichee ? (
         <label className="fsy-champ">
           <span>Note pour ce bien</span>
           <textarea rows={2} value={form.noteBien} autoFocus={noteOuverte && form.noteBien === ''}
             onChange={(e) => { setNoteOuverte(true); setForm({ ...form, noteBien: e.target.value }); }} />
         </label>
-      ) : (
-        noteDansLesAjouts ? null : boutonNote
-      )) : noteOuverte || form.note.trim() !== '' ? (
+      ) : null) : noteAffichee ? (
         <label className="fsy-champ">
           <span>Note</span>
           <textarea rows={2} value={form.note} autoFocus={noteOuverte && form.note === ''}
             /* ⚠️ Une note qu'on EFFACE reste à l'écran le temps de la saisie (sinon le champ disparaîtrait sous le
-               curseur) ; elle ne se masque qu'à la réouverture de la fiche. */
+               curseur) ; vide, « − note » la referme. */
             onChange={(e) => { setNoteOuverte(true); setForm({ ...form, note: e.target.value }); }} />
         </label>
-      ) : (
-        noteDansLesAjouts ? null : boutonNote
-      )}
+      ) : null}
+      {noteDansLesAjouts ? null : <div className="fsy-ligne-ajouts fsy-ligne-note">{boutonNote}</div>}
 
       {/* 🔴 LOT SYNDIC-MODALE-DEUX-BLOCS — « Contacts de cet immeuble » (depuis un bien) ou « Contacts du cabinet » (au
           lieu de « AUTRES CONTACTS ») ; mêmes tuiles, mêmes trois états. Un contact ajouté dans le bloc 2 apparaît ICI. */}
@@ -2183,6 +2209,7 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
   const touches = useRef(new Set<'prenom' | 'nom'>());
   const [refus, setRefus] = useState<string | null>(null);
   const [abandon, setAbandon] = useState(false);
+  const [noteContactOuverte, setNoteContactOuverte] = useState(false);
   const change = contactModifie(origine, c);
   const majCoord = (cle: string, k: CoordonneeForm): void =>
     onChange({ ...c, coordonnees: c.coordonnees.map((x) => (x.cle === cle ? k : x)) });
@@ -2346,8 +2373,15 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
       {immeuble !== undefined ? (
         <>
           {/* LOT COPRO-CONTACTS-IMMEUBLE — la note du contact, puis l'immeuble auquel il est (ou sera) rattaché. */}
-          <label className="fsy-champ"><span>Note</span>
-            <textarea rows={2} value={c.note ?? ''} onChange={(ev) => onChange({ ...c, note: ev.target.value })} /></label>
+          {/* 🔴 (Arno, 29/11/2026, 11h24, point 3) la note du contact : le même bouton (ouverte si remplie, « + note » / « − note ») */}
+          {(noteContactOuverte || (c.note ?? '').trim() !== '') && (
+            <label className="fsy-champ"><span>Note</span>
+              <textarea rows={2} value={c.note ?? ''} autoFocus={noteContactOuverte && (c.note ?? '') === ''}
+                onChange={(ev) => { setNoteContactOuverte(true); onChange({ ...c, note: ev.target.value }); }} /></label>)}
+          <div className="fsy-ligne-ajouts fsy-ligne-note">
+            <BoutonNote ouverte={noteContactOuverte || (c.note ?? '').trim() !== ''} texte={c.note ?? ''} onOuvrir={() => setNoteContactOuverte(true)}
+              onFermer={() => { setNoteContactOuverte(false); onChange({ ...c, note: '' }); }} />
+          </div>
           <p className="fsy-suivis"><span className="fsy-discret">{e.nouveau ? 'Sera rattaché à :' : 'Rattaché à :'}</span> {immeuble}</p>
         </>
       ) : rattacheA !== undefined && e.nouveau ? (
@@ -2698,6 +2732,10 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
 .fsy-coord-edit{align-items:flex-end}
 .fsy-coord-cabinet{align-items:flex-end}
 .fsy-ligne-ajouts{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+/* (Arno, 29/11/2026, point 3) le bouton de la note, toujours la ; rempli : desactive, avec « note remplie » a cote */
+.fsy-note-remplie{display:inline-flex;align-items:center;gap:.4rem}
+.fsy-epuree .fsy-ligne-ajouts .fsy-note-remplie{display:flex;flex-direction:column;align-items:stretch;gap:2px}
+.fsy-epuree .fsy-ligne-ajouts .fsy-note-remplie .fsy-discret{text-align:center;font-size:.75rem}
 .fsy-pousse{margin-left:auto}
 .fsy-copro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem;padding:5px 10px;border-radius:8px;background:var(--color-svv-field)}
 .fsy-copros-ligne{margin-top:.35rem}
