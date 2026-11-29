@@ -99,12 +99,12 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
-  it('🔴 (Arno, 29/11/2026, 10h53, point 2) titre « Annuaire des contacts de cette copropriété » ; un contact en lignes : nom et fonction, le « − » à droite sur la ligne 1, puis un téléphone par ligne (par paires), puis un e-mail par ligne', () => {
+  it('🔴 (Arno, 29/11/2026, 10h53, point 2) titre « Contact(s) syndic rattaché(s) à cette copropriété » (17h16, point 4) ; un contact en lignes : nom et fonction, le « − » à droite sur la ligne 1, puis un téléphone par ligne (par paires), puis un e-mail par ligne', () => {
     const MULTI = { id: 7, civilite: 'M.', prenom: 'Jean', nom: '_test multi', titre: 'Comptable', coordonnees: [
       { sorte: 'email' as const, libelle: 'Email direct', valeur: 'jean@cabinet.test' }, { sorte: 'telephone' as const, libelle: 'Portable', valeur: '0699990001' },
       { sorte: 'telephone' as const, libelle: 'Ligne directe', valeur: '0140000002' }, { sorte: 'email' as const, libelle: 'Email service', valeur: 'compta@cabinet.test' }] };
     rendre([MULTI]);
-    expect($('[data-csc-titre]').textContent).toBe('Annuaire des contacts de cette copropriété');
+    expect($('[data-csc-titre]').textContent).toBe('Contact(s) syndic rattaché(s) à cette copropriété'); // (17h16, point 4) était « Annuaire des contacts de cette copropriété »
     expect(container.textContent).not.toContain('Contact(s) syndic de cette copropriété');
     const c = $('[data-csc-rattache="7"] [data-csc-contact="7"]');
     // (13h46, point 1) une grille : la ligne du nom, l'action (sa propre colonne, à droite, sur la hauteur du contact), puis les coordonnées

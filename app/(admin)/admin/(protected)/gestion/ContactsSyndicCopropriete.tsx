@@ -192,7 +192,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
   return (
     <div data-fcp-gestionnaires>
       <style>{CSS_CONTACT_EN_LIGNES + CSS_CSC}</style>
-      <p className="fcp-sous-titre" data-csc-titre>Annuaire des contacts de cette copropriété</p>
+      {/* 🔴 (Arno, 29/11/2026, 17h16, point 4) « Annuaire des contacts de cette copropriété » devient « Contact(s) syndic rattaché(s) à cette copropriété », partout (ce composant est le seul à le porter) */}
+      <p className="fcp-sous-titre" data-csc-titre>Contact(s) syndic rattaché(s) à cette copropriété</p>
       {/* 🔴 (Arno, 29/11/2026, 11h50, point 2) aucun contact du syndic : la mention en ROUGE, une ligne d'espace, et le bouton « + Créer/Rattacher » rouge qui
           pulse (la même animation que « Créer un nouveau contact ») ; dès qu'un contact est rattaché, mention retirée et bouton blanc.
           CE QU'IL Y AVAIT : « Aucun gestionnaire affecté. » en gris. */}

@@ -252,7 +252,7 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
   it('plus de liste à cases : le bloc de la fiche copropriété ; aucun contact choisi (syndic nouvellement rattaché) → la mention ROUGE et « + Créer/Rattacher » qui pulse', async () => {
     await ouvrir(null);
     expect(document.querySelector('.loc-syndic-contacts, [data-syndic-choisi] input[type="checkbox"]')).toBeNull();
-    expect($('[data-syndic-annuaire="differe"] [data-csc-titre]').textContent).toBe('Annuaire des contacts de cette copropriété');
+    expect($('[data-syndic-annuaire="differe"] [data-csc-titre]').textContent).toBe('Contact(s) syndic rattaché(s) à cette copropriété'); // (17h16, point 4)
     expect($('[data-csc-aucun]').textContent).toBe('Aucun contact du syndic affecté à cette copropriété.');
     expect($('[data-csc-ouvrir]').hasAttribute('data-csc-ouvrir-alerte')).toBe(true);
     expect($('[data-syndic-annuaire-differe]').textContent).toBe('Ces contacts seront affectés à la copropriété à l’enregistrement du bien.');

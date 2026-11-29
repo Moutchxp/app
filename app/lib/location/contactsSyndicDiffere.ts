@@ -8,7 +8,7 @@ import type { NouveauContactSyndic } from './syndicLocation';
  * ══ 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) LES CONTACTS DU SYNDIC D'UN BIEN, GARDÉS POUR L'ENREGISTREMENT ═══════════════════════════════════════════════
  * « si on crée / rattache un syndic à une copropriété qui n'en avait pas, là on doit sélectionner ou créer les contacts à affecter à cette copropriété » ;
  * « si le bien n'est pas encore relié à une copropriété existante, garder le choix pour l'enregistrement et l'appliquer à la copropriété ». Le bloc
- * « Annuaire des contacts de cette copropriété » (même composant que la fiche) travaille alors sur la SAISIE du bien : rattacher = désigner un contact
+ * « Contact(s) syndic rattaché(s) à cette copropriété » (même composant que la fiche) travaille alors sur la SAISIE du bien : rattacher = désigner un contact
  * de l'annuaire du syndic (`contactsIds`), créer = un contact nouveau (`nouveauxContacts`, sa saisie entière), le « − » le retire du choix. Le contrôle
  * de doublon d'e-mail (13322138) se fait sur l'annuaire du syndic, comme au serveur. À l'enregistrement du bien, `rattacherSyndicAuBien` affecte chacun à
  * la COPROPRIÉTÉ (`affecterContact`, `creerContactSyndic`). PUR.

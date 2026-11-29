@@ -145,7 +145,7 @@ export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = fal
           <p className="loc-muet" style={{ margin: 0 }}>Rattaché au bien à l’enregistrement (par son immeuble, comme dans la Gestion).</p>
           {/* 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) « à quoi sert la case devant le nom du contact ? » — elle AFFECTAIT le contact à la COPROPRIÉTÉ (jamais au
               bien ; aucun lien contact ↔ bien n'est enregistré ni lu ailleurs). CE QU'IL Y AVAIT : la liste à cases de TOUT l'annuaire du syndic, rien de
-              coché, et « + Ajouter un contact » à part. DÉSORMAIS LE bloc « Annuaire des contacts de cette copropriété » de la fiche copropriété (même
+              coché, et « + Ajouter un contact » à part. DÉSORMAIS LE bloc « Contact(s) syndic rattaché(s) à cette copropriété » de la fiche copropriété (même
               composant) : la copropriété a déjà CE syndic → ses contacts affectés, tels quels, et les gestes de la fiche (immédiats, même route) ; sinon
               (syndic nouvellement rattaché, copropriété à créer) → les choix sont GARDÉS et appliqués à la copropriété à l'enregistrement du bien. */}
           {copro === undefined ? <p className="gst-info">Chargement des contacts…</p> : immediat && copro !== null ? (
