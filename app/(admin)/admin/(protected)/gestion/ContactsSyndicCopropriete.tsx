@@ -325,6 +325,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons --color-svv-* seulement ; cibles de 44 px. */
 const CSS_CSC = `
 .csc-ligne{display:block}
+/* (Arno, 29/11/2026, 16h16, point 3) une ligne d espace vide entre le dernier contact et « + Creer/Rattacher un contact syndic » (partout ou ce bloc apparait) */
+[data-fcp-gestionnaires] > ul.csc-grille ~ [data-csc-ouvrir]{margin-top:1.5em}
 /* (Arno, 29/11/2026, point 2) un contact en lignes : la 1re (nom, fonction, et le « - » aligne a droite), puis une ligne par telephone, puis par e-mail
    — ses regles vivent dans CSS_CONTACT_EN_LIGNES (partagee avec « Habitants et gardiens ») */
 .csc-moins{flex:0 0 auto;width:44px;height:44px;border-radius:999px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-red);font:inherit;font-size:1.3rem;font-weight:800;cursor:pointer}

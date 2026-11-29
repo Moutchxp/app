@@ -127,6 +127,13 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-rattache="5"]').closest('ul')!.className).toBe('fcp-liste csc-grille');
   });
 
+  it('🔴 (Arno, 29/11/2026, 16h16, point 3) une ligne d’espace vide entre le dernier contact et « + Créer/Rattacher un contact syndic »', () => {
+    rendre([CLAIRE, PAUL]);
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css).toContain('[data-fcp-gestionnaires] > ul.csc-grille ~ [data-csc-ouvrir]{margin-top:1.5em}');
+    const racine = document.querySelector('[data-fcp-gestionnaires]')!;
+    expect(racine.querySelector(':scope > ul.csc-grille ~ [data-csc-ouvrir]')).not.toBeNull();
+  });
   it('🔴 (Arno, 29/11/2026, 13h46, point 2) interligne RESSERRÉ dans un contact, espace plus GRAND entre deux contacts', async () => {
     const { CSS_CONTACT_EN_LIGNES } = await import('./ContactsSyndicCopropriete');
     const css = CSS_CONTACT_EN_LIGNES.replace(/\s+/g, ' ');
