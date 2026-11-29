@@ -1,5 +1,6 @@
 'use client';
 
+import { accordContact, accorde } from '../../../../lib/gestion/accordContact';
 import { modificationsDejaSaisiesSyndic } from '../../../../lib/gestion/modificationsSyndic';
 import type { Changement } from '../../../../lib/gestion/confirmerModification';
 import { CSS_MODIFICATION, FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
@@ -1591,7 +1592,7 @@ function Catalogue({ contacts, adresses, onSelectionner, aDeplier = null }: {
               </div>
             ))}
             {c.coordonnees.every((k) => k.valeur.trim() === '') && <p className="fsy-discret fsy-sans-marge">Aucun téléphone ni e-mail.</p>}
-            <p className="fsy-suivis"><span className="fsy-discret">Déjà rattaché à :</span> {motImmeublesSuivis(c, adresses)}</p>
+            <p className="fsy-suivis"><span className="fsy-discret">Déjà {accorde(c.civilite, 'rattaché')} à :</span> {motImmeublesSuivis(c, adresses)}</p>
             <div className="fsy-boutons fsy-boutons--contact">
               <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn" onClick={() => replier(c.cle)}>Annuler</button>
               <button type="button" className="svv-btn svv-btn-primary gst-btn fsy-mini-btn" onClick={() => onSelectionner(c.cle)}>
@@ -1801,8 +1802,8 @@ function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, se
     return (
       <div className="fsy-parti-confirmer fsy-retrait-contact" role="group" aria-label="Confirmer le retrait du contact" data-fsy-retrait-contact>
         <p className="fsy-parti-question">Retirer {nomAffiche(c)} de la fiche du syndic ?</p>
-        <p className="fsy-parti-annonce">{copros.length === 0 ? 'Il n’est affecté à aucune copropriété.'
-          : `Ses affectation${copros.length > 1 ? 's' : ''} ser${copros.length > 1 ? 'ont' : 'a'} retirée${copros.length > 1 ? 's' : ''} :`}</p>
+        <p className="fsy-parti-annonce">{copros.length === 0 ? `${accordContact(c.civilite).sujet} n’est ${accorde(c.civilite, 'affecté')} à aucune copropriété.` /* (20h59, point 2) */
+          : copros.length > 1 ? 'Ses affectations seront retirées :' : 'Son affectation sera retirée :' /* (20h59, point 2) était « Ses affectation sera retirée » */}</p>
         {copros.length > 0 && <ul className="fsy-parti-copros" data-fsy-retrait-copros>{copros.map((a, i) => <li key={`${i}-${a}`}>{a}</li>)}</ul>}
         <p className="fsy-parti-annonce">Ses mails et son historique restent.</p>
         <div className="fsy-confirmer fsy-confirmer--contact">
@@ -2503,12 +2504,12 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
             <label className="fsy-champ"><span>Note</span>
               <textarea rows={2} value={c.note ?? ''} autoFocus={noteContactOuverte && (c.note ?? '') === ''}
                 onChange={(ev) => { setNoteContactOuverte(true); onChange({ ...c, note: ev.target.value }); }} /></label>)}
-          <p className="fsy-suivis"><span className="fsy-discret">{e.nouveau ? 'Sera rattaché à :' : 'Rattaché à :'}</span> {immeuble}</p>
+          <p className="fsy-suivis"><span className="fsy-discret">{e.nouveau ? `Sera ${accorde(c.civilite, 'rattaché')} à :` : `${accorde(c.civilite, 'Rattaché')} à :`}</span> {immeuble}</p>
         </>
       ) : rattacheTexte !== undefined && e.nouveau ? (
         <p className="fsy-suivis" data-fsy-rattache>{rattacheTexte}</p>
       ) : rattacheA !== undefined && e.nouveau ? (
-        <p className="fsy-suivis"><span className="fsy-discret">Sera rattaché à :</span> {rattacheA}</p>
+        <p className="fsy-suivis"><span className="fsy-discret">Sera {accorde(c.civilite, 'rattaché')} à :</span> {rattacheA}</p>
       ) : (
         <ImmeublesSuivisEdit c={c} origine={origine} adresses={adresses} onChange={onChange} />
       )}

@@ -1,5 +1,6 @@
 'use client';
 
+import { accorde } from '../../../../lib/gestion/accordContact';
 import { useEffect, useRef } from 'react';
 import { cleEmailDoublon, titreDoublonEmail, type DoublonEmail } from '../../../../lib/gestion/doublonEmailSyndic';
 import { ContactEnLignes, CSS_CONTACT_EN_LIGNES } from './ContactsSyndicCopropriete';
@@ -29,8 +30,8 @@ export function FenetreDoublonEmail({ syndic, doublons, envoi = false, onUtilise
           return (
             <div key={i} className="dbe-contact" data-doublon-existant={d.existant.id ?? ''}>
               <ContactEnLignes g={d.existant} emailsEnRouge={enCause} />
-              <p className="dbe-copros" data-doublon-copros>{d.existant.coproprietes.length === 0 ? 'Rattaché à aucune copropriété.'
-                : `Rattaché à : ${d.existant.coproprietes.join(' · ')}`}</p>
+              <p className="dbe-copros" data-doublon-copros>{d.existant.coproprietes.length === 0 ? `${accorde(d.existant.civilite, 'Rattaché')} à aucune copropriété.` /* (20h59, point 2) */
+                : `${accorde(d.existant.civilite, 'Rattaché')} à : ${d.existant.coproprietes.join(' · ')}`}</p>
             </div>
           );
         })}

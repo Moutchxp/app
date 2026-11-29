@@ -1,4 +1,5 @@
 import { normaliserTexte } from './annuaire';
+import { accordContact } from './accordContact';
 import type { CritereDoublon, DoublonIgnore } from './doublonSyndic';
 import { telephoneLisible } from './telephoneAffichage';
 
@@ -963,9 +964,9 @@ export function reintegrer(f: SyndicForm, id: number): SyndicForm {
 export function departEnLignes(c: ContactForm, syndic: string, adresses: readonly { cle: string; adresse: string }[]):
 { question: string; annonce: string; coproprietes: string[] } {
   const nom = prenomNomCivil(c.civilite, c.prenom, c.nom) || valeurDuChoix(c.titreChoix, c.titreLibre) || 'Ce contact';
-  const sujet = c.civilite === 'M.' ? 'Il' : c.civilite === 'Mme' ? 'Elle' : 'Ce contact';
+  const { sujet, e } = accordContact(c.civilite); // 🔴 (20h59, point 2) LA fonction d'accord partagée
   const l = trierParVoie(adresses.filter((a) => c.immeubles.includes(a.cle))).map((a) => a.adresse);
-  const base = `${sujet} sera retiré${c.civilite === 'Mme' ? 'e' : ''} du catalogue des contacts du syndic`;
+  const base = `${sujet} sera retiré${e} du catalogue des contacts du syndic`;
   const annonce = l.length === 0 ? `${base}.` : l.length === 1 ? `${base} et de sa copropriété :` : `${base} et de ses ${l.length} copropriétés :`;
   return { question: `${nom} ne travaille plus chez ${syndic} ?`, annonce, coproprietes: l };
 }
@@ -978,7 +979,8 @@ export function phraseDepart(c: ContactForm, syndic: string, adresses: readonly 
 
 /** Le bouton de confirmation : « Oui, il ne travaille plus ici » / « Oui, elle … » / « Oui, ne travaille plus ici ». PUR. */
 export function boutonDepart(c: ContactForm): string {
-  return c.civilite === 'M.' ? 'Oui, il ne travaille plus ici' : c.civilite === 'Mme' ? 'Oui, elle ne travaille plus ici' : 'Oui, ne travaille plus ici';
+  const { pronom } = accordContact(c.civilite); // 🔴 (20h59, point 2) LA fonction d'accord partagée
+  return pronom !== null ? `Oui, ${pronom} ne travaille plus ici` : 'Oui, ne travaille plus ici';
 }
 
 // ══ LOT COPRO-CONTACTS-IMMEUBLE — LE CARNET DE L'IMMEUBLE ═══════════════════════════════════════════════════════════

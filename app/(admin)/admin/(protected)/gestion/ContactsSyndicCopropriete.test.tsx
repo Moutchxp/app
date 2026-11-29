@@ -138,10 +138,19 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect(($('[data-csc-contact-choix="5"] input') as HTMLInputElement).checked).toBe(false);
   });
 
+  it('🔴 (Arno, 29/11/2026, 20h59, point 2) « Détacher … ? » : « Elle reste » (Mme), « Il reste » (M.), « Ce contact reste » (sans civilité)', async () => {
+    const M = { ...PAUL, id: 8, civilite: 'M.' };
+    rendre([CLAIRE, M, PAUL]);
+    const phrase = async (id: number) => { await cliquer($(`[data-csc-detacher="${id}"]`)); const t = $(`[data-csc-confirmer-detacher="${id}"]`).textContent; await cliquer($('[data-csc-annuler]')); return t; };
+    expect(await phrase(5)).toContain('? Elle reste dans l’annuaire de _TEST SYNDIC CONTACTS.');
+    expect(await phrase(8)).toContain('? Il reste dans l’annuaire de _TEST SYNDIC CONTACTS.');
+    expect(await phrase(6)).toContain('? Ce contact reste dans l’annuaire de _TEST SYNDIC CONTACTS.');
+    expect(posts).toEqual([]);
+  });
   it('DÉTACHER : confirmation d’abord (« il reste dans l’annuaire »), puis le geste ; Annuler ne fait rien', async () => {
     rendre();
     await cliquer($('[data-csc-detacher="5"]'));
-    expect($('[data-csc-confirmer-detacher="5"]').textContent).toContain('Il reste dans l’annuaire de _TEST SYNDIC CONTACTS.');
+    expect($('[data-csc-confirmer-detacher="5"]').textContent).toContain('Elle reste dans l’annuaire de _TEST SYNDIC CONTACTS.'); // (20h59, point 2) Mme Claire
     await cliquer($('[data-csc-annuler]'));
     expect(posts).toEqual([]);
     await cliquer($('[data-csc-detacher="5"]'));
@@ -420,7 +429,7 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect([...f.querySelector('[data-csc-contact]')!.children].map((x) => x.textContent)).toEqual([
       'Mme Claire _TEST GESTIONNAIRE · Gestionnaire', 'Téléphone :06 99 99 10 01', 'Téléphone :01 40 00 10 01', 'E-mail :claire@fictif.test', 'E-mail :compta@fictif.test']);
     expect([...f.querySelectorAll('[data-csc-mail-doublon]')].map((x) => x.textContent)).toEqual(['claire@fictif.test']);
-    expect(f.querySelector('[data-doublon-copros]')!.textContent).toBe('Rattaché à : 12 rue _TEST · 14 rue _TEST');
+    expect(f.querySelector('[data-doublon-copros]')!.textContent).toBe('Rattachée à : 12 rue _TEST · 14 rue _TEST'); // (20h59, point 2) Mme
     expect([...f.querySelectorAll('.dbe-boutons button')].map((b) => [b.textContent, b.className.includes('dbe-bouton')])).toEqual([
       ['Utiliser ce contact existant', true], ['Créer quand même ce nouveau contact', true], ['Annuler', true]]);
     expect(onChange).not.toHaveBeenCalled();

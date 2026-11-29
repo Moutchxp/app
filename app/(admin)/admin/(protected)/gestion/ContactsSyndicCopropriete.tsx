@@ -1,5 +1,6 @@
 'use client';
 
+import { accordContact } from '../../../../lib/gestion/accordContact';
 import { useState } from 'react';
 import { contactRepond } from '../../../../lib/gestion/rechercheContactSyndic';
 import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
@@ -74,10 +75,11 @@ export function nouveauAuClic(q: string, alerte: boolean): EditionContact {
  * 🔴 (Arno, 29/11/2026, 11h50, point 3) « Sera rattaché à : 43 Avenue Marceau » était FAUX : le contact est rattaché à la COPROPRIÉTÉ (toutes ses
  * adresses — `gestion_syndic_contact_copropriete.copropriete_id`). La phrase suit le nom saisi dans Identité, à chaque frappe. PUR.
  */
-export function phraseRattachement(nomCopropriete: string): string {
+export function phraseRattachement(nomCopropriete: string, civilite: string | null = null): string {
   const n = nomCopropriete.trim();
+  const ee = accordContact(civilite).e; // 🔴 (20h59, point 2) « Sera rattachée … et ajoutée » pour Mme
   // 🔴 (Arno, 29/11/2026, 18h41, point 2) la phrase dit les DEUX gestes : le rattachement à la copropriété et l'ajout à l'annuaire du syndic
-  return n !== '' ? `Sera rattaché à la copropriété ${n} et ajouté à l’annuaire du syndic` : 'Sera rattaché à cette copropriété et ajouté à l’annuaire du syndic';
+  return n !== '' ? `Sera rattaché${ee} à la copropriété ${n} et ajouté${ee} à l’annuaire du syndic` : `Sera rattaché${ee} à cette copropriété et ajouté${ee} à l’annuaire du syndic`;
 }
 
 export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange, acces, adresses = [] }: {
@@ -223,7 +225,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
 
       {aDetacher !== null && (
         <div className="csc-confirmation" role="alertdialog" aria-label="Détacher ce contact" data-csc-confirmer-detacher={aDetacher.id}>
-          <p className="fcp-sans-marge">Détacher <strong>{nomGestionnaire(aDetacher)}</strong> de cette copropriété ? Il reste dans l’annuaire de {syndicNom}.</p>
+          {/* 🔴 (Arno, 29/11/2026, 20h59, point 2) « Elle reste » (Mme), « Il reste » (M.), « Ce contact reste » (sans civilité) */}
+          <p className="fcp-sans-marge">Détacher <strong>{nomGestionnaire(aDetacher)}</strong> de cette copropriété ? {accordContact(aDetacher.civilite).sujet} reste dans l’annuaire de {syndicNom}.</p>
           <div className="csc-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini" onClick={() => setADetacher(null)} disabled={envoi} data-csc-annuler>Annuler</button>
             <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini" onClick={() => { void detacher(); }} disabled={envoi} data-csc-confirmer>
@@ -263,7 +266,7 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
                 <style>{CSS_FICHE_SYNDIC}</style>
                 <p className="fcp-sous-titre fcp-sans-marge">Nouveau contact de {syndicNom} — créé dans son annuaire, coché ici ; affecté à « Valider la sélection »</p>
                 <EpureeContexte.Provider value>
-                  <ContactEnModification e={nouveau} origine={nouveau.depart ?? null} adresses={[]} rattacheTexte={phraseRattachement(copropriete)}
+                  <ContactEnModification e={nouveau} origine={nouveau.depart ?? null} adresses={[]} rattacheTexte={phraseRattachement(copropriete, nouveau.brouillon.civilite)}
                     onChange={(b) => setNouveau({ ...nouveau, brouillon: b })} onAnnuler={() => setNouveau(null)}
                     onValider={(p) => { void creer(contactVersSaisie(p ? { ...nouveau.brouillon, ...p } : nouveau.brouillon)); }} />
                 </EpureeContexte.Provider>

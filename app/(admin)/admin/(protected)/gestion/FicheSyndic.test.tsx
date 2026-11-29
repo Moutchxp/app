@@ -4460,7 +4460,7 @@ describe('🔴🔴 Arno (28/11/2026, 14h00, point 3) — les contacts depuis « 
     await cliquer(boutonDans(document.querySelector('.fsy-contact-ouvert'), 'Retirer ce contact'));
     const q = document.querySelector('[data-fsy-retrait-contact]') as HTMLElement;
     expect(q.querySelector('.fsy-parti-question')?.textContent).toBe('Retirer Léa DURAND de la fiche du syndic ?');
-    expect(q.textContent).toContain('Ses affectation');
+    expect(q.textContent).toContain('Son affectation sera retirée :'); // (20h59, point 2) était « Ses affectation sera retirée »
     expect([...q.querySelectorAll('[data-fsy-retrait-copros] li')].map((l) => l.textContent)).toEqual([expect.stringContaining('12 rue X')]);
     expect(q.textContent).toContain('Ses mails et son historique restent.');
     await cliquer(boutonDans(q, 'Non'));
