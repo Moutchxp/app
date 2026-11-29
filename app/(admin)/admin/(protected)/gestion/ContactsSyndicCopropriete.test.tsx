@@ -39,7 +39,8 @@ const rendre = (g = [CLAIRE]) => act(() => root.render(createElement(ContactsSyn
 describe('les contacts du syndic de cette copropriété', () => {
   it('la liste : nom, fonction, coordonnées, un « − » par contact ; « + Rattacher un contact du syndic » à la place de « (lecture seule) »', () => {
     rendre();
-    expect($('[data-csc-rattache="5"]').textContent).toContain('Mme Claire TEST · Gestionnaire · claire@cabinet.test');
+    expect($('[data-csc-rattache="5"]').textContent).toContain('Mme Claire TEST · Gestionnaire');
+    expect($('[data-csc-rattache="5"] [data-csc-mail]').textContent).toBe('claire@cabinet.test');
     expect($('[data-csc-detacher="5"]').getAttribute('aria-label')).toBe('Détacher Mme Claire TEST de cette copropriété');
     expect(container.textContent).not.toContain('lecture seule');
     expect($('[data-csc-ouvrir]').textContent).toBe('+ Rattacher un contact du syndic');
@@ -82,6 +83,34 @@ describe('les contacts du syndic de cette copropriété', () => {
     await cliquer($('[data-csc-confirmer]'));
     expect(posts).toEqual([{ action: 'detacher-contact-syndic', contactId: 5, immeuble: '12 rue _test' }]);
     expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it('🔴 (Arno, 29/11/2026, 10h53, point 2) titre « Annuaire des contacts de cette copropriété » ; un contact en lignes : nom et fonction, le « − » à droite sur la ligne 1, puis un téléphone par ligne (par paires), puis un e-mail par ligne', () => {
+    const MULTI = { id: 7, civilite: 'M.', prenom: 'Jean', nom: '_test multi', titre: 'Comptable', coordonnees: [
+      { sorte: 'email' as const, libelle: 'Email direct', valeur: 'jean@cabinet.test' }, { sorte: 'telephone' as const, libelle: 'Portable', valeur: '0699990001' },
+      { sorte: 'telephone' as const, libelle: 'Ligne directe', valeur: '0140000002' }, { sorte: 'email' as const, libelle: 'Email service', valeur: 'compta@cabinet.test' }] };
+    rendre([MULTI]);
+    expect($('[data-csc-titre]').textContent).toBe('Annuaire des contacts de cette copropriété');
+    expect(container.textContent).not.toContain('Contact(s) syndic de cette copropriété');
+    const c = $('[data-csc-rattache="7"] [data-csc-contact="7"]');
+    const lignes = [...c.children].map((x) => x.textContent);
+    expect(lignes).toEqual(['M. Jean _TEST MULTI · Comptable−', '06 99 99 00 01', '01 40 00 00 02', 'jean@cabinet.test', 'compta@cabinet.test']);
+    // le « − » est DANS la ligne 1, au bout (aligné à droite)
+    const l1 = c.querySelector('.csc-l1')!;
+    expect(l1.lastElementChild!.getAttribute('data-csc-detacher')).toBe('7');
+    expect(c.querySelectorAll('[data-csc-tel]')).toHaveLength(2);
+    expect(c.querySelectorAll('[data-csc-mail]')).toHaveLength(2);
+  });
+
+  it('🔴 (point 2) la MÊME présentation dans la liste de recherche de l’annuaire (lignes, « déjà rattaché » sur la ligne 1)', async () => {
+    vi.useFakeTimers();
+    rendre();
+    await cliquer($('[data-csc-ouvrir]'));
+    await attendre();
+    const r5 = $('[data-csc-resultat="5"] [data-csc-contact="5"]');
+    expect([...r5.children].map((x) => x.textContent)).toEqual(['Mme Claire TEST · Gestionnaire · déjà rattaché', 'claire@cabinet.test']);
+    const r6 = $('[data-csc-resultat="6"] [data-csc-contact="6"]');
+    expect([...r6.children].map((x) => x.textContent)).toEqual(['Paul ESSAI · Comptable', '06 99 99 00 01']);
   });
 
   it('aucun contact : « Aucun gestionnaire affecté. »', () => {

@@ -20,6 +20,26 @@ export const nomGestionnaire = (g: Pick<GestionnaireSyndic, 'civilite' | 'prenom
   [g.civilite, g.prenom, (g.nom ?? '').toLocaleUpperCase('fr-FR')].filter(Boolean).join(' ');
 
 type Trouve = GestionnaireSyndic & { rattache: boolean };
+
+/**
+ * 🔴 (Arno, 29/11/2026, 10h53, point 2) « la partie syndic est brouillon » — UN CONTACT EN LIGNES : ligne 1 = civilité, Prénom, NOM (en gras, la fonction
+ * à la suite, comme avant), et `droite` au bout (le « − ») ; puis un téléphone par ligne (par paires, 9ec784e8), puis un e-mail par ligne. La même
+ * présentation dans la liste des rattachés et dans les résultats de la recherche. CE QU'IL Y AVAIT : tout sur une ligne, séparé par « · ».
+ */
+export function ContactEnLignes({ g, droite = null, apres = null }: { g: GestionnaireSyndic; droite?: React.ReactNode; apres?: React.ReactNode }) {
+  const tels = g.coordonnees.filter((k) => k.sorte === 'telephone');
+  const mails = g.coordonnees.filter((k) => k.sorte === 'email');
+  return (
+    <span className="csc-contact" data-csc-contact={g.id}>
+      <span className="csc-l1">
+        <span className="csc-texte"><strong>{nomGestionnaire(g)}</strong>{g.titre ? <span className="loc-muet"> · {g.titre}</span> : null}{apres}</span>
+        {droite}
+      </span>
+      {tels.map((k, i) => <span key={`t${i}`} className="csc-coord" data-csc-tel>{telephoneLisible(k.valeur)}</span>)}
+      {mails.map((k, i) => <span key={`m${i}`} className="csc-coord" data-csc-mail>{k.valeur}</span>)}
+    </span>
+  );
+}
 type Nouveau = { civilite: '' | 'M.' | 'Mme'; prenom: string; nom: string; titre: string; telephone: string; email: string };
 
 /** 🔴 (Arno, 20/11/2026, point 2) le formulaire de création, pré-rempli avec ce qui a été cherché (un e-mail, un numéro, sinon le nom). PUR. */
@@ -88,14 +108,13 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
   return (
     <div data-fcp-gestionnaires>
       <style>{CSS_CSC}</style>
-      <p className="fcp-sous-titre">Contact(s) syndic de cette copropriété</p>
+      <p className="fcp-sous-titre" data-csc-titre>Annuaire des contacts de cette copropriété</p>
       {gestionnaires.length === 0 ? <p className="loc-muet fcp-sans-marge" data-csc-aucun>Aucun gestionnaire affecté.</p> : (
         <ul className="fcp-liste">{gestionnaires.map((g) => (
           <li key={g.id} className="csc-ligne" data-csc-rattache={g.id}>
-            <span className="csc-texte"><strong>{nomGestionnaire(g)}</strong>
-              {g.titre ? <span className="loc-muet"> · {g.titre}</span> : null}{g.coordonnees.map((k, i) => <span key={i} className="fcp-coord"> · {k.sorte === 'telephone' ? telephoneLisible(k.valeur) : k.valeur}</span>)}</span>
-            <button type="button" className="csc-moins" onClick={() => { setMotif(null); setADetacher(g); }} disabled={envoi}
-              aria-label={`Détacher ${nomGestionnaire(g)} de cette copropriété`} title="Détacher de cette copropriété" data-csc-detacher={g.id}>−</button>
+            <ContactEnLignes g={g} droite={
+              <button type="button" className="csc-moins" onClick={() => { setMotif(null); setADetacher(g); }} disabled={envoi}
+                aria-label={`Détacher ${nomGestionnaire(g)} de cette copropriété`} title="Détacher de cette copropriété" data-csc-detacher={g.id}>−</button>} />
           </li>))}</ul>)}
 
       {aDetacher !== null && (
@@ -124,9 +143,7 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
                   <li key={c.id}>
                     <label className={`csc-choix${c.rattache ? ' csc-choix--deja' : ''}`} data-csc-resultat={c.id}>
                       <input type="checkbox" checked={c.rattache || choisis.includes(c.id)} disabled={c.rattache || envoi} onChange={() => basculer(c.id)} />
-                      <span><strong>{nomGestionnaire(c)}</strong>{c.titre ? <span className="loc-muet"> · {c.titre}</span> : null}
-                        {c.coordonnees.map((k, i) => <span key={i} className="fcp-coord"> · {k.sorte === 'telephone' ? telephoneLisible(k.valeur) : k.valeur}</span>)}
-                        {c.rattache && <span className="csc-deja" data-csc-deja> · déjà rattaché</span>}</span>
+                      <ContactEnLignes g={c} apres={c.rattache ? <span className="csc-deja" data-csc-deja> · déjà rattaché</span> : null} />
                     </label>
                   </li>))}</ul>
                 <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini" onClick={() => { void rattacher(); }} disabled={choisis.length === 0 || envoi}
@@ -161,15 +178,20 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
 
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons --color-svv-* seulement ; cibles de 44 px. */
 const CSS_CSC = `
-.csc-ligne{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.csc-ligne{display:block}
+/* (Arno, 29/11/2026, point 2) un contact en lignes : la 1re (nom, fonction, et le « - » aligne a droite), puis une ligne par telephone, puis par e-mail */
+.csc-contact{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.csc-l1{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:44px}
 .csc-texte{min-width:0;overflow-wrap:anywhere}
+.csc-coord{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .csc-moins{flex:0 0 auto;width:44px;height:44px;border-radius:999px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-red);font:inherit;font-size:1.3rem;font-weight:800;cursor:pointer}
 .csc-moins:focus-visible{outline:2px solid var(--color-svv-line-strong-hover);outline-offset:2px}
 .csc-confirmation{margin:8px 0;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-field);display:flex;flex-direction:column;gap:8px}
 .csc-boutons{display:flex;flex-wrap:wrap;gap:8px}
 .csc-resultats li{list-style:none}
 .csc-choix{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:6px 0;cursor:pointer;overflow-wrap:anywhere}
-.csc-choix input{width:22px;height:22px;flex:0 0 auto;margin-top:2px}
+.csc-choix input{width:22px;height:22px;flex:0 0 auto;margin-top:11px}
+.csc-choix .csc-l1{min-height:44px}
 .csc-choix--deja{cursor:default;color:var(--color-svv-muted)}
 .csc-deja{color:var(--color-svv-green-ink);font-weight:700}
 .csc-creer{display:block;min-height:44px;margin-top:6px;text-align:left}
