@@ -219,11 +219,24 @@ describe('🔴🔴 le bloc AG de « Nouveau bien » / « Modifier le bien »', (
     await act(async () => { root.render(createElement(AgDuBien, { immeuble: null, sansAdresse: false, enAttente: enAttente as never, onEnAttente: (x: unknown[]) => { enAttente = x; }, ...p } as never)); });
     await calmer();
   };
-  it('le dernier PV (date, nature) ; une AGE : AUSSI la dernière AGO, pour information ; lu par la route de la Location', async () => {
+  // 🔴 (décisions d'Arno, 29/11/2026) CE QUE CETTE ÉPREUVE DISAIT AVANT : une AGE en dernier PV affichait AUSSI « Dernière AGO, pour information : 12/03/2024 ».
+  // Cette ligne est retirée (doublon exact de la ligne rouge du résumé) ; « Dernier PV » ne reste que s'il dit autre chose que le résumé.
+  it('le dernier PV d’AGE (il dit autre chose que le résumé) : gardé ; plus de « Dernière AGO, pour information » ; lu par la route de la Location', async () => {
     await monter({ immeuble: 'residence test ag' });
     expect(urls.at(-1)).toBe('/api/admin/location?agImmeuble=residence%20test%20ag');
     expect($('[data-ag-bien-dernier]').textContent).toBe('Dernier PV : 01/06/2025 — AGE (assemblée générale extraordinaire)');
-    expect($('[data-ag-bien-derniere-ago]').textContent).toBe('Dernière AGO, pour information : 12/03/2024');
+    expect($('[data-ag-bien-derniere-ago]')).toBeNull();
+    expect($('[data-ag-bien] [data-agc-resume-derniere]').textContent).toContain('12/03/2024'); // la dernière AGO : la ligne rouge du résumé
+  });
+  it('le dernier PV = la « Dernière AGO » du résumé (même AGO, même date) : retiré (doublon) ; un PV d’AGO plus ancien que la dernière AGO : gardé', async () => {
+    lu = { ...COPRO, entrees: [ENTREE({ id: 1, date: '2024-03-12', nature: 'ago', origine: 'fiche_copropriete' })] };
+    await monter({ immeuble: 'residence test ag' });
+    expect($('[data-ag-bien-dernier]')).toBeNull();
+    expect($('[data-ag-bien] [data-agc-resume-derniere]').textContent).toContain('12/03/2024');
+    const { dernierPvDitAutreChose } = await import('./AgCopropriete');
+    const pv = ENTREE({ id: 1, date: '2024-03-12', nature: 'ago' }) as never;
+    expect(dernierPvDitAutreChose(pv, { prochaine: null, derniere: ENTREE({ id: 5, type: 'prochaine', date: '2025-03-01', nature: 'ago' }) as never, historique: [] })).toBe(true);
+    expect(dernierPvDitAutreChose(ENTREE({ id: 2, date: '2025-06-01', nature: 'age' }) as never, { prochaine: null, derniere: pv, historique: [] })).toBe(true);
   });
   // 🔴🔴 (Arno, 29/11/2026, 14h48, point 2) le résumé des AGO de la copropriété (dc81e107, le même composant que la fiche) ; le formulaire reste dessous
   it('🔴 relié à une copropriété : « Prochaine AGO » en vert si connue, « Dernière AGO » en rouge ; sinon « à saisir » / « aucune connue » ; relu si la copropriété change', async () => {

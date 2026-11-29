@@ -252,6 +252,14 @@ export interface AgDuBienLu { copropriete: { libelle: string; cle: string } | nu
 export const MOT_SANS_ADRESSE_AG = 'Choisissez d’abord l’adresse du bien : les PV d’AG de sa copropriété s’afficheront ici.';
 export const MOT_SANS_COPRO_AG = 'Ce bien n’est relié à aucune copropriété : un PV saisi ici sera rattaché à sa copropriété à l’enregistrement du bien (à défaut, gardé « à rattacher à une copropriété »).';
 
+/**
+ * 🔴 (décision d'Arno, 29/11/2026) « Dernier PV : garde-le seulement s'il dit autre chose que le résumé » : un PV d'AGE, ou un PV d'AGO d'une autre date que
+ * la « Dernière AGO » du résumé, dit autre chose ; le PV de la même AGO, à la même date, est un doublon. PUR.
+ */
+export function dernierPvDitAutreChose(dernier: EntreeAg, resume: ResumeAgCopropriete): boolean {
+  return natureDe(dernier) !== 'ago' || resume.derniere === null || resume.derniere.date !== dernier.date;
+}
+
 export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente }: {
   /** le bien déjà enregistré (« Modifier le bien ») ; absent : « Nouveau bien » */
   lotId?: number;
@@ -276,8 +284,10 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
   const copro = d?.copropriete ?? null;
   const pvs = pvsDeLaCopropriete(d?.entrees ?? []);
   const dernier = pvs[0] ?? null;
-  // 🔴 (décision d'Arno, 29/11/2026, 12h57, point 4) la dernière AGO « pour information » : LA règle de la fiche copropriété (dc81e107)
-  const derniereAgo = dernier !== null && natureDe(dernier) === 'age' ? resumeAgCopropriete(d?.entrees ?? [], aujourdhui()).derniere : null;
+  // 🔴 (décisions d'Arno, 29/11/2026, après 14h48) la ligne « Dernière AGO, pour information » est RETIRÉE (doublon exact de la ligne rouge du résumé ;
+  // accord d'Arno pour ce doublon seulement) ; « Dernier PV » ne reste que s'il dit autre chose que le résumé (`dernierPvDitAutreChose`)
+  const resume = resumeAgCopropriete(d?.entrees ?? [], aujourdhui());
+  const montrerDernierPv = dernier !== null && (copro === null || dernierPvDitAutreChose(dernier, resume));
   // tout de suite : un bien déjà enregistré, relié à sa copropriété ; sinon le PV est gardé et part avec le bien
   const immediat = lotId !== undefined && copro !== null;
   return (
@@ -287,11 +297,9 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
         : d !== null && copro === null ? <p className="agc-a-rattacher agc-vide" data-ag-bien-sans-copro>{MOT_SANS_COPRO_AG}</p> : null}
       {/* 🔴 (Arno, 29/11/2026, 14h48, point 2) dès que le bien est relié à une copropriété : le résumé de SES AGO, la règle de dc81e107 (le même composant que
           la fiche copropriété, en lecture) — relu quand la copropriété change ; le formulaire « + Ajouter un PV d'AG » reste dessous */}
-      {d !== null && copro !== null && <div data-ag-bien-resume><LignesResumeAgo resume={resumeAgCopropriete(d.entrees, aujourdhui())} /></div>}
-      {dernier !== null && (
+      {d !== null && copro !== null && <div data-ag-bien-resume><LignesResumeAgo resume={resume} /></div>}
+      {montrerDernierPv && dernier !== null && (
         <p className="agc-entree agc-entree--tenue agc-dernier" data-ag-bien-dernier>Dernier PV : <strong>{dateFr(dernier.date as string)}</strong> — {LIBELLE_NATURE_AG[natureDe(dernier)]}</p>)}
-      {derniereAgo !== null && (
-        <p className="agc-entree agc-dernier" data-ag-bien-derniere-ago>Dernière AGO, pour information : <strong>{dateFr(derniereAgo.date as string)}</strong></p>)}
       {d !== null && copro !== null && pvs.length === 0 && <p className="loc-muet agc-vide" data-agc-vide>Aucun PV d’AG enregistré pour cette copropriété.</p>}
       {enAttente.length > 0 && (
         <ul className="agc-liste" data-ag-bien-en-attente>
