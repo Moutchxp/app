@@ -270,7 +270,10 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
                   onUtiliser={(d) => utiliserExistant(d)} onCreer={() => { void creerQuandMeme(); }} onAnnuler={() => setDoublon(null)} />}
               </div>
             )}
-            <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini" onClick={validerSelection} disabled={envoi || nouveau !== null} data-csc-valider>Valider la sélection</button>
+            {/* 🔴 (décision d'Arno, 29/11/2026) « Valider la sélection » garde sa couleur, GRISÉ tant que la sélection n'a pas changé (pas de concurrence avec
+                « Créer » rouge) ; un espace le sépare de « Créer » */}
+            <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini csc-valider" onClick={validerSelection}
+              disabled={envoi || nouveau !== null || !selectionChangee(differenceSelection(annuaire.affectes, annuaire.coches))} data-csc-valider>Valider la sélection</button>
             <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini" onClick={fermer} disabled={envoi} data-csc-fermer>Annuler</button>
           </div>
         </div>)}
@@ -293,6 +296,8 @@ const CSS_CSC = `
 .csc-case-vide{flex:0 0 auto;width:22px;height:22px}
 .csc-boutons-pile{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .csc-boutons-pile > .gst-btn{width:100%;margin:0;min-height:44px}
+/* (decision d Arno, 29/11/2026) un espace entre « Creer un nouveau contact » (ou son formulaire) et « Valider la selection » */
+.csc-boutons-pile > .csc-valider{margin-top:.75em}
 /* (Arno, 29/11/2026, 16h16, point 3) une ligne d espace vide entre le dernier contact et le bouton du formulaire (partout ou ce bloc apparait) */
 [data-fcp-gestionnaires] > ul.csc-grille ~ [data-csc-ouvrir]{margin-top:1.5em}
 /* (Arno, 29/11/2026, point 2) un contact en lignes : la 1re (nom, fonction, et le « - » aligne a droite), puis une ligne par telephone, puis par e-mail

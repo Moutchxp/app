@@ -473,10 +473,16 @@ describe('🔴🔴 (16h49, point 2) « Annuaire / contacts du syndic »', () => 
     expect(cases).toEqual([['5', true], ['6', false]]);
     expect($('[data-csc-contact-choix="6"] .csc-contact')).not.toBeNull(); // présentés comme au point 1
   });
-  it('rien de changé : « Valider la sélection » ferme, rien n’est envoyé, aucune fenêtre', async () => {
+  it('🔴 (décision d’Arno, 29/11/2026) rien de changé : « Valider la sélection » GRISÉ (sa couleur gardée), rien n’est envoyé ; une case changée l’active, la remettre le regrise ; un espace le sépare de « Créer »', async () => {
     await ouvrirAnnuaire();
-    await cliquer($('[data-csc-valider]'));
-    expect([fen(), posts, container.querySelector('[data-csc-formulaire]')]).toEqual([null, [], null]);
+    const v = () => $('[data-csc-valider]') as HTMLButtonElement;
+    expect([v().disabled, v().className.includes('svv-btn-primary')]).toEqual([true, true]);
+    await cliquer($('[data-csc-contact-choix="6"] input'));
+    expect(v().disabled).toBe(false);
+    await cliquer($('[data-csc-contact-choix="6"] input'));
+    expect(v().disabled).toBe(true);
+    expect([fen(), posts]).toEqual([null, []]);
+    expect([...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ')).toContain('.csc-boutons-pile > .csc-valider{margin-top:.75em}');
   });
   it('ajout et retrait : la fenêtre (la copropriété et TOUTES ses adresses, ajoutés, retirés) ; Annuler : rien ; Confirmer : rattacher PUIS « − », par les gestes existants', async () => {
     await ouvrirAnnuaire();
