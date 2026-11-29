@@ -101,6 +101,32 @@ describe('la fiche', () => {
     expect($('[data-fcp-usage-interne]').textContent).toContain('jamais communiquées à un autre client');
     expect(document.querySelectorAll('[role="dialog"] select')).toHaveLength(0);
   });
+  it('🔴 (Arno, 29/11/2026, 11h24, point 2) « Habitants et gardiens » : LA présentation des contacts du syndic (même composant) — ligne 1 = badge + civilité Prénom NOM, « Modifier » à droite ; un téléphone par ligne (par paires) ; un e-mail par ligne ; « Usage interne » reste', async () => {
+    lu = { fiche: FICHE({ contacts: [
+      { id: 1, categorie: 'gardien', libelle: null, civilite: 'M.', prenom: 'Paul', nom: 'Loge', note: null, coordonnees: [
+        { id: 3, sorte: 'email', libelle: null, valeur: 'loge@exemple.test' }, { id: 4, sorte: 'telephone', libelle: null, valeur: '0611223344' }, { id: 5, sorte: 'telephone', libelle: null, valeur: '0140000001' }] },
+      { id: 2, categorie: 'personnalise', libelle: 'Locataire', civilite: null, prenom: 'Léa', nom: '_test', note: null, coordonnees: [] }] }), coproprieteDuBien: true };
+    await ouvrir();
+    const gardien = $('[data-fcp-contact="gardien"] [data-csc-contact]');
+    expect([...gardien.children].map((x) => x.textContent)).toEqual(['Gardien M. Paul LOGEModifier', '06 11 22 33 44', '01 40 00 00 01', 'loge@exemple.test']);
+    const l1 = gardien.querySelector('.csc-l1')!;
+    expect(l1.querySelector('.csc-texte')!.firstElementChild!.hasAttribute('data-fcp-statut')).toBe(true);
+    expect(l1.lastElementChild!.hasAttribute('data-fcp-modifier-contact')).toBe(true);
+    expect([...$('[data-fcp-contact="personnalise"] [data-csc-contact]').children].map((x) => x.textContent)).toEqual(['Locataire Léa _TESTModifier']);
+    expect($('[data-fcp-usage-interne]').textContent).toContain('Usage interne');
+    // la feuille du composant partagé est là même sans le bloc syndic
+    expect([...document.querySelectorAll('[data-fcp-contacts] style')].map((x) => x.textContent).join('')).toContain('.csc-l1{display:flex');
+    // « Modifier » ouvre toujours l'édition
+    await clic('[data-fcp-contact="gardien"] [data-fcp-modifier-contact]');
+    expect(document.querySelector('[data-fcp-statut-choix="gardien"]')).not.toBeNull();
+  });
+  it('🔴 (point 2) le MÊME composant que les contacts du syndic, pas de copie', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/FicheCopropriete.tsx`, 'utf8');
+    expect(src).toContain("import { ContactEnLignes, ContactsSyndicCopropriete, CSS_CONTACT_EN_LIGNES } from './ContactsSyndicCopropriete';");
+    expect(src).toContain('<ContactEnLignes g={{ id: c.id, civilite: c.civilite, prenom: c.prenom, nom: c.nom, coordonnees: c.coordonnees }}');
+    expect(src).not.toContain('className="fcp-coord"> · ');
+  });
   it('« + » : les adresses de la même parcelle (« Rattacher » ; prise par une autre copropriété : grisée avec son syndic) ; une autre adresse PAR LES SUGGESTIONS ; « × » retire', async () => {
     await ouvrir();
     await clic('[data-fcp-plus-adresse]');

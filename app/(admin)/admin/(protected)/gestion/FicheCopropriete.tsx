@@ -1,6 +1,6 @@
 'use client';
 
-import { ContactsSyndicCopropriete } from './ContactsSyndicCopropriete';
+import { ContactEnLignes, ContactsSyndicCopropriete, CSS_CONTACT_EN_LIGNES } from './ContactsSyndicCopropriete';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ModeleOfficiel } from '../../../../lib/adresse/officielleCopro';
 import { createPortal } from 'react-dom';
@@ -22,7 +22,6 @@ import {
   ALERTE_DESACCORD, adresseSansNumero, estHorsCopropriete, nomAffiche, texteSansNumero, titreFicheCopropriete, TITRE_SANS_NUMERO, type FicheCopropriete as Fiche,
 } from '../../../../lib/gestion/copropriete';
 import { adresseImmeuble, cleCoordonnee, cleImmeuble, cleNom, libelleCategorieImmeuble, lignesDoublonCoordonnee, nomAvecVille, quiPorte, type CategorieImmeuble, type CoordonneeConnue, type SyndicResume } from '../../../../lib/gestion/syndics';
-import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
 
 /**
  * ══ 🔴🔴 LA FICHE COPROPRIÉTÉ — LA FENÊTRE (Arno, 16/11/2026, chantier « Fiche Copropriété », lot 2) ═══════════════════════════════════════════
@@ -761,14 +760,17 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
       {f.declaree ? <AgCopropriete immeuble={f.cle} edition onEnregistre={(jour) => { setErreur(null); setInfo(motDateAgEnregistree(jour)); }} /> : <AgFicheNouvelle enAttente={agsNouvelle} onEnAttente={setAgsNouvelle} desactive={envoi} />}</section>}
 
     <section className="fcp-bloc" data-fcp-contacts>
+      <style>{CSS_CONTACT_EN_LIGNES}</style>
       <h3 className="fcp-titre">Habitants et gardiens</h3>
       <p className="loc-muet fcp-sans-marge" data-fcp-usage-interne>Usage interne : ces coordonnées ne sont jamais communiquées à un autre client, et un habitant ne voit jamais les autres destinataires d’un envoi.</p>
       {contacts.length === 0 && edition === null && <p className="loc-muet fcp-sans-marge">Aucun habitant ni gardien.</p>}
       <ul className="fcp-liste">{contacts.map((c) => (
         <li key={c.cle} className="fcp-contact" data-fcp-contact={c.categorie}>
-          <span className="fcp-pastille" data-fcp-statut>{c.categorie === 'personnalise' ? c.libelle : libelleCategorieImmeuble(c.categorie, null)}</span>{' '}
-          <strong>{nomContact(c) || '—'}</strong>{c.coordonnees.map((k, i) => <span key={i} className="fcp-coord"> · {k.sorte === 'telephone' ? telephoneLisible(k.valeur) : k.valeur}</span>)}{' '}
-          <button type="button" className="fcp-lien" onClick={() => setEdition({ ...c, coordonnees: c.coordonnees.map((k) => ({ ...k })) })} data-fcp-modifier-contact>Modifier</button>
+          {/* 🔴 (Arno, 29/11/2026, 11h24, point 2) la présentation des contacts du syndic, LE MÊME composant : ligne 1 = badge de statut + civilité
+              Prénom NOM, « Modifier » à droite ; puis un téléphone par ligne (par paires), puis un e-mail par ligne. CE QU'IL Y AVAIT : tout sur une ligne. */}
+          <ContactEnLignes g={{ id: c.id, civilite: c.civilite, prenom: c.prenom, nom: c.nom, coordonnees: c.coordonnees }}
+            avant={<span className="fcp-pastille" data-fcp-statut>{c.categorie === 'personnalise' ? c.libelle : libelleCategorieImmeuble(c.categorie, null)}</span>}
+            droite={<button type="button" className="fcp-lien" onClick={() => setEdition({ ...c, coordonnees: c.coordonnees.map((k) => ({ ...k })) })} data-fcp-modifier-contact>Modifier</button>} />
         </li>))}</ul>
       {edition !== null ? (
         <EditionContact c={edition} onChange={setEdition} onAnnuler={() => setEdition(null)} autres={contacts} immeuble={f.libelle} syndicId={f.syndic?.id ?? null}
