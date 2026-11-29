@@ -76,7 +76,8 @@ export function nouveauAuClic(q: string, alerte: boolean): EditionContact {
  */
 export function phraseRattachement(nomCopropriete: string): string {
   const n = nomCopropriete.trim();
-  return n !== '' ? `Sera rattaché à la copropriété ${n}` : 'Sera rattaché à cette copropriété';
+  // 🔴 (Arno, 29/11/2026, 18h41, point 2) la phrase dit les DEUX gestes : le rattachement à la copropriété et l'ajout à l'annuaire du syndic
+  return n !== '' ? `Sera rattaché à la copropriété ${n} et ajouté à l’annuaire du syndic` : 'Sera rattaché à cette copropriété et ajouté à l’annuaire du syndic';
 }
 
 export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange, acces, adresses = [] }: {

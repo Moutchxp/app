@@ -176,11 +176,11 @@ describe('la fiche', () => {
       await act(async () => { vi.advanceTimersByTime(250); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
       await act(async () => { ($('[data-csc-creer]') as HTMLElement).click(); });
       const phrase = () => $('[data-csc-nouveau] [data-fsy-rattache]').textContent;
-      expect(phrase()).toBe('Sera rattaché à cette copropriété');
+      expect(phrase()).toBe('Sera rattaché à cette copropriété et ajouté à l’annuaire du syndic');
       await saisir('[data-fcp-nom]', 'Résidence _TEST Marceau');
-      expect(phrase()).toBe('Sera rattaché à la copropriété Résidence _TEST Marceau');
+      expect(phrase()).toBe('Sera rattaché à la copropriété Résidence _TEST Marceau et ajouté à l’annuaire du syndic');
       await saisir('[data-fcp-nom]', '');
-      expect(phrase()).toBe('Sera rattaché à cette copropriété');
+      expect(phrase()).toBe('Sera rattaché à cette copropriété et ajouté à l’annuaire du syndic');
       expect($('[data-csc-nouveau]').textContent).not.toContain('Résidence Les Tilleuls');
     } finally { global.fetch = avant; vi.useRealTimers(); }
   });

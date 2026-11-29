@@ -321,7 +321,7 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect(boutons.filter((t) => t.includes('Copier') || t.includes('Écrire'))).toEqual([]);
     expect(f.querySelector('.slm-case, [data-place-vide]')).toBeNull();
     // 🔴 (Arno, 29/11/2026, 11h50, point 3) plus l'adresse (« Sera rattaché à : 12 rue _test », faux) : la copropriété
-    expect(f.querySelector('[data-fsy-rattache]')!.textContent).toBe('Sera rattaché à cette copropriété');
+    expect(f.querySelector('[data-fsy-rattache]')!.textContent).toBe('Sera rattaché à cette copropriété et ajouté à l’annuaire du syndic');
     expect(f.textContent).not.toContain('Sera rattaché à :');
   });
 
@@ -393,8 +393,8 @@ describe('les contacts du syndic de cette copropriété', () => {
   });
 
   it('🔴 (point 3, PUR) la phrase : le nom de la copropriété s’il est saisi, sinon « cette copropriété »', () => {
-    expect(phraseRattachement('Résidence _TEST Les Tilleuls ')).toBe('Sera rattaché à la copropriété Résidence _TEST Les Tilleuls');
-    expect(phraseRattachement('   ')).toBe('Sera rattaché à cette copropriété');
+    expect(phraseRattachement('Résidence _TEST Les Tilleuls ')).toBe('Sera rattaché à la copropriété Résidence _TEST Les Tilleuls et ajouté à l’annuaire du syndic');
+    expect(phraseRattachement('   ')).toBe('Sera rattaché à cette copropriété et ajouté à l’annuaire du syndic');
   });
 
   // 🔴🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact actif du syndic : le serveur refuse, la fenêtre s'ouvre (trois choix)
