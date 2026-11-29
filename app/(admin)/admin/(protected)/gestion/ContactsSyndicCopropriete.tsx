@@ -193,7 +193,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
     <div data-fcp-gestionnaires>
       <style>{CSS_CONTACT_EN_LIGNES + CSS_CSC}</style>
       {/* 🔴 (Arno, 29/11/2026, 17h16, point 4) « Annuaire des contacts de cette copropriété » devient « Contact(s) syndic rattaché(s) à cette copropriété », partout (ce composant est le seul à le porter) */}
-      <p className="fcp-sous-titre" data-csc-titre>Contact(s) syndic rattaché(s) à cette copropriété</p>
+      {/* 🔴 (Arno, 29/11/2026, 17h52) une ligne d'espace sous ce titre, avant le premier contact comme avant la mention rouge « Aucun contact… » */}
+      <p className="fcp-sous-titre csc-titre" data-csc-titre>Contact(s) syndic rattaché(s) à cette copropriété</p>
       {/* 🔴 (Arno, 29/11/2026, 11h50, point 2) aucun contact du syndic : la mention en ROUGE, une ligne d'espace, et le bouton « + Créer/Rattacher » rouge qui
           pulse (la même animation que « Créer un nouveau contact ») ; dès qu'un contact est rattaché, mention retirée et bouton blanc.
           CE QU'IL Y AVAIT : « Aucun gestionnaire affecté. » en gris. */}
@@ -325,5 +326,7 @@ const CSS_CSC = `
   animation:ccl-rebond 260ms ease-out, pvv-pulsation 1.1s ease-in-out 260ms infinite}
 @media (prefers-reduced-motion: reduce){.csc-creer--alerte,.csc-ouvrir--alerte{animation:none}}
 .csc-aucun{color:var(--color-svv-red);font-weight:700;margin:0 0 1.5em}
+/* (Arno, 29/11/2026, 17h52) une ligne d espace sous le titre du bloc, avant le premier contact ou la mention rouge */
+.fcp-sous-titre.csc-titre{margin-bottom:1lh}
 .csc-nouveau{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-surface)}
 `;

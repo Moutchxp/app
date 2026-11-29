@@ -105,6 +105,9 @@ describe('les contacts du syndic de cette copropriété', () => {
       { sorte: 'telephone' as const, libelle: 'Ligne directe', valeur: '0140000002' }, { sorte: 'email' as const, libelle: 'Email service', valeur: 'compta@cabinet.test' }] };
     rendre([MULTI]);
     expect($('[data-csc-titre]').textContent).toBe('Contact(s) syndic rattaché(s) à cette copropriété'); // (17h16, point 4) était « Annuaire des contacts de cette copropriété »
+    // 🔴 (Arno, 29/11/2026, 17h52) une ligne d'espace sous le titre, avant le premier contact (et avant la mention rouge, même titre, même règle)
+    expect($('[data-csc-titre]').classList.contains('csc-titre')).toBe(true);
+    expect([...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ')).toContain('.fcp-sous-titre.csc-titre{margin-bottom:1lh}');
     expect(container.textContent).not.toContain('Contact(s) syndic de cette copropriété');
     const c = $('[data-csc-rattache="7"] [data-csc-contact="7"]');
     // (13h46, point 1) une grille : la ligne du nom, l'action (sa propre colonne, à droite, sur la hauteur du contact), puis les coordonnées
