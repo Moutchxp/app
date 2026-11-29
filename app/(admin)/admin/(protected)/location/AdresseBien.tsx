@@ -120,7 +120,7 @@ export function AdresseBien({ valeur, onChange, etiquette, manque, id, nom = 'ad
 export function FenetreSansNumero({ adresse, onCorriger, onConfirmer }: { adresse: AdresseBienSaisie; onCorriger: () => void; onConfirmer: () => void }) {
   return (
     <FenetreCarte titre={TITRE_SANS_NUMERO_PERSONNE} lignes={texteSansNumeroPersonne(adresseBienEnLigne(adresse))}
-      boutons={[{ mot: 'Corriger', onClic: onCorriger }, { mot: 'Confirmer', principal: true, onClic: onConfirmer }]} onFermer={onCorriger} />
+      boutons={[{ mot: 'Annuler', onClic: onCorriger }, { mot: 'Confirmer', principal: true, onClic: onConfirmer }]} onFermer={onCorriger} /* 🔴 (décision d'Arno, 29/11/2026) « Corriger » devient « Annuler », même effet */ />
   );
 }
 

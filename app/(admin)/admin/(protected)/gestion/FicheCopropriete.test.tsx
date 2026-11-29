@@ -538,7 +538,7 @@ describe('🔴 (16/11/2026) une adresse SANS NUMÉRO : la fenêtre d’avertisse
     expect(f.classList.contains('dcp-alerte')).toBe(true);
     expect(f.textContent).toContain('Adresse sans numéro');
     expect(f.textContent).toContain('Cette adresse n’a pas de numéro : Rue Pierre Lhomme, 92400 COURBEVOIE.');
-    expect([...f.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Corriger', 'Confirmer']);
+    expect([...f.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Annuler', 'Confirmer']); // (décision d'Arno, 29/11/2026)
     expect(document.querySelectorAll('[data-fcp-adresse="secondaire"]')).toHaveLength(1);
   });
   it('« Corriger » : rien n’est ajouté, le champ est vidé et reprend la main', async () => {

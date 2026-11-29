@@ -956,7 +956,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
                   // « Corriger » : rien n'est ajouté, la main revient au champ des suggestions
                   setSansNumero(null); setAutre(''); setAutreChoisie(null);
                   setTimeout(() => (document.getElementById(idAutre) as HTMLInputElement | null)?.focus(), 0);
-                }}>Corriger</button>
+                }}>{/* (décision d'Arno, 29/11/2026) « Corriger » devient « Annuler », même effet : retour au champ */}Annuler</button>
                 <button type="button" className="svv-btn svv-btn-primary gst-btn" data-fcp-sans-numero-confirmer onClick={() => {
                   const a = sansNumero; setSansNumero(null);
                   if (ajouter(a, true)) { setAutre(''); setAutreChoisie(null); }

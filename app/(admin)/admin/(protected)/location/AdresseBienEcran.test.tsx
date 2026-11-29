@@ -115,7 +115,7 @@ describe('🔴 « Nouveau bien » : l’adresse se CHOISIT dans la liste', () =>
     await soumettre();
     expect(posts).toHaveLength(0);
     expect(q('[data-fenetre-carte]')?.textContent).toContain('Cette adresse n’a pas de numéro : Rue du Port, 92400 COURBEVOIE.');
-    await clic(bouton('Corriger'));
+    await clic(bouton('Annuler')); // (décision d'Arno, 29/11/2026) « Corriger » devient « Annuler », même effet
     expect(posts).toHaveLength(0);
     await soumettre();
     await clic(bouton('Confirmer'));

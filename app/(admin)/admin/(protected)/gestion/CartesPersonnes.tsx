@@ -1206,7 +1206,7 @@ export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, 
       )}
       {fenetreAdresse === 'sans_numero' && (
         <FenetreCarte titre={TITRE_SANS_NUMERO_PERSONNE} lignes={texteSansNumeroPersonne(`${adresse.trim()}${codePostal.trim() !== '' || commune.trim() !== '' ? `, ${[codePostal.trim(), commune.trim()].filter(Boolean).join(' ')}` : ''}`)}
-          boutons={[{ mot: 'Corriger', onClic: () => setFenetreAdresse(null) },
+          boutons={[{ mot: 'Annuler', onClic: () => setFenetreAdresse(null) }, /* (décision d'Arno, 29/11/2026) « Corriger » devient « Annuler », même effet */
             { mot: 'Confirmer', principal: true, onClic: () => { setSansNumeroConfirme(true); setFenetreAdresse(null); soumettre(false, true); } }]}
           onFermer={() => setFenetreAdresse(null)} />
       )}

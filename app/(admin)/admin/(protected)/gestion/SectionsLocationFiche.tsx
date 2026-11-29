@@ -743,7 +743,7 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
       {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
       {fenetreSansNumero && (
         <FenetreCarte titre={TITRE_SANS_NUMERO_PERSONNE} lignes={texteSansNumeroPersonne(adresseBienEnLigne(adr))}
-          boutons={[{ mot: 'Corriger', onClic: () => setFenetreSansNumero(false) },
+          boutons={[{ mot: 'Annuler', onClic: () => setFenetreSansNumero(false) }, /* (décision d'Arno, 29/11/2026) « Corriger » devient « Annuler », même effet */
             { mot: 'Confirmer', principal: true, onClic: () => { setAdrEtat((x) => ({ ...x, sansNumeroConfirme: true })); setFenetreSansNumero(false); void enregistrer(true); } }]}
           onFermer={() => setFenetreSansNumero(false)} />
       )}

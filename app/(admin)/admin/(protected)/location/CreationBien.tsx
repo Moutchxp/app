@@ -1365,7 +1365,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         if (a === null) return null;
         return (
           <FenetreCarte titre={TITRE_SANS_NUMERO_PERSONNE} lignes={texteSansNumeroPersonne(adresseBienEnLigne(a))}
-            boutons={[{ mot: 'Corriger', onClic: () => setFenetreSansNumero(null) },
+            boutons={[{ mot: 'Annuler', onClic: () => setFenetreSansNumero(null) }, /* (décision d'Arno, 29/11/2026) « Corriger » devient « Annuler », même effet */
               { mot: 'Confirmer', principal: true, onClic: () => confirmerSansNumero(fenetreSansNumero) }]}
             onFermer={() => setFenetreSansNumero(null)} />
         );
