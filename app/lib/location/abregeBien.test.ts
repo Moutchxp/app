@@ -18,11 +18,19 @@ describe('le bien en abrégé', () => {
     // la Location d'abord : ses pièces l'emportent sur le « Type N » importé
     expect(abregerBien(B({ categorie: 'logement', typeLogement: 'appartement', nombrePieces: 2, nature: 'Appartement', typeBien: 'Type 4' }))).toBe('Appart T2');
   });
-  it('parking (garage, box compris) → « Pk » ; cave, maison, local (commercial, bureaux) → « Cave », « Maison », « Local »', () => {
+  it('parking → « Pk » ; 🔴 (décision d’Arno, 29/11/2026, (2)) garage et box gardent leur nom ; cave, maison, local → « Cave », « Maison », « Local »', () => {
     expect(abregerBien(B({ nature: 'Parking' }))).toBe('Pk');
-    expect(abregerBien(B({ nature: 'Parking', typeBien: 'Garage' }))).toBe('Pk');
-    expect(abregerBien(B({ nature: 'Box' }))).toBe('Pk');
     expect(abregerBien(B({ categorie: 'parking' }))).toBe('Pk');
+    expect(abregerBien(B({ categorie: 'parking', parkingType: 'place_simple' }))).toBe('Pk');
+    expect(abregerBien(B({ categorie: 'parking', parkingType: 'place_double' }))).toBe('Pk');
+    expect(abregerBien(B({ categorie: 'parking', parkingType: 'box_simple' }))).toBe('Box');
+    expect(abregerBien(B({ categorie: 'parking', parkingType: 'box_double' }))).toBe('Box');
+    expect(abregerBien(B({ categorie: 'box' }))).toBe('Box');
+    expect(abregerBien(B({ nature: 'Box' }))).toBe('Box');
+    expect(abregerBien(B({ nature: 'Box', typeBien: 'Garage' }))).toBe('Box');
+    expect(abregerBien(B({ nature: 'Garage' }))).toBe('Garage');
+    expect(abregerBien(B({ nature: 'Garage', typeBien: 'Garage' }))).toBe('Garage');
+    expect(abregerBien(B({ nature: 'Parking', typeBien: 'Garage' }))).toBe('Garage');
     expect(abregerBien(B({ categorie: 'cave' }))).toBe('Cave');
     expect(abregerBien(B({ nature: 'Maison', typeBien: 'Type 6' }))).toBe('Maison');
     expect(abregerBien(B({ categorie: 'logement', typeLogement: 'maison', nombrePieces: 5 }))).toBe('Maison');

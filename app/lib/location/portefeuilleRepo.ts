@@ -805,14 +805,14 @@ export async function biensPourLocataire(filtre: string, maintenant: Date = new 
   const col = async (c: string): Promise<string> => ((await colonneExisteMemo('gestion_annuaire_lot', c)) ? `lo.${c}::text` : 'NULL::text');
   const [{ rows }, lots] = await Promise.all([query<{ id: string; adresse: string | null; adresse_normalisee: string | null; commune: string | null; proprietaire: string | null;
     annexe: string | null; correspond: boolean; etage: string | null; type_logement: string | null; nature: string | null; type_bien: string | null; statut: string;
-    categorie: string | null; nombre_pieces: string | null; meuble: string | null }>(
+    categorie: string | null; nombre_pieces: string | null; meuble: string | null; parking_type: string | null }>(
     `SELECT lo.id::text, lo.adresse, lo.adresse_normalisee, lo.commune, coalesce(pr.nom_complet, lo.proprietaire_texte) AS proprietaire,
             ${await sqlStatutBien('lo')} AS statut,
             CASE WHEN EXISTS (SELECT 1 FROM gestion_lot_annexe a WHERE a.annexe_id = lo.id)
                  THEN concat_ws(' ', initcap(coalesce(lo.categorie, 'annexe')), 'n° ' || lo.porte) END AS annexe,
             (${conditionMots === '' ? 'cardinality($1::text[]) = 0' : conditionMots}) AS correspond,
             ${await col('etage')} AS etage, ${await col('type_logement')} AS type_logement, lo.nature, lo.type_bien,
-            ${await col('categorie')} AS categorie, ${await col('nombre_pieces')} AS nombre_pieces, ${await col('meuble')} AS meuble
+            ${await col('categorie')} AS categorie, ${await col('nombre_pieces')} AS nombre_pieces, ${await col('meuble')} AS meuble, ${await col('parking_type')} AS parking_type
        FROM gestion_annuaire_lot lo LEFT JOIN gestion_annuaire_proprietaire pr ON pr.id = lo.proprietaire_id
       WHERE ${await sqlBienDuPortefeuille('lo')}`, [t.mots]),
     lireLotsPourVacance()]);
@@ -829,7 +829,7 @@ export async function biensPourLocataire(filtre: string, maintenant: Date = new 
       adresse: [r.adresse, r.commune].filter((x) => x).join(', ') || `Bien ${r.id}`,
       proprietaires: r.proprietaire && r.proprietaire.trim() !== '' ? r.proprietaire : null,
       bien: abregerBien({ categorie: r.categorie ?? null, typeLogement: r.type_logement ?? null, nombrePieces: r.nombre_pieces == null ? null : Number(r.nombre_pieces),
-        meuble: r.meuble == null ? null : r.meuble === 'true', nature: r.nature ?? null, typeBien: r.type_bien ?? null }),
+        meuble: r.meuble == null ? null : r.meuble === 'true', nature: r.nature ?? null, typeBien: r.type_bien ?? null, parkingType: r.parking_type ?? null }),
       loue,
       // Arno (21/10/2026, 403) : l'envoi à ADHOC & MONGA n'est proposé que pour un bien EN GESTION.
       enGestion: r.statut === 'en_gestion',

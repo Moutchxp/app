@@ -6,7 +6,8 @@ import { piecesDeType } from '../gestion/pastillesBien';
  * ══ 🔴🔴 (Arno, 29/11/2026, 14h16, point 3) LE BIEN EN ABRÉGÉ — UNE SEULE FONCTION, PARTAGÉE. PUR. ══════════════════════════════════════════════════════
  * « toujours mettre l'adresse en premier, ensuite le nom du propriétaire, ensuite le bien, en réduisant au maximum les écritures ». Le bien :
  *   · appartement → « Appart » + son type (« Appart T2 ») ; Type 1 ou studio → « Studio » ;
- *   · parking → « Pk » (garage et box compris : la même famille, `familleDeCategorie`) ; cave, maison, local → « Cave », « Maison », « Local »
+ *   · parking → « Pk » ; 🔴 (décision d'Arno, 29/11/2026, (2)) garage et box GARDENT LEUR NOM : « Garage », « Box » (Location : `parking_type` box_* ;
+ *     import : « Garage », « Box » dans la nature ou le type) ; cave, maison, local → « Cave », « Maison », « Local »
  *     (locaux commerciaux, bureaux : « Local ») ;
  *   · « meublé » à la fin si meublé (« Studio meublé », « Appart T3 meublé ») ;
  *   · type inconnu → « À renseigner ».
@@ -24,6 +25,8 @@ export interface BienAAbreger {
   nature: string | null;
   /** import : « Type 2 », « Studio », « Garage »… */
   typeBien: string | null;
+  /** Location : place_simple, place_double, box_simple, box_double */
+  parkingType?: string | null;
 }
 
 const vide = (v: string | null | undefined): boolean => v === null || v === undefined || v.trim() === '' || /^\s*[àa] renseigner\s*$/iu.test(v);
@@ -33,7 +36,12 @@ export function abregerBien(b: BienAAbreger): string {
   if (rien) return BIEN_A_RENSEIGNER;
   const cat = categorieDuBien({ categorie: b.categorie ?? null, nature: vide(b.nature) ? null : b.nature, typeBien: vide(b.typeBien) ? null : b.typeBien });
   if (cat === 'cave') return 'Cave';
-  if (cat === 'parking' || cat === 'box') return 'Pk';
+  if (cat === 'parking' || cat === 'box') {
+    const texte = `${b.nature ?? ''} ${b.typeBien ?? ''}`;
+    if (cat === 'box' || /^box/u.test(b.parkingType ?? '') || /(?<!\p{L})box(?!\p{L})/iu.test(texte)) return 'Box';
+    if (/garage/iu.test(texte)) return 'Garage';
+    return 'Pk';
+  }
   if (cat === 'local') return 'Local';
   if (cat === 'autre') return BIEN_A_RENSEIGNER;
   // un logement
