@@ -53,7 +53,7 @@ export const MOTIF_TOUS_LIBRES = 'Les autres bâtiments de cette copropriété o
  * « Confirmer cet intitulé » / « Corriger ») ; un intitulé personnalisé, ou un nom qui suit la numérotation, n'en demande pas. La référence reste
  * celle déjà enregistrée (le premier bâtiment en lettre ou en chiffre) : une exception confirmée ne la change pas.
  */
-export type RaisonAvertissement = 'autre_numerotation' | 'tous_libres';
+export type RaisonAvertissement = 'autre_numerotation' | 'tous_libres' | 'autres_adresses' | 'premier_de_l_adresse';
 export interface AvertissementBatiment { libelle: string; sorte: 'lettre' | 'chiffre'; raison: RaisonAvertissement; reference: Nomenclature | null; intitules: string[]; motif: string }
 
 /** L'avertissement d'UN nouveau bâtiment (`null` : aucun). `reference` : la règle en place (enregistrée, ou fixée par le premier). PUR. */
@@ -105,6 +105,84 @@ export const connusPourAdresse = (connus: readonly BatimentConnu[], adresseCle: 
 /** La référence de numérotation d'une adresse (voir l'encadré). `effective` : la règle de la copropriété (enregistrée, ou tirée de ses bâtiments). PUR. */
 export function nomenclatureDeLAdresse(effective: Nomenclature | null, connus: readonly BatimentConnu[], adresseCle: string, independantes: boolean): Nomenclature | null {
   return independantes ? nomenclatureDe(null, connusPourAdresse(connus, adresseCle, true)) : nomenclatureDe(effective, connus);
+}
+
+/**
+ * ══ 🔴🔴 Arno (29/11/2026, 14h48, point 1) — LA NUMÉROTATION ENTRE LES ADRESSES D'UNE MÊME COPROPRIÉTÉ ═════════════════════════════════════════════
+ * CE QU'IL Y AVAIT (18/11/2026) : chaque adresse se numérotait seule — le premier bâtiment d'une adresse neuve n'était comparé à rien, et l'alerte lettres /
+ * chiffres ne jouait qu'à l'intérieur d'une adresse. DÉSORMAIS (une seule règle, écran ET serveur) :
+ *   · le 1er bâtiment / cage d'une adresse est comparé à la numérotation des AUTRES adresses de la copropriété (celle déjà en place) : de nature différente
+ *     → la fenêtre « Les autres adresses de cette copropriété utilisent des chiffres (1, 2…). Confirmer « A » ou modifier ? » ;
+ *   · les suivants de cette adresse ont pour référence le 1er bâtiment saisi À CETTE ADRESSE (même s'il a été confirmé contre les autres adresses) : chaque
+ *     nouveau de nature différente → la fenêtre, à chaque fois ; de même nature que le 1er → aucune, même après une exception confirmée ;
+ *   · intitulés libres (« Côté cour ») : la règle d'avant (`avertissementBatiment`), inchangée.
+ * Une adresse qui a DÉJÀ des bâtiments numérotés : sa référence est leur nature ; s'ils sont mélangés (exceptions confirmées), la nature MAJORITAIRE (le
+ * registre ne garde pas un ordre de création fiable pour les bâtiments venus des biens). PUR.
+ */
+export const motifAutresAdresses = (reference: Nomenclature, libelle: string): string =>
+  `Les autres adresses de cette copropriété utilisent des ${reference === 'chiffres' ? 'chiffres (1, 2…)' : 'lettres (A, B…)'}. Confirmer «\u00a0${libelle}\u00a0» ou modifier ?`;
+export const motifPremierDeLAdresse = (reference: Nomenclature, libelle: string): string =>
+  `Le premier bâtiment de cette adresse utilise des ${reference === 'chiffres' ? 'chiffres (1, 2…)' : 'lettres (A, B…)'}. Confirmer «\u00a0${libelle}\u00a0» ou modifier ?`;
+const natureDe = (sorte: SorteBatiment): Nomenclature | null => (sorte === 'lettre' ? 'lettres' : sorte === 'chiffre' ? 'chiffres' : null);
+
+/** La numérotation déjà en place à une adresse (ses bâtiments numérotés) : la seule, ou la majoritaire ; aucun numéroté : `null`. PUR. */
+export function nomenclatureEnPlace(connus: readonly Pick<BatimentConnu, 'sorte'>[]): Nomenclature | null {
+  const l = connus.filter((b) => b.sorte === 'lettre').length;
+  const c = connus.filter((b) => b.sorte === 'chiffre').length;
+  return l === 0 && c === 0 ? null : l >= c ? 'lettres' : 'chiffres';
+}
+
+/** Les bâtiments connus des AUTRES adresses de la copropriété (adresse connue, différente de celle-ci). PUR. */
+export const connusAutresAdresses = (connus: readonly BatimentConnu[], adresseCle: string): BatimentConnu[] =>
+  connus.filter((c) => c.adresseCle != null && c.adresseCle !== adresseCle);
+
+/**
+ * Les nouveaux bâtiments d'UNE adresse, dans l'ordre de création, chacun avec son avertissement (la règle ci-dessus). `ici` : les bâtiments déjà connus à
+ * cette adresse ; `autres` : la numérotation des autres adresses de la copropriété (`nomenclatureEnPlace(connusAutresAdresses(…))`). PUR.
+ */
+export function avertissementsDeLAdresse(bruts: readonly string[], ici: readonly BatimentConnu[], autres: Nomenclature | null): { libelle: string; avertissement: AvertissementBatiment | null }[] {
+  let reference = nomenclatureEnPlace(ici);
+  const vus = [...ici];
+  return bruts.map((brut) => {
+    const b = batimentDe(brut);
+    let avertissement: AvertissementBatiment | null = null;
+    if (b !== null && b.sorte !== 'libre' && !vus.some((x) => x.cle === b.cle)) {
+      const nature = natureDe(b.sorte) as Nomenclature;
+      const intitules = menuBatiments(vus).map((x) => x.libelle);
+      if (reference !== null) {
+        if (reference !== nature) avertissement = { libelle: b.libelle, sorte: b.sorte, raison: 'premier_de_l_adresse', reference, intitules, motif: motifPremierDeLAdresse(reference, b.libelle) };
+      } else {
+        // le 1er numéroté de cette adresse : comparé aux autres adresses ; sans numérotation ailleurs, la règle d'avant (intitulés tous libres…)
+        avertissement = autres !== null
+          ? (autres !== nature ? { libelle: b.libelle, sorte: b.sorte, raison: 'autres_adresses', reference: autres, intitules, motif: motifAutresAdresses(autres, b.libelle) } : null)
+          : avertissementBatiment(brut, null, vus);
+        reference = nature; // il devient la référence de son adresse, confirmé ou non
+      }
+    }
+    if (b !== null && !vus.some((x) => x.cle === b.cle)) vus.push(b);
+    return { libelle: brut, avertissement };
+  });
+}
+
+/** L'avertissement d'un nom tapé, APRÈS les bâtiments créés pendant la saisie à cette adresse (dans leur ordre) — la règle par adresse. PUR. */
+export function avertissementApresSaisieDeLAdresse(brut: string, ici: readonly BatimentConnu[], autres: Nomenclature | null, enAttente: readonly string[]): AvertissementBatiment | null {
+  const cle = batimentDe(brut)?.cle;
+  const vus = new Set<string>();
+  const avant = enAttente.filter((x) => {
+    const k = batimentDe(x)?.cle;
+    if (k === undefined || k === cle || vus.has(k)) return false;
+    vus.add(k); return true;
+  });
+  const av = avertissementsDeLAdresse([...avant, brut], ici, autres);
+  return av[av.length - 1].avertissement;
+}
+
+/** Le refus d'une saisie à UNE adresse (serveur) : un nouveau qui appelle la fenêtre et n'a pas été confirmé. PUR. */
+export function refusDeLAdresse(nouveaux: readonly { libelle: string; confirme?: boolean }[], ici: readonly BatimentConnu[], autres: Nomenclature | null): string | null {
+  if (nouveaux.some((x) => batimentDe(x.libelle) === null)) return 'Donnez un nom au bâtiment ou à la cage d’escalier.';
+  const av = avertissementsDeLAdresse(nouveaux.map((x) => x.libelle), ici, autres);
+  const manque = av.find((x, i) => x.avertissement !== null && nouveaux[i].confirme !== true);
+  return manque?.avertissement?.motif ?? null;
 }
 
 /**

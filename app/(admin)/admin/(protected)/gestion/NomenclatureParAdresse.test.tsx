@@ -113,11 +113,12 @@ describe('🔴 la fiche Copropriété : deux adresses, deux numérotations indé
   it('« 3 » à l’adresse en lettres : la fenêtre ; « Confirmer » l’accepte (confirmé) ; « D » à l’adresse en chiffres : la fenêtre', async () => {
     await act(async () => { root.render(createElement(Hote)); });
     await ajouter('a1', '3');
-    expect(fenetre()?.textContent).toContain('« 3 » est un chiffre');
+    // 🔴 (Arno, 29/11/2026, 14h48, point 1) le texte de la règle par adresse (avant : « 3 » est un chiffre, alors que…)
+    expect(fenetre()?.textContent).toContain('Le premier bâtiment de cette adresse utilise des lettres (A, B…). Confirmer «\u00a03\u00a0» ou modifier ?');
     await clic(document.querySelector('[data-dcp-confirmer]') as HTMLElement);
     expect(digicodesModifies(dernier).find((d) => d.cle === 'a1')?.batiments).toEqual([{ libelle: '3', code: '', aucun: false, confirme: true }]);
     await ajouter('a2', 'D');
-    expect(fenetre()?.textContent).toContain('« D » est une lettre');
+    expect(fenetre()?.textContent).toContain('Le premier bâtiment de cette adresse utilise des chiffres (1, 2…). Confirmer «\u00a0D\u00a0» ou modifier ?');
   });
   it('« Corriger » : rien n’est confirmé, la saisie reste ; l’enregistrement le demande encore (jamais en silence)', async () => {
     await act(async () => { root.render(createElement(Hote)); });
@@ -126,5 +127,72 @@ describe('🔴 la fiche Copropriété : deux adresses, deux numérotations indé
     expect(fenetre()).toBeNull();
     expect(($('[data-dcp-adresse="a1"] [data-dcp-nom-batiment]') as HTMLInputElement).value).toBe('3');
     expect(refusDigicodes(dernier, 'lettres', FICHE.batimentsConnus, true)).toContain('« 3 »');
+  });
+});
+
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 14h48, point 1) la numérotation ENTRE les adresses : le 1er bâtiment d'une adresse comparé aux AUTRES adresses de la copropriété,
+ * les suivants au 1er de l'adresse — la même règle partout où un bâtiment se crée.
+ */
+describe('🔴🔴 (14h48, point 1) entre les adresses d’une copropriété', () => {
+  const CHIFFRES = 'Les autres adresses de cette copropriété utilisent des chiffres (1, 2…). Confirmer «\u00a0A\u00a0» ou modifier ?';
+  it('le cas d’Arno, dans le champ du bien (« Nouveau bien », adresse rattachée en cours de saisie) : A (fenêtre), 1 (fenêtre), B (aucune)', async () => {
+    let crees: string[] = [];
+    let confirmes: [string, boolean][] = [];
+    function Hote() {
+      const [v, setV] = useState('');
+      const [att, setAtt] = useState<string[]>([]);
+      crees = att;
+      return createElement(ChoixBatimentCopro, { valeur: v, connus: [], nomenclature: null, escalier: '', desactive: false, autresAdresses: 'chiffres', enAttente: att,
+        onChoix: (l, c) => { setV(l); confirmes = [...confirmes, [l, c]]; }, onCree: (l) => setAtt((x) => [...x, l]) });
+    }
+    await act(async () => { root.render(createElement(Hote)); });
+    await saisir($('[data-cbc-champ]'), 'A'); await entree($('[data-cbc-champ]'));
+    expect(fenetre()?.textContent).toContain(CHIFFRES);
+    await clic(document.querySelector('[data-dcp-confirmer]') as HTMLElement);
+    expect(fenetre()).toBeNull();
+    await saisir($('[data-cbc-champ]'), '1'); await entree($('[data-cbc-champ]'));
+    expect(fenetre()?.textContent).toContain('Le premier bâtiment de cette adresse utilise des lettres (A, B…). Confirmer «\u00a01\u00a0» ou modifier ?');
+    await clic(document.querySelector('[data-dcp-confirmer]') as HTMLElement);
+    await saisir($('[data-cbc-champ]'), 'B'); await entree($('[data-cbc-champ]'));
+    expect(fenetre()).toBeNull();
+    expect(crees).toEqual(['A', '1', 'B']);
+    expect(confirmes.filter(([, c]) => c).map(([l]) => l)).toEqual(['A', '1']);
+  });
+  it('« Corriger » (modifier) : rien n’est ajouté, la main revient au champ ; sans autres adresses, la règle d’avant', async () => {
+    function Hote({ autres }: { autres?: 'chiffres' }) {
+      const [v, setV] = useState('');
+      return createElement(ChoixBatimentCopro, { valeur: v, connus: [], nomenclature: null, escalier: '', desactive: false, onChoix: (l) => setV(l), ...(autres ? { autresAdresses: autres } : {}) });
+    }
+    await act(async () => { root.render(createElement(Hote, { autres: 'chiffres' })); });
+    await saisir($('[data-cbc-champ]'), 'A'); await entree($('[data-cbc-champ]'));
+    await clic(document.querySelector('[data-dcp-corriger]') as HTMLElement);
+    expect(fenetre()).toBeNull();
+    expect(($('[data-cbc-champ]') as HTMLInputElement).value).toBe('A');
+    await act(async () => { root.render(createElement(Hote, {})); });
+    await saisir($('[data-cbc-champ]'), 'C'); await entree($('[data-cbc-champ]'));
+    expect(fenetre()).toBeNull(); // une seule adresse, aucun bâtiment : le premier fixe la règle
+  });
+  it('la fiche copropriété : une adresse SANS bâtiment, les autres en chiffres → « A » ouvre la fenêtre des autres adresses ; le refus tant que non confirmé', async () => {
+    const FICHE3 = { batimentsParAdresse: true, digicodes: [
+      { cle: 'a1', voie: '1 rue Une', codePostal: '92400', commune: 'Courbevoie', commun: { digicode: null, code: null }, batiments: [{ cle: '1', libelle: '1', digicode: null, code: null }] },
+      { cle: 'a2', voie: '2 rue Deux', codePostal: '92400', commune: 'Courbevoie', commun: { digicode: null, code: null }, batiments: [{ cle: '2', libelle: '2', digicode: null, code: null }] },
+      { cle: 'a5', voie: '5 rue Neuve', codePostal: '92400', commune: 'Courbevoie', commun: { digicode: null, code: null }, batiments: [] }],
+      batimentsConnus: [L('1', 'a1'), L('2', 'a2')] };
+    let dernier: DigicodesAdresseSaisis[] = [];
+    function Hote() {
+      const [s, setS] = useState(saisieDigicodesInitiale(FICHE3));
+      dernier = s;
+      return createElement(DigicodesCopropriete, { parAdresse: true, s, onChange: setS, connus: FICHE3.batimentsConnus, nomenclature: 'chiffres', desactive: false });
+    }
+    await act(async () => { root.render(createElement(Hote)); });
+    await clic($('[data-dcp-adresse="a5"] [data-dcp-plus]'));
+    const champ = $('[data-dcp-adresse="a5"] [data-dcp-nom-batiment]');
+    await saisir(champ, 'A'); await entree(champ);
+    expect(fenetre()?.textContent).toContain(CHIFFRES);
+    expect(refusDigicodes(dernier, 'chiffres', FICHE3.batimentsConnus, true)).toContain('« A »');
+    await clic(document.querySelector('[data-dcp-confirmer]') as HTMLElement);
+    expect(refusDigicodes(dernier, 'chiffres', FICHE3.batimentsConnus, true)).toBeNull();
+    expect(digicodesModifies(dernier).find((d) => d.cle === 'a5')?.batiments).toEqual([{ libelle: 'A', code: '', aucun: false, confirme: true }]);
   });
 });

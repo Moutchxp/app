@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ sql: [] as { s: string; p: unknown[] }[], ecrits: [] as Record<string, unknown>[], liens: [] as unknown[][], issue: { ok: true, change: true, id: 1 } as Record<string, unknown>,
   fiche: null as unknown, change: true }));
 const inscrits = vi.hoisted(() => [] as string[]);
+const lecture = vi.hoisted(() => ({ avec: false }));
 const q = vi.hoisted(() => async (sql: string, p: unknown[] = []) => {
   const s = sql.replace(/\s+/g, ' ').trim(); h.sql.push({ s, p });
   if (s.startsWith('SELECT immeuble, adresse, code_postal AS cp, commune')) return { rows: [{ immeuble: 'Résidence Les Tilleuls', adresse: '12 rue des Lilas', cp: '75011', commune: 'Paris', batiment: null }] };
@@ -13,7 +14,7 @@ vi.mock('../db/client', () => ({ query: q, withTransaction: async (fn: (x: typeo
 vi.mock('../location/sondeLocation', () => ({ colonneExisteMemo: async () => true }));
 vi.mock('./coproprieteRepo', () => ({ ficheCopropriete: async () => h.fiche, etatPlace: () => null }));
 vi.mock('./digicodesRepo', () => ({
-  digicodesUnifiesDisponibles: async () => true, digicodesDesAdresses: async () => [], mailsGestionDesAdresses: async () => new Map(),
+  digicodesUnifiesDisponibles: async () => true, digicodesDesAdresses: async (cles: string[]) => (lecture.avec ? cles.map((cle) => ({ cle, commun: { code: null, nbBiens: 0 }, batiments: [] })) : []), mailsGestionDesAdresses: async () => new Map(),
   // 🔴 (lot 5) la clé de référence d'une écriture d'origine : ici, chaque adresse garde la sienne (éprouvée dans digicodeReference.test.ts)
   cleDeReferenceDigicode: async (cle: string) => cle,
   RefusDigicode: class RefusDigicode extends Error {},
@@ -111,5 +112,38 @@ describe('🔴 ce qui a RÉELLEMENT été écrit', () => {
     const autres = { ecrit: 0 };
     await ecrireDigicodesDuBien(q as never, 5, { ...RIEN, autres: [{ libelle: 'C', confirme: false, code: null }, { libelle: 'B', confirme: false, code: null }] }, 'fiche_bien', AUTEUR, autres);
     expect(autres.ecrit).toBe(1); // C est nouveau ; B est déjà au registre
+  });
+});
+
+describe('🔴🔴 (Arno, 29/11/2026, 14h48, point 1) la numérotation ENTRE les adresses, au serveur (la même règle que l’écran)', () => {
+  const MULTI = { ...FICHE, id: 7, batimentsParAdresse: true, nomenclatureEffective: 'chiffres',
+    adresses: [{ cle: 'residence les tilleuls', libelle: 'Résidence Les Tilleuls' }, { cle: '1 rue une', libelle: '1 rue Une' }, { cle: '2 rue deux', libelle: '2 rue Deux' }],
+    batimentsConnus: [{ cle: '1', libelle: '1', sorte: 'chiffre', adresseCle: '1 rue une' }, { cle: '2', libelle: '2', sorte: 'chiffre', adresseCle: '2 rue deux' }] };
+  const journal = () => h.sql.filter((x) => x.s.startsWith('INSERT INTO gestion_journal') && x.p[2] === 'batiment_numerotation_confirmee').map((x) => x.p);
+  it('la lecture dit à l’écran la numérotation des autres adresses', async () => {
+    lecture.avec = true;
+    h.fiche = MULTI;
+    expect((await digicodesPourBien({ adresse: 'Résidence Les Tilleuls', codePostal: '75011', commune: 'Paris' }))?.autresAdresses).toBe('chiffres');
+    h.fiche = FICHE;
+    expect((await digicodesPourBien({ adresse: 'Résidence Les Tilleuls', codePostal: '75011', commune: 'Paris' }))?.autresAdresses).toBeUndefined();
+    lecture.avec = false;
+  });
+  it('« A » (1er de l’adresse, les autres en chiffres) non confirmé : refusé, rien n’est écrit ; confirmé : accepté et JOURNALISÉ sur la copropriété', async () => {
+    h.fiche = MULTI;
+    expect(await ecrireDigicodesDuBien(q as never, 5, { ...RIEN, batiment: 'A' }, 'nouveau_bien', AUTEUR))
+      .toBe('Les autres adresses de cette copropriété utilisent des chiffres (1, 2…). Confirmer «\u00a0A\u00a0» ou modifier ?');
+    expect([h.liens, journal()]).toEqual([[], []]);
+    expect(await ecrireDigicodesDuBien(q as never, 5, { ...RIEN, batiment: 'A', batimentConfirme: true }, 'nouveau_bien', AUTEUR)).toBeNull();
+    expect(journal()).toEqual([['copropriete', 7, 'batiment_numerotation_confirmee', 'A',
+      'Résidence Les Tilleuls — confirmé : Les autres adresses de cette copropriété utilisent des chiffres (1, 2…). Confirmer «\u00a0A\u00a0» ou modifier ?', 2, 'a.jorel@sansvisavis.com']]);
+  });
+  it('le cas d’Arno : A (confirmé), 1 (à confirmer), B (rien) — dans l’ordre de création', async () => {
+    h.fiche = MULTI;
+    const d = { ...RIEN, batiment: 'B', autres: [{ libelle: 'A', confirme: true, code: null }, { libelle: '1', confirme: false, code: null }], ordre: ['A', '1', 'B'] };
+    expect(await ecrireDigicodesDuBien(q as never, 5, d as never, 'nouveau_bien', AUTEUR)).toBe('Le premier bâtiment de cette adresse utilise des lettres (A, B…). Confirmer «\u00a01\u00a0» ou modifier ?');
+    h.sql = [];
+    const ok = { ...d, autres: [{ libelle: 'A', confirme: true, code: null }, { libelle: '1', confirme: true, code: null }] };
+    expect(await ecrireDigicodesDuBien(q as never, 5, ok as never, 'nouveau_bien', AUTEUR)).toBeNull();
+    expect(journal().map((p) => p[3])).toEqual(['A', '1']);
   });
 });

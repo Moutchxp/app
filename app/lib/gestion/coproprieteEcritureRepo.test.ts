@@ -348,7 +348,9 @@ describe('🔴 (lot 3) les digicodes depuis la fiche copropriété', () => {
     expect(r.ok).toBe(true);
     expect(dg.ecrits.map((a) => a[5])).toEqual(['2']);
     expect(ecritures().find((x) => x.s.startsWith('INSERT INTO gestion_copropriete_batiment'))?.p.slice(1, 4)).toEqual(['2', '2', 'chiffre']);
-    expect(ecritures().filter((x) => x.s.includes('SET nomenclature_batiments = $2')).map((x) => x.p[1])).toEqual(['lettres']); // la règle déjà en place, jamais « chiffres »
+    expect(ecritures().filter((x) => x.s.includes('SET nomenclature_batiments = $2')).map((x) => x.p[1])).toEqual(['lettres']); // la règle déjà en place, jamais « chiffres »    // 🔴 (Arno, 29/11/2026, 14h48, point 1) la confirmation est JOURNALISÉE sur la copropriété (le texte de la fenêtre, l'adresse, l'auteur)
+    expect(ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_journal') && x.p[2] === 'batiment_numerotation_confirmee').map((x) => [x.p[0], x.p[3], x.p[6]]))
+      .toEqual([['copropriete', '2', 'a.jorel@sansvisavis.com']]);
   });
   it('un code trop long : refusé dès la saisie ; une adresse qui n’est pas de la copropriété : refusée', async () => {
     // 🔴🔴 (décision d'Arno, 26/11/2026) la limite unique : 15 — 9 caractères passent désormais, 16 sont refusés avec le message (jamais coupés)

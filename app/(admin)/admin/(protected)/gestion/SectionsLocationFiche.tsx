@@ -981,7 +981,7 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
             {!parking && champ('surfaceHabitableM2', famille === 'local' ? 'Surface (m²)' : 'Surface habitable (m²)', { inputMode: 'decimal' })}
             {/* 🔴 (« Digicodes unifiés », lot 4, accord d'Arno) CE QU'IL Y AVAIT : « Bâtiment » en texte libre ; avec la 478 : le menu de la copropriété */}
             {digiBien !== null
-              ? <ChoixBatimentCopro sansAdresse={digiBien.adresseCle === ''} adresse={digiBien.plusieursAdresses === true ? adresseImmeuble(digiBien.adresse.voie, digiBien.adresse.codePostal, digiBien.adresse.commune) : null} valeur={v.batiment} connus={digiBien.connus} nomenclature={digiBien.nomenclature} escalier={v.escalier} desactive={false}
+              ? <ChoixBatimentCopro autresAdresses={digiBien.autresAdresses} /* 🔴 (Arno, 29/11/2026, 14h48, point 1) la règle entre les adresses */ sansAdresse={digiBien.adresseCle === ''} adresse={digiBien.plusieursAdresses === true ? adresseImmeuble(digiBien.adresse.voie, digiBien.adresse.codePostal, digiBien.adresse.commune) : null} valeur={v.batiment} connus={digiBien.connus} nomenclature={digiBien.nomenclature} escalier={v.escalier} desactive={false}
                   onCree={creerBatiment} retires={retraitsBatiment.retires} avis={retraitsBatiment.avis}
                   /* 🔴 Arno (18/11/2026) — les bâtiments créés pendant la saisie comptent pour la numérotation (comme sur « Nouveau bien ») */
                   enAttente={batimentsCrees.map((x) => x.libelle)}

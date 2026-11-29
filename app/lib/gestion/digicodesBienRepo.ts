@@ -1,8 +1,9 @@
 import { query, type RequeteTx } from '../db/client';
 import { batimentsRetires, estRetire } from './batimentRetraitRepo';
 import type { Auteur } from './gestes';
+import { journaliserConfirmations } from './batimentsConfirmationRepo';
 import { colonneExisteMemo } from '../location/sondeLocation';
-import { adressesIndependantes, batimentDe, nomenclatureDe, nomenclatureDeLAdresse, refusDesBatiments, selonOrdreDeCreation, type BatimentConnu, type Nomenclature } from './batimentsCopropriete';
+import { adressesIndependantes, avertissementsDeLAdresse, avertissementsDesBatiments, batimentDe, connusAutresAdresses, nomenclatureDe, nomenclatureDeLAdresse, nomenclatureEnPlace, refusDeLAdresse, refusDesBatiments, selonOrdreDeCreation, type BatimentConnu, type Nomenclature } from './batimentsCopropriete';
 import { immeubleDuBien, type DigicodesAdresseFiche } from './copropriete';
 import { etatPlace, ficheCopropriete } from './coproprieteRepo';
 import { premiereValeur, type DigicodesBienSaisis, type OrigineDigicode } from './digicodes';
@@ -36,6 +37,9 @@ export interface DigicodesPourBien {
   /** 🔴 (Arno, 17/11/2026, « Adresses multiples d'une copropriété ») la copropriété a plusieurs adresses : l'écran dit l'adresse des bâtiments */
   plusieursAdresses?: boolean;
   nomenclature: Nomenclature | null;
+  /** 🔴 (Arno, 29/11/2026, 14h48, point 1) bâtiments rangés par adresse, plusieurs adresses : la numérotation en place aux AUTRES adresses (`null` : aucune) ;
+   *  absente : une seule adresse (la règle d'avant) */
+  autresAdresses?: Nomenclature | null;
   /** la copropriété (pour « Corriger une erreur » / « Garder ce code » : la même route que la fiche Copropriété) */
   copropriete: CoproprieteDuCode;
   /** le bâtiment du bien : celui du lien sûr, sinon son texte « Bâtiment » ; son « Escalier » (pour proposer le bon choix) */
@@ -86,6 +90,7 @@ export async function digicodesPourBien(o: { lotId: number } | { adresse: string
   const nomenclature = fiche === null ? nomenclatureDe(null, connus)
     : nomenclatureDeLAdresse(fiche.nomenclatureEffective, fiche.batimentsConnus, adresseCle, adressesIndependantes(fiche));
   return { adresseCle, adresse, connus, nomenclature,
+    ...(fiche !== null && adressesIndependantes(fiche) ? { autresAdresses: nomenclatureEnPlace(connusAutresAdresses(fiche.batimentsConnus, adresseCle)) } : {}),
     // 🔴 (lot 4) la copropriété a plusieurs adresses : l'écran dit l'adresse des bâtiments proposés
     plusieursAdresses: (fiche?.adresses.length ?? 1) > 1,
     copropriete: { cle: fiche?.cle ?? adresseCle, libelle: fiche?.libelle ?? immeuble, codePostal: fiche?.codePostal ?? cp, commune: fiche?.commune ?? commune },
@@ -182,14 +187,21 @@ export async function ecrireDigicodesDuBien(q: RequeteTx, lotId: number, d: Digi
   // 🔴 Arno (18/11/2026) — dans l'ORDRE où l'écran les a créés (`ordre`) et jugés, et avec la règle de l'ADRESSE du bien (plusieurs adresses : la sienne)
   const nouveaux = selonOrdreDeCreation([...(d.batiment === null ? [] : [{ libelle: d.batiment, confirme: d.batimentConfirme }]), ...d.autres.map((a) => ({ libelle: a.libelle, confirme: a.confirme }))]
     .filter((x) => { const b = batimentDe(x.libelle); return b !== null && !connusIci.some((y) => y.cle === b.cle); }), d.ordre);
+  const confirmes: { libelle: string; motif: string }[] = [];
   if (nouveaux.length > 0) {
     const independantes = adressesIndependantes(fiche);
     const reference = fiche === null ? nomenclatureDe(null, connus) : nomenclatureDeLAdresse(fiche.nomenclatureEffective, connus, adresseCle, independantes);
-    const refus = refusDesBatiments(nouveaux, reference, independantes ? connusIci : connus);
+    // 🔴 (Arno, 29/11/2026, 14h48, point 1) plusieurs adresses : la règle ENTRE les adresses (la même que l'écran) ; chaque confirmation est journalisée
+    const autres = nomenclatureEnPlace(connusAutresAdresses(connus, adresseCle));
+    const refus = independantes ? refusDeLAdresse(nouveaux, connusIci, autres) : refusDesBatiments(nouveaux, reference, connus);
     if (refus !== null) return refus;
+    const avert = independantes ? avertissementsDeLAdresse(nouveaux.map((x) => x.libelle), connusIci, autres) : avertissementsDesBatiments(nouveaux.map((x) => x.libelle), reference, connus);
+    confirmes.push(...avert.flatMap((x, i) => (x.avertissement !== null && nouveaux[i].confirme === true ? [{ libelle: x.avertissement.libelle, motif: x.avertissement.motif }] : [])));
   }
   const lien = await relierBienAuBatiment(q, lotId, copropriete, d.batiment, auteur);
   if (!lien.ok) return lien.motif;
+  // 🔴 (14h48, point 1) les confirmations, journalisées APRÈS le dernier refus rendu (piège withTransaction : un refus rendu ne défait rien)
+  await journaliserConfirmations(q, { coproprieteId: fiche?.id ?? null, lotId, adresse: immeuble, auteur }, confirmes);
   const ecrit = (): void => { if (compte !== undefined) compte.ecrit += 1; };
   if (lien.change) ecrit();
   // ⚠️ à partir d'ici, un refus est LEVÉ (la transaction est annulée : le lien ci-dessus ne reste pas écrit — piège `withTransaction`)

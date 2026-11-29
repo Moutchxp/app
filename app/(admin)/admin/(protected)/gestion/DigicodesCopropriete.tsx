@@ -2,7 +2,7 @@
 
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
-import { avertissementApresSaisie, avertissementsDesBatiments, batimentDe, connusPourAdresse, LIBELLE_BATIMENT_CAGE, menuBatiments, nomenclatureDeLAdresse, type AvertissementBatiment, type BatimentConnu, type Nomenclature } from '../../../../lib/gestion/batimentsCopropriete';
+import { avertissementApresSaisie, avertissementApresSaisieDeLAdresse, avertissementsDeLAdresse, avertissementsDesBatiments, batimentDe, connusAutresAdresses, connusPourAdresse, LIBELLE_BATIMENT_CAGE, menuBatiments, nomenclatureEnPlace, type AvertissementBatiment, type BatimentConnu, type Nomenclature } from '../../../../lib/gestion/batimentsCopropriete';
 import { adresseImmeuble } from '../../../../lib/gestion/syndics';
 import { codeDigicodeTropLong, majusculesBatiment, majusculesDigicode, MAX_CODE_DIGICODE, TEXTE_LIMITE_CODE_DIGICODE } from '../../../../lib/location/digicodeImmeuble';
 import type { EtatPlaceDigicode, FicheCopropriete, MailGestionHisto } from '../../../../lib/gestion/copropriete';
@@ -154,8 +154,10 @@ export function avertissementsSaisie(s: readonly DigicodesAdresseSaisis[], nomen
   return new Map(groupes.flatMap((g) => {
     const nouveaux = g.flatMap((d) => d.batiments.filter((b) => b.nouveau && batimentDe(b.libelle) !== null));
     const ici = independantes ? connusPourAdresse(connus, g[0].cle, true) : connus;
-    const reference = independantes ? nomenclatureDeLAdresse(nomenclature, connus, g[0].cle, true) : nomenclature;
-    const av = avertissementsDesBatiments(nouveaux.map((b) => b.libelle), reference, ici);
+    // 🔴 (Arno, 29/11/2026, 14h48, point 1) plusieurs adresses : le 1er bâtiment d'une adresse comparé aux AUTRES adresses, les suivants au 1er de l'adresse
+    const av = independantes
+      ? avertissementsDeLAdresse(nouveaux.map((b) => b.libelle), ici, nomenclatureEnPlace(connusAutresAdresses(connus, g[0].cle)))
+      : avertissementsDesBatiments(nouveaux.map((b) => b.libelle), nomenclature, ici);
     return nouveaux.flatMap((b, i) => (av[i].avertissement === null ? [] : [[b.k, av[i].avertissement as AvertissementBatiment] as const]));
   }));
 }
@@ -176,6 +178,9 @@ export function refusDigicodes(s: readonly DigicodesAdresseSaisis[], nomenclatur
 }
 /** Le texte de la fenêtre d'avertissement. PUR. */
 export function texteAvertissement(a: AvertissementBatiment): string[] {
+  // 🔴 (Arno, 29/11/2026, 14h48, point 1) entre les adresses : « Les autres adresses de cette copropriété utilisent des chiffres (1, 2…). Confirmer « A » ou
+  // modifier ? » ; à une adresse : « Le premier bâtiment de cette adresse utilise des lettres (A, B…). Confirmer « 1 » ou modifier ? »
+  if (a.raison === 'autres_adresses' || a.raison === 'premier_de_l_adresse') return [a.motif, ...(a.intitules.length > 0 ? [`Intitulés déjà utilisés à cette adresse : ${a.intitules.join(', ')}.`] : [])];
   const nature = a.sorte === 'lettre' ? 'une lettre' : 'un chiffre';
   const corps = a.raison === 'autre_numerotation'
     ? `« ${a.libelle} » est ${nature}, alors que les bâtiments de cette copropriété sont ${a.reference === 'lettres' ? 'nommés par des lettres' : 'numérotés par des chiffres'}. Ce nouvel intitulé ne respecte pas la même numérotation que les autres cages d’escalier de la copropriété.`
@@ -730,6 +735,8 @@ export interface DigicodesPourBienLu {
   copropriete: { cle: string; libelle: string; codePostal: string | null; commune: string | null }; batiment: string | null; batimentLie: boolean; escalier: string | null;
   /** 🔴 (Arno, 17/11/2026, « Adresses multiples d'une copropriété ») la copropriété a plusieurs adresses : l'adresse des bâtiments est dite */
   plusieursAdresses?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 14h48, point 1) la numérotation des AUTRES adresses de la copropriété (absente : une seule adresse) */
+  autresAdresses?: Nomenclature | null;
 }
 
 /** Une réponse du serveur est-elle bien des digicodes d'un bien (sinon : `null`, comme une base sans la 478) ? PUR. */
@@ -883,8 +890,11 @@ export const exempleNom = (n: Nomenclature | null): string => (n === 'lettres' ?
  *   ⑥ clavier (flèches, Entrée, Échap) et doigt ; cibles de 44 px au moins.
  */
 export function ChampBatiment({ valeur, connus, nomenclature, desactive, onSaisie, onChoix, contexte, marque, cle = '', sansAdresse = false, avecAucun = false,
-  ouvrirAuDebut = false, avertir, proposition, placeholder, ariaLabel, replie = false, retires, enAttente = [] }: {
+  ouvrirAuDebut = false, avertir, proposition, placeholder, ariaLabel, replie = false, retires, enAttente = [], autresAdresses }: {
   valeur: string; connus: readonly BatimentConnu[]; nomenclature: Nomenclature | null; desactive: boolean;
+  /** 🔴 (Arno, 29/11/2026, 14h48, point 1) la copropriété a d'autres adresses : leur numérotation en place (`null` : aucune) — le 1er bâtiment de CETTE
+   *  adresse y est comparé, les suivants au 1er de l'adresse ; `undefined` : la règle d'avant (une seule adresse) */
+  autresAdresses?: Nomenclature | null;
   /** la frappe dans le champ (le texte du bâtiment suit) */
   onSaisie: (texte: string) => void;
   /** un bâtiment CHOISI ou AJOUTÉ (`confirme` : l'intitulé hors numérotation a été confirmé dans la fenêtre) */
@@ -967,7 +977,10 @@ export function ChampBatiment({ valeur, connus, nomenclature, desactive, onSaisi
     const deja = existe(n);
     if (deja !== undefined) { setAjout(null); setMessage(null); onChoix(deja.libelle, false); return; }
     // 🔴 Arno (18/11/2026) — après les bâtiments créés pendant la saisie (ceux de l'écran, puis ceux retenus ici), dans leur ordre
-    const a = (avertir ?? ((x: string) => avertissementApresSaisie(x, nomenclature, connus, [...enAttente, ...ajoutes.map((y) => y.libelle)])))(n);
+    // 🔴 (Arno, 29/11/2026, 14h48, point 1) la copropriété a d'autres adresses (`autresAdresses` défini) : la règle par adresse
+    const a = (avertir ?? ((x: string) => (autresAdresses !== undefined
+      ? avertissementApresSaisieDeLAdresse(x, connus, autresAdresses, [...enAttente, ...ajoutes.map((y) => y.libelle)])
+      : avertissementApresSaisie(x, nomenclature, connus, [...enAttente, ...ajoutes.map((y) => y.libelle)]))))(n);
     if (a !== null) { setAlerte({ a, depuisEncadre }); return; }
     retenir(batimentDe(n)?.libelle ?? n, false);
   };
@@ -1050,7 +1063,9 @@ export function ChampBatiment({ valeur, connus, nomenclature, desactive, onSaisi
  * d'avertissement que la fiche Copropriété ; « Aucun bâtiment » : le bien lit le code commun. L'« Escalier » du bien PROPOSE le bon choix quand
  * c'est un bâtiment connu (rien n'est écrasé).
  */
-export function ChoixBatimentCopro({ valeur, connus, nomenclature, escalier, desactive, onChoix, onCree, variante = 'gestion', sansAdresse = false, retires, avis = null, adresse = null, zoneLegendes = null, enAttente = [] }: {
+export function ChoixBatimentCopro({ valeur, connus, nomenclature, escalier, desactive, onChoix, onCree, variante = 'gestion', sansAdresse = false, retires, avis = null, adresse = null, zoneLegendes = null, enAttente = [], autresAdresses }: {
+  /** 🔴 (Arno, 29/11/2026, 14h48, point 1) la numérotation des AUTRES adresses de la copropriété (`undefined` : une seule adresse, la règle d'avant) */
+  autresAdresses?: Nomenclature | null;
   /** 🔴 Arno (18/11/2026) — les bâtiments créés pendant la saisie, dans leur ordre (ils comptent pour la numérotation) */
   enAttente?: readonly string[];
   /**
@@ -1088,7 +1103,7 @@ export function ChoixBatimentCopro({ valeur, connus, nomenclature, escalier, des
     <div className={`${variante === 'location' ? 'loc-champ dcp-cbc--location ' : ''}dcp-champ dcp-champ-bat`} data-cbc>
       {/* 🔴 (Arno, 17/11/2026) renommé « Bâtiment / cage d'escalier » ; un texte d'aide court, entier à 390 px comme à l'ordinateur */}
       <span>{LIBELLE_BATIMENT_CAGE}</span>
-      <ChampBatiment valeur={valeur} connus={connus} nomenclature={nomenclature} desactive={desactive} contexte="bien" marque="cbc" avecAucun sansAdresse={sansAdresse} enAttente={enAttente}
+      <ChampBatiment valeur={valeur} connus={connus} nomenclature={nomenclature} desactive={desactive} contexte="bien" marque="cbc" avecAucun sansAdresse={sansAdresse} enAttente={enAttente} autresAdresses={autresAdresses}
         onSaisie={(v) => onChoix(v, false)} placeholder="ex. A ou 1 (facultatif)" ariaLabel={LIBELLE_BATIMENT_CAGE}
         onChoix={(l, c) => { onChoix(l, c); const b = batimentDe(l); if (onCree !== undefined && b !== null && (!connus.some((x) => x.cle === b.cle) || retires?.has(b.cle) === true)) onCree(l, c); }}
         {...(retires !== undefined ? { retires } : {})}

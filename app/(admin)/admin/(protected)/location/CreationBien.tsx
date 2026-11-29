@@ -1083,7 +1083,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
             {/* 🔴 (« Digicodes unifiés », lot 4, accord d'Arno) CE QU'IL Y AVAIT : « Bâtiment » en texte libre. Avec la 478 : le MENU des bâtiments
                 de la copropriété (le même que la fiche Copropriété), « Ajouter nouveau bâtiment », l'avertissement de numérotation. */}
             {digiBien !== null
-              ? <ChoixBatimentCopro sansAdresse={digiBien.adresseCle === ''} adresse={digiBien.plusieursAdresses === true ? adresseImmeuble(digiBien.adresse.voie, digiBien.adresse.codePostal, digiBien.adresse.commune) : null} valeur={b.batiment} connus={digiBien.connus} nomenclature={digiBien.nomenclature} escalier={b.escalier} desactive={envoi} variante="location"
+              ? <ChoixBatimentCopro autresAdresses={digiBien.autresAdresses} /* 🔴 (Arno, 29/11/2026, 14h48, point 1) la règle entre les adresses */ sansAdresse={digiBien.adresseCle === ''} adresse={digiBien.plusieursAdresses === true ? adresseImmeuble(digiBien.adresse.voie, digiBien.adresse.codePostal, digiBien.adresse.commune) : null} valeur={b.batiment} connus={digiBien.connus} nomenclature={digiBien.nomenclature} escalier={b.escalier} desactive={envoi} variante="location"
                   onCree={creerBatiment} retires={retraitsBatiment.retires} avis={retraitsBatiment.avis} zoneLegendes={zoneLegendesSituation}
                   /* 🔴 Arno (18/11/2026) — les bâtiments créés pendant la saisie comptent pour la numérotation (A et B créés, « 3 » ouvre la fenêtre) */
                   enAttente={batimentsCrees.map((x) => x.libelle)}

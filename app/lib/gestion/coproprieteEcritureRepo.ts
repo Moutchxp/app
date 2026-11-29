@@ -1,4 +1,5 @@
 import { majusculesBatiment } from '../location/digicodeImmeuble';
+import { journaliserConfirmations } from './batimentsConfirmationRepo';
 import { conflitDeLAdresse, deplacerAdresse, type ConflitAdresse } from './adresseCoproExclusiviteRepo';
 import { motifConflitNonConfirme, motifPrincipaleAilleurs, motifExclusiviteAdresse } from './adresseCoproExclusivite';
 import { query, withTransaction, type RequeteTx } from '../db/client';
@@ -10,7 +11,7 @@ import { conflitsDuRattachement, conflitsNonConfirmes, motifConflitParcelle, not
 import { adresseImmeuble, cleImmeuble, nomAvecVille, validerContactsImmeuble, type AdresseSaisie, type ContactImmeubleSaisi } from './syndics';
 import { ficheCopropriete, fiche476Disponible } from './coproprieteRepo';
 import { adresseSansNumero, immeubleDuBien, motifSansNumero, type FicheCopropriete } from './copropriete';
-import { adressesIndependantes, avertissementsDesBatiments, batimentDe, connusPourAdresse, nomenclatureDeLAdresse, refusDesBatiments, type BatimentConnu } from './batimentsCopropriete';
+import { adressesIndependantes, avertissementsDeLAdresse, avertissementsDesBatiments, batimentDe, connusAutresAdresses, connusPourAdresse, nomenclatureDeLAdresse, nomenclatureEnPlace, refusDeLAdresse, refusDesBatiments, type BatimentConnu } from './batimentsCopropriete';
 import { verifierAdresses } from './verificationAdresseRepo';
 import { banIdDeLAdresse, formatUniqueDisponible } from '../adresse/adresseSaisieRepo';
 import { noterRetraitDAdressesRegroupees } from './regroupementCoproprietesRepo';
@@ -216,6 +217,7 @@ export async function enregistrerCopropriete(brut: unknown, auteur: Auteur): Pro
       if (!deplacer.has(cle)) return { ok: false as const, motif: motifConflitNonConfirme(c), conflitAdresse: { ...c, pour: cle } };
       deplacements.push(c);
     }
+    const confirmesBatiments: { adresse: string; libelle: string; motif: string }[] = [];
     // les digicodes : chaque adresse est une adresse de la copropriété ; les NOUVEAUX bâtiments suivent la règle lettres OU chiffres
     if (s.digicodes.length > 0) {
       if (!(await depuisCoproprieteDisponible())) return { ok: false as const, motif: 'La saisie des digicodes dans la fiche copropriété demande la mise à jour de la base (migration 477) : rien n’est enregistré.' };
@@ -230,9 +232,16 @@ export async function enregistrerCopropriete(brut: unknown, auteur: Auteur): Pro
       const groupes = independantes ? s.digicodes.map((d) => [d]) : [s.digicodes];
       for (const g of groupes) {
         const cle = g[0]?.cle ?? '';
-        const refus = refusDesBatiments(g.flatMap((d) => d.batiments.map((y) => ({ libelle: y.libelle, confirme: y.confirme }))),
-          nomenclatureDeLAdresse(lue.nomenclatureEffective, lue.batimentsConnus, cle, independantes), connusPourAdresse(lue.batimentsConnus, cle, independantes));
+        const nouveaux = g.flatMap((d) => d.batiments.map((y) => ({ libelle: y.libelle, confirme: y.confirme })));
+        // 🔴 (Arno, 29/11/2026, 14h48, point 1) plusieurs adresses : la règle ENTRE les adresses (le 1er d'une adresse comparé aux autres, les suivants au
+        // 1er de l'adresse) — la même fonction que l'écran ; chaque confirmation est journalisée (plus bas, une fois la copropriété connue)
+        const ici = connusPourAdresse(lue.batimentsConnus, cle, independantes);
+        const autres = nomenclatureEnPlace(connusAutresAdresses(lue.batimentsConnus, cle));
+        const reference = nomenclatureDeLAdresse(lue.nomenclatureEffective, lue.batimentsConnus, cle, independantes);
+        const refus = independantes ? refusDeLAdresse(nouveaux, ici, autres) : refusDesBatiments(nouveaux, reference, ici);
         if (refus !== null) return { ok: false as const, motif: refus };
+        const avert = independantes ? avertissementsDeLAdresse(nouveaux.map((x) => x.libelle), ici, autres) : avertissementsDesBatiments(nouveaux.map((x) => x.libelle), reference, ici);
+        avert.forEach((x, i) => { if (x.avertissement !== null && nouveaux[i].confirme) confirmesBatiments.push({ adresse: cle, libelle: x.avertissement.libelle, motif: x.avertissement.motif }); });
       }
     }
     if (s.syndicId !== null) {
@@ -391,6 +400,8 @@ export async function enregistrerCopropriete(brut: unknown, auteur: Auteur): Pro
         await q('UPDATE gestion_copropriete SET nomenclature_batiments = $2 WHERE id = $1 AND nomenclature_batiments IS NULL', [coproId, lue.nomenclatureEffective]);
       }
     }
+    // 🔴 (Arno, 29/11/2026, 14h48, point 1) les bâtiments confirmés hors numérotation : au journal de la copropriété
+    for (const c of confirmesBatiments) await journaliserConfirmations(q, { coproprieteId: Number(coproId), adresse: c.adresse, auteur }, [c]);
     // ── ⑦ 🔴 (Arno, 23/11/2026) fiche nouvelle : l'arrêté des comptes et les AG officielles saisis avant le premier « Valider » ──────────────
     await ecrireArreteDans(q, coproId, arrete, auteur);
     await ajouterAgOfficiellesDans(q, coproId, ags.ags, auteur);
