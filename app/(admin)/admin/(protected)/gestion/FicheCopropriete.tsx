@@ -130,6 +130,22 @@ export function digicodesDesAdresses(etat: readonly DigicodesAdresseSaisis[], to
   return out;
 }
 
+/**
+ * 🔴 (Arno, 29/11/2026, 12h04, point 2) « numéroter les 6 blocs de la fenêtre avec une pastille noire et un chiffre blanc à l'intérieur, devant chaque titre
+ * de bloc ». Les numéros suivent l'ordre AFFICHÉ, de 1 à N : un immeuble « hors copropriété » n'a ni « AG et arrêté des comptes » ni « Syndic », ses
+ * blocs vont de 1 à 4. PUR.
+ */
+export type BlocFiche = 'adresses' | 'identite' | 'digicodes' | 'ag' | 'contacts' | 'syndic';
+export function numerosDesBlocs(horsCopropriete: boolean): Partial<Record<BlocFiche, number>> {
+  const ordre: BlocFiche[] = horsCopropriete ? ['adresses', 'identite', 'digicodes', 'contacts'] : ['adresses', 'identite', 'digicodes', 'ag', 'contacts', 'syndic'];
+  return Object.fromEntries(ordre.map((b, i) => [b, i + 1]));
+}
+/** La pastille ronde du numéro, devant le titre du bloc (le nombre se lit aussi : « Bloc 3 »). */
+function PastilleBloc({ n }: { n: number | undefined }) {
+  if (n === undefined) return null;
+  return <span className="fcp-pastille-bloc" aria-label={`Bloc ${n}`} data-fcp-numero-bloc={n}>{n}</span>;
+}
+
 export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number | null; immeuble?: string | null; onFerme: () => void }) {
   useVerrouDefilement();
   const titreId = useId();
@@ -539,6 +555,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
   // le titre : « Bien hors copropriété » dès que la fiche le dit, ou que le bien d'où l'on vient est noté « pas en copropriété »
   const horsAffiche = estHorsCopropriete({ horsCopropriete: hors }, lu?.coproprieteDuBien);
   const titre = titreFicheCopropriete(horsAffiche);
+  const numeros = numerosDesBlocs(horsAffiche); // (Arno, 29/11/2026, 12h04, point 2)
   let corps: React.ReactNode;
   if (lu === null) corps = <p className="loc-muet">{erreur ?? 'Lecture…'}</p>;
   else if (f === null) corps = <p className="loc-muet" data-fcp-vide>Ce bien n’a ni immeuble ni adresse : aucune fiche copropriété possible.</p>;
@@ -547,7 +564,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
     {!f.declaree && <p className="loc-muet" data-fcp-nouvelle>Cette fiche n’existe pas encore : elle sera créée au premier « Valider ».</p>}
     {/* 🔴 (Arno, 24/11/2026) « inverser l'ordre entre le bloc Adresses et le bloc Identité » : Adresses d'abord, puis Identité, puis le reste inchangé */}
     <section className="fcp-bloc" data-fcp-adresses>
-      <h3 className="fcp-titre">Adresses
+      <h3 className="fcp-titre"><PastilleBloc n={numeros.adresses} />Adresses
         <button type="button" className="fcp-plus" aria-expanded={ajoutAdresse} aria-label="Ajouter une adresse à cette copropriété" title="Ajouter une adresse"
           onClick={() => setAjoutAdresse((o) => !o)} data-fcp-plus-adresse>+</button></h3>
       {/* 🔴🔴 (Arno, 26/11/2026, 14h06) « pourquoi chaque ligne est faite différemment ? » : UNE présentation pour TOUTES les adresses, en colonnes alignées —
@@ -686,7 +703,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
     </section>
 
     <section className="fcp-bloc" data-fcp-identite>
-      <h3 className="fcp-titre">Identité</h3>
+      <h3 className="fcp-titre"><PastilleBloc n={numeros.identite} />Identité</h3>
       <label className="fcp-champ"><span>Nom de la copropriété (facultatif)</span>
         <input value={nom} disabled={!f.avec476 || envoi} placeholder={off?.principale.libelle ?? f.libelle} onChange={(e) => setNom(e.target.value)} data-fcp-nom /></label>
       {f.avec476 && <label className="fcp-case"><input type="checkbox" checked={hors} disabled={envoi} onChange={(e) => setHors(e.target.checked)} data-fcp-hors />
@@ -696,7 +713,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
     </section>
 
     <section className="fcp-bloc" data-fcp-digicodes>
-      <h3 className="fcp-titre">Digicodes</h3>
+      <h3 className="fcp-titre"><PastilleBloc n={numeros.digicodes} />Digicodes</h3>
       {/* 🔴🔴 (Arno, 17/11/2026, « Adresses multiples d'une copropriété » : « Bâtiment dont l'adresse n'est pas déductible → « adresse à préciser » sur la
           fiche Copropriété, choix par Arno ; jamais deviné. ») */}
       {(f.batimentsAPreciser ?? []).length > 0 && (
@@ -752,7 +769,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
       {/* 🔴🔴 (Arno, 23/11/2026) « je ne vois pas où saisir la date d'arrêté des comptes pour la copropriété. Je ne vois pas non plus où ajouter une ou
           des dates d'AG » : le bloc « AG et arrêté des comptes », AUSSI pour une fiche nouvelle (avant : « AG de la copropriété : aucune encore (fiche
           à créer). ») — ses saisies partent alors avec le « Valider » ; une fiche enregistrée les écrit tout de suite, comme avant. */}
-      <h3 className="fcp-titre">AG et arrêté des comptes</h3>
+      <h3 className="fcp-titre"><PastilleBloc n={numeros.ag} />AG et arrêté des comptes</h3>
       {/* 🔴 (Arno, 17/11/2026) « + Ajouter un PV d'AG » (devenu « + Ajouter une AG », 23/11) et « Corriger » : dans cette fiche seulement */}
       {/* 🔴 (Arno, 23/11/2026, 512) la date d'arrêté des comptes, à côté des dates d'AGO (facultative) — le même composant que la fenêtre de la sortie */}
       {f.declaree && f.id !== null && <ArreteComptes coproprieteId={f.id} onChange={(x) => { setErreur(null); setInfo(motArreteEnregistre(x.arrete)); }} />}
@@ -761,7 +778,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
 
     <section className="fcp-bloc" data-fcp-contacts>
       <style>{CSS_CONTACT_EN_LIGNES}</style>
-      <h3 className="fcp-titre">Habitants et gardiens</h3>
+      <h3 className="fcp-titre"><PastilleBloc n={numeros.contacts} />Habitants et gardiens</h3>
       <p className="loc-muet fcp-sans-marge" data-fcp-usage-interne>Usage interne : ces coordonnées ne sont jamais communiquées à un autre client, et un habitant ne voit jamais les autres destinataires d’un envoi.</p>
       {contacts.length === 0 && edition === null && <p className="loc-muet fcp-sans-marge">Aucun habitant ni gardien.</p>}
       <ul className="fcp-liste">{contacts.map((c) => (
@@ -781,7 +798,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
 
     {!horsAffiche && <>
       <section className="fcp-bloc" data-fcp-syndic>
-        <h3 className="fcp-titre">Syndic</h3>
+        <h3 className="fcp-titre"><PastilleBloc n={numeros.syndic} />Syndic</h3>
         {f.syndic !== null ? <p className="fcp-sans-marge">
           <button type="button" className="fcp-lien fcp-fort" onClick={() => setFicheSyndic(f.syndic!.id)} data-fcp-ouvrir-syndic>{nomAvecVille(f.syndic.nom, f.syndic.ville)}</button>
           <span className="loc-muet"> — ouvrir sa fiche</span></p> : <p className="loc-muet fcp-sans-marge" data-fcp-sans-syndic>Aucun syndic lié.</p>}
@@ -1095,6 +1112,10 @@ export const CSS_FICHE_COPROPRIETE = `
   box-shadow:0 1px 3px color-mix(in srgb, var(--color-svv-ink) 10%, transparent);min-width:0}
 .fcp-titre{margin:0 0 2px;padding:0 0 8px;display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid var(--color-svv-line);
   font-size:.86rem;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--color-svv-ink)}
+/* (Arno, 29/11/2026, 12h04, point 2) la pastille du numero de bloc : ronde, NOIRE, chiffre BLANC, a la taille du titre, centree sur sa ligne ; en sombre les
+   jetons s inversent (fond clair, chiffre fonce) : toujours lisible */
+.fcp-pastille-bloc{flex:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:1.6em;height:1.6em;padding:0 .3em;
+  border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.95em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 .fcp-sous-titre{margin:4px 0 0;font-weight:800;font-size:.9rem;color:var(--color-svv-ink)}
 .fcp-plus{min-width:36px;min-height:36px;border-radius:999px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font-weight:900;font-size:1.1rem;cursor:pointer}
 .fcp-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}

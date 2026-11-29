@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { BoutonCopropriete, FicheCopropriete, refusContact } from './FicheCopropriete';
+import { BoutonCopropriete, FicheCopropriete, numerosDesBlocs, refusContact } from './FicheCopropriete';
 
 /** 🔴🔴 Arno (16/11/2026, fiche Copropriété, lot 2) — la fenêtre « Copropriété » et son bouton sous celui du syndic. */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -119,6 +119,23 @@ describe('la fiche', () => {
     // « Modifier » ouvre toujours l'édition
     await clic('[data-fcp-contact="gardien"] [data-fcp-modifier-contact]');
     expect(document.querySelector('[data-fcp-statut-choix="gardien"]')).not.toBeNull();
+  });
+  it('🔴 (Arno, 29/11/2026, 12h04, point 2) les 6 blocs NUMÉROTÉS par une pastille devant leur titre, 1 à 6 dans l’ordre affiché', async () => {
+    await ouvrir();
+    const titres = [...document.querySelectorAll('.fcp-corps > section.fcp-bloc > h3.fcp-titre')];
+    expect(titres.map((h) => [h.firstElementChild!.getAttribute('data-fcp-numero-bloc'), h.firstElementChild!.textContent, h.childNodes[1].textContent])).toEqual([
+      ['1', '1', 'Adresses'], ['2', '2', 'Identité'], ['3', '3', 'Digicodes'], ['4', '4', 'AG et arrêté des comptes'], ['5', '5', 'Habitants et gardiens'], ['6', '6', 'Syndic']]);
+    expect(titres.every((h) => h.firstElementChild!.className === 'fcp-pastille-bloc')).toBe(true);
+    expect(titres[0].firstElementChild!.getAttribute('aria-label')).toBe('Bloc 1');
+  });
+  it('🔴 (12h04, point 2) « hors copropriété » : ni AG ni Syndic — les blocs affichés vont de 1 à 4, sans trou ; la pastille noire au chiffre blanc (jetons : inversée en sombre)', async () => {
+    expect(numerosDesBlocs(true)).toEqual({ adresses: 1, identite: 2, digicodes: 3, contacts: 4 });
+    expect(numerosDesBlocs(false)).toEqual({ adresses: 1, identite: 2, digicodes: 3, ag: 4, contacts: 5, syndic: 6 });
+    lu = { fiche: FICHE({ horsCopropriete: true }), coproprieteDuBien: false };
+    await ouvrir();
+    expect([...document.querySelectorAll('.fcp-corps > section.fcp-bloc [data-fcp-numero-bloc]')].map((x) => x.textContent)).toEqual(['1', '2', '3', '4']);
+    const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
+    expect(CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ')).toContain('border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);');
   });
   it('🔴 (Arno, 29/11/2026, 11h50, point 1) « N biens du portefeuille dans cette copropriété » (singulier / pluriel) — plus « dans cet immeuble »', async () => {
     await ouvrir();
@@ -446,7 +463,8 @@ describe('🔴 (16/11/2026, point 3) la mise en page : le Syndic en DERNIER, cha
   it('l’ordre : Adresses, Identité, Digicodes, AG, Habitants et gardiens, Syndic ; chaque carte a son titre', async () => {
     await ouvrir();
     expect(ordre()).toEqual(['data-fcp-adresses', 'data-fcp-identite', 'data-fcp-digicodes', 'data-fcp-ag', 'data-fcp-contacts', 'data-fcp-syndic']);
-    expect([...document.querySelectorAll('.fcp-corps > section.fcp-bloc > h3.fcp-titre')].map((h) => h.childNodes[0].textContent))
+    // (29/11/2026, 12h04, point 2) le 1er nœud du titre est la pastille de son numéro ; le titre suit
+    expect([...document.querySelectorAll('.fcp-corps > section.fcp-bloc > h3.fcp-titre')].map((h) => h.childNodes[1].textContent))
       .toEqual(['Adresses', 'Identité', 'Digicodes', 'AG et arrêté des comptes', 'Habitants et gardiens', 'Syndic']);
     // tout ce que portait chaque partie y est toujours
     for (const s of ['[data-fcp-plus-adresse]', '[data-fcp-ouvrir-syndic]', '[data-fcp-gestionnaires]', '[data-fcp-choisir-syndic]', '[data-fcp-ajouter-contact]', '[data-fcp-usage-interne]', '[data-fcp-nom]', '[data-fcp-hors]', '[data-fcp-biens]']) {
@@ -767,7 +785,8 @@ describe('🔴 les messages verts de la fiche Copropriété', () => {
 
 /** 🔴🔴 Arno (24/11/2026) — « inverser l'ordre entre le bloc Adresses et le bloc Identité » : Adresses d'abord, puis Identité, puis le reste inchangé. */
 describe('🔴🔴 Arno (24/11/2026) — l’ordre des blocs : Adresses, puis Identité', () => {
-  const ordre = () => [...document.querySelectorAll('section.fcp-bloc')].map((s) => s.querySelector('.fcp-titre')?.firstChild?.textContent?.trim());
+  // (29/11/2026, 12h04, point 2) le titre suit la pastille du numéro
+  const ordre = () => [...document.querySelectorAll('section.fcp-bloc')].map((s) => s.querySelector('.fcp-titre')?.childNodes[1]?.textContent?.trim());
   // la fiche EXISTANTE : l'épreuve « l’ordre : Adresses, Identité, … » plus haut
   it('fiche NOUVELLE : le même ordre, après la phrase « créée au premier « Valider » »', async () => {
     lu = { fiche: FICHE({ declaree: false, id: null, syndic: null, gestionnaires: [] }), coproprieteDuBien: null };
