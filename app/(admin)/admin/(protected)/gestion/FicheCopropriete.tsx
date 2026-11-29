@@ -784,7 +784,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
           <button type="button" className="fcp-lien fcp-fort" onClick={() => setFicheSyndic(f.syndic!.id)} data-fcp-ouvrir-syndic>{nomAvecVille(f.syndic.nom, f.syndic.ville)}</button>
           <span className="loc-muet"> — ouvrir sa fiche</span></p> : <p className="loc-muet fcp-sans-marge" data-fcp-sans-syndic>Aucun syndic lié.</p>}
         {/* 🔴 (Arno, 20/11/2026) les contacts du syndic de CETTE copropriété : rattacher depuis l'annuaire complet du syndic, détacher (« − »,
-            jamais supprimé de l'annuaire) — « (lecture seule) » laisse place à « + Rattacher un contact du syndic » */}
+            jamais supprimé de l'annuaire) — « (lecture seule) » laisse place à « + Rattacher un contact du syndic », devenu « + Créer/Rattacher un contact syndic » (Arno, 29/11/2026, point 3) */}
         {f.syndic !== null && (
           <ContactsSyndicCopropriete immeuble={f.cle} syndicNom={nomAvecVille(f.syndic.nom, f.syndic.ville)} gestionnaires={f.gestionnaires}
             onChange={(g) => setLu((l) => (l === null || l.fiche === null ? l : { ...l, fiche: { ...l.fiche, gestionnaires: g } }))} />)}

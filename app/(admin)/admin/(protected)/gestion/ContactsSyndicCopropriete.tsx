@@ -10,7 +10,7 @@ import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
  * Monté par la fiche Copropriété (le MÊME composant pour la fiche et la modale) :
  *   · les contacts rattachés (nom, fonction, téléphone, e-mail), chacun avec un rond « − » qui le DÉTACHE de la copropriété après confirmation —
  *     jamais supprimé de l'annuaire du syndic ;
- *   · « + Rattacher un contact du syndic » : la recherche dans l'annuaire COMPLET du syndic (nom, prénom, fonction, téléphone, e-mail), un ou
+ *   · « + Créer/Rattacher un contact syndic » (Arno, 29/11/2026, point 3 ; c était « + Rattacher un contact du syndic ») : la recherche dans l'annuaire COMPLET du syndic (nom, prénom, fonction, téléphone, e-mail), un ou
  *     plusieurs contacts cochés, rattachés à CETTE copropriété.
  * Gestes immédiats, journalisés ; aucun mail ; usage interne (ces coordonnées ne sont jamais montrées à un client).
  */
@@ -128,7 +128,7 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
         </div>)}
 
       <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini fcp-bouton-plein" onClick={() => { setOuvert((o) => !o); setMotif(null); }} aria-expanded={ouvert}
-        data-csc-ouvrir>+ Rattacher un contact du syndic</button>
+        data-csc-ouvrir>+ Créer/Rattacher un contact syndic</button>
       {ouvert && (
         <div className="fcp-ajout" data-csc-recherche>
           <label className="fcp-champ"><span>Rechercher dans l’annuaire de {syndicNom}</span>

@@ -37,13 +37,13 @@ const cliquer = async (el: Element | null) => { await act(async () => { (el as H
 const rendre = (g = [CLAIRE]) => act(() => root.render(createElement(ContactsSyndicCopropriete, { immeuble: '12 rue _test', syndicNom: '_TEST SYNDIC CONTACTS', gestionnaires: g, onChange })));
 
 describe('les contacts du syndic de cette copropriété', () => {
-  it('la liste : nom, fonction, coordonnées, un « − » par contact ; « + Rattacher un contact du syndic » à la place de « (lecture seule) »', () => {
+  it('la liste : nom, fonction, coordonnées, un « − » par contact ; « + Créer/Rattacher un contact syndic » (Arno, 29/11/2026, point 3) à la place de « (lecture seule) »', () => {
     rendre();
     expect($('[data-csc-rattache="5"]').textContent).toContain('Mme Claire TEST · Gestionnaire');
     expect($('[data-csc-rattache="5"] [data-csc-mail]').textContent).toBe('claire@cabinet.test');
     expect($('[data-csc-detacher="5"]').getAttribute('aria-label')).toBe('Détacher Mme Claire TEST de cette copropriété');
     expect(container.textContent).not.toContain('lecture seule');
-    expect($('[data-csc-ouvrir]').textContent).toBe('+ Rattacher un contact du syndic');
+    expect($('[data-csc-ouvrir]').textContent).toBe('+ Créer/Rattacher un contact syndic');
   });
 
   it('RECHERCHE dans l’annuaire complet du syndic : la frappe part au serveur ; un contact déjà rattaché est coché et grisé', async () => {
