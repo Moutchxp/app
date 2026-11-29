@@ -41,7 +41,11 @@ describe('arrêté des comptes — lecture et enregistrement journalisé', () =>
   });
   it('effacer (deux champs vides) : la date passe à vide, journalisé', async () => {
     ligne = { libelle: 'X', jour: 30, mois: 6, le: '2026-11-01', par: 'x' };
-    expect((await enregistrerArrete({ coproprieteId: 7, jour: '', mois: '' }, AUTEUR)).etat).toBe('ok');
+    // 🔴 (Arno, 29/11/2026, 15h31, point 2) une date déjà saisie : sans confirmation, rien n'est écrit (« Modifier la date d'arrêté des comptes ? »)
+    expect(await enregistrerArrete({ coproprieteId: 7, jour: '', mois: '' }, AUTEUR)).toMatchObject({ etat: 'a_confirmer',
+      changements: [{ champ: 'la date d’arrêté des comptes', ancienne: '30/06', nouvelle: '(vide)' }] });
+    expect(ecritures().some((a) => a.sql.startsWith('UPDATE') || a.sql.startsWith('INSERT'))).toBe(false);
+    expect((await enregistrerArrete({ coproprieteId: 7, jour: '', mois: '', confirmeModification: true }, AUTEUR)).etat).toBe('ok');
     expect(ecritures().find((a) => a.sql.startsWith('INSERT INTO gestion_journal'))!.params.slice(0, 3)).toEqual([7, '30/06', null]);
   });
   it('refus AVANT toute écriture : saisie invalide, sans changement, copropriété inconnue, sans la 512', async () => {

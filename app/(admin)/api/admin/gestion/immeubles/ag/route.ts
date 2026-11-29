@@ -60,7 +60,7 @@ export async function POST(request: Request): Promise<Response> {
   try { corps = await request.json() as Record<string, unknown>; } catch { return Response.json({ etat: 'refus', motif: 'Demande illisible.' }, { status: 400, headers: ENTETES }); }
   if (corps.action === 'arrete-comptes') {
     try {
-      const r = await enregistrerArrete({ coproprieteId: corps.coproprieteId, jour: corps.jour, mois: corps.mois }, await auteurDeLaRequete(request));
+      const r = await enregistrerArrete({ coproprieteId: corps.coproprieteId, jour: corps.jour, mois: corps.mois, confirmeModification: corps.confirmeModification }, await auteurDeLaRequete(request));
       return Response.json(r, { headers: ENTETES });
     } catch (e) {
       // 🔴🔴 (décision d'Arno du 26/11/2026, 520) la base refuse une adresse déjà à une autre copropriété : le message clair, jamais une panne
@@ -74,7 +74,7 @@ export async function POST(request: Request): Promise<Response> {
   if (corps.action !== 'pv' && corps.action !== 'ag') return Response.json({ etat: 'refus', motif: 'Action inconnue.' }, { status: 400, headers: ENTETES });
   try {
     const r = corps.action === 'ag' ? await enregistrerAgOfficielle(corps, await auteurDeLaRequete(request)) : await enregistrerPv(corps, await auteurDeLaRequete(request));
-    return Response.json(r.ok ? { etat: 'ok', data: { entrees: r.entrees } } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
+    return Response.json(r.ok ? { etat: 'ok', data: { entrees: r.entrees } } : r.aConfirmer !== undefined ? { etat: 'a_confirmer', motif: r.motif, changements: r.aConfirmer } /* 🔴 (15h31, point 2) */ : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
   } catch (e) {
     // 🔴🔴 (décision d'Arno du 26/11/2026, 520) la base refuse une adresse déjà à une autre copropriété : le message clair, jamais une panne
     const exclusivite = motifExclusiviteAdresse(e);

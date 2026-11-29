@@ -506,7 +506,7 @@ async function postLocation(request: Request): Promise<Response> {
     if (action === 'montant-20-saisi') return repondre(await saisirMontantVingt(corps, auteur));
     if (action === 'pv-ag') {
       const r = await enregistrerPv(corps, auteur);
-      return Response.json(r.ok ? { etat: 'ok', data: { entrees: r.entrees } } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
+      return Response.json(r.ok ? { etat: 'ok', data: { entrees: r.entrees } } : r.aConfirmer !== undefined ? { etat: 'a_confirmer', motif: r.motif, changements: r.aConfirmer } /* 🔴 (15h31, point 2) */ : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
     }
     // 🔴🔴 (Arno, 17/11/2026, lot 5) le rattachement de l'adresse du bien à la copropriété de sa parcelle — APRÈS confirmation ; « Non » mémorisé
     if (action === 'copro-rattacher-adresse') {

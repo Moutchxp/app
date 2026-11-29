@@ -11,6 +11,8 @@ export interface ArreteComptes { jour: number; mois: number }
 export interface ArreteComptesLu { arrete: ArreteComptes | null; par: string | null; le: string | null }
 
 export const LIBELLE_ARRETE_COMPTES = 'Date d’arrêté des comptes';
+/** 🔴 (Arno, 29/11/2026, 15h31, point 2) le champ, dans la fenêtre « Modifier … ? » (écran et serveur) */
+export const CHAMP_ARRETE = 'la date d’arrêté des comptes';
 export const AIDE_ARRETE_COMPTES = 'Jour et mois de clôture de l’exercice comptable de la copropriété, chaque année (ex. 31/12 ou 30/06). Facultatif.';
 export const MOTIF_ARRETE_INCOMPLET = 'Choisissez le jour ET le mois de l’arrêté des comptes.';
 export const MOTIF_ARRETE_INVALIDE = 'Ce jour n’existe pas chaque année dans ce mois (le 29/02 n’est pas accepté).';

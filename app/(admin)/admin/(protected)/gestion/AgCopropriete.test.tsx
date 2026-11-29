@@ -117,7 +117,18 @@ describe('🔴🔴 la fiche Copropriété : « + Ajouter un PV d’AG » et « C
     await clic($('[data-agc-corriger="2"]'));
     await clic($('[data-agc-pv-type-choix="age"]'));
     await clic($('[data-agc-pv-enregistrer]'));
-    expect(posts).toEqual([{ action: 'ag', immeuble: 'Résidence _TEST AG', date: '2015-03-12', nature: 'age', note: null, corrige: 2 }]);
+    // 🔴 (Arno, 29/11/2026, 15h31, point 2) une AG DÉJÀ saisie : la fenêtre « Modifier le type de l'AG ? » (ancienne → nouvelle) ; « Annuler » : rien n'est
+    // envoyé, la correction reste à l'écran ; « Confirmer » : envoyée avec la confirmation
+    const fen = () => document.querySelector('[data-fenetre-carte]') as HTMLElement | null;
+    expect(posts).toEqual([]);
+    expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier le type de l’AG ?');
+    expect(fen()!.textContent).toContain('Ancienne valeur : AGO (assemblée générale ordinaire) → Nouvelle valeur : AGE (assemblée générale extraordinaire)');
+    await clic([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLElement);
+    expect([fen(), posts]).toEqual([null, []]);
+    expect($('[data-agc-pv-type-choix="age"]').getAttribute('aria-pressed')).toBe('true'); // rien n'est perdu
+    await clic($('[data-agc-pv-enregistrer]'));
+    await clic([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLElement);
+    expect(posts).toEqual([{ action: 'ag', immeuble: 'Résidence _TEST AG', date: '2015-03-12', nature: 'age', note: null, corrige: 2, confirmeModification: true }]);
   });
   it('🔴 (Arno, 29/11/2026, 12h36) « intervertir » : la PROCHAINE AG d’abord, puis la DERNIÈRE AGO — contenu, styles et « + Ajouter une date d’AG » inchangés', async () => {
     await act(async () => { root.render(createElement(AgCopropriete, { immeuble: 'Résidence _TEST AG', edition: true })); }); await calmer();

@@ -157,6 +157,14 @@ let passerChoixAjout = true;
 /** 🔴 (Arno, 28/11/2026, décision « 2A ») le « Valider » de la fiche montre d'abord « Ce qui change » : les épreuves qui ne portent pas sur le
  *  récapitulatif le confirment d'elles-mêmes (« Enregistrer »), comme on le ferait à l'écran ; `passerRecap = false` le laisse ouvert. */
 let passerRecap = true;
+/** 🔴 (Arno, 29/11/2026, 15h31, point 2) « Modifier … ? » (une information DÉJÀ saisie qui change) : les épreuves qui n'examinent pas cette fenêtre la
+ *  confirment d'elles-mêmes (« Confirmer »), comme on le ferait à l'écran ; `passerConfirmationModif = false` la laisse ouverte (ses épreuves à elle). */
+let passerConfirmationModif = true;
+const confirmerModifSiOuverte = async (): Promise<void> => {
+  const f = [...document.querySelectorAll('[data-fenetre-carte]')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Modifier '));
+  const c = f && [...f.querySelectorAll('button')].find((x) => x.textContent === 'Confirmer') as HTMLElement | undefined;
+  if (c) { await act(async () => { c.click(); }); await calmer(); }
+};
 const cliquer = async (el: Element): Promise<void> => {
   const valideLaFiche = (el as HTMLElement).textContent?.trim() === 'Valider' && el.closest('.fsy-contact-edit') === null;
   const valideUnContact = (el as HTMLElement).textContent?.trim() === 'Valider' && el.closest('.fsy-contact-edit') !== null;
@@ -174,6 +182,7 @@ const cliquer = async (el: Element): Promise<void> => {
       if (e) { await act(async () => { e.click(); }); await calmer(); }
     }
   }
+  if (passerConfirmationModif) await confirmerModifSiOuverte();
   if (!passerAlerteCoord || !valideUnContact) return;
   const b = [...document.querySelectorAll('.fsy-alerte-coord button')].find((x) => x.textContent === 'Valider quand même') as HTMLElement | undefined;
   if (b) { await act(async () => { b.click(); }); await calmer(); }
@@ -1295,6 +1304,26 @@ describe('LOT SYNDIC-NOM-VILLE-ET-NOTE-VIDE', () => {
     act(() => { root.unmount(); }); root = createRoot(container);
     await ouvrir();
     expect(titre()).toBe('_TEST Cabinet / Lyon');
+  });
+
+  // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie qui change : la fenêtre commune « Modifier … ? » avant l'envoi
+  it('🔴 (15h31, point 2) la ville déjà saisie changée : « Modifier la ville du cabinet ? Paris → Lyon » ; Annuler : rien n’est envoyé ; Confirmer : PUT avec la confirmation', async () => {
+    passerConfirmationModif = false;
+    try {
+      const onFerme = await ouvrir();
+      await taper(champ('Ville *'), 'Lyon');
+      await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+      const fen = () => [...document.querySelectorAll('[data-fenetre-carte]')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Modifier ')) as HTMLElement | undefined;
+      expect(appels.filter((a) => a.methode === 'PUT')).toEqual([]);
+      expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier la ville du cabinet ?');
+      expect(fen()!.textContent).toContain('Ancienne valeur : Paris → Nouvelle valeur : Lyon');
+      await act(async () => { ([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLElement).click(); }); await calmer();
+      expect([fen(), appels.filter((a) => a.methode === 'PUT'), onFerme.mock.calls.length]).toEqual([undefined, [], 0]);
+      expect(champ('Ville *').value).toBe('Lyon'); // rien n'est perdu
+      await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+      await act(async () => { ([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLElement).click(); }); await calmer();
+      expect(appels.find((a) => a.methode === 'PUT')?.corps).toMatchObject({ ville: 'Lyon', confirmeModification: true });
+    } finally { passerConfirmationModif = true; }
   });
 
   it('le BOUTON ROSE : « NOM / Ville » en entier, long texte SANS troncature ; il suit la ville après Valider', async () => {

@@ -321,6 +321,16 @@ describe('🔴 (16/11/2026) une adresse SANS NUMÉRO : acceptée seulement avec 
   });
 });
 
+describe('🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie de la fiche copropriété', () => {
+  it('le nom déjà saisi changé, sans confirmation : refusé AVANT toute écriture, les changements rendus ; confirmé : enregistré', async () => {
+    h.fiche = FICHE({ nom: 'Résidence _TEST' });
+    expect(await enregistrerCopropriete({ ...SAISIE, nom: 'Résidence _TEST 2' }, AUTEUR)).toMatchObject({ ok: false,
+      motif: 'Confirmez d’abord la modification (le nom de la copropriété) : rien n’a été enregistré.', aConfirmer: [{ champ: 'le nom de la copropriété', ancienne: 'Résidence _TEST', nouvelle: 'Résidence _TEST 2' }] });
+    expect(ecritures()).toEqual([]);
+    expect((await enregistrerCopropriete({ ...SAISIE, nom: 'Résidence _TEST 2', confirmeModification: true }, AUTEUR)).ok).toBe(true);
+  });
+});
+
 describe('🔴 (lot 3) les digicodes depuis la fiche copropriété', () => {
   const D = (batiments: { libelle: string; code: string; aucun?: boolean; confirme?: boolean }[], commun?: { code: string; aucun: boolean }) =>
     ({ ...SAISIE, digicodes: [{ cle: 'Résidence Les Tilleuls', ...(commun ? { commun } : {}), batiments: batiments.map((b) => ({ aucun: false, ...b })) }] });

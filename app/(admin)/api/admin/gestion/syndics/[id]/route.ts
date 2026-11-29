@@ -2,7 +2,9 @@ import 'server-only';
 import { exigerCompteActif } from '../../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../../lib/gestion/auteur';
 import { enregistrerSyndic, ficheSyndic, supprimerSyndic, syndicsDisponibles } from '../../../../../../lib/gestion/syndicRepo';
-import { validerSyndic } from '../../../../../../lib/gestion/syndics';
+import { validerSyndic, versFormulaire, versSaisie } from '../../../../../../lib/gestion/syndics';
+import { modificationsDejaSaisiesSyndic } from '../../../../../../lib/gestion/modificationsSyndic';
+import { modificationConfirmee, motifModificationNonConfirmee } from '../../../../../../lib/gestion/confirmerModification';
 import { motifExclusiviteAdresse } from '../../../../../../lib/gestion/adresseCoproExclusivite';
 
 /**
@@ -61,6 +63,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   try {
     if (!(await syndicsDisponibles())) {
       return Response.json({ erreur: 'Annuaire des syndics non installé (migration 324).' }, { status: 409, headers: ENTETES });
+    }
+    // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie (cabinet, contact existant) n'est jamais écrasée sans la confirmation de l'écran :
+    // 409 + les changements (la fenêtre « Modifier … ? »), rien n'est écrit
+    const lue = await ficheSyndic(id);
+    if (lue != null) {
+      const ch = modificationsDejaSaisiesSyndic(versSaisie(versFormulaire(lue)), v.syndic);
+      if (ch.length > 0 && !modificationConfirmee(corps)) return Response.json({ erreur: motifModificationNonConfirmee(ch), aConfirmer: ch }, { status: 409, headers: ENTETES });
     }
     const issue = await enregistrerSyndic(id, v.syndic, await auteurDeLaRequete(request));
     // LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — des coordonnées déjà utilisées, non confirmées : 409 + les lignes.

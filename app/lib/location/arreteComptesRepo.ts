@@ -1,7 +1,8 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
+import { changement, modificationConfirmee, motifModificationNonConfirmee, type Changement } from '../gestion/confirmerModification';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from './sondeLocation';
-import { arreteFr, verifierArrete, type ArreteComptes, type ArreteComptesLu } from './arreteComptes';
+import { arreteFr, CHAMP_ARRETE, verifierArrete, type ArreteComptes, type ArreteComptesLu } from './arreteComptes';
 import { nomAuteurAg } from './agCoproprieteRepo';
 import { nomCollaborateur } from './texteCompteRendu';
 
@@ -54,8 +55,9 @@ export async function arretesDe(ids: readonly number[]): Promise<Map<number, Arr
 }
 
 /** ENREGISTRE (ou efface, champs vides) la date d'arrêté d'une copropriété, journalisée. */
-export async function enregistrerArrete(d: { coproprieteId: unknown; jour: unknown; mois: unknown }, auteur: Auteur):
-  Promise<{ etat: 'ok'; data: ArreteComptesLu } | { etat: 'refus'; motif: string } | { etat: 'inconnu' } | { etat: 'sans_schema' }> {
+export async function enregistrerArrete(d: { coproprieteId: unknown; jour: unknown; mois: unknown; confirmeModification?: unknown }, auteur: Auteur):
+  Promise<{ etat: 'ok'; data: ArreteComptesLu } | { etat: 'refus'; motif: string } | { etat: 'inconnu' } | { etat: 'sans_schema' }
+    | { etat: 'a_confirmer'; motif: string; changements: Changement[] }> {
   if (!(await arreteDisponible())) return { etat: 'sans_schema' };
   const id = Number(d.coproprieteId);
   if (!Number.isSafeInteger(id) || id <= 0) return { etat: 'inconnu' };
@@ -69,6 +71,9 @@ export async function enregistrerArrete(d: { coproprieteId: unknown; jour: unkno
     if (r === undefined) return { etat: 'inconnu' as const };
     const avant = versLu(r).arrete;
     if (arreteFr(avant) === arreteFr(v.arrete)) return { etat: 'refus' as const, motif: 'Aucun changement : cette date d’arrêté des comptes est déjà enregistrée.' };
+    // 🔴 (Arno, 29/11/2026, 15h31, point 2) une date DÉJÀ saisie n'est jamais écrasée sans la confirmation de l'écran (rien n'est écrit)
+    const ch = avant === null ? null : changement(CHAMP_ARRETE, arreteFr(avant), v.arrete === null ? '' : arreteFr(v.arrete));
+    if (ch !== null && !modificationConfirmee(d)) return { etat: 'a_confirmer' as const, motif: motifModificationNonConfirmee([ch]), changements: [ch] };
     const { rows: apres } = await q<Ligne>(
       `UPDATE gestion_copropriete SET arrete_comptes_jour = $2, arrete_comptes_mois = $3, arrete_comptes_le = now(), arrete_comptes_par_libelle = $4
         WHERE id = $1 RETURNING arrete_comptes_jour AS jour, arrete_comptes_mois AS mois, arrete_comptes_le::text AS le, arrete_comptes_par_libelle AS par`,

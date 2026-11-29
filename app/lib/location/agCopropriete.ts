@@ -1,3 +1,4 @@
+import { changements, type Changement } from '../gestion/confirmerModification';
 /**
  * ══ 🔴🔴 LES ASSEMBLÉES GÉNÉRALES D'UNE COPROPRIÉTÉ (Arno, 16/11/2026, migration 475). MODULE PUR. ═══════════════════════════════════════════
  *
@@ -374,4 +375,16 @@ export function prochaineAgConnue(entrees: readonly EntreeAg[], aujourdhui: stri
   const off = aVenir.filter((e) => e.statut === 'officielle').sort((a, b) => (a.date as string).localeCompare(b.date as string) || b.id - a.id)[0];
   if (off !== undefined) return off;
   return recentes(aVenir.filter((e) => e.statut === 'projetee'))[0] ?? null;
+}
+
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) « Corriger » une AG déjà saisie : les changements à confirmer (date, type, note), ancienne → nouvelle — la
+ * même règle à l'écran (la fenêtre) et au serveur (rien n'est écrit sans `confirmeModification`). PUR.
+ */
+export function changementsAg(avant: { date: string | null; nature?: NatureAg | null; note?: string | null }, apres: { date: string; nature: NatureAg; note: string | null }): Changement[] {
+  return changements([
+    ['la date de l’AG', avant.date === null ? null : dateFr(avant.date), dateFr(apres.date)],
+    ['le type de l’AG', LIBELLE_NATURE_AG[avant.nature ?? 'ago'], LIBELLE_NATURE_AG[apres.nature]],
+    ['la note de l’AG', avant.note ?? null, apres.note],
+  ]);
 }

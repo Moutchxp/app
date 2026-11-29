@@ -2,9 +2,11 @@
 
 import { useEffect, useId, useState } from 'react';
 import {
-  AIDE_ARRETE_COMPTES, arreteEnLettres, arreteFr, joursDuMois, LIBELLE_ARRETE_COMPTES, MOIS_FR, verifierArrete, type ArreteComptesLu,
+  AIDE_ARRETE_COMPTES, arreteEnLettres, arreteFr, CHAMP_ARRETE, joursDuMois, LIBELLE_ARRETE_COMPTES, MOIS_FR, verifierArrete, type ArreteComptesLu,
 } from '../../../../lib/location/arreteComptes';
 import { prenomNom } from '../../../../lib/location/triRdvPreavis';
+import { changement, type Changement } from '../../../../lib/gestion/confirmerModification';
+import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
 
 /**
  * ══ 🔴 « DATE D'ARRÊTÉ DES COMPTES » DE LA COPROPRIÉTÉ — LE COMPOSANT UNIQUE (Arno, 23/11/2026, migration 512) ═══════════════════════════════════
@@ -38,6 +40,8 @@ export function ArreteComptes({ coproprieteId, onChange, alerteSiManquante = fal
   const [envoi, setEnvoi] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [fait, setFait] = useState(false);
+  /** 🔴 (Arno, 29/11/2026, 15h31, point 2) une date DÉJÀ saisie qu'on remplace : la fenêtre « Modifier la date d'arrêté des comptes ? » */
+  const [aConfirmer, setAConfirmer] = useState<Changement[] | null>(null);
   useEffect(() => {
     let vivant = true;
     fetch(`${API}?arreteCopropriete=${coproprieteId}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: Lu }>).then((d) => {
@@ -55,13 +59,20 @@ export function ArreteComptes({ coproprieteId, onChange, alerteSiManquante = fal
     setJour(d.arrete === null ? '' : String(d.arrete.jour)); setMois(d.arrete === null ? '' : String(d.arrete.mois));
     setTente(false); setRefus(null); setFait(false); setEdition(true);
   };
-  const enregistrer = (): void => {
+  const enregistrer = (confirme = false): void => {
     setTente(true);
     if (!v.ok) return;
+    // 🔴 (15h31, point 2) une PREMIÈRE saisie part tout de suite ; une date déjà saisie, remplacée, demande la confirmation (ancienne → nouvelle)
+    const ch = d.arrete === null ? null : changement(CHAMP_ARRETE, arreteFr(d.arrete), v.arrete === null ? '' : arreteFr(v.arrete));
+    if (!confirme && ch !== null) { setAConfirmer([ch]); return; }
+    setAConfirmer(null);
     setEnvoi(true); setRefus(null);
-    void fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'arrete-comptes', coproprieteId, jour, mois }) })
-      .then((r) => r.json() as Promise<{ etat?: string; data?: ArreteComptesLu; motif?: string; message?: string }>)
+    void fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'arrete-comptes', coproprieteId, jour, mois, ...(confirme ? { confirmeModification: true } : {}) }) })
+      .then((r) => r.json() as Promise<{ etat?: string; data?: ArreteComptesLu; motif?: string; message?: string; changements?: Changement[] }>)
       .then((r) => {
+        // le serveur a vu une date déjà saisie (une autre fenêtre l'a renseignée entre-temps) : la même fenêtre, rien n'est écrit
+        if (r.etat === 'a_confirmer' && Array.isArray(r.changements)) { setAConfirmer(r.changements); return; }
         if (r.etat === 'ok' && r.data) {
           setLu({ pour: coproprieteId, etat: 'ok', data: { ...r.data, disponible: true } }); setEdition(false); setFait(true); onChange?.(r.data);
         } else setRefus(r.motif ?? r.message ?? 'La date d’arrêté des comptes n’a pas été enregistrée.');
@@ -108,12 +119,14 @@ export function ArreteComptes({ coproprieteId, onChange, alerteSiManquante = fal
           {refus !== null && <p className="cp-refus" role="alert" data-arrete-refus>{refus}</p>}
           <div className="arc-arrete-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={envoi} onClick={() => { setEdition(false); setRefus(null); }} data-arrete-annuler>Annuler</button>
-            <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi} onClick={enregistrer} data-arrete-enregistrer>
+            <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi} onClick={() => enregistrer()} data-arrete-enregistrer>
               {envoi ? 'Enregistrement…' : 'Enregistrer'}</button>
           </div>
         </div>
       )}
       {fait && <p className="loc-muet" role="status" data-arrete-enregistree>Date d’arrêté des comptes enregistrée.</p>}
+      {/* « Annuler » : retour au formulaire, la saisie gardée */}
+      {aConfirmer !== null && <FenetreConfirmerModification changements={aConfirmer} onConfirmer={() => enregistrer(true)} onAnnuler={() => setAConfirmer(null)} />}
       <style>{CSS_ARRETE_COMPTES}</style>
     </div>
   );

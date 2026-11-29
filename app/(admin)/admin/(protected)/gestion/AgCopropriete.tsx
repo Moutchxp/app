@@ -4,7 +4,9 @@ import { ArreteComptes } from './ArreteComptes';
 import { useEffect, useState } from 'react';
 import { A_RATTACHER, AG_EN_ATTENTE_MAX, dateFr, jourFrDe, LIBELLE_NATURE_AG, LIBELLE_ORIGINE_AG, LIBELLE_STATUT_AG, ligneEntreeAg, MENTION_AG_OFFICIELLE, natureDe, NOTE_PV_MAX,
   pvsDeLaCopropriete, resumeAgCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, type ChampPv, type EntreeAg,
-  type NatureAg, type ResumeAgCopropriete, type SaisiePv } from '../../../../lib/location/agCopropriete';
+  type NatureAg, type ResumeAgCopropriete, type SaisiePv, changementsAg } from '../../../../lib/location/agCopropriete';
+import type { Changement } from '../../../../lib/gestion/confirmerModification';
+import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
 
 /**
  * ══ 🔴🔴 LE BLOC « AG DE LA COPROPRIÉTÉ » (Arno, 16/11/2026, migration 475) ═══════════════════════════════════════════════════════════════════
@@ -194,19 +196,29 @@ function FormulairePv({ immeuble, corrige, onFermer, onEnregistre, api = API, ac
   const [tente, setTente] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
+  const [aConfirmer, setAConfirmer] = useState<Changement[] | null>(null);
   const jour = aujourdhui();
   const v = officielle ? verifierAgOfficielle({ date, nature, note }) : verifierPv({ date, nature, note }, jour);
   const geste = action ?? (officielle ? 'ag' : 'pv');
   const enDefaut = (c: ChampPv): boolean => tente && !v.ok && v.champs.includes(c);
-  const enregistrer = (): void => {
+  const enregistrer = (confirme = false): void => {
     setTente(true); setRefus(null);
     if (!v.ok) return;
     if (onLocal !== undefined) { onLocal(v.saisie); return; }
+    // 🔴 (Arno, 29/11/2026, 15h31, point 2) « Corriger » une AG déjà saisie : la fenêtre « Modifier … ? » (ancienne → nouvelle) avant l'envoi
+    const ch = corrige === null ? [] : changementsAg(corrige, v.saisie);
+    if (!confirme && ch.length > 0) { setAConfirmer(ch); return; }
+    setAConfirmer(null);
     setEnvoi(true);
     void fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: geste, immeuble, date: v.saisie.date, nature: v.saisie.nature, note: v.saisie.note, ...(corrige !== null ? { corrige: corrige.id } : {}) }) })
-      .then((r) => r.json() as Promise<{ etat?: string; data?: { entrees: EntreeAg[] }; motif?: string; message?: string }>)
-      .then((x) => { setEnvoi(false); if (x.etat === 'ok' && x.data) onEnregistre(x.data.entrees, v.saisie.date); else setRefus(x.motif ?? x.message ?? 'Le PV n’a pas été enregistré.'); })
+      body: JSON.stringify({ action: geste, immeuble, date: v.saisie.date, nature: v.saisie.nature, note: v.saisie.note, ...(corrige !== null ? { corrige: corrige.id } : {}),
+        ...(confirme ? { confirmeModification: true } : {}) }) })
+      .then((r) => r.json() as Promise<{ etat?: string; data?: { entrees: EntreeAg[] }; motif?: string; message?: string; changements?: Changement[] }>)
+      .then((x) => {
+        setEnvoi(false);
+        if (x.etat === 'a_confirmer' && Array.isArray(x.changements)) { setAConfirmer(x.changements); return; }
+        if (x.etat === 'ok' && x.data) onEnregistre(x.data.entrees, v.saisie.date); else setRefus(x.motif ?? x.message ?? 'Le PV n’a pas été enregistré.');
+      })
       .catch(() => { setEnvoi(false); setRefus('Le serveur n’a pas répondu : le PV n’a pas été enregistré.'); });
   };
   return (
@@ -230,9 +242,10 @@ function FormulairePv({ immeuble, corrige, onFermer, onEnregistre, api = API, ac
       {refus !== null && <p className="agc-erreur" role="alert" data-agc-pv-refus>{refus}</p>}
       <p className="agc-actions">
         <button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton" disabled={envoi} onClick={onFermer} data-agc-pv-annuler>Annuler</button>
-        <button type="button" className="svv-btn svv-btn-primary gst-btn agc-bouton" disabled={envoi} onClick={enregistrer} data-agc-pv-enregistrer>
+        <button type="button" className="svv-btn svv-btn-primary gst-btn agc-bouton" disabled={envoi} onClick={() => enregistrer()} data-agc-pv-enregistrer>
           {envoi ? 'Enregistrement…' : corrige !== null ? 'Enregistrer la correction' : onLocal !== undefined && officielle ? 'Garder cette AG' : officielle ? 'Enregistrer l’AG' : 'Enregistrer le PV'}</button>
       </p>
+      {aConfirmer !== null && <FenetreConfirmerModification changements={aConfirmer} onConfirmer={() => enregistrer(true)} onAnnuler={() => setAConfirmer(null)} />}
     </div>
   );
 }

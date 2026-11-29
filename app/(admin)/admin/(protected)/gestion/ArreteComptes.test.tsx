@@ -169,3 +169,43 @@ describe('🔴 la date en gros, la légende dessous', () => {
     expect(container.querySelector('[data-arrete-qui]')).toBeNull();
   });
 });
+
+/** 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) modifier une date d'arrêté DÉJÀ saisie : la fenêtre commune « Modifier … ? », jamais pour une première saisie. */
+describe('🔴🔴 (15h31, point 2) la confirmation d’une date déjà saisie', () => {
+  const fen = () => document.querySelector('[data-fenetre-carte]') as HTMLElement | null;
+  const bouton = (t: string) => [...(fen()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === t) as HTMLElement;
+  it('première saisie : enregistrée tout de suite, sans fenêtre', async () => {
+    await rendre();
+    await clic('[data-arrete-modifier]');
+    await choisir('[data-arrete-jour]', '30'); await choisir('[data-arrete-mois]', '6');
+    await clic('[data-arrete-enregistrer]');
+    expect(fen()).toBeNull();
+    expect(posts).toEqual([{ action: 'arrete-comptes', coproprieteId: 7, jour: '30', mois: '6' }]);
+  });
+  it('une date déjà saisie : « Modifier la date d’arrêté des comptes ? Ancienne valeur : 30/06 → Nouvelle valeur : 31/12 » ; Annuler : rien n’est envoyé, la saisie reste ; Confirmer : envoyée avec la confirmation', async () => {
+    lu = { arrete: { jour: 30, mois: 6 }, par: 'arno@exemple.fr', le: '2026-11-01T09:00:00.000Z', disponible: true };
+    await rendre();
+    await clic('[data-arrete-modifier]');
+    await choisir('[data-arrete-mois]', '12'); await choisir('[data-arrete-jour]', '31');
+    await clic('[data-arrete-enregistrer]');
+    expect(posts).toEqual([]);
+    expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier la date d’arrêté des comptes ?');
+    expect(fen()!.textContent).toContain('Ancienne valeur : 30/06 → Nouvelle valeur : 31/12');
+    await act(async () => { bouton('Annuler').click(); }); await calmer();
+    expect([fen(), posts]).toEqual([null, []]);
+    expect((container.querySelector('[data-arrete-jour]') as HTMLSelectElement).value).toBe('31');
+    await clic('[data-arrete-enregistrer]');
+    await act(async () => { bouton('Confirmer').click(); }); await calmer();
+    expect(posts).toEqual([{ action: 'arrete-comptes', coproprieteId: 7, jour: '31', mois: '12', confirmeModification: true }]);
+  });
+  it('le serveur voit une date déjà saisie (renseignée ailleurs entre-temps) : la même fenêtre, avec ses valeurs', async () => {
+    await rendre();
+    global.fetch = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => (init?.method === 'POST'
+      ? { json: async () => ({ etat: 'a_confirmer', motif: 'x', changements: [{ champ: 'la date d’arrêté des comptes', ancienne: '30/06', nouvelle: '31/12' }] }) }
+      : { json: async () => ({ etat: 'ok', data: lu }) }) as Response) as unknown as typeof fetch;
+    await clic('[data-arrete-modifier]');
+    await choisir('[data-arrete-mois]', '12'); await choisir('[data-arrete-jour]', '31');
+    await clic('[data-arrete-enregistrer]');
+    expect(fen()!.textContent).toContain('Ancienne valeur : 30/06 → Nouvelle valeur : 31/12');
+  });
+});

@@ -235,6 +235,24 @@ describe('la fiche', () => {
     expect($('[data-fcp-erreur]').textContent).toContain('introuvable dans la Base Adresse Nationale');
     expect(document.querySelector('[data-fcp-info]')).toBeNull();
   });
+  // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie qui change : la fenêtre commune « Modifier … ? » avant l'envoi
+  it('🔴 (15h31, point 2) le nom déjà saisi changé : « Modifier le nom de la copropriété ? » ; Annuler : rien n’est envoyé ; Confirmer : envoyé avec la confirmation', async () => {
+    lu = { fiche: FICHE({ nom: 'Résidence _TEST' }), coproprieteDuBien: true };
+    await ouvrir();
+    await saisir('[data-fcp-nom]', 'Résidence _TEST Marceau');
+    await clic('[data-fcp-valider]');
+    const fen = () => document.querySelector('[data-fenetre-carte]') as HTMLElement | null;
+    expect(posts).toEqual([]);
+    expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier le nom de la copropriété ?');
+    expect(fen()!.textContent).toContain('Ancienne valeur : Résidence _TEST → Nouvelle valeur : Résidence _TEST Marceau');
+    await act(async () => { ([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLElement).click(); }); await calmer();
+    expect([fen(), posts]).toEqual([null, []]);
+    expect(($('[data-fcp-nom]') as HTMLInputElement).value).toBe('Résidence _TEST Marceau');
+    await clic('[data-fcp-valider]');
+    await act(async () => { ([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLElement).click(); }); await calmer();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ action: 'enregistrer', nom: 'Résidence _TEST Marceau', confirmeModification: true });
+  });
   it('habitants : statuts Gardien / Copropriétaire / Conseil syndical / Personnaliser (texte libre obligatoire) ; partent avec « Valider »', async () => {
     await ouvrir();
     await clic('[data-fcp-ajouter-contact]');

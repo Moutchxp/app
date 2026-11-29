@@ -1,4 +1,6 @@
 import { majusculesBatiment } from '../location/digicodeImmeuble';
+import { modificationsDejaSaisiesCopro } from './modificationsSyndic';
+import { modificationConfirmee, motifModificationNonConfirmee, type Changement } from './confirmerModification';
 import { journaliserConfirmations } from './batimentsConfirmationRepo';
 import { conflitDeLAdresse, deplacerAdresse, type ConflitAdresse } from './adresseCoproExclusiviteRepo';
 import { motifConflitNonConfirme, motifPrincipaleAilleurs, motifExclusiviteAdresse } from './adresseCoproExclusivite';
@@ -130,12 +132,18 @@ async function coproDeCle(q: RequeteTx, cle: string): Promise<{ id: string; cle:
 }
 
 /** L'enregistrement. Rend la fiche relue. */
-export async function enregistrerCopropriete(brut: unknown, auteur: Auteur): Promise<{ ok: true; fiche: FicheCopropriete } | { ok: false; motif: string; conflitsParcelle?: ConflitAConfirmer[]; conflitAdresse?: ConflitAdresse }> {
+export async function enregistrerCopropriete(brut: unknown, auteur: Auteur): Promise<{ ok: true; fiche: FicheCopropriete } | { ok: false; motif: string; aConfirmer?: Changement[]; conflitsParcelle?: ConflitAConfirmer[]; conflitAdresse?: ConflitAdresse }> {
   const v = validerSaisieCopropriete(brut);
   if (!v.ok) return v;
   const s = v.saisie;
   const lue = await ficheCopropriete(s.immeuble);
   if (lue === null) return { ok: false, motif: 'Cette copropriété n’est connue ni par un bien ni par une fiche : rechargez la page.' };
+  // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie (nom, « hors copropriété », habitant enregistré) n'est jamais écrasée sans la
+  // confirmation de l'écran : les changements rendus (la fenêtre « Modifier … ? »), rien n'est écrit
+  if (lue.declaree) {
+    const ch = modificationsDejaSaisiesCopro(lue, s);
+    if (ch.length > 0 && !modificationConfirmee(brut)) return { ok: false, motif: motifModificationNonConfirmee(ch), aConfirmer: ch };
+  }
   const avec476 = await fiche476Disponible();
   if (s.horsCopropriete !== null && !avec476) return { ok: false, motif: '« Hors copropriété » demande la mise à jour de la base (migration 476) : rien n’est enregistré.' };
   // 🔴 (16/11/2026, option C) une NOUVELLE adresse doit être retrouvée dans la Base Adresse Nationale (locale, puis service national) : elle vient de

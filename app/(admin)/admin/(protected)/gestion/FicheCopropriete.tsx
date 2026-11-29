@@ -1,5 +1,8 @@
 'use client';
 
+import { modificationsDejaSaisiesCopro } from '../../../../lib/gestion/modificationsSyndic';
+import type { Changement } from '../../../../lib/gestion/confirmerModification';
+import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
 import { ContactEnLignes, ContactsSyndicCopropriete, CSS_CONTACT_EN_LIGNES } from './ContactsSyndicCopropriete';
 import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -147,6 +150,8 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
   const titreId = useId();
   const [lu, setLu] = useState<Lu | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  /** 🔴 (Arno, 29/11/2026, 15h31, point 2) des informations déjà saisies modifiées : la fenêtre « Modifier … ? », puis la reprise du « Valider » */
+  const [aConfirmerModif, setAConfirmerModif] = useState<{ changements: Changement[]; reprendre: () => void } | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   // la saisie
@@ -452,7 +457,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
       setInfo(motAdressesValidees(n));
     } catch { setErreur('Rattachement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
   };
-  const valider = async (passe: { alerte?: boolean; conflit?: boolean; meme?: boolean; regrouperAvec?: string; syndicId?: number } = {}): Promise<void> => {
+  const valider = async (passe: { alerte?: boolean; conflit?: boolean; meme?: boolean; regrouperAvec?: string; syndicId?: number; modifConfirmee?: boolean } = {}): Promise<void> => {
     if (f === null) return;
     if (edition !== null) { setErreur('Validez ou annulez d’abord le contact en cours de modification.'); return; }
     // 🔴 Arno (18/11/2026) — plusieurs adresses, bâtiments rangés par adresse : chaque adresse se numérote pour elle
@@ -475,9 +480,17 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
         conflitsParcelle: passe.conflit ? conflits.map((k) => ({ autre: k.libelle, parcelle: k.parcelle })) : [],
         ...(!f.declaree && !hors ? { arrete: arreteNouvelle, ags: agsNouvelle } : {}),
         contacts: contacts.map((c) => ({ id: c.id, categorie: c.categorie, libelle: c.libelle, civilite: c.civilite, prenom: c.prenom, nom: c.nom, note: c.note,
-          coordonnees: c.coordonnees.filter((k) => k.valeur.trim() !== '').map((k) => ({ id: k.id, sorte: k.sorte, libelle: k.libelle, valeur: k.valeur })) })) };
+          coordonnees: c.coordonnees.filter((k) => k.valeur.trim() !== '').map((k) => ({ id: k.id, sorte: k.sorte, libelle: k.libelle, valeur: k.valeur })) })),
+        ...(passe.modifConfirmee === true ? { confirmeModification: true } : {}) };
+      // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une fiche enregistrée dont une information DÉJÀ saisie change (nom, « hors copropriété », habitant enregistré) :
+      // la fenêtre « Modifier … ? » d'abord (ancienne → nouvelle) ; « Annuler » revient à la fiche, rien n'est perdu
+      if (f.declaree && passe.modifConfirmee !== true) {
+        const ch = modificationsDejaSaisiesCopro(f, { nom: corps.nom, horsCopropriete: f.avec476 ? hors : null, contacts: corps.contacts });
+        if (ch.length > 0) { setAConfirmerModif({ changements: ch, reprendre: () => { setAConfirmerModif(null); void valider({ ...passe, modifConfirmee: true }); } }); return; }
+      }
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-      const d = (await r.json()) as { etat?: string; data?: Fiche; motif?: string; message?: string; conflitAdresse?: ConflitAdresse };
+      const d = (await r.json()) as { etat?: string; data?: Fiche; motif?: string; message?: string; conflitAdresse?: ConflitAdresse; aConfirmer?: Changement[] };
+      if (Array.isArray(d.aConfirmer) && d.aConfirmer.length > 0) { setAConfirmerModif({ changements: d.aConfirmer, reprendre: () => { setAConfirmerModif(null); void valider({ ...passe, modifConfirmee: true }); } }); return; }
       if (d.conflitAdresse) { const c = d.conflitAdresse; setConflit({ a: null, c, apres: () => { void valider(passe); } }); setErreur(d.motif ?? null); return; }
       if (d.etat !== 'ok' || !d.data) { setErreur(d.motif ?? d.message ?? 'Enregistrement refusé.'); return; }
       appliquer({ fiche: d.data, coproprieteDuBien: lu?.coproprieteDuBien ?? null }); setRattacheeIci(false); setMemeTraite(false);
@@ -989,6 +1002,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
           {f !== null && <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => { void valider(); }} disabled={envoi || etape !== null} data-fcp-valider>{envoi ? 'Enregistrement…' : 'Valider'}</button>}
         </div>
       </div>
+      {aConfirmerModif !== null && <FenetreConfirmerModification changements={aConfirmerModif.changements} onConfirmer={aConfirmerModif.reprendre} onAnnuler={() => setAConfirmerModif(null)} />}
       {choixSyndic && f !== null && typeof document !== 'undefined' && createPortal(
         <FicheSyndic syndicId={null} variante="copropriete"
           contexteCopropriete={{ libelle: f.nom?.trim() ? f.nom : adresseImmeuble(f.libelle, f.codePostal, f.commune), syndicActuel: f.syndic === null ? null : nomAvecVille(f.syndic.nom, f.syndic.ville) }}

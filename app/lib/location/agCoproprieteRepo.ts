@@ -1,10 +1,11 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
+import { modificationConfirmee, motifModificationNonConfirmee, type Changement } from '../gestion/confirmerModification';
 import type { Auteur } from '../gestion/gestes';
 import { cleImmeuble } from '../gestion/syndics';
 import { colonneExisteMemo } from './sondeLocation';
 import { immeubleDeLAg } from './immeubleAg';
 import { familleDeCategorie } from './bienComplet';
-import { AG_EN_ATTENTE_MAX, typeAgOfficielle, verifierAgOfficielle, verifierPv, type EntreeAg, type NatureAg, type OrigineAg, type StatutAg, type TypeAg } from './agCopropriete';
+import { AG_EN_ATTENTE_MAX, changementsAg, typeAgOfficielle, verifierAgOfficielle, verifierPv, type EntreeAg, type NatureAg, type OrigineAg, type StatutAg, type TypeAg } from './agCopropriete';
 import { emailDeLAuteur } from './mailPortefeuilleRepo';
 import { nomCollaborateur } from './texteCompteRendu';
 
@@ -191,7 +192,7 @@ const aujourdhuiParis = (): string => new Date().toLocaleDateString('sv-SE', { t
  * Un PV = une date OFFICIELLE d'AG tenue (jamais une date à venir), AGO ou AGE, note facultative ; ajout seul ; « Corriger » ajoute une ligne
  * qui désigne celle qu'elle corrige (une seule correction vivante par ligne ; la ligne corrigée reste en base). Contrôles refaits ici.
  */
-export async function enregistrerPv(brut: unknown, auteur: Auteur): Promise<{ ok: true; entrees: EntreeAg[] } | { ok: false; motif: string }> {
+export async function enregistrerPv(brut: unknown, auteur: Auteur): Promise<{ ok: true; entrees: EntreeAg[] } | { ok: false; motif: string; aConfirmer?: Changement[] }> {
   return enregistrerDateAg(brut, auteur, 'pv');
 }
 /**
@@ -199,10 +200,10 @@ export async function enregistrerPv(brut: unknown, auteur: Auteur): Promise<{ ok
  * convocation. » — passée (ou du jour) : un PV (« dernière AG tenue ») ; à venir : « prochaine AG », OFFICIELLE. Même table, même origine
  * (« fiche copropriété »), même « Corriger » (une officielle, tenue ou à venir ; la ligne corrigée reste en base). Jamais une date projetée.
  */
-export async function enregistrerAgOfficielle(brut: unknown, auteur: Auteur): Promise<{ ok: true; entrees: EntreeAg[] } | { ok: false; motif: string }> {
+export async function enregistrerAgOfficielle(brut: unknown, auteur: Auteur): Promise<{ ok: true; entrees: EntreeAg[] } | { ok: false; motif: string; aConfirmer?: Changement[] }> {
   return enregistrerDateAg(brut, auteur, 'officielle');
 }
-async function enregistrerDateAg(brut: unknown, auteur: Auteur, mode: 'pv' | 'officielle'): Promise<{ ok: true; entrees: EntreeAg[] } | { ok: false; motif: string }> {
+async function enregistrerDateAg(brut: unknown, auteur: Auteur, mode: 'pv' | 'officielle'): Promise<{ ok: true; entrees: EntreeAg[] } | { ok: false; motif: string; aConfirmer?: Changement[] }> {
   if (!(await pvAgDisponible())) return { ok: false, motif: 'La saisie des PV d’AG attend la mise à jour de la base (migration 481) : rien n’est enregistré.' };
   const b = (brut ?? {}) as Record<string, unknown>;
   const cle = cleImmeuble(typeof b.immeuble === 'string' ? b.immeuble.slice(0, 300) : '');
@@ -226,6 +227,9 @@ async function enregistrerDateAg(brut: unknown, auteur: Auteur, mode: 'pv' | 'of
       const { rows: deja } = await q<{ n: string }>('SELECT count(*)::text AS n FROM gestion_copropriete_ag WHERE corrige_id = $1', [corrige]);
       if (Number(deja[0]?.n ?? 0) > 0) return { ok: false as const, motif: 'Cette saisie a déjà été corrigée : rechargez la fiche.' };
       if (cible!.date === v.saisie.date && (cible!.nature ?? 'ago') === v.saisie.nature && (cible!.note ?? null) === v.saisie.note) return { ok: false as const, motif: 'Rien n’a changé : modifiez la date, le type ou la note.' };
+      // 🔴 (Arno, 29/11/2026, 15h31, point 2) une AG DÉJÀ saisie n'est jamais corrigée sans la confirmation de l'écran (ancienne → nouvelle) : rien n'est écrit
+      const ch = changementsAg(cible!, v.saisie);
+      if (ch.length > 0 && !modificationConfirmee(b)) return { ok: false as const, motif: motifModificationNonConfirmee(ch), aConfirmer: ch };
     }
     await q(`INSERT INTO gestion_copropriete_ag (copropriete_id, type_ag, statut, date_ag, origine, saisie_par, saisie_par_libelle, nature_ag, note, corrige_id)
              VALUES ($1, $8, 'officielle', $2::date, 'fiche_copropriete', $3, $4, $5, $6, $7)`,

@@ -1,5 +1,8 @@
 'use client';
 
+import { modificationsDejaSaisiesSyndic } from '../../../../lib/gestion/modificationsSyndic';
+import type { Changement } from '../../../../lib/gestion/confirmerModification';
+import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
 import { bienEnGestion } from '../../../../lib/gestion/bienEnGestion';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -282,6 +285,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
   const [confirmation, setConfirmation] = useState<ResumeRattachement | null>(null);
   /** 🔴 (16/11/2026) le conflit de parcelle demandé par le serveur, et la reprise avec le choix « Oui, je confirme ». */
   const [etapeConflit, setEtapeConflit] = useState<{ conflits: ConflitAConfirmer[]; reprendre: (k: ConflitAConfirmer[]) => void } | null>(null);
+  /** 🔴 (Arno, 29/11/2026, 15h31, point 2) des informations DÉJÀ saisies modifiées : la fenêtre « Modifier … ? » (ancienne → nouvelle), puis la reprise */
+  const [aConfirmerModif, setAConfirmerModif] = useState<{ changements: Changement[]; reprendre: () => void } | null>(null);
   /** Variante « location » : le choix est rendu au formulaire du bien, SANS écriture (le bien n'existe pas encore). */
   const choisirSansEcrire = (s: { id: number; nom: string; ville: string | null }): void => { onChoisi?.(s); onFerme(); };
   const choisirParId = async (id: number): Promise<void> => {
@@ -381,7 +386,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
   const [avertServeur, setAvertServeur] = useState<{ lignes: string[]; f: SyndicForm; conflits?: ConflitAConfirmer[] } | null>(null);
   // 🔴 (Arno, 29/11/2026, 12h04, point 1) le serveur a refusé un e-mail en doublon dans l'annuaire de ce syndic (deux personnes en même temps) : la même fenêtre
   const [doublonServeur, setDoublonServeur] = useState<{ rang: number; doublons: DoublonEmail[]; f: SyndicForm; confirme: boolean; conflits?: ConflitAConfirmer[] } | null>(null);
-  const validerAvec = async (f: SyndicForm, confirme = false, ctx: { conflits?: ConflitAConfirmer[]; ignores?: DoublonIgnore[] } = {}): Promise<void> => {
+  const validerAvec = async (f: SyndicForm, confirme = false, ctx: { conflits?: ConflitAConfirmer[]; ignores?: DoublonIgnore[]; modifConfirmee?: boolean } = {}): Promise<void> => {
     const ignores = ctx.ignores ?? accepte;
     setAvertServeur(null); setEtapeConflit(null);
     setQuestionContact(false);
@@ -395,6 +400,12 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
     const sansNom = f.contacts.find((c) => !contactNomme({ titre: valeurDuChoix(c.titreChoix, c.titreLibre), prenom: c.prenom, nom: c.nom })
       && c.coordonnees.some((k) => k.valeur.trim() !== ''));
     if (sansNom) { setErreur('Chaque contact doit avoir au moins un nom ou un titre.'); return; }
+    // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) un syndic EXISTANT dont une information déjà saisie change (cabinet, contact enregistré) : la fenêtre d'abord
+    if (syndicId !== null && ctx.modifConfirmee !== true) {
+      const ch = modificationsDejaSaisiesSyndic(versSaisie(initial), versSaisie(f));
+      if (ch.length > 0) { setAConfirmerModif({ changements: ch, reprendre: () => void validerAvec(f, confirme, { ...ctx, modifConfirmee: true }) }); return; }
+    }
+    setAConfirmerModif(null);
     setEnvoi(true); setErreur(null);
     try {
       const r = await fetch(syndicId === null ? '/api/admin/gestion/syndics' : `/api/admin/gestion/syndics/${syndicId}`, {
@@ -403,7 +414,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
         body: JSON.stringify({
           /* 🔴 LOT 6 — les adresses de la copropriété ne partent PLUS de la fiche syndic (elles se gèrent dans la fiche copropriété) :
              un formulaire ouvert avant un ajout fait là-bas retirerait cette adresse à son « Valider ». */
-          ...sansAdressesCopro(versSaisie(f)), ...(confirme ? { confirmeDoublons: true } : {}),
+          ...sansAdressesCopro(versSaisie(f)), ...(confirme ? { confirmeDoublons: true } : {}), ...(ctx.modifConfirmee === true ? { confirmeModification: true } : {}),
           // LOT SYNDIC-ANTI-DOUBLON — « Créer quand même » : les doublons possibles montrés et acceptés.
           ...(syndicId === null && ignores !== null && ignores.length > 0 ? { doublonsSyndicIgnores: ignores } : {}),
           // 🔴 (16/11/2026) les conflits de parcelle confirmés (« Oui, je confirme ») : le serveur les note
@@ -412,7 +423,9 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
         }),
       });
       const j = (await r.json()) as { ok?: boolean; id?: number; erreur?: string; avertissement?: string[]; doublonsSyndic?: DoublonSyndic[]; conflitsParcelle?: ConflitAConfirmer[];
-        doublonsEmail?: Array<{ rang: number; doublons: DoublonEmail[] }> };
+        doublonsEmail?: Array<{ rang: number; doublons: DoublonEmail[] }>; aConfirmer?: Changement[] };
+      // 🔴 (15h31, point 2) le serveur a vu des informations déjà saisies modifiées (la fiche a changé entre-temps) : la même fenêtre, rien n'est écrit
+      if (Array.isArray(j.aConfirmer) && j.aConfirmer.length > 0) { setAConfirmerModif({ changements: j.aConfirmer, reprendre: () => void validerAvec(f, confirme, { ...ctx, modifConfirmee: true }) }); return; }
       // 🔴 (12h04, point 1) rien n'a été écrit : la fenêtre « déjà utilisée », pour le premier contact concerné
       if (Array.isArray(j.doublonsEmail) && j.doublonsEmail.length > 0) {
         setDoublonServeur({ rang: j.doublonsEmail[0].rang, doublons: j.doublonsEmail[0].doublons, f, confirme, conflits: ctx.conflits }); return;
@@ -609,6 +622,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
           )}
         </div>
 
+        {aConfirmerModif !== null && (
+          <FenetreConfirmerModification changements={aConfirmerModif.changements} onConfirmer={aConfirmerModif.reprendre} onAnnuler={() => setAConfirmerModif(null)} />)}
         {/* ══ LE PIED, TOUJOURS VISIBLE — hors de la zone qui défile ══ */}
         <div className="fsy-pied">
           {erreur !== null && <p className="fsy-alerte fsy-pied-alerte" role="alert">{erreur}</p>}

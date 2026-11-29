@@ -119,7 +119,7 @@ export async function POST(request: Request): Promise<Response> {
     if (corps.action === 'enregistrer') {
       const r = await enregistrerCopropriete(corps, await auteurDeLaRequete(request));
       return Response.json(r.ok ? { etat: 'ok', data: r.fiche } : { etat: 'refus', motif: r.motif, ...(r.conflitsParcelle ? { conflitsParcelle: r.conflitsParcelle } : {}),
-        ...(r.conflitAdresse ? { conflitAdresse: r.conflitAdresse } : {}) }, { headers: ENTETES });
+        ...(r.conflitAdresse ? { conflitAdresse: r.conflitAdresse } : {}), ...(r.aConfirmer ? { aConfirmer: r.aConfirmer } : {}) /* 🔴 (15h31, point 2) */ }, { headers: ENTETES });
     }
     // 🔴 (« Digicodes unifiés », lot 3) « Corriger une erreur » et « Garder ce code » (à arbitrer) : immédiats, par le chemin serveur unique
     // 🔴 (« Digicodes unifiés », lot 6) l'écran des destinataires (lecture seule), puis « Enregistrer et envoyer »

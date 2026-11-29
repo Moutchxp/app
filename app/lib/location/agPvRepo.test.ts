@@ -45,7 +45,11 @@ describe('🔴🔴 enregistrer un PV d’AG', () => {
     expect(i.p).toEqual([5, '2024-06-01', 2, 'Arnaud JOREL', 'age', 'travaux', null, 'derniere']);
   });
   it('« Corriger » : une ligne de PLUS qui désigne celle qu’elle corrige (la reprise devient une AGE) ; jamais d’UPDATE ni de DELETE', async () => {
-    expect((await enregistrerPv({ immeuble: 'Résidence _TEST AG', date: '2015-03-12', nature: 'age', corrige: 7 }, AUTEUR)).ok).toBe(true);
+    // 🔴 (Arno, 29/11/2026, 15h31, point 2) sans la confirmation de l'écran : rien n'est écrit, les changements (ancienne → nouvelle) sont rendus
+    expect(await enregistrerPv({ immeuble: 'Résidence _TEST AG', date: '2015-03-12', nature: 'age', corrige: 7 }, AUTEUR)).toMatchObject({ ok: false,
+      aConfirmer: [{ champ: 'le type de l’AG', ancienne: 'AGO (assemblée générale ordinaire)', nouvelle: 'AGE (assemblée générale extraordinaire)' }] });
+    expect(insertions()).toEqual([]);
+    expect((await enregistrerPv({ immeuble: 'Résidence _TEST AG', date: '2015-03-12', nature: 'age', corrige: 7, confirmeModification: true }, AUTEUR)).ok).toBe(true);
     expect(insertions()[0].p).toEqual([5, '2015-03-12', 2, 'Arnaud JOREL', 'age', null, 7, 'derniere']);
     expect(h.sql.some((x) => /^(UPDATE|DELETE)\b/.test(x.s))).toBe(false);
   });
@@ -96,7 +100,9 @@ describe('🔴🔴 « + Ajouter une AG » (date officielle, tenue ou fixée par 
   });
   it('« Corriger » une AG officielle à venir : une ligne de PLUS ; jamais d’UPDATE ni de DELETE', async () => {
     h.actives = [LIGNE({ id: '8', type_ag: 'prochaine', date_ag: '2999-03-12', origine: 'fiche_copropriete' })];
-    expect((await enregistrerAgOfficielle({ immeuble: 'Résidence _TEST AG', date: '2999-03-19', nature: 'ago', corrige: 8 }, AUTEUR)).ok).toBe(true);
+    expect(await enregistrerAgOfficielle({ immeuble: 'Résidence _TEST AG', date: '2999-03-19', nature: 'ago', corrige: 8 }, AUTEUR))
+      .toMatchObject({ ok: false, aConfirmer: [{ champ: 'la date de l’AG', ancienne: '12/03/2999', nouvelle: '19/03/2999' }] }); // 🔴 (15h31, point 2)
+    expect((await enregistrerAgOfficielle({ immeuble: 'Résidence _TEST AG', date: '2999-03-19', nature: 'ago', corrige: 8, confirmeModification: true }, AUTEUR)).ok).toBe(true);
     expect(insertions()[0].p).toEqual([5, '2999-03-19', 2, 'Arnaud JOREL', 'ago', null, 8, 'prochaine']);
     expect(h.sql.some((x) => /^(UPDATE|DELETE)\b/.test(x.s))).toBe(false);
   });
