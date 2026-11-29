@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { resumeAgCopropriete, type EntreeAg } from './agCopropriete';
+
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 12h44) « quand la date de la ligne Prochaine AGO est dépassée, cette AGO passe automatiquement […] à la deuxième ligne (Dernière
+ * AGO) […] La dernière AGO qu'elle remplace passe dans l'historique, et la première ligne Prochaine AGO redevient vide ». Calculé à l'affichage. 🔒 _TEST.
+ */
+const E = (o: Partial<EntreeAg>): EntreeAg => ({ id: 1, type: 'derniere', statut: 'officielle', date: '2026-03-12', confirmation: false, origine: 'fiche_copropriete',
+  saisieLe: '2026-04-01T10:00:00.000Z', saisiePar: '_TEST', sortieId: null, aRattacher: false, nature: 'ago', ...o } as EntreeAg);
+const ids = (r: ReturnType<typeof resumeAgCopropriete>) => ({ prochaine: r.prochaine?.id ?? null, derniere: r.derniere?.id ?? null, historique: r.historique.map((e) => e.id) });
+
+describe('le résumé « Prochaine AGO » / « Dernière AGO » de la fiche copropriété', () => {
+  const ANCIENNE = E({ id: 1, date: '2025-03-12' });
+  const OFFICIELLE = E({ id: 2, type: 'prochaine', statut: 'officielle', date: '2026-12-05', origine: 'fiche_copropriete' });
+  it('la VEILLE et le JOUR de l’AGO : elle est la « Prochaine AGO » (ligne 1) ; la dernière AGO tenue reste en ligne 2', () => {
+    expect(ids(resumeAgCopropriete([ANCIENNE, OFFICIELLE], '2026-12-04'))).toEqual({ prochaine: 2, derniere: 1, historique: [] });
+    expect(ids(resumeAgCopropriete([ANCIENNE, OFFICIELLE], '2026-12-05'))).toEqual({ prochaine: 2, derniere: 1, historique: [] });
+  });
+  it('le LENDEMAIN : elle passe en « Dernière AGO » (ligne 2) ; celle qu’elle remplace va à l’historique ; la ligne 1 redevient vide', () => {
+    expect(ids(resumeAgCopropriete([ANCIENNE, OFFICIELLE], '2026-12-06'))).toEqual({ prochaine: null, derniere: 2, historique: [1] });
+  });
+  it('plusieurs AGO passées : la plus récente en ligne 2, les autres dans l’historique ; la plus PROCHE des AGO officielles à venir en ligne 1', () => {
+    const r = resumeAgCopropriete([
+      E({ id: 1, date: '2023-03-10' }), E({ id: 2, date: '2024-03-11' }),
+      E({ id: 3, type: 'prochaine', statut: 'officielle', date: '2025-03-12' }), // passée
+      E({ id: 4, type: 'prochaine', statut: 'officielle', date: '2027-03-15' }),
+      E({ id: 5, type: 'prochaine', statut: 'officielle', date: '2026-12-20' }), // la plus proche
+    ], '2026-11-29');
+    expect(ids(r)).toEqual({ prochaine: 5, derniere: 3, historique: [1, 2, 4] });
+  });
+  it('une AGE ne prend JAMAIS la place d’une AGO (ni en ligne 1, ni en ligne 2) ; une date PROJETÉE non plus', () => {
+    const r = resumeAgCopropriete([
+      E({ id: 1, date: '2026-05-01', nature: 'age' }),
+      E({ id: 2, type: 'prochaine', statut: 'officielle', date: '2026-06-01', nature: 'age' }),
+      E({ id: 3, type: 'prochaine', statut: 'officielle', date: '2027-01-10', nature: 'age' }),
+      E({ id: 4, type: 'prochaine', statut: 'projetee', date: '2027-03-12' }),
+      E({ id: 5, date: '2025-03-12' }),
+    ], '2026-11-29');
+    expect(ids(r)).toEqual({ prochaine: null, derniere: 5, historique: [1, 2, 3, 4] });
+  });
+  it('aucune AGO : les deux lignes vides (« à saisir », « aucune connue »), tout en historique ; aucune entrée : rien', () => {
+    expect(ids(resumeAgCopropriete([E({ id: 1, nature: 'age' })], '2026-11-29'))).toEqual({ prochaine: null, derniere: null, historique: [1] });
+    expect(ids(resumeAgCopropriete([], '2026-11-29'))).toEqual({ prochaine: null, derniere: null, historique: [] });
+  });
+  it('les saisies hors fiche copropriété (sortie, reprise) gardent leur règle : la plus récente SAISIE compte, une date retirée ensuite : plus rien', () => {
+    const r = resumeAgCopropriete([
+      E({ id: 1, date: '2026-03-12', origine: 'sortie', saisieLe: '2026-04-01T10:00:00.000Z' }),
+      E({ id: 2, date: null, origine: 'sortie', saisieLe: '2026-05-01T10:00:00.000Z' }),
+    ], '2026-11-29');
+    expect(ids(r)).toEqual({ prochaine: null, derniere: null, historique: [1, 2] });
+  });
+});

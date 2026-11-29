@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { A_RATTACHER, AG_EN_ATTENTE_MAX, dateFr, jourFrDe, LIBELLE_NATURE_AG, LIBELLE_ORIGINE_AG, LIBELLE_STATUT_AG, ligneEntreeAg, MENTION_AG_OFFICIELLE, natureDe, NOTE_PV_MAX,
-  prochaineAgConnue, pvsDeLaCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, derniereAgTenue, type ChampPv, type EntreeAg,
+  pvsDeLaCopropriete, resumeAgCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, derniereAgTenue, type ChampPv, type EntreeAg,
   type NatureAg, type SaisiePv } from '../../../../lib/location/agCopropriete';
 
 /**
@@ -76,11 +76,14 @@ const resumeAg = (e: EntreeAg, statut: boolean): string => `${dateFr(e.date as s
 function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble: string; copropriete: string | null; entrees: EntreeAg[]; onEntrees: (e: EntreeAg[], date?: string) => void }) {
   const [form, setForm] = useState<{ corrige: EntreeAg | null } | null>(null);
   const [histo, setHisto] = useState(false);
-  const pvs = pvsDeLaCopropriete(entrees);
-  const autres = entrees.filter((e) => !pvs.includes(e));
   const jour = aujourdhui();
-  const derniereAgo = derniereAgTenue(entrees);
-  const prochaine = prochaineAgConnue(entrees, jour);
+  // 🔴🔴 (Arno, 29/11/2026, 12h44) les deux lignes et l'historique, calculés à l'affichage depuis l'historique (aucune réécriture) : une AGO officielle
+  // dont la date est passée devient la « Dernière AGO » (en rouge) ; la dernière qu'elle remplace et tout le reste vont à l'historique
+  const resume = resumeAgCopropriete(entrees, jour);
+  const derniereAgo = resume.derniere;
+  const prochaine = resume.prochaine;
+  const pvs = pvsDeLaCopropriete(resume.historique);
+  const autres = resume.historique.filter((e) => !pvs.includes(e));
   // une AG officielle à venir (saisie ici) se corrige comme un PV
   const corrigeable = (e: EntreeAg): boolean => e.type === 'prochaine' && e.statut === 'officielle' && e.date !== null;
   const corriger = (e: EntreeAg) => (form !== null && form.corrige?.id === e.id
@@ -92,17 +95,24 @@ function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble
       <ul className="agc-liste" data-agc-resume>
         {/* 🔴 (Arno, 29/11/2026, 12h36) « intervertir le sens d'affichage entre dernière AGO et prochaine AGO » : la prochaine AG d'abord, puis la dernière
             AGO (contenu et styles inchangés). CE QU'IL Y AVAIT : la dernière AGO, puis la prochaine AG. */}
-        <li className={`agc-entree${prochaine !== null ? ` agc-entree--${prochaine.statut}` : ''}`} data-agc-resume-prochaine>Prochaine AG : {prochaine === null ? <span className="loc-muet">aucune connue</span>
-          : <><strong>{resumeAg(prochaine, true)}</strong> <span className="agc-pv-qui">— saisie par {prochaine.saisiePar} le {jourFrDe(prochaine.saisieLe)}</span></>}</li>
-        <li className={`agc-entree${derniereAgo !== null ? ' agc-entree--tenue' : ''}`} data-agc-resume-derniere>Dernière AGO : {derniereAgo === null ? <span className="loc-muet">aucune connue</span>
-          : <><strong>{dateFr(derniereAgo.date as string)}</strong> <span className="agc-pv-qui">— saisie par {derniereAgo.saisiePar} le {jourFrDe(derniereAgo.saisieLe)}</span></>}</li>
+        {/* 🔴 (Arno, 29/11/2026, 12h44) « Prochaine AG » devient « Prochaine AGO » ; aucune AGO officielle à venir : « à saisir », sans cadre vert */}
+        <li className={`agc-entree${prochaine !== null ? ` agc-entree--${prochaine.statut}${corrigeable(prochaine) ? ' agc-resume-corrigeable' : ''}` : ' agc-entree--a-saisir'}`} data-agc-resume-prochaine>
+          <span className="agc-resume-texte">Prochaine AGO : {prochaine === null ? <span className="loc-muet" data-agc-a-saisir>à saisir</span>
+          : <><strong>{resumeAg(prochaine, true)}</strong> <span className="agc-pv-qui">— saisie par {prochaine.saisiePar} le {jourFrDe(prochaine.saisieLe)}</span></>}</span>
+          {prochaine !== null && corrigeable(prochaine) && corriger(prochaine)}</li>
+        {/* 🔴 (12h44) la dernière AGO : sa date et son contenu en ROUGE (le rouge de la date d'arrêté) ; « Corriger » la suit (il n'est plus dans l'historique) */}
+        <li className={`agc-entree${derniereAgo !== null ? ` agc-entree--tenue${derniereAgo.type === 'derniere' || corrigeable(derniereAgo) ? ' agc-resume-corrigeable' : ''}` : ''}`} data-agc-resume-derniere>
+          <span className="agc-resume-texte">Dernière AGO : {derniereAgo === null ? <span className="loc-muet">aucune connue</span>
+          : <span className="agc-derniere-rouge" data-agc-derniere-rouge><strong>{dateFr(derniereAgo.date as string)}</strong> <span className="agc-pv-qui">— saisie par {derniereAgo.saisiePar} le {jourFrDe(derniereAgo.saisieLe)}</span></span>}</span>
+          {derniereAgo !== null && (derniereAgo.type === 'derniere' || corrigeable(derniereAgo)) && corriger(derniereAgo)}</li>
       </ul>
       {form === null
         ? <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-bouton--plein" onClick={() => setForm({ corrige: null })} data-agc-ajouter-pv>{LIBELLE_AJOUTER_DATE_AG}</button></p>
         : form.corrige === null && <FormulairePv immeuble={immeuble} corrige={null} officielle onFermer={() => setForm(null)} onEnregistre={(e, date) => { setForm(null); onEntrees(e, date); }} />}
-      {entrees.length > 0 && (
+      {/* (12h44) l'historique : les AG absentes des deux lignes ; le compteur dit leur nombre */}
+      {resume.historique.length > 0 && (
         <p className="agc-ajouter"><button type="button" className="fcp-lien agc-lien" aria-expanded={histo} onClick={() => setHisto((o) => !o)} data-agc-historique-lien>
-          {lienHistoriqueAg(entrees.length, histo)}</button></p>)}
+          {lienHistoriqueAg(resume.historique.length, histo)}</button></p>)}
       {histo && <div data-agc-historique>
         <p className="agc-sous-titre">Procès-verbaux d’AG (du plus récent au plus ancien)</p>
         {pvs.length === 0 ? <p className="loc-muet agc-vide" data-agc-vide>Aucun PV d’AG enregistré.</p> : (
@@ -297,6 +307,14 @@ export const CSS_AG_COPROPRIETE = `
 .agc-entree{padding:4px 8px;border-radius:8px;border:1px solid var(--color-svv-line-strong);color:var(--color-svv-ink);font-size:.88rem;overflow-wrap:anywhere}
 .agc-entree--officielle{border-color:var(--color-svv-green);background:var(--color-svv-green-soft);color:var(--color-svv-green-ink)}
 .agc-entree--projetee{border-style:dashed;font-style:italic}
+/* (Arno, 29/11/2026, 12h44) la derniere AGO : date et contenu en rouge (le rouge d accent du theme) ; aucune prochaine AGO : « a saisir », discret */
+.agc-derniere-rouge,.agc-derniere-rouge .agc-pv-qui{color:var(--color-svv-red)}
+.agc-entree--a-saisir{border-style:dashed}
+/* les deux lignes gardent leur forme (texte sur une ligne) ; « Corriger » au bout, compact, dessous si la place manque ; sa correction ouverte : pleine largeur */
+.agc-resume-corrigeable{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:6px}
+.agc-resume-corrigeable > .agc-resume-texte{flex:1 1 14rem;min-width:0}
+.agc-resume-corrigeable > .agc-corriger{flex:none;width:auto;min-height:36px;padding:0 14px}
+.agc-resume-corrigeable > :not(.agc-resume-texte):not(.agc-corriger){flex:1 1 100%}
 .agc-sous-titre{margin:6px 0 0;font-weight:700;font-size:.9rem;color:var(--color-svv-ink)}
 .agc-ajouter{margin:2px 0}
 .agc-bouton{min-height:44px}

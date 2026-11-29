@@ -336,6 +336,31 @@ export function verifierAgOfficielle(s: { date?: unknown; nature?: unknown; note
 /** Une AG officielle en attente (fiche Copropriété pas encore enregistrée), telle que l'écran la garde et l'envoie au « Valider ». */
 export const AG_EN_ATTENTE_MAX = 10;
 
+
+/**
+ * ══ 🔴🔴 (Arno, 29/11/2026, 12h44) LE RÉSUMÉ DE LA FICHE COPROPRIÉTÉ : « Prochaine AGO » puis « Dernière AGO » ═══════════════════════════════════════════
+ * « Quand la date de la ligne Prochaine AGO est dépassée, cette AGO passe automatiquement de la première ligne (Prochaine AGO, vert) à la deuxième ligne
+ * (Dernière AGO), cette fois affichée en rouge. La dernière AGO qu'elle remplace passe dans l'historique, et la première ligne Prochaine AGO redevient vide
+ * en attendant la saisie de la future AGO. » CALCULÉ À L'AFFICHAGE depuis l'historique (aucune réécriture, aucune tâche planifiée) :
+ *   · PROCHAINE : la plus proche AGO OFFICIELLE à venir (date ≥ aujourd'hui) ; aucune → `null` (« à saisir ») — une date projetée n'y entre plus ;
+ *   · DERNIÈRE : la plus récente des AGO tenues (`derniereAgTenue`, sa règle inchangée) et des AGO officielles dont la date est PASSÉE (le
+ *     lendemain de leur date) ;
+ *   · HISTORIQUE : toutes les autres entrées (AGO plus anciennes, AGE, dates projetées, dates retirées).
+ * Une AGE n'entre jamais dans les deux lignes. PUR.
+ */
+export interface ResumeAgCopropriete { prochaine: EntreeAg | null; derniere: EntreeAg | null; historique: EntreeAg[] }
+export function resumeAgCopropriete(entrees: readonly EntreeAg[], aujourdhui: string): ResumeAgCopropriete {
+  const officiellesAgo = entrees.filter((e) => e.type === 'prochaine' && natureDe(e) === 'ago' && e.statut === 'officielle' && e.date !== null);
+  const prochaine = officiellesAgo.filter((e) => (e.date as string) >= aujourdhui)
+    .sort((a, b) => (a.date as string).localeCompare(b.date as string) || b.saisieLe.localeCompare(a.saisieLe) || b.id - a.id)[0] ?? null;
+  const tenue = derniereAgTenue(entrees);
+  const passees = officiellesAgo.filter((e) => (e.date as string) < aujourdhui);
+  const derniere = [...(tenue !== null ? [tenue] : []), ...passees]
+    .sort((a, b) => (b.date as string).localeCompare(a.date as string) || b.saisieLe.localeCompare(a.saisieLe) || b.id - a.id)[0] ?? null;
+  const montrees = new Set([prochaine?.id, derniere?.id].filter((x): x is number => x !== undefined));
+  return { prochaine, derniere, historique: entrees.filter((e) => !montrees.has(e.id)) };
+}
+
 /**
  * 🔴🔴 Arno (23/11/2026) — « par défaut, la fiche montre la dernière AGO et la prochaine AG connues » : la dernière AGO tenue (la règle de l'arrêté des
  * comptes) et la prochaine AG à venir — l'officielle la plus proche (AGO ou AGE) ; à défaut, la plus récente saisie projetée encore à venir. PUR.
