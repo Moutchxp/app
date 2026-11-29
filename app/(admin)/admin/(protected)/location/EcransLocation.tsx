@@ -276,7 +276,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
   return (
     <FournisseurSelectionMails selection={selection}>
     <div className="loc-page">
-      <style>{CSS_LOCATION_ECRANS + CSS_BOUTON_COPIER + CSS_SELECTION_MAILS + CSS_COORDONNEES_SYNDIC}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_BOUTON_COPIER + CSS_SELECTION_MAILS + CSS_COORDONNEES_SYNDIC + CSS_CONTACT_EN_LIGNES}</style>
       <EnTeteLocation titre={s.nom} sous={<span className="loc-pastille">Syndic</span>} retour={!enFenetre} />
       {ecrire.fenetres}
       {coproOuverte !== null && <FicheCopropriete immeuble={coproOuverte} onFerme={() => { setCoproOuverte(null); rafraichir(); }} />}
@@ -314,11 +314,21 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
             onClick={() => setModification('contacts')}>Modifier</button> : <span className="loc-muet loc-mention-droit" data-mention-droit>{MENTION_MODIFIER_SYNDIC}</span>}</div>
         {liste(s.contacts).length === 0 ? <p className="loc-muet">Aucun contact.</p> : (
           <ul className="loc-liste">
+            {/* 🔴🔴 (décision d'Arno du 29/11/2026, 17h16, point 3) LE composant ContactEnLignes : « civilité Prénom NOM · fonction », une ligne par
+                téléphone et par e-mail (« Téléphone : » / « E-mail : »), le libellé de la coordonnée à droite, PUIS les gestes — l'appel (sur le numéro),
+                « Copier », la case, « Écrire depuis gestion@ » — alignés en colonnes comme avant. Aucun geste retiré. */}
             {liste(s.contacts).map((c) => (
               <li key={c.id} className="loc-contact-syndic" data-contact-syndic={c.id}>
-                <span><strong>{[c.civilite, c.prenom, c.nom].filter((x) => x).join(' ') || 'Contact'}</strong>{c.titre ? <span className="loc-muet"> · {c.titre}</span> : null}</span>
-                {lignesCoordonnees(liste(c.coordonnees).filter((k) => k.sorte === 'telephone').map((k) => k.valeur),
-                  liste(c.coordonnees).filter((k) => k.sorte === 'email').map((k) => k.valeur))}
+                <ContactEnLignes g={{ id: c.id, civilite: c.civilite ?? null, prenom: c.prenom, nom: c.nom, titre: c.titre,
+                  coordonnees: liste(c.coordonnees).map((x) => ({ sorte: x.sorte, valeur: x.valeur, libelle: x.libelle })) }}
+                  ligne={(x): Record<string, string> => (x.sorte === 'telephone' ? { 'data-ligne-tel': telephoneLisible(x.valeur) } : { 'data-ligne-mail': x.valeur.trim() })}
+                  valeur={(x, texte) => { if (x.sorte !== 'telephone') return texte; const lien = lienAppel(x.valeur); return lien !== null ? <a href={lien}>{texte}</a> : texte; }}
+                  actions={(x) => {
+                    if (x.sorte === 'telephone') { const lisible = telephoneLisible(x.valeur);
+                      return <span className="loc-coord-actions"><BoutonCopier valeur={lisible} quoi={`le numéro ${lisible}`} />{ecrire.onEcrire !== undefined && <PlaceEcrireVide />}</span>; }
+                    const m = x.valeur.trim();
+                    return <span className="loc-coord-actions"><BoutonCopier valeur={m} quoi={`l’adresse ${m}`} />{ecrire.onEcrire !== undefined && m.includes('@') && <CaseMail email={m} />}{boutonEcrire(m)}</span>;
+                  }} />
               </li>
             ))}
           </ul>

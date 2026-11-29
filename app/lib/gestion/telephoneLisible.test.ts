@@ -39,7 +39,7 @@ describe('garde : chaque affichage repris passe par telephoneLisible', () => {
   const P = 'app/(admin)/admin/(protected)/';
   const FICHIERS = [
     `${P}gestion/ContactsTache.tsx`, `${P}gestion/TiersDuBien.tsx`, `${P}gestion/FenetreTache.tsx`, `${P}gestion/LocatairesConcernes.tsx`,
-    `${P}gestion/ContactsSyndicCopropriete.tsx`, `${P}gestion/SyndicConnuLocation.tsx`, `${P}gestion/CartesPersonnes.tsx`,
+    `${P}gestion/ContactEnLignes.tsx`, `${P}gestion/SyndicConnuLocation.tsx`, `${P}gestion/CartesPersonnes.tsx`,
     `${P}gestion/FicheSyndic.tsx`, `${P}location/AccueilLocation.tsx`, `${P}location/ArchivageProprietaire.tsx`, `${P}location/ClientsEtBiens.tsx`,
     `${P}location/SortieLocataires.tsx`, `${P}location/FicheInterventionPreavis.tsx`, `${P}location/ModaleDossierLocation.tsx`, `${P}location/SaisieCartes.tsx`,
     `${P}location/EcransLocation.tsx`, `${P}location/CreationProprietaires.tsx`, `${P}location/RattachementProprietaires.tsx`, `${P}location/PanneauxApporteur.tsx`,
@@ -56,7 +56,8 @@ describe('garde : chaque affichage repris passe par telephoneLisible', () => {
     const fiche = readFileSync(`${P}gestion/FicheCopropriete.tsx`, 'utf8');
     expect(fiche).toContain('<ContactEnLignes g={{ id: c.id, civilite: c.civilite, prenom: c.prenom, nom: c.nom, coordonnees: c.coordonnees }}');
     expect(fiche).not.toMatch(/k\.sorte === 'telephone' \? /);
-    expect(readFileSync(`${P}gestion/ContactsSyndicCopropriete.tsx`, 'utf8')).toContain('data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>'); // (11h50, point 0) surligné, toujours par telephoneLisible
+    // (11h50, point 0) surligné, toujours par telephoneLisible ; (17h16) le contact en lignes vit dans ContactEnLignes.tsx, la valeur peut être habillée (lien d'appel)
+    expect(readFileSync(`${P}gestion/ContactEnLignes.tsx`, 'utf8')).toContain('data-csc-tel>{habiller(k, <Surligne texte={telephoneLisible(k.valeur)} terme={surligne} />)}</span>');
   });
   it('l’écran ne garde plus l’ancien format « national » de libphonenumber, ni l’affichage par paires de la saisie du syndic', () => {
     expect(readFileSync(`${P}internautes/InternautesVue.tsx`, 'utf8')).not.toContain('lib/internaute/formatTelephone');

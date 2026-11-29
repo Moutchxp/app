@@ -582,8 +582,14 @@ describe('LOT FICHE-SYNDIC-CONTACTS-TROIS-ETATS — replié, ouvert en lecture, 
     await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
     const ouvert = document.querySelector('.fsy-contact-ouvert') as HTMLElement;
     expect(ouvert.querySelectorAll('input')).toHaveLength(0);
-    const tel = ouvert.querySelector('.fsy-contact-coord')?.textContent ?? '';
-    expect(tel).toBe('Portable : 06 13 86 18 77Copier');
+    // 🔴 (décision d'Arno du 29/11/2026, 17h16, point 3) « Téléphone : », la valeur, le libellé à DROITE, puis « Copier » (était « Portable : 06… Copier »)
+    const tel = ouvert.querySelector('.fsy-ligne-coord') as HTMLElement;
+    expect([...tel.children].map((x) => x.textContent)).toEqual(['Téléphone :', '06 13 86 18 77', 'Portable', 'Copier']);
+    expect(tel.querySelector('[data-csc-etiquette]')?.textContent).toBe('Portable');
+    // les lignes partagent leurs colonnes : « Copier » au même bord d'une ligne à l'autre (l'e-mail porte « Écrire » en plus)
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css).toContain('.fsy-coords-en-lignes > .csc-coord{grid-column:1 / -1;grid-template-columns:subgrid;');
+    expect(css).toContain('.fsy-coords-en-lignes .csc-actions > .fsy-action{margin-left:0}');
     for (const t of ['Modifier', 'Retirer ce contact', 'Fermer']) expect(boutonDans(ouvert, t)).toBeTruthy();
     await cliquer(ouvert.querySelector('.fsy-contact-tete-btn') as Element);
     expect(document.querySelector('.fsy-contact-ouvert')).toBeNull();
@@ -813,7 +819,8 @@ describe('LOT FICHE-SYNDIC-LIBELLES-ET-ALIGNEMENTS', () => {
       ? { ok: true, json: async () => ({ etat: 'ok', fiche: ancien }) } : (fetchAvant as typeof fetch)(url, init))));
     await ouvrir(vi.fn(), 15);
     await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
-    expect(document.querySelector('.fsy-contact-ouvert .fsy-contact-coord')?.textContent).toContain('Ligne directe : lea@test.invalid');
+    // (17h16, point 3) la ligne de l'e-mail : « E-mail : », la valeur, son libellé (ancien, gardé tel quel) à droite
+    expect([...document.querySelector('.fsy-contact-ouvert .fsy-ligne-coord')!.children].slice(0, 3).map((x) => x.textContent)).toEqual(['E-mail :', 'lea@test.invalid', 'Ligne directe']);
     await cliquer([...document.querySelectorAll('.fsy-contact-ouvert button')].find((b) => b.textContent === 'Modifier') as Element);
     const ligne = document.querySelector('.fsy-coord-edit') as HTMLElement;
     expect((ligne.querySelector('select') as HTMLSelectElement).value).toBe('Personnalisé');
@@ -827,8 +834,8 @@ describe('LOT FICHE-SYNDIC-LIBELLES-ET-ALIGNEMENTS', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: ecrire }, configurable: true });
     await ouvrir();
     await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
-    const ligne = document.querySelector('.fsy-contact-ouvert .fsy-contact-coord') as HTMLElement;
-    expect(ligne.querySelector('a')?.getAttribute('href')).toBe('tel:0613861877');
+    const ligne = document.querySelector('.fsy-contact-ouvert .fsy-ligne-coord') as HTMLElement; // (17h16, point 3) la ligne du composant commun
+    expect(ligne.querySelector('[data-csc-tel] a')?.getAttribute('href')).toBe('tel:0613861877');
     await cliquer(ligne.querySelector('.bcp') as Element);
     expect(ecrire).toHaveBeenCalledWith('06 13 86 18 77');
     expect(ligne.querySelector('.bcp')?.textContent).toBe('Copié');

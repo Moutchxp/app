@@ -53,6 +53,7 @@ import { questionConflitParcelle, type ConflitAConfirmer } from '../../../../lib
 /* 🔴🔴 LOT PARTAGE-CABINET-IMMEUBLE-ET-FUSION-CONTACTS-RETOUR — réintégrer un ancien contact plutôt que le recréer. */
 import { ancienDuMemeNom, motProposeReintegration, reintegrerAvecSaisie } from '../../../../lib/gestion/reintegrationContact';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
+import { CoordonneesEnLignes, CSS_CONTACT_EN_LIGNES } from './ContactEnLignes';
 
 /**
  * ══ 🔴🔴 LOT ANNUAIRE-SYNDICS-ET-ENTETE-BIEN — LA FICHE SYNDIC (UN SEUL COMPOSANT, RÉUTILISABLE TEL QUEL) ═══════════
@@ -563,7 +564,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
   return (
     <div className="fsy-voile" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) annuler(); }}>
       <style>{CSS_FICHE_SYNDIC}</style>
-      <style>{CSS_BOUTON_COPIER + CSS_SELECTION_MAILS}</style>
+      <style>{CSS_BOUTON_COPIER + CSS_SELECTION_MAILS + CSS_CONTACT_EN_LIGNES}</style>
       {/* Variante « location » : texte des boutons rouges en couleur de SURFACE (convention de la tuile Location), lisible sur
           le rouge clair du thème Sombre. La Gestion garde son style. */}
       {variante === 'location' && <style>{'.fsy--location .svv-btn-primary{color:var(--color-svv-surface)}'}</style>}
@@ -2133,6 +2134,18 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
   const emails = c.coordonnees.filter((k) => k.sorte === 'email' && k.valeur.trim() !== '');
   const [depart, setDepart] = useState(false);
   const [retrait, setRetrait] = useState(false);
+  /* 🔴🔴 (décision d'Arno du 29/11/2026, 17h16, point 3) les lignes du composant commun (CoordonneesEnLignes, celles de ContactEnLignes) : « Téléphone : » /
+     « E-mail : », la valeur (le numéro reste le lien d'appel), le libellé de la coordonnée à DROITE, PUIS les gestes — « Copier », la case, « Écrire depuis
+     gestion@ » — alignés en colonne. Aucun geste retiré ; fenêtre épurée (ouverte depuis la Location) : pas de gestes, comme avant. CE QU'IL Y AVAIT :
+     « Ligne directe : 06… » à gauche, les gestes au bout. */
+  const epuree = useContext(EpureeContexte);
+  const lignesCoord = (
+    <div className="fsy-coords-en-lignes" data-coords-en-lignes>
+      <CoordonneesEnLignes coordonnees={[...tels, ...emails].map((k) => ({ sorte: k.sorte, valeur: k.valeur, libelle: libelle(k) }))}
+        ligne={() => ({ className: 'fsy-ligne-coord' })}
+        valeur={(k, texte) => (k.sorte === 'telephone' && telephoneComplet(k.valeur) ? <a href={lienTelephone(k.valeur)}>{texte}</a> : k.sorte === 'email' ? <>{k.valeur.trim()}</> : texte)}
+        actions={epuree ? undefined : (k) => (k.sorte === 'telephone' ? <ActionCopier tel={k.valeur} reserver={onEcrire !== undefined} /> : <ActionEcrire email={k.valeur} onEcrire={onEcrire} />)} />
+    </div>);
   if (onRetirerImmeuble) {
     const qui = prenomNom(c.prenom, c.nom) || valeurDuChoix(c.titreChoix, c.titreLibre) || 'ce contact';
     return (
@@ -2142,24 +2155,7 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
           <span className="fsy-fleche" aria-hidden="true">▾</span>
         </button>
         {tels.length === 0 && emails.length === 0 && <p className="fsy-discret fsy-sans-marge">Aucun téléphone ni e-mail.</p>}
-        {tels.map((k) => (
-          <div key={k.cle} className="fsy-contact-coord">
-            <span className="fsy-coord-gauche">
-              {libelle(k) !== '' && <span className="fsy-discret">{libelle(k)} : </span>}
-              {telephoneComplet(k.valeur) ? <a href={lienTelephone(k.valeur)}>{telephoneLisible(k.valeur)}</a> : <span>{telephoneLisible(k.valeur)}</span>}
-            </span>
-            <ActionCopier tel={k.valeur} reserver={onEcrire !== undefined} />
-          </div>
-        ))}
-        {emails.map((k) => (
-          <div key={k.cle} className="fsy-contact-coord">
-            <span className="fsy-coord-gauche">
-              {libelle(k) !== '' && <span className="fsy-discret">{libelle(k)} : </span>}
-              <span>{k.valeur.trim()}</span>
-            </span>
-            <ActionEcrire email={k.valeur} onEcrire={onEcrire} />
-          </div>
-        ))}
+        {lignesCoord}
         {(c.note ?? '').trim() !== '' && <p className="fsy-suivis fsy-note-contact"><span className="fsy-discret">Note :</span> {(c.note ?? '').trim()}</p>}
         {retrait ? (
           <div className="fsy-confirmer fsy-confirmer--contact" role="group" aria-label="Confirmer le retrait de l’immeuble">
@@ -2186,24 +2182,7 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
         <span className="fsy-fleche" aria-hidden="true">▾</span>
       </button>
       {tels.length === 0 && emails.length === 0 && <p className="fsy-discret fsy-sans-marge">Aucun téléphone ni e-mail.</p>}
-      {tels.map((k) => (
-        <div key={k.cle} className="fsy-contact-coord">
-          <span className="fsy-coord-gauche">
-            {libelle(k) !== '' && <span className="fsy-discret">{libelle(k)} : </span>}
-            {telephoneComplet(k.valeur) ? <a href={lienTelephone(k.valeur)}>{telephoneLisible(k.valeur)}</a> : <span>{telephoneLisible(k.valeur)}</span>}
-          </span>
-          <ActionCopier tel={k.valeur} reserver={onEcrire !== undefined} />
-        </div>
-      ))}
-      {emails.map((k) => (
-        <div key={k.cle} className="fsy-contact-coord">
-          <span className="fsy-coord-gauche">
-            {libelle(k) !== '' && <span className="fsy-discret">{libelle(k)} : </span>}
-            <span>{k.valeur.trim()}</span>
-          </span>
-          <ActionEcrire email={k.valeur} onEcrire={onEcrire} />
-        </div>
-      ))}
+      {lignesCoord}
       {/* LOT SYNDIC-CONTACT-ARRIVEE-ROSE-ET-COPROS-REPLIEES (accord d'Arno pour ce repli) — CE QU'IL Y AVAIT : la
           ligne « Immeubles suivis : A · B · C ». Elle devient une petite ligne REPLIÉE, une copropriété par ligne une
           fois dépliée. */}
@@ -2748,6 +2727,13 @@ export const CSS_FICHE_SYNDIC = `
 .fsy-contact-tete{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
 .fsy-contact-coord{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.86rem;padding-left:.2rem;min-height:32px}
 .fsy-coord-gauche{min-width:0;overflow-wrap:anywhere}
+/* (decision d Arno, 29/11/2026, 17h16, point 3) le contact ouvert : les lignes du composant commun PARTAGENT leurs colonnes (subgrid) — libelle | valeur |
+   libelle de la coordonnee | gestes ; les gestes partent du meme bord : « Copier » aligne d une ligne a l autre, meme quand l e-mail porte « Ecrire » en plus */
+.fsy-coords-en-lignes{display:grid;grid-template-columns:5.6em minmax(0,1fr) max-content max-content;column-gap:.35em;font-size:.86rem;padding-left:.2rem}
+.fsy-coords-en-lignes > .csc-coord{grid-column:1 / -1;grid-template-columns:subgrid;min-height:32px;align-items:center}
+.fsy-coords-en-lignes .csc-actions{justify-content:flex-start}
+.fsy-coords-en-lignes .csc-actions > .fsy-action{margin-left:0}
+@media (max-width: 600px){.fsy-coords-en-lignes{grid-template-columns:5.6em minmax(0,1fr) auto}.fsy-coords-en-lignes .csc-coord--actions .csc-actions{grid-column:2 / -1;justify-content:flex-start;padding-left:0}}
 .fsy-contact-ligne{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
 .fsy-contact-nom{min-width:0;overflow-wrap:anywhere}
 .fsy-contact-titre{margin-left:auto;text-align:right;color:var(--color-svv-muted);font-size:.84rem}

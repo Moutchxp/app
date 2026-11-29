@@ -231,6 +231,30 @@ describe('🔴🔴 13h18 point 1 — « Copier » des téléphones dans la colon
   });
 });
 
+/* ══ 🔴🔴 décision d'Arno (29/11/2026, 17h16, point 3) — le bloc « Contacts du syndic » : la présentation de ContactEnLignes, les gestes GARDÉS ══ */
+describe('🔴🔴 17h16 point 3 — « Contacts du syndic » : ContactEnLignes, libellé à droite, puis l’appel, « Copier », la case, « Écrire »', () => {
+  const S = { ...BASE, contacts: [{ id: 1, civilite: 'Mme', prenom: 'Léa', nom: 'MARTIN', titre: 'Gestionnaire', tousImmeubles: false, immeubles: [],
+    coordonnees: [{ id: 9, sorte: 'telephone', libelle: 'Ligne directe', valeur: '0611223344' }, { id: 10, sorte: 'email', libelle: null, valeur: 'lea@exemple.test' }] }] };
+  it('ligne 1 « Mme Léa MARTIN · Gestionnaire » ; « Téléphone : » valeur (lien d’appel) | libellé | gestes ; l’e-mail sans libellé garde sa colonne vide', async () => {
+    syndic = S;
+    await rendre();
+    const c = container.querySelector('[data-contact-syndic="1"]')!;
+    expect(c.querySelector('.csc-l1')?.textContent).toBe('Mme Léa MARTIN · Gestionnaire');
+    const tel = c.querySelector('[data-ligne-tel="06 11 22 33 44"]')!;
+    expect([...tel.children].map((x) => x.className)).toEqual(['csc-libelle', 'csc-valeur', 'csc-etiquette', 'csc-actions']);
+    expect([tel.children[0].textContent, tel.children[2].textContent]).toEqual(['Téléphone :', 'Ligne directe']);
+    expect(tel.querySelector('[data-csc-tel] a')?.getAttribute('href')).toBe('tel:+33611223344');
+    expect([...tel.querySelector('.loc-coord-actions')!.children].map((x) => (x.hasAttribute('data-place-vide') ? 'place vide' : x.textContent))).toEqual(['Copier', 'place vide']);
+    const mail = c.querySelector('[data-ligne-mail="lea@exemple.test"]')!;
+    expect([...mail.children].map((x) => x.className)).toEqual(['csc-libelle', 'csc-valeur', 'csc-etiquette', 'csc-actions']);
+    expect(mail.querySelector('.csc-etiquette')?.textContent).toBe(''); // pas de libellé : la colonne reste, vide — les gestes restent alignés
+    expect([...mail.querySelector('.loc-coord-actions')!.children].map((x) => (x.matches('.bcp') ? 'Copier' : x.matches('.slm-case') ? 'case' : x.textContent?.trim())))
+      .toEqual(['Copier', 'case', 'Écrire depuis gestion@']);
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css).toContain('.csc-coord--actions{grid-template-columns:5.6em minmax(0,1fr) 8.5em auto}');
+  });
+});
+
 /* ══ 🔴🔴 Arno (28/11/2026, 13h18, point 2) — « sous le total des lots gérés, ajouter les collaborateurs du syndic affectés à cette copropriété » ══ */
 describe('🔴🔴 13h18 point 2 — les collaborateurs affectés, dans chaque encadré', () => {
   const RESUME = { detail: { total: 2, parType: [{ type: 'logement', n: 2 }] }, copros: [{ id: 157, cle: '43 avenue marceau', nom: null,
