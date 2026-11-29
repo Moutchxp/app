@@ -777,7 +777,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
       <h3 className="fcp-titre"><PastilleBloc n={numeros.contacts} />Habitants et gardiens</h3>
       <p className="loc-muet fcp-sans-marge" data-fcp-usage-interne>Usage interne : ces coordonnées ne sont jamais communiquées à un autre client, et un habitant ne voit jamais les autres destinataires d’un envoi.</p>
       {contacts.length === 0 && edition === null && <p className="loc-muet fcp-sans-marge">Aucun habitant ni gardien.</p>}
-      <ul className="fcp-liste">{contacts.map((c) => (
+      <ul className="fcp-liste csc-grille">{contacts.map((c) => (
         <li key={c.cle} className="fcp-contact" data-fcp-contact={c.categorie}>
           {/* 🔴 (Arno, 29/11/2026, 11h24, point 2) la présentation des contacts du syndic, LE MÊME composant : ligne 1 = badge de statut + civilité
               Prénom NOM, « Modifier » à droite ; puis un téléphone par ligne (par paires), puis un e-mail par ligne. CE QU'IL Y AVAIT : tout sur une ligne. */}

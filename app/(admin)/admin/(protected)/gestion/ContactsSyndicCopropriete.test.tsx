@@ -103,13 +103,28 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-titre]').textContent).toBe('Annuaire des contacts de cette copropriété');
     expect(container.textContent).not.toContain('Contact(s) syndic de cette copropriété');
     const c = $('[data-csc-rattache="7"] [data-csc-contact="7"]');
-    const lignes = [...c.children].map((x) => x.textContent);
-    expect(lignes).toEqual(['M. Jean _TEST MULTI · Comptable−', '06 99 99 00 01', '01 40 00 00 02', 'jean@cabinet.test', 'compta@cabinet.test']);
-    // le « − » est DANS la ligne 1, au bout (aligné à droite)
-    const l1 = c.querySelector('.csc-l1')!;
-    expect(l1.lastElementChild!.getAttribute('data-csc-detacher')).toBe('7');
+    // (13h46, point 1) une grille : la ligne du nom, l'action (sa propre colonne, à droite, sur la hauteur du contact), puis les coordonnées
+    const lignes = [...c.children].map((x) => [x.className, x.textContent]);
+    expect(lignes).toEqual([['csc-l1', 'M. Jean _TEST MULTI · Comptable'], ['csc-droite', '−'],
+      ['csc-coord', '06 99 99 00 01'], ['csc-coord', '01 40 00 00 02'], ['csc-coord', 'jean@cabinet.test'], ['csc-coord', 'compta@cabinet.test']]);
+    // le « − » à droite, dès la ligne 1 (la colonne de l'action commence à la 1re ligne et couvre le contact)
+    expect((c.querySelector('.csc-droite') as HTMLElement).style.gridRow).toBe('1 / span 5');
+    expect(c.querySelector('.csc-droite [data-csc-detacher="7"]')).not.toBeNull();
     expect(c.querySelectorAll('[data-csc-tel]')).toHaveLength(2);
     expect(c.querySelectorAll('[data-csc-mail]')).toHaveLength(2);
+  });
+
+  it('🔴 (Arno, 29/11/2026, 13h46, point 1) les coordonnées partent du bord du NOM, à droite du badge ; ce bord est le même pour tous les contacts du bloc (colonnes partagées) ; écran étroit : badge au-dessus, tout au même bord gauche', async () => {
+    const { CSS_CONTACT_EN_LIGNES } = await import('./ContactsSyndicCopropriete');
+    const css = CSS_CONTACT_EN_LIGNES.replace(/\s+/g, ' ');
+    expect(css).toContain('.csc-contact{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;');
+    expect(css).toContain('.csc-l1{grid-column:2;grid-row:1;min-width:0}');
+    expect(css).toContain('.csc-coord{grid-column:2;');
+    expect(css).toContain('ul.csc-grille > li{grid-column:1 / -1;display:grid;grid-template-columns:subgrid}');
+    expect(css).toContain('ul.csc-grille > li > .csc-contact{grid-column:1 / -1;grid-template-columns:subgrid}');
+    expect(css).toContain('@media (max-width: 600px){ ul.csc-grille,.csc-contact{grid-template-columns:minmax(0,1fr) auto}');
+    rendre([CLAIRE, PAUL]);
+    expect($('[data-csc-rattache="5"]').closest('ul')!.className).toBe('fcp-liste csc-grille');
   });
 
   it('🔴 (point 2) la MÊME présentation dans la liste de recherche de l’annuaire (lignes, « déjà rattaché » sur la ligne 1)', async () => {

@@ -108,14 +108,17 @@ describe('la fiche', () => {
       { id: 2, categorie: 'personnalise', libelle: 'Locataire', civilite: null, prenom: 'Léa', nom: '_test', note: null, coordonnees: [] }] }), coproprieteDuBien: true };
     await ouvrir();
     const gardien = $('[data-fcp-contact="gardien"] [data-csc-contact]');
-    expect([...gardien.children].map((x) => x.textContent)).toEqual(['Gardien M. Paul LOGEModifier', '06 11 22 33 44', '01 40 00 00 01', 'loge@exemple.test']);
-    const l1 = gardien.querySelector('.csc-l1')!;
-    expect(l1.querySelector('.csc-texte')!.firstElementChild!.hasAttribute('data-fcp-statut')).toBe(true);
-    expect(l1.lastElementChild!.hasAttribute('data-fcp-modifier-contact')).toBe(true);
-    expect([...$('[data-fcp-contact="personnalise"] [data-csc-contact]').children].map((x) => x.textContent)).toEqual(['Locataire Léa _TESTModifier']);
+    // (13h46, point 1) une grille : badge | nom puis coordonnées (même bord) | « Modifier » à droite
+    expect([...gardien.children].map((x) => [x.className, x.textContent])).toEqual([['csc-badge', 'Gardien'], ['csc-l1', 'M. Paul LOGE'], ['csc-droite', 'Modifier'],
+      ['csc-coord', '06 11 22 33 44'], ['csc-coord', '01 40 00 00 01'], ['csc-coord', 'loge@exemple.test']]);
+    expect(gardien.querySelector('.csc-badge [data-fcp-statut]')).not.toBeNull();
+    expect(gardien.querySelector('.csc-droite [data-fcp-modifier-contact]')).not.toBeNull();
+    // la liste partage ses colonnes avec ses contacts : un seul bord pour tout le bloc
+    expect($('[data-fcp-contacts] ul').className).toBe('fcp-liste csc-grille');
+    expect([...$('[data-fcp-contact="personnalise"] [data-csc-contact]').children].map((x) => x.textContent)).toEqual(['Locataire', 'Léa _TEST', 'Modifier']);
     expect($('[data-fcp-usage-interne]').textContent).toContain('Usage interne');
     // la feuille du composant partagé est là même sans le bloc syndic
-    expect([...document.querySelectorAll('[data-fcp-contacts] style')].map((x) => x.textContent).join('')).toContain('.csc-l1{display:flex');
+    expect([...document.querySelectorAll('[data-fcp-contacts] style')].map((x) => x.textContent).join('')).toContain('.csc-contact{display:grid');
     // « Modifier » ouvre toujours l'édition
     await clic('[data-fcp-contact="gardien"] [data-fcp-modifier-contact]');
     expect(document.querySelector('[data-fcp-statut-choix="gardien"]')).not.toBeNull();

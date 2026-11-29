@@ -52,13 +52,19 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
   const tels = g.coordonnees.filter((k) => k.sorte === 'telephone');
   const mails = g.coordonnees.filter((k) => k.sorte === 'email');
   const nom = nomGestionnaire({ civilite: g.civilite, prenom: (g.prenom ?? '').trim(), nom: (g.nom ?? '').trim() }) || '—';
+  /* 🔴 (Arno, 29/11/2026, 13h46, point 1) « afficher le numéro de téléphone à partir de l'écriture du dessus et pas directement sous le cartouche ; la zone
+     d'écriture doit commencer au même endroit pour tous les contacts affichés » : une GRILLE — colonne 1 le badge, colonne 2 le nom PUIS les téléphones et
+     les e-mails (même bord gauche), colonne 3 l'action (« − », « Modifier ») sur toute la hauteur du contact. Dans une liste `csc-grille`, les colonnes sont
+     PARTAGÉES par tous les contacts (subgrid) : la colonne du badge a la largeur du plus long, le bord est le même pour tous. */
+  const lignes = 1 + tels.length + mails.length;
   return (
     <span className="csc-contact" data-csc-contact={g.id ?? ''}>
+      {avant !== null && <span className="csc-badge">{avant}</span>}
       <span className="csc-l1">
-        <span className="csc-texte">{avant}{avant !== null ? ' ' : null}<strong><Surligne texte={nom} terme={surligne} /></strong>
+        <span className="csc-texte"><strong><Surligne texte={nom} terme={surligne} /></strong>
           {g.titre ? <span className="loc-muet"> · <Surligne texte={g.titre} terme={surligne} /></span> : null}{apres}</span>
-        {droite}
       </span>
+      {droite !== null && <span className="csc-droite" style={{ gridRow: `1 / span ${lignes}` }}>{droite}</span>}
       {tels.map((k, i) => <span key={`t${i}`} className="csc-coord" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>)}
       {mails.map((k, i) => {
         const rouge = emailsEnRouge.includes(cleEmailDoublon(k.valeur));
@@ -69,10 +75,26 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
 }
 /** La feuille d'un contact en lignes : rendue par le bloc des contacts du syndic ET par le bloc « Habitants et gardiens » (l'un peut être seul). */
 export const CSS_CONTACT_EN_LIGNES = `
-.csc-contact{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
-.csc-l1{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:44px}
+/* (Arno, 29/11/2026, 13h46, point 1) colonne 1 le badge, colonne 2 le nom puis les coordonnees (meme bord), colonne 3 l action ; dans une liste
+   csc-grille les colonnes sont partagees par tous les contacts (subgrid) : un seul bord gauche pour tout le bloc */
+.csc-contact{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;align-items:baseline;min-width:0;flex:1 1 auto}
+.csc-badge{grid-column:1;grid-row:1;margin-right:.5em}
+.csc-l1{grid-column:2;grid-row:1;min-width:0}
+.csc-droite{grid-column:3;align-self:start;margin-left:8px;display:flex;align-items:flex-start}
 .csc-texte{min-width:0;overflow-wrap:anywhere}
-.csc-coord{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.csc-coord{grid-column:2;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
+ul.csc-grille > li{grid-column:1 / -1;display:grid;grid-template-columns:subgrid}
+ul.csc-grille > li > .csc-contact{grid-column:1 / -1;grid-template-columns:subgrid}
+/* ecran etroit : la place ne permet pas le badge a gauche (le texte se couperait en plein mot) — le badge passe AU-DESSUS, le nom puis les coordonnees
+   partent tous du meme bord gauche, sur toute la largeur ; l action reste a droite */
+@media (max-width: 600px){
+  ul.csc-grille,.csc-contact{grid-template-columns:minmax(0,1fr) auto}
+  .csc-badge{grid-column:1;grid-row:1;margin:0 0 2px;justify-self:start}
+  .csc-badge ~ .csc-l1{grid-row:2}
+  .csc-l1,.csc-coord{grid-column:1}
+  .csc-droite{grid-column:2}
+}
 .csc-coord--alerte{color:var(--color-svv-red);font-weight:700}
 .csc-trouve{background:color-mix(in srgb, var(--color-svv-red) 22%, transparent);color:inherit;border-radius:3px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 `;
@@ -200,7 +222,7 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
           pulse (la même animation que « Créer un nouveau contact ») ; dès qu'un contact est rattaché, mention retirée et bouton blanc.
           CE QU'IL Y AVAIT : « Aucun gestionnaire affecté. » en gris. */}
       {gestionnaires.length === 0 ? <p className="csc-aucun" data-csc-aucun>Aucun contact du syndic affecté à cette copropriété.</p> : (
-        <ul className="fcp-liste">{gestionnaires.map((g) => (
+        <ul className="fcp-liste csc-grille">{gestionnaires.map((g) => (
           <li key={g.id} className="csc-ligne" data-csc-rattache={g.id}>
             <ContactEnLignes g={g} droite={
               <button type="button" className="csc-moins" onClick={() => { setMotif(null); setADetacher(g); }} disabled={envoi}
