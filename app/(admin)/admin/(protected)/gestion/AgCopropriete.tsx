@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { A_RATTACHER, AG_EN_ATTENTE_MAX, dateFr, jourFrDe, LIBELLE_NATURE_AG, LIBELLE_ORIGINE_AG, LIBELLE_STATUT_AG, ligneEntreeAg, MENTION_AG_OFFICIELLE, natureDe, NOTE_PV_MAX,
   pvsDeLaCopropriete, resumeAgCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, type ChampPv, type EntreeAg,
-  type NatureAg, type SaisiePv } from '../../../../lib/location/agCopropriete';
+  type NatureAg, type ResumeAgCopropriete, type SaisiePv } from '../../../../lib/location/agCopropriete';
 
 /**
  * ══ 🔴🔴 LE BLOC « AG DE LA COPROPRIÉTÉ » (Arno, 16/11/2026, migration 475) ═══════════════════════════════════════════════════════════════════
@@ -68,6 +68,31 @@ export const lienHistoriqueAg = (n: number, ouvert: boolean): string => (ouvert 
 const resumeAg = (e: EntreeAg, statut: boolean): string => `${dateFr(e.date as string)} — ${SIGLE_NATURE_AG[natureDe(e)]}${statut ? `, ${LIBELLE_STATUT_AG[e.statut]}` : ''}`;
 
 /**
+ * 🔴🔴 (Arno, 29/11/2026, 14h48, point 2) LES DEUX LIGNES DU RÉSUMÉ DES AGO — un seul composant : la fiche copropriété (avec « Corriger ») et « Nouveau bien »
+ * (lecture). « Prochaine AGO » en vert si connue, sinon « à saisir » ; « Dernière AGO » en rouge si connue, sinon « aucune connue » (dc81e107).
+ */
+export function LignesResumeAgo({ resume, corriger }: { resume: ResumeAgCopropriete; corriger?: (e: EntreeAg) => React.ReactNode }) {
+  const { prochaine } = resume;
+  const derniereAgo = resume.derniere;
+  return (
+    <ul className="agc-liste" data-agc-resume>
+        {/* 🔴 (Arno, 29/11/2026, 12h36) « intervertir le sens d'affichage entre dernière AGO et prochaine AGO » : la prochaine AG d'abord, puis la dernière
+            AGO (contenu et styles inchangés). CE QU'IL Y AVAIT : la dernière AGO, puis la prochaine AG. */}
+        {/* 🔴 (Arno, 29/11/2026, 12h44) « Prochaine AG » devient « Prochaine AGO » ; aucune AGO officielle à venir : « à saisir », sans cadre vert */}
+        <li className={`agc-entree${prochaine !== null ? ` agc-entree--${prochaine.statut}${corriger?.(prochaine) ? ' agc-resume-corrigeable' : ''}` : ' agc-entree--a-saisir'}`} data-agc-resume-prochaine>
+          <span className="agc-resume-texte">Prochaine AGO : {prochaine === null ? <span className="loc-muet" data-agc-a-saisir>à saisir</span>
+          : <><strong>{resumeAg(prochaine, true)}</strong> <span className="agc-pv-qui">— saisie par {prochaine.saisiePar} le {jourFrDe(prochaine.saisieLe)}</span></>}</span>
+          {prochaine !== null && corriger?.(prochaine)}</li>
+        {/* 🔴 (12h44) la dernière AGO : sa date et son contenu en ROUGE (le rouge de la date d'arrêté) ; « Corriger » la suit (il n'est plus dans l'historique) */}
+        <li className={`agc-entree${derniereAgo !== null ? ` agc-entree--tenue${corriger?.(derniereAgo) ? ' agc-resume-corrigeable' : ''}` : ''}`} data-agc-resume-derniere>
+          <span className="agc-resume-texte">Dernière AGO : {derniereAgo === null ? <span className="loc-muet">aucune connue</span>
+          : <span className="agc-derniere-rouge" data-agc-derniere-rouge><strong>{dateFr(derniereAgo.date as string)}</strong> <span className="agc-pv-qui">— saisie par {derniereAgo.saisiePar} le {jourFrDe(derniereAgo.saisieLe)}</span></span>}</span>
+          {derniereAgo !== null && corriger?.(derniereAgo)}</li>
+      </ul>
+  );
+}
+
+/**
  * La fiche Copropriété. 🔴🔴 (Arno, 23/11/2026) « on devrait non seulement pouvoir y ajouter des dates d'AG (date officielle uniquement […]), mais
  * aussi pouvoir voir l'historique complet des anciennes dates d'AG de la copropriété si on le souhaite (option d'affichage) » : « + Ajouter une AG »
  * (date OFFICIELLE, tenue ou fixée par convocation) ; par défaut la dernière AGO et la prochaine AG connues ; « Afficher l'historique des AG (N) »
@@ -81,7 +106,6 @@ function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble
   // dont la date est passée devient la « Dernière AGO » (en rouge) ; la dernière qu'elle remplace et tout le reste vont à l'historique
   const resume = resumeAgCopropriete(entrees, jour);
   const derniereAgo = resume.derniere;
-  const prochaine = resume.prochaine;
   const pvs = pvsDeLaCopropriete(resume.historique);
   const autres = resume.historique.filter((e) => !pvs.includes(e));
   // une AG officielle à venir (saisie ici) se corrige comme un PV
@@ -92,20 +116,7 @@ function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble
   return (
     <div className="agc" data-ag-copropriete-bloc data-agc-edition>
       <p className="agc-titre">{TITRE_BLOC_AG}{copropriete !== null ? <> — <span data-agc-copropriete>{copropriete}</span></> : null}</p>
-      <ul className="agc-liste" data-agc-resume>
-        {/* 🔴 (Arno, 29/11/2026, 12h36) « intervertir le sens d'affichage entre dernière AGO et prochaine AGO » : la prochaine AG d'abord, puis la dernière
-            AGO (contenu et styles inchangés). CE QU'IL Y AVAIT : la dernière AGO, puis la prochaine AG. */}
-        {/* 🔴 (Arno, 29/11/2026, 12h44) « Prochaine AG » devient « Prochaine AGO » ; aucune AGO officielle à venir : « à saisir », sans cadre vert */}
-        <li className={`agc-entree${prochaine !== null ? ` agc-entree--${prochaine.statut}${corrigeable(prochaine) ? ' agc-resume-corrigeable' : ''}` : ' agc-entree--a-saisir'}`} data-agc-resume-prochaine>
-          <span className="agc-resume-texte">Prochaine AGO : {prochaine === null ? <span className="loc-muet" data-agc-a-saisir>à saisir</span>
-          : <><strong>{resumeAg(prochaine, true)}</strong> <span className="agc-pv-qui">— saisie par {prochaine.saisiePar} le {jourFrDe(prochaine.saisieLe)}</span></>}</span>
-          {prochaine !== null && corrigeable(prochaine) && corriger(prochaine)}</li>
-        {/* 🔴 (12h44) la dernière AGO : sa date et son contenu en ROUGE (le rouge de la date d'arrêté) ; « Corriger » la suit (il n'est plus dans l'historique) */}
-        <li className={`agc-entree${derniereAgo !== null ? ` agc-entree--tenue${derniereAgo.type === 'derniere' || corrigeable(derniereAgo) ? ' agc-resume-corrigeable' : ''}` : ''}`} data-agc-resume-derniere>
-          <span className="agc-resume-texte">Dernière AGO : {derniereAgo === null ? <span className="loc-muet">aucune connue</span>
-          : <span className="agc-derniere-rouge" data-agc-derniere-rouge><strong>{dateFr(derniereAgo.date as string)}</strong> <span className="agc-pv-qui">— saisie par {derniereAgo.saisiePar} le {jourFrDe(derniereAgo.saisieLe)}</span></span>}</span>
-          {derniereAgo !== null && (derniereAgo.type === 'derniere' || corrigeable(derniereAgo)) && corriger(derniereAgo)}</li>
-      </ul>
+      <LignesResumeAgo resume={resume} corriger={(e) => (corrigeable(e) || (e === derniereAgo && e.type === 'derniere') ? corriger(e) : null)} />
       {form === null
         ? <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-bouton--plein" onClick={() => setForm({ corrige: null })} data-agc-ajouter-pv>{LIBELLE_AJOUTER_DATE_AG}</button></p>
         : form.corrige === null && <FormulairePv immeuble={immeuble} corrige={null} officielle onFermer={() => setForm(null)} onEnregistre={(e, date) => { setForm(null); onEntrees(e, date); }} />}
@@ -274,6 +285,9 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
       <p className="agc-titre">{TITRE_BLOC_AG}{copro !== null ? <> — <span data-agc-copropriete>{copro.libelle}</span></> : null}</p>
       {sansAdresse && lotId === undefined ? <p className="loc-muet agc-vide" data-ag-bien-sans-adresse>{MOT_SANS_ADRESSE_AG}</p>
         : d !== null && copro === null ? <p className="agc-a-rattacher agc-vide" data-ag-bien-sans-copro>{MOT_SANS_COPRO_AG}</p> : null}
+      {/* 🔴 (Arno, 29/11/2026, 14h48, point 2) dès que le bien est relié à une copropriété : le résumé de SES AGO, la règle de dc81e107 (le même composant que
+          la fiche copropriété, en lecture) — relu quand la copropriété change ; le formulaire « + Ajouter un PV d'AG » reste dessous */}
+      {d !== null && copro !== null && <div data-ag-bien-resume><LignesResumeAgo resume={resumeAgCopropriete(d.entrees, aujourdhui())} /></div>}
       {dernier !== null && (
         <p className="agc-entree agc-entree--tenue agc-dernier" data-ag-bien-dernier>Dernier PV : <strong>{dateFr(dernier.date as string)}</strong> — {LIBELLE_NATURE_AG[natureDe(dernier)]}</p>)}
       {derniereAgo !== null && (

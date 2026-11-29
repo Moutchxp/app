@@ -225,6 +225,28 @@ describe('🔴🔴 le bloc AG de « Nouveau bien » / « Modifier le bien »', (
     expect($('[data-ag-bien-dernier]').textContent).toBe('Dernier PV : 01/06/2025 — AGE (assemblée générale extraordinaire)');
     expect($('[data-ag-bien-derniere-ago]').textContent).toBe('Dernière AGO, pour information : 12/03/2024');
   });
+  // 🔴🔴 (Arno, 29/11/2026, 14h48, point 2) le résumé des AGO de la copropriété (dc81e107, le même composant que la fiche) ; le formulaire reste dessous
+  it('🔴 relié à une copropriété : « Prochaine AGO » en vert si connue, « Dernière AGO » en rouge ; sinon « à saisir » / « aucune connue » ; relu si la copropriété change', async () => {
+    lu = { ...COPRO, entrees: [...COPRO.entrees, ENTREE({ id: 3, type: 'prochaine', date: '2099-05-20', nature: 'ago', origine: 'fiche_copropriete' })] };
+    await monter({ immeuble: 'residence test ag' });
+    const prochaine = $('[data-ag-bien-resume] [data-agc-resume-prochaine]');
+    expect(prochaine.textContent).toContain('Prochaine AGO : 20/05/2099 — AGO, officielle');
+    expect(prochaine.className).toContain('agc-entree--officielle'); // le vert
+    expect($('[data-ag-bien-resume] [data-agc-resume-derniere] [data-agc-derniere-rouge]').textContent).toContain('12/03/2024');
+    expect($('[data-ag-bien-resume] [data-agc-corriger]')).toBeNull(); // en lecture : « Corriger » reste dans la fiche copropriété
+    expect($('[data-ag-bien] [data-agc-ajouter-pv]')).not.toBeNull(); // le formulaire reste disponible dessous (aucun retrait)
+    expect($('[data-ag-bien-dernier]')).not.toBeNull();
+    // une autre copropriété, sans AG : relu ; « à saisir », « aucune connue »
+    lu = { copropriete: { libelle: 'Résidence _TEST AG 2', cle: 'residence test ag 2' }, immeuble: 'Résidence _TEST AG 2', pv: true, entrees: [] };
+    await monter({ immeuble: 'residence test ag 2' });
+    expect(urls.at(-1)).toBe('/api/admin/location?agImmeuble=residence%20test%20ag%202');
+    expect($('[data-ag-bien-resume] [data-agc-resume-prochaine]').textContent).toBe('Prochaine AGO : à saisir');
+    expect($('[data-ag-bien-resume] [data-agc-resume-derniere]').textContent).toBe('Dernière AGO : aucune connue');
+    // aucune copropriété : pas de résumé
+    lu = { copropriete: null, immeuble: '1 rue _TEST AG', pv: true, entrees: [] };
+    await monter({ immeuble: '1 rue test ag' });
+    expect($('[data-ag-bien-resume]')).toBeNull();
+  });
   it('« Nouveau bien » : le PV saisi est GARDÉ (rien n’est envoyé), rattaché à l’enregistrement', async () => {
     await monter({ immeuble: 'residence test ag' });
     await clic($('[data-agc-ajouter-pv]'));
