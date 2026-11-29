@@ -3461,7 +3461,7 @@ describe('🔴🔴 Arno (15/11/2026) — filtres par STATUT au-dessus de la list
     const { CSS_PREVISITE } = await import('./PrevisiteAccueil');
     const css = CSS_PREVISITE.replace(/\s+/g, ' ');
     expect(css).toContain('.psl-filtre--alerte{--psl-fond:var(--color-svv-red-soft);--psl-encre:var(--color-svv-red)}');
-    expect(css).toContain('.psl-filtre--alerte .pvv-compteur{background:var(--color-svv-red);color:var(--color-svv-surface)}');
+    expect(css).toContain('.psl-filtre.psl-filtre--alerte .pvv-compteur{background:var(--color-svv-red);color:var(--color-svv-surface)}');
     expect(css).toContain('.pva-segment.psl-filtre--alerte[aria-pressed="true"] .pvv-compteur{background:var(--color-svv-surface);color:var(--color-svv-red)}');
     expect(css).not.toContain('.psl-filtre--alerte{--psl-fond:var(--color-svv-orange-soft)');
     // inchangés : le cartouche orange de la ligne ; le repère du menu (déjà le rouge du thème)
