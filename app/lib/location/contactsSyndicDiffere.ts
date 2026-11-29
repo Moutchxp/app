@@ -1,7 +1,7 @@
 import type { GestionnaireSyndic } from '../gestion/copropriete';
 import type { ContactSaisi, FicheSyndic } from '../gestion/syndics';
 import { contactRepond } from '../gestion/rechercheContactSyndic';
-import { contactsPourDoublonDeLaFiche, doublonsEmail, type DoublonEmail } from '../gestion/doublonEmailSyndic';
+import { contactsPourDoublonDeLaFiche, doublonsEmail, type ContactPourDoublon, type DoublonEmail } from '../gestion/doublonEmailSyndic';
 import type { NouveauContactSyndic } from './syndicLocation';
 
 /**
@@ -40,9 +40,21 @@ export const gestionnairesChoisis = (fiche: Pick<FicheSyndic, 'contacts'> | null
 
 /** La recherche dans l'annuaire du syndic (les règles de la fiche copropriété : `contactRepond`), 40 au plus ; « déjà rattaché » = déjà désigné. PUR. */
 export function rechercheDifferee(fiche: Pick<FicheSyndic, 'contacts'> | null, syndic: { id: number; nom: string }, c: ChoixContacts, q: string, tous = false) {
-  const attente = (c.enAttente ?? []).map((n, i) => ({ ...gestionnaireDuNouveau(n, 0), id: idEnAttente(i) }));
-  const trouves = [...(fiche?.contacts ?? []).map(gestionnaireDeFiche), ...attente].filter((g) => contactRepond(g, q));
-  return { etat: 'ok' as const, syndic, total: trouves.length, contacts: (tous ? trouves : trouves.slice(0, 40)).map((g) => ({ ...g, rattache: c.contactsIds.includes(g.id) })) };
+  // (18h20) la liste COMPLÈTE : l'annuaire du syndic, les nouveaux déjà choisis pour le bien (cochés), puis les créés en attente
+  const trouves = [...(fiche?.contacts ?? []).map(gestionnaireDeFiche), ...c.nouveauxContacts.map(gestionnaireDuNouveau), ...attenteAffichee(c)].filter((g) => contactRepond(g, q));
+  return { etat: 'ok' as const, syndic, total: trouves.length, contacts: (tous ? trouves : trouves.slice(0, 40)).map((g) => ({ ...g, rattache: c.contactsIds.includes(g.id) || (g.id < 0 && g.id > idEnAttente(0)) })) };
+}
+
+const attenteAffichee = (c: ChoixContacts): GestionnaireSyndic[] => (c.enAttente ?? []).map((n, i) => ({ ...gestionnaireDuNouveau(n, 0), id: idEnAttente(i) }));
+
+/**
+ * 🔴 (décision d'Arno, 29/11/2026) le contrôle de doublon d'e-mail d'une nouvelle création compte AUSSI les contacts créés dans cette saisie et pas encore
+ * enregistrés : les créés en attente et les nouveaux déjà choisis pour le bien (« Utiliser ce contact existant » les désigne par leur identifiant d'écran). PUR.
+ */
+export function contactsPourDoublonDeLaSaisie(fiche: Pick<FicheSyndic, 'contacts' | 'coproprietes'>, c: ChoixContacts): ContactPourDoublon[] {
+  const saisis = [...c.nouveauxContacts.map(gestionnaireDuNouveau), ...attenteAffichee(c)].map((g): ContactPourDoublon => ({ id: g.id, cle: `id:${g.id}`,
+    civilite: g.civilite ?? null, prenom: g.prenom, nom: g.nom, titre: g.titre, coordonnees: g.coordonnees.map((k) => ({ sorte: k.sorte, valeur: k.valeur })), coproprietes: [] }));
+  return [...contactsPourDoublonDeLaFiche({ contacts: fiche.contacts, coproprietes: fiche.coproprietes }), ...saisis];
 }
 
 /** Un geste du bloc, sur la saisie du bien : la réponse au bloc (comme la route de la fiche) et les choix qui en résultent. PUR. */
@@ -64,7 +76,7 @@ export function gesteDiffere(fiche: Pick<FicheSyndic, 'contacts' | 'coproprietes
   }
   if (corps.action === 'creer-contact-syndic') {
     const s = corps.contact as ContactSaisi;
-    const d = fiche === null ? [] : doublonsEmail(s, contactsPourDoublonDeLaFiche({ contacts: fiche.contacts, coproprietes: fiche.coproprietes }), [], s.doublonsEmailAcceptes ?? []);
+    const d = fiche === null ? [] : doublonsEmail(s, contactsPourDoublonDeLaSaisie(fiche, c), [], s.doublonsEmailAcceptes ?? []);
     if (d.length > 0) return { reponse: { etat: 'doublon_email', syndic: syndicNom, doublons: d, motif: 'Cette adresse e-mail est déjà utilisée par un contact de ce syndic.' }, choix: c };
     const nouveau: NouveauContactSyndic = { civilite: s.civilite ?? null, prenom: s.prenom, nom: s.nom, fonction: s.titre,
       telephone: s.coordonnees.find((k) => k.sorte === 'telephone' && k.valeur !== '')?.valeur ?? '', email: s.coordonnees.find((k) => k.sorte === 'email' && k.valeur.trim() !== '')?.valeur ?? '', saisie: s };

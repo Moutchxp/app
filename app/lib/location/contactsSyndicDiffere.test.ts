@@ -43,6 +43,21 @@ describe('les contacts du syndic, gardés pour l’enregistrement du bien', () =
     expect(r.choix.enAttente).toEqual([]);
     expect(r.reponse.gestionnaires?.map((g) => g.nom)).toEqual(['Compta', '_Test']);
   });
+  it('🔴 (décision d’Arno, 29/11/2026) un e-mail porté par un contact créé EN ATTENTE ou déjà choisi (pas encore enregistrés) : doublon aussi ; la liste montre les choisis, cochés', () => {
+    const zoe = { id: null, titre: '', prenom: 'Zoé', nom: '_Test', tousImmeubles: false, immeubles: [], coordonnees: [{ id: null, sorte: 'email', libelle: '', valeur: 'zoe@test.invalid' }] };
+    const enAttente = gesteDiffere(FICHE, 'S', VIDE, { action: 'creer-contact-syndic', contact: zoe, rattacher: false }).choix;
+    const autre = { ...zoe, prenom: 'Autre', nom: '_Test Bis', coordonnees: [{ id: null, sorte: 'email', libelle: '', valeur: 'ZOE@test.invalid' }] };
+    const r = gesteDiffere(FICHE, 'S', enAttente, { action: 'creer-contact-syndic', contact: autre, rattacher: false });
+    expect(r.reponse.etat).toBe('doublon_email');
+    expect(r.reponse.doublons?.map((d) => d.existant.id)).toEqual([idEnAttente(0)]);
+    expect(r.choix).toEqual(enAttente); // rien n'est gardé
+    // validé (choisi pour le bien) : il compte toujours, et la liste le montre coché
+    const choisi = gesteDiffere(FICHE, 'S', enAttente, { action: 'rattacher-contacts-syndic', contactIds: [idEnAttente(0)] }).choix;
+    expect(gesteDiffere(FICHE, 'S', choisi, { action: 'creer-contact-syndic', contact: autre, rattacher: false }).reponse.doublons?.map((d) => d.existant.id)).toEqual([-1]);
+    expect(rechercheDifferee(FICHE, { id: 41, nom: 'S' }, choisi, '', true).contacts.map((c) => [c.id, c.rattache])).toEqual([[7, false], [8, false], [-1, true]]);
+    // « Créer quand même » : la confirmation lève le doublon
+    expect(gesteDiffere(FICHE, 'S', choisi, { action: 'creer-contact-syndic', contact: { ...autre, doublonsEmailAcceptes: ['zoe@test.invalid'] }, rattacher: false }).choix.enAttente).toHaveLength(1);
+  });
   it('un e-mail déjà porté par un contact du syndic : « doublon_email » (la fenêtre), rien n’est gardé ; confirmé (« Créer quand même ») : gardé', () => {
     const saisie = { id: null, titre: '', prenom: '', nom: 'Autre', tousImmeubles: false, immeubles: [], coordonnees: [{ id: null, sorte: 'email', libelle: '', valeur: 'CLAIRE@test.invalid' }] };
     const r = gesteDiffere(FICHE, 'S', VIDE, { action: 'creer-contact-syndic', contact: saisie });
