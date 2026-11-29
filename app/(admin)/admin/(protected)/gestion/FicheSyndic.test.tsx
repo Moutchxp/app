@@ -555,6 +555,26 @@ describe('LOT FICHE-SYNDIC-COORDONNEES-ET-ENTETE — coordonnées générales, a
     expect(onFerme).toHaveBeenCalledTimes(1);
   });
 
+  it('🔴 (décision d’Arno, 29/11/2026) adresse du cabinet incomplète : modifier un CONTACT s’enregistre ; modifier le CABINET reste refusé', async () => {
+    await ouvrir(vi.fn(), 12);
+    await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
+    await cliquer(document.querySelector('[data-fsy-modifier-contact]') as Element);
+    const nom = [...(document.querySelector('.fsy-contact-edit')?.querySelectorAll('label') ?? [])].find((x) => x.querySelector('span')?.textContent === 'Nom')?.querySelector('input') as HTMLInputElement;
+    await taper(nom, 'Martin');
+    await cliquer(boutonDans(document.querySelector('.fsy-contact-edit'), 'Valider'));
+    await confirmerPied();
+    expect(appels.filter((a) => a.methode === 'PUT')).toHaveLength(1);
+    // le cabinet modifié : refusé à l'écran, comme avant
+    await ouvrir(vi.fn(), 12);
+    appels.length = 0;
+    await taper(champ('Nom du cabinet *'), '_TEST Cabinet BIS');
+    await cliquer(bouton('Valider'));
+    const conf = [...(document.querySelector('.fsy-pied')?.querySelectorAll('button') ?? [])].find((x) => ['Confirmer', 'Enregistrer'].includes(x.textContent?.trim() ?? ''));
+    if (conf) await cliquer(conf);
+    expect(appels.some((a) => a.methode === 'PUT')).toBe(false);
+    expect(document.body.textContent).toContain('Complétez l’adresse du syndic : rue, code postal (5 chiffres) et ville.');
+  });
+
   it('un syndic EXISTANT sans code postal ni ville reste consultable ; l\'obligation vaut à la prochaine modification', async () => {
     const onFerme = await ouvrir(vi.fn(), 12);
     expect(document.body.textContent).toContain('Complétez code postal et ville');

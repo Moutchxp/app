@@ -2,7 +2,7 @@ import 'server-only';
 import { exigerCompteActif } from '../../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../../lib/gestion/auteur';
 import { enregistrerSyndic, ficheSyndic, supprimerSyndic, syndicsDisponibles } from '../../../../../../lib/gestion/syndicRepo';
-import { validerSyndic, versFormulaire, versSaisie } from '../../../../../../lib/gestion/syndics';
+import { adresseManquante, cabinetModifie, MOTIF_ADRESSE_INCOMPLETE, validerSyndic, versFormulaire, versSaisie } from '../../../../../../lib/gestion/syndics';
 import { modificationsDejaSaisiesSyndic } from '../../../../../../lib/gestion/modificationsSyndic';
 import { modificationConfirmee, motifModificationNonConfirmee } from '../../../../../../lib/gestion/confirmerModification';
 import { motifExclusiviteAdresse } from '../../../../../../lib/gestion/adresseCoproExclusivite';
@@ -58,11 +58,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   let corps: unknown;
   try { corps = await request.json(); }
   catch { return Response.json({ erreur: 'Requête invalide.' }, { status: 422, headers: ENTETES }); }
-  const v = validerSyndic(corps);
+  // 🔴 (décision d'Arno, 29/11/2026) l'adresse incomplète du cabinet n'empêche pas de modifier un CONTACT ; elle est exigée si le CABINET change (ci-dessous)
+  const v = validerSyndic(corps, { adresseIncompleteAdmise: true });
   if (!v.ok) return Response.json({ erreur: v.motif }, { status: 422, headers: ENTETES });
   try {
     if (!(await syndicsDisponibles())) {
       return Response.json({ erreur: 'Annuaire des syndics non installé (migration 324).' }, { status: 409, headers: ENTETES });
+    }
+    if (adresseManquante(v.syndic).length > 0) {
+      const avant = await ficheSyndic(id);
+      if (avant == null || cabinetModifie(versSaisie(versFormulaire(avant)), v.syndic)) return Response.json({ erreur: MOTIF_ADRESSE_INCOMPLETE }, { status: 422, headers: ENTETES });
     }
     // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie (cabinet, contact existant) n'est jamais écrasée sans la confirmation de l'écran :
     // 409 + les changements (la fenêtre « Modifier … ? »), rien n'est écrit

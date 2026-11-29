@@ -407,7 +407,22 @@ export function lireContactSaisi(cb: unknown): { ok: true; contact: ContactSaisi
   return { ok: true, contact };
 }
 
-export function validerSyndic(brut: unknown): { ok: true; syndic: SyndicSaisi } | { ok: false; motif: string } {
+/**
+ * 🔴 (décision d'Arno, 29/11/2026) modifier un CONTACT du syndic est permis même si l'adresse du cabinet est incomplète ; l'adresse complète (rue, code postal,
+ * ville) n'est exigée que pour enregistrer une modification des coordonnées du CABINET (nom, adresse, note, téléphones et e-mails du cabinet). PUR.
+ */
+export function cabinetModifie(avant: SyndicSaisi, apres: SyndicSaisi): boolean {
+  const t = (x: string | null | undefined) => (x ?? '').replace(/\s+/g, ' ').trim();
+  const cab = (s: SyndicSaisi) => JSON.stringify((s.coordonneesCabinet ?? [
+    ...[s.telephone, s.telephone2].filter((x) => t(x) !== '').map((valeur) => ({ sorte: 'telephone', libelle: LIBELLE_DEFAUT_CABINET.telephone, valeur })),
+    ...(t(s.email) !== '' ? [{ sorte: 'email', libelle: LIBELLE_DEFAUT_CABINET.email, valeur: s.email }] : [])])
+    .filter((k) => t(k.valeur) !== '').map((k) => [k.sorte, t(k.libelle) || LIBELLE_DEFAUT_CABINET[k.sorte as SorteCoordonnee], k.sorte === 'email' ? t(k.valeur).toLowerCase() : t(k.valeur).replace(/\D/g, '')]));
+  return t(avant.nom) !== t(apres.nom) || t(avant.adresse) !== t(apres.adresse) || t(avant.codePostal) !== t(apres.codePostal) || t(avant.ville) !== t(apres.ville)
+    || t(avant.note) !== t(apres.note) || cab(avant) !== cab(apres);
+}
+
+/** `adresseIncompleteAdmise` : l'appelant (modification d'un syndic EXISTANT) décide lui-même, selon `cabinetModifie`, d'exiger l'adresse complète. */
+export function validerSyndic(brut: unknown, o: { adresseIncompleteAdmise?: boolean } = {}): { ok: true; syndic: SyndicSaisi } | { ok: false; motif: string } {
   if (typeof brut !== 'object' || brut === null) return { ok: false, motif: 'Saisie illisible.' };
   const b = brut as Record<string, unknown>;
   const nom = texte(b.nom);
@@ -429,7 +444,7 @@ export function validerSyndic(brut: unknown): { ok: true; syndic: SyndicSaisi } 
     }
     email = coordonneesCabinet.find((k) => k.sorte === 'email')?.valeur ?? '';
   }
-  if (adresseManquante({ adresse: texte(b.adresse), codePostal: texte(b.codePostal), ville: texte(b.ville) }).length > 0) {
+  if (o.adresseIncompleteAdmise !== true && adresseManquante({ adresse: texte(b.adresse), codePostal: texte(b.codePostal), ville: texte(b.ville) }).length > 0) {
     return { ok: false, motif: MOTIF_ADRESSE_INCOMPLETE };
   }
 

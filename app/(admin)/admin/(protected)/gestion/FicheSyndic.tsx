@@ -13,7 +13,7 @@ import {
   affecter, motBiens, motContacts, suiviParDefaut, suitImmeuble,
   casserNom, casserPrenom, MINIMUM_ADRESSE,
   appliquerBrouillon, contactModifie, copieContact, nomAffiche, telephoneComplet, type EditionContact as EtatEdition,
-  adresseImmeuble, adresseManquante, apercuPropagation, MOTIF_ADRESSE_INCOMPLETE, prenomNom, prenomNomCivil, CIVILITES, trierParVoie,
+  adresseImmeuble, adresseManquante, apercuPropagation, cabinetModifie, MOTIF_ADRESSE_INCOMPLETE, prenomNom, prenomNomCivil, CIVILITES, trierParVoie,
   marquerParti, reintegrer, departEnLignes, boutonDepart, type AncienContact, alerteCoordonnees, coordonneesManquantes,
   CATEGORIES_IMMEUBLE, refusContactImmeuble,
   avertissementsCoordonnees, cleTelephone, coordonneesDuFormulaire, phraseManque, type CoordonneeConnue,
@@ -430,7 +430,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
     if (f !== form) setForm(f);
     if (f.nom.trim() === '') { setTente(true); setErreur('Le nom du cabinet est obligatoire.'); return; }
     // 🔴 LOT FICHE-SYNDIC-COORDONNEES-ET-ENTETE — rue, code postal (5 chiffres) et ville obligatoires.
-    if (adresseManquante(f).length > 0) { setTente(true); setErreur(MOTIF_ADRESSE_INCOMPLETE); return; }
+    // 🔴 (décision d'Arno, 29/11/2026) exigées seulement si les coordonnées du CABINET changent (ou à la création) : modifier un CONTACT reste permis
+    if (adresseManquante(f).length > 0 && (syndicId === null || cabinetModifie(versSaisie(initial), versSaisie(f)))) { setTente(true); setErreur(MOTIF_ADRESSE_INCOMPLETE); return; }
     const sansNom = f.contacts.find((c) => !contactNomme({ titre: valeurDuChoix(c.titreChoix, c.titreLibre), prenom: c.prenom, nom: c.nom })
       && c.coordonnees.some((k) => k.valeur.trim() !== ''));
     if (sansNom) { setErreur('Chaque contact doit avoir au moins un nom ou un titre.'); return; }
