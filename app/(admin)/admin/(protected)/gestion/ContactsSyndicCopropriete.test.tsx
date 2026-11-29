@@ -99,6 +99,21 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-formulaire]')).toBeNull();
   });
 
+  it('🔴 (Arno, 29/11/2026, 18h41, point 1) le formulaire : les rattachés d’abord puis les autres, par nom puis prénom ; l’ordre ne saute pas quand on coche ; les affectés au-dessus, même tri', async () => {
+    const A = { id: 11, civilite: null, prenom: 'Anne', nom: 'Zola', titre: null, coordonnees: [] };
+    const B = { id: 12, civilite: null, prenom: 'Bruno', nom: 'Adam', titre: null, coordonnees: [] };
+    const Z = { id: 13, civilite: null, prenom: 'Zoé', nom: 'Martin', titre: null, coordonnees: [] };
+    reponse = () => ({ etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...A, rattache: true }, { ...B, rattache: false }, { ...Z, rattache: true }, { ...PAUL, rattache: false }], total: 4 });
+    rendre([A, Z]);
+    expect([...container.querySelectorAll('[data-csc-rattache]')].map((x) => x.getAttribute('data-csc-rattache'))).toEqual(['13', '11']);
+    await ouvrir();
+    const ordre = () => [...container.querySelectorAll('[data-csc-contact-choix]')].map((x) => x.getAttribute('data-csc-contact-choix'));
+    expect(ordre()).toEqual(['13', '11', '12', '6']);
+    await cliquer($('[data-csc-contact-choix="6"] input'));
+    await cliquer($('[data-csc-contact-choix="13"] input'));
+    expect(ordre()).toEqual(['13', '11', '12', '6']);
+  });
+
   it('(18h20) « Annuler » ferme le formulaire SANS EFFET, même après des cases changées et une recherche ; rouvert, la sélection repart des affectés', async () => {
     rendre();
     await ouvrir();

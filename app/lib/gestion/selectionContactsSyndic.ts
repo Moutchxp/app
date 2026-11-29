@@ -21,3 +21,25 @@ export function phraseSelection(copropriete: string, adresses: readonly string[]
   return liste.length > 0 ? `Cette modification change les contacts du syndic affectés à ${nom} et à toutes ses adresses : ${liste.join(' ; ')}.`
     : `Cette modification change les contacts du syndic affectés à ${nom} et à toutes ses adresses.`;
 }
+
+/**
+ * 🔴 (Arno, 29/11/2026, 18h41, point 1) L'ORDRE DES CONTACTS : d'abord ceux rattachés à la copropriété, puis les autres — dans chaque groupe par ordre
+ * alphabétique de NOM puis de prénom (sans tenir compte des accents ni des majuscules). Calculé à l'OUVERTURE du formulaire (il ne saute pas pendant qu'on
+ * coche) ; le même pour la liste des contacts affectés. PUR.
+ */
+type Nomme = { id: number; nom: string | null; prenom: string | null };
+const comparer = (a: Nomme, b: Nomme): number =>
+  (a.nom ?? '').localeCompare(b.nom ?? '', 'fr', { sensitivity: 'base' }) || (a.prenom ?? '').localeCompare(b.prenom ?? '', 'fr', { sensitivity: 'base' }) || a.id - b.id;
+export function trierContacts<T extends Nomme>(liste: readonly T[], rattaches: readonly number[] = []): T[] {
+  const r = liste.filter((c) => rattaches.includes(c.id));
+  const autres = liste.filter((c) => !rattaches.includes(c.id));
+  return [...[...r].sort(comparer), ...[...autres].sort(comparer)];
+}
+/** Après une création, formulaire ouvert : l'ordre d'avant GARDÉ ; les contacts nouveaux (cochés) à la fin du groupe des rattachés, entre eux par nom. PUR. */
+export function ordreApresCreation<T extends Nomme>(avant: readonly T[], relue: readonly T[], rattaches: readonly number[]): T[] {
+  const parId = new Map(relue.map((c) => [c.id, c]));
+  const gardes = avant.filter((c) => parId.has(c.id)).map((c) => parId.get(c.id)!);
+  const nouveaux = [...relue.filter((c) => !avant.some((x) => x.id === c.id))].sort(comparer);
+  const fin = gardes.filter((c) => rattaches.includes(c.id)).length;
+  return [...gardes.slice(0, fin), ...nouveaux, ...gardes.slice(fin)];
+}

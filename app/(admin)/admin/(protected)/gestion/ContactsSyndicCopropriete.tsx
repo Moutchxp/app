@@ -9,7 +9,7 @@ import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte } from './Fiche
 import { FenetreDoublonEmail } from './DoublonEmailSyndic';
 import { FenetreCarte } from './CartesPersonnes';
 import { CSS_MODIFICATION } from '../_composants/FenetreConfirmerModification';
-import { differenceSelection, phraseSelection, selectionChangee, type DifferenceSelection } from '../../../../lib/gestion/selectionContactsSyndic';
+import { differenceSelection, ordreApresCreation, phraseSelection, selectionChangee, trierContacts, type DifferenceSelection } from '../../../../lib/gestion/selectionContactsSyndic';
 
 /**
  * ══ 🔴🔴 LES CONTACTS DU SYNDIC DE CETTE COPROPRIÉTÉ (Arno, 20/11/2026) ════════════════════════════════════════════════════════════════════════════════
@@ -123,7 +123,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
     if (d === null) return;
     if (d.etat !== 'ok') { setMotif('Cette copropriété n’a pas encore de syndic enregistré.'); return; }
     const affectes = d.contacts.filter((c) => c.rattache).map((c) => c.id);
-    setAnnuaire({ liste: d.contacts, affectes, coches: [...affectes] });
+    // 🔴 (Arno, 29/11/2026, 18h41, point 1) l'ordre, calculé ICI (à l'ouverture) : les rattachés puis les autres, par nom puis prénom
+    setAnnuaire({ liste: trierContacts(d.contacts, affectes), affectes, coches: [...affectes] });
   };
 
   const poster = async (corps: Record<string, unknown>): Promise<ReponseCsc | null> => {
@@ -159,7 +160,7 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
     const d = await lireAnnuaire();
     setAnnuaire((a) => {
       if (a === null) return a;
-      const liste = d !== null && d.etat === 'ok' ? d.contacts : a.liste;
+      const liste = d !== null && d.etat === 'ok' ? ordreApresCreation(a.liste, d.contacts, a.affectes) : a.liste; // (18h41, point 1) l'ordre ne saute pas
       return { ...a, liste, coches: cree === undefined || a.coches.includes(cree) ? a.coches : [...a.coches, cree] };
     });
   };
@@ -212,7 +213,7 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
       {/* 🔴 (Arno, 29/11/2026, 11h50, point 2) aucun contact du syndic : la mention en ROUGE, une ligne d'espace, et le bouton du formulaire rouge qui pulse
           (la même animation que « Créer un nouveau contact ») ; dès qu'un contact est rattaché, mention retirée et bouton normal. */}
       {gestionnaires.length === 0 ? <p className="csc-aucun" data-csc-aucun>Aucun contact du syndic affecté à cette copropriété.</p> : (
-        <ul className="fcp-liste csc-grille">{gestionnaires.map((g) => (
+        <ul className="fcp-liste csc-grille">{trierContacts(gestionnaires).map((g) => ( /* (18h41, point 1) par nom puis prénom */
           <li key={g.id} className="csc-ligne" data-csc-rattache={g.id}>
             <ContactEnLignes g={g} droite={
               <button type="button" className="csc-moins" onClick={() => { setMotif(null); setADetacher(g); }} disabled={envoi}
