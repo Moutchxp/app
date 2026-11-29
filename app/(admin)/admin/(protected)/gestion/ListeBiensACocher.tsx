@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { grouperResultats, messageAucunBien, motRaison } from '../../../../lib/gestion/rechercheBien';
 import { deuxLignesParties, ligneCompacteDuBien } from '../../../../lib/gestion/classementBoutons';
@@ -97,7 +98,7 @@ export interface BienACocher {
 }
 
 export function ListeBiensACocher({
-  afficherPropositions = true, titrePropositions = 'Propositions', lignes, titre, selection, onBasculer, clesVisibles, toutesCochees, onToutBasculer,
+  afficherPropositions = true, titrePropositions = 'Propositions', numeroDepart, lignes, titre, selection, onBasculer, clesVisibles, toutesCochees, onToutBasculer,
   replies = 0, autresDeplies = false, onBasculerAutres, saisie, onSaisie, champ, recherche, clesEnHaut,
   onBasculerResultat, aLaDateDuMail = false, repliable = false, expediteurMail = null, trameCochee = false,
 }: {
@@ -115,6 +116,8 @@ export function ListeBiensACocher({
   repliable?: boolean;
   /** `false` = le moteur n'est pas installé sur cette base : seule la recherche est montrée. */
   afficherPropositions?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) dans une FENÊTRE à blocs numérotés : le numéro de la première carte (propositions, puis moteur) ; absent : pas de pastille */
+  numeroDepart?: number;
   /**
    * 🔴 LOT TITRE-PROPOSITIONS-DYNAMIQUE — le titre du bloc, décidé par la fenêtre (`titreBlocPropositions`) : « Propositions »,
    * ou « Bien(s) ajouté(s) … » selon la portée. Absent ⇒ « Propositions », comme avant.
@@ -181,7 +184,7 @@ export function ListeBiensACocher({
   /* ══ 🔴🔴 LE MOTEUR DE RECHERCHE, TOUJOURS VISIBLE (demande d'Arno) — le même, bloc replié ou non. ══ */
   const moteur = (
     <section className="rec-carte rec-recherche" aria-label="Moteur de recherche">
-      <p className="rec-carte-titre">Moteur de recherche</p>
+      <p className="rec-carte-titre"><PastilleBloc n={numeroDepart === undefined ? undefined : numeroDepart + (afficherPropositions ? 1 : 0)} />Moteur de recherche</p>
       <label className="rec-champ">
         {/* 🔴 LA LÉGENDE EST AU-DESSUS DU CHAMP, jamais dans le champ. */}
         <span className="rec-legende">
@@ -241,7 +244,7 @@ export function ListeBiensACocher({
     return (
       <>
         <section className="rec-carte rec-carte--repliee" aria-label="Biens proposés">
-          <p className="rec-replie-ligne">{ligneRepliee(lignes.length, lignes.filter((b) => selection.has(b.cle)).length)}</p>
+          <p className="rec-replie-ligne"><PastilleBloc n={numeroDepart} />{ligneRepliee(lignes.length, lignes.filter((b) => selection.has(b.cle)).length)}</p>
           <div className="rec-replie-actions">
             {lienTous}
             <button type="button" className="rec-replie-afficher" aria-expanded="false" ref={boutonAfficher}
@@ -260,7 +263,7 @@ export function ListeBiensACocher({
         /* 🔴 LOT CLASSER-DEUX-BOUTONS — LES PROPOSITIONS SONT UNE CARTE, la recherche en est une autre :
            « chaque categorie a sa place » (demande d'Arno). */
         <section className={`rec-carte${peutReplier ? ' rec-carte--repliable' : ''}`} aria-label="Biens proposés">
-          <p className="rec-carte-titre" data-titre-propositions="">{titrePropositions}</p>
+          <p className="rec-carte-titre" data-titre-propositions=""><PastilleBloc n={numeroDepart} />{titrePropositions}</p>
           {peutReplier && (
             <button type="button" className="rec-replier" aria-label="Replier les propositions" aria-expanded="true"
               ref={boutonReplier} onClick={() => { replieGeste.current = true; setReplie(true); }}>

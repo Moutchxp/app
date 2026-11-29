@@ -1,5 +1,6 @@
 'use client';
 
+import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ht, LIBELLE_SOCIETE, type Societe, type Vente } from '../../../../lib/transaction/modele';
 import { BlocRepartition, commissionsResolues, estDeuxCotes, motifTaux, texteDansUnite, texteTaux, etatSomme, motifSocieteVente, lignesDe, nombre, partiesPour, versModele, type ApporteurRef, type EtatRepartition, type NegociateurRef } from './Repartition';
@@ -289,11 +290,13 @@ export function FormulaireDossier({ societe, vente, references: referencesRecues
   // 🔴 D30 (Arno, 03/11/2026) — chaque personne dans sa carte numérotée (« Vendeur 1 »), le bloc lui-même titré et encadré
   const blocPersonnes = (role: PersonneEcran['role'], mot: string) => (
     <BlocPersonnes role={role} mot={mot} personnes={personnes} onChange={setPersonnes} annuaire={references.personnes} avecType={references.personneType === true} focus={focus}
-      cartes bloc={role === 'vendeur' ? 'vendeurs' : 'acquereurs'} />
+      cartes bloc={role === 'vendeur' ? 'vendeurs' : 'acquereurs'} numero={numerosBlocs[role === 'vendeur' ? 'vendeurs' : 'acquereurs']} />
   );
   /** 🔴 D30 — un bloc du formulaire : encadré, titré, sa grille (libellé au-dessus du champ ; 4 colonnes → 2 → 1 selon la largeur). */
-  const bloc = (cle: string, titreBloc: string, contenu: ReactNode) => (
-    <section className="trx-form-bloc" data-bloc-dossier={cle} aria-label={titreBloc}><h4 className="trx-form-bloc-titre">{titreBloc}</h4>{contenu}</section>
+  // 🔴 (Arno, 29/11/2026, 12h57, point 2) les neuf blocs de la fenêtre numérotés (pastille partagée), dans l'ordre affiché ; tous toujours présents
+  const numerosBlocs = numeroter(['mandat', 'vendeurs', 'acquereurs', 'bien', 'dates', 'honoraires', 'libelle', 'repartition', 'notes'] as const);
+  const bloc = (cle: keyof typeof numerosBlocs, titreBloc: string, contenu: ReactNode) => (
+    <section className="trx-form-bloc" data-bloc-dossier={cle} aria-label={titreBloc}><h4 className="trx-form-bloc-titre"><PastilleBloc n={numerosBlocs[cle]} />{titreBloc}</h4>{contenu}</section>
   );
   return (
     <div className="tdb-voile" onMouseDown={(e) => { if (e.target === e.currentTarget) onFermer(); }}>

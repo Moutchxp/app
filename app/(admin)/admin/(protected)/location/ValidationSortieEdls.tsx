@@ -22,6 +22,7 @@ import {
   PARAGRAPHE_RETENUE_LOCATAIRE, texteProprietaire, verifierValidation,
 } from '../../../../lib/location/validationSortie';
 import { CSS_PIECES_SORTIE, PiecesSortie, type PieceListee } from './PiecesSortie';
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, 12h57, point 2) les six blocs de la saisie numérotés 1 à 6
 import { prenomNom } from '../../../../lib/location/mailsPreavisSortie';
 import { LIBELLE_ARRETE_COMPTES, arreteEnLettres } from '../../../../lib/location/arreteComptes';
 import { AgSortie, ARRETE_AUCUNE_COPROPRIETE, corpsAg, CSS_AG_SORTIE, luAgPropre, saisieAgInitiale, verdictAg, type LuAgSortie, type SaisieAgEcran } from './AgSortie';
@@ -272,7 +273,7 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
           (sous le champ à 390 px) → « ✓ Date validée », bord vert ; une modification fait tomber la validation */}
       <div className={`vse-date-bloc vse-date-bloc--${dateValidee ? 'validee' : 'proposee'}`} data-date-sortie-etat={dateValidee ? 'validee' : 'proposee'}>
         <div className="vse-date-ligne">
-          <label className="pvs-champ vse-date"><span className="pvs-libelle">{'Date de sortie effective *'}</span>
+          <label className="pvs-champ vse-date"><span className="pvs-libelle"><PastilleBloc n={1} />{'Date de sortie effective *'}</span>
             <input type="date" value={date} max={jour} aria-invalid={erreurDate !== null} aria-describedby={`${titreId}-date-etat`}
               onChange={(e) => { setDate(e.target.value); setDateValidee(false); setRefus(null); setErreurDate(null); }} data-date-sortie-effective /></label>
           <button type="button" className={`svv-btn gst-btn vse-date-valider${dateValidee ? ' vse-date-valider--ok' : ' svv-btn-outline'}`} aria-pressed={dateValidee}
@@ -283,7 +284,7 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
         {erreurDate !== null && <p className="cp-refus vse-erreur-champ" role="alert" data-date-sortie-erreur>{erreurDate}</p>}
       </div>
       <fieldset className="pvv-choix" data-locataires-concernes>
-        <legend className="pvs-libelle">Locataires concernés *</legend>
+        <legend className="pvs-libelle"><PastilleBloc n={2} />Locataires concernés *</legend>
         {l.locataires.map((x) => (
           <label key={x.occupationId} className="pvv-case">
             <input type="checkbox" checked={sortants.includes(x.occupationId)} data-sortant={x.occupationId}
@@ -291,13 +292,13 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
             <span>{x.nom}</span>
           </label>))}
       </fieldset>
-      <label className="pvs-champ"><span className="pvs-libelle">Compte rendu de l’état des lieux de sortie</span>
+      <label className="pvs-champ"><span className="pvs-libelle"><PastilleBloc n={3} />Compte rendu de l’état des lieux de sortie</span>
         <textarea value={compteRendu} maxLength={COMPTE_RENDU_MAX} onChange={(e) => { setCompteRendu(e.target.value); setRefus(null); }} rows={8} data-compte-rendu-edls /></label>
       {/* 🔴 Arno (11/11/2026) — la RETENUE DE 20 % du dépôt de garantie (article 22), selon la copropriété de la fiche du bien. */}
       <fieldset className="pvv-choix vse-retenue" data-retenue-sortie={etatCase ?? 'chargement'}>
         <label className="pvv-case">
           <input type="checkbox" checked={retenueAppliquee} disabled={etatCase === null || etatCase === 'impossible'} onChange={(e) => setRetenue(e.target.checked)} data-retenue-case />
-          <span>Retenue de 20 % du dépôt de garantie</span>
+          <span><PastilleBloc n={4} />Retenue de 20 % du dépôt de garantie</span>
         </label>
         {etatCase === 'impossible' && <p className="loc-muet" data-retenue-impossible>{MOTIF_RETENUE_IMPOSSIBLE}</p>}
         {/* 🔴 Arno (23/11/2026) — une copropriété RATTACHÉE au bien : plus de « copropriété non renseignée » (la case « Immeuble en copropriété »
@@ -339,9 +340,9 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
             {!mailProprietaire && <span className="loc-muet" data-retenue-sans-mail-proprietaire>{AUCUN_MAIL_PROPRIETAIRE}</span>}</label>
         )}
       </fieldset>
-      <PiecesSortie occupationId={l.occupationId} lotId={copro.etat.etat === 'ok' ? copro.etat.data.lotId : null} pieces={pieces} onChange={setPieces} desactive={envoi} />
+      <PiecesSortie occupationId={l.occupationId} lotId={copro.etat.etat === 'ok' ? copro.etat.data.lotId : null} pieces={pieces} onChange={setPieces} desactive={envoi} numero={5} />
       <fieldset className="pvv-choix vse-destinataires" data-destinataires-sortie>
-        <legend className="pvs-libelle">Destinataires du compte rendu</legend>
+        <legend className="pvs-libelle"><PastilleBloc n={6} />Destinataires du compte rendu</legend>
         {encart.etat.etat !== 'ok' ? <EtatLecture etat={encart.etat} /> : familles.map((f) => {
           const liste = parties.filter((p) => p.famille === f);
           return (

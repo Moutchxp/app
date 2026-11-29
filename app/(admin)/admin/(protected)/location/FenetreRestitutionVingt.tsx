@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChampNombre } from './ChampNombre';
+import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { MENTION_ENVOI_NON_AUTORISE, type MailVingt } from './MailVingtPourcent';
 import { brouillonMailSyndic, lignesVersHtml } from '../../../../lib/gestion/mailSyndic';
 import { differenceRestitution, donneesRestitutionDeLaLigne, mailAdresseLibre, mailRestitutionLocataire, mailRestitutionPartenaire, MAX_ADRESSES_LIBRES, MOTIF_ADRESSE_LIBRE_DOUBLON, verifierAdresseLibre,
@@ -189,6 +190,8 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
     ? `Vous allez valider la restitution de ${montantFr(rN as number)}${aEnvoyer.length === 0 ? ' et n’envoyer aucun mail.' : ` et envoyer ${aEnvoyer.length} mail${aEnvoyer.length > 1 ? 's' : ''} à : ${aEnvoyer.map((m) => m.libelle).join(' ; ')}.`}`
     : '';
 
+  // 🔴 (Arno, 29/11/2026, 12h57, point 2) les blocs de la fenêtre numérotés (la pastille partagée), 1 à N dans l'ordre affiché
+  const numerosBlocs = numeroter<'montants' | 'locataires' | 'partenaires' | 'mails'>(['montants', 'locataires', 'partenaires', aEnvoyer.length > 0 && 'mails']);
   return (
     <div className="vgp-voile" data-fenetre-restitution={l.sortieId}>
       <div className="vgp-boite vgp-boite--restitution" role="dialog" aria-modal="true" aria-labelledby={titreId}>
@@ -199,7 +202,7 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
           et l’historique du bien, et la ligne quitte la liste (elle reste dans « {TITRE_RESTITUTIONS_FAITES} », où elle peut être annulée).</p>
         {etape !== 'resultats' && <>
           <fieldset className="vgp-bloc-fenetre" data-restitution-montants>
-            <legend>Montants</legend>
+            <legend><PastilleBloc n={numerosBlocs.montants} />Montants</legend>
             {/* 🔴 (Arno, 25/11/2026, 23h42) « Corriger l'intitulé en "Date de validation de la restitution" » */}
             <label className="vgp-champ"><span>Date de validation de la restitution *</span>
               <input type="date" value={date} max={aujourdhui} min={l.dateSortie} onChange={(e) => setDate(e.target.value)} disabled={envoi} data-restitution-date /></label>
@@ -220,7 +223,7 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
             <p id={`${titreId}-note`} className="loc-muet vgp-aide" data-restitution-note-aide>{AIDE_NOTE_INTERNE_RESTITUTION}</p>
           </fieldset>
           <fieldset className="vgp-bloc-fenetre" data-restitution-locataires>
-            <legend>Locataire{locataires.length > 1 ? 's' : ''} — un mail chacun</legend>
+            <legend><PastilleBloc n={numerosBlocs.locataires} />Locataire{locataires.length > 1 ? 's' : ''} — un mail chacun</legend>
             {locataires.length === 0 && <p className="loc-muet">Aucun locataire avec des coordonnées sur cette sortie.</p>}
             {locataires.map((p, i) => (
               <label key={i} className="vgp-case" data-restitution-locataire={i}>
@@ -229,7 +232,7 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
               </label>))}
           </fieldset>
           <fieldset className="vgp-bloc-fenetre" data-restitution-partenaires>
-            <legend>Partenaires — un mail chacun</legend>
+            <legend><PastilleBloc n={numerosBlocs.partenaires} />Partenaires — un mail chacun</legend>
             {partenaires === null && <p className="loc-muet" role="status">Lecture de la liste…</p>}
             {partenaires !== null && partenaires.length === 0 && <p className="loc-muet" data-restitution-sans-partenaire>Aucun partenaire dans la liste « Restitution des 20 % » (Paramètres Location).</p>}
             {(partenaires ?? []).map((x) => (
@@ -271,7 +274,7 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
           {!ecrire && <p className="vgp-orange" role="note" data-restitution-sans-envoi>{MENTION_RESTITUTION_SANS_ENVOI}</p>}
           {aEnvoyer.length > 0 && (
             <div className="vgp-apercus" data-restitution-apercus>
-              <p className="vgp-coord-titre">Mails ({aEnvoyer.length}) — texte modifiable avant l’envoi</p>
+              <p className="vgp-coord-titre"><PastilleBloc n={numerosBlocs.mails} />Mails ({aEnvoyer.length}) — texte modifiable avant l’envoi</p>
               {aEnvoyer.map((m) => (
                 <details key={m.cle} className="vgp-apercu" data-restitution-apercu={m.cle}>
                   <summary>À {m.a} — {m.objet}</summary>

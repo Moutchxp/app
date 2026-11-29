@@ -1,6 +1,7 @@
 'use client';
 
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -21,8 +22,9 @@ interface FichierDrive { id: string; nom: string; typeMime: string; taille: numb
 const API = '/api/admin/location/pieces-sortie';
 const MOT_TYPE = (t: string): string => (t.includes('pdf') ? 'PDF' : t.startsWith('image/') ? t.slice(6).toUpperCase().replace('JPEG', 'JPG') : t.includes('word') ? 'Word' : t.includes('google-apps') ? 'Document Google' : t.split('/').pop() ?? t);
 
-export function PiecesSortie({ occupationId, lotId, pieces, onChange, desactive = false }: {
+export function PiecesSortie({ occupationId, lotId, pieces, onChange, desactive = false, numero }: {
   occupationId: number; lotId: number | null; pieces: readonly PieceListee[]; onChange: (p: PieceListee[]) => void; desactive?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) son numéro de bloc dans la fenêtre « Valider la sortie » (pastille partagée) */ numero?: number;
 }) {
   const [refus, setRefus] = useState<string[]>([]);
   /* 🔴 Arno (23/11/2026) — « quand je la valide, j'arrive sur la modale "Modification enregistrée" […] je dois revenir sur la modale de sortie avec la
@@ -70,7 +72,7 @@ export function PiecesSortie({ occupationId, lotId, pieces, onChange, desactive 
 
   return (
     <fieldset className="pvv-choix vps" data-pieces-sortie disabled={desactive}>
-      <legend className="pvs-libelle">Pièces jointes au compte rendu</legend>
+      <legend className="pvs-libelle"><PastilleBloc n={numero} />Pièces jointes au compte rendu</legend>
       <p className="loc-muet vps-regle" data-regle-pieces>{TYPES_PIECE_LIBELLE} — {mo(PIECE_MAX_OCTETS)} par fichier, {mo(PIECES_MAX_OCTETS)} au total. Les mêmes pièces partent avec chaque mail et la copie interne.</p>
       <div className="vps-boutons">
         <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setDrive(true)} disabled={envoi} data-pieces-drive>Depuis le Drive du bien</button>

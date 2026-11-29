@@ -1880,7 +1880,8 @@ describe('🔴 Arno (13/11/2026, lot B) — « Voir le compte rendu » : le text
       .toEqual([['/api/admin/location/pieces-sortie?piece=72', 'Photo 1 — Joint douche'], ['/api/admin/location/pieces-sortie?piece=71', 'Photo 2 — Rayure parquet chambre']]);
     expect(f.querySelector('[data-cr-pieces]')).toBeNull();
     // 🔴 lot C — les vocaux : écoutables ici ; 🔴 (15/11/2026) la section s'appelle « Dictaphone » (ordre du formulaire), chaque vocal porte son statut
-    expect(f.querySelector('[data-cr-section="dictaphone"] .pvv-cr-section-titre')!.textContent).toBe('Dictaphone');
+    // (Arno, 29/11/2026, 12h57, point 2) le titre porte sa pastille de numéro (ici la 4e section), puis le libellé
+    expect(f.querySelector('[data-cr-section="dictaphone"] .pvv-cr-section-titre')!.textContent).toBe('4Dictaphone');
     expect(f.querySelector('[data-cr-vocaux]')!.textContent).not.toContain('jamais envoy');
     // 🔴 (11e retour) le titre une fois, le statut en étiquette
     expect(f.querySelector('[data-cr-vocal="1"] [data-cr-vocal-etat]')!.textContent).toBe('NON envoyé (interne)');
@@ -3721,7 +3722,9 @@ describe('🔴🔴 Arno (15/11/2026) — mission à droite de la date (sans date
     clic('[data-ligne-depliee="C"] [data-voir-compte-rendu="oui"]'); await attendre(); await attendre();
     const f = document.querySelector('[data-fenetre-compte-rendu="envoye"]')!;
     expect([...f.querySelectorAll('[data-cr-section]')].map((x) => x.getAttribute('data-cr-section'))).toEqual(['presence', 'texte', 'photos', 'dictaphone', 'envois']);
-    expect([...f.querySelectorAll('.pvv-cr-section-titre')].map((x) => x.textContent)).toEqual(['Présence', 'Texte', 'Photos', 'Dictaphone', 'Envois']);
+    // (Arno, 29/11/2026, 12h57, point 2) les sections numérotées 1 à N dans l'ordre affiché (pastille partagée), le libellé ensuite
+    expect([...f.querySelectorAll('.pvv-cr-section-titre')].map((x) => x.textContent)).toEqual(['1Présence', '2Texte', '3Photos', '4Dictaphone', '5Envois']);
+    expect([...f.querySelectorAll('.pvv-cr-section-titre > [data-numero-bloc]')].map((x) => x.className)).toEqual(Array(5).fill('pastille-bloc'));
     // en-tête : objet, adresse en grand, saisi par, état de l'envoi
     expect(f.querySelector('[data-cr-entete] [data-cr-adresse-grande]')!.textContent).toBe('C rue');
     expect(f.querySelector('[data-cr-etat-envoi]')!.textContent).toBe('Envoyé à 2 destinataires');

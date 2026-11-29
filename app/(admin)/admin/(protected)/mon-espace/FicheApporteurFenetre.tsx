@@ -1,5 +1,6 @@
 'use client';
 
+import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { useContext, useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { ListeChoix } from '../location/ListeChoix';
 import { CSS_PARAMETRES } from '../location/ParametresLocation';
@@ -186,6 +187,9 @@ export function FicheApporteurFenetre({ a, lu, texte = '', envoyer, onFermer, on
       <input value={f[cle]} inputMode={o.mode} onKeyDown={pasEntree} onChange={(e) => poser({ [cle]: e.target.value })} data-fiche-champ={cle} /></label>
   );
 
+  // 🔴 (Arno, 29/11/2026, 12h57, point 2) les blocs de la fiche numérotés (pastille partagée), 1 à N selon ceux qui s'affichent (mêmes conditions que leurs blocs)
+  const numerosBlocs = numeroter<'identite' | 'contact' | 'rattachement' | 'notes'>(['identite', !lecture && !interne && 'contact', !interne && 'rattachement',
+    !lecture && !interne && lu !== null && Boolean(lu.identite) && 'notes']);
   return (
     <div className="plo-voile" onClick={(e) => { if (e.target === e.currentTarget) onFermer(); }} data-fenetre-fiche-apporteur={a?.id ?? 'nouveau'}>
       <style>{CSS_PARAMETRES}{CSS_ONGLETS_SUIVI}{CSS_FENETRE_FICHE}{CSS_CHAMP_ADRESSE}{CSS_ADRESSE_BIEN}</style>
@@ -201,7 +205,7 @@ export function FicheApporteurFenetre({ a, lu, texte = '', envoyer, onFermer, on
         <div className="plo-corps">
           {/* 1. IDENTITÉ */}
           <section className="mfa-section" data-section-fiche="identite">
-            <h3 className="mfa-titre">Identité</h3>
+            <h3 className="mfa-titre"><PastilleBloc n={numerosBlocs.identite} />Identité</h3>
             {lecture && a !== undefined ? (
               <>
                 <dl className="plo-lecture">
@@ -259,7 +263,7 @@ export function FicheApporteurFenetre({ a, lu, texte = '', envoyer, onFermer, on
           {/* 2. CONTACT */}
           {!lecture && !interne && (
             <section className="mfa-section" data-section-fiche="contact">
-              <h3 className="mfa-titre">Contact</h3>
+              <h3 className="mfa-titre"><PastilleBloc n={numerosBlocs.contact} />Contact</h3>
               <div className="plo-grille">
                 {champTexte('Téléphone principal', 'telephone', { mode: 'tel' })}
                 {champTexte('E-mail principal', 'email', { mode: 'email' })}
@@ -277,7 +281,7 @@ export function FicheApporteurFenetre({ a, lu, texte = '', envoyer, onFermer, on
           {/* 3. RATTACHEMENT ET RÉMUNÉRATION */}
           {!interne && (
             <section className="mfa-section" data-section-fiche="rattachement">
-              <h3 className="mfa-titre">Rattachement et rémunération</h3>
+              <h3 className="mfa-titre"><PastilleBloc n={numerosBlocs.rattachement} />Rattachement et rémunération</h3>
               {lecture ? <p className="plo-muet" data-rattachement-interne>Apporteur interne — lié à son compte, rattaché à personne.</p> : (
                 <div className="plo-grille">
                   {creation || admin ? (
@@ -339,7 +343,7 @@ export function FicheApporteurFenetre({ a, lu, texte = '', envoyer, onFermer, on
           {/* 4. NOTES */}
           {!lecture && !interne && lu.identite && (
             <section className="mfa-section" data-section-fiche="notes">
-              <h3 className="mfa-titre">Notes</h3>
+              <h3 className="mfa-titre"><PastilleBloc n={numerosBlocs.notes} />Notes</h3>
               <label className="plo-champ"><span>Notes</span><textarea rows={3} value={f.notes} onChange={(e) => poser({ notes: e.target.value })} data-fiche-champ="notes" /></label>
             </section>
           )}

@@ -159,8 +159,10 @@ describe('🔴🔴 LOT FENETRE-EVENEMENT-STRUCTUREE-ET-BLOC-PARTIES — des bloc
   });
   it('Lier : ① la liste, ② les parties de l’événement choisi en lecture, pied [Fermer] [Lier ce mail]', async () => {
     await monter();
+    // 🔴 (Arno, 29/11/2026, 12h57, point 2) chaque titre de bloc porte sa pastille (① puis ②) ; le libellé suit, inchangé
     const blocs = () => [...container.querySelectorAll('.bev-bloc-titre, .lce-titre-bloc')].map((e) => e.textContent);
-    expect(blocs()).toEqual(['Événements en cours sur ce bien', 'Parties concernées']);
+    expect(blocs()).toEqual(['1Événements en cours sur ce bien', '2Parties concernées']);
+    expect([...container.querySelectorAll('.bev-bloc-titre [data-numero-bloc], .lce-titre-bloc [data-numero-bloc]')].map((e) => e.className)).toEqual(['pastille-bloc', 'pastille-bloc']);
     expect([...(container.querySelector('.fem-pied') as HTMLElement).querySelectorAll('button')].map((b) => b.textContent))
       .toEqual(['Fermer', 'Lier ce mail']);
     expect(container.querySelector('.fem-explication')).toBeNull();

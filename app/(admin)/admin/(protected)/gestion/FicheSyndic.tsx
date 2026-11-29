@@ -42,6 +42,7 @@ import {
 } from '../../../../lib/gestion/partageSyndic';
 import { createPortal } from 'react-dom';
 import { FenetreDoublonEmail } from './DoublonEmailSyndic';
+import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { cleEmailDoublon, doublonsEmail, type ContactPourDoublon, type DoublonEmail } from '../../../../lib/gestion/doublonEmailSyndic';
 /* 🔴🔴 (16/11/2026) le conflit de parcelle : la MÊME question que la fiche copropriété, posée quand le serveur la demande. */
 import { questionConflitParcelle, type ConflitAConfirmer } from '../../../../lib/gestion/conflitParcelle';
@@ -1114,6 +1115,8 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
   const nbAnciens = groupesAnciens.reduce((n, g) => n + g.lots.length, 0);
   const lots = groupes.flatMap((g) => g.lots);
   const contacts = useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, setEdition, cleDepart, adresses, syndicId });
+  // 🔴 (Arno, 29/11/2026, 12h57, point 2) les numéros des blocs affichés (le bloc d'ajout n'existe que pendant un ajout)
+  const numerosBlocs = numeroter<'coordonnees' | 'ajout' | 'portefeuille'>(['coordonnees', contacts.ajout !== null && 'ajout', 'portefeuille']);
   const majTel = (i: number, v: string): void =>
     setForm({ ...form, telephones: form.telephones.map((t, j) => (j === i ? saisieTelephone(t, v) : t)) });
   const retirerTel = (i: number): void => {
@@ -1134,8 +1137,9 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
           cabinet + ses contacts) ; BLOC 2 = « Gérer ce syndic » (ajouter un contact, copropriétés, propagation).
           L'historique, la trace et « Supprimer ce syndic » restent en dessous, comme avant. */}
       <section className="fsy-cadre" aria-labelledby="fsy-bloc-1">
+      {/* 🔴 (Arno, 29/11/2026, 12h57, point 2) les blocs de la fenêtre numérotés : la pastille partagée, 1 à N dans l'ordre affiché */}
       <h3 className="fsy-sous-titre fsy-cadre-titre" id="fsy-bloc-1">
-        {adresseDuBien !== null ? `Syndic de l’immeuble · ${adresseAffichee ?? adresseDuBien}` : 'Coordonnées et contacts du syndic'}
+        <PastilleBloc n={numerosBlocs.coordonnees} />{adresseDuBien !== null ? `Syndic de l’immeuble · ${adresseAffichee ?? adresseDuBien}` : 'Coordonnées et contacts du syndic'}
       </h3>
       {onEcrirePlusieurs !== undefined && <BoutonEcrireSelection onEcrire={onEcrirePlusieurs} />}
       {/* 🔴 LOT 6 — à la place du « + », des autres adresses et des adresses de la parcelle : le lien vers la fiche copropriété. */}
@@ -1232,7 +1236,7 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
           <div className="fsy-cadre-tete">
             <h3 className="fsy-sous-titre fsy-cadre-titre" id="fsy-bloc-ajout">
               {/* LOT SYNDIC-TITRES-COPROPRIETE — « Ajouter un contact à cet immeuble » devient : */}
-              {adresseDuBien !== null ? 'Ajouter un contact syndic à cette copropriété' : 'Ajouter un contact au cabinet'}
+              <PastilleBloc n={numerosBlocs.ajout} />{adresseDuBien !== null ? 'Ajouter un contact syndic à cette copropriété' : 'Ajouter un contact au cabinet'}
             </h3>
             <button type="button" className="fsy-lien-bouton fsy-fermer-ajout" onClick={() => setEdition(null)}
               aria-label="Fermer l’ajout de contact sans rien rattacher ni créer">× Fermer</button>
@@ -1243,7 +1247,7 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
       {/* 🔴 LOT 6 — le cadre « Ajouter un contact de l'immeuble » a quitté la fiche syndic (fiche copropriété). */}
       <section className="fsy-cadre" aria-labelledby="fsy-bloc-2">
       {/* LOT SYNDIC-BLOC-PORTEFEUILLE — « Gérer ce syndic » devient « Syndic & portefeuille de gestion ». */}
-      <h3 className="fsy-sous-titre fsy-cadre-titre" id="fsy-bloc-2">Syndic &amp; portefeuille de gestion</h3>
+      <h3 className="fsy-sous-titre fsy-cadre-titre" id="fsy-bloc-2"><PastilleBloc n={numerosBlocs.portefeuille} />Syndic &amp; portefeuille de gestion</h3>
 
       <EditionCopros immeubles={form.immeubles} connus={connus} syndicId={syndicId}
         /* LOT SYNDIC-CONTACTS-PAR-COPROPRIETE — une copropriété retirée sort aussi des contacts qui la suivaient. */

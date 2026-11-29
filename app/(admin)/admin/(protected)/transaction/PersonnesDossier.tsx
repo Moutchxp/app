@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChampAdresseTexte, type NatureSaisie } from '../../../../components/adresse/ChampAdresseTexte';
@@ -88,7 +89,7 @@ function ChampsParticulier({ cle, v, onChange, onNom, avecType, autoFocus }: {
 /**
  * 🔴 LOT BJ — LE BLOC « Vendeur(s) » / « Acquéreur(s) » du formulaire. `avecType` faux (sans la 443) : l'ancien bloc (nom et coordonnées).
  */
-export function BlocPersonnes({ role, mot, personnes, onChange, annuaire, avecType, focus, cartes = false, bloc }: {
+export function BlocPersonnes({ role, mot, personnes, onChange, annuaire, avecType, focus, cartes = false, bloc, numero }: {
   role: PersonneEcran['role']; mot: string; personnes: readonly PersonneEcran[]; onChange: (x: PersonneEcran[]) => void; annuaire: readonly PersonneRef[];
   avecType: boolean;
   /** L'indice de la ligne qui prend le focus (une ligne ajoutée depuis la carte, ou la personne visée par « Modifier ») ; null : aucune. */
@@ -96,13 +97,14 @@ export function BlocPersonnes({ role, mot, personnes, onChange, annuaire, avecTy
   /** 🔴 D30 — chaque personne dans sa carte numérotée (« Vendeur 1 »), Particulier / Société et « Enlever » dans son en-tête ; le bloc titré
    *  (`bloc` : son repère). Absent : la présentation d'avant. */
   cartes?: boolean; bloc?: string;
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) son numéro de bloc dans la fenêtre (pastille partagée) */ numero?: number;
 }) {
   const mien = (i: number): number => personnes.slice(0, i + 1).filter((x) => x.role === role).length;
   const enlever = (i: number) => <button type="button" className="trx-bouton-lien" onClick={() => onChange(personnes.filter((_, j) => j !== i))}
     {...(cartes ? { 'data-enlever-personne': String(i) } : {})}>Enlever</button>;
   return (
     <fieldset className={cartes ? 'trx-plein trx-parts trx-form-bloc' : 'trx-plein trx-parts'} data-personnes={role} {...(bloc === undefined ? {} : { 'data-bloc-dossier': bloc })}>
-      <legend className={cartes ? 'trx-form-bloc-titre' : 'loc-muet'}>{mot}</legend>
+      <legend className={cartes ? 'trx-form-bloc-titre' : 'loc-muet'}><PastilleBloc n={numero} />{mot}</legend>
       {personnes.map((p, i) => p.role !== role ? null : cartes
         ? <FichePersonne key={i} cle={i} p={p} annuaire={annuaire} avecType={avecType} autoFocus={focus === i} onChange={(x) => onChange(personnes.map((y, j) => (j === i ? x : y)))}
           titre={`${role === 'vendeur' ? 'Vendeur' : 'Acquéreur'} ${mien(i)}`} actionsTete={enlever(i)} />

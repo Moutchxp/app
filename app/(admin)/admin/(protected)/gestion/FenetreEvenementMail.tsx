@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, 12h57, point 2) les deux blocs de l'onglet « Lier » numérotés
 import { useCallback, useEffect, useState } from 'react';
 import { ChampsEvenement, CSS_BLOC_EVENEMENT } from './BlocEvenement';
 import { ChoisirEvenement } from './ChoisirEvenement';
@@ -216,7 +217,7 @@ export function FenetreEvenementMail({ messageId, filId, onFerme, onFait }: {
           <div className="fem-pan" role="tabpanel" aria-labelledby="fem-onglet-lier">
             {/* ① BLOC « ÉVÉNEMENTS EN COURS SUR CE BIEN » */}
             <section className="bev-bloc" aria-labelledby="fem-bloc-liste">
-              <p className="bev-bloc-titre" id="fem-bloc-liste">Événements en cours sur ce bien</p>
+              <p className="bev-bloc-titre" id="fem-bloc-liste"><PastilleBloc n={1} />Événements en cours sur ce bien</p>
               <p className="fem-aide">Ce mail seul est lié, pas le reste de la conversation.</p>
               {liste.length === 0 ? (
                 <p className="fem-vide">Aucun événement en cours sur le bien de ce mail.</p>
@@ -267,11 +268,11 @@ export function FenetreEvenementMail({ messageId, filId, onFerme, onFait }: {
             {/* ② BLOC « PARTIES CONCERNÉES », en lecture : celles de l'événement choisi. */}
             {partiesChoisi.v === 'aucun' ? (
               <section className="bev-bloc" aria-label="Parties concernées">
-                <p className="bev-bloc-titre">Parties concernées</p>
+                <p className="bev-bloc-titre"><PastilleBloc n={2} />Parties concernées</p>
                 <p className="fem-vide">Choisissez un événement pour voir ses parties.</p>
               </section>
             ) : (
-              <PartiesEnLecture enCours={partiesChoisi.v === 'charge'}
+              <PartiesEnLecture numero={2} enCours={partiesChoisi.v === 'charge'}
                 proprietaires={partiesChoisi.v === 'ok' ? partiesChoisi.proprietaires : []}
                 personnes={partiesChoisi.v === 'ok' ? partiesChoisi.personnes : []} />
             )}

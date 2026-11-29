@@ -1,5 +1,6 @@
 'use client';
 
+import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { useState } from 'react';
 import {
   basculerEtape2, clePersonne, etape2Validable, libelleContactExterne, motRoleInstantane, motTypeContact,
@@ -151,6 +152,8 @@ export function EtapeContactExterne({
     });
   };
 
+  // 🔴 (Arno, 29/11/2026, 12h57, point 2) les blocs de l'étape numérotés (pastille partagée) ; « suivi » seulement au premier classement
+  const numerosBlocs = numeroter<'intervient' | 'suivi' | 'contact'>(['intervient', data !== null && data.premierClassement && 'suivi', 'contact']);
   return (
     <div className="ece-voile" role="presentation"
       onClick={(e) => { if (e.target === e.currentTarget) onRetour(); }}>
@@ -184,7 +187,7 @@ export function EtapeContactExterne({
               date de réception du mail.</>}
           </p>
 
-          <p className="ece-sous-titre">{TITRE_INTERVIENT}</p>
+          <p className="ece-sous-titre"><PastilleBloc n={numerosBlocs.intervient} />{TITRE_INTERVIENT}</p>
 
           {/* ══ 🔴 « LE BIEN UNIQUEMENT » — EXCLUSIF, ET EN PREMIER ════════════════════════════════════════
               Il est au-dessus des personnes parce que c'est la réponse la plus fréquente (un artisan, un
@@ -215,7 +218,7 @@ export function EtapeContactExterne({
               d'un changement — et il est inchangé. */}
           {data.premierClassement && (
             <fieldset className="ece-bloc">
-              <legend className="ece-sous-titre">{TITRE_SUIVI}</legend>
+              <legend className="ece-sous-titre"><PastilleBloc n={numerosBlocs.suivi} />{TITRE_SUIVI}</legend>
               {suiviImpose !== null && (
                 <p className="ece-aide ece-aide--bloc" role="note">{motSuiviImpose(suiviImpose)}</p>
               )}
@@ -238,7 +241,7 @@ export function EtapeContactExterne({
 
           {/* ══ 🔴 LE CONTACT EXTERNE : SON ADRESSE, ET TROIS CHAMPS QUI NE BLOQUENT JAMAIS ════════════════ */}
           <fieldset className="ece-bloc">
-            <legend className="ece-sous-titre">{libelleContactExterne(data.expediteur)}</legend>
+            <legend className="ece-sous-titre"><PastilleBloc n={numerosBlocs.contact} />{libelleContactExterne(data.expediteur)}</legend>
             <p className="ece-aide ece-aide--bloc">
               Facultatif, et jamais bloquant. Ce contact ne devient ni propriétaire ni locataire :
               il n’est ajouté à aucune fiche.

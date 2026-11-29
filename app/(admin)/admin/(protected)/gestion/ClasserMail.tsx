@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, 12h57, point 2) blocs numérotés : 1 Que faire, 2 Portée (l'une OU l'autre), 3 Bien concerné, 4 Pièces jointes (quand il y en a)
 import { confirmerSortieDesBiens } from './confirmerSortieSuivi';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CSS_MODIFIER_RATTACHEMENT } from './ModifierRattachement';
@@ -519,7 +520,7 @@ export function ClasserMail({ messageId, filId, objet, onFerme, onFait, onGeste 
                 🔴 « Rattacher » EST LE DÉFAUT. « Hors gestion » est l'exception qu'on déclare, jamais celle qu'on
                 trouve pré-cochée — et elle n'est JAMAIS posée automatiquement (règle métier ④). */}
             <fieldset className="clm-bloc">
-              <legend className="clm-legende">Que faire de ce mail ?</legend>
+              <legend className="clm-legende"><PastilleBloc n={1} />Que faire de ce mail ?</legend>
               <label className="clm-choix">
                 <input type="radio" name="clm-reponse" checked={reponse === 'biens'}
                   onChange={() => { setReponse('biens'); setAnnulation(false); }} />
@@ -594,7 +595,7 @@ export function ClasserMail({ messageId, filId, objet, onFerme, onFait, onGeste 
                 échanges » d'emblée) : elle remplace ici, et ici seulement, les deux choix ci-dessous. */}
             {parLeSuiviDeFond && (
               <fieldset className="clm-bloc">
-                <legend className="clm-legende">Portée du suivi</legend>
+                <legend className="clm-legende"><PastilleBloc n={2} />Portée du suivi</legend>
                 <p className="clm-note">Premier mail de la conversation : son rattachement devient le suivi de fond.</p>
                 <style>{CSS_GLISSIERE_PORTEE}</style>
                 <GlissierePortee position={positionDuChoix(porteeBiens)} modification positions={POSITIONS_INTERNE}
@@ -607,7 +608,7 @@ export function ClasserMail({ messageId, filId, objet, onFerme, onFait, onGeste 
             {/* ══ 🔴 LA PORTÉE — UN CHOIX EXPLICITE, « ce mail » PAR DÉFAUT ═══════════════════════════════════════ */}
             {!parLeSuiviDeFond && (
             <fieldset className="clm-bloc">
-              <legend className="clm-legende">Portée</legend>
+              <legend className="clm-legende"><PastilleBloc n={2} />Portée</legend>
               <label className="clm-choix">
                 <input type="radio" name="clm-portee" checked={portee === 'mail'}
                   onChange={() => setPortee('mail')} />
@@ -635,7 +636,7 @@ export function ClasserMail({ messageId, filId, objet, onFerme, onFait, onGeste 
             {/* ══ 🔴 LA CIBLE — UN OU PLUSIEURS BIENS, AVEC LEURS PARTIES À LA DATE DU MAIL ═════════════════════ */}
             <fieldset className="clm-bloc">
               <legend className="clm-legende">
-                Bien concerné
+                <PastilleBloc n={3} />Bien concerné
                 {contexte.proprietaire && <> — biens de <strong>{contexte.proprietaire.nom}</strong></>}
               </legend>
               {contexte.biens.length === 0 && (
@@ -691,7 +692,7 @@ export function ClasserMail({ messageId, filId, objet, onFerme, onFait, onGeste 
                 rencontré sur `classement`, `nonLus` et `pleinTexte`, attrapé chaque fois par la suite de tests. */}
             {reponse === 'biens' && selection.length > 1 && (contexte.pieces ?? []).length > 0 && (
               <fieldset className="clm-bloc">
-                <legend className="clm-legende">Pièces jointes</legend>
+                <legend className="clm-legende"><PastilleBloc n={4} />Pièces jointes</legend>
                 <label className="clm-choix">
                   <input type="checkbox" checked={parPiece} onChange={() => setParPiece((v) => !v)} />
                   <span>

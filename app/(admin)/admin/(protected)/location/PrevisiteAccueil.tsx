@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { createPortal } from 'react-dom';
 import { EtatLecture, envoyer, useLecture } from './commun';
 import { MENTION_RESERVE_LOCATION, useContextePreavis } from './preavisSynchro';
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { GrilleDateHeures } from './GrilleDateHeures';
 import { DUREES_PAR_DEFAUT, DUREES_RDV_DEFAUT, finDepuisDebut, MINUTES_RDV_DEFAUT, PLAGE_RDV_DEFAUT } from '../../../../lib/location/minutesRdv';
 import { resumeChangementCollaborateur } from '../../../../lib/gestion/modificationRdv';
@@ -636,11 +637,12 @@ export function FenetrePrevisite({ geste, l, p, onFermer, page = false, resultat
       {geste === 'compte_rendu' && rdvActuel && <>
         <p className="pvv-objet" data-objet-ligne><span className="pvs-libelle">Objet :</span> <span data-objet-compte-rendu>{objetCompteRendu(rdvActuel)}</span></p>
         {/* 🔴 Arno (15/11/2026) — TROIS BLOCS, dans cet ordre : TEXTE (dictée maintenue, clavier), PHOTOS, DICTAPHONE (fichiers vocaux internes) */}
-        <BlocPresence locataires={l.locataires} presents={presents} setPresents={setPresents} ajoutees={ajoutees} setAjoutees={setAjoutees} erreur={refusPresence} dateFr={dateFrPreavis}
+        {/* 🔴 (Arno, 29/11/2026, 12h57, point 2) en FENÊTRE, les quatre blocs numérotés 1 à 4 (pastille partagée) ; la page du compte rendu reste sans numéro */}
+        <BlocPresence numero={page ? undefined : 1} locataires={l.locataires} presents={presents} setPresents={setPresents} ajoutees={ajoutees} setAjoutees={setAjoutees} erreur={refusPresence} dateFr={dateFrPreavis}
           absence={absence} onAbsence={basculerAbsence} collaborateur={destinatairesCr?.collaborateur ?? null} />
-        <BlocTexte corps={corps} setCorps={setCorps} lireCurseur={lireCurseur} noterCurseur={noterCurseur} occupationIds={l.occupationIds} onOccupe={setDicteeOccupee} />
-        <BlocPhotos photos={photos} onChange={(f) => { setPhotos(f); setRangSansLegende(null); setRefus(null); }} occupationIds={l.occupationIds} rangSansLegende={rangSansLegende} onOccupe={setLegendeOccupee} />
-        <BlocDictaphone fichiers={fichiers} setFichiers={setFichiers} occupationIds={l.occupationIds} onTranscrit={insererTexteVocal} onOccupe={setDictaphoneOccupe}
+        <BlocTexte numero={page ? undefined : 2} corps={corps} setCorps={setCorps} lireCurseur={lireCurseur} noterCurseur={noterCurseur} occupationIds={l.occupationIds} onOccupe={setDicteeOccupee} />
+        <BlocPhotos numero={page ? undefined : 3} photos={photos} onChange={(f) => { setPhotos(f); setRangSansLegende(null); setRefus(null); }} occupationIds={l.occupationIds} rangSansLegende={rangSansLegende} onOccupe={setLegendeOccupee} />
+        <BlocDictaphone numero={page ? undefined : 4} fichiers={fichiers} setFichiers={setFichiers} occupationIds={l.occupationIds} onTranscrit={insererTexteVocal} onOccupe={setDictaphoneOccupe}
           courant={fichierActif} setCourant={setFichierActif} />
         <BoutonEnvoiLocataires actif={aussiLocataires} onBasculer={() => setAussiLocataires((v) => !v)} occupationIds={l.occupationIds}
           nomsConnus={l.locataires.map((x) => x.nom)} destinataires={destinatairesCr} />
@@ -830,8 +832,14 @@ function FenetreCompteRendu({ l, p, mode, onFermer }: { l: LignePreavisAccueil; 
   const urlPiece = (id: number): string => `/api/admin/location/pieces-sortie?piece=${id}`;
   /* 🔴🔴 Arno (15/11/2026) — la consultation, en SECTIONS bien séparées (titre, encadré, espace), dans l'ordre du formulaire : en-tête,
      Présence, Texte, Photos, Dictaphone, Envois. Même structure pour un compte rendu envoyé et pour un brouillon. */
-  const section = (cle: string, titre: string, contenu: ReactNode) => (
-    <section className="pvv-cr-section" data-cr-section={cle} aria-label={titre}><h3 className="pvv-cr-section-titre">{titre}</h3>{contenu}</section>);
+  // 🔴 (Arno, 29/11/2026, 12h57, point 2) chaque section numérotée par la pastille partagée, 1 à N dans l'ordre affiché (les sections sont construites
+  // dans cet ordre ; une section absente — pas de photo, pas de vocal — ne prend pas de numéro)
+  let numeroSection = 0;
+  const section = (cle: string, titre: string, contenu: ReactNode) => {
+    numeroSection += 1;
+    return (
+      <section className="pvv-cr-section" data-cr-section={cle} aria-label={titre}><h3 className="pvv-cr-section-titre"><PastilleBloc n={numeroSection} />{titre}</h3>{contenu}</section>);
+  };
   type Present = { cle: string; nom: string; qualite: string; note: string; sorte: 'locataire' | 'personne' | 'collaborateur' };
   // 🔴🔴 (15/11/2026, retours sur la fenêtre) présences reconstituées depuis la phrase du mail : mention discrète, rien n'est écrit
   // 🔴 (16/11/2026) « Absence de la partie locataire » : « Locataires absents », puis le collaborateur qui a réalisé la pré-visite

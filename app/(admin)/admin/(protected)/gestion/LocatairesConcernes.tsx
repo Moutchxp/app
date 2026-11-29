@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useMemo, useState } from 'react';
 import {
   basculerConcerne, choixModifie, choixParDefaut, cleConcerne, jourFr, optionsDuBien, phraseRattachement,
@@ -223,15 +224,17 @@ export const LocatairesConcernes = PartiesConcernees;
  * 🔴 LOT FENETRE-EVENEMENT-STRUCTUREE-ET-BLOC-PARTIES — LE MÊME BLOC, EN LECTURE : les parties d'un événement existant
  * (onglet « Lier »). Propriétaires en rouge, locataires en vert, anciens en violet, autres en gris — aucune case.
  */
-export function PartiesEnLecture({ proprietaires, personnes, enCours = false }: {
+export function PartiesEnLecture({ proprietaires, personnes, enCours = false, numero }: {
   proprietaires: readonly string[];
   personnes: readonly Concerne[];
   enCours?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) son numéro de bloc dans la fenêtre « Événement de ce mail » (pastille partagée) */
+  numero?: number;
 }) {
   return (
     <section className="lce lce-bloc" aria-label="Parties concernées">
       <style>{CSS_LOCATAIRES_CONCERNES}</style>
-      <p className="lce-titre-bloc">Parties concernées</p>
+      <p className="lce-titre-bloc"><PastilleBloc n={numero} />Parties concernées</p>
       {enCours ? <p className="lce-vide">Lecture…</p> : (
         <>
           <p className="lce-groupe lce-groupe--rouge">Propriétaire</p>

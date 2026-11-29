@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as KeyboardEventReact, type PointerEvent as PointerEventReact } from 'react';
 import { envoyer, useLecture } from './commun';
 import { erreurReseau, groupeDe, listerAttente, mettreEnAttente, retirerAttente } from '../../../../lib/location/fileAttenteLocale';
@@ -283,7 +284,8 @@ export interface PersonneAjouteeSaisie { cle: string; civilite: 'Madame' | 'Mons
 export const libellePersonne = (p: { civilite: 'Madame' | 'Monsieur'; nom: string; prenom: string }): string =>
   [p.civilite === 'Madame' ? 'Mme' : 'M.', p.prenom.trim(), p.nom.trim()].filter(Boolean).join(' ');
 
-export function BlocPresence({ locataires, presents, setPresents, ajoutees, setAjoutees, erreur, dateFr, absence = false, onAbsence, collaborateur = null }: {
+export function BlocPresence({ numero, locataires, presents, setPresents, ajoutees, setAjoutees, erreur, dateFr, absence = false, onAbsence, collaborateur = null }: {
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) le numéro du bloc dans la FENÊTRE (pastille partagée) ; absent (la page) : pas de pastille */ numero?: number;
   locataires: readonly { occupationId: number; nom: string; entree?: string | null }[];
   presents: readonly number[]; setPresents: (f: (x: number[]) => number[]) => void;
   ajoutees: readonly PersonneAjouteeSaisie[]; setAjoutees: (f: (x: PersonneAjouteeSaisie[]) => PersonneAjouteeSaisie[]) => void;
@@ -304,7 +306,7 @@ export function BlocPresence({ locataires, presents, setPresents, ajoutees, setA
   };
   return (
     <section className={`pvv-bloc pvv-bloc--presence${erreur !== null ? ' pvv-bloc--erreur' : ''}`} aria-labelledby={titreId} data-bloc-presence data-presence-erreur={erreur !== null ? 'oui' : undefined}>
-      <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart">Présence <span className="pvv-requis">*</span></h3>
+      <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart"><PastilleBloc n={numero} />Présence <span className="pvv-requis">*</span></h3>
       <ul className="pvv-presences" data-cr-locataires>
         {locataires.map((x) => (
           <li key={x.occupationId}>
@@ -371,7 +373,8 @@ export function BlocPresence({ locataires, presents, setPresents, ajoutees, setA
 
 /* ══ BLOC TEXTE ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
-export function BlocTexte({ corps, setCorps, lireCurseur, noterCurseur, occupationIds, onOccupe }: {
+export function BlocTexte({ numero, corps, setCorps, lireCurseur, noterCurseur, occupationIds, onOccupe }: {
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) le numéro du bloc dans la FENÊTRE (pastille partagée) ; absent (la page) : pas de pastille */ numero?: number;
   corps: string; setCorps: (f: (c: string) => string) => void;
   /** le curseur du texte (là où s'insèrent la dictée et la transcription d'un fichier vocal) */
   lireCurseur: () => number | null; noterCurseur: (n: number | null) => void;
@@ -466,7 +469,7 @@ export function BlocTexte({ corps, setCorps, lireCurseur, noterCurseur, occupati
   return (
     <section className="pvv-bloc pvv-bloc--texte" aria-labelledby={titreId} data-bloc-texte>
       <div className="pvv-bloc-tete">
-        <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart">Texte <span className="pvv-requis">*</span></h3>
+        <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart"><PastilleBloc n={numero} />Texte <span className="pvv-requis">*</span></h3>
         <button type="button" className="pvv-mini pvv-entree" {...sansFocus} onClick={entree} aria-label="Aller à la ligne" title="Aller à la ligne" data-entree><Icone nom="entree" taille={22} /></button>
       </div>
       <textarea ref={zone} className="pvv-texte" value={corps} rows={6} aria-labelledby={titreId} autoComplete="off" autoCapitalize="sentences" autoCorrect="on" spellCheck enterKeyHint="enter" placeholder="ex. Logement propre, rayure du parquet de la chambre… (dictez ou tapez)"
@@ -564,7 +567,8 @@ export const CLE_VUE_PHOTOS = 'svav.compteRendu.photos.vue';
 /** 🔴 Arno (15/11/2026) — « Carrousel » par défaut ; le choix de l'utilisateur, mémorisé sur l'appareil, l'emporte ensuite. */
 export const lireVuePhotos = (): VuePhotos => { try { return window.localStorage.getItem(CLE_VUE_PHOTOS) === 'liste' ? 'liste' : 'carrousel'; } catch { return 'carrousel'; } };
 
-export function BlocPhotos({ photos, onChange, occupationIds, rangSansLegende, onOccupe }: { photos: PhotoSaisie[];
+export function BlocPhotos({ numero, photos, onChange, occupationIds, rangSansLegende, onOccupe }: {
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) le numéro du bloc dans la FENÊTRE (pastille partagée) ; absent (la page) : pas de pastille */ numero?: number; photos: PhotoSaisie[];
   onChange: (f: (x: PhotoSaisie[]) => PhotoSaisie[]) => void; occupationIds: readonly number[]; rangSansLegende: number | null;
   /** 🔴 Arno (15/11/2026) — une légende en cours de dictée ou de transcription : le récapitulatif attend */
   onOccupe?: (occupe: boolean) => void }) {
@@ -669,7 +673,7 @@ export function BlocPhotos({ photos, onChange, occupationIds, rangSansLegende, o
   return (
     <section className="pvv-bloc pvv-bloc--photos pvv-photos" aria-labelledby={titreId} data-photos-compte-rendu data-vue-photos={vue}>
       <div className="pvv-bloc-tete">
-        <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart">Photos {photos.length > 0 && <span className="loc-muet">({photos.length})</span>}</h3>
+        <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart"><PastilleBloc n={numero} />Photos {photos.length > 0 && <span className="loc-muet">({photos.length})</span>}</h3>
         {photos.length > 0 && (
           // 🔴 Arno (15/11/2026) — deux VRAIS petits boutons, bien séparés, liseré gris ; l'actif en plein rouge (accent de l'application)
           <div className="pvv-segments" role="group" aria-label="Affichage des photos">
@@ -794,7 +798,8 @@ export function ProgressionLecture({ cles }: { cles: readonly string[] }) {
 }
 const pistesDe = (prises: readonly { url: string; dureeS: number }[]): Piste[] => prises.filter((p) => p.url !== '').map((p) => ({ url: p.url, dureeS: p.dureeS }));
 
-export function BlocDictaphone({ fichiers, setFichiers, occupationIds, onTranscrit, onOccupe, courant, setCourant }: {
+export function BlocDictaphone({ numero, fichiers, setFichiers, occupationIds, onTranscrit, onOccupe, courant, setCourant }: {
+  /** 🔴 (Arno, 29/11/2026, 12h57, point 2) le numéro du bloc dans la FENÊTRE (pastille partagée) ; absent (la page) : pas de pastille */ numero?: number;
   fichiers: FichierVocal[]; setFichiers: (f: (x: FichierVocal[]) => FichierVocal[]) => void; occupationIds: readonly number[];
   onTranscrit: (texte: string) => void; onOccupe: (occupe: boolean) => void;
   /** 🔴 Arno (15/11/2026, 8e retour) — le FICHIER ACTIF (destination des prochaines prises), tenu par le formulaire : il est mémorisé dans le brouillon */
@@ -946,7 +951,7 @@ export function BlocDictaphone({ fichiers, setFichiers, occupationIds, onTranscr
   return (
     <section className="pvv-bloc pvv-bloc--dictaphone pvv-vocaux" aria-labelledby={titreId} data-vocaux-compte-rendu>
       {/* 🔴 Arno (15/11/2026, 10e retour) — le titre est « Dictaphone » tout court (mention retirée avec son accord) : chaque carte dit son statut */}
-      <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart">Dictaphone</h3>
+      <h3 id={titreId} className="pvv-bloc-titre pvv-titre-encart"><PastilleBloc n={numero} />Dictaphone</h3>
       <div className="pvv-dictaphone" ref={rond}>
         {/* 🔴🔴 Arno (15/11/2026, 8e retour) — la DESTINATION toujours visible : une pastille par fichier (l'actif plein rouge) et « + Nouveau » */}
         {fichiers.length > 0 && (

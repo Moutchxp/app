@@ -650,3 +650,11 @@ body {
   100%{transform:scale(1)}
 }
 @keyframes pvv-pulsation{0%{box-shadow:0 0 0 0 color-mix(in srgb, var(--color-svv-red) 55%, transparent)}70%{box-shadow:0 0 0 14px color-mix(in srgb, var(--color-svv-red) 0%, transparent)}100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--color-svv-red) 0%, transparent)}}
+
+/* 🔴 (Arno, 29/11/2026, 12h04 et 12h57, point 2) LA PASTILLE DU NUMÉRO DE BLOC des fenêtres à plusieurs blocs (_composants/PastilleBloc.tsx) : ronde, NOIRE,
+   chiffre BLANC, à la taille du titre et centrée sur sa ligne ; en sombre, les jetons s'inversent (fond clair, chiffre foncé) : toujours lisible.
+   Une marge à droite quand le titre n'est pas une rangée flex (le texte ne colle pas au rond). */
+.pastille-bloc{flex:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:1.6em;height:1.6em;padding:0 .3em;
+  margin-right:.5em;vertical-align:middle;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.95em;font-weight:800;
+  line-height:1;font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none;font-style:normal}
+

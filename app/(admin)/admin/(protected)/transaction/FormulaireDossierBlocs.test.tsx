@@ -70,7 +70,10 @@ describe('🔴 D30 — le formulaire de la vente : des blocs nets, aucun champ p
   });
   it('les blocs titrés, dans l’ordre réel des champs : Mandat · Vendeur(s) · Acquéreur(s) · Bien · Dates · Prix et honoraires · Libellé · Négociateurs, structures et apporteur · Notes', async () => {
     await ouvrir();
-    expect([...container.querySelectorAll('[data-bloc-dossier] > .trx-form-bloc-titre, [data-bloc-dossier] > legend')].map((t) => t.textContent?.trim()))
+    const titres = [...container.querySelectorAll('[data-bloc-dossier] > .trx-form-bloc-titre, [data-bloc-dossier] > legend')];
+    // 🔴 (Arno, 29/11/2026, 12h57, point 2) chaque titre commence par sa pastille de numéro, 1 à 9 ; le libellé suit, inchangé
+    expect(titres.map((t) => t.querySelector('[data-numero-bloc]')?.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+    expect(titres.map((t) => [...t.childNodes].filter((n) => !(n instanceof Element && n.hasAttribute('data-numero-bloc'))).map((n) => n.textContent).join('').trim()))
       .toEqual(['Mandat', 'Vendeur(s)', 'Acquéreur(s)', 'Bien', 'Dates', 'Prix et honoraires', 'Libellé', 'Négociateurs, structures et apporteur', 'Notes']);
     expect(container.querySelector('[data-bloc-dossier="bien"] [data-champ-adresse-bien]')).not.toBeNull();
     expect(container.querySelector('[data-bloc-dossier="dates"] [data-champ="date-acte"]')).not.toBeNull();

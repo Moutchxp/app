@@ -137,9 +137,9 @@ describe('la fiche', () => {
   it('🔴 (Arno, 29/11/2026, 12h04, point 2) les 6 blocs NUMÉROTÉS par une pastille devant leur titre, 1 à 6 dans l’ordre affiché', async () => {
     await ouvrir();
     const titres = [...document.querySelectorAll('.fcp-corps > section.fcp-bloc > h3.fcp-titre')];
-    expect(titres.map((h) => [h.firstElementChild!.getAttribute('data-fcp-numero-bloc'), h.firstElementChild!.textContent, h.childNodes[1].textContent])).toEqual([
+    expect(titres.map((h) => [h.firstElementChild!.getAttribute('data-numero-bloc'), h.firstElementChild!.textContent, h.childNodes[1].textContent])).toEqual([
       ['1', '1', 'Adresses'], ['2', '2', 'Identité'], ['3', '3', 'Digicodes'], ['4', '4', 'AG et arrêté des comptes'], ['5', '5', 'Habitants et gardiens'], ['6', '6', 'Syndic']]);
-    expect(titres.every((h) => h.firstElementChild!.className === 'fcp-pastille-bloc')).toBe(true);
+    expect(titres.every((h) => h.firstElementChild!.className === 'pastille-bloc')).toBe(true);
     expect(titres[0].firstElementChild!.getAttribute('aria-label')).toBe('Bloc 1');
   });
   it('🔴 (12h04, point 2) « hors copropriété » : ni AG ni Syndic — les blocs affichés vont de 1 à 4, sans trou ; la pastille noire au chiffre blanc (jetons : inversée en sombre)', async () => {
@@ -147,9 +147,10 @@ describe('la fiche', () => {
     expect(numerosDesBlocs(false)).toEqual({ adresses: 1, identite: 2, digicodes: 3, ag: 4, contacts: 5, syndic: 6 });
     lu = { fiche: FICHE({ horsCopropriete: true }), coproprieteDuBien: false };
     await ouvrir();
-    expect([...document.querySelectorAll('.fcp-corps > section.fcp-bloc [data-fcp-numero-bloc]')].map((x) => x.textContent)).toEqual(['1', '2', '3', '4']);
-    const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
-    expect(CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ')).toContain('border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);');
+    expect([...document.querySelectorAll('.fcp-corps > section.fcp-bloc [data-numero-bloc]')].map((x) => x.textContent)).toEqual(['1', '2', '3', '4']);
+    // (12h57, point 2) la règle de la pastille vit dans app/globals.css, partagée par toutes les fenêtres
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(`${process.cwd()}/app/globals.css`, 'utf8').replace(/\s+/g, ' ')).toContain('border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);');
   });
   it('🔴 (Arno, 29/11/2026, 11h50, point 1) « N biens du portefeuille dans cette copropriété » (singulier / pluriel) — plus « dans cet immeuble »', async () => {
     await ouvrir();

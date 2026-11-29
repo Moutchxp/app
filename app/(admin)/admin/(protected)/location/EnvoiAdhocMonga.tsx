@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ModaleEnvois } from './ConfirmationEnvois';
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { lienDestinataires, type ConfirmationAction } from '../../../../lib/location/confirmationEnvois';
 import { dateCourte, editionNouvelleLocation, FORMAT_ADRESSE, htmlNouvelleLocation, verifierDestinataires, type DestinatairePropose, type DonneesNouvelleLocation } from '../../../../lib/location/mailNouvelleLocation';
 import type { Retouche } from '../../../../lib/location/texteModifiable';
@@ -198,8 +199,9 @@ export function EnvoiAdhocMonga({ bailId, dernierEnvoi = null, ouvrirAuMontage =
                     <textarea ref={zoneMessage} rows={3} value={message} onChange={(e) => { setMessage(e.target.value); setMotif(null); }}
                       placeholder="ex. Bonjour Laura, le bail démarre le 1er novembre — ce message apparaît dans le mail, juste après l’introduction." data-message />
                   </label>
+                  {/* 🔴 (Arno, 29/11/2026, 12h57, point 2) les deux blocs de la fenêtre numérotés (pastille partagée) — toujours affichés ensemble */}
                   <section aria-label="Destinataires" className="eam-dest" data-destinataires>
-                    <h3>Destinataires <span className="eam-muet">({lignes.length})</span></h3>
+                    <h3><PastilleBloc n={1} />Destinataires <span className="eam-muet">({lignes.length})</span></h3>
                     {/* 🔴 Arno (11/11/2026) — seules ses préférences décident : liste vide ou absente = aucun destinataire proposé, et c'est dit. */}
                     {apercu.configures === 0 && (
                       <p className="eam-alerte" role="status" data-aucun-destinataire-configure>
@@ -227,7 +229,7 @@ export function EnvoiAdhocMonga({ bailId, dernierEnvoi = null, ouvrirAuMontage =
                       data-ajouter-destinataire>+ Ajouter un destinataire</button>
                   </section>
                   <section aria-label="Aperçu du mail" className="eam-apercu">
-                    <h3>Aperçu du mail</h3>
+                    <h3><PastilleBloc n={2} />Aperçu du mail</h3>
                     {/* 🔴 Arno (10/11/2026) — « Modifier le texte » : l'aperçu ci-dessous se refait aussitôt, avec le MÊME code que l'envoi. */}
                     {apercu.donnees !== undefined && (
                       <ModifierTexteMail edition={editionNouvelleLocation({ ...apercu.donnees, retouche: retouche ?? null })} retouche={retouche}

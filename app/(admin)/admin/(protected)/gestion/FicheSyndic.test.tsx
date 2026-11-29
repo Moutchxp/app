@@ -92,6 +92,9 @@ const API_ADRESSE: Record<string, Array<{ name: string; postcode: string; city: 
 let container: HTMLDivElement;
 let root: Root;
 
+/** (Arno, 29/11/2026, 12h57, point 2) le texte d'un titre de bloc SANS sa pastille de numéro (le libellé, comme avant) */
+const texteTitre = (el: Element | null | undefined): string => (el ? [...el.childNodes].filter((n) => !(n instanceof Element && n.hasAttribute('data-numero-bloc'))).map((n) => n.textContent).join('') : '');
+
 beforeEach(() => {
   appels = []; apiEnPanne = false; passerAlerteCoord = true; passerChoixAjout = true;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -1475,7 +1478,7 @@ describe('LOT SYNDIC-LIBELLES-COPROS-REPLIEES-UN-CONTACT', () => {
 
 describe('LOT SYNDIC-MODALE-DEUX-BLOCS — deux blocs encadrés, l\'un sous l\'autre', () => {
   const bloc = (n: 1 | 2): HTMLElement => document.querySelector(`section[aria-labelledby="fsy-bloc-${n}"]`) as HTMLElement;
-  const titre = (n: 1 | 2): string => bloc(n).querySelector('.fsy-cadre-titre')?.textContent ?? '';
+  const titre = (n: 1 | 2): string => texteTitre(bloc(n).querySelector('.fsy-cadre-titre'));
   const servir22 = (): void => {
     const avant = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -1574,7 +1577,7 @@ describe('LOT SYNDIC-MODALE-DEUX-BLOCS — deux blocs encadrés, l\'un sous l\'a
 
 describe('LOT SYNDIC-BLOC-AJOUT-CONTACT — l’ajout d’un contact a son propre bloc', () => {
   const bloc = (id: string): HTMLElement | null => document.querySelector(`section[aria-labelledby="${id}"]`);
-  const titre = (id: string): string => bloc(id)?.querySelector('.fsy-cadre-titre')?.textContent ?? '';
+  const titre = (id: string): string => texteTitre(bloc(id)?.querySelector('.fsy-cadre-titre'));
   const plus = (): HTMLButtonElement | undefined => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '+ Ajouter un contact') as HTMLButtonElement | undefined;
   const noms1 = (): string[] => [...(bloc('fsy-bloc-1')?.querySelectorAll(':scope > button.fsy-contact-replie') ?? [])]
     .map((b) => b.querySelector('.fsy-contact-nom')?.textContent ?? '');
@@ -1680,7 +1683,7 @@ describe('LOT SYNDIC-BLOC-AJOUT-CONTACT — l’ajout d’un contact a son propr
 });
 
 describe('LOT SYNDIC-TITRES-COPROPRIETE — « copropriété » depuis un bien, « cabinet » sans bien', () => {
-  const titreAjout = (): string => document.querySelector('section[aria-labelledby="fsy-bloc-ajout"] .fsy-cadre-titre')?.textContent ?? '';
+  const titreAjout = (): string => texteTitre(document.querySelector('section[aria-labelledby="fsy-bloc-ajout"] .fsy-cadre-titre'));
   const intertitre = (): string => document.querySelector('section[aria-labelledby="fsy-bloc-1"] h4.fsy-sous-titre')?.textContent ?? '';
   const plus = (): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '+ Ajouter un contact') as HTMLButtonElement;
 
@@ -2175,7 +2178,7 @@ describe('LOT SYNDIC-BLOC-PORTEFEUILLE — « Syndic & portefeuille de gestion �
 
   it('titre « Syndic & portefeuille de gestion » ; « + Ajouter une copropriété » absent ; « Biens qui recevront » remplacé', async () => {
     await ouvrirDepuis('12 rue X');
-    expect(document.querySelector('section[aria-labelledby="fsy-bloc-2"] .fsy-cadre-titre')?.textContent).toBe('Syndic & portefeuille de gestion');
+    expect(texteTitre(document.querySelector('section[aria-labelledby="fsy-bloc-2"] .fsy-cadre-titre'))).toBe('Syndic & portefeuille de gestion');
     expect([...document.querySelectorAll('label > span')].some((x) => x.textContent === '+ Ajouter une copropriété (immeuble)')).toBe(false);
     expect(document.querySelector('details.fsy-biens')).toBeNull();
     expect(document.body.textContent).not.toContain('Biens qui recevront ce syndic');
@@ -3573,7 +3576,7 @@ describe('LOT COPRO-CONTACTS-IMMEUBLE', () => {
     await ouvrir80(true);
     await cliquer(bouton('+ Ajouter un contact'));
     await cliquer(bouton('Contact du syndic de copropriété'));
-    expect(document.querySelector('#fsy-bloc-ajout')?.textContent).toBe('Ajouter un contact syndic à cette copropriété');
+    expect(texteTitre(document.querySelector('#fsy-bloc-ajout'))).toBe('Ajouter un contact syndic à cette copropriété');
     expect(edit().querySelector('legend')?.textContent).toBe('Nouveau contact');
     expect(edit().querySelector('[aria-label="Catégorie"]')).toBeNull();
     expect(blocImmeuble()).toBeNull();
@@ -3583,7 +3586,7 @@ describe('LOT COPRO-CONTACTS-IMMEUBLE', () => {
     await ouvrir80(false);
     await cliquer(bouton('+ Ajouter un contact'));
     expect(choix()).toBeNull();
-    expect(document.querySelector('#fsy-bloc-ajout')?.textContent).toBe('Ajouter un contact au cabinet');
+    expect(texteTitre(document.querySelector('#fsy-bloc-ajout'))).toBe('Ajouter un contact au cabinet');
     expect(appels.some((a) => a.url.startsWith('/api/admin/gestion/coproprietes/contacts'))).toBe(false);
   });
 
@@ -4170,7 +4173,7 @@ describe('🔴🔴 LOT 6 — la fiche syndic allégée, le lien « Ouvrir la fic
     expect(document.querySelector('.fsy-autres-adresses')).toBeNull();
     expect(document.querySelector('.fsy-parcelle-mention')).toBeNull();
     expect(texte()).not.toContain('Habitants et gardien de l’immeuble');
-    expect(document.querySelector('#fsy-bloc-1')?.textContent).toBe('Syndic de l’immeuble · 12 rue X, 92400 Courbevoie');
+    expect(texteTitre(document.querySelector('#fsy-bloc-1'))).toBe('Syndic de l’immeuble · 12 rue X, 92400 Courbevoie');
     expect(document.querySelector('section[aria-labelledby="fsy-bloc-1"] [data-fsy-ouvrir-copro="12 rue x"]')?.textContent).toBe('Ouvrir la fiche copropriété');
     expect(appels.some((a) => a.url.startsWith('/api/admin/gestion/coproprietes/contacts'))).toBe(false);
     expect(appels.some((a) => a.url.startsWith('/api/admin/gestion/coproprietes/parcelle'))).toBe(false);
@@ -4182,7 +4185,7 @@ describe('🔴🔴 LOT 6 — la fiche syndic allégée, le lien « Ouvrir la fic
     const choix = document.querySelector('.fsy-choix-ajout') as HTMLElement;
     expect([...choix.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual(['Contact du syndic de copropriété', 'Ouvrir la fiche copropriété', 'Annuler']);
     await cliquer(boutonDans(choix, 'Contact du syndic de copropriété'));
-    expect(document.querySelector('#fsy-bloc-ajout')?.textContent).toBe('Ajouter un contact syndic à cette copropriété');
+    expect(texteTitre(document.querySelector('#fsy-bloc-ajout'))).toBe('Ajouter un contact syndic à cette copropriété');
     expect(document.querySelector('#fsy-bloc-ajout-immeuble')).toBeNull();
   });
 

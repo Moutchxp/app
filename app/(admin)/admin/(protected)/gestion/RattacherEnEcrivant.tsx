@@ -790,7 +790,8 @@ export function RattacherEnEcrivant({
         {/* ⚠️ UN SEUL ÉLÉMENT, TOUJOURS RENDU : pendant la lecture, seule la recherche est montrée (comme avant ce
             lot), et le champ ne doit pas être remonté — on perdrait le curseur — quand les propositions arrivent. */}
         {(
-          <ListeBiensACocher afficherPropositions={contexte?.disponible === true}
+          // 🔴 (Arno, 29/11/2026, 12h57, point 2) en FENÊTRE, ses deux cartes numérotées (intégrée dans une autre fenêtre : sans numéro)
+          <ListeBiensACocher afficherPropositions={contexte?.disponible === true} numeroDepart={integre ? undefined : 1}
             lignes={lignesAffichees.map((l) => {
               if ('moteur' in l) return { cle: l.cle, parties: l.moteur.parties, motif: l.moteur.motif };
               const { cible: a, origine, motif } = l.hors;

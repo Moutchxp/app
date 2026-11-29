@@ -1,6 +1,7 @@
 'use client';
 
 import { ContactEnLignes, ContactsSyndicCopropriete, CSS_CONTACT_EN_LIGNES } from './ContactsSyndicCopropriete';
+import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ModeleOfficiel } from '../../../../lib/adresse/officielleCopro';
 import { createPortal } from 'react-dom';
@@ -137,14 +138,9 @@ export function digicodesDesAdresses(etat: readonly DigicodesAdresseSaisis[], to
  */
 export type BlocFiche = 'adresses' | 'identite' | 'digicodes' | 'ag' | 'contacts' | 'syndic';
 export function numerosDesBlocs(horsCopropriete: boolean): Partial<Record<BlocFiche, number>> {
-  const ordre: BlocFiche[] = horsCopropriete ? ['adresses', 'identite', 'digicodes', 'contacts'] : ['adresses', 'identite', 'digicodes', 'ag', 'contacts', 'syndic'];
-  return Object.fromEntries(ordre.map((b, i) => [b, i + 1]));
+  return numeroter<BlocFiche>(['adresses', 'identite', 'digicodes', !horsCopropriete && 'ag', 'contacts', !horsCopropriete && 'syndic']);
 }
-/** La pastille ronde du numéro, devant le titre du bloc (le nombre se lit aussi : « Bloc 3 »). */
-function PastilleBloc({ n }: { n: number | undefined }) {
-  if (n === undefined) return null;
-  return <span className="fcp-pastille-bloc" aria-label={`Bloc ${n}`} data-fcp-numero-bloc={n}>{n}</span>;
-}
+// (Arno, 29/11/2026, 12h57, point 2) la pastille vit dans _composants/PastilleBloc.tsx, partagée par toutes les fenêtres à plusieurs blocs
 
 export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number | null; immeuble?: string | null; onFerme: () => void }) {
   useVerrouDefilement();
@@ -1112,10 +1108,8 @@ export const CSS_FICHE_COPROPRIETE = `
   box-shadow:0 1px 3px color-mix(in srgb, var(--color-svv-ink) 10%, transparent);min-width:0}
 .fcp-titre{margin:0 0 2px;padding:0 0 8px;display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid var(--color-svv-line);
   font-size:.86rem;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--color-svv-ink)}
-/* (Arno, 29/11/2026, 12h04, point 2) la pastille du numero de bloc : ronde, NOIRE, chiffre BLANC, a la taille du titre, centree sur sa ligne ; en sombre les
-   jetons s inversent (fond clair, chiffre fonce) : toujours lisible */
-.fcp-pastille-bloc{flex:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:1.6em;height:1.6em;padding:0 .3em;
-  border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.95em;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+/* (Arno, 29/11/2026, 12h04, point 2) la pastille du numero de bloc : sa regle vit dans app/globals.css (.pastille-bloc), partagee (12h57, point 2) */
+.fcp-titre > .pastille-bloc{margin-right:0}
 .fcp-sous-titre{margin:4px 0 0;font-weight:800;font-size:.9rem;color:var(--color-svv-ink)}
 .fcp-plus{min-width:36px;min-height:36px;border-radius:999px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font-weight:900;font-size:1.1rem;cursor:pointer}
 .fcp-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
