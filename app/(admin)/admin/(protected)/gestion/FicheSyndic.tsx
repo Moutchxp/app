@@ -1200,7 +1200,10 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
           <p className="fsy-note-cabinet">{form.note}</p>
         </div>
       )}
-      {/* 🔴 (Arno, 29/11/2026, 11h24, point 3) le bouton reste : à sa place d'avant (ou dans la ligne des ajouts de la fenêtre épurée), SOUS la note ouverte */}
+      {/* 🔴 (Arno, 29/11/2026, 11h24, point 3) le bouton reste, toujours là. 🔴 (Arno, 29/11/2026, 14h16, point 2) « le champ Note doit s'afficher EN
+          DESSOUS du bouton note, pas au-dessus » : le bouton d'abord (ici, ou dans la ligne des ajouts de la fenêtre épurée, déjà au-dessus), puis le champ.
+          CE QU'IL Y AVAIT : le champ, puis le bouton. Comportement inchangé. */}
+      {noteDansLesAjouts ? null : <div className="fsy-ligne-ajouts fsy-ligne-note">{boutonNote}</div>}
       {form.lotNote !== null ? (noteAffichee ? (
         <label className="fsy-champ">
           <span>Note pour ce bien</span>
@@ -1216,7 +1219,6 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
             onChange={(e) => { setNoteOuverte(true); setForm({ ...form, note: e.target.value }); }} />
         </label>
       ) : null}
-      {noteDansLesAjouts ? null : <div className="fsy-ligne-ajouts fsy-ligne-note">{boutonNote}</div>}
 
       {/* 🔴 LOT SYNDIC-MODALE-DEUX-BLOCS — « Contacts de cet immeuble » (depuis un bien) ou « Contacts du cabinet » (au
           lieu de « AUTRES CONTACTS ») ; mêmes tuiles, mêmes trois états. Un contact ajouté dans le bloc 2 apparaît ICI. */}
@@ -2446,14 +2448,15 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
         <>
           {/* LOT COPRO-CONTACTS-IMMEUBLE — la note du contact, puis l'immeuble auquel il est (ou sera) rattaché. */}
           {/* 🔴 (Arno, 29/11/2026, 11h24, point 3) la note du contact : le même bouton (ouverte si remplie, « + note » / « − note ») */}
-          {(noteContactOuverte || (c.note ?? '').trim() !== '') && (
-            <label className="fsy-champ"><span>Note</span>
-              <textarea rows={2} value={c.note ?? ''} autoFocus={noteContactOuverte && (c.note ?? '') === ''}
-                onChange={(ev) => { setNoteContactOuverte(true); onChange({ ...c, note: ev.target.value }); }} /></label>)}
+          {/* 🔴 (Arno, 29/11/2026, 14h16, point 2) le bouton d'abord, le champ EN DESSOUS (avant : le champ, puis le bouton) */}
           <div className="fsy-ligne-ajouts fsy-ligne-note">
             <BoutonNote ouverte={noteContactOuverte || (c.note ?? '').trim() !== ''} texte={c.note ?? ''} onOuvrir={() => setNoteContactOuverte(true)}
               onFermer={() => { setNoteContactOuverte(false); onChange({ ...c, note: '' }); }} />
           </div>
+          {(noteContactOuverte || (c.note ?? '').trim() !== '') && (
+            <label className="fsy-champ"><span>Note</span>
+              <textarea rows={2} value={c.note ?? ''} autoFocus={noteContactOuverte && (c.note ?? '') === ''}
+                onChange={(ev) => { setNoteContactOuverte(true); onChange({ ...c, note: ev.target.value }); }} /></label>)}
           <p className="fsy-suivis"><span className="fsy-discret">{e.nouveau ? 'Sera rattaché à :' : 'Rattaché à :'}</span> {immeuble}</p>
         </>
       ) : rattacheTexte !== undefined && e.nouveau ? (

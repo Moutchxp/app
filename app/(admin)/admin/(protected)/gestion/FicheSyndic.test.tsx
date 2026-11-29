@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { etatBoutonNote, FicheSyndic } from './FicheSyndic';
+import { ContactEnModification, etatBoutonNote, FicheSyndic } from './FicheSyndic';
+import { nouveauAuClic } from './ContactsSyndicCopropriete';
 import { BoutonSyndic } from './BoutonSyndic';
 
 /**
@@ -4470,6 +4471,32 @@ describe('🔴🔴 Arno (29/11/2026, 11h24, point 3) — « + note » ne dispara
       if (epuree) expect(boutonsNote()[0].closest('[data-coordonnees-cabinet] .fsy-ligne-ajouts')).not.toBeNull();
     });
   }
+
+  for (const epuree of [true, false]) {
+    it(`🔴 (Arno, 29/11/2026, 14h16, point 2) ${epuree ? 'fenêtre épurée' : 'fenêtre de la Gestion'} : le champ Note s’affiche EN DESSOUS du bouton, pas au-dessus`, async () => {
+      await rendre(epuree);
+      await cliquer(boutonsNote()[0]);
+      const b = boutonsNote()[0]; const z = zone() as HTMLTextAreaElement;
+      expect(b.compareDocumentPosition(z) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await rendre(epuree, 'Gardien le matin');
+      expect(boutonsNote()[0].compareDocumentPosition(zone() as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+  }
+
+  it('🔴 (Arno, 29/11/2026, 14h16, point 2) la note d’un contact (contact rattaché à un immeuble) : le bouton d’abord, le champ EN DESSOUS', async () => {
+    const e = nouveauAuClic('Zoé _TEST', false);
+    const montrer = async (note: string) => {
+      await act(async () => { root.render(createElement(ContactEnModification, { e: { ...e, brouillon: { ...e.brouillon, note } }, origine: null, adresses: [], immeuble: '1 rue _TEST',
+        onChange: vi.fn(), onAnnuler: vi.fn(), onValider: vi.fn() })); });
+      await calmer();
+    };
+    await montrer('');
+    expect(document.querySelector('textarea')).toBeNull();
+    await cliquer(document.querySelector('[data-ajouter-note]') as Element);
+    expect((document.querySelector('[data-fermer-note]') as Element).compareDocumentPosition(document.querySelector('textarea') as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await montrer('Le matin');
+    expect((document.querySelector('[data-fermer-note]') as Element).compareDocumentPosition(document.querySelector('textarea') as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 
   it('à l’ouverture de la fenêtre, une note déjà remplie s’affiche ouverte, avec son contenu, et le bouton désactivé « note remplie »', async () => {
     await rendre(true, 'Gardien le matin');
