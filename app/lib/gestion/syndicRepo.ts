@@ -1,6 +1,7 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import { detacherContactsDeLAncienSyndic } from './contactsSyndicCoproRepo';
 import { ecrireCoordonneesContact, insererContactSyndic } from './contactSyndicEcriture';
+import { doublonsEmail, motifDoublonAccepte, motifRefusDoublon, type ContactPourDoublon, type DoublonEmail } from './doublonEmailSyndic';
 import { enregistrerAdressePersonne } from '../adresse/personneAdresseRepo'; // 🔴 lot 7d — le format unique de l'adresse du cabinet
 import { journaliserLienSyndic, journaliserRetraitContacts } from './journalSyndicCopro';
 import { coordonneesCabinetDisponibles, lireCoordonneesCabinet, sqlCoordonneesCabinet } from './coordonneesCabinetRepo';
@@ -16,7 +17,7 @@ import {
   cleCoordonnee, cleTelephone, lignesDoublonCoordonnee, quiPorte, type Civilite, type CoordonneeCabinet, type CoordonneeConnue, type CoordonneeSaisie,
   type ProprietaireCoordonnee, type AdresseConnue, type ConflitParcelle,
   adresseImmeuble, cleImmeuble, communeLisible, type AdresseBan, type FicheSyndic, type ImmeubleConnu, type LotDeCopropriete,
-  type SyndicResume, type SyndicSaisi,
+  type SyndicResume, type SyndicSaisi, type ContactSaisi, prenomNom,
 } from './syndics';
 import {
   doublonsCouverts, doublonsDuSyndic, motTraceIgnore, type DoublonSyndic, type SyndicComparable,
@@ -483,7 +484,9 @@ const nul = (v: string): string | null => (v.trim() === '' ? null : v.trim());
 export async function enregistrerSyndic(id: number | null, saisie: SyndicSaisi, auteur: Auteur,
   /** 🔴 (20/11/2026, journal des syndics) l'écran d'origine, écrit au journal de chaque lien rattaché, remplacé ou retiré */
   ecran: string = id === null ? 'la fiche syndic (création du syndic)' : 'la fiche syndic'):
-Promise<{ ok: true; id: number } | { ok: false; motif: string; avertissement?: string[]; doublonsSyndic?: DoublonSyndic[]; conflitsParcelle?: ConflitAConfirmer[] }> {
+Promise<{ ok: true; id: number } | { ok: false; motif: string; avertissement?: string[]; doublonsSyndic?: DoublonSyndic[]; conflitsParcelle?: ConflitAConfirmer[];
+  /** 🔴 (Arno, 29/11/2026, 12h04, point 1) les e-mails en doublon dans l'annuaire de CE syndic, non confirmés : par contact (son rang dans la saisie) */
+  doublonsEmail?: Array<{ rang: number; doublons: DoublonEmail[] }> }> {
   return withTransaction(async (q) => {
     /**
      * ══ 🔴🔴 LOT SYNDIC-ANTI-DOUBLON-ET-PROPOSITION-PAR-ADRESSE — À LA CRÉATION, CE SYNDIC EXISTE-T-IL DÉJÀ ? ═══════
@@ -499,6 +502,12 @@ Promise<{ ok: true; id: number } | { ok: false; motif: string; avertissement?: s
     // syndic était REFUSÉ (et l'index 327 le refusait en base). Décision d'Arno : un e-mail ou un téléphone déjà utilisé
     // n'est plus qu'un AVERTISSEMENT. Sans confirmation explicite de l'écran (`confirmeDoublons`), le serveur le renvoie
     // et N'ÉCRIT RIEN — décidé AVANT toute écriture (piège withTransaction).
+    // 🔴🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail NOUVEAU d'un contact déjà porté par un AUTRE contact actif de CE syndic : sans « Créer quand même »
+    // (`doublonsEmailAcceptes` du contact), refus AVANT toute écriture — la même fenêtre s'ouvre (deux personnes en même temps : l'écran n'a pas pu le voir)
+    const emailsDoublons = await doublonsEmailDeLaSaisie(q, id, saisie);
+    if (emailsDoublons.nonConfirmes.length > 0) {
+      return { ok: false, motif: motifRefusDoublon(emailsDoublons.nonConfirmes.flatMap((x) => x.doublons), saisie.nom), doublonsEmail: emailsDoublons.nonConfirmes };
+    }
     if (saisie.confirmeDoublons !== true) {
       const lignes = await doublonsDeLaSaisie(q, id, saisie);
       if (lignes.length > 0) return { ok: false, motif: lignes.join(' '), avertissement: lignes };
@@ -571,6 +580,16 @@ Promise<{ ok: true; id: number } | { ok: false; motif: string; avertissement?: s
     await enregistrerCoproprietes(q, syndicId, saisie, auteur, ecran);
     await enregistrerAdressesSecondaires(q, saisie, auteur);
     await enregistrerContacts(q, syndicId, saisie, auteur, ecran);
+    // 🔴 (12h04, point 1) la création / modification confirmée malgré un e-mail en doublon : la mention au journal du syndic
+    for (const x of emailsDoublons.acceptes) {
+      const c = saisie.contacts[x.rang];
+      await q(
+        `INSERT INTO gestion_journal (entite, entite_id, action, valeur_apres, commentaire, auteur_id, auteur_libelle)
+         VALUES ('annuaire', $1, 'syndic_contact_doublon_email_accepte', $2, $3, $4, $5)`,
+        [syndicId, JSON.stringify({ contact: prenomNom(c.prenom, c.nom) || c.titre, emails: x.doublons.map((d) => d.email), existants: x.doublons.map((d) => d.existant.id) }),
+          `Contact ${prenomNom(c.prenom, c.nom) || c.titre} enregistré dans l’annuaire du syndic ${saisie.nom} — ${motifDoublonAccepte(x.doublons)} (depuis ${ecran})`,
+          auteur.id, auteur.libelle]);
+    }
     if (saisie.noteBien) await enregistrerNoteBien(q, syndicId, saisie.noteBien.lotId, saisie.noteBien.texte, auteur);
     // LOT COPRO-CONTACTS-IMMEUBLE — le carnet de l'immeuble voyage avec la fiche, mais ne dépend PAS du syndic.
     if (saisie.contactsImmeuble) await enregistrerContactsImmeuble(q, saisie.contactsImmeuble, auteur);
@@ -1118,6 +1137,36 @@ async function coordonneesConnues(q: RequeteTx | typeof query): Promise<Array<Co
 }
 
 /**
+ * 🔴🔴 (Arno, 29/11/2026, 12h04, point 1) LES E-MAILS EN DOUBLE DANS L'ANNUAIRE DE CE SYNDIC. La saisie fait foi pour ce syndic (ses contacts actifs, non
+ * partis) ; pour chaque contact, ses e-mails NOUVEAUX (absents de ses coordonnées en base) portés par un AUTRE contact de la saisie. `nonConfirmes` : sans
+ * `doublonsEmailAcceptes` → refus ; `acceptes` : confirmés → journal. LECTURE SEULE.
+ */
+async function doublonsEmailDeLaSaisie(q: RequeteTx, id: number | null, saisie: SyndicSaisi):
+Promise<{ nonConfirmes: Array<{ rang: number; doublons: DoublonEmail[] }>; acceptes: Array<{ rang: number; doublons: DoublonEmail[] }> }> {
+  // les e-mails de ce syndic déjà enregistrés tels quels (même règle que doublonsDeLaSaisie : une coordonnée inchangée a déjà été vue)
+  const connues = id === null ? [] : (await coordonneesConnues(q)).filter((k) => k.sorte === 'email' && k.proprietaire.genre === 'syndic' && k.proprietaire.syndicId === id);
+  const deja = new Map(connues.map((k) => [k.coordId, k.cle]));
+  const dejaPortes = (c: ContactSaisi): string[] => c.coordonnees
+    .filter((k) => k.sorte === 'email' && k.id != null && deja.get(k.id) === cleCoordonnee('email', k.valeur)).map((k) => k.valeur);
+  const libelleCopro = new Map(saisie.immeubles.map((i) => [cleImmeuble(i.libelle), i.libelle]));
+  const actifs = saisie.contacts.map((c, rang) => ({ c, rang })).filter((x) => x.c.parti !== true);
+  const vu = (c: ContactSaisi): ContactPourDoublon => ({ id: c.id ?? null, civilite: c.civilite ?? null, prenom: c.prenom, nom: c.nom, titre: c.titre,
+    coordonnees: c.coordonnees, coproprietes: c.immeubles.map((k) => libelleCopro.get(k) ?? k) });
+  const nonConfirmes: Array<{ rang: number; doublons: DoublonEmail[] }> = [];
+  const acceptes: Array<{ rang: number; doublons: DoublonEmail[] }> = [];
+  for (const { c, rang } of actifs) {
+    const autres = actifs.filter((x) => x.rang !== rang).map((x) => vu(x.c));
+    const avant = dejaPortes(c);
+    const tous = doublonsEmail(c, autres, avant);
+    if (tous.length === 0) continue;
+    const reste = doublonsEmail(c, autres, avant, c.doublonsEmailAcceptes ?? []);
+    if (reste.length > 0) nonConfirmes.push({ rang, doublons: reste });
+    else acceptes.push({ rang, doublons: tous });
+  }
+  return { nonConfirmes, acceptes };
+}
+
+/**
  * LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — LE CONTRÔLE SERVEUR. Les coordonnées NOUVELLES ou MODIFIÉES de la saisie
  * (une coordonnée déjà enregistrée telle quelle a déjà été confirmée) qui sont déjà portées par un AUTRE contact —
  * d'un autre syndic, d'un autre immeuble, ou d'un autre contact de la saisie elle-même (le formulaire fait foi pour ce
@@ -1147,9 +1196,13 @@ async function doublonsDeLaSaisie(q: RequeteTx, id: number | null, saisie: Syndi
       const cle = cleCoordonnee(k.sorte, k.valeur);
       if (cle === '' || dites.has(`${k.sorte}:${cle}`)) continue;
       if (k.id != null && deja.get(`${moi.genre}:${k.id}`) === cle) continue; // inchangée : déjà confirmée
+      // 🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail confirmé dans la fenêtre « déjà utilisée » (« Créer quand même ») ne se redemande pas pour
+      // les autres contacts de CE syndic ; les autres porteurs (autres syndics, carnet de l'immeuble) restent dits
+      const accepte = moi.genre === 'syndic' && k.sorte === 'email'
+        && ((moi.contact as { doublonsEmailAcceptes?: string[] }).doublonsEmailAcceptes ?? []).some((x) => cleCoordonnee('email', x) === cle);
       const autres = [
         ...externes.filter((x) => x.sorte === k.sorte && x.cle === cle).map((x) => quiPorte(x.proprietaire)),
-        ...porteurs.filter((o) => o !== moi && o.contact.coordonnees.some((y) => y.sorte === k.sorte && cleCoordonnee(y.sorte, y.valeur) === cle))
+        ...porteurs.filter((o) => o !== moi && !(accepte && o.genre === 'syndic') && o.contact.coordonnees.some((y) => y.sorte === k.sorte && cleCoordonnee(y.sorte, y.valeur) === cle))
           .map((o) => quiPorte(o.p)),
       ].filter((v, j, t) => t.indexOf(v) === j);
       if (autres.length === 0) continue;

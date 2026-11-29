@@ -1970,26 +1970,30 @@ describe('LOT SYNDIC-CONTACTS-ANTI-DOUBLON — à la saisie', () => {
 
   // LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — CE QU'IL DISAIT AVANT : « au VALIDER du contact, la vérification est refaite et BLOQUE ». Elle est
   // refaite, et donne un encadré orange (regroupé avec le manque de téléphone) : « Corriger » / « Valider quand même ».
-  it('au VALIDER du contact : encadré orange regroupé (doublon + manque), « Corriger » met le curseur, puis « Valider quand même » ⇒ confirmé', async () => {
+  const nouveauAvec = async (sorte: 'email' | 'telephone', valeur: string, nom = 'Autre'): Promise<void> => {
+    await cliquer(bouton('+ Ajouter un contact'));
+    await cliquer(boutonDans(bloc(), sorte === 'email' ? '+ e-mail' : '+ téléphone'));
+    await act(async () => {
+      const champ = bloc().querySelector(`input[aria-label="${sorte === 'email' ? 'E-mail du contact' : 'Téléphone du contact'}"]`) as HTMLInputElement;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      set?.call(champ, valeur); champ.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await taper(champC('Nom'), nom); // pas de « blur » sur la coordonnée
+  };
+  it('au VALIDER du contact : encadré orange regroupé (doublon + manque), « Corriger » met le curseur, puis « Valider quand même » ⇒ confirmé (ici un TÉLÉPHONE en double : la fenêtre « déjà utilisée » ne vaut que pour les e-mails)', async () => {
     passerAlerteCoord = false;
     await depuisSyndics();
-    await cliquer(bouton('+ Ajouter un contact'));
-    await cliquer(boutonDans(bloc(), '+ e-mail'));
-    await act(async () => {
-      const champ = bloc().querySelector('input[aria-label="E-mail du contact"]') as HTMLInputElement;
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      set?.call(champ, 'elodie@test.invalid'); champ.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await taper(champC('Nom'), 'Autre'); // pas de « blur » sur l'e-mail
+    await nouveauAvec('telephone', '06 11 22 33 44');
     await cliquer(valider());
+    expect(document.querySelector('[data-doublon-email]')).toBeNull();
     const a = bloc().querySelector('.fsy-alerte-coord') as HTMLElement;
-    expect([...a.querySelectorAll('.fsy-alerte-coord-texte > span')].map((x) => x.textContent)).toEqual([
-      'L’adresse e-mail elodie@test.invalid est déjà utilisée par Élodie ÉTÉ · Service comptabilité · _TEST Cabinet Sept / Paris.',
-      'Aucun numéro de téléphone pour AUTRE.', 'Valider quand même ?']);
+    const lignes = [...a.querySelectorAll('.fsy-alerte-coord-texte > span')].map((x) => x.textContent);
+    expect(lignes[0]).toContain('Élodie ÉTÉ');
+    expect(lignes.at(-1)).toBe('Valider quand même ?');
     expect([...a.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Corriger', 'Valider quand même']);
     await cliquer(boutonDans(a, 'Corriger'));
     expect(bloc().querySelector('.fsy-alerte-coord')).toBeNull();
-    expect(document.activeElement).toBe(bloc().querySelector('input[aria-label="E-mail du contact"]'));
+    expect(document.activeElement).toBe(bloc().querySelector('input[aria-label="Téléphone du contact"]'));
     await cliquer(valider());
     await cliquer(boutonDans(bloc().querySelector('.fsy-alerte-coord'), 'Valider quand même'));
     expect(document.querySelector('.fsy-contact-edit')).toBeNull();
@@ -1997,6 +2001,109 @@ describe('LOT SYNDIC-CONTACTS-ANTI-DOUBLON — à la saisie', () => {
     const corps = appels.find((x) => x.methode === 'PUT')?.corps as { confirmeDoublons?: boolean; contacts: Array<{ nom: string }> };
     expect(corps.confirmeDoublons).toBe(true);
     expect(corps.contacts.map((c) => c.nom)).toContain('Autre');
+  });
+
+  it('🔴🔴 (Arno, 29/11/2026, 12h04, point 1) un E-MAIL déjà porté par un contact de CE syndic (casse différente) : au Valider, la fenêtre « déjà utilisée » — le contact existant entier, l’adresse en rouge, ses copropriétés, trois boutons', async () => {
+    passerAlerteCoord = false;
+    await depuisSyndics();
+    await nouveauAvec('email', ' ELODIE@Test.invalid ');
+    await cliquer(valider());
+    const f = document.querySelector('[data-doublon-email]') as HTMLElement;
+    expect(f.querySelector('#dbe-titre')!.textContent).toBe('Cette adresse e-mail est déjà utilisée par un contact de _TEST Cabinet Sept / Paris');
+    const c = f.querySelector('[data-csc-contact]') as HTMLElement;
+    expect([...c.children].map((x) => x.textContent)).toEqual(['Élodie ÉTÉ · Service comptabilité', '06 11 22 33 44', 'elodie@test.invalid']);
+    expect(c.querySelector('[data-csc-mail-doublon]')!.textContent).toBe('elodie@test.invalid');
+    expect(f.querySelector('[data-doublon-copros]')!.textContent).toMatch(/^Rattaché à : /);
+    expect([...f.querySelectorAll('.dbe-boutons button')].map((b) => b.textContent)).toEqual(['Utiliser ce contact existant', 'Créer quand même ce nouveau contact', 'Annuler']);
+    // ANNULER : retour au formulaire, la saisie conservée, rien d'ajouté
+    await cliquer(f.querySelector('[data-doublon-annuler]') as Element);
+    expect(document.querySelector('[data-doublon-email]')).toBeNull();
+    expect((bloc().querySelector('input[aria-label="E-mail du contact"]') as HTMLInputElement).value).toBe('ELODIE@Test.invalid'); // (un champ e-mail retire de lui-même les espaces autour)
+    expect(champC('Nom').value).toBe('Autre');
+    // CRÉER QUAND MÊME : le contact est validé, l'e-mail confirmé part au serveur
+    await cliquer(valider());
+    await cliquer(document.querySelector('[data-doublon-creer]') as Element);
+    expect(document.querySelector('[data-doublon-email]')).toBeNull();
+    expect(document.querySelector('.fsy-contact-edit')).toBeNull();
+    await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+    const corps = appels.find((x) => x.methode === 'PUT')?.corps as { contacts: Array<{ nom: string; doublonsEmailAcceptes?: string[] }> };
+    expect(corps.contacts.find((x) => x.nom === 'Autre')?.doublonsEmailAcceptes).toEqual(['ELODIE@Test.invalid']);
+  });
+
+  it('🔴 (12h04, point 1) « Utiliser ce contact existant » : la saisie abandonnée, on revient sur Élodie (ouverte), rien d’ajouté', async () => {
+    await depuisSyndics();
+    const avant = document.querySelectorAll('button.fsy-contact-replie').length;
+    await nouveauAvec('email', 'elodie@test.invalid');
+    await cliquer(valider());
+    await cliquer(document.querySelector('[data-doublon-utiliser]') as Element);
+    expect(document.querySelector('[data-doublon-email]')).toBeNull();
+    expect(document.querySelector('.fsy-contact-edit')).toBeNull();
+    expect(document.querySelector('.fsy-contact-ouvert')!.textContent).toContain('Élodie');
+    expect(document.querySelectorAll('button.fsy-contact-replie').length).toBe(avant - 1); // Élodie ouverte, aucune tuile de plus
+  });
+
+  it('🔴 (12h04, point 1) MODIFICATION : un e-mail AJOUTÉ à un contact existant, déjà porté par un autre contact du syndic ⇒ la fenêtre ; son propre e-mail inchangé ⇒ rien', async () => {
+    await depuisSyndics();
+    // Paul (31) prend l'e-mail d'Élodie
+    await cliquer([...document.querySelectorAll('button.fsy-contact-replie')].find((b) => b.textContent?.includes('Paul')) as Element);
+    await cliquer(boutonDans(document.querySelector('.fsy-contact-ouvert'), 'Modifier'));
+    await cliquer(boutonDans(bloc(), '+ e-mail'));
+    await act(async () => {
+      const champ = bloc().querySelector('input[aria-label="E-mail du contact"]') as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, 'Elodie@test.invalid'); champ.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await cliquer(valider());
+    expect(document.querySelector('[data-doublon-email]')).not.toBeNull();
+  });
+
+  // 🔴🔴 (12h04, point 1) LE SERVEUR refuse un doublon arrivé sans confirmation (deux personnes en même temps : l'écran ne l'avait pas vu)
+  const serveurDoublon = (): { puts: () => Array<{ contacts: Array<{ nom: string; doublonsEmailAcceptes?: string[] }> }> } => {
+    const avant = globalThis.fetch;
+    const corpsPut: Array<{ contacts: Array<{ nom: string; doublonsEmailAcceptes?: string[] }> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/admin/gestion/syndics/22' && init?.method === 'PUT') {
+        const corps = JSON.parse(String(init.body)) as { contacts: Array<{ nom: string; doublonsEmailAcceptes?: string[] }> };
+        corpsPut.push(corps);
+        const rang = corps.contacts.findIndex((c) => c.nom === 'Neuf');
+        if (rang >= 0 && !(corps.contacts[rang].doublonsEmailAcceptes ?? []).length) {
+          return { ok: false, json: async () => ({ erreur: 'Cette adresse e-mail est déjà utilisée par un contact de _TEST Cabinet Sept / Paris : neuf@test.invalid.', doublonsEmail: [{ rang, doublons: [{ email: 'neuf@test.invalid',
+            existant: { id: 34, civilite: null, prenom: 'Élodie', nom: 'Été', titre: 'Service comptabilité', coordonnees: [{ sorte: 'email', valeur: 'neuf@test.invalid' }], coproprietes: ['3 av Y'] } }] }] }) };
+        }
+        return { ok: true, json: async () => ({ ok: true, id: 22 }) };
+      }
+      return (avant as typeof fetch)(url, init);
+    }));
+    return { puts: () => corpsPut };
+  };
+  it('🔴🔴 (12h04, point 1) le SERVEUR refuse (deux personnes en même temps) : la MÊME fenêtre s’ouvre ; « Créer quand même » renvoie la saisie, l’e-mail confirmé', async () => {
+    await depuisSyndics();
+    const s = serveurDoublon();
+    await nouveauAvec('email', 'neuf@test.invalid', 'Neuf');
+    await cliquer(valider());
+    await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+    const f = document.querySelector('[data-doublon-email]') as HTMLElement;
+    expect(f.querySelector('#dbe-titre')!.textContent).toBe('Cette adresse e-mail est déjà utilisée par un contact de _TEST Cabinet Sept / Paris');
+    expect(f.querySelector('[data-csc-mail-doublon]')!.textContent).toBe('neuf@test.invalid');
+    expect(s.puts()).toHaveLength(1);
+    await cliquer(f.querySelector('[data-doublon-creer]') as Element);
+    expect(s.puts()).toHaveLength(2);
+    expect(s.puts()[1].contacts.find((c) => c.nom === 'Neuf')?.doublonsEmailAcceptes).toEqual(['neuf@test.invalid']);
+    expect(document.querySelector('[data-doublon-email]')).toBeNull();
+  });
+  it('🔴 (12h04, point 1) refus du serveur, « Utiliser ce contact existant » : le contact NOUVEAU est retiré de la saisie, on revient sur l’existant ; « Annuler » : rien ne change', async () => {
+    await depuisSyndics();
+    const s = serveurDoublon();
+    await nouveauAvec('email', 'neuf@test.invalid', 'Neuf');
+    await cliquer(valider());
+    await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+    await cliquer(document.querySelector('[data-doublon-annuler]') as Element);
+    expect(document.querySelector('[data-doublon-email]')).toBeNull();
+    expect(s.puts()).toHaveLength(1);
+    await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+    await cliquer(document.querySelector('[data-doublon-utiliser]') as Element);
+    expect(document.querySelector('.fsy-contact-ouvert')!.textContent).toContain('Élodie');
+    expect([...document.querySelectorAll('button.fsy-contact-replie')].some((b) => b.textContent?.includes('NEUF'))).toBe(false);
+    expect(s.puts()).toHaveLength(2); // rien d'autre n'est parti
   });
 
   it('MODIFICATION d’un contact existant vers un e-mail déjà pris : avertissement, plus blocage', async () => {

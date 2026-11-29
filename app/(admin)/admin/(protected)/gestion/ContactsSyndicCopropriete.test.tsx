@@ -21,14 +21,19 @@ let posts: Record<string, unknown>[];
 let gets: string[];
 /** la réponse de la recherche selon le texte cherché (par défaut : les deux contacts) */
 let reponse: (q: string) => unknown;
+/** (12h04, point 1) une réponse particulière du serveur aux gestes (undefined : la réponse ordinaire) */
+let reponsePost: ((corps: Record<string, unknown>) => unknown) | null = null;
 const onChange = vi.fn();
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); posts = []; gets = []; onChange.mockClear();
+  reponsePost = null;
   reponse = () => ({ etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }, { ...PAUL, rattache: false }], total: 2 });
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const corps = JSON.parse(String(init.body)) as Record<string, unknown>;
       posts.push(corps);
+      const special = reponsePost?.(corps);
+      if (special !== undefined) return ok(special);
       return ok({ etat: 'ok', gestionnaires: corps.action === 'detacher-contact-syndic' ? [] : [CLAIRE, PAUL] });
     }
     gets.push(String(u));
@@ -256,6 +261,60 @@ describe('les contacts du syndic de cette copropriété', () => {
   it('🔴 (point 3, PUR) la phrase : le nom de la copropriété s’il est saisi, sinon « cette copropriété »', () => {
     expect(phraseRattachement('Résidence _TEST Les Tilleuls ')).toBe('Sera rattaché à la copropriété Résidence _TEST Les Tilleuls');
     expect(phraseRattachement('   ')).toBe('Sera rattaché à cette copropriété');
+  });
+
+  // 🔴🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact actif du syndic : le serveur refuse, la fenêtre s'ouvre (trois choix)
+  const EXISTANT = { id: 81, civilite: 'Mme', prenom: 'Claire', nom: '_test gestionnaire', titre: 'Gestionnaire', coproprietes: ['12 rue _TEST', '14 rue _TEST'],
+    coordonnees: [{ sorte: 'telephone', valeur: '0699991001' }, { sorte: 'telephone', valeur: '0140001001' }, { sorte: 'email', valeur: 'claire@fictif.test' }, { sorte: 'email', valeur: 'compta@fictif.test' }] };
+  const creerAvecDoublon = async () => {
+    reponsePost = (corps) => (corps.action === 'creer-contact-syndic' && !((corps.contact as { doublonsEmailAcceptes?: string[] }).doublonsEmailAcceptes?.length)
+      ? { etat: 'doublon_email', syndic: '_TEST SYNDIC CONTACTS', doublons: [{ email: 'CLAIRE@fictif.test', existant: EXISTANT }], motif: 'déjà utilisée' } : undefined);
+    await ouvrirCreation();
+    await saisir(champ('Nom'), '_Test Doublon');
+    await saisir(container.querySelector('[data-csc-nouveau] input[aria-label="E-mail du contact"]') as Element, 'CLAIRE@fictif.test');
+    await cliquer(bouton('Valider'));
+    // l'avertissement ordinaire « aucun téléphone » (non bloquant) passe d'abord
+    if (bouton('Valider quand même')) await cliquer(bouton('Valider quand même'));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  };
+  it('🔴🔴 (12h04, point 1) refus du serveur → la fenêtre : le contact existant entier (civilité Prénom NOM, fonction, tous ses téléphones par paires, tous ses e-mails), l’adresse en cause en ROUGE, ses copropriétés, trois boutons pleine largeur', async () => {
+    await creerAvecDoublon();
+    const f = $('[data-doublon-email]');
+    expect(f.querySelector('#dbe-titre')!.textContent).toBe('Cette adresse e-mail est déjà utilisée par un contact de _TEST SYNDIC CONTACTS');
+    expect([...f.querySelector('[data-csc-contact]')!.children].map((x) => x.textContent)).toEqual([
+      'Mme Claire _TEST GESTIONNAIRE · Gestionnaire', '06 99 99 10 01', '01 40 00 10 01', 'claire@fictif.test', 'compta@fictif.test']);
+    expect([...f.querySelectorAll('[data-csc-mail-doublon]')].map((x) => x.textContent)).toEqual(['claire@fictif.test']);
+    expect(f.querySelector('[data-doublon-copros]')!.textContent).toBe('Rattaché à : 12 rue _TEST · 14 rue _TEST');
+    expect([...f.querySelectorAll('.dbe-boutons button')].map((b) => [b.textContent, b.className.includes('dbe-bouton')])).toEqual([
+      ['Utiliser ce contact existant', true], ['Créer quand même ce nouveau contact', true], ['Annuler', true]]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it('🔴 (12h04, point 1) « Utiliser ce contact existant » : il est RATTACHÉ à cette copropriété, rien n’est créé ; le formulaire se ferme', async () => {
+    await creerAvecDoublon();
+    posts.length = 0;
+    await cliquer($('[data-doublon-utiliser]'));
+    expect(posts).toEqual([{ action: 'rattacher-contacts-syndic', contactIds: [81], immeuble: '12 rue _test' }]);
+    expect($('[data-doublon-email]')).toBeNull();
+    expect($('[data-csc-nouveau]')).toBeNull();
+    expect(onChange).toHaveBeenCalledWith([CLAIRE, PAUL]);
+  });
+  it('🔴 (12h04, point 1) « Créer quand même ce nouveau contact » : la même saisie, l’e-mail confirmé — créé', async () => {
+    await creerAvecDoublon();
+    posts.length = 0;
+    await cliquer($('[data-doublon-creer]'));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ action: 'creer-contact-syndic', contact: { nom: '_Test Doublon', doublonsEmailAcceptes: ['CLAIRE@fictif.test'] } });
+    expect($('[data-doublon-email]')).toBeNull();
+    expect($('[data-csc-nouveau]')).toBeNull();
+  });
+  it('🔴 (12h04, point 1) « Annuler » : retour au formulaire, la saisie conservée, rien n’est envoyé', async () => {
+    await creerAvecDoublon();
+    posts.length = 0;
+    await cliquer($('[data-doublon-annuler]'));
+    expect($('[data-doublon-email]')).toBeNull();
+    expect(champ('Nom').value).toBe('_Test Doublon');
+    expect((container.querySelector('[data-csc-nouveau] input[aria-label="E-mail du contact"]') as HTMLInputElement).value).toBe('CLAIRE@fictif.test');
+    expect(posts).toEqual([]);
   });
 
   it('le pré-remplissage (PUR) : un e-mail, un numéro, sinon le nom', () => {

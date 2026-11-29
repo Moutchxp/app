@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react';
 import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
 import { morceauxSurlignes } from '../../../../lib/gestion/rechercheContactSyndic';
-import { contactVersSaisie, contactVide, coordonneeVide, formaterTelephone, type ContactForm, type EditionContact } from '../../../../lib/gestion/syndics';
+import { cleEmailDoublon, type DoublonEmail } from '../../../../lib/gestion/doublonEmailSyndic';
+import { contactVersSaisie, contactVide, coordonneeVide, formaterTelephone, type ContactForm, type ContactSaisi, type EditionContact } from '../../../../lib/gestion/syndics';
 import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte } from './FicheSyndic';
+import { FenetreDoublonEmail } from './DoublonEmailSyndic';
 
 /**
  * ══ 🔴🔴 LES CONTACTS DU SYNDIC DE CETTE COPROPRIÉTÉ (Arno, 20/11/2026) ════════════════════════════════════════════════════════════════════════════════
@@ -40,11 +42,12 @@ export function Surligne({ texte, terme }: { texte: string; terme: string }) {
   return <>{morceauxSurlignes(texte, terme).map((m, i) => (m.trouve ? <mark key={i} className="csc-trouve" data-csc-trouve>{m.texte}</mark> : <span key={i}>{m.texte}</span>))}</>;
 }
 
-export function ContactEnLignes({ g, avant = null, droite = null, apres = null, surligne = '' }: {
+export function ContactEnLignes({ g, avant = null, droite = null, apres = null, surligne = '', emailsEnRouge = [] }: {
   g: ContactAffichable;
   /** (point 2 de 11h24) le badge de statut d'un habitant (Gardien, Copropriétaire…), au début de la ligne 1 */ avant?: React.ReactNode;
   droite?: React.ReactNode; apres?: React.ReactNode;
   /** (point 0 de 11h50) la recherche : ce qui y répond est surligné (nom, prénom, fonction, téléphone, e-mail) */ surligne?: string;
+  /** (point 1 de 12h04) les e-mails en cause d'un doublon (clés `cleEmailDoublon`), écrits en ROUGE */ emailsEnRouge?: readonly string[];
 }) {
   const tels = g.coordonnees.filter((k) => k.sorte === 'telephone');
   const mails = g.coordonnees.filter((k) => k.sorte === 'email');
@@ -57,7 +60,10 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
         {droite}
       </span>
       {tels.map((k, i) => <span key={`t${i}`} className="csc-coord" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>)}
-      {mails.map((k, i) => <span key={`m${i}`} className="csc-coord" data-csc-mail><Surligne texte={k.valeur} terme={surligne} /></span>)}
+      {mails.map((k, i) => {
+        const rouge = emailsEnRouge.includes(cleEmailDoublon(k.valeur));
+        return <span key={`m${i}`} className={`csc-coord${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}><Surligne texte={k.valeur} terme={surligne} /></span>;
+      })}
     </span>
   );
 }
@@ -67,6 +73,7 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-l1{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:44px}
 .csc-texte{min-width:0;overflow-wrap:anywhere}
 .csc-coord{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.csc-coord--alerte{color:var(--color-svv-red);font-weight:700}
 .csc-trouve{background:color-mix(in srgb, var(--color-svv-red) 22%, transparent);color:inherit;border-radius:3px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 `;
 type Nouveau = { civilite: '' | 'M.' | 'Mme'; prenom: string; nom: string; titre: string; telephone: string; email: string };
@@ -124,6 +131,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
   // 🔴 (point 2) « Créer ce contact dans l'annuaire de [syndic] » : créé ET rattaché en un seul geste (tout ou rien)
   // 🔴🔴 (Arno, 29/11/2026, point 5) le brouillon du contact NOUVEAU, dans LE composant d'édition de la fenêtre syndic
   const [nouveau, setNouveau] = useState<EditionContact | null>(null);
+  // 🔴 (12h04, point 1) la fenêtre « déjà utilisée » : les doublons rendus par le serveur, et la saisie à reprendre (« Créer quand même »)
+  const [doublon, setDoublon] = useState<{ syndic: string; doublons: DoublonEmail[]; contact: ContactSaisi } | null>(null);
 
   // la recherche dans l'annuaire complet du syndic (200 ms après la frappe, la précédente annulée)
   useEffect(() => {
@@ -141,8 +150,13 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
     setEnvoi(true); setMotif(null);
     try {
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...corps, immeuble }) });
-      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; gestionnaires?: GestionnaireSyndic[] };
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; gestionnaires?: GestionnaireSyndic[]; syndic?: string; doublons?: DoublonEmail[] };
       if (d.etat === 'ok' && Array.isArray(d.gestionnaires)) { onChange(d.gestionnaires); setVersion((v) => v + 1); return true; }
+      // 🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact de ce syndic : rien n'est écrit, la fenêtre s'ouvre (le motif reste dit)
+      if (d.etat === 'doublon_email' && Array.isArray(d.doublons) && d.doublons.length > 0 && corps.action === 'creer-contact-syndic') {
+        setDoublon({ syndic: d.syndic ?? syndicNom, doublons: d.doublons, contact: corps.contact as ContactSaisi });
+        return false;
+      }
       setMotif(d.motif ?? 'Le geste n’a pas pu être enregistré.');
       return false;
     } catch {
@@ -162,6 +176,18 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
   const creer = async (c: ContactForm): Promise<void> => {
     if (envoi) return;
     if (await poster({ action: 'creer-contact-syndic', contact: contactVersSaisie(c) })) { setNouveau(null); setQ(''); }
+  };
+  /** (12h04, point 1) « Utiliser ce contact existant » : il est RATTACHÉ à cette copropriété, rien n'est créé ; le formulaire se ferme. */
+  const utiliserExistant = async (d: DoublonEmail): Promise<void> => {
+    if (envoi || d.existant.id === null) return;
+    if (await poster({ action: 'rattacher-contacts-syndic', contactIds: [d.existant.id] })) { setDoublon(null); setNouveau(null); setQ(''); }
+  };
+  /** (12h04, point 1) « Créer quand même ce nouveau contact » : la même saisie, ses e-mails en doublon confirmés (le serveur les exige et le journalise). */
+  const creerQuandMeme = async (): Promise<void> => {
+    if (envoi || doublon === null) return;
+    const contact = { ...doublon.contact, doublonsEmailAcceptes: [...(doublon.contact.doublonsEmailAcceptes ?? []), ...doublon.doublons.map((x) => x.email)] };
+    setDoublon(null);
+    if (await poster({ action: 'creer-contact-syndic', contact })) { setNouveau(null); setQ(''); }
   };
   const alerte = creerEnAlerte(q, lu);
   const basculer = (id: number): void => setChoisis((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
@@ -232,6 +258,8 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
                         onValider={(p) => { void creer(p ? { ...nouveau.brouillon, ...p } : nouveau.brouillon); }} />
                     </EpureeContexte.Provider>
                     {envoi && <p className="loc-muet fcp-sans-marge" role="status">Création…</p>}
+                    {doublon !== null && <FenetreDoublonEmail syndic={doublon.syndic} doublons={doublon.doublons} envoi={envoi}
+                      onUtiliser={(d) => { void utiliserExistant(d); }} onCreer={() => { void creerQuandMeme(); }} onAnnuler={() => setDoublon(null)} />}
                   </div>
                 )}
               </>)}

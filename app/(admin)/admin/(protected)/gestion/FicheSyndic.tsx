@@ -41,6 +41,8 @@ import {
   biensDeLaCopropriete, biensDuCabinet, motAvertissementPartage, niveauxModifies, type ResumeRattachement,
 } from '../../../../lib/gestion/partageSyndic';
 import { createPortal } from 'react-dom';
+import { FenetreDoublonEmail } from './DoublonEmailSyndic';
+import { cleEmailDoublon, doublonsEmail, type ContactPourDoublon, type DoublonEmail } from '../../../../lib/gestion/doublonEmailSyndic';
 /* 🔴🔴 (16/11/2026) le conflit de parcelle : la MÊME question que la fiche copropriété, posée quand le serveur la demande. */
 import { questionConflitParcelle, type ConflitAConfirmer } from '../../../../lib/gestion/conflitParcelle';
 /* 🔴🔴 LOT PARTAGE-CABINET-IMMEUBLE-ET-FUSION-CONTACTS-RETOUR — réintégrer un ancien contact plutôt que le recréer. */
@@ -376,6 +378,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
   /** LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — le serveur a renvoyé des coordonnées déjà utilisées, NON confirmées
    *  (un chemin qui n'est pas passé par le « Valider » d'un contact) : on les montre, et on confirme ou on revient. */
   const [avertServeur, setAvertServeur] = useState<{ lignes: string[]; f: SyndicForm; conflits?: ConflitAConfirmer[] } | null>(null);
+  // 🔴 (Arno, 29/11/2026, 12h04, point 1) le serveur a refusé un e-mail en doublon dans l'annuaire de ce syndic (deux personnes en même temps) : la même fenêtre
+  const [doublonServeur, setDoublonServeur] = useState<{ rang: number; doublons: DoublonEmail[]; f: SyndicForm; confirme: boolean; conflits?: ConflitAConfirmer[] } | null>(null);
   const validerAvec = async (f: SyndicForm, confirme = false, ctx: { conflits?: ConflitAConfirmer[]; ignores?: DoublonIgnore[] } = {}): Promise<void> => {
     const ignores = ctx.ignores ?? accepte;
     setAvertServeur(null); setEtapeConflit(null);
@@ -406,7 +410,12 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
             ? { conflitsParcelle: ctx.conflits.map((k) => ({ immeuble: k.immeuble, autre: k.libelle, parcelle: k.parcelle })) } : {}),
         }),
       });
-      const j = (await r.json()) as { ok?: boolean; id?: number; erreur?: string; avertissement?: string[]; doublonsSyndic?: DoublonSyndic[]; conflitsParcelle?: ConflitAConfirmer[] };
+      const j = (await r.json()) as { ok?: boolean; id?: number; erreur?: string; avertissement?: string[]; doublonsSyndic?: DoublonSyndic[]; conflitsParcelle?: ConflitAConfirmer[];
+        doublonsEmail?: Array<{ rang: number; doublons: DoublonEmail[] }> };
+      // 🔴 (12h04, point 1) rien n'a été écrit : la fenêtre « déjà utilisée », pour le premier contact concerné
+      if (Array.isArray(j.doublonsEmail) && j.doublonsEmail.length > 0) {
+        setDoublonServeur({ rang: j.doublonsEmail[0].rang, doublons: j.doublonsEmail[0].doublons, f, confirme, conflits: ctx.conflits }); return;
+      }
       /* LOT SYNDIC-ANTI-DOUBLON — le serveur a trouvé un doublon que l'écran n'avait pas fait accepter (l'annuaire a pu
          changer entre-temps) : on le montre, rien n'a été écrit. */
       if (Array.isArray(j.doublonsSyndic) && j.doublonsSyndic.length > 0) { setAccepte(null); setEtapeDoublon(j.doublonsSyndic); return; }
@@ -507,6 +516,31 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
     // LOT SYNDIC-NOM-VILLE-ET-NOTE-VIDE — « NOM / Ville » : le nom affiché, calculé ; jamais réécrit en base.
     : syndicId === null ? 'Créer un syndic' : (fiche !== null ? nomAvecVille(fiche.nom, fiche.ville) : 'Syndic');
 
+  // 🔴 (Arno, 29/11/2026, 12h04, point 1) le refus du serveur (e-mail en doublon dans l'annuaire de ce syndic) : la même fenêtre
+  /** l'existant, dans la fiche : par son identifiant, sinon par l'e-mail en cause (un contact encore nouveau) */
+  const cleExistantServeur = (d: NonNullable<typeof doublonServeur>, x: DoublonEmail): string | undefined => d.f.contacts.find((c, i) => i !== d.rang && (x.existant.id !== null
+    ? c.id === x.existant.id : c.coordonnees.some((k) => k.sorte === 'email' && cleEmailDoublon(k.valeur) === cleEmailDoublon(x.email))))?.cle;
+  /** « Utiliser ce contact existant » : un contact NOUVEAU en doublon est retiré de la saisie (rien n'était écrit) ; l'existant s'ouvre */
+  const utiliserExistantServeur = (d: NonNullable<typeof doublonServeur>, x: DoublonEmail): void => {
+    setDoublonServeur(null);
+    const soi = d.f.contacts[d.rang];
+    const cle = cleExistantServeur(d, x);
+    if (soi !== undefined && soi.id === null) setForm({ ...d.f, contacts: d.f.contacts.filter((_, i) => i !== d.rang) });
+    if (cle !== undefined && !ouverts.includes(cle)) setOuverts([...ouverts, cle]);
+  };
+  /** « Créer quand même » : la saisie renvoyée, les e-mails en doublon confirmés pour ce contact */
+  const creerQuandMemeServeur = (d: NonNullable<typeof doublonServeur>): void => {
+    setDoublonServeur(null);
+    const soi = d.f.contacts[d.rang];
+    if (soi === undefined) return;
+    const accepte = { ...soi, doublonsEmailAcceptes: [...(soi.doublonsEmailAcceptes ?? []), ...d.doublons.map((x) => x.email)] };
+    void validerAvec({ ...d.f, contacts: d.f.contacts.map((c, i) => (i === d.rang ? accepte : c)) }, d.confirme, { conflits: d.conflits });
+  };
+  const fenetreDoublonServeur = doublonServeur === null ? null : (
+    <FenetreDoublonEmail syndic={nomAvecVille(doublonServeur.f.nom, doublonServeur.f.ville)} doublons={doublonServeur.doublons} envoi={envoi}
+      onAnnuler={() => setDoublonServeur(null)} onUtiliser={(x) => utiliserExistantServeur(doublonServeur, x)} onCreer={() => creerQuandMemeServeur(doublonServeur)} />
+  );
+
   return (
     <div className="fsy-voile" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) annuler(); }}>
       <style>{CSS_FICHE_SYNDIC}</style>
@@ -515,6 +549,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
           le rouge clair du thème Sombre. La Gestion garde son style. */}
       {variante === 'location' && <style>{'.fsy--location .svv-btn-primary{color:var(--color-svv-surface)}'}</style>}
       <EpureeContexte.Provider value={epuree}>
+      {fenetreDoublonServeur}
       <div className={`fsy${variante === 'location' ? ' fsy--location' : ''}${epuree ? ' fsy-epuree' : ''}`} role="dialog" aria-modal="true" aria-labelledby="fsy-titre" tabIndex={-1} ref={boite}
         {...(epuree ? { 'data-fsy-epuree': '' } : {})}>
         <div className="fsy-tete">
@@ -1711,7 +1746,8 @@ function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, se
     <ContactEnModification key={c.cle} e={edition} origine={c} onEcrire={onEcrire} adresses={adresses}
       onChange={(b) => setEdition({ ...edition, brouillon: b })}
       onAnnuler={() => setEdition(null)} onValider={(p) => valider(p ? { ...edition, brouillon: { ...edition.brouillon, ...p } } : edition)} verifier={verifierContact}
-      onSupprimer={() => setASupprimer(c.cle)} confirmation={confirmerSuppression(c)} />
+      onSupprimer={() => setASupprimer(c.cle)} confirmation={confirmerSuppression(c)}
+      autresDuSyndic={autresDuSyndic(c.cle)} syndicNom={syndicAffiche} onUtiliserExistant={revenirSur} />
   ) : ouverts.includes(c.cle) ? (
     <ContactOuvert key={c.cle} c={c} onEcrire={onEcrire} adresses={adresses} onFermer={() => fermer(c.cle)}
       arrivee={arrives.includes(c.cle)} copropriteDuBien={parImmeuble ? cleDepart : null}
@@ -1799,6 +1835,17 @@ function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, se
     };
   };
   const voir = (cle: string): void => setADeplier({ cle, n: (aDeplier?.n ?? 0) + 1 });
+  /** 🔴 (Arno, 29/11/2026, 12h04, point 1) les AUTRES contacts actifs de ce syndic (la fiche fait foi), pour la fenêtre « déjà utilisée » */
+  const autresDuSyndic = (cleSoi: string): ContactPourDoublon[] => form.contacts.filter((x) => x.cle !== cleSoi).map((x) => ({
+    id: x.id, cle: x.cle, civilite: x.civilite, prenom: x.prenom, nom: x.nom, titre: valeurDuChoix(x.titreChoix, x.titreLibre) || null,
+    coordonnees: x.coordonnees.filter((k) => k.valeur.trim() !== '').map((k) => ({ sorte: k.sorte, valeur: k.valeur })),
+    coproprietes: x.immeubles.map((k) => adresses.find((a) => a.cle === k)?.adresse ?? k) }));
+  /** « Utiliser ce contact existant » : la saisie est abandonnée, on revient sur lui (ouvert dans la liste, ou déplié au Catalogue) */
+  const revenirSur = (cle: string): void => {
+    setEdition(null);
+    if (affiches.some((x) => x.cle === cle)) { if (!ouverts.includes(cle)) setOuverts([...ouverts, cle]); } else voir(cle);
+  };
+  const syndicAffiche = nomAvecVille(form.nom, form.ville);
 
   const liste = (
     <>
@@ -1854,6 +1901,7 @@ function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, se
           onChange={(b) => setEdition({ ...edition, brouillon: b })}
           onAnnuler={() => setEdition(null)} onValider={(p) => valider(p ? { ...edition, brouillon: { ...edition.brouillon, ...p } } : edition)}
           verifier={verifierContact} onVoir={voir}
+          autresDuSyndic={autresDuSyndic(edition.cle)} syndicNom={syndicAffiche} onUtiliserExistant={revenirSur}
           rattacheA={parImmeuble ? adresses.filter((a) => edition.brouillon.immeubles.includes(a.cle)).map((a) => a.adresse).join(' · ') : undefined} />
       </div>
     </>
@@ -2169,7 +2217,7 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
 /** ③ EN MODIFICATION — des champs ; « Modifier » devient « Valider » dès qu'un champ change. */
 /** 🔴 (Arno, 29/11/2026, 10h53, point 5) exporté : LE composant d’édition de contact, réutilisé tel quel par la fiche copropriété (« Créer un nouveau contact dans l’annuaire syndic »). */
 export function ContactEnModification({ e, origine, onChange, onAnnuler, onValider, onSupprimer, confirmation, onEcrire, adresses,
-  rattacheA, rattacheTexte, verifier, onVoir, immeuble }: {
+  rattacheA, rattacheTexte, verifier, onVoir, immeuble, autresDuSyndic, syndicNom = '', onUtiliserExistant }: {
   /** LOT COPRO-CONTACTS-IMMEUBLE — un contact de l'IMMEUBLE (l'adresse de la copropriété) : catégorie en pilules,
    *  note, « Sera rattaché à : … » ; ni titre, ni « Immeubles suivis ». */
   immeuble?: string;
@@ -2184,6 +2232,10 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
   /** 🔴 (Arno, 29/11/2026, 11h50, point 3) la PHRASE entière du rattachement d'un contact nouveau, fournie par l'appelant (la fiche copropriété :
    *  « Sera rattaché à la copropriété … » / « … à cette copropriété ») ; elle prime sur `rattacheA`. */
   rattacheTexte?: string;
+  /** 🔴 (Arno, 29/11/2026, 12h04, point 1) les AUTRES contacts actifs de ce syndic : un e-mail nouveau qu'ils portent déjà ouvre la fenêtre « déjà
+   *  utilisée » au Valider ; `onUtiliserExistant` « revient sur ce contact » (sa clé d'écran). Absents : pas de contrôle ici (la fiche copropriété le
+   *  fait au serveur). */
+  autresDuSyndic?: readonly ContactPourDoublon[]; syndicNom?: string; onUtiliserExistant?: (cle: string) => void;
   /** LOT SYNDIC-CONTACTS-ANTI-DOUBLON — la vérification (en quittant Prénom, Nom ou un E-mail, et au Valider). */
   verifier?: (c: ContactForm) => Promise<VerifDoublon>;
   /** « Voir dans le catalogue » : déplie la tuile du doublon dans le Catalogue. */
@@ -2249,13 +2301,26 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
     if (!vide) ajouter(sorte);
     setACompleter(sorte);
   };
-  const valider = async (malgreManque = false): Promise<void> => {
+  // 🔴 (Arno, 29/11/2026, 12h04, point 1) la fenêtre « Cette adresse e-mail est déjà utilisée par un contact de … »
+  const [doublonEmail, setDoublonEmail] = useState<DoublonEmail[] | null>(null);
+  const valider = async (malgreManque = false, acceptes: readonly string[] = []): Promise<void> => {
     const refusImmeuble = immeuble !== undefined ? refusContactImmeuble(c) : null;
     if (refusImmeuble !== null) { setRefus(refusImmeuble); return; }
     if (!contactNomme({ titre: valeurDuChoix(c.titreChoix, c.titreLibre), prenom: c.prenom, nom: c.nom })) {
       setRefus('Indiquez au moins un prénom, un nom ou un titre.'); return;
     }
     setRefus(null);
+    // 🔴 (point 1) AVANT les avertissements : un e-mail NOUVEAU déjà porté par un autre contact de ce syndic (création ET modification)
+    const confirmes = [...(c.doublonsEmailAcceptes ?? []), ...acceptes];
+    if (autresDuSyndic !== undefined) {
+      const avant = e.nouveau ? [] : (origine?.coordonnees ?? []).filter((k) => k.sorte === 'email').map((k) => k.valeur);
+      const d = doublonsEmail(c, autresDuSyndic, avant, confirmes);
+      if (d.length > 0) { setAlerte(null); setDoublonEmail(d); return; }
+    }
+    // « Créer quand même » : les e-mails confirmés partent avec le contact (le serveur les exige) ; la suite du « Valider » reste la même
+    // (un NOM en double bloque toujours)
+    const extra: Partial<ContactForm> = acceptes.length > 0 ? { doublonsEmailAcceptes: confirmes } : {};
+    const poursuivre = (p?: Partial<ContactForm>): void => onValider(p !== undefined || acceptes.length > 0 ? { ...extra, ...(p ?? {}) } : undefined);
     // LOT SYNDIC-CONTACTS-ANTI-DOUBLON — vérifié de nouveau au Valider : un NOM en double arrête ici (et les
     // avertissements n'apparaissent pas).
     const v = await lancer(c);
@@ -2263,7 +2328,7 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
     // LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — un e-mail / téléphone déjà utilisé : un AVERTISSEMENT, regroupé
     // avec celui des coordonnées manquantes ; « Valider quand même » confirme (le serveur en exige la preuve).
     const doublons = v?.coordonnees ?? [];
-    if (malgreManque) { setAlerte(null); onValider(doublons.length > 0 || alerte?.doublons === true ? { doublonsConfirmes: true } : undefined); return; }
+    if (malgreManque) { setAlerte(null); poursuivre(doublons.length > 0 || alerte?.doublons === true ? { doublonsConfirmes: true } : undefined); return; }
     const manque = alerteCoordonnees(c);
     if (doublons.length > 0) {
       const m = phraseManque(c);
@@ -2272,7 +2337,7 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
     }
     if (manque !== null) { setAlerte({ lignes: [manque], corriger: null, doublons: false }); return; }
     setAlerte(null);
-    onValider();
+    poursuivre();
   };
   const annuler = (): void => { if (change) { setAbandon(true); return; } onAnnuler(); };
   return (
@@ -2395,6 +2460,10 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
         <ImmeublesSuivisEdit c={c} origine={origine} adresses={adresses} onChange={onChange} />
       )}
       {refus !== null && <p className="fsy-alerte" role="alert">{refus}</p>}
+      {doublonEmail !== null && (
+        <FenetreDoublonEmail syndic={syndicNom} doublons={doublonEmail} onAnnuler={() => setDoublonEmail(null)}
+          onUtiliser={(d) => { setDoublonEmail(null); if (d.existant.cle !== undefined) onUtiliserExistant?.(d.existant.cle); }}
+          onCreer={() => { const emails = doublonEmail.map((x) => x.email); setDoublonEmail(null); void valider(true, emails); }} />)}
       {alerte !== null && (
         <div className="fsy-alerte-coord" role="alert">
           <span className="fsy-alerte-coord-texte">{alerte.lignes.map((l, i) => <span key={i}>{l}</span>)}</span>

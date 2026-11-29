@@ -54,6 +54,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!issue.ok) return Response.json({ erreur: issue.motif, ...(issue.avertissement ? { avertissement: issue.avertissement } : {}),
       /* 🔴 LOT SYNDIC-ANTI-DOUBLON — les syndics existants qui ressemblent à celui qu'on crée, et pourquoi. */
       ...(issue.doublonsSyndic ? { doublonsSyndic: issue.doublonsSyndic } : {}),
+      ...(issue.doublonsEmail ? { doublonsEmail: issue.doublonsEmail } : {}), // 🔴 (29/11/2026, 12h04, point 1)
       /* 🔴 (16/11/2026) un conflit de parcelle non confirmé : la question à poser, rien n'est écrit. */
       ...(issue.conflitsParcelle ? { conflitsParcelle: issue.conflitsParcelle } : {}) }, { status: 409, headers: ENTETES });
     return Response.json({ ok: true, id: issue.id }, { headers: ENTETES });

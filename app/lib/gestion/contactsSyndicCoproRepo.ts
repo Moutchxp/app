@@ -4,6 +4,7 @@ import type { GestionnaireSyndic } from './copropriete';
 import { journaliserContactsSyndic } from './journalSyndicCopro';
 import { cleEmail, cleImmeuble, cleNom, cleTelephone, contactNomme, emailPlausible, lireContactSaisi, telephoneComplet, type ContactSaisi } from './syndics';
 import { ecrireCoordonneesContact, insererContactSyndic } from './contactSyndicEcriture';
+import { doublonsEmail, motifDoublonAccepte, motifRefusDoublon, type ContactPourDoublon, type DoublonEmail } from './doublonEmailSyndic';
 import { normaliserTexte } from './annuaire';
 import { chiffresRecherche, motsRecherche } from './rechercheContactSyndic';
 
@@ -23,7 +24,9 @@ const ECRAN = 'la fiche copropriété';
 const MAX = 40;
 
 export interface ContactDuSyndic extends GestionnaireSyndic { rattache: boolean }
-export type IssueContactsSyndic = { etat: 'ok'; gestionnaires: GestionnaireSyndic[] } | { etat: 'refus'; motif: string };
+export type IssueContactsSyndic = { etat: 'ok'; gestionnaires: GestionnaireSyndic[] } | { etat: 'refus'; motif: string }
+  /** 🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact actif du même syndic, sans confirmation : rien n'est écrit, la fenêtre s'ouvre */
+  | { etat: 'doublon_email'; syndic: string; doublons: DoublonEmail[]; motif: string };
 
 /** La copropriété (par sa clé) et son syndic EN COURS. */
 export async function coproEtSyndic(q: RequeteTx | typeof query, immeuble: string, verrou = false):
@@ -165,16 +168,18 @@ export function lireNouveauContact(brut: unknown): { ok: true; c: NouveauContact
 
 export interface ContactExistant { prenom: string | null; nom: string | null; titre: string | null; telephones: string[]; emails: string[] }
 
-/** Le doublon dans l'annuaire du syndic (nom, l'un des téléphones ou l'un des e-mails), en clair ; `null` : aucun. PUR. */
+/**
+ * Le doublon dans l'annuaire du syndic (nom ou l'un des téléphones), en clair ; `null` : aucun. PUR.
+ * 🔴 (Arno, 29/11/2026, 12h04, point 1) CE QU'IL Y AVAIT : le même E-MAIL refusait aussi, sans choix. Il ouvre désormais la fenêtre « déjà utilisée »
+ * (`doublonsEmail`) : utiliser le contact existant, créer quand même, ou annuler.
+ */
 export function doublonDansLAnnuaire(c: Pick<NouveauContactSyndic, 'prenom' | 'nom' | 'coordonnees'>, existants: readonly ContactExistant[], syndic: string): string | null {
   const n = cleNom(c.prenom, c.nom);
   const tels = c.coordonnees.filter((k) => k.sorte === 'telephone').map((k) => cleTelephone(k.valeur));
-  const mails = c.coordonnees.filter((k) => k.sorte === 'email').map((k) => cleEmail(k.valeur));
   for (const x of existants) {
     const qui = [x.prenom, (x.nom ?? '').toLocaleUpperCase('fr-FR')].filter(Boolean).join(' ') || x.titre || 'un contact';
     const pourquoi = n !== '' && cleNom(x.prenom, x.nom) === n ? 'le même nom'
-      : x.telephones.some((t) => tels.includes(cleTelephone(t))) ? 'le même téléphone'
-      : x.emails.some((e) => mails.includes(cleEmail(e))) ? 'le même e-mail' : null;
+      : x.telephones.some((t) => tels.includes(cleTelephone(t))) ? 'le même téléphone' : null;
     if (pourquoi !== null) return `${qui} est déjà dans l’annuaire de ${syndic} (${pourquoi}) : rattachez-le depuis la recherche. Rien n’a été créé.`;
   }
   return null;
@@ -190,11 +195,20 @@ export async function creerEtRattacherContactSyndic(immeuble: string, brut: unkn
     if (cs === null) return { etat: 'refus' as const, motif: 'Cette copropriété n’a pas de syndic : rattachez d’abord un syndic.' };
     // l'annuaire du syndic, verrouillé le temps du geste (deux créations simultanées du même contact : la seconde voit la première)
     await q('SELECT id FROM gestion_syndic WHERE id = $1 FOR UPDATE', [cs.syndicId]);
-    const { rows: existants } = await q<ContactExistant>(
-      `SELECT ct.prenom, ct.nom, ct.titre,
-              coalesce(array(SELECT k.valeur FROM gestion_syndic_coordonnee k WHERE k.contact_id = ct.id AND k.retire_le IS NULL AND k.sorte = 'telephone'), '{}') AS telephones,
-              coalesce(array(SELECT k.valeur FROM gestion_syndic_coordonnee k WHERE k.contact_id = ct.id AND k.retire_le IS NULL AND k.sorte = 'email'), '{}') AS emails
+    const { rows: existants } = await q<ContactExistant & { id: string; civilite: string | null; copros: string[] | null }>(
+      `SELECT ct.id::text, ct.civilite, ct.prenom, ct.nom, ct.titre,
+              coalesce(array(SELECT k.valeur FROM gestion_syndic_coordonnee k WHERE k.contact_id = ct.id AND k.retire_le IS NULL AND k.sorte = 'telephone' ORDER BY k.rang, k.id), '{}') AS telephones,
+              coalesce(array(SELECT k.valeur FROM gestion_syndic_coordonnee k WHERE k.contact_id = ct.id AND k.retire_le IS NULL AND k.sorte = 'email' ORDER BY k.rang, k.id), '{}') AS emails,
+              coalesce(array(SELECT c.libelle FROM gestion_syndic_contact_copropriete a JOIN gestion_copropriete c ON c.id = a.copropriete_id
+                              WHERE a.contact_id = ct.id AND a.retire_le IS NULL ORDER BY c.libelle), '{}') AS copros
          FROM gestion_syndic_contact ct WHERE ct.syndic_id = $1 AND ct.retire_le IS NULL AND ct.parti_le IS NULL`, [cs.syndicId]);
+    // 🔴🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact actif de CE syndic : sans « Créer quand même », RIEN n'est écrit et
+    // l'écran ouvre la fenêtre (aussi quand deux personnes créent en même temps : l'annuaire est verrouillé ci-dessus)
+    const doublons = doublonsEmail(c, existants.map((x): ContactPourDoublon => ({ id: Number(x.id), civilite: x.civilite, prenom: x.prenom, nom: x.nom, titre: x.titre,
+      coordonnees: [...(x.telephones ?? []).map((v) => ({ sorte: 'telephone' as const, valeur: v })), ...(x.emails ?? []).map((v) => ({ sorte: 'email' as const, valeur: v }))],
+      coproprietes: x.copros ?? [] })));
+    const nonConfirmes = doublonsEmail(c, doublons.map((d) => d.existant), [], c.doublonsEmailAcceptes ?? []);
+    if (nonConfirmes.length > 0) return { etat: 'doublon_email' as const, syndic: cs.syndicNom, doublons: nonConfirmes, motif: motifRefusDoublon(nonConfirmes, cs.syndicNom) };
     const doublon = doublonDansLAnnuaire(c, existants, cs.syndicNom);
     if (doublon !== null) return { etat: 'refus' as const, motif: doublon };
     for (const k of c.coordonnees.filter((x) => x.sorte === 'email')) {
@@ -210,7 +224,9 @@ export async function creerEtRattacherContactSyndic(immeuble: string, brut: unkn
     await ecrireCoordonneesContact(q, id, c.coordonnees);
     await q(`INSERT INTO gestion_syndic_contact_copropriete (contact_id, copropriete_id, affecte_par, affecte_par_libelle) VALUES ($1, $2, $3, $4)`,
       [id, cs.coproId, auteur.id, auteur.libelle]);
-    await journaliserContactsSyndic(q, { coproId: cs.coproId, syndicId: cs.syndicId, nature: 'cree', contactIds: [id], ecran: ECRAN }, auteur);
+    // 🔴 (point 1) la création confirmée malgré le doublon : la mention au journal
+    await journaliserContactsSyndic(q, { coproId: cs.coproId, syndicId: cs.syndicId, nature: 'cree', contactIds: [id], ecran: ECRAN,
+      motif: doublons.length > 0 ? motifDoublonAccepte(doublons) : null }, auteur);
     return { etat: 'ok' as const, gestionnaires: await gestionnairesDe(q, cs.syndicId, cs.coproId) };
   });
 }

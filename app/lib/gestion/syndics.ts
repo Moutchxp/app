@@ -80,6 +80,8 @@ export interface ContactSaisi {
    */
   tousImmeubles: boolean;
   immeubles: string[];
+  /** 🔴 (Arno, 29/11/2026, 12h04, point 1) les e-mails en doublon dans l'annuaire du syndic CONFIRMÉS (« Créer quand même ») : le serveur les exige */
+  doublonsEmailAcceptes?: string[];
 }
 /** Un immeuble rattaché : son libellé (l'« Immeuble » de l'export, ou une adresse de la BAN), et sa commune. */
 export interface ImmeubleSaisi {
@@ -395,6 +397,11 @@ export function lireContactSaisi(cb: unknown): { ok: true; contact: ContactSaisi
       ? [...new Set(c.immeubles.map((x) => cleImmeuble(typeof x === 'string' ? x : '')).filter((x) => x !== ''))].slice(0, 300)
       : [],
   };
+  // 🔴 (12h04, point 1) les e-mails en doublon confirmés
+  if (Array.isArray(c.doublonsEmailAcceptes)) {
+    const acceptes = c.doublonsEmailAcceptes.filter((x): x is string => typeof x === 'string').map((x) => texte(x)).filter((x) => x !== '').slice(0, 50);
+    if (acceptes.length > 0) contact.doublonsEmailAcceptes = acceptes;
+  }
   if (!contactNomme(contact) && coordonnees.length === 0) return null; // un contact ajouté puis laissé vide : ignoré
   if (!contactNomme(contact)) return { ok: false, motif: 'Chaque contact doit avoir au moins un nom ou un titre.' };
   return { ok: true, contact };
@@ -685,6 +692,8 @@ export interface ContactForm {
   note?: string;
   /** LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — « Valider quand même » malgré un e-mail / téléphone déjà utilisé. */
   doublonsConfirmes?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 12h04, point 1) « Créer quand même ce nouveau contact » : les e-mails en doublon dans l'annuaire du syndic acceptés */
+  doublonsEmailAcceptes?: string[];
 }
 export interface SyndicForm {
   nom: string; adresse: string; codePostal: string; ville: string;
@@ -819,6 +828,7 @@ export function contactVersSaisie(c: ContactForm): ContactSaisi {
       valeur: k.sorte === 'telephone' ? chiffresTelephone(k.valeur) : k.valeur,
     })),
     ...(c.reintegre === true ? { reintegre: true } : {}),
+    ...(c.doublonsEmailAcceptes !== undefined && c.doublonsEmailAcceptes.length > 0 ? { doublonsEmailAcceptes: [...c.doublonsEmailAcceptes] } : {}),
   };
 }
 

@@ -905,12 +905,46 @@ describe('le dépôt — deux portes d\'écriture, rien n\'est effacé', () => {
     ], contactsImmeuble: { immeuble: '12 rue X', contacts: [{ categorie: 'gardien', nom: 'Garde', coordonnees: [{ sorte: 'email', valeur: 'lea@x.fr' }] }] } });
     if (!v.ok) throw new Error(v.motif);
     const r = await enregistrerSyndic(11, v.syndic, auteur);
-    expect(!r.ok && r.avertissement).toEqual(['L’adresse e-mail LEA@x.fr est déjà utilisée par :', 'Léa DURAND · Cab / Paris', 'GARDE · Gardien · 12 rue X']);
+    // 🔴 (Arno, 29/11/2026, 12h04, point 1) le doublon DANS CE SYNDIC ouvre d'abord la fenêtre « déjà utilisée » (Léa, inchangée, n'est pas redemandée)
+    expect(!r.ok && r.doublonsEmail?.map((x) => [x.rang, x.doublons.map((d) => [d.email, d.existant.prenom])])).toEqual([[1, [['LEA@x.fr', 'Léa']]]]);
+    // « Créer quand même » : l'e-mail confirmé pour le nouveau contact ; l'avertissement ne dit plus que le carnet de l'immeuble
+    const v2 = validerSyndic({ ...ADR, nom: 'Cab', ville: 'Paris', contacts: [
+      { id: 30, prenom: 'Léa', nom: 'DURAND', coordonnees: [{ id: 3, sorte: 'email', valeur: 'lea@x.fr' }] },
+      { nom: 'Neuf', coordonnees: [{ sorte: 'email', valeur: 'LEA@x.fr' }], doublonsEmailAcceptes: ['LEA@x.fr'] },
+    ], contactsImmeuble: { immeuble: '12 rue X', contacts: [{ categorie: 'gardien', nom: 'Garde', coordonnees: [{ sorte: 'email', valeur: 'lea@x.fr' }] }] } });
+    if (!v2.ok) throw new Error(v2.motif);
+    const r2 = await enregistrerSyndic(11, v2.syndic, auteur);
+    expect(!r2.ok && r2.avertissement).toEqual(['L’adresse e-mail LEA@x.fr est déjà utilisée par GARDE · Gardien · 12 rue X.']);
     // Rien de nouveau : Léa seule, inchangée ⇒ rien à confirmer.
     appels.length = 0;
     const w = validerSyndic({ ...ADR, nom: 'Cab', ville: 'Paris', contacts: [{ id: 30, prenom: 'Léa', nom: 'DURAND', coordonnees: [{ id: 3, sorte: 'email', valeur: 'lea@x.fr' }] }] });
     if (!w.ok) throw new Error(w.motif);
     expect((await enregistrerSyndic(11, w.syndic, auteur)).ok).toBe(true);
+  });
+
+  it('🔴 (Arno, 29/11/2026, 12h04, point 1) « Créer quand même » dans la fenêtre syndic : enregistré, et le journal du syndic dit le doublon accepté', async () => {
+    const { enregistrerSyndic } = await import('./syndicRepo');
+    reponses = [CONNUES, (sql) => (sql.includes('FROM gestion_syndic WHERE id = $1 AND supprime_le IS NULL FOR UPDATE') ? { rows: [{ id: '11' }] } : undefined)];
+    const v = validerSyndic({ ...ADR, nom: 'Cab', ville: 'Paris', contacts: [
+      { id: 30, prenom: 'Léa', nom: 'DURAND', coordonnees: [{ id: 3, sorte: 'email', valeur: 'lea@x.fr' }] },
+      { prenom: 'Jean', nom: 'Neuf', coordonnees: [{ sorte: 'email', valeur: ' Lea@X.fr' }], doublonsEmailAcceptes: ['lea@x.fr'] },
+    ] });
+    if (!v.ok) throw new Error(v.motif);
+    appels.length = 0;
+    const r = await enregistrerSyndic(11, { ...v.syndic, confirmeDoublons: true }, auteur);
+    expect(r.ok).toBe(true);
+    const j = appels.find((a) => a.sql.includes('syndic_contact_doublon_email_accepte'));
+    expect(j?.params[0]).toBe(11);
+    expect(String(j?.params[2])).toBe('Contact Jean NEUF enregistré dans l’annuaire du syndic Cab — doublon d’e-mail accepté : Lea@X.fr (déjà porté par Léa DURAND) (depuis la fiche syndic)');
+    // sans la confirmation : refusé avant toute écriture
+    const w = validerSyndic({ ...ADR, nom: 'Cab', ville: 'Paris', contacts: [
+      { id: 30, prenom: 'Léa', nom: 'DURAND', coordonnees: [{ id: 3, sorte: 'email', valeur: 'lea@x.fr' }] },
+      { prenom: 'Jean', nom: 'Neuf', coordonnees: [{ sorte: 'email', valeur: 'lea@x.fr' }] }] });
+    if (!w.ok) throw new Error(w.motif);
+    appels.length = 0;
+    const r2 = await enregistrerSyndic(11, { ...w.syndic, confirmeDoublons: true }, auteur);
+    expect(!r2.ok && r2.motif).toBe('Cette adresse e-mail est déjà utilisée par un contact de Cab : lea@x.fr. Rien n’a été enregistré : confirmez « Créer quand même », ou utilisez le contact existant.');
+    expect(appels.some((a) => /^\s*(INSERT|UPDATE)/.test(a.sql))).toBe(false);
   });
 
   it('ANTI-DOUBLON : doublonsAilleurs — e-mail (bloquant) et nom (avertissement), normalisés', async () => {

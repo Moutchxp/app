@@ -19,7 +19,7 @@ let annulees = 0;
 const q = async (sql: string, params: unknown[] = []) => {
   const s = norme(sql);
   if (echec !== null && s.startsWith(echec)) throw new Error('échec simulé');
-  if (s.startsWith('SELECT ct.prenom, ct.nom, ct.titre')) return { rows: annuaire, rowCount: annuaire.length };
+  if (s.includes('AS telephones') && s.includes('FROM gestion_syndic_contact ct WHERE ct.syndic_id')) return { rows: annuaire, rowCount: annuaire.length };
   if (s.startsWith('SELECT s.nom AS syndic FROM gestion_syndic_coordonnee')) return { rows: ailleurs, rowCount: ailleurs.length };
   if (s.startsWith('INSERT INTO gestion_syndic_contact (')) { ecrits.push({ sql: s, params }); return { rows: [{ id: '90' }], rowCount: 1 }; }
   if (s.includes('FROM gestion_copropriete c JOIN gestion_copropriete_syndic cs')) return { rows: syndic === null ? [] : [syndic], rowCount: syndic === null ? 0 : 1 };
@@ -106,11 +106,12 @@ describe('créer un contact depuis la fiche copropriété', () => {
     expect(lireNouveauContact({ ...NOUVEAU, civilite: 'Dr' }).ok).toBe(false);
   });
 
-  it('DOUBLON dans l’annuaire du syndic : même nom, même téléphone ou même e-mail — refusé, en nommant le contact existant', () => {
+  it('DOUBLON dans l’annuaire du syndic : même nom ou même téléphone — refusé, en nommant le contact existant ; le même E-MAIL ne refuse plus (fenêtre, 29/11/2026)', () => {
     const c = (o: Partial<typeof NOUVEAU>) => (lireNouveauContact({ ...NOUVEAU, ...o }) as { ok: true; c: Parameters<typeof doublonDansLAnnuaire>[0] }).c;
     expect(doublonDansLAnnuaire(c({ prenom: 'claire', nom: '_test gestionnaire' }), [EXISTANT], 'SYNDIC')).toContain('(le même nom)');
     expect(doublonDansLAnnuaire(c({ telephone: '+33 6 99 99 10 01' }), [EXISTANT], 'SYNDIC')).toBe('Claire _TEST GESTIONNAIRE est déjà dans l’annuaire de SYNDIC (le même téléphone) : rattachez-le depuis la recherche. Rien n’a été créé.');
-    expect(doublonDansLAnnuaire(c({ email: 'CLAIRE@fictif.test' }), [EXISTANT], 'SYNDIC')).toContain('(le même e-mail)');
+    // 🔴 (Arno, 29/11/2026, 12h04, point 1) CE QU'IL Y AVAIT : « (le même e-mail) », refusé sans choix. Désormais la fenêtre « déjà utilisée » (ci-dessous).
+    expect(doublonDansLAnnuaire(c({ email: 'CLAIRE@fictif.test' }), [EXISTANT], 'SYNDIC')).toBeNull();
     expect(doublonDansLAnnuaire(c({}), [EXISTANT], 'SYNDIC')).toBeNull();
   });
 
@@ -132,7 +133,7 @@ describe('créer un contact depuis la fiche copropriété', () => {
     await expect(creerEtRattacherContactSyndic('12 rue _test', NOUVEAU, AUTEUR)).rejects.toThrow('échec simulé');
     expect(annulees).toBe(1);
     echec = null; ecrits = [];
-    annuaire = [{ prenom: 'Zoé', nom: '_TEST NOUVELLE', titre: null, telephones: [], emails: [] }];
+    annuaire = [{ id: '81', civilite: null, prenom: 'Zoé', nom: '_TEST NOUVELLE', titre: null, telephones: [], emails: [], copros: [] }];
     const r = await creerEtRattacherContactSyndic('12 rue _test', NOUVEAU, AUTEUR);
     expect(r).toMatchObject({ etat: 'refus' });
     expect(ecrits).toEqual([]);
@@ -163,9 +164,50 @@ describe('créer un contact depuis la fiche copropriété', () => {
     expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_contact_copropriete')).map((e) => e.params.slice(0, 2))).toEqual([[90, 30]]);
     expect(journal.mock.calls[0][1]).toMatchObject({ nature: 'cree', contactIds: [90] });
     ecrits = [];
-    annuaire = [{ prenom: 'Autre', nom: 'PERSONNE', titre: null, telephones: [], emails: ['SERVICE@fictif.test'] }];
-    expect(await creerEtRattacherContactSyndic('12 rue _test', COMPLET, AUTEUR)).toMatchObject({ etat: 'refus', motif: expect.stringContaining('(le même e-mail)') });
+    annuaire = [{ id: '70', civilite: 'M.', prenom: 'Autre', nom: 'PERSONNE', titre: 'Comptable', telephones: ['0140000099'], emails: ['SERVICE@fictif.test'], copros: ['12 rue _TEST'] }];
+    expect(await creerEtRattacherContactSyndic('12 rue _test', COMPLET, AUTEUR)).toMatchObject({ etat: 'doublon_email', doublons: [{ email: 'service@fictif.test' }] });
     expect(ecrits).toEqual([]);
+  });
+
+  // 🔴🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact ACTIF du MÊME syndic
+  const EXISTANT_CLAIRE = { id: '81', civilite: 'Mme', prenom: 'Claire', nom: '_TEST GESTIONNAIRE', titre: 'Gestionnaire', telephones: ['0699991001', '0140001001'],
+    emails: ['claire@fictif.test', 'compta@fictif.test'], copros: ['12 rue _TEST', '14 rue _TEST'] };
+  it('🔴 (12h04, point 1) même e-mail, MÊME CASSE ou casse et espaces différents : rien n’est écrit, le serveur rend la fenêtre (le contact existant entier, ses copropriétés)', async () => {
+    annuaire = [EXISTANT_CLAIRE];
+    for (const email of ['claire@fictif.test', '  CLAIRE@Fictif.TEST ']) {
+      ecrits = []; journal.mockClear();
+      const r = await creerEtRattacherContactSyndic('12 rue _test', { ...NOUVEAU, email }, AUTEUR);
+      expect(r).toMatchObject({ etat: 'doublon_email', syndic: '_TEST SYNDIC CONTACTS' });
+      const d = (r as unknown as { doublons: Array<{ email: string; existant: Record<string, unknown> }> }).doublons;
+      expect(d).toHaveLength(1);
+      expect(d[0].email).toBe(email.trim());
+      expect(d[0].existant).toEqual({ id: 81, civilite: 'Mme', prenom: 'Claire', nom: '_TEST GESTIONNAIRE', titre: 'Gestionnaire', coproprietes: ['12 rue _TEST', '14 rue _TEST'],
+        coordonnees: [{ sorte: 'telephone', valeur: '0699991001' }, { sorte: 'telephone', valeur: '0140001001' }, { sorte: 'email', valeur: 'claire@fictif.test' }, { sorte: 'email', valeur: 'compta@fictif.test' }] });
+      expect((r as { motif: string }).motif).toContain('Cette adresse e-mail est déjà utilisée par un contact de _TEST SYNDIC CONTACTS');
+      expect(ecrits).toEqual([]);
+      expect(journal).not.toHaveBeenCalled();
+    }
+  });
+  it('🔴 (12h04, point 1) « Créer quand même » : l’e-mail confirmé → créé, rattaché, et le journal dit le doublon accepté', async () => {
+    annuaire = [EXISTANT_CLAIRE];
+    const r = await creerEtRattacherContactSyndic('12 rue _test', { ...NOUVEAU, email: 'CLAIRE@fictif.test', doublonsEmailAcceptes: ['claire@fictif.test'] }, AUTEUR);
+    expect(r.etat).toBe('ok');
+    expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_contact (')).length).toBe(1);
+    expect(journal.mock.calls[0][1]).toMatchObject({ nature: 'cree', motif: 'doublon d’e-mail accepté : CLAIRE@fictif.test (déjà porté par Mme Claire _TEST GESTIONNAIRE)' });
+  });
+  it('🔴 (12h04, point 1) un AUTRE e-mail du même contact non confirmé : la fenêtre revient pour lui seul', async () => {
+    annuaire = [EXISTANT_CLAIRE];
+    const r = await creerEtRattacherContactSyndic('12 rue _test', { ...COMPLET, coordonnees: [{ sorte: 'email', libelle: '', valeur: 'claire@fictif.test' }, { sorte: 'email', libelle: '', valeur: 'compta@fictif.test' }],
+      doublonsEmailAcceptes: ['claire@fictif.test'] }, AUTEUR);
+    expect((r as { doublons: Array<{ email: string }> }).doublons.map((d) => d.email)).toEqual(['compta@fictif.test']);
+    expect(ecrits).toEqual([]);
+  });
+  it('🔴 (12h04, point 1) un contact d’un AUTRE syndic, ou un contact parti / retiré : pas de fenêtre (l’annuaire lu = les contacts ACTIFS de CE syndic)', async () => {
+    annuaire = [];
+    expect((await creerEtRattacherContactSyndic('12 rue _test', NOUVEAU, AUTEUR)).etat).toBe('ok');
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(`${process.cwd()}/app/lib/gestion/contactsSyndicCoproRepo.ts`, 'utf8').replace(/\s+/g, ' ');
+    expect(src).toContain('FROM gestion_syndic_contact ct WHERE ct.syndic_id = $1 AND ct.retire_le IS NULL AND ct.parti_le IS NULL`, [cs.syndicId]);');
   });
   it('🔴 (point 5) UNE SEULE FONCTION D’ÉCRITURE : la fenêtre syndic et la fiche copropriété appellent insererContactSyndic + ecrireCoordonneesContact', async () => {
     const { readFileSync } = await import('node:fs');
