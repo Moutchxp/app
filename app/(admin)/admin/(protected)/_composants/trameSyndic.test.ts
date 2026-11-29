@@ -10,7 +10,7 @@ const lire = (f: string) => readFileSync(`${process.cwd()}/${f}`, 'utf8');
 describe('la trame rose du syndic', () => {
   it('une seule règle, dans globals.css, sur les jetons du syndic (valeurs claires ET sombres)', () => {
     const css = lire('app/globals.css');
-    expect(css).toContain('.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fsy.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord);color:var(--color-svv-ink)}');
+    expect(css).toContain('.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fcp-ajout.trame-syndic,.fsy.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord);color:var(--color-svv-ink)}');
     expect(css.match(/--color-svv-syndic-fond:/g)?.length).toBeGreaterThanOrEqual(3); // clair, sombre (choisi), sombre (système)
     // aucun écran ne recopie la trame
     for (const f of ['location/commun.tsx', 'location/BlocSyndicBien.tsx', 'gestion/FicheSyndic.tsx', 'gestion/FicheCopropriete.tsx', 'location/EcransLocation.tsx']) {
@@ -22,6 +22,8 @@ describe('la trame rose du syndic', () => {
     expect(lire(P + 'location/BlocSyndicBien.tsx')).toContain('className="loc-syndic-choisi trame-syndic"');
     expect(lire(P + 'location/EcransLocation.tsx').match(/className="loc-bloc trame-syndic"/g)).toHaveLength(3);
     expect(lire(P + 'gestion/FicheCopropriete.tsx')).toContain('<section className="fcp-bloc trame-syndic" data-fcp-syndic>');
+    // 🔴 (16h16, point 2) la recherche et la création dans l'annuaire du syndic (bloc « Annuaire des contacts de cette copropriété »)
+    expect(lire(P + 'gestion/ContactsSyndicCopropriete.tsx')).toContain('<div className="fcp-ajout trame-syndic" data-csc-recherche>');
   });
   it('« Retirer le syndic » sur la ligne du nom, à droite ; à 390 px, dessous en pleine largeur', () => {
     const css = lire(P + 'location/commun.tsx');

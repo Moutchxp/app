@@ -662,7 +662,7 @@ body {
    sur TOUT ce qui saisit ou affiche des données de la base des syndics (fiche syndic de la Location, fenêtre du syndic — consultation, modification,
    coordonnées, contacts, choix et création —, bloc « Syndic » de la fiche copropriété, formulaires de contact syndic, encadré syndic du bien). Les jetons
    ont leur valeur claire et sombre (plus haut) : lisible dans les deux thèmes. Sélecteurs composés : la trame l'emporte sur le fond propre du conteneur. */
-.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fsy.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord);color:var(--color-svv-ink)}
+.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fcp-ajout.trame-syndic,.fsy.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord);color:var(--color-svv-ink)}
 /* dans la fenêtre du syndic, les cadres et le pied laissent voir la trame (bordures roses) */
 .fsy.trame-syndic .fsy-cadre,.fsy.trame-syndic .fsy-pied{background:transparent;border-color:var(--color-svv-syndic-bord)}
 .fsy.trame-syndic .fsy-tete{border-bottom-color:var(--color-svv-syndic-bord)}

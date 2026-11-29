@@ -273,7 +273,7 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
       <button type="button" className={`svv-btn svv-btn-outline gst-btn fcp-mini fcp-bouton-plein${gestionnaires.length === 0 ? ' csc-ouvrir--alerte' : ''}`}
         onClick={() => { setOuvert((o) => !o); setMotif(null); }} aria-expanded={ouvert} data-csc-ouvrir {...(gestionnaires.length === 0 ? { 'data-csc-ouvrir-alerte': '' } : {})}>+ Créer/Rattacher un contact syndic</button>
       {ouvert && (
-        <div className="fcp-ajout" data-csc-recherche>
+        <div className="fcp-ajout trame-syndic" data-csc-recherche>{/* 🔴 (Arno, 29/11/2026, 16h16, point 2) la recherche dans l’annuaire du syndic : la trame rose */}
           <label className="fcp-champ"><span>Rechercher dans l’annuaire de {syndicNom}</span>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="nom, prénom, fonction, téléphone, e-mail" data-csc-q autoFocus /></label>
           {lu === null ? <p className="loc-muet fcp-sans-marge" role="status">Recherche…</p>
