@@ -40,6 +40,16 @@ describe('la pastille du numéro de bloc', () => {
       expect(src, nom).toContain('<PastilleBloc n={');
       expect(src, nom).not.toContain('.pastille-bloc{flex'); // la règle de la pastille n'est recopiée nulle part (un ajustement d'écart local reste permis)
     }
+    // 🔴 (décision d'Arno, 29/11/2026, (a)) les ronds gris « loc-num » deviennent CETTE pastille : Fiche locataire, Dossier de location, Caractéristiques du
+    // bien (Modifier le bien), pages « Nouveau bien », « Nouveau locataire », « Nouveau propriétaire », et leurs blocs partagés — une seule apparence
+    for (const f of ['location/ModaleFicheLocataire.tsx', 'location/ModaleDossierLocation.tsx', 'location/CreationBien.tsx', 'location/CreationLocataire.tsx',
+      'location/CreationProprietaires.tsx', 'location/SuiviCommercialLocataire.tsx', 'location/ConditionsSuiviFicheLocataire.tsx', 'location/BlocOrigineLocation.tsx',
+      'location/QuestionEnGestion.tsx', 'location/StatutModification.tsx']) {
+      const src = lire(f);
+      expect(src, f).toContain('<PastilleBloc n={');
+      expect(src, f).not.toContain('className="loc-num"');
+    }
+    expect(lire('location/commun.tsx')).not.toMatch(/\.loc-num\{/);
     // la page du compte rendu (hors fenêtre) reste sans numéro ; une liste intégrée dans une autre fenêtre aussi
     expect(lire('location/PrevisiteAccueil.tsx')).toContain('<BlocPresence numero={page ? undefined : 1}');
     expect(lire('gestion/RattacherEnEcrivant.tsx')).toContain('numeroDepart={integre ? undefined : 1}');

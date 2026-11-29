@@ -268,7 +268,7 @@ describe('🔴 Ajouter un nouveau bien', () => {
     expect(container.querySelector('[data-ligne-dpe-pno], [data-entretien-bloc]')).toBeNull();
     // « N° de porte » devient « N° de place » dans la situation d'un parking nu.
     expect([...container.querySelectorAll('[data-ligne-situation] .loc-champ')].map((l) => l.firstChild?.textContent)).toContain('N° de place');
-    expect([...container.querySelectorAll('.loc-num')].map((x) => x.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect([...container.querySelectorAll('.pastille-bloc') /* (29/11/2026, décision (a)) */].map((x) => x.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
   });
 
   it('obligatoires PAR FAMILLE : type de local, type de parking', async () => {

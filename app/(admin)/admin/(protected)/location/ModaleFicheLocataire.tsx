@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CSS_CARTES, type ChampsSaisis } from '../gestion/CartesPersonnes';
@@ -221,14 +222,14 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
                 </div>
               )}
               <section className="loc-section" aria-labelledby="mfl-1" data-bloc-cartes-locataire>
-                <h3 id="mfl-1"><span className="loc-num">1</span>Le ou les locataires</h3>
+                <h3 id="mfl-1"><PastilleBloc n={1} />Le ou les locataires</h3>
                 <p className="loc-section-phrase">Les cartes du bail : « Modifier » une carte, « + Ajouter… » un colocataire ou un contact du locataire, puis
                   « Enregistrer les modifications ». Rien n’est fusionné, rien n’est supprimé.</p>
                 <SaisieCartes key={n} cote="locataire" onChange={surCartes} initiales={initiales} confirmerRetrait />
               </section>
               {/* 🔴 Arno (27/10/2026) — le bloc 2 de « Nouveau locataire », celui du Dossier de location de la ligne (le même contenu). */}
               <section className="loc-section" aria-labelledby="mfl-2" data-bloc-bien-locataire>
-                <h3 id="mfl-2"><span className="loc-num">2</span>Le bien loué</h3>
+                <h3 id="mfl-2"><PastilleBloc n={2} />Le bien loué</h3>
                 {bloc3.etat.sorte === 'non_rattache' ? (
                   <p className="loc-alerte loc-alerte--orange" role="status" data-bloc2-non-rattache>Dossier non rattaché — à rattacher d’abord.</p>
                 ) : bloc3.etat.sorte === 'erreur' ? (
@@ -241,7 +242,7 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
               </section>
               {/* 🔴 Arno (25/10/2026) — le bloc 3 de « Nouveau locataire », celui du Dossier de location de la ligne. */}
               <section className="loc-section" aria-labelledby="mfl-3" data-bloc-conditions-locataire>
-                <h3 id="mfl-3"><span className="loc-num">3</span>{TITRE_BLOC[3]}</h3>
+                <h3 id="mfl-3"><PastilleBloc n={3} />{TITRE_BLOC[3]}</h3>
                 {bloc3.etat.sorte === 'non_rattache' ? (
                   <p className="loc-alerte loc-alerte--orange" role="status" data-bloc3-non-rattache>Dossier non rattaché — à rattacher d’abord.</p>
                 ) : bloc3.etat.sorte === 'erreur' ? (
@@ -262,7 +263,7 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
               </section>
               {/* 🔴 Arno (26/10/2026) — le bloc 4 de « Nouveau locataire », sur la ligne de suivi du bail (pré-rempli si validé, vide sinon). */}
               <section className="loc-section" aria-labelledby="mfl-4" data-bloc-suivi-locataire data-suivi-commercial>
-                <h3 id="mfl-4"><span className="loc-num">4</span>{TITRE_BLOC[4]}</h3>
+                <h3 id="mfl-4"><PastilleBloc n={4} />{TITRE_BLOC[4]}</h3>
                 <ContenuSuiviLocataire s={bloc4} ecran={ECRAN_FICHE_LOCATAIRE}
                   loyer={bloc3.etat.sorte === 'ok' ? bloc3.etat.conditions?.loyer : undefined}
                   onTtcLocataire={(t) => {

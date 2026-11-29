@@ -85,7 +85,7 @@ describe('🔴 « Bien en gestion ? » — le bloc de l’écran « Nouveau bien
     const sansMandat = (s: Element): Element => { const c = s.cloneNode(true) as Element; c.querySelector('.lmd-bloc')?.remove(); return c; };
     const rendu = (s0: Element) => sansMandat(s0).outerHTML.replace(/ (id|aria-labelledby|aria-label|data-question-gestion)="[^"]*"/g, '')
       .replace(/<small class="loc-legende-bouton" data-legende-non="[^"]*">[^<]*<\/small>/, '') // 🔴 (Arno, 18/11/2026) la légende du « Non » de la page propriétaire seule
-      .replace(/Souhaitez-vous créer un bien immédiatement \?|Statut du bien/g, 'TITRE').replace(/<span class="loc-num">\d<\/span>/, '')
+      .replace(/Souhaitez-vous créer un bien immédiatement \?|Statut du bien/g, 'TITRE').replace(/<span class="pastille-bloc" data-numero-bloc="\d+">\d+<\/span>/, '') /* (29/11/2026, décision (a)) la pastille partagée, plus le rond gris */
       .replace(/ <span class="loc-oblig">\*<\/span>/, '')
       // Arno (21/10/2026, 403) : seuls les MOTS des boutons diffèrent (« En gestion » / « Location seule ») — même composant.
       .replace('>En gestion<', '>Oui<').replace('>Location seule<', '>Non<');

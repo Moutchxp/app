@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { CSS_SUIVI_COMMERCIAL } from './SuiviCommercial';
 import { OrigineActivite } from './OrigineActivite';
 
@@ -18,7 +19,7 @@ export function BlocOrigineLocation({ activiteId, numero, origineLigne, onEnregi
   /** Les cases « Relocation » / « Nouvelle gestion » vivent dans le Dossier de location : l'ouvrir. */
   onAllerAuxCases?: () => void;
 }) {
-  const titre = <h3 id="loc-b9"><span className="loc-num">{numero}</span>Origine du contact</h3>;
+  const titre = <h3 id="loc-b9"><PastilleBloc n={numero} />Origine du contact</h3>;
   if (activiteId === null) {
     return (
       <section className="loc-section" aria-labelledby="loc-b9" data-bloc-origine-location="lecture">

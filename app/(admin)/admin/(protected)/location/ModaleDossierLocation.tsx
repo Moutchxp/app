@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS } from './commun';
@@ -186,7 +187,7 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
         {l === null || suivi === null ? (erreur === null && <p className="gst-info" role="status">Lecture du dossier…</p>) : (
           <div className="loc-page loc-ample mdl-page" key={n}>
             <section className="loc-section" aria-labelledby="mdl-1" data-bloc-dossier="1">
-              <h3 id="mdl-1"><span className="loc-num">1</span>Le ou les locataires</h3>
+              <h3 id="mdl-1"><PastilleBloc n={1} />Le ou les locataires</h3>
               <p className="loc-section-phrase">Les cartes des locataires du bail : « Modifier » une carte, puis « Enregistrer les modifications » en bas.</p>
               <Rangee nb={l.locataires.length} classe="mdl-cartes">
                 {l.locataires.map((c) => {
@@ -230,19 +231,19 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
             </section>
 
             <section className="loc-section" aria-labelledby="mdl-2" data-bloc-dossier="2">
-              <h3 id="mdl-2"><span className="loc-num">2</span>Le bien loué</h3>
+              <h3 id="mdl-2"><PastilleBloc n={2} />Le bien loué</h3>
               {/* 🔴 Arno (27/10/2026) — le contenu du bloc 2, partagé avec la « Fiche locataire » du Suivi du mois (aucune copie). */}
               <ContenuBienLoue l={l} onCaracteristiques={() => setCaracteristiques(true)} repere="dossier" />
             </section>
 
             <section className="loc-section" aria-labelledby="mdl-3" data-bloc-dossier="3">
-              <h3 id="mdl-3"><span className="loc-num">3</span>Conditions d’entrée et sommes dues</h3>
+              <h3 id="mdl-3"><PastilleBloc n={3} />Conditions d’entrée et sommes dues</h3>
               {/* 🔴 Arno (25/10/2026) — le contenu du bloc 3, partagé avec la « Fiche locataire » du Suivi du mois (aucune copie). */}
               <ContenuConditionsBail l={l} conditions={conditions} onConditions={setConditions} entretien={entretien} onEntretien={setEntretien} />
             </section>
 
             <section className="loc-section" aria-labelledby="mdl-4" data-bloc-dossier="4" data-suivi-commercial>
-              <h3 id="mdl-4"><span className="loc-num">4</span>Suivi commercial</h3>
+              <h3 id="mdl-4"><PastilleBloc n={4} />Suivi commercial</h3>
               <BlocSuiviCommercial valeur={suivi} onChange={(v) => setSuivi({ ...v, categoriePrime: v.categoriePrime })} parametres={parametres} lotId={l.lotId}
                 locataireIds={l.locataires.map((x) => x.id)} ttcProprietaire={ttc.proprietaire} ttcLocataire={ttc.locataire}
                 onTtcProprietaire={(t) => setTtc((x) => ({ ...x, proprietaire: t }))}

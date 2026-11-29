@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BlocSuiviCommercial, CSS_SUIVI_COMMERCIAL, ttcDepuisHt, useParametresSuivi, type ParametresSuivi } from './SuiviCommercial';
 import { BlocReplie, CSS_BLOC_REPLIE } from './BlocReplie';
@@ -219,7 +220,7 @@ export function BlocSuiviCommercialLocataire({ locataireId }: { locataireId: num
   return (
     <section className="svv-card loc-page slc-carte" aria-labelledby="slc-titre" data-bloc-suivi-locataire>
       <style>{CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_SUIVI_COMMERCIAL + CSS_BLOC_REPLIE + CSS_SUIVI_LOCATAIRE}</style>
-      <h3 id="slc-titre" className="slc-titre"><span className="loc-num">4</span>Suivi commercial</h3>
+      <h3 id="slc-titre" className="slc-titre"><PastilleBloc n={4} />Suivi commercial</h3>
       <ContenuSuiviLocataire s={s} ecran={ECRAN_FICHE_LOCATAIRE_LOCATION} />
       {avecBloc && (
         <div className="loc-collant slc-collant" data-collant-suivi>

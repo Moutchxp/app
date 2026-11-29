@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { adresseImmeuble } from '../../../../lib/gestion/syndics';
 import { LIBELLE_CHARGES_COPRO_LIGNE } from '../../../../lib/location/conditionsEntree';
 import type { IssueEnvoi } from '../../../../lib/gestion/digicodesEnvoi';
@@ -902,7 +903,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
       )}
 
       {continuite === undefined && modification === undefined && <section className="loc-section" aria-labelledby="loc-b1">
-        <h3 id="loc-b1"><span className="loc-num">{n('proprietaires')}</span>Propriétaire(s) <span className="loc-oblig">*</span></h3>
+        <h3 id="loc-b1"><PastilleBloc n={n('proprietaires')} />Propriétaire(s) <span className="loc-oblig">*</span></h3>
         <label className="loc-recherche" aria-label="Chercher un propriétaire">
           <span aria-hidden="true">🔎</span>
           <input type="search" value={texte} onChange={(e) => setTexte(e.target.value)}
@@ -934,7 +935,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
       </section>}
 
       <section className="loc-section" aria-labelledby="loc-b3" data-bloc-bien>
-        <h3 id="loc-b3"><span className="loc-num">{n('bien')}</span>Le bien <span className="loc-oblig">*</span></h3>
+        <h3 id="loc-b3"><PastilleBloc n={n('bien')} />Le bien <span className="loc-oblig">*</span></h3>
         {importesModif.length > 0 && (
           <p className="loc-aide loc-aide--long" data-importe>Affiché d’après l’import WIPPIMMO tant que ces champs sont vides : {importesModif.join(' · ')}.</p>
         )}
@@ -1010,7 +1011,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
       </section>
 
       <section className="loc-section" aria-labelledby="loc-b2">
-        <h3 id="loc-b2"><span className="loc-num">{n('adresse')}</span>Adresse et situation</h3>
+        <h3 id="loc-b2"><PastilleBloc n={n('adresse')} />Adresse et situation</h3>
         {lu !== undefined && !lu.adresseModifiable ? (
           /* L'adresse d'un bien importé est tenue par WIPPIMMO (l'import la réécrirait) : montrée, jamais modifiable ici. */
           <div className="loc-grille mfb-fige" data-adresse-figee>
@@ -1107,7 +1108,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
       </section>
 
       <section className="loc-section" aria-labelledby="loc-b4">
-        <h3 id="loc-b4"><span className="loc-num">{n('copro')}</span>Copropriété &amp; ID fiscal</h3>
+        <h3 id="loc-b4"><PastilleBloc n={n('copro')} />Copropriété &amp; ID fiscal</h3>
         {/* Arno (21/10/2026) : le N° de lot et l'« ID FISCAL DU BIEN » (migration 401) côte à côte, même largeur, libellés alignés en
             haut ; le syndic dessous ; au téléphone, l'un sous l'autre. L'ID fiscal : le BIEN principal des trois familles (jamais
             une annexe), visible dès l'ouverture ; FACULTATIF ; espaces retirés à l'enregistrement ; avertissement discret, non
@@ -1130,7 +1131,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
 
       {avecAnnexes && (
         <section className="loc-section" aria-labelledby="loc-b5">
-          <h3 id="loc-b5"><span className="loc-num">{n('annexes')}</span>Annexes</h3>
+          <h3 id="loc-b5"><PastilleBloc n={n('annexes')} />Annexes</h3>
           <p className="loc-section-phrase">Rattachées au {nom} pour toujours ; à son adresse par défaut, ou à une autre adresse.</p>
           <ul className="loc-annexes" data-annexes>
             <li className="loc-racine">{famille === null ? 'Le bien' : `${nom.charAt(0).toUpperCase()}${nom.slice(1)}`}{b.adresse.trim() !== '' ? ` · ${b.adresse}` : ''}</li>
@@ -1237,7 +1238,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
 
       {/* Arno (21/10/2026) : le bloc 6 existe aussi pour un parking nu — il n'y porte que « Paiement des charges ». */}
       <section className="loc-section" aria-labelledby="loc-b6">
-          <h3 id="loc-b6"><span className="loc-num">{n('complements')}</span>Caractéristiques complémentaires</h3>
+          <h3 id="loc-b6"><PastilleBloc n={n('complements')} />Caractéristiques complémentaires</h3>
           {avecComplements && <>
           {/* Arno (18/10/2026) : libellés et champs sur la MÊME ligne (alignés en haut) ; la légende de l'AG reste dessous. */}
           <div className="loc-grille loc-grille--debut" data-ligne-epoque>
@@ -1300,7 +1301,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
         </section>
 
       <section className="loc-section" aria-labelledby="loc-b7">
-        <h3 id="loc-b7"><span className="loc-num">{n('commentaires')}</span>Commentaires</h3>
+        <h3 id="loc-b7"><PastilleBloc n={n('commentaires')} />Commentaires</h3>
         <label className="loc-champ">Commentaire libre
           <textarea value={b.commentaire} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, commentaire: val })); }} maxLength={4000} /></label>
       </section>

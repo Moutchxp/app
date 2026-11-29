@@ -344,7 +344,9 @@ export const CSS_LOCATION_CREATION = `
 .loc-ample .cp-form-boutons button[type="submit"]:disabled{background:var(--color-svv-field);border-color:var(--color-svv-line);color:var(--color-svv-muted)}
 .loc-section{border:1px solid var(--color-svv-line);border-radius:26px;padding:28px 30px;background:var(--color-svv-surface);display:flex;flex-direction:column;gap:18px}
 .loc-section > h3{margin:0;font-size:1.35rem;font-weight:800;display:flex;align-items:center;gap:14px;color:var(--color-svv-ink)}
-.loc-num{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:2.4rem;height:2.4rem;border-radius:999px;background:var(--color-svv-field);border:2px solid var(--color-svv-line-strong);font-size:1.1rem;font-weight:800;color:var(--color-svv-ink)}
+/* (29/11/2026, décision (a)) le titre a deja son ecart (14 px) : la pastille partagee n y ajoute pas sa marge */
+.loc-section > h3 > .pastille-bloc{margin-right:0}
+/* (Arno, 29/11/2026, décision (a)) le rond gris « .loc-num » est remplacé partout par la pastille partagée (_composants/PastilleBloc, .pastille-bloc dans globals.css) */
 .loc-section-phrase{margin:-8px 0 0;color:var(--color-svv-muted);font-size:1rem}
 .loc-sous-section{display:flex;flex-direction:column;gap:14px;padding-top:6px}
 .loc-sous-section > h4{margin:0;font-size:1.08rem;font-weight:700;color:var(--color-svv-ink)}

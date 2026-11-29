@@ -153,7 +153,7 @@ describe('🔴 « Caractéristiques du bien loué » — Nouveau locataire', () 
     expect(m.getAttribute('aria-modal')).toBe('true');
     expect(m.querySelector('.loc-titre')?.textContent).toBe('Modifier le bien');
     // sans le bloc 1 : la numérotation d'origine commence à 2
-    expect([...m.querySelectorAll('form.loc-page section.loc-section > h3 .loc-num')].map((x) => x.textContent)[0]).toBe('2');
+    expect([...m.querySelectorAll('form.loc-page section.loc-section > h3 .pastille-bloc')] /* (29/11/2026, décision (a)) la pastille partagée */.map((x) => x.textContent)[0]).toBe('2');
     expect(m.querySelector('[data-bloc-proprietaires], [data-rappel-proprietaires]')).toBeNull();
     expect(surface().value).toBe('61,8');
     expect(q('[data-modale-caracteristiques-bien] [data-valider-modification]')?.textContent).toBe('Enregistrer les modifications');

@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useState } from 'react';
 import { ContenuConditionsBail, CSS_CONDITIONS_BAIL, useConditionsBail } from './BlocConditionsBail';
 import { ContenuSuiviLocataire, CSS_SUIVI_LOCATAIRE, RecapSuivi, useSuiviLocataire } from './SuiviCommercialLocataire';
@@ -118,7 +119,7 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
       {ouvert && (
         <div className="csf-corps" data-conditions-suivi-deplies>
           <section className="loc-section loc-section--bouton-bien" aria-labelledby="csf-3" data-bloc-conditions>
-            <h3 id="csf-3"><span className="loc-num">3</span>Conditions d’entrée</h3>
+            <h3 id="csf-3"><PastilleBloc n={3} />Conditions d’entrée</h3>
             {/* Un bail sans conditions : le formulaire VIDE de « Nouveau locataire », créé à l'enregistrement (journal, aucun mail). */}
             <ContenuConditionsBail l={e3.l} conditions={e3.conditions} onConditions={bloc3.poserConditions}
               entretien={e3.entretien} onEntretien={bloc3.poserEntretien}
@@ -129,7 +130,7 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
               } } : {})} />
           </section>
           <section className="loc-section" aria-labelledby="csf-4" data-bloc-suivi-locataire data-suivi-commercial>
-            <h3 id="csf-4"><span className="loc-num">4</span>{TITRE_BLOC[4]}</h3>
+            <h3 id="csf-4"><PastilleBloc n={4} />{TITRE_BLOC[4]}</h3>
             <ContenuSuiviLocataire s={bloc4} ecran={ECRAN_FICHE_LOCATAIRE_LOCATION}
               loyer={e3.conditions?.loyer}
               onTtcLocataire={(t) => {

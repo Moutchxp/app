@@ -133,7 +133,7 @@ describe('🔴 UN seul « Modifier » mène à la page « Ajouter un nouveau bie
     expect(q('.loc-retour a')?.getAttribute('href')).toBe(RETOUR.href);
     expect(q('[aria-labelledby="loc-b1"]')).toBeNull();
     expect(q('[data-rappel-proprietaires]')).toBeNull();
-    expect([...document.querySelectorAll('form.loc-page section.loc-section > h3 .loc-num')].map((x) => x.textContent)).toEqual(['2', '3', '4', '5', '6', '7', '8']);
+    expect([...document.querySelectorAll('form.loc-page section.loc-section > h3 .pastille-bloc')] /* (29/11/2026, décision (a)) la pastille partagée */.map((x) => x.textContent)).toEqual(['2', '3', '4', '5', '6', '7', '8']);
     expect(q('[data-famille="logement"]')?.getAttribute('aria-pressed')).toBe('true');
     expect((q('[data-bloc-bien] [aria-label="Type de logement"] [aria-pressed="true"]'))?.textContent).toMatch(/Appartement/);
     expect(champ('Surface Carrez/Boutin m²').value).toBe('61,8');

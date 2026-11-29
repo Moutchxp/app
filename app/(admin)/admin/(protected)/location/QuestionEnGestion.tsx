@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useState, type ReactNode } from 'react';
 import { FeteOui } from './FeteOui';
 
@@ -48,7 +49,7 @@ export function QuestionEnGestion({ id, numero, titre, valeur, onChoix, sorte, o
   const [fete, setFete] = useState(0);
   return (
     <section className="loc-section" aria-labelledby={id} data-question-gestion={sorte}>
-      <h3 id={id}><span className="loc-num">{numero}</span>{titre}{obligatoire && <> <span className="loc-oblig">*</span></>}</h3>
+      <h3 id={id}><PastilleBloc n={numero} />{titre}{obligatoire && <> <span className="loc-oblig">*</span></>}</h3>
       <div className="loc-gros-boutons loc-oui-non" role="group" aria-label={titre}>
         {/* Arno (18/10/2026) : la FÊTE du Oui — au passage à Oui seulement, contenue dans le bouton, 3 s, sans son. */}
         <button type="button" className="loc-gros-bouton loc-gros-bouton--centre fete-hote" aria-pressed={valeur === true}

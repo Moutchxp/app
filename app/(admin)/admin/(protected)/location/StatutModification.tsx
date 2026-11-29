@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useId } from 'react';
 import { LIBELLE_DESTINATION, LIBELLE_STATUT, mandatPropose, type StatutBien } from '../../../../lib/gestion/statutBien';
 import { LIBELLE_MANDAT, type Mandat, type SorteMandat } from '../../../../lib/location/mandatBien';
@@ -45,7 +46,7 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
   return (
     <section className="loc-section" aria-labelledby={`${id}-t`} data-bloc-statut-modification>
       <style>{CSS_PASTILLE_STATUT + CSS_STATUT_DU_BIEN}</style>
-      <h3 id={`${id}-t`}><span className="loc-num">{numero}</span>Statut du bien</h3>
+      <h3 id={`${id}-t`}><PastilleBloc n={numero} />Statut du bien</h3>
       <p className="sdb-depuis-vers" style={{ margin: 0 }}>Statut actuel : <PastilleStatut statut={lu.statut} />
         {lu.depuis !== null && <span className="sdb-depuis"> depuis le {lu.depuis.slice(0, 10).split('-').reverse().join('/')}</span>}</p>
       {mandatBien === null && mandat !== null && (

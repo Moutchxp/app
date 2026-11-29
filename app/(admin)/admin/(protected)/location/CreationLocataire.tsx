@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { ListeChoix } from './ListeChoix';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS, EnTeteLocation, EtatLecture, envoyer, journaliserEchecPage, liste, useLecture } from './commun';
@@ -493,7 +494,7 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
       )}
 
       <section className="loc-section" aria-labelledby="loc-l1">
-        <h3 id="loc-l1"><span className="loc-num">1</span>Le ou les locataires</h3>
+        <h3 id="loc-l1"><PastilleBloc n={1} />Le ou les locataires</h3>
         <p className="loc-section-phrase">« + Ajouter… » : un <strong>locataire (client)</strong> ou un <strong>contact du locataire</strong> (conjoint,
           artisan, avocat, voisin…). « Enregistrer » valide la carte ; tout est enregistré en bas de page. Rien n’est jamais fusionné.</p>
         {schema !== null && !avecRattachements && etat.contacts.length > 0 && (
@@ -505,7 +506,7 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
       </section>
 
       <section className="loc-section loc-section--bouton-bien" aria-labelledby="loc-l2" data-bloc-bien-loue>
-        <h3 id="loc-l2"><span className="loc-num">2</span>Bien loué</h3>
+        <h3 id="loc-l2"><PastilleBloc n={2} />Bien loué</h3>
         {/* 🔴 Arno (24/10/2026) — « Caractéristiques du bien loué » LÀ OÙ L'ON CHOISIT LE BIEN, à droite du titre (et toujours au bloc 3). */}
         {boutonCaracteristiques('bien-loue')}
         {bien !== null ? (
@@ -552,7 +553,7 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
       </section>
 
       <section className="loc-section loc-section--bouton-bien" aria-labelledby="loc-l3" data-bloc-conditions>
-        <h3 id="loc-l3"><span className="loc-num">3</span>Conditions d’entrée</h3>
+        <h3 id="loc-l3"><PastilleBloc n={3} />Conditions d’entrée</h3>
         {/* Arno (24/10/2026) — sur la première ligne du bloc, à droite : la fiche du bien en grande modale. Sans bien : inactif, et
             l'info-bulle le dit (`aria-disabled` plutôt que `disabled`, pour que la bulle s'affiche). */}
         {boutonCaracteristiques('conditions')}
@@ -588,7 +589,7 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
       )}
 
       <section className="loc-section" aria-labelledby="loc-l4" data-bloc-suivi>
-        <h3 id="loc-l4"><span className="loc-num">4</span>Suivi commercial</h3>
+        <h3 id="loc-l4"><PastilleBloc n={4} />Suivi commercial</h3>
         <p className="loc-section-phrase">Pour le tableau de bord « Outils de suivi » : les honoraires se saisissent <strong>HT</strong> (le TTC des conditions
           d’entrée suit, à 20 %). La date de signature est obligatoire.</p>
         <BlocSuiviCommercial valeur={suivi}

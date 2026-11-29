@@ -1,5 +1,6 @@
 'use client';
 
+import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { CSS_SUIVI_COMMERCIAL } from './SuiviCommercial';
 import { corpsOrigineProprietaire, manqueOrigineProprietaire, ORIGINE_PROPRIETAIRE_VIDE, useOrigineProprietaire, type SaisieOrigineProprietaire } from './ChoixOrigineProprietaire';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -135,7 +136,7 @@ export function CreationProprietaires() {
         sous="Une carte par personne (couple, copropriétaires, SCI…) : tous seront propriétaires du même futur bien." />
 
       <section className="loc-section" aria-labelledby="loc-p1">
-        <h3 id="loc-p1"><span className="loc-num">1</span>Le ou les propriétaires</h3>
+        <h3 id="loc-p1"><PastilleBloc n={1} />Le ou les propriétaires</h3>
         <p className="loc-section-phrase">« + Ajouter… » : un <strong>propriétaire (client)</strong> ou un <strong>contact du propriétaire</strong> (conjoint,
           artisan, avocat, voisin…). « Enregistrer » valide la carte sur cette page ; tout est enregistré au gros bouton du bas
           (les contacts, avec le bien) — sans bien, par « Enregistrer le propriétaire (sans bien) » ; avec, par le seul « Enregistrer » du bien. Un téléphone ou un e-mail déjà connu est signalé : rien n’est jamais fusionné.</p>
@@ -145,7 +146,7 @@ export function CreationProprietaires() {
       {/* 🔴 Arno (25/10/2026, 425) — L'ORIGINE DU CONTACT, obligatoire pour toute fiche créée ici ; reprise ensuite par ses biens et locations. */}
       {etat.clients.length > 0 && choixOrigine.disponible === true && (
         <section className="loc-section" aria-labelledby="loc-p4" data-origine-proprietaire>
-          <h3 id="loc-p4"><span className="loc-num">2</span>Origine du contact</h3>
+          <h3 id="loc-p4"><PastilleBloc n={2} />Origine du contact</h3>
           <p className="loc-section-phrase">D’où vient ce propriétaire : elle sera <strong>reprise</strong> pour chacun de ses biens et chaque nouvelle location
             (modifiable sur la location). Inconnue pour l’instant : « Origine inconnue — à compléter ».</p>
           <div className="loc-grille loc-suivi-ligne loc-suivi-ligne--deux">{choixOrigine.champs}</div>
