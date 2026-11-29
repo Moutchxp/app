@@ -77,7 +77,7 @@ export async function POST(request: Request): Promise<Response> {
       const immeuble = typeof corps.immeuble === 'string' ? corps.immeuble.slice(0, 300) : '';
       const auteur = await auteurDeLaRequete(request);
       const r = corps.action === 'rattacher-contacts-syndic' ? await rattacherContactsSyndic(immeuble, corps.contactIds, auteur)
-        : corps.action === 'creer-contact-syndic' ? await creerEtRattacherContactSyndic(immeuble, corps.contact, auteur)
+        : corps.action === 'creer-contact-syndic' ? await creerEtRattacherContactSyndic(immeuble, corps.contact, auteur, { rattacher: corps.rattacher !== false }) // (18h20) le formulaire unique : rattacher=false
         : await detacherContactSyndic(immeuble, corps.contactId, auteur);
       return Response.json(r, { headers: ENTETES });
     }

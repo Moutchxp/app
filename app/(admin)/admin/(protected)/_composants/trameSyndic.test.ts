@@ -23,7 +23,9 @@ describe('la trame rose du syndic', () => {
     expect(lire(P + 'location/EcransLocation.tsx').match(/className="loc-bloc trame-syndic"/g)).toHaveLength(3);
     expect(lire(P + 'gestion/FicheCopropriete.tsx')).toContain('<section className="fcp-bloc trame-syndic" data-fcp-syndic>');
     // 🔴 (16h16, point 2) la recherche et la création dans l'annuaire du syndic (bloc « Contact(s) syndic rattaché(s) à cette copropriété »)
-    expect(lire(P + 'gestion/ContactsSyndicCopropriete.tsx')).toContain('<div className="fcp-ajout trame-syndic" data-csc-recherche>');
+    // (18h20) un seul formulaire « Annuaire / créer / rattacher contact syndic », son bouton et lui en trame syndic
+    expect(lire(P + 'gestion/ContactsSyndicCopropriete.tsx')).toContain('<div className="fcp-ajout trame-syndic" data-csc-formulaire>');
+    expect(lire(P + 'gestion/ContactsSyndicCopropriete.tsx')).toContain('fcp-bouton-plein trame-syndic csc-ouvrir');
   });
   it('« Retirer le syndic » sur la ligne du nom, à droite ; à 390 px, dessous en pleine largeur', () => {
     const css = lire(P + 'location/commun.tsx');

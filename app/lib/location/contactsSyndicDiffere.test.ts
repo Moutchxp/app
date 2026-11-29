@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gesteDiffere, gestionnairesChoisis, rechercheDifferee } from './contactsSyndicDiffere';
+import { gesteDiffere, gestionnairesChoisis, idEnAttente, rechercheDifferee } from './contactsSyndicDiffere';
 
 /** 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) les contacts du syndic d'un bien, gardés pour l'enregistrement — les gestes du bloc sur la saisie. */
 const FICHE = { coproprietes: [], contacts: [
@@ -26,6 +26,22 @@ describe('les contacts du syndic, gardés pour l’enregistrement du bien', () =
     expect(r.choix).toEqual({ contactsIds: [7], nouveauxContacts: [] });
     r = gesteDiffere(FICHE, 'S', r.choix, { action: 'detacher-contact-syndic', contactId: 7 });
     expect(r.choix).toEqual(VIDE);
+  });
+  it('🔴 (Arno, 29/11/2026, 18h20) le formulaire unique (`rattacher: false`) : le contact créé ATTEND (dans la liste, non choisi) ; « Valider la sélection » (rattacher son id) le fait passer aux choisis ; non validé, jamais choisi', () => {
+    const saisie = { id: null, titre: 'Assistante', prenom: 'Zoé', nom: '_Test', civilite: 'Mme', tousImmeubles: false, immeubles: [],
+      coordonnees: [{ id: null, sorte: 'email', libelle: '', valeur: 'zoe@test.invalid' }] };
+    let r = gesteDiffere(FICHE, 'S', VIDE, { action: 'creer-contact-syndic', contact: saisie, rattacher: false });
+    expect(r.reponse).toMatchObject({ etat: 'ok', gestionnaires: [], cree: idEnAttente(0) });
+    expect(r.choix.nouveauxContacts).toEqual([]);
+    expect(r.choix.enAttente).toHaveLength(1);
+    // dans la liste de l'annuaire, non choisi
+    expect(rechercheDifferee(FICHE, { id: 41, nom: 'S' }, r.choix, '', true).contacts.map((c) => [c.id, c.nom, c.rattache])).toEqual([[7, '_TEST', false], [8, 'Compta', false], [idEnAttente(0), '_Test', false]]);
+    // « Valider la sélection » : rattacher son identifiant d'écran (et un contact existant)
+    r = gesteDiffere(FICHE, 'S', r.choix, { action: 'rattacher-contacts-syndic', contactIds: [idEnAttente(0), 8] });
+    expect(r.choix.contactsIds).toEqual([8]);
+    expect(r.choix.nouveauxContacts.map((n) => n.nom)).toEqual(['_Test']);
+    expect(r.choix.enAttente).toEqual([]);
+    expect(r.reponse.gestionnaires?.map((g) => g.nom)).toEqual(['Compta', '_Test']);
   });
   it('un e-mail déjà porté par un contact du syndic : « doublon_email » (la fenêtre), rien n’est gardé ; confirmé (« Créer quand même ») : gardé', () => {
     const saisie = { id: null, titre: '', prenom: '', nom: 'Autre', tousImmeubles: false, immeubles: [], coordonnees: [{ id: null, sorte: 'email', libelle: '', valeur: 'CLAIRE@test.invalid' }] };

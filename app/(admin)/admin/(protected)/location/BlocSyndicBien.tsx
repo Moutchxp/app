@@ -37,6 +37,8 @@ export interface SyndicChoisi {
   contactsIds: number[];
   /** Les contacts à AJOUTER à l'annuaire interne du syndic (et désignés pour ce bien). */
   nouveauxContacts: NouveauContactSyndic[];
+  /** 🔴 (Arno, 29/11/2026, 18h20) créés dans le formulaire unique, pas encore validés (« Valider la sélection ») : écran seulement, jamais envoyés */
+  enAttente?: NouveauContactSyndic[];
 }
 
 
@@ -107,13 +109,22 @@ export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = fal
   }, [choisi?.id, adresse.libelle, adressePrete]); // eslint-disable-line react-hooks/exhaustive-deps
   // la copropriété a DÉJÀ ce syndic : les gestes de la fiche copropriété, immédiats ; sinon les choix gardés pour l'enregistrement du bien
   const immediat = choisi !== null && copro !== undefined && copro !== null && copro.syndicId === choisi.id;
+  // 🔴 (Arno, 29/11/2026, 18h20) le choix le plus récent — posé par un geste, puis recalé sur chaque choix redessiné : la liste relue juste après une
+  // création (formulaire unique) le voit aussitôt, sans attendre que la page se redessine
+  const dernierChoix = useRef<SyndicChoisi | null>(choisi);
+  useEffect(() => { dernierChoix.current = choisi; }, [choisi]);
   const accesDiffere: AccesContactsSyndic = {
-    chercher: async (q, tous) => (choisi === null ? { etat: 'sans_syndic' } : rechercheDifferee(fiche, { id: choisi.id, nom: choisi.nom }, choisi, q, tous === true)),
+    chercher: async (q, tous) => {
+      const c = dernierChoix.current;
+      return c === null ? { etat: 'sans_syndic' } : rechercheDifferee(fiche, { id: c.id, nom: c.nom }, c, q, tous === true);
+    },
     poster: async (corps) => {
-      const c = choisi;
+      const c = dernierChoix.current;
       if (c === null) return { etat: 'refus', motif: 'Choisissez d’abord le syndic.' };
       const r = gesteDiffere(fiche, c.nom, c, corps);
-      onChoisi({ ...c, contactsIds: r.choix.contactsIds, nouveauxContacts: r.choix.nouveauxContacts });
+      const suivant = { ...c, contactsIds: r.choix.contactsIds, nouveauxContacts: r.choix.nouveauxContacts, enAttente: r.choix.enAttente }; // (18h20) les créés en attente, gardés
+      dernierChoix.current = suivant;
+      onChoisi(suivant);
       return r.reponse;
     },
   };

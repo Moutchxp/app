@@ -95,7 +95,7 @@ describe('la fiche', () => {
     expect($('[data-fcp-gestionnaires]').textContent).toContain('Claire TEST');
     // 🔴 Arno (20/11/2026) — « (lecture seule) » laisse place à « + Rattacher un contact du syndic » (« + Créer/Rattacher un contact syndic » depuis le 29/11/2026) ; chaque contact a son « − » (détacher)
     expect($('[data-fcp-gestionnaires]').textContent).not.toContain('(lecture seule)');
-    expect($('[data-csc-ouvrir]').textContent).toBe('+ Créer/Rattacher un contact syndic');
+    expect($('[data-csc-ouvrir]').textContent).toBe('Annuaire / créer / rattacher contact syndic'); // (Arno, 29/11/2026, 18h20) le bouton unique
     expect($('[data-csc-detacher="5"]')).not.toBeNull();
     expect($('[data-fcp-contact="gardien"] [data-fcp-statut]').textContent).toBe('Gardien');
     expect($('[data-fcp-usage-interne]').textContent).toContain('jamais communiquées à un autre client');

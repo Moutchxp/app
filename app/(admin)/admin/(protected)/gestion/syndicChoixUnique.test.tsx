@@ -249,7 +249,12 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
   const champDe = (libelle: string) => [...document.querySelectorAll('[data-csc-nouveau] label.fsy-champ')].find((l) => l.querySelector('span')?.textContent === libelle)!
     .querySelector('input, select') as HTMLInputElement;
   const attendre = async () => { await act(async () => { await new Promise((r) => { setTimeout(r, 260); }); }); await calmer(); };
-  it('plus de liste à cases : le bloc de la fiche copropriété ; aucun contact choisi (syndic nouvellement rattaché) → la mention ROUGE et « + Créer/Rattacher » qui pulse', async () => {
+  /** (Arno, 29/11/2026, 18h20) le formulaire unique : cocher, « Valider la sélection », puis « Confirmer » dans la fenêtre */
+  const validerSelection = async () => {
+    await clic($('[data-csc-valider]'));
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Confirmer') as Element);
+  };
+  it('plus de liste à cases : le bloc de la fiche copropriété ; aucun contact choisi (syndic nouvellement rattaché) → la mention ROUGE et le bouton du formulaire (18h20) qui pulse', async () => {
     await ouvrir(null);
     expect(document.querySelector('.loc-syndic-contacts, [data-syndic-choisi] input[type="checkbox"]')).toBeNull();
     expect($('[data-syndic-annuaire="differe"] [data-csc-titre]').textContent).toBe('Contact(s) syndic rattaché(s) à cette copropriété'); // (17h16, point 4)
@@ -257,13 +262,14 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     expect($('[data-csc-ouvrir]').hasAttribute('data-csc-ouvrir-alerte')).toBe(true);
     expect($('[data-syndic-annuaire-differe]').textContent).toBe('Ces contacts seront affectés à la copropriété à l’enregistrement du bien.');
   });
-  it('différé : chercher dans l’annuaire du syndic, rattacher (gardé pour l’enregistrement), « − » le retire ; rien n’est écrit', async () => {
+  it('différé : le formulaire unique (annuaire du syndic), cocher puis « Valider la sélection » (gardé pour l’enregistrement), « − » le retire ; rien n’est écrit', async () => {
     await ouvrir(null);
     await clic($('[data-csc-ouvrir]'));
     await attendre();
-    expect($('[data-csc-total]').textContent).toBe('1 contact dans l’annuaire de _TEST SYNDIC Élysée.');
-    await clic($('[data-csc-resultat="77"] input'));
-    await clic($('[data-csc-rattacher]'));
+    expect($('[data-csc-total]').textContent).toBe('1 contact actif dans l’annuaire de _TEST SYNDIC Élysée : cochés, ceux affectés à cette copropriété.');
+    await clic($('[data-csc-contact-choix="77"] input'));
+    expect(dernier?.contactsIds).toEqual([]); // rien n'est affecté avant « Valider la sélection »
+    await validerSelection();
     expect(dernier?.contactsIds).toEqual([77]);
     expect($('[data-csc-rattache="77"]').textContent).toContain('Mme Claire _TEST');
     expect(document.querySelector('[data-csc-aucun]')).toBeNull();
@@ -272,7 +278,7 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     expect(dernier?.contactsIds).toEqual([]);
     expect(ecritures).toEqual([]);
   });
-  it('différé : créer un contact (le composant de la fiche syndic) → gardé, saisie entière ; un e-mail du syndic → la fenêtre « déjà utilisée », « Utiliser » le désigne', async () => {
+  it('différé (18h20) : créer un contact (le composant de la fiche syndic) → dans la liste, COCHÉ, en attente ; « Valider la sélection » le garde (saisie entière) ; un e-mail du syndic → la fenêtre « déjà utilisée », « Utiliser » le coche', async () => {
     await ouvrir(null);
     await clic($('[data-csc-ouvrir]'));
     await attendre();
@@ -281,11 +287,18 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     await saisirDans(document.querySelector('[data-csc-nouveau] input[aria-label="Téléphone du contact"]') as Element, '0699990011');
     await saisirDans(document.querySelector('[data-csc-nouveau] input[aria-label="E-mail du contact"]') as Element, 'nouveau@test-syndic.invalid');
     await clic([...document.querySelectorAll('[data-csc-nouveau] button')].find((b) => b.textContent === 'Valider') as Element);
+    await calmer();
+    // en attente : dans la liste, coché ; pas encore parmi les choix du bien
+    expect(dernier?.nouveauxContacts).toHaveLength(0);
+    expect(dernier?.enAttente).toHaveLength(1);
+    expect(($('[data-csc-contact-choix="-1000"] input') as HTMLInputElement).checked).toBe(true);
+    expect($('[data-csc-contact-choix="-1000"]').textContent).toContain('_TEST NOUVEAU');
+    await validerSelection();
     expect(dernier?.nouveauxContacts).toHaveLength(1);
     expect((dernier?.nouveauxContacts[0].saisie as { nom: string }).nom).toBe('_Test Nouveau');
     expect(document.querySelector('[data-csc-rattache="-1"]')?.textContent).toContain('_TEST NOUVEAU');
     // le doublon d'e-mail : sur l'annuaire du syndic
-    await clic($('[data-csc-ouvrir]')); await clic($('[data-csc-ouvrir]')); await attendre();
+    await clic($('[data-csc-ouvrir]')); await attendre();
     await clic($('[data-csc-creer]'));
     await saisirDans(champDe('Nom'), '_Test Autre');
     await saisirDans(document.querySelector('[data-csc-nouveau] input[aria-label="Téléphone du contact"]') as Element, '0699990012');
@@ -294,16 +307,22 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     const fen = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement;
     expect(fen.textContent).toContain('_TEST');
     await clic([...fen.querySelectorAll('button')].find((b) => (b.textContent ?? '').startsWith('Utiliser')) as Element);
+    expect(($('[data-csc-contact-choix="77"] input') as HTMLInputElement).checked).toBe(true);
+    await validerSelection();
     expect(dernier?.contactsIds).toEqual([77]);
     expect(dernier?.nouveauxContacts).toHaveLength(1);
     expect(ecritures).toEqual([]);
   });
-  it('🔴 (16h49, point 2) différé : « Annuaire / contacts du syndic » — tout l’annuaire, les choisis cochés ; cocher puis Confirmer met à jour les choix gardés, rien n’est écrit', async () => {
+  it('🔴 (16h49, point 2 ; 18h20) différé : le formulaire unique — tout l’annuaire, les choisis cochés ; cocher puis Confirmer met à jour les choix gardés ; « Annuler » : rien ; rien n’est écrit', async () => {
     await ouvrir(null);
-    await clic($('[data-csc-annuaire]'));
-    expect([...document.querySelectorAll('[data-csc-annuaire-contact]')].map((l) => [l.getAttribute('data-csc-annuaire-contact'), (l.querySelector('input') as HTMLInputElement).checked])).toEqual([['77', false]]);
-    await clic($('[data-csc-annuaire-contact="77"] input'));
-    await clic($('[data-csc-annuaire-valider]'));
+    await clic($('[data-csc-ouvrir]'));
+    expect([...document.querySelectorAll('[data-csc-contact-choix]')].map((l) => [l.getAttribute('data-csc-contact-choix'), (l.querySelector('input') as HTMLInputElement).checked])).toEqual([['77', false]]);
+    await clic($('[data-csc-contact-choix="77"] input'));
+    await clic($('[data-csc-fermer]'));
+    expect([document.querySelector('[data-csc-formulaire]'), dernier?.contactsIds]).toEqual([null, []]);
+    await clic($('[data-csc-ouvrir]'));
+    await clic($('[data-csc-contact-choix="77"] input'));
+    await clic($('[data-csc-valider]'));
     const fen = document.querySelector('[data-fenetre-carte]') as HTMLElement;
     expect(fen.textContent).toContain('Ajoutés : Mme Claire _TEST');
     await clic([...fen.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as Element);
@@ -314,7 +333,7 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     await ouvrir(null);
     // une saisie en cours dans le bloc (un contact gardé), qui doit survivre à l'ouverture et à la fermeture de la fiche
     await clic($('[data-csc-ouvrir]')); await attendre();
-    await clic($('[data-csc-resultat="77"] input')); await clic($('[data-csc-rattacher]'));
+    await clic($('[data-csc-contact-choix="77"] input')); await validerSelection();
     expect(dernier?.contactsIds).toEqual([77]);
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
     const lien = $('[data-syndic-nom-lien]');

@@ -23,7 +23,7 @@ const ECRAN = 'la fiche copropriété';
 const MAX = 40;
 
 export interface ContactDuSyndic extends GestionnaireSyndic { rattache: boolean }
-export type IssueContactsSyndic = { etat: 'ok'; gestionnaires: GestionnaireSyndic[] } | { etat: 'refus'; motif: string }
+export type IssueContactsSyndic = { etat: 'ok'; gestionnaires: GestionnaireSyndic[]; /** (18h20) l'id du contact créé */ cree?: number } | { etat: 'refus'; motif: string }
   /** 🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact actif du même syndic, sans confirmation : rien n'est écrit, la fenêtre s'ouvre */
   | { etat: 'doublon_email'; syndic: string; doublons: DoublonEmail[]; motif: string };
 
@@ -235,17 +235,23 @@ export async function nomDuSyndic(q: RequeteTx | typeof query, syndicId: number)
 }
 
 /** CRÉER le contact dans l'annuaire du syndic en cours ET le rattacher à la copropriété — tout ou rien, journalisé. Aucun mail. */
-export async function creerEtRattacherContactSyndic(immeuble: string, brut: unknown, auteur: Auteur): Promise<IssueContactsSyndic> {
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 18h20) le formulaire unique « Annuaire / créer / rattacher contact syndic » : « un contact créé depuis ce formulaire rejoint
+ * l'annuaire du syndic et apparaît dans la liste, COCHÉ par défaut ; il est affecté à la copropriété à "Valider la sélection" » → `rattacher: false` :
+ * créé dans l'annuaire du syndic SEULEMENT (journal du syndic), l'affectation viendra par `rattacherContactsSyndic`. Par défaut : créé ET rattaché.
+ */
+export async function creerEtRattacherContactSyndic(immeuble: string, brut: unknown, auteur: Auteur, o: { rattacher?: boolean } = {}): Promise<IssueContactsSyndic> {
   const lu = lireNouveauContact(brut);
   if (!lu.ok) return { etat: 'refus', motif: lu.motif };
   const c = lu.c;
+  const rattacher = o.rattacher !== false;
   return withTransaction(async (q) => {
     const cs = await coproEtSyndic(q, immeuble, true);
     if (cs === null) return { etat: 'refus' as const, motif: 'Cette copropriété n’a pas de syndic : rattachez d’abord un syndic.' };
-    // 🔴 (Arno, 29/11/2026, 14h48, point 3) LA fonction de création (la même pour tous les écrans), avec cette copropriété
-    const r = await creerContactSyndic(q, { syndicId: cs.syndicId, syndicNom: cs.syndicNom, coproId: cs.coproId, ecran: ECRAN }, c, auteur);
+    // 🔴 (Arno, 29/11/2026, 14h48, point 3) LA fonction de création (la même pour tous les écrans), avec cette copropriété (ou sans, 18h20)
+    const r = await creerContactSyndic(q, { syndicId: cs.syndicId, syndicNom: cs.syndicNom, coproId: rattacher ? cs.coproId : null, ecran: ECRAN }, c, auteur);
     if (r.etat !== 'ok') return r;
-    return { etat: 'ok' as const, gestionnaires: await gestionnairesDe(q, cs.syndicId, cs.coproId) };
+    return { etat: 'ok' as const, gestionnaires: await gestionnairesDe(q, cs.syndicId, cs.coproId), cree: r.id };
   });
 }
 
