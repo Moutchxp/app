@@ -90,10 +90,12 @@ function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble
     <div className="agc" data-ag-copropriete-bloc data-agc-edition>
       <p className="agc-titre">{TITRE_BLOC_AG}{copropriete !== null ? <> — <span data-agc-copropriete>{copropriete}</span></> : null}</p>
       <ul className="agc-liste" data-agc-resume>
-        <li className={`agc-entree${derniereAgo !== null ? ' agc-entree--tenue' : ''}`} data-agc-resume-derniere>Dernière AGO : {derniereAgo === null ? <span className="loc-muet">aucune connue</span>
-          : <><strong>{dateFr(derniereAgo.date as string)}</strong> <span className="agc-pv-qui">— saisie par {derniereAgo.saisiePar} le {jourFrDe(derniereAgo.saisieLe)}</span></>}</li>
+        {/* 🔴 (Arno, 29/11/2026, 12h36) « intervertir le sens d'affichage entre dernière AGO et prochaine AGO » : la prochaine AG d'abord, puis la dernière
+            AGO (contenu et styles inchangés). CE QU'IL Y AVAIT : la dernière AGO, puis la prochaine AG. */}
         <li className={`agc-entree${prochaine !== null ? ` agc-entree--${prochaine.statut}` : ''}`} data-agc-resume-prochaine>Prochaine AG : {prochaine === null ? <span className="loc-muet">aucune connue</span>
           : <><strong>{resumeAg(prochaine, true)}</strong> <span className="agc-pv-qui">— saisie par {prochaine.saisiePar} le {jourFrDe(prochaine.saisieLe)}</span></>}</li>
+        <li className={`agc-entree${derniereAgo !== null ? ' agc-entree--tenue' : ''}`} data-agc-resume-derniere>Dernière AGO : {derniereAgo === null ? <span className="loc-muet">aucune connue</span>
+          : <><strong>{dateFr(derniereAgo.date as string)}</strong> <span className="agc-pv-qui">— saisie par {derniereAgo.saisiePar} le {jourFrDe(derniereAgo.saisieLe)}</span></>}</li>
       </ul>
       {form === null
         ? <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-bouton--plein" onClick={() => setForm({ corrige: null })} data-agc-ajouter-pv>{LIBELLE_AJOUTER_DATE_AG}</button></p>

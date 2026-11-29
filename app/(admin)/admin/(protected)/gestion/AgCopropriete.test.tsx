@@ -116,6 +116,16 @@ describe('🔴🔴 la fiche Copropriété : « + Ajouter un PV d’AG » et « C
     await clic($('[data-agc-pv-enregistrer]'));
     expect(posts).toEqual([{ action: 'ag', immeuble: 'Résidence _TEST AG', date: '2015-03-12', nature: 'age', note: null, corrige: 2 }]);
   });
+  it('🔴 (Arno, 29/11/2026, 12h36) « intervertir » : la PROCHAINE AG d’abord, puis la DERNIÈRE AGO — contenu, styles et « + Ajouter une date d’AG » inchangés', async () => {
+    await act(async () => { root.render(createElement(AgCopropriete, { immeuble: 'Résidence _TEST AG', edition: true })); }); await calmer();
+    const lignes = [...document.querySelectorAll('[data-agc-resume] > li')];
+    expect(lignes.map((li) => [li.hasAttribute('data-agc-resume-prochaine') ? 'prochaine' : 'derniere', li.className])).toEqual([
+      ['prochaine', 'agc-entree agc-entree--projetee'], ['derniere', 'agc-entree agc-entree--tenue']]);
+    expect(lignes.map((li) => li.textContent)).toEqual([
+      'Prochaine AG : 12/03/2027 — AGO, projetée — saisie par Claire Test le 01/04/2026', 'Dernière AGO : 12/03/2015 — saisie par Claire Test le 01/04/2026']);
+    // le bouton reste APRÈS les deux lignes
+    expect($('[data-agc-resume]').nextElementSibling!.querySelector('[data-agc-ajouter-pv]')).not.toBeNull();
+  });
   // 🔴🔴 Arno (23/11/2026) — « pouvoir voir l'historique complet des anciennes dates d'AG de la copropriété si on le souhaite (option d'affichage) »
   it('par défaut : la dernière AGO et la prochaine AG connues ; « Afficher l’historique des AG (N) » déplie la liste complète, un nouveau clic la replie', async () => {
     await act(async () => { root.render(createElement(AgCopropriete, { immeuble: 'Résidence _TEST AG', edition: true })); }); await calmer();
