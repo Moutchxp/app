@@ -1,4 +1,4 @@
-> Passation générée le 18/11/2026 à 11h13 — § 6 mis à jour le 29/11/2026 (fiche copropriété : dates d'arrêté et de dernière AGO en rouge, habitants en lignes, bouton de note « + / − note » ; « Adresse principale » en rouge, « Annuaire des contacts de cette copropriété » en lignes, « Créer un nouveau contact dans l'annuaire syndic » avec le formulaire de la fenêtre syndic ; fiche syndic : « Modifier », coordonnées du cabinet en liste — migration 524 —, « Ce qui change », « Retirer ce contact » journalisé ; groupes toujours, repères empilés par date, tuiles centrées, « Locataires » sur la ligne du nom, une seule mention du collaborateur ; avant : deux groupes « Sans » puis « Avec rendez-vous fixé », locataires au-dessus de la mission, alertes dans la pastille du menu ; avant : alertes sous leur rendez-vous, paire collaborateur + locataires ; avant : titre, cases de rendez-vous, mentions sans doublon ; production = 5fd602ee, migrations jusqu'à 524, la 361 prendra la 525)
+> Passation générée le 18/11/2026 à 11h13 — § 6 mis à jour le 29/11/2026 (fiche copropriété : recherche de l'annuaire du syndic surlignée, aucun contact affecté en rouge, « Sera rattaché à la copropriété … » ; dates d'arrêté et de dernière AGO en rouge, habitants en lignes, bouton de note « + / − note » ; « Adresse principale » en rouge, « Annuaire des contacts de cette copropriété » en lignes, « Créer un nouveau contact dans l'annuaire syndic » avec le formulaire de la fenêtre syndic ; fiche syndic : « Modifier », coordonnées du cabinet en liste — migration 524 —, « Ce qui change », « Retirer ce contact » journalisé ; groupes toujours, repères empilés par date, tuiles centrées, « Locataires » sur la ligne du nom, une seule mention du collaborateur ; avant : deux groupes « Sans » puis « Avec rendez-vous fixé », locataires au-dessus de la mission, alertes dans la pastille du menu ; avant : alertes sous leur rendez-vous, paire collaborateur + locataires ; avant : titre, cases de rendez-vous, mentions sans doublon ; production = 5fd602ee, migrations jusqu'à 524, la 361 prendra la 525)
 
 # PASSATION — Sans Vis-à-Vis® / CRITERIMMO
 
@@ -1945,6 +1945,24 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
   problème. Chrome, ordinateur et 390 px, clair et sombre, RIEN d'enregistré (toute requête non-GET bloquée ; la note tapée « _TEST » jamais validée).
   Captures et journaux dans `.captures/copro-11h24/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 11h50 — recherche surlignée, « dans cette copropriété », aucun contact en rouge, « Sera rattaché à la copropriété » (aucune migration)
+- **Point 0 (`b9cbeaac` + garde `c14204f4`)** — en recette, tous les e-mails d'essai sont « a.jorel+…@sansvisavis.com » : « jo » trouve toujours un contact
+  par son e-mail (bouton blanc, correct). Chaque résultat SURLIGNE ce qui répond (`<mark data-csc-trouve>`), avec les règles de la recherche sorties dans
+  `app/lib/gestion/rechercheContactSyndic.ts` (`motsRecherche`, `chiffresRecherche`, `morceauxSurlignes`), utilisées par `contactRepond` (serveur,
+  comportement inchangé) ET par l'écran. Champs cherchés inchangés. Chrome sur 157 : « jo » → 1 (Olivier FABRE, « jo » surligné dans l'e-mail) ;
+  « dupont », « zzz » → rouge (ccl-rebond, pvv-pulsation) ; effacé → blanc ; clic rouge → Nom « zzz ».
+- **Point 1 (`fe04a035`)** — « N bien(s) du portefeuille dans cette copropriété » (seule occurrence ; c'était « dans cet immeuble »).
+- **Point 2 (`7cbe96d0`)** — aucun contact du syndic : « Aucun contact du syndic affecté à cette copropriété. » en rouge, 1,5 em d'espace, et « + Créer/
+  Rattacher un contact syndic » rouge qui pulse — la MÊME règle CSS que le bouton du point 0 (sélecteurs ajoutés à la règle, une seule animation).
+  Un contact rattaché : mention retirée, bouton blanc.
+- **Point 3 (`773d1d44`)** — VÉRIFIÉ AVANT : le rattachement réel est à la copropriété (`gestion_syndic_contact_copropriete.copropriete_id`, toutes
+  adresses), jamais à une adresse ; seul le texte était faux. « Sera rattaché à la copropriété <Nom saisi dans Identité> », sinon « … à cette
+  copropriété » (`phraseRattachement`), suivi à chaque frappe ; `ContactEnModification` reçoit la phrase par `rattacheTexte` (la fenêtre syndic garde
+  `rattacheA`).
+- Contrôles : `npm test` VERT (1 909 fichiers, 28 570 tests, 21 ignorés), shell propre `env -i HOME PATH USER` ; `tsc` = 0. Chrome, ordinateur et 390 px,
+  clair et sombre, RIEN d'enregistré (toute requête non-GET bloquée ; le nom de copropriété tapé jamais validé). Captures et `journal-chrome.txt` dans
+  `.captures/copro-11h50/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -1952,7 +1970,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
