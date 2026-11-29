@@ -4409,6 +4409,24 @@ describe('🔴🔴 Arno (28/11/2026, 15h03) — la fenêtre « épurée » (ouve
   });
 });
 
+describe('🔴🔴 Arno (29/11/2026, 14h16, point 1) — fenêtre épurée : les confirmations en ligne prennent toute la largeur', () => {
+  it('la question sur sa ligne, « Oui » / « Non » se partagent toute la largeur, à la hauteur de « + Affecter un contact » (toutes les .fsy-confirmer)', async () => {
+    await act(async () => { root.render(createElement(FicheSyndic, { syndicId: 11, onFerme: vi.fn(), onEcrire: vi.fn(), epuree: true })); });
+    await calmer();
+    await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
+    await cliquer(boutonDans(document.querySelector('.fsy-contact-ouvert'), 'Retirer ce contact'));
+    const conf = bouton('Oui, retirer').closest('.fsy-confirmer') as HTMLElement;
+    expect(conf.closest('[data-fsy-epuree]')).not.toBeNull();
+    expect([...conf.children].filter((x) => x.tagName === 'BUTTON').map((b) => b.textContent)).toEqual(['Non', 'Oui, retirer']);
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css).toContain('.fsy-epuree .fsy-confirmer{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}');
+    expect(css).toContain('.fsy-epuree .fsy-confirmer > :not(button){flex:1 1 100%;min-width:0}');
+    expect(css).toContain('.fsy-epuree .fsy-confirmer > button{flex:1 1 0;min-width:0;width:100%;margin:0;height:var(--fsy-h);min-height:var(--fsy-h)}');
+    expect(css).toContain('.fsy-epuree .fsy-copro > .fsy-confirmer{flex:1 1 100%}');
+    expect(css).toContain('.fsy-epuree .fsy-copro-contacts .fsy-ligne-ajouts{grid-template-columns:repeat(2,minmax(0,1fr))}');
+  });
+});
+
 describe('🔴🔴 Arno (29/11/2026, 11h24, point 3) — « + note » ne disparaît plus : « + note » / « − note » / désactivé « note remplie »', () => {
   const rendre = async (epuree: boolean, note: string | null = null) => {
     servirFiche({ ...FICHE, note });

@@ -2964,6 +2964,16 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
 .fsy-epuree .fsy-ligne-ajouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:stretch}
 .fsy-epuree .fsy-ligne-ajouts > .gst-btn{width:100%;margin:0;height:var(--fsy-h);min-height:var(--fsy-h);align-self:stretch}
 .fsy-epuree .fsy-contact-edit .fsy-ligne-ajouts{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* 🔴 (Arno, 29/11/2026, 14h16, point 1) TOUTES les confirmations en ligne de cette fenetre (« Retirer ? Le lien passe en historique. », Oui / Non d un
+   contact, « Abandonner les modifications ? »…) : la question sur sa ligne, puis les boutons qui se partagent TOUTE la largeur, a la hauteur des
+   boutons « + Affecter un contact » / « Creer un nouveau contact » */
+.fsy-epuree .fsy-confirmer{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}
+.fsy-epuree .fsy-confirmer > :not(button){flex:1 1 100%;min-width:0}
+.fsy-epuree .fsy-confirmer > button{flex:1 1 0;min-width:0;width:100%;margin:0;height:var(--fsy-h);min-height:var(--fsy-h)}
+.fsy-epuree .fsy-copro > .fsy-confirmer{flex:1 1 100%}
+/* (meme point) sous une copropriete, « + Affecter un contact » / « Creer un nouveau contact » : deux boutons, deux colonnes — toute la largeur, sans
+   la troisieme colonne vide de la ligne des ajouts (prevue pour « + telephone / + e-mail / + note ») */
+.fsy-epuree .fsy-copro-contacts .fsy-ligne-ajouts{grid-template-columns:repeat(2,minmax(0,1fr))}
 .fsy-epuree .fsy-duo:has(> .fsy-champ--cp){display:grid;grid-template-columns:minmax(0,var(--fsy-col-libelle)) minmax(0,1fr);gap:10px}
 .fsy-epuree .fsy-contact-edit{display:grid;row-gap:var(--fsy-ecart)}
 .fsy-epuree .fsy-contact-edit > .fsy-duo{display:grid;grid-template-columns:minmax(0,var(--fsy-col-libelle)) minmax(0,1fr);gap:10px;margin:0;align-items:end}
