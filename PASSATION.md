@@ -2003,6 +2003,22 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
 - Contrôles : `npm test` VERT (1 910 fichiers, 28 593 tests), shell propre ; Chrome fiche 157 (ordinateur, 390 px, clair, sombre), lecture seule.
   Captures `.captures/copro-12h36/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 12h44 — « Prochaine AGO » / « Dernière AGO » calculées à l'affichage (`dc81e107`, aucune migration)
+- Règle PURE `resumeAgCopropriete(entrees, aujourdhui)` (agCopropriete.ts) : ligne 1 = la plus proche AGO OFFICIELLE à venir (date ≥ aujourd'hui ; une
+  projetée n'y entre plus) sinon « à saisir » (cadre pointillé, sans vert) ; ligne 2 = la plus récente de `derniereAgTenue` (règle inchangée) et des AGO
+  officielles PASSÉES (le lendemain de leur date), date et contenu en ROUGE ; historique = toutes les autres, compteur = leur nombre. AGE jamais en
+  lignes 1-2. Rien n'est réécrit. « Prochaine AG » → « Prochaine AGO ». « Corriger » (qui n'existait que dans l'historique) suit les deux lignes,
+  compact au bout de la ligne. `prochaineAgConnue` reste exportée, plus utilisée par l'écran.
+- NON modifiés, à dire à Arno :
+  - 20 % (`agosOfficielles` + `agoQuiCompte`) : toutes les dates d'AGO officielles, tenues ou annoncées → cohérent (une AGO annoncée passée compte) ;
+  - catégories « à compléter » : « dernière AGO manquante » si AUCUNE AGO officielle → une copropriété qui n'a qu'une AGO à venir n'y figure pas,
+    alors que la fiche dit « Dernière AGO : aucune connue » ;
+  - « Valider la sortie » (`propositionAg`) et « Date de la dernière AG » d'un bien (`lireAg`) : `derniereAgTenue` seule (une AGO annoncée passée
+    n'est pas proposée comme dernière) ; la prochaine proposée = la plus récemment SAISIE à venir (`prochaineAgOfficielle`), pas la plus proche.
+- Essai : copropriété _TEST 297, deux AGO d'essai créées par « + Ajouter une date d'AG » (10/06/2025 et 15/12/2026, note « _TEST AGO d'essai (12h44) ») ;
+  Chrome avec l'horloge du NAVIGATEUR au 15/12 puis 16/12/2026 (ordinateur, 390 px, clair, sombre). `npm test` VERT (1 911 fichiers, 28 600 tests),
+  shell propre. Captures et journaux `.captures/copro-12h44/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2010,7 +2026,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
