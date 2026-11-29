@@ -1117,7 +1117,9 @@ export const CSS_FICHE_COPROPRIETE = `
 .fcp-adr-nouvelle .fcp-adr-texte{color:var(--color-svv-blue);font-weight:700}
 .fcp-adr-etat{font-size:.85rem}
 .fcp-etat{font-weight:700;white-space:nowrap}
-.fcp-etat-principale,.fcp-etat-biens{color:var(--color-svv-muted)}
+/* (Arno, 29/11/2026, 10h53, point 1) « Adresse principale » en ROUGE : la couleur d accent du theme (#a30402 en clair, #ff6b6b en sombre) */
+.fcp-etat-principale{color:var(--color-svv-red)}
+.fcp-etat-biens{color:var(--color-svv-muted)}
 .fcp-etat-verifiee{color:var(--color-svv-green-ink)}
 .fcp-etat-aVerifier{color:var(--color-svv-orange)}
 .fcp-etat-nouvelle{color:var(--color-svv-blue);white-space:normal}

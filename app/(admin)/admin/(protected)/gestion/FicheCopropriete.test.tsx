@@ -1141,6 +1141,13 @@ describe('ADRESSES : une seule présentation de ligne pour les 4 états', () => 
       .toEqual([['34 Rue Baudin', 'Adresse principale'], ['30 Rue Baudin', '✓ Vérifiée'], ['40 rue Baudin', 'À vérifier'], ['14 rue des Lilas', 'Nouvelle — en attente de validation']]);
     expect(lignes().map((li) => li.querySelector('[data-fcp-etat]')!.className)).toEqual(['fcp-etat fcp-etat-principale', 'fcp-etat fcp-etat-verifiee', 'fcp-etat fcp-etat-aVerifier', 'fcp-etat fcp-etat-nouvelle']);
   });
+  it('🔴 (Arno, 29/11/2026, 10h53, point 1) « Adresse principale » en ROUGE : la couleur d’accent du thème (lisible en clair et en sombre), plus le gris des « biens »', async () => {
+    const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
+    const css = CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ');
+    expect(css).toContain('.fcp-etat-principale{color:var(--color-svv-red)}');
+    expect(css).toContain('.fcp-etat-biens{color:var(--color-svv-muted)}');
+    expect(css).not.toContain('.fcp-etat-principale,.fcp-etat-biens');
+  });
   it('« Vérifier » sur TOUTES les lignes (même style) ; « Définir comme adresse principale » sur les validées non principales seulement', async () => {
     await ouvrir4();
     expect(lignes().map((li) => [...li.querySelectorAll('.fcp-adr-actions button')].map((b) => [b.textContent, b.className])))
