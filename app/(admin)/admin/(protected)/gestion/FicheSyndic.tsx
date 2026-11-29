@@ -564,7 +564,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
       {variante === 'location' && <style>{'.fsy--location .svv-btn-primary{color:var(--color-svv-surface)}'}</style>}
       <EpureeContexte.Provider value={epuree}>
       {fenetreDoublonServeur}
-      <div className={`fsy${variante === 'location' ? ' fsy--location' : ''}${epuree ? ' fsy-epuree' : ''}`} role="dialog" aria-modal="true" aria-labelledby="fsy-titre" tabIndex={-1} ref={boite}
+      {/* 🔴 (Arno, 29/11/2026, 15h31, point 4) la trame rose du syndic (classe partagée, globals.css) */}
+      <div className={`fsy trame-syndic${variante === 'location' ? ' fsy--location' : ''}${epuree ? ' fsy-epuree' : ''}`} role="dialog" aria-modal="true" aria-labelledby="fsy-titre" tabIndex={-1} ref={boite}
         {...(epuree ? { 'data-fsy-epuree': '' } : {})}>
         <div className="fsy-tete">
           <h2 className="fsy-titre" id="fsy-titre">{titre}</h2>

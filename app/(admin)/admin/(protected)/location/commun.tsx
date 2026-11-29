@@ -461,10 +461,14 @@ ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wr
 .loc-syndic-suggestions li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
 .loc-syndic-suggestions .svv-btn{width:auto}
 /* Le syndic choisi : le ROSE du syndic de la Gestion (mêmes variables, Clair comme Sombre) — plus aucun bleu (Arno). */
-.loc-syndic-choisi{display:flex;flex-direction:column;gap:10px;border:2px solid var(--color-svv-syndic-bord);border-radius:18px;padding:16px 18px;background:var(--color-svv-syndic-fond);color:var(--color-svv-ink)}
+/* (Arno, 29/11/2026, 15h31, point 4) le fond rose et sa bordure : la classe partagee .trame-syndic (globals.css) */
+.loc-syndic-choisi{display:flex;flex-direction:column;gap:10px;border-radius:18px;padding:16px 18px}
 .loc-syndic-nom strong{color:var(--color-svv-syndic-texte)}
 .loc-syndic-nom{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0;font-size:1.08rem}
 .loc-syndic-nom .svv-btn{width:auto}
+/* (Arno, 29/11/2026, 15h31, point 4) « Retirer le syndic » sur la ligne du nom, a droite ; ecran etroit : dessous, pleine largeur */
+.loc-syndic-nom > [data-retirer-syndic]{margin-left:auto}
+@media (max-width: 600px){.loc-syndic-nom > [data-retirer-syndic]{flex:1 1 100%;width:100%;margin-left:0}}
 .loc-syndic-contacts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .loc-syndic-contacts label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;color:var(--color-svv-ink)}
 .loc-syndic-contacts input{width:20px;height:20px;margin-top:2px;accent-color:var(--color-svv-red)}

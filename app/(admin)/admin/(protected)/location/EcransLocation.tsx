@@ -284,7 +284,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false }: { id: numbe
       {/* 🔴🔴 Arno (28/11/2026, 12h54, point 1) — « réorganiser ce premier bloc qui est plein de vide et exploite mal l'espace ; le rendre plus cohérent ;
           l'adresse postale du syndic doit être présente » : deux colonnes à l'ordinateur (gauche : adresse complète, puis note ; droite : téléphones, puis
           e-mails, une ligne par valeur), marges serrées ; au téléphone, empilé : adresse, téléphones, e-mails, note. */}
-      <section className="loc-bloc" data-coordonnees-syndic>
+      <section className="loc-bloc trame-syndic" data-coordonnees-syndic>
         {/* 🔴 Arno (28/11/2026, 14h00, point 1) « Coordonnées » → « Coordonnées du syndic » ; « Téléphone » → « Téléphone standard » ; « E-mail » → « E-mail contact » */}
         <div className="loc-bloc-tete"><h3>Coordonnées du syndic</h3>
           {peutModifier ? <button type="button" className="svv-btn svv-btn-outline gst-btn loc-modifier-syndic" data-modifier-syndic="coordonnees"
@@ -303,7 +303,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false }: { id: numbe
         </dl>
       </section>
       {ecrirePlusieurs !== undefined && <BoutonEcrireSelection onEcrire={ecrirePlusieurs} />}
-      <section className="loc-bloc">
+      <section className="loc-bloc trame-syndic">
         {/* 🔴 Arno (28/11/2026, 14h00, point 1) « Contacts » → « Contacts du syndic » */}
         <div className="loc-bloc-tete"><h3>Contacts du syndic <span className="loc-pastille">{liste(s.contacts).length}</span></h3>
           {/* 🔴 (Arno, 28/11/2026, 14h00, point 3) « Modifier » : LA fenêtre de la Gestion, ouverte directement sur les contacts */}
@@ -326,7 +326,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false }: { id: numbe
           complémentaires, et en face de chaque adresse le nombre de lots en gestion à cette adresse, avec le total des lots en gestion de la copropriété ».
           Le décompte par BIENS (ad11dca5 / a5107e9c), biens en gestion seulement ; un clic sur l'encadré ouvre la fiche copropriété. Les liens vers
           chaque bien (point 4) restent, en bas de l'encadré. */}
-      <section className="loc-bloc" data-copros-suivies>
+      <section className="loc-bloc trame-syndic" data-copros-suivies>
         {/* 🔴 Arno (28/11/2026, 13h06) — « justifier à droite dans sa ligne l'information "4 logements en gestion", alignée à droite par rapport au nombre
             de lots indiqué en dessous ("1 lot"), et utiliser la même police que le texte "1 lot" » : le titre à gauche, le décompte à droite (plus de « · ») */}
         <h3 className="loc-copros-tete"><span>Copropriétés suivies : {liste(s.coproprietes).length}</span>

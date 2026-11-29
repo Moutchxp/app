@@ -32,7 +32,10 @@ describe('🔴 tuile Location : le syndic en ROSE (variables de la Gestion), plu
   });
   it('le syndic choisi, la pastille de l’accueil et le détail de la modale portent le rose du syndic', () => {
     const toutes = sources.flatMap((s) => s.regles).join('\n');
-    for (const sel of ['.loc-syndic-choisi{', '.loc-res-type--syndics{', '.syl-bloc-titre{']) {
+    // 🔴 (Arno, 29/11/2026, 15h31, point 4) le syndic choisi porte la TRAME partagée (`.trame-syndic`, globals.css) : son rose n'est plus dans sa règle
+    expect(readFileSync(`${LOCATION}/BlocSyndicBien.tsx`, 'utf8')).toContain('className="loc-syndic-choisi trame-syndic"');
+    expect(readFileSync('app/globals.css', 'utf8')).toContain('.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fsy.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord)');
+    for (const sel of ['.loc-res-type--syndics{', '.syl-bloc-titre{']) {
       const r = toutes.split('\n').find((x) => x.startsWith(sel));
       expect(r, sel).toBeDefined();
       expect(r, sel).toContain('var(--color-svv-syndic-');

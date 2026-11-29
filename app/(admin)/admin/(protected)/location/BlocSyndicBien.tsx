@@ -103,7 +103,7 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
       {/* Le bandeau « déjà connu — Rattacher » sous le champ est RETIRÉ (accord d'Arno, 17/10/2026) : la suggestion passe
           désormais par la modale seule (encadré « Un syndic est déjà connu pour cette adresse » et ses 3 boutons). */}
       {choisi !== null && (
-        <div className="loc-syndic-choisi" data-syndic-choisi>
+        <div className="loc-syndic-choisi trame-syndic" data-syndic-choisi>
           <p className="loc-syndic-nom"><strong>{choisi.nom}</strong>{choisi.ville ? <span className="loc-muet"> — {choisi.ville}</span> : null}
             {/* 🔴🔴 (Arno, 17/11/2026 : « Le second bouton « Changer de syndic » du bloc du syndic choisi (celui qui vide le choix) est RENOMMÉ « Retirer le
                 syndic », avec une fenêtre de confirmation (« Retirer le syndic de ce bien ? Le syndic reste dans l'annuaire. »). Le bouton du haut garde

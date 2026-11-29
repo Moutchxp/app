@@ -806,7 +806,8 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
     </section>
 
     {!horsAffiche && <>
-      <section className="fcp-bloc" data-fcp-syndic>
+      {/* 🔴 (Arno, 29/11/2026, 15h31, point 4) la trame rose du syndic */}
+      <section className="fcp-bloc trame-syndic" data-fcp-syndic>
         <h3 className="fcp-titre"><PastilleBloc n={numeros.syndic} />Syndic</h3>
         {f.syndic !== null ? <p className="fcp-sans-marge">
           <button type="button" className="fcp-lien fcp-fort" onClick={() => setFicheSyndic(f.syndic!.id)} data-fcp-ouvrir-syndic>{nomAvecVille(f.syndic.nom, f.syndic.ville)}</button>
