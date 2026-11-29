@@ -19,9 +19,11 @@ describe('🔴 fonctions des contacts du syndic : la liste commune de la Gestion
   it('la fiche syndic de la Gestion et la modale de la Location lisent la même liste', () => {
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/FicheSyndic.tsx', 'utf8')).toMatch(/options=\{TITRES_CONTACT\}|TITRES_CONTACT\.map/);
     // 🔴 (Arno, 29/11/2026, 14h48, point 3) la modale de la Location et « Nouveau bien » : LE composant de la fiche syndic (donc la même liste), aucune copie
-    for (const f of ['app/(admin)/admin/(protected)/gestion/SyndicConnuLocation.tsx', 'app/(admin)/admin/(protected)/location/BlocSyndicBien.tsx']) {
+    // 🔴 (Arno, 29/11/2026, 16h16, point 1) « Nouveau bien » : le bloc de la fiche copropriété (qui crée par ce même composant)
+    for (const [f, composant] of [['app/(admin)/admin/(protected)/gestion/SyndicConnuLocation.tsx', '<ContactEnModification'], ['app/(admin)/admin/(protected)/location/BlocSyndicBien.tsx', '<ContactsSyndicCopropriete'],
+      ['app/(admin)/admin/(protected)/gestion/ContactsSyndicCopropriete.tsx', '<ContactEnModification']]) {
       const src = readFileSync(f, 'utf8');
-      expect(src, f).toContain('<ContactEnModification');
+      expect(src, f).toContain(composant);
       expect(src, f).not.toMatch(/TITRES_CONTACT|FONCTIONS = \[/);
     }
   });

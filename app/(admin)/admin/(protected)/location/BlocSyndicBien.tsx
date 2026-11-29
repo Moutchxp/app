@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { API, liste } from './commun';
-import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte, FicheSyndic } from '../gestion/FicheSyndic';
-import { nouveauAuClic } from '../gestion/ContactsSyndicCopropriete';
-import type { EditionContact } from '../../../../lib/gestion/syndics';
-import { contactsPourDoublonDeLaFiche, idDeCleDoublon } from '../../../../lib/gestion/doublonEmailSyndic';
+import { FicheSyndic } from '../gestion/FicheSyndic';
+import { CSS_FICHE_COPROPRIETE } from '../gestion/FicheCopropriete';
+import { ContactsSyndicCopropriete, type AccesContactsSyndic } from '../gestion/ContactsSyndicCopropriete';
+import { gesteDiffere, gestionnairesChoisis, rechercheDifferee } from '../../../../lib/location/contactsSyndicDiffere';
+import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
 import type { FicheSyndic as DonneesSyndic } from '../../../../lib/gestion/syndics';
-import { nouveauContactDuFormulaire, type NouveauContactSyndic, type SyndicSuggere } from '../../../../lib/location/syndicLocation';
+import type { NouveauContactSyndic, SyndicSuggere } from '../../../../lib/location/syndicLocation';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SYNDIC DU BIEN (section Copropriété), Arno, 17/10/2026 ═════════════════════════════════════
@@ -46,9 +47,9 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
   const [suggestions, setSuggestions] = useState<SyndicSuggere[]>([]);
   const [modale, setModale] = useState<null | 'recherche'>(null);
   const [fiche, setFiche] = useState<DonneesSyndic | null>(null);
-  const [ajout, setAjout] = useState<EditionContact | null>(null);
-  const [motif, setMotif] = useState<string | null>(null);
   const [n, setN] = useState(0);
+  /** 🔴 (Arno, 29/11/2026, 16h16, point 1) la copropriété de l'adresse : `undefined` lecture en cours, `null` aucune (en base) */
+  const [copro, setCopro] = useState<{ cle: string; nom: string | null; syndicId: number | null; gestionnaires: GestionnaireSyndic[] } | null | undefined>(undefined);
   /** 🔴 (Arno, 17/11/2026) la fenêtre « Retirer le syndic de ce bien ? » */
   const [retrait, setRetrait] = useState(false);
   /** Les adresses pour lesquelles la modale s'est déjà ouverte d'elle-même (une seule fois chacune). */
@@ -85,6 +86,31 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
     return () => { vivant = false; };
   }, [choisi?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 🔴 (16h16, point 1) la copropriété de l'adresse, relue quand le syndic ou l'adresse change (lecture seule)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (choisi === null || !adressePrete) { setCopro(null); return; }
+    let vivant = true;
+    setCopro(undefined);
+    void fetch(`/api/admin/gestion/coproprietes/fiche?immeuble=${encodeURIComponent(adresse.libelle.trim())}`, { cache: 'no-store' })
+      .then((r) => r.json() as Promise<{ etat?: string; data?: { fiche: { cle: string; declaree: boolean; nom: string | null; syndic: { id: number } | null; gestionnaires: GestionnaireSyndic[] } | null } }>)
+      .then((d) => { if (!vivant) return; const f = d.etat === 'ok' ? d.data?.fiche ?? null : null;
+        setCopro(f === null || !f.declaree ? null : { cle: f.cle, nom: f.nom, syndicId: f.syndic?.id ?? null, gestionnaires: [...liste(f.gestionnaires)] }); })
+      .catch(() => { if (vivant) setCopro(null); });
+    return () => { vivant = false; };
+  }, [choisi?.id, adresse.libelle, adressePrete]); // eslint-disable-line react-hooks/exhaustive-deps
+  // la copropriété a DÉJÀ ce syndic : les gestes de la fiche copropriété, immédiats ; sinon les choix gardés pour l'enregistrement du bien
+  const immediat = choisi !== null && copro !== undefined && copro !== null && copro.syndicId === choisi.id;
+  const accesDiffere: AccesContactsSyndic = {
+    chercher: async (q) => (choisi === null ? { etat: 'sans_syndic' } : rechercheDifferee(fiche, { id: choisi.id, nom: choisi.nom }, choisi, q)),
+    poster: async (corps) => {
+      const c = choisi;
+      if (c === null) return { etat: 'refus', motif: 'Choisissez d’abord le syndic.' };
+      const r = gesteDiffere(fiche, c.nom, c, corps);
+      onChoisi({ ...c, contactsIds: r.choix.contactsIds, nouveauxContacts: r.choix.nouveauxContacts });
+      return r.reponse;
+    },
+  };
   const ouvrir = (m: 'recherche'): void => { setModale(m); };
   const fermer = (): void => { setModale(null); setN((x) => x + 1); };
 
@@ -109,53 +135,24 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
                 syndic », avec une fenêtre de confirmation (« Retirer le syndic de ce bien ? Le syndic reste dans l'annuaire. »). Le bouton du haut garde
                 « Changer de syndic » (ouvre la recherche). ») */}
             <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setRetrait(true)} data-retirer-syndic>Retirer le syndic</button></p>
-          <p className="loc-muet" style={{ margin: 0 }}>Rattaché au bien à l’enregistrement (par son immeuble, comme dans la Gestion). Ses contacts pour ce bien :</p>
-          {fiche === null ? <p className="gst-info">Chargement des contacts…</p> : liste(fiche.contacts).length === 0
-            ? <p className="loc-muet" style={{ margin: 0 }}>Aucun contact interne connu pour ce syndic.</p> : (
-              <ul className="loc-syndic-contacts">
-                {liste(fiche.contacts).map((c) => (
-                  <li key={c.id}><label>
-                    <input type="checkbox" checked={choisi.contactsIds.includes(c.id)}
-                      onChange={(e) => onChoisi({ ...choisi, contactsIds: e.target.checked ? [...choisi.contactsIds, c.id] : choisi.contactsIds.filter((x) => x !== c.id) })} />
-                    <span><strong>{[c.civilite, c.prenom, c.nom].filter((x) => x).join(' ') || 'Contact'}</strong>{c.titre ? ` · ${c.titre}` : ''}
-                      <small className="loc-muet"> {liste(c.coordonnees).map((k) => k.valeur).join(' · ')}</small></span>
-                  </label></li>
-                ))}
-              </ul>
-            )}
-          {choisi.nouveauxContacts.length > 0 && (
-            <ul className="loc-puces">
-              {choisi.nouveauxContacts.map((c, i) => (
-                <li key={`${c.nom}-${i}`} className="loc-puce loc-puce--contact">
-                  <span>{[c.civilite, c.prenom, (c.nom ?? '').toUpperCase()].filter((x) => x).join(' ')}{c.fonction ? <small> · {c.fonction}</small> : null} <small>· nouveau</small></span>
-                  <button type="button" aria-label={`Retirer ${c.nom ?? ''}`} onClick={() => onChoisi({ ...choisi, nouveauxContacts: choisi.nouveauxContacts.filter((_, j) => j !== i) })}>✕</button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {/* 🔴🔴 (Arno, 29/11/2026, 14h48, point 3) « + Ajouter un contact » ouvre LE composant d'édition de contact de la fiche syndic, épuré (3e392de7 /
-              29b828c8), avec le contrôle de doublon d'e-mail (13322138) sur les contacts de CE syndic : Titre (postes + « Personnalisé… »), Civilité,
-              Prénom, Nom, téléphones et e-mails multiples libellés. Il part avec le bien, par la fonction de création de la fiche copropriété
-              (`creerContactSyndic`). CE QU'IL Y AVAIT : six champs à plat (un téléphone, un e-mail, une fonction en liste libre). */}
-          {ajout === null ? (
-            <button type="button" className="loc-ajouter-contact-syndic" onClick={() => { setAjout(nouveauAuClic('', false)); setMotif(null); }} data-ajouter-contact-syndic-bien>+ Ajouter un contact</button>
+          <p className="loc-muet" style={{ margin: 0 }}>Rattaché au bien à l’enregistrement (par son immeuble, comme dans la Gestion).</p>
+          {/* 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) « à quoi sert la case devant le nom du contact ? » — elle AFFECTAIT le contact à la COPROPRIÉTÉ (jamais au
+              bien ; aucun lien contact ↔ bien n'est enregistré ni lu ailleurs). CE QU'IL Y AVAIT : la liste à cases de TOUT l'annuaire du syndic, rien de
+              coché, et « + Ajouter un contact » à part. DÉSORMAIS LE bloc « Annuaire des contacts de cette copropriété » de la fiche copropriété (même
+              composant) : la copropriété a déjà CE syndic → ses contacts affectés, tels quels, et les gestes de la fiche (immédiats, même route) ; sinon
+              (syndic nouvellement rattaché, copropriété à créer) → les choix sont GARDÉS et appliqués à la copropriété à l'enregistrement du bien. */}
+          {copro === undefined ? <p className="gst-info">Chargement des contacts…</p> : immediat && copro !== null ? (
+            <div className="loc-syndic-annuaire" data-syndic-annuaire="immediat">
+              <style>{CSS_FICHE_COPROPRIETE}</style>{/* le bloc porte les règles de la fiche copropriété (titre, liste, boutons, recherche) : aucune copie */}
+              <ContactsSyndicCopropriete immeuble={copro.cle} copropriete={copro.nom ?? ''} syndicNom={choisi.nom} gestionnaires={copro.gestionnaires}
+                onChange={(g) => setCopro({ ...copro, gestionnaires: g })} />
+            </div>
           ) : (
-            <div className="loc-syndic-ajout fsy-epuree" data-ajout-contact-syndic>
-              <style>{CSS_FICHE_SYNDIC}</style>
-              <EpureeContexte.Provider value>
-                <ContactEnModification e={ajout} origine={ajout.depart ?? null} adresses={[]}
-                  rattacheTexte={`Rejoint l’annuaire de ${choisi.nom} et sera désigné pour ce bien, à l’enregistrement du bien.`}
-                  autresDuSyndic={fiche === null ? [] : contactsPourDoublonDeLaFiche(fiche)} syndicNom={choisi.nom}
-                  onUtiliserExistant={(cle) => {
-                    // « Utiliser ce contact existant » : il est DÉSIGNÉ pour ce bien (rien n'est créé)
-                    const id = idDeCleDoublon(cle);
-                    if (id !== null && !choisi.contactsIds.includes(id)) onChoisi({ ...choisi, contactsIds: [...choisi.contactsIds, id] });
-                    setAjout(null);
-                  }}
-                  onChange={(b) => setAjout({ ...ajout, brouillon: b })} onAnnuler={() => setAjout(null)}
-                  onValider={(p) => { onChoisi({ ...choisi, nouveauxContacts: [...choisi.nouveauxContacts, nouveauContactDuFormulaire(p ? { ...ajout.brouillon, ...p } : ajout.brouillon)] }); setAjout(null); }} />
-              </EpureeContexte.Provider>
-              {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
+            <div className="loc-syndic-annuaire" data-syndic-annuaire="differe">
+              <style>{CSS_FICHE_COPROPRIETE}</style>{/* le bloc porte les règles de la fiche copropriété (titre, liste, boutons, recherche) : aucune copie */}
+              <ContactsSyndicCopropriete immeuble={copro?.cle ?? adresse.libelle} syndicNom={choisi.nom}
+                gestionnaires={gestionnairesChoisis(fiche, choisi)} onChange={() => {}} acces={accesDiffere} />
+              <p className="loc-muet" style={{ margin: 0 }} data-syndic-annuaire-differe>Ces contacts seront affectés à la copropriété à l’enregistrement du bien.</p>
             </div>
           )}
         </div>

@@ -24,7 +24,7 @@ const API = '/api/admin/gestion/coproprietes/fiche';
 export const nomGestionnaire = (g: Pick<GestionnaireSyndic, 'civilite' | 'prenom' | 'nom'>): string =>
   [g.civilite, g.prenom, (g.nom ?? '').toLocaleUpperCase('fr-FR')].filter(Boolean).join(' ');
 
-type Trouve = GestionnaireSyndic & { rattache: boolean };
+export type Trouve = GestionnaireSyndic & { rattache: boolean };
 
 /**
  * 🔴 (Arno, 29/11/2026, 10h53, point 2) « la partie syndic est brouillon » — UN CONTACT EN LIGNES : ligne 1 = civilité, Prénom, NOM (en gras, la fonction
@@ -128,7 +128,15 @@ export function nouveauDepuisRecherche(q: string): Nouveau {
   if (t.replace(/\D/g, '').length >= 6 && !/[a-zA-ZÀ-ÿ]/.test(t)) return { ...vide, telephone: t };
   return { ...vide, nom: t };
 }
-type Lu = { etat: 'ok'; syndic: { id: number; nom: string }; contacts: Trouve[]; total: number } | { etat: 'sans_syndic' };
+export type Lu = { etat: 'ok'; syndic: { id: number; nom: string }; contacts: Trouve[]; total: number } | { etat: 'sans_syndic' };
+/** La réponse d'un geste (rattacher, détacher, créer) : la liste des contacts affectés, ou le doublon d'e-mail, ou le refus. */
+export type ReponseCsc = { etat?: string; motif?: string; gestionnaires?: GestionnaireSyndic[]; syndic?: string; doublons?: DoublonEmail[] };
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) L'ACCÈS AUX DONNÉES du bloc — par défaut la fiche copropriété (sa route, immédiate) ; « Nouveau bien » / « Modifier
+ * le bien » dont la copropriété n'a pas encore ce syndic en fournit un autre (les choix GARDÉS, appliqués à la copropriété à l'enregistrement du bien).
+ * Le bloc, lui, ne change pas : même affichage, mêmes gestes.
+ */
+export interface AccesContactsSyndic { chercher: (q: string) => Promise<Lu>; poster: (corps: Record<string, unknown>) => Promise<ReponseCsc> }
 
 /**
  * 🔴 (Arno, 29/11/2026, 10h53, point 4) le bouton « Créer un nouveau contact dans l'annuaire syndic » passe au ROUGE (rebond, puis pulsation douce) quand
@@ -158,9 +166,11 @@ export function phraseRattachement(nomCopropriete: string): string {
   return n !== '' ? `Sera rattaché à la copropriété ${n}` : 'Sera rattaché à cette copropriété';
 }
 
-export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange }: {
+export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange, acces }: {
   immeuble: string; /** le « Nom de la copropriété » saisi dans Identité (vide : « cette copropriété ») */ copropriete?: string;
   syndicNom: string; gestionnaires: readonly GestionnaireSyndic[]; onChange: (g: GestionnaireSyndic[]) => void;
+  /** 🔴 (16h16, point 1) un autre accès aux données (absent : la route de la fiche copropriété) */
+  acces?: AccesContactsSyndic;
 }) {
   const [ouvert, setOuvert] = useState(false);
   const [q, setQ] = useState('');
@@ -181,18 +191,19 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
     if (!ouvert) return;
     const c = new AbortController();
     const t = setTimeout(() => {
-      fetch(`${API}?contactsSyndic=${encodeURIComponent(immeuble)}&q=${encodeURIComponent(q.trim())}`, { cache: 'no-store', signal: c.signal })
-        .then((r) => r.json() as Promise<Lu>).then((d) => { if (!c.signal.aborted) setLu(d); })
+      (acces !== undefined ? acces.chercher(q.trim())
+        : fetch(`${API}?contactsSyndic=${encodeURIComponent(immeuble)}&q=${encodeURIComponent(q.trim())}`, { cache: 'no-store', signal: c.signal }).then((r) => r.json() as Promise<Lu>))
+        .then((d) => { if (!c.signal.aborted) setLu(d); })
         .catch((e: unknown) => { if ((e as Error)?.name !== 'AbortError') setMotif('La recherche n’a pas pu être faite : le serveur n’a pas répondu.'); });
     }, 200);
     return () => { clearTimeout(t); c.abort(); };
-  }, [ouvert, q, immeuble, version]);
+  }, [ouvert, q, immeuble, version, acces]);
 
   const poster = async (corps: Record<string, unknown>): Promise<boolean> => {
     setEnvoi(true); setMotif(null);
     try {
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...corps, immeuble }) });
-      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; gestionnaires?: GestionnaireSyndic[]; syndic?: string; doublons?: DoublonEmail[] };
+      const d: ReponseCsc = acces !== undefined ? await acces.poster(corps)
+        : await (await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...corps, immeuble }) })).json().catch(() => ({})) as ReponseCsc;
       if (d.etat === 'ok' && Array.isArray(d.gestionnaires)) { onChange(d.gestionnaires); setVersion((v) => v + 1); return true; }
       // 🔴 (Arno, 29/11/2026, 12h04, point 1) un e-mail déjà porté par un contact de ce syndic : rien n'est écrit, la fenêtre s'ouvre (le motif reste dit)
       if (d.etat === 'doublon_email' && Array.isArray(d.doublons) && d.doublons.length > 0 && corps.action === 'creer-contact-syndic') {

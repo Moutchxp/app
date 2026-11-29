@@ -5,8 +5,7 @@ import { journaliserContactsSyndic } from './journalSyndicCopro';
 import { cleEmail, cleImmeuble, cleNom, cleTelephone, contactNomme, emailPlausible, lireContactSaisi, telephoneComplet, type ContactSaisi } from './syndics';
 import { ecrireCoordonneesContact, insererContactSyndic } from './contactSyndicEcriture';
 import { doublonsEmail, motifDoublonAccepte, motifRefusDoublon, type ContactPourDoublon, type DoublonEmail } from './doublonEmailSyndic';
-import { normaliserTexte } from './annuaire';
-import { chiffresRecherche, motsRecherche } from './rechercheContactSyndic';
+import { contactRepond } from './rechercheContactSyndic';
 
 /**
  * ══ 🔴🔴 LES CONTACTS DU SYNDIC RATTACHÉS À UNE COPROPRIÉTÉ (Arno, 20/11/2026) ════════════════════════════════════════════════════════════════════════
@@ -56,22 +55,9 @@ export async function gestionnairesDe(q: RequeteTx | typeof query, syndicId: num
   return rows.map(versContact);
 }
 
-/** Le texte de recherche d'un contact (nom, prénom, fonction, téléphones en chiffres, e-mails). PUR. */
-export function texteRechercheContact(c: GestionnaireSyndic): string {
-  const k = c.coordonnees.map((x) => (x.sorte === 'telephone' ? x.valeur.replace(/\D/g, '').replace(/^33/, '0') : x.valeur)).join(' ');
-  return normaliserTexte(`${c.civilite ?? ''} ${c.prenom ?? ''} ${c.nom ?? ''} ${c.titre ?? ''} ${k}`);
-}
-
-/** Le contact répond-il à la recherche (tous les mots ; les chiffres d'un numéro tapé avec espaces) ? PUR. */
-export function contactRepond(c: GestionnaireSyndic, terme: string): boolean {
-  // 🔴 (Arno, 29/11/2026, 11h50, point 0) les règles de la recherche vivent dans rechercheContactSyndic : l'écran surligne avec les mêmes
-  const mots = motsRecherche(terme);
-  if (mots.length === 0) return true;
-  const texte = texteRechercheContact(c);
-  const chiffres = chiffresRecherche(terme);
-  if (chiffres !== '' && texte.replace(/ /g, '').includes(chiffres)) return true;
-  return mots.every((m) => texte.includes(m));
-}
+// 🔴 (Arno, 29/11/2026, 16h16, point 1) `texteRechercheContact` et `contactRepond` vivent dans rechercheContactSyndic (PUR) : l'écran de « Nouveau bien »
+// cherche avec les mêmes règles ; réexportées ici pour les appelants d'avant
+export { contactRepond, texteRechercheContact } from './rechercheContactSyndic';
 
 /** LA RECHERCHE dans l'annuaire complet du syndic en cours de la copropriété. LECTURE SEULE. */
 export async function rechercherContactsDuSyndic(immeuble: string, terme: string):

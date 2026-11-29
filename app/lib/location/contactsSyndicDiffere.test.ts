@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { gesteDiffere, gestionnairesChoisis, rechercheDifferee } from './contactsSyndicDiffere';
+
+/** 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) les contacts du syndic d'un bien, gardés pour l'enregistrement — les gestes du bloc sur la saisie. */
+const FICHE = { coproprietes: [], contacts: [
+  { id: 7, civilite: 'Mme' as const, prenom: 'Claire', nom: '_TEST', titre: 'Gestionnaire', tousImmeubles: false, immeubles: [], coordonnees: [{ id: 1, sorte: 'email' as const, libelle: null, valeur: 'claire@test.invalid' }] },
+  { id: 8, civilite: null, prenom: 'Paul', nom: 'Compta', titre: 'Comptable', tousImmeubles: false, immeubles: [], coordonnees: [{ id: 2, sorte: 'telephone' as const, libelle: 'Bureau', valeur: '0140000008' }] }] };
+const VIDE = { contactsIds: [], nouveauxContacts: [] };
+
+describe('les contacts du syndic, gardés pour l’enregistrement du bien', () => {
+  it('la recherche : les règles de la fiche copropriété (mots, chiffres d’un numéro) ; « déjà rattaché » = déjà choisi', () => {
+    expect(rechercheDifferee(FICHE, { id: 41, nom: 'S' }, VIDE, 'compta').contacts.map((c) => c.id)).toEqual([8]);
+    expect(rechercheDifferee(FICHE, { id: 41, nom: 'S' }, VIDE, '01 40 00').contacts.map((c) => c.id)).toEqual([8]);
+    expect(rechercheDifferee(FICHE, { id: 41, nom: 'S' }, { ...VIDE, contactsIds: [7] }, '').contacts.map((c) => [c.id, c.rattache])).toEqual([[7, true], [8, false]]);
+  });
+  it('rattacher (contacts de CE syndic seulement), « − » retire ; créer garde la saisie entière, avec un identifiant d’écran négatif', () => {
+    let r = gesteDiffere(FICHE, 'S', VIDE, { action: 'rattacher-contacts-syndic', contactIds: [7, 999] });
+    expect(r.choix.contactsIds).toEqual([7]);
+    expect(r.reponse.gestionnaires?.map((g) => g.id)).toEqual([7]);
+    const saisie = { id: null, titre: 'Assistante', prenom: 'Zoé', nom: '_Test', civilite: 'Mme', tousImmeubles: false, immeubles: [],
+      coordonnees: [{ id: null, sorte: 'telephone', libelle: '', valeur: '0699990011' }, { id: null, sorte: 'email', libelle: '', valeur: 'zoe@test.invalid' }] };
+    r = gesteDiffere(FICHE, 'S', r.choix, { action: 'creer-contact-syndic', contact: saisie });
+    expect(r.choix.nouveauxContacts).toEqual([{ civilite: 'Mme', prenom: 'Zoé', nom: '_Test', fonction: 'Assistante', telephone: '0699990011', email: 'zoe@test.invalid', saisie }]);
+    expect(gestionnairesChoisis(FICHE, r.choix).map((g) => [g.id, g.nom])).toEqual([[7, '_TEST'], [-1, '_Test']]);
+    r = gesteDiffere(FICHE, 'S', r.choix, { action: 'detacher-contact-syndic', contactId: -1 });
+    expect(r.choix).toEqual({ contactsIds: [7], nouveauxContacts: [] });
+    r = gesteDiffere(FICHE, 'S', r.choix, { action: 'detacher-contact-syndic', contactId: 7 });
+    expect(r.choix).toEqual(VIDE);
+  });
+  it('un e-mail déjà porté par un contact du syndic : « doublon_email » (la fenêtre), rien n’est gardé ; confirmé (« Créer quand même ») : gardé', () => {
+    const saisie = { id: null, titre: '', prenom: '', nom: 'Autre', tousImmeubles: false, immeubles: [], coordonnees: [{ id: null, sorte: 'email', libelle: '', valeur: 'CLAIRE@test.invalid' }] };
+    const r = gesteDiffere(FICHE, 'S', VIDE, { action: 'creer-contact-syndic', contact: saisie });
+    expect(r.reponse.etat).toBe('doublon_email');
+    expect(r.reponse.doublons?.map((d) => d.existant.id)).toEqual([7]);
+    expect(r.choix).toEqual(VIDE);
+    expect(gesteDiffere(FICHE, 'S', VIDE, { action: 'creer-contact-syndic', contact: { ...saisie, doublonsEmailAcceptes: ['claire@test.invalid'] } }).choix.nouveauxContacts).toHaveLength(1);
+  });
+});
