@@ -298,6 +298,28 @@ describe('🔴🔴 le bloc AG de « Nouveau bien » / « Modifier le bien »', (
     expect($('[data-ag-bien-arrete]')).toBeNull();
     global.fetch = avant;
   });
+  // 🔴🔴 (Arno, 29/11/2026, 15h31, point 3) « Aucune AG enregistrée pour cette copropriété » seulement sans AUCUNE AG ; sinon l'historique (même composant)
+  it('🔴 (15h31, point 3) aucune AG (passée ou à venir) : « Aucune AG enregistrée pour cette copropriété. » ; des AG : jamais la phrase, « Afficher l’historique des AG (x) » comme la fiche', async () => {
+    lu = { ...COPRO, entrees: [] };
+    await monter({ immeuble: 'residence test ag' });
+    expect($('[data-ag-bien] [data-agc-vide]').textContent).toBe('Aucune AG enregistrée pour cette copropriété.');
+    expect($('[data-ag-bien] [data-agc-historique-lien]')).toBeNull();
+    // une seule AG À VENIR (aucun PV) : avant, « Aucun PV d'AG enregistré pour cette copropriété » ; désormais rien de tel
+    lu = { ...COPRO, entrees: [ENTREE({ id: 3, type: 'prochaine', date: '2099-05-20', nature: 'ago', origine: 'fiche_copropriete' })] };
+    await monter({ immeuble: 'residence test ag 2' });
+    expect($('[data-ag-bien] [data-agc-vide]')).toBeNull();
+    expect($('[data-ag-bien]').textContent).not.toContain('Aucun PV');
+    // l'AGE, l'AGO et une AG plus ancienne : la plus ancienne va à l'historique ; le lien le déplie et le replie
+    lu = { ...COPRO, entrees: [...COPRO.entrees, ENTREE({ id: 4, date: '2022-03-10', nature: 'ago', origine: 'fiche_copropriete' })] };
+    await monter({ immeuble: 'residence test ag 3' });
+    const lien = $('[data-ag-bien] [data-agc-historique-lien]');
+    expect(lien.textContent).toBe('Afficher l’historique des AG (2)');
+    await clic(lien);
+    expect($('[data-ag-bien] [data-agc-historique] [data-agc-pvs]').textContent).toContain('10/03/2022');
+    expect($('[data-ag-bien] [data-agc-historique] [data-agc-corriger]')).toBeNull(); // en lecture : « Corriger » reste dans la fiche copropriété
+    await clic($('[data-ag-bien] [data-agc-historique-lien]'));
+    expect($('[data-ag-bien] [data-agc-historique]')).toBeNull();
+  });
   it('« Nouveau bien » : le PV saisi est GARDÉ (rien n’est envoyé), rattaché à l’enregistrement', async () => {
     await monter({ immeuble: 'residence test ag' });
     await clic($('[data-agc-ajouter-pv]'));

@@ -96,34 +96,16 @@ export function LignesResumeAgo({ resume, corriger }: { resume: ResumeAgCopropri
 }
 
 /**
- * La fiche Copropriété. 🔴🔴 (Arno, 23/11/2026) « on devrait non seulement pouvoir y ajouter des dates d'AG (date officielle uniquement […]), mais
- * aussi pouvoir voir l'historique complet des anciennes dates d'AG de la copropriété si on le souhaite (option d'affichage) » : « + Ajouter une AG »
- * (date OFFICIELLE, tenue ou fixée par convocation) ; par défaut la dernière AGO et la prochaine AG connues ; « Afficher l'historique des AG (N) »
- * déplie la liste complète d'avant — PV (avec « Corriger »), puis les autres dates — et un nouveau clic la replie.
+ * 🔴🔴 (Arno, 29/11/2026, 15h31, point 3) L'HISTORIQUE DES AG — un seul composant : la fiche copropriété (avec « Corriger ») et le bloc AG de « Nouveau bien » /
+ * « Modifier le bien » (lecture). « Afficher l'historique des AG (x) » déplie les PV puis les autres dates ; un nouveau clic replie. Rien si l'historique
+ * est vide.
  */
-function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble: string; copropriete: string | null; entrees: EntreeAg[]; onEntrees: (e: EntreeAg[], date?: string) => void }) {
-  const [form, setForm] = useState<{ corrige: EntreeAg | null } | null>(null);
+export function HistoriqueAg({ resume, corriger }: { resume: ResumeAgCopropriete; corriger?: (e: EntreeAg) => React.ReactNode }) {
   const [histo, setHisto] = useState(false);
-  const jour = aujourdhui();
-  // 🔴🔴 (Arno, 29/11/2026, 12h44) les deux lignes et l'historique, calculés à l'affichage depuis l'historique (aucune réécriture) : une AGO officielle
-  // dont la date est passée devient la « Dernière AGO » (en rouge) ; la dernière qu'elle remplace et tout le reste vont à l'historique
-  const resume = resumeAgCopropriete(entrees, jour);
-  const derniereAgo = resume.derniere;
   const pvs = pvsDeLaCopropriete(resume.historique);
   const autres = resume.historique.filter((e) => !pvs.includes(e));
-  // une AG officielle à venir (saisie ici) se corrige comme un PV
-  const corrigeable = (e: EntreeAg): boolean => e.type === 'prochaine' && e.statut === 'officielle' && e.date !== null;
-  const corriger = (e: EntreeAg) => (form !== null && form.corrige?.id === e.id
-    ? <FormulairePv immeuble={immeuble} corrige={e} officielle onFermer={() => setForm(null)} onEnregistre={(x, date) => { setForm(null); onEntrees(x, date); }} />
-    : <button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-corriger" disabled={form !== null} onClick={() => setForm({ corrige: e })} data-agc-corriger={e.id}>Corriger</button>);
   return (
-    <div className="agc" data-ag-copropriete-bloc data-agc-edition>
-      <p className="agc-titre">{TITRE_BLOC_AG}{copropriete !== null ? <> — <span data-agc-copropriete>{copropriete}</span></> : null}</p>
-      <LignesResumeAgo resume={resume} corriger={(e) => (corrigeable(e) || (e === derniereAgo && e.type === 'derniere') ? corriger(e) : null)} />
-      {form === null
-        ? <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-bouton--plein" onClick={() => setForm({ corrige: null })} data-agc-ajouter-pv>{LIBELLE_AJOUTER_DATE_AG}</button></p>
-        : form.corrige === null && <FormulairePv immeuble={immeuble} corrige={null} officielle onFermer={() => setForm(null)} onEnregistre={(e, date) => { setForm(null); onEntrees(e, date); }} />}
-      {/* (12h44) l'historique : les AG absentes des deux lignes ; le compteur dit leur nombre */}
+    <>
       {resume.historique.length > 0 && (
         <p className="agc-ajouter"><button type="button" className="fcp-lien agc-lien" aria-expanded={histo} onClick={() => setHisto((o) => !o)} data-agc-historique-lien>
           {lienHistoriqueAg(resume.historique.length, histo)}</button></p>)}
@@ -137,18 +119,49 @@ function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble
                 <span className="agc-pv-qui">saisie par {e.saisiePar} le {jourFrDe(e.saisieLe)} ({LIBELLE_ORIGINE_AG[e.origine] ?? e.origine})</span>
                 {e.note ? <span className="agc-pv-note" data-agc-pv-note>Note : {e.note}</span> : null}
                 {e.corrige ? <span className="agc-pv-trace" data-agc-pv-trace>{traceCorrection(e.corrige)}</span> : null}
-                {corriger(e)}
+                {corriger?.(e)}
               </li>))}
           </ul>)}
         {autres.length > 0 && <>
           <p className="agc-sous-titre">Autres dates (prochaines AG, dates retirées)</p>
           <ul className="agc-liste" data-agc-autres>
             {autres.map((e) => (
-              <li key={e.id} className={`agc-entree agc-entree--${e.type === 'derniere' ? 'tenue' : e.statut}${corrigeable(e) ? ' agc-pv' : ''}`} data-agc-entree={e.type} data-agc-statut={e.statut}>
-                {ligneEntreeAg(e)}{corrigeable(e) && corriger(e)}</li>
+              <li key={e.id} className={`agc-entree agc-entree--${e.type === 'derniere' ? 'tenue' : e.statut}${corriger?.(e) ? ' agc-pv' : ''}`} data-agc-entree={e.type} data-agc-statut={e.statut}>
+                {ligneEntreeAg(e)}{corriger?.(e)}</li>
             ))}
           </ul></>}
       </div>}
+    </>
+  );
+}
+
+/**
+ * La fiche Copropriété. 🔴🔴 (Arno, 23/11/2026) « on devrait non seulement pouvoir y ajouter des dates d'AG (date officielle uniquement […]), mais
+ * aussi pouvoir voir l'historique complet des anciennes dates d'AG de la copropriété si on le souhaite (option d'affichage) » : « + Ajouter une AG »
+ * (date OFFICIELLE, tenue ou fixée par convocation) ; par défaut la dernière AGO et la prochaine AG connues ; « Afficher l'historique des AG (N) »
+ * déplie la liste complète d'avant — PV (avec « Corriger »), puis les autres dates — et un nouveau clic la replie.
+ */
+function PvCopropriete({ immeuble, copropriete, entrees, onEntrees }: { immeuble: string; copropriete: string | null; entrees: EntreeAg[]; onEntrees: (e: EntreeAg[], date?: string) => void }) {
+  const [form, setForm] = useState<{ corrige: EntreeAg | null } | null>(null);
+  const jour = aujourdhui();
+  // 🔴🔴 (Arno, 29/11/2026, 12h44) les deux lignes et l'historique, calculés à l'affichage depuis l'historique (aucune réécriture) : une AGO officielle
+  // dont la date est passée devient la « Dernière AGO » (en rouge) ; la dernière qu'elle remplace et tout le reste vont à l'historique
+  const resume = resumeAgCopropriete(entrees, jour);
+  const derniereAgo = resume.derniere;
+  // une AG officielle à venir (saisie ici) se corrige comme un PV
+  const corrigeable = (e: EntreeAg): boolean => e.type === 'prochaine' && e.statut === 'officielle' && e.date !== null;
+  const corriger = (e: EntreeAg) => (form !== null && form.corrige?.id === e.id
+    ? <FormulairePv immeuble={immeuble} corrige={e} officielle onFermer={() => setForm(null)} onEnregistre={(x, date) => { setForm(null); onEntrees(x, date); }} />
+    : <button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-corriger" disabled={form !== null} onClick={() => setForm({ corrige: e })} data-agc-corriger={e.id}>Corriger</button>);
+  return (
+    <div className="agc" data-ag-copropriete-bloc data-agc-edition>
+      <p className="agc-titre">{TITRE_BLOC_AG}{copropriete !== null ? <> — <span data-agc-copropriete>{copropriete}</span></> : null}</p>
+      <LignesResumeAgo resume={resume} corriger={(e) => (corrigeable(e) || (e === derniereAgo && e.type === 'derniere') ? corriger(e) : null)} />
+      {form === null
+        ? <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton agc-bouton--plein" onClick={() => setForm({ corrige: null })} data-agc-ajouter-pv>{LIBELLE_AJOUTER_DATE_AG}</button></p>
+        : form.corrige === null && <FormulairePv immeuble={immeuble} corrige={null} officielle onFermer={() => setForm(null)} onEnregistre={(e, date) => { setForm(null); onEntrees(e, date); }} />}
+      {/* (12h44) l'historique : les AG absentes des deux lignes ; le compteur dit leur nombre — 🔴 (15h31, point 3) un composant partagé avec le bloc AG du bien */}
+      <HistoriqueAg resume={resume} corriger={(e) => (e.type === 'derniere' || corrigeable(e) ? corriger(e) : null)} />
       <style>{CSS_AG_COPROPRIETE}</style>
     </div>
   );
@@ -263,6 +276,8 @@ function FormulairePv({ immeuble, corrige, onFermer, onEnregistre, api = API, ac
  */
 const API_LOCATION = '/api/admin/location';
 export interface AgDuBienLu { copropriete: { libelle: string; cle: string; id?: number } | null; immeuble: string | null; entrees: EntreeAg[]; pv: boolean }
+/** 🔴 (Arno, 29/11/2026, 15h31, point 3) la copropriété n'a aucune AG (passée ou à venir) */
+export const MOT_AUCUNE_AG = 'Aucune AG enregistrée pour cette copropriété.';
 export const MOT_SANS_ADRESSE_AG = 'Choisissez d’abord l’adresse du bien : les PV d’AG de sa copropriété s’afficheront ici.';
 export const MOT_SANS_COPRO_AG = 'Ce bien n’est relié à aucune copropriété : un PV saisi ici sera rattaché à sa copropriété à l’enregistrement du bien (à défaut, gardé « à rattacher à une copropriété »).';
 
@@ -318,7 +333,11 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
       {d !== null && copro !== null && <div data-ag-bien-resume><LignesResumeAgo resume={resume} /></div>}
       {montrerDernierPv && dernier !== null && (
         <p className="agc-entree agc-entree--tenue agc-dernier" data-ag-bien-dernier>Dernier PV : <strong>{dateFr(dernier.date as string)}</strong> — {LIBELLE_NATURE_AG[natureDe(dernier)]}</p>)}
-      {d !== null && copro !== null && pvs.length === 0 && <p className="loc-muet agc-vide" data-agc-vide>Aucun PV d’AG enregistré pour cette copropriété.</p>}
+      {/* 🔴🔴 (Arno, 29/11/2026, 15h31, point 3) CE QU'IL Y AVAIT : « Aucun PV d'AG enregistré pour cette copropriété. » dès qu'aucun PV n'était là (même avec
+          des AG à venir). Désormais la phrase ne vient que si la copropriété n'a AUCUNE AG (passée ou à venir) ; sinon l'historique, comme la fiche */}
+      {d !== null && copro !== null && (d.entrees.length === 0
+        ? <p className="loc-muet agc-vide" data-agc-vide>{MOT_AUCUNE_AG}</p>
+        : <HistoriqueAg resume={resume} />)}
       {enAttente.length > 0 && (
         <ul className="agc-liste" data-ag-bien-en-attente>
           {enAttente.map((x, i) => (
