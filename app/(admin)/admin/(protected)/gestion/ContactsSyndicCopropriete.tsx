@@ -314,8 +314,9 @@ const CSS_CSC = `
 .csc-boutons{display:flex;flex-wrap:wrap;gap:8px}
 .csc-resultats li{list-style:none}
 .csc-choix{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:6px 0;cursor:pointer;overflow-wrap:anywhere}
-.csc-choix input{width:22px;height:22px;flex:0 0 auto;margin-top:11px}
-.csc-choix .csc-l1{min-height:44px}
+/* (Arno, 29/11/2026, 18h01) les coordonnees COLLEES sous la ligne du nom (aucun minimum de hauteur sur cette ligne : la cible tactile reste le libelle
+   entier, 44 px au moins) ; la case alignee sur la ligne du NOM (centree sur sa premiere ligne, 1.3em), pas sur tout le bloc */
+.csc-choix input{width:22px;height:22px;flex:0 0 auto;font-size:inherit;margin:calc((1.3em - 22px) / 2) 0 0}
 .csc-choix--deja{cursor:default;color:var(--color-svv-muted)}
 .csc-deja{color:var(--color-svv-green-ink);font-weight:700}
 /* (Arno, 29/11/2026, point 4) bouton pleine largeur, fond blanc ; ROUGE quand la recherche ne trouve rien : le rebond leger (ccl-rebond), puis la

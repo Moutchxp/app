@@ -108,6 +108,12 @@ describe('les contacts du syndic de cette copropriété', () => {
     // 🔴 (Arno, 29/11/2026, 17h52) une ligne d'espace sous le titre, avant le premier contact (et avant la mention rouge, même titre, même règle)
     expect($('[data-csc-titre]').classList.contains('csc-titre')).toBe(true);
     expect([...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ')).toContain('.fcp-sous-titre.csc-titre{margin-bottom:1lh}');
+    // 🔴 (Arno, 29/11/2026, 18h01) recherche et annuaire : les coordonnées COLLÉES sous la ligne du nom (plus de hauteur minimale sur cette ligne), la case
+    // alignée sur la ligne du nom ; la cible tactile reste le libellé entier (44 px au moins)
+    const css18 = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css18).not.toContain('.csc-choix .csc-l1{min-height');
+    expect(css18).toContain('.csc-choix input{width:22px;height:22px;flex:0 0 auto;font-size:inherit;margin:calc((1.3em - 22px) / 2) 0 0}');
+    expect(css18).toContain('.csc-choix{display:flex;align-items:flex-start;gap:10px;min-height:44px;');
     expect(container.textContent).not.toContain('Contact(s) syndic de cette copropriété');
     const c = $('[data-csc-rattache="7"] [data-csc-contact="7"]');
     // (13h46, point 1) une grille : la ligne du nom, l'action (sa propre colonne, à droite, sur la hauteur du contact), puis les coordonnées
