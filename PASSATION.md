@@ -2043,6 +2043,20 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
   `ClasserMail.tsx`, déjà avant ce lot). Chrome (ordinateur, 390 px, clair, sombre), lecture seule. Captures `.captures/demandes-12h57/`.
   ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 13h46 — présentation des contacts (ContactEnLignes) ; ronds gris → pastille partagée (aucune migration)
+- **Point 1 (`f169636a`)** — `ContactEnLignes` en GRILLE : badge | nom puis coordonnées (même bord) | action (« − », « Modifier », sur toute la hauteur).
+  `ul.csc-grille` partage ses colonnes (subgrid) : un seul bord pour tous les contacts du bloc (badge le plus long). Écran ≤ 600 px : badge au-dessus,
+  tout au bord gauche. Sert aux habitants et gardiens, à l'annuaire des contacts du syndic, aux résultats de recherche, à la fenêtre « déjà utilisée ».
+- **Point 2 (`da74baa1`)** — interligne 1,3 dans un contact, 14 px entre deux contacts (`ul.csc-grille{row-gap:14px}`).
+- **Point 3 (`b73fc018`)** — « Téléphone : » / « E-mail : » (`LIBELLE_TELEPHONE`, `LIBELLE_EMAIL`, discrets) dans une colonne fixe de 5,6 em, la valeur
+  ensuite (`.csc-valeur`, qui garde `data-csc-tel` / `data-csc-mail`) ; écran étroit : l'action ne couvre que badge et nom, les coordonnées prennent
+  toute la largeur (pas de coupure).
+- **Point 4 (`17ac87db`, décision (a))** — `loc-num` (rond gris) remplacé partout par `PastilleBloc` (27 emplois, 10 fichiers ; règle `.loc-num` retirée
+  de commun.tsx). Décisions (b) et (c) : rattachements du fil, « avant / après » et groupes produits par les données restent sans numéro.
+- Contrôles : `npm test` VERT (1 912 fichiers, 28 611 tests), shell propre ; `tsc` = 0. Chrome (ordinateur, 390 px, clair, sombre) : fiche 157 avec des
+  contacts _TEST AJOUTÉS À LA RÉPONSE DE LECTURE dans le navigateur (rien d'écrit en base), pages Nouveau bien / Nouveau locataire. Captures et journaux
+  `.captures/contacts-13h46/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2050,7 +2064,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
