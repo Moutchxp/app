@@ -49,8 +49,13 @@ export function Surligne({ texte, terme }: { texte: string; terme: string }) {
 /** 🔴 (Arno, 29/11/2026, 13h46, point 3) les libellés des lignes de coordonnées */
 export const LIBELLE_TELEPHONE = 'Téléphone :';
 export const LIBELLE_EMAIL = 'E-mail :';
-export function ContactEnLignes({ g, avant = null, droite = null, apres = null, surligne = '', emailsEnRouge = [] }: {
+type CoordAffichable = ContactAffichable['coordonnees'][number];
+export function ContactEnLignes({ g, avant = null, droite = null, apres = null, surligne = '', emailsEnRouge = [], valeur, actions }: {
   g: ContactAffichable;
+  /** 🔴 (Arno, 29/11/2026, 17h16, points 2 et 3) la valeur d'une coordonnée habillée par l'écran (le lien d'appel, « Écrire depuis gestion@ ») ; absente : le texte */
+  valeur?: (k: CoordAffichable, texte: React.ReactNode) => React.ReactNode;
+  /** 🔴 (17h16, point 3) les gestes d'une coordonnée (« Copier », la case, « Écrire »), à DROITE après le libellé, alignés en colonne */
+  actions?: (k: CoordAffichable) => React.ReactNode;
   /** (point 2 de 11h24) le badge de statut d'un habitant (Gardien, Copropriétaire…), au début de la ligne 1 */ avant?: React.ReactNode;
   droite?: React.ReactNode; apres?: React.ReactNode;
   /** (point 0 de 11h50) la recherche : ce qui y répond est surligné (nom, prénom, fonction, téléphone, e-mail) */ surligne?: string;
@@ -66,7 +71,10 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
   const lignes = 1 + tels.length + mails.length;
   /* 🔴 (Arno, 29/11/2026, 16h49, point 1) le libellé de la coordonnée (Standard, Ligne directe, Portable… ou personnalisé), aligné à DROITE sur sa ligne ;
      sans libellé, rien à droite */
-  const etiquette = (l: string | null | undefined) => ((l ?? '').trim() === '' ? null : <span className="csc-etiquette" data-csc-etiquette>{(l ?? '').trim()}</span>);
+  const habiller = (k: CoordAffichable, texte: React.ReactNode): React.ReactNode => (valeur ? valeur(k, texte) : texte);
+  // avec des gestes, le libellé garde sa colonne (vide s'il n'y en a pas) : les gestes s'alignent d'une ligne à l'autre
+  const gestes = (k: CoordAffichable): React.ReactNode => (actions ? <span className="csc-actions" data-csc-actions>{actions(k)}</span> : null);
+  const etiquette = (l: string | null | undefined) => ((l ?? '').trim() === '' ? (actions ? <span className="csc-etiquette" aria-hidden="true" /> : null) : <span className="csc-etiquette" data-csc-etiquette>{(l ?? '').trim()}</span>);
   return (
     <span className="csc-contact" data-csc-contact={g.id ?? ''}>
       {avant !== null && <span className="csc-badge">{avant}</span>}
@@ -78,13 +86,13 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
       {/* 🔴 (Arno, 29/11/2026, 13h46, point 3) « Téléphone : » / « E-mail : » devant chaque ligne (libellé discret, valeur normale) ; la colonne des
           libellés a une largeur fixe : les valeurs s'alignent d'une ligne à l'autre et d'un contact à l'autre */}
       {tels.map((k, i) => (
-        <span key={`t${i}`} className="csc-coord"><span className="csc-libelle">{LIBELLE_TELEPHONE}</span>
-          <span className="csc-valeur" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>{etiquette(k.libelle)}</span>))}
+        <span key={`t${i}`} className={`csc-coord${actions ? ' csc-coord--actions' : ''}`}><span className="csc-libelle">{LIBELLE_TELEPHONE}</span>
+          <span className="csc-valeur" data-csc-tel>{habiller(k, <Surligne texte={telephoneLisible(k.valeur)} terme={surligne} />)}</span>{etiquette(k.libelle)}{gestes(k)}</span>))}
       {mails.map((k, i) => {
         const rouge = emailsEnRouge.includes(cleEmailDoublon(k.valeur));
         return (
-          <span key={`m${i}`} className="csc-coord"><span className="csc-libelle">{LIBELLE_EMAIL}</span>
-            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}><Surligne texte={k.valeur} terme={surligne} /></span>{etiquette(k.libelle)}</span>);
+          <span key={`m${i}`} className={`csc-coord${actions ? ' csc-coord--actions' : ''}`}><span className="csc-libelle">{LIBELLE_EMAIL}</span>
+            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}>{habiller(k, <Surligne texte={k.valeur} terme={surligne} />)}</span>{etiquette(k.libelle)}{gestes(k)}</span>);
       })}
     </span>
   );
@@ -105,6 +113,10 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-etiquette{grid-column:3;justify-self:end;text-align:right;color:var(--color-svv-muted);font-size:.85em;white-space:nowrap;padding-left:.6em}
 /* ecran etroit : le numero d un seul tenant, le libelle de droite passe sur deux lignes s il le faut */
 @media (max-width: 600px){.csc-valeur[data-csc-tel]{white-space:nowrap}.csc-etiquette{white-space:normal;max-width:6.5em}}
+/* (Arno, 29/11/2026, 17h16, point 3) avec des gestes : libelle | valeur | libelle de la coordonnee (colonne FIXE) | gestes (colonne FIXE) — alignes en colonnes */
+.csc-coord--actions{grid-template-columns:5.6em minmax(0,1fr) 8.5em auto}
+.csc-actions{grid-column:4;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-left:.6em}
+@media (max-width: 600px){.csc-coord--actions{grid-template-columns:5.6em minmax(0,1fr) auto}.csc-coord--actions .csc-actions{grid-column:1 / -1;justify-content:flex-start;padding:2px 0 4px}}
 .csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}
 .csc-valeur{min-width:0;overflow-wrap:anywhere}
 ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}

@@ -1,5 +1,6 @@
 'use client';
 
+import { ContactEnLignes, CSS_CONTACT_EN_LIGNES } from '../gestion/ContactsSyndicCopropriete';
 import { LienRetour, useEtatRetour } from '../_composants/NavigationRetour';
 import { FiltreOrigineACompleter } from './FiltreOrigineACompleter';
 import { CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS, EnTeteLocation, EtatLecture, liste, useLecture } from './commun';
@@ -14,7 +15,7 @@ import { libelleEnGestion } from '../../../../lib/location/lotsVacants';
 import { BoutonCopier, CSS_BOUTON_COPIER } from '../gestion/BoutonCopier';
 import { BoutonEcrireSelection, CaseMail, CSS_SELECTION_MAILS, FournisseurSelectionMails, useEtatSelectionMails } from '../gestion/SelectionMails';
 import { lienAppel, telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
-import { coordonneesDuCabinet, LIBELLE_DEFAUT_CABINET, prenomNomCivil } from '../../../../lib/gestion/syndics';
+import { coordonneesDuCabinet, LIBELLE_DEFAUT_CABINET } from '../../../../lib/gestion/syndics';
 import { FicheCopropriete } from '../gestion/FicheCopropriete';
 import { FicheSyndic } from '../gestion/FicheSyndic';
 import { createPortal } from 'react-dom';
@@ -341,8 +342,8 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
               const ouvrir = () => { setCoproOuverte(c.libelle); };
               return (
                 <li key={c.id} className="loc-copro" data-copro={c.cle} role="link" tabIndex={0} title="Ouvrir la fiche de la copropriété"
-                  onClick={(e) => { if ((e.target as HTMLElement).closest('a, button')) return; ouvrir(); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !(e.target as HTMLElement).closest('a, button')) ouvrir(); }}>
+                  onClick={(e) => { if ((e.target as HTMLElement).closest('a, button, [data-collaborateurs-copro]')) return; ouvrir(); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !(e.target as HTMLElement).closest('a, button, [data-collaborateurs-copro]')) ouvrir(); }}>
                   {r?.nom && <p className="loc-copro-nom" data-copro-nom>{r.nom}</p>}
                   <ul className="loc-copro-adresses" data-adresses-copro={c.cle}>
                     {adresses.map((a, i) => (
@@ -403,22 +404,24 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
                     const collabs = liste(s.contacts).filter((k) => k.tousImmeubles || k.immeubles.some((x) => cles.includes(x)));
                     return (
                       <div className="loc-copro-collabs" data-collaborateurs-copro={c.cle}>
+                        {/* 🔴🔴 (Arno, 29/11/2026, 17h16, point 2) LE composant ContactEnLignes (ligne 1 : civilité Prénom NOM · fonction ; une ligne par téléphone et
+                            par e-mail, « Téléphone : » / « E-mail : », le libellé à droite), en lecture ; l'appel et « Écrire depuis gestion@ » gardés sur la valeur ;
+                            un clic dans cette zone n'ouvre pas la fiche copropriété. CE QU'IL Y AVAIT : « Principal de copropriété : M. Olivier FABRE  e-mail » sur
+                            une ligne. */}
+                        <style>{CSS_CONTACT_EN_LIGNES}</style>
                         {collabs.length === 0 ? <p className="loc-muet" data-aucun-collaborateur>Aucun collaborateur du syndic affecté à cette copropriété</p>
-                          : collabs.map((k) => {
-                            const nomC = prenomNomCivil(k.civilite ?? null, k.prenom, k.nom) || 'Contact';
-                            const tels = liste(k.coordonnees).filter((x) => x.sorte === 'telephone');
-                            const mails = liste(k.coordonnees).filter((x) => x.sorte === 'email');
-                            return (
-                              <p key={k.id} className="loc-copro-collab" data-collaborateur={k.id}>
-                                <span className="loc-copro-collab-nom">{(k.titre ?? '').trim() !== '' ? `${(k.titre ?? '').trim()} : ` : ''}{nomC}</span>
-                                {tels.map((t) => { const lien = lienAppel(t.valeur); const lisible = telephoneLisible(t.valeur);
-                                  return <span key={t.id} className="loc-copro-collab-coord">{lien !== null ? <a href={lien}>{lisible}</a> : lisible}</span>; })}
-                                {mails.map((m) => <span key={m.id} className="loc-copro-collab-coord">{ecrire.onEcrire !== undefined
-                                  ? <button type="button" className="loc-lien-bouton" data-ecrire-collaborateur={m.valeur.trim()}
-                                      onClick={() => ecrire.onEcrire?.(m.valeur.trim(), { syndicId: id, lotId: null })} title="Écrire depuis gestion@">{m.valeur.trim()}</button>
-                                  : <a href={`mailto:${m.valeur.trim()}`}>{m.valeur.trim()}</a>}</span>)}
-                              </p>);
-                          })}
+                          : <ul className="fcp-liste csc-grille loc-copro-collabs-liste">{collabs.map((k) => (
+                            <li key={k.id} className="loc-copro-collab" data-collaborateur={k.id}>
+                              <ContactEnLignes g={{ id: k.id, civilite: k.civilite ?? null, prenom: k.prenom, nom: k.nom, titre: k.titre,
+                                coordonnees: liste(k.coordonnees).map((x) => ({ sorte: x.sorte, valeur: x.valeur, libelle: x.libelle })) }}
+                                valeur={(x, texte) => {
+                                  if (x.sorte === 'telephone') { const lien = lienAppel(x.valeur); return lien !== null ? <a href={lien}>{texte}</a> : texte; }
+                                  return ecrire.onEcrire !== undefined
+                                    ? <button type="button" className="loc-lien-bouton" data-ecrire-collaborateur={x.valeur.trim()}
+                                        onClick={() => ecrire.onEcrire?.(x.valeur.trim(), { syndicId: id, lotId: null })} title="Écrire depuis gestion@">{texte}</button>
+                                    : <a href={`mailto:${x.valeur.trim()}`}>{texte}</a>;
+                                }} />
+                            </li>))}</ul>}
                       </div>);
                   })()}
                   {liste(c.lots).length === 0 ? <p className="loc-muet loc-copro-biens">aucun bien de l’annuaire</p> : (
