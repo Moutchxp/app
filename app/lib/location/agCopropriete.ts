@@ -111,8 +111,12 @@ export interface PropositionAg {
   projectionPerimee?: string | null;
 }
 export function propositionAg(entrees: readonly EntreeAg[], aujourdhui: string): PropositionAg {
-  const d = derniereAgTenue(entrees);
-  const o = prochaineAgOfficielle(entrees, aujourdhui);
+  // 🔴 (décision d'Arno, 29/11/2026, 12h57, point 4) « Valider la sortie » lit la dernière / la prochaine AGO par LA règle de la fiche copropriété
+  // (`resumeAgCopropriete`, dc81e107) : la dernière = la plus récente des AGO tenues et des AGO officielles passées ; la prochaine = la plus PROCHE AGO
+  // officielle à venir. CE QU'IL Y AVAIT : `derniereAgTenue` seule, et la prochaine officielle la plus récemment SAISIE (`prochaineAgOfficielle`).
+  const r = resumeAgCopropriete(entrees, aujourdhui);
+  const d = r.derniere;
+  const o = r.prochaine;
   const derniere = d === null ? null : { date: d.date as string, par: d.saisiePar, le: d.saisieLe };
   if (o !== null) return { derniere, prochaine: { date: o.date as string, statut: 'officielle', mention: null, par: o.saisiePar, le: o.saisieLe } };
   const p = derniere === null ? null : unAnApres(derniere.date);

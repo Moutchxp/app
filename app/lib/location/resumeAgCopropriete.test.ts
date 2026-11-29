@@ -50,3 +50,28 @@ describe('le résumé « Prochaine AGO » / « Dernière AGO » de la fiche copr
     expect(ids(r)).toEqual({ prochaine: null, derniere: null, historique: [1, 2] });
   });
 });
+
+describe('🔴 (décision d’Arno, 29/11/2026, 12h57, point 4) une seule règle « dernière / prochaine AGO » ; le module 20 % n’en dépend pas', () => {
+  it('« Valider la sortie » (propositionAg), la fiche d’un bien (lireAg, AgDuBien) et la fiche copropriété appellent TOUS resumeAgCopropriete — pas de copie', async () => {
+    const { readFileSync } = await import('node:fs');
+    const lire = (f: string) => readFileSync(`${process.cwd()}/${f}`, 'utf8');
+    expect(lire('app/lib/location/agCopropriete.ts')).toContain('const r = resumeAgCopropriete(entrees, aujourdhui);');
+    expect(lire('app/lib/location/immeubleAgRepo.ts')).toContain('return resumeAgCopropriete(await entreesAg(');
+    const ecran = lire('app/(admin)/admin/(protected)/gestion/AgCopropriete.tsx');
+    expect(ecran).toContain('const resume = resumeAgCopropriete(entrees, jour);');
+    expect(ecran).toContain("resumeAgCopropriete(d?.entrees ?? [], aujourdhui()).derniere");
+  });
+  it('le module « 20 % à restituer » (suivi, catégories, dates limites, compteurs) ne lit AUCUNE de ces règles : ses AGO sont toutes les AGO officielles datées ; « copropriété à compléter » = aucune AGO officielle (inchangé)', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['app/lib/location/vingtPourcent.ts', 'app/lib/location/vingtPourcentRepo.ts']) {
+      const src = readFileSync(`${process.cwd()}/${f}`, 'utf8');
+      for (const regle of ['propositionAg', 'derniereAgTenue', 'prochaineAgOfficielle', 'resumeAgCopropriete', 'prochaineAgConnue']) expect(src, `${f} : ${regle}`).not.toContain(regle);
+    }
+    const { agosOfficielles, datesManquantes } = await import('./vingtPourcent');
+    expect(agosOfficielles([{ statut: 'officielle', date: '2026-12-15', nature: 'ago' }, { statut: 'officielle', date: '2025-06-10', nature: 'ago' },
+      { statut: 'projetee', date: '2027-03-01', nature: 'ago' }, { statut: 'officielle', date: '2026-01-01', nature: 'age' }])).toEqual(['2025-06-10', '2026-12-15']);
+    const copro = { id: 1, libelle: '_TEST', cle: '_test' } as never;
+    expect(datesManquantes([{ copro, arrete: null, officielles: [], locataires: ['_TEST'] }]).map((m) => m.manque)).toEqual([['derniere_ago', 'arrete']]);
+    expect(datesManquantes([{ copro, arrete: null, officielles: ['2026-12-15'], locataires: ['_TEST'] }]).map((m) => m.manque)).toEqual([['arrete']]);
+  });
+});

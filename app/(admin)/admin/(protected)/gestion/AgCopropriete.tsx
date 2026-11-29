@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { A_RATTACHER, AG_EN_ATTENTE_MAX, dateFr, jourFrDe, LIBELLE_NATURE_AG, LIBELLE_ORIGINE_AG, LIBELLE_STATUT_AG, ligneEntreeAg, MENTION_AG_OFFICIELLE, natureDe, NOTE_PV_MAX,
-  pvsDeLaCopropriete, resumeAgCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, derniereAgTenue, type ChampPv, type EntreeAg,
+  pvsDeLaCopropriete, resumeAgCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, type ChampPv, type EntreeAg,
   type NatureAg, type SaisiePv } from '../../../../lib/location/agCopropriete';
 
 /**
@@ -265,7 +265,8 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
   const copro = d?.copropriete ?? null;
   const pvs = pvsDeLaCopropriete(d?.entrees ?? []);
   const dernier = pvs[0] ?? null;
-  const derniereAgo = dernier !== null && natureDe(dernier) === 'age' ? derniereAgTenue(d?.entrees ?? []) : null;
+  // 🔴 (décision d'Arno, 29/11/2026, 12h57, point 4) la dernière AGO « pour information » : LA règle de la fiche copropriété (dc81e107)
+  const derniereAgo = dernier !== null && natureDe(dernier) === 'age' ? resumeAgCopropriete(d?.entrees ?? [], aujourdhui()).derniere : null;
   // tout de suite : un bien déjà enregistré, relié à sa copropriété ; sinon le PV est gardé et part avec le bien
   const immediat = lotId !== undefined && copro !== null;
   return (

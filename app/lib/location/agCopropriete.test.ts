@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { quandRestitution, unMoisApres, prochaineAgConnue, phraseDateAg, libelleCaseMentionAg,
+import { quandRestitution, unMoisApres, prochaineAgConnue, resumeAgCopropriete, phraseDateAg, libelleCaseMentionAg,
   avecMentionAgLocataire, avecMentionAgProprietaire, derniereAgTenue, entreesAAjouter, ligneEntreeAg, lignesAg, moisAnnee, propositionAg, prochaineAgOfficielle,
   sansMentionAg, unAnApres, verifierSaisieAg, MENTION_PROJECTION, MOTIF_AG_DERNIERE, MOTIF_AG_PROCHAINE, MOTIF_AG_STATUT, type EntreeAg, verifierPv, mentionAg, LIBELLE_DERNIERE_AGO, LIBELLE_PROCHAINE_AGO, AIDE_AGO, projectionPassee, texteAlerteProjection, MOTIF_AG_PROJETEE_PASSEE, pvsDeLaCopropriete, LIBELLE_NATURE_AG, MOTIF_PV_DATE, MOTIF_PV_FUTUR, MOTIF_PV_NATURE } from './agCopropriete';
 import { mailsValidationSortie, PARAGRAPHE_RETENUE_LOCATAIRE, PHRASE_RETENUE_PROPRIETAIRE, type DonneesValidationSortie } from './validationSortie';
@@ -30,9 +30,20 @@ describe('le préremplissage depuis l’historique', () => {
     const off = E({ type: 'prochaine', statut: 'officielle', date: '2027-04-02', saisiePar: 'Paul Syndic', saisieLe: '2026-10-01T09:00:00Z' });
     expect(prochaineAgOfficielle([E({}), off], AUJ)).toBe(off);
     expect(propositionAg([E({}), off], AUJ).prochaine).toEqual({ date: '2027-04-02', statut: 'officielle', mention: null, par: 'Paul Syndic', le: '2026-10-01T09:00:00Z' });
-    expect(propositionAg([E({}), { ...off, date: '2026-04-02' }], AUJ).prochaine).toMatchObject({ date: '2027-03-12', statut: null });
+    // 🔴 (décision d'Arno, 29/11/2026, 12h57, point 4) passée, l'AGO officielle du 02/04/2026 DEVIENT la dernière AGO (règle de dc81e107) : la
+    // projection repart d'elle. CE QU'IL Y AVAIT : la dernière restait l'AGO tenue du 12/03/2026, projection 12/03/2027.
+    expect(propositionAg([E({}), { ...off, date: '2026-04-02' }], AUJ)).toMatchObject({ derniere: { date: '2026-04-02' }, prochaine: { date: '2027-04-02', statut: null } });
     // une projection n'est jamais proposée comme officielle
     expect(propositionAg([E({}), { ...off, statut: 'projetee' }], AUJ).prochaine?.statut).toBeNull();
+  });
+  it('🔴 (décision d’Arno, 29/11/2026, 12h57, point 4) « Valider la sortie » suit LA règle de la fiche copropriété : la prochaine = la plus PROCHE AGO officielle à venir (pas la plus récemment saisie) ; une AGE n’y entre jamais', () => {
+    const loin = E({ id: 7, type: 'prochaine', statut: 'officielle', date: '2027-06-01', saisieLe: '2026-11-20T09:00:00Z' });
+    const proche = E({ id: 8, type: 'prochaine', statut: 'officielle', date: '2027-02-01', saisieLe: '2026-10-01T09:00:00Z' });
+    const age = E({ id: 9, type: 'prochaine', statut: 'officielle', date: '2026-12-15', nature: 'age', saisieLe: '2026-11-25T09:00:00Z' });
+    expect(propositionAg([E({}), loin, proche, age], AUJ).prochaine?.date).toBe('2027-02-01');
+    // la même réponse que le résumé de la fiche copropriété
+    const r = resumeAgCopropriete([E({}), loin, proche, age], AUJ);
+    expect([r.prochaine?.date, r.derniere?.date]).toEqual(['2027-02-01', propositionAg([E({}), loin, proche, age], AUJ).derniere?.date]);
   });
   it('rien de connu : les deux champs vides', () => {
     expect(propositionAg([], AUJ)).toEqual({ derniere: null, prochaine: null });

@@ -4,7 +4,8 @@ import { colonneExisteMemo } from './sondeLocation';
 import { immeubleDeLAg, verifierDateAg } from './immeubleAg';
 import { familleDeCategorie } from './bienComplet';
 import { ajouterEntreesAg, coproprieteDeCle, entreesAg, historiqueAgDisponible } from './agCoproprieteRepo';
-import { derniereAgTenue, type OrigineAg } from './agCopropriete';
+import { derniereAgTenue, resumeAgCopropriete, type OrigineAg } from './agCopropriete';
+import { jourParis } from '../temps/paris';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LA DERNIÈRE AG, PAR IMMEUBLE (migration 377). IMPUR (base). ════════════════════════════════════
@@ -46,7 +47,8 @@ export async function immeubleAgDuLot(lotId: number): Promise<{ cle: string; lib
 export async function lireAg(cle: string): Promise<string | null> {
   if (await historiqueAgDisponible()) {
     const copro = await coproprieteDeCle(cle);
-    return derniereAgTenue(await entreesAg({ coproprieteId: copro?.id ?? null, cle, lotId: null }))?.date ?? null;
+    // 🔴 (décision d'Arno, 29/11/2026, 12h57, point 4) la règle de la fiche copropriété (dc81e107) : une AGO officielle passée compte aussi
+    return resumeAgCopropriete(await entreesAg({ coproprieteId: copro?.id ?? null, cle, lotId: null }), jourParis(new Date())).derniere?.date ?? null;
   }
   if (!(await agDisponible())) return null;
   const { rows } = await query<{ d: string | null }>('SELECT derniere_ag::text AS d FROM gestion_immeuble_ag WHERE cle_immeuble = $1', [await clePrincipale(cle)]);
