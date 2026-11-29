@@ -278,20 +278,20 @@ export async function origineFicheBienPvDisponible(q: Q = query): Promise<boolea
 }
 
 /** Ce que le bloc AG du bien lit : sa copropriété (s'il en a une), ses AG, et si la saisie des PV est installée (481). LECTURE SEULE. */
-export interface AgDuBienLu { copropriete: { libelle: string; cle: string } | null; immeuble: string | null; entrees: EntreeAg[]; pv: boolean }
+export interface AgDuBienLu { copropriete: { libelle: string; cle: string; /** 🔴 (Arno, 29/11/2026, 15h31, point 1) pour la date d'arrêté des comptes */ id?: number } | null; immeuble: string | null; entrees: EntreeAg[]; pv: boolean }
 export async function agDuBien(o: { lotId: number } | { immeuble: string }): Promise<AgDuBienLu | null> {
   const pv = await pvAgDisponible();
   if (!(await historiqueAgDisponible())) return { copropriete: null, immeuble: null, entrees: [], pv: false };
   if ('lotId' in o) {
     const h = await entreesAgDuLot(o.lotId);
     if (h === null) return null;
-    return { copropriete: h.contexte.copropriete === null ? null : { libelle: h.contexte.copropriete.libelle, cle: h.contexte.copropriete.cle },
+    return { copropriete: h.contexte.copropriete === null ? null : { libelle: h.contexte.copropriete.libelle, cle: h.contexte.copropriete.cle, id: h.contexte.copropriete.id },
       immeuble: h.contexte.immeuble?.libelle ?? null, entrees: h.entrees, pv };
   }
   const cle = cleImmeuble(o.immeuble.slice(0, 300));
   if (cle === '') return { copropriete: null, immeuble: null, entrees: [], pv };
   const copro = await coproprieteDeCle(cle);
-  return { copropriete: copro === null ? null : { libelle: copro.libelle, cle: copro.cle }, immeuble: o.immeuble,
+  return { copropriete: copro === null ? null : { libelle: copro.libelle, cle: copro.cle, id: copro.id }, immeuble: o.immeuble,
     entrees: copro === null ? [] : await entreesAg({ coproprieteId: copro.id, cle, lotId: null }), pv };
 }
 

@@ -260,6 +260,33 @@ describe('🔴🔴 le bloc AG de « Nouveau bien » / « Modifier le bien »', (
     await monter({ immeuble: '1 rue test ag' });
     expect($('[data-ag-bien-resume]')).toBeNull();
   });
+  // 🔴🔴 (Arno, 29/11/2026, 15h31, point 1) la date d'arrêté des comptes de la copropriété, par LE composant de la fiche copropriété
+  it('🔴 relié à une copropriété : la date d’arrêté des comptes (ArreteComptes) ; vide : « à saisir » en rouge, « Renseigner… » pleine largeur ; écrite par la route de la fiche copropriété', async () => {
+    lu = { ...COPRO, copropriete: { ...COPRO.copropriete, id: 9 } };
+    const avant = global.fetch;
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('arreteCopropriete=9')) return json({ etat: 'ok', data: { arrete: null, par: null, le: null, disponible: true } });
+      if (init?.method === 'POST' && u === '/api/admin/gestion/immeubles/ag') {
+        posts.push({ url: u, corps: JSON.parse(String(init.body)) as Record<string, unknown> });
+        return json({ etat: 'ok', data: { arrete: { jour: 30, mois: 6 }, par: 'Arnaud JOREL', le: '2026-11-29T15:00:00Z' } });
+      }
+      return (avant as unknown as (a: unknown, b: unknown) => Promise<Response>)(url, init);
+    }) as unknown as typeof fetch;
+    await monter({ immeuble: 'residence test ag' });
+    expect(urls.length).toBeGreaterThan(0);
+    const arrete = $('[data-ag-bien-arrete] [data-arrete-comptes]');
+    expect(arrete.getAttribute('data-arrete-comptes')).toBe('vide');
+    expect(arrete.querySelector('.arc-arrete-vide')).not.toBeNull(); // le rouge de la fiche copropriété
+    const b = arrete.querySelector('[data-arrete-modifier]') as HTMLButtonElement;
+    expect(b.textContent).toBe('Renseigner la date d’arrêté des comptes');
+    expect(b.className).toContain('arc-arrete-btn--plein');
+    // aucune copropriété connue en base (pas d'identifiant) : pas de date d'arrêté (elle n'aurait nulle part où s'écrire)
+    lu = { ...COPRO };
+    await monter({ immeuble: 'residence test ag 3' });
+    expect($('[data-ag-bien-arrete]')).toBeNull();
+    global.fetch = avant;
+  });
   it('« Nouveau bien » : le PV saisi est GARDÉ (rien n’est envoyé), rattaché à l’enregistrement', async () => {
     await monter({ immeuble: 'residence test ag' });
     await clic($('[data-agc-ajouter-pv]'));

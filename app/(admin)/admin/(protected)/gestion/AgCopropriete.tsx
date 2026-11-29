@@ -1,5 +1,6 @@
 'use client';
 
+import { ArreteComptes } from './ArreteComptes';
 import { useEffect, useState } from 'react';
 import { A_RATTACHER, AG_EN_ATTENTE_MAX, dateFr, jourFrDe, LIBELLE_NATURE_AG, LIBELLE_ORIGINE_AG, LIBELLE_STATUT_AG, ligneEntreeAg, MENTION_AG_OFFICIELLE, natureDe, NOTE_PV_MAX,
   pvsDeLaCopropriete, resumeAgCopropriete, SIGLE_NATURE_AG, TITRE_BLOC_AG, traceCorrection, verifierAgOfficielle, verifierPv, type ChampPv, type EntreeAg,
@@ -248,7 +249,7 @@ function FormulairePv({ immeuble, corrige, onFermer, onEnregistre, api = API, ac
  * ⚠️ AUCUN IMPORT QUI TIRE `pg`.
  */
 const API_LOCATION = '/api/admin/location';
-export interface AgDuBienLu { copropriete: { libelle: string; cle: string } | null; immeuble: string | null; entrees: EntreeAg[]; pv: boolean }
+export interface AgDuBienLu { copropriete: { libelle: string; cle: string; id?: number } | null; immeuble: string | null; entrees: EntreeAg[]; pv: boolean }
 export const MOT_SANS_ADRESSE_AG = 'Choisissez d’abord l’adresse du bien : les PV d’AG de sa copropriété s’afficheront ici.';
 export const MOT_SANS_COPRO_AG = 'Ce bien n’est relié à aucune copropriété : un PV saisi ici sera rattaché à sa copropriété à l’enregistrement du bien (à défaut, gardé « à rattacher à une copropriété »).';
 
@@ -295,6 +296,10 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
       <p className="agc-titre">{TITRE_BLOC_AG}{copro !== null ? <> — <span data-agc-copropriete>{copro.libelle}</span></> : null}</p>
       {sansAdresse && lotId === undefined ? <p className="loc-muet agc-vide" data-ag-bien-sans-adresse>{MOT_SANS_ADRESSE_AG}</p>
         : d !== null && copro === null ? <p className="agc-a-rattacher agc-vide" data-ag-bien-sans-copro>{MOT_SANS_COPRO_AG}</p> : null}
+      {/* 🔴🔴 (Arno, 29/11/2026, 15h31, point 1) la date d'arrêté des comptes de la copropriété : LE composant de la fiche copropriété (28060ecf) — date en
+          vert ou « Saisir une date » en rouge, centrée ; « Renseigner / Modifier la date d'arrêté des comptes » pleine largeur ; la saisie écrit dans la fiche
+          de la copropriété (même route, même fonction serveur, journalisée) : la fiche, « Valider la sortie » et les 20 % la lisent */}
+      {d !== null && copro !== null && copro.id !== undefined && <div data-ag-bien-arrete><ArreteComptes coproprieteId={copro.id} /></div>}
       {/* 🔴 (Arno, 29/11/2026, 14h48, point 2) dès que le bien est relié à une copropriété : le résumé de SES AGO, la règle de dc81e107 (le même composant que
           la fiche copropriété, en lecture) — relu quand la copropriété change ; le formulaire « + Ajouter un PV d'AG » reste dessous */}
       {d !== null && copro !== null && <div data-ag-bien-resume><LignesResumeAgo resume={resume} /></div>}

@@ -59,7 +59,8 @@ describe('🔴 (décision d’Arno, 29/11/2026, 12h57, point 4) une seule règle
     expect(lire('app/lib/location/immeubleAgRepo.ts')).toContain('return resumeAgCopropriete(await entreesAg(');
     const ecran = lire('app/(admin)/admin/(protected)/gestion/AgCopropriete.tsx');
     expect(ecran).toContain('const resume = resumeAgCopropriete(entrees, jour);');
-    expect(ecran).toContain("resumeAgCopropriete(d?.entrees ?? [], aujourdhui()).derniere");
+    // (décision d'Arno, 29/11/2026) le bloc AG du bien : le résumé (ses deux lignes) par la même règle ; « Dernière AGO, pour information » retirée
+    expect(ecran).toContain('const resume = resumeAgCopropriete(d?.entrees ?? [], aujourdhui());');
   });
   it('le module « 20 % à restituer » (suivi, catégories, dates limites, compteurs) ne lit AUCUNE de ces règles : ses AGO sont toutes les AGO officielles datées ; « copropriété à compléter » = aucune AGO officielle (inchangé)', async () => {
     const { readFileSync } = await import('node:fs');
