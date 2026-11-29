@@ -2019,6 +2019,30 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
   Chrome avec l'horloge du NAVIGATEUR au 15/12 puis 16/12/2026 (ordinateur, 390 px, clair, sombre). `npm test` VERT (1 911 fichiers, 28 600 tests),
   shell propre. Captures et journaux `.captures/copro-12h44/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 12h57 — arrêté vert, fenêtres numérotées, « Alerte préavis » rouge, calculs AGO alignés (aucune migration)
+- **Point 1 (`28060ecf`)** — `ArreteComptes` (fiche copropriété ET « Valider la sortie ») : la date en VERT (`--color-svv-green-ink`), sinon « Saisir
+  une date » (`MOT_ARRETE_A_SAISIR`) en ROUGE, centrées dans le reste de la ligne (règle passée de la fiche au composant ; le bandeau d'alerte de la sortie
+  garde sa phrase d'un tenant). Le rouge de 0d4fb9fe ne vaut plus que pour la dernière AGO.
+- **Point 2 (`36466701`)** — `_composants/PastilleBloc.tsx` (`PastilleBloc`, `numeroter`) + `.pastille-bloc` dans `globals.css` (sortie de la fiche
+  copropriété). Fenêtres numérotées : fiche copropriété (1-6, 1-4 hors copro), syndic (1 coordonnées, [2 ajout pendant un ajout], 2|3 portefeuille),
+  valider la sortie (1 date, 2 locataires, 3 compte rendu, 4 retenue 20 %, 5 pièces jointes, 6 destinataires), restitution 20 % (montants, locataires,
+  partenaires, [mails]), compte rendu de pré-visite consultation (sections présentes) et saisie EN FENÊTRE (1-4 ; la page reste sans numéro), envoi
+  ADHOC & MONGA (2), classer ce mail (1 que faire, 2 portée, 3 bien concerné, [4 pièces jointes]), événement de ce mail (onglet Lier, 2), contact externe
+  (intervient, [suivi], contact), rattacher ce mail à… (propositions, moteur ; intégrée dans une autre fenêtre : sans numéro), compromis / vente (9),
+  fiche apporteur (selon les sections affichées). NON numérotées, à dire : fiche locataire, dossier de location, caractéristiques du bien (déjà
+  numérotées par le rond gris `loc-num`, partagé avec les pages Nouveau bien / Nouveau locataire) ; rattachements du fil (6 blocs imbriqués selon l'état
+  du menu) ; avant / après (deux colonnes comparées) ; fenêtres aux groupes produits par les données (commissions, coûts, liste détail, conséquences,
+  pièces de la conversation, Drive).
+- **Point 3 (`24955f9a` + `c564bb7b`)** — filtre « Alerte préavis » : `--color-svv-red` (fond doux, bord, texte, pastille de comptage rouge / blanche
+  si choisi) ; cartouches orange des lignes inchangés ; le repère du menu (`cm-pastille-jour`) était déjà dans ce rouge.
+- **Point 4 (`c5477ec0`)** — `propositionAg` (« Valider la sortie »), `lireAg` et `AgDuBien` (fiche d'un bien) passent par `resumeAgCopropriete`.
+  Preuve : relevé en lecture seule de la recette avant / après (`.captures/ago-alignement/` : `releve-avant.json`, `releve-apres.json`,
+  `comparaison.txt`) — module 20 % IDENTIQUE sur 58 copropriétés ; aucune proposition de sortie ni date de fiche bien ne change aujourd'hui en recette.
+  `enregistrerAg` (déduplication à l'écriture) garde `derniereAgTenue` ; « copropriété à compléter » inchangée.
+- Contrôles : `npm test` VERT (1 912 fichiers, 28 608 tests), shell propre ; `tsc` = 0 ; ESLint sans nouveau problème (ESLint plante en mémoire sur
+  `ClasserMail.tsx`, déjà avant ce lot). Chrome (ordinateur, 390 px, clair, sombre), lecture seule. Captures `.captures/demandes-12h57/`.
+  ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2026,7 +2050,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
