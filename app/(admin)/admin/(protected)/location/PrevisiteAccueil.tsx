@@ -1081,7 +1081,11 @@ export const CSS_PREVISITE = `
 .psl-filtre--refus_previsite{--psl-fond:var(--color-svv-orange-soft);--psl-encre:var(--color-svv-orange)}
 .psl-filtre--previsite_effectuee{--psl-fond:var(--color-svv-green-soft);--psl-encre:var(--color-svv-green-ink)}
 .psl-filtre--rdv_edl{--psl-fond:var(--color-svv-violet-soft);--psl-encre:var(--color-svv-violet)}
-.psl-filtre--alerte{--psl-fond:var(--color-svv-orange-soft);--psl-encre:var(--color-svv-urgence-orange)}
+/* (Arno, 29/11/2026, 12h57, point 3) « Alerte préavis » passe de l orange au ROUGE du theme (l orange est deja pris) : fond, bord et pastille de comptage,
+   choisi ou non ; la pastille de comptage reste rouge sur le bouton choisi (chiffre rouge sur blanc). Les cartouches orange des lignes ne changent pas. */
+.psl-filtre--alerte{--psl-fond:var(--color-svv-red-soft);--psl-encre:var(--color-svv-red)}
+.psl-filtre--alerte .pvv-compteur{background:var(--color-svv-red);color:var(--color-svv-surface)}
+.pva-segment.psl-filtre--alerte[aria-pressed="true"] .pvv-compteur{background:var(--color-svv-surface);color:var(--color-svv-red)}
 .pva-segment.psl-filtre[aria-pressed="true"]{background:var(--psl-encre);color:var(--color-svv-surface);border-color:var(--psl-encre);font-weight:900}
 .psl-filtre .pvv-compteur{background:var(--color-svv-surface);color:var(--psl-encre)}
 .pvv-etat{margin:0;padding:8px 10px;border-radius:10px;background:var(--color-svv-field);color:var(--color-svv-ink);font-weight:700;overflow-wrap:anywhere}

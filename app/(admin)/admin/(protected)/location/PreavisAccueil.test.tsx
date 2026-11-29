@@ -3457,6 +3457,17 @@ describe('🔴🔴 Arno (15/11/2026) — filtres par STATUT au-dessus de la list
     expect(libelles).toContain('Tri par statut');
     expect(libelles.filter((x) => x === 'Statut')).toHaveLength(1);
   });
+  it('🔴 (Arno, 29/11/2026, 12h57, point 3) « Alerte préavis » en ROUGE (fond, bord, pastille de comptage), choisi ou non ; les cartouches orange des lignes et le repère du menu ne changent pas', async () => {
+    const { CSS_PREVISITE } = await import('./PrevisiteAccueil');
+    const css = CSS_PREVISITE.replace(/\s+/g, ' ');
+    expect(css).toContain('.psl-filtre--alerte{--psl-fond:var(--color-svv-red-soft);--psl-encre:var(--color-svv-red)}');
+    expect(css).toContain('.psl-filtre--alerte .pvv-compteur{background:var(--color-svv-red);color:var(--color-svv-surface)}');
+    expect(css).toContain('.pva-segment.psl-filtre--alerte[aria-pressed="true"] .pvv-compteur{background:var(--color-svv-surface);color:var(--color-svv-red)}');
+    expect(css).not.toContain('.psl-filtre--alerte{--psl-fond:var(--color-svv-orange-soft)');
+    // inchangés : le cartouche orange de la ligne ; le repère du menu (déjà le rouge du thème)
+    expect(css).toContain('.pvv-cartouche--alerte{background:var(--color-svv-urgence-orange);color:var(--color-svv-surface)}');
+    expect(readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/ColonneMode.tsx`, 'utf8').replace(/\s+/g, ' ')).toContain('border-radius:999px;background:var(--color-svv-red);color:var(--color-svv-surface);');
+  });
   it('chaque filtre porte la couleur de son statut (comme le cartouche) ; le filtre choisi est MÉMORISÉ', async () => {
     await rendre(true);
     expect(container.querySelector('[data-filtre-previsite="rdv_edl"]')!.className).toBe('pva-segment pvv-pastille psl-filtre psl-filtre--rdv_edl');
