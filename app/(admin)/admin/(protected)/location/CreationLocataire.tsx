@@ -1,6 +1,6 @@
 'use client';
 
-import { ligneAdresseProprietairesBien, resumeAbreges } from '../../../../lib/location/abregeBien';
+import { resumeAbreges, SEPARATEUR_BIEN } from '../../../../lib/location/abregeBien';
 import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { ListeChoix } from './ListeChoix';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -535,8 +535,10 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
                       {b.bien !== undefined
                         ? <span className="loc-bien-ligne" data-ligne-texte>
                           {/* à 390 px : l'adresse sur la 1re ligne, « propriétaires · bien » sur la 2e (le séparateur du milieu ne s'y voit pas), le bien jamais coupé */}
-                          <span className="loc-bien-adresse">{b.adresse ?? ''}</span>{(b.adresse ?? '') !== '' && <span className="loc-bien-sep"> · </span>}
-                          <span className="loc-bien-suite">{ligneAdresseProprietairesBien(null, b.proprietaires ?? null, '')}{(b.proprietaires ?? '') !== '' && ' · '}<span className="loc-bien-mot">{b.bien}</span></span></span>
+                          {/* 🔴 (Arno, 29/11/2026, 17h16, point 1) séparation plus marquée : « — » entouré d'un espace plus large ; les propriétaires en GRAS */}
+                          <span className="loc-bien-adresse">{b.adresse ?? ''}</span>{(b.adresse ?? '') !== '' && <span className="loc-bien-sep">{SEPARATEUR_BIEN}</span>}
+                          <span className="loc-bien-suite">{(b.proprietaires ?? '').trim() !== '' && <><strong className="loc-bien-proprio" data-bien-proprietaires>{(b.proprietaires ?? '').trim()}</strong>
+                            <span className="loc-bien-sep loc-bien-sep--suite">{SEPARATEUR_BIEN}</span></>}<span className="loc-bien-mot">{b.bien}</span></span></span>
                         : <><span>{b.titre}</span><span>{b.detail}</span></>}
                       {/* Arno (20/10/2026) : le MOT et la couleur (vert « Libre », rouge « déjà loué ») — jamais la couleur seule. */}
                       {b.loue !== undefined && <span className={`loc-etat-bien loc-etat-bien--${b.loue ? 'loue' : 'libre'}`} data-etat-bien={b.loue ? 'loue' : 'libre'}>{b.loue ? 'déjà loué' : 'Libre'}</span>}
@@ -729,12 +731,15 @@ const CSS_LOTS_LOUES = `
 .loc-choix button > .loc-etat-bien{flex:0 0 auto;align-self:flex-start}
 .loc-choix button > .loc-bien-annexes{flex:1 1 100%;font-size:.8rem;color:var(--color-svv-muted)}
 .loc-bien-mot{white-space:nowrap}
+/* (Arno, 29/11/2026, 17h16, point 1) le separateur « — », un espace plus large de chaque cote ; les proprietaires en gras */
+.loc-bien-sep{padding:0 .45em;color:var(--color-svv-muted)}
+.loc-bien-proprio{font-weight:800}
 @media (max-width: 600px){
   .loc-choix button:has(> .loc-bien-ligne){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:2px}
   .loc-choix button > .loc-bien-ligne{display:contents}
   .loc-bien-adresse{grid-column:1;grid-row:1;min-width:0;overflow-wrap:anywhere}
   .loc-choix button > .loc-etat-bien{grid-column:2;grid-row:1}
-  .loc-bien-sep{display:none}
+  .loc-bien-ligne > .loc-bien-sep{display:none} /* seul celui qui suit l adresse (17h16 : celui entre proprietaires et bien reste) */
   .loc-bien-suite{grid-column:1 / -1;grid-row:2;min-width:0;overflow-wrap:anywhere}
   .loc-choix button > .loc-bien-annexes{grid-column:1 / -1;grid-row:3}
 }

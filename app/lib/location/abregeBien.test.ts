@@ -60,8 +60,8 @@ describe('le bien en abrégé', () => {
     expect(resumeAbreges(['Cave'])).toBe('Cave');
     expect(resumeAbreges([])).toBe('');
   });
-  it('la ligne : adresse · propriétaires · bien — ce qui manque ne laisse pas de « · » vide', () => {
-    expect(ligneAdresseProprietairesBien('12 rue des Lilas, Puteaux', 'DUPONT Jean', 'Appart T3')).toBe('12 rue des Lilas, Puteaux · DUPONT Jean · Appart T3');
-    expect(ligneAdresseProprietairesBien('12 rue des Lilas, Puteaux', null, 'Pk')).toBe('12 rue des Lilas, Puteaux · Pk');
+  it('la ligne : adresse — propriétaires — bien (17h16 : « — », était « · ») ; ce qui manque ne laisse pas de séparateur vide', () => {
+    expect(ligneAdresseProprietairesBien('12 rue des Lilas, Puteaux', 'DUPONT Jean', 'Appart T3')).toBe('12 rue des Lilas, Puteaux — DUPONT Jean — Appart T3');
+    expect(ligneAdresseProprietairesBien('12 rue des Lilas, Puteaux', null, 'Pk')).toBe('12 rue des Lilas, Puteaux — Pk');
   });
 });

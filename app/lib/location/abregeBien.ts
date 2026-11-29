@@ -69,7 +69,9 @@ export function resumeAbreges(mots: readonly string[]): string {
   return [...compte].map(([m, n]) => (n > 1 ? `${m} (${n})` : m)).join(', ');
 }
 
-/** La ligne d'un bien : « <adresse> · <propriétaires> · <bien> » — l'adresse toujours en premier, ce qui manque ne laisse pas de « · » vide. PUR. */
+/** 🔴 (Arno, 29/11/2026, 17h16, point 1) le séparateur de la ligne d'un bien : « — » (était « · ») ; l'écran l'entoure d'un espace plus large */
+export const SEPARATEUR_BIEN = ' — ';
+/** La ligne d'un bien : « <adresse> — <propriétaires> — <bien> » — l'adresse toujours en premier, ce qui manque ne laisse pas de séparateur vide. PUR. */
 export function ligneAdresseProprietairesBien(adresse: string | null, proprietaires: string | null, bien: string): string {
-  return [adresse, proprietaires, bien].filter((x): x is string => x !== null && x.trim() !== '').join(' · ');
+  return [adresse, proprietaires, bien].filter((x): x is string => x !== null && x.trim() !== '').join(SEPARATEUR_BIEN);
 }

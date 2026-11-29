@@ -482,12 +482,19 @@ describe('Arno (19/10/2026) — « Bien loué » : par l’adresse OU le nom du 
     await act(async () => { await new Promise((r) => { setTimeout(r, 300); }); });
     expect(container.querySelector('[data-biens-libres]')?.textContent).toBe('2 biens libres');
     const texte = (id: number) => container.querySelector(`[data-ligne-bien="${id}"] > button [data-ligne-texte]`)?.textContent;
-    expect(texte(1)).toBe('1 rue A, Puteaux · DUPONT Jean · Appart T3 meublé');
-    expect(texte(4)).toBe('9 rue C, Puteaux · Cave'); // l'adresse en tête, jamais « Cave n° 2 — … » ; ni « sous-sol 1 »
-    expect(texte(5)).toBe('2 rue B, Puteaux · MARTIN Léa · À renseigner');
+    expect(texte(1)).toBe('1 rue A, Puteaux — DUPONT Jean — Appart T3 meublé');
+    expect(texte(4)).toBe('9 rue C, Puteaux — Cave'); // l'adresse en tête, jamais « Cave n° 2 — … » ; ni « sous-sol 1 »
+    expect(texte(5)).toBe('2 rue B, Puteaux — MARTIN Léa — À renseigner');
+    // 🔴 (Arno, 29/11/2026, 17h16, point 1) les propriétaires en GRAS ; le séparateur « — » espacé ; à 390 px seul celui qui suit l'adresse s'efface (deux lignes)
+    expect(container.querySelector('[data-ligne-bien="1"] [data-bien-proprietaires]')!.tagName).toBe('STRONG');
+    expect(container.querySelector('[data-ligne-bien="4"] [data-bien-proprietaires]')).toBeNull(); // sans propriétaire : pas de séparateur vide
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css).toContain('.loc-bien-sep{padding:0 .45em;color:var(--color-svv-muted)}');
+    expect(css).toContain('.loc-bien-proprio{font-weight:800}');
+    expect(css).toContain('.loc-bien-ligne > .loc-bien-sep{display:none}');
     // l'état À DROITE, après la ligne ; plus de « propriétaire : », plus d'étage
     const b1 = container.querySelector('[data-ligne-bien="1"] > button') as HTMLElement;
-    expect([...b1.children].map((x) => x.textContent)).toEqual(['1 rue A, Puteaux · DUPONT Jean · Appart T3 meublé', 'Libre', '+ Cave, Pk (2)']);
+    expect([...b1.children].map((x) => x.textContent)).toEqual(['1 rue A, Puteaux — DUPONT Jean — Appart T3 meublé', 'Libre', '+ Cave, Pk (2)']);
     expect(container.querySelector('[data-bloc-bien-loue]')!.textContent).not.toContain('propriétaire :');
     // chaque annexe reste choisissable seule, abrégée, avec son état
     const annexes = [...container.querySelectorAll('[data-annexe-de="1"]')];
