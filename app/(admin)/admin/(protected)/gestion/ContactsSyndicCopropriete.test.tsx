@@ -136,9 +136,36 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-rattache="5"]').querySelector('mark')).toBeNull();
   });
 
-  it('aucun contact : « Aucun gestionnaire affecté. »', () => {
+  it('🔴 (Arno, 29/11/2026, 11h50, point 2) aucun contact : « Aucun contact du syndic affecté à cette copropriété. » en ROUGE, puis le bouton « + Créer/Rattacher » ROUGE qui pulse ; un contact rattaché : mention retirée, bouton blanc', async () => {
     rendre([]);
-    expect($('[data-csc-aucun]').textContent).toBe('Aucun gestionnaire affecté.');
+    expect($('[data-csc-aucun]').textContent).toBe('Aucun contact du syndic affecté à cette copropriété.');
+    expect($('[data-csc-aucun]').className).toBe('csc-aucun');
+    expect($('[data-csc-aucun]').nextElementSibling!.hasAttribute('data-csc-ouvrir')).toBe(true);
+    expect($('[data-csc-ouvrir]').className).toContain('csc-ouvrir--alerte');
+    expect($('[data-csc-ouvrir]').hasAttribute('data-csc-ouvrir-alerte')).toBe(true);
+    expect(container.textContent).not.toContain('Aucun gestionnaire affecté');
+    // il reste le même bouton : il ouvre la recherche
+    vi.useFakeTimers();
+    await cliquer($('[data-csc-ouvrir]'));
+    await attendre();
+    expect($('[data-csc-recherche]')).not.toBeNull();
+    // rattacher un contact : la liste revient avec lui → mention retirée, bouton blanc
+    await cliquer($('[data-csc-resultat="6"] input'));
+    await cliquer($('[data-csc-rattacher]'));
+    rendre([CLAIRE, PAUL]); // le parent rend la liste reçue (onChange)
+    expect($('[data-csc-aucun]')).toBeNull();
+    expect($('[data-csc-ouvrir]').className).not.toContain('csc-ouvrir--alerte');
+  });
+  it('🔴 (point 2) le CSS : la mention en couleur d’accent avec une ligne d’espace ; le bouton prend LA règle du bouton rouge du point 0 (même sélecteur, même animation)', async () => {
+    const src = (await import('node:fs')).readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/ContactsSyndicCopropriete.tsx`, 'utf8').replace(/\s+/g, ' ');
+    expect(src).toContain('.csc-aucun{color:var(--color-svv-red);font-weight:700;margin:0 0 1.5em}');
+    expect(src).toContain('.csc-creer--alerte,.csc-creer--alerte:hover,.csc-ouvrir--alerte,.csc-ouvrir--alerte:hover{background:var(--color-svv-red);');
+    expect(src.match(/animation:ccl-rebond 260ms ease-out, pvv-pulsation 1\.1s ease-in-out 260ms infinite/g)).toHaveLength(1);
+  });
+
+  it('(avant le 29/11/2026, 11h50 : « Aucun gestionnaire affecté. ») un contact rattaché : pas de mention', () => {
+    rendre([CLAIRE]);
+    expect($('[data-csc-aucun]')).toBeNull();
   });
 
   const saisir = async (el: Element, v: string) => { await act(async () => {

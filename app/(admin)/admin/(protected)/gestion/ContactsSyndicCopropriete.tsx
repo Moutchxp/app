@@ -161,7 +161,10 @@ export function ContactsSyndicCopropriete({ immeuble, adresse = immeuble, syndic
     <div data-fcp-gestionnaires>
       <style>{CSS_CONTACT_EN_LIGNES + CSS_CSC}</style>
       <p className="fcp-sous-titre" data-csc-titre>Annuaire des contacts de cette copropriété</p>
-      {gestionnaires.length === 0 ? <p className="loc-muet fcp-sans-marge" data-csc-aucun>Aucun gestionnaire affecté.</p> : (
+      {/* 🔴 (Arno, 29/11/2026, 11h50, point 2) aucun contact du syndic : la mention en ROUGE, une ligne d'espace, et le bouton « + Créer/Rattacher » rouge qui
+          pulse (la même animation que « Créer un nouveau contact ») ; dès qu'un contact est rattaché, mention retirée et bouton blanc.
+          CE QU'IL Y AVAIT : « Aucun gestionnaire affecté. » en gris. */}
+      {gestionnaires.length === 0 ? <p className="csc-aucun" data-csc-aucun>Aucun contact du syndic affecté à cette copropriété.</p> : (
         <ul className="fcp-liste">{gestionnaires.map((g) => (
           <li key={g.id} className="csc-ligne" data-csc-rattache={g.id}>
             <ContactEnLignes g={g} droite={
@@ -179,8 +182,8 @@ export function ContactsSyndicCopropriete({ immeuble, adresse = immeuble, syndic
           </div>
         </div>)}
 
-      <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini fcp-bouton-plein" onClick={() => { setOuvert((o) => !o); setMotif(null); }} aria-expanded={ouvert}
-        data-csc-ouvrir>+ Créer/Rattacher un contact syndic</button>
+      <button type="button" className={`svv-btn svv-btn-outline gst-btn fcp-mini fcp-bouton-plein${gestionnaires.length === 0 ? ' csc-ouvrir--alerte' : ''}`}
+        onClick={() => { setOuvert((o) => !o); setMotif(null); }} aria-expanded={ouvert} data-csc-ouvrir {...(gestionnaires.length === 0 ? { 'data-csc-ouvrir-alerte': '' } : {})}>+ Créer/Rattacher un contact syndic</button>
       {ouvert && (
         <div className="fcp-ajout" data-csc-recherche>
           <label className="fcp-champ"><span>Rechercher dans l’annuaire de {syndicNom}</span>
@@ -247,8 +250,10 @@ const CSS_CSC = `
 /* (Arno, 29/11/2026, point 4) bouton pleine largeur, fond blanc ; ROUGE quand la recherche ne trouve rien : le rebond leger (ccl-rebond), puis la
    pulsation douce continue (pvv-pulsation) — les animations de nos autres boutons, definies une seule fois dans app/globals.css */
 .csc-creer{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:8px;background:var(--color-svv-surface);color:var(--color-svv-ink);text-align:center}
-.csc-creer--alerte,.csc-creer--alerte:hover{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-blanc);
+/* (Arno, 29/11/2026, 11h50, point 2) « + Creer/Rattacher un contact syndic » quand aucun contact n est affecte : la MEME regle (meme fond, meme animation) */
+.csc-creer--alerte,.csc-creer--alerte:hover,.csc-ouvrir--alerte,.csc-ouvrir--alerte:hover{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-blanc);
   animation:ccl-rebond 260ms ease-out, pvv-pulsation 1.1s ease-in-out 260ms infinite}
-@media (prefers-reduced-motion: reduce){.csc-creer--alerte{animation:none}}
+@media (prefers-reduced-motion: reduce){.csc-creer--alerte,.csc-ouvrir--alerte{animation:none}}
+.csc-aucun{color:var(--color-svv-red);font-weight:700;margin:0 0 1.5em}
 .csc-nouveau{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-surface)}
 `;
