@@ -44,7 +44,9 @@ describe('biensPourLocataire — adresse OU nom du propriétaire', () => {
     // Arno (21/10/2026, 403) : le portefeuille se lit sur le STATUT du bien (en gestion ou location seule ; jamais l'ancienne gestion).
     expect(q.sql).toContain("lo.statut_bien <> 'ancienne_gestion' AND lo.absent_le IS NULL");
     // Arno (20/10/2026) : l'état est rendu À PART (l'écran l'écrit et le colore), plus dans le détail.
-    expect(r.lignes).toEqual([{ id: 7, titre: '4 rue Fictive, Puteaux', detail: 'Appartement T3 · 3e étage · propriétaire : DUPONT Jean', loue: false, enGestion: true }]);
+    // 🔴 (Arno, 29/11/2026, 14h16, point 3) et la ligne affichée : adresse · propriétaires · bien abrégé
+    expect(r.lignes).toEqual([{ id: 7, titre: '4 rue Fictive, Puteaux', detail: 'Appartement T3 · 3e étage · propriétaire : DUPONT Jean', loue: false, enGestion: true,
+      adresse: '4 rue Fictive, Puteaux', proprietaires: 'DUPONT Jean', bien: 'Appart T3' }]);
   });
   it('plusieurs mots : chacun dans l’adresse OU le propriétaire (« Lilas Dupont »)', async () => {
     await biensPourLocataire('Lilas Dupont', MAINTENANT);
@@ -61,7 +63,7 @@ describe('biensPourLocataire — adresse OU nom du propriétaire', () => {
 
 describe('🔴🔴 « Libre » = la règle du titre « Lots vacants » (Arno, 28/11/2026, 15h56)', () => {
   beforeEach(() => {
-    lignes = [ligne(1, '1 rue A'), ligne(2, '1 rue A', { annexe: 'Cave n° 3' }), ligne(3, '1 rue A', { annexe: 'Parking n° 12' }),
+    lignes = [ligne(1, '1 rue A'), ligne(2, '1 rue A', { annexe: 'Cave n° 3', categorie: 'cave' }), ligne(3, '1 rue A', { annexe: 'Parking n° 12', categorie: 'parking' }),
       ligne(4, '2 rue B'), ligne(5, '3 rue C'), ligne(6, '4 rue D'), ligne(8, '5 rue E', { annexe: 'Parking n° 7' })];
     v.lots = [
       lot(1), lot(2, { parentId: 1 }),                                                      // bien 1 vacant, sa cave rattachée
@@ -82,7 +84,9 @@ describe('🔴🔴 « Libre » = la règle du titre « Lots vacants » (Arno, 28
   it('une annexe RATTACHÉE : pas de ligne à elle, dessous son bien, en petit, sélectionnable avec son propre état', async () => {
     const r = await biensPourLocataire('', MAINTENANT);
     expect(r.lignes.some((l) => l.id === 2)).toBe(false);
-    expect(r.lignes.find((l) => l.id === 1)?.annexes).toEqual([{ id: 2, titre: 'Cave n° 3 — 1 rue A, Puteaux', detail: 'Appartement T3 · propriétaire : DUPONT Jean', loue: false, enGestion: true }]);
+    expect(r.lignes.find((l) => l.id === 1)?.annexes).toEqual([{ id: 2, titre: 'Cave n° 3 — 1 rue A, Puteaux', detail: 'Appartement T3 · propriétaire : DUPONT Jean', loue: false, enGestion: true,
+      // 🔴 (14h16, point 3) l'adresse du BIEN en tête (jamais « Cave n° 3 — … »), le bien abrégé
+      adresse: '1 rue A, Puteaux', proprietaires: 'DUPONT Jean', bien: 'Cave' }]);
   });
   it('une annexe DÉTACHÉE vacante : sa propre ligne « Libre », sans annexe dessous, et elle compte au titre', async () => {
     const r = await biensPourLocataire('', MAINTENANT);

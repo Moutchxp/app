@@ -1,5 +1,6 @@
 'use client';
 
+import { ligneAdresseProprietairesBien, resumeAbreges } from '../../../../lib/location/abregeBien';
 import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { ListeChoix } from './ListeChoix';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -342,7 +343,8 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
   useEffect(() => { const t = setTimeout(() => setTerme(filtreBien.trim()), 250); return () => clearTimeout(t); }, [filtreBien]);
   /* 🔴🔴 (Arno, 28/11/2026, 15h56) une ligne par BIEN (règle du titre « Lots vacants ») avec ses annexes rattachées dessous, et `libres` = le total du
      titre. CE QU'IL Y AVAIT : un tableau de LOTS (une annexe rattachée sur sa propre ligne). Les deux formes se lisent (tableau seul : pas de compteur). */
-  type LigneBien = { id: number; titre: string; detail: string | null; loue?: boolean; enGestion?: boolean; annexes?: LigneBien[] };
+  type LigneBien = { id: number; titre: string; detail: string | null; loue?: boolean; enGestion?: boolean; annexes?: LigneBien[];
+    /* 🔴 (Arno, 29/11/2026, 14h16, point 3) adresse · propriétaires · bien abrégé (biensPourLocataire, abregerBien) */ adresse?: string | null; proprietaires?: string | null; bien?: string };
   const biens = useLecture<LigneBien[] | { lignes: LigneBien[]; libres: number }>(`biensPourLocataire=${encodeURIComponent(terme)}`);
   type ReponseBiens = LigneBien[] | { lignes: LigneBien[]; libres: number } | null | undefined;
   const lignesBiens = (d: ReponseBiens): readonly LigneBien[] => (Array.isArray(d) ? d : liste(d?.lignes));
@@ -527,15 +529,27 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
                 <ul className="loc-choix">
                   {lignesBiens(biens.etat.data).map((b) => (
                     <li key={b.id} data-ligne-bien={b.id}><button type="button" aria-pressed={false} onClick={() => { setBien({ id: b.id, titre: b.titre, enGestion: b.enGestion }); setCoches(null); setRecap(null); }}>
-                      <span>{b.titre}</span><span>{b.detail}</span>
+                      {/* 🔴 (Arno, 29/11/2026, 14h16, point 3) « toujours mettre l'adresse en premier, ensuite le nom du propriétaire, ensuite le bien, en réduisant au
+                          maximum les écritures » : UNE ligne « adresse · propriétaires · bien », « Libre » à droite. CE QU'IL Y AVAIT : « Cave n° 2 — adresse » puis
+                          « type · étage · propriétaire : … » (le détail reste dans la fiche du bien). */}
+                      {b.bien !== undefined
+                        ? <span className="loc-bien-ligne" data-ligne-texte>
+                          {/* à 390 px : l'adresse sur la 1re ligne, « propriétaires · bien » sur la 2e (le séparateur du milieu ne s'y voit pas), le bien jamais coupé */}
+                          <span className="loc-bien-adresse">{b.adresse ?? ''}</span>{(b.adresse ?? '') !== '' && <span className="loc-bien-sep"> · </span>}
+                          <span className="loc-bien-suite">{ligneAdresseProprietairesBien(null, b.proprietaires ?? null, '')}{(b.proprietaires ?? '') !== '' && ' · '}<span className="loc-bien-mot">{b.bien}</span></span></span>
+                        : <><span>{b.titre}</span><span>{b.detail}</span></>}
                       {/* Arno (20/10/2026) : le MOT et la couleur (vert « Libre », rouge « déjà loué ») — jamais la couleur seule. */}
-                      {b.loue !== undefined && <span className={`loc-etat-bien loc-etat-bien--${b.loue ? 'loue' : 'libre'}`} data-etat-bien={b.loue ? 'loue' : 'libre'}>{b.loue ? 'déjà loué' : 'Libre'}</span>}</button>
+                      {b.loue !== undefined && <span className={`loc-etat-bien loc-etat-bien--${b.loue ? 'loue' : 'libre'}`} data-etat-bien={b.loue ? 'loue' : 'libre'}>{b.loue ? 'déjà loué' : 'Libre'}</span>}
+                      {/* (14h16, point 3) ses annexes rattachées, dessous en petit, mêmes abréviations : « + Cave, Pk (2) » */}
+                      {(b.annexes ?? []).length > 0 && (b.annexes ?? []).every((a) => a.bien !== undefined) && (
+                        <span className="loc-bien-annexes" data-resume-annexes>+ {resumeAbreges((b.annexes ?? []).map((a) => a.bien as string))}</span>)}</button>
                       {/* 🔴 (Arno, 28/11/2026, 15h56) ses annexes RATTACHÉES, en petit dessous ; chacune se choisit à part (louer une annexe seule), avec SON état */}
                       {(b.annexes ?? []).length > 0 && (
                         <ul className="loc-choix-annexes" aria-label={`Annexes rattachées à ${b.titre}`}>
                           {(b.annexes ?? []).map((a) => (
                             <li key={a.id} data-annexe-de={b.id}><button type="button" aria-pressed={false} onClick={() => { setBien({ id: a.id, titre: a.titre, enGestion: a.enGestion }); setCoches(null); setRecap(null); }}>
-                              <span>{a.titre}</span>
+                              {/* (14h16, point 3) chaque annexe reste choisissable seule, avec SON état ; son nom abrégé (« Cave », « Pk ») */}
+                              <span>{a.bien ?? a.titre}</span>
                               {a.loue !== undefined && <span className={`loc-etat-bien loc-etat-bien--${a.loue ? 'loue' : 'libre'}`} data-etat-bien={a.loue ? 'loue' : 'libre'}>{a.loue ? 'déjà loué' : 'Libre'}</span>}</button></li>
                           ))}
                         </ul>)}</li>
@@ -709,6 +723,25 @@ const CSS_LOTS_LOUES = `
 .loc-compteur-libres{margin:.2rem 0 .4rem;font-weight:700;color:var(--color-svv-ink)}
 .loc-choix-annexes{list-style:none;margin:.2rem 0 .1rem 1.1rem;padding:0;display:grid;gap:.25rem}
 .loc-choix-annexes button{font-size:.8rem;min-height:36px;padding:.25rem .6rem}
+/* (Arno, 29/11/2026, 14h16, point 3) une ligne « adresse · proprietaires · bien » ; a 390 px elle passe sur deux lignes, « Libre » reste a droite ; le
+   resume des annexes dessous en petit ; les annexes choisissables en une rangee de petits boutons */
+.loc-choix button > .loc-bien-ligne{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.loc-choix button > .loc-etat-bien{flex:0 0 auto;align-self:flex-start}
+.loc-choix button > .loc-bien-annexes{flex:1 1 100%;font-size:.8rem;color:var(--color-svv-muted)}
+.loc-bien-mot{white-space:nowrap}
+@media (max-width: 600px){
+  .loc-choix button:has(> .loc-bien-ligne){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:2px}
+  .loc-choix button > .loc-bien-ligne{display:contents}
+  .loc-bien-adresse{grid-column:1;grid-row:1;min-width:0;overflow-wrap:anywhere}
+  .loc-choix button > .loc-etat-bien{grid-column:2;grid-row:1}
+  .loc-bien-sep{display:none}
+  .loc-bien-suite{grid-column:1 / -1;grid-row:2;min-width:0;overflow-wrap:anywhere}
+  .loc-choix button > .loc-bien-annexes{grid-column:1 / -1;grid-row:3}
+}
+.loc-choix-annexes{display:flex;flex-wrap:wrap;gap:.3rem}
+.loc-choix-annexes > li{flex:0 0 auto}
+.loc-choix .loc-choix-annexes button,.loc-ample .loc-choix .loc-choix-annexes button{width:auto;gap:.4rem;border:1px solid var(--color-svv-line);border-radius:999px;
+  min-height:36px;padding:4px 12px;font-size:.85rem}
 .loc-recap-lots ul{margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:4px}
 .loc-garantit{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;min-width:0}
 .loc-garantit legend{font-weight:700;padding:0;float:left;margin-right:6px}

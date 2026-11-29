@@ -1,4 +1,5 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
+import { abregerBien, BIEN_A_RENSEIGNER } from './abregeBien';
 import { sqlStatutBien, statutBienDisponible } from '../gestion/statutBienRepo';
 import { ecrireDateSortie } from './dateSortieOccupation';
 import { colonneExisteMemo } from './sondeLocation';
@@ -780,8 +781,11 @@ export async function creerLocataireSurBien(o: CreationLocataire, auteur: Auteur
 /** Une ligne de la liste « Bien loué » de « Nouveau locataire » : un BIEN (son lot de tête), et, dessous, ses annexes rattachées (sélectionnables à part). */
 export interface LigneBienPourLocataire {
   id: number; titre: string; detail: string | null; loue: boolean; enGestion: boolean;
+  /** 🔴 (Arno, 29/11/2026, 14h16, point 3) la ligne affichée : « <adresse> · <propriétaires> · <bien> » — l'adresse du BIEN (jamais « Cave n° 2 — … »
+   *  en tête), les propriétaires sans « propriétaire : », le bien ABRÉGÉ (`abregerBien`, une seule fonction) */
+  adresse: string | null; proprietaires: string | null; bien: string;
   /** 🔴 (Arno, 28/11/2026, 15h56) les annexes RATTACHÉES de ce bien (cave, parking…), chacune avec son état ; absentes pour une annexe seule */
-  annexes?: { id: number; titre: string; detail: string | null; loue: boolean; enGestion: boolean }[];
+  annexes?: { id: number; titre: string; detail: string | null; loue: boolean; enGestion: boolean; adresse: string | null; proprietaires: string | null; bien: string }[];
 }
 
 /**
@@ -800,13 +804,15 @@ export async function biensPourLocataire(filtre: string, maintenant: Date = new 
     OR coalesce(pr.nom_normalise, '') LIKE '%' || ($1::text[])[${i + 1}] || '%')`).join(' AND ');
   const col = async (c: string): Promise<string> => ((await colonneExisteMemo('gestion_annuaire_lot', c)) ? `lo.${c}::text` : 'NULL::text');
   const [{ rows }, lots] = await Promise.all([query<{ id: string; adresse: string | null; adresse_normalisee: string | null; commune: string | null; proprietaire: string | null;
-    annexe: string | null; correspond: boolean; etage: string | null; type_logement: string | null; nature: string | null; type_bien: string | null; statut: string }>(
+    annexe: string | null; correspond: boolean; etage: string | null; type_logement: string | null; nature: string | null; type_bien: string | null; statut: string;
+    categorie: string | null; nombre_pieces: string | null; meuble: string | null }>(
     `SELECT lo.id::text, lo.adresse, lo.adresse_normalisee, lo.commune, coalesce(pr.nom_complet, lo.proprietaire_texte) AS proprietaire,
             ${await sqlStatutBien('lo')} AS statut,
             CASE WHEN EXISTS (SELECT 1 FROM gestion_lot_annexe a WHERE a.annexe_id = lo.id)
                  THEN concat_ws(' ', initcap(coalesce(lo.categorie, 'annexe')), 'n° ' || lo.porte) END AS annexe,
             (${conditionMots === '' ? 'cardinality($1::text[]) = 0' : conditionMots}) AS correspond,
-            ${await col('etage')} AS etage, ${await col('type_logement')} AS type_logement, lo.nature, lo.type_bien
+            ${await col('etage')} AS etage, ${await col('type_logement')} AS type_logement, lo.nature, lo.type_bien,
+            ${await col('categorie')} AS categorie, ${await col('nombre_pieces')} AS nombre_pieces, ${await col('meuble')} AS meuble
        FROM gestion_annuaire_lot lo LEFT JOIN gestion_annuaire_proprietaire pr ON pr.id = lo.proprietaire_id
       WHERE ${await sqlBienDuPortefeuille('lo')}`, [t.mots]),
     lireLotsPourVacance()]);
@@ -814,12 +820,16 @@ export async function biensPourLocataire(filtre: string, maintenant: Date = new 
   const parId = new Map(rows.map((r) => [Number(r.id), r]));
   const ligneDe = (id: number, loue: boolean): LigneBienPourLocataire => {
     const r = parId.get(id);
-    if (r === undefined) return { id, titre: `Bien ${id}`, detail: null, loue, enGestion: false };
+    if (r === undefined) return { id, titre: `Bien ${id}`, detail: null, loue, enGestion: false, adresse: `Bien ${id}`, proprietaires: null, bien: BIEN_A_RENSEIGNER };
     const type = r.type_logement ? (LIBELLE_TYPE_LOGEMENT[r.type_logement as TypeLogement] ?? r.type_logement)
       : ([r.nature, r.type_bien].filter((x) => x && x.trim() !== '').join(' ') || null);
     return {
       id, titre: (r.annexe === null ? '' : `${r.annexe} — `) + ([r.adresse, r.commune].filter((x) => x).join(', ') || `Bien ${r.id}`),
       detail: [type, etageFr(r.etage), r.proprietaire ? `propriétaire : ${r.proprietaire}` : null].filter((x) => x).join(' · ') || null,
+      adresse: [r.adresse, r.commune].filter((x) => x).join(', ') || `Bien ${r.id}`,
+      proprietaires: r.proprietaire && r.proprietaire.trim() !== '' ? r.proprietaire : null,
+      bien: abregerBien({ categorie: r.categorie ?? null, typeLogement: r.type_logement ?? null, nombrePieces: r.nombre_pieces == null ? null : Number(r.nombre_pieces),
+        meuble: r.meuble == null ? null : r.meuble === 'true', nature: r.nature ?? null, typeBien: r.type_bien ?? null }),
       loue,
       // Arno (21/10/2026, 403) : l'envoi à ADHOC & MONGA n'est proposé que pour un bien EN GESTION.
       enGestion: r.statut === 'en_gestion',

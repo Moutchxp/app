@@ -464,6 +464,37 @@ describe('Arno (19/10/2026) — « Bien loué » : par l’adresse OU le nom du 
     await act(async () => { (annexes[0].querySelector('button') as HTMLButtonElement).click(); });
     expect(container.querySelector('[data-bloc-bien-loue] p strong')?.textContent).toBe('Cave n° 3 — 1 rue A, Puteaux');
   });
+
+  // 🔴🔴 (Arno, 29/11/2026, 14h16, point 3) « toujours mettre l'adresse en premier, ensuite le nom du propriétaire, ensuite le bien, en réduisant au maximum
+  //    les écritures » : une ligne « adresse · propriétaires · bien », « Libre » à droite ; les annexes dessous en petit (« + Cave, Pk (2) »), chacune
+  //    toujours choisissable seule ; le compteur et la sélection inchangés
+  it('une ligne = « adresse · propriétaires · bien » puis « Libre » ; annexes « + Cave, Pk (2) » en petit ; chacune choisissable', async () => {
+    const f = global.fetch as ReturnType<typeof vi.fn>;
+    const A = (id: number, bien: string, loue: boolean) => ({ id, titre: `${bien} n° ${id} — 1 rue A, Puteaux`, detail: null, loue, enGestion: true,
+      adresse: '1 rue A, Puteaux', proprietaires: 'DUPONT Jean', bien });
+    f.mockImplementation(async (url: string | URL | Request) => (String(url).includes('biensPourLocataire=')
+      ? ok({ libres: 2, lignes: [
+        { id: 1, titre: '1 rue A, Puteaux', detail: 'Appartement T3 · 2e étage · propriétaire : DUPONT Jean', loue: false, enGestion: true,
+          adresse: '1 rue A, Puteaux', proprietaires: 'DUPONT Jean', bien: 'Appart T3 meublé', annexes: [A(2, 'Cave', false), A(3, 'Pk', false), A(6, 'Pk', true)] },
+        { id: 4, titre: 'Cave n° 2 — 9 rue C, Puteaux', detail: 'sous-sol 1', loue: false, enGestion: true, adresse: '9 rue C, Puteaux', proprietaires: null, bien: 'Cave' },
+        { id: 5, titre: '2 rue B, Puteaux', detail: null, loue: true, enGestion: true, adresse: '2 rue B, Puteaux', proprietaires: 'MARTIN Léa', bien: 'À renseigner' }] }) : ok([])));
+    await act(async () => { root.render(createElement(CreationLocataire)); });
+    await act(async () => { await new Promise((r) => { setTimeout(r, 300); }); });
+    expect(container.querySelector('[data-biens-libres]')?.textContent).toBe('2 biens libres');
+    const texte = (id: number) => container.querySelector(`[data-ligne-bien="${id}"] > button [data-ligne-texte]`)?.textContent;
+    expect(texte(1)).toBe('1 rue A, Puteaux · DUPONT Jean · Appart T3 meublé');
+    expect(texte(4)).toBe('9 rue C, Puteaux · Cave'); // l'adresse en tête, jamais « Cave n° 2 — … » ; ni « sous-sol 1 »
+    expect(texte(5)).toBe('2 rue B, Puteaux · MARTIN Léa · À renseigner');
+    // l'état À DROITE, après la ligne ; plus de « propriétaire : », plus d'étage
+    const b1 = container.querySelector('[data-ligne-bien="1"] > button') as HTMLElement;
+    expect([...b1.children].map((x) => x.textContent)).toEqual(['1 rue A, Puteaux · DUPONT Jean · Appart T3 meublé', 'Libre', '+ Cave, Pk (2)']);
+    expect(container.querySelector('[data-bloc-bien-loue]')!.textContent).not.toContain('propriétaire :');
+    // chaque annexe reste choisissable seule, abrégée, avec son état
+    const annexes = [...container.querySelectorAll('[data-annexe-de="1"]')];
+    expect(annexes.map((a) => a.textContent)).toEqual(['CaveLibre', 'PkLibre', 'Pkdéjà loué']);
+    await act(async () => { (annexes[1].querySelector('button') as HTMLButtonElement).click(); });
+    expect(container.querySelector('[data-bloc-bien-loue] p strong')?.textContent).toBe('Pk n° 3 — 1 rue A, Puteaux');
+  });
 });
 
 /**
