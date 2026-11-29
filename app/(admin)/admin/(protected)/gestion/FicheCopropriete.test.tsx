@@ -1148,6 +1148,23 @@ describe('ADRESSES : une seule présentation de ligne pour les 4 états', () => 
     expect(css).toContain('.fcp-etat-biens{color:var(--color-svv-muted)}');
     expect(css).not.toContain('.fcp-etat-principale,.fcp-etat-biens');
   });
+  it('🔴 (Arno, 29/11/2026, 11h24, point 1) la date d’arrêté des comptes et la date de la dernière AGO en ROUGE (même couleur que « Adresse principale »), la DATE seule, dans cette fiche seule', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
+    const css = CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ');
+    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne strong[data-arrete-valeur],.fcp-bloc[data-fcp-ag] [data-agc-resume-derniere] > strong{color:var(--color-svv-red)}');
+    // la date est dans le <strong> ; le libellé est HORS du <strong> (il garde sa couleur)
+    const lire = (f: string) => readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/${f}`, 'utf8');
+    const arrete = lire('ArreteComptes.tsx');
+    expect(arrete.match(/<span className="arc-arrete-libelle">\{LIBELLE_ARRETE_COMPTES\} :<\/span>/g)).toHaveLength(2);
+    expect(arrete.match(/<strong data-arrete-valeur=\{arreteFr\((d\.arrete|valeur)\)\}>\{arreteEnLettres\((d\.arrete|valeur)\)\}<\/strong>/g)).toHaveLength(2);
+    expect(lire('AgCopropriete.tsx')).toContain('data-agc-resume-derniere>Dernière AGO : {derniereAgo === null');
+    expect(lire('AgCopropriete.tsx')).toContain(': <><strong>{dateFr(derniereAgo.date as string)}</strong>');
+    // les composants partagés (fenêtre de la sortie) ne portent aucune règle rouge à eux
+    expect(arrete).not.toContain('strong[data-arrete-valeur]{color');
+    // le bloc AG de la fiche porte bien l'attribut qui borne la règle
+    expect(lire('FicheCopropriete.tsx')).toContain('<section className="fcp-bloc" data-fcp-ag>');
+  });
   it('« Vérifier » sur TOUTES les lignes (même style) ; « Définir comme adresse principale » sur les validées non principales seulement', async () => {
     await ouvrir4();
     expect(lignes().map((li) => [...li.querySelectorAll('.fcp-adr-actions button')].map((b) => [b.textContent, b.className])))

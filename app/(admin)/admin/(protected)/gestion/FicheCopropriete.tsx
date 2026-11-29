@@ -1119,6 +1119,9 @@ export const CSS_FICHE_COPROPRIETE = `
 .fcp-etat{font-weight:700;white-space:nowrap}
 /* (Arno, 29/11/2026, 10h53, point 1) « Adresse principale » en ROUGE : la couleur d accent du theme (#a30402 en clair, #ff6b6b en sombre) */
 .fcp-etat-principale{color:var(--color-svv-red)}
+/* (Arno, 29/11/2026, 11h24, point 1) dans CETTE fiche, la date d arrete des comptes et la date de la derniere AGO en ROUGE, comme « Adresse principale » :
+   la DATE seule (le libelle garde sa couleur) ; les composants partages (fenetre de la sortie) ne changent pas, la regle est portee par le bloc AG de la fiche */
+.fcp-bloc[data-fcp-ag] .arc-arrete-ligne strong[data-arrete-valeur],.fcp-bloc[data-fcp-ag] [data-agc-resume-derniere] > strong{color:var(--color-svv-red)}
 .fcp-etat-biens{color:var(--color-svv-muted)}
 .fcp-etat-verifiee{color:var(--color-svv-green-ink)}
 .fcp-etat-aVerifier{color:var(--color-svv-orange)}
