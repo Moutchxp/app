@@ -40,6 +40,27 @@ export function etatPlace(p: PlaceFiche): EtatPlaceDigicode {
 }
 
 /** La fiche de la copropriété de cet immeuble (libellé ou clé). `null` : rien de connu sous ce nom. */
+
+/** (décision d'Arno, 29/11/2026) la date du bâtiment d'un bien : sa pose au journal (`batiment_copropriete`), sinon l'import du bien, sinon sa création. */
+async function datesBatimentsDesBiens(ids: readonly number[]): Promise<Map<number, string>> {
+  if (ids.length === 0) return new Map();
+  const imp = await colonneExisteMemo('gestion_annuaire_lot', 'importe_le');
+  const cree = await colonneExisteMemo('gestion_annuaire_lot', 'cree_le');
+  const { rows } = await query<{ id: string; d: string | null }>(
+    `SELECT l.id::text, coalesce((SELECT min(j.survenu_le) FROM gestion_journal j WHERE j.entite = 'annuaire_lot' AND j.entite_id = l.id AND j.action = 'batiment_copropriete'),
+            ${imp ? 'l.importe_le' : 'NULL::timestamptz'}, ${cree ? 'l.cree_le' : 'NULL::timestamptz'})::text AS d
+       FROM gestion_annuaire_lot l WHERE l.id = ANY($1::bigint[])`, [ids]);
+  return new Map(rows.filter((r) => r.d !== null).map((r) => [Number(r.id), r.d as string]));
+}
+/** (décision d'Arno, 29/11/2026) la date du 1er code d'un bâtiment, par (adresse, bâtiment) — toutes ses lignes, même corrigées ou annulées (la création réelle). */
+async function datesBatimentsDesDigicodes(adresses: readonly string[]): Promise<Map<string, string>> {
+  if (adresses.length === 0 || !(await colonneExisteMemo('gestion_digicode', 'batiment_cle'))) return new Map();
+  const { rows } = await query<{ a: string; b: string; d: string }>(
+    `SELECT adresse_cle AS a, batiment_cle AS b, min(cree_le)::text AS d FROM gestion_digicode
+      WHERE adresse_cle = ANY($1::text[]) AND batiment_cle IS NOT NULL GROUP BY 1, 2`, [adresses]);
+  return new Map(rows.map((r) => [`${r.a}|${r.b}`, r.d]));
+}
+
 export async function ficheCopropriete(immeuble: string): Promise<FicheCopropriete | null> {
   const demandee = cleImmeuble(immeuble);
   if (demandee === '') return null;
@@ -119,14 +140,15 @@ export async function ficheCopropriete(immeuble: string): Promise<FicheCoproprie
     }
   }
   // 🔴 (Arno, 17/11/2026, « Adresses multiples d'une copropriété », lot 4) chaque bâtiment connu porte SON adresse : celle de son code, de son bien, du registre
-  for (const l of siens) { const x = batimentDe(l.batiment); if (x !== null) connus.push({ ...x, adresseCle: cleImmeubleDuBien(l) }); }
+  const datesBiens = await datesBatimentsDesBiens(siens.filter((l) => batimentDe(l.batiment) !== null).map((l) => Number(l.id)));
+  for (const l of siens) { const x = batimentDe(l.batiment); if (x !== null) connus.push({ ...x, adresseCle: cleImmeubleDuBien(l), creeLe: datesBiens.get(Number(l.id)) ?? null }); }
   const parAdr = await registreParAdresse();
   const aPreciser: { id: number; libelle: string }[] = [];
   if (copro !== undefined && avec476) {
     // 🔴 (lot 3) l'adresse de chaque bâtiment du registre (489)
     const avecAdresse = await colonneExisteMemo('gestion_copropriete_batiment', 'adresse_cle');
-    const { rows: reg } = await query<{ id: string; cle: string; libelle: string; sorte: BatimentConnu['sorte']; adresseCle: string | null }>(
-      `SELECT b.id::text, b.batiment_cle AS cle, b.batiment_libelle AS libelle, b.sorte, ${avecAdresse ? 'b.adresse_cle' : 'NULL::text'} AS "adresseCle" FROM gestion_copropriete_batiment b WHERE b.copropriete_id = $1
+    const { rows: reg } = await query<{ id: string; cle: string; libelle: string; sorte: BatimentConnu['sorte']; adresseCle: string | null; creeLe: string | null }>(
+      `SELECT b.id::text, b.batiment_cle AS cle, b.batiment_libelle AS libelle, b.sorte, ${avecAdresse ? 'b.adresse_cle' : 'NULL::text'} AS "adresseCle", b.cree_le::text AS "creeLe" FROM gestion_copropriete_batiment b WHERE b.copropriete_id = $1
          ${(await etatBatimentDisponible()) ? `AND ${sqlBatimentActif('b')}` : ''} ORDER BY b.cree_le, b.id`, [copro.id]);
     for (const r of reg) {
       // 🔴 (Arno, 26/11/2026, 12h50) un bâtiment d'une adresse RETIRÉE de la copropriété (« Retirer cette adresse ») n'est plus proposé ici (rien n'est effacé :
@@ -134,7 +156,7 @@ export async function ficheCopropriete(immeuble: string): Promise<FicheCoproprie
       if (r.adresseCle != null && !cles.has(r.adresseCle)) continue;
       // 🔴 (Arno, 17/11/2026 : « Bâtiment dont l'adresse n'est pas déductible → « adresse à préciser » sur la fiche Copropriété, choix par Arno ; jamais deviné »)
       if (parAdr && r.adresseCle === null) aPreciser.push({ id: Number(r.id), libelle: majusculesBatiment(r.libelle) });
-      connus.push({ cle: r.cle, libelle: majusculesBatiment(r.libelle), sorte: r.sorte, adresseCle: r.adresseCle }); // 🔴 (26/11/2026) en MAJUSCULES
+      connus.push({ cle: r.cle, libelle: majusculesBatiment(r.libelle), sorte: r.sorte, adresseCle: r.adresseCle, creeLe: r.creeLe }); // 🔴 (26/11/2026) en MAJUSCULES
     }
   }
   /* 🔴🔴 (Arno, 17/11/2026, 488 : « le bâtiment est marqué retiré (date, auteur), jamais effacé ; il ne revient plus à la réouverture ni dans le menu des
@@ -149,7 +171,21 @@ export async function ficheCopropriete(immeuble: string): Promise<FicheCoproprie
     }
   }
   // 🔴 (lot 4) par adresse : le « A » du 1 rue et celui du 3 rue sont deux bâtiments (sans la 490 : un nom pour toute la copropriété, comme avant)
-  const batimentsConnus = [...new Map(connus.map((b) => [parAdr ? cleBatimentAdresse(b.adresseCle, b.cle) : b.cle, b])).values()];
+  // 🔴 (décision d'Arno, 29/11/2026) l'ORDRE DE CRÉATION RÉEL : la date la plus ancienne connue de chaque bâtiment (registre, digicode, bien) — la référence
+  // d'une adresse est son 1er bâtiment (referenceDeLAdresse) ; rien n'est réécrit
+  const datesDigicodes = await datesBatimentsDesDigicodes([...cles]);
+  const plusAncienne = (a: string | null | undefined, b: string | null | undefined): string | null => {
+    if (!a) return b ?? null;
+    if (!b) return a;
+    return Date.parse(a) <= Date.parse(b) ? a : b;
+  };
+  const parCle = new Map<string, BatimentConnu>();
+  for (const b of connus) {
+    const k = parAdr ? cleBatimentAdresse(b.adresseCle, b.cle) : b.cle;
+    const date = plusAncienne(plusAncienne(parCle.get(k)?.creeLe, b.creeLe), datesDigicodes.get(`${b.adresseCle ?? ''}|${b.cle}`));
+    parCle.set(k, { ...b, creeLe: date }); // le DERNIER garde ses champs (comme avant) ; la date est la plus ancienne connue
+  }
+  const batimentsConnus = [...parCle.values()];
   const nomenclature = copro?.nomenclature === 'lettres' || copro?.nomenclature === 'chiffres' ? copro.nomenclature : null;
   return {
     digicodes, batimentsConnus, nomenclatureEffective: nomenclatureDe(nomenclature, batimentsConnus), saisieDigicodes: (await depuisCoproprieteDisponible()) && digicodes.length > 0,

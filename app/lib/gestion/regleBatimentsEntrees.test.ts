@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avertissementApresSaisieDeLAdresse, batimentDe, connusAutresAdresses, nomenclatureEnPlace, refusDeLAdresse, type BatimentConnu } from './batimentsCopropriete';
+import { avertissementApresSaisieDeLAdresse, batimentDe, connusAutresAdresses, nomenclatureEnPlace, referenceDeLAdresse, refusDeLAdresse, type BatimentConnu } from './batimentsCopropriete';
 
 /**
  * 🔴🔴 (Arno, 29/11/2026, 19h14) « vérifie toutes les règles demandées et mets-les en place » — LA règle unique de 28f18072, éprouvée cas par cas, et
@@ -65,5 +65,28 @@ describe('chaque entrée qui crée ou nomme un bâtiment passe par cette règle'
     expect(bien).toContain('refusDeLAdresse(nouveaux, connusIci, autres)');
     expect(bien).toContain('await journaliserConfirmations(');
     expect(lire('app/lib/gestion/coproprieteEcritureRepo.ts')).toContain('refusDeLAdresse(nouveaux, ici, autres)');
+  });
+});
+
+/** 🔴 (décision d'Arno, 29/11/2026) la référence des suivants d'une adresse : son 1er bâtiment dans l'ordre de création RÉEL, pas la majorité. */
+describe('la référence d’une adresse : le 1er bâtiment, par sa date de création', () => {
+  const d = (libelle: string, creeLe: string | null): BatimentConnu => ({ ...batimentDe(libelle)!, adresseCle: '9 rue x', creeLe });
+  it('« A » puis « 1 » confirmé, puis « B » → pas de fenêtre ; puis « 2 » → fenêtre (dans le formulaire en cours)', () => {
+    const autres = nomenclatureEnPlace(connusAutresAdresses([b('1', '1 rue x')], '9 rue x')); // les autres adresses en chiffres
+    expect(avertissementApresSaisieDeLAdresse('B', [], autres, ['A', '1'])).toBeNull();
+    expect(avertissementApresSaisieDeLAdresse('2', [], autres, ['A', '1', 'B'])).not.toBeNull();
+  });
+  it('enregistrés : la date fait foi, même quand la majorité dit l’inverse (A d’abord, puis 1 et 2 confirmés : « B » sans fenêtre, « 3 » avec)', () => {
+    const ici = [d('2', '2026-11-20T10:00:00Z'), d('A', '2026-11-18T10:00:00Z'), d('1', '2026-11-19T10:00:00Z')];
+    expect(referenceDeLAdresse(ici)).toBe('lettres');
+    expect(avertissementApresSaisieDeLAdresse('B', ici, null, [])).toBeNull();
+    expect(avertissementApresSaisieDeLAdresse('3', ici, null, [])?.motif).toContain('Le premier bâtiment de cette adresse utilise des lettres');
+    expect(refusDeLAdresse([{ libelle: '3' }], ici, null)).toContain('Le premier bâtiment de cette adresse utilise des lettres');
+  });
+  it('ordre introuvable (une date manque, ou égalité de date entre natures différentes) : la majorité, pour cette adresse seulement', () => {
+    expect(referenceDeLAdresse([d('A', '2026-11-18T10:00:00Z'), d('1', null), d('2', '2026-11-19T10:00:00Z')])).toBe('chiffres');
+    expect(referenceDeLAdresse([d('A', '2026-01-01T00:00:00Z'), d('1', '2026-01-01T00:00:00Z'), d('2', '2026-01-01T00:00:00Z')])).toBe('chiffres');
+    expect(referenceDeLAdresse([d('A', '2026-01-01T00:00:00Z'), d('B', '2026-01-01T00:00:00Z'), d('1', '2026-02-01T00:00:00Z')])).toBe('lettres'); // égalité, même nature : connue
+    expect(referenceDeLAdresse([d('Côté cour', null)])).toBeNull();
   });
 });

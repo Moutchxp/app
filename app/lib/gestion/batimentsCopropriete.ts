@@ -13,7 +13,10 @@ export type Nomenclature = 'lettres' | 'chiffres';
 export interface BatimentConnu { cle: string; libelle: string; sorte: SorteBatiment;
   /** 🔴 (Arno, 17/11/2026, « Adresses multiples d'une copropriété ») l'adresse du bâtiment (clé d'une adresse de sa copropriété) ; absente / `null` : inconnue
    *  (à préciser, ou un bâtiment connu par un bien ou une valeur d'avant) */
-  adresseCle?: string | null }
+  adresseCle?: string | null;
+  /** 🔴 (décision d'Arno, 29/11/2026) la date de création RÉELLE (la plus ancienne connue : registre, digicode, journal du bien, import ou création du bien) ;
+   *  absente : inconnue */
+  creeLe?: string | null }
 
 /** La sorte d'un intitulé : une lettre seule, un nombre seul, ou un intitulé libre. PUR. */
 export function sorteBatiment(brut: string | null | undefined): SorteBatiment | null {
@@ -116,8 +119,8 @@ export function nomenclatureDeLAdresse(effective: Nomenclature | null, connus: r
  *   · les suivants de cette adresse ont pour référence le 1er bâtiment saisi À CETTE ADRESSE (même s'il a été confirmé contre les autres adresses) : chaque
  *     nouveau de nature différente → la fenêtre, à chaque fois ; de même nature que le 1er → aucune, même après une exception confirmée ;
  *   · intitulés libres (« Côté cour ») : la règle d'avant (`avertissementBatiment`), inchangée.
- * Une adresse qui a DÉJÀ des bâtiments numérotés : sa référence est leur nature ; s'ils sont mélangés (exceptions confirmées), la nature MAJORITAIRE (le
- * registre ne garde pas un ordre de création fiable pour les bâtiments venus des biens). PUR.
+ * Une adresse qui a DÉJÀ des bâtiments numérotés : 🔴 (décision d'Arno, 29/11/2026) sa référence est son 1er bâtiment dans l'ordre de création RÉEL
+ * (`referenceDeLAdresse`, dates lues par coproprieteRepo) ; la nature MAJORITAIRE seulement si cet ordre est introuvable pour cette adresse. PUR.
  */
 export const motifAutresAdresses = (reference: Nomenclature, libelle: string): string =>
   `Les autres adresses de cette copropriété utilisent des ${reference === 'chiffres' ? 'chiffres (1, 2…)' : 'lettres (A, B…)'}. Confirmer «\u00a0${libelle}\u00a0» ou modifier ?`;
@@ -140,8 +143,24 @@ export const connusAutresAdresses = (connus: readonly BatimentConnu[], adresseCl
  * Les nouveaux bâtiments d'UNE adresse, dans l'ordre de création, chacun avec son avertissement (la règle ci-dessus). `ici` : les bâtiments déjà connus à
  * cette adresse ; `autres` : la numérotation des autres adresses de la copropriété (`nomenclatureEnPlace(connusAutresAdresses(…))`). PUR.
  */
+/**
+ * 🔴🔴 (décision d'Arno, 29/11/2026) LA RÉFÉRENCE D'UNE ADRESSE : la nature (lettres / chiffres) de son 1er bâtiment numéroté, dans l'ordre de création RÉEL
+ * (`creeLe`) — pas la numérotation majoritaire. Ordre introuvable (un bâtiment numéroté sans date, ou les premiers à égalité de date avec des natures
+ * différentes) : la numérotation majoritaire, pour CETTE adresse seulement. Aucun bâtiment numéroté : `null`. PUR.
+ */
+export function referenceDeLAdresse(ici: readonly BatimentConnu[]): Nomenclature | null {
+  const numerotes = ici.filter((b) => b.sorte !== 'libre');
+  if (numerotes.length === 0) return null;
+  if (numerotes.some((b) => (b.creeLe ?? '') === '')) return nomenclatureEnPlace(ici);
+  const t = (b: BatimentConnu) => Date.parse(b.creeLe as string);
+  if (numerotes.some((b) => Number.isNaN(t(b)))) return nomenclatureEnPlace(ici);
+  const min = Math.min(...numerotes.map(t));
+  const natures = new Set(numerotes.filter((b) => t(b) === min).map((b) => natureDe(b.sorte)));
+  return natures.size === 1 ? [...natures][0] : nomenclatureEnPlace(ici);
+}
+
 export function avertissementsDeLAdresse(bruts: readonly string[], ici: readonly BatimentConnu[], autres: Nomenclature | null): { libelle: string; avertissement: AvertissementBatiment | null }[] {
-  let reference = nomenclatureEnPlace(ici);
+  let reference = referenceDeLAdresse(ici); // (décision d'Arno, 29/11/2026) le 1er bâtiment de l'adresse (était : la numérotation majoritaire)
   const vus = [...ici];
   return bruts.map((brut) => {
     const b = batimentDe(brut);

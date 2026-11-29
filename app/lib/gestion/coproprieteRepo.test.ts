@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** 🔴🔴 Arno (16/11/2026, 476) — la lecture de la fiche Copropriété (base simulée ; le vrai SQL a été rejoué sur la recette). */
-const b = vi.hoisted(() => ({ avec476: true, sql: [] as string[], copro: null as Record<string, unknown> | null, adresses: [] as unknown[], lots: [] as unknown[],
+const b = vi.hoisted(() => ({ datesDigicodes: [] as unknown[], datesBiens: [] as unknown[], avec476: true, sql: [] as string[], copro: null as Record<string, unknown> | null, adresses: [] as unknown[], lots: [] as unknown[],
   syndic: [] as unknown[], gestionnaires: [] as unknown[], registre: [] as unknown[], autres: [] as unknown[] }));
 vi.mock('../location/sondeLocation', () => ({ colonneExisteMemo: async (t: string) => (t === 'gestion_copropriete' ? b.avec476 : true) }));
 vi.mock('../location/digicodeImmeubleRepo', () => ({ digicodeImmeubleDisponible: async () => true, depuisCoproprieteDisponible: async () => true,
@@ -29,6 +29,9 @@ vi.mock('../db/client', () => ({
     if (s.startsWith('SELECT immeuble, adresse, code_postal, commune, copropriete FROM gestion_annuaire_lot WHERE absent_le IS NULL')) return { rows: b.lots };
     if (s.startsWith('SELECT id::text, cle_immeuble AS cle, libelle, code_postal, commune, nom, hors_copropriete AS hors FROM gestion_copropriete')) return { rows: b.copro ? [b.copro, ...b.autres] : b.autres };
     if (s.startsWith('SELECT copropriete_id::text AS copro, cle_immeuble AS cle')) return { rows: b.adresses.map((a) => ({ ...(a as object), copro: '7' })) };
+    // (décision d'Arno, 29/11/2026) l'ordre de création réel des bâtiments : les dates des digicodes et des biens
+    if (s.startsWith('SELECT adresse_cle AS a, batiment_cle AS b, min(cree_le)::text AS d FROM gestion_digicode')) return { rows: b.datesDigicodes ?? [] };
+    if (s.includes("j.action = 'batiment_copropriete'")) return { rows: b.datesBiens ?? [] };
     throw new Error(`requête inattendue : ${s.slice(0, 80)}`);
   },
 }));
@@ -37,7 +40,7 @@ import { cleImmeuble } from './syndics';
 
 const LOT = (id: number, immeuble: string | null, adresse: string, copropriete: boolean | null = null) => ({ id: String(id), numero: `W${id}`, immeuble, adresse, code_postal: '75011', commune: 'Paris', copropriete });
 beforeEach(() => {
-  b.avec476 = true; b.sql = []; b.registre = []; b.autres = []; u.avec478 = false; u.adresses = [];
+  b.avec476 = true; b.sql = []; b.registre = []; b.autres = []; b.datesDigicodes = []; b.datesBiens = []; u.avec478 = false; u.adresses = [];
   b.copro = { id: '7', cle: 'residence les tilleuls', libelle: 'Résidence Les Tilleuls', code_postal: '75011', commune: 'Paris', nom: null, hors: false, nomenclature: null };
   b.adresses = [{ cle: '12 rue des lilas', libelle: '12 rue des Lilas', code_postal: '75011', commune: 'Paris' }];
   b.lots = [LOT(1, 'Résidence Les Tilleuls', '10 rue des Lilas', true), LOT(2, '12 rue des Lilas', '12 rue des Lilas', true), LOT(3, null, '12 rue des Lilas', null), LOT(4, 'Autre immeuble', '3 rue X', false)];
@@ -151,5 +154,17 @@ describe('🔴 (24/11/2026) une copropriété NOMMÉE s’ouvre depuis la liste 
     b.autres = [{ id: '311', cle: '2 rue test arrete comptes 20 pourcent', libelle: '_TEST ARRETE COMPTES 20 POURCENT 2 — ni AGO ni arrêté', code_postal: null, commune: null, nom: null, hors: false }];
     const l = (await listerCoproprietes()).find((x) => x.cle === '2 rue test arrete comptes 20 pourcent')!;
     expect(cleImmeuble(l.immeuble)).not.toBe(l.cle);
+  });
+});
+
+describe('🔴 (décision d’Arno, 29/11/2026) l’ordre de création réel des bâtiments', () => {
+  it('chaque bâtiment connu porte la date la plus ancienne connue (registre, digicode) ; sans date : null', async () => {
+    b.registre = [{ id: '1', cle: 'a', libelle: 'A', sorte: 'lettre', adresseCle: '12 rue des lilas', creeLe: '2026-11-20 10:00:00+01' },
+      { id: '2', cle: '1', libelle: '1', sorte: 'chiffre', adresseCle: '12 rue des lilas', creeLe: '2026-11-21 10:00:00+01' },
+      { id: '3', cle: 'b', libelle: 'B', sorte: 'lettre', adresseCle: '12 rue des lilas', creeLe: null }];
+    b.datesDigicodes = [{ a: '12 rue des lilas', b: 'a', d: '2026-11-18 09:00:00+01' }];
+    const f = (await ficheCopropriete('12 rue des Lilas'))!;
+    const date = (cle: string) => f.batimentsConnus.find((x) => x.cle === cle && x.adresseCle === '12 rue des lilas')?.creeLe ?? null;
+    expect([date('a'), date('1'), date('b')]).toEqual(['2026-11-18 09:00:00+01', '2026-11-21 10:00:00+01', null]);
   });
 });
