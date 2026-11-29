@@ -2156,6 +2156,27 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
 - Contrôles : `npm test` VERT (1 919 fichiers, 28 670 tests), shell propre ; `tsc` = 0 ; ESLint sans écart. Aucune écriture en base (Nouveau bien jamais
   enregistré, tout s'est fini par « Annuler »). Captures `.captures/contacts-16h16/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 16h49 — libellés des coordonnées, « Annuaire / contacts du syndic », nom du syndic cliquable, « Adresse sans numéro » (aucune migration)
+- **Point 1 (`06f2d09c`)** — `ContactEnLignes` : 3e colonne `.csc-etiquette` (le libellé de la coordonnée, à droite ; sans libellé : rien) ; à ≤ 600 px le
+  numéro reste d'un seul tenant et le libellé passe sur deux lignes (ce réglage est parti dans le commit du point 2, même fichier). Vaut pour le bloc 6,
+  Nouveau bien / Modifier le bien, la recherche, la fenêtre « déjà utilisée », Habitants et gardiens. ⚠️ NON appliqué à la fiche syndic de la Location ni
+  au contact ouvert de la fenêtre du syndic : leurs lignes portent l'appel, « Copier » et « Écrire » (les y passer les retirerait) ; elles affichent déjà
+  le libellé en tête (« Standard : … »). À trancher par Arno.
+- **Point 2 (`2b4bea6c`)** — `ContactsSyndicCopropriete` : bouton « Annuaire / contacts du syndic » (pleine largeur, `.trame-syndic`, ajouté au sélecteur
+  partagé `.svv-btn.trame-syndic`) ; liste complète (`tous=1`, `rechercherContactsDuSyndic(…, { tous })`, `rechercheDifferee(…, tous)`), cases cochées
+  pour les affectés ; `selectionContactsSyndic.ts` (PUR : différence, phrase avec TOUTES les adresses, prop `adresses`) ; fenêtre `FenetreCarte`
+  (Ajoutés / Retirés neutres) ; Confirmer = `rattacher-contacts-syndic` puis `detacher-contact-syndic` (gestes existants, journalisés ; en différé : les
+  choix gardés). Recherche : la case grisée « déjà rattaché » retirée (place vide `.csc-case-vide`, mention gardée). Chrome : 43 avenue Marceau en
+  lecture (« Annuler ») ; « Confirmer » éprouvé par les tests (la 502 n'a pas de syndic).
+- **Point 3 (`89b0bd68`)** — `FenetreFicheSyndic` (location/FenetreFicheSyndic.tsx) : `FicheSyndicLocationVue` (`enFenetre` : sans « ← Location ») au
+  centre ; ×, Échap, voile ; défilement rendu ; nom cliquable dans l'encadré du bien (`data-syndic-nom-lien`) ; `peutModifierSyndic` (Nouveau bien : droit
+  Gestion ou administrateur ; Modifier le bien : toujours, la page l'exige). Mesuré : centre exact, défilement 1756 → 1756 (ordinateur), 2890 → 2890 (390),
+  adresse et contact gardé intacts. Le bloc 6 de la fiche copropriété avait DÉJÀ son nom en lien (ouvre la fenêtre du syndic sur place) : non changé.
+- **Point 4 (`e784558f`)** — « Adresse sans numéro » : « Annuler » / « Confirmer » partout (AdresseBien, CreationBien, SectionsLocationFiche,
+  CartesPersonnes, FicheCopropriete) ; garde `boutonsSansNumero.test.ts`.
+- Contrôles : `npm test` VERT (1 921 fichiers, 28 681 tests), shell propre ; `tsc` = 0 ; ESLint sans écart. Aucune écriture en base. Captures
+  `.captures/annuaire-16h49/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2163,7 +2184,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16), **`c02e04b4`, `28f18072`, `a6b5f664`, `d59f9e22`** (29/11, 14h48), **`72bf022f`, `ee506cc4`, `4fbd153d`, `54bbe5f2`, `2fe77963`** (29/11, 15h31), **`a4047122`, `6398e07d`, `47a5d588`, `aa017912`** (29/11, 16h16) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16), **`c02e04b4`, `28f18072`, `a6b5f664`, `d59f9e22`** (29/11, 14h48), **`72bf022f`, `ee506cc4`, `4fbd153d`, `54bbe5f2`, `2fe77963`** (29/11, 15h31), **`a4047122`, `6398e07d`, `47a5d588`, `aa017912`** (29/11, 16h16), **`06f2d09c`, `2b4bea6c`, `89b0bd68`, `e784558f`** (29/11, 16h49) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
