@@ -2392,8 +2392,10 @@ ${CSS_CHAMP_ADRESSE}
  * Une petite fenêtre (portail sur la racine du thème, Clair / Sombre) : un titre, un texte, une liste éventuelle (les
  * manques, ou ce qui manque à chaque carte), et un ou deux boutons. Échap ou un clic sur le voile ferment.
  */
-export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer }: {
+export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, contenu }: {
   titre: string; texte?: string; lignes?: readonly string[];
+  /** 🔴 (Arno, 29/11/2026, décision (2)) un contenu mis en forme (la fenêtre « Modifier … ? » : ancienne en gris barré → nouvelle), sous le texte */
+  contenu?: React.ReactNode;
   boutons: { mot: string; principal?: boolean; onClic: () => void }[]; onFermer: () => void;
 }) {
   const premier = useRef<HTMLButtonElement | null>(null);
@@ -2411,6 +2413,7 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer }: {
         <h2 id="cpf-titre" className="cpf-titre">{titre}</h2>
         {texte !== undefined && <p className="cpf-texte">{texte}</p>}
         {lignes.length > 0 && <ul className="cpf-liste">{lignes.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>}
+        {contenu}
         <div className="cpf-boutons">
           {boutons.map((b, i) => (
             <button key={b.mot} type="button" ref={i === 0 ? premier : undefined}

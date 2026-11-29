@@ -2,7 +2,8 @@
 
 import { modificationsDejaSaisiesSyndic } from '../../../../lib/gestion/modificationsSyndic';
 import type { Changement } from '../../../../lib/gestion/confirmerModification';
-import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
+import { CSS_MODIFICATION, FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
+import { decouperLigneRecap } from '../../../../lib/gestion/confirmerModification';
 import { bienEnGestion } from '../../../../lib/gestion/bienEnGestion';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -287,6 +288,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
   const [etapeConflit, setEtapeConflit] = useState<{ conflits: ConflitAConfirmer[]; reprendre: (k: ConflitAConfirmer[]) => void } | null>(null);
   /** 🔴 (Arno, 29/11/2026, 15h31, point 2) des informations DÉJÀ saisies modifiées : la fenêtre « Modifier … ? » (ancienne → nouvelle), puis la reprise */
   const [aConfirmerModif, setAConfirmerModif] = useState<{ changements: Changement[]; reprendre: () => void } | null>(null);
+  /** 🔴 (décision d'Arno, 29/11/2026, (1)) le récapitulatif « Ce qui change » porte une modification de valeur déjà saisie : il en est la confirmation */
+  const [recapModif, setRecapModif] = useState(false);
   /** Variante « location » : le choix est rendu au formulaire du bien, SANS écriture (le bien n'existe pas encore). */
   const choisirSansEcrire = (s: { id: number; nom: string; ville: string | null }): void => { onChoisi?.(s); onFerme(); };
   const choisirParId = async (id: number): Promise<void> => {
@@ -362,7 +365,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
    * 🔴 Un contact en cours de modification NON validé ⇒ on demande d'abord « Valider aussi les modifications du
    * contact … ? » (`questionContact`), puis `validerAvec` reprend avec ou sans lui.
    */
-  const valider = async (passe: { ignores?: DoublonIgnore[]; partage?: boolean } = {}, f: SyndicForm = form): Promise<void> => {
+  const valider = async (passe: { ignores?: DoublonIgnore[]; partage?: boolean; modifConfirmee?: boolean } = {}, f: SyndicForm = form): Promise<void> => {
     /* 🔴 LOT FICHE-SYNDIC-UNIQUE-ET-PARTAGEE — la fiche est commune : on le dit avant d'enregistrer. */
     if (!passe.partage) {
       /* Un contact en cours de modification compte aussi : c'est lui que la question « Enregistrer … ? » ajoutera. */
@@ -370,6 +373,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
       const m = motPartage(fx);
       // 🔴🔴 (Arno, 28/11/2026, décision « 2A ») « Ce qui change », avant « Enregistrer » : la liste de ce qui sera écrit (syndic existant)
       const lignes = syndicId !== null ? changementsSyndic(initial, fx) : [];
+      // 🔴 (décision d'Arno, 29/11/2026, (1)) une valeur DÉJÀ saisie change : CE récapitulatif est la fenêtre « Modifier … ? » (ancienne → nouvelle), sans seconde
+      setRecapModif(syndicId !== null && modificationsDejaSaisiesSyndic(versSaisie(initial), versSaisie(fx)).length > 0);
       if (m !== null || lignes.length > 0) { setEtapePartage(m ?? ''); setRecap(lignes); return; }
     }
     /* 🔴 LOT SYNDIC-ANTI-DOUBLON — à la création, un doublon possible non encore accepté : le pied le dit d'abord. Une
@@ -378,7 +383,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
     /* 🔴 LOT 6 (accord d'Arno, 16/11/2026) — conflit de parcelle, « Même syndic : regrouper ? » et l'alerte « autres adresses
        postales » ont QUITTÉ la fiche syndic : ils sont posés par la fiche copropriété, à son « Valider ». */
     if (contactEnCours) { setQuestionContact(true); return; }
-    await validerAvec(f, false, { ignores: passe.ignores });
+    await validerAvec(f, false, { ignores: passe.ignores, modifConfirmee: passe.modifConfirmee });
   };
 
   /** LOT CONTACTS-DOUBLON-EMAIL-TEL-AVERTISSEMENT — le serveur a renvoyé des coordonnées déjà utilisées, NON confirmées
@@ -637,13 +642,20 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
               {/* 🔴 (Arno, 28/11/2026, décision « 2A ») « Ce qui change », puis « Enregistrer » */}
               {recap.length > 0 && (
                 <div className="fsy-recap">
-                  <p className="fsy-recap-titre">Ce qui change</p>
-                  <ul className="fsy-recap-liste">{recap.map((l, i) => <li key={i} data-fsy-recap-ligne>{l}</li>)}</ul>
+                  {/* 🔴 (décisions d'Arno, 29/11/2026, (1) et (2)) une valeur déjà saisie qui change : « Modifier ces informations déjà saisies ? », chaque ligne
+                      « … → … » en ancienne valeur grise barrée → nouvelle valeur ; « Annuler » / « Confirmer » (mêmes boutons partout, (3)) */}
+                  <p className="fsy-recap-titre" data-fsy-recap-titre>{recapModif ? 'Modifier ces informations déjà saisies ?' : 'Ce qui change'}</p>
+                  <ul className="fsy-recap-liste"><style>{CSS_MODIFICATION}</style>{recap.map((l, i) => {
+                    const d = decouperLigneRecap(l);
+                    return d === null ? <li key={i} data-fsy-recap-ligne>{l}</li>
+                      : <li key={i} data-fsy-recap-ligne className="mdf-ligne"><span className="mdf-champ">{d.champ} : </span><del className="mdf-ancienne" data-ancienne>{d.ancienne}</del>
+                        <span className="mdf-fleche" aria-hidden="true"> → </span><span className="mdf-nouvelle" data-nouvelle>{d.nouvelle}</span></li>;
+                  })}</ul>
                 </div>)}
               {etapePartage !== '' && <span className="fsy-question">{etapePartage}</span>}
-              <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEtapePartage(null)} disabled={envoi}>Revenir</button>
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEtapePartage(null)} disabled={envoi}>{recapModif ? 'Annuler' : 'Revenir'}</button>
               <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi}
-                onClick={() => { setEtapePartage(null); void valider({ partage: true }); }}>Enregistrer</button>
+                onClick={() => { setEtapePartage(null); void valider({ partage: true, modifConfirmee: recapModif }); }}>{recapModif ? 'Confirmer' : 'Enregistrer'}</button>
             </div>
           ) : etapeDoublon !== null && etapeDoublon.length > 0 ? (
             <PiedDoublonSyndic doublons={etapeDoublon} envoi={envoi} onRevenir={() => setEtapeDoublon(null)}

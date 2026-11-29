@@ -191,6 +191,13 @@ describe('🔴🔴 (15h31, point 2) la confirmation d’une date déjà saisie',
     expect(posts).toEqual([]);
     expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier la date d’arrêté des comptes ?');
     expect(fen()!.textContent).toContain('Ancienne valeur : 30/06 → Nouvelle valeur : 31/12');
+    // (décision d'Arno, 29/11/2026, (2)) texte NEUTRE : l'ancienne valeur grise barrée, la nouvelle en couleur normale, aucun rouge (plus la liste des « manques »)
+    expect([fen()!.querySelector('del.mdf-ancienne')!.textContent, fen()!.querySelector('.mdf-nouvelle')!.textContent]).toEqual(['30/06', '31/12']);
+    expect(fen()!.querySelector('.cpf-liste')).toBeNull();
+    const { CSS_MODIFICATION } = await import('../_composants/FenetreConfirmerModification');
+    expect(CSS_MODIFICATION).toContain('.mdf-ancienne{color:var(--color-svv-muted);text-decoration:line-through}');
+    expect(CSS_MODIFICATION).not.toMatch(/red|urgence|orange/);
+    expect([...fen()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Annuler', 'Confirmer']);
     await act(async () => { bouton('Annuler').click(); }); await calmer();
     expect([fen(), posts]).toEqual([null, []]);
     expect((container.querySelector('[data-arrete-jour]') as HTMLSelectElement).value).toBe('31');

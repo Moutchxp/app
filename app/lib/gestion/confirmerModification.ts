@@ -30,3 +30,10 @@ export const motifModificationNonConfirmee = (l: readonly Changement[]): string 
   `Confirmez d’abord la modification (${l.length === 1 ? l[0].champ : 'des informations déjà saisies'}) : rien n’a été enregistré.`;
 /** La confirmation reçue par le serveur. PUR. */
 export const modificationConfirmee = (corps: unknown): boolean => (corps as { confirmeModification?: unknown } | null)?.confirmeModification === true;
+
+/** 🔴 (décision d'Arno, 29/11/2026, (1)) une ligne du récapitulatif « Ce qui change » (« Nom : « A » → « B » », « Téléphone du cabinet modifié : … → … ») : son champ,
+ *  l'ancienne et la nouvelle valeur ; une ligne sans « → » (un ajout, un retrait) : `null`. PUR. */
+export function decouperLigneRecap(l: string): { champ: string; ancienne: string; nouvelle: string } | null {
+  const m = /^(.+?) : (.+) → (.+)$/.exec(l);
+  return m === null ? null : { champ: m[1], ancienne: m[2], nouvelle: m[3] };
+}

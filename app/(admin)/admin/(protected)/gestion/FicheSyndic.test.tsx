@@ -178,7 +178,8 @@ const cliquer = async (el: Element): Promise<void> => {
     // le récapitulatif SEUL (sans la question « fiche partagée », que ses épreuves examinent) : « Enregistrer »
     const r = document.querySelector('[data-fsy-recap]');
     if (r && r.querySelector('.fsy-recap') && !r.querySelector('.fsy-question')) {
-      const e = [...r.querySelectorAll('button')].find((x) => x.textContent === 'Enregistrer') as HTMLElement | undefined;
+      // (décision d'Arno, 29/11/2026, (1)) une valeur déjà saisie : le récapitulatif est la fenêtre « Modifier … ? », son bouton « Confirmer »
+      const e = [...r.querySelectorAll('button')].find((x) => x.textContent === 'Enregistrer' || x.textContent === 'Confirmer') as HTMLElement | undefined;
       if (e) { await act(async () => { e.click(); }); await calmer(); }
     }
   }
@@ -266,18 +267,22 @@ describe('🔴🔴 « 2A » (Arno, 28/11/2026) — « Ce qui change », avant «
       await taper(document.querySelector('input[aria-label="Second téléphone standard"]') as HTMLInputElement, '0611223344');
       await cliquer(bouton('Valider'));
       const recap = document.querySelector('[data-fsy-recap]') as HTMLElement;
-      expect(recap.querySelector('.fsy-recap-titre')?.textContent).toBe('Ce qui change');
+      // (décision d'Arno, 29/11/2026, (1)) le nom DÉJÀ saisi change : ce récapitulatif EST la fenêtre « Modifier … ? » (une seule confirmation)
+      expect(recap.querySelector('.fsy-recap-titre')?.textContent).toBe('Modifier ces informations déjà saisies ?');
+      expect(document.querySelector('[data-fenetre-carte]')).toBeNull();
       const lignes = [...recap.querySelectorAll('[data-fsy-recap-ligne]')].map((l) => l.textContent);
       expect(lignes).toContain('Téléphone du cabinet ajouté : 06 11 22 33 44 (Standard)');
       expect(lignes.some((l) => l?.startsWith('Nom : '))).toBe(true);
       expect(appels.some((x) => x.methode === 'PUT')).toBe(false);
-      await cliquer(boutonDans(recap, 'Revenir'));
+      await cliquer(boutonDans(recap, 'Annuler'));
       expect(document.querySelector('[data-fsy-recap]')).toBeNull();
       expect(appels.some((x) => x.methode === 'PUT')).toBe(false);
       expect(onFerme).not.toHaveBeenCalled();
       await cliquer(bouton('Valider'));
-      await cliquer(boutonDans(document.querySelector('[data-fsy-recap]'), 'Enregistrer'));
+      await cliquer(boutonDans(document.querySelector('[data-fsy-recap]'), 'Confirmer'));
+      expect(document.querySelector('[data-fenetre-carte]')).toBeNull(); // pas de seconde fenêtre
       const put = appels.find((x) => x.methode === 'PUT');
+      expect(put?.corps).toMatchObject({ confirmeModification: true });
       expect((put?.corps as { coordonneesCabinet?: { valeur: string }[] }).coordonneesCabinet?.map((k) => k.valeur)).toContain('0611223344');
       expect(onFerme).toHaveBeenCalledTimes(1);
     } finally { passerRecap = true; }
@@ -1307,23 +1312,26 @@ describe('LOT SYNDIC-NOM-VILLE-ET-NOTE-VIDE', () => {
   });
 
   // 🔴🔴 (Arno, 29/11/2026, 15h31, point 2) une information DÉJÀ saisie qui change : la fenêtre commune « Modifier … ? » avant l'envoi
-  it('🔴 (15h31, point 2) la ville déjà saisie changée : « Modifier la ville du cabinet ? Paris → Lyon » ; Annuler : rien n’est envoyé ; Confirmer : PUT avec la confirmation', async () => {
-    passerConfirmationModif = false;
+  it('🔴 (15h31, point 2 ; décisions (1) (2) (3)) la ville déjà saisie changée : le récapitulatif EST la fenêtre — « Modifier ces informations déjà saisies ? », Paris barré gris → Lyon ; Annuler : rien n’est envoyé ; Confirmer : PUT avec la confirmation, sans seconde fenêtre', async () => {
+    passerRecap = false; passerConfirmationModif = false;
     try {
       const onFerme = await ouvrir();
       await taper(champ('Ville *'), 'Lyon');
       await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
-      const fen = () => [...document.querySelectorAll('[data-fenetre-carte]')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Modifier ')) as HTMLElement | undefined;
+      const recap = () => document.querySelector('[data-fsy-recap]') as HTMLElement | null;
       expect(appels.filter((a) => a.methode === 'PUT')).toEqual([]);
-      expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier la ville du cabinet ?');
-      expect(fen()!.textContent).toContain('Ancienne valeur : Paris → Nouvelle valeur : Lyon');
-      await act(async () => { ([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLElement).click(); }); await calmer();
-      expect([fen(), appels.filter((a) => a.methode === 'PUT'), onFerme.mock.calls.length]).toEqual([undefined, [], 0]);
+      expect(recap()!.querySelector('[data-fsy-recap-titre]')!.textContent).toBe('Modifier ces informations déjà saisies ?');
+      const ligne = [...recap()!.querySelectorAll('[data-fsy-recap-ligne]')].find((l) => l.querySelector('[data-ancienne]') !== null)!;
+      expect([ligne.querySelector('del[data-ancienne]')!.textContent, ligne.querySelector('[data-nouvelle]')!.textContent]).toEqual(['« 1 rue A, 75001 Paris »', '« 1 rue A, 75001 Lyon »']); // la ligne « Adresse » du récapitulatif
+      expect([...recap()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Annuler', 'Confirmer']);
+      await cliquer(boutonDans(recap(), 'Annuler'));
+      expect([recap(), appels.filter((a) => a.methode === 'PUT'), onFerme.mock.calls.length]).toEqual([null, [], 0]);
       expect(champ('Ville *').value).toBe('Lyon'); // rien n'est perdu
       await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
-      await act(async () => { ([...fen()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLElement).click(); }); await calmer();
+      await cliquer(boutonDans(recap(), 'Confirmer'));
+      expect(document.querySelector('[data-fenetre-carte]')).toBeNull();
       expect(appels.find((a) => a.methode === 'PUT')?.corps).toMatchObject({ ville: 'Lyon', confirmeModification: true });
-    } finally { passerConfirmationModif = true; }
+    } finally { passerRecap = true; passerConfirmationModif = true; }
   });
 
   it('le BOUTON ROSE : « NOM / Ville » en entier, long texte SANS troncature ; il suit la ville après Valider', async () => {

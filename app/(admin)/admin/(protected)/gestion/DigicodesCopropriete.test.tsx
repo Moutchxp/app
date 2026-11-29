@@ -99,7 +99,8 @@ describe('🔴 (lot D) la fenêtre d’avertissement', () => {
     expect(f.textContent).toContain('Intitulé différent des autres bâtiments');
     expect(f.textContent).toContain('« 2 » est un chiffre, alors que les bâtiments de cette copropriété sont nommés par des lettres. Ce nouvel intitulé ne respecte pas la même numérotation que les autres cages d’escalier de la copropriété.');
     expect(f.textContent).toContain('Intitulés déjà utilisés : A, C, CÔTÉ COUR.');
-    expect([...f.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Corriger', 'Confirmer cet intitulé']);
+    // (décision d'Arno, 29/11/2026, (3)) mêmes boutons partout : « Annuler » (avant « Corriger », même effet) / « Confirmer » (avant « Confirmer cet intitulé »)
+    expect([...f.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Annuler', 'Confirmer']);
   });
   it('« Confirmer cet intitulé » : gardé, la confirmation part avec « Valider »', async () => {
     await ajouterChiffre();

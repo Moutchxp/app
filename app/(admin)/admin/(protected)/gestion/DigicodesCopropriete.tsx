@@ -1049,8 +1049,8 @@ export function ChampBatiment({ valeur, connus, nomenclature, desactive, onSaisi
                    (Entrée ou « + Ajouter le bâtiment … » la rouvrent) */
                 const depuis = alerte.depuisEncadre; setCorrige(batimentDe(alerte.a.libelle)?.cle ?? null); setAlerte(null);
                 setTimeout(() => (depuis ? champEncadre : champ).current?.focus(), 0);
-              }} data-dcp-corriger>Corriger</button>
-              <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => retenir(alerte.a.libelle, true)} data-dcp-confirmer>Confirmer cet intitulé</button>
+              }} data-dcp-corriger>{/* 🔴 (décision d'Arno, 29/11/2026, (3)) « Corriger » devient « Annuler » (même effet : retour au champ) ; « Confirmer cet intitulé » devient « Confirmer » — mêmes boutons partout */}Annuler</button>
+              <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => retenir(alerte.a.libelle, true)} data-dcp-confirmer>Confirmer</button>
             </div>
           </div>
         </div>)}
