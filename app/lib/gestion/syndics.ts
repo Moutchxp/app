@@ -1492,6 +1492,36 @@ export function emailsDuFormulaire(f: Pick<SyndicForm, 'email' | 'cabinet'>): st
  * Dans la fenêtre de la fiche syndic, quelle que soit la page d'où elle s'ouvre : la liste, en mots, de ce que l'enregistrement va écrire — le nom,
  * l'adresse, la note, chaque téléphone / e-mail du cabinet ajouté, retiré ou changé, chaque contact ajouté, modifié, retiré (avec les copropriétés où il
  * était affecté) ou parti, chaque copropriété rattachée ou retirée. Comparé sur la SAISIE (les chiffres d'un numéro, l'adresse telle qu'écrite). PUR. */
+/**
+ * 🔴 (Arno, 29/11/2026, 18h41, point 3) ce qui change dans UN contact déjà enregistré, en mots (ancienne → nouvelle) : la même liste dans « Ce qui change »
+ * (l'écran) et au journal (le serveur, `enregistrerContacts`). PUR.
+ */
+export function lignesContactModifie(avant: ContactSaisi, apres: ContactSaisi): string[] {
+  const t = (x: string | null | undefined) => (x ?? '').replace(/\s+/g, ' ').trim();
+  const guill = (x: string) => (x === '' ? '(vide)' : `« ${x} »`);
+  const motK = (k: CoordonneeSaisie) => `${k.sorte === 'email' ? k.valeur : telephoneLisible(k.valeur)}${k.libelle ? ` (${k.libelle})` : ''}`;
+  const qui = prenomNomCivil(avant.civilite ?? null, avant.prenom, avant.nom) || t(avant.titre) || 'un contact';
+  return detailContactModifie(avant, apres, qui, t, guill, motK);
+}
+/** Le détail d'un contact modifié, pour « Ce qui change ». PUR. */
+function detailContactModifie(v: ContactSaisi, c: ContactSaisi, qui: string, t: (x: string | null | undefined) => string, guill: (x: string) => string,
+  motK: (k: CoordonneeSaisie) => string): string[] {
+  const out: string[] = [];
+  for (const [champ, x, y] of [['Titre', v.titre, c.titre], ['Civilité', v.civilite ?? '', c.civilite ?? ''], ['Prénom', v.prenom, c.prenom], ['Nom', v.nom, c.nom]] as const) {
+    if (t(x) !== t(y)) out.push(`${champ} de ${qui} : ${guill(t(x))} → ${guill(t(y))}`);
+  }
+  const mot = (k: CoordonneeSaisie) => (k.sorte === 'email' ? 'E-mail' : 'Téléphone');
+  const pleines = (l: readonly CoordonneeSaisie[]) => l.filter((k) => k.valeur.trim() !== '');
+  const ka = pleines(v.coordonnees); const kb = pleines(c.coordonnees);
+  for (const k of kb) {
+    const w = k.id != null ? ka.find((x) => x.id === k.id) : undefined;
+    if (w === undefined) out.push(`${mot(k)} de ${qui} ajouté : ${motK(k)}`);
+    else if (w.valeur !== k.valeur || t(w.libelle) !== t(k.libelle)) out.push(`${mot(k)} de ${qui} : ${motK(w)} → ${motK(k)}`);
+  }
+  for (const k of ka) if (k.id == null || !kb.some((x) => x.id === k.id)) out.push(`${mot(k)} de ${qui} retiré : ${motK(k)}`);
+  return out;
+}
+
 export function changementsSyndic(avant: SyndicForm, apres: SyndicForm): string[] {
   const a = versSaisie(avant); const b = versSaisie(apres);
   const out: string[] = [];
@@ -1526,7 +1556,13 @@ export function changementsSyndic(avant: SyndicForm, apres: SyndicForm): string[
     const v = actifsA.find((x) => x.id === c.id);
     if (v === undefined) { if (c.reintegre === true) out.push(`Contact réintégré : ${nomC(c)}`); continue; }
     // (Arno, 28/11/2026, 14h00, point 3) le reste du contact, puis ses affectations, dites copropriété par copropriété
-    if (JSON.stringify({ ...v, immeubles: [] }) !== JSON.stringify({ ...c, immeubles: [] })) out.push(`Contact modifié : ${nomC(c)}`);
+    // 🔴 (Arno, 29/11/2026, 18h41, point 3) le contact modifié, DIT champ par champ (ancienne → nouvelle) : titre, civilité, prénom, nom, chaque téléphone et
+    // e-mail ajouté, modifié (valeur ou libellé) ou retiré. CE QU'IL Y AVAIT : « Contact modifié : <nom> », sans dire quoi. Reste « Contact modifié » si un
+    // autre détail seul a bougé.
+    if (JSON.stringify({ ...v, immeubles: [] }) !== JSON.stringify({ ...c, immeubles: [] })) {
+      const detail = detailContactModifie(v, c, nomC(v), t, guill, motK);
+      out.push(...(detail.length > 0 ? detail : [`Contact modifié : ${nomC(c)}`]));
+    }
     const plus = c.immeubles.filter((k) => !v.immeubles.includes(k)).map(libelleCopro);
     const moins = v.immeubles.filter((k) => !c.immeubles.includes(k)).map(libelleCopro);
     if (plus.length > 0) out.push(`Contact ${nomC(c)} affecté à ${plus.join(', ')}`);

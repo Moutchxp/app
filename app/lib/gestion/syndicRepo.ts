@@ -17,7 +17,7 @@ import {
   cleCoordonnee, cleTelephone, lignesDoublonCoordonnee, quiPorte, type Civilite, type CoordonneeCabinet, type CoordonneeConnue, type CoordonneeSaisie,
   type ProprietaireCoordonnee, type AdresseConnue, type ConflitParcelle,
   adresseImmeuble, cleImmeuble, communeLisible, type AdresseBan, type FicheSyndic, type ImmeubleConnu, type LotDeCopropriete,
-  type SyndicResume, type SyndicSaisi, type ContactSaisi, prenomNom,
+  type SyndicResume, type SyndicSaisi, type ContactSaisi, prenomNom, lignesContactModifie,
 } from './syndics';
 import {
   doublonsCouverts, doublonsDuSyndic, motTraceIgnore, type DoublonSyndic, type SyndicComparable,
@@ -619,6 +619,25 @@ async function enregistrerNoteBien(q: RequeteTx, syndicId: number, lotId: number
   }
 }
 
+export const ACTION_CONTACT_MODIFIE = 'syndic_contact_modifie';
+/** (18h41, point 3) la ligne de journal d'un contact modifié : l'état lu en base, comparé à la saisie (`lignesContactModifie`). */
+async function journaliserContactModifie(q: RequeteTx, contactId: number, c: ContactSaisi, auteur: Auteur, ecran: string): Promise<void> {
+  const { rows: [a] } = await q<{ titre: string | null; prenom: string | null; nom: string | null; civilite: string | null }>(
+    'SELECT titre, prenom, nom, civilite FROM gestion_syndic_contact WHERE id = $1', [contactId]);
+  if (a === undefined) return;
+  const { rows: ks } = await q<{ id: string; sorte: 'telephone' | 'email'; libelle: string | null; valeur: string }>(
+    'SELECT id::text, sorte, libelle, valeur FROM gestion_syndic_coordonnee WHERE contact_id = $1 AND retire_le IS NULL ORDER BY rang, id', [contactId]);
+  const avant: ContactSaisi = { ...c, titre: a.titre ?? '', prenom: a.prenom ?? '', nom: a.nom ?? '', civilite: (a.civilite as ContactSaisi['civilite']) ?? null,
+    coordonnees: ks.map((k) => ({ id: Number(k.id), sorte: k.sorte, libelle: k.libelle ?? '', valeur: k.valeur })) };
+  const lignes = lignesContactModifie(avant, c);
+  if (lignes.length === 0) return;
+  await q(
+    `INSERT INTO gestion_journal (entite, entite_id, action, valeur_avant, valeur_apres, commentaire, auteur_id, auteur_libelle)
+     VALUES ('annuaire', $1, '${ACTION_CONTACT_MODIFIE}', $2, $3, $4, $5, $6)`,
+    [contactId, [a.civilite, a.prenom, a.nom].filter((x) => (x ?? '') !== '').join(' ') || null, [c.civilite, c.prenom, c.nom].filter((x) => (x ?? '') !== '').join(' ') || null,
+      `Contact modifié (depuis ${ecran}) : ${lignes.join(' ; ')}`, auteur.id, auteur.libelle]);
+}
+
 async function enregistrerContacts(q: RequeteTx, syndicId: number, saisie: SyndicSaisi, auteur: Auteur, ecran = 'la fiche syndic'): Promise<void> {
   // LOT SYNDIC-CONTACT-PARTI — le catalogue = les contacts NI retirés NI partis ; les partis sont lus à part (pour une
   // réintégration) et ne sont jamais « retirés » parce qu'absents de la saisie.
@@ -669,6 +688,9 @@ async function enregistrerContacts(q: RequeteTx, syndicId: number, saisie: Syndi
     } else if (c.id != null && ids.has(c.id)) {
       contactId = c.id;
       gardes.add(contactId);
+      // 🔴🔴 (Arno, 29/11/2026, 18h41, point 3) la modification d'un contact déjà créé, AU JOURNAL (ajout seul) : ce qui change, champ par champ (titre,
+      // civilité, prénom, nom, chaque téléphone / e-mail ajouté, modifié, retiré) — lu AVANT l'écriture ; rien ne change : aucune ligne
+      await journaliserContactModifie(q, contactId, c, auteur, ecran);
       await q(
         `UPDATE gestion_syndic_contact SET titre = $2, prenom = $3, nom = $4, rang = $5, maj_le = now(), maj_par_libelle = $6,
                 tous_immeubles = $7, civilite = $8

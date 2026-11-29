@@ -24,8 +24,8 @@ vi.mock('../gestion/FicheCopropriete', async () => {
 // 🔴 (Arno, 28/11/2026, 14h00, points 2 à 4) LA fenêtre de la fiche syndic de la Gestion : un double qui dit ce qu'on lui a demandé
 vi.mock('../gestion/FicheSyndic', async () => {
   const { createElement } = await import('react');
-  return { FicheSyndic: ({ syndicId, departContacts, epuree, onFerme }: { syndicId: number; departContacts?: boolean; epuree?: boolean; onFerme: () => void }) =>
-    createElement('div', { 'data-fiche-syndic-double': String(syndicId), 'data-depart-contacts': String(departContacts === true), 'data-epuree': String(epuree === true) },
+  return { FicheSyndic: ({ syndicId, departContacts, departContact, epuree, onFerme }: { syndicId: number; departContacts?: boolean; departContact?: number | null; epuree?: boolean; onFerme: () => void }) =>
+    createElement('div', { 'data-fiche-syndic-double': String(syndicId), 'data-depart-contacts': String(departContacts === true), 'data-depart-contact': String(departContact ?? ''), 'data-epuree': String(epuree === true) },
       createElement('button', { type: 'button', onClick: onFerme, 'data-fermer-fiche-syndic': '' }, 'Fermer')) };
 });
 import { FicheSyndicLocationVue } from './EcransLocation';
@@ -433,9 +433,22 @@ describe('🔴🔴 14h00 point 3 — « Modifier » des contacts : LA fenêtre d
     expect(f?.getAttribute('data-depart-contacts')).toBe('true');
     expect(f?.getAttribute('data-epuree')).toBe('true');
   });
+  it('🔴 (Arno, 29/11/2026, 18h41, point 3) avec le droit : « Modifier » petit sur la ligne du nom de CHAQUE contact → la même fenêtre, ouverte sur CE contact en modification ; « Modifier » du bloc reste', async () => {
+    syndic = { ...BASE, contacts: [{ id: 1, civilite: 'Mme', prenom: 'Léa', nom: 'MARTIN', titre: null, tousImmeubles: false, immeubles: [], coordonnees: [] },
+      { id: 2, civilite: null, prenom: 'Paul', nom: 'AUTRE', titre: null, tousImmeubles: false, immeubles: [], coordonnees: [] }] };
+    await rendre(true);
+    const b = container.querySelector('[data-contact-syndic="2"] [data-modifier-contact="2"]') as HTMLButtonElement;
+    expect([b.textContent, b.closest('.csc-droite') !== null, b.getAttribute('aria-label')]).toEqual(['Modifier', true, 'Modifier Paul AUTRE']);
+    expect(container.querySelectorAll('[data-modifier-contact]')).toHaveLength(2);
+    expect(container.querySelector('[data-modifier-syndic="contacts"]')).not.toBeNull();
+    await act(async () => { b.click(); }); await calmer();
+    const f = document.querySelector('[data-fiche-syndic-double]');
+    expect([f?.getAttribute('data-depart-contact'), f?.getAttribute('data-epuree')]).toEqual(['2', 'true']);
+  });
   it('sans le droit Gestion : ni l’un ni l’autre bouton, la mention dans chacun des deux blocs', async () => {
     await rendre(false);
     expect(container.querySelectorAll('[data-modifier-syndic]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-modifier-contact]')).toHaveLength(0); // (18h41, point 3)
     expect(container.querySelectorAll('[data-mention-droit]')).toHaveLength(2);
   });
 });

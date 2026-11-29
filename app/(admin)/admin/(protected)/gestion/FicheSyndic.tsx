@@ -89,7 +89,7 @@ import { CoordonneesEnLignes, CSS_CONTACT_EN_LIGNES } from './ContactEnLignes';
 type Mode = 'chargement' | 'recherche' | 'edition' | 'erreur';
 
 export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerme, onEcrire, lotDepart = null,
-  onRetireDeLaResidence, ancienSyndicId = null, adresseBien = null, departCreation = false, variante = 'gestion', onChoisi, contexteCopropriete = null, departContacts = false, epuree = false }: {
+  onRetireDeLaResidence, ancienSyndicId = null, adresseBien = null, departCreation = false, variante = 'gestion', onChoisi, contexteCopropriete = null, departContacts = false, departContact = null, epuree = false }: {
   /**
    * TUILE LOCATION (Arno, 17/10/2026) — « location » : modale du formulaire « Ajouter un nouveau bien ». Un seul bouton de
    * création (pas de « Créer un nouveau syndic » en tête), l'encadré « déjà connu » à 3 boutons avec le détail en lecture
@@ -99,6 +99,8 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
   variante?: 'gestion' | 'location' | 'copropriete';
   /** 🔴 (Arno, 28/11/2026, 14h00, point 3) ouverte par « Modifier » du bloc « Contacts du syndic » (Location) : la fiche s'ouvre sur les contacts. */
   departContacts?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 18h41, point 3) ouverte par le « Modifier » d'UN contact (fiche syndic de la Location) : ce contact, ouvert EN MODIFICATION */
+  departContact?: number | null;
   /** 🔴🔴 (Arno, 28/11/2026, 15h03, accord explicite pour CETTE fenêtre) « un formulaire épuré, clean, structuré et symétrique » : ouverte depuis la
    *  fiche syndic de la LOCATION (qui garde « Copier », la case et « Écrire depuis gestion@ » sur ses propres lignes), la fenêtre n'a plus ces actions
    *  et se range en grille régulière. Ouverte depuis la Gestion : inchangée — l'écran Syndics de la Gestion n'a aucun autre endroit où copier et écrire. */
@@ -343,8 +345,34 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
     departContactsFait.current = true;
     (document.querySelector('[data-fsy-titre-contacts]') as HTMLElement | null)?.scrollIntoView?.({ block: 'start' });
   }, [departContacts, mode]);
+  // (18h41, point 3) le contact demandé, ouvert en modification dès la fiche lue — une fois ; la saisie peut être recalculée juste après la lecture (les
+  // clés d'écran des contacts changent alors) : tant que la clé posée a disparu, on la repose sur le même contact (même identifiant)
+  const departContactFait = useRef<string | null>(null);
+  useEffect(() => {
+    if (departContact === null || mode !== 'edition') return;
+    if (departContactFait.current !== null && form.contacts.some((x) => x.cle === departContactFait.current)) return;
+    const c = form.contacts.find((x) => x.id !== null && Number(x.id) === Number(departContact)); // (un identifiant peut arriver en chaîne)
+    if (c === undefined) return;
+    departContactFait.current = c.cle;
+    /* une synchronisation avec la fiche LUE (une seule fois par clé : le garde ci-dessus) ; elle ne peut se faire au rendu, la fiche arrivant du serveur */
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setOuverts((o) => (o.includes(c.cle) ? o : [...o, c.cle]));
+    setEdition({ cle: c.cle, brouillon: copieContact(c), nouveau: false });
+    /* eslint-enable react-hooks/set-state-in-effect */
+    setTimeout(() => (document.querySelector('.fsy-contact-edit') as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }), 0);
+  }, [departContact, mode, form.contacts]);
   /** 🔴 (Arno, 28/11/2026, décision « 2A ») les lignes de « Ce qui change », montrées avec l'étape d'enregistrement */
   const [recap, setRecap] = useState<string[]>([]);
+  /* 🔴🔴 (Arno, 29/11/2026, 18h41, point 3) « Valider » d'un contact DÉJÀ ENREGISTRÉ l'enregistre : « Ce qui change » (une seule confirmation, aa017912,
+     détaillée champ par champ), puis « Confirmer » → la même fonction serveur (PUT du syndic), journalisée. CE QU'IL Y AVAIT : le contact était reporté
+     dans la fiche, sans rien dire ; il fallait encore « Valider » le pied puis « Confirmer » — sans quoi la modification se perdait à la fermeture. */
+  const enregistrerContact = (f: SyndicForm): void => {
+    if (syndicId === null) return;
+    const lignes = changementsSyndic(initial, f);
+    if (lignes.length === 0) return;
+    setRecapModif(modificationsDejaSaisiesSyndic(versSaisie(initial), versSaisie(f)).length > 0);
+    setEtapePartage(motPartage(f) ?? ''); setRecap(lignes);
+  };
   const connus = useSyndicsConnus(mode === 'recherche' && depuisUnBien ? immeubleDepart : null, lotDepart, ancienSyndicId);
   const [connusEcartes, setConnusEcartes] = useState(false);
   /** 🔴 (Arno, 17/11/2026) « Ajouter un syndic » (en-tête, Gestion) : la recherche d'abord — le curseur va dans le champ de recherche. */
@@ -621,7 +649,7 @@ export function FicheSyndic({ syndicId: idInitial, immeubleDepart = null, onFerm
               motSelectionner="Choisir celui-ci" motCreer={MOT_CREER_MALGRE_DOUBLON} />
           )}
           {confirmation === null && mode === 'edition' && (
-            <Edition form={form} setForm={setForm} fiche={fiche} syndicId={syndicId} onEcrire={ecrire} onEcrirePlusieurs={ecrirePlusieurs}
+            <Edition onEnregistrerContact={enregistrerContact} form={form} setForm={setForm} fiche={fiche} syndicId={syndicId} onEcrire={ecrire} onEcrirePlusieurs={ecrirePlusieurs}
               connus={immeubles?.immeubles ?? []} suppression={suppression} setSuppression={setSuppression} demanderSuppression={demanderSuppression}
               envoi={envoi} onSupprimer={() => void supprimer()} tente={tente}
               ouverts={ouverts} setOuverts={setOuverts} edition={edition} setEdition={setEdition} cleDepart={cleDepart} adresseBien={adresseBien}
@@ -1066,7 +1094,9 @@ function ChampsCpVille({ form, setForm, manques, libre = true }: { form: SyndicF
 // ══ LA FICHE ═════════════════════════════════════════════════════════════════════════════════════════════════════
 
 function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, connus, suppression, setSuppression, demanderSuppression, envoi, onSupprimer, tente,
-  ouverts, setOuverts, edition, setEdition, cleDepart, retrait = null, adresseBien = null }: {
+  ouverts, setOuverts, edition, setEdition, cleDepart, retrait = null, adresseBien = null, onEnregistrerContact }: {
+  /** 🔴 (18h41, point 3) « Valider » d'un contact déjà enregistré : la fiche à enregistrer (la fenêtre ouvre « Ce qui change ») */
+  onEnregistrerContact?: (f: SyndicForm) => void;
   /** LOT COPRO-PLUSIEURS-ADRESSES — l'adresse propre du bien, si c'est une adresse secondaire de sa copropriété. */
   adresseBien?: ImmeubleSaisi | null;
   form: SyndicForm; setForm: (f: SyndicForm) => void; fiche: Fiche | null; syndicId: number | null;
@@ -1143,7 +1173,7 @@ function Edition({ form, setForm, fiche, syndicId, onEcrire, onEcrirePlusieurs, 
   const groupesAnciens = groupesTous.map((g) => ({ ...g, lots: g.lots.filter((l) => !enGestionLot(l)) })).filter((g) => g.lots.length > 0);
   const nbAnciens = groupesAnciens.reduce((n, g) => n + g.lots.length, 0);
   const lots = groupes.flatMap((g) => g.lots);
-  const contacts = useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, setEdition, cleDepart, adresses, syndicId });
+  const contacts = useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, setEdition, cleDepart, adresses, syndicId, onEnregistrerContact });
   // 🔴 (Arno, 29/11/2026, 12h57, point 2) les numéros des blocs affichés (le bloc d'ajout n'existe que pendant un ajout)
   const numerosBlocs = numeroter<'coordonnees' | 'ajout' | 'portefeuille'>(['coordonnees', contacts.ajout !== null && 'ajout', 'portefeuille']);
   const majTel = (i: number, v: string): void =>
@@ -1641,7 +1671,9 @@ type Action = { genre: 'ouvrir' | 'modifier'; cle: string; immeuble?: boolean } 
  * contact », Catalogue, Nouveau contact) dans le BLOC 2. Les deux partagent le MÊME état (contact en cours, abandon,
  * sélection) : c'est un crochet qui les rend tous deux, et non deux composants qui se contrediraient.
  */
-function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, setEdition, cleDepart, adresses, syndicId }: {
+function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, setEdition, cleDepart, adresses, syndicId, onEnregistrerContact }: {
+  /** 🔴 (18h41, point 3) « Valider » d'un contact déjà enregistré : la fiche à enregistrer (la confirmation « Ce qui change » s'ouvre) */
+  onEnregistrerContact?: (f: SyndicForm) => void;
   form: SyndicForm; setForm: (f: SyndicForm) => void; onEcrire?: (email: string) => void;
   ouverts: string[]; setOuverts: (o: string[]) => void;
   edition: EtatEdition | null; setEdition: (e: EtatEdition | null) => void;
@@ -1749,7 +1781,10 @@ function useContacts({ form, setForm, onEcrire, ouverts, setOuverts, edition, se
       if (a !== null) { setRetour({ e, ancien: a }); return; }
     }
     setRetour(null);
-    setForm(appliquerBrouillon(form, e));
+    const f2 = appliquerBrouillon(form, e);
+    setForm(f2);
+    // (18h41, point 3) un contact déjà enregistré : enregistré aussitôt (la confirmation « Ce qui change »)
+    if (!e.nouveau && e.immeuble !== true) onEnregistrerContact?.(f2);
     if (e.nouveau && parImmeuble && (e.immeuble === true || suitImmeuble(e.brouillon, cleDepart as string))) marquerArrivee(e.cle);
     // Un contact existant revient OUVERT EN LECTURE ; un nouveau s'affiche REPLIÉ.
     if (!e.nouveau && !ouverts.includes(e.cle)) setOuverts([...ouverts, e.cle]);
@@ -2139,6 +2174,17 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
      gestion@ » — alignés en colonne. Aucun geste retiré ; fenêtre épurée (ouverte depuis la Location) : pas de gestes, comme avant. CE QU'IL Y AVAIT :
      « Ligne directe : 06… » à gauche, les gestes au bout. */
   const epuree = useContext(EpureeContexte);
+  /* 🔴🔴 (Arno, 29/11/2026, 18h41, point 3) « Modifier » petit, en haut à droite du contact, sur la ligne du nom (le style du « Modifier » des habitants et
+     gardiens) ; il FUSIONNE avec le « Modifier » du bas (CE QU'IL Y AVAIT : en bas, sous « Ne travaille plus ici » / « Fermer », peu visible). L'en-tête
+     garde son geste : un clic sur le nom referme le contact. */
+  const enTete = () => (
+    <div className="fsy-contact-tete">
+      <button type="button" className="fsy-contact-tete-btn" aria-expanded={true} onClick={onFermer} title="Fermer">
+        <EnteteContact c={c} />
+        <span className="fsy-fleche" aria-hidden="true">▾</span>
+      </button>
+      <button type="button" className="fsy-modifier-contact" onClick={onModifier} data-fsy-modifier-contact={c.cle}>Modifier</button>
+    </div>);
   const lignesCoord = (
     <div className="fsy-coords-en-lignes" data-coords-en-lignes>
       <CoordonneesEnLignes coordonnees={[...tels, ...emails].map((k) => ({ sorte: k.sorte, valeur: k.valeur, libelle: libelle(k) }))}
@@ -2150,10 +2196,7 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
     const qui = prenomNom(c.prenom, c.nom) || valeurDuChoix(c.titreChoix, c.titreLibre) || 'ce contact';
     return (
       <div className={`fsy-contact-ouvert fsy-contact-immeuble${arrivee ? ' fsy-arrivee' : ''}`} data-cle-arrivee={c.cle}>
-        <button type="button" className="fsy-contact-tete-btn" aria-expanded={true} onClick={onFermer} title="Fermer">
-          <EnteteContact c={c} />
-          <span className="fsy-fleche" aria-hidden="true">▾</span>
-        </button>
+        {enTete()}
         {tels.length === 0 && emails.length === 0 && <p className="fsy-discret fsy-sans-marge">Aucun téléphone ni e-mail.</p>}
         {lignesCoord}
         {(c.note ?? '').trim() !== '' && <p className="fsy-suivis fsy-note-contact"><span className="fsy-discret">Note :</span> {(c.note ?? '').trim()}</p>}
@@ -2169,7 +2212,6 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
               Retirer de l’immeuble
             </button>
             <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn" onClick={onFermer}>Fermer</button>
-            <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn" onClick={onModifier}>Modifier</button>
           </div>
         )}
       </div>
@@ -2177,10 +2219,7 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
   }
   return (
     <div className={`fsy-contact-ouvert${arrivee ? ' fsy-arrivee' : ''}`} data-cle-arrivee={c.cle}>
-      <button type="button" className="fsy-contact-tete-btn" aria-expanded={true} onClick={onFermer} title="Fermer">
-        <EnteteContact c={c} />
-        <span className="fsy-fleche" aria-hidden="true">▾</span>
-      </button>
+      {enTete()}
       {tels.length === 0 && emails.length === 0 && <p className="fsy-discret fsy-sans-marge">Aucun téléphone ni e-mail.</p>}
       {lignesCoord}
       {/* LOT SYNDIC-CONTACT-ARRIVEE-ROSE-ET-COPROS-REPLIEES (accord d'Arno pour ce repli) — CE QU'IL Y AVAIT : la
@@ -2220,7 +2259,6 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
             </button>
           )}
           <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn" onClick={onFermer}>Fermer</button>
-          <button type="button" className="svv-btn svv-btn-outline gst-btn fsy-mini-btn" onClick={onModifier}>Modifier</button>
         </div>
       ))}
     </div>
@@ -2727,6 +2765,10 @@ export const CSS_FICHE_SYNDIC = `
 .fsy-contact-tete{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
 .fsy-contact-coord{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.86rem;padding-left:.2rem;min-height:32px}
 .fsy-coord-gauche{min-width:0;overflow-wrap:anywhere}
+/* (Arno, 29/11/2026, 18h41, point 3) l en-tete d un contact deplie : le nom (son clic referme), puis « Modifier » petit, a droite, sur la meme ligne */
+.fsy-contact-tete{display:flex;align-items:center;gap:8px}
+.fsy-contact-tete > .fsy-contact-tete-btn{flex:1 1 auto;min-width:0}
+.fsy-modifier-contact{flex:0 0 auto;border:0;background:transparent;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer;padding:4px 6px;min-height:32px;font:inherit;font-size:.86rem}
 /* (decision d Arno, 29/11/2026, 17h16, point 3) le contact ouvert : les lignes du composant commun PARTAGENT leurs colonnes (subgrid) — libelle | valeur |
    libelle de la coordonnee | gestes ; les gestes partent du meme bord : « Copier » aligne d une ligne a l autre, meme quand l e-mail porte « Ecrire » en plus */
 .fsy-coords-en-lignes{display:grid;grid-template-columns:5.6em minmax(0,1fr) max-content max-content;column-gap:.35em;font-size:.86rem;padding-left:.2rem}

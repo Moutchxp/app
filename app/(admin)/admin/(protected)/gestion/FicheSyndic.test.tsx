@@ -205,6 +205,13 @@ const creerDepuisRecherche = async (texte = '_TEST SYNDIC'): Promise<void> => {
   await cliquer(document.querySelector('[data-fsy-creer-recherche]') as Element);
 };
 /** Un bouton par son texte exact, DANS une zone (le pied et un contact ont chacun leur « Valider »). */
+/** 🔴 (Arno, 29/11/2026, 18h41, point 3) « Valider » d'un contact déjà enregistré ouvre AUSSITÔT « Ce qui change » au pied : « Confirmer » (une valeur déjà
+ *  saisie change) ou « Enregistrer » ; CE QU'IL Y AVAIT : « Valider » du pied, à cliquer en plus. */
+const confirmerPied = async (): Promise<void> => {
+  const b = [...(document.querySelector('.fsy-pied')?.querySelectorAll('button') ?? [])].find((x) => ['Confirmer', 'Enregistrer'].includes(x.textContent?.trim() ?? ''));
+  if (!b) throw new Error('confirmation « Ce qui change » introuvable au pied');
+  await act(async () => { (b as HTMLElement).click(); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+};
 const boutonDans = (zone: Element | null, texte: string): HTMLButtonElement => {
   const b = [...(zone?.querySelectorAll('button') ?? [])].find((x) => x.textContent?.trim() === texte);
   if (!b) throw new Error(`bouton introuvable dans la zone : ${texte}`);
@@ -607,9 +614,60 @@ describe('LOT FICHE-SYNDIC-CONTACTS-TROIS-ETATS — replié, ouvert en lecture, 
     await cliquer(v);
     expect(bloc()).toBeNull();
     expect(document.querySelector('.fsy-contact-ouvert .fsy-contact-tete-btn')?.textContent).toContain('Léa MARTIN');
-    await cliquer(boutonDans(pied(), 'Valider'));
+    // (18h41, point 3) « Ce qui change », détaillé, s'ouvre aussitôt : une seule confirmation
+    expect([...document.querySelectorAll('[data-fsy-recap-ligne]')].map((l) => l.textContent)).toContain('Nom de Léa DURAND : « Durand » → « Martin »');
+    await confirmerPied();
     const put = appels.find((x) => x.methode === 'PUT')?.corps as { contacts: Array<{ nom: string }> };
     expect(put.contacts[0].nom).toBe('Martin');
+  });
+
+  it('🔴🔴 (Arno, 29/11/2026, 18h41, point 3) « Modifier » petit, en HAUT à droite sur la ligne du nom (fusionné avec celui du bas) ; TOUT se modifie (civilité, prénom, nom, un téléphone, un e-mail ajouté) ; « Valider » du contact → « Ce qui change » DÉTAILLÉ, une seule confirmation → le PUT', async () => {
+    await ouvrir();
+    await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
+    const o = document.querySelector('.fsy-contact-ouvert') as HTMLElement;
+    const m = o.querySelector('.fsy-contact-tete > [data-fsy-modifier-contact]') as HTMLElement;
+    expect(m.textContent).toBe('Modifier');
+    expect(m.previousElementSibling?.className).toBe('fsy-contact-tete-btn'); // sur la ligne du nom, à droite
+    expect([...o.querySelectorAll('.fsy-boutons button')].map((b) => b.textContent?.trim())).not.toContain('Modifier');
+    await cliquer(m);
+    await cliquer(boutonDans(bloc(), 'Mme'));
+    await taper(champContact('Prénom'), 'Léana');
+    await taper(champContact('Nom'), 'Martin');
+    await taper(bloc()!.querySelector('input[aria-label="Téléphone du contact"]') as HTMLInputElement, '0613861878');
+    await cliquer(boutonDans(bloc(), '+ e-mail'));
+    const mails = [...bloc()!.querySelectorAll('input[aria-label="E-mail du contact"]')] as HTMLInputElement[];
+    await taper(mails.at(-1)!, 'leana@test.invalid');
+    await cliquer(boutonDans(bloc(), 'Valider'));
+    const vqm = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Valider quand même'); if (vqm) await cliquer(vqm);
+    expect(appels.some((x) => x.methode === 'PUT')).toBe(false); // rien avant la confirmation
+    expect(document.querySelector('[data-fsy-recap-titre]')?.textContent).toBe('Modifier ces informations déjà saisies ?');
+    expect([...document.querySelectorAll('[data-fsy-recap-ligne]')].map((l) => l.textContent)).toEqual([
+      'Civilité de Léa DURAND : (vide) → « Mme »', 'Prénom de Léa DURAND : « Léa » → « Léana »', 'Nom de Léa DURAND : « Durand » → « Martin »',
+      'Téléphone de Léa DURAND : 06 13 86 18 77 (Portable) → 06 13 86 18 78 (Portable)', 'E-mail de Léa DURAND ajouté : leana@test.invalid']);
+    // l'ancienne valeur grise barrée, la nouvelle normale (aa017912)
+    expect(document.querySelector('[data-fsy-recap-ligne] del[data-ancienne]')?.textContent).toBe('(vide)');
+    await confirmerPied();
+    const puts = appels.filter((x) => x.methode === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(puts[0].corps).toMatchObject({ confirmeModification: true, contacts: [{ id: 4, civilite: 'Mme', prenom: 'Léana', nom: 'Martin',
+      coordonnees: [{ id: 5, sorte: 'telephone', libelle: 'Portable', valeur: '0613861878' }, { id: null, sorte: 'email', valeur: 'leana@test.invalid' }] }] });
+  });
+
+  it('🔴 (18h41, point 3) ouverte par le « Modifier » d’UN contact (fiche syndic de la Location, `departContact`) : ce contact, directement en modification', async () => {
+    await act(async () => { root.render(createElement(FicheSyndic, { syndicId: 11, onFerme: vi.fn(), epuree: true, departContact: 4 })); });
+    await calmer();
+    expect(bloc()).not.toBeNull();
+    expect(champContact('Nom').value).toBe('Durand');
+  });
+
+  it('🔴 (18h41, point 3) retirer une coordonnée d’un contact enregistré : « Téléphone de … retiré : … » dans « Ce qui change »', async () => {
+    await ouvrir();
+    await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
+    await cliquer(document.querySelector('[data-fsy-modifier-contact]') as Element);
+    await cliquer(boutonDans(bloc(), '×'));
+    await cliquer(boutonDans(bloc(), 'Valider'));
+    const vqm = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Valider quand même'); if (vqm) await cliquer(vqm);
+    expect([...document.querySelectorAll('[data-fsy-recap-ligne]')].map((l) => l.textContent)).toEqual(['Téléphone de Léa DURAND retiré : 06 13 86 18 77 (Portable)']);
   });
 
   it('« Annuler » une modification : « Abandonner les modifications ? », puis retour en lecture, inchangé', async () => {
@@ -926,7 +984,7 @@ describe('LOT SYNDIC-CONTACTS-PAR-COPROPRIETE — le catalogue, et qui suit quel
     expect(cases().map((c) => c.checked)).toEqual([true]);
     await cliquer(cases()[0]);
     await cliquer(boutonDans(document.querySelector('.fsy-contact-edit'), 'Valider'));
-    await cliquer(boutonDans(pied(), 'Valider'));
+    await confirmerPied(); // (18h41, point 3)
     expect(put().contacts[1]).toMatchObject({ id: 32, nom: 'Douze', tousImmeubles: false, immeubles: [] });
   });
 
@@ -1165,7 +1223,7 @@ describe('LOT SYNDIC-AJOUT-CONTACT-CATALOGUE-OUVERT — Catalogue ouvert, puis N
       [true, '3 av Y, 92400 Courbevoie'], [true, '7 bd Z, 92400 Courbevoie'], [true, '12 rue X, 92400 Courbevoie']]);
     await cliquer(cases()[1]); // 7 bd Z
     await cliquer(boutonDans(document.querySelector('.fsy-contact-edit'), 'Valider'));
-    await cliquer(boutonDans(pied(), 'Valider'));
+    await confirmerPied(); // (18h41, point 3)
     const put = appels.find((x) => x.methode === 'PUT')?.corps as Corps;
     expect(put.contacts.find((c) => c.nom === 'Douze')?.immeubles).toEqual(['12 rue x', '3 av y']);
   });
@@ -1822,7 +1880,9 @@ describe('LOT SYNDIC-DETACHER-DE-LA-COPROPRIETE', () => {
     const boutons = [...o.querySelectorAll('.fsy-boutons button')] as HTMLButtonElement[];
     // LOT SYNDIC-CONTACT-PARTI-ET-BOUTON-CREER-EN-HAUT — CE QU'IL DISAIT AVANT : trois boutons, « Détacher » portant le
     // retrait à gauche. « Ne travaille plus ici » s'ajoute À CÔTÉ ; c'est lui qui porte désormais le retrait.
-    expect(boutons.map((b) => b.textContent?.trim())).toEqual(['Détacher de la copropriété', 'Ne travaille plus ici', 'Fermer', 'Modifier']);
+    // (18h41, point 3) « Modifier » quitte le bas : il est en haut à droite, sur la ligne du nom (fusionnés, accord d'Arno)
+    expect(boutons.map((b) => b.textContent?.trim())).toEqual(['Détacher de la copropriété', 'Ne travaille plus ici', 'Fermer']);
+    expect(o.querySelector('.fsy-contact-tete [data-fsy-modifier-contact]')?.textContent).toBe('Modifier');
     expect(boutons[0].className).toBe('svv-btn svv-btn-outline gst-btn fsy-mini-btn fsy-detacher');
     expect(boutons[1].className).toBe('svv-btn svv-btn-outline gst-btn fsy-mini-btn fsy-parti fsy-pousse-gauche');
     boutons.splice(1, 1);
@@ -2594,7 +2654,9 @@ describe('LOT SYNDIC-CONTACT-CIVILITE — saisie et affichage', () => {
   };
   const valider = async (): Promise<void> => {
     await cliquer(boutonDans(edit(), 'Valider'));
-    await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
+    // (18h41, point 3) un contact déjà enregistré : « Ce qui change » s'ouvre aussitôt ; un contact NOUVEAU : « Valider » du pied, comme avant
+    if ([...(document.querySelector('.fsy-pied')?.querySelectorAll('button') ?? [])].some((x) => ['Confirmer', 'Enregistrer'].includes(x.textContent?.trim() ?? ''))) await confirmerPied();
+    else await cliquer(boutonDans(document.querySelector('.fsy-pied'), 'Valider'));
   };
 
   it('le champ « Civilité » : à GAUCHE de Prénom et Nom sur leur ligne, sous le Titre ; deux pilules, aucune active', async () => {
@@ -3184,11 +3246,12 @@ describe('LOT SYNDIC-CONTACT-PARTI-ET-BOUTON-CREER-EN-HAUT', () => {
   it('le bouton « Ne travaille plus ici » : dans la tuile dépliée, depuis un bien (à côté de « Détacher ») comme depuis Syndics (à côté de « Supprimer ce contact »)', async () => {
     await ouvrir60('25 rue Edith Cavell');
     let o = await deplier('M. Mathis BERCIER');
-    expect([...o.querySelectorAll('.fsy-boutons button')].map((b) => b.textContent)).toEqual(['Détacher de la copropriété', 'Ne travaille plus ici', 'Fermer', 'Modifier']);
+    expect([...o.querySelectorAll('.fsy-boutons button')].map((b) => b.textContent)).toEqual(['Détacher de la copropriété', 'Ne travaille plus ici', 'Fermer']); // (18h41, point 3) « Modifier » en haut
     await act(async () => { root.render(null); });
     await ouvrir60(null);
     o = await deplier('M. Mathis BERCIER');
-    expect([...o.querySelectorAll('.fsy-boutons button')].map((b) => b.textContent)).toEqual(['Retirer ce contact', 'Ne travaille plus ici', 'Fermer', 'Modifier']);
+    expect([...o.querySelectorAll('.fsy-boutons button')].map((b) => b.textContent)).toEqual(['Retirer ce contact', 'Ne travaille plus ici', 'Fermer']); // (18h41, point 3)
+    expect(o.querySelector('[data-fsy-modifier-contact]')?.textContent).toBe('Modifier');
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('');
     expect(css).toContain('.fsy-parti,.fsy-parti:hover{background:var(--color-svv-surface);color:var(--color-svv-gray)}');
   });

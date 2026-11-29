@@ -222,7 +222,8 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
      endroit (la page n'a pas changé), relue pour montrer ce qui a été modifié. */
   const [coproOuverte, setCoproOuverte] = useState<string | null>(null);
   /** la fenêtre de modification (celle de la Gestion), ouverte depuis le bloc Coordonnées ou le bloc Contacts */
-  const [modification, setModification] = useState<'coordonnees' | 'contacts' | null>(null);
+  // (18h41, point 3) ou UN contact : la fenêtre s'ouvre sur lui, en modification
+  const [modification, setModification] = useState<'coordonnees' | 'contacts' | { contact: number } | null>(null);
   /** 🔴 (Arno, 28/11/2026, 13h36) les copropriétés dont la liste des biens en gestion est dépliée (repliées par défaut) */
   const [biensDeplies, setBiensDeplies] = useState<number[]>([]);
   // noté au départ vers une fiche (propriétaire, locataire, historique) et rendu au retour : la page retrouve sa hauteur, donc son défilement (eac573f7)
@@ -281,7 +282,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
       {ecrire.fenetres}
       {coproOuverte !== null && <FicheCopropriete immeuble={coproOuverte} onFerme={() => { setCoproOuverte(null); rafraichir(); }} />}
       {modification !== null && typeof document !== 'undefined' && createPortal(
-        <FicheSyndic syndicId={id} epuree departContacts={modification === 'contacts'} onFerme={() => { setModification(null); rafraichir(); }}
+        <FicheSyndic syndicId={id} epuree departContacts={modification === 'contacts'} departContact={typeof modification === 'object' && modification !== null ? modification.contact : null} onFerme={() => { setModification(null); rafraichir(); }}
           {...(ecrire.onEcrire !== undefined ? { onEcrire: ecrire.onEcrire } : {})} />,
         document.querySelector('.svv-adm-root') ?? document.body)}
       {/* 🔴🔴 Arno (28/11/2026, 12h54, point 1) — « réorganiser ce premier bloc qui est plein de vide et exploite mal l'espace ; le rendre plus cohérent ;
@@ -321,6 +322,10 @@ export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = f
               <li key={c.id} className="loc-contact-syndic" data-contact-syndic={c.id}>
                 <ContactEnLignes g={{ id: c.id, civilite: c.civilite ?? null, prenom: c.prenom, nom: c.nom, titre: c.titre,
                   coordonnees: liste(c.coordonnees).map((x) => ({ sorte: x.sorte, valeur: x.valeur, libelle: x.libelle })) }}
+                  /* 🔴 (Arno, 29/11/2026, 18h41, point 3) « Modifier » petit, en haut à droite du contact, sur la ligne du nom : la fenêtre du syndic s'ouvre
+                     sur CE contact, en modification (même formulaire, même enregistrement) ; « Modifier » du bloc reste */
+                  droite={peutModifier ? <button type="button" className="loc-modifier-contact" onClick={() => setModification({ contact: c.id })}
+                    data-modifier-contact={c.id} aria-label={`Modifier ${[c.prenom, c.nom].filter((x) => x).join(' ') || 'ce contact'}`}>Modifier</button> : null}
                   ligne={(x): Record<string, string> => (x.sorte === 'telephone' ? { 'data-ligne-tel': telephoneLisible(x.valeur) } : { 'data-ligne-mail': x.valeur.trim() })}
                   valeur={(x, texte) => { if (x.sorte !== 'telephone') return texte; const lien = lienAppel(x.valeur); return lien !== null ? <a href={lien}>{texte}</a> : texte; }}
                   actions={(x) => {
@@ -457,6 +462,8 @@ function PlaceEcrireVide() {
 /* 🔴 (Arno, 28/11/2026, 12h17, point 2) une ligne par téléphone et par e-mail : la valeur, puis ses boutons dans le prolongement, alignés d'une ligne à
    l'autre (une grille de deux colonnes) ; au téléphone, les boutons passent sous la valeur si la place manque. AUCUN ACCENT GRAVE dans ce littéral. */
 const CSS_COORDONNEES_SYNDIC = `
+/* (Arno, 29/11/2026, 18h41, point 3) le « Modifier » d un contact : petit, en haut a droite, sur la ligne du nom (le style du « Modifier » des habitants) */
+.loc-modifier-contact{border:0;background:transparent;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer;padding:4px 6px;min-height:32px;font:inherit;font-size:.86rem}
 .loc-coord-lignes{list-style:none;margin:2px 0 0;padding:0;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:2px;align-items:center}
 .loc-coord-lignes > li{display:contents}
 /* 🔴 (Arno, 28/11/2026, 14h00) « Modifier » en haut à droite du bloc */
