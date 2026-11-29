@@ -2106,6 +2106,33 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
   Nouveau bien (A / 1 / B à la 5e adresse ; résumé AGO copropriété _TEST 297 puis 502 ; contact syndic), fiche copropriété 502 (Location). Captures
   `.captures/numerotation-14h48/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 15h31 — arrêté des comptes dans Nouveau bien, fenêtre « Modifier … ? », historique des AG, trame rose du syndic (aucune migration)
+- **Décisions (`72bf022f`)** — bloc AG du bien : « Dernière AGO, pour information » RETIRÉE (accord d'Arno, ce doublon seulement) ; « Dernier PV » gardé
+  seulement s'il dit autre chose que le résumé (`dernierPvDitAutreChose` : un PV d'AGE, ou un PV d'AGO d'une autre date que la « Dernière AGO ») — donc
+  retiré quand c'est la même AGO à la même date. Copropriété _TEST 502 GARDÉE en recette. ⚠️ Ce commit laissait rouge `resumeAgCopropriete.test.ts`
+  (texte source) : réparé dans le commit suivant.
+- **Point 1 (`ee506cc4`)** — `ArreteComptes` (le composant de la fiche) en tête du bloc AG de Nouveau bien / Modifier le bien, dès que la copropriété est
+  en base (`AgDuBienLu.copropriete.id`) ; même route `arrete-comptes`, journalisée ; lue par la fiche, Valider la sortie, les 20 %. Recette : 502 à 30/06.
+- **Point 2 (`4fbd153d`)** — `confirmerModification.ts` (PUR : `changement`, première saisie = rien) + `FenetreConfirmerModification` (_composants, sur
+  `FenetreCarte`) + `modificationsSyndic.ts` (PUR). Déclenchent la fenêtre : date d'arrêté ; « Corriger » une AG (date, type, note — `changementsAg`) ;
+  FENÊTRE DU SYNDIC : nom, adresse, code postal, ville, note du cabinet, chacun de ses téléphones / e-mails enregistrés (modifié ou retiré), et pour
+  chaque contact enregistré titre, civilité, prénom, nom, téléphones / e-mails ; FICHE COPROPRIÉTÉ : nom, « hors copropriété » décoché, et pour chaque
+  habitant enregistré statut, civilité, prénom, nom, note, téléphones / e-mails. Serveur : `enregistrerArrete`, `enregistrerDateAg`, PUT
+  `/syndics/[id]`, `enregistrerCopropriete` refusent sans `confirmeModification` (`a_confirmer` / `aConfirmer`, rien d'écrit). Fiche syndic partagée :
+  « Ce qui change » (décision 2A) PUIS la fenêtre — deux étapes, à trancher par Arno. Liste de la fenêtre en rouge (style de `FenetreCarte`).
+  Épreuves de FicheSyndic : `passerConfirmationModif` (confirme d'elle-même, comme `passerRecap`).
+- **Point 3 (`54bbe5f2`)** — `HistoriqueAg` (sorti de la fiche) ; bloc AG du bien : « Aucune AG enregistrée pour cette copropriété. » (`MOT_AUCUNE_AG`)
+  seulement si AUCUNE entrée ; sinon le lien « Afficher l'historique des AG (x) » (lecture, sans « Corriger »). « Aucun PV d'AG enregistré. » DANS
+  l'historique déplié de la fiche (sous-liste des PV) : phrase différente, non touchée. Recette : 502 a désormais 3 AG _TEST (2024-03-10, 2025-03-12,
+  2027-06-15).
+- **Point 4 (`2fe77963`)** — `.trame-syndic` (globals.css, une règle, jetons clair / sombre) : `.fsy` (fenêtre du syndic : consultation, modification,
+  choix, création, détail « déjà connu », formulaires de contact), `.loc-syndic-choisi` (encadré du bien + son formulaire de contact), les 3 blocs de
+  la fiche syndic Location (`EcransLocation`), le bloc 6 « Syndic » de la fiche copropriété (avec l'annuaire des contacts et « Créer un nouveau
+  contact »). « Retirer le syndic » à droite de la ligne du nom (≤ 600 px : dessous, pleine largeur).
+- Contrôles : `npm test` VERT (1 918 fichiers, 28 664 tests), shell propre ; `tsc` = 0 ; ESLint (json) sans écart depuis `72bf022f^`. Chrome (ordinateur,
+  390 px, clair, sombre). Écritures faites, toutes _TEST : copropriété 502 (arrêté 30/06 → 31/12 → 30/06, trois AG), rien d'autre. Captures
+  `.captures/arrete-15h31/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2113,7 +2140,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16), **`c02e04b4`, `28f18072`, `a6b5f664`, `d59f9e22`** (29/11, 14h48) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16), **`c02e04b4`, `28f18072`, `a6b5f664`, `d59f9e22`** (29/11, 14h48), **`72bf022f`, `ee506cc4`, `4fbd153d`, `54bbe5f2`, `2fe77963`** (29/11, 15h31) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
