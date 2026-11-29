@@ -680,6 +680,20 @@ describe('LOT FICHE-SYNDIC-CONTACTS-TROIS-ETATS — replié, ouvert en lecture, 
     expect(champContact('Nom').value).toBe('Durand');
   });
 
+  it('🔴 (Arno, 29/11/2026, 20h59, point 1) une ligne de téléphone comme une ligne d’e-mail : la grille [Libellé | Valeur | gestes | ×], gestes dans une colonne de largeur fixe ; à 390 px le libellé au-dessus', async () => {
+    await ouvrir();
+    await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
+    await cliquer(document.querySelector('[data-fsy-modifier-contact]') as Element);
+    const ligne = bloc()!.querySelector('.fsy-coord-edit') as HTMLElement;
+    expect([...ligne.children].map((x) => x.className)).toEqual(['fsy-champ', 'fsy-champ fsy-champ--large', 'fsy-mini']);
+    expect(ligne.querySelector('.fsy-ligne-champ input[type="tel"]')).not.toBeNull(); // le numéro et ses gestes dans la même rangée que l'e-mail
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+    expect(css).toContain('.fsy-coord-edit,.fsy-coord-cabinet{display:grid;grid-template-columns:minmax(0,10rem) minmax(0,1fr) auto;');
+    expect(css).toContain('.fsy-coord-edit .fsy-ligne-champ,.fsy-coord-cabinet .fsy-ligne-champ,.fsy-coord-cabinet .fsy-ligne-tel{display:grid;grid-template-columns:minmax(0,1fr) var(--fsy-actions-w,8.5rem);');
+    expect(css).toContain('.fsy-coord-edit > .fsy-champ--large,.fsy-coord-cabinet > .fsy-champ--large{grid-column:2;grid-row:1}');
+    expect(css).toContain('@media (max-width: 640px){ /* écran étroit : le libellé AU-DESSUS de la valeur');
+  });
+
   it('🔴 (18h41, point 3) retirer une coordonnée d’un contact enregistré : « Téléphone de … retiré : … » dans « Ce qui change »', async () => {
     await ouvrir();
     await cliquer(document.querySelector('button.fsy-contact-replie') as Element);

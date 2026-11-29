@@ -953,7 +953,7 @@ function CoordonneesCabinetEdit({ form, setForm, onEcrire, ajoutNote = null }: {
     const nom = tel ? (n === 0 ? 'Téléphone standard' : n === 1 ? 'Second téléphone standard' : `Téléphone standard ${n + 1}`)
       : (n === 0 ? null : `E-mail contact ${n + 1}`);
     return (
-      <div key={k.cle} className="fsy-duo fsy-coord-cabinet" data-coord-cabinet={k.sorte} data-cle-coord={k.cle}>
+      <div key={k.cle} className={`fsy-duo fsy-coord-cabinet${onEcrire !== undefined ? ' fsy-coord--ecrire' : ''}`} data-coord-cabinet={k.sorte} data-cle-coord={k.cle}>
         <SelectChoix libelle="Libellé" choix={k.choix} libre={k.libre} options={libellesCabinetDe(k.sorte)}
           onChange={(choix, libre) => maj(k.cle, { ...k, choix, libre })} />
         <div className="fsy-champ fsy-champ--large">
@@ -2457,7 +2457,7 @@ export function ContactEnModification({ e, origine, onChange, onAnnuler, onValid
       {verif?.nom && <Doublon d={verif.nom} />}
       {verif?.avertissement && <p className="fsy-alerte fsy-avertissement">{verif.avertissement}</p>}
       {c.coordonnees.map((k) => (
-        <div key={k.cle} className="fsy-duo fsy-coord-edit" data-cle-coord={k.cle}>
+        <div key={k.cle} className={`fsy-duo fsy-coord-edit${onEcrire !== undefined ? ' fsy-coord--ecrire' : ''}`} data-cle-coord={k.cle}>
           <SelectChoix libelle="Libellé" choix={k.choix} libre={k.libre} options={libellesDe(k.sorte)}
             onChange={(choix, libre) => majCoord(k.cle, { ...k, choix, libre })} />
           <div className="fsy-champ fsy-champ--large">
@@ -2869,6 +2869,32 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
 .fsy-contact-edit legend{font-weight:700;font-size:.84rem;padding:0 .3rem}
 .fsy-coord-edit{align-items:flex-end}
 .fsy-coord-cabinet{align-items:flex-end}
+/* 🔴 (Arno, 29/11/2026, 20h59, point 1) une ligne de téléphone comme une ligne d'e-mail (contact, création, coordonnées du cabinet) : une GRILLE
+   [Libellé | Valeur | Copier (Écrire pour un mail) | ×], le libellé sur la MÊME ligne que la valeur, mêmes hauteurs ; la colonne des gestes a une largeur
+   FIXE (plus large avec « Écrire depuis gestion@ ») : les champs s'alignent d'une ligne à l'autre, même pendant la saisie d'un numéro. CE QU'IL Y AVAIT :
+   une rangée souple calée en bas — sur un téléphone, « Copier » et la place d'« Écrire » passaient sous le numéro et le libellé descendait. */
+.fsy-coord-edit,.fsy-coord-cabinet{display:grid;grid-template-columns:minmax(0,10rem) minmax(0,1fr) auto;column-gap:.45rem;row-gap:.3rem;align-items:end}
+.fsy-coord-edit > .fsy-doublon-coord,.fsy-coord-cabinet > .fsy-doublon-coord{grid-column:1 / -1}
+.fsy-coord-edit > label.fsy-champ:first-child,.fsy-coord-cabinet > label.fsy-champ:first-child{grid-column:1;grid-row:1}
+.fsy-coord-edit > label.fsy-champ + label.fsy-champ,.fsy-coord-cabinet > label.fsy-champ + label.fsy-champ{grid-column:1;grid-row:2}
+.fsy-coord-edit > .fsy-champ--large,.fsy-coord-cabinet > .fsy-champ--large{grid-column:2;grid-row:1}
+.fsy-coord-edit > .fsy-mini,.fsy-coord-cabinet > .fsy-mini{grid-column:3;grid-row:1}
+.fsy-coord-edit .fsy-ligne-champ,.fsy-coord-cabinet .fsy-ligne-champ,.fsy-coord-cabinet .fsy-ligne-tel{display:grid;grid-template-columns:minmax(0,1fr) var(--fsy-actions-w,8.5rem);gap:.45rem;align-items:center;flex-wrap:nowrap}
+.fsy-coord--ecrire{--fsy-actions-w:18.5rem}
+.fsy-coord-edit .fsy-ligne-champ input,.fsy-coord-cabinet .fsy-ligne-champ input,.fsy-coord-cabinet .fsy-ligne-tel input{width:100%;min-width:0}
+.fsy-coord-edit .fsy-ligne-champ > .fsy-action,.fsy-coord-cabinet .fsy-ligne-champ > .fsy-action,.fsy-coord-cabinet .fsy-ligne-tel > .fsy-action{margin-left:0;justify-self:start}
+@media (max-width: 640px){
+  /* écran étroit : le libellé AU-DESSUS de la valeur ; « × » à droite de la valeur ; les gestes sous la valeur */
+  .fsy-coord-edit,.fsy-coord-cabinet{grid-template-columns:minmax(0,1fr) auto}
+  .fsy-coord-edit > label.fsy-champ:first-child,.fsy-coord-cabinet > label.fsy-champ:first-child{grid-column:1 / -1;grid-row:1}
+  .fsy-coord-edit > label.fsy-champ + label.fsy-champ,.fsy-coord-cabinet > label.fsy-champ + label.fsy-champ{grid-column:1 / -1;grid-row:2}
+  .fsy-coord-edit > .fsy-champ--large,.fsy-coord-cabinet > .fsy-champ--large{grid-column:1;grid-row:2}
+  /* « × » en face du CHAMP (pas en bas de la cellule, sous « Copier ») : décalé de la hauteur de l'étiquette « Téléphone » / « E-mail » */
+  .fsy-coord-edit > .fsy-mini,.fsy-coord-cabinet > .fsy-mini{grid-column:2;grid-row:2;align-self:start;margin-top:21px}
+  .fsy-coord-edit:has(> label.fsy-champ + label.fsy-champ) > .fsy-champ--large,.fsy-coord-cabinet:has(> label.fsy-champ + label.fsy-champ) > .fsy-champ--large{grid-row:3}
+  .fsy-coord-edit:has(> label.fsy-champ + label.fsy-champ) > .fsy-mini,.fsy-coord-cabinet:has(> label.fsy-champ + label.fsy-champ) > .fsy-mini{grid-row:3}
+  .fsy-coord-edit .fsy-ligne-champ,.fsy-coord-cabinet .fsy-ligne-champ,.fsy-coord-cabinet .fsy-ligne-tel{grid-template-columns:minmax(0,1fr)}
+}
 .fsy-ligne-ajouts{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
 /* (Arno, 29/11/2026, point 3) le bouton de la note, toujours la ; rempli : desactive, avec « note remplie » a cote */
 .fsy-note-remplie{display:inline-flex;align-items:center;gap:.4rem}
