@@ -118,6 +118,24 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect([...r6.children].map((x) => x.textContent)).toEqual(['Paul ESSAI · Comptable', '06 99 99 00 01']);
   });
 
+  it('🔴 (Arno, 29/11/2026, 11h50, point 0) chaque résultat SURLIGNE ce qui répond à la recherche (nom, prénom, fonction, téléphone ou e-mail) ; la liste des rattachés, non', async () => {
+    vi.useFakeTimers();
+    reponse = () => ({ etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [
+      { ...CLAIRE, rattache: true, coordonnees: [{ sorte: 'email' as const, libelle: null, valeur: 'a.jorel+claire@cabinet.test' }] },
+      { ...PAUL, rattache: false, nom: 'Jordan' }], total: 2 });
+    rendre();
+    await cliquer($('[data-csc-ouvrir]'));
+    await attendre();
+    const champ = $('[data-csc-q]') as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, 'jo'); champ.dispatchEvent(new Event('input', { bubbles: true })); });
+    await attendre();
+    const marques = (sel: string) => [...$(sel).querySelectorAll('mark[data-csc-trouve]')].map((m) => [m.closest('[data-csc-mail], [data-csc-tel], strong, .loc-muet')?.tagName ?? '', m.textContent]);
+    expect(marques('[data-csc-resultat="5"]')).toEqual([['SPAN', 'jo']]); // Claire : par son e-mail a.JOrel…
+    expect($('[data-csc-resultat="5"] [data-csc-mail]').textContent).toBe('a.jorel+claire@cabinet.test');
+    expect(marques('[data-csc-resultat="6"]')).toEqual([['STRONG', 'JO']]); // Paul : par son nom JOrdan
+    expect($('[data-csc-rattache="5"]').querySelector('mark')).toBeNull();
+  });
+
   it('aucun contact : « Aucun gestionnaire affecté. »', () => {
     rendre([]);
     expect($('[data-csc-aucun]').textContent).toBe('Aucun gestionnaire affecté.');

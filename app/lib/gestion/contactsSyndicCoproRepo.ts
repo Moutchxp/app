@@ -5,6 +5,7 @@ import { journaliserContactsSyndic } from './journalSyndicCopro';
 import { cleEmail, cleImmeuble, cleNom, cleTelephone, contactNomme, emailPlausible, lireContactSaisi, telephoneComplet, type ContactSaisi } from './syndics';
 import { ecrireCoordonneesContact, insererContactSyndic } from './contactSyndicEcriture';
 import { normaliserTexte } from './annuaire';
+import { chiffresRecherche, motsRecherche } from './rechercheContactSyndic';
 
 /**
  * ══ 🔴🔴 LES CONTACTS DU SYNDIC RATTACHÉS À UNE COPROPRIÉTÉ (Arno, 20/11/2026) ════════════════════════════════════════════════════════════════════════
@@ -60,12 +61,13 @@ export function texteRechercheContact(c: GestionnaireSyndic): string {
 
 /** Le contact répond-il à la recherche (tous les mots ; les chiffres d'un numéro tapé avec espaces) ? PUR. */
 export function contactRepond(c: GestionnaireSyndic, terme: string): boolean {
-  const t = normaliserTexte(terme);
-  if (t === '') return true;
+  // 🔴 (Arno, 29/11/2026, 11h50, point 0) les règles de la recherche vivent dans rechercheContactSyndic : l'écran surligne avec les mêmes
+  const mots = motsRecherche(terme);
+  if (mots.length === 0) return true;
   const texte = texteRechercheContact(c);
-  const chiffres = terme.replace(/\D/g, '').replace(/^33/, '0');
-  if (chiffres.length >= 4 && texte.replace(/ /g, '').includes(chiffres)) return true;
-  return t.split(' ').filter((m) => m !== '').every((m) => texte.includes(m));
+  const chiffres = chiffresRecherche(terme);
+  if (chiffres !== '' && texte.replace(/ /g, '').includes(chiffres)) return true;
+  return mots.every((m) => texte.includes(m));
 }
 
 /** LA RECHERCHE dans l'annuaire complet du syndic en cours de la copropriété. LECTURE SEULE. */

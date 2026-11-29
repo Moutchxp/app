@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
+import { morceauxSurlignes } from '../../../../lib/gestion/rechercheContactSyndic';
 import { contactVersSaisie, contactVide, coordonneeVide, formaterTelephone, type ContactForm, type EditionContact } from '../../../../lib/gestion/syndics';
 import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte } from './FicheSyndic';
 
@@ -33,22 +34,30 @@ export interface ContactAffichable {
   id: number | null; civilite: string | null; prenom: string | null; nom: string | null; titre?: string | null;
   coordonnees: ReadonlyArray<{ sorte: 'telephone' | 'email'; valeur: string }>;
 }
-export function ContactEnLignes({ g, avant = null, droite = null, apres = null }: {
+/** 🔴 (Arno, 29/11/2026, 11h50, point 0) le texte, la partie qui répond à la recherche surlignée (les règles de la recherche, rechercheContactSyndic). */
+export function Surligne({ texte, terme }: { texte: string; terme: string }) {
+  if (terme.trim() === '') return <>{texte}</>;
+  return <>{morceauxSurlignes(texte, terme).map((m, i) => (m.trouve ? <mark key={i} className="csc-trouve" data-csc-trouve>{m.texte}</mark> : <span key={i}>{m.texte}</span>))}</>;
+}
+
+export function ContactEnLignes({ g, avant = null, droite = null, apres = null, surligne = '' }: {
   g: ContactAffichable;
   /** (point 2 de 11h24) le badge de statut d'un habitant (Gardien, Copropriétaire…), au début de la ligne 1 */ avant?: React.ReactNode;
   droite?: React.ReactNode; apres?: React.ReactNode;
+  /** (point 0 de 11h50) la recherche : ce qui y répond est surligné (nom, prénom, fonction, téléphone, e-mail) */ surligne?: string;
 }) {
   const tels = g.coordonnees.filter((k) => k.sorte === 'telephone');
   const mails = g.coordonnees.filter((k) => k.sorte === 'email');
+  const nom = nomGestionnaire({ civilite: g.civilite, prenom: (g.prenom ?? '').trim(), nom: (g.nom ?? '').trim() }) || '—';
   return (
     <span className="csc-contact" data-csc-contact={g.id ?? ''}>
       <span className="csc-l1">
-        <span className="csc-texte">{avant}{avant !== null ? ' ' : null}<strong>{nomGestionnaire({ civilite: g.civilite, prenom: (g.prenom ?? '').trim(), nom: (g.nom ?? '').trim() }) || '—'}</strong>
-          {g.titre ? <span className="loc-muet"> · {g.titre}</span> : null}{apres}</span>
+        <span className="csc-texte">{avant}{avant !== null ? ' ' : null}<strong><Surligne texte={nom} terme={surligne} /></strong>
+          {g.titre ? <span className="loc-muet"> · <Surligne texte={g.titre} terme={surligne} /></span> : null}{apres}</span>
         {droite}
       </span>
-      {tels.map((k, i) => <span key={`t${i}`} className="csc-coord" data-csc-tel>{telephoneLisible(k.valeur)}</span>)}
-      {mails.map((k, i) => <span key={`m${i}`} className="csc-coord" data-csc-mail>{k.valeur}</span>)}
+      {tels.map((k, i) => <span key={`t${i}`} className="csc-coord" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>)}
+      {mails.map((k, i) => <span key={`m${i}`} className="csc-coord" data-csc-mail><Surligne texte={k.valeur} terme={surligne} /></span>)}
     </span>
   );
 }
@@ -58,6 +67,7 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-l1{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:44px}
 .csc-texte{min-width:0;overflow-wrap:anywhere}
 .csc-coord{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.csc-trouve{background:color-mix(in srgb, var(--color-svv-red) 22%, transparent);color:inherit;border-radius:3px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 `;
 type Nouveau = { civilite: '' | 'M.' | 'Mme'; prenom: string; nom: string; titre: string; telephone: string; email: string };
 
@@ -185,7 +195,7 @@ export function ContactsSyndicCopropriete({ immeuble, adresse = immeuble, syndic
                   <li key={c.id}>
                     <label className={`csc-choix${c.rattache ? ' csc-choix--deja' : ''}`} data-csc-resultat={c.id}>
                       <input type="checkbox" checked={c.rattache || choisis.includes(c.id)} disabled={c.rattache || envoi} onChange={() => basculer(c.id)} />
-                      <ContactEnLignes g={c} apres={c.rattache ? <span className="csc-deja" data-csc-deja> · déjà rattaché</span> : null} />
+                      <ContactEnLignes g={c} surligne={q} apres={c.rattache ? <span className="csc-deja" data-csc-deja> · déjà rattaché</span> : null} />
                     </label>
                   </li>))}</ul>
                 <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini" onClick={() => { void rattacher(); }} disabled={choisis.length === 0 || envoi}
