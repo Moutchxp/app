@@ -34,7 +34,8 @@ describe('« Date d’arrêté des comptes » (composant unique)', () => {
   it('non renseignée : on le dit ; « Renseigner » ; jour + mois → UNE requête au serveur ; la date s’affiche', async () => {
     await rendre();
     expect(container.querySelector('[data-arrete-comptes]')?.getAttribute('data-arrete-comptes')).toBe('vide');
-    expect(container.textContent).toContain('Date d’arrêté des comptes : non renseignée');
+    // (Arno, 29/11/2026, 12h57, point 1) c'était « non renseignée »
+    expect(container.textContent).toContain('Date d’arrêté des comptes : Saisir une date');
     await clic('[data-arrete-modifier]');
     await choisir('[data-arrete-mois]', '12');
     await choisir('[data-arrete-jour]', '31');
@@ -77,7 +78,7 @@ describe('« Date d’arrêté des comptes » (composant unique)', () => {
   // 🔴 Arno (23/11/2026, suite) — le bandeau « fusionné dans cette ligne » : plus de doublon
   it('fenêtre de sortie (alerteSiManquante) : LA ligne dit la date manquante (une seule fois), tant qu’elle manque, plus après la saisie', async () => {
     await act(async () => { root.render(createElement(ArreteComptes, { coproprieteId: 7, alerteSiManquante: true })); }); await calmer();
-    expect(container.querySelector('[data-arrete-bandeau]')?.textContent).toBe('⚠ Date d’arrêté des comptes : non renseignée — sans elle, le suivi des 20 % ne peut pas être fiable.');
+    expect(container.querySelector('[data-arrete-bandeau]')?.textContent).toBe('⚠ Date d’arrêté des comptes : Saisir une date — sans elle, le suivi des 20 % ne peut pas être fiable.');
     expect(container.querySelector('[data-arrete-bandeau]')?.classList.contains('arc-arrete-ligne')).toBe(true);
     expect(container.querySelectorAll('.arc-arrete-ligne')).toHaveLength(1);
     expect(container.textContent?.split(MOT_ARRETE_MANQUANT)).toHaveLength(2);
@@ -150,6 +151,18 @@ describe('🔴 la date en gros, la légende dessous', () => {
     const { CSS_ARRETE_COMPTES } = await import('./ArreteComptes');
     expect(CSS_ARRETE_COMPTES).toContain('.arc-arrete-ligne--grande{font-size:1.15rem;line-height:1.35}');
     expect(CSS_ARRETE_COMPTES).toContain('.arc-arrete-qui{margin:-4px 0 0;font-size:.85rem}');
+  });
+  it('🔴 (Arno, 29/11/2026, 12h57, point 1) la date en VERT, « Saisir une date » en ROUGE, centrées dans le reste de la ligne — dans le composant : toutes les fenêtres (fiche copropriété, « Valider la sortie »)', async () => {
+    const { CSS_ARRETE_COMPTES, MOT_ARRETE_A_SAISIR } = await import('./ArreteComptes');
+    const css = CSS_ARRETE_COMPTES.replace(/\s+/g, ' ');
+    expect(MOT_ARRETE_A_SAISIR).toBe('Saisir une date');
+    expect(css).toContain('.arc-arrete-ligne strong[data-arrete-valeur]{color:var(--color-svv-green-ink)}');
+    expect(css).toContain('.arc-arrete-vide{color:var(--color-svv-red);font-weight:800}');
+    expect(css).toContain('.arc-arrete-ligne:has(> [data-arrete-valeur]):not(.arc-bandeau){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:0}');
+    expect(css).toContain('.arc-arrete-ligne:not(.arc-bandeau) > [data-arrete-valeur]{flex:1 0 auto;text-align:center}');
+    // la fiche copropriété ne repeint plus la date d'arrêté en rouge (elle l'aurait emporté sur le vert)
+    const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
+    expect(CSS_FICHE_COPROPRIETE).not.toContain('.arc-arrete-ligne strong[data-arrete-valeur],');
   });
   it('non renseignée : une seule ligne, pas de légende', async () => {
     await rendre();

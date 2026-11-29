@@ -1144,13 +1144,9 @@ export const CSS_FICHE_COPROPRIETE = `
 .fcp-etat-principale{color:var(--color-svv-red)}
 /* (Arno, 29/11/2026, 11h24, point 1) dans CETTE fiche, la date d arrete des comptes et la date de la derniere AGO en ROUGE, comme « Adresse principale » :
    la DATE seule (le libelle garde sa couleur) ; les composants partages (fenetre de la sortie) ne changent pas, la regle est portee par le bloc AG de la fiche */
-.fcp-bloc[data-fcp-ag] .arc-arrete-ligne strong[data-arrete-valeur],.fcp-bloc[data-fcp-ag] [data-agc-resume-derniere] strong{color:var(--color-svv-red)}
-/* (Arno, 29/11/2026, 12h31) « la date de cloture centree dans l espace qui reste sur sa ligne, a droite de son titre » : le libelle a gauche, la date
-   centree dans le reste de la ligne, sur la ligne du libelle ; trop etroit (390 px), la date passe dessous, centree. Seulement la ligne « libelle + date »
-   de CETTE fiche (une date non renseignee, la fenetre de la sortie : inchanges) */
-.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(> strong[data-arrete-valeur]){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:0}
-.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(> strong[data-arrete-valeur]) > .arc-arrete-libelle{flex:none}
-.fcp-bloc[data-fcp-ag] .arc-arrete-ligne > strong[data-arrete-valeur]{flex:1 0 auto;text-align:center}
+/* (Arno, 29/11/2026, 12h57, point 1) la date d arrete des comptes passe au VERT, dans son composant (ArreteComptes) : seule la derniere AGO reste rouge ici */
+.fcp-bloc[data-fcp-ag] [data-agc-resume-derniere] strong{color:var(--color-svv-red)}
+/* (Arno, 29/11/2026, 12h31) la date d arrete centree sur sa ligne : la regle vit dans ArreteComptes depuis le 29/11/2026, 12h57 (toutes les fenetres) */
 .fcp-etat-biens{color:var(--color-svv-muted)}
 .fcp-etat-verifiee{color:var(--color-svv-green-ink)}
 .fcp-etat-aVerifier{color:var(--color-svv-orange)}

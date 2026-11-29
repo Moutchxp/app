@@ -124,12 +124,13 @@ describe('la fiche', () => {
     const { readFileSync } = await import('node:fs');
     const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
     const css = CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ');
-    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(> strong[data-arrete-valeur]){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:0}');
-    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(> strong[data-arrete-valeur]) > .arc-arrete-libelle{flex:none}');
-    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne > strong[data-arrete-valeur]{flex:1 0 auto;text-align:center}');
+    // (Arno, 29/11/2026, 12h57, point 1) la règle a quitté la fiche pour le composant ArreteComptes : toutes les fenêtres (voir ArreteComptes.test.tsx)
+    expect(css).not.toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(');
+    const { CSS_ARRETE_COMPTES } = await import('./ArreteComptes');
+    expect(CSS_ARRETE_COMPTES.replace(/\s+/g, ' ')).toContain('.arc-arrete-ligne:not(.arc-bandeau) > [data-arrete-valeur]{flex:1 0 auto;text-align:center}');
     // la structure sur laquelle la règle repose : la date, enfant DIRECT de la ligne, juste après le libellé (les deux variantes du composant)
     const arrete = readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/ArreteComptes.tsx`, 'utf8');
-    expect(arrete.match(/<span className="arc-arrete-libelle">\{LIBELLE_ARRETE_COMPTES\} :<\/span>\{' '\}\n\s+\{(d\.arrete|valeur) === null \? <span className="arc-arrete-vide" data-arrete-valeur="">non renseignée<\/span>\n\s+: <strong data-arrete-valeur=/g)).toHaveLength(2);
+    expect(arrete.match(/<span className="arc-arrete-libelle">\{LIBELLE_ARRETE_COMPTES\} :<\/span>\{' '\}\n\s+\{(d\.arrete|valeur) === null \? <span className="arc-arrete-vide" data-arrete-valeur="">\{MOT_ARRETE_A_SAISIR\}<\/span>\n\s+: <strong data-arrete-valeur=/g)).toHaveLength(2);
     // la dernière AGO n'a pas la même forme (libellé + date + « — saisie par … ») : pas de règle pour elle
     expect(css).not.toContain('[data-agc-resume-derniere]{display:flex');
   });
@@ -1239,7 +1240,9 @@ describe('ADRESSES : une seule présentation de ligne pour les 4 états', () => 
     const { readFileSync } = await import('node:fs');
     const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
     const css = CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ');
-    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne strong[data-arrete-valeur],.fcp-bloc[data-fcp-ag] [data-agc-resume-derniere] strong{color:var(--color-svv-red)}');
+    // (12h57, point 1) la date d'arrêté est passée au VERT (ArreteComptes) : seule la dernière AGO reste rouge ici
+    expect(css).toContain('.fcp-bloc[data-fcp-ag] [data-agc-resume-derniere] strong{color:var(--color-svv-red)}');
+    expect(css).not.toContain('.arc-arrete-ligne strong[data-arrete-valeur],');
     // la date est dans le <strong> ; le libellé est HORS du <strong> (il garde sa couleur)
     const lire = (f: string) => readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/${f}`, 'utf8');
     const arrete = lire('ArreteComptes.tsx');
@@ -1249,7 +1252,8 @@ describe('ADRESSES : une seule présentation de ligne pour les 4 états', () => 
     expect(lire('AgCopropriete.tsx')).toContain('Dernière AGO : {derniereAgo === null');
     expect(lire('AgCopropriete.tsx')).toContain('<span className="agc-derniere-rouge" data-agc-derniere-rouge><strong>{dateFr(derniereAgo.date as string)}</strong>');
     // les composants partagés (fenêtre de la sortie) ne portent aucune règle rouge à eux
-    expect(arrete).not.toContain('strong[data-arrete-valeur]{color');
+    // (12h57, point 1) le composant porte désormais SA couleur, le VERT, pour toutes les fenêtres (la fiche ne la repeint plus)
+    expect(arrete).toContain('strong[data-arrete-valeur]{color:var(--color-svv-green-ink)}');
     // le bloc AG de la fiche porte bien l'attribut qui borne la règle
     expect(lire('FicheCopropriete.tsx')).toContain('<section className="fcp-bloc" data-fcp-ag>');
   });
