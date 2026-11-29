@@ -215,3 +215,72 @@ describe('🔴 la Gestion : la recherche d’abord, partout', () => {
     expect(ecritures).toEqual([]);
   });
 });
+
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 14h48, point 3) « Nouveau bien » : « + Ajouter un contact » du syndic = LE composant d'édition de contact de la fiche syndic (épuré),
+ * avec le contrôle de doublon d'e-mail sur les contacts de CE syndic. Le contact part AVEC le bien (sa saisie entière) ; rien n'est écrit avant.
+ * CE QUE L'ÉCRAN AVAIT : six champs à plat (Civilité, Prénom, Nom *, Fonction, E-mail, Téléphone).
+ */
+describe('🔴🔴 (14h48, point 3) « + Ajouter un contact » du syndic dans « Nouveau bien »', () => {
+  let dernier: SyndicChoisi | null = null;
+  function Hote() {
+    const [choisi, setChoisi] = useState<SyndicChoisi | null>({ id: 41, nom: '_TEST SYNDIC Élysée', ville: 'Asnières', contactsIds: [], nouveauxContacts: [] });
+    dernier = choisi;
+    return createElement(BlocSyndic, { adresse: { libelle: IMMEUBLE.libelle, codePostal: IMMEUBLE.codePostal, commune: IMMEUBLE.commune }, choisi, onChoisi: setChoisi });
+  }
+  const CLAIRE = { id: 77, civilite: 'Mme', prenom: 'Claire', nom: '_TEST', titre: 'Gestionnaire', tousImmeubles: false, immeubles: [],
+    coordonnees: [{ id: 1, sorte: 'email', libelle: null, valeur: 'claire@test-syndic.invalid' }] };
+  const ouvrir = async () => {
+    const avant = global.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => (String(url).includes('?syndic=41')
+      ? reponse({ etat: 'ok', data: { id: 41, nom: '_TEST SYNDIC Élysée', contacts: [CLAIRE], coproprietes: [] } }) : avant(url, init))));
+    await act(async () => { racine.render(createElement(Hote)); });
+    await calmer();
+    await act(async () => { (document.querySelector('[data-ajouter-contact-syndic-bien]') as HTMLButtonElement).click(); });
+    return document.querySelector('[data-ajout-contact-syndic]') as HTMLElement;
+  };
+  const saisirDans = async (el: Element, v: string) => { await act(async () => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, v); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); }); };
+  const champDe = (f: HTMLElement, libelle: string) => [...f.querySelectorAll('label.fsy-champ')].find((l) => l.querySelector('span')?.textContent === libelle)!
+    .querySelector('input, select') as HTMLInputElement;
+  const boutonDe = (f: HTMLElement, t: string) => [...f.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement;
+  it('le composant de la fiche syndic, épuré ; Valider : le contact rejoint les nouveaux contacts du bien (saisie entière), rien n’est écrit', async () => {
+    const f = await ouvrir();
+    expect(f.className).toContain('fsy-epuree');
+    expect(f.querySelector('fieldset.fsy-contact-edit')).not.toBeNull();
+    expect([...f.querySelectorAll('.fsy-civilites button')].map((x) => x.textContent)).toEqual(['M.', 'Mme']);
+    await act(async () => { boutonDe(f, 'M.').click(); });
+    await saisirDans(champDe(f, 'Prénom'), 'Paul');
+    await saisirDans(champDe(f, 'Nom'), '_Test Nouveau');
+    await saisirDans(champDe(f, 'Titre'), 'Comptable');
+    await act(async () => { boutonDe(f, '+ téléphone').click(); });
+    const tels = [...f.querySelectorAll('input[aria-label="Téléphone du contact"]')];
+    await saisirDans(tels[0], '0699990011'); await saisirDans(tels[1], '0140000011');
+    await saisirDans(f.querySelector('input[aria-label="E-mail du contact"]') as Element, 'paul@test-syndic.invalid');
+    await act(async () => { boutonDe(f, 'Valider').click(); });
+    await calmer();
+    expect(ecritures).toEqual([]);
+    expect(document.querySelector('[data-ajout-contact-syndic]')).toBeNull();
+    expect(dernier?.nouveauxContacts).toHaveLength(1);
+    expect(dernier?.nouveauxContacts[0]).toMatchObject({ civilite: 'M.', prenom: 'Paul', nom: '_Test Nouveau', fonction: 'Comptable', telephone: '0699990011', email: 'paul@test-syndic.invalid' });
+    expect((dernier?.nouveauxContacts[0].saisie as { coordonnees: { valeur: string }[] }).coordonnees.map((k) => k.valeur).sort())
+      .toEqual(['0140000011', '0699990011', 'paul@test-syndic.invalid']); // téléphones ET e-mails multiples, dans l'ordre de leurs lignes
+    expect(document.querySelector('.loc-puce--contact')?.textContent).toContain('M. Paul _TEST NOUVEAU');
+  });
+  it('un e-mail déjà porté par un contact de ce syndic : la fenêtre « déjà utilisée » ; « Utiliser ce contact existant » le DÉSIGNE pour le bien, rien n’est créé', async () => {
+    const f = await ouvrir();
+    await saisirDans(champDe(f, 'Nom'), '_Test Autre');
+    await saisirDans(f.querySelector('input[aria-label="Téléphone du contact"]') as Element, '0699990012');
+    await saisirDans(f.querySelector('input[aria-label="E-mail du contact"]') as Element, 'Claire@test-syndic.invalid');
+    await act(async () => { boutonDe(f, 'Valider').click(); });
+    await calmer();
+    const fen = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement;
+    expect(fen.textContent).toContain('_TEST');
+    await act(async () => { ([...fen.querySelectorAll('button')].find((b) => (b.textContent ?? '').startsWith('Utiliser')) as HTMLButtonElement).click(); });
+    await calmer();
+    expect(dernier?.nouveauxContacts).toEqual([]);
+    expect(dernier?.contactsIds).toEqual([77]);
+    expect(ecritures).toEqual([]);
+  });
+});

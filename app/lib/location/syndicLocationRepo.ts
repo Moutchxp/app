@@ -1,4 +1,5 @@
-import { query } from '../db/client';
+import { query, withTransaction } from '../db/client';
+import { creerContactSyndic, lireNouveauContact, nomDuSyndic } from '../gestion/contactsSyndicCoproRepo';
 import { normaliserTexte } from '../gestion/annuaire';
 import { affecterContact, rattacherBienAuSyndic, syndicsConnusPourAdresse } from '../gestion/doublonSyndicRepo';
 import { enregistrerSyndic, ficheSyndic } from '../gestion/syndicRepo';
@@ -51,6 +52,8 @@ const texte = (v: unknown, max: number): string => (typeof v === 'string' ? v.tr
 /** Vérifie la saisie des nouveaux contacts AVANT toute écriture : un nom, et un téléphone ou un e-mail. */
 export function refusNouveauxContacts(l: readonly NouveauContactSyndic[]): string | null {
   for (const [i, c] of l.entries()) {
+    // 🔴 (Arno, 29/11/2026, 14h48, point 3) la saisie du composant de la fiche syndic : la lecture de la fiche syndic (nom ou titre, téléphones complets…)
+    if (c.saisie !== undefined) { const lu = lireNouveauContact(c.saisie); if (!lu.ok) return `Contact du syndic ${i + 1} : ${lu.motif}`; continue; }
     if (texte(c.nom, 200) === '') return `Contact du syndic ${i + 1} : le nom est obligatoire.`;
     if (texte(c.email, 200) === '' && texte(c.telephone, 40) === '') return `Contact du syndic ${i + 1} : un téléphone ou un e-mail.`;
   }
@@ -76,15 +79,36 @@ export async function rattacherSyndicAuBien(lotId: number, s: SyndicDuBien, adre
   }
   const nouveaux = s.nouveauxContacts ?? [];
   if (nouveaux.length > 0) {
-    const e = await enregistrerNouveauxContacts(s.id, nouveaux, [coproCle], auteur);
+    const e = await enregistrerNouveauxContacts(s.id, nouveaux, [coproCle], auteur, { coproId: copro?.id ?? null, ecran });
     if (!e.ok) return e;
+    // une copropriété pas (encore) au portefeuille du syndic : l'affectation par sa clé, comme pour les contacts désignés
+    if (copro === undefined) for (const id of e.ids) { const a = await affecterContact(s.id, id, coproCle, auteur); if (!a.ok) return a; }
   }
   return { ok: true };
 }
 
 /** Ajoute des contacts à l'annuaire interne d'un syndic, par la porte unique de la Gestion (`enregistrerSyndic`). */
-async function enregistrerNouveauxContacts(syndicId: number, nouveaux: readonly NouveauContactSyndic[], immeubles: string[], auteur: Auteur):
-  Promise<{ ok: true; ids: number[] } | { ok: false; motif: string }> {
+async function enregistrerNouveauxContacts(syndicId: number, nouveaux: readonly NouveauContactSyndic[], immeubles: string[], auteur: Auteur,
+  /** 🔴 (14h48, point 3) la copropriété où le rattacher (et son journal) ; l'écran, pour le journal */
+  ou: { coproId: number | null; ecran: string } = { coproId: null, ecran: 'la tuile Location' }):
+  Promise<{ ok: true; ids: number[] } | { ok: false; motif: string; doublonEmail?: { syndic: string; doublons: unknown[] } }> {
+  // 🔴🔴 (Arno, 29/11/2026, 14h48, point 3) LA fonction de création de la fiche copropriété et de la fiche syndic (`creerContactSyndic`) : le contrôle de
+  // doublon d'e-mail (13322138), l'annuaire verrouillé, les fonctions d'écriture de la fenêtre syndic. CE QU'IL Y AVAIT : la saisie à plat (un téléphone,
+  // un e-mail) ajoutée à la fiche entière et réécrite par `enregistrerSyndic`, doublons d'office confirmés.
+  if (nouveaux.every((c) => c.saisie !== undefined)) {
+    const syndicNom = await nomDuSyndic(query, syndicId);
+    if (syndicNom === null) return { ok: false, motif: 'Ce syndic n’existe plus.' };
+    const ids: number[] = [];
+    for (const c of nouveaux) {
+      const lu = lireNouveauContact(c.saisie);
+      if (!lu.ok) return { ok: false, motif: lu.motif };
+      const r = await withTransaction((q) => creerContactSyndic(q, { syndicId, syndicNom, coproId: ou.coproId, ecran: ou.ecran }, lu.c, auteur));
+      if (r.etat === 'doublon_email') return { ok: false, motif: r.motif, doublonEmail: { syndic: r.syndic, doublons: r.doublons } };
+      if (r.etat === 'refus') return { ok: false, motif: r.motif };
+      ids.push(r.id);
+    }
+    return { ok: true, ids };
+  }
   const relue = await ficheSyndic(syndicId);
   if (relue === null) return { ok: false, motif: 'Ce syndic n’existe plus.' };
   const avant = new Set(relue.contacts.map((c) => c.id));
@@ -112,7 +136,13 @@ async function enregistrerNouveauxContacts(syndicId: number, nouveaux: readonly 
  * la Gestion (visible ensuite dans la Gestion), sans copropriété : il se désigne ensuite pour le bien, dans le formulaire.
  */
 export async function ajouterContactSyndic(syndicId: number, c: NouveauContactSyndic, auteur: Auteur):
-  Promise<{ etat: 'ok'; data: { contactId: number | null } } | { etat: 'refus'; motif: string }> {
+  Promise<{ etat: 'ok'; data: { contactId: number | null } } | { etat: 'refus'; motif: string } | { etat: 'doublon_email'; motif: string; syndic: string; doublons: unknown[] }> {
+  // 🔴 (Arno, 29/11/2026, 14h48, point 3) la saisie du composant de la fiche syndic : LA fonction de création (doublon d'e-mail → la fenêtre de l'écran)
+  if (c.saisie !== undefined) {
+    const e = await enregistrerNouveauxContacts(syndicId, [c], [], auteur, { coproId: null, ecran: 'la fenêtre du syndic (Location, détail du syndic déjà connu)' });
+    if (!e.ok) return e.doublonEmail !== undefined ? { etat: 'doublon_email', motif: e.motif, ...e.doublonEmail } : { etat: 'refus', motif: e.motif };
+    return { etat: 'ok', data: { contactId: e.ids[0] ?? null } };
+  }
   const refus = refusNouveauxContacts([c]);
   if (refus !== null) { const m = refus.replace(/^Contact du syndic 1 : /, ''); return { etat: 'refus', motif: m.charAt(0).toUpperCase() + m.slice(1) }; }
   const e = await enregistrerNouveauxContacts(syndicId, [c], [], auteur);

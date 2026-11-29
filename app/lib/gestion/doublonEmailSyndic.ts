@@ -61,3 +61,20 @@ export function motifDoublonAccepte(doublons: readonly DoublonEmail[]): string {
 export function motifRefusDoublon(doublons: readonly DoublonEmail[], syndic: string): string {
   return `${titreDoublonEmail(syndic)} : ${doublons.map((d) => d.email).join(', ')}. Rien n’a été enregistré : confirmez « Créer quand même », ou utilisez le contact existant.`;
 }
+
+/**
+ * 🔴 (Arno, 29/11/2026, 14h48, point 3) les contacts d'un syndic LU (sa fiche : `ficheSyndic`), pour la fenêtre « déjà utilisée » du composant d'édition
+ * de contact là où il s'ouvre hors de la fiche syndic (« Nouveau bien », détail du syndic « déjà connu ») — `cle` : `id:<n>` (pour « Utiliser ce contact
+ * existant »). PUR.
+ */
+export function contactsPourDoublonDeLaFiche(f: {
+  contacts: ReadonlyArray<{ id: number; civilite?: string | null; prenom: string | null; nom: string | null; titre: string | null;
+    coordonnees: ReadonlyArray<{ sorte: 'telephone' | 'email'; valeur: string }>; immeubles?: readonly string[] }>;
+  coproprietes?: ReadonlyArray<{ cle: string; libelle: string }>;
+}): ContactPourDoublon[] {
+  return f.contacts.map((c) => ({ id: c.id, cle: `id:${c.id}`, civilite: c.civilite ?? null, prenom: c.prenom, nom: c.nom, titre: c.titre,
+    coordonnees: c.coordonnees.filter((k) => k.valeur.trim() !== '').map((k) => ({ sorte: k.sorte, valeur: k.valeur })),
+    coproprietes: (c.immeubles ?? []).map((k) => f.coproprietes?.find((x) => x.cle === k)?.libelle ?? k) }));
+}
+/** La clé d'écran `id:<n>` → l'identifiant du contact ; autre chose : `null`. PUR. */
+export const idDeCleDoublon = (cle: string): number | null => { const m = /^id:(\d+)$/.exec(cle); return m === null ? null : Number(m[1]); };

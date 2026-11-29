@@ -196,7 +196,7 @@ describe('créer un contact depuis la fiche copropriété', () => {
     expect(journal.mock.calls[0][1]).toMatchObject({ nature: 'cree', motif: 'doublon d’e-mail accepté : CLAIRE@fictif.test (déjà porté par Mme Claire _TEST GESTIONNAIRE)' });
     // le contrôle « e-mail d'un AUTRE syndic » exclut CE syndic (constaté au Chrome le 29/11/2026 : il refusait « Créer quand même »)
     const ailleurs = (await import('node:fs')).readFileSync(`${process.cwd()}/app/lib/gestion/contactsSyndicCoproRepo.ts`, 'utf8').replace(/\s+/g, ' ');
-    expect(ailleurs).toContain("lower(replace(k.valeur, ' ', '')) = $1 AND ct.syndic_id <> $2 LIMIT 1`, [cleEmail(k.valeur), cs.syndicId]);");
+    expect(ailleurs).toContain("lower(replace(k.valeur, ' ', '')) = $1 AND ct.syndic_id <> $2 LIMIT 1`, [cleEmail(k.valeur), o.syndicId]);"); // (14h48, point 3) la fonction de création partagée
   });
   it('🔴 (12h04, point 1) un AUTRE e-mail du même contact non confirmé : la fenêtre revient pour lui seul', async () => {
     annuaire = [EXISTANT_CLAIRE];
@@ -210,7 +210,7 @@ describe('créer un contact depuis la fiche copropriété', () => {
     expect((await creerEtRattacherContactSyndic('12 rue _test', NOUVEAU, AUTEUR)).etat).toBe('ok');
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(`${process.cwd()}/app/lib/gestion/contactsSyndicCoproRepo.ts`, 'utf8').replace(/\s+/g, ' ');
-    expect(src).toContain('FROM gestion_syndic_contact ct WHERE ct.syndic_id = $1 AND ct.retire_le IS NULL AND ct.parti_le IS NULL`, [cs.syndicId]);');
+    expect(src).toContain('FROM gestion_syndic_contact ct WHERE ct.syndic_id = $1 AND ct.retire_le IS NULL AND ct.parti_le IS NULL`, [o.syndicId]);'); // (14h48, point 3) la fonction de création partagée
   });
   it('🔴 (point 5) UNE SEULE FONCTION D’ÉCRITURE : la fenêtre syndic et la fiche copropriété appellent insererContactSyndic + ecrireCoordonneesContact', async () => {
     const { readFileSync } = await import('node:fs');

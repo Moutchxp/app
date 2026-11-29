@@ -159,38 +159,66 @@ describe('🔴 modale syndic — variante « location »', () => {
     expect(css).toContain('.syl-carte--associe{border:2pxsolidvar(--color-svv-syndic-bord)');
   });
 
-  it('« + Ajouter un contact » : petit formulaire, enregistré dans l’annuaire du syndic (route), ajouté à la liste', async () => {
+  // 🔴🔴 (Arno, 29/11/2026, 14h48, point 3) CE QUE CETTE ÉPREUVE DISAIT AVANT : un petit formulaire à plat (Civilité, Nom *, Prénom, Fonction, Téléphone,
+  // E-mail). Désormais LE composant d'édition de contact de la fiche syndic, épuré, avec le contrôle de doublon d'e-mail ; la saisie entière part au serveur.
+  const ouvrirAjout = async () => {
     await act(async () => { racine.render(createElement(FicheSyndic, { syndicId: null, immeubleDepart: IMMEUBLE, variante: 'location', onFerme: () => {} })); });
     await calmer();
     await act(async () => { bouton('Voir le détail')!.click(); });
     await calmer();
     await act(async () => { (document.querySelector('[data-ajouter-contact-syndic]') as HTMLButtonElement).click(); });
-    const form = document.querySelector('[data-form-contact-syndic]') as HTMLElement;
-    expect([...form.querySelectorAll('label')].map((l) => l.firstChild?.textContent)).toEqual(['Civilité', 'Nom *', 'Prénom', 'Fonction', 'Téléphone', 'E-mail']);
-    // La FONCTION : la liste de la GESTION (même source, `TITRES_CONTACT`), « Personnalisé… » ouvre un champ libre.
-    const fonction = form.querySelector('[data-fonction]') as HTMLSelectElement;
-    expect([...fonction.options].map((o) => o.textContent)).toEqual(['—', ...TITRES_CONTACT, 'Personnalisé…']);
-    expect(form.querySelector('[data-fonction-libre]')).toBeNull();
-    // Sans nom : refus, rien n'est envoyé.
-    await act(async () => { bouton('Enregistrer le contact')!.click(); });
-    expect(form.querySelector('[role="alert"]')?.textContent).toBe('Le nom du contact est obligatoire.');
-    expect(ecritures).toEqual([]);
-    const saisir = (i: number, v: string) => { const el = form.querySelectorAll('input')[i] as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
-    const choisir = (v: string) => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(fonction, v); fonction.dispatchEvent(new Event('change', { bubbles: true })); };
-    await act(async () => { saisir(0, 'Nouvelle'); saisir(1, 'Zoé'); choisir('Personnalisé'); });
-    const libre = form.querySelector('[data-fonction-libre]') as HTMLInputElement;
-    expect(libre.placeholder).toBe('ex. Directeur d’agence');
-    // Champs : Nom, Prénom, Fonction personnalisée, Téléphone, E-mail.
-    await act(async () => { saisir(2, 'Assistante'); saisir(4, 'zoe@exemple.test'); });
-    await act(async () => { bouton('Enregistrer le contact')!.click(); });
+    return document.querySelector('[data-form-contact-syndic]') as HTMLElement;
+  };
+  const saisirDans = async (el: Element, v: string) => { await act(async () => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, v); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); }); };
+  const champDe = (form: HTMLElement, libelle: string) => [...form.querySelectorAll('label.fsy-champ')].find((l) => l.querySelector('span')?.textContent === libelle)!
+    .querySelector('input, select') as HTMLInputElement;
+  const boutonDe = (form: HTMLElement, t: string) => [...form.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement;
+  it('« + Ajouter un contact » : LE composant de la fiche syndic (épuré), la saisie entière enregistrée dans l’annuaire du syndic (route), ajouté à la liste', async () => {
+    const form = await ouvrirAjout();
+    expect(form.className).toContain('fsy-epuree');
+    expect(form.querySelector('fieldset.fsy-contact-edit')).not.toBeNull();
+    expect([...form.querySelectorAll('.fsy-civilites button')].map((x) => x.textContent)).toEqual(['M.', 'Mme']);
+    // la FONCTION : la liste de la GESTION (même source, `TITRES_CONTACT`) + « Personnalisé… »
+    expect([...(champDe(form, 'Titre') as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['—', ...TITRES_CONTACT, 'Personnalisé…']);
+    expect(form.querySelectorAll('input[aria-label="Téléphone du contact"]')).toHaveLength(1);
+    expect(boutonDe(form, '+ téléphone')).toBeDefined();
+    expect([...form.querySelectorAll('button')].filter((b) => (b.textContent ?? '').includes('Copier') || (b.textContent ?? '').includes('Écrire'))).toEqual([]);
+    await act(async () => { boutonDe(form, 'Mme').click(); });
+    await saisirDans(champDe(form, 'Prénom'), 'Zoé');
+    await saisirDans(champDe(form, 'Nom'), 'Nouvelle');
+    await saisirDans(champDe(form, 'Titre'), TITRES_CONTACT[0]);
+    await saisirDans(form.querySelector('input[aria-label="Téléphone du contact"]') as Element, '0699990077');
+    await saisirDans(form.querySelector('input[aria-label="E-mail du contact"]') as Element, 'zoe@exemple.test');
+    await act(async () => { boutonDe(form, 'Valider').click(); });
     await calmer();
     expect(ecritures).toHaveLength(1);
     expect(ecritures[0]).toContain('POST /api/admin/location');
-    expect(JSON.parse(ecritures[0].slice(ecritures[0].indexOf('{')))).toEqual({ action: 'ajouter-contact-syndic', syndicId: 2,
-      contact: { civilite: null, nom: 'Nouvelle', prenom: 'Zoé', fonction: 'Assistante', telephone: '', email: 'zoe@exemple.test' } });
+    const corps = JSON.parse(ecritures[0].slice(ecritures[0].indexOf('{')));
+    expect(corps).toMatchObject({ action: 'ajouter-contact-syndic', syndicId: 2,
+      contact: { civilite: 'Mme', nom: 'Nouvelle', prenom: 'Zoé', fonction: TITRES_CONTACT[0], telephone: '0699990077', email: 'zoe@exemple.test' } });
+    expect(corps.contact.saisie).toEqual({ id: null, titre: TITRES_CONTACT[0], prenom: 'Zoé', nom: 'Nouvelle', civilite: 'Mme', tousImmeubles: false, immeubles: [],
+      coordonnees: [{ id: null, sorte: 'telephone', libelle: '', valeur: '0699990077' }, { id: null, sorte: 'email', libelle: '', valeur: 'zoe@exemple.test' }] });
     expect([...document.querySelectorAll('[data-carte-contact] strong')].map((x) => x.textContent)).toContain('Mme Zoé NOUVELLE');
     expect(document.querySelector('.syl-ajoute')?.textContent).toContain('rejoint l’annuaire de ce syndic');
     expect(document.querySelector('[data-form-contact-syndic]')).toBeNull();
+  });
+  it('🔴 (14h48, point 3) un e-mail déjà porté par un contact de ce syndic : la fenêtre « déjà utilisée » AVANT tout envoi ; « Utiliser ce contact existant » : rien n’est créé', async () => {
+    const form = await ouvrirAjout();
+    await saisirDans(champDe(form, 'Nom'), 'Doublon');
+    await saisirDans(form.querySelector('input[aria-label="Téléphone du contact"]') as Element, '0699990078');
+    await saisirDans(form.querySelector('input[aria-label="E-mail du contact"]') as Element, 'ARNAUD@exemple.test');
+    await act(async () => { boutonDe(form, 'Valider').click(); });
+    await calmer();
+    expect(ecritures).toEqual([]);
+    const fen = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement;
+    expect(fen.textContent).toContain('JOREL');
+    await act(async () => { ([...fen.querySelectorAll('button')].find((b) => (b.textContent ?? '').startsWith('Utiliser')) as HTMLButtonElement).click(); });
+    await calmer();
+    expect(ecritures).toEqual([]);
+    expect(document.querySelector('[data-form-contact-syndic]')).toBeNull();
+    expect(document.querySelector('.syl-ajoute')?.textContent).toBe('Ce contact est déjà dans l’annuaire de ce syndic : rien n’a été créé.');
   });
 
   it('la GESTION garde son bouton d’en-tête (« Ajouter un syndic » ; avant : « Créer un nouveau syndic », Arno 17/11/2026) et son encadré à elle', async () => {

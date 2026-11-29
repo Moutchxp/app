@@ -17,8 +17,12 @@ describe('🔴 fonctions des contacts du syndic : la liste commune de la Gestion
     expect(valeurDuChoix(PERSONNALISE, 'personnel')).toBe('personnel');
   });
   it('la fiche syndic de la Gestion et la modale de la Location lisent la même liste', () => {
-    for (const f of ['app/(admin)/admin/(protected)/gestion/FicheSyndic.tsx', 'app/(admin)/admin/(protected)/gestion/SyndicConnuLocation.tsx']) {
-      expect(readFileSync(f, 'utf8'), f).toMatch(/options=\{TITRES_CONTACT\}|TITRES_CONTACT\.map/);
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/FicheSyndic.tsx', 'utf8')).toMatch(/options=\{TITRES_CONTACT\}|TITRES_CONTACT\.map/);
+    // 🔴 (Arno, 29/11/2026, 14h48, point 3) la modale de la Location et « Nouveau bien » : LE composant de la fiche syndic (donc la même liste), aucune copie
+    for (const f of ['app/(admin)/admin/(protected)/gestion/SyndicConnuLocation.tsx', 'app/(admin)/admin/(protected)/location/BlocSyndicBien.tsx']) {
+      const src = readFileSync(f, 'utf8');
+      expect(src, f).toContain('<ContactEnModification');
+      expect(src, f).not.toMatch(/TITRES_CONTACT|FONCTIONS = \[/);
     }
   });
 });

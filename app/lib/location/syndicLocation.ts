@@ -1,3 +1,4 @@
+import { contactVersSaisie, type ContactForm } from '../gestion/syndics';
 import { bienEnGestion } from '../gestion/bienEnGestion';
 /**
  * TUILE LOCATION — LE SYNDIC DU BIEN : les formes échangées entre l'écran et le serveur. MODULE PUR (aucune base).
@@ -7,6 +8,9 @@ export interface SyndicSuggere { id: number; nom: string; ville: string | null; 
 
 export interface NouveauContactSyndic {
   civilite?: 'M.' | 'Mme' | null; prenom?: string; nom?: string; fonction?: string; email?: string; telephone?: string;
+  /** 🔴 (Arno, 29/11/2026, 14h48, point 3) la saisie ENTIÈRE du composant d'édition de la fiche syndic (`contactVersSaisie` : titre, civilité, prénom, nom,
+   *  téléphones et e-mails libellés, e-mails en doublon confirmés) ; les champs à plat ci-dessus n'en sont que le résumé affiché. Absente : l'ancienne forme. */
+  saisie?: unknown;
 }
 
 export interface SyndicDuBien { id: number; contactsIds?: number[]; nouveauxContacts?: NouveauContactSyndic[] }
@@ -98,4 +102,15 @@ export function ordonnerContactsSyndic<T extends { immeubles: readonly string[] 
   { contact: T; associe: boolean }[] {
   const vus = contacts.map((contact) => ({ contact, associe: contact.immeubles.some((k) => cles.has(k)) }));
   return [...vus.filter((x) => x.associe), ...vus.filter((x) => !x.associe)];
+}
+
+/**
+ * 🔴 (Arno, 29/11/2026, 14h48, point 3) le contact saisi dans le composant de la fiche syndic → ce qui part avec le bien : la saisie ENTIÈRE (`saisie`, lue
+ * au serveur par la fiche syndic), et son résumé à plat (nom, fonction, premier téléphone, premier e-mail) pour la puce « nouveau ». PUR.
+ */
+export function nouveauContactDuFormulaire(c: ContactForm): NouveauContactSyndic {
+  const saisie = contactVersSaisie(c);
+  return { civilite: c.civilite ?? null, prenom: c.prenom, nom: c.nom, fonction: saisie.titre,
+    telephone: saisie.coordonnees.find((k) => k.sorte === 'telephone' && k.valeur !== '')?.valeur ?? '',
+    email: saisie.coordonnees.find((k) => k.sorte === 'email' && k.valeur.trim() !== '')?.valeur ?? '', saisie };
 }

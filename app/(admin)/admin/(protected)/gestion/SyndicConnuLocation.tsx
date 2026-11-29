@@ -2,8 +2,11 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CSS_PROPOSITIONS_SYNDIC, motOrigine, type SyndicConnuVu } from './PropositionsSyndic';
-import { emailsDuCabinet, nomAvecVille, PERSONNALISE, telephonesDuCabinet, TITRES_CONTACT, valeurDuChoix, type FicheSyndic as DonneesSyndic } from '../../../../lib/gestion/syndics';
-import { clesDeLAdresse, grouperBiensSelonGestion, ordonnerContactsSyndic, type NouveauContactSyndic } from '../../../../lib/location/syndicLocation';
+import { emailsDuCabinet, nomAvecVille, telephonesDuCabinet, type EditionContact, type FicheSyndic as DonneesSyndic } from '../../../../lib/gestion/syndics';
+import { clesDeLAdresse, grouperBiensSelonGestion, nouveauContactDuFormulaire, ordonnerContactsSyndic, type NouveauContactSyndic } from '../../../../lib/location/syndicLocation';
+import { contactsPourDoublonDeLaFiche } from '../../../../lib/gestion/doublonEmailSyndic';
+import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte } from './FicheSyndic';
+import { nouveauAuClic } from './ContactsSyndicCopropriete';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
 
 /**
@@ -78,12 +81,10 @@ export function DetailSyndicLecture({ syndicId, coproCle = null }: {
   const zone = useRef<HTMLDivElement | null>(null);
   const [hauteur, setHauteur] = useState<number | null>(null);
   const [relire, setRelire] = useState(0);
-  const [ajout, setAjout] = useState<NouveauContactSyndic | null>(null);
+  const [ajout, setAjout] = useState<EditionContact | null>(null);
   const [motifAjout, setMotifAjout] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [ajoute, setAjoute] = useState<string | null>(null);
-  /** La FONCTION : la liste de la Gestion (`TITRES_CONTACT`) ; « Personnalisé… » ouvre un champ libre (Arno, 18/10/2026). */
-  const [fonction, setFonction] = useState({ choix: '', libre: '' });
   useEffect(() => {
     let vivant = true;
     void fetch(`/api/admin/gestion/syndics/${syndicId}`, { cache: 'no-store' })
@@ -114,9 +115,8 @@ export function DetailSyndicLecture({ syndicId, coproCle = null }: {
   const nbLots = groupes.reduce((n, g) => n + g.lots.length, 0);
   const contacts = ordonnerContactsSyndic(f.contacts, coproCle === null ? new Set<string>() : clesDeLAdresse(coproCle, f.coproprietes));
   // « + Ajouter un contact » : il rejoint l'annuaire du syndic de la GESTION (la porte unique `enregistrerSyndic`, côté serveur).
+  // 🔴 (Arno, 29/11/2026, 14h48, point 3) la saisie du composant de la fiche syndic (`saisie`), écrite par LA fonction de création (`creerContactSyndic`)
   const enregistrerAjout = async (c: NouveauContactSyndic): Promise<void> => {
-    if ((c.nom ?? '').trim() === '') { setMotifAjout('Le nom du contact est obligatoire.'); return; }
-    if ((c.email ?? '').trim() === '' && (c.telephone ?? '').trim() === '') { setMotifAjout('Un téléphone ou un e-mail.'); return; }
     setEnvoi(true);
     try {
       const r = await fetch('/api/admin/location', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -159,44 +159,26 @@ export function DetailSyndicLecture({ syndicId, coproCle = null }: {
               </li>
             );
           })}
+          {/* 🔴🔴 (Arno, 29/11/2026, 14h48, point 3) « + Ajouter un contact » : LE composant d'édition de contact de la fiche syndic, épuré, avec le contrôle
+              de doublon d'e-mail sur les contacts de ce syndic (la fenêtre « déjà utilisée »). CE QU'IL Y AVAIT : Civilité, Nom, Prénom, Fonction (liste ou
+              libre), un téléphone, un e-mail. */}
           {ajout === null ? (
             <li className="syl-carte syl-carte--plus">
-              <button type="button" className="syl-plus" onClick={() => { setAjout({ civilite: null, nom: '', prenom: '', fonction: '', telephone: '', email: '' }); setFonction({ choix: '', libre: '' }); setMotifAjout(null); setAjoute(null); }}
+              <button type="button" className="syl-plus" onClick={() => { setAjout(nouveauAuClic('', false)); setMotifAjout(null); setAjoute(null); }}
                 data-ajouter-contact-syndic>+ Ajouter un contact</button>
             </li>
           ) : (
-            <li className="syl-carte syl-carte--form" data-form-contact-syndic>
-              <div className="syl-form">
-                <label>Civilité
-                  <select value={ajout.civilite ?? ''} onChange={(e) => { const v = e.target.value; setAjout((x) => (x === null ? x : { ...x, civilite: v === 'M.' || v === 'Mme' ? v : null })); }}>
-                    <option value="">—</option><option value="M.">M.</option><option value="Mme">Mme</option>
-                  </select></label>
-                {(['nom', 'prenom'] as const).map((k) => (
-                  <label key={k}>{k === 'nom' ? 'Nom *' : 'Prénom'}
-                    <input value={ajout[k] ?? ''} onChange={(e) => { const v = e.target.value; setAjout((x) => (x === null ? x : { ...x, [k]: v })); }} /></label>
-                ))}
-                <label>Fonction
-                  <select value={fonction.choix} onChange={(e) => { const v = e.target.value; setFonction((x) => ({ choix: v, libre: v === PERSONNALISE ? x.libre : '' })); }} data-fonction>
-                    <option value="">—</option>
-                    {TITRES_CONTACT.map((t) => <option key={t} value={t}>{t}</option>)}
-                    <option value={PERSONNALISE}>{PERSONNALISE}…</option>
-                  </select></label>
-                {fonction.choix === PERSONNALISE && (
-                  <label>Fonction personnalisée
-                    <input value={fonction.libre} placeholder="ex. Directeur d’agence" onChange={(e) => { const v = e.target.value; setFonction((x) => ({ ...x, libre: v })); }} data-fonction-libre /></label>
-                )}
-                {(['telephone', 'email'] as const).map((k) => (
-                  <label key={k}>{k === 'telephone' ? 'Téléphone' : 'E-mail'}
-                    <input value={ajout[k] ?? ''} inputMode={k === 'telephone' ? 'tel' : 'email'}
-                      onChange={(e) => { const v = e.target.value; setAjout((x) => (x === null ? x : { ...x, [k]: v })); }} /></label>
-                ))}
-              </div>
+            <li className="syl-carte syl-carte--form fsy-epuree" data-form-contact-syndic>
+              <style>{CSS_FICHE_SYNDIC}</style>
+              <EpureeContexte.Provider value>
+                <ContactEnModification e={ajout} origine={ajout.depart ?? null} adresses={[]} rattacheTexte={`Rejoint l’annuaire de ${f.nom} dans la Gestion.`}
+                  autresDuSyndic={contactsPourDoublonDeLaFiche(f)} syndicNom={f.nom}
+                  onUtiliserExistant={() => { setAjout(null); setAjoute('Ce contact est déjà dans l’annuaire de ce syndic : rien n’a été créé.'); }}
+                  onChange={(b) => setAjout({ ...ajout, brouillon: b })} onAnnuler={() => { setAjout(null); setMotifAjout(null); }}
+                  onValider={(p) => { void enregistrerAjout(nouveauContactDuFormulaire(p ? { ...ajout.brouillon, ...p } : ajout.brouillon)); }} />
+              </EpureeContexte.Provider>
+              {envoi && <p className="syl-rien" role="status">Enregistrement…</p>}
               {motifAjout !== null && <p className="fsy-alerte" role="alert">{motifAjout}</p>}
-              <div className="syl-form-boutons">
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { setAjout(null); setMotifAjout(null); }}>Annuler</button>
-                <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi} onClick={() => { void enregistrerAjout({ ...ajout, fonction: valeurDuChoix(fonction.choix, fonction.libre) }); }}>Enregistrer le contact</button>
-              </div>
-              <p className="syl-rien">Il rejoint l’annuaire de ce syndic dans la Gestion.</p>
             </li>
           )}
         </ul>
