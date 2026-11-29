@@ -214,7 +214,8 @@ export async function creerEtRattacherContactSyndic(immeuble: string, brut: unkn
     for (const k of c.coordonnees.filter((x) => x.sorte === 'email')) {
       const { rows: ailleurs } = await q<{ syndic: string }>(
         `SELECT s.nom AS syndic FROM gestion_syndic_coordonnee k JOIN gestion_syndic_contact ct ON ct.id = k.contact_id JOIN gestion_syndic s ON s.id = ct.syndic_id
-          WHERE k.sorte = 'email' AND k.retire_le IS NULL AND ct.retire_le IS NULL AND ct.parti_le IS NULL AND lower(replace(k.valeur, ' ', '')) = $1 LIMIT 1`, [cleEmail(k.valeur)]);
+          WHERE k.sorte = 'email' AND k.retire_le IS NULL AND ct.retire_le IS NULL AND ct.parti_le IS NULL AND lower(replace(k.valeur, ' ', '')) = $1
+            AND ct.syndic_id <> $2 LIMIT 1`, [cleEmail(k.valeur), cs.syndicId]); // (12h04, point 1) CE syndic : la fenêtre ci-dessus, pas ce refus
       if (ailleurs[0] !== undefined) return { etat: 'refus' as const, motif: `L’e-mail ${k.valeur} appartient déjà à un contact du syndic ${ailleurs[0].syndic}. Rien n’a été créé.` };
     }
     // le rang : à la suite de l'annuaire du syndic

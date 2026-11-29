@@ -194,6 +194,9 @@ describe('créer un contact depuis la fiche copropriété', () => {
     expect(r.etat).toBe('ok');
     expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_contact (')).length).toBe(1);
     expect(journal.mock.calls[0][1]).toMatchObject({ nature: 'cree', motif: 'doublon d’e-mail accepté : CLAIRE@fictif.test (déjà porté par Mme Claire _TEST GESTIONNAIRE)' });
+    // le contrôle « e-mail d'un AUTRE syndic » exclut CE syndic (constaté au Chrome le 29/11/2026 : il refusait « Créer quand même »)
+    const ailleurs = (await import('node:fs')).readFileSync(`${process.cwd()}/app/lib/gestion/contactsSyndicCoproRepo.ts`, 'utf8').replace(/\s+/g, ' ');
+    expect(ailleurs).toContain("lower(replace(k.valeur, ' ', '')) = $1 AND ct.syndic_id <> $2 LIMIT 1`, [cleEmail(k.valeur), cs.syndicId]);");
   });
   it('🔴 (12h04, point 1) un AUTRE e-mail du même contact non confirmé : la fenêtre revient pour lui seul', async () => {
     annuaire = [EXISTANT_CLAIRE];
