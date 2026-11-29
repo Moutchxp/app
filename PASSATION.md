@@ -2057,6 +2057,24 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
   contacts _TEST AJOUTÉS À LA RÉPONSE DE LECTURE dans le navigateur (rien d'écrit en base), pages Nouveau bien / Nouveau locataire. Captures et journaux
   `.captures/contacts-13h46/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 14h16 — fenêtre du syndic (confirmations, note) ; « Nouveau locataire », liste des biens abrégée (aucune migration)
+- **Point 1 (`d36fdb06`)** — fenêtre épurée du syndic (ouverte depuis la Location) : toutes les `.fsy-confirmer` (« Retirer ? Le lien passe en
+  historique. », Oui / Non d'un contact, « Abandonner les modifications ? »…) → question sur sa ligne, boutons qui se partagent toute la largeur
+  (hauteur `--fsy-h`). ⚠️ Constaté : « + Affecter un contact » / « Créer un nouveau contact » ne prenaient PAS toute la largeur (grille à 3 colonnes,
+  la 3e vide) → passés sur 2 colonnes pleines sous une copropriété, pour que la confirmation et eux s'alignent. L'encadré « Détacher … de cette
+  copropriété ? » (bloc, pas une ligne) n'est pas touché.
+- **Point 2 (`7bb05aaf`)** — « + note / − note » puis le champ EN DESSOUS (avant : champ puis bouton), syndic hors ligne des ajouts (fenêtre de la
+  Gestion ; l'épurée l'avait déjà au-dessus) et note d'un contact (`ContactEnModification` avec `immeuble` — ⚠️ aucun appelant ne passe `immeuble`
+  aujourd'hui : branche corrigée mais pas affichée). La fiche copropriété a son propre champ « Note (interne) », sans bouton : non concernée.
+- **Point 3 (`008984b5`)** — `app/lib/location/abregeBien.ts` (`abregerBien`, `resumeAbreges`, `ligneAdresseProprietairesBien`, une seule fonction,
+  Location d'abord, import WIPPIMMO à défaut via `categorieDuBien` / `piecesDeType`). `biensPourLocataire` rend en plus `adresse`, `proprietaires`,
+  `bien` (ligne et annexes) ; `titre` / `detail` gardés (sélection « Bien : … » inchangée). Choix faits SANS pouvoir demander (à confirmer par Arno) :
+  (i) annexes = la ligne « + Cave, Pk (2) » ET une rangée de petits boutons, un par annexe (« Cave Libre »), pour garder « louer une annexe seule »
+  (0780f0e2) ; (ii) Garage et Box → « Pk » (famille parking). Recette : un seul bien à annexes (10 rue ESSAI ENCART).
+- Contrôles : `npm test` VERT (1 913 fichiers, 28 622 tests), shell propre ; `tsc` = 0 ; ESLint inchangé. Chrome (ordinateur, 390 px, clair, sombre),
+  écritures bloquées : syndic 56 (Location, épurée) + même syndic côté Gestion ; Nouveau locataire (108 lignes : 0 « Cave n° … » en tête,
+  0 « propriétaire : »). Captures `.captures/syndic-14h16/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2064,7 +2082,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
