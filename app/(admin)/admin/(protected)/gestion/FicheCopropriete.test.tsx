@@ -120,6 +120,19 @@ describe('la fiche', () => {
     await clic('[data-fcp-contact="gardien"] [data-fcp-modifier-contact]');
     expect(document.querySelector('[data-fcp-statut-choix="gardien"]')).not.toBeNull();
   });
+  it('🔴 (Arno, 29/11/2026, 12h31) la date d’arrêté des comptes CENTRÉE dans le reste de sa ligne, à droite du libellé ; trop étroit : dessous, centrée — cette fiche seule, la ligne « libellé + date » seule', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { CSS_FICHE_COPROPRIETE } = await import('./FicheCopropriete');
+    const css = CSS_FICHE_COPROPRIETE.replace(/\s+/g, ' ');
+    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(> strong[data-arrete-valeur]){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:0}');
+    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne:has(> strong[data-arrete-valeur]) > .arc-arrete-libelle{flex:none}');
+    expect(css).toContain('.fcp-bloc[data-fcp-ag] .arc-arrete-ligne > strong[data-arrete-valeur]{flex:1 0 auto;text-align:center}');
+    // la structure sur laquelle la règle repose : la date, enfant DIRECT de la ligne, juste après le libellé (les deux variantes du composant)
+    const arrete = readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/ArreteComptes.tsx`, 'utf8');
+    expect(arrete.match(/<span className="arc-arrete-libelle">\{LIBELLE_ARRETE_COMPTES\} :<\/span>\{' '\}\n\s+\{(d\.arrete|valeur) === null \? <span className="arc-arrete-vide" data-arrete-valeur="">non renseignée<\/span>\n\s+: <strong data-arrete-valeur=/g)).toHaveLength(2);
+    // la dernière AGO n'a pas la même forme (libellé + date + « — saisie par … ») : pas de règle pour elle
+    expect(css).not.toContain('[data-agc-resume-derniere]{display:flex');
+  });
   it('🔴 (Arno, 29/11/2026, 12h04, point 2) les 6 blocs NUMÉROTÉS par une pastille devant leur titre, 1 à 6 dans l’ordre affiché', async () => {
     await ouvrir();
     const titres = [...document.querySelectorAll('.fcp-corps > section.fcp-bloc > h3.fcp-titre')];
