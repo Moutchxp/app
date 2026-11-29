@@ -120,6 +120,15 @@ describe('la fiche', () => {
     await clic('[data-fcp-contact="gardien"] [data-fcp-modifier-contact]');
     expect(document.querySelector('[data-fcp-statut-choix="gardien"]')).not.toBeNull();
   });
+  it('🔴 (Arno, 29/11/2026, 11h50, point 1) « N biens du portefeuille dans cette copropriété » (singulier / pluriel) — plus « dans cet immeuble »', async () => {
+    await ouvrir();
+    expect($('[data-fcp-biens]').textContent).toBe('1 bien du portefeuille dans cette copropriété');
+    act(() => { root.unmount(); }); root = createRoot(container);
+    lu = { fiche: FICHE({ biens: [{ id: 1, numero: 'W1', adresse: '12 rue des Lilas', copropriete: true }, { id: 2, numero: 'W2', adresse: '12 rue des Lilas', copropriete: true }] }), coproprieteDuBien: true };
+    await ouvrir();
+    expect($('[data-fcp-biens]').textContent).toBe('2 biens du portefeuille dans cette copropriété');
+    expect(document.body.textContent).not.toContain('du portefeuille dans cet immeuble');
+  });
   it('🔴 (point 2) le MÊME composant que les contacts du syndic, pas de copie', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/FicheCopropriete.tsx`, 'utf8');

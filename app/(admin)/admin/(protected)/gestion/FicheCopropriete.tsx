@@ -692,7 +692,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
       {f.avec476 && <label className="fcp-case"><input type="checkbox" checked={hors} disabled={envoi} onChange={(e) => setHors(e.target.checked)} data-fcp-hors />
         <span>Immeuble hors copropriété (tout l’immeuble) : ni syndic ni AG</span></label>}
       {horsAffiche && !hors && <p className="fcp-alerte" data-fcp-bien-hors>Ce bien est noté « pas en copropriété » sur sa fiche : cochez la case pour tout l’immeuble (rien n’est changé sans « Valider »).</p>}
-      <p className="loc-muet fcp-sans-marge" data-fcp-biens>{f.biens.length} bien{f.biens.length > 1 ? 's' : ''} du portefeuille dans cet immeuble</p>
+      <p className="loc-muet fcp-sans-marge" data-fcp-biens>{f.biens.length} bien{f.biens.length > 1 ? 's' : ''} du portefeuille dans cette copropriété</p>{/* (Arno, 29/11/2026, 11h50, point 1 ; c était « dans cet immeuble ») */}
     </section>
 
     <section className="fcp-bloc" data-fcp-digicodes>
