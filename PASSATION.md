@@ -2202,6 +2202,12 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
   et 390, clair/sombre (« a.jorel+syndic-duval@ / sansvisavis.com »). `npm test` VERT (1 923 fichiers, 28 686 tests), shell propre ; `tsc` = 0.
   Captures `.captures/libelle-sous-valeur/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 17h52 — une ligne d'espace sous le titre des contacts du syndic (aucune migration)
+- **`87183840`** — `ContactsSyndicCopropriete.tsx` : le titre porte `csc-titre` ; `.fcp-sous-titre.csc-titre{margin-bottom:1lh}` (exactement une ligne du
+  titre ; `.fcp-sous-titre` partagé par d'autres titres, non touché). Avant le premier contact comme avant la mention rouge (même titre). Chrome : 43 avenue
+  Marceau, ordi et 390, clair/sombre — écart titre → premier contact 22 px = hauteur de ligne du titre. `npm test` VERT (1 923 fichiers, 28 686 tests),
+  shell propre. Captures `.captures/marge-titre-contacts/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2209,7 +2215,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16), **`c02e04b4`, `28f18072`, `a6b5f664`, `d59f9e22`** (29/11, 14h48), **`72bf022f`, `ee506cc4`, `4fbd153d`, `54bbe5f2`, `2fe77963`** (29/11, 15h31), **`a4047122`, `6398e07d`, `47a5d588`, `aa017912`** (29/11, 16h16), **`06f2d09c`, `2b4bea6c`, `89b0bd68`, `e784558f`** (29/11, 16h49), **`03d76f4a`, `4ad8289a`, `fc92513d`, `f6c2eb8a`** (29/11, 17h16), **`7727db24`** (29/11, libellé sous la valeur) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36), **`dc81e107`** (29/11, 12h44), **`28060ecf`, `24955f9a`, `c564bb7b`, `c5477ec0`, `36466701`** (29/11, 12h57), **`f169636a`, `da74baa1`, `b73fc018`, `17ac87db`** (29/11, 13h46), **`d36fdb06`, `7bb05aaf`, `008984b5`** (29/11, 14h16), **`c02e04b4`, `28f18072`, `a6b5f664`, `d59f9e22`** (29/11, 14h48), **`72bf022f`, `ee506cc4`, `4fbd153d`, `54bbe5f2`, `2fe77963`** (29/11, 15h31), **`a4047122`, `6398e07d`, `47a5d588`, `aa017912`** (29/11, 16h16), **`06f2d09c`, `2b4bea6c`, `89b0bd68`, `e784558f`** (29/11, 16h49), **`03d76f4a`, `4ad8289a`, `fc92513d`, `f6c2eb8a`** (29/11, 17h16), **`7727db24`** (29/11, libellé sous la valeur), **`87183840`** (29/11, 17h52) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
