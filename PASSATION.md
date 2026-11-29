@@ -1,4 +1,4 @@
-> Passation générée le 18/11/2026 à 11h13 — § 6 mis à jour le 28/11/2026 (fiche syndic : « Modifier », coordonnées du cabinet en liste — migration 524 —, « Ce qui change », « Retirer ce contact » journalisé ; groupes toujours, repères empilés par date, tuiles centrées, « Locataires » sur la ligne du nom, une seule mention du collaborateur ; avant : deux groupes « Sans » puis « Avec rendez-vous fixé », locataires au-dessus de la mission, alertes dans la pastille du menu ; avant : alertes sous leur rendez-vous, paire collaborateur + locataires ; avant : titre, cases de rendez-vous, mentions sans doublon ; production = 5fd602ee, migrations jusqu'à 524, la 361 prendra la 525)
+> Passation générée le 18/11/2026 à 11h13 — § 6 mis à jour le 29/11/2026 (fiche copropriété : « Adresse principale » en rouge, « Annuaire des contacts de cette copropriété » en lignes, « Créer un nouveau contact dans l'annuaire syndic » avec le formulaire de la fenêtre syndic ; fiche syndic : « Modifier », coordonnées du cabinet en liste — migration 524 —, « Ce qui change », « Retirer ce contact » journalisé ; groupes toujours, repères empilés par date, tuiles centrées, « Locataires » sur la ligne du nom, une seule mention du collaborateur ; avant : deux groupes « Sans » puis « Avec rendez-vous fixé », locataires au-dessus de la mission, alertes dans la pastille du menu ; avant : alertes sous leur rendez-vous, paire collaborateur + locataires ; avant : titre, cases de rendez-vous, mentions sans doublon ; production = 5fd602ee, migrations jusqu'à 524, la 361 prendra la 525)
 
 # PASSATION — Sans Vis-à-Vis® / CRITERIMMO
 
@@ -1903,13 +1903,39 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
 - Contrôles : `npm test` VERT (1 908 fichiers, 28 543 tests, 21 ignorés), shell sans `.env` ; `tsc` = 0. Chrome, ordinateur et 390 px, clair et sombre,
   rien d'enregistré. Captures `.captures/biens-libres-titre/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 10h53 — fiche Copropriété, bloc syndic (5 points, un commit chacun ; aucune migration)
+- **Point 1 (`86964121`)** — « Adresse principale » en ROUGE (`--color-svv-red` : #a30402 clair, #ff6b6b sombre) ; « biens » reste gris.
+- **Point 2 (`e8387500`)** — titre « Annuaire des contacts de cette copropriété » (c'était « Contact(s) syndic de cette copropriété » ; la fenêtre syndic
+  garde son propre intertitre, autre écran). Un contact en lignes (`ContactEnLignes`) : civilité Prénom NOM · fonction, le « − » à droite sur la ligne 1 ;
+  un téléphone par ligne (par paires), puis un e-mail par ligne. Même présentation dans les résultats de recherche.
+- **Point 3 (`a114c669`)** — « + Créer/Rattacher un contact syndic » (c'était « + Rattacher un contact du syndic »), même comportement.
+- **Point 4 (`b1a37e3d`)** — le lien « Créer ce contact dans l'annuaire de … » devient un BOUTON pleine largeur blanc « Créer un nouveau contact dans
+  l'annuaire syndic » ; ROUGE quand la recherche saisie ne trouve rien (`creerEnAlerte`), éteint dès qu'un résultat revient ou que le champ est vidé ;
+  rouge, il reprend le texte cherché dans « Nom » (un e-mail ou un numéro cherché garde sa ligne, comme avant). Animations RÉUTILISÉES sans copie :
+  `ccl-rebond` (cases Interne/Externe) puis `pvv-pulsation` (boutons micro du compte rendu), DÉPLACÉES dans `app/globals.css` (une seule définition ;
+  `ChampClassement.test.ts` lit désormais le rebond là).
+- **Point 5 (`2da88c0f`)** — le formulaire = `ContactEnModification` de la fenêtre syndic (exporté de `FicheSyndic.tsx`, avec `EpureeContexte`), épuré.
+  Serveur : une seule écriture, `app/lib/gestion/contactSyndicEcriture.ts` (`insererContactSyndic`, `ecrireCoordonneesContact`), appelée par
+  `enregistrerContacts` (fenêtre syndic) ET `creerEtRattacherContactSyndic` (fiche copropriété) ; une seule lecture, `lireContactSaisi` (sortie de
+  `validerSyndic`) ; `contactVersSaisie` (sortie de `versSaisie`). Rattachement + journal « cree » inchangés ; l'ancienne forme à plat reste lue.
+  Pas d'anti-doublon EN DIRECT dans ce formulaire (celui de la fenêtre syndic dépend de sa fiche entière) : le garde serveur refuse un même nom,
+  téléphone ou e-mail, et le motif s'affiche.
+- Contrôles : `npm test` VERT (1 908 fichiers, 28 552 tests, 21 ignorés) dans un shell propre ; `tsc` = 0. ⚠️ Shell propre = `env -i HOME PATH USER` :
+  sans `USER`, 15 tests de 3 fichiers (`evenements/[id]/route`, `historique/parties/route`, `ficheBienEntiereRepo`) échouent DÉJÀ à `3611926d`
+  (prouvé sur un arbre temporaire) — une requête non simulée part vers la base locale ; dette à instruire, non causée par ce lot.
+- Chrome (recette, copropriété _TEST 297, syndic _TEST 49), ordinateur et 390 px, clair et sombre : captures et `journal-chrome.txt` dans
+  `.captures/copro-contacts-syndic/`. Contact d'essai n° 92 « M. Essai _TEST CREATION COPRO » créé (2 téléphones, 2 e-mails libellés), puis DÉTACHÉ
+  de la copropriété par « − » ; il reste dans l'annuaire du syndic _TEST 49 (comme Zoé n° 86) : « Retirer ce contact » passe par la fenêtre syndic,
+  qui refuse tant que l'adresse de ce syndic _TEST est incomplète. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
 et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
-GitHub = `5fd602ee` (poussé par `2-push.sh`). **En attente de la prochaine mise en production (aucune migration) : `0780f0e2`** (liste « Libre » de
-« Nouveau locataire » = total du titre « Lots vacants ») et les passations, non poussés. Les scripts `.captures/maj/1` à `6` sont calés sur `5fd602ee` :
-à recaler avant la prochaine mise en production. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
+à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
+(aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11) et les passations ; scripts à recaler sur
+le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
