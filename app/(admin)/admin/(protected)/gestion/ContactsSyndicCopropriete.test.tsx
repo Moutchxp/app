@@ -106,7 +106,8 @@ describe('les contacts du syndic de cette copropriété', () => {
     // (13h46, point 1) une grille : la ligne du nom, l'action (sa propre colonne, à droite, sur la hauteur du contact), puis les coordonnées
     const lignes = [...c.children].map((x) => [x.className, x.textContent]);
     expect(lignes).toEqual([['csc-l1', 'M. Jean _TEST MULTI · Comptable'], ['csc-droite', '−'],
-      ['csc-coord', 'Téléphone :06 99 99 00 01'], ['csc-coord', 'Téléphone :01 40 00 00 02'], ['csc-coord', 'E-mail :jean@cabinet.test'], ['csc-coord', 'E-mail :compta@cabinet.test']]);
+      // (16h49, point 1) chaque ligne : « Téléphone : » / « E-mail : », la valeur, puis SON libellé à droite
+      ['csc-coord', 'Téléphone :06 99 99 00 01Portable'], ['csc-coord', 'Téléphone :01 40 00 00 02Ligne directe'], ['csc-coord', 'E-mail :jean@cabinet.testEmail direct'], ['csc-coord', 'E-mail :compta@cabinet.testEmail service']]);
     // le « − » à droite, dès la ligne 1 (la colonne de l'action commence à la 1re ligne et couvre le contact)
     expect((c.querySelector('.csc-droite') as HTMLElement).style.gridRow).toBe('1 / span 5');
     expect(c.querySelector('.csc-droite [data-csc-detacher="7"]')).not.toBeNull();
@@ -127,6 +128,18 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-rattache="5"]').closest('ul')!.className).toBe('fcp-liste csc-grille');
   });
 
+  it('🔴 (Arno, 29/11/2026, 16h49, point 1) le libellé de chaque coordonnée (Standard, Ligne directe, Portable… ou personnalisé) aligné à DROITE sur sa ligne ; sans libellé : rien ; le « − » reste en haut à droite', async () => {
+    const C = { id: 9, civilite: 'Mme', prenom: 'Léa', nom: '_test', titre: 'Comptable', coordonnees: [
+      { sorte: 'telephone' as const, libelle: 'Standard', valeur: '0145635435' }, { sorte: 'telephone' as const, libelle: null, valeur: '0699990009' },
+      { sorte: 'email' as const, libelle: 'Mon perso', valeur: 'lea@cabinet.test' }] };
+    rendre([C]);
+    const lignes = [...$('[data-csc-contact="9"]').querySelectorAll('.csc-coord')].map((l) => [l.querySelector('.csc-libelle')!.textContent, l.querySelector('.csc-valeur')!.textContent,
+      l.querySelector('[data-csc-etiquette]')?.textContent ?? null]);
+    expect(lignes).toEqual([['Téléphone :', '01 45 63 54 35', 'Standard'], ['Téléphone :', '06 99 99 00 09', null], ['E-mail :', 'lea@cabinet.test', 'Mon perso']]);
+    expect($('[data-csc-contact="9"] .csc-droite').textContent).toBe('−');
+    const { CSS_CONTACT_EN_LIGNES } = await import('./ContactsSyndicCopropriete');
+    expect(CSS_CONTACT_EN_LIGNES.replace(/\s+/g, ' ')).toContain('.csc-etiquette{grid-column:3;justify-self:end;text-align:right;');
+  });
   it('🔴 (Arno, 29/11/2026, 16h16, point 3) une ligne d’espace vide entre le dernier contact et « + Créer/Rattacher un contact syndic »', () => {
     rendre([CLAIRE, PAUL]);
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
@@ -153,7 +166,7 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-contact="8"] [data-csc-mail]').textContent).toBe('zoe@cabinet.test');
     const { CSS_CONTACT_EN_LIGNES } = await import('./ContactsSyndicCopropriete');
     const css = CSS_CONTACT_EN_LIGNES.replace(/\s+/g, ' ');
-    expect(css).toContain('.csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr);column-gap:.35em;align-items:baseline}');
+    expect(css).toContain('.csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr) auto;column-gap:.35em;align-items:baseline}');
     expect(css).toContain('.csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}');
   });
 

@@ -34,7 +34,8 @@ export type Trouve = GestionnaireSyndic & { rattache: boolean };
 /** 🔴 (Arno, 29/11/2026, 11h24, point 2) ce qu'il faut pour afficher un contact en lignes : un contact du syndic OU un habitant / gardien de l'immeuble. */
 export interface ContactAffichable {
   id: number | null; civilite: string | null; prenom: string | null; nom: string | null; titre?: string | null;
-  coordonnees: ReadonlyArray<{ sorte: 'telephone' | 'email'; valeur: string }>;
+  /** 🔴 (Arno, 29/11/2026, 16h49, point 1) `libelle` : « Standard », « Ligne directe », « Portable »… ou personnalisé — à droite de sa ligne ; absent : rien */
+  coordonnees: ReadonlyArray<{ sorte: 'telephone' | 'email'; valeur: string; libelle?: string | null }>;
 }
 /** 🔴 (Arno, 29/11/2026, 11h50, point 0) le texte, la partie qui répond à la recherche surlignée (les règles de la recherche, rechercheContactSyndic). */
 export function Surligne({ texte, terme }: { texte: string; terme: string }) {
@@ -60,6 +61,9 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
      les e-mails (même bord gauche), colonne 3 l'action (« − », « Modifier ») sur toute la hauteur du contact. Dans une liste `csc-grille`, les colonnes sont
      PARTAGÉES par tous les contacts (subgrid) : la colonne du badge a la largeur du plus long, le bord est le même pour tous. */
   const lignes = 1 + tels.length + mails.length;
+  /* 🔴 (Arno, 29/11/2026, 16h49, point 1) le libellé de la coordonnée (Standard, Ligne directe, Portable… ou personnalisé), aligné à DROITE sur sa ligne ;
+     sans libellé, rien à droite */
+  const etiquette = (l: string | null | undefined) => ((l ?? '').trim() === '' ? null : <span className="csc-etiquette" data-csc-etiquette>{(l ?? '').trim()}</span>);
   return (
     <span className="csc-contact" data-csc-contact={g.id ?? ''}>
       {avant !== null && <span className="csc-badge">{avant}</span>}
@@ -72,12 +76,12 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
           libellés a une largeur fixe : les valeurs s'alignent d'une ligne à l'autre et d'un contact à l'autre */}
       {tels.map((k, i) => (
         <span key={`t${i}`} className="csc-coord"><span className="csc-libelle">{LIBELLE_TELEPHONE}</span>
-          <span className="csc-valeur" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span></span>))}
+          <span className="csc-valeur" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>{etiquette(k.libelle)}</span>))}
       {mails.map((k, i) => {
         const rouge = emailsEnRouge.includes(cleEmailDoublon(k.valeur));
         return (
           <span key={`m${i}`} className="csc-coord"><span className="csc-libelle">{LIBELLE_EMAIL}</span>
-            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}><Surligne texte={k.valeur} terme={surligne} /></span></span>);
+            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}><Surligne texte={k.valeur} terme={surligne} /></span>{etiquette(k.libelle)}</span>);
       })}
     </span>
   );
@@ -93,7 +97,9 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-texte{min-width:0;overflow-wrap:anywhere}
 .csc-coord{grid-column:2;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 /* (Arno, 29/11/2026, 13h46, point 3) le libelle discret dans une colonne de largeur FIXE (celle de « Telephone : »), la valeur ensuite : alignees partout */
-.csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr);column-gap:.35em;align-items:baseline}
+.csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr) auto;column-gap:.35em;align-items:baseline}
+/* (Arno, 29/11/2026, 16h49, point 1) le libelle de la coordonnee, a droite de sa ligne, discret */
+.csc-etiquette{grid-column:3;justify-self:end;text-align:right;color:var(--color-svv-muted);font-size:.85em;white-space:nowrap;padding-left:.6em}
 .csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}
 .csc-valeur{min-width:0;overflow-wrap:anywhere}
 ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
