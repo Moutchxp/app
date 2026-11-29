@@ -1,5 +1,6 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import { detacherContactsDeLAncienSyndic } from './contactsSyndicCoproRepo';
+import { ecrireCoordonneesContact, insererContactSyndic } from './contactSyndicEcriture';
 import { enregistrerAdressePersonne } from '../adresse/personneAdresseRepo'; // 🔴 lot 7d — le format unique de l'adresse du cabinet
 import { journaliserLienSyndic, journaliserRetraitContacts } from './journalSyndicCopro';
 import { coordonneesCabinetDisponibles, lireCoordonneesCabinet, sqlCoordonneesCabinet } from './coordonneesCabinetRepo';
@@ -654,33 +655,13 @@ async function enregistrerContacts(q: RequeteTx, syndicId: number, saisie: Syndi
                 tous_immeubles = $7, civilite = $8
           WHERE id = $1`, [contactId, nul(c.titre), nul(c.prenom), nul(c.nom), rang, auteur.libelle, c.tousImmeubles, c.civilite ?? null]);
     } else {
-      const { rows } = await q<{ id: string }>(
-        `INSERT INTO gestion_syndic_contact (syndic_id, titre, prenom, nom, rang, cree_par_libelle, tous_immeubles, civilite)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id::text`,
-        [syndicId, nul(c.titre), nul(c.prenom), nul(c.nom), rang, auteur.libelle, c.tousImmeubles, c.civilite ?? null]);
-      contactId = Number(rows[0]?.id);
+      // 🔴 (Arno, 29/11/2026, point 5) l'écriture d'un contact nouveau : la fonction unique, appelée aussi par la fiche copropriété
+      contactId = await insererContactSyndic(q, syndicId, c, rang, auteur);
     }
     // LOT SYNDIC-FIN-TOUS-LES-IMMEUBLES — toujours des affectations explicites (`tous_immeubles` est écrit à faux).
     await enregistrerAffectations(q, contactId, c.immeubles, auteur);
-    // Les coordonnées de ce contact : même règle (mise à jour / insertion / retrait).
-    const { rows: kx } = await q<{ id: string }>(
-      `SELECT id::text FROM gestion_syndic_coordonnee WHERE contact_id = $1 AND retire_le IS NULL`, [contactId]);
-    const kIds = new Set(kx.map((r) => Number(r.id)));
-    const kGardes = new Set<number>();
-    for (const [kr, k] of c.coordonnees.entries()) {
-      if (k.id != null && kIds.has(k.id)) {
-        kGardes.add(k.id);
-        await q(`UPDATE gestion_syndic_coordonnee SET sorte = $2, libelle = $3, valeur = $4, rang = $5 WHERE id = $1`,
-          [k.id, k.sorte, nul(k.libelle), k.valeur, kr]);
-      } else {
-        await q(`INSERT INTO gestion_syndic_coordonnee (contact_id, sorte, libelle, valeur, rang) VALUES ($1, $2, $3, $4, $5)`,
-          [contactId, k.sorte, nul(k.libelle), k.valeur, kr]);
-      }
-    }
-    const kRetires = [...kIds].filter((x) => !kGardes.has(x));
-    if (kRetires.length > 0) {
-      await q(`UPDATE gestion_syndic_coordonnee SET retire_le = now() WHERE id = ANY($1::bigint[])`, [kRetires]);
-    }
+    // Les coordonnées de ce contact : même règle (mise à jour / insertion / retrait) — la fonction unique (point 5, 29/11/2026).
+    await ecrireCoordonneesContact(q, contactId, c.coordonnees);
   }
   const retires = [...ids].filter((x) => !gardes.has(x));
   if (retires.length > 0) {

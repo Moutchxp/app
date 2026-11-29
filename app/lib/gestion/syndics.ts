@@ -361,6 +361,45 @@ export function contactNomme(c: { titre?: string; prenom?: string; nom?: string 
  * e-mail ; un téléphone s'enregistre en chiffres. Les immeubles sont dédoublonnés par leur CLÉ ; un immeuble reçu
  * en simple texte (ancienne forme) est accepté, sans code postal ni commune.
  */
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 10h53, point 5) LA LECTURE D'UN CONTACT DE SYNDIC SAISI — une seule, sortie de `validerSyndic` telle quelle : la fenêtre syndic
+ * et la fiche copropriété (« Créer un nouveau contact dans l'annuaire syndic ») lisent la saisie par elle. Coordonnées en liste, libellées, e-mail
+ * plausible, téléphone en chiffres ; civilité M. / Mme ; `null` : un contact ajouté puis laissé vide (ignoré). PUR.
+ */
+export function lireContactSaisi(cb: unknown): { ok: true; contact: ContactSaisi } | { ok: false; motif: string } | null {
+  if (typeof cb !== 'object' || cb === null) return null;
+  const c = cb as Record<string, unknown>;
+  const coordonnees: CoordonneeSaisie[] = [];
+  for (const kb of (Array.isArray(c.coordonnees) ? c.coordonnees.slice(0, 50) : [])) {
+    if (typeof kb !== 'object' || kb === null) continue;
+    const k = kb as Record<string, unknown>;
+    const sorte: SorteCoordonnee = k.sorte === 'email' ? 'email' : 'telephone';
+    const valeur = sorte === 'telephone' ? chiffresTelephone(texte(k.valeur)) : texte(k.valeur);
+    if (valeur === '' || valeur === '+') continue;
+    if (sorte === 'email' && !emailPlausible(valeur)) return { ok: false, motif: `E-mail illisible : « ${valeur} ».` };
+    coordonnees.push({ id: entierOuNull(k.id), sorte, libelle: texte(k.libelle), valeur });
+  }
+  const civilite = civiliteLue(c.civilite);
+  if (civilite === undefined) return { ok: false, motif: `Civilité inconnue : « ${texte(c.civilite)} » (M. ou Mme).` };
+  // LOT SYNDIC-CONTACT-PARTI — un départ ne vaut que pour un contact EXISTANT ; il n'emporte ni coordonnées ni
+  // affectations (le serveur ferme les siennes) et n'entre pas dans les contrôles de doublons.
+  const parti = c.parti === true && entierOuNull(c.id) !== null;
+  const contact: ContactSaisi = {
+    id: entierOuNull(c.id), titre: texte(c.titre), prenom: texte(c.prenom), nom: texte(c.nom),
+    coordonnees: parti ? [] : coordonnees, civilite,
+    ...(parti ? { parti: true } : {}), ...(c.reintegre === true && !parti ? { reintegre: true } : {}),
+    // LOT SYNDIC-FIN-TOUS-LES-IMMEUBLES — « tous » n'est plus un suivi automatique : demandé (ancienne forme), il se
+    // traduit plus bas en affectations EXPLICITES aux copropriétés ACTUELLES ; absent, aucune copropriété.
+    tousImmeubles: c.tousImmeubles === true,
+    immeubles: !parti && Array.isArray(c.immeubles)
+      ? [...new Set(c.immeubles.map((x) => cleImmeuble(typeof x === 'string' ? x : '')).filter((x) => x !== ''))].slice(0, 300)
+      : [],
+  };
+  if (!contactNomme(contact) && coordonnees.length === 0) return null; // un contact ajouté puis laissé vide : ignoré
+  if (!contactNomme(contact)) return { ok: false, motif: 'Chaque contact doit avoir au moins un nom ou un titre.' };
+  return { ok: true, contact };
+}
+
 export function validerSyndic(brut: unknown): { ok: true; syndic: SyndicSaisi } | { ok: false; motif: string } {
   if (typeof brut !== 'object' || brut === null) return { ok: false, motif: 'Saisie illisible.' };
   const b = brut as Record<string, unknown>;
@@ -390,37 +429,10 @@ export function validerSyndic(brut: unknown): { ok: true; syndic: SyndicSaisi } 
   const contactsBruts = Array.isArray(b.contacts) ? b.contacts.slice(0, 100) : [];
   const contacts: ContactSaisi[] = [];
   for (const cb of contactsBruts) {
-    if (typeof cb !== 'object' || cb === null) continue;
-    const c = cb as Record<string, unknown>;
-    const coordonnees: CoordonneeSaisie[] = [];
-    for (const kb of (Array.isArray(c.coordonnees) ? c.coordonnees.slice(0, 50) : [])) {
-      if (typeof kb !== 'object' || kb === null) continue;
-      const k = kb as Record<string, unknown>;
-      const sorte: SorteCoordonnee = k.sorte === 'email' ? 'email' : 'telephone';
-      const valeur = sorte === 'telephone' ? chiffresTelephone(texte(k.valeur)) : texte(k.valeur);
-      if (valeur === '' || valeur === '+') continue;
-      if (sorte === 'email' && !emailPlausible(valeur)) return { ok: false, motif: `E-mail illisible : « ${valeur} ».` };
-      coordonnees.push({ id: entierOuNull(k.id), sorte, libelle: texte(k.libelle), valeur });
-    }
-    const civilite = civiliteLue(c.civilite);
-    if (civilite === undefined) return { ok: false, motif: `Civilité inconnue : « ${texte(c.civilite)} » (M. ou Mme).` };
-    // LOT SYNDIC-CONTACT-PARTI — un départ ne vaut que pour un contact EXISTANT ; il n'emporte ni coordonnées ni
-    // affectations (le serveur ferme les siennes) et n'entre pas dans les contrôles de doublons.
-    const parti = c.parti === true && entierOuNull(c.id) !== null;
-    const contact: ContactSaisi = {
-      id: entierOuNull(c.id), titre: texte(c.titre), prenom: texte(c.prenom), nom: texte(c.nom),
-      coordonnees: parti ? [] : coordonnees, civilite,
-      ...(parti ? { parti: true } : {}), ...(c.reintegre === true && !parti ? { reintegre: true } : {}),
-      // LOT SYNDIC-FIN-TOUS-LES-IMMEUBLES — « tous » n'est plus un suivi automatique : demandé (ancienne forme), il se
-      // traduit plus bas en affectations EXPLICITES aux copropriétés ACTUELLES ; absent, aucune copropriété.
-      tousImmeubles: c.tousImmeubles === true,
-      immeubles: !parti && Array.isArray(c.immeubles)
-        ? [...new Set(c.immeubles.map((x) => cleImmeuble(typeof x === 'string' ? x : '')).filter((x) => x !== ''))].slice(0, 300)
-        : [],
-    };
-    if (!contactNomme(contact) && coordonnees.length === 0) continue; // un contact ajouté puis laissé vide : ignoré
-    if (!contactNomme(contact)) return { ok: false, motif: 'Chaque contact doit avoir au moins un nom ou un titre.' };
-    contacts.push(contact);
+    const lu = lireContactSaisi(cb);
+    if (lu === null) continue;
+    if (!lu.ok) return lu;
+    contacts.push(lu.contact);
   }
 
   const vus = new Set<string>();
@@ -797,6 +809,19 @@ export function versFormulaire(f: FicheSyndic, lotNote: number | null = null): S
 }
 
 /** Le formulaire → la saisie envoyée au serveur (qui la re-valide et ne garde que les chiffres). PUR. */
+/** 🔴 (Arno, 29/11/2026, point 5) un contact du formulaire → la saisie envoyée au serveur : la fenêtre syndic (`versSaisie`) et la fiche copropriété. PUR. */
+export function contactVersSaisie(c: ContactForm): ContactSaisi {
+  return {
+    id: c.id, titre: valeurDuChoix(c.titreChoix, c.titreLibre), prenom: c.prenom, nom: c.nom, civilite: c.civilite ?? null,
+    tousImmeubles: false, immeubles: [...c.immeubles],
+    coordonnees: c.coordonnees.map((k) => ({
+      id: k.id, sorte: k.sorte, libelle: valeurDuChoix(k.choix, k.libre),
+      valeur: k.sorte === 'telephone' ? chiffresTelephone(k.valeur) : k.valeur,
+    })),
+    ...(c.reintegre === true ? { reintegre: true } : {}),
+  };
+}
+
 export function versSaisie(f: SyndicForm): SyndicSaisi {
   return {
     nom: f.nom, adresse: f.adresse, codePostal: f.codePostal, ville: f.ville,
@@ -810,15 +835,7 @@ export function versSaisie(f: SyndicForm): SyndicSaisi {
     })() : { telephone: chiffresTelephone(f.telephones[0]), telephone2: chiffresTelephone(f.telephones[1]), email: f.email }),
     note: f.note,
     contacts: [
-      ...f.contacts.map((c) => ({
-        id: c.id, titre: valeurDuChoix(c.titreChoix, c.titreLibre), prenom: c.prenom, nom: c.nom, civilite: c.civilite ?? null,
-        tousImmeubles: false, immeubles: [...c.immeubles],
-        coordonnees: c.coordonnees.map((k) => ({
-          id: k.id, sorte: k.sorte, libelle: valeurDuChoix(k.choix, k.libre),
-          valeur: k.sorte === 'telephone' ? chiffresTelephone(k.valeur) : k.valeur,
-        })),
-        ...(c.reintegre === true ? { reintegre: true } : {}),
-      })),
+      ...f.contacts.map(contactVersSaisie),
       // LOT SYNDIC-CONTACT-PARTI — les départs voyagent avec la saisie, sans coordonnées ni affectations.
       ...(f.partis ?? []).map((c) => ({
         id: c.id, titre: valeurDuChoix(c.titreChoix, c.titreLibre), prenom: c.prenom, nom: c.nom, civilite: c.civilite ?? null,

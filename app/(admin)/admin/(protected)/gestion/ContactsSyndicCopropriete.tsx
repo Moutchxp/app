@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
+import { contactVersSaisie, contactVide, coordonneeVide, formaterTelephone, type ContactForm, type EditionContact } from '../../../../lib/gestion/syndics';
+import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte } from './FicheSyndic';
 
 /**
  * ══ 🔴🔴 LES CONTACTS DU SYNDIC DE CETTE COPROPRIÉTÉ (Arno, 20/11/2026) ════════════════════════════════════════════════════════════════════════════════
@@ -59,13 +61,21 @@ type Lu = { etat: 'ok'; syndic: { id: number; nom: string }; contacts: Trouve[];
 export function creerEnAlerte(q: string, lu: Lu | null): boolean {
   return q.trim() !== '' && lu !== null && lu.etat === 'ok' && lu.total === 0;
 }
-/** Le formulaire de création au clic : vide ; s'il était rouge, le texte recherché repris dans « Nom ». PUR. */
-export function nouveauAuClic(q: string, alerte: boolean): Nouveau {
-  return { civilite: '', prenom: '', nom: alerte ? q.trim() : '', titre: '', telephone: '', email: '' };
+/**
+ * Le formulaire de création au clic : vide ; s'il était rouge, le texte recherché repris dans « Nom ». 🔴 (point 5) C'est le contact NOUVEAU de la fenêtre
+ * syndic (`contactVide`), avec une ligne de téléphone et une ligne d'e-mail déjà ouvertes (« + téléphone » / « + e-mail » en ajoutent d'autres).
+ */
+export function nouveauAuClic(q: string, alerte: boolean): EditionContact {
+  // le texte cherché (rouge seulement) : dans « Nom » ; un e-mail ou un numéro tapé dans la recherche garde sa place d'avant (sa ligne)
+  const d = alerte ? nouveauDepuisRecherche(q) : nouveauDepuisRecherche('');
+  const c: ContactForm = { ...contactVide(), nom: d.nom,
+    coordonnees: [{ ...coordonneeVide('telephone'), valeur: formaterTelephone(d.telephone) }, { ...coordonneeVide('email'), valeur: d.email }] };
+  return { cle: c.cle, brouillon: c, nouveau: true, depart: { ...c, coordonnees: c.coordonnees.map((k) => ({ ...k })) } };
 }
 
-export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, onChange }: {
-  immeuble: string; syndicNom: string; gestionnaires: readonly GestionnaireSyndic[]; onChange: (g: GestionnaireSyndic[]) => void;
+export function ContactsSyndicCopropriete({ immeuble, adresse = immeuble, syndicNom, gestionnaires, onChange }: {
+  immeuble: string; /** l'adresse lisible de la copropriété (« Sera rattaché à : … ») */ adresse?: string;
+  syndicNom: string; gestionnaires: readonly GestionnaireSyndic[]; onChange: (g: GestionnaireSyndic[]) => void;
 }) {
   const [ouvert, setOuvert] = useState(false);
   const [q, setQ] = useState('');
@@ -76,7 +86,8 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
   const [envoi, setEnvoi] = useState(false);
   const [version, setVersion] = useState(0);
   // 🔴 (point 2) « Créer ce contact dans l'annuaire de [syndic] » : créé ET rattaché en un seul geste (tout ou rien)
-  const [nouveau, setNouveau] = useState<Nouveau | null>(null);
+  // 🔴🔴 (Arno, 29/11/2026, point 5) le brouillon du contact NOUVEAU, dans LE composant d'édition de la fenêtre syndic
+  const [nouveau, setNouveau] = useState<EditionContact | null>(null);
 
   // la recherche dans l'annuaire complet du syndic (200 ms après la frappe, la précédente annulée)
   useEffect(() => {
@@ -111,9 +122,10 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
     if (aDetacher === null || envoi) return;
     if (await poster({ action: 'detacher-contact-syndic', contactId: aDetacher.id })) setADetacher(null);
   };
-  const creer = async (): Promise<void> => {
-    if (nouveau === null || envoi) return;
-    if (await poster({ action: 'creer-contact-syndic', contact: { ...nouveau, civilite: nouveau.civilite === '' ? null : nouveau.civilite } })) { setNouveau(null); setQ(''); }
+  // 🔴 (point 5) la saisie de la fenêtre syndic (`contactVersSaisie`) : le serveur la lit et l'écrit par les fonctions de la fenêtre syndic, puis rattache
+  const creer = async (c: ContactForm): Promise<void> => {
+    if (envoi) return;
+    if (await poster({ action: 'creer-contact-syndic', contact: contactVersSaisie(c) })) { setNouveau(null); setQ(''); }
   };
   const alerte = creerEnAlerte(q, lu);
   const basculer = (id: number): void => setChoisis((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
@@ -169,21 +181,19 @@ export function ContactsSyndicCopropriete({ immeuble, syndicNom, gestionnaires, 
                     onClick={() => { setMotif(null); setNouveau(nouveauAuClic(q, alerte)); }} disabled={envoi} data-csc-creer {...(alerte ? { 'data-csc-creer-alerte': '' } : {})}>
                     Créer un nouveau contact dans l’annuaire syndic</button>
                 ) : (
-                  <form className="csc-nouveau" onSubmit={(e) => { e.preventDefault(); void creer(); }} data-csc-nouveau>
+                  /* 🔴🔴 (Arno, 29/11/2026, point 5) LE composant d'édition de contact de la fenêtre syndic, version épurée (ni « Copier » ni « Écrire ») :
+                     Titre (postes + « Personnalisé… »), Civilité M. / Mme, Prénom, Nom, téléphones et e-mails en listes libellées (« + téléphone » /
+                     « + e-mail »), téléphone mis en forme par paires pendant la frappe. CE QU'IL Y AVAIT : six champs à plat, un téléphone, un e-mail. */
+                  <div className="csc-nouveau fsy-epuree" data-csc-nouveau>
+                    <style>{CSS_FICHE_SYNDIC}</style>
                     <p className="fcp-sous-titre fcp-sans-marge">Nouveau contact de {lu.syndic.nom} — créé dans son annuaire et rattaché à cette copropriété</p>
-                    <label className="fcp-champ"><span>Civilité</span>
-                      <select value={nouveau.civilite} onChange={(e) => setNouveau({ ...nouveau, civilite: e.target.value as Nouveau['civilite'] })} data-csc-n-civilite>
-                        <option value="">—</option><option value="M.">M.</option><option value="Mme">Mme</option></select></label>
-                    <label className="fcp-champ"><span>Prénom</span><input value={nouveau.prenom} onChange={(e) => setNouveau({ ...nouveau, prenom: e.target.value })} data-csc-n-prenom /></label>
-                    <label className="fcp-champ"><span>Nom</span><input value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} data-csc-n-nom /></label>
-                    <label className="fcp-champ"><span>Fonction</span><input value={nouveau.titre} onChange={(e) => setNouveau({ ...nouveau, titre: e.target.value })} placeholder="gestionnaire, comptable…" data-csc-n-titre /></label>
-                    <label className="fcp-champ"><span>Téléphone</span><input value={nouveau.telephone} onChange={(e) => setNouveau({ ...nouveau, telephone: e.target.value })} inputMode="tel" data-csc-n-telephone /></label>
-                    <label className="fcp-champ"><span>E-mail</span><input value={nouveau.email} onChange={(e) => setNouveau({ ...nouveau, email: e.target.value })} type="email" data-csc-n-email /></label>
-                    <div className="csc-boutons">
-                      <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini" onClick={() => setNouveau(null)} disabled={envoi} data-csc-n-annuler>Annuler</button>
-                      <button type="submit" className="svv-btn svv-btn-primary gst-btn fcp-mini" disabled={envoi} data-csc-n-creer>{envoi ? 'Création…' : 'Créer et rattacher'}</button>
-                    </div>
-                  </form>
+                    <EpureeContexte.Provider value>
+                      <ContactEnModification e={nouveau} origine={nouveau.depart ?? null} adresses={[]} rattacheA={adresse}
+                        onChange={(b) => setNouveau({ ...nouveau, brouillon: b })} onAnnuler={() => setNouveau(null)}
+                        onValider={(p) => { void creer(p ? { ...nouveau.brouillon, ...p } : nouveau.brouillon); }} />
+                    </EpureeContexte.Provider>
+                    {envoi && <p className="loc-muet fcp-sans-marge" role="status">Création…</p>}
+                  </div>
                 )}
               </>)}
         </div>)}
@@ -216,6 +226,5 @@ const CSS_CSC = `
 .csc-creer--alerte,.csc-creer--alerte:hover{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-blanc);
   animation:ccl-rebond 260ms ease-out, pvv-pulsation 1.1s ease-in-out 260ms infinite}
 @media (prefers-reduced-motion: reduce){.csc-creer--alerte{animation:none}}
-.csc-nouveau select{min-height:44px;padding:0 10px;border:1px solid var(--color-svv-line-strong);border-radius:10px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit}
 .csc-nouveau{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-surface)}
 `;

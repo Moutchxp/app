@@ -789,7 +789,8 @@ function LienTel({ tel }: { tel: string }) {
  */
 /** 🔴🔴 (Arno, 28/11/2026, 15h03) la fenêtre « épurée » (ouverte depuis la fiche syndic de la Location) : ni « Copier », ni case, ni « Écrire depuis
  *  gestion@ » sur ses lignes — ces actions restent sur la fiche Location elle-même. Faux partout ailleurs. */
-const EpureeContexte = createContext(false);
+/** 🔴 (Arno, 29/11/2026, point 5) exporté : la fiche copropriété monte le formulaire de contact de cette fenêtre, épuré, sans le copier. */
+export const EpureeContexte = createContext(false);
 
 function ActionEcrire({ email, onEcrire }: { email: string; onEcrire?: (email: string) => void }) {
   if (useContext(EpureeContexte)) return null;
@@ -2140,7 +2141,8 @@ function ContactOuvert({ c, onEcrire, onFermer, onModifier, onSupprimer, confirm
 }
 
 /** ③ EN MODIFICATION — des champs ; « Modifier » devient « Valider » dès qu'un champ change. */
-function ContactEnModification({ e, origine, onChange, onAnnuler, onValider, onSupprimer, confirmation, onEcrire, adresses,
+/** 🔴 (Arno, 29/11/2026, 10h53, point 5) exporté : LE composant d’édition de contact, réutilisé tel quel par la fiche copropriété (« Créer un nouveau contact dans l’annuaire syndic »). */
+export function ContactEnModification({ e, origine, onChange, onAnnuler, onValider, onSupprimer, confirmation, onEcrire, adresses,
   rattacheA, verifier, onVoir, immeuble }: {
   /** LOT COPRO-CONTACTS-IMMEUBLE — un contact de l'IMMEUBLE (l'adresse de la copropriété) : catégorie en pilules,
    *  note, « Sera rattaché à : … » ; ni titre, ni « Immeubles suivis ». */

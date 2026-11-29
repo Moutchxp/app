@@ -2,7 +2,8 @@ import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from './gestes';
 import type { GestionnaireSyndic } from './copropriete';
 import { journaliserContactsSyndic } from './journalSyndicCopro';
-import { chiffresTelephone, cleEmail, cleImmeuble, cleNom, cleTelephone, civiliteLue, contactNomme, emailPlausible, telephoneComplet } from './syndics';
+import { cleEmail, cleImmeuble, cleNom, cleTelephone, contactNomme, emailPlausible, lireContactSaisi, telephoneComplet, type ContactSaisi } from './syndics';
+import { ecrireCoordonneesContact, insererContactSyndic } from './contactSyndicEcriture';
 import { normaliserTexte } from './annuaire';
 
 /**
@@ -130,34 +131,48 @@ export async function detacherContactSyndic(immeuble: string, contactId: unknown
 // la fiche du syndic comme n'importe quel autre contact. Garde anti-doublon : le nom, le téléphone ou l'e-mail d'un contact déjà dans l'annuaire de
 // ce syndic (on le rattache plutôt) ; un e-mail déjà porté par le contact d'un autre syndic (une adresse n'appartient qu'à un contact, 327).
 
-export interface NouveauContactSyndic { civilite: 'M.' | 'Mme' | null; prenom: string; nom: string; titre: string; telephone: string; email: string }
+// 🔴🔴 (Arno, 29/11/2026, 10h53, point 5) « Validation : crée le contact dans l'annuaire du syndic (même fonction serveur que la fenêtre syndic,
+// journalisée) ET le rattache à cette copropriété. Une seule base syndic. » La saisie est celle de la fenêtre syndic (titre, civilité, prénom, nom,
+// téléphones et e-mails en listes libellées), lue par `lireContactSaisi` ; le contact est écrit par `insererContactSyndic` + `ecrireCoordonneesContact`
+// (les fonctions de la fenêtre syndic). CE QU'IL Y AVAIT : un téléphone et un e-mail au plus, sans libellé, écrits ici par une requête à part.
+// L'ancienne forme (`telephone`, `email` à plat) est toujours lue : elle devient une liste.
+
+/** Le contact à créer : la saisie de la fenêtre syndic. */
+export type NouveauContactSyndic = ContactSaisi;
 
 const texte = (v: unknown, max = 200): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 /** La saisie reçue → le contact, ou le motif du refus. PUR. */
 export function lireNouveauContact(brut: unknown): { ok: true; c: NouveauContactSyndic } | { ok: false; motif: string } {
   const b = (brut ?? {}) as Record<string, unknown>;
-  const civilite = civiliteLue(b.civilite);
-  if (civilite === undefined) return { ok: false, motif: 'Civilité inconnue (M. ou Mme).' };
-  const c: NouveauContactSyndic = { civilite: civilite ?? null, prenom: texte(b.prenom), nom: texte(b.nom), titre: texte(b.titre), telephone: texte(b.telephone, 40), email: texte(b.email) };
-  if (!contactNomme(c)) return { ok: false, motif: 'Le contact doit avoir au moins un nom ou une fonction.' };
-  if (c.email !== '' && !emailPlausible(c.email)) return { ok: false, motif: `E-mail illisible : « ${c.email} ».` };
-  if (c.telephone !== '' && !telephoneComplet(c.telephone)) return { ok: false, motif: `Téléphone incomplet : « ${c.telephone} ».` };
-  return { ok: true, c };
+  const aPlat = !Array.isArray(b.coordonnees);
+  // l'ancienne forme : un téléphone (complet) et un e-mail à plat
+  const tel = aPlat ? texte(b.telephone, 40) : '';
+  const mail = aPlat ? texte(b.email) : '';
+  if (mail !== '' && !emailPlausible(mail)) return { ok: false, motif: `E-mail illisible : « ${mail} ».` };
+  if (tel !== '' && !telephoneComplet(tel)) return { ok: false, motif: `Téléphone incomplet : « ${tel} ».` };
+  const saisie = aPlat
+    ? { ...b, coordonnees: [...(tel !== '' ? [{ sorte: 'telephone', libelle: '', valeur: tel }] : []), ...(mail !== '' ? [{ sorte: 'email', libelle: '', valeur: mail }] : [])] }
+    : b;
+  if (!contactNomme({ titre: texte(b.titre), prenom: texte(b.prenom), nom: texte(b.nom) })) return { ok: false, motif: 'Le contact doit avoir au moins un nom ou une fonction.' };
+  const lu = lireContactSaisi({ ...saisie, id: null, parti: false, reintegre: false, tousImmeubles: false, immeubles: [] });
+  if (lu === null) return { ok: false, motif: 'Le contact doit avoir au moins un nom ou une fonction.' };
+  if (!lu.ok) return lu;
+  return { ok: true, c: lu.contact };
 }
 
 export interface ContactExistant { prenom: string | null; nom: string | null; titre: string | null; telephones: string[]; emails: string[] }
 
-/** Le doublon dans l'annuaire du syndic (nom, téléphone ou e-mail), en clair ; `null` : aucun. PUR. */
-export function doublonDansLAnnuaire(c: NouveauContactSyndic, existants: readonly ContactExistant[], syndic: string): string | null {
+/** Le doublon dans l'annuaire du syndic (nom, l'un des téléphones ou l'un des e-mails), en clair ; `null` : aucun. PUR. */
+export function doublonDansLAnnuaire(c: Pick<NouveauContactSyndic, 'prenom' | 'nom' | 'coordonnees'>, existants: readonly ContactExistant[], syndic: string): string | null {
   const n = cleNom(c.prenom, c.nom);
-  const tel = c.telephone === '' ? '' : cleTelephone(c.telephone);
-  const mail = c.email === '' ? '' : cleEmail(c.email);
+  const tels = c.coordonnees.filter((k) => k.sorte === 'telephone').map((k) => cleTelephone(k.valeur));
+  const mails = c.coordonnees.filter((k) => k.sorte === 'email').map((k) => cleEmail(k.valeur));
   for (const x of existants) {
     const qui = [x.prenom, (x.nom ?? '').toLocaleUpperCase('fr-FR')].filter(Boolean).join(' ') || x.titre || 'un contact';
     const pourquoi = n !== '' && cleNom(x.prenom, x.nom) === n ? 'le même nom'
-      : tel !== '' && x.telephones.some((t) => cleTelephone(t) === tel) ? 'le même téléphone'
-      : mail !== '' && x.emails.some((e) => cleEmail(e) === mail) ? 'le même e-mail' : null;
+      : x.telephones.some((t) => tels.includes(cleTelephone(t))) ? 'le même téléphone'
+      : x.emails.some((e) => mails.includes(cleEmail(e))) ? 'le même e-mail' : null;
     if (pourquoi !== null) return `${qui} est déjà dans l’annuaire de ${syndic} (${pourquoi}) : rattachez-le depuis la recherche. Rien n’a été créé.`;
   }
   return null;
@@ -180,20 +195,17 @@ export async function creerEtRattacherContactSyndic(immeuble: string, brut: unkn
          FROM gestion_syndic_contact ct WHERE ct.syndic_id = $1 AND ct.retire_le IS NULL AND ct.parti_le IS NULL`, [cs.syndicId]);
     const doublon = doublonDansLAnnuaire(c, existants, cs.syndicNom);
     if (doublon !== null) return { etat: 'refus' as const, motif: doublon };
-    if (c.email !== '') {
+    for (const k of c.coordonnees.filter((x) => x.sorte === 'email')) {
       const { rows: ailleurs } = await q<{ syndic: string }>(
         `SELECT s.nom AS syndic FROM gestion_syndic_coordonnee k JOIN gestion_syndic_contact ct ON ct.id = k.contact_id JOIN gestion_syndic s ON s.id = ct.syndic_id
-          WHERE k.sorte = 'email' AND k.retire_le IS NULL AND ct.retire_le IS NULL AND ct.parti_le IS NULL AND lower(replace(k.valeur, ' ', '')) = $1 LIMIT 1`, [cleEmail(c.email)]);
-      if (ailleurs[0] !== undefined) return { etat: 'refus' as const, motif: `L’e-mail ${c.email} appartient déjà à un contact du syndic ${ailleurs[0].syndic}. Rien n’a été créé.` };
+          WHERE k.sorte = 'email' AND k.retire_le IS NULL AND ct.retire_le IS NULL AND ct.parti_le IS NULL AND lower(replace(k.valeur, ' ', '')) = $1 LIMIT 1`, [cleEmail(k.valeur)]);
+      if (ailleurs[0] !== undefined) return { etat: 'refus' as const, motif: `L’e-mail ${k.valeur} appartient déjà à un contact du syndic ${ailleurs[0].syndic}. Rien n’a été créé.` };
     }
-    const { rows: [r] } = await q<{ id: string }>(
-      `INSERT INTO gestion_syndic_contact (syndic_id, civilite, prenom, nom, titre, rang, cree_par_libelle, tous_immeubles)
-       VALUES ($1, $2, $3, $4, $5, (SELECT coalesce(max(rang), -1) + 1 FROM gestion_syndic_contact WHERE syndic_id = $1), $6, false) RETURNING id::text`,
-      [cs.syndicId, c.civilite, c.prenom || null, c.nom || null, c.titre || null, auteur.libelle]);
-    const id = Number(r.id);
-    let rang = 0;
-    if (c.telephone !== '') { await q(`INSERT INTO gestion_syndic_coordonnee (contact_id, sorte, valeur, rang) VALUES ($1, 'telephone', $2, $3)`, [id, chiffresTelephone(c.telephone), rang]); rang += 1; }
-    if (c.email !== '') await q(`INSERT INTO gestion_syndic_coordonnee (contact_id, sorte, valeur, rang) VALUES ($1, 'email', $2, $3)`, [id, c.email, rang]);
+    // le rang : à la suite de l'annuaire du syndic
+    const { rows: [r] } = await q<{ rang: number }>('SELECT coalesce(max(rang), -1) + 1 AS rang FROM gestion_syndic_contact WHERE syndic_id = $1', [cs.syndicId]);
+    // 🔴 (point 5) LES FONCTIONS DE LA FENÊTRE SYNDIC : le contact, puis ses coordonnées libellées
+    const id = await insererContactSyndic(q, cs.syndicId, c, Number(r?.rang ?? 0), auteur);
+    await ecrireCoordonneesContact(q, id, c.coordonnees);
     await q(`INSERT INTO gestion_syndic_contact_copropriete (contact_id, copropriete_id, affecte_par, affecte_par_libelle) VALUES ($1, $2, $3, $4)`,
       [id, cs.coproId, auteur.id, auteur.libelle]);
     await journaliserContactsSyndic(q, { coproId: cs.coproId, syndicId: cs.syndicId, nature: 'cree', contactIds: [id], ecran: ECRAN }, auteur);

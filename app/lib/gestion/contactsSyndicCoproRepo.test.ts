@@ -118,9 +118,10 @@ describe('créer un contact depuis la fiche copropriété', () => {
     const r = await creerEtRattacherContactSyndic('12 rue _test', NOUVEAU, AUTEUR);
     expect(r.etat).toBe('ok');
     const sql = ecrits.map((e) => e.sql);
-    expect(sql[0]).toContain('INSERT INTO gestion_syndic_contact (syndic_id, civilite, prenom, nom, titre, rang, cree_par_libelle, tous_immeubles)');
-    expect(ecrits[0].params.slice(0, 5)).toEqual([9, 'Mme', 'Zoé', '_Test Nouvelle', 'Gestionnaire']);
-    expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_coordonnee')).map((e) => e.params[1])).toEqual(['0699991009', 'zoe@fictif.test']);
+    // 🔴 (Arno, 29/11/2026, point 5) la fonction de la fenêtre syndic : (syndic_id, titre, prénom, nom, rang, auteur, tous_immeubles, civilité)
+    expect(sql[0]).toContain('INSERT INTO gestion_syndic_contact (');
+    expect(ecrits[0].params).toEqual([9, 'Gestionnaire', 'Zoé', '_Test Nouvelle', 0, '_TEST', false, 'Mme']);
+    expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_coordonnee')).map((e) => e.params.slice(1))).toEqual([['telephone', null, '0699991009', 0], ['email', null, 'zoe@fictif.test', 1]]);
     expect(sql.some((x) => x.startsWith('INSERT INTO gestion_syndic_contact_copropriete'))).toBe(true);
     expect(journal.mock.calls[0][1]).toMatchObject({ nature: 'cree', coproId: 30, syndicId: 9 });
     expect(transactions).toBe(1);
@@ -135,6 +136,47 @@ describe('créer un contact depuis la fiche copropriété', () => {
     const r = await creerEtRattacherContactSyndic('12 rue _test', NOUVEAU, AUTEUR);
     expect(r).toMatchObject({ etat: 'refus' });
     expect(ecrits).toEqual([]);
+  });
+
+  // 🔴🔴 (Arno, 29/11/2026, 10h53, point 5) la saisie de la fenêtre syndic : titre (prédéfini ou personnalisé), civilité, téléphones ET e-mails en listes libellées
+  const COMPLET = { civilite: 'M.', prenom: 'Jean', nom: '_Test Liste', titre: 'Responsable syndic _test', coordonnees: [
+    { sorte: 'telephone', libelle: 'Portable', valeur: '06 99 99 10 11' }, { sorte: 'telephone', libelle: 'Ligne directe', valeur: '01 40 00 10 12' },
+    { sorte: 'telephone', libelle: '', valeur: '' }, { sorte: 'email', libelle: 'Email direct', valeur: 'jean@fictif.test' },
+    { sorte: 'email', libelle: 'Email service', valeur: 'service@fictif.test' }] };
+  it('🔴 (point 5) la saisie de la fenêtre syndic : téléphones et e-mails en listes libellées (les lignes vides ignorées), titre libre', () => {
+    const lu = lireNouveauContact(COMPLET);
+    expect(lu.ok).toBe(true);
+    const c = (lu as { ok: true; c: { titre: string; coordonnees: unknown[] } }).c;
+    expect(c.titre).toBe('Responsable syndic _test');
+    expect(c.coordonnees).toEqual([
+      { id: null, sorte: 'telephone', libelle: 'Portable', valeur: '0699991011' }, { id: null, sorte: 'telephone', libelle: 'Ligne directe', valeur: '0140001012' },
+      { id: null, sorte: 'email', libelle: 'Email direct', valeur: 'jean@fictif.test' }, { id: null, sorte: 'email', libelle: 'Email service', valeur: 'service@fictif.test' }]);
+    expect(lireNouveauContact({ ...COMPLET, coordonnees: [{ sorte: 'email', libelle: '', valeur: 'jean@' }] }).ok).toBe(false);
+    // jamais ni rattaché « tous immeubles », ni réintégré, ni parti depuis la fiche copropriété
+    expect(lireNouveauContact({ ...COMPLET, tousImmeubles: true, reintegre: true, id: 5 })).toMatchObject({ ok: true, c: { id: null, tousImmeubles: false, immeubles: [] } });
+  });
+  it('🔴 (point 5) CRÉÉ avec ses DEUX téléphones et DEUX e-mails libellés, rattaché, journalisé — un doublon sur le 2e e-mail refuse', async () => {
+    const r = await creerEtRattacherContactSyndic('12 rue _test', COMPLET, AUTEUR);
+    expect(r.etat).toBe('ok');
+    expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_coordonnee')).map((e) => e.params.slice(1))).toEqual([
+      ['telephone', 'Portable', '0699991011', 0], ['telephone', 'Ligne directe', '0140001012', 1], ['email', 'Email direct', 'jean@fictif.test', 2], ['email', 'Email service', 'service@fictif.test', 3]]);
+    expect(ecrits.filter((e) => e.sql.startsWith('INSERT INTO gestion_syndic_contact_copropriete')).map((e) => e.params.slice(0, 2))).toEqual([[90, 30]]);
+    expect(journal.mock.calls[0][1]).toMatchObject({ nature: 'cree', contactIds: [90] });
+    ecrits = [];
+    annuaire = [{ prenom: 'Autre', nom: 'PERSONNE', titre: null, telephones: [], emails: ['SERVICE@fictif.test'] }];
+    expect(await creerEtRattacherContactSyndic('12 rue _test', COMPLET, AUTEUR)).toMatchObject({ etat: 'refus', motif: expect.stringContaining('(le même e-mail)') });
+    expect(ecrits).toEqual([]);
+  });
+  it('🔴 (point 5) UNE SEULE FONCTION D’ÉCRITURE : la fenêtre syndic et la fiche copropriété appellent insererContactSyndic + ecrireCoordonneesContact', async () => {
+    const { readFileSync } = await import('node:fs');
+    const lire = (f: string) => readFileSync(`${process.cwd()}/app/lib/gestion/${f}`, 'utf8');
+    for (const f of ['syndicRepo.ts', 'contactsSyndicCoproRepo.ts']) {
+      expect(lire(f), f).toContain('insererContactSyndic(q, ');
+      expect(lire(f), f).toContain('ecrireCoordonneesContact(q, ');
+      expect(lire(f).replace(/\s+/g, ' '), f).not.toContain('INSERT INTO gestion_syndic_contact (syndic_id');
+      expect(lire(f).replace(/\s+/g, ' '), f).not.toContain('INSERT INTO gestion_syndic_coordonnee (contact_id');
+    }
+    expect(lire('syndics.ts')).toContain('const lu = lireContactSaisi(cb);');
   });
 
   it('un e-mail déjà porté par le contact d’un AUTRE syndic : refusé, rien n’est créé', async () => {

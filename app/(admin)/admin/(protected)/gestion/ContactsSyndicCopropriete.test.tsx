@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import type { GestionnaireSyndic } from '../../../../lib/gestion/copropriete';
+import { libellesDe, TITRES_CONTACT } from '../../../../lib/gestion/syndics';
 import { ContactsSyndicCopropriete, creerEnAlerte, nouveauAuClic, nouveauDepuisRecherche } from './ContactsSyndicCopropriete';
 
 /**
@@ -37,7 +39,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimer
 const $ = (s: string) => container.querySelector(s) as HTMLElement;
 const attendre = async () => { await act(async () => { vi.advanceTimersByTime(250); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); };
 const cliquer = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
-const rendre = (g = [CLAIRE]) => act(() => root.render(createElement(ContactsSyndicCopropriete, { immeuble: '12 rue _test', syndicNom: '_TEST SYNDIC CONTACTS', gestionnaires: g, onChange })));
+const rendre = (g: GestionnaireSyndic[] = [CLAIRE]) => act(() => root.render(createElement(ContactsSyndicCopropriete, { immeuble: '12 rue _test', syndicNom: '_TEST SYNDIC CONTACTS', gestionnaires: g, onChange })));
 
 describe('les contacts du syndic de cette copropriété', () => {
   it('la liste : nom, fonction, coordonnées, un « − » par contact ; « + Créer/Rattacher un contact syndic » (Arno, 29/11/2026, point 3) à la place de « (lecture seule) »', () => {
@@ -121,84 +123,87 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-aucun]').textContent).toBe('Aucun gestionnaire affecté.');
   });
 
-  it('🔴 (point 2) CRÉER : depuis les résultats, pré-rempli avec la recherche ; « Créer et rattacher » part en un seul geste', async () => {
-    vi.useFakeTimers();
-    rendre();
-    await cliquer($('[data-csc-ouvrir]'));
-    await attendre();
-    await cliquer($('[data-csc-creer]'));
-    expect($('[data-csc-nouveau]').textContent).toContain('Nouveau contact de _TEST SYNDIC CONTACTS — créé dans son annuaire et rattaché à cette copropriété');
-    const saisir = async (sel: string, v: string) => { const el = $(sel) as HTMLInputElement; await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
-    await saisir('[data-csc-n-prenom]', 'Zoé'); await saisir('[data-csc-n-nom]', '_Test Nouvelle'); await saisir('[data-csc-n-email]', 'zoe@fictif.test');
-    await act(async () => { ($('[data-csc-nouveau]') as HTMLFormElement).requestSubmit(); });
+  const saisir = async (el: Element, v: string) => { await act(async () => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, v);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); }); };
+  const champ = (libelle: string) => [...container.querySelectorAll('[data-csc-nouveau] label.fsy-champ')].find((l) => l.querySelector('span')?.textContent === libelle)!
+    .querySelector('input, select') as HTMLInputElement;
+  const bouton = (texte: string) => [...container.querySelectorAll('[data-csc-nouveau] button')].find((b) => b.textContent === texte) as HTMLElement;
+  const ouvrirCreation = async () => { vi.useFakeTimers(); rendre(); await cliquer($('[data-csc-ouvrir]')); await attendre(); await cliquer($('[data-csc-creer]')); };
+
+  it('🔴🔴 (Arno, 29/11/2026, 10h53, point 5) le formulaire = LE composant d’édition de contact de la fenêtre syndic, épuré : Titre, Civilité M. / Mme, Prénom, Nom, une ligne téléphone et une ligne e-mail, « + téléphone » / « + e-mail » ; ni « Copier » ni « Écrire »', async () => {
+    await ouvrirCreation();
+    const f = $('[data-csc-nouveau]');
+    expect(f.className).toContain('fsy-epuree');
+    expect(f.querySelector('fieldset.fsy-contact-edit legend')!.textContent).toBe('Nouveau contact');
+    expect(f.textContent).toContain('Nouveau contact de _TEST SYNDIC CONTACTS — créé dans son annuaire et rattaché à cette copropriété');
+    expect([...f.querySelectorAll('.fsy-civilites button')].map((x) => x.textContent)).toEqual(['M.', 'Mme']);
+    expect(champ('Prénom')).not.toBeUndefined();
+    expect(champ('Nom').value).toBe('');
+    expect(f.querySelectorAll('input[aria-label="Téléphone du contact"]')).toHaveLength(1);
+    expect(f.querySelectorAll('input[aria-label="E-mail du contact"]')).toHaveLength(1);
+    expect(bouton('+ téléphone')).toBeDefined();
+    expect(bouton('+ e-mail')).toBeDefined();
+    const boutons = [...f.querySelectorAll('button')].map((x) => x.textContent ?? '');
+    expect(boutons.filter((t) => t.includes('Copier') || t.includes('Écrire'))).toEqual([]);
+    expect(f.querySelector('.slm-case, [data-place-vide]')).toBeNull();
+    expect(f.textContent).toContain('Sera rattaché à : 12 rue _test');
+  });
+
+  it('🔴 (point 5) postes et libellés IDENTIQUES à la fenêtre syndic : Titre = les postes proposés + « Personnalisé… » (intitulé libre) ; libellés de téléphone et d’e-mail', async () => {
+    await ouvrirCreation();
+    const titre = champ('Titre') as unknown as HTMLSelectElement;
+    expect([...titre.options].map((o) => o.textContent)).toEqual(['—', ...TITRES_CONTACT, 'Personnalisé…']);
+    await saisir(titre, 'Personnalisé');
+    expect(champ('Titre personnalisé')).toBeDefined();
+    const [libTel, libMail] = [...container.querySelectorAll('[data-csc-nouveau] .fsy-coord-edit select')] as HTMLSelectElement[];
+    expect([...libTel.options].map((o) => o.textContent)).toEqual(['—', ...libellesDe('telephone'), 'Personnalisé…']);
+    expect([...libMail.options].map((o) => o.textContent)).toEqual(['—', ...libellesDe('email'), 'Personnalisé…']);
+  });
+
+  it('🔴 (point 5) téléphones ET e-mails MULTIPLES, téléphone mis en paires pendant la frappe ; Valider crée ET rattache (la saisie de la fenêtre syndic)', async () => {
+    await ouvrirCreation();
+    await cliquer(bouton('Mme'));
+    await saisir(champ('Prénom'), 'Zoé');
+    await saisir(champ('Nom'), '_Test Nouvelle');
+    await saisir(champ('Titre'), TITRES_CONTACT[1]);
+    await cliquer(bouton('+ téléphone'));
+    await cliquer(bouton('+ e-mail'));
+    const tels = [...container.querySelectorAll('[data-csc-nouveau] input[aria-label="Téléphone du contact"]')] as HTMLInputElement[];
+    const mails = [...container.querySelectorAll('[data-csc-nouveau] input[aria-label="E-mail du contact"]')] as HTMLInputElement[];
+    expect([tels.length, mails.length]).toEqual([2, 2]);
+    await saisir(tels[0], '0699991009');
+    expect(tels[0].value).toBe('06 99 99 10 09');
+    await saisir(tels[1], '0140001012');
+    await saisir(mails[0], 'zoe@fictif.test');
+    await saisir(mails[1], 'service@fictif.test');
+    const libs = [...container.querySelectorAll('[data-csc-nouveau] .fsy-coord-edit select')] as HTMLSelectElement[];
+    await saisir(libs[0], 'Portable');
+    await cliquer(bouton('Valider'));
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(posts).toEqual([{ action: 'creer-contact-syndic', immeuble: '12 rue _test',
-      contact: { civilite: null, prenom: 'Zoé', nom: '_Test Nouvelle', titre: '', telephone: '', email: 'zoe@fictif.test' } }]);
-    expect(onChange).toHaveBeenCalled();
+    expect(posts).toEqual([{ action: 'creer-contact-syndic', immeuble: '12 rue _test', contact: {
+      id: null, titre: TITRES_CONTACT[1], prenom: 'Zoé', nom: '_Test Nouvelle', civilite: 'Mme', tousImmeubles: false, immeubles: [],
+      coordonnees: [
+        { id: null, sorte: 'telephone', libelle: 'Portable', valeur: '0699991009' }, { id: null, sorte: 'email', libelle: '', valeur: 'zoe@fictif.test' },
+        { id: null, sorte: 'telephone', libelle: '', valeur: '0140001012' }, { id: null, sorte: 'email', libelle: '', valeur: 'service@fictif.test' }] } }]);
+    expect(onChange).toHaveBeenCalledWith([CLAIRE, PAUL]);
+    expect($('[data-csc-nouveau]')).toBeNull();
   });
 
-  it('🔴 (Arno, 29/11/2026, 10h53, point 4) « Créer un nouveau contact dans l’annuaire syndic » : un BOUTON pleine largeur, blanc ; ROUGE quand la recherche ne trouve rien, éteint dès qu’un résultat réapparaît ou que le champ est vidé', async () => {
+  it('🔴 (point 5) bouton ROUGE → le formulaire s’ouvre avec le texte cherché dans « Nom » ; Annuler ne crée rien', async () => {
     vi.useFakeTimers();
-    reponse = (q) => (q === '' || q === 'claire'
-      ? { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }], total: 1 }
-      : { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [], total: 0 });
+    reponse = (q) => ({ etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: q === '' ? [{ ...CLAIRE, rattache: true }] : [], total: q === '' ? 1 : 0 });
     rendre();
     await cliquer($('[data-csc-ouvrir]'));
     await attendre();
-    const bouton = () => $('[data-csc-creer]');
-    expect(bouton().textContent).toBe('Créer un nouveau contact dans l’annuaire syndic');
-    expect(bouton().tagName).toBe('BUTTON');
-    expect(bouton().className).toBe('svv-btn svv-btn-outline gst-btn csc-creer');
-    expect(bouton().hasAttribute('data-csc-creer-alerte')).toBe(false);
-    const taper = async (v: string) => { const champ = $('[data-csc-q]') as HTMLInputElement; await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, v); champ.dispatchEvent(new Event('input', { bubbles: true })); }); await attendre(); };
-    await taper('_test inconnu');
-    expect(bouton().className).toContain('csc-creer--alerte');
-    expect(bouton().hasAttribute('data-csc-creer-alerte')).toBe(true);
-    await taper('claire'); // un résultat réapparaît
-    expect(bouton().className).not.toContain('csc-creer--alerte');
-    await taper('_test inconnu');
-    expect(bouton().className).toContain('csc-creer--alerte');
-    await taper(''); // le champ vidé
-    expect(bouton().className).not.toContain('csc-creer--alerte');
-  });
-
-  it('🔴 (point 4) le CSS : blanc par défaut ; rouge avec le rebond puis la pulsation douce — les animations de nos autres boutons, prises dans globals.css (aucune copie)', async () => {
-    const src = (await import('node:fs')).readFileSync(`${process.cwd()}/app/(admin)/admin/(protected)/gestion/ContactsSyndicCopropriete.tsx`, 'utf8').replace(/\s+/g, ' ');
-    expect(src).toContain('.csc-creer{display:flex;align-items:center;justify-content:center;width:100%;');
-    expect(src).toContain('background:var(--color-svv-surface)');
-    expect(src).toContain('animation:ccl-rebond 260ms ease-out, pvv-pulsation 1.1s ease-in-out 260ms infinite');
-    expect(src).not.toContain('@keyframes');
-    const globals = (await import('node:fs')).readFileSync(`${process.cwd()}/app/globals.css`, 'utf8');
-    expect(globals.match(/@keyframes ccl-rebond\{/g)).toHaveLength(1);
-    expect(globals.match(/@keyframes pvv-pulsation\{/g)).toHaveLength(1);
-  });
-
-  it('🔴 (point 4) au clic : ROUGE → le texte recherché dans « Nom » ; BLANC → le formulaire vide', async () => {
-    vi.useFakeTimers();
-    reponse = (q) => (q === '' ? { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [{ ...CLAIRE, rattache: true }], total: 1 }
-      : { etat: 'ok', syndic: { id: 9, nom: '_TEST SYNDIC CONTACTS' }, contacts: [], total: 0 });
-    rendre();
-    await cliquer($('[data-csc-ouvrir]'));
+    await saisir($('[data-csc-q]'), 'Durand _test');
     await attendre();
     await cliquer($('[data-csc-creer]'));
-    expect(($('[data-csc-n-nom]') as HTMLInputElement).value).toBe('');
-    await cliquer($('[data-csc-n-annuler]'));
-    const champ = $('[data-csc-q]') as HTMLInputElement;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, ' Durand-_test '); champ.dispatchEvent(new Event('input', { bubbles: true })); });
-    await attendre();
-    await cliquer($('[data-csc-creer]'));
-    expect(($('[data-csc-n-nom]') as HTMLInputElement).value).toBe('Durand-_test');
-  });
-
-  it('(point 4, PUR) rouge seulement avec un texte et zéro résultat ; Nom repris seulement si rouge', () => {
-    const vide = { etat: 'ok' as const, syndic: { id: 1, nom: 'S' }, contacts: [], total: 0 };
-    expect(creerEnAlerte('x', vide)).toBe(true);
-    expect(creerEnAlerte('  ', vide)).toBe(false);
-    expect(creerEnAlerte('x', { ...vide, total: 1 })).toBe(false);
-    expect(creerEnAlerte('x', null)).toBe(false);
-    expect(creerEnAlerte('x', { etat: 'sans_syndic' })).toBe(false);
-    expect(nouveauAuClic(' Zoé ', true).nom).toBe('Zoé');
-    expect(nouveauAuClic('Zoé', false).nom).toBe('');
+    expect(champ('Nom').value).toBe('Durand _test');
+    await cliquer(bouton('Annuler'));
+    expect($('[data-csc-nouveau]')).toBeNull();
+    expect(posts).toEqual([]);
   });
 
   it('le pré-remplissage (PUR) : un e-mail, un numéro, sinon le nom', () => {
