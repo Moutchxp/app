@@ -464,6 +464,9 @@ ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wr
 /* (Arno, 29/11/2026, 15h31, point 4) le fond rose et sa bordure : la classe partagee .trame-syndic (globals.css) */
 .loc-syndic-choisi{display:flex;flex-direction:column;gap:10px;border-radius:18px;padding:16px 18px}
 .loc-syndic-nom strong{color:var(--color-svv-syndic-texte)}
+/* (Arno, 29/11/2026, 16h49, point 3) le nom du syndic, un lien (ouvre sa fiche en fenetre) */
+.loc-syndic-lien{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;text-align:left;min-height:44px}
+.loc-syndic-lien strong{text-decoration:underline;text-underline-offset:3px}
 .loc-syndic-nom{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0;font-size:1.08rem}
 .loc-syndic-nom .svv-btn{width:auto}
 /* (Arno, 29/11/2026, 15h31, point 4) « Retirer le syndic » sur la ligne du nom, a droite ; ecran etroit : dessous, pleine largeur */

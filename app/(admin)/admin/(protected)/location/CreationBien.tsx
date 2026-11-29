@@ -223,7 +223,9 @@ function etatDepuisLecture(l: LectureFiche) {
   };
 }
 
-export function CreationBien({ proprietairesInitiaux, continuite, modification }: { proprietairesInitiaux: number[]; continuite?: Continuite; modification?: ModificationBien }) {
+export function CreationBien({ proprietairesInitiaux, continuite, modification, peutModifierSyndic = false }: { proprietairesInitiaux: number[]; continuite?: Continuite; modification?: ModificationBien;
+  /** 🔴 (Arno, 29/11/2026, 16h49, point 3) la fiche du syndic ouverte en fenêtre propose « Modifier » (droit Gestion ; « Modifier le bien » l'exige déjà) */
+  peutModifierSyndic?: boolean }) {
   const [init] = useState(() => (modification === undefined ? null : etatDepuisLecture(modification.lecture)));
   const [proprietaires, setProprietaires] = useState<PersonneProprietaire[]>([]);
   /** Les contacts EXISTANTS de la Gestion cochés dans « Qui rattacher à ce bien ? ». */
@@ -1121,7 +1123,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification }
             <small className="loc-aide loc-aide--long" id="loc-id-fiscal-aide">Sur l’avis de taxe foncière</small>
             {idFiscalInhabituel(b.idFiscal) && <small className="loc-aide loc-aide--long loc-aide--avert" role="status" data-id-fiscal-avert>{AVERTISSEMENT_ID_FISCAL}</small>}
           </label>}
-          <BlocSyndic adresse={{ libelle: b.adresse, codePostal: b.codePostal, commune: b.commune }} choisi={syndic} onChoisi={setSyndic} />
+          <BlocSyndic adresse={{ libelle: b.adresse, codePostal: b.codePostal, commune: b.commune }} choisi={syndic} onChoisi={setSyndic}
+            peutModifierSyndic={peutModifierSyndic || modification !== undefined} />
         </div>
         {/* 🔴 (Arno, 17/11/2026) le module PV d'AG de la copropriété (le même que la fiche Copropriété) ; bien « hors copropriété » : pas de bloc */}
         {copropriete !== false && !ficheAnnexe && (

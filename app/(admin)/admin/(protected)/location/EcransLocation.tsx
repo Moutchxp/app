@@ -212,7 +212,9 @@ export function EcranOutils({ administrateur }: { administrateur: boolean }) {
 /** 🔴🔴 Arno (28/11/2026, 14h00, points 2 à 4) — « Modifier » ouvre LA fenêtre de la fiche syndic de la Gestion (aucune copie, une seule base, les mêmes
  *  écritures et contrôles) ; `peutModifier` : le droit de la Gestion (administrateur toujours), contrôlé aussi par le serveur. */
 export const MENTION_MODIFIER_SYNDIC = 'Modification réservée aux comptes qui ont le droit « Gestion ».';
-export function FicheSyndicLocationVue({ id, peutModifier = false }: { id: number; peutModifier?: boolean }) {
+export function FicheSyndicLocationVue({ id, peutModifier = false, enFenetre = false }: { id: number; peutModifier?: boolean;
+  /** 🔴 (Arno, 29/11/2026, 16h49, point 3) ouverte EN FENÊTRE (le nom du syndic cliqué dans un bloc syndic) : pas de lien « ← Location » (il ferait quitter la page) */
+  enFenetre?: boolean }) {
   const { etat, rafraichir } = useLecture<FicheSyndicLocation>(`syndic=${id}`);
   /* 🔴🔴 Arno (28/11/2026, 13h18, point 3) — « quand je referme cette fenêtre j'arrive sur un autre écran : il faut revenir sur l'écran du syndic d'où l'on
      vient » : la fiche copropriété s'ouvre EN FENÊTRE, ici même (la même que partout) ; « Fermer », « × » ou « Valider » rendent la fiche syndic au même
@@ -262,7 +264,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false }: { id: numbe
         </li>); })}
     </ul>);
   if (etat.etat !== 'ok') {
-    return <div className="loc-page"><style>{CSS_LOCATION_ECRANS}</style><EnTeteLocation titre="Syndic" /><EtatLecture etat={etat} /></div>;
+    return <div className="loc-page"><style>{CSS_LOCATION_ECRANS}</style><EnTeteLocation titre="Syndic" retour={!enFenetre} /><EtatLecture etat={etat} /></div>;
   }
   const s = etat.data;
   // 🔴 (Arno, 28/11/2026, 524) toute la liste du cabinet (sinon, les colonnes d'avant)
@@ -274,7 +276,7 @@ export function FicheSyndicLocationVue({ id, peutModifier = false }: { id: numbe
     <FournisseurSelectionMails selection={selection}>
     <div className="loc-page">
       <style>{CSS_LOCATION_ECRANS + CSS_BOUTON_COPIER + CSS_SELECTION_MAILS + CSS_COORDONNEES_SYNDIC}</style>
-      <EnTeteLocation titre={s.nom} sous={<span className="loc-pastille">Syndic</span>} />
+      <EnTeteLocation titre={s.nom} sous={<span className="loc-pastille">Syndic</span>} retour={!enFenetre} />
       {ecrire.fenetres}
       {coproOuverte !== null && <FicheCopropriete immeuble={coproOuverte} onFerme={() => { setCoproOuverte(null); rafraichir(); }} />}
       {modification !== null && typeof document !== 'undefined' && createPortal(

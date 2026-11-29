@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { API, liste } from './commun';
 import { FicheSyndic } from '../gestion/FicheSyndic';
+import { FenetreFicheSyndic } from './FenetreFicheSyndic';
 import { CSS_FICHE_COPROPRIETE } from '../gestion/FicheCopropriete';
 import { ContactsSyndicCopropriete, type AccesContactsSyndic } from '../gestion/ContactsSyndicCopropriete';
 import { gesteDiffere, gestionnairesChoisis, rechercheDifferee } from '../../../../lib/location/contactsSyndicDiffere';
@@ -39,11 +40,15 @@ export interface SyndicChoisi {
 }
 
 
-export function BlocSyndic({ adresse, choisi, onChoisi }: {
+export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = false }: {
   adresse: { libelle: string; codePostal: string; commune: string };
   choisi: SyndicChoisi | null;
   onChoisi: (s: SyndicChoisi | null) => void;
+  /** 🔴 (Arno, 29/11/2026, 16h49, point 3) la fiche du syndic, ouverte en fenêtre, propose « Modifier » */
+  peutModifierSyndic?: boolean;
 }) {
+  /** 🔴 (16h49, point 3) le nom du syndic cliqué : sa fiche en fenêtre, au centre, la saisie du bien intacte dessous */
+  const [ficheOuverte, setFicheOuverte] = useState(false);
   const [suggestions, setSuggestions] = useState<SyndicSuggere[]>([]);
   const [modale, setModale] = useState<null | 'recherche'>(null);
   const [fiche, setFiche] = useState<DonneesSyndic | null>(null);
@@ -131,7 +136,8 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
           désormais par la modale seule (encadré « Un syndic est déjà connu pour cette adresse » et ses 3 boutons). */}
       {choisi !== null && (
         <div className="loc-syndic-choisi trame-syndic" data-syndic-choisi>
-          <p className="loc-syndic-nom"><strong>{choisi.nom}</strong>{choisi.ville ? <span className="loc-muet"> — {choisi.ville}</span> : null}
+          <p className="loc-syndic-nom">{/* 🔴 (Arno, 29/11/2026, 16h49, point 3) le nom est un lien : la fiche du syndic en fenêtre, au centre ; la fermer rend le formulaire intact */}
+            <button type="button" className="loc-syndic-lien" onClick={() => setFicheOuverte(true)} data-syndic-nom-lien title="Ouvrir la fiche du syndic"><strong>{choisi.nom}</strong></button>{choisi.ville ? <span className="loc-muet"> — {choisi.ville}</span> : null}
             {/* 🔴🔴 (Arno, 17/11/2026 : « Le second bouton « Changer de syndic » du bloc du syndic choisi (celui qui vide le choix) est RENOMMÉ « Retirer le
                 syndic », avec une fenêtre de confirmation (« Retirer le syndic de ce bien ? Le syndic reste dans l'annuaire. »). Le bouton du haut garde
                 « Changer de syndic » (ouvre la recherche). ») */}
@@ -159,6 +165,7 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
         </div>
       )}
 
+      {ficheOuverte && choisi !== null && <FenetreFicheSyndic id={choisi.id} peutModifier={peutModifierSyndic} onFerme={() => setFicheOuverte(false)} />}
       {retrait && choisi !== null && typeof document !== 'undefined' && createPortal(
         <div className="loc-retrait-syndic-voile" onMouseDown={(e) => { if (e.target === e.currentTarget) setRetrait(false); }}>
           <div className="loc-retrait-syndic" role="alertdialog" aria-modal="true" aria-labelledby="loc-retrait-syndic-titre" data-fenetre-retirer-syndic

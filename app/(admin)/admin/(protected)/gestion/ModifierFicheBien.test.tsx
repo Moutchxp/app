@@ -354,7 +354,7 @@ describe('🔴 le MÊME écran dans la Gestion et dans la Location', () => {
     expect(src('app/(admin)/admin/(protected)/gestion/ModifierFicheBien.tsx')).toContain('<CreationBien ');
     const nouveau = src('app/(admin)/admin/(protected)/location/nouveau-bien/page.tsx');
     expect(nouveau).toContain('<section className="gst-page">');
-    expect(nouveau).toContain('<CreationBien proprietairesInitiaux={ids} />');
+    expect(nouveau).toContain('<CreationBien proprietairesInitiaux={ids} '); // (16h49, point 3) + le droit de modifier le syndic ouvert en fenêtre
   });
 });
 

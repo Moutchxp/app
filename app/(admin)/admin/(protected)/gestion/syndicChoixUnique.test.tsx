@@ -310,6 +310,30 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     expect(dernier?.contactsIds).toEqual([77]);
     expect(ecritures).toEqual([]);
   });
+  it('🔴 (16h49, point 3) le nom du syndic est un lien : sa fiche en FENÊTRE au centre (sans « ← Location »), × ou Échap la ferment ; la saisie du bien reste intacte, rien n’est écrit', async () => {
+    await ouvrir(null);
+    // une saisie en cours dans le bloc (un contact gardé), qui doit survivre à l'ouverture et à la fermeture de la fiche
+    await clic($('[data-csc-ouvrir]')); await attendre();
+    await clic($('[data-csc-resultat="77"] input')); await clic($('[data-csc-rattacher]'));
+    expect(dernier?.contactsIds).toEqual([77]);
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+    const lien = $('[data-syndic-nom-lien]');
+    expect(lien.tagName).toBe('BUTTON');
+    expect(lien.textContent).toBe('_TEST SYNDIC Élysée');
+    await clic(lien); await calmer();
+    const fen = document.querySelector('[data-fenetre-fiche-syndic] [role="dialog"]') as HTMLElement;
+    expect(fen).not.toBeNull();
+    expect(fen.textContent).not.toContain('← Location');
+    await clic(fen.querySelector('[data-ffs-fermer]') as Element);
+    expect(document.querySelector('[data-fenetre-fiche-syndic]')).toBeNull();
+    expect(window.scrollTo).toHaveBeenCalled(); // le défilement d'origine est rendu
+    expect(dernier?.contactsIds).toEqual([77]); // rien n'est perdu
+    expect($('[data-csc-rattache="77"]')).not.toBeNull();
+    await clic($('[data-syndic-nom-lien]')); await calmer();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); }); await calmer();
+    expect(document.querySelector('[data-fenetre-fiche-syndic]')).toBeNull();
+    expect(ecritures).toEqual([]);
+  });
   it('la copropriété a DÉJÀ ce syndic : ses contacts affectés, tels quels, et les gestes de la fiche copropriété (immédiats, sa route)', async () => {
     await ouvrir({ cle: '7 rue _test syndic', declaree: true, nom: 'Résidence _TEST', syndic: { id: 41 }, gestionnaires: [
       { id: 77, civilite: 'Mme', prenom: 'Claire', nom: '_TEST', titre: 'Gestionnaire', coordonnees: [{ sorte: 'email', libelle: null, valeur: 'claire@test-syndic.invalid' }] }] });
