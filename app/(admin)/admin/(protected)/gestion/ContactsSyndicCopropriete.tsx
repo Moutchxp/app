@@ -42,6 +42,9 @@ export function Surligne({ texte, terme }: { texte: string; terme: string }) {
   return <>{morceauxSurlignes(texte, terme).map((m, i) => (m.trouve ? <mark key={i} className="csc-trouve" data-csc-trouve>{m.texte}</mark> : <span key={i}>{m.texte}</span>))}</>;
 }
 
+/** 🔴 (Arno, 29/11/2026, 13h46, point 3) les libellés des lignes de coordonnées */
+export const LIBELLE_TELEPHONE = 'Téléphone :';
+export const LIBELLE_EMAIL = 'E-mail :';
 export function ContactEnLignes({ g, avant = null, droite = null, apres = null, surligne = '', emailsEnRouge = [] }: {
   g: ContactAffichable;
   /** (point 2 de 11h24) le badge de statut d'un habitant (Gardien, Copropriétaire…), au début de la ligne 1 */ avant?: React.ReactNode;
@@ -65,10 +68,16 @@ export function ContactEnLignes({ g, avant = null, droite = null, apres = null, 
           {g.titre ? <span className="loc-muet"> · <Surligne texte={g.titre} terme={surligne} /></span> : null}{apres}</span>
       </span>
       {droite !== null && <span className="csc-droite" style={{ gridRow: `1 / span ${lignes}` }}>{droite}</span>}
-      {tels.map((k, i) => <span key={`t${i}`} className="csc-coord" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>)}
+      {/* 🔴 (Arno, 29/11/2026, 13h46, point 3) « Téléphone : » / « E-mail : » devant chaque ligne (libellé discret, valeur normale) ; la colonne des
+          libellés a une largeur fixe : les valeurs s'alignent d'une ligne à l'autre et d'un contact à l'autre */}
+      {tels.map((k, i) => (
+        <span key={`t${i}`} className="csc-coord"><span className="csc-libelle">{LIBELLE_TELEPHONE}</span>
+          <span className="csc-valeur" data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span></span>))}
       {mails.map((k, i) => {
         const rouge = emailsEnRouge.includes(cleEmailDoublon(k.valeur));
-        return <span key={`m${i}`} className={`csc-coord${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}><Surligne texte={k.valeur} terme={surligne} /></span>;
+        return (
+          <span key={`m${i}`} className="csc-coord"><span className="csc-libelle">{LIBELLE_EMAIL}</span>
+            <span className={`csc-valeur${rouge ? ' csc-coord--alerte' : ''}`} data-csc-mail {...(rouge ? { 'data-csc-mail-doublon': '' } : {})}><Surligne texte={k.valeur} terme={surligne} /></span></span>);
       })}
     </span>
   );
@@ -83,6 +92,10 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-droite{grid-column:3;align-self:start;margin-left:8px;display:flex;align-items:flex-start}
 .csc-texte{min-width:0;overflow-wrap:anywhere}
 .csc-coord{grid-column:2;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+/* (Arno, 29/11/2026, 13h46, point 3) le libelle discret dans une colonne de largeur FIXE (celle de « Telephone : »), la valeur ensuite : alignees partout */
+.csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr);column-gap:.35em;align-items:baseline}
+.csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}
+.csc-valeur{min-width:0;overflow-wrap:anywhere}
 ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
 ul.csc-grille > li{grid-column:1 / -1;display:grid;grid-template-columns:subgrid}
 /* (Arno, 29/11/2026, 13h46, point 2) interligne RESSERRE dans un contact (nom, telephones, e-mails) ; un espace plus GRAND entre deux contacts */
@@ -96,8 +109,11 @@ ul.csc-grille > li > .csc-contact{grid-column:1 / -1;grid-template-columns:subgr
   ul.csc-grille,.csc-contact{grid-template-columns:minmax(0,1fr) auto}
   .csc-badge{grid-column:1;grid-row:1;margin:0 0 2px;justify-self:start}
   .csc-badge ~ .csc-l1{grid-row:2}
-  .csc-l1,.csc-coord{grid-column:1}
+  .csc-l1{grid-column:1}
   .csc-droite{grid-column:2}
+  /* (13h46, point 3) l action ne couvre que le haut du contact (badge et nom) : dessous, les coordonnees prennent toute la largeur (pas de coupure) */
+  .csc-contact > .csc-droite{grid-row:1 / span 2 !important}
+  .csc-coord{grid-column:1 / -1}
 }
 .csc-coord--alerte{color:var(--color-svv-red);font-weight:700}
 .csc-trouve{background:color-mix(in srgb, var(--color-svv-red) 22%, transparent);color:inherit;border-radius:3px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}

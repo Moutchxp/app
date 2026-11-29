@@ -110,7 +110,7 @@ describe('la fiche', () => {
     const gardien = $('[data-fcp-contact="gardien"] [data-csc-contact]');
     // (13h46, point 1) une grille : badge | nom puis coordonnées (même bord) | « Modifier » à droite
     expect([...gardien.children].map((x) => [x.className, x.textContent])).toEqual([['csc-badge', 'Gardien'], ['csc-l1', 'M. Paul LOGE'], ['csc-droite', 'Modifier'],
-      ['csc-coord', '06 11 22 33 44'], ['csc-coord', '01 40 00 00 01'], ['csc-coord', 'loge@exemple.test']]);
+      ['csc-coord', 'Téléphone :06 11 22 33 44'], ['csc-coord', 'Téléphone :01 40 00 00 01'], ['csc-coord', 'E-mail :loge@exemple.test']]);
     expect(gardien.querySelector('.csc-badge [data-fcp-statut]')).not.toBeNull();
     expect(gardien.querySelector('.csc-droite [data-fcp-modifier-contact]')).not.toBeNull();
     // la liste partage ses colonnes avec ses contacts : un seul bord pour tout le bloc

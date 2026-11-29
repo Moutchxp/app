@@ -2014,7 +2014,7 @@ describe('LOT SYNDIC-CONTACTS-ANTI-DOUBLON — à la saisie', () => {
     const f = document.querySelector('[data-doublon-email]') as HTMLElement;
     expect(f.querySelector('#dbe-titre')!.textContent).toBe('Cette adresse e-mail est déjà utilisée par un contact de _TEST Cabinet Sept / Paris');
     const c = f.querySelector('[data-csc-contact]') as HTMLElement;
-    expect([...c.children].map((x) => x.textContent)).toEqual(['Élodie ÉTÉ · Service comptabilité', '06 11 22 33 44', 'elodie@test.invalid']);
+    expect([...c.children].map((x) => x.textContent)).toEqual(['Élodie ÉTÉ · Service comptabilité', 'Téléphone :06 11 22 33 44', 'E-mail :elodie@test.invalid']);
     expect(c.querySelector('[data-csc-mail-doublon]')!.textContent).toBe('elodie@test.invalid');
     expect(f.querySelector('[data-doublon-copros]')!.textContent).toMatch(/^Rattaché à : /);
     expect([...f.querySelectorAll('.dbe-boutons button')].map((b) => b.textContent)).toEqual(['Utiliser ce contact existant', 'Créer quand même ce nouveau contact', 'Annuler']);

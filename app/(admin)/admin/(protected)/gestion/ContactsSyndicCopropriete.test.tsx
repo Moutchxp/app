@@ -106,7 +106,7 @@ describe('les contacts du syndic de cette copropriété', () => {
     // (13h46, point 1) une grille : la ligne du nom, l'action (sa propre colonne, à droite, sur la hauteur du contact), puis les coordonnées
     const lignes = [...c.children].map((x) => [x.className, x.textContent]);
     expect(lignes).toEqual([['csc-l1', 'M. Jean _TEST MULTI · Comptable'], ['csc-droite', '−'],
-      ['csc-coord', '06 99 99 00 01'], ['csc-coord', '01 40 00 00 02'], ['csc-coord', 'jean@cabinet.test'], ['csc-coord', 'compta@cabinet.test']]);
+      ['csc-coord', 'Téléphone :06 99 99 00 01'], ['csc-coord', 'Téléphone :01 40 00 00 02'], ['csc-coord', 'E-mail :jean@cabinet.test'], ['csc-coord', 'E-mail :compta@cabinet.test']]);
     // le « − » à droite, dès la ligne 1 (la colonne de l'action commence à la 1re ligne et couvre le contact)
     expect((c.querySelector('.csc-droite') as HTMLElement).style.gridRow).toBe('1 / span 5');
     expect(c.querySelector('.csc-droite [data-csc-detacher="7"]')).not.toBeNull();
@@ -135,15 +135,30 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect(css).toContain('ul.csc-grille > li{padding:0;margin:0}');
   });
 
+  it('🔴 (Arno, 29/11/2026, 13h46, point 3) « Téléphone : » / « E-mail : » devant chaque ligne (libellé discret, valeur normale), les valeurs dans une colonne de largeur fixe', async () => {
+    const MULTI = { id: 8, civilite: null, prenom: 'Zoé', nom: '_test', titre: null, coordonnees: [{ sorte: 'telephone' as const, libelle: null, valeur: '0699990008' },
+      { sorte: 'email' as const, libelle: null, valeur: 'zoe@cabinet.test' }] };
+    rendre([MULTI]);
+    const lignes = [...$('[data-csc-contact="8"]').querySelectorAll('.csc-coord')].map((x) => [x.querySelector('.csc-libelle')!.textContent, x.querySelector('.csc-valeur')!.textContent]);
+    expect(lignes).toEqual([['Téléphone :', '06 99 99 00 08'], ['E-mail :', 'zoe@cabinet.test']]);
+    // la valeur garde ses repères (les autres écrans et la recherche la lisent seule)
+    expect($('[data-csc-contact="8"] [data-csc-tel]').textContent).toBe('06 99 99 00 08');
+    expect($('[data-csc-contact="8"] [data-csc-mail]').textContent).toBe('zoe@cabinet.test');
+    const { CSS_CONTACT_EN_LIGNES } = await import('./ContactsSyndicCopropriete');
+    const css = CSS_CONTACT_EN_LIGNES.replace(/\s+/g, ' ');
+    expect(css).toContain('.csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr);column-gap:.35em;align-items:baseline}');
+    expect(css).toContain('.csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}');
+  });
+
   it('🔴 (point 2) la MÊME présentation dans la liste de recherche de l’annuaire (lignes, « déjà rattaché » sur la ligne 1)', async () => {
     vi.useFakeTimers();
     rendre();
     await cliquer($('[data-csc-ouvrir]'));
     await attendre();
     const r5 = $('[data-csc-resultat="5"] [data-csc-contact="5"]');
-    expect([...r5.children].map((x) => x.textContent)).toEqual(['Mme Claire TEST · Gestionnaire · déjà rattaché', 'claire@cabinet.test']);
+    expect([...r5.children].map((x) => x.textContent)).toEqual(['Mme Claire TEST · Gestionnaire · déjà rattaché', 'E-mail :claire@cabinet.test']);
     const r6 = $('[data-csc-resultat="6"] [data-csc-contact="6"]');
-    expect([...r6.children].map((x) => x.textContent)).toEqual(['Paul ESSAI · Comptable', '06 99 99 00 01']);
+    expect([...r6.children].map((x) => x.textContent)).toEqual(['Paul ESSAI · Comptable', 'Téléphone :06 99 99 00 01']);
   });
 
   it('🔴 (Arno, 29/11/2026, 11h50, point 0) chaque résultat SURLIGNE ce qui répond à la recherche (nom, prénom, fonction, téléphone ou e-mail) ; la liste des rattachés, non', async () => {
@@ -305,7 +320,7 @@ describe('les contacts du syndic de cette copropriété', () => {
     const f = $('[data-doublon-email]');
     expect(f.querySelector('#dbe-titre')!.textContent).toBe('Cette adresse e-mail est déjà utilisée par un contact de _TEST SYNDIC CONTACTS');
     expect([...f.querySelector('[data-csc-contact]')!.children].map((x) => x.textContent)).toEqual([
-      'Mme Claire _TEST GESTIONNAIRE · Gestionnaire', '06 99 99 10 01', '01 40 00 10 01', 'claire@fictif.test', 'compta@fictif.test']);
+      'Mme Claire _TEST GESTIONNAIRE · Gestionnaire', 'Téléphone :06 99 99 10 01', 'Téléphone :01 40 00 10 01', 'E-mail :claire@fictif.test', 'E-mail :compta@fictif.test']);
     expect([...f.querySelectorAll('[data-csc-mail-doublon]')].map((x) => x.textContent)).toEqual(['claire@fictif.test']);
     expect(f.querySelector('[data-doublon-copros]')!.textContent).toBe('Rattaché à : 12 rue _TEST · 14 rue _TEST');
     expect([...f.querySelectorAll('.dbe-boutons button')].map((b) => [b.textContent, b.className.includes('dbe-bouton')])).toEqual([
