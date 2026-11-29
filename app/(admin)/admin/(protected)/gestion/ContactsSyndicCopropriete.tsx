@@ -85,6 +85,10 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-coord{grid-column:2;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
 ul.csc-grille > li{grid-column:1 / -1;display:grid;grid-template-columns:subgrid}
+/* (Arno, 29/11/2026, 13h46, point 2) interligne RESSERRE dans un contact (nom, telephones, e-mails) ; un espace plus GRAND entre deux contacts */
+.csc-contact{line-height:1.3;row-gap:0}
+ul.csc-grille{row-gap:14px}
+ul.csc-grille > li{padding:0;margin:0}
 ul.csc-grille > li > .csc-contact{grid-column:1 / -1;grid-template-columns:subgrid}
 /* ecran etroit : la place ne permet pas le badge a gauche (le texte se couperait en plein mot) — le badge passe AU-DESSUS, le nom puis les coordonnees
    partent tous du meme bord gauche, sur toute la largeur ; l action reste a droite */

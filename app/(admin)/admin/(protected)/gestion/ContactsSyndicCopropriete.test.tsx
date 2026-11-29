@@ -127,6 +127,14 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-rattache="5"]').closest('ul')!.className).toBe('fcp-liste csc-grille');
   });
 
+  it('🔴 (Arno, 29/11/2026, 13h46, point 2) interligne RESSERRÉ dans un contact, espace plus GRAND entre deux contacts', async () => {
+    const { CSS_CONTACT_EN_LIGNES } = await import('./ContactsSyndicCopropriete');
+    const css = CSS_CONTACT_EN_LIGNES.replace(/\s+/g, ' ');
+    expect(css).toContain('.csc-contact{line-height:1.3;row-gap:0}');
+    expect(css).toContain('ul.csc-grille{row-gap:14px}');
+    expect(css).toContain('ul.csc-grille > li{padding:0;margin:0}');
+  });
+
   it('🔴 (point 2) la MÊME présentation dans la liste de recherche de l’annuaire (lignes, « déjà rattaché » sur la ligne 1)', async () => {
     vi.useFakeTimers();
     rendre();
