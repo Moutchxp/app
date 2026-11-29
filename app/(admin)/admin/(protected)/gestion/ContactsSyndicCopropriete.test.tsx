@@ -56,7 +56,7 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect($('[data-csc-ouvrir]').textContent).toBe('+ Créer/Rattacher un contact syndic');
   });
 
-  it('RECHERCHE dans l’annuaire complet du syndic : la frappe part au serveur ; un contact déjà rattaché est coché et grisé', async () => {
+  it('RECHERCHE dans l’annuaire complet du syndic : la frappe part au serveur ; un contact déjà rattaché n’a plus de case (16h49), il reste dit « déjà rattaché »', async () => {
     vi.useFakeTimers();
     rendre();
     await cliquer($('[data-csc-ouvrir]'));
@@ -66,7 +66,11 @@ describe('les contacts du syndic de cette copropriété', () => {
     await attendre();
     expect(gets.at(-1)).toContain('contactsSyndic=12%20rue%20_test&q=compta');
     expect($('[data-csc-total]').textContent).toBe('2 contacts dans l’annuaire de _TEST SYNDIC CONTACTS.');
-    expect(($('[data-csc-resultat="5"] input') as HTMLInputElement).disabled).toBe(true);
+    // 🔴 (Arno, 29/11/2026, 16h49, point 2) CE QU'IL Y AVAIT : la case cochée et grisée. Elle est retirée (« Annuaire / contacts du syndic » la remplace),
+    // la mention « déjà rattaché » reste
+    expect($('[data-csc-resultat="5"] input')).toBeNull();
+    expect($('[data-csc-resultat="5"] .csc-case-vide')).not.toBeNull();
+    expect($('[data-csc-resultat="5"] [data-csc-deja]').textContent).toBe(' · déjà rattaché');
     expect($('[data-csc-resultat="5"]').textContent).toContain('déjà rattaché');
   });
 
@@ -379,5 +383,57 @@ describe('les contacts du syndic de cette copropriété', () => {
     expect(nouveauDepuisRecherche('zoe@fictif.test').email).toBe('zoe@fictif.test');
     expect(nouveauDepuisRecherche('06 99 99 10 09').telephone).toBe('06 99 99 10 09');
     expect(nouveauDepuisRecherche('Durand').nom).toBe('Durand');
+  });
+});
+
+/**
+ * 🔴🔴 (Arno, 29/11/2026, 16h49, point 2) « Annuaire / contacts du syndic » : la liste complète des contacts actifs du syndic, cases cochées pour ceux déjà
+ * affectés ; « Valider la sélection » ; une sélection changée → la fenêtre (la copropriété, TOUTES ses adresses, ajoutés, retirés) ; « Confirmer » : les
+ * gestes existants (rattacher, « − ») au niveau de la copropriété ; « Annuler » : rien.
+ */
+describe('🔴🔴 (16h49, point 2) « Annuaire / contacts du syndic »', () => {
+  const ouvrirAnnuaire = async () => {
+    act(() => root.render(createElement(ContactsSyndicCopropriete, { immeuble: '12 rue _test', copropriete: 'Résidence _TEST', syndicNom: '_TEST SYNDIC CONTACTS', gestionnaires: [CLAIRE], onChange,
+      adresses: ['12 rue _TEST', '14 rue _TEST', '12 rue _TEST'] })));
+    await cliquer($('[data-csc-annuaire]'));
+  };
+  const fen = () => document.querySelector('[data-fenetre-carte]') as HTMLElement | null;
+  const boutonFen = (t: string) => [...(fen()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === t) as HTMLElement;
+  it('le bouton, pleine largeur et en trame syndic, sous « + Créer/Rattacher » ; la liste COMPLÈTE (tous=1), cases cochées pour les contacts affectés', async () => {
+    await ouvrirAnnuaire();
+    const b = $('[data-csc-annuaire]');
+    expect(b.textContent).toBe('Annuaire / contacts du syndic');
+    expect(b.className).toContain('fcp-bouton-plein');
+    expect(b.className).toContain('trame-syndic');
+    expect(gets.at(-1)).toContain('contactsSyndic=12%20rue%20_test&q=&tous=1');
+    const cases = [...container.querySelectorAll('[data-csc-annuaire-contact]')].map((l) => [l.getAttribute('data-csc-annuaire-contact'), (l.querySelector('input') as HTMLInputElement).checked]);
+    expect(cases).toEqual([['5', true], ['6', false]]);
+    expect($('[data-csc-annuaire-contact="6"] .csc-contact')).not.toBeNull(); // présentés comme au point 1
+  });
+  it('rien de changé : « Valider la sélection » ferme, rien n’est envoyé, aucune fenêtre', async () => {
+    await ouvrirAnnuaire();
+    await cliquer($('[data-csc-annuaire-valider]'));
+    expect([fen(), posts, container.querySelector('[data-csc-annuaire-liste]')]).toEqual([null, [], null]);
+  });
+  it('ajout et retrait : la fenêtre (la copropriété et TOUTES ses adresses, ajoutés, retirés) ; Annuler : rien ; Confirmer : rattacher PUIS « − », par les gestes existants', async () => {
+    await ouvrirAnnuaire();
+    await cliquer($('[data-csc-annuaire-contact="5"] input'));
+    await cliquer($('[data-csc-annuaire-contact="6"] input'));
+    await cliquer($('[data-csc-annuaire-valider]'));
+    expect(posts).toEqual([]);
+    expect(fen()!.querySelector('h2')!.textContent).toBe('Modifier les contacts affectés ?');
+    expect(fen()!.textContent).toContain('Cette modification change les contacts du syndic affectés à la copropriété Résidence _TEST et à toutes ses adresses : 12 rue _TEST ; 14 rue _TEST.');
+    expect(fen()!.querySelector('[data-csc-ajoutes]')!.textContent).toBe('Ajoutés : Paul ESSAI');
+    expect(fen()!.querySelector('[data-csc-retires]')!.textContent).toBe('Retirés : Mme Claire TEST');
+    await cliquer(boutonFen('Annuler'));
+    expect([fen(), posts]).toEqual([null, []]);
+    expect(($('[data-csc-annuaire-contact="6"] input') as HTMLInputElement).checked).toBe(true); // la sélection est gardée
+    await cliquer($('[data-csc-annuaire-valider]'));
+    await cliquer(boutonFen('Confirmer'));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(posts).toEqual([
+      { action: 'rattacher-contacts-syndic', contactIds: [6], immeuble: '12 rue _test' },
+      { action: 'detacher-contact-syndic', contactId: 5, immeuble: '12 rue _test' }]);
+    expect(container.querySelector('[data-csc-annuaire-liste]')).toBeNull();
   });
 });

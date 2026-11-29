@@ -42,7 +42,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     // 🔴 (Arno, 20/11/2026) la recherche dans l'annuaire COMPLET du syndic en cours de la copropriété (contacts à rattacher) — LECTURE SEULE
     if (u.get('contactsSyndic') !== null) {
-      return Response.json(await rechercherContactsDuSyndic((u.get('contactsSyndic') ?? '').slice(0, 300), (u.get('q') ?? '').slice(0, 120)), { headers: ENTETES });
+      return Response.json(await rechercherContactsDuSyndic((u.get('contactsSyndic') ?? '').slice(0, 300), (u.get('q') ?? '').slice(0, 120), { tous: u.get('tous') === '1' }), { headers: ENTETES });
     }
     let immeuble = (u.get('immeuble') ?? '').slice(0, 300);
     let coproprieteDuBien: boolean | null = null;

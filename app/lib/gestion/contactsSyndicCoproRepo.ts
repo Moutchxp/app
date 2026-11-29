@@ -60,7 +60,8 @@ export async function gestionnairesDe(q: RequeteTx | typeof query, syndicId: num
 export { contactRepond, texteRechercheContact } from './rechercheContactSyndic';
 
 /** LA RECHERCHE dans l'annuaire complet du syndic en cours de la copropriété. LECTURE SEULE. */
-export async function rechercherContactsDuSyndic(immeuble: string, terme: string):
+/** 🔴 (Arno, 29/11/2026, 16h49, point 2) `tous` : la liste COMPLÈTE (l'« Annuaire / contacts du syndic » à cocher), sans la limite de la recherche */
+export async function rechercherContactsDuSyndic(immeuble: string, terme: string, o: { tous?: boolean } = {}):
 Promise<{ etat: 'ok'; syndic: { id: number; nom: string }; contacts: ContactDuSyndic[]; total: number } | { etat: 'sans_syndic' }> {
   const cs = await coproEtSyndic(query, immeuble);
   if (cs === null) return { etat: 'sans_syndic' };
@@ -70,7 +71,7 @@ Promise<{ etat: 'ok'; syndic: { id: number; nom: string }; contacts: ContactDuSy
     [cs.syndicId, cs.coproId]);
   const tous = rows.map((x) => ({ ...versContact(x), rattache: x.rattache === true }));
   const trouves = tous.filter((c) => contactRepond(c, terme));
-  return { etat: 'ok', syndic: { id: cs.syndicId, nom: cs.syndicNom }, contacts: trouves.slice(0, MAX), total: trouves.length };
+  return { etat: 'ok', syndic: { id: cs.syndicId, nom: cs.syndicNom }, contacts: o.tous === true ? trouves : trouves.slice(0, MAX), total: trouves.length };
 }
 
 const ids = (v: unknown): number[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is number => Number.isSafeInteger(x) && x > 0))].slice(0, 20) : []);

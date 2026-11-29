@@ -49,7 +49,7 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
   const [fiche, setFiche] = useState<DonneesSyndic | null>(null);
   const [n, setN] = useState(0);
   /** 🔴 (Arno, 29/11/2026, 16h16, point 1) la copropriété de l'adresse : `undefined` lecture en cours, `null` aucune (en base) */
-  const [copro, setCopro] = useState<{ cle: string; nom: string | null; syndicId: number | null; gestionnaires: GestionnaireSyndic[] } | null | undefined>(undefined);
+  const [copro, setCopro] = useState<{ cle: string; nom: string | null; syndicId: number | null; gestionnaires: GestionnaireSyndic[]; adresses: string[] } | null | undefined>(undefined);
   /** 🔴 (Arno, 17/11/2026) la fenêtre « Retirer le syndic de ce bien ? » */
   const [retrait, setRetrait] = useState(false);
   /** Les adresses pour lesquelles la modale s'est déjà ouverte d'elle-même (une seule fois chacune). */
@@ -93,16 +93,17 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
     let vivant = true;
     setCopro(undefined);
     void fetch(`/api/admin/gestion/coproprietes/fiche?immeuble=${encodeURIComponent(adresse.libelle.trim())}`, { cache: 'no-store' })
-      .then((r) => r.json() as Promise<{ etat?: string; data?: { fiche: { cle: string; declaree: boolean; nom: string | null; syndic: { id: number } | null; gestionnaires: GestionnaireSyndic[] } | null } }>)
+      .then((r) => r.json() as Promise<{ etat?: string; data?: { fiche: { cle: string; libelle: string; declaree: boolean; nom: string | null; syndic: { id: number } | null; gestionnaires: GestionnaireSyndic[]; adresses: { libelle: string }[] } | null } }>)
       .then((d) => { if (!vivant) return; const f = d.etat === 'ok' ? d.data?.fiche ?? null : null;
-        setCopro(f === null || !f.declaree ? null : { cle: f.cle, nom: f.nom, syndicId: f.syndic?.id ?? null, gestionnaires: [...liste(f.gestionnaires)] }); })
+        setCopro(f === null || !f.declaree ? null : { cle: f.cle, nom: f.nom, syndicId: f.syndic?.id ?? null, gestionnaires: [...liste(f.gestionnaires)],
+          adresses: [f.libelle, ...liste(f.adresses).map((x) => x.libelle)] }); })
       .catch(() => { if (vivant) setCopro(null); });
     return () => { vivant = false; };
   }, [choisi?.id, adresse.libelle, adressePrete]); // eslint-disable-line react-hooks/exhaustive-deps
   // la copropriété a DÉJÀ ce syndic : les gestes de la fiche copropriété, immédiats ; sinon les choix gardés pour l'enregistrement du bien
   const immediat = choisi !== null && copro !== undefined && copro !== null && copro.syndicId === choisi.id;
   const accesDiffere: AccesContactsSyndic = {
-    chercher: async (q) => (choisi === null ? { etat: 'sans_syndic' } : rechercheDifferee(fiche, { id: choisi.id, nom: choisi.nom }, choisi, q)),
+    chercher: async (q, tous) => (choisi === null ? { etat: 'sans_syndic' } : rechercheDifferee(fiche, { id: choisi.id, nom: choisi.nom }, choisi, q, tous === true)),
     poster: async (corps) => {
       const c = choisi;
       if (c === null) return { etat: 'refus', motif: 'Choisissez d’abord le syndic.' };
@@ -145,13 +146,13 @@ export function BlocSyndic({ adresse, choisi, onChoisi }: {
             <div className="loc-syndic-annuaire" data-syndic-annuaire="immediat">
               <style>{CSS_FICHE_COPROPRIETE}</style>{/* le bloc porte les règles de la fiche copropriété (titre, liste, boutons, recherche) : aucune copie */}
               <ContactsSyndicCopropriete immeuble={copro.cle} copropriete={copro.nom ?? ''} syndicNom={choisi.nom} gestionnaires={copro.gestionnaires}
-                onChange={(g) => setCopro({ ...copro, gestionnaires: g })} />
+                onChange={(g) => setCopro({ ...copro, gestionnaires: g })} adresses={copro.adresses} />
             </div>
           ) : (
             <div className="loc-syndic-annuaire" data-syndic-annuaire="differe">
               <style>{CSS_FICHE_COPROPRIETE}</style>{/* le bloc porte les règles de la fiche copropriété (titre, liste, boutons, recherche) : aucune copie */}
               <ContactsSyndicCopropriete immeuble={copro?.cle ?? adresse.libelle} syndicNom={choisi.nom}
-                gestionnaires={gestionnairesChoisis(fiche, choisi)} onChange={() => {}} acces={accesDiffere} />
+                gestionnaires={gestionnairesChoisis(fiche, choisi)} onChange={() => {}} acces={accesDiffere} adresses={copro !== null && copro !== undefined ? copro.adresses : [adresse.libelle]} />
               <p className="loc-muet" style={{ margin: 0 }} data-syndic-annuaire-differe>Ces contacts seront affectés à la copropriété à l’enregistrement du bien.</p>
             </div>
           )}

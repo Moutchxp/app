@@ -34,9 +34,9 @@ export const gestionnairesChoisis = (fiche: Pick<FicheSyndic, 'contacts'> | null
 ];
 
 /** La recherche dans l'annuaire du syndic (les règles de la fiche copropriété : `contactRepond`), 40 au plus ; « déjà rattaché » = déjà désigné. PUR. */
-export function rechercheDifferee(fiche: Pick<FicheSyndic, 'contacts'> | null, syndic: { id: number; nom: string }, c: ChoixContacts, q: string) {
+export function rechercheDifferee(fiche: Pick<FicheSyndic, 'contacts'> | null, syndic: { id: number; nom: string }, c: ChoixContacts, q: string, tous = false) {
   const trouves = (fiche?.contacts ?? []).map(gestionnaireDeFiche).filter((g) => contactRepond(g, q));
-  return { etat: 'ok' as const, syndic, total: trouves.length, contacts: trouves.slice(0, 40).map((g) => ({ ...g, rattache: c.contactsIds.includes(g.id) })) };
+  return { etat: 'ok' as const, syndic, total: trouves.length, contacts: (tous ? trouves : trouves.slice(0, 40)).map((g) => ({ ...g, rattache: c.contactsIds.includes(g.id) })) };
 }
 
 /** Un geste du bloc, sur la saisie du bien : la réponse au bloc (comme la route de la fiche) et les choix qui en résultent. PUR. */

@@ -10,7 +10,7 @@ const lire = (f: string) => readFileSync(`${process.cwd()}/${f}`, 'utf8');
 describe('la trame rose du syndic', () => {
   it('une seule règle, dans globals.css, sur les jetons du syndic (valeurs claires ET sombres)', () => {
     const css = lire('app/globals.css');
-    expect(css).toContain('.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fcp-ajout.trame-syndic,.fsy.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord);color:var(--color-svv-ink)}');
+    expect(css).toContain('.trame-syndic,.loc-bloc.trame-syndic,.fcp-bloc.trame-syndic,.fcp-ajout.trame-syndic,.fsy.trame-syndic,.svv-btn.trame-syndic{background:var(--color-svv-syndic-fond);border:2px solid var(--color-svv-syndic-bord);color:var(--color-svv-ink)}');
     expect(css.match(/--color-svv-syndic-fond:/g)?.length).toBeGreaterThanOrEqual(3); // clair, sombre (choisi), sombre (système)
     // aucun écran ne recopie la trame
     for (const f of ['location/commun.tsx', 'location/BlocSyndicBien.tsx', 'gestion/FicheSyndic.tsx', 'gestion/FicheCopropriete.tsx', 'location/EcransLocation.tsx']) {

@@ -298,6 +298,18 @@ describe('🔴🔴 (16h16, point 1) les contacts du syndic dans « Nouveau bien 
     expect(dernier?.nouveauxContacts).toHaveLength(1);
     expect(ecritures).toEqual([]);
   });
+  it('🔴 (16h49, point 2) différé : « Annuaire / contacts du syndic » — tout l’annuaire, les choisis cochés ; cocher puis Confirmer met à jour les choix gardés, rien n’est écrit', async () => {
+    await ouvrir(null);
+    await clic($('[data-csc-annuaire]'));
+    expect([...document.querySelectorAll('[data-csc-annuaire-contact]')].map((l) => [l.getAttribute('data-csc-annuaire-contact'), (l.querySelector('input') as HTMLInputElement).checked])).toEqual([['77', false]]);
+    await clic($('[data-csc-annuaire-contact="77"] input'));
+    await clic($('[data-csc-annuaire-valider]'));
+    const fen = document.querySelector('[data-fenetre-carte]') as HTMLElement;
+    expect(fen.textContent).toContain('Ajoutés : Mme Claire _TEST');
+    await clic([...fen.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as Element);
+    expect(dernier?.contactsIds).toEqual([77]);
+    expect(ecritures).toEqual([]);
+  });
   it('la copropriété a DÉJÀ ce syndic : ses contacts affectés, tels quels, et les gestes de la fiche copropriété (immédiats, sa route)', async () => {
     await ouvrir({ cle: '7 rue _test syndic', declaree: true, nom: 'Résidence _TEST', syndic: { id: 41 }, gestionnaires: [
       { id: 77, civilite: 'Mme', prenom: 'Claire', nom: '_TEST', titre: 'Gestionnaire', coordonnees: [{ sorte: 'email', libelle: null, valeur: 'claire@test-syndic.invalid' }] }] });

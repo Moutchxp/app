@@ -8,6 +8,9 @@ import { cleEmailDoublon, type DoublonEmail } from '../../../../lib/gestion/doub
 import { contactVersSaisie, contactVide, coordonneeVide, formaterTelephone, type ContactForm, type ContactSaisi, type EditionContact } from '../../../../lib/gestion/syndics';
 import { ContactEnModification, CSS_FICHE_SYNDIC, EpureeContexte } from './FicheSyndic';
 import { FenetreDoublonEmail } from './DoublonEmailSyndic';
+import { FenetreCarte } from './CartesPersonnes';
+import { CSS_MODIFICATION } from '../_composants/FenetreConfirmerModification';
+import { differenceSelection, phraseSelection, selectionChangee, type DifferenceSelection } from '../../../../lib/gestion/selectionContactsSyndic';
 
 /**
  * ══ 🔴🔴 LES CONTACTS DU SYNDIC DE CETTE COPROPRIÉTÉ (Arno, 20/11/2026) ════════════════════════════════════════════════════════════════════════════════
@@ -100,6 +103,8 @@ export const CSS_CONTACT_EN_LIGNES = `
 .csc-coord{display:grid;grid-template-columns:5.6em minmax(0,1fr) auto;column-gap:.35em;align-items:baseline}
 /* (Arno, 29/11/2026, 16h49, point 1) le libelle de la coordonnee, a droite de sa ligne, discret */
 .csc-etiquette{grid-column:3;justify-self:end;text-align:right;color:var(--color-svv-muted);font-size:.85em;white-space:nowrap;padding-left:.6em}
+/* ecran etroit : le numero d un seul tenant, le libelle de droite passe sur deux lignes s il le faut */
+@media (max-width: 600px){.csc-valeur[data-csc-tel]{white-space:nowrap}.csc-etiquette{white-space:normal;max-width:6.5em}}
 .csc-libelle{color:var(--color-svv-muted);font-size:.85em;white-space:nowrap}
 .csc-valeur{min-width:0;overflow-wrap:anywhere}
 ul.csc-grille{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
@@ -142,7 +147,7 @@ export type ReponseCsc = { etat?: string; motif?: string; gestionnaires?: Gestio
  * le bien » dont la copropriété n'a pas encore ce syndic en fournit un autre (les choix GARDÉS, appliqués à la copropriété à l'enregistrement du bien).
  * Le bloc, lui, ne change pas : même affichage, mêmes gestes.
  */
-export interface AccesContactsSyndic { chercher: (q: string) => Promise<Lu>; poster: (corps: Record<string, unknown>) => Promise<ReponseCsc> }
+export interface AccesContactsSyndic { chercher: (q: string, tous?: boolean) => Promise<Lu>; poster: (corps: Record<string, unknown>) => Promise<ReponseCsc> }
 
 /**
  * 🔴 (Arno, 29/11/2026, 10h53, point 4) le bouton « Créer un nouveau contact dans l'annuaire syndic » passe au ROUGE (rebond, puis pulsation douce) quand
@@ -172,11 +177,13 @@ export function phraseRattachement(nomCopropriete: string): string {
   return n !== '' ? `Sera rattaché à la copropriété ${n}` : 'Sera rattaché à cette copropriété';
 }
 
-export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange, acces }: {
+export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNom, gestionnaires, onChange, acces, adresses = [] }: {
   immeuble: string; /** le « Nom de la copropriété » saisi dans Identité (vide : « cette copropriété ») */ copropriete?: string;
   syndicNom: string; gestionnaires: readonly GestionnaireSyndic[]; onChange: (g: GestionnaireSyndic[]) => void;
   /** 🔴 (16h16, point 1) un autre accès aux données (absent : la route de la fiche copropriété) */
   acces?: AccesContactsSyndic;
+  /** 🔴 (16h49, point 2) TOUTES les adresses de la copropriété (la fenêtre de confirmation de la sélection les nomme) */
+  adresses?: readonly string[];
 }) {
   const [ouvert, setOuvert] = useState(false);
   const [q, setQ] = useState('');
@@ -250,6 +257,37 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
   };
   const alerte = creerEnAlerte(q, lu);
   const basculer = (id: number): void => setChoisis((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  /* ══ 🔴🔴 (Arno, 29/11/2026, 16h49, point 2) « ANNUAIRE / CONTACTS DU SYNDIC » : la liste complète des contacts actifs du syndic, cases COCHÉES pour ceux
+     déjà affectés à cette copropriété ; « Valider la sélection » → si elle change, la fenêtre (la copropriété, toutes ses adresses, ajoutés, retirés) ;
+     « Confirmer » → les gestes existants (rattacher, « − »), au niveau de la COPROPRIÉTÉ, journalisés ; « Annuler » : rien. */
+  const [annuaire, setAnnuaire] = useState<{ liste: Trouve[]; affectes: number[]; coches: number[] } | null>(null);
+  const [aConfirmerSel, setAConfirmerSel] = useState<DifferenceSelection | null>(null);
+  const ouvrirAnnuaire = async (): Promise<void> => {
+    if (annuaire !== null) { setAnnuaire(null); return; }
+    setMotif(null);
+    try {
+      const d: Lu = acces !== undefined ? await acces.chercher('', true)
+        : await (await fetch(`${API}?contactsSyndic=${encodeURIComponent(immeuble)}&q=&tous=1`, { cache: 'no-store' })).json() as Lu;
+      if (d.etat !== 'ok') { setMotif('Cette copropriété n’a pas encore de syndic enregistré.'); return; }
+      const affectes = d.contacts.filter((c) => c.rattache).map((c) => c.id);
+      setAnnuaire({ liste: d.contacts, affectes, coches: [...affectes] });
+    } catch { setMotif('L’annuaire du syndic n’a pas pu être lu : le serveur n’a pas répondu.'); }
+  };
+  const validerSelection = (): void => {
+    if (annuaire === null) return;
+    const d = differenceSelection(annuaire.affectes, annuaire.coches);
+    if (!selectionChangee(d)) { setAnnuaire(null); return; }
+    setAConfirmerSel(d);
+  };
+  const confirmerSelection = async (): Promise<void> => {
+    const d = aConfirmerSel;
+    if (d === null || envoi) return;
+    setAConfirmerSel(null);
+    if (d.ajouts.length > 0 && !(await poster({ action: 'rattacher-contacts-syndic', contactIds: d.ajouts }))) return;
+    for (const id of d.retraits) if (!(await poster({ action: 'detacher-contact-syndic', contactId: id }))) return;
+    setAnnuaire(null);
+  };
+  const nomDe = (id: number): string => { const c = annuaire?.liste.find((x) => x.id === id); return c === undefined ? `n° ${id}` : nomGestionnaire(c) || c.titre || `n° ${id}`; };
 
   return (
     <div data-fcp-gestionnaires>
@@ -278,6 +316,32 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
 
       <button type="button" className={`svv-btn svv-btn-outline gst-btn fcp-mini fcp-bouton-plein${gestionnaires.length === 0 ? ' csc-ouvrir--alerte' : ''}`}
         onClick={() => { setOuvert((o) => !o); setMotif(null); }} aria-expanded={ouvert} data-csc-ouvrir {...(gestionnaires.length === 0 ? { 'data-csc-ouvrir-alerte': '' } : {})}>+ Créer/Rattacher un contact syndic</button>
+      <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini fcp-bouton-plein trame-syndic csc-annuaire" onClick={() => { void ouvrirAnnuaire(); }}
+        aria-expanded={annuaire !== null} disabled={envoi} data-csc-annuaire>Annuaire / contacts du syndic</button>
+      {annuaire !== null && (
+        <div className="fcp-ajout trame-syndic" data-csc-annuaire-liste>
+          <p className="loc-muet fcp-sans-marge">Les contacts actifs de {syndicNom} : cochés, ceux affectés à cette copropriété.</p>
+          {annuaire.liste.length === 0 ? <p className="loc-muet fcp-sans-marge">Aucun contact actif dans l’annuaire de {syndicNom}.</p> : (
+            <ul className="fcp-liste csc-resultats">{annuaire.liste.map((c) => (
+              <li key={c.id}>
+                <label className="csc-choix" data-csc-annuaire-contact={c.id}>
+                  <input type="checkbox" checked={annuaire.coches.includes(c.id)} disabled={envoi}
+                    onChange={() => setAnnuaire({ ...annuaire, coches: annuaire.coches.includes(c.id) ? annuaire.coches.filter((x) => x !== c.id) : [...annuaire.coches, c.id] })} />
+                  <ContactEnLignes g={c} />
+                </label>
+              </li>))}</ul>)}
+          <div className="csc-boutons csc-boutons--plein">
+            <button type="button" className="svv-btn svv-btn-outline gst-btn fcp-mini" onClick={() => setAnnuaire(null)} disabled={envoi} data-csc-annuaire-annuler>Annuler</button>
+            <button type="button" className="svv-btn svv-btn-primary gst-btn fcp-mini" onClick={validerSelection} disabled={envoi} data-csc-annuaire-valider>Valider la sélection</button>
+          </div>
+        </div>)}
+      {aConfirmerSel !== null && (
+        <FenetreCarte titre="Modifier les contacts affectés ?" texte={phraseSelection(copropriete, adresses)} onFermer={() => setAConfirmerSel(null)}
+          contenu={<ul className="mdf-liste" data-csc-selection-changements><style>{CSS_MODIFICATION}</style>
+            {aConfirmerSel.ajouts.length > 0 && <li className="mdf-ligne" data-csc-ajoutes><span className="mdf-champ">Ajoutés : </span><span className="mdf-nouvelle">{aConfirmerSel.ajouts.map(nomDe).join(', ')}</span></li>}
+            {aConfirmerSel.retraits.length > 0 && <li className="mdf-ligne" data-csc-retires><span className="mdf-champ">Retirés : </span><del className="mdf-ancienne">{aConfirmerSel.retraits.map(nomDe).join(', ')}</del></li>}
+          </ul>}
+          boutons={[{ mot: 'Annuler', onClic: () => setAConfirmerSel(null) }, { mot: 'Confirmer', principal: true, onClic: () => { void confirmerSelection(); } }]} />)}
       {ouvert && (
         <div className="fcp-ajout trame-syndic" data-csc-recherche>{/* 🔴 (Arno, 29/11/2026, 16h16, point 2) la recherche dans l’annuaire du syndic : la trame rose */}
           <label className="fcp-champ"><span>Rechercher dans l’annuaire de {syndicNom}</span>
@@ -291,7 +355,10 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
                 <ul className="fcp-liste csc-resultats">{lu.contacts.map((c) => (
                   <li key={c.id}>
                     <label className={`csc-choix${c.rattache ? ' csc-choix--deja' : ''}`} data-csc-resultat={c.id}>
-                      <input type="checkbox" checked={c.rattache || choisis.includes(c.id)} disabled={c.rattache || envoi} onChange={() => basculer(c.id)} />
+                      {/* 🔴 (Arno, 29/11/2026, 16h49, point 2) la case grisée « déjà rattaché » est retirée (« Annuaire / contacts du syndic » la remplace) ; sa place
+                          reste vide (l'alignement), la mention « déjà rattaché » reste */}
+                      {c.rattache ? <span className="csc-case-vide" aria-hidden="true" />
+                        : <input type="checkbox" checked={choisis.includes(c.id)} disabled={envoi} onChange={() => basculer(c.id)} />}
                       <ContactEnLignes g={c} surligne={q} apres={c.rattache ? <span className="csc-deja" data-csc-deja> · déjà rattaché</span> : null} />
                     </label>
                   </li>))}</ul>
@@ -331,6 +398,10 @@ export function ContactsSyndicCopropriete({ immeuble, copropriete = '', syndicNo
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons --color-svv-* seulement ; cibles de 44 px. */
 const CSS_CSC = `
 .csc-ligne{display:block}
+/* (Arno, 29/11/2026, 16h49, point 2) la place de la case retiree « deja rattache » ; les deux boutons de la selection, pleine largeur */
+.csc-case-vide{flex:0 0 auto;width:22px;height:22px}
+.csc-boutons--plein{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.csc-boutons--plein .gst-btn{width:100%;margin:0}
 /* (Arno, 29/11/2026, 16h16, point 3) une ligne d espace vide entre le dernier contact et « + Creer/Rattacher un contact syndic » (partout ou ce bloc apparait) */
 [data-fcp-gestionnaires] > ul.csc-grille ~ [data-csc-ouvrir]{margin-top:1.5em}
 /* (Arno, 29/11/2026, point 2) un contact en lignes : la 1re (nom, fonction, et le « - » aligne a droite), puis une ligne par telephone, puis par e-mail

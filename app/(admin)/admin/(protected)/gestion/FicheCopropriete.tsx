@@ -816,7 +816,9 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
             jamais supprimé de l'annuaire) — « (lecture seule) » laisse place à « + Rattacher un contact du syndic », devenu « + Créer/Rattacher un contact syndic » (Arno, 29/11/2026, point 3) */}
         {f.syndic !== null && (
           <ContactsSyndicCopropriete immeuble={f.cle} copropriete={nom} syndicNom={nomAvecVille(f.syndic.nom, f.syndic.ville)} gestionnaires={f.gestionnaires}
-            onChange={(g) => setLu((l) => (l === null || l.fiche === null ? l : { ...l, fiche: { ...l.fiche, gestionnaires: g } }))} />)}
+            onChange={(g) => setLu((l) => (l === null || l.fiche === null ? l : { ...l, fiche: { ...l.fiche, gestionnaires: g } }))}
+            /* 🔴 (Arno, 29/11/2026, 16h49, point 2) TOUTES ses adresses (la principale, puis les autres) : la sélection des contacts les nomme */
+            adresses={[f.libelle, ...f.adresses.map((a) => a.libelle)]} />)}
         {syndicChoisi !== null && <p className="fcp-info" data-fcp-syndic-choisi>Sera rattachée à {nomAvecVille(syndicChoisi.nom, syndicChoisi.ville)} à la validation
           {f.syndic !== null ? ` (le lien avec ${f.syndic.nom} passera en historique)` : ''}. <button type="button" className="fcp-lien" onClick={() => { setSyndicChoisi(null); setRetraitSyndic(false); }}>Annuler ce choix</button></p>}
         {/* 🔴 (Arno, 20/11/2026) le retrait SEUL, préparé : rien n'est écrit avant « Valider » */}
