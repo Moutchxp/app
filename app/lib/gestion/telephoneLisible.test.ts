@@ -56,7 +56,7 @@ describe('garde : chaque affichage repris passe par telephoneLisible', () => {
     const fiche = readFileSync(`${P}gestion/FicheCopropriete.tsx`, 'utf8');
     expect(fiche).toContain('<ContactEnLignes g={{ id: c.id, civilite: c.civilite, prenom: c.prenom, nom: c.nom, coordonnees: c.coordonnees }}');
     expect(fiche).not.toMatch(/k\.sorte === 'telephone' \? /);
-    expect(readFileSync(`${P}gestion/ContactsSyndicCopropriete.tsx`, 'utf8')).toContain('data-csc-tel>{telephoneLisible(k.valeur)}</span>');
+    expect(readFileSync(`${P}gestion/ContactsSyndicCopropriete.tsx`, 'utf8')).toContain('data-csc-tel><Surligne texte={telephoneLisible(k.valeur)} terme={surligne} /></span>'); // (11h50, point 0) surligné, toujours par telephoneLisible
   });
   it('l’écran ne garde plus l’ancien format « national » de libphonenumber, ni l’affichage par paires de la saisie du syndic', () => {
     expect(readFileSync(`${P}internautes/InternautesVue.tsx`, 'utf8')).not.toContain('lib/internaute/formatTelephone');
