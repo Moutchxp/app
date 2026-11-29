@@ -1995,6 +1995,14 @@ vérification, COMMIT seulement si tout est conforme), lancé par Arno ; jamais 
 - Contrôles : `npm test` VERT (1 910 fichiers, 28 592 tests), shell propre ; Chrome fiche 157 en lecture seule : écart au centre 0 px sur ordinateur
   (clair et sombre) ; à 390 et 320 px la date passe dessous, centrée. Captures `.captures/copro-12h31/`. ⚠️ Preuve curl À FAIRE par Arno.
 
+### 29/11/2026, 12h36 — la prochaine AG avant la dernière AGO (`bd5a6458`, aucune migration)
+- `PvCopropriete` (AgCopropriete.tsx, mode édition) : le résumé rend « Prochaine AG : … » (cadre vert) PUIS « Dernière AGO : … » ; contenu, styles,
+  « + Ajouter une date d'AG » inchangés. C'est le seul endroit où ces deux lignes s'affichent ensemble : fiche copropriété (Location ET Gestion, même
+  composant). Non touchés, autre forme : la fiche d'un bien (`AgCopropriete` sans édition : la liste des AG, une par ligne) et « Valider la sortie »
+  (`AgSortie` : deux CHAMPS de saisie, « Dernière AGO connue * » puis « Prochaine AGO * », avec leur logique — à dire à Arno).
+- Contrôles : `npm test` VERT (1 910 fichiers, 28 593 tests), shell propre ; Chrome fiche 157 (ordinateur, 390 px, clair, sombre), lecture seule.
+  Captures `.captures/copro-12h36/`. ⚠️ Preuve curl À FAIRE par Arno.
+
 ### ⏭️ PROCHAINE ACTION IMMÉDIATE
 **Production = `5fd602ee`, migrations jusqu'à 524** (mise en production du 28/11/2026, 15h22-17h02, TERMINÉE — détail ci-dessous).
 **519, 521 et 523 inutilisés ; la 361 (`db/migrations-en-attente/`) prendra la 525** (l'outil refuse une migration numérotée SOUS la dernière inscrite,
@@ -2002,7 +2010,7 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 GitHub = `3611926d` (poussé par Arno le 28/11). Mise en production de `3611926d` (aucune migration) PRÉPARÉE le 28/11 à 17h07 (scripts `.captures/maj/1`
 à `6` calés sur `3611926d`, anciens dans `.captures/maj/avant-3611926d/`) — résultat non rapporté ici. **Non poussés, en attente de mise en production
 (aucune migration) : `86964121`, `e8387500`, `a114c669`, `b1a37e3d`, `2da88c0f`** (fiche copropriété, 29/11, 10h53), **`0d4fb9fe`, `47fd0632`, `48a81de5`,
-`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
+`76a3c00a`** (29/11, 11h24), **`fe04a035`, `b9cbeaac`, `7cbe96d0`, `773d1d44`, `c14204f4`** (29/11, 11h50), **`13322138`, `37324188`, `19a93f78`** (29/11, 12h04), **`44f0a7b9`** (29/11, 12h31), **`bd5a6458`** (29/11, 12h36) et les passations ; scripts à recaler sur le nouveau HEAD. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
