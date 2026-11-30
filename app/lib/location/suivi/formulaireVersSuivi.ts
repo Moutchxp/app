@@ -38,8 +38,18 @@ export type ColonneHonoraire = 'hono_proprietaire_ht' | 'hono_locataire_ht';
 export interface EcartHonoraire { champ: typeof CHAMP_HONO_PROPRIETAIRE | typeof CHAMP_HONO_LOCATAIRE; colonne: ColonneHonoraire; avant: number; apres: number }
 
 /**
+ * ══ 🔴🔴 Arno (30/11/2026, après l'essai du rattrapage 8 : bail 546 286,58 → 286,59 ; bail 5 518,46 → 518,45) — LA TOLÉRANCE D'ARRONDI ═════════
+ * « pour les honoraires HT recalculés (TTC ÷ 1,2), un écart d'au plus 0,01 € avec la valeur du suivi n'est PAS une différence. Pas de fenêtre
+ * « ancienne → nouvelle » et pas d'écriture : la valeur saisie est gardée. […] Au-delà de 0,01 €, la règle actuelle s'applique. » En CENTIMES
+ * entiers (jamais une comparaison de flottants). Une case VIDE (0) reste une case à remplir, quel que soit le montant.
+ */
+export const TOLERANCE_ARRONDI_CENTIMES = 1;
+const centimes = (x: number): number => Math.round(x * 100);
+
+/**
  * Ce que le formulaire fait à une ligne : `remplir` (la case est vide — 0 — et le formulaire porte un montant : sans question) et `differents`
- * (la case porte déjà un autre montant : seulement après confirmation). Un montant identique au centime, ou inconnu du formulaire : rien.
+ * (la case porte déjà un autre montant, à plus de 0,01 € : seulement après confirmation). Un montant identique au centime près (tolérance
+ * d'arrondi), ou inconnu du formulaire : rien.
  */
 export function planHonorairesLigne(ligne: { proprietaireHt: number; locataireHt: number }, f: HonorairesFormulaire): { remplir: EcartHonoraire[]; differents: EcartHonoraire[] } {
   const remplir: EcartHonoraire[] = [];
@@ -53,6 +63,7 @@ export function planHonorairesLigne(ligne: { proprietaireHt: number; locataireHt
     const avant = auCentime(c.avant);
     const apres = auCentime(c.apres);
     if (avant === apres) continue;
+    if (avant !== 0 && Math.abs(centimes(avant) - centimes(apres)) <= TOLERANCE_ARRONDI_CENTIMES) continue; // arrondi : la valeur saisie est gardée
     (avant === 0 ? remplir : differents).push({ champ: c.champ, colonne: c.colonne, avant, apres });
   }
   return { remplir, differents };
