@@ -49,12 +49,17 @@ Autres commandes :
 3. nouvelle version préparée **à côté** dans `releases/<commit>` (git archive, liens vers `shared/`, `npm ci`,
    `next build`) — le site en service n'est pas touché ;
 4. liste des migrations **nouvelles** d'après le registre `svav_migration` ;
+   4 bis. relevé de `surveillance --essai` **avant la bascule** (avant la pause des minuteries, depuis la nouvelle
+   version : mêmes libellés qu'après) ;
 5. (appliquer) minuteries en pause (veille, Drive, surveillance, analytics), attente de la fin des passes en cours ;
 6. (appliquer) migrations nouvelles, chacune inscrite au registre ;
 7. golden `pipeline.itest.ts` lancé depuis la nouvelle version : **tout vert, au moins 11**, sinon pas de bascule ;
 8. unités systemd régénérées si leurs gabarits ont changé, puis bascule du lien `current` ;
 9. redémarrage de `svav-next` et `svav-gestion-continu`, attente qu'ils soient **stables** (30 s sans redémarrage),
-   vérifications : `/` et `/admin/login` en 200 (local et public), `surveillance --essai` sans problème ;
+   vérifications : `/` et `/admin/login` en 200 (local et public), `surveillance --essai` sans problème **nouveau** :
+   ne bloque qu'une alerte absente du relevé 4 bis (contrôle OK avant et plus après, ou nouveau en échec) ; une alerte
+   déjà présente avant la bascule (même contrôle, même détail aux nombres près) est écrite « alerte déjà présente avant
+   la bascule, non bloquante » (Arno, 30/11/2026, après le retour arrière de 21h58 sur « Espace OVH 86 % ») ;
 10. échec en 9 → **retour automatique** : lien et unités d'avant remis, redémarrage, vérification ;
 11. minuteries relancées (toujours), ménage (5 versions, 10 sauvegardes), ligne d'historique.
 

@@ -21,7 +21,8 @@
 #   7  golden pipeline.itest.ts lancé depuis la nouvelle version : tous verts (≥ 11), sinon pas de bascule  ✓      ✓
 #   8  unités systemd régénérées si leurs gabarits ont changé ; BASCULE du lien current (un seul geste)   affiché  ✓
 #   9  redémarrage svav-next et svav-gestion-continu, attente de stabilité, vérifications :               —      ✓
-#      / et /admin/login 200 (local et public), surveillance --essai sans problème
+#      / et /admin/login 200 (local et public), surveillance --essai sans problème NOUVEAU (relevé d'avant : 4 bis ;
+#      une alerte déjà présente avant la bascule est écrite, non bloquante — Arno, 30/11/2026)
 #  10  échec en 9 → RETOUR AUTOMATIQUE : lien current remis, unités d'avant remises, redémarrage, 200      —      ✓
 #  11  minuteries relancées (toujours, même en cas d'échec) ; 5 versions gardées ; ligne d'historique     ✓      ✓
 #
@@ -165,6 +166,41 @@ verifier_site() {
   done
 }
 
+# >>> comparer_surveillance — 🔴 Arno (30/11/2026, après l'échec de 21h58) ════════════════════════════════════════════
+# La mise en production de de33b9cf est revenue en arrière pour la SEULE alerte « Espace OVH : 86 % occupé (seuil 85 %) »,
+# présente AVANT la bascule (la sauvegarde de 21h47 l'avait fait franchir). Désormais : le relevé de `surveillance --essai`
+# fait AVANT la bascule (`SURV_AVANT`) est comparé à celui d'après ; ne bloque (⛔, donc retour arrière) qu'une alerte
+# NOUVELLE — un contrôle OK avant et plus après, ou un contrôle nouveau en échec. Une alerte déjà là avant est écrite en
+# clair, non bloquante. « La même alerte » = même contrôle ET même détail, seuls les nombres pouvant changer (86 % → 87 %) :
+# un site lent avant puis en erreur 500 après, une autre unité en échec, une autre sauvegarde absente, restent NOUVEAUX.
+# Relevé d'avant illisible : rien n'est excusé, toute alerte d'après bloque. Aucun seuil n'est touché (la surveillance
+# et ses mails gardent les leurs). PURE : lit deux fichiers, écrit avec ok/ko/dire. Éprouvée par prodMettreAJourServeur.test.ts.
+comparer_surveillance() { # $1 relevé d'avant (fichier, éventuellement vide), $2 relevé d'après (fichier)
+  local avant=$1 apres=$2 l n_ok n_deja=0 n_nouv=0 deja=""
+  # (sans tableau associatif : la même fonction tourne sous le bash 3 du Mac, où l'épreuve la lance, et le bash 5 du serveur)
+  cle_alerte() { sed -E 's/[0-9]+([.,][0-9]+)?/N/g' <<<"$1"; }
+  if ! grep -q 'Mode essai' "$apres" 2>/dev/null; then
+    ko "surveillance --essai : sortie illisible après la bascule"; grep -E '^  ⚠|ERR|Error' "$apres" 2>/dev/null | head -10 | sed 's/^/     /'; return
+  fi
+  if grep -q 'Mode essai' "$avant" 2>/dev/null; then
+    deja=$(grep -E '^  ⚠ ' "$avant" | sed -E 's/[0-9]+([.,][0-9]+)?/N/g')
+  else
+    dire "⚠ relevé de la surveillance d'avant la bascule illisible : aucune alerte n'est excusée"
+  fi
+  n_ok=$(grep -c '^  OK' "$apres")
+  while IFS= read -r l; do
+    if [[ -n $deja ]] && grep -Fxq -- "$(cle_alerte "$l")" <<<"$deja"; then n_deja=$((n_deja + 1)); dire "⚠ alerte déjà présente avant la bascule, non bloquante :${l#  ⚠}"
+    else n_nouv=$((n_nouv + 1)); ko "surveillance --essai : alerte NOUVELLE après la bascule :${l#  ⚠}"; fi
+  done < <(grep -E '^  ⚠ ' "$apres")
+  if (( n_nouv == 0 )); then
+    if (( n_deja == 0 )); then ok "surveillance --essai : aucun problème ($n_ok contrôles OK)"
+    else ok "surveillance --essai : aucun problème nouveau ($n_ok contrôles OK ; $n_deja alerte(s) déjà présente(s) avant la bascule, non bloquante(s))"; fi
+  else
+    grep -E 'ERR|Error' "$apres" | head -10 | sed 's/^/     /'
+  fi
+}
+# <<< comparer_surveillance
+
 # Bilan du golden lu dans le RAPPORT JSON de vitest (--reporter=json), jamais à l'écran : la sortie lisible est colorée
 # (codes ANSI) et la ligne « Tests » n'était pas reconnue (essai du 15/10/2026 19:53, 11/11 refusé). Affiche passés/total ;
 # vrai SEULEMENT si : rapport lisible, un seul fichier = pipeline.itest.ts, success, au moins 11 tests, tous passés,
@@ -286,6 +322,21 @@ if [[ $REGISTRE == absent ]] && (( ESSAI )); then
   PLAN=$(ls db/migrations/*.sql | xargs -n1 basename | awk -F_ -v j=$AMORCAGE_JUSQUA '$1+0 > j && $0 != "358_svav_migration.sql" { print "NOUVELLE\t" $0 "\t?\t?\t?" }')
 else
   PLAN=""  # calculé après l'amorçage, en 6
+fi
+
+# ── 4 bis. Relevé de la surveillance AVANT la bascule ────────────────────────────────────────────────────────────
+# 🔴 Arno (30/11/2026) : pris AVANT la pause des minuteries (une minuterie en pause paraîtrait « déjà en alerte » et une
+#    minuterie qui ne repartirait pas serait excusée), depuis la NOUVELLE version préparée (mêmes libellés qu'après).
+#    Lecture seule (--essai : aucun mail, état non modifié). Sert à l'étape 9 (comparer_surveillance).
+etape "4 bis. Surveillance avant la bascule (relevé, lecture seule)"
+SURV_AVANT=$MAJ/$ID.surveillance-avant.txt
+(cd "$REL" && timeout 180 /usr/bin/node node_modules/tsx/dist/cli.mjs scripts/surveillance.ts --essai < /dev/null > "$SURV_AVANT" 2>&1)
+chown $U:$U "$SURV_AVANT" 2>/dev/null
+if grep -q 'Mode essai' "$SURV_AVANT"; then
+  if grep -qE '^  ⚠ ' "$SURV_AVANT"; then grep -E '^  ⚠ ' "$SURV_AVANT" | sed 's/^  ⚠  */  ⚠    alerte présente avant la bascule (non bloquante si elle est encore là après) : /'
+  else ok "surveillance avant la bascule : aucune alerte ($(grep -c '^  OK' "$SURV_AVANT") contrôles OK)"; fi
+else
+  dire "⚠ surveillance avant la bascule illisible : après la bascule, aucune alerte ne sera excusée"
 fi
 
 # ── 5-6. Pause et migrations (appliquer seulement) ───────────────────────────────────────────────────────────────
@@ -411,9 +462,10 @@ systemctl restart svav-next svav-gestion-continu < /dev/null && ok "svav-next et
 attendre_stable svav-next; attendre_stable svav-gestion-continu
 verifier_site
 reprendre_minuteries
-sortie=$(cd "$CURRENT" && timeout 180 /usr/bin/node node_modules/tsx/dist/cli.mjs scripts/surveillance.ts --essai < /dev/null 2>&1)
-if grep -q 'Mode essai' <<<"$sortie" && ! grep -q '^  ⚠' <<<"$sortie"; then ok "surveillance --essai : aucun problème ($(grep -c '^  OK' <<<"$sortie") contrôles OK)"
-else ko "surveillance --essai :"; grep -E '^  ⚠|ERR|Error' <<<"$sortie" | head -10 | sed 's/^/     /'; fi
+SURV_APRES=$MAJ/$ID.surveillance-apres.txt
+(cd "$CURRENT" && timeout 180 /usr/bin/node node_modules/tsx/dist/cli.mjs scripts/surveillance.ts --essai < /dev/null > "$SURV_APRES" 2>&1)
+chown $U:$U "$SURV_APRES" 2>/dev/null
+comparer_surveillance "$SURV_AVANT" "$SURV_APRES" # 🔴 seule une alerte NOUVELLE bloque (Arno, 30/11/2026)
 (( ECHECS == 0 )) || retour_arriere
 
 # ── 11. Ménage ───────────────────────────────────────────────────────────────────────────────────────────────────
