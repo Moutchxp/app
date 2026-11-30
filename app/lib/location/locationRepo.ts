@@ -1,4 +1,5 @@
 import type { ComptesStatuts } from '../gestion/statutBien';
+import type { EcartHonoraire } from './suivi/formulaireVersSuivi';
 import { cleImmeuble } from '../gestion/syndics';
 import { rattacherAnnexeALaCopropriete, rattacherBienALaCoproprieteDeSonAdresse } from '../gestion/digicodesBienRepo';
 import { mandatParBienDisponible, mandatsDesBiensDuProprietaire, type MandatDUnBien } from './mandatParBienRepo';
@@ -63,7 +64,8 @@ export type Issue<T = undefined> =
   | { etat: 'ok'; data: T }
   | { etat: 'sans_schema' }
   | { etat: 'inconnu' }
-  | { etat: 'refus'; motif: string };
+  /* 🔴 Arno (30/11/2026) — `ecartsSuivi` : la ligne du Suivi porte d'autres honoraires que le formulaire ; l'écran pose « ancienne → nouvelle ». */
+  | { etat: 'refus'; motif: string; ecartsSuivi?: EcartHonoraire[] };
 
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
 

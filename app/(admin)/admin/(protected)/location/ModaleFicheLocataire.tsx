@@ -12,7 +12,7 @@ import { CSS_CONDITIONS } from './ConditionsEntree';
 import { CSS_ENTRETIEN } from './EntretienBien';
 import { ModaleCaracteristiquesBien } from './ModaleCaracteristiquesBien';
 import { ContenuBienLoue, ContenuConditionsBail, CSS_CONDITIONS_BAIL, useConditionsBail } from './BlocConditionsBail';
-import { ContenuSuiviLocataire, CSS_SUIVI_LOCATAIRE, RecapSuivi, useSuiviLocataire } from './SuiviCommercialLocataire';
+import { ContenuSuiviLocataire, CSS_SUIVI_LOCATAIRE, RecapEcartsSuivi, RecapSuivi, useSuiviLocataire, useSuivreBloc3 } from './SuiviCommercialLocataire';
 import { CSS_SUIVI_COMMERCIAL } from './SuiviCommercial';
 import { CSS_BLOC_REPLIE } from './BlocReplie';
 import { LigneManques } from './LigneManques';
@@ -88,6 +88,8 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
   const bloc3 = useConditionsBail(activiteId);
   // Une ligne du Suivi sans bail (activiteId null) : « non rattachée », comme le bloc 3 — rien n'est pris à sa place.
   const bloc4 = useSuiviLocataire(locataireId, { bailId, activiteId, nonRattache: activiteId === null });
+  // 🔴 Arno (30/11/2026, 14h55) — le bloc 4 reprend les honoraires du bloc 3 (aucune double saisie).
+  useSuivreBloc3(bloc4, bloc3.honorairesTtc);
   const [caracteristiques, setCaracteristiques] = useState(false);
   useEffect(() => {
     let vivant = true;
@@ -106,6 +108,8 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
   const changementsCartes: ChangementFiche[] = lu === null || saisie === null ? [] : changementsFiche(lu, saisie);
   // Le nombre de modifications des TROIS blocs (cartes, conditions d'entrée, suivi commercial) : un seul enregistrement.
   const changements = [...changementsCartes, ...bloc3.changements, ...bloc4.changements];
+  // 🔴 Arno (30/11/2026) — ce que le bloc 3 remplacerait sur la ligne du Suivi (déjà rempli et différent) : dans la fenêtre « ancienne → nouvelle ».
+  const ecartsSuivi = bloc3.changements.length > 0 ? bloc4.ecartsLigne(bloc3.honorairesTtc) : [];
   const nbChangements = changements.length;
   // 🔴 26/10/2026 — un bloc 4 touché mais incomplet compte aussi : « Enregistrer » dit ce qui manque, rien ne se perd en silence.
   // 🔴 27/10/2026 — et un bloc 3 en création touché mais incomplet : « Enregistrer » dit ce qui manque.
@@ -168,6 +172,7 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
       ...(avec3 && bloc3.envoi !== null ? { conditions: bloc3.envoi.saisie.conditions, entretien: bloc3.envoi.saisie.entretien,
         ...(bloc3.envoi.saisie.honorairesSaisis !== undefined ? { honorairesSaisis: bloc3.envoi.saisie.honorairesSaisis } : {}) } : {}),
       ...(avec4 && bloc4.envoi !== null ? { suivi: bloc4.envoi.suivi } : {}),
+      ...(ecartsSuivi.length > 0 ? { confirmerHonorairesSuivi: true } : {}),
     },
   };
   const confirmer = async (): Promise<void> => {
@@ -309,6 +314,7 @@ export function ModaleFicheLocataire({ locataireId, bailId = null, activiteId = 
                     </div>
                   )}
                   {bloc4.changements.length > 0 && <RecapSuivi changements={bloc4.changements} creation={false} />}
+                  <RecapEcartsSuivi ecarts={ecartsSuivi} />
                 </div>
                 <div className="mfl-boutons">
                   <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setIssue(null)} disabled={envoi} data-revenir>Revenir</button>

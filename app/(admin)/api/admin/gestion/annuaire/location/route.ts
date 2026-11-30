@@ -298,7 +298,9 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
         if (occ === null) return incomplet();
         // Arno (20/10/2026, faille 8) : « Calculer les honoraires avec la surface actuelle » — refait au barème de la date d'entrée,
         // écrit seulement par cet « Enregistrer ».
-        return repondre(await modifierConditionsEntree(occ, corps.conditions, auteur, corps.recalculerHonoraires === true, corps.remplacerSaisie === true));
+        // 🔴 Arno (30/11/2026) — et « ancienne → nouvelle » confirmé pour les honoraires de la ligne du Suivi du bail.
+        return repondre(await modifierConditionsEntree(occ, corps.conditions, auteur, corps.recalculerHonoraires === true, corps.remplacerSaisie === true,
+          { confirmerHonorairesSuivi: corps.confirmerHonorairesSuivi === true }));
       }
       case 'conditions-location': {
         const occ = identifiant(corps.occupationId);

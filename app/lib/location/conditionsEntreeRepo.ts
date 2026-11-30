@@ -12,6 +12,12 @@ import { bailDisponible, garantsDisponibles } from './bailRepo';
 import { calculHonorairesDuBien } from './honorairesProprietaireRepo';
 import { indiceDuBailDisponible, valeurIndice } from './indicesRepo';
 import type { TypeIndice } from './indicesLoyers';
+// 🔴 Arno (30/11/2026, 14h55) — « On ne doit pas saisir deux fois la même information » : le formulaire nourrit la ligne du Suivi du bail.
+import { honorairesDuFormulaire } from './suivi/formulaireVersSuivi';
+import { RefusHonorairesSuivi, synchroniserHonorairesSuivi } from './suivi/honorairesSuiviRepo';
+
+/** La confirmation « ancienne → nouvelle » des honoraires de la ligne du Suivi (absente : une valeur différente refuse tout). */
+export interface OptionsSuiviHonoraires { confirmerHonorairesSuivi?: boolean }
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LES « CONDITIONS D'ENTRÉE » D'UN BAIL (Arno, 20/10/2026). IMPUR (base). ══════════════════════
@@ -126,7 +132,7 @@ const LIBELLE_JOURNAL = (c: ConditionsEntree, h: CalculHonoraires | null): strin
 
 /** Écrit un jeu de conditions, la trace des honoraires et la ligne de journal (une par locataire). Dans la transaction de l'appelant. */
 async function ecrire(q: RequeteTx, bailCle: string, occupationIds: number[], lotId: number, c: ConditionsEntree, h: CalculHonoraires | null,
-  action: string, auteur: Auteur, bailId: number | null = null): Promise<void> {
+  action: string, auteur: Auteur, bailId: number | null = null, suivi: OptionsSuiviHonoraires = {}): Promise<void> {
   /* Arno (20/10/2026, 393) : les conditions sont portées par le BAIL (bail_id) ; `occupation_ids` (obsolète) n'est plus écrit.
      La date qui a servi à choisir le barème (et si elle était supposée) est gardée avec la trace des honoraires. */
   const avecBail = bailId !== null;
@@ -161,13 +167,21 @@ async function ecrire(q: RequeteTx, bailCle: string, occupationIds: number[], lo
        VALUES ('annuaire', $1, $2, NULL, $3, $4, $5, $6)`,
       [Number(r.locataire_id), action, bailCle, `conditions d’entrée du bail (lot ${lotId}) : ${LIBELLE_JOURNAL(c, h)}`, auteur.id, auteur.libelle]);
   }
+  /* 🔴 Arno (30/11/2026, 14h55) — les honoraires du formulaire (le total propriétaire calculé ou saisi, les honoraires d'agence) sur la ligne
+     du Suivi du bail, DANS cette transaction : case vide remplie, valeur différente seulement confirmée (sinon `RefusHonorairesSuivi`, tout
+     est annulé). Le reporting du chiffre d'affaires lit cette ligne. */
+  if (bailId !== null && await colonneExisteMemo('gestion_location_activite', 'hono_proprietaire_ht')) {
+    const total = h !== null && (h.etat === 'ok' || h.etat === 'saisi') ? h.total : null;
+    await synchroniserHonorairesSuivi(q, bailId, honorairesDuFormulaire({ totalProprietaireTtc: total, honorairesAgenceCentimes: c.sommes.honorairesAgence }),
+      auteur, { confirmer: suivi.confirmerHonorairesSuivi === true });
+  }
 }
 
 /** À L'ENTRÉE : le jeu de conditions du bail qui vient d'être créé, avec les honoraires calculés. Valeurs déjà vérifiées. */
 export async function enregistrerConditionsEntreeDans(q: RequeteTx, occupationIds: number[], lotId: number, c: ConditionsEntree,
-  h: CalculHonoraires | null, auteur: Auteur, bailId: number | null = null): Promise<string> {
+  h: CalculHonoraires | null, auteur: Auteur, bailId: number | null = null, suivi: OptionsSuiviHonoraires = {}): Promise<string> {
   const bailCle = `bail-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
-  await ecrire(q, bailCle, occupationIds, lotId, c, h, 'location_conditions_entree', auteur, bailId);
+  await ecrire(q, bailCle, occupationIds, lotId, c, h, 'location_conditions_entree', auteur, bailId, suivi);
   return bailCle;
 }
 
@@ -238,7 +252,9 @@ export async function modifierConditionsEntree(occupationId: number, brut: unkno
   /** Arno (20/10/2026, faille 8) : refaire le calcul des honoraires avec la surface ACTUELLE, au barème de la date d'entrée. */
   recalculerHonoraires = false,
   /** Arno (21/10/2026, 402) : un montant SAISI À LA MAIN n'est remplacé par le calcul qu'avec cette confirmation explicite. */
-  remplacerSaisie = false): Promise<Issue> {
+  remplacerSaisie = false,
+  /** 🔴 Arno (30/11/2026) — la fenêtre « ancienne → nouvelle » des honoraires de la ligne du Suivi a été confirmée. */
+  suivi: OptionsSuiviHonoraires = {}): Promise<Issue> {
   if (!(await conditionsEntreeDisponible())) return { etat: 'sans_schema' };
   const avecBail = await bailDisponible();
   const v = verifierConditions(brut);
@@ -250,62 +266,68 @@ export async function modifierConditionsEntree(occupationId: number, brut: unkno
   const avecLoyer = loyer !== undefined && (await honorairesGestionDisponible());
   const avec402 = await honorairesSaisisDisponible();
   const avec423 = await indiceDuBailDisponible();
-  return withTransaction(async (q): Promise<Issue> => {
-    const { rows } = await q<LigneSql>(
-      `SELECT ${SELECT_LIGNE}${SELECT_393(avecBail)}${SELECT_402(avec402)}${SELECT_423(avec423)} FROM gestion_location_conditions_entree c
-         LEFT JOIN gestion_bareme_honoraires_location b ON b.id = c.hono_bareme_id
-        WHERE $1 = ANY(c.occupation_ids)${avecBail ? ' OR c.bail_id = (SELECT o.bail_id FROM gestion_annuaire_occupation o WHERE o.id = $1)' : ''}
-        ORDER BY c.id DESC LIMIT 1 FOR UPDATE OF c`, [occupationId]);
-    const r = rows[0];
-    if (r === undefined) return { etat: 'refus', motif: 'Ce bail n’a pas de conditions d’entrée enregistrées.' };
-    // Le bail de la ligne ; une ligne d'avant la 393 sans bail prend celui de l'occupation.
-    let bailId: number | null = r.bail_id === null ? null : Number(r.bail_id);
-    if (bailId === null && avecBail) {
-      const { rows: bo } = await q<{ b: string | null }>('SELECT bail_id::text AS b FROM gestion_annuaire_occupation WHERE id = $1', [occupationId]);
-      bailId = bo[0]?.b == null ? null : Number(bo[0].b);
-    }
-    const ids = (r.bail_occupations ?? r.occupation_ids ?? []).map(Number);
-    // Les honoraires : ceux de l'entrée, REPORTÉS ; refaits seulement sur demande (surface connue depuis), au barème de la
-    // date d'entrée — jamais automatiquement.
-    let h = versHonoraires(r);
-    if (recalculerHonoraires) {
-      // 🔴 Un montant saisi à la main n'est JAMAIS remplacé sans confirmation explicite (Arno, 21/10/2026). Refusé AVANT toute écriture.
-      if (h !== null && h.etat === 'saisi' && !remplacerSaisie) {
-        return { etat: 'refus', motif: 'Ce montant d’honoraires propriétaire a été saisi à la main : confirmez son remplacement par le calcul.' };
+  try {
+    return await withTransaction(async (q): Promise<Issue> => {
+      const { rows } = await q<LigneSql>(
+        `SELECT ${SELECT_LIGNE}${SELECT_393(avecBail)}${SELECT_402(avec402)}${SELECT_423(avec423)} FROM gestion_location_conditions_entree c
+           LEFT JOIN gestion_bareme_honoraires_location b ON b.id = c.hono_bareme_id
+          WHERE $1 = ANY(c.occupation_ids)${avecBail ? ' OR c.bail_id = (SELECT o.bail_id FROM gestion_annuaire_occupation o WHERE o.id = $1)' : ''}
+          ORDER BY c.id DESC LIMIT 1 FOR UPDATE OF c`, [occupationId]);
+      const r = rows[0];
+      if (r === undefined) return { etat: 'refus', motif: 'Ce bail n’a pas de conditions d’entrée enregistrées.' };
+      // Le bail de la ligne ; une ligne d'avant la 393 sans bail prend celui de l'occupation.
+      let bailId: number | null = r.bail_id === null ? null : Number(r.bail_id);
+      if (bailId === null && avecBail) {
+        const { rows: bo } = await q<{ b: string | null }>('SELECT bail_id::text AS b FROM gestion_annuaire_occupation WHERE id = $1', [occupationId]);
+        bailId = bo[0]?.b == null ? null : Number(bo[0].b);
       }
-      // La date d'entrée du bail ; à défaut, celle qui avait servi au barème ; à défaut, le jour (dit « supposée »).
-      const date = r.bail_entree ?? r.hono_date_bareme ?? null;
-      h = await calculHonorairesDuBien(Number(r.lot_id), date);
-      if (h === null || h.etat !== 'ok') return { etat: 'refus', motif: h === null || h.etat === 'saisi' ? 'Ce bien n’existe plus.' : `${h.motif} : rien n’est recalculé.` };
-    }
-    // 423 — un écran sans le bloc « Indice des loyers » (la fiche du locataire de la Gestion) n'envoie pas l'indice : celui du bail est REPORTÉ.
-    const valeurs = v.valeurs.indice === undefined ? { ...v.valeurs, indice: versConditions(r).indice } : v.valeurs;
-    await ecrire(q, r.bail_cle, ids, Number(r.lot_id), valeurs, h, recalculerHonoraires ? 'location_honoraires_recalcules' : 'location_conditions_entree_modifiees', auteur, bailId);
-    if (avecLoyer && loyer !== undefined) {
-      // L'occupation qui porte déjà le loyer (avant la 393) ; avec la 393, n'importe quelle occupation du bail (le loyer est au bail).
-      const { rows: porteuse } = await q<{ id: string; lot_id: string; loyer: string | null; provisions: string | null }>(
-        `SELECT o.id::text, o.lot_id::text, c.loyer_hc::text AS loyer, c.provisions::text AS provisions
-           FROM gestion_annuaire_occupation o
-           LEFT JOIN LATERAL (SELECT x.id, x.loyer_hc, x.provisions FROM gestion_location_conditions x
-                               WHERE ${avecBail ? '(x.bail_id = o.bail_id OR (o.bail_id IS NULL AND x.occupation_id = o.id))' : 'x.occupation_id = o.id'}
-                               ORDER BY x.id DESC LIMIT 1) c ON true
-          WHERE o.id = ANY($1::bigint[])
-          ORDER BY (c.loyer_hc IS NOT NULL OR c.provisions IS NOT NULL) DESC, (o.lot_id = $2) DESC, array_position($1::bigint[], o.id) LIMIT 1`,
-        [ids, Number(r.lot_id)]);
-      const p = porteuse[0];
-      const avant = p === undefined ? null : { principal: enCentimes(p.loyer) ?? null, provisions: enCentimes(p.provisions) ?? null };
-      const change = avant === null ? (loyer.principal !== null || loyer.provisions !== null)
-        : avant.principal !== loyer.principal || avant.provisions !== loyer.provisions;
-      if (p !== undefined && change) {
-        await ecrireLoyerDans(q, Number(p.id), Number(p.lot_id), loyer, auteur, true);
-        // 🔴 Arno (25/10/2026) — LA COPIE du loyer sur la ligne de suivi du bail (honoraires de gestion du Suivi) suit, dans la MÊME
-        // transaction : le bail est la source, la copie ne l'emporte jamais.
-        if (bailId !== null && await colonneExisteMemo('gestion_location_activite', 'loyer_hc')) {
-          await q(`UPDATE gestion_location_activite SET loyer_hc = $2, charges = $3 WHERE bail_id = $1 AND annule_le IS NULL`,
-            [bailId, loyer.principal === null ? null : loyer.principal / 100, loyer.provisions === null ? null : loyer.provisions / 100]);
+      const ids = (r.bail_occupations ?? r.occupation_ids ?? []).map(Number);
+      // Les honoraires : ceux de l'entrée, REPORTÉS ; refaits seulement sur demande (surface connue depuis), au barème de la
+      // date d'entrée — jamais automatiquement.
+      let h = versHonoraires(r);
+      if (recalculerHonoraires) {
+        // 🔴 Un montant saisi à la main n'est JAMAIS remplacé sans confirmation explicite (Arno, 21/10/2026). Refusé AVANT toute écriture.
+        if (h !== null && h.etat === 'saisi' && !remplacerSaisie) {
+          return { etat: 'refus', motif: 'Ce montant d’honoraires propriétaire a été saisi à la main : confirmez son remplacement par le calcul.' };
+        }
+        // La date d'entrée du bail ; à défaut, celle qui avait servi au barème ; à défaut, le jour (dit « supposée »).
+        const date = r.bail_entree ?? r.hono_date_bareme ?? null;
+        h = await calculHonorairesDuBien(Number(r.lot_id), date);
+        if (h === null || h.etat !== 'ok') return { etat: 'refus', motif: h === null || h.etat === 'saisi' ? 'Ce bien n’existe plus.' : `${h.motif} : rien n’est recalculé.` };
+      }
+      // 423 — un écran sans le bloc « Indice des loyers » (la fiche du locataire de la Gestion) n'envoie pas l'indice : celui du bail est REPORTÉ.
+      const valeurs = v.valeurs.indice === undefined ? { ...v.valeurs, indice: versConditions(r).indice } : v.valeurs;
+      await ecrire(q, r.bail_cle, ids, Number(r.lot_id), valeurs, h, recalculerHonoraires ? 'location_honoraires_recalcules' : 'location_conditions_entree_modifiees', auteur, bailId, suivi);
+      if (avecLoyer && loyer !== undefined) {
+        // L'occupation qui porte déjà le loyer (avant la 393) ; avec la 393, n'importe quelle occupation du bail (le loyer est au bail).
+        const { rows: porteuse } = await q<{ id: string; lot_id: string; loyer: string | null; provisions: string | null }>(
+          `SELECT o.id::text, o.lot_id::text, c.loyer_hc::text AS loyer, c.provisions::text AS provisions
+             FROM gestion_annuaire_occupation o
+             LEFT JOIN LATERAL (SELECT x.id, x.loyer_hc, x.provisions FROM gestion_location_conditions x
+                                 WHERE ${avecBail ? '(x.bail_id = o.bail_id OR (o.bail_id IS NULL AND x.occupation_id = o.id))' : 'x.occupation_id = o.id'}
+                                 ORDER BY x.id DESC LIMIT 1) c ON true
+            WHERE o.id = ANY($1::bigint[])
+            ORDER BY (c.loyer_hc IS NOT NULL OR c.provisions IS NOT NULL) DESC, (o.lot_id = $2) DESC, array_position($1::bigint[], o.id) LIMIT 1`,
+          [ids, Number(r.lot_id)]);
+        const p = porteuse[0];
+        const avant = p === undefined ? null : { principal: enCentimes(p.loyer) ?? null, provisions: enCentimes(p.provisions) ?? null };
+        const change = avant === null ? (loyer.principal !== null || loyer.provisions !== null)
+          : avant.principal !== loyer.principal || avant.provisions !== loyer.provisions;
+        if (p !== undefined && change) {
+          await ecrireLoyerDans(q, Number(p.id), Number(p.lot_id), loyer, auteur, true);
+          // 🔴 Arno (25/10/2026) — LA COPIE du loyer sur la ligne de suivi du bail (honoraires de gestion du Suivi) suit, dans la MÊME
+          // transaction : le bail est la source, la copie ne l'emporte jamais.
+          if (bailId !== null && await colonneExisteMemo('gestion_location_activite', 'loyer_hc')) {
+            await q(`UPDATE gestion_location_activite SET loyer_hc = $2, charges = $3 WHERE bail_id = $1 AND annule_le IS NULL`,
+              [bailId, loyer.principal === null ? null : loyer.principal / 100, loyer.provisions === null ? null : loyer.provisions / 100]);
+          }
         }
       }
-    }
-    return { etat: 'ok', data: undefined };
-  });
+      return { etat: 'ok', data: undefined };
+    });
+  } catch (e) {
+    // 🔴 Arno (30/11/2026) — la ligne du Suivi porte d'autres honoraires : rien n'est écrit, l'écran pose « ancienne → nouvelle ».
+    if (e instanceof RefusHonorairesSuivi) return { etat: 'refus', motif: e.message, ecartsSuivi: e.ecarts };
+    throw e;
+  }
 }

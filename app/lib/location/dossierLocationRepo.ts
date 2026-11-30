@@ -1,4 +1,7 @@
 import 'server-only';
+import { lireMontant } from './suivi/suivi';
+import { RefusHonorairesSuivi } from './suivi/honorairesSuiviRepo';
+import { ttcDuFormulaireLu, type EcartHonoraire } from './suivi/formulaireVersSuivi';
 import { query, withTransaction } from '../db/client';
 import { chargesCoproDisponible, ecrireChargesCoproDans } from './chargesCoproRepo';
 import { indiceDuBailDisponible } from './indicesRepo';
@@ -129,6 +132,8 @@ async function lectureDuBail(bailId: number, a: Record<string, unknown> | null, 
     valeurs: fiche === null ? c.conditions : { ...c.conditions, chargesCopro: fiche.sorte === 'valeur' ? fiche.valeur : null },
     loyer: c.loyer ?? null,
     lignesHonoraires: c.honoraires === null ? [] : c.honoraires.etat === 'ok' || c.honoraires.etat === 'saisi' ? lignesHonoraires(c.honoraires).map((x) => ({ mot: x.mot, valeur: x.valeur })) : [],
+    honorairesTtc: ttcDuFormulaireLu({ totalProprietaireTtc: c.honoraires !== null && (c.honoraires.etat === 'ok' || c.honoraires.etat === 'saisi') ? c.honoraires.total : null,
+      honorairesAgenceCentimes: c.conditions.sommes.honorairesAgence }),
   };
   const famille = familleDuLot({ categorie: b.categorie, nature: b.nature, typeBien: b.type_bien });
   const comp = famille === 'logement' || famille === 'local' ? await complementsDuBien(lotId) : null;
@@ -247,7 +252,7 @@ async function derniereModification(lu: LectureDossier): Promise<{ par: string; 
 
 export type IssueModificationDossier =
   | { etat: 'ok'; data: { changements: ChangementDossier[]; note?: string } }
-  | { etat: 'conflit'; motif: string } | { etat: 'refus'; motif: string } | { etat: 'non_rattache' } | { etat: 'inconnu' } | { etat: 'sans_schema' };
+  | { etat: 'conflit'; motif: string } | { etat: 'refus'; motif: string; ecartsSuivi?: EcartHonoraire[] } | { etat: 'non_rattache' } | { etat: 'inconnu' } | { etat: 'sans_schema' };
 
 /**
  * LIRE → REFUSER, sans rien écrire : la lecture, le conflit (version), les refus, les changements. Sert aussi à la « Fiche locataire »
@@ -303,7 +308,10 @@ export async function modifierDossierLocation(cible: number | { bailId: number }
   const activiteId = lu.activiteId;
   if (changements.length === 0) return { etat: 'ok', data: { changements } };
   const faits: string[] = [];
-  const partiel = (motif: string): IssueModificationDossier => ({ etat: 'refus', motif: faits.length === 0 ? motif : `${motif} Ont été enregistrés : ${faits.join(', ')}.` });
+  const partiel = (motif: string, ecartsSuivi?: EcartHonoraire[]): IssueModificationDossier => ({ etat: 'refus', motif: faits.length === 0 ? motif : `${motif} Ont été enregistrés : ${faits.join(', ')}.`,
+    ...(ecartsSuivi === undefined ? {} : { ecartsSuivi }) });
+  /* 🔴 Arno (30/11/2026, 14h55) — l'écran a montré « ancienne → nouvelle » pour les honoraires de la ligne du Suivi, et l'on a confirmé. */
+  const suiviHonoraires = { confirmerHonorairesSuivi: brutRecu.confirmerHonorairesSuivi === true };
 
   // ① LES LOCATAIRES — la fiche de l'annuaire (source unique), par son geste (journal par champ, copie du nom suivie).
   for (const loc of s.locataires) {
@@ -318,8 +326,8 @@ export async function modifierDossierLocation(cible: number | { bailId: number }
   // ③ LES CONDITIONS D'ENTRÉE (une nouvelle version pour le bail) ; l'ENTRETIEN du bien (sa fiche).
   const cond = changements.filter((c) => c.bloc === 3 && c.champ !== 'Entretien à prévoir' && c.champ !== 'Entretiens' && c.champ !== LIBELLE_CHARGES_COPRO_LIGNE);
   if (cond.length > 0 && lu.conditions !== null && s.conditions !== null) {
-    const r = await modifierConditionsEntree(lu.conditions.occupationId, { ...versEnvoiConditions(s.conditions), loyer: { ...s.conditions.loyer } }, auteur);
-    if (r.etat !== 'ok') return partiel('motif' in r && typeof r.motif === 'string' ? r.motif : 'Les conditions d’entrée n’ont pas pu être modifiées.');
+    const r = await modifierConditionsEntree(lu.conditions.occupationId, { ...versEnvoiConditions(s.conditions), loyer: { ...s.conditions.loyer } }, auteur, false, false, suiviHonoraires);
+    if (r.etat !== 'ok') return partiel('motif' in r && typeof r.motif === 'string' ? r.motif : 'Les conditions d’entrée n’ont pas pu être modifiées.', r.etat === 'refus' ? r.ecartsSuivi : undefined);
     await journaliserChamps({ entite: 'location_bail', id: lu.bailId, lotId: lu.lotId, action: 'location_dossier_conditions', changements: cond, auteur });
     faits.push(...cond.map((c) => c.champ));
   }
@@ -336,7 +344,7 @@ export async function modifierDossierLocation(cible: number | { bailId: number }
     const loyerChange = avant === null ? (loyer.principal !== null || loyer.provisions !== null) : avant.principal !== loyer.principal || avant.provisions !== loyer.provisions;
     const avecLoyer = loyerChange && await honorairesGestionDisponible();
     const avecCopie = avecLoyer && await colonneExisteMemo('gestion_location_activite', 'loyer_hc');
-    await withTransaction(async (q) => {
+    try { await withTransaction(async (q) => {
       if (avecLoyer) {
         await ecrireLoyerDans(q, n(occ[0].id), n(occ[0].lot_id), loyer, auteur, true);
         // La copie du loyer sur la ligne de suivi du bail suit, comme à la modification (le bail est la source).
@@ -345,8 +353,12 @@ export async function modifierDossierLocation(cible: number | { bailId: number }
             [lu.bailId, loyer.principal === null ? null : loyer.principal / 100, loyer.provisions === null ? null : loyer.provisions / 100]);
         }
       }
-      await enregistrerConditionsEntreeDans(q, occ.map((o) => n(o.id)), lu.lotId, v.valeurs, honoraires, auteur, lu.bailId);
-    });
+      await enregistrerConditionsEntreeDans(q, occ.map((o) => n(o.id)), lu.lotId, v.valeurs, honoraires, auteur, lu.bailId, suiviHonoraires);
+    }); } catch (e) {
+      // 🔴 Arno (30/11/2026) — la ligne du Suivi porte d'autres honoraires : rien n'est écrit (transaction annulée), l'écran pose la question.
+      if (e instanceof RefusHonorairesSuivi) return partiel(e.message, e.ecarts);
+      throw e;
+    }
     await journaliserChamps({ entite: 'location_bail', id: lu.bailId, lotId: lu.lotId, action: 'location_dossier_conditions', changements: cond, auteur });
     faits.push(...cond.map((c) => c.champ));
   }
@@ -374,7 +386,15 @@ export async function modifierDossierLocation(cible: number | { bailId: number }
   if (suivi.length > 0) {
     if (activiteId === null) return partiel('Ce bail n’a pas encore de ligne de suivi : le suivi commercial s’enregistre par son propre chemin.');
     const conserver = s.suivi.apporteurTaux === lu.suivi.apporteurTaux && s.suivi.commissionApporteur === lu.suivi.commissionApporteur;
-    const r = await mettreAJourActivite(activiteId, s.suivi, auteur, { conserverMontants: conserver });
+    /* 🔴 Arno (30/11/2026, 14h55) — le formulaire (③) vient de nourrir la ligne : une case d'honoraires que le bloc 4 n'a PAS changée prend la
+       valeur de la ligne telle qu'elle est maintenant (jamais l'ancienne, qui déferait la reprise) ; une case changée dans le bloc 4 reste. */
+    const relue = cond.length === 0 ? null : (await query<{ p: string; l: string }>(
+      'SELECT hono_proprietaire_ht::text AS p, hono_locataire_ht::text AS l FROM gestion_location_activite WHERE id = $1 AND annule_le IS NULL', [activiteId])).rows[0];
+    const meme = (a: string, b: string): boolean => lireMontant(a) === lireMontant(b);
+    const suiviAEcrire = relue === undefined || relue === null ? s.suivi : { ...s.suivi,
+      honoProprietaireHt: meme(s.suivi.honoProprietaireHt, lu.suivi.honoProprietaireHt) ? relue.p : s.suivi.honoProprietaireHt,
+      honoLocataireHt: meme(s.suivi.honoLocataireHt, lu.suivi.honoLocataireHt) ? relue.l : s.suivi.honoLocataireHt };
+    const r = await mettreAJourActivite(activiteId, suiviAEcrire, auteur, { conserverMontants: conserver });
     if (r.etat !== 'ok') return partiel('motif' in r ? r.motif : 'Le suivi commercial n’a pas pu être modifié.');
     await journaliserChamps({ entite: 'location_activite', id: activiteId, lotId: lu.lotId, action: 'location_dossier_suivi', changements: suivi, auteur });
     faits.push(...suivi.map((c) => c.champ));

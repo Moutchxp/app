@@ -3,7 +3,7 @@
 import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
 import { useState } from 'react';
 import { ContenuConditionsBail, CSS_CONDITIONS_BAIL, useConditionsBail } from './BlocConditionsBail';
-import { ContenuSuiviLocataire, CSS_SUIVI_LOCATAIRE, RecapSuivi, useSuiviLocataire } from './SuiviCommercialLocataire';
+import { ContenuSuiviLocataire, CSS_SUIVI_LOCATAIRE, RecapEcartsSuivi, RecapSuivi, useSuiviLocataire, useSuivreBloc3 } from './SuiviCommercialLocataire';
 import { BlocEnvoiFicheLocataire } from './EnvoiAdhocMonga';
 import { CSS_SUIVI_COMMERCIAL } from './SuiviCommercial';
 import { CSS_CONDITIONS } from './ConditionsEntree';
@@ -49,6 +49,8 @@ export function ligneRepliee(o: { conditionsVides: boolean; suiviVide: boolean; 
 
 function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: ReturnType<typeof useConditionsBail>; bailId: number }) {
   const bloc4 = useSuiviLocataire(locataireId, { bailId });
+  // 🔴 Arno (30/11/2026, 14h55) — le bloc 4 reprend les honoraires du bloc 3 (aucune double saisie).
+  useSuivreBloc3(bloc4, bloc3.honorairesTtc);
   const [ouvert, setOuvert] = useState(false);
   const [issue, setIssue] = useState<Issue>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -59,6 +61,8 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
   const suiviVide = c4 === null || c4.sorte === 'sans_ligne' || (c4.sorte === 'ligne' && !c4.valide);
   const ligne = ligneRepliee({ conditionsVides: e3.creation === true, suiviVide, ouvert });
   const changements = [...bloc3.changements, ...bloc4.changements];
+  // Ce que l'enregistrement du bloc 3 remplacerait sur la ligne du Suivi (valeurs remplies et différentes) : dans la même fenêtre « ancienne → nouvelle ».
+  const ecartsSuivi = bloc3.changements.length > 0 ? bloc4.ecartsLigne(bloc3.honorairesTtc) : [];
   const aEnregistrer = bloc3.changements.length > 0 || bloc3.touche || bloc4.touche;
   const manques = [...(bloc3.touche ? bloc3.manques : []), ...(bloc4.touche ? bloc4.manques : [])];
 
@@ -92,7 +96,8 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
         ...(s.honorairesSaisis !== undefined ? { honorairesSaisis: s.honorairesSaisis } : {}) };
       const suivi = bloc4.changements.length > 0 ? bloc4.envoi : null;
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-svav-confirmation': 'propre' },
-        body: JSON.stringify({ action: 'enregistrer-conditions-fiche-locataire', id: locataireId, bailId, conditions, suivi, ecran: ECRAN_FICHE_LOCATAIRE_LOCATION }) });
+        body: JSON.stringify({ action: 'enregistrer-conditions-fiche-locataire', id: locataireId, bailId, conditions, suivi, ecran: ECRAN_FICHE_LOCATAIRE_LOCATION,
+          ...(ecartsSuivi.length > 0 ? { confirmerHonorairesSuivi: true } : {}) }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; data?: { note?: string } };
       if (d.etat === 'ok') {
         setIssue(null);
@@ -160,6 +165,7 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
               </div>
             )}
             {bloc4.changements.length > 0 && <RecapSuivi changements={bloc4.changements} creation={c4?.sorte === 'sans_ligne'} />}
+            <RecapEcartsSuivi ecarts={ecartsSuivi} />
             <p className="loc-muet" data-aucun-mail-conditions-suivi>Aucun mail n’est envoyé par cet enregistrement.</p>
           </div>
         </ModaleIssue>

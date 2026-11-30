@@ -1,4 +1,5 @@
 import { lireMontant, lireTauxPourcent, verifierActivite, type TypeActivite } from './suivi/suivi';
+import type { HonorairesTtcFormulaire } from './suivi/formulaireVersSuivi';
 import type { SuiviDossier } from './dossierLocation';
 
 /**
@@ -39,7 +40,9 @@ export type CourantSuivi =
   /** Le locataire n'a aucun bail : rien à suivre. */
   | { sorte: 'sans_bail' };
 
-export interface LectureSuiviLocataire { locataireId: number; courant: CourantSuivi; autres: BailDuLocataire[] }
+export interface LectureSuiviLocataire { locataireId: number; courant: CourantSuivi; autres: BailDuLocataire[];
+  /** 🔴 Arno (30/11/2026, 14h55) — les honoraires du formulaire locataire du bail (TTC) : le bloc les montre sans ressaisie ; null : aucun. */
+  formulaire?: HonorairesTtcFormulaire | null }
 
 /** Le bloc a-t-il été validé pour ce bail ? L'origine du contact est renseignée (sinon : « À qualifier »). PUR. */
 export const suiviValide = (s: { origineContact?: SuiviDossier['origineContact'] }): boolean => s.origineContact !== null && s.origineContact !== undefined;

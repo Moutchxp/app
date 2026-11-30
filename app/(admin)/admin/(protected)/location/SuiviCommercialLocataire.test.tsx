@@ -125,9 +125,12 @@ describe('🔴 la « Fiche locataire » du Suivi du mois montre le bloc 4', () =
     expect(document.querySelector('[data-suivi-vide]')?.textContent).toContain('Rien n’a encore été validé dans ce bloc');
     expect(q<HTMLInputElement>('[data-date-signature]').value).toBe('');
     expect(q<HTMLInputElement>('[data-hono-proprietaire-ht]').value).toBe('');
+    // 🔴 Arno (30/11/2026, 14h55) — « On ne doit pas saisir deux fois la même information » : le bloc vide reprend les honoraires d'agence du
+    // bloc 3 (680,86 € TTC → 567,38 € HT), sans que cela compte comme une modification.
+    expect(q<HTMLInputElement>('[data-hono-locataire-ht]').value).toBe('567,38');
     expect(q('[data-negociateur]').textContent).toContain('— aucun —');
     const manques = document.querySelector('[data-manques-suivi]')!;
-    expect(manques.textContent).toMatch(/^Reste à renseigner \(4\) : Suivi commercial : la date de signature · /);
+    expect(manques.textContent).toMatch(/^Reste à renseigner \(3\) : Suivi commercial : la date de signature · /);
     expect((document.querySelector('[data-enregistrer-fiche]') as HTMLButtonElement).disabled).toBe(true);
     expect(document.querySelector('[data-etat-fiche]')?.textContent).toBe('Aucune modification.');
     // Touché mais incomplet : « Enregistrer » dit ce qui manque ; rien ne part.

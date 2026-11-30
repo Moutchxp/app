@@ -1,5 +1,6 @@
 'use client';
 
+import { eurosHonoraire, type EcartHonoraire } from '../../../../lib/location/suivi/formulaireVersSuivi';
 import type { MandatDUnBien } from '../../../../lib/location/mandatParBienRepo';
 import { PropositionRattachement } from '../location/PropositionRattachement';
 import { adresseImmeuble } from '../../../../lib/gestion/syndics';
@@ -91,13 +92,17 @@ function useFiche<T>(parametres: string): { lu: Lu<T>; relire: () => void } {
 
 /** Le dernier état de mail rendu par la route (sortie / réactivation, Arno 18/10/2026) — lu juste après `envoyer`. */
 let dernierMail: { envoye: boolean; ignore: boolean; motif: string | null } | undefined;
+/** 🔴 Arno (30/11/2026) — le dernier refus « la ligne du Suivi porte d'autres honoraires » : ce qu'il remplacerait (ancienne → nouvelle). */
+let derniersEcartsSuivi: EcartHonoraire[] = [];
 
 async function envoyer(corps: Record<string, unknown>): Promise<string | null> {
   dernierMail = undefined;
+  derniersEcartsSuivi = [];
   try {
     const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-    const d = await res.json() as { etat?: string; motif?: string; message?: string; mail?: { envoye: boolean; ignore: boolean; motif: string | null } };
+    const d = await res.json() as { etat?: string; motif?: string; message?: string; mail?: { envoye: boolean; ignore: boolean; motif: string | null }; ecartsSuivi?: EcartHonoraire[] };
     if (d.etat === 'ok') { dernierMail = d.mail; return null; }
+    if (Array.isArray(d.ecartsSuivi)) derniersEcartsSuivi = d.ecartsSuivi;
     if (d.etat === 'sans_schema') return MOTIF_SANS_MIGRATION;
     if (d.etat === 'inconnu') return 'Cette fiche n’existe plus.';
     return d.motif ?? d.message ?? 'Enregistrement refusé.';
@@ -1105,17 +1110,22 @@ export function GestesConditionsBail({ c, l, modifiable, apres }: {
   const saisiMain = c.honoraires?.etat === 'saisi';
   const proposerRecalcul = (c.honoraires?.etat === 'surface_manquante' || saisiMain) && surfaceConnue;
   const [confirmerRemplacement, setConfirmerRemplacement] = useState(false);
+  /* 🔴 Arno (30/11/2026, 14h55) — la ligne du Suivi du bail porte déjà d'AUTRES honoraires : « ancienne → nouvelle », une seule confirmation. */
+  const [ecartsSuivi, setEcartsSuivi] = useState<EcartHonoraire[]>([]);
   const manque = saisie === null ? {} : manquesConditions(versEnvoiConditions(saisie));
   const manqueDe = (k: string): React.ReactNode => (tente && manque[k] !== undefined ? <p className="loc-manque" role="alert">{manque[k]}</p> : null);
-  const enregistrer = async (): Promise<void> => {
+  const enregistrer = async (confirmerHonorairesSuivi = false): Promise<void> => {
     if (saisie === null || l === undefined) return;
     setTente(true);
     if (Object.keys(manque).length > 0) { setMotif(`Reste à renseigner : ${Object.values(manque).map((m) => m.replace(/[.?]$/, '')).join(' · ')}.`); return; }
     setEnvoi(true);
     const m = await envoyer({ action: 'conditions-entree', occupationId: l.occupationId, conditions: versEnvoiConditions(saisie),
-      ...(recalcul !== null ? { recalculerHonoraires: true, ...(saisiMain ? { remplacerSaisie: true } : {}) } : {}) });
+      ...(recalcul !== null ? { recalculerHonoraires: true, ...(saisiMain ? { remplacerSaisie: true } : {}) } : {}),
+      ...(confirmerHonorairesSuivi ? { confirmerHonorairesSuivi: true } : {}) });
     setEnvoi(false);
+    if (m !== null && derniersEcartsSuivi.length > 0 && !confirmerHonorairesSuivi) { setEcartsSuivi(derniersEcartsSuivi); setMotif(null); return; }
     if (m !== null) { setMotif(m); return; }
+    setEcartsSuivi([]);
     setSaisie(null); setTente(false); setMotif(null); setRecalcul(null); apres();
   };
   const calculer = async (): Promise<void> => {
@@ -1170,6 +1180,17 @@ export function GestesConditionsBail({ c, l, modifiable, apres }: {
           <BlocConditionsEntree valeur={saisie} onChange={(v) => { setSaisie(v); setMotif(null); }} manque={manqueDe}
             honoraires={{ calcul: recalcul ?? c.honoraires ?? null, lienBien: null }} dateEntree={l?.entree ?? null} />
           {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
+          {/* 🔴 Arno (30/11/2026) — rien n'est écrit tant que « Remplacer et enregistrer » n'est pas cliqué ; « Revenir » laisse tout tel quel. */}
+          {ecartsSuivi.length > 0 && (
+            <div className="loc-alerte loc-alerte--orange" role="alertdialog" aria-label="Remplacer les honoraires de la ligne du Suivi" data-confirmer-ecarts-suivi>
+              <p style={{ margin: 0 }}>La ligne du <strong>Suivi du mois</strong> de ce bail porte déjà d’autres honoraires. Ceux du formulaire les remplaceront :</p>
+              <ul style={{ margin: 0 }}>{ecartsSuivi.map((e) => <li key={e.champ} data-ecart-suivi={e.colonne}>{e.champ} : {eurosHonoraire(e.avant)} → <strong>{eurosHonoraire(e.apres)}</strong></li>)}</ul>
+              <div className="loc-boutons" style={{ justifyContent: 'flex-start' }}>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEcartsSuivi([])} data-revenir-ecarts-suivi>Revenir</button>
+                <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi} onClick={() => { void enregistrer(true); }} data-confirmer-ecarts-suivi-bouton>Remplacer et enregistrer</button>
+              </div>
+            </div>
+          )}
           <div className="loc-boutons" style={{ justifyContent: 'flex-start' }}>
             <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi} onClick={() => { void enregistrer(); }} data-enregistrer-conditions>
               {envoi ? 'Enregistrement…' : 'Enregistrer'}</button>

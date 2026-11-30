@@ -38,6 +38,9 @@ import type { AnnexeLouee } from './annexesGestion';
 import type { OrigineDuBien } from '../origineProprietaire';
 import { unifierNegociateurs } from './negociateurIdentite';
 import { lireAliasNegociateurs, lireComptesNegociateurs } from './negociateurIdentiteRepo';
+import { honorairesDuBail } from './honorairesSuiviRepo';
+import { honorairesDuFormulaire } from './formulaireVersSuivi';
+import { conditionsEntreeDisponible } from '../conditionsEntreeRepo';
 
 /**
  * ══ LOCATION — « OUTILS DE SUIVI » : ACCÈS À LA BASE (Arno, 22/10/2026, migration 406) ════════════════════════════════════
@@ -1182,6 +1185,13 @@ async function enregistrerActiviteBailTx(bailId: unknown, brut: unknown, auteur:
       await journaliserChoixLigneImportee(q, { activiteId: cible.id, action: 'ligne_importee_reliee', bailId: id, lignes: [cible], auteur });
       return { etat: 'ok', data: { id: cible.id } } as const;
     }
+    /* 🔴🔴 Arno (30/11/2026, 14h55) — « On ne doit pas saisir deux fois la même information » : une ligne NOUVELLE de ce bail dont une case
+       d'honoraires arrive vide (0) prend celle du formulaire locataire (conditions d'entrée, la source) ; une case remplie à l'écran reste telle
+       quelle (le formulaire la verra « ancienne → nouvelle »). Jamais pour le « Mandat de gestion seul » (sans honoraire, règle 430). */
+    const duFormulaire = seule || dejaLigne || !(await conditionsEntreeDisponible()) ? null : await honorairesDuBail(q, id);
+    const f = duFormulaire === null ? null : honorairesDuFormulaire(duFormulaire);
+    const honoP = a.honoProprietaireHt === 0 && f?.proprietaireHt != null ? f.proprietaireHt : a.honoProprietaireHt;
+    const honoL = a.honoLocataireHt === 0 && f?.locataireHt != null ? f.locataireHt : a.honoLocataireHt;
     const { rows } = await q<{ id: string }>(
       `INSERT INTO gestion_location_activite
          (type, date_signature, bail_id, lot_id, proprietaire_id, locataire_id, libelle_proprietaire, libelle_locataire,
@@ -1201,7 +1211,7 @@ async function enregistrerActiviteBailTx(bailId: unknown, brut: unknown, auteur:
          modifie_le = now(), modifie_par_libelle = $22
        RETURNING id`,
       [a.type === 'avenant' ? 'avenant' : a.type === 'gestion_seule' ? 'gestion_seule' : 'bail', a.dateSignature, id, lotId, proprietaireId, locs.rows[0] ? num(locs.rows[0].id) : null,
-        b.proprio ?? '', locs.rows.map((r) => r.libelle).join(', '), a.honoProprietaireHt, a.honoLocataireHt,
+        b.proprio ?? '', locs.rows.map((r) => r.libelle).join(', '), honoP, honoL,
         a.negociateurId, negociateur ?? '', a.apporteurId, a.apporteurTaux, a.mandatGestion, prime, a.avecGestion,
         origines.proprietaire, a.origineProprietaire, origines.locataire, a.origineLocataire, auteur.libelle,
         loyerHc, charges]);

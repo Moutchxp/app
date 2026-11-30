@@ -6,7 +6,8 @@ import { LoyersRevises } from './IndicesLoyers';
 import { useLecture } from './commun';
 import { montantHonorairesSaisi, MOTIF_MONTANT_SAISI, type CalculHonoraires } from '../../../../lib/location/honorairesProprietaire';
 import { BlocEntretien, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
-import { CONDITIONS_VIDES, manquesConditions, montantSaisi, versEnvoiConditions, versSaisieConditions, type SaisieConditions } from '../../../../lib/location/conditionsEntree';
+import { CONDITIONS_VIDES, enCentimes, manquesConditions, montantSaisi, versEnvoiConditions, versSaisieConditions, type SaisieConditions } from '../../../../lib/location/conditionsEntree';
+import type { HonorairesTtcFormulaire } from '../../../../lib/location/suivi/formulaireVersSuivi';
 import { chargesDesLots, signalCharges } from '../../../../lib/location/chargesDesLots';
 import { manquesEntretien } from '../../../../lib/location/bienComplet';
 import { changementsDossier, type ChangementDossier, type LectureDossier, type NomsDossier, type SaisieDossier } from '../../../../lib/location/dossierLocation';
@@ -185,8 +186,15 @@ export function useConditionsBail(activiteId: number | null, o: { locataireId?: 
     entretien: etat.entretien === null ? null : (() => { const e = versEnvoiEntretien(etat.entretien); return { aPrevoir: e.entretienAPrevoir, entretiens: e.entretiens }; })(),
   };
   const changements: ChangementDossier[] = etat.sorte !== 'ok' || saisie === null ? [] : changementsDossier(etat.l, saisie, NOMS_SANS_BLOC4).filter((c) => c.bloc === 3);
+  /* 🔴 Arno (30/11/2026, 14h55) — les honoraires de CE formulaire (TTC), tels qu'ils sont à l'écran : propriétaire = le montant du formulaire en
+     création (calculé ou saisi), sinon celui enregistré ; locataire = les honoraires d'agence des sommes dues. Le bloc 4 les reprend. */
+  const ttcLu = (t: string | null | undefined): number | null => { const c = enCentimes(t ?? ''); return typeof c === 'number' ? c / 100 : null; };
+  const honorairesTtc: HonorairesTtcFormulaire | null = etat.sorte !== 'ok' ? null : {
+    proprietaire: creation ? ttcLu(hono.valeur) : etat.l.conditions?.honorairesTtc?.proprietaire ?? null,
+    locataire: etat.conditions === null ? null : ttcLu(etat.conditions.sommes.honorairesAgence),
+  };
   return {
-    etat, saisie, changements, lire, creation, touche, manques, manqueDe, tente, setTente, toucher, hono, setHono,
+    etat, saisie, changements, lire, creation, touche, manques, manqueDe, tente, setTente, toucher, hono, setHono, honorairesTtc,
     poserConditions: (c: SaisieConditions) => setEtat((e) => (e.sorte === 'ok' ? { ...e, conditions: c } : e)),
     poserEntretien: (x: SaisieEntretien) => setEtat((e) => (e.sorte === 'ok' ? { ...e, entretien: x } : e)),
     /** Ce qui part au serveur (bloc 3 seulement : le serveur ignore le reste). */

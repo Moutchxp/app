@@ -1,8 +1,9 @@
 'use client';
 
 import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11/2026, décision (a)) le rond gris « loc-num » devient la pastille partagée
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BlocSuiviCommercial, CSS_SUIVI_COMMERCIAL, ttcDepuisHt, useParametresSuivi, type ParametresSuivi } from './SuiviCommercial';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BlocSuiviCommercial, CSS_SUIVI_COMMERCIAL, htDepuisTtc, ttcDepuisHt, useParametresSuivi, type ParametresSuivi } from './SuiviCommercial';
+import { ecartsAvecLaLigne, eurosHonoraire, ttcSuiviAvecFormulaire, type CaseHonoraire, type EcartHonoraire, type HonorairesTtcFormulaire } from '../../../../lib/location/suivi/formulaireVersSuivi';
 import { BlocReplie, CSS_BLOC_REPLIE } from './BlocReplie';
 import { LigneManques } from './LigneManques';
 import { ModaleIssue } from './ModaleIssue';
@@ -48,6 +49,17 @@ export function useSuiviLocataire(locataireId: number, o: { bailId?: number | nu
   const [saisie, setSaisie] = useState<SuiviDossier | null>(null);
   const [ttc, setTtc] = useState<{ proprietaire: string; locataire: string }>({ proprietaire: '', locataire: '' });
   const [n, setN] = useState(0);
+  /* 🔴🔴 Arno (30/11/2026, 14h55) — « On ne doit pas saisir deux fois la même information » : les honoraires du formulaire locataire (bloc 3)
+     — ceux du bail lus en base, puis ceux que l'on change dans le bloc 3 de l'écran (`suivreFormulaire`) — remplissent les cases d'honoraires
+     de ce bloc : une case vide de la ligne les prend ; une case changée dans le formulaire les suit. Un bloc VIDE (aucune ligne, ou
+     « À qualifier ») les prend aussi dans son état de départ : la reprise seule n'est pas une modification du bloc. */
+  const formulaire = useRef<HonorairesTtcFormulaire | null>(null);
+  const suivies = useRef<Set<CaseHonoraire>>(new Set());
+  const reprendreAuDepart = (c: CourantSuivi, dep: SuiviDossier | null, t: { proprietaire: string; locataire: string }): SuiviDossier | null => {
+    if (dep === null || (c.sorte === 'ligne' && c.valide) || ((c.sorte === 'ligne' || c.sorte === 'sans_ligne') && c.enPlace !== null)) return dep;
+    return { ...dep, honoProprietaireHt: t.proprietaire === '' ? dep.honoProprietaireHt : htDepuisTtc(t.proprietaire),
+      honoLocataireHt: t.locataire === '' ? dep.honoLocataireHt : htDepuisTtc(t.locataire) };
+  };
   const url = `${API}?suiviLocataire=${locataireId}${bailId !== null ? `&bail=${bailId}` : ''}${activiteId !== null ? `&activite=${activiteId}` : ''}${o.nonRattache === true ? '&nonRattache=1' : ''}`;
   const charger = useCallback((): Promise<{ etat?: string; data?: LectureSuiviLocataire } | null> =>
     fetch(url, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: LectureSuiviLocataire }>).catch(() => null), [url]);
@@ -58,12 +70,18 @@ export function useSuiviLocataire(locataireId: number, o: { bailId?: number | nu
       return;
     }
     const l = d.data;
-    const dep = suiviDeDepart(l.courant);
+    const dep0 = suiviDeDepart(l.courant);
+    // Les TTC du bloc : déduits des HT de départ (le HT qu'ils redonnent est exactement celui-là : aucun écart inventé à l'ouverture)…
+    const ligne = { proprietaire: dep0 === null ? '' : ttcDe(dep0.honoProprietaireHt), locataire: dep0 === null ? '' : ttcDe(dep0.honoLocataireHt) };
+    // … puis ceux du formulaire (lu en base, ou en cours de saisie dans le bloc 3) sur les cases vides et celles qu'on y a changées.
+    if (formulaire.current === null && l.formulaire !== undefined) formulaire.current = l.formulaire;
+    const enPlace = (l.courant.sorte === 'ligne' || l.courant.sorte === 'sans_ligne') && l.courant.enPlace !== null;
+    const t = enPlace ? ligne : ttcSuiviAvecFormulaire(ligne, formulaire.current, suivies.current);
+    const dep = reprendreAuDepart(l.courant, dep0, t);
     setEtat({ sorte: 'ok', l });
     setDepart(dep);
     setSaisie(dep);
-    // Les TTC du bloc : déduits des HT de départ (le HT qu'ils redonnent est exactement celui-là : aucun écart inventé à l'ouverture).
-    setTtc({ proprietaire: dep === null ? '' : ttcDe(dep.honoProprietaireHt), locataire: dep === null ? '' : ttcDe(dep.honoLocataireHt) });
+    setTtc(t);
     setN((x) => x + 1);
   }, []);
   const lire = useCallback(async (): Promise<void> => { appliquer(await charger()); }, [appliquer, charger]);
@@ -88,6 +106,22 @@ export function useSuiviLocataire(locataireId: number, o: { bailId?: number | nu
   }, [charger]);
 
   const courant = etat.sorte === 'ok' ? etat.l.courant : null;
+  /** Le bloc 3 de l'écran a changé ses honoraires (TTC) : les cases changées les suivent ici. */
+  const suivreFormulaire = useCallback((f: HonorairesTtcFormulaire): void => {
+    const avant = formulaire.current;
+    formulaire.current = f;
+    const changees = (['proprietaire', 'locataire'] as const).filter((k) => f[k] !== null && (avant === null || avant[k] !== f[k]));
+    if (changees.length === 0 || etat.sorte !== 'ok') return;
+    const c = etat.l.courant;
+    if ((c.sorte === 'ligne' || c.sorte === 'sans_ligne') && c.enPlace !== null) return;
+    for (const k of changees) suivies.current.add(k);
+    const t = ttcSuiviAvecFormulaire(ttc, f, new Set(changees));
+    if (t.proprietaire === ttc.proprietaire && t.locataire === ttc.locataire) return;
+    setTtc(t);
+    const repris = { proprietaire: changees.includes('proprietaire') ? t.proprietaire : '', locataire: changees.includes('locataire') ? t.locataire : '' };
+    setDepart((d) => reprendreAuDepart(c, d, repris));
+    setSaisie((x) => reprendreAuDepart(c, x, repris));
+  }, [etat, ttc]);
   const noms = useMemo(() => nomsDepuis(parametres.lu), [parametres.lu]);
   const enPlace = courant !== null && (courant.sorte === 'ligne' || courant.sorte === 'sans_ligne') && courant.enPlace !== null;
   const manques = saisie === null || courant === null || (courant.sorte !== 'ligne' && courant.sorte !== 'sans_ligne') ? []
@@ -100,8 +134,15 @@ export function useSuiviLocataire(locataireId: number, o: { bailId?: number | nu
   const prerempli = courant !== null && courant.sorte === 'ligne' && courant.valide;
   const touche = depart !== null && saisie !== null && (prerempli ? brut.length > 0 || (champsSuivi(saisie, noms) === null && suiviTouche(depart, saisie)) : suiviTouche(depart, saisie));
   const changements = touche ? brut : [];
+  /* 🔴 Arno (30/11/2026) — ce que l'enregistrement du formulaire changerait sur la ligne du Suivi (valeurs déjà remplies ET différentes), hors
+     ce que le bloc 4 dit déjà lui-même : la fenêtre « ancienne → nouvelle » de l'écran les montre, une seule confirmation. */
+  const ecartsLigne = (f: HonorairesTtcFormulaire | null): EcartHonoraire[] => {
+    if (courant === null || courant.sorte !== 'ligne' || courant.suivi.type !== 'bail') return [];
+    const dejaDits = new Set(changements.map((c) => c.champ));
+    return ecartsAvecLaLigne({ proprietaire: courant.suivi.honoProprietaireHt, locataire: courant.suivi.honoLocataireHt }, f).filter((e) => !dejaDits.has(e.champ));
+  };
   return {
-    etat, courant, parametres, depart, saisie, ttc, n, touche, manques, changements, lire, origineRelue,
+    etat, courant, parametres, depart, saisie, ttc, n, touche, manques, changements, lire, origineRelue, suivreFormulaire, ecartsLigne,
     poser: setSaisie, poserTtc: setTtc,
     /** Ce qui part au serveur pour le bloc 4 (seulement si on y a touché). */
     envoi: !touche || saisie === null || courant === null ? null
@@ -247,6 +288,32 @@ export function BlocSuiviCommercialLocataire({ locataireId }: { locataireId: num
       )}
       {issue?.sorte === 'ok' && <p className="mfl-ok slc-ok" role="status" data-suivi-enregistre>{issue.motif}</p>}
     </section>
+  );
+}
+
+/**
+ * 🔴🔴 Arno (30/11/2026, 14h55) — le bloc 4 SUIT les honoraires du bloc 3 de la même fenêtre (« On ne doit pas saisir deux fois la même
+ * information ») : à chaque changement des honoraires du formulaire, les cases d'honoraires du bloc 4 les reprennent.
+ */
+export function useSuivreBloc3(s: SuiviLocataire, f: HonorairesTtcFormulaire | null): void {
+  const p = f?.proprietaire ?? null;
+  const l = f?.locataire ?? null;
+  const present = f !== null;
+  const { suivreFormulaire } = s;
+  useEffect(() => { if (present) suivreFormulaire({ proprietaire: p, locataire: l }); }, [present, p, l, suivreFormulaire]);
+}
+
+/**
+ * 🔴 Arno (30/11/2026) — dans la fenêtre « ancienne → nouvelle » : les honoraires DÉJÀ REMPLIS et différents de la ligne du Suivi que
+ * l'enregistrement du formulaire remplacera (une seule confirmation : « Confirmer » les remplace, « Revenir » n'enregistre rien).
+ */
+export function RecapEcartsSuivi({ ecarts, prefixe = 'mfl' }: { ecarts: readonly EcartHonoraire[]; prefixe?: 'mfl' | 'mdl' }) {
+  if (ecarts.length === 0) return null;
+  return (
+    <div className={`${prefixe}-recap-bloc`} data-recap-ecarts-suivi>
+      <p className={`${prefixe}-recap-titre`}>Suivi du mois — honoraires de la ligne du bail, remplacés par ceux du formulaire</p>
+      <ul>{ecarts.map((e) => <li key={e.champ} data-recap-ecart={e.colonne}>{e.champ} : <span className="mfl-avant">{eurosHonoraire(e.avant)}</span> → <strong>{eurosHonoraire(e.apres)}</strong></li>)}</ul>
+    </div>
   );
 }
 

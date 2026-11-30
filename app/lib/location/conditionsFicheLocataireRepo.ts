@@ -3,6 +3,7 @@ import type { Auteur } from '../gestion/gestes';
 import { lireDossierDuBail, modifierDossierLocation, preparerDossier, type IssueDossier } from './dossierLocationRepo';
 import { enregistrerSuiviLocataire } from './suiviLocataireRepo';
 import type { ChangementDossier } from './dossierLocation';
+import type { EcartHonoraire } from './suivi/formulaireVersSuivi';
 
 /**
  * ══ 🔴🔴 Arno (20/11/2026) — LES BLOCS 3 « CONDITIONS D'ENTRÉE » ET 4 « SUIVI COMMERCIAL » SUR LA FICHE DU LOCATAIRE (Location) ═══════════════
@@ -35,7 +36,7 @@ export async function lireConditionsFicheLocataire(locataireId: number): Promise
 
 export type IssueConditionsFiche =
   | { etat: 'ok'; data: { changements: ChangementDossier[]; note?: string } }
-  | { etat: 'refus' | 'conflit'; motif: string } | { etat: 'sans_bail' } | { etat: 'inconnu' } | { etat: 'non_rattache' } | { etat: 'sans_schema' };
+  | { etat: 'refus' | 'conflit'; motif: string; ecartsSuivi?: EcartHonoraire[] } | { etat: 'sans_bail' } | { etat: 'inconnu' } | { etat: 'non_rattache' } | { etat: 'sans_schema' };
 
 export async function enregistrerConditionsFicheLocataire(locataireId: number, corps: Record<string, unknown>, auteur: Auteur): Promise<IssueConditionsFiche> {
   const bailId = entier(corps.bailId);
@@ -49,6 +50,8 @@ export async function enregistrerConditionsFicheLocataire(locataireId: number, c
   const bloc3 = conditions === null ? null : {
     version: conditions.version, conditions: conditions.conditions, entretien: conditions.entretien,
     ...(conditions.honorairesSaisis !== undefined ? { honorairesSaisis: conditions.honorairesSaisis } : {}),
+    // 🔴 Arno (30/11/2026) — « ancienne → nouvelle » confirmé pour les honoraires de la ligne du Suivi.
+    ...(corps.confirmerHonorairesSuivi === true ? { confirmerHonorairesSuivi: true } : {}),
   };
   // ① le bloc 3 contrôlé AVANT toute écriture
   if (bloc3 !== null) {
@@ -75,7 +78,8 @@ export async function enregistrerConditionsFicheLocataire(locataireId: number, c
     const m = await modifierDossierLocation({ bailId }, { ...bloc3, version }, auteur, { ficheLocataire: true });
     if (m.etat !== 'ok') {
       const motif = 'motif' in m && typeof m.motif === 'string' ? m.motif : 'Les conditions d’entrée n’ont pas été enregistrées.';
-      return { etat: m.etat === 'conflit' ? 'conflit' : 'refus', motif: suivi !== null ? `Le suivi commercial a été enregistré ; les conditions d’entrée non : ${motif}` : motif };
+      return { etat: m.etat === 'conflit' ? 'conflit' : 'refus', motif: suivi !== null ? `Le suivi commercial a été enregistré ; les conditions d’entrée non : ${motif}` : motif,
+        ...(m.etat === 'refus' && m.ecartsSuivi !== undefined ? { ecartsSuivi: m.ecartsSuivi } : {}) };
     }
     changements.push(...m.data.changements);
     if (typeof m.data.note === 'string') note = note === undefined ? m.data.note : `${note} ${m.data.note}`;

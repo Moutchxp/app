@@ -146,6 +146,9 @@ export function annonceDeLaReponse(o: { action: string; corps: Record<string, un
     return { sorte: 'succes', titre: lib.succes, lignes: o.fiche ? [['Fiche', o.fiche]] : [], notes };
   }
   if (ECHEC_DANS_SA_FENETRE.has(o.action)) return null;
+  /* 🔴 Arno (30/11/2026, 14h55) — « la ligne du Suivi porte d'autres honoraires » n'est pas un échec : c'est la QUESTION « ancienne →
+     nouvelle » que l'écran pose lui-même (une seule fenêtre, une seule confirmation) ; rien n'a été écrit. Le succès, lui, s'annonce. */
+  if (Array.isArray((o.json as { ecartsSuivi?: unknown } | null)?.ecartsSuivi) && ((o.json as { ecartsSuivi: unknown[] }).ecartsSuivi.length > 0)) return null;
   const cause: CauseEchec = causeDeLaReponse({ statut: o.statut, etat: j.etat, erreur: j.erreur });
   const motif = j.motif ?? j.message ?? (j.etat === 'inconnu' ? 'Cette fiche n’existe plus.' : null);
   return { sorte: 'erreur', titre: lib.echec.replace(/\.$/, ''), echec: explicationEchecDe(lib.echec, 'le bouton', cause, motif) };

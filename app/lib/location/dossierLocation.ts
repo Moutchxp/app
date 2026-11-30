@@ -1,4 +1,5 @@
 import { changementsCarte, type CarteApres } from '../gestion/traceFiche';
+import type { HonorairesTtcFormulaire } from './suivi/formulaireVersSuivi';
 import { enCentimes, lignesConditions, verifierConditions, versEnvoiConditions, type ConditionsEntree, type LoyerMensuel, type SaisieConditions } from './conditionsEntree';
 import { entretiensEnTexte } from './encartBien';
 import {
@@ -44,7 +45,9 @@ export interface LectureDossier {
   /** Les contacts du locataire (garants, conjoint…) rattachés au bail : montrés, modifiables depuis leur fiche. */
   contacts: { id: number; libelle: string; qualite: string | null }[];
   /** Les conditions d'entrée du bail (la dernière version) ; `null` : aucune n'a été enregistrée (rien n'est inventé). */
-  conditions: { occupationId: number; valeurs: ConditionsEntree; loyer: LoyerMensuel | null; lignesHonoraires: { mot: string; valeur: string }[] } | null;
+  conditions: { occupationId: number; valeurs: ConditionsEntree; loyer: LoyerMensuel | null; lignesHonoraires: { mot: string; valeur: string }[];
+    /** 🔴 Arno (30/11/2026) — les honoraires du formulaire en euros TTC (propriétaire calculé ou saisi, agence) : le bloc 4 les montre. */
+    honorairesTtc?: HonorairesTtcFormulaire } | null;
   /**
    * 🔴 Arno (27/10/2026) — sans conditions d'entrée (`conditions` null) : le loyer de départ déjà connu du bail (migration 370), pour
    * PRÉ-REMPLIR le formulaire vide de la « Fiche locataire » ; absent ou `null` : aucun.

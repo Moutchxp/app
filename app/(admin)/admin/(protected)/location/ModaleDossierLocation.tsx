@@ -12,7 +12,9 @@ import { CSS_ENTRETIEN, versEnvoiEntretien, versSaisieEntretien, type SaisieEntr
 import { ModaleIssue } from './ModaleIssue';
 import { CSS_MODALE_CARACTERISTIQUES, ModaleCaracteristiquesBien } from './ModaleCaracteristiquesBien';
 import { conditionsApresRelecture, ContenuBienLoue, ContenuConditionsBail, CSS_CONDITIONS_BAIL } from './BlocConditionsBail';
-import { versSaisieConditions, type SaisieConditions } from '../../../../lib/location/conditionsEntree';
+import { enCentimes, versSaisieConditions, type SaisieConditions } from '../../../../lib/location/conditionsEntree';
+import { ecartsAvecLaLigne, ttcSuiviAvecFormulaire, type HonorairesTtcFormulaire } from '../../../../lib/location/suivi/formulaireVersSuivi';
+import { RecapEcartsSuivi } from './SuiviCommercialLocataire';
 import { ficheFormatee } from '../../../../lib/gestion/saisieFiche';
 import { changementsCarte, saisieDesChangements, type CarteApres } from '../../../../lib/gestion/traceFiche';
 import {
@@ -61,6 +63,8 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
   const [entretien, setEntretien] = useState<SaisieEntretien | null>(null);
   const [suivi, setSuivi] = useState<SuiviDossier | null>(null);
   const [ttc, setTtc] = useState<{ proprietaire: string; locataire: string }>({ proprietaire: '', locataire: '' });
+  /** 🔴 Arno (30/11/2026) — les honoraires d'agence du bloc 3 tels que vus : un changement dans le bloc 3 est suivi par le bloc 4. */
+  const agenceVue = useRef<string | null>(null);
   const [issue, setIssue] = useState<null | { sorte: 'recap' } | { sorte: 'conflit'; motif: string } | { sorte: 'erreur'; motif: string } | { sorte: 'note'; motif: string } | { sorte: 'abandon' }>(null);
   const [envoi, setEnvoi] = useState(false);
   const [caracteristiques, setCaracteristiques] = useState(false);
@@ -93,7 +97,10 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
       // Les TTC du bloc 4 : déduits des HT ENREGISTRÉS sur la ligne (le HT qu'ils redonnent est exactement celui-là : aucun écart
       // inventé à l'ouverture) ; modifier le TTC locataire modifie aussi les honoraires agence des sommes dues (la règle du formulaire).
       const ttcHt = (ht: string): string => ttcDepuisHt(ht) ?? '';
-      setTtc({ proprietaire: ttcHt(l.suivi.honoProprietaireHt), locataire: ttcHt(l.suivi.honoLocataireHt) });
+      // 🔴 Arno (30/11/2026, 14h55) — une case VIDE de la ligne prend les honoraires du formulaire (bloc 3) : dit dans « ancienne → nouvelle ».
+      setTtc(l.suivi.type === 'gestion_seule' ? { proprietaire: ttcHt(l.suivi.honoProprietaireHt), locataire: ttcHt(l.suivi.honoLocataireHt) }
+        : ttcSuiviAvecFormulaire({ proprietaire: ttcHt(l.suivi.honoProprietaireHt), locataire: ttcHt(l.suivi.honoLocataireHt) }, l.conditions?.honorairesTtc ?? null));
+      agenceVue.current = l.conditions === null ? null : versSaisieConditions(l.conditions.valeurs, l.conditions.loyer).sommes.honorairesAgence;
       setN((x) => x + 1);
     }
   }, []);
@@ -137,6 +144,24 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
     return { negociateur: (id) => n(lu?.negociateurs, id), collegue: (id) => n(lu?.collegues, id), apporteur: (id) => n(lu?.apporteurs, id) };
   }, [parametres.lu]);
   const changements: ChangementDossier[] = lecture === null || saisie === null ? [] : changementsDossier(lecture, saisie, noms);
+  /* 🔴🔴 Arno (30/11/2026, 14h55) — « On ne doit pas saisir deux fois la même information » : les honoraires d'agence changés dans le bloc 3
+     sont repris par le bloc 4 (honoraires locataire) ; et ce que le bloc 3 remplacerait sur la ligne (déjà rempli, différent) est dit dans la
+     même fenêtre « ancienne → nouvelle ». */
+  const agence = conditions?.sommes.honorairesAgence ?? null;
+  useEffect(() => {
+    if (agence === null || agenceVue.current === agence) return;
+    const avant = agenceVue.current;
+    agenceVue.current = agence;
+    if (avant === null || suivi?.type === 'gestion_seule') return;
+    setTtc((x) => (x.locataire === agence ? x : { ...x, locataire: agence }));
+  }, [agence, suivi?.type]);
+  const formulaire: HonorairesTtcFormulaire | null = lecture === null || lecture.conditions === null ? null : {
+    proprietaire: lecture.conditions.honorairesTtc?.proprietaire ?? null,
+    locataire: (() => { const c = enCentimes(agence ?? ''); return typeof c === 'number' ? c / 100 : null; })(),
+  };
+  const ecartsSuivi = lecture === null || !changements.some((c) => c.bloc === 3) || lecture.suivi.type !== 'bail' ? []
+    : ecartsAvecLaLigne({ proprietaire: lecture.suivi.honoProprietaireHt, locataire: lecture.suivi.honoLocataireHt }, formulaire)
+      .filter((e) => !changements.some((c) => c.bloc === 4 && c.champ === e.champ));
   const fermer = useCallback((): void => {
     if (changements.length > 0) { setIssue({ sorte: 'abandon' }); return; }
     onFermer();
@@ -162,7 +187,7 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
     setEnvoi(true);
     try {
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-svav-confirmation': 'propre' },
-        body: JSON.stringify({ action: 'modifier-dossier-location', id: activiteId, saisie, ecran: ECRAN_DOSSIER }) });
+        body: JSON.stringify({ action: 'modifier-dossier-location', id: activiteId, saisie: ecartsSuivi.length > 0 ? { ...saisie, confirmerHonorairesSuivi: true } : saisie, ecran: ECRAN_DOSSIER }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; data?: { note?: string } };
       // 🔴 Arno (25/10/2026) — enregistré, mais le « Type de bien » n'a pas été reporté sur la fiche (lots de familles différentes) : dit.
       if (d.etat === 'ok' && typeof d.data?.note === 'string') { setIssue({ sorte: 'note', motif: d.data.note }); return; }
@@ -281,6 +306,7 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
                 <ul className="eden-liste">{changements.filter((c) => c.bloc === b).map((c) => <li key={c.champ} data-recap-champ>{`${c.champ} : ${c.avant} → ${c.apres}`}</li>)}</ul>
               </div>
             ))}
+            <RecapEcartsSuivi ecarts={ecartsSuivi} prefixe="mdl" />
           </div>
         </ModaleIssue>
       )}

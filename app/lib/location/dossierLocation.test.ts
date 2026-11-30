@@ -177,7 +177,7 @@ describe('🔴 le dépôt du dossier', () => {
     }, auteur));
     expect(r.etat).toBe('ok');
     expect(gestes.modifierPersonne).toHaveBeenCalledWith('locataire', 230, { commune: 'PUTEAUX' }, auteur);
-    expect(gestes.modifierConditionsEntree).toHaveBeenCalledWith(900, expect.objectContaining({ depot: 'bailleur' }), auteur);
+    expect(gestes.modifierConditionsEntree).toHaveBeenCalledWith(900, expect.objectContaining({ depot: 'bailleur' }), auteur, false, false, { confirmerHonorairesSuivi: false });
     expect(gestes.modifierEncartBien).toHaveBeenCalledWith(51, 'dpe', { entretienAPrevoir: 'non', entretiens: '[]' }, auteur);
     expect(gestes.mettreAJourActivite).toHaveBeenCalledWith(100, expect.objectContaining({ negociateurId: 4 }), auteur, { conserverMontants: true });
     expect(ecrits.some((e) => e.sql.startsWith('INSERT INTO gestion_location_activite') || e.sql.startsWith('INSERT INTO gestion_bail')

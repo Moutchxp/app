@@ -7,6 +7,9 @@ import { changementsSuivi, type ChangementDossier } from './dossierLocation';
 import { annuaireDisponible, enregistrerActiviteBail } from './suivi/suiviRepo';
 import { bailEnPlace, bauxEnPlace } from './rentreOccupeRepo';
 import { libelleOrigineContact, type OrigineContact, type TypeActivite } from './suivi/suivi';
+import { conditionsEntreeDisponible } from './conditionsEntreeRepo';
+import { honorairesDuBail } from './suivi/honorairesSuiviRepo';
+import { ttcDuFormulaireLu, type HonorairesTtcFormulaire } from './suivi/formulaireVersSuivi';
 import { suiviValide, type BailDuLocataire, type ConversionLue, type CourantSuivi, type LectureSuiviLocataire, type ResumeLigneSuivi } from './suiviLocataire';
 
 /**
@@ -71,6 +74,7 @@ export async function lireSuiviLocataire(locataireId: number, o: { bailId?: numb
   const lignes = await lignesDesBaux(baux.map((b) => b.bailId));
 
   let courant: CourantSuivi;
+  let formulaire: HonorairesTtcFormulaire | null = null;
   let activiteCourante: number | null = null;
   let bailCourant: number | null = null;
   if (o.nonRattache === true) {
@@ -93,6 +97,7 @@ export async function lireSuiviLocataire(locataireId: number, o: { bailId?: numb
     else {
       const l = d.data;
       bailCourant = l.bailId;
+      formulaire = l.conditions?.honorairesTtc ?? null;
       const conversion = lignes.find((x) => x.activiteId === activiteCourante)?.conversion ?? null;
       courant = {
         sorte: 'ligne', activiteId: activiteCourante, bailId: l.bailId, lotId: l.lotId, titre: titreBail(l.bien.titre, l.entree), version: l.version, suivi: l.suivi,
@@ -107,6 +112,10 @@ export async function lireSuiviLocataire(locataireId: number, o: { bailId?: numb
     const enPlace = await bailEnPlace(bailCourant)
       ? { dateMandat: (await bauxEnPlace({ locataireId })).find((x) => x.bailId === bailCourant)?.dateMandat ?? null } : null;
     courant = { sorte: 'sans_ligne', bailId: bailCourant, lotId: b?.lotId ?? 0, titre: titreBail(b?.titre ?? '', b?.entree ?? null), locataireIds: locs, enPlace };
+    // 🔴 Arno (30/11/2026) — le bail n'a pas de ligne : le bloc vide montre quand même les honoraires de son formulaire (la ligne les prendra).
+    const bail = bailCourant;
+    const f = await conditionsEntreeDisponible() ? await honorairesDuBail(query, bail) : null;
+    formulaire = f === null ? null : ttcDuFormulaireLu(f);
   } else {
     courant = { sorte: 'sans_bail' };
   }
@@ -117,7 +126,7 @@ export async function lireSuiviLocataire(locataireId: number, o: { bailId?: numb
       activiteId: l.activiteId, type: l.type, dateSignature: l.dateSignature, negociateur: l.negociateur, origine: l.origine, honoHt: l.honoHt,
       valide: l.valide, conversion: l.conversion })),
   })).filter((b) => b.bailId !== bailCourant || b.lignes.length > 0);
-  return { etat: 'ok', data: { locataireId, courant, autres } };
+  return { etat: 'ok', data: { locataireId, courant, autres, formulaire } };
 }
 
 const titreBail = (adresse: string, entree: string | null): string =>

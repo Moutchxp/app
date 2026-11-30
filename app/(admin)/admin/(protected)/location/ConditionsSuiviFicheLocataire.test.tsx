@@ -26,6 +26,9 @@ vi.mock('./SuiviCommercialLocataire', () => ({
   useSuiviLocataire: () => bloc4,
   ContenuSuiviLocataire: () => createElement('div', { 'data-stub': 'bloc4' }),
   RecapSuivi: () => createElement('div', { 'data-stub': 'recap4' }),
+  // 🔴 (Arno, 30/11/2026) — le bloc 4 suit les honoraires du bloc 3 ; la fenêtre dit les écarts avec la ligne.
+  useSuivreBloc3: () => undefined,
+  RecapEcartsSuivi: () => null,
 }));
 // Le contrôle du Dossier (`refusDossier`) est éprouvé avec le Dossier ; ici, la lecture simulée est réputée complète.
 vi.mock('../../../../lib/location/dossierLocation', async (orig) => ({ ...(await orig<Record<string, unknown>>()), refusDossier: () => null }));
@@ -40,7 +43,8 @@ const etat3 = (o: Record<string, unknown> = {}) => ({
   lire: lire3, ...o,
 });
 const etat4 = (o: Record<string, unknown> = {}) => ({
-  courant: { sorte: 'ligne', valide: true, activiteId: 3, bailId: 551 }, changements: [], touche: false, manques: [], envoi: null, lire: lire4, ...o,
+  courant: { sorte: 'ligne', valide: true, activiteId: 3, bailId: 551 }, changements: [], touche: false, manques: [], envoi: null, lire: lire4,
+  suivreFormulaire: vi.fn(), ecartsLigne: () => [], ...o,
 });
 
 let container: HTMLDivElement;
