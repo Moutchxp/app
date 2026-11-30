@@ -37,7 +37,7 @@ import { TYPES_EVENEMENT } from '../../../../lib/gestion/evenementQualite';
 export function LigneFiltresEvenements({ etat, ids, onBasculer, onTri, onReinitialiser, boutonsNewUrgent, ouvreurs = null, onOuvreurs }: {
   etat: EtatLigne;
   /** 🔴🔴 (Arno, 27/11/2026) les collègues de « OUVERT PAR » (accès Gestion ou Location, tableau de bord) ; `null` : pas encore lus. */
-  ouvreurs?: { cle: string; mot: string; n: number }[] | null;
+  ouvreurs?: { cle: string; mot: string; n: number | null }[] | null;
   /** 🔴🔴 (Arno, 27/11/2026, 11h01, point 2) la sélection appliquée dans la fenêtre « Ouvert par » (vide = tous). */
   onOuvreurs?: (cles: string[]) => void;
   /** Les ensembles du tableau de bord. `null` = pas encore lus : les boutons s'affichent alors sans nombre. */

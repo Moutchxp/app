@@ -44,7 +44,7 @@ import { compterTachesDuJour, type Tache } from '../../../../lib/gestion/taches'
 /* 🔴🔴 LOT …-ET-LIGNE-DE-FILTRES — la ligne de filtres et de tris du plein écran Événements, et son module PUR. */
 import { LigneFiltresEvenements } from './LigneFiltresEvenements';
 import {
-  appliquerFiltres, auStadeCloture, basculer, choisirTri, ecrireLigne, LIGNE_PAR_DEFAUT, ligneParDefaut, lireLigne, trierLigne,
+  appliquerFiltres, auStadeCloture, basculer, comptesOuvreurs, choisirTri, ecrireLigne, LIGNE_PAR_DEFAUT, ligneParDefaut, lireLigne, trierLigne,
   type EtatLigne, choisirOuvreurs } from '../../../../lib/gestion/ligneFiltresEvenements';
 /* 🔴🔴 LOT ACCUEIL-GESTION-ANNUAIRE, POINT 3 — la barre de recherche de l'annuaire, sur l'accueil. */
 import { BarreAnnuaire } from './BarreAnnuaire';
@@ -1797,7 +1797,7 @@ export function GestionVue({ intro, location = false }: {
             * existants, et Arno écrit « comportement actuel ». Ils ne sont pas réécrits, ils déménagent.
             */}
           <LigneFiltresEvenements
-            etat={ligne} ids={idsParFiltre} ouvreurs={ouvreursFiltre} onOuvreurs={(cles) => allerLigne(choisirOuvreurs(ligne, cles))}
+            etat={ligne} ids={idsParFiltre} ouvreurs={ouvreursFiltre && comptesOuvreurs(evenementsRanges, ligne, idsParFiltre, ouvreursFiltre)} onOuvreurs={(cles) => allerLigne(choisirOuvreurs(ligne, cles))}
             boutonsNewUrgent={boutonsDeTri}
             onBasculer={(cle) => allerLigne(basculer(ligne, cle))}
             onTri={(cle) => allerLigne(choisirTri(ligne, cle))}

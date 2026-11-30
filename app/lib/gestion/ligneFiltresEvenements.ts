@@ -295,6 +295,22 @@ export function trierLigne(cartes: readonly CarteEvenement[], e: EtatLigne): Car
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 30/11/2026, 12h46) LES NOMBRES DE LA FENÊTRE « OUVERT PAR » = CE QUE LA LISTE AFFICHERAIT ═══════════════════════════════════
+ *
+ * « le filtre affiche 32 événements sélectionnables alors qu'il n'y a que 20 événements en cours ; il ne doit porter que sur les événements en
+ * cours (non clôturés), sinon on mélange les événements à traiter et l'historique. » Le nombre d'un collègue était la taille de SON ensemble
+ * (tous états confondus). Il est désormais la longueur de la liste que l'écran montrerait si l'on ne choisissait que lui : `appliquerFiltres`
+ * — LA fonction de la liste, rien de recopié — sur les ensembles du serveur (`idsParFiltre`), avec l'ÉTAT choisi (« En cours » par défaut,
+ * « Clôturés », « Tous ») et les autres filtres actifs (priorité, type, Monga, À surveiller). La liste des collègues reste complète (0 compris).
+ * `null` tant que les ensembles ne sont pas arrivés : jamais un nombre faux. PUR.
+ */
+export function comptesOuvreurs<C extends { cle: string; mot: string }>(
+  cartes: readonly CarteEvenement[], e: EtatLigne, ids: Record<string, number[]> | null, collegues: readonly C[],
+): (C & { n: number | null })[] {
+  return collegues.map((c) => ({ ...c, n: ids === null ? null : appliquerFiltres(cartes, choisirOuvreurs(e, [c.cle]), ids).length }));
+}
+
+/**
  * Le compteur d'un bouton : combien d'événements cette clé désigne. `null` = on ne sait pas encore (les
  * ensembles ne sont pas arrivés), et le bouton s'affiche alors SANS nombre — jamais avec un zéro.
  */

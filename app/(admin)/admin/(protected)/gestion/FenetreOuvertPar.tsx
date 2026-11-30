@@ -14,7 +14,8 @@ import { SEUIL_RECHERCHE_COLLEGUES } from '../../../../lib/gestion/ouvreurEvenem
  * ⚠️ AUCUNE ÉCRITURE : la fenêtre remonte les clés choisies ; c'est la ligne de filtres (et l'adresse de la page) qui les garde.
  */
 export function FenetreOuvertPar({ collegues, choisis, onAppliquer, onAnnuler }: {
-  collegues: readonly { cle: string; mot: string; n: number }[];
+  /** 🔴 (Arno, 30/11/2026, 12h46) `n` = ce que la liste afficherait pour ce collègue (état et autres filtres) ; `null` : pas encore lu. */
+  collegues: readonly { cle: string; mot: string; n: number | null }[];
   choisis: readonly string[];
   onAppliquer: (cles: string[]) => void;
   onAnnuler: () => void;
@@ -56,7 +57,7 @@ export function FenetreOuvertPar({ collegues, choisis, onAppliquer, onAnnuler }:
               <label className="fop-case" data-fop-collegue={c.cle}>
                 <input ref={!avecRecherche && i === 0 ? premier : undefined} type="checkbox" checked={coches.has(c.cle)} onChange={() => basculer(c.cle)} />
                 <span className="fop-nom">{c.mot}</span>
-                <span className="fop-n" aria-label={`${c.n} événement${c.n > 1 ? 's' : ''}`}>{c.n}</span>
+                {c.n !== null && <span className="fop-n" aria-label={`${c.n} événement${c.n > 1 ? 's' : ''}`} data-fop-n>{c.n}</span>}
               </label>
             </li>))}
           {visibles.length === 0 && <li className="fop-vide">Aucun collègue ne correspond à cette recherche.</li>}
