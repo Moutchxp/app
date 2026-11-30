@@ -175,14 +175,25 @@ describe('🔴 « locataire en place » avec des honoraires de location : la fen
   });
 });
 
-describe('🔴 constat (inchangé) : pour un locataire en place, la part du LOCATAIRE est pré-remplie au barème — la fenêtre le rattrape', () => {
-  it('propriétaire 0 pré-rempli, « Honoraires agence » au barème : « Enregistrer » ouvre la fenêtre ; rien n’est envoyé', async () => {
+describe('🔴 Arno (30/11/2026) — pour un locataire en place, la part du LOCATAIRE est pré-remplie à 0, comme celle du propriétaire', () => {
+  it('les deux parts à 0 d’office (le barème n’écrase pas) : « Enregistrer » ne demande rien ; le champ reste modifiable, et un montant saisi ouvre la fenêtre', async () => {
     await preparer();
-    expect(proprio().value).toBe('0,00');
-    expect(agence().value).toBe('779,19');                                               // 935,03 € TTC au barème ÷ 1,2
+    expect([proprio().value, agence().value]).toEqual(['0,00', '0,00']);
+    expect(agence().disabled).toBe(false);
+    expect(container.querySelector('[data-agence-mention]')?.textContent ?? '').not.toContain('calculé avec la surface du bien');
+    await soumettre();
+    expect(fenetre()).toBeNull();
+    expect(actions()).toEqual(['apercu-lots']);
+    act(() => { root.unmount(); }); root = createRoot(container); posts = [];
+    await preparer();
+    await saisir(agence(), '562,96'); await quitter(agence()); await calmer();
     await soumettre();
     expect(fenetre()).not.toBeNull();
     expect(posts).toEqual([]);
+  });
+  it('hors de ce mode : la part du locataire reste pré-remplie au barème (inchangé)', async () => {
+    await preparer({ enPlace: false });
+    expect(agence().value).toBe('779,19');                                               // 935,03 € TTC au barème ÷ 1,2
   });
 });
 

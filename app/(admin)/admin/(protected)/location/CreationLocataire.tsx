@@ -166,7 +166,11 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
   };
   const idForm = useId();
   // Bloc 3 — les conditions d'entrée et l'entretien du bien ; `tente` : les messages sous chaque champ après un essai.
-  const [conditions, setConditions] = useState<SaisieConditions>(CONDITIONS_VIDES);
+  /* 🔴🔴 Arno (30/11/2026, après le bail 549) — « en mode « locataire en place », le champ « Honoraires agence » (part du locataire) est pré-rempli à 0,
+     comme la part du propriétaire. Le champ reste modifiable, et le garde-fou de 87f8ed3d s'applique si on y saisit un montant. » (règle du 26/10 :
+     un locataire en place ne paie pas d'honoraires de location). 0 « saisi à la main » : le barème ne l'écrase pas. Hors de ce mode : inchangé. */
+  const [conditions, setConditions] = useState<SaisieConditions>(enPlace
+    ? { ...CONDITIONS_VIDES, sommes: { ...CONDITIONS_VIDES.sommes, honorairesAgence: '0' }, agenceManuel: true } : CONDITIONS_VIDES);
   const [entretien, setEntretien] = useState<SaisieEntretien>(ENTRETIEN_VIDE);
   const [entretienDuBien, setEntretienDuBien] = useState<number | null>(null);
   const [tente, setTente] = useState(false);
