@@ -14,6 +14,8 @@ import { bailDisponible, sqlConditionsDe } from './bailRepo';
 import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
 import { sqlStatutBien } from '../gestion/statutBienRepo';
 import { colonneExisteMemo } from './sondeLocation';
+import { withTransaction } from '../db/client';
+import { tauxGestionDuBien } from './suivi/suiviRepo';
 import { familleDeCategorie, LIBELLE_FAMILLE, LIBELLE_TYPE_LOGEMENT, type TypeLogement } from './bienComplet';
 import { LIBELLE_ORIGINE, LIBELLE_SOUS_ORIGINE, type OrigineArchivage, type Origine, type SousOrigine } from './archivage';
 import {
@@ -48,7 +50,21 @@ export interface EvenementPortefeuille {
   exigerEnGestion?: boolean;
   /** Ajouter les annexes des biens donnés (création : seul le logement est connu de l'appelant). */
   avecAnnexes?: boolean;
+  /**
+   * 🔴 Arno (30/11/2026) — la CRÉATION du bien (« Nouveau bien ») : un bien « loué au moment de la prise en gestion » ne reçoit PAS le mail ici
+   * (il part à la validation du locataire en place, avec les vrais montants) ; un bien vide le reçoit (« Valorisation : à venir avec le premier
+   * locataire ») et attend le mail « Valorisation du mandat de gestion » de son premier locataire. Trace au journal du bien.
+   */
+  creation?: boolean;
+  /** Le mail « Valorisation du mandat de gestion » (premier locataire d'un bien créé vide), et le rappel du mail de création. */
+  nature?: 'valorisation';
+  rappel?: { objet: string | null; quand: string } | null;
 }
+
+/** 🔴 Arno (30/11/2026) — les traces au journal du BIEN (entite « annuaire_lot ») qui garantissent « un seul mail » côté serveur. */
+export const TRACE_MAIL_REPORTE = 'location_mail_portefeuille_reporte';
+export const TRACE_VALORISATION_ATTENDUE = 'location_mail_valorisation_attendue';
+export const TRACE_MAIL_APRES_LOCATAIRE = 'location_mail_apres_locataire';
 
 export interface IssueMail { envoye: boolean; ignore?: boolean; motif: string | null; destinataires: string[]; objet: string | null }
 
@@ -115,8 +131,9 @@ export async function donneesDuMail(ev: EvenementPortefeuille, auteur: { nom: st
   // Les locations : sortie = celles closes aujourd'hui par le geste ; entrée = celles en cours.
   // Arno (20/10/2026, 393) : le loyer est celui du BAIL — compté UNE fois par bail (`cle`), jamais une fois par colocataire.
   const avecBail = await bailDisponible();
-  const { rows: occ } = await query<{ lot_id: string; locataire: string; sortie: string | null; loyer_hc: string | null; provisions: string | null; taux: string | null; base: BaseHonoraires | null; cle: string }>(
+  const { rows: occ } = await query<{ lot_id: string; locataire: string; sortie: string | null; loyer_hc: string | null; provisions: string | null; taux: string | null; base: BaseHonoraires | null; cle: string; bail_id: string | null }>(
     `SELECT o.lot_id::text, l.nom AS locataire, o.sortie::text, c.loyer_hc::text, c.provisions::text, c.taux_gestion_ht::text AS taux, c.base,
+            ${avecBail ? 'o.bail_id::text' : 'NULL::text'} AS bail_id,
             ${avecBail ? "coalesce('b' || o.bail_id::text, 'o' || o.id::text)" : "'o' || o.id::text"} AS cle
        FROM gestion_annuaire_occupation o
        JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
@@ -127,15 +144,20 @@ export async function donneesDuMail(ev: EvenementPortefeuille, auteur: { nom: st
   const aujourdhui = quand.slice(0, 10);
   const tvaPct = tvaEnVigueur(reglages.tva, aujourdhui) ?? 20;
 
-  const lotsMail: LotMail[] = tetes.map((t) => {
+  const lotsMail: LotMail[] = [];
+  for (const t of tetes) {
     const groupe = [t.id, ...annexesDe(t.id).map((a) => a.id)];
     const sesOcc = occ.filter((o) => groupe.includes(o.lot_id));
     // Valorisation : par location de ce lot (et de ses annexes), loyer de départ × taux — les règles de l'écran Honoraires.
     let loyer: number | null = null; let taux: number | null = null; let mensuel: number | null = null; let complet = sesOcc.length > 0;
+    let manque: 'a_venir' | 'loyer' | 'taux' | null = sesOcc.length === 0 && ev.sens === 'entree' ? 'a_venir' : null;
     const parBail = [...new Map(sesOcc.map((o) => [o.cle, o])).values()];
     for (const o of parBail) {
       const base: BaseHonoraires = o.base ?? reglages.baseDefaut;
-      const tauxHt = num(o.taux);
+      /* 🔴 Arno (30/11/2026) — le taux LU COMME LA FICHE ET LE SUIVI : celui du bail, sinon la location précédente, puis WIPPIMMO, puis le
+         réglage de l'agence (`tauxGestionDuBien`) ; vraiment absent : « taux de gestion non renseigné ». */
+      const tauxHt = num(o.taux) ?? await tauxGestionDuBien(query, Number(o.lot_id), o.bail_id === null ? null : Number(o.bail_id)).catch(() => null);
+      if (num(o.loyer_hc) === null) manque = manque ?? 'loyer'; else if (tauxHt === null) manque = manque ?? 'taux';
       const assietteLoyer = num(o.loyer_hc);
       if (assietteLoyer === null || tauxHt === null) { complet = false; if (assietteLoyer !== null) loyer = (loyer ?? 0) + assietteLoyer; continue; }
       const h = honorairesMensuels({ loyerHc: assietteLoyer, provisions: num(o.provisions), base, tauxHt }, tvaPct);
@@ -144,7 +166,7 @@ export async function donneesDuMail(ev: EvenementPortefeuille, auteur: { nom: st
       taux = tauxHt; mensuel = (mensuel ?? 0) + h.ht;
     }
     const famille = familleDeCategorie(t.categorie);
-    return {
+    lotsMail.push({
       lotId: Number(t.id), adresse: t.adresse, numero: numeroLot(t.numero),
       type: t.type_logement ? (LIBELLE_TYPE_LOGEMENT[t.type_logement as TypeLogement] ?? t.type_logement) : t.nature,
       famille: famille === null ? null : LIBELLE_FAMILLE[famille],
@@ -152,9 +174,9 @@ export async function donneesDuMail(ev: EvenementPortefeuille, auteur: { nom: st
       annexes: annexesDe(t.id).map(libelleAnnexe),
       locataires: [...new Set(sesOcc.map((o) => o.locataire))],
       clotureLe: ev.sens === 'sortie' ? (sesOcc.find((o) => o.sortie !== null)?.sortie ?? null) : null,
-      valeur: complet && mensuel !== null ? { loyer, taux, mensuelHT: mensuel } : { loyer: complet ? loyer : (loyer ?? null), taux, mensuelHT: null },
-    };
-  });
+      valeur: complet && mensuel !== null ? { loyer, taux, mensuelHT: mensuel, manque: null } : { loyer: complet ? loyer : (loyer ?? null), taux, mensuelHT: null, manque },
+    });
+  }
 
   // Les propriétaires : celui de la fiche, sinon ceux des biens (les deux sources de propriété).
   let proprietaires: number[] = ev.proprietaireId !== null ? [ev.proprietaireId] : [];
@@ -207,6 +229,7 @@ export async function donneesDuMail(ev: EvenementPortefeuille, auteur: { nom: st
   return {
     annexe,
     sens: ev.sens, reactivation: ev.reactivation === true, auteur, quand, tuile, proprietaires: props, lots: lotsMail,
+    ...(ev.nature === 'valorisation' ? { nature: 'valorisation' as const, rappel: ev.rappel ?? null } : {}),
     origine: ev.origine === null ? null : {
       motif: LIBELLE_ORIGINE[ev.origine.origine as Origine],
       sousMotif: ev.origine.sousOrigine === null ? null : LIBELLE_SOUS_ORIGINE[ev.origine.sousOrigine as SousOrigine],
@@ -248,6 +271,15 @@ export async function notifierPortefeuille(
         [[...ev.lotIds]]).catch(() => ({ rows: [{ n: 0 }] }));
       if ((rows[0]?.n ?? 0) === 0) return { ...issue, ignore: true };
     }
+    /* 🔴 Arno (30/11/2026, point 1) — un bien « loué au moment de la prise en gestion » : le mail « Nouveau mandat de gestion » ne part PAS à la
+       création ; il partira à la validation du locataire en place (`mailApresPremierLocataire`), avec les vrais montants. Trace au journal du bien. */
+    if (ev.creation === true && ev.sens === 'entree' && await colonneExisteMemo('gestion_annuaire_lot', 'entre_occupe')) {
+      const { rows } = await query<{ id: string }>('SELECT id::text FROM gestion_annuaire_lot WHERE id = ANY($1::bigint[]) AND entre_occupe IS TRUE', [[...ev.lotIds]]);
+      if (rows.length > 0) {
+        for (const r of rows) await tracerBien(Number(r.id), TRACE_MAIL_REPORTE, 'reporte', 'mail « Nouveau mandat de gestion » reporté à la validation du locataire en place (bien loué au moment de la prise en gestion)', ctx.auteur);
+        return { ...issue, ignore: true, motif: 'reporté à la validation du locataire en place' };
+      }
+    }
     if (ev.avecAnnexes === true && ev.lotIds.length > 0) {
       const { rows } = await query<{ id: string }>('SELECT annexe_id::text AS id FROM gestion_lot_annexe WHERE parent_id = ANY($1::bigint[])', [[...ev.lotIds]]);
       ev = { ...ev, lotIds: [...ev.lotIds, ...rows.map((r) => Number(r.id))] };
@@ -270,6 +302,11 @@ export async function notifierPortefeuille(
       });
       issue = r.ok ? { ...issue, envoye: true } : { ...issue, motif: r.motif };
     }
+    /* 🔴 Arno (30/11/2026, point 2) — bien créé VIDE, mail parti avec « Valorisation : à venir avec le premier locataire » : le bien attend le mail
+       « Valorisation du mandat de gestion » de son premier locataire (trace au journal du bien, avec l'objet de ce mail pour le rappel). */
+    if (issue.envoye && ev.creation === true && ev.sens === 'entree' && ev.nature === undefined) {
+      for (const l of donnees.lots) if (l.valeur.manque === 'a_venir') await tracerBien(l.lotId, TRACE_VALORISATION_ATTENDUE, 'attendue', objet, ctx.auteur);
+    }
     await journaliserEnvoi(ev.proprietaireId ?? (donnees.lienFiche ? Number(donnees.lienFiche.split('proprietaire-')[1]) : null), donnees.lots[0]?.lotId ?? ev.lotIds[0], issue, ctx.auteur);
     return issue;
   } catch (e) {
@@ -278,6 +315,62 @@ export async function notifierPortefeuille(
     issue = { ...issue, envoye: false, motif };
     await journaliserEnvoi(ev.proprietaireId, ev.lotIds[0] ?? 0, issue, ctx.auteur);
     return issue;
+  }
+}
+
+/** Une trace au journal du BIEN (append-only) : ce qui garantit, côté serveur, qu'un mail du mandat ne part qu'une fois. */
+async function tracerBien(lotId: number, action: string, valeur: string, commentaire: string | null, auteur: Auteur, q: typeof query = query): Promise<void> {
+  await q(`INSERT INTO gestion_journal (entite, entite_id, action, valeur_apres, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5, $6)`,
+    [lotId, action, valeur, commentaire, auteur.id, auteur.libelle]);
+}
+
+/**
+ * ══ 🔴🔴 Arno (30/11/2026, après 15h44) — LE MAIL DU MANDAT À LA VALIDATION DU PREMIER LOCATAIRE, UNE SEULE FOIS ═══════════════════════════════
+ * Appelé APRÈS la transaction de « Nouveau locataire » (le locataire, son bail, son loyer sont écrits : les montants sont justes). Pour chaque bien
+ * concerné encore « en gestion » :
+ *   · son mail « Nouveau mandat de gestion » a été REPORTÉ à la création (bien loué au moment de la prise en gestion) → il part maintenant ;
+ *   · son mail de création annonçait « Valorisation : à venir avec le premier locataire » → le mail « Valorisation du mandat de gestion » part,
+ *     avec le rappel du mail de création.
+ * UNE SEULE FOIS : sous un verrou du bien, la trace TRACE_MAIL_APRES_LOCATAIRE est posée AVANT l'envoi ; elle existe → rien (locataires suivants,
+ * double clic, deux onglets). Un bien sans trace de création (créé avant cette règle, PASGRIMAUD compris) : rien — aucun mail rétroactif.
+ * Ne lève jamais ; rend l'issue du mail parti (ou `ignore`).
+ */
+export async function mailApresPremierLocataire(lotIds: readonly number[], ctx: { auteur: Auteur; tuile: TuileOrigine },
+  deps: { transport?: TransportDemande; maintenant?: Date } = {}): Promise<IssueMail & { ignore?: boolean }> {
+  const rien: IssueMail = { envoye: false, ignore: true, motif: null, destinataires: [], objet: null };
+  try {
+    const ids = [...new Set(lotIds)].filter((x) => Number.isSafeInteger(x) && x > 0);
+    if (ids.length === 0) return rien;
+    const statut = await sqlStatutBien('lo');
+    const choix = await withTransaction(async (q) => {
+      for (const lotId of ids) {
+        await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`mail-mandat-lot-${lotId}`]);
+        const { rows } = await q<{ action: string; valeur: string | null; commentaire: string | null; le: string }>(
+          `SELECT action, valeur_apres AS valeur, commentaire, survenu_le::text AS le FROM gestion_journal
+            WHERE entite = 'annuaire_lot' AND entite_id = $1 AND action = ANY($2::text[]) ORDER BY id`,
+          [lotId, [TRACE_MAIL_REPORTE, TRACE_VALORISATION_ATTENDUE, TRACE_MAIL_APRES_LOCATAIRE]]);
+        if (rows.some((r) => r.action === TRACE_MAIL_APRES_LOCATAIRE)) continue;
+        const reporte = rows.find((r) => r.action === TRACE_MAIL_REPORTE);
+        const attendue = rows.find((r) => r.action === TRACE_VALORISATION_ATTENDUE);
+        if (reporte === undefined && attendue === undefined) continue;
+        const enGestion = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM gestion_annuaire_lot lo WHERE lo.id = $1 AND ${statut} = 'en_gestion'`, [lotId])).rows[0]?.n ?? 0;
+        if (enGestion === 0) continue;
+        const nature = reporte !== undefined ? 'nouveau_mandat' as const : 'valorisation' as const;
+        await tracerBien(lotId, TRACE_MAIL_APRES_LOCATAIRE, nature, nature === 'nouveau_mandat' ? 'mail « Nouveau mandat de gestion » (reporté) à la validation du locataire en place'
+          : 'mail « Valorisation du mandat de gestion » au premier locataire', ctx.auteur, q as unknown as typeof query);
+        return { lotId, nature, rappel: attendue === undefined ? null : { objet: attendue.commentaire, quand: new Date(attendue.le).toISOString() } };
+      }
+      return null;
+    });
+    if (choix === null) return rien;
+    const issue = await notifierPortefeuille({
+      sens: 'entree', proprietaireId: null, lotIds: [choix.lotId], origine: null, avecAnnexes: true,
+      ...(choix.nature === 'valorisation' ? { nature: 'valorisation' as const, rappel: choix.rappel } : {}),
+    }, ctx, deps);
+    return issue;
+  } catch (e) {
+    console.error('[location] mail du mandat après le locataire non envoyé', (e as Error)?.message);
+    return { ...rien, ignore: false, motif: (e as Error)?.message ?? 'erreur inattendue' };
   }
 }
 

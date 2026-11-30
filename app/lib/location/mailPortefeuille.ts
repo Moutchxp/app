@@ -30,6 +30,11 @@ export interface ValeurLot {
   loyer: number | null; taux: number | null;
   /** Honoraires HT / mois de ce lot, `null` quand loyer ou taux manque. */
   mensuelHT: number | null;
+  /**
+   * 🔴 Arno (30/11/2026) — CE QUI MANQUE, nommé en clair (jamais « 0,00 € ») : `a_venir` = aucun bail en cours (bien vide : « à venir avec le
+   * premier locataire ») ; `loyer` = « loyer non renseigné » ; `taux` = « taux de gestion non renseigné ». Absent : déduit de loyer / taux.
+   */
+  manque?: 'a_venir' | 'loyer' | 'taux' | null;
 }
 
 export interface LotMail {
@@ -64,9 +69,32 @@ export interface DonneesMail {
    * devient « Sortie d'annexe — NOM — annexe — logement » ; sans loyer propre, pas de valorisation.
    */
   annexe?: { libelle: string; logement: string } | null;
+  /**
+   * 🔴 Arno (30/11/2026) — « VALORISATION DU MANDAT DE GESTION » : le mail qui part UNE fois, à la validation du premier locataire d'un bien en
+   * gestion créé vide, et qui rappelle le mail de création (`rappel` : son objet et son instant). Absent : le mail du mouvement, comme avant.
+   */
+  nature?: 'mouvement' | 'valorisation';
+  rappel?: { objet: string | null; quand: string } | null;
 }
 
 const arrondi2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Ce qui manque à un lot (nommé), déduit quand l'appelant ne l'a pas dit. PUR. */
+export function manqueDe(v: ValeurLot): 'a_venir' | 'loyer' | 'taux' | null {
+  if (v.manque !== undefined) return v.manque;
+  if (v.mensuelHT !== null) return null;
+  return v.loyer === null ? 'loyer' : v.taux === null ? 'taux' : null;
+}
+export const MOT_A_VENIR = 'à venir avec le premier locataire';
+/** Aucun lot valorisé : la phrase qui remplace « 0,00 € » (à venir, ou ce qui manque, nommé). `null` : au moins un lot valorisé. PUR. */
+export function valorisationAbsente(d: Pick<DonneesMail, 'lots'>): string | null {
+  if (d.lots.some((l) => l.valeur.mensuelHT !== null)) return null;
+  const m = new Set(d.lots.map((l) => manqueDe(l.valeur)));
+  if (m.size === 1 && m.has('a_venir')) return MOT_A_VENIR;
+  const noms: string[] = [];
+  for (const x of m) if (x !== null) noms.push(x === 'a_venir' ? 'pas encore de locataire' : x === 'loyer' ? 'loyer non renseigné' : 'taux de gestion non renseigné');
+  return `non calculable — ${noms.join(', ') || 'donnée manquante'}`;
+}
 
 export interface Totaux { mensuelHT: number; mensuelTTC: number; annuelHT: number; annuelTTC: number; lotsSansValeur: number; lotsValorises: number }
 
@@ -102,9 +130,21 @@ export function objetMail(d: DonneesMail): string {
     return `Sortie d’annexe — ${nomDossier(d)} — ${d.annexe.libelle} — ${d.annexe.logement}${sansValorisation(d) ? '' : ` — −${euros(t0.mensuelHT)} HT/mois`}`;
   }
   const t = totaux(d);
-  const montant = `${d.sens === 'sortie' ? '−' : '+'}${euros(t.mensuelHT)} HT/mois`;
-  const titre = d.sens === 'sortie' ? 'Sortie de gestion' : d.reactivation ? 'Retour en gestion' : 'Nouveau mandat de gestion';
-  return `${titre} — ${nomDossier(d)} — ${nbLots(d.lots.length)} — ${montant}`;
+  const absente = valorisationAbsente(d);
+  const montant = absente !== null ? `valorisation ${absente}` : `${d.sens === 'sortie' ? '−' : '+'}${euros(t.mensuelHT)} HT/mois`;
+  return `${titreMail(d)} — ${nomDossier(d)} — ${nbLots(d.lots.length)} — ${montant}`;
+}
+
+/** Le titre du mail (objet et bandeau). PUR. */
+export function titreMail(d: DonneesMail): string {
+  if (d.nature === 'valorisation') return 'Valorisation du mandat de gestion';
+  return d.sens === 'sortie' ? (d.annexe != null ? 'Sortie d’annexe' : 'Sortie de gestion') : d.reactivation ? 'Retour en gestion' : 'Nouveau mandat de gestion';
+}
+
+/** Le rappel du mail de création (mail « Valorisation »). PUR. */
+export function phraseRappel(d: DonneesMail): string | null {
+  if (d.nature !== 'valorisation' || d.rappel == null) return null;
+  return `Le mail « ${d.rappel.objet ?? 'Nouveau mandat de gestion'} » du ${dateHeure(d.rappel.quand)} annonçait la valorisation « ${MOT_A_VENIR} » : la voici, avec le premier locataire.`;
 }
 
 /** « samedi 18/10/2026 à 14:32 » (heure de Paris). */
@@ -121,8 +161,11 @@ const pourcent = (n: number): string => `${n.toLocaleString('fr-FR', { maximumFr
 
 /** La ligne de valorisation d'un lot. */
 export function ligneValeur(v: ValeurLot): string {
-  if (v.loyer === null) return 'loyer de départ non renseigné — lot exclu du total';
-  if (v.taux === null) return `loyer de départ ${euros(v.loyer)} — taux de gestion non renseigné — lot exclu du total`;
+  const m = manqueDe(v);
+  // 🔴 Arno (30/11/2026) — la donnée absente, nommée en clair ; un bien vide : à venir avec le premier locataire.
+  if (m === 'a_venir') return MOT_A_VENIR;
+  if (v.loyer === null || m === 'loyer') return 'loyer non renseigné — lot exclu du total';
+  if (v.taux === null || m === 'taux') return `loyer ${euros(v.loyer)} — taux de gestion non renseigné — lot exclu du total`;
   return `${euros(v.loyer)} × ${pourcent(v.taux)} = ${euros(v.mensuelHT ?? 0)} HT / mois`;
 }
 
@@ -130,11 +173,20 @@ export function ligneValeur(v: ValeurLot): string {
 export function phraseTotaux(d: DonneesMail): string[] {
   const t = totaux(d);
   const mot = d.sens === 'sortie' ? 'perdus' : 'générés';
+  const absente = valorisationAbsente(d);
+  if (absente !== null) return [`Valorisation : ${absente}`];
   const l = [
     `Honoraires de gestion ${mot} : ${euros(t.mensuelHT)} HT / mois (${euros(t.mensuelTTC)} TTC) · ${euros(t.annuelHT)} HT / an (${euros(t.annuelTTC)} TTC)`,
   ];
-  if (t.lotsSansValeur > 0) l.push(`${t.lotsSansValeur} lot${t.lotsSansValeur > 1 ? 's' : ''} sans loyer de départ ou sans taux : exclu${t.lotsSansValeur > 1 ? 's' : ''} du total.`);
+  if (t.lotsSansValeur > 0) l.push(phraseExclus(d));
   return l;
+}
+
+/** Les lots exclus du total, avec ce qui leur manque (nommé). PUR. */
+function phraseExclus(d: Pick<DonneesMail, 'lots'>): string {
+  const exclus = d.lots.filter((l) => l.valeur.mensuelHT === null);
+  const noms = [...new Set(exclus.map((l) => manqueDe(l.valeur)))].map((x) => (x === 'a_venir' ? 'sans locataire' : x === 'taux' ? 'taux de gestion non renseigné' : 'loyer non renseigné'));
+  return `${exclus.length} lot${exclus.length > 1 ? 's' : ''} exclu${exclus.length > 1 ? 's' : ''} du total (${noms.join(', ')}).`;
 }
 
 function detailsLot(l: LotMail, sens: SensMouvement): string[] {
@@ -155,6 +207,8 @@ function detailsLot(l: LotMail, sens: SensMouvement): string[] {
 export function texteMail(d: DonneesMail): string {
   const t: string[] = [objetMail(d), ''];
   t.push(`QUI : ${d.auteur.nom}${d.auteur.email ? ` <${d.auteur.email}>` : ''} — ${dateHeure(d.quand)} — depuis la tuile ${d.tuile}`, '');
+  const rappel = phraseRappel(d);
+  if (rappel !== null) t.push(`RAPPEL : ${rappel}`, '');
   t.push('PROPRIÉTAIRE(S)');
   for (const p of d.proprietaires) {
     t.push(`- ${p.nom}${p.telephone ? ` · ${telephoneLisible(p.telephone)}` : ''}${p.email ? ` · ${p.email}` : ''}${p.adresse ? ` · ${p.adresse}` : ''}`);
@@ -201,12 +255,16 @@ export function htmlMail(d: DonneesMail): string {
   const origine = d.origine === null ? '' : bloc('Origine',
     p(`<strong>${echapper(d.origine.motif)}</strong>${d.origine.sousMotif ? ` — ${echapper(d.origine.sousMotif)}` : ''}`)
     + (d.origine.precision ? petit(`Précision : « ${echapper(d.origine.precision)} »`) : ''));
-  const totauxHtml = `<div style="margin:8px 0 0;padding:12px;border-radius:8px;background:${sortie ? '#fdeceb' : '#e9f6ee'}">`
+  const absente = valorisationAbsente(d);
+  const totauxHtml = absente !== null
+    ? `<div style="margin:8px 0 0;padding:12px;border-radius:8px;background:${fond}"><div style="font-size:16px;font-weight:700;color:${encre}">Valorisation : ${echapper(absente)}</div></div>`
+    : `<div style="margin:8px 0 0;padding:12px;border-radius:8px;background:${sortie ? '#fdeceb' : '#e9f6ee'}">`
     + `<div style="font-size:13px;color:${gris}">Honoraires de gestion ${sortie ? 'perdus' : 'générés'}</div>`
     + `<div style="font-size:20px;font-weight:800;color:${sortie ? rouge : '#1f7a45'}">${sortie ? '−' : '+'}${euros(t.mensuelHT)} HT / mois</div>`
     + petit(`${euros(t.mensuelTTC)} TTC / mois · ${euros(t.annuelHT)} HT / an · ${euros(t.annuelTTC)} TTC / an`)
-    + (t.lotsSansValeur > 0 ? petit(`<strong>${t.lotsSansValeur} lot${t.lotsSansValeur > 1 ? 's' : ''}</strong> sans loyer de départ ou sans taux : exclu${t.lotsSansValeur > 1 ? 's' : ''} du total.`) : '')
+    + (t.lotsSansValeur > 0 ? petit(echapper(phraseExclus(d))) : '')
     + `</div>`;
+  const rappel = phraseRappel(d);
   // 🔴 Arno (15/11/2026) — le GROS BOUTON commun des mails internes (et son lien de secours) ; la version texte garde « Fiche du propriétaire : … »
   const lien = d.lienFiche === null ? '' : `<tr><td style="padding:8px 20px 12px">${boutonMailHtml('Ouvrir la fiche du propriétaire', d.lienFiche)}</td></tr>`;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${echapper(objetMail(d))}</title></head>`
@@ -214,9 +272,10 @@ export function htmlMail(d: DonneesMail): string {
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${fond}"><tr><td align="center" style="padding:16px 8px">`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">`
     + `<tr><td style="background:${rouge};padding:16px 20px;color:#ffffff"><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.9">Sans Vis-à-Vis® · Gestion locative</div>`
-    + `<div style="margin-top:4px;font-size:20px;font-weight:800;line-height:1.25">${echapper(sortie ? (d.annexe != null ? 'Sortie d’annexe' : 'Sortie de gestion') : d.reactivation ? 'Retour en gestion' : 'Nouveau mandat de gestion')}</div>`
+    + `<div style="margin-top:4px;font-size:20px;font-weight:800;line-height:1.25">${echapper(titreMail(d))}</div>`
     + `<div style="margin-top:2px;font-size:15px">${echapper(nomDossier(d))} — ${nbLots(d.lots.length)}</div></td></tr>`
     + bloc('Qui', p(`<strong>${echapper(d.auteur.nom)}</strong>${d.auteur.email ? ` · ${echapper(d.auteur.email)}` : ''}`) + petit(`${echapper(dateHeure(d.quand))} — depuis la tuile ${d.tuile}`))
+    + (rappel === null ? '' : bloc('Rappel', petit(echapper(rappel))))
     + bloc(d.proprietaires.length > 1 ? 'Propriétaires' : 'Propriétaire', proprietaires)
     + bloc(d.lots.length > 1 ? `Lots concernés (${d.lots.length})` : 'Lot concerné', lots)
     + (d.annexe != null ? bloc('Annexe', p(`<strong>${echapper(d.annexe.libelle)}</strong>`) + petit(`Logement d’origine : ${echapper(d.annexe.logement)}`)) : '')

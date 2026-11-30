@@ -95,11 +95,12 @@ export async function tauxGestionDuBien(q: typeof query, lotId: number, bailId: 
   if (!(await honorairesGestionDisponible())) return null;
   const avecBail = await bailDisponible();
   if (bailId !== null) {
-    const { rows } = await q<{ t: string }>(
+    const { rows } = await q<{ t: string | null }>(
       `SELECT x.taux_gestion_ht::text AS t FROM gestion_location_conditions x
         WHERE ${avecBail ? 'x.bail_id = $1 OR ' : ''}x.occupation_id IN (SELECT o.id FROM gestion_annuaire_occupation o WHERE o.bail_id = $1)
         ORDER BY x.id DESC LIMIT 1`, [bailId]);
-    if (rows[0] !== undefined) return Number(rows[0].t);
+    // 🔴 Arno (30/11/2026) — un bail dont les conditions ne portent PAS de taux (NULL) prend la proposition de la carte, jamais « 0 % ».
+    if (rows[0] !== undefined && rows[0].t !== null) return Number(rows[0].t);
   }
   const { rows } = await q<{ precedent: string | null; wippimmo: string | null }>(
     `SELECT (SELECT x.taux_gestion_ht::text FROM gestion_annuaire_occupation o

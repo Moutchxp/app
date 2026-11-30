@@ -25,11 +25,12 @@ describe('mail de sortie / d’entrée du portefeuille', () => {
   it('valorisation : loyer × taux = honoraires ; totaux HT / TTC, mois / an ; lot sans loyer exclu et compté', () => {
     expect(totaux(base())).toEqual({ mensuelHT: 54, mensuelTTC: 64.8, annuelHT: 648, annuelTTC: 777.6, lotsSansValeur: 1, lotsValorises: 1 });
     expect(ligneValeur({ loyer: 900, taux: 6, mensuelHT: 54 })).toBe('900,00 € × 6 % = 54,00 € HT / mois');
-    expect(ligneValeur({ loyer: null, taux: 6, mensuelHT: null })).toBe('loyer de départ non renseigné — lot exclu du total');
+    // 🔴 Arno (30/11/2026) — la donnée absente nommée en clair : « loyer non renseigné », « taux de gestion non renseigné ».
+    expect(ligneValeur({ loyer: null, taux: 6, mensuelHT: null })).toBe('loyer non renseigné — lot exclu du total');
     expect(ligneValeur({ loyer: 800, taux: null, mensuelHT: null })).toContain('taux de gestion non renseigné');
     expect(phraseTotaux(base())).toEqual([
       'Honoraires de gestion perdus : 54,00 € HT / mois (64,80 € TTC) · 648,00 € HT / an (777,60 € TTC)',
-      '1 lot sans loyer de départ ou sans taux : exclu du total.',
+      '1 lot exclu du total (loyer non renseigné).',
     ]);
     expect(phraseTotaux(base({ sens: 'entree' }))[0]).toMatch(/^Honoraires de gestion générés/);
   });

@@ -46,7 +46,7 @@ import { apercuChangement, planifierEtPrevenir } from '../../../../lib/gestion/d
 import { mandatsDesProprietaires } from '../../../../lib/location/mandatBienRepo';
 import { mandatParBienDisponible, mandatsDuMemeEnsemble } from '../../../../lib/location/mandatParBienRepo';
 import { detacherAnnexe } from '../../../../lib/location/entretienAnnexeRepo';
-import { avecMail } from '../../../../lib/location/mailPortefeuilleRepo';
+import { avecMail, mailApresPremierLocataire } from '../../../../lib/location/mailPortefeuilleRepo';
 import { verifierOrigine } from '../../../../lib/location/archivage';
 import {
   annulerSortie, bauxDuLocataire, corrigerSortie, encartDuBail, enregistrerSortie, lireBail, notifierSortie, rechercherOccupants, rechercherSortiesEnregistrees,
@@ -597,7 +597,7 @@ async function postLocation(request: Request): Promise<Response> {
         // Nouveau mandat de gestion : un mail SEULEMENT si un des propriétaires est « en gestion = Oui » (Arno, 18/10/2026).
         // Arno (21/10/2026, 404) : le dossier Drive du bien, créé dans l'arbre de son statut, APRÈS l'enregistrement.
         return repondre(await avecDossierDrive(await avecMail(r, r.etat !== 'ok' ? null : {
-          sens: 'entree', proprietaireId: null, lotIds: [r.data.logementId, ...r.data.annexes], origine: null, exigerEnGestion: true }, { auteur, tuile: 'Location' }),
+          sens: 'entree', proprietaireId: null, lotIds: [r.data.logementId, ...r.data.annexes], origine: null, exigerEnGestion: true, creation: true }, { auteur, tuile: 'Location' }),
           r.etat === 'ok' ? r.data.logementId : null, auteur.libelle));
       }
       // 🔴🔴 Arno (18/11/2026, « Mandat par bien », 3) — « Souhaitez-vous créer un bien immédiatement ? » Oui : les fiches des cartes ET le bien, UN seul
@@ -610,7 +610,7 @@ async function postLocation(request: Request): Promise<Response> {
           origine: pr.origine,
         }, saisieBienDuCorps(corps), auteur);
         return repondre(await avecDossierDrive(await avecMail(r, r.etat !== 'ok' ? null : {
-          sens: 'entree', proprietaireId: null, lotIds: [r.data.logementId, ...r.data.annexes], origine: null, exigerEnGestion: true }, { auteur, tuile: 'Location' }),
+          sens: 'entree', proprietaireId: null, lotIds: [r.data.logementId, ...r.data.annexes], origine: null, exigerEnGestion: true, creation: true }, { auteur, tuile: 'Location' }),
           r.etat === 'ok' ? r.data.logementId : null, auteur.libelle));
       }
       case 'ajouter-contact-syndic': {
@@ -618,8 +618,8 @@ async function postLocation(request: Request): Promise<Response> {
         if (syndicId === null || corps.contact === null || typeof corps.contact !== 'object') return incomplet();
         return repondre(await ajouterContactSyndic(syndicId, corps.contact as NouveauContactSyndic, auteur));
       }
-      case 'creer-locataires':
-        return repondre(await creerLocatairesSurBien({
+      case 'creer-locataires': {
+        const r = await creerLocatairesSurBien({
           cartes: Array.isArray(corps.cartes) ? (corps.cartes as ContactSaisi[]).slice(0, 12) : [],
           existants: Array.isArray(corps.existants) ? (corps.existants as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 12) : [],
           contacts: Array.isArray(corps.contacts) ? (corps.contacts as ContactSaisi[]).slice(0, 20) : [],
@@ -636,7 +636,15 @@ async function postLocation(request: Request): Promise<Response> {
           ...(Array.isArray(corps.rattachements) ? { rattachements: (corps.rattachements as unknown[]).slice(0, 20) } : {}),
           ...(corps.entretien !== null && typeof corps.entretien === 'object'
             ? { entretien: { aPrevoir: (corps.entretien as Record<string, unknown>).aPrevoir, entretiens: (corps.entretien as Record<string, unknown>).entretiens } } : {}),
-        }, auteur));
+        }, auteur);
+        /* 🔴 Arno (30/11/2026, après 15h44) — APRÈS la transaction : le mail du mandat du PREMIER locataire (reporté d'un bien loué à la prise en gestion,
+           ou « Valorisation du mandat de gestion » d'un bien créé vide), une seule fois ; rien sinon. Il est dit dans la fenêtre de succès. */
+        if (r.etat !== 'ok') return repondre(r);
+        const lot = identifiant(corps.lotId);
+        const m = await mailApresPremierLocataire([...(lot === null ? [] : [lot]), ...(Array.isArray(corps.lotIds) ? (corps.lotIds as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 30) : [])],
+          { auteur, tuile: 'Location' });
+        return repondre(m.ignore === true ? r : { ...r, mail: { envoye: m.envoye, ignore: false, motif: m.motif, destinataires: m.destinataires, objet: m.objet } });
+      }
       case 'marquer-bail-en-place': {
         // 🔴 Arno (26/10/2026, 430) — le bail créé est celui du LOCATAIRE EN PLACE à la prise en gestion (jamais un bail signé par l'agence).
         const bail = identifiant(corps.bailId);
