@@ -58,6 +58,20 @@ export function decisionRecette(url: string, methode: string | undefined, id: st
   return { action: 'laisser' };
 }
 
+/**
+ * 🔴 (Arno, 30/11/2026) un envoi GROUPÉ Gmail (`/batch/gmail/v1`) dont TOUTES les sous-requêtes sont des GET est une LECTURE (les non-lus des
+ * conversations de « 20 % à restituer ») : il part, comme un GET. Une seule sous-requête d'une autre méthode, un corps illisible ou un autre lot
+ * (Drive, agenda) : refusé comme avant. PUR.
+ */
+export function lotGmailLecturesSeules(url: string, corps: string | null): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (u.hostname.toLowerCase() !== 'gmail.googleapis.com' || !/^\/batch\/gmail\/v1\/?$/.test(u.pathname) || corps === null) return false;
+  const lignes = [...corps.matchAll(/^([A-Z]+) \S+(?: HTTP\/[\d.]+)?\r?$/gm)].map((m) => m[1]);
+  const parties = (corps.match(/^Content-Type:\s*application\/http/gim) ?? []).length;
+  return parties > 0 && lignes.length === parties && lignes.every((m) => m === 'GET');
+}
+
 /** Destinataires et objet d'un message RFC 822 (envoi Gmail : champ `raw` en base64url). PUR, ne lève jamais. */
 export function resumerRfc822(raw: string | null | undefined): { a: string | null; objet: string | null } {
   if (!raw) return { a: null, objet: null };

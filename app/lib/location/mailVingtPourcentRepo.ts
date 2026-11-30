@@ -121,3 +121,17 @@ export async function recusNonLusDesFils(filIds: readonly number[], nonLus: Read
   for (const r of rows) out.set(Number(r.fil), Number(r.n));
   return out;
 }
+
+/**
+ * 🔴 (Arno, 30/11/2026, après 21h08) les mails REÇUS des fils de la conversation des lignes, avec ce qu'il faut pour demander leur état à Gmail (Message-ID,
+ * fil Gmail s'il est connu) ; un mail déplacé vers une autre carte ou exclu n'y est pas (comme le compte des échanges). LECTURE SEULE.
+ */
+export async function recusDesFils(filIds: readonly number[]): Promise<{ id: number; fil: number; messageIdRfc: string | null; threadId: string | null }[]> {
+  if (filIds.length === 0) return [];
+  const { rows } = await query<{ id: string; fil: string; rfc: string | null; fil_gmail: string | null }>(
+    `SELECT m.id::text, m.fil_id::text AS fil, m.message_id AS rfc, m.gmail_thread_id AS fil_gmail
+       FROM gestion_message m
+      WHERE m.fil_id = ANY($1::bigint[]) AND m.sens = 'recu' AND m.exclu_le IS NULL
+        AND NOT EXISTS (SELECT 1 FROM gestion_affectation am WHERE am.message_id = m.id AND am.actif)`, [[...filIds]]);
+  return rows.map((r) => ({ id: Number(r.id), fil: Number(r.fil), messageIdRfc: r.rfc, threadId: r.fil_gmail }));
+}

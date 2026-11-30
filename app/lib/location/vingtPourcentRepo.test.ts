@@ -22,6 +22,8 @@ const lecture = async (sql: string, _p?: unknown[]) => {
 const query = vi.fn(lecture);
 vi.mock('../db/client', () => ({ query: (sql: string, p?: unknown[]) => query(sql, p) }));
 vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async () => true }));
+// 🔴 jamais la vraie boîte Gmail dans une épreuve : connexion absente
+vi.mock('../gestion/lectureGmailReel', () => ({ depsNonLusCibles: () => ({ jeton: async () => null, lot: async () => ({ ok: false, motif: 'épreuve' }) }) }));
 vi.mock('./agCoproprieteRepo', () => ({
   contexteAgDuLot: vi.fn(async (lotId: number) => (lotId === 9 ? { lotId, immeuble: { cle: 'c', libelle: '9 rue C' }, copropriete: null } : lotId === 1
     ? { lotId, immeuble: { cle: 'a', libelle: 'A rue' }, copropriete: { id: 10, libelle: 'Copro A', cle: 'a' } }
@@ -197,7 +199,8 @@ describe('les échanges suivent la sortie', () => {
     const f = r.faites![0];
     expect(f.mails!.map((m) => [m.modele, m.filId, m.messageId])).toEqual([['restitution_locataire', 81, 910], ['restitution_partenaire', 82, 911]]);
     // 2 (mail + réponse du locataire) + 1 (partenaire) = 3 ; le dernier = la réponse
-    expect(f.echanges).toEqual({ fils: [81, 82], nombre: 3, dernierLe: '2026-11-26T08:30' });
+    // nonLus 0 : la base simulée ne rend aucun reçu à demander à Gmail (rien de non lu, sans appel) — voir nonLusCibles.test.ts
+    expect(f.echanges).toEqual({ fils: [81, 82], nombre: 3, dernierLe: '2026-11-26T08:30', nonLus: 0 });
     expect(fils.at(-1)).toEqual([81, 82]);
     expect(appels.some((x) => /^(UPDATE|INSERT|DELETE)/.test(x))).toBe(false);
   });

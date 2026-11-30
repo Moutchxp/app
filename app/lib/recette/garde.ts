@@ -23,7 +23,7 @@
  * ⚠️ AUCUN MODULE NODE ICI (ni `pg`, ni `fs`, ni `os`) : des modules partagés avec le navigateur l'importent (`drive.ts`…). Le disque
  * (boîte de test) et le nom de la machine sont BRANCHÉS par `gardeSortie.ts`, côté serveur.
  */
-import { decisionRecette, decoderMime, type Decision } from './interception';
+import { decisionRecette, decoderMime, lotGmailLecturesSeules, type Decision } from './interception';
 import { etatRecette, HOTE_PRODUCTION, MACHINE_PRODUCTION } from './modeEtat';
 
 export type PolitiqueSortie = 'recette' | 'production' | 'epreuve' | 'refus';
@@ -117,6 +117,8 @@ export function intercepter(entree: RequestInfo | URL, init: RequestInit | undef
   env: Record<string, string | undefined> = process.env): Response | null {
   const url = urlDe(entree);
   const methode = methodeDe(entree, init);
+  // 🔴 (Arno, 30/11/2026) un envoi groupé Gmail de LECTURES seules (GET) : une lecture, il part (voir `lotGmailLecturesSeules`)
+  if (lotGmailLecturesSeules(url, lireCorpsTexte(init))) return null;
   const d = decisionSortie(url, methode, politique, idAleatoire().slice(0, 12));
   if (d.action === 'laisser') return null;
   // 🔴 l'exception d'envoi réel de la recette : un ENVOI Gmail (jamais l'agenda, jamais le Drive) dont TOUS les destinataires sont l'adresse permise

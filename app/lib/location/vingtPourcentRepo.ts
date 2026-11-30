@@ -8,9 +8,9 @@ import { lireRestitutionsFaites, restitutionVingtDisponible, SQL_SANS_RESTITUTIO
 import { agosOfficielles, datesManquantes, echangesDeLaLigne, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type PersonneContact, type SuiviVingtLu } from './vingtPourcent';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { formaterTelephone } from '../gestion/telephoneAffichage';
-import { comptesDesFils, mailsEnvoyesDesSorties, recusNonLusDesFils } from './mailVingtPourcentRepo';
-import { nonLusGmail } from '../gestion/lectureGmail';
-import { depsNonLusGmail } from '../gestion/lectureGmailReel';
+import { comptesDesFils, mailsEnvoyesDesSorties, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
+import { nonLusDesMessages } from '../gestion/lectureGmail';
+import { depsNonLusCibles } from '../gestion/lectureGmailReel';
 import { montantsDesSorties } from './montantVingtRepo';
 import { infosADemander, type InfosADemander } from './mailVingtPourcent';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
@@ -107,10 +107,14 @@ export async function lireSuiviVingtPourcent(o: {
   // 🔴🔴 (Arno, 25/11/2026) la conversation de chaque ligne : ses fils (réponses comprises) et le nombre de mails échangés (envoyés + reçus)
   const fils = [...new Set([...mails.values()].flat().map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
   const comptes = await comptesDesFils(fils).catch(() => new Map<number, { nombre: number; dernierLe: string | null }>());
-  /* 🔴🔴 Arno (30/11/2026, 21h08) — les mails REÇUS non lus des fils de chaque ligne : le lu / non lu UNIQUE de la boîte (Gmail, `nonLusGmail`, le même que
-     le gras de la messagerie générale et les « New » des événements) ; connexion absente ou lecture en échec : `null`, aucune enveloppe. */
-  const lus = o.nonLus === false || fils.length === 0 ? null : await nonLusGmail(depsNonLusGmail()).catch(() => null);
-  const recusNonLus = lus === null || !lus.disponible ? null : await recusNonLusDesFils(fils, lus.messages).catch(() => null);
+  /* 🔴🔴 Arno (30/11/2026, 21h08) — les mails REÇUS non lus des fils de chaque ligne : le lu / non lu UNIQUE de la boîte (le libellé UNREAD de Gmail, le
+     même que le gras de la messagerie générale et les « New » des événements) ; connexion absente ou lecture en échec : `null`, aucune enveloppe. */
+  /* 🔴🔴 (Arno, 30/11/2026, après 21h08) « calculé à partir des seules conversations des lignes affichées […] et non à partir de la liste globale des non
+     lus. Il ne doit dépendre d'aucun plafond » : les REÇUS de ces fils, leur état demandé à Gmail en UN envoi groupé (`nonLusDesMessages`) ; Gmail muet :
+     `null`, aucune enveloppe. */
+  const recus = o.nonLus === false || fils.length === 0 ? [] : await recusDesFils(fils).catch(() => null);
+  const lus = recus === null ? null : recus.length === 0 ? new Set<number>() : await nonLusDesMessages(depsNonLusCibles(), recus).catch(() => null);
+  const recusNonLus = o.nonLus === false || lus === null ? null : await recusNonLusDesFils(fils, lus).catch(() => null);
   const avecNonLus = (e: NonNullable<LigneVingtPourcent['echanges']>): NonNullable<LigneVingtPourcent['echanges']> =>
     (recusNonLus === null ? e : { ...e, nonLus: e.fils.reduce((n, f) => n + (recusNonLus.get(f) ?? 0), 0) });
   for (const l of lignes) { const e = echangesDeLaLigne(l.mails ?? [], comptes); if (e !== null) l.echanges = avecNonLus(e); }

@@ -109,3 +109,19 @@ describe('le verrou réseau et le SMTP', () => {
     expect((t as unknown as { options?: { host?: string } }).options?.host).toBe('smtp.example.invalid');
   });
 });
+
+describe('🔴 (Arno, 30/11/2026) un envoi groupé Gmail de LECTURES seules part ; tout autre lot reste refusé', async () => {
+  const { lotGmailLecturesSeules } = await import('./interception');
+  const { corpsLotLectures } = await import('../gestion/google');
+  const lectures = corpsLotLectures(['/gmail/v1/users/me/threads/a?format=metadata', '/gmail/v1/users/me/messages?q=is%3Aunread&maxResults=1'], 'F');
+  it('GET seulement, vers le lot Gmail : lecture', () => {
+    expect(lotGmailLecturesSeules('https://gmail.googleapis.com/batch/gmail/v1', lectures)).toBe(true);
+  });
+  it('une sous-requête d’écriture, un autre lot, un corps absent : refusé comme avant', () => {
+    expect(lotGmailLecturesSeules('https://gmail.googleapis.com/batch/gmail/v1', lectures.replace('GET /gmail/v1/users/me/messages', 'POST /gmail/v1/users/me/messages'))).toBe(false);
+    expect(lotGmailLecturesSeules('https://gmail.googleapis.com/batch/gmail/v1', `${lectures}\r\nContent-Type: application/http\r\n\r\nPOST /gmail/v1/users/me/threads/a/modify\r\n`)).toBe(false);
+    expect(lotGmailLecturesSeules('https://www.googleapis.com/batch/drive/v3', lectures)).toBe(false);
+    expect(lotGmailLecturesSeules('https://gmail.googleapis.com/batch/gmail/v1', null)).toBe(false);
+    expect(lotGmailLecturesSeules('https://gmail.googleapis.com/batch/gmail/v1', '')).toBe(false);
+  });
+});

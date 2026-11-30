@@ -54,10 +54,12 @@ describe('la phrase de l’enveloppe', () => {
 });
 
 describe('🔴 une seule source : le lu / non lu de la boîte (Gmail), lu pour les deux écrans par la même fonction', () => {
-  it('lireSuiviVingtPourcent rapproche nonLusGmail des fils de chaque ligne ; l’alerte du lundi n’interroge pas Gmail ; aucune nouvelle table', () => {
+  it('lireSuiviVingtPourcent demande l’état des SEULS reçus des fils des lignes (plus la liste globale des non-lus) ; l’alerte du lundi n’interroge pas Gmail ; aucune nouvelle table', () => {
     const repo = readFileSync('app/lib/location/vingtPourcentRepo.ts', 'utf8');
-    expect(repo).toContain('await nonLusGmail(depsNonLusGmail()).catch(() => null)');
-    expect(repo).toContain('await recusNonLusDesFils(fils, lus.messages)');
+    expect(repo).toContain('await recusDesFils(fils).catch(() => null)');
+    expect(repo).toContain('await nonLusDesMessages(depsNonLusCibles(), recus).catch(() => null)');
+    expect(repo).toContain('await recusNonLusDesFils(fils, lus).catch(() => null)');
+    expect(repo).not.toContain('nonLusGmail');
     expect(repo).toContain('nonLus: e.fils.reduce((n, f) => n + (recusNonLus.get(f) ?? 0), 0)');
     expect(readFileSync('app/lib/location/alerteVingtRepo.ts', 'utf8')).toContain('lireSuiviVingtPourcent({ nonLus: false })');
     // les deux écrans lisent la même fonction

@@ -307,3 +307,55 @@ export async function ancresDuFil(filId: number): Promise<string[]> {
     [filId]);
   return rows.map((r) => r.message_id);
 }
+
+/**
+ * ══ 🔴🔴 Arno (30/11/2026, après 21h08) — LES NON-LUS DES SEULES CONVERSATIONS AFFICHÉES, SANS PLAFOND ═══════════════════════════════════════════════
+ * « L'état non lu doit être calculé à partir des seules conversations des lignes affichées, en interrogeant directement leurs identifiants de fil, par
+ * lots, et non à partir de la liste globale des non lus. Il ne doit dépendre d'aucun plafond. » La MÊME source (le libellé UNREAD de Gmail, commun à
+ * l'équipe), lue autrement : pour chaque mail REÇU demandé —
+ *   · son fil Gmail est connu (`threadId`) : le fil est lu (`threads/{id}`, libellés et `Message-ID` de chacun de ses messages), une fois par fil ;
+ *   · inconnu : son `Message-ID` est cherché parmi les non-lus (`in:anywhere is:unread rfc822msgid:…`) ;
+ * le tout en UN envoi groupé (`lot` : par 15, les refus 429 renvoyés). Rend les identifiants (chez NOUS) des mails non lus ; `null` : connexion absente, Gmail injoignable ou
+ * une réponse refusée — aucun état plutôt qu'un faux (un fil disparu de Gmail, 404, n'est simplement pas « non lu »). Aucune écriture.
+ */
+export interface MessageACiblerGmail { id: number; messageIdRfc: string | null; threadId: string | null }
+export interface DepsNonLusCibles {
+  jeton(): Promise<string | null>;
+  lot(jeton: string, chemins: readonly string[]): Promise<Resultat<{ statut: number; corps: unknown }[]>>;
+}
+const BASE_GMAIL = '/gmail/v1/users/me';
+
+export async function nonLusDesMessages(deps: DepsNonLusCibles, cibles: readonly MessageACiblerGmail[]): Promise<Set<number> | null> {
+  const avecCle = cibles.filter((c) => normaliserMessageId(c.messageIdRfc) !== null);
+  if (avecCle.length === 0) return new Set();
+  const jeton = await deps.jeton();
+  if (jeton === null) return null;
+  const fils = [...new Set(avecCle.flatMap((c) => (c.threadId !== null && c.threadId !== '' ? [c.threadId] : [])))];
+  const cherches = avecCle.filter((c) => c.threadId === null || c.threadId === '');
+  const cle = (x: string | null): string => (normaliserMessageId(x) ?? '').replace(/^<|>$/g, '').toLowerCase();
+  const chemins = [
+    ...fils.map((t) => `${BASE_GMAIL}/threads/${encodeURIComponent(t)}?format=metadata&metadataHeaders=Message-Id`),
+    ...cherches.map((c) => `${BASE_GMAIL}/messages?q=${encodeURIComponent(`in:anywhere is:unread rfc822msgid:${cle(c.messageIdRfc)}`)}&maxResults=1`),
+  ];
+  const r = await deps.lot(jeton, chemins).catch(() => ({ ok: false as const, motif: 'erreur' }));
+  if (!r.ok || r.valeur.length !== chemins.length) return null;
+  const nonLus = new Set<number>();
+  // ① les fils connus : les Message-ID non lus de chacun
+  const nonLusDuFil = new Map<string, Set<string>>();
+  for (const [i, t] of fils.entries()) {
+    const rep = r.valeur[i];
+    if (rep.statut === 404) { nonLusDuFil.set(t, new Set()); continue; }
+    if (rep.statut < 200 || rep.statut >= 300) return null;
+    const msgs = ((rep.corps as { messages?: { labelIds?: string[]; payload?: { headers?: { name?: string; value?: string }[] } }[] } | null)?.messages) ?? [];
+    nonLusDuFil.set(t, new Set(msgs.filter((m) => (m.labelIds ?? []).includes('UNREAD'))
+      .map((m) => cle((m.payload?.headers ?? []).find((h) => (h.name ?? '').toLowerCase() === 'message-id')?.value ?? null)).filter((k) => k !== '')));
+  }
+  for (const c of avecCle) if (c.threadId !== null && c.threadId !== '' && nonLusDuFil.get(c.threadId)?.has(cle(c.messageIdRfc))) nonLus.add(c.id);
+  // ② les mails au fil inconnu : trouvés parmi les non-lus, ou non
+  for (const [j, c] of cherches.entries()) {
+    const rep = r.valeur[fils.length + j];
+    if (rep.statut < 200 || rep.statut >= 300) return null;
+    if ((((rep.corps as { messages?: unknown[] } | null)?.messages) ?? []).length > 0) nonLus.add(c.id);
+  }
+  return nonLus;
+}

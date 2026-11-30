@@ -1,7 +1,7 @@
 import 'server-only';
 import { lireJeton } from './googleJeton';
-import { lireIdentifiants, rafraichirJeton, chercherParMessageId, listerNonLus, lireEnteteGmail, modifierLibellesFil } from './google';
-import { ancresDuFil, ancresLectureDuFil, type DepsLectureGmail, type DepsMarquageGmail } from './lectureGmail';
+import { lireIdentifiants, rafraichirJeton, chercherParMessageId, listerNonLus, lireEnteteGmail, modifierLibellesFil, lotLecturesGmail } from './google';
+import { ancresDuFil, ancresLectureDuFil, type DepsLectureGmail, type DepsMarquageGmail, type DepsNonLusCibles } from './lectureGmail';
 
 /**
  * MODULE « GESTION » — LOT 5-BOITE-2 : CÂBLAGE RÉEL du lu/non lu Gmail. Même rôle que `depsReellesDepot` pour le
@@ -32,6 +32,11 @@ export function depsNonLusGmail(): DepsLectureGmail {
   };
 }
 
+/** 🔴 (Arno, 30/11/2026) les non-lus des seules conversations affichées : le même jeton de gestion@, un envoi groupé de lectures (aucune écriture). */
+export function depsNonLusCibles(): DepsNonLusCibles {
+  return { jeton: jetonGestion, lot: (jeton, chemins) => lotLecturesGmail(jeton, chemins, { fetch }) };
+}
+
 export function depsMarquageGmail(): DepsMarquageGmail {
   return {
     jeton: jetonGestion,
@@ -43,4 +48,4 @@ export function depsMarquageGmail(): DepsMarquageGmail {
   };
 }
 
-export { nonLusGmail, marquerFilGmail } from './lectureGmail';
+export { nonLusGmail, marquerFilGmail, nonLusDesMessages } from './lectureGmail';

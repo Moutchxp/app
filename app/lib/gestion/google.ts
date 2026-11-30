@@ -713,3 +713,68 @@ export async function creerFiltreBlocage(
   const j = (await res.json().catch(() => ({}))) as { id?: string };
   return { ok: true, valeur: j.id ?? '' };
 }
+
+/**
+ * ══ 🔴🔴 Arno (30/11/2026, après 21h08) — DES LECTURES GMAIL GROUPÉES EN UN APPEL (le « batch » de Gmail) ══════════════════════════════════════════
+ * « un seul appel groupé par affichage de l'écran » : chaque chemin (`/gmail/v1/users/me/…`, en GET, LECTURE SEULE) devient une sous-requête d'un même
+ * envoi `multipart/mixed` ; Gmail en accepte 100 par envoi — au-delà, plusieurs envois, en série (aucun plafond). Rend, dans l'ORDRE des chemins, le
+ * statut HTTP et le corps JSON de chaque sous-requête. Un envoi refusé ou illisible : `ok: false` (l'appelant n'invente alors aucun état).
+ */
+export const ENDPOINT_LOT_GMAIL = 'https://gmail.googleapis.com/batch/gmail/v1';
+/**
+ * 🔴 MESURÉ le 30/11/2026 sur la vraie boîte : Gmail exécute les sous-requêtes d'un envoi groupé EN PARALLÈLE, et refuse au-delà d'une quinzaine
+ * (« 429 Too many concurrent requests for user ») — 37 sous-requêtes : 17 refusées. D'où des envois de 15, et les seules sous-requêtes refusées par 429
+ * renvoyées, après une attente croissante, au plus `ESSAIS_LOT_GMAIL` fois ; encore refusées : rendues telles quelles (l'appelant n'invente rien).
+ */
+export const TAILLE_LOT_GMAIL = 15;
+export const ESSAIS_LOT_GMAIL = 4;
+const attendreMs = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
+
+/** Le corps d'un envoi groupé de LECTURES (GET seulement) et sa frontière. PUR. */
+export function corpsLotLectures(chemins: readonly string[], frontiere: string): string {
+  const parties = chemins.map((c, i) => `--${frontiere}\r\nContent-Type: application/http\r\nContent-ID: <l${i}>\r\n\r\nGET ${c}\r\n\r\n`);
+  return `${parties.join('')}--${frontiere}--\r\n`;
+}
+
+/** La réponse d'un envoi groupé : par Content-ID « response-l<i> », le statut et le JSON. `null` : illisible. PUR. */
+export function lireReponseLot(texte: string, typeContenu: string | null, n: number): { statut: number; corps: unknown }[] | null {
+  const frontiere = /boundary=("?)([^";]+)\1/i.exec(typeContenu ?? '')?.[2];
+  if (!frontiere) return null;
+  const out: ({ statut: number; corps: unknown } | undefined)[] = new Array(n).fill(undefined);
+  for (const partie of texte.split(`--${frontiere}`)) {
+    const id = /Content-ID:\s*<response-l(\d+)>/i.exec(partie)?.[1];
+    const statut = /HTTP\/[\d.]+\s+(\d{3})/.exec(partie)?.[1];
+    if (id === undefined || statut === undefined) continue;
+    const debut = partie.indexOf('{');
+    let corps: unknown = null;
+    if (debut >= 0) { try { corps = JSON.parse(partie.slice(debut, partie.lastIndexOf('}') + 1)); } catch { corps = null; } }
+    const i = Number(id);
+    if (i >= 0 && i < n) out[i] = { statut: Number(statut), corps };
+  }
+  return out.every((x) => x !== undefined) ? out as { statut: number; corps: unknown }[] : null;
+}
+
+export async function lotLecturesGmail(
+  accessToken: string, chemins: readonly string[], deps: DepsGoogle & { attendre?: (ms: number) => Promise<void> },
+): Promise<Resultat<{ statut: number; corps: unknown }[]>> {
+  const tout: ({ statut: number; corps: unknown } | undefined)[] = new Array(chemins.length).fill(undefined);
+  let restants = chemins.map((_, i) => i);
+  for (let essai = 0; essai < ESSAIS_LOT_GMAIL && restants.length > 0; essai += 1) {
+    if (essai > 0) await (deps.attendre ?? attendreMs)(400 * essai);
+    const refuses: number[] = [];
+    for (let i = 0; i < restants.length; i += TAILLE_LOT_GMAIL) {
+      const indices = restants.slice(i, i + TAILLE_LOT_GMAIL);
+      const frontiere = `lot_svav_${essai}_${i}_${Date.now().toString(36)}`;
+      const res = await fetchSortant(deps.fetch)(ENDPOINT_LOT_GMAIL, {
+        method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': `multipart/mixed; boundary=${frontiere}` },
+        body: corpsLotLectures(indices.map((k) => chemins[k]), frontiere),
+      });
+      if (!res.ok) return { ok: false, motif: `Lecture groupée Gmail impossible (HTTP ${res.status}).` };
+      const parts = lireReponseLot(await res.text(), res.headers.get('content-type'), indices.length);
+      if (parts === null) return { ok: false, motif: 'Réponse groupée de Gmail illisible.' };
+      parts.forEach((p, j) => { tout[indices[j]] = p; if (p.statut === 429) refuses.push(indices[j]); });
+    }
+    restants = refuses;
+  }
+  return { ok: true, valeur: tout as { statut: number; corps: unknown }[] };
+}

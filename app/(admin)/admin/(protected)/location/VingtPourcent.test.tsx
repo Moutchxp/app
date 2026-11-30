@@ -1614,6 +1614,16 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
       expect(ago().querySelector('[data-vgp-mails-echanges]')?.textContent).toBe('4 mails échangés — dernier le 25/11/2026');
     });
   }
+  for (const api of ['/api/admin/gestion/preavis', '/api/admin/location'] as const) {
+    it(`🔴 Gmail indisponible (${api.includes('gestion') ? 'Gestion' : 'Location'}) : le serveur ne rend aucun état (null) → aucune enveloppe, aucune erreur ; la phrase reste`, async () => {
+      donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: null } }] };
+      await rendre(createElement(EcranVingtPourcent, { api }));
+      expect(container.querySelectorAll('[data-vgp-non-lus]')).toHaveLength(0);
+      expect(container.querySelector('[data-vgp-sortie="5"] [data-vgp-mails-echanges]')?.textContent).toBe('4 mails échangés — dernier le 25/11/2026');
+      expect(container.textContent).not.toMatch(/Gmail|impossible|indisponible|non lu/i);
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    });
+  }
   it('🔴 aucune enveloppe : tout lu (0), état illisible (absent), ou aucun échange', async () => {
     donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 0 } }, { ...LU.lignes[1], echanges: { fils: [56], nombre: 1, dernierLe: '2026-11-24T18:30' } }, LU.lignes[2]] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
