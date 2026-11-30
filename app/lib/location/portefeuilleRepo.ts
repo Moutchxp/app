@@ -1003,7 +1003,9 @@ export async function creerLocatairesSurBienAvec(o: Parameters<typeof creerLocat
     }
     if (loyer !== null && occupationDuLoyer !== null) await ecrireLoyerDans(q, occupationDuLoyer, lotDuLoyer, loyer, auteur);
     // Une entrée = UN jeu de conditions, porté par toutes les occupations qu'elle vient de créer (migration 391).
-    if (conditions !== null) await enregistrerConditionsEntreeDans(q, occupations, lotId, conditions, honoraires, auteur, bailId);
+    /* 🔴 Arno (30/11/2026) — « Nouveau locataire » : sa ligne du Suivi est créée juste après par son bloc 4 (date de signature, négociateur, origine,
+       et la question de la ligne importée) — pas de ligne « À qualifier » ici, qui la doublerait ou court-circuiterait la question. */
+    if (conditions !== null) await enregistrerConditionsEntreeDans(q, occupations, lotId, conditions, honoraires, auteur, bailId, { creerLigneSuivi: false });
     // 🔴 Arno (25/10/2026) — « Paiement des charges » : la donnée du BIEN loué (migration 400), écrite sur lui et à son Historique.
     if (conditions?.chargesCopro) await ecrireChargesCoproDans(q, lotId, conditions.chargesCopro, auteur, 'Nouveau locataire');
     const recap = await appliquerPlan(q, fiche, plan.plan, auteur);

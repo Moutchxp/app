@@ -17,7 +17,9 @@ import { honorairesDuFormulaire } from './suivi/formulaireVersSuivi';
 import { RefusHonorairesSuivi, synchroniserHonorairesSuivi } from './suivi/honorairesSuiviRepo';
 
 /** La confirmation « ancienne → nouvelle » des honoraires de la ligne du Suivi (absente : une valeur différente refuse tout). */
-export interface OptionsSuiviHonoraires { confirmerHonorairesSuivi?: boolean }
+export interface OptionsSuiviHonoraires { confirmerHonorairesSuivi?: boolean;
+  /** 🔴 Arno (30/11/2026) — un bail sans ligne du Suivi en reçoit une « À qualifier » (défaut). Faux : « Nouveau locataire », dont le bloc 4 crée la sienne. */
+  creerLigneSuivi?: boolean }
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LES « CONDITIONS D'ENTRÉE » D'UN BAIL (Arno, 20/10/2026). IMPUR (base). ══════════════════════
@@ -173,7 +175,7 @@ async function ecrire(q: RequeteTx, bailCle: string, occupationIds: number[], lo
   if (bailId !== null && await colonneExisteMemo('gestion_location_activite', 'hono_proprietaire_ht')) {
     const total = h !== null && (h.etat === 'ok' || h.etat === 'saisi') ? h.total : null;
     await synchroniserHonorairesSuivi(q, bailId, honorairesDuFormulaire({ totalProprietaireTtc: total, honorairesAgenceCentimes: c.sommes.honorairesAgence }),
-      auteur, { confirmer: suivi.confirmerHonorairesSuivi === true });
+      auteur, { confirmer: suivi.confirmerHonorairesSuivi === true, creerSiAbsente: suivi.creerLigneSuivi !== false });
   }
 }
 
