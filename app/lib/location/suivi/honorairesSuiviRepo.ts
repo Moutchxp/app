@@ -1,4 +1,3 @@
-import 'server-only';
 import type { RequeteTx } from '../../db/client';
 import { colonnesTrace } from '../../gestion/traceJournal';
 import { motEcart, motifEcartsSuivi, planHonorairesLigne, type EcartHonoraire, type HonorairesFormulaire } from './formulaireVersSuivi';

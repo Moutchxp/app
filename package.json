@@ -143,6 +143,7 @@
     "gestion:vidage:preuve-drive": "tsx app/scripts/vidage-preuve-drive.ts",
     "gestion:non-remise:rattraper": "tsx app/scripts/rattraper-non-remises.ts",
     "gestion:heritage-reponses:rattraper": "tsx app/scripts/rattraper-heritage-reponses.ts",
+    "location:honoraires-suivi:rattraper": "tsx app/scripts/rattraper-honoraires-suivi.ts",
     "gestion:boite:epreuve": "tsx app/scripts/boite-epreuve.ts",
     "gestion:classement:plan": "tsx app/scripts/plan-classement.ts",
     "gestion:vidage:audit": "tsx app/scripts/audit-vidage.ts",
