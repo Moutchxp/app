@@ -150,7 +150,12 @@ export interface LigneVingtPourcent {
   syndic?: string | null;
 }
 /** Les échanges d'une ligne : ses fils (conversations de la boîte Gestion), le nombre de mails (envoyés + reçus), le dernier (AAAA-MM-JJTHH:MM, Paris). */
-export interface EchangesVingt { fils: number[]; nombre: number; dernierLe: string | null }
+export interface EchangesVingt { fils: number[]; nombre: number; dernierLe: string | null;
+  /**
+   * 🔴 Arno (30/11/2026, 21h08) — combien de mails REÇUS de la conversation de la ligne (ses fils, tels que son espace mail les montre) n'ont jamais été
+   * ouverts : le lu / non lu de la boîte (Gmail, commun à l'équipe). `null` / absent : l'état n'est pas lisible (connexion Google absente) — rien affiché.
+   */
+  nonLus?: number | null }
 /** Un mail parti du module d'une ligne : quand (AAAA-MM-JJTHH:MM, Paris), à qui (À), combien en copie, le modèle (`null` : libre), le lien (dès la relève). */
 export interface MailVingtEnvoye { le: string; a: string[]; copies: number; modele: string | null; lien: string | null;
   /** 🔴 (25/11/2026) le mail capturé et son fil (dès la relève) ; `null` : pas encore capturé */
@@ -629,6 +634,12 @@ export function echangesDeLaLigne(mails: readonly MailVingtEnvoye[], comptes: Re
   if (nombre === 0) return null;
   const dates = [...fils.map((f) => comptes.get(f)?.dernierLe ?? null), ...enAttente.map((m) => m.le)].filter((d): d is string => d !== null && d !== '');
   return { fils, nombre, dernierLe: dates.length === 0 ? null : dates.reduce((a, b) => (b > a ? b : a)) };
+}
+
+/** 🔴 Arno (30/11/2026, 21h08) — l'enveloppe rouge : « n mail(s) non lu(s) » s'il y en a au moins un ; `null` : aucune enveloppe. PUR. */
+export function mentionNonLus(e: EchangesVingt | null | undefined): string | null {
+  const n = e?.nonLus ?? 0;
+  return e == null || e.nombre <= 0 || n <= 0 ? null : `${n} mail${n > 1 ? 's' : ''} non lu${n > 1 ? 's' : ''}`;
 }
 
 /** 🔴 (Arno, 25/11/2026) sous la capsule AGO de la ligne repliée : « 3 mails échangés — dernier le 25/11/2026 » (singulier) ; `null` : aucun. PUR. */

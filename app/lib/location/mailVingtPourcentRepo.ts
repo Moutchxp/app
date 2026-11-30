@@ -103,3 +103,21 @@ export async function mailsEnvoyesDesSorties(sortieIds: readonly number[]): Prom
   }
   return out;
 }
+
+/**
+ * 🔴🔴 Arno (30/11/2026, 21h08) — « une enveloppe en rouge […] si dans cet espace mail au moins un mail n'a pas été ouvert » : par fil, les mails REÇUS (pas
+ * envoyés par nous) que la boîte dit non lus (`nonLus` : les messages non lus de Gmail, rapprochés par `nonLusGmail` — le lu / non lu unique de l'équipe),
+ * comptés comme la conversation les montre (un mail déplacé vers une autre carte n'y est plus, comme `comptesDesFils`). LECTURE SEULE.
+ */
+export async function recusNonLusDesFils(filIds: readonly number[], nonLus: ReadonlySet<number>): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  if (filIds.length === 0 || nonLus.size === 0) return out;
+  const { rows } = await query<{ fil: string; n: string }>(
+    `SELECT m.fil_id::text AS fil, count(*)::text AS n
+       FROM gestion_message m
+      WHERE m.fil_id = ANY($1::bigint[]) AND m.sens = 'recu' AND m.id = ANY($2::bigint[])
+        AND NOT EXISTS (SELECT 1 FROM gestion_affectation am WHERE am.message_id = m.id AND am.actif)
+      GROUP BY m.fil_id`, [[...filIds], [...nonLus]]);
+  for (const r of rows) out.set(Number(r.fil), Number(r.n));
+  return out;
+}

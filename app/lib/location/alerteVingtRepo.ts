@@ -39,7 +39,7 @@ export interface DepsAlerteVingt { maintenant?: Date; essai?: boolean; transport
 
 /** Le mail du jour (ou `null` : personne en « Alerte restitution en retard »). Lecture seule. */
 async function preparerMail(jour: string, env: Record<string, string | undefined>): Promise<MailAlerteVingtLu | null> {
-  const lu = await lireSuiviVingtPourcent();
+  const lu = await lireSuiviVingtPourcent({ nonLus: false }); // 🔴 (30/11/2026) l'alerte n'a pas besoin des mails non lus (aucune lecture Gmail)
   const retard = classerVingtPourcent(lu).retard;
   if (retard.length === 0) return null;
   const config = await chargerConfigGestion();

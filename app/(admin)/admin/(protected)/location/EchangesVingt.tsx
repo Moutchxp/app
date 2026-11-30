@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MessageConversation, CSS_CONVERSATION } from '../gestion/Conversation';
 import { CSS_PIECES } from '../gestion/PiecesJointes';
 import { CSS_PIECES_CONVERSATION } from '../gestion/PiecesDeLaConversation';
@@ -46,11 +46,13 @@ export const plusRecentDabord = <T,>(chrono: readonly T[]): T[] => [...chrono].r
 
 type Corps = { texte: string | null; html: string | null; cssMail?: string };
 
-export function EchangesLigne({ l, maintenant, onRepondre }: {
+export function EchangesLigne({ l, maintenant, onRepondre, onLu }: {
   /** une ligne de l'écran, ou une restitution faite (🔴 25/11 : les échanges suivent la sortie) */
   l: Pick<LigneVingtPourcent, 'mails' | 'echanges'>; maintenant: Date;
   /** « Répondre » sur un mail (absent : la Location, qui n'écrit pas) : la voie, le mail, son fil, son contenu déjà lu. */
   onRepondre?: (voie: VoieRedaction, m: MessageDeFil, filId: number, corps: { texte?: string | null; html?: string | null }) => void;
+  /** 🔴 (Arno, 30/11/2026, 21h08) un mail REÇU vient d'être ouvert ici et marqué lu (la boîte de l'équipe) : l'écran se relit (l'enveloppe rouge s'éteint) */
+  onLu?: () => void;
 }) {
   const fils = l.echanges?.fils ?? [];
   // pas encore capturés : les plus récents de tous, donc EN HAUT (du plus récent au plus ancien)
@@ -63,8 +65,23 @@ export function EchangesLigne({ l, maintenant, onRepondre }: {
   //    visionneuse de la boîte Gestion (ApercuFichierDrive, mêmes octets par la route des pièces), sans téléchargement ; pas de « Ranger » d'ici
   const [pieceVue, setPieceVue] = useState<number | null>(null);
   const cleFils = fils.join(',');
+  /* 🔴🔴 Arno (30/11/2026, 21h08) — « ce mail peut s'ouvrir soit dans cet espace soit dans la messagerie générale. Qu'on l'ouvre dans une boîte ou l'autre
+     désactive l'enveloppe rouge » : ouvrir ici un mail REÇU le marque lu par LA route de la messagerie générale (`fils/[id]/lecture`, le lu / non lu unique de
+     l'équipe, celui que l'ouverture d'une conversation pose déjà) — une fois par fil ; un mail envoyé par nous ne marque rien. */
+  const marques = useRef<Set<number>>(new Set());
+  const marquerLu = async (m: MessageDeFil): Promise<void> => {
+    const filId = (lus ?? []).find((x) => x.m.messageId === m.messageId)?.filId;
+    if (m.sens !== 'recu' || filId === undefined || marques.current.has(filId)) return;
+    marques.current.add(filId);
+    try {
+      const r = await fetch(`/api/admin/gestion/fils/${filId}/lecture`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lu: true }) });
+      const d = (await r.json().catch(() => ({}))) as { etat?: string };
+      if (d.etat === 'ok') onLu?.(); else marques.current.delete(filId);
+    } catch { marques.current.delete(filId); /* silence : lire un mail n'affiche jamais d'erreur pour cet agrément (comme la boîte) */ }
+  };
   const deplier = async (m: MessageDeFil, ouvrir: boolean): Promise<void> => {
     setDeplies((s) => { const n = new Set(s); if (ouvrir) n.add(m.messageId); else n.delete(m.messageId); return n; });
+    if (ouvrir) void marquerLu(m);
     if (ouvrir && !corps.has(m.messageId)) {
       const c = await chargerCorpsDuMessage(m.messageId);
       if (c !== undefined) setCorps((s) => new Map(s).set(m.messageId, c));

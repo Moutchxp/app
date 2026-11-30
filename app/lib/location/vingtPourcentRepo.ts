@@ -8,7 +8,9 @@ import { lireRestitutionsFaites, restitutionVingtDisponible, SQL_SANS_RESTITUTIO
 import { agosOfficielles, datesManquantes, echangesDeLaLigne, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type PersonneContact, type SuiviVingtLu } from './vingtPourcent';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { formaterTelephone } from '../gestion/telephoneAffichage';
-import { comptesDesFils, mailsEnvoyesDesSorties } from './mailVingtPourcentRepo';
+import { comptesDesFils, mailsEnvoyesDesSorties, recusNonLusDesFils } from './mailVingtPourcentRepo';
+import { nonLusGmail } from '../gestion/lectureGmail';
+import { depsNonLusGmail } from '../gestion/lectureGmailReel';
 import { montantsDesSorties } from './montantVingtRepo';
 import { infosADemander, type InfosADemander } from './mailVingtPourcent';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
@@ -25,7 +27,9 @@ export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
 
 export const vingtPourcentDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_location_sortie_validee', 'retenue_20');
 
-export async function lireSuiviVingtPourcent(): Promise<SuiviVingtLu> {
+export async function lireSuiviVingtPourcent(o: {
+  /** 🔴 (Arno, 30/11/2026, 21h08) les mails reçus non lus de chaque ligne (l'enveloppe rouge) ; `false` : l'alerte du lundi, qui n'en a pas besoin */
+  nonLus?: boolean } = {}): Promise<SuiviVingtLu> {
   const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
   const aujourdhui = j[0].j;
   if (!(await vingtPourcentDisponible())) return { aujourdhui, lignes: [], manquantes: [] };
@@ -103,7 +107,13 @@ export async function lireSuiviVingtPourcent(): Promise<SuiviVingtLu> {
   // 🔴🔴 (Arno, 25/11/2026) la conversation de chaque ligne : ses fils (réponses comprises) et le nombre de mails échangés (envoyés + reçus)
   const fils = [...new Set([...mails.values()].flat().map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
   const comptes = await comptesDesFils(fils).catch(() => new Map<number, { nombre: number; dernierLe: string | null }>());
-  for (const l of lignes) { const e = echangesDeLaLigne(l.mails ?? [], comptes); if (e !== null) l.echanges = e; }
+  /* 🔴🔴 Arno (30/11/2026, 21h08) — les mails REÇUS non lus des fils de chaque ligne : le lu / non lu UNIQUE de la boîte (Gmail, `nonLusGmail`, le même que
+     le gras de la messagerie générale et les « New » des événements) ; connexion absente ou lecture en échec : `null`, aucune enveloppe. */
+  const lus = o.nonLus === false || fils.length === 0 ? null : await nonLusGmail(depsNonLusGmail()).catch(() => null);
+  const recusNonLus = lus === null || !lus.disponible ? null : await recusNonLusDesFils(fils, lus.messages).catch(() => null);
+  const avecNonLus = (e: NonNullable<LigneVingtPourcent['echanges']>): NonNullable<LigneVingtPourcent['echanges']> =>
+    (recusNonLus === null ? e : { ...e, nonLus: e.fils.reduce((n, f) => n + (recusNonLus.get(f) ?? 0), 0) });
+  for (const l of lignes) { const e = echangesDeLaLigne(l.mails ?? [], comptes); if (e !== null) l.echanges = avecNonLus(e); }
   // 🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus suit la sortie : lignes et « Restitutions faites »
   const montants = await montantsDesSorties([...lignes.map((l) => l.sortieId), ...faites.map((f) => f.sortieId)]).catch(() => new Map<number, LigneVingtPourcent['montantVingt']>());
   for (const l of lignes) if (montants.has(l.sortieId)) l.montantVingt = montants.get(l.sortieId) ?? null;
@@ -115,7 +125,7 @@ export async function lireSuiviVingtPourcent(): Promise<SuiviVingtLu> {
     const m = mails.get(f.sortieId);
     if (m !== undefined && m.length > 0) f.mails = m;
     const e = echangesDeLaLigne(f.mails ?? [], comptes);
-    if (e !== null) f.echanges = e;
+    if (e !== null) f.echanges = avecNonLus(e);
   }
   const manquantes = datesManquantes(lignes.flatMap((l) => {
     const p = parLot.get(l.lotId)!;

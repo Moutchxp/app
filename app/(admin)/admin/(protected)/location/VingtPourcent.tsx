@@ -9,7 +9,7 @@ import { EchangesLigne } from './EchangesVingt';
 import { CSS_FENETRE_RESTITUTION, FenetreRestitutionVingt } from './FenetreRestitutionVingt';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import {
-  agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
+  agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 
@@ -109,6 +109,19 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
       .catch(() => { if (vivant) setLu({ etat: 'erreur', message: 'Lecture impossible : le serveur n’a pas répondu.' }); });
     return () => { vivant = false; };
   }, [api, version]);
+  /* 🔴 Arno (30/11/2026, 21h08) — « en revenant sur « 20 % à restituer », l'enveloppe a disparu sans rechargement manuel » : l'écran se relit quand on y
+     revient (onglet ou fenêtre de nouveau au premier plan) — au plus une fois toutes les 5 s ; les lignes ouvertes restent ouvertes. */
+  useEffect(() => {
+    let derniere = Date.now();
+    const relire = (): void => {
+      if (document.visibilityState !== 'visible' || Date.now() - derniere < 5000) return;
+      derniere = Date.now();
+      setVersion((v) => v + 1);
+    };
+    document.addEventListener('visibilitychange', relire);
+    window.addEventListener('focus', relire);
+    return () => { document.removeEventListener('visibilitychange', relire); window.removeEventListener('focus', relire); };
+  }, []);
   useEffect(() => {
     if (mailInitial === null || lu.etat !== 'ok') return;
     const l = lu.data.lignes.find((x) => x.sortieId === mailInitial);
@@ -307,7 +320,7 @@ function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert
  * dessous. `ouvertInitial` : la ligne visée par l'adresse (arrivée de la Location), module déplié une fois.
  */
 function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
-  const { mail } = useContext(GestesLigne);
+  const { mail, onRelire } = useContext(GestesLigne);
   // 🔴🔴 (Arno, 25/11/2026) « Envoyer un mail » : le module existant, déplié sous les coordonnées ; un nouveau clic (ou « Fermer ») le replie
   const [mailOuvert, setMailOuvert] = useState(ouvertInitial && mail != null);
   const [fermetureMail, setFermetureMail] = useState(0);
@@ -323,7 +336,7 @@ function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
   /** Sous les coordonnées : les échanges (ligne dépliée), puis le module quand il est ouvert. */
   const suite = (deplie: boolean) => <>
     {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » : la conversation de la ligne, présentée comme dans la boîte Gestion ; le module d'écriture reste fermé */}
-    {deplie && <EchangesLigne l={l} maintenant={maintenant}
+    {deplie && <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire}
       onRepondre={mail != null ? (voie, m, filId, corps) => {
         setReponse((r) => ({ b: brouillonReponseDeLaLigne(l, mail.contexte, voie, m, filId, corps), n: (r?.n ?? 0) + 1 }));
         setMailOuvert(true);
@@ -381,7 +394,9 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
   //    […] qui indique le nombre de mails échangés » : ici aussi, le total des locataires du bloc (envoyés + reçus) et le plus récent
   const echanges = concernes.flatMap((l) => (l.echanges !== undefined ? [l.echanges] : []));
   const total = echanges.length === 0 ? null : { fils: echanges.flatMap((e) => e.fils), nombre: echanges.reduce((n, e) => n + e.nombre, 0),
-    dernierLe: echanges.map((e) => e.dernierLe).filter((d): d is string => d !== null).sort().at(-1) ?? null };
+    dernierLe: echanges.map((e) => e.dernierLe).filter((d): d is string => d !== null).sort().at(-1) ?? null,
+    // 🔴 (Arno, 30/11/2026, 21h08) les reçus non lus de ses locataires (l'enveloppe du bloc) ; aucun n'est lisible : rien
+    nonLus: echanges.some((e) => typeof e.nonLus === 'number') ? echanges.reduce((n, e) => n + (e.nonLus ?? 0), 0) : null };
   return (
     <li className="vgp-ligne vgp-ligne--manque" data-vgp-manque={m.cle} data-vgp-ouvert={ouvert ? '1' : '0'}>
       <div className="vgp-ligne-tete" onClick={basculer}>
@@ -396,8 +411,7 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
               : `Manque : ${m.manque.map((x) => MOT_MANQUE[x]).join(' et ')}`}</p>
         </div>
         <div className="vgp-ligne-droite" onClick={(e) => e.stopPropagation()}>
-          {mentionMailsEchanges(total) !== null && (
-            <span className="vgp-ligne-ago"><span className="vgp-mails-echanges vgp-une-ligne" data-vgp-mails-echanges={total!.nombre}>{mentionMailsEchanges(total)}</span></span>)}
+          {mentionMailsEchanges(total) !== null && <span className="vgp-ligne-ago"><PhraseEchanges e={total} /></span>}
           <span className="vgp-ligne-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onCompleter(m)} data-vgp-completer={m.cle}>
               {sansCopro ? 'Créer la copropriété' : 'Fiche copropriété'}</button>
@@ -418,6 +432,27 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
       </div>
     </li>
   );
+}
+
+/**
+ * ══ 🔴🔴 Arno (30/11/2026, 21h08) — « devant la ligne d'information qui donne le nombre d'échanges mails […] mettre une enveloppe en rouge devant cette
+ * phrase si dans cet espace mail au moins un mail n'a pas été ouvert » : la phrase « n mails échangés — dernier le … » INCHANGÉE (texte, compte, date,
+ * place), précédée de l'enveloppe quand au moins un mail REÇU de la conversation de la ligne n'a jamais été ouvert (`mentionNonLus`) ; infobulle et texte
+ * accessible « n mail(s) non lu(s) ». Aucune enveloppe si tout est lu, s'il n'y a aucun échange, ou si l'état n'est pas lisible.
+ */
+function PhraseEchanges({ e }: { e: EchangesVingt | null | undefined }) {
+  const phrase = mentionMailsEchanges(e);
+  if (phrase === null) return null;
+  const nonLus = mentionNonLus(e);
+  return (
+    <span className="vgp-mails-ligne">
+      {nonLus !== null && (
+        <span className="vgp-enveloppe" role="img" aria-label={nonLus} title={nonLus} data-vgp-non-lus={e?.nonLus ?? 0}>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor"
+            d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1.4 2L12 12.2 19.6 7H4.4ZM20 8.3l-7.4 5.1a1 1 0 0 1-1.2 0L4 8.3V17h16V8.3Z" /></svg>
+        </span>)}
+      <span className="vgp-mails-echanges vgp-une-ligne" data-vgp-mails-echanges={e!.nombre}>{phrase}</span>
+    </span>);
 }
 
 /** 🔴 (Arno, 24/11/2026, 23h16) les gestes d'une ligne qui sortent de l'écran : ouvrir la fiche Copropriété (puis tout relire). */
@@ -559,7 +594,7 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
             {aConfirmer && s.etat === 'ok' && s.incertaine && <span className="vgp-incertaine vgp-une-ligne" data-vgp-incertaine="">{MENTION_DATE_PROVISOIRE}</span>}
             {/* 🔴🔴 (Arno, 25/11/2026) « avant même d'ouvrir le bloc locataire, sous le cartouche de statut de l'AGO, on doit voir si ce bloc a fait usage
                 de la boîte mail et combien de mails ont été échangés » (envoyés + reçus) ; rien s'il n'y en a aucun */}
-            {mentionMailsEchanges(l.echanges) !== null && <span className="vgp-mails-echanges vgp-une-ligne" data-vgp-mails-echanges={l.echanges!.nombre}>{mentionMailsEchanges(l.echanges)}</span>}
+            <PhraseEchanges e={l.echanges} />
           </span>
           <span className="vgp-ligne-actions">
           <span className="vgp-ligne-boutons">
@@ -644,7 +679,7 @@ function LigneFaite({ f, onAnnule }: { f: RestitutionFaite; onAnnule: () => void
         <div className="vgp-ligne-droite" onClick={(e) => e.stopPropagation()}>
           <span className="vgp-ligne-ago">
             {s !== undefined && s.etat === 'ok' && (() => { const e = etiquetteAgo(s.ago); return <span className={`vgp-etiquette vgp-etiquette--${e.ton}`} data-vgp-ago={`${s.ago.date}:${s.ago.statut}`}>{e.texte}</span>; })()}
-            {mentionMailsEchanges(f.echanges) !== null && <span className="vgp-mails-echanges vgp-une-ligne" data-vgp-mails-echanges={f.echanges!.nombre}>{mentionMailsEchanges(f.echanges)}</span>}
+            <PhraseEchanges e={f.echanges} />
           </span>
           {l !== undefined && (
             <span className="vgp-ligne-actions">
@@ -681,7 +716,7 @@ function LigneFaite({ f, onAnnule }: { f: RestitutionFaite; onAnnule: () => void
           </dl>
         </div>
         {/* 🔴🔴 (Arno, 25/11/2026) les échanges de la SORTIE, en lecture (la restitution est faite : pas de « Répondre » ici) ; lus à l'ouverture de la ligne */}
-        {ouvert && <EchangesLigne l={f} maintenant={maintenant} />}
+        {ouvert && <EchangesLigne l={f} maintenant={maintenant} onLu={onAnnule} />}
         {confirmer ? (
           <div className="vgp-confirmer" role="group" aria-label="Confirmer l’annulation" data-vgp-confirmer-annulation={f.id}>
             <p className="vgp-aide">Annuler cette restitution ? Elle reste dans l’historique du dossier, et le locataire revient dans la liste « 20 % à restituer ».</p>
@@ -796,6 +831,9 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-dl dt{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--color-svv-muted)}
 .vgp-dl dd{margin:0;color:var(--color-svv-ink)}
 .vgp-dl dd.vgp-orange{color:var(--color-svv-orange)}
+.vgp-mails-ligne{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.vgp-mails-ligne > .vgp-mails-echanges{min-width:0}
+.vgp-enveloppe{flex:0 0 auto;display:inline-flex;color:var(--color-svv-red)}
 .vgp-projetee{font-style:italic;text-decoration:underline dashed;text-underline-offset:3px}
 .vgp-officielle{font-weight:700}
 .vgp-incertaine,.vgp-inconnue{color:var(--color-svv-urgence-orange);font-weight:700}

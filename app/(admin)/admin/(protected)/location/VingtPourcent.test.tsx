@@ -1591,6 +1591,67 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
   const LIGNE = () => ({ ...LU.lignes[0], mails: MAILS, echanges: { fils: [55, 56], nombre: 4, dernierLe: '2026-11-25T10:12' } });
   beforeEach(() => { carte.mockClear(); redaction.mockClear(); avecFils(); });
 
+  // ══ 🔴🔴 Arno (30/11/2026, 21h08) — l'enveloppe rouge devant « n mails échangés » : au moins un mail REÇU de la conversation de la ligne jamais ouvert
+  for (const api of ['/api/admin/gestion/preavis', '/api/admin/location'] as const) {
+    it(`🔴 enveloppe (${api.includes('gestion') ? 'Gestion' : 'Location'}) : un reçu non lu → l'enveloppe, « 1 mail non lu » ; ouvert dans la messagerie générale → au retour sur la page, plus d'enveloppe`, async () => {
+      donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 1 } }] };
+      await rendre(createElement(EcranVingtPourcent, { api }));
+      const ago = () => container.querySelector('[data-vgp-sortie="5"] .vgp-ligne-tete .vgp-ligne-ago')!;
+      const env = ago().querySelector('[data-vgp-non-lus]')!;
+      expect([env.getAttribute('title'), env.getAttribute('aria-label'), env.getAttribute('role')]).toEqual(['1 mail non lu', '1 mail non lu', 'img']);
+      // devant la phrase, qui ne change pas
+      expect(env.nextElementSibling?.getAttribute('data-vgp-mails-echanges')).toBe('4');
+      expect(ago().querySelector('[data-vgp-mails-echanges]')?.textContent).toBe('4 mails échangés — dernier le 25/11/2026');
+      // lu ailleurs (la boîte de l'équipe le dit maintenant) : on revient sur la page → relu, plus d'enveloppe
+      donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 0 } }] };
+      const avant = lectures.length;
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await calmer();
+      vi.restoreAllMocks();
+      expect(lectures.length).toBeGreaterThan(avant);
+      expect(ago().querySelector('[data-vgp-non-lus]')).toBeNull();
+      expect(ago().querySelector('[data-vgp-mails-echanges]')?.textContent).toBe('4 mails échangés — dernier le 25/11/2026');
+    });
+  }
+  it('🔴 aucune enveloppe : tout lu (0), état illisible (absent), ou aucun échange', async () => {
+    donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 0 } }, { ...LU.lignes[1], echanges: { fils: [56], nombre: 1, dernierLe: '2026-11-24T18:30' } }, LU.lignes[2]] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    expect(container.querySelectorAll('[data-vgp-non-lus]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-vgp-mails-echanges]')).toHaveLength(2);
+  });
+  it('🔴 ouvert dans l’espace de la ligne : un REÇU déplié est marqué lu par la route de la messagerie générale (une fois), puis l’écran se relit — plus d’enveloppe ; un ENVOYÉ ne marque rien', async () => {
+    const posts: string[] = [];
+    global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+      lectures.push(String(u));
+      if ((init?.method ?? 'GET') === 'POST') {
+        posts.push(`${String(u)} ${String(init!.body)}`);
+        donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 0 } }] }; // la boîte de l'équipe : lu
+        return { ok: true, status: 200, json: async () => ({ etat: 'ok', lu: true }) } as Response;
+      }
+      const f = /\/gestion\/fils\/(\d+)\/messages/.exec(String(u));
+      if (f) return { ok: true, status: 200, json: async () => ({ messages: FILS[f[1]] ?? [] }) } as Response;
+      return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
+    }) as unknown as typeof fetch;
+    donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 1 } }] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
+    await act(async () => { (container.querySelector('[data-vgp-sortie="5"] [data-vgp-deplier]') as HTMLElement).click(); });
+    await calmer();
+    expect(container.querySelector('[data-vgp-sortie="5"] [data-vgp-non-lus]')).not.toBeNull();
+    // l'envoyé (901) : rien n'est marqué
+    await act(async () => { (container.querySelector('[data-stub-entete="901"]') as HTMLElement).click(); });
+    await calmer();
+    expect(posts).toEqual([]);
+    // le reçu (903, fil 55) : marqué lu, une fois, même rouvert
+    await act(async () => { (container.querySelector('[data-stub-entete="903"]') as HTMLElement).click(); });
+    await calmer();
+    await act(async () => { (container.querySelector('[data-stub-entete="903"]') as HTMLElement).click(); });
+    await act(async () => { (container.querySelector('[data-stub-entete="903"]') as HTMLElement).click(); });
+    await calmer();
+    expect(posts).toEqual(['/api/admin/gestion/fils/55/lecture {"lu":true}']);
+    expect(container.querySelector('[data-vgp-sortie="5"] [data-vgp-non-lus]')).toBeNull();
+    expect(container.querySelector('[data-vgp-sortie="5"]')?.getAttribute('data-vgp-ouvert')).toBe('1'); // la ligne reste ouverte
+  });
   it('ligne repliée : « 4 mails échangés — dernier le 25/11/2026 » SOUS la capsule AGO (singulier « 1 mail échangé ») ; rien sans échange ; plus de « envoyés depuis cette page »', async () => {
     donnees = { ...LU, lignes: [LIGNE(), { ...LU.lignes[1], echanges: { fils: [56], nombre: 1, dernierLe: '2026-11-24T18:30' } }, LU.lignes[2]] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
@@ -1599,7 +1660,8 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
     expect(ago(7).querySelector('[data-vgp-mails-echanges]')?.textContent).toBe('1 mail échangé — dernier le 24/11/2026');
     // sous le cartouche de l'AGO : après l'étiquette
     const enfants = [...ago(5).children];
-    expect(enfants.indexOf(ago(5).querySelector('[data-vgp-mails-echanges]')!)).toBeGreaterThan(enfants.indexOf(ago(5).querySelector('[data-vgp-ago]')!));
+    // 🔴 (30/11/2026) la phrase et son enveloppe rouge éventuelle forment un seul élément de la colonne (`.vgp-mails-ligne`)
+    expect(enfants.indexOf(ago(5).querySelector('[data-vgp-mails-echanges]')!.closest('.vgp-mails-ligne')!)).toBeGreaterThan(enfants.indexOf(ago(5).querySelector('[data-vgp-ago]')!));
     expect(container.querySelector(`[data-vgp-sortie="${LU.lignes[2].sortieId}"] [data-vgp-mails-echanges]`)).toBeNull();
     expect(container.querySelector('[data-vgp-mails-envoyes]')).toBeNull();
     expect(container.textContent).not.toContain('envoyés depuis cette page');
@@ -2178,7 +2240,7 @@ describe('🔴🔴 Arno (25/11/2026, 22h51) — « Restitutions faites » au for
     expect(ago.querySelector('[data-vgp-ago]')?.textContent).toBe('AGO 05/10/2026 (officielle)');
     expect(ago.querySelector('[data-vgp-mails-echanges]')?.textContent).toBe('4 mails échangés — dernier le 22/11/2026');
     const enfants = [...ago.children];
-    expect(enfants.indexOf(ago.querySelector('[data-vgp-mails-echanges]')!)).toBeGreaterThan(enfants.indexOf(ago.querySelector('[data-vgp-ago]')!));
+    expect(enfants.indexOf(ago.querySelector('[data-vgp-mails-echanges]')!.closest('.vgp-mails-ligne')!)).toBeGreaterThan(enfants.indexOf(ago.querySelector('[data-vgp-ago]')!));
     expect(li.querySelector('.vgp-ligne-tete [data-vgp-fiche-faite="4"]')?.textContent).toBe('Fiche copropriété');
     // « Annuler » n'est pas sur la ligne repliée : il est au niveau 2
     expect(li.querySelector('.vgp-ligne-tete [data-vgp-annuler]')).toBeNull();
