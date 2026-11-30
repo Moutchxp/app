@@ -3,8 +3,10 @@ import { honorairesDuFormulaire, motEcart, planHonorairesLigne, type EcartHonora
 /**
  * Le rattrapage `location:honoraires-suivi:rattraper` (Arno, 30/11/2026, 14h55-14h56, lot 2). PUR.
  * 🔒 Le mode est EXIGÉ : sans `--essai` ni `--appliquer`, rien ne se lance — personne n'écrit en production par un oubli d'argument.
- * 🔒 Il ne remplit QUE des cases vides ; une valeur déjà sur la ligne n'est jamais changée (listée pour Arno) ; un bail sans ligne du Suivi
- *    est listé, jamais complété (aucune ligne n'est créée).
+ * 🔒 Il ne remplit QUE des cases vides ; une valeur déjà sur la ligne n'est jamais changée (listée pour Arno).
+ * 🔴 (décision transmise pour Arno, 30/11/2026) un bail SANS ligne du Suivi en reçoit une « À qualifier » — datée de l'entrée du bail, honoraires du
+ *    formulaire, négociateur = l'auteur de l'enregistrement du formulaire du bail LU DANS LE JOURNAL ; auteur introuvable (ou date d'entrée
+ *    inconnue, ou ligne importée qui décrit peut-être déjà la location) : RIEN n'est créé, le bail est listé pour Arno.
  */
 export type OptionsRattrapage = { mode: 'essai' | 'appliquer'; plafond: number } | { refus: string };
 
@@ -29,18 +31,38 @@ export interface BailLu {
   ligne: { id: number; proprietaireHt: number; locataireHt: number; mois: string } | null;
   /** Locataire en place à la prise en gestion (« Mandat de gestion seul ») : aucun honoraire de location, jamais rattrapé. */
   enPlace: boolean;
+  /** La date d'entrée du bail (AAAA-MM-JJ) : celle de la ligne créée ; null : inconnue. */
+  entree?: string | null;
+  /** L'auteur de l'enregistrement du formulaire du bail, lu dans le journal ; null : introuvable. */
+  auteurBail?: { id: number | null; libelle: string } | null;
+  /** Les lignes importées sans bail qui décrivent peut-être déjà cette location. */
+  importees?: number[];
 }
 
 export interface BailClasse extends BailLu { formulaire: HonorairesFormulaire; remplir: EcartHonoraire[]; differents: EcartHonoraire[] }
-export interface Classement { aRemplir: BailClasse[]; differents: BailClasse[]; sansLigne: BailClasse[]; enPlace: number; aJour: number }
+export interface BailSansLigne extends BailClasse { motif: string | null }
+/** `aCreer` : les baux sans ligne qui en reçoivent une ; `sansLigne` : ceux qui n'en reçoivent PAS (motif), listés pour Arno. */
+export interface Classement { aRemplir: BailClasse[]; differents: BailClasse[]; aCreer: BailSansLigne[]; sansLigne: BailSansLigne[]; enPlace: number; aJour: number }
+
+/** Pourquoi un bail sans ligne n'en reçoit pas : null = elle se crée. PUR. */
+export function motifSansCreation(b: BailLu): string | null {
+  if (b.entree === null || b.entree === undefined) return 'date d’entrée du bail inconnue';
+  if (b.auteurBail === null || b.auteurBail === undefined || b.auteurBail.libelle.trim() === '') return 'auteur de l’enregistrement du bail introuvable dans le journal';
+  if ((b.importees ?? []).length > 0) return `une ligne importée décrit peut-être déjà cette location (n° ${(b.importees ?? []).join(', ')}) : à relier au bloc « Suivi commercial »`;
+  return null;
+}
 
 /** Le classement : cases vides à remplir · différences (listées seulement) · baux sans ligne (listés seulement). Un bail peut être dans les deux premiers. */
 export function classer(baux: readonly BailLu[]): Classement {
-  const c: Classement = { aRemplir: [], differents: [], sansLigne: [], enPlace: 0, aJour: 0 };
+  const c: Classement = { aRemplir: [], differents: [], aCreer: [], sansLigne: [], enPlace: 0, aJour: 0 };
   for (const b of baux) {
     if (b.enPlace) { c.enPlace += 1; continue; }
     const formulaire = honorairesDuFormulaire({ totalProprietaireTtc: b.proprietaireTtc, honorairesAgenceCentimes: b.agenceCentimes });
-    if (b.ligne === null) { c.sansLigne.push({ ...b, formulaire, remplir: [], differents: [] }); continue; }
+    if (b.ligne === null) {
+      const motif = motifSansCreation(b);
+      (motif === null ? c.aCreer : c.sansLigne).push({ ...b, formulaire, remplir: [], differents: [], motif });
+      continue;
+    }
     const plan = planHonorairesLigne({ proprietaireHt: b.ligne.proprietaireHt, locataireHt: b.ligne.locataireHt }, formulaire);
     const x: BailClasse = { ...b, formulaire, ...plan };
     if (plan.remplir.length > 0) c.aRemplir.push(x);
@@ -58,10 +80,14 @@ export const seulementLesCasesVides = (b: BailClasse): HonorairesFormulaire => (
 
 const eur = (x: number | null): string => (x === null ? '—' : `${x.toFixed(2).replace('.', ',')} €`);
 /** Une ligne de la liste : propriétaire(s), bien, bail, formulaire, ligne du Suivi, et ce qui change ou diffère. */
-export function ligneBail(b: BailClasse, quoi: 'remplir' | 'differents' | 'sans_ligne'): string {
+export function ligneBail(b: BailClasse | BailSansLigne, quoi: 'remplir' | 'differents' | 'creer' | 'sans_ligne'): string {
   const tete = `${b.proprietaires || 'propriétaire ?'} · bien ${b.lotId} (${b.adresse}) · bail ${b.bailId} · formulaire n° ${b.formulaireId} du ${b.saisiLe}`;
   const form = `formulaire HT : propriétaire ${eur(b.formulaire.proprietaireHt)}, locataire ${eur(b.formulaire.locataireHt)}`;
-  if (quoi === 'sans_ligne') return `${tete} · ${form} · AUCUNE LIGNE DU SUIVI (absent du reporting ; rien n’est créé)`;
+  if (quoi === 'creer') {
+    const date = (b.entree ?? '').split('-').reverse().join('/');
+    return `${tete} · ${form} · AUCUNE LIGNE → ligne « À qualifier » datée du ${date}, négociateur ${b.auteurBail?.libelle ?? '?'} (auteur de l’enregistrement, journal)`;
+  }
+  if (quoi === 'sans_ligne') return `${tete} · ${form} · AUCUNE LIGNE DU SUIVI, NON CRÉÉE : ${'motif' in b && b.motif !== null ? b.motif : '?'} (absent du reporting)`;
   const ligne = `ligne ${b.ligne?.id} (${b.ligne?.mois})`;
   const ecarts = (quoi === 'remplir' ? b.remplir : b.differents).map(motEcart).join(' ; ');
   return `${tete} · ${ligne} · ${quoi === 'remplir' ? 'CASE VIDE → ' : 'DIFFÉRENT (non touché) : '}${ecarts}`;
