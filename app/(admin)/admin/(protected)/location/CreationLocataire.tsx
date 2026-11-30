@@ -33,7 +33,8 @@ import { mailInterneSortie, TITRE_ENREGISTRE, type MailParti } from '../../../..
 import { ModaleCaracteristiquesBien } from './ModaleCaracteristiquesBien';
 import { explicationEchec, type CauseEchec } from '../../../../lib/location/issueEnregistrement';
 // 🔴 Arno (26/10/2026, 430) — le locataire EN PLACE à la prise en gestion (bien « rentré occupé »).
-import { activiteEnPlace, dateFr, MENTION_EN_PLACE, type RentreOccupeDuBien } from '../../../../lib/location/rentreOccupe';
+import { activiteEnPlace, dateFr, MENTION_EN_PLACE, type RentreOccupeDuBien, honorairesDeLocationSaisis, TITRE_EN_PLACE_AVEC_HONORAIRES, LIBELLE_LOCATION_AGENCE,
+  LIBELLE_EN_PLACE_SANS_HONORAIRES, notesEnPlaceAvecHonoraires, NOTE_CHOIX_LOCATION_AGENCE, NOTE_CHOIX_SANS_HONORAIRES } from '../../../../lib/location/rentreOccupe';
 
 /** Une ligne de lot, telle que la route `lotsBail` la rend (le module `regroupement`). */
 interface LotLu { id: number; role: 'logement' | 'annexe'; libelle: string; type: string | null; etage: string | null; numeroLot: string | null;
@@ -129,8 +130,14 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
     setBienPose(true);
     setBien({ id: occupe.lotId, titre: occupe.titre, enGestion: true });
   }
+  /* 🔴🔴 Arno (30/11/2026, après le bail 549) — « locataire en place » avec des honoraires de location : la fenêtre demande, jamais d'enregistrement en
+     silence. `agence` : c'est une location faite par l'agence — le mode « locataire en place » est quitté (le bail n'est pas marqué, son suivi est un
+     « Bail » avec ces honoraires) ; `sans_honoraires` : le locataire est bien en place — les honoraires sont remis à 0. */
+  const [choixEnPlace, setChoixEnPlace] = useState<'agence' | 'sans_honoraires' | null>(null);
+  const [questionEnPlace, setQuestionEnPlace] = useState<{ proprietaire: number; locataire: number } | null>(null);
+  const relancer = useRef(false);
   /** Le mode « locataire en place » ne vaut que pour LE bien rentré occupé ; changer de bien revient à l'écran de toujours. */
-  const modeEnPlace = occupe !== null && bien?.id === occupe.lotId ? occupe : null;
+  const modeEnPlace = occupe !== null && bien?.id === occupe.lotId && choixEnPlace !== 'agence' ? occupe : null;
   /* Arno (21/10/2026, 403) — l'envoi à ADHOC & MONGA ne concerne que les biens EN GESTION : un bien en location seule (ou en
      ancienne gestion) choisi ne montre ni « Enregistrer et envoyer », ni l'envoi après l'enregistrement. */
   const envoiPermis = bien === null || bien.enGestion !== false;
@@ -392,6 +399,9 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
       }, 0);
       return;
     }
+    // 🔴🔴 (Arno, 30/11/2026) locataire en place + honoraires de location > 0 : la fenêtre décide AVANT le récapitulatif et avant la confirmation.
+    const honorairesEnPlace = modeEnPlace !== null ? honorairesDeLocationSaisis({ proprietaire: honoSaisie.valeur, locataire: conditions.sommes.honorairesAgence }) : null;
+    if (honorairesEnPlace !== null) { setRecap(null); setQuestionEnPlace(honorairesEnPlace); return; }
     // ① LE RÉCAPITULATIF d'abord : ce que le bail va faire des lots (rien n'est écrit).
     if (recap === null) {
       enCours.current = true;
@@ -423,7 +433,8 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
     const ids = d?.locataireIds ?? [];
     const lien = ids[0] !== undefined ? `/admin/location/locataire/${ids[0]}` : '/admin/location/locataires';
     // Une réintégration s'ANNONCE à l'écran avant de quitter la page.
-    const annonces = [...(d?.reintegrations ?? []), ...(d?.entretienRefus ? [d.entretienRefus] : []), ...(d?.contactsRefus ? [d.contactsRefus] : []),
+    const annonces = [...(choixEnPlace === 'agence' ? [NOTE_CHOIX_LOCATION_AGENCE] : choixEnPlace === 'sans_honoraires' ? [NOTE_CHOIX_SANS_HONORAIRES] : []),
+      ...(d?.reintegrations ?? []), ...(d?.entretienRefus ? [d.entretienRefus] : []), ...(d?.contactsRefus ? [d.contactsRefus] : []),
       ...(d?.dateBaremeSupposee === true ? [AVERTISSEMENT_DATE] : []),
       // Arno (20/10/2026, 394) : le Drive a échoué — le locataire est enregistré, son dossier reste à créer (bouton sur sa fiche).
       ...(d?.drive?.ok === false ? [`Le locataire est enregistré, mais le dossier Drive du bail n’a pas été créé : ${d.drive.motif ?? 'erreur'} « Créer le dossier » sur sa fiche le relance.`] : [])];
@@ -469,6 +480,25 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
         lignes: [['Action', 'Nouvelle location'], [noms.length > 1 ? 'Locataires' : 'Locataire', noms.join(', ') || '—'], ['Bien', bien.titre], ['Date d’entrée', entree.split('-').reverse().join('/')]],
         notes: annonces, lien, bailId, mails: interne === null ? [] : [{ ...interne, sorte: 'interne' }] });
     }
+  };
+  /* 🔴 (Arno, 30/11/2026) le choix de la fenêtre posé, l'enregistrement reprend là où il s'était arrêté — au RÉCAPITULATIF : rien n'est écrit avant
+     « Confirmer », et l'écran montre déjà le choix (suivi « Bail » avec les honoraires, ou honoraires à 0). */
+  useEffect(() => {
+    if (!relancer.current || enCours.current) return;
+    relancer.current = false;
+    void enregistrer();
+  });
+  const choisirEnPlace = (c: 'agence' | 'sans_honoraires'): void => {
+    setQuestionEnPlace(null);
+    setChoixEnPlace(c);
+    if (c === 'agence') {
+      // le suivi redevient celui d'une location : un « Bail », daté comme toute location (la date d'entrée, tant qu'elle n'a pas été changée à la main)
+      setSuivi((v) => ({ ...v, type: 'bail', dateSignature: dateSignatureProposee({ entree, saisie: '', changeeALaMain: false }) }));
+    } else {
+      setHonoSaisie({ valeur: '0', manuel: true });
+      setConditions((c0) => ({ ...c0, sommes: { ...c0.sommes, honorairesAgence: '0' }, agenceManuel: true }));
+    }
+    relancer.current = true;
   };
   // Le récapitulatif affiché, rien d'enregistré : quitter la page (onglet, rechargement) est averti par le navigateur.
   useEffect(() => {
@@ -645,6 +675,14 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
         </section>
       )}
       {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
+      {questionEnPlace !== null && (
+        <ModaleIssue sorte="attention" titre={TITRE_EN_PLACE_AVEC_HONORAIRES} onFermer={() => setQuestionEnPlace(null)}
+          notes={notesEnPlaceAvecHonoraires(questionEnPlace)}
+          actions={[
+            { libelle: LIBELLE_LOCATION_AGENCE, onClick: () => choisirEnPlace('agence'), principal: true, repere: 'en-place-location-agence' },
+            { libelle: LIBELLE_EN_PLACE_SANS_HONORAIRES, onClick: () => choisirEnPlace('sans_honoraires'), repere: 'en-place-sans-honoraires' },
+          ]} />
+      )}
       {questionImportee !== null && (
         <ModaleIssue sorte="attention" titre="Une ligne importée existe déjà" onFermer={() => questionImportee.repondre(null)}
           notes={[questionLigneImportee(questionImportee.ligne),

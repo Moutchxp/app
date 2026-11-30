@@ -57,6 +57,37 @@ export function activiteEnPlace<T extends { type: string; dateSignature: string;
   return { ...s, type: 'gestion_seule', dateSignature: dateMandat !== null && dateValide(dateMandat) ? dateMandat : s.dateSignature, honoProprietaireHt: '0', honoLocataireHt: '0' };
 }
 
+/**
+ * ══ 🔴🔴 Arno (30/11/2026, après le bail 549) — « LOCATAIRE EN PLACE » AVEC DES HONORAIRES DE LOCATION : JAMAIS ENREGISTRÉ EN SILENCE ══════════
+ * « quand on enregistre un « locataire en place » avec des honoraires de location supérieurs à 0, une fenêtre demande de confirmer. Ses deux
+ * boutons sont « C'est une location faite par l'agence » (la marque est levée et la ligne « Bail » est créée) et « Locataire déjà en place, sans
+ * honoraires » (les honoraires sont remis à 0). Aucun enregistrement silencieux. » La règle du 26/10 (430) reste : un locataire en place n'a
+ * jamais d'honoraire de location. Rend les montants saisis s'il y en a au moins un > 0 (propriétaire ou locataire), sinon `null`. PUR.
+ */
+const montantFr = (v: string | null | undefined): number => {
+  const n = Number(String(v ?? '').replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+};
+export function honorairesDeLocationSaisis(o: { proprietaire: string | null | undefined; locataire: string | null | undefined }): { proprietaire: number; locataire: number } | null {
+  const proprietaire = montantFr(o.proprietaire); const locataire = montantFr(o.locataire);
+  return proprietaire > 0 || locataire > 0 ? { proprietaire, locataire } : null;
+}
+export const TITRE_EN_PLACE_AVEC_HONORAIRES = 'Locataire en place… avec des honoraires de location ?';
+export const LIBELLE_LOCATION_AGENCE = 'C’est une location faite par l’agence';
+export const LIBELLE_EN_PLACE_SANS_HONORAIRES = 'Locataire déjà en place, sans honoraires';
+const eurosFr = (n: number): string => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+export function notesEnPlaceAvecHonoraires(h: { proprietaire: number; locataire: number }): string[] {
+  return [
+    `Ce bien est enregistré « loué au moment de la prise en gestion » (locataire en place), mais des honoraires de location sont saisis : ${eurosFr(h.proprietaire)} côté propriétaire, ${eurosFr(h.locataire)} côté locataire.`,
+    'Un locataire déjà en place n’a pas d’honoraire de location : son suivi est un « Mandat de gestion seul », hors chiffre d’affaires. Une location faite par l’agence, elle, est un « Bail » compté au chiffre d’affaires.',
+    `« ${LIBELLE_LOCATION_AGENCE} » : le bail n’est pas marqué « locataire en place » et son suivi est une ligne « Bail » avec ces honoraires. « ${LIBELLE_EN_PLACE_SANS_HONORAIRES} » : les honoraires sont remis à 0. Rien n’est enregistré avant « Confirmer ».`,
+  ];
+}
+export const NOTE_CHOIX_LOCATION_AGENCE = 'Location faite par l’agence : le bail n’est pas marqué « locataire en place » ; son suivi est une ligne « Bail » avec les honoraires saisis.';
+export const NOTE_CHOIX_SANS_HONORAIRES = 'Locataire déjà en place : les honoraires de location ont été remis à 0.';
+/** Le refus du serveur (dernier rempart) : marquer « en place » un bail dont le formulaire porte des honoraires de location. */
+export const MOT_REFUS_EN_PLACE_AVEC_HONORAIRES = 'Ce bail porte des honoraires de location : un locataire déjà en place n’en a pas. Si l’agence a loué le bien, ne le marquez pas « locataire en place » ; sinon remettez ses honoraires à 0, puis marquez-le.';
+
 /** Ce que la route rend d'un bien : sa réponse et, rentré occupé, sa date d'entrée dans le suivi (la date du mandat). */
 export interface RentreOccupeDuBien { lotId: number; entreOccupe: boolean | null; dateMandat: string | null; titre: string }
 

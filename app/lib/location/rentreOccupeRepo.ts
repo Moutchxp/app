@@ -1,8 +1,10 @@
-import { query, withTransaction } from '../db/client';
+import { query, withTransaction, type RequeteTx } from '../db/client';
 import { colonneExisteMemo } from './sondeLocation';
 import type { Auteur } from '../gestion/gestes';
 import type { Issue } from './locationRepo';
-import { dateFr, MENTION_EN_PLACE, type RentreOccupeDuBien } from './rentreOccupe';
+import { dateFr, MENTION_EN_PLACE, MOT_REFUS_EN_PLACE_AVEC_HONORAIRES, type RentreOccupeDuBien } from './rentreOccupe';
+import { honorairesDuBail } from './suivi/honorairesSuiviRepo';
+import { honorairesDuFormulaire } from './suivi/formulaireVersSuivi';
 import { conversionDisponible, convertirDans } from './suivi/conversionMandatRepo';
 export type { RentreOccupeDuBien } from './rentreOccupe';
 
@@ -42,6 +44,13 @@ export async function marquerBailEnPlace(bailId: number, auteur: Auteur): Promis
   if (r.entre_occupe !== true) return { etat: 'refus', motif: 'Ce bien n’est pas marqué « loué au moment de la prise en gestion » : le bail ne peut pas être celui d’un locataire en place.' };
   const lotId = Number(r.lot_id);
   if (r.en_place) return { etat: 'ok', data: { lotId, dateMandat: r.depuis } };
+  /* 🔴🔴 Arno (30/11/2026, après le bail 549) — jamais « en place » en silence avec des honoraires de location : l'écran demande d'abord (la fenêtre
+     « C'est une location faite par l'agence » / « Locataire déjà en place, sans honoraires ») ; ici, le dernier rempart, lu avant d'écrire. */
+  const formulaire = await honorairesDuBail(query as RequeteTx, bailId);
+  if (formulaire !== null) {
+    const h = honorairesDuFormulaire(formulaire);
+    if ((h.proprietaireHt ?? 0) > 0 || (h.locataireHt ?? 0) > 0) return { etat: 'refus', motif: MOT_REFUS_EN_PLACE_AVEC_HONORAIRES };
+  }
   await withTransaction(async (q) => {
     const { rows } = await q<{ id: string }>('UPDATE gestion_bail SET en_place_prise_gestion = true WHERE id = $1 AND en_place_prise_gestion = false RETURNING id::text', [bailId]);
     if (rows.length === 0) return;
