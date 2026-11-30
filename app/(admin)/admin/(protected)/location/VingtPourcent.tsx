@@ -334,15 +334,36 @@ function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
   return { bouton, suite };
 }
 
-/** Un locataire du bloc « Dates / copropriétés manquantes » : ses coordonnées, LE bouton « Envoyer un mail », ses échanges et le module (le code des autres catégories). */
-function CoordonneesEtMailDuConcerne({ l, unSeulLocataire, deplie }: { l: LigneVingtPourcent; unSeulLocataire: boolean; deplie: boolean }) {
+/**
+ * 🔴🔴 (Arno, 30/11/2026, 20h42) un locataire du bloc « Dates / copropriétés manquantes », SUR LE MODÈLE DES AUTRES CATÉGORIES : `CorpsDeLaLigne` (l'encadré
+ * gris en 4 colonnes avec la saisie des 20 %, LOCATAIRE / PROPRIÉTAIRE et « Envoyer un mail », les échanges). Plusieurs locataires dans le bloc : une
+ * petite tête par locataire (son nom, son état, son « Faire restitution ») ; un seul : sa tête est celle du bloc (rien en doublon).
+ */
+function ConcerneDuBloc({ l, seul, deplie, aujourdhui, logement, onRestituer }: { l: LigneVingtPourcent; seul: boolean; deplie: boolean; aujourdhui: string;
+  logement: string | null; onRestituer: (l: LigneVingtPourcent) => void }) {
   const { mailInitial, onMailInitialConsomme } = useContext(GestesLigne);
   const vise = mailInitial === l.sortieId;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, à la première apparition (comme la ligne d'une autre catégorie)
   useEffect(() => { if (vise) onMailInitialConsomme?.(); }, []);
-  const { bouton, suite } = useMailDeLaLigne(l, vise);
-  return <><Coordonnees c={l.contacts} unSeulLocataire={unSeulLocataire} action={bouton} />
-    <div className="vgp-concerne-echanges" data-vgp-concerne-echanges={l.sortieId}>{suite(deplie)}</div></>;
+  const cat = categorieVingt(l, aujourdhui);
+  const nom = l.locataires.length > 0 ? l.locataires.join(', ') : `Sortie n° ${l.sortieId}`;
+  return (
+    <li className={`vgp-concerne${seul ? ' vgp-concerne--seul' : ''}`} data-vgp-concerne={l.sortieId} data-vgp-concerne-categorie={cat}>
+      {!seul && (
+        <div className="vgp-concerne-tete">
+          <span className="vgp-concerne-texte">
+            <strong data-vgp-concerne-nom>{nom}</strong>
+            {logement !== null && <>{' — '}{logement}</>}
+            {' — '}{cat === 'manquantes' ? <span className="loc-muet" data-vgp-statut-court>Sans date</span>
+              : <span className="vgp-incertaine" data-vgp-statut-court>Date provisoire → {TITRES_CATEGORIES[cat]}</span>}
+          </span>
+          <span className="vgp-ligne-boutons">
+            <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onRestituer(l)} data-vgp-restituer-concerne={l.sortieId}>{LIBELLE_FAIRE_RESTITUTION}</button>
+          </span>
+        </div>)}
+      <CorpsDeLaLigne l={l} deplie={deplie} ouvertInitial={vise} dansUnBloc />
+    </li>
+  );
 }
 
 function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestituer }: { m: LigneDatesManquantes; concernes: readonly LigneVingtPourcent[]; aujourdhui: string;
@@ -380,32 +401,19 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
           <span className="vgp-ligne-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onCompleter(m)} data-vgp-completer={m.cle}>
               {sansCopro ? 'Créer la copropriété' : 'Fiche copropriété'}</button>
+            {/* 🔴🔴 (Arno, 30/11/2026, 20h42) un seul locataire : son « Faire restitution » à droite de la tête, comme dans les autres catégories */}
+            {concernes.length === 1 && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onRestituer(concernes[0])}
+              data-vgp-restituer-concerne={concernes[0].sortieId}>{LIBELLE_FAIRE_RESTITUTION}</button>}
           </span>
         </div>
       </div>
       <div id={detailId} className="vgp-ligne-detail" hidden={!ouvert} data-vgp-detail>
         {concernes.length === 0 ? <p className="loc-muet">Aucun locataire en attente.</p> : (
-          <ul className="vgp-liste vgp-concernes">{concernes.map((l) => {
-            const cat = categorieVingt(l, aujourdhui);
-            // 🔴 (Arno, 24/11/2026, 23h53) « il y a toujours des doublons » : ni le nom (déjà sur la 2e ligne du bloc, sauf s'ils sont plusieurs),
-            //    ni l'adresse (déjà sur la 1re, sauf si le logement est à une autre adresse de la copropriété)
-            const nom = concernes.length > 1 ? (l.locataires.length > 0 ? l.locataires.join(', ') : `Sortie n° ${l.sortieId}`) : null;
-            const logement = dejaDit(m.libelle, l.logement) ? null : l.logement ?? `Bien ${l.lotId}`;
-            return (
-              <li key={l.sortieId} className="vgp-concerne" data-vgp-concerne={l.sortieId} data-vgp-concerne-categorie={cat}>
-                <span className="vgp-concerne-texte">
-                  {nom !== null && <><strong data-vgp-concerne-nom>{nom}</strong>{' — '}</>}
-                  {logement !== null && <>{logement}{' — '}</>}
-                  Sortie le {dateFr(l.dateSortie)}{' — '}
-                  {cat === 'manquantes' ? <span className="loc-muet" data-vgp-statut-court>Sans date</span>
-                    : <span className="vgp-incertaine" data-vgp-statut-court>Date provisoire → {TITRES_CATEGORIES[cat]}</span>}
-                </span>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onRestituer(l)} data-vgp-restituer-concerne={l.sortieId}>{LIBELLE_FAIRE_RESTITUTION}</button>
-                {/* 🔴🔴 (Arno, 30/11/2026, 16h39) le MÊME « Envoyer un mail », les mêmes « Échanges (N) » et le même module que les autres catégories */}
-                <CoordonneesEtMailDuConcerne l={l} unSeulLocataire={concernes.reduce((n, x) => n + Math.max(1, x.locataires.length), 0) === 1} deplie={ouvert} />
-              </li>
-            );
-          })}</ul>
+          <ul className="vgp-liste vgp-concernes">{concernes.map((l) => (
+            // 🔴 (Arno, 24/11/2026, 23h53) « il y a toujours des doublons » : l'adresse n'est redite que si le logement est à une autre adresse de la copropriété
+            <ConcerneDuBloc key={l.sortieId} l={l} seul={concernes.length === 1} deplie={ouvert} aujourdhui={aujourdhui} onRestituer={onRestituer}
+              logement={dejaDit(m.libelle, l.logement) ? null : l.logement ?? `Bien ${l.lotId}`} />
+          ))}</ul>
         )}
       </div>
     </li>
@@ -446,6 +454,56 @@ function MontantVingtLigne({ l }: { l: LigneVingtPourcent }) {
     </span>);
 }
 
+/**
+ * 🔴🔴 Arno (30/11/2026, 20h42) — « harmoniser les lignes de la catégorie "date/copropriété manquante" sur le modèle des autres catégories » : ce que la
+ * colonne « Exercice concerné » et « Dernière AGO » disent quand la date MANQUE — le manque, en clair, sans inventer de date. Ailleurs : comme avant. PUR.
+ */
+export const MOT_SANS_COPROPRIETE = 'À renseigner — aucune copropriété';
+export const MOT_SANS_AGO_OFFICIELLE = 'Aucune AGO officielle';
+export function exerciceDit(l: Pick<LigneVingtPourcent, 'copropriete' | 'suivi'>): string {
+  return l.copropriete === null && l.suivi.exercice === null ? MOT_SANS_COPROPRIETE : libelleExercice(l.suivi.exercice);
+}
+export function derniereAgoDite(l: Pick<LigneVingtPourcent, 'copropriete' | 'suivi' | 'derniereAgo'>): string {
+  if (l.derniereAgo) return dateFr(l.derniereAgo);
+  if (l.copropriete === null) return MOT_SANS_COPROPRIETE;
+  return l.suivi.etat === 'ok' ? 'non renseignée' : MOT_SANS_AGO_OFFICIELLE;
+}
+
+/**
+ * ══ 🔴🔴 LE CORPS DÉPLIÉ D'UNE SORTIE — UN SEUL COMPOSANT pour toutes les catégories, « Dates / copropriétés manquantes » comprise (Arno, 30/11/2026, 20h42) ══
+ * L'encadré gris (Date de sortie · Exercice concerné · Dernière AGO · Montant retenu (20 %), avec sa saisie quand il n'a pas été enregistré en amont —
+ * le MÊME champ, la même route, les mêmes contrôles), puis LOCATAIRE / PROPRIÉTAIRE et « Envoyer un mail », puis les « Échanges (N) » et le module.
+ * `dansUnBloc` : la ligne est dans un bloc de copropriété (« Dates / copropriétés manquantes ») — la copropriété est déjà dite par le bloc et le manque
+ * par l'encadré : ni colonne « Copropriété », ni phrase « Pas de date limite … » en doublon.
+ */
+function CorpsDeLaLigne({ l, deplie, ouvertInitial, dansUnBloc = false }: { l: LigneVingtPourcent; deplie: boolean; ouvertInitial: boolean; dansUnBloc?: boolean }) {
+  // 🔴🔴 (Arno, 30/11/2026, 16h39) le mail de la ligne : le code partagé par toutes les catégories (`useMailDeLaLigne`)
+  const { bouton, suite } = useMailDeLaLigne(l, ouvertInitial);
+  const s = l.suivi;
+  const adresse = l.logement ?? `Bien ${l.lotId}`;
+  return <>
+    {/* 🔴🔴 (Arno, 25/11/2026, 22h06) « encapsuler toute la ligne avec ces différents éléments pour bien la faire ressortir à l'intérieur de l'espace
+        locataire » : Date de sortie, Exercice concerné, Dernière AGO, Montant retenu (20 %) — dans un encadré teinté */}
+    <dl className="vgp-dl vgp-dl-sortie" data-vgp-encadre-sortie>
+      {/* 🔴 (Arno, 24/11/2026, 23h53) jamais en doublon : la copropriété n'est dite que si elle n'est pas déjà l'adresse de la ligne (ni le bloc) */}
+      {!dansUnBloc && !(l.copropriete !== null && dejaDit(l.copropriete.libelle, adresse)) && (
+        <div><dt>Copropriété</dt><dd data-vgp-copropriete>{l.copropriete === null ? 'Bien sans copropriété' : l.copropriete.libelle}{l.copropriete?.aRattacher ? ' (à rattacher à une copropriété)' : ''}</dd></div>)}
+      <div><dt>Date de sortie</dt><dd data-vgp-date-sortie>{dateFr(l.dateSortie)}</dd></div>
+      {/* 🔴 (Arno, 30/11/2026, 20h42) le manque en clair (aucune copropriété / aucune AGO officielle), jamais une date inventée */}
+      <div><dt>Exercice concerné</dt><dd data-vgp-exercice className={s.exercice === null && dansUnBloc ? 'vgp-orange' : undefined}>{exerciceDit(l)}</dd></div>
+      {/* 🔴 (Arno, 25/11/2026, retrait accordé) plus de rubrique « Arrêté des comptes » : doublon de « Exercice clos le … » (qui dit aussi « date
+          d'arrêté des comptes manquante » quand elle l'est) */}
+      <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago className={!l.derniereAgo && dansUnBloc ? 'vgp-orange' : undefined}>{derniereAgoDite(l)}</dd></div>
+      {/* 🔴🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus suit la sortie jusqu'ici ; 🔴 (30/11/2026) saisissable ici aussi */}
+      <div><dt>Montant retenu (20 %)</dt><dd data-vgp-montant-vingt><MontantVingtLigne l={l} /></dd></div>
+    </dl>
+    <Coordonnees c={l.contacts} unSeulLocataire={l.locataires.length <= 1} action={bouton} />
+    {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » (la liste « Mails envoyés depuis cette page » y est fondue) et le module : le code partagé */}
+    <div className="vgp-concerne-echanges" data-vgp-concerne-echanges={dansUnBloc ? l.sortieId : undefined}>{suite(deplie)}</div>
+    {!dansUnBloc && s.etat !== 'ok' && <p className="vgp-alerte vgp-alerte--sans" data-vgp-alerte-texte>Pas de date limite — {s.mention} : à compléter dans la fiche Copropriété.</p>}
+  </>;
+}
+
 /** Ce qui manque à une ligne SANS date calculable (« Dates / copropriétés manquantes »), à la place de la date. PUR. */
 export function manquesDeLaLigne(l: Pick<LigneVingtPourcent, 'copropriete' | 'suivi' | 'arrete'>): string[] {
   if (l.copropriete === null) return ['Aucune copropriété'];
@@ -467,8 +525,6 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
   // 🔴 (23h52) ouverte une fois par l'adresse : le n° est aussitôt oublié (une nouvelle apparition de la ligne, après une recherche, reste FERMÉE)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, à la première apparition
   useEffect(() => { if (mailInitial === l.sortieId) onMailInitialConsomme?.(); }, []);
-  // 🔴🔴 (Arno, 30/11/2026) le mail de la ligne : le code partagé par toutes les catégories (`useMailDeLaLigne`)
-  const { bouton: boutonMail, suite: suiteMail } = useMailDeLaLigne(l, mailInitial === l.sortieId);
   const detailId = useId();
   const s = l.suivi;
   const alerte = s.etat === 'ok' ? s.alerte : 'sans';
@@ -517,24 +573,7 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
       </div>
       {/* le détail : RIEN de ce qui est déjà sur la ligne (ni la date limite, ni le compte à rebours, ni l'AG) */}
       <div id={detailId} className="vgp-ligne-detail" hidden={!ouvert} data-vgp-detail>
-        {/* 🔴🔴 (Arno, 25/11/2026, 22h06) « encapsuler toute la ligne avec ces différents éléments pour bien la faire ressortir à l'intérieur de l'espace
-            locataire » : Date de sortie, Exercice concerné, Dernière AGO, Montant retenu (20 %) — dans un encadré teinté */}
-        <dl className="vgp-dl vgp-dl-sortie" data-vgp-encadre-sortie>
-          {/* 🔴 (Arno, 24/11/2026, 23h53) jamais en doublon : la copropriété n'est dite que si elle n'est pas déjà l'adresse de la ligne */}
-          {!(l.copropriete !== null && dejaDit(l.copropriete.libelle, adresse)) && (
-            <div><dt>Copropriété</dt><dd data-vgp-copropriete>{l.copropriete === null ? 'Bien sans copropriété' : l.copropriete.libelle}{l.copropriete?.aRattacher ? ' (à rattacher à une copropriété)' : ''}</dd></div>)}
-          <div><dt>Date de sortie</dt><dd>{dateFr(l.dateSortie)}</dd></div>
-          <div><dt>Exercice concerné</dt><dd data-vgp-exercice>{libelleExercice(s.exercice)}</dd></div>
-          {/* 🔴 (Arno, 25/11/2026, retrait accordé) plus de rubrique « Arrêté des comptes » : doublon de « Exercice clos le … » (qui dit aussi « date
-              d'arrêté des comptes manquante » quand elle l'est) */}
-          <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago>{l.derniereAgo ? dateFr(l.derniereAgo) : 'non renseignée'}</dd></div>
-          {/* 🔴🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus suit la sortie jusqu'ici */}
-          <div><dt>Montant retenu (20 %)</dt><dd data-vgp-montant-vingt><MontantVingtLigne l={l} /></dd></div>
-        </dl>
-        <Coordonnees c={l.contacts} unSeulLocataire={l.locataires.length <= 1} action={boutonMail} />
-        {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » (la liste « Mails envoyés depuis cette page » y est fondue) et le module : le code partagé */}
-        {suiteMail(ouvert)}
-        {s.etat !== 'ok' && <p className="vgp-alerte vgp-alerte--sans" data-vgp-alerte-texte>Pas de date limite — {s.mention} : à compléter dans la fiche Copropriété.</p>}
+        <CorpsDeLaLigne l={l} deplie={ouvert} ouvertInitial={mailInitial === l.sortieId} />
       </div>
     </li>
   );
@@ -756,6 +795,7 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-encadre > .vgp-coord-titre{margin:0}
 .vgp-dl dt{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--color-svv-muted)}
 .vgp-dl dd{margin:0;color:var(--color-svv-ink)}
+.vgp-dl dd.vgp-orange{color:var(--color-svv-orange)}
 .vgp-projetee{font-style:italic;text-decoration:underline dashed;text-underline-offset:3px}
 .vgp-officielle{font-weight:700}
 .vgp-incertaine,.vgp-inconnue{color:var(--color-svv-urgence-orange);font-weight:700}
@@ -819,8 +859,9 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-ligne--manque{border-left:4px solid var(--color-svv-urgence-orange)}
 .vgp-ligne-manque .vgp-sans-copro{margin-right:6px;padding:1px 8px}
 .vgp-concernes{gap:6px}
-.vgp-concerne{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;padding:6px 0;border-top:1px solid var(--color-svv-line);min-width:0}
-.vgp-concerne .vgp-coords{flex:1 1 100%}
+.vgp-concerne{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--color-svv-line);min-width:0}
+.vgp-concerne--seul{border-top:0;padding-top:0}
+.vgp-concerne-tete{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;min-width:0}
 .vgp-coords-ligne{display:flex;align-items:flex-start;gap:10px 16px;min-width:0}
 .vgp-coords-ligne > .vgp-coords{flex:1 1 auto}
 .vgp-envoyer-mail{flex:0 0 auto;margin:0;width:auto;min-height:44px;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center}
@@ -858,7 +899,7 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
   .vgp-ligne-gauche > .vgp-ligne-limite .vgp-une-ligne,.vgp-ligne-gauche > .vgp-ligne-limite.vgp-une-ligne{white-space:normal;overflow:visible;text-overflow:clip}
   .vgp-ligne-limite .vgp-sans-copro{line-height:1.2;padding:0 8px}
   .vgp-ligne-ago{align-items:flex-start;text-align:left} .vgp-ligne-actions{align-items:stretch} .vgp-ligne-boutons{flex-direction:column} .vgp-ligne-boutons .gst-btn{width:100%} .vgp-ligne-detail{padding-left:0} .vgp-dl-sortie,.vgp-encadre > .vgp-dl{grid-template-columns:1fr;gap:8px}
-  .vgp-concerne{flex-direction:column;align-items:stretch} .vgp-concerne .gst-btn{width:100%}
+  .vgp-concerne-tete{flex-direction:column;align-items:stretch} .vgp-concerne .gst-btn{width:100%}
   .vgp-coords-ligne{flex-direction:column;align-items:stretch} .vgp-envoyer-mail{width:100%;justify-content:center}
   .vgp-completer,.vgp-restituer{align-self:stretch;width:100%} .vgp-actions{flex-direction:column-reverse} .vgp-actions .gst-btn{width:100%} }
 `;

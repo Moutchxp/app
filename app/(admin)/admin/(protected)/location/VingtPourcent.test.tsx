@@ -119,7 +119,8 @@ describe('point 3 — l’écran « 20 % à restituer »', () => {
     expect(c.querySelector('[data-vgp-limite]')?.textContent).toBe('Restitution au plus tard le 01/12/2026 J-8');
     // sans date : la sortie 6 n'a de ligne que dans le détail du bloc de sa copropriété (« Dates / copropriétés manquantes »)
     expect(container.querySelector('[data-vgp-sortie="6"]')).toBeNull();
-    expect(container.querySelector('[data-vgp-concerne="6"]')?.textContent).toContain('Sans date');
+    // 🔴 (Arno, 30/11/2026, 20h42) seul de son bloc : l'encadré des autres catégories dit le manque (« Aucune AGO officielle »)
+    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-derniere-ago]')?.textContent).toBe('Aucune AGO officielle');
   });
 });
 
@@ -378,7 +379,8 @@ describe('🔴🔴 Arno (24/11/2026, 23h40) — « Dates / copropriétés manqua
     expect([...container.querySelectorAll('[data-vgp-manque]')].map((x) => x.getAttribute('data-vgp-manque'))).toEqual(['copro-20']); // plus de bloc « copro-30 »
     const c = bloc('copro-20');
     expect([...c.querySelectorAll('.vgp-ligne-gauche > p')].map((x) => x.textContent)).toEqual(['Copro B', 'MARTIN Paul, MARTIN Léa', 'Manque : dernière AGO et arrêté des comptes']);
-    expect([...c.querySelectorAll('.vgp-ligne-tete button')].map((x) => x.textContent)).toEqual(['▸', 'Fiche copropriété']); // un seul bouton (plus de doublon)
+    // un seul « Fiche copropriété » (plus de doublon) ; 🔴 (Arno, 30/11/2026, 20h42) un seul locataire : son « Faire restitution » à droite, comme ailleurs
+    expect([...c.querySelectorAll('.vgp-ligne-tete button')].map((x) => x.textContent)).toEqual(['▸', 'Fiche copropriété', 'Faire restitution']);
     expect(c.querySelector('.vgp-ligne-tete')?.className).toBe('vgp-ligne-tete'); // la même tête (même hauteur) que les autres lignes
     expect(container.querySelector('[data-vgp-categorie="manquantes"] [data-vgp-compteur]')?.textContent).toBe('2'); // MARTIN Paul + MARTIN Léa (LOCATAIRES)
   });
@@ -404,7 +406,11 @@ describe('🔴🔴 Arno (24/11/2026, 23h40) — « Dates / copropriétés manqua
     expect([...c.querySelectorAll('[data-vgp-concerne]')].map((x) => [x.getAttribute('data-vgp-concerne'), x.getAttribute('data-vgp-concerne-categorie')])).toEqual([['6', 'manquantes'], ['16', 'manquantes']]);
     // la ligne (sans ses échanges, dits à part : « Échanges (0) » comme dans les autres catégories)
     const sansEchanges = (el: Element | null): string | null => { if (el === null) return null; const x = el.cloneNode(true) as HTMLElement; x.querySelectorAll('[data-vgp-concerne-echanges]').forEach((n) => n.remove()); return x.textContent; };
-    expect(sansEchanges(c.querySelector('[data-vgp-concerne="6"]'))).toBe('MARTIN Paul — 2 rue B — Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail');
+    // 🔴 (Arno, 30/11/2026, 20h42) la tête du locataire (nom, logement s'il diffère, état, « Faire restitution »), puis l'encadré des autres catégories
+    expect(c.querySelector('[data-vgp-concerne="6"] .vgp-concerne-tete')?.textContent).toBe('MARTIN Paul — 2 rue B — Sans dateFaire restitution');
+    expect([...c.querySelectorAll('[data-vgp-concerne="6"] [data-vgp-encadre-sortie] dt')].map((x) => x.textContent)).toEqual(['Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']);
+    expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-date-sortie]')?.textContent).toBe('01/10/2026');
+    expect(sansEchanges(c.querySelector('[data-vgp-concerne="6"] .vgp-coords-ligne'))).toContain('Envoyer un mail');
     expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-echanges="0"]')).not.toBeNull();
     await act(async () => { (c.querySelector('[data-vgp-restituer-concerne="6"]') as HTMLButtonElement).click(); });
     expect(container.querySelector('[data-fenetre-restitution="6"]')).not.toBeNull();
@@ -495,13 +501,16 @@ describe('🔴🔴 Arno (24/11/2026, 23h53) — aucun doublon', () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const r = container.querySelector('[data-vgp-concerne="41"]')!;
     expect(r.querySelector('[data-vgp-concerne-nom]')).toBeNull();
-    expect(r.textContent).toBe('Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail');
+    // 🔴 (Arno, 30/11/2026, 20h42) seul : pas de tête (la tête du bloc porte « Faire restitution ») ; la date de sortie dans l'encadré, une fois
+    expect(r.querySelector('.vgp-concerne-tete')).toBeNull();
+    expect(r.querySelector('[data-vgp-date-sortie]')?.textContent).toBe('01/10/2026');
+    expect(container.querySelector('[data-vgp-manque="copro-40"] .vgp-ligne-tete [data-vgp-restituer-concerne="41"]')).not.toBeNull();
   });
   it('plusieurs locataires dans le bloc : le nom de chacun (pour les distinguer), jamais l’adresse déjà dite', async () => {
     donnees = { ...LU, manquantes: [MANQ], lignes: [L(41, ['UN Seul'], '4 rue D, 75011 Paris'), L(42, ['DEUX Autre'], '4 Rue D, 75011 PARIS')] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
-    expect([...container.querySelectorAll('[data-vgp-concerne]')].map((r) => r.textContent)).toEqual([
-      'UN Seul — Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail', 'DEUX Autre — Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail']);
+    expect([...container.querySelectorAll('[data-vgp-concerne] .vgp-concerne-tete')].map((r) => r.textContent)).toEqual([
+      'UN Seul — Sans dateFaire restitution', 'DEUX Autre — Sans dateFaire restitution']);
   });
   it('« N copropriétés à compléter » retiré (la pastille de la rubrique le dit) ; l’aide reste', async () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
@@ -1693,7 +1702,7 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
     // l'ordre du niveau 2 : le détail (date de sortie, exercice, dernière AGO, coordonnées), PUIS les échanges
     const d = container.querySelector('[data-vgp-sortie="5"] [data-vgp-detail]')!;
     const enfants = [...d.children];
-    expect(enfants.indexOf(d.querySelector('.vgp-dl')!)).toBeLessThan(enfants.indexOf(e));
+    expect(enfants.indexOf(d.querySelector('.vgp-dl')!)).toBeLessThan(enfants.indexOf(e.closest('.vgp-concerne-echanges')!));
   });
   it('🔴 (rappel d’Arno, 25/11) « Dates / copropriétés manquantes » : le bloc dit « N mails échangés » ; le locataire déplié montre sa conversation, « Répondre » dans le même fil', async () => {
     donnees = { ...LU, lignes: [LU.lignes[2] && { ...LU.lignes[2], mails: MAILS, echanges: { fils: [55, 56], nombre: 4, dernierLe: '2026-11-25T10:12' } }] };
@@ -2468,5 +2477,75 @@ describe('🔴🔴 Arno (30/11/2026, 16h39) — « Envoyer un mail » dans « Da
       expect(b.getAttribute('data-vgp-ouvert')).toBe('1');
       expect(b.querySelector('[data-vgp-mail="6"]')).not.toBeNull();
     } finally { window.history.replaceState(null, '', '/'); }
+  });
+});
+
+/**
+ * 🔴🔴 Arno (30/11/2026, 20h42) — « harmoniser les lignes de la catégorie "date/copropriété manquante" sur le modèle des autres catégories […] on doit aussi
+ * pouvoir saisir le montant des 20 % retenu si celui-ci n'a pas été validé en amont » : le MÊME corps (`CorpsDeLaLigne`) que les autres catégories.
+ */
+describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manquantes » sur le modèle des autres catégories', () => {
+  const deplier = async (cle: string) => {
+    const b = container.querySelector(`[data-vgp-manque="${cle}"]`)!;
+    await act(async () => { (b.querySelector('[data-vgp-deplier]') as HTMLElement).click(); });
+    await calmer();
+    return b;
+  };
+  it('bien SANS copropriété : en-tête (pastille, « Créer la copropriété », « Faire restitution ») ; encadré en 4 colonnes, le manque en clair ; LOCATAIRE / PROPRIÉTAIRE et « Envoyer un mail » ; Échanges', async () => {
+    donnees = { ...LU, manquantes: [SANS_COPRO_MANQ], lignes: [{ ...SANS_COPRO, contacts: { locataires: [{ nom: 'SANS Copro', email: 'sans@exemple.test', emails: ['sans@exemple.test'], telephone: null }],
+      proprietaires: [{ nom: 'Jean DURAND', email: 'jean@exemple.test', emails: ['jean@exemple.test'], telephone: null }] } }] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
+    const b = await deplier('immeuble-c');
+    expect(b.querySelector('[data-vgp-bien-sans-copro]')?.textContent).toBe('Bien sans copropriété');
+    expect([...b.querySelectorAll('.vgp-ligne-tete .vgp-ligne-boutons button')].map((x) => x.textContent)).toEqual(['Créer la copropriété', 'Faire restitution']);
+    const r = b.querySelector('[data-vgp-concerne="9"]')!;
+    expect([...r.querySelectorAll('[data-vgp-encadre-sortie] > div')].map((d) => [d.querySelector('dt')?.textContent, d.querySelector('dd')?.textContent?.replace(/Enregistrer$/, '')]))
+      .toEqual([['Date de sortie', '01/10/2026'], ['Exercice concerné', 'À renseigner — aucune copropriété'], ['Dernière AGO', 'À renseigner — aucune copropriété'],
+        ['Montant retenu (20 %)', '—']]);
+    expect([...r.querySelectorAll('[data-vgp-coordonnees]')].map((x) => x.getAttribute('data-vgp-coordonnees'))).toEqual(['locataires', 'proprietaires']);
+    expect(r.querySelector('.vgp-coords-ligne [data-vgp-envoyer-mail="9"]')).not.toBeNull();
+    expect(r.querySelector('[data-vgp-echanges="0"]')).not.toBeNull();
+    expect(r.querySelector('[data-vgp-alerte-texte]')).toBeNull(); // le manque est dit par l'encadré, pas en doublon
+  });
+  it('🔴 la saisie des 20 % (montant non enregistré en amont) : le même champ, la même route ; puis « Faire restitution » reprend le montant', async () => {
+    const posts: Record<string, unknown>[] = [];
+    global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'POST') {
+        posts.push(JSON.parse(String(init!.body)));
+        // le serveur enregistre : la relecture rend la ligne avec son montant
+        donnees = { ...donnees, lignes: donnees.lignes.map((x) => (x.sortieId === 6 ? { ...x, montantVingt: { montant: 412.5, origine: 'saisi' as const, depot: null } } : x)) };
+        return { status: 200, json: async () => ({ etat: 'ok', data: {} }) } as Response;
+      }
+      lectures.push(String(u));
+      return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
+    }) as unknown as typeof fetch;
+    donnees = { ...LU, restitutionDisponible: true, lignes: [{ ...LU.lignes[2], montantVingt: null }] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    const b = await deplier('copro-20');
+    const dd = b.querySelector('[data-vgp-concerne="6"] [data-vgp-montant-vingt]')!;
+    expect(dd.querySelector('[data-vgp-montant-a-saisir]')?.textContent).toContain('Montant des 20 % à saisir');
+    const champ = dd.querySelector('input[data-vgp-montant-champ]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(champ, '412,50');
+      champ.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { (dd.querySelector('[data-vgp-montant-enregistrer]') as HTMLElement).click(); });
+    await calmer();
+    expect(posts).toEqual([{ action: 'montant-20-saisi', sortieId: 6, montant: '412,50' }]);
+    const b2 = container.querySelector('[data-vgp-manque="copro-20"]')!;
+    if (b2.getAttribute('data-vgp-ouvert') !== '1') await deplier('copro-20');
+    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-montant-vingt]')?.textContent).toBe('412,50 € (saisi à la main)');
+    await act(async () => { (container.querySelector('[data-vgp-restituer-concerne="6"]') as HTMLElement).click(); });
+    expect(document.querySelector('[data-fenetre-montant-vingt]')?.textContent).toBe('20 % retenus à la sortie : 412,50 € (saisi à la main)');
+  });
+  it('non-régression : chaque autre catégorie garde tous ses boutons (« Fiche copropriété », « Faire restitution », « Envoyer un mail ») et son encadré', async () => {
+    donnees = { ...LU, lignes: [LU.lignes[0], LU.lignes[1], RETARD] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
+    for (const id of [5, 7, 8]) {
+      const l = container.querySelector(`[data-vgp-sortie="${id}"]`)!;
+      expect([...l.querySelectorAll('.vgp-ligne-boutons button')].map((x) => x.textContent)).toEqual(['Fiche copropriété', 'Faire restitution']);
+      expect(l.querySelector('[data-vgp-detail] [data-vgp-envoyer-mail]')?.textContent).toBe('Envoyer un mail');
+      expect([...l.querySelectorAll('[data-vgp-encadre-sortie] dt')].map((x) => x.textContent).slice(-4)).toEqual(['Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']);
+    }
   });
 });
