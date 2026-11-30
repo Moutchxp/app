@@ -116,7 +116,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
     if (l === undefined) { consommerMailInitial(); return; }
     const cat = categorieVingt(l, lu.data.aujourdhui);
     setOuverts((s) => (s.has(cat) ? s : new Set([...s, cat])));
-    const t = setTimeout(() => document.querySelector(`[data-vgp-sortie="${mailInitial}"]`)?.scrollIntoView({ block: 'start' }), 50);
+    const t = setTimeout(() => document.querySelector(`[data-vgp-sortie="${mailInitial}"], [data-vgp-concerne="${mailInitial}"]`)?.scrollIntoView({ block: 'start' }), 50);
     return () => clearTimeout(t);
   }, [mailInitial, lu]);
   return (
@@ -301,24 +301,55 @@ function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert
 
 /** Un bloc de « Dates / copropriétés manquantes » : même taille que les lignes des autres catégories. */
 /**
- * 🔴🔴 (Arno, 25/11/2026) la conversation d'un locataire du bloc « Dates / copropriétés manquantes » : les échanges de sa SORTIE (lecture), et « Répondre »
- * qui ouvre LE module de la ligne en réponse (même fil, classement verrouillé, un mail par locataire). Sans droit d'écrire : lecture seule.
+ * ══ 🔴🔴 Arno (30/11/2026, 16h39) — « je voudrais le même système que pour les autres catégories » : LE MAIL D'UNE LIGNE, partagé par TOUTES les catégories
+ * (« Dates / copropriétés manquantes » comprise) — un seul code, pas de copie : le bouton « Envoyer un mail » (la Location : le lien vers la Gestion ;
+ * sans droit d'envoi : inactif, dit pourquoi), les « Échanges (N) » de la sortie avec « Répondre », et le module d'écriture (`ModuleMailLigne`) déplié
+ * dessous. `ouvertInitial` : la ligne visée par l'adresse (arrivée de la Location), module déplié une fois.
  */
-function ConversationDuConcerne({ l }: { l: LigneVingtPourcent }) {
+function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
   const { mail } = useContext(GestesLigne);
+  // 🔴🔴 (Arno, 25/11/2026) « Envoyer un mail » : le module existant, déplié sous les coordonnées ; un nouveau clic (ou « Fermer ») le replie
+  const [mailOuvert, setMailOuvert] = useState(ouvertInitial && mail != null);
+  const [fermetureMail, setFermetureMail] = useState(0);
+  // 🔴🔴 (Arno, 25/11/2026) « Répondre » sur un mail des échanges : le module s'ouvre en réponse (même fil) ; `n` remonte l'éditeur à chaque réponse
   const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
   const [maintenant] = useState(() => new Date());
-  return (
-    <div className="vgp-concerne-echanges" data-vgp-concerne-echanges={l.sortieId}>
-      <EchangesLigne l={l} maintenant={maintenant}
-        onRepondre={mail != null ? (voie, m, filId, corps) => setReponse((r) => ({ b: brouillonReponseDeLaLigne(l, mail.contexte, voie, m, filId, corps), n: (r?.n ?? 0) + 1 })) : undefined} />
-      {reponse !== null && mail != null && <ModuleMailLigne key={reponse.n} l={l} mail={mail} fermeture={0} reponse={reponse.b} onFermer={() => setReponse(null)} />}
-    </div>);
+  const bouton = mail === undefined
+    ? <a className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" href={lienMailGestion(l.sortieId)} data-vgp-envoyer-mail={l.sortieId}
+      title="Ouvre cette ligne sur l’écran Gestion › « 20 % à restituer », module d’envoi déplié">Envoyer un mail</a>
+    : <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" data-vgp-envoyer-mail={l.sortieId} aria-expanded={mailOuvert}
+      disabled={mail === null} title={mail === null ? `${MENTION_ENVOI_NON_AUTORISE} (ou mise à jour de la base manquante).` : undefined}
+      onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setMailOuvert(true); } }}>Envoyer un mail</button>;
+  /** Sous les coordonnées : les échanges (ligne dépliée), puis le module quand il est ouvert. */
+  const suite = (deplie: boolean) => <>
+    {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » : la conversation de la ligne, présentée comme dans la boîte Gestion ; le module d'écriture reste fermé */}
+    {deplie && <EchangesLigne l={l} maintenant={maintenant}
+      onRepondre={mail != null ? (voie, m, filId, corps) => {
+        setReponse((r) => ({ b: brouillonReponseDeLaLigne(l, mail.contexte, voie, m, filId, corps), n: (r?.n ?? 0) + 1 }));
+        setMailOuvert(true);
+      } : undefined} />}
+    {mailOuvert && mail != null && <ModuleMailLigne key={reponse?.n ?? 0} l={l} mail={mail} fermeture={fermetureMail} reponse={reponse?.b ?? null}
+      onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); }} />}
+  </>;
+  return { bouton, suite };
+}
+
+/** Un locataire du bloc « Dates / copropriétés manquantes » : ses coordonnées, LE bouton « Envoyer un mail », ses échanges et le module (le code des autres catégories). */
+function CoordonneesEtMailDuConcerne({ l, unSeulLocataire, deplie }: { l: LigneVingtPourcent; unSeulLocataire: boolean; deplie: boolean }) {
+  const { mailInitial, onMailInitialConsomme } = useContext(GestesLigne);
+  const vise = mailInitial === l.sortieId;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, à la première apparition (comme la ligne d'une autre catégorie)
+  useEffect(() => { if (vise) onMailInitialConsomme?.(); }, []);
+  const { bouton, suite } = useMailDeLaLigne(l, vise);
+  return <><Coordonnees c={l.contacts} unSeulLocataire={unSeulLocataire} action={bouton} />
+    <div className="vgp-concerne-echanges" data-vgp-concerne-echanges={l.sortieId}>{suite(deplie)}</div></>;
 }
 
 function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestituer }: { m: LigneDatesManquantes; concernes: readonly LigneVingtPourcent[]; aujourdhui: string;
   onCompleter: (l: LigneDatesManquantes) => void; onRestituer: (l: LigneVingtPourcent) => void }) {
-  const [ouvert, setOuvert] = useState(false);
+  // 🔴 (Arno, 30/11/2026) arrivé de la Location par « Envoyer un mail » sur un de ses locataires : le bloc s'ouvre (le module aussi, plus bas)
+  const { mailInitial } = useContext(GestesLigne);
+  const [ouvert, setOuvert] = useState(() => mailInitial != null && concernes.some((l) => l.sortieId === mailInitial));
   const detailId = useId();
   const basculer = (): void => setOuvert((o) => !o);
   // 🔴 (Arno, 26/11/2026) les noms : ceux des seuls locataires du bloc (sans date) — jamais un locataire classé ailleurs
@@ -370,9 +401,8 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
                     : <span className="vgp-incertaine" data-vgp-statut-court>Date provisoire → {TITRES_CATEGORIES[cat]}</span>}
                 </span>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onRestituer(l)} data-vgp-restituer-concerne={l.sortieId}>{LIBELLE_FAIRE_RESTITUTION}</button>
-                <Coordonnees c={l.contacts} unSeulLocataire={concernes.reduce((n, x) => n + Math.max(1, x.locataires.length), 0) === 1} />
-                {/* 🔴🔴 (Arno, 25/11/2026) sa conversation, avec « Répondre » (même module, même fil) ; rien de plus s'il n'a aucun mail */}
-                {ouvert && l.echanges !== undefined && <ConversationDuConcerne l={l} />}
+                {/* 🔴🔴 (Arno, 30/11/2026, 16h39) le MÊME « Envoyer un mail », les mêmes « Échanges (N) » et le même module que les autres catégories */}
+                <CoordonneesEtMailDuConcerne l={l} unSeulLocataire={concernes.reduce((n, x) => n + Math.max(1, x.locataires.length), 0) === 1} deplie={ouvert} />
               </li>
             );
           })}</ul>
@@ -432,23 +462,13 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
   // 🔴 (Arno, 25/11/2026) une AGO PROJETÉE dont la date limite est passée : « AGO à confirmer — saisir la date officielle » (orange), à la place
   //    de la mention de date provisoire (une seule ligne réservée sous l'étiquette)
   const aConfirmer = agoAConfirmer(l, aujourdhui);
-  const { onFiche, mail, mailInitial, onMailInitialConsomme } = useContext(GestesLigne);
+  const { onFiche, mailInitial, onMailInitialConsomme } = useContext(GestesLigne);
   const [ouvert, setOuvert] = useState(mailInitial === l.sortieId);
   // 🔴 (23h52) ouverte une fois par l'adresse : le n° est aussitôt oublié (une nouvelle apparition de la ligne, après une recherche, reste FERMÉE)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, à la première apparition
   useEffect(() => { if (mailInitial === l.sortieId) onMailInitialConsomme?.(); }, []);
-  // 🔴🔴 (Arno, 25/11/2026) « Envoyer un mail » : le module existant, déplié sous les coordonnées ; un nouveau clic (ou « Fermer ») le replie
-  const [mailOuvert, setMailOuvert] = useState(mailInitial === l.sortieId && mail != null);
-  const [fermetureMail, setFermetureMail] = useState(0);
-  // 🔴🔴 (Arno, 25/11/2026) « Répondre » sur un mail des échanges : le module s'ouvre en réponse (même fil) ; `n` remonte l'éditeur à chaque réponse
-  const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
-  const [maintenant] = useState(() => new Date());
-  const boutonMail = mail === undefined
-    ? <a className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" href={lienMailGestion(l.sortieId)} data-vgp-envoyer-mail={l.sortieId}
-      title="Ouvre cette ligne sur l’écran Gestion › « 20 % à restituer », module d’envoi déplié">Envoyer un mail</a>
-    : <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" data-vgp-envoyer-mail={l.sortieId} aria-expanded={mailOuvert}
-      disabled={mail === null} title={mail === null ? `${MENTION_ENVOI_NON_AUTORISE} (ou mise à jour de la base manquante).` : undefined}
-      onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setMailOuvert(true); } }}>Envoyer un mail</button>;
+  // 🔴🔴 (Arno, 30/11/2026) le mail de la ligne : le code partagé par toutes les catégories (`useMailDeLaLigne`)
+  const { bouton: boutonMail, suite: suiteMail } = useMailDeLaLigne(l, mailInitial === l.sortieId);
   const detailId = useId();
   const s = l.suivi;
   const alerte = s.etat === 'ok' ? s.alerte : 'sans';
@@ -512,15 +532,8 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
           <div><dt>Montant retenu (20 %)</dt><dd data-vgp-montant-vingt><MontantVingtLigne l={l} /></dd></div>
         </dl>
         <Coordonnees c={l.contacts} unSeulLocataire={l.locataires.length <= 1} action={boutonMail} />
-        {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » : la conversation de la ligne, visible d'emblée, présentée comme dans la boîte Gestion ; la liste
-            « Mails envoyés depuis cette page » y est fondue (chaque mail parti d'ici porte son modèle et son lien) ; le module d'écriture reste fermé */}
-        {ouvert && <EchangesLigne l={l} maintenant={maintenant}
-          onRepondre={mail != null ? (voie, m, filId, corps) => {
-            setReponse((r) => ({ b: brouillonReponseDeLaLigne(l, mail.contexte, voie, m, filId, corps), n: (r?.n ?? 0) + 1 }));
-            setMailOuvert(true);
-          } : undefined} />}
-        {mailOuvert && mail != null && <ModuleMailLigne key={reponse?.n ?? 0} l={l} mail={mail} fermeture={fermetureMail} reponse={reponse?.b ?? null}
-          onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); }} />}
+        {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » (la liste « Mails envoyés depuis cette page » y est fondue) et le module : le code partagé */}
+        {suiteMail(ouvert)}
         {s.etat !== 'ok' && <p className="vgp-alerte vgp-alerte--sans" data-vgp-alerte-texte>Pas de date limite — {s.mention} : à compléter dans la fiche Copropriété.</p>}
       </div>
     </li>

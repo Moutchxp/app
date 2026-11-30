@@ -395,7 +395,10 @@ describe('🔴🔴 Arno (24/11/2026, 23h40) — « Dates / copropriétés manqua
     await act(async () => { (c.querySelector('[data-vgp-adresse]') as HTMLElement).click(); });
     expect((c.querySelector('[data-vgp-detail]') as HTMLElement).hidden).toBe(false);
     expect([...c.querySelectorAll('[data-vgp-concerne]')].map((x) => [x.getAttribute('data-vgp-concerne'), x.getAttribute('data-vgp-concerne-categorie')])).toEqual([['6', 'manquantes'], ['16', 'manquantes']]);
-    expect(c.querySelector('[data-vgp-concerne="6"]')?.textContent).toBe('MARTIN Paul — 2 rue B — Sortie le 01/10/2026 — Sans dateFaire restitution');
+    // la ligne (sans ses échanges, dits à part : « Échanges (0) » comme dans les autres catégories)
+    const sansEchanges = (el: Element | null): string | null => { if (el === null) return null; const x = el.cloneNode(true) as HTMLElement; x.querySelectorAll('[data-vgp-concerne-echanges]').forEach((n) => n.remove()); return x.textContent; };
+    expect(sansEchanges(c.querySelector('[data-vgp-concerne="6"]'))).toBe('MARTIN Paul — 2 rue B — Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail');
+    expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-echanges="0"]')).not.toBeNull();
     await act(async () => { (c.querySelector('[data-vgp-restituer-concerne="6"]') as HTMLButtonElement).click(); });
     expect(container.querySelector('[data-fenetre-restitution="6"]')).not.toBeNull();
     await act(async () => { (c.querySelector('[data-vgp-completer="copro-20"]') as HTMLButtonElement).click(); });
@@ -485,13 +488,13 @@ describe('🔴🔴 Arno (24/11/2026, 23h53) — aucun doublon', () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const r = container.querySelector('[data-vgp-concerne="41"]')!;
     expect(r.querySelector('[data-vgp-concerne-nom]')).toBeNull();
-    expect(r.textContent).toBe('Sortie le 01/10/2026 — Sans dateFaire restitution');
+    expect(r.textContent).toBe('Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail');
   });
   it('plusieurs locataires dans le bloc : le nom de chacun (pour les distinguer), jamais l’adresse déjà dite', async () => {
     donnees = { ...LU, manquantes: [MANQ], lignes: [L(41, ['UN Seul'], '4 rue D, 75011 Paris'), L(42, ['DEUX Autre'], '4 Rue D, 75011 PARIS')] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     expect([...container.querySelectorAll('[data-vgp-concerne]')].map((r) => r.textContent)).toEqual([
-      'UN Seul — Sortie le 01/10/2026 — Sans dateFaire restitution', 'DEUX Autre — Sortie le 01/10/2026 — Sans dateFaire restitution']);
+      'UN Seul — Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail', 'DEUX Autre — Sortie le 01/10/2026 — Sans dateFaire restitutionEnvoyer un mail']);
   });
   it('« N copropriétés à compléter » retiré (la pastille de la rubrique le dit) ; l’aide reste', async () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
@@ -1670,13 +1673,13 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
     await calmer();
     expect((redaction.mock.calls.at(-1)![0] as { brouillon: Record<string, unknown> }).brouillon).toMatchObject({ voie: 'repondre', a: ['syndic@exemple.test'], repondALeMessageId: 903, filId: 55, vingtPourcent: { sortieId: 6 } });
   });
-  it('sans mail : le bloc « Dates / copropriétés manquantes » ne change pas (ni mention, ni conversation)', async () => {
+  it('sans mail : aucune mention sur le bloc ; déplié, « Échanges (0) » comme dans les autres catégories (🔴 Arno, 30/11/2026, 16h39 : « le même système »)', async () => {
     donnees = { ...LU, lignes: [LU.lignes[2]] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
     const bloc = container.querySelector('[data-vgp-manque="copro-20"]')!;
     expect(bloc.querySelector('[data-vgp-mails-echanges]')).toBeNull();
     await act(async () => { (bloc.querySelector('[data-vgp-deplier]') as HTMLElement).click(); });
-    expect(bloc.querySelector('[data-vgp-concerne-echanges]')).toBeNull();
+    expect(bloc.querySelector('[data-vgp-concerne-echanges] [data-vgp-echanges="0"]')?.textContent).toContain('Aucun échange pour l’instant');
   });
   it('le modèle choisi part avec la marque (et y reste quand on modifie le message)', () => {
     const src = readFileSync('app/(admin)/admin/(protected)/location/MailVingtPourcent.tsx', 'utf8');
@@ -2366,5 +2369,68 @@ describe('🔴 Arno (26/11/2026) — « Enregistrée par » dans « Restitutions
       date: '2026-11-21', montantRestitue: 243.6, montantRetenuCharges: 36.4, motifDifference: 'm', commentaire: null, par: 'Arnaud JOREL', le: '2026-11-26 00:02' }] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     expect(container.querySelector('[data-vgp-faite="6"] [data-vgp-faite-par]')?.textContent).toBe('Arnaud JOREL, le 26/11/2026 à 00h02');
+  });
+});
+
+/**
+ * 🔴🔴 Arno (30/11/2026, 16h39) — « je n'ai pas de touche pour envoyer un mail dans cette catégorie […] je voudrais le même système que pour les autres
+ * catégories » : « Dates / copropriétés manquantes » a LE bouton « Envoyer un mail » des autres catégories, sous les coordonnées de chaque locataire, le
+ * même module et les mêmes échanges (un seul code : `useMailDeLaLigne`) ; Gestion et Location ; bien sans copropriété compris ; rien d'autre ne bouge.
+ */
+describe('🔴🔴 Arno (30/11/2026, 16h39) — « Envoyer un mail » dans « Dates / copropriétés manquantes »', () => {
+  const deplier = async (cle: string) => {
+    const b = container.querySelector(`[data-vgp-manque="${cle}"]`)!;
+    await act(async () => { (b.querySelector('[data-vgp-deplier]') as HTMLElement).click(); });
+    await calmer();
+    return b;
+  };
+  it('Gestion : le bouton sous les coordonnées du locataire ouvre LE module de la ligne (la même marque de sortie) ; les boutons du bloc restent', async () => {
+    donnees = { ...LU, lignes: [LU.lignes[2]] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
+    const b = await deplier('copro-20');
+    const bouton = b.querySelector('[data-vgp-concerne="6"] .vgp-coords-ligne [data-vgp-envoyer-mail="6"]') as HTMLButtonElement;
+    expect([bouton.tagName, bouton.textContent, bouton.disabled]).toEqual(['BUTTON', 'Envoyer un mail', false]);
+    // rien de retiré ni déplacé : « Fiche copropriété » sur le bloc, « Faire restitution » sur la ligne
+    expect(b.querySelector('[data-vgp-completer="copro-20"]')?.textContent).toBe('Fiche copropriété');
+    expect(b.querySelector('[data-vgp-restituer-concerne="6"]')).not.toBeNull();
+    redaction.mockClear();
+    await act(async () => { bouton.click(); });
+    await calmer();
+    expect(b.querySelector('[data-vgp-concerne="6"] [data-vgp-mail="6"]')).not.toBeNull();
+    expect((redaction.mock.calls.at(-1)![0] as { brouillon: Record<string, unknown> }).brouillon).toMatchObject({ vingtPourcent: { sortieId: 6 } });
+  });
+  it('Gestion, bien SANS copropriété : le même bouton, le même module ; « Créer la copropriété » reste', async () => {
+    donnees = { ...LU, manquantes: [SANS_COPRO_MANQ], lignes: [SANS_COPRO] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
+    const b = await deplier('immeuble-c');
+    expect(b.querySelector('[data-vgp-completer="immeuble-c"]')?.textContent).toBe('Créer la copropriété');
+    await act(async () => { (b.querySelector('[data-vgp-envoyer-mail="9"]') as HTMLButtonElement).click(); });
+    await calmer();
+    expect(b.querySelector('[data-vgp-mail="9"]')).not.toBeNull();
+  });
+  it('Location : le bouton est le lien vers la même ligne sur l’écran Gestion (module déplié), comme les autres catégories', async () => {
+    donnees = { ...LU, lignes: [LU.lignes[2]] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    const b = await deplier('copro-20');
+    const lien = b.querySelector('[data-vgp-envoyer-mail="6"]')!;
+    expect([lien.tagName, lien.getAttribute('href')]).toEqual(['A', '/admin/gestion?ecran=vingt_pourcent&vingtMail=6']);
+  });
+  it('Gestion sans droit d’envoi : le bouton est là, inactif, et dit pourquoi', async () => {
+    donnees = { ...LU, lignes: [LU.lignes[2]] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: null }));
+    const b = await deplier('copro-20');
+    const bouton = b.querySelector('[data-vgp-envoyer-mail="6"]') as HTMLButtonElement;
+    expect([bouton.disabled, bouton.title.includes('Envoi de mails non autorisé pour votre compte')]).toEqual([true, true]);
+  });
+  it('arrivée depuis la Location (?vingtMail=6) : la rubrique, le bloc et le module s’ouvrent', async () => {
+    window.history.replaceState(null, '', '/admin/gestion?ecran=vingt_pourcent&vingtMail=6');
+    try {
+      donnees = { ...LU, lignes: [LU.lignes[2]] };
+      await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE_E } }));
+      await calmer();
+      const b = container.querySelector('[data-vgp-manque="copro-20"]')!;
+      expect(b.getAttribute('data-vgp-ouvert')).toBe('1');
+      expect(b.querySelector('[data-vgp-mail="6"]')).not.toBeNull();
+    } finally { window.history.replaceState(null, '', '/'); }
   });
 });
