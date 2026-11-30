@@ -145,6 +145,7 @@
     "gestion:heritage-reponses:rattraper": "tsx app/scripts/rattraper-heritage-reponses.ts",
     "location:honoraires-suivi:rattraper": "tsx app/scripts/rattraper-honoraires-suivi.ts",
     "location:bail-549:corriger": "tsx app/scripts/corriger-bail-549.ts",
+    "ops:rotation-ovh": "tsx app/scripts/rotation-ovh.ts",
     "gestion:boite:epreuve": "tsx app/scripts/boite-epreuve.ts",
     "gestion:classement:plan": "tsx app/scripts/plan-classement.ts",
     "gestion:vidage:audit": "tsx app/scripts/audit-vidage.ts",
