@@ -47,6 +47,9 @@ export function depsCaptureImmediateReelle(jetonAcces: () => Promise<string | nu
       await (await import('./envoiPartiesRepo')).appliquerPartiesEnAttente();
       await c.appliquerInterneEnAttente();
       await c.appliquerHorsGestionEnAttente();
+      /* 🔴 (Arno, 30/11/2026, 12h16) la réponse hérite des biens du suivi de fond de sa conversation — APRÈS les intentions : un
+         rattachement choisi dans le composeur (« ce mail uniquement » compris) passe d'abord. Voir `heritageReponsesRepo.ts`. */
+      await (await import('./heritageReponsesRepo')).heriterLesReponsesEnvoyees();
     },
   };
 }

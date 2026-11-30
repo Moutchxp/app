@@ -184,6 +184,16 @@ export async function enchainerApresReleve(journal?: (ligne: string) => void): P
     if (posesHorsGestion > 0) {
       journal?.(`suite : ${posesHorsGestion} message(s) marqué(s) « hors gestion », comme hérité avant l’envoi`);
     }
+    /**
+     * 🔴🔴 (Arno, 30/11/2026, 12h16) — UNE RÉPONSE ENVOYÉE HÉRITE DU SUIVI DE FOND DE SA CONVERSATION. L'héritage plus bas ne voit que
+     * les messages SANS adresses ; un envoi parti de l'application vient d'en recevoir (`appliquerPartiesEnAttente`, juste au-dessus) et
+     * lui échappait. APRÈS les intentions du composeur (elles passent d'abord), AVANT les retours anticipés. Voir `heritageReponsesRepo.ts`.
+     */
+    const { heriterLesReponsesEnvoyees } = await import('./heritageReponsesRepo');
+    const reponses = await heriterLesReponsesEnvoyees();
+    if (reponses.gestes > 0) {
+      journal?.(`suite : ${reponses.gestes} bien(s) du suivi de fond hérité(s) par ${reponses.reponses} réponse(s) envoyée(s)`);
+    }
 
 
     /**
