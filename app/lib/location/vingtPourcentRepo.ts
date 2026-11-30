@@ -10,6 +10,7 @@ import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { formaterTelephone } from '../gestion/telephoneAffichage';
 import { comptesDesFils, mailsEnvoyesDesSorties } from './mailVingtPourcentRepo';
 import { montantsDesSorties } from './montantVingtRepo';
+import { infosADemander, type InfosADemander } from './mailVingtPourcent';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
 
 /**
@@ -200,4 +201,27 @@ async function contactsDesSorties(sorties: readonly { sortieId: number; lotId: n
     });
   }
   return out;
+}
+
+/**
+ * ══ 🔴🔴 Arno (30/11/2026, 16h39) — CE QUI MANQUE À UNE SORTIE, LU À L'INSTANT (aperçu d'un modèle ET envoi) ══════════════════════════════════════
+ * « Le calcul se fait côté serveur, au moment de l'aperçu ET de nouveau au moment de l'envoi, pour qu'une date saisie entre-temps ne soit jamais
+ * redemandée. » Les MÊMES lectures et la MÊME règle que l'écran (`lireSuiviVingtPourcent` : AGO de la copropriété — sans copropriété, celles de la fiche
+ * du bien —, date d'arrêté, `suiviVingtPourcent`), pour la seule sortie ; puis `infosADemander`. `null` : sortie introuvable. LECTURE SEULE.
+ */
+export async function infosADemanderDeLaSortie(sortieId: number): Promise<InfosADemander | null> {
+  if (!(await vingtPourcentDisponible())) return null;
+  const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
+  const { rows } = await query<{ lot_id: string; date_sortie: string; valide_le: string }>(
+    `SELECT s.lot_id::text, s.date_sortie::text, (s.valide_le AT TIME ZONE 'Europe/Paris')::date::text AS valide_le FROM gestion_location_sortie_validee s WHERE s.id = $1`, [sortieId]);
+  const r = rows[0];
+  if (r === undefined) return null;
+  const lotId = Number(r.lot_id);
+  const c = await contexteAgDuLot(lotId);
+  const entrees = await entreesAg({ coproprieteId: c?.copropriete?.id ?? null, cle: c?.immeuble?.cle ?? null, lotId });
+  const officielles = agosOfficielles(c?.copropriete != null ? entrees : entrees.filter((e) => e.origine !== 'sortie'));
+  const coproId = c?.copropriete?.id ?? null;
+  const arrete = coproId === null ? null : (await arretesDe([coproId])).get(coproId) ?? null;
+  const suivi = suiviVingtPourcent({ dateSortie: r.date_sortie, valideLe: r.valide_le, arrete, officielles, aujourdhui: j[0].j });
+  return infosADemander({ arrete, suivi });
 }

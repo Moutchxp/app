@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { infosADemander as infosADemanderEcran } from '../../../../lib/location/mailVingtPourcent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -62,6 +63,12 @@ beforeEach(() => {
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     expect(init?.method ?? 'GET').toBe('GET'); // LECTURE SEULE
     lectures.push(String(u));
+    // 🔴 (Arno, 30/11/2026) « ce qui manque » à une sortie : la réponse du serveur, par LA fonction de l'écran (`infosADemander`) sur la ligne
+    const infos = /vingtInfos=(\d+)/.exec(String(u));
+    if (infos !== null) {
+      const l = donnees.lignes.find((x) => x.sortieId === Number(infos[1]));
+      return { status: 200, json: async () => (l === undefined ? { etat: 'inconnu' } : { etat: 'ok', data: infosADemanderEcran(l) }) } as Response;
+    }
     return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
   }) as unknown as typeof fetch;
 });
@@ -1426,7 +1433,8 @@ describe('🔴🔴 Arno (25/11/2026) — « Envoyer un mail » dans la ligne dé
     // 🔴🔴 (Arno, 27/11/2026, 22h17) la Gestion ET la Location passent le module par LA même règle (mailVingtDuContexte) : le droit d'envoi décide
     expect(g).toContain('mail={mailVingtDuContexte(redaction, (m, o) => {');
     const r = readFileSync('app/(admin)/admin/(protected)/gestion/Redaction.tsx', 'utf8');
-    expect(r).toContain('vingtPourcent: b.vingtPourcent != null ? { sortieId: b.vingtPourcent.sortieId, modele: b.vingtPourcent.modele ?? null } : undefined,');
+    expect(r).toContain('vingtPourcent: b.vingtPourcent != null ? { sortieId: b.vingtPourcent.sortieId, modele: b.vingtPourcent.modele ?? null,');
+    expect(r).toContain('...(b.vingtPourcent.demande !== undefined ? { demande: b.vingtPourcent.demande } : {}) } : undefined,'); // 🔴 (30/11/2026) ce que le mail demande
     const page = readFileSync('app/(admin)/admin/(protected)/location/VingtPourcentPage.tsx', 'utf8');
     expect(page).toContain('const redaction = useContexteRedaction();');
     expect(page).toContain('mail={mailVingtDuContexte(redaction, onGeste)}');
@@ -1451,6 +1459,7 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
   const choisir = async (v: string) => {
     await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
     await act(async () => { (document.querySelector(`[role="option"][data-option="${v}"]`) as HTMLElement).click(); });
+    await calmer(); // 🔴 (30/11/2026) un modèle de demande relit d'abord ce qui manque (le serveur, l'aperçu)
   };
   const modules = () => [...container.querySelectorAll('[data-stub-redaction]')].map((x) => x.getAttribute('data-stub-redaction'));
   const derniers = (n: number) => redaction.mock.calls.slice(-n).map((c) => c[0] as { brouillon: { a: string[]; cc: string[]; objet: string; corps: string; vingtPourcent: unknown } });
@@ -1468,7 +1477,8 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     expect(b.objet).toBe('Date de la prochaine AGO — 1 rue A, 92800 Puteaux');
     expect(b.corps).toContain('Nous sommes le cabinet CRITERIMMO, gestionnaire du lot situé 1 rue A, 92800 Puteaux, pour le compte de notre client M. Jean DURAND, copropriétaire dans cet immeuble, dont vous êtes le syndic.');
     expect(b.corps.trim().endsWith('— Gestion')).toBe(true);
-    expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic' }); // 🔴 (25/11) le modèle part avec la marque
+    // 🔴 (25/11) le modèle part avec la marque ; 🔴 (30/11) et ce qu'il demande : l'AGO de cette ligne est PROJETÉE (manquante), l'arrêté connu
+    expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic', demande: ['ago'] });
     await choisir('proprietaire');
     expect(modules()).toEqual(['jean@exemple.test']);
     expect(derniers(1)[0].brouillon.corps).toContain('Suite au départ de vos locataires Alice DUPONT et Léo DUPONT le 15/11/2026');
@@ -1476,6 +1486,32 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     b = derniers(1)[0].brouillon;
     expect([b.a, b.cc]).toEqual([['syndic@exemple.test'], ['jean@exemple.test']]);
     expect(b.corps).toContain('M. Jean DURAND, propriétaire, est en copie de ce mail.');
+  });
+  // 🔴🔴 (Arno, 30/11/2026, 16h39) « demander uniquement les informations qui nous manquent »
+  it('🔴 les deux dates connues (AGO officielle, arrêté) : les modèles de demande ne sont pas proposés, la note le dit ; le message libre reste', async () => {
+    donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], arrete: { jour: 31, mois: 12 }, suivi: { ...(donnees.lignes[0].suivi as object), ago: { date: '2027-03-25', statut: 'officielle' } } as never }] };
+    await ouvrir();
+    await calmer();
+    expect(container.querySelector('[data-vgp-rien-a-demander]')?.textContent).toBe('Les deux informations sont déjà connues : rien à demander');
+    await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre', 'Locataire — restitution du solde effectuée']);
+    expect(container.querySelector('[data-vgp-envoyer-mail="5"]')).not.toBeNull();
+  });
+  it('🔴 rien connu : les libellés et le mail demandent les deux ; une date d’arrêté SAISIE entre l’ouverture et le choix n’est pas redemandée', async () => {
+    donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], arrete: null }] };
+    await ouvrir();
+    await calmer();
+    await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[role="option"][data-option="syndic"]')?.textContent).toContain('Syndic — date de la prochaine AGO et date de clôture des comptes');
+    await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
+    // l'arrêté est saisi dans la fiche de la copropriété pendant que le module est ouvert : le serveur le voit à l'aperçu
+    donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], arrete: { jour: 31, mois: 12 } }] };
+    await choisir('syndic');
+    const b = derniers(1)[0].brouillon;
+    expect(b.objet).toBe('Date de la prochaine AGO — 1 rue A, 92800 Puteaux');
+    expect(b.corps).not.toContain('date de clôture des comptes');
+    expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic', demande: ['ago'] });
+    expect(lectures.filter((u) => u.includes('vingtInfos=5')).length).toBeGreaterThanOrEqual(2); // à l'ouverture ET au choix
   });
   it('d. un module PAR LOCATAIRE (colocation) : chacun adressé à son seul locataire ; aucun refus « un mail par locataire »', async () => {
     await ouvrir();
@@ -1683,7 +1719,7 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
   });
   it('le modèle choisi part avec la marque (et y reste quand on modifie le message)', () => {
     const src = readFileSync('app/(admin)/admin/(protected)/location/MailVingtPourcent.tsx', 'utf8');
-    expect(src).toContain('vingtPourcent: { sortieId: l.sortieId, modele: cle } };');
+    expect(src).toContain('vingtPourcent: { sortieId: l.sortieId, modele: cle, ...(deDemande ? { demande: listeDemande(demander) } : {}) } };');
     expect(src).toContain('vingtPourcent: x.vingtPourcent ?? { sortieId: l.sortieId }');
   });
 });

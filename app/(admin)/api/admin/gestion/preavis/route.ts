@@ -5,7 +5,7 @@ import { avecPrevisites } from '../../../../../lib/location/previsiteRepo';
 import { avecReponsesRdv, versionRdv } from '../../../../../lib/location/reponsesRdvRepo';
 import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../../lib/location/minutesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
-import { lireSuiviVingtPourcent } from '../../../../../lib/location/vingtPourcentRepo';
+import { infosADemanderDeLaSortie, lireSuiviVingtPourcent } from '../../../../../lib/location/vingtPourcentRepo';
 import { passeAlerteVingt } from '../../../../../lib/location/alerteVingtRepo';
 
 /**
@@ -39,6 +39,12 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi (lecture seule : rien n'est envoyé ni écrit)
     if (p.get('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
     if (p.get('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
+    // 🔴 Arno (30/11/2026, 16h39) — l'aperçu d'un modèle : ce qui manque à la sortie, lu à l'instant (la même fonction qu'à l'envoi)
+    const infos = p.get('vingtInfos') ?? '';
+    if (/^[1-9]\d{0,15}$/.test(infos) && Number.isSafeInteger(Number(infos))) {
+      const i = await infosADemanderDeLaSortie(Number(infos));
+      return Response.json(i === null ? { etat: 'inconnu' } : { etat: 'ok', data: i }, { headers: ENTETES });
+    }
     const brut = p.get('encartBail') ?? '';
     if (/^[1-9]\d{0,15}$/.test(brut) && Number.isSafeInteger(Number(brut))) {
       const e = await encartDuBail(Number(brut));

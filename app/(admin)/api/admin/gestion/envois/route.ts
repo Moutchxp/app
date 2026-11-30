@@ -34,7 +34,8 @@ import { refusEnvoiHabitants } from '../../../../../lib/gestion/confidentialiteH
 import { biensDesClients } from '../../../../../lib/gestion/biensDesClientsRepo';
 import { ciblesAPoserALEnvoi, type OrigineCible } from '../../../../../lib/gestion/contexteClients';
 import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouillon';
-import { marqueVingtPourcent } from '../../../../../lib/location/mailVingtPourcent';
+import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
+import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
 
 /**
@@ -224,6 +225,13 @@ export async function POST(request: Request): Promise<Response> {
   if (vingt !== null) {
     const motif = await refusMailVingtPourcent(vingt.sortieId, [...demande.a, ...demande.cc, ...demande.cci]);
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
+    // 🔴🔴 Arno (30/11/2026, 16h39) — « demander uniquement les informations qui nous manquent » : un modèle de demande ne redemande JAMAIS une date
+    // enregistrée depuis l'aperçu (relu ICI, à l'instant de l'envoi) ; rien n'est écrit ni envoyé en cas de refus.
+    if (vingt.modele !== null && (MODELES_DE_DEMANDE as readonly string[]).includes(vingt.modele)) {
+      const maintenant = await infosADemanderDeLaSortie(vingt.sortieId);
+      const depasse = maintenant === null ? null : refusDemandeDepassee(vingt.demande, maintenant);
+      if (depasse !== null) return Response.json({ erreur: depasse, code: 'invalide' }, { status: 422 });
+    }
     // 🔴🔴 (Arno, 25/11/2026) « il ne peut pas y avoir d'autre choix que […] le bien auquel était rattaché le locataire avant sa sortie » : le classement
     // est celui de la SORTIE VALIDÉE (relu ici, jamais celui que l'écran envoie) — ce seul bien, ni « interne » ni « hors gestion »
     const bien = await cibleDeLaSortie(vingt.sortieId);

@@ -7,7 +7,8 @@ import type { MessageDeFil } from '../../../../lib/gestion/carteRepo';
 import { dateHeureComplete } from '../../../../lib/gestion/ecran';
 import { brouillonNouveauDepuisLeBien } from '../../../../lib/gestion/nouveauMessageBien';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
-import { destinatairesModeleVingt, MODELES_VINGT, refusUnLocataireParMail, suggestionsDeLaSortie, texteModeleVingt, type CleModeleVingt } from '../../../../lib/location/mailVingtPourcent';
+import { destinatairesModeleVingt, infosADemander, listeDemande, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, suggestionsDeLaSortie, texteModeleVingt,
+  type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
 import type { LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
 import { ListeChoix } from './ListeChoix';
 
@@ -103,7 +104,10 @@ const sansDoublon = (x: readonly string[]): string[] => [...new Map(x.filter((a)
  * propositions du bien (syndic : pastille rose ; propriétaires : leurs adresses propres), à défaut dans les coordonnées de la ligne ; la formule
  * d'appel est celle de nos autres mails (`formulePour`, recalculée par le module si l'on change « À ») ; la signature, celle du compte. PUR.
  */
-export function brouillonsDuModele(base: BrouillonEcran, l: LigneVingtPourcent, cle: CleModeleVingt, signature: { texte?: string | null; html?: string | null }): BrouillonEcran[] {
+export function brouillonsDuModele(base: BrouillonEcran, l: LigneVingtPourcent, cle: CleModeleVingt, signature: { texte?: string | null; html?: string | null },
+  /** 🔴 (Arno, 30/11/2026, 16h39) ce qui manque, lu par le serveur à l'aperçu ; absent : calculé sur la ligne */ infos?: InfosADemander): BrouillonEcran[] {
+  const demander = infos ?? infosADemander(l);
+  const deDemande = MODELES_DE_DEMANDE.includes(cle);
   const lignes = (base.suggestionsBien ?? []).flatMap((g) => g.lignes);
   const syndics = sansDoublon(lignes.filter((x) => x.ton === 'syndic').map((x) => x.adresse));
   const proprietairesBien = sansDoublon(lignes.filter((x) => x.ton === 'proprietaire' && x.propre).map((x) => x.adresse));
@@ -117,14 +121,21 @@ export function brouillonsDuModele(base: BrouillonEcran, l: LigneVingtPourcent, 
     locataires: noms(l.contacts?.locataires, l.locataires),
     // 🔴 (Arno, 25/11/2026) les propriétaires « civilité Prénom NOM » (fiche)
     proprietaires: (l.contacts?.proprietaires ?? []).map((p) => p.nomCivil ?? p.nom),
+    demander,
   });
   const civilites = base.appel?.civilites ?? {};
   return destinatairesModeleVingt(cle, { syndics, proprietaires, locataires: adressesDesLocataires(l) }).map((d) => {
     const formule = formulePour(d.a, civilites);
     const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature);
     return { ...base, id: null, a: d.a, cc: d.cc, cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, surlignageObjet: null,
-      appel: { formule, civilites }, vingtPourcent: { sortieId: l.sortieId, modele: cle } };
+      appel: { formule, civilites }, vingtPourcent: { sortieId: l.sortieId, modele: cle, ...(deDemande ? { demande: listeDemande(demander) } : {}) } };
   });
+}
+
+/** 🔴 (Arno, 30/11/2026, 16h39) ce qui manque à la sortie, lu par le serveur (aperçu) ; réponse illisible ou absente : le calcul sur la ligne. */
+async function infosDuServeur(l: LigneVingtPourcent): Promise<InfosADemander> {
+  const d = await fetch(`/api/admin/gestion/preavis?vingtInfos=${l.sortieId}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: InfosADemander }>).catch(() => null);
+  return d?.etat === 'ok' && typeof d.data?.ago === 'boolean' && typeof d.data?.cloture === 'boolean' ? { ago: d.data.ago, cloture: d.data.cloture } : infosADemander(l);
 }
 
 export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }: {
@@ -139,12 +150,25 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
   const [base, setBase] = useState<BrouillonEcran | null>(null);
   const [modele, setModele] = useState<CleModeleVingt | ''>('');
   const [generation, setGeneration] = useState(0);
-  const choisir = (cle: CleModeleVingt | ''): void => {
+  /* 🔴🔴 (Arno, 30/11/2026, 16h39) « demander uniquement les informations qui nous manquent » : ce qui manque est LU PAR LE SERVEUR (à l'ouverture, et de
+     nouveau à chaque choix d'un modèle de demande — l'aperçu) ; le serveur le relit encore à l'envoi. Lecture impossible : le calcul sur la ligne. */
+  const [infos, setInfos] = useState<InfosADemander>(() => infosADemander(l));
+  const lireInfos = async (): Promise<InfosADemander> => { const i = await infosDuServeur(l); setInfos(i); return i; };
+  useEffect(() => {
+    let vivant = true;
+    void infosDuServeur(l).then((i) => { if (vivant) setInfos(i); });
+    return () => { vivant = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const choisir = async (cle: CleModeleVingt | ''): Promise<void> => {
     if (base === null) return;
-    setModele(cle);
-    setBrouillons(cle === '' ? [base] : brouillonsDuModele(base, l, cle, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }));
+    const i = cle !== '' && MODELES_DE_DEMANDE.includes(cle) ? await lireInfos() : infos;
+    // une date enregistrée depuis l'ouverture : rien à demander → le modèle de demande n'est plus proposé (message libre)
+    const garde = cle !== '' && MODELES_DE_DEMANDE.includes(cle) && !i.ago && !i.cloture ? '' : cle;
+    setModele(garde);
+    setBrouillons(garde === '' ? [base] : brouillonsDuModele(base, l, garde, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i));
     setGeneration((g) => g + 1);
   };
+  const rienADemander = !infos.ago && !infos.cloture;
   const demande = fermeture + fermer;
   // rien d'ouvert dans l'éditeur (lecture en cours ou en échec) : fermer, c'est replier
   useEffect(() => { if (demande > 0 && (brouillons === null || brouillons.length === 0)) onFermer(); }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,8 +197,9 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
         <div className="vgp-mail-modele">
           <span>Modèle de texte</span>
           {/* la liste VERTE de la Location (jamais de <select> natif, règle d'Arno du 24/10/2026) */}
-          <ListeChoix options={MODELES_VINGT.map((m) => ({ id: m.cle, libelle: m.libelle }))} valeur={modele} vide="Message libre" libelle="Modèle de texte"
-            onChange={(id) => choisir(id as CleModeleVingt | '')} donnees={{ 'data-vgp-mail-modele': '' }} />
+          <ListeChoix options={modelesProposes(infos).map((m) => ({ id: m.cle, libelle: m.libelle }))} valeur={modele} vide="Message libre" libelle="Modèle de texte"
+            onChange={(id) => { void choisir(id as CleModeleVingt | ''); }} donnees={{ 'data-vgp-mail-modele': '' }} />
+          {rienADemander && <span className="loc-muet vgp-aide" data-vgp-rien-a-demander>{NOTE_RIEN_A_DEMANDER}</span>}
           <span className="loc-muet vgp-aide">Le modèle remplace le message en cours ; destinataires et texte restent modifiables.{modele === 'locataire' && (brouillons ?? []).length > 1 ? ' Un mail par locataire : un module chacun.' : ''}</span>
         </div>)}
       {(brouillons ?? []).map((b, i) => {
