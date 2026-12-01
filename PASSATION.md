@@ -2995,6 +2995,23 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   (hors de current) ; un `10 --appliquer` ultérieur le remplace par celui de l'application, au même fichier. Scripts `1` à `6` NON recalés ; rien lancé sur svav-prod.
 - Le bloc d'état de la Gestion reste sur les trois nouveaux écrans (réponse d'Arno attendue).
 
+### ✅ 02/12/2026, 00h10-00h13 — ROTATION OVH INSTALLÉE SEULE EN PRODUCTION (scripts lancés par Arno) — code `394fe7f1`, aucune mise en production de l'application
+- `11-installer-rotation-ovh.sh` RÉUSSI : seuls `rotation-ovh-autonome.mjs` et `rotation-ovh-autonome.conf` déposés dans `/home/ubuntu/sansvisavis/outils/rotation-ovh`,
+  empreintes conformes à `394fe7f1` ; application, base et current non touchés.
+- `10-rotation-ovh.sh --essai` RÉUSSI : 60 archives, 29 retraits, empreinte des retraits `29-87e92a81`, occupation estimée après rotation 47 %.
+- `10-rotation-ovh.sh --appliquer` RÉUSSI : 29 archives supprimées (du 15/10 au 16/11), 31 gardées (celle du 14/10, une par semaine de W42 à W47, toutes celles
+  des 14 derniers jours, la plus récente du 01/12). Branchement nocturne installé : `/etc/systemd/system/svav-sauvegarde.service.d/rotation-ovh.conf`
+  (ExecStartPost après svav-sauvegarde-ovh, code AUTONOME d'`outils/rotation-ovh`). Prochaine sauvegarde à 03h30, suivie de la rotation.
+- **Écart constaté** : l'espace relu après la rotation donnait 361,7 Go occupés (67 %) et `df` 337 G sur 500 G (68 %), au lieu des 251,9 Go estimés.
+  **Cause** (contrôle en lecture seule à 00h13, `.captures/maj/controles-espace-ovh-2026-12-02-0013.txt`) : il ne reste que les 31 archives gardées (7,7 à 7,8 G
+  chacune, ~240 G au total), plus `.banner` et `.ftpquota` ; l'espace de sauvegarde OVH (NFS ftpback, compteur `.ftpquota`) prend les suppressions en compte
+  AVEC RETARD. Rien à corriger de notre côté. Sous le seuil d'alerte de 85 %.
+- **RESTE À FAIRE** :
+  1. dans le mail de surveillance du matin (02/12/2026) : vérifier que l'espace OVH est revenu vers 50 % et que le passage nocturne de la rotation
+     (« mode NUIT », après la copie de 03h30) est journalisé ;
+  2. lors de la prochaine mise en production complète (migrations 526 à 538) : vérifier que la rotation de l'application reprend le MÊME fichier
+     `rotation-ovh.conf` (un `10-rotation-ovh.sh --appliquer` installe alors la version de current au même nom), sans doublon de branchement.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
