@@ -102,7 +102,7 @@ export function PleinEcranBoite({
   enfantAClasser, auto, onAuto, redaction = null, onNonLus, onTotalEtiquette, corbeilleDisponible = false, peutEcrire = false,
   piecesDisponibles = false, ecrireA = null, onEcrireAConsomme, onFicheAnnuaire, onHistorique, onFicheBien, bienCourant = null,
   versionDonnees = 0, onListeRelue,
-  onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, onEntretiens, entretiensPastille = 0, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
+  onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, onEntretiens, entretiensPastille = 0, entretiensAlerte = false, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
   onRelever, releveEnCours = false, filtre = null, onFiltre, etoile = false, onEtoileFiltre,
   onClassementChange, onBrouillonsChange, onRetourHistoriqueBien,
 }: {
@@ -207,6 +207,8 @@ export function PleinEcranBoite({
   /** 🔴 Arno (01/12/2026, 11h34) — « Entretiens », l'entrée juste sous « 20 % à restituer » et avant « Syndics » ; sa pastille : Alerte + Dépassé (masquée à 0). */
   onEntretiens?: () => void;
   entretiensPastille?: number;
+  /** 🔴 (Arno, 01/12/2026, 17h29) au moins un entretien dépassé : l'entrée prend la trame rouge partagée de « 20 % à restituer » en alerte */
+  entretiensAlerte?: boolean;
   /** Le nombre de préavis EN ALERTE (pastille rouge ; aucune à 0). */
   preavisEnAlerte?: number;
   onAnnuaire?: () => void;
@@ -1089,7 +1091,7 @@ export function PleinEcranBoite({
                 les locataires en « Alerte » + « Entretien dépassé ». Une entrée AJOUTÉE : les autres gardent leur ordre et leur place. */}
             {onEntretiens && (
               <li>
-                <button type="button" className="cm-entree" data-raccourci="entretiens" onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
+                <button type="button" className={`cm-entree${entretiensAlerte ? ' trame-alerte' : ''}`} data-raccourci="entretiens" data-ent-bouton-alerte={entretiensAlerte ? '1' : '0'} onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
                   title={INFOBULLE_ENTRETIENS}>
                   <span className="cm-nom"><span className="cm-texte">{TITRE_ENTRETIENS}</span></span>
                   {entretiensPastille > 0 && <span className="cm-pastilles">

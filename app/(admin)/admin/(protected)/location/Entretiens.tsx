@@ -56,11 +56,20 @@ export const CATEGORIES_DEPLIEES_ENTRETIEN: readonly StatutEcheance[] = [];
 
 /** La pastille du bouton (Date à renseigner + Dépassé + Alerte), CALCULÉE PAR LE SERVEUR : lue une fois ; aucune pendant la lecture, ni en échec, ni à 0. */
 export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): number {
-  const [n, setN] = useState(0);
+  return useBoutonEntretiens(api).pastille;
+}
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 17h29) la pastille ET la coloration du bouton « Entretiens » : `alerte` dès qu'au moins un locataire ou propriétaire est en
+ * « Entretien dépassé » — la trame rouge partagée de « 20 % à restituer » en alerte (`.trame-alerte`). Calculé par le SERVEUR (mêmes compteurs) ; pendant la
+ * lecture ou en échec : l'aspect normal, sans pastille.
+ */
+export function useBoutonEntretiens(api: string = API_LECTURE_LOCATION): { pastille: number; alerte: boolean } {
+  const [n, setN] = useState({ pastille: 0, alerte: false });
   useEffect(() => {
     let vivant = true;
-    fetch(`${api}?pastilleEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown } }>)
-      .then((d) => { if (vivant && d.etat === 'ok' && typeof d.data?.pastille === 'number' && Number.isFinite(d.data.pastille)) setN(Math.max(0, d.data.pastille)); })
+    const nombre = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
+    fetch(`${api}?pastilleEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown; depasse?: unknown } }>)
+      .then((d) => { if (vivant && d.etat === 'ok' && d.data !== undefined) setN({ pastille: nombre(d.data.pastille), alerte: nombre(d.data.depasse) > 0 }); })
       .catch(() => { /* sans pastille */ });
     return () => { vivant = false; };
   }, [api]);
@@ -72,9 +81,10 @@ export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en ges
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
 export function BoutonEntretiens() {
-  const n = usePastilleEntretiens();
+  const { pastille: n, alerte } = useBoutonEntretiens();
   return (
-    <a className="svv-btn svv-btn-outline gst-btn bvp" href="/admin/location/entretiens" data-bouton-entretiens title={INFOBULLE_ENTRETIENS}
+    <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href="/admin/location/entretiens" data-bouton-entretiens
+      data-ent-bouton-alerte={alerte ? '1' : '0'} title={INFOBULLE_ENTRETIENS}
       aria-label={n > 0 ? `${TITRE_ENTRETIENS} — ${detailPastilleEntretiens(n)}` : TITRE_ENTRETIENS}>
       <span>{TITRE_ENTRETIENS}</span>
       <span className="bvp-plein" aria-hidden="true">⤢</span>

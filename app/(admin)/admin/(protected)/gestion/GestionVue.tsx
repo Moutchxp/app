@@ -38,7 +38,7 @@ import { EcranVingtPourcent } from '../location/VingtPourcent';
 import { mailVingtDuContexte } from '../location/MailVingtPourcent';
 import { API_PREAVIS_GESTION, usePreavisEnAlerte } from '../location/preavisSynchro';
 import { usePastillesVingt } from '../location/BoutonVingtPourcent';
-import { EcranEntretiens, usePastilleEntretiens } from '../location/Entretiens';
+import { EcranEntretiens, useBoutonEntretiens } from '../location/Entretiens';
 /* 🔴 LOT GESTION-TACHES-PAGE — la pastille du raccourci « Tâches » : les tâches d'aujourd'hui, ni faites ni annulées. */
 import { ecouterTaches, lireTaches } from './tachesClient';
 import { compterTachesDuJour, type Tache } from '../../../../lib/gestion/taches';
@@ -695,7 +695,7 @@ export function GestionVue({ intro, location = false }: {
   // 🔴 Arno (24/11/2026) — les deux pastilles de « 20 % à restituer » dans la colonne de gauche (copropriétés à compléter ; locataires en urgence)
   const pastillesVingt = usePastillesVingt(API_PREAVIS_GESTION);
   // 🔴 Arno (01/12/2026, 11h34) — la pastille de « Entretiens » (Alerte + Dépassé)
-  const pastilleEntretiens = usePastilleEntretiens(API_PREAVIS_GESTION);
+  const { pastille: pastilleEntretiens, alerte: alerteEntretiens } = useBoutonEntretiens(API_PREAVIS_GESTION);
   // 🔴 (Arno, 20/11/2026, lot 6) le nombre d'écritures dans la file « Adresses à vérifier » (relu à chaque écran ; l'écran de la file le tient à jour)
   const [adressesAVerifier, setAdressesAVerifier] = useState(0);
   useEffect(() => {
@@ -1724,6 +1724,7 @@ export function GestionVue({ intro, location = false }: {
           /* 🔴 Arno (01/12/2026, 11h34) — « Entretiens », juste sous « 20 % à restituer ». */
           onEntretiens={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'entretiens' }); }}
           entretiensPastille={pastilleEntretiens}
+          entretiensAlerte={alerteEntretiens}
           onAnnuaire={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'annuaire' }); }}
           etatDiscret={etatDiscret}
           /* UN SEUL GESTE : `releverMaintenant` relève PUIS rappelle `charger()` — c'est déjà ainsi qu'il est câblé. */

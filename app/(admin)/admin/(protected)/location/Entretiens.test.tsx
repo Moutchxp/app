@@ -18,7 +18,7 @@ const ligne = (lot: number, loc: number, nom: string, echeances: ReturnType<type
   colocataires, echeances, realisations: [] });
 let donnees: SuiviEntretiensLu;
 let posts: { url: string; corps: unknown }[];
-let pastilles: string[]; let pastilleServeur: number;
+let pastilles: string[]; let pastilleServeur: number; let depasseServeur: number;
 let container: HTMLDivElement; let root: Root;
 beforeEach(() => {
   donnees = { aujourdhui: '2026-12-01', disponible: true, realisationDisponible: true, lignes: [
@@ -28,11 +28,11 @@ beforeEach(() => {
     ligne(9, 4, '_TEST Petit', [ech(4, '2027-09-01', 'autre', 6)]),
     ligne(10, 5, '_TEST Roux', [ech(5, null)]),
   ] };
-  posts = []; pastilles = []; pastilleServeur = 0;
+  posts = []; pastilles = []; pastilleServeur = 0; depasseServeur = 0;
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     if (init?.method === 'POST') { posts.push({ url, corps: typeof init.body === 'string' ? JSON.parse(init.body) : init.body }); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { realisations: 1, nouvellesDates: [{ libelle: 'Chaudière', date: '2027-11-20' }] } }) } as unknown as Response; }
-    if (url.includes('pastilleEntretiens=')) { pastilles.push(url); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { pastille: pastilleServeur } }) } as unknown as Response; }
+    if (url.includes('pastilleEntretiens=')) { pastilles.push(url); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { pastille: pastilleServeur, depasse: depasseServeur } }) } as unknown as Response; }
     if (url.includes('piecesEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: [{ id: 40, nom: 'facture _TEST.pdf', recuLe: '20/11/2026', objet: 'Re: entretien' }] }) } as unknown as Response;
     return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as unknown as Response;
   }) as unknown as typeof fetch;
@@ -115,7 +115,7 @@ describe('🔴 les boutons : Gestion (colonne de gauche, sous « 20 % à restitu
   });
   it('les lectures par la route de la tuile (Gestion : la sienne, jamais celle de la Location) ; l’écriture par la Location', () => {
     const g = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');
-    expect(g).toContain('usePastilleEntretiens(API_PREAVIS_GESTION)');
+    expect(g).toContain('useBoutonEntretiens(API_PREAVIS_GESTION)');
     expect(g).toContain('<EcranEntretiens api={API_PREAVIS_GESTION}');
     expect(readFileSync('app/(admin)/api/admin/gestion/preavis/route.ts', 'utf8')).toContain("p.get('suiviEntretiens') !== null");
   });
@@ -199,7 +199,7 @@ describe('🔴🔴 Arno (01/12/2026, 13h00) — « Date à renseigner » en têt
     const l = readFileSync('app/(admin)/api/admin/location/route.ts', 'utf8');
     expect(g).toContain("if (p.get('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }");
     expect(l).toContain("if (p('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }");
-    expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('usePastilleEntretiens(API_PREAVIS_GESTION)');
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('useBoutonEntretiens(API_PREAVIS_GESTION)');
   });
 });
 
@@ -427,5 +427,33 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 2) « Envoyer un mail » : la
     expect(g.match(/\.trame-alerte\{|\.trame-alerte:hover\{/g)).toHaveLength(1);
     for (const f of ['location/MailEntretien.tsx', 'location/Entretiens.tsx', 'location/BoutonVingtPourcent.tsx', 'gestion/ColonneMode.tsx', 'gestion/PleinEcranBoite.tsx'])
       expect(readFileSync(`app/(admin)/admin/(protected)/${f}`, 'utf8'), f).not.toMatch(/trame-alerte[^'"` ]*\{/);
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 3) le bouton « Entretiens » : la trame rouge dès un « Entretien dépassé »', () => {
+  const rendreBouton = async (pastille: number, depasse: number) => {
+    const { BoutonEntretiens } = await import('./Entretiens');
+    act(() => { root.unmount(); }); root = createRoot(container);
+    pastilleServeur = pastille; depasseServeur = depasse;
+    await act(async () => { root.render(createElement(BoutonEntretiens)); }); await calmer();
+    return container.querySelector('[data-bouton-entretiens]') as HTMLElement;
+  };
+  it('au moins un dépassé : la classe partagée de « 20 % à restituer » en alerte ; la pastille inchangée', async () => {
+    const b = await rendreBouton(5, 2);
+    expect(b.className).toBe('svv-btn svv-btn-outline gst-btn bvp trame-alerte');
+    expect(b.querySelector('[data-pastille-entretiens]')?.textContent).toBe('5');
+  });
+  it('aucun dépassé (même avec des alertes) : l’aspect normal', async () => {
+    const b = await rendreBouton(3, 0);
+    expect(b.className).toBe('svv-btn svv-btn-outline gst-btn bvp');
+    expect(b.querySelector('[data-pastille-entretiens]')?.textContent).toBe('3');
+  });
+  it('la colonne de gauche de la Gestion (et la vue boîte mail en pleine page) : la même règle, la même classe, le même calcul serveur', () => {
+    const c = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
+    expect(c).toContain("className={`cm-entree${entretiensAlerte ? ' trame-alerte' : ''}`} data-raccourci=\"entretiens\"");
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('const { pastille: pastilleEntretiens, alerte: alerteEntretiens } = useBoutonEntretiens(API_PREAVIS_GESTION);');
+    const r = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8');
+    expect(r).toContain('pastille: compteurs.pastille, depasse: compteurs.depasse');
+    expect(r).toContain('return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };');
   });
 });

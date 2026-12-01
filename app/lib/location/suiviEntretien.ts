@@ -76,7 +76,9 @@ export interface LigneEntretien {
 export interface AppelEntretien { id: number; le: string; resultat: string; commentaire: string | null; par: string }
 export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[]; disponible: boolean; realisationDisponible: boolean;
   /** 🔴 (01/12/2026, 13h00) la pastille du bouton, calculée par le SERVEUR sur les mêmes lignes que les compteurs de l'écran */
-  pastille?: number }
+  pastille?: number;
+  /** 🔴 (Arno, 01/12/2026, 17h29) le nombre de lignes en « Entretien dépassé » (mêmes compteurs) : le bouton « Entretiens » prend la trame rouge dès 1 */
+  depasse?: number }
 
 const jour = (iso: string): number => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000;
 /** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. */

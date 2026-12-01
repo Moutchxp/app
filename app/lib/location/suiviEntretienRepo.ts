@@ -139,7 +139,8 @@ export async function lireSuiviEntretiens(o: {
   for (const l of lignes) { const c = contacts.get(l.cle); if (c !== undefined) l.contacts = c; }
   // 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles : décidée ICI, sur l'échéance réelle — jamais par l'écran
   for (const l of lignes) l.reserve = reserveDeLigne(l, aujourdhui);
-  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteursEntretiens(lignes, aujourdhui).pastille };
+  const compteurs = compteursEntretiens(lignes, aujourdhui);
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteurs.pastille, depasse: compteurs.depasse };
 }
 
 /**
@@ -156,9 +157,10 @@ export async function reserveDuBien(lotId: number): Promise<ReserveModeles | nul
  * 🔴 (Arno, 01/12/2026, 13h00) LA PASTILLE DU BOUTON « Entretiens » : Date à renseigner + Entretien dépassé + Alerte, en locataires — calculée ICI, sur la
  * lecture même de l'écran (`lireSuiviEntretiens`, sans la lecture Gmail des non-lus, inutile au compte). La Gestion et la Location la lisent par leur route. LECTURE SEULE.
  */
-export async function pastilleEntretiens(): Promise<{ pastille: number }> {
+export async function pastilleEntretiens(): Promise<{ pastille: number; depasse: number }> {
   const lu = await lireSuiviEntretiens({ nonLus: false });
-  return { pastille: lu.pastille ?? 0 };
+  // 🔴 (Arno, 01/12/2026, 17h29) la coloration du bouton : au moins une ligne en « Entretien dépassé », les mêmes compteurs que la pastille
+  return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };
 }
 
 /**

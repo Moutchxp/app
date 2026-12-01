@@ -174,7 +174,9 @@ describe('🔴 le périmètre (la requête) et la migration 527', () => {
 describe('🔴 (Arno, 01/12/2026, 13h00) la pastille du bouton, calculée par le serveur sur la même source que les compteurs de l’écran', () => {
   it('`lireSuiviEntretiens` la pose avec `compteursEntretiens` sur ses lignes ; `pastilleEntretiens` la relit de cette même lecture', () => {
     const src = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8').replace(/\s+/g, ' ');
-    expect(src).toContain('pastille: compteursEntretiens(lignes, aujourdhui).pastille');
-    expect(src).toContain('const lu = await lireSuiviEntretiens({ nonLus: false }); return { pastille: lu.pastille ?? 0 };');
+    expect(src).toContain('const compteurs = compteursEntretiens(lignes, aujourdhui);'); // 🔴 (17h29) + le nombre de dépassés, des mêmes compteurs
+    expect(src).toContain('pastille: compteurs.pastille, depasse: compteurs.depasse');
+    expect(src).toContain('const lu = await lireSuiviEntretiens({ nonLus: false });');
+    expect(src).toContain('return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };');
   });
 });
