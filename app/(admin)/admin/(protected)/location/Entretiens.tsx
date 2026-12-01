@@ -228,6 +228,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const noterBlocs = (cle: string, b: ReadonlySet<string>): void => setBlocsOuverts((m) => new Map(m).set(cle, b));
   const [facture, setFacture] = useState<{ l: LigneEntretien; piece: NonNullable<LigneEntretien['piecesRecues']>[number] | null } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 🔴 (Arno, 01/12/2026, 20h23) après l'enregistrement d'une date : la fenêtre « Date enregistrée » (elle porte le message, à la place du bandeau)
+  const [dateEnregistree, setDateEnregistree] = useState<DateEnregistree | null>(null);
   useEffect(() => {
     let vivant = true;
     fetch(`${api}?suiviEntretiens=1&v=${version}`, { cache: 'no-store' })
@@ -298,13 +300,19 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                       demandeMail={demandeMail?.cle === l.cle ? demandeMail : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
                       ouvert={lignesOuvertes.has(l.cle)} onOuvert={(o) => basculerLigne(l.cle, o)} blocsOuverts={blocsOuverts.get(l.cle)}
                       onBlocs={(b) => noterBlocs(l.cle, b)} retourIci={retourIci}
-                      onDateEnregistree={() => { setMessage(MESSAGE_DATE_ENREGISTREE); setVersion((v) => v + 1); annoncerEntretiensModifies(); }}
+                      onDateEnregistree={(x) => { setDateEnregistree(x); setVersion((v) => v + 1); annoncerEntretiensModifies(); }}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
             })}
           </>;
         })()}
+      {dateEnregistree !== null && <FenetreCarte titre="Date enregistrée" onFermer={() => setDateEnregistree(null)} texte={`${MESSAGE_DATE_ENREGISTREE}.`}
+        contenu={<dl className="ent-saisie-dl" data-ent-date-enregistree>
+          <div><dt>Entretien</dt><dd>{dateEnregistree.entretien}</dd></div>
+          <div><dt>Date retenue pour le rappel</dt><dd>{dateFr(dateEnregistree.date)}</dd></div>
+          <div><dt>Catégorie</dt><dd>{TITRES_CATEGORIES_ENTRETIEN[dateEnregistree.categorie]}</dd></div></dl>}
+        boutons={[{ mot: 'Fermer', principal: true, onClic: () => setDateEnregistree(null) }]} />}
       {choixDrive !== null && <FenetreCarte titre="Drive — quel entretien ?" onFermer={() => setChoixDrive(null)}
         texte="Le dossier de l’entretien dans le Drive du bail, année en cours :"
         boutons={[...choixDrive.echeances.map((e) => ({ mot: libelleEntretien(e), onClic: () => { const l = choixDrive; setChoixDrive(null); void ouvrirDrive(l, e.entretienId); } })),
@@ -338,7 +346,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
   ouvert, onOuvert, blocsOuverts, onBlocs, retourIci, onDateEnregistree }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
   /** 🔴 (16h59) dépliée ou non : l'état est celui de l'écran (il s'écrit dans l'adresse) */ ouvert: boolean; onOuvert: (o: boolean) => void;
   blocsOuverts?: ReadonlySet<string>; onBlocs: (b: ReadonlySet<string>) => void; retourIci: () => string;
-  /** 🔴 (17h29) une date anniversaire manquante vient d'être enregistrée */ onDateEnregistree: () => void;
+  /** 🔴 (17h29) une date anniversaire manquante vient d'être enregistrée */ onDateEnregistree: (d: DateEnregistree) => void;
   modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number; proprietaireId?: number } | null;
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
@@ -502,7 +510,8 @@ function Tiret() { return <span className="ent-tiret" aria-hidden="true">— </s
  * justifiés à droite (à 390 px : sous le nom, toute la largeur). La fenêtre récapitule (bien, entretien, date, périodicité, catégorie d'arrivée) ;
  * « Confirmer » reste inactif tant que la case n'est pas cochée ; « Annuler » ferme sans rien écrire. Aucun mail.
  */
-function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: () => void }) {
+export interface DateEnregistree { entretien: string; date: string; categorie: StatutEcheance }
+function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: (d: DateEnregistree) => void }) {
   const [periodicite, setPeriodicite] = useState(PERIODICITE_DEFAUT);
   /**
    * 🔴🔴 (Arno, 01/12/2026, 19h09, remplace les deux boutons de 18h04) « par défaut la date du dernier entretien devient la nouvelle date anniversaire du
@@ -525,7 +534,10 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
   const [motif, setMotif] = useState<string | null>(null);
   const repere = `${l.cle}-${e.entretienId}`;
   const apres = categorieLigne({ ...l, echeances: l.echeances.map((x) => (x.entretienId === e.entretienId ? { ...x, dateAnniversaire: anniversaire, periodiciteMois: periodicite } : x)) }, aujourdhui);
-  const fermer = (): void => { setFenetre(false); setCoche(false); setMotif(null); };
+  // 🔴 (20h23) la date anniversaire = le dernier entretien (les deux cases) : la case de confirmation cochée d'office ; deux dates différentes : « Oui » / « Non »
+  const [reponse, setReponse] = useState<'oui' | null>(null);
+  const ouvrirFenetre = (): void => { setCoche(sorteDate === 'dernier'); setReponse(null); setMotif(null); setFenetre(true); };
+  const fermer = (): void => { setFenetre(false); setCoche(false); setReponse(null); setMotif(null); };
   const confirmer = async (): Promise<void> => {
     setEnvoi(true); setMotif(null);
     try {
@@ -533,7 +545,7 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
         body: JSON.stringify({ action: 'date-anniversaire', lotId: l.lotId, entretienId: e.entretienId, periodicite, sorteDate,
           ...(avecDernier ? { dateDernierEntretien: dateDernier } : {}), ...(sorteDate !== 'dernier' ? { dateAnniversaire: dateAnniv } : {}) }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
-      if (r.ok && d.etat === 'ok') { fermer(); onEnregistre(); return; }
+      if (r.ok && d.etat === 'ok') { fermer(); onEnregistre({ entretien: libelleEntretien(e), date: anniversaire, categorie: apres }); return; }
       setMotif(d.motif ?? 'Enregistrement impossible : rien n’est enregistré.');
     } catch { setMotif('Le serveur n’a pas répondu : rien n’est enregistré.'); } finally { setEnvoi(false); }
   };
@@ -548,7 +560,7 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
       {sorteDate !== 'dernier' && <label className="loc-champ"><span>Date anniversaire</span>
         <input type="date" value={dateAnniv} onChange={(x) => setDateAnniv(x.target.value)} {...(avecDernier ? {} : { 'data-ent-saisie-date-champ': repere })} data-ent-saisie-champ="anniversaire" /></label>}
       <ChampPeriodicite valeur={periodicite} onChange={setPeriodicite} repere={repere} />
-      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!pret} onClick={() => setFenetre(true)} data-ent-saisie-date-valider={repere}>Valider</button>
+      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!pret} onClick={ouvrirFenetre} data-ent-saisie-date-valider={repere}>Valider</button>
       {futur && <p className="cp-refus" role="alert" data-ent-saisie-futur>La date du dernier entretien ne peut pas être dans le futur.</p>}
       {fenetre && <FenetreCarte titre="Enregistrer la date anniversaire ?" onFermer={fermer}
         texte="Cette date et cette périodicité seront enregistrées dans les caractéristiques du bien (la même donnée que sa fiche). Aucun mail n’est envoyé."
@@ -557,21 +569,33 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
             <dl className="ent-saisie-dl">
               <div><dt>Bien</dt><dd>{l.logement ?? `Bien ${l.lotId}`}</dd></div>
               <div><dt>Entretien</dt><dd>{libelleEntretien(e)}</dd></div>
+              {/* 🔴 (Arno, 01/12/2026, 20h23) les dates sur DEUX lignes, l'une sous l'autre */}
               {sorteDate === 'dernier'
-                ? <div><dt>Dates</dt><dd data-ent-saisie-deux-dates>{dateDernier === '' ? '—' : `Dernier entretien le ${dateFr(dateDernier)} → prochain rappel avant le ${dateFr(anniversaire)}`}</dd></div>
+                ? <div><dt>Dates</dt><dd className="ent-saisie-dates" data-ent-saisie-deux-dates>
+                  <span data-ent-saisie-dernier>Dernier entretien le {dateFr(dateDernier)}</span><span data-ent-saisie-rappel>Prochain rappel avant le {dateFr(anniversaire)}</span></dd></div>
                 : sorteDate === 'dernier_et_anniversaire'
-                  ? <><div><dt>Dernier entretien</dt><dd data-ent-saisie-dernier>{dateDernier === '' ? '—' : dateFr(dateDernier)}</dd></div>
-                    <div><dt>Date anniversaire</dt><dd data-ent-saisie-anniversaire>{dateAnniv === '' ? '—' : `${dateFr(dateAnniv)} (sert aux rappels)`}</dd></div></>
-                  : <div><dt>Date anniversaire</dt><dd>{dateAnniv === '' ? '—' : dateFr(dateAnniv)}</dd></div>}
+                  ? <div><dt>Dates</dt><dd className="ent-saisie-dates" data-ent-saisie-deux-dates>
+                    <span data-ent-saisie-dernier>Dernier entretien le {dateFr(dateDernier)}</span><span data-ent-saisie-anniversaire>Date anniversaire le {dateFr(dateAnniv)}</span></dd></div>
+                  : <div><dt>Date anniversaire</dt><dd>{dateAnniv === '' ? '—' : `Date anniversaire le ${dateFr(dateAnniv)}`}</dd></div>}
               <div><dt>Périodicité</dt><dd>{libellePeriodicite(periodicite)}</dd></div>
               <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{TITRES_CATEGORIES_ENTRETIEN[apres]}</dd></div>
             </dl></section>
           <section className="ent-saisie-bloc"><h3 className="ent-saisie-bloc-titre"><PastilleBloc n={2} />Confirmation</h3>
-            <label className="ent-saisie-coche"><input type="checkbox" checked={coche} onChange={(x) => setCoche(x.target.checked)} data-ent-saisie-coche={repere} />
-              Je confirme l’enregistrement de cette date dans les caractéristiques du bien</label></section>
+            {/* 🔴🔴 (Arno, 01/12/2026, 20h23) deux dates DIFFÉRENTES : plus de case, la question et « Oui » / « Non » (aucun choisi) ; « Non » ferme sans rien écrire */}
+            {sorteDate === 'dernier_et_anniversaire'
+              ? <div className="ent-saisie-question" data-ent-saisie-question={repere}>
+                <p>Les deux dates sont différentes : la date du dernier entretien ({dateFr(dateDernier)}) est conservée comme information, et c’est la date anniversaire ({dateFr(dateAnniv)}) qui servira de rappel pour le prochain entretien. Confirmez-vous ?</p>
+                <div className="ent-saisie-ouinon" role="radiogroup" aria-label="Confirmez-vous ?">
+                  <button type="button" role="radio" aria-checked={reponse === 'oui'} className={`svv-btn svv-btn-outline gst-btn${reponse === 'oui' ? ' ent-saisie-ouinon--choisi' : ''}`}
+                    onClick={() => setReponse('oui')} data-ent-saisie-oui={repere}>Oui</button>
+                  <button type="button" role="radio" aria-checked={false} className="svv-btn svv-btn-outline gst-btn" onClick={fermer} data-ent-saisie-non={repere}>Non</button>
+                </div></div>
+              : <label className="ent-saisie-coche"><input type="checkbox" checked={coche} onChange={(x) => setCoche(x.target.checked)} data-ent-saisie-coche={repere} />
+                Je confirme l’enregistrement de cette date dans les caractéristiques du bien</label>}</section>
           {motif !== null && <p className="cp-refus" role="alert" data-ent-saisie-refus>{motif}</p>}
         </div>}
-        boutons={[{ mot: 'Annuler', onClic: fermer }, { mot: envoi ? 'Enregistrement…' : 'Confirmer', principal: true, inactif: !coche || envoi, onClic: () => { void confirmer(); } }]} />}
+        boutons={[{ mot: 'Annuler', onClic: fermer }, { mot: envoi ? 'Enregistrement…' : 'Confirmer', principal: true,
+          inactif: (sorteDate === 'dernier_et_anniversaire' ? reponse !== 'oui' : !coche) || envoi, onClic: () => { void confirmer(); } }]} />}
     </div>
   );
 }
@@ -829,6 +853,11 @@ export const CSS_ENTRETIENS = `
 .ent-saisie-dl > div{display:flex;flex-wrap:wrap;gap:2px 10px}
 .ent-saisie-dl dt{font-weight:700;color:var(--color-svv-muted);min-width:10rem}
 .ent-saisie-dl dd{margin:0;color:var(--color-svv-ink)}
+.ent-saisie-dates{display:flex;flex-direction:column;gap:2px}
+.ent-saisie-question p{margin:0 0 10px;color:var(--color-svv-ink)}
+.ent-saisie-ouinon{display:flex;gap:10px;flex-wrap:wrap}
+.ent-saisie-ouinon .gst-btn{width:auto;min-width:88px;min-height:44px;margin:0}
+.ent-saisie-ouinon .ent-saisie-ouinon--choisi{background:var(--color-svv-green-soft);border-color:var(--color-svv-green);color:var(--color-svv-green-ink)}
 .ent-saisie-coche{display:flex;align-items:flex-start;gap:10px;min-height:44px;cursor:pointer;color:var(--color-svv-ink)}
 .ent-saisie-coche input{width:22px;height:22px;flex:0 0 auto;margin:1px 0 0;accent-color:var(--color-svv-red)}
 .ent-facture textarea[data-ent-appel-commentaire]{display:block;width:100%;box-sizing:border-box;min-height:5.2em;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:9px;font:inherit;line-height:1.5;color:var(--color-svv-ink);background:var(--color-svv-surface);resize:vertical}
