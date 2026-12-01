@@ -62,6 +62,8 @@ export interface LigneEntretien {
    * nom, ses e-mails et téléphones ; `colocataires` : les autres propriétaires en indivision). Absent : un locataire en place.
    */
   pour?: 'proprietaire';
+  /** 🔴 (Arno, 01/12/2026, 16h59) bien vacant : la date de sortie du dernier locataire (AAAA-MM-JJ), ou `null` s'il n'y en a pas. */
+  derniereSortie?: string | null;
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
 }

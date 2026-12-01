@@ -302,7 +302,11 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
               <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
                 {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd></div>
           ))}
-          <div><dt>{l.pour === 'proprietaire' ? 'Propriétaire (bien vacant)' : 'Locataire'}</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
+          {/* 🔴🔴 (Arno, 01/12/2026, 16h59) « toutes les informations contenues dans cette ligne d'information sont en doublon, il ne faut garder que la date
+              d'entrée dans les lieux » : le nom, l'e-mail et le téléphone sont dans la colonne LOCATAIRE dessous (l'absence d'e-mail : en rouge, en tête de ligne) */}
+          {l.pour === 'proprietaire'
+            ? <div data-ent-date-occupation="sortie"><dt>Date de sortie du dernier locataire</dt><dd>{l.derniereSortie != null ? dateFr(l.derniereSortie) : 'Bien vacant'}</dd></div>
+            : <div data-ent-date-occupation="entree"><dt>Date d’entrée du locataire dans le bien</dt><dd>{l.locataire.entree !== null ? dateFr(l.locataire.entree) : 'non renseignée'}</dd></div>}
         </dl>
         {/* 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 % » : les colonnes LOCATAIRE / PROPRIÉTAIRE(S) (le composant du 20 %), « Envoyer un mail »
             à la même place ; la fenêtre d'écriture dessous */}

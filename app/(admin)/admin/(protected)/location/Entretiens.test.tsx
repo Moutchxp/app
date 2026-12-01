@@ -337,3 +337,26 @@ describe('🔴🔴 (Arno, 01/12/2026, option 1) le Drive du bail : « Drive » s
     expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId })");
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 1) le bloc gris : seule la date d’entrée (ou de sortie du dernier locataire), sans doublon', () => {
+  const bloc = (cle: string) => container.querySelector(`[data-ent-ligne="${cle}"] [data-ent-detail]`) as HTMLElement;
+  const deplier = async (cle: string) => { await act(async () => { (container.querySelector(`[data-ent-ligne="${cle}"] [data-vgp-deplier]`) as HTMLButtonElement).click(); }); };
+  it('loué : « Date d’entrée du locataire dans le bien », la date seule dessous ; ni nom ni e-mail répétés ; la partie Entretien inchangée', async () => {
+    await monter(); await deplier('7-1');
+    const d = bloc('7-1').querySelector('[data-ent-date-occupation="entree"]') as HTMLElement;
+    expect(d.querySelector('dt')?.textContent).toBe('Date d’entrée du locataire dans le bien');
+    expect(d.querySelector('dd')?.textContent).toBe('01/09/2025');
+    expect(bloc('7-1').textContent).not.toContain('_TEST Durand');
+    expect(bloc('7-1').textContent).not.toContain('@exemple.test');
+    expect(bloc('7-1').textContent).toContain('date anniversaire le 15/11/2026 · périodicité 12 mois (1 an)');
+  });
+  it('vacant : « Date de sortie du dernier locataire » et la date ; sans date : « Bien vacant »', async () => {
+    const proprio = (cle: string, sortie: string | null) => ({ ...ligne(11, 40, '_TEST Proprio', [ech(9, '2026-11-20')]), cle, pour: 'proprietaire' as const, derniereSortie: sortie });
+    donnees.lignes.push(proprio('11-p40', '2026-11-15') as never, { ...proprio('12-p41', null), lotId: 12 } as never);
+    await monter(); await deplier('11-p40'); await deplier('12-p41');
+    const s = bloc('11-p40').querySelector('[data-ent-date-occupation="sortie"]') as HTMLElement;
+    expect([s.querySelector('dt')?.textContent, s.querySelector('dd')?.textContent]).toEqual(['Date de sortie du dernier locataire', '15/11/2026']);
+    expect(bloc('12-p41').querySelector('[data-ent-date-occupation="sortie"] dd')?.textContent).toBe('Bien vacant');
+    expect(bloc('11-p40').textContent).not.toContain('_TEST Proprio');
+  });
+});

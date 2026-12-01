@@ -62,10 +62,12 @@ export async function lireSuiviEntretiens(o: {
   // 🔴🔴 (Arno, 01/12/2026, 16h20) « cette date servira à relancer les prochains locataires ou le propriétaire si le bien est vacant » : un bien EN GESTION,
   //    « Entretien à prévoir » = Oui, SANS locataire en place n'est plus ignoré — une ligne par PROPRIÉTAIRE (titulaire et indivision en cours)
   const indivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'proprietaire_id');
-  const { rows: vac } = await query<{ lot: string; cle: string | null; logement: string | null; pid: string; nom: string }>(
+  const { rows: vac } = await query<{ lot: string; cle: string | null; logement: string | null; pid: string; nom: string; sortie: string | null }>(
     `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle,
             nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '') AS logement,
-            p.id::text AS pid, coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), p.nom)), ''), nullif(btrim(p.nom_complet), ''), '—') AS nom
+            p.id::text AS pid, coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), p.nom)), ''), nullif(btrim(p.nom_complet), ''), '—') AS nom,
+            -- 🔴 (Arno, 01/12/2026, 16h59) « Date de sortie du dernier locataire »
+            (SELECT max(o.sortie)::text FROM gestion_annuaire_occupation o WHERE o.lot_id = lo.id AND o.absent_le IS NULL) AS sortie
        FROM gestion_annuaire_lot lo
        JOIN (SELECT id AS lot, proprietaire_id AS pid, 0 AS rang FROM gestion_annuaire_lot WHERE proprietaire_id IS NOT NULL
              ${indivision ? 'UNION SELECT lot_id, proprietaire_id, 1 FROM gestion_annuaire_lot_proprietaire WHERE jusqu_a IS NULL' : ''}) x ON x.lot = lo.id
@@ -103,7 +105,7 @@ export async function lireSuiviEntretiens(o: {
     for (const r of vac) {
       const lotId = Number(r.lot);
       lignes.push({
-        cle: `${lotId}-p${r.pid}`, lotId, lotCle: r.cle, logement: r.logement, pour: 'proprietaire',
+        cle: `${lotId}-p${r.pid}`, lotId, lotCle: r.cle, logement: r.logement, pour: 'proprietaire', derniereSortie: r.sortie,
         locataire: { locataireId: Number(r.pid), occupationId: 0, nom: r.nom, entree: null,
           emails: [...new Set(pc.filter((c) => c.pid === r.pid && c.sorte === 'email').map((c) => c.adresse))],
           telephones: [...new Set(pc.filter((c) => c.pid === r.pid && c.sorte === 'telephone').map((c) => formaterTelephone(c.valeur, c.brute)).filter((x) => x !== ''))] },
