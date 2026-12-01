@@ -10,7 +10,7 @@ import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIE
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
-import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
+import { CONFIG_ENTRETIENS, quinzeOctobreProchain, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiereOccurrenceAPartirDe, statutEcheanceSuivi } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 
@@ -412,7 +412,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {/* 🔴🔴 (Arno, 01/12/2026, 16h59) bien vacant sans propriétaire en fiche : « Propriétaire à renseigner », en rouge */}
         {l.sansDestinataire === true
           ? <p className="vgp-nom vgp-une-ligne" data-ent-locataire><span className="ent-vacant" data-ent-vacant>Bien vacant — </span><span className="ent-a-renseigner" data-ent-proprietaire-a-renseigner>{l.locataire.nom}</span></p>
-          : <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>}{l.locataire.nom}
+          : <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && (cfg.cle !== 'entretiens' && cfg.destinataire === 'proprietaire'
+            ? <span className="ent-vacant" data-ent-proprietaire-ligne>Propriétaire : </span>
+            : <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>)}{l.locataire.nom}
           {l.colocataires.length > 0 && <span className="loc-muet"> · {l.pour === 'proprietaire' ? 'indivision avec' : 'colocation avec'} {l.colocataires.join(', ')}</span>}</p>}
         <p className="vgp-ligne-limite ent-echeances" data-ent-echeances>
           {l.echeances.length === 0 ? <span className="vgp-rebours ent-rebours--orange">{cfg.textes.aucuneEcheance}</span>
@@ -421,6 +423,8 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
                 <strong>{libelleDe(cfg, e)}</strong> <span className={CLASSE_REBOURS[s]}>{mentionEcheance(e, aujourdhui)}</span></span>); })}
         </p>
         {l.locataire.emails.length === 0 && l.sansDestinataire !== true && <p className="ent-sans-email" data-ent-sans-email>adresse e-mail manquante</p>}
+        {/* 🔴🔴 (Arno, 01/12/2026, 22h52) « si la réponse est « Non », la ligne affiche « PNO déclarée absente » » */}
+        {l.mentionSuivi !== undefined && <p className="ent-sans-email" data-ent-mention-suivi>{l.mentionSuivi}</p>}
         {(l.echanges != null || pj !== null) && <p className="ent-ligne-mails">
           <PhraseEchanges e={l.echanges} />
           {pj !== null && <button type="button" className="ent-pj-recue" disabled={!peutFacturer} data-ent-pj-recue={pj.pieceId}
@@ -449,11 +453,12 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
                 {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd>
               {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
               {e.dateAnniversaire === null && (cfg.saisieDate === 'entree' ? <SaisieDateEntree l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
+                : cfg.saisieDate === 'anniversaire' ? <SaisieDateAnniversaireSuivi l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
                 : <SaisieDateManquante l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />)}</div>
           ))}
           {/* 🔴🔴 (Arno, 01/12/2026, 16h59) « toutes les informations contenues dans cette ligne d'information sont en doublon, il ne faut garder que la date
               d'entrée dans les lieux » : le nom, l'e-mail et le téléphone sont dans la colonne LOCATAIRE dessous (l'absence d'e-mail : en rouge, en tête de ligne) */}
-          {l.pour === 'proprietaire'
+          {cfg.cle !== 'entretiens' && cfg.destinataire === 'proprietaire' ? null : l.pour === 'proprietaire'
             ? (l.derniereSortie != null
               ? <div data-ent-date-occupation="sortie"><dt><Tiret />Date de sortie du dernier locataire</dt><dd>{dateFr(l.derniereSortie)}</dd></div>
               : <div data-ent-date-occupation="vacant"><dt><Tiret />Bien vacant</dt></div>)
@@ -691,6 +696,59 @@ function SaisieDateEntree({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretie
   );
 }
 
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 22h52) ASSURANCE PNO, TAXE FONCIÈRE — « DATE À RENSEIGNER » : la date anniversaire et la périodicité (12 mois par défaut) saisies sur
+ * la ligne, écrites dans la donnée du formulaire du bien, seulement si elle est vide ; la même double validation. La taxe foncière : le 15/10 PROPOSÉ à la
+ * saisie (jamais écrit sans « Confirmer »). La PNO : « Assurance PNO » passe à « Oui » (une date n'existe qu'avec « Oui ») — la fenêtre le dit.
+ */
+function SaisieDateAnniversaireSuivi({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: (d: DateEnregistree) => void }) {
+  const cfg = useContext(SuiviCtx);
+  const [date, setDate] = useState('');
+  const [periodicite, setPeriodicite] = useState(PERIODICITE_DEFAUT);
+  const [fenetre, setFenetre] = useState(false);
+  const [coche, setCoche] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
+  const repere = `${l.cle}-${e.entretienId}`;
+  const echeance = date === '' ? '' : premiereOccurrenceAPartirDe(date, periodicite, aujourdhui);
+  const apres = categorieDe(cfg, { echeances: [{ ...e, dateAnniversaire: echeance === '' ? null : echeance, periodiciteMois: periodicite }] }, aujourdhui);
+  const fermer = (): void => { setFenetre(false); setCoche(false); setMotif(null); };
+  const confirmer = async (): Promise<void> => {
+    if (envoi || !coche) return;
+    setEnvoi(true); setMotif(null);
+    try {
+      const r = await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: corpsDe(cfg, { action: 'date-anniversaire', lotId: l.lotId, dateAnniversaire: date, periodicite }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { dateAnniversaire: string } };
+      if (r.ok && d.etat === 'ok') { fermer(); onEnregistre({ entretien: libelleDe(cfg, e), date: d.data?.dateAnniversaire ?? echeance, categorie: apres }); return; }
+      setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
+    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
+  };
+  return (
+    <div className="ent-saisie-date" data-ent-saisie-date={repere} data-ent-saisie-anniversaire-suivi>
+      <label className="loc-champ"><span>Date anniversaire</span>
+        <input type="date" value={date} onFocus={() => { if (date === '' && cfg.cle === 'taxe_fonciere') setDate(quinzeOctobreProchain()); }}
+          onChange={(x) => setDate(x.target.value)} data-ent-saisie-champ="anniversaire" /></label>
+      <ChampPeriodicite valeur={periodicite} onChange={setPeriodicite} repere={`saisie-${repere}`} />
+      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={date === ''} onClick={() => setFenetre(true)} data-ent-saisie-date-valider>Valider</button>
+      {fenetre && <FenetreCarte titre="Enregistrer la date anniversaire ?" onFermer={fermer}
+        contenu={<div className="ent-saisie-recap" data-ent-saisie-question>
+          <dl className="ent-saisie-dl">
+            <div><dt>Bien</dt><dd>{l.logement ?? `Bien ${l.lotId}`}</dd></div>
+            <div><dt>{cfg.textes.intituleEcheance}</dt><dd>date anniversaire le {dateFr(date)} · {libellePeriodicite(periodicite)}</dd></div>
+            <div><dt>Prochaine échéance</dt><dd data-ent-saisie-rappel>{echeance !== '' ? `avant le ${dateFr(echeance)}` : '—'}</dd></div>
+            <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{cfg.titresCategories[apres]}</dd></div>
+          </dl>
+          {cfg.cle === 'assurance_pno' && l.mentionSuivi !== undefined && <p data-ent-saisie-pno-oui>« Assurance PNO » passera de « Non » à « Oui » dans le formulaire du bien.</p>}
+          <label className="ent-saisie-coche"><input type="checkbox" checked={coche} onChange={(x) => setCoche(x.target.checked)} data-ent-saisie-coche={repere} />
+            Je confirme l’enregistrement de cette date anniversaire dans les caractéristiques du bien</label>
+          {motif !== null && <p className="cp-refus" role="alert" data-ent-saisie-refus>{motif}</p>}
+        </div>}
+        boutons={[{ mot: 'Annuler', onClic: fermer }, { mot: envoi ? 'Enregistrement…' : 'Confirmer', principal: true, inactif: !coche || envoi, onClic: () => { void confirmer(); } }]} />}
+    </div>
+  );
+}
+
 type PieceDeConversationVue = { pieceId: number; nom: string; typeMime: string | null; recuLe: string | null; de: string; objet: string | null };
 /** 🔴 (20h23) l'aperçu MODIFIABLE d'un mail à prévenir (objet et texte ; la signature s'ajoute à l'envoi). */
 function ApercuTexte({ titre, valeur, onChange, repere }: { titre: string; valeur: { objet: string; texte: string }; onChange: (v: { objet: string; texte: string }) => void; repere: string }) {
@@ -787,7 +845,10 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const proposeLoc = (): { objet: string; texte: string } => { const t = sa !== null ? texteRemerciementSuivi(sa, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: echeanceCouverte, prochaine })
     : texteRemerciementLocataire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine });
     return { objet: t.objet, texte: `${formulePour([...remercier], {})}\n\n${t.texte}` }; };
-  const proposePro = (): { objet: string; texte: string } => { const t = (sa !== null ? texteInformationSuivi(sa, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: echeanceCouverte, prochaine }) : null)
+  // 🔴 (22h52) un suivi au PROPRIÉTAIRE (PNO, taxe foncière) : « Remercier le propriétaire », son texte de remerciement
+  const auProprietaire = sa !== null && cfg.destinataire === 'proprietaire';
+  const proposePro = (): { objet: string; texte: string } => { const t = (sa !== null ? (auProprietaire ? texteRemerciementSuivi(sa, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: echeanceCouverte, prochaine })
+    : texteInformationSuivi(sa, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: echeanceCouverte, prochaine })) : null)
     ?? texteInformationProprietaire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine, vacant });
     return { objet: t.objet, texte: `${formulePour([...informer], {})}\n\n${t.texte}` }; };
   const basculer = (setX: (f: (s: ReadonlySet<string>) => ReadonlySet<string>) => void, a: string, o: boolean): void =>
@@ -885,14 +946,14 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           </div>}
           {/* 🔴🔴 (Arno, 01/12/2026, 21h28) « Il faut aussi pouvoir prévenir les propriétaires si besoin » : le bloc TOUJOURS affiché ; grisé, et dit pourquoi, sans propriétaire joignable */}
           {!(l.proprietaires ?? []).some((p) => p.emails.length > 0) ? <div className="ent-prevenir-bloc ent-prevenir-bloc--grise" data-ent-prevenir-proprietaire data-ent-prevenir-grise aria-disabled="true">
-            <p className="ent-prevenir-titre">Informer le propriétaire</p>
+            <p className="ent-prevenir-titre">{auProprietaire ? 'Remercier le propriétaire' : 'Informer le propriétaire'}</p>
             {(l.proprietaires ?? []).length === 0 ? <p className="loc-muet" data-ent-prevenir-sans-proprietaire>{AUCUN_PROPRIETAIRE_EN_FICHE}</p>
               : (l.proprietaires ?? []).map((p) => <label key={p.id} className="loc-coche"><input type="checkbox" disabled data-ent-informer-sans-adresse={p.id} />{p.nom} — aucune adresse e-mail en fiche</label>)}
           </div> : <div className="ent-prevenir-bloc" data-ent-prevenir-proprietaire>
-            <p className="ent-prevenir-titre">Informer le propriétaire</p>
+            <p className="ent-prevenir-titre">{auProprietaire ? 'Remercier le propriétaire' : 'Informer le propriétaire'}</p>
             {(l.proprietaires ?? []).flatMap((p) => p.emails.map((a) => <label key={`${p.id}-${a}`} className="loc-coche"><input type="checkbox" checked={informer.has(a)} onChange={(ev) => basculer(setInformer, a, ev.target.checked)} data-ent-informer={a} />{p.nom} — {a}</label>))}
             <label className="loc-coche"><input type="checkbox" checked={joindre} onChange={(ev) => setJoindre(ev.target.checked)} data-ent-joindre />Joindre le justificatif</label>
-            {informer.size > 0 && <ApercuTexte titre="Aperçu de l’information" valeur={textePro ?? proposePro()} onChange={setTextePro} repere="proprietaire" />}
+            {informer.size > 0 && <ApercuTexte titre={auProprietaire ? 'Aperçu du remerciement' : 'Aperçu de l’information'} valeur={textePro ?? proposePro()} onChange={setTextePro} repere="proprietaire" />}
           </div>}
           <p className="loc-muet ent-prevenir-note">Un mail par adresse cochée, envoyé seulement après « Enregistrer ». Rien n’est coché d’office.</p>
         </fieldset>

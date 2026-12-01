@@ -77,6 +77,8 @@ export interface LigneEntretien {
   proprietaires?: { id: number; nom: string; emails: string[] }[];
   /** 🔴 (Arno, 01/12/2026, 19h09) les derniers entretiens DÉCLARÉS (sans justificatif, 536) : « déclaré le … (sans justificatif) » ; jamais « À jour » */
   declarations?: { sorte: SorteEntretien; nom: string | null; dateDernierEntretien: string; sertDeDateAnniversaire: boolean }[];
+  /** 🔴🔴 (Arno, 01/12/2026, 22h52) une mention de la ligne d'un suivi annuel (« PNO déclarée absente ») ; absente : rien */
+  mentionSuivi?: string;
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
 }

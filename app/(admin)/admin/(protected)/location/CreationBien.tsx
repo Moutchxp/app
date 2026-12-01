@@ -31,12 +31,8 @@ import { LIBELLE_AG } from '../../../../lib/location/immeubleAg';
 import { ChampFleches, CSS_CHAMP_FLECHES } from './ChampFleches';
 import { BlocEntretien, ChampPeriodicite, CSS_ENTRETIEN, ENTRETIEN_VIDE, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
 
-/** 🔴 (Arno, 01/12/2026, 21h28) « Taxe foncière — date anniversaire, 15/10 PROPOSÉ par défaut à la saisie » : le prochain 15 octobre (aujourd'hui compris, Paris). */
-export function quinzeOctobreProchain(maintenant: Date = new Date()): string {
-  const j = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(maintenant);
-  const annee = Number(j.slice(0, 4));
-  return j <= `${annee}-10-15` ? `${annee}-10-15` : `${annee + 1}-10-15`;
-}
+import { quinzeOctobreProchain } from '../../../../lib/suivis/configSuivis';
+export { quinzeOctobreProchain };
 import { CSS_ZONE_AUTO, ZoneAuto } from './ZoneAuto';
 import { aujourdhuiParis } from '../../../../lib/location/reglagesDpe';
 import { BlocDpe, CSS_DPE_PNO } from './BlocDpe';

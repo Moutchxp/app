@@ -4,7 +4,7 @@ import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 import { envoyerPrevenir, justificatifPiece, ligneDeLaCle, lirePrevenir, refusPrevenir } from '../../../../../lib/location/prevenirJustificatifRepo';
 import {
-  deposerJustificatifSuiviDrive, dossierDriveSuivi, enregistrerJustificatifSuivi, justificatifStockeSuivi, noterAppelSuivi, noterMailSuivi, poserDateEntreeSuivi,
+  deposerJustificatifSuiviDrive, dossierDriveSuivi, enregistrerJustificatifSuivi, justificatifStockeSuivi, noterAppelSuivi, noterMailSuivi, poserDateAnniversaireSuivi, poserDateEntreeSuivi,
 } from '../../../../../lib/suivis/suiviAnnuelRepo';
 import { poserInterrupteurSuivi } from '../../../../../lib/suivis/passagesSuivisRepo';
 import { estSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
@@ -76,6 +76,14 @@ export async function POST(request: Request): Promise<Response> {
       const lot = id(corps.lotId); const occ = id(corps.entretienId);
       if (lot === null || occ === null) return json({ etat: 'refus', motif: 'Locataire non désigné.' }, 400);
       const r = await poserDateEntreeSuivi(lot, occ, corps.dateEntree, auteur);
+      return r.ok ? json({ etat: 'ok', data: r }) : json({ etat: 'refus', motif: r.motif }, 409);
+    }
+    // 🔴🔴 (Arno, 22h52) PNO, taxe foncière : la date anniversaire et la périodicité manquantes, dans la donnée du formulaire du bien (seulement si vide)
+    if (corps?.action === 'date-anniversaire') {
+      if (c === 'assurance_locataire') return json({ etat: 'refus', motif: 'L’assurance locataire se date par la date d’entrée.' }, 400);
+      const lot = id(corps.lotId);
+      if (lot === null) return json({ etat: 'refus', motif: 'Bien non désigné.' }, 400);
+      const r = await poserDateAnniversaireSuivi(c, lot, { date: corps.dateAnniversaire, periodicite: corps.periodicite }, auteur);
       return r.ok ? json({ etat: 'ok', data: r }) : json({ etat: 'refus', motif: r.motif }, 409);
     }
     if (corps?.action !== 'facture-recue') return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);

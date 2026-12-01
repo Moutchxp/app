@@ -158,5 +158,51 @@ export const CONFIG_ASSURANCE_LOCATAIRE: ConfigSuivi = {
   },
 };
 
-export const CONFIGS_SUIVIS: Readonly<Partial<Record<CleSuivi, ConfigSuivi>>> = { entretiens: CONFIG_ENTRETIENS, assurance_locataire: CONFIG_ASSURANCE_LOCATAIRE };
+/** 🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) « Assurance PNO » : une ligne par bien en gestion (vacant compris), au(x) propriétaire(s) ; la date du bloc existant du bien. */
+export const CONFIG_ASSURANCE_PNO: ConfigSuivi = {
+  cle: 'assurance_pno',
+  titre: 'Assurance PNO',
+  sousTitre: 'L’attestation annuelle d’assurance propriétaire non occupant des biens en gestion, loués ou vacants : une ligne par bien, la date anniversaire et la périodicité du formulaire du bien, les attestations reçues.',
+  infobulle: 'Les attestations d’assurance PNO des propriétaires : date anniversaire, alerte à 15 jours, attestations dépassées, attestations reçues',
+  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : date à renseigner, attestation dépassée ou en alerte`,
+  placeholderRecherche: 'Rechercher un bien, un propriétaire',
+  titresCategories: TITRES_CATEGORIES_SUIVI,
+  aucuneLigne: 'Aucun bien en gestion.',
+  aucuneDansCategorie: 'Aucun bien.',
+  parametreLecture: 'suiviAssurancePno',
+  parametrePastille: 'pastilleAssurancePno',
+  evenementModifie: 'svav-assurance-pno-modifiee',
+  pagePleine: '/admin/location/assurance-pno',
+  ecranGestion: 'assurance_pno',
+  regles: REGLES_SUIVIS_ANNUELS,
+  destinataire: 'proprietaire',
+  apiEcriture: '/api/admin/location/suivis',
+  corpsEcriture: { suivi: 'assurance_pno' },
+  requetePieces: '&suivi=assurance_pno',
+  saisieDate: 'anniversaire',
+  libelleEcheance: () => 'Assurance PNO',
+  cheminDrive: (_e, annee) => `1 Propriétaire › PNO › ${annee}`,
+  prochaineEcheance: (e) => occurrenceSuivante(e),
+  textes: {
+    legendeEcheances: 'Attestation reçue *', dateJustificatif: 'Date de l’attestation *', nouvelleDate: 'Prochaine date anniversaire',
+    legendeJustificatif: 'Justificatif (attestation d’assurance PNO) *',
+    choisirEcheance: 'Cochez l’attestation reçue.', dateObligatoire: 'La date de l’attestation est obligatoire.',
+    dateFuture: 'La date de l’attestation ne peut pas être dans le futur.',
+    blocRealises: 'Attestations reçues', realiseLe: 'attestation du', aucunJustificatif: 'Aucune attestation reçue pour ce bien',
+    aucuneEcheance: 'date anniversaire à renseigner', intituleEcheance: 'Assurance PNO', promet: 'Promet d’envoyer l’attestation',
+    driveInfobulle: 'Ouvre le dossier de la PNO dans le Drive du bien (1 Propriétaire › PNO › année en cours)',
+    driveDepot: 'Déposer aussi l’attestation dans le Drive du bien',
+    driveVacant: '', driveChoixTitre: 'Drive — assurance PNO', driveChoixTexte: 'Le dossier de la PNO dans le Drive du bien, année en cours :',
+  },
+};
+
+export const CONFIGS_SUIVIS: Readonly<Partial<Record<CleSuivi, ConfigSuivi>>> = { entretiens: CONFIG_ENTRETIENS, assurance_locataire: CONFIG_ASSURANCE_LOCATAIRE, assurance_pno: CONFIG_ASSURANCE_PNO };
 export const configDuSuivi = (c: unknown): ConfigSuivi | null => (typeof c === 'string' && Object.hasOwn(CONFIGS_SUIVIS, c) ? CONFIGS_SUIVIS[c as CleSuivi] ?? null : null);
+
+
+/** 🔴 (Arno, 01/12/2026, 21h28) « Taxe foncière — date anniversaire, 15/10 PROPOSÉ par défaut à la saisie » : le prochain 15 octobre (aujourd'hui compris, Paris). */
+export function quinzeOctobreProchain(maintenant: Date = new Date()): string {
+  const j = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(maintenant);
+  const annee = Number(j.slice(0, 4));
+  return j <= `${annee}-10-15` ? `${annee}-10-15` : `${annee + 1}-10-15`;
+}

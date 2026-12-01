@@ -114,7 +114,73 @@ const AL: TextesSuivi = {
     'Nous restons à votre disposition pour tout complément d’information.') }),
 };
 
-export const TEXTES_SUIVIS: Readonly<Partial<Record<CleSuiviAnnuel, TextesSuivi>>> = { assurance_locataire: AL };
+// ── ASSURANCE PNO : au PROPRIÉTAIRE, ton courtois et ferme ; l'obligation (bien en copropriété) et la protection, les risques, la date anniversaire ───────
+const PNO: TextesSuivi = {
+  titreUrgence: 'Urgence — date dépassée',
+  libelles: {
+    demande: 'Demande d’attestation d’assurance PNO',
+    rappel: 'Rappel — attestation d’assurance PNO',
+    relance: 'Relance — attestation PNO à transmettre',
+    depasse: 'Attestation PNO non reçue — urgence',
+    depasse_2: '2e relance — attestation PNO non reçue',
+    depasse_n: 'Relance n°… — attestation PNO toujours non reçue',
+    appel_echange: 'Suite à appel — échange',
+    appel_message: 'Suite à appel — message laissé',
+  },
+  texte: (b, d) => {
+    const a = d.logement; const date = d.echeance === null ? null : fr(d.echeance); const n = retard(d); const dd = date ?? '[date à compléter]';
+    const mention = d.echeance === null ? '' : joursAvant(d.echeance, d.aujourdhui) < 0 ? `, dont la date anniversaire est dépassée depuis le ${date}` : `, à transmettre avant le ${date}`;
+    const risque = 'Sans assurance PNO, en cas de sinistre (dégât des eaux ou incendie ayant son origine dans votre bien, dommages lorsque le bien est vacant…), votre responsabilité de propriétaire et les dommages qui ne relèvent ni de l’assurance de votre locataire ni de celle de la copropriété resteraient à votre charge.';
+    switch (b) {
+      case 'demande': return { objet: `Assurance PNO — attestation annuelle à nous transmettre — ${a}`, texte: paragraphes(
+        `Dans le cadre de la gestion de votre bien situé ${a}, nous assurons chaque année le suivi de l’assurance propriétaire non occupant (PNO).`,
+        'Cette assurance est une obligation pour le propriétaire d’un bien en copropriété, et une protection indispensable dans tous les cas : elle couvre votre responsabilité de propriétaire, que le bien soit loué ou vacant.',
+        `Nous vous remercions de bien vouloir nous transmettre, en réponse à ce mail, votre attestation d’assurance PNO en cours de validité${date !== null ? `, avant le ${date}` : ''}, afin que nous la conservions dans le dossier de votre bien.`,
+        risque,
+        'Nous vous remercions par avance et restons à votre disposition pour tout complément d’information.') };
+      case 'rappel': return { objet: `Rappel — attestation d’assurance PNO avant le ${dd} — ${a}`, texte: paragraphes(
+        `Votre assurance propriétaire non occupant (PNO) pour le bien situé ${a} arrive à sa date anniversaire le ${dd}.`,
+        'Comme chaque année, nous vous remercions de nous transmettre, en réponse à ce mail, l’attestation qui couvre la nouvelle période, pour le dossier de votre bien.',
+        risque,
+        'Nous vous remercions par avance de votre retour.') };
+      case 'relance': return { objet: `Relance — attestation d’assurance PNO à transmettre avant le ${dd} — ${a}`, texte: paragraphes(
+        `Sauf erreur de notre part, nous n’avons pas encore reçu votre attestation d’assurance PNO pour le bien situé ${a}, dont la date anniversaire est le ${dd}.`,
+        'Nous vous remercions de nous l’adresser en réponse à ce mail dans les meilleurs délais.',
+        'Nous vous rappelons que cette assurance protège votre responsabilité de propriétaire, que le bien soit loué ou vacant.',
+        'Si vous nous l’avez déjà envoyée, merci de ne pas tenir compte de ce message.') };
+      case 'depasse': return { objet: `URGENT — attestation d’assurance PNO non reçue depuis le ${dd} — ${a}`, texte: paragraphes(
+        `La date anniversaire de votre assurance PNO pour le bien situé ${a} est dépassée depuis le ${dd}, et nous n’avons pas reçu votre nouvelle attestation.`,
+        'Nous vous demandons de nous la transmettre sans délai, en réponse à ce mail.',
+        risque,
+        'Si votre contrat est en cours de renouvellement ou si vous avez changé d’assureur, merci de nous le préciser par retour de mail.') };
+      case 'depasse_2': return { objet: `2e RELANCE — attestation d’assurance PNO non reçue — ${a}`, texte: paragraphes(
+        `Malgré notre précédent message, nous n’avons toujours pas reçu votre attestation d’assurance PNO pour le bien situé ${a} (date anniversaire dépassée depuis le ${dd}, soit ${jours(n)}).`,
+        'Nous vous demandons de nous la transmettre sous huit jours, en réponse à ce mail.',
+        'Nous attirons votre attention sur le fait qu’en cas de sinistre sans assurance en cours de validité, les conséquences resteraient à votre charge.',
+        'Nous restons à votre disposition si vous rencontrez une difficulté.') };
+      case 'depasse_n': return { objet: `Relance n°${d.rang ?? 3} — attestation d’assurance PNO toujours non reçue — ${a}`, texte: paragraphes(
+        `Nous revenons vers vous une nouvelle fois : votre attestation d’assurance PNO pour le bien situé ${a} ne nous est toujours pas parvenue (date anniversaire dépassée depuis le ${dd}, soit ${jours(n)}).`,
+        'Cette situation vous expose en cas de sinistre. Nous vous demandons de nous transmettre l’attestation en réponse à ce mail, dès sa réception.',
+        'Sans retour de votre part, nous vous contacterons par téléphone.') };
+      case 'appel_echange': return { objet: `Suite à notre échange téléphonique — attestation d’assurance PNO — ${a}`, texte: paragraphes(
+        'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
+        `Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, votre attestation d’assurance PNO pour le bien situé ${a}${mention}.`,
+        'Elle sera conservée dans le dossier de votre bien.',
+        'Nous restons à votre disposition pour tout complément d’information.') };
+      case 'appel_message': return { objet: `Attestation d’assurance PNO — suite à notre appel, ${a}`, texte: paragraphes(
+        'Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
+        `Notre appel concernait votre attestation d’assurance PNO pour le bien situé ${a}${mention}.`,
+        'Nous vous remercions de nous la transmettre en réponse à ce mail. Cette assurance protège votre responsabilité de propriétaire, que le bien soit loué ou vacant.',
+        'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.') };
+    }
+  },
+  remerciement: (d) => ({ objet: `Assurance PNO — attestation bien reçue, ${d.logement}`, texte: paragraphes(
+    `Nous vous confirmons la bonne réception de votre attestation d’assurance PNO pour le bien situé ${d.logement}${d.echeance !== null ? ` (échéance du ${fr(d.echeance)})` : ''}.`,
+    `Elle est conservée dans le dossier de votre bien. Nous reviendrons vers vous à la prochaine date anniversaire, le ${d.prochaine !== '' ? fr(d.prochaine) : '[date à compléter]'}.`,
+    'Nous vous remercions et restons à votre disposition pour tout complément d’information.') }),
+};
+
+export const TEXTES_SUIVIS: Readonly<Partial<Record<CleSuiviAnnuel, TextesSuivi>>> = { assurance_locataire: AL, assurance_pno: PNO };
 export const DESTINATAIRE_SUIVI: Readonly<Record<CleSuiviAnnuel, DestinataireSuivi>> = { assurance_locataire: 'locataire', assurance_pno: 'proprietaire', taxe_fonciere: 'proprietaire' };
 
 const textes = (s: CleSuiviAnnuel): TextesSuivi => {

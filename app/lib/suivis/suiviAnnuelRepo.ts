@@ -6,7 +6,7 @@ import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
 import { colonneExisteMemo } from '../location/sondeLocation';
 import { contactsDesGroupes } from '../location/contactsGroupesRepo';
 import { boiteDesLignes, piecesDeLaConversation, piecesProposeesFacture, sqlEnGestion, type LireMailsDesLignes, type PieceDeConversation } from '../location/suiviEntretienRepo';
-import { verifierFactureRecue, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from '../location/suiviEntretien';
+import { PROPRIETAIRE_A_RENSEIGNER, verifierFactureRecue, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from '../location/suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from '../location/validationSortie';
 import { RESULTATS_APPEL } from '../location/mailEntretienRepo';
 import { dossierDuBail, DEPS_PAR_DEFAUT, type DepsBrancheBail } from '../location/brancheBailDriveRepo';
@@ -37,13 +37,16 @@ export const lireMailsDuSuivi = (c: CleSuiviAnnuel): LireMailsDesLignes => async
   if (!(await suivisAnnuelsDisponibles())) return new Map();
   const m = await mailsDeLaBoite(c, lots);
   if (c === 'assurance_locataire') return m;
-  // PNO, taxe foncière : la ligne = le bien (`<bien>-p<titulaire>`) ; la boîte les range sous le bien
-  return new Map([...m].map(([k, v]) => [k, v]));
+  // PNO, taxe foncière : la ligne = le bien (`<bien>-p<premier propriétaire>`) ; la boîte les range sous le bien — rangés sous la clé de SA ligne
+  const lignes = new Map((await sourceDe(c)()).filter((x) => m.has(String(x.lotId))).map((x) => [String(x.lotId), cleDeLaSource(x)]));
+  return new Map([...m].map(([k, v]) => [lignes.get(k) ?? k, v]));
 };
 
 // ── LA SOURCE DES LIGNES ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 interface LigneSource { lotId: number; lotCle: string | null; logement: string | null; personne: { sorte: 'locataire' | 'proprietaire'; id: number; occupationId: number; nom: string; entree: string | null };
-  echeanceId: number; reference: string | null; periodiciteMois: number; colocataires: string[]; bailId: number | null }
+  echeanceId: number; reference: string | null; periodiciteMois: number; colocataires: string[]; bailId: number | null;
+  /** « Propriétaire à renseigner » : aucun propriétaire en fiche (ni rappel, ni alerte, ni envoi) */ sansDestinataire?: true;
+  /** 🔴 (22h52) « PNO déclarée absente » */ mention?: string }
 
 const SQL_LOGEMENT = `nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '')`;
 
@@ -63,7 +66,41 @@ async function sourceAssuranceLocataire(): Promise<LigneSource[]> {
     colocataires: rows.filter((x) => x.lot === r.lot && x.loc !== r.loc).map((x) => x.nom) }));
 }
 
-const SOURCES: Partial<Record<CleSuiviAnnuel, () => Promise<LigneSource[]>>> = { assurance_locataire: sourceAssuranceLocataire };
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) Assurance PNO, Taxe foncière : UNE ligne par bien en gestion (vacant compris — « Bien vacant : suivi maintenu »),
+ * adressée au(x) propriétaire(s) (titulaire, puis indivision en cours ; « Propriétaire à renseigner » sans aucun) ; la référence : la date du formulaire du bien.
+ * PNO = « Non » ou non renseignée : la ligne reste suivie, en « Date à renseigner » tant qu'aucune date n'est saisie (sans rappel) ; « Non » : « PNO déclarée absente ».
+ */
+async function sourceDuBien(c: 'assurance_pno' | 'taxe_fonciere'): Promise<LigneSource[]> {
+  const avec538 = await colonneExisteMemo('gestion_annuaire_lot', 'tf_periodicite_mois');
+  const indivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'proprietaire_id');
+  const champs = c === 'assurance_pno'
+    ? `CASE WHEN lo.assurance_pno IS TRUE THEN lo.pno_date_anniversaire::text END AS ref, ${avec538 ? 'lo.pno_periodicite_mois' : 'NULL::integer'} AS per, lo.assurance_pno AS pno`
+    : `${avec538 ? 'lo.tf_date_anniversaire::text' : 'NULL::text'} AS ref, ${avec538 ? 'lo.tf_periodicite_mois' : 'NULL::integer'} AS per, NULL::boolean AS pno`;
+  const { rows } = await query<{ lot: string; cle: string | null; logement: string | null; ref: string | null; per: number | null; pno: boolean | null; pids: string[] | null; noms: string[] | null }>(
+    `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle, ${SQL_LOGEMENT} AS logement, ${champs},
+            (SELECT array_agg(x.pid::text ORDER BY x.rang, x.pid) FROM (SELECT lo.proprietaire_id AS pid, 0 AS rang WHERE lo.proprietaire_id IS NOT NULL
+               ${indivision ? 'UNION SELECT lp.proprietaire_id, 1 FROM gestion_annuaire_lot_proprietaire lp WHERE lp.lot_id = lo.id AND lp.jusqu_a IS NULL' : ''}) x) AS pids,
+            (SELECT array_agg(coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), p.nom)), ''), nullif(btrim(p.nom_complet), ''), '—') ORDER BY x.rang, x.pid)
+               FROM (SELECT lo.proprietaire_id AS pid, 0 AS rang WHERE lo.proprietaire_id IS NOT NULL
+               ${indivision ? 'UNION SELECT lp.proprietaire_id, 1 FROM gestion_annuaire_lot_proprietaire lp WHERE lp.lot_id = lo.id AND lp.jusqu_a IS NULL' : ''}) x
+               JOIN gestion_annuaire_proprietaire p ON p.id = x.pid) AS noms
+       FROM gestion_annuaire_lot lo
+      WHERE ${await sqlEnGestion('lo')}
+      ORDER BY lo.id`);
+  return rows.map((r) => {
+    const pids = r.pids ?? []; const noms = r.noms ?? [];
+    const sans = pids.length === 0;
+    return { lotId: Number(r.lot), lotCle: r.cle, logement: r.logement,
+      personne: { sorte: 'proprietaire' as const, id: sans ? 0 : Number(pids[0]), occupationId: 0, nom: sans ? PROPRIETAIRE_A_RENSEIGNER : noms[0] ?? '—', entree: null },
+      echeanceId: Number(r.lot), reference: r.ref, periodiciteMois: r.per ?? 12, bailId: null, colocataires: noms.slice(1),
+      ...(sans ? { sansDestinataire: true as const } : {}), ...(c === 'assurance_pno' && r.pno === false ? { mention: 'PNO déclarée absente' } : {}) };
+  });
+}
+
+const SOURCES: Partial<Record<CleSuiviAnnuel, () => Promise<LigneSource[]>>> = {
+  assurance_locataire: sourceAssuranceLocataire, assurance_pno: () => sourceDuBien('assurance_pno'), taxe_fonciere: () => sourceDuBien('taxe_fonciere'),
+};
 const sourceDe = (c: CleSuiviAnnuel): (() => Promise<LigneSource[]>) => {
   const s = SOURCES[c];
   if (s === undefined) throw new Error(`Suivi sans source : ${c}`);
@@ -96,6 +133,7 @@ function ligneDe(c: CleSuiviAnnuel, s: LigneSource, justifs: Awaited<ReturnType<
   return {
     cle: cleDeLaSource(s), lotId: s.lotId, lotCle: s.lotCle, logement: s.logement,
     ...(s.personne.sorte === 'proprietaire' ? { pour: 'proprietaire' as const } : {}),
+    ...(s.sansDestinataire === true ? { sansDestinataire: true as const } : {}), ...(s.mention !== undefined ? { mentionSuivi: s.mention } : {}),
     locataire: { locataireId: s.personne.id, occupationId: s.personne.occupationId, nom: s.personne.nom, emails: [], entree: s.personne.entree, telephones: [] },
     colocataires: s.colocataires,
     echeances: [{ entretienId: s.echeanceId, sorte, nom: null, dateAnniversaire: e.dateAnniversaire, periodiciteMois: s.periodiciteMois, issueDUneRealisation: e.issueDUneRealisation }],
@@ -324,6 +362,37 @@ export async function poserDateEntreeSuivi(lotId: number, occupationId: number, 
   return { ok: true, dateAnniversaire: e.dateAnniversaire!, entree: brut };
 }
 
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 22h52) PNO, taxe foncière — « Date à renseigner » : la date anniversaire et la périodicité saisies sur la ligne, écrites dans la donnée
+ * du FORMULAIRE DU BIEN (la même que le bloc « Assurance PNO » ou « Taxe foncière ») — seulement si elle est vide ; journal du bien. Pour la PNO, une date
+ * n'existe qu'avec « Assurance PNO : Oui » (la règle du formulaire) : la réponse passe à « Oui », et la fenêtre le dit avant.
+ */
+export async function poserDateAnniversaireSuivi(c: 'assurance_pno' | 'taxe_fonciere', lotId: number, brut: { date?: unknown; periodicite?: unknown }, auteur: Auteur):
+  Promise<{ ok: true; dateAnniversaire: string } | { ok: false; motif: string }> {
+  if (!dateValideSuivi(brut.date)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide.' };
+  const per = brut.periodicite === undefined || brut.periodicite === null || brut.periodicite === '' ? 12 : Number(brut.periodicite);
+  if (!Number.isInteger(per) || per < 1 || per > 120) return { ok: false, motif: 'La périodicité va de 1 à 120 mois.' };
+  if (!(await colonneExisteMemo('gestion_annuaire_lot', 'tf_periodicite_mois'))) return { ok: false, motif: 'Mise à jour de la base à appliquer (migration 538) : rien n’est enregistré.' };
+  const date = brut.date as string;
+  const r = await withTransaction(async (q: RequeteTx) => {
+    const { rows } = await q<{ pno: boolean | null; dpno: string | null; dtf: string | null }>(
+      'SELECT assurance_pno AS pno, pno_date_anniversaire::text AS dpno, tf_date_anniversaire::text AS dtf FROM gestion_annuaire_lot WHERE id = $1 FOR UPDATE', [lotId]);
+    const b = rows[0];
+    if (b === undefined) return { ok: false as const, motif: 'Ce bien est introuvable : rien n’est enregistré.' };
+    const existante = c === 'assurance_pno' ? (b.pno === true ? b.dpno : null) : b.dtf;
+    if (existante !== null) return { ok: false as const, motif: `La date anniversaire est déjà renseignée (${fr(existante)}) : elle se modifie dans le formulaire du bien. Rien n’est enregistré.` };
+    if (c === 'assurance_pno') await q('UPDATE gestion_annuaire_lot SET assurance_pno = true, pno_date_anniversaire = $2::date, pno_periodicite_mois = $3 WHERE id = $1', [lotId, date, per]);
+    else await q('UPDATE gestion_annuaire_lot SET tf_date_anniversaire = $2::date, tf_periodicite_mois = $3 WHERE id = $1', [lotId, date, per]);
+    await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5)`,
+      [lotId, `location_${c}_date`, `${config(c).titre} — date anniversaire renseignée depuis le suivi : ${fr(date)}, périodicité ${per} mois${c === 'assurance_pno' && b.pno !== true ? ` (Assurance PNO : ${b.pno === false ? 'Non' : 'non renseignée'} → Oui)` : ''}`,
+        auteur.id, auteur.libelle]);
+    return { ok: true as const };
+  });
+  if (!r.ok) return r;
+  const e = echeanceSuiviAnnuel({ reference: date, periodiciteMois: per, derniereCouverte: null, aujourdhui: await aujourdhuiParis() });
+  return { ok: true, dateAnniversaire: e.dateAnniversaire! };
+}
+
 // ── « NOTER UN APPEL » ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** « Noter un appel » sur une ligne d'un suivi : les contrôles des Entretiens (personne de la ligne, date et heure pas dans le futur, résultat, commentaire). */
 export async function noterAppelSuivi(c: CleSuiviAnnuel, brut: { lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; appeleLe?: unknown; resultat?: unknown; commentaire?: unknown },
@@ -387,7 +456,16 @@ export async function dossierDriveSuivi(c: CleSuiviAnnuel, o: { lotId: number; e
       { cle: n9, sorte: 'sous_piece_bail', niveau: 9, nom: 'Assurance habitation', annee: null },
       { cle: `y:${n9}:${o.annee}`, sorte: 'annee', niveau: 10, nom: String(o.annee), annee: o.annee }] }, deps);
   }
-  return { ok: false, motif: 'Dossier Drive non disponible pour ce suivi.' };
+  // 🔴 (22h52) PNO, taxe foncière : « 1 Propriétaire › PNO | Taxe foncière › {année} » sous le dossier du BIEN (N5 `b:{bien}`), arborescence du 19/10
+  const { rows: n5 } = await query<{ drive_id: string }>('SELECT drive_id FROM gestion_drive_noeud WHERE cle = $1 ORDER BY id LIMIT 1', [`b:${o.lotId}`]);
+  if (n5[0] === undefined) return { ok: false, motif: 'Le dossier Drive de ce bien n’est pas dans l’arborescence : rien n’est créé.' };
+  const tete = await teteDrive(n5[0].drive_id);
+  if (tete === undefined) return { ok: false, motif: 'Le dossier du bien n’est pas enregistré dans l’arborescence : rien n’est créé.' };
+  const n6 = `r:${o.lotId}:1`; const n7 = `pr:${o.lotId}:${c === 'assurance_pno' ? 0 : 1}`;
+  return niveauxSousDossier({ departId: n5[0].drive_id, tete, bailId: null, chemin, auteur: o.auteur, creer: o.creer, niveaux: [
+    { cle: n6, sorte: 'rubrique', niveau: 6, nom: '1 Propriétaire', annee: null },
+    { cle: n7, sorte: 'sous_rubrique', niveau: 7, nom: c === 'assurance_pno' ? 'PNO' : 'Taxe foncière', annee: null },
+    { cle: `y:${n7}:${o.annee}`, sorte: 'annee', niveau: 8, nom: String(o.annee), annee: o.annee }] }, deps);
 }
 
 /** « Justificatif reçu » — déposer aussi le document dans son dossier Drive : APRÈS l'enregistrement, jamais à sa place. */
