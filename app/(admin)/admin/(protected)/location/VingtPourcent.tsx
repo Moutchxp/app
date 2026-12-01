@@ -248,7 +248,8 @@ export const dejaDit = (texte: string | null | undefined, sur: string | null | u
  * minimum : nom, prénom, e-mail, téléphone, ça doit rester compact ». Deux petites rubriques, une ligne par personne : « Prénom NOM · e-mail ·
  * téléphone » (« — » si absent ; e-mail et téléphone cliquables). Écran interne : rien n'est envoyé à qui que ce soit.
  */
-function Coordonnees({ c, unSeulLocataire = false, action }: { c: ContactsSortie | undefined; unSeulLocataire?: boolean; action?: ReactNode }) {
+/** 🔴 (01/12/2026) PARTAGÉ avec le suivi des entretiens (« comme dans le suivi des 20 % ») : les colonnes LOCATAIRE / PROPRIÉTAIRE(S). */
+export function Coordonnees({ c, unSeulLocataire = false, action }: { c: ContactsSortie | undefined; unSeulLocataire?: boolean; action?: ReactNode }) {
   // 🔴 (Arno, 25/11/2026) « Envoyer un mail », aligné à droite sur la ligne « LOCATAIRE / PROPRIÉTAIRE »
   if (c === undefined) return action === undefined ? null : <div className="vgp-coords-ligne"><div className="vgp-coords" />{action}</div>;
   // 🔴🔴 (Arno, 27/11/2026, 22h17) « il faut aussi avoir le nom (en majuscules) et le prénom […], avec le ou les téléphones et le ou les mails ; un seul

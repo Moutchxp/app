@@ -63,12 +63,15 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
     : <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" data-ent-envoyer-mail={l.cle} aria-expanded={mailOuvert}
       disabled={mail === null} title={mail === null ? `${MENTION_ENVOI_NON_AUTORISE} (ou mise à jour de la base manquante).` : undefined}
       onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setModeleDuLien(null); setMailOuvert(true); } }}>Envoyer un mail</button>;
-  const suite = <>
-    <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={libelleModeleEntretien}
+  // 🔴 (Arno, 01/12/2026, 14h59) séparés : la conversation va dans le bloc « Échanges » (rangée des trois blocs), la fenêtre d'écriture sous les coordonnées
+  const echanges = <>
+    <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={libelleModeleEntretien} sansTitre miniaturesRepliees
       onRepondre={mail != null ? (voie, m, filId, corps) => {
         setReponse((r) => ({ b: brouillonReponseDuSuivi(l, mail.contexte, voie, m, filId, corps, marqueDe(l)), n: (r?.n ?? 0) + 1 }));
         setMailOuvert(true);
       } : undefined} />
+  </>;
+  const module = <>
     {mailOuvert && mail != null && <ModuleMailSuivi key={reponse?.n ?? 0} donnees={{ 'data-ent-mail': l.cle }} mail={mail} fermeture={fermetureMail}
       reponse={reponse?.b ?? null} onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); setModeleDuLien(null); onRelire?.(); }}
       modeleInitial={reponse === null ? modeleDuLien?.cle ?? null : null}
@@ -84,5 +87,5 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       filtreSuggestions={(g) => suggestionsDuLocataire(g, l.locataire.emails)}
       normaliser={(nb, x) => ({ ...nb, cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false, entretien: x.entretien ?? marqueDe(l).entretien })} />}
   </>;
-  return { bouton, suite };
+  return { bouton, echanges, module, suite: <>{echanges}{module}</> };
 }

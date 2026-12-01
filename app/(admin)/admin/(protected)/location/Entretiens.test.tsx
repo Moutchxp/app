@@ -62,6 +62,9 @@ describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les
     expect(container.querySelector('[data-ent-ligne="8-3"] [data-ent-sans-email]')).toBeNull();
     await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
     expect(l.querySelector('[data-ent-detail]')?.textContent).toContain('date anniversaire le 15/11/2026 · périodicité 12 mois (1 an)');
+    // 🔴 (14h59, point 7) « Entretiens réalisés » : son résumé d'office, son contenu à la demande
+    expect(l.querySelector('[data-ent-bloc-resume="realises"]')?.textContent).toBe('Aucun justificatif reçu pour ce bien');
+    await act(async () => { (l.querySelector('[data-ent-bloc="realises"]') as HTMLButtonElement).click(); });
     expect(l.querySelector('[data-ent-realisations-vide]')?.textContent).toBe('Aucun justificatif reçu pour ce bien.');
   });
 });
@@ -247,5 +250,61 @@ describe('🔴 (Arno, 01/12/2026, 14h59, point 8) « Facture reçue » devient �
     // les trois textes de mails aux locataires gardent « facture ou attestation »
     const m = readFileSync('app/lib/location/mailEntretien.ts', 'utf8');
     expect((m.match(/facture ou (l’)?attestation/g) ?? []).length).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 14h59, points 6 et 7) la ligne dépliée : coordonnées « comme dans le 20 % », puis la rangée des trois blocs', () => {
+  const contacts = { locataires: [{ nom: '_TEST Durand', email: 'durand@exemple.test', emails: ['durand@exemple.test'], telephone: { affiche: '06 12 34 56 78', lien: 'tel:0612345678' },
+    telephones: [{ affiche: '06 12 34 56 78', lien: 'tel:0612345678' }] }], proprietaires: [{ nom: '_TEST Propriétaire', email: 'proprio@exemple.test', emails: ['proprio@exemple.test'], telephone: null, telephones: [] }] };
+  const deplier = async (cle: string) => {
+    const l = container.querySelector(`[data-ent-ligne="${cle}"]`) as HTMLElement;
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); }); await calmer();
+    return l;
+  };
+  it('point 6 : les colonnes LOCATAIRE / PROPRIÉTAIRE du 20 % (le même composant) ; « Envoyer un mail » sur leur ligne, comme le 20 % ; le bloc gris au-dessus', async () => {
+    donnees.lignes[0] = { ...donnees.lignes[0], contacts } as never;
+    await monter();
+    const l = await deplier('7-1');
+    expect(l.querySelector('[data-vgp-coordonnees="locataires"]')?.textContent).toBe('Locataire_TEST Durand06 12 34 56 78durand@exemple.test');
+    expect(l.querySelector('[data-vgp-coordonnees="proprietaires"]')?.textContent).toBe('Propriétaire_TEST Propriétaireproprio@exemple.test');
+    expect(l.querySelector('.vgp-coords-ligne [data-ent-envoyer-mail="7-1"]')).not.toBeNull();
+    const ordre = [...l.querySelectorAll('[data-ent-detail], .vgp-coords-ligne, [data-ent-blocs]')].map((x) => x.hasAttribute('data-ent-detail') ? 'gris' : x.hasAttribute('data-ent-blocs') ? 'blocs' : 'coords');
+    expect(ordre).toEqual(['gris', 'coords', 'blocs']);
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("import { Coordonnees } from './VingtPourcent';");
+  });
+  it('point 7 : trois blocs, titre + compteur puis résumé ; « Échanges » REPLIÉ sans mail, les autres repliés', async () => {
+    await monter();
+    const l = await deplier('7-1');
+    expect([...l.querySelectorAll('[data-ent-bloc]')].map((b) => [b.getAttribute('data-ent-bloc'), b.getAttribute('data-ent-bloc-ouvert')])).toEqual([['echanges', '0'], ['relances', '0'], ['realises', '0']]);
+    expect(l.querySelector('[data-ent-bloc="echanges"]')?.textContent).toBe('▸Échanges (0)Aucun échange pour l’instant');
+    expect(l.querySelector('[data-ent-bloc-contenu]')).toBeNull();
+  });
+  it('point 7 : « Échanges » DÉPLIÉ d’office s’il y a au moins un mail ; l’enveloppe rouge reste ; chaque bloc se replie et se déplie à la demande', async () => {
+    donnees.lignes[0] = { ...donnees.lignes[0], mails: [{ le: '2026-11-20T09:30', a: ['x@exemple.test'], copies: 0, modele: 'relance', lien: null, messageId: 50, filId: 9 }],
+      echanges: { fils: [9], nombre: 2, dernierLe: '2026-11-28T18:02', nonLus: 1 } } as never;
+    await monter();
+    const l = await deplier('7-1');
+    const e = l.querySelector('[data-ent-bloc="echanges"]') as HTMLButtonElement;
+    expect(e.getAttribute('data-ent-bloc-ouvert')).toBe('1');
+    expect(l.querySelector('[data-ent-bloc-resume="echanges"]')?.textContent).toBe('2 mails échangés — dernier le 28/11/2026');
+    expect(e.querySelector('[data-vgp-non-lus]')?.getAttribute('data-vgp-non-lus')).toBe('1');
+    expect(l.querySelector('[data-ent-bloc-contenu="echanges"]')).not.toBeNull();
+    await act(async () => { e.click(); });
+    expect(l.querySelector('[data-ent-bloc-contenu="echanges"]')).toBeNull();
+    await act(async () => { (l.querySelector('[data-ent-bloc="relances"]') as HTMLButtonElement).click(); });
+    expect(l.querySelector('[data-ent-bloc-contenu="relances"]')).not.toBeNull();
+  });
+  it('point 7 : trois colonnes de même largeur, l’une sous l’autre à 390 px', () => {
+    const src = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
+    expect(src).toContain('.ent .ent-blocs-rangee{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}');
+    expect(src).toContain('@media (max-width:600px){.ent .ent-blocs-rangee{grid-template-columns:minmax(0,1fr)}');
+  });
+  it('point 2 : les pièces jointes en miniature avec le composant de la boîte (PiecesJointes), sous le mail replié — sans le déplier, donc sans le marquer lu', () => {
+    const e = readFileSync('app/(admin)/admin/(protected)/location/EchangesVingt.tsx', 'utf8');
+    expect(e).toContain('{miniaturesRepliees && !deplies.has(m.messageId) && (m.pieces ?? []).length > 0 && (() => {');
+    expect(e).toContain('<PiecesJointes messageId={m.messageId} filId={filId} vraies={vraies} signatures={signatures} onVisualiser={(id) => setPieceVue(id)} />');
+    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain('libelleModele={libelleModeleEntretien} sansTitre miniaturesRepliees');
+    // le 20 % ne change pas : les deux options sont éteintes par défaut
+    expect(e).toContain("sansTitre = false, miniaturesRepliees = false");
   });
 });

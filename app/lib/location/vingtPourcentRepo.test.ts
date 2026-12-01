@@ -93,7 +93,9 @@ describe('🔴🔴 les coordonnées des locataires et des propriétaires', () =>
     query.mockImplementation(async (sql: string) => {
       const s = sql.replace(/\s+/g, ' '); appels.push(s);
       if (s.includes('AS j')) return { rows: [{ j: '2026-11-23' }] };
-      if (s.includes('AS sortie, l.id::text')) return { rows: [{ sortie: '5', id: '101', nom: 'DUPONT', prenom: 'Alice' }, { sortie: '6', id: '102', nom: 'MARTIN', prenom: null }] };
+      // 🔴 (01/12/2026) la construction des coordonnées est partagée avec les entretiens : d'abord les locataires de chaque sortie, puis leurs fiches
+      if (s.includes('AS sortie, o.locataire_id::text AS loc')) return { rows: [{ sortie: '5', loc: '101' }, { sortie: '6', loc: '102' }] };
+      if (s.includes('FROM gestion_annuaire_locataire l WHERE l.id = ANY')) return { rows: [{ id: '101', nom: 'DUPONT', prenom: 'Alice' }, { id: '102', nom: 'MARTIN', prenom: null }] };
       if (s.includes('JOIN gestion_annuaire_proprietaire p ON p.id = x.pid')) return { rows: [{ lot: '1', id: '7', nom: 'DURAND', prenom: 'Jean', complet: 'DURAND Jean', civilite: 'M.' }, { lot: '1', id: '8', nom: 'SCI', prenom: null, complet: 'SCI Les Tilleuls', civilite: 'SCI' }] };
       if (s.includes('FROM gestion_annuaire_contact c')) return { rows: [
         { sujet: 'locataire', sujet_id: '101', sorte: 'email', valeur: 'alice@exemple.test', brute: 'alice@exemple.test' },

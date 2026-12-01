@@ -55,6 +55,10 @@ describe('🔴🔴 le lien de l’alerte, connecté', () => {
     await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/location' })); }); await calmer();
     const l = container.querySelector('[data-ent-ligne="6-6"]') as HTMLElement;
     await act(async () => { (l.querySelector('[aria-controls]') as HTMLElement).click(); }); await calmer();
+    // 🔴 (14h59, point 7) le résumé : la plus récente des relances ; le détail à la demande
+    expect(l.querySelector('[data-ent-bloc-resume="relances"]')?.textContent).toBe('Alerte au service gestion n°2 le 01/12/2026');
+    expect(l.querySelector('[data-ent-bloc="relances"]')?.textContent).toContain('Historique des relances (3)');
+    await act(async () => { (l.querySelector('[data-ent-bloc="relances"]') as HTMLButtonElement).click(); }); await calmer();
     expect([...l.querySelectorAll('[data-ent-relances] li')].map((x) => x.textContent)).toEqual([
       'Alerte au service gestion n°2 le 01/12/2026', 'Alerte au service gestion n°1 le 16/11/2026', 'Appel le 25/11/2026 10:00 — A laissé un message · rappeler — noté par jb.pons@sansvisavis.com']);
   });

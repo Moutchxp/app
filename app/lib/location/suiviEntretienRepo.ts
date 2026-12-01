@@ -14,6 +14,7 @@ import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
 import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo';
 import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
 import { echangesDeLaLigne } from './vingtPourcent';
+import { contactsDesGroupes } from './contactsGroupesRepo';
 import { nonLusDesMessages } from '../gestion/lectureGmail';
 
 /**
@@ -81,6 +82,10 @@ export async function lireSuiviEntretiens(o: {
   });
   await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);
+  // 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 %, il faut afficher les coordonnées des locataires et des propriétaires chacun dans leur colonne »
+  const contacts = await contactsDesGroupes(lignes.map((l) => ({ cle: l.cle, lotId: l.lotId,
+    locataireIds: occ.filter((x) => x.lot === String(l.lotId)).map((x) => Number(x.loc)) }))).catch(() => new Map());
+  for (const l of lignes) { const c = contacts.get(l.cle); if (c !== undefined) l.contacts = c; }
   return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteursEntretiens(lignes, aujourdhui).pastille };
 }
 

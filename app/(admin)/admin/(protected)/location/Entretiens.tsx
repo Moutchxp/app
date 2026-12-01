@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
 import { useMailEntretien } from './MailEntretien';
+import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, repereFactureRecue } from '../../../../lib/location/mailEntretien';
 export { LIBELLES_RESULTAT_APPEL };
@@ -187,7 +188,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
   const [ouvert, setOuvert] = useState(mailInitial);
-  const { bouton, suite } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial);
+  const { bouton, echanges, module } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial);
   // 🔴 (lot F2) la ligne visée par le lien de l'alerte : amenée à l'écran (une fois)
   useEffect(() => {
     if (!mailInitial) return;
@@ -235,18 +236,27 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           ))}
           <div><dt>Locataire</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
         </dl>
-        {/* 🔴 (lot E2) la boîte mail annexe de la ligne : « Envoyer un mail », puis la conversation et le module (la règle du 20 %) */}
-        <div className="vgp-actions ent-mail-actions">{bouton}</div>
-        {suite}
-        {/* 🔴 (lot F2) l'historique des relances de la ligne : alertes au service gestion et appels notés (les mails sont dans les échanges ci-dessus) */}
-        <h4 className="ent-historique-titre">Historique des relances</h4>
+        {/* 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 % » : les colonnes LOCATAIRE / PROPRIÉTAIRE(S) (le composant du 20 %), « Envoyer un mail »
+            à la même place ; la fenêtre d'écriture dessous */}
+        <Coordonnees c={l.contacts} action={bouton} />
+        {module}
+        {/* 🔴 (Arno, 01/12/2026, 14h59) « ces 3 infos […] les unes à côté des autres […] 2 lignes […] déployer chacune […] s'il y a eu des échanges mails,
+            ce bloc doit être ouvert par défaut » */}
+        <BlocsDeLaLigne l={l} blocs={[
+          { cle: 'echanges', titre: 'Échanges', compteur: l.echanges?.nombre ?? (l.mails ?? []).length,
+            enveloppe: (l.echanges?.nonLus ?? 0) > 0 ? l.echanges!.nonLus! : 0,
+            resume: resumeEchanges(l), contenu: echanges, ouvertParDefaut: (l.echanges?.nombre ?? (l.mails ?? []).length) > 0 },
+          { cle: 'relances', titre: 'Historique des relances', compteur: (l.alertes ?? []).length + (l.appels ?? []).length, resume: resumeRelances(l),
+            contenu: <>
         {(l.alertes ?? []).length === 0 && (l.appels ?? []).length === 0 ? <p className="loc-muet" data-ent-relances-vide>Aucune alerte ni aucun appel pour l’instant.</p> : (
           <ul className="ent-historique" data-ent-relances>
             {(l.alertes ?? []).map((a) => <li key={`a${a.jour}`} data-ent-relance-alerte={a.rang}><strong>Alerte au service gestion n°{a.rang}</strong> le {dateFr(a.jour)}</li>)}
             {(l.appels ?? []).map((a) => <li key={`p${a.id}`} data-ent-relance-appel={a.id}><strong>Appel le {a.le}</strong> — {LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}
               {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
           </ul>)}
-        <h4 className="ent-historique-titre">Entretiens réalisés</h4>
+            </> },
+          { cle: 'realises', titre: 'Entretiens réalisés', compteur: l.realisations.length, resume: resumeRealises(l),
+            contenu: <>
         {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucun justificatif reçu pour ce bien.</p> : (
           <ul className="ent-historique" data-ent-realisations>
             {l.realisations.map((r) => (
@@ -255,7 +265,67 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
             ))}
           </ul>
         )}
+            </> },
+        ]} />
       </>} />
+  );
+}
+
+/** « 28/11/2026 » d'un « AAAA-MM-JJ… » ou d'un « JJ/MM/AAAA HH:MM ». PUR. */
+const jourDe = (d: string): string => (/^\d{4}-/.test(d) ? dateFr(d.slice(0, 10)) : d.slice(0, 10));
+/** Le résumé du bloc « Échanges » : le dernier échange et sa date ; sinon « Aucun échange pour l'instant ». PUR. */
+export function resumeEchanges(l: Pick<LigneEntretien, 'echanges' | 'mails'>): string {
+  const n = l.echanges?.nombre ?? (l.mails ?? []).length;
+  if (n === 0) return 'Aucun échange pour l’instant';
+  const der = l.echanges?.dernierLe ?? (l.mails ?? []).map((m) => m.le).sort().at(-1) ?? null;
+  return `${n} mail${n > 1 ? 's' : ''} échangé${n > 1 ? 's' : ''}${der !== null ? ` — dernier le ${jourDe(der)}` : ''}`;
+}
+/** Le résumé de « Historique des relances » : la plus récente (alerte au service gestion ou appel) avec sa date ; sinon « Aucune relance ». PUR. */
+export function resumeRelances(l: Pick<LigneEntretien, 'alertes' | 'appels'>): string {
+  const cle = (d: string): string => (/^\d{4}-/.test(d) ? d : `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}${d.slice(10)}`);
+  const tout = [...(l.alertes ?? []).map((a) => ({ k: cle(a.jour), t: `Alerte au service gestion n°${a.rang} le ${jourDe(a.jour)}` })),
+    ...(l.appels ?? []).map((a) => ({ k: cle(a.le), t: `Appel le ${a.le.slice(0, 10)} — ${LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}` }))];
+  if (tout.length === 0) return 'Aucune relance ni aucun appel pour l’instant';
+  return tout.sort((a, b) => b.k.localeCompare(a.k))[0].t;
+}
+/** Le résumé de « Entretiens réalisés » : le dernier avec sa date ; sinon « Aucun justificatif reçu ». PUR. */
+export function resumeRealises(l: Pick<LigneEntretien, 'realisations'>): string {
+  if (l.realisations.length === 0) return 'Aucun justificatif reçu pour ce bien';
+  const r = [...l.realisations].sort((a, b) => b.dateRealisation.localeCompare(a.dateRealisation))[0];
+  return `${libelleEntretien(r)} réalisé le ${dateFr(r.dateRealisation)}`;
+}
+export interface BlocLigne { cle: 'echanges' | 'relances' | 'realises'; titre: string; compteur: number; resume: string; contenu: ReactNode; ouvertParDefaut?: boolean; enveloppe?: number }
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 14h59) LA RANGÉE DES TROIS BLOCS : trois colonnes de même largeur (ligne 1 : le titre et son compteur ; ligne 2 : le résumé),
+ * chacune se déplie à la demande, toute la largeur, sous la rangée ; « Échanges » déplié d'office s'il y a au moins un mail (l'enveloppe rouge reste). À
+ * 390 px : l'une sous l'autre.
+ */
+function BlocsDeLaLigne({ l, blocs }: { l: LigneEntretien; blocs: readonly BlocLigne[] }) {
+  const [ouverts, setOuverts] = useState<ReadonlySet<string>>(() => new Set(blocs.filter((b) => b.ouvertParDefaut).map((b) => b.cle)));
+  const basculer = (k: string): void => setOuverts((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  return (
+    <div className="ent-blocs" data-ent-blocs={l.cle}>
+      <div className="ent-blocs-rangee">
+        {blocs.map((b) => (
+          <button key={b.cle} type="button" className={ouverts.has(b.cle) ? 'ent-bloc ent-bloc--ouvert' : 'ent-bloc'} aria-expanded={ouverts.has(b.cle)}
+            onClick={() => basculer(b.cle)} data-ent-bloc={b.cle} data-ent-bloc-ouvert={ouverts.has(b.cle) ? '1' : '0'}>
+            <span className="ent-bloc-titre"><span className="ent-bloc-fleche" aria-hidden="true">{ouverts.has(b.cle) ? '▾' : '▸'}</span>
+              {b.titre} ({b.compteur})
+              {(b.enveloppe ?? 0) > 0 && <span className="vgp-enveloppe" role="img" aria-label={`${b.enveloppe} mail${(b.enveloppe ?? 0) > 1 ? 's' : ''} non lu${(b.enveloppe ?? 0) > 1 ? 's' : ''}`} data-vgp-non-lus={b.enveloppe}>
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor"
+                  d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1.4 2L12 12.2 19.6 7H4.4ZM20 8.3l-7.4 5.1a1 1 0 0 1-1.2 0L4 8.3V17h16V8.3Z" /></svg></span>}
+            </span>
+            <span className="ent-bloc-resume" data-ent-bloc-resume={b.cle}>{b.resume}</span>
+          </button>
+        ))}
+      </div>
+      {blocs.filter((b) => ouverts.has(b.cle)).map((b) => (
+        <section key={b.cle} className="ent-bloc-contenu" data-ent-bloc-contenu={b.cle} aria-label={b.titre}>
+          <p className="ent-bloc-contenu-titre">{b.titre} ({b.compteur})</p>
+          {b.contenu}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -414,6 +484,16 @@ export const CSS_ENTRETIENS = `
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
+.ent .ent-blocs{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.ent .ent-blocs-rangee{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ent .ent-bloc{appearance:none;font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border:1px solid var(--color-svv-line);border-radius:10px;background:var(--color-svv-surface);color:var(--color-svv-ink);cursor:pointer;min-height:44px}
+.ent .ent-bloc--ouvert{border-color:var(--color-svv-ink)}
+.ent .ent-bloc-titre{display:flex;align-items:center;gap:6px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em;color:var(--color-svv-muted)}
+.ent .ent-bloc-fleche{font-size:.7rem}
+.ent .ent-bloc-resume{font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent .ent-bloc-contenu{border:1px solid var(--color-svv-line);border-radius:10px;padding:10px 12px;min-width:0}
+.ent .ent-bloc-contenu-titre{margin:0 0 6px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em;color:var(--color-svv-muted)}
+@media (max-width:600px){.ent .ent-blocs-rangee{grid-template-columns:minmax(0,1fr)}.ent .ent-bloc-resume{white-space:normal}}
 .ent-facture textarea[data-ent-appel-commentaire]{display:block;width:100%;box-sizing:border-box;min-height:5.2em;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:9px;font:inherit;line-height:1.5;color:var(--color-svv-ink);background:var(--color-svv-surface);resize:vertical}
 .ent-facture textarea[data-ent-appel-commentaire]:focus{border-color:var(--color-svv-ink);outline:none}
 `;
