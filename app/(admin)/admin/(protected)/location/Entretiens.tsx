@@ -763,7 +763,10 @@ export const CSS_ENTRETIENS = `
 .ent .ent-bloc-contenu{border:1px solid var(--color-svv-line);border-radius:10px;padding:10px 12px;min-width:0}
 .ent .ent-bloc-contenu-titre{margin:0 0 6px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em;color:var(--color-svv-muted)}
 @media (max-width:600px){.ent .ent-blocs-rangee{grid-template-columns:minmax(0,1fr)}.ent .ent-bloc-resume{white-space:normal}}
-.ent [data-ent-detail] dd{margin:0;padding-left:1.35em}
+/* 🔴 (Arno, 01/12/2026, 19h09) le texte qui suit chaque tiret en GRAS ; la ligne de détail dessous en graisse normale */
+.ent [data-ent-detail] dt{font-weight:700}
+.ent [data-ent-detail] dt .ent-tiret{font-weight:400}
+.ent [data-ent-detail] dd{margin:0;padding-left:1.35em;font-weight:400}
 .ent .ent-sans-date{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}
 .ent .ent-sans-date > dt,.ent .ent-sans-date > dd{grid-column:1}
 .ent .ent-sans-date > .ent-saisie-date{grid-column:2;grid-row:1 / span 2;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:8px}

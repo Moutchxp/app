@@ -534,7 +534,9 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 2) le bloc gris : un tiret de
     expect(container.querySelector('[data-ent-ligne="7-1"] .ent-tiret')?.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('[data-ent-ligne="10-5"] .ent-sans-date [data-ent-saisie-date]')).not.toBeNull();
     const css = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
-    expect(css).toContain('.ent [data-ent-detail] dd{margin:0;padding-left:1.35em}');
+    expect(css).toContain('.ent [data-ent-detail] dd{margin:0;padding-left:1.35em;font-weight:400}');
+    // 🔴 (19h09) le texte après le tiret en gras
+    expect(css).toContain('.ent [data-ent-detail] dt{font-weight:700}');
   });
 });
 
