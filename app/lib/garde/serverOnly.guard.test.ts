@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { build, type Metafile } from 'esbuild';
 import {
   violationsServerOnly, importeursNonAutorises, messageViolationsServerOnly, messageImporteursNonAutorises,
@@ -58,6 +58,15 @@ let scripts: string[];
 let vrais: Set<string>;
 let contenus: Map<string, string>;
 let dureeBuildMs = 0;
+/**
+ * 🔴 (Arno, 01/12/2026) LE FLAKE « ENOENT … __garde_eslint_tmp__.ts » (docs/FLAKES_CONNUS.md) : la garde ESLint réelle crée puis efface un fichier temporaire
+ * sous app/lib/svv/ pendant que cette garde liste puis lit app/. Un fichier LISTÉ PUIS DISPARU est ignoré (ENOENT seulement : toute autre erreur reste une
+ * erreur) ; chaque fichier sauté est vérifié absent à la fin, et ils restent marginaux — le même remède que dateSortieUnique.test.ts (25/11/2026).
+ */
+const disparus: string[] = [];
+function lireSiPresent(f: string): string | null {
+  try { return readFileSync(f, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') { disparus.push(f); return null; } throw e; }
+}
 
 beforeAll(async () => {
   scripts = scriptsCli();
@@ -73,7 +82,7 @@ beforeAll(async () => {
   graphe = grapheDepuisMetafile(res.metafile.inputs);
 
   // Contenus lus UNE fois ; vrais importeurs de server-only = motif d'import réel.
-  contenus = new Map(fichiersApp().map((f) => [f, readFileSync(f, 'utf8')]));
+  contenus = new Map(fichiersApp().flatMap((f) => { const src = lireSiPresent(f); return src === null ? [] : [[f, src] as [string, string]]; }));
   vrais = new Set([...contenus].filter(([, src]) => RE_SERVER_ONLY.test(src)).map(([f]) => f));
 }, 30_000);
 
@@ -106,5 +115,15 @@ describe('F2/B — liste blanche des importeurs de jetonCada.ts', () => {
 
     const intrus = importeursNonAutorises(importeurs, AUTORISES_JETONCADA);
     expect(intrus, messageImporteursNonAutorises(cible, intrus, AUTORISES_JETONCADA)).toEqual([]);
+  });
+});
+
+describe('🔴 (01/12/2026) le flake ENOENT : un fichier sauté a VRAIMENT disparu, et ils restent marginaux', () => {
+  it('chaque fichier sauté est absent ; moins de 5 ; un dossier n’est pas toléré', () => {
+    for (const f of disparus) expect(existsSync(f), `${f} sauté alors qu'il existe`).toBe(false);
+    expect(disparus.length).toBeLessThan(5);
+    expect(() => lireSiPresent('app/lib/location')).toThrow(/EISDIR/);
+    expect(lireSiPresent('app/lib/svv/__fichier_qui_n_existe_pas__.ts')).toBeNull();
+    disparus.pop();
   });
 });

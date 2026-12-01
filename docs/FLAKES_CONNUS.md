@@ -392,3 +392,23 @@ d'échec, le message porte : **longueurs**, **nombre d'octets divergents**, **5 
 - `timed out in 15000ms` : ce n'est plus la charge seule — un rendu qui ne se termine pas (boucle de rendu : voir la mémoire « suite figée »), à instruire.
 - Une assertion fausse (`expected …`) : ce n'est PAS ce flake.
 
+## `serverOnly.guard.test.ts` — `ENOENT … app/lib/svv/__garde_eslint_tmp__.ts` dans le `beforeAll` (01/12/2026) — ✅ CORRIGÉ
+
+### ✅ PROUVÉ
+
+- Une occurrence le 01/12/2026 (lot « date d'entretien à renseigner »), dans la suite ENTIÈRE ; verte au relancement, sans changement de code.
+  `Error: ENOENT: no such file or directory, open 'app/lib/svv/__garde_eslint_tmp__.ts'` (`serverOnly.guard.test.ts:76`, `readFileSync` des contenus).
+- **Cause : la MÊME course que `dateSortieUnique.test.ts` (25/11/2026)** — `app/lib/analytics/gardeImports.test.ts` crée puis efface ce fichier temporaire
+  pendant que la garde liste tout `app/` puis lit chaque fichier. Ce n'est PAS un dépassement de délai : un délai plus long n'y changerait rien.
+
+### Correction (01/12/2026, décision d'Arno : « le même correctif » que CaracteristiquesBien.test.tsx, appliqué ici comme le remède propre à cette course)
+
+- La garde ignore un fichier **listé puis disparu** (`lireSiPresent` : `null` sur **ENOENT seulement**, toute autre erreur fait échouer) ; chaque fichier
+  sauté est vérifié **absent** à la fin, et ils doivent rester marginaux (< 5). Le contrôle n'est pas affaibli : un vrai fichier est toujours lu.
+- Son délai de `beforeAll` reste 30 s (il n'a jamais été dépassé).
+
+### Conduite à tenir si rouge
+
+- « sauté alors qu'il existe » : ce n'est PAS ce flake — un vrai fichier a été ignoré, à instruire.
+- Une autre garde qui parcourt `app/` et tombe en ENOENT sur un fichier temporaire d'épreuve : même course, même remède.
+
