@@ -2715,6 +2715,18 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - `npm test` vert (1 955 fichiers, 29 090) ; banc Chrome (vraies données de recette, vraie feuille de style), ordinateur et 390 px, clair et sombre
   (`.captures/entretiens-drive/`, `.captures/entretiens-reserves/`). Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 15h54 et 16h00 — « Suite à un appel » : deux mails et leur proposition après « Noter un appel » — `297f92e6` + **migration 532** (NON en production, NON poussé)
+- Troisième réserve « Suite à un appel » (« Suite à appel — échange », « Suite à appel — message laissé », textes EXACTS d'Arno) dans les cinq catégories,
+  groupe distinct de la liste, en plus de Rappels / Urgence (inchangées) ; acceptée par le serveur partout. {liste} : chaque entretien du bien,
+  « (à réaliser avant le …) », « (date limite dépassée depuis le …) » ou sans date. Après « Noter un appel » : joint / promesse → échange, message laissé →
+  message laissé, injoignable → rien ; « Ouvrir le mail » déplie la ligne et ouvre la fenêtre préremplie au seul locataire (Location : la Gestion,
+  `entretienMail` + `entretienModele`) ; rien ne part sans « Envoyer » ; « Plus tard » : l'appel reste.
+- **Migration 532** (contrainte des modèles élargie, aucune ligne touchée), éprouvée sur copie jetable (effacée) ; **NON appliquée à `svav_recette`** :
+  en recette, un mail « Suite à un appel » est rattaché à sa ligne comme « message libre » (repli de `noterMailEntretien`) tant qu'elle n'y est pas.
+- `npm test` vert (1 956 fichiers, 29 103) ; banc Chrome (vraies données de recette), ordinateur et 390 px, clair et sombre (`.captures/entretiens-suite-appel/`).
+  Échec intermittent constaté deux fois aujourd'hui : `CaracteristiquesBien.test.tsx` (« Annuler, Échap… »), vert seul et au relancement.
+  Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
