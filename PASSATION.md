@@ -2744,6 +2744,25 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - `npm test` vert (1 958 fichiers, 29 120) ; banc Chrome (vraies données de recette), ordinateur et 390 px, clair et sombre (`.captures/entretiens-bien-vacant/`).
   Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 16h59 — Entretiens : bloc gris, retour depuis la fiche dans l'état quitté, recherche vidée, « Propriétaire à renseigner » — `eda0447c`, `c0be9252`, `97d78a87`, `8af59127` (NON en production, NON poussé, aucune migration)
+- `eda0447c` : bloc gris = « Date d'entrée du locataire dans le bien » + date seule (vacant : « Date de sortie du dernier locataire » + date, ou
+  « Bien vacant ») ; nom / e-mail / téléphone seulement dans la colonne LOCATAIRE ; l'absence d'e-mail reste en rouge en tête de ligne.
+- `c0be9252` : l'état de l'écran Entretiens dans l'adresse (`entCats`, `entLignes`, `entBlocs` — clés `echanges` / `relances` / `realises` —,
+  `entQ`, `entDefil` ; `lib/location/etatEcranEntretiens.ts`, lu strictement) ; « Fiche du bien » → `?retour=` (`retourInterne` / `avecRetour`,
+  `lib/navigation/retour.ts` : chemin `/admin/…` seulement) ; fiche : deux retours vers le départ (`LienRetour direct`) ; « Modifier » transmet
+  (`retourDeLaPage`), `retourVersLaFiche(id, true, retour)`. Cause du défaut : `router.push` vers la fiche après « Annuler » notait un nouveau départ
+  (l'origine de la fiche devenait « Modifier ») et l'état de l'écran n'était pas inscrit. Sans `?retour=`, rien ne change (le mécanisme du 11/11 reste
+  le seul). « 20 % à restituer » n'a pas de bouton « Fiche du bien ».
+- `97d78a87` : la recherche vidée replie les cinq catégories (l'`onToggle` des `<details>` ouverts par la recherche les inscrivait) et les lignes
+  dépliées pendant la recherche. ⚠️ Commit fait sur une suite à 1 échec : le flake connu `CaracteristiquesBien.test.tsx` (« Annuler, Échap… », 3e fois
+  aujourd'hui), vert seul et suite entière verte au relancement (1 959 fichiers).
+- `8af59127` : bien vacant sans propriétaire en fiche → ligne `{lot}-p0`, « Bien vacant — Propriétaire à renseigner » en rouge, « Fiche du bien » et
+  « Justificatif reçu », comptée ; exclue des rappels J-45 et des alertes internes ; ni mail, ni appel, ni Drive. Cas 16 : pastille 16 → 17
+  (11 dépassés, 5 alertes, 1 date à renseigner) ; aucun bien réel de la recette dans ce cas.
+- `npm test` vert (1 959 fichiers, 29 135) ; banc Chrome (vraies données de recette) ordinateur et 390 px, clair et sombre
+  (`.captures/entretiens-1659/`) ; l'aller-retour fiche / Modifier n'est éprouvé que par vitest (pages protégées, pas d'identifiants de recette).
+  Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
