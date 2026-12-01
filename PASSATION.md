@@ -2588,6 +2588,45 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   recaler à la demande d'Arno — cette fois AVEC une migration (526).
 - ⚠️ Faute de l'agent signalée à Arno : un `git stash list` lancé par erreur (lecture seule, sortie vide, rien changé) — interdit, ne se reproduira pas.
 
+### 01/12/2026, 11h34 — SUIVI DES ENTRETIENS, lots E1 `96c3bab0`, E2 `0fdc877f`, E3 `a11533b1` + **migrations 527, 528, 529** (NON en production, NON poussés)
+- Demande d'Arno : « je veux que tu crées un nouveau bouton dans la colonne de gauche juste en dessous du bouton "20 % à restituer" et avant "Syndics".
+  Et tu vas mettre en place un suivi un peu à l'image de celui que l'on a créé pour le suivi des "20 % à restituer" » (règles 1 à 9 de son prompt).
+- **E1 `96c3bab0` — l'écran « Entretiens »** (Gestion : colonne de gauche, sous « 20 % à restituer », avant « Syndics » ; Location : ligne de titre, après
+  « 20 % à restituer » — la Location n'a pas de colonne de gauche). Une ligne par locataire en place d'un bien EN GESTION dont « Entretien à prévoir » = Oui
+  (colocation : une chacun ; vacant : aucune). Catégories « Entretien dépassé » (rouge), « Alerte » (orange, ≤ 45 j), « À venir », « Date à renseigner »,
+  « À jour » ; compteur dans chaque titre ; pastille du bouton = Alerte + Dépassé. Cartes et blocs SORTIS du 20 % sans copie (`SuiviCartes.tsx`).
+  **« Facture reçue »** : date de réalisation (obligatoire, jamais future) + facture (obligatoire : pièce jointe d'un mail du bien, ou fichier téléversé sur
+  le stockage de l'application `location/entretiens/<bien>/…` — JAMAIS le Drive ni « Documents clients scannés ») ; nouvelle date = réalisation +
+  périodicité ; l'ancienne échéance retirée (gardée), journal `location_entretien_realise`, historique « Entretiens réalisés » dans la ligne.
+  **Migration 527** (`gestion_lot_entretien_realisation`, ajout seul).
+- **E2 `0fdc877f` — la boîte mail annexe de chaque ligne**, le module d'envoi du 20 % PARTAGÉ (`SuiviMail.tsx`, le 20 % y passe désormais, DOM identique) :
+  « Envoyer un mail » (Gestion ; la Location mène à la ligne sur la Gestion, module déplié), trois modèles pré-remplis modifiables (« Rappel d'entretien »,
+  « Relance — entretien à prévoir », « Entretien dépassé — urgence » ; entretiens et dates insérés d'office ; AUCUN article de loi ; modèle conseillé selon
+  la catégorie), un mail = un locataire (contrôle à l'écran ET au serveur, adresses relues en base, locataire sorti refusé), le bien de la ligne pour seule
+  cible + rattachement « suite » (les réponses en héritent), ÉCHANGES (n), enveloppe rouge (lu / non lu de Gmail), « Répondre » dans le fil ; repère
+  **« Pièce jointe reçue — facture ? »** qui ouvre « Facture reçue » avec cette pièce cochée (le serveur l'accepte aussi avant que la relève l'ait rattachée
+  au bien, si elle est dans une conversation d'une ligne de CE bien). **Migration 528** (`gestion_location_mail_entretien`, ajout seul, origine
+  manuel / automatique).
+- **E3 `a11533b1` — le rappel automatique à J-45** : un jour ouvré, entre 9 h et 11 h ; J-45 un week-end ou un férié (11 fériés nationaux, Pâques calculé)
+  → jour ouvré suivant ; UNE fois par échéance (entretien + date) et par locataire, **trace posée et validée AVANT la mise en file** ; un mail par
+  locataire qui regroupe ses entretiens dus ; jamais pour une date passée ni sans adresse (dits au journal) ; rattrapage : une échéance déjà à moins de
+  45 jours part au passage suivant. Il part de la **file de la boîte Gestion** (`mettreEnFile`, auteur « Rappel automatique des entretiens ») : historique
+  du bien, boîte générale, boîte annexe de la ligne. **Interrupteur « Envoi automatique des rappels d'entretien » DÉSACTIVÉ par défaut** (aucune ligne
+  posée par la migration, en recette comme en production) — Paramètres Location › nouvel onglet **« Rappels d'entretien »** (en dernier) : activer demande
+  une confirmation ; aperçu « Mails qui partiraient au prochain passage » ; journal des passages (un par jour ouvré : passage, interrupteur coupé, échec).
+  **La minuterie arrive par la MISE EN PRODUCTION** (portée par `minuteriePrevisite.ts`, celle de l'alerte du 20 %, démarrée par le serveur web) —
+  aucun script d'installation. **Migration 529** (interrupteur, traces, passages ; ajout seul).
+- **Épreuves** : 526+527 (`svav_test_entretien527`), 526-528 (`svav_test_entretien528`), 526-529 (`svav_test_entretien529`) sur des copies jetables de la
+  recette, toutes effacées ; rejouables ; UPDATE / DELETE / TRUNCATE refusés par la base ; vraies fonctions éprouvées (lot 7 « ESSAI RATTACHEMENT », deux
+  colocataires : un rappel chacun, rien en interrupteur coupé, rien le lendemain ; vraie `mettreEnFile` acceptée, sans travailleur d'envoi) — journaux
+  `.captures/entretiens-e1/`, `-e2/`, `-e3/`. ⚠️ **527 à 529 NON appliquées à `svav_recette`** ; **épreuve copie-prod à faire avant la production**.
+- `npm test` vert après chaque lot (dernier : 1 949 fichiers, 29 004) ; banc Chrome (vrais composants, données _TEST, aucun envoi) ordinateur et 390 px,
+  clair et sombre ; `/admin/login` sans « Build Error ». Aucun envoi réel. Scripts `1` à `6` NON recalés (calés sur `6341c241`) — à recaler à la
+  demande d'Arno, AVEC les migrations 526 à 529.
+- **À dire / à décider par Arno** : (1) l'en-tête de la Gestion est GARDÉ sur l'écran « Entretiens » (son retrait n'était accordé que pour le 20 %) —
+  le retirer aussi ? (2) « À jour » = échéance posée par « Facture reçue », ni en alerte ni dépassée ; (3) au banc, « Fiche du bien » paraît plus haut que
+  « Facture reçue » (banc sans Tailwind compilé) : à regarder dans l'application.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
