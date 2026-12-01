@@ -204,21 +204,33 @@ export const REFUS_DATE_EXISTANTE = 'Cet entretien a déjà une date anniversair
  * date anniversaire enregistrée = dernier entretien + périodicité, CALCULÉE ICI (la règle de « Justificatif reçu ») ; un dernier entretien dans le futur est
  * refusé. Même donnée, même journal (qui garde les deux dates).
  */
-export type SorteDateSaisie = 'anniversaire' | 'dernier';
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 19h09) « par défaut on coche les deux cases ; on peut dissocier si on le souhaite, et dans ce cas on a 2 dates à enregistrer » :
+ *   · `dernier` (les deux cases) : la date anniversaire = dernier entretien + périodicité ;
+ *   · `dernier_et_anniversaire` (dissociées) : la date anniversaire saisie sert telle quelle aux rappels ; le dernier entretien est une information ;
+ *   · `anniversaire` (sans dernier entretien) : la date anniversaire seule.
+ * Le dernier entretien DÉCLARÉ est conservé sur le bien (536, « déclaré le … (sans justificatif) ») ; il ne fait jamais passer la ligne en « À jour ».
+ */
+export const declarationDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_lot_entretien_declaration', 'date_dernier_entretien');
+export type SorteDateSaisie = 'anniversaire' | 'dernier' | 'dernier_et_anniversaire';
 export async function poserDateAnniversaireManquante(lotId: number, entretienId: number,
   brut: { dateAnniversaire?: unknown; periodicite?: unknown; sorteDate?: unknown; dateDernierEntretien?: unknown }, auteur: Auteur):
   Promise<{ ok: true; libelle: string; dateAnniversaire: string; periodiciteMois: number; dateDernierEntretien: string | null } | { ok: false; motif: string }> {
   const p = brut.periodicite;
   if (typeof p !== 'number' || !Number.isInteger(p) || p < PERIODICITE_MIN || p > PERIODICITE_MAX) return { ok: false, motif: 'La périodicité est un nombre entier de mois, de 1 à 120. Rien n’est enregistré.' };
-  if (brut.sorteDate !== undefined && brut.sorteDate !== 'anniversaire' && brut.sorteDate !== 'dernier') return { ok: false, motif: 'Choix de la date illisible. Rien n’est enregistré.' };
+  if (brut.sorteDate !== undefined && brut.sorteDate !== 'anniversaire' && brut.sorteDate !== 'dernier' && brut.sorteDate !== 'dernier_et_anniversaire') return { ok: false, motif: 'Choix de la date illisible. Rien n’est enregistré.' };
   let dernier: string | null = null;
   let date: string;
-  if (brut.sorteDate === 'dernier') {
+  if (brut.sorteDate === 'dernier' || brut.sorteDate === 'dernier_et_anniversaire') {
     dernier = typeof brut.dateDernierEntretien === 'string' ? brut.dateDernierEntretien.trim() : '';
     if (!dateValide(dernier)) return { ok: false, motif: 'La date du dernier entretien n’est pas une date valide. Rien n’est enregistré.' };
     const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
     if (dernier > j[0].j) return { ok: false, motif: 'La date du dernier entretien est dans le futur : un entretien à venir n’est pas un entretien réalisé. Rien n’est enregistré.' };
-    date = nouvelleDateAnniversaire(dernier, p);
+    if (brut.sorteDate === 'dernier') date = nouvelleDateAnniversaire(dernier, p);
+    else {
+      date = typeof brut.dateAnniversaire === 'string' ? brut.dateAnniversaire.trim() : '';
+      if (!dateValide(date)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide. Rien n’est enregistré.' };
+    }
   } else {
     date = typeof brut.dateAnniversaire === 'string' ? brut.dateAnniversaire.trim() : '';
     if (!dateValide(date)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide. Rien n’est enregistré.' };
@@ -226,6 +238,7 @@ export async function poserDateAnniversaireManquante(lotId: number, entretienId:
   if (!(await entretienDisponible())) return { ok: false, motif: SANS_379 };
   const avec526 = await periodiciteDisponible();
   if (!avec526 && p !== PERIODICITE_DEFAUT) return { ok: false, motif: SANS_526 };
+  const avec536 = await declarationDisponible();
   const r = await withTransaction(async (q) => {
     const { rows } = await q<{ sorte: Entretien['sorte']; nom: string | null; d: string | null }>(
       'SELECT sorte, nom, date_anniversaire::text AS d FROM gestion_lot_entretien WHERE id = $1 AND lot_id = $2 AND retire_le IS NULL FOR UPDATE', [entretienId, lotId]);
@@ -233,15 +246,21 @@ export async function poserDateAnniversaireManquante(lotId: number, entretienId:
     if (e === undefined) return { ok: false as const, motif: 'Cet entretien n’est plus sur la fiche du bien : rien n’est enregistré.' };
     if (e.d !== null) return { ok: false as const, motif: REFUS_DATE_EXISTANTE };
     await q('UPDATE gestion_lot_entretien SET retire_le = now(), retire_par_libelle = $2 WHERE id = $1', [entretienId, auteur.libelle]);
-    if (avec526) await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5, $6)', [lotId, e.sorte, e.nom, date, p, auteur.libelle]);
-    else await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5)', [lotId, e.sorte, e.nom, date, auteur.libelle]);
+    const { rows: neuf } = avec526
+      ? await q<{ id: string }>('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5, $6) RETURNING id::text', [lotId, e.sorte, e.nom, date, p, auteur.libelle])
+      : await q<{ id: string }>('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5) RETURNING id::text', [lotId, e.sorte, e.nom, date, auteur.libelle]);
+    // 🔴 (19h09) le dernier entretien DÉCLARÉ, conservé sur le bien (sans justificatif : jamais « À jour »)
+    if (dernier !== null && avec536) {
+      await q(`INSERT INTO gestion_lot_entretien_declaration (lot_id, entretien_id, sorte, nom, date_dernier_entretien, date_anniversaire, periodicite_mois, sert_de_date_anniversaire, saisi_par, saisi_par_libelle)
+        VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10)`, [lotId, Number(neuf[0].id), e.sorte, e.nom, dernier, date, p, brut.sorteDate === 'dernier', auteur.id, auteur.libelle]);
+    }
     return { ok: true as const, libelle: libelleEntretien(e) };
   });
   if (!r.ok) return r;
   // l'« Historique des modifications » de la fiche du bien (même ligne que « Modifier le bien » : groupe « DPE et entretiens »)
   const fr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   const c = { champ: `Entretien — ${r.libelle}`, avant: '(vide)',
-    apres: `${dernier !== null ? `dernier entretien le ${fr(dernier)} → ` : ''}date anniversaire ${fr(date)} · périodicité ${libellePeriodicite(p)}` };
+    apres: `${dernier !== null ? `dernier entretien le ${fr(dernier)}${brut.sorteDate === 'dernier' ? ' → ' : ' ; '}` : ''}date anniversaire ${fr(date)} · périodicité ${libellePeriodicite(p)}` };
   await query(`INSERT INTO gestion_journal (entite, entite_id, action, valeur_avant, valeur_apres, commentaire, auteur_id, auteur_libelle)
     VALUES ('annuaire_lot', $1, 'location_encart_modifie', $2, $3, $4, $5, $6)`,
     [lotId, `${c.champ} : ${c.avant}`, `${c.champ} : ${c.apres}`, `DPE et entretiens — ${phraseChangement(c)} (saisie depuis l’écran Entretiens)`, auteur.id, auteur.libelle]);

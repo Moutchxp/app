@@ -151,6 +151,13 @@ export async function lireSuiviEntretiens(o: {
     }
     for (const l of lignes) l.proprietaires = par.get(l.lotId) ?? [];
   }
+  // 🔴 (Arno, 01/12/2026, 19h09) les derniers entretiens déclarés (536), pour « Entretiens réalisés » — LECTURE SEULE
+  if (await colonneExisteMemo('gestion_lot_entretien_declaration', 'date_dernier_entretien')) {
+    const { rows: dc } = await query<{ lot: string; sorte: SorteEntretien; nom: string | null; d: string; sert: boolean }>(
+      `SELECT lot_id::text AS lot, sorte, nom, date_dernier_entretien::text AS d, sert_de_date_anniversaire AS sert FROM gestion_lot_entretien_declaration
+        WHERE lot_id = ANY($1::bigint[]) ORDER BY date_dernier_entretien DESC, id DESC`, [lots]);
+    for (const l of lignes) l.declarations = dc.filter((x) => Number(x.lot) === l.lotId).map((x) => ({ sorte: x.sorte, nom: x.nom, dateDernierEntretien: x.d, sertDeDateAnniversaire: x.sert }));
+  }
   await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);
   // 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 %, il faut afficher les coordonnées des locataires et des propriétaires chacun dans leur colonne »

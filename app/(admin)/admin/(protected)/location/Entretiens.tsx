@@ -435,13 +435,21 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
               {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
           </ul>)}
             </> },
-          { cle: 'realises', titre: 'Entretiens réalisés', compteur: l.realisations.length, resume: resumeRealises(l),
+          { cle: 'realises', titre: 'Entretiens réalisés', compteur: l.realisations.length + (l.declarations ?? []).length, resume: resumeRealises(l),
             contenu: <>
-        {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucun justificatif reçu pour ce bien.</p> : (
+        {l.realisations.length === 0 && (l.declarations ?? []).length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucun justificatif reçu pour ce bien.</p> : l.realisations.length === 0 ? null : (
           <ul className="ent-historique" data-ent-realisations>
             {l.realisations.map((r) => (
               <li key={r.id} data-ent-realisation={r.id}><strong>{libelleEntretien(r)}</strong> réalisé le {dateFr(r.dateRealisation)}{r.dateAnniversaire !== null ? ` (échéance du ${dateFr(r.dateAnniversaire)})` : ''}
                 {' '}→ prochaine date anniversaire le {dateFr(r.nouvelleDate)} · justificatif « {r.factureNom} » <span className="loc-muet">— saisi le {r.saisiLe} par {r.saisiPar}</span></li>
+            ))}
+          </ul>
+        )}
+        {/* 🔴 (Arno, 01/12/2026, 19h09) le dernier entretien DÉCLARÉ (sans justificatif) : il ne fait pas passer la ligne en « À jour » */}
+        {(l.declarations ?? []).length > 0 && (
+          <ul className="ent-historique" data-ent-declarations>
+            {(l.declarations ?? []).map((d, i) => (
+              <li key={i} data-ent-declaration={i}><strong>{libelleEntretien(d)}</strong> déclaré le {dateFr(d.dateDernierEntretien)} <span className="loc-muet">(sans justificatif)</span></li>
             ))}
           </ul>
         )}
@@ -469,8 +477,11 @@ export function resumeRelances(l: Pick<LigneEntretien, 'alertes' | 'appels'>): s
   return tout.sort((a, b) => b.k.localeCompare(a.k))[0].t;
 }
 /** Le résumé de « Entretiens réalisés » : le dernier avec sa date ; sinon « Aucun justificatif reçu ». PUR. */
-export function resumeRealises(l: Pick<LigneEntretien, 'realisations'>): string {
-  if (l.realisations.length === 0) return 'Aucun justificatif reçu pour ce bien';
+export function resumeRealises(l: Pick<LigneEntretien, 'realisations' | 'declarations'>): string {
+  if (l.realisations.length === 0) {
+    const d = (l.declarations ?? [])[0];
+    return d === undefined ? 'Aucun justificatif reçu pour ce bien' : `${libelleEntretien(d)} déclaré le ${dateFr(d.dateDernierEntretien)} (sans justificatif)`;
+  }
   const r = [...l.realisations].sort((a, b) => b.dateRealisation.localeCompare(a.dateRealisation))[0];
   return `${libelleEntretien(r)} réalisé le ${dateFr(r.dateRealisation)}`;
 }
@@ -490,12 +501,22 @@ function Tiret() { return <span className="ent-tiret" aria-hidden="true">— </s
  * « Confirmer » reste inactif tant que la case n'est pas cochée ; « Annuler » ferme sans rien écrire. Aucun mail.
  */
 function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: () => void }) {
-  const [date, setDate] = useState('');
   const [periodicite, setPeriodicite] = useState(PERIODICITE_DEFAUT);
-  // 🔴 (Arno, 01/12/2026, 18h04) « Date anniversaire » (défaut) ou « Date du dernier entretien » : la date anniversaire = dernier entretien + périodicité
-  const [sorteDate, setSorteDate] = useState<'anniversaire' | 'dernier'>('anniversaire');
-  const anniversaire = date === '' ? '' : sorteDate === 'dernier' ? nouvelleDateAnniversaire(date, periodicite) : date;
-  const futur = sorteDate === 'dernier' && date !== '' && date > aujourdhui;
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 19h09, remplace les deux boutons de 18h04) « par défaut la date du dernier entretien devient la nouvelle date anniversaire du
+   * prochain entretien, donc par défaut on coche les deux cases ; on peut dissocier si on le souhaite, et dans ce cas on a 2 dates à enregistrer » :
+   *   · les deux cases : un champ (le dernier entretien) ; le prochain rappel = dernier entretien + périodicité ;
+   *   · « Elle sert de date anniversaire » décochée : deux champs, la date anniversaire saisie sert telle quelle ; le dernier entretien, une information ;
+   *   · « Date du dernier entretien » décochée : la date anniversaire seule.
+   */
+  const [avecDernier, setAvecDernier] = useState(true);
+  const [sertAnniv, setSertAnniv] = useState(true);
+  const [dateDernier, setDateDernier] = useState('');
+  const [dateAnniv, setDateAnniv] = useState('');
+  const sorteDate: 'anniversaire' | 'dernier' | 'dernier_et_anniversaire' = !avecDernier ? 'anniversaire' : sertAnniv ? 'dernier' : 'dernier_et_anniversaire';
+  const anniversaire = sorteDate === 'dernier' ? (dateDernier === '' ? '' : nouvelleDateAnniversaire(dateDernier, periodicite)) : dateAnniv;
+  const futur = avecDernier && dateDernier !== '' && dateDernier > aujourdhui;
+  const pret = (!avecDernier || dateDernier !== '') && (sorteDate === 'dernier' || dateAnniv !== '') && !futur;
   const [fenetre, setFenetre] = useState(false);
   const [coche, setCoche] = useState(false);
   const [envoi, setEnvoi] = useState(false);
@@ -508,7 +529,7 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
     try {
       const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
         body: JSON.stringify({ action: 'date-anniversaire', lotId: l.lotId, entretienId: e.entretienId, periodicite, sorteDate,
-          ...(sorteDate === 'dernier' ? { dateDernierEntretien: date } : { dateAnniversaire: date }) }) });
+          ...(avecDernier ? { dateDernierEntretien: dateDernier } : {}), ...(sorteDate !== 'dernier' ? { dateAnniversaire: dateAnniv } : {}) }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
       if (r.ok && d.etat === 'ok') { fermer(); onEnregistre(); return; }
       setMotif(d.motif ?? 'Enregistrement impossible : rien n’est enregistré.');
@@ -517,14 +538,15 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
   return (
     <div className="ent-saisie-date" data-ent-saisie-date={repere}>
       <fieldset className="ent-saisie-sorte" data-ent-saisie-sorte={repere}><legend className="ent-saisie-sorte-titre">Je saisis</legend>
-        {(['anniversaire', 'dernier'] as const).map((k) => (
-          <label key={k} className="ent-saisie-sorte-choix"><input type="radio" name={`sorte-${repere}`} value={k} checked={sorteDate === k} onChange={() => setSorteDate(k)} data-ent-saisie-sorte-choix={k} />
-            {k === 'anniversaire' ? 'Date anniversaire' : 'Date du dernier entretien'}</label>))}
+        <label className="ent-saisie-sorte-choix"><input type="checkbox" checked={avecDernier} onChange={(x) => setAvecDernier(x.target.checked)} data-ent-saisie-case="dernier" />Date du dernier entretien</label>
+        <label className="ent-saisie-sorte-choix"><input type="checkbox" checked={avecDernier && sertAnniv} disabled={!avecDernier} onChange={(x) => setSertAnniv(x.target.checked)} data-ent-saisie-case="sert" />Elle sert de date anniversaire</label>
       </fieldset>
-      <label className="loc-champ"><span>{sorteDate === 'dernier' ? 'Dernier entretien' : 'Date anniversaire'}</span>
-        <input type="date" value={date} max={sorteDate === 'dernier' ? aujourdhui : undefined} onChange={(x) => setDate(x.target.value)} data-ent-saisie-date-champ={repere} /></label>
+      {avecDernier && <label className="loc-champ"><span>Date du dernier entretien</span>
+        <input type="date" value={dateDernier} max={aujourdhui} onChange={(x) => setDateDernier(x.target.value)} data-ent-saisie-date-champ={repere} data-ent-saisie-champ="dernier" /></label>}
+      {sorteDate !== 'dernier' && <label className="loc-champ"><span>Date anniversaire</span>
+        <input type="date" value={dateAnniv} onChange={(x) => setDateAnniv(x.target.value)} {...(avecDernier ? {} : { 'data-ent-saisie-date-champ': repere })} data-ent-saisie-champ="anniversaire" /></label>}
       <ChampPeriodicite valeur={periodicite} onChange={setPeriodicite} repere={repere} />
-      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={date === '' || futur} onClick={() => setFenetre(true)} data-ent-saisie-date-valider={repere}>Valider</button>
+      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!pret} onClick={() => setFenetre(true)} data-ent-saisie-date-valider={repere}>Valider</button>
       {futur && <p className="cp-refus" role="alert" data-ent-saisie-futur>La date du dernier entretien ne peut pas être dans le futur.</p>}
       {fenetre && <FenetreCarte titre="Enregistrer la date anniversaire ?" onFermer={fermer}
         texte="Cette date et cette périodicité seront enregistrées dans les caractéristiques du bien (la même donnée que sa fiche). Aucun mail n’est envoyé."
@@ -534,8 +556,11 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
               <div><dt>Bien</dt><dd>{l.logement ?? `Bien ${l.lotId}`}</dd></div>
               <div><dt>Entretien</dt><dd>{libelleEntretien(e)}</dd></div>
               {sorteDate === 'dernier'
-                ? <div><dt>Dates</dt><dd data-ent-saisie-deux-dates>{date === '' ? '—' : `Dernier entretien le ${dateFr(date)} → date anniversaire le ${dateFr(anniversaire)}`}</dd></div>
-                : <div><dt>Date anniversaire</dt><dd>{date === '' ? '—' : dateFr(date)}</dd></div>}
+                ? <div><dt>Dates</dt><dd data-ent-saisie-deux-dates>{dateDernier === '' ? '—' : `Dernier entretien le ${dateFr(dateDernier)} → prochain rappel avant le ${dateFr(anniversaire)}`}</dd></div>
+                : sorteDate === 'dernier_et_anniversaire'
+                  ? <><div><dt>Dernier entretien</dt><dd data-ent-saisie-dernier>{dateDernier === '' ? '—' : dateFr(dateDernier)}</dd></div>
+                    <div><dt>Date anniversaire</dt><dd data-ent-saisie-anniversaire>{dateAnniv === '' ? '—' : `${dateFr(dateAnniv)} (sert aux rappels)`}</dd></div></>
+                  : <div><dt>Date anniversaire</dt><dd>{dateAnniv === '' ? '—' : dateFr(dateAnniv)}</dd></div>}
               <div><dt>Périodicité</dt><dd>{libellePeriodicite(periodicite)}</dd></div>
               <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{TITRES_CATEGORIES_ENTRETIEN[apres]}</dd></div>
             </dl></section>

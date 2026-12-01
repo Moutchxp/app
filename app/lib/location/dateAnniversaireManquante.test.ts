@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
  * la lecture de la fiche (`lireEntretiens`) relit la même table. Rien n'est écrit en base réelle.
  */
 type Ligne = { id: number; lot_id: number; sorte: string; nom: string | null; date: string | null; p: number; retire: boolean };
-const h = vi.hoisted(() => ({ table: [] as Ligne[], journal: [] as unknown[][], suivant: 100 }));
+const h = vi.hoisted(() => ({ table: [] as Ligne[], journal: [] as unknown[][], suivant: 100, declarations: [] as unknown[][] }));
 const executer = async (s: string, v: unknown[] = []) => {
   const t = s.replace(/\s+/g, ' ');
   if (t.startsWith('SELECT entretien_a_prevoir AS a FROM gestion_annuaire_lot')) return { rows: [{ a: true }] };
@@ -16,11 +16,12 @@ const executer = async (s: string, v: unknown[] = []) => {
     return { rows: h.table.filter((l) => l.id === v[0] && l.lot_id === v[1] && !l.retire).map((l) => ({ sorte: l.sorte, nom: l.nom, d: l.date })) };
   if (t.startsWith('UPDATE gestion_lot_entretien SET retire_le = now()')) { h.table.forEach((l) => { if (l.id === v[0]) l.retire = true; }); return { rows: [], rowCount: 1 }; }
   if (t.startsWith('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois')) {
-    h.table.push({ id: h.suivant++, lot_id: v[0] as number, sorte: v[1] as string, nom: v[2] as string | null, date: v[3] as string, p: v[4] as number, retire: false }); return { rows: [] };
+    const id = h.suivant++; h.table.push({ id, lot_id: v[0] as number, sorte: v[1] as string, nom: v[2] as string | null, date: v[3] as string, p: v[4] as number, retire: false }); return { rows: [{ id: String(id) }] };
   }
   if (t.includes('FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL'))
     return { rows: h.table.filter((l) => l.lot_id === v[0] && !l.retire).map((l) => ({ sorte: l.sorte, nom: l.nom, d: l.date, p: l.p })) };
   if (t.startsWith('INSERT INTO gestion_journal')) { h.journal.push(v); return { rows: [] }; }
+  if (t.startsWith('INSERT INTO gestion_lot_entretien_declaration')) { h.declarations.push(v); return { rows: [] }; }
   throw new Error(`requête inattendue : ${t.slice(0, 120)}`);
 };
 vi.mock('../db/client', () => ({ query: (s: string, v?: unknown[]) => executer(s, v), withTransaction: async (f: (q: typeof executer) => unknown) => f(executer) }));
@@ -30,7 +31,7 @@ const AUTEUR = { id: 'u1', libelle: 'a.jorel@sansvisavis.com' } as never;
 
 beforeEach(() => {
   h.table = [{ id: 7, lot_id: 548, sorte: 'chaudiere', nom: null, date: null, p: 12, retire: false }, { id: 8, lot_id: 548, sorte: 'ramonage', nom: null, date: '2027-03-01', p: 12, retire: false }];
-  h.journal = []; h.suivant = 100;
+  h.journal = []; h.suivant = 100; h.declarations = [];
 });
 
 describe('🔴🔴 l’écriture : la donnée du formulaire du bien, lue telle quelle par la fiche', () => {
@@ -86,5 +87,33 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 5) « Date du dernier entreti
     expect(h.table.filter((l) => l.retire)).toEqual([]);
     expect((await poserDateAnniversaireManquante(548, 7, { sorteDate: 'pirate', dateAnniversaire: '2027-01-01', periodicite: 12 }, AUTEUR)).ok).toBe(false);
     expect((await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier', dateDernierEntretien: '2026-12-01', periodicite: 12 }, AUTEUR))).toMatchObject({ ok: true, dateAnniversaire: '2027-12-01' });
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 5) les deux cases : le dernier entretien DÉCLARÉ, conservé sur le bien', () => {
+  it('les deux cases (« dernier ») : 15/01/2026 + 12 mois → prochain rappel 15/01/2027 ; la déclaration conservée (sert de date anniversaire)', async () => {
+    const r = await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier', dateDernierEntretien: '2026-01-15', periodicite: 12 }, AUTEUR);
+    expect(r).toMatchObject({ ok: true, dateAnniversaire: '2027-01-15', dateDernierEntretien: '2026-01-15' });
+    expect(h.declarations).toEqual([[548, 100, 'chaudiere', null, '2026-01-15', '2027-01-15', 12, true, 'u1', 'a.jorel@sansvisavis.com']]);
+  });
+  it('dissociées (« dernier_et_anniversaire ») : la date anniversaire saisie sert TELLE QUELLE ; le dernier entretien, une information ; le journal garde les deux', async () => {
+    const r = await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier_et_anniversaire', dateDernierEntretien: '2026-01-15', dateAnniversaire: '2027-03-01', periodicite: 12 }, AUTEUR);
+    expect(r).toMatchObject({ ok: true, dateAnniversaire: '2027-03-01', dateDernierEntretien: '2026-01-15' });
+    expect((await lireEntretiens(548))?.entretiens.find((e) => e.sorte === 'chaudiere')?.dateAnniversaire).toBe('2027-03-01');
+    expect(h.declarations[0]).toEqual([548, 100, 'chaudiere', null, '2026-01-15', '2027-03-01', 12, false, 'u1', 'a.jorel@sansvisavis.com']);
+    expect((h.journal[0] as unknown[])[2]).toBe('Entretien — Chaudière : dernier entretien le 15/01/2026 ; date anniversaire 01/03/2027 · périodicité 12 mois (1 an)');
+  });
+  it('les contrôles : dernier entretien futur refusé, date anniversaire invalide refusée, périodicité 0 / 121 refusée ; rien n’est écrit', async () => {
+    for (const b of [{ sorteDate: 'dernier_et_anniversaire', dateDernierEntretien: '2026-12-02', dateAnniversaire: '2027-03-01', periodicite: 12 },
+      { sorteDate: 'dernier_et_anniversaire', dateDernierEntretien: '2026-01-15', dateAnniversaire: '2027-02-30', periodicite: 12 },
+      { sorteDate: 'dernier', dateDernierEntretien: '2026-01-15', periodicite: 0 }, { sorteDate: 'dernier', dateDernierEntretien: '2026-01-15', periodicite: 121 }])
+      expect((await poserDateAnniversaireManquante(548, 7, b, AUTEUR)).ok, JSON.stringify(b)).toBe(false);
+    expect([h.table.filter((l) => l.retire), h.declarations]).toEqual([[], []]);
+  });
+  it('la déclaration ne fait JAMAIS passer la ligne en « À jour » : la règle « À jour » ne lit que les réalisations (justificatif)', () => {
+    const r = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8');
+    expect(r).toContain('EXISTS (SELECT 1 FROM gestion_lot_entretien_realisation r WHERE r.nouvel_entretien_id = e.id)');
+    expect(r.slice(r.indexOf('async function echeancesDesLots'), r.indexOf('async function echeancesDesLots') + 1200)).not.toContain('gestion_lot_entretien_declaration');
+    expect(readFileSync('db/migrations/536_location_entretien_dernier_declare.sql', 'utf8')).not.toMatch(/INSERT INTO|UPDATE gestion|DELETE FROM/);
   });
 });

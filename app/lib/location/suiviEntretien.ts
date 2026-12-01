@@ -71,6 +71,8 @@ export interface LigneEntretien {
   sansDestinataire?: true;
   /** 🔴 (Arno, 01/12/2026, 18h04) les PROPRIÉTAIRES du bien (titulaire et indivision en cours) : les destinataires de « Demande au propriétaire » */
   proprietaires?: { id: number; nom: string; emails: string[] }[];
+  /** 🔴 (Arno, 01/12/2026, 19h09) les derniers entretiens DÉCLARÉS (sans justificatif, 536) : « déclaré le … (sans justificatif) » ; jamais « À jour » */
+  declarations?: { sorte: SorteEntretien; nom: string | null; dateDernierEntretien: string; sertDeDateAnniversaire: boolean }[];
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
 }
