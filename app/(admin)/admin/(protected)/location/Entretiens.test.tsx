@@ -360,3 +360,35 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 1) le bloc gris : seule la da
     expect(bloc('11-p40').textContent).not.toContain('_TEST Proprio');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 3) le champ de recherche vidé : tout se replie', () => {
+  const saisir = async (v: string) => {
+    const i = container.querySelector('[data-ent-recherche]') as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await calmer();
+  };
+  const ouvertes = () => [...container.querySelectorAll('[data-ent-categorie] details')].filter((d) => (d as HTMLDetailsElement).open).map((d) => d.closest('[data-ent-categorie]')!.getAttribute('data-ent-categorie'));
+  const toggle = async () => { await act(async () => { for (const d of container.querySelectorAll('[data-ent-categorie] details')) d.dispatchEvent(new Event('toggle')); }); };
+  it('pendant la saisie : les catégories trouvées ouvertes (inchangé) ; effacé caractère par caractère : les cinq repliées, et la ligne dépliée pendant la recherche', async () => {
+    await monter();
+    expect(ouvertes()).toEqual([]);
+    await saisir('_TEST');
+    await toggle(); // le navigateur annonce l'ouverture des catégories par la recherche (c'est ce qui les gardait ouvertes)
+    expect(ouvertes()).toEqual(['date_a_renseigner', 'depasse', 'alerte', 'a_venir']);
+    await act(async () => { (container.querySelector('[data-ent-ligne="7-1"] [data-vgp-deplier]') as HTMLButtonElement).click(); });
+    expect(container.querySelector('[data-ent-ligne="7-1"]')?.getAttribute('data-vgp-ouvert')).toBe('1');
+    for (const v of ['_TES', '_T', '_', '']) await saisir(v);
+    await toggle();
+    expect(ouvertes()).toEqual([]);
+    expect(container.querySelector('[data-ent-ligne="7-1"]')?.getAttribute('data-vgp-ouvert')).toBe('0');
+  });
+  it('le bouton × aussi ; une ligne dépliée AVANT la recherche reste dépliée', async () => {
+    await monter();
+    await act(async () => { const d = container.querySelector('[data-ent-categorie="alerte"] details') as HTMLDetailsElement; d.open = true; d.dispatchEvent(new Event('toggle')); });
+    await act(async () => { (container.querySelector('[data-ent-ligne="8-2"] [data-vgp-deplier]') as HTMLButtonElement).click(); });
+    await saisir('Martin'); await toggle();
+    await act(async () => { (container.querySelector('[aria-label="Effacer la recherche"]') as HTMLButtonElement).click(); }); await calmer(); await toggle();
+    expect(ouvertes()).toEqual([]);
+    expect(container.querySelector('[data-ent-ligne="8-2"]')?.getAttribute('data-vgp-ouvert')).toBe('1');
+  });
+});

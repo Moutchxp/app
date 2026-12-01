@@ -164,7 +164,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
     if (e.categories.size > 0) setOuverts(e.categories);
     if (e.lignes.size > 0) setLignesOuvertes((s) => new Set([...s, ...e.lignes]));
     if (e.blocs.size > 0) setBlocsOuverts(e.blocs);
-    if (e.recherche !== '') setRecherche(e.recherche);
+    if (e.recherche !== '') { setRecherche(e.recherche); depliesPendantRecherche.current = new Set(e.lignes); } // dépliées pendant la recherche, avant le départ
     defilementAuRetour.current = e.defilement;
     setEtatLu(true);
   }, []);
@@ -182,7 +182,24 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
     window.history.replaceState(window.history.state, '', vers);
     return vers;
   };
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 16h59) « lorsque j'efface tous les caractères du champ de recherche, toutes les catégories restent ouvertes ; il faut que toutes
+   * les catégories soient fermées par défaut » : le champ redevenu vide replie les cinq catégories (la recherche les ouvrait, et leur ouverture était notée)
+   * et les lignes dépliées pendant la recherche. Pendant la saisie : le tri et le dépliage ne changent pas.
+   */
+  const depliesPendantRecherche = useRef<Set<string>>(new Set());
+  const changerRecherche = (v: string): void => {
+    if (recherche.trim() !== '' && v.trim() === '') {
+      const replier = depliesPendantRecherche.current;
+      setOuverts(new Set());
+      setLignesOuvertes((s) => new Set([...s].filter((c) => !replier.has(c))));
+      setBlocsOuverts((m) => new Map([...m].filter(([c]) => !replier.has(c))));
+      depliesPendantRecherche.current = new Set();
+    }
+    setRecherche(v);
+  };
   const basculerLigne = (cle: string, o: boolean): void => {
+    if (o && recherche.trim() !== '') depliesPendantRecherche.current.add(cle);
     setLignesOuvertes((s) => { if (s.has(cle) === o) return s; const n = new Set(s); if (o) n.add(cle); else n.delete(cle); return n; });
     if (!o) setBlocsOuverts((m) => { if (!m.has(cle)) return m; const n = new Map(m); n.delete(cle); return n; });
   };
@@ -241,9 +258,9 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
           return <>
             {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
-              <input type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_ENTRETIENS}
+              <input type="search" value={recherche} onChange={(e) => changerRecherche(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_ENTRETIENS}
                 aria-label={PLACEHOLDER_RECHERCHE_ENTRETIENS} autoComplete="off" data-ent-recherche />
-              {recherche !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setRecherche('')} aria-label="Effacer la recherche">×</button>}
+              {recherche !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => changerRecherche('')} aria-label="Effacer la recherche">×</button>}
             </div>
             {d.lignes.length === 0 && <p className="loc-muet" data-ent-aucun>Aucun locataire en place dans un bien en gestion avec un entretien à prévoir.</p>}
             {ORDRE_CATEGORIES_ENTRETIEN.filter((k) => !(recherche.trim() !== '' && cl[k].length === 0)).map((k) => {
