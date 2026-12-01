@@ -2641,6 +2641,13 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - `npm test` vert (1 949 fichiers, 29 009) ; banc Chrome ordinateur et 390 px, clair et sombre (`.captures/entretiens-ordre/`) ; `/admin/login` sans
   « Build Error ». Scripts `1` à `6` NON recalés. Un Chrome sans fenêtre resté ouvert depuis le banc du lot E1 a été arrêté, son profil effacé.
 
+### 01/12/2026 — réponse d'Arno sur `25a5ac11` : « Date à renseigner » déplié d'office — `ce3bade9` (NON en production, NON poussé, aucune migration)
+- « "Date à renseigner" s'affiche DÉPLIÉ à l'ouverture de l'écran "Entretiens", comme "Entretien dépassé" et "Alerte". "À venir" et "À jour" restent
+  repliés. » Gestion et Location (le même écran) ; `CATEGORIES_DEPLIEES_ENTRETIEN`, épreuve sur les deux routes. L'en-tête de la Gestion reste en place
+  (réponse d'Arno attendue).
+- `npm test` vert (1 949 fichiers, 29 010) ; banc Chrome avec la vraie feuille de style compilée, ordinateur et 390 px, clair et sombre
+  (`.captures/entretiens-deplie/`) ; `/admin/login` sans « Build Error ». Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
