@@ -150,6 +150,19 @@ async function principal(): Promise<void> {
     }
   }
 
+  // 🔴 (Arno, 01/12/2026, 16h20) le cas 17 (bien VACANT) a un propriétaire _TEST : sa ligne apparaît à son nom, ses rappels lui sont destinés — rejouable
+  const { rows: c17 } = await query<{ id: string; pid: string | null }>("SELECT id::text, proprietaire_id::text AS pid FROM gestion_annuaire_lot WHERE wippimmo_id = 'demo-entretien-cas17'");
+  if (c17[0] !== undefined && c17[0].pid === null) {
+    await withTransaction(async (q) => {
+      const { rows: [pr] } = await q<{ id: string }>(`INSERT INTO gestion_annuaire_proprietaire (wippimmo_id, nom, nom_complet, nom_normalise)
+        VALUES ('demo-entretien-cas17-proprietaire', '_TEST CAS 17 Propriétaire bien vacant', '_TEST CAS 17 Propriétaire bien vacant', lower('_TEST CAS 17 Propriétaire bien vacant')) RETURNING id::text`);
+      await q(`INSERT INTO gestion_annuaire_contact (sujet, sujet_id, sorte, valeur, valeur_brute, rang, origine) VALUES ('proprietaire', $1, 'email', $2, $2, 1, 'saisie')`, [pr.id, mail('17')]);
+      await q(`INSERT INTO gestion_annuaire_contact (sujet, sujet_id, sorte, valeur, valeur_brute, rang, origine) VALUES ('proprietaire', $1, 'telephone', '0600000017', '06 00 00 00 17', 1, 'saisie')`, [pr.id]);
+      await q('UPDATE gestion_annuaire_lot SET proprietaire_id = $2 WHERE id = $1 AND proprietaire_id IS NULL', [Number(c17[0].id), Number(pr.id)]);
+      rapport.push(`  cas 17 — bien vacant : propriétaire _TEST ${pr.id} (${mail('17')}) rattaché au bien ${c17[0].id}`);
+    });
+  }
+
   // 🔴 (Arno, 01/12/2026, 14h59) la pièce jointe du cas 14 « s'affiche en miniature comme pour n'importe quel mail » : un VRAI fichier _TEST, déposé par la
   // porte de la relève (`deposerPieceGestion`) — rejouable : une pièce déjà complétée n'est pas reprise
   const { rows: sansFichier } = await query<{ id: string; message: string }>(

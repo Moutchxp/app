@@ -63,7 +63,9 @@ export function jourDuProchainPassage(m: { jour: string; heure: number }): strin
 }
 
 /** La trace d'une échéance pour un locataire (la clé de l'index unique de la 529). PUR. */
-export const cleTrace = (locataireId: number, entretienId: number, dateAnniversaire: string): string => `${locataireId}:${entretienId}:${dateAnniversaire}`;
+export const cleTrace = (locataireId: number | string, entretienId: number, dateAnniversaire: string): string => `${locataireId}:${entretienId}:${dateAnniversaire}`;
+/** 🔴 (16h20) la personne d'une ligne dans les traces : « 12 » (locataire) ou « p12 » (propriétaire d'un bien vacant). PUR. */
+export const personneDeLigne = (l: Pick<LigneEntretien, 'pour' | 'locataire'>): string => `${l.pour === 'proprietaire' ? 'p' : ''}${l.locataire.locataireId}`;
 
 export type RaisonIgnore = 'adresse_manquante' | 'date_depassee';
 export const LIBELLES_RAISON: Record<RaisonIgnore, string> = {
@@ -71,7 +73,7 @@ export const LIBELLES_RAISON: Record<RaisonIgnore, string> = {
   date_depassee: 'date anniversaire dépassée : le modèle « Entretien dépassé — urgence » est à envoyer à la main',
 };
 export interface RappelPrevu {
-  cle: string; lotId: number; locataireId: number; logement: string; locataire: string; a: string[];
+  cle: string; lotId: number; locataireId: number; pour?: 'proprietaire'; logement: string; locataire: string; a: string[];
   echeances: EcheanceEntretien[]; objet: string; texte: string;
 }
 export interface IgnorePrevu { cle: string; logement: string; locataire: string; raison: RaisonIgnore; entretiens: string[] }
@@ -85,18 +87,19 @@ export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, t
   for (const l of lignes) {
     const logement = l.logement ?? `Bien ${l.lotId}`;
     const sansTrace = l.echeances.filter((e): e is EcheanceEntretien & { dateAnniversaire: string } =>
-      e.dateAnniversaire !== null && !traces.has(cleTrace(l.locataire.locataireId, e.entretienId, e.dateAnniversaire)) && jourDuRappel(e.dateAnniversaire) <= jour);
+      e.dateAnniversaire !== null && !traces.has(cleTrace(personneDeLigne(l), e.entretienId, e.dateAnniversaire)) && jourDuRappel(e.dateAnniversaire) <= jour);
     const depassees = sansTrace.filter((e) => statutEcheance(e, jour) === 'depasse');
     const dues = sansTrace.filter((e) => statutEcheance(e, jour) !== 'depasse');
     if (depassees.length > 0) ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'date_depassee', entretiens: depassees.map((e) => libelleEntretien(e)) });
     if (dues.length === 0) continue;
     if (l.locataire.emails.length === 0) { ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'adresse_manquante', entretiens: dues.map((e) => libelleEntretien(e)) }); continue; }
-    const m = texteModeleEntretien('rappel', { logement, echeances: dues, aujourdhui: jour });
-    rappels.push({ cle: l.cle, lotId: l.lotId, locataireId: l.locataire.locataireId, logement, locataire: l.locataire.nom, a: [...l.locataire.emails],
+    // 🔴 (16h20) le propriétaire d'un bien vacant : son modèle « Rappel d'entretien (propriétaire) »
+    const m = texteModeleEntretien(l.pour === 'proprietaire' ? 'p_rappel' : 'rappel', { logement, echeances: dues, aujourdhui: jour });
+    rappels.push({ cle: l.cle, lotId: l.lotId, locataireId: l.locataire.locataireId, ...(l.pour === 'proprietaire' ? { pour: 'proprietaire' as const } : {}), logement, locataire: l.locataire.nom, a: [...l.locataire.emails],
       echeances: dues, objet: m.objet, texte: m.texte });
   }
   return { rappels, ignores };
 }
 
 /** La clé d'idempotence de l'envoi d'un rappel : une par ligne et par jour (rejouer le même jour ne double rien). PUR. */
-export const cleEnvoiRappel = (lotId: number, locataireId: number, jour: string): string => `entretien-rappel-auto:${lotId}:${locataireId}:${jour}`;
+export const cleEnvoiRappel = (lotId: number, locataireId: number | string, jour: string): string => `entretien-rappel-auto:${lotId}:${locataireId}:${jour}`;

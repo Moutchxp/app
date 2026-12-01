@@ -10,7 +10,15 @@ import type { GroupeSuggestions } from '../gestion/suggestionsBien';
  * la facture. » Trois modèles, modifiables avant chaque envoi ; les dates et les entretiens concernés insérés d'office. Aucun texte de loi cité. La formule
  * d'appel (« Madame, ») et la signature sont celles de nos autres mails (`formulePour`, la signature du compte) : le modèle donne l'objet et le corps.
  */
-export type CleModeleEntretien = 'rappel' | 'relance' | 'depasse' | 'depasse_2' | 'depasse_n' | 'appel_echange' | 'appel_message';
+export type CleModeleBase = 'rappel' | 'relance' | 'depasse' | 'depasse_2' | 'depasse_n' | 'appel_echange' | 'appel_message';
+/** 🔴 (Arno, 01/12/2026, 16h20) la même famille pour le PROPRIÉTAIRE d'un bien vacant (préfixe `p_`). */
+export type CleModeleEntretien = CleModeleBase | `p_${CleModeleBase}`;
+export type PourLigne = 'locataire' | 'proprietaire';
+/** Le destinataire d'un modèle, et sa clé de base. PUR. */
+export const pourDuModele = (cle: string): PourLigne => (cle.startsWith('p_') ? 'proprietaire' : 'locataire');
+export const baseDuModele = (cle: CleModeleEntretien): CleModeleBase => (cle.startsWith('p_') ? cle.slice(2) : cle) as CleModeleBase;
+/** La clé d'un modèle pour un destinataire. PUR. */
+export const modelePour = (base: CleModeleBase, pour: PourLigne): CleModeleEntretien => (pour === 'proprietaire' ? `p_${base}` : base);
 export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: string }[] = [
   { cle: 'rappel', libelle: 'Rappel d’entretien' },
   { cle: 'relance', libelle: 'Relance — entretien à prévoir' },
@@ -22,6 +30,10 @@ export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: str
   { cle: 'appel_echange', libelle: 'Suite à appel — échange' },
   { cle: 'appel_message', libelle: 'Suite à appel — message laissé' },
 ];
+/** 🔴 (Arno, 01/12/2026, 16h20) les mêmes modèles, pour le PROPRIÉTAIRE d'un bien vacant (mêmes réserves, même ton, adaptés). */
+export const MODELES_PROPRIETAIRE: readonly { cle: CleModeleEntretien; libelle: string }[] = MODELES_ENTRETIEN.map((m) => ({ cle: `p_${m.cle as CleModeleBase}` as CleModeleEntretien, libelle: `${m.libelle} (propriétaire)` }));
+/** Les modèles d'un destinataire. PUR. */
+export const modelesDu = (pour: PourLigne): readonly { cle: CleModeleEntretien; libelle: string }[] => (pour === 'proprietaire' ? MODELES_PROPRIETAIRE : MODELES_ENTRETIEN);
 /**
  * ══ 🔴🔴 LES DEUX RÉSERVES DE MODÈLES (Arno, 01/12/2026, 15h35) ══════════════════════════════════════════════════════════════════════════════════════
  * « il faut en faire 2 catégories à destination des locataires […] Ces deux batteries/réservoirs de mails ne peuvent pas cohabiter dans une même
@@ -43,8 +55,9 @@ export const RESERVES_MODELES: Readonly<Record<ReserveModeles, { titre: string; 
  */
 export const RESERVE_APPEL: { titre: string; modeles: readonly CleModeleEntretien[] } = { titre: 'Suite à un appel', modeles: ['appel_echange', 'appel_message'] };
 /** Le modèle à proposer après « Noter un appel » : joint ou promesse → « échange » ; message laissé → « message laissé » ; injoignable : rien. PUR. */
-export function modeleSuiteAppel(resultat: string): CleModeleEntretien | null {
-  return resultat === 'joint' || resultat === 'promet_facture' ? 'appel_echange' : resultat === 'messagerie' ? 'appel_message' : null;
+export function modeleSuiteAppel(resultat: string, pour: PourLigne = 'locataire'): CleModeleEntretien | null {
+  const b: CleModeleBase | null = resultat === 'joint' || resultat === 'promet_facture' ? 'appel_echange' : resultat === 'messagerie' ? 'appel_message' : null;
+  return b === null ? null : modelePour(b, pour);
 }
 /** La réserve d'une catégorie (`null` : aucun modèle, message libre seul). PUR. */
 export function reserveDeCategorie(c: StatutEcheance): ReserveModeles | null {
@@ -53,17 +66,25 @@ export function reserveDeCategorie(c: StatutEcheance): ReserveModeles | null {
 /** La réserve d'une ligne, au jour dit (sa catégorie : la plus urgente de ses échéances). PUR. */
 export const reserveDeLigne = (l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): ReserveModeles | null => reserveDeCategorie(categorieLigne(l, aujourdhui));
 /** Les modèles proposés pour une réserve (aucun : message libre seul). PUR. */
-export const modelesDeReserve = (r: ReserveModeles | null): readonly { cle: CleModeleEntretien; libelle: string }[] =>
-  r === null ? [] : MODELES_ENTRETIEN.filter((m) => RESERVES_MODELES[r].modeles.includes(m.cle));
+export const modelesDeReserve = (r: ReserveModeles | null, pour: PourLigne = 'locataire'): readonly { cle: CleModeleEntretien; libelle: string }[] =>
+  r === null ? [] : modelesDu(pour).filter((m) => RESERVES_MODELES[r].modeles.includes(baseDuModele(m.cle)));
+/** Les modèles « Suite à un appel » d'un destinataire. PUR. */
+export const modelesAppel = (pour: PourLigne = 'locataire'): readonly { cle: CleModeleEntretien; libelle: string }[] =>
+  modelesDu(pour).filter((m) => RESERVE_APPEL.modeles.includes(baseDuModele(m.cle)));
 /**
  * Le refus d'un modèle qui n'appartient pas à la réserve de l'échéance DU MOMENT (le serveur, à l'envoi), ou `null`. Le message libre (`null`) passe
  * toujours. Le motif dit quelle réserve vaut maintenant ; le brouillon reste ouvert. PUR.
  */
-export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserve: ReserveModeles | null): string | null {
+export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserve: ReserveModeles | null, pour: PourLigne = 'locataire'): string | null {
   if (modele === null) return null;
+  // 🔴 (Arno, 01/12/2026, 16h20) un modèle du locataire pour un propriétaire (ou l'inverse) : refusé
+  if (pourDuModele(modele) !== pour) {
+    return `Le modèle « ${libelleModeleEntretien(modele)} » s’adresse ${pour === 'proprietaire' ? 'à un locataire, or ce mail part au propriétaire d’un bien vacant' : 'au propriétaire d’un bien vacant, or ce mail part à un locataire'}. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un modèle ${pour === 'proprietaire' ? '« (propriétaire) »' : 'du locataire'}.`;
+  }
+  const base = baseDuModele(modele);
   // 🔴 (Arno, 01/12/2026, 15h54) la réserve « Suite à un appel » vaut dans toutes les catégories
-  if (RESERVE_APPEL.modeles.includes(modele)) return null;
-  if (reserve !== null && RESERVES_MODELES[reserve].modeles.includes(modele)) return null;
+  if (RESERVE_APPEL.modeles.includes(base)) return null;
+  if (reserve !== null && RESERVES_MODELES[reserve].modeles.includes(base)) return null;
   const libelle = libelleModeleEntretien(modele);
   return reserve === null
     ? `Le modèle « ${libelle} » ne convient plus : aucun modèle ne s’applique désormais à cette ligne (date à renseigner ou entretien à jour). Le mail n’est pas envoyé ; votre brouillon est conservé — écrivez un message libre.`
@@ -71,18 +92,19 @@ export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserv
 }
 
 /** 🔴 (lot F2) le modèle d'un rang d'alerte : 1 → « Entretien dépassé — urgence » ; 2 → « 2e relance » ; 3 et plus → « Relance n°… ». PUR. */
-export const modeleDuRang = (rang: number): CleModeleEntretien => (rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse');
+export const modeleDuRang = (rang: number, pour: PourLigne = 'locataire'): CleModeleEntretien => modelePour(rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse', pour);
 /**
  * 🔴 (lot F2) les résultats d'un appel noté : la donnée (531) → le libellé affiché. 🔴 (Arno, 01/12/2026, 14h59) « Messagerie » devient « A laissé un
  * message » : SEUL le libellé change, la donnée enregistrée reste `messagerie` (les appels déjà notés gardent leur sens). La seule source des libellés.
  */
 export const LIBELLES_RESULTAT_APPEL: Record<string, string> = { joint: 'Joint', messagerie: 'A laissé un message', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' };
-export const libelleModeleEntretien = (m: string | null): string => MODELES_ENTRETIEN.find((x) => x.cle === m)?.libelle ?? 'Message libre';
+export const libelleModeleEntretien = (m: string | null): string => [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE].find((x) => x.cle === m)?.libelle ?? 'Message libre';
 
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
 /** Les entretiens concernés par un modèle : dépassé → les échéances dépassées ; sinon celles qui ont une date (les plus proches d'abord). PUR. */
-export function echeancesDuModele(cle: CleModeleEntretien, l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): EcheanceEntretien[] {
+export function echeancesDuModele(cleDuModele: CleModeleEntretien, l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): EcheanceEntretien[] {
+  const cle = baseDuModele(cleDuModele);
   // 🔴 (Arno, 01/12/2026, 15h54) « Suite à un appel » : chaque entretien saisi dans le formulaire du bien (avec ou sans date), dans l'ordre de la fiche
   if (cle === 'appel_echange' || cle === 'appel_message') return [...l.echeances];
   const avecDate = l.echeances.filter((e) => e.dateAnniversaire !== null).sort((a, b) => String(a.dateAnniversaire).localeCompare(String(b.dateAnniversaire)));
@@ -109,6 +131,8 @@ export function listeEntretiensAppel(es: readonly EcheanceEntretien[], aujourdhu
 /** L'objet et le corps d'un modèle, avec les vraies dates et les entretiens concernés. PUR. */
 export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string;
   /** 🔴 (lot F2) le rang de la relance (« Relance n°3 ») ; absent : 3 */ rang?: number }): { objet: string; texte: string } {
+  // 🔴 (Arno, 01/12/2026, 16h20) le propriétaire d'un bien vacant : ses textes
+  if (pourDuModele(cle) === 'proprietaire') return texteProprietaire(baseDuModele(cle), d);
   const limite = dateLimiteLigne({ echeances: [...d.echeances] });
   const lim = limite === null ? '[date à compléter]' : dateFr(limite);
   const liste = listeEntretiens(d.echeances, d.aujourdhui);
@@ -195,7 +219,7 @@ export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: str
 }
 
 /** Le modèle proposé d'office pour une ligne : dépassé → « Entretien dépassé — urgence » ; alerte → « Relance » ; sinon le « Rappel ». PUR. */
-export function modeleParDefaut(l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): CleModeleEntretien {
+export function modeleParDefaut(l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): CleModeleBase {
   const s = new Set(l.echeances.map((e) => statutEcheance(e, aujourdhui)));
   return s.has('depasse') ? 'depasse' : s.has('alerte') ? 'relance' : 'rappel';
 }
@@ -216,12 +240,84 @@ export function repereFactureRecue(l: Pick<LigneEntretien, 'piecesRecues' | 'ech
 }
 
 /** La marque qu'un mail est parti de la boîte d'une ligne du suivi (lue STRICTEMENT par le serveur : deux entiers positifs) ; le modèle ou `null`. PUR. */
-export function marqueEntretien(x: unknown): { lotId: number; locataireId: number; modele: CleModeleEntretien | null } | null {
+export type MarqueEntretien = { lotId: number; modele: CleModeleEntretien | null }
+  & ({ locataireId: number; proprietaireId?: undefined } | { proprietaireId: number; locataireId?: undefined });
+/** 🔴 (01/12/2026, 16h20) le destinataire : un locataire, OU le propriétaire d'un bien vacant — exactement un des deux (sinon : pas de marque). */
+export function marqueEntretien(x: unknown): MarqueEntretien | null {
   if (x === null || typeof x !== 'object') return null;
-  const o = x as { lotId?: unknown; locataireId?: unknown; modele?: unknown };
+  const o = x as { lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; modele?: unknown };
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
-  const lotId = n(o.lotId); const locataireId = n(o.locataireId);
-  if (lotId === null || locataireId === null) return null;
-  const modele = typeof o.modele === 'string' && MODELES_ENTRETIEN.some((m) => m.cle === o.modele) ? (o.modele as CleModeleEntretien) : null;
-  return { lotId, locataireId, modele };
+  const lotId = n(o.lotId); const locataireId = n(o.locataireId); const proprietaireId = n(o.proprietaireId);
+  if (lotId === null || (locataireId === null) === (proprietaireId === null)) return null;
+  const modele = typeof o.modele === 'string' && [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE].some((m) => m.cle === o.modele) ? (o.modele as CleModeleEntretien) : null;
+  return locataireId !== null ? { lotId, locataireId, modele } : { lotId, proprietaireId: proprietaireId!, modele };
+}
+
+/**
+ * ══ 🔴🔴 LES TEXTES DU PROPRIÉTAIRE D'UN BIEN VACANT (Arno, 01/12/2026, 16h20) ══════════════════════════════════════════════════════════════════════════
+ * « Même structure et même ton que ceux du locataire, adaptés : le bien est vacant, l'entretien est à la charge du propriétaire tant qu'il n'y a pas de
+ * locataire, il doit être réalisé et justifié avant l'entrée du prochain locataire, les risques sont la sécurité, sa responsabilité en cas de sinistre et
+ * la prise en charge par l'assurance. Aucun article de loi. » La formule d'appel et la signature sont ajoutées comme pour les autres. PUR.
+ */
+function texteProprietaire(cle: CleModeleBase, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string; rang?: number }): { objet: string; texte: string } {
+  const limite = dateLimiteLigne({ echeances: [...d.echeances] });
+  const lim = limite === null ? '[date à compléter]' : dateFr(limite);
+  const liste = listeEntretiens(d.echeances, d.aujourdhui);
+  const adresse = d.logement;
+  const jours = Math.max(0, ...d.echeances.filter((e) => e.dateAnniversaire !== null)
+    .map((e) => Math.round((Date.parse(`${d.aujourdhui}T12:00:00Z`) - Date.parse(`${e.dateAnniversaire}T12:00:00Z`)) / 86_400_000)));
+  const nj = `${jours} jour${jours > 1 ? 's' : ''}`;
+  const j = (x: string[]): string => x.join('\n\n');
+  switch (cle) {
+    case 'rappel': return { objet: `Entretien à prévoir — ${adresse}`, texte: j([
+      `Votre bien situé ${adresse} est actuellement vacant. Tant qu’il n’est pas loué, l’entretien périodique des équipements suivants est à votre charge :`,
+      liste,
+      `Cet entretien doit être réalisé avant le ${lim} par un professionnel qualifié, et en tout état de cause avant l’entrée du prochain locataire. Nous vous remercions de prendre rendez-vous, puis de nous adresser la facture ou l’attestation d’entretien en réponse à ce mail : nous la conserverons dans le dossier du bien.`,
+      'Un équipement bien entretenu fonctionne en toute sécurité et permet de remettre le bien en location dans de bonnes conditions. À l’inverse, un défaut d’entretien peut mettre en danger les futurs occupants, engager votre responsabilité en cas de sinistre et conduire votre assureur à refuser sa prise en charge.',
+      'Nous restons à votre disposition pour toute question.',
+      'Bien cordialement,']) };
+    case 'relance': return { objet: `Relance — entretien à prévoir avant le ${lim} — ${adresse}`, texte: j([
+      `Sauf erreur de notre part, nous n’avons pas encore reçu la facture ou l’attestation de l’entretien des équipements suivants de votre bien, situé ${adresse}, actuellement vacant :`,
+      liste,
+      `Nous vous rappelons que, tant que le bien n’est pas loué, cet entretien est à votre charge et qu’il doit être réalisé avant le ${lim} par un professionnel qualifié, et au plus tard avant l’entrée du prochain locataire. Si ce n’est pas déjà fait, nous vous invitons à prendre rendez-vous sans attendre, puis à nous transmettre la facture ou l’attestation en réponse à ce mail.`,
+      'Ne pas réaliser cet entretien vous expose à des risques réels : pour la sécurité des futurs occupants, pour votre responsabilité en cas de sinistre, et pour la prise en charge par votre assurance, qui peut être refusée.',
+      'Si l’entretien a déjà été réalisé, il vous suffit de nous envoyer la facture ou l’attestation en réponse à ce mail.',
+      'Bien cordialement,']) };
+    case 'depasse': return { objet: `URGENT — entretien non réalisé depuis le ${lim} — ${adresse}`, texte: j([
+      `La date limite d’entretien des équipements suivants de votre bien, situé ${adresse}, actuellement vacant, est dépassée, et nous n’avons reçu aucune facture ni attestation :`,
+      liste,
+      'Tant que le bien n’est pas loué, cet entretien est à votre charge. Il y a désormais urgence : nous vous demandons de le faire réaliser au plus vite par un professionnel qualifié, et en tout cas avant l’entrée du prochain locataire, puis de nous adresser la facture ou l’attestation en réponse à ce mail.',
+      'Tant que cet entretien n’est pas fait, la sécurité des futurs occupants n’est pas assurée. En cas de sinistre, votre responsabilité pourrait être engagée et votre assureur pourrait refuser sa prise en charge.',
+      'Si l’entretien a été réalisé entre-temps, merci de nous transmettre la facture ou l’attestation sans délai en réponse à ce mail.',
+      'Bien cordialement,']) };
+    case 'depasse_2': return { objet: `2e RELANCE — entretien dépassé de ${nj} — ${adresse}`, texte: j([
+      `Malgré notre précédent message, nous n’avons toujours reçu ni facture ni attestation pour l’entretien des équipements suivants de votre bien, situé ${adresse}, actuellement vacant :`,
+      liste,
+      `Le délai d’entretien est désormais dépassé de ${nj}. Tant que le bien n’est pas loué, cet entretien est à votre charge : nous vous demandons impérativement de le faire réaliser sans attendre par un professionnel qualifié, avant l’entrée du prochain locataire, et de nous en transmettre la preuve — facture ou attestation — en réponse à ce mail.`,
+      'Nos relances ne cesseront qu’à réception de cette preuve.',
+      'Nous vous rappelons qu’un équipement non entretenu met en jeu la sécurité des futurs occupants, que votre responsabilité pourrait être engagée en cas de sinistre et que votre assureur pourrait refuser sa prise en charge.',
+      'Si l’entretien a été réalisé entre-temps, il vous suffit de nous adresser la facture ou l’attestation en réponse à ce mail.',
+      'Bien cordialement,']) };
+    case 'depasse_n': { const n = d.rang !== undefined && d.rang >= 3 ? d.rang : 3; return { objet: `Relance n°${n} — entretien toujours non justifié — ${adresse}`, texte: j([
+      `Nous revenons vers vous une nouvelle fois : à ce jour, et malgré nos précédentes relances, l’entretien des équipements suivants de votre bien, situé ${adresse}, actuellement vacant, n’est toujours pas justifié :`,
+      liste,
+      `Le délai est dépassé de ${nj}. Tant que le bien n’est pas loué, cet entretien est à votre charge : nous vous demandons de le faire réaliser dans les plus brefs délais par un professionnel qualifié, avant l’entrée du prochain locataire, et de nous envoyer la facture ou l’attestation en réponse à ce mail.`,
+      'Tant que nous n’aurons pas reçu cette preuve, nous continuerons à vous relancer, par mail et par téléphone.',
+      'L’absence d’entretien compromet la sécurité des futurs occupants ; en cas de sinistre, votre responsabilité pourrait être engagée et votre assureur pourrait refuser sa prise en charge.',
+      'Si l’entretien a été fait, merci de nous adresser la facture ou l’attestation sans délai en réponse à ce mail.',
+      'Bien cordialement,']) }; }
+    case 'appel_echange': return { objet: `Suite à notre échange téléphonique — entretien de votre bien, ${adresse}`, texte: j([
+      'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
+      'Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, le justificatif (facture ou attestation) de l’entretien suivant de votre bien, actuellement vacant :',
+      listeEntretiensAppel(d.echeances, d.aujourdhui),
+      'Dès réception, nous mettrons le dossier du bien à jour : ce justificatif sera utile à l’entrée du prochain locataire.',
+      'Nous restons à votre disposition pour tout complément d’information.']) };
+    case 'appel_message': return { objet: `Entretien de votre bien — suite à notre appel, ${adresse}`, texte: j([
+      'Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
+      'Notre appel concernait l’entretien suivant de votre bien, actuellement vacant : tant qu’il n’est pas loué, cet entretien est à votre charge et doit être réalisé par un professionnel qualifié avant l’entrée du prochain locataire :',
+      listeEntretiensAppel(d.echeances, d.aujourdhui),
+      'Ce rappel est fait avant tout dans votre intérêt. Un équipement bien entretenu fonctionne en toute sécurité pour les futurs occupants et permet de remettre le bien en location sans retard. En cas de sinistre ou d’incident, pouvoir présenter le justificatif de cet entretien vous protège : vous évitez que votre responsabilité soit mise en cause, et la prise en charge par votre assurance s’en trouve facilitée.',
+      'Si cet entretien a déjà été effectué, il vous suffit de nous transmettre le justificatif (facture ou attestation) en réponse à ce mail : nous le conserverons dans le dossier du bien. Dans le cas contraire, nous vous invitons à prendre rendez-vous dès que possible, puis à nous l’adresser une fois l’intervention réalisée.',
+      'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.']) };
+  }
 }

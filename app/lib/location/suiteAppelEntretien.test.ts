@@ -38,7 +38,7 @@ describe('🔴🔴 la réserve « Suite à un appel »', () => {
     expect(refusModeleHorsReserve('depasse', 'rappel')).not.toBeNull();
   });
   it('le modèle proposé après « Noter un appel » : joint / promesse → échange ; message laissé → message laissé ; injoignable → rien', () => {
-    expect(['joint', 'promet_facture', 'messagerie', 'injoignable'].map(modeleSuiteAppel)).toEqual(['appel_echange', 'appel_echange', 'appel_message', null]);
+    expect(['joint', 'promet_facture', 'messagerie', 'injoignable'].map((r) => modeleSuiteAppel(r))).toEqual(['appel_echange', 'appel_echange', 'appel_message', null]);
   });
 });
 

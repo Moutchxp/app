@@ -57,6 +57,11 @@ export interface LigneEntretien {
   appels?: AppelEntretien[]; alertes?: { jour: string; rang: number }[];
   /** 🔴 (Arno, 01/12/2026, 14h59) les coordonnées « LOCATAIRE / PROPRIÉTAIRE(S) » du 20 % : les locataires en place du bien, ses propriétaires */
   contacts?: ContactsSortie;
+  /**
+   * 🔴 (Arno, 01/12/2026, 16h20) la ligne d'un bien VACANT : son destinataire est un PROPRIÉTAIRE (`locataire` porte alors le propriétaire : son id, son
+   * nom, ses e-mails et téléphones ; `colocataires` : les autres propriétaires en indivision). Absent : un locataire en place.
+   */
+  pour?: 'proprietaire';
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
 }

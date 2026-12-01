@@ -72,7 +72,7 @@ describe('🔴🔴 le contrôle du serveur à l’envoi', () => {
 
 describe('🔴 inchangés : le rappel automatique J-45 (réserve Rappels) et le lien de l’alerte (réserve Urgence, modèle du rang)', () => {
   it('J-45 : le modèle « Rappel d’entretien », de la réserve Rappels', () => {
-    expect(readFileSync('app/lib/location/rappelEntretien.ts', 'utf8')).toContain("const m = texteModeleEntretien('rappel', { logement, echeances: dues, aujourdhui: jour });");
+    expect(readFileSync('app/lib/location/rappelEntretien.ts', 'utf8')).toContain("const m = texteModeleEntretien(l.pour === 'proprietaire' ? 'p_rappel' : 'rappel', { logement, echeances: dues, aujourdhui: jour });"); // 🔴 (16h20) + le propriétaire d'un bien vacant
     expect(RESERVES_MODELES.rappel.modeles).toContain('rappel');
   });
   it('le lien de l’alerte : le modèle du rang, toujours dans la réserve Urgence', () => {

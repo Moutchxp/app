@@ -157,3 +157,21 @@ describe('🔴🔴 (Arno, 01/12/2026, 15h54) après « Noter un appel » : le ma
     expect(posts.filter((p) => (p as { action?: string }).action === 'appel')).toHaveLength(2);
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 16h20) le bien VACANT : la ligne du propriétaire, ses modèles', () => {
+  it('« Bien vacant — propriétaire » à la place du locataire ; la fenêtre d’écriture ne propose QUE les modèles du propriétaire ; adressée au seul propriétaire', async () => {
+    donnees.lignes[1] = { ...donnees.lignes[1], cle: '7-p40', pour: 'proprietaire', reserve: 'rappel',
+      locataire: { locataireId: 40, occupationId: 0, nom: '_TEST CAS 17 Propriétaire', emails: ['a.jorel+entretien-cas17@sansvisavis.com'], entree: null, telephones: [] } } as never;
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=7-p40');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    expect(container.querySelector('[data-ent-ligne="7-p40"] [data-ent-locataire]')?.textContent).toBe('Bien vacant — propriétaire : _TEST CAS 17 Propriétaire');
+    const m = container.querySelector('[data-ent-mail="7-p40"]') as HTMLElement;
+    expect(m.querySelector('[data-redaction]')?.getAttribute('data-a')).toBe('');
+    await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''))).toEqual(['Message libre',
+      'Rappel d’entretien (propriétaire)', 'Relance — entretien à prévoir (propriétaire)', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
+    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Rappel d’entretien (propriétaire)')) as HTMLElement).click(); }); await calmer();
+    expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-a')).toBe('a.jorel+entretien-cas17@sansvisavis.com');
+    expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-objet')).toBe('Entretien à prévoir — 7 rue _TEST');
+  });
+});

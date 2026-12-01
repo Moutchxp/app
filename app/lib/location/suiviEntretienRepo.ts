@@ -59,8 +59,22 @@ export async function lireSuiviEntretiens(o: {
        JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
       WHERE lo.entretien_a_prevoir IS TRUE AND ${await sqlEnGestion('lo')}
       ORDER BY lo.id, l.nom_normalise, l.id`);
-  if (occ.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo, pastille: 0 };
-  const lots = [...new Set(occ.map((r) => Number(r.lot)))];
+  // 🔴🔴 (Arno, 01/12/2026, 16h20) « cette date servira à relancer les prochains locataires ou le propriétaire si le bien est vacant » : un bien EN GESTION,
+  //    « Entretien à prévoir » = Oui, SANS locataire en place n'est plus ignoré — une ligne par PROPRIÉTAIRE (titulaire et indivision en cours)
+  const indivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'proprietaire_id');
+  const { rows: vac } = await query<{ lot: string; cle: string | null; logement: string | null; pid: string; nom: string }>(
+    `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle,
+            nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '') AS logement,
+            p.id::text AS pid, coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), p.nom)), ''), nullif(btrim(p.nom_complet), ''), '—') AS nom
+       FROM gestion_annuaire_lot lo
+       JOIN (SELECT id AS lot, proprietaire_id AS pid, 0 AS rang FROM gestion_annuaire_lot WHERE proprietaire_id IS NOT NULL
+             ${indivision ? 'UNION SELECT lot_id, proprietaire_id, 1 FROM gestion_annuaire_lot_proprietaire WHERE jusqu_a IS NULL' : ''}) x ON x.lot = lo.id
+       JOIN gestion_annuaire_proprietaire p ON p.id = x.pid
+      WHERE lo.entretien_a_prevoir IS TRUE AND ${await sqlEnGestion('lo')}
+        AND NOT EXISTS (SELECT 1 FROM gestion_annuaire_occupation o WHERE o.lot_id = lo.id AND o.sortie IS NULL AND o.absent_le IS NULL)
+      ORDER BY lo.id, x.rang, p.id`);
+  if (occ.length === 0 && vac.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo, pastille: 0 };
+  const lots = [...new Set([...occ.map((r) => Number(r.lot)), ...vac.map((r) => Number(r.lot))])];
   const echeances = await echeancesDesLots(lots, realisationDispo);
   const realisations = realisationDispo ? await realisationsDesLots(lots) : new Map<number, RealisationEntretien[]>();
   const vivante = await conditionCoordonneeVivante('c');
@@ -81,11 +95,28 @@ export async function lireSuiviEntretiens(o: {
       echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
     };
   });
+  if (vac.length > 0) {
+    const { rows: pc } = await query<{ pid: string; sorte: string; adresse: string; valeur: string | null; brute: string | null }>(
+      `SELECT c.sujet_id::text AS pid, c.sorte, btrim(coalesce(c.valeur_brute, c.valeur)) AS adresse, c.valeur, c.valeur_brute AS brute FROM gestion_annuaire_contact c
+        WHERE c.sujet = 'proprietaire' AND c.sujet_id = ANY($1::bigint[]) AND c.sorte IN ('email', 'telephone') AND c.absent_le IS NULL${vivante}
+          AND btrim(coalesce(c.valeur_brute, c.valeur, '')) <> '' ORDER BY c.rang, c.id`, [[...new Set(vac.map((r) => Number(r.pid)))]]);
+    for (const r of vac) {
+      const lotId = Number(r.lot);
+      lignes.push({
+        cle: `${lotId}-p${r.pid}`, lotId, lotCle: r.cle, logement: r.logement, pour: 'proprietaire',
+        locataire: { locataireId: Number(r.pid), occupationId: 0, nom: r.nom, entree: null,
+          emails: [...new Set(pc.filter((c) => c.pid === r.pid && c.sorte === 'email').map((c) => c.adresse))],
+          telephones: [...new Set(pc.filter((c) => c.pid === r.pid && c.sorte === 'telephone').map((c) => formaterTelephone(c.valeur, c.brute)).filter((x) => x !== ''))] },
+        colocataires: vac.filter((x) => x.lot === r.lot && x.pid !== r.pid).map((x) => x.nom),
+        echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
+      });
+    }
+  }
   await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);
   // 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 %, il faut afficher les coordonnées des locataires et des propriétaires chacun dans leur colonne »
   const contacts = await contactsDesGroupes(lignes.map((l) => ({ cle: l.cle, lotId: l.lotId,
-    locataireIds: occ.filter((x) => x.lot === String(l.lotId)).map((x) => Number(x.loc)) }))).catch(() => new Map());
+    locataireIds: l.pour === 'proprietaire' ? [] : occ.filter((x) => x.lot === String(l.lotId)).map((x) => Number(x.loc)) }))).catch(() => new Map());
   for (const l of lignes) { const c = contacts.get(l.cle); if (c !== undefined) l.contacts = c; }
   // 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles : décidée ICI, sur l'échéance réelle — jamais par l'écran
   for (const l of lignes) l.reserve = reserveDeLigne(l, aujourdhui);
@@ -120,10 +151,12 @@ async function relancesDesLignes(lignes: LigneEntretien[]): Promise<void> {
   if (lots.length === 0) return;
   if (await colonneExisteMemo('gestion_location_appel_entretien', 'resultat')) {
     const { rows } = await query<{ id: string; lot: string; loc: string; le: string; resultat: string; commentaire: string | null; par: string }>(
-      `SELECT id::text, lot_id::text AS lot, locataire_id::text AS loc, to_char(appele_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, resultat, commentaire, saisi_par_libelle AS par
+      `SELECT id::text, lot_id::text AS lot, ${(await colonneExisteMemo('gestion_location_appel_entretien', 'proprietaire_id')) ? "coalesce(locataire_id::text, 'p' || proprietaire_id::text)" : 'locataire_id::text'} AS loc,
+              to_char(appele_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, resultat, commentaire, saisi_par_libelle AS par
          FROM gestion_location_appel_entretien WHERE lot_id = ANY($1::bigint[]) ORDER BY appele_le DESC, id DESC`, [lots]);
     for (const l of lignes) {
-      const a = rows.filter((r) => Number(r.lot) === l.lotId && Number(r.loc) === l.locataire.locataireId)
+      // 🔴 (16h20) la clé de la personne : « 12 » (locataire) ou « p12 » (propriétaire d'un bien vacant)
+      const a = rows.filter((r) => Number(r.lot) === l.lotId && r.loc === (l.pour === 'proprietaire' ? `p${l.locataire.locataireId}` : String(l.locataire.locataireId)))
         .map((r) => ({ id: Number(r.id), le: r.le, resultat: r.resultat, commentaire: r.commentaire, par: r.par }));
       if (a.length > 0) l.appels = a;
     }

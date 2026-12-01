@@ -46,8 +46,9 @@ export async function poserInterrupteur(actif: boolean, auteur: { libelle: strin
 /** Les traces déjà posées (locataire:entretien:date). LECTURE SEULE. */
 async function tracesPosees(q: typeof query = query): Promise<Set<string>> {
   const { rows } = await q<{ loc: string; ent: string; d: string }>(
-    `SELECT locataire_id::text AS loc, entretien_id::text AS ent, date_anniversaire::text AS d FROM gestion_location_rappel_entretien`);
-  return new Set(rows.map((r) => cleTrace(Number(r.loc), Number(r.ent), r.d)));
+    `SELECT ${(await colonneExisteMemo('gestion_location_rappel_entretien', 'proprietaire_id')) ? "coalesce(locataire_id::text, 'p' || proprietaire_id::text)" : 'locataire_id::text'} AS loc, entretien_id::text AS ent, date_anniversaire::text AS d FROM gestion_location_rappel_entretien`);
+  // 🔴 (16h20) « 12 » : un locataire ; « p12 » : le propriétaire d'un bien vacant
+  return new Set(rows.map((r) => cleTrace(r.loc, Number(r.ent), r.d)));
 }
 
 const resumeRappel = (r: RappelPrevu) => ({ cle: r.cle, logement: r.logement, locataire: r.locataire, a: r.a,
@@ -99,6 +100,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
   if (await dejaPasse(query)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: m.jour });
   const avec528 = await mailsEntretienDisponible();
+  const avec533 = await colonneExisteMemo('gestion_location_rappel_entretien', 'proprietaire_id');
   const decision = await withTransaction(async (q) => {
     // un seul passage à la fois ; tout est relu SOUS le verrou (deux processus, deux passes)
     await q('SELECT pg_advisory_xact_lock(529, 1)');
@@ -114,16 +116,24 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
     // 🔴 LA TRACE AVANT L'ENVOI : une ligne par échéance ; une échéance déjà tracée (passe concurrente, rejeu) n'envoie rien
     const retenus: RappelPrevu[] = [];
     for (const r of plan.rappels) {
-      const cle = cleEnvoiRappel(r.lotId, r.locataireId, m.jour);
+      const proprio = r.pour === 'proprietaire';
+      // 🔴 (16h20) le propriétaire d'un bien vacant : seulement avec la 533 (sans elle, sa trace ne peut pas être posée — donc rien ne part)
+      if (proprio && !avec533) continue;
+      const cle = cleEnvoiRappel(r.lotId, proprio ? `p${r.locataireId}` : r.locataireId, m.jour);
       let posees = 0;
       for (const e of r.echeances) {
-        const x = await q(`INSERT INTO gestion_location_rappel_entretien (lot_id, locataire_id, entretien_id, date_anniversaire, cle_idempotence)
+        const x = proprio
+          ? await q(`INSERT INTO gestion_location_rappel_entretien (lot_id, proprietaire_id, entretien_id, date_anniversaire, cle_idempotence)
+              VALUES ($1, $2, $3, $4::date, $5) ON CONFLICT DO NOTHING RETURNING id`, [r.lotId, r.locataireId, e.entretienId, e.dateAnniversaire, cle])
+          : await q(`INSERT INTO gestion_location_rappel_entretien (lot_id, locataire_id, entretien_id, date_anniversaire, cle_idempotence)
           VALUES ($1, $2, $3, $4::date, $5) ON CONFLICT (locataire_id, entretien_id, date_anniversaire) DO NOTHING RETURNING id`,
           [r.lotId, r.locataireId, e.entretienId, e.dateAnniversaire, cle]);
         posees += x.rows.length;
       }
       if (posees === 0) continue;
-      if (avec528) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, 'rappel', 'automatique')
+      if (avec528 && proprio) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, 'p_rappel', 'automatique')
+        ON CONFLICT (cle_idempotence) DO NOTHING`, [r.lotId, r.locataireId, cle]);
+      else if (avec528) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, 'rappel', 'automatique')
         ON CONFLICT (cle_idempotence) DO NOTHING`, [r.lotId, r.locataireId, cle]);
       retenus.push(r);
     }
@@ -142,7 +152,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
     const formule = formulePour(r.a, {});
     const c = brouillonMailSyndic({ objet: r.objet, surlignage: null, corps: `${formule}\n\n${r.texte}\n\n\n` }, { html: signature });
     try {
-      await enFile({ cleIdempotence: cleEnvoiRappel(r.lotId, r.locataireId, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
+      await enFile({ cleIdempotence: cleEnvoiRappel(r.lotId, r.pour === 'proprietaire' ? `p${r.locataireId}` : r.locataireId, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
         a: r.a, cc: [], cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml,
         cibles: [{ sorte: 'lot', cle: lu.lignes.find((x) => x.cle === r.cle)?.lotCle ?? null, id: r.lotId, libelle: r.logement }],
         interne: false, horsGestion: false, rattachement: { position: 'suite', retires: [] } }, { id: null, libelle: AUTEUR_RAPPEL_AUTO });

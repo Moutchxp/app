@@ -90,7 +90,8 @@ export function BoutonEntretiens() {
 export function lienInitial(recherche: string): { cle: string; rang: number | null; modele?: CleModeleEntretien | null } | null {
   const p = new URLSearchParams(recherche);
   const v = p.get('entretienMail');
-  if (v === null || !/^\d+-\d+$/.test(v)) return null;
+  // 🔴 (16h20) « 7-12 » : un locataire ; « 7-p12 » : le propriétaire d'un bien vacant
+  if (v === null || !/^\d+-p?\d+$/.test(v)) return null;
   const r = Number(p.get('entretienRang'));
   // 🔴 (01/12/2026, 15h54) un modèle désigné (« Suite à un appel », depuis la Location) : lu strictement dans la liste des modèles
   const m = p.get('entretienModele');
@@ -139,6 +140,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
     } catch { onglet?.close(); setMessage('Le dossier Drive n’a pas pu être ouvert : le serveur n’a pas répondu.'); }
   };
   const ouvrirDriveLigne = (l: LigneEntretien): void => {
+    // 🔴 (16h20) un bien vacant n'a pas de bail en cours : le dossier de l'entretien est celui du bail (il s'ouvrira avec le prochain locataire)
+    if (l.pour === 'proprietaire') { setMessage('Bien vacant : le dossier Drive de l’entretien est celui du bail ; il sera disponible avec le prochain locataire.'); return; }
     if (l.echeances.length === 1) void ouvrirDrive(l, l.echeances[0].entretienId); else setChoixDrive(l);
   };
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
@@ -217,7 +220,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
         if (fait === null) return;
         setMessage(fait); setVersion((v) => v + 1);
         // « Injoignable » : rien n'est proposé ; sans droit d'écrire (Gestion sans envoi) : rien non plus
-        const modele = resultat === undefined ? null : modeleSuiteAppel(resultat);
+        const modele = resultat === undefined ? null : modeleSuiteAppel(resultat, l.pour ?? 'locataire');
         if (modele !== null && mail !== null) setProposition({ l, modele });
       }} />}
       {proposition !== null && <FenetreCarte titre="Écrire au locataire ?" onFermer={() => setProposition(null)}
@@ -264,7 +267,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
       onBasculer={() => setOuvert((o) => !o)} detailId={detailId}
       gauche={<>
         <p className="vgp-ligne-adresse vgp-une-ligne" title={adresse} data-ent-adresse>{adresse}</p>
-        <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.locataire.nom}{l.colocataires.length > 0 && <span className="loc-muet"> · colocation avec {l.colocataires.join(', ')}</span>}</p>
+        {/* 🔴 (Arno, 01/12/2026, 16h20) un bien VACANT : le propriétaire à la place du locataire (et l'indivision) */}
+        <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>}{l.locataire.nom}
+          {l.colocataires.length > 0 && <span className="loc-muet"> · {l.pour === 'proprietaire' ? 'indivision avec' : 'colocation avec'} {l.colocataires.join(', ')}</span>}</p>
         <p className="vgp-ligne-limite ent-echeances" data-ent-echeances>
           {l.echeances.length === 0 ? <span className="vgp-rebours ent-rebours--orange">aucun entretien coché sur la fiche du bien</span>
             : l.echeances.map((e, i) => { const s = statutEcheance(e, aujourdhui); return (
@@ -297,7 +302,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
               <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
                 {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd></div>
           ))}
-          <div><dt>Locataire</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
+          <div><dt>{l.pour === 'proprietaire' ? 'Propriétaire (bien vacant)' : 'Locataire'}</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
         </dl>
         {/* 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 % » : les colonnes LOCATAIRE / PROPRIÉTAIRE(S) (le composant du 20 %), « Envoyer un mail »
             à la même place ; la fenêtre d'écriture dessous */}
@@ -404,7 +409,8 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [date, setDate] = useState('');
   const [pieces, setPieces] = useState<{ id: number; nom: string; recuLe: string | null; objet: string | null }[] | null>(null);
   const [pieceId, setPieceId] = useState<number | null>(pieceInitiale?.pieceId ?? null);
-  const [drive, setDrive] = useState(true);
+  // un bien vacant n'a pas de dossier de bail : pas de dépôt proposé
+  const [drive, setDrive] = useState(l.pour !== 'proprietaire');
   const [fichier, setFichier] = useState<File | null>(null);
   const [motif, setMotif] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -472,8 +478,9 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           {fichier !== null && <p data-ent-fichier-choisi>Fichier choisi : {fichier.name}</p>}
         </fieldset>
         {/* 🔴 (Arno, 01/12/2026, option 1) « Justificatif reçu propose d'y déposer le document » : le dossier de l'entretien dans le Drive du bail */}
-        <label className="loc-coche" data-ent-depot-drive><input type="checkbox" checked={drive} onChange={(e) => setDrive(e.target.checked)} data-ent-drive-coche />
-          Déposer aussi le justificatif dans le Drive du bail : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cheminDossierEntretien(e, anneeCourante())).join(' · ') || '—'}</label>
+        <label className="loc-coche" data-ent-depot-drive><input type="checkbox" checked={drive} disabled={l.pour === 'proprietaire'} onChange={(e) => setDrive(e.target.checked)} data-ent-drive-coche />
+          {l.pour === 'proprietaire' ? 'Bien vacant : pas de dossier de bail dans le Drive — le justificatif reste rattaché au bien.'
+            : <>Déposer aussi le justificatif dans le Drive du bail : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cheminDossierEntretien(e, anneeCourante())).join(' · ') || '—'}</>}</label>
         {motif !== null && <p className="cp-refus" role="alert" data-ent-refus>{motif}</p>}
       </div>} />
   );
@@ -511,7 +518,7 @@ function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait
     setEnvoi(true); setMotif(null);
     try {
       const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-        body: JSON.stringify({ action: 'appel', lotId: l.lotId, locataireId: l.locataire.locataireId, appeleLe: quand, resultat, commentaire }) });
+        body: JSON.stringify({ action: 'appel', lotId: l.lotId, ...(l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId }), appeleLe: quand, resultat, commentaire }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
       if (d.etat === 'ok') { onFermer(`✓ Appel noté — ${l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`, resultat); return; }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
@@ -557,6 +564,7 @@ export const CSS_ENTRETIENS = `
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
+.ent .ent-vacant{color:var(--color-svv-muted);font-weight:700}
 .ent .ent-blocs{margin-top:12px;display:flex;flex-direction:column;gap:8px}
 .ent .ent-blocs-rangee{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .ent .ent-bloc{appearance:none;font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border:1px solid var(--color-svv-line);border-radius:10px;background:var(--color-svv-surface);color:var(--color-svv-ink);cursor:pointer;min-height:44px}

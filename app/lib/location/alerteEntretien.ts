@@ -42,7 +42,7 @@ export const cleTraceAlerte = (lotId: number, entretienId: number, dateAnniversa
 export const cleEnvoiAlerte = (lotId: number, jour: string): string => `entretien-alerte-interne:${lotId}:${jour}`;
 
 export interface EcheanceAlerte { entretienId: number; libelle: string; dateAnniversaire: string; joursRetard: number; rang: number }
-export interface LocataireAlerte { cle: string; nom: string; emails: string[]; telephones: string[] }
+export interface LocataireAlerte { cle: string; nom: string; emails: string[]; telephones: string[]; /** 🔴 (16h20) le propriétaire d'un bien vacant */ proprietaire?: boolean }
 export interface AlertePrevue { lotId: number; logement: string; rang: number; echeances: EcheanceAlerte[]; locataires: LocataireAlerte[] }
 
 /** LE PLAN D'UN PASSAGE : par bien, les échéances dépassées dont le rang courant n'a pas de trace ; le rang du mail = le plus haut. PUR. */
@@ -61,7 +61,7 @@ export function planAlertes(lignes: readonly LigneEntretien[], jour: string, tra
     if (vues.size === 0) continue;
     const echeances = [...vues.values()];
     out.push({ lotId, logement: ls[0].logement ?? `Bien ${lotId}`, rang: Math.max(...echeances.map((e) => e.rang)), echeances,
-      locataires: ls.map((l) => ({ cle: l.cle, nom: l.locataire.nom, emails: [...l.locataire.emails], telephones: [...(l.locataire.telephones ?? [])] })) });
+      locataires: ls.map((l) => ({ cle: l.cle, nom: l.locataire.nom, emails: [...l.locataire.emails], telephones: [...(l.locataire.telephones ?? [])], ...(l.pour === 'proprietaire' ? { proprietaire: true } : {}) })) });
   }
   return out.sort((a, b) => a.lotId - b.lotId);
 }
@@ -91,11 +91,15 @@ export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historiq
     ...d.historique.appels.map((x) => `Appel le ${x.le} — ${x.locataire} : ${x.resultat}${x.commentaire ? ` (${x.commentaire})` : ''} — noté par ${x.par}`),
   ];
   const loc = a.locataires.map((l) => ({ ...l, lien: lienBoiteEntretien(d.base, l.cle, a.rang) }));
+  // 🔴 (Arno, 01/12/2026, 16h20) un bien VACANT : ce sont ses propriétaires qu'il faut contacter
+  const vacant = a.locataires.length > 0 && a.locataires.every((l) => l.proprietaire === true);
+  const qui = vacant ? 'le(s) propriétaire(s) — le bien est vacant —' : 'le(s) locataire(s)';
+  const nomDe = (l: { nom: string; proprietaire?: boolean }): string => (l.proprietaire ? `${l.nom} (propriétaire)` : l.nom);
   const texte = [
     `Le bien ${a.logement} a un entretien dépassé, sans facture ni attestation reçue :`,
     ech.map((x) => `— ${x}`).join('\n'),
-    'Merci de contacter directement le(s) locataire(s), par mail et par téléphone, pour qu’ils fassent réaliser l’entretien et nous en envoient la preuve.',
-    loc.map((l) => [`${l.nom}`, `  Téléphone : ${l.telephones.length > 0 ? l.telephones.join(', ') : 'aucun téléphone renseigné'}`,
+    `Merci de contacter directement ${qui}, par mail et par téléphone, pour qu’ils fassent réaliser l’entretien et nous en envoient la preuve.`,
+    loc.map((l) => [nomDe(l), `  Téléphone : ${l.telephones.length > 0 ? l.telephones.join(', ') : 'aucun téléphone renseigné'}`,
       `  E-mail : ${l.emails.length > 0 ? l.emails.join(', ') : 'adresse e-mail manquante'}`, `  Ouvrir la boîte d’entretien de ${l.nom} : ${l.lien}`].join('\n')).join('\n\n'),
     `Historique des relances :\n${hist.length > 0 ? hist.map((x) => `— ${x}`).join('\n') : '— aucune relance enregistrée'}`,
     'La prochaine alerte partira dans 15 jours si la preuve de l’entretien n’est toujours pas reçue.',
@@ -104,8 +108,8 @@ export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historiq
   const html = [
     `<p>Le bien <strong>${esc(a.logement)}</strong> a un entretien dépassé, sans facture ni attestation reçue :</p>`,
     `<ul>${ech.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`,
-    '<p>Merci de contacter directement le(s) locataire(s), par mail <strong>et par téléphone</strong>, pour qu’ils fassent réaliser l’entretien et nous en envoient la preuve.</p>',
-    ...loc.map((l) => `<div style="border:1px solid #d0d5dd;border-radius:10px;padding:12px;margin:0 0 12px"><p style="margin:0 0 6px"><strong>${esc(l.nom)}</strong></p>`
+    `<p>Merci de contacter directement ${esc(qui)}, par mail <strong>et par téléphone</strong>, pour qu’ils fassent réaliser l’entretien et nous en envoient la preuve.</p>`,
+    ...loc.map((l) => `<div style="border:1px solid #d0d5dd;border-radius:10px;padding:12px;margin:0 0 12px"><p style="margin:0 0 6px"><strong>${esc(nomDe(l))}</strong></p>`
       + `<p style="margin:0 0 4px">Téléphone : ${l.telephones.length > 0 ? l.telephones.map(esc).join(', ') : '<strong style="color:#a30402">aucun téléphone renseigné</strong>'}</p>`
       + `<p style="margin:0 0 10px">E-mail : ${l.emails.length > 0 ? l.emails.map(esc).join(', ') : '<strong style="color:#a30402">adresse e-mail manquante</strong>'}</p>`
       + `${bouton(l.lien, `Ouvrir la boîte d’entretien de ${l.nom}`)}</div>`),

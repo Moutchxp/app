@@ -207,7 +207,8 @@ export interface BrouillonEcran extends Brouillon {
    * 🔴 Arno (01/12/2026, 11h34) — écrit depuis la boîte annexe d'une ligne du suivi des entretiens (le bien et le locataire) : le serveur y contrôle « un mail
    * par locataire », impose le bien de la ligne (« ce mail + futurs échanges ») et note le lien (528). Absent ⇒ rien ne change.
    */
-  entretien?: { lotId: number; locataireId: number; modele?: string | null } | null;
+  // 🔴 (01/12/2026, 16h20) le destinataire : un locataire, ou le propriétaire d'un bien vacant
+  entretien?: { lotId: number; locataireId?: number; proprietaireId?: number; modele?: string | null } | null;
   /** La formule d'appel écrite en tête du corps, et de quoi la recalculer quand « À » change. Absent ⇒ rien. */
   appel?: AppelAuto | null;
   /**
@@ -2184,7 +2185,8 @@ export function Redaction({
           vingtPourcent: b.vingtPourcent != null ? { sortieId: b.vingtPourcent.sortieId, modele: b.vingtPourcent.modele ?? null,
             ...(b.vingtPourcent.demande !== undefined ? { demande: b.vingtPourcent.demande } : {}) } : undefined,
           /** 🔴 Arno (01/12/2026) — écrit depuis la boîte d'une ligne du suivi des entretiens : le serveur y contrôle « un mail par locataire ». */
-          entretien: b.entretien != null ? { lotId: b.entretien.lotId, locataireId: b.entretien.locataireId, modele: b.entretien.modele ?? null } : undefined,
+          entretien: b.entretien != null ? { lotId: b.entretien.lotId, locataireId: b.entretien.locataireId, modele: b.entretien.modele ?? null,
+            ...(b.entretien.proprietaireId !== undefined ? { proprietaireId: b.entretien.proprietaireId } : {}) } : undefined,
           /**
            * 🔴🔴 LOT COMPOSEUR-FENETRE-COMPLETE — LE RESTE DE LA FENÊTRE (portée du suivi, biens du suivi de fond
            * décochés). Il part TOUJOURS, même vide : c'est lui qui fait passer les biens par la fonction de « Modifier

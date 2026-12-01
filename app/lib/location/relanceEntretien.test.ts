@@ -39,7 +39,7 @@ beforeEach(() => { h.ecrits = []; h.futur = false; h.enPlace = new Map([[1, ['a@
 
 describe('🔴🔴 le modèle selon le rang', () => {
   it('rang 1 → « Entretien dépassé — urgence » ; 2 → « 2e relance » ; 3 et plus → « Relance n°… »', () => {
-    expect([1, 2, 3, 7].map(modeleDuRang)).toEqual(['depasse', 'depasse_2', 'depasse_n', 'depasse_n']);
+    expect([1, 2, 3, 7].map((r) => modeleDuRang(r))).toEqual(['depasse', 'depasse_2', 'depasse_n', 'depasse_n']);
     expect(MODELES_ENTRETIEN.map((m) => m.libelle)).toEqual(['Rappel d’entretien', 'Relance — entretien à prévoir', 'Entretien dépassé — urgence',
       '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié', 'Suite à appel — échange', 'Suite à appel — message laissé']);
     expect(marqueEntretien({ lotId: 5, locataireId: 1, modele: 'depasse_2' })?.modele).toBe('depasse_2');

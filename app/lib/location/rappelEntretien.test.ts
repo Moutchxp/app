@@ -113,7 +113,7 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: unknown[] }> {
   if (s.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [] };
   if (s.includes('FROM gestion_location_rappel_entretien_passage WHERE jour = $1')) return { rows: [{ n: String(h.passages.filter((x) => x.jour === p[0] && x.sorte !== 'echec').length) }] };
   if (s.startsWith('SELECT actif FROM gestion_location_rappel_entretien_interrupteur')) return { rows: h.inter === null ? [] : [{ actif: h.inter }] };
-  if (s.startsWith('SELECT locataire_id::text AS loc, entretien_id::text AS ent')) return { rows: [...h.traces].map((t) => { const [loc, ent, d] = t.split(':'); return { loc, ent, d }; }) };
+  if (s.includes('AS loc, entretien_id::text AS ent, date_anniversaire::text AS d FROM gestion_location_rappel_entretien')) return { rows: [...h.traces].map((t) => { const [loc, ent, d] = t.split(':'); return { loc, ent, d }; }) };
   if (s.startsWith('INSERT INTO gestion_location_rappel_entretien (')) {
     const k = `${p[1]}:${p[2]}:${p[3]}`; if (h.traces.has(k)) return { rows: [] }; h.traces.add(k); return { rows: [{ id: '1' }] };
   }

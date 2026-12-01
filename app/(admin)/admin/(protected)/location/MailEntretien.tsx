@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { echeancesDuModele, libelleModeleEntretien, MODELES_ENTRETIEN, modeleDuRang, modeleParDefaut, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
+import { echeancesDuModele, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
 import { statutEcheance } from '../../../../lib/location/suiviEntretien';
@@ -30,9 +30,10 @@ export const lienMailEntretienGestion = (cle: string, modele: CleModeleEntretien
 export const rangDeLaLigne = (l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): number =>
   Math.max(0, ...l.echeances.filter((e) => e.dateAnniversaire !== null && statutEcheance(e, aujourdhui) === 'depasse').map((e) => rangCourant(e.dateAnniversaire!, aujourdhui)));
 /** Le modèle conseillé : dépassé → le modèle de son rang ; alerte → « Relance » ; sinon le « Rappel ». PUR. */
-export const modeleConseille = (l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): CleModeleEntretien => {
+export const modeleConseille = (l: Pick<LigneEntretien, 'echeances' | 'pour'>, aujourdhui: string): CleModeleEntretien => {
+  const pour = l.pour ?? 'locataire';
   const d = modeleParDefaut(l, aujourdhui);
-  return d === 'depasse' ? modeleDuRang(Math.max(1, rangDeLaLigne(l, aujourdhui))) : d;
+  return d === 'depasse' ? modeleDuRang(Math.max(1, rangDeLaLigne(l, aujourdhui)), pour) : modelePour(d, pour);
 };
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,
@@ -44,18 +45,21 @@ export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntreti
   const formule = formulePour(a, civilites);
   const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature);
   return { ...base, id: null, a, cc: [], cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, surlignageObjet: null,
-    appel: { formule, civilites }, entretien: { lotId: l.lotId, locataireId: l.locataire.locataireId, modele: cle } };
+    appel: { formule, civilites }, entretien: { lotId: l.lotId, ...personneDe(l), modele: cle } };
 }
 
+/** 🔴 (16h20) le destinataire de la marque : le locataire, ou le propriétaire d'un bien vacant. */
+const personneDe = (l: Pick<LigneEntretien, 'pour' | 'locataire'>): { locataireId: number } | { proprietaireId: number } =>
+  (l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId });
 const marqueDe = (l: LigneEntretien, modele: string | null = null): Pick<BrouillonEcran, 'entretien'> =>
-  ({ entretien: { lotId: l.lotId, locataireId: l.locataire.locataireId, modele } });
+  ({ entretien: { lotId: l.lotId, ...personneDe(l), modele } as NonNullable<BrouillonEcran['entretien']> });
 
 /** Le bouton « Envoyer un mail » de la ligne et, sous le bloc gris, la conversation puis le module quand il est ouvert. */
 export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: MailVingt | null | undefined, ouvertInitial: boolean, onRelire?: () => void,
   /** 🔴 (lot F2) le rang du lien de l'alerte : la fenêtre s'ouvre sur le modèle de ce rang */ rangInitial: number | null = null,
   /** 🔴 (01/12/2026, 15h54) un modèle désigné par le lien (venu de la Location, après « Noter un appel ») */ modeleInitialLien: CleModeleEntretien | null = null) {
   const [modeleDuLien, setModeleDuLien] = useState<{ cle: CleModeleEntretien; rang: number } | null>(modeleInitialLien !== null ? { cle: modeleInitialLien, rang: Math.max(1, rangDeLaLigne(l, aujourdhui)) }
-    : rangInitial !== null && rangInitial >= 1 ? { cle: modeleDuRang(rangInitial), rang: rangInitial } : null);
+    : rangInitial !== null && rangInitial >= 1 ? { cle: modeleDuRang(rangInitial, l.pour ?? 'locataire'), rang: rangInitial } : null);
   // 🔴 (Arno, 01/12/2026, 15h54) ouvrir la fenêtre sur un modèle, à la demande (après « Noter un appel ») : une fenêtre neuve
   const [generation, setGeneration] = useState(0);
   const ouvrirAvecModele = (cle: CleModeleEntretien): void => {
@@ -89,16 +93,17 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       brouillonNeuf={() => brouillonNeufDuSuivi(l, mail.contexte, marqueDe(l))}
       // 🔴 (Arno, 01/12/2026, 15h35) SEULEMENT la réserve de la ligne, décidée par le serveur (`l.reserve`) ; aucune : message libre seul
       // 🔴 (Arno, 01/12/2026, 15h54) + la réserve « Suite à un appel », un groupe à part, dans les cinq catégories
-      options={[...modelesDeReserve(reserveAffichee).map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
-        ...MODELES_ENTRETIEN.filter((m) => RESERVE_APPEL.modeles.includes(m.cle)).map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre }))]}
+      // 🔴 (16h20) les modèles du DESTINATAIRE de la ligne : locataire, ou propriétaire d'un bien vacant
+      options={[...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
+        ...modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre }))]}
       titreModeles={reserveAffichee === null ? `Modèles : ${RESERVE_APPEL.titre}` : `Modèles : ${RESERVES_MODELES[reserveAffichee].titre} · ${RESERVE_APPEL.titre}`}
       choisirModele={async (cle, base) => ({ modele: cle, brouillons: [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
         { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
       aide={() => reserveAffichee === null
-        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre. Un mail par locataire. Rien ne part sans « Envoyer ».</span>
+        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre. Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>
         : <span className="loc-muet vgp-aide" data-ent-modele-conseille={modeleConseille(l, aujourdhui)}>
         Modèle conseillé : « {libelleModeleEntretien(modeleConseille(l, aujourdhui))} ». Le modèle remplace le message en cours ; destinataires et texte restent modifiables.
-        Un mail par locataire. Rien ne part sans « Envoyer ».</span>}
+        Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>}
       refus={(b) => refusUnLocataireParMail([l.locataire.emails], [...b.a, ...b.cc, ...b.cci])}
       lotFiche={l.lotId} verrou={l.logement ?? `Bien ${l.lotId}`}
       filtreSuggestions={(g) => suggestionsDuLocataire(g, l.locataire.emails)}
