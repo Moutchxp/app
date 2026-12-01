@@ -2568,6 +2568,26 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   banc Chrome (`.captures/suivi-mois-ht-ttc/gli-loyer-*`) : « 1 320,00 € CC » en HT comme en TTC, ordinateur et 390 px, clair et sombre.
   Part en production en plus : `f428c576` et cette passation (aucune migration) ; scripts `1` à `6` recalés sur ce HEAD (version précédente `9c5c6b13`).
 
+### 01/12/2026, 10h50 — « Entretien à prévoir » : la périodicité, `e88b6e7a` + **migration 526** (NON en production, NON poussé)
+- Demande d'Arno : « réduire la largeur du champ "date anniversaire", pour mettre dans le prolongement un nouveau champ "périodicité", qui par défaut est
+  sur 12 mois, mais que l'on peut personnaliser comme on le souhaite par période d'un mois […] chaudière et ramonage, mais aussi […] "autre entretien" ».
+- **Écran** (`BlocEntretien`, partout où le bloc apparaît) : date plus étroite, « Périodicité » juste à droite (1 à 120 mois, 12 par défaut, « 12 mois
+  (1 an) », « 24 mois (2 ans) »), modifiable sans date ; à 390 px l'une sous l'autre. « Autre entretien » : le nom passe sur sa propre ligne (toute la
+  largeur), puis date / périodicité / « Supprimer » — sinon le nom tombait à ~30 px dans la carte de « Nouveau bien ». Vérifié au banc Chrome (vrais
+  écrans « Nouveau bien » et fiche du bien de la Gestion, données _TEST, `.captures/entretien-periodicite/`) : ordinateur et 390 px, clair et sombre.
+- **Serveur** : contrôlée (entier 1 à 120), enregistrée par entretien, relue ; une périodicité changée retire l'ancienne ligne (gardée) et en ajoute une.
+  **« ancienne → nouvelle »** : la fenêtre s'ouvre dans le bloc pour une valeur déjà enregistrée (Gestion, Nouveau locataire) ; la fiche du bien en
+  modification, le Dossier de location et la Fiche locataire la disent dans LEUR fenêtre (« Entretiens : … (périodicité 12 mois) → … ») ; le serveur
+  refuse un changement non confirmé, avant toute écriture. Sans la 526 : tout à 12, une autre valeur refusée en le disant.
+- **Migration 526** (`gestion_lot_entretien.periodicite_mois`, défaut 12, contrôle 1-120 ; existants à 12 ; rien d'effacé). **Éprouvée sur une copie
+  jetable de la recette** (`svav_test_entretien526`, effacée ensuite ; journaux `.captures/entretien-periodicite/epreuve-526-*.txt`, `essai-repo-copie-*.txt`) :
+  OK deux fois, empreinte des colonnes d'avant identique, 0 / 121 refusés par la base ; les vraies fonctions y ont enregistré et relu 24 et 6 mois.
+  ⚠️ **NON appliquée à `svav_recette`** (ni nulle part ailleurs) ; **elle demandera l'épreuve copie-prod avant la production**. La 525 reste libre
+  (réservée à la 361 en attente, qui serait refusée une fois la 526 inscrite) ; `migrationsEnAttente.test.ts` mis à jour.
+- `npm test` vert (1 944 fichiers, 28 922) ; `/admin/login` sans « Build Error » (Chrome). Scripts `1` à `6` NON recalés (calés sur `6341c241`) : à
+  recaler à la demande d'Arno — cette fois AVEC une migration (526).
+- ⚠️ Faute de l'agent signalée à Arno : un `git stash list` lancé par erreur (lecture seule, sortie vide, rien changé) — interdit, ne se reproduira pas.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
