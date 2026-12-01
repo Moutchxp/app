@@ -225,7 +225,7 @@ function SectionAlertesDate() {
       <h3 className="plo-h3">{TITRE_INTERRUPTEUR_DATE}</h3>
       {!lu.disponible && <p className="plo-alerte" role="status" data-rpd-sans-535>Mise à jour de la base à appliquer (migration 535) : aucune alerte ne part, et l’interrupteur ne s’enregistre pas encore.</p>}
       <BasculeConfirmee prefixe="rpd" titre={TITRE_INTERRUPTEUR_DATE} etat={lu} disponible={lu.disponible} envoi={envoi} confirmer={confirmer}
-        defaut="réglage par défaut : activé (envoi interne à l’équipe uniquement)" onDemande={(v) => { setMotif(null); setInfo(null); setConfirmer(v); }}
+        defaut={lu.disponible ? 'réglage par défaut : activé (envoi interne à l’équipe uniquement)' : 'migration 535 à appliquer : rien ne part tant qu’elle ne l’est pas'} onDemande={(v) => { setMotif(null); setInfo(null); setConfirmer(v); }}
         onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser(v); }} motActiver="Activer les alertes"
         texteConfirmer={(v) => (v
           ? 'Quand un bien passe en gestion, ou que « Entretien à prévoir » passe à Oui, avec un entretien sans date anniversaire, un mail interne partira à l’utilisateur qui a validé et à la Gestion (une seule fois par entretien).'
