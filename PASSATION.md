@@ -2727,6 +2727,23 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   Échec intermittent constaté deux fois aujourd'hui : `CaracteristiquesBien.test.tsx` (« Annuler, Échap… »), vert seul et au relancement.
   Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 16h20 — Entretiens : les dates appartiennent au bien, le bien vacant relance son propriétaire (G1) ; les entretiens dans l'objet (G2) — `48bd9434`, `1ff5bd9d` + **migration 533** (NON en production, NON poussé)
+- **532 et 533 appliquées à `svav_recette`** (garde `current_database()`, hors registre `svav_migration`, comme 526-531) ; 533 éprouvée deux fois sur copie jetable (effacée).
+- Diagnostic G1 : date anniversaire et périodicité (`gestion_lot_entretien`) et réalisations (`gestion_lot_entretien_realisation`) sont DÉJÀ au bien ;
+  aucune sortie, fin de bail ni relocation ne les écrit (épreuve : seuls `entretienAnnexeRepo` et `suiviEntretienRepo` écrivent la table) ; le nouveau
+  locataire hérite de l'échéance ; les traces de rappel restent par destinataire.
+- Bien vacant en gestion, « Entretien à prévoir » = Oui : une ligne par propriétaire (titulaire + indivision), clé `{lot}-p{propriétaire}`, « Bien vacant —
+  propriétaire : … » ; rappel J-45 (`p_rappel`), alerte interne (« contacter le(s) propriétaire(s) — le bien est vacant — »), lien d'alerte, Noter un appel
+  identiques ; sept modèles `p_…` dans les trois réserves ; refus serveur si le modèle ne correspond pas au destinataire ou si le bien n'est plus vacant.
+  Drive : un bien vacant n'a pas de bail en cours → le bouton le dit, le dépôt du justificatif n'est pas proposé (le justificatif reste rattaché au bien).
+  ⚠️ Un bien vacant SANS propriétaire en fiche (`proprietaire_id` vide, ni indivision) n'a toujours pas de ligne (cas 16 du jeu _TEST).
+- G2 : objet = libellé — entretiens cités (« A », « A et B », « A, B et C ») — adresse ; alerte interne « Entretien dépassé — … — {adresse} — relance n°… ».
+- Jeu _TEST : cas 17 reçoit un propriétaire _TEST (a.jorel+entretien-cas17@…) ; pastille 15 → 16. Démo rejouée : 01/12, 16/12, 31/12 déjà passés à 14h47
+  (rien renvoyé) ; puis 02/12, 17/12, 04/01/2027 : 5 alertes internes réellement envoyées à a.jorel@sansvisavis.com (cas 17 rangs 1-3, cas 7 rang 5,
+  cas 14 rang 4), aucun rappel ; interrupteurs remis sur « Désactivé ».
+- `npm test` vert (1 958 fichiers, 29 120) ; banc Chrome (vraies données de recette), ordinateur et 390 px, clair et sombre (`.captures/entretiens-bien-vacant/`).
+  Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
