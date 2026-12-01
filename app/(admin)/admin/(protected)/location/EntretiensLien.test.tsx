@@ -186,7 +186,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 4) « Demande au propriétair
     const m = container.querySelector('[data-ent-mail="8-8"]') as HTMLElement;
     await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
     expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''))).toEqual(['Message libre',
-      'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange', 'Suite à appel — message laissé']);
+      'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']); // 🔴 (19h48) au propriétaire
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Demande au propriétaire')) as HTMLElement).click(); }); await calmer();
     expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([
       ['a.jorel+proprio-a@sansvisavis.com', 'Entretien de votre bien — Chaudière — date du dernier entretien, 8 rue _TEST'],
@@ -248,5 +248,29 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 4) « Demande au propriétair
     const d = readFileSync('app/scripts/entretiens-demo.ts', 'utf8');
     expect(d).toContain("'a.jorel+entretien-cas01-proprio@sansvisavis.com'");
     expect(d).toContain("WHERE wippimmo_id = 'demo-entretien-cas01'");
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à un appel » en « Date à renseigner » : au propriétaire', () => {
+  const proprios = [{ id: 40, nom: '_TEST Propriétaire A', emails: ['a.jorel+proprio-a@sansvisavis.com'] }, { id: 41, nom: '_TEST Propriétaire B', emails: ['a.jorel+proprio-b@sansvisavis.com'] }];
+  const libelles = () => [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''));
+  it('« Date à renseigner » (ligne d’un locataire) : les versions propriétaire à la place des versions locataire ; un brouillon par propriétaire', async () => {
+    donnees.lignes = [{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires: proprios, reserve: null } as never];
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=8-8');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector('[data-ent-mail="8-8"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    expect(libelles()).toEqual(['Message libre', 'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
+    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.getAttribute('data-option') === 'p_info_message') as HTMLElement).click(); }); await calmer();
+    expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([
+      ['a.jorel+proprio-a@sansvisavis.com', 'Entretien de votre bien — Chaudière — suite à notre appel, 8 rue _TEST'],
+      ['a.jorel+proprio-b@sansvisavis.com', 'Entretien de votre bien — Chaudière — suite à notre appel, 8 rue _TEST']]);
+    expect(posts).toEqual([]);
+  });
+  it('les autres catégories : les versions locataire, inchangées', async () => {
+    donnees.lignes = [{ ...donnees.lignes[0], proprietaires: proprios } as never];
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=6-6');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector('[data-ent-mail="6-6"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    expect(libelles().filter((x) => x.startsWith('Suite à appel'))).toEqual(['Suite à appel — échange', 'Suite à appel — message laissé']);
   });
 });

@@ -57,10 +57,57 @@ describe('🔴🔴 le serveur : seulement en « Date à renseigner », seulement
   });
   it('la route d’envoi : la catégorie DU MOMENT du bien, l’option « bien loué », le lien gardé sur la ligne d’où part le mail', () => {
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
-    expect(r).toContain("const demandeProprio = entretien.modele === 'p_demande';");
+    expect(r).toContain('const demandeProprio = entretien.modele !== null && MODELES_VERS_PROPRIETAIRES.includes(entretien.modele);'); // 🔴 (19h48) + les « Suite à appel » au propriétaire
     expect(r).toContain('{ memeLoue: demandeProprio }');
     expect(r).toContain('refusModeleHorsReserve(entretien.modele, reserve, dest.sorte, demandeProprio ? await categorieDuBien(entretien.lotId) : null)');
     expect(r).toContain('const ligne = entretien.locataireId !== undefined ? { locataireId: entretien.locataireId } : { proprietaireId: dest.id };');
     expect(readFileSync('db/migrations/534_location_mail_entretien_demande_proprietaire.sql', 'utf8')).toContain("'p_demande'));");
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à appel » AU PROPRIÉTAIRE, recherche d’information : textes EXACTS', () => {
+  const es = [sansDate(1), sansDate(2, 'ramonage')];
+  it('« Suite à appel — échange (propriétaire) »', () => {
+    const t = M.texteModeleEntretien('p_info_echange', { logement: ADR, echeances: es, aujourdhui: '2026-12-01' });
+    expect(t.objet).toBe(`Suite à notre échange téléphonique — entretien de votre bien — Chaudière et Ramonage — ${ADR}`);
+    expect(t.texte).toBe([
+      'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
+      `Comme convenu, je vous adresse ce mail afin que vous puissiez nous communiquer facilement, en simple réponse, pour les équipements suivants de votre bien situé ${ADR} :`,
+      '— Chaudière\n— Ramonage\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+      'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien.',
+      'Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la joindre : nous la conserverons dans le dossier de votre bien. Ces informations nous permettront de nous assurer auprès de vos locataires du respect de leurs obligations d’entretien.',
+      'Nous restons à votre disposition pour tout complément d’information.',
+    ].join('\n\n'));
+  });
+  it('« Suite à appel — message laissé (propriétaire) »', () => {
+    const t = M.texteModeleEntretien('p_info_message', { logement: ADR, echeances: es, aujourdhui: '2026-12-01' });
+    expect(t.objet).toBe(`Entretien de votre bien — Chaudière et Ramonage — suite à notre appel, ${ADR}`);
+    expect(t.texte).toBe([
+      'Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
+      `Notre appel concernait le suivi de l’entretien périodique des équipements suivants de votre bien situé ${ADR} :`,
+      '— Chaudière\n— Ramonage',
+      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous communiquer, en réponse à ce mail :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+      'Ce suivi est fait dans votre intérêt. Un équipement régulièrement entretenu préserve la sécurité des occupants et la bonne conservation de votre bien. En cas de sinistre, le justificatif d’entretien facilite également le règlement du dossier.',
+      'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien. Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la transmettre : nous la conserverons dans le dossier de votre bien.',
+      'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.',
+    ].join('\n\n'));
+  });
+  it('le serveur : vers un propriétaire en « Date à renseigner » seulement ; vers un locataire, ou ailleurs : refusé ; la marque porte la ligne ET le propriétaire', () => {
+    for (const m of ['p_info_echange', 'p_info_message'] as const) {
+      expect(M.refusModeleHorsReserve(m, null, 'proprietaire', 'date_a_renseigner'), m).toBeNull();
+      expect(M.refusModeleHorsReserve(m, null, 'locataire', 'date_a_renseigner'), m).toMatch(/s’adresse au propriétaire du bien, or ce mail part à un locataire/);
+      expect(M.refusModeleHorsReserve(m, 'urgence', 'proprietaire', 'depasse'), m).toMatch(/n’est plus en « Date à renseigner »/);
+      expect(M.marqueEntretien({ lotId: 7, locataireId: 3, proprietaireId: 40, modele: m })).toEqual({ lotId: 7, locataireId: 3, proprietaireId: 40, modele: m });
+    }
+    // l'inverse : la version locataire vers un propriétaire est refusée
+    expect(M.refusModeleHorsReserve('appel_echange', null, 'proprietaire', 'date_a_renseigner')).toMatch(/s’adresse à un locataire/);
+    // le lien envoi ↔ ligne : enregistrées sous la clé de leur libellé (aucune migration)
+    expect([M.modeleEnregistre('p_info_echange'), M.modeleEnregistre('p_info_message'), M.modeleEnregistre('rappel')]).toEqual(['p_appel_echange', 'p_appel_message', 'rappel']);
+    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8')).toContain('const demandeProprio = entretien.modele !== null && MODELES_VERS_PROPRIETAIRES.includes(entretien.modele);');
+  });
+  it('la proposition après « Noter un appel » : au propriétaire d’un bien loué, la version « recherche d’information » ; injoignable : rien ; sinon inchangé', () => {
+    expect(['joint', 'promet_facture', 'messagerie', 'injoignable'].map((r) => M.modeleSuiteAppel(r, 'proprietaire', true))).toEqual(['p_info_echange', 'p_info_echange', 'p_info_message', null]);
+    expect(['joint', 'messagerie'].map((r) => M.modeleSuiteAppel(r, 'proprietaire'))).toEqual(['p_appel_echange', 'p_appel_message']); // bien vacant
+    expect(['joint', 'messagerie'].map((r) => M.modeleSuiteAppel(r, 'locataire', true))).toEqual(['appel_echange', 'appel_message']);
   });
 });

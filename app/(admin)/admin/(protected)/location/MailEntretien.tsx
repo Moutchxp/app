@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { demandeProposee, echeancesDuModele, MODELE_DEMANDE_PROPRIETAIRE, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
+import { demandeProposee, echeancesDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
 import { categorieLigne, statutEcheance } from '../../../../lib/location/suiviEntretien';
@@ -70,8 +70,11 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
     : rangInitial !== null && rangInitial >= 1 ? { cle: modeleDuRang(rangInitial, l.pour ?? 'locataire'), rang: rangInitial } : null);
   // 🔴 (Arno, 01/12/2026, 15h54) ouvrir la fenêtre sur un modèle, à la demande (après « Noter un appel ») : une fenêtre neuve
   const [generation, setGeneration] = useState(0);
-  const ouvrirAvecModele = (cle: CleModeleEntretien): void => {
+  // 🔴 (19h48) le propriétaire désigné par « Noter un appel » (la proposition ne s'adresse qu'à lui) ; `null` : tous les propriétaires
+  const [proprietaireCible, setProprietaireCible] = useState<number | null>(null);
+  const ouvrirAvecModele = (cle: CleModeleEntretien, proprietaireId: number | null = null): void => {
     if (mail == null) return;
+    setProprietaireCible(proprietaireId);
     setReponse(null); setModeleDuLien({ cle, rang: Math.max(1, rangDeLaLigne(l, aujourdhui)) }); setGeneration((g) => g + 1); setMailOuvert(true);
   };
   const [mailOuvert, setMailOuvert] = useState(ouvertInitial && mail != null);
@@ -99,6 +102,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
     .filter((p) => p.emails.length > 0);
   // 🔴🔴 (Arno, 01/12/2026, 19h09) TOUJOURS visible en « Date à renseigner » ; grisée, et dit pourquoi, s'il n'y a personne à qui l'adresser
   const demande = demandeProposee(categorieLigne(l, aujourdhui));
+  const appelAuProprietaire = demande && l.pour !== 'proprietaire';
   const demandeBloquee = demande && destinatairesDemande.length === 0;
   const motifDemandeBloquee = (l.proprietaires ?? []).length === 0 ? AUCUN_PROPRIETAIRE_EN_FICHE : 'Aucune adresse e-mail du propriétaire — à renseigner dans la fiche du bien';
   // 🔴 (Arno, 01/12/2026, 18h04, remplace 17h29) « utiliser le vrai rouge pour la trame de fond avec le texte en blanc » : le style PARTAGÉ des boutons
@@ -131,12 +135,17 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       options={[...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre,
           ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }] : []),
         ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
-        ...modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre }))]}
+        // 🔴🔴 (Arno, 01/12/2026, 19h48) en « Date à renseigner », sur la ligne d'un locataire : « Suite à un appel » AU PROPRIÉTAIRE (recherche d'information),
+        //    à la place des versions locataire ; ailleurs, et pour un bien vacant, inchangé
+        ...(appelAuProprietaire
+          ? MODELES_INFO_PROPRIETAIRE.map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre, ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }))
+          : modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre })))]}
       // 🔴 (Arno, 01/12/2026, 19h09) exactement « Bibliothèque de mails pré-remplis » : les réserves restent les GROUPES de la liste
       titreModeles={TITRE_BIBLIOTHEQUE}
-      choisirModele={async (cle, base) => ({ modele: cle, brouillons: cle === MODELE_DEMANDE_PROPRIETAIRE.cle
-        // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul
-        ? destinatairesDemande.map((p) => brouillonDuModeleEntretien(base, l, 'p_demande', aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p))
+      choisirModele={async (cle, base) => ({ modele: cle, brouillons: MODELES_VERS_PROPRIETAIRES.includes(cle as CleModeleEntretien)
+        // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul (🔴 19h48 : celui de l'appel noté, s'il est désigné)
+        ? destinatairesDemande.filter((p) => proprietaireCible === null || p.id === proprietaireCible)
+          .map((p) => brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p))
         : [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
         { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
       aide={() => reserveAffichee === null

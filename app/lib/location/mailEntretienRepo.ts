@@ -4,7 +4,7 @@ import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { SQL_MESSAGE_DE_L_ENVOI } from '../gestion/envoiCiblesRepo';
 import { refusUnLocataireParMail } from './mailVingtPourcent';
 import { colonneExisteMemo } from './sondeLocation';
-import type { CleModeleEntretien } from './mailEntretien';
+import { modeleEnregistre, type CleModeleEntretien } from './mailEntretien';
 import type { MailVingtEnvoye } from './vingtPourcent';
 
 /**
@@ -95,7 +95,8 @@ export async function noterMailEntretien(o: { lotId: number; locataireId?: numbe
       : query(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (cle_idempotence) DO NOTHING`,
         [o.lotId, o.locataireId, o.cleIdempotence, modele, o.origine ?? 'manuel']));
     // 🔴 (01/12/2026, 15h54) un modèle plus récent que la contrainte de la base (sans la 532) : le mail reste rattaché à SA ligne, noté « message libre »
-    await ecrire(o.modele).catch(async (e: unknown) => {
+    // 🔴 (19h48) les versions « recherche d'information » enregistrées sous la clé de leur libellé (la contrainte de la base)
+    await ecrire(modeleEnregistre(o.modele)).catch(async (e: unknown) => {
       if (o.modele !== null && /modele_chk|check constraint/i.test((e as Error)?.message ?? '')) { await ecrire(null); return; }
       throw e;
     });

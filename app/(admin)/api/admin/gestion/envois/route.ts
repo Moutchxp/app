@@ -38,7 +38,7 @@ import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouill
 import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
-import { marqueEntretien, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
+import { marqueEntretien, MODELES_VERS_PROPRIETAIRES, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
 import { categorieDuBien, reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
 import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
 
@@ -258,7 +258,8 @@ export async function POST(request: Request): Promise<Response> {
     // 🔴 (Arno, 01/12/2026, 16h20) le destinataire de la ligne : un locataire en place, ou le propriétaire d'un bien VACANT (un mail = un destinataire)
     const dest = entretien.proprietaireId !== undefined ? { sorte: 'proprietaire' as const, id: entretien.proprietaireId } : { sorte: 'locataire' as const, id: entretien.locataireId! };
     // 🔴 (Arno, 01/12/2026, 18h04) « Demande au propriétaire » : au propriétaire du bien même loué (un mail par propriétaire) ; la ligne d'où il part reste la sienne
-    const demandeProprio = entretien.modele === 'p_demande';
+    // 🔴 (19h48) + les « Suite à appel » au propriétaire (recherche d'information) : la même règle
+    const demandeProprio = entretien.modele !== null && MODELES_VERS_PROPRIETAIRES.includes(entretien.modele);
     const motif = await refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio });
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
     // 🔴🔴 (Arno, 01/12/2026, 15h35) la réserve de l'échéance DU MOMENT (la date a pu passer entre l'aperçu et l'envoi) : un modèle d'une autre réserve est
