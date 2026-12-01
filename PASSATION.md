@@ -2648,6 +2648,35 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - `npm test` vert (1 949 fichiers, 29 010) ; banc Chrome avec la vraie feuille de style compilée, ordinateur et 390 px, clair et sombre
   (`.captures/entretiens-deplie/`) ; `/admin/login` sans « Build Error ». Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 14h07 — ENTRETIENS : alerte interne au service gestion, relances par rang, recette de démonstration — F1 `17bfc2a1`, F2 `7459507a`, F3 `7afde0fd` + **migrations 530, 531** (NON en production, NON poussés)
+- Demande d'Arno : « Lorsqu'un locataire passe en catégorie alerte "entretien dépassé" il faut envoyer automatiquement un mail à gestion@criterimmo.fr […]
+  Un mail d'alerte tous les 15 jours doit être envoyé jusqu'à obtention de la preuve d'entretien. »
+- **F1 `17bfc2a1`** : rang 1 = 1er jour ouvré (9 h-11 h) où l'échéance est dépassée ; rang n+1 = rang n + 15 jours, reporté au jour ouvré suivant ; à un
+  passage, seul le rang du jour part (pas les rangs sautés) ; arrêt à la facture, à la sortie, hors gestion, « Entretien à prévoir » = Non. UN mail par bien
+  (« Entretien dépassé — {adresse} — relance n°{rang} ») de la boîte Gestion à l'adresse du réglage, mail INTERNE rattaché au seul bien (one shot), jamais
+  dans les échanges d'un locataire ; retards, historique (mails, appels, alertes), téléphones / e-mails, un bouton par locataire. Trace (bien, échéance,
+  rang) AVANT l'envoi ; ligne « location_entretien_alerte_interne » au journal du bien. Interrupteur « Alertes au service gestion » (Paramètres Location ›
+  Rappels d'entretien), DÉSACTIVÉ par défaut, indépendant, avec aperçu et journal. En recette (mode recette ou base svav_recette) : destinataire REMPLACÉ
+  par a.jorel@sansvisavis.com, « [RECETTE] », liens http://localhost:3000. Porté par la minuterie du serveur (arrive par la mise en production). Migration 530.
+- **F2 `7459507a`** : le bouton ouvre `/admin/gestion?ecran=entretiens&entretienMail=<bien-locataire>&entretienRang=<n>` (aucun secret) : ligne dépliée,
+  boîte annexe, fenêtre d'écriture au seul locataire sur le modèle du rang (1 « Entretien dépassé — urgence », 2 « 2e relance — entretien dépassé », 3+
+  « Relance n°… — entretien toujours non justifié ») ; rien ne part sans « Envoyer » ; sans session : connexion puis retour exact (`retour=`). « Noter un
+  appel » (date et heure, résultat, commentaire ; droit Location comme « Facture reçue ») → table 531 + journal du bien, auteur de la session ;
+  « Historique des relances » dans la ligne. Migration 531 (appels ; contrainte des modèles de la 528 élargie, aucune ligne touchée).
+- **F3 `7afde0fd`** : `npm run entretiens:demo` (20 cas, biens « N rue _TEST Entretiens », propriétaire « _TEST DÉMO ENTRETIENS », rejouable) et
+  `npm run entretiens:simuler -- --date=AAAA-MM-JJ` (rappels + alertes comme à cette date, verrou de recette auto-contrôlé, file vidée) ; REFUS hors
+  svav_recette. La lecture Gmail des non-lus est désormais injectée par les routes (aucune commande n'atteint un module server-only).
+- **APPLIQUÉ EN RECETTE (svav_recette seulement, base vérifiée)** : migrations 526 à 531, hors registre `svav_migration` (comme les précédentes en recette) ;
+  jeu de démonstration (biens 548-567) ; démonstration : interrupteurs activés, passages simulés 01/12, 01/12 rejoué (rien), 16/12, 31/12, puis interrupteurs
+  REMIS À DÉSACTIVÉ. 27 alertes internes réellement parties vers a.jorel@sansvisavis.com ; 5 rappels J-45 interceptés (a.jorel+…, deux adresses d'essai
+  du lot 7). Journaux : `.captures/entretiens-f3/`, `.captures/entretiens-simuler/`, `.captures/entretiens-demo/`. ⚠️ Les passages simulés du 16/12 et du
+  31/12 sont journalisés : en recette, les vrais passages de ces jours-là diront « déjà passé ». Le lot 7 « ESSAI RATTACHEMENT » (existant) entre aussi dans
+  le suivi (Alerte, J-45 le 01/12). Le cas 16 a été posé avant le passage par `ecrireDateSortie` (date de sortie écrite à la création ; même résultat).
+- Épreuves : 526-530 et 526-531 sur copies jetables (effacées) ; vraies passes, appel, modèle par rang. `npm test` vert après chaque lot (dernier : 1 953
+  fichiers, 29 051). Banc Chrome (vraie feuille de style servie) ordinateur et 390 px, clair et sombre ; lien d'alerte sans session sur localhost:3000 →
+  connexion avec retour exact. Session connectée non éprouvée dans Chrome (pas d'identifiant de recette). Scripts `1` à `6` NON recalés ; production :
+  migrations 526 à 531 à éprouver sur copie-prod.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
