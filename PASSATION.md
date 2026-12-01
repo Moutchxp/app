@@ -2677,6 +2677,27 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   connexion avec retour exact. Session connectée non éprouvée dans Chrome (pas d'identifiant de recette). Scripts `1` à `6` NON recalés ; production :
   migrations 526 à 531 à éprouver sur copie-prod.
 
+### 01/12/2026, 14h59 — « Entretiens » d'après les captures d'Arno : sept points faits, le Drive EN ATTENTE d'une décision (NON en production, NON poussé, aucune migration)
+- Point 1 `f5db8957` : l'en-tête de la Gestion retiré de l'écran Entretiens (accord d'Arno), comme « 20 % à restituer ». Le bandeau « migrations 526 et 527 » :
+  sonde « non » mémorisée 5 s seulement, serveur de localhost:3000 sur svav_recette ; lecture réelle de 14h50 : `realisationDisponible` vrai, aucun bandeau —
+  ses captures datent vraisemblablement d'avant l'application des migrations (14h47).
+- Point 3 `fd5c8bfc` : les cinq catégories repliées à l'ouverture (remplace ce3bade9) ; le lien d'une alerte déplie la catégorie et la ligne visées.
+- Point 4 `0e4097c4` : « Messagerie » → « A laissé un message » (libellé seul, donnée `messagerie` inchangée ; une seule source des libellés).
+- Point 5 `f87f8403` : champ Commentaire de « Noter un appel » visible (bordure grise, 3 lignes au moins).
+- Point 8 `12c7b0ad` : « Facture reçue » → « Justificatif reçu » dans toute l'interface ; données, route et textes de mails aux locataires inchangés.
+- Point 2 (miniatures) `a9492090` : les pièces des réponses en miniature (PiecesJointes, le composant de la boîte) sous le mail replié — sans le marquer lu
+  (règle du 30/11 : ouvrir = lu) ; options du composant partagé éteintes pour le 20 %. La pièce du cas 14 (démonstration) a reçu un vrai fichier _TEST
+  (porte de la relève, stockage local) : avant, elle n'avait pas de fichier, d'où « voir dans Gmail » au lieu d'une miniature.
+- Points 6 et 7 `ddc601fa` (UN commit : ils réorganisent le même bloc) : colonnes LOCATAIRE / PROPRIÉTAIRE(S) du 20 % (`Coordonnees`, le composant du 20 % —
+  il n'utilise pas `ContactEnLignes` ; construction serveur sortie dans `contactsGroupesRepo.ts`, partagée) avec « Envoyer un mail » ; rangée de trois
+  blocs dépliables (titre + compteur, résumé daté) ; « Échanges » ouvert d'office s'il y a un mail. La ligne « Locataire » du bloc gris est GARDÉE (non demandée).
+- **Point 2 (Drive) : RIEN FAIT, question posée à Arno.** Diagnostic (lecture seule) : le dossier d'un bien est le N5 de l'arborescence validée le
+  19/10/2026, sous « Base de données locative » — HORS de « Documents clients scannés » (double garde-fou existant : racine + liste blanche,
+  `driveGardeFou.ts`). MAIS cette arborescence a DÉJÀ, par bail, « 6 Locataires › Bail … › 6 Entretien › Chaudière › <année> » (1 052 sous-dossiers
+  enregistrés) : créer un dossier « Entretiens » directement sous le bien contredirait les rubriques N6 validées. Choix à faire par Arno.
+- `npm test` vert après chaque point (dernier : 1 953 fichiers, 29 061) ; banc Chrome avec les vraies données de la recette et la vraie feuille de style,
+  ordinateur et 390 px, clair et sombre (`.captures/entretiens-1459/`). Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
