@@ -40,6 +40,10 @@ const BORDURE_A_FAIRE: ReadonlySet<StatutEcheance> = new Set(['depasse', 'alerte
 const CLASSE_REBOURS: Record<StatutEcheance, string> = { depasse: 'vgp-rebours vgp-rebours--rouge', alerte: 'vgp-rebours ent-rebours--orange', a_venir: 'vgp-rebours ent-rebours--neutre',
   date_a_renseigner: 'vgp-rebours vgp-rebours--gris', a_jour: 'vgp-rebours ent-rebours--vert' };
 
+/** Les catégories dépliées à l'ouverture de l'écran : 🔴 (01/12/2026, réponse à 25a5ac11) « Date à renseigner » aussi, comme « Entretien dépassé » et
+ * « Alerte » ; « À venir » et « À jour » restent repliés. Gestion et Location (le même écran). */
+export const CATEGORIES_DEPLIEES_ENTRETIEN: readonly StatutEcheance[] = ['date_a_renseigner', 'depasse', 'alerte'];
+
 /** La pastille du bouton (Date à renseigner + Dépassé + Alerte), CALCULÉE PAR LE SERVEUR : lue une fois ; aucune pendant la lecture, ni en échec, ni à 0. */
 export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): number {
   const [n, setN] = useState(0);
@@ -91,7 +95,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
   const [version, setVersion] = useState(0);
   const [recherche, setRecherche] = useState('');
-  const [ouverts, setOuverts] = useState<ReadonlySet<StatutEcheance>>(new Set(['depasse', 'alerte']));
+  const [ouverts, setOuverts] = useState<ReadonlySet<StatutEcheance>>(new Set(CATEGORIES_DEPLIEES_ENTRETIEN));
   const [facture, setFacture] = useState<{ l: LigneEntretien; piece: NonNullable<LigneEntretien['piecesRecues']>[number] | null } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {

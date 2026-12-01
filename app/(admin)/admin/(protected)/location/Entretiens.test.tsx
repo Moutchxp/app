@@ -199,3 +199,15 @@ describe('🔴🔴 Arno (01/12/2026, 13h00) — « Date à renseigner » en têt
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('usePastilleEntretiens(API_PREAVIS_GESTION)');
   });
 });
+
+describe('🔴 (01/12/2026, réponse à 25a5ac11) les catégories dépliées d’office', () => {
+  it('à l’ouverture : « Date à renseigner », « Entretien dépassé » et « Alerte » dépliés ; « À venir » et « À jour » repliés (Location et Gestion)', async () => {
+    for (const api of ['/api/admin/location', '/api/admin/gestion/preavis']) {
+      await act(async () => { root.render(createElement(EcranEntretiens, { api, key: api })); }); await calmer();
+      const etat = [...container.querySelectorAll('[data-ent-categorie]')].map((c) => [c.getAttribute('data-ent-categorie'), (c.querySelector('details') ?? c as HTMLDetailsElement).open ?? c.hasAttribute('open')]);
+      expect(etat).toEqual([['date_a_renseigner', true], ['depasse', true], ['alerte', true], ['a_venir', false], ['a_jour', false]]);
+      // le contenu de « Date à renseigner » est visible d'emblée
+      expect(container.querySelector('[data-ent-categorie="date_a_renseigner"] [data-ent-ligne="10-5"]')).not.toBeNull();
+    }
+  });
+});
