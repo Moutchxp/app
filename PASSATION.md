@@ -2698,6 +2698,23 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - `npm test` vert après chaque point (dernier : 1 953 fichiers, 29 061) ; banc Chrome avec les vraies données de la recette et la vraie feuille de style,
   ordinateur et 390 px, clair et sombre (`.captures/entretiens-1459/`). Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, après 15h35 — Drive du bail (option 1) `b09d722a` et réserves de modèles `3cead4ef` (NON en production, NON poussés, aucune migration)
+- **Drive (décision d'Arno : option 1)** : le bouton « Drive » de la ligne ouvre « 6 Locataires › Bail … › 6 Entretien › {entretien} › {année en cours} »
+  (le N7 du bail de l'occupation en cours, `dossierDuBail`) ; niveaux manquants créés UNE fois, retrouvés par leur clé (`{bail}:6`, `{bail}:6:s`
+  « Chaudière », `{bail}:6:e:ramonage`, `{bail}:6:e:a-{repère}` pour un « Autre entretien », `y:{N9}:{année}`), enregistrés dans `gestion_drive_noeud`.
+  Sans dossier de bail : refus (« Créer le dossier » depuis la fiche du locataire), rien de créé. « Ramonage » n'existait pas dans l'arborescence : son
+  sous-dossier se crée comme un « Autre entretien ». Plusieurs entretiens : on choisit lequel. « Justificatif reçu » : case « Déposer aussi le justificatif
+  dans le Drive du bail » cochée d'office — APRÈS l'enregistrement, copie (pièce de mail par `deposerPieces`, fichier téléversé par le même transport),
+  une issue par entretien coché ; le document reste rattaché au bien. Deux garde-fous avant chaque création et chaque dépôt : la règle commune
+  (`refusDeCreer`) et le nouveau `refusCheminScannes` (chaîne complète, sans accents ni casse, partiel compris ; chaîne incomplète = refus). Rien de
+  supprimé, déplacé, renommé, partagé. En recette, Drive intercepté. Non éprouvé sur un vrai Drive (la fonction n'a pas été lancée hors du serveur de
+  recette, qui seul porte le verrou) : à essayer par Arno sur un bail _TEST ayant son dossier.
+- **Réserves (Arno, 15h35)** : « Rappels — date non dépassée » (rappel, relance) en Alerte / À venir ; « Urgence — date dépassée » (dépassé, 2e relance,
+  relance n°…) en Entretien dépassé ; aucun modèle en Date à renseigner / À jour. Réserve calculée par le serveur (`l.reserve`, `reserveDuBien`),
+  revérifiée par la route d'envoi avant toute écriture (refus 422, motif qui nomme la bonne réserve). Cas mixte : Urgence, ne cite que le dépassé.
+- `npm test` vert (1 955 fichiers, 29 090) ; banc Chrome (vraies données de recette, vraie feuille de style), ordinateur et 390 px, clair et sombre
+  (`.captures/entretiens-drive/`, `.captures/entretiens-reserves/`). Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
