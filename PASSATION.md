@@ -2885,6 +2885,46 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - « Demande au propriétaire » à deux équipements : « nous indiquer, pour chacun : » (sans la virgule devant le deux-points que le gabarit donnait).
 - `npm test` vert avant le commit (1 966 fichiers, 29 231) ; banc Chrome cas 01 (`.captures/entretiens-2056/`). Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 21h04 — Entretiens : lien direct des « Suite à appel » au propriétaire ; lot de 20h53 (fenêtre qui défile, deux miniatures) — `0981168b`, `10fde7d0`, `46367331` (NON en production, NON poussé, aucune migration)
+- **Vérification demandée par Arno** : le lot de 20h53 n'était PAS fait (rien dans `git log` ni ici). Fait à partir des deux points tels qu'Arno les rappelle à 21h04
+  (le prompt de 20h53 lui-même n'est jamais parvenu à l'agent) :
+  - `0981168b` (a) **`FenetreCarte`** (`gestion/CartesPersonnes.tsx`, PARTAGÉE : 8 fichiers la rendent — « Justificatif reçu », « Enregistrer la date
+    anniversaire ? », « Date enregistrée », « Écrire au propriétaire ? », fenêtres des contacts…) : hauteur bornée à l'écran (`max-height:calc(100dvh - 32px)`),
+    titre en tête, `.cpf-corps` qui défile à l'intérieur (ses blocs ne rétrécissent pas), `.cpf-boutons` fixés en bas sur une barre opaque ;
+    `useVerrouDefilement()` bloque la page derrière (compteur commun, libéré à la fermeture). Rien de retiré : texte, lignes, contenu et boutons à l'identique.
+    Épreuve `gestion/FenetreCarteDefilement.test.tsx`. Banc : molette réelle hors et dans la fenêtre → page immobile, contenu qui défile, boutons en bas.
+  - `10fde7d0` (b) « Justificatif reçu » : `.ent-miniatures` en `repeat(2,minmax(0,1fr))` — deux miniatures par ligne à l'ordinateur ET à 390 px.
+- `46367331` (point 2) **lien direct** : `lienInitial` (`Entretiens.tsx`) accepte `p_info_echange` / `p_info_message` (en plus des modèles locataire et de
+  `p_demande`) et `entretienProprietaire=<id>` (lu seulement avec un modèle de `MODELES_VERS_PROPRIETAIRES`, retiré de l'adresse) ;
+  `lienMailEntretienGestion(cle, modele, proprietaireId)` l'écrit ; `useMailEntretien(…, proprietaireInitialLien)` en fait le `proprietaireCible` initial.
+  Effet : depuis la Location, « Noter un appel » (interlocuteur Propriétaire, « Date à renseigner ») → « Ouvrir le mail » → la Gestion s'ouvre sur le bon modèle,
+  prérempli pour CE propriétaire seul.
+- Ponctuation de d23f6f57 VALIDÉE par Arno (21h04) : « nous indiquer, pour chacun : » et « , pour chacun, en réponse à ce mail : » restent.
+- `npm test` vert avant CHAQUE commit (1 967 fichiers, 29 233 → 29 237) ; banc Chrome cas 01 et cas 14, 1280 × 700 et 390 × 844, clair et sombre
+  (`.captures/fenetre-defilement-2053/`) ; pièces de cas 14 lues en recette (une seule) et répétées ×3 AU BANC SEULEMENT pour éprouver la grille.
+  Scripts `1` à `6` NON recalés.
+
+#### 🧭 ÉTAT COMPLET DU SUIVI DES ENTRETIENS au 01/12/2026, 21h04 (pour reprendre sans contexte)
+- **Écrans** : Location › « Entretiens » (lecture, « Noter un appel », « Justificatif reçu », saisie de date ; la Location n'ÉCRIT pas de mail : « Envoyer un mail »
+  et « Ouvrir le mail » mènent à la Gestion par `lienMailEntretienGestion`) et Gestion › `?ecran=entretiens` (même composant `EcranEntretiens`, avec le module
+  d'envoi). Bouton « Entretiens » avec pastille (rouge en alerte). Code : `app/(admin)/admin/(protected)/location/{Entretiens,MailEntretien}.tsx` ;
+  moteur PUR `app/lib/location/{suiviEntretien,mailEntretien}.ts` ; accès données `suiviEntretienRepo.ts`, `entretienAnnexeRepo.ts`, `prevenirJustificatifRepo.ts`,
+  `rappelEntretien.ts`, `alerteDateEntretien.ts` ; boîtes annexes communes `app/lib/gestion/boitesAnnexes{,Repo}.ts` (règle verrouillée, voir 19h09).
+- **Catégories d'une ligne (bien × locataire, ou bien vacant × propriétaire `…-p<id>`)** : « Date à renseigner » (en tête), « Entretien dépassé », « Alerte »,
+  « À venir », « À jour » (seule une RÉALISATION avec justificatif rend « À jour » ; une date déclarée ne le fait jamais).
+- **Dates** : périodicité par entretien (526, défaut 12 mois) ; réalisation + facture (527) ; date du dernier entretien DÉCLARÉE sans justificatif (536,
+  `gestion_lot_entretien_declaration`) ; saisie sur la ligne en « Date à renseigner » par deux cases (`sorteDate` dernier / dernier_et_anniversaire /
+  anniversaire), fenêtre « Enregistrer la date anniversaire ? » ; deux dates différentes → `echeanceRetenue` (20h43). `gestion_lot_entretien` est append-only.
+- **Mails** : bibliothèque « Bibliothèque de mails pré-remplis » par réserve — Rappels (date non dépassée), Urgence (dépassée), Suite à un appel, Demande au
+  propriétaire ; « Date à renseigner » : `p_demande`, `p_info_echange`, `p_info_message` (au propriétaire d'un bien loué, un brouillon par propriétaire,
+  équipements en gras, d23f6f57) ; bien vacant : `p_<modèle>` ; couleurs rouge = propriétaire, vert = locataire ; le serveur refuse un modèle hors réserve
+  (`refusModeleHorsReserve`). Envoi ↔ ligne : 528/532/533/534. Rappel automatique J-45 (529) ; alerte interne « entretien dépassé » par rang (530) ;
+  « Noter un appel » et relances par rang (531) ; alerte interne « date à renseigner » (535, active en recette, envoie à a.jorel seulement).
+- **« Justificatif reçu »** : pièces de toute la conversation en miniatures (deux par ligne), autres pièces du bien, téléversement, dépôt Drive du bail
+  (refusé en recette), « Prévenir (facultatif) » : remerciement locataire / information propriétaire envoyés par le serveur après l'enregistrement.
+- **Base** : 526 à 536 appliquées à `svav_recette` HORS registre (`svav_migration` n'y porte que 520, 522, 524) ; RIEN en production ; tout est NON poussé.
+- **Reste ouvert** : aucune demande d'Arno en attente sur les Entretiens à 21h04.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
