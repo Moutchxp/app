@@ -722,3 +722,12 @@ describe('🔴🔴 (Arno, 01/12/2026, 20h43) la fenêtre de la date : libellé, 
     expect(css).toContain('@media (max-width:600px){.ent-saisie-ouinon{grid-template-columns:1fr}}');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 20h53, point b) « Justificatif reçu » : deux miniatures par ligne, à l’ordinateur comme à 390 px', () => {
+  it('la grille a exactement deux colonnes égales, qui ne débordent pas', () => {
+    const css = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
+    expect(css).toContain('.ent-miniatures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));');
+    expect(css).not.toContain('minmax(150px,1fr)');
+    expect(css).not.toMatch(/@media[^{]*\{[^}]*\.ent-miniatures\{/);
+  });
+});

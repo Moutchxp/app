@@ -902,7 +902,7 @@ export const CSS_ENTRETIENS = `
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
-.ent-miniatures{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 10px}
+.ent-miniatures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 10px}
 .ent-miniature{position:relative;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--color-svv-line-strong);border-radius:10px;background:var(--color-svv-surface);cursor:pointer;min-width:0}
 .ent-miniature input{position:absolute;top:8px;left:8px;width:20px;height:20px;margin:0;accent-color:var(--color-svv-green)}
 .ent-miniature--choisie{border-color:var(--color-svv-green);box-shadow:0 0 0 2px var(--color-svv-green)}
