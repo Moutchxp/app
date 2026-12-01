@@ -1,6 +1,6 @@
 import { query, withTransaction } from '../db/client';
 import {
-  periodesDisponibles, rattachementsDisponibles, interventionsDisponibles, interneDuMessageDisponible,
+  periodesDisponibles, rattachementsDisponibles, interventionsDisponibles, interneDuMessageDisponible, horsGestionDisponible, interneDisponible,
 } from './schema';
 import {
   effetDuChoix, mailsDeLaFenetre, periodeEnCours, projeter, reprendre, repriseFidele, simplifierLeSuivi,
@@ -8,8 +8,8 @@ import {
   type Simplification,
 } from './periodesConversation';
 import { rattacher, changerStatut } from './rattachementRepo';
-import { marquerInterne, annulerInterne, lireInterne } from './interneRepo';
-import { marquerHorsGestion, annulerHorsGestion } from './horsGestionRepo';
+import { marquerInterne, annulerInterne, lireInterne, auteurHumainInterne } from './interneRepo';
+import { marquerHorsGestion, annulerHorsGestion, auteurHumain } from './horsGestionRepo';
 /**
  * 🔴 LOT RENOMMER-PARTOUT-ET-FINITIONS, POINT 7 — « interne » par MAIL, jumeau de « hors gestion ». La règle du
  * repli, elle, vit dans le module PUR `interneDuMail` : une seule écriture pour la liste, la modale et l'écran.
@@ -21,9 +21,10 @@ import { marquerHorsGestion, annulerHorsGestion } from './horsGestionRepo';
  * la boucle de projection.
  */
 import {
-  marquerInterneDesMessages, annulerInterneDesMessages, declarerNonInterneDesMessages,
+  marquerInterneDesMessages, annulerInterneDesMessages, declarerNonInterneDesMessages, auteurHumainInterneMessage,
 } from './interneMessageRepo';
-import { MOTIF_INTERNE_PAR_SUIVI } from './interneDuMail';
+import { MOTIF_INTERNE_PAR_SUIVI, interneDuMail } from './interneDuMail';
+import { clePersonne, MOTIF_INTERVENTION_PAR_SUIVI, REGLE_INTERVENTION } from './contactExterne';
 import { sqlLiensDuBien } from './rattachement';
 import type { PeriodeAncienne } from './changementsSuivi';
 /**
@@ -1086,6 +1087,121 @@ async function ecrirePersonnes(
 export const MOTIF_POSE_PAR_SUIVI = 'posé par le suivi de la conversation';
 export const MOTIF_RETIRE_PAR_SUIVI = 'retiré par le suivi de la conversation';
 
+/**
+ * ══ 🔴🔴 (Arno, 01/12/2026, option b du compteur 128 / 136 du rattrapage 7) LES ÉCRITURES DE LA PROJECTION, ET CELLES DE SON ESSAI ══════════
+ * « l'essai recalcule en lecture seule EXACTEMENT ce que fera la projection (mêmes gestes, même compte) ». La boucle de `projeterLeFil` est UNE :
+ * elle décide des gestes et les compte ; seules les écritures changent. `ECRITURES_REELLES` : les fonctions d'avant, appelées comme avant (le
+ * code de l'application ne change pas). `ecrituresDEssai` : un modèle en mémoire de ce que ces fonctions rendraient, chargé EN LECTURE SEULE pour
+ * les mails du fil — avec leurs effets de bord qui changent le compte des gestes suivants (un bien rattaché LÈVE la marque « hors gestion » et la
+ * marque « interne » de son mail). Chaque écriture rend ce que compte la boucle : vrai / faux, ou le nombre de lignes touchées.
+ */
+export interface EcrituresProjection {
+  retirerLien(lienId: number, auteur: Auteur): Promise<boolean>;
+  rattacherBien(messageId: number, cle: string, auteur: Auteur): Promise<boolean>;
+  marquerHorsGestion(messageId: number, auteur: Auteur): Promise<number>;
+  annulerHorsGestion(messageId: number, auteur: Auteur): Promise<number>;
+  marquerInterneDuMail(messageId: number, auteur: Auteur): Promise<number>;
+  annulerInterneDuMail(messageId: number, auteur: Auteur): Promise<number>;
+  declarerNonInterne(messageId: number, auteur: Auteur): Promise<number>;
+  poserInterventions(o: Parameters<typeof poserInterventions>[0]): Promise<number>;
+  retirerInterventionsSansBien(mails: readonly number[], auteur: Auteur): Promise<void>;
+  marquerEchangeInterne(filId: number, auteur: Auteur): Promise<number>;
+}
+const nbSiOk = (i: { ok: true; nb: number } | { ok: false }): number => (i.ok ? i.nb : 0);
+export const ECRITURES_REELLES: EcrituresProjection = {
+  retirerLien: async (lienId, auteur) => (await changerStatut({ lienId, statut: 'retire', auteur, motif: MOTIF_RETIRE_PAR_SUIVI })).ok,
+  rattacherBien: async (messageId, cle, auteur) => (await rattacher({ messageId, cible: { sorte: 'lot', cle, id: null }, auteur, motif: MOTIF_POSE_PAR_SUIVI })).ok,
+  marquerHorsGestion: async (m, auteur) => nbSiOk(await marquerHorsGestion({ messageIds: [m], auteur })),
+  annulerHorsGestion: async (m, auteur) => nbSiOk(await annulerHorsGestion({ messageIds: [m], auteur, motif: 'suivi de la conversation' })),
+  marquerInterneDuMail: async (m, auteur) => nbSiOk(await marquerInterneDesMessages({ messageIds: [m], auteur })),
+  annulerInterneDuMail: async (m, auteur) => nbSiOk(await annulerInterneDesMessages({ messageIds: [m], auteur, motif: MOTIF_INTERNE_PAR_SUIVI })),
+  declarerNonInterne: async (m, auteur) => nbSiOk(await declarerNonInterneDesMessages({ messageIds: [m], auteur, motif: MOTIF_INTERNE_PAR_SUIVI })),
+  poserInterventions: async (o) => { const i = await poserInterventions(o); return i.ok ? i.posees + i.retirees : 0; },
+  retirerInterventionsSansBien: async (mails, auteur) => { await retirerInterventionsSansBien(mails, auteur); },
+  marquerEchangeInterne: async (filId, auteur) => nbSiOk(await marquerInterne({ filIds: [filId], auteur })),
+};
+/** La fabrique des écritures d'une projection (le fil et ses mails, lus par la projection). */
+export type FabriqueEcritures = (ctx: { filId: number; mails: readonly number[] }) => Promise<EcrituresProjection>;
+
+/**
+ * 🔒 L'ESSAI : LECTURE SEULE. Ce que les écritures rendraient, d'après ce que la base porte pour les mails du fil ; rien n'est écrit (le lanceur du
+ * rattrapage impose en plus `default_transaction_read_only`). Mêmes sondes et mêmes contrôles d'auteur que les vraies fonctions.
+ * ⚠️ Le retrait d'un lien (`changerStatut`) n'est jamais appelé par une projection SANS auteur (la passe de la relève, le rattrapage) : l'essai le
+ * refuse plutôt que de deviner son issue.
+ */
+export const ecrituresDEssai: FabriqueEcritures = async ({ filId, mails }) => {
+  const [ratt, hgDispo, miDispo, echDispo, intDispo] = await Promise.all([rattachementsDisponibles(), horsGestionDisponible(), interneDuMessageDisponible(),
+    interneDisponible(), interventionsDisponibles()]);
+  const ids = [...mails];
+  const hg = new Set<number>();
+  if (hgDispo && ids.length > 0) {
+    const { rows } = await query<{ m: string }>('SELECT message_id::text AS m FROM gestion_hors_gestion WHERE message_id = ANY($1::bigint[]) AND retire_le IS NULL', [ids]);
+    for (const r of rows) hg.add(Number(r.m));
+  }
+  const miVivante = new Set<number>(); const miConnue = new Set<number>();
+  if (miDispo && ids.length > 0) {
+    const { rows } = await query<{ m: string; vivante: boolean }>('SELECT message_id::text AS m, (retire_le IS NULL) AS vivante FROM gestion_message_interne WHERE message_id = ANY($1::bigint[])', [ids]);
+    for (const r of rows) { miConnue.add(Number(r.m)); if (r.vivante === true) miVivante.add(Number(r.m)); }
+  }
+  let echange = false;
+  if (echDispo) echange = (await query('SELECT 1 FROM gestion_fil_interne WHERE fil_id = $1 AND retire_le IS NULL LIMIT 1', [filId])).rows.length > 0;
+  // les mails qui portent un bien vivant (la base refuse une intervention sans lui, migration 293)
+  const avecBien = new Set<number>();
+  if (ratt && ids.length > 0) {
+    const { rows } = await query<{ m: string }>(`SELECT DISTINCT message_id::text AS m FROM gestion_rattachement
+      WHERE message_id = ANY($1::bigint[]) AND cible_sorte = 'lot' AND statut IN ('propose', 'confirme') AND piece_id IS NULL`, [ids]);
+    for (const r of rows) avecBien.add(Number(r.m));
+  }
+  const interventions = new Map<number, Map<string, boolean>>();
+  if (intDispo && ids.length > 0) {
+    const { rows } = await query<{ m: string; sorte: string; cle: string; par_le_suivi: boolean }>(
+      `SELECT message_id::text AS m, cible_sorte AS sorte, cible_cle AS cle, (coalesce(motif, '') = $3) AS par_le_suivi FROM gestion_rattachement
+        WHERE message_id = ANY($1::bigint[]) AND regle = $2 AND statut IN ('propose', 'confirme') AND piece_id IS NULL`, [ids, REGLE_INTERVENTION, MOTIF_INTERVENTION_PAR_SUIVI]);
+    for (const r of rows) interventions.set(Number(r.m), (interventions.get(Number(r.m)) ?? new Map()).set(`${r.sorte}:${r.cle}`, r.par_le_suivi === true));
+  }
+  const humainInterneMail = (a: Auteur): boolean => miDispo && auteurHumainInterneMessage(a);
+  return {
+    retirerLien: async () => { throw new Error('essai : le retrait d’un lien (projection avec un auteur) n’est pas simulé'); },
+    rattacherBien: async (m, _cle, auteur) => {
+      if (!ratt) return false;
+      avecBien.add(m);
+      // `rattacher` (origine « manuel ») lève ensuite la marque « hors gestion » du mail, puis sa marque « interne » (levée après un rattachement humain)
+      if (hgDispo) hg.delete(m);
+      if (auteurHumainInterne(auteur) && (echDispo || miDispo)
+        && interneDuMail({ marqueDuMailVivante: miVivante.has(m), marqueDuMailConnue: miConnue.has(m), marqueDeLEchange: echDispo && echange })) {
+        if (miVivante.has(m)) { if (humainInterneMail(auteur)) miVivante.delete(m); }
+        else if (!miConnue.has(m) && humainInterneMail(auteur)) miConnue.add(m);
+      }
+      return true;
+    },
+    marquerHorsGestion: async (m, auteur) => { if (!hgDispo || !auteurHumain(auteur) || hg.has(m)) return 0; hg.add(m); return 1; },
+    annulerHorsGestion: async (m, auteur) => (hgDispo && auteurHumain(auteur) && hg.delete(m) ? 1 : 0),
+    marquerInterneDuMail: async (m, auteur) => { if (!humainInterneMail(auteur) || miVivante.has(m)) return 0; miVivante.add(m); miConnue.add(m); return 1; },
+    annulerInterneDuMail: async (m, auteur) => (humainInterneMail(auteur) && miVivante.delete(m) ? 1 : 0),
+    declarerNonInterne: async (m, auteur) => { if (!humainInterneMail(auteur) || miConnue.has(m)) return 0; miConnue.add(m); return 1; },
+    poserInterventions: async (o) => {
+      if (!intDispo || !ratt || (o.auteur.libelle ?? '').trim() === '') return 0;
+      const voulues = new Set(o.personnes.filter((p) => (p.cle ?? '').trim() !== '').map((p) => clePersonne(p)));
+      const presentes = interventions.get(o.messageId) ?? new Map<string, boolean>();
+      let n = 0;
+      for (const c of voulues) {
+        if (presentes.has(c)) continue;
+        // la base refuse (migration 293) : l'application échouerait sur ce fil, l'essai aussi
+        if (!avecBien.has(o.messageId)) throw new Error(`essai : une intervention ne se pose pas sans le bien du même mail (message ${o.messageId})`);
+        presentes.set(c, o.parLeSuivi === true); n += 1;
+      }
+      for (const [c, parLeSuivi] of [...presentes]) {
+        if (voulues.has(c) || (o.parLeSuivi === true && !parLeSuivi)) continue;
+        presentes.delete(c); n += 1;
+      }
+      interventions.set(o.messageId, presentes);
+      return n;
+    },
+    retirerInterventionsSansBien: async () => { /* rien n'est compté (la conséquence d'un geste déjà compté) */ },
+    marquerEchangeInterne: async (_f, auteur) => { if (!echDispo || !auteurHumainInterne(auteur) || echange) return 0; echange = true; return 1; },
+  };
+};
+
 export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
   /**
    * 🔴 « TOUTE LA CONVERSATION » REMPLACE AUSSI CE QUI A ÉTÉ POSÉ À LA MAIN (décision d'Arno). C'est le seul
@@ -1094,6 +1210,8 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
   remplacerLesLiensManuels?: boolean;
   /** 🔴 LOT GESTION-ONESHOT-BADGE — des mails à ne PAS toucher (one shot conservés ; mails remis par l'instantané). */
   epargnes?: ReadonlySet<number>;
+  /** 🔴 (Arno, 01/12/2026) les écritures : absentes, les vraies ; `ecrituresDEssai` : l'essai en lecture seule (le même compte). */
+  ecritures?: FabriqueEcritures;
 }): Promise<number> {
   if (!(await periodesDisponibles())) return 0;
   const mails = await mailsDuFil(filId);
@@ -1137,6 +1255,7 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
   })();
   const echangeInterne = (await lireInterne([filId])).has(filId) || encoursEstInterne;
   const voulu = projeter(mails, periodes, exceptions);
+  const e = o?.ecritures === undefined ? ECRITURES_REELLES : await o.ecritures({ filId, mails });
 
   // CE QUE LA BASE PORTE AUJOURD'HUI : les liens « lot » CONFIRMÉS de chaque mail du fil.
   const { rows } = await query<{ id: string; message_id: string; cible_cle: string; par_le_suivi: boolean }>(
@@ -1191,10 +1310,7 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
          NE RETIRE JAMAIS UN LIEN CONFIRMÉ : un mail ne quitte l'historique d'un bien que par un geste d'une personne
          (« Sortir du suivi »). La base le refuse aussi (migration 339) ; ce garde évite d'en faire une erreur. */
       if (auteur.id === null) continue;
-      const issue = await changerStatut({
-        lienId: l.id, statut: 'retire', auteur, motif: MOTIF_RETIRE_PAR_SUIVI,
-      });
-      if (issue.ok) gestes += 1;
+      if (await e.retirerLien(l.id, auteur)) gestes += 1;
     }
     /**
      * ══ 🔴🔴 LOT DOCUMENTS-HORS-BIENS — LA FENÊTRE NE POSE JAMAIS DE BIEN SUR UN DE NOS DOCUMENTS ══════════════
@@ -1213,20 +1329,14 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
       if (documents.has(m)) break;
       if (actuelles.some((l) => l.cle === b.cle)) continue;
       if (sortis.has(`${m}|${b.cle}`)) continue;   // 🔴 sorti du suivi par une personne : l'automate n'y revient jamais
-      const issue = await rattacher({
-        messageId: m, cible: { sorte: 'lot', cle: b.cle, id: null }, auteur,
-        motif: MOTIF_POSE_PAR_SUIVI,
-      });
-      if (issue.ok) gestes += 1;
+      if (await e.rattacherBien(m, b.cle, auteur)) gestes += 1;
     }
 
     // ⚠️ « HORS GESTION » PORTE SUR LE MAIL (migration 266) : il se projette mail par mail.
     if (c.sorte === 'hors_gestion') {
-      const issue = await marquerHorsGestion({ messageIds: [m], auteur });
-      if (issue.ok && issue.nb > 0) gestes += 1;
+      if (await e.marquerHorsGestion(m, auteur) > 0) gestes += 1;
     } else {
-      const issue = await annulerHorsGestion({ messageIds: [m], auteur, motif: 'suivi de la conversation' });
-      if (issue.ok && issue.nb > 0) gestes += 1;
+      if (await e.annulerHorsGestion(m, auteur) > 0) gestes += 1;
     }
 
     /**
@@ -1250,13 +1360,9 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
      * serait pas un repli.
      */
     if (c.sorte === 'interne') {
-      const issue = await marquerInterneDesMessages({ messageIds: [m], auteur });
-      if (issue.ok && issue.nb > 0) gestes += 1;
+      if (await e.marquerInterneDuMail(m, auteur) > 0) gestes += 1;
     } else {
-      const issue = await annulerInterneDesMessages({
-        messageIds: [m], auteur, motif: MOTIF_INTERNE_PAR_SUIVI,
-      });
-      if (issue.ok && issue.nb > 0) gestes += 1;
+      if (await e.annulerInterneDuMail(m, auteur) > 0) gestes += 1;
       /**
        * ══ 🔴🔴 LOT INTERNE-ANNULER-ET-SUITE, POINT 2 — LA FENÊTRE VAUT AUSSI CONTRE LE **REPLI** ═════════════
        *
@@ -1304,10 +1410,7 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
        * projection, et une requête par mail coûterait un aller-retour par ligne.
        */
       if (echangeInterne) {
-        const aussi = await declarerNonInterneDesMessages({
-          messageIds: [m], auteur, motif: MOTIF_INTERNE_PAR_SUIVI,
-        });
-        if (aussi.ok && aussi.nb > 0) gestes += 1;
+        if (await e.declarerNonInterne(m, auteur) > 0) gestes += 1;
       }
     }
   }
@@ -1322,7 +1425,7 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
    * ⚠️ UN SEUL APPEL, GARDÉ PAR LA SONDE : sans la migration 293, la fonction sort à sa première ligne et la
    * projection se comporte EXACTEMENT comme avant ce lot. Aucune autre ligne de `projeterLeFil` n'a changé.
    */
-  gestes += await projeterLesInterventions(mails, voulu, documents, auteur);
+  gestes += await projeterLesInterventions(mails, voulu, documents, auteur, e);
 
   /**
    * 🔴🔴 LA CASCADE : UNE INTERVENTION NE SURVIT PAS AU DÉPART DE SON BIEN. La boucle ci-dessus a pu retirer des
@@ -1333,7 +1436,7 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
    * ⚠️ ELLE N'EST PAS COMPTÉE DANS `gestes` : ce n'est pas une décision, c'est la conséquence mécanique d'une
    * décision déjà comptée. L'annoncer deux fois ferait un compte rendu qui exagère.
    */
-  await retirerInterventionsSansBien(mails, auteur);
+  await e.retirerInterventionsSansBien(mails, auteur);
 
   /**
    * ══ 🔴🔴 LOT FENETRES-INDEPENDANTES — UNE FENÊTRE NE TOUCHE PLUS À CE QUI LA PRÉCÈDE ═══════════════════════
@@ -1376,8 +1479,7 @@ export async function projeterLeFil(filId: number, auteur: Auteur, o?: {
    * désormais ce que cette passe va poser. Deux expressions séparées pourraient diverger ; celle-ci ne peut pas.
    */
   if (encoursEstInterne) {
-    const issue = await marquerInterne({ filIds: [filId], auteur });
-    if (issue.ok && issue.nb > 0) gestes += 1;
+    if (await e.marquerEchangeInterne(filId, auteur) > 0) gestes += 1;
   }
   return gestes;
 }
@@ -1408,6 +1510,7 @@ async function projeterLesInterventions(
   voulu: Map<number, Classement>,
   documents: Set<number>,
   auteur: Auteur,
+  e: EcrituresProjection = ECRITURES_REELLES,
 ): Promise<number> {
   if (!(await interventionsDisponibles())) return 0;
 
@@ -1447,7 +1550,7 @@ async function projeterLesInterventions(
 
   let gestes = 0;
   for (const d of demandes) {
-    const issue = await poserInterventions({
+    gestes += await e.poserInterventions({
       messageId: d.messageId,
       personnes: d.personnes.map((p) => ({
         sorte: p.sorte, cle: p.cle, libelle: p.libelle,
@@ -1460,7 +1563,6 @@ async function projeterLesInterventions(
       auteur,
       parLeSuivi: true,
     });
-    if (issue.ok) gestes += issue.posees + issue.retirees;
   }
   return gestes;
 }
@@ -1492,13 +1594,13 @@ async function datesDesMails(messageIds: readonly number[]): Promise<Map<number,
  *
  * ⚠️ `periodeEnCours` NE REND JAMAIS UNE EXCEPTION : c'est la moitié qui compte de la règle d'Arno.
  */
-export async function heriterLesNouveauxMails(filId: number, auteur: Auteur): Promise<number> {
+export async function heriterLesNouveauxMails(filId: number, auteur: Auteur, o?: { ecritures?: FabriqueEcritures }): Promise<number> {
   if (!(await periodesDisponibles())) return 0;
   const mails = await mailsDuFil(filId);
   const { periodes } = await suiviDuFil(filId);
   const encours = periodeEnCours(mails, periodes);
   if (encours === null) return 0;
-  return projeterLeFil(filId, auteur);
+  return projeterLeFil(filId, auteur, o?.ecritures === undefined ? undefined : { ecritures: o.ecritures });
 }
 
 /* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════

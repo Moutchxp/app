@@ -193,7 +193,11 @@ describe('🔴🔴 ⑥ une seule porte pour la règle, deux écrans pour la ques
    */
   it('🔴 la projection des fenêtres rattache par `rattacher`, donc lève mail par mail', () => {
     const PERIODES = readFileSync('app/lib/gestion/periodeRepo.ts', 'utf8');
-    expect(PERIODES.replace(/\s+/g, ' ')).toContain('const issue = await rattacher({ messageId: m,');
+    // 🔴 (01/12/2026) les écritures de la projection passent par `ECRITURES_REELLES` (l'essai du rattrapage 7 a les siennes, en lecture seule)
+    const plat = PERIODES.replace(/\s+/g, ' ');
+    expect(plat).toContain("rattacherBien: async (messageId, cle, auteur) => (await rattacher({ messageId, cible: { sorte: 'lot', cle, id: null }, auteur, motif: MOTIF_POSE_PAR_SUIVI })).ok,");
+    expect(plat).toContain('if (await e.rattacherBien(m, b.cle, auteur)) gestes += 1;');
+    expect(plat).toContain('const e = o?.ecritures === undefined ? ECRITURES_REELLES : await o.ecritures({ filId, mails });');
   });
 
   /**

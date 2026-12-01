@@ -20,8 +20,8 @@
 import '../lib/chargerEnv';
 import { query, closePool } from '../lib/db/client';
 import { oublierSchema } from '../lib/gestion/schema';
-import { heriterLesReponsesEnvoyees, reponsesNonHeritees, type ReponseNonHeritee } from '../lib/gestion/heritageReponsesRepo';
-import { lireOptions, ligneReponse } from './rattraperHeritageReponsesOptions';
+import { depsEssai, heriterLesReponsesEnvoyees, reponsesNonHeritees, type ReponseNonHeritee } from '../lib/gestion/heritageReponsesRepo';
+import { ligneIssue, lireOptions, ligneReponse } from './rattraperHeritageReponsesOptions';
 
 const P = '[gestion:heritage-reponses:rattraper]';
 
@@ -47,12 +47,20 @@ async function principal(): Promise<void> {
   const avant = await reponsesNonHeritees({ fenetre, plafond: o.plafond });
   lister(o.mode === 'essai' ? 'CE QUE LE RATTRAPAGE FERAIT' : 'AVANT', avant);
   const biens = avant.reduce((n, r) => n + r.manquants.length, 0);
-  console.log(`${P} biens à rattacher (au plus) : ${biens}`);
+  // les biens qui manquent aux réponses listées (couples réponse-bien) ; la projection, elle, rejoue les fils ENTIERS : son compte est celui des gestes
+  console.log(`${P} biens manquants sur les réponses listées : ${biens}`);
   if (avant.length >= o.plafond) console.log(`${P} ⚠️ plafond atteint : relancer après, ou monter --plafond`);
-  if (o.mode === 'essai') { console.log(`\n${P} ESSAI TERMINÉ — rien n’a été écrit`); return; }
+  if (o.mode === 'essai') {
+    // 🔴 (Arno, 01/12/2026, option b) la MÊME passe et la MÊME projection, écritures d'essai (lecture seule) : le compte exact de l'application
+    const essai = await heriterLesReponsesEnvoyees({ fenetre, plafond: o.plafond, deps: await depsEssai() });
+    console.log(`\n${P} ── CE QUE LE RATTRAPAGE FERA : ${ligneIssue(essai)}`);
+    if (essai.enEchec.length > 0) process.exitCode = 1;
+    console.log(`\n${P} ESSAI TERMINÉ — rien n’a été écrit`);
+    return;
+  }
 
   const issue = await heriterLesReponsesEnvoyees({ fenetre, plafond: o.plafond });
-  console.log(`\n${P} ── APPLIQUÉ : ${issue.fils} fil(s) projeté(s), ${issue.gestes} geste(s) journalisé(s)${issue.enEchec.length > 0 ? `, fils en échec : ${issue.enEchec.join(', ')}` : ''}`);
+  console.log(`\n${P} ── APPLIQUÉ : ${ligneIssue(issue)}`);
   const apres = await reponsesNonHeritees({ fenetre, plafond: o.plafond });
   lister('APRÈS (ce qui reste)', apres);
   if (issue.enEchec.length > 0) process.exitCode = 1;

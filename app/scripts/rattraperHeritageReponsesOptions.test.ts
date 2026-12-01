@@ -21,7 +21,10 @@ describe('🔴 l’essai n’écrit rien', () => {
   const src = readFileSync('app/scripts/rattraper-heritage-reponses.ts', 'utf8');
   it('il exige que la base confirme la lecture seule, et s’arrête avant la passe d’écriture', () => {
     expect(src).toContain("o.mode === 'essai' && rows[0].lecture_seule !== 'on'");
-    expect(src.indexOf("ESSAI TERMINÉ — rien n’a été écrit")).toBeLessThan(src.indexOf('await heriterLesReponsesEnvoyees('));
+    // 🔴 (01/12/2026, option b) l'essai rejoue la passe avec les écritures d'essai (lecture seule) ; la passe qui écrit vient APRÈS son « return »
+    expect(src).toContain('heriterLesReponsesEnvoyees({ fenetre, plafond: o.plafond, deps: await depsEssai() })');
+    expect(src.indexOf("ESSAI TERMINÉ — rien n’a été écrit")).toBeLessThan(src.indexOf('await heriterLesReponsesEnvoyees({ fenetre, plafond: o.plafond });'));
+    expect(src.indexOf('deps: await depsEssai()')).toBeLessThan(src.indexOf("ESSAI TERMINÉ — rien n’a été écrit"));
   });
   it('l’écriture passe par la passe de la relève, avec la fenêtre demandée', () => {
     expect(src).toContain('heriterLesReponsesEnvoyees({ fenetre, plafond: o.plafond })');

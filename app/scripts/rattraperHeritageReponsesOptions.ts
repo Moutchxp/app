@@ -1,4 +1,4 @@
-import type { ReponseNonHeritee } from '../lib/gestion/heritageReponsesRepo';
+import type { IssueHeritage, ReponseNonHeritee } from '../lib/gestion/heritageReponsesRepo';
 
 /**
  * Les options du rattrapage `gestion:heritage-reponses:rattraper` (Arno, 30/11/2026, 12h16). PUR.
@@ -29,4 +29,12 @@ export function ligneReponse(r: ReponseNonHeritee): string {
   const objet = r.objet.length > 50 ? `${r.objet.slice(0, 49)}…` : r.objet;
   return `message ${r.messageId} · fil ${r.filId} · ${r.recuLe} · ${r.voie === null ? 'Gmail directement' : `application (${r.voie})`} · « ${objet} » → `
     + `${r.manquants.length} bien(s) : ${r.manquants.map((b) => b.cle).join(', ')}`;
+}
+
+/**
+ * 🔴 (Arno, 01/12/2026, option b) LE COMPTE, ÉCRIT DE LA MÊME FAÇON par l'essai et par l'application : des GESTES (biens posés sur les mails des
+ * fils, marques posées ou levées, interventions), et non des « biens hérités ». PUR.
+ */
+export function ligneIssue(i: IssueHeritage): string {
+  return `${i.fils} fil(s) projeté(s), ${i.gestes} geste(s)${i.enEchec.length > 0 ? `, fils en échec : ${i.enEchec.join(', ')}` : ''}`;
 }

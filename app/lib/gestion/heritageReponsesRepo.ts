@@ -113,6 +113,14 @@ const depsReelles = async (): Promise<DepsHeritage> => ({
   reponses: reponsesNonHeritees,
   heriter: (await import('./periodeRepo')).heriterLesNouveauxMails,
 });
+/**
+ * 🔴 (Arno, 01/12/2026, option b du compteur 128 / 136) L'ESSAI : la MÊME passe, la MÊME projection (`projeterLeFil`), avec les écritures d'essai
+ * (`ecrituresDEssai`, en mémoire, lecture seule) — elle compte exactement les gestes que l'application compterait.
+ */
+export const depsEssai = async (): Promise<DepsHeritage> => {
+  const { heriterLesNouveauxMails, ecrituresDEssai } = await import('./periodeRepo');
+  return { reponses: reponsesNonHeritees, heriter: (filId, auteur) => heriterLesNouveauxMails(filId, auteur, { ecritures: ecrituresDEssai }) };
+};
 
 export interface IssueHeritage { reponses: number; fils: number; gestes: number; enEchec: number[] }
 
@@ -136,7 +144,7 @@ export async function heriterLesReponsesEnvoyees(o?: { fenetre?: string; plafond
       }
     }
     if (issue.gestes > 0) {
-      console.info('[gestion/heritageReponses] %d réponse(s) envoyée(s), %d fil(s) : %d bien(s) hérité(s) du suivi de fond',
+      console.info('[gestion/heritageReponses] %d réponse(s) envoyée(s), %d fil(s) : %d geste(s) du suivi de fond',
         issue.reponses, issue.fils, issue.gestes);
     }
   } catch (e) {
