@@ -14,6 +14,8 @@ import { batimentOuCage, LIBELLE_BATIMENT_CAGE } from '../../../../lib/gestion/b
 import { lignesResume } from '../../../../lib/location/resumeBienLignes';
 import { CSS_EDITION_ENCART, useRelectureBien, useVersionBien } from './EditionEncart';
 import { adresseModifier } from '../../../../lib/gestion/ficheBienAdresses';
+import { avecRetour } from '../../../../lib/navigation/retour';
+import { retourDeLaPage } from '../_composants/NavigationRetour';
 
 /**
  * ══ 🔴🔴 FICHE BIEN — L'ENCART : UN RÉSUMÉ TOUJOURS VISIBLE, UN DÉTAIL DÉPLIABLE (Arno, 20/10/2026) ═══════════════════════════
@@ -110,7 +112,7 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
       <style>{CSS_RESUME_BIEN + CSS_EDITION_ENCART}</style>
       <section className="rb-groupe rb-resume" data-groupe="caracteristiques">
         <div className="eden-tete"><h4 className="rb-titre">Caractéristiques</h4>
-          {modifiable && r !== null && <a className="eden-bouton" href={adresseModifier(f.id, depuisLaLocation)} data-modifier-fiche>Modifier</a>}</div>
+          {modifiable && r !== null && <a className="eden-bouton" href={avecRetour(adresseModifier(f.id, depuisLaLocation), retourDeLaPage())} data-modifier-fiche>Modifier</a>}</div>
         <>
         {/* Arno (20/10/2026) : deux colonnes côte à côte à partir de 768 px — « Le bien » à gauche, « Surfaces et bâti » à droite
             (sans sous-titre visible) ; au téléphone, une seule colonne, la gauche puis la droite. */}

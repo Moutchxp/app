@@ -87,3 +87,29 @@ export function restaurationPour(brut: string | null, ici: string, maintenant: n
     return { url: r.url, defilement: Number(r.defilement) || 0, etat: r.etat && typeof r.etat === 'object' ? r.etat : {}, le: Number(r.le) };
   } catch { return null; }
 }
+
+/**
+ * ══ 🔴🔴 LE PARAMÈTRE `retour` (Arno, 01/12/2026, 16h59) ══════════════════════════════════════════════════════════════════════════════════
+ * « je devrais revenir directement d'où je suis parti […] dans l'état où je l'ai quitté ». Une page ouverte AVEC `?retour=` (la fiche du bien, « Modifier
+ * le bien ») y revient par son « ← Retour » — avant l'origine de l'onglet. Seul un CHEMIN INTERNE `/admin/…` est retenu (ni adresse complète, ni `//hôte`,
+ * ni barre oblique inverse, ni caractère de contrôle) : toute autre valeur est ignorée, et la page garde son retour d'avant. PUR.
+ */
+export const PARAM_RETOUR = 'retour';
+export const RETOUR_LONGUEUR_MAX = 2000;
+export function retourInterne(v: string | null | undefined): string | null {
+  if (typeof v !== 'string' || v === '' || v.length > RETOUR_LONGUEUR_MAX) return null;
+  if (!v.startsWith('/admin/') && v !== '/admin') return null;
+  if (v.startsWith('//') || v.includes('\\') || /[\u0000-\u001f\u007f]/.test(v)) return null;
+  let u: URL;
+  try { u = new URL(v, 'http://interne.invalid'); } catch { return null; }
+  if (u.origin !== 'http://interne.invalid' || !u.pathname.startsWith('/admin')) return null;
+  return `${u.pathname}${u.search}`;
+}
+/** `chemin` avec `?retour=<retour>` (remplacé s'il y était) ; un retour refusé n'ajoute rien. PUR. */
+export function avecRetour(chemin: string, retour: string | null | undefined): string {
+  const r = retourInterne(retour);
+  if (r === null) return chemin;
+  const u = new URL(chemin, 'http://interne.invalid');
+  u.searchParams.set(PARAM_RETOUR, r);
+  return `${u.pathname}${u.search}`;
+}

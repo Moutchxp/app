@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { verifierApresChangementDePage } from './verrouDefilement';
 import {
-  adresseInterne, apresRetour, clicASuivre, CLE_PILE, CLE_RESTAURER, empiler, lirePile, origineDe, restaurationPour, type Depart, type Restauration,
+  adresseInterne, apresRetour, clicASuivre, CLE_PILE, CLE_RESTAURER, empiler, lirePile, origineDe, PARAM_RETOUR, restaurationPour, retourInterne, type Depart, type Restauration,
 } from '../../../../lib/navigation/retour';
 
 /**
@@ -160,21 +160,31 @@ export function SuiviNavigationRetour() {
   return null;
 }
 
+/** 🔴 (Arno, 01/12/2026, 16h59) le `?retour=` de la page courante (chemin interne /admin/… seulement), ou `null`. */
+export function retourDeLaPage(): string | null {
+  if (typeof window === 'undefined') return null;
+  return retourInterne(new URLSearchParams(window.location.search).get(PARAM_RETOUR));
+}
+
 /**
  * LE LIEN « ← RETOUR » COMMUN. `href` / `mot` : la page PARENTE et son libellé, ceux d'avant (sans origine connue, rien ne change). Origine
  * connue : « ← Retour », vers elle, dans son état. `surClic` (une modale à refermer) garde la priorité, comme avant.
  */
-export function LienRetour({ href, mot = 'Retour', className, surClic, enfants, ...donnees }: {
-  href: string; mot?: string; className?: string; surClic?: () => void; enfants?: ReactNode; [donnee: `data-${string}`]: string | undefined;
+export function LienRetour({ href, mot = 'Retour', className, surClic, enfants, direct = false, ...donnees }: {
+  href: string; mot?: string; className?: string; surClic?: () => void; enfants?: ReactNode;
+  /** 🔴 (Arno, 01/12/2026, 16h59) `href` est l'adresse de départ, transmise par `?retour=` : on y va tout droit (l'origine de l'onglet n'est pas consultée). */
+  direct?: boolean;
+  [donnee: `data-${string}`]: string | undefined;
 }) {
   const [origine, setOrigine] = useState(false);
   // Lu APRÈS le montage : le rendu du serveur et le premier rendu du navigateur sont identiques (le libellé d'avant).
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setOrigine(surClic === undefined && origineCourante() !== null); }, [surClic]);
+  useEffect(() => { setOrigine(!direct && surClic === undefined && origineCourante() !== null); }, [surClic, direct]);
   return (
     <a href={href} className={className} data-retour-lien="" data-retour-origine={origine ? 'oui' : 'non'} {...donnees}
       onClick={(e) => {
         if (surClic !== undefined) { e.preventDefault(); surClic(); return; }
+        if (direct) return;
         if (retourVersOrigine()) e.preventDefault();
       }}>
       {enfants ?? `← ${origine ? 'Retour' : mot}`}

@@ -48,7 +48,8 @@ describe('🔴🔴 le lien de l’alerte, connecté', () => {
     const r = container.querySelector('[data-ent-mail="6-6"] [data-redaction]') as HTMLElement;
     expect(r.getAttribute('data-a')).toBe('a.jorel+entretien-cas06@sansvisavis.com');
     expect(r.getAttribute('data-objet')).toBe('2e RELANCE — entretien dépassé de 16 jours — Chaudière — 6 rue _TEST');
-    expect(window.location.search).toBe('?ecran=entretiens');
+    // le lien est retiré ; 🔴 (16h59) l'état de l'écran s'écrit dans l'adresse (la ligne dépliée, sa catégorie)
+    expect(window.location.search).toBe('?ecran=entretiens&entCats=depasse&entLignes=6-6');
     expect(posts).toEqual([]); // rien n'est parti : l'envoi reste au clic sur « Envoyer »
   });
   it('l’historique des relances de la ligne : alertes au service gestion et appels notés', async () => {

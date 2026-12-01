@@ -69,8 +69,10 @@ function useContexteLocation(): void {
  * de naviguer (`null` = revenir) ; `sansRetour` : sans le lien « ← Location », l'écran qui l'accueille a le sien.
  * Sans ces deux props, rien ne change.
  */
-export function FicheCommuneLocation({ fiche, ouvrir, sansRetour = false, sansBarreAnnuaire = false, sousEnteteLocataire }: {
+export function FicheCommuneLocation({ fiche, ouvrir, sansRetour = false, sansBarreAnnuaire = false, sousEnteteLocataire, retour }: {
   fiche: FicheUrl; ouvrir?: (f: FicheUrl | null) => void; sansRetour?: boolean;
+  /** 🔴 (Arno, 01/12/2026, 16h59) l'adresse de départ (`?retour=`, déjà contrôlée) : les deux « ← Retour » y ramènent. Absente : comme avant. */
+  retour?: string;
   /** 🔴 Arno (20/11/2026) — sous l'en-tête d'un locataire, au-dessus de « LE BAIL » (« Conditions d'entrée et suivi commercial »). */
   sousEnteteLocataire?: ReactNode;
   /** Écrans d'archivage de la Location seulement (Arno, 18/10/2026) : sans la barre « ← Retour | Annuaire | Chercher… ». */
@@ -87,16 +89,20 @@ export function FicheCommuneLocation({ fiche, ouvrir, sansRetour = false, sansBa
   }, [router, ouvrir]);
   const onRetour = useCallback(() => {
     if (ouvrir !== undefined) { ouvrir(null); return; }
+    // 🔴🔴 (Arno, 01/12/2026, 16h59) arrivé avec `?retour=` : tout droit à l'écran de départ, dans son état
+    if (retour !== undefined) { router.push(retour); return; }
     // 🔴 Arno (11/11/2026) — venu d'une autre page : retour à elle, dans son état ; sinon, comme avant.
     if (retourVersOrigine()) return;
     if (window.history.length > 1) window.history.back();
     else router.push('/admin/location');
-  }, [router, ouvrir]);
+  }, [router, ouvrir, retour]);
   return (
     <div className="gst-vue fco" data-fiche-commune data-contexte="location">
       <style>{CSS_GESTION}</style><style>{CSS_BARRE_PAGES}</style>
       <style>{`.fco-retour{margin:0 0 10px}.fco-note{margin:0 0 12px;font-size:.85rem;color:var(--color-svv-muted)}`}</style>
-      {!sansRetour && <p className="fco-retour"><LienRetour href="/admin/location" mot="Location" /></p>}
+      {!sansRetour && retour === undefined && <p className="fco-retour"><LienRetour href="/admin/location" mot="Location" /></p>}
+      {/* 🔴🔴 (Arno, 01/12/2026, 16h59) arrivé avec `?retour=` : « ← Retour » vers l'écran de départ, dans son état */}
+      {!sansRetour && retour !== undefined && <p className="fco-retour"><LienRetour href={retour} direct data-fiche-retour-depart="" /></p>}
       {/* 🔴🔴 (Arno, 27/11/2026, 12h37) « impossible d'envoyer un mail depuis une page d'historique » : la fiche ouverte depuis la Location a désormais
           le MÊME module d'écriture que la Gestion (avant : redaction={null} et « les mails sont en lecture », décision du 17/10/2026, levée). */}
       <p className="fco-note" role="note">Fiche commune avec la Gestion : écrire, répondre ou transférer un mail se fait ici comme dans la Gestion (depuis gestion@criterimmo.fr).</p>

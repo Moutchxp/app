@@ -345,7 +345,7 @@ describe('🔴 le MÊME écran dans la Gestion et dans la Location', () => {
   it('les deux pages « Modifier » rendent le MÊME composant que « Ajouter un nouveau bien », dans la même section de page', () => {
     expect(src('app/(admin)/admin/(protected)/location/bien/[id]/page.tsx')).toContain('<FicheCommuneLocation');
     expect(src('app/(admin)/admin/(protected)/gestion/Annuaire.tsx')).toContain('<ResumeBienFiche ');
-    expect(src('app/(admin)/admin/(protected)/gestion/ResumeBien.tsx')).toContain('href={adresseModifier(f.id, depuisLaLocation)}');
+    expect(src('app/(admin)/admin/(protected)/gestion/ResumeBien.tsx')).toContain('href={avecRetour(adresseModifier(f.id, depuisLaLocation), retourDeLaPage())}'); // 🔴 (16h59) le lien de retour transmis
     for (const f of ['location/bien/[id]/modifier/page.tsx', 'gestion/bien/[id]/modifier/page.tsx']) {
       const p = src(`app/(admin)/admin/(protected)/${f}`);
       expect(p, f).toContain('<section className="gst-page">');

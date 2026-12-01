@@ -8,6 +8,8 @@ import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELES_ENTRETIEN, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
+import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
+import { avecRetour } from '../../../../lib/navigation/retour';
 export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -148,6 +150,43 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const [version, setVersion] = useState(0);
   const [recherche, setRecherche] = useState('');
   const [ouverts, setOuverts] = useState<ReadonlySet<StatutEcheance>>(new Set(CATEGORIES_DEPLIEES_ENTRETIEN));
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 16h59) « revenir directement d'où je suis parti, c'est-à-dire l'écran Entretiens, dans l'état où je l'ai quitté (déployé du premier
+   * niveau ou totalement déployé) » : les lignes dépliées et leurs blocs vivent ici, et tout l'état s'écrit dans l'adresse (`etatEcranEntretiens`) — le
+   * « ← Retour » de la fiche et le bouton « précédent » du navigateur y ramènent. Lu au montage (après l'hydratation : le rendu du serveur ne change pas).
+   */
+  const [lignesOuvertes, setLignesOuvertes] = useState<ReadonlySet<string>>(() => new Set(mailInitial !== null ? [mailInitial] : []));
+  const [blocsOuverts, setBlocsOuverts] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const [etatLu, setEtatLu] = useState(false);
+  const defilementAuRetour = useRef<number | null>(null);
+  useEffect(() => {
+    const e = lireEtatEntretiens(window.location.search);
+    if (e.categories.size > 0) setOuverts(e.categories);
+    if (e.lignes.size > 0) setLignesOuvertes((s) => new Set([...s, ...e.lignes]));
+    if (e.blocs.size > 0) setBlocsOuverts(e.blocs);
+    if (e.recherche !== '') setRecherche(e.recherche);
+    defilementAuRetour.current = e.defilement;
+    setEtatLu(true);
+  }, []);
+  const etatCourant = (defilement: number | null): EtatEcranEntretiens => ({ categories: ouverts, lignes: lignesOuvertes, blocs: blocsOuverts, recherche, defilement });
+  const adresseIci = (defilement: number | null): string =>
+    `${window.location.pathname}${ecrireEtatEntretiens(window.location.search, etatCourant(defilement))}${window.location.hash}`;
+  useEffect(() => {
+    if (!etatLu) return;
+    const vers = adresseIci(null);
+    if (vers !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, '', vers);
+  }, [etatLu, ouverts, lignesOuvertes, blocsOuverts, recherche]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** « Fiche du bien » : l'adresse de départ (l'état ET le défilement), notée aussi dans l'historique (le bouton « précédent » y ramène). */
+  const retourIci = (): string => {
+    const vers = adresseIci(window.scrollY);
+    window.history.replaceState(window.history.state, '', vers);
+    return vers;
+  };
+  const basculerLigne = (cle: string, o: boolean): void => {
+    setLignesOuvertes((s) => { if (s.has(cle) === o) return s; const n = new Set(s); if (o) n.add(cle); else n.delete(cle); return n; });
+    if (!o) setBlocsOuverts((m) => { if (!m.has(cle)) return m; const n = new Map(m); n.delete(cle); return n; });
+  };
+  const noterBlocs = (cle: string, b: ReadonlySet<string>): void => setBlocsOuverts((m) => new Map(m).set(cle, b));
   const [facture, setFacture] = useState<{ l: LigneEntretien; piece: NonNullable<LigneEntretien['piecesRecues']>[number] | null } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
@@ -167,6 +206,19 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
       .catch(() => { if (vivant) setLu({ etat: 'erreur', message: 'Lecture impossible : le serveur n’a pas répondu.' }); });
     return () => { vivant = false; };
   }, [api, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  // le défilement du départ, rendu quand la liste est là et assez haute (au plus ~6 s), une fois
+  useEffect(() => {
+    const cible = defilementAuRetour.current;
+    if (lu.etat !== 'ok' || cible === null) return;
+    defilementAuRetour.current = null;
+    let essais = 0;
+    const t = window.setInterval(() => {
+      essais += 1;
+      if (document.documentElement.scrollHeight - window.innerHeight >= cible - 2) window.scrollTo(0, cible);
+      if (Math.abs(window.scrollY - cible) < 3 || essais > 60) window.clearInterval(t);
+    }, 100);
+    return () => window.clearInterval(t);
+  }, [lu.etat]);
   const ouvert = (k: StatutEcheance) => ({ ouvert: ouverts.has(k) || recherche.trim() !== '', onBasculer: (o: boolean) => setOuverts((s) => {
     if (s.has(k) === o) return s;
     const n = new Set(s); if (o) n.add(k); else n.delete(k); return n;
@@ -205,6 +257,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
                       rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} modeleInitial={mailInitial === l.cle ? lien?.modele ?? null : null}
                       demandeMail={demandeMail?.cle === l.cle ? demandeMail : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
+                      ouvert={lignesOuvertes.has(l.cle)} onOuvert={(o) => basculerLigne(l.cle, o)} blocsOuverts={blocsOuverts.get(l.cle)}
+                      onBlocs={(b) => noterBlocs(l.cle, b)} retourIci={retourIci}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
@@ -238,12 +292,15 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
 }
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
-function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive, modeleInitial = null, demandeMail = null }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive, modeleInitial = null, demandeMail = null,
+  ouvert, onOuvert, blocsOuverts, onBlocs, retourIci }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  /** 🔴 (16h59) dépliée ou non : l'état est celui de l'écran (il s'écrit dans l'adresse) */ ouvert: boolean; onOuvert: (o: boolean) => void;
+  blocsOuverts?: ReadonlySet<string>; onBlocs: (b: ReadonlySet<string>) => void; retourIci: () => string;
   modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number } | null;
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
-  const [ouvert, setOuvert] = useState(mailInitial);
+  const setOuvert = (o: boolean | ((x: boolean) => boolean)): void => onOuvert(typeof o === 'function' ? o(ouvert) : o);
   const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial);
   // 🔴 (Arno, 01/12/2026, 15h54) « Ouvrir le mail » après « Noter un appel » : la ligne se déplie, la fenêtre s'ouvre sur le modèle (rien ne part sans « Envoyer »)
   useEffect(() => {
@@ -285,7 +342,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         </p>}
       </>}
       droite={<span className="vgp-ligne-boutons">
-        <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}>Fiche du bien</a>
+        {/* 🔴🔴 (Arno, 01/12/2026, 16h59) la fiche reçoit l'adresse de départ (`?retour=`) : son « ← Retour » ramène ici, dans cet état */}
+        <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}
+          onClick={(e) => { e.currentTarget.href = avecRetour(`/admin/location/bien/${l.lotId}`, retourIci()); }}>Fiche du bien</a>
         <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" disabled={!peutFacturer || l.echeances.length === 0}
           onClick={() => onFacture(l)} data-ent-facture={l.cle}>Justificatif reçu</button>
         {/* 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances aussi par téléphone : « Noter un appel » */}
@@ -314,7 +373,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {module}
         {/* 🔴 (Arno, 01/12/2026, 14h59) « ces 3 infos […] les unes à côté des autres […] 2 lignes […] déployer chacune […] s'il y a eu des échanges mails,
             ce bloc doit être ouvert par défaut » */}
-        <BlocsDeLaLigne l={l} blocs={[
+        <BlocsDeLaLigne l={l} initiaux={blocsOuverts} onChange={onBlocs} blocs={[
           { cle: 'echanges', titre: 'Échanges', compteur: l.echanges?.nombre ?? (l.mails ?? []).length,
             enveloppe: (l.echanges?.nonLus ?? 0) > 0 ? l.echanges!.nonLus! : 0,
             resume: resumeEchanges(l), contenu: echanges, ouvertParDefaut: (l.echanges?.nombre ?? (l.mails ?? []).length) > 0 },
@@ -372,9 +431,10 @@ export interface BlocLigne { cle: 'echanges' | 'relances' | 'realises'; titre: s
  * chacune se déplie à la demande, toute la largeur, sous la rangée ; « Échanges » déplié d'office s'il y a au moins un mail (l'enveloppe rouge reste). À
  * 390 px : l'une sous l'autre.
  */
-function BlocsDeLaLigne({ l, blocs }: { l: LigneEntretien; blocs: readonly BlocLigne[] }) {
-  const [ouverts, setOuverts] = useState<ReadonlySet<string>>(() => new Set(blocs.filter((b) => b.ouvertParDefaut).map((b) => b.cle)));
-  const basculer = (k: string): void => setOuverts((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+function BlocsDeLaLigne({ l, blocs, initiaux, onChange }: { l: LigneEntretien; blocs: readonly BlocLigne[];
+  /** 🔴 (16h59) les blocs dépliés notés dans l'adresse (absent : « Échanges » d'office s'il y a des mails) */ initiaux?: ReadonlySet<string>; onChange?: (b: ReadonlySet<string>) => void }) {
+  const [ouverts, setOuverts] = useState<ReadonlySet<string>>(() => initiaux ?? new Set(blocs.filter((b) => b.ouvertParDefaut).map((b) => b.cle)));
+  const basculer = (k: string): void => { const n = new Set(ouverts); if (n.has(k)) n.delete(k); else n.add(k); setOuverts(n); onChange?.(n); };
   return (
     <div className="ent-blocs" data-ent-blocs={l.cle}>
       <div className="ent-blocs-rangee">
