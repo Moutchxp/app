@@ -2531,6 +2531,37 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   puis installation de `/etc/systemd/system/svav-sauvegarde.service.d/rotation-ovh.conf` SEULEMENT si elle a réussi ; espace relu).
 - ⚠️ Interprété : « moins de 24 h de retard » lu comme « la plus récente archive a PLUS de 24 h » (la copie de la nuit n'est pas arrivée) → rien.
 
+### 01/12/2026 — trois lots (Arno : « on avance ») : `2e0be08b`, `8675424d`, `67fca1d0` (NON en production, NON poussés)
+- **`2e0be08b` — « Montants HT | TTC » sur le Suivi du mois** (Arno, 30/11, 23h05). Le bouton du Suivi annuel (`BoutonAffichage`), au même endroit ;
+  **HT à chaque ouverture** (le choix n'est pas retenu ; la mémoire du Suivi annuel n'est ni lue ni touchée). Tous les montants par `MontantsSuivi` :
+  tuiles CA du mois / CA cumulé et N−1, « Mois par mois » (barres, cumul, encadré « (HT) » / « (TTC) »), carte « Le mois » (lignes et écarts),
+  « Locations du mois » (ligne, panneau déplié, cascade des honoraires), « Nouvelles gestions du mois », la liste des baux d'un chiffre. Règle de TVA
+  du Suivi annuel : un CA = Σ du TTC (HT × 1,20 au centime) de ses lignes ; commissions, primes, rétrocessions, commission brute sans TVA ;
+  pourcentages et nombres inchangés. Épreuve qui parcourt le rendu (plus de 150 montants). Vérifié au banc Chrome (vrais composants, données
+  anonymisées du suivi 2026, `.captures/suivi-mois-ht-ttc/`) : ordinateur et 390 px, clair et sombre, aucun débordement.
+  ⚠️ **Deux points à valider par Arno** : le **loyer** d'une nouvelle gestion est laissé SANS unité (ce n'est pas un honoraire ; « 1 100,00 € » et non
+  « 1 100,00 € TTC ») ; le **loyer CC des « Nouvelles GLI »** (bloc partagé avec le Suivi annuel) suit, lui, déjà le formateur en TTC (× 1,20)
+  depuis LO2 — inchangé ici, mais probablement à aligner sur le premier.
+- **`8675424d` — fiche du syndic, fenêtre épurée : « + téléphone / + e-mail / + note »** (Arno, 30/11, 22h53). `.fsy-ajout{align-self:flex-start}`
+  ne vaut plus dans la ligne des ajouts ; dans l'enveloppe « note remplie », le bouton a la hauteur et la largeur des deux autres ; à 390 px, empilés
+  sur toute la largeur. Vérifié sur la vraie fenêtre (banc Chrome) avec le syndic **« _TEST BOUTONS AJOUTS » (n° 59) et sa copropriété « 2 rue _TEST
+  Copropriété Boutons », créés EN RECETTE** par `enregistrerSyndic` (`.captures/fiche-syndic-boutons/`, avant / après) : 3 × 209 × 40 px de 317 à
+  963 px comme les champs ; 3 × 328 × 44 px empilés à 390 px. Aucun libellé, ordre ni comportement changé.
+- **`67fca1d0` — rattrapage 7, option b** : l'essai rejoue la MÊME projection (`projeterLeFil`) avec des écritures d'essai en mémoire, chargées en
+  lecture seule (`ecrituresDEssai`) ; l'application garde les vraies (`ECRITURES_REELLES`, mêmes appels qu'avant). Le modèle reproduit les effets de
+  bord qui faisaient l'écart 128 / 136 (un bien rattaché lève « hors gestion » et « interne » de son mail ; repli sur la marque d'échange ; interventions ;
+  refus de la base pour une intervention sans bien). Libellé commun (`ligneIssue`) : essai « CE QUE LE RATTRAPAGE FERA : N fil(s) projeté(s), M
+  geste(s) », application « APPLIQUÉ : … » ; « biens à rattacher (au plus) » devient « biens manquants sur les réponses listées » ; le journal dit
+  « geste(s) ». Épreuve : mêmes données, vraies écritures (code réel sur base en mémoire) et essai → même nombre, fil par fil et pour le rattrapage
+  entier, l'essai n'écrit rien ; elle échoue si l'essai oublie la levée des marques. Essai lancé sur la recette (lecture seule confirmée) : 0 réponse.
+- `npm test` complet vert après chaque lot (dernier : 1 943 fichiers, 28 907 épreuves). Preuve de build : `/admin/login` sans « Build Error » ni
+  « Module not found » (lu dans Chrome ; curl refusé à l'agent).
+- **Aucune migration** depuis `9c5c6b13`. Part en production avec le HEAD final : `fe6fc66b`, `a9c2502e` (rotation OVH : code ; branchement nocturne
+  par `10-rotation-ovh.sh --appliquer`), `1e9b360d`, `2e0be08b`, `8675424d`, `67fca1d0` et cette passation. Scripts `1` à `6` à recaler sur le HEAD
+  final (version précédente `9c5c6b13`), avec une sauvegarde NORMALE du jour (étape 1 lancée). Après la mise en production : `10-rotation-ovh.sh
+  --essai`, puis `--appliquer` le même jour.
+- **Reste** : bail 542 à relier à la ligne 847 (équipe) ; les deux points « loyer » ci-dessus.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
