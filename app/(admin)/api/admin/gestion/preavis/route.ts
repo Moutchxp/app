@@ -6,7 +6,7 @@ import { avecReponsesRdv, versionRdv } from '../../../../../lib/location/reponse
 import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../../lib/location/minutesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
 import { infosADemanderDeLaSortie, lireSuiviVingtPourcent } from '../../../../../lib/location/vingtPourcentRepo';
-import { lireSuiviEntretiens, piecesProposeesFacture } from '../../../../../lib/location/suiviEntretienRepo';
+import { lireSuiviEntretiens, piecesProposeesFacture, pastilleEntretiens } from '../../../../../lib/location/suiviEntretienRepo';
 import { passeAlerteVingt } from '../../../../../lib/location/alerteVingtRepo';
 
 /**
@@ -41,6 +41,8 @@ export async function GET(request: Request): Promise<Response> {
     if (p.get('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
     if (p.get('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens », lus côté Gestion (LECTURE SEULE ; les écritures passent par la Location)
+    // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens » : le même calcul serveur que la Location
+    if (p.get('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
     if (p.get('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
     const lotPieces = p.get('piecesEntretien') ?? '';
     if (/^[1-9]\d{0,15}$/.test(lotPieces)) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(Number(lotPieces)) }, { headers: ENTETES });

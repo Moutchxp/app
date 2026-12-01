@@ -34,12 +34,15 @@ describe('🔴 les catégories : dépassé, alerte (45 jours ou moins), à venir
     expect(categorieLigne(ligne('1-1', [ech(1, '2027-06-01'), ech(2, '2026-11-01', { sorte: 'ramonage' })]), AUJ)).toBe('depasse');
     expect(categorieLigne(ligne('1-1', [ech(1, '2027-06-01'), ech(2, null, { sorte: 'ramonage' })]), AUJ)).toBe('date_a_renseigner');
     expect(categorieLigne(ligne('1-1', [ech(1, '2027-06-01', { issue: true }), ech(2, '2027-06-01')]), AUJ)).toBe('a_venir');
-    expect(ORDRE_CATEGORIES_ENTRETIEN.map((k) => TITRES_CATEGORIES_ENTRETIEN[k])).toEqual(['Entretien dépassé', 'Alerte', 'À venir', 'Date à renseigner', 'À jour']);
+    expect(ORDRE_CATEGORIES_ENTRETIEN.map((k) => TITRES_CATEGORIES_ENTRETIEN[k])).toEqual(['Date à renseigner', 'Entretien dépassé', 'Alerte', 'À venir', 'À jour']); // 🔴 Arno (01/12/2026, 13h00) « Date à renseigner » en première position
   });
-  it('les compteurs (des locataires) et la pastille du bouton : Alerte + Dépassé ; chaque catégorie triée par date limite', () => {
+  it('les compteurs (des locataires) et la pastille du bouton : 🔴 (13h00) Date à renseigner + Dépassé + Alerte ; chaque catégorie triée par date limite', () => {
     const ls = [ligne('1-1', [ech(1, '2026-10-01')]), ligne('2-1', [ech(2, '2026-12-20')]), ligne('3-1', [ech(3, '2026-12-05')]), ligne('4-1', [ech(4, '2027-08-01')]),
       ligne('5-1', [ech(5, null)]), ligne('6-1', [ech(6, '2027-10-01', { issue: true })])];
-    expect(compteursEntretiens(ls, AUJ)).toEqual({ depasse: 1, alerte: 2, a_venir: 1, date_a_renseigner: 1, a_jour: 1, pastille: 3 });
+    expect(compteursEntretiens(ls, AUJ)).toEqual({ depasse: 1, alerte: 2, a_venir: 1, date_a_renseigner: 1, a_jour: 1, pastille: 4 });
+    // la somme des trois, chaque locataire une seule fois (une ligne dépassée ET sans date reste « dépassée ») ; À venir et À jour n'y entrent pas
+    expect(compteursEntretiens([ligne('9-1', [ech(9, null), ech(10, '2026-10-01', { sorte: 'ramonage' })]), ligne('9-2', [ech(11, null)]), ligne('9-3', [ech(12, '2027-08-01')])], AUJ).pastille).toBe(2);
+    expect(compteursEntretiens([ligne('9-3', [ech(12, '2027-08-01')])], AUJ).pastille).toBe(0);
     expect(classerEntretiens(ls, AUJ).alerte.map((l) => l.cle)).toEqual(['3-1', '2-1']);
   });
   it('la colocation : une ligne par locataire, chacune comptée', () => {
@@ -165,5 +168,13 @@ describe('🔴 le périmètre (la requête) et la migration 527', () => {
     expect(m).toContain('CREATE UNIQUE INDEX IF NOT EXISTS gestion_lot_entretien_realisation_une_fois ON gestion_lot_entretien_realisation (entretien_id)');
     expect(m).toContain('CHECK (facture_piece_id IS NOT NULL OR facture_cle_stockage IS NOT NULL)');
     expect(m).not.toMatch(/\bDROP TABLE\b|\bDELETE FROM\b|\bTRUNCATE\b/);
+  });
+});
+
+describe('🔴 (Arno, 01/12/2026, 13h00) la pastille du bouton, calculée par le serveur sur la même source que les compteurs de l’écran', () => {
+  it('`lireSuiviEntretiens` la pose avec `compteursEntretiens` sur ses lignes ; `pastilleEntretiens` la relit de cette même lecture', () => {
+    const src = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8').replace(/\s+/g, ' ');
+    expect(src).toContain('pastille: compteursEntretiens(lignes, aujourdhui).pastille');
+    expect(src).toContain('const lu = await lireSuiviEntretiens({ nonLus: false }); return { pastille: lu.pastille ?? 0 };');
   });
 });

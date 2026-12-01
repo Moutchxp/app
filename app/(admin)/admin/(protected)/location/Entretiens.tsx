@@ -11,7 +11,7 @@ import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite } from '../../../../lib/location/entretien';
 import {
-  categorieLigne, classerEntretiens, compteursEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
+  categorieLigne, classerEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
 } from '../../../../lib/location/suiviEntretien';
 
@@ -32,25 +32,28 @@ const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.sl
 
 /** La teinte de chaque catégorie : les jetons du 20 % (rouge, orange, attente, faites) ; « Date à renseigner » : sans teinte, comme « Dates manquantes ». */
 export const TEINTES_ENTRETIEN: Record<StatutEcheance, string | null> = { depasse: 'alerte', alerte: 'urgence', a_venir: 'attente', date_a_renseigner: null, a_jour: 'faites' };
-const TON_COMPTEUR: Record<StatutEcheance, TonCompteur> = { depasse: 'rouge', alerte: 'rouge', a_venir: null, date_a_renseigner: null, a_jour: 'vert' };
+// 🔴 (Arno, 01/12/2026, 13h00) « Date à renseigner » : pastille ROUGE dès 1 locataire (le style de « Alerte ») ; à 0, neutre — la teinte du bloc ne change pas
+const TON_COMPTEUR: Record<StatutEcheance, TonCompteur> = { depasse: 'rouge', alerte: 'rouge', a_venir: null, date_a_renseigner: 'rouge', a_jour: 'vert' };
+/** La bordure rouge « à faire » du 20 % : Dépassé et Alerte seulement (« Les couleurs de catégorie ne changent pas »). */
+const BORDURE_A_FAIRE: ReadonlySet<StatutEcheance> = new Set(['depasse', 'alerte']);
 /** Le ton du compte à rebours d'une échéance : les classes `vgp-rebours--*` du 20 % (rouge, normal, gris), et l'orange de l'alerte. */
 const CLASSE_REBOURS: Record<StatutEcheance, string> = { depasse: 'vgp-rebours vgp-rebours--rouge', alerte: 'vgp-rebours ent-rebours--orange', a_venir: 'vgp-rebours ent-rebours--neutre',
   date_a_renseigner: 'vgp-rebours vgp-rebours--gris', a_jour: 'vgp-rebours ent-rebours--vert' };
 
-/** La pastille du bouton (Alerte + Dépassé) : lue une fois ; aucune pendant la lecture, ni en échec. */
+/** La pastille du bouton (Date à renseigner + Dépassé + Alerte), CALCULÉE PAR LE SERVEUR : lue une fois ; aucune pendant la lecture, ni en échec, ni à 0. */
 export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): number {
   const [n, setN] = useState(0);
   useEffect(() => {
     let vivant = true;
-    fetch(`${api}?suiviEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: SuiviEntretiensLu }>)
-      .then((d) => { if (vivant && d.etat === 'ok' && d.data) setN(compteursEntretiens(d.data.lignes, d.data.aujourdhui).pastille); })
+    fetch(`${api}?pastilleEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown } }>)
+      .then((d) => { if (vivant && d.etat === 'ok' && typeof d.data?.pastille === 'number' && Number.isFinite(d.data.pastille)) setN(Math.max(0, d.data.pastille)); })
       .catch(() => { /* sans pastille */ });
     return () => { vivant = false; };
   }, [api]);
   return n;
 }
 /** « 3 entretiens en alerte ou dépassés ». PUR. */
-export const detailPastilleEntretiens = (n: number): string => `${n} locataire${n > 1 ? 's' : ''} : entretien en alerte ou dépassé`;
+export const detailPastilleEntretiens = (n: number): string => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, entretien dépassé ou en alerte`;
 export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, factures reçues';
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
@@ -138,7 +141,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
             {ORDRE_CATEGORIES_ENTRETIEN.filter((k) => !(recherche.trim() !== '' && cl[k].length === 0)).map((k) => {
               const t = TEINTES_ENTRETIEN[k];
               return (
-                <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${TON_COMPTEUR[k] === 'rouge' && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
+                <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${BORDURE_A_FAIRE.has(k) && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
                   titre={TITRES_CATEGORIES_ENTRETIEN[k]} compteur={cl[k].length} ton={cl[k].length > 0 ? TON_COMPTEUR[k] : null} {...ouvert(k)}
                   donnees={{ 'data-ent-categorie': k, 'data-ent-nombre': cl[k].length, ...(t === null ? {} : { 'data-vgp-teinte': t }) }}>
                   {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>

@@ -8,7 +8,7 @@ import { deposerFactureEntretien } from '../stockage';
 import { colonneExisteMemo } from './sondeLocation';
 import { entretienDisponible, periodiciteDisponible } from './entretienAnnexeRepo';
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
-import { nouvelleDateAnniversaire, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
+import { compteursEntretiens, nouvelleDateAnniversaire, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
 import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo';
 import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
@@ -40,7 +40,7 @@ export async function lireSuiviEntretiens(o: {
   const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
   const aujourdhui = j[0].j;
   const realisationDispo = await realisationDisponible();
-  if (!(await entretienDisponible())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: realisationDispo };
+  if (!(await entretienDisponible())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: realisationDispo, pastille: 0 };
   const { rows: occ } = await query<{ lot: string; cle: string | null; logement: string | null; occ: string; loc: string; nom: string; entree: string | null }>(
     `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle,
             nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '') AS logement,
@@ -70,7 +70,16 @@ export async function lireSuiviEntretiens(o: {
     };
   });
   await boiteDesLignes(lignes, o.nonLus !== false);
-  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo };
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteursEntretiens(lignes, aujourdhui).pastille };
+}
+
+/**
+ * 🔴 (Arno, 01/12/2026, 13h00) LA PASTILLE DU BOUTON « Entretiens » : Date à renseigner + Entretien dépassé + Alerte, en locataires — calculée ICI, sur la
+ * lecture même de l'écran (`lireSuiviEntretiens`, sans la lecture Gmail des non-lus, inutile au compte). La Gestion et la Location la lisent par leur route. LECTURE SEULE.
+ */
+export async function pastilleEntretiens(): Promise<{ pastille: number }> {
+  const lu = await lireSuiviEntretiens({ nonLus: false });
+  return { pastille: lu.pastille ?? 0 };
 }
 
 /**

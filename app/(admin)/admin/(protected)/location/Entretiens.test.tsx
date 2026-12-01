@@ -18,6 +18,7 @@ const ligne = (lot: number, loc: number, nom: string, echeances: ReturnType<type
   colocataires, echeances, realisations: [] });
 let donnees: SuiviEntretiensLu;
 let posts: { url: string; corps: unknown }[];
+let pastilles: string[]; let pastilleServeur: number;
 let container: HTMLDivElement; let root: Root;
 beforeEach(() => {
   donnees = { aujourdhui: '2026-12-01', disponible: true, realisationDisponible: true, lignes: [
@@ -27,10 +28,11 @@ beforeEach(() => {
     ligne(9, 4, '_TEST Petit', [ech(4, '2027-09-01', 'autre', 6)]),
     ligne(10, 5, '_TEST Roux', [ech(5, null)]),
   ] };
-  posts = [];
+  posts = []; pastilles = []; pastilleServeur = 0;
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     if (init?.method === 'POST') { posts.push({ url, corps: typeof init.body === 'string' ? JSON.parse(init.body) : init.body }); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { realisations: 1, nouvellesDates: [{ libelle: 'Chaudière', date: '2027-11-20' }] } }) } as unknown as Response; }
+    if (url.includes('pastilleEntretiens=')) { pastilles.push(url); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { pastille: pastilleServeur } }) } as unknown as Response; }
     if (url.includes('piecesEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: [{ id: 40, nom: 'facture _TEST.pdf', recuLe: '20/11/2026', objet: 'Re: entretien' }] }) } as unknown as Response;
     return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as unknown as Response;
   }) as unknown as typeof fetch;
@@ -42,15 +44,15 @@ const monter = async () => { await act(async () => { root.render(createElement(E
 const bouton = (t: string, dans: ParentNode = document.body) => [...dans.querySelectorAll('button')].find((b) => b.textContent?.trim() === t) as HTMLButtonElement;
 
 describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les teintes du 20 %', () => {
-  it('Entretien dépassé (rouge), Alerte (orange), À venir, Date à renseigner, À jour ; une ligne par locataire (colocation : une chacun)', async () => {
+  it('🔴 (13h00) Date à renseigner (en tête), Entretien dépassé (rouge), Alerte (orange), À venir, À jour ; une ligne par locataire (colocation : une chacun)', async () => {
     await monter();
     const cats = [...container.querySelectorAll('[data-ent-categorie]')];
     expect(cats.map((c) => [c.getAttribute('data-ent-categorie'), c.getAttribute('data-ent-nombre'), c.getAttribute('data-vgp-teinte')])).toEqual([
-      ['depasse', '1', 'alerte'], ['alerte', '2', 'urgence'], ['a_venir', '1', 'attente'], ['date_a_renseigner', '1', null], ['a_jour', '0', 'faites']]);
-    expect(cats.map((c) => c.querySelector('summary')?.textContent)).toEqual(['Entretien dépassé 1', 'Alerte 2', 'À venir 1', 'Date à renseigner 1', 'À jour 0']);
-    expect(cats[0].querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille'); // rouge, comme l'urgence du 20 %
-    expect([...cats[1].querySelectorAll('[data-ent-ligne]')].map((l) => l.getAttribute('data-ent-ligne'))).toEqual(['8-3', '8-2']); // même date, même bien : par nom
-    expect(cats[1].querySelector('[data-ent-ligne="8-2"] [data-ent-locataire]')?.textContent).toBe('_TEST Martin · colocation avec _TEST Bernard');
+      ['date_a_renseigner', '1', null], ['depasse', '1', 'alerte'], ['alerte', '2', 'urgence'], ['a_venir', '1', 'attente'], ['a_jour', '0', 'faites']]);
+    expect(cats.map((c) => c.querySelector('summary')?.textContent)).toEqual(['Date à renseigner 1', 'Entretien dépassé 1', 'Alerte 2', 'À venir 1', 'À jour 0']);
+    expect(cats[1].querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille'); // rouge, comme l'urgence du 20 %
+    expect([...cats[2].querySelectorAll('[data-ent-ligne]')].map((l) => l.getAttribute('data-ent-ligne'))).toEqual(['8-3', '8-2']); // même date, même bien : par nom
+    expect(cats[2].querySelector('[data-ent-ligne="8-2"] [data-ent-locataire]')?.textContent).toBe('_TEST Martin · colocation avec _TEST Bernard');
   });
   it('la ligne : chaque entretien et son échéance ; « adresse e-mail manquante » en rouge ; le détail (bloc gris) avec la périodicité', async () => {
     await monter();
@@ -158,5 +160,42 @@ describe('🔴🔴 lot E2 — la boîte mail annexe de chaque ligne (la règle d
   it('aucune pièce reçue : pas de repère', async () => {
     await monter();
     expect(container.querySelector('[data-ent-pj-recue]')).toBeNull();
+  });
+});
+
+describe('🔴🔴 Arno (01/12/2026, 13h00) — « Date à renseigner » en tête, pastille rouge, cumulée dans le bouton « Entretiens »', () => {
+  it('« Date à renseigner » : pastille ROUGE (le style de « Alerte ») dès 1 locataire ; la teinte et la bordure du bloc ne changent pas', async () => {
+    await monter();
+    const c = container.querySelector('[data-ent-categorie="date_a_renseigner"]') as HTMLElement;
+    expect(c.querySelector('[data-vgp-compteur]')?.className).toBe(container.querySelector('[data-ent-categorie="alerte"] [data-vgp-compteur]')?.className);
+    expect(c.querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille');
+    expect(c.getAttribute('data-vgp-teinte')).toBeNull();
+    expect(c.className).not.toContain('vgp-cat--a-faire');
+  });
+  it('à 0 : l’affichage neutre d’avant', async () => {
+    donnees = { ...donnees, lignes: donnees.lignes.filter((l) => l.echeances.every((e) => e.dateAnniversaire !== null)) };
+    await monter();
+    const c = container.querySelector('[data-ent-categorie="date_a_renseigner"]') as HTMLElement;
+    expect(c.getAttribute('data-ent-nombre')).toBe('0');
+    expect(c.querySelector('[data-vgp-compteur]')?.className).toBe('loc-pastille');
+  });
+  it('le bouton « Entretiens » (Location) : la pastille CALCULÉE PAR LE SERVEUR, lue par sa route ; masquée à 0', async () => {
+    const { BoutonEntretiens } = await import('./Entretiens');
+    pastilleServeur = 4;
+    await act(async () => { root.render(createElement(BoutonEntretiens)); }); await calmer();
+    expect(pastilles).toEqual(['/api/admin/location?pastilleEntretiens=1']);
+    expect(container.querySelector('[data-pastille-entretiens]')?.textContent).toBe('4');
+    expect(container.querySelector('[data-bouton-entretiens]')?.getAttribute('aria-label')).toBe('Entretiens — 4 locataires : date à renseigner, entretien dépassé ou en alerte');
+    act(() => { root.unmount(); }); root = createRoot(container);
+    pastilleServeur = 0;
+    await act(async () => { root.render(createElement(BoutonEntretiens)); }); await calmer();
+    expect(container.querySelector('[data-pastille-entretiens]')).toBeNull();
+  });
+  it('la même valeur sur la Gestion et la Location : les deux routes rendent le MÊME calcul serveur (`pastilleEntretiens`)', () => {
+    const g = readFileSync('app/(admin)/api/admin/gestion/preavis/route.ts', 'utf8');
+    const l = readFileSync('app/(admin)/api/admin/location/route.ts', 'utf8');
+    expect(g).toContain("if (p.get('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }");
+    expect(l).toContain("if (p('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }");
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('usePastilleEntretiens(API_PREAVIS_GESTION)');
   });
 });

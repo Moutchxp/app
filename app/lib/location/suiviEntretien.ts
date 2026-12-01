@@ -22,7 +22,8 @@ export const PLACEHOLDER_RECHERCHE_ENTRETIENS = 'Rechercher un bien, un locatair
 
 export type StatutEcheance = 'depasse' | 'alerte' | 'a_venir' | 'date_a_renseigner' | 'a_jour';
 /** L'ordre d'affichage des catégories (celui d'Arno). */
-export const ORDRE_CATEGORIES_ENTRETIEN: readonly StatutEcheance[] = ['depasse', 'alerte', 'a_venir', 'date_a_renseigner', 'a_jour'];
+// 🔴 Arno (01/12/2026, 13h00) « je préfère que "Date à renseigner" soit en première position »
+export const ORDRE_CATEGORIES_ENTRETIEN: readonly StatutEcheance[] = ['date_a_renseigner', 'depasse', 'alerte', 'a_venir', 'a_jour'];
 /** L'ordre d'urgence (la catégorie d'une ligne : la plus urgente de ses entretiens). */
 const URGENCE: readonly StatutEcheance[] = ['depasse', 'alerte', 'date_a_renseigner', 'a_venir', 'a_jour'];
 export const TITRES_CATEGORIES_ENTRETIEN: Record<StatutEcheance, string> = {
@@ -51,7 +52,9 @@ export interface LigneEntretien {
   /** 🔴 (lot E2, point 9) les pièces jointes REÇUES dans la conversation de la ligne : « Pièce jointe reçue — facture ? » */
   piecesRecues?: { pieceId: number; nom: string; filId: number; messageId: number; recuLe: string | null }[];
 }
-export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[]; disponible: boolean; realisationDisponible: boolean }
+export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[]; disponible: boolean; realisationDisponible: boolean;
+  /** 🔴 (01/12/2026, 13h00) la pastille du bouton, calculée par le SERVEUR sur les mêmes lignes que les compteurs de l'écran */
+  pastille?: number }
 
 const jour = (iso: string): number => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000;
 /** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. */
@@ -85,11 +88,14 @@ export function classerEntretiens(lignes: readonly LigneEntretien[], aujourdhui:
   return r;
 }
 
-/** Le compteur de chaque catégorie (des locataires) et la pastille du bouton : Alerte + Dépassé. PUR. */
+/**
+ * Le compteur de chaque catégorie (des locataires) et la pastille du bouton : 🔴 (Arno, 01/12/2026, 13h00) Date à renseigner + Entretien dépassé + Alerte
+ * (« elle se cumule avec les autres alertes dans le bouton raccourci "Entretiens" »). Une ligne n'est que dans UNE catégorie : chaque locataire compte une fois. PUR.
+ */
 export function compteursEntretiens(lignes: readonly LigneEntretien[], aujourdhui: string): Record<StatutEcheance, number> & { pastille: number } {
   const c = classerEntretiens(lignes, aujourdhui);
   const n = Object.fromEntries(ORDRE_CATEGORIES_ENTRETIEN.map((k) => [k, c[k].length])) as Record<StatutEcheance, number>;
-  return { ...n, pastille: n.depasse + n.alerte };
+  return { ...n, pastille: n.date_a_renseigner + n.depasse + n.alerte };
 }
 
 /** La recherche (bien, locataire, entretien), sans accents ni majuscules. PUR. */

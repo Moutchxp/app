@@ -15,7 +15,7 @@ import { clientsEtBiens, lireFiltreStatut } from '../../../../lib/location/clien
 import { exigerLocation } from '../../../../lib/location/garde';
 import { exigerCompteActif } from '../../../../lib/admin/garde';
 import { lireSuiviVingtPourcent } from '../../../../lib/location/vingtPourcentRepo';
-import { lireSuiviEntretiens, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
+import { lireSuiviEntretiens, pastilleEntretiens, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
 import { apercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { passeAlerteVingt } from '../../../../lib/location/alerteVingtRepo';
 import { annulerRestitution, enregistrerRestitution } from '../../../../lib/location/restitutionVingtRepo';
@@ -178,6 +178,8 @@ export async function GET(request: Request): Promise<Response> {
     if (p('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
     if (p('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » : le suivi, et les pièces jointes proposables comme facture (LECTURE SEULE)
+    // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens », calculée par le serveur (Date à renseigner + Dépassé + Alerte)
+    if (p('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
     if (p('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
     // 🔴 (lot E3) « Rappels d'entretien » (réglages) : l'interrupteur, les mails qui partiraient au prochain passage, le journal des passages (LECTURE SEULE)
     if (p('rappelsEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuRappels() }, { headers: ENTETES });
