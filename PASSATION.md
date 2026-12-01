@@ -2763,6 +2763,26 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   (`.captures/entretiens-1659/`) ; l'aller-retour fiche / Modifier n'est éprouvé que par vitest (pages protégées, pas d'identifiants de recette).
   Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 17h29 — Entretiens : phrase du classement, trame rouge partagée, bouton « Entretiens » en alerte, date anniversaire saisie sur la ligne — `5691d061`, `a7a4ac74`, `3b51ca80`, `9ca4ad71` (NON en production, NON poussé, aucune migration)
+- Rappel d'Arno : `npm test` vérifié AVANT chaque commit, sans exception — fait pour les quatre (résumé relu, aucun « FAIL » ni « error TS »).
+- `5691d061` : « Classer ce mail » depuis Entretiens sans « Bien du locataire, de son préavis à la restitution des 20 % : non modifiable ici. »
+  (`classementVerrouille.note`, `noteVerrou={null}` dans `MailEntretien`) ; la phrase reste la note par défaut, donc inchangée sur le 20 %.
+- `a7a4ac74` : `.trame-alerte` (globals.css, hors couche, survol compris), UNE règle ; « Envoyer un mail » des Entretiens la porte ; « 20 % à
+  restituer » en alerte (colonne de gauche `cm-entree` et accueil Location `bvp`) la porte aussi à la place de ses deux copies (`bvp--rouge` et
+  `cm-entree--vgp-rouge` gardés comme repères). L'orange du 20 % est inchangé.
+- `3b51ca80` : `pastilleEntretiens()` rend aussi `depasse` (mêmes compteurs) ; `useBoutonEntretiens` → `trame-alerte` dès 1 dépassé (Gestion :
+  `PleinEcranBoite` `entretiensAlerte` ; Location : `BoutonEntretiens`) ; pastille inchangée.
+- `9ca4ad71` : `poserDateAnniversaireManquante` (`entretienAnnexeRepo`, l'écrivain du formulaire du bien) : action `date-anniversaire` de la route
+  Location des entretiens ; retire + ajoute (ajout seul), contrôles du formulaire (`dateValide` exportée, 1 à 120), refus si une date existe
+  (`REFUS_DATE_EXISTANTE`), une ligne `location_encart_modifie` (« DPE et entretiens — Entretien — Chaudière : (vide) → … ») dans l'Historique
+  du bien. Écran : `SaisieDateManquante` (`ChampPeriodicite` exporté de `EntretienBien`), `FenetreCarte` reçoit `inactif` sur ses boutons
+  (sans effet ailleurs), `PastilleBloc` 1-2 ; après coup, message, relecture, et l'événement `svav-entretiens-modifies` relit pastille et coloration.
+- ⚠️ Le flake `CaracteristiquesBien.test.tsx` (« Annuler, Échap… » : dépassement de 5 s sous la charge de la suite entière) est revenu deux fois
+  ici (5 fois aujourd'hui) ; vert seul et au relancement à chaque fois. Il n'est PAS dans `docs/FLAKES_CONNUS.md` : à y inscrire, ou à doter
+  d'un délai plus long, si Arno le décide.
+- `npm test` vert (1 960 fichiers, 29 151) ; banc Chrome (vraies données de recette, cas 01) ordinateur et 390 px, clair et sombre
+  (`.captures/entretiens-1729/`). Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
