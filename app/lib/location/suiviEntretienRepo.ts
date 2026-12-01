@@ -29,7 +29,7 @@ export const realisationDisponible = (): Promise<boolean> => colonneExisteMemo('
 const SANS_527 = 'Le suivi des entretiens n’est pas encore installé (migrations 526 et 527) : rien n’est enregistré.';
 
 /** Le filtre « bien en gestion » (la règle du portefeuille : le statut du bien fait foi ; sans lui, la date de fin) ; jamais une annexe. */
-async function sqlEnGestion(alias: string): Promise<string> {
+export async function sqlEnGestion(alias: string): Promise<string> {
   const statut = await statutBienDisponible();
   const sortie = (await colonneExisteMemo('gestion_annuaire_lot', 'sorti_portefeuille_le')) ? ` AND ${alias}.sorti_portefeuille_le IS NULL` : '';
   return `${statut ? `${alias}.statut_bien = 'en_gestion'` : `(${alias}.gestion_fin IS NULL OR ${alias}.gestion_fin > ${SQL_AUJOURDHUI_PARIS})${sortie}`}

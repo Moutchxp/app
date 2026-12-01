@@ -5,6 +5,7 @@ import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregi
 import { HEURE_DEBUT_RAPPEL, HEURE_FIN_RAPPEL } from '../../../../lib/location/rappelEntretien';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import type { ApercuAlertes } from '../../../../lib/location/alerteEntretienRepo';
+import { TITRE_INTERRUPTEUR_DATE } from '../../../../lib/location/alerteDateEntretien';
 import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
 
 /**
@@ -86,6 +87,7 @@ export function OngletRappelsEntretien() {
           ))}
         </ol>)}
       <SectionAlertesGestion />
+      <SectionAlertesDate />
     </section>
   );
 }
@@ -182,6 +184,59 @@ function SectionAlertesGestion() {
             <li key={i} data-rpa-passage={p.sorte}><strong>{p.le}</strong> — {MOT_PASSAGE[p.sorte] ?? p.sorte}
               {p.sorte === 'passage' && <span className="plo-muet"> · {p.envoyes} alerte{p.envoyes > 1 ? 's' : ''}</span>}</li>
           ))}
+        </ol>)}
+    </section>
+  );
+}
+
+type LectureInterrupteurDate = { disponible: boolean; actif: boolean; poseLe: string | null; posePar: string | null; journal: { le: string; actif: boolean; par: string }[] };
+/**
+ * ══ 🔴🔴 (Arno, 01/12/2026, 18h04) « ALERTES INTERNES : DATE D'ENTRETIEN À RENSEIGNER » : ACTIVÉ par défaut (envoi interne à l'équipe uniquement). Quand un
+ * bien passe en gestion — ou que « Entretien à prévoir » passe à Oui — avec un entretien sans date, un mail part à l'utilisateur qui a validé et à la Gestion.
+ * La confirmation avant de basculer, et le journal (qui, quand).
+ */
+function SectionAlertesDate() {
+  const [lu, setLu] = useState<LectureInterrupteurDate | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [confirmer, setConfirmer] = useState<boolean | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    fetch(`${API_LECTURE_LOCATION}?alertesDateEntretien=1&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: LectureInterrupteurDate; message?: string }>)
+      .then((d) => { if (!vivant) return; if (d.etat === 'ok' && d.data) setLu(d.data); else setErreur(d.message ?? 'Lecture impossible.'); })
+      .catch(() => { if (vivant) setErreur('Lecture impossible : le serveur n’a pas répondu.'); });
+    return () => { vivant = false; };
+  }, [version]);
+  const poser = async (actif: boolean): Promise<void> => {
+    setEnvoi(true); setMotif(null); setInfo(null);
+    try {
+      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' }, body: JSON.stringify({ action: 'interrupteur-date-a-renseigner', actif }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
+      if (d.etat === 'ok') { setInfo(actif ? 'Alertes « date d’entretien à renseigner » activées.' : 'Alertes « date d’entretien à renseigner » désactivées : aucune ne partira.'); setConfirmer(null); setVersion((v) => v + 1); return; }
+      setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement refusé.'));
+    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
+  };
+  if (lu === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
+  return (
+    <section className="rpe rpe-alertes-date" data-rpd-section>
+      <h3 className="plo-h3">{TITRE_INTERRUPTEUR_DATE}</h3>
+      {!lu.disponible && <p className="plo-alerte" role="status" data-rpd-sans-535>Mise à jour de la base à appliquer (migration 535) : aucune alerte ne part, et l’interrupteur ne s’enregistre pas encore.</p>}
+      <BasculeConfirmee prefixe="rpd" titre={TITRE_INTERRUPTEUR_DATE} etat={lu} disponible={lu.disponible} envoi={envoi} confirmer={confirmer}
+        defaut="réglage par défaut : activé (envoi interne à l’équipe uniquement)" onDemande={(v) => { setMotif(null); setInfo(null); setConfirmer(v); }}
+        onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser(v); }} motActiver="Activer les alertes"
+        texteConfirmer={(v) => (v
+          ? 'Quand un bien passe en gestion, ou que « Entretien à prévoir » passe à Oui, avec un entretien sans date anniversaire, un mail interne partira à l’utilisateur qui a validé et à la Gestion (une seule fois par entretien).'
+          : 'Plus aucune alerte « date d’entretien à renseigner » ne partira. Les biens restent dans « Date à renseigner » ; les alertes déjà parties restent dans la boîte et l’historique des biens.')} />
+      {motif !== null && <p className="plo-erreur" role="alert" data-rpd-motif>{motif}</p>}
+      {info !== null && <p className="plo-ok" role="status" data-rpd-info>{info}</p>}
+      <p className="plo-note">Un mail par destinataire (l’utilisateur qui a validé le bien, et la Gestion ; un seul si c’est la même adresse), depuis la boîte Gestion, rangé dans l’historique du bien comme « alerte interne ». Il propose le modèle « Demande au propriétaire ». Rien de rétroactif : les biens déjà en « Date à renseigner » ne reçoivent rien.</p>
+      <h3 className="plo-h3">Journal de l’interrupteur</h3>
+      {lu.journal.length === 0 ? <p className="plo-muet" data-rpd-journal-vide>Aucune bascule : réglage par défaut (activé).</p> : (
+        <ol className="rpe-liste" data-rpd-journal>
+          {lu.journal.map((j, i) => <li key={i} data-rpd-bascule={j.actif ? 'actif' : 'coupe'}><strong>{j.le}</strong> — {j.actif ? 'Activé' : 'Désactivé'} par {j.par}</li>)}
         </ol>)}
     </section>
   );

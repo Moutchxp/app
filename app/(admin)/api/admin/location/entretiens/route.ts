@@ -8,6 +8,7 @@ import { noterAppelEntretien } from '../../../../../lib/location/mailEntretienRe
 import { deposerJustificatifDrive, dossierEntretien } from '../../../../../lib/location/driveEntretienRepo';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 import { poserDateAnniversaireManquante } from '../../../../../lib/location/entretienAnnexeRepo';
+import { poserInterrupteurDate } from '../../../../../lib/location/alerteDateEntretienRepo';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -63,6 +64,12 @@ export async function POST(request: Request): Promise<Response> {
       // 🔴 (lot F2) « Noter un appel » : journalisé avec l'auteur de la session
       const r = await noterAppelEntretien(corps, auteur);
       return json(r, r.etat === 'ok' ? 200 : r.etat === 'sans_schema' ? 409 : 409);
+    }
+    // 🔴 (Arno, 01/12/2026, 18h04) « Alertes internes : date d'entretien à renseigner » (activé par défaut ; chaque bascule journalisée)
+    if (corps?.action === 'interrupteur-date-a-renseigner') {
+      if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
+      const r = await poserInterrupteurDate(corps.actif, auteur);
+      return r.etat === 'ok' ? json({ etat: 'ok' }) : json({ etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 535) : rien n’est enregistré.' }, 409);
     }
     if (corps?.action === 'interrupteur-alertes') {
       // 🔴 (lot F1) « Alertes au service gestion » : indépendant de l'interrupteur des rappels aux locataires

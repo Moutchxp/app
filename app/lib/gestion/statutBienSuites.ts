@@ -25,6 +25,12 @@ export async function transitionStatutAvecSuites(id: number, saisie: { vers: unk
     ? { sens: 'sortie' as const, proprietaireId: null, lotIds: lots, origine: null }
     : apres === 'en_gestion' ? { sens: 'entree' as const, reactivation: avant === 'ancienne_gestion', proprietaireId: null, lotIds: lots, origine: null } : null;
   const avecMailEnvoye = await avecMail(r, ev, { auteur, tuile });
+  // 🔴🔴 (Arno, 01/12/2026, 18h04) le bien PASSE en gestion : l'alerte interne « date d'entretien à renseigner » s'il a « Entretien à prévoir » = Oui et un
+  //    entretien sans date — après la transition (validée), une fois par entretien ; ne lève jamais
+  if (apres === 'en_gestion' && avant !== 'en_gestion') {
+    const { signalerDateARenseigner } = await import('../location/alerteDateEntretienRepo');
+    for (const lot of lots) await signalerDateARenseigner(lot, auteur, 'mise_en_gestion');
+  }
   if (!(await arbreDisponible().catch(() => false))) return avecMailEnvoye;
   const d = await deplacerDossierDuBien(lots[0], auteur.libelle).catch((e: unknown) => ({ ok: false as const, motif: (e as Error)?.message ?? 'Le Drive n’a pas répondu.' }));
   return { ...avecMailEnvoye, drive: d.ok ? { ok: true, motif: null } : { ok: false, motif: d.motif } };

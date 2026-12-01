@@ -12,6 +12,7 @@ import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo
  * Vrai composant, route simulée : rien n'est écrit.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let dateInter: { disponible: boolean; actif: boolean; poseLe: string | null; posePar: string | null; journal: { le: string; actif: boolean; par: string }[] };
 let donnees: ApercuRappels;
 let alertes: import('../../../../lib/location/alerteEntretienRepo').ApercuAlertes;
 let posts: unknown[];
@@ -26,7 +27,13 @@ beforeEach(() => {
     alertes: [{ lotId: 9, logement: '9 rue _TEST', rang: 2, echeances: [{ libelle: 'Chaudière', date: '2026-11-01', joursRetard: 31, rang: 2 }],
       locataires: [{ nom: '_TEST Petit', telephones: ['06 12 34 56 78'], emails: ['petit@exemple.test'] }, { nom: '_TEST Roux', telephones: [], emails: [] }] }],
     passages: [{ jour: '2026-12-01', sorte: 'passage', envoyes: 1, le: '01/12/2026 09:10' }] };
+  dateInter = { disponible: true, actif: true, poseLe: null, posePar: null, journal: [] };
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+    // 🔴 (Arno, 01/12/2026, 18h04) « Alertes internes : date d'entretien à renseigner »
+    if (init?.method !== 'POST' && String(u).includes('alertesDateEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: dateInter }) } as unknown as Response;
+    if (init?.method === 'POST' && String(init.body).includes('interrupteur-date-a-renseigner')) { posts.push(JSON.parse(String(init.body)));
+      dateInter = { ...dateInter, actif: false, poseLe: '01/12/2026 18:30', posePar: 'a.jorel@sansvisavis.com', journal: [{ le: '01/12/2026 18:30', actif: false, par: 'a.jorel@sansvisavis.com' }] };
+      return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response; }
     if (init?.method !== 'POST' && String(u).includes('alertesEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: alertes }) } as unknown as Response;
     if (init?.method === 'POST' && String(init.body).includes('interrupteur-alertes')) { posts.push(JSON.parse(String(init.body)));
       alertes = { ...alertes, interrupteur: { actif: true, poseLe: '01/12/2026 14:30', posePar: 'a.jorel@sansvisavis.com' } };
@@ -103,5 +110,22 @@ describe('🔴🔴 (Arno, 01/12/2026, 14h07, lot F1) « Alertes au service gesti
     await monter();
     expect(container.querySelector('[data-rpa-alerte="9"]')?.textContent).toBe('9 rue _TEST · relance n°2Chaudière : date limite le 01/11/2026, 31 jours de retard_TEST Petit (06 12 34 56 78) · _TEST Roux (aucun téléphone)');
     expect(container.querySelector('[data-rpa-passage="passage"]')?.textContent).toBe('01/12/2026 09:10 — Passage · 1 alerte');
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 3) « Alertes internes : date d’entretien à renseigner »', () => {
+  it('ACTIVÉ par défaut (aucune ligne) ; le couper demande une confirmation, pose la ligne, et le journal le montre', async () => {
+    await monter();
+    const sec = container.querySelector('[data-rpd-section]') as HTMLElement;
+    expect(sec.querySelector('[data-rpd-interrupteur]')?.getAttribute('data-rpd-interrupteur')).toBe('actif');
+    expect(sec.querySelector('[data-rpd-etat]')?.textContent).toBe('Activé — réglage par défaut : activé (envoi interne à l’équipe uniquement)');
+    expect(sec.querySelector('[data-rpd-journal-vide]')).not.toBeNull();
+    await act(async () => { (sec.querySelector('[data-rpd-bascule]') as HTMLInputElement).click(); });
+    expect(sec.querySelector('[data-rpd-confirmer]')?.getAttribute('data-rpd-confirmer')).toBe('desactiver');
+    expect(posts).toEqual([]);
+    await act(async () => { (sec.querySelector('[data-rpd-valider]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([{ action: 'interrupteur-date-a-renseigner', actif: false }]);
+    expect(container.querySelector('[data-rpd-interrupteur]')?.getAttribute('data-rpd-interrupteur')).toBe('coupe');
+    expect(container.querySelector('[data-rpd-bascule="coupe"]')?.textContent).toBe('01/12/2026 18:30 — Désactivé par a.jorel@sansvisavis.com');
   });
 });

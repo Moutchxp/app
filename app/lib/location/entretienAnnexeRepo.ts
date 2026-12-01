@@ -98,6 +98,9 @@ export async function enregistrerEntretiens(lotId: number, aPrevoirBrut: unknown
     await journal(lotId, 'location_entretien', `entretien à prévoir : ${mot(changes.avant)} → ${mot(v.aPrevoir)}`
       + `${changes.ajoutes.length > 0 ? ` ; ajoutés : ${changes.ajoutes.join(', ')}` : ''}${changes.retires.length > 0 ? ` ; retirés : ${changes.retires.join(', ')}` : ''}`, auteur);
   }
+  // 🔴🔴 (Arno, 01/12/2026, 18h04) « Entretien à prévoir » PASSE à Oui (création du bien comprise) : l'alerte interne « date d'entretien à renseigner »,
+  //    APRÈS la transaction (elle relit ce qui est validé : bien en gestion, entretien sans date) ; elle ne lève jamais
+  if (changes.avant !== true && v.aPrevoir === true) await (await import('./alerteDateEntretienRepo')).signalerDateARenseigner(lotId, auteur, 'entretien_oui');
   return { ok: true };
 }
 
