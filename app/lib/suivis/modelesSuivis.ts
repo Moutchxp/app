@@ -180,7 +180,67 @@ const PNO: TextesSuivi = {
     'Nous vous remercions et restons à votre disposition pour tout complément d’information.') }),
 };
 
-export const TEXTES_SUIVIS: Readonly<Partial<Record<CleSuiviAnnuel, TextesSuivi>>> = { assurance_locataire: AL, assurance_pno: PNO };
+// ── TAXE FONCIÈRE : au PROPRIÉTAIRE, ton simple et courtois ; AUCUNE notion de risque, d'urgence ni de responsabilité ; la copie de l'avis pour le dossier ──
+// 🔴 (Arno, 21h28) « La réserve « Urgence » devient « Relance » : nouvelle demande, toujours sans pression. » L'année de l'avis : celle de l'échéance.
+const anneeAvis = (d: DonneesModeleSuivi | DonneesPrevenirSuivi): string => (d.echeance !== null ? d.echeance.slice(0, 4) : 'de l’année');
+const TF: TextesSuivi = {
+  titreUrgence: 'Relance',
+  libelles: {
+    demande: 'Demande de la copie de l’avis de taxe foncière',
+    rappel: 'Rappel — avis de taxe foncière',
+    relance: 'Relance — avis de taxe foncière',
+    depasse: 'Nouvelle demande — avis de taxe foncière',
+    depasse_2: '2e demande — avis de taxe foncière',
+    depasse_n: 'Demande n°… — avis de taxe foncière',
+    appel_echange: 'Suite à appel — échange',
+    appel_message: 'Suite à appel — message laissé',
+  },
+  texte: (b, d) => {
+    const a = d.logement; const an = anneeAvis(d);
+    switch (b) {
+      case 'demande': return { objet: `Taxe foncière ${an} — copie de l’avis pour le dossier de votre bien — ${a}`, texte: paragraphes(
+        `Dans le cadre de la gestion de votre bien situé ${a}, nous conservons chaque année une copie de l’avis de taxe foncière dans le dossier du bien.`,
+        `Pourriez-vous nous transmettre, en réponse à ce mail, une copie de votre avis de taxe foncière ${an} ? Une photo ou un scan lisible suffit.`,
+        'Nous vous remercions par avance et restons à votre disposition pour tout complément d’information.') };
+      case 'rappel': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
+        `L’avis de taxe foncière ${an} est généralement disponible à l’automne.`,
+        `Lorsque vous l’aurez reçu, pourriez-vous nous en adresser une copie en réponse à ce mail, pour le dossier de votre bien situé ${a} ?`,
+        'Nous vous en remercions par avance.') };
+      case 'relance': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
+        `Nous nous permettons de revenir vers vous au sujet de la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
+        'Si vous l’avez reçu, pourriez-vous nous en adresser une copie en réponse à ce mail ?',
+        'Si vous nous l’avez déjà envoyée, merci de ne pas tenir compte de ce message.') };
+      case 'depasse': return { objet: `Taxe foncière ${an} — nouvelle demande de copie de l’avis — ${a}`, texte: paragraphes(
+        `Sauf erreur de notre part, nous n’avons pas encore reçu la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
+        'Lorsque vous en aurez l’occasion, pourriez-vous nous la transmettre en réponse à ce mail ? Elle complétera le dossier de votre bien.',
+        'Merci par avance, et belle journée.') };
+      case 'depasse_2': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
+        `Nous revenons vers vous au sujet de la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
+        'Si vous ne le retrouvez pas, il est également consultable dans votre espace particulier sur impots.gouv.fr ; une copie ou une capture d’écran nous suffit, en réponse à ce mail.',
+        'Merci par avance.') };
+      case 'depasse_n': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
+        `Un petit rappel au sujet de la copie de votre avis de taxe foncière ${an} pour le bien situé ${a} : nous ne l’avons pas encore reçue.`,
+        'Vous pouvez nous l’adresser quand cela vous convient, en réponse à ce mail.',
+        'Merci beaucoup.') };
+      case 'appel_echange': return { objet: `Suite à notre échange téléphonique — avis de taxe foncière ${an} — ${a}`, texte: paragraphes(
+        'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
+        `Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, une copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
+        'Elle sera conservée dans le dossier de votre bien.',
+        'Nous restons à votre disposition pour tout complément d’information.') };
+      case 'appel_message': return { objet: `Avis de taxe foncière ${an} — suite à notre appel, ${a}`, texte: paragraphes(
+        'Nous avons tenté de vous joindre ce jour par téléphone et vous avons laissé un message.',
+        `Notre appel concernait la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}, que nous conservons dans le dossier du bien.`,
+        'Pourriez-vous nous l’adresser en réponse à ce mail, quand cela vous convient ?',
+        'Nous restons à votre disposition, par retour de mail ou par téléphone.') };
+    }
+  },
+  remerciement: (d) => ({ objet: `Taxe foncière ${anneeAvis(d)} — copie de l’avis bien reçue, ${d.logement}`, texte: paragraphes(
+    `Nous vous confirmons la bonne réception de la copie de votre avis de taxe foncière ${anneeAvis(d)} pour le bien situé ${d.logement}.`,
+    `Elle est conservée dans le dossier de votre bien. Nous reviendrons vers vous l’an prochain${d.prochaine !== '' ? `, vers le ${fr(d.prochaine)}` : ''}.`,
+    'Nous vous remercions et restons à votre disposition pour tout complément d’information.') }),
+};
+
+export const TEXTES_SUIVIS: Readonly<Partial<Record<CleSuiviAnnuel, TextesSuivi>>> = { assurance_locataire: AL, assurance_pno: PNO, taxe_fonciere: TF };
 export const DESTINATAIRE_SUIVI: Readonly<Record<CleSuiviAnnuel, DestinataireSuivi>> = { assurance_locataire: 'locataire', assurance_pno: 'proprietaire', taxe_fonciere: 'proprietaire' };
 
 const textes = (s: CleSuiviAnnuel): TextesSuivi => {

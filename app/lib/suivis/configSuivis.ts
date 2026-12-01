@@ -196,7 +196,35 @@ export const CONFIG_ASSURANCE_PNO: ConfigSuivi = {
   },
 };
 
-export const CONFIGS_SUIVIS: Readonly<Partial<Record<CleSuivi, ConfigSuivi>>> = { entretiens: CONFIG_ENTRETIENS, assurance_locataire: CONFIG_ASSURANCE_LOCATAIRE, assurance_pno: CONFIG_ASSURANCE_PNO };
+/** 🔴🔴 (Arno, 01/12/2026, 21h28) « Taxe foncière » : une ligne par bien en gestion, au(x) propriétaire(s) ; la copie de l'avis ; la date du bloc « Taxe foncière ». */
+export const CONFIG_TAXE_FONCIERE: ConfigSuivi = {
+  ...CONFIG_ASSURANCE_PNO,
+  cle: 'taxe_fonciere',
+  titre: 'Taxe foncière',
+  sousTitre: 'La copie annuelle de l’avis de taxe foncière des propriétaires des biens en gestion : une ligne par bien, la date anniversaire et la périodicité du formulaire du bien, les avis reçus.',
+  infobulle: 'Les avis de taxe foncière des propriétaires : date anniversaire, alerte à 15 jours, avis en attente, avis reçus',
+  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : date à renseigner, avis en retard ou en alerte`,
+  parametreLecture: 'suiviTaxeFonciere',
+  parametrePastille: 'pastilleTaxeFonciere',
+  evenementModifie: 'svav-taxe-fonciere-modifiee',
+  pagePleine: '/admin/location/taxe-fonciere',
+  ecranGestion: 'taxe_fonciere',
+  corpsEcriture: { suivi: 'taxe_fonciere' },
+  requetePieces: '&suivi=taxe_fonciere',
+  libelleEcheance: () => 'Taxe foncière',
+  cheminDrive: (_e, annee) => `1 Propriétaire › Taxe foncière › ${annee}`,
+  textes: {
+    ...CONFIG_ASSURANCE_PNO.textes,
+    legendeEcheances: 'Avis reçu *', dateJustificatif: 'Date de l’avis *', legendeJustificatif: 'Justificatif (copie de l’avis de taxe foncière) *',
+    choisirEcheance: 'Cochez l’avis reçu.', dateObligatoire: 'La date de l’avis est obligatoire.', dateFuture: 'La date de l’avis ne peut pas être dans le futur.',
+    blocRealises: 'Avis reçus', realiseLe: 'avis du', aucunJustificatif: 'Aucun avis reçu pour ce bien', intituleEcheance: 'Taxe foncière', promet: 'Promet d’envoyer l’avis',
+    driveInfobulle: 'Ouvre le dossier de la taxe foncière dans le Drive du bien (1 Propriétaire › Taxe foncière › année en cours)',
+    driveDepot: 'Déposer aussi l’avis dans le Drive du bien', driveChoixTitre: 'Drive — taxe foncière', driveChoixTexte: 'Le dossier de la taxe foncière dans le Drive du bien, année en cours :',
+  },
+};
+
+export const CONFIGS_SUIVIS: Readonly<Partial<Record<CleSuivi, ConfigSuivi>>> = { entretiens: CONFIG_ENTRETIENS, assurance_locataire: CONFIG_ASSURANCE_LOCATAIRE,
+  assurance_pno: CONFIG_ASSURANCE_PNO, taxe_fonciere: CONFIG_TAXE_FONCIERE };
 export const configDuSuivi = (c: unknown): ConfigSuivi | null => (typeof c === 'string' && Object.hasOwn(CONFIGS_SUIVIS, c) ? CONFIGS_SUIVIS[c as CleSuivi] ?? null : null);
 
 
