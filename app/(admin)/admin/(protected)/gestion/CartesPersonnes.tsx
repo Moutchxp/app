@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { ContexteEditionTracee } from './editionTracee';
 import { changementsCarte, saisieDesChangements, type ChangementChamp } from '../../../../lib/gestion/traceFiche';
 import { createPortal } from 'react-dom';
@@ -2400,6 +2401,8 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, con
   boutons: { mot: string; principal?: boolean; inactif?: boolean; onClic: () => void }[]; onFermer: () => void;
 }) {
   const premier = useRef<HTMLButtonElement | null>(null);
+  // 🔴 (Arno, 01/12/2026, 20h53) la page derrière ne défile plus tant que la fenêtre est ouverte (le verrou commun)
+  useVerrouDefilement();
   useEffect(() => {
     premier.current?.focus();
     const touche = (e: KeyboardEvent): void => { if (e.key === 'Escape') onFermer(); };
@@ -2411,10 +2414,13 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, con
     <div className="cpf-voile" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onFermer(); }}>
       <style>{CSS_FENETRE_CARTE}</style>
       <div className="cpf" role="alertdialog" aria-modal="true" aria-labelledby="cpf-titre" data-fenetre-carte>
+        {/* 🔴🔴 (Arno, 01/12/2026, 20h53) le titre en tête, le contenu qui DÉFILE À L'INTÉRIEUR, les boutons FIXÉS en bas */}
         <h2 id="cpf-titre" className="cpf-titre">{titre}</h2>
-        {texte !== undefined && <p className="cpf-texte">{texte}</p>}
-        {lignes.length > 0 && <ul className="cpf-liste">{lignes.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>}
-        {contenu}
+        <div className="cpf-corps" data-fenetre-carte-corps>
+          {texte !== undefined && <p className="cpf-texte">{texte}</p>}
+          {lignes.length > 0 && <ul className="cpf-liste">{lignes.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>}
+          {contenu}
+        </div>
         <div className="cpf-boutons">
           {boutons.map((b, i) => (
             <button key={b.mot} type="button" ref={i === 0 ? premier : undefined}
@@ -2429,11 +2435,14 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, con
 
 const CSS_FENETRE_CARTE = `
 .cpf-voile{position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb, var(--color-svv-ink) 45%, transparent)}
-.cpf{box-sizing:border-box;width:min(520px, 100%);background:var(--color-svv-surface);color:var(--color-svv-ink);border-radius:14px;padding:18px;box-shadow:0 12px 40px color-mix(in srgb, var(--color-svv-ink) 28%, transparent);display:flex;flex-direction:column;gap:10px}
+.cpf{box-sizing:border-box;width:min(520px, 100%);max-height:calc(100dvh - 32px);overflow:hidden;background:var(--color-svv-surface);color:var(--color-svv-ink);border-radius:14px;padding:18px 0 0;box-shadow:0 12px 40px color-mix(in srgb, var(--color-svv-ink) 28%, transparent);display:flex;flex-direction:column;gap:10px}
+.cpf>.cpf-titre{flex:0 0 auto;padding:0 18px}
+.cpf-corps{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 18px;display:flex;flex-direction:column;gap:10px}
+.cpf-corps>*{flex-shrink:0}
 .cpf-titre{margin:0;font-size:1.05rem;font-weight:800;color:var(--color-svv-red-dark)}
 .cpf-texte{margin:0;line-height:1.45}
 .cpf-liste{margin:0;padding-left:1.2rem;font-weight:700;color:var(--color-svv-red-dark)}
-.cpf-boutons{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
+.cpf-boutons{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin:0;padding:12px 18px 18px;border-top:1px solid var(--color-svv-line);background:var(--color-svv-surface)}
 .cpf-boutons .svv-btn{min-height:44px}
 .cpf-principal{color:var(--color-svv-surface)}
 @media (max-width:640px){ .cpf-boutons{flex-direction:column-reverse} .cpf-boutons .svv-btn{width:100%} }
