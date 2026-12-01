@@ -15,6 +15,7 @@ import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo'
 import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
 import { echangesDeLaLigne } from './vingtPourcent';
 import { contactsDesGroupes } from './contactsGroupesRepo';
+import { reserveDeLigne, type ReserveModeles } from './mailEntretien';
 import { nonLusDesMessages } from '../gestion/lectureGmail';
 
 /**
@@ -86,7 +87,19 @@ export async function lireSuiviEntretiens(o: {
   const contacts = await contactsDesGroupes(lignes.map((l) => ({ cle: l.cle, lotId: l.lotId,
     locataireIds: occ.filter((x) => x.lot === String(l.lotId)).map((x) => Number(x.loc)) }))).catch(() => new Map());
   for (const l of lignes) { const c = contacts.get(l.cle); if (c !== undefined) l.contacts = c; }
+  // 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles : décidée ICI, sur l'échéance réelle — jamais par l'écran
+  for (const l of lignes) l.reserve = reserveDeLigne(l, aujourdhui);
   return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteursEntretiens(lignes, aujourdhui).pastille };
+}
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 15h35) LA RÉSERVE DE MODÈLES D'UN BIEN, À L'INSTANT (l'envoi la revérifie) : ses entretiens en cours, aujourd'hui (Paris) ;
+ * `null` : aucun modèle (date à renseigner, à jour, ou pas d'entretien). LECTURE SEULE.
+ */
+export async function reserveDuBien(lotId: number): Promise<ReserveModeles | null> {
+  const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
+  const echeances = (await echeancesDesLots([lotId], await realisationDisponible())).get(lotId) ?? [];
+  return echeances.length === 0 ? null : reserveDeLigne({ echeances }, j[0].j);
 }
 
 /**

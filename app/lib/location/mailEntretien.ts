@@ -1,5 +1,5 @@
 import { libelleEntretien } from './entretien';
-import { dateLimiteLigne, statutEcheance, type EcheanceEntretien, type LigneEntretien } from './suiviEntretien';
+import { categorieLigne, dateLimiteLigne, statutEcheance, type EcheanceEntretien, type LigneEntretien, type StatutEcheance } from './suiviEntretien';
 import type { GroupeSuggestions } from '../gestion/suggestionsBien';
 
 /**
@@ -19,6 +19,43 @@ export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: str
   { cle: 'depasse_2', libelle: '2e relance — entretien dépassé' },
   { cle: 'depasse_n', libelle: 'Relance n°… — entretien toujours non justifié' },
 ];
+/**
+ * ══ 🔴🔴 LES DEUX RÉSERVES DE MODÈLES (Arno, 01/12/2026, 15h35) ══════════════════════════════════════════════════════════════════════════════════════
+ * « il faut en faire 2 catégories à destination des locataires […] Ces deux batteries/réservoirs de mails ne peuvent pas cohabiter dans une même
+ * catégorie, c'est soit l'un soit l'autre en fonction que la date est dépassée ou non. »
+ *   · « Rappels — date non dépassée » (rappel, relance) : SEULEMENT « Alerte » et « À venir » — le rappel automatique J-45 en fait partie ;
+ *   · « Urgence — date dépassée » (entretien dépassé, 2e relance, relance n°…) : SEULEMENT « Entretien dépassé » ;
+ *   · « Date à renseigner » et « À jour » : AUCUN modèle, le message libre seul.
+ * La réserve d'une ligne vient de sa catégorie, calculée par le SERVEUR sur l'échéance réelle (une ligne avec un entretien dépassé ET un autre à venir est
+ * en « Entretien dépassé » : la réserve « Urgence », qui ne cite que les entretiens dépassés) ; l'envoi la revérifie. PUR.
+ */
+export type ReserveModeles = 'rappel' | 'urgence';
+export const RESERVES_MODELES: Readonly<Record<ReserveModeles, { titre: string; modeles: readonly CleModeleEntretien[] }>> = {
+  rappel: { titre: 'Rappels — date non dépassée', modeles: ['rappel', 'relance'] },
+  urgence: { titre: 'Urgence — date dépassée', modeles: ['depasse', 'depasse_2', 'depasse_n'] },
+};
+/** La réserve d'une catégorie (`null` : aucun modèle, message libre seul). PUR. */
+export function reserveDeCategorie(c: StatutEcheance): ReserveModeles | null {
+  return c === 'depasse' ? 'urgence' : c === 'alerte' || c === 'a_venir' ? 'rappel' : null;
+}
+/** La réserve d'une ligne, au jour dit (sa catégorie : la plus urgente de ses échéances). PUR. */
+export const reserveDeLigne = (l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): ReserveModeles | null => reserveDeCategorie(categorieLigne(l, aujourdhui));
+/** Les modèles proposés pour une réserve (aucun : message libre seul). PUR. */
+export const modelesDeReserve = (r: ReserveModeles | null): readonly { cle: CleModeleEntretien; libelle: string }[] =>
+  r === null ? [] : MODELES_ENTRETIEN.filter((m) => RESERVES_MODELES[r].modeles.includes(m.cle));
+/**
+ * Le refus d'un modèle qui n'appartient pas à la réserve de l'échéance DU MOMENT (le serveur, à l'envoi), ou `null`. Le message libre (`null`) passe
+ * toujours. Le motif dit quelle réserve vaut maintenant ; le brouillon reste ouvert. PUR.
+ */
+export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserve: ReserveModeles | null): string | null {
+  if (modele === null) return null;
+  if (reserve !== null && RESERVES_MODELES[reserve].modeles.includes(modele)) return null;
+  const libelle = libelleModeleEntretien(modele);
+  return reserve === null
+    ? `Le modèle « ${libelle} » ne convient plus : aucun modèle ne s’applique désormais à cette ligne (date à renseigner ou entretien à jour). Le mail n’est pas envoyé ; votre brouillon est conservé — écrivez un message libre.`
+    : `Le modèle « ${libelle} » ne convient plus : ${reserve === 'urgence' ? 'la date anniversaire est maintenant dépassée' : 'la date anniversaire n’est plus dépassée'}. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un modèle de la réserve « ${RESERVES_MODELES[reserve].titre} ».`;
+}
+
 /** 🔴 (lot F2) le modèle d'un rang d'alerte : 1 → « Entretien dépassé — urgence » ; 2 → « 2e relance » ; 3 et plus → « Relance n°… ». PUR. */
 export const modeleDuRang = (rang: number): CleModeleEntretien => (rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse');
 /**

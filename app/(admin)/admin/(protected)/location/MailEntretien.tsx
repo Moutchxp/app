@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { echeancesDuModele, libelleModeleEntretien, MODELES_ENTRETIEN, modeleDuRang, modeleParDefaut, suggestionsDuLocataire, texteModeleEntretien,
+import { echeancesDuModele, libelleModeleEntretien, modeleDuRang, modeleParDefaut, modelesDeReserve, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
 import { statutEcheance } from '../../../../lib/location/suiviEntretien';
@@ -57,6 +57,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   const [fermetureMail, setFermetureMail] = useState(0);
   const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
   const [maintenant] = useState(() => new Date());
+  // la réserve du SERVEUR ; une ligne venue d'ailleurs sans elle (aperçu) : la même règle, sur la date du serveur
+  const reserveAffichee = l.reserve !== undefined ? l.reserve : reserveDeLigne(l, aujourdhui);
   const bouton = mail === undefined
     ? <a className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" href={lienMailEntretienGestion(l.cle)} data-ent-envoyer-mail={l.cle}
       title="Ouvre cette ligne sur l’écran Gestion › « Entretiens », module d’envoi déplié">Envoyer un mail</a>
@@ -76,10 +78,14 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       reponse={reponse?.b ?? null} onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); setModeleDuLien(null); onRelire?.(); }}
       modeleInitial={reponse === null ? modeleDuLien?.cle ?? null : null}
       brouillonNeuf={() => brouillonNeufDuSuivi(l, mail.contexte, marqueDe(l))}
-      options={MODELES_ENTRETIEN.map((m) => ({ id: m.cle, libelle: m.libelle }))}
+      // 🔴 (Arno, 01/12/2026, 15h35) SEULEMENT la réserve de la ligne, décidée par le serveur (`l.reserve`) ; aucune : message libre seul
+      options={modelesDeReserve(reserveAffichee).map((m) => ({ id: m.cle, libelle: m.libelle }))}
+      titreModeles={reserveAffichee === null ? 'Message libre — aucun modèle pour cette catégorie' : `Modèles : ${RESERVES_MODELES[reserveAffichee].titre}`}
       choisirModele={async (cle, base) => ({ modele: cle, brouillons: [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
         { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
-      aide={() => <span className="loc-muet vgp-aide" data-ent-modele-conseille={modeleConseille(l, aujourdhui)}>
+      aide={() => reserveAffichee === null
+        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>Date à renseigner ou entretien à jour : pas de modèle, écrivez un message libre. Un mail par locataire. Rien ne part sans « Envoyer ».</span>
+        : <span className="loc-muet vgp-aide" data-ent-modele-conseille={modeleConseille(l, aujourdhui)}>
         Modèle conseillé : « {libelleModeleEntretien(modeleConseille(l, aujourdhui))} ». Le modèle remplace le message en cours ; destinataires et texte restent modifiables.
         Un mail par locataire. Rien ne part sans « Envoyer ».</span>}
       refus={(b) => refusUnLocataireParMail([l.locataire.emails], [...b.a, ...b.cc, ...b.cci])}

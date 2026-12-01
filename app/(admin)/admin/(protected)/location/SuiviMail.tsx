@@ -15,7 +15,7 @@ import { ListeChoix } from './ListeChoix';
 export interface MailSuivi { contexte: ContexteRedactionEcran; onGeste?: (message: string, options?: { rechargerTout?: boolean }) => void }
 
 export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = null, brouillonNeuf, options, choisirModele, aide, refus, lotFiche, verrou,
-  filtreSuggestions, normaliser, modeleInitial = null }: {
+  filtreSuggestions, normaliser, modeleInitial = null, titreModeles }: {
   /** les attributs `data-…` du module (les repères des tests) */
   donnees: Record<string, string | number>;
   mail: MailSuivi; fermeture: number; onFermer: () => void;
@@ -35,6 +35,8 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
   normaliser: (nouveau: BrouillonEcran, avant: BrouillonEcran) => BrouillonEcran;
   /** 🔴 (lot F2) le modèle choisi d'office à l'ouverture (le lien de l'alerte au service gestion) ; absent : « Message libre » */
   modeleInitial?: string | null;
+  /** 🔴 (Arno, 01/12/2026, 15h35) le nom de la liste des modèles (la réserve) ; absent : « Modèle de texte », comme avant */
+  titreModeles?: string;
 }) {
   const [brouillons, setBrouillons] = useState<BrouillonEcran[] | null>(reponse !== null ? [reponse] : null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -85,7 +87,7 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
       {brouillons === null && erreur === null && <p className="loc-muet" role="status">Ouverture du module…</p>}
       {base !== null && (
         <div className="vgp-mail-modele">
-          <span>Modèle de texte</span>
+          <span data-suivi-titre-modeles>{titreModeles ?? 'Modèle de texte'}</span>
           {/* la liste VERTE de la Location (jamais de <select> natif, règle d'Arno du 24/10/2026) */}
           <ListeChoix options={options} valeur={modele} vide="Message libre" libelle="Modèle de texte"
             onChange={(id) => { void choisir(id); }} donnees={{ 'data-vgp-mail-modele': '' }} />

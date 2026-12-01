@@ -57,6 +57,8 @@ export interface LigneEntretien {
   appels?: AppelEntretien[]; alertes?: { jour: string; rang: number }[];
   /** 🔴 (Arno, 01/12/2026, 14h59) les coordonnées « LOCATAIRE / PROPRIÉTAIRE(S) » du 20 % : les locataires en place du bien, ses propriétaires */
   contacts?: ContactsSortie;
+  /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
+  reserve?: 'rappel' | 'urgence' | null;
 }
 /** 🔴 (lot F2) un appel noté sur une ligne : quand (JJ/MM/AAAA HH:MM, Paris), le résultat, le commentaire, qui l'a noté. */
 export interface AppelEntretien { id: number; le: string; resultat: string; commentaire: string | null; par: string }

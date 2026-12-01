@@ -37,7 +37,8 @@ import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouill
 import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
-import { marqueEntretien } from '../../../../../lib/location/mailEntretien';
+import { marqueEntretien, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
+import { reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
 import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
 
 /**
@@ -255,6 +256,13 @@ export async function POST(request: Request): Promise<Response> {
   if (entretien !== null) {
     const motif = await refusMailEntretien(entretien.lotId, entretien.locataireId, [...demande.a, ...demande.cc, ...demande.cci]);
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
+    // 🔴🔴 (Arno, 01/12/2026, 15h35) la réserve de l'échéance DU MOMENT (la date a pu passer entre l'aperçu et l'envoi) : un modèle d'une autre réserve est
+    //    refusé, rien n'est écrit ni envoyé, le brouillon reste ouvert et le motif dit la bonne réserve
+    if (entretien.modele !== null) {
+      const reserve = await reserveDuBien(entretien.lotId);
+      const horsReserve = refusModeleHorsReserve(entretien.modele, reserve);
+      if (horsReserve !== null) return Response.json({ erreur: horsReserve, code: 'invalide', reserve }, { status: 422 });
+    }
     const bien = await cibleDuBien(entretien.lotId);
     if (bien === null) return Response.json({ erreur: 'Bien introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
     demande.cibles = ciblesDemandees([bien]);

@@ -88,3 +88,32 @@ describe('🔴🔴 « Noter un appel »', () => {
     expect(document.querySelector('[data-ent-message]')?.textContent).toBe('✓ Appel noté — _TEST CAS 06 Dépassé J+16 : Promet d’envoyer la facture');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 15h35) la fenêtre d’écriture ne propose QUE la réserve de la ligne (donnée par le serveur)', () => {
+  const ouvrirModule = async (cle: string) => {
+    window.history.replaceState(null, '', `/admin/gestion?ecran=entretiens&entretienMail=${cle}`);
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    const m = container.querySelector(`[data-ent-mail="${cle}"]`) as HTMLElement;
+    await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    return { titre: m.querySelector('[data-suivi-titre-modeles]')?.textContent, options: [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, '')) }; // « ✓ » : l'option choisie
+  };
+  it('« Entretien dépassé » : la réserve Urgence, et elle seule', async () => {
+    donnees.lignes[0] = { ...donnees.lignes[0], reserve: 'urgence' } as never;
+    const r = await ouvrirModule('6-6');
+    expect(r.titre).toBe('Modèles : Urgence — date dépassée');
+    expect(r.options).toEqual(['Message libre', 'Entretien dépassé — urgence', '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié']);
+  });
+  it('« À venir » : la réserve Rappels, et elle seule', async () => {
+    donnees.lignes[1] = { ...donnees.lignes[1], reserve: 'rappel' } as never;
+    const r = await ouvrirModule('7-7');
+    expect(r.titre).toBe('Modèles : Rappels — date non dépassée');
+    expect(r.options).toEqual(['Message libre', 'Rappel d’entretien', 'Relance — entretien à prévoir']);
+  });
+  it('« Date à renseigner » ou « À jour » : aucun modèle, le message libre seul — « Envoyer un mail » reste', async () => {
+    donnees.lignes[1] = { ...donnees.lignes[1], reserve: null } as never;
+    const r = await ouvrirModule('7-7');
+    expect(r.titre).toBe('Message libre — aucun modèle pour cette catégorie');
+    expect(r.options).toEqual(['Message libre']);
+    expect(container.querySelector('[data-ent-envoyer-mail="7-7"]')).not.toBeNull();
+  });
+});
