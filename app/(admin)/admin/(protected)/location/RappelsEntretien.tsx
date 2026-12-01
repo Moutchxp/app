@@ -16,7 +16,7 @@ import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
  */
 export const TITRE_INTERRUPTEUR = 'Envoi automatique des rappels d’entretien';
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
-const MOT_PASSAGE: Record<string, string> = { passage: 'Passage', interrupteur_coupe: 'Interrupteur coupé : aucun envoi', echec: 'Échec de mise en file' };
+export const MOT_PASSAGE: Record<string, string> = { passage: 'Passage', interrupteur_coupe: 'Interrupteur coupé : aucun envoi', echec: 'Échec de mise en file' };
 
 export function OngletRappelsEntretien() {
   const [lu, setLu] = useState<ApercuRappels | null>(null);
@@ -93,7 +93,7 @@ export function OngletRappelsEntretien() {
 }
 
 /** L'interrupteur avec sa confirmation (rappels aux locataires, alertes au service gestion) ; `prefixe` : les repères `data-<prefixe>-…`. */
-function BasculeConfirmee({ prefixe, titre, etat, disponible, envoi, confirmer, defaut, onDemande, onAnnuler, onValider, texteConfirmer, motActiver }: {
+export function BasculeConfirmee({ prefixe, titre, etat, disponible, envoi, confirmer, defaut, onDemande, onAnnuler, onValider, texteConfirmer, motActiver }: {
   prefixe: string; titre: string; etat: { actif: boolean; poseLe: string | null; posePar: string | null }; disponible: boolean; envoi: boolean;
   confirmer: boolean | null; defaut: string; onDemande: (v: boolean) => void; onAnnuler: () => void; onValider: (v: boolean) => void;
   texteConfirmer: (v: boolean) => string; motActiver: string }) {

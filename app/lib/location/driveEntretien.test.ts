@@ -114,7 +114,7 @@ describe('🔴🔴 le dossier de l’année : créé UNE seule fois, sous l’en
   });
   it('le dépôt ne part qu’après les deux garde-fous ; rien n’est supprimé, déplacé ni renommé ; la recette reste interceptée (le fetch du verrou)', () => {
     const src = readFileSync('app/lib/location/driveEntretienRepo.ts', 'utf8');
-    const i = src.indexOf('const refus = await refusDepotEntretien(d.driveId, deps)');
+    const i = src.indexOf('const refus = await refusDepotEntretien(o.driveId, deps)'); // 🔴 (21h28) la brique commune `deposerCopieDansDossier`
     expect(i).toBeGreaterThan(0);
     expect(src.indexOf('await deposerPieces(depsReellesDepot()', i)).toBeGreaterThan(i);
     expect(src).not.toMatch(/method: 'DELETE'|trashed: true|removeParents|addParents|name: .*renomm/i);

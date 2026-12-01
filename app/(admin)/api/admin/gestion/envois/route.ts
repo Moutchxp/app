@@ -39,6 +39,8 @@ import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '.
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
 import { marqueEntretien, MODELES_VERS_PROPRIETAIRES, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
+import { marqueSuivi, refusModeleSuivi } from '../../../../../lib/suivis/modelesSuivis';
+import { categorieDuSuiviPourMarque, noterMailSuivi } from '../../../../../lib/suivis/suiviAnnuelRepo';
 import { categorieDuBien, reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
 import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
 
@@ -253,7 +255,28 @@ export async function POST(request: Request): Promise<Response> {
   // 🔴🔴 Arno (01/12/2026, 11h34) — un mail parti de la boîte annexe d'une ligne du suivi des ENTRETIENS : exactement la règle du 20 % — UN MAIL PAR LOCATAIRE
   // (adresses des locataires en place relues en base), le seul bien de la ligne pour cible (ni interne, ni hors gestion), « ce mail + futurs échanges » (les
   // réponses en héritent à la relève), le lien envoi ↔ ligne (528) ; rien n'est écrit ni envoyé en cas de refus.
-  const entretien = marqueEntretien(corps.entretien);
+  // 🔴🔴 Arno (01/12/2026, 21h28) — un mail parti de la boîte annexe d'une ligne d'un SUIVI ANNUEL (assurance locataire, PNO, taxe foncière) : la règle des
+  // Entretiens — UN destinataire (relu en base), le bien de la ligne pour seule cible, « Toute la conversation », le modèle revérifié sur la catégorie DU
+  // MOMENT, le lien envoi ↔ ligne (537) ; rien n'est écrit ni envoyé en cas de refus.
+  const suiviAnnuel = marqueSuivi(corps.entretien);
+  if (suiviAnnuel !== null) {
+    const dest = suiviAnnuel.proprietaireId !== undefined ? { sorte: 'proprietaire' as const, id: suiviAnnuel.proprietaireId } : { sorte: 'locataire' as const, id: suiviAnnuel.locataireId! };
+    const motifS = await refusMailEntretien(suiviAnnuel.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: dest.sorte === 'proprietaire' });
+    if (motifS !== null) return Response.json({ erreur: motifS, code: 'invalide' }, { status: 422 });
+    const categorie = await categorieDuSuiviPourMarque(suiviAnnuel.suivi, suiviAnnuel.lotId, suiviAnnuel.locataireId ?? null);
+    if (categorie === null) return Response.json({ erreur: 'Cette ligne n’est plus suivie : le mail n’est pas envoyé ; votre brouillon est conservé.', code: 'invalide' }, { status: 422 });
+    const horsS = refusModeleSuivi(suiviAnnuel.suivi, suiviAnnuel.modele, categorie);
+    if (horsS !== null) return Response.json({ erreur: horsS, code: 'invalide' }, { status: 422 });
+    const bienS = await cibleDuBien(suiviAnnuel.lotId);
+    if (bienS === null) return Response.json({ erreur: 'Bien introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
+    demande.cibles = ciblesDemandees([bienS]);
+    demande.interne = false;
+    demande.horsGestion = false;
+    demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };
+    await noterMailSuivi({ suivi: suiviAnnuel.suivi, lotId: suiviAnnuel.lotId, locataireId: suiviAnnuel.locataireId ?? null, proprietaireId: suiviAnnuel.proprietaireId ?? null,
+      cleIdempotence: demande.cleIdempotence, modele: suiviAnnuel.modele });
+  }
+  const entretien = suiviAnnuel !== null ? null : marqueEntretien(corps.entretien);
   if (entretien !== null) {
     // 🔴 (Arno, 01/12/2026, 16h20) le destinataire de la ligne : un locataire en place, ou le propriétaire d'un bien VACANT (un mail = un destinataire)
     const dest = entretien.proprietaireId !== undefined ? { sorte: 'proprietaire' as const, id: entretien.proprietaireId } : { sorte: 'locataire' as const, id: entretien.locataireId! };

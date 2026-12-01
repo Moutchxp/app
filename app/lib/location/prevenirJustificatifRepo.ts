@@ -69,7 +69,9 @@ export type JustificatifAJoindre = { pieceId: number; nom: string; typeMime: str
 
 /** Les mails, APRÈS l'enregistrement réussi : un par adresse cochée. Ne lève pas (un échec est compté et dit). */
 export async function envoyerPrevenir(lotId: number, ligne: { locataireId: number } | { proprietaireId: number }, p: DemandePrevenir,
-  justificatif: JustificatifAJoindre | null, auteur: Auteur, d: Omit<DepsRappels, 'maintenant'> & { brouillon?: (b: { a: string[]; objet: string; corps: string; corpsHtml: string | null }) => Promise<number> } = {}): Promise<{ envoyes: number; echecs: number }> {
+  justificatif: JustificatifAJoindre | null, auteur: Auteur, d: Omit<DepsRappels, 'maintenant'> & { brouillon?: (b: { a: string[]; objet: string; corps: string; corpsHtml: string | null }) => Promise<number>;
+    /** 🔴 (21h28, le moteur commun des suivis) le lien envoi ↔ ligne du module et le préfixe de la clé d'envoi ; absents : ceux des Entretiens */
+    noter?: (o: { lotId: number; locataireId?: number; proprietaireId?: number; cleIdempotence: string }) => Promise<unknown>; prefixe?: string } = {}): Promise<{ envoyes: number; echecs: number }> {
   const envois = [
     ...(p.locataire?.adresses ?? []).map((a) => ({ a, objet: p.locataire!.objet, texte: p.locataire!.texte, joindre: false, sorte: 'locataire' })),
     ...(p.proprietaire?.adresses ?? []).map((a) => ({ a, objet: p.proprietaire!.objet, texte: p.proprietaire!.texte, joindre: p.proprietaire!.joindre && justificatif !== null, sorte: 'proprietaire' })),
@@ -96,8 +98,8 @@ export async function envoyerPrevenir(lotId: number, ligne: { locataireId: numbe
         await query(`INSERT INTO gestion_brouillon_piece (brouillon_id, nom_fichier, type_mime, taille_octets, ${'pieceId' in justificatif ? 'piece_id' : 'cle_stockage'})
           VALUES ($1, $2, $3, $4, $5)`, [brouillonId, justificatif.nom, justificatif.typeMime, Math.max(0, justificatif.taille), 'pieceId' in justificatif ? justificatif.pieceId : justificatif.cleStockage]);
       }
-      const cle = `entretien-justificatif:${lotId}:${e.sorte}:${randomUUID()}`;
-      await noterMailEntretien({ lotId, ...ligne, cleIdempotence: cle, modele: null });
+      const cle = `${d.prefixe ?? 'entretien'}-justificatif:${lotId}:${e.sorte}:${randomUUID()}`;
+      if (d.noter !== undefined) await d.noter({ lotId, ...ligne, cleIdempotence: cle }); else await noterMailEntretien({ lotId, ...ligne, cleIdempotence: cle, modele: null });
       await enFile({ cleIdempotence: cle, brouillonId, filId: null, repondAMessageId: null, voie: 'nouveau', a: [e.a], cc: [], cci: [],
         objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, cibles: [bien], interne: false, horsGestion: false, rattachement: { ...RATTACHEMENT_BOITE_ANNEXE } as never },
         { id: auteur.id, libelle: auteur.libelle });

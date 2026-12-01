@@ -29,6 +29,8 @@ export interface DepsMinuterie {
   rappelsEntretien?: () => Promise<{ etat: string; envoyes?: number; ignores?: number; echecs?: number; auraientPu?: number }>;
   /** 🔴 Arno (01/12/2026, 14h07) — l'alerte interne « entretien dépassé » au service gestion (tous les 15 jours ; interrupteur désactivé par défaut) ; absente : la vraie. */
   alertesEntretien?: () => Promise<{ etat: string; envoyes?: number; echecs?: number; auraientPu?: number }>;
+  /** 🔴 Arno (01/12/2026, 21h28) — les passes des suivis annuels (rappel J-15, alertes internes, date à renseigner ; interrupteurs désactivés par défaut) ; absentes : les vraies. */
+  suivisAnnuels?: () => Promise<Record<string, unknown>>;
 }
 
 /** Lance la minuterie (idempotent). Rend `true` si elle vient d'être lancée. */
@@ -44,6 +46,7 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
   const rappelsEntretien: () => Promise<RappelsVus> = d.rappelsEntretien ?? (async () => (await import('./rappelEntretienRepo')).passeRappelsEntretien() as Promise<RappelsVus>);
   type AlertesVues = { etat: string; envoyes?: number; echecs?: number; auraientPu?: number };
   const alertesEntretien: () => Promise<AlertesVues> = d.alertesEntretien ?? (async () => (await import('./alerteEntretienRepo')).passeAlertesEntretien() as Promise<AlertesVues>);
+  const suivisAnnuels = d.suivisAnnuels ?? (async () => (await import('../suivis/passagesSuivisRepo')).passesDesSuivisAnnuels());
   let enCours = false;
   const tour = (): void => {
     if (enCours) return;
@@ -78,6 +81,16 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
         else if (r?.etat === 'interrupteur_coupe') journal(`[entretiens] alertes au service gestion désactivées : aucune alerte (${r.auraientPu ?? 0} seraient parties)`);
       })
       .catch((e: unknown) => journal(`[entretiens] alertes impossibles : ${(e as Error)?.message ?? 'erreur'}`))
+      // 🔴 Arno (01/12/2026, 21h28) — puis les suivis annuels (assurance locataire, PNO, taxe foncière) : un passage par jour ouvré, entre 9 h et 11 h
+      .then(() => suivisAnnuels())
+      .then((r) => {
+        for (const [suivi, x] of Object.entries(r ?? {})) {
+          for (const [envoi, y] of Object.entries(x as Record<string, { etat?: string; envoyes?: number; echecs?: number }>)) {
+            if (y?.etat === 'passe' && ((y.envoyes ?? 0) > 0 || (y.echecs ?? 0) > 0)) journal(`[${suivi}] ${envoi} : ${y.envoyes ?? 0} mail(s) mis en file, ${y.echecs ?? 0} échec(s)`);
+          }
+        }
+      })
+      .catch((e: unknown) => journal(`[suivis annuels] passes impossibles : ${(e as Error)?.message ?? 'erreur'}`))
       .finally(() => { enCours = false; });
   };
   (d.differer ?? setTimeout)(tour, PREMIERE_PASSE_MS).unref?.();

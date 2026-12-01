@@ -63,3 +63,23 @@ describe('🔴🔴 les Entretiens rebranchés sur le moteur : STRICTEMENT identi
     expect(lire('app/lib/suivis/moteurSuivi.ts')).not.toMatch(/from ['"](pg|node:crypto)/);
   });
 });
+
+describe('🔴🔴 (Arno, 21h48, OPTION 2) l’échéance d’un suivi annuel', () => {
+  it('sans justificatif : la prochaine occurrence à venir (aujourd’hui compris) — jamais « Dépassé » au départ', async () => {
+    const { echeanceSuiviAnnuel, premiereOccurrenceAPartirDe } = await import('./moteurSuivi');
+    expect(echeanceSuiviAnnuel({ reference: '2019-03-15', periodiciteMois: 12, derniereCouverte: null, aujourdhui: J })).toEqual({ dateAnniversaire: '2027-03-15', issueDUneRealisation: false });
+    expect(echeanceSuiviAnnuel({ reference: '2024-12-01', periodiciteMois: 12, derniereCouverte: null, aujourdhui: J }).dateAnniversaire).toBe('2026-12-01');
+    expect(echeanceSuiviAnnuel({ reference: '2024-12-10', periodiciteMois: 12, derniereCouverte: null, aujourdhui: J }).dateAnniversaire).toBe('2026-12-10');
+    expect(echeanceSuiviAnnuel({ reference: '2027-02-01', periodiciteMois: 12, derniereCouverte: null, aujourdhui: J }).dateAnniversaire).toBe('2027-02-01'); // entrée future
+    expect(premiereOccurrenceAPartirDe('2020-01-31', 1, '2026-02-15')).toBe('2026-02-28');
+    expect(echeanceSuiviAnnuel({ reference: null, periodiciteMois: 12, derniereCouverte: null, aujourdhui: J })).toEqual({ dateAnniversaire: null, issueDUneRealisation: false });
+  });
+  it('avec un justificatif : l’occurrence suivante (« À jour » ensuite) ; restée sans nouveau justificatif, elle finit « Dépassé »', async () => {
+    const { echeanceSuiviAnnuel } = await import('./moteurSuivi');
+    const e = echeanceSuiviAnnuel({ reference: '2019-03-15', periodiciteMois: 12, derniereCouverte: '2026-03-15', aujourdhui: J });
+    expect(e).toEqual({ dateAnniversaire: '2027-03-15', issueDUneRealisation: true });
+    expect(statutEcheanceSuivi(e, J, 15)).toBe('a_jour');
+    const vieux = echeanceSuiviAnnuel({ reference: '2019-03-15', periodiciteMois: 12, derniereCouverte: '2025-03-15', aujourdhui: J });
+    expect([vieux.dateAnniversaire, statutEcheanceSuivi(vieux, J, 15)]).toEqual(['2026-03-15', 'depasse']);
+  });
+});

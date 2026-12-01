@@ -233,9 +233,11 @@ async function relancesDesLignes(lignes: LigneEntretien[]): Promise<void> {
  * 🔴🔴 (lot E2) LA BOÎTE ANNEXE DE CHAQUE LIGNE, comme celle du 20 % : les mails partis d'elle, la conversation (fils, nombre de mails envoyés + reçus,
  * reçus non lus selon Gmail — Gmail muet : aucune enveloppe), les pièces jointes reçues. Une lecture en échec ne fait jamais tomber l'écran.
  */
-async function boiteDesLignes(lignes: LigneEntretien[], depsNonLus: Parameters<typeof nonLusDesMessages>[0] | null): Promise<void> {
+export type LireMailsDesLignes = (lots: readonly number[]) => Promise<Map<string, NonNullable<LigneEntretien['mails']>>>;
+/** 🔴 (21h28, le moteur commun des suivis) `lireMails` : la table de liens du module (absent : celle des Entretiens). */
+export async function boiteDesLignes(lignes: LigneEntretien[], depsNonLus: Parameters<typeof nonLusDesMessages>[0] | null, lireMails: LireMailsDesLignes = mailsEnvoyesDesLignes): Promise<void> {
   const avecNonLus = depsNonLus !== null;
-  const mails = await mailsEnvoyesDesLignes([...new Set(lignes.map((l) => l.lotId))]).catch(() => new Map<string, NonNullable<LigneEntretien['mails']>>());
+  const mails = await lireMails([...new Set(lignes.map((l) => l.lotId))]).catch(() => new Map<string, NonNullable<LigneEntretien['mails']>>());
   for (const l of lignes) { const m = mails.get(l.cle); if (m !== undefined && m.length > 0) l.mails = m; }
   const fils = [...new Set([...mails.values()].flat().map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
   if (fils.length === 0) return;
@@ -304,8 +306,8 @@ async function realisationsDesLots(lots: readonly number[]): Promise<Map<number,
  * nom, la date du mail, l'expéditeur. LECTURE SEULE.
  */
 export interface PieceDeConversation { pieceId: number; nom: string; typeMime: string | null; tailleOctets: number; disponible: boolean; recuLe: string | null; de: string; objet: string | null; messageId: number }
-export async function piecesDeLaConversation(lotId: number, cleLigne: string): Promise<PieceDeConversation[]> {
-  const fils = [...new Set(((await mailsEnvoyesDesLignes([lotId])).get(cleLigne) ?? []).map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
+export async function piecesDeLaConversation(lotId: number, cleLigne: string, lireMails: LireMailsDesLignes = mailsEnvoyesDesLignes): Promise<PieceDeConversation[]> {
+  const fils = [...new Set(((await lireMails([lotId])).get(cleLigne) ?? []).map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
   if (fils.length === 0) return [];
   const { rows } = await query<{ id: string; nom: string; type: string | null; taille: string | null; dispo: boolean; le: string | null; de: string; objet: string | null; msg: string }>(
     `SELECT p.id::text, coalesce(nullif(btrim(p.nom_fichier), ''), 'pièce ' || p.id) AS nom, p.type_mime AS type, p.taille_octets::text AS taille,

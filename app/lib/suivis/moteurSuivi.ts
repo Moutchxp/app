@@ -143,3 +143,29 @@ export function joursDesRangsSuivi(dateAnniversaire: string, jourCourant: string
   for (let i = 0; i < 400 && d <= jourCourant; i += 1) { out.push(d); d = jourOuvreAPartirDe(ajouterJours(d, cadenceJours)); }
   return out;
 }
+
+// ── L'ÉCHÉANCE D'UN SUIVI ANNUEL DE JUSTIFICATIF ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/** La première occurrence de la date de référence (référence + k × périodicité, k ≥ 0 ou négatif) qui tombe le `aPartirDe` ou après. PUR. */
+export function premiereOccurrenceAPartirDe(reference: string, periodiciteMois: number, aPartirDe: string): string {
+  const p = periodiciteMois > 0 ? periodiciteMois : 12;
+  const ecart = (Number(aPartirDe.slice(0, 4)) - Number(reference.slice(0, 4))) * 12 + (Number(aPartirDe.slice(5, 7)) - Number(reference.slice(5, 7)));
+  // toujours calculée depuis la référence (jamais d'une occurrence déjà rognée en fin de mois)
+  let k = Math.floor(ecart / p) - 1;
+  while (ajouterMois(reference, k * p) < aPartirDe) k += 1;
+  while (k > Math.floor(ecart / p) - 2 && ajouterMois(reference, (k - 1) * p) >= aPartirDe) k -= 1;
+  return ajouterMois(reference, k * p);
+}
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28 et 21h48 — OPTION 2) L'ÉCHÉANCE D'UNE LIGNE D'UN SUIVI ANNUEL : la date de référence (date d'entrée du locataire, date
+ * anniversaire de la PNO ou de la taxe foncière), sa périodicité, et la dernière échéance COUVERTE par un justificatif.
+ *   · aucun justificatif : la PROCHAINE occurrence à venir (aujourd'hui ou plus tard) — personne n'est en « Dépassé » au départ ;
+ *   · un justificatif : l'occurrence qui SUIT l'échéance couverte (elle peut être passée : la ligne passe alors en « Dépassé ») ; `issue` (« À jour »).
+ * Sans date de référence : `null` (« Date à renseigner »). PUR.
+ */
+export function echeanceSuiviAnnuel(o: { reference: string | null; periodiciteMois: number; derniereCouverte: string | null; aujourdhui: string }):
+  { dateAnniversaire: string | null; issueDUneRealisation: boolean } {
+  if (o.reference === null) return { dateAnniversaire: null, issueDUneRealisation: false };
+  if (o.derniereCouverte === null) return { dateAnniversaire: premiereOccurrenceAPartirDe(o.reference, o.periodiciteMois, o.aujourdhui), issueDUneRealisation: false };
+  return { dateAnniversaire: premiereOccurrenceAPartirDe(o.reference, o.periodiciteMois, ajouterJours(o.derniereCouverte, 1)), issueDUneRealisation: true };
+}

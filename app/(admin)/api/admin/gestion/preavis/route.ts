@@ -7,6 +7,7 @@ import { avecReponsesRdv, versionRdv } from '../../../../../lib/location/reponse
 import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../../lib/location/minutesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
 import { infosADemanderDeLaSortie, lireSuiviVingtPourcent } from '../../../../../lib/location/vingtPourcentRepo';
+import { lectureSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
 import { lireSuiviEntretiens, piecesDeLaConversation, piecesProposeesFacture, pastilleEntretiens } from '../../../../../lib/location/suiviEntretienRepo';
 import { passeAlerteVingt } from '../../../../../lib/location/alerteVingtRepo';
 
@@ -43,6 +44,8 @@ export async function GET(request: Request): Promise<Response> {
     if (p.get('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens », lus côté Gestion (LECTURE SEULE ; les écritures passent par la Location)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens » : le même calcul serveur que la Location
+    // 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels de justificatif : la porte commune des deux routes (LECTURE SEULE côté Gestion)
+    { const sa = await lectureSuiviAnnuel((k) => p.get(k), depsNonLusCibles); if (sa !== undefined) return Response.json({ etat: 'ok', data: sa.data }, { headers: ENTETES }); }
     if (p.get('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
     if (p.get('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens({ depsNonLus: depsNonLusCibles() }) }, { headers: ENTETES });
     // 🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : les pièces de TOUTE la conversation de la ligne (?piecesConversation=<bien>&ligne=<clé>)

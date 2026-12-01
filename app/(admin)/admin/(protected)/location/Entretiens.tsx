@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
 import { AUCUN_PROPRIETAIRE_EN_FICHE, lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
@@ -11,6 +11,23 @@ import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien'
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
 import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
+import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiereOccurrenceAPartirDe, statutEcheanceSuivi } from '../../../../lib/suivis/moteurSuivi';
+import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28) LE SUIVI QUE L'ÉCRAN MONTRE (le moteur commun) : posé par `EcranEntretiens`, lu par la ligne, la saisie de date,
+ * « Justificatif reçu » et « Noter un appel ». Absent : les Entretiens. Les règles ci-dessous appellent le moteur avec les réglages du suivi — pour les
+ * Entretiens, exactement les fonctions d'avant (mêmes résultats).
+ */
+const SuiviCtx = createContext<ConfigSuivi>(CONFIG_ENTRETIENS);
+const statutDe = (cfg: ConfigSuivi, e: Parameters<typeof statutEcheance>[0], j: string): StatutEcheance => statutEcheanceSuivi(e, j, cfg.regles.joursAlerte);
+const categorieDe = (cfg: ConfigSuivi, l: Pick<LigneEntretien, 'echeances'>, j: string): StatutEcheance => categorieDesEcheances(l.echeances, j, cfg.regles.joursAlerte);
+const libelleDe = (cfg: ConfigSuivi, e: { sorte: string; nom: string | null }): string => cfg.libelleEcheance(e);
+const suiviAnnuel = (cfg: ConfigSuivi): CleSuiviAnnuel | null => (cfg.cle === 'entretiens' ? null : cfg.cle);
+/** Le libellé d'un modèle, quelle que soit la bibliothèque du suivi. */
+const libelleModeleDe = (cfg: ConfigSuivi, m: string | null): string => (suiviAnnuel(cfg) === null ? libelleModeleEntretien(m) : libelleModeleSuivi(suiviAnnuel(cfg)!, m));
+/** Le corps d'une écriture : le geste et le suivi. */
+const corpsDe = (cfg: ConfigSuivi, x: Record<string, unknown>): string => JSON.stringify({ ...x, ...cfg.corpsEcriture });
 export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -160,12 +177,12 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
   const ouvrirDrive = async (l: LigneEntretien, entretienId: number): Promise<void> => {
     const onglet = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
     try {
-      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-        body: JSON.stringify({ action: 'dossier-drive', lotId: l.lotId, locataireId: l.locataire.locataireId, entretienId }) });
+      const r = await fetch(config.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: corpsDe(config, { action: 'dossier-drive', lotId: l.lotId, locataireId: l.locataire.locataireId, entretienId }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; data?: { lien: string; chemin: string; crees: string[] } };
       if (d.etat === 'ok' && d.data) {
         if (onglet !== null) onglet.location.href = d.data.lien;
-        setMessage(`Drive du bail — ${d.data.chemin}${d.data.crees.length > 0 ? ` (créé : ${d.data.crees.join(', ')})` : ''}`);
+        setMessage(`${config.cle === 'entretiens' || config.destinataire === 'locataire' ? 'Drive du bail' : 'Drive du bien'} — ${d.data.chemin}${d.data.crees.length > 0 ? ` (créé : ${d.data.crees.join(', ')})` : ''}`);
         return;
       }
       onglet?.close();
@@ -174,7 +191,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
   };
   const ouvrirDriveLigne = (l: LigneEntretien): void => {
     // 🔴 (16h20) un bien vacant n'a pas de bail en cours : le dossier de l'entretien est celui du bail (il s'ouvrira avec le prochain locataire)
-    if (l.pour === 'proprietaire') { setMessage('Bien vacant : le dossier Drive de l’entretien est celui du bail ; il sera disponible avec le prochain locataire.'); return; }
+    if (l.pour === 'proprietaire' && config.destinataire === 'locataire') { setMessage(config.textes.driveVacant); return; }
     if (l.echeances.length === 1) void ouvrirDrive(l, l.echeances[0].entretienId); else setChoixDrive(l);
   };
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
@@ -249,7 +266,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
           setLu({ etat: 'ok', data: d.data });
           // la ligne visée par « Envoyer un mail » : sa catégorie s'ouvre
           const vise = mailInitial === null ? undefined : d.data.lignes.find((x) => x.cle === mailInitial);
-          if (vise !== undefined) { const k = categorieLigne(vise, d.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
+          if (vise !== undefined) { const k = categorieDe(config, vise, d.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
         }
         else setLu({ etat: 'erreur', message: statut === 403 ? 'Accès refusé.' : d.message ?? 'Lecture impossible.' });
       })
@@ -274,7 +291,8 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
     const n = new Set(s); if (o) n.add(k); else n.delete(k); return n;
   }) });
   return (
-    <div className="loc-page vgp ent" data-ecran-entretiens>
+    <SuiviCtx.Provider value={config}>
+    <div className="loc-page vgp ent" data-ecran-entretiens data-ecran-suivi={config.cle}>
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS}</style>
       {retour}
       <header className="svv-page-head">
@@ -286,8 +304,10 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
         : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : (() => {
           const d = lu.data;
           if (!d.disponible) return <p className="loc-alerte loc-alerte--orange" role="status">Mise à jour de la base à appliquer (migration 379) : le suivi des entretiens se remplira dès qu’elle le sera.</p>;
-          const vues = filtrerEntretiens(d.lignes, recherche);
-          const cl = classerEntretiens(vues, d.aujourdhui);
+          const vues = config.cle === 'entretiens' ? filtrerEntretiens(d.lignes, recherche)
+            : filtrerLignesSuivi(d.lignes, recherche, (l) => [l.logement ?? '', l.locataire.nom, ...l.colocataires, String(l.lotCle ?? '')].join(' '));
+          const cl = config.cle === 'entretiens' ? classerEntretiens(vues, d.aujourdhui)
+            : classerLignesSuivi(vues, (l) => categorieDe(config, l, d.aujourdhui), (l) => `${l.echeances[0]?.dateAnniversaire ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`);
           return <>
             {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
@@ -317,15 +337,15 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
             })}
           </>;
         })()}
-      {dateEnregistree !== null && <FenetreCarte titre="Date enregistrée" onFermer={() => setDateEnregistree(null)} texte={`${MESSAGE_DATE_ENREGISTREE}.`}
+      {dateEnregistree !== null && <FenetreCarte titre="Date enregistrée" onFermer={() => setDateEnregistree(null)} texte={`${config.saisieDate === 'entree' ? 'Date d’entrée enregistrée dans l’occupation et le bail' : MESSAGE_DATE_ENREGISTREE}.`}
         contenu={<dl className="ent-saisie-dl" data-ent-date-enregistree>
-          <div><dt>Entretien</dt><dd>{dateEnregistree.entretien}</dd></div>
+          <div><dt>{config.textes.intituleEcheance}</dt><dd>{dateEnregistree.entretien}</dd></div>
           <div><dt>Date retenue pour le rappel</dt><dd>{dateFr(dateEnregistree.date)}</dd></div>
           <div><dt>Catégorie</dt><dd>{config.titresCategories[dateEnregistree.categorie]}</dd></div></dl>}
         boutons={[{ mot: 'Fermer', principal: true, onClic: () => setDateEnregistree(null) }]} />}
-      {choixDrive !== null && <FenetreCarte titre="Drive — quel entretien ?" onFermer={() => setChoixDrive(null)}
-        texte="Le dossier de l’entretien dans le Drive du bail, année en cours :"
-        boutons={[...choixDrive.echeances.map((e) => ({ mot: libelleEntretien(e), onClic: () => { const l = choixDrive; setChoixDrive(null); void ouvrirDrive(l, e.entretienId); } })),
+      {choixDrive !== null && <FenetreCarte titre={config.textes.driveChoixTitre} onFermer={() => setChoixDrive(null)}
+        texte={config.textes.driveChoixTexte}
+        boutons={[...choixDrive.echeances.map((e) => ({ mot: libelleDe(config, e), onClic: () => { const l = choixDrive; setChoixDrive(null); void ouvrirDrive(l, e.entretienId); } })),
           { mot: 'Annuler', onClic: () => setChoixDrive(null) }]} />}
       {appel !== null && lu.etat === 'ok' && <FenetreNoterAppel l={appel} aujourdhui={lu.data.aujourdhui} onFermer={(fait, resultat, interlocuteur) => {
         const l = appel; setAppel(null);
@@ -334,20 +354,22 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
         // « Injoignable » : rien n'est proposé ; sans droit d'écrire (Gestion sans envoi) : rien non plus
         // 🔴 (19h48) la proposition SUIT l'interlocuteur : au propriétaire d'un bien loué, la version « recherche d'information »
         const auProprio = interlocuteur?.sorte === 'proprietaire' ? interlocuteur : null;
-        const modele = resultat === undefined ? null : modeleSuiteAppel(resultat, auProprio !== null ? 'proprietaire' : (l.pour ?? 'locataire'), auProprio !== null);
+        const modele = resultat === undefined ? null : suiviAnnuel(config) !== null ? modeleSuiteAppelSuivi(suiviAnnuel(config)!, resultat) as CleModeleEntretien | null
+          : modeleSuiteAppel(resultat, auProprio !== null ? 'proprietaire' : (l.pour ?? 'locataire'), auProprio !== null);
         if (modele !== null && mail !== null) setProposition({ l, modele, ...(auProprio !== null ? { proprietaire: { id: auProprio.id, nom: auProprio.nom } } : {}) });
       }} />}
       {proposition !== null && <FenetreCarte titre={proposition.proprietaire !== undefined || proposition.l.pour === 'proprietaire' ? 'Écrire au propriétaire ?' : 'Écrire au locataire ?'} onFermer={() => setProposition(null)}
-        texte={`L’appel est enregistré. Ouvrir le mail « ${libelleModeleEntretien(proposition.modele)} », prérempli pour ${proposition.proprietaire?.nom ?? proposition.l.locataire.nom} ? Rien ne part sans « Envoyer ».`}
+        texte={`L’appel est enregistré. Ouvrir le mail « ${libelleModeleDe(config, proposition.modele)} », prérempli pour ${proposition.proprietaire?.nom ?? proposition.l.locataire.nom} ? Rien ne part sans « Envoyer ».`}
         boutons={[{ mot: 'Plus tard', onClic: () => setProposition(null) }, { mot: 'Ouvrir le mail', principal: true, onClic: () => {
           const { l, modele, proprietaire } = proposition; setProposition(null);
-          if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null)); return; } // la Location n'écrit pas : la Gestion, module ouvert
-          if (lu.etat === 'ok') { const k = categorieLigne(l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
+          if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null, config.ecranGestion)); return; } // la Location n'écrit pas : la Gestion, module ouvert
+          if (lu.etat === 'ok') { const k = categorieDe(config, l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
           setDemandeMail((d) => ({ cle: l.cle, modele, n: (d?.n ?? 0) + 1, ...(proprietaire !== undefined ? { proprietaireId: proprietaire.id } : {}) }));
         } }]} />}
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
     </div>
+    </SuiviCtx.Provider>
   );
 }
 
@@ -361,8 +383,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
+  const cfg = useContext(SuiviCtx);
   const setOuvert = (o: boolean | ((x: boolean) => boolean)): void => onOuvert(typeof o === 'function' ? o(ouvert) : o);
-  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial, proprietaireInitial);
+  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial, proprietaireInitial, cfg);
   // 🔴 (Arno, 01/12/2026, 15h54) « Ouvrir le mail » après « Noter un appel » : la ligne se déplie, la fenêtre s'ouvre sur le modèle (rien ne part sans « Envoyer »)
   useEffect(() => {
     if (demandeMail === null) return;
@@ -377,7 +400,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 🔴 (point 9) une réponse du locataire avec une pièce jointe : « Pièce jointe reçue — justificatif ? » (14h59), accès direct à « Justificatif reçu » qui la propose
-  const pj = repereFactureRecue(l, aujourdhui) ? l.piecesRecues![0] : null;
+  const pj = (l.piecesRecues ?? []).length > 0 && l.echeances.some((e) => statutDe(cfg, e, aujourdhui) !== 'a_jour') ? l.piecesRecues![0] : null;
   const detailId = useId();
   const adresse = l.logement ?? `Bien ${l.lotId}`;
   return (
@@ -392,10 +415,10 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           : <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>}{l.locataire.nom}
           {l.colocataires.length > 0 && <span className="loc-muet"> · {l.pour === 'proprietaire' ? 'indivision avec' : 'colocation avec'} {l.colocataires.join(', ')}</span>}</p>}
         <p className="vgp-ligne-limite ent-echeances" data-ent-echeances>
-          {l.echeances.length === 0 ? <span className="vgp-rebours ent-rebours--orange">aucun entretien coché sur la fiche du bien</span>
-            : l.echeances.map((e, i) => { const s = statutEcheance(e, aujourdhui); return (
+          {l.echeances.length === 0 ? <span className="vgp-rebours ent-rebours--orange">{cfg.textes.aucuneEcheance}</span>
+            : l.echeances.map((e, i) => { const s = statutDe(cfg, e, aujourdhui); return (
               <span key={e.entretienId} className="ent-echeance" data-ent-echeance={e.entretienId} data-ent-statut={s}>{i > 0 && ' · '}
-                <strong>{libelleEntretien(e)}</strong> <span className={CLASSE_REBOURS[s]}>{mentionEcheance(e, aujourdhui)}</span></span>); })}
+                <strong>{libelleDe(cfg, e)}</strong> <span className={CLASSE_REBOURS[s]}>{mentionEcheance(e, aujourdhui)}</span></span>); })}
         </p>
         {l.locataire.emails.length === 0 && l.sansDestinataire !== true && <p className="ent-sans-email" data-ent-sans-email>adresse e-mail manquante</p>}
         {(l.echanges != null || pj !== null) && <p className="ent-ligne-mails">
@@ -415,17 +438,18 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {onAppel !== undefined && l.sansDestinataire !== true && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onAppel(l)} data-ent-noter-appel={l.cle}>Noter un appel</button>}
         {/* 🔴 (Arno, 01/12/2026, option 1) « Drive » : le dossier « 6 Entretien › {entretien} › {année en cours} » du bail du locataire */}
         {onDrive !== undefined && l.echeances.length > 0 && l.sansDestinataire !== true && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onDrive(l)} data-ent-drive={l.cle}
-          title="Ouvre le dossier de l’entretien dans le Drive du bail (6 Locataires › Bail › 6 Entretien › … › année en cours)">Drive</button>}
+          title={cfg.textes.driveInfobulle}>Drive</button>}
       </span>}
       detail={<>
         {/* le bloc gris du 20 % : les entretiens du bien, leur date anniversaire et leur périodicité */}
         <dl className="vgp-dl-sortie" data-ent-detail>
           {l.echeances.map((e) => (
-            <div key={e.entretienId} className={e.dateAnniversaire === null ? 'ent-sans-date' : undefined}><dt><Tiret />{libelleEntretien(e)}</dt>
-              <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
+            <div key={e.entretienId} className={e.dateAnniversaire === null ? 'ent-sans-date' : undefined}><dt><Tiret />{libelleDe(cfg, e)}</dt>
+              <dd>{e.dateAnniversaire === null ? (cfg.saisieDate === 'entree' ? 'date d’entrée à renseigner' : 'date anniversaire à renseigner') : `${cfg.cle === 'entretiens' ? 'date anniversaire' : 'prochaine échéance'} le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
                 {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd>
               {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
-              {e.dateAnniversaire === null && <SaisieDateManquante l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />}</div>
+              {e.dateAnniversaire === null && (cfg.saisieDate === 'entree' ? <SaisieDateEntree l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
+                : <SaisieDateManquante l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />)}</div>
           ))}
           {/* 🔴🔴 (Arno, 01/12/2026, 16h59) « toutes les informations contenues dans cette ligne d'information sont en doublon, il ne faut garder que la date
               d'entrée dans les lieux » : le nom, l'e-mail et le téléphone sont dans la colonne LOCATAIRE dessous (l'absence d'e-mail : en rouge, en tête de ligne) */}
@@ -455,13 +479,13 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
               {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
           </ul>)}
             </> },
-          { cle: 'realises', titre: 'Entretiens réalisés', compteur: l.realisations.length + (l.declarations ?? []).length, resume: resumeRealises(l),
+          { cle: 'realises', titre: cfg.textes.blocRealises, compteur: l.realisations.length + (l.declarations ?? []).length, resume: resumeRealises(l, cfg),
             contenu: <>
-        {l.realisations.length === 0 && (l.declarations ?? []).length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucun justificatif reçu pour ce bien.</p> : l.realisations.length === 0 ? null : (
+        {l.realisations.length === 0 && (l.declarations ?? []).length === 0 ? <p className="loc-muet" data-ent-realisations-vide>{cfg.textes.aucunJustificatif}.</p> : l.realisations.length === 0 ? null : (
           <ul className="ent-historique" data-ent-realisations>
             {l.realisations.map((r) => (
-              <li key={r.id} data-ent-realisation={r.id}><strong>{libelleEntretien(r)}</strong> réalisé le {dateFr(r.dateRealisation)}{r.dateAnniversaire !== null ? ` (échéance du ${dateFr(r.dateAnniversaire)})` : ''}
-                {' '}→ prochaine date anniversaire le {dateFr(r.nouvelleDate)} · justificatif « {r.factureNom} » <span className="loc-muet">— saisi le {r.saisiLe} par {r.saisiPar}</span></li>
+              <li key={r.id} data-ent-realisation={r.id}><strong>{libelleDe(cfg, r)}</strong> {cfg.textes.realiseLe} {dateFr(r.dateRealisation)}{r.dateAnniversaire !== null ? ` (échéance du ${dateFr(r.dateAnniversaire)})` : ''}
+                {' '}→ prochaine {cfg.cle === 'entretiens' ? 'date anniversaire' : 'échéance'} le {r.nouvelleDate !== '' ? dateFr(r.nouvelleDate) : '—'} · justificatif « {r.factureNom} » <span className="loc-muet">— saisi le {r.saisiLe} par {r.saisiPar}</span></li>
             ))}
           </ul>
         )}
@@ -469,7 +493,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {(l.declarations ?? []).length > 0 && (
           <ul className="ent-historique" data-ent-declarations>
             {(l.declarations ?? []).map((d, i) => (
-              <li key={i} data-ent-declaration={i}><strong>{libelleEntretien(d)}</strong> déclaré le {dateFr(d.dateDernierEntretien)} <span className="loc-muet">(sans justificatif)</span></li>
+              <li key={i} data-ent-declaration={i}><strong>{libelleDe(cfg, d)}</strong> déclaré le {dateFr(d.dateDernierEntretien)} <span className="loc-muet">(sans justificatif)</span></li>
             ))}
           </ul>
         )}
@@ -497,13 +521,13 @@ export function resumeRelances(l: Pick<LigneEntretien, 'alertes' | 'appels'>): s
   return tout.sort((a, b) => b.k.localeCompare(a.k))[0].t;
 }
 /** Le résumé de « Entretiens réalisés » : le dernier avec sa date ; sinon « Aucun justificatif reçu ». PUR. */
-export function resumeRealises(l: Pick<LigneEntretien, 'realisations' | 'declarations'>): string {
+export function resumeRealises(l: Pick<LigneEntretien, 'realisations' | 'declarations'>, cfg: ConfigSuivi = CONFIG_ENTRETIENS): string {
   if (l.realisations.length === 0) {
     const d = (l.declarations ?? [])[0];
-    return d === undefined ? 'Aucun justificatif reçu pour ce bien' : `${libelleEntretien(d)} déclaré le ${dateFr(d.dateDernierEntretien)} (sans justificatif)`;
+    return d === undefined ? cfg.textes.aucunJustificatif : `${libelleDe(cfg, d)} déclaré le ${dateFr(d.dateDernierEntretien)} (sans justificatif)`;
   }
   const r = [...l.realisations].sort((a, b) => b.dateRealisation.localeCompare(a.dateRealisation))[0];
-  return `${libelleEntretien(r)} réalisé le ${dateFr(r.dateRealisation)}`;
+  return `${libelleDe(cfg, r)} ${cfg.textes.realiseLe} ${dateFr(r.dateRealisation)}`;
 }
 export interface BlocLigne { cle: 'echanges' | 'relances' | 'realises'; titre: string; compteur: number; resume: string; contenu: ReactNode; ouvertParDefaut?: boolean; enveloppe?: number }
 /**
@@ -613,6 +637,60 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
   );
 }
 
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28 et 21h48 — VALIDÉ) ASSURANCE LOCATAIRE, « DATE À RENSEIGNER » : la date d'entrée du locataire, saisie sur la ligne, écrite dans
+ * l'occupation et le bail SEULEMENT s'ils sont vides (le serveur ne remplace jamais une date existante) et notée au journal. La même double validation que la
+ * date anniversaire des Entretiens : la fenêtre récapitule (locataire, date d'entrée, prochaine échéance, catégorie d'arrivée) ; « Confirmer » reste inactif
+ * tant que la case n'est pas cochée ; « Annuler » ferme sans rien écrire. Aucun mail.
+ */
+function SaisieDateEntree({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: (d: DateEnregistree) => void }) {
+  const cfg = useContext(SuiviCtx);
+  const [date, setDate] = useState('');
+  const [fenetre, setFenetre] = useState(false);
+  const [coche, setCoche] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
+  const repere = `${l.cle}-${e.entretienId}`;
+  const futur = date !== '' && date > aujourdhui;
+  const echeance = date === '' || futur ? '' : premiereOccurrenceAPartirDe(date, e.periodiciteMois, aujourdhui);
+  const apres = categorieDe(cfg, { echeances: [{ ...e, dateAnniversaire: echeance === '' ? null : echeance }] }, aujourdhui);
+  const fermer = (): void => { setFenetre(false); setCoche(false); setMotif(null); };
+  const confirmer = async (): Promise<void> => {
+    if (envoi || !coche) return;
+    setEnvoi(true); setMotif(null);
+    try {
+      const r = await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: corpsDe(cfg, { action: 'date-entree', lotId: l.lotId, entretienId: e.entretienId, dateEntree: date }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { dateAnniversaire: string } };
+      if (r.ok && d.etat === 'ok') { fermer(); onEnregistre({ entretien: libelleDe(cfg, e), date: d.data?.dateAnniversaire ?? echeance, categorie: apres }); return; }
+      setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
+    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
+  };
+  return (
+    <div className="ent-saisie-date" data-ent-saisie-date={repere} data-ent-saisie-entree>
+      <label className="loc-champ"><span>Date d’entrée dans le logement</span>
+        <input type="date" value={date} max={aujourdhui} onChange={(x) => setDate(x.target.value)} data-ent-saisie-champ="entree" /></label>
+      {futur && <p className="cp-refus" role="alert" data-ent-saisie-futur>La date d’entrée ne peut pas être dans le futur.</p>}
+      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={date === '' || futur} onClick={() => setFenetre(true)} data-ent-saisie-date-valider>Valider</button>
+      {fenetre && <FenetreCarte titre="Enregistrer la date d’entrée ?" onFermer={fermer}
+        contenu={<div className="ent-saisie-recap" data-ent-saisie-question>
+          <dl className="ent-saisie-dl">
+            <div><dt>Bien</dt><dd>{l.logement ?? `Bien ${l.lotId}`}</dd></div>
+            <div><dt>Locataire</dt><dd>{l.locataire.nom}</dd></div>
+            <div><dt>Date d’entrée</dt><dd data-ent-saisie-entree-date>{dateFr(date)}</dd></div>
+            <div><dt>Prochaine échéance</dt><dd data-ent-saisie-rappel>{echeance !== '' ? `avant le ${dateFr(echeance)}` : '—'}</dd></div>
+            <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{cfg.titresCategories[apres]}</dd></div>
+          </dl>
+          <p>La date d’entrée est enregistrée dans l’occupation et dans le bail, seulement s’ils sont vides : une date existante n’est jamais remplacée.</p>
+          <label className="ent-saisie-coche"><input type="checkbox" checked={coche} onChange={(x) => setCoche(x.target.checked)} data-ent-saisie-coche={repere} />
+            Je confirme l’enregistrement de cette date d’entrée dans l’occupation et le bail</label>
+          {motif !== null && <p className="cp-refus" role="alert" data-ent-saisie-refus>{motif}</p>}
+        </div>}
+        boutons={[{ mot: 'Annuler', onClic: fermer }, { mot: envoi ? 'Enregistrement…' : 'Confirmer', principal: true, inactif: !coche || envoi, onClic: () => { void confirmer(); } }]} />}
+    </div>
+  );
+}
+
 type PieceDeConversationVue = { pieceId: number; nom: string; typeMime: string | null; recuLe: string | null; de: string; objet: string | null };
 /** 🔴 (20h23) l'aperçu MODIFIABLE d'un mail à prévenir (objet et texte ; la signature s'ajoute à l'envoi). */
 function ApercuTexte({ titre, valeur, onChange, repere }: { titre: string; valeur: { objet: string; texte: string }; onChange: (v: { objet: string; texte: string }) => void; repere: string }) {
@@ -666,13 +744,16 @@ function BlocsDeLaLigne({ l, blocs, initiaux, onChange }: { l: LigneEntretien; b
 function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = null }: { api: string; l: LigneEntretien; aujourdhui: string; onFermer: (fait: string | null) => void;
   /** 🔴 (point 9) la pièce reçue dans la conversation de la ligne : proposée et choisie d'office */
   pieceInitiale?: { pieceId: number; nom: string; recuLe: string | null } | null }) {
-  const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutEcheance(e, aujourdhui))).map((e) => e.entretienId);
+  const cfg = useContext(SuiviCtx);
+  const sa = suiviAnnuel(cfg);
+  const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutDe(cfg, e, aujourdhui))).map((e) => e.entretienId);
   const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set(urgents.length > 0 ? urgents : l.echeances.map((e) => e.entretienId)));
   const [date, setDate] = useState('');
   const [pieces, setPieces] = useState<{ id: number; nom: string; recuLe: string | null; objet: string | null }[] | null>(null);
   const [pieceId, setPieceId] = useState<number | null>(pieceInitiale?.pieceId ?? null);
   // un bien vacant n'a pas de dossier de bail : pas de dépôt proposé
-  const [drive, setDrive] = useState(l.pour !== 'proprietaire');
+  const sansBail = l.pour === 'proprietaire' && cfg.destinataire === 'locataire';
+  const [drive, setDrive] = useState(!sansBail);
   const [fichier, setFichier] = useState<File | null>(null);
   const [motif, setMotif] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -685,7 +766,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [apercu, setApercu] = useState<PieceDeConversationVue | null>(null);
   useEffect(() => {
     let vivant = true;
-    fetch(`${api}?piecesConversation=${l.lotId}&ligne=${encodeURIComponent(l.cle)}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: PieceDeConversationVue[] }>)
+    fetch(`${api}?piecesConversation=${l.lotId}&ligne=${encodeURIComponent(l.cle)}${cfg.requetePieces}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: PieceDeConversationVue[] }>)
       .then((d) => { if (vivant) setConversation(d.etat === 'ok' && Array.isArray(d.data) ? d.data : []); }).catch(() => { if (vivant) setConversation([]); });
     return () => { vivant = false; };
   }, [api, l.lotId, l.cle]);
@@ -700,10 +781,14 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [texteLoc, setTexteLoc] = useState<{ objet: string; texte: string } | null>(null);
   const [textePro, setTextePro] = useState<{ objet: string; texte: string } | null>(null);
   const realises = /^\d{4}-\d{2}-\d{2}$/.test(date) ? l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => ({ sorte: e.sorte, nom: e.nom, dateRealisation: date })) : [];
-  const prochaine = realises.length === 0 ? '' : l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => nouvelleDateAnniversaire(date, e.periodiciteMois)).sort()[0];
-  const proposeLoc = (): { objet: string; texte: string } => { const t = texteRemerciementLocataire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine });
+  const prochaine = realises.length === 0 ? '' : l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cfg.prochaineEcheance(e, date)).sort()[0];
+  // 🔴 (21h28) un suivi annuel : ses textes « Remerciement » et « Information » (l'échéance couverte, la prochaine)
+  const echeanceCouverte = l.echeances.find((e) => choisis.has(e.entretienId))?.dateAnniversaire ?? null;
+  const proposeLoc = (): { objet: string; texte: string } => { const t = sa !== null ? texteRemerciementSuivi(sa, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: echeanceCouverte, prochaine })
+    : texteRemerciementLocataire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine });
     return { objet: t.objet, texte: `${formulePour([...remercier], {})}\n\n${t.texte}` }; };
-  const proposePro = (): { objet: string; texte: string } => { const t = texteInformationProprietaire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine, vacant });
+  const proposePro = (): { objet: string; texte: string } => { const t = (sa !== null ? texteInformationSuivi(sa, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: echeanceCouverte, prochaine }) : null)
+    ?? texteInformationProprietaire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine, vacant });
     return { objet: t.objet, texte: `${formulePour([...informer], {})}\n\n${t.texte}` }; };
   const basculer = (setX: (f: (s: ReadonlySet<string>) => ReadonlySet<string>) => void, a: string, o: boolean): void =>
     setX((s) => { const n = new Set(s); if (o) n.add(a); else n.delete(a); return n; });
@@ -730,10 +815,11 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         ...(informer.size > 0 ? { proprietaire: { adresses: [...informer], ...(textePro ?? proposePro()), joindre } } : {}),
       };
       const r = fichier !== null
-        ? await fetch(API_ENTRETIENS, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
+        ? await fetch(cfg.apiEcriture, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
+          for (const [k, v] of Object.entries(cfg.corpsEcriture)) f.set(k, v);
           f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); return f; })() })
-        : await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-          body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir }) });
+        : await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+          body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] };
         drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null; mails?: { envoyes: number; echecs: number } };
       if (d.etat === 'ok' && d.data) {
@@ -742,7 +828,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           : ` · Drive : ${d.drive.map((x) => (x.etat === 'echec' ? `non déposé${x.chemin ? ` (${x.chemin})` : ''} — ${x.motif ?? ''}` : `${x.etat === 'deja' ? 'déjà là' : 'déposé'} dans ${x.chemin}`)).join(' ; ')}`;
         const motMails = d.mails === undefined || d.mails.envoyes + d.mails.echecs === 0 ? ''
           : ` · ${d.mails.envoyes} mail${d.mails.envoyes > 1 ? 's' : ''} mis en file${d.mails.echecs > 0 ? `, ${d.mails.echecs} en échec` : ''}`;
-        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}${motDrive}${motMails}`); return;
+        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine ${cfg.cle === 'entretiens' ? 'date anniversaire' : 'échéance'} le ${x.date !== '' ? dateFr(x.date) : '—'}`).join(' · ')}${motDrive}${motMails}`); return;
       }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
@@ -753,18 +839,18 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
       boutons={[{ mot: 'Annuler', onClic: () => onFermer(null) }, { mot: envoi ? 'Enregistrement…' : 'Enregistrer', principal: true, onClic: () => { if (valide) void enregistrer(); else setMotif(manque()); } }]}
       contenu={<div className="ent-facture" data-ent-fenetre-facture>
         <p className="loc-muet">{l.logement ?? `Bien ${l.lotId}`} · {l.locataire.nom}</p>
-        <fieldset className="ent-facture-groupe"><legend>Entretiens réalisés *</legend>
+        <fieldset className="ent-facture-groupe"><legend>{cfg.textes.legendeEcheances}</legend>
           {l.echeances.map((e) => (
             <label key={e.entretienId} className="loc-coche"><input type="checkbox" checked={choisis.has(e.entretienId)} data-ent-choix={e.entretienId}
               onChange={(ev) => setChoisis((s) => { const n = new Set(s); if (ev.target.checked) n.add(e.entretienId); else n.delete(e.entretienId); return n; })} />
-              {libelleEntretien(e)} <span className="loc-muet">({mentionEcheance(e, aujourdhui)} · {libellePeriodicite(e.periodiciteMois)})</span></label>
+              {libelleDe(cfg, e)} <span className="loc-muet">({mentionEcheance(e, aujourdhui)} · {libellePeriodicite(e.periodiciteMois)})</span></label>
           ))}
         </fieldset>
-        <label className="loc-champ">Date de réalisation *
+        <label className="loc-champ">{cfg.textes.dateJustificatif}
           <input type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} data-ent-date-realisation /></label>
         {/^\d{4}-\d{2}-\d{2}$/.test(date) && choisis.size > 0 && <p className="ent-nouvelle-date" data-ent-nouvelle-date>
-          Nouvelle date anniversaire : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => `${libelleEntretien(e)} le ${dateFr(nouvelleDateAnniversaire(date, e.periodiciteMois))}`).join(' · ')}</p>}
-        <fieldset className="ent-facture-groupe"><legend>Justificatif (facture ou attestation) *</legend>
+          {cfg.textes.nouvelleDate} : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => { const n = cfg.prochaineEcheance(e, date); return `${libelleDe(cfg, e)} le ${n !== '' ? dateFr(n) : '—'}`; }).join(' · ')}</p>}
+        <fieldset className="ent-facture-groupe"><legend>{cfg.textes.legendeJustificatif}</legend>
           {conversation === null ? <p className="loc-muet">Lecture des pièces de la conversation…</p> : conversation.length === 0
             ? <p className="loc-muet" data-ent-conversation-vide>Aucune pièce jointe dans la conversation de cette ligne.</p> : (
             <div className="ent-miniatures" data-ent-miniatures>{conversation.map((p) => (
@@ -788,9 +874,9 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           {fichier !== null && <p data-ent-fichier-choisi>Fichier choisi : {fichier.name}</p>}
         </fieldset>
         {/* 🔴 (Arno, 01/12/2026, option 1) « Justificatif reçu propose d'y déposer le document » : le dossier de l'entretien dans le Drive du bail */}
-        <label className="loc-coche" data-ent-depot-drive><input type="checkbox" checked={drive} disabled={l.pour === 'proprietaire'} onChange={(e) => setDrive(e.target.checked)} data-ent-drive-coche />
-          {l.pour === 'proprietaire' ? 'Bien vacant : pas de dossier de bail dans le Drive — le justificatif reste rattaché au bien.'
-            : <>Déposer aussi le justificatif dans le Drive du bail : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cheminDossierEntretien(e, anneeCourante())).join(' · ') || '—'}</>}</label>
+        <label className="loc-coche" data-ent-depot-drive><input type="checkbox" checked={drive} disabled={sansBail} onChange={(e) => setDrive(e.target.checked)} data-ent-drive-coche />
+          {sansBail ? 'Bien vacant : pas de dossier de bail dans le Drive — le justificatif reste rattaché au bien.'
+            : <>{cfg.textes.driveDepot} : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cfg.cheminDrive(e, anneeCourante())).join(' · ') || '—'}</>}</label>
         <fieldset className="ent-facture-groupe" data-ent-prevenir><legend>Prévenir (facultatif)</legend>
           {!vacant && l.locataire.emails.length > 0 && <div className="ent-prevenir-bloc" data-ent-prevenir-locataire>
             <p className="ent-prevenir-titre">Remercier le locataire</p>
@@ -817,9 +903,9 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   );
 
   function manque(): string {
-    if (choisis.size === 0) return 'Choisissez le ou les entretiens réalisés.';
-    if (date === '') return 'La date de réalisation est obligatoire.';
-    if (date > aujourdhui) return 'La date de réalisation ne peut pas être dans le futur.';
+    if (choisis.size === 0) return cfg.textes.choisirEcheance;
+    if (date === '') return cfg.textes.dateObligatoire;
+    if (date > aujourdhui) return cfg.textes.dateFuture;
     return 'Le justificatif est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.';
   }
 }
@@ -844,8 +930,13 @@ function FenetreNoterAppel({ l, aujourdhui, onFermer }: { l: LigneEntretien; auj
    * 🔴🔴 (Arno, 01/12/2026, 19h48) « Noter un appel » en « Date à renseigner », sur la ligne d'un locataire : le choix de l'interlocuteur, « Locataire » ou
    * « Propriétaire » ; par défaut le propriétaire s'il y en a un en fiche. Ailleurs, l'interlocuteur reste celui de la ligne.
    */
-  const proprios = l.pour !== 'proprietaire' && categorieLigne(l, aujourdhui) === 'date_a_renseigner' ? (l.proprietaires ?? []) : [];
+  const cfg = useContext(SuiviCtx);
+  // 🔴 (21h28) un suivi au propriétaire (PNO, taxe foncière) : l'interlocuteur est l'un des propriétaires du bien ; l'assurance locataire : le locataire
+  const proprios = cfg.cle === 'entretiens' ? (l.pour !== 'proprietaire' && categorieLigne(l, aujourdhui) === 'date_a_renseigner' ? (l.proprietaires ?? []) : [])
+    : cfg.destinataire === 'proprietaire' ? (l.proprietaires ?? []) : [];
+  const resultats = { ...LIBELLES_RESULTAT_APPEL, promet_facture: cfg.textes.promet };
   const [qui, setQui] = useState<string>(proprios.length > 0 ? `p${proprios[0].id}` : 'ligne');
+  const seulementProprios = cfg.cle !== 'entretiens' && cfg.destinataire === 'proprietaire';
   const choisi = qui === 'ligne' ? null : proprios.find((p) => `p${p.id}` === qui) ?? null;
   const [quand, setQuand] = useState(maintenantParis);
   const [resultat, setResultat] = useState('');
@@ -858,12 +949,12 @@ function FenetreNoterAppel({ l, aujourdhui, onFermer }: { l: LigneEntretien; auj
     if (resultat === '') { setMotif('Choisissez le résultat de l’appel.'); return; }
     setEnvoi(true); setMotif(null);
     try {
-      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-        body: JSON.stringify({ action: 'appel', lotId: l.lotId,
+      const r = await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: corpsDe(cfg, { action: 'appel', lotId: l.lotId,
           ...(choisi !== null ? { proprietaireId: choisi.id } : l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId }), appeleLe: quand, resultat, commentaire }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
       if (d.etat === 'ok') {
-        onFermer(`✓ Appel noté — ${choisi !== null ? `${choisi.nom} (propriétaire)` : l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`, resultat,
+        onFermer(`✓ Appel noté — ${choisi !== null ? `${choisi.nom} (propriétaire)` : l.locataire.nom} : ${resultats[resultat as keyof typeof resultats]}`, resultat,
           choisi !== null ? { sorte: 'proprietaire', id: choisi.id, nom: choisi.nom } : { sorte: 'ligne' });
         return;
       }
@@ -877,13 +968,13 @@ function FenetreNoterAppel({ l, aujourdhui, onFermer }: { l: LigneEntretien; auj
         <p className="loc-muet">{l.logement ?? `Bien ${l.lotId}`}</p>
         {proprios.length > 0
           ? <div className="loc-champ"><span>Interlocuteur *</span>
-            <ListeChoix options={[{ id: 'ligne', libelle: `Locataire — ${l.locataire.nom}` }, ...proprios.map((p) => ({ id: `p${p.id}`, libelle: `Propriétaire — ${p.nom}` }))]} valeur={qui} vide={null}
+            <ListeChoix options={[...(seulementProprios ? [] : [{ id: 'ligne', libelle: `Locataire — ${l.locataire.nom}` }]), ...proprios.map((p) => ({ id: `p${p.id}`, libelle: `Propriétaire — ${p.nom}` }))]} valeur={qui} vide={null}
               libelle="Interlocuteur" onChange={(id) => setQui(id)} donnees={{ 'data-ent-appel-qui': '' }} /></div>
           : <p data-ent-appel-interlocuteur><strong>Interlocuteur :</strong> {l.locataire.nom}{(l.locataire.telephones ?? []).length > 0 ? ` · ${(l.locataire.telephones ?? []).join(', ')}` : ' · aucun téléphone renseigné'}</p>}
         <label className="loc-champ">Date et heure de l’appel *
           <input type="datetime-local" value={quand} onChange={(e) => setQuand(e.target.value)} data-ent-appel-quand /></label>
         <div className="loc-champ"><span>Résultat *</span>
-          <ListeChoix options={Object.entries(LIBELLES_RESULTAT_APPEL).map(([id, libelle]) => ({ id, libelle }))} valeur={resultat} vide="— choisir —" libelle="Résultat de l’appel"
+          <ListeChoix options={Object.entries(resultats).map(([id, libelle]) => ({ id, libelle }))} valeur={resultat} vide="— choisir —" libelle="Résultat de l’appel"
             onChange={(id) => setResultat(id)} donnees={{ 'data-ent-appel-resultat': '' }} /></div>
         <label className="loc-champ">Commentaire
           <textarea value={commentaire} maxLength={2000} rows={3} onChange={(e) => setCommentaire(e.target.value)} data-ent-appel-commentaire /></label>

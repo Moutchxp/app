@@ -475,6 +475,16 @@ export async function deposerFactureEntretien(
   return deposerSousPrefixe(contenu, typeMime, `location/entretiens/${opts.lotId}`, opts.tailleMaxOctets);
 }
 
+/**
+ * 🔴🔴 Arno (01/12/2026, 21h28) — DÉPOSE le justificatif d'un suivi annuel (assurance locataire, assurance PNO, taxe foncière) téléversé dans « Justificatif
+ * reçu » : `location/suivis/<suivi>/<bien>/<uuid>.<ext>` — la même écriture que la facture d'un entretien.
+ */
+export async function deposerJustificatifSuivi(
+  contenu: Buffer | Uint8Array, typeMime: string, opts: { suivi: 'assurance_locataire' | 'assurance_pno' | 'taxe_fonciere'; lotId: number; tailleMaxOctets: number },
+): Promise<ResultatDepotEntrant> {
+  return deposerSousPrefixe(contenu, typeMime, `location/suivis/${opts.suivi}/${opts.lotId}`, opts.tailleMaxOctets);
+}
+
 /** Le dépôt d'une pièce de la Location sous un préfixe : contrôle de taille, type normalisé, clé `<préfixe>/<uuid>.<ext>` (le nom d'origine reste en base). */
 async function deposerSousPrefixe(contenu: Buffer | Uint8Array, typeMime: string, prefixe: string, tailleMaxOctets: number): Promise<ResultatDepotEntrant> {
   const opts = { tailleMaxOctets };

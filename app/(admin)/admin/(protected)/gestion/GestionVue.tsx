@@ -39,6 +39,7 @@ import { mailVingtDuContexte } from '../location/MailVingtPourcent';
 import { API_PREAVIS_GESTION, usePreavisEnAlerte } from '../location/preavisSynchro';
 import { usePastillesVingt } from '../location/BoutonVingtPourcent';
 import { EcranEntretiens, useBoutonEntretiens } from '../location/Entretiens';
+import { configDuSuivi } from '../../../../lib/suivis/configSuivis';
 /* 🔴 LOT GESTION-TACHES-PAGE — la pastille du raccourci « Tâches » : les tâches d'aujourd'hui, ni faites ni annulées. */
 import { ecouterTaches, lireTaches } from './tachesClient';
 import { compterTachesDuJour, type Tache } from '../../../../lib/gestion/taches';
@@ -1523,6 +1524,14 @@ export function GestionVue({ intro, location = false }: {
            pleine page de la Location (une seule route, lecture avec le droit Gestion). */
         <div className="pe pe-entretiens" data-ecran-gestion-entretiens>
           <EcranEntretiens api={API_PREAVIS_GESTION}
+            mail={mailVingtDuContexte(redaction, (m, o) => { surGeste(m, o); if (o?.rechargerTout) void charger(); })}
+            retour={<p style={{ margin: '0 0 8px' }}><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={retourEcranOuDefaut} data-retour-gestion>← Retour à la Gestion</button></p>} />
+        </div>
+      ) : ecran === 'assurance_locataire' || ecran === 'assurance_pno' || ecran === 'taxe_fonciere' ? (
+        /* 🔴🔴 Arno (01/12/2026, 21h28) — les suivis annuels de justificatif, ouverts par leurs entrées de la colonne de gauche (sous « Entretiens ») : le MÊME
+           écran que les Entretiens (le moteur commun), avec la configuration du suivi ; un suivi pas encore branché n'ouvre rien. */
+        configDuSuivi(ecran) === null ? null : <div className="pe pe-entretiens" data-ecran-gestion-suivi={ecran}>
+          <EcranEntretiens api={API_PREAVIS_GESTION} config={configDuSuivi(ecran)!}
             mail={mailVingtDuContexte(redaction, (m, o) => { surGeste(m, o); if (o?.rechargerTout) void charger(); })}
             retour={<p style={{ margin: '0 0 8px' }}><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={retourEcranOuDefaut} data-retour-gestion>← Retour à la Gestion</button></p>} />
         </div>

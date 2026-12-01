@@ -67,7 +67,12 @@ describe('🔴🔴 toute la conversation dans la boîte annexe, d’où que l’
 
 describe('🔴🔴 le verrou : un seul mécanisme, pour l’historique du bien aussi', () => {
   it('le registre : 20 % et Entretiens ; les deux lectures passent par le mécanisme commun (plus de copie)', () => {
-    expect(Object.keys(BOITES_ANNEXES)).toEqual(['vingt_pourcent', 'entretiens']);
+    // 🔴 (21h28) + les trois suivis annuels de justificatif (537), branchés par le registre seul — la règle « Comment brancher un nouveau module »
+    expect(Object.keys(BOITES_ANNEXES)).toEqual(['vingt_pourcent', 'entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere']);
+    for (const m of ['assurance_locataire', 'assurance_pno', 'taxe_fonciere'] as const) {
+      expect(BOITES_ANNEXES[m].table).toBe('gestion_suivi_mail');
+      expect(BOITES_ANNEXES[m].filtre).toContain(`l.suivi = '${m}'`);
+    }
     expect(readFileSync('app/lib/location/mailVingtPourcentRepo.ts', 'utf8')).toContain("const parCle = await mailsDeLaBoite('vingt_pourcent', sortieIds);");
     expect(readFileSync('app/lib/location/mailEntretienRepo.ts', 'utf8')).toContain("return mailsDeLaBoite('entretiens', lots);");
     for (const f of ['app/lib/location/mailVingtPourcentRepo.ts', 'app/lib/location/mailEntretienRepo.ts'])
@@ -76,7 +81,7 @@ describe('🔴🔴 le verrou : un seul mécanisme, pour l’historique du bien a
   it('l’historique du bien : un mail parti d’une boîte annexe rattache « Toute la conversation » (anciens mails compris) — les deux boîtes', () => {
     expect(RATTACHEMENT_BOITE_ANNEXE).toEqual({ position: 'conversation', retires: [] });
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
-    expect(r.match(/demande\.rattachement = \{ \.\.\.RATTACHEMENT_BOITE_ANNEXE \};/g)).toHaveLength(2);
+    expect(r.match(/demande\.rattachement = \{ \.\.\.RATTACHEMENT_BOITE_ANNEXE \};/g)).toHaveLength(3); // 🔴 (21h28) + les suivis annuels
     expect(r).not.toContain("demande.rattachement = { position: 'suite', retires: [] };");
   });
   it('les transferts d’un fil ouvert depuis une boîte annexe héritent du bien ; ailleurs, la décision réservée du 30/11 ne change pas', async () => {

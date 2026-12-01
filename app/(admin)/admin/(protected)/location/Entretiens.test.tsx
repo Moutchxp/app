@@ -306,7 +306,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 14h59, points 6 et 7) la ligne dépliée :
     const e = readFileSync('app/(admin)/admin/(protected)/location/EchangesVingt.tsx', 'utf8');
     expect(e).toContain('{miniaturesRepliees && !deplies.has(m.messageId) && (m.pieces ?? []).length > 0 && (() => {');
     expect(e).toContain('<PiecesJointes messageId={m.messageId} filId={filId} vraies={vraies} signatures={signatures} onVisualiser={(id) => setPieceVue(id)} />');
-    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain('libelleModele={libelleModeleEntretien} sansTitre miniaturesRepliees');
+    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain('libelleModele={sa !== null ? (m: string | null) => libelleModeleSuivi(sa, m) : libelleModeleEntretien} sansTitre miniaturesRepliees');
     // le 20 % ne change pas : les deux options sont éteintes par défaut
     expect(e).toContain("sansTitre = false, miniaturesRepliees = false");
   });
@@ -337,7 +337,7 @@ describe('🔴🔴 (Arno, 01/12/2026, option 1) le Drive du bail : « Drive » s
     const c = document.querySelector('[data-ent-drive-coche]') as HTMLInputElement;
     expect(c.checked).toBe(true);
     expect(document.querySelector('[data-ent-depot-drive]')?.textContent).toMatch(/Déposer aussi le justificatif dans le Drive du bail : 6 Entretien › Chaudière › \d{4}/);
-    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir })");
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir })");
   });
 });
 

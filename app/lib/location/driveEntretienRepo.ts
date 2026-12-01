@@ -39,9 +39,7 @@ export async function dossierEntretien(o: { lotId: number; locataireId: number; 
   if (bailId === null) return { ok: false, motif: 'Le bail de ce locataire n’est pas connu : son dossier Drive ne peut pas être trouvé.' };
   const n7 = await dossierDuBail(bailId);
   if (n7 === null) return { ok: false, motif: 'Le dossier Drive du bail n’existe pas encore : créez-le depuis la fiche du locataire (« Créer le dossier »). Rien n’est créé ici.' };
-  const { rows: n7r } = await query<{ cle: string; branche: string | null; proprietaire_id: string | null; lot_id: string | null; bail_entree: string | null; arbre: string }>(
-    `SELECT cle, branche, proprietaire_id::text, lot_id::text, bail_entree::text, arbre FROM gestion_drive_noeud WHERE drive_id = $1 ORDER BY id LIMIT 1`, [n7.driveId]);
-  const tete = n7r[0];
+  const tete = await teteDrive(n7.driveId);
   if (tete === undefined) return { ok: false, motif: 'Le dossier du bail n’est pas enregistré dans l’arborescence : rien n’est créé.' };
   const cles = clesDossierEntretien(tete.cle, ent, o.annee);
   const niveaux = [
@@ -49,15 +47,36 @@ export async function dossierEntretien(o: { lotId: number; locataireId: number; 
     { cle: cles.n9, sorte: 'sous_piece_bail', niveau: 9, nom: nomDossierEntretien(ent), annee: null as number | null },
     { cle: cles.n10, sorte: 'annee', niveau: 10, nom: String(o.annee), annee: o.annee as number | null },
   ];
+  return niveauxSousDossier({ departId: n7.driveId, tete, bailId, niveaux, chemin: cheminDossierEntretien(ent, o.annee), auteur: o.auteur, creer: o.creer }, deps);
+}
+
+/** Un niveau à retrouver (par sa CLÉ) ou à créer sous le précédent. */
+export interface NiveauDrive { cle: string; sorte: string; niveau: number; nom: string; annee: number | null }
+/** Le nœud de départ, tel qu'enregistré dans l'arborescence (`gestion_drive_noeud`) : ses attributs sont repris par les niveaux créés. */
+export interface TeteDrive { cle: string; branche: string | null; proprietaire_id: string | null; lot_id: string | null; bail_entree: string | null; arbre: string }
+/** Le nœud enregistré d'un dossier Drive connu (le N7 d'un bail, le N5 d'un bien), ou `undefined`. LECTURE SEULE. */
+export async function teteDrive(driveId: string): Promise<TeteDrive | undefined> {
+  const { rows } = await query<TeteDrive>(`SELECT cle, branche, proprietaire_id::text, lot_id::text, bail_entree::text, arbre FROM gestion_drive_noeud WHERE drive_id = $1 ORDER BY id LIMIT 1`, [driveId]);
+  return rows[0];
+}
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28 — le moteur commun des suivis) LES NIVEAUX SOUS UN DOSSIER CONNU : chacun retrouvé par sa CLÉ (jamais par son nom), sinon
+ * créé UNE fois sous le précédent, avec les deux garde-fous avant chaque création, puis enregistré (`ON CONFLICT DO NOTHING`). Les Entretiens (sous le bail)
+ * et les suivis annuels (sous le bail, sous le bien) passent tous par ici.
+ */
+export async function niveauxSousDossier(o: { departId: string; tete: TeteDrive; bailId: number | null; niveaux: readonly NiveauDrive[]; chemin: string; auteur: string; creer?: boolean },
+  deps: DepsBrancheBail = DEPS_PAR_DEFAUT): Promise<IssueDossier> {
+  const { tete, niveaux, chemin } = o;
+  const derniere = niveaux[niveaux.length - 1].cle;
   const { rows: ex } = await query<{ cle: string; drive_id: string }>('SELECT cle, drive_id FROM gestion_drive_noeud WHERE cle = ANY($1::text[])', [niveaux.map((n) => n.cle)]);
   const idDe = new Map(ex.map((x) => [x.cle, x.drive_id]));
-  const chemin = cheminDossierEntretien(ent, o.annee);
-  if (idDe.has(cles.n10)) return { ok: true, driveId: idDe.get(cles.n10)!, lien: lienDossierDrive(idDe.get(cles.n10)!), chemin, crees: [] };
+  if (idDe.has(derniere)) return { ok: true, driveId: idDe.get(derniere)!, lien: lienDossierDrive(idDe.get(derniere)!), chemin, crees: [] };
   if (o.creer === false) return { ok: false, motif: `Le dossier « ${chemin} » n’existe pas encore.` };
   const jeton = await jetonOk(deps);
   if (typeof jeton !== 'string') return { ok: false, motif: jeton.motif };
   const crees: string[] = [];
-  let parentId = n7.driveId;
+  let parentId = o.departId;
   for (const n of niveaux) {
     const connu = idDe.get(n.cle);
     if (connu !== undefined) { parentId = connu; continue; }
@@ -76,7 +95,7 @@ export async function dossierEntretien(o: { lotId: number; locataireId: number; 
     await query(
       `INSERT INTO gestion_drive_noeud (cle, sorte, niveau, drive_id, parent_drive_id, branche, proprietaire_id, lot_id, nom_a_la_creation, annee, bail_entree, enregistre_par, bail_id, arbre)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13, $14) ON CONFLICT (cle) DO NOTHING`,
-      [n.cle, n.sorte, n.niveau, cree.id, parentId, tete.branche, tete.proprietaire_id, tete.lot_id, n.nom, n.annee, tete.bail_entree, o.auteur, bailId, tete.arbre]);
+      [n.cle, n.sorte, n.niveau, cree.id, parentId, tete.branche, tete.proprietaire_id, tete.lot_id, n.nom, n.annee, tete.bail_entree, o.auteur, o.bailId, tete.arbre]);
     if (trouve === undefined) crees.push(n.nom);
     idDe.set(n.cle, cree.id);
     parentId = cree.id;
@@ -105,27 +124,39 @@ export async function deposerJustificatifDrive(o: { lotId: number; locataireId: 
   auteur: { id: number | null; libelle: string }; pieceId?: number | null; fichier?: { nom: string; typeMime: string | null; octets: Buffer } | null },
 deps: DepsBrancheBail = DEPS_PAR_DEFAUT): Promise<IssueDepotEntretien[]> {
   const out: IssueDepotEntretien[] = [];
-  const { depsReellesDepot } = await import('../gestion/depotDriveReel');
-  const { deposerPieces } = await import('../gestion/depotDrive');
   for (const entretienId of o.entretienIds) {
     const d = await dossierEntretien({ lotId: o.lotId, locataireId: o.locataireId, entretienId, annee: o.annee, auteur: o.auteur.libelle }, deps)
       .catch((e: unknown) => ({ ok: false as const, motif: (e as Error)?.message ?? 'Drive indisponible.' }));
     if (!d.ok) { out.push({ entretienId, chemin: null, etat: 'echec', motif: d.motif }); continue; }
-    const refus = await refusDepotEntretien(d.driveId, deps).catch(() => 'Le Drive n’a pas répondu : par précaution, rien n’est déposé.');
-    if (refus !== null) { out.push({ entretienId, chemin: d.chemin, etat: 'echec', motif: refus }); continue; }
-    const jeton = await jetonOk(deps);
-    if (typeof jeton !== 'string') { out.push({ entretienId, chemin: d.chemin, etat: 'echec', motif: jeton.motif }); continue; }
-    try {
-      if (o.pieceId != null) {
-        const [i] = await deposerPieces(depsReellesDepot(), jeton, [o.pieceId], d.driveId, { id: o.auteur.id, libelle: o.auteur.libelle });
-        out.push(i.etat === 'echec' ? { entretienId, chemin: d.chemin, etat: 'echec', motif: i.motif } : { entretienId, chemin: d.chemin, etat: i.etat, lien: i.lien });
-      } else if (o.fichier != null) {
-        const r = await depsReellesDepot().deposer(jeton, { nom: o.fichier.nom, typeMime: o.fichier.typeMime, octets: new Uint8Array(o.fichier.octets), dossierId: d.driveId });
-        out.push(r.ok ? { entretienId, chemin: d.chemin, etat: 'depose', lien: r.valeur.webViewLink } : { entretienId, chemin: d.chemin, etat: 'echec', motif: r.motif });
-      }
-    } catch (e) {
-      out.push({ entretienId, chemin: d.chemin, etat: 'echec', motif: (e as Error)?.message ?? 'dépôt impossible' });
-    }
+    const i = await deposerCopieDansDossier({ ...d, pieceId: o.pieceId, fichier: o.fichier, auteur: o.auteur }, deps);
+    if (i !== null) out.push({ entretienId, ...i });
   }
   return out;
+}
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28 — le moteur commun des suivis) UNE COPIE DÉPOSÉE DANS UN DOSSIER TROUVÉ : le garde-fou supplémentaire sur la chaîne complète,
+ * la règle commune, puis la pièce d'un mail (porte de la boîte, doublon reconnu) ou le fichier téléversé. `null` : rien à déposer.
+ */
+export async function deposerCopieDansDossier(o: { driveId: string; chemin: string; pieceId?: number | null; fichier?: { nom: string; typeMime: string | null; octets: Buffer } | null;
+  auteur: { id: number | null; libelle: string } }, deps: DepsBrancheBail = DEPS_PAR_DEFAUT): Promise<Omit<IssueDepotEntretien, 'entretienId'> | null> {
+  const { depsReellesDepot } = await import('../gestion/depotDriveReel');
+  const { deposerPieces } = await import('../gestion/depotDrive');
+  const refus = await refusDepotEntretien(o.driveId, deps).catch(() => 'Le Drive n’a pas répondu : par précaution, rien n’est déposé.');
+  if (refus !== null) return { chemin: o.chemin, etat: 'echec', motif: refus };
+  const jeton = await jetonOk(deps);
+  if (typeof jeton !== 'string') return { chemin: o.chemin, etat: 'echec', motif: jeton.motif };
+  try {
+    if (o.pieceId != null) {
+      const [i] = await deposerPieces(depsReellesDepot(), jeton, [o.pieceId], o.driveId, { id: o.auteur.id, libelle: o.auteur.libelle });
+      return i.etat === 'echec' ? { chemin: o.chemin, etat: 'echec', motif: i.motif } : { chemin: o.chemin, etat: i.etat, lien: i.lien };
+    }
+    if (o.fichier != null) {
+      const r = await depsReellesDepot().deposer(jeton, { nom: o.fichier.nom, typeMime: o.fichier.typeMime, octets: new Uint8Array(o.fichier.octets), dossierId: o.driveId });
+      return r.ok ? { chemin: o.chemin, etat: 'depose', lien: r.valeur.webViewLink } : { chemin: o.chemin, etat: 'echec', motif: r.motif };
+    }
+    return null;
+  } catch (e) {
+    return { chemin: o.chemin, etat: 'echec', motif: (e as Error)?.message ?? 'dépôt impossible' };
+  }
 }

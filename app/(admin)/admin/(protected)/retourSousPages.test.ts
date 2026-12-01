@@ -37,6 +37,8 @@ const SOUS_PAGES: Record<string, { fichier: string; lien: string }[]> = {
   'location/vingt-pourcent': [{ fichier: `${L}/VingtPourcentPage.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
   // 🔴 (Arno, 01/12/2026, 11h34) « Entretiens », le même retour que « 20 % à restituer »
   'location/entretiens': [{ fichier: `${L}/EntretiensPage.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
+  // 🔴 (Arno, 01/12/2026, 21h28) les suivis annuels : la même page que les Entretiens (`PageSuivi`), le même « ← Location »
+  'location/assurance-locataire': [{ fichier: `${L}/EntretiensPage.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
   // 🔴 Arno (16/11/2026, fiche Copropriété, lot 4) — la liste « Copropriétés », ouverte depuis le groupe de la recherche.
   'location/coproprietes': [{ fichier: `${L}/coproprietes/page.tsx`, lien: '<LienRetour href="/admin/location" />' }],
   // 🔴 Arno (10/11/2026) — le module « Préavis » en pleine page.

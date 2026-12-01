@@ -88,7 +88,8 @@ describe('🔴🔴 l’aperçu et le journal', () => {
   it('les Paramètres Location : un onglet de plus, en dernier ; les autres inchangés', () => {
     const src = readFileSync('app/(admin)/admin/(protected)/location/ParametresLocation.tsx', 'utf8');
     expect(src).toContain("['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],");
-    expect(src).toContain("['entretiens', 'Rappels d’entretien']] as const");
+    expect(src).toContain("['entretiens', 'Rappels d’entretien'],"); // 🔴 (21h28) suivi de « Suivis annuels », en dernier
+    expect(src).toContain("['suivis', 'Suivis annuels']] as const");
     expect(src).toContain("onglet === 'entretiens' ? <OngletRappelsEntretien />");
   });
 });

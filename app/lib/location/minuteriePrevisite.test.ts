@@ -45,6 +45,8 @@ const montage = () => {
     rappelsEntretien: async () => ({ etat: 'hors_fenetre' }),
     // 🔴 (01/12/2026, 14h07, lot F1) l'alerte interne « entretien dépassé » : doublée (jamais la base sous les tests)
     alertesEntretien: async () => ({ etat: 'hors_fenetre' }),
+    // 🔴 (01/12/2026, 21h28) les passes des suivis annuels : doublées (jamais la base sous les tests)
+    suivisAnnuels: async () => ({}),
   };
 };
 
@@ -194,5 +196,19 @@ describe('🔴 (01/12/2026, 14h07, lot F1) l’alerte interne « entretien dépa
     alertesEntretien.mockRejectedValueOnce(new Error('base injoignable'));
     await tour();
     expect(journal).toHaveBeenLastCalledWith('[entretiens] alertes impossibles : base injoignable');
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels, portés par la même minuterie', () => {
+  it('appelées à chaque tour après les alertes des entretiens ; un envoi ou un échec est dit au journal ; une erreur ne remonte pas', async () => {
+    oublierMinuteriePrevisite();
+    const m = montage();
+    const journal = vi.fn();
+    demarrerMinuteriePrevisite({ env: {}, ...m, journal, passe: async () => null,
+      suivisAnnuels: async () => ({ assurance_locataire: { rappels: { etat: 'passe', envoyes: 2, echecs: 0 }, alertes: { etat: 'interrupteur_coupe' } } }) } as never);
+    m.appels.find((x) => x.sorte === 'premiere')!.f();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(journal).toHaveBeenCalledWith('[assurance_locataire] rappels : 2 mail(s) mis en file, 0 échec(s)');
+    oublierMinuteriePrevisite();
   });
 });

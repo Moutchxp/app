@@ -1,0 +1,401 @@
+import { query, withTransaction, type RequeteTx } from '../db/client';
+import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
+import { formaterTelephone } from '../gestion/telephoneAffichage';
+import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
+import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
+import { colonneExisteMemo } from '../location/sondeLocation';
+import { contactsDesGroupes } from '../location/contactsGroupesRepo';
+import { boiteDesLignes, piecesDeLaConversation, piecesProposeesFacture, sqlEnGestion, type LireMailsDesLignes, type PieceDeConversation } from '../location/suiviEntretienRepo';
+import { verifierFactureRecue, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from '../location/suiviEntretien';
+import { PIECE_MAX_OCTETS, refusPiece, typePiece } from '../location/validationSortie';
+import { RESULTATS_APPEL } from '../location/mailEntretienRepo';
+import { dossierDuBail, DEPS_PAR_DEFAUT, type DepsBrancheBail } from '../location/brancheBailDriveRepo';
+import { deposerCopieDansDossier, niveauxSousDossier, teteDrive, type IssueDossier } from '../location/driveEntretienRepo';
+import { deposerJustificatifSuivi } from '../stockage';
+import type { nonLusDesMessages } from '../gestion/lectureGmail';
+import type { Auteur } from '../gestion/gestes';
+import { categorieDesEcheances, compteursDesCategories, classerLignesSuivi, echeanceSuiviAnnuel, type StatutSuivi } from './moteurSuivi';
+import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
+import type { CleSuiviAnnuel } from './modelesSuivis';
+
+/**
+ * ══ 🔴🔴 LE MOTEUR COMMUN DES SUIVIS ANNUELS DE JUSTIFICATIF — LA BASE (Arno, 01/12/2026, 21h28). IMPUR (base, stockage, Drive). ═════════════════════════
+ * Les lignes ont la forme de celles des Entretiens (`LigneEntretien`) : l'écran, la boîte annexe, « Noter un appel », « Justificatif reçu » et les compteurs
+ * les lisent sans le savoir. Une échéance par ligne, de la sorte du suivi ; son identifiant : l'occupation (Assurance locataire) ou le bien (PNO, taxe
+ * foncière). La date de RÉFÉRENCE vient de la source du suivi (la date d'entrée du bail ; la date anniversaire du formulaire du bien) ; l'échéance est
+ * calculée par le moteur (`echeanceSuiviAnnuel` : sans justificatif, la prochaine occurrence à venir — 🔴 option 2 d'Arno, 21h48).
+ * Les tables : la 537 (une colonne `suivi`). Sans elle : « Mise à jour de la base à appliquer (migration 537) », et rien ne s'écrit.
+ */
+export const suivisAnnuelsDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_justificatif', 'echeance');
+const SANS_537 = 'Mise à jour de la base à appliquer (migration 537) : rien n’est enregistré.';
+const config = (c: CleSuiviAnnuel): ConfigSuivi => CONFIGS_SUIVIS[c]!;
+const aujourdhuiParis = async (): Promise<string> => (await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`)).rows[0].j;
+const fr = (d: string): string => d.split('-').reverse().join('/');
+
+/** Les mails de la boîte de chaque ligne du suivi, rangés sous la clé de la ligne. */
+export const lireMailsDuSuivi = (c: CleSuiviAnnuel): LireMailsDesLignes => async (lots) => {
+  if (!(await suivisAnnuelsDisponibles())) return new Map();
+  const m = await mailsDeLaBoite(c, lots);
+  if (c === 'assurance_locataire') return m;
+  // PNO, taxe foncière : la ligne = le bien (`<bien>-p<titulaire>`) ; la boîte les range sous le bien
+  return new Map([...m].map(([k, v]) => [k, v]));
+};
+
+// ── LA SOURCE DES LIGNES ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+interface LigneSource { lotId: number; lotCle: string | null; logement: string | null; personne: { sorte: 'locataire' | 'proprietaire'; id: number; occupationId: number; nom: string; entree: string | null };
+  echeanceId: number; reference: string | null; periodiciteMois: number; colocataires: string[]; bailId: number | null }
+
+const SQL_LOGEMENT = `nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '')`;
+
+/** Assurance locataire : une ligne par locataire en place d'un bien en gestion ; la référence = sa date d'entrée (12 mois). */
+async function sourceAssuranceLocataire(): Promise<LigneSource[]> {
+  const { rows } = await query<{ lot: string; cle: string | null; logement: string | null; occ: string; loc: string; nom: string; entree: string | null; bail: string | null }>(
+    `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle, ${SQL_LOGEMENT} AS logement, o.id::text AS occ, l.id::text AS loc,
+            coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(l.prenom), ''), l.nom)), ''), '—') AS nom, o.entree::text AS entree, o.bail_id::text AS bail
+       FROM gestion_annuaire_lot lo
+       JOIN gestion_annuaire_occupation o ON o.lot_id = lo.id AND o.sortie IS NULL AND o.absent_le IS NULL
+       JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
+      WHERE ${await sqlEnGestion('lo')}
+      ORDER BY lo.id, l.nom_normalise, l.id`);
+  return rows.map((r) => ({ lotId: Number(r.lot), lotCle: r.cle, logement: r.logement,
+    personne: { sorte: 'locataire' as const, id: Number(r.loc), occupationId: Number(r.occ), nom: r.nom, entree: r.entree },
+    echeanceId: Number(r.occ), reference: r.entree, periodiciteMois: 12, bailId: r.bail === null ? null : Number(r.bail),
+    colocataires: rows.filter((x) => x.lot === r.lot && x.loc !== r.loc).map((x) => x.nom) }));
+}
+
+const SOURCES: Partial<Record<CleSuiviAnnuel, () => Promise<LigneSource[]>>> = { assurance_locataire: sourceAssuranceLocataire };
+const sourceDe = (c: CleSuiviAnnuel): (() => Promise<LigneSource[]>) => {
+  const s = SOURCES[c];
+  if (s === undefined) throw new Error(`Suivi sans source : ${c}`);
+  return s;
+};
+
+/** La clé TEXTE d'une ligne : « bien-locataire » ; « bien-p{propriétaire} » (PNO, taxe foncière). */
+const cleDeLaSource = (s: LigneSource): string => `${s.lotId}-${s.personne.sorte === 'proprietaire' ? 'p' : ''}${s.personne.id}`;
+/** La personne d'une trace : « 12 » (locataire) ou « p12 » (propriétaire), « p0 » pour un bien sans propriétaire. */
+export const personneDeLaLigne = (l: Pick<LigneEntretien, 'pour' | 'locataire'>): string => `${l.pour === 'proprietaire' ? 'p' : ''}${l.locataire.locataireId}`;
+
+/** Les justificatifs du suivi par ligne (le plus récent d'abord). */
+async function justificatifsDesLots(c: CleSuiviAnnuel, lots: readonly number[]): Promise<{ lot: number; loc: number | null; id: number; echeance: string; date: string; p: number; nom: string; piece: number | null; le: string; par: string }[]> {
+  const { rows } = await query<{ id: string; lot: string; loc: string | null; e: string; d: string; p: number; nom: string; piece: string | null; le: string; par: string }>(
+    `SELECT id::text, lot_id::text AS lot, locataire_id::text AS loc, echeance::text AS e, date_justificatif::text AS d, periodicite_mois AS p, nom, piece_id::text AS piece,
+            to_char(saisi_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, saisi_par_libelle AS par
+       FROM gestion_suivi_justificatif WHERE suivi = $1 AND lot_id = ANY($2::bigint[]) ORDER BY echeance DESC, id DESC`, [c, [...lots]]);
+  return rows.map((r) => ({ lot: Number(r.lot), loc: r.loc === null ? null : Number(r.loc), id: Number(r.id), echeance: r.e, date: r.d, p: r.p, nom: r.nom,
+    piece: r.piece === null ? null : Number(r.piece), le: r.le, par: r.par }));
+}
+
+/** La ligne de l'écran, depuis sa source, ses justificatifs et le jour. PUR. */
+function ligneDe(c: CleSuiviAnnuel, s: LigneSource, justifs: Awaited<ReturnType<typeof justificatifsDesLots>>, aujourdhui: string): LigneEntretien {
+  const cfg = config(c);
+  const siens = justifs.filter((j) => j.lot === s.lotId && (s.personne.sorte === 'proprietaire' || j.loc === s.personne.id));
+  const e = echeanceSuiviAnnuel({ reference: s.reference, periodiciteMois: s.periodiciteMois, derniereCouverte: siens[0]?.echeance ?? null, aujourdhui });
+  const sorte = c as never;
+  const realisations: RealisationEntretien[] = siens.map((j) => ({ id: j.id, sorte, nom: null, dateAnniversaire: j.echeance, dateRealisation: j.date, periodiciteMois: j.p,
+    nouvelleDate: cfg.prochaineEcheance({ sorte: c, nom: null, dateAnniversaire: j.echeance, periodiciteMois: j.p }, j.date), factureNom: j.nom, facturePieceId: j.piece, saisiLe: j.le, saisiPar: j.par }));
+  return {
+    cle: cleDeLaSource(s), lotId: s.lotId, lotCle: s.lotCle, logement: s.logement,
+    ...(s.personne.sorte === 'proprietaire' ? { pour: 'proprietaire' as const } : {}),
+    locataire: { locataireId: s.personne.id, occupationId: s.personne.occupationId, nom: s.personne.nom, emails: [], entree: s.personne.entree, telephones: [] },
+    colocataires: s.colocataires,
+    echeances: [{ entretienId: s.echeanceId, sorte, nom: null, dateAnniversaire: e.dateAnniversaire, periodiciteMois: s.periodiciteMois, issueDUneRealisation: e.issueDUneRealisation }],
+    realisations,
+  };
+}
+
+/**
+ * LA LECTURE D'UN SUIVI : ses lignes (source + justificatifs + échéance du moteur), les coordonnées, les propriétaires du bien, la boîte annexe (mails,
+ * conversation, pièces reçues), l'historique des relances (appels, alertes internes), les contacts du bloc gris ; puis les compteurs et la pastille.
+ */
+export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; aujourdhui?: string; depsNonLus?: Parameters<typeof nonLusDesMessages>[0] } = {}): Promise<SuiviEntretiensLu> {
+  const j = await aujourdhuiParis();
+  const aujourdhui = o.aujourdhui !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(o.aujourdhui) ? o.aujourdhui : j;
+  if (!(await suivisAnnuelsDisponibles())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: false, pastille: 0, depasse: 0 };
+  const sources = await sourceDe(c)();
+  const lots = [...new Set(sources.map((s) => s.lotId))];
+  const justifs = lots.length === 0 ? [] : await justificatifsDesLots(c, lots);
+  const lignes = sources.map((s) => ligneDe(c, s, justifs, aujourdhui));
+  if (lignes.length > 0) {
+    await coordonneesDesLignes(lignes);
+    await proprietairesDesLignes(lignes, lots);
+    await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null, lireMailsDuSuivi(c)).catch(() => undefined);
+    await relancesDesLignes(c, lignes).catch(() => undefined);
+    const contacts = await contactsDesGroupes(lignes.map((l) => ({ cle: l.cle, lotId: l.lotId,
+      locataireIds: l.pour === 'proprietaire' ? [] : sources.filter((s) => s.lotId === l.lotId && s.personne.sorte === 'locataire').map((s) => s.personne.id) }))).catch(() => new Map());
+    for (const l of lignes) { const x = contacts.get(l.cle); if (x !== undefined) l.contacts = x; }
+  }
+  const compteurs = compteursDesCategories(classerLignesSuivi(lignes, (l) => categorieDesEcheances(l.echeances, aujourdhui, config(c).regles.joursAlerte), (l) => l.cle));
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: true, pastille: compteurs.pastille, depasse: compteurs.depasse };
+}
+
+/** La pastille du bouton raccourci (Date à renseigner + Dépassé + Alerte) et le nombre de « Dépassé » (la coloration). LECTURE SEULE. */
+export async function pastilleSuiviAnnuel(c: CleSuiviAnnuel): Promise<{ pastille: number; depasse: number }> {
+  const lu = await lireSuiviAnnuel(c, { nonLus: false });
+  return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };
+}
+
+/** La catégorie DU MOMENT d'une ligne (l'envoi la revérifie), `null` : la ligne n'existe plus. LECTURE SEULE. */
+export async function categorieDeLaLigneSuivi(c: CleSuiviAnnuel, cleLigne: string): Promise<StatutSuivi | null> {
+  const lu = await lireSuiviAnnuel(c, { nonLus: false });
+  const l = lu.lignes.find((x) => x.cle === cleLigne);
+  return l === undefined ? null : categorieDesEcheances(l.echeances, lu.aujourdhui, config(c).regles.joursAlerte);
+}
+
+/** La catégorie DU MOMENT pour une marque d'envoi : la ligne du locataire (assurance locataire), la ligne du bien (PNO, taxe foncière). LECTURE SEULE. */
+export async function categorieDuSuiviPourMarque(c: CleSuiviAnnuel, lotId: number, locataireId: number | null): Promise<StatutSuivi | null> {
+  const lu = await lireSuiviAnnuel(c, { nonLus: false });
+  const l = lu.lignes.find((x) => x.lotId === lotId && (locataireId === null ? x.pour === 'proprietaire' : x.pour !== 'proprietaire' && x.locataire.locataireId === locataireId));
+  return l === undefined ? null : categorieDesEcheances(l.echeances, lu.aujourdhui, config(c).regles.joursAlerte);
+}
+
+async function coordonneesDesLignes(lignes: LigneEntretien[]): Promise<void> {
+  const vivante = await conditionCoordonneeVivante('c');
+  for (const sujet of ['locataire', 'proprietaire'] as const) {
+    const ids = [...new Set(lignes.filter((l) => (l.pour === 'proprietaire') === (sujet === 'proprietaire') && l.locataire.locataireId > 0).map((l) => l.locataire.locataireId))];
+    if (ids.length === 0) continue;
+    const { rows } = await query<{ id: string; sorte: string; adresse: string; valeur: string | null; brute: string | null }>(
+      `SELECT c.sujet_id::text AS id, c.sorte, btrim(coalesce(c.valeur_brute, c.valeur)) AS adresse, c.valeur, c.valeur_brute AS brute FROM gestion_annuaire_contact c
+        WHERE c.sujet = $1 AND c.sujet_id = ANY($2::bigint[]) AND c.sorte IN ('email', 'telephone') AND c.absent_le IS NULL${vivante}
+          AND btrim(coalesce(c.valeur_brute, c.valeur, '')) <> '' ORDER BY c.rang, c.id`, [sujet, ids]);
+    for (const l of lignes.filter((x) => (x.pour === 'proprietaire') === (sujet === 'proprietaire'))) {
+      const siens = rows.filter((r) => Number(r.id) === l.locataire.locataireId);
+      l.locataire.emails = [...new Set(siens.filter((r) => r.sorte === 'email').map((r) => r.adresse))];
+      l.locataire.telephones = [...new Set(siens.filter((r) => r.sorte === 'telephone').map((r) => formaterTelephone(r.valeur, r.brute)).filter((x) => x !== ''))];
+    }
+  }
+}
+
+/** Les propriétaires de chaque bien (titulaire, puis indivision en cours) et leurs adresses. LECTURE SEULE. */
+export async function proprietairesDesLignes(lignes: LigneEntretien[], lots: readonly number[]): Promise<void> {
+  const indivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'proprietaire_id');
+  const vivante = await conditionCoordonneeVivante('c');
+  const { rows } = await query<{ lot: string; pid: string; nom: string; email: string | null }>(
+    `SELECT x.lot::text AS lot, p.id::text AS pid,
+            coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), p.nom)), ''), nullif(btrim(p.nom_complet), ''), '—') AS nom,
+            nullif(btrim(coalesce(c.valeur_brute, c.valeur)), '') AS email
+       FROM (SELECT id AS lot, proprietaire_id AS pid, 0 AS rang FROM gestion_annuaire_lot WHERE id = ANY($1::bigint[]) AND proprietaire_id IS NOT NULL
+             ${indivision ? 'UNION SELECT lot_id, proprietaire_id, 1 FROM gestion_annuaire_lot_proprietaire WHERE lot_id = ANY($1::bigint[]) AND jusqu_a IS NULL' : ''}) x
+       JOIN gestion_annuaire_proprietaire p ON p.id = x.pid
+       LEFT JOIN gestion_annuaire_contact c ON c.sujet = 'proprietaire' AND c.sujet_id = p.id AND c.sorte = 'email' AND c.absent_le IS NULL${vivante}
+      ORDER BY x.lot, x.rang, p.id, c.rang, c.id`, [[...lots]]);
+  const par = new Map<number, { id: number; nom: string; emails: string[] }[]>();
+  for (const r of rows) {
+    const l = par.get(Number(r.lot)) ?? []; let p = l.find((x) => x.id === Number(r.pid));
+    if (p === undefined) { p = { id: Number(r.pid), nom: r.nom, emails: [] }; l.push(p); }
+    if (r.email !== null && !p.emails.includes(r.email)) p.emails.push(r.email);
+    par.set(Number(r.lot), l);
+  }
+  for (const l of lignes) l.proprietaires = par.get(l.lotId) ?? [];
+}
+
+/** L'historique des relances de chaque ligne : ses appels notés et les alertes internes de sa personne. LECTURE SEULE. */
+async function relancesDesLignes(c: CleSuiviAnnuel, lignes: LigneEntretien[]): Promise<void> {
+  const lots = [...new Set(lignes.map((l) => l.lotId))];
+  const { rows: ap } = await query<{ id: string; lot: string; qui: string; le: string; resultat: string; commentaire: string | null; par: string }>(
+    `SELECT id::text, lot_id::text AS lot, coalesce(locataire_id::text, 'p' || proprietaire_id::text) AS qui,
+            to_char(appele_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, resultat, commentaire, saisi_par_libelle AS par
+       FROM gestion_suivi_appel WHERE suivi = $1 AND lot_id = ANY($2::bigint[]) ORDER BY appele_le DESC, id DESC`, [c, lots]);
+  const { rows: al } = await query<{ lot: string; qui: string; jour: string; rang: number }>(
+    `SELECT lot_id::text AS lot, personne AS qui, jour::text, max(rang) AS rang FROM gestion_suivi_alerte WHERE suivi = $1 AND lot_id = ANY($2::bigint[])
+      GROUP BY lot_id, personne, jour ORDER BY jour DESC`, [c, lots]);
+  for (const l of lignes) {
+    const moi = personneDeLaLigne(l);
+    // PNO, taxe foncière : la ligne est celle du BIEN — les appels et alertes de tous ses propriétaires
+    const mien = (q: string): boolean => (l.pour === 'proprietaire' ? q.startsWith('p') : q === moi);
+    const proprios = new Map((l.proprietaires ?? []).map((p) => [`p${p.id}`, p.nom]));
+    const a = ap.filter((r) => Number(r.lot) === l.lotId && mien(r.qui)).map((r) => ({ id: Number(r.id), le: r.le, resultat: r.resultat, commentaire: r.commentaire, par: r.par,
+      ...(l.pour === 'proprietaire' && proprios.has(r.qui) && r.qui !== moi ? { proprietaire: proprios.get(r.qui)! } : {}) }));
+    if (a.length > 0) l.appels = a;
+    const x = al.filter((r) => Number(r.lot) === l.lotId && mien(r.qui)).map((r) => ({ jour: r.jour, rang: Number(r.rang) }));
+    if (x.length > 0) l.alertes = x;
+  }
+}
+
+/** Les pièces de la conversation d'une ligne (« Justificatif reçu ») : la règle des boîtes annexes, sur la table du suivi. LECTURE SEULE. */
+export const piecesConversationSuivi = (c: CleSuiviAnnuel, lotId: number, cleLigne: string): Promise<PieceDeConversation[]> =>
+  piecesDeLaConversation(lotId, cleLigne, lireMailsDuSuivi(c));
+
+/** La ligne d'un suivi à l'instant (relue pour chaque écriture), ou `undefined`. LECTURE SEULE. */
+async function ligneDuSuivi(c: CleSuiviAnnuel, lotId: number, echeanceId: number): Promise<{ l: LigneEntretien; source: LigneSource; aujourdhui: string } | undefined> {
+  const aujourdhui = await aujourdhuiParis();
+  const s = (await sourceDe(c)()).find((x) => x.lotId === lotId && x.echeanceId === echeanceId);
+  if (s === undefined) return undefined;
+  return { l: ligneDe(c, s, await justificatifsDesLots(c, [lotId]), aujourdhui), source: s, aujourdhui };
+}
+
+// ── « JUSTIFICATIF REÇU » ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+export type IssueJustificatif = { etat: 'ok'; data: { realisations: number; nouvellesDates: { libelle: string; date: string }[] } } | { etat: 'refus'; motif: string };
+
+/**
+ * « Justificatif reçu » d'une ligne : l'échéance EN COURS de la ligne est couverte (ajout seul, 537) par une pièce d'un mail du bien ou de la conversation,
+ * ou par un fichier téléversé (déposé sur le stockage AVANT la transaction, seulement si tout le reste est valide) ; journal du bien. Tous les refus avant
+ * la première écriture.
+ */
+export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: number, brut: { dateRealisation?: unknown; entretienIds?: unknown; pieceId?: unknown },
+  fichier: { nom: string; typeMime: string | null; octets: Buffer } | null, auteur: Auteur): Promise<IssueJustificatif> {
+  if (!(await suivisAnnuelsDisponibles())) return { etat: 'refus', motif: SANS_537 };
+  const cfg = config(c);
+  const aujourdhui = await aujourdhuiParis();
+  const v = verifierFactureRecue({ ...brut, fichier: fichier !== null }, aujourdhui);
+  if (!v.ok) return { etat: 'refus', motif: v.motif.replace('Choisissez le ou les entretiens réalisés.', cfg.textes.choisirEcheance).replace('date de réalisation', 'date du justificatif') };
+  if (v.entretienIds.length !== 1) return { etat: 'refus', motif: 'Une seule échéance par justificatif.' };
+  const x = await ligneDuSuivi(c, lotId, v.entretienIds[0]);
+  if (x === undefined) return { etat: 'refus', motif: 'Cette ligne n’est plus suivie (la page a changé) : rechargez la page. Rien n’est enregistré.' };
+  const e = x.l.echeances[0];
+  if (e.dateAnniversaire === null) return { etat: 'refus', motif: 'La date anniversaire est à renseigner avant d’enregistrer un justificatif. Rien n’est enregistré.' };
+  if (fichier !== null) {
+    const r0 = refusPiece({ nom: fichier.nom, typeMime: fichier.typeMime, taille: fichier.octets.byteLength }, []);
+    if (r0 !== null) return { etat: 'refus', motif: r0 };
+  }
+  let piece: { id: number; nom: string; type: string | null } | null = null;
+  if (v.pieceId !== null) {
+    const p = (await piecesProposeesFacture(lotId)).find((y) => y.id === v.pieceId)
+      ?? (await piecesConversationSuivi(c, lotId, x.l.cle)).map((y) => ({ id: y.pieceId, nom: y.nom, typeMime: y.typeMime })).find((y) => y.id === v.pieceId);
+    if (p === undefined) return { etat: 'refus', motif: 'Cette pièce jointe n’est pas celle d’un mail de ce bien : rien n’est enregistré.' };
+    piece = { id: p.id, nom: p.nom, type: p.typeMime };
+  }
+  let depot: { cle: string; taille: number; type: string; nom: string } | null = null;
+  if (fichier !== null) {
+    const type = typePiece(fichier.nom, fichier.typeMime) ?? 'application/octet-stream';
+    const d = await deposerJustificatifSuivi(fichier.octets, type, { suivi: c, lotId, tailleMaxOctets: PIECE_MAX_OCTETS });
+    if (!d.depose) return { etat: 'refus', motif: `Le justificatif n’a pas pu être déposé : ${d.motif}. Rien n’est enregistré.` };
+    depot = { cle: d.cle, taille: d.taille, type, nom: fichier.nom };
+  }
+  const prochaine = cfg.prochaineEcheance({ sorte: c, nom: null, dateAnniversaire: e.dateAnniversaire, periodiciteMois: e.periodiciteMois }, v.dateRealisation);
+  const loc = x.source.personne.sorte === 'locataire' ? x.source.personne.id : null;
+  const nom = piece?.nom ?? depot?.nom ?? 'justificatif';
+  try {
+    await withTransaction(async (q: RequeteTx) => {
+      await q(`INSERT INTO gestion_suivi_justificatif (suivi, lot_id, locataire_id, occupation_id, echeance, date_justificatif, periodicite_mois, piece_id, cle_stockage, nom, type_mime, taille, saisi_par, saisi_par_libelle)
+               VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [c, lotId, loc, loc === null ? null : x.source.personne.occupationId, e.dateAnniversaire, v.dateRealisation, e.periodiciteMois, piece?.id ?? null, depot?.cle ?? null,
+          nom, piece?.type ?? depot?.type ?? null, depot?.taille ?? null, auteur.id, auteur.libelle]);
+      await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5)`,
+        [lotId, `location_${c}_justificatif`, `${cfg.titre} — justificatif reçu${loc !== null ? ` (${x.source.personne.nom})` : ''} : échéance du ${fr(e.dateAnniversaire!)}, justificatif du ${fr(v.dateRealisation)} « ${nom} » → prochaine échéance ${prochaine !== '' ? fr(prochaine) : '—'}`,
+          auteur.id, auteur.libelle]);
+    });
+  } catch (err) {
+    if (/gestion_suivi_justificatif_une_fois/.test((err as Error)?.message ?? '')) return { etat: 'refus', motif: 'Cette échéance a déjà un justificatif (la page a changé) : rechargez la page. Rien n’est enregistré.' };
+    throw err;
+  }
+  return { etat: 'ok', data: { realisations: 1, nouvellesDates: [{ libelle: cfg.libelleEcheance({ sorte: c, nom: null }), date: prochaine }] } };
+}
+
+/** Le justificatif à joindre : le fichier téléversé que la dernière écriture du suivi vient de stocker. LECTURE SEULE. */
+export async function justificatifStockeSuivi(c: CleSuiviAnnuel, lotId: number): Promise<{ cleStockage: string; nom: string; typeMime: string | null; taille: number } | null> {
+  const { rows } = await query<{ cle: string; nom: string; type: string | null; taille: string | null }>(
+    `SELECT cle_stockage AS cle, nom, type_mime AS type, taille::text AS taille FROM gestion_suivi_justificatif WHERE suivi = $1 AND lot_id = $2 AND cle_stockage IS NOT NULL ORDER BY id DESC LIMIT 1`, [c, lotId]);
+  return rows[0] === undefined ? null : { cleStockage: rows[0].cle, nom: rows[0].nom, typeMime: rows[0].type, taille: Number(rows[0].taille ?? 0) };
+}
+
+// ── LA DATE MANQUANTE, SAISIE SUR LA LIGNE ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+export const dateValideSuivi = (t: unknown): t is string => {
+  const m = typeof t === 'string' ? DATE.exec(t) : null;
+  if (m === null) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) && Number(m[1]) >= 1950;
+};
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h48 — VALIDÉ) Assurance locataire, « Date à renseigner » : la date d'entrée saisie sur la ligne est écrite dans l'OCCUPATION et dans
+ * le BAIL, seulement s'ils sont vides — jamais une date existante remplacée — et notée au journal du bien. Pas dans le futur.
+ */
+export async function poserDateEntreeSuivi(lotId: number, occupationId: number, brut: unknown, auteur: Auteur): Promise<{ ok: true; dateAnniversaire: string; entree: string } | { ok: false; motif: string }> {
+  if (!dateValideSuivi(brut)) return { ok: false, motif: 'La date d’entrée n’est pas une date valide.' };
+  const aujourdhui = await aujourdhuiParis();
+  if (brut > aujourdhui) return { ok: false, motif: 'La date d’entrée ne peut pas être dans le futur.' };
+  const r = await withTransaction(async (q: RequeteTx) => {
+    const { rows } = await q<{ entree: string | null; bail: string | null; nom: string }>(
+      `SELECT o.entree::text AS entree, o.bail_id::text AS bail, coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(l.prenom), ''), l.nom)), ''), '—') AS nom
+         FROM gestion_annuaire_occupation o JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
+        WHERE o.id = $1 AND o.lot_id = $2 AND o.sortie IS NULL AND o.absent_le IS NULL FOR UPDATE OF o`, [occupationId, lotId]);
+    const o = rows[0];
+    if (o === undefined) return { ok: false as const, motif: 'Ce locataire n’est plus en place dans ce bien : rien n’est enregistré.' };
+    if (o.entree !== null) return { ok: false as const, motif: `La date d’entrée est déjà renseignée (${fr(o.entree)}) : elle n’est jamais remplacée d’ici. Rien n’est enregistré.` };
+    await q('UPDATE gestion_annuaire_occupation SET entree = $2::date WHERE id = $1 AND entree IS NULL', [occupationId, brut]);
+    const bail = o.bail === null ? 0 : (await q('UPDATE gestion_bail SET entree = $2::date, modifie_le = now() WHERE id = $1 AND entree IS NULL', [Number(o.bail), brut])).rowCount ?? 0;
+    await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_assurance_locataire_date_entree', $2, $3, $4)`,
+      [lotId, `Assurance locataire — date d’entrée de ${o.nom} renseignée : ${fr(brut)} (occupation${bail > 0 ? ' et bail' : ''} ; aucune date existante remplacée)`, auteur.id, auteur.libelle]);
+    return { ok: true as const };
+  });
+  if (!r.ok) return r;
+  const e = echeanceSuiviAnnuel({ reference: brut, periodiciteMois: 12, derniereCouverte: null, aujourdhui });
+  return { ok: true, dateAnniversaire: e.dateAnniversaire!, entree: brut };
+}
+
+// ── « NOTER UN APPEL » ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** « Noter un appel » sur une ligne d'un suivi : les contrôles des Entretiens (personne de la ligne, date et heure pas dans le futur, résultat, commentaire). */
+export async function noterAppelSuivi(c: CleSuiviAnnuel, brut: { lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; appeleLe?: unknown; resultat?: unknown; commentaire?: unknown },
+  auteur: Auteur, maintenant: Date = new Date()): Promise<{ etat: 'ok' } | { etat: 'refus'; motif: string } | { etat: 'sans_schema'; motif: string }> {
+  const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
+  const lotId = n(brut.lotId); const locataireId = n(brut.locataireId); const proprietaireId = n(brut.proprietaireId);
+  if (lotId === null || (locataireId === null) === (proprietaireId === null)) return { etat: 'refus', motif: 'Ligne non désignée.' };
+  const quand = typeof brut.appeleLe === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(brut.appeleLe) ? brut.appeleLe : null;
+  if (quand === null) return { etat: 'refus', motif: 'La date et l’heure de l’appel sont obligatoires.' };
+  const resultat = typeof brut.resultat === 'string' && (RESULTATS_APPEL as readonly string[]).includes(brut.resultat) ? brut.resultat : null;
+  if (resultat === null) return { etat: 'refus', motif: 'Choisissez le résultat de l’appel.' };
+  const commentaire = typeof brut.commentaire === 'string' && brut.commentaire.trim() !== '' ? brut.commentaire.trim() : null;
+  if (commentaire !== null && commentaire.length > 2000) return { etat: 'refus', motif: 'Le commentaire dépasse 2 000 caractères.' };
+  if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 537) : l’appel n’est pas enregistré.' };
+  const { rows: f } = await query<{ futur: boolean }>(`SELECT ($1::timestamp AT TIME ZONE 'Europe/Paris') > $2::timestamptz + interval '5 minutes' AS futur`, [quand, maintenant.toISOString()]);
+  if (f[0]?.futur === true) return { etat: 'refus', motif: 'La date de l’appel ne peut pas être dans le futur.' };
+  const lu = await lireSuiviAnnuel(c, { nonLus: false });
+  const ligne = lu.lignes.find((l) => l.lotId === lotId && (locataireId !== null ? l.pour !== 'proprietaire' && l.locataire.locataireId === locataireId
+    : (l.proprietaires ?? []).some((p) => p.id === proprietaireId)));
+  if (ligne === undefined) return { etat: 'refus', motif: locataireId !== null ? 'Ce locataire n’est plus en place dans ce bien : rien n’est enregistré.' : 'Ce propriétaire n’est pas celui de ce bien : rien n’est enregistré.' };
+  const nom = locataireId !== null ? ligne.locataire.nom : (ligne.proprietaires ?? []).find((p) => p.id === proprietaireId)?.nom ?? '—';
+  const mot: Record<string, string> = { joint: 'joint', messagerie: 'a laissé un message', injoignable: 'injoignable', promet_facture: 'promet d’envoyer le justificatif' };
+  await withTransaction(async (q) => {
+    await q(`INSERT INTO gestion_suivi_appel (suivi, lot_id, locataire_id, proprietaire_id, appele_le, resultat, commentaire, saisi_par, saisi_par_libelle)
+      VALUES ($1, $2, $3, $4, $5::timestamp AT TIME ZONE 'Europe/Paris', $6, $7, $8, $9)`, [c, lotId, locataireId, proprietaireId, quand, resultat, commentaire, auteur.id, auteur.libelle]);
+    await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5)`,
+      [lotId, `location_${c}_appel`, `appel au ${locataireId !== null ? 'locataire' : 'propriétaire'} ${nom} le ${quand.slice(8, 10)}/${quand.slice(5, 7)}/${quand.slice(0, 4)} à ${quand.slice(11, 16)} (${config(c).titre}) : ${mot[resultat]}${commentaire !== null ? ` — ${commentaire}` : ''}`,
+        auteur.id, auteur.libelle]);
+  });
+  return { etat: 'ok' };
+}
+
+// ── LES LIENS DES MAILS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** À la demande d'envoi (route `envois`, après le contrôle) : le lien envoi ↔ ligne du suivi. Sans la 537 : rien. Ne lève jamais. */
+export async function noterMailSuivi(o: { suivi: CleSuiviAnnuel; lotId: number; locataireId?: number | null; proprietaireId?: number | null; cleIdempotence: string; modele: string | null; origine?: 'manuel' | 'automatique' }): Promise<void> {
+  try {
+    if (!(await suivisAnnuelsDisponibles())) return;
+    await query(`INSERT INTO gestion_suivi_mail (suivi, lot_id, locataire_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (cle_idempotence) DO NOTHING`,
+      [o.suivi, o.lotId, o.locataireId ?? null, o.proprietaireId ?? null, o.cleIdempotence, o.modele, o.origine ?? 'manuel']);
+  } catch (e) { console.warn('[suivis] lien du mail non noté : %s', (e as Error)?.message ?? 'erreur'); }
+}
+
+// ── LE DRIVE ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * Le dossier Drive de l'échéance, dans l'arborescence validée du 19/10/2026 — retrouvé par sa CLÉ, créé une fois s'il manque (les deux garde-fous) :
+ *   · Assurance locataire : « 6 Locataires › Bail … › 5 Assurances › Assurance habitation › {année} » (clés `{bail}:5`, `{bail}:5:s`, `y:{…}:{année}`).
+ */
+export async function dossierDriveSuivi(c: CleSuiviAnnuel, o: { lotId: number; echeanceId: number; annee: number; auteur: string; creer?: boolean }, deps: DepsBrancheBail = DEPS_PAR_DEFAUT): Promise<IssueDossier> {
+  const x = await ligneDuSuivi(c, o.lotId, o.echeanceId);
+  if (x === undefined) return { ok: false, motif: 'Cette ligne n’est plus suivie.' };
+  const chemin = config(c).cheminDrive({ sorte: c, nom: null }, o.annee);
+  if (c === 'assurance_locataire') {
+    if (x.source.bailId === null) return { ok: false, motif: 'Le bail de ce locataire n’est pas connu : son dossier Drive ne peut pas être trouvé.' };
+    const n7 = await dossierDuBail(x.source.bailId);
+    if (n7 === null) return { ok: false, motif: 'Le dossier Drive du bail n’existe pas encore : créez-le depuis la fiche du locataire (« Créer le dossier »). Rien n’est créé ici.' };
+    const tete = await teteDrive(n7.driveId);
+    if (tete === undefined) return { ok: false, motif: 'Le dossier du bail n’est pas enregistré dans l’arborescence : rien n’est créé.' };
+    const n8 = `${tete.cle}:5`; const n9 = `${n8}:s`;
+    return niveauxSousDossier({ departId: n7.driveId, tete, bailId: x.source.bailId, chemin, auteur: o.auteur, creer: o.creer, niveaux: [
+      { cle: n8, sorte: 'piece_bail', niveau: 8, nom: '5 Assurances', annee: null },
+      { cle: n9, sorte: 'sous_piece_bail', niveau: 9, nom: 'Assurance habitation', annee: null },
+      { cle: `y:${n9}:${o.annee}`, sorte: 'annee', niveau: 10, nom: String(o.annee), annee: o.annee }] }, deps);
+  }
+  return { ok: false, motif: 'Dossier Drive non disponible pour ce suivi.' };
+}
+
+/** « Justificatif reçu » — déposer aussi le document dans son dossier Drive : APRÈS l'enregistrement, jamais à sa place. */
+export async function deposerJustificatifSuiviDrive(c: CleSuiviAnnuel, o: { lotId: number; echeanceId: number; annee: number; auteur: { id: number | null; libelle: string };
+  pieceId?: number | null; fichier?: { nom: string; typeMime: string | null; octets: Buffer } | null }, deps: DepsBrancheBail = DEPS_PAR_DEFAUT) {
+  const d = await dossierDriveSuivi(c, { lotId: o.lotId, echeanceId: o.echeanceId, annee: o.annee, auteur: o.auteur.libelle }, deps)
+    .catch((e: unknown) => ({ ok: false as const, motif: (e as Error)?.message ?? 'Drive indisponible.' }));
+  if (!d.ok) return [{ entretienId: o.echeanceId, chemin: null, etat: 'echec' as const, motif: d.motif }];
+  const i = await deposerCopieDansDossier({ ...d, pieceId: o.pieceId, fichier: o.fichier, auteur: o.auteur }, deps);
+  return i === null ? [] : [{ entretienId: o.echeanceId, ...i }];
+}

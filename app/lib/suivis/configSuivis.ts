@@ -1,12 +1,35 @@
-import type { ReglesSuivi, StatutSuivi } from './moteurSuivi';
-import { REGLES_ENTRETIENS, TITRES_CATEGORIES_ENTRETIEN, PLACEHOLDER_RECHERCHE_ENTRETIENS } from '../location/suiviEntretien';
+import { premiereOccurrenceAPartirDe, ajouterJours, type ReglesSuivi, type StatutSuivi } from './moteurSuivi';
+import type { CleSuiviAnnuel, DestinataireSuivi } from './modelesSuivis';
+import { REGLES_ENTRETIENS, TITRES_CATEGORIES_ENTRETIEN, PLACEHOLDER_RECHERCHE_ENTRETIENS, nouvelleDateAnniversaire } from '../location/suiviEntretien';
+import { libelleEntretien } from '../location/entretien';
+import { cheminDossierEntretien } from '../location/driveEntretien';
 
 /**
  * ══ 🔴🔴 LES CONFIGURATIONS DU MOTEUR COMMUN DES SUIVIS (Arno, 01/12/2026, 21h28) — « Chaque suivi est une configuration de ce moteur : nom,
  * destinataire, source de la date anniversaire, délai d'alerte et de rappel, modèles, dossier Drive, textes. » PUR, lisible par l'écran.
  * Les Entretiens sont la PREMIÈRE configuration ; leurs textes sont ceux d'avant, mot pour mot (une épreuve le tient).
  */
-export type CleSuivi = 'entretiens';
+export type CleSuivi = 'entretiens' | CleSuiviAnnuel;
+
+/** Une échéance telle que l'écran la lit (les Entretiens : chaudière, ramonage… ; les suivis annuels : une seule, de la sorte du suivi). */
+export interface EcheanceVue { sorte: string; nom: string | null; dateAnniversaire: string | null; periodiciteMois: number }
+
+/** Les textes de la ligne et des fenêtres qui dépendent de la nature du suivi. */
+export interface TextesSuivi {
+  /** « Justificatif reçu » : la case des échéances, la date, la nouvelle date, les refus */
+  legendeEcheances: string; dateJustificatif: string; nouvelleDate: string; legendeJustificatif: string;
+  choisirEcheance: string; dateObligatoire: string; dateFuture: string;
+  /** le bloc des justificatifs de la ligne */
+  blocRealises: string; realiseLe: string; aucunJustificatif: string;
+  /** la ligne sans échéance */
+  aucuneEcheance: string;
+  /** « Date enregistrée » : l'intitulé de l'échéance */
+  intituleEcheance: string;
+  /** « Noter un appel » : le résultat « promesse » */
+  promet: string;
+  /** le bouton « Drive » et le dépôt */
+  driveInfobulle: string; driveDepot: string; driveVacant: string; driveChoixTitre: string; driveChoixTexte: string;
+}
 
 export interface ConfigSuivi {
   cle: CleSuivi;
@@ -31,7 +54,24 @@ export interface ConfigSuivi {
   evenementModifie: string;
   /** La page pleine de la Location. */
   pagePleine: string;
+  /** L'écran de la Gestion (`?ecran=…`). */
+  ecranGestion: string;
   regles: ReglesSuivi;
+  /** Le destinataire des modèles (la couleur : rouge = propriétaire, vert = locataire). */
+  destinataire: DestinataireSuivi;
+  /** La route des écritures et ce qu'elle reçoit en plus du geste (le suivi). */
+  apiEcriture: string;
+  corpsEcriture: Readonly<Record<string, string>>;
+  /** Ce que les lectures de pièces reçoivent en plus (`&suivi=…`). */
+  requetePieces: string;
+  /** La saisie de la date manquante sur la ligne : Entretiens (deux cases), date d'entrée du bail, date anniversaire et périodicité. */
+  saisieDate: 'entretien' | 'entree' | 'anniversaire';
+  libelleEcheance: (e: Pick<EcheanceVue, 'sorte' | 'nom'>) => string;
+  /** Le dossier Drive de l'échéance, pour l'année. */
+  cheminDrive: (e: Pick<EcheanceVue, 'sorte' | 'nom'>, annee: number) => string;
+  /** La prochaine échéance après un justificatif reçu à la date `dateJustificatif`. */
+  prochaineEcheance: (e: EcheanceVue, dateJustificatif: string) => string;
+  textes: TextesSuivi;
 }
 
 export const CONFIG_ENTRETIENS: ConfigSuivi = {
@@ -48,5 +88,75 @@ export const CONFIG_ENTRETIENS: ConfigSuivi = {
   parametrePastille: 'pastilleEntretiens',
   evenementModifie: 'svav-entretiens-modifies',
   pagePleine: '/admin/location/entretiens',
+  ecranGestion: 'entretiens',
   regles: REGLES_ENTRETIENS,
+  destinataire: 'locataire',
+  apiEcriture: '/api/admin/location/entretiens',
+  corpsEcriture: {},
+  requetePieces: '',
+  saisieDate: 'entretien',
+  libelleEcheance: (e) => libelleEntretien(e as Parameters<typeof libelleEntretien>[0]),
+  cheminDrive: (e, annee) => cheminDossierEntretien(e as Parameters<typeof cheminDossierEntretien>[0], annee),
+  prochaineEcheance: (e, date) => nouvelleDateAnniversaire(date, e.periodiciteMois),
+  textes: {
+    legendeEcheances: 'Entretiens réalisés *', dateJustificatif: 'Date de réalisation *', nouvelleDate: 'Nouvelle date anniversaire',
+    legendeJustificatif: 'Justificatif (facture ou attestation) *',
+    choisirEcheance: 'Choisissez le ou les entretiens réalisés.', dateObligatoire: 'La date de réalisation est obligatoire.',
+    dateFuture: 'La date de réalisation ne peut pas être dans le futur.',
+    blocRealises: 'Entretiens réalisés', realiseLe: 'réalisé le', aucunJustificatif: 'Aucun justificatif reçu pour ce bien',
+    aucuneEcheance: 'aucun entretien coché sur la fiche du bien', intituleEcheance: 'Entretien', promet: 'Promet d’envoyer la facture',
+    driveInfobulle: 'Ouvre le dossier de l’entretien dans le Drive du bail (6 Locataires › Bail › 6 Entretien › … › année en cours)',
+    driveDepot: 'Déposer aussi le justificatif dans le Drive du bail',
+    driveVacant: 'Bien vacant : le dossier Drive de l’entretien est celui du bail ; il sera disponible avec le prochain locataire.',
+    driveChoixTitre: 'Drive — quel entretien ?', driveChoixTexte: 'Le dossier de l’entretien dans le Drive du bail, année en cours :',
+  },
 };
+
+/** La prochaine échéance d'un suivi annuel après un justificatif : l'occurrence qui suit l'échéance couverte (la date anniversaire ne bouge pas). PUR. */
+const occurrenceSuivante = (e: EcheanceVue): string =>
+  e.dateAnniversaire === null ? '' : premiereOccurrenceAPartirDe(e.dateAnniversaire, e.periodiciteMois, ajouterJours(e.dateAnniversaire, 1));
+
+/** Les règles communes des trois suivis annuels (Arno, 21h28) : rappel automatique et « Alerte » à J-15, alertes internes tous les 15 jours. */
+export const REGLES_SUIVIS_ANNUELS: ReglesSuivi = { joursAlerte: 15, joursRappel: 15, cadenceAlerteJours: 15 };
+export const TITRES_CATEGORIES_SUIVI: Record<StatutSuivi, string> = { depasse: 'Dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' };
+
+export const CONFIG_ASSURANCE_LOCATAIRE: ConfigSuivi = {
+  cle: 'assurance_locataire',
+  titre: 'Assurance locataire',
+  sousTitre: 'L’attestation annuelle d’assurance habitation des locataires des biens en gestion : une ligne par locataire en place, la date anniversaire de son entrée dans le logement, les attestations reçues.',
+  infobulle: 'Les attestations d’assurance habitation des locataires : date anniversaire d’entrée, alerte à 15 jours, attestations dépassées, attestations reçues',
+  detailPastille: (n) => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, attestation dépassée ou en alerte`,
+  placeholderRecherche: 'Rechercher un bien, un locataire',
+  titresCategories: TITRES_CATEGORIES_SUIVI,
+  aucuneLigne: 'Aucun locataire en place dans un bien en gestion.',
+  aucuneDansCategorie: 'Aucun locataire.',
+  parametreLecture: 'suiviAssuranceLocataire',
+  parametrePastille: 'pastilleAssuranceLocataire',
+  evenementModifie: 'svav-assurance-locataire-modifiee',
+  pagePleine: '/admin/location/assurance-locataire',
+  ecranGestion: 'assurance_locataire',
+  regles: REGLES_SUIVIS_ANNUELS,
+  destinataire: 'locataire',
+  apiEcriture: '/api/admin/location/suivis',
+  corpsEcriture: { suivi: 'assurance_locataire' },
+  requetePieces: '&suivi=assurance_locataire',
+  saisieDate: 'entree',
+  libelleEcheance: () => 'Assurance habitation',
+  cheminDrive: (_e, annee) => `5 Assurances › Assurance habitation › ${annee}`,
+  prochaineEcheance: (e) => occurrenceSuivante(e),
+  textes: {
+    legendeEcheances: 'Attestation reçue *', dateJustificatif: 'Date de l’attestation *', nouvelleDate: 'Prochaine date anniversaire',
+    legendeJustificatif: 'Justificatif (attestation d’assurance habitation) *',
+    choisirEcheance: 'Cochez l’attestation reçue.', dateObligatoire: 'La date de l’attestation est obligatoire.',
+    dateFuture: 'La date de l’attestation ne peut pas être dans le futur.',
+    blocRealises: 'Attestations reçues', realiseLe: 'attestation du', aucunJustificatif: 'Aucune attestation reçue pour ce locataire',
+    aucuneEcheance: 'date d’entrée à renseigner', intituleEcheance: 'Assurance', promet: 'Promet d’envoyer l’attestation',
+    driveInfobulle: 'Ouvre le dossier de l’assurance dans le Drive du bail (6 Locataires › Bail › 5 Assurances › Assurance habitation › année en cours)',
+    driveDepot: 'Déposer aussi l’attestation dans le Drive du bail',
+    driveVacant: 'Bien vacant : le dossier Drive de l’assurance est celui du bail.',
+    driveChoixTitre: 'Drive — assurance habitation', driveChoixTexte: 'Le dossier de l’assurance dans le Drive du bail, année en cours :',
+  },
+};
+
+export const CONFIGS_SUIVIS: Readonly<Partial<Record<CleSuivi, ConfigSuivi>>> = { entretiens: CONFIG_ENTRETIENS, assurance_locataire: CONFIG_ASSURANCE_LOCATAIRE };
+export const configDuSuivi = (c: unknown): ConfigSuivi | null => (typeof c === 'string' && Object.hasOwn(CONFIGS_SUIVIS, c) ? CONFIGS_SUIVIS[c as CleSuivi] ?? null : null);

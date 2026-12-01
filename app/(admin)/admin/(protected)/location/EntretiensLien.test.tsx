@@ -386,6 +386,6 @@ describe('🔴🔴 (Arno, 01/12/2026, 21h04, point 2) le lien direct ouvre aussi
     expect(posts).toEqual([]);
   });
   it('la Location (sans module d’envoi) : « Ouvrir le mail » mène à la Gestion avec le modèle ET le propriétaire de l’appel', () => {
-    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain('window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null));');
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain('window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null, config.ecranGestion));');
   });
 });

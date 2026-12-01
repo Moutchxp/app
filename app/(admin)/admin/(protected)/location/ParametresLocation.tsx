@@ -12,6 +12,7 @@ import { refusVersionBareme, type VersionBareme } from '../../../../lib/location
 import { erreurLigne } from './EnvoiAdhocMonga';
 import { CSS_ONGLETS_SUIVI, OngletApporteurs, OngletCommissions } from './OngletsSuivi';
 import { OngletRappelsEntretien } from './RappelsEntretien';
+import { OngletSuivisAnnuels } from './RappelsSuivis';
 import { CSS_INDICES, OngletIndices } from './IndicesLoyers';
 
 /**
@@ -40,7 +41,7 @@ interface Parametres {
   listes?: Record<SorteListe, { liste: Destinataire[]; saisis: { le: string; par: string } | null }>;
   parSorte?: boolean;
 }
-export type Onglet = 'destinataires' | 'baremes' | 'archivage' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens';
+export type Onglet = 'destinataires' | 'baremes' | 'archivage' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
 type SorteListe = 'nouvelle_location' | 'preavis' | 'sortie' | 'restitution_vingt';
 /**
  * 🔴 Arno (05/11/2026) — les trois SOUS-ONGLETS de « Destinataires mails » : leur liste, leur libellé court, leur aide, et leur valeur
@@ -59,7 +60,7 @@ export const ONGLETS_DESTINATAIRES: readonly { liste: ListeDestinataires | null;
 ];
 const sousOnglet = (l: ListeDestinataires | null) => ONGLETS_DESTINATAIRES.find((x) => x.liste === l) ?? ONGLETS_DESTINATAIRES[0];
 /** Arno (22/10/2026, 406) — les onglets du suivi de l'activité enregistrent par leurs propres boutons (une ligne = un geste). */
-const ONGLETS_SUIVI: readonly Onglet[] = ['apporteurs', 'commissions', 'indices', 'entretiens'];
+const ONGLETS_SUIVI: readonly Onglet[] = ['apporteurs', 'commissions', 'indices', 'entretiens', 'suivis'];
 interface SaisieBareme { depuis: string; tresTendue: string; tendue: string; autre: string; etatDesLieux: string; source: string }
 
 const dateFr = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '');
@@ -246,13 +247,15 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
           {([['destinataires', 'Destinataires mails'], ['baremes', 'Barèmes d’honoraires'], ['archivage', 'Archivage des fins de gestion'],
             ['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],
             // 🔴 (Arno, 01/12/2026, lot E3) l'interrupteur des rappels automatiques d'entretien, l'aperçu et le journal des passages — un onglet de plus, en dernier
-            ['entretiens', 'Rappels d’entretien']] as const).map(([k, mot]) => (
+            ['entretiens', 'Rappels d’entretien'],
+            // 🔴 (Arno, 01/12/2026, 21h28) les suivis annuels (assurance locataire, PNO, taxe foncière) : deux interrupteurs par suivi, désactivés par défaut
+            ['suivis', 'Suivis annuels']] as const).map(([k, mot]) => (
             <button key={k} type="button" role="tab" aria-selected={onglet === k} className="plo-onglet" data-onglet={k}
               onClick={() => { changerOnglet(k); if (url || page) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: k, [PARAM_LISTE]: null, apporteur: null, panneau: null }); }}>{mot}</button>
           ))}
         </div>
         <div className="plo-corps" role="tabpanel">
-          {onglet === 'apporteurs' ? <OngletApporteurs url={url || page} /> : onglet === 'commissions' ? <OngletCommissions /> : onglet === 'indices' ? <OngletIndices /> : onglet === 'entretiens' ? <OngletRappelsEntretien /> : lu === null ? <p className="plo-muet" role="status">{lecture ?? 'Lecture…'}</p> : (
+          {onglet === 'apporteurs' ? <OngletApporteurs url={url || page} /> : onglet === 'commissions' ? <OngletCommissions /> : onglet === 'indices' ? <OngletIndices /> : onglet === 'entretiens' ? <OngletRappelsEntretien /> : onglet === 'suivis' ? <OngletSuivisAnnuels /> : lu === null ? <p className="plo-muet" role="status">{lecture ?? 'Lecture…'}</p> : (
             <>
               {lu.manquantes.length > 0 && <p className="plo-alerte" role="status" data-parametres-sans-migration>Mise à jour de la base à appliquer (migration {lu.manquantes.join(', ')}) :
                 la configuration se lit, mais rien ne s’enregistre tant qu’elle n’est pas appliquée.</p>}

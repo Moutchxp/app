@@ -36,6 +36,16 @@ export const BOITES_ANNEXES = {
   entretiens: { module: 'Entretiens', table: 'gestion_location_mail_entretien',
     cleLigne: (etendue: boolean) => `l.lot_id::text || '-' || ${etendue ? "coalesce(l.locataire_id::text, 'p' || l.proprietaire_id::text)" : 'l.locataire_id::text'}`,
     filtre: 'l.lot_id = ANY($1::bigint[])', sonde: 'lot_id', sondeEtendue: 'proprietaire_id' },
+  // 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels de justificatif (migration 537) : UNE table, filtrée par suivi
+  /** « Assurance locataire » : la ligne = « bien-locataire » */
+  assurance_locataire: { module: 'Assurance locataire', table: 'gestion_suivi_mail', cleLigne: () => "l.lot_id::text || '-' || l.locataire_id::text",
+    filtre: "l.suivi = 'assurance_locataire' AND l.lot_id = ANY($1::bigint[])", sonde: 'suivi' },
+  /** « Assurance PNO » : la ligne = le bien (un mail par propriétaire, tous sur la ligne du bien) */
+  assurance_pno: { module: 'Assurance PNO', table: 'gestion_suivi_mail', cleLigne: () => 'l.lot_id::text',
+    filtre: "l.suivi = 'assurance_pno' AND l.lot_id = ANY($1::bigint[])", sonde: 'suivi' },
+  /** « Taxe foncière » : la ligne = le bien */
+  taxe_fonciere: { module: 'Taxe foncière', table: 'gestion_suivi_mail', cleLigne: () => 'l.lot_id::text',
+    filtre: "l.suivi = 'taxe_fonciere' AND l.lot_id = ANY($1::bigint[])", sonde: 'suivi' },
 } as const satisfies Record<string, BoiteAnnexe>;
 export type ModuleAnnexe = keyof typeof BOITES_ANNEXES;
 
