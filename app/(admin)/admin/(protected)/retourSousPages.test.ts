@@ -35,6 +35,8 @@ const SOUS_PAGES: Record<string, { fichier: string; lien: string }[]> = {
   'location/syndic/[id]': [RETOUR_LOCATION, { fichier: `${L}/syndic/[id]/page.tsx`, lien: '<LienRetour href="/admin/location" />' }],
   // 🔴 Arno (23/11/2026) — « 20 % à restituer » en pleine page, ouverte depuis la ligne de titre de l'accueil Location
   'location/vingt-pourcent': [{ fichier: `${L}/VingtPourcentPage.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
+  // 🔴 (Arno, 01/12/2026, 11h34) « Entretiens », le même retour que « 20 % à restituer »
+  'location/entretiens': [{ fichier: `${L}/EntretiensPage.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
   // 🔴 Arno (16/11/2026, fiche Copropriété, lot 4) — la liste « Copropriétés », ouverte depuis le groupe de la recherche.
   'location/coproprietes': [{ fichier: `${L}/coproprietes/page.tsx`, lien: '<LienRetour href="/admin/location" />' }],
   // 🔴 Arno (10/11/2026) — le module « Préavis » en pleine page.

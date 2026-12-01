@@ -215,7 +215,9 @@ describe('🔴 2 — « Préavis » dans le menu de gauche, entre « Tâches » 
     expect(e.indexOf('Préavis')).toBe(e.indexOf('RDV / Tâches') + 1); // 🔴 lot C : « Tâches » → « RDV / Tâches »
     // 🔴 Arno (23/11/2026) — « 20 % à restituer » s'insère juste sous « Préavis », puis « Syndics » (aucune entrée retirée ni déplacée)
     expect(e.indexOf('20 % à restituer')).toBe(e.indexOf('Préavis') + 1);
-    expect(e.indexOf('Syndics')).toBe(e.indexOf('20 % à restituer') + 1);
+    // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » s'insère juste sous « 20 % à restituer », avant « Syndics » (aucune entrée retirée ni déplacée)
+    expect(e.indexOf('Entretiens')).toBe(e.indexOf('20 % à restituer') + 1);
+    expect(e.indexOf('Syndics')).toBe(e.indexOf('Entretiens') + 1);
     expect(c.querySelector('[data-pastille-preavis]')?.textContent).toBe('2');
   });
   it('aucun préavis en alerte : aucune pastille', async () => {

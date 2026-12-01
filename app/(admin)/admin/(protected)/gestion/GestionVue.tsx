@@ -38,6 +38,7 @@ import { EcranVingtPourcent } from '../location/VingtPourcent';
 import { mailVingtDuContexte } from '../location/MailVingtPourcent';
 import { API_PREAVIS_GESTION, usePreavisEnAlerte } from '../location/preavisSynchro';
 import { usePastillesVingt } from '../location/BoutonVingtPourcent';
+import { EcranEntretiens, usePastilleEntretiens } from '../location/Entretiens';
 /* 🔴 LOT GESTION-TACHES-PAGE — la pastille du raccourci « Tâches » : les tâches d'aujourd'hui, ni faites ni annulées. */
 import { ecouterTaches, lireTaches } from './tachesClient';
 import { compterTachesDuJour, type Tache } from '../../../../lib/gestion/taches';
@@ -693,6 +694,8 @@ export function GestionVue({ intro, location = false }: {
   const preavisEnAlerte = usePreavisEnAlerte(true, API_PREAVIS_GESTION);
   // 🔴 Arno (24/11/2026) — les deux pastilles de « 20 % à restituer » dans la colonne de gauche (copropriétés à compléter ; locataires en urgence)
   const pastillesVingt = usePastillesVingt(API_PREAVIS_GESTION);
+  // 🔴 Arno (01/12/2026, 11h34) — la pastille de « Entretiens » (Alerte + Dépassé)
+  const pastilleEntretiens = usePastilleEntretiens(API_PREAVIS_GESTION);
   // 🔴 (Arno, 20/11/2026, lot 6) le nombre d'écritures dans la file « Adresses à vérifier » (relu à chaque écran ; l'écran de la file le tient à jour)
   const [adressesAVerifier, setAdressesAVerifier] = useState(0);
   useEffect(() => {
@@ -1513,6 +1516,12 @@ export function GestionVue({ intro, location = false }: {
             mail={mailVingtDuContexte(redaction, (m, o) => { surGeste(m, o); if (o?.rechargerTout) void charger(); })}
             retour={<p style={{ margin: '0 0 8px' }}><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={retourEcranOuDefaut} data-retour-gestion>← Retour à la Gestion</button></p>} />
         </div>
+      ) : ecran === 'entretiens' ? (
+        /* 🔴🔴 Arno (01/12/2026, 11h34) — « Entretiens », ouvert par l'entrée de la colonne de gauche (sous « 20 % à restituer ») : le MÊME écran que la
+           pleine page de la Location (une seule route, lecture avec le droit Gestion). */
+        <div className="pe pe-entretiens" data-ecran-gestion-entretiens>
+          <EcranEntretiens api={API_PREAVIS_GESTION} retour={<p style={{ margin: '0 0 8px' }}><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={retourEcranOuDefaut} data-retour-gestion>← Retour à la Gestion</button></p>} />
+        </div>
       ) : ecran === 'syndics' ? (
         /* 🔴🔴 LOT ANNUAIRE-SYNDICS — L'ÉCRAN « SYNDICS ». Le composant ne sait rien de cet écran : il reçoit son
            retour et le composeur, et la future tuile Location le posera tel quel. */
@@ -1708,6 +1717,9 @@ export function GestionVue({ intro, location = false }: {
           vingtUrgences={pastillesVingt.urgences}
           vingtRetards={pastillesVingt.retards}
           vingtAPreparer={pastillesVingt.aPreparer}
+          /* 🔴 Arno (01/12/2026, 11h34) — « Entretiens », juste sous « 20 % à restituer ». */
+          onEntretiens={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'entretiens' }); }}
+          entretiensPastille={pastilleEntretiens}
           onAnnuaire={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'annuaire' }); }}
           etatDiscret={etatDiscret}
           /* UN SEUL GESTE : `releverMaintenant` relève PUIS rappelle `charger()` — c'est déjà ainsi qu'il est câblé. */

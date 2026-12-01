@@ -6,6 +6,7 @@ import { avecReponsesRdv, versionRdv } from '../../../../../lib/location/reponse
 import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../../lib/location/minutesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
 import { infosADemanderDeLaSortie, lireSuiviVingtPourcent } from '../../../../../lib/location/vingtPourcentRepo';
+import { lireSuiviEntretiens, piecesProposeesFacture } from '../../../../../lib/location/suiviEntretienRepo';
 import { passeAlerteVingt } from '../../../../../lib/location/alerteVingtRepo';
 
 /**
@@ -39,6 +40,10 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi (lecture seule : rien n'est envoyé ni écrit)
     if (p.get('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
     if (p.get('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
+    // 🔴 Arno (01/12/2026, 11h34) — « Entretiens », lus côté Gestion (LECTURE SEULE ; les écritures passent par la Location)
+    if (p.get('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
+    const lotPieces = p.get('piecesEntretien') ?? '';
+    if (/^[1-9]\d{0,15}$/.test(lotPieces)) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(Number(lotPieces)) }, { headers: ENTETES });
     // 🔴 Arno (30/11/2026, 16h39) — l'aperçu d'un modèle : ce qui manque à la sortie, lu à l'instant (la même fonction qu'à l'envoi)
     const infos = p.get('vingtInfos') ?? '';
     if (/^[1-9]\d{0,15}$/.test(infos) && Number.isSafeInteger(Number(infos))) {

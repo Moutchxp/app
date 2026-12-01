@@ -462,6 +462,22 @@ export async function deposerPieceBrouillon(
 export async function deposerPieceSortie(
   contenu: Buffer | Uint8Array, typeMime: string, opts: { occupationId: number; tailleMaxOctets: number },
 ): Promise<ResultatDepotEntrant> {
+  return deposerSousPrefixe(contenu, typeMime, `location/sorties/${opts.occupationId}`, opts.tailleMaxOctets);
+}
+
+/**
+ * 🔴 Arno (01/12/2026) — DÉPOSE la facture d'un entretien (« Facture reçue », suivi des entretiens) : `location/entretiens/<bien>/<uuid>.<ext>` — la même
+ * écriture que les pièces de sortie (jamais dans le Drive, jamais dans « Documents clients scannés »).
+ */
+export async function deposerFactureEntretien(
+  contenu: Buffer | Uint8Array, typeMime: string, opts: { lotId: number; tailleMaxOctets: number },
+): Promise<ResultatDepotEntrant> {
+  return deposerSousPrefixe(contenu, typeMime, `location/entretiens/${opts.lotId}`, opts.tailleMaxOctets);
+}
+
+/** Le dépôt d'une pièce de la Location sous un préfixe : contrôle de taille, type normalisé, clé `<préfixe>/<uuid>.<ext>` (le nom d'origine reste en base). */
+async function deposerSousPrefixe(contenu: Buffer | Uint8Array, typeMime: string, prefixe: string, tailleMaxOctets: number): Promise<ResultatDepotEntrant> {
+  const opts = { tailleMaxOctets };
   if (contenu.byteLength > opts.tailleMaxOctets) {
     const mo = (n: number) => (n / (1024 * 1024)).toFixed(1);
     return { depose: false, motif: `pièce trop volumineuse : ${mo(contenu.byteLength)} Mo (maximum ${mo(opts.tailleMaxOctets)} Mo)` };
@@ -470,7 +486,7 @@ export async function deposerPieceSortie(
   if (!infra) return { depose: false, motif: 'stockage non configuré' };
   const type = typeMimeNormalise(typeMime) || 'application/octet-stream';
   const ext = EXTENSIONS_GESTION[type] ?? ({ 'image/heic': 'heic', 'image/heif': 'heif' } as Record<string, string>)[type] ?? 'bin';
-  const cle = `location/sorties/${opts.occupationId}/${randomUUID()}.${ext}`;
+  const cle = `${prefixe}/${randomUUID()}.${ext}`;
   await infra.client.send(new PutObjectCommand({ Bucket: infra.config.bucket, Key: cle, Body: contenu, ContentType: type }));
   return { depose: true, cle, taille: contenu.byteLength, empreinte: empreinteSha256(contenu) };
 }

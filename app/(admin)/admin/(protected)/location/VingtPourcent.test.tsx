@@ -141,7 +141,8 @@ describe('point 4 — les accès : colonne de gauche de la Gestion et accueil Lo
   it('accueil Location : le bouton est dans la zone « actions » de la ligne de titre, rien d’autre ne change', () => {
     const page = readFileSync('app/(admin)/admin/(protected)/location/page.tsx', 'utf8');
     // 🔴 (Arno, 27/11/2026, 23h30) le titre porte le nombre de lots vacants ; le bouton « 20 % à restituer » reste dans la zone « actions » (il ne bouge pas)
-    expect(page).toContain('intro={INTRO_LOCATION} {...(autorise ? { actions: <BoutonVingtPourcent /> } : {})} />');
+    // 🔴 (Arno, 01/12/2026) « Entretiens » s'ajoute juste après, sur la même ligne de titre (rien d'autre ne change)
+    expect(page).toContain('intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent /><BoutonEntretiens /></> } : {})} />');
     expect(page).toContain('<EnTetePage titre={vacants === null ? titreLocation(null)');
     expect(page).toContain('<AccueilLocation gestion={gestion} />');
     expect(readFileSync('app/(admin)/admin/(protected)/location/vingt-pourcent/page.tsx', 'utf8')).toContain('<PageVingtPourcent />');
@@ -933,7 +934,7 @@ describe('🔴🔴 Arno (25/11/2026) — une seule pastille rouge qui cumule les
   });
   it('colonne de gauche de la Gestion : une seule pastille, même total, même détail au survol et pour les lecteurs d’écran', () => {
     const s = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
-    const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onSyndics && ('));
+    const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onEntretiens && (')) /* (01/12/2026) « Entretiens » suit le 20 %, avant « Syndics » */;
     // une seule pastille ROUGE ; 🔴 (25/11) plus la pastille VERTE des restitutions à préparer ou à faire
     expect(entree.match(/cm-pastille-jour cm-pastille-vif/g)).toHaveLength(1);
     expect(entree.match(/cm-pastille-jour cm-pastille-vert/g)).toHaveLength(1);
@@ -1091,7 +1092,7 @@ describe('🔴🔴 Arno (25/11/2026) — la couleur des boutons « 20 % à resti
   });
   it('colonne de gauche de la Gestion : même règle (rouge / orange / d’origine), lue sur la même pastille', () => {
     const s = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
-    const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onSyndics && ('));
+    const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onEntretiens && (')) /* (01/12/2026) « Entretiens » suit le 20 %, avant « Syndics » */;
     expect(entree).toContain("className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}`}");
     expect(entree).toContain("data-vgp-niveau={p.niveau ?? 'origine'}");
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('vingtRetards={pastillesVingt.retards}');
@@ -1341,7 +1342,7 @@ describe('🔴 Arno (25/11/2026) — la pastille verte des boutons « 20 % à re
   });
   it('colonne de gauche de la Gestion : la verte à gauche de la rouge, même nombre et même détail ; la rouge inchangée', () => {
     const s = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
-    const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onSyndics && ('));
+    const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onEntretiens && (')) /* (01/12/2026) « Entretiens » suit le 20 %, avant « Syndics » */;
     expect(entree.indexOf('cm-pastille-vert')).toBeLessThan(entree.indexOf('cm-pastille-vif'));
     expect(entree).toContain('data-pastille-vingt-preparer={vingtAPreparer} title={detailAPreparer(vingtAPreparer)} aria-label={detailAPreparer(vingtAPreparer)}');
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('vingtAPreparer={pastillesVingt.aPreparer}');

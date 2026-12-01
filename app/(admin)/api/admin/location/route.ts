@@ -15,6 +15,7 @@ import { clientsEtBiens, lireFiltreStatut } from '../../../../lib/location/clien
 import { exigerLocation } from '../../../../lib/location/garde';
 import { exigerCompteActif } from '../../../../lib/admin/garde';
 import { lireSuiviVingtPourcent } from '../../../../lib/location/vingtPourcentRepo';
+import { lireSuiviEntretiens, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
 import { passeAlerteVingt } from '../../../../lib/location/alerteVingtRepo';
 import { annulerRestitution, enregistrerRestitution } from '../../../../lib/location/restitutionVingtRepo';
 import { annulerPreavis, annulerPreavisGroupe, corrigerPreavis, corrigerPreavisGroupe, enregistrerEtatDesLieux, PREAVIS_GROUPE_MAX, lireChoix, preavisDuBail, preavisEnCours } from '../../../../lib/location/preavisRepo';
@@ -175,6 +176,10 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi : le mail tel qu'il partirait, RIEN n'est envoyé ni écrit
     if (p('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
     if (p('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
+    // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » : le suivi, et les pièces jointes proposables comme facture (LECTURE SEULE)
+    if (p('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
+    const lotPieces = identifiant(p('piecesEntretien'));
+    if (lotPieces !== null) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(lotPieces) }, { headers: ENTETES });
     // Sortie d'un ou plusieurs locataires (Arno, 19/10/2026) — LECTURE SEULE.
     // 🔴 Arno (20/11/2026, option B) — la page « Supprimer un/des locataire(s) » retrouve aussi les sorties déjà enregistrées.
     if (p('sortiesEnregistrees') !== null) {

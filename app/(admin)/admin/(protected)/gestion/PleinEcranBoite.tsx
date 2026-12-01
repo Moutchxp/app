@@ -16,6 +16,7 @@ import { brouillonAdresse } from './EcrireFlottant';
 import { preparerBrouillon, type VoieRedaction } from '../../../../lib/gestion/redaction';
 import { preremplirDemande, type DemandeEcriture } from '../../../../lib/gestion/mailSyndic';
 import { detailAPreparer, pastilleVingt } from '../../../../lib/location/vingtPourcent';
+import { detailPastilleEntretiens, INFOBULLE_ENTRETIENS, TITRE_ENTRETIENS } from '../location/Entretiens';
 // La traduction « brouillon en base → brouillon d'éditeur », PURE et éprouvée sans écran.
 import { cleFenetreBrouillon, reprendreBrouillon, type BrouillonEnregistre as BrouillonLu }
   from '../../../../lib/gestion/brouillonReprise';
@@ -101,7 +102,7 @@ export function PleinEcranBoite({
   enfantAClasser, auto, onAuto, redaction = null, onNonLus, onTotalEtiquette, corbeilleDisponible = false, peutEcrire = false,
   piecesDisponibles = false, ecrireA = null, onEcrireAConsomme, onFicheAnnuaire, onHistorique, onFicheBien, bienCourant = null,
   versionDonnees = 0, onListeRelue,
-  onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
+  onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, onEntretiens, entretiensPastille = 0, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
   onRelever, releveEnCours = false, filtre = null, onFiltre, etoile = false, onEtoileFiltre,
   onClassementChange, onBrouillonsChange, onRetourHistoriqueBien,
 }: {
@@ -203,6 +204,9 @@ export function PleinEcranBoite({
   vingtRetards?: number;
   /** 🔴 Arno (25/11/2026) — « AGO passée » + « AGO < 1 mois – À préparer » : la pastille VERTE (masquée à 0). */
   vingtAPreparer?: number;
+  /** 🔴 Arno (01/12/2026, 11h34) — « Entretiens », l'entrée juste sous « 20 % à restituer » et avant « Syndics » ; sa pastille : Alerte + Dépassé (masquée à 0). */
+  onEntretiens?: () => void;
+  entretiensPastille?: number;
   /** Le nombre de préavis EN ALERTE (pastille rouge ; aucune à 0). */
   preavisEnAlerte?: number;
   onAnnuaire?: () => void;
@@ -1079,6 +1083,20 @@ export function PleinEcranBoite({
                       <span className="cm-pastille-jour cm-pastille-vif" data-pastille-vingt-total={p.total} title={p.detail} aria-label={p.detail}>{p.total}</span>)}
                   </span>}
                 </button>); })()}
+              </li>
+            )}
+            {/* 🔴🔴 Arno (01/12/2026, 11h34) — « Entretiens », juste SOUS « 20 % à restituer » et avant « Syndics », même style ; sa pastille rouge vif :
+                les locataires en « Alerte » + « Entretien dépassé ». Une entrée AJOUTÉE : les autres gardent leur ordre et leur place. */}
+            {onEntretiens && (
+              <li>
+                <button type="button" className="cm-entree" data-raccourci="entretiens" onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
+                  title={INFOBULLE_ENTRETIENS}>
+                  <span className="cm-nom"><span className="cm-texte">{TITRE_ENTRETIENS}</span></span>
+                  {entretiensPastille > 0 && <span className="cm-pastilles">
+                    <span className="cm-pastille-jour cm-pastille-vif" data-pastille-entretiens={entretiensPastille} title={detailPastilleEntretiens(entretiensPastille)}
+                      aria-label={detailPastilleEntretiens(entretiensPastille)}>{entretiensPastille}</span>
+                  </span>}
+                </button>
               </li>
             )}
             {/* 🔴 LOT ANNUAIRE-SYNDICS — « Syndics », SOUS « Événements », comme demandé. Une entrée AJOUTÉE : celles

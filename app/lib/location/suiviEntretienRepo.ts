@@ -1,0 +1,182 @@
+import { query, withTransaction, type RequeteTx } from '../db/client';
+import type { Auteur } from '../gestion/gestes';
+import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
+import { statutBienDisponible } from '../gestion/statutBienRepo';
+import { sqlLiensDuBien } from '../gestion/rattachement';
+import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
+import { deposerFactureEntretien } from '../stockage';
+import { colonneExisteMemo } from './sondeLocation';
+import { entretienDisponible, periodiciteDisponible } from './entretienAnnexeRepo';
+import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
+import { nouvelleDateAnniversaire, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
+import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
+
+/**
+ * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) — LECTURE ET « FACTURE REÇUE ». IMPUR (base, stockage). ═══════════════════════════════════════
+ * Les lignes : les biens EN GESTION (le statut du bien, sinon la date de fin, comme le portefeuille), « Entretien à prévoir » = Oui, au moins un locataire
+ * en place ; une ligne par locataire en place (l'occupation sans sortie). Les échéances : les entretiens en cours du bien (526 : la périodicité).
+ * « Facture reçue » (527) : en une transaction — l'échéance réalisée reçoit `retire_le` (jamais effacée), la nouvelle (réalisation + périodicité) est
+ * ajoutée, la réalisation inscrite (ajout seul) avec sa facture ; tous les refus AVANT la première écriture ; journal du bien.
+ */
+export const realisationDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_lot_entretien_realisation', 'nouvel_entretien_id');
+const SANS_527 = 'Le suivi des entretiens n’est pas encore installé (migrations 526 et 527) : rien n’est enregistré.';
+
+/** Le filtre « bien en gestion » (la règle du portefeuille : le statut du bien fait foi ; sans lui, la date de fin) ; jamais une annexe. */
+async function sqlEnGestion(alias: string): Promise<string> {
+  const statut = await statutBienDisponible();
+  const sortie = (await colonneExisteMemo('gestion_annuaire_lot', 'sorti_portefeuille_le')) ? ` AND ${alias}.sorti_portefeuille_le IS NULL` : '';
+  return `${statut ? `${alias}.statut_bien = 'en_gestion'` : `(${alias}.gestion_fin IS NULL OR ${alias}.gestion_fin > ${SQL_AUJOURDHUI_PARIS})${sortie}`}
+    AND NOT EXISTS (SELECT 1 FROM gestion_lot_annexe ax WHERE ax.annexe_id = ${alias}.id)`;
+}
+
+export async function lireSuiviEntretiens(): Promise<SuiviEntretiensLu> {
+  const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
+  const aujourdhui = j[0].j;
+  const realisationDispo = await realisationDisponible();
+  if (!(await entretienDisponible())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: realisationDispo };
+  const { rows: occ } = await query<{ lot: string; cle: string | null; logement: string | null; occ: string; loc: string; nom: string; entree: string | null }>(
+    `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle,
+            nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '') AS logement,
+            o.id::text AS occ, l.id::text AS loc, coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(l.prenom), ''), l.nom)), ''), '—') AS nom, o.entree::text AS entree
+       FROM gestion_annuaire_lot lo
+       JOIN gestion_annuaire_occupation o ON o.lot_id = lo.id AND o.sortie IS NULL AND o.absent_le IS NULL
+       JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
+      WHERE lo.entretien_a_prevoir IS TRUE AND ${await sqlEnGestion('lo')}
+      ORDER BY lo.id, l.nom_normalise, l.id`);
+  if (occ.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo };
+  const lots = [...new Set(occ.map((r) => Number(r.lot)))];
+  const echeances = await echeancesDesLots(lots, realisationDispo);
+  const realisations = realisationDispo ? await realisationsDesLots(lots) : new Map<number, RealisationEntretien[]>();
+  const vivante = await conditionCoordonneeVivante('c');
+  const { rows: mails } = await query<{ loc: string; adresse: string }>(
+    `SELECT c.sujet_id::text AS loc, btrim(coalesce(c.valeur_brute, c.valeur)) AS adresse FROM gestion_annuaire_contact c
+      WHERE c.sujet = 'locataire' AND c.sujet_id = ANY($1::bigint[]) AND c.sorte = 'email' AND c.absent_le IS NULL${vivante}
+        AND btrim(coalesce(c.valeur_brute, c.valeur, '')) <> '' ORDER BY c.rang, c.id`, [[...new Set(occ.map((r) => Number(r.loc)))]]);
+  const emailsDe = (loc: string): string[] => [...new Set(mails.filter((m) => m.loc === loc).map((m) => m.adresse))];
+  const lignes: LigneEntretien[] = occ.map((r) => {
+    const lotId = Number(r.lot);
+    return {
+      cle: `${lotId}-${r.loc}`, lotId, lotCle: r.cle, logement: r.logement,
+      locataire: { locataireId: Number(r.loc), occupationId: Number(r.occ), nom: r.nom, emails: emailsDe(r.loc), entree: r.entree },
+      colocataires: occ.filter((x) => x.lot === r.lot && x.loc !== r.loc).map((x) => x.nom),
+      echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
+    };
+  });
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo };
+}
+
+/** Les entretiens EN COURS de chaque bien (la périodicité : 12 sans la 526) et s'ils sont issus d'une réalisation. */
+async function echeancesDesLots(lots: readonly number[], avecRealisation: boolean): Promise<Map<number, EcheanceEntretien[]>> {
+  const avecPeriodicite = await periodiciteDisponible();
+  const { rows } = await query<{ id: string; lot: string; sorte: SorteEntretien; nom: string | null; d: string | null; p: number | null; issue: boolean }>(
+    `SELECT e.id::text, e.lot_id::text AS lot, e.sorte, e.nom, e.date_anniversaire::text AS d, ${avecPeriodicite ? 'e.periodicite_mois' : 'NULL::integer'} AS p,
+            ${avecRealisation ? 'EXISTS (SELECT 1 FROM gestion_lot_entretien_realisation r WHERE r.nouvel_entretien_id = e.id)' : 'false'} AS issue
+       FROM gestion_lot_entretien e WHERE e.lot_id = ANY($1::bigint[]) AND e.retire_le IS NULL
+      ORDER BY e.lot_id, CASE e.sorte WHEN 'chaudiere' THEN 0 WHEN 'ramonage' THEN 1 ELSE 2 END, e.id`, [lots]);
+  const out = new Map<number, EcheanceEntretien[]>();
+  for (const r of rows) {
+    const l = out.get(Number(r.lot)) ?? [];
+    l.push({ entretienId: Number(r.id), sorte: r.sorte, nom: r.nom, dateAnniversaire: r.d, periodiciteMois: r.p ?? PERIODICITE_DEFAUT, issueDUneRealisation: r.issue === true });
+    out.set(Number(r.lot), l);
+  }
+  return out;
+}
+
+/** L'historique des réalisations de chaque bien (la plus récente d'abord) — consultable, jamais effacé. */
+async function realisationsDesLots(lots: readonly number[]): Promise<Map<number, RealisationEntretien[]>> {
+  const { rows } = await query<{ id: string; lot: string; sorte: SorteEntretien; nom: string | null; d: string | null; r: string; p: number; n: string; f: string; piece: string | null; le: string; par: string }>(
+    `SELECT id::text, lot_id::text AS lot, sorte, nom, date_anniversaire::text AS d, date_realisation::text AS r, periodicite_mois AS p, nouvelle_date::text AS n,
+            facture_nom AS f, facture_piece_id::text AS piece, to_char(saisi_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, saisi_par_libelle AS par
+       FROM gestion_lot_entretien_realisation WHERE lot_id = ANY($1::bigint[]) ORDER BY saisi_le DESC, id DESC`, [lots]);
+  const out = new Map<number, RealisationEntretien[]>();
+  for (const x of rows) {
+    const l = out.get(Number(x.lot)) ?? [];
+    l.push({ id: Number(x.id), sorte: x.sorte, nom: x.nom, dateAnniversaire: x.d, dateRealisation: x.r, periodiciteMois: x.p, nouvelleDate: x.n, factureNom: x.f,
+      facturePieceId: x.piece === null ? null : Number(x.piece), saisiLe: x.le, saisiPar: x.par });
+    out.set(Number(x.lot), l);
+  }
+  return out;
+}
+
+/** Les pièces jointes proposables comme facture : celles des mails de l'historique du bien (les plus récentes d'abord). LECTURE SEULE. */
+export async function piecesProposeesFacture(lotId: number): Promise<{ id: number; nom: string; typeMime: string | null; recuLe: string | null; objet: string | null }[]> {
+  // l'historique d'un bien : ses mails rattachés (`sqlLiensDuBien`, la seule lecture de l'historique), par la clé WIPPIMMO du bien
+  const { rows: lot } = await query<{ cle: string | null }>('SELECT wippimmo_id::text AS cle FROM gestion_annuaire_lot WHERE id = $1', [lotId]);
+  if (lot[0]?.cle == null) return [];
+  const { rows } = await query<{ id: string; nom: string; type: string | null; le: string | null; objet: string | null }>(
+    `SELECT p.id::text, coalesce(nullif(btrim(p.nom_fichier), ''), 'pièce ' || p.id) AS nom, p.type_mime AS type,
+            to_char(m.recu_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY') AS le, m.objet
+       FROM gestion_piece p JOIN gestion_message m ON m.id = p.message_id
+      WHERE p.message_id IN (SELECT r.message_id FROM gestion_rattachement r WHERE ${sqlLiensDuBien('r')} AND r.cible_cle = $1)
+      ORDER BY m.recu_le DESC NULLS LAST, p.id DESC LIMIT 60`, [lot[0].cle]);
+  return rows.map((r) => ({ id: Number(r.id), nom: r.nom, typeMime: r.type, recuLe: r.le, objet: r.objet }));
+}
+
+export type IssueFacture = { etat: 'ok'; data: { realisations: number; nouvellesDates: { libelle: string; date: string }[] } } | { etat: 'refus'; motif: string };
+class Refus extends Error {}
+
+/**
+ * « Facture reçue » : la réalisation d'un ou de plusieurs entretiens EN COURS du bien. `fichier` : un fichier téléversé (déposé sur le stockage AVANT la
+ * transaction, seulement si tout le reste est valide) ; sinon `pieceId` : une pièce jointe d'un mail de l'historique du bien.
+ */
+export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisation?: unknown; entretienIds?: unknown; pieceId?: unknown },
+  fichier: { nom: string; typeMime: string | null; octets: Buffer } | null, auteur: Auteur,
+  deps: { deposer: typeof deposerFactureEntretien } = { deposer: deposerFactureEntretien }): Promise<IssueFacture> {
+  if (!(await realisationDisponible()) || !(await periodiciteDisponible())) return { etat: 'refus', motif: SANS_527 };
+  const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
+  const v = verifierFactureRecue({ ...brut, fichier: fichier !== null }, j[0].j);
+  if (!v.ok) return { etat: 'refus', motif: v.motif };
+  if (fichier !== null) {
+    const r0 = refusPiece({ nom: fichier.nom, typeMime: fichier.typeMime, taille: fichier.octets.byteLength }, []);
+    if (r0 !== null) return { etat: 'refus', motif: r0 };
+  }
+  // la pièce jointe : celle d'un mail de l'historique de CE bien (un identifiant forgé ne lit pas la pièce d'un autre bien)
+  let piece: { id: number; nom: string; type: string | null } | null = null;
+  if (v.pieceId !== null) {
+    const p = (await piecesProposeesFacture(lotId)).find((x) => x.id === v.pieceId);
+    if (p === undefined) return { etat: 'refus', motif: 'Cette pièce jointe n’est pas celle d’un mail de ce bien : rien n’est enregistré.' };
+    piece = { id: p.id, nom: p.nom, type: p.typeMime };
+  }
+  // les entretiens : en cours, de CE bien (relus avant tout dépôt)
+  const { rows: avant } = await query<{ id: string }>('SELECT id::text FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL AND id = ANY($2::bigint[])', [lotId, v.entretienIds]);
+  if (avant.length !== v.entretienIds.length) return { etat: 'refus', motif: 'Un des entretiens choisis n’est plus en cours sur ce bien (la page a changé) : rechargez la page. Rien n’est enregistré.' };
+  let depot: { cle: string; taille: number; type: string; nom: string } | null = null;
+  if (fichier !== null) {
+    const type = typePiece(fichier.nom, fichier.typeMime) ?? 'application/octet-stream';
+    const d = await deps.deposer(fichier.octets, type, { lotId, tailleMaxOctets: PIECE_MAX_OCTETS });
+    if (!d.depose) return { etat: 'refus', motif: `La facture n’a pas pu être déposée : ${d.motif}. Rien n’est enregistré.` };
+    depot = { cle: d.cle, taille: d.taille, type, nom: fichier.nom };
+  }
+  try {
+    const issue = await withTransaction(async (q: RequeteTx) => {
+      const { rows } = await q<{ id: string; sorte: SorteEntretien; nom: string | null; d: string | null; p: number }>(
+        `SELECT id::text, sorte, nom, date_anniversaire::text AS d, periodicite_mois AS p FROM gestion_lot_entretien
+          WHERE lot_id = $1 AND retire_le IS NULL AND id = ANY($2::bigint[]) ORDER BY id FOR UPDATE`, [lotId, v.entretienIds]);
+      // relu sous verrou, AVANT toute écriture : un entretien retiré entre-temps arrête tout
+      if (rows.length !== v.entretienIds.length) throw new Refus('Un des entretiens choisis n’est plus en cours sur ce bien (la page a changé) : rechargez la page. Rien n’est enregistré.');
+      const nouvelles: { libelle: string; date: string }[] = [];
+      for (const e of rows) {
+        const date = nouvelleDateAnniversaire(v.dateRealisation, e.p);
+        await q('UPDATE gestion_lot_entretien SET retire_le = now(), retire_par_libelle = $2 WHERE id = $1', [Number(e.id), auteur.libelle]);
+        const { rows: n } = await q<{ id: string }>(
+          `INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5, $6) RETURNING id::text`,
+          [lotId, e.sorte, e.nom, date, e.p, auteur.libelle]);
+        await q(`INSERT INTO gestion_lot_entretien_realisation (lot_id, entretien_id, nouvel_entretien_id, sorte, nom, date_anniversaire, date_realisation, periodicite_mois,
+                   nouvelle_date, facture_piece_id, facture_cle_stockage, facture_nom, facture_type, facture_taille, saisi_par, saisi_par_libelle)
+                 VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, $9::date, $10, $11, $12, $13, $14, $15, $16)`,
+          [lotId, Number(e.id), Number(n[0].id), e.sorte, e.nom, e.d, v.dateRealisation, e.p, date, piece?.id ?? null, depot?.cle ?? null,
+            piece?.nom ?? depot?.nom ?? 'facture', piece?.type ?? depot?.type ?? null, depot?.taille ?? null, auteur.id, auteur.libelle]);
+        nouvelles.push({ libelle: libelleEntretien(e), date });
+      }
+      const fr = (d: string) => d.split('-').reverse().join('/');
+      await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_entretien_realise', $2, $3, $4)`,
+        [lotId, `entretien réalisé le ${fr(v.dateRealisation)} (facture « ${piece?.nom ?? depot?.nom ?? 'facture'} ») : ${nouvelles.map((x) => `${x.libelle} → prochaine date anniversaire ${fr(x.date)}`).join(' ; ')}`,
+          auteur.id, auteur.libelle]);
+      return nouvelles;
+    });
+    return { etat: 'ok', data: { realisations: issue.length, nouvellesDates: issue } };
+  } catch (e) {
+    if (e instanceof Refus) return { etat: 'refus', motif: e.message };
+    throw e;
+  }
+}

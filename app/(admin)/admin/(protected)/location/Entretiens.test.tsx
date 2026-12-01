@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { EcranEntretiens } from './Entretiens';
+import type { SuiviEntretiensLu } from '../../../../lib/location/suiviEntretien';
+
+/**
+ * 🔴🔴 Arno (01/12/2026, 11h34) — « Entretiens », sur le modèle du « 20 % à restituer » : les catégories et leurs compteurs, une ligne par locataire,
+ * « adresse e-mail manquante » en rouge, « Facture reçue » (date et facture obligatoires, la nouvelle date montrée), les boutons de la Gestion et de la
+ * Location. Vrais composants, route simulée : rien n'est écrit.
+ */
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const ech = (id: number, d: string | null, sorte: 'chaudiere' | 'ramonage' | 'autre' = 'chaudiere', p = 12) => ({ entretienId: id, sorte, nom: sorte === 'autre' ? '_TEST VMC' : null, dateAnniversaire: d, periodiciteMois: p, issueDUneRealisation: false });
+const ligne = (lot: number, loc: number, nom: string, echeances: ReturnType<typeof ech>[], emails = [`${nom.toLowerCase()}@exemple.test`], colocataires: string[] = []) => ({
+  cle: `${lot}-${loc}`, lotId: lot, lotCle: `W${lot}`, logement: `${lot} rue _TEST, 92300 LEVALLOIS-PERRET`, locataire: { locataireId: loc, occupationId: loc, nom, emails, entree: '2025-09-01' },
+  colocataires, echeances, realisations: [] });
+let donnees: SuiviEntretiensLu;
+let posts: { url: string; corps: unknown }[];
+let container: HTMLDivElement; let root: Root;
+beforeEach(() => {
+  donnees = { aujourdhui: '2026-12-01', disponible: true, realisationDisponible: true, lignes: [
+    ligne(7, 1, '_TEST Durand', [ech(1, '2026-11-15'), ech(2, '2027-06-01', 'ramonage')]),
+    ligne(8, 2, '_TEST Martin', [ech(3, '2026-12-20')], [], ['_TEST Bernard']),
+    ligne(8, 3, '_TEST Bernard', [ech(3, '2026-12-20')], ['bernard@exemple.test'], ['_TEST Martin']),
+    ligne(9, 4, '_TEST Petit', [ech(4, '2027-09-01', 'autre', 6)]),
+    ligne(10, 5, '_TEST Roux', [ech(5, null)]),
+  ] };
+  posts = [];
+  global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+    const url = String(u);
+    if (init?.method === 'POST') { posts.push({ url, corps: typeof init.body === 'string' ? JSON.parse(init.body) : init.body }); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { realisations: 1, nouvellesDates: [{ libelle: 'Chaudière', date: '2027-11-20' }] } }) } as unknown as Response; }
+    if (url.includes('piecesEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: [{ id: 40, nom: 'facture _TEST.pdf', recuLe: '20/11/2026', objet: 'Re: entretien' }] }) } as unknown as Response;
+    return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.restoreAllMocks(); });
+const calmer = async () => { await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); }); };
+const monter = async () => { await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/location' })); }); await calmer(); };
+const bouton = (t: string, dans: ParentNode = document.body) => [...dans.querySelectorAll('button')].find((b) => b.textContent?.trim() === t) as HTMLButtonElement;
+
+describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les teintes du 20 %', () => {
+  it('Entretien dépassé (rouge), Alerte (orange), À venir, Date à renseigner, À jour ; une ligne par locataire (colocation : une chacun)', async () => {
+    await monter();
+    const cats = [...container.querySelectorAll('[data-ent-categorie]')];
+    expect(cats.map((c) => [c.getAttribute('data-ent-categorie'), c.getAttribute('data-ent-nombre'), c.getAttribute('data-vgp-teinte')])).toEqual([
+      ['depasse', '1', 'alerte'], ['alerte', '2', 'urgence'], ['a_venir', '1', 'attente'], ['date_a_renseigner', '1', null], ['a_jour', '0', 'faites']]);
+    expect(cats.map((c) => c.querySelector('summary')?.textContent)).toEqual(['Entretien dépassé 1', 'Alerte 2', 'À venir 1', 'Date à renseigner 1', 'À jour 0']);
+    expect(cats[0].querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille'); // rouge, comme l'urgence du 20 %
+    expect([...cats[1].querySelectorAll('[data-ent-ligne]')].map((l) => l.getAttribute('data-ent-ligne'))).toEqual(['8-3', '8-2']); // même date, même bien : par nom
+    expect(cats[1].querySelector('[data-ent-ligne="8-2"] [data-ent-locataire]')?.textContent).toBe('_TEST Martin · colocation avec _TEST Bernard');
+  });
+  it('la ligne : chaque entretien et son échéance ; « adresse e-mail manquante » en rouge ; le détail (bloc gris) avec la périodicité', async () => {
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="7-1"]') as HTMLElement;
+    expect(l.querySelector('[data-ent-echeances]')?.textContent).toBe('Chaudière dépassée depuis le 15/11/2026 (16 jours) · Ramonage avant le 01/06/2027 — dans 182 jours');
+    expect(container.querySelector('[data-ent-ligne="8-2"] [data-ent-sans-email]')?.textContent).toBe('adresse e-mail manquante');
+    expect(container.querySelector('[data-ent-ligne="8-3"] [data-ent-sans-email]')).toBeNull();
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    expect(l.querySelector('[data-ent-detail]')?.textContent).toContain('date anniversaire le 15/11/2026 · périodicité 12 mois (1 an)');
+    expect(l.querySelector('[data-ent-realisations-vide]')?.textContent).toBe('Aucune facture reçue pour ce bien.');
+  });
+});
+
+describe('🔴 « Facture reçue »', () => {
+  it('les entretiens en alerte ou dépassés cochés d’avance ; date et facture obligatoires ; la nouvelle date montrée ; envoyé, la page se relit', async () => {
+    await monter();
+    await act(async () => { (container.querySelector('[data-ent-facture="7-1"]') as HTMLButtonElement).click(); });
+    await calmer();
+    const f = document.querySelector('[data-ent-fenetre-facture]') as HTMLElement;
+    expect([...f.querySelectorAll<HTMLInputElement>('[data-ent-choix]')].map((c) => [c.getAttribute('data-ent-choix'), c.checked])).toEqual([['1', true], ['2', false]]);
+    await act(async () => { bouton('Enregistrer').click(); });
+    expect(f.querySelector('[data-ent-refus]')?.textContent).toBe('La date de réalisation est obligatoire.');
+    const date = f.querySelector('[data-ent-date-realisation]') as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(date, '2026-11-20'); date.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(f.querySelector('[data-ent-nouvelle-date]')?.textContent).toBe('Nouvelle date anniversaire : Chaudière le 20/11/2027');
+    await act(async () => { bouton('Enregistrer').click(); });
+    expect(f.querySelector('[data-ent-refus]')?.textContent).toBe('La facture est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.');
+    expect(posts).toEqual([]);
+    await act(async () => { (f.querySelector('[data-ent-piece="40"]') as HTMLInputElement).click(); });
+    await act(async () => { bouton('Enregistrer').click(); });
+    await calmer();
+    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40 } }]);
+    expect(document.querySelector('[data-ent-fenetre-facture]')).toBeNull();
+    expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Facture enregistrée — Chaudière : prochaine date anniversaire le 20/11/2027');
+  });
+  it('sans les migrations 526-527 : la mention, et « Facture reçue » inactif', async () => {
+    donnees = { ...donnees, realisationDisponible: false };
+    await monter();
+    expect(container.querySelector('[data-ent-sans-527]')).not.toBeNull();
+    expect((container.querySelector('[data-ent-facture="7-1"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('🔴 les boutons : Gestion (colonne de gauche, sous « 20 % à restituer » et avant « Syndics ») et Location (ligne de titre, après « 20 % »)', () => {
+  it('l’ordre de la colonne de gauche de la Gestion ; rien d’autre ne bouge', () => {
+    const src = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
+    const i20 = src.indexOf('data-raccourci="vingt-pourcent"'); const iEnt = src.indexOf('data-raccourci="entretiens"'); const iSyn = src.indexOf('<span className="cm-texte">Syndics</span>');
+    expect(i20).toBeGreaterThan(0);
+    expect(iEnt).toBeGreaterThan(i20);
+    expect(iSyn).toBeGreaterThan(iEnt);
+    expect(src).toContain('title={INFOBULLE_ENTRETIENS}');
+    expect(src).toContain('data-pastille-entretiens={entretiensPastille}');
+  });
+  it('la Location : « Entretiens » juste après « 20 % à restituer » sur la ligne de titre', () => {
+    const src = readFileSync('app/(admin)/admin/(protected)/location/page.tsx', 'utf8');
+    expect(src).toContain('<BoutonVingtPourcent /><BoutonEntretiens />');
+  });
+  it('les lectures par la route de la tuile (Gestion : la sienne, jamais celle de la Location) ; l’écriture par la Location', () => {
+    const g = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');
+    expect(g).toContain('usePastilleEntretiens(API_PREAVIS_GESTION)');
+    expect(g).toContain('<EcranEntretiens api={API_PREAVIS_GESTION}');
+    expect(readFileSync('app/(admin)/api/admin/gestion/preavis/route.ts', 'utf8')).toContain("p.get('suiviEntretiens') !== null");
+  });
+});

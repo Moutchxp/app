@@ -8,6 +8,7 @@ import { brouillonReponseDeLaLigne, MENTION_ENVOI_NON_AUTORISE, ModuleMailLigne,
 import { EchangesLigne } from './EchangesVingt';
 import { CSS_FENETRE_RESTITUTION, FenetreRestitutionVingt } from './FenetreRestitutionVingt';
 import type { BrouillonEcran } from '../gestion/Redaction';
+import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import {
   agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
@@ -216,23 +217,24 @@ function Categorie({ cle, lignes, aujourdhui, onRestituer, ouvert, onBasculer, c
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); setFiltre(presse ? null : k); if (!presse) onBasculer(true); }}>{libelle} · {n}</button>
     );
   };
+  // 🔴 (01/12/2026) l'enveloppe du bloc est PARTAGÉE avec le suivi des entretiens (`BlocCategorieSuivi`) : le rendu est le même qu'avant
   return (
-    <section className={`vgp-bloc vgp-cat vgp-cat--${cle}${rouge ? ' vgp-cat--a-faire' : ''}${teinte(cle)}`} data-vgp-filtre={actif ?? ''} data-vgp-teinte={TEINTES_BLOCS_VINGT[cle]} aria-label={TITRES_CATEGORIES[cle]} data-vgp-categorie={cle} data-vgp-nombre={c.total}>
-      <details open={ouvert} onToggle={(e) => onBasculer(e.currentTarget.open)} className="vgp-repli">
-        {/* un clic ailleurs sur l'en-tête : le comportement d'avant (ouvrir / fermer, tout le contenu) — le filtre est retiré */}
-        <summary className="vgp-titre" onClick={() => setFiltre(null)}>{TITRES_CATEGORIES[cle]} <span className={rouge ? 'vgp-pastille' : vert ? 'vgp-pastille vgp-pastille--vert' : 'loc-pastille'} data-vgp-compteur>{c.total}</span>
-          {/* 🔴🔴 Arno (25/11/2026) — deux capsules empilées, visibles même repliée : verte « AGO officielle · N », rouge « AGO projetée · N » ; à 0, grisée */}
-          <span className="vgp-capsules" data-vgp-capsules>
-            {capsule('officielle', 'vert', 'AGO officielle')}
-            {capsule('projetee', 'rouge', 'AGO projetée')}
-          </span></summary>
-        {actif !== null && <p className="vgp-filtre-actif" role="status" data-vgp-filtre-actif={actif}>
-          Filtre actif : {actif === 'officielle' ? 'AGO officielle' : 'AGO projetée'} ({c[actif]} locataire{c[actif] > 1 ? 's' : ''}) — cliquez sur le titre pour tout afficher.</p>}
-        {lignes.length === 0 ? <p className="loc-muet" data-vgp-categorie-vide>Aucun locataire.</p>
-          : <ul className="vgp-liste">{vues.map((l) => <LigneLocataire key={l.sortieId} l={l} aujourdhui={aujourdhui} onRestituer={onRestituer} />)}</ul>}
-        {children}
-      </details>
-    </section>
+    <BlocCategorieSuivi classes={`vgp-cat--${cle}${rouge ? ' vgp-cat--a-faire' : ''}${teinte(cle)}`} titre={TITRES_CATEGORIES[cle]} compteur={c.total}
+      ton={rouge ? 'rouge' : vert ? 'vert' : null} ouvert={ouvert} onBasculer={onBasculer}
+      donnees={{ 'data-vgp-filtre': actif ?? '', 'data-vgp-teinte': TEINTES_BLOCS_VINGT[cle], 'data-vgp-categorie': cle, 'data-vgp-nombre': c.total }}
+      // un clic ailleurs sur l'en-tête : le comportement d'avant (ouvrir / fermer, tout le contenu) — le filtre est retiré
+      onClicTitre={() => setFiltre(null)}
+      enTete={/* 🔴🔴 Arno (25/11/2026) — deux capsules empilées, visibles même repliée : verte « AGO officielle · N », rouge « AGO projetée · N » ; à 0, grisée */
+        <span className="vgp-capsules" data-vgp-capsules>
+          {capsule('officielle', 'vert', 'AGO officielle')}
+          {capsule('projetee', 'rouge', 'AGO projetée')}
+        </span>}>
+      {actif !== null && <p className="vgp-filtre-actif" role="status" data-vgp-filtre-actif={actif}>
+        Filtre actif : {actif === 'officielle' ? 'AGO officielle' : 'AGO projetée'} ({c[actif]} locataire{c[actif] > 1 ? 's' : ''}) — cliquez sur le titre pour tout afficher.</p>}
+      {lignes.length === 0 ? <p className="loc-muet" data-vgp-categorie-vide>Aucun locataire.</p>
+        : <ul className="vgp-liste">{vues.map((l) => <LigneLocataire key={l.sortieId} l={l} aujourdhui={aujourdhui} onRestituer={onRestituer} />)}</ul>}
+      {children}
+    </BlocCategorieSuivi>
   );
 }
 
@@ -567,13 +569,11 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
   const manques = s.etat === 'ok' ? [] : manquesDeLaLigne(l);
   const adresse = l.logement ?? `Bien ${l.lotId}`;
   const noms = l.locataires.length > 0 ? l.locataires.join(', ') : `Sortie n° ${l.sortieId}`;
+  // 🔴 (01/12/2026) l'enveloppe de la ligne est PARTAGÉE avec le suivi des entretiens (`CarteLigneSuivi`) : le rendu est le même qu'avant
   return (
-    <li className={`vgp-ligne vgp-ligne--${alerte}`} data-vgp-sortie={l.sortieId} data-vgp-alerte={alerte} data-vgp-ouvert={ouvert ? '1' : '0'}>
-      <div className="vgp-ligne-tete" onClick={basculer}>
-        <button type="button" className="vgp-chevron" aria-expanded={ouvert} aria-controls={detailId} onClick={(e) => { e.stopPropagation(); basculer(); }}
-          aria-label={ouvert ? 'Replier le détail' : 'Déplier le détail'} data-vgp-deplier>{ouvert ? '▾' : '▸'}</button>
+    <CarteLigneSuivi classes={`vgp-ligne--${alerte}`} donnees={{ 'data-vgp-sortie': l.sortieId, 'data-vgp-alerte': alerte }} ouvert={ouvert} onBasculer={basculer} detailId={detailId}
+      gauche={<>
         {/* 🔴 (Arno, 24/11/2026, 23h40) À GAUCHE, trois lignes : l'adresse, le(s) nom(s), la date limite et son compte à rebours */}
-        <div className="vgp-ligne-gauche">
           <p className="vgp-ligne-adresse vgp-une-ligne" title={adresse} data-vgp-adresse>{adresse}</p>
           <p className="vgp-nom vgp-une-ligne" title={noms} data-vgp-noms>{noms}</p>
           {s.etat === 'ok' ? (() => {
@@ -582,9 +582,9 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
             return <p className="vgp-ligne-limite" data-vgp-limite={s.limite}><span className="vgp-limite-texte vgp-une-ligne">Restitution au plus tard le {dateFr(s.limite)}</span>{' '}
               <span className={`vgp-rebours vgp-rebours--${c.ton}`} data-vgp-rebours={c.ton}>{c.texte}</span></p>;
           })() : <p className="vgp-ligne-limite vgp-ligne-manque vgp-une-ligne" data-vgp-manque-ligne={manques.join(',')}>{manques.join(' · ')}</p>}
-        </div>
+      </>}
+      droite={<>
         {/* À DROITE : l'étiquette colorée de l'AG (et, dessous, la mention de date provisoire), puis les deux boutons */}
-        <div className="vgp-ligne-droite" onClick={(e) => e.stopPropagation()}>
           <span className="vgp-ligne-ago">
             {s.etat === 'ok' && (() => { const e = etiquetteAgo(s.ago); return <span className={`vgp-etiquette vgp-etiquette--${e.ton}`} data-vgp-ago={`${s.ago.date}:${s.ago.statut}`}>{e.texte}</span>; })()}
             <span className="vgp-incertaine vgp-une-ligne" {...(aConfirmer ? { 'data-vgp-ago-a-confirmer': '' } : s.etat === 'ok' && s.incertaine ? { 'data-vgp-incertaine': '' } : { 'aria-hidden': true })}>
@@ -604,13 +604,9 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
             <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onRestituer(l)} data-vgp-restituer={l.sortieId}>{LIBELLE_FAIRE_RESTITUTION}</button>
           </span>
           </span>
-        </div>
-      </div>
-      {/* le détail : RIEN de ce qui est déjà sur la ligne (ni la date limite, ni le compte à rebours, ni l'AG) */}
-      <div id={detailId} className="vgp-ligne-detail" hidden={!ouvert} data-vgp-detail>
-        <CorpsDeLaLigne l={l} deplie={ouvert} ouvertInitial={mailInitial === l.sortieId} />
-      </div>
-    </li>
+      </>}
+      // le détail : RIEN de ce qui est déjà sur la ligne (ni la date limite, ni le compte à rebours, ni l'AG)
+      detail={<CorpsDeLaLigne l={l} deplie={ouvert} ouvertInitial={mailInitial === l.sortieId} />} />
   );
 }
 

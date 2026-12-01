@@ -3,6 +3,7 @@ import { EnTetePage } from '../_composants/EnTetePage';
 import { accesLocation, REFUS_LOCATION } from './acces';
 import { AccueilLocation } from './AccueilLocation';
 import { BoutonVingtPourcent } from './BoutonVingtPourcent';
+import { BoutonEntretiens } from './Entretiens';
 import { redirectionAncienLien } from '../../../../lib/location/cheminCompteRendu';
 import { compterLotsVacants } from '../../../../lib/location/lotsVacantsRepo';
 import { titreLocation } from '../../../../lib/location/lotsVacants';
@@ -31,11 +32,12 @@ export default async function LocationPage({ searchParams }: { searchParams: Pro
           sur la ligne de « Location » (qui garde son style) ; au téléphone, il passe à la ligne entier */}
       <style>{CSS_TITRE_VACANTS + CSS_INTRO_VIDE}</style>
       {/* 🔴 Arno (23/11/2026) — sur la ligne du titre, à droite : « 20 % à restituer » en pleine page, avec sa pastille (rien d'autre ne bouge) */}
+      {/* 🔴 Arno (01/12/2026, 11h34) — « Entretiens », juste après « 20 % à restituer » (la Location n'a pas de colonne de gauche : son bouton est ici) */}
       {/* 🔴🔴 Arno (28/11/2026, 11h47) « Lots vacants : 15 dont 10 logements et 5 parkings » : le total, puis le décompte par type */}
       <EnTetePage titre={vacants === null ? titreLocation(null)
         : <>Location <span className="loc-titre-vacants" data-lots-vacants={vacants.total}
             data-lots-vacants-detail={vacants.parType.map((x) => `${x.type}:${x.n}`).join('|')}>{titreLocation(vacants).slice('Location '.length)}</span></>}
-        intro={INTRO_LOCATION} {...(autorise ? { actions: <BoutonVingtPourcent /> } : {})} />
+        intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent /><BoutonEntretiens /></> } : {})} />
       {autorise ? <AccueilLocation gestion={gestion} /> : (
         <div className="svv-card" style={{ color: 'var(--color-svv-muted)' }}>{REFUS_LOCATION}</div>
       )}

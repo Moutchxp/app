@@ -1,0 +1,275 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { CSS_LOCATION_ECRANS } from './commun';
+import { CSS_VINGT_POURCENT } from './VingtPourcent';
+import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
+import { FenetreCarte } from '../gestion/CartesPersonnes';
+import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
+import { libelleEntretien, libellePeriodicite } from '../../../../lib/location/entretien';
+import {
+  classerEntretiens, compteursEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
+  type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
+} from '../../../../lib/location/suiviEntretien';
+
+/**
+ * ══ 🔴🔴 « ENTRETIENS » — LE SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) ══════════════════════════════════════════════════════════════════════
+ * « un suivi un peu à l'image de celui que l'on a créé pour le suivi des "20 % à restituer" […] une cohérence de suivi avec une catégorie alerte ».
+ * Les enveloppes du 20 % (`SuiviCartes` : blocs colorés, compteurs, cartes de ligne) et sa feuille de style ; une ligne par locataire en place d'un bien
+ * en gestion dont « Entretien à prévoir » = Oui. « Facture reçue » : la date de réalisation et la facture (une pièce jointe d'un mail du bien, ou un
+ * fichier téléversé) ; la nouvelle date anniversaire = réalisation + périodicité. Le même écran sert la Location et la Gestion (une seule route).
+ * ⚠️ AUCUN IMPORT QUI TIRE `pg` (les types du dépôt seulement).
+ */
+/** Les écritures (« Facture reçue ») : droit Location, comme les gestes du 20 %. */
+export const API_ENTRETIENS = '/api/admin/location/entretiens';
+/** Les lectures : la route de la tuile (Location, ou Gestion en lecture seule), comme le 20 % — jamais la route de la Location depuis la Gestion. */
+export const API_LECTURE_LOCATION = '/api/admin/location';
+export const TITRE_ENTRETIENS = 'Entretiens';
+const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+
+/** La teinte de chaque catégorie : les jetons du 20 % (rouge, orange, attente, faites) ; « Date à renseigner » : sans teinte, comme « Dates manquantes ». */
+export const TEINTES_ENTRETIEN: Record<StatutEcheance, string | null> = { depasse: 'alerte', alerte: 'urgence', a_venir: 'attente', date_a_renseigner: null, a_jour: 'faites' };
+const TON_COMPTEUR: Record<StatutEcheance, TonCompteur> = { depasse: 'rouge', alerte: 'rouge', a_venir: null, date_a_renseigner: null, a_jour: 'vert' };
+/** Le ton du compte à rebours d'une échéance : les classes `vgp-rebours--*` du 20 % (rouge, normal, gris), et l'orange de l'alerte. */
+const CLASSE_REBOURS: Record<StatutEcheance, string> = { depasse: 'vgp-rebours vgp-rebours--rouge', alerte: 'vgp-rebours ent-rebours--orange', a_venir: 'vgp-rebours ent-rebours--neutre',
+  date_a_renseigner: 'vgp-rebours vgp-rebours--gris', a_jour: 'vgp-rebours ent-rebours--vert' };
+
+/** La pastille du bouton (Alerte + Dépassé) : lue une fois ; aucune pendant la lecture, ni en échec. */
+export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let vivant = true;
+    fetch(`${api}?suiviEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: SuiviEntretiensLu }>)
+      .then((d) => { if (vivant && d.etat === 'ok' && d.data) setN(compteursEntretiens(d.data.lignes, d.data.aujourdhui).pastille); })
+      .catch(() => { /* sans pastille */ });
+    return () => { vivant = false; };
+  }, [api]);
+  return n;
+}
+/** « 3 entretiens en alerte ou dépassés ». PUR. */
+export const detailPastilleEntretiens = (n: number): string => `${n} locataire${n > 1 ? 's' : ''} : entretien en alerte ou dépassé`;
+export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, factures reçues';
+
+/** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
+export function BoutonEntretiens() {
+  const n = usePastilleEntretiens();
+  return (
+    <a className="svv-btn svv-btn-outline gst-btn bvp" href="/admin/location/entretiens" data-bouton-entretiens title={INFOBULLE_ENTRETIENS}
+      aria-label={n > 0 ? `${TITRE_ENTRETIENS} — ${detailPastilleEntretiens(n)}` : TITRE_ENTRETIENS}>
+      <span>{TITRE_ENTRETIENS}</span>
+      <span className="bvp-plein" aria-hidden="true">⤢</span>
+      {n > 0 && <span className="bvp-pastille" data-pastille-entretiens={n} aria-hidden="true" title={detailPastilleEntretiens(n)}>{n}</span>}
+      {/* à côté de « 20 % à restituer » : un écart de 12 px ; au téléphone, à la ligne si la place manque */}
+      <style>{'.svv-page-actions:has([data-bouton-entretiens]){display:inline-flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}'}</style>
+    </a>
+  );
+}
+
+export function EcranEntretiens({ api, retour }: { api: string; retour?: ReactNode }) {
+  const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
+  const [version, setVersion] = useState(0);
+  const [recherche, setRecherche] = useState('');
+  const [ouverts, setOuverts] = useState<ReadonlySet<StatutEcheance>>(new Set(['depasse', 'alerte']));
+  const [facture, setFacture] = useState<LigneEntretien | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    fetch(`${api}?suiviEntretiens=1&v=${version}`, { cache: 'no-store' })
+      .then(async (r) => ({ statut: r.status, d: await r.json() as { etat?: string; data?: SuiviEntretiensLu; message?: string } }))
+      .then(({ statut, d }) => {
+        if (!vivant) return;
+        if (d.etat === 'ok' && d.data) setLu({ etat: 'ok', data: d.data });
+        else setLu({ etat: 'erreur', message: statut === 403 ? 'Accès refusé.' : d.message ?? 'Lecture impossible.' });
+      })
+      .catch(() => { if (vivant) setLu({ etat: 'erreur', message: 'Lecture impossible : le serveur n’a pas répondu.' }); });
+    return () => { vivant = false; };
+  }, [api, version]);
+  const ouvert = (k: StatutEcheance) => ({ ouvert: ouverts.has(k) || recherche.trim() !== '', onBasculer: (o: boolean) => setOuverts((s) => {
+    if (s.has(k) === o) return s;
+    const n = new Set(s); if (o) n.add(k); else n.delete(k); return n;
+  }) });
+  return (
+    <div className="loc-page vgp ent" data-ecran-entretiens>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS}</style>
+      {retour}
+      <header className="svv-page-head">
+        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{TITRE_ENTRETIENS}</h1></div>
+        <p className="svv-page-sub">Les entretiens à prévoir des biens en gestion (chaudière, ramonage, autres) : une ligne par locataire en place, la date anniversaire avant laquelle l’entretien doit être fait, les factures reçues.</p>
+      </header>
+      {message !== null && <p className="gst-info" role="status" data-ent-message>{message}</p>}
+      {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
+        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : (() => {
+          const d = lu.data;
+          if (!d.disponible) return <p className="loc-alerte loc-alerte--orange" role="status">Mise à jour de la base à appliquer (migration 379) : le suivi des entretiens se remplira dès qu’elle le sera.</p>;
+          const vues = filtrerEntretiens(d.lignes, recherche);
+          const cl = classerEntretiens(vues, d.aujourdhui);
+          return <>
+            {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Facture reçue » sera disponible dès qu’elle le sera.</p>}
+            <div className="vgp-recherche" role="search">
+              <input type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_ENTRETIENS}
+                aria-label={PLACEHOLDER_RECHERCHE_ENTRETIENS} autoComplete="off" data-ent-recherche />
+              {recherche !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setRecherche('')} aria-label="Effacer la recherche">×</button>}
+            </div>
+            {d.lignes.length === 0 && <p className="loc-muet" data-ent-aucun>Aucun locataire en place dans un bien en gestion avec un entretien à prévoir.</p>}
+            {ORDRE_CATEGORIES_ENTRETIEN.filter((k) => !(recherche.trim() !== '' && cl[k].length === 0)).map((k) => {
+              const t = TEINTES_ENTRETIEN[k];
+              return (
+                <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${TON_COMPTEUR[k] === 'rouge' && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
+                  titre={TITRES_CATEGORIES_ENTRETIEN[k]} compteur={cl[k].length} ton={cl[k].length > 0 ? TON_COMPTEUR[k] : null} {...ouvert(k)}
+                  donnees={{ 'data-ent-categorie': k, 'data-ent-nombre': cl[k].length, ...(t === null ? {} : { 'data-vgp-teinte': t }) }}>
+                  {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>
+                    : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
+                      peutFacturer={d.realisationDisponible} onFacture={setFacture} />)}</ul>}
+                </BlocCategorieSuivi>
+              );
+            })}
+          </>;
+        })()}
+      {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture} aujourdhui={lu.data.aujourdhui}
+        onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
+    </div>
+  );
+}
+
+/** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  peutFacturer: boolean; onFacture: (l: LigneEntretien) => void }) {
+  const [ouvert, setOuvert] = useState(false);
+  const detailId = useId();
+  const adresse = l.logement ?? `Bien ${l.lotId}`;
+  return (
+    <CarteLigneSuivi classes={`ent-ligne ent-ligne--${categorie}`} donnees={{ 'data-ent-ligne': l.cle, 'data-ent-categorie-ligne': categorie }} ouvert={ouvert}
+      onBasculer={() => setOuvert((o) => !o)} detailId={detailId}
+      gauche={<>
+        <p className="vgp-ligne-adresse vgp-une-ligne" title={adresse} data-ent-adresse>{adresse}</p>
+        <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.locataire.nom}{l.colocataires.length > 0 && <span className="loc-muet"> · colocation avec {l.colocataires.join(', ')}</span>}</p>
+        <p className="vgp-ligne-limite ent-echeances" data-ent-echeances>
+          {l.echeances.length === 0 ? <span className="vgp-rebours ent-rebours--orange">aucun entretien coché sur la fiche du bien</span>
+            : l.echeances.map((e, i) => { const s = statutEcheance(e, aujourdhui); return (
+              <span key={e.entretienId} className="ent-echeance" data-ent-echeance={e.entretienId} data-ent-statut={s}>{i > 0 && ' · '}
+                <strong>{libelleEntretien(e)}</strong> <span className={CLASSE_REBOURS[s]}>{mentionEcheance(e, aujourdhui)}</span></span>); })}
+        </p>
+        {l.locataire.emails.length === 0 && <p className="ent-sans-email" data-ent-sans-email>adresse e-mail manquante</p>}
+      </>}
+      droite={<span className="vgp-ligne-boutons">
+        <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}>Fiche du bien</a>
+        <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" disabled={!peutFacturer || l.echeances.length === 0}
+          onClick={() => onFacture(l)} data-ent-facture={l.cle}>Facture reçue</button>
+      </span>}
+      detail={<>
+        {/* le bloc gris du 20 % : les entretiens du bien, leur date anniversaire et leur périodicité */}
+        <dl className="vgp-dl-sortie" data-ent-detail>
+          {l.echeances.map((e) => (
+            <div key={e.entretienId}><dt>{libelleEntretien(e)}</dt>
+              <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
+                {e.issueDUneRealisation && <span className="loc-muet"> (posée par une facture reçue)</span>}</dd></div>
+          ))}
+          <div><dt>Locataire</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
+        </dl>
+        <h4 className="ent-historique-titre">Entretiens réalisés</h4>
+        {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucune facture reçue pour ce bien.</p> : (
+          <ul className="ent-historique" data-ent-realisations>
+            {l.realisations.map((r) => (
+              <li key={r.id} data-ent-realisation={r.id}><strong>{libelleEntretien(r)}</strong> réalisé le {dateFr(r.dateRealisation)}{r.dateAnniversaire !== null ? ` (échéance du ${dateFr(r.dateAnniversaire)})` : ''}
+                {' '}→ prochaine date anniversaire le {dateFr(r.nouvelleDate)} · facture « {r.factureNom} » <span className="loc-muet">— saisi le {r.saisiLe} par {r.saisiPar}</span></li>
+            ))}
+          </ul>
+        )}
+      </>} />
+  );
+}
+
+/**
+ * « Facture reçue » : les entretiens réalisés (ceux en alerte ou dépassés cochés d'avance), la date de réalisation (obligatoire, pas dans le futur), la
+ * facture (obligatoire) : une pièce jointe d'un mail du bien, ou un fichier téléversé. La nouvelle date anniversaire est montrée avant d'enregistrer.
+ */
+function FenetreFactureRecue({ api, l, aujourdhui, onFermer }: { api: string; l: LigneEntretien; aujourdhui: string; onFermer: (fait: string | null) => void }) {
+  const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutEcheance(e, aujourdhui))).map((e) => e.entretienId);
+  const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set(urgents.length > 0 ? urgents : l.echeances.map((e) => e.entretienId)));
+  const [date, setDate] = useState('');
+  const [pieces, setPieces] = useState<{ id: number; nom: string; recuLe: string | null; objet: string | null }[] | null>(null);
+  const [pieceId, setPieceId] = useState<number | null>(null);
+  const [fichier, setFichier] = useState<File | null>(null);
+  const [motif, setMotif] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const champ = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    fetch(`${api}?piecesEntretien=${l.lotId}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { id: number; nom: string; recuLe: string | null; objet: string | null }[] }>)
+      .then((d) => { if (vivant) setPieces(d.etat === 'ok' && d.data ? d.data : []); }).catch(() => { if (vivant) setPieces([]); });
+    return () => { vivant = false; };
+  }, [api, l.lotId]);
+  const enregistrer = async (): Promise<void> => {
+    if (envoi) return;
+    setEnvoi(true); setMotif(null);
+    try {
+      const ids = [...choisis];
+      const r = fichier !== null
+        ? await fetch(API_ENTRETIENS, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
+          f.set('lotId', String(l.lotId)); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); return f; })() })
+        : await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+          body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, dateRealisation: date, entretienIds: ids, pieceId }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] } };
+      if (d.etat === 'ok' && d.data) { onFermer(`✓ Facture enregistrée — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}`); return; }
+      setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
+    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
+  };
+  const valide = choisis.size > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= aujourdhui && (pieceId !== null || fichier !== null);
+  return (
+    <FenetreCarte titre="Facture reçue" onFermer={() => onFermer(null)}
+      boutons={[{ mot: 'Annuler', onClic: () => onFermer(null) }, { mot: envoi ? 'Enregistrement…' : 'Enregistrer', principal: true, onClic: () => { if (valide) void enregistrer(); else setMotif(manque()); } }]}
+      contenu={<div className="ent-facture" data-ent-fenetre-facture>
+        <p className="loc-muet">{l.logement ?? `Bien ${l.lotId}`} · {l.locataire.nom}</p>
+        <fieldset className="ent-facture-groupe"><legend>Entretiens réalisés *</legend>
+          {l.echeances.map((e) => (
+            <label key={e.entretienId} className="loc-coche"><input type="checkbox" checked={choisis.has(e.entretienId)} data-ent-choix={e.entretienId}
+              onChange={(ev) => setChoisis((s) => { const n = new Set(s); if (ev.target.checked) n.add(e.entretienId); else n.delete(e.entretienId); return n; })} />
+              {libelleEntretien(e)} <span className="loc-muet">({mentionEcheance(e, aujourdhui)} · {libellePeriodicite(e.periodiciteMois)})</span></label>
+          ))}
+        </fieldset>
+        <label className="loc-champ">Date de réalisation *
+          <input type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} data-ent-date-realisation /></label>
+        {/^\d{4}-\d{2}-\d{2}$/.test(date) && choisis.size > 0 && <p className="ent-nouvelle-date" data-ent-nouvelle-date>
+          Nouvelle date anniversaire : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => `${libelleEntretien(e)} le ${dateFr(nouvelleDateAnniversaire(date, e.periodiciteMois))}`).join(' · ')}</p>}
+        <fieldset className="ent-facture-groupe"><legend>Facture *</legend>
+          {pieces === null ? <p className="loc-muet">Lecture des pièces jointes…</p> : pieces.length === 0 ? <p className="loc-muet" data-ent-pieces-vide>Aucune pièce jointe dans les mails de ce bien.</p> : (
+            <div className="ent-pieces">{pieces.map((p) => (
+              <label key={p.id} className="loc-coche"><input type="radio" name="ent-piece" checked={pieceId === p.id} data-ent-piece={p.id}
+                onChange={() => { setPieceId(p.id); setFichier(null); }} />{p.nom} <span className="loc-muet">{[p.recuLe, p.objet].filter(Boolean).join(' · ')}</span></label>
+            ))}</div>)}
+          <p className="ent-ou">ou</p>
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => champ.current?.click()} data-ent-televerser>Téléverser la facture</button>
+          <input ref={champ} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,.doc,.docx" data-ent-fichier
+            onChange={(e) => { const f = e.target.files?.[0] ?? null; setFichier(f); if (f !== null) setPieceId(null); e.target.value = ''; }} />
+          {fichier !== null && <p data-ent-fichier-choisi>Fichier choisi : {fichier.name}</p>}
+        </fieldset>
+        {motif !== null && <p className="cp-refus" role="alert" data-ent-refus>{motif}</p>}
+      </div>} />
+  );
+
+  function manque(): string {
+    if (choisis.size === 0) return 'Choisissez le ou les entretiens réalisés.';
+    if (date === '') return 'La date de réalisation est obligatoire.';
+    if (date > aujourdhui) return 'La date de réalisation ne peut pas être dans le futur.';
+    return 'La facture est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.';
+  }
+}
+
+/** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme ; les classes vgp-* sont celles du 20 %. */
+export const CSS_ENTRETIENS = `
+/* plusieurs entretiens par ligne : la ligne prend la hauteur qu il faut (le 20 % reserve deux lignes au telephone) */
+.ent .vgp-ligne-gauche > .vgp-ligne-limite.ent-echeances{display:block;white-space:normal;height:auto;overflow:visible;line-height:1.35}
+.ent-rebours--orange{color:var(--color-svv-orange);font-weight:700}
+.ent-rebours--neutre{color:var(--color-svv-ink);font-weight:600}
+.ent-rebours--vert{color:var(--color-svv-green-ink);font-weight:700}
+.ent-echeance strong{font-weight:700;color:var(--color-svv-ink)}
+.ent-sans-email{margin:2px 0 0;color:var(--color-svv-red);font-weight:700;font-size:.85rem}
+.ent-historique-titre{margin:10px 0 4px;font-size:.9rem}
+.ent-historique{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:.88rem}
+.ent-facture{display:flex;flex-direction:column;gap:10px;text-align:left}
+.ent-facture-groupe{border:1px solid var(--color-svv-line);border-radius:12px;padding:8px 12px;margin:0;display:flex;flex-direction:column;gap:4px}
+.ent-facture-groupe legend{font-weight:700;padding:0 4px}
+.ent-pieces{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto}
+.ent-ou{margin:2px 0;color:var(--color-svv-muted);font-size:.85rem}
+.ent-nouvelle-date{margin:0;font-weight:700;color:var(--color-svv-green-ink)}
+`;
