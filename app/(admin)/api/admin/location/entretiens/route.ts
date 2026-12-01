@@ -3,6 +3,7 @@ import { exigerLocation } from '../../../../../lib/location/garde';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { enregistrerFactureRecue } from '../../../../../lib/location/suiviEntretienRepo';
 import { poserInterrupteur } from '../../../../../lib/location/rappelEntretienRepo';
+import { poserInterrupteurAlertes } from '../../../../../lib/location/alerteEntretienRepo';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 
 /**
@@ -38,6 +39,12 @@ export async function POST(request: Request): Promise<Response> {
       return json(r, r.etat === 'ok' ? 200 : 409);
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (corps?.action === 'interrupteur-alertes') {
+      // 🔴 (lot F1) « Alertes au service gestion » : indépendant de l'interrupteur des rappels aux locataires
+      if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
+      const r = await poserInterrupteurAlertes(corps.actif, auteur);
+      return r.etat === 'ok' ? json({ etat: 'ok' }) : json({ etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 530) : rien n’est enregistré.' }, 409);
+    }
     if (corps?.action === 'interrupteur') {
       if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
       const r = await poserInterrupteur(corps.actif, auteur);

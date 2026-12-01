@@ -43,6 +43,8 @@ const montage = () => {
     alerteVingt: async () => ({ etat: 'pas_le_moment' }),
     // 🔴 (01/12/2026, lot E3) le rappel des entretiens : doublé lui aussi (jamais la base sous les tests)
     rappelsEntretien: async () => ({ etat: 'hors_fenetre' }),
+    // 🔴 (01/12/2026, 14h07, lot F1) l'alerte interne « entretien dépassé » : doublée (jamais la base sous les tests)
+    alertesEntretien: async () => ({ etat: 'hors_fenetre' }),
   };
 };
 
@@ -170,5 +172,27 @@ describe('🔴 (01/12/2026, lot E3) le rappel automatique des entretiens, porté
     rappelsEntretien.mockRejectedValueOnce(new Error('base injoignable'));
     await tour();
     expect(journal).toHaveBeenLastCalledWith('[entretiens] rappels impossibles : base injoignable');
+  });
+});
+
+describe('🔴 (01/12/2026, 14h07, lot F1) l’alerte interne « entretien dépassé », portée par la même minuterie', () => {
+  it('appelée à chaque tour après les rappels ; un passage ou un interrupteur coupé est dit au journal ; une erreur ne remonte pas', async () => {
+    const m = montage();
+    const alertesEntretien = vi.fn(async () => ({ etat: 'hors_fenetre' } as { etat: string; envoyes?: number; echecs?: number; auraientPu?: number }));
+    const journal = vi.fn();
+    demarrerMinuteriePrevisite({ env: DEV, passe: async () => null, journal, ...m, alertesEntretien });
+    const tour = async () => { m.appels[1].f(); await new Promise((r) => setTimeout(r, 0)); };
+    await tour();
+    expect(alertesEntretien).toHaveBeenCalledTimes(1);
+    expect(journal).not.toHaveBeenCalled();
+    alertesEntretien.mockResolvedValueOnce({ etat: 'passe', envoyes: 3, echecs: 0 });
+    await tour();
+    expect(journal).toHaveBeenLastCalledWith('[entretiens] alertes au service gestion : 3 mail(s) mis en file, 0 échec(s) (journal des passages)');
+    alertesEntretien.mockResolvedValueOnce({ etat: 'interrupteur_coupe', auraientPu: 2 });
+    await tour();
+    expect(journal).toHaveBeenLastCalledWith('[entretiens] alertes au service gestion désactivées : aucune alerte (2 seraient parties)');
+    alertesEntretien.mockRejectedValueOnce(new Error('base injoignable'));
+    await tour();
+    expect(journal).toHaveBeenLastCalledWith('[entretiens] alertes impossibles : base injoignable');
   });
 });

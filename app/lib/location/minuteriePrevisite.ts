@@ -27,6 +27,8 @@ export interface DepsMinuterie {
   alerteVingt?: () => Promise<{ etat: string; motif?: string | null; mail?: { nombre: number } | null }>;
   /** 🔴 Arno (01/12/2026, 11h34) — le rappel automatique des entretiens à J-45 (jour ouvré, 9 h-11 h ; interrupteur désactivé par défaut) ; absent : le vrai. */
   rappelsEntretien?: () => Promise<{ etat: string; envoyes?: number; ignores?: number; echecs?: number; auraientPu?: number }>;
+  /** 🔴 Arno (01/12/2026, 14h07) — l'alerte interne « entretien dépassé » au service gestion (tous les 15 jours ; interrupteur désactivé par défaut) ; absente : la vraie. */
+  alertesEntretien?: () => Promise<{ etat: string; envoyes?: number; echecs?: number; auraientPu?: number }>;
 }
 
 /** Lance la minuterie (idempotent). Rend `true` si elle vient d'être lancée. */
@@ -40,6 +42,8 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
   const alerteVingt: () => Promise<AlerteVue> = d.alerteVingt ?? (async () => (await import('./alerteVingtRepo')).passeAlerteVingt() as Promise<AlerteVue>);
   type RappelsVus = { etat: string; envoyes?: number; ignores?: number; echecs?: number; auraientPu?: number };
   const rappelsEntretien: () => Promise<RappelsVus> = d.rappelsEntretien ?? (async () => (await import('./rappelEntretienRepo')).passeRappelsEntretien() as Promise<RappelsVus>);
+  type AlertesVues = { etat: string; envoyes?: number; echecs?: number; auraientPu?: number };
+  const alertesEntretien: () => Promise<AlertesVues> = d.alertesEntretien ?? (async () => (await import('./alerteEntretienRepo')).passeAlertesEntretien() as Promise<AlertesVues>);
   let enCours = false;
   const tour = (): void => {
     if (enCours) return;
@@ -67,6 +71,13 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
         else if (r?.etat === 'interrupteur_coupe') journal(`[entretiens] envoi automatique désactivé : aucun rappel (${r.auraientPu ?? 0} seraient partis)`);
       })
       .catch((e: unknown) => journal(`[entretiens] rappels impossibles : ${(e as Error)?.message ?? 'erreur'}`))
+      // 🔴 Arno (01/12/2026, 14h07) — puis l'alerte interne « entretien dépassé » (un passage par jour ouvré, entre 9 h et 11 h)
+      .then(() => alertesEntretien())
+      .then((r) => {
+        if (r?.etat === 'passe') journal(`[entretiens] alertes au service gestion : ${r.envoyes ?? 0} mail(s) mis en file, ${r.echecs ?? 0} échec(s) (journal des passages)`);
+        else if (r?.etat === 'interrupteur_coupe') journal(`[entretiens] alertes au service gestion désactivées : aucune alerte (${r.auraientPu ?? 0} seraient parties)`);
+      })
+      .catch((e: unknown) => journal(`[entretiens] alertes impossibles : ${(e as Error)?.message ?? 'erreur'}`))
       .finally(() => { enCours = false; });
   };
   (d.differer ?? setTimeout)(tour, PREMIERE_PASSE_MS).unref?.();

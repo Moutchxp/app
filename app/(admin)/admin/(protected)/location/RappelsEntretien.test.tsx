@@ -13,6 +13,7 @@ import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let donnees: ApercuRappels;
+let alertes: import('../../../../lib/location/alerteEntretienRepo').ApercuAlertes;
 let posts: unknown[];
 let container: HTMLDivElement; let root: Root;
 beforeEach(() => {
@@ -21,7 +22,15 @@ beforeEach(() => {
     ignores: [{ cle: '8-2', logement: '8 rue _TEST', locataire: '_TEST Martin', raison: 'adresse_manquante', entretiens: ['Chaudière'], motif: 'adresse e-mail manquante' }],
     passages: [{ jour: '2026-12-01', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '01/12/2026 09:05', detail: {} }] };
   posts = [];
-  global.fetch = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => {
+  alertes = { disponible: true, interrupteur: { actif: false, poseLe: null, posePar: null }, jour: '2026-12-02', destinataire: 'gestion@criterimmo.fr',
+    alertes: [{ lotId: 9, logement: '9 rue _TEST', rang: 2, echeances: [{ libelle: 'Chaudière', date: '2026-11-01', joursRetard: 31, rang: 2 }],
+      locataires: [{ nom: '_TEST Petit', telephones: ['06 12 34 56 78'], emails: ['petit@exemple.test'] }, { nom: '_TEST Roux', telephones: [], emails: [] }] }],
+    passages: [{ jour: '2026-12-01', sorte: 'passage', envoyes: 1, le: '01/12/2026 09:10' }] };
+  global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+    if (init?.method !== 'POST' && String(u).includes('alertesEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: alertes }) } as unknown as Response;
+    if (init?.method === 'POST' && String(init.body).includes('interrupteur-alertes')) { posts.push(JSON.parse(String(init.body)));
+      alertes = { ...alertes, interrupteur: { actif: true, poseLe: '01/12/2026 14:30', posePar: 'a.jorel@sansvisavis.com' } };
+      return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response; }
     if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body))); donnees = { ...donnees, interrupteur: { actif: true, poseLe: '01/12/2026 14:00', posePar: 'a.jorel@sansvisavis.com' } };
       return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response; }
     return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as unknown as Response;
@@ -74,5 +83,25 @@ describe('🔴🔴 l’aperçu et le journal', () => {
     expect(src).toContain("['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],");
     expect(src).toContain("['entretiens', 'Rappels d’entretien']] as const");
     expect(src).toContain("onglet === 'entretiens' ? <OngletRappelsEntretien />");
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 14h07, lot F1) « Alertes au service gestion »', () => {
+  it('un interrupteur À PART, désactivé par défaut ; l’activer demande une confirmation ; il ne touche pas celui des rappels', async () => {
+    await monter();
+    expect(container.querySelector('[data-rpa-interrupteur]')?.getAttribute('data-rpa-interrupteur')).toBe('coupe');
+    expect(container.querySelector('[data-rpa-etat]')?.textContent).toBe('Désactivé — réglage par défaut : aucune alerte ne part');
+    await act(async () => { (container.querySelector('[data-rpa-bascule]') as HTMLInputElement).click(); }); await calmer();
+    expect(container.querySelector('[data-rpa-confirmer]')?.textContent).toContain('gestion@criterimmo.fr');
+    expect(container.querySelector('[data-rpe-confirmer]')).toBeNull();
+    await act(async () => { (container.querySelector('[data-rpa-valider]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([{ action: 'interrupteur-alertes', actif: true }]);
+    expect(container.querySelector('[data-rpa-etat]')?.textContent).toBe('Activé — depuis le 01/12/2026 14:30 par a.jorel@sansvisavis.com');
+    expect(container.querySelector('[data-rpe-interrupteur]')?.getAttribute('data-rpe-interrupteur')).toBe('coupe');
+  });
+  it('« Alertes qui partiraient au prochain passage » : bien, rang, retard, locataires et téléphones ; le journal', async () => {
+    await monter();
+    expect(container.querySelector('[data-rpa-alerte="9"]')?.textContent).toBe('9 rue _TEST · relance n°2Chaudière : date limite le 01/11/2026, 31 jours de retard_TEST Petit (06 12 34 56 78) · _TEST Roux (aucun téléphone)');
+    expect(container.querySelector('[data-rpa-passage="passage"]')?.textContent).toBe('01/12/2026 09:10 — Passage · 1 alerte');
   });
 });

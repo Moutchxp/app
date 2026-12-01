@@ -17,6 +17,7 @@ import { exigerCompteActif } from '../../../../lib/admin/garde';
 import { lireSuiviVingtPourcent } from '../../../../lib/location/vingtPourcentRepo';
 import { lireSuiviEntretiens, pastilleEntretiens, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
 import { apercuRappels } from '../../../../lib/location/rappelEntretienRepo';
+import { apercuAlertes } from '../../../../lib/location/alerteEntretienRepo';
 import { passeAlerteVingt } from '../../../../lib/location/alerteVingtRepo';
 import { annulerRestitution, enregistrerRestitution } from '../../../../lib/location/restitutionVingtRepo';
 import { annulerPreavis, annulerPreavisGroupe, corrigerPreavis, corrigerPreavisGroupe, enregistrerEtatDesLieux, PREAVIS_GROUPE_MAX, lireChoix, preavisDuBail, preavisEnCours } from '../../../../lib/location/preavisRepo';
@@ -183,6 +184,8 @@ export async function GET(request: Request): Promise<Response> {
     if (p('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
     // 🔴 (lot E3) « Rappels d'entretien » (réglages) : l'interrupteur, les mails qui partiraient au prochain passage, le journal des passages (LECTURE SEULE)
     if (p('rappelsEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuRappels() }, { headers: ENTETES });
+    // 🔴 (lot F1) « Alertes au service gestion » : l'interrupteur, les alertes qui partiraient au prochain passage, le journal (LECTURE SEULE)
+    if (p('alertesEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuAlertes() }, { headers: ENTETES });
     const lotPieces = identifiant(p('piecesEntretien'));
     if (lotPieces !== null) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(lotPieces) }, { headers: ENTETES });
     // Sortie d'un ou plusieurs locataires (Arno, 19/10/2026) — LECTURE SEULE.

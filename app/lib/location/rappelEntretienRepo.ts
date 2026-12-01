@@ -66,7 +66,7 @@ export async function apercuRappels(o: { maintenant?: Date } = {}): Promise<Aper
   const jour = jourDuProchainPassage(m);
   const disponible = await rappelAutoDisponible();
   const interrupteur = await lireInterrupteur();
-  const lu = await lireSuiviEntretiens({ nonLus: false });
+  const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: jour });
   const plan = planDuPassage(lu.lignes, jour, disponible ? await tracesPosees() : new Set());
   const passages = !disponible ? [] : (await query<{ jour: string; sorte: string; envoyes: number; ignores: number; le: string; detail: unknown }>(
     `SELECT jour::text, sorte, envoyes, ignores, to_char(passe_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, detail
@@ -97,7 +97,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
   const dejaPasse = async (q: typeof query): Promise<boolean> => Number((await q<{ n: string }>(
     `SELECT count(*)::text AS n FROM gestion_location_rappel_entretien_passage WHERE jour = $1 AND sorte IN ('passage', 'interrupteur_coupe')`, [m.jour])).rows[0]?.n ?? 0) > 0;
   if (await dejaPasse(query)) return { etat: 'deja_passe', jour: m.jour };
-  const lu = await lireSuiviEntretiens({ nonLus: false });
+  const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: m.jour });
   const avec528 = await mailsEntretienDisponible();
   const decision = await withTransaction(async (q) => {
     // un seul passage à la fois ; tout est relu SOUS le verrou (deux processus, deux passes)

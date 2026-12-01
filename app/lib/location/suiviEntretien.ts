@@ -40,7 +40,9 @@ export interface RealisationEntretien {
   id: number; sorte: SorteEntretien; nom: string | null; dateAnniversaire: string | null; dateRealisation: string; periodiciteMois: number;
   nouvelleDate: string; factureNom: string; facturePieceId: number | null; saisiLe: string; saisiPar: string;
 }
-export interface LocataireEntretien { locataireId: number; occupationId: number; nom: string; emails: string[]; entree: string | null }
+export interface LocataireEntretien { locataireId: number; occupationId: number; nom: string; emails: string[]; entree: string | null;
+  /** 🔴 (lot F1) ses téléphones (« 06 12 34 56 78 »), pour l'alerte au service gestion */
+  telephones?: string[] }
 export interface LigneEntretien {
   /** La clé de la ligne : le bien et le locataire. */
   cle: string; lotId: number; lotCle: string | null; logement: string | null; locataire: LocataireEntretien;
@@ -51,7 +53,11 @@ export interface LigneEntretien {
   mails?: MailVingtEnvoye[]; echanges?: EchangesVingt;
   /** 🔴 (lot E2, point 9) les pièces jointes REÇUES dans la conversation de la ligne : « Pièce jointe reçue — facture ? » */
   piecesRecues?: { pieceId: number; nom: string; filId: number; messageId: number; recuLe: string | null }[];
+  /** 🔴 (lot F2) l'historique des relances de la ligne : les appels notés (ce locataire) et les alertes internes du bien */
+  appels?: AppelEntretien[]; alertes?: { jour: string; rang: number }[];
 }
+/** 🔴 (lot F2) un appel noté sur une ligne : quand (JJ/MM/AAAA HH:MM, Paris), le résultat, le commentaire, qui l'a noté. */
+export interface AppelEntretien { id: number; le: string; resultat: string; commentaire: string | null; par: string }
 export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[]; disponible: boolean; realisationDisponible: boolean;
   /** 🔴 (01/12/2026, 13h00) la pastille du bouton, calculée par le SERVEUR sur les mêmes lignes que les compteurs de l'écran */
   pastille?: number }

@@ -1,3 +1,4 @@
+import { formaterTelephone } from '../gestion/telephoneAffichage';
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
@@ -36,9 +37,11 @@ async function sqlEnGestion(alias: string): Promise<string> {
 
 export async function lireSuiviEntretiens(o: {
   /** les mails reçus non lus de chaque ligne (l'enveloppe rouge, Gmail) ; `false` : le passage automatique, qui n'en a pas besoin */
-  nonLus?: boolean } = {}): Promise<SuiviEntretiensLu> {
+  nonLus?: boolean;
+  /** 🔴 (lot F3) le jour de la lecture (AAAA-MM-JJ) : celui du passage (simulation de recette) ; absent : aujourd'hui (Paris) */
+  aujourdhui?: string } = {}): Promise<SuiviEntretiensLu> {
   const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
-  const aujourdhui = j[0].j;
+  const aujourdhui = o.aujourdhui !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(o.aujourdhui) ? o.aujourdhui : j[0].j;
   const realisationDispo = await realisationDisponible();
   if (!(await entretienDisponible())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: realisationDispo, pastille: 0 };
   const { rows: occ } = await query<{ lot: string; cle: string | null; logement: string | null; occ: string; loc: string; nom: string; entree: string | null }>(
@@ -50,26 +53,30 @@ export async function lireSuiviEntretiens(o: {
        JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
       WHERE lo.entretien_a_prevoir IS TRUE AND ${await sqlEnGestion('lo')}
       ORDER BY lo.id, l.nom_normalise, l.id`);
-  if (occ.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo };
+  if (occ.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo, pastille: 0 };
   const lots = [...new Set(occ.map((r) => Number(r.lot)))];
   const echeances = await echeancesDesLots(lots, realisationDispo);
   const realisations = realisationDispo ? await realisationsDesLots(lots) : new Map<number, RealisationEntretien[]>();
   const vivante = await conditionCoordonneeVivante('c');
-  const { rows: mails } = await query<{ loc: string; adresse: string }>(
-    `SELECT c.sujet_id::text AS loc, btrim(coalesce(c.valeur_brute, c.valeur)) AS adresse FROM gestion_annuaire_contact c
-      WHERE c.sujet = 'locataire' AND c.sujet_id = ANY($1::bigint[]) AND c.sorte = 'email' AND c.absent_le IS NULL${vivante}
+  const { rows: coords } = await query<{ loc: string; sorte: string; adresse: string; valeur: string | null; brute: string | null }>(
+    `SELECT c.sujet_id::text AS loc, c.sorte, btrim(coalesce(c.valeur_brute, c.valeur)) AS adresse, c.valeur, c.valeur_brute AS brute FROM gestion_annuaire_contact c
+      WHERE c.sujet = 'locataire' AND c.sujet_id = ANY($1::bigint[]) AND c.sorte IN ('email', 'telephone') AND c.absent_le IS NULL${vivante}
         AND btrim(coalesce(c.valeur_brute, c.valeur, '')) <> '' ORDER BY c.rang, c.id`, [[...new Set(occ.map((r) => Number(r.loc)))]]);
+  const mails = coords.filter((c) => c.sorte === 'email');
   const emailsDe = (loc: string): string[] => [...new Set(mails.filter((m) => m.loc === loc).map((m) => m.adresse))];
+  // 🔴 (lot F1) les téléphones, pour l'alerte au service gestion (« 06 12 34 56 78 », la mise en forme de l'annuaire)
+  const telephonesDe = (loc: string): string[] => [...new Set(coords.filter((c) => c.sorte === 'telephone' && c.loc === loc).map((c) => formaterTelephone(c.valeur, c.brute)).filter((x) => x !== ''))];
   const lignes: LigneEntretien[] = occ.map((r) => {
     const lotId = Number(r.lot);
     return {
       cle: `${lotId}-${r.loc}`, lotId, lotCle: r.cle, logement: r.logement,
-      locataire: { locataireId: Number(r.loc), occupationId: Number(r.occ), nom: r.nom, emails: emailsDe(r.loc), entree: r.entree },
+      locataire: { locataireId: Number(r.loc), occupationId: Number(r.occ), nom: r.nom, emails: emailsDe(r.loc), entree: r.entree, telephones: telephonesDe(r.loc) },
       colocataires: occ.filter((x) => x.lot === r.lot && x.loc !== r.loc).map((x) => x.nom),
       echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
     };
   });
   await boiteDesLignes(lignes, o.nonLus !== false);
+  await relancesDesLignes(lignes).catch(() => undefined);
   return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteursEntretiens(lignes, aujourdhui).pastille };
 }
 
@@ -80,6 +87,33 @@ export async function lireSuiviEntretiens(o: {
 export async function pastilleEntretiens(): Promise<{ pastille: number }> {
   const lu = await lireSuiviEntretiens({ nonLus: false });
   return { pastille: lu.pastille ?? 0 };
+}
+
+/**
+ * 🔴 (lot F2) L'HISTORIQUE DES RELANCES DE CHAQUE LIGNE : les appels notés (ce locataire, ce bien — 531) et les alertes internes du bien (530). Sans les
+ * migrations : rien (la ligne reste telle quelle). LECTURE SEULE.
+ */
+async function relancesDesLignes(lignes: LigneEntretien[]): Promise<void> {
+  const lots = [...new Set(lignes.map((l) => l.lotId))];
+  if (lots.length === 0) return;
+  if (await colonneExisteMemo('gestion_location_appel_entretien', 'resultat')) {
+    const { rows } = await query<{ id: string; lot: string; loc: string; le: string; resultat: string; commentaire: string | null; par: string }>(
+      `SELECT id::text, lot_id::text AS lot, locataire_id::text AS loc, to_char(appele_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, resultat, commentaire, saisi_par_libelle AS par
+         FROM gestion_location_appel_entretien WHERE lot_id = ANY($1::bigint[]) ORDER BY appele_le DESC, id DESC`, [lots]);
+    for (const l of lignes) {
+      const a = rows.filter((r) => Number(r.lot) === l.lotId && Number(r.loc) === l.locataire.locataireId)
+        .map((r) => ({ id: Number(r.id), le: r.le, resultat: r.resultat, commentaire: r.commentaire, par: r.par }));
+      if (a.length > 0) l.appels = a;
+    }
+  }
+  if (await colonneExisteMemo('gestion_location_alerte_entretien', 'rang')) {
+    const { rows } = await query<{ lot: string; jour: string; rang: number }>(
+      `SELECT lot_id::text AS lot, jour::text, max(rang) AS rang FROM gestion_location_alerte_entretien WHERE lot_id = ANY($1::bigint[]) GROUP BY lot_id, jour ORDER BY jour DESC`, [lots]);
+    for (const l of lignes) {
+      const a = rows.filter((r) => Number(r.lot) === l.lotId).map((r) => ({ jour: r.jour, rang: Number(r.rang) }));
+      if (a.length > 0) l.alertes = a;
+    }
+  }
 }
 
 /**
