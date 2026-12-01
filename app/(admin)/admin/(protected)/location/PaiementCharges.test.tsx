@@ -113,9 +113,11 @@ describe('🔴 Arno (25/10/2026) — page bien : « Entretien à prévoir » enc
     await rendre();
     await clic(container.querySelector('[data-famille="logement"]')!);
     const rangee = container.querySelector('[data-ligne-entretien-charges]') as HTMLElement;
-    expect(rangee.className).toBe('loc-charges loc-charges--paire');
-    expect([...rangee.children].map((e) => [e.className, (e as HTMLElement).dataset.entretienEncadre !== undefined ? 'entretien' : (e as HTMLElement).dataset.chargesCopro !== undefined ? 'charges' : '?']))
-      .toEqual([['loc-charges-bloc loc-entretien-encadre', 'entretien'], ['loc-charges-bloc', 'charges']]);
+    // 🔴 (Arno, 01/12/2026, 22h52) « Taxe foncière » à côté d'« Entretien à prévoir » : la rangée à trois encadrés, « Paiement des charges » reste dans la rangée
+    expect(rangee.className).toBe('loc-charges loc-charges--trio');
+    expect([...rangee.children].map((e) => [e.className, (e as HTMLElement).dataset.entretienEncadre !== undefined ? 'entretien' : (e as HTMLElement).dataset.chargesCopro !== undefined ? 'charges'
+      : (e as HTMLElement).dataset.taxeFonciere !== undefined ? 'taxe' : '?']))
+      .toEqual([['loc-charges-bloc loc-entretien-encadre', 'entretien'], ['loc-charges-bloc', 'taxe'], ['loc-charges-bloc', 'charges']]);
     // L'entretien : le même composant, son titre « * » rouge (obligatoire à la création), ses boutons Oui / Non.
     expect(rangee.querySelector('[data-entretien-encadre] [data-entretien-bloc] h4')?.innerHTML).toBe('Entretien à prévoir <span class="loc-oblig">*</span>');
     expect(rangee.previousElementSibling?.matches('[data-ligne-dpe-pno]')).toBe(true);
@@ -123,11 +125,12 @@ describe('🔴 Arno (25/10/2026) — page bien : « Entretien à prévoir » enc
     expect(CSS_DPE_PNO).toContain('@media (min-width:900px){ .loc-charges.loc-charges--paire{grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:24px} }');
   });
 
-  it('parking nu : « Paiement des charges » seul, comme avant (pas de rangée à deux)', async () => {
+  it('parking nu : pas d’entretien ; « Taxe foncière » et « Paiement des charges » (🔴 22h52 : la taxe foncière vaut aussi pour un parking)', async () => {
     await rendre();
     await clic(container.querySelector('[data-famille="parking"]')!);
     const rangee = container.querySelector('[data-ligne-entretien-charges]') as HTMLElement;
-    expect(rangee.className).toBe('loc-charges');
+    expect(rangee.className).toBe('loc-charges loc-charges--paire');
+    expect(rangee.querySelector('[data-taxe-fonciere]')).not.toBeNull();
     expect(rangee.querySelector('[data-entretien-encadre]')).toBeNull();
   });
 });
@@ -216,5 +219,25 @@ describe('🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non » dans l
     await clic(bouton('Non'));
     await soumettre();
     expect(posts.at(-1)?.logement).toMatchObject({ copropriete: false });
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) « Taxe foncière » et la périodicité de la PNO, dans le formulaire du bien', () => {
+  it('la taxe foncière : vide d’abord ; le 15/10 PROPOSÉ à la saisie (focus) ; périodicité 12 mois ; la PNO : « Périodicité » dans son bloc, à sa place', async () => {
+    await rendre();
+    await clic(container.querySelector('[data-famille="logement"]')!);
+    const tf = container.querySelector('[data-taxe-fonciere]') as HTMLElement;
+    expect(tf.querySelector('h4')?.textContent).toBe('Taxe foncière');
+    const d = tf.querySelector('[data-tf-date] input') as HTMLInputElement;
+    expect(d.value).toBe('');
+    await act(async () => { d.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); d.focus(); });
+    expect(d.value).toMatch(/^\d{4}-10-15$/);
+    expect(tf.querySelector('[data-tf-periodicite]')?.textContent).toContain('Périodicité');
+    const pno = container.querySelector('[data-pno]') as HTMLElement;
+    expect(pno.querySelector('[data-pno-periodicite]')?.textContent).toContain('Périodicité');
+    expect(pno.closest('[data-ligne-dpe-pno]')).not.toBeNull(); // le bloc PNO n'a pas bougé
+    const { quinzeOctobreProchain } = await import('./CreationBien');
+    expect([quinzeOctobreProchain(new Date('2026-12-01T10:00:00Z')), quinzeOctobreProchain(new Date('2026-10-15T10:00:00Z')), quinzeOctobreProchain(new Date('2026-03-01T10:00:00Z'))])
+      .toEqual(['2027-10-15', '2026-10-15', '2026-10-15']);
   });
 });

@@ -29,7 +29,14 @@ import { lireContactsEnAttente, oublierContactsEnAttente } from './contactsEnAtt
 import { CartesDuBloc, CSS_RATTACHEMENT, PanneauQuiRattacher } from './RattachementProprietaires';
 import { LIBELLE_AG } from '../../../../lib/location/immeubleAg';
 import { ChampFleches, CSS_CHAMP_FLECHES } from './ChampFleches';
-import { BlocEntretien, CSS_ENTRETIEN, ENTRETIEN_VIDE, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
+import { BlocEntretien, ChampPeriodicite, CSS_ENTRETIEN, ENTRETIEN_VIDE, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
+
+/** 🔴 (Arno, 01/12/2026, 21h28) « Taxe foncière — date anniversaire, 15/10 PROPOSÉ par défaut à la saisie » : le prochain 15 octobre (aujourd'hui compris, Paris). */
+export function quinzeOctobreProchain(maintenant: Date = new Date()): string {
+  const j = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(maintenant);
+  const annee = Number(j.slice(0, 4));
+  return j <= `${annee}-10-15` ? `${annee}-10-15` : `${annee + 1}-10-15`;
+}
 import { CSS_ZONE_AUTO, ZoneAuto } from './ZoneAuto';
 import { aujourdhuiParis } from '../../../../lib/location/reglagesDpe';
 import { BlocDpe, CSS_DPE_PNO } from './BlocDpe';
@@ -106,6 +113,8 @@ const VIDE = {
   nombrePieces: '', surfaceHabitableM2: '', surfaceCarrezM2: '', surfaceExterieureM2: '', surfaceM2: '',
   numLotCopro: '', syndicId: '', epoqueConstruction: '', chauffage: '', dpeClasse: '', dpeDate: '', commentaire: '', derniereAg: '',
   pnoDateAnniversaire: '', idFiscal: '',
+  // 🔴 (Arno, 01/12/2026, 22h52, migration 538) la périodicité de la PNO ; la taxe foncière (date anniversaire, périodicité) — 12 mois par défaut
+  pnoPeriodicite: '12', tfDateAnniversaire: '', tfPeriodicite: '12',
 };
 type Champ = keyof typeof VIDE;
 
@@ -203,6 +212,7 @@ function etatDepuisLecture(l: LectureFiche) {
     surfaceCarrezM2: v.surfaceCarrezM2, surfaceExterieureM2: v.surfaceExterieureM2, surfaceM2: v.surfaceM2, numLotCopro: v.numLotCopro, syndicId: v.syndicId,
     epoqueConstruction: v.epoqueConstruction, chauffage: v.chauffage, dpeClasse: v.dpeClasse, dpeDate: v.dpeDate, commentaire: v.commentaire,
     derniereAg: v.derniereAg, pnoDateAnniversaire: v.pnoDateAnniversaire, idFiscal: v.idFiscal,
+    pnoPeriodicite: v.pnoPeriodicite || '12', tfDateAnniversaire: v.tfDateAnniversaire, tfPeriodicite: v.tfPeriodicite || '12',
   };
   const entretiens = (() => { try { return JSON.parse(v.entretiens || '[]') as { sorte: 'chaudiere' | 'ramonage' | 'autre'; nom: string | null; dateAnniversaire: string | null; periodiciteMois?: number }[]; } catch { return []; } })();
   return {
@@ -533,6 +543,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     lu === undefined || (lu[cle] === true && (cle === 'avecAg' || cle === 'avecEntretien' || !lu.annexe));
   /** « Entretien à prévoir » : dans le bloc des caractéristiques complémentaires (pas pour un parking), là où la fiche le porte. */
   const avecEntretienEncadre = avecComplements && montre('avecEntretien');
+  /** 🔴 (Arno, 01/12/2026, 22h52) « Taxe foncière » : sur le bien (jamais une annexe), quand la 538 est là (en création : toujours proposée). */
+  const avecTaxeFonciere = !ficheAnnexe && (lu === undefined || lu.avecSuivisBien === true);
   const [transition, setTransition] = useState<TransitionSaisie | null>(null);
   /** 🔴 Arno (18/11/2026) — la ligne sous la rangée « Bâtiment / cage d'escalier — Étage — N° de porte », où vont ses légendes. */
   const [zoneLegendesSituation, setZoneLegendesSituation] = useState<HTMLDivElement | null>(null);
@@ -572,6 +584,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     const valeurs: ValeursEncart = {
       ...v, categorie, adresse: b.adresse, codePostal: b.codePostal, commune: b.commune,
       assurancePno: enOuiNon(assurancePno), pnoDateAnniversaire: assurancePno === true ? b.pnoDateAnniversaire : '',
+      // 🔴 (22h52) seulement là où la fiche les montre (sinon la valeur lue repart telle quelle : aucun faux changement)
+      ...(l.encart.avecSuivisBien === true ? { pnoPeriodicite: assurancePno === true ? b.pnoPeriodicite : '', tfDateAnniversaire: b.tfDateAnniversaire,
+        tfPeriodicite: b.tfDateAnniversaire !== '' ? b.tfPeriodicite : '' } : {}),
       etage: b.etage, porte: b.porte, numLotCopro: b.numLotCopro, surfaceCarrezM2: b.surfaceCarrezM2, surfaceExterieureM2: b.surfaceExterieureM2,
       typeLogement: type ?? '', typeLocal: typeLocal ?? '', parkingSituation: parkingSituation ?? '', parkingType: parkingType ?? '', meuble: enOuiNon(meuble),
       nombrePieces: b.nombrePieces, surfaceHabitableM2: b.surfaceHabitableM2, surfaceM2: b.surfaceM2, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage,
@@ -799,6 +814,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       // 🔴 25/10/2026 — seuls les champs du chemin CHOISI partent (ceux des autres familles sont retirés de l'envoi).
       logement: restreindreAuChemin({ ...b, syndicId: syndic === null ? '' : String(syndic.id), famille, typeLogement: type, typeLocal, parkingSituation, parkingType, meuble, ascenseur, digicode,
         assurancePno, pnoDateAnniversaire: assurancePno === true ? b.pnoDateAnniversaire : '', ...(famille === 'parking' ? {} : versEnvoiEntretien(entretien)),
+        // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO ; la taxe foncière (le 15/10 n'est qu'une proposition de la saisie : rien d'écrit sans « Enregistrer »)
+        pnoPeriodiciteMois: assurancePno === true ? b.pnoPeriodicite : '', tfDateAnniversaire: b.tfDateAnniversaire, tfPeriodiciteMois: b.tfDateAnniversaire !== '' ? b.tfPeriodicite : '',
         ...(chargesCopro === null ? {} : { chargesCopro }), ...(copropriete === null ? {} : { copropriete }),
         ...(digiEnvoi !== null ? { digicodesBien: digiEnvoi } : {}),
         // 🔴 (« Adresses uniformisées », lot 3) ce que l'écran dit de l'adresse : choisie dans la liste, ou « hors liste » confirmée ; « sans numéro » confirmée
@@ -1268,6 +1285,10 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 <label className="loc-champ" data-pno-date><span>Date anniversaire</span>
                   <input type="date" value={b.pnoDateAnniversaire} disabled={assurancePno !== true}
                     onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, pnoDateAnniversaire: val })); }} /></label>
+                {/* 🔴🔴 (Arno, 01/12/2026, 22h52) « enrichis le bloc existant « Assurance PNO » à sa place. Ajoute-lui « Périodicité » (12 mois par défaut, 1 à 120) » */}
+                {(lu === undefined || lu.avecSuivisBien === true) && <div data-pno-periodicite>
+                  <ChampPeriodicite valeur={Number(b.pnoPeriodicite) || 12} desactive={assurancePno !== true} repere="pno"
+                    onChange={(n) => setB((x) => ({ ...x, pnoPeriodicite: String(n) }))} /></div>}
               </div>
               <div className="loc-dpe-pno-notes" />
             </div>}
@@ -1277,12 +1298,26 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
               CÔTE À CÔTE sur une même rangée, de même hauteur (comme DPE / Assurance PNO au-dessus) ; au téléphone, l'un sous l'autre.
               « PAIEMENT DES CHARGES » (Arno, 21/10/2026) : FACULTATIF (ne bloque pas « Enregistrer le bien », absent de « Reste à
               renseigner ») ; pour les trois familles ; boutons Agence puis Propriétaire, comme « Nouveau locataire ». */}
-          {(avecEntretienEncadre || montre('avecCharges')) && (
-            <div className={`loc-charges${avecEntretienEncadre && montre('avecCharges') ? ' loc-charges--paire' : ''}`} data-ligne-entretien-charges>
+          {(avecEntretienEncadre || montre('avecCharges') || avecTaxeFonciere) && (
+            <div className={`loc-charges${[avecEntretienEncadre, avecTaxeFonciere, montre('avecCharges')].filter(Boolean).length === 3 ? ' loc-charges--trio'
+              : [avecEntretienEncadre, avecTaxeFonciere, montre('avecCharges')].filter(Boolean).length === 2 ? ' loc-charges--paire' : ''}`} data-ligne-entretien-charges>
               {avecEntretienEncadre && <div className="loc-charges-bloc loc-entretien-encadre" data-entretien-encadre>
                 {/* 🔴 (Arno, 01/12/2026) en modification, la périodicité changée est dite dans LA fenêtre « ancienne → nouvelle » de la fiche */}
                 <BlocEntretien valeur={entretien} onChange={setEntretien} obligatoire={modification === undefined} confirmerPeriodicite={modification === undefined}
                   manques={{ reponse: manqueDe('entretien'), liste: manqueDe('entretienListe'), autre: (k) => manqueDe(`entretien-autre-${k}`) }} />
+              </div>}
+              {/* 🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) « TAXE FONCIÈRE » à côté d'« Entretien à prévoir », sur le même modèle : la date anniversaire (le 15/10
+                  PROPOSÉ à la saisie — jamais écrit sans « Enregistrer ») et la périodicité (12 mois par défaut) ; facultative */}
+              {avecTaxeFonciere && <div className="loc-charges-bloc" data-taxe-fonciere>
+                <h4>Taxe foncière</h4>
+                <label className="loc-champ" data-tf-date><span>Date anniversaire</span>
+                  <input type="date" value={b.tfDateAnniversaire}
+                    onFocus={() => { if (b.tfDateAnniversaire === '') setB((x) => ({ ...x, tfDateAnniversaire: quinzeOctobreProchain() })); }}
+                    onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, tfDateAnniversaire: val })); }} /></label>
+                <div data-tf-periodicite>
+                  <ChampPeriodicite valeur={Number(b.tfPeriodicite) || 12} desactive={b.tfDateAnniversaire === ''} repere="tf"
+                    onChange={(n) => setB((x) => ({ ...x, tfPeriodicite: String(n) }))} /></div>
+                <small className="loc-charges-mention">La demande annuelle de la copie de l’avis de taxe foncière au propriétaire (15/10 proposé)</small>
               </div>}
               {montre('avecCharges') && <div className="loc-charges-bloc" data-charges-copro>
                 <h4>{LIBELLE_CHARGES_COPRO_LIGNE}</h4>

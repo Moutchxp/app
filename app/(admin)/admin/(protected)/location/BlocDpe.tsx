@@ -99,6 +99,10 @@ export const CSS_DPE_PNO = `
 .loc-entretien-encadre > .loc-sous-section{padding-top:0}
 .loc-charges.loc-charges--paire{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch}
 @media (min-width:900px){ .loc-charges.loc-charges--paire{grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:24px} }
+/* 🔴 (Arno, 01/12/2026, 22h52) « Taxe foncière » à côté d'« Entretien à prévoir » : la rangée à trois encadrés (Entretien, Taxe foncière, Charges) — rien ne
+   passe à la ligne au bureau ; au téléphone, l'un sous l'autre. */
+.loc-charges.loc-charges--trio{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch}
+@media (min-width:900px){ .loc-charges.loc-charges--trio{grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,2fr);column-gap:20px} }
 /* Bureau étroit : DPE plus large que PNO, encadrés un peu resserrés (les pastilles gardent leur taille). */
 @media (min-width:900px) and (max-width:1099px){
   .loc-dpe-pno,.loc-charges.loc-charges--paire{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}

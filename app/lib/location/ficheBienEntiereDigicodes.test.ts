@@ -14,7 +14,7 @@ vi.mock('./encartBienRepo', async (orig) => {
   const vrai = await orig<typeof import('./encartBienRepo')>();
   return { lectureDepuisFiche: vrai.lectureDepuisFiche, modifierEncartBien: (...a: unknown[]) => modifierEncartBien(...a), journaliser: (...a: unknown[]) => journaliser(...a) };
 });
-vi.mock('./creationBienRepo', () => ({ annexeNomPnoDisponible: async () => true, ajouterAnnexesCompletes: (...a: unknown[]) => ajouterAnnexesCompletes(...a) }));
+vi.mock('./creationBienRepo', () => ({ annexeNomPnoDisponible: async () => true, suivisBienDisponibles: async () => false /* 🔴 (22h52) sans la 538 : la fiche d'avant */, ajouterAnnexesCompletes: (...a: unknown[]) => ajouterAnnexesCompletes(...a) }));
 const ajouterAnnexesCompletes = vi.fn(async (..._a: unknown[]) => ({ etat: 'ok', data: { ids: [90] } }) as { etat: string; motif?: string });
 const detacherAnnexe = vi.fn(async (..._a: unknown[]) => ({ etat: 'ok', data: undefined }) as { etat: string; motif?: string });
 vi.mock('./entretienAnnexeRepo', () => ({ detacherAnnexe: (...a: unknown[]) => detacherAnnexe(...a) }));

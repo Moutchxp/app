@@ -4,7 +4,7 @@ import { digicodesUnifiesDisponibles } from '../gestion/digicodesRepo';
 import { colonnesTrace, traceCourante } from '../gestion/traceJournal';
 import type { Auteur } from '../gestion/gestes';
 import { familleDeCategorie, type Famille } from './bienComplet';
-import { annexeNomPnoDisponible, modifierComplementsBien } from './creationBienRepo';
+import { annexeNomPnoDisponible, modifierComplementsBien, suivisBienDisponibles } from './creationBienRepo';
 import { ficheBienLocation, modifierBien, type FicheBienLocation, type Issue } from './locationRepo';
 import { rattacherSyndicAuBien, refusNouveauxContacts } from './syndicLocationRepo';
 import {
@@ -54,6 +54,8 @@ export async function lectureDepuisFiche(fiche: Pick<FicheBienLocation, 'bien' |
     avecIdFiscal: c.idFiscal !== undefined, avecCharges: c.chargesCopro !== undefined, avecAg: c.agApplicable === true, avecEntretien: c.entretienAPrevoir !== undefined,
     // L'adresse d'un bien importé est tenue par WIPPIMMO (`modifierBien` ne l'écrit pas) : jamais proposée à la saisie.
     adresseModifiable: b.creeDansLApplication === true, avecPno: !annexe && (await annexeNomPnoDisponible()),
+    // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO et la taxe foncière (538)
+    avecSuivisBien: !annexe && (await suivisBienDisponibles()),
     // 🔴 Arno (06/11/2026, 461) — « Copropriété » : sur le bien (jamais une annexe), quand la migration est là.
     avecCopropriete: !annexe && c.copropriete !== undefined,
     // 🔴 (« Digicodes unifiés », lot 4) avec la 478 : le digicode de l'encart en affichage seul
@@ -129,6 +131,8 @@ export async function modifierEncartBien(id: number, quoi: GroupeEncart | readon
       // L'assurance PNO (migration 378) : Non (ou non renseigné) vide la date, la règle de « Nouveau bien ».
       ...(avec('dpe') && e.avecPno ? { assurancePno: apres.assurancePno === 'oui' ? true : apres.assurancePno === 'non' ? false : null,
         pnoDateAnniversaire: apres.assurancePno === 'oui' ? apres.pnoDateAnniversaire : '' } : {}),
+      ...(avec('dpe') && e.avecPno && e.avecSuivisBien === true ? { pnoPeriodiciteMois: apres.assurancePno === 'oui' ? apres.pnoPeriodicite : '' } : {}),
+      ...(avec('dpe') && e.avecSuivisBien === true ? { tfDateAnniversaire: apres.tfDateAnniversaire, tfPeriodiciteMois: apres.tfDateAnniversaire !== '' ? apres.tfPeriodicite : '' } : {}),
     };
     const r = await modifierComplementsBien(id, envoi, auteur);
     if (r.etat !== 'ok') return r;

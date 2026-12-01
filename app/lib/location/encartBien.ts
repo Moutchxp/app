@@ -30,6 +30,8 @@ export interface ValeursEncart {
    */
   categorie: string; adresse: string; codePostal: string; commune: string;
   assurancePno: string; pnoDateAnniversaire: string;
+  /** 🔴 (Arno, 01/12/2026, 22h52, migration 538) la périodicité de la PNO (« 12 » par défaut si Oui) ; la taxe foncière : date anniversaire et périodicité. */
+  pnoPeriodicite: string; tfDateAnniversaire: string; tfPeriodicite: string;
   // base (`modifierBien`)
   etage: string; porte: string; numLotCopro: string; surfaceCarrezM2: string; surfaceExterieureM2: string;
   // compléments (`modifierComplementsBien`)
@@ -62,6 +64,9 @@ export function valeursDepuis(b: Pick<BienLocation, 'etage' | 'porte' | 'numLotC
   return {
     categorie: t(b.categorie), adresse: t(b.adresse), codePostal: t(b.codePostal), commune: t(b.commune),
     assurancePno: on(c.assurancePno), pnoDateAnniversaire: c.assurancePno === true ? t(c.pnoDateAnniversaire) : '',
+    // 🔴 (22h52) NULL = 12 : la valeur affichée est celle qui sert (pas de faux changement à chaque modification)
+    pnoPeriodicite: c.assurancePno === true ? t(c.pnoPeriodiciteMois ?? PERIODICITE_DEFAUT) : '',
+    tfDateAnniversaire: t(c.tfDateAnniversaire), tfPeriodicite: c.tfDateAnniversaire ? t(c.tfPeriodiciteMois ?? PERIODICITE_DEFAUT) : '',
     etage: t(b.etage), porte: t(b.porte), numLotCopro: t(b.numLotCopro), surfaceCarrezM2: nombre(b.surfaceCarrezM2), surfaceExterieureM2: nombre(b.surfaceExterieureM2),
     typeLogement: t(c.typeLogement), typeLocal: t(c.typeLocal), parkingSituation: t(c.parkingSituation), parkingType: t(c.parkingType),
     meuble: on(c.meuble), nombrePieces: t(c.nombrePieces), surfaceHabitableM2: nombre(c.surfaceHabitableM2), surfaceM2: nombre(c.surfaceM2),
@@ -97,6 +102,8 @@ export interface PorteeEncart {
   adresseModifiable?: boolean;
   /** L'assurance PNO (migration 378), jamais sur une annexe — absent : non montrée. */
   avecPno?: boolean;
+  /** 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO et la taxe foncière (migration 538), jamais sur une annexe — absent : non montrées. */
+  avecSuivisBien?: boolean;
   /** 🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non », jamais sur une annexe — absent : non montrée. */
   avecCopropriete?: boolean;
   /** 🔴🔴 (16/11/2026, « Digicodes unifiés », lot 4, accord d'Arno — liste d, point 5) la base unique (478) : « Digicode » et « Code du digicode »
@@ -151,6 +158,9 @@ export function champsDuGroupe(g: GroupeEncart, f: PorteeEncart): Champ[] {
       { cle: 'dpeClasse', mot: 'DPE (classe)' }, { cle: 'dpeDate', mot: 'DPE (date)' },
       ...(f.avecEntretien ? [{ cle: 'entretienAPrevoir' as const, mot: 'Entretien à prévoir', mots: OUI_NON }, { cle: 'entretiens' as const, mot: 'Entretiens' }] : []),
       ...(f.avecPno === true && !f.annexe ? [{ cle: 'assurancePno' as const, mot: 'Assurance PNO', mots: OUI_NON }, { cle: 'pnoDateAnniversaire' as const, mot: 'Assurance PNO (date anniversaire)' }] : []),
+      // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO, puis la taxe foncière : dans « ancienne → nouvelle » et au journal comme les autres
+      ...(f.avecPno === true && f.avecSuivisBien === true && !f.annexe ? [{ cle: 'pnoPeriodicite' as const, mot: 'Assurance PNO (périodicité)' }] : []),
+      ...(f.avecSuivisBien === true && !f.annexe ? [{ cle: 'tfDateAnniversaire' as const, mot: 'Taxe foncière (date anniversaire)' }, { cle: 'tfPeriodicite' as const, mot: 'Taxe foncière (périodicité)' }] : []),
     ];
     case 'commentaire': return [{ cle: 'commentaire', mot: 'Commentaire libre' }];
   }
@@ -177,7 +187,8 @@ export function libelleValeur(ch: Champ, v: ValeursEncart): string {
   if (x === '') return 'non renseigné';
   if (ch.cle === 'dpeClasse' && x === DPE_NON_SOUMIS) return LIBELLE_DPE_NON_SOUMIS;
   if (ch.mots) return ch.mots[x] ?? x;
-  if (ch.cle === 'dpeDate' || ch.cle === 'derniereAg' || ch.cle === 'pnoDateAnniversaire') return dateFr(x);
+  if (ch.cle === 'dpeDate' || ch.cle === 'derniereAg' || ch.cle === 'pnoDateAnniversaire' || ch.cle === 'tfDateAnniversaire') return dateFr(x);
+  if (ch.cle === 'pnoPeriodicite' || ch.cle === 'tfPeriodicite') return `${x} mois`;
   if (/^surface/.test(ch.cle)) return `${x} m²`;
   return x;
 }

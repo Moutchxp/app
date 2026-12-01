@@ -146,6 +146,13 @@ export interface ComplementsBien {
   assurancePno?: boolean | null;
   /** Sa date anniversaire (« AAAA-MM-JJ »), seulement si assurance PNO = oui ; lue par la future relance. */
   pnoDateAnniversaire?: string | null;
+  // ── migration 538 (Arno, 01/12/2026, 22h52) — le suivi « Assurance PNO » et le suivi « Taxe foncière » ──
+  /** La périodicité de l'attestation PNO (mois, 1 à 120) ; `null` = 12 ; seulement si assurance PNO = oui. */
+  pnoPeriodiciteMois?: number | null;
+  /** La date anniversaire de la demande de l'avis de taxe foncière (« AAAA-MM-JJ ») ; `null` = à renseigner. */
+  tfDateAnniversaire?: string | null;
+  /** Sa périodicité (mois, 1 à 120) ; `null` = 12. */
+  tfPeriodiciteMois?: number | null;
   // ── migration 400 (Arno, 21/10/2026) ──
   /** Qui règle les charges de copropriété au syndic : propriétaire / agence ; `null` = non renseigné (facultatif). */
   chargesCopro?: ChargesCopro | null;
@@ -296,6 +303,13 @@ export function aRenseignerDuBien(c: Pick<ComplementsFiche, 'dpeClasse' | 'dpeDa
 }
 
 /** Vérifie les champs complémentaires (création ET fiche du bien) : chacun facultatif, refusé s'il est mal formé. */
+/** Une périodicité saisie : vide → `null` (12 par défaut) ; un entier de 1 à 120 ; sinon refus. PUR. */
+function periodiciteSaisie(v: unknown): number | null | 'refus' {
+  if (v === undefined || v === null || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  return Number.isInteger(n) && n >= 1 && n <= 120 ? n : 'refus';
+}
+
 export function verifierComplements(l: Record<string, unknown>): { ok: true; valeurs: ComplementsBien } | { ok: false; motif: string } {
   const type = texte(l.typeLogement, 20);
   if (type !== null && !(TYPES_LOGEMENT as readonly string[]).includes(type)) return { ok: false, motif: 'Type de logement inconnu.' };
@@ -348,6 +362,13 @@ export function verifierComplements(l: Record<string, unknown>): { ok: true; val
   const pno = ouiNon(l.assurancePno);
   const datePno = texte(l.pnoDateAnniversaire, 10);
   if (pno === true && datePno !== null && !dateValide(datePno)) return { ok: false, motif: 'La date anniversaire de l’assurance PNO n’est pas une date valide.' };
+  // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO (1 à 120 mois, 12 par défaut) ; la taxe foncière : sa date anniversaire et sa périodicité
+  const perPno = periodiciteSaisie(l.pnoPeriodiciteMois);
+  if (perPno === 'refus') return { ok: false, motif: 'Assurance PNO : la périodicité va de 1 à 120 mois.' };
+  const dateTf = texte(l.tfDateAnniversaire, 10);
+  if (dateTf !== null && !dateValide(dateTf)) return { ok: false, motif: 'La date anniversaire de la taxe foncière n’est pas une date valide.' };
+  const perTf = periodiciteSaisie(l.tfPeriodiciteMois);
+  if (perTf === 'refus') return { ok: false, motif: 'Taxe foncière : la périodicité va de 1 à 120 mois.' };
   return {
     ok: true,
     valeurs: {
@@ -361,6 +382,9 @@ export function verifierComplements(l: Record<string, unknown>): { ok: true; val
       ascenseur: ouiNon(l.ascenseur), digicode, digicodeCode: digicode === true ? majusculesDigicodeOuNul(texte(l.digicodeCode, MAX_CODE_DIGICODE)) : null, // 🔴 (Arno, 26/11/2026, 14h35) en MAJUSCULES
       precisionAcces: texte(l.precisionAcces, 500),
       assurancePno: pno, pnoDateAnniversaire: pno === true ? datePno : null,
+      ...(Object.hasOwn(l, 'pnoPeriodiciteMois') ? { pnoPeriodiciteMois: pno === true ? perPno : null } : {}),
+      ...(Object.hasOwn(l, 'tfDateAnniversaire') ? { tfDateAnniversaire: dateTf } : {}),
+      ...(Object.hasOwn(l, 'tfPeriodiciteMois') ? { tfPeriodiciteMois: dateTf !== null || !Object.hasOwn(l, 'tfDateAnniversaire') ? perTf : null } : {}),
       chargesCopro: dans(CHARGES_COPRO, l.chargesCopro),
       idFiscal,
       copropriete: ouiNon(l.copropriete),

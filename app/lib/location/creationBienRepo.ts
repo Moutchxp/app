@@ -57,6 +57,8 @@ export function bienCompletDisponible(): Promise<boolean> {
 }
 
 /** La migration 378 (nom d'une annexe « Autre », assurance PNO et sa date anniversaire) est-elle là ? */
+/** 🔴 (Arno, 01/12/2026, 22h52) la migration 538 : la périodicité de la PNO, la date anniversaire et la périodicité de la taxe foncière. */
+export const suivisBienDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_annuaire_lot', 'tf_periodicite_mois');
 export function annexeNomPnoDisponible(): Promise<boolean> {
   return colonneExisteMemo('gestion_annuaire_lot', 'pno_date_anniversaire');
 }
@@ -460,6 +462,9 @@ async function creerBienInterne(s: SaisieBien & {
         // Arno (21/10/2026, 396) : avec l'immeuble, le digicode n'est PAS copié sur le bien (posé sur l'immeuble juste après).
         ascenseur: l.ascenseur, digicode: surImmeuble ? null : l.digicode, digicode_code: surImmeuble ? null : l.digicodeCode, precision_acces: l.precisionAcces,
         ...(avec378 ? { assurance_pno: l.assurancePno ?? null, pno_date_anniversaire: l.assurancePno === true ? l.pnoDateAnniversaire ?? null : null } : {}),
+        // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO ; la taxe foncière (538) — rien d'écrit d'office
+        ...((await suivisBienDisponibles()) ? { pno_periodicite_mois: l.assurancePno === true ? l.pnoPeriodiciteMois ?? null : null,
+          tf_date_anniversaire: l.tfDateAnniversaire ?? null, tf_periodicite_mois: l.tfDateAnniversaire != null ? l.tfPeriodiciteMois ?? null : null } : {}),
         ...(avec382 ? { dpe_non_soumis: l.dpeNonSoumis === true ? true : null } : {}),
         ...(avec400 ? { charges_copro: l.chargesCopro ?? null } : {}),
         ...(avec461 ? { copropriete: l.copropriete ?? null } : {}),
@@ -641,6 +646,7 @@ export async function complementsDuBien(id: number): Promise<ComplementsFiche | 
   const avec400 = await chargesCoproDisponible();
   const avec461 = await coproprieteDisponible();
   const avec401 = await idFiscalDisponible();
+  const avec538 = await suivisBienDisponibles();
   const { rows } = await query<{
     batiment: string | null; escalier: string | null; type_logement: string | null; nombre_pieces: number | null; meuble: boolean | null;
     surface_habitable_m2: string | null; syndic_id: string | null; syndic_nom: string | null; epoque_construction: string | null;
@@ -648,7 +654,7 @@ export async function complementsDuBien(id: number): Promise<ComplementsFiche | 
     type_local: string | null; parking_situation: string | null; parking_type: string | null; surface_m2: string | null;
     ascenseur: boolean | null; digicode: boolean | null; digicode_code: string | null; precision_acces: string | null;
     assurance_pno: boolean | null; pno_date_anniversaire: string | null; dpe_non_soumis: boolean | null; charges_copro: string | null; id_fiscal: string | null;
-    copropriete: boolean | null;
+    copropriete: boolean | null; pno_periodicite_mois: number | null; tf_date_anniversaire: string | null; tf_periodicite_mois: number | null;
   }>(
     `SELECT lo.batiment, lo.escalier, lo.type_logement, lo.nombre_pieces, lo.meuble, lo.surface_habitable_m2::text,
             lo.syndic_id::text, s.nom AS syndic_nom, lo.epoque_construction, lo.chauffage, lo.dpe_classe, lo.dpe_date::text, lo.commentaire,
@@ -659,7 +665,8 @@ export async function complementsDuBien(id: number): Promise<ComplementsFiche | 
             ${avec382 ? 'lo.dpe_non_soumis' : 'NULL::boolean AS dpe_non_soumis'},
             ${avec400 ? 'lo.charges_copro' : 'NULL::text AS charges_copro'},
             ${avec401 ? 'lo.id_fiscal' : 'NULL::text AS id_fiscal'},
-            ${avec461 ? 'lo.copropriete' : 'NULL::boolean AS copropriete'}
+            ${avec461 ? 'lo.copropriete' : 'NULL::boolean AS copropriete'},
+            ${avec538 ? 'lo.pno_periodicite_mois, lo.tf_date_anniversaire::text, lo.tf_periodicite_mois' : 'NULL::integer AS pno_periodicite_mois, NULL::text AS tf_date_anniversaire, NULL::integer AS tf_periodicite_mois'}
        FROM gestion_annuaire_lot lo LEFT JOIN gestion_syndic s ON s.id = lo.syndic_id WHERE lo.id = $1`, [id]);
   const r = rows[0];
   if (r === undefined) return null;
@@ -686,6 +693,8 @@ export async function complementsDuBien(id: number): Promise<ComplementsFiche | 
     ...(avec401 ? { idFiscal: r.id_fiscal } : {}),
     // 🔴 Arno (06/11/2026, 461) : absent sans la migration (la fiche ne propose alors pas le choix).
     ...(avec461 ? { copropriete: r.copropriete } : {}),
+    // 🔴 (Arno, 01/12/2026, 22h52) absents sans la 538 (la fiche ne propose alors pas les champs)
+    ...(avec538 ? { pnoPeriodiciteMois: r.pno_periodicite_mois, tfDateAnniversaire: r.tf_date_anniversaire, tfPeriodiciteMois: r.tf_periodicite_mois } : {}),
   };
 }
 
@@ -787,6 +796,13 @@ export async function modifierComplementsBien(id: number, brut: Record<string, u
       if (Object.prototype.hasOwnProperty.call(brut, 'assurancePno') && (await annexeNomPnoDisponible())) {
         await q('UPDATE gestion_annuaire_lot SET assurance_pno = $2, pno_date_anniversaire = $3::date WHERE id = $1',
           [id, c.assurancePno ?? null, c.assurancePno === true ? c.pnoDateAnniversaire ?? null : null]);
+      }
+      // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO et la taxe foncière (538) : seulement si la fiche les envoie (jamais effacées en silence)
+      if (await suivisBienDisponibles()) {
+        if (Object.prototype.hasOwnProperty.call(brut, 'pnoPeriodiciteMois')) await q('UPDATE gestion_annuaire_lot SET pno_periodicite_mois = $2 WHERE id = $1', [id, c.pnoPeriodiciteMois ?? null]);
+        if (Object.prototype.hasOwnProperty.call(brut, 'tfDateAnniversaire')) {
+          await q('UPDATE gestion_annuaire_lot SET tf_date_anniversaire = $2::date, tf_periodicite_mois = $3 WHERE id = $1', [id, c.tfDateAnniversaire ?? null, c.tfPeriodiciteMois ?? null]);
+        }
       }
       await journaliser(q, 'annuaire_lot', id, 'location_bien_complements', 'informations complémentaires du bien modifiées dans la Location', auteur);
       return { etat: 'ok' as const, data: undefined };
