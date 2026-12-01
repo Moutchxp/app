@@ -41,9 +41,11 @@ const BORDURE_A_FAIRE: ReadonlySet<StatutEcheance> = new Set(['depasse', 'alerte
 const CLASSE_REBOURS: Record<StatutEcheance, string> = { depasse: 'vgp-rebours vgp-rebours--rouge', alerte: 'vgp-rebours ent-rebours--orange', a_venir: 'vgp-rebours ent-rebours--neutre',
   date_a_renseigner: 'vgp-rebours vgp-rebours--gris', a_jour: 'vgp-rebours ent-rebours--vert' };
 
-/** Les catégories dépliées à l'ouverture de l'écran : 🔴 (01/12/2026, réponse à 25a5ac11) « Date à renseigner » aussi, comme « Entretien dépassé » et
- * « Alerte » ; « À venir » et « À jour » restent repliés. Gestion et Location (le même écran). */
-export const CATEGORIES_DEPLIEES_ENTRETIEN: readonly StatutEcheance[] = ['date_a_renseigner', 'depasse', 'alerte'];
+/**
+ * Les catégories dépliées à l'ouverture de l'écran : 🔴 (Arno, 01/12/2026, 14h59, remplace ce3bade9) « les 5 lignes doivent être fermées par défaut » —
+ * AUCUNE. Gestion et Location (le même écran). Seule exception : l'ouverture par le lien d'une alerte (F2) déplie la catégorie et la ligne visées.
+ */
+export const CATEGORIES_DEPLIEES_ENTRETIEN: readonly StatutEcheance[] = [];
 
 /** La pastille du bouton (Date à renseigner + Dépassé + Alerte), CALCULÉE PAR LE SERVEUR : lue une fois ; aucune pendant la lecture, ni en échec, ni à 0. */
 export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): number {

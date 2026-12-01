@@ -200,15 +200,23 @@ describe('🔴🔴 Arno (01/12/2026, 13h00) — « Date à renseigner » en têt
   });
 });
 
-describe('🔴 (01/12/2026, réponse à 25a5ac11) les catégories dépliées d’office', () => {
-  it('à l’ouverture : « Date à renseigner », « Entretien dépassé » et « Alerte » dépliés ; « À venir » et « À jour » repliés (Location et Gestion)', async () => {
+describe('🔴 (Arno, 01/12/2026, 14h59, remplace ce3bade9) les cinq catégories REPLIÉES à l’ouverture', () => {
+  it('à l’ouverture : les cinq repliées (Location et Gestion) ; pastilles et compteurs inchangés', async () => {
     for (const api of ['/api/admin/location', '/api/admin/gestion/preavis']) {
       await act(async () => { root.render(createElement(EcranEntretiens, { api, key: api })); }); await calmer();
       const etat = [...container.querySelectorAll('[data-ent-categorie]')].map((c) => [c.getAttribute('data-ent-categorie'), (c.querySelector('details') ?? c as HTMLDetailsElement).open ?? c.hasAttribute('open')]);
-      expect(etat).toEqual([['date_a_renseigner', true], ['depasse', true], ['alerte', true], ['a_venir', false], ['a_jour', false]]);
-      // le contenu de « Date à renseigner » est visible d'emblée
-      expect(container.querySelector('[data-ent-categorie="date_a_renseigner"] [data-ent-ligne="10-5"]')).not.toBeNull();
+      expect(etat).toEqual([['date_a_renseigner', false], ['depasse', false], ['alerte', false], ['a_venir', false], ['a_jour', false]]);
+      expect([...container.querySelectorAll('[data-ent-categorie]')].map((c) => c.getAttribute('data-ent-nombre'))).toEqual(['1', '1', '2', '1', '0']);
     }
+  });
+  it('exception : ouvert par le lien d’une alerte, la catégorie et la ligne visées sont dépliées (les autres restent repliées)', async () => {
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=7-1&entretienRang=1');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis' })); }); await calmer();
+    const ouvert = (k: string) => ((container.querySelector(`[data-ent-categorie="${k}"] details`) ?? container.querySelector(`[data-ent-categorie="${k}"]`)) as HTMLDetailsElement).open;
+    expect(ouvert('depasse')).toBe(true);
+    expect(['date_a_renseigner', 'alerte', 'a_venir', 'a_jour'].map(ouvert)).toEqual([false, false, false, false]);
+    expect(container.querySelector('[data-ent-ligne="7-1"] [data-ent-detail]')).not.toBeNull();
+    window.history.replaceState(null, '', '/');
   });
 });
 
