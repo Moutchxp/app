@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -559,6 +560,22 @@ describe('🔴🔴 classement VERROUILLÉ (ligne « 20 % à restituer »)', () =
     expect(container.textContent).not.toMatch(/propositions? en attente/);
     expect(container.querySelector('.ccl-case')).toBeNull();                // ni « Rattacher » ni « Interne »
     expect((courant.cibles ?? []).map((c) => [c.sorte, c.cle])).toEqual([['lot', 'W445']]);
+  });
+  it('🔴 (Arno, 01/12/2026, 17h29) la phrase « … non modifiable ici. » : présente pour le 20 % (par défaut), ABSENTE avec `note: null` (Entretiens) ; « Rattaché » reste', async () => {
+    await monterVerrouille({ ...NOUVEAU, cibles: [BIEN_SORTIE] } as unknown as BrouillonEcran);
+    expect(container.querySelector('[data-classement-verrouille]')!.textContent).toContain('Bien du locataire, de son préavis à la restitution des 20 % : non modifiable ici.');
+    await act(async () => { root.render(createElement(Redaction, { brouillon: courant, contexte: CONTEXTE, lotFiche: 445,
+      classementVerrouille: { libelle: '1 rue du Préavis de Test, 00000 TEST, lot n° 12', note: null }, onChange: () => {}, onFerme: () => {}, onEnvoye: () => {}, onGeste: () => {} } as never)); });
+    const bloc = container.querySelector('[data-classement-verrouille]')!;
+    expect(bloc.textContent).toContain('Rattaché — 1 rue du Préavis de Test, 00000 TEST, lot n° 12');
+    expect(bloc.textContent).not.toContain('non modifiable ici');
+    expect(bloc.querySelector('.red-classement-verrouille-note')).toBeNull();
+  });
+  it('le branchement : l’écran Entretiens passe `noteVerrou={null}`, le « 20 % à restituer » ne passe rien (la phrase reste)', () => {
+    const lire = (f: string) => readFileSync(f, 'utf8');
+    expect(lire('app/(admin)/admin/(protected)/location/MailEntretien.tsx')).toContain('noteVerrou={null}');
+    expect(lire('app/(admin)/admin/(protected)/location/MailVingtPourcent.tsx')).not.toContain('noteVerrou');
+    expect(lire('app/(admin)/admin/(protected)/location/SuiviMail.tsx')).toContain("classementVerrouille={{ libelle: verrou, ...(noteVerrou !== undefined ? { note: noteVerrou } : {}) }}");
   });
   it('sans la propriété (partout ailleurs), le même destinataire amène toujours « 3 propositions en attente »', async () => {
     await monter(NOUVEAU);

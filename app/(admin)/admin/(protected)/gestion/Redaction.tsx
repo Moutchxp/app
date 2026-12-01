@@ -601,6 +601,9 @@ export function FenetreConfirmation({ question, annuler, confirmer, echec = null
   return typeof document === 'undefined' ? null : createPortal(fenetre, hoteDeLaBulle());
 }
 
+/** La phrase sous « Rattaché » du classement verrouillé du « 20 % à restituer » (Arno, 25/11/2026). */
+export const NOTE_CLASSEMENT_VERROUILLE_VINGT = 'Bien du locataire, de son préavis à la restitution des 20 % : non modifiable ici.';
+
 export function Redaction({
   brouillon, contexte, onChange, onFerme, onEnvoye, onGeste, dansFenetre = false, fermetureDemandee = 0,
   reduite = false, calerAVue = true, calage = 'start', appel = 0, lotFiche = null, onPleinEcran, voieDemandee = null, classementVerrouille = null,
@@ -617,7 +620,8 @@ export function Redaction({
    * VERROUILLÉ sur ce seul bien (« Rattaché — [libellé] ») : aucune proposition, aucun bien ajouté d'après les destinataires, rien de modifiable.
    * ABSENT (partout ailleurs) ⇒ exactement le comportement d'avant. Le serveur, lui, repose de toute façon le bien de la sortie (route `envois`).
    */
-  classementVerrouille?: { libelle: string } | null;
+  /** 🔴 (Arno, 01/12/2026, 17h29) `note` : `null` = sans la phrase sous « Rattaché » (écran Entretiens) ; absente = la phrase du 20 % (inchangée). */
+  classementVerrouille?: { libelle: string; note?: string | null } | null;
   /**
    * 🔴🔴 LOT REPONDRE-TRANSFERER-SANS-PERTE — UN BOUTON DU MAIL CLIQUÉ PENDANT QUE CE COMPOSEUR EST OUVERT SUR LUI.
    * Chaque nouveau `n` demande de passer au mode `voie` — exactement comme le sélecteur du composeur, donc sans rien
@@ -2611,7 +2615,7 @@ export function Redaction({
             <p className="red-classement-verrouille-titre">Classer ce mail</p>
             <p className="red-classement-verrouille-case" role="status">
               <span><strong>Rattaché</strong> — {classementVerrouille.libelle}</span>
-              <span className="red-classement-verrouille-note">Bien du locataire, de son préavis à la restitution des 20 % : non modifiable ici.</span>
+              {classementVerrouille.note !== null && <span className="red-classement-verrouille-note">{classementVerrouille.note ?? NOTE_CLASSEMENT_VERROUILLE_VINGT}</span>}
             </p>
           </div>
         ) : <ChampClassement

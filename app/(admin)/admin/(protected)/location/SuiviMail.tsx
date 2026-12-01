@@ -15,7 +15,9 @@ import { ListeChoix } from './ListeChoix';
 export interface MailSuivi { contexte: ContexteRedactionEcran; onGeste?: (message: string, options?: { rechargerTout?: boolean }) => void }
 
 export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = null, brouillonNeuf, options, choisirModele, aide, refus, lotFiche, verrou,
-  filtreSuggestions, normaliser, modeleInitial = null, titreModeles }: {
+  filtreSuggestions, normaliser, modeleInitial = null, titreModeles, noteVerrou }: {
+  /** 🔴 (Arno, 01/12/2026, 17h29) la phrase sous « Rattaché » : `null` = aucune (Entretiens) ; absente = celle du 20 % */
+  noteVerrou?: string | null;
   /** les attributs `data-…` du module (les repères des tests) */
   donnees: Record<string, string | number>;
   mail: MailSuivi; fermeture: number; onFermer: () => void;
@@ -99,7 +101,7 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
           <div key={`${generation}:${i}`} className="vgp-mail-module" data-vgp-mail-module={i}>
             {/* 🔴 le contrôle à l'écran : le même motif que le refus du serveur */}
             {r !== null && <p className="cp-refus" role="alert" data-vgp-mail-refus>{r}</p>}
-            <Redaction brouillon={b} contexte={mail.contexte} lotFiche={lotFiche} fermetureDemandee={demande} classementVerrouille={{ libelle: verrou }}
+            <Redaction brouillon={b} contexte={mail.contexte} lotFiche={lotFiche} fermetureDemandee={demande} classementVerrouille={{ libelle: verrou, ...(noteVerrou !== undefined ? { note: noteVerrou } : {}) }}
               {...(filtreSuggestions !== undefined ? { filtreSuggestions } : {})}
               onChange={(nb) => setBrouillons((bs) => (bs ?? []).map((x, j) => (j === i ? normaliser(nb, x) : x)))}
               onFerme={() => retirer(i)}

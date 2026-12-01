@@ -88,6 +88,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   </>;
   const module = <>
     {mailOuvert && mail != null && <ModuleMailSuivi key={`${reponse?.n ?? 0}:${generation}`} donnees={{ 'data-ent-mail': l.cle }} mail={mail} fermeture={fermetureMail}
+      // 🔴 (Arno, 01/12/2026, 17h29) « Classer ce mail » : sans la phrase du 20 % (« … non modifiable ici. ») ; « Rattaché — {adresse} » reste
+      noteVerrou={null}
       reponse={reponse?.b ?? null} onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); setModeleDuLien(null); onRelire?.(); }}
       modeleInitial={reponse === null ? modeleDuLien?.cle ?? null : null}
       brouillonNeuf={() => brouillonNeufDuSuivi(l, mail.contexte, marqueDe(l))}
