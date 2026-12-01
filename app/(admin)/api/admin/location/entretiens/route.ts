@@ -9,6 +9,7 @@ import { deposerJustificatifDrive, dossierEntretien } from '../../../../../lib/l
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 import { poserDateAnniversaireManquante } from '../../../../../lib/location/entretienAnnexeRepo';
 import { poserInterrupteurDate } from '../../../../../lib/location/alerteDateEntretienRepo';
+import { envoyerPrevenir, justificatifPiece, justificatifStocke, ligneDeLaCle, lirePrevenir, refusPrevenir } from '../../../../../lib/location/prevenirJustificatifRepo';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -42,6 +43,12 @@ export async function POST(request: Request): Promise<Response> {
       if (!(x instanceof File)) return json({ etat: 'refus', motif: 'La facture est obligatoire.' }, 400);
       // la taille, AVANT de charger les octets en mémoire
       if (x.size > PIECE_MAX_OCTETS) return json({ etat: 'refus', motif: `« ${x.name} » : au-delà de ${PIECE_MAX_OCTETS / (1024 * 1024)} Mo.` }, 409);
+      // 🔴 (Arno, 01/12/2026, 20h23) « Prévenir (facultatif) » : lu et contrôlé AVANT toute écriture
+      const prev = lirePrevenir(f.get('prevenir'));
+      if ('refus' in prev) return json({ etat: 'refus', motif: prev.refus }, 400);
+      const ligneP = ligneDeLaCle(f.get('ligne'), lot);
+      const refusP = await refusPrevenir(lot, ligneP, prev);
+      if (refusP !== null) return json({ etat: 'refus', motif: refusP }, 409);
       const octets = Buffer.from(await x.arrayBuffer());
       const entretienIds = JSON.parse(String(f.get('entretienIds') ?? '[]')) as unknown;
       const r = await enregistrerFactureRecue(lot, { dateRealisation: f.get('dateRealisation'), entretienIds }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
@@ -50,7 +57,9 @@ export async function POST(request: Request): Promise<Response> {
       const drive = r.etat === 'ok' && f.get('drive') === '1' && loc !== null && Array.isArray(entretienIds)
         ? await deposerJustificatifDrive({ lotId: lot, locataireId: loc, entretienIds: entretienIds.filter((v): v is number => typeof v === 'number'), annee: anneeParis(), auteur,
           fichier: { nom: x.name, typeMime: x.type || null, octets } }).catch(() => null) : undefined;
-      return json(drive === undefined ? r : { ...r, drive }, r.etat === 'ok' ? 200 : 409);
+      // les mails, SEULEMENT après la réussite : le justificatif joint = le fichier stocké de la réalisation
+      const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, await justificatifStocke(lot), auteur) : undefined;
+      return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (corps?.action === 'dossier-drive') {
@@ -93,12 +102,19 @@ export async function POST(request: Request): Promise<Response> {
     if (corps?.action !== 'facture-recue') return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);
     const lot = id(corps.lotId);
     if (lot === null) return json({ etat: 'refus', motif: 'Bien non désigné.' }, 400);
+    // 🔴 (Arno, 01/12/2026, 20h23) « Prévenir (facultatif) » : lu et contrôlé AVANT toute écriture
+    const prev = lirePrevenir(corps.prevenir);
+    if ('refus' in prev) return json({ etat: 'refus', motif: prev.refus }, 400);
+    const ligneP = ligneDeLaCle(corps.ligne, lot);
+    const refusP = await refusPrevenir(lot, ligneP, prev);
+    if (refusP !== null) return json({ etat: 'refus', motif: refusP }, 409);
     const r = await enregistrerFactureRecue(lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId }, null, auteur);
     const loc = id(corps.locataireId); const piece = id(corps.pieceId);
     const drive = r.etat === 'ok' && corps.drive === true && loc !== null && piece !== null && Array.isArray(corps.entretienIds)
       ? await deposerJustificatifDrive({ lotId: lot, locataireId: loc, entretienIds: (corps.entretienIds as unknown[]).filter((v): v is number => typeof v === 'number'), annee: anneeParis(), auteur, pieceId: piece }).catch(() => null)
       : undefined;
-    return json(drive === undefined ? r : { ...r, drive }, r.etat === 'ok' ? 200 : 409);
+    const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, piece !== null ? await justificatifPiece(piece) : null, auteur) : undefined;
+    return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
   } catch (e) {
     console.error('[location/entretiens] écriture impossible', e);
     return json({ etat: 'erreur', message: 'Enregistrement impossible : la base n’a pas répondu. Rien n’est enregistré.' }, 503);

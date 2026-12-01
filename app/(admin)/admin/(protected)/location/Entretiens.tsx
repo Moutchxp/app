@@ -6,7 +6,7 @@ import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
 import { lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
-import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
+import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
@@ -16,6 +16,9 @@ import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { ListeChoix } from './ListeChoix';
 import { ChampPeriodicite } from './EntretienBien';
 import { PastilleBloc } from '../_composants/PastilleBloc';
+import { ApercuFichierDrive } from '../gestion/ApercuFichierDrive';
+import { PARENT_PIECES_CONVERSATION } from '../../../../lib/gestion/piecesConversation';
+import { formulePour } from '../../../../lib/gestion/mailSyndic';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import {
@@ -600,6 +603,17 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
   );
 }
 
+type PieceDeConversationVue = { pieceId: number; nom: string; typeMime: string | null; recuLe: string | null; de: string; objet: string | null };
+/** 🔴 (20h23) l'aperçu MODIFIABLE d'un mail à prévenir (objet et texte ; la signature s'ajoute à l'envoi). */
+function ApercuTexte({ titre, valeur, onChange, repere }: { titre: string; valeur: { objet: string; texte: string }; onChange: (v: { objet: string; texte: string }) => void; repere: string }) {
+  return (
+    <details className="ent-apercu-texte" data-ent-apercu={repere}><summary>{titre}</summary>
+      <label className="loc-champ">Objet<input type="text" value={valeur.objet} onChange={(e) => onChange({ ...valeur, objet: e.target.value })} data-ent-apercu-objet={repere} /></label>
+      <label className="loc-champ">Texte<textarea value={valeur.texte} rows={9} onChange={(e) => onChange({ ...valeur, texte: e.target.value })} data-ent-apercu-texte={repere} /></label>
+    </details>
+  );
+}
+
 /**
  * 🔴🔴 (Arno, 01/12/2026, 14h59) LA RANGÉE DES TROIS BLOCS : trois colonnes de même largeur (ligne 1 : le titre et son compteur ; ligne 2 : le résumé),
  * chacune se déplie à la demande, toute la largeur, sous la rangée ; « Échanges » déplié d'office s'il y a au moins un mail (l'enveloppe rouge reste). À
@@ -653,6 +667,36 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [motif, setMotif] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const champ = useRef<HTMLInputElement | null>(null);
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 20h23) les pièces jointes de TOUTE la conversation de la ligne (la règle des boîtes annexes), en MINIATURES (celles de la boîte
+   * générale, aperçu au clic), avec le nom, la date du mail et l'expéditeur, la plus récente d'abord ; une seule se choisit (ou « Téléverser »).
+   */
+  const [conversation, setConversation] = useState<PieceDeConversationVue[] | null>(null);
+  const [apercu, setApercu] = useState<PieceDeConversationVue | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    fetch(`${api}?piecesConversation=${l.lotId}&ligne=${encodeURIComponent(l.cle)}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: PieceDeConversationVue[] }>)
+      .then((d) => { if (vivant) setConversation(d.etat === 'ok' && Array.isArray(d.data) ? d.data : []); }).catch(() => { if (vivant) setConversation([]); });
+    return () => { vivant = false; };
+  }, [api, l.lotId, l.cle]);
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 20h23) « Prévenir (facultatif) », RIEN de coché : « Remercier le locataire » (une case par adresse) et « Informer le propriétaire »
+   * (une case par adresse, plus « Joindre le justificatif »). Les mails partent après « Enregistrer » et sa réussite ; un aperçu modifiable de chaque texte.
+   */
+  const vacant = l.pour === 'proprietaire';
+  const [remercier, setRemercier] = useState<ReadonlySet<string>>(new Set());
+  const [informer, setInformer] = useState<ReadonlySet<string>>(new Set());
+  const [joindre, setJoindre] = useState(false);
+  const [texteLoc, setTexteLoc] = useState<{ objet: string; texte: string } | null>(null);
+  const [textePro, setTextePro] = useState<{ objet: string; texte: string } | null>(null);
+  const realises = /^\d{4}-\d{2}-\d{2}$/.test(date) ? l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => ({ sorte: e.sorte, nom: e.nom, dateRealisation: date })) : [];
+  const prochaine = realises.length === 0 ? '' : l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => nouvelleDateAnniversaire(date, e.periodiciteMois)).sort()[0];
+  const proposeLoc = (): { objet: string; texte: string } => { const t = texteRemerciementLocataire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine });
+    return { objet: t.objet, texte: `${formulePour([...remercier], {})}\n\n${t.texte}` }; };
+  const proposePro = (): { objet: string; texte: string } => { const t = texteInformationProprietaire({ logement: l.logement ?? `Bien ${l.lotId}`, realises, prochaine, vacant });
+    return { objet: t.objet, texte: `${formulePour([...informer], {})}\n\n${t.texte}` }; };
+  const basculer = (setX: (f: (s: ReadonlySet<string>) => ReadonlySet<string>) => void, a: string, o: boolean): void =>
+    setX((s) => { const n = new Set(s); if (o) n.add(a); else n.delete(a); return n; });
   useEffect(() => {
     let vivant = true;
     fetch(`${api}?piecesEntretien=${l.lotId}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { id: number; nom: string; recuLe: string | null; objet: string | null }[] }>)
@@ -670,18 +714,25 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
     setEnvoi(true); setMotif(null);
     try {
       const ids = [...choisis];
+      // les mails cochés (rien : aucun mail) ; le texte de l'aperçu, modifié ou non
+      const prevenir = {
+        ...(remercier.size > 0 && !vacant ? { locataire: { adresses: [...remercier], ...(texteLoc ?? proposeLoc()) } } : {}),
+        ...(informer.size > 0 ? { proprietaire: { adresses: [...informer], ...(textePro ?? proposePro()), joindre } } : {}),
+      };
       const r = fichier !== null
         ? await fetch(API_ENTRETIENS, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
-          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); return f; })() })
+          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); return f; })() })
         : await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-          body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId }) });
+          body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] };
-        drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null };
+        drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null; mails?: { envoyes: number; echecs: number } };
       if (d.etat === 'ok' && d.data) {
         // 🔴 (01/12/2026) le Drive après l'enregistrement : un Drive en échec ne défait rien, l'écran le dit
         const motDrive = d.drive === undefined ? '' : d.drive === null ? ' · Drive : le dépôt n’a pas pu être tenté.'
           : ` · Drive : ${d.drive.map((x) => (x.etat === 'echec' ? `non déposé${x.chemin ? ` (${x.chemin})` : ''} — ${x.motif ?? ''}` : `${x.etat === 'deja' ? 'déjà là' : 'déposé'} dans ${x.chemin}`)).join(' ; ')}`;
-        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}${motDrive}`); return;
+        const motMails = d.mails === undefined || d.mails.envoyes + d.mails.echecs === 0 ? ''
+          : ` · ${d.mails.envoyes} mail${d.mails.envoyes > 1 ? 's' : ''} mis en file${d.mails.echecs > 0 ? `, ${d.mails.echecs} en échec` : ''}`;
+        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}${motDrive}${motMails}`); return;
       }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
@@ -704,8 +755,19 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         {/^\d{4}-\d{2}-\d{2}$/.test(date) && choisis.size > 0 && <p className="ent-nouvelle-date" data-ent-nouvelle-date>
           Nouvelle date anniversaire : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => `${libelleEntretien(e)} le ${dateFr(nouvelleDateAnniversaire(date, e.periodiciteMois))}`).join(' · ')}</p>}
         <fieldset className="ent-facture-groupe"><legend>Justificatif (facture ou attestation) *</legend>
+          {conversation === null ? <p className="loc-muet">Lecture des pièces de la conversation…</p> : conversation.length === 0
+            ? <p className="loc-muet" data-ent-conversation-vide>Aucune pièce jointe dans la conversation de cette ligne.</p> : (
+            <div className="ent-miniatures" data-ent-miniatures>{conversation.map((p) => (
+              <label key={p.pieceId} className={`ent-miniature${pieceId === p.pieceId ? ' ent-miniature--choisie' : ''}`} data-ent-miniature={p.pieceId}>
+                <input type="radio" name="ent-piece" checked={pieceId === p.pieceId} data-ent-piece={p.pieceId} onChange={() => { setPieceId(p.pieceId); setFichier(null); }} />
+                <img className="ent-miniature-image" src={`/api/admin/gestion/pieces/${p.pieceId}/miniature`} alt="" loading="lazy" />
+                <span className="ent-miniature-nom">{p.nom}</span>
+                <span className="loc-muet ent-miniature-meta">{[p.recuLe, p.de].filter(Boolean).join(' · ')}</span>
+                <button type="button" className="ent-miniature-voir" onClick={(ev) => { ev.preventDefault(); setApercu(p); }} data-ent-miniature-voir={p.pieceId}>Aperçu</button>
+              </label>))}</div>)}
+          {pieces !== null && pieces.some((p) => !(conversation ?? []).some((c) => c.pieceId === p.id)) && <p className="ent-autres-pieces-titre">Autres pièces jointes des mails du bien</p>}
           {pieces === null ? <p className="loc-muet">Lecture des pièces jointes…</p> : pieces.length === 0 ? <p className="loc-muet" data-ent-pieces-vide>Aucune pièce jointe dans les mails de ce bien.</p> : (
-            <div className="ent-pieces">{pieces.map((p) => (
+            <div className="ent-pieces">{pieces.filter((p) => !(conversation ?? []).some((c) => c.pieceId === p.id)).map((p) => (
               <label key={p.id} className="loc-coche"><input type="radio" name="ent-piece" checked={pieceId === p.id} data-ent-piece={p.id}
                 onChange={() => { setPieceId(p.id); setFichier(null); }} />{p.nom} <span className="loc-muet">{[p.recuLe, p.objet].filter(Boolean).join(' · ')}</span></label>
             ))}</div>)}
@@ -719,7 +781,23 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         <label className="loc-coche" data-ent-depot-drive><input type="checkbox" checked={drive} disabled={l.pour === 'proprietaire'} onChange={(e) => setDrive(e.target.checked)} data-ent-drive-coche />
           {l.pour === 'proprietaire' ? 'Bien vacant : pas de dossier de bail dans le Drive — le justificatif reste rattaché au bien.'
             : <>Déposer aussi le justificatif dans le Drive du bail : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cheminDossierEntretien(e, anneeCourante())).join(' · ') || '—'}</>}</label>
+        <fieldset className="ent-facture-groupe" data-ent-prevenir><legend>Prévenir (facultatif)</legend>
+          {!vacant && l.locataire.emails.length > 0 && <div className="ent-prevenir-bloc" data-ent-prevenir-locataire>
+            <p className="ent-prevenir-titre">Remercier le locataire</p>
+            {l.locataire.emails.map((a) => <label key={a} className="loc-coche"><input type="checkbox" checked={remercier.has(a)} onChange={(ev) => basculer(setRemercier, a, ev.target.checked)} data-ent-remercier={a} />{l.locataire.nom} — {a}</label>)}
+            {remercier.size > 0 && <ApercuTexte titre="Aperçu du remerciement" valeur={texteLoc ?? proposeLoc()} onChange={setTexteLoc} repere="locataire" />}
+          </div>}
+          {(l.proprietaires ?? []).some((p) => p.emails.length > 0) && <div className="ent-prevenir-bloc" data-ent-prevenir-proprietaire>
+            <p className="ent-prevenir-titre">Informer le propriétaire</p>
+            {(l.proprietaires ?? []).flatMap((p) => p.emails.map((a) => <label key={`${p.id}-${a}`} className="loc-coche"><input type="checkbox" checked={informer.has(a)} onChange={(ev) => basculer(setInformer, a, ev.target.checked)} data-ent-informer={a} />{p.nom} — {a}</label>))}
+            <label className="loc-coche"><input type="checkbox" checked={joindre} onChange={(ev) => setJoindre(ev.target.checked)} data-ent-joindre />Joindre le justificatif</label>
+            {informer.size > 0 && <ApercuTexte titre="Aperçu de l’information" valeur={textePro ?? proposePro()} onChange={setTextePro} repere="proprietaire" />}
+          </div>}
+          <p className="loc-muet ent-prevenir-note">Un mail par adresse cochée, envoyé seulement après « Enregistrer ». Rien n’est coché d’office.</p>
+        </fieldset>
         {motif !== null && <p className="cp-refus" role="alert" data-ent-refus>{motif}</p>}
+        {apercu !== null && <ApercuFichierDrive fichier={{ id: String(apercu.pieceId), nom: apercu.nom, typeMime: apercu.typeMime ?? '', lien: null, parentId: PARENT_PIECES_CONVERSATION, source: 'piece' }}
+          etiquetteNav="Pièces de la conversation" joindreAutorise={false} estDeja={() => false} onJoindre={() => {}} onFermer={() => setApercu(null)} />}
       </div>} />
   );
 
@@ -821,6 +899,20 @@ export const CSS_ENTRETIENS = `
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
+.ent-miniatures{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 10px}
+.ent-miniature{position:relative;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--color-svv-line-strong);border-radius:10px;background:var(--color-svv-surface);cursor:pointer;min-width:0}
+.ent-miniature input{position:absolute;top:8px;left:8px;width:20px;height:20px;margin:0;accent-color:var(--color-svv-green)}
+.ent-miniature--choisie{border-color:var(--color-svv-green);box-shadow:0 0 0 2px var(--color-svv-green)}
+.ent-miniature-image{width:100%;height:96px;object-fit:contain;border-radius:6px;background:var(--color-svv-field)}
+.ent-miniature-nom{font-size:.85rem;font-weight:700;color:var(--color-svv-ink);overflow-wrap:anywhere}
+.ent-miniature-meta{font-size:.75rem}
+.ent-miniature-voir{align-self:flex-start;min-height:32px;padding:0 8px;border:1px solid var(--color-svv-line-strong);border-radius:8px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:.8rem;cursor:pointer}
+.ent-autres-pieces-titre{margin:8px 0 4px;font-size:.85rem;font-weight:700;color:var(--color-svv-muted)}
+.ent-prevenir-bloc{display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
+.ent-prevenir-titre{margin:0;font-weight:700;color:var(--color-svv-ink)}
+.ent-apercu-texte summary{cursor:pointer;min-height:32px;font-size:.85rem;color:var(--color-svv-ink)}
+.ent-apercu-texte textarea{width:100%;box-sizing:border-box;font:inherit}
+.ent-prevenir-note{font-size:.8rem;margin:0}
 .ent .ent-vacant{color:var(--color-svv-muted);font-weight:700}
 .ent .ent-a-renseigner{color:var(--color-svv-red);font-weight:700}
 .ent .ent-blocs{margin-top:12px;display:flex;flex-direction:column;gap:8px}

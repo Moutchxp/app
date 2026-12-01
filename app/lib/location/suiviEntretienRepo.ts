@@ -1,4 +1,6 @@
 import { formaterTelephone } from '../gestion/telephoneAffichage';
+import { sqlEstVraiePiece } from '../gestion/lisibilite';
+import { pieceIntegreeDisponible } from '../gestion/schema';
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
@@ -294,6 +296,25 @@ async function realisationsDesLots(lots: readonly number[]): Promise<Map<number,
     out.set(Number(x.lot), l);
   }
   return out;
+}
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : TOUTES les pièces jointes de TOUS les mails de la conversation de la LIGNE (la règle des boîtes
+ * annexes : les fils de ses mails), envoyés comme reçus, les vraies pièces seulement (ni signatures, ni images intégrées) ; la plus récente d'abord ; le
+ * nom, la date du mail, l'expéditeur. LECTURE SEULE.
+ */
+export interface PieceDeConversation { pieceId: number; nom: string; typeMime: string | null; tailleOctets: number; disponible: boolean; recuLe: string | null; de: string; objet: string | null; messageId: number }
+export async function piecesDeLaConversation(lotId: number, cleLigne: string): Promise<PieceDeConversation[]> {
+  const fils = [...new Set(((await mailsEnvoyesDesLignes([lotId])).get(cleLigne) ?? []).map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
+  if (fils.length === 0) return [];
+  const { rows } = await query<{ id: string; nom: string; type: string | null; taille: string | null; dispo: boolean; le: string | null; de: string; objet: string | null; msg: string }>(
+    `SELECT p.id::text, coalesce(nullif(btrim(p.nom_fichier), ''), 'pièce ' || p.id) AS nom, p.type_mime AS type, p.taille_octets::text AS taille,
+            (p.cle_stockage IS NOT NULL) AS dispo, to_char(m.recu_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY') AS le,
+            coalesce(nullif(btrim(m.de_nom), ''), nullif(btrim(m.de_adresse), ''), '—') AS de, m.objet, m.id::text AS msg
+       FROM gestion_piece p JOIN gestion_message m ON m.id = p.message_id
+      WHERE m.fil_id = ANY($1::bigint[]) AND m.exclu_le IS NULL AND ${sqlEstVraiePiece('p', await pieceIntegreeDisponible())}
+      ORDER BY m.recu_le DESC NULLS LAST, p.id DESC LIMIT 100`, [fils]);
+  return rows.map((r) => ({ pieceId: Number(r.id), nom: r.nom, typeMime: r.type, tailleOctets: Number(r.taille ?? 0), disponible: r.dispo, recuLe: r.le, de: r.de, objet: r.objet, messageId: Number(r.msg) }));
 }
 
 /** Les pièces jointes proposables comme facture : celles des mails de l'historique du bien (les plus récentes d'abord). LECTURE SEULE. */

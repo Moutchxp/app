@@ -33,6 +33,9 @@ beforeEach(() => {
     const url = String(u);
     if (init?.method === 'POST') { posts.push({ url, corps: typeof init.body === 'string' ? JSON.parse(init.body) : init.body }); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { realisations: 1, nouvellesDates: [{ libelle: 'Chaudière', date: '2027-11-20' }] } }) } as unknown as Response; }
     if (url.includes('pastilleEntretiens=')) { pastilles.push(url); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { pastille: pastilleServeur, depasse: depasseServeur } }) } as unknown as Response; }
+    if (url.includes('piecesConversation=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: [
+      { pieceId: 52, nom: 'attestation _TEST.pdf', typeMime: 'application/pdf', recuLe: '28/11/2026', de: '_TEST Durand', objet: 'Re: entretien', messageId: 9 },
+      { pieceId: 51, nom: 'photo chaudière _TEST.jpg', typeMime: 'image/jpeg', recuLe: '25/11/2026', de: 'Gestion', objet: 'Entretien', messageId: 8 }] }) } as unknown as Response;
     if (url.includes('piecesEntretien=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: [{ id: 40, nom: 'facture _TEST.pdf', recuLe: '20/11/2026', objet: 'Re: entretien' }] }) } as unknown as Response;
     return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as unknown as Response;
   }) as unknown as typeof fetch;
@@ -87,7 +90,7 @@ describe('🔴 « Facture reçue »', () => {
     await act(async () => { (f.querySelector('[data-ent-piece="40"]') as HTMLInputElement).click(); });
     await act(async () => { bouton('Enregistrer').click(); });
     await calmer();
-    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, locataireId: 1, drive: true, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40 } }]); // 🔴 (01/12/2026) + le Drive du bail
+    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, locataireId: 1, drive: true, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40, ligne: '7-1', prevenir: {} } }]); // 🔴 (01/12/2026) + le Drive du bail ; 🔴 (20h23) la ligne, et aucun mail à prévenir (rien de coché)
     expect(document.querySelector('[data-ent-fenetre-facture]')).toBeNull();
     expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Justificatif enregistré — Chaudière : prochaine date anniversaire le 20/11/2027');
   });
@@ -334,7 +337,7 @@ describe('🔴🔴 (Arno, 01/12/2026, option 1) le Drive du bail : « Drive » s
     const c = document.querySelector('[data-ent-drive-coche]') as HTMLInputElement;
     expect(c.checked).toBe(true);
     expect(document.querySelector('[data-ent-depot-drive]')?.textContent).toMatch(/Déposer aussi le justificatif dans le Drive du bail : 6 Entretien › Chaudière › \d{4}/);
-    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId })");
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir })");
   });
 });
 
@@ -635,5 +638,55 @@ describe('🔴🔴 (Arno, 01/12/2026, 20h23, point 1) « Non » ferme sans rien 
     expect(document.querySelector('[data-fenetre-carte]')).toBeNull();
     expect(posts).toEqual([]);
     expect([(l.querySelector('[data-ent-saisie-champ="dernier"]') as HTMLInputElement).value, (l.querySelector('[data-ent-saisie-champ="anniversaire"]') as HTMLInputElement).value]).toEqual(['2026-01-15', '2027-03-01']);
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 20h23, point 2) « Justificatif reçu » : les pièces de la conversation, et « Prévenir (facultatif) »', () => {
+  const ouvrir = async (extra: Record<string, unknown> = {}) => {
+    donnees.lignes = donnees.lignes.map((x) => (x.cle === '7-1' ? { ...x, proprietaires: [{ id: 40, nom: '_TEST Propriétaire', emails: ['a.jorel+proprio@sansvisavis.com'] }], ...extra } : x)) as never;
+    await monter();
+    await act(async () => { (container.querySelector('[data-ent-facture="7-1"]') as HTMLButtonElement).click(); }); await calmer();
+    return document.querySelector('[data-ent-fenetre-facture]') as HTMLElement;
+  };
+  const saisirDate = async (i: HTMLInputElement, v: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  it('les MINIATURES de toutes les pièces de la conversation, la plus récente d’abord : nom, date du mail, expéditeur ; aperçu au clic ; une seule se choisit', async () => {
+    const f = await ouvrir();
+    const m = [...f.querySelectorAll('[data-ent-miniature]')];
+    expect(m.map((x) => [x.getAttribute('data-ent-miniature'), x.querySelector('.ent-miniature-nom')?.textContent, x.querySelector('.ent-miniature-meta')?.textContent])).toEqual([
+      ['52', 'attestation _TEST.pdf', '28/11/2026 · _TEST Durand'], ['51', 'photo chaudière _TEST.jpg', '25/11/2026 · Gestion']]);
+    expect(m[0].querySelector('img')?.getAttribute('src')).toBe('/api/admin/gestion/pieces/52/miniature');
+    expect(f.querySelectorAll('[data-ent-piece="40"]')).toHaveLength(1); // les autres pièces des mails du bien restent proposées
+    await act(async () => { (f.querySelector('[data-ent-piece="52"]') as HTMLInputElement).click(); });
+    expect(f.querySelector('[data-ent-miniature="52"]')?.className).toContain('ent-miniature--choisie');
+  });
+  it('« Prévenir » : rien de coché d’office → aucun mail demandé', async () => {
+    const f = await ouvrir();
+    expect([...f.querySelectorAll('[data-ent-prevenir] input[type="checkbox"]')].map((c) => (c as HTMLInputElement).checked).every((x) => !x)).toBe(true);
+    await saisirDate(f.querySelector('[data-ent-date-realisation]') as HTMLInputElement, '2026-11-28');
+    await act(async () => { (f.querySelector('[data-ent-piece="52"]') as HTMLInputElement).click(); });
+    await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Enregistrer') as HTMLButtonElement).click(); }); await calmer();
+    expect((posts.at(-1)?.corps as { prevenir: unknown }).prevenir).toEqual({});
+  });
+  it('coché : un mail par adresse, l’aperçu MODIFIABLE envoyé tel quel ; « Joindre le justificatif » seulement s’il est coché', async () => {
+    const f = await ouvrir();
+    await saisirDate(f.querySelector('[data-ent-date-realisation]') as HTMLInputElement, '2026-11-28');
+    await act(async () => { (f.querySelector('[data-ent-piece="52"]') as HTMLInputElement).click(); });
+    await act(async () => { (f.querySelector('[data-ent-remercier]') as HTMLInputElement).click(); });
+    await act(async () => { (f.querySelector('[data-ent-informer="a.jorel+proprio@sansvisavis.com"]') as HTMLInputElement).click(); });
+    const objet = f.querySelector('[data-ent-apercu-objet="locataire"]') as HTMLInputElement;
+    expect(objet.value).toBe('Entretien de votre logement — Chaudière — justificatif bien reçu, 7 rue _TEST, 92300 LEVALLOIS-PERRET');
+    expect((f.querySelector('[data-ent-apercu-texte="proprietaire"]') as HTMLTextAreaElement).value).toContain('— Chaudière (entretien réalisé le 28/11/2026)');
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(objet, 'Merci !'); objet.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Enregistrer') as HTMLButtonElement).click(); }); await calmer();
+    const prev = (posts.at(-1)?.corps as { prevenir: { locataire: { adresses: string[]; objet: string }; proprietaire: { adresses: string[]; joindre: boolean } } }).prevenir;
+    expect([prev.locataire.adresses, prev.locataire.objet, prev.proprietaire.adresses, prev.proprietaire.joindre]).toEqual([
+      ['_test durand@exemple.test'], 'Merci !', ['a.jorel+proprio@sansvisavis.com'], false]);
+  });
+  it('bien vacant : pas de « Remercier le locataire »', async () => {
+    const f = await ouvrir({ pour: 'proprietaire' });
+    expect(f.querySelector('[data-ent-prevenir-locataire]')).toBeNull();
+    expect(f.querySelector('[data-ent-prevenir-proprietaire]')).not.toBeNull();
   });
 });

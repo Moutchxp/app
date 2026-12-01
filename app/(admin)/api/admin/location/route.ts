@@ -16,7 +16,7 @@ import { clientsEtBiens, lireFiltreStatut } from '../../../../lib/location/clien
 import { exigerLocation } from '../../../../lib/location/garde';
 import { exigerCompteActif } from '../../../../lib/admin/garde';
 import { lireSuiviVingtPourcent } from '../../../../lib/location/vingtPourcentRepo';
-import { lireSuiviEntretiens, pastilleEntretiens, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
+import { lireSuiviEntretiens, pastilleEntretiens, piecesDeLaConversation, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
 import { apercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { apercuAlertes } from '../../../../lib/location/alerteEntretienRepo';
 import { lireInterrupteurDate } from '../../../../lib/location/alerteDateEntretienRepo';
@@ -190,6 +190,9 @@ export async function GET(request: Request): Promise<Response> {
     if (p('alertesEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuAlertes() }, { headers: ENTETES });
     // 🔴 (Arno, 01/12/2026, 18h04) « Alertes internes : date d'entretien à renseigner » : l'interrupteur et son journal
     if (p('alertesDateEntretien') !== null) return Response.json({ etat: 'ok', data: await lireInterrupteurDate() }, { headers: ENTETES });
+    // 🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : les pièces de TOUTE la conversation de la ligne
+    const lotConv = identifiant(p('piecesConversation')); const ligneConv = p('ligne') ?? '';
+    if (lotConv !== null && /^\d+-p?\d+$/.test(ligneConv)) return Response.json({ etat: 'ok', data: await piecesDeLaConversation(lotConv, ligneConv) }, { headers: ENTETES });
     const lotPieces = identifiant(p('piecesEntretien'));
     if (lotPieces !== null) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(lotPieces) }, { headers: ENTETES });
     // Sortie d'un ou plusieurs locataires (Arno, 19/10/2026) — LECTURE SEULE.

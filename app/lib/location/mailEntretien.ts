@@ -434,3 +434,30 @@ function texteInfoProprietaire(cle: 'p_info_echange' | 'p_info_message', d: { lo
     'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.',
   ].join('\n\n') };
 }
+
+/**
+ * ══ 🔴🔴 « JUSTIFICATIF REÇU » — PRÉVENIR (FACULTATIF) : LES DEUX TEXTES EXACTS D'ARNO (01/12/2026, 20h23) ═══════════════════════════════════════════════
+ * Formule d'appel et signature ajoutées comme pour les autres ; {liste} = « — {entretien} (entretien réalisé le JJ/MM/AAAA) » pour chaque entretien coché ;
+ * {prochaine} = la nouvelle échéance calculée (la plus proche s'il y en a plusieurs) ; {entretiens} dans l'objet (règle G2, à sa place). Bien vacant : pas de
+ * remerciement au locataire, et « auprès de votre locataire » devient « jusqu'à l'entrée du prochain locataire ». PUR.
+ */
+export interface EntretienRealise { sorte: EcheanceEntretien['sorte']; nom: string | null; dateRealisation: string }
+const listeRealises = (rs: readonly EntretienRealise[]): string => rs.map((r) => `— ${libelleEntretien(r)} (entretien réalisé le ${dateFr(r.dateRealisation)})`).join('\n');
+export function texteRemerciementLocataire(d: { logement: string; realises: readonly EntretienRealise[]; prochaine: string }): { objet: string; texte: string } {
+  const noms = enumererEntretiens(d.realises.map((r) => libelleEntretien(r)));
+  return { objet: `Entretien de votre logement — ${noms !== '' ? `${noms} — ` : ''}justificatif bien reçu, ${d.logement}`, texte: [
+    'Nous vous remercions pour l’envoi du justificatif de l’entretien suivant, que nous avons bien reçu :',
+    listeRealises(d.realises),
+    `Votre dossier est désormais à jour sur ce point. Nous reviendrons vers vous à l’approche de la prochaine échéance, prévue avant le ${dateFr(d.prochaine)}.`,
+    'Nous restons à votre disposition pour tout complément d’information.',
+  ].join('\n\n') };
+}
+export function texteInformationProprietaire(d: { logement: string; realises: readonly EntretienRealise[]; prochaine: string; vacant: boolean }): { objet: string; texte: string } {
+  const noms = enumererEntretiens(d.realises.map((r) => libelleEntretien(r)));
+  return { objet: `Entretien de votre bien — ${noms !== '' ? `${noms} — ` : ''}entretien réalisé, ${d.logement}`, texte: [
+    `Nous vous informons que l’entretien suivant de votre bien situé ${d.logement} a bien été réalisé, et que nous avons reçu le justificatif correspondant :`,
+    listeRealises(d.realises),
+    `Ce justificatif est conservé dans le dossier de votre bien. Le prochain entretien est prévu avant le ${dateFr(d.prochaine)} : nous en assurerons le suivi ${d.vacant ? 'jusqu’à l’entrée du prochain locataire' : 'auprès de votre locataire'}.`,
+    'Nous restons à votre disposition pour tout complément d’information.',
+  ].join('\n\n') };
+}
