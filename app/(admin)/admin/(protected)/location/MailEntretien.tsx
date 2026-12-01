@@ -38,6 +38,7 @@ export const modeleConseille = (l: Pick<LigneEntretien, 'echeances' | 'pour'>, a
 
 /** 🔴 (Arno, 01/12/2026, 19h09) le libellé du sélecteur de modèles, exactement. */
 export const TITRE_BIBLIOTHEQUE = 'Bibliothèque de mails pré-remplis';
+export const AUCUN_PROPRIETAIRE_EN_FICHE = 'Aucun propriétaire en fiche — à renseigner dans la fiche du bien';
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,
   signature: { texte?: string | null; html?: string | null }, rang?: number,
@@ -93,7 +94,10 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   // 🔴 (18h04) « Demande au propriétaire » : la ligne en « Date à renseigner » ; ses destinataires (le propriétaire d'une ligne vacante : lui seul)
   const destinatairesDemande = (l.pour === 'proprietaire' ? (l.proprietaires ?? []).filter((p) => p.id === l.locataire.locataireId) : (l.proprietaires ?? []))
     .filter((p) => p.emails.length > 0);
-  const demande = demandeProposee(categorieLigne(l, aujourdhui)) && destinatairesDemande.length > 0;
+  // 🔴🔴 (Arno, 01/12/2026, 19h09) TOUJOURS visible en « Date à renseigner » ; grisée, et dit pourquoi, s'il n'y a personne à qui l'adresser
+  const demande = demandeProposee(categorieLigne(l, aujourdhui));
+  const demandeBloquee = demande && destinatairesDemande.length === 0;
+  const motifDemandeBloquee = (l.proprietaires ?? []).length === 0 ? AUCUN_PROPRIETAIRE_EN_FICHE : 'Aucune adresse e-mail du propriétaire — à renseigner dans la fiche du bien';
   // 🔴 (Arno, 01/12/2026, 18h04, remplace 17h29) « utiliser le vrai rouge pour la trame de fond avec le texte en blanc » : le style PARTAGÉ des boutons
   //    principaux (« Enregistrer les modifications », « Relever maintenant ») — .svv-btn-primary, aucune copie
   const bouton = mail === undefined
@@ -121,7 +125,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       // 🔴 (Arno, 01/12/2026, 15h54) + la réserve « Suite à un appel », un groupe à part, dans les cinq catégories
       // 🔴 (16h20) les modèles du DESTINATAIRE de la ligne : locataire, ou propriétaire d'un bien vacant
       // 🔴 (Arno, 01/12/2026, 18h04) + « Demande au propriétaire », SEULEMENT en « Date à renseigner », s'il y a un propriétaire à qui écrire
-      options={[...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre }] : []),
+      options={[...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre,
+          ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }] : []),
         ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
         ...modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre }))]}
       // 🔴 (Arno, 01/12/2026, 19h09) exactement « Bibliothèque de mails pré-remplis » : les réserves restent les GROUPES de la liste

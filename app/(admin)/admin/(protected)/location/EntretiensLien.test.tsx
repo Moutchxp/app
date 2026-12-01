@@ -222,3 +222,31 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 3) « Envoyer un mail » : le
     expect([r.getAttribute('data-a'), r.getAttribute('data-objet')]).toEqual(['a.jorel+entretien-cas06@sansvisavis.com', '2e RELANCE — entretien dépassé de 16 jours — Chaudière — 6 rue _TEST']);
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 4) « Demande au propriétaire » TOUJOURS visible en « Date à renseigner »', () => {
+  const ouvrirListe = async (proprietaires: unknown[]) => {
+    donnees.lignes = [{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires, reserve: null } as never];
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=8-8');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector('[data-ent-mail="8-8"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    return [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Demande au propriétaire')) as HTMLElement;
+  };
+  it('aucun propriétaire en fiche : l’entrée est là, GRISÉE, avec « Aucun propriétaire en fiche — à renseigner dans la fiche du bien » ; on ne peut pas la choisir', async () => {
+    const o = await ouvrirListe([]);
+    expect(o.getAttribute('aria-disabled')).toBe('true');
+    expect(o.textContent).toBe('Demande au propriétaire — date du dernier entretien — Aucun propriétaire en fiche — à renseigner dans la fiche du bien');
+    await act(async () => { o.click(); }); await calmer();
+    expect(container.querySelector('[data-ent-mail="8-8"] [data-redaction]')?.getAttribute('data-objet') ?? '').not.toContain('date du dernier entretien');
+  });
+  it('un propriétaire en fiche : l’entrée est active et adresse le mail au propriétaire', async () => {
+    const o = await ouvrirListe([{ id: 359, nom: '_TEST CAS 01 Propriétaire', emails: ['a.jorel+entretien-cas01-proprio@sansvisavis.com'] }]);
+    expect(o.getAttribute('aria-disabled')).toBeNull();
+    await act(async () => { o.click(); }); await calmer();
+    expect(container.querySelector('[data-ent-mail="8-8"] [data-redaction]')?.getAttribute('data-a')).toBe('a.jorel+entretien-cas01-proprio@sansvisavis.com');
+  });
+  it('le jeu _TEST : le cas 01 a son propriétaire _TEST (recette seulement, par le script de démonstration)', () => {
+    const d = readFileSync('app/scripts/entretiens-demo.ts', 'utf8');
+    expect(d).toContain("'a.jorel+entretien-cas01-proprio@sansvisavis.com'");
+    expect(d).toContain("WHERE wippimmo_id = 'demo-entretien-cas01'");
+  });
+});

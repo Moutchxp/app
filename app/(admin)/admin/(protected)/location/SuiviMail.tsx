@@ -25,7 +25,8 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
   reponse?: BrouillonEcran | null;
   brouillonNeuf: () => Promise<BrouillonEcran>;
   /** les modèles proposés (« Message libre » toujours en tête) */
-  options: readonly { id: string; libelle: string; groupe?: string }[];
+  /** `bloque` + `mention` (🔴 19h09) : un modèle MONTRÉ mais pas choisissable, et pourquoi */
+  options: readonly { id: string; libelle: string; groupe?: string; bloque?: boolean; mention?: string }[];
   /** le modèle choisi → ses brouillons, et le modèle retenu (« '' » : message libre — le suivi peut refuser un modèle devenu sans objet) */
   choisirModele?: (cle: string, base: BrouillonEcran) => Promise<{ modele: string; brouillons: BrouillonEcran[] }>;
   /** les mentions sous le choix du modèle */
