@@ -2901,6 +2901,9 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
 .fsy-note-remplie{display:inline-flex;align-items:center;gap:.4rem}
 .fsy-epuree .fsy-ligne-ajouts .fsy-note-remplie{display:flex;flex-direction:column;align-items:stretch;gap:2px}
 .fsy-epuree .fsy-ligne-ajouts .fsy-note-remplie .fsy-discret{text-align:center;font-size:.75rem}
+/* (Arno, 30/11/2026, 22h53) note remplie : le bouton de l enveloppe a la hauteur et la largeur des deux autres (avant : 34 px, sa propre largeur) */
+.fsy-epuree .fsy-ligne-ajouts > .fsy-note-remplie{min-width:0}
+.fsy-epuree .fsy-ligne-ajouts > .fsy-note-remplie > .gst-btn{width:100%;margin:0;height:var(--fsy-h);min-height:var(--fsy-h)}
 .fsy-pousse{margin-left:auto}
 .fsy-copro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem;padding:5px 10px;border-radius:8px;background:var(--color-svv-field)}
 .fsy-copros-ligne{margin-top:.35rem}
@@ -2986,7 +2989,9 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
   border:1px solid var(--color-svv-line);border-radius:8px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;padding:5px 10px;cursor:pointer}
 .fsy-proposition:hover,.fsy-proposition:focus-visible{border-color:var(--color-svv-line-strong);background:var(--color-svv-field)}
 .fsy-proposition-adresse{font-size:.9rem}
-.fsy-ajout{align-self:flex-start}
+/* (Arno, 30/11/2026, 22h53) « les 3 boutons sont mal disposés » : plus d alignement en haut DANS la ligne des ajouts (la grille de la fenetre epuree
+   les dispose) ; ailleurs, comme avant */
+.fsy-ajout:not(.fsy-ligne-ajouts .fsy-ajout){align-self:flex-start}
 .fsy-ajout-centre{display:flex;justify-content:center}
 .fsy-biens summary,.fsy-historique summary{cursor:pointer;font-size:.84rem;font-weight:700;color:var(--color-svv-muted);min-height:28px}
 .fsy-historique ul{margin:.25rem 0 0;padding-left:1.1rem;font-size:.84rem}
@@ -3069,6 +3074,8 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
 .fsy-epuree .fsy-civilites{display:flex;gap:6px;min-height:var(--fsy-h);align-items:center}
 @media (max-width:640px){
   .fsy-epuree{--fsy-h:44px}
+  /* (Arno, 30/11/2026, 22h53) au telephone : « + telephone », « + e-mail », « + note » les uns sous les autres, chacun sur toute la largeur */
+  .fsy-epuree .fsy-ligne-ajouts,.fsy-epuree .fsy-contact-edit .fsy-ligne-ajouts{grid-template-columns:minmax(0,1fr)}
   .fsy-epuree .fsy-lien-adresse{min-height:44px}
   .fsy-epuree .fsy-contact-edit > .fsy-duo{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fsy-epuree .fsy-coord-cabinet,.fsy-epuree .fsy-coord-edit,.fsy-epuree .fsy-contact-edit > .fsy-duo.fsy-coord-edit{grid-template-columns:minmax(0,1fr) var(--fsy-h)}

@@ -4646,3 +4646,38 @@ describe('🔴🔴 Arno (29/11/2026, 11h24, point 3) — « + note » ne dispara
     expect(document.querySelector('[data-note-remplie]')).not.toBeNull();
   });
 });
+
+describe('🔴🔴 Arno (30/11/2026, 22h53) — « + téléphone / + e-mail / + note » : « les 3 boutons sont mal disposés, ce n’est pas esthétique, les replacer plus proprement »', () => {
+  const css = () => [...document.querySelectorAll('style')].map((x) => x.textContent).join('').replace(/\s+/g, ' ');
+  const rendre = async (note: string | null) => {
+    servirFiche({ ...FICHE, note });
+    await act(async () => { root.render(null); });
+    await act(async () => { root.render(createElement(FicheSyndic, { syndicId: 11, onFerme: vi.fn(), onEcrire: vi.fn(), epuree: true })); });
+    await calmer();
+  };
+  it('une ligne, trois cellules d’une grille : mêmes libellés, même ordre, même style ; note remplie : le bouton de l’enveloppe a la hauteur et la largeur des deux autres', async () => {
+    for (const note of [null, 'Gardien le matin']) {
+      await rendre(note);
+      const ligne = document.querySelector('[data-coordonnees-cabinet] .fsy-ligne-ajouts')!;
+      const boutons = [...ligne.querySelectorAll('button')];
+      expect(boutons.map((b) => b.textContent)).toEqual(['+ téléphone', '+ e-mail', note === null ? '+ note' : '− note']);
+      for (const b of boutons) expect(b.className).toContain('svv-btn svv-btn-outline gst-btn fsy-mini-btn');
+      expect(ligne.children).toHaveLength(3);
+    }
+    expect(document.querySelector('[data-note-remplie]')!.parentElement!.className).toBe('fsy-note-remplie');
+    const c = css();
+    expect(c).toContain('.fsy-epuree .fsy-ligne-ajouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:stretch}');
+    expect(c).toContain('.fsy-epuree .fsy-ligne-ajouts > .gst-btn{width:100%;margin:0;height:var(--fsy-h);min-height:var(--fsy-h);align-self:stretch}');
+    expect(c).toContain('.fsy-epuree .fsy-ligne-ajouts > .fsy-note-remplie > .gst-btn{width:100%;margin:0;height:var(--fsy-h);min-height:var(--fsy-h)}');
+    // la règle qui collait « + note » en haut ne vaut plus dans la ligne des ajouts (ailleurs, comme avant)
+    expect(c).toContain('.fsy-ajout:not(.fsy-ligne-ajouts .fsy-ajout){align-self:flex-start}');
+    expect(c).not.toMatch(/(^|[}\s])\.fsy-ajout\{align-self:flex-start\}/);
+  });
+  it('à 390 px : les uns sous les autres, chacun sur toute la largeur ; « + Affecter un contact / Créer un nouveau contact » gardent leurs deux colonnes', async () => {
+    await rendre(null);
+    const c = css();
+    const tel = c.slice(c.indexOf('@media (max-width:640px){ .fsy-epuree{--fsy-h:44px}'));
+    expect(tel).toContain('.fsy-epuree .fsy-ligne-ajouts,.fsy-epuree .fsy-contact-edit .fsy-ligne-ajouts{grid-template-columns:minmax(0,1fr)}');
+    expect(c).toContain('.fsy-epuree .fsy-copro-contacts .fsy-ligne-ajouts{grid-template-columns:repeat(2,minmax(0,1fr))}');
+  });
+});
