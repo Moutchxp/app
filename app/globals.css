@@ -673,3 +673,18 @@ body {
    depuis le 01/12/2026, 18h04). Bordure rouge, fond rouge clair, texte foncé ;
    jetons du thème (clair et sombre). Hors couche, comme trame-syndic : passe devant .svv-btn-outline et les styles des écrans, survol compris. */
 .svv-btn.trame-alerte,.svv-btn.trame-alerte:hover,.cm-entree.trame-alerte,.cm-entree.trame-alerte:hover{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}
+
+/* 🔴🔴 (Arno, 01/12/2026, 19h48) LE SURLIGNAGE PAR DESTINATAIRE — deux classes PARTAGÉES (la liste de choix les pose sur ses options et sur le champ fermé) :
+   ROUGE pour ce qui s'adresse au PROPRIÉTAIRE, VERT pour ce qui s'adresse au LOCATAIRE ; fond clair, repère coloré à gauche, texte du thème (clair et sombre).
+   Hors couche : passe devant les styles des écrans ; l'option survolée ou choisie au clavier garde sa teinte et prend un liseré. */
+.lch-liste>.lch-option.destinataire-proprietaire,.lch-resultats>.lch-option.destinataire-proprietaire,.lch-champ.destinataire-proprietaire{background:var(--color-svv-red-soft);box-shadow:inset 4px 0 0 var(--color-svv-red);color:var(--color-svv-ink)}
+.lch-liste>.lch-option.destinataire-locataire,.lch-resultats>.lch-option.destinataire-locataire,.lch-champ.destinataire-locataire{background:var(--color-svv-green-soft);box-shadow:inset 4px 0 0 var(--color-svv-green);color:var(--color-svv-ink)}
+.lch-liste>.lch-option.destinataire-proprietaire.lch-option--actif{box-shadow:inset 4px 0 0 var(--color-svv-red),inset 0 0 0 2px var(--color-svv-red)}
+.lch-liste>.lch-option.destinataire-locataire.lch-option--actif{box-shadow:inset 4px 0 0 var(--color-svv-green),inset 0 0 0 2px var(--color-svv-green)}
+.lch-champ.destinataire-proprietaire{border-color:var(--color-svv-red)}
+.lch-champ.destinataire-locataire{border-color:var(--color-svv-green)}
+/* dans une liste colorée par destinataire, le choix SANS destinataire (le message libre) reste NEUTRE, même actif (le vert y dirait « locataire ») */
+.lch--destinataires .lch-liste>.lch-option--actif:not(.destinataire-proprietaire):not(.destinataire-locataire){background:var(--color-svv-field);color:var(--color-svv-ink)}
+.legende-destinataires{margin:4px 0 0;font-size:.78rem;color:var(--color-svv-muted)}
+.legende-destinataires .legende-rouge{color:var(--color-svv-red);font-weight:700}
+.legende-destinataires .legende-vert{color:var(--color-svv-green-ink);font-weight:700}

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { demandeProposee, echeancesDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
+import { demandeProposee, echeancesDuModele, pourDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
 import { categorieLigne, statutEcheance } from '../../../../lib/location/suiviEntretien';
@@ -39,6 +39,10 @@ export const modeleConseille = (l: Pick<LigneEntretien, 'echeances' | 'pour'>, a
 /** 🔴 (Arno, 01/12/2026, 19h09) le libellé du sélecteur de modèles : celui du composant commun (`SuiviMail`). */
 export { TITRE_BIBLIOTHEQUE };
 export const AUCUN_PROPRIETAIRE_EN_FICHE = 'Aucun propriétaire en fiche — à renseigner dans la fiche du bien';
+
+/** 🔴 (Arno, 01/12/2026, 19h48) le DESTINATAIRE de chaque modèle de la bibliothèque (« p_… » : le propriétaire ; sinon le locataire), pour sa couleur. PUR. */
+export const avecDestinataire = <T extends { id: string }>(options: readonly T[]): (T & { destinataire: 'proprietaire' | 'locataire' })[] =>
+  options.map((o) => ({ ...o, destinataire: pourDuModele(o.id) }));
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,
   signature: { texte?: string | null; html?: string | null }, rang?: number,
@@ -132,16 +136,19 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       // 🔴 (Arno, 01/12/2026, 15h54) + la réserve « Suite à un appel », un groupe à part, dans les cinq catégories
       // 🔴 (16h20) les modèles du DESTINATAIRE de la ligne : locataire, ou propriétaire d'un bien vacant
       // 🔴 (Arno, 01/12/2026, 18h04) + « Demande au propriétaire », SEULEMENT en « Date à renseigner », s'il y a un propriétaire à qui écrire
-      options={[...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre,
+      options={avecDestinataire([...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre,
           ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }] : []),
         ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
         // 🔴🔴 (Arno, 01/12/2026, 19h48) en « Date à renseigner », sur la ligne d'un locataire : « Suite à un appel » AU PROPRIÉTAIRE (recherche d'information),
         //    à la place des versions locataire ; ailleurs, et pour un bien vacant, inchangé
         ...(appelAuProprietaire
           ? MODELES_INFO_PROPRIETAIRE.map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre, ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }))
-          : modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre })))]}
+          : modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre })))])}
       // 🔴 (Arno, 01/12/2026, 19h09) exactement « Bibliothèque de mails pré-remplis » : les réserves restent les GROUPES de la liste
       titreModeles={TITRE_BIBLIOTHEQUE}
+      // 🔴🔴 (Arno, 01/12/2026, 19h48) « surligner les messages pré-remplis en rouge lorsqu'ils sont adressés aux propriétaires […] et en vert pour toutes les
+      //    autres catégories qui s'adressent aux locataires » : la couleur suit le DESTINATAIRE du modèle (le message libre reste neutre)
+      legende={<p className="legende-destinataires" data-ent-legende-destinataires><span className="legende-rouge">rouge</span> : propriétaire · <span className="legende-vert">vert</span> : locataire</p>}
       choisirModele={async (cle, base) => ({ modele: cle, brouillons: MODELES_VERS_PROPRIETAIRES.includes(cle as CleModeleEntretien)
         // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul (🔴 19h48 : celui de l'appel noté, s'il est désigné)
         ? destinatairesDemande.filter((p) => proprietaireCible === null || p.id === proprietaireCible)

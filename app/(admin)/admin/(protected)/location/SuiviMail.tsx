@@ -18,7 +18,7 @@ export interface MailSuivi { contexte: ContexteRedactionEcran; onGeste?: (messag
 export const TITRE_BIBLIOTHEQUE = 'Bibliothèque de mails pré-remplis';
 
 export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = null, brouillonNeuf, options, choisirModele, aide, refus, lotFiche, verrou,
-  filtreSuggestions, normaliser, modeleInitial = null, titreModeles, noteVerrou }: {
+  filtreSuggestions, normaliser, modeleInitial = null, titreModeles, noteVerrou, legende }: {
   /** 🔴 (Arno, 01/12/2026, 17h29) la phrase sous « Rattaché » : `null` = aucune (Entretiens) ; absente = celle du 20 % */
   noteVerrou?: string | null;
   /** les attributs `data-…` du module (les repères des tests) */
@@ -29,7 +29,9 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
   brouillonNeuf: () => Promise<BrouillonEcran>;
   /** les modèles proposés (« Message libre » toujours en tête) */
   /** `bloque` + `mention` (🔴 19h09) : un modèle MONTRÉ mais pas choisissable, et pourquoi */
-  options: readonly { id: string; libelle: string; groupe?: string; bloque?: boolean; mention?: string }[];
+  options: readonly { id: string; libelle: string; groupe?: string; bloque?: boolean; mention?: string; destinataire?: 'proprietaire' | 'locataire' }[];
+  /** 🔴 (Arno, 01/12/2026, 19h48) une légende discrète sous le sélecteur (Entretiens : « rouge : propriétaire · vert : locataire ») */
+  legende?: ReactNode;
   /** le modèle choisi → ses brouillons, et le modèle retenu (« '' » : message libre — le suivi peut refuser un modèle devenu sans objet) */
   choisirModele?: (cle: string, base: BrouillonEcran) => Promise<{ modele: string; brouillons: BrouillonEcran[] }>;
   /** les mentions sous le choix du modèle */
@@ -97,6 +99,7 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
           {/* la liste VERTE de la Location (jamais de <select> natif, règle d'Arno du 24/10/2026) */}
           <ListeChoix options={options} valeur={modele} vide="Message libre" libelle="Modèle de texte"
             onChange={(id) => { void choisir(id); }} donnees={{ 'data-vgp-mail-modele': '' }} />
+          {legende}
           {aide?.(modele, (brouillons ?? []).length)}
         </div>)}
       {(brouillons ?? []).map((b, i) => {

@@ -27,6 +27,8 @@ export interface OptionChoix {
   groupe?: string;
   /** 🔴 Arno (25/10/2026) — le texte cherchable EN PLUS du libellé (nom, prénom, société, téléphones, e-mails), en mode `recherche`. */
   recherche?: string;
+  /** 🔴 Arno (01/12/2026, 19h48) — le DESTINATAIRE du choix : son surlignage partagé (rouge : propriétaire, vert : locataire) ; le champ fermé le reprend */
+  destinataire?: 'proprietaire' | 'locataire';
 }
 
 /**
@@ -99,11 +101,12 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
   const liste = useRef<HTMLUListElement | null>(null);
   const champ = useRef<HTMLButtonElement | null>(null);
   // Les choix : « aucun » (si permis), les comptes actifs, et un compte désactivé seulement s'il est le choix en cours.
-  const choix: { id: string; libelle: string; desactive: boolean; bloque?: boolean; groupe?: string; recherche?: string }[] = [
+  const choix: { id: string; libelle: string; desactive: boolean; bloque?: boolean; groupe?: string; recherche?: string; destinataire?: 'proprietaire' | 'locataire' }[] = [
     ...(vide === null ? [] : [{ id: '', libelle: vide, desactive: false }]),
     ...options.filter((o) => o.actif !== false || String(o.id) === valeur).map((o) => ({
       id: String(o.id), libelle: `${o.libelle}${o.actif === false ? ' (compte désactivé)' : ''}${o.mention ?? ''}`, desactive: o.actif === false || o.bloque === true, ...(o.bloque === true ? { bloque: true } : {}),
       ...(o.groupe !== undefined ? { groupe: o.groupe } : {}), ...(o.recherche !== undefined ? { recherche: o.recherche } : {}),
+      ...(o.destinataire !== undefined ? { destinataire: o.destinataire } : {}),
     })),
   ];
   const courant = choix.find((c) => c.id === valeur);
@@ -172,7 +175,7 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
       <li key={`groupe-${c.groupe}`} role="presentation" className="lch-groupe" data-groupe-choix={c.groupe}>{c.groupe}</li>
     ),
     <li key={c.id || 'vide'} id={`${id}-${i}`} role="option" aria-selected={c.id === valeur} aria-disabled={c.desactive || undefined} data-index={i} data-option={c.id} data-bloque={c.bloque ? '' : undefined}
-      className={['lch-option', i === actif ? 'lch-option--actif' : '', c.id === valeur ? 'lch-option--choisi' : '', c.desactive ? 'lch-option--desactive' : '', c.id === '' ? 'lch-vide' : ''].filter(Boolean).join(' ')}
+      className={['lch-option', i === actif ? 'lch-option--actif' : '', c.id === valeur ? 'lch-option--choisi' : '', c.desactive ? 'lch-option--desactive' : '', c.id === '' ? 'lch-vide' : '', c.destinataire !== undefined ? `destinataire-${c.destinataire}` : ''].filter(Boolean).join(' ')}
       onMouseEnter={() => setActif(i)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); choisir(i); }}>
       <span className="lch-coche" aria-hidden="true">{c.id === valeur ? '✓' : ''}</span>
       <span>{surligner && cherche && c.id !== '+'
@@ -224,9 +227,9 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
     }
   };
   return (
-    <div className={`lch${teinte === 'rouge' ? ' lch--rouge' : ''}`} ref={racine}>
+    <div className={`lch${teinte === 'rouge' ? ' lch--rouge' : ''}${choix.some((c) => c.destinataire !== undefined) ? ' lch--destinataires' : ''}`} ref={racine}>
       <style>{CSS_LISTE_CHOIX}</style>
-      <button type="button" ref={champ} className={`lch-champ ${classe ?? ''}`} disabled={desactive} data-valeur={valeur} role="combobox" aria-haspopup="listbox" aria-expanded={ouvert} aria-controls={`${id}-liste`}
+      <button type="button" ref={champ} className={`lch-champ ${classe ?? ''}${courant?.destinataire !== undefined ? ` destinataire-${courant.destinataire}` : ''}`} disabled={desactive} data-valeur={valeur} role="combobox" aria-haspopup="listbox" aria-expanded={ouvert} aria-controls={`${id}-liste`}
         aria-label={libelle} aria-activedescendant={ouvert ? `${id}-${actif}` : undefined} onClick={() => (ouvert ? setOuvert(false) : ouvrir())} onKeyDown={clavier} {...donnees}>
         <span className={courant === undefined || courant.id === '' ? 'lch-vide' : undefined}>{courant === undefined ? (vide ?? '') : courant.libelle}</span>
         <svg className="lch-chevron" viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>

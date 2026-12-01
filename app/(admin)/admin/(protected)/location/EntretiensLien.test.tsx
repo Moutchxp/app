@@ -323,3 +323,40 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 2) « Noter un appel » en «
     expect(document.querySelector('[data-ent-appel-interlocuteur]')?.textContent).toContain('_TEST CAS 06');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 3) la bibliothèque : ROUGE pour le propriétaire, VERT pour le locataire', () => {
+  const proprios = [{ id: 40, nom: '_TEST Propriétaire', emails: ['a.jorel+proprio@sansvisavis.com'] }];
+  const couleurs = async (l: unknown, cle: string) => {
+    donnees.lignes = [l as never];
+    window.history.replaceState(null, '', `/admin/gestion?ecran=entretiens&entretienMail=${cle}`);
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector(`[data-ent-mail="${cle}"] [data-vgp-mail-modele]`) as HTMLElement).click(); }); await calmer();
+    return Object.fromEntries([...document.querySelectorAll('[role="option"]')].map((o) => [o.getAttribute('data-option') || 'libre',
+      o.classList.contains('destinataire-proprietaire') ? 'rouge' : o.classList.contains('destinataire-locataire') ? 'vert' : 'neutre']));
+  };
+  const base = (d: string | null, extra: Record<string, unknown> = {}) => ({ ...ligne(8, 8, '_TEST', [{ ...ech(8, d) }]), proprietaires: proprios, ...extra });
+  it('« Date à renseigner » : la demande et les « Suite à appel » au propriétaire en rouge ; le message libre neutre', async () => {
+    expect(await couleurs(base(null, { reserve: null }), '8-8')).toEqual({ libre: 'neutre', p_demande: 'rouge', p_info_echange: 'rouge', p_info_message: 'rouge' });
+  });
+  it('« Entretien dépassé », « Alerte », « À venir », « À jour » : les modèles au locataire en vert', async () => {
+    expect(await couleurs(base('2026-11-15', { reserve: 'urgence' }), '8-8')).toEqual({ libre: 'neutre', depasse: 'vert', depasse_2: 'vert', depasse_n: 'vert', appel_echange: 'vert', appel_message: 'vert' });
+    expect(await couleurs(base('2026-12-20', { reserve: 'rappel' }), '8-8')).toEqual({ libre: 'neutre', rappel: 'vert', relance: 'vert', appel_echange: 'vert', appel_message: 'vert' });
+    expect(await couleurs(base('2027-09-01', { reserve: 'rappel' }), '8-8')).toEqual({ libre: 'neutre', rappel: 'vert', relance: 'vert', appel_echange: 'vert', appel_message: 'vert' });
+    expect(await couleurs({ ...base('2027-09-01'), echeances: [{ ...ech(8, '2027-09-01'), issueDUneRealisation: true }], reserve: null }, '8-8')).toEqual({ libre: 'neutre', appel_echange: 'vert', appel_message: 'vert' });
+  });
+  it('un bien vacant : ses modèles au propriétaire en rouge', async () => {
+    const vacant = { ...base('2026-11-15', { reserve: 'urgence' }), cle: '8-p40', pour: 'proprietaire', locataire: { locataireId: 40, occupationId: 0, nom: '_TEST Propriétaire', emails: ['a.jorel+proprio@sansvisavis.com'], entree: null, telephones: [] } };
+    const c = await couleurs(vacant, '8-p40');
+    expect(Object.entries(c).filter(([k]) => k !== 'libre').every(([, v]) => v === 'rouge')).toBe(true);
+  });
+  it('le sélecteur fermé reprend la couleur du modèle choisi ; la légende « rouge : propriétaire · vert : locataire »', async () => {
+    await couleurs(base('2026-11-15', { reserve: 'urgence' }), '8-8');
+    await act(async () => { (document.querySelector('[role="option"][data-option="depasse_2"]') as HTMLElement).click(); }); await calmer();
+    expect(container.querySelector('[data-ent-mail="8-8"] [data-vgp-mail-modele]')?.classList.contains('destinataire-locataire')).toBe(true);
+    expect(container.querySelector('[data-ent-legende-destinataires]')?.textContent).toBe('rouge : propriétaire · vert : locataire');
+    expect(readFileSync('app/globals.css', 'utf8')).toContain('.lch--destinataires .lch-liste>.lch-option--actif:not(.destinataire-proprietaire):not(.destinataire-locataire){background:var(--color-svv-field)'); // le message libre reste neutre
+    const g = readFileSync('app/globals.css', 'utf8');
+    expect(g).toContain('.lch-champ.destinataire-proprietaire{background:var(--color-svv-red-soft)');
+    expect(g).toContain('.lch-champ.destinataire-locataire{background:var(--color-svv-green-soft)');
+  });
+});
