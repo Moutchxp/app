@@ -158,8 +158,8 @@ describe('🔴🔴 les mails envoyés depuis la ligne', () => {
   });
   it('mailsEnvoyesDesSorties : seulement les envois « envoye » et partis, JAMAIS une simulation de la recette (« recette-… ») ; le lien dès la relève', async () => {
     h.query.mockReset().mockResolvedValue({ rows: [
-      { sortie: '7', modele: 'syndic', le: '2026-11-25T10:12', a: ['syndic@x.test'], cc: ['jean@x.test'], cci: [], message: '901', fil: '55' },
-      { sortie: '7', modele: null, le: '2026-11-25T11:00', a: ['alice@x.test'], cc: [], cci: [], message: null, fil: null }] });
+      { cle: '7', modele: 'syndic', le: '2026-11-25T10:12', a: ['syndic@x.test'], cc: ['jean@x.test'], cci: [], message: '901', fil: '55' },
+      { cle: '7', modele: null, le: '2026-11-25T11:00', a: ['alice@x.test'], cc: [], cci: [], message: null, fil: null }] });
     const { mailsEnvoyesDesSorties } = await import('./mailVingtPourcentRepo');
     const m = await mailsEnvoyesDesSorties([7]);
     expect(m.get(7)).toEqual([
@@ -278,7 +278,7 @@ describe('🔴🔴 les échanges d’une ligne', () => {
   });
   it('« les réponses reçues sont rattachées au même bien » : la route pose la portée « Ce mail + futurs échanges » (le chemin de la fenêtre de rattachement)', () => {
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
-    const i = r.indexOf("demande.rattachement = { position: 'suite', retires: [] };");
+    const i = r.indexOf('demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };'); // 🔴 (19h09) « Toute la conversation », anciens mails compris
     expect(i).toBeGreaterThan(r.indexOf('demande.cibles = ciblesDemandees([bien]);'));
     expect(i).toBeLessThan(r.indexOf('if (await fileEnvoiDisponible()) {'));
     // et ce rattachement voyage jusqu'à l'intention appliquée après capture (enregistrerClassementEnvoi → poserClassement)
@@ -316,7 +316,7 @@ describe('🔴 la marque des mails de restitution', () => {
     // la route : noté après le contrôle, classé sur le bien de la sortie, et « Ce mail + futurs échanges » — les réponses suivent le même bien et le même fil
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
     const bloc = r.slice(r.indexOf('const vingt = marqueVingtPourcent(corps.vingtPourcent);'), r.indexOf('if (await fileEnvoiDisponible())'));
-    expect(bloc).toContain("demande.rattachement = { position: 'suite', retires: [] };");
+    expect(bloc).toContain('demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };'); // 🔴 (19h09) « Toute la conversation »
     expect(bloc).toContain('await noterMailVingt({ sortieId: vingt.sortieId, cleIdempotence: demande.cleIdempotence, modele: vingt.modele });');
   });
   it('🔴 la migration 518 admet les deux modèles de restitution dans la table des mails du module (sinon le lien ne serait jamais noté)', () => {

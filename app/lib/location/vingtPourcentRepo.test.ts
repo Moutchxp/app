@@ -147,7 +147,7 @@ describe('les échanges suivent la sortie', () => {
   it('une restitution faite garde les mails et les échanges de sa sortie (fil, nombre, dernier) ; lecture seule', async () => {
     query.mockImplementation(lecture); // une épreuve plus haut remplace la lecture simulée
     faites = [{ id: '1', sortie: '30', noms: ['FAIT Zoé'], logement: '8 rue Haute', date_sortie: '2026-09-01', date: '2026-11-21', restitue: '312.5', retenu: null, commentaire: null, par: 'Arno', le: '2026-11-21 10:00:00' }];
-    mailsLus = [{ sortie: '30', modele: 'syndic', le: '2026-11-10T09:00', a: ['syndic@x.test'], cc: [], cci: [], message: '700', fil: '77' }];
+    mailsLus = [{ cle: '30', modele: 'syndic', le: '2026-11-10T09:00', a: ['syndic@x.test'], cc: [], cci: [], message: '700', fil: '77' }];
     const r = await lireSuiviVingtPourcent();
     expect(r.faites![0]).toMatchObject({ sortieId: 30, mails: [{ messageId: 700, filId: 77, modele: 'syndic' }], echanges: { fils: [77], nombre: 3, dernierLe: '2026-11-20T09:00' } });
     const lu = appels.find((x) => x.includes('FROM gestion_location_mail_vingt l JOIN gestion_envoi e'))!;
@@ -195,8 +195,8 @@ describe('les échanges suivent la sortie', () => {
     faites = [{ id: '5', sortie: '40', noms: ['LACROIX Manon'], logement: '11 rue de l’Abreuvoir', date_sortie: '2026-03-31', date: '2026-11-25', restitue: '263.9', retenu: '36.1',
       commentaire: null, motif: 'régularisation de charges', par: 'Arnaud JOREL', le: '2026-11-25 23:00:00' }];
     mailsLus = [
-      { sortie: '40', modele: 'restitution_locataire', le: '2026-11-25T23:00', a: ['a.jorel+locataire-lacroix@sansvisavis.com'], cc: [], cci: [], message: '910', fil: '81' },
-      { sortie: '40', modele: 'restitution_partenaire', le: '2026-11-25T23:01', a: ['partenaire@exemple.test'], cc: [], cci: [], message: '911', fil: '82' }];
+      { cle: '40', modele: 'restitution_locataire', le: '2026-11-25T23:00', a: ['a.jorel+locataire-lacroix@sansvisavis.com'], cc: [], cci: [], message: '910', fil: '81' },
+      { cle: '40', modele: 'restitution_partenaire', le: '2026-11-25T23:01', a: ['partenaire@exemple.test'], cc: [], cci: [], message: '911', fil: '82' }];
     const r = await lireSuiviVingtPourcent();
     const f = r.faites![0];
     expect(f.mails!.map((m) => [m.modele, m.filId, m.messageId])).toEqual([['restitution_locataire', 81, 910], ['restitution_partenaire', 82, 911]]);

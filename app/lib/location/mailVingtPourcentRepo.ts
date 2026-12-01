@@ -1,3 +1,4 @@
+import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
 import { query } from '../db/client';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { refusUnLocataireParMail, type CleMarqueVingt } from './mailVingtPourcent';
@@ -81,27 +82,10 @@ export async function noterMailVingt(o: { sortieId: number; cleIdempotence: stri
  * ou en échec. Le lien vers le mail : dès que la relève l'a capturé (le même rapprochement que les cibles d'envoi). Sans la 515 : rien. LECTURE SEULE.
  */
 export async function mailsEnvoyesDesSorties(sortieIds: readonly number[]): Promise<Map<number, MailVingtEnvoye[]>> {
-  const out = new Map<number, MailVingtEnvoye[]>();
-  if (sortieIds.length === 0 || !(await mailsVingtDisponible())) return out;
-  const { rows } = await query<{ sortie: string; modele: string | null; le: string; a: unknown; cc: unknown; cci: unknown; message: string | null; fil: string | null }>(
-    `SELECT x.sortie, x.modele, x.le, x.a, x.cc, x.cci, m.id::text AS message, m.fil_id::text AS fil
-       FROM (SELECT l.sortie_validee_id::text AS sortie, l.modele, to_char(e.parti_le AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI') AS le,
-                    e.dest_a AS a, e.dest_cc AS cc, e.dest_cci AS cci, ${SQL_MESSAGE_DE_L_ENVOI} AS message_id, e.parti_le
-               FROM gestion_location_mail_vingt l JOIN gestion_envoi e ON e.cle_idempotence = l.cle_idempotence
-              WHERE l.sortie_validee_id = ANY($1::bigint[]) AND e.etat = 'envoye' AND e.parti_le IS NOT NULL
-                AND coalesce(e.gmail_message_id, '') NOT LIKE 'recette-%') x
-       LEFT JOIN gestion_message m ON m.id = x.message_id
-      ORDER BY x.parti_le, x.sortie`, [sortieIds]);
-  const liste = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []);
-  for (const r of rows) {
-    const k = Number(r.sortie);
-    const l = out.get(k) ?? [];
-    l.push({ le: r.le, a: liste(r.a), copies: liste(r.cc).length + liste(r.cci).length, modele: r.modele,
-      lien: r.message !== null && r.fil !== null ? `/admin/gestion?fil=${r.fil}&message=${r.message}` : null,
-      messageId: r.message !== null ? Number(r.message) : null, filId: r.fil !== null ? Number(r.fil) : null });
-    out.set(k, l);
-  }
-  return out;
+  // 🔴🔴 (Arno, 01/12/2026, 19h09) le mécanisme COMMUN des boîtes annexes (`gestion/boitesAnnexesRepo`) : plus de copie par module
+  if (!(await mailsVingtDisponible())) return new Map();
+  const parCle = await mailsDeLaBoite('vingt_pourcent', sortieIds);
+  return new Map([...parCle].map(([cle, ms]) => [Number(cle), ms]));
 }
 
 /**

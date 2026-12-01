@@ -83,7 +83,8 @@ describe('🔴 la réponse partie de GMAIL directement (relève) est cherchée a
       { message_id: '63532', fil_id: '40615', recu_le: 'x', objet: 'Re: …', fenetre_id: '9', voie: '', manquants: [BIENS_40615[0]] }];
     const r = await reponsesNonHeritees({ fenetre: '30 days', plafond: 10 });
     expect(r.map((x) => [x.messageId, x.voie, x.manquants.length])).toEqual([[63531, null, 5], [63532, 'sans brouillon', 1]]);
-    expect(requetes[0].params).toEqual(['30 days', 10, 5, 'document criterimmo']);
+    // 🔴 (19h09) la sonde des boîtes annexes passe avant : la requête de la passe est celle qui lit « FROM envois r »
+    expect(requetes.find((q) => q.sql.includes('FROM envois r'))?.params).toEqual(['30 days', 10, 5, 'document criterimmo']);
   });
   it('la relève lance la passe AVANT ses retours anticipés : un envoi qui vient de recevoir ses adresses n’y échappe plus', () => {
     const src = readFileSync(path.join(__dirname, 'suiteReleveReel.ts'), 'utf8');

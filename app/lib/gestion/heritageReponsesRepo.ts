@@ -1,4 +1,5 @@
 import { query } from '../db/client';
+import { sqlFilDeBoiteAnnexe } from './boitesAnnexesRepo';
 import { envoiClassementDisponible, periodesDisponibles } from './schema';
 import { MARQUEUR_DOCUMENT, REGLE_EXCLUSION_DOCUMENT } from './documentsAuto';
 import type { Auteur } from './gestes';
@@ -27,7 +28,7 @@ import type { Auteur } from './gestes';
  *
  * 🔴 CE QUI N'EST PAS CHERCHÉ (la projection du fil reste ce qu'elle était) :
  *   · une réponse portant une exception « ce mail uniquement » (posée à l'envoi par le composeur) : c'est sa propre décision ;
- *   · un « Transférer » parti de l'application : décision d'Arno réservée (30/11/2026) ;
+ *   · un « Transférer » parti de l'application : décision d'Arno réservée (30/11/2026) — SAUF dans un fil ouvert depuis une boîte annexe (19h09, 01/12/2026) ;
  *   · un envoi dont le rattachement choisi dans le composeur n'est pas encore appliqué (dans ce fil) : il passe d'abord ;
  *   · nos documents automatiques (Document CRITERIMMO), que la projection ne rattache jamais.
  *
@@ -57,7 +58,7 @@ export interface ReponseNonHeritee {
  * migration 351 est là (intentions du composeur). La fenêtre qui couvre la réponse se lit comme la projection : la dernière fenêtre
  * vivante dont le mail de départ précède la réponse dans l'ordre (date, n°) ; à égalité, la plus récente.
  */
-export function sqlReponsesNonHeritees(avecIntentions: boolean): string {
+export function sqlReponsesNonHeritees(avecIntentions: boolean, filDeBoiteAnnexe: string = 'false'): string {
   return `
     WITH reponses AS (
       SELECT m.id, m.fil_id, m.recu_le, m.objet, m.gmail_message_id FROM gestion_message m
@@ -86,7 +87,8 @@ export function sqlReponsesNonHeritees(avecIntentions: boolean): string {
         WHERE b.periode_id = f.id
           AND NOT EXISTS (SELECT 1 FROM gestion_rattachement x WHERE x.message_id = r.id AND x.cible_sorte = 'lot' AND x.piece_id IS NULL
                             AND x.cible_cle = b.cible_cle AND x.statut IN ('confirme', 'sorti'))) x
-     WHERE f.sorte = 'biens' AND x.manquants IS NOT NULL AND coalesce(r.voie, '') <> 'transferer'
+     -- 🔴🔴 (Arno, 01/12/2026, 19h09) un « Transférer » : réservé (30/11/2026) partout, SAUF dans un fil ouvert depuis une boîte annexe, où TOUT suit le bien
+     WHERE f.sorte = 'biens' AND x.manquants IS NOT NULL AND (coalesce(r.voie, '') <> 'transferer' OR ${filDeBoiteAnnexe})
      ORDER BY r.recu_le, r.id
      LIMIT $2`;
 }
@@ -97,7 +99,7 @@ export async function reponsesNonHeritees(o: { fenetre: string; plafond: number 
   const { rows } = await query<{
     message_id: string; fil_id: string; recu_le: string; objet: string; fenetre_id: string; voie: string | null;
     manquants: { cle: string; libelle: string }[] | null;
-  }>(sqlReponsesNonHeritees(await envoiClassementDisponible()),
+  }>(sqlReponsesNonHeritees(await envoiClassementDisponible(), await sqlFilDeBoiteAnnexe('r.fil_id')),
     [o.fenetre, o.plafond, REGLE_EXCLUSION_DOCUMENT, MARQUEUR_DOCUMENT.toLowerCase()]);
   return rows.map((r) => ({
     messageId: Number(r.message_id), filId: Number(r.fil_id), recuLe: r.recu_le, objet: r.objet, fenetreId: Number(r.fenetre_id),

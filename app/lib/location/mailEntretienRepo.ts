@@ -1,3 +1,4 @@
+import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
 import { query, withTransaction } from '../db/client';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { SQL_MESSAGE_DE_L_ENVOI } from '../gestion/envoiCiblesRepo';
@@ -106,26 +107,9 @@ export async function noterMailEntretien(o: { lotId: number; locataireId?: numbe
  * recette (« recette-… ») — la règle du 20 % (`mailsEnvoyesDesSorties`). Le lien vers le mail dès la relève. Sans la 528 : rien. LECTURE SEULE.
  */
 export async function mailsEnvoyesDesLignes(lots: readonly number[]): Promise<Map<string, MailVingtEnvoye[]>> {
-  const out = new Map<string, MailVingtEnvoye[]>();
-  if (lots.length === 0 || !(await mailsEntretienDisponible())) return out;
-  const { rows } = await query<{ cle: string; modele: string | null; le: string; a: unknown; cc: unknown; cci: unknown; message: string | null; fil: string | null }>(
-    `SELECT x.cle, x.modele, x.le, x.a, x.cc, x.cci, m.id::text AS message, m.fil_id::text AS fil
-       FROM (SELECT l.lot_id::text || '-' || ${(await migration533()) ? "coalesce(l.locataire_id::text, 'p' || l.proprietaire_id::text)" : 'l.locataire_id::text'} AS cle, l.modele, to_char(e.parti_le AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI') AS le,
-                    e.dest_a AS a, e.dest_cc AS cc, e.dest_cci AS cci, ${SQL_MESSAGE_DE_L_ENVOI} AS message_id, e.parti_le
-               FROM gestion_location_mail_entretien l JOIN gestion_envoi e ON e.cle_idempotence = l.cle_idempotence
-              WHERE l.lot_id = ANY($1::bigint[]) AND e.etat = 'envoye' AND e.parti_le IS NOT NULL
-                AND coalesce(e.gmail_message_id, '') NOT LIKE 'recette-%') x
-       LEFT JOIN gestion_message m ON m.id = x.message_id
-      ORDER BY x.parti_le, x.cle`, [[...lots]]);
-  const liste = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []);
-  for (const r of rows) {
-    const l = out.get(r.cle) ?? [];
-    l.push({ le: r.le, a: liste(r.a), copies: liste(r.cc).length + liste(r.cci).length, modele: r.modele,
-      lien: r.message !== null && r.fil !== null ? `/admin/gestion?fil=${r.fil}&message=${r.message}` : null,
-      messageId: r.message !== null ? Number(r.message) : null, filId: r.fil !== null ? Number(r.fil) : null });
-    out.set(r.cle, l);
-  }
-  return out;
+  // 🔴🔴 (Arno, 01/12/2026, 19h09) le mécanisme COMMUN des boîtes annexes (`gestion/boitesAnnexesRepo`) : plus de copie par module
+  if (!(await mailsEntretienDisponible())) return new Map();
+  return mailsDeLaBoite('entretiens', lots);
 }
 
 /**

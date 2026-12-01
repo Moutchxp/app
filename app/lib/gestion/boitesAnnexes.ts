@@ -1,0 +1,46 @@
+/**
+ * ══ 🔴🔴 LES BOÎTES MAIL ANNEXES — LA RÈGLE GÉNÉRALE ET LE REGISTRE (Arno, 01/12/2026, 19h09). PUR. ════════════════════════════════════════════════════
+ * « lorsque l'on ouvre une conversation depuis l'une de ces boîtes mails annexes (20 % ou Entretiens), alors toute la conversation est historisée dans la
+ * boîte annexe respective, y compris les messages qui auraient été répondus directement depuis la boîte générale […] et cela devra être le cas aussi pour
+ * les prochains modules : assurance PNO (propriétaires), assurance habitation (locataires), suivi des réceptions de taxe foncière (propriétaires). »
+ *
+ * LA RÈGLE : un FIL est « ouvert depuis une boîte annexe » dès qu'un mail parti de cette boîte y est capturé (ou y répond). Alors TOUS ses messages, passés et
+ * futurs, d'où que l'on réponde (boîte annexe, boîte générale, transfert — qui reste dans le fil par ses en-têtes), apparaissent dans la boîte annexe de la
+ * ligne ; ils sont aussi dans la boîte générale (le fil y est), et dans l'historique du bien : le mail parti de la boîte annexe rattache « Toute la
+ * conversation » (anciens mails compris), et les transferts de ces fils héritent du bien comme les réponses. Rien n'est jamais retiré.
+ *
+ * UN SEUL MÉCANISME : chaque module DÉCLARE ici sa table de liens (en ajout seul : `cle_idempotence` de l'envoi ↔ la ligne) et la clé de sa ligne ; la
+ * lecture (`boitesAnnexesRepo.mailsDeLaBoite`), le « fil ouvert depuis une boîte annexe » (`sqlFilDeBoiteAnnexe`) et le rattachement à l'envoi
+ * (`RATTACHEMENT_BOITE_ANNEXE`) sont COMMUNS. Brancher un module : PASSATION.md, « Comment brancher un nouveau module de boîte annexe ».
+ */
+export interface BoiteAnnexe {
+  /** le nom du module (repère, journaux) */
+  module: string;
+  /** la table des liens envoi ↔ ligne (colonnes `cle_idempotence`, et celles de la ligne) */
+  table: string;
+  /** l'expression SQL (alias `l`) de la clé TEXTE de la ligne ; `etendue` : les colonnes ajoutées par une migration plus récente sont là */
+  cleLigne: (etendue: boolean) => string;
+  /** le filtre SQL (alias `l`) des lignes demandées, sur `$1` (tableau d'identifiants) */
+  filtre: string;
+  /** une colonne de la table dont la présence dit que la table existe (sonde) */
+  sonde: string;
+  /** une colonne ajoutée plus tard (sonde de `etendue`), ou rien */
+  sondeEtendue?: string;
+}
+
+export const BOITES_ANNEXES = {
+  /** « 20 % à restituer » (migration 515) : la ligne = la sortie validée */
+  vingt_pourcent: { module: '20 % à restituer', table: 'gestion_location_mail_vingt', cleLigne: () => 'l.sortie_validee_id::text',
+    filtre: 'l.sortie_validee_id = ANY($1::bigint[])', sonde: 'sortie_validee_id' },
+  /** « Entretiens » (migrations 528, 533) : la ligne = « bien-locataire », ou « bien-p{propriétaire} » d'un bien vacant */
+  entretiens: { module: 'Entretiens', table: 'gestion_location_mail_entretien',
+    cleLigne: (etendue: boolean) => `l.lot_id::text || '-' || ${etendue ? "coalesce(l.locataire_id::text, 'p' || l.proprietaire_id::text)" : 'l.locataire_id::text'}`,
+    filtre: 'l.lot_id = ANY($1::bigint[])', sonde: 'lot_id', sondeEtendue: 'proprietaire_id' },
+} as const satisfies Record<string, BoiteAnnexe>;
+export type ModuleAnnexe = keyof typeof BOITES_ANNEXES;
+
+/** Le rattachement d'un mail parti d'une boîte annexe : son bien, « Toute la conversation » (anciens mails compris, et la suite). PUR. */
+export const RATTACHEMENT_BOITE_ANNEXE = { position: 'conversation' as const, retires: [] as never[] };
+
+/** Le fil de l'envoi (alias `e`) une fois son mail capturé (`m`), sinon le fil auquel il répond (l'envoi le connaît). PUR. */
+export const SQL_FIL_DE_L_ENVOI = 'coalesce(m.fil_id, e.fil_id)';

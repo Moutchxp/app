@@ -1,4 +1,5 @@
 import 'server-only';
+import { RATTACHEMENT_BOITE_ANNEXE } from '../../../../../lib/gestion/boitesAnnexes';
 // LOT REDACTION-GMAIL — module PUR, le MÊME que celui de l'écran : une seule liste blanche pour tout le module.
 import { assainirHtml } from '../../../../../lib/gestion/htmlMail';
 import { exigerCompteActif } from '../../../../../lib/admin/garde';
@@ -245,7 +246,7 @@ export async function POST(request: Request): Promise<Response> {
     // 🔴🔴 (Arno, 25/11/2026) « les réponses reçues sont rattachées au même bien » : la portée « Ce mail + futurs échanges » — la position de la fenêtre
     // « Bien(s) rattaché(s) à ce mail », appliquée après capture par `poserClassement` (LE chemin de « Modifier le rattachement ») : le fil suit ce
     // bien, et chaque réponse qui y arrive en hérite à la relève (`heriterLesNouveauxMails`)
-    demande.rattachement = { position: 'suite', retires: [] };
+    demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE }; // 🔴🔴 (Arno, 01/12/2026, 19h09) boîte annexe : « Toute la conversation » (gestion/boitesAnnexes)
     // 🔴 (Arno, 25/11/2026) le lien envoi ↔ ligne (515) ; le compte de l'écran ne retient que les envois réellement partis
     await noterMailVingt({ sortieId: vingt.sortieId, cleIdempotence: demande.cleIdempotence, modele: vingt.modele });
   }
@@ -273,7 +274,7 @@ export async function POST(request: Request): Promise<Response> {
     demande.cibles = ciblesDemandees([bien]);
     demande.interne = false;
     demande.horsGestion = false;
-    demande.rattachement = { position: 'suite', retires: [] };
+    demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE }; // 🔴🔴 (Arno, 01/12/2026, 19h09) boîte annexe : « Toute la conversation » (gestion/boitesAnnexes)
     // le lien envoi ↔ LIGNE : la ligne du locataire d'où part la demande (sinon le destinataire, comme avant)
     const ligne = entretien.locataireId !== undefined ? { locataireId: entretien.locataireId } : { proprietaireId: dest.id };
     await noterMailEntretien({ lotId: entretien.lotId, ...ligne, cleIdempotence: demande.cleIdempotence, modele: entretien.modele });
