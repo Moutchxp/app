@@ -2805,6 +2805,40 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - `npm test` vert avant chaque commit (dernier : 1 963 fichiers, 29 174) ; banc Chrome (recette, cas 01 et 06 ; un propriétaire _TEST PRÊTÉ au cas 01
   dans le banc seulement, pour montrer la demande) ordinateur et 390 px, clair et sombre (`.captures/entretiens-1804/`). Scripts `1` à `6` NON recalés.
 
+### 01/12/2026, 19h09 — Boîtes annexes : règle générale verrouillée ; Entretiens : gras, bibliothèque, « Demande au propriétaire » toujours visible, deux cases — `0cd8fee3`, `d7135da6`, `6afb1862`, `7795f1f3`, `a1ebf837`, `f634a059` + **migration 536** (NON en production, NON poussé)
+- `d7135da6` (point 1) — DIAGNOSTIC : une ligne d'une boîte annexe retrouve ses mails par sa table de liens (envoi ↔ ligne, `cle_idempotence`), puis
+  montre TOUT le fil de chacun (`comptesDesFils`, `/fils/{id}/messages`) : une réponse partie de la boîte générale, une réponse reçue et un transfert
+  (il garde In-Reply-To / References, donc le même fil) y étaient DÉJÀ. Écarts corrigés : ① le fil d'un mail parti mais pas encore reconnu sans
+  ambiguïté = celui auquel l'envoi répond (`coalesce(m.fil_id, e.fil_id)`) ; ② l'historique du bien : le mail parti d'une boîte annexe rattache
+  « Toute la conversation » (`RATTACHEMENT_BOITE_ANNEXE`, position `conversation`, anciens mails compris) au lieu de « Ce mail + futurs échanges » ;
+  ③ les transferts de ces fils héritent du bien (`heriterLesReponsesEnvoyees` : exception `sqlFilDeBoiteAnnexe`) — ailleurs la décision RÉSERVÉE du
+  30/11 ne change pas. Absent, par définition : un fil où aucun mail n'est parti de la ligne (un « nouveau » de la boîte générale au même locataire).
+- `0cd8fee3` (point 2) : bloc gris, le texte après le tiret en gras (le tiret et la ligne de détail en graisse normale).
+- `6afb1862` + `f634a059` (point 3) : « Bibliothèque de mails pré-remplis » (`TITRE_BIBLIOTHEQUE`, Entretiens seulement — le 20 % garde son libellé) ;
+  la page se cale sur le haut du bloc, deux fois (à l'ouverture, puis quand la fenêtre d'écriture a placé son curseur).
+- `7795f1f3` (point 4) : « Demande au propriétaire » toujours visible en « Date à renseigner », grisée (`bloque` + `mention` de `ListeChoix`) sans
+  propriétaire en fiche ; cas 01 : propriétaire _TEST 359 (a.jorel+entretien-cas01-proprio@…), par `entretiens-demo.ts`, en recette.
+- `a1ebf837` (point 5) : deux cases ; `sorteDate` `dernier` | `dernier_et_anniversaire` | `anniversaire` ; **536** (`gestion_lot_entretien_declaration`,
+  ajout seul) éprouvée sur copie puis APPLIQUÉE à `svav_recette` (garde `current_database()`, hors registre) ; jamais lue par la règle « À jour ».
+  534 et 535 (18h04) restent NON appliquées à `svav_recette`.
+- `npm test` vert avant chaque commit (dernier : 1 964 fichiers, 29 191) ; banc Chrome (recette, cas 01 et 06) ordinateur et 390 px, clair et sombre
+  (`.captures/entretiens-1909/`). Scripts `1` à `6` NON recalés.
+
+#### 🔴🔴 Comment brancher un nouveau module de boîte annexe (assurance PNO, assurance habitation, taxe foncière…) — décision d'Arno du 01/12/2026, 19h09
+1. **Une migration** : une table de liens en AJOUT SEUL (déclencheurs `gestion_ajout_seul_refuser` contre UPDATE, DELETE, TRUNCATE), avec
+   `cle_idempotence text NOT NULL UNIQUE` (la clé de l'envoi), les colonnes qui désignent la LIGNE du module (ex. `lot_id`, `proprietaire_id`),
+   `modele text` (le modèle choisi, ou NULL = message libre) et `demande_le timestamptz DEFAULT now()`. Modèle : 515 (20 %) ou 528 + 533 (Entretiens).
+2. **Le registre** : une entrée dans `BOITES_ANNEXES` (`app/lib/gestion/boitesAnnexes.ts`) — `table`, `cleLigne` (la clé TEXTE de la ligne, alias `l`),
+   `filtre` (alias `l`, sur `$1`), `sonde` (une colonne de la table). Rien d'autre : la lecture (`mailsDeLaBoite`), le « fil ouvert depuis une boîte
+   annexe » (`sqlFilDeBoiteAnnexe` : l'héritage des transferts) et le rattachement s'appliquent d'office.
+3. **La route d'envoi** (`app/(admin)/api/admin/gestion/envois/route.ts`) : une marque du module dans le corps (comme `vingtPourcent` / `entretien`),
+   le contrôle du destinataire (un mail = un destinataire), `demande.cibles` = le bien de la ligne, `demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE }`,
+   puis l'insertion du lien (`cle_idempotence` de la demande) — AVANT la mise en file, rien d'écrit en cas de refus.
+4. **L'écran** : `ModuleMailSuivi` (fenêtre d'écriture, bibliothèque), `EchangesLigne` (la conversation de la ligne, tout le fil) et
+   `echangesDeLaLigne` / `comptesDesFils` (le compte) — les mêmes composants que le 20 % et les Entretiens ; aucune copie.
+5. **L'épreuve** : ajouter le module à `app/lib/gestion/boitesAnnexes.test.ts` (réponse de la boîte générale, réponse reçue, transfert : présents ;
+   fil non ouvert depuis la boîte : absent).
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
