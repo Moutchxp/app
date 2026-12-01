@@ -9,7 +9,7 @@ import { deposerFactureEntretien } from '../stockage';
 import { colonneExisteMemo } from './sondeLocation';
 import { entretienDisponible, periodiciteDisponible } from './entretienAnnexeRepo';
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
-import { compteursEntretiens, nouvelleDateAnniversaire, PROPRIETAIRE_A_RENSEIGNER, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
+import { categorieLigne, compteursEntretiens, nouvelleDateAnniversaire, PROPRIETAIRE_A_RENSEIGNER, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu , type StatutEcheance } from './suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
 import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo';
 import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
@@ -131,6 +131,26 @@ export async function lireSuiviEntretiens(o: {
       locataire: { locataireId: 0, occupationId: 0, nom: PROPRIETAIRE_A_RENSEIGNER, entree: null, emails: [], telephones: [] },
       colocataires: [], echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [] });
   }
+  // 🔴 (Arno, 01/12/2026, 18h04) les propriétaires de chaque bien, pour « Demande au propriétaire » (un mail par propriétaire) — LECTURE SEULE
+  {
+    const { rows: pr } = await query<{ lot: string; pid: string; nom: string; email: string | null }>(
+      `SELECT x.lot::text AS lot, p.id::text AS pid,
+              coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(p.prenom), ''), p.nom)), ''), nullif(btrim(p.nom_complet), ''), '—') AS nom,
+              nullif(btrim(coalesce(c.valeur_brute, c.valeur)), '') AS email
+         FROM (SELECT id AS lot, proprietaire_id AS pid, 0 AS rang FROM gestion_annuaire_lot WHERE id = ANY($1::bigint[]) AND proprietaire_id IS NOT NULL
+               ${indivision ? 'UNION SELECT lot_id, proprietaire_id, 1 FROM gestion_annuaire_lot_proprietaire WHERE lot_id = ANY($1::bigint[]) AND jusqu_a IS NULL' : ''}) x
+         JOIN gestion_annuaire_proprietaire p ON p.id = x.pid
+         LEFT JOIN gestion_annuaire_contact c ON c.sujet = 'proprietaire' AND c.sujet_id = p.id AND c.sorte = 'email' AND c.absent_le IS NULL${vivante}
+        ORDER BY x.lot, x.rang, p.id, c.rang, c.id`, [lots]);
+    const par = new Map<number, { id: number; nom: string; emails: string[] }[]>();
+    for (const r of pr) {
+      const l = par.get(Number(r.lot)) ?? []; let p = l.find((x) => x.id === Number(r.pid));
+      if (p === undefined) { p = { id: Number(r.pid), nom: r.nom, emails: [] }; l.push(p); }
+      if (r.email !== null && !p.emails.includes(r.email)) p.emails.push(r.email);
+      par.set(Number(r.lot), l);
+    }
+    for (const l of lignes) l.proprietaires = par.get(l.lotId) ?? [];
+  }
   await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);
   // 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 %, il faut afficher les coordonnées des locataires et des propriétaires chacun dans leur colonne »
@@ -147,6 +167,12 @@ export async function lireSuiviEntretiens(o: {
  * 🔴🔴 (Arno, 01/12/2026, 15h35) LA RÉSERVE DE MODÈLES D'UN BIEN, À L'INSTANT (l'envoi la revérifie) : ses entretiens en cours, aujourd'hui (Paris) ;
  * `null` : aucun modèle (date à renseigner, à jour, ou pas d'entretien). LECTURE SEULE.
  */
+/** 🔴 (Arno, 01/12/2026, 18h04) la catégorie DU MOMENT d'un bien (la « Demande au propriétaire » ne vaut qu'en « Date à renseigner »), `null` sans entretien. */
+export async function categorieDuBien(lotId: number): Promise<StatutEcheance | null> {
+  const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
+  const echeances = (await echeancesDesLots([lotId], await realisationDisponible())).get(lotId) ?? [];
+  return echeances.length === 0 ? null : categorieLigne({ echeances }, j[0].j);
+}
 export async function reserveDuBien(lotId: number): Promise<ReserveModeles | null> {
   const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
   const echeances = (await echeancesDesLots([lotId], await realisationDisponible())).get(lotId) ?? [];

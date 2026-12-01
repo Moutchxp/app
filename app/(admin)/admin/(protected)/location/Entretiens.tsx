@@ -6,7 +6,7 @@ import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
 import { lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
-import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELES_ENTRETIEN, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
+import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
@@ -118,7 +118,8 @@ export function lienInitial(recherche: string): { cle: string; rang: number | nu
   const r = Number(p.get('entretienRang'));
   // 🔴 (01/12/2026, 15h54) un modèle désigné (« Suite à un appel », depuis la Location) : lu strictement dans la liste des modèles
   const m = p.get('entretienModele');
-  const modele = m !== null && MODELES_ENTRETIEN.some((x) => x.cle === m) ? m as CleModeleEntretien : null;
+  // 🔴 (18h04) + « Demande au propriétaire » (le bouton du mail « Date d'entretien à renseigner »)
+  const modele = m !== null && [...MODELES_ENTRETIEN, MODELE_DEMANDE_PROPRIETAIRE].some((x) => x.cle === m) ? m as CleModeleEntretien : null;
   return { cle: v, rang: Number.isInteger(r) && r >= 1 && r <= 999 ? r : null, ...(modele !== null ? { modele } : {}) };
 }
 const lireMailInitial = (): ReturnType<typeof lienInitial> => {

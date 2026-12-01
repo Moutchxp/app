@@ -12,11 +12,11 @@ import type { GroupeSuggestions } from '../gestion/suggestionsBien';
  */
 export type CleModeleBase = 'rappel' | 'relance' | 'depasse' | 'depasse_2' | 'depasse_n' | 'appel_echange' | 'appel_message';
 /** 🔴 (Arno, 01/12/2026, 16h20) la même famille pour le PROPRIÉTAIRE d'un bien vacant (préfixe `p_`). */
-export type CleModeleEntretien = CleModeleBase | `p_${CleModeleBase}`;
+export type CleModeleEntretien = CleModeleBase | `p_${CleModeleBase}` | 'p_demande';
 export type PourLigne = 'locataire' | 'proprietaire';
 /** Le destinataire d'un modèle, et sa clé de base. PUR. */
 export const pourDuModele = (cle: string): PourLigne => (cle.startsWith('p_') ? 'proprietaire' : 'locataire');
-export const baseDuModele = (cle: CleModeleEntretien): CleModeleBase => (cle.startsWith('p_') ? cle.slice(2) : cle) as CleModeleBase;
+export const baseDuModele = (cle: CleModeleEntretien): CleModeleBase => (cle.startsWith('p_') ? cle.slice(2) : cle) as CleModeleBase; // « p_demande » → « demande » : sans pendant locataire
 /** La clé d'un modèle pour un destinataire. PUR. */
 export const modelePour = (base: CleModeleBase, pour: PourLigne): CleModeleEntretien => (pour === 'proprietaire' ? `p_${base}` : base);
 export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: string }[] = [
@@ -54,6 +54,15 @@ export const RESERVES_MODELES: Readonly<Record<ReserveModeles, { titre: string; 
  * change pas) ; un groupe distinct dans la fenêtre d'écriture ; acceptée par le serveur dans toutes les catégories.
  */
 export const RESERVE_APPEL: { titre: string; modeles: readonly CleModeleEntretien[] } = { titre: 'Suite à un appel', modeles: ['appel_echange', 'appel_message'] };
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 18h04) LA RÉSERVE « DEMANDE AU PROPRIÉTAIRE » : proposée UNIQUEMENT en « Date à renseigner », en plus de « Suite à un appel » et du
+ * message libre ; destinataire : le ou les PROPRIÉTAIRES du bien, même si un locataire est en place — un mail par propriétaire. Le serveur la refuse hors
+ * « Date à renseigner » et vers un autre destinataire.
+ */
+export const MODELE_DEMANDE_PROPRIETAIRE = { cle: 'p_demande' as const, libelle: 'Demande au propriétaire — date du dernier entretien' };
+export const RESERVE_DEMANDE: { titre: string; modeles: readonly CleModeleEntretien[] } = { titre: 'Demande au propriétaire', modeles: ['p_demande'] };
+/** La réserve « Demande au propriétaire » s'applique-t-elle à cette catégorie ? PUR. */
+export const demandeProposee = (c: StatutEcheance | null): boolean => c === 'date_a_renseigner';
 /** Le modèle à proposer après « Noter un appel » : joint ou promesse → « échange » ; message laissé → « message laissé » ; injoignable : rien. PUR. */
 export function modeleSuiteAppel(resultat: string, pour: PourLigne = 'locataire'): CleModeleEntretien | null {
   const b: CleModeleBase | null = resultat === 'joint' || resultat === 'promet_facture' ? 'appel_echange' : resultat === 'messagerie' ? 'appel_message' : null;
@@ -75,8 +84,14 @@ export const modelesAppel = (pour: PourLigne = 'locataire'): readonly { cle: Cle
  * Le refus d'un modèle qui n'appartient pas à la réserve de l'échéance DU MOMENT (le serveur, à l'envoi), ou `null`. Le message libre (`null`) passe
  * toujours. Le motif dit quelle réserve vaut maintenant ; le brouillon reste ouvert. PUR.
  */
-export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserve: ReserveModeles | null, pour: PourLigne = 'locataire'): string | null {
+export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserve: ReserveModeles | null, pour: PourLigne = 'locataire',
+  /** 🔴 (18h04) la catégorie DU MOMENT du bien (la « Demande au propriétaire » ne vaut qu'en « Date à renseigner ») */ categorie: StatutEcheance | null = null): string | null {
   if (modele === null) return null;
+  if (modele === 'p_demande') {
+    if (pour !== 'proprietaire') return `Le modèle « ${MODELE_DEMANDE_PROPRIETAIRE.libelle} » s’adresse au propriétaire du bien, or ce mail part à un locataire. Le mail n’est pas envoyé ; votre brouillon est conservé.`;
+    return demandeProposee(categorie) ? null
+      : `Le modèle « ${MODELE_DEMANDE_PROPRIETAIRE.libelle} » ne convient plus : la ligne n’est plus en « Date à renseigner ». Le mail n’est pas envoyé ; votre brouillon est conservé — écrivez un message libre.`;
+  }
   // 🔴 (Arno, 01/12/2026, 16h20) un modèle du locataire pour un propriétaire (ou l'inverse) : refusé
   if (pourDuModele(modele) !== pour) {
     return `Le modèle « ${libelleModeleEntretien(modele)} » s’adresse ${pour === 'proprietaire' ? 'à un locataire, or ce mail part au propriétaire d’un bien vacant' : 'au propriétaire d’un bien vacant, or ce mail part à un locataire'}. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un modèle ${pour === 'proprietaire' ? '« (propriétaire) »' : 'du locataire'}.`;
@@ -98,12 +113,14 @@ export const modeleDuRang = (rang: number, pour: PourLigne = 'locataire'): CleMo
  * message » : SEUL le libellé change, la donnée enregistrée reste `messagerie` (les appels déjà notés gardent leur sens). La seule source des libellés.
  */
 export const LIBELLES_RESULTAT_APPEL: Record<string, string> = { joint: 'Joint', messagerie: 'A laissé un message', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' };
-export const libelleModeleEntretien = (m: string | null): string => [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE].find((x) => x.cle === m)?.libelle ?? 'Message libre';
+export const libelleModeleEntretien = (m: string | null): string => [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE, MODELE_DEMANDE_PROPRIETAIRE].find((x) => x.cle === m)?.libelle ?? 'Message libre';
 
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
 /** Les entretiens concernés par un modèle : dépassé → les échéances dépassées ; sinon celles qui ont une date (les plus proches d'abord). PUR. */
 export function echeancesDuModele(cleDuModele: CleModeleEntretien, l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): EcheanceEntretien[] {
+  // 🔴 (18h04) « Demande au propriétaire » : chaque entretien SANS date anniversaire
+  if (cleDuModele === 'p_demande') return l.echeances.filter((e) => e.dateAnniversaire === null);
   const cle = baseDuModele(cleDuModele);
   // 🔴 (Arno, 01/12/2026, 15h54) « Suite à un appel » : chaque entretien saisi dans le formulaire du bien (avec ou sans date), dans l'ordre de la fiche
   if (cle === 'appel_echange' || cle === 'appel_message') return [...l.echeances];
@@ -149,6 +166,8 @@ export function objetAvecEntretiens(objet: string, adresse: string, noms: string
 /** L'objet et le corps d'un modèle, avec les vraies dates et les entretiens concernés. PUR. */
 export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string;
   /** 🔴 (lot F2) le rang de la relance (« Relance n°3 ») ; absent : 3 */ rang?: number }): { objet: string; texte: string } {
+  // 🔴 (18h04) « Demande au propriétaire » : son objet porte les entretiens AVANT « date du dernier entretien » (texte exact d'Arno)
+  if (cle === 'p_demande') return texteDemandeProprietaire(d);
   const t = texteDuModele(cle, d);
   // 🔴 (lot G2) les entretiens cités dans l'objet (l'objet reste modifiable dans la fenêtre d'écriture ; les mails déjà partis ne changent pas)
   return { ...t, objet: objetAvecEntretiens(t.objet, d.logement, nomsEntretiensObjet(d.echeances)) };
@@ -264,15 +283,20 @@ export function repereFactureRecue(l: Pick<LigneEntretien, 'piecesRecues' | 'ech
 
 /** La marque qu'un mail est parti de la boîte d'une ligne du suivi (lue STRICTEMENT par le serveur : deux entiers positifs) ; le modèle ou `null`. PUR. */
 export type MarqueEntretien = { lotId: number; modele: CleModeleEntretien | null }
-  & ({ locataireId: number; proprietaireId?: undefined } | { proprietaireId: number; locataireId?: undefined });
+  & ({ locataireId: number; proprietaireId?: undefined } | { proprietaireId: number; locataireId?: undefined }
+    /** 🔴 (18h04) « Demande au propriétaire » depuis la ligne d'un LOCATAIRE : la ligne (locataire) ET le destinataire (propriétaire) */
+    | { locataireId: number; proprietaireId: number });
 /** 🔴 (01/12/2026, 16h20) le destinataire : un locataire, OU le propriétaire d'un bien vacant — exactement un des deux (sinon : pas de marque). */
 export function marqueEntretien(x: unknown): MarqueEntretien | null {
   if (x === null || typeof x !== 'object') return null;
   const o = x as { lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; modele?: unknown };
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
   const lotId = n(o.lotId); const locataireId = n(o.locataireId); const proprietaireId = n(o.proprietaireId);
-  if (lotId === null || (locataireId === null) === (proprietaireId === null)) return null;
-  const modele = typeof o.modele === 'string' && [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE].some((m) => m.cle === o.modele) ? (o.modele as CleModeleEntretien) : null;
+  const modele = typeof o.modele === 'string' && [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE, MODELE_DEMANDE_PROPRIETAIRE].some((m) => m.cle === o.modele) ? (o.modele as CleModeleEntretien) : null;
+  if (lotId === null) return null;
+  // les deux : seulement pour « Demande au propriétaire » (la ligne d'un locataire, le mail à un propriétaire)
+  if (locataireId !== null && proprietaireId !== null) return modele === 'p_demande' ? { lotId, locataireId, proprietaireId, modele } : null;
+  if (locataireId === null && proprietaireId === null) return null;
   return locataireId !== null ? { lotId, locataireId, modele } : { lotId, proprietaireId: proprietaireId!, modele };
 }
 
@@ -343,4 +367,22 @@ function texteProprietaire(cle: CleModeleBase, d: { logement: string; echeances:
       'Si cet entretien a déjà été effectué, il vous suffit de nous transmettre le justificatif (facture ou attestation) en réponse à ce mail : nous le conserverons dans le dossier du bien. Dans le cas contraire, nous vous invitons à prendre rendez-vous dès que possible, puis à nous l’adresser une fois l’intervention réalisée.',
       'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.']) };
   }
+}
+
+/**
+ * ══ 🔴🔴 « DEMANDE AU PROPRIÉTAIRE » — LE TEXTE EXACT D'ARNO (01/12/2026, 18h04) ═════════════════════════════════════════════════════════════════════════
+ * Formule d'appel et signature ajoutées comme pour les autres ; {liste} = « — {entretien} » pour chaque entretien sans date. L'objet reçoit les entretiens
+ * À SA place : « Entretien de votre bien — {entretiens} — date du dernier entretien, {adresse} » (pas la règle commune, qui les met avant l'adresse). PUR.
+ */
+function texteDemandeProprietaire(d: { logement: string; echeances: readonly EcheanceEntretien[] }): { objet: string; texte: string } {
+  const liste = d.echeances.map((e) => `— ${libelleEntretien(e)}`).join('\n');
+  const noms = nomsEntretiensObjet(d.echeances);
+  return { objet: `Entretien de votre bien — ${noms !== '' ? `${noms} — ` : ''}date du dernier entretien, ${d.logement}`, texte: [
+    `Dans le cadre de la gestion de votre bien situé ${d.logement}, nous assurons le suivi de l’entretien périodique des équipements suivants :`,
+    liste,
+    'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous communiquer, pour chacun de ces équipements :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+    'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien.',
+    'Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la transmettre en réponse à ce mail : nous la conserverons dans le dossier de votre bien.',
+    'Nous vous remercions par avance de votre retour et restons à votre disposition pour tout complément d’information.',
+  ].join('\n\n') };
 }

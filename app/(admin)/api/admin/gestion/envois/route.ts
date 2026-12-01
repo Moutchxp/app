@@ -38,7 +38,7 @@ import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '.
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
 import { marqueEntretien, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
-import { reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
+import { categorieDuBien, reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
 import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
 
 /**
@@ -256,14 +256,16 @@ export async function POST(request: Request): Promise<Response> {
   if (entretien !== null) {
     // 🔴 (Arno, 01/12/2026, 16h20) le destinataire de la ligne : un locataire en place, ou le propriétaire d'un bien VACANT (un mail = un destinataire)
     const dest = entretien.proprietaireId !== undefined ? { sorte: 'proprietaire' as const, id: entretien.proprietaireId } : { sorte: 'locataire' as const, id: entretien.locataireId! };
-    const motif = await refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci]);
+    // 🔴 (Arno, 01/12/2026, 18h04) « Demande au propriétaire » : au propriétaire du bien même loué (un mail par propriétaire) ; la ligne d'où il part reste la sienne
+    const demandeProprio = entretien.modele === 'p_demande';
+    const motif = await refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio });
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
     // 🔴🔴 (Arno, 01/12/2026, 15h35) la réserve de l'échéance DU MOMENT (la date a pu passer entre l'aperçu et l'envoi) : un modèle d'une autre réserve est
     //    refusé, rien n'est écrit ni envoyé, le brouillon reste ouvert et le motif dit la bonne réserve
     if (entretien.modele !== null) {
       const reserve = await reserveDuBien(entretien.lotId);
       // et le modèle doit être celui du destinataire (locataire / propriétaire)
-      const horsReserve = refusModeleHorsReserve(entretien.modele, reserve, dest.sorte);
+      const horsReserve = refusModeleHorsReserve(entretien.modele, reserve, dest.sorte, demandeProprio ? await categorieDuBien(entretien.lotId) : null);
       if (horsReserve !== null) return Response.json({ erreur: horsReserve, code: 'invalide', reserve }, { status: 422 });
     }
     const bien = await cibleDuBien(entretien.lotId);
@@ -272,7 +274,9 @@ export async function POST(request: Request): Promise<Response> {
     demande.interne = false;
     demande.horsGestion = false;
     demande.rattachement = { position: 'suite', retires: [] };
-    await noterMailEntretien({ lotId: entretien.lotId, ...(dest.sorte === 'proprietaire' ? { proprietaireId: dest.id } : { locataireId: dest.id }), cleIdempotence: demande.cleIdempotence, modele: entretien.modele });
+    // le lien envoi ↔ LIGNE : la ligne du locataire d'où part la demande (sinon le destinataire, comme avant)
+    const ligne = entretien.locataireId !== undefined ? { locataireId: entretien.locataireId } : { proprietaireId: dest.id };
+    await noterMailEntretien({ lotId: entretien.lotId, ...ligne, cleIdempotence: demande.cleIdempotence, modele: entretien.modele });
   }
   if (await fileEnvoiDisponible()) {
     const pret = pretAEnvoyer({

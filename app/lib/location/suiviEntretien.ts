@@ -69,6 +69,8 @@ export interface LigneEntretien {
    * sans destinataire — aucun rappel automatique, aucune alerte interne, aucun bouton d'envoi tant qu'il n'y en a pas.
    */
   sansDestinataire?: true;
+  /** 🔴 (Arno, 01/12/2026, 18h04) les PROPRIÉTAIRES du bien (titulaire et indivision en cours) : les destinataires de « Demande au propriétaire » */
+  proprietaires?: { id: number; nom: string; emails: string[] }[];
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
 }

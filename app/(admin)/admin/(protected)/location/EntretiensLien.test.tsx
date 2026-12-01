@@ -176,3 +176,28 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h20) le bien VACANT : la ligne du propri
     expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-objet')).toBe('Entretien à prévoir — Chaudière — 7 rue _TEST');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 4) « Demande au propriétaire » à l’écran', () => {
+  it('« Date à renseigner » : la réserve proposée ; un brouillon PAR propriétaire, adressé à lui seul ; ailleurs : absente', async () => {
+    const proprios = [{ id: 40, nom: '_TEST Propriétaire A', emails: ['a.jorel+proprio-a@sansvisavis.com'] }, { id: 41, nom: '_TEST Propriétaire B', emails: ['a.jorel+proprio-b@sansvisavis.com'] }];
+    donnees.lignes = [{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires: proprios, reserve: null } as never, { ...donnees.lignes[0], proprietaires: proprios } as never];
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=8-8');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    const m = container.querySelector('[data-ent-mail="8-8"]') as HTMLElement;
+    await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''))).toEqual(['Message libre',
+      'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange', 'Suite à appel — message laissé']);
+    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Demande au propriétaire')) as HTMLElement).click(); }); await calmer();
+    expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([
+      ['a.jorel+proprio-a@sansvisavis.com', 'Entretien de votre bien — Chaudière — date du dernier entretien, 8 rue _TEST'],
+      ['a.jorel+proprio-b@sansvisavis.com', 'Entretien de votre bien — Chaudière — date du dernier entretien, 8 rue _TEST']]);
+    expect(posts).toEqual([]); // rien ne part sans « Envoyer »
+  });
+  it('« Entretien dépassé » : la réserve n’est pas proposée', async () => {
+    donnees.lignes = [{ ...donnees.lignes[0], proprietaires: [{ id: 40, nom: 'P', emails: ['a.jorel+proprio-a@sansvisavis.com'] }] } as never];
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=6-6');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector('[data-ent-mail="6-6"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? '').some((t) => t.includes('Demande au propriétaire'))).toBe(false);
+  });
+});

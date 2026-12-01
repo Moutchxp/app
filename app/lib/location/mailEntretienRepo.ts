@@ -58,10 +58,11 @@ export async function adressesDesProprietairesDuBien(lotId: number): Promise<Map
  * Le refus (motif) d'un mail parti de la boîte d'une ligne, ou `null` : le locataire est en place dans ce bien — ou, 🔴 (16h20), le propriétaire est celui
  * d'un bien VACANT — et un mail ne s'adresse qu'à UN destinataire (un locataire, ou un propriétaire).
  */
-export async function refusMailEntretien(lotId: number, dest: number | DestinataireLigne, destinataires: readonly string[]): Promise<string | null> {
+export async function refusMailEntretien(lotId: number, dest: number | DestinataireLigne, destinataires: readonly string[],
+  /** 🔴 (18h04) « Demande au propriétaire » : le propriétaire d'un bien LOUÉ aussi */ o: { memeLoue?: boolean } = {}): Promise<string | null> {
   const d: DestinataireLigne = typeof dest === 'number' ? { sorte: 'locataire', id: dest } : dest;
   if (d.sorte === 'proprietaire') {
-    if (!(await bienVacant(lotId))) return 'Ce bien n’est plus vacant : les mails d’entretien s’adressent désormais à ses locataires. Le mail n’est pas envoyé.';
+    if (o.memeLoue !== true && !(await bienVacant(lotId))) return 'Ce bien n’est plus vacant : les mails d’entretien s’adressent désormais à ses locataires. Le mail n’est pas envoyé.';
     const par = await adressesDesProprietairesDuBien(lotId);
     if (!par.has(d.id)) return 'Ce propriétaire n’est plus celui de ce bien : le mail n’est pas envoyé.';
     return refusUnLocataireParMail([...par.values()], destinataires);

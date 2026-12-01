@@ -4,10 +4,10 @@ import { useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { echeancesDuModele, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
+import { demandeProposee, echeancesDuModele, MODELE_DEMANDE_PROPRIETAIRE, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
-import { statutEcheance } from '../../../../lib/location/suiviEntretien';
+import { categorieLigne, statutEcheance } from '../../../../lib/location/suiviEntretien';
 import type { LigneEntretien } from '../../../../lib/location/suiviEntretien';
 import { brouillonNeufDuSuivi, brouillonReponseDuSuivi, ciblesAvecLeBien, MENTION_ENVOI_NON_AUTORISE, type MailVingt } from './MailVingtPourcent';
 import { EchangesLigne } from './EchangesVingt';
@@ -37,15 +37,19 @@ export const modeleConseille = (l: Pick<LigneEntretien, 'echeances' | 'pour'>, a
 };
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,
-  signature: { texte?: string | null; html?: string | null }, rang?: number): BrouillonEcran {
+  signature: { texte?: string | null; html?: string | null }, rang?: number,
+  /** 🔴 (18h04) « Demande au propriétaire » : CE propriétaire (un mail par propriétaire) */ proprietaire?: { id: number; emails: readonly string[] }): BrouillonEcran {
   const { objet, texte } = texteModeleEntretien(cle, { logement: l.logement ?? `Bien ${l.lotId}`, echeances: echeancesDuModele(cle, l, aujourdhui), aujourdhui,
     rang: rang ?? Math.max(1, rangDeLaLigne(l, aujourdhui)) });
   const civilites = base.appel?.civilites ?? {};
-  const a = [...l.locataire.emails];
+  const a = proprietaire !== undefined ? [...proprietaire.emails] : [...l.locataire.emails];
   const formule = formulePour(a, civilites);
+  // la marque : la ligne (le locataire, ou le propriétaire d'un bien vacant) ; pour la demande, le propriétaire destinataire en plus
+  const marque = proprietaire === undefined ? personneDe(l)
+    : l.pour === 'proprietaire' ? { proprietaireId: proprietaire.id } : { locataireId: l.locataire.locataireId, proprietaireId: proprietaire.id };
   const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature);
   return { ...base, id: null, a, cc: [], cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, surlignageObjet: null,
-    appel: { formule, civilites }, entretien: { lotId: l.lotId, ...personneDe(l), modele: cle } };
+    appel: { formule, civilites }, entretien: { lotId: l.lotId, ...marque, modele: cle } };
 }
 
 /** 🔴 (16h20) le destinataire de la marque : le locataire, ou le propriétaire d'un bien vacant. */
@@ -72,6 +76,10 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   const [maintenant] = useState(() => new Date());
   // la réserve du SERVEUR ; une ligne venue d'ailleurs sans elle (aperçu) : la même règle, sur la date du serveur
   const reserveAffichee = l.reserve !== undefined ? l.reserve : reserveDeLigne(l, aujourdhui);
+  // 🔴 (18h04) « Demande au propriétaire » : la ligne en « Date à renseigner » ; ses destinataires (le propriétaire d'une ligne vacante : lui seul)
+  const destinatairesDemande = (l.pour === 'proprietaire' ? (l.proprietaires ?? []).filter((p) => p.id === l.locataire.locataireId) : (l.proprietaires ?? []))
+    .filter((p) => p.emails.length > 0);
+  const demande = demandeProposee(categorieLigne(l, aujourdhui)) && destinatairesDemande.length > 0;
   // 🔴 (Arno, 01/12/2026, 18h04, remplace 17h29) « utiliser le vrai rouge pour la trame de fond avec le texte en blanc » : le style PARTAGÉ des boutons
   //    principaux (« Enregistrer les modifications », « Relever maintenant ») — .svv-btn-primary, aucune copie
   const bouton = mail === undefined
@@ -98,17 +106,22 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       // 🔴 (Arno, 01/12/2026, 15h35) SEULEMENT la réserve de la ligne, décidée par le serveur (`l.reserve`) ; aucune : message libre seul
       // 🔴 (Arno, 01/12/2026, 15h54) + la réserve « Suite à un appel », un groupe à part, dans les cinq catégories
       // 🔴 (16h20) les modèles du DESTINATAIRE de la ligne : locataire, ou propriétaire d'un bien vacant
-      options={[...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
+      // 🔴 (Arno, 01/12/2026, 18h04) + « Demande au propriétaire », SEULEMENT en « Date à renseigner », s'il y a un propriétaire à qui écrire
+      options={[...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre }] : []),
+        ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
         ...modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre }))]}
-      titreModeles={reserveAffichee === null ? `Modèles : ${RESERVE_APPEL.titre}` : `Modèles : ${RESERVES_MODELES[reserveAffichee].titre} · ${RESERVE_APPEL.titre}`}
-      choisirModele={async (cle, base) => ({ modele: cle, brouillons: [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
+      titreModeles={`Modèles : ${[...(demande ? [RESERVE_DEMANDE.titre] : []), ...(reserveAffichee !== null ? [RESERVES_MODELES[reserveAffichee].titre] : []), RESERVE_APPEL.titre].join(' · ')}`}
+      choisirModele={async (cle, base) => ({ modele: cle, brouillons: cle === MODELE_DEMANDE_PROPRIETAIRE.cle
+        // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul
+        ? destinatairesDemande.map((p) => brouillonDuModeleEntretien(base, l, 'p_demande', aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p))
+        : [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
         { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
       aide={() => reserveAffichee === null
-        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre. Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>
+        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>{demande ? <>Date à renseigner : « {MODELE_DEMANDE_PROPRIETAIRE.libelle} » (un mail par propriétaire), les mails « Suite à un appel », ou un message libre.</> : <>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre.</>} Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>
         : <span className="loc-muet vgp-aide" data-ent-modele-conseille={modeleConseille(l, aujourdhui)}>
         Modèle conseillé : « {libelleModeleEntretien(modeleConseille(l, aujourdhui))} ». Le modèle remplace le message en cours ; destinataires et texte restent modifiables.
         Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>}
-      refus={(b) => refusUnLocataireParMail([l.locataire.emails], [...b.a, ...b.cc, ...b.cci])}
+      refus={(b) => refusUnLocataireParMail([l.locataire.emails, ...(l.proprietaires ?? []).map((p) => p.emails)], [...b.a, ...b.cc, ...b.cci])}
       lotFiche={l.lotId} verrou={l.logement ?? `Bien ${l.lotId}`}
       filtreSuggestions={(g) => suggestionsDuLocataire(g, l.locataire.emails)}
       normaliser={(nb, x) => ({ ...nb, cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false, entretien: x.entretien ?? marqueDe(l).entretien })} />}

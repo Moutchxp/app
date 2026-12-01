@@ -109,7 +109,7 @@ describe('🔴🔴 les modèles du propriétaire, dans les trois réserves', () 
     expect(M.marqueEntretien({ lotId: 564, proprietaireId: 40, modele: 'p_rappel' })).toEqual({ lotId: 564, proprietaireId: 40, modele: 'p_rappel' });
     expect(M.marqueEntretien({ lotId: 564, proprietaireId: 40, locataireId: 3 })).toBeNull();
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
-    expect(r).toContain('const horsReserve = refusModeleHorsReserve(entretien.modele, reserve, dest.sorte);');
+    expect(r).toContain('const horsReserve = refusModeleHorsReserve(entretien.modele, reserve, dest.sorte, demandeProprio ? await categorieDuBien(entretien.lotId) : null);');
   });
   it('la migration 533 : un destinataire exactement (locataire OU propriétaire), aucune ligne touchée', () => {
     const m = readFileSync('db/migrations/533_location_entretien_proprietaire.sql', 'utf8');
