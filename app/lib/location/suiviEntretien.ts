@@ -1,4 +1,8 @@
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
+import {
+  ajouterMois as ajouterMoisMoteur, categorieDesEcheances, classerLignesSuivi, compteursDesCategories, filtrerLignesSuivi, joursAvant as joursAvantMoteur,
+  occurrenceLaPlusProche, ORDRE_CATEGORIES_SUIVI, statutEcheanceSuivi, type ReglesSuivi, type StatutSuivi,
+} from '../suivis/moteurSuivi';
 import type { ContactsSortie, EchangesVingt, MailVingtEnvoye } from './vingtPourcent';
 
 /**
@@ -17,15 +21,15 @@ import type { ContactsSortie, EchangesVingt, MailVingtEnvoye } from './vingtPour
  * Une ligne prend la catégorie la plus urgente de ses entretiens : dépassé, alerte, date à renseigner, à venir, à jour.
  */
 export const JOURS_ALERTE_ENTRETIEN = 45;
+/** 🔴🔴 (Arno, 01/12/2026, 21h28) les réglages des Entretiens dans le moteur commun des suivis : alerte et rappel à J-45, alertes internes tous les 15 jours. */
+export const REGLES_ENTRETIENS: ReglesSuivi = { joursAlerte: JOURS_ALERTE_ENTRETIEN, joursRappel: JOURS_ALERTE_ENTRETIEN, cadenceAlerteJours: 15 };
 /** La consigne de la recherche (un moteur de recherche : pas un exemple « ex. »). */
 export const PLACEHOLDER_RECHERCHE_ENTRETIENS = 'Rechercher un bien, un locataire, un entretien';
 
-export type StatutEcheance = 'depasse' | 'alerte' | 'a_venir' | 'date_a_renseigner' | 'a_jour';
+export type StatutEcheance = StatutSuivi;
 /** L'ordre d'affichage des catégories (celui d'Arno). */
 // 🔴 Arno (01/12/2026, 13h00) « je préfère que "Date à renseigner" soit en première position »
-export const ORDRE_CATEGORIES_ENTRETIEN: readonly StatutEcheance[] = ['date_a_renseigner', 'depasse', 'alerte', 'a_venir', 'a_jour'];
-/** L'ordre d'urgence (la catégorie d'une ligne : la plus urgente de ses entretiens). */
-const URGENCE: readonly StatutEcheance[] = ['depasse', 'alerte', 'date_a_renseigner', 'a_venir', 'a_jour'];
+export const ORDRE_CATEGORIES_ENTRETIEN: readonly StatutEcheance[] = ORDRE_CATEGORIES_SUIVI;
 export const TITRES_CATEGORIES_ENTRETIEN: Record<StatutEcheance, string> = {
   depasse: 'Entretien dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour',
 };
@@ -85,79 +89,45 @@ export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[
   /** 🔴 (Arno, 01/12/2026, 17h29) le nombre de lignes en « Entretien dépassé » (mêmes compteurs) : le bouton « Entretiens » prend la trame rouge dès 1 */
   depasse?: number }
 
-const jour = (iso: string): number => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86400000;
-/** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. */
-export const joursAvant = (date: string, aujourdhui: string): number => jour(date) - jour(aujourdhui);
+/** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. (Le moteur commun.) */
+export const joursAvant = joursAvantMoteur;
 
 /** Le statut d'une échéance, à la date du jour. PUR. */
-export function statutEcheance(e: Pick<EcheanceEntretien, 'dateAnniversaire' | 'issueDUneRealisation'>, aujourdhui: string): StatutEcheance {
-  if (e.dateAnniversaire === null) return 'date_a_renseigner';
-  const j = joursAvant(e.dateAnniversaire, aujourdhui);
-  if (j < 0) return 'depasse';
-  if (j <= JOURS_ALERTE_ENTRETIEN) return 'alerte';
-  return e.issueDUneRealisation ? 'a_jour' : 'a_venir';
-}
+export const statutEcheance = (e: Pick<EcheanceEntretien, 'dateAnniversaire' | 'issueDUneRealisation'>, aujourdhui: string): StatutEcheance =>
+  statutEcheanceSuivi(e, aujourdhui, REGLES_ENTRETIENS.joursAlerte);
 
 /** La catégorie d'une ligne : la plus urgente de ses échéances. PUR. */
-export function categorieLigne(l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): StatutEcheance {
-  const s = new Set(l.echeances.map((e) => statutEcheance(e, aujourdhui)));
-  return URGENCE.find((x) => s.has(x)) ?? 'date_a_renseigner';
-}
+export const categorieLigne = (l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): StatutEcheance =>
+  categorieDesEcheances(l.echeances, aujourdhui, REGLES_ENTRETIENS.joursAlerte);
 
 /** La date limite d'une ligne : la plus proche de ses dates anniversaires (null : aucune). PUR. */
 export const dateLimiteLigne = (l: Pick<LigneEntretien, 'echeances'>): string | null =>
   l.echeances.map((e) => e.dateAnniversaire).filter((d): d is string => d !== null).sort()[0] ?? null;
 
 /** Les lignes par catégorie, chacune par date limite croissante (sans date : en dernier, par bien puis locataire). PUR. */
-export function classerEntretiens(lignes: readonly LigneEntretien[], aujourdhui: string): Record<StatutEcheance, LigneEntretien[]> {
-  const r: Record<StatutEcheance, LigneEntretien[]> = { depasse: [], alerte: [], a_venir: [], date_a_renseigner: [], a_jour: [] };
-  for (const l of lignes) r[categorieLigne(l, aujourdhui)].push(l);
-  const cle = (l: LigneEntretien) => `${dateLimiteLigne(l) ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`;
-  for (const k of ORDRE_CATEGORIES_ENTRETIEN) r[k].sort((a, b) => cle(a).localeCompare(cle(b), 'fr'));
-  return r;
-}
+export const classerEntretiens = (lignes: readonly LigneEntretien[], aujourdhui: string): Record<StatutEcheance, LigneEntretien[]> =>
+  classerLignesSuivi(lignes, (l) => categorieLigne(l, aujourdhui), (l) => `${dateLimiteLigne(l) ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`);
 
 /**
  * Le compteur de chaque catégorie (des locataires) et la pastille du bouton : 🔴 (Arno, 01/12/2026, 13h00) Date à renseigner + Entretien dépassé + Alerte
  * (« elle se cumule avec les autres alertes dans le bouton raccourci "Entretiens" »). Une ligne n'est que dans UNE catégorie : chaque locataire compte une fois. PUR.
  */
-export function compteursEntretiens(lignes: readonly LigneEntretien[], aujourdhui: string): Record<StatutEcheance, number> & { pastille: number } {
-  const c = classerEntretiens(lignes, aujourdhui);
-  const n = Object.fromEntries(ORDRE_CATEGORIES_ENTRETIEN.map((k) => [k, c[k].length])) as Record<StatutEcheance, number>;
-  return { ...n, pastille: n.date_a_renseigner + n.depasse + n.alerte };
-}
+export const compteursEntretiens = (lignes: readonly LigneEntretien[], aujourdhui: string): Record<StatutEcheance, number> & { pastille: number } =>
+  compteursDesCategories(classerEntretiens(lignes, aujourdhui));
 
 /** La recherche (bien, locataire, entretien), sans accents ni majuscules. PUR. */
-const plat = (x: string): string => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-export function filtrerEntretiens(lignes: readonly LigneEntretien[], recherche: string): LigneEntretien[] {
-  const q = plat(recherche.trim());
-  if (q === '') return [...lignes];
-  return lignes.filter((l) => plat([l.logement ?? '', l.locataire.nom, ...l.colocataires, ...l.echeances.map((e) => libelleEntretien(e)), String(l.lotCle ?? '')].join(' ')).includes(q));
-}
+export const filtrerEntretiens = (lignes: readonly LigneEntretien[], recherche: string): LigneEntretien[] =>
+  filtrerLignesSuivi(lignes, recherche, (l) => [l.logement ?? '', l.locataire.nom, ...l.colocataires, ...l.echeances.map((e) => libelleEntretien(e)), String(l.lotCle ?? '')].join(' '));
 
 /** La date + N mois (le 31 → le dernier jour du mois). PUR. */
-export function ajouterMois(iso: string, mois: number): string {
-  const a = Number(iso.slice(0, 4)); const m = Number(iso.slice(5, 7)) - 1 + mois; const j = Number(iso.slice(8, 10));
-  const dernier = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(a, m, Math.min(j, dernier))).toISOString().slice(0, 10);
-}
+export const ajouterMois = ajouterMoisMoteur;
 /**
  * 🔴🔴 (Arno, 01/12/2026, 20h43) DEUX DATES SAISIES ET DIFFÉRENTES (dernier entretien, date anniversaire) : l'échéance retenue est l'occurrence de la date
  * anniversaire (date anniversaire + k × périodicité, k entier, positif ou négatif) LA PLUS PROCHE de « dernier entretien + périodicité » ; à égalité, la plus
  * tôt. Ex. : 30/11/2026 + 12 mois = 30/11/2027 → 02/12/2027 (et non 02/12/2026 : l'entretien vient d'être fait). La SEULE règle, serveur et fenêtre. PUR.
  */
-export function echeanceRetenue(dernierEntretien: string, dateAnniversaire: string, periodiciteMois: number): string {
-  const p = periodiciteMois > 0 ? periodiciteMois : PERIODICITE_DEFAUT;
-  const cible = ajouterMois(dernierEntretien, p);
-  const jours = (x: string): number => Date.parse(`${x}T12:00:00Z`) / 86_400_000;
-  const ecartMois = (Number(cible.slice(0, 4)) - Number(dateAnniversaire.slice(0, 4))) * 12 + (Number(cible.slice(5, 7)) - Number(dateAnniversaire.slice(5, 7)));
-  const k0 = Math.round(ecartMois / p);
-  const candidats = [k0 - 1, k0, k0 + 1].map((k) => ajouterMois(dateAnniversaire, k * p));
-  return candidats.reduce((m, c) => {
-    const dc = Math.abs(jours(c) - jours(cible)); const dm = Math.abs(jours(m) - jours(cible));
-    return dc < dm || (dc === dm && c < m) ? c : m;
-  });
-}
+export const echeanceRetenue = (dernierEntretien: string, dateAnniversaire: string, periodiciteMois: number): string =>
+  occurrenceLaPlusProche(dernierEntretien, dateAnniversaire, periodiciteMois > 0 ? periodiciteMois : PERIODICITE_DEFAUT);
 /** La NOUVELLE date anniversaire : la date de réalisation + la périodicité de l'entretien. PUR. */
 export const nouvelleDateAnniversaire = (dateRealisation: string, periodiciteMois: number | undefined): string =>
   ajouterMois(dateRealisation, periodiciteMois ?? PERIODICITE_DEFAUT);

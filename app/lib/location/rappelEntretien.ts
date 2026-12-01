@@ -1,5 +1,6 @@
 import { libelleEntretien } from './entretien';
-import { JOURS_ALERTE_ENTRETIEN, statutEcheance, type EcheanceEntretien, type LigneEntretien } from './suiviEntretien';
+import { REGLES_ENTRETIENS, statutEcheance, type EcheanceEntretien, type LigneEntretien } from './suiviEntretien';
+import { ajouterJours, estJourOuvre, jourDuRappelSuivi, jourOuvreAPartirDe } from '../suivis/moteurSuivi';
 import { texteModeleEntretien } from './mailEntretien';
 
 /**
@@ -16,42 +17,11 @@ export const HEURE_DEBUT_RAPPEL = 9;
 export const HEURE_FIN_RAPPEL = 11;
 export const AUTEUR_RAPPEL_AUTO = 'Rappel automatique des entretiens';
 
-const jourUtc = (d: string): Date => new Date(`${d}T12:00:00Z`);
-const texte = (d: Date): string => d.toISOString().slice(0, 10);
-export const ajouterJours = (d: string, n: number): string => { const x = jourUtc(d); x.setUTCDate(x.getUTCDate() + n); return texte(x); };
-
-/** Le dimanche de Pâques (algorithme grégorien anonyme, dit de Meeus/Jones/Butcher). PUR. */
-export function paques(annee: number): string {
-  const a = annee % 19; const b = Math.floor(annee / 100); const c = annee % 100;
-  const d = Math.floor(b / 4); const e = b % 4; const f = Math.floor((b + 8) / 25); const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30; const i = Math.floor(c / 4); const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7; const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const mois = Math.floor((h + l - 7 * m + 114) / 31); const jour = ((h + l - 7 * m + 114) % 31) + 1;
-  return `${annee}-${String(mois).padStart(2, '0')}-${String(jour).padStart(2, '0')}`;
-}
-
-/** Les 11 jours fériés nationaux (métropole) d'une année. PUR. */
-export function joursFeries(annee: number): Set<string> {
-  const p = paques(annee);
-  const fixes = ['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'].map((x) => `${annee}-${x}`);
-  return new Set([...fixes, ajouterJours(p, 1) /* lundi de Pâques */, ajouterJours(p, 39) /* Ascension */, ajouterJours(p, 50) /* lundi de Pentecôte */]);
-}
-
-/** Un jour ouvré : du lundi au vendredi, hors jour férié. PUR. */
-export function estJourOuvre(d: string): boolean {
-  const s = jourUtc(d).getUTCDay();
-  return s !== 0 && s !== 6 && !joursFeries(Number(d.slice(0, 4))).has(d);
-}
-
-/** Le premier jour ouvré à partir de `d` (inclus). PUR. */
-export function jourOuvreAPartirDe(d: string): string {
-  let j = d;
-  for (let i = 0; i < 15 && !estJourOuvre(j); i += 1) j = ajouterJours(j, 1);
-  return j;
-}
+// 🔴🔴 (Arno, 01/12/2026, 21h28) le calendrier et le jour du rappel : le moteur commun des suivis (mêmes fonctions, mêmes noms)
+export { ajouterJours, estJourOuvre, joursFeries, jourOuvreAPartirDe, paques } from '../suivis/moteurSuivi';
 
 /** Le jour d'envoi du rappel d'une échéance : J-45, reporté au jour ouvré suivant. PUR. */
-export const jourDuRappel = (dateAnniversaire: string): string => jourOuvreAPartirDe(ajouterJours(dateAnniversaire, -JOURS_ALERTE_ENTRETIEN));
+export const jourDuRappel = (dateAnniversaire: string): string => jourDuRappelSuivi(dateAnniversaire, REGLES_ENTRETIENS.joursRappel);
 
 /** La fenêtre d'envoi : un jour ouvré, de 9 h à 11 h (Paris). PUR. */
 export const dansLaFenetre = (m: { jour: string; heure: number }): boolean => estJourOuvre(m.jour) && m.heure >= HEURE_DEBUT_RAPPEL && m.heure < HEURE_FIN_RAPPEL;

@@ -1,7 +1,7 @@
 import { libelleEntretien } from './entretien';
 import { enumererEntretiens, libelleModeleEntretien } from './mailEntretien';
-import { ajouterJours, jourOuvreAPartirDe } from './rappelEntretien';
-import { statutEcheance, type LigneEntretien } from './suiviEntretien';
+import { REGLES_ENTRETIENS, statutEcheance, type LigneEntretien } from './suiviEntretien';
+import { jourDuRang1Suivi, joursDesRangsSuivi } from '../suivis/moteurSuivi';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS, LOT F1 — L'ALERTE INTERNE « ENTRETIEN DÉPASSÉ » AU SERVICE GESTION : LES RÈGLES (Arno, 01/12/2026, 14h07). PUR. ═════════
@@ -16,18 +16,13 @@ import { statutEcheance, type LigneEntretien } from './suiviEntretien';
  *     ou « Entretien à prévoir » = Non (plus de ligne) ;
  *   · UN mail par bien et par passage (toutes ses échéances dépassées, tous ses locataires en place) ; un bouton par locataire.
  */
-export const CADENCE_ALERTE_JOURS = 15;
+export const CADENCE_ALERTE_JOURS = REGLES_ENTRETIENS.cadenceAlerteJours;
 
 /** Le jour du rang 1 : le premier jour ouvré où l'échéance est dépassée. PUR. */
-export const jourDuRang1 = (dateAnniversaire: string): string => jourOuvreAPartirDe(ajouterJours(dateAnniversaire, 1));
+export const jourDuRang1 = jourDuRang1Suivi;
 
 /** Les jours des rangs 1, 2, … arrivés au plus tard le `jour` (vide : pas encore dépassée). PUR. */
-export function joursDesRangs(dateAnniversaire: string, jour: string): string[] {
-  const out: string[] = [];
-  let d = jourDuRang1(dateAnniversaire);
-  for (let i = 0; i < 400 && d <= jour; i += 1) { out.push(d); d = jourOuvreAPartirDe(ajouterJours(d, CADENCE_ALERTE_JOURS)); }
-  return out;
-}
+export const joursDesRangs = (dateAnniversaire: string, jour: string): string[] => joursDesRangsSuivi(dateAnniversaire, jour, CADENCE_ALERTE_JOURS);
 
 /** Le rang courant d'une échéance au `jour` (0 : pas encore d'alerte). PUR. */
 export const rangCourant = (dateAnniversaire: string, jour: string): number => joursDesRangs(dateAnniversaire, jour).length;

@@ -10,6 +10,7 @@ import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIE
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
+import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -22,7 +23,7 @@ import { formulePour } from '../../../../lib/gestion/mailSyndic';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import {
-  categorieLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
+  categorieLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
 } from '../../../../lib/location/suiviEntretien';
 
@@ -38,7 +39,7 @@ import {
 export const API_ENTRETIENS = '/api/admin/location/entretiens';
 /** Les lectures : la route de la tuile (Location, ou Gestion en lecture seule), comme le 20 % — jamais la route de la Location depuis la Gestion. */
 export const API_LECTURE_LOCATION = '/api/admin/location';
-export const TITRE_ENTRETIENS = 'Entretiens';
+export const TITRE_ENTRETIENS = CONFIG_ENTRETIENS.titre;
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 /** L'année en cours (Paris) : celle du dossier Drive d'un entretien. */
 const anneeCourante = (): number => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric' }).format(new Date()));
@@ -68,30 +69,30 @@ export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): numbe
  * « Entretien dépassé » — la trame rouge partagée de « 20 % à restituer » en alerte (`.trame-alerte`). Calculé par le SERVEUR (mêmes compteurs) ; pendant la
  * lecture ou en échec : l'aspect normal, sans pastille.
  */
-export function useBoutonEntretiens(api: string = API_LECTURE_LOCATION): { pastille: number; alerte: boolean } {
+export function useBoutonEntretiens(api: string = API_LECTURE_LOCATION, config: ConfigSuivi = CONFIG_ENTRETIENS): { pastille: number; alerte: boolean } {
   const [n, setN] = useState({ pastille: 0, alerte: false });
   useEffect(() => {
     let vivant = true;
     const nombre = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
     const lire = (): void => {
-      fetch(`${api}?pastilleEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown; depasse?: unknown } }>)
+      fetch(`${api}?${config.parametrePastille}=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown; depasse?: unknown } }>)
         .then((d) => { if (vivant && d.etat === 'ok' && d.data !== undefined) setN({ pastille: nombre(d.data.pastille), alerte: nombre(d.data.depasse) > 0 }); })
         .catch(() => { /* sans pastille */ });
     };
     lire();
     // 🔴 (17h29) une saisie de l'écran (date anniversaire) : la pastille et la coloration se relisent aussitôt
-    window.addEventListener(EVENEMENT_ENTRETIENS_MODIFIES, lire);
-    return () => { vivant = false; window.removeEventListener(EVENEMENT_ENTRETIENS_MODIFIES, lire); };
-  }, [api]);
+    window.addEventListener(config.evenementModifie, lire);
+    return () => { vivant = false; window.removeEventListener(config.evenementModifie, lire); };
+  }, [api, config]);
   return n;
 }
-const EVENEMENT_ENTRETIENS_MODIFIES = 'svav-entretiens-modifies';
+
 /** Prévient les boutons « Entretiens » de la page (pastille, coloration) qu'une donnée vient de changer. */
-export const annoncerEntretiensModifies = (): void => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENEMENT_ENTRETIENS_MODIFIES)); };
+export const annoncerEntretiensModifies = (config: ConfigSuivi = CONFIG_ENTRETIENS): void => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(config.evenementModifie)); };
 export const MESSAGE_DATE_ENREGISTREE = 'Date anniversaire et périodicité enregistrées dans les caractéristiques du bien';
 /** « 3 entretiens en alerte ou dépassés ». PUR. */
-export const detailPastilleEntretiens = (n: number): string => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, entretien dépassé ou en alerte`;
-export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, justificatifs reçus';
+export const detailPastilleEntretiens = CONFIG_ENTRETIENS.detailPastille;
+export const INFOBULLE_ENTRETIENS = CONFIG_ENTRETIENS.infobulle;
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
 export function BoutonEntretiens() {
@@ -143,7 +144,8 @@ const lireMailInitial = (): ReturnType<typeof lienInitial> => {
  * `mail` (lot E2, « Envoyer un mail ») : absent = l'écran de la Location (le bouton mène à la Gestion) ; `null` = la Gestion sans droit d'envoi (bouton
  * inactif, dit pourquoi) ; sinon le contexte du module d'envoi de la Gestion — la règle du 20 %.
  */
-export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: ReactNode; mail?: MailVingt | null }) {
+/** 🔴🔴 (Arno, 01/12/2026, 21h28) `config` : le suivi que l'écran montre (le moteur commun) ; absent : les Entretiens, comme avant. */
+export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS }: { api: string; retour?: ReactNode; mail?: MailVingt | null; config?: ConfigSuivi }) {
   const [lien] = useState(lireMailInitial);
   const mailInitial = lien?.cle ?? null;
   const [appel, setAppel] = useState<LigneEntretien | null>(null);
@@ -239,7 +241,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const [dateEnregistree, setDateEnregistree] = useState<DateEnregistree | null>(null);
   useEffect(() => {
     let vivant = true;
-    fetch(`${api}?suiviEntretiens=1&v=${version}`, { cache: 'no-store' })
+    fetch(`${api}?${config.parametreLecture}=1&v=${version}`, { cache: 'no-store' })
       .then(async (r) => ({ statut: r.status, d: await r.json() as { etat?: string; data?: SuiviEntretiensLu; message?: string } }))
       .then(({ statut, d }) => {
         if (!vivant) return;
@@ -253,7 +255,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
       })
       .catch(() => { if (vivant) setLu({ etat: 'erreur', message: 'Lecture impossible : le serveur n’a pas répondu.' }); });
     return () => { vivant = false; };
-  }, [api, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, version, config]); // eslint-disable-line react-hooks/exhaustive-deps
   // le défilement du départ, rendu quand la liste est là et assez haute (au plus ~6 s), une fois
   useEffect(() => {
     const cible = defilementAuRetour.current;
@@ -276,8 +278,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS}</style>
       {retour}
       <header className="svv-page-head">
-        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{TITRE_ENTRETIENS}</h1></div>
-        <p className="svv-page-sub">Les entretiens à prévoir des biens en gestion (chaudière, ramonage, autres) : une ligne par locataire en place, la date anniversaire avant laquelle l’entretien doit être fait, les justificatifs reçus.</p>
+        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{config.titre}</h1></div>
+        <p className="svv-page-sub">{config.sousTitre}</p>
       </header>
       {message !== null && <p className="gst-info" role="status" data-ent-message>{message}</p>}
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
@@ -289,18 +291,18 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
           return <>
             {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
-              <input type="search" value={recherche} onChange={(e) => changerRecherche(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_ENTRETIENS}
-                aria-label={PLACEHOLDER_RECHERCHE_ENTRETIENS} autoComplete="off" data-ent-recherche />
+              <input type="search" value={recherche} onChange={(e) => changerRecherche(e.target.value)} placeholder={config.placeholderRecherche}
+                aria-label={config.placeholderRecherche} autoComplete="off" data-ent-recherche />
               {recherche !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => changerRecherche('')} aria-label="Effacer la recherche">×</button>}
             </div>
-            {d.lignes.length === 0 && <p className="loc-muet" data-ent-aucun>Aucun locataire en place dans un bien en gestion avec un entretien à prévoir.</p>}
+            {d.lignes.length === 0 && <p className="loc-muet" data-ent-aucun>{config.aucuneLigne}</p>}
             {ORDRE_CATEGORIES_ENTRETIEN.filter((k) => !(recherche.trim() !== '' && cl[k].length === 0)).map((k) => {
               const t = TEINTES_ENTRETIEN[k];
               return (
                 <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${BORDURE_A_FAIRE.has(k) && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
-                  titre={TITRES_CATEGORIES_ENTRETIEN[k]} compteur={cl[k].length} ton={cl[k].length > 0 ? TON_COMPTEUR[k] : null} {...ouvert(k)}
+                  titre={config.titresCategories[k]} compteur={cl[k].length} ton={cl[k].length > 0 ? TON_COMPTEUR[k] : null} {...ouvert(k)}
                   donnees={{ 'data-ent-categorie': k, 'data-ent-nombre': cl[k].length, ...(t === null ? {} : { 'data-vgp-teinte': t }) }}>
-                  {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>
+                  {cl[k].length === 0 ? <p className="loc-muet">{config.aucuneDansCategorie}</p>
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
                       rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} modeleInitial={mailInitial === l.cle ? lien?.modele ?? null : null}
@@ -308,7 +310,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                       demandeMail={demandeMail?.cle === l.cle ? demandeMail : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
                       ouvert={lignesOuvertes.has(l.cle)} onOuvert={(o) => basculerLigne(l.cle, o)} blocsOuverts={blocsOuverts.get(l.cle)}
                       onBlocs={(b) => noterBlocs(l.cle, b)} retourIci={retourIci}
-                      onDateEnregistree={(x) => { setDateEnregistree(x); setVersion((v) => v + 1); annoncerEntretiensModifies(); }}
+                      onDateEnregistree={(x) => { setDateEnregistree(x); setVersion((v) => v + 1); annoncerEntretiensModifies(config); }}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
@@ -319,7 +321,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
         contenu={<dl className="ent-saisie-dl" data-ent-date-enregistree>
           <div><dt>Entretien</dt><dd>{dateEnregistree.entretien}</dd></div>
           <div><dt>Date retenue pour le rappel</dt><dd>{dateFr(dateEnregistree.date)}</dd></div>
-          <div><dt>Catégorie</dt><dd>{TITRES_CATEGORIES_ENTRETIEN[dateEnregistree.categorie]}</dd></div></dl>}
+          <div><dt>Catégorie</dt><dd>{config.titresCategories[dateEnregistree.categorie]}</dd></div></dl>}
         boutons={[{ mot: 'Fermer', principal: true, onClic: () => setDateEnregistree(null) }]} />}
       {choixDrive !== null && <FenetreCarte titre="Drive — quel entretien ?" onFermer={() => setChoixDrive(null)}
         texte="Le dossier de l’entretien dans le Drive du bail, année en cours :"
