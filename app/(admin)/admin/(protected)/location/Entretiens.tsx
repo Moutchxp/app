@@ -6,7 +6,7 @@ import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
 import { lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
-import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
+import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, MODELES_VERS_PROPRIETAIRES, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
@@ -113,7 +113,7 @@ export function BoutonEntretiens() {
  * 🔴 (lot E2) arrivé de la Location par « Envoyer un mail » : la ligne (`entretienMail`) ; 🔴 (lot F2) arrivé par le bouton de l'alerte au service gestion :
  * la ligne ET le rang (`entretienRang`, la fenêtre s'ouvre sur le modèle de ce rang). Lus une fois, puis retirés de l'adresse. PUR (hors l'adresse).
  */
-export function lienInitial(recherche: string): { cle: string; rang: number | null; modele?: CleModeleEntretien | null } | null {
+export function lienInitial(recherche: string): { cle: string; rang: number | null; modele?: CleModeleEntretien | null; proprietaireId?: number } | null {
   const p = new URLSearchParams(recherche);
   const v = p.get('entretienMail');
   // 🔴 (16h20) « 7-12 » : un locataire ; « 7-p12 » : le propriétaire d'un bien vacant
@@ -122,15 +122,19 @@ export function lienInitial(recherche: string): { cle: string; rang: number | nu
   // 🔴 (01/12/2026, 15h54) un modèle désigné (« Suite à un appel », depuis la Location) : lu strictement dans la liste des modèles
   const m = p.get('entretienModele');
   // 🔴 (18h04) + « Demande au propriétaire » (le bouton du mail « Date d'entretien à renseigner »)
-  const modele = m !== null && [...MODELES_ENTRETIEN, MODELE_DEMANDE_PROPRIETAIRE].some((x) => x.cle === m) ? m as CleModeleEntretien : null;
-  return { cle: v, rang: Number.isInteger(r) && r >= 1 && r <= 999 ? r : null, ...(modele !== null ? { modele } : {}) };
+  // 🔴 (Arno, 01/12/2026, 21h04) + les deux « Suite à appel » au propriétaire (la proposition après « Noter un appel », interlocuteur Propriétaire)
+  const modele = m !== null && ([...MODELES_ENTRETIEN, MODELE_DEMANDE_PROPRIETAIRE].some((x) => x.cle === m) || MODELES_VERS_PROPRIETAIRES.includes(m as CleModeleEntretien)) ? m as CleModeleEntretien : null;
+  // … et le propriétaire de l'appel (la proposition ne s'adresse qu'à lui) : un entier, seulement avec un modèle au propriétaire
+  const pr = p.get('entretienProprietaire');
+  const proprietaireId = modele !== null && MODELES_VERS_PROPRIETAIRES.includes(modele) && pr !== null && /^[1-9]\d{0,15}$/.test(pr) && Number.isSafeInteger(Number(pr)) ? Number(pr) : null;
+  return { cle: v, rang: Number.isInteger(r) && r >= 1 && r <= 999 ? r : null, ...(modele !== null ? { modele } : {}), ...(proprietaireId !== null ? { proprietaireId } : {}) };
 }
 const lireMailInitial = (): ReturnType<typeof lienInitial> => {
   if (typeof window === 'undefined') return null;
   const u = new URL(window.location.href);
   const l = lienInitial(u.search);
   if (!u.searchParams.has('entretienMail') && !u.searchParams.has('entretienRang')) return null;
-  u.searchParams.delete('entretienMail'); u.searchParams.delete('entretienRang'); u.searchParams.delete('entretienModele');
+  u.searchParams.delete('entretienMail'); u.searchParams.delete('entretienRang'); u.searchParams.delete('entretienModele'); u.searchParams.delete('entretienProprietaire');
   window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
   return l;
 };
@@ -300,6 +304,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
                       rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} modeleInitial={mailInitial === l.cle ? lien?.modele ?? null : null}
+                      proprietaireInitial={mailInitial === l.cle ? lien?.proprietaireId ?? null : null}
                       demandeMail={demandeMail?.cle === l.cle ? demandeMail : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
                       ouvert={lignesOuvertes.has(l.cle)} onOuvert={(o) => basculerLigne(l.cle, o)} blocsOuverts={blocsOuverts.get(l.cle)}
                       onBlocs={(b) => noterBlocs(l.cle, b)} retourIci={retourIci}
@@ -334,7 +339,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
         texte={`L’appel est enregistré. Ouvrir le mail « ${libelleModeleEntretien(proposition.modele)} », prérempli pour ${proposition.proprietaire?.nom ?? proposition.l.locataire.nom} ? Rien ne part sans « Envoyer ».`}
         boutons={[{ mot: 'Plus tard', onClic: () => setProposition(null) }, { mot: 'Ouvrir le mail', principal: true, onClic: () => {
           const { l, modele, proprietaire } = proposition; setProposition(null);
-          if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele)); return; } // la Location n'écrit pas : la Gestion, module ouvert
+          if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null)); return; } // la Location n'écrit pas : la Gestion, module ouvert
           if (lu.etat === 'ok') { const k = categorieLigne(l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
           setDemandeMail((d) => ({ cle: l.cle, modele, n: (d?.n ?? 0) + 1, ...(proprietaire !== undefined ? { proprietaireId: proprietaire.id } : {}) }));
         } }]} />}
@@ -345,17 +350,17 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
 }
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
-function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive, modeleInitial = null, demandeMail = null,
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive, modeleInitial = null, proprietaireInitial = null, demandeMail = null,
   ouvert, onOuvert, blocsOuverts, onBlocs, retourIci, onDateEnregistree }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
   /** 🔴 (16h59) dépliée ou non : l'état est celui de l'écran (il s'écrit dans l'adresse) */ ouvert: boolean; onOuvert: (o: boolean) => void;
   blocsOuverts?: ReadonlySet<string>; onBlocs: (b: ReadonlySet<string>) => void; retourIci: () => string;
   /** 🔴 (17h29) une date anniversaire manquante vient d'être enregistrée */ onDateEnregistree: (d: DateEnregistree) => void;
-  modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number; proprietaireId?: number } | null;
+  modeleInitial?: CleModeleEntretien | null; /** 🔴 (21h04) le propriétaire de l'appel, venu par le lien */ proprietaireInitial?: number | null; demandeMail?: { modele: CleModeleEntretien; n: number; proprietaireId?: number } | null;
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
   const setOuvert = (o: boolean | ((x: boolean) => boolean)): void => onOuvert(typeof o === 'function' ? o(ouvert) : o);
-  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial);
+  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial, proprietaireInitial);
   // 🔴 (Arno, 01/12/2026, 15h54) « Ouvrir le mail » après « Noter un appel » : la ligne se déplie, la fenêtre s'ouvre sur le modèle (rien ne part sans « Envoyer »)
   useEffect(() => {
     if (demandeMail === null) return;

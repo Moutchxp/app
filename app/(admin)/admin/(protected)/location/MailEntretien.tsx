@@ -22,8 +22,10 @@ import { ModuleMailSuivi, TITRE_BIBLIOTHEQUE } from './SuiviMail';
  */
 
 /** 🔴 la Location n'écrit pas : « Envoyer un mail » mène à la ligne sur l'écran Gestion › Entretiens, module déplié. */
-export const lienMailEntretienGestion = (cle: string, modele: CleModeleEntretien | null = null): string =>
-  `/admin/gestion?ecran=entretiens&entretienMail=${encodeURIComponent(cle)}${modele !== null ? `&entretienModele=${modele}` : ''}`;
+/** 🔴 (Arno, 01/12/2026, 21h04) `proprietaireId` : le propriétaire de l'appel noté, pour un modèle qui lui est adressé (« Suite à appel — … (propriétaire) »). */
+export const lienMailEntretienGestion = (cle: string, modele: CleModeleEntretien | null = null, proprietaireId: number | null = null): string =>
+  `/admin/gestion?ecran=entretiens&entretienMail=${encodeURIComponent(cle)}${modele !== null ? `&entretienModele=${modele}` : ''}${
+    modele !== null && proprietaireId !== null && MODELES_VERS_PROPRIETAIRES.includes(modele) ? `&entretienProprietaire=${proprietaireId}` : ''}`;
 
 /** Le brouillon d'un modèle : au seul locataire de la ligne, formule d'appel et signature de nos autres mails, texte du modèle (dates et entretiens). PUR. */
 /** 🔴 (lot F2) le rang d'alerte d'une ligne : le plus haut de ses échéances dépassées (0 : rien de dépassé). PUR. */
@@ -71,13 +73,14 @@ const marqueDe = (l: LigneEntretien, modele: string | null = null): Pick<Brouill
 /** Le bouton « Envoyer un mail » de la ligne et, sous le bloc gris, la conversation puis le module quand il est ouvert. */
 export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: MailVingt | null | undefined, ouvertInitial: boolean, onRelire?: () => void,
   /** 🔴 (lot F2) le rang du lien de l'alerte : la fenêtre s'ouvre sur le modèle de ce rang */ rangInitial: number | null = null,
-  /** 🔴 (01/12/2026, 15h54) un modèle désigné par le lien (venu de la Location, après « Noter un appel ») */ modeleInitialLien: CleModeleEntretien | null = null) {
+  /** 🔴 (01/12/2026, 15h54) un modèle désigné par le lien (venu de la Location, après « Noter un appel ») */ modeleInitialLien: CleModeleEntretien | null = null,
+  /** 🔴 (21h04) le propriétaire de l'appel, venu par le lien avec un modèle au propriétaire */ proprietaireInitialLien: number | null = null) {
   const [modeleDuLien, setModeleDuLien] = useState<{ cle: CleModeleEntretien; rang: number } | null>(modeleInitialLien !== null ? { cle: modeleInitialLien, rang: Math.max(1, rangDeLaLigne(l, aujourdhui)) }
     : rangInitial !== null && rangInitial >= 1 ? { cle: modeleDuRang(rangInitial, l.pour ?? 'locataire'), rang: rangInitial } : null);
   // 🔴 (Arno, 01/12/2026, 15h54) ouvrir la fenêtre sur un modèle, à la demande (après « Noter un appel ») : une fenêtre neuve
   const [generation, setGeneration] = useState(0);
   // 🔴 (19h48) le propriétaire désigné par « Noter un appel » (la proposition ne s'adresse qu'à lui) ; `null` : tous les propriétaires
-  const [proprietaireCible, setProprietaireCible] = useState<number | null>(null);
+  const [proprietaireCible, setProprietaireCible] = useState<number | null>(proprietaireInitialLien);
   const ouvrirAvecModele = (cle: CleModeleEntretien, proprietaireId: number | null = null): void => {
     if (mail == null) return;
     setProprietaireCible(proprietaireId);

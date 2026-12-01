@@ -360,3 +360,32 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 3) la bibliothèque : ROUGE p
     expect(g).toContain('.lch-champ.destinataire-locataire{background:var(--color-svv-green-soft)');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 21h04, point 2) le lien direct ouvre aussi les deux « Suite à appel » au propriétaire, au propriétaire de l’appel', () => {
+  const proprios = [{ id: 40, nom: '_TEST Propriétaire A', emails: ['a.jorel+proprio-a@sansvisavis.com'] }, { id: 41, nom: '_TEST Propriétaire B', emails: ['a.jorel+proprio-b@sansvisavis.com'] }];
+  it('lienInitial lit p_info_echange / p_info_message et le propriétaire ; un identifiant invalide, ou un modèle locataire, ignore le propriétaire', async () => {
+    const { lienInitial } = await import('./Entretiens');
+    expect(lienInitial('?entretienMail=8-8&entretienModele=p_info_echange&entretienProprietaire=41')).toEqual({ cle: '8-8', rang: null, modele: 'p_info_echange', proprietaireId: 41 });
+    expect(lienInitial('?entretienMail=8-8&entretienModele=p_info_message')).toEqual({ cle: '8-8', rang: null, modele: 'p_info_message' });
+    expect(lienInitial('?entretienMail=8-8&entretienModele=p_info_echange&entretienProprietaire=x1')).toEqual({ cle: '8-8', rang: null, modele: 'p_info_echange' });
+    expect(lienInitial('?entretienMail=8-8&entretienModele=appel_echange&entretienProprietaire=41')).toEqual({ cle: '8-8', rang: null, modele: 'appel_echange' });
+    expect(lienInitial('?entretienMail=8-8&entretienModele=p_inconnu')).toEqual({ cle: '8-8', rang: null });
+    const { lienMailEntretienGestion } = await import('./MailEntretien');
+    expect(lienMailEntretienGestion('8-8', 'p_info_message', 41)).toBe('/admin/gestion?ecran=entretiens&entretienMail=8-8&entretienModele=p_info_message&entretienProprietaire=41');
+    expect(lienMailEntretienGestion('6-6', 'appel_echange', 41)).toBe('/admin/gestion?ecran=entretiens&entretienMail=6-6&entretienModele=appel_echange');
+  });
+  it('arrivé par le lien (proposition après « Noter un appel » depuis la Location) : la fenêtre s’ouvre sur le modèle, préremplie pour le SEUL propriétaire appelé ; le lien est retiré ; rien ne part', async () => {
+    donnees.lignes = [{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires: proprios, reserve: null } as never];
+    for (const [modele, objet] of [['p_info_echange', 'Suite à notre échange téléphonique — entretien de votre bien — Chaudière — 8 rue _TEST'], ['p_info_message', 'Entretien de votre bien — Chaudière — suite à notre appel, 8 rue _TEST']] as const) {
+      window.history.replaceState(null, '', `/admin/gestion?ecran=entretiens&entretienMail=8-8&entretienModele=${modele}&entretienProprietaire=41`);
+      await act(async () => { root.render(createElement(EcranEntretiens, { key: modele, api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+      expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([['a.jorel+proprio-b@sansvisavis.com', objet]]);
+      expect(window.location.search).not.toContain('entretienProprietaire');
+      expect(window.location.search).not.toContain('entretienModele');
+    }
+    expect(posts).toEqual([]);
+  });
+  it('la Location (sans module d’envoi) : « Ouvrir le mail » mène à la Gestion avec le modèle ET le propriétaire de l’appel', () => {
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain('window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null));');
+  });
+});
