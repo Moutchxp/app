@@ -210,8 +210,10 @@ async function relancesDesLignes(lignes: LigneEntretien[]): Promise<void> {
          FROM gestion_location_appel_entretien WHERE lot_id = ANY($1::bigint[]) ORDER BY appele_le DESC, id DESC`, [lots]);
     for (const l of lignes) {
       // 🔴 (16h20) la clé de la personne : « 12 » (locataire) ou « p12 » (propriétaire d'un bien vacant)
-      const a = rows.filter((r) => Number(r.lot) === l.lotId && r.loc === (l.pour === 'proprietaire' ? `p${l.locataire.locataireId}` : String(l.locataire.locataireId)))
-        .map((r) => ({ id: Number(r.id), le: r.le, resultat: r.resultat, commentaire: r.commentaire, par: r.par }));
+      // 🔴 (19h48) + sur la ligne d'un locataire : les appels passés à un PROPRIÉTAIRE du bien (« Noter un appel » en « Date à renseigner »)
+      const proprios = new Map((l.pour === 'proprietaire' ? [] : l.proprietaires ?? []).map((p) => [`p${p.id}`, p.nom]));
+      const a = rows.filter((r) => Number(r.lot) === l.lotId && (r.loc === (l.pour === 'proprietaire' ? `p${l.locataire.locataireId}` : String(l.locataire.locataireId)) || proprios.has(r.loc)))
+        .map((r) => ({ id: Number(r.id), le: r.le, resultat: r.resultat, commentaire: r.commentaire, par: r.par, ...(proprios.has(r.loc) ? { proprietaire: proprios.get(r.loc)! } : {}) }));
       if (a.length > 0) l.appels = a;
     }
   }

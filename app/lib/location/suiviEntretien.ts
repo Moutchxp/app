@@ -77,7 +77,8 @@ export interface LigneEntretien {
   reserve?: 'rappel' | 'urgence' | null;
 }
 /** 🔴 (lot F2) un appel noté sur une ligne : quand (JJ/MM/AAAA HH:MM, Paris), le résultat, le commentaire, qui l'a noté. */
-export interface AppelEntretien { id: number; le: string; resultat: string; commentaire: string | null; par: string }
+export interface AppelEntretien { id: number; le: string; resultat: string; commentaire: string | null; par: string;
+  /** 🔴 (Arno, 01/12/2026, 19h48) l'appel a été passé au PROPRIÉTAIRE (« Noter un appel » en « Date à renseigner ») : son nom */ proprietaire?: string }
 export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[]; disponible: boolean; realisationDisponible: boolean;
   /** 🔴 (01/12/2026, 13h00) la pastille du bouton, calculée par le SERVEUR sur les mêmes lignes que les compteurs de l'écran */
   pastille?: number;

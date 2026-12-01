@@ -142,8 +142,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const [appel, setAppel] = useState<LigneEntretien | null>(null);
   const [choixDrive, setChoixDrive] = useState<LigneEntretien | null>(null);
   // 🔴🔴 (Arno, 01/12/2026, 15h54) après « Noter un appel » : proposer le mail « Suite à un appel » prérempli ; la demande d'ouverture passée à la ligne
-  const [proposition, setProposition] = useState<{ l: LigneEntretien; modele: CleModeleEntretien } | null>(null);
-  const [demandeMail, setDemandeMail] = useState<{ cle: string; modele: CleModeleEntretien; n: number } | null>(null);
+  const [proposition, setProposition] = useState<{ l: LigneEntretien; modele: CleModeleEntretien; proprietaire?: { id: number; nom: string } } | null>(null);
+  const [demandeMail, setDemandeMail] = useState<{ cle: string; modele: CleModeleEntretien; n: number; proprietaireId?: number } | null>(null);
   /**
    * 🔴🔴 (Arno, 01/12/2026, option 1) LE BOUTON « DRIVE » : le serveur trouve (ou crée une fois) « 6 Entretien › {entretien} › {année en cours} » dans le bail
    * du locataire, puis le dossier s'ouvre dans un nouvel onglet (ouvert AVANT la réponse : jamais bloqué par le navigateur). Plusieurs entretiens : on choisit.
@@ -309,21 +309,23 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
         texte="Le dossier de l’entretien dans le Drive du bail, année en cours :"
         boutons={[...choixDrive.echeances.map((e) => ({ mot: libelleEntretien(e), onClic: () => { const l = choixDrive; setChoixDrive(null); void ouvrirDrive(l, e.entretienId); } })),
           { mot: 'Annuler', onClic: () => setChoixDrive(null) }]} />}
-      {appel !== null && <FenetreNoterAppel l={appel} onFermer={(fait, resultat) => {
+      {appel !== null && lu.etat === 'ok' && <FenetreNoterAppel l={appel} aujourdhui={lu.data.aujourdhui} onFermer={(fait, resultat, interlocuteur) => {
         const l = appel; setAppel(null);
         if (fait === null) return;
         setMessage(fait); setVersion((v) => v + 1);
         // « Injoignable » : rien n'est proposé ; sans droit d'écrire (Gestion sans envoi) : rien non plus
-        const modele = resultat === undefined ? null : modeleSuiteAppel(resultat, l.pour ?? 'locataire');
-        if (modele !== null && mail !== null) setProposition({ l, modele });
+        // 🔴 (19h48) la proposition SUIT l'interlocuteur : au propriétaire d'un bien loué, la version « recherche d'information »
+        const auProprio = interlocuteur?.sorte === 'proprietaire' ? interlocuteur : null;
+        const modele = resultat === undefined ? null : modeleSuiteAppel(resultat, auProprio !== null ? 'proprietaire' : (l.pour ?? 'locataire'), auProprio !== null);
+        if (modele !== null && mail !== null) setProposition({ l, modele, ...(auProprio !== null ? { proprietaire: { id: auProprio.id, nom: auProprio.nom } } : {}) });
       }} />}
-      {proposition !== null && <FenetreCarte titre="Écrire au locataire ?" onFermer={() => setProposition(null)}
-        texte={`L’appel est enregistré. Ouvrir le mail « ${libelleModeleEntretien(proposition.modele)} », prérempli pour ${proposition.l.locataire.nom} ? Rien ne part sans « Envoyer ».`}
+      {proposition !== null && <FenetreCarte titre={proposition.proprietaire !== undefined || proposition.l.pour === 'proprietaire' ? 'Écrire au propriétaire ?' : 'Écrire au locataire ?'} onFermer={() => setProposition(null)}
+        texte={`L’appel est enregistré. Ouvrir le mail « ${libelleModeleEntretien(proposition.modele)} », prérempli pour ${proposition.proprietaire?.nom ?? proposition.l.locataire.nom} ? Rien ne part sans « Envoyer ».`}
         boutons={[{ mot: 'Plus tard', onClic: () => setProposition(null) }, { mot: 'Ouvrir le mail', principal: true, onClic: () => {
-          const { l, modele } = proposition; setProposition(null);
+          const { l, modele, proprietaire } = proposition; setProposition(null);
           if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele)); return; } // la Location n'écrit pas : la Gestion, module ouvert
           if (lu.etat === 'ok') { const k = categorieLigne(l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
-          setDemandeMail((d) => ({ cle: l.cle, modele, n: (d?.n ?? 0) + 1 }));
+          setDemandeMail((d) => ({ cle: l.cle, modele, n: (d?.n ?? 0) + 1, ...(proprietaire !== undefined ? { proprietaireId: proprietaire.id } : {}) }));
         } }]} />}
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
@@ -337,7 +339,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
   /** 🔴 (16h59) dépliée ou non : l'état est celui de l'écran (il s'écrit dans l'adresse) */ ouvert: boolean; onOuvert: (o: boolean) => void;
   blocsOuverts?: ReadonlySet<string>; onBlocs: (b: ReadonlySet<string>) => void; retourIci: () => string;
   /** 🔴 (17h29) une date anniversaire manquante vient d'être enregistrée */ onDateEnregistree: () => void;
-  modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number } | null;
+  modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number; proprietaireId?: number } | null;
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
@@ -346,7 +348,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
   // 🔴 (Arno, 01/12/2026, 15h54) « Ouvrir le mail » après « Noter un appel » : la ligne se déplie, la fenêtre s'ouvre sur le modèle (rien ne part sans « Envoyer »)
   useEffect(() => {
     if (demandeMail === null) return;
-    setOuvert(true); ouvrirAvecModele(demandeMail.modele);
+    setOuvert(true); ouvrirAvecModele(demandeMail.modele, demandeMail.proprietaireId ?? null);
     const t = setTimeout(() => document.querySelector(`[data-ent-ligne="${l.cle}"]`)?.scrollIntoView?.({ block: 'start' }), 80);
     return () => clearTimeout(t);
   }, [demandeMail?.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -431,7 +433,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {(l.alertes ?? []).length === 0 && (l.appels ?? []).length === 0 ? <p className="loc-muet" data-ent-relances-vide>Aucune alerte ni aucun appel pour l’instant.</p> : (
           <ul className="ent-historique" data-ent-relances>
             {(l.alertes ?? []).map((a) => <li key={`a${a.jour}`} data-ent-relance-alerte={a.rang}><strong>Alerte au service gestion n°{a.rang}</strong> le {dateFr(a.jour)}</li>)}
-            {(l.appels ?? []).map((a) => <li key={`p${a.id}`} data-ent-relance-appel={a.id}><strong>Appel le {a.le}</strong> — {LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}
+            {(l.appels ?? []).map((a) => <li key={`p${a.id}`} data-ent-relance-appel={a.id}><strong>Appel le {a.le}</strong>{a.proprietaire !== undefined && <> au propriétaire {a.proprietaire}</>} — {LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}
               {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
           </ul>)}
             </> },
@@ -717,7 +719,17 @@ const maintenantParis = (): string => {
  * (Joint / Messagerie / Injoignable / Promet d'envoyer la facture), un commentaire. Journalisé avec l'auteur de la session, dans l'historique du bien et
  * dans l'historique des relances de la ligne ; rien ne s'efface.
  */
-function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait: string | null, resultat?: string) => void }) {
+/** L'interlocuteur d'un appel noté : la personne de la ligne, ou un PROPRIÉTAIRE du bien (en « Date à renseigner »). */
+export type InterlocuteurAppel = { sorte: 'ligne' } | { sorte: 'proprietaire'; id: number; nom: string };
+function FenetreNoterAppel({ l, aujourdhui, onFermer }: { l: LigneEntretien; aujourdhui: string;
+  onFermer: (fait: string | null, resultat?: string, interlocuteur?: InterlocuteurAppel) => void }) {
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 19h48) « Noter un appel » en « Date à renseigner », sur la ligne d'un locataire : le choix de l'interlocuteur, « Locataire » ou
+   * « Propriétaire » ; par défaut le propriétaire s'il y en a un en fiche. Ailleurs, l'interlocuteur reste celui de la ligne.
+   */
+  const proprios = l.pour !== 'proprietaire' && categorieLigne(l, aujourdhui) === 'date_a_renseigner' ? (l.proprietaires ?? []) : [];
+  const [qui, setQui] = useState<string>(proprios.length > 0 ? `p${proprios[0].id}` : 'ligne');
+  const choisi = qui === 'ligne' ? null : proprios.find((p) => `p${p.id}` === qui) ?? null;
   const [quand, setQuand] = useState(maintenantParis);
   const [resultat, setResultat] = useState('');
   const [commentaire, setCommentaire] = useState('');
@@ -730,9 +742,14 @@ function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait
     setEnvoi(true); setMotif(null);
     try {
       const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-        body: JSON.stringify({ action: 'appel', lotId: l.lotId, ...(l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId }), appeleLe: quand, resultat, commentaire }) });
+        body: JSON.stringify({ action: 'appel', lotId: l.lotId,
+          ...(choisi !== null ? { proprietaireId: choisi.id } : l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId }), appeleLe: quand, resultat, commentaire }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
-      if (d.etat === 'ok') { onFermer(`✓ Appel noté — ${l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`, resultat); return; }
+      if (d.etat === 'ok') {
+        onFermer(`✓ Appel noté — ${choisi !== null ? `${choisi.nom} (propriétaire)` : l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`, resultat,
+          choisi !== null ? { sorte: 'proprietaire', id: choisi.id, nom: choisi.nom } : { sorte: 'ligne' });
+        return;
+      }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
   };
@@ -741,7 +758,11 @@ function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait
       boutons={[{ mot: 'Annuler', onClic: () => onFermer(null) }, { mot: envoi ? 'Enregistrement…' : 'Enregistrer', principal: true, onClic: () => { void enregistrer(); } }]}
       contenu={<div className="ent-facture" data-ent-fenetre-appel>
         <p className="loc-muet">{l.logement ?? `Bien ${l.lotId}`}</p>
-        <p data-ent-appel-interlocuteur><strong>Interlocuteur :</strong> {l.locataire.nom}{(l.locataire.telephones ?? []).length > 0 ? ` · ${(l.locataire.telephones ?? []).join(', ')}` : ' · aucun téléphone renseigné'}</p>
+        {proprios.length > 0
+          ? <div className="loc-champ"><span>Interlocuteur *</span>
+            <ListeChoix options={[{ id: 'ligne', libelle: `Locataire — ${l.locataire.nom}` }, ...proprios.map((p) => ({ id: `p${p.id}`, libelle: `Propriétaire — ${p.nom}` }))]} valeur={qui} vide={null}
+              libelle="Interlocuteur" onChange={(id) => setQui(id)} donnees={{ 'data-ent-appel-qui': '' }} /></div>
+          : <p data-ent-appel-interlocuteur><strong>Interlocuteur :</strong> {l.locataire.nom}{(l.locataire.telephones ?? []).length > 0 ? ` · ${(l.locataire.telephones ?? []).join(', ')}` : ' · aucun téléphone renseigné'}</p>}
         <label className="loc-champ">Date et heure de l’appel *
           <input type="datetime-local" value={quand} onChange={(e) => setQuand(e.target.value)} data-ent-appel-quand /></label>
         <div className="loc-champ"><span>Résultat *</span>

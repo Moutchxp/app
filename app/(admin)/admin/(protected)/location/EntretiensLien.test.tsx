@@ -274,3 +274,52 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à un appel » en
     expect(libelles().filter((x) => x.startsWith('Suite à appel'))).toEqual(['Suite à appel — échange', 'Suite à appel — message laissé']);
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 2) « Noter un appel » en « Date à renseigner » : l’interlocuteur', () => {
+  const proprios = [{ id: 40, nom: '_TEST Propriétaire A', emails: ['a.jorel+proprio-a@sansvisavis.com'] }, { id: 41, nom: '_TEST Propriétaire B', emails: ['a.jorel+proprio-b@sansvisavis.com'] }];
+  const monterLigne = async (lignes: unknown[], cle: string) => {
+    donnees.lignes = lignes as never;
+    window.history.replaceState(null, '', `/admin/gestion?ecran=entretiens&entretienMail=${cle}`);
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector(`[data-ent-noter-appel="${cle}"]`) as HTMLButtonElement).click(); }); await calmer();
+  };
+  const choisir = async (sel: string, id: string) => {
+    await act(async () => { (document.querySelector(`${sel}`) as HTMLElement).click(); });
+    await act(async () => { (document.querySelector(`[role="option"][data-option="${id}"]`) as HTMLElement).click(); }); await calmer();
+  };
+  const enregistrer = async () => { await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Enregistrer') as HTMLButtonElement).click(); }); await calmer(); };
+  it('par défaut le propriétaire en fiche ; « Joint » → la version propriétaire « recherche d’information », au SEUL propriétaire appelé ; rien ne part', async () => {
+    await monterLigne([{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires: proprios, reserve: null }], '8-8');
+    expect([...document.querySelectorAll('[data-ent-appel-qui]')].length).toBe(1);
+    expect(document.querySelector('[data-ent-appel-qui]')?.getAttribute('data-valeur')).toBe('p40');
+    await choisir('[data-ent-appel-qui]', 'p41');
+    await choisir('[data-ent-appel-resultat]', 'joint');
+    await enregistrer();
+    expect(posts.at(-1)).toMatchObject({ action: 'appel', lotId: 8, proprietaireId: 41, resultat: 'joint' });
+    expect(document.querySelector('[data-fenetre-carte] h2')?.textContent).toBe('Écrire au propriétaire ?');
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('« Suite à appel — échange (propriétaire) », prérempli pour _TEST Propriétaire B');
+    const avant = posts.length;
+    await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Ouvrir le mail') as HTMLButtonElement).click(); }); await calmer();
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); }); await calmer();
+    expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => r.getAttribute('data-a'))).toEqual(['a.jorel+proprio-b@sansvisavis.com']);
+    expect(posts.length).toBe(avant);
+  });
+  it('l’interlocuteur « Locataire » : la version locataire ; « Injoignable » : rien n’est proposé', async () => {
+    await monterLigne([{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires: proprios, reserve: null }], '8-8');
+    await choisir('[data-ent-appel-qui]', 'ligne');
+    await choisir('[data-ent-appel-resultat]', 'messagerie');
+    await enregistrer();
+    expect(posts.at(-1)).toMatchObject({ action: 'appel', locataireId: 8, resultat: 'messagerie' });
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('« Suite à appel — message laissé », prérempli pour _TEST CAS 01');
+    await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Plus tard') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-ent-noter-appel="8-8"]') as HTMLButtonElement).click(); }); await calmer();
+    await choisir('[data-ent-appel-resultat]', 'injoignable');
+    await enregistrer();
+    expect(document.querySelector('[data-fenetre-carte]')).toBeNull();
+  });
+  it('les autres catégories : pas de choix, l’interlocuteur reste celui de la ligne', async () => {
+    await monterLigne([{ ...donnees.lignes[0], proprietaires: proprios }], '6-6');
+    expect(document.querySelector('[data-ent-appel-qui]')).toBeNull();
+    expect(document.querySelector('[data-ent-appel-interlocuteur]')?.textContent).toContain('_TEST CAS 06');
+  });
+});

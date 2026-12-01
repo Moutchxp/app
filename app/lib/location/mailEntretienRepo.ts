@@ -157,7 +157,11 @@ export async function noterAppelEntretien(brut: { lotId?: unknown; locataireId?:
   // 🔴 (16h20) un PROPRIÉTAIRE (bien vacant) : seulement avec la 533, et s'il est bien celui de ce bien vacant
   if (proprietaireId !== null) {
     if (!(await migration533())) return { etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 533) : l’appel au propriétaire n’est pas enregistré.' };
-    if (!(await bienVacant(lotId)) || !(await adressesDesProprietairesDuBien(lotId)).has(proprietaireId)) return { etat: 'refus', motif: 'Ce propriétaire n’est pas celui d’un bien vacant : rien n’est enregistré.' };
+    if (!(await adressesDesProprietairesDuBien(lotId)).has(proprietaireId)) return { etat: 'refus', motif: 'Ce propriétaire n’est pas celui de ce bien : rien n’est enregistré.' };
+    // 🔴 (Arno, 01/12/2026, 19h48) le propriétaire d'un bien LOUÉ : seulement en « Date à renseigner » (la recherche d'information)
+    if (!(await bienVacant(lotId)) && (await (await import('./suiviEntretienRepo')).categorieDuBien(lotId)) !== 'date_a_renseigner') {
+      return { etat: 'refus', motif: 'Ce bien est loué et n’est pas en « Date à renseigner » : l’appel se note auprès de son locataire. Rien n’est enregistré.' };
+    }
   } else if (!(await adressesDesLocatairesDuBien(lotId)).has(locataireId!)) return { etat: 'refus', motif: 'Ce locataire n’est plus en place dans ce bien : rien n’est enregistré.' };
   const { rows: nom } = await query<{ nom: string }>(proprietaireId !== null
     ? `SELECT coalesce(nullif(btrim(nom_complet), ''), nullif(btrim(concat_ws(' ', nullif(btrim(prenom), ''), nom)), ''), '—') AS nom FROM gestion_annuaire_proprietaire WHERE id = $1`
