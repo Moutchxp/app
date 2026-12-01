@@ -7,6 +7,7 @@ import { poserInterrupteurAlertes } from '../../../../../lib/location/alerteEntr
 import { noterAppelEntretien } from '../../../../../lib/location/mailEntretienRepo';
 import { deposerJustificatifDrive, dossierEntretien } from '../../../../../lib/location/driveEntretienRepo';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
+import { poserDateAnniversaireManquante } from '../../../../../lib/location/entretienAnnexeRepo';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -73,6 +74,13 @@ export async function POST(request: Request): Promise<Response> {
       if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
       const r = await poserInterrupteur(corps.actif, auteur);
       return r.etat === 'ok' ? json({ etat: 'ok' }) : json({ etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 529) : rien n’est enregistré.' }, 409);
+    }
+    // 🔴🔴 (Arno, 01/12/2026, 17h29) la date anniversaire manquante, saisie depuis l'écran : la donnée du formulaire du bien (source unique)
+    if (corps?.action === 'date-anniversaire') {
+      const lot = id(corps.lotId); const ent = id(corps.entretienId);
+      if (lot === null || ent === null) return json({ etat: 'refus', motif: 'Entretien non désigné.' }, 400);
+      const r = await poserDateAnniversaireManquante(lot, ent, { dateAnniversaire: corps.dateAnniversaire, periodicite: corps.periodicite }, auteur);
+      return r.ok ? json({ etat: 'ok', data: r }) : json({ etat: 'refus', motif: r.motif }, 409);
     }
     if (corps?.action !== 'facture-recue') return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);
     const lot = id(corps.lotId);

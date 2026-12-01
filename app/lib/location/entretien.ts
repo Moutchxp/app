@@ -35,7 +35,8 @@ export function lirePeriodicite(v: unknown): number | null {
 
 export const LIBELLE_ENTRETIEN: Record<Exclude<SorteEntretien, 'autre'>, string> = { chaudiere: 'Chaudière', ramonage: 'Ramonage' };
 
-function dateValide(t: string): boolean {
+/** Une date AAAA-MM-JJ réelle, année ≥ 1900 (la règle du formulaire du bien). PUR. */
+export function dateValide(t: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
   if (m === null) return false;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));

@@ -1,7 +1,8 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from './sondeLocation';
-import { cleEntretien, libelleEntretien, libellePeriodicite, periodiciteDe, periodicitesNonConfirmees, PERIODICITE_DEFAUT, verifierEntretiens, type Entretien } from './entretien';
+import { cleEntretien, dateValide, libelleEntretien, libellePeriodicite, periodiciteDe, periodicitesNonConfirmees, PERIODICITE_DEFAUT, PERIODICITE_MAX, PERIODICITE_MIN, verifierEntretiens, type Entretien } from './entretien';
+import { phraseChangement } from './encartBien';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — ENTRETIENS D'UN BIEN, DÉTACHEMENT D'UNE ANNEXE (migration 379). IMPUR (base). ═════════════════
@@ -183,3 +184,41 @@ export async function detacherAnnexeDans(q: RequeteTx, annexeId: number, detache
 
 /** Les fiches autonomes (migration 386) sont-elles installées ? */
 export const regroupementDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_bien_regroupement', 'lot_ids');
+
+/**
+ * ══ 🔴🔴 LA DATE ANNIVERSAIRE MANQUANTE, SAISIE DEPUIS L'ÉCRAN « ENTRETIENS » (Arno, 01/12/2026, 17h29) ═════════════════════════════════════════════
+ * « lorsqu'une date anniversaire est manquante, il faut pouvoir l'ajouter directement […] qui viendra nourrir la base de données unique qui concerne le
+ * formulaire des biens ». LA MÊME DONNÉE que le formulaire du bien (`gestion_lot_entretien`, ajout seul : l'entretien sans date est retiré, le même entretien
+ * daté est ajouté), les mêmes contrôles (date réelle AAAA-MM-JJ, année ≥ 1900 ; périodicité entière de 1 à 120), une ligne dans l'« Historique des
+ * modifications » du bien (« ancienne → nouvelle », l'auteur de la session). REFUS si l'entretien a déjà une date : la modifier passe par la fiche du bien
+ * et sa fenêtre « ancienne → nouvelle ». Aucun mail n'est envoyé ; le rappel J-45 suivra ses règles. Rien n'est écrit en cas de refus.
+ */
+export const REFUS_DATE_EXISTANTE = 'Cet entretien a déjà une date anniversaire : sa modification se fait depuis la fiche du bien (« Modifier le bien »), qui montre l’ancienne et la nouvelle valeur. Rien n’est enregistré.';
+export async function poserDateAnniversaireManquante(lotId: number, entretienId: number, brut: { dateAnniversaire?: unknown; periodicite?: unknown }, auteur: Auteur):
+  Promise<{ ok: true; libelle: string; dateAnniversaire: string; periodiciteMois: number } | { ok: false; motif: string }> {
+  const date = typeof brut.dateAnniversaire === 'string' ? brut.dateAnniversaire.trim() : '';
+  if (!dateValide(date)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide. Rien n’est enregistré.' };
+  const p = brut.periodicite;
+  if (typeof p !== 'number' || !Number.isInteger(p) || p < PERIODICITE_MIN || p > PERIODICITE_MAX) return { ok: false, motif: 'La périodicité est un nombre entier de mois, de 1 à 120. Rien n’est enregistré.' };
+  if (!(await entretienDisponible())) return { ok: false, motif: SANS_379 };
+  const avec526 = await periodiciteDisponible();
+  if (!avec526 && p !== PERIODICITE_DEFAUT) return { ok: false, motif: SANS_526 };
+  const r = await withTransaction(async (q) => {
+    const { rows } = await q<{ sorte: Entretien['sorte']; nom: string | null; d: string | null }>(
+      'SELECT sorte, nom, date_anniversaire::text AS d FROM gestion_lot_entretien WHERE id = $1 AND lot_id = $2 AND retire_le IS NULL FOR UPDATE', [entretienId, lotId]);
+    const e = rows[0];
+    if (e === undefined) return { ok: false as const, motif: 'Cet entretien n’est plus sur la fiche du bien : rien n’est enregistré.' };
+    if (e.d !== null) return { ok: false as const, motif: REFUS_DATE_EXISTANTE };
+    await q('UPDATE gestion_lot_entretien SET retire_le = now(), retire_par_libelle = $2 WHERE id = $1', [entretienId, auteur.libelle]);
+    if (avec526) await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5, $6)', [lotId, e.sorte, e.nom, date, p, auteur.libelle]);
+    else await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5)', [lotId, e.sorte, e.nom, date, auteur.libelle]);
+    return { ok: true as const, libelle: libelleEntretien(e) };
+  });
+  if (!r.ok) return r;
+  // l'« Historique des modifications » de la fiche du bien (même ligne que « Modifier le bien » : groupe « DPE et entretiens »)
+  const c = { champ: `Entretien — ${r.libelle}`, avant: '(vide)', apres: `date anniversaire ${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)} · périodicité ${libellePeriodicite(p)}` };
+  await query(`INSERT INTO gestion_journal (entite, entite_id, action, valeur_avant, valeur_apres, commentaire, auteur_id, auteur_libelle)
+    VALUES ('annuaire_lot', $1, 'location_encart_modifie', $2, $3, $4, $5, $6)`,
+    [lotId, `${c.champ} : ${c.avant}`, `${c.champ} : ${c.apres}`, `DPE et entretiens — ${phraseChangement(c)} (saisie depuis l’écran Entretiens)`, auteur.id, auteur.libelle]);
+  return { ok: true, libelle: r.libelle, dateAnniversaire: date, periodiciteMois: p };
+}

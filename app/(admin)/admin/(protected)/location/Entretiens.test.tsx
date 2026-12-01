@@ -457,3 +457,63 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 3) le bouton « Entretiens »
     expect(r).toContain('return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 4) la date anniversaire manquante, saisie sur la ligne', () => {
+  const saisirDate = async (i: HTMLInputElement, v: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  it('le champ date, la périodicité (12 par défaut), « Valider » ; la fenêtre : récapitulatif, deux blocs numérotés, « Confirmer » inactif tant que la case n’est pas cochée', async () => {
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="10-5"]') as HTMLElement;
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    const s = l.querySelector('[data-ent-saisie-date="10-5-5"]') as HTMLElement;
+    expect(s.closest('.ent-sans-date')).not.toBeNull();
+    expect(s.querySelector('[data-periodicite="10-5-5"]')?.getAttribute('data-valeur')).toBe('12');
+    const valider = s.querySelector('[data-ent-saisie-date-valider]') as HTMLButtonElement;
+    expect(valider.disabled).toBe(true); // sans date
+    await saisirDate(s.querySelector('[data-ent-saisie-date-champ]') as HTMLInputElement, '2027-02-10');
+    expect(valider.disabled).toBe(false);
+    await act(async () => { valider.click(); });
+    const f = document.querySelector('[data-fenetre-carte]') as HTMLElement;
+    expect([...f.querySelectorAll('[data-numero-bloc]')].map((b) => b.textContent)).toEqual(['1', '2']);
+    expect([...f.querySelectorAll('.ent-saisie-dl > div')].map((d) => [d.querySelector('dt')?.textContent, d.querySelector('dd')?.textContent])).toEqual([
+      ['Bien', '10 rue _TEST, 92300 LEVALLOIS-PERRET'], ['Entretien', 'Chaudière'], ['Date anniversaire', '10/02/2027'], ['Périodicité', '12 mois (1 an)'], ['La ligne passera dans', 'À venir']]);
+    const confirmer = [...f.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLButtonElement;
+    expect(confirmer.disabled).toBe(true);
+    await act(async () => { confirmer.click(); });
+    expect(posts).toEqual([]); // inactif : rien ne part
+    await act(async () => { (f.querySelector('[data-ent-saisie-coche]') as HTMLInputElement).click(); });
+    expect(confirmer.disabled).toBe(false);
+    // « Annuler » ferme sans rien écrire
+    await act(async () => { ([...f.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[data-fenetre-carte]')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+  it('« Confirmer » : la donnée du bien, le message, la ligne dans sa nouvelle catégorie, les compteurs et la pastille relus ; aucun mail', async () => {
+    const { BoutonEntretiens } = await import('./Entretiens');
+    await act(async () => { root.render(createElement('div', null, createElement(BoutonEntretiens), createElement(EcranEntretiens, { api: '/api/admin/location' }))); }); await calmer();
+    const avantPastilles = pastilles.length;
+    const l = container.querySelector('[data-ent-ligne="10-5"]') as HTMLElement;
+    expect(l.closest('[data-ent-categorie]')?.getAttribute('data-ent-categorie')).toBe('date_a_renseigner');
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    await saisirDate(l.querySelector('[data-ent-saisie-date-champ]') as HTMLInputElement, '2027-02-10');
+    await act(async () => { (l.querySelector('[data-ent-saisie-date-valider]') as HTMLButtonElement).click(); });
+    const f = document.querySelector('[data-fenetre-carte]') as HTMLElement;
+    await act(async () => { (f.querySelector('[data-ent-saisie-coche]') as HTMLInputElement).click(); });
+    // le serveur a écrit : la relecture rend la nouvelle date
+    donnees = { ...donnees, lignes: donnees.lignes.map((x) => (x.cle === '10-5' ? { ...x, echeances: [{ ...x.echeances[0], dateAnniversaire: '2027-02-10', periodiciteMois: 12 }] } : x)) };
+    await act(async () => { ([...f.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'date-anniversaire', lotId: 10, entretienId: 5, dateAnniversaire: '2027-02-10', periodicite: 12 } }]);
+    expect(container.querySelector('[data-ent-message]')?.textContent).toBe('Date anniversaire et périodicité enregistrées dans les caractéristiques du bien');
+    expect(container.querySelector('[data-ent-ligne="10-5"]')?.closest('[data-ent-categorie]')?.getAttribute('data-ent-categorie')).toBe('a_venir');
+    expect(container.querySelector('[data-ent-categorie="date_a_renseigner"]')?.getAttribute('data-ent-nombre')).toBe('0');
+    expect(pastilles.length).toBeGreaterThan(avantPastilles); // la pastille du bouton « Entretiens » relue
+  });
+  it('bien vacant (avec ou sans propriétaire) : la même saisie', async () => {
+    donnees.lignes.push({ ...ligne(16, 0, 'Propriétaire à renseigner', [ech(16, null)], []), cle: '16-p0', pour: 'proprietaire', sansDestinataire: true } as never);
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="16-p0"]') as HTMLElement;
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    expect(l.querySelector('[data-ent-saisie-date="16-p0-16"]')).not.toBeNull();
+  });
+});

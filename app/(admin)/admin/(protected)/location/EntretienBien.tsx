@@ -63,7 +63,7 @@ export function versEnvoiEntretien(s: SaisieEntretien, o: { toutConfirme?: boole
 const OPTIONS_PERIODICITE = PERIODICITES.map((n) => ({ id: n, libelle: libellePeriodicite(n) }));
 
 /** Le champ « Périodicité » d'une ligne (la même liste que les autres champs de la Location). */
-function ChampPeriodicite({ valeur, onChange, desactive = false, repere }: { valeur: number; onChange: (n: number) => void; desactive?: boolean; repere: string }) {
+export function ChampPeriodicite({ valeur, onChange, desactive = false, repere }: { valeur: number; onChange: (n: number) => void; desactive?: boolean; repere: string }) {
   return (
     <div className="loc-champ loc-entretien-periodicite"><span>Périodicité</span>
       <ListeChoix options={OPTIONS_PERIODICITE} valeur={String(valeur)} vide={null} libelle="Périodicité" desactive={desactive}

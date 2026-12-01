@@ -1,0 +1,73 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+/**
+ * ══ 🔴🔴 Arno (01/12/2026, 17h29, point 4) — LA DATE ANNIVERSAIRE MANQUANTE, SAISIE DEPUIS L'ÉCRAN « ENTRETIENS » ═════════════════════════════════════
+ * « qui viendra nourrir la base de données unique qui concerne le formulaire des biens ». Une table `gestion_lot_entretien` SIMULÉE (ajout seul : retire_le) ;
+ * la lecture de la fiche (`lireEntretiens`) relit la même table. Rien n'est écrit en base réelle.
+ */
+type Ligne = { id: number; lot_id: number; sorte: string; nom: string | null; date: string | null; p: number; retire: boolean };
+const h = vi.hoisted(() => ({ table: [] as Ligne[], journal: [] as unknown[][], suivant: 100 }));
+const executer = async (s: string, v: unknown[] = []) => {
+  const t = s.replace(/\s+/g, ' ');
+  if (t.startsWith('SELECT entretien_a_prevoir AS a FROM gestion_annuaire_lot')) return { rows: [{ a: true }] };
+  if (t.includes('FROM gestion_lot_entretien WHERE id = $1 AND lot_id = $2 AND retire_le IS NULL FOR UPDATE'))
+    return { rows: h.table.filter((l) => l.id === v[0] && l.lot_id === v[1] && !l.retire).map((l) => ({ sorte: l.sorte, nom: l.nom, d: l.date })) };
+  if (t.startsWith('UPDATE gestion_lot_entretien SET retire_le = now()')) { h.table.forEach((l) => { if (l.id === v[0]) l.retire = true; }); return { rows: [], rowCount: 1 }; }
+  if (t.startsWith('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois')) {
+    h.table.push({ id: h.suivant++, lot_id: v[0] as number, sorte: v[1] as string, nom: v[2] as string | null, date: v[3] as string, p: v[4] as number, retire: false }); return { rows: [] };
+  }
+  if (t.includes('FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL'))
+    return { rows: h.table.filter((l) => l.lot_id === v[0] && !l.retire).map((l) => ({ sorte: l.sorte, nom: l.nom, d: l.date, p: l.p })) };
+  if (t.startsWith('INSERT INTO gestion_journal')) { h.journal.push(v); return { rows: [] }; }
+  throw new Error(`requête inattendue : ${t.slice(0, 120)}`);
+};
+vi.mock('../db/client', () => ({ query: (s: string, v?: unknown[]) => executer(s, v), withTransaction: async (f: (q: typeof executer) => unknown) => f(executer) }));
+vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async () => true }));
+const { poserDateAnniversaireManquante, lireEntretiens, REFUS_DATE_EXISTANTE } = await import('./entretienAnnexeRepo');
+const AUTEUR = { id: 'u1', libelle: 'a.jorel@sansvisavis.com' } as never;
+
+beforeEach(() => {
+  h.table = [{ id: 7, lot_id: 548, sorte: 'chaudiere', nom: null, date: null, p: 12, retire: false }, { id: 8, lot_id: 548, sorte: 'ramonage', nom: null, date: '2027-03-01', p: 12, retire: false }];
+  h.journal = []; h.suivant = 100;
+});
+
+describe('🔴🔴 l’écriture : la donnée du formulaire du bien, lue telle quelle par la fiche', () => {
+  it('date et périodicité écrites (l’entretien sans date retiré, le même entretien daté ajouté) ; la fiche relit exactement ces valeurs', async () => {
+    const r = await poserDateAnniversaireManquante(548, 7, { dateAnniversaire: '2027-01-20', periodicite: 24 }, AUTEUR);
+    expect(r).toEqual({ ok: true, libelle: 'Chaudière', dateAnniversaire: '2027-01-20', periodiciteMois: 24 });
+    expect(h.table.find((l) => l.id === 7)?.retire).toBe(true);
+    expect(await lireEntretiens(548)).toEqual({ aPrevoir: true, entretiens: [
+      { sorte: 'ramonage', nom: null, dateAnniversaire: '2027-03-01', periodiciteMois: 12 }, { sorte: 'chaudiere', nom: null, dateAnniversaire: '2027-01-20', periodiciteMois: 24 }] });
+  });
+  it('l’« Historique des modifications » du bien : ancienne valeur vide → nouvelle, l’auteur de la session', async () => {
+    await poserDateAnniversaireManquante(548, 7, { dateAnniversaire: '2027-01-20', periodicite: 12 }, AUTEUR);
+    expect(h.journal).toEqual([[548, 'Entretien — Chaudière : (vide)', 'Entretien — Chaudière : date anniversaire 20/01/2027 · périodicité 12 mois (1 an)',
+      'DPE et entretiens — Entretien — Chaudière : (vide) → date anniversaire 20/01/2027 · périodicité 12 mois (1 an) (saisie depuis l’écran Entretiens)', 'u1', 'a.jorel@sansvisavis.com']]);
+    expect(readFileSync('app/lib/location/entretienAnnexeRepo.ts', 'utf8')).toContain("VALUES ('annuaire_lot', $1, 'location_encart_modifie', $2, $3, $4, $5, $6)");
+  });
+});
+
+describe('🔴🔴 les refus du serveur (rien n’est écrit)', () => {
+  const rien = () => { expect(h.table.filter((l) => l.retire)).toEqual([]); expect(h.journal).toEqual([]); };
+  it('une date existe déjà : sa modification passe par la fiche du bien', async () => {
+    expect(await poserDateAnniversaireManquante(548, 8, { dateAnniversaire: '2027-01-20', periodicite: 12 }, AUTEUR)).toEqual({ ok: false, motif: REFUS_DATE_EXISTANTE });
+    rien();
+  });
+  it('périodicité 0, 121, non entière, absente ; date invalide (31/02, format, année < 1900, vide)', async () => {
+    for (const p of [0, 121, 12.5, '12', undefined]) expect((await poserDateAnniversaireManquante(548, 7, { dateAnniversaire: '2027-01-20', periodicite: p }, AUTEUR)).ok, String(p)).toBe(false);
+    for (const d of ['2027-02-31', '20/01/2027', '1899-12-31', '', undefined]) expect((await poserDateAnniversaireManquante(548, 7, { dateAnniversaire: d, periodicite: 12 }, AUTEUR)).ok, String(d)).toBe(false);
+    expect(await poserDateAnniversaireManquante(548, 7, { dateAnniversaire: '2027-01-20', periodicite: 121 }, AUTEUR)).toEqual({ ok: false, motif: 'La périodicité est un nombre entier de mois, de 1 à 120. Rien n’est enregistré.' });
+    rien();
+  });
+  it('un entretien d’un autre bien ou retiré : refusé', async () => {
+    expect((await poserDateAnniversaireManquante(549, 7, { dateAnniversaire: '2027-01-20', periodicite: 12 }, AUTEUR)).ok).toBe(false);
+    rien();
+  });
+  it('la route : l’action « date-anniversaire », derrière le droit Location ; aucun mail', () => {
+    const r = readFileSync('app/(admin)/api/admin/location/entretiens/route.ts', 'utf8');
+    expect(r).toContain("if (corps?.action === 'date-anniversaire') {");
+    expect(r).toContain('poserDateAnniversaireManquante(lot, ent, { dateAnniversaire: corps.dateAnniversaire, periodicite: corps.periodicite }, auteur)');
+    expect(readFileSync('app/lib/location/entretienAnnexeRepo.ts', 'utf8')).not.toMatch(/mettreEnFile|envoyer|gmail/i);
+  });
+});

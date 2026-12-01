@@ -2396,7 +2396,8 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, con
   titre: string; texte?: string; lignes?: readonly string[];
   /** 🔴 (Arno, 29/11/2026, décision (2)) un contenu mis en forme (la fenêtre « Modifier … ? » : ancienne en gris barré → nouvelle), sous le texte */
   contenu?: React.ReactNode;
-  boutons: { mot: string; principal?: boolean; onClic: () => void }[]; onFermer: () => void;
+  /** `inactif` (🔴 Arno, 01/12/2026, 17h29 — la double validation) : le bouton reste visible mais ne réagit pas ; absent : actif, comme avant. */
+  boutons: { mot: string; principal?: boolean; inactif?: boolean; onClic: () => void }[]; onFermer: () => void;
 }) {
   const premier = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -2417,7 +2418,7 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, con
         <div className="cpf-boutons">
           {boutons.map((b, i) => (
             <button key={b.mot} type="button" ref={i === 0 ? premier : undefined}
-              className={`svv-btn gst-btn${b.principal ? ' svv-btn-primary cpf-principal' : ' svv-btn-outline'}`} onClick={b.onClic}>{b.mot}</button>
+              className={`svv-btn gst-btn${b.principal ? ' svv-btn-primary cpf-principal' : ' svv-btn-outline'}`} disabled={b.inactif === true} onClick={b.onClic}>{b.mot}</button>
           ))}
         </div>
       </div>

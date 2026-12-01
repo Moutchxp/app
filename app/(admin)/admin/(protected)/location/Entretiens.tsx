@@ -14,8 +14,10 @@ export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { ListeChoix } from './ListeChoix';
+import { ChampPeriodicite } from './EntretienBien';
+import { PastilleBloc } from '../_composants/PastilleBloc';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
-import { libelleEntretien, libellePeriodicite } from '../../../../lib/location/entretien';
+import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import {
   categorieLigne, classerEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
@@ -68,13 +70,22 @@ export function useBoutonEntretiens(api: string = API_LECTURE_LOCATION): { pasti
   useEffect(() => {
     let vivant = true;
     const nombre = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
-    fetch(`${api}?pastilleEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown; depasse?: unknown } }>)
-      .then((d) => { if (vivant && d.etat === 'ok' && d.data !== undefined) setN({ pastille: nombre(d.data.pastille), alerte: nombre(d.data.depasse) > 0 }); })
-      .catch(() => { /* sans pastille */ });
-    return () => { vivant = false; };
+    const lire = (): void => {
+      fetch(`${api}?pastilleEntretiens=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { pastille?: unknown; depasse?: unknown } }>)
+        .then((d) => { if (vivant && d.etat === 'ok' && d.data !== undefined) setN({ pastille: nombre(d.data.pastille), alerte: nombre(d.data.depasse) > 0 }); })
+        .catch(() => { /* sans pastille */ });
+    };
+    lire();
+    // 🔴 (17h29) une saisie de l'écran (date anniversaire) : la pastille et la coloration se relisent aussitôt
+    window.addEventListener(EVENEMENT_ENTRETIENS_MODIFIES, lire);
+    return () => { vivant = false; window.removeEventListener(EVENEMENT_ENTRETIENS_MODIFIES, lire); };
   }, [api]);
   return n;
 }
+const EVENEMENT_ENTRETIENS_MODIFIES = 'svav-entretiens-modifies';
+/** Prévient les boutons « Entretiens » de la page (pastille, coloration) qu'une donnée vient de changer. */
+export const annoncerEntretiensModifies = (): void => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENEMENT_ENTRETIENS_MODIFIES)); };
+export const MESSAGE_DATE_ENREGISTREE = 'Date anniversaire et périodicité enregistrées dans les caractéristiques du bien';
 /** « 3 entretiens en alerte ou dépassés ». PUR. */
 export const detailPastilleEntretiens = (n: number): string => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, entretien dépassé ou en alerte`;
 export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, justificatifs reçus';
@@ -286,6 +297,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                       demandeMail={demandeMail?.cle === l.cle ? demandeMail : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
                       ouvert={lignesOuvertes.has(l.cle)} onOuvert={(o) => basculerLigne(l.cle, o)} blocsOuverts={blocsOuverts.get(l.cle)}
                       onBlocs={(b) => noterBlocs(l.cle, b)} retourIci={retourIci}
+                      onDateEnregistree={() => { setMessage(MESSAGE_DATE_ENREGISTREE); setVersion((v) => v + 1); annoncerEntretiensModifies(); }}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
@@ -320,9 +332,10 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
 function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive, modeleInitial = null, demandeMail = null,
-  ouvert, onOuvert, blocsOuverts, onBlocs, retourIci }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  ouvert, onOuvert, blocsOuverts, onBlocs, retourIci, onDateEnregistree }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
   /** 🔴 (16h59) dépliée ou non : l'état est celui de l'écran (il s'écrit dans l'adresse) */ ouvert: boolean; onOuvert: (o: boolean) => void;
   blocsOuverts?: ReadonlySet<string>; onBlocs: (b: ReadonlySet<string>) => void; retourIci: () => string;
+  /** 🔴 (17h29) une date anniversaire manquante vient d'être enregistrée */ onDateEnregistree: () => void;
   modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number } | null;
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
@@ -387,9 +400,11 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {/* le bloc gris du 20 % : les entretiens du bien, leur date anniversaire et leur périodicité */}
         <dl className="vgp-dl-sortie" data-ent-detail>
           {l.echeances.map((e) => (
-            <div key={e.entretienId}><dt>{libelleEntretien(e)}</dt>
+            <div key={e.entretienId} className={e.dateAnniversaire === null ? 'ent-sans-date' : undefined}><dt>{libelleEntretien(e)}</dt>
               <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
-                {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd></div>
+                {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd>
+              {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
+              {e.dateAnniversaire === null && <SaisieDateManquante l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />}</div>
           ))}
           {/* 🔴🔴 (Arno, 01/12/2026, 16h59) « toutes les informations contenues dans cette ligne d'information sont en doublon, il ne faut garder que la date
               d'entrée dans les lieux » : le nom, l'e-mail et le téléphone sont dans la colonne LOCATAIRE dessous (l'absence d'e-mail : en rouge, en tête de ligne) */}
@@ -457,6 +472,60 @@ export function resumeRealises(l: Pick<LigneEntretien, 'realisations'>): string 
   return `${libelleEntretien(r)} réalisé le ${dateFr(r.dateRealisation)}`;
 }
 export interface BlocLigne { cle: 'echanges' | 'relances' | 'realises'; titre: string; compteur: number; resume: string; contenu: ReactNode; ouvertParDefaut?: boolean; enveloppe?: number }
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 17h29) LA DATE ANNIVERSAIRE MANQUANTE, SAISIE SUR LA LIGNE DE L'ENTRETIEN : « pouvoir saisir et la date et la périodicité comme
+ * dans le formulaire de création d'un bien, avec 12 mois par défaut. Lorsque l'on valide cette date et périodicité, une modale s'ouvre pour demander la
+ * confirmation et la double validation. » Le champ date, le sélecteur « Périodicité » du formulaire du bien (1 à 120 mois, 12 par défaut) et « Valider »,
+ * justifiés à droite (à 390 px : sous le nom, toute la largeur). La fenêtre récapitule (bien, entretien, date, périodicité, catégorie d'arrivée) ;
+ * « Confirmer » reste inactif tant que la case n'est pas cochée ; « Annuler » ferme sans rien écrire. Aucun mail.
+ */
+function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: () => void }) {
+  const [date, setDate] = useState('');
+  const [periodicite, setPeriodicite] = useState(PERIODICITE_DEFAUT);
+  const [fenetre, setFenetre] = useState(false);
+  const [coche, setCoche] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
+  const repere = `${l.cle}-${e.entretienId}`;
+  const apres = categorieLigne({ ...l, echeances: l.echeances.map((x) => (x.entretienId === e.entretienId ? { ...x, dateAnniversaire: date, periodiciteMois: periodicite } : x)) }, aujourdhui);
+  const fermer = (): void => { setFenetre(false); setCoche(false); setMotif(null); };
+  const confirmer = async (): Promise<void> => {
+    setEnvoi(true); setMotif(null);
+    try {
+      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: JSON.stringify({ action: 'date-anniversaire', lotId: l.lotId, entretienId: e.entretienId, dateAnniversaire: date, periodicite }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
+      if (r.ok && d.etat === 'ok') { fermer(); onEnregistre(); return; }
+      setMotif(d.motif ?? 'Enregistrement impossible : rien n’est enregistré.');
+    } catch { setMotif('Le serveur n’a pas répondu : rien n’est enregistré.'); } finally { setEnvoi(false); }
+  };
+  return (
+    <div className="ent-saisie-date" data-ent-saisie-date={repere}>
+      <label className="loc-champ"><span>Date anniversaire</span>
+        <input type="date" value={date} onChange={(x) => setDate(x.target.value)} data-ent-saisie-date-champ={repere} /></label>
+      <ChampPeriodicite valeur={periodicite} onChange={setPeriodicite} repere={repere} />
+      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={date === ''} onClick={() => setFenetre(true)} data-ent-saisie-date-valider={repere}>Valider</button>
+      {fenetre && <FenetreCarte titre="Enregistrer la date anniversaire ?" onFermer={fermer}
+        texte="Cette date et cette périodicité seront enregistrées dans les caractéristiques du bien (la même donnée que sa fiche). Aucun mail n’est envoyé."
+        contenu={<div className="ent-saisie-recap" data-ent-saisie-recap={repere}>
+          <section className="ent-saisie-bloc"><h3 className="ent-saisie-bloc-titre"><PastilleBloc n={1} />Récapitulatif</h3>
+            <dl className="ent-saisie-dl">
+              <div><dt>Bien</dt><dd>{l.logement ?? `Bien ${l.lotId}`}</dd></div>
+              <div><dt>Entretien</dt><dd>{libelleEntretien(e)}</dd></div>
+              <div><dt>Date anniversaire</dt><dd>{date === '' ? '—' : dateFr(date)}</dd></div>
+              <div><dt>Périodicité</dt><dd>{libellePeriodicite(periodicite)}</dd></div>
+              <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{TITRES_CATEGORIES_ENTRETIEN[apres]}</dd></div>
+            </dl></section>
+          <section className="ent-saisie-bloc"><h3 className="ent-saisie-bloc-titre"><PastilleBloc n={2} />Confirmation</h3>
+            <label className="ent-saisie-coche"><input type="checkbox" checked={coche} onChange={(x) => setCoche(x.target.checked)} data-ent-saisie-coche={repere} />
+              Je confirme l’enregistrement de cette date dans les caractéristiques du bien</label></section>
+          {motif !== null && <p className="cp-refus" role="alert" data-ent-saisie-refus>{motif}</p>}
+        </div>}
+        boutons={[{ mot: 'Annuler', onClic: fermer }, { mot: envoi ? 'Enregistrement…' : 'Confirmer', principal: true, inactif: !coche || envoi, onClic: () => { void confirmer(); } }]} />}
+    </div>
+  );
+}
+
 /**
  * 🔴🔴 (Arno, 01/12/2026, 14h59) LA RANGÉE DES TROIS BLOCS : trois colonnes de même largeur (ligne 1 : le titre et son compteur ; ligne 2 : le résumé),
  * chacune se déplie à la demande, toute la largeur, sous la rangée ; « Échanges » déplié d'office s'il y a au moins un mail (l'enveloppe rouge reste). À
@@ -671,6 +740,20 @@ export const CSS_ENTRETIENS = `
 .ent .ent-bloc-contenu{border:1px solid var(--color-svv-line);border-radius:10px;padding:10px 12px;min-width:0}
 .ent .ent-bloc-contenu-titre{margin:0 0 6px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em;color:var(--color-svv-muted)}
 @media (max-width:600px){.ent .ent-blocs-rangee{grid-template-columns:minmax(0,1fr)}.ent .ent-bloc-resume{white-space:normal}}
+.ent .ent-sans-date{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}
+.ent .ent-sans-date > dt,.ent .ent-sans-date > dd{grid-column:1}
+.ent .ent-sans-date > .ent-saisie-date{grid-column:2;grid-row:1 / span 2;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:8px}
+.ent .ent-saisie-date .loc-champ{margin:0;min-width:10rem}
+.ent .ent-saisie-date .gst-btn{width:auto;min-height:44px;margin:0}
+@media (max-width:600px){.ent .ent-sans-date{grid-template-columns:minmax(0,1fr)}.ent .ent-sans-date > .ent-saisie-date{grid-column:1;grid-row:auto;justify-content:stretch;margin-top:6px}.ent .ent-saisie-date > *{flex:1 1 100%}.ent .ent-saisie-date .gst-btn{width:100%}}
+.ent-saisie-recap{display:grid;gap:12px;margin:10px 0}
+.ent-saisie-bloc-titre{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:.95rem;font-weight:800;color:var(--color-svv-ink)}
+.ent-saisie-dl{display:grid;gap:4px;margin:0}
+.ent-saisie-dl > div{display:flex;flex-wrap:wrap;gap:2px 10px}
+.ent-saisie-dl dt{font-weight:700;color:var(--color-svv-muted);min-width:10rem}
+.ent-saisie-dl dd{margin:0;color:var(--color-svv-ink)}
+.ent-saisie-coche{display:flex;align-items:flex-start;gap:10px;min-height:44px;cursor:pointer;color:var(--color-svv-ink)}
+.ent-saisie-coche input{width:22px;height:22px;flex:0 0 auto;margin:1px 0 0;accent-color:var(--color-svv-red)}
 .ent-facture textarea[data-ent-appel-commentaire]{display:block;width:100%;box-sizing:border-box;min-height:5.2em;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:9px;font:inherit;line-height:1.5;color:var(--color-svv-ink);background:var(--color-svv-surface);resize:vertical}
 .ent-facture textarea[data-ent-appel-commentaire]:focus{border-color:var(--color-svv-ink);outline:none}
 `;
