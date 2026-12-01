@@ -1,4 +1,5 @@
 import 'server-only';
+import { depsNonLusCibles } from '../../../../../lib/gestion/lectureGmailReel';
 import { exigerCompteActif } from '../../../../../lib/admin/garde';
 import { preavisEnCours } from '../../../../../lib/location/preavisRepo';
 import { avecPrevisites } from '../../../../../lib/location/previsiteRepo';
@@ -43,7 +44,7 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens », lus côté Gestion (LECTURE SEULE ; les écritures passent par la Location)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens » : le même calcul serveur que la Location
     if (p.get('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
-    if (p.get('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
+    if (p.get('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens({ depsNonLus: depsNonLusCibles() }) }, { headers: ENTETES });
     const lotPieces = p.get('piecesEntretien') ?? '';
     if (/^[1-9]\d{0,15}$/.test(lotPieces)) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(Number(lotPieces)) }, { headers: ENTETES });
     // 🔴 Arno (30/11/2026, 16h39) — l'aperçu d'un modèle : ce qui manque à la sortie, lu à l'instant (la même fonction qu'à l'envoi)

@@ -15,7 +15,6 @@ import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo'
 import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
 import { echangesDeLaLigne } from './vingtPourcent';
 import { nonLusDesMessages } from '../gestion/lectureGmail';
-import { depsNonLusCibles } from '../gestion/lectureGmailReel';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) — LECTURE ET « FACTURE REÇUE ». IMPUR (base, stockage). ═══════════════════════════════════════
@@ -39,7 +38,12 @@ export async function lireSuiviEntretiens(o: {
   /** les mails reçus non lus de chaque ligne (l'enveloppe rouge, Gmail) ; `false` : le passage automatique, qui n'en a pas besoin */
   nonLus?: boolean;
   /** 🔴 (lot F3) le jour de la lecture (AAAA-MM-JJ) : celui du passage (simulation de recette) ; absent : aujourd'hui (Paris) */
-  aujourdhui?: string } = {}): Promise<SuiviEntretiensLu> {
+  aujourdhui?: string;
+  /**
+   * 🔴 (lot F3) la lecture Gmail du lu / non lu (l'enveloppe rouge), INJECTÉE par les routes (`depsNonLusCibles()`, module `server-only`) : ce dépôt n'en
+   * dépend pas, et les commandes (simulation de recette) ne l'atteignent jamais. Absente : aucune enveloppe (comme Gmail muet).
+   */
+  depsNonLus?: Parameters<typeof nonLusDesMessages>[0] } = {}): Promise<SuiviEntretiensLu> {
   const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
   const aujourdhui = o.aujourdhui !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(o.aujourdhui) ? o.aujourdhui : j[0].j;
   const realisationDispo = await realisationDisponible();
@@ -75,7 +79,7 @@ export async function lireSuiviEntretiens(o: {
       echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
     };
   });
-  await boiteDesLignes(lignes, o.nonLus !== false);
+  await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);
   return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteursEntretiens(lignes, aujourdhui).pastille };
 }
@@ -120,14 +124,15 @@ async function relancesDesLignes(lignes: LigneEntretien[]): Promise<void> {
  * 🔴🔴 (lot E2) LA BOÎTE ANNEXE DE CHAQUE LIGNE, comme celle du 20 % : les mails partis d'elle, la conversation (fils, nombre de mails envoyés + reçus,
  * reçus non lus selon Gmail — Gmail muet : aucune enveloppe), les pièces jointes reçues. Une lecture en échec ne fait jamais tomber l'écran.
  */
-async function boiteDesLignes(lignes: LigneEntretien[], avecNonLus: boolean): Promise<void> {
+async function boiteDesLignes(lignes: LigneEntretien[], depsNonLus: Parameters<typeof nonLusDesMessages>[0] | null): Promise<void> {
+  const avecNonLus = depsNonLus !== null;
   const mails = await mailsEnvoyesDesLignes([...new Set(lignes.map((l) => l.lotId))]).catch(() => new Map<string, NonNullable<LigneEntretien['mails']>>());
   for (const l of lignes) { const m = mails.get(l.cle); if (m !== undefined && m.length > 0) l.mails = m; }
   const fils = [...new Set([...mails.values()].flat().map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
   if (fils.length === 0) return;
   const comptes = await comptesDesFils(fils).catch(() => new Map<number, { nombre: number; dernierLe: string | null }>());
   const recus = avecNonLus ? await recusDesFils(fils).catch(() => null) : [];
-  const lus = recus === null ? null : recus.length === 0 ? new Set<number>() : await nonLusDesMessages(depsNonLusCibles(), recus).catch(() => null);
+  const lus = recus === null ? null : recus.length === 0 ? new Set<number>() : await nonLusDesMessages(depsNonLus!, recus).catch(() => null);
   const recusNonLus = !avecNonLus || lus === null ? null : await recusNonLusDesFils(fils, lus).catch(() => null);
   const pieces = await piecesRecuesDesFils(fils).catch(() => []);
   for (const l of lignes) {

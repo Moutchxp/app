@@ -1,3 +1,4 @@
+import { depsNonLusCibles } from '../../../../lib/gestion/lectureGmailReel';
 import { lireDestinatairesDefaut } from '../../../../lib/location/mailNouvelleLocationRepo';
 import { depotsDesOccupations, saisirMontantVingt } from '../../../../lib/location/montantVingtRepo';
 import { dansLePerimetreDuTest } from '../../../../lib/location/perimetreRequete';
@@ -181,7 +182,7 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » : le suivi, et les pièces jointes proposables comme facture (LECTURE SEULE)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens », calculée par le serveur (Date à renseigner + Dépassé + Alerte)
     if (p('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
-    if (p('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens() }, { headers: ENTETES });
+    if (p('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens({ depsNonLus: depsNonLusCibles() }) }, { headers: ENTETES });
     // 🔴 (lot E3) « Rappels d'entretien » (réglages) : l'interrupteur, les mails qui partiraient au prochain passage, le journal des passages (LECTURE SEULE)
     if (p('rappelsEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuRappels() }, { headers: ENTETES });
     // 🔴 (lot F1) « Alertes au service gestion » : l'interrupteur, les alertes qui partiraient au prochain passage, le journal (LECTURE SEULE)
