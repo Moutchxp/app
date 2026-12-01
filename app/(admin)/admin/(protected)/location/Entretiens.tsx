@@ -492,18 +492,23 @@ function Tiret() { return <span className="ent-tiret" aria-hidden="true">— </s
 function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntretien; e: LigneEntretien['echeances'][number]; aujourdhui: string; onEnregistre: () => void }) {
   const [date, setDate] = useState('');
   const [periodicite, setPeriodicite] = useState(PERIODICITE_DEFAUT);
+  // 🔴 (Arno, 01/12/2026, 18h04) « Date anniversaire » (défaut) ou « Date du dernier entretien » : la date anniversaire = dernier entretien + périodicité
+  const [sorteDate, setSorteDate] = useState<'anniversaire' | 'dernier'>('anniversaire');
+  const anniversaire = date === '' ? '' : sorteDate === 'dernier' ? nouvelleDateAnniversaire(date, periodicite) : date;
+  const futur = sorteDate === 'dernier' && date !== '' && date > aujourdhui;
   const [fenetre, setFenetre] = useState(false);
   const [coche, setCoche] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
   const repere = `${l.cle}-${e.entretienId}`;
-  const apres = categorieLigne({ ...l, echeances: l.echeances.map((x) => (x.entretienId === e.entretienId ? { ...x, dateAnniversaire: date, periodiciteMois: periodicite } : x)) }, aujourdhui);
+  const apres = categorieLigne({ ...l, echeances: l.echeances.map((x) => (x.entretienId === e.entretienId ? { ...x, dateAnniversaire: anniversaire, periodiciteMois: periodicite } : x)) }, aujourdhui);
   const fermer = (): void => { setFenetre(false); setCoche(false); setMotif(null); };
   const confirmer = async (): Promise<void> => {
     setEnvoi(true); setMotif(null);
     try {
       const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-        body: JSON.stringify({ action: 'date-anniversaire', lotId: l.lotId, entretienId: e.entretienId, dateAnniversaire: date, periodicite }) });
+        body: JSON.stringify({ action: 'date-anniversaire', lotId: l.lotId, entretienId: e.entretienId, periodicite, sorteDate,
+          ...(sorteDate === 'dernier' ? { dateDernierEntretien: date } : { dateAnniversaire: date }) }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
       if (r.ok && d.etat === 'ok') { fermer(); onEnregistre(); return; }
       setMotif(d.motif ?? 'Enregistrement impossible : rien n’est enregistré.');
@@ -511,10 +516,16 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
   };
   return (
     <div className="ent-saisie-date" data-ent-saisie-date={repere}>
-      <label className="loc-champ"><span>Date anniversaire</span>
-        <input type="date" value={date} onChange={(x) => setDate(x.target.value)} data-ent-saisie-date-champ={repere} /></label>
+      <fieldset className="ent-saisie-sorte" data-ent-saisie-sorte={repere}><legend className="ent-saisie-sorte-titre">Je saisis</legend>
+        {(['anniversaire', 'dernier'] as const).map((k) => (
+          <label key={k} className="ent-saisie-sorte-choix"><input type="radio" name={`sorte-${repere}`} value={k} checked={sorteDate === k} onChange={() => setSorteDate(k)} data-ent-saisie-sorte-choix={k} />
+            {k === 'anniversaire' ? 'Date anniversaire' : 'Date du dernier entretien'}</label>))}
+      </fieldset>
+      <label className="loc-champ"><span>{sorteDate === 'dernier' ? 'Dernier entretien' : 'Date anniversaire'}</span>
+        <input type="date" value={date} max={sorteDate === 'dernier' ? aujourdhui : undefined} onChange={(x) => setDate(x.target.value)} data-ent-saisie-date-champ={repere} /></label>
       <ChampPeriodicite valeur={periodicite} onChange={setPeriodicite} repere={repere} />
-      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={date === ''} onClick={() => setFenetre(true)} data-ent-saisie-date-valider={repere}>Valider</button>
+      <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={date === '' || futur} onClick={() => setFenetre(true)} data-ent-saisie-date-valider={repere}>Valider</button>
+      {futur && <p className="cp-refus" role="alert" data-ent-saisie-futur>La date du dernier entretien ne peut pas être dans le futur.</p>}
       {fenetre && <FenetreCarte titre="Enregistrer la date anniversaire ?" onFermer={fermer}
         texte="Cette date et cette périodicité seront enregistrées dans les caractéristiques du bien (la même donnée que sa fiche). Aucun mail n’est envoyé."
         contenu={<div className="ent-saisie-recap" data-ent-saisie-recap={repere}>
@@ -522,7 +533,9 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
             <dl className="ent-saisie-dl">
               <div><dt>Bien</dt><dd>{l.logement ?? `Bien ${l.lotId}`}</dd></div>
               <div><dt>Entretien</dt><dd>{libelleEntretien(e)}</dd></div>
-              <div><dt>Date anniversaire</dt><dd>{date === '' ? '—' : dateFr(date)}</dd></div>
+              {sorteDate === 'dernier'
+                ? <div><dt>Dates</dt><dd data-ent-saisie-deux-dates>{date === '' ? '—' : `Dernier entretien le ${dateFr(date)} → date anniversaire le ${dateFr(anniversaire)}`}</dd></div>
+                : <div><dt>Date anniversaire</dt><dd>{date === '' ? '—' : dateFr(date)}</dd></div>}
               <div><dt>Périodicité</dt><dd>{libellePeriodicite(periodicite)}</dd></div>
               <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{TITRES_CATEGORIES_ENTRETIEN[apres]}</dd></div>
             </dl></section>
@@ -755,6 +768,10 @@ export const CSS_ENTRETIENS = `
 .ent .ent-sans-date > dt,.ent .ent-sans-date > dd{grid-column:1}
 .ent .ent-sans-date > .ent-saisie-date{grid-column:2;grid-row:1 / span 2;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:8px}
 .ent .ent-saisie-date .loc-champ{margin:0;min-width:10rem}
+.ent .ent-saisie-sorte{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;border:0;min-width:0}
+.ent .ent-saisie-sorte-titre{padding:0;font-size:.8rem;color:var(--color-svv-muted)}
+.ent .ent-saisie-sorte-choix{display:flex;align-items:center;gap:6px;min-height:28px;font-size:.88rem;cursor:pointer}
+.ent .ent-saisie-date .cp-refus{flex:1 1 100%;margin:0;text-align:right}
 .ent .ent-saisie-date .gst-btn{width:auto;min-height:44px;margin:0}
 @media (max-width:600px){.ent .ent-sans-date{grid-template-columns:minmax(0,1fr)}.ent .ent-sans-date > .ent-saisie-date{grid-column:1;grid-row:auto;justify-content:stretch;margin-top:6px}.ent .ent-saisie-date > *{flex:1 1 100%}.ent .ent-saisie-date .gst-btn{width:100%}}
 .ent-saisie-recap{display:grid;gap:12px;margin:10px 0}

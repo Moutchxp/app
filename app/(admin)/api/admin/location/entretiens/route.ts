@@ -86,7 +86,8 @@ export async function POST(request: Request): Promise<Response> {
     if (corps?.action === 'date-anniversaire') {
       const lot = id(corps.lotId); const ent = id(corps.entretienId);
       if (lot === null || ent === null) return json({ etat: 'refus', motif: 'Entretien non désigné.' }, 400);
-      const r = await poserDateAnniversaireManquante(lot, ent, { dateAnniversaire: corps.dateAnniversaire, periodicite: corps.periodicite }, auteur);
+      const r = await poserDateAnniversaireManquante(lot, ent, { dateAnniversaire: corps.dateAnniversaire, periodicite: corps.periodicite,
+        sorteDate: corps.sorteDate, dateDernierEntretien: corps.dateDernierEntretien }, auteur);
       return r.ok ? json({ etat: 'ok', data: r }) : json({ etat: 'refus', motif: r.motif }, 409);
     }
     if (corps?.action !== 'facture-recue') return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);

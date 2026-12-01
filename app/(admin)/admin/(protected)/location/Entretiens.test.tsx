@@ -508,7 +508,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 4) la date anniversaire manqu
     // le serveur a écrit : la relecture rend la nouvelle date
     donnees = { ...donnees, lignes: donnees.lignes.map((x) => (x.cle === '10-5' ? { ...x, echeances: [{ ...x.echeances[0], dateAnniversaire: '2027-02-10', periodiciteMois: 12 }] } : x)) };
     await act(async () => { ([...f.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLButtonElement).click(); }); await calmer();
-    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'date-anniversaire', lotId: 10, entretienId: 5, dateAnniversaire: '2027-02-10', periodicite: 12 } }]);
+    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'date-anniversaire', lotId: 10, entretienId: 5, periodicite: 12, sorteDate: 'anniversaire', dateAnniversaire: '2027-02-10' } }]);
     expect(container.querySelector('[data-ent-message]')?.textContent).toBe('Date anniversaire et périodicité enregistrées dans les caractéristiques du bien');
     expect(container.querySelector('[data-ent-ligne="10-5"]')?.closest('[data-ent-categorie]')?.getAttribute('data-ent-categorie')).toBe('a_venir');
     expect(container.querySelector('[data-ent-categorie="date_a_renseigner"]')?.getAttribute('data-ent-nombre')).toBe('0');
@@ -535,5 +535,37 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 2) le bloc gris : un tiret de
     expect(container.querySelector('[data-ent-ligne="10-5"] .ent-sans-date [data-ent-saisie-date]')).not.toBeNull();
     const css = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
     expect(css).toContain('.ent [data-ent-detail] dd{margin:0;padding-left:1.35em}');
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 5) « Date anniversaire » / « Date du dernier entretien »', () => {
+  const saisirDate = async (i: HTMLInputElement, v: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  it('par défaut « Date anniversaire » ; « Date du dernier entretien » : la fenêtre montre les deux dates, la catégorie d’arrivée sur la date calculée ; l’envoi', async () => {
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="10-5"]') as HTMLElement;
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    expect((l.querySelector('[data-ent-saisie-sorte-choix="anniversaire"]') as HTMLInputElement).checked).toBe(true);
+    await act(async () => { (l.querySelector('[data-ent-saisie-sorte-choix="dernier"]') as HTMLInputElement).click(); });
+    const champ = l.querySelector('[data-ent-saisie-date-champ]') as HTMLInputElement;
+    expect(champ.getAttribute('max')).toBe('2026-12-01');
+    await saisirDate(champ, '2026-03-15');
+    await act(async () => { (l.querySelector('[data-ent-saisie-date-valider]') as HTMLButtonElement).click(); });
+    const f = document.querySelector('[data-fenetre-carte]') as HTMLElement;
+    expect(f.querySelector('[data-ent-saisie-deux-dates]')?.textContent).toBe('Dernier entretien le 15/03/2026 → date anniversaire le 15/03/2027');
+    expect(f.querySelector('[data-ent-saisie-categorie]')?.textContent).toBe('À venir');
+    await act(async () => { (f.querySelector('[data-ent-saisie-coche]') as HTMLInputElement).click(); });
+    await act(async () => { ([...f.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts.map((p) => p.corps)).toEqual([{ action: 'date-anniversaire', lotId: 10, entretienId: 5, periodicite: 12, sorteDate: 'dernier', dateDernierEntretien: '2026-03-15' }]);
+  });
+  it('un dernier entretien dans le futur : « Valider » inactif et le motif', async () => {
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="10-5"]') as HTMLElement;
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    await act(async () => { (l.querySelector('[data-ent-saisie-sorte-choix="dernier"]') as HTMLInputElement).click(); });
+    await saisirDate(l.querySelector('[data-ent-saisie-date-champ]') as HTMLInputElement, '2026-12-02');
+    expect((l.querySelector('[data-ent-saisie-date-valider]') as HTMLButtonElement).disabled).toBe(true);
+    expect(l.querySelector('[data-ent-saisie-futur]')?.textContent).toBe('La date du dernier entretien ne peut pas être dans le futur.');
   });
 });

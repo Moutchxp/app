@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({ table: [] as Ligne[], journal: [] as unknown[][], 
 const executer = async (s: string, v: unknown[] = []) => {
   const t = s.replace(/\s+/g, ' ');
   if (t.startsWith('SELECT entretien_a_prevoir AS a FROM gestion_annuaire_lot')) return { rows: [{ a: true }] };
+  if (t.startsWith('SELECT (now() AT TIME ZONE')) return { rows: [{ j: '2026-12-01' }] };
   if (t.includes('FROM gestion_lot_entretien WHERE id = $1 AND lot_id = $2 AND retire_le IS NULL FOR UPDATE'))
     return { rows: h.table.filter((l) => l.id === v[0] && l.lot_id === v[1] && !l.retire).map((l) => ({ sorte: l.sorte, nom: l.nom, d: l.date })) };
   if (t.startsWith('UPDATE gestion_lot_entretien SET retire_le = now()')) { h.table.forEach((l) => { if (l.id === v[0]) l.retire = true; }); return { rows: [], rowCount: 1 }; }
@@ -35,7 +36,7 @@ beforeEach(() => {
 describe('🔴🔴 l’écriture : la donnée du formulaire du bien, lue telle quelle par la fiche', () => {
   it('date et périodicité écrites (l’entretien sans date retiré, le même entretien daté ajouté) ; la fiche relit exactement ces valeurs', async () => {
     const r = await poserDateAnniversaireManquante(548, 7, { dateAnniversaire: '2027-01-20', periodicite: 24 }, AUTEUR);
-    expect(r).toEqual({ ok: true, libelle: 'Chaudière', dateAnniversaire: '2027-01-20', periodiciteMois: 24 });
+    expect(r).toEqual({ ok: true, libelle: 'Chaudière', dateAnniversaire: '2027-01-20', periodiciteMois: 24, dateDernierEntretien: null });
     expect(h.table.find((l) => l.id === 7)?.retire).toBe(true);
     expect(await lireEntretiens(548)).toEqual({ aPrevoir: true, entretiens: [
       { sorte: 'ramonage', nom: null, dateAnniversaire: '2027-03-01', periodiciteMois: 12 }, { sorte: 'chaudiere', nom: null, dateAnniversaire: '2027-01-20', periodiciteMois: 24 }] });
@@ -67,7 +68,23 @@ describe('🔴🔴 les refus du serveur (rien n’est écrit)', () => {
   it('la route : l’action « date-anniversaire », derrière le droit Location ; aucun mail', () => {
     const r = readFileSync('app/(admin)/api/admin/location/entretiens/route.ts', 'utf8');
     expect(r).toContain("if (corps?.action === 'date-anniversaire') {");
-    expect(r).toContain('poserDateAnniversaireManquante(lot, ent, { dateAnniversaire: corps.dateAnniversaire, periodicite: corps.periodicite }, auteur)');
+    expect(r.replace(/\s+/g, ' ')).toContain('poserDateAnniversaireManquante(lot, ent, { dateAnniversaire: corps.dateAnniversaire, periodicite: corps.periodicite, sorteDate: corps.sorteDate, dateDernierEntretien: corps.dateDernierEntretien }, auteur)');
     expect(readFileSync('app/lib/location/entretienAnnexeRepo.ts', 'utf8')).not.toMatch(/mettreEnFile|envoyer|gmail/i);
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 5) « Date du dernier entretien » : la date anniversaire = dernier entretien + périodicité, calculée au serveur', () => {
+  it('15/03/2026 + 12 mois → 15/03/2027 ; + 24 mois → 15/03/2028 ; la fiche relit la date calculée ; le journal garde les deux dates', async () => {
+    const r = await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier', dateDernierEntretien: '2026-03-15', periodicite: 24 }, AUTEUR);
+    expect(r).toEqual({ ok: true, libelle: 'Chaudière', dateAnniversaire: '2028-03-15', periodiciteMois: 24, dateDernierEntretien: '2026-03-15' });
+    expect((await lireEntretiens(548))?.entretiens.find((e) => e.sorte === 'chaudiere')).toEqual({ sorte: 'chaudiere', nom: null, dateAnniversaire: '2028-03-15', periodiciteMois: 24 });
+    expect((h.journal[0] as unknown[])[2]).toBe('Entretien — Chaudière : dernier entretien le 15/03/2026 → date anniversaire 15/03/2028 · périodicité 24 mois (2 ans)');
+  });
+  it('un dernier entretien dans le futur : refusé, rien n’est écrit ; aujourd’hui : accepté ; un choix inconnu : refusé', async () => {
+    expect(await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier', dateDernierEntretien: '2026-12-02', periodicite: 12 }, AUTEUR))
+      .toEqual({ ok: false, motif: 'La date du dernier entretien est dans le futur : un entretien à venir n’est pas un entretien réalisé. Rien n’est enregistré.' });
+    expect(h.table.filter((l) => l.retire)).toEqual([]);
+    expect((await poserDateAnniversaireManquante(548, 7, { sorteDate: 'pirate', dateAnniversaire: '2027-01-01', periodicite: 12 }, AUTEUR)).ok).toBe(false);
+    expect((await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier', dateDernierEntretien: '2026-12-01', periodicite: 12 }, AUTEUR))).toMatchObject({ ok: true, dateAnniversaire: '2027-12-01' });
   });
 });
