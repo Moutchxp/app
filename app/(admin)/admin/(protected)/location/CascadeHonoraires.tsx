@@ -1,6 +1,8 @@
 'use client';
 
 import { cascadeAuCentime } from '../../../../lib/location/suivi/tableauBord';
+import { ttcCentimes } from '../../../../lib/transaction/locationCa';
+import { sansTvaSuivi, useMontantSuivi, type MontantSuivi } from './MontantsSuivi';
 
 /**
  * ══ 🔴 Arno (24/10/2026) — LA CASCADE DES HONORAIRES ═══════════════════════════════════════════════════════════════════════════
@@ -17,13 +19,20 @@ export function CascadeHonoraires({ ca, apporteur, collegue, nomApporteur, nomCo
   ca: number; apporteur: number; collegue: number | null; nomApporteur: string; nomCollegue?: string | null; repere?: string; compacte?: boolean;
 }) {
   const c = cascadeAuCentime({ ca, apporteur, collegue });
+  // 🔴 Arno (30/11/2026) — dans le Suivi du mois, l'unité choisie (« Montants HT | TTC ») : les honoraires × 1,20 au centime, les commissions de
+  // l'apporteur et du collègue sans TVA, le net = la différence des montants affichés. Hors du Suivi (annuaire, « Fiche et cumul ») : aucune
+  // unité, les montants s'écrivent comme avant.
+  const U = useMontantSuivi();
+  const caTtc = ttcCentimes(c.ca);
+  const netTtc = caTtc - U.ttcC(sansTvaSuivi(c.apporteur)) - (c.collegue === null ? 0 : U.ttcC(sansTvaSuivi(c.collegue)));
+  const mt = (x: MontantSuivi) => (U.u === null ? euros(x.ht) : U.m(x));
   return (
     <dl className={`cas${compacte ? ' cas--compacte' : ''}`} data-cascade={repere ?? ''}>
       <style>{CSS_CASCADE}</style>
-      <div data-cascade-ligne="ca"><dt>Honoraires HT</dt><dd>{euros(c.ca)}</dd></div>
-      <div data-cascade-ligne="apporteur"><dt>− Dû à l’apporteur ({nomApporteur})</dt><dd>{euros(c.apporteur)}</dd></div>
-      {c.collegue !== null && <div data-cascade-ligne="collegue"><dt>− Dû au collègue ({nomCollegue ?? '—'})</dt><dd>{euros(c.collegue)}</dd></div>}
-      <div className="cas-net" data-cascade-ligne="net"><dt>= Net agence HT</dt><dd>{euros(c.net)}</dd></div>
+      <div data-cascade-ligne="ca"><dt>{U.mot('Honoraires HT')}</dt><dd>{mt({ ht: c.ca, ttcC: caTtc })}</dd></div>
+      <div data-cascade-ligne="apporteur"><dt>− Dû à l’apporteur ({nomApporteur})</dt><dd>{mt(sansTvaSuivi(c.apporteur))}</dd></div>
+      {c.collegue !== null && <div data-cascade-ligne="collegue"><dt>− Dû au collègue ({nomCollegue ?? '—'})</dt><dd>{mt(sansTvaSuivi(c.collegue))}</dd></div>}
+      <div className="cas-net" data-cascade-ligne="net"><dt>= {U.mot('Net agence HT')}</dt><dd>{mt({ ht: c.net, ttcC: netTtc })}</dd></div>
     </dl>
   );
 }

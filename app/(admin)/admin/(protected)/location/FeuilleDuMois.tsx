@@ -35,7 +35,7 @@ import { posterSuivi } from './suiviApi';
 import { useParametresSuivi } from './SuiviCommercial';
 import { regrouperParBien, sommeDuGroupe, type LienAnnexeAffiche } from '../../../../lib/location/suivi/biensRegroupes';
 import { sansTvaSuivi, useMontantSuivi } from './MontantsSuivi';
-import { caTtcC } from '../../../../lib/transaction/locationCa';
+import { caTtcC, ttcCentimes } from '../../../../lib/transaction/locationCa';
 import { FAMILLE_GESTION } from '../../../../lib/location/suivi/tableauBord';
 
 /**
@@ -178,7 +178,7 @@ export function FeuilleDuMois({ d, lignes, ctx, annee, mois, negociateur, onDeta
               <thead><tr>
                 <th scope="col" className="fdm-nom">Bien</th>
                 <th scope="colgroup" colSpan={2} className="fdm-nom">Propriétaires</th><th scope="colgroup" colSpan={2} className="fdm-nom">Locataires</th>
-                <th scope="col">Total CA HT</th><th scope="col">Gestion</th><th scope="col" className="fdm-nom">Apporteurs d’affaires</th>
+                <th scope="col">{U.mot('Total CA HT')}</th><th scope="col">Gestion</th><th scope="col" className="fdm-nom">Apporteurs d’affaires</th>
                 <th scope="col">Coms apporteurs d’affaires</th><th scope="col"><span className="fdm-cache">Détail</span></th>
               </tr></thead>
               <tbody>
@@ -199,14 +199,16 @@ export function FeuilleDuMois({ d, lignes, ctx, annee, mois, negociateur, onDeta
                         {a.type !== 'bail' && <span className="loc-pastille">{a.type === 'avenant' ? 'Avenant' : 'Gestion seule'}</span>}
                         {a.rattachement !== 'rattache' && <span className="loc-pastille" title="Ligne reprise du suivi mensuel, sans bail de l’outil">{a.rattachement === 'douteux' ? 'à vérifier' : 'historique'}</span>}
                       </th>
-                      <td data-mot="Hono. propriétaire HT" className="fdm-montant">{eur(a.honoProprietaireHt)}</td>
+                      {/* 🔴 Arno (30/11/2026) — dans l'unité choisie (« Montants HT | TTC »), la règle du Suivi annuel : honoraires × 1,20 au centime
+                          (le locataire = le TTC de la ligne − celui du propriétaire) ; prime et commission d'apporteur sans TVA. */}
+                      <td data-mot={U.mot('Hono. propriétaire HT')} className="fdm-montant">{U.m(a.honoProprietaireHt)}</td>
                       <td data-mot="Locataires" className="fdm-nom">{a.libelleLocataire || '—'}</td>
-                      <td data-mot="Hono. locataire HT" className="fdm-montant">{eur(a.honoLocataireHt)}</td>
-                      <td data-mot="Total CA HT" className="fdm-montant tdb-fort">{eur(caLigne(a))}</td>
+                      <td data-mot={U.mot('Hono. locataire HT')} className="fdm-montant">{U.m({ ht: a.honoLocataireHt, ttcC: caTtcC(a) - ttcCentimes(a.honoProprietaireHt) })}</td>
+                      <td data-mot={U.mot('Total CA HT')} className="fdm-montant tdb-fort">{U.m({ ht: caLigne(a), ttcC: caTtcC(a) })}</td>
                       <td data-mot="Gestion" className={`fdm-montant${prime === 0 ? ' fdm-vide' : ''}`}>
-                        {prime === 0 ? '' : primeSaisieALaMain(a) ? <PrimeSaisieMain montant={eur(prime)} repere={id} /> : eur(prime)}</td>
+                        {prime === 0 ? '' : primeSaisieALaMain(a) ? <PrimeSaisieMain montant={U.m(sansTvaSuivi(prime))} repere={id} /> : U.m(sansTvaSuivi(prime))}</td>
                       <td data-mot="Apporteurs d’affaires" className={`fdm-nom${app.source === null ? ' fdm-vide' : ''}`} data-apporteur-source={app.source ?? undefined}>{app.texte}</td>
-                      <td data-mot="Coms apporteurs d’affaires" className={`fdm-montant${auCentime(coms) === 0 ? ' fdm-vide' : ''}`}>{auCentime(coms) === 0 ? '' : eur(coms)}</td>
+                      <td data-mot="Coms apporteurs d’affaires" className={`fdm-montant${auCentime(coms) === 0 ? ' fdm-vide' : ''}`}>{auCentime(coms) === 0 ? '' : U.m(sansTvaSuivi(coms))}</td>
                       <td className="fdm-chevron-case">
                         <button type="button" className="fdm-chevron" aria-expanded={ouvert} aria-controls={`fdm-detail-${id}`} data-deplier-ligne={id}
                           aria-label={`${ouvert ? 'Replier' : 'Déplier'} le détail — ${a.libelleProprietaire || 'ligne'}`}>
@@ -743,7 +745,7 @@ function BlocNegociateur({ x, mois, mots }: { x: CascadeNegociateur; mois: strin
  * information ne tient jamais à la seule couleur — la bulle « prime saisie à la main » au survol, au toucher (sans déplier la ligne) et au
  * focus clavier ; Échap ou la perte du focus la referment. Le montant ne change pas.
  */
-export function PrimeSaisieMain({ montant, repere }: { montant: string; repere: string }) {
+export function PrimeSaisieMain({ montant, repere }: { montant: ReactNode; repere: string }) {
   const [ouvert, setOuvert] = useState(false);
   const id = `fdm-prime-main-${repere}`;
   return (
@@ -762,6 +764,9 @@ export function PrimeSaisieMain({ montant, repere }: { montant: string; repere: 
  * colonne ne change pas. Une annexe détachée (bien autonome) n'est pas dans les liens : sa ligne reste à elle, sans mention d'annexe.
  */
 function TableGestion({ lignes, perdus, regle, liens }: { lignes: readonly LigneGestion[]; perdus: boolean; regle: RegleAnnexes; liens?: readonly LienAnnexeAffiche[] }) {
+  // 🔴 Arno (30/11/2026) — dans l'unité choisie : les honoraires de gestion × 1,20 au centime (la règle du Portefeuille) ; le loyer n'est pas un
+  // honoraire de l'agence : il s'écrit comme avant, sans unité (`data-montant-hors-unite`).
+  const U = useMontantSuivi();
   if (lignes.length === 0) return <p className="loc-muet">{perdus ? 'Aucun mandat perdu ce mois-ci.' : 'Aucune nouvelle gestion ce mois-ci.'}</p>;
   const groupes = regrouperParBien(lignes, liens);
   return (
@@ -781,18 +786,18 @@ function TableGestion({ lignes, perdus, regle, liens }: { lignes: readonly Ligne
                 note={gr.principalAbsent ? (perdus ? 'Le lot principal n’est pas sorti de la gestion ce mois-ci : seule son annexe figure ici.' : 'Le lot principal n’est pas entré en gestion ce mois-ci : seule son annexe figure ici.') : null}
                 extra={(x) => {
                   const mx = gr.principal === null ? null : honorairesGestionMensuels(x.ligne);
-                  return <span className="anx-bulle-extra">{annexeNonComptee(x.lotId, x.ligne.effetLe, regle) ? ' — annexe non comptée' : ''}{mx !== null ? ` — ${eur(mx)} / mois (inclus)` : ''}</span>;
+                  return <span className="anx-bulle-extra">{annexeNonComptee(x.lotId, x.ligne.effetLe, regle) ? ' — annexe non comptée' : ''}{mx !== null ? <> — {U.m(mx)} / mois (inclus)</> : ''}</span>;
                 }} />
               {l.origine === 'fichier' && <span className="loc-pastille" title={[l.commentaire, l.lotId === null ? 'Bien non rattaché' : null].filter(Boolean).join(' · ') || undefined}
                 data-perte-fichier>suivi mensuel{l.lotId === null ? ' · non rattaché' : ''}</span>}</th>
             <td data-mot="Propriétaire">{l.proprietaire || '—'}</td>
             {perdus ? <><td data-mot="Sortie le">{l.origine === 'fichier' ? `${dateFr(l.effetLe).slice(3)} (mois)` : dateFr(l.effetLe)}</td>
               <td data-mot="Statut d’arrivée">{STATUT_ARRIVEE[l.apres] ?? l.apres}</td></>
-              : <><td data-mot="Loyer (cc)">{(() => { const cc = loyerChargesComprises(l); return cc === null ? <span className="loc-muet">à saisir</span> : eur(cc); })()}</td>
+              : <><td data-mot="Loyer (cc)">{(() => { const cc = loyerChargesComprises(l); return cc === null ? <span className="loc-muet">à saisir</span> : <span data-montant-hors-unite="loyer">{eur(cc)}</span>; })()}</td>
                 <td data-mot="Taux">{l.tauxHt === null ? '—' : `${String(l.tauxHt).replace('.', ',')} %`}</td></>}
             <td data-mot={perdus ? 'Perdu / mois' : 'Honoraires / mois'} title={l.origine === 'fichier' && m !== null ? `Déduit : loyers ${eur(l.loyerHc ?? 0)} cc (fichier) × ${String(l.tauxHt).replace('.', ',')} % HT — ${l.tauxSource === 'conditions' ? 'taux des conditions du bail' : l.tauxSource === 'wippimmo' ? 'taux WIPPIMMO du bien' : 'taux par défaut de l’agence'}` : undefined}>
-              {m === null ? '—' : eur(m)}{l.origine === 'fichier' && m !== null && <span className="fdm-deduit" aria-label="valeur déduite"> *</span>}</td>
-            <td data-mot={perdus ? 'Perdu / an' : 'Honoraires / an'}>{m === null ? '—' : eur(m * 12)}</td>
+              {m === null ? '—' : U.m(m)}{l.origine === 'fichier' && m !== null && <span className="fdm-deduit" aria-label="valeur déduite"> *</span>}</td>
+            <td data-mot={perdus ? 'Perdu / an' : 'Honoraires / an'}>{m === null ? '—' : U.m(m * 12)}</td>
           </tr>
         );
       })}</tbody>
@@ -829,6 +834,8 @@ const LIBELLE_MODE_PRIME: Record<ModePrime, string> = { regle: 'Règle de l’ag
  * Chaque valeur porte `data-champ` (son libellé).
  */
 function DetailLigne({ a, ctx, statutManuel, onRelire }: { a: ActiviteLue; ctx: ContexteCalcul; statutManuel: boolean; onRelire: () => void }) {
+  // 🔴 Arno (30/11/2026) — dans l'unité choisie : commissions et prime sans TVA (le même montant dans les deux unités).
+  const U = useMontantSuivi();
   const col = collegueDeLigne(a, ctx.apporteurs);
   const taux = tauxAffichage(a, ctx.apporteurs);
   const prime = primeDe(a, ctx.regles);
@@ -846,7 +853,7 @@ function DetailLigne({ a, ctx, statutManuel, onRelire }: { a: ActiviteLue; ctx: 
     ['Origine du contact', a.origineContact ? libelleOrigineContact(a.origineContact, a.origineContactPrecision) : <span className="loc-muet">à renseigner</span>],
     ['Apporteur', a.apporteurNom ?? '—'],
     ['Collègue', col === null ? '—' : aRat ? <span className="fdm-orange">à rattacher</span> : (col as { libelle: string }).libelle],
-    ['Hono. d’apporteur', a.apporteurNom === null && a.apporteurId === null ? '—' : `${eur(commissionApporteurDe(a, ctx.apporteurs))}${taux === null ? '' : ` (${pct(taux)})`}`],
+    ['Hono. d’apporteur', a.apporteurNom === null && a.apporteurId === null ? '—' : <>{U.m(sansTvaSuivi(commissionApporteurDe(a, ctx.apporteurs)))}{taux === null ? '' : ` (${pct(taux)})`}</>],
     // 🔴 Arno (24/10/2026, 419) — le collègue qui a apporté cet apporteur, quand il est rémunéré sur ce dossier.
     ...(() => {
       const r = remunerationCollegueDe(a, ctx.apporteurs);
@@ -854,10 +861,10 @@ function DetailLigne({ a, ctx, statutManuel, onRelire }: { a: ActiviteLue; ctx: 
       // 🔴 Arno (25/10/2026) — calcul mensuel du bien : le montant du dernier mois calculé (il suit le loyer révisé et la vacance).
       const gm = a.gestionMensuelle?.mois.filter((m) => m.mois <= (ctx.aujourdhui ?? '9999-12').slice(0, 7) && m.collegue !== 0) ?? [];
       const mensuel = gm.length > 0 ? gm[gm.length - 1].collegue : commissionCollegueMensuelleDe(a, ctx.apporteurs);
-      const texte = `${r.collegue.libelle} — ${eur(commissionCollegueSignatureDe(a, ctx.apporteurs))}${mensuel > 0 ? ` + ${eur(mensuel)} / mois${gm.length > 0 ? ' (dernier mois calculé)' : ''} (${libelleDuree(r.regle.dureeAnnees)})` : ''}`;
+      const texte = <>{r.collegue.libelle} — {U.m(sansTvaSuivi(commissionCollegueSignatureDe(a, ctx.apporteurs)))}{mensuel > 0 ? <> + {U.m(sansTvaSuivi(mensuel))} / mois{gm.length > 0 ? ' (dernier mois calculé)' : ''} ({libelleDuree(r.regle.dureeAnnees)})</> : ''}</>;
       return [['Commission collègue (apport)', texte] as [string, ReactNode]];
     })(),
-    ['Prime de gestion', prime === 0 ? 'Aucune' : eur(prime)],
+    ['Prime de gestion', prime === 0 ? 'Aucune' : U.m(sansTvaSuivi(prime))],
     ['Choix de prime', LIBELLE_MODE_PRIME[modePrimeDeLigne(a, ctx)]],
     ['Négociateur', a.negociateurLibelle || '—'],
     ['Client', a.origineProprietaire ? LIBELLE_ORIGINE[a.origineProprietaire] : '—'],

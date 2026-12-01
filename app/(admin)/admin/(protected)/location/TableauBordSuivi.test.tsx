@@ -288,7 +288,7 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
     expect(nbsp(container.querySelector('[data-base-negociateur="Jean-Baptiste PONS"]')?.textContent)).toBe(total('ca-net'));
     expect(total('primes')).toBe('650,00 €');
     // 🔴 Arno (27/10/2026) — avec / sans gestion / à qualifier : les statuts du bien regroupés (« CA par statut du bien »), plus la case.
-    const euros = (t: string | null | undefined): number => Number((t ?? '').replace(/[\s\u00a0\u202f€]/g, '').replace('−', '-').replace(',', '.'));
+    const euros = (t: string | null | undefined): number => Number(nbsp(t).replace(/[\s\u00a0\u202f€]/g, '').replace('−', '-').replace(',', '.'));
     const statut = (n: string) => euros(container.querySelector(`[data-statut-ca="${n}"] [data-mot="CA HT"]`)?.textContent);
     expect(euros(total('avec'))).toBe(Math.round((statut('nouveau_gestion') + statut('relocation')) * 100) / 100);
     expect(euros(total('sans'))).toBe(Math.round((statut('nouveau_sans_gestion') + statut('client_hors_gestion')) * 100) / 100);
@@ -1172,19 +1172,19 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       await act(async () => { barre(9).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
       expect(container.querySelector('[data-bulle="survol"]')).toBeNull();
       const bulle = container.querySelector('[data-histo-detail] [data-bulle="sous"]')!;
-      expect(bulle.querySelector('.tdb-bulle-titre')?.textContent).toBe('Septembre 2026'); // 🔴 LOT CV : l'année du graphique dans le titre
+      expect(bulle.querySelector('.tdb-bulle-titre')?.textContent).toBe('Septembre 2026 (HT)'); // 🔴 LOT CV : l'année du graphique dans le titre
       expect([...bulle.querySelectorAll('[data-bulle-bloc]')].map((b) => b.getAttribute('data-bulle-bloc'))).toEqual(['courant', 'n1']);
       expect(bulle.querySelector('[data-bulle-bloc="courant"]')?.className).toContain('tdb-bulle-bloc--courant');
       expect(bulle.querySelector('[data-bulle-bloc="n1"]')?.className).toContain('tdb-bulle-bloc--n1');
-      expect(nbsp(bulle.querySelector('[data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT15 471,70 €Baux17');
-      expect(nbsp(bulle.querySelector('[data-bulle-bloc="n1"]')?.textContent)).toBe('2025CA HT2 000,00 €Baux1');
+      expect(nbsp(bulle.querySelector('[data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT15 471,70 € (18 566,04 € TTC)Baux17');
+      expect(nbsp(bulle.querySelector('[data-bulle-bloc="n1"]')?.textContent)).toBe('2025CA HT2 000,00 € (2 400,00 € TTC)Baux1');
       expect(nbsp(bulle.querySelector('[data-bulle-pied]')?.textContent)).toBe('Écart+13 471,70 € (+673,6 %)');
       await act(async () => { container.querySelector('.tdb-histo-zone')!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
       expect(container.querySelector('[data-bulle="survol"]')).toBeNull();
       // Le détail sous le graphique : la même bulle, pour le mois de l'onglet (octobre, en cours : 0).
       const sous = h.querySelector('[data-histo-detail] [data-bulle="sous"]')!;
-      expect(sous.querySelector('.tdb-bulle-titre')?.textContent).toBe('Octobre 2026'); // 🔴 LOT DE : au repos, le mois choisi (l'onglet : octobre)
-      expect(nbsp(sous.querySelector('[data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT0,00 €Baux0');
+      expect(sous.querySelector('.tdb-bulle-titre')?.textContent).toBe('Octobre 2026 (HT)'); // 🔴 LOT DE : au repos, le mois choisi (l'onglet : octobre)
+      expect(nbsp(sous.querySelector('[data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT0,00 € (0,00 € TTC)Baux0');
     });
 
     it('Arno (23/10/2026) : le détail est À DROITE du graphique, dans la même carte ; il montre le mois choisi et suit la barre survolée', async () => {
@@ -1192,12 +1192,12 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       const rangee = container.querySelector('[data-bloc="histogramme-mois"] [data-histo-rangee]')!;
       expect([...rangee.children].map((e) => e.className)).toEqual(['tdb-histo-graphe', 'tdb-histo-detail', 'loc-muet tdb-histo-legende']);
       const titre = () => container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent;
-      expect(titre()).toBe('Octobre 2026'); // 🔴 LOT DE : au repos, le mois choisi
+      expect(titre()).toBe('Octobre 2026 (HT)'); // 🔴 LOT DE : au repos, le mois choisi
       await act(async () => { barre(9).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-      expect(titre()).toBe('Septembre 2026');
+      expect(titre()).toBe('Septembre 2026 (HT)');
       expect(container.querySelector('[data-histo-detail] [data-ecart]')?.getAttribute('data-ecart')).toBe('positif');   // +13 471,70 € : vert
       await act(async () => { container.querySelector('.tdb-histo-zone')!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
-      expect(titre()).toBe('Octobre 2026'); // en quittant le graphique : le mois choisi
+      expect(titre()).toBe('Octobre 2026 (HT)'); // en quittant le graphique : le mois choisi
     });
 
     it('🔴 LOT DF : aucun mois pâle (le graphique de base) ; le mois choisi en rouge ; Cumul : le point choisi plus gros ; un clic change le mois', async () => {
@@ -1206,11 +1206,11 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       expect(barre(10).querySelector('.tdb-barre--courante')).not.toBeNull();
       await act(async () => { barre(9).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
       expect([barre(9).querySelector('.tdb-barre--courante') !== null, container.querySelectorAll('[data-bloc="histogramme-mois"] .tdb-barre-annee--pale').length]).toEqual([true, 0]);
-      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Septembre 2026');
+      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Septembre 2026 (HT)');
       await act(async () => { (container.querySelector('[data-cumul-bouton]') as HTMLElement).click(); });
       const points = [...container.querySelectorAll('[data-bloc="histogramme-mois"] [data-point-cumul]')];
       expect([points.filter((p) => p.getAttribute('r') === '5').map((p) => p.getAttribute('data-point-cumul')), points.filter((p) => p.classList.contains('tdb-point--pale')).length]).toEqual([['9'], 0]);
-      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Cumul 2026 à fin septembre');
+      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Cumul 2026 à fin septembre (HT)');
     });
 
     it('un clic sur une barre ouvre l’onglet de ce mois ; le détail s’écrit sous le graphique (lisible au toucher)', async () => {
@@ -1219,8 +1219,8 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       expect(container.querySelector('[data-onglet-mois="9"]')?.getAttribute('aria-selected')).toBe('true');
       expect(container.querySelector('[data-feuille-mois]')?.getAttribute('data-feuille-mois')).toBe('2026-09');
       expect(barre(9).querySelector('.tdb-barre--courante')).not.toBeNull();
-      expect(nbsp(container.querySelector('[data-histo-detail] [data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT15 471,70 €Baux17');
-      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Septembre 2026'); // 🔴 LOT CV : le mois cliqué
+      expect(nbsp(container.querySelector('[data-histo-detail] [data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT15 471,70 € (18 566,04 € TTC)Baux17');
+      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Septembre 2026 (HT)'); // 🔴 LOT CV : le mois cliqué
     });
 
     it('les filtres s’appliquent ; N−1 absente : pas de barre N−1, pas de légende N−1', async () => {
@@ -1237,8 +1237,8 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       expect(sous.querySelector('[data-bulle-pied]')?.textContent).toBe('N−1 non importée');
       // 🔴 LOT CV — un mois à venir : « Décembre 2026 — à venir », à 0 (plus de case vide).
       await act(async () => { barre(12).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Décembre 2026 — à venir');
-      expect(nbsp(container.querySelector('[data-histo-detail] [data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT0,00 €Baux0');
+      expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Décembre 2026 — à venir (HT)');
+      expect(nbsp(container.querySelector('[data-histo-detail] [data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT0,00 € (0,00 € TTC)Baux0');
     });
   });
 
@@ -1403,11 +1403,11 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       points().forEach((v, i) => expect(v).toBeCloseTo(attendu[i], 6));
       await act(async () => { container.querySelector('[data-mois-cumul="11"]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
       const det = container.querySelector('[data-histo-detail]')!;
-      expect(det.querySelector('.tdb-bulle-titre')?.textContent).toBe('Cumul 2026 à fin novembre — à venir'); // 🔴 LOT CV
-      expect(nbsp(det.querySelector('[data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT0,00 €Baux0');
+      expect(det.querySelector('.tdb-bulle-titre')?.textContent).toBe('Cumul 2026 à fin novembre — à venir (HT)'); // 🔴 LOT CV
+      expect(nbsp(det.querySelector('[data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA HT0,00 € (0,00 € TTC)Baux0');
       // Le mois survolé : le cumul de l'année, celui de N−1, l'écart « +x € (+y %) ».
       await act(async () => { container.querySelector('[data-mois-cumul="9"]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-      expect(nbsp(det.querySelector('[data-bulle-bloc="n1"]')?.textContent)).toBe('2025CA HT3 000,00 €Baux2');
+      expect(nbsp(det.querySelector('[data-bulle-bloc="n1"]')?.textContent)).toBe('2025CA HT3 000,00 € (3 600,00 € TTC)Baux2');
       expect(nbsp(det.querySelector('[data-bulle-pied]')?.textContent)).toMatch(/^Écart\+[\d ]+,\d\d € \(\+[\d ,]+ %\)$/);
     });
 
@@ -1644,7 +1644,7 @@ describe('🔴 Arno (25/10/2026) — les tuiles centrées ; « Biens en gestion 
 });
 
 describe('🔴 Arno (25/10/2026) — « Résumé du mois » : le bas de feuille par familles', () => {
-  const euros = (t: string | null | undefined): number => Number((t ?? '').replace(/[\s  €]/g, '').replace('−', '-').replace(',', '.'));
+  const euros = (t: string | null | undefined): number => Number(nbsp(t).replace(/[\s  €]/g, '').replace('−', '-').replace(',', '.'));
   const septembre = async () => { await monter('mois'); await act(async () => { (container.querySelector('[data-onglet-mois="9"]') as HTMLButtonElement).click(); }); };
   const bas = () => container.querySelector('[data-bloc="bas-de-feuille"]') as HTMLElement;
 
@@ -2715,13 +2715,12 @@ describe('🔴 LOT LO2 — le Suivi annuel en « Montants HT | TTC » (le sélec
     // le TTC n'est PAS le total × 1,20 : chaque ligne est mise au centime d'abord (la règle de la page Location)
     expect(brut('[data-historique-ca="2026"]')).toMatch(new RegExp(`^${eurFr(attenduCa)} € TTC`));
   });
-  it('le Suivi du mois et les autres outils : aucun sélecteur, les montants comme avant (HT, sans parenthèses)', async () => {
+  it('🔴 Arno (30/11/2026) — le Suivi du mois a désormais son sélecteur (épreuves ci-dessous) ; il ne lit pas la mémoire du Suivi annuel : HT à l’ouverture', async () => {
     window.localStorage.setItem('trx-affichage-montants', 'ttc');
     window.history.replaceState(null, '', '/?annee=2026&mois=9');
     await monter('mois');
-    expect(container.querySelector('[data-affichage-montants]')).toBeNull();
-    expect(container.querySelectorAll('[data-montant-unite]')).toHaveLength(0);
-    expect(brut('[data-tuile="ca-mois"] .tdb-tuile-valeur')).toBe('15 471,70 €');
+    expect(container.querySelector('[data-filtres] .sv-champ-unite [data-affichage-montants="ht"]')).not.toBeNull();
+    expect(brut('[data-tuile="ca-mois"] .tdb-tuile-valeur')).toBe('15 471,70 € HT (18 566,04 € TTC)');
   });
   it('téléphone : le sélecteur passe à la ligne, à droite (au-dessus des filtres)', async () => {
     await monter('annee');
@@ -2845,5 +2844,120 @@ describe('🔴 LOT LO15 — Suivi annuel en TTC : variable, rétrocessions, comm
     for (const k of ['commissions', 'resultat', 'primes', 'variable', ...('retrocessions' in ttc ? ['retrocessions'] : [])]) expect([k, ttc[k]]).toEqual([k, ht[k]]);
     expect(ttc.ca).toBeGreaterThan(ht.ca);
     expect(variableTtc).toBe(ht.variable);
+  });
+});
+
+describe('🔴 Arno (30/11/2026, 23h05) — « Montants HT / TTC » sur le Suivi du mois : « HT par défaut », « il doit switcher tous les chiffres de la page »', () => {
+  const brut = (t: string | null | undefined) => (t ?? '').replace(/[\u00a0\u202f]/g, ' ');
+  /** Le montant écrit en grand (« 1 234,56 € TTC ») d'un élément, en centimes. */
+  const grand = (sel: string, dans: ParentNode = container): number => {
+    const t = brut(dans.querySelector(sel)?.querySelector('.sv-mt-grand')?.textContent ?? dans.querySelector(sel)?.textContent);
+    return Math.round(Number(t.replace(/(HT|TTC)/g, '').replace(/[^\d,−-]/g, '').replace('−', '-').replace(',', '.')) * 100);
+  };
+  const septembre = async () => { window.history.replaceState(null, '', '/?annee=2026&mois=9'); await monter('mois'); };
+  const passer = async (u: 'ht' | 'ttc') => { await act(async () => { (container.querySelector(`[data-afficher="${u}"]`) as HTMLButtonElement).click(); }); await calmer(); };
+  const de = (prefixe: string) => donnees.activites.filter((a) => a.dateSignature.startsWith(prefixe));
+
+  it('HT par défaut à chaque ouverture, même si le Suivi annuel a retenu TTC ; le même bouton que le Suivi annuel, au même endroit', async () => {
+    window.localStorage.setItem('trx-affichage-montants', 'ttc');
+    await septembre();
+    expect(container.querySelector('[data-filtres] .sv-champ-unite [data-affichage-montants="ht"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-montant-unite="ttc"]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-montant-unite="ht"]').length).toBeGreaterThan(20);
+    await passer('ttc');
+    expect(container.querySelectorAll('[data-montant-unite="ht"]')).toHaveLength(0);
+    expect(window.localStorage.getItem('trx-affichage-montants')).toBe('ttc'); // la mémoire du Suivi annuel n'est pas touchée
+    // une nouvelle ouverture : HT de nouveau
+    act(() => { root.unmount(); }); root = createRoot(container);
+    await septembre();
+    expect(container.querySelector('[data-affichage-montants="ht"]')).not.toBeNull();
+  });
+
+  it('en TTC : chaque montant soumis à la TVA = la somme du HT × 1,20 au centime de ses lignes (la règle du Suivi annuel) ; les pourcentages et les nombres ne changent pas', async () => {
+    const { caTtcC, ttcCentimes } = await import('../../../../lib/transaction/locationCa');
+    await septembre();
+    await deplierCarteMois();
+    const pctTuile = brut(container.querySelector('[data-tuile="ca-mois"] .tdb-tuile-n1')?.textContent).replace(/^.* en 2025 /, '');
+    const nbHt = container.querySelector('[data-ligne-a="nb"]')?.textContent;
+    await passer('ttc');
+    const sept = de('2026-09');
+    expect(grand('[data-tuile="ca-mois"] .tdb-tuile-valeur')).toBe(sept.reduce((t, a) => t + caTtcC(a), 0));
+    expect(brut(container.querySelector('[data-tuile="ca-mois"] .tdb-tuile-mot')?.textContent)).toBe('CA TTC — septembre');
+    expect(grand('[data-tuile="ca-mois"] .tdb-tuile-n1')).toBe(de('2025-09').reduce((t, a) => t + caTtcC(a), 0));
+    expect(brut(container.querySelector('[data-tuile="ca-mois"] .tdb-tuile-n1')?.textContent).replace(/^.* en 2025 /, '')).toBe(pctTuile);
+    const cumul = donnees.activites.filter((a) => a.dateSignature >= '2026-01' && a.dateSignature.slice(0, 7) <= '2026-09');
+    expect(grand('[data-tuile="ca-cumul"] .tdb-tuile-valeur')).toBe(cumul.reduce((t, a) => t + caTtcC(a), 0));
+    // la carte « Le mois » : chaque ligne avec sa règle
+    const ligneA = (k: string) => grand(`[data-ligne-a="${k}"] td`);
+    expect(ligneA('ca')).toBe(sept.reduce((t, a) => t + caTtcC(a), 0));
+    expect(ligneA('caProprietaire')).toBe(sept.reduce((t, a) => t + ttcCentimes(a.honoProprietaireHt), 0));
+    expect(ligneA('caProprietaire') + ligneA('caLocataire')).toBe(ligneA('ca'));
+    expect(ligneA('avecGestion') + ligneA('sansGestion')).toBe(ligneA('ca'));
+    expect(container.querySelector('[data-ligne-a="nb"]')?.textContent).toBe(nbHt);
+    expect(brut(container.querySelector('[data-ligne-a="ca"] th')?.textContent)).toBe('TOTAL CA TTC');
+    // le tableau des baux : chaque ligne, honoraires × 1,20 au centime
+    for (const a of sept) {
+      const tr = container.querySelector(`[data-ligne-feuille="${CSS.escape(String(a.id))}"]`)!;
+      expect(grand('[data-mot="Hono. propriétaire TTC"]', tr)).toBe(ttcCentimes(a.honoProprietaireHt));
+      expect(grand('[data-mot="Total CA TTC"]', tr)).toBe(caTtcC(a));
+    }
+    // le graphique « Mois par mois » : la barre de septembre et son encadré, en TTC (l'autre unité entre parenthèses)
+    expect(Math.round(Number(container.querySelector('[data-barre-mois="9"] [data-valeur]')?.getAttribute('data-valeur')) * 100)).toBe(sept.reduce((t, a) => t + caTtcC(a), 0));
+    expect(container.querySelector('[data-histo-detail] .tdb-bulle-titre')?.textContent).toBe('Septembre 2026 (TTC)');
+    expect(brut(container.querySelector('[data-histo-detail] [data-bulle-bloc="courant"]')?.textContent)).toBe('2026CA TTC18 566,04 € (15 471,70 € HT)Baux17');
+  });
+
+  it('les montants SANS TVA (commissions d’apporteurs, primes, rétrocessions, commission brute) sont les mêmes en HT et en TTC', async () => {
+    await septembre();
+    await deplierCarteMois();
+    const sansTva = ['apporteurs', 'primes', 'retrocessions', 'commission'];
+    const lire = () => sansTva.map((k) => grand(`[data-ligne-a="${k}"] td`));
+    const resume = () => ['apporteurs-externes', 'apporteurs-internes', 'primes', 'retrocessions'].map((k) => grand(`[data-total="${k}"]`));
+    const coms = () => [...container.querySelectorAll('[data-ligne-feuille] [data-mot="Coms apporteurs d’affaires"]')].map((td) => brut(td.querySelector('.sv-mt-grand')?.textContent).replace(/ (HT|TTC)$/, ''));
+    const [ht, resumeHt, comsHt] = [lire(), resume(), coms()];
+    expect(ht.some((x) => x > 0)).toBe(true);
+    await passer('ttc');
+    expect(lire()).toEqual(ht);
+    expect(resume()).toEqual(resumeHt);
+    expect(coms()).toEqual(comsHt);
+  });
+
+  it('🔴 aucun montant de la page n’échappe au formateur : en TTC, chaque « … € » écrit est dans l’unité (le grand montant et l’autre entre parenthèses)', async () => {
+    donnees = { ...donnees, gestionLignes: [{ lotId: 7, libelle: '1 rue Fictive', proprietaire: 'DUPONT', effetLe: '2026-09-12', avant: 'location_seule', apres: 'en_gestion', loyerHc: 1000, provisions: 100, base: 'cc', tauxHt: 6 }] };
+    await septembre();
+    await deplierCarteMois();
+    await passer('ttc');
+    // le panneau déplié d'une ligne (détail, cascade) et les blocs repliés de la page : tout ouvert
+    const avecApporteur = de('2026-09').find((a) => a.apporteurNom !== null) ?? de('2026-09')[0];
+    await act(async () => { (container.querySelector(`[data-deplier-ligne="${CSS.escape(String(avecApporteur.id))}"]`) as HTMLButtonElement).click(); });
+    await deplierNet();
+    const echappes: string[] = [];
+    let vus = 0;
+    const marche = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let n = marche.nextNode(); n !== null; n = marche.nextNode()) {
+      const t = brut(n.textContent);
+      if (!/\d,\d\d ?€/.test(t)) continue;
+      const el = n.parentElement!;
+      if (el.closest('style') !== null) continue;
+      vus += 1;
+      // un montant de l'unité (`U.m`), ou l'encadré du graphique (son unité dans le titre, l'autre entre parenthèses — celui du Suivi annuel)
+      if (el.closest('[data-montant-unite="ttc"]') !== null) continue;
+      // le loyer d'une nouvelle gestion : ce n'est pas un honoraire de l'agence, il s'écrit sans unité (le seul cas, marqué)
+      if (el.closest('[data-montant-hors-unite="loyer"]') !== null) continue;
+      if (el.closest('.tdb-bulle') !== null && el.closest('.tdb-bulle')!.querySelector('.tdb-bulle-titre')?.textContent?.endsWith('(TTC)')) continue;
+      // la cascade du négociateur (`U.g`, la même du Suivi annuel) : ses lignes sont dans l'unité
+      if (el.closest('.fnc') !== null) continue;
+      echappes.push(`${t.trim()} ← ${el.closest('[data-bloc],[data-section],[data-tuile],[data-ligne-feuille],[data-detail-ligne]')?.outerHTML.slice(0, 80) ?? el.outerHTML.slice(0, 80)}`);
+    }
+    expect(echappes).toEqual([]);
+    expect(container.querySelector('[data-bloc="nouvelles-gestions"] [data-mot="Honoraires / mois"] [data-montant-unite="ttc"]')).not.toBeNull();
+    expect(vus).toBeGreaterThan(150); // l'épreuve a bien parcouru les montants de la page (tuiles, carte, tableau, résumé, panneau, cascade)
+  });
+
+  it('hors du Suivi (annuaire, « Fiche et cumul ») : la cascade des honoraires s’écrit comme avant, sans unité', async () => {
+    const { CascadeHonoraires } = await import('./CascadeHonoraires');
+    await act(async () => { root.render(createElement(CascadeHonoraires, { ca: 1000, apporteur: 100, collegue: null, nomApporteur: 'X' })); });
+    expect(container.querySelectorAll('[data-montant-unite]')).toHaveLength(0);
+    expect(container.querySelector('[data-cascade-ligne="ca"] dd')?.textContent).toBe('1\u202f000,00\u00a0€');
   });
 });

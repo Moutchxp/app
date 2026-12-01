@@ -18,7 +18,7 @@ import { gliEntre } from '../../../../lib/location/suivi/margeGli';
 import { anneesDeLaPeriode, anneesProposees, choixDeLAdresse, dansPeriode, finAnneeMois, moisDeLaPeriode, parametresDe, periodeDe, periodePrecedente, titreApporteursPeriode, type ChoixPeriode } from '../../../../lib/location/suivi/periodeSuivi';
 import { comparaisonsAnnees, historiquePeriode, tuilesPeriode } from '../../../../lib/location/suivi/suiviPeriode';
 import { ListeChoix } from './ListeChoix';
-import { BoutonAffichage, CSS_BOUTON_AFFICHAGE, useAffichageRetenu } from '../transaction/commun';
+import { BoutonAffichage, CSS_BOUTON_AFFICHAGE, useAffichageRetenu, type UniteAffichage } from '../transaction/commun';
 import { CSS_MONTANTS_SUIVI, formateurSuivi, FournisseurUniteSuivi, sansTvaSuivi, useMontantSuivi, type MontantSuivi } from './MontantsSuivi';
 import { caTtcC, sommesActivites, ttcCentimes } from '../../../../lib/transaction/locationCa';
 
@@ -212,8 +212,11 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
     return () => { vivant = false; };
   }, [horsFenetre, cmp.annee, n]);
   const [filtre, setFiltre] = useState<Filtre>({});
-  // 🔴 LOT LO2 (Arno) — « Montants HT | TTC » : le choix du Suivi Chiffre d'affaires (même composant, même mémoire) ; le Suivi annuel seulement.
+  // 🔴 LOT LO2 (Arno) — « Montants HT | TTC » : le choix du Suivi Chiffre d'affaires (même composant, même mémoire) au Suivi annuel.
   const [uniteChoisie, setUnite] = useAffichageRetenu();
+  // 🔴 Arno (30/11/2026, 23h05) — le Suivi du mois a le même bouton : « il faut qu'il soit sur la position HT par défaut, et il doit switcher tous les
+  // chiffres de la page en HT ou TTC comme il le fait sur la page de suivi annuel » — HT à chaque ouverture (le choix n'est pas retenu).
+  const [uniteMois, setUniteMois] = useState<UniteAffichage>('ht');
   const [lu, setLu] = useState<{ annee: number; d: DonneesTableau } | { annee: number; erreur: string } | null>(null);
   const [detail, setDetail] = useState<Detail>(null);
   useEffect(() => {
@@ -264,7 +267,8 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
     return () => window.removeEventListener('resize', mesurer);
   }, [histoOuvert, d, vue]);
 
-  const unite = vue === 'annee' ? uniteChoisie : null;
+  const unite: UniteAffichage = vue === 'annee' ? uniteChoisie : uniteMois;
+  const changerUnite = vue === 'annee' ? setUnite : setUniteMois;
   if (lu === null || (lu.annee !== annee)) return <p className="gst-info" role="status">Chargement du tableau de bord…</p>;
   if ('erreur' in lu) return <p className="gst-erreur" role="alert">{lu.erreur}</p>;
   if (d === null) return null;
@@ -283,6 +287,9 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
   const cumul = B[mois - 1];
   const varCumul = cumul.caCumuleN1 === 0 ? null : (cumul.caCumule - cumul.caCumuleN1) / cumul.caCumuleN1;
   const idsCumul = B.slice(0, mois).flatMap((p) => p.ids);
+  /** Les lignes d'un mois (les affaires filtrées) : le TTC d'un CA de N−1 = la somme TTC de ses lignes, comme celui de l'année. */
+  const idsMois = (a: number, m: number): (number | string)[] => lignesDePeriode(lignes, { annee: a, mois: m }).map((x) => x.id);
+  const idsCumulN1 = Array.from({ length: mois }, (_, i) => idsMois(annee - 1, i + 1)).flat();
   const C = sectionApporteurs(lignes, ctx, periode, moisP);
   // 🔴 Arno (25/10/2026, 426) — la règle des annexes : à partir de la bascule, une annexe ne compte ni en entrée, ni en sortie, ni dans le stock.
   const regleA = regleAnnexesDe(d);
@@ -335,7 +342,7 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
   return (
     <FournisseurUniteSuivi value={{ u: unite, parId }}>
     <div className="tdb" data-tableau-de-bord {...(unite !== null ? { 'data-unite-montants': unite } : {})}>
-      <style>{CSS_TABLEAU_BORD + CSS_FEUILLE_MOIS + CSS_BLOC_REPLIE + (vue === 'annee' ? CSS_BOUTON_AFFICHAGE + CSS_MONTANTS_SUIVI : '')}</style>
+      <style>{CSS_TABLEAU_BORD + CSS_FEUILLE_MOIS + CSS_BLOC_REPLIE + CSS_BOUTON_AFFICHAGE + CSS_MONTANTS_SUIVI}</style>
       {!d.disponible && <p className="loc-alerte loc-alerte--orange" role="status" data-tdb-sans-migration>Mise à jour de la base à appliquer (migration 406) : le tableau de bord se remplira dès qu’elle le sera.</p>}
 
       {vue === 'mois' && (
@@ -397,7 +404,8 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
           <ListeChoix options={[{ id: 'nouveau', libelle: 'Nouveaux clients' }, { id: 'deja', libelle: 'Déjà clients' }]} valeur={filtre.origine ?? ''} vide="Nouveaux et déjà clients" libelle="Client"
             onChange={(v) => poser({ origine: v === 'nouveau' || v === 'deja' ? v : null })} donnees={{ 'data-filtre': 'origine' }} /></label>
         {/* 🔴 LOT LO2 (Arno) — « Montants HT | TTC », en haut à droite (au téléphone : à la ligne, à droite) : le sélecteur du Suivi Chiffre d'affaires. */}
-        {vue === 'annee' && unite !== null && <div className="tdb-champ sv-champ-unite"><span id="sv-unite-mot">Montants</span><BoutonAffichage unite={unite} onChange={setUnite} /></div>}
+        {/* 🔴 Arno (30/11/2026) — le même sélecteur au Suivi du mois, au même endroit. */}
+        <div className="tdb-champ sv-champ-unite"><span id="sv-unite-mot">Montants</span><BoutonAffichage unite={unite} onChange={changerUnite} /></div>
       </form>
       {vue === 'annee' && periodeLue.message !== null && choix === periodeLue.choix && <p className="loc-alerte loc-alerte--orange" role="status" data-periode-incoherente>{periodeLue.message}</p>}
       {vue === 'annee' && <p className="tdb-periode" data-periode-libelle>Période : <strong>{P.libelle}</strong></p>}
@@ -431,18 +439,20 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
         </ul>
       ) : (
       <ul className="tdb-tuiles" aria-label="L’essentiel">
-        <li><button type="button" className="tdb-tuile" onClick={ouvrir(`CA HT — ${NOMS_MOIS[mois - 1]} ${annee}`, A.courant.ids)} data-tuile="ca-mois">
-          <span className="tdb-tuile-mot">CA HT — {NOMS_MOIS[mois - 1].toLowerCase()}</span>
-          <strong className="tdb-tuile-valeur">{eur(A.courant.ca)}</strong>
-          <span className="tdb-tuile-n1">{sansN1 ? `${annee - 1} : non importé` : `${eur(A.precedent.ca)} en ${annee - 1} (${signe(A.variationCa)})`}</span></button></li>
+        {/* 🔴 Arno (30/11/2026) — dans l'unité choisie (« Montants HT | TTC ») : le CA (et celui de N−1) = la somme TTC de ses lignes ; le
+            pourcentage, inchangé. */}
+        <li><button type="button" className="tdb-tuile" onClick={ouvrir(`${U.mot('CA HT')} — ${NOMS_MOIS[mois - 1]} ${annee}`, A.courant.ids)} data-tuile="ca-mois">
+          <span className="tdb-tuile-mot">{U.mot('CA HT')} — {NOMS_MOIS[mois - 1].toLowerCase()}</span>
+          <strong className="tdb-tuile-valeur">{U.m(caM(A.courant.ca, A.courant.ids))}</strong>
+          <span className="tdb-tuile-n1">{sansN1 ? `${annee - 1} : non importé` : <>{U.m(caM(A.precedent.ca, A.precedent.ids))} en {annee - 1} ({signe(A.variationCa)})</>}</span></button></li>
         <li><button type="button" className="tdb-tuile" onClick={ouvrir(`Baux signés — ${NOMS_MOIS[mois - 1]} ${annee}`, A.courant.ids)} data-tuile="baux-mois">
           <span className="tdb-tuile-mot">Baux signés — {NOMS_MOIS[mois - 1].toLowerCase()}</span>
           <strong className="tdb-tuile-valeur">{A.courant.nbBaux}{A.courant.nbAvenants + A.courant.nbGestionSeule > 0 && <small> + {A.courant.nbAvenants + A.courant.nbGestionSeule} autre(s)</small>}</strong>
           <span className="tdb-tuile-n1">{sansN1 ? `${annee - 1} : non importé` : `${A.precedent.nbBaux} en ${annee - 1} (${signe(A.variationNb)})`}</span></button></li>
         <li><button type="button" className="tdb-tuile" onClick={ouvrir(`CA cumulé — janvier à ${NOMS_MOIS[mois - 1].toLowerCase()} ${annee}`, idsCumul)} data-tuile="ca-cumul">
           <span className="tdb-tuile-mot">CA cumulé {annee} (à fin {NOMS_MOIS[mois - 1].toLowerCase()})</span>
-          <strong className="tdb-tuile-valeur">{eur(cumul.caCumule)}</strong>
-          <span className="tdb-tuile-n1">{sansN1 ? `${annee - 1} : non importé` : `${eur(cumul.caCumuleN1)} en ${annee - 1} (${signe(varCumul)})`}</span></button></li>
+          <strong className="tdb-tuile-valeur">{U.m(caM(cumul.caCumule, idsCumul))}</strong>
+          <span className="tdb-tuile-n1">{sansN1 ? `${annee - 1} : non importé` : <>{U.m(caM(cumul.caCumuleN1, idsCumulN1))} en {annee - 1} ({signe(varCumul)})</>}</span></button></li>
         <li><button type="button" className="tdb-tuile" data-tuile="gestion"
           onClick={() => setDetail({ titre: `Gestion — ${NOMS_MOIS[Number(Dm.mois.slice(5)) - 1].toLowerCase()} ${Dm.mois.slice(0, 4)}`, lots: [{ titre: 'Entrés en gestion', ids: Dm.lotsEntres }, { titre: 'Sortis de la gestion', ids: Dm.lotsSortis }] })}>
           <span className="tdb-tuile-mot">Biens en gestion</span>
@@ -471,11 +481,19 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
         /* 🔴 Arno (25/10/2026) — le MODE CUMUL : la courbe du cumul depuis janvier de la mesure choisie, l'année face à N−1, sur le modèle de
            « Le cumul de <année> » (le même composant `CourbeCumul`) : CA → CA HT cumulé ; Baux → baux cumulés ; Gestion → SOLDE de gestions
            cumulé (entrées − sorties, la source de la section Gestion). L'année en cours s'arrête au mois courant (pas de plat à venir). */
-        const motCumul = mesure === 'ca' ? 'CA HT' : mesure === 'baux' ? 'baux signés' : 'solde de gestions';
-        const parMoisN = mesure === 'ca' ? B.map((p) => p.ca) : mesure === 'baux' ? B.map((p) => p.nb) : soldeGestionParMois(d.gestion.transitions, annee, regleA);
-        const parMoisN1 = mesure === 'ca' ? B.map((p) => p.caN1) : mesure === 'baux' ? B.map((p) => p.nbN1) : soldeGestionParMois(d.gestion.transitions, annee - 1, regleA);
+        const motCumul = mesure === 'ca' ? U.mot('CA HT') : mesure === 'baux' ? 'baux signés' : 'solde de gestions';
+        /* 🔴 Arno (30/11/2026) — le CA dans l'unité choisie (« Montants HT | TTC ») : chaque mois = la somme TTC de ses lignes (N−1 aussi) ; l'encadré
+           dit l'autre unité entre parenthèses, exacte — le même encadré que « Année par année » du Suivi annuel. Baux et gestions : des nombres. */
+        const caN = B.map((p) => caM(p.ca, p.ids));
+        const caN1 = B.map((p, i) => caM(p.caN1, idsMois(annee - 1, i + 1)));
+        const autreDe = (x: MontantSuivi): number => (unite === 'ttc' ? x.ht : U.ttcDe(x));
+        const uniteBulle: Pick<InfoBarre, 'motCa' | 'autre'> = { motCa: U.mot('CA HT'), autre: { mot: unite === 'ttc' ? 'HT' : 'TTC', facteur: unite === 'ttc' ? 1 / 1.2 : 1.2 } };
+        const parMoisN = mesure === 'ca' ? caN.map(U.v) : mesure === 'baux' ? B.map((p) => p.nb) : soldeGestionParMois(d.gestion.transitions, annee, regleA);
+        const parMoisN1 = mesure === 'ca' ? caN1.map(U.v) : mesure === 'baux' ? B.map((p) => p.nbN1) : soldeGestionParMois(d.gestion.transitions, annee - 1, regleA);
         const cumulN = cumulDepuisJanvier(parMoisN);
         const cumulN1 = cumulDepuisJanvier(parMoisN1);
+        const autreN = cumulDepuisJanvier(caN.map(autreDe));
+        const autreN1 = cumulDepuisJanvier(caN1.map(autreDe));
         const bauxN = cumulDepuisJanvier(B.map((p) => p.nb));
         const bauxN1 = cumulDepuisJanvier(B.map((p) => p.nbN1));
         const moisCourbe = moisDeLaCourbe(annee, jour);
@@ -488,16 +506,16 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
           const aVenir = aVenirMois(k) || indisponible;
           const zero = aVenirMois(k) && !indisponible;
           const titre = `Cumul ${annee} à fin ${NOMS_MOIS[k - 1].toLowerCase()}${aVenirMois(k) ? ' — à venir' : ''}`;
-          if (mesure === 'ca') return { titre, courant: { libelle: String(annee), ca: zero ? 0 : aVenir ? null : cumulN[k - 1], nb: zero ? 0 : aVenir ? null : bauxN[k - 1] },
-            precedent: sansN1 ? null : { libelle: String(annee - 1), ca: cumulN1[k - 1], nb: bauxN1[k - 1] } };
+          if (mesure === 'ca') return { titre, ...uniteBulle, courant: { libelle: String(annee), ca: zero ? 0 : aVenir ? null : cumulN[k - 1], caAutre: zero ? 0 : aVenir ? null : autreN[k - 1], nb: zero ? 0 : aVenir ? null : bauxN[k - 1] },
+            precedent: sansN1 ? null : { libelle: String(annee - 1), ca: cumulN1[k - 1], caAutre: autreN1[k - 1], nb: bauxN1[k - 1] } };
           return { titre, compte: motCompte, courant: { libelle: String(annee), ca: zero ? 0 : aVenir ? null : cumulN[k - 1], nb: null },
             precedent: sansN1Mesure ? null : { libelle: String(annee - 1), ca: cumulN1[k - 1], nb: null } };
         };
         const infoMois = (i: number): InfoBarre => {
           const p = B[i]; const aVenir = aVenirMois(i + 1);
           const titre = `${NOMS_MOIS[i]} ${annee}${aVenir ? ' — à venir' : ''}`;
-          if (mesure === 'ca') return { titre, courant: { libelle: String(annee), ca: aVenir ? 0 : p.ca, nb: aVenir ? 0 : p.nb },
-            precedent: sansN1 ? null : { libelle: String(annee - 1), ca: p.caN1, nb: p.nbN1 } };
+          if (mesure === 'ca') return { titre, ...uniteBulle, courant: { libelle: String(annee), ca: aVenir ? 0 : U.v(caN[i]), caAutre: aVenir ? 0 : autreDe(caN[i]), nb: aVenir ? 0 : p.nb },
+            precedent: sansN1 ? null : { libelle: String(annee - 1), ca: U.v(caN1[i]), caAutre: autreDe(caN1[i]), nb: p.nbN1 } };
           const v = mesure === 'baux' ? p.nb : gestionN[i];
           const v1 = mesure === 'baux' ? p.nbN1 : gestionN1[i];
           return { titre, compte: motDetail, courant: { libelle: String(annee), ca: aVenir ? (indisponible ? null : 0) : v, nb: null },
@@ -509,7 +527,7 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
         <section className="tdb-section" aria-labelledby="tdb-histo" data-bloc="histogramme-mois" data-mesure={mesure}>
           <EnteteGraphe id="tdb-histo" mesure={mesure} onMesure={setMesure} cumul={cumulMois} onBasculer={() => setCumulMois((c) => !c)} motPeriode="Mensuel"
             titre={cumulMois ? <>Mois par mois — {annee} <small className="loc-muet">({motCumul}, cumulé depuis janvier ; un mois s’ouvre d’un clic)</small></>
-              : mesure === 'ca' ? <>Mois par mois — {annee} <small className="loc-muet">(CA HT ; un mois s’ouvre d’un clic)</small></>
+              : mesure === 'ca' ? <>Mois par mois — {annee} <small className="loc-muet">({U.mot('CA HT')} ; un mois s’ouvre d’un clic)</small></>
               : <>Mois par mois — {annee} <small className="loc-muet">({mm.titre} ; un mois s’ouvre d’un clic)</small></>} />
           {mesure === 'gestion' && !d.gestion.disponible && <p className="loc-muet tdb-note">Statut du bien : migration 403 non appliquée — pas encore de nouvelles gestions à compter.</p>}
           {cumulMois ? (
@@ -518,13 +536,13 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
               bulle={bulleCumul} onChoisir={setMois} />
           ) : (
           <Histogramme attribut="data-barre-mois" courante={mois} onChoisir={setMois} entier={mesure !== 'ca'}
-            aria={`${mesure === 'ca' ? 'CA HT' : motDetail} par mois, ${annee}${sansN1Mesure ? '' : ` et ${annee - 1}`}`}
+            aria={`${mesure === 'ca' ? U.mot('CA HT') : motDetail} par mois, ${annee}${sansN1Mesure ? '' : ` et ${annee - 1}`}`}
             legende={{ courant: String(annee), n1: sansN1Mesure ? null : String(annee - 1) }}
             barres={B.map((p, i) => {
               // Un mois à venir de l'année en cours : pas de barre (pas de 0 trompeur) ; un mois passé sans activité : 0.
               const aVenir = annee === Number(jour.slice(0, 4)) && i + 1 > Number(jour.slice(5, 7));
               if (mesure === 'ca') {
-                return { cle: i + 1, libelle: COURT[i], valeur: aVenir ? null : p.ca, n1: sansN1 ? null : p.caN1, info: infoMois(i) };
+                return { cle: i + 1, libelle: COURT[i], valeur: aVenir ? null : U.v(caN[i]), n1: sansN1 ? null : U.v(caN1[i]), info: infoMois(i) };
               }
               const v = mesure === 'baux' ? p.nb : gestionN[i];
               const v1 = mesure === 'baux' ? p.nbN1 : gestionN1[i];
@@ -594,18 +612,30 @@ export function TableauBordSuivi({ vue = 'annee' }: { vue?: 'mois' | 'annee'; ad
                 if (l.k === 'primes') return primeDe(a, ctx.regles) > 0;
                 return true;
               }));
-              const valeur = (x: number): string => (l.k === 'nb' ? String(x) : eur(x));
+              /* 🔴 Arno (30/11/2026) — dans l'unité choisie, la règle de TVA de chaque ligne (celle du Suivi annuel) : un CA (total, propriétaires,
+                 locataires, avec / sans gestion) = la somme TTC de ses lignes ; « CA HT − apporteurs » = ce TTC moins les commissions (sans TVA) ;
+                 commissions d'apporteurs, primes, rétrocessions et commission brute : sans TVA. Le nombre de baux et les pourcentages : inchangés. */
+              const enUnite = (t: TotauxPeriode): MontantSuivi => {
+                const ls = U.lignes(ids(t));
+                if (l.k === 'ca' || l.k === 'avecGestion' || l.k === 'sansGestion') return caM(t[l.k], ids(t));
+                if (l.k === 'caProprietaire') return { ht: t.caProprietaire, ttcC: ls.reduce((s2, a) => s2 + ttcCentimes(a.honoProprietaireHt), 0) };
+                if (l.k === 'caLocataire') return { ht: t.caLocataire, ttcC: ls.reduce((s2, a) => s2 + caTtcC(a) - ttcCentimes(a.honoProprietaireHt), 0) };
+                if (l.k === 'caNet') return { ht: t.caNet, ttcC: U.ttcC(caM(t.ca, t.ids)) - Math.round((t.ca - t.caNet + Number.EPSILON) * 100) };
+                return sansTvaSuivi(t[l.k]);
+              };
+              const valeur = (t: TotauxPeriode): ReactNode => (l.k === 'nb' ? String(t.nb) : U.m(enUnite(t)));
+              const ecartLigne = (): ReactNode => (l.k === 'nb' ? ecartNb(c - p) : P === null ? null : ecartM(enUnite(A.courant), enUnite(P)));
               const total = l.k === 'ca';
               return (
                 <tr key={l.k} className={total ? 'tdb-fort tdb-a-total' : undefined} data-ligne-a={l.k}
                   onClick={total ? (e) => { if ((e.target as Element).closest('.tdb-chiffre') === null) ouvrirCarte(); } : undefined}>
-                  <th scope="row">{l.mot}</th>
-                  <td data-mot={`${NOMS_MOIS[mois - 1]} ${annee}`} data-a-total={total ? 'courant' : undefined}>{chiffre(valeur(c), `${l.mot} — ${NOMS_MOIS[mois - 1]} ${annee}`, ids(A.courant), `a-${l.k}`)}</td>
-                  <td data-mot={`${NOMS_MOIS[cmp.mois - 1]} ${cmp.annee}`} data-a-total={total ? 'compare' : undefined}>{P === null ? <span className="loc-muet">…</span> : sansCmp ? <span className="loc-muet">—</span> : chiffre(valeur(p), `${l.mot} — ${NOMS_MOIS[cmp.mois - 1]} ${cmp.annee}`, ids(P))}</td>
+                  <th scope="row">{U.mot(l.mot)}</th>
+                  <td data-mot={`${NOMS_MOIS[mois - 1]} ${annee}`} data-a-total={total ? 'courant' : undefined}>{chiffre(valeur(A.courant), `${U.mot(l.mot)} — ${NOMS_MOIS[mois - 1]} ${annee}`, ids(A.courant), `a-${l.k}`)}</td>
+                  <td data-mot={`${NOMS_MOIS[cmp.mois - 1]} ${cmp.annee}`} data-a-total={total ? 'compare' : undefined}>{P === null ? <span className="loc-muet">…</span> : sansCmp ? <span className="loc-muet">—</span> : chiffre(valeur(P), `${U.mot(l.mot)} — ${NOMS_MOIS[cmp.mois - 1]} ${cmp.annee}`, ids(P))}</td>
                   {total ? (
                     <td data-mot="Écart" className={`tdb-a-ecart tdb-signe tdb-signe--${ecartCa === null ? 'nul' : sensDe(ecartCa)}`} data-a-ecart={ecartCa === null ? 'nul' : sensDe(ecartCa)}>
-                      {ecartCa === null ? '—' : ecartEtPct(ecartEur(ecartCa), variation(A.courant.ca, P!.ca))}</td>
-                  ) : <td data-mot="Écart" className="tdb-a-ecart-ligne">{sansCmp ? '—' : ecartEtPct(l.k === 'nb' ? ecartNb(c - p) : ecartEur(c - p), variation(c, p))}</td>}
+                      {ecartCa === null ? '—' : <>{ecartLigne()} ({signe(variation(A.courant.ca, P!.ca))})</>}</td>
+                  ) : <td data-mot="Écart" className="tdb-a-ecart-ligne">{sansCmp ? '—' : <>{ecartLigne()} ({signe(variation(c, p))})</>}</td>}
                 </tr>
               );
             })}
