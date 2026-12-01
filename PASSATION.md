@@ -2977,6 +2977,24 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
    (copie de `assurance-pno/page.tsx`) et `retourSousPages.test.ts`, le bouton de `location/page.tsx`. Paramètres et minuterie le prennent d'office.
 7. **Épreuves** : un fichier `app/lib/suivis/<suivi>.test.ts` (config, textes, refus, passages) et l'écran (`Suivi….test.tsx`) ; `npm test` complet.
 
+### 01/12/2026, 23h48 → 02/12/2026 — recette en panne (cause : le serveur, pas le code), mémoire du typage, rotation OVH installable seule — `3d8d5b33`, `e9a7ed5c`, `394fe7f1` (NON en production, NON poussé, aucune migration)
+- **Panne** « Lecture impossible » sur « 20 % à restituer » et « Assurance PNO » : le `next dev` de recette (lancé 26 h plus tôt) avait perdu, au rechargement à chaud
+  de Turbopack pendant L2, un module de `/api/admin/gestion/preavis` (« module factory is not available » sur `vingtPourcentRepo`, 318 réponses 500, aucun cycle
+  d'imports ; journal gardé : `.captures/panne-recette-2348/serveur-avant-relance.log`). **Serveur RELANCÉ** avec la même commande
+  (`RECETTE_URL_PUBLIQUE=… RECETTE_ENVOI_REEL_VERS=a.jorel@sansvisavis.com npm run recette > .captures/recette-interception/serveur-2026-11-23.log 2>&1`, tunnel
+  cloudflared inchangé). `3d8d5b33` : la sonde `app/lib/suivis/sondeEcrans.itest.ts` (à lancer À LA DEMANDE après une série de modifications pendant que le
+  serveur tourne) interroge le VRAI serveur, Gestion et Location : tout répond (20 % 0,54 s ; Entretiens 0,17 s ; suivis 0,07–0,09 s ; Gestion 0,78 s ; boîte 0,89 s).
+  Commande : `DATABASE_URL=…/svav_recette SONDE_COMPTE=a.jorel@sansvisavis.com npx vitest run --config vitest.integration.config.ts app/lib/suivis/sondeEcrans.itest.ts`.
+- `e9a7ed5c` : `npm test` et `npm run typecheck` donnent 8 Go à tsc (sans cache : ~5,4 Go) — éprouvé, cache mis de côté : vert.
+- Date PNO saisie sur la ligne → « Assurance PNO » passe à « Oui » : VALIDÉ par Arno (23h48).
+- `394fe7f1` ROTATION OVH SEULE (production à 87 %) : `deploy/sauvegarde/rotation-ovh-autonome.mjs` (même code, sans dépendance, empreinte des sources en tête)
+  et `rotation-ovh-autonome.conf` (même fichier systemd que celui de l'application : un seul branchement). Hors dépôt : `.captures/maj/11-installer-rotation-ovh.sh`
+  (nouveau) ; `.captures/maj/10-rotation-ovh.sh` choisit sur le serveur le code de current s'il y est (inchangé), sinon `outils/rotation-ovh`. À LANCER PAR ARNO,
+  dans l'ordre : `bash .captures/maj/11-installer-rotation-ovh.sh` → `bash .captures/maj/10-rotation-ovh.sh --essai` → (le même jour)
+  `bash .captures/maj/10-rotation-ovh.sh --appliquer`. La mise en production complète (526 à 538) n'a rien à faire de plus : le branchement autonome reste valide
+  (hors de current) ; un `10 --appliquer` ultérieur le remplace par celui de l'application, au même fichier. Scripts `1` à `6` NON recalés ; rien lancé sur svav-prod.
+- Le bloc d'état de la Gestion reste sur les trois nouveaux écrans (réponse d'Arno attendue).
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
