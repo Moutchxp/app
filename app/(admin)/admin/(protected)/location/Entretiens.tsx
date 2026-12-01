@@ -414,4 +414,6 @@ export const CSS_ENTRETIENS = `
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
+.ent-facture textarea[data-ent-appel-commentaire]{display:block;width:100%;box-sizing:border-box;min-height:5.2em;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:9px;font:inherit;line-height:1.5;color:var(--color-svv-ink);background:var(--color-svv-surface);resize:vertical}
+.ent-facture textarea[data-ent-appel-commentaire]:focus{border-color:var(--color-svv-ink);outline:none}
 `;

@@ -72,6 +72,9 @@ describe('🔴🔴 « Noter un appel »', () => {
     expect(document.querySelector('[data-ent-appel-refus]')?.textContent).toBe('Choisissez le résultat de l’appel.');
     expect(posts).toEqual([]);
     await act(async () => { (f.querySelector('[data-ent-appel-resultat]') as HTMLElement).click(); }); await calmer();
+    // 🔴 (14h59, point 5) le commentaire : un vrai champ, bordé, d'au moins 3 lignes
+    expect((f.querySelector('[data-ent-appel-commentaire]') as HTMLTextAreaElement).rows).toBeGreaterThanOrEqual(3);
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain('.ent-facture textarea[data-ent-appel-commentaire]{display:block;width:100%;box-sizing:border-box;min-height:5.2em;padding:10px 12px;border:1px solid var(--color-svv-line-strong)');
     expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toContain('A laissé un message');
     const opt = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === 'Promet d’envoyer la facture') as HTMLElement;
     await act(async () => { opt.click(); }); await calmer();
