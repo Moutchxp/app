@@ -58,14 +58,14 @@ describe('🔴🔴 les textes EXACTS d’Arno', () => {
   const liste = '— Chaudière (date limite dépassée depuis le 26/11/2026)\n— Ramonage (à réaliser avant le 01/05/2027)';
   it('« Suite à appel — échange »', () => {
     expect(texteModeleEntretien('appel_echange', { logement: ADR, echeances: es, aujourdhui: J })).toEqual({
-      objet: `Suite à notre échange téléphonique — entretien de votre logement, ${ADR}`,
+      objet: `Suite à notre échange téléphonique — entretien de votre logement — Chaudière et Ramonage — ${ADR}`,
       texte: ['Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
         'Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, le justificatif (facture ou attestation) de l’entretien suivant :',
         liste, 'Dès réception, nous mettrons votre dossier à jour.', 'Nous restons à votre disposition pour tout complément d’information.'].join('\n\n') });
   });
   it('« Suite à appel — message laissé » (l’intérêt du locataire)', () => {
     expect(texteModeleEntretien('appel_message', { logement: ADR, echeances: es, aujourdhui: J })).toEqual({
-      objet: `Entretien de votre logement — suite à notre appel, ${ADR}`,
+      objet: `Entretien de votre logement — suite à notre appel — Chaudière et Ramonage — ${ADR}`,
       texte: ['Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
         'Notre appel concernait l’entretien suivant de votre logement, qui est à votre charge et doit être réalisé par un professionnel qualifié :',
         liste,

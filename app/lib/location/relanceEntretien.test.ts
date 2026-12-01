@@ -46,14 +46,14 @@ describe('🔴🔴 le modèle selon le rang', () => {
   });
   it('2e relance : plus ferme, le retard en jours, l’impératif de la preuve pour que les relances cessent ; aucun article de loi', () => {
     const t = texteModeleEntretien('depasse_2', { logement: LOG, echeances: [ech(1, '2026-11-15')], aujourdhui: J });
-    expect(t.objet).toBe(`2e RELANCE — entretien dépassé de 16 jours — ${LOG}`);
+    expect(t.objet).toBe(`2e RELANCE — entretien dépassé de 16 jours — Chaudière — ${LOG}`);
     expect(t.texte).toContain('Le délai d’entretien est désormais dépassé de 16 jours. Nous vous demandons impérativement');
     expect(t.texte).toContain('Nos relances ne cesseront qu’à réception de cette preuve.');
     expect(t.texte).not.toMatch(/article|décret|loi n|code civil/i);
   });
   it('rang 3 et plus : « Relance n°{rang} — entretien toujours non justifié »', () => {
     const t = texteModeleEntretien('depasse_n', { logement: LOG, echeances: [ech(1, '2026-10-29')], aujourdhui: J, rang: 4 });
-    expect(t.objet).toBe(`Relance n°4 — entretien toujours non justifié — ${LOG}`);
+    expect(t.objet).toBe(`Relance n°4 — entretien toujours non justifié — Chaudière — ${LOG}`);
     expect(t.texte).toContain('Le délai est dépassé de 33 jours.');
     expect(t.texte).toContain('nous continuerons à vous relancer, par mail et par téléphone');
     expect(t.texte).not.toMatch(/article|décret|loi n|code civil/i);
@@ -65,7 +65,7 @@ describe('🔴🔴 le modèle selon le rang', () => {
     expect(modeleConseille(l, J)).toBe('depasse_2');
     const b = brouillonDuModeleEntretien({ id: null, a: [], cc: [], cci: [], objet: '', corps: '', appel: { formule: 'Bonjour', civilites: {} } } as never, l, 'depasse_2', J, {});
     expect(b.a).toEqual(['a@exemple.test']);
-    expect(b.objet).toBe(`2e RELANCE — entretien dépassé de 16 jours — ${LOG}`);
+    expect(b.objet).toBe(`2e RELANCE — entretien dépassé de 16 jours — Chaudière — ${LOG}`);
     expect(b.entretien).toEqual({ lotId: 5, locataireId: 1, modele: 'depasse_2' });
   });
 });

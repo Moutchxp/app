@@ -61,7 +61,7 @@ describe('🔴🔴 le plan d’un passage', () => {
   it('une échéance due : UN mail au locataire, le modèle « Rappel d’entretien » avec la date ; pas encore due : rien', () => {
     const p = planDuPassage([ligne(7, 1, '_TEST Durand', [ech(1, '2027-01-15')]), ligne(8, 2, '_TEST Petit', [ech(2, '2027-03-01')])], JOUR, new Set());
     expect(p.rappels.map((r) => [r.cle, r.a, r.echeances.map((e) => e.entretienId)])).toEqual([['7-1', ['1@exemple.test'], [1]]]);
-    expect(p.rappels[0].objet).toBe('Entretien à prévoir — 7 rue _TEST');
+    expect(p.rappels[0].objet).toBe('Entretien à prévoir — Chaudière — 7 rue _TEST');
     expect(p.rappels[0].texte).toContain('— Chaudière : avant le 15/01/2027');
     expect(p.ignores).toEqual([]);
   });
@@ -164,7 +164,7 @@ describe('🔴🔴 la passe', () => {
     const [demande, auteur] = enFile.mock.calls[0] as [Record<string, unknown>, { libelle: string }];
     expect(demande).toMatchObject({ cleIdempotence: 'entretien-rappel-auto:7:1:2026-12-01', voie: 'nouveau', a: ['1@exemple.test'], cc: [], cci: [], interne: false, horsGestion: false,
       cibles: [{ sorte: 'lot', cle: 'W7', id: 7, libelle: '7 rue _TEST' }], rattachement: { position: 'suite', retires: [] } });
-    expect(String(demande.objet)).toBe('Entretien à prévoir — 7 rue _TEST');
+    expect(String(demande.objet)).toBe('Entretien à prévoir — Chaudière et Ramonage — 7 rue _TEST'); // 🔴 (lot G2) les deux entretiens du mail
     expect(String(demande.corpsHtml)).toContain('_TEST signature');
     expect(auteur.libelle).toBe('Rappel automatique des entretiens');
     expect(h.mails).toEqual([[7, 1, 'entretien-rappel-auto:7:1:2026-12-01']]); // la boîte annexe de la ligne (528, origine automatique)

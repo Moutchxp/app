@@ -1,5 +1,5 @@
 import { libelleEntretien } from './entretien';
-import { libelleModeleEntretien } from './mailEntretien';
+import { enumererEntretiens, libelleModeleEntretien } from './mailEntretien';
 import { ajouterJours, jourOuvreAPartirDe } from './rappelEntretien';
 import { statutEcheance, type LigneEntretien } from './suiviEntretien';
 
@@ -83,7 +83,9 @@ export const PREFIXE_RECETTE_ALERTE = '[RECETTE] ';
 
 /** Le mail d'alerte d'un bien : objet, texte et HTML (un bouton par locataire). `recette` : « [RECETTE] » en tête d'objet. PUR. */
 export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historique: HistoriqueRelances; recette: boolean }): { objet: string; texte: string; html: string } {
-  const objet = `${d.recette ? PREFIXE_RECETTE_ALERTE : ''}Entretien dépassé — ${a.logement} — relance n°${a.rang}`;
+  // 🔴 (lot G2) les entretiens dépassés du mail, juste après le libellé : « Entretien dépassé — Chaudière et Ramonage — 4 rue … — relance n°2 »
+  const nomsObjet = enumererEntretiens(a.echeances.map((e) => e.libelle));
+  const objet = `${d.recette ? PREFIXE_RECETTE_ALERTE : ''}Entretien dépassé — ${nomsObjet !== '' ? `${nomsObjet} — ` : ''}${a.logement} — relance n°${a.rang}`;
   const ech = a.echeances.map((e) => `${e.libelle} : date limite le ${dateFr(e.dateAnniversaire)}, ${e.joursRetard} jour${e.joursRetard > 1 ? 's' : ''} de retard (relance n°${e.rang})`);
   const hist = [
     ...d.historique.alertes.map((x) => `Alerte au service gestion n°${x.rang} le ${dateFr(x.jour)}`),

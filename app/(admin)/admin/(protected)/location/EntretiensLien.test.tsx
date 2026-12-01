@@ -47,7 +47,7 @@ describe('🔴🔴 le lien de l’alerte, connecté', () => {
     expect(l.querySelector('[data-ent-detail]')).not.toBeNull();
     const r = container.querySelector('[data-ent-mail="6-6"] [data-redaction]') as HTMLElement;
     expect(r.getAttribute('data-a')).toBe('a.jorel+entretien-cas06@sansvisavis.com');
-    expect(r.getAttribute('data-objet')).toBe('2e RELANCE — entretien dépassé de 16 jours — 6 rue _TEST');
+    expect(r.getAttribute('data-objet')).toBe('2e RELANCE — entretien dépassé de 16 jours — Chaudière — 6 rue _TEST');
     expect(window.location.search).toBe('?ecran=entretiens');
     expect(posts).toEqual([]); // rien n'est parti : l'envoi reste au clic sur « Envoyer »
   });
@@ -135,7 +135,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 15h54) après « Noter un appel » : le ma
     await act(async () => { bouton('Ouvrir le mail')!.click(); }); await calmer();
     const r = container.querySelector('[data-ent-mail="6-6"] [data-redaction]') as HTMLElement;
     expect(r.getAttribute('data-a')).toBe('a.jorel+entretien-cas06@sansvisavis.com');
-    expect(r.getAttribute('data-objet')).toBe('Suite à notre échange téléphonique — entretien de votre logement, 6 rue _TEST');
+    expect(r.getAttribute('data-objet')).toBe('Suite à notre échange téléphonique — entretien de votre logement — Chaudière — 6 rue _TEST');
     expect(posts.map((p) => (p as { action?: string }).action)).toEqual(['appel']); // l'appel seul ; aucun envoi
   });
   it('« Promet d’envoyer la facture » → « échange » ; « A laissé un message » → « message laissé »', async () => {
@@ -172,6 +172,6 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h20) le bien VACANT : la ligne du propri
       'Rappel d’entretien (propriétaire)', 'Relance — entretien à prévoir (propriétaire)', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Rappel d’entretien (propriétaire)')) as HTMLElement).click(); }); await calmer();
     expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-a')).toBe('a.jorel+entretien-cas17@sansvisavis.com');
-    expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-objet')).toBe('Entretien à prévoir — 7 rue _TEST');
+    expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-objet')).toBe('Entretien à prévoir — Chaudière — 7 rue _TEST');
   });
 });

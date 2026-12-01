@@ -37,13 +37,13 @@ describe('🔴🔴 les trois modèles pré-remplis', () => {
   it('les dates et les entretiens concernés sont insérés d’office', () => {
     const es = [ech(1, '2027-01-10'), ech(2, '2027-01-14', 'ramonage')];
     const r = texteModeleEntretien('rappel', { logement: LOGEMENT, echeances: es, aujourdhui: AUJ });
-    expect(r.objet).toBe(`Entretien à prévoir — ${LOGEMENT}`);
+    expect(r.objet).toBe(`Entretien à prévoir — Chaudière et Ramonage — ${LOGEMENT}`); // 🔴 (lot G2) les entretiens cités
     expect(r.texte).toContain('— Chaudière : avant le 10/01/2027\n— Ramonage : avant le 14/01/2027');
     expect(r.texte).toContain('avant le 10/01/2027 par un professionnel qualifié'); // la plus proche
     const rl = texteModeleEntretien('relance', { logement: LOGEMENT, echeances: es, aujourdhui: AUJ });
-    expect(rl.objet).toBe(`Relance — entretien à prévoir avant le 10/01/2027 — ${LOGEMENT}`);
+    expect(rl.objet).toBe(`Relance — entretien à prévoir avant le 10/01/2027 — Chaudière et Ramonage — ${LOGEMENT}`);
     const d = texteModeleEntretien('depasse', { logement: LOGEMENT, echeances: [ech(1, '2026-11-15')], aujourdhui: AUJ });
-    expect(d.objet).toBe(`URGENT — entretien non réalisé depuis le 15/11/2026 — ${LOGEMENT}`);
+    expect(d.objet).toBe(`URGENT — entretien non réalisé depuis le 15/11/2026 — Chaudière — ${LOGEMENT}`);
     expect(d.texte).toContain('— Chaudière : date limite dépassée depuis le 15/11/2026');
   });
   it('chaque modèle : obligation, professionnel qualifié, facture à envoyer, les risques ; AUCUN article de loi ; ton courtois', () => {

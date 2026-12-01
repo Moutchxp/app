@@ -47,7 +47,7 @@ describe('🔴🔴 le cas mixte (cas 10 : chaudière dépassée ET ramonage à v
     const t = texteModeleEntretien('depasse', { logement: '10 rue _TEST', echeances: echeancesDuModele('depasse', l, J), aujourdhui: J });
     expect(t.texte).toContain('— Chaudière : date limite dépassée depuis le 26/11/2026');
     expect(t.texte).not.toContain('Ramonage');
-    expect(t.objet).toBe('URGENT — entretien non réalisé depuis le 26/11/2026 — 10 rue _TEST'); // la date dépassée rappelée
+    expect(t.objet).toBe('URGENT — entretien non réalisé depuis le 26/11/2026 — Chaudière — 10 rue _TEST'); // la date dépassée rappelée ; 🔴 (lot G2) seul l'entretien dépassé cité
   });
 });
 

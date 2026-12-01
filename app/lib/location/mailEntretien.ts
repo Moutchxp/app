@@ -128,9 +128,32 @@ export function listeEntretiensAppel(es: readonly EcheanceEntretien[], aujourdhu
     : statutEcheance(e, aujourdhui) === 'depasse' ? ` (date limite dépassée depuis le ${dateFr(e.dateAnniversaire)})` : ` (à réaliser avant le ${dateFr(e.dateAnniversaire)})`}`).join('\n');
 }
 
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 16h20, lot G2) les entretiens CITÉS par le mail, pour l'objet : « Chaudière », « Chaudière et Ramonage »,
+ * « Chaudière, Ramonage et Adoucisseur » ; un « Autre » sous le nom saisi ; chacun une fois, dans l'ordre du mail. PUR.
+ */
+export function nomsEntretiensObjet(echeances: readonly Pick<EcheanceEntretien, 'sorte' | 'nom'>[]): string {
+  return enumererEntretiens(echeances.map((e) => libelleEntretien(e)));
+}
+/** « A », « A et B », « A, B et C » (doublons et vides retirés). PUR. */
+export function enumererEntretiens(libelles: readonly string[]): string {
+  const noms = [...new Set(libelles.map((x) => x.trim()).filter((x) => x !== ''))];
+  return noms.length <= 1 ? (noms[0] ?? '') : `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}`;
+}
+/** L'objet avec les entretiens juste après le libellé : « Entretien à prévoir — Chaudière — 4 rue … ». Sans entretien cité : inchangé. PUR. */
+export function objetAvecEntretiens(objet: string, adresse: string, noms: string): string {
+  if (noms === '' || adresse === '' || !objet.endsWith(adresse)) return objet;
+  return `${objet.slice(0, -adresse.length).replace(/(\s—\s|,\s)$/, '')} — ${noms} — ${adresse}`;
+}
+
 /** L'objet et le corps d'un modèle, avec les vraies dates et les entretiens concernés. PUR. */
 export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string;
   /** 🔴 (lot F2) le rang de la relance (« Relance n°3 ») ; absent : 3 */ rang?: number }): { objet: string; texte: string } {
+  const t = texteDuModele(cle, d);
+  // 🔴 (lot G2) les entretiens cités dans l'objet (l'objet reste modifiable dans la fenêtre d'écriture ; les mails déjà partis ne changent pas)
+  return { ...t, objet: objetAvecEntretiens(t.objet, d.logement, nomsEntretiensObjet(d.echeances)) };
+}
+function texteDuModele(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string; rang?: number }): { objet: string; texte: string } {
   // 🔴 (Arno, 01/12/2026, 16h20) le propriétaire d'un bien vacant : ses textes
   if (pourDuModele(cle) === 'proprietaire') return texteProprietaire(baseDuModele(cle), d);
   const limite = dateLimiteLigne({ echeances: [...d.echeances] });

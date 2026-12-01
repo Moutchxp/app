@@ -66,7 +66,7 @@ describe('🔴🔴 le plan d’un passage', () => {
     const a = planAlertes([ligne(7, 1, '_TEST A', [ech(1, '2026-11-30')]), ligne(7, 2, '_TEST B', [ech(1, '2026-11-30')], { tel: [], emails: [] })], J, new Set())[0];
     const m = mailAlerteEntretien(a, { base: 'http://localhost:3000', recette: true, historique: { mails: [{ le: '2026-11-20T09:30', a: ['1@exemple.test'], modele: 'relance' }],
       appels: [{ le: '25/11/2026 10:00', locataire: '_TEST A', resultat: 'A laissé un message', commentaire: null, par: 'a.jorel@sansvisavis.com' }], alertes: [] } });
-    expect(m.objet).toBe('[RECETTE] Entretien dépassé — 7 rue _TEST — relance n°1');
+    expect(m.objet).toBe('[RECETTE] Entretien dépassé — Chaudière — 7 rue _TEST — relance n°1');
     expect(m.texte).toContain('Chaudière : date limite le 30/11/2026, 1 jour de retard (relance n°1)');
     expect(m.texte).toContain('Téléphone : 06 12 34 56 78');
     expect(m.texte).toContain('Téléphone : aucun téléphone renseigné');
@@ -75,7 +75,7 @@ describe('🔴🔴 le plan d’un passage', () => {
     expect(m.texte).toContain('Appel le 25/11/2026 10:00 — _TEST A : A laissé un message');
     expect(m.html).toContain('href="http://localhost:3000/admin/gestion?ecran=entretiens&amp;entretienMail=7-1&amp;entretienRang=1"');
     expect(m.html).toContain('Ouvrir la boîte d’entretien de _TEST B');
-    expect(mailAlerteEntretien(a, { base: 'https://x', recette: false, historique: { mails: [], appels: [], alertes: [] } }).objet).toBe('Entretien dépassé — 7 rue _TEST — relance n°1');
+    expect(mailAlerteEntretien(a, { base: 'https://x', recette: false, historique: { mails: [], appels: [], alertes: [] } }).objet).toBe('Entretien dépassé — Chaudière — 7 rue _TEST — relance n°1');
   });
   it('le lien ne porte aucun secret : l’écran, la ligne, le rang', () => {
     expect(lienBoiteEntretien('https://app.exemple/', '7-1', 2)).toBe('https://app.exemple/admin/gestion?ecran=entretiens&entretienMail=7-1&entretienRang=2');
@@ -131,7 +131,7 @@ describe('🔴🔴 la passe des alertes', () => {
     let traces = -1;
     enFile = vi.fn(async () => { traces = h.traces.size; return 1; });
     const r = await passeAlertesEntretien(deps());
-    expect(r).toMatchObject({ etat: 'passe', envoyes: 1, echecs: 0, alertes: [{ objet: 'Entretien dépassé — 7 rue _TEST — relance n°1', rang: 1, a: ['gestion@criterimmo.fr'] }] });
+    expect(r).toMatchObject({ etat: 'passe', envoyes: 1, echecs: 0, alertes: [{ objet: 'Entretien dépassé — Chaudière — 7 rue _TEST — relance n°1', rang: 1, a: ['gestion@criterimmo.fr'] }] });
     expect(traces).toBe(1);
     const [d, auteur] = enFile.mock.calls[0] as [Record<string, unknown>, { libelle: string }];
     expect(d).toMatchObject({ cleIdempotence: 'entretien-alerte-interne:7:2026-12-01', a: ['gestion@criterimmo.fr'], interne: true, horsGestion: false,
@@ -152,7 +152,7 @@ describe('🔴🔴 la passe des alertes', () => {
   it('🔴 EN RECETTE (base svav_recette, même sans le mode) : destinataire REMPLACÉ par a.jorel@sansvisavis.com, « [RECETTE] », liens http://localhost:3000', async () => {
     h.inter = true; h.base = 'svav_recette';
     const r = await passeAlertesEntretien(deps(A_10H, { DATABASE_URL: 'postgres://h/svav_recette', GESTION_URL_APPLICATION: 'https://x.trycloudflare.com' }));
-    expect(r).toMatchObject({ alertes: [{ objet: '[RECETTE] Entretien dépassé — 7 rue _TEST — relance n°1', a: ['a.jorel@sansvisavis.com'] }] });
+    expect(r).toMatchObject({ alertes: [{ objet: '[RECETTE] Entretien dépassé — Chaudière — 7 rue _TEST — relance n°1', a: ['a.jorel@sansvisavis.com'] }] });
     const [d] = enFile.mock.calls[0] as [Record<string, unknown>];
     expect(d.a).toEqual(['a.jorel@sansvisavis.com']);
     expect(String(d.corpsHtml)).toContain('href="http://localhost:3000/admin/gestion?ecran=entretiens');
