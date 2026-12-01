@@ -57,8 +57,8 @@ export function ContenuConditionsBail({ l, conditions, onConditions, entretien, 
         lienBien: `/admin/location/bien/${l.lotId}`, saisie: { ...creation.hono, erreur: creation.manque('honorairesProprietaireMontant') } } } : {})}
       charges={c.chargesCopro === undefined ? undefined
         : { signal: signalCharges(c.chargesCopro, chargesDesLots(l.lots.map((x) => x.chargesCopro))) }}
-      entretien={entretien === null ? undefined : creation === undefined ? <BlocEntretien valeur={entretien} onChange={onEntretien} obligatoire />
-        : <BlocEntretien valeur={entretien} onChange={onEntretien} obligatoire
+      entretien={entretien === null ? undefined : creation === undefined ? <BlocEntretien valeur={entretien} onChange={onEntretien} obligatoire confirmerPeriodicite={false} />
+        : <BlocEntretien valeur={entretien} onChange={onEntretien} obligatoire confirmerPeriodicite={false}
           manques={{ reponse: creation.manque('entretien'), liste: creation.manque('entretienListe'), autre: (k) => creation.manque(`entretien-autre-${k}`) }} />} />
   );
   return (
@@ -72,7 +72,7 @@ export function ContenuConditionsBail({ l, conditions, onConditions, entretien, 
           {formulaire(conditions)}
         </div>
       )}
-      {conditions === null && entretien !== null && <BlocEntretien valeur={entretien} onChange={onEntretien} obligatoire />}
+      {conditions === null && entretien !== null && <BlocEntretien valeur={entretien} onChange={onEntretien} obligatoire confirmerPeriodicite={false} />}
       {/* 🔴 Arno (25/10/2026, Q2) — le loyer révisé RÉEL du bail (prioritaire sur le calcul, « réel » dans le tableau mensuel). */}
       <LoyersRevises bailId={l.bailId} />
       {l.conditions !== null && l.conditions.lignesHonoraires.length > 0 && (

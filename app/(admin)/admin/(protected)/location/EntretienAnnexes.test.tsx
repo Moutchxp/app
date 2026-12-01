@@ -279,3 +279,84 @@ describe('Arno (19/10/2026) — bien autonome : étiquette sous le logement, « 
     expect([...lots.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Lot 11 — historique réintégré le 20/10/2026', 'Lot 12 — historique réintégré le 20/10/2026']);
   });
 });
+
+describe('🔴🔴 Arno (01/12/2026, 10h50) — « Périodicité » à droite de la date d’entretien : 12 mois par défaut, de 1 à 120, chaudière, ramonage et « Autre entretien »', () => {
+  /** La liste verte de la Location : ouvrir le champ, cliquer l'option. */
+  const choisir = async (el: Element, v: string) => {
+    await act(async () => { (el as HTMLElement).click(); });
+    await act(async () => { (el.closest('.lch')!.querySelector(`li[data-option="${v}"]`) as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  };
+  const per = (dans: ParentNode, k: string) => dans.querySelector(`[data-periodicite="${k}"]`) as HTMLElement;
+  const options = (el: Element) => [...el.closest('.lch')!.querySelectorAll('li[data-option]')].map((li) => (li.textContent ?? '').replace('✓', '').trim());
+
+  it('Nouveau bien : sur chaque ligne, après la date, « Périodicité » à 12 mois (1 an) ; inactive tant que la case n’est pas cochée ; 24 et 6 mois envoyés, sans date aussi', async () => {
+    await act(async () => { root.render(createElement(CreationBien, { proprietairesInitiaux: [1] })); });
+    await repondreEnGestion();
+    await calmer();
+    await remplirMinimum();
+    const bloc = () => container.querySelector('[data-entretien-bloc]') as HTMLElement;
+    await act(async () => { (bloc().querySelector('[data-entretien-reponse="oui"]') as HTMLButtonElement).click(); });
+    const chaudiere = () => bloc().querySelector('[data-entretien="chaudiere"]') as HTMLElement;
+    // l'ordre des champs : la case, la date, la périodicité (juste à droite)
+    expect([...chaudiere().children].map((c) => c.className)).toEqual(['loc-coche', 'loc-champ', 'loc-champ loc-entretien-periodicite']);
+    expect(chaudiere().children[1].textContent).toBe('Date anniversaire d’entretien (facultative)');
+    expect(chaudiere().querySelector('.loc-entretien-periodicite > span')?.textContent).toBe('Périodicité');
+    expect(per(chaudiere(), 'chaudiere').textContent).toContain('12 mois (1 an)');
+    expect(per(chaudiere(), 'chaudiere').closest('[aria-disabled="true"], [disabled], .lch--desactive') ?? per(chaudiere(), 'chaudiere').getAttribute('aria-disabled')).toBeTruthy();
+    await act(async () => { (chaudiere().querySelector('input[type="checkbox"]') as HTMLInputElement).click(); });
+    await act(async () => { (per(chaudiere(), 'chaudiere')).click(); });
+    expect(options(per(chaudiere(), 'chaudiere'))).toHaveLength(120);
+    expect(options(per(chaudiere(), 'chaudiere')).slice(0, 2)).toEqual(['1 mois', '2 mois']);
+    expect(options(per(chaudiere(), 'chaudiere'))[11]).toBe('12 mois (1 an)');
+    expect(options(per(chaudiere(), 'chaudiere'))[23]).toBe('24 mois (2 ans)');
+    await act(async () => { (per(chaudiere(), 'chaudiere')).click(); });
+    await choisir(per(chaudiere(), 'chaudiere'), '24');
+    expect(document.querySelector('[data-modifications]')).toBeNull(); // un entretien NOUVEAU : rien à confirmer
+    await act(async () => { (bloc().querySelector('[data-entretien="ramonage"] input[type="checkbox"]') as HTMLInputElement).click(); });
+    await act(async () => { (bloc().querySelector('[data-ajouter-entretien]') as HTMLButtonElement).click(); });
+    const autre = bloc().querySelector('[data-entretien="autre"]') as HTMLElement;
+    await saisir(autre.querySelector('input:not([type])') as HTMLInputElement, 'VMC');
+    await choisir(per(autre, 'autre-0'), '6');
+    await soumettre();
+    expect(posts[0].logement).toMatchObject({ entretienAPrevoir: true, entretiens: [
+      { sorte: 'chaudiere', dateAnniversaire: '', periodiciteMois: 24 }, { sorte: 'ramonage', dateAnniversaire: '', periodiciteMois: 12 },
+      { sorte: 'autre', nom: 'VMC', dateAnniversaire: '', periodiciteMois: 6 }] });
+  });
+
+  it('Gestion : une périodicité déjà enregistrée passe par la fenêtre « ancienne → nouvelle » (Annuler : rien ne change ; Confirmer : envoyée, confirmée), même sans date', async () => {
+    await act(async () => { root.render(createElement(SectionLocationBien, { lotId: 10, ouvrir: () => {} })); });
+    await calmer();
+    const comp = container.querySelector('[data-complements]') as HTMLElement;
+    await act(async () => { bouton('Modifier', comp).click(); });
+    const chaudiere = comp.querySelector('[data-entretien="chaudiere"]') as HTMLElement;
+    expect(per(chaudiere, 'chaudiere').textContent).toContain('12 mois (1 an)'); // l'entretien existant : 12 mois
+    await choisir(per(chaudiere, 'chaudiere'), '24');
+    const fenetre = () => document.querySelector('[data-modifications]');
+    expect(document.querySelector('[data-modification]')?.textContent?.replace(/\s+/g, ' ')).toBe('Ancienne valeur : 12 mois (1 an) → Nouvelle valeur : 24 mois (2 ans)');
+    await act(async () => { bouton('Annuler', document.querySelector('[data-fenetre-carte]')!).click(); });
+    expect(fenetre()).toBeNull();
+    expect(per(chaudiere, 'chaudiere').textContent).toContain('12 mois (1 an)');
+    await choisir(per(chaudiere, 'chaudiere'), '24');
+    await act(async () => { bouton('Confirmer', document.querySelector('[data-fenetre-carte]')!).click(); });
+    expect(per(chaudiere, 'chaudiere').textContent).toContain('24 mois (2 ans)');
+    // « VMC » n'a pas de date anniversaire : sa périodicité se modifie quand même (même fenêtre)
+    const vmc = comp.querySelector('[data-entretien="autre"]') as HTMLElement;
+    await choisir(per(vmc, 'autre-0'), '3');
+    expect(document.querySelector('[data-modification]')?.textContent?.replace(/\s+/g, ' ')).toBe('Ancienne valeur : 12 mois (1 an) → Nouvelle valeur : 3 mois');
+    await act(async () => { bouton('Confirmer', document.querySelector('[data-fenetre-carte]')!).click(); });
+    await act(async () => { bouton('Enregistrer', comp).click(); });
+    await calmer();
+    expect(posts.at(-1)).toMatchObject({ action: 'complements-bien', id: 10, champs: { entretienAPrevoir: true, entretiens: [
+      { sorte: 'chaudiere', dateAnniversaire: '2026-10-01', periodiciteMois: 24, periodiciteConfirmee: true },
+      { sorte: 'autre', nom: 'VMC', dateAnniversaire: '', periodiciteMois: 3, periodiciteConfirmee: true }] } });
+  });
+
+  it('la mise en page : date plus étroite et périodicité sur la même ligne à l’ordinateur ; à 390 px, l’une sous l’autre (une colonne) ; rien d’autre ne change', async () => {
+    const { CSS_ENTRETIEN } = await import('./EntretienBien');
+    const css = CSS_ENTRETIEN.replace(/\s+/g, ' ');
+    expect(css).toContain('.loc-entretien-ligne{display:grid;grid-template-columns:minmax(0,1fr);');
+    expect(css).toContain('@media (min-width:760px){ .loc-entretien-ligne{grid-template-columns:minmax(10rem,14rem) minmax(0,13rem) minmax(0,13rem)}');
+    expect(css).toContain('.loc-entretien-ligne[data-entretien="autre"]{grid-template-columns:minmax(0,13rem) minmax(0,13rem) max-content}');
+    expect(css).toContain('.loc-entretien-ligne[data-entretien="autre"] > label.loc-champ:first-child{grid-column:1 / -1} }');
+  });
+});

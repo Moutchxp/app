@@ -64,11 +64,16 @@ export async function lectureDepuisFiche(fiche: Pick<FicheBienLocation, 'bien' |
   } };
 }
 
-/** Les entretiens saisis (texte normalisé) → l'envoi attendu par `modifierComplementsBien`. */
-function entretiensEnvoi(v: ValeursEncart): { entretienAPrevoir: boolean | null; entretiens: { sorte: string; nom?: string; dateAnniversaire: string }[] } {
+/**
+ * Les entretiens saisis (texte normalisé) → l'envoi attendu par `modifierComplementsBien`.
+ * 🔴 (Arno, 01/12/2026) la périodicité suit ; elle est CONFIRMÉE : ce chemin n'écrit qu'après la contre-validation de l'écran (sa fenêtre
+ * « ancienne → nouvelle » liste les entretiens, périodicité comprise — `entretiensEnTexte`).
+ */
+function entretiensEnvoi(v: ValeursEncart): { entretienAPrevoir: boolean | null; entretiens: { sorte: string; nom?: string; dateAnniversaire: string; periodiciteMois?: number; periodiciteConfirmee: true }[] } {
   const aPrevoir = v.entretienAPrevoir === 'oui' ? true : v.entretienAPrevoir === 'non' ? false : null;
-  const l = (() => { try { return JSON.parse(v.entretiens || '[]') as { sorte: string; nom: string | null; dateAnniversaire: string | null }[]; } catch { return []; } })();
-  return { entretienAPrevoir: aPrevoir, entretiens: aPrevoir === true ? l.map((e) => ({ sorte: e.sorte, ...(e.nom ? { nom: e.nom } : {}), dateAnniversaire: e.dateAnniversaire ?? '' })) : [] };
+  const l = (() => { try { return JSON.parse(v.entretiens || '[]') as { sorte: string; nom: string | null; dateAnniversaire: string | null; periodiciteMois?: number }[]; } catch { return []; } })();
+  return { entretienAPrevoir: aPrevoir, entretiens: aPrevoir === true ? l.map((e) => ({ sorte: e.sorte, ...(e.nom ? { nom: e.nom } : {}), dateAnniversaire: e.dateAnniversaire ?? '',
+    ...(e.periodiciteMois === undefined ? {} : { periodiciteMois: e.periodiciteMois }), periodiciteConfirmee: true as const })) : [] };
 }
 
 /**

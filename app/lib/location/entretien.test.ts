@@ -11,8 +11,9 @@ describe('🔴 entretien à prévoir : Non vide tout ; chaudière, ramonage, aut
     const v = verifierEntretiens(true, [{ sorte: 'chaudiere', dateAnniversaire: '2026-10-01' }, { sorte: 'ramonage' }, { sorte: 'chaudiere' },
       { sorte: 'autre', nom: 'Climatisation', dateAnniversaire: '2027-05-02' }, { sorte: 'autre', nom: ' VMC ' }]);
     expect(v).toEqual({ ok: true, aPrevoir: true, entretiens: [
-      { sorte: 'chaudiere', nom: null, dateAnniversaire: '2026-10-01' }, { sorte: 'ramonage', nom: null, dateAnniversaire: null },
-      { sorte: 'autre', nom: 'Climatisation', dateAnniversaire: '2027-05-02' }, { sorte: 'autre', nom: 'VMC', dateAnniversaire: null }] });
+      // 🔴 (Arno, 01/12/2026) la périodicité : 12 mois quand elle n'est pas dite
+      { sorte: 'chaudiere', nom: null, dateAnniversaire: '2026-10-01', periodiciteMois: 12 }, { sorte: 'ramonage', nom: null, dateAnniversaire: null, periodiciteMois: 12 },
+      { sorte: 'autre', nom: 'Climatisation', dateAnniversaire: '2027-05-02', periodiciteMois: 12 }, { sorte: 'autre', nom: 'VMC', dateAnniversaire: null, periodiciteMois: 12 }] });
     expect(libelleEntretien({ sorte: 'ramonage', nom: null })).toBe('Ramonage');
   });
   it('un autre sans nom, une date invalide : refusés', () => {

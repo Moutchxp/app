@@ -204,7 +204,7 @@ function etatDepuisLecture(l: LectureFiche) {
     epoqueConstruction: v.epoqueConstruction, chauffage: v.chauffage, dpeClasse: v.dpeClasse, dpeDate: v.dpeDate, commentaire: v.commentaire,
     derniereAg: v.derniereAg, pnoDateAnniversaire: v.pnoDateAnniversaire, idFiscal: v.idFiscal,
   };
-  const entretiens = (() => { try { return JSON.parse(v.entretiens || '[]') as { sorte: 'chaudiere' | 'ramonage' | 'autre'; nom: string | null; dateAnniversaire: string | null }[]; } catch { return []; } })();
+  const entretiens = (() => { try { return JSON.parse(v.entretiens || '[]') as { sorte: 'chaudiere' | 'ramonage' | 'autre'; nom: string | null; dateAnniversaire: string | null; periodiciteMois?: number }[]; } catch { return []; } })();
   return {
     b, famille: l.encart.famille, type: (v.typeLogement || null) as TypeLogement | null, typeLocal: (v.typeLocal || null) as TypeLocal | null,
     parkingSituation: (v.parkingSituation || null) as SituationParking | null, parkingType: (v.parkingType || null) as TypeParking | null,
@@ -1280,7 +1280,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           {(avecEntretienEncadre || montre('avecCharges')) && (
             <div className={`loc-charges${avecEntretienEncadre && montre('avecCharges') ? ' loc-charges--paire' : ''}`} data-ligne-entretien-charges>
               {avecEntretienEncadre && <div className="loc-charges-bloc loc-entretien-encadre" data-entretien-encadre>
-                <BlocEntretien valeur={entretien} onChange={setEntretien} obligatoire={modification === undefined}
+                {/* 🔴 (Arno, 01/12/2026) en modification, la périodicité changée est dite dans LA fenêtre « ancienne → nouvelle » de la fiche */}
+                <BlocEntretien valeur={entretien} onChange={setEntretien} obligatoire={modification === undefined} confirmerPeriodicite={modification === undefined}
                   manques={{ reponse: manqueDe('entretien'), liste: manqueDe('entretienListe'), autre: (k) => manqueDe(`entretien-autre-${k}`) }} />
               </div>}
               {montre('avecCharges') && <div className="loc-charges-bloc" data-charges-copro>

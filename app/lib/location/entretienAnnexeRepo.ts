@@ -1,7 +1,7 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from './sondeLocation';
-import { cleEntretien, libelleEntretien, verifierEntretiens, type Entretien } from './entretien';
+import { cleEntretien, libelleEntretien, libellePeriodicite, periodiciteDe, periodicitesNonConfirmees, PERIODICITE_DEFAUT, verifierEntretiens, type Entretien } from './entretien';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — ENTRETIENS D'UN BIEN, DÉTACHEMENT D'UNE ANNEXE (migration 379). IMPUR (base). ═════════════════
@@ -17,6 +17,12 @@ export function entretienDisponible(): Promise<boolean> {
 
 const SANS_379 = 'L’entretien et le détachement des annexes ne sont pas encore installés (migration 379).';
 
+/** 🔴 Arno (01/12/2026) — la périodicité des entretiens (migration 526) est-elle installée ? */
+export function periodiciteDisponible(): Promise<boolean> {
+  return colonneExisteMemo('gestion_lot_entretien', 'periodicite_mois');
+}
+const SANS_526 = 'La périodicité des entretiens n’est pas encore installée (migration 526) : seule la périodicité de 12 mois peut être enregistrée. Rien n’est enregistré.';
+
 async function journal(lotId: number, action: string, commentaire: string, auteur: Auteur): Promise<void> {
   await journalDans(query as RequeteTx, lotId, action, commentaire, auteur);
 }
@@ -31,10 +37,11 @@ export async function lireEntretiens(lotId: number): Promise<{ aPrevoir: boolean
   if (!(await entretienDisponible())) return null;
   const { rows: l } = await query<{ a: boolean | null }>('SELECT entretien_a_prevoir AS a FROM gestion_annuaire_lot WHERE id = $1', [lotId]);
   if (l[0] === undefined) return null;
-  const { rows } = await query<{ sorte: Entretien['sorte']; nom: string | null; d: string | null }>(
-    `SELECT sorte, nom, date_anniversaire::text AS d FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL
+  const avecPeriodicite = await periodiciteDisponible();
+  const { rows } = await query<{ sorte: Entretien['sorte']; nom: string | null; d: string | null; p: number | null }>(
+    `SELECT sorte, nom, date_anniversaire::text AS d, ${avecPeriodicite ? 'periodicite_mois' : 'NULL::integer'} AS p FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL
       ORDER BY CASE sorte WHEN 'chaudiere' THEN 0 WHEN 'ramonage' THEN 1 ELSE 2 END, id`, [lotId]);
-  return { aPrevoir: l[0].a, entretiens: rows.map((r) => ({ sorte: r.sorte, nom: r.nom, dateAnniversaire: r.d })) };
+  return { aPrevoir: l[0].a, entretiens: rows.map((r) => ({ sorte: r.sorte, nom: r.nom, dateAnniversaire: r.d, periodiciteMois: r.p ?? PERIODICITE_DEFAUT })) };
 }
 
 /** Enregistre « Entretien à prévoir » et ses entretiens (Non vide le tout) ; seuls les changements sont écrits. */
@@ -43,16 +50,27 @@ export async function enregistrerEntretiens(lotId: number, aPrevoirBrut: unknown
   const v = verifierEntretiens(aPrevoirBrut, brut);
   if (!v.ok) return v;
   if (!(await entretienDisponible())) return { ok: false, motif: SANS_379 };
+  // 🔴 (Arno, 01/12/2026) sans la migration 526, seule la périodicité de 12 mois s'enregistre (rien n'est écrit sinon)
+  const avecPeriodicite = await periodiciteDisponible();
+  if (!avecPeriodicite && v.entretiens.some((e) => periodiciteDe(e) !== PERIODICITE_DEFAUT)) return { ok: false, motif: SANS_526 };
   const changes = await withTransaction(async (q) => {
     const { rows: l } = await q<{ a: boolean | null }>('SELECT entretien_a_prevoir AS a FROM gestion_annuaire_lot WHERE id = $1 FOR UPDATE', [lotId]);
     if (l[0] === undefined) return null;
-    const { rows } = await q<{ id: string; sorte: Entretien['sorte']; nom: string | null; d: string | null }>(
-      'SELECT id::text, sorte, nom, date_anniversaire::text AS d FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL', [lotId]);
+    const { rows } = await q<{ id: string; sorte: Entretien['sorte']; nom: string | null; d: string | null; p: number | null }>(
+      `SELECT id::text, sorte, nom, date_anniversaire::text AS d, ${avecPeriodicite ? 'periodicite_mois' : 'NULL::integer'} AS p FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL`, [lotId]);
+    const enregistres: Entretien[] = rows.map((r) => ({ sorte: r.sorte, nom: r.nom, dateAnniversaire: r.d, periodiciteMois: r.p ?? PERIODICITE_DEFAUT }));
+    /* 🔴 (Arno, 01/12/2026) « chaque modification d'une valeur déjà enregistrée passe par la fenêtre « ancienne → nouvelle » » : une périodicité changée
+       sans cette confirmation est refusée AVANT toute écriture (la transaction n'a encore rien écrit : elle valide une lecture). */
+    const nonConfirmees = periodicitesNonConfirmees(enregistres, v.entretiens);
+    if (nonConfirmees.length > 0) {
+      return { refus: `Périodicité modifiée sans confirmation (${nonConfirmees.map((c) => `${c.libelle} : ${libellePeriodicite(c.ancienne)} → ${libellePeriodicite(c.nouvelle)}`).join(' ; ')}) : `
+        + 'confirmez la modification dans la fenêtre « ancienne → nouvelle ». Rien n’est enregistré.' };
+    }
     const voulus = new Map(v.entretiens.map((e) => [cleEntretien(e), e]));
     const gardes = new Set<string>();
     const retires: string[] = [];
     for (const r of rows) {
-      const cle = cleEntretien({ sorte: r.sorte, nom: r.nom, dateAnniversaire: r.d });
+      const cle = cleEntretien({ sorte: r.sorte, nom: r.nom, dateAnniversaire: r.d, periodiciteMois: r.p ?? PERIODICITE_DEFAUT });
       if (voulus.has(cle) && !gardes.has(cle)) { gardes.add(cle); continue; }
       await q('UPDATE gestion_lot_entretien SET retire_le = now(), retire_par_libelle = $2 WHERE id = $1', [Number(r.id), auteur.libelle]);
       retires.push(libelleEntretien({ sorte: r.sorte, nom: r.nom }));
@@ -60,14 +78,20 @@ export async function enregistrerEntretiens(lotId: number, aPrevoirBrut: unknown
     const ajoutes: string[] = [];
     for (const [cle, e] of voulus) {
       if (gardes.has(cle)) continue;
-      await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5)',
-        [lotId, e.sorte, e.nom, e.dateAnniversaire, auteur.libelle]);
-      ajoutes.push(`${libelleEntretien(e)}${e.dateAnniversaire ? ` (${e.dateAnniversaire})` : ''}`);
+      if (avecPeriodicite) {
+        await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, periodicite_mois, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5, $6)',
+          [lotId, e.sorte, e.nom, e.dateAnniversaire, periodiciteDe(e), auteur.libelle]);
+      } else {
+        await q('INSERT INTO gestion_lot_entretien (lot_id, sorte, nom, date_anniversaire, cree_par_libelle) VALUES ($1, $2, $3, $4::date, $5)',
+          [lotId, e.sorte, e.nom, e.dateAnniversaire, auteur.libelle]);
+      }
+      ajoutes.push(`${libelleEntretien(e)} (${[e.dateAnniversaire, avecPeriodicite ? `périodicité ${periodiciteDe(e)} mois` : null].filter(Boolean).join(', ')})`.replace(' ()', ''));
     }
     if (l[0].a !== v.aPrevoir) await q('UPDATE gestion_annuaire_lot SET entretien_a_prevoir = $2 WHERE id = $1', [lotId, v.aPrevoir]);
     return { avant: l[0].a, retires, ajoutes };
   });
   if (changes === null) return { ok: false, motif: 'Ce bien n’existe plus.' };
+  if ('refus' in changes) return { ok: false, motif: changes.refus ?? 'Refusé.' };
   if (changes.avant !== v.aPrevoir || changes.retires.length + changes.ajoutes.length > 0) {
     const mot = (x: boolean | null): string => (x === null ? 'non renseigné' : x ? 'oui' : 'non');
     await journal(lotId, 'location_entretien', `entretien à prévoir : ${mot(changes.avant)} → ${mot(v.aPrevoir)}`

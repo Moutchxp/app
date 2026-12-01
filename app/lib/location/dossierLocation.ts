@@ -54,7 +54,7 @@ export interface LectureDossier {
    */
   loyerSansConditions?: LoyerMensuel | null;
   /** L'entretien à prévoir du BIEN (logement, local) ; `null` : sans objet (parking, cave) ou base d'avant la 379. */
-  entretien: { aPrevoir: boolean | null; entretiens: { sorte: string; nom?: string | null; dateAnniversaire?: string | null }[] } | null;
+  entretien: { aPrevoir: boolean | null; entretiens: { sorte: string; nom?: string | null; dateAnniversaire?: string | null; periodiciteMois?: number }[] } | null;
   suivi: SuiviDossier;
 }
 
@@ -68,7 +68,7 @@ export interface SaisieDossier {
    * propriétaire SAISI À LA MAIN (€ TTC), comme « Nouveau locataire » ; absent : le calcul au barème.
    */
   honorairesSaisis?: string;
-  entretien: { aPrevoir: boolean | null; entretiens: { sorte: string; nom?: string; dateAnniversaire: string }[] } | null;
+  entretien: { aPrevoir: boolean | null; entretiens: { sorte: string; nom?: string; dateAnniversaire: string; periodiciteMois?: number }[] } | null;
   suivi: SuiviDossier;
 }
 

@@ -22,8 +22,9 @@ describe('🔴 les valeurs, lues à la source', () => {
   });
 
   it('les entretiens : deux saisies égales donnent le même texte (nom seulement pour « autre », vide → null)', () => {
-    expect(entretiensEnTexte([{ sorte: 'chaudiere', nom: 'x', dateAnniversaire: '' }])).toBe('[{"sorte":"chaudiere","nom":null,"dateAnniversaire":null}]');
-    expect(entretiensEnTexte([{ sorte: 'autre', nom: '  VMC ', dateAnniversaire: '2026-05-01' }])).toBe('[{"sorte":"autre","nom":"VMC","dateAnniversaire":"2026-05-01"}]');
+    // 🔴 (Arno, 01/12/2026) la périodicité, 12 quand elle n'est pas dite : une périodicité changée se voit dans « ancienne → nouvelle »
+    expect(entretiensEnTexte([{ sorte: 'chaudiere', nom: 'x', dateAnniversaire: '' }])).toBe('[{"sorte":"chaudiere","nom":null,"dateAnniversaire":null,"periodiciteMois":12}]');
+    expect(entretiensEnTexte([{ sorte: 'autre', nom: '  VMC ', dateAnniversaire: '2026-05-01', periodiciteMois: 6 }])).toBe('[{"sorte":"autre","nom":"VMC","dateAnniversaire":"2026-05-01","periodiciteMois":6}]');
   });
 });
 
@@ -80,7 +81,8 @@ describe('🔴 « Champ : ancienne valeur → nouvelle valeur »', () => {
     expect(libelleValeur(ch(dpe, 'dpeClasse'), { ...vide, dpeClasse: 'non_soumis' })).toBe('Non soumis');
     expect(libelleValeur(ch(dpe, 'entretiens'), { ...vide, entretiens: '[]' })).toBe('aucun');
     expect(libelleValeur(ch(dpe, 'entretiens'), { ...vide, entretiens: entretiensEnTexte([{ sorte: 'chaudiere', dateAnniversaire: '2026-11-01' }, { sorte: 'autre', nom: 'VMC' }]) }))
-      .toBe('Chaudière (01/11/2026) · VMC');
+      .toBe('Chaudière (01/11/2026, périodicité 12 mois) · VMC (périodicité 12 mois)');
+    expect(libelleValeur(ch(dpe, 'entretiens'), { ...vide, entretiens: entretiensEnTexte([{ sorte: 'ramonage', dateAnniversaire: null, periodiciteMois: 24 }]) })).toBe('Ramonage (périodicité 24 mois)');
   });
 });
 

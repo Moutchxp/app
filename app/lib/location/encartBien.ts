@@ -3,6 +3,7 @@ import {
   type ComplementsFiche, type Famille,
 } from './bienComplet';
 import type { BienLocation } from './locationBien';
+import { PERIODICITE_DEFAUT } from './entretien';
 import { batimentOuCage, LIBELLE_BATIMENT_CAGE } from '../gestion/batimentsCopropriete';
 
 /**
@@ -76,8 +77,10 @@ export function valeursDepuis(b: Pick<BienLocation, 'etage' | 'porte' | 'numLotC
 }
 
 /** Les entretiens, en texte normalisé (vide → `null`, sans nom pour chaudière / ramonage) : deux saisies égales donnent le même texte. PUR. */
-export function entretiensEnTexte(l: readonly { sorte: string; nom?: string | null; dateAnniversaire?: string | null }[]): string {
-  return JSON.stringify(l.map((e) => ({ sorte: e.sorte, nom: e.sorte === 'autre' ? (e.nom ?? '').trim() || null : null, dateAnniversaire: (e.dateAnniversaire ?? '') || null })));
+export function entretiensEnTexte(l: readonly { sorte: string; nom?: string | null; dateAnniversaire?: string | null; periodiciteMois?: number | null }[]): string {
+  // 🔴 (Arno, 01/12/2026) la périodicité (12 quand elle n'est pas dite) : une périodicité changée se voit dans « ancienne → nouvelle »
+  return JSON.stringify(l.map((e) => ({ sorte: e.sorte, nom: e.sorte === 'autre' ? (e.nom ?? '').trim() || null : null, dateAnniversaire: (e.dateAnniversaire ?? '') || null,
+    periodiciteMois: e.periodiciteMois ?? PERIODICITE_DEFAUT })));
 }
 
 interface Champ { cle: CleEncart; mot: string; mots?: Record<string, string> }
@@ -166,8 +169,9 @@ export function libelleValeur(ch: Champ, v: ValeursEncart): string {
     return parts.length === 0 ? 'aucun ajout' : parts.join(', ');
   }
   if (ch.cle === 'entretiens') {
-    const l = (() => { try { return JSON.parse(x || '[]') as { sorte: string; nom: string | null; dateAnniversaire: string | null }[]; } catch { return []; } })();
-    return l.length === 0 ? 'aucun' : l.map((e) => `${e.sorte === 'chaudiere' ? 'Chaudière' : e.sorte === 'ramonage' ? 'Ramonage' : e.nom ?? 'Autre'}${e.dateAnniversaire ? ` (${dateFr(e.dateAnniversaire)})` : ''}`).join(' · ');
+    const l = (() => { try { return JSON.parse(x || '[]') as { sorte: string; nom: string | null; dateAnniversaire: string | null; periodiciteMois?: number }[]; } catch { return []; } })();
+    return l.length === 0 ? 'aucun' : l.map((e) => `${e.sorte === 'chaudiere' ? 'Chaudière' : e.sorte === 'ramonage' ? 'Ramonage' : e.nom ?? 'Autre'} (${[e.dateAnniversaire ? dateFr(e.dateAnniversaire) : null,
+      `périodicité ${e.periodiciteMois ?? PERIODICITE_DEFAUT} mois`].filter(Boolean).join(', ')})`).join(' · ');
   }
   if (ch.cle === 'batiment' && ch.mot === LIBELLE_BATIMENT_CAGE) return batimentOuCage(v) ?? 'non renseigné';
   if (x === '') return 'non renseigné';

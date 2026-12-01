@@ -138,7 +138,7 @@ async function lectureDuBail(bailId: number, a: Record<string, unknown> | null, 
   const famille = familleDuLot({ categorie: b.categorie, nature: b.nature, typeBien: b.type_bien });
   const comp = famille === 'logement' || famille === 'local' ? await complementsDuBien(lotId) : null;
   const entretien = comp === null || comp.entretienAPrevoir === undefined ? null
-    : { aPrevoir: comp.entretienAPrevoir ?? null, entretiens: (comp.entretiens ?? []).map((e) => ({ sorte: e.sorte, nom: e.nom ?? null, dateAnniversaire: e.dateAnniversaire ?? null })) };
+    : { aPrevoir: comp.entretienAPrevoir ?? null, entretiens: (comp.entretiens ?? []).map((e) => ({ sorte: e.sorte, nom: e.nom ?? null, dateAnniversaire: e.dateAnniversaire ?? null, periodiciteMois: e.periodiciteMois ?? 12 })) };
   const suivi: SuiviDossier = a === null ? suiviVide({ categoriePrime: typeFiche ?? null }) : suiviDeLaLigne(a, typeFiche);
   const adresse = [b.adresse, b.commune].filter((x) => x).join(' ');
   const lecture: Omit<LectureDossier, 'version'> = {
