@@ -29,7 +29,7 @@ import { cleLocatairesDuBien, nomDossierBail, planBrancheBail, type CreationBail
 const API_FICHIERS = 'https://www.googleapis.com/drive/v3/files';
 const PARTAGES = 'supportsAllDrives=true&includeItemsFromAllDrives=true';
 export interface DepsBrancheBail { fetch: typeof fetch; jeton: () => Promise<EtatGoogle>; maintenant?: () => Date }
-const DEPS_PAR_DEFAUT: DepsBrancheBail = { fetch: (...a) => fetch(...a), jeton: jetonAccesGestion };
+export const DEPS_PAR_DEFAUT: DepsBrancheBail = { fetch: (...a) => fetch(...a), jeton: jetonAccesGestion };
 export type IssueBrancheBail = { ok: true; driveId: string; nom: string; crees: { cle: string; nom: string; driveId: string }[] } | { ok: false; motif: string };
 
 /** Arno (20/10/2026) : le dossier porte la date d'entrée — sans elle, il ne peut pas être nommé. */
@@ -65,7 +65,7 @@ async function nomsDuBail(bailId: number): Promise<string[]> {
   return rows.map((r) => r.nom);
 }
 
-async function jetonOk(deps: DepsBrancheBail): Promise<string | { motif: string }> {
+export async function jetonOk(deps: DepsBrancheBail): Promise<string | { motif: string }> {
   const j = await deps.jeton().catch(() => ({ etat: 'expire' as const, motif: 'Google n’a pas répondu.' }));
   return j.etat === 'ok' ? j.jeton : { motif: `Drive indisponible : ${j.motif}` };
 }
@@ -76,7 +76,7 @@ async function lireJson<T>(deps: DepsBrancheBail, jeton: string, url: string): P
 }
 
 /** Les dossiers enfants d'un dossier (nom, clé). Métadonnées seulement. */
-async function enfants(deps: DepsBrancheBail, jeton: string, parentId: string): Promise<{ id: string; nom: string; cle: string | null }[] | null> {
+export async function enfants(deps: DepsBrancheBail, jeton: string, parentId: string): Promise<{ id: string; nom: string; cle: string | null }[] | null> {
   const q = `'${echapperQ(parentId)}' in parents and trashed = false and mimeType = '${MIME_DOSSIER}'`;
   const j = await lireJson<{ files?: { id: string; name: string; appProperties?: Record<string, string> }[] }>(deps, jeton,
     `${API_FICHIERS}?q=${encodeURIComponent(q)}&fields=${encodeURIComponent('files(id,name,appProperties)')}&pageSize=1000&${PARTAGES}`);
@@ -84,7 +84,7 @@ async function enfants(deps: DepsBrancheBail, jeton: string, parentId: string): 
 }
 
 /** Créer UN dossier étiqueté (sa clé), sous un parent. La seule écriture de création de ce module. */
-async function creerDossierEtiquete(deps: DepsBrancheBail, jeton: string, o: { parentId: string; nom: string; cle: string }): Promise<{ id: string } | { motif: string }> {
+export async function creerDossierEtiquete(deps: DepsBrancheBail, jeton: string, o: { parentId: string; nom: string; cle: string }): Promise<{ id: string } | { motif: string }> {
   const r = await fetchSortant(deps.fetch)(`${API_FICHIERS}?fields=id%2Cname&${PARTAGES}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${jeton}`, 'Content-Type': 'application/json; charset=UTF-8' },
@@ -95,8 +95,8 @@ async function creerDossierEtiquete(deps: DepsBrancheBail, jeton: string, o: { p
   return typeof j.id === 'string' && j.id !== '' ? { id: j.id } : { motif: 'Google n’a pas rendu d’identifiant pour ce dossier.' };
 }
 
-/** Le refus de créer sous un dossier : la règle commune (« Documents clients scannés », à toute profondeur). */
-async function refusDeCreer(deps: DepsBrancheBail, jeton: string, parentId: string): Promise<string | null> {
+/** Le refus de créer sous un dossier : la règle commune (« Documents clients scannés », à toute profondeur). 🔴 (01/12/2026) exporté, inchangé : le dossier d'entretien d'un bail s'y soumet aussi. */
+export async function refusDeCreer(deps: DepsBrancheBail, jeton: string, parentId: string): Promise<string | null> {
   const chaine = await chaineParents(jeton, parentId, { fetch: deps.fetch });
   const v = peutCreerDossier(parentId, indexerMaillons(chaine));
   return v.creer ? null : v.motif;

@@ -87,7 +87,7 @@ describe('🔴 « Facture reçue »', () => {
     await act(async () => { (f.querySelector('[data-ent-piece="40"]') as HTMLInputElement).click(); });
     await act(async () => { bouton('Enregistrer').click(); });
     await calmer();
-    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40 } }]);
+    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, locataireId: 1, drive: true, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40 } }]); // 🔴 (01/12/2026) + le Drive du bail
     expect(document.querySelector('[data-ent-fenetre-facture]')).toBeNull();
     expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Justificatif enregistré — Chaudière : prochaine date anniversaire le 20/11/2027');
   });
@@ -306,5 +306,34 @@ describe('🔴🔴 (Arno, 01/12/2026, 14h59, points 6 et 7) la ligne dépliée :
     expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain('libelleModele={libelleModeleEntretien} sansTitre miniaturesRepliees');
     // le 20 % ne change pas : les deux options sont éteintes par défaut
     expect(e).toContain("sansTitre = false, miniaturesRepliees = false");
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, option 1) le Drive du bail : « Drive » sur la ligne, dépôt proposé par « Justificatif reçu »', () => {
+  it('un seul entretien : « Drive » demande au serveur le dossier de l’entretien et l’ouvre dans un nouvel onglet', async () => {
+    const onglet = { location: { href: '' }, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(onglet as never);
+    await monter();
+    const prec = global.fetch;
+    global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => (init?.method === 'POST'
+      ? { ok: true, status: 200, json: async () => { posts.push({ url: String(u), corps: JSON.parse(String(init.body)) }); return { etat: 'ok', data: { lien: 'https://drive.google.com/drive/folders/X', chemin: '6 Entretien › _TEST VMC › 2026', crees: ['2026'] } }; } }
+      : (prec as typeof fetch)(u, init)) as Promise<Response>) as unknown as typeof fetch;
+    await act(async () => { (container.querySelector('[data-ent-drive="9-4"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts.at(-1)?.corps).toEqual({ action: 'dossier-drive', lotId: 9, locataireId: 4, entretienId: 4 });
+    expect(onglet.location.href).toBe('https://drive.google.com/drive/folders/X');
+    expect(container.querySelector('[data-ent-message]')?.textContent).toBe('Drive du bail — 6 Entretien › _TEST VMC › 2026 (créé : 2026)');
+  });
+  it('plusieurs entretiens : on choisit lequel', async () => {
+    await monter();
+    await act(async () => { (container.querySelector('[data-ent-drive="7-1"]') as HTMLButtonElement).click(); }); await calmer();
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining(['Chaudière', 'Ramonage', 'Annuler']));
+  });
+  it('« Justificatif reçu » : la case « Déposer aussi … dans le Drive du bail » cochée d’office, le chemin dit ; envoyée avec le locataire', async () => {
+    await monter();
+    await act(async () => { (container.querySelector('[data-ent-facture="7-1"]') as HTMLButtonElement).click(); }); await calmer();
+    const c = document.querySelector('[data-ent-drive-coche]') as HTMLInputElement;
+    expect(c.checked).toBe(true);
+    expect(document.querySelector('[data-ent-depot-drive]')?.textContent).toMatch(/Déposer aussi le justificatif dans le Drive du bail : 6 Entretien › Chaudière › \d{4}/);
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId })");
   });
 });

@@ -7,6 +7,7 @@ import { useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, repereFactureRecue } from '../../../../lib/location/mailEntretien';
+import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -32,6 +33,8 @@ export const API_ENTRETIENS = '/api/admin/location/entretiens';
 export const API_LECTURE_LOCATION = '/api/admin/location';
 export const TITRE_ENTRETIENS = 'Entretiens';
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+/** L'année en cours (Paris) : celle du dossier Drive d'un entretien. */
+const anneeCourante = (): number => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric' }).format(new Date()));
 
 /** La teinte de chaque catégorie : les jetons du 20 % (rouge, orange, attente, faites) ; « Date à renseigner » : sans teinte, comme « Dates manquantes ». */
 export const TEINTES_ENTRETIEN: Record<StatutEcheance, string | null> = { depasse: 'alerte', alerte: 'urgence', a_venir: 'attente', date_a_renseigner: null, a_jour: 'faites' };
@@ -109,6 +112,29 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const [lien] = useState(lireMailInitial);
   const mailInitial = lien?.cle ?? null;
   const [appel, setAppel] = useState<LigneEntretien | null>(null);
+  const [choixDrive, setChoixDrive] = useState<LigneEntretien | null>(null);
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, option 1) LE BOUTON « DRIVE » : le serveur trouve (ou crée une fois) « 6 Entretien › {entretien} › {année en cours} » dans le bail
+   * du locataire, puis le dossier s'ouvre dans un nouvel onglet (ouvert AVANT la réponse : jamais bloqué par le navigateur). Plusieurs entretiens : on choisit.
+   */
+  const ouvrirDrive = async (l: LigneEntretien, entretienId: number): Promise<void> => {
+    const onglet = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
+    try {
+      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: JSON.stringify({ action: 'dossier-drive', lotId: l.lotId, locataireId: l.locataire.locataireId, entretienId }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; data?: { lien: string; chemin: string; crees: string[] } };
+      if (d.etat === 'ok' && d.data) {
+        if (onglet !== null) onglet.location.href = d.data.lien;
+        setMessage(`Drive du bail — ${d.data.chemin}${d.data.crees.length > 0 ? ` (créé : ${d.data.crees.join(', ')})` : ''}`);
+        return;
+      }
+      onglet?.close();
+      setMessage(d.motif ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Le dossier Drive n’a pas pu être ouvert.'));
+    } catch { onglet?.close(); setMessage('Le dossier Drive n’a pas pu être ouvert : le serveur n’a pas répondu.'); }
+  };
+  const ouvrirDriveLigne = (l: LigneEntretien): void => {
+    if (l.echeances.length === 1) void ouvrirDrive(l, l.echeances[0].entretienId); else setChoixDrive(l);
+  };
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
   const [version, setVersion] = useState(0);
   const [recherche, setRecherche] = useState('');
@@ -168,13 +194,17 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                   {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
-                      rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} onAppel={setAppel}
+                      rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
             })}
           </>;
         })()}
+      {choixDrive !== null && <FenetreCarte titre="Drive — quel entretien ?" onFermer={() => setChoixDrive(null)}
+        texte="Le dossier de l’entretien dans le Drive du bail, année en cours :"
+        boutons={[...choixDrive.echeances.map((e) => ({ mot: libelleEntretien(e), onClic: () => { const l = choixDrive; setChoixDrive(null); void ouvrirDrive(l, e.entretienId); } })),
+          { mot: 'Annuler', onClic: () => setChoixDrive(null) }]} />}
       {appel !== null && <FenetreNoterAppel l={appel} onFermer={(fait) => { setAppel(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
@@ -183,8 +213,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
 }
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
-function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
-  rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void;
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
   const [ouvert, setOuvert] = useState(mailInitial);
@@ -225,6 +255,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           onClick={() => onFacture(l)} data-ent-facture={l.cle}>Justificatif reçu</button>
         {/* 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances aussi par téléphone : « Noter un appel » */}
         {onAppel !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onAppel(l)} data-ent-noter-appel={l.cle}>Noter un appel</button>}
+        {/* 🔴 (Arno, 01/12/2026, option 1) « Drive » : le dossier « 6 Entretien › {entretien} › {année en cours} » du bail du locataire */}
+        {onDrive !== undefined && l.echeances.length > 0 && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onDrive(l)} data-ent-drive={l.cle}
+          title="Ouvre le dossier de l’entretien dans le Drive du bail (6 Locataires › Bail › 6 Entretien › … › année en cours)">Drive</button>}
       </span>}
       detail={<>
         {/* le bloc gris du 20 % : les entretiens du bien, leur date anniversaire et leur périodicité */}
@@ -341,6 +374,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [date, setDate] = useState('');
   const [pieces, setPieces] = useState<{ id: number; nom: string; recuLe: string | null; objet: string | null }[] | null>(null);
   const [pieceId, setPieceId] = useState<number | null>(pieceInitiale?.pieceId ?? null);
+  const [drive, setDrive] = useState(true);
   const [fichier, setFichier] = useState<File | null>(null);
   const [motif, setMotif] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -364,11 +398,17 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
       const ids = [...choisis];
       const r = fichier !== null
         ? await fetch(API_ENTRETIENS, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
-          f.set('lotId', String(l.lotId)); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); return f; })() })
+          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); return f; })() })
         : await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-          body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, dateRealisation: date, entretienIds: ids, pieceId }) });
-      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] } };
-      if (d.etat === 'ok' && d.data) { onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}`); return; }
+          body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] };
+        drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null };
+      if (d.etat === 'ok' && d.data) {
+        // 🔴 (01/12/2026) le Drive après l'enregistrement : un Drive en échec ne défait rien, l'écran le dit
+        const motDrive = d.drive === undefined ? '' : d.drive === null ? ' · Drive : le dépôt n’a pas pu être tenté.'
+          : ` · Drive : ${d.drive.map((x) => (x.etat === 'echec' ? `non déposé${x.chemin ? ` (${x.chemin})` : ''} — ${x.motif ?? ''}` : `${x.etat === 'deja' ? 'déjà là' : 'déposé'} dans ${x.chemin}`)).join(' ; ')}`;
+        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}${motDrive}`); return;
+      }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
   };
@@ -401,6 +441,9 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
             onChange={(e) => { const f = e.target.files?.[0] ?? null; setFichier(f); if (f !== null) setPieceId(null); e.target.value = ''; }} />
           {fichier !== null && <p data-ent-fichier-choisi>Fichier choisi : {fichier.name}</p>}
         </fieldset>
+        {/* 🔴 (Arno, 01/12/2026, option 1) « Justificatif reçu propose d'y déposer le document » : le dossier de l'entretien dans le Drive du bail */}
+        <label className="loc-coche" data-ent-depot-drive><input type="checkbox" checked={drive} onChange={(e) => setDrive(e.target.checked)} data-ent-drive-coche />
+          Déposer aussi le justificatif dans le Drive du bail : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => cheminDossierEntretien(e, anneeCourante())).join(' · ') || '—'}</label>
         {motif !== null && <p className="cp-refus" role="alert" data-ent-refus>{motif}</p>}
       </div>} />
   );
