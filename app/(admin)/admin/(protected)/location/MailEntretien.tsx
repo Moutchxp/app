@@ -81,11 +81,14 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   const [defiler, setDefiler] = useState(ouvertInitial ? 1 : 0);
   useEffect(() => {
     if (defiler === 0) return;
-    const t = setTimeout(() => {
-      const doux = typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      document.querySelector(`[data-ent-mail="${l.cle}"]`)?.scrollIntoView?.({ block: 'start', behavior: doux ? 'smooth' : 'auto' });
-    }, 140);
-    return () => clearTimeout(t);
+    const haut = (doux: boolean): void => {
+      const animer = doux && typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.querySelector(`[data-ent-mail="${l.cle}"]`)?.scrollIntoView?.({ block: 'start', behavior: animer ? 'smooth' : 'auto' });
+    };
+    // une première fois à l'ouverture ; une seconde quand la fenêtre d'écriture a fini de se monter (elle place le curseur dans son champ, ce qui fait défiler)
+    const t1 = setTimeout(() => haut(true), 140);
+    const t2 = setTimeout(() => haut(false), 900);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [defiler]); // eslint-disable-line react-hooks/exhaustive-deps
   const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
   const [maintenant] = useState(() => new Date());
