@@ -1008,6 +1008,8 @@ function LigneGli({ g, portee, ouvert, onOuvrir }: { g: GliPeriode; portee: 'moi
   );
 }
 
+// 🔴 Arno (01/12/2026) — « un loyer d'habitation n'est pas soumis à la TVA, il ne bascule JAMAIS avec le bouton HT / TTC » : le loyer CC s'écrit tel
+// quel dans les deux positions (avant : × 1,20 en TTC) ; le gain (honoraires) suit l'unité, comme avant.
 function ListeGli({ g, titre }: { g: GliPeriode; titre: string }) {
   const dateFr = (iso: string): string => iso.split('-').reverse().join('/');
   const U = useMontantSuivi(); // 🔴 LOT LO2
@@ -1018,7 +1020,7 @@ function ListeGli({ g, titre }: { g: GliPeriode; titre: string }) {
           <span>{x.lotId !== null ? <a href={`/admin/location/bien/${x.lotId}`}>{x.bien}</a> : x.bien}
             <small>{x.locataire} · GLI du {dateFr(x.date)}</small></span>
           <span>{x.loyerCc === null ? <span className="loc-muet">sans loyer CC — non comptée</span> : <>
-            <span data-mot="Loyer CC">{U.m(x.loyerCc)} CC</span>{' × '}<span data-mot="Marge">{x.marge === null ? 'marge —' : margeFr(x.marge)}</span>{' = '}
+            <span data-mot="Loyer CC" data-montant-hors-unite="loyer">{eur(x.loyerCc)} CC</span>{' × '}<span data-mot="Marge">{x.marge === null ? 'marge —' : margeFr(x.marge)}</span>{' = '}
             <strong data-mot="Gain / mois">{x.gainMensuel === null ? '—' : <>{U.m(x.gainMensuel)} / mois</>}</strong></>}</span>
         </li>))}
       {g.gli.length === 0 && <li className="loc-muet">Aucune GLI.</li>}

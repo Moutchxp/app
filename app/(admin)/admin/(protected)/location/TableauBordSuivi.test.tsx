@@ -2040,6 +2040,33 @@ describe('🔴 Arno (25/10/2026, 427) — Portefeuille : « Nouvelles GLI » (lo
     expect(container.querySelector('[data-gli-liste]')).toBeNull();
   });
 
+  /** 🔴 Arno (01/12/2026) — « un loyer d'habitation n'est pas soumis à la TVA, il ne bascule JAMAIS avec le bouton HT / TTC » : en TTC, le loyer CC
+   *  des « Nouvelles GLI » s'écrit tel quel (avant : × 1,20), sur le Suivi du mois comme sur le Suivi annuel ; le gain (honoraires) suit l'unité. */
+  const loyers = () => [...container.querySelectorAll('[data-gli-liste] [data-mot="Loyer CC"]')].map((x) => (x.textContent ?? '').replace(/[\u00a0\u202f]/g, ' '));
+  for (const vue of ['mois', 'annee'] as const) {
+    it(`Suivi ${vue === 'mois' ? 'du mois' : 'annuel'}, en TTC : aucun loyer n’est multiplié (le même qu’en HT, sans unité) ; le gain, lui, passe en TTC`, async () => {
+      const lire = async (u: 'ht' | 'ttc') => {
+        act(() => { root.unmount(); }); root = createRoot(container);
+        window.localStorage.setItem('trx-affichage-montants', u);
+        window.history.replaceState(null, '', vue === 'mois' ? '/?annee=2026&mois=9' : '/?debut=2026&fin=2026');
+        await monter(vue);
+        if (vue === 'mois' && u === 'ttc') { await act(async () => { (container.querySelector('[data-afficher="ttc"]') as HTMLButtonElement).click(); }); await calmer(); }
+        await act(async () => { (container.querySelector('[data-gli-ouvrir]') as HTMLButtonElement).click(); });
+        const gains = [...container.querySelectorAll('[data-gli-liste] [data-mot="Gain / mois"] [data-montant-unite]')].map((x) => x.getAttribute('data-montant-unite'));
+        return { loyers: loyers(), gains };
+      };
+      const ht = await lire('ht');
+      const ttc = await lire('ttc');
+      expect(ht.loyers.length).toBeGreaterThan(0);
+      expect(ttc.loyers).toEqual(ht.loyers);
+      for (const l of ttc.loyers) expect(l).toMatch(/^[\d ]+,\d\d € CC$/);
+      expect(container.querySelectorAll('[data-gli-liste] [data-mot="Loyer CC"] [data-montant-unite]')).toHaveLength(0);
+      expect(container.querySelectorAll('[data-gli-liste] [data-mot="Loyer CC"][data-montant-hors-unite="loyer"]')).toHaveLength(ttc.loyers.length);
+      expect(new Set(ttc.gains)).toEqual(new Set(['ttc']));
+      expect(new Set(ht.gains)).toEqual(new Set(['ht']));
+    });
+  }
+
   it('visible sans le droit « Voir les commissions » (comme le Portefeuille)', async () => {
     donnees = { ...donnees, voirCommissions: false };
     await septembre();
@@ -2923,7 +2950,9 @@ describe('🔴 Arno (30/11/2026, 23h05) — « Montants HT / TTC » sur le Suivi
   });
 
   it('🔴 aucun montant de la page n’échappe au formateur : en TTC, chaque « … € » écrit est dans l’unité (le grand montant et l’autre entre parenthèses)', async () => {
-    donnees = { ...donnees, gestionLignes: [{ lotId: 7, libelle: '1 rue Fictive', proprietaire: 'DUPONT', effetLe: '2026-09-12', avant: 'location_seule', apres: 'en_gestion', loyerHc: 1000, provisions: 100, base: 'cc', tauxHt: 6 }] };
+    donnees = { ...donnees, gestionLignes: [{ lotId: 7, libelle: '1 rue Fictive', proprietaire: 'DUPONT', effetLe: '2026-09-12', avant: 'location_seule', apres: 'en_gestion', loyerHc: 1000, provisions: 100, base: 'cc', tauxHt: 6 }],
+      margesGli: [{ depuis: '2026-01-01', marge: 2.5 }],
+      gli: [{ bailId: 2, activiteId: null, lotId: 2, bien: '2 rue Fictive', locataire: 'Locataire 2', date: '2026-09-02', loyerHc: 1234.56, provisions: 85.44 }] };
     await septembre();
     await deplierCarteMois();
     await passer('ttc');
@@ -2931,8 +2960,10 @@ describe('🔴 Arno (30/11/2026, 23h05) — « Montants HT / TTC » sur le Suivi
     const avecApporteur = de('2026-09').find((a) => a.apporteurNom !== null) ?? de('2026-09')[0];
     await act(async () => { (container.querySelector(`[data-deplier-ligne="${CSS.escape(String(avecApporteur.id))}"]`) as HTMLButtonElement).click(); });
     await deplierNet();
+    await act(async () => { (container.querySelector('[data-gli-ouvrir]') as HTMLButtonElement).click(); });
     const echappes: string[] = [];
     let vus = 0;
+    const loyersVus: string[] = [];
     const marche = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
     for (let n = marche.nextNode(); n !== null; n = marche.nextNode()) {
       const t = brut(n.textContent);
@@ -2942,8 +2973,9 @@ describe('🔴 Arno (30/11/2026, 23h05) — « Montants HT / TTC » sur le Suivi
       vus += 1;
       // un montant de l'unité (`U.m`), ou l'encadré du graphique (son unité dans le titre, l'autre entre parenthèses — celui du Suivi annuel)
       if (el.closest('[data-montant-unite="ttc"]') !== null) continue;
-      // le loyer d'une nouvelle gestion : ce n'est pas un honoraire de l'agence, il s'écrit sans unité (le seul cas, marqué)
-      if (el.closest('[data-montant-hors-unite="loyer"]') !== null) continue;
+      // 🔴 Arno (01/12/2026) — un loyer (nouvelle gestion, « Nouvelles GLI ») n'est pas soumis à la TVA : comme un montant sans TVA, le même en HT et en
+      // TTC ; il s'écrit sans unité (marqué) — et il ne doit jamais être multiplié
+      if (el.closest('[data-montant-hors-unite="loyer"]') !== null) { loyersVus.push(t.trim()); continue; }
       if (el.closest('.tdb-bulle') !== null && el.closest('.tdb-bulle')!.querySelector('.tdb-bulle-titre')?.textContent?.endsWith('(TTC)')) continue;
       // la cascade du négociateur (`U.g`, la même du Suivi annuel) : ses lignes sont dans l'unité
       if (el.closest('.fnc') !== null) continue;
@@ -2951,6 +2983,8 @@ describe('🔴 Arno (30/11/2026, 23h05) — « Montants HT / TTC » sur le Suivi
     }
     expect(echappes).toEqual([]);
     expect(container.querySelector('[data-bloc="nouvelles-gestions"] [data-mot="Honoraires / mois"] [data-montant-unite="ttc"]')).not.toBeNull();
+    // les loyers vus : celui de la nouvelle gestion (1 000 + 100 cc) et celui de la GLI (1 234,56 + 85,44), tels quels, jamais × 1,20
+    expect(loyersVus).toEqual(['1 100,00 €', '1 320,00 €']);
     expect(vus).toBeGreaterThan(150); // l'épreuve a bien parcouru les montants de la page (tuiles, carte, tableau, résumé, panneau, cascade)
   });
 
