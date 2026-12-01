@@ -400,7 +400,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {/* le bloc gris du 20 % : les entretiens du bien, leur date anniversaire et leur périodicité */}
         <dl className="vgp-dl-sortie" data-ent-detail>
           {l.echeances.map((e) => (
-            <div key={e.entretienId} className={e.dateAnniversaire === null ? 'ent-sans-date' : undefined}><dt>{libelleEntretien(e)}</dt>
+            <div key={e.entretienId} className={e.dateAnniversaire === null ? 'ent-sans-date' : undefined}><dt><Tiret />{libelleEntretien(e)}</dt>
               <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
                 {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd>
               {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
@@ -409,8 +409,10 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           {/* 🔴🔴 (Arno, 01/12/2026, 16h59) « toutes les informations contenues dans cette ligne d'information sont en doublon, il ne faut garder que la date
               d'entrée dans les lieux » : le nom, l'e-mail et le téléphone sont dans la colonne LOCATAIRE dessous (l'absence d'e-mail : en rouge, en tête de ligne) */}
           {l.pour === 'proprietaire'
-            ? <div data-ent-date-occupation="sortie"><dt>Date de sortie du dernier locataire</dt><dd>{l.derniereSortie != null ? dateFr(l.derniereSortie) : 'Bien vacant'}</dd></div>
-            : <div data-ent-date-occupation="entree"><dt>Date d’entrée du locataire dans le bien</dt><dd>{l.locataire.entree !== null ? dateFr(l.locataire.entree) : 'non renseignée'}</dd></div>}
+            ? (l.derniereSortie != null
+              ? <div data-ent-date-occupation="sortie"><dt><Tiret />Date de sortie du dernier locataire</dt><dd>{dateFr(l.derniereSortie)}</dd></div>
+              : <div data-ent-date-occupation="vacant"><dt><Tiret />Bien vacant</dt></div>)
+            : <div data-ent-date-occupation="entree"><dt><Tiret />Date d’entrée du locataire dans le bien</dt><dd>{l.locataire.entree !== null ? dateFr(l.locataire.entree) : 'non renseignée'}</dd></div>}
         </dl>
         {/* 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 % » : les colonnes LOCATAIRE / PROPRIÉTAIRE(S) (le composant du 20 %), « Envoyer un mail »
             à la même place ; la fenêtre d'écriture dessous */}
@@ -472,6 +474,13 @@ export function resumeRealises(l: Pick<LigneEntretien, 'realisations'>): string 
   return `${libelleEntretien(r)} réalisé le ${dateFr(r.dateRealisation)}`;
 }
 export interface BlocLigne { cle: 'echanges' | 'relances' | 'realises'; titre: string; compteur: number; resume: string; contenu: ReactNode; ouvertParDefaut?: boolean; enveloppe?: number }
+/**
+ * 🔴 (Arno, 01/12/2026, 18h04) « mettre des tirets devant le début de chaque catégorie, devant le mot "Chaudière" et le mot "Date", pour bien voir les deux
+ * informations dissociées » : chaque information du bloc gris commence par « — », sa ligne de détail en retrait dessous. Le tiret est décoratif (lecteurs
+ * d'écran : la liste se lit déjà élément par élément).
+ */
+function Tiret() { return <span className="ent-tiret" aria-hidden="true">— </span>; }
+
 /**
  * 🔴🔴 (Arno, 01/12/2026, 17h29) LA DATE ANNIVERSAIRE MANQUANTE, SAISIE SUR LA LIGNE DE L'ENTRETIEN : « pouvoir saisir et la date et la périodicité comme
  * dans le formulaire de création d'un bien, avec 12 mois par défaut. Lorsque l'on valide cette date et périodicité, une modale s'ouvre pour demander la
@@ -740,6 +749,7 @@ export const CSS_ENTRETIENS = `
 .ent .ent-bloc-contenu{border:1px solid var(--color-svv-line);border-radius:10px;padding:10px 12px;min-width:0}
 .ent .ent-bloc-contenu-titre{margin:0 0 6px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em;color:var(--color-svv-muted)}
 @media (max-width:600px){.ent .ent-blocs-rangee{grid-template-columns:minmax(0,1fr)}.ent .ent-bloc-resume{white-space:normal}}
+.ent [data-ent-detail] dd{margin:0;padding-left:1.35em}
 .ent .ent-sans-date{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}
 .ent .ent-sans-date > dt,.ent .ent-sans-date > dd{grid-column:1}
 .ent .ent-sans-date > .ent-saisie-date{grid-column:2;grid-row:1 / span 2;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:8px}

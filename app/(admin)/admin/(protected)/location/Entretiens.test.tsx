@@ -344,7 +344,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 1) le bloc gris : seule la da
   it('loué : « Date d’entrée du locataire dans le bien », la date seule dessous ; ni nom ni e-mail répétés ; la partie Entretien inchangée', async () => {
     await monter(); await deplier('7-1');
     const d = bloc('7-1').querySelector('[data-ent-date-occupation="entree"]') as HTMLElement;
-    expect(d.querySelector('dt')?.textContent).toBe('Date d’entrée du locataire dans le bien');
+    expect(d.querySelector('dt')?.textContent).toBe('— Date d’entrée du locataire dans le bien');
     expect(d.querySelector('dd')?.textContent).toBe('01/09/2025');
     expect(bloc('7-1').textContent).not.toContain('_TEST Durand');
     expect(bloc('7-1').textContent).not.toContain('@exemple.test');
@@ -355,8 +355,8 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 1) le bloc gris : seule la da
     donnees.lignes.push(proprio('11-p40', '2026-11-15') as never, { ...proprio('12-p41', null), lotId: 12 } as never);
     await monter(); await deplier('11-p40'); await deplier('12-p41');
     const s = bloc('11-p40').querySelector('[data-ent-date-occupation="sortie"]') as HTMLElement;
-    expect([s.querySelector('dt')?.textContent, s.querySelector('dd')?.textContent]).toEqual(['Date de sortie du dernier locataire', '15/11/2026']);
-    expect(bloc('12-p41').querySelector('[data-ent-date-occupation="sortie"] dd')?.textContent).toBe('Bien vacant');
+    expect([s.querySelector('dt')?.textContent, s.querySelector('dd')?.textContent]).toEqual(['— Date de sortie du dernier locataire', '15/11/2026']);
+    expect(bloc('12-p41').querySelector('[data-ent-date-occupation="vacant"]')?.textContent).toBe('— Bien vacant'); // 🔴 (18h04) « — Bien vacant »
     expect(bloc('11-p40').textContent).not.toContain('_TEST Proprio');
   });
 });
@@ -520,5 +520,20 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 4) la date anniversaire manqu
     const l = container.querySelector('[data-ent-ligne="16-p0"]') as HTMLElement;
     await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
     expect(l.querySelector('[data-ent-saisie-date="16-p0-16"]')).not.toBeNull();
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 2) le bloc gris : un tiret devant chaque information, son détail en retrait dessous', () => {
+  it('« — Chaudière », « — Ramonage », « — {Autre} », « — Date d’entrée du locataire dans le bien » ; le détail dessous, en retrait ; la saisie à droite inchangée', async () => {
+    await monter();
+    for (const cle of ['7-1', '9-4', '10-5']) await act(async () => { (container.querySelector(`[data-ent-ligne="${cle}"] [data-vgp-deplier]`) as HTMLButtonElement).click(); });
+    const dts = (cle: string) => [...container.querySelectorAll(`[data-ent-ligne="${cle}"] [data-ent-detail] dt`)].map((d) => d.textContent);
+    expect(dts('7-1')).toEqual(['— Chaudière', '— Ramonage', '— Date d’entrée du locataire dans le bien']);
+    expect(dts('9-4')).toEqual(['— _TEST VMC', '— Date d’entrée du locataire dans le bien']);
+    expect(container.querySelector('[data-ent-ligne="7-1"] [data-ent-detail] dd')?.textContent).toBe('date anniversaire le 15/11/2026 · périodicité 12 mois (1 an)');
+    expect(container.querySelector('[data-ent-ligne="7-1"] .ent-tiret')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('[data-ent-ligne="10-5"] .ent-sans-date [data-ent-saisie-date]')).not.toBeNull();
+    const css = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
+    expect(css).toContain('.ent [data-ent-detail] dd{margin:0;padding-left:1.35em}');
   });
 });
