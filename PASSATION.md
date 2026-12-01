@@ -2839,6 +2839,24 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 5. **L'épreuve** : ajouter le module à `app/lib/gestion/boitesAnnexes.test.ts` (réponse de la boîte générale, réponse reçue, transfert : présents ;
    fil non ouvert depuis la boîte : absent).
 
+### 01/12/2026, 19h48 — Entretiens : « Suite à appel » au propriétaire, interlocuteur de l'appel, couleurs par destinataire ; 534 et 535 appliquées — `f9ce6a94`, `c13d031f`, `f35f52f5`, `98f1eeb2`, `c4a073b1` (NON en production, NON poussé, aucune migration nouvelle)
+- **534 et 535 APPLIQUÉES à `svav_recette`** (garde `current_database()`, hors registre). ⚠️ En recette, l'alerte « date d'entretien à renseigner » est
+  donc ACTIVE (interrupteur activé par défaut) : au prochain bien mis en gestion ou passé à « Entretien à prévoir » = Oui sans date, un mail part à
+  a.jorel@sansvisavis.com (remplacement de la recette).
+- `f9ce6a94` : `serverOnly.guard.test.ts` — le flake ENOENT (`__garde_eslint_tmp__.ts`) n'était PAS un délai : remède de la course (fichier listé puis
+  disparu ignoré, ENOENT seul, vérifié absent, < 5) ; inscrit dans `docs/FLAKES_CONNUS.md`.
+- `c13d031f` : le 20 % prend aussi « Bibliothèque de mails pré-remplis » (`TITRE_BIBLIOTHEQUE` déplacé dans `SuiviMail`, défaut du composant commun).
+- `f35f52f5` (point 1) : `p_info_echange` / `p_info_message` (`MODELES_INFO_PROPRIETAIRE`, textes exacts), en « Date à renseigner » sur la ligne d'un
+  locataire, à la place des versions locataire ; `MODELES_VERS_PROPRIETAIRES` (avec `p_demande`) : marque ligne + propriétaire, refus hors catégorie /
+  vers un locataire ; `modeleEnregistre` les enregistre sous `p_appel_*` (même libellé, aucune migration). Bien vacant : versions propriétaire inchangées.
+- `98f1eeb2` (point 2) : « Noter un appel » — `InterlocuteurAppel`, choix « Locataire » / « Propriétaire — {nom} » (défaut : le 1er propriétaire) ;
+  `noterAppelEntretien` accepte le propriétaire d'un bien loué en « Date à renseigner » seulement (`categorieDuBien`) ; l'appel s'affiche sur la ligne
+  (« au propriétaire … ») ; la proposition suit l'interlocuteur (`modeleSuiteAppel(…, rechercheInfo)`), au seul propriétaire appelé (`proprietaireCible`).
+- `c4a073b1` (point 3) : `OptionChoix.destinataire` → classes partagées `destinataire-proprietaire` / `destinataire-locataire` (globals.css), le champ
+  fermé aussi ; `lch--destinataires` garde le message libre neutre ; légende `legende` de `ModuleMailSuivi`.
+- `npm test` vert avant chaque commit (dernier : 1 965 fichiers, 29 209) ; banc Chrome (recette, cas 01 avec son propriétaire _TEST, 06, 17) ordinateur
+  et 390 px, clair et sombre (`.captures/entretiens-1948/`). Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
