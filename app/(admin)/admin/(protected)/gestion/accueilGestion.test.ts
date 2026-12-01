@@ -77,7 +77,8 @@ describe('🔴🔴 ① le bloc d’état ne s’affiche plus sur l’accueil', (
     /* 🔴 Arno (20/11/2026) — SEULE exception, accordée pour l'écran Copropriétés (« supprime-moi tout ce bloc dans cette page ») : l'alerte
        « relève arrêtée » n'y est plus affichée ; partout ailleurs elle reste (GestionVue.coproprietes.test.ts le vérifie à l'écran). */
     expect(VUE).toContain('{sansBlocCopro || sansBlocVingt || sansBlocSyndics ? null : veille.niveau !== \'ok\' ? (\n        <p className="gst-veille gst-veille--alerte" role="alert">');
-    expect(VUE).toContain("const sansBlocVingt = ecran === 'vingt_pourcent';"); // 🔴 Arno (25/11/2026), accord pour l'écran « 20 % à restituer » seul
+    // 🔴 Arno (25/11/2026), accord pour l'écran « 20 % à restituer » ; 🔴 Arno (01/12/2026, 14h59), accord pour l'écran « Entretiens » — ces deux-là seuls
+    expect(VUE).toContain("const sansBlocVingt = ecran === 'vingt_pourcent' || ecran === 'entretiens';");
     expect(VUE).toContain("const sansBlocCopro = ecran === 'coproprietes';");
     expect(VUE).toContain("const sansBlocSyndics = ecran === 'syndics';"); // 🔴 Arno (26/11/2026, 11h36), accord pour l'écran Syndics seul
     expect(VUE).toContain("{copie.niveau === 'alerte' && (");

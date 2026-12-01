@@ -211,3 +211,16 @@ describe('🔴 (01/12/2026, réponse à 25a5ac11) les catégories dépliées d�
     }
   });
 });
+
+describe('🔴 (Arno, 01/12/2026, 14h59, point 1) l’écran « Entretiens » de la Gestion SANS l’en-tête de la Gestion, comme « 20 % à restituer »', () => {
+  it('le même retrait que le 20 % (affichage seulement) ; « ← Retour à la Gestion » reste ; les autres écrans gardent l’en-tête', () => {
+    const g = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');
+    expect(g).toContain("const sansBlocVingt = ecran === 'vingt_pourcent' || ecran === 'entretiens';");
+    expect(g).toContain("{(sansBlocCopro || sansBlocVingt || sansBlocSyndics) && <style>{'.gst-page > .svv-page-head{display:none}'}</style>}");
+    expect(g).toContain('data-retour-gestion>← Retour à la Gestion</button>');
+  });
+  it('le bandeau « migrations 526 et 527 » ne s’affiche QUE si la base ne les a pas (et disparaît dès qu’elles sont là)', async () => {
+    await monter();
+    expect(container.querySelector('[data-ent-sans-527]')).toBeNull();
+  });
+});

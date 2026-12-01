@@ -1182,7 +1182,9 @@ export function GestionVue({ intro, location = false }: {
      Copropriétés (f4e736fc) — ni titre « Gestion » ni sa phrase ni « Rapprochement des dossiers clients », ni le cadre de relève et ses boutons, ni
      l'alerte « relève arrêtée », ni « Copie des pièces vers le Drive à reprendre ». La page commence par « ← Retour à la Gestion ». AFFICHAGE
      SEULEMENT : aucun composant supprimé ; la boîte et les autres écrans gardent le bloc ; les deux alertes hors demande restent ici aussi. */
-  const sansBlocVingt = ecran === 'vingt_pourcent';
+  /* 🔴 Arno (01/12/2026, 14h59, retrait accordé pour CET écran) — Gestion › « Entretiens » (`?ecran=entretiens`) : « supprimer le bloc de la copie 1 dans
+     la page de la copie 2 » — le MÊME traitement que « 20 % à restituer ». « ← Retour à la Gestion » et l'écran Gestion lui-même ne changent pas. */
+  const sansBlocVingt = ecran === 'vingt_pourcent' || ecran === 'entretiens';
   /* 🔴 Arno (26/11/2026, 11h36, retrait accordé pour CET écran) — Gestion › Syndics (`?ecran=syndics`) : « il faut supprimer le bloc d'en-tête dans
      cette page » — le MÊME traitement que Copropriétés et « 20 % à restituer » : ni titre « Gestion » ni sa phrase, ni le cadre « Dernière relève… »
      et ses boutons (Relever maintenant, Rafraîchir, Annuaire, À rattacher), ni la ligne « Relève automatique… », ni « Copie des pièces vers le
