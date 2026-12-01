@@ -39,7 +39,7 @@ import { mailVingtDuContexte } from '../location/MailVingtPourcent';
 import { API_PREAVIS_GESTION, usePreavisEnAlerte } from '../location/preavisSynchro';
 import { usePastillesVingt } from '../location/BoutonVingtPourcent';
 import { EcranEntretiens, useBoutonEntretiens } from '../location/Entretiens';
-import { configDuSuivi } from '../../../../lib/suivis/configSuivis';
+import { CONFIG_ASSURANCE_LOCATAIRE, CONFIG_ASSURANCE_PNO, CONFIG_TAXE_FONCIERE, configDuSuivi } from '../../../../lib/suivis/configSuivis';
 /* 🔴 LOT GESTION-TACHES-PAGE — la pastille du raccourci « Tâches » : les tâches d'aujourd'hui, ni faites ni annulées. */
 import { ecouterTaches, lireTaches } from './tachesClient';
 import { compterTachesDuJour, type Tache } from '../../../../lib/gestion/taches';
@@ -697,6 +697,10 @@ export function GestionVue({ intro, location = false }: {
   const pastillesVingt = usePastillesVingt(API_PREAVIS_GESTION);
   // 🔴 Arno (01/12/2026, 11h34) — la pastille de « Entretiens » (Alerte + Dépassé)
   const { pastille: pastilleEntretiens, alerte: alerteEntretiens } = useBoutonEntretiens(API_PREAVIS_GESTION);
+  // 🔴🔴 (Arno, 01/12/2026, 21h28) les trois suivis annuels : leur pastille et leur coloration, calculées par le serveur (le moteur commun)
+  const boutonAL = useBoutonEntretiens(API_PREAVIS_GESTION, CONFIG_ASSURANCE_LOCATAIRE);
+  const boutonPNO = useBoutonEntretiens(API_PREAVIS_GESTION, CONFIG_ASSURANCE_PNO);
+  const boutonTF = useBoutonEntretiens(API_PREAVIS_GESTION, CONFIG_TAXE_FONCIERE);
   // 🔴 (Arno, 20/11/2026, lot 6) le nombre d'écritures dans la file « Adresses à vérifier » (relu à chaque écran ; l'écran de la file le tient à jour)
   const [adressesAVerifier, setAdressesAVerifier] = useState(0);
   useEffect(() => {
@@ -1734,6 +1738,10 @@ export function GestionVue({ intro, location = false }: {
           onEntretiens={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'entretiens' }); }}
           entretiensPastille={pastilleEntretiens}
           entretiensAlerte={alerteEntretiens}
+          /* 🔴🔴 (Arno, 01/12/2026, 21h28) sous « Entretiens » : « Assurance locataire », « Assurance PNO », « Taxe foncière » */
+          suivisAnnuels={([[CONFIG_ASSURANCE_LOCATAIRE, boutonAL], [CONFIG_ASSURANCE_PNO, boutonPNO], [CONFIG_TAXE_FONCIERE, boutonTF]] as const).map(([c, b]) => ({
+            cle: c.cle, titre: c.titre, infobulle: c.infobulle, detail: c.detailPastille, pastille: b.pastille, alerte: b.alerte,
+            onOuvrir: () => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: c.ecranGestion as never }); } }))}
           onAnnuaire={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'annuaire' }); }}
           etatDiscret={etatDiscret}
           /* UN SEUL GESTE : `releverMaintenant` relève PUIS rappelle `charger()` — c'est déjà ainsi qu'il est câblé. */

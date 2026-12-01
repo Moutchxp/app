@@ -10,7 +10,7 @@ import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIE
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
-import { CONFIG_ENTRETIENS, quinzeOctobreProchain, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
+import { CONFIG_ENTRETIENS, configDuSuivi, quinzeOctobreProchain, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiereOccurrenceAPartirDe, statutEcheanceSuivi } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 
@@ -110,6 +110,24 @@ export const MESSAGE_DATE_ENREGISTREE = 'Date anniversaire et périodicité enre
 /** « 3 entretiens en alerte ou dépassés ». PUR. */
 export const detailPastilleEntretiens = CONFIG_ENTRETIENS.detailPastille;
 export const INFOBULLE_ENTRETIENS = CONFIG_ENTRETIENS.infobulle;
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28) un suivi annuel dans la ligne de titre de la Location, après « Entretiens » : le même bouton (pastille, trame rouge s'il y a
+ * un dépassé, infobulle), sa page pleine.
+ */
+export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
+  // la clé seulement (la page de la Location est un composant serveur : une configuration porte des fonctions)
+  const config = configDuSuivi(suivi) ?? CONFIG_ENTRETIENS;
+  const { pastille: n, alerte } = useBoutonEntretiens(API_LECTURE_LOCATION, config);
+  return (
+    <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href={config.pagePleine} data-bouton-suivi={config.cle}
+      data-ent-bouton-alerte={alerte ? '1' : '0'} title={config.infobulle} aria-label={n > 0 ? `${config.titre} — ${config.detailPastille(n)}` : config.titre}>
+      <span>{config.titre}</span>
+      <span className="bvp-plein" aria-hidden="true">⤢</span>
+      {n > 0 && <span className="bvp-pastille" data-pastille-suivi={n} aria-hidden="true" title={config.detailPastille(n)}>{n}</span>}
+    </a>
+  );
+}
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
 export function BoutonEntretiens() {

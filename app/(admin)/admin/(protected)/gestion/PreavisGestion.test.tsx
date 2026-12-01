@@ -217,7 +217,13 @@ describe('🔴 2 — « Préavis » dans le menu de gauche, entre « Tâches » 
     expect(e.indexOf('20 % à restituer')).toBe(e.indexOf('Préavis') + 1);
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » s'insère juste sous « 20 % à restituer », avant « Syndics » (aucune entrée retirée ni déplacée)
     expect(e.indexOf('Entretiens')).toBe(e.indexOf('20 % à restituer') + 1);
-    expect(e.indexOf('Syndics')).toBe(e.indexOf('Entretiens') + 1);
+    // 🔴🔴 (Arno, 01/12/2026, 21h28) sous « Entretiens » et avant « Syndics » : « Assurance locataire », « Assurance PNO », « Taxe foncière », dans cet ordre
+    expect(e.slice(e.indexOf('Entretiens') + 1, e.indexOf('Syndics'))).toEqual(['Assurance locataire', 'Assurance PNO', 'Taxe foncière']);
+    for (const [cle, titre] of [['assurance_locataire', 'Les attestations d’assurance habitation des locataires'], ['assurance_pno', 'Les attestations d’assurance PNO des propriétaires'], ['taxe_fonciere', 'Les avis de taxe foncière des propriétaires']]) {
+      const b = (c as HTMLElement).querySelector(`[data-raccourci="${cle}"]`) as HTMLElement;
+      expect(b.className).toContain('cm-entree');
+      expect(b.title.startsWith(titre)).toBe(true);
+    }
     expect(c.querySelector('[data-pastille-preavis]')?.textContent).toBe('2');
   });
   it('aucun préavis en alerte : aucune pastille', async () => {

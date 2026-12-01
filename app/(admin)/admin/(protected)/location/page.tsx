@@ -3,7 +3,7 @@ import { EnTetePage } from '../_composants/EnTetePage';
 import { accesLocation, REFUS_LOCATION } from './acces';
 import { AccueilLocation } from './AccueilLocation';
 import { BoutonVingtPourcent } from './BoutonVingtPourcent';
-import { BoutonEntretiens } from './Entretiens';
+import { BoutonEntretiens, BoutonSuivi } from './Entretiens';
 import { redirectionAncienLien } from '../../../../lib/location/cheminCompteRendu';
 import { compterLotsVacants } from '../../../../lib/location/lotsVacantsRepo';
 import { titreLocation } from '../../../../lib/location/lotsVacants';
@@ -37,7 +37,7 @@ export default async function LocationPage({ searchParams }: { searchParams: Pro
       <EnTetePage titre={vacants === null ? titreLocation(null)
         : <>Location <span className="loc-titre-vacants" data-lots-vacants={vacants.total}
             data-lots-vacants-detail={vacants.parType.map((x) => `${x.type}:${x.n}`).join('|')}>{titreLocation(vacants).slice('Location '.length)}</span></>}
-        intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent /><BoutonEntretiens /></> } : {})} />
+        intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent /><BoutonEntretiens /><BoutonSuivi suivi="assurance_locataire" /><BoutonSuivi suivi="assurance_pno" /><BoutonSuivi suivi="taxe_fonciere" /></> } : {})} />
       {autorise ? <AccueilLocation gestion={gestion} /> : (
         <div className="svv-card" style={{ color: 'var(--color-svv-muted)' }}>{REFUS_LOCATION}</div>
       )}

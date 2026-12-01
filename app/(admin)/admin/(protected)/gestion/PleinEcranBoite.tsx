@@ -102,7 +102,7 @@ export function PleinEcranBoite({
   enfantAClasser, auto, onAuto, redaction = null, onNonLus, onTotalEtiquette, corbeilleDisponible = false, peutEcrire = false,
   piecesDisponibles = false, ecrireA = null, onEcrireAConsomme, onFicheAnnuaire, onHistorique, onFicheBien, bienCourant = null,
   versionDonnees = 0, onListeRelue,
-  onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, onEntretiens, entretiensPastille = 0, entretiensAlerte = false, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
+  onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, onEntretiens, suivisAnnuels, entretiensPastille = 0, entretiensAlerte = false, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
   onRelever, releveEnCours = false, filtre = null, onFiltre, etoile = false, onEtoileFiltre,
   onClassementChange, onBrouillonsChange, onRetourHistoriqueBien,
 }: {
@@ -209,6 +209,11 @@ export function PleinEcranBoite({
   entretiensPastille?: number;
   /** 🔴 (Arno, 01/12/2026, 17h29) au moins un entretien dépassé : l'entrée prend la trame rouge partagée de « 20 % à restituer » en alerte */
   entretiensAlerte?: boolean;
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels, SOUS « Entretiens » et avant « Syndics », dans cet ordre : « Assurance locataire », « Assurance PNO »,
+   * « Taxe foncière » — même style, même pastille (Date à renseigner + Dépassé + Alerte), la trame rouge s'il y a un dépassé, leur infobulle.
+   */
+  suivisAnnuels?: readonly { cle: string; titre: string; infobulle: string; detail: (n: number) => string; pastille: number; alerte: boolean; onOuvrir: () => void }[];
   /** Le nombre de préavis EN ALERTE (pastille rouge ; aucune à 0). */
   preavisEnAlerte?: number;
   onAnnuaire?: () => void;
@@ -1101,6 +1106,18 @@ export function PleinEcranBoite({
                 </button>
               </li>
             )}
+            {/* 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels, sous « Entretiens » et avant « Syndics » : des entrées AJOUTÉES, rien d'autre ne bouge */}
+            {(suivisAnnuels ?? []).map((x) => (
+              <li key={x.cle}>
+                <button type="button" className={`cm-entree${x.alerte ? ' trame-alerte' : ''}`} data-raccourci={x.cle} data-ent-bouton-alerte={x.alerte ? '1' : '0'}
+                  onClick={() => { x.onOuvrir(); setPanneauMobile('contenu'); }} title={x.infobulle}>
+                  <span className="cm-nom"><span className="cm-texte">{x.titre}</span></span>
+                  {x.pastille > 0 && <span className="cm-pastilles">
+                    <span className="cm-pastille-jour cm-pastille-vif" data-pastille-suivi={x.pastille} title={x.detail(x.pastille)} aria-label={x.detail(x.pastille)}>{x.pastille}</span>
+                  </span>}
+                </button>
+              </li>
+            ))}
             {/* 🔴 LOT ANNUAIRE-SYNDICS — « Syndics », SOUS « Événements », comme demandé. Une entrée AJOUTÉE : celles
                 qui existaient gardent leur ordre et leur place. */}
             {onSyndics && (
