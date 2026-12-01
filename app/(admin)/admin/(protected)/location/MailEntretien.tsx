@@ -117,7 +117,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
         : [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
         { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
       aide={() => reserveAffichee === null
-        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>{demande ? <>Date à renseigner : « {MODELE_DEMANDE_PROPRIETAIRE.libelle} » (un mail par propriétaire), les mails « Suite à un appel », ou un message libre.</> : <>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre.</>} Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>
+        ? <span className="loc-muet vgp-aide" data-ent-sans-modele>{demande ? <>Date à renseigner : « {MODELE_DEMANDE_PROPRIETAIRE.libelle} » (un mail par propriétaire), les mails « Suite à un appel », ou un message libre.</> : <>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre. Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}.</>} Rien ne part sans « Envoyer ».</span>
         : <span className="loc-muet vgp-aide" data-ent-modele-conseille={modeleConseille(l, aujourdhui)}>
         Modèle conseillé : « {libelleModeleEntretien(modeleConseille(l, aujourdhui))} ». Le modèle remplace le message en cours ; destinataires et texte restent modifiables.
         Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>}
