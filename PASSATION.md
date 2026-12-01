@@ -2925,6 +2925,58 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - **Base** : 526 à 536 appliquées à `svav_recette` HORS registre (`svav_migration` n'y porte que 520, 522, 524) ; RIEN en production ; tout est NON poussé.
 - **Reste ouvert** : aucune demande d'Arno en attente sur les Entretiens à 21h04.
 
+### 01/12/2026, 21h28 → 23h40 — LE MOTEUR COMMUN DES SUIVIS ANNUELS : Assurance locataire, Assurance PNO, Taxe foncière — `8ef5138e`, `24592b81`, `0fb9b0be`, `f4eead1b`, `05f92522`, `d34d6446`, `5245d1a0`, `32ff6001` + **migrations 537 et 538** (NON en production, NON poussé)
+- `8ef5138e` (point 0) « Justificatif reçu » › « Prévenir » : « Informer le propriétaire » toujours affiché (grisé « Aucun propriétaire en fiche — à renseigner
+  dans la fiche du bien ») ; propriétaire _TEST 360 du cas 14 (entretiens-demo, recette).
+- `24592b81` L1 — `app/lib/suivis/moteurSuivi.ts` (PUR : catégories, statut pour un seuil, classement, compteurs/pastille, recherche, calendrier ouvré,
+  rappel J-x, cadence des alertes, `echeanceSuiviAnnuel`) et `configSuivis.ts` (une `ConfigSuivi` par suivi) ; les Entretiens = `CONFIG_ENTRETIENS`
+  (`REGLES_ENTRETIENS` 45/45/15) ; leurs fonctions appellent le moteur — comportement identique.
+- `0fb9b0be` L2 « Assurance locataire » — décisions d'Arno (21h48) : OPTION 2 (sans justificatif, la prochaine occurrence à venir : personne en « Dépassé » au
+  départ) ; date d'entrée saisie sur la ligne → occupation ET bail seulement s'ils sont vides, journal. **537** (tables communes, ajout seul, colonne `suivi`) :
+  copie jetable puis `svav_recette`. Factorisés pour éviter toute copie : Drive (`niveauxSousDossier`, `deposerCopieDansDossier`), boîte de la ligne
+  (`boiteDesLignes`/`piecesDeLaConversation` reçoivent la lecture du module), « Prévenir » (`noter`/`prefixe` injectés), minuterie (`passesDesSuivisAnnuels`).
+- `f4eead1b` L3 — formulaire du bien (le MÊME en création/modification, Gestion/Location) : bloc EXISTANT « Assurance PNO » enrichi à sa place de « Périodicité »
+  (décision 22h52, option 1) ; bloc « Taxe foncière » à côté d'« Entretien à prévoir » (rangée à trois `loc-charges--trio`, 15/10 proposé au focus, jamais
+  écrit sans enregistrement) ; ancienne → nouvelle + journal par l'encart (`avecSuivisBien`) ; **538** (pno_periodicite_mois, tf_date_anniversaire,
+  tf_periodicite_mois, aucune valeur posée) : copie jetable puis `svav_recette`.
+- `05f92522` L4 « Assurance PNO » — une ligne par bien en gestion (vacant compris), au(x) propriétaire(s), un mail chacun ; « Non » ou non renseignée →
+  « Date à renseigner », sans rappel, « PNO déclarée absente » si « Non » (décision 22h52) ; date saisie sur la ligne → « Assurance PNO » passe à « Oui ».
+- `d34d6446` L5 « Taxe foncière » — textes sans risque ni urgence, réserve « Relance » ; `5245d1a0` L6 — entrées de la colonne de gauche (sous « Entretiens »,
+  avant « Syndics ») et boutons de la Location ; `32ff6001` L7 — `app/scripts/suivis-demo.ts` (27 biens _TEST en recette), Drive sorti dans
+  `suiviAnnuelDriveRepo.ts` (garde serverOnly), « Propriétaire à renseigner » sans « Bien vacant » pour PNO/TF.
+- Le bloc d'état de la Gestion reste affiché sur les trois écrans (décision 22h52 : pas de retrait sans « oui pour l'en-tête des 3 suivis »).
+- ⚠️ À SURVEILLER : le typage SANS cache (`.tsbuildinfo` absent, ex. nouvelle copie du dépôt) demande ~5,1 Go, au-delà des 4,3 Go par défaut de Node (`npm
+  test` meurt alors dans `tsc --noEmit`) ; avec le cache : ~2 Go. Rien n'a été changé dans package.json (décision à prendre par Arno).
+- ⚠️ La preuve de L7 sur copie jetable a déposé 3 petits PDF _TEST dans le stockage (`location/suivis/<suivi>/<bien>/`), sans base derrière.
+- `npm test` vert avant CHAQUE commit (dernier : 1 975 fichiers, 29 298) ; banc Chrome (recette en lecture) ordinateur et 390 px, clair et sombre :
+  `.captures/{prevenir-proprietaire-2128,assurance-locataire-l2,bien-suivis-l3,assurance-pno-l4,taxe-fonciere-l5,boutons-l6,demo-suivis-l7}/` ; textes complets
+  des modèles : `modeles-assurance-locataire.md`, `modeles-assurance-pno.md`, `modeles-taxe-fonciere.md`. Scripts `1` à `6` NON recalés.
+
+#### 🧭 ÉTAT COMPLET DES SUIVIS ANNUELS au 01/12/2026, 23h40 (pour reprendre sans contexte)
+- **Un seul écran** : `EcranEntretiens` + `config` (Location : `/admin/location/{assurance-locataire,assurance-pno,taxe-fonciere}` via `PageSuivi` ; Gestion :
+  `?ecran={assurance_locataire,assurance_pno,taxe_fonciere}`). La config arrive par contexte (`SuiviCtx`) jusqu'à la ligne, la saisie de date, « Justificatif
+  reçu », « Noter un appel » et le module d'écriture (`useMailEntretien(…, cfg)`, branche « bibliothèque des suivis »).
+- **Lectures** : `lectureSuivis.ts` (même porte dans `/api/admin/location` et `/api/admin/gestion/preavis`) ; **écritures** : `/api/admin/location/suivis`
+  (justificatif JSON/multipart, Drive, appel, date-entree, date-anniversaire, interrupteur) ; **envoi** : marque `entretien` + `suivi` (`marqueSuivi`) dans
+  `envois/route.ts` — destinataire relu, modèle revérifié sur la catégorie du moment (`refusModeleSuivi`), lien `gestion_suivi_mail`.
+- **Règles** : J-15 (alerte et rappel), alertes internes tous les 15 jours (rang 1 au lendemain ouvré), « date à renseigner » d'un NOUVEAU bien (créé après
+  l'activation) sous l'interrupteur des alertes ; deux interrupteurs par suivi (Paramètres › « Suivis annuels »), DÉSACTIVÉS par défaut (aucune ligne).
+- **Base** : 537 et 538 appliquées à `svav_recette` HORS registre ; RIEN en production.
+- **Tableau du jeu de démonstration** : `.captures/demo-suivis-l7/rapport-*.txt`.
+
+#### 🔴🔴 Comment brancher un 5ᵉ suivi annuel (ex. « Contrat d'entretien de l'ascenseur »)
+1. **Migration** : ajouter la clé aux CHECK `suivi IN (…)` des tables 537 (une migration de plus, ajout seul) ; si sa date vit sur le bien, la colonne
+   (comme la 538), et le champ dans `bienComplet.ts` / `encartBien.ts` / `creationBienRepo.ts` / `CreationBien.tsx` (ancienne → nouvelle, journal).
+2. **`modelesSuivis.ts`** : `CleSuiviAnnuel`, `DESTINATAIRE_SUIVI`, un objet `TextesSuivi` (libellés, 8 textes, remerciement, information facultative,
+   `titreUrgence`) dans `TEXTES_SUIVIS`.
+3. **`configSuivis.ts`** : une `ConfigSuivi` (titre, textes d'écran, paramètres de lecture et de pastille, `ecranGestion`, `pagePleine`, `regles`,
+   `destinataire`, `saisieDate`, `cheminDrive`, `prochaineEcheance`) dans `CONFIGS_SUIVIS`.
+4. **`suiviAnnuelRepo.ts`** : sa source dans `SOURCES` (`sourceDuBien` si une ligne par bien) ; **`suiviAnnuelDriveRepo.ts`** : ses clés Drive (arborescence du 19/10).
+5. **Registre** `BOITES_ANNEXES` (`app/lib/gestion/boitesAnnexes.ts`) : une entrée sur `gestion_suivi_mail` filtrée par `l.suivi`.
+6. **Écrans** : `ecranUrl.ts` (le type `Ecran` et `ECRANS`), `GestionVue.tsx` (le test d'écran et `suivisAnnuels` de la colonne), la page Location
+   (copie de `assurance-pno/page.tsx`) et `retourSousPages.test.ts`, le bouton de `location/page.tsx`. Paramètres et minuterie le prennent d'office.
+7. **Épreuves** : un fichier `app/lib/suivis/<suivi>.test.ts` (config, textes, refus, passages) et l'écran (`Suivi….test.tsx`) ; `npm test` complet.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
