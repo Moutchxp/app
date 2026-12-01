@@ -101,7 +101,8 @@ export async function piecesRecuesDesFils(filIds: readonly number[]): Promise<{ 
 
 /** 🔴 (lot F2) les résultats d'un appel noté (531). */
 export const RESULTATS_APPEL = ['joint', 'messagerie', 'injoignable', 'promet_facture'] as const;
-const MOT_RESULTAT: Record<string, string> = { joint: 'joint', messagerie: 'messagerie', injoignable: 'injoignable', promet_facture: 'promet d’envoyer la facture' };
+// 🔴 (Arno, 01/12/2026, 14h59) le libellé change (« a laissé un message »), la donnée reste `messagerie`
+const MOT_RESULTAT: Record<string, string> = { joint: 'joint', messagerie: 'a laissé un message', injoignable: 'injoignable', promet_facture: 'promet d’envoyer la facture' };
 export const appelDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_location_appel_entretien', 'resultat');
 
 /**

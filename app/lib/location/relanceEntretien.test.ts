@@ -103,7 +103,16 @@ describe('🔴🔴 « Noter un appel »', () => {
     expect(h.ecrits[0].sql).toContain("INSERT INTO gestion_location_appel_entretien");
     expect(h.ecrits[0].sql).toContain("$3::timestamp AT TIME ZONE 'Europe/Paris'");
     expect(h.ecrits[0].p).toEqual([5, 1, '2026-12-01T10:15', 'messagerie', 'laissé un message', 3, 'jb.pons@sansvisavis.com']);
-    expect(h.ecrits[1].p).toEqual([5, 'appel au locataire _TEST CAS 15 le 01/12/2026 à 10:15 (entretien) : messagerie — laissé un message', 3, 'jb.pons@sansvisavis.com']);
+    expect(h.ecrits[1].p).toEqual([5, 'appel au locataire _TEST CAS 15 le 01/12/2026 à 10:15 (entretien) : a laissé un message — laissé un message', 3, 'jb.pons@sansvisavis.com']);
+  });
+  it('🔴 (Arno, 01/12/2026, 14h59) « Messagerie » devient « A laissé un message » : seul le libellé change, la donnée enregistrée reste « messagerie »', async () => {
+    const { LIBELLES_RESULTAT_APPEL } = await import('./mailEntretien');
+    expect(LIBELLES_RESULTAT_APPEL).toEqual({ joint: 'Joint', messagerie: 'A laissé un message', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' });
+    expect(await noterAppelEntretien(ok, A, new Date('2026-12-01T10:00:00Z'))).toEqual({ etat: 'ok' });
+    expect(h.ecrits[0].p[3]).toBe('messagerie');
+    expect(readFileSync('db/migrations/531_location_appel_entretien.sql', 'utf8')).toContain("resultat IN ('joint', 'messagerie', 'injoignable', 'promet_facture')");
+    const { LIBELLES_RESULTAT } = await import('./alerteEntretienRepo');
+    expect(LIBELLES_RESULTAT).toBe(LIBELLES_RESULTAT_APPEL); // le mail d'alerte dit la même chose que l'écran
   });
   it('les refus, AVANT toute écriture : sans date, sans résultat, résultat inconnu, futur, locataire plus en place', async () => {
     expect((await noterAppelEntretien({ ...ok, appeleLe: '' }, A)).etat).toBe('refus');

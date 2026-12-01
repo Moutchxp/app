@@ -65,14 +65,14 @@ describe('🔴🔴 le plan d’un passage', () => {
   it('le mail : objet, retard, téléphones (ou leur absence), un bouton par locataire, l’historique ; en recette : « [RECETTE] »', () => {
     const a = planAlertes([ligne(7, 1, '_TEST A', [ech(1, '2026-11-30')]), ligne(7, 2, '_TEST B', [ech(1, '2026-11-30')], { tel: [], emails: [] })], J, new Set())[0];
     const m = mailAlerteEntretien(a, { base: 'http://localhost:3000', recette: true, historique: { mails: [{ le: '2026-11-20T09:30', a: ['1@exemple.test'], modele: 'relance' }],
-      appels: [{ le: '25/11/2026 10:00', locataire: '_TEST A', resultat: 'Messagerie', commentaire: null, par: 'a.jorel@sansvisavis.com' }], alertes: [] } });
+      appels: [{ le: '25/11/2026 10:00', locataire: '_TEST A', resultat: 'A laissé un message', commentaire: null, par: 'a.jorel@sansvisavis.com' }], alertes: [] } });
     expect(m.objet).toBe('[RECETTE] Entretien dépassé — 7 rue _TEST — relance n°1');
     expect(m.texte).toContain('Chaudière : date limite le 30/11/2026, 1 jour de retard (relance n°1)');
     expect(m.texte).toContain('Téléphone : 06 12 34 56 78');
     expect(m.texte).toContain('Téléphone : aucun téléphone renseigné');
     expect(m.texte).toContain('E-mail : adresse e-mail manquante');
     expect(m.texte).toContain('Mail au locataire le 20/11/2026 (Relance — entretien à prévoir)');
-    expect(m.texte).toContain('Appel le 25/11/2026 10:00 — _TEST A : Messagerie');
+    expect(m.texte).toContain('Appel le 25/11/2026 10:00 — _TEST A : A laissé un message');
     expect(m.html).toContain('href="http://localhost:3000/admin/gestion?ecran=entretiens&amp;entretienMail=7-1&amp;entretienRang=1"');
     expect(m.html).toContain('Ouvrir la boîte d’entretien de _TEST B');
     expect(mailAlerteEntretien(a, { base: 'https://x', recette: false, historique: { mails: [], appels: [], alertes: [] } }).objet).toBe('Entretien dépassé — 7 rue _TEST — relance n°1');

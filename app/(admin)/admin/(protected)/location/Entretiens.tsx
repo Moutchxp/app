@@ -5,7 +5,8 @@ import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
 import { useMailEntretien } from './MailEntretien';
 import type { MailVingt } from './MailVingtPourcent';
-import { repereFactureRecue } from '../../../../lib/location/mailEntretien';
+import { LIBELLES_RESULTAT_APPEL, repereFactureRecue } from '../../../../lib/location/mailEntretien';
+export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { ListeChoix } from './ListeChoix';
@@ -342,8 +343,6 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   }
 }
 
-/** 🔴 (lot F2) les résultats d'un appel noté (531). */
-export const LIBELLES_RESULTAT_APPEL: Record<string, string> = { joint: 'Joint', messagerie: 'Messagerie', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' };
 /** « 2026-12-01T10:30 » à l'heure de Paris, pour le champ « date et heure » (par défaut : maintenant). */
 const maintenantParis = (): string => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

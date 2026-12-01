@@ -21,6 +21,11 @@ export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: str
 ];
 /** 🔴 (lot F2) le modèle d'un rang d'alerte : 1 → « Entretien dépassé — urgence » ; 2 → « 2e relance » ; 3 et plus → « Relance n°… ». PUR. */
 export const modeleDuRang = (rang: number): CleModeleEntretien => (rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse');
+/**
+ * 🔴 (lot F2) les résultats d'un appel noté : la donnée (531) → le libellé affiché. 🔴 (Arno, 01/12/2026, 14h59) « Messagerie » devient « A laissé un
+ * message » : SEUL le libellé change, la donnée enregistrée reste `messagerie` (les appels déjà notés gardent leur sens). La seule source des libellés.
+ */
+export const LIBELLES_RESULTAT_APPEL: Record<string, string> = { joint: 'Joint', messagerie: 'A laissé un message', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' };
 export const libelleModeleEntretien = (m: string | null): string => MODELES_ENTRETIEN.find((x) => x.cle === m)?.libelle ?? 'Message libre';
 
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;

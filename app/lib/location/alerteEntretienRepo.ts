@@ -10,6 +10,7 @@ import { mailsEnvoyesDesLignes } from './mailEntretienRepo';
 import { dansLaFenetre, jourDuProchainPassage } from './rappelEntretien';
 import { cleEnvoiAlerte, cleTraceAlerte, mailAlerteEntretien, planAlertes, type AlertePrevue, type HistoriqueRelances } from './alerteEntretien';
 import type { DepsRappels } from './rappelEntretienRepo';
+import { LIBELLES_RESULTAT_APPEL } from './mailEntretien';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS, LOT F1 — L'ALERTE INTERNE « ENTRETIEN DÉPASSÉ » : LA PASSE (Arno, 01/12/2026, 14h07). IMPUR (base, mise en file). ════════
@@ -71,8 +72,8 @@ async function historiquesDesBiens(lots: readonly number[]): Promise<Map<number,
   for (const r of al) out.get(Number(r.lot))?.alertes.push({ jour: r.jour, rang: Number(r.rang) });
   return out;
 }
-/** Les libellés des résultats d'appel (531). */
-export const LIBELLES_RESULTAT: Record<string, string> = { joint: 'Joint', messagerie: 'Messagerie', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' };
+/** Les libellés des résultats d'appel : ceux de l'écran (une seule source). */
+export const LIBELLES_RESULTAT = LIBELLES_RESULTAT_APPEL;
 
 const resume = (a: AlertePrevue) => ({ lotId: a.lotId, logement: a.logement, rang: a.rang,
   echeances: a.echeances.map((e) => ({ libelle: e.libelle, date: e.dateAnniversaire, joursRetard: e.joursRetard, rang: e.rang })),

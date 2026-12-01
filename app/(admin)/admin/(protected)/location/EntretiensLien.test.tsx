@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -55,7 +56,7 @@ describe('🔴🔴 le lien de l’alerte, connecté', () => {
     const l = container.querySelector('[data-ent-ligne="6-6"]') as HTMLElement;
     await act(async () => { (l.querySelector('[aria-controls]') as HTMLElement).click(); }); await calmer();
     expect([...l.querySelectorAll('[data-ent-relances] li')].map((x) => x.textContent)).toEqual([
-      'Alerte au service gestion n°2 le 01/12/2026', 'Alerte au service gestion n°1 le 16/11/2026', 'Appel le 25/11/2026 10:00 — Messagerie · rappeler — noté par jb.pons@sansvisavis.com']);
+      'Alerte au service gestion n°2 le 01/12/2026', 'Alerte au service gestion n°1 le 16/11/2026', 'Appel le 25/11/2026 10:00 — A laissé un message · rappeler — noté par jb.pons@sansvisavis.com']);
   });
 });
 
@@ -71,6 +72,7 @@ describe('🔴🔴 « Noter un appel »', () => {
     expect(document.querySelector('[data-ent-appel-refus]')?.textContent).toBe('Choisissez le résultat de l’appel.');
     expect(posts).toEqual([]);
     await act(async () => { (f.querySelector('[data-ent-appel-resultat]') as HTMLElement).click(); }); await calmer();
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toContain('A laissé un message');
     const opt = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === 'Promet d’envoyer la facture') as HTMLElement;
     await act(async () => { opt.click(); }); await calmer();
     await act(async () => { enregistrer.click(); }); await calmer();
