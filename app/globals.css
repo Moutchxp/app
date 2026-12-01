@@ -667,3 +667,8 @@ body {
 .fsy.trame-syndic .fsy-cadre,.fsy.trame-syndic .fsy-pied{background:transparent;border-color:var(--color-svv-syndic-bord)}
 .fsy.trame-syndic .fsy-tete{border-bottom-color:var(--color-svv-syndic-bord)}
 
+
+/* 🔴🔴 (Arno, 01/12/2026, 17h29) LA TRAME ROUGE D'ALERTE — UNE SEULE RÈGLE, PARTAGÉE (aucune copie) : « 20 % à restituer » en alerte (colonne de gauche
+   et accueil Location), « Entretiens » dès un entretien dépassé, « Envoyer un mail » des lignes d'Entretiens. Bordure rouge, fond rouge clair, texte foncé ;
+   jetons du thème (clair et sombre). Hors couche, comme trame-syndic : passe devant .svv-btn-outline et les styles des écrans, survol compris. */
+.svv-btn.trame-alerte,.svv-btn.trame-alerte:hover,.cm-entree.trame-alerte,.cm-entree.trame-alerte:hover{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}

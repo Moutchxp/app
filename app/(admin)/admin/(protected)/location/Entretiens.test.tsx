@@ -413,3 +413,19 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 4) « Propriétaire à rensei
     expect(posts).toEqual([]);
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 2) « Envoyer un mail » : la trame rouge d’alerte, la classe PARTAGÉE du « 20 % à restituer »', () => {
+  it('Location (lien vers la Gestion) : la classe partagée ; le comportement ne change pas', async () => {
+    await monter();
+    await act(async () => { (container.querySelector('[data-ent-ligne="7-1"] [data-vgp-deplier]') as HTMLButtonElement).click(); });
+    const b = container.querySelector('[data-ent-envoyer-mail="7-1"]') as HTMLAnchorElement;
+    expect(b.className).toBe('svv-btn svv-btn-outline gst-btn vgp-envoyer-mail trame-alerte');
+    expect(b.getAttribute('href')).toBe('/admin/gestion?ecran=entretiens&entretienMail=7-1');
+  });
+  it('la règle : une seule, dans globals.css, jetons du thème (clair et sombre), aucune copie dans les écrans', () => {
+    const g = readFileSync('app/globals.css', 'utf8');
+    expect(g.match(/\.trame-alerte\{|\.trame-alerte:hover\{/g)).toHaveLength(1);
+    for (const f of ['location/MailEntretien.tsx', 'location/Entretiens.tsx', 'location/BoutonVingtPourcent.tsx', 'gestion/ColonneMode.tsx', 'gestion/PleinEcranBoite.tsx'])
+      expect(readFileSync(`app/(admin)/admin/(protected)/${f}`, 'utf8'), f).not.toMatch(/trame-alerte[^'"` ]*\{/);
+  });
+});

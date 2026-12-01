@@ -33,7 +33,7 @@ export function BoutonVingtPourcent() {
   const v = n.aPreparer;
   const nomAccessible = [TITRE_VINGT_POURCENT, ...(p.total > 0 ? [p.detail] : []), ...(v > 0 ? [detailAPreparer(v)] : [])];
   return (
-    <a className={`svv-btn svv-btn-outline gst-btn bvp${p.niveau !== null ? ` bvp--${p.niveau}` : ''}`} href="/admin/location/vingt-pourcent" data-bouton-vingt-pourcent
+    <a className={`svv-btn svv-btn-outline gst-btn bvp${p.niveau !== null ? ` bvp--${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} href="/admin/location/vingt-pourcent" data-bouton-vingt-pourcent
       data-vgp-niveau={p.niveau ?? 'origine'}
       title="Ouvrir « 20 % à restituer » en pleine page"
       aria-label={nomAccessible.length > 1 ? `${nomAccessible[0]} — ${nomAccessible.slice(1).join(' · ')}` : TITRE_VINGT_POURCENT}>
@@ -51,7 +51,6 @@ const CSS_BOUTON_VINGT_POURCENT = `
 .bvp{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:44px;width:auto;padding:6px 12px;font-size:.88rem;text-decoration:none;white-space:nowrap}
 .bvp-plein{font-size:1rem;line-height:1}
 .bvp-pastille.bvp-pastille--vert{right:auto;left:-8px;background:var(--color-svv-green-ink)}
-.bvp.bvp--rouge{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}
 .bvp.bvp--orange{background:var(--color-svv-orange-soft);border-color:var(--color-svv-urgence-orange);color:var(--color-svv-orange)}
 .bvp-pastille{position:absolute;top:-8px;right:-8px;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--color-svv-rouge-vif);color:var(--color-svv-surface);font-size:.75rem;font-weight:800;border:2px solid var(--color-svv-surface);cursor:help}
 `;

@@ -1069,7 +1069,7 @@ export function PleinEcranBoite({
               <li>
                 {/* 🔴🔴 Arno (25/11/2026) — l'entrée ROUGE s'il y a un locataire en retard, ORANGE s'il y a une urgence, sinon d'origine */}
                 {(() => { const p = pastilleVingt({ retards: vingtRetards, urgences: vingtUrgences, copros: vingtCopros }); return (
-                <button type="button" className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}`} data-raccourci="vingt-pourcent" data-vgp-niveau={p.niveau ?? 'origine'}
+                <button type="button" className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} data-raccourci="vingt-pourcent" data-vgp-niveau={p.niveau ?? 'origine'}
                   onClick={() => { onVingtPourcent(); setPanneauMobile('contenu'); }}
                   title="Les locataires sortis avec 20 % retenus : AGO qui compte, date limite de restitution, dates / copropriétés manquantes">
                   <span className="cm-nom"><span className="cm-texte">20 % à restituer</span></span>

@@ -144,7 +144,6 @@ const CSS_COLONNE = `
 /* 🔴 Arno (25/11/2026) — « 20 % a restituer » : la pastille VERTE (restitutions a preparer ou a faire) ; chiffre en surface, lisible clair et sombre */
 .cm-pastille-jour.cm-pastille-vert{background:var(--color-svv-green-ink)}
 /* 🔴 Arno (25/11/2026) — l'entree « 20 % a restituer » : ROUGE (locataire en retard), ORANGE (urgence) ; paires de jetons lisibles en clair et en sombre */
-.cm-entree.cm-entree--vgp-rouge{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}
 .cm-entree.cm-entree--vgp-orange{background:var(--color-svv-orange-soft);border-color:var(--color-svv-urgence-orange);color:var(--color-svv-orange)}
 .cm-pastilles{display:inline-flex;align-items:center;gap:.25rem;flex:0 0 auto}
 /* L'enveloppe de « Réception » n'est pas focalisable : c'est l'un de ses trois boutons qui l'est. On montre donc le

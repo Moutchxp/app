@@ -72,10 +72,11 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   const [maintenant] = useState(() => new Date());
   // la réserve du SERVEUR ; une ligne venue d'ailleurs sans elle (aperçu) : la même règle, sur la date du serveur
   const reserveAffichee = l.reserve !== undefined ? l.reserve : reserveDeLigne(l, aujourdhui);
+  // 🔴 (Arno, 01/12/2026, 17h29) la trame rouge d'alerte, la règle PARTAGÉE de « 20 % à restituer » en alerte (`globals.css`, .trame-alerte)
   const bouton = mail === undefined
-    ? <a className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" href={lienMailEntretienGestion(l.cle)} data-ent-envoyer-mail={l.cle}
+    ? <a className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail trame-alerte" href={lienMailEntretienGestion(l.cle)} data-ent-envoyer-mail={l.cle}
       title="Ouvre cette ligne sur l’écran Gestion › « Entretiens », module d’envoi déplié">Envoyer un mail</a>
-    : <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" data-ent-envoyer-mail={l.cle} aria-expanded={mailOuvert}
+    : <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail trame-alerte" data-ent-envoyer-mail={l.cle} aria-expanded={mailOuvert}
       disabled={mail === null} title={mail === null ? `${MENTION_ENVOI_NON_AUTORISE} (ou mise à jour de la base manquante).` : undefined}
       onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setModeleDuLien(null); setMailOuvert(true); } }}>Envoyer un mail</button>;
   // 🔴 (Arno, 01/12/2026, 14h59) séparés : la conversation va dans le bloc « Échanges » (rangée des trois blocs), la fenêtre d'écriture sous les coordonnées

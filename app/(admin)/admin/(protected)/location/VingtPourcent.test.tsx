@@ -1059,7 +1059,7 @@ describe('🔴🔴 Arno (25/11/2026) — la couleur des boutons « 20 % à resti
   it('accueil Location : rouge (un en retard), orange (une urgence, aucun retard), d’origine (ni l’un ni l’autre)', async () => {
     donnees = { ...LU, lignes: [...LU.lignes, RETARD] };
     await rendre(createElement(BoutonVingtPourcent));
-    expect([bouton().getAttribute('data-vgp-niveau'), bouton().className]).toEqual(['rouge', 'svv-btn svv-btn-outline gst-btn bvp bvp--rouge']);
+    expect([bouton().getAttribute('data-vgp-niveau'), bouton().className]).toEqual(['rouge', 'svv-btn svv-btn-outline gst-btn bvp bvp--rouge trame-alerte']); // 🔴 (01/12/2026, 17h29) la trame partagée
     // total = 1 retard + 1 urgence (DURAND Léo) + 🔴 26/11 : 2 locataires sans date ; le détail dit les trois
     const p = bouton().querySelector('[data-pastille-vingt-total]')!;
     expect([p.textContent, p.getAttribute('title')]).toEqual(['4', '1 locataire en retard de restitution · 1 locataire en urgence · 2 locataires sans date d’AGO (copropriété à compléter)']);
@@ -1075,10 +1075,13 @@ describe('🔴🔴 Arno (25/11/2026) — la couleur des boutons « 20 % à resti
   });
   it('couleurs lisibles en clair et en sombre : paires de jetons fond / texte (rouge-soft / red-dark, orange-soft / orange), liseré coloré', () => {
     const b = readFileSync('app/(admin)/admin/(protected)/location/BoutonVingtPourcent.tsx', 'utf8');
-    expect(b).toContain('.bvp.bvp--rouge{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}');
+    // 🔴 (Arno, 01/12/2026, 17h29) le rouge d'alerte : UNE règle partagée (globals.css, .trame-alerte), plus de copie dans les boutons
+    expect(readFileSync('app/globals.css', 'utf8')).toContain('.svv-btn.trame-alerte,.svv-btn.trame-alerte:hover,.cm-entree.trame-alerte,.cm-entree.trame-alerte:hover{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}');
+    expect(b).not.toContain('.bvp.bvp--rouge{');
     expect(b).toContain('.bvp.bvp--orange{background:var(--color-svv-orange-soft);border-color:var(--color-svv-urgence-orange);color:var(--color-svv-orange)}');
     const c = readFileSync('app/(admin)/admin/(protected)/gestion/ColonneMode.tsx', 'utf8');
-    expect(c).toContain('.cm-entree.cm-entree--vgp-rouge{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red-dark)}');
+    expect(c).not.toContain('.cm-entree.cm-entree--vgp-rouge{');
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8')).toContain("${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} data-raccourci=\"vingt-pourcent\"");
     expect(c).toContain('.cm-entree.cm-entree--vgp-orange{background:var(--color-svv-orange-soft);border-color:var(--color-svv-urgence-orange);color:var(--color-svv-orange)}');
     // contraste mesuré sur les vraies valeurs des jetons (clair, puis sombre)
     const css = readFileSync('app/globals.css', 'utf8');
@@ -1093,7 +1096,7 @@ describe('🔴🔴 Arno (25/11/2026) — la couleur des boutons « 20 % à resti
   it('colonne de gauche de la Gestion : même règle (rouge / orange / d’origine), lue sur la même pastille', () => {
     const s = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
     const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onEntretiens && (')) /* (01/12/2026) « Entretiens » suit le 20 %, avant « Syndics » */;
-    expect(entree).toContain("className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}`}");
+    expect(entree).toContain("className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`}"); // 🔴 (17h29) la trame partagée
     expect(entree).toContain("data-vgp-niveau={p.niveau ?? 'origine'}");
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('vingtRetards={pastillesVingt.retards}');
   });
