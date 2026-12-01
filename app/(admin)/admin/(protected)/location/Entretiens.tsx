@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
-import { lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
+import { AUCUN_PROPRIETAIRE_EN_FICHE, lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, MODELES_VERS_PROPRIETAIRES, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
@@ -795,7 +795,12 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
             {l.locataire.emails.map((a) => <label key={a} className="loc-coche"><input type="checkbox" checked={remercier.has(a)} onChange={(ev) => basculer(setRemercier, a, ev.target.checked)} data-ent-remercier={a} />{l.locataire.nom} — {a}</label>)}
             {remercier.size > 0 && <ApercuTexte titre="Aperçu du remerciement" valeur={texteLoc ?? proposeLoc()} onChange={setTexteLoc} repere="locataire" />}
           </div>}
-          {(l.proprietaires ?? []).some((p) => p.emails.length > 0) && <div className="ent-prevenir-bloc" data-ent-prevenir-proprietaire>
+          {/* 🔴🔴 (Arno, 01/12/2026, 21h28) « Il faut aussi pouvoir prévenir les propriétaires si besoin » : le bloc TOUJOURS affiché ; grisé, et dit pourquoi, sans propriétaire joignable */}
+          {!(l.proprietaires ?? []).some((p) => p.emails.length > 0) ? <div className="ent-prevenir-bloc ent-prevenir-bloc--grise" data-ent-prevenir-proprietaire data-ent-prevenir-grise aria-disabled="true">
+            <p className="ent-prevenir-titre">Informer le propriétaire</p>
+            {(l.proprietaires ?? []).length === 0 ? <p className="loc-muet" data-ent-prevenir-sans-proprietaire>{AUCUN_PROPRIETAIRE_EN_FICHE}</p>
+              : (l.proprietaires ?? []).map((p) => <label key={p.id} className="loc-coche"><input type="checkbox" disabled data-ent-informer-sans-adresse={p.id} />{p.nom} — aucune adresse e-mail en fiche</label>)}
+          </div> : <div className="ent-prevenir-bloc" data-ent-prevenir-proprietaire>
             <p className="ent-prevenir-titre">Informer le propriétaire</p>
             {(l.proprietaires ?? []).flatMap((p) => p.emails.map((a) => <label key={`${p.id}-${a}`} className="loc-coche"><input type="checkbox" checked={informer.has(a)} onChange={(ev) => basculer(setInformer, a, ev.target.checked)} data-ent-informer={a} />{p.nom} — {a}</label>))}
             <label className="loc-coche"><input type="checkbox" checked={joindre} onChange={(ev) => setJoindre(ev.target.checked)} data-ent-joindre />Joindre le justificatif</label>
@@ -918,6 +923,7 @@ export const CSS_ENTRETIENS = `
 .ent-autres-pieces-titre{margin:8px 0 4px;font-size:.85rem;font-weight:700;color:var(--color-svv-muted)}
 .ent-prevenir-bloc{display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
 .ent-prevenir-titre{margin:0;font-weight:700;color:var(--color-svv-ink)}
+.ent-prevenir-bloc--grise{opacity:.6}
 .ent-apercu-texte summary{cursor:pointer;min-height:32px;font-size:.85rem;color:var(--color-svv-ink)}
 .ent-apercu-texte textarea{width:100%;box-sizing:border-box;font:inherit}
 .ent-prevenir-note{font-size:.8rem;margin:0}

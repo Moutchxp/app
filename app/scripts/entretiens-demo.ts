@@ -177,6 +177,20 @@ async function principal(): Promise<void> {
     });
   }
 
+  // 🔴 (Arno, 01/12/2026, 21h28) le cas 14 reçoit un propriétaire _TEST : « Informer le propriétaire » de « Justificatif reçu » lui est adressable — rejouable
+  const { rows: c14 } = await query<{ id: string; pid: string | null }>("SELECT id::text, proprietaire_id::text AS pid FROM gestion_annuaire_lot WHERE wippimmo_id = 'demo-entretien-cas14'");
+  if (c14[0] !== undefined && c14[0].pid === null) {
+    await withTransaction(async (q) => {
+      const nom = '_TEST CAS 14 Propriétaire';
+      const { rows: [pr] } = await q<{ id: string }>(`INSERT INTO gestion_annuaire_proprietaire (wippimmo_id, nom, nom_complet, nom_normalise)
+        VALUES ('demo-entretien-cas14-proprietaire', $1, $1, lower($1)) RETURNING id::text`, [nom]);
+      await q(`INSERT INTO gestion_annuaire_contact (sujet, sujet_id, sorte, valeur, valeur_brute, rang, origine) VALUES ('proprietaire', $1, 'email', $2, $2, 1, 'saisie')`,
+        [pr.id, 'a.jorel+entretien-cas14-proprio@sansvisavis.com']);
+      await q('UPDATE gestion_annuaire_lot SET proprietaire_id = $2 WHERE id = $1 AND proprietaire_id IS NULL', [Number(c14[0].id), Number(pr.id)]);
+      rapport.push(`  cas 14 — propriétaire _TEST ${pr.id} (a.jorel+entretien-cas14-proprio@sansvisavis.com) rattaché au bien ${c14[0].id}`);
+    });
+  }
+
   // 🔴 (Arno, 01/12/2026, 14h59) la pièce jointe du cas 14 « s'affiche en miniature comme pour n'importe quel mail » : un VRAI fichier _TEST, déposé par la
   // porte de la relève (`deposerPieceGestion`) — rejouable : une pièce déjà complétée n'est pas reprise
   const { rows: sansFichier } = await query<{ id: string; message: string }>(

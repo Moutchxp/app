@@ -684,6 +684,28 @@ describe('🔴🔴 (Arno, 01/12/2026, 20h23, point 2) « Justificatif reçu » :
     expect([prev.locataire.adresses, prev.locataire.objet, prev.proprietaire.adresses, prev.proprietaire.joindre]).toEqual([
       ['_test durand@exemple.test'], 'Merci !', ['a.jorel+proprio@sansvisavis.com'], false]);
   });
+  it('🔴🔴 (Arno, 21h28) « Informer le propriétaire » TOUJOURS affiché : sans propriétaire en fiche, grisé avec « Aucun propriétaire en fiche — à renseigner dans la fiche du bien »', async () => {
+    const f = await ouvrir({ proprietaires: [] });
+    const b = f.querySelector('[data-ent-prevenir-proprietaire]') as HTMLElement;
+    expect(b.querySelector('.ent-prevenir-titre')?.textContent).toBe('Informer le propriétaire');
+    expect(b.hasAttribute('data-ent-prevenir-grise')).toBe(true);
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    expect(b.querySelector('[data-ent-prevenir-sans-proprietaire]')?.textContent).toBe('Aucun propriétaire en fiche — à renseigner dans la fiche du bien');
+    expect(b.querySelector('[data-ent-informer]')).toBeNull();
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain('.ent-prevenir-bloc--grise{opacity:.6}');
+  });
+  it('un propriétaire en fiche SANS adresse e-mail : son nom, case inactive, grisé', async () => {
+    const f = await ouvrir({ proprietaires: [{ id: 41, nom: '_TEST Sans adresse', emails: [] }] });
+    const b = f.querySelector('[data-ent-prevenir-proprietaire]') as HTMLElement;
+    expect(b.hasAttribute('data-ent-prevenir-grise')).toBe(true);
+    expect((b.querySelector('[data-ent-informer-sans-adresse="41"]') as HTMLInputElement).disabled).toBe(true);
+    expect(b.textContent).toContain('_TEST Sans adresse — aucune adresse e-mail en fiche');
+  });
+  it('un propriétaire joignable : le bloc actif, comme avant', async () => {
+    const f = await ouvrir();
+    expect(f.querySelector('[data-ent-prevenir-proprietaire]')?.hasAttribute('data-ent-prevenir-grise')).toBe(false);
+    expect(f.querySelector('[data-ent-informer="a.jorel+proprio@sansvisavis.com"]')).not.toBeNull();
+  });
   it('bien vacant : pas de « Remercier le locataire »', async () => {
     const f = await ouvrir({ pour: 'proprietaire' });
     expect(f.querySelector('[data-ent-prevenir-locataire]')).toBeNull();
