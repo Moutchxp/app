@@ -429,7 +429,8 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {/* 🔴 (Arno, 01/12/2026, 16h20) un bien VACANT : le propriétaire à la place du locataire (et l'indivision) */}
         {/* 🔴🔴 (Arno, 01/12/2026, 16h59) bien vacant sans propriétaire en fiche : « Propriétaire à renseigner », en rouge */}
         {l.sansDestinataire === true
-          ? <p className="vgp-nom vgp-une-ligne" data-ent-locataire><span className="ent-vacant" data-ent-vacant>Bien vacant — </span><span className="ent-a-renseigner" data-ent-proprietaire-a-renseigner>{l.locataire.nom}</span></p>
+          ? <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{cfg.cle !== 'entretiens' && cfg.destinataire === 'proprietaire' ? null /* 🔴 (L7) PNO, taxe foncière : le bien n'est pas forcément vacant */
+            : <span className="ent-vacant" data-ent-vacant>Bien vacant — </span>}<span className="ent-a-renseigner" data-ent-proprietaire-a-renseigner>{l.locataire.nom}</span></p>
           : <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && (cfg.cle !== 'entretiens' && cfg.destinataire === 'proprietaire'
             ? <span className="ent-vacant" data-ent-proprietaire-ligne>Propriétaire : </span>
             : <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>)}{l.locataire.nom}

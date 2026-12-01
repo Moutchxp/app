@@ -81,3 +81,15 @@ describe('🔴🔴 l’écran « Assurance PNO »', () => {
     expect(posts).toEqual([]);
   });
 });
+
+describe('🔴 (L7, vu au banc) la ligne d’un bien SANS propriétaire : « Propriétaire à renseigner », jamais « Bien vacant » (le bien peut être loué)', () => {
+  it('le libellé', async () => {
+    donnees = { aujourdhui: '2026-12-01', disponible: true, realisationDisponible: true, lignes: [ligne(30, '2027-01-10', { cle: '30-p0', sansDestinataire: true,
+      locataire: { locataireId: 0, occupationId: 0, nom: 'Propriétaire à renseigner', emails: [], entree: null, telephones: [] } })] } as never;
+    await monter();
+    await ouvrirCategorie('a_venir');
+    const l = container.querySelector('[data-ent-ligne="30-p0"]') as HTMLElement;
+    expect(l.querySelector('[data-ent-locataire]')?.textContent).toBe('Propriétaire à renseigner');
+    expect(l.querySelector('[data-ent-vacant]')).toBeNull();
+  });
+});

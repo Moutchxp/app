@@ -64,7 +64,7 @@ describe('🔴🔴 les passages PNO : chaque propriétaire qui a une adresse ; j
 
 describe('🔴🔴 la base : la date du bloc existant, la ligne de chaque bien, la date saisie sur la ligne', () => {
   it('la source : chaque bien en gestion ; la date seulement si « Oui » ; « PNO déclarée absente » si « Non » ; Drive du bien (clés r:/pr:/y:)', () => {
-    const r = readFileSync('app/lib/suivis/suiviAnnuelRepo.ts', 'utf8');
+    const r = readFileSync('app/lib/suivis/suiviAnnuelRepo.ts', 'utf8') + readFileSync('app/lib/suivis/suiviAnnuelDriveRepo.ts', 'utf8');
     expect(r).toContain("CASE WHEN lo.assurance_pno IS TRUE THEN lo.pno_date_anniversaire::text END AS ref");
     expect(r).toContain("...(c === 'assurance_pno' && r.pno === false ? { mention: 'PNO déclarée absente' } : {})");
     expect(r).toContain("const n6 = `r:${o.lotId}:1`; const n7 = `pr:${o.lotId}:${c === 'assurance_pno' ? 0 : 1}`;");

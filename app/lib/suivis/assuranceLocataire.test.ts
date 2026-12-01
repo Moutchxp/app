@@ -115,8 +115,9 @@ describe('🔴🔴 la base : la date d’entrée n’écrase jamais une date exi
     expect(readFileSync('app/(admin)/admin/(protected)/location/assurance-locataire/page.tsx', 'utf8')).toContain('<PageSuivi suivi="assurance_locataire" />');
     const repo = readFileSync('app/lib/suivis/suiviAnnuelRepo.ts', 'utf8');
     expect(repo).toContain('boiteDesLignes(lignes,');
-    expect(repo).toContain('niveauxSousDossier(');
-    expect(repo).toContain('deposerCopieDansDossier(');
+    const drive = readFileSync('app/lib/suivis/suiviAnnuelDriveRepo.ts', 'utf8'); // 🔴 (L7) le Drive à part : « server-only », hors de portée des commandes
+    expect(drive).toContain('niveauxSousDossier(');
+    expect(drive).toContain('deposerCopieDansDossier(');
     expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8')).toContain('const suiviAnnuel = marqueSuivi(corps.entretien);');
   });
 });

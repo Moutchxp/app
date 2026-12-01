@@ -3,8 +3,9 @@ import { exigerLocation } from '../../../../../lib/location/garde';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 import { envoyerPrevenir, justificatifPiece, ligneDeLaCle, lirePrevenir, refusPrevenir } from '../../../../../lib/location/prevenirJustificatifRepo';
+import { deposerJustificatifSuiviDrive, dossierDriveSuivi } from '../../../../../lib/suivis/suiviAnnuelDriveRepo';
 import {
-  deposerJustificatifSuiviDrive, dossierDriveSuivi, enregistrerJustificatifSuivi, justificatifStockeSuivi, noterAppelSuivi, noterMailSuivi, poserDateAnniversaireSuivi, poserDateEntreeSuivi,
+  enregistrerJustificatifSuivi, justificatifStockeSuivi, noterAppelSuivi, noterMailSuivi, poserDateAnniversaireSuivi, poserDateEntreeSuivi,
 } from '../../../../../lib/suivis/suiviAnnuelRepo';
 import { poserInterrupteurSuivi } from '../../../../../lib/suivis/passagesSuivisRepo';
 import { estSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
