@@ -22,7 +22,7 @@ import { formulePour } from '../../../../lib/gestion/mailSyndic';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import {
-  categorieLigne, classerEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
+  categorieLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
 } from '../../../../lib/location/suiviEntretien';
 
@@ -528,7 +528,9 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
   const [dateDernier, setDateDernier] = useState('');
   const [dateAnniv, setDateAnniv] = useState('');
   const sorteDate: 'anniversaire' | 'dernier' | 'dernier_et_anniversaire' = !avecDernier ? 'anniversaire' : sertAnniv ? 'dernier' : 'dernier_et_anniversaire';
-  const anniversaire = sorteDate === 'dernier' ? (dateDernier === '' ? '' : nouvelleDateAnniversaire(dateDernier, periodicite)) : dateAnniv;
+  // 🔴 (20h43) dissociées : l'occurrence de la date anniversaire la plus proche de « dernier entretien + périodicité » (la règle du serveur)
+  const anniversaire = sorteDate === 'dernier' ? (dateDernier === '' ? '' : nouvelleDateAnniversaire(dateDernier, periodicite))
+    : sorteDate === 'dernier_et_anniversaire' && dateDernier !== '' && dateAnniv !== '' ? echeanceRetenue(dateDernier, dateAnniv, periodicite) : dateAnniv;
   const futur = avecDernier && dateDernier !== '' && dateDernier > aujourdhui;
   const pret = (!avecDernier || dateDernier !== '') && (sorteDate === 'dernier' || dateAnniv !== '') && !futur;
   const [fenetre, setFenetre] = useState(false);
@@ -578,7 +580,8 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
                   <span data-ent-saisie-dernier>Dernier entretien le {dateFr(dateDernier)}</span><span data-ent-saisie-rappel>Prochain rappel avant le {dateFr(anniversaire)}</span></dd></div>
                 : sorteDate === 'dernier_et_anniversaire'
                   ? <div><dt>Dates</dt><dd className="ent-saisie-dates" data-ent-saisie-deux-dates>
-                    <span data-ent-saisie-dernier>Dernier entretien le {dateFr(dateDernier)}</span><span data-ent-saisie-anniversaire>Date anniversaire le {dateFr(dateAnniv)}</span></dd></div>
+                    <span data-ent-saisie-dernier>Dernier entretien le {dateFr(dateDernier)}</span><span data-ent-saisie-anniversaire>Date anniversaire le {dateFr(dateAnniv)}</span>
+                    <span data-ent-saisie-rappel>Prochain rappel avant le {dateFr(anniversaire)}</span></dd></div>
                   : <div><dt>Date anniversaire</dt><dd>{dateAnniv === '' ? '—' : `Date anniversaire le ${dateFr(dateAnniv)}`}</dd></div>}
               <div><dt>Périodicité</dt><dd>{libellePeriodicite(periodicite)}</dd></div>
               <div><dt>La ligne passera dans</dt><dd data-ent-saisie-categorie={apres}>{TITRES_CATEGORIES_ENTRETIEN[apres]}</dd></div>
@@ -587,14 +590,14 @@ function SaisieDateManquante({ l, e, aujourdhui, onEnregistre }: { l: LigneEntre
             {/* 🔴🔴 (Arno, 01/12/2026, 20h23) deux dates DIFFÉRENTES : plus de case, la question et « Oui » / « Non » (aucun choisi) ; « Non » ferme sans rien écrire */}
             {sorteDate === 'dernier_et_anniversaire'
               ? <div className="ent-saisie-question" data-ent-saisie-question={repere}>
-                <p>Les deux dates sont différentes : la date du dernier entretien ({dateFr(dateDernier)}) est conservée comme information, et c’est la date anniversaire ({dateFr(dateAnniv)}) qui servira de rappel pour le prochain entretien. Confirmez-vous ?</p>
+                <p>Les deux dates sont différentes : la date du dernier entretien ({dateFr(dateDernier)}) est conservée comme information, et c’est la date anniversaire qui servira de rappel. Le prochain entretien devra donc être réalisé avant le {dateFr(anniversaire)} : c’est cette date qui servira aux relances. Confirmez-vous ?</p>
                 <div className="ent-saisie-ouinon" role="radiogroup" aria-label="Confirmez-vous ?">
                   <button type="button" role="radio" aria-checked={reponse === 'oui'} className={`svv-btn svv-btn-outline gst-btn${reponse === 'oui' ? ' ent-saisie-ouinon--choisi' : ''}`}
                     onClick={() => setReponse('oui')} data-ent-saisie-oui={repere}>Oui</button>
                   <button type="button" role="radio" aria-checked={false} className="svv-btn svv-btn-outline gst-btn" onClick={fermer} data-ent-saisie-non={repere}>Non</button>
                 </div></div>
               : <label className="ent-saisie-coche"><input type="checkbox" checked={coche} onChange={(x) => setCoche(x.target.checked)} data-ent-saisie-coche={repere} />
-                Je confirme l’enregistrement de cette date dans les caractéristiques du bien</label>}</section>
+                Je confirme l’enregistrement de cette date anniversaire dans les caractéristiques du bien</label>}</section>
           {motif !== null && <p className="cp-refus" role="alert" data-ent-saisie-refus>{motif}</p>}
         </div>}
         boutons={[{ mot: 'Annuler', onClic: fermer }, { mot: envoi ? 'Enregistrement…' : 'Confirmer', principal: true,
@@ -947,8 +950,10 @@ export const CSS_ENTRETIENS = `
 .ent-saisie-dl dd{margin:0;color:var(--color-svv-ink)}
 .ent-saisie-dates{display:flex;flex-direction:column;gap:2px}
 .ent-saisie-question p{margin:0 0 10px;color:var(--color-svv-ink)}
-.ent-saisie-ouinon{display:flex;gap:10px;flex-wrap:wrap}
-.ent-saisie-ouinon .gst-btn{width:auto;min-width:88px;min-height:44px;margin:0}
+/* 🔴 (20h43) « Oui » / « Non » sur toute la largeur, côte à côte (une moitié chacun) ; à 390 px, l'un sous l'autre */
+.ent-saisie-ouinon{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ent-saisie-ouinon .gst-btn{width:100%;min-height:44px;margin:0}
+@media (max-width:600px){.ent-saisie-ouinon{grid-template-columns:1fr}}
 .ent-saisie-ouinon .ent-saisie-ouinon--choisi{background:var(--color-svv-green-soft);border-color:var(--color-svv-green);color:var(--color-svv-green-ink)}
 .ent-saisie-coche{display:flex;align-items:flex-start;gap:10px;min-height:44px;cursor:pointer;color:var(--color-svv-ink)}
 .ent-saisie-coche input{width:22px;height:22px;flex:0 0 auto;margin:1px 0 0;accent-color:var(--color-svv-red)}

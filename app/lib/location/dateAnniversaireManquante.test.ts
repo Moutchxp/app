@@ -117,3 +117,24 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 5) les deux cases : le dernie
     expect(readFileSync('db/migrations/536_location_entretien_dernier_declare.sql', 'utf8')).not.toMatch(/INSERT INTO|UPDATE gestion|DELETE FROM/);
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 20h43) l’échéance retenue : l’occurrence de la date anniversaire la plus proche de « dernier entretien + périodicité »', () => {
+  it('les exemples d’Arno, la périodicité de 6 mois, l’égalité (la plus tôt) ; le cas par défaut inchangé', async () => {
+    const { echeanceRetenue, nouvelleDateAnniversaire } = await import('./suiviEntretien');
+    expect(echeanceRetenue('2026-11-30', '2026-12-02', 12)).toBe('2027-12-02');
+    expect(echeanceRetenue('2026-11-30', '2026-10-01', 12)).toBe('2027-10-01');
+    expect(echeanceRetenue('2026-11-30', '2027-01-15', 12)).toBe('2028-01-15');
+    expect(echeanceRetenue('2026-11-30', '2026-12-02', 6)).toBe('2027-06-02');
+    expect(echeanceRetenue('2026-01-15', '2027-03-01', 12)).toBe('2027-03-01');
+    expect(echeanceRetenue('2026-01-01', '2026-07-01', 12)).toBe('2027-07-01'); // cible 2027-01-01 : 2027-07-01 à 181 jours, 2026-07-01 à 184 — la plus proche
+    expect(echeanceRetenue('2026-02-01', '2026-05-01', 6)).toBe('2026-05-01'); // cible 2026-08-01 : 2026-05-01 et 2026-11-01 à 92 jours chacune — à égalité, la plus tôt
+    expect(nouvelleDateAnniversaire('2026-11-30', 12)).toBe('2027-11-30'); // les deux cases : inchangé
+  });
+  it('le serveur enregistre l’échéance retenue (la même donnée, le même journal)', async () => {
+    const r = await poserDateAnniversaireManquante(548, 7, { sorteDate: 'dernier_et_anniversaire', dateDernierEntretien: '2026-11-30', dateAnniversaire: '2026-12-02', periodicite: 12 }, AUTEUR);
+    expect(r).toMatchObject({ ok: true, dateAnniversaire: '2027-12-02', dateDernierEntretien: '2026-11-30' });
+    expect((await lireEntretiens(548))?.entretiens.find((e) => e.sorte === 'chaudiere')?.dateAnniversaire).toBe('2027-12-02');
+    expect((h.journal[0] as unknown[])[2]).toBe('Entretien — Chaudière : dernier entretien le 30/11/2026 ; date anniversaire 02/12/2027 (date anniversaire saisie : 02/12/2026) · périodicité 12 mois (1 an)');
+    expect(h.declarations[0]).toEqual([548, 100, 'chaudiere', null, '2026-11-30', '2027-12-02', 12, false, 'u1', 'a.jorel@sansvisavis.com']);
+  });
+});

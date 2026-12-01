@@ -141,6 +141,23 @@ export function ajouterMois(iso: string, mois: number): string {
   const dernier = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
   return new Date(Date.UTC(a, m, Math.min(j, dernier))).toISOString().slice(0, 10);
 }
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 20h43) DEUX DATES SAISIES ET DIFFÉRENTES (dernier entretien, date anniversaire) : l'échéance retenue est l'occurrence de la date
+ * anniversaire (date anniversaire + k × périodicité, k entier, positif ou négatif) LA PLUS PROCHE de « dernier entretien + périodicité » ; à égalité, la plus
+ * tôt. Ex. : 30/11/2026 + 12 mois = 30/11/2027 → 02/12/2027 (et non 02/12/2026 : l'entretien vient d'être fait). La SEULE règle, serveur et fenêtre. PUR.
+ */
+export function echeanceRetenue(dernierEntretien: string, dateAnniversaire: string, periodiciteMois: number): string {
+  const p = periodiciteMois > 0 ? periodiciteMois : PERIODICITE_DEFAUT;
+  const cible = ajouterMois(dernierEntretien, p);
+  const jours = (x: string): number => Date.parse(`${x}T12:00:00Z`) / 86_400_000;
+  const ecartMois = (Number(cible.slice(0, 4)) - Number(dateAnniversaire.slice(0, 4))) * 12 + (Number(cible.slice(5, 7)) - Number(dateAnniversaire.slice(5, 7)));
+  const k0 = Math.round(ecartMois / p);
+  const candidats = [k0 - 1, k0, k0 + 1].map((k) => ajouterMois(dateAnniversaire, k * p));
+  return candidats.reduce((m, c) => {
+    const dc = Math.abs(jours(c) - jours(cible)); const dm = Math.abs(jours(m) - jours(cible));
+    return dc < dm || (dc === dm && c < m) ? c : m;
+  });
+}
 /** La NOUVELLE date anniversaire : la date de réalisation + la périodicité de l'entretien. PUR. */
 export const nouvelleDateAnniversaire = (dateRealisation: string, periodiciteMois: number | undefined): string =>
   ajouterMois(dateRealisation, periodiciteMois ?? PERIODICITE_DEFAUT);

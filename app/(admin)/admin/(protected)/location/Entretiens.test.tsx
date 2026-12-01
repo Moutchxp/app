@@ -593,10 +593,10 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 5, remplace 18h04) les deux c
     expect((l.querySelector('[data-ent-saisie-date-valider]') as HTMLButtonElement).disabled).toBe(true); // la date anniversaire manque
     await saisirDate(l.querySelector('[data-ent-saisie-champ="anniversaire"]') as HTMLInputElement, '2027-03-01');
     const f = await valider(l);
-    expect([...f.querySelectorAll('[data-ent-saisie-deux-dates] > span')].map((x) => x.textContent)).toEqual(['Dernier entretien le 15/01/2026', 'Date anniversaire le 01/03/2027']);
+    expect([...f.querySelectorAll('[data-ent-saisie-deux-dates] > span')].map((x) => x.textContent)).toEqual(['Dernier entretien le 15/01/2026', 'Date anniversaire le 01/03/2027', 'Prochain rappel avant le 01/03/2027']); // 🔴 (20h43) trois lignes
     // 🔴 (20h23) dates différentes : plus de case, la question et « Oui » / « Non » ; « Confirmer » inactif tant que « Oui » n'est pas choisi
     expect(f.querySelector('[data-ent-saisie-coche]')).toBeNull();
-    expect(f.querySelector('[data-ent-saisie-question] p')?.textContent).toBe('Les deux dates sont différentes : la date du dernier entretien (15/01/2026) est conservée comme information, et c’est la date anniversaire (01/03/2027) qui servira de rappel pour le prochain entretien. Confirmez-vous ?');
+    expect(f.querySelector('[data-ent-saisie-question] p')?.textContent).toBe('Les deux dates sont différentes : la date du dernier entretien (15/01/2026) est conservée comme information, et c’est la date anniversaire qui servira de rappel. Le prochain entretien devra donc être réalisé avant le 01/03/2027 : c’est cette date qui servira aux relances. Confirmez-vous ?');
     expect(([...f.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLButtonElement).disabled).toBe(true);
     expect(f.querySelector('[data-ent-saisie-categorie]')?.textContent).toBe('À venir');
     await confirmer(f);
@@ -688,5 +688,37 @@ describe('🔴🔴 (Arno, 01/12/2026, 20h23, point 2) « Justificatif reçu » :
     const f = await ouvrir({ pour: 'proprietaire' });
     expect(f.querySelector('[data-ent-prevenir-locataire]')).toBeNull();
     expect(f.querySelector('[data-ent-prevenir-proprietaire]')).not.toBeNull();
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 20h43) la fenêtre de la date : libellé, « Oui » / « Non » pleine largeur, l’échéance retenue', () => {
+  const saisirDate = async (i: HTMLInputElement, v: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  const ouvrirAvec = async (dernier: string | null, anniv: string | null) => {
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="10-5"]') as HTMLElement;
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    if (anniv !== null) await act(async () => { (l.querySelector('[data-ent-saisie-case="sert"]') as HTMLInputElement).click(); });
+    if (dernier !== null) await saisirDate(l.querySelector('[data-ent-saisie-champ="dernier"]') as HTMLInputElement, dernier);
+    if (anniv !== null) await saisirDate(l.querySelector('[data-ent-saisie-champ="anniversaire"]') as HTMLInputElement, anniv);
+    await act(async () => { (l.querySelector('[data-ent-saisie-date-valider]') as HTMLButtonElement).click(); });
+    return document.querySelector('[data-fenetre-carte]') as HTMLElement;
+  };
+  it('le libellé de la case : « … de cette date anniversaire … »', async () => {
+    const f = await ouvrirAvec('2026-11-15', null);
+    expect(f.querySelector('.ent-saisie-coche')?.textContent?.trim()).toBe('Je confirme l’enregistrement de cette date anniversaire dans les caractéristiques du bien');
+  });
+  it('30/11/2026 et 02/12/2026 : prochain rappel avant le 02/12/2027, la ligne passe en « À venir » ; trois lignes ; la phrase dit l’échéance', async () => {
+    const f = await ouvrirAvec('2026-11-30', '2026-12-02');
+    expect([...f.querySelectorAll('[data-ent-saisie-deux-dates] > span')].map((x) => x.textContent)).toEqual(['Dernier entretien le 30/11/2026', 'Date anniversaire le 02/12/2026', 'Prochain rappel avant le 02/12/2027']);
+    expect(f.querySelector('[data-ent-saisie-categorie]')?.textContent).toBe('À venir');
+    expect(f.querySelector('[data-ent-saisie-question] p')?.textContent).toContain('Le prochain entretien devra donc être réalisé avant le 02/12/2027 : c’est cette date qui servira aux relances.');
+  });
+  it('« Oui » / « Non » : toute la largeur, une moitié chacun ; à 390 px l’un sous l’autre', () => {
+    const css = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
+    expect(css).toContain('.ent-saisie-ouinon{display:grid;grid-template-columns:1fr 1fr;gap:10px}');
+    expect(css).toContain('.ent-saisie-ouinon .gst-btn{width:100%;min-height:44px;margin:0}');
+    expect(css).toContain('@media (max-width:600px){.ent-saisie-ouinon{grid-template-columns:1fr}}');
   });
 });

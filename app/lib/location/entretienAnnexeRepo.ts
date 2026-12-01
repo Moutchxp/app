@@ -3,7 +3,7 @@ import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from './sondeLocation';
 import { cleEntretien, dateValide, libelleEntretien, libellePeriodicite, periodiciteDe, periodicitesNonConfirmees, PERIODICITE_DEFAUT, PERIODICITE_MAX, PERIODICITE_MIN, verifierEntretiens, type Entretien } from './entretien';
 import { phraseChangement } from './encartBien';
-import { nouvelleDateAnniversaire } from './suiviEntretien';
+import { echeanceRetenue, nouvelleDateAnniversaire } from './suiviEntretien';
 import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
 
 /**
@@ -220,6 +220,7 @@ export async function poserDateAnniversaireManquante(lotId: number, entretienId:
   if (typeof p !== 'number' || !Number.isInteger(p) || p < PERIODICITE_MIN || p > PERIODICITE_MAX) return { ok: false, motif: 'La périodicité est un nombre entier de mois, de 1 à 120. Rien n’est enregistré.' };
   if (brut.sorteDate !== undefined && brut.sorteDate !== 'anniversaire' && brut.sorteDate !== 'dernier' && brut.sorteDate !== 'dernier_et_anniversaire') return { ok: false, motif: 'Choix de la date illisible. Rien n’est enregistré.' };
   let dernier: string | null = null;
+  let saisie: string | null = null;
   let date: string;
   if (brut.sorteDate === 'dernier' || brut.sorteDate === 'dernier_et_anniversaire') {
     dernier = typeof brut.dateDernierEntretien === 'string' ? brut.dateDernierEntretien.trim() : '';
@@ -228,8 +229,10 @@ export async function poserDateAnniversaireManquante(lotId: number, entretienId:
     if (dernier > j[0].j) return { ok: false, motif: 'La date du dernier entretien est dans le futur : un entretien à venir n’est pas un entretien réalisé. Rien n’est enregistré.' };
     if (brut.sorteDate === 'dernier') date = nouvelleDateAnniversaire(dernier, p);
     else {
-      date = typeof brut.dateAnniversaire === 'string' ? brut.dateAnniversaire.trim() : '';
-      if (!dateValide(date)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide. Rien n’est enregistré.' };
+      saisie = typeof brut.dateAnniversaire === 'string' ? brut.dateAnniversaire.trim() : '';
+      if (!dateValide(saisie)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide. Rien n’est enregistré.' };
+      // 🔴 (Arno, 01/12/2026, 20h43) l'occurrence de la date anniversaire la plus proche de « dernier entretien + périodicité » : c'est elle qui est enregistrée
+      date = echeanceRetenue(dernier, saisie, p);
     }
   } else {
     date = typeof brut.dateAnniversaire === 'string' ? brut.dateAnniversaire.trim() : '';
@@ -260,7 +263,7 @@ export async function poserDateAnniversaireManquante(lotId: number, entretienId:
   // l'« Historique des modifications » de la fiche du bien (même ligne que « Modifier le bien » : groupe « DPE et entretiens »)
   const fr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   const c = { champ: `Entretien — ${r.libelle}`, avant: '(vide)',
-    apres: `${dernier !== null ? `dernier entretien le ${fr(dernier)}${brut.sorteDate === 'dernier' ? ' → ' : ' ; '}` : ''}date anniversaire ${fr(date)} · périodicité ${libellePeriodicite(p)}` };
+    apres: `${dernier !== null ? `dernier entretien le ${fr(dernier)}${brut.sorteDate === 'dernier' ? ' → ' : ' ; '}` : ''}date anniversaire ${fr(date)}${saisie !== null && saisie !== date ? ` (date anniversaire saisie : ${fr(saisie)})` : ''} · périodicité ${libellePeriodicite(p)}` };
   await query(`INSERT INTO gestion_journal (entite, entite_id, action, valeur_avant, valeur_apres, commentaire, auteur_id, auteur_libelle)
     VALUES ('annuaire_lot', $1, 'location_encart_modifie', $2, $3, $4, $5, $6)`,
     [lotId, `${c.champ} : ${c.avant}`, `${c.champ} : ${c.apres}`, `DPE et entretiens — ${phraseChangement(c)} (saisie depuis l’écran Entretiens)`, auteur.id, auteur.libelle]);
