@@ -373,3 +373,22 @@ d'échec, le message porte : **longueurs**, **nombre d'octets divergents**, **5 
 - Si une AUTRE garde qui parcourt `app/` (même motif `readdirSync` → `readFileSync`) échoue en ENOENT sur `__garde_eslint_tmp__.ts`
   ou un autre fichier temporaire d'épreuve : même course, même remède (tolérer ENOENT seul + vérifier l'absence).
 - Si `dateSortieUnique.test.ts` échoue sur « sauté alors qu'il existe » : ce n'est PAS ce flake — un fichier réel a été ignoré, à instruire.
+
+## `CaracteristiquesBien.test.tsx` — « Annuler, Échap, « ← Nouveau locataire » … » : `Test timed out in 5000ms` (01/12/2026) — ✅ CORRIGÉ
+
+### ✅ PROUVÉ
+
+- Cinq occurrences le 01/12/2026, toutes dans la suite ENTIÈRE (`npm test`), jamais seul ; à chaque fois vert seul et au relancement de la
+  suite, sans changement de code. Message : `Error: Test timed out in 5000ms.` (`CaracteristiquesBien.test.tsx:190`).
+- **Cause : la durée, pas une assertion.** Le test enchaîne trois ouvertures / fermetures réelles de la modale (Annuler, Échap, « ← Nouveau
+  locataire ») : ~3,1 s seul (mesuré le 01/12/2026, `--reporter=verbose`), plus de 5 s quand les 1 960 fichiers tournent en parallèle.
+
+### Correction (01/12/2026, décision d'Arno)
+
+- Délai propre à CE test : 15 s (`}, 15_000);`). Les assertions ne changent pas ; les autres tests du fichier gardent le délai par défaut.
+
+### Conduite à tenir si rouge
+
+- `timed out in 15000ms` : ce n'est plus la charge seule — un rendu qui ne se termine pas (boucle de rendu : voir la mémoire « suite figée »), à instruire.
+- Une assertion fausse (`expected …`) : ce n'est PAS ce flake.
+

@@ -208,7 +208,7 @@ describe('🔴 « Caractéristiques du bien loué » — Nouveau locataire', () 
     expect(q('[data-modale-caracteristiques-bien]')).toBeNull();
     expect(posts).toHaveLength(0);
     expect(nav.push).not.toHaveBeenCalled();
-  });
+  }, 15_000); // 🔴 (Arno, 01/12/2026) ~3 s seul, plus de 5 s sous la charge de la suite entière : délai de 15 s (docs/FLAKES_CONNUS.md)
 });
 
 describe('ecartHonoraires', () => {
