@@ -101,20 +101,20 @@ describe('🔴🔴 (Arno, 01/12/2026, 15h35) la fenêtre d’écriture ne propos
   it('« Entretien dépassé » : la réserve Urgence, et elle seule', async () => {
     donnees.lignes[0] = { ...donnees.lignes[0], reserve: 'urgence' } as never;
     const r = await ouvrirModule('6-6');
-    expect(r.titre).toBe('Modèles : Urgence — date dépassée · Suite à un appel'); // 🔴 (15h54) + le groupe « Suite à un appel »
+    expect(r.titre).toBe('Bibliothèque de mails pré-remplis'); // 🔴 (19h09) le libellé exact ; les réserves sont les groupes de la liste
     expect(r.options).toEqual(['Message libre', 'Entretien dépassé — urgence', '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié',
       'Suite à appel — échange', 'Suite à appel — message laissé']);
   });
   it('« À venir » : la réserve Rappels, et elle seule', async () => {
     donnees.lignes[1] = { ...donnees.lignes[1], reserve: 'rappel' } as never;
     const r = await ouvrirModule('7-7');
-    expect(r.titre).toBe('Modèles : Rappels — date non dépassée · Suite à un appel');
+    expect(r.titre).toBe('Bibliothèque de mails pré-remplis'); // 🔴 (19h09) le libellé exact ; les réserves sont les groupes de la liste
     expect(r.options).toEqual(['Message libre', 'Rappel d’entretien', 'Relance — entretien à prévoir', 'Suite à appel — échange', 'Suite à appel — message laissé']);
   });
   it('« Date à renseigner » ou « À jour » : ni Rappels ni Urgence — seulement « Suite à un appel » et le message libre ; « Envoyer un mail » reste', async () => {
     donnees.lignes[1] = { ...donnees.lignes[1], reserve: null } as never;
     const r = await ouvrirModule('7-7');
-    expect(r.titre).toBe('Modèles : Suite à un appel');
+    expect(r.titre).toBe('Bibliothèque de mails pré-remplis'); // 🔴 (19h09) le libellé exact ; les réserves sont les groupes de la liste
     expect(r.options).toEqual(['Message libre', 'Suite à appel — échange', 'Suite à appel — message laissé']);
     expect(container.querySelector('[data-ent-envoyer-mail="7-7"]')).not.toBeNull();
   });
@@ -199,5 +199,26 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 4) « Demande au propriétair
     await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
     await act(async () => { (container.querySelector('[data-ent-mail="6-6"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
     expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? '').some((t) => t.includes('Demande au propriétaire'))).toBe(false);
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 3) « Envoyer un mail » : le haut du bloc à l’écran ; « Bibliothèque de mails pré-remplis »', () => {
+  it('au clic, la fenêtre s’ouvre et la page défile jusqu’au haut du bloc ; le libellé exact, sans suffixe ; les groupes restent ; un modèle remplit À et Objet', async () => {
+    const vus: Element[] = [];
+    (Element.prototype as unknown as { scrollIntoView: (o?: unknown) => void }).scrollIntoView = function (this: Element) { vus.push(this); };
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { const d = container.querySelector('[data-ent-categorie="depasse"] details') as HTMLDetailsElement; d.open = true; d.dispatchEvent(new Event('toggle')); });
+    await act(async () => { (container.querySelector('[data-ent-ligne="6-6"] [data-vgp-deplier]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-ent-envoyer-mail="6-6"]') as HTMLButtonElement).click(); }); await calmer();
+    await act(async () => { await new Promise((r) => setTimeout(r, 220)); });
+    expect(vus.at(-1)?.getAttribute('data-ent-mail')).toBe('6-6');
+    const m = container.querySelector('[data-ent-mail="6-6"]') as HTMLElement;
+    expect(m.querySelector('[data-suivi-titre-modeles]')?.textContent).toBe('Bibliothèque de mails pré-remplis');
+    await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain('Urgence — date dépassée');
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain('Suite à un appel');
+    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('2e relance')) as HTMLElement).click(); }); await calmer();
+    const r = container.querySelector('[data-ent-mail="6-6"] [data-redaction]') as HTMLElement;
+    expect([r.getAttribute('data-a'), r.getAttribute('data-objet')]).toEqual(['a.jorel+entretien-cas06@sansvisavis.com', '2e RELANCE — entretien dépassé de 16 jours — Chaudière — 6 rue _TEST']);
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
@@ -35,6 +35,9 @@ export const modeleConseille = (l: Pick<LigneEntretien, 'echeances' | 'pour'>, a
   const d = modeleParDefaut(l, aujourdhui);
   return d === 'depasse' ? modeleDuRang(Math.max(1, rangDeLaLigne(l, aujourdhui)), pour) : modelePour(d, pour);
 };
+
+/** 🔴 (Arno, 01/12/2026, 19h09) le libellé du sélecteur de modèles, exactement. */
+export const TITRE_BIBLIOTHEQUE = 'Bibliothèque de mails pré-remplis';
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,
   signature: { texte?: string | null; html?: string | null }, rang?: number,
@@ -72,6 +75,17 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   };
   const [mailOuvert, setMailOuvert] = useState(ouvertInitial && mail != null);
   const [fermetureMail, setFermetureMail] = useState(0);
+  // 🔴 (Arno, 01/12/2026, 19h09) « Envoyer un mail » : la fenêtre s'ouvre et la page défile jusqu'au HAUT du bloc (la bibliothèque, puis « Nouveau message »)
+  // (arrivé par un lien — l'alerte, la Location — la fenêtre s'ouvre d'office : même défilement, après celui qui amène la ligne)
+  const [defiler, setDefiler] = useState(ouvertInitial ? 1 : 0);
+  useEffect(() => {
+    if (defiler === 0) return;
+    const t = setTimeout(() => {
+      const doux = typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.querySelector(`[data-ent-mail="${l.cle}"]`)?.scrollIntoView?.({ block: 'start', behavior: doux ? 'smooth' : 'auto' });
+    }, 140);
+    return () => clearTimeout(t);
+  }, [defiler]); // eslint-disable-line react-hooks/exhaustive-deps
   const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
   const [maintenant] = useState(() => new Date());
   // la réserve du SERVEUR ; une ligne venue d'ailleurs sans elle (aperçu) : la même règle, sur la date du serveur
@@ -87,7 +101,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       title="Ouvre cette ligne sur l’écran Gestion › « Entretiens », module d’envoi déplié">Envoyer un mail</a>
     : <button type="button" className="svv-btn svv-btn-primary gst-btn vgp-envoyer-mail" data-ent-envoyer-mail={l.cle} aria-expanded={mailOuvert}
       disabled={mail === null} title={mail === null ? `${MENTION_ENVOI_NON_AUTORISE} (ou mise à jour de la base manquante).` : undefined}
-      onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setModeleDuLien(null); setMailOuvert(true); } }}>Envoyer un mail</button>;
+      onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setModeleDuLien(null); setMailOuvert(true); setDefiler((n) => n + 1); } }}>Envoyer un mail</button>;
   // 🔴 (Arno, 01/12/2026, 14h59) séparés : la conversation va dans le bloc « Échanges » (rangée des trois blocs), la fenêtre d'écriture sous les coordonnées
   const echanges = <>
     <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={libelleModeleEntretien} sansTitre miniaturesRepliees
@@ -110,7 +124,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       options={[...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre }] : []),
         ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
         ...modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre }))]}
-      titreModeles={`Modèles : ${[...(demande ? [RESERVE_DEMANDE.titre] : []), ...(reserveAffichee !== null ? [RESERVES_MODELES[reserveAffichee].titre] : []), RESERVE_APPEL.titre].join(' · ')}`}
+      // 🔴 (Arno, 01/12/2026, 19h09) exactement « Bibliothèque de mails pré-remplis » : les réserves restent les GROUPES de la liste
+      titreModeles={TITRE_BIBLIOTHEQUE}
       choisirModele={async (cle, base) => ({ modele: cle, brouillons: cle === MODELE_DEMANDE_PROPRIETAIRE.cle
         // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul
         ? destinatairesDemande.map((p) => brouillonDuModeleEntretien(base, l, 'p_demande', aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p))
