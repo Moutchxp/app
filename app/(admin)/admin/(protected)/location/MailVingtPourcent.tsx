@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Redaction, type BrouillonEcran, type ContexteRedactionEcran } from '../gestion/Redaction';
+import type { BrouillonEcran, ContexteRedactionEcran } from '../gestion/Redaction';
+import { ModuleMailSuivi } from './SuiviMail';
 import { preparerBrouillon, type VoieRedaction } from '../../../../lib/gestion/redaction';
 import type { MessageDeFil } from '../../../../lib/gestion/carteRepo';
 import { dateHeureComplete } from '../../../../lib/gestion/ecran';
@@ -10,7 +11,6 @@ import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSy
 import { destinatairesModeleVingt, infosADemander, listeDemande, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, suggestionsDeLaSortie, texteModeleVingt,
   type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
 import type { LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
-import { ListeChoix } from './ListeChoix';
 
 /**
  * ══ 🔴🔴 « ENVOYER UN MAIL » DANS LA LIGNE DÉPLIÉE DE « 20 % À RESTITUER » (Arno, 25/11/2026) ═══════════════════════════════════════════════════════
@@ -66,13 +66,18 @@ export function libelleBienVerrouille(l: Pick<LigneVingtPourcent, 'lotId' | 'log
 
 /** Le brouillon neuf du module : le « Nouveau message » de la colonne, le bien de la ligne pré-coché, ses adresses proposées. */
 export async function brouillonDeLaLigne(l: LigneVingtPourcent, contexte: ContexteRedactionEcran): Promise<BrouillonEcran> {
+  return brouillonNeufDuSuivi(l, contexte, { vingtPourcent: { sortieId: l.sortieId } });
+}
+/** 🔴 (01/12/2026) le brouillon neuf d'une ligne de suivi (20 % ou entretiens) : le bien pré-coché pour seule cible, ses adresses proposées, la marque du suivi. */
+export async function brouillonNeufDuSuivi(l: Pick<LigneVingtPourcent, 'lotId' | 'lotCle' | 'logement'>, contexte: ContexteRedactionEcran,
+  marque: Pick<BrouillonEcran, 'vingtPourcent' | 'entretien'>): Promise<BrouillonEcran> {
   const base: BrouillonEcran = {
     ...preparerBrouillon('nouveau', null, { adresseGestion: contexte.adresseGestion, signature: contexte.signature }),
     id: null, a: [],
   };
   const b = await brouillonNouveauDepuisLeBien(base, { lotId: l.lotId, cle: l.lotCle ?? '', libelle: l.logement ?? `Bien ${l.lotId}` },
     { texte: contexte.signature, html: contexte.signatureHtml });
-  return { ...(b as BrouillonEcran), cibles: ciblesAvecLeBien(b.cibles, l) as BrouillonEcran['cibles'], vingtPourcent: { sortieId: l.sortieId } };
+  return { ...(b as BrouillonEcran), cibles: ciblesAvecLeBien(b.cibles, l) as BrouillonEcran['cibles'], ...marque };
 }
 
 /**
@@ -83,6 +88,11 @@ export async function brouillonDeLaLigne(l: LigneVingtPourcent, contexte: Contex
  */
 export function brouillonReponseDeLaLigne(l: LigneVingtPourcent, contexte: ContexteRedactionEcran, voie: VoieRedaction, m: MessageDeFil, filId: number,
   corps: { texte?: string | null; html?: string | null } = {}): BrouillonEcran {
+  return brouillonReponseDuSuivi(l, contexte, voie, m, filId, corps, { vingtPourcent: { sortieId: l.sortieId } });
+}
+/** 🔴 (01/12/2026) « Répondre » dans la conversation d'une ligne de suivi (20 % ou entretiens) : même fil, le bien de la ligne, la marque du suivi. PUR. */
+export function brouillonReponseDuSuivi(l: Pick<LigneVingtPourcent, 'lotId' | 'lotCle' | 'logement'>, contexte: ContexteRedactionEcran, voie: VoieRedaction, m: MessageDeFil,
+  filId: number, corps: { texte?: string | null; html?: string | null }, marque: Pick<BrouillonEcran, 'vingtPourcent' | 'entretien'>): BrouillonEcran {
   const message = { messageId: m.messageId, de: m.de, deNom: m.deNom, objet: m.objet, recuLe: m.recuLe, corps: corps.texte ?? m.corps ?? m.extrait,
     destA: m.destA, destCc: m.destCc, destinatairesFondus: m.destinatairesFondus };
   const dateLisible = dateHeureComplete(m.recuLe);
@@ -90,7 +100,7 @@ export function brouillonReponseDeLaLigne(l: LigneVingtPourcent, contexte: Conte
     { filId, dateLisible, origineHtml: corps.html ?? m.html ?? null });
   return { ...b, id: null, cibles: ciblesAvecLeBien([], l) as BrouillonEcran['cibles'], interne: false, horsGestion: false,
     origineVoies: { message, dateLisible, origineHtml: corps.html ?? m.html ?? null },
-    vingtPourcent: { sortieId: l.sortieId } } as BrouillonEcran;
+    ...marque } as BrouillonEcran;
 }
 
 /**
@@ -143,83 +153,34 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
   /** 🔴 (Arno, 25/11/2026) « Répondre » : le brouillon de réponse (pas de modèle : il remplacerait le message cité) ; absent : un nouveau message */
   reponse?: BrouillonEcran | null;
 }) {
-  const [brouillons, setBrouillons] = useState<BrouillonEcran[] | null>(reponse !== null ? [reponse] : null);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [fermer, setFermer] = useState(0);
-  // 🔴 (Arno, 25/11/2026) le modèle choisi : il remplace le(s) brouillon(s) par le sien (destinataires d'office, modifiables) ; `generation` remonte l'éditeur
-  const [base, setBase] = useState<BrouillonEcran | null>(null);
-  const [modele, setModele] = useState<CleModeleVingt | ''>('');
-  const [generation, setGeneration] = useState(0);
   /* 🔴🔴 (Arno, 30/11/2026, 16h39) « demander uniquement les informations qui nous manquent » : ce qui manque est LU PAR LE SERVEUR (à l'ouverture, et de
      nouveau à chaque choix d'un modèle de demande — l'aperçu) ; le serveur le relit encore à l'envoi. Lecture impossible : le calcul sur la ligne. */
   const [infos, setInfos] = useState<InfosADemander>(() => infosADemander(l));
-  const lireInfos = async (): Promise<InfosADemander> => { const i = await infosDuServeur(l); setInfos(i); return i; };
   useEffect(() => {
     let vivant = true;
     void infosDuServeur(l).then((i) => { if (vivant) setInfos(i); });
     return () => { vivant = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const choisir = async (cle: CleModeleVingt | ''): Promise<void> => {
-    if (base === null) return;
-    const i = cle !== '' && MODELES_DE_DEMANDE.includes(cle) ? await lireInfos() : infos;
-    // une date enregistrée depuis l'ouverture : rien à demander → le modèle de demande n'est plus proposé (message libre)
-    const garde = cle !== '' && MODELES_DE_DEMANDE.includes(cle) && !i.ago && !i.cloture ? '' : cle;
-    setModele(garde);
-    setBrouillons(garde === '' ? [base] : brouillonsDuModele(base, l, garde, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i));
-    setGeneration((g) => g + 1);
-  };
   const rienADemander = !infos.ago && !infos.cloture;
-  const demande = fermeture + fermer;
-  // rien d'ouvert dans l'éditeur (lecture en cours ou en échec) : fermer, c'est replier
-  useEffect(() => { if (demande > 0 && (brouillons === null || brouillons.length === 0)) onFermer(); }, [demande]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (reponse !== null) return;
-    let vivant = true;
-    brouillonDeLaLigne(l, mail.contexte)
-      .then((b) => { if (vivant) { setBase(b); setBrouillons([b]); } })
-      .catch(() => { if (vivant) setErreur('Le module d’envoi n’a pas pu s’ouvrir : réessayez.'); });
-    return () => { vivant = false; };
-    // une ouverture = un brouillon ; la ligne relue ne le refait pas
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // le dernier module refermé (ou envoyé) replie la ligne — prévenir la ligne HORS de la mise à jour d'état (jamais pendant un rendu)
-  const retirer = (i: number): void => {
-    const n = (brouillons ?? []).filter((_, j) => j !== i);
-    setBrouillons(n);
-    if (n.length === 0) onFermer();
-  };
   const locataires = adressesDesLocataires(l);
+  // 🔴 (01/12/2026) le module est PARTAGÉ avec le suivi des entretiens (`ModuleMailSuivi`) : le 20 % y apporte ses modèles, sa marque et son contrôle
   return (
-    <div className="vgp-mail" data-vgp-mail={l.sortieId}>
-      {erreur !== null && <p className="cp-refus" role="alert">{erreur}</p>}
-      {brouillons === null && erreur === null && <p className="loc-muet" role="status">Ouverture du module…</p>}
-      {base !== null && (
-        <div className="vgp-mail-modele">
-          <span>Modèle de texte</span>
-          {/* la liste VERTE de la Location (jamais de <select> natif, règle d'Arno du 24/10/2026) */}
-          <ListeChoix options={modelesProposes(infos).map((m) => ({ id: m.cle, libelle: m.libelle }))} valeur={modele} vide="Message libre" libelle="Modèle de texte"
-            onChange={(id) => { void choisir(id as CleModeleVingt | ''); }} donnees={{ 'data-vgp-mail-modele': '' }} />
-          {rienADemander && <span className="loc-muet vgp-aide" data-vgp-rien-a-demander>{NOTE_RIEN_A_DEMANDER}</span>}
-          <span className="loc-muet vgp-aide">Le modèle remplace le message en cours ; destinataires et texte restent modifiables.{modele === 'locataire' && (brouillons ?? []).length > 1 ? ' Un mail par locataire : un module chacun.' : ''}</span>
-        </div>)}
-      {(brouillons ?? []).map((b, i) => {
-        const refus = refusUnLocataireParMail(locataires, [...b.a, ...b.cc, ...b.cci]);
-        return (
-          <div key={`${generation}:${i}`} className="vgp-mail-module" data-vgp-mail-module={i}>
-            {/* 🔴 le contrôle à l'écran : le même motif que le refus du serveur */}
-            {refus !== null && <p className="cp-refus" role="alert" data-vgp-mail-refus>{refus}</p>}
-            <Redaction brouillon={b} contexte={mail.contexte} lotFiche={l.lotId} fermetureDemandee={demande} classementVerrouille={{ libelle: libelleBienVerrouille(l) }}
-              filtreSuggestions={(g) => suggestionsDeLaSortie(g, l.contacts?.locataires.map((x) => ({ nom: x.nom, emails: x.emails ?? (x.email !== null ? [x.email] : []) })) ?? [])}
-              onChange={(nb) => setBrouillons((bs) => (bs ?? []).map((x, j) => (j === i ? { ...nb, cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false, vingtPourcent: x.vingtPourcent ?? { sortieId: l.sortieId } } : x)))}
-              onFerme={() => retirer(i)}
-              onEnvoye={() => retirer(i)}
-              onGeste={(m, o) => mail.onGeste?.(m, o)} />
-          </div>
-        );
-      })}
-      <div className="vgp-actions">
-        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setFermer((n) => n + 1)} data-vgp-mail-fermer>Fermer</button>
-      </div>
-    </div>
+    <ModuleMailSuivi donnees={{ 'data-vgp-mail': l.sortieId }} mail={mail} fermeture={fermeture} onFermer={onFermer} reponse={reponse}
+      brouillonNeuf={() => brouillonDeLaLigne(l, mail.contexte)}
+      options={modelesProposes(infos).map((m) => ({ id: m.cle, libelle: m.libelle }))}
+      choisirModele={async (cle, base) => {
+        const i = MODELES_DE_DEMANDE.includes(cle as CleModeleVingt) ? await infosDuServeur(l).then((x) => { setInfos(x); return x; }) : infos;
+        // une date enregistrée depuis l'ouverture : rien à demander → le modèle de demande n'est plus proposé (message libre)
+        const garde = MODELES_DE_DEMANDE.includes(cle as CleModeleVingt) && !i.ago && !i.cloture ? '' : cle;
+        return { modele: garde, brouillons: garde === '' ? [base] : brouillonsDuModele(base, l, garde as CleModeleVingt, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i) };
+      }}
+      aide={(modele, n) => <>
+        {rienADemander && <span className="loc-muet vgp-aide" data-vgp-rien-a-demander>{NOTE_RIEN_A_DEMANDER}</span>}
+        <span className="loc-muet vgp-aide">Le modèle remplace le message en cours ; destinataires et texte restent modifiables.{modele === 'locataire' && n > 1 ? ' Un mail par locataire : un module chacun.' : ''}</span>
+      </>}
+      refus={(b) => refusUnLocataireParMail(locataires, [...b.a, ...b.cc, ...b.cci])}
+      lotFiche={l.lotId} verrou={libelleBienVerrouille(l)}
+      filtreSuggestions={(g) => suggestionsDeLaSortie(g, l.contacts?.locataires.map((x) => ({ nom: x.nom, emails: x.emails ?? (x.email !== null ? [x.email] : []) })) ?? [])}
+      normaliser={(nb, x) => ({ ...nb, cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false, vingtPourcent: x.vingtPourcent ?? { sortieId: l.sortieId } })} />
   );
 }

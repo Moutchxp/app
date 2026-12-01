@@ -1520,7 +1520,9 @@ export function GestionVue({ intro, location = false }: {
         /* 🔴🔴 Arno (01/12/2026, 11h34) — « Entretiens », ouvert par l'entrée de la colonne de gauche (sous « 20 % à restituer ») : le MÊME écran que la
            pleine page de la Location (une seule route, lecture avec le droit Gestion). */
         <div className="pe pe-entretiens" data-ecran-gestion-entretiens>
-          <EcranEntretiens api={API_PREAVIS_GESTION} retour={<p style={{ margin: '0 0 8px' }}><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={retourEcranOuDefaut} data-retour-gestion>← Retour à la Gestion</button></p>} />
+          <EcranEntretiens api={API_PREAVIS_GESTION}
+            mail={mailVingtDuContexte(redaction, (m, o) => { surGeste(m, o); if (o?.rechargerTout) void charger(); })}
+            retour={<p style={{ margin: '0 0 8px' }}><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={retourEcranOuDefaut} data-retour-gestion>← Retour à la Gestion</button></p>} />
         </div>
       ) : ecran === 'syndics' ? (
         /* 🔴🔴 LOT ANNUAIRE-SYNDICS — L'ÉCRAN « SYNDICS ». Le composant ne sait rien de cet écran : il reçoit son

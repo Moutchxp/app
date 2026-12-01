@@ -55,7 +55,9 @@ describe('🔴🔴 Arno (25/11/2026) — « Classer ce mail » verrouillé sur l
   });
   it('le module de la ligne passe le verrou à Redaction, et chaque modification du message RAMÈNE le seul bien (ni « interne »)', () => {
     const m = readFileSync('app/(admin)/admin/(protected)/location/MailVingtPourcent.tsx', 'utf8');
-    expect(m).toContain('classementVerrouille={{ libelle: libelleBienVerrouille(l) }}');
+    // 🔴 (01/12/2026) le module est partagé avec les entretiens (`SuiviMail.tsx`) : le 20 % lui passe le libellé, le module le donne à Redaction
+    expect(m).toContain('verrou={libelleBienVerrouille(l)}');
+    expect(readFileSync('app/(admin)/admin/(protected)/location/SuiviMail.tsx', 'utf8')).toContain('classementVerrouille={{ libelle: verrou }}');
     expect(m).toContain("cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false,");
   });
 });

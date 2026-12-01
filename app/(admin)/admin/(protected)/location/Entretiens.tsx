@@ -2,13 +2,16 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
-import { CSS_VINGT_POURCENT } from './VingtPourcent';
+import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
+import { useMailEntretien } from './MailEntretien';
+import type { MailVingt } from './MailVingtPourcent';
+import { repereFactureRecue } from '../../../../lib/location/mailEntretien';
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite } from '../../../../lib/location/entretien';
 import {
-  classerEntretiens, compteursEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
+  categorieLigne, classerEntretiens, compteursEntretiens, filtrerEntretiens, PLACEHOLDER_RECHERCHE_ENTRETIENS, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
 } from '../../../../lib/location/suiviEntretien';
 
@@ -65,12 +68,28 @@ export function BoutonEntretiens() {
   );
 }
 
-export function EcranEntretiens({ api, retour }: { api: string; retour?: ReactNode }) {
+/** 🔴 (lot E2) arrivé de la Location par « Envoyer un mail » : la ligne (`entretienMail`), lue une fois puis retirée de l'adresse. */
+const lireMailInitial = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  const u = new URL(window.location.href);
+  const v = u.searchParams.get('entretienMail');
+  if (v === null) return null;
+  u.searchParams.delete('entretienMail');
+  window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
+  return /^\d+-\d+$/.test(v) ? v : null;
+};
+
+/**
+ * `mail` (lot E2, « Envoyer un mail ») : absent = l'écran de la Location (le bouton mène à la Gestion) ; `null` = la Gestion sans droit d'envoi (bouton
+ * inactif, dit pourquoi) ; sinon le contexte du module d'envoi de la Gestion — la règle du 20 %.
+ */
+export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: ReactNode; mail?: MailVingt | null }) {
+  const [mailInitial] = useState(lireMailInitial);
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
   const [version, setVersion] = useState(0);
   const [recherche, setRecherche] = useState('');
   const [ouverts, setOuverts] = useState<ReadonlySet<StatutEcheance>>(new Set(['depasse', 'alerte']));
-  const [facture, setFacture] = useState<LigneEntretien | null>(null);
+  const [facture, setFacture] = useState<{ l: LigneEntretien; piece: NonNullable<LigneEntretien['piecesRecues']>[number] | null } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     let vivant = true;
@@ -78,12 +97,17 @@ export function EcranEntretiens({ api, retour }: { api: string; retour?: ReactNo
       .then(async (r) => ({ statut: r.status, d: await r.json() as { etat?: string; data?: SuiviEntretiensLu; message?: string } }))
       .then(({ statut, d }) => {
         if (!vivant) return;
-        if (d.etat === 'ok' && d.data) setLu({ etat: 'ok', data: d.data });
+        if (d.etat === 'ok' && d.data) {
+          setLu({ etat: 'ok', data: d.data });
+          // la ligne visée par « Envoyer un mail » : sa catégorie s'ouvre
+          const vise = mailInitial === null ? undefined : d.data.lignes.find((x) => x.cle === mailInitial);
+          if (vise !== undefined) { const k = categorieLigne(vise, d.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
+        }
         else setLu({ etat: 'erreur', message: statut === 403 ? 'Accès refusé.' : d.message ?? 'Lecture impossible.' });
       })
       .catch(() => { if (vivant) setLu({ etat: 'erreur', message: 'Lecture impossible : le serveur n’a pas répondu.' }); });
     return () => { vivant = false; };
-  }, [api, version]);
+  }, [api, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const ouvert = (k: StatutEcheance) => ({ ouvert: ouverts.has(k) || recherche.trim() !== '', onBasculer: (o: boolean) => setOuverts((s) => {
     if (s.has(k) === o) return s;
     const n = new Set(s); if (o) n.add(k); else n.delete(k); return n;
@@ -119,22 +143,27 @@ export function EcranEntretiens({ api, retour }: { api: string; retour?: ReactNo
                   donnees={{ 'data-ent-categorie': k, 'data-ent-nombre': cl[k].length, ...(t === null ? {} : { 'data-vgp-teinte': t }) }}>
                   {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
-                      peutFacturer={d.realisationDisponible} onFacture={setFacture} />)}</ul>}
+                      peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
+                      onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
             })}
           </>;
         })()}
-      {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture} aujourdhui={lu.data.aujourdhui}
+      {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
     </div>
   );
 }
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
-function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
-  peutFacturer: boolean; onFacture: (l: LigneEntretien) => void }) {
-  const [ouvert, setOuvert] = useState(false);
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
+  mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
+  const [ouvert, setOuvert] = useState(mailInitial);
+  const { bouton, suite } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire);
+  // 🔴 (point 9) une réponse du locataire avec une pièce jointe : « Pièce jointe reçue — facture ? », accès direct à « Facture reçue » qui la propose
+  const pj = repereFactureRecue(l, aujourdhui) ? l.piecesRecues![0] : null;
   const detailId = useId();
   const adresse = l.logement ?? `Bien ${l.lotId}`;
   return (
@@ -150,6 +179,12 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
                 <strong>{libelleEntretien(e)}</strong> <span className={CLASSE_REBOURS[s]}>{mentionEcheance(e, aujourdhui)}</span></span>); })}
         </p>
         {l.locataire.emails.length === 0 && <p className="ent-sans-email" data-ent-sans-email>adresse e-mail manquante</p>}
+        {(l.echanges != null || pj !== null) && <p className="ent-ligne-mails">
+          <PhraseEchanges e={l.echanges} />
+          {pj !== null && <button type="button" className="ent-pj-recue" disabled={!peutFacturer} data-ent-pj-recue={pj.pieceId}
+            title={`« ${pj.nom} »${pj.recuLe !== null ? `, reçue le ${pj.recuLe}` : ''} : ouvrir « Facture reçue » avec cette pièce`}
+            onClick={(e) => { e.stopPropagation(); onFacture(l, pj); }}>Pièce jointe reçue — facture ?</button>}
+        </p>}
       </>}
       droite={<span className="vgp-ligne-boutons">
         <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}>Fiche du bien</a>
@@ -166,6 +201,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           ))}
           <div><dt>Locataire</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
         </dl>
+        {/* 🔴 (lot E2) la boîte mail annexe de la ligne : « Envoyer un mail », puis la conversation et le module (la règle du 20 %) */}
+        <div className="vgp-actions ent-mail-actions">{bouton}</div>
+        {suite}
         <h4 className="ent-historique-titre">Entretiens réalisés</h4>
         {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucune facture reçue pour ce bien.</p> : (
           <ul className="ent-historique" data-ent-realisations>
@@ -183,12 +221,14 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
  * « Facture reçue » : les entretiens réalisés (ceux en alerte ou dépassés cochés d'avance), la date de réalisation (obligatoire, pas dans le futur), la
  * facture (obligatoire) : une pièce jointe d'un mail du bien, ou un fichier téléversé. La nouvelle date anniversaire est montrée avant d'enregistrer.
  */
-function FenetreFactureRecue({ api, l, aujourdhui, onFermer }: { api: string; l: LigneEntretien; aujourdhui: string; onFermer: (fait: string | null) => void }) {
+function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = null }: { api: string; l: LigneEntretien; aujourdhui: string; onFermer: (fait: string | null) => void;
+  /** 🔴 (point 9) la pièce reçue dans la conversation de la ligne : proposée et choisie d'office */
+  pieceInitiale?: { pieceId: number; nom: string; recuLe: string | null } | null }) {
   const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutEcheance(e, aujourdhui))).map((e) => e.entretienId);
   const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set(urgents.length > 0 ? urgents : l.echeances.map((e) => e.entretienId)));
   const [date, setDate] = useState('');
   const [pieces, setPieces] = useState<{ id: number; nom: string; recuLe: string | null; objet: string | null }[] | null>(null);
-  const [pieceId, setPieceId] = useState<number | null>(null);
+  const [pieceId, setPieceId] = useState<number | null>(pieceInitiale?.pieceId ?? null);
   const [fichier, setFichier] = useState<File | null>(null);
   const [motif, setMotif] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -196,9 +236,15 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer }: { api: string; l:
   useEffect(() => {
     let vivant = true;
     fetch(`${api}?piecesEntretien=${l.lotId}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { id: number; nom: string; recuLe: string | null; objet: string | null }[] }>)
-      .then((d) => { if (vivant) setPieces(d.etat === 'ok' && d.data ? d.data : []); }).catch(() => { if (vivant) setPieces([]); });
+      .then((d) => d.etat === 'ok' && d.data ? d.data : []).catch(() => [])
+      .then((liste) => {
+        if (!vivant) return;
+        // la pièce de la conversation, en tête si la liste des mails du bien ne la porte pas encore (relève en cours)
+        const p = pieceInitiale;
+        setPieces(p !== null && !liste.some((x) => x.id === p.pieceId) ? [{ id: p.pieceId, nom: p.nom, recuLe: p.recuLe, objet: null }, ...liste] : liste);
+      });
     return () => { vivant = false; };
-  }, [api, l.lotId]);
+  }, [api, l.lotId]); // eslint-disable-line react-hooks/exhaustive-deps
   const enregistrer = async (): Promise<void> => {
     if (envoi) return;
     setEnvoi(true); setMotif(null);
@@ -272,4 +318,9 @@ export const CSS_ENTRETIENS = `
 .ent-pieces{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto}
 .ent-ou{margin:2px 0;color:var(--color-svv-muted);font-size:.85rem}
 .ent-nouvelle-date{margin:0;font-weight:700;color:var(--color-svv-green-ink)}
+
+.ent .ent-ligne-mails{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px;margin:4px 0 0;text-align:left}
+.ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
+.ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
+.ent .ent-mail-actions{margin-top:12px}
 `;

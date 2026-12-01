@@ -10,6 +10,11 @@ import { entretienDisponible, periodiciteDisponible } from './entretienAnnexeRep
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
 import { nouvelleDateAnniversaire, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
+import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo';
+import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
+import { echangesDeLaLigne } from './vingtPourcent';
+import { nonLusDesMessages } from '../gestion/lectureGmail';
+import { depsNonLusCibles } from '../gestion/lectureGmailReel';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) — LECTURE ET « FACTURE REÇUE ». IMPUR (base, stockage). ═══════════════════════════════════════
@@ -29,7 +34,9 @@ async function sqlEnGestion(alias: string): Promise<string> {
     AND NOT EXISTS (SELECT 1 FROM gestion_lot_annexe ax WHERE ax.annexe_id = ${alias}.id)`;
 }
 
-export async function lireSuiviEntretiens(): Promise<SuiviEntretiensLu> {
+export async function lireSuiviEntretiens(o: {
+  /** les mails reçus non lus de chaque ligne (l'enveloppe rouge, Gmail) ; `false` : le passage automatique, qui n'en a pas besoin */
+  nonLus?: boolean } = {}): Promise<SuiviEntretiensLu> {
   const { rows: j } = await query<{ j: string }>(`SELECT ${SQL_AUJOURDHUI_PARIS}::text AS j`);
   const aujourdhui = j[0].j;
   const realisationDispo = await realisationDisponible();
@@ -62,7 +69,43 @@ export async function lireSuiviEntretiens(): Promise<SuiviEntretiensLu> {
       echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
     };
   });
+  await boiteDesLignes(lignes, o.nonLus !== false);
   return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo };
+}
+
+/**
+ * 🔴🔴 (lot E2) LA BOÎTE ANNEXE DE CHAQUE LIGNE, comme celle du 20 % : les mails partis d'elle, la conversation (fils, nombre de mails envoyés + reçus,
+ * reçus non lus selon Gmail — Gmail muet : aucune enveloppe), les pièces jointes reçues. Une lecture en échec ne fait jamais tomber l'écran.
+ */
+async function boiteDesLignes(lignes: LigneEntretien[], avecNonLus: boolean): Promise<void> {
+  const mails = await mailsEnvoyesDesLignes([...new Set(lignes.map((l) => l.lotId))]).catch(() => new Map<string, NonNullable<LigneEntretien['mails']>>());
+  for (const l of lignes) { const m = mails.get(l.cle); if (m !== undefined && m.length > 0) l.mails = m; }
+  const fils = [...new Set([...mails.values()].flat().map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
+  if (fils.length === 0) return;
+  const comptes = await comptesDesFils(fils).catch(() => new Map<number, { nombre: number; dernierLe: string | null }>());
+  const recus = avecNonLus ? await recusDesFils(fils).catch(() => null) : [];
+  const lus = recus === null ? null : recus.length === 0 ? new Set<number>() : await nonLusDesMessages(depsNonLusCibles(), recus).catch(() => null);
+  const recusNonLus = !avecNonLus || lus === null ? null : await recusNonLusDesFils(fils, lus).catch(() => null);
+  const pieces = await piecesRecuesDesFils(fils).catch(() => []);
+  for (const l of lignes) {
+    const e = echangesDeLaLigne(l.mails ?? [], comptes);
+    if (e !== null) l.echanges = recusNonLus === null ? e : { ...e, nonLus: e.fils.reduce((n, f) => n + (recusNonLus.get(f) ?? 0), 0) };
+    const p = pieces.filter((x) => (l.echanges?.fils ?? []).includes(x.filId));
+    if (p.length > 0) l.piecesRecues = p;
+  }
+}
+
+/**
+ * 🔴 (lot E2, point 9) une pièce REÇUE dans la conversation d'une ligne de CE bien (un mail parti de sa boîte annexe, et ses réponses) : proposée par
+ * « Pièce jointe reçue — facture ? » avant même que la relève ait rattaché la réponse au bien. `undefined` : pas une pièce de ces conversations. LECTURE SEULE.
+ */
+async function pieceDesConversationsDuBien(lotId: number, pieceId: number): Promise<{ id: number; nom: string; typeMime: string | null } | undefined> {
+  const fils = [...new Set([...(await mailsEnvoyesDesLignes([lotId])).entries()].filter(([cle]) => cle.startsWith(`${lotId}-`))
+    .flatMap(([, ms]) => ms.map((m) => m.filId)).filter((f): f is number => typeof f === 'number' && f > 0))];
+  const p = (await piecesRecuesDesFils(fils)).find((x) => x.pieceId === pieceId);
+  if (p === undefined) return undefined;
+  const { rows } = await query<{ type: string | null }>('SELECT type_mime AS type FROM gestion_piece WHERE id = $1', [pieceId]);
+  return { id: p.pieceId, nom: p.nom, typeMime: rows[0]?.type ?? null };
 }
 
 /** Les entretiens EN COURS de chaque bien (la périodicité : 12 sans la 526) et s'ils sont issus d'une réalisation. */
@@ -133,7 +176,7 @@ export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisa
   // la pièce jointe : celle d'un mail de l'historique de CE bien (un identifiant forgé ne lit pas la pièce d'un autre bien)
   let piece: { id: number; nom: string; type: string | null } | null = null;
   if (v.pieceId !== null) {
-    const p = (await piecesProposeesFacture(lotId)).find((x) => x.id === v.pieceId);
+    const p = (await piecesProposeesFacture(lotId)).find((x) => x.id === v.pieceId) ?? await pieceDesConversationsDuBien(lotId, v.pieceId);
     if (p === undefined) return { etat: 'refus', motif: 'Cette pièce jointe n’est pas celle d’un mail de ce bien : rien n’est enregistré.' };
     piece = { id: p.id, nom: p.nom, type: p.typeMime };
   }

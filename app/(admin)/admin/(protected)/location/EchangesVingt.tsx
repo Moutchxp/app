@@ -46,13 +46,15 @@ export const plusRecentDabord = <T,>(chrono: readonly T[]): T[] => [...chrono].r
 
 type Corps = { texte: string | null; html: string | null; cssMail?: string };
 
-export function EchangesLigne({ l, maintenant, onRepondre, onLu }: {
+export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele = libelleModeleVingt }: {
   /** une ligne de l'écran, ou une restitution faite (🔴 25/11 : les échanges suivent la sortie) */
   l: Pick<LigneVingtPourcent, 'mails' | 'echanges'>; maintenant: Date;
   /** « Répondre » sur un mail (absent : la Location, qui n'écrit pas) : la voie, le mail, son fil, son contenu déjà lu. */
   onRepondre?: (voie: VoieRedaction, m: MessageDeFil, filId: number, corps: { texte?: string | null; html?: string | null }) => void;
   /** 🔴 (Arno, 30/11/2026, 21h08) un mail REÇU vient d'être ouvert ici et marqué lu (la boîte de l'équipe) : l'écran se relit (l'enveloppe rouge s'éteint) */
   onLu?: () => void;
+  /** 🔴 (01/12/2026) le libellé d'un modèle (le suivi des entretiens a les siens) ; absent : ceux du 20 % */
+  libelleModele?: (m: string | null) => string;
 }) {
   const fils = l.echanges?.fils ?? [];
   // pas encore capturés : les plus récents de tous, donc EN HAUT (du plus récent au plus ancien)
@@ -131,7 +133,7 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu }: {
       {lus === null && erreur === null && <p className="loc-muet" role="status">Lecture des échanges…</p>}
       {enAttente.map((e, i) => (
         <p key={`att-${i}`} className="vgp-coord-ligne vgp-echange-attente" data-vgp-echange-attente={i}>
-          {dateFr(e.le.slice(0, 10))} à {e.le.slice(11, 16)} — {e.a.length > 0 ? e.a.join(', ') : '—'}{e.copies > 0 ? ` (+ ${e.copies} en copie)` : ''} — {libelleModeleVingt(e.modele)}
+          {dateFr(e.le.slice(0, 10))} à {e.le.slice(11, 16)} — {e.a.length > 0 ? e.a.join(', ') : '—'}{e.copies > 0 ? ` (+ ${e.copies} en copie)` : ''} — {libelleModele(e.modele)}
           {' — '}<span className="loc-muet">dans la conversation dès la prochaine relève</span>
         </p>))}
       {plusRecentDabord(lus ?? []).map(({ filId, m }) => {
@@ -140,7 +142,7 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu }: {
         return (
           <div key={m.messageId} className="vgp-echange" data-vgp-echange={m.messageId} data-vgp-echange-sens={m.sens}>
             {envoi !== undefined && (
-              <p className="vgp-echange-origine" data-vgp-echange-modele={envoi.modele ?? ''}>Envoyé depuis cette page — {libelleModeleVingt(envoi.modele)}
+              <p className="vgp-echange-origine" data-vgp-echange-modele={envoi.modele ?? ''}>Envoyé depuis cette page — {libelleModele(envoi.modele)}
                 {envoi.lien !== null && <>{' — '}<a href={envoi.lien} data-vgp-mail-lien>Voir dans l’historique</a></>}</p>)}
             <MessageConversation message={m} maintenant={maintenant} filId={filId} ouvert={deplies.has(m.messageId)}
               corpsCharge={c?.texte} htmlCharge={c?.html} cssMailCharge={c?.cssMail}

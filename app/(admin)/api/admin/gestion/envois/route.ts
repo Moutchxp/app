@@ -37,6 +37,8 @@ import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouill
 import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
+import { marqueEntretien } from '../../../../../lib/location/mailEntretien';
+import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
 
 /**
  * /api/admin/gestion/envois (lot 5e) — ENVOYER un message au nom de gestion@criterimmo.fr.
@@ -245,6 +247,21 @@ export async function POST(request: Request): Promise<Response> {
     demande.rattachement = { position: 'suite', retires: [] };
     // 🔴 (Arno, 25/11/2026) le lien envoi ↔ ligne (515) ; le compte de l'écran ne retient que les envois réellement partis
     await noterMailVingt({ sortieId: vingt.sortieId, cleIdempotence: demande.cleIdempotence, modele: vingt.modele });
+  }
+  // 🔴🔴 Arno (01/12/2026, 11h34) — un mail parti de la boîte annexe d'une ligne du suivi des ENTRETIENS : exactement la règle du 20 % — UN MAIL PAR LOCATAIRE
+  // (adresses des locataires en place relues en base), le seul bien de la ligne pour cible (ni interne, ni hors gestion), « ce mail + futurs échanges » (les
+  // réponses en héritent à la relève), le lien envoi ↔ ligne (528) ; rien n'est écrit ni envoyé en cas de refus.
+  const entretien = marqueEntretien(corps.entretien);
+  if (entretien !== null) {
+    const motif = await refusMailEntretien(entretien.lotId, entretien.locataireId, [...demande.a, ...demande.cc, ...demande.cci]);
+    if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
+    const bien = await cibleDuBien(entretien.lotId);
+    if (bien === null) return Response.json({ erreur: 'Bien introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
+    demande.cibles = ciblesDemandees([bien]);
+    demande.interne = false;
+    demande.horsGestion = false;
+    demande.rattachement = { position: 'suite', retires: [] };
+    await noterMailEntretien({ lotId: entretien.lotId, locataireId: entretien.locataireId, cleIdempotence: demande.cleIdempotence, modele: entretien.modele });
   }
   if (await fileEnvoiDisponible()) {
     const pret = pretAEnvoyer({

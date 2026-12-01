@@ -115,3 +115,48 @@ describe('🔴 les boutons : Gestion (colonne de gauche, sous « 20 % à restitu
     expect(readFileSync('app/(admin)/api/admin/gestion/preavis/route.ts', 'utf8')).toContain("p.get('suiviEntretiens') !== null");
   });
 });
+
+describe('🔴🔴 lot E2 — la boîte mail annexe de chaque ligne (la règle du 20 %)', () => {
+  const deplier = async (cle: string) => {
+    const l = container.querySelector(`[data-ent-ligne="${cle}"]`) as HTMLElement;
+    await act(async () => { (l.querySelector('[aria-controls]') as HTMLElement ?? l.querySelector('button')!).click(); }); await calmer();
+    return container.querySelector(`[data-ent-ligne="${cle}"]`) as HTMLElement;
+  };
+  it('la Location n’écrit pas : « Envoyer un mail » mène à la ligne sur l’écran Gestion › Entretiens, module déplié', async () => {
+    await monter();
+    const l = await deplier('7-1');
+    const a = l.querySelector('a[data-ent-envoyer-mail="7-1"]') as HTMLAnchorElement;
+    expect(a.getAttribute('href')).toBe('/admin/gestion?ecran=entretiens&entretienMail=7-1');
+  });
+  it('la Gestion sans droit d’envoi : le bouton inactif dit pourquoi', async () => {
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: null })); }); await calmer();
+    const l = await deplier('7-1');
+    const b = l.querySelector('button[data-ent-envoyer-mail="7-1"]') as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    expect(b.title).toContain('Envoi de mails non autorisé pour votre compte');
+  });
+  it('les échanges de la ligne : « N mails échangés », l’enveloppe rouge des non lus (comme le 20 %)', async () => {
+    donnees.lignes[0] = { ...donnees.lignes[0], mails: [{ le: '2026-11-20T09:30', a: ['_test durand@exemple.test'], copies: 0, modele: 'relance', lien: null, messageId: 50, filId: 9 }],
+      echanges: { fils: [9], nombre: 3, dernierLe: '2026-11-25T10:00', nonLus: 1 } };
+    await monter();
+    const l = container.querySelector('[data-ent-ligne="7-1"]') as HTMLElement;
+    expect(l.querySelector('[data-vgp-mails-echanges]')?.getAttribute('data-vgp-mails-echanges')).toBe('3');
+    expect(l.querySelector('[data-vgp-non-lus]')?.getAttribute('data-vgp-non-lus')).toBe('1');
+  });
+  it('« Pièce jointe reçue — facture ? » ouvre « Facture reçue » avec cette pièce choisie', async () => {
+    donnees.lignes[0] = { ...donnees.lignes[0], echanges: { fils: [9], nombre: 2, dernierLe: null },
+      piecesRecues: [{ pieceId: 77, nom: 'facture chaudière _TEST.pdf', filId: 9, messageId: 51, recuLe: '28/11/2026' }] };
+    await monter();
+    const r = container.querySelector('[data-ent-pj-recue="77"]') as HTMLButtonElement;
+    expect(r.textContent).toBe('Pièce jointe reçue — facture ?');
+    await act(async () => { r.click(); }); await calmer();
+    const f = document.querySelector('[data-ent-fenetre-facture]') as HTMLElement;
+    const p = f.querySelector('[data-ent-piece="77"]') as HTMLInputElement;
+    expect(p.checked).toBe(true); // la pièce de la conversation, proposée en tête et choisie d'office
+    expect(f.querySelector('[data-ent-piece="40"]')).not.toBeNull(); // les pièces des mails du bien restent proposées
+  });
+  it('aucune pièce reçue : pas de repère', async () => {
+    await monter();
+    expect(container.querySelector('[data-ent-pj-recue]')).toBeNull();
+  });
+});

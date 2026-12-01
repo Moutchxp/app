@@ -1,0 +1,106 @@
+import { libelleEntretien } from './entretien';
+import { dateLimiteLigne, statutEcheance, type EcheanceEntretien, type LigneEntretien } from './suiviEntretien';
+import type { GroupeSuggestions } from '../gestion/suggestionsBien';
+
+/**
+ * ══ 🔴🔴 SUIVI DES ENTRETIENS — LES MAILS DE LA BOÎTE ANNEXE D'UNE LIGNE (Arno, 01/12/2026, 11h34). PUR. ════════════════════════════════════════════
+ * « des messages de relance pré-remplis qui rappellent les obligations du locataire pour l'entretien et les éventuels risques qu'il prend à ne pas les
+ * remplir, et lui rappeler la date anniversaire avant laquelle l'entretien doit être effectué, et qu'il doit nous envoyer la facture d'entretien. Il faut
+ * faire un autre mail pré-rempli destiné au locataire dont la date anniversaire d'entretien a été dépassée […] urgence à réaliser l'entretien et d'envoyer
+ * la facture. » Trois modèles, modifiables avant chaque envoi ; les dates et les entretiens concernés insérés d'office. Aucun texte de loi cité. La formule
+ * d'appel (« Madame, ») et la signature sont celles de nos autres mails (`formulePour`, la signature du compte) : le modèle donne l'objet et le corps.
+ */
+export type CleModeleEntretien = 'rappel' | 'relance' | 'depasse';
+export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: string }[] = [
+  { cle: 'rappel', libelle: 'Rappel d’entretien' },
+  { cle: 'relance', libelle: 'Relance — entretien à prévoir' },
+  { cle: 'depasse', libelle: 'Entretien dépassé — urgence' },
+];
+export const libelleModeleEntretien = (m: string | null): string => MODELES_ENTRETIEN.find((x) => x.cle === m)?.libelle ?? 'Message libre';
+
+const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+
+/** Les entretiens concernés par un modèle : dépassé → les échéances dépassées ; sinon celles qui ont une date (les plus proches d'abord). PUR. */
+export function echeancesDuModele(cle: CleModeleEntretien, l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): EcheanceEntretien[] {
+  const avecDate = l.echeances.filter((e) => e.dateAnniversaire !== null).sort((a, b) => String(a.dateAnniversaire).localeCompare(String(b.dateAnniversaire)));
+  if (cle === 'depasse') { const d = avecDate.filter((e) => statutEcheance(e, aujourdhui) === 'depasse'); return d.length > 0 ? d : avecDate; }
+  const aFaire = avecDate.filter((e) => ['alerte', 'depasse', 'a_venir'].includes(statutEcheance(e, aujourdhui)));
+  return aFaire.length > 0 ? aFaire : avecDate;
+}
+
+/** « — Chaudière : avant le 15/03/2027 » (ou « date limite dépassée depuis le … »), une ligne par entretien. PUR. */
+export function listeEntretiens(es: readonly EcheanceEntretien[], aujourdhui: string): string {
+  return es.map((e) => `— ${libelleEntretien(e)} : ${e.dateAnniversaire === null ? 'date à convenir'
+    : statutEcheance(e, aujourdhui) === 'depasse' ? `date limite dépassée depuis le ${dateFr(e.dateAnniversaire)}` : `avant le ${dateFr(e.dateAnniversaire)}`}`).join('\n');
+}
+
+/** L'objet et le corps d'un modèle, avec les vraies dates et les entretiens concernés. PUR. */
+export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string }): { objet: string; texte: string } {
+  const limite = dateLimiteLigne({ echeances: [...d.echeances] });
+  const lim = limite === null ? '[date à compléter]' : dateFr(limite);
+  const liste = listeEntretiens(d.echeances, d.aujourdhui);
+  const adresse = d.logement;
+  const RISQUES_CLAIRS = 'Un équipement bien entretenu fonctionne en toute sécurité et consomme moins. À l’inverse, un défaut d’entretien peut mettre en danger les occupants, '
+    + 'engager votre responsabilité en cas de sinistre, conduire votre assureur à refuser sa prise en charge, et donner lieu à une retenue sur le dépôt de garantie '
+    + 'si un défaut d’entretien est constaté à votre départ.';
+  if (cle === 'rappel') {
+    return { objet: `Entretien à prévoir — ${adresse}`, texte: [
+      `Nous vous rappelons que l’entretien périodique des équipements suivants de votre logement, situé ${adresse}, est à votre charge en tant que locataire :`,
+      liste,
+      `Cet entretien doit être réalisé avant le ${lim} par un professionnel qualifié. Nous vous remercions de prendre rendez-vous dès maintenant, puis de nous adresser la facture ou l’attestation d’entretien en réponse à ce mail.`,
+      RISQUES_CLAIRS,
+      'Nous restons à votre disposition pour toute question.',
+      'Bien cordialement,',
+    ].join('\n\n') };
+  }
+  if (cle === 'relance') {
+    return { objet: `Relance — entretien à prévoir avant le ${lim} — ${adresse}`, texte: [
+      `Sauf erreur de notre part, nous n’avons pas encore reçu la facture ou l’attestation de l’entretien des équipements suivants de votre logement, situé ${adresse} :`,
+      liste,
+      `Nous vous rappelons que cet entretien est à votre charge et qu’il doit être réalisé avant le ${lim} par un professionnel qualifié. Si ce n’est pas déjà fait, nous vous invitons à prendre rendez-vous sans attendre, puis à nous transmettre la facture ou l’attestation en réponse à ce mail.`,
+      'Ne pas réaliser cet entretien vous expose à des risques réels : pour la sécurité des occupants, pour votre responsabilité en cas de sinistre, pour la prise en charge par votre assurance, qui peut être refusée, et pour votre dépôt de garantie, sur lequel une retenue peut être faite si un défaut d’entretien est constaté à votre départ.',
+      'Si l’entretien a déjà été réalisé, il vous suffit de nous envoyer la facture ou l’attestation en réponse à ce mail.',
+      'Bien cordialement,',
+    ].join('\n\n') };
+  }
+  return { objet: `URGENT — entretien non réalisé depuis le ${lim} — ${adresse}`, texte: [
+    `La date limite d’entretien des équipements suivants de votre logement, situé ${adresse}, est dépassée, et nous n’avons reçu aucune facture ni attestation :`,
+    liste,
+    'Nous vous rappelons une nouvelle fois que cet entretien est obligatoire et à votre charge. Il y a désormais urgence : nous vous demandons de le faire réaliser au plus vite par un professionnel qualifié et de nous adresser la facture ou l’attestation en réponse à ce mail dès qu’elle sera en votre possession.',
+    'Tant que cet entretien n’est pas fait, la sécurité des occupants n’est pas assurée. En cas de sinistre, votre responsabilité pourrait être engagée et votre assureur pourrait refuser sa prise en charge. Un défaut d’entretien constaté à votre départ pourra en outre donner lieu à une retenue sur votre dépôt de garantie.',
+    'Si l’entretien a été réalisé entre-temps, merci de nous transmettre la facture ou l’attestation sans délai en réponse à ce mail.',
+    'Bien cordialement,',
+  ].join('\n\n') };
+}
+
+/** Le modèle proposé d'office pour une ligne : dépassé → « Entretien dépassé — urgence » ; alerte → « Relance » ; sinon le « Rappel ». PUR. */
+export function modeleParDefaut(l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): CleModeleEntretien {
+  const s = new Set(l.echeances.map((e) => statutEcheance(e, aujourdhui)));
+  return s.has('depasse') ? 'depasse' : s.has('alerte') ? 'relance' : 'rappel';
+}
+
+/**
+ * 🔴 « un mail = un destinataire » : dans les adresses proposées du bien, le seul locataire de la ligne (les autres locataires, actuels ou anciens — un
+ * colocataire compris — disparaissent de TOUS les groupes) ; propriétaires, syndic, immeuble : inchangés. PUR.
+ */
+export function suggestionsDuLocataire(groupes: readonly GroupeSuggestions[], emails: readonly string[]): GroupeSuggestions[] {
+  const cle = (a: string): string => a.trim().toLowerCase();
+  const permises = new Set(emails.map(cle));
+  return groupes.map((g) => ({ ...g, lignes: g.lignes.filter((x) => !((x.ton === 'locataire' || x.ton === 'ancien_locataire') && !permises.has(cle(x.adresse)))) }));
+}
+
+/** 🔴 (point 9) « Pièce jointe reçue — facture ? » : des pièces reçues dans la conversation de la ligne, et une échéance pas encore à jour. PUR. */
+export function repereFactureRecue(l: Pick<LigneEntretien, 'piecesRecues' | 'echeances'>, aujourdhui: string): boolean {
+  return (l.piecesRecues ?? []).length > 0 && l.echeances.some((e) => statutEcheance(e, aujourdhui) !== 'a_jour');
+}
+
+/** La marque qu'un mail est parti de la boîte d'une ligne du suivi (lue STRICTEMENT par le serveur : deux entiers positifs) ; le modèle ou `null`. PUR. */
+export function marqueEntretien(x: unknown): { lotId: number; locataireId: number; modele: CleModeleEntretien | null } | null {
+  if (x === null || typeof x !== 'object') return null;
+  const o = x as { lotId?: unknown; locataireId?: unknown; modele?: unknown };
+  const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
+  const lotId = n(o.lotId); const locataireId = n(o.locataireId);
+  if (lotId === null || locataireId === null) return null;
+  const modele = typeof o.modele === 'string' && MODELES_ENTRETIEN.some((m) => m.cle === o.modele) ? (o.modele as CleModeleEntretien) : null;
+  return { lotId, locataireId, modele };
+}

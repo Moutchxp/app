@@ -1,4 +1,5 @@
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
+import type { EchangesVingt, MailVingtEnvoye } from './vingtPourcent';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) — LA RÈGLE. PUR. ═══════════════════════════════════════════════════════════════════════
@@ -45,6 +46,10 @@ export interface LigneEntretien {
   /** Les autres locataires en place du bien (colocation) : affichés, chacun a sa ligne. */
   colocataires: string[];
   echeances: EcheanceEntretien[]; realisations: RealisationEntretien[];
+  /** 🔴 (lot E2) la boîte annexe de la ligne : les mails partis d'elle (528), la conversation (fils, nombre, non lus — le lu / non lu de Gmail). */
+  mails?: MailVingtEnvoye[]; echanges?: EchangesVingt;
+  /** 🔴 (lot E2, point 9) les pièces jointes REÇUES dans la conversation de la ligne : « Pièce jointe reçue — facture ? » */
+  piecesRecues?: { pieceId: number; nom: string; filId: number; messageId: number; recuLe: string | null }[];
 }
 export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[]; disponible: boolean; realisationDisponible: boolean }
 

@@ -442,7 +442,7 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
  * place), précédée de l'enveloppe quand au moins un mail REÇU de la conversation de la ligne n'a jamais été ouvert (`mentionNonLus`) ; infobulle et texte
  * accessible « n mail(s) non lu(s) ». Aucune enveloppe si tout est lu, s'il n'y a aucun échange, ou si l'état n'est pas lisible.
  */
-function PhraseEchanges({ e }: { e: EchangesVingt | null | undefined }) {
+export function PhraseEchanges({ e }: { e: EchangesVingt | null | undefined }) {
   const phrase = mentionMailsEchanges(e);
   if (phrase === null) return null;
   const nonLus = mentionNonLus(e);

@@ -82,6 +82,12 @@ async function q(sql: string, params: unknown[] = []): Promise<{ rows: unknown[]
   if (s.includes('::date::text AS j') || s.startsWith('SELECT (now() AT TIME ZONE')) return { rows: [{ j: AUJ }] };
   if (s.includes('AS j')) return { rows: [{ j: AUJ }] };
   if (s.startsWith('SELECT wippimmo_id::text AS cle FROM gestion_annuaire_lot')) return { rows: [{ cle: `W${params[0]}` }] };
+  // 🔴 (lot E2) les mails partis de la boîte annexe des lignes du bien 8 (fil 9), et la pièce 41 reçue dans cette conversation
+  if (s.includes('FROM gestion_location_mail_entretien l JOIN gestion_envoi e'))
+    return { rows: (params[0] as number[]).includes(8) ? [{ cle: '8-3', modele: 'rappel', le: '2026-11-01T09:30', a: ['x@exemple.test'], cc: [], cci: [], message: '50', fil: '9' }] : [] };
+  if (s.includes('FROM gestion_piece p JOIN gestion_message m') && Array.isArray(params[0]))
+    return { rows: (params[0] as number[]).includes(9) ? [{ piece: '41', nom: 'facture ramonage _TEST.pdf', fil: '9', message: '51', le: '25/11/2026' }] : [] };
+  if (s.startsWith('SELECT type_mime AS type FROM gestion_piece')) return { rows: [{ type: 'application/pdf' }] };
   if (s.includes('FROM gestion_piece p JOIN gestion_message m')) return { rows: params[0] === 'W7' ? pieces.map((p) => ({ id: String(p.id), nom: p.nom, type: 'application/pdf', le: '20/11/2026', objet: 'Re: entretien' })) : [] };
   if (s.startsWith('SELECT id::text FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL AND id = ANY'))
     return { rows: ents.filter((e) => e.lot === params[0] && !e.retire && (params[1] as number[]).includes(e.id)).map((e) => ({ id: String(e.id) })) };
@@ -135,6 +141,13 @@ describe('🔴 « Facture reçue » côté serveur', () => {
     ents[0].retire = true;
     expect((await enregistrerFactureRecue(7, { dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40 }, null, AUTEUR)).etat).toBe('refus');
     expect(ecrits).toEqual([]);
+  });
+  it('🔴 (lot E2) une pièce REÇUE dans la conversation d’une ligne de CE bien est acceptée (« Pièce jointe reçue — facture ? ») ; pas celle d’un autre bien', async () => {
+    expect((await enregistrerFactureRecue(7, { dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 41 }, null, AUTEUR)).etat).toBe('refus');
+    expect(ecrits).toEqual([]);
+    const r = await enregistrerFactureRecue(8, { dateRealisation: '2026-11-20', entretienIds: [3], pieceId: 41 }, null, AUTEUR);
+    expect(r.etat).toBe('ok');
+    expect(reals[0]).toMatchObject({ entretien: 3, piece: 41, nom: 'facture ramonage _TEST.pdf' });
   });
 });
 
