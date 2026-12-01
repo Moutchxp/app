@@ -100,20 +100,60 @@ describe('🔴🔴 (Arno, 01/12/2026, 15h35) la fenêtre d’écriture ne propos
   it('« Entretien dépassé » : la réserve Urgence, et elle seule', async () => {
     donnees.lignes[0] = { ...donnees.lignes[0], reserve: 'urgence' } as never;
     const r = await ouvrirModule('6-6');
-    expect(r.titre).toBe('Modèles : Urgence — date dépassée');
-    expect(r.options).toEqual(['Message libre', 'Entretien dépassé — urgence', '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié']);
+    expect(r.titre).toBe('Modèles : Urgence — date dépassée · Suite à un appel'); // 🔴 (15h54) + le groupe « Suite à un appel »
+    expect(r.options).toEqual(['Message libre', 'Entretien dépassé — urgence', '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié',
+      'Suite à appel — échange', 'Suite à appel — message laissé']);
   });
   it('« À venir » : la réserve Rappels, et elle seule', async () => {
     donnees.lignes[1] = { ...donnees.lignes[1], reserve: 'rappel' } as never;
     const r = await ouvrirModule('7-7');
-    expect(r.titre).toBe('Modèles : Rappels — date non dépassée');
-    expect(r.options).toEqual(['Message libre', 'Rappel d’entretien', 'Relance — entretien à prévoir']);
+    expect(r.titre).toBe('Modèles : Rappels — date non dépassée · Suite à un appel');
+    expect(r.options).toEqual(['Message libre', 'Rappel d’entretien', 'Relance — entretien à prévoir', 'Suite à appel — échange', 'Suite à appel — message laissé']);
   });
-  it('« Date à renseigner » ou « À jour » : aucun modèle, le message libre seul — « Envoyer un mail » reste', async () => {
+  it('« Date à renseigner » ou « À jour » : ni Rappels ni Urgence — seulement « Suite à un appel » et le message libre ; « Envoyer un mail » reste', async () => {
     donnees.lignes[1] = { ...donnees.lignes[1], reserve: null } as never;
     const r = await ouvrirModule('7-7');
-    expect(r.titre).toBe('Message libre — aucun modèle pour cette catégorie');
-    expect(r.options).toEqual(['Message libre']);
+    expect(r.titre).toBe('Modèles : Suite à un appel');
+    expect(r.options).toEqual(['Message libre', 'Suite à appel — échange', 'Suite à appel — message laissé']);
     expect(container.querySelector('[data-ent-envoyer-mail="7-7"]')).not.toBeNull();
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 15h54) après « Noter un appel » : le mail « Suite à un appel » proposé, jamais envoyé tout seul', () => {
+  const noter = async (resultatLibelle: string) => {
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    await act(async () => { (container.querySelector('[data-ent-noter-appel="6-6"]') as HTMLButtonElement).click(); }); await calmer();
+    const f = document.querySelector('[data-ent-fenetre-appel]') as HTMLElement;
+    await act(async () => { (f.querySelector('[data-ent-appel-resultat]') as HTMLElement).click(); }); await calmer();
+    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => (o.textContent ?? '').replace(/^✓/, '') === resultatLibelle) as HTMLElement).click(); }); await calmer();
+    await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer') as HTMLButtonElement).click(); }); await calmer();
+  };
+  const bouton = (t: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
+  it('« Joint » → « Suite à appel — échange » : la fenêtre d’écriture s’ouvre, au seul locataire, préremplie ; RIEN n’est envoyé', async () => {
+    await noter('Joint');
+    expect(document.body.textContent).toContain('Ouvrir le mail « Suite à appel — échange », prérempli pour _TEST CAS 06 Dépassé J+16 ? Rien ne part sans « Envoyer ».');
+    await act(async () => { bouton('Ouvrir le mail')!.click(); }); await calmer();
+    const r = container.querySelector('[data-ent-mail="6-6"] [data-redaction]') as HTMLElement;
+    expect(r.getAttribute('data-a')).toBe('a.jorel+entretien-cas06@sansvisavis.com');
+    expect(r.getAttribute('data-objet')).toBe('Suite à notre échange téléphonique — entretien de votre logement, 6 rue _TEST');
+    expect(posts.map((p) => (p as { action?: string }).action)).toEqual(['appel']); // l'appel seul ; aucun envoi
+  });
+  it('« Promet d’envoyer la facture » → « échange » ; « A laissé un message » → « message laissé »', async () => {
+    await noter('Promet d’envoyer la facture');
+    expect(document.body.textContent).toContain('« Suite à appel — échange »');
+    await act(async () => { bouton('Plus tard')!.click(); }); await calmer();
+    act(() => { root.unmount(); }); root = createRoot(container);
+    await noter('A laissé un message');
+    expect(document.body.textContent).toContain('« Suite à appel — message laissé »');
+  });
+  it('« Injoignable » : rien n’est proposé ; « Plus tard » : l’appel reste enregistré, rien n’est ouvert', async () => {
+    await noter('Injoignable');
+    expect(bouton('Ouvrir le mail')).toBeUndefined();
+    expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Appel noté — _TEST CAS 06 Dépassé J+16 : Injoignable');
+    act(() => { root.unmount(); }); root = createRoot(container);
+    await noter('Joint');
+    await act(async () => { bouton('Plus tard')!.click(); }); await calmer();
+    expect(container.querySelector('[data-ent-mail]')).toBeNull();
+    expect(posts.filter((p) => (p as { action?: string }).action === 'appel')).toHaveLength(2);
   });
 });

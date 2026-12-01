@@ -10,7 +10,7 @@ import type { GroupeSuggestions } from '../gestion/suggestionsBien';
  * la facture. » Trois modèles, modifiables avant chaque envoi ; les dates et les entretiens concernés insérés d'office. Aucun texte de loi cité. La formule
  * d'appel (« Madame, ») et la signature sont celles de nos autres mails (`formulePour`, la signature du compte) : le modèle donne l'objet et le corps.
  */
-export type CleModeleEntretien = 'rappel' | 'relance' | 'depasse' | 'depasse_2' | 'depasse_n';
+export type CleModeleEntretien = 'rappel' | 'relance' | 'depasse' | 'depasse_2' | 'depasse_n' | 'appel_echange' | 'appel_message';
 export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: string }[] = [
   { cle: 'rappel', libelle: 'Rappel d’entretien' },
   { cle: 'relance', libelle: 'Relance — entretien à prévoir' },
@@ -18,6 +18,9 @@ export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: str
   // 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances par rang de l'alerte au service gestion : le rang 2, puis le rang 3 et suivants
   { cle: 'depasse_2', libelle: '2e relance — entretien dépassé' },
   { cle: 'depasse_n', libelle: 'Relance n°… — entretien toujours non justifié' },
+  // 🔴 (Arno, 01/12/2026, 15h54 et 16h00) « faire 2 mails différents suite à un appel téléphonique » — la réserve « Suite à un appel »
+  { cle: 'appel_echange', libelle: 'Suite à appel — échange' },
+  { cle: 'appel_message', libelle: 'Suite à appel — message laissé' },
 ];
 /**
  * ══ 🔴🔴 LES DEUX RÉSERVES DE MODÈLES (Arno, 01/12/2026, 15h35) ══════════════════════════════════════════════════════════════════════════════════════
@@ -34,6 +37,15 @@ export const RESERVES_MODELES: Readonly<Record<ReserveModeles, { titre: string; 
   rappel: { titre: 'Rappels — date non dépassée', modeles: ['rappel', 'relance'] },
   urgence: { titre: 'Urgence — date dépassée', modeles: ['depasse', 'depasse_2', 'depasse_n'] },
 };
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 15h54) LA TROISIÈME RÉSERVE « SUITE À UN APPEL » : proposée dans LES CINQ catégories, EN PLUS de la réserve de la catégorie (qui ne
+ * change pas) ; un groupe distinct dans la fenêtre d'écriture ; acceptée par le serveur dans toutes les catégories.
+ */
+export const RESERVE_APPEL: { titre: string; modeles: readonly CleModeleEntretien[] } = { titre: 'Suite à un appel', modeles: ['appel_echange', 'appel_message'] };
+/** Le modèle à proposer après « Noter un appel » : joint ou promesse → « échange » ; message laissé → « message laissé » ; injoignable : rien. PUR. */
+export function modeleSuiteAppel(resultat: string): CleModeleEntretien | null {
+  return resultat === 'joint' || resultat === 'promet_facture' ? 'appel_echange' : resultat === 'messagerie' ? 'appel_message' : null;
+}
 /** La réserve d'une catégorie (`null` : aucun modèle, message libre seul). PUR. */
 export function reserveDeCategorie(c: StatutEcheance): ReserveModeles | null {
   return c === 'depasse' ? 'urgence' : c === 'alerte' || c === 'a_venir' ? 'rappel' : null;
@@ -49,6 +61,8 @@ export const modelesDeReserve = (r: ReserveModeles | null): readonly { cle: CleM
  */
 export function refusModeleHorsReserve(modele: CleModeleEntretien | null, reserve: ReserveModeles | null): string | null {
   if (modele === null) return null;
+  // 🔴 (Arno, 01/12/2026, 15h54) la réserve « Suite à un appel » vaut dans toutes les catégories
+  if (RESERVE_APPEL.modeles.includes(modele)) return null;
   if (reserve !== null && RESERVES_MODELES[reserve].modeles.includes(modele)) return null;
   const libelle = libelleModeleEntretien(modele);
   return reserve === null
@@ -69,6 +83,8 @@ const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.sl
 
 /** Les entretiens concernés par un modèle : dépassé → les échéances dépassées ; sinon celles qui ont une date (les plus proches d'abord). PUR. */
 export function echeancesDuModele(cle: CleModeleEntretien, l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): EcheanceEntretien[] {
+  // 🔴 (Arno, 01/12/2026, 15h54) « Suite à un appel » : chaque entretien saisi dans le formulaire du bien (avec ou sans date), dans l'ordre de la fiche
+  if (cle === 'appel_echange' || cle === 'appel_message') return [...l.echeances];
   const avecDate = l.echeances.filter((e) => e.dateAnniversaire !== null).sort((a, b) => String(a.dateAnniversaire).localeCompare(String(b.dateAnniversaire)));
   if (cle === 'depasse' || cle === 'depasse_2' || cle === 'depasse_n') { const d = avecDate.filter((e) => statutEcheance(e, aujourdhui) === 'depasse'); return d.length > 0 ? d : avecDate; }
   const aFaire = avecDate.filter((e) => ['alerte', 'depasse', 'a_venir'].includes(statutEcheance(e, aujourdhui)));
@@ -79,6 +95,15 @@ export function echeancesDuModele(cle: CleModeleEntretien, l: Pick<LigneEntretie
 export function listeEntretiens(es: readonly EcheanceEntretien[], aujourdhui: string): string {
   return es.map((e) => `— ${libelleEntretien(e)} : ${e.dateAnniversaire === null ? 'date à convenir'
     : statutEcheance(e, aujourdhui) === 'depasse' ? `date limite dépassée depuis le ${dateFr(e.dateAnniversaire)}` : `avant le ${dateFr(e.dateAnniversaire)}`}`).join('\n');
+}
+
+/**
+ * 🔴 (Arno, 01/12/2026, 15h54) {liste} des mails « Suite à un appel » : une ligne par entretien — « — Chaudière (à réaliser avant le JJ/MM/AAAA) »,
+ * « — Chaudière (date limite dépassée depuis le JJ/MM/AAAA) », ou « — Chaudière » sans date. PUR.
+ */
+export function listeEntretiensAppel(es: readonly EcheanceEntretien[], aujourdhui: string): string {
+  return es.map((e) => `— ${libelleEntretien(e)}${e.dateAnniversaire === null ? ''
+    : statutEcheance(e, aujourdhui) === 'depasse' ? ` (date limite dépassée depuis le ${dateFr(e.dateAnniversaire)})` : ` (à réaliser avant le ${dateFr(e.dateAnniversaire)})`}`).join('\n');
 }
 
 /** L'objet et le corps d'un modèle, avec les vraies dates et les entretiens concernés. PUR. */
@@ -109,6 +134,27 @@ export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: str
       'Ne pas réaliser cet entretien vous expose à des risques réels : pour la sécurité des occupants, pour votre responsabilité en cas de sinistre, pour la prise en charge par votre assurance, qui peut être refusée, et pour votre dépôt de garantie, sur lequel une retenue peut être faite si un défaut d’entretien est constaté à votre départ.',
       'Si l’entretien a déjà été réalisé, il vous suffit de nous envoyer la facture ou l’attestation en réponse à ce mail.',
       'Bien cordialement,',
+    ].join('\n\n') };
+  }
+  // 🔴🔴 (Arno, 01/12/2026, 15h54 et 16h00) LES DEUX MAILS « SUITE À UN APPEL » — textes EXACTS d'Arno ; {liste} : chaque entretien du bien concerné par la ligne
+  if (cle === 'appel_echange' || cle === 'appel_message') {
+    const listeAppel = listeEntretiensAppel(d.echeances, d.aujourdhui);
+    if (cle === 'appel_echange') {
+      return { objet: `Suite à notre échange téléphonique — entretien de votre logement, ${adresse}`, texte: [
+        'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
+        'Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, le justificatif (facture ou attestation) de l’entretien suivant :',
+        listeAppel,
+        'Dès réception, nous mettrons votre dossier à jour.',
+        'Nous restons à votre disposition pour tout complément d’information.',
+      ].join('\n\n') };
+    }
+    return { objet: `Entretien de votre logement — suite à notre appel, ${adresse}`, texte: [
+      'Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
+      'Notre appel concernait l’entretien suivant de votre logement, qui est à votre charge et doit être réalisé par un professionnel qualifié :',
+      listeAppel,
+      'Ce rappel est fait avant tout dans votre intérêt. Un équipement bien entretenu fonctionne en toute sécurité, pour vous et pour votre foyer. En cas de sinistre ou d’incident, pouvoir présenter le justificatif de cet entretien vous protège : vous évitez ainsi que votre responsabilité soit mise en cause, et la prise en charge par votre assurance s’en trouve facilitée.',
+      'Si cet entretien a déjà été effectué, il vous suffit de nous transmettre le justificatif (facture ou attestation) en réponse à ce mail : nous le conserverons dans votre dossier. Dans le cas contraire, nous vous invitons à prendre rendez-vous dès que possible, puis à nous l’adresser une fois l’intervention réalisée.',
+      'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.',
     ].join('\n\n') };
   }
   // 🔴 (lot F2) le retard en jours : la plus ancienne date dépassée

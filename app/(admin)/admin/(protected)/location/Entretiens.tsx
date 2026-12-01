@@ -3,10 +3,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
-import { useMailEntretien } from './MailEntretien';
+import { lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
-import { LIBELLES_RESULTAT_APPEL, repereFactureRecue } from '../../../../lib/location/mailEntretien';
+import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELES_ENTRETIEN, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
 export { LIBELLES_RESULTAT_APPEL };
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
@@ -87,19 +87,22 @@ export function BoutonEntretiens() {
  * 🔴 (lot E2) arrivé de la Location par « Envoyer un mail » : la ligne (`entretienMail`) ; 🔴 (lot F2) arrivé par le bouton de l'alerte au service gestion :
  * la ligne ET le rang (`entretienRang`, la fenêtre s'ouvre sur le modèle de ce rang). Lus une fois, puis retirés de l'adresse. PUR (hors l'adresse).
  */
-export function lienInitial(recherche: string): { cle: string; rang: number | null } | null {
+export function lienInitial(recherche: string): { cle: string; rang: number | null; modele?: CleModeleEntretien | null } | null {
   const p = new URLSearchParams(recherche);
   const v = p.get('entretienMail');
   if (v === null || !/^\d+-\d+$/.test(v)) return null;
   const r = Number(p.get('entretienRang'));
-  return { cle: v, rang: Number.isInteger(r) && r >= 1 && r <= 999 ? r : null };
+  // 🔴 (01/12/2026, 15h54) un modèle désigné (« Suite à un appel », depuis la Location) : lu strictement dans la liste des modèles
+  const m = p.get('entretienModele');
+  const modele = m !== null && MODELES_ENTRETIEN.some((x) => x.cle === m) ? m as CleModeleEntretien : null;
+  return { cle: v, rang: Number.isInteger(r) && r >= 1 && r <= 999 ? r : null, ...(modele !== null ? { modele } : {}) };
 }
-const lireMailInitial = (): { cle: string; rang: number | null } | null => {
+const lireMailInitial = (): ReturnType<typeof lienInitial> => {
   if (typeof window === 'undefined') return null;
   const u = new URL(window.location.href);
   const l = lienInitial(u.search);
   if (!u.searchParams.has('entretienMail') && !u.searchParams.has('entretienRang')) return null;
-  u.searchParams.delete('entretienMail'); u.searchParams.delete('entretienRang');
+  u.searchParams.delete('entretienMail'); u.searchParams.delete('entretienRang'); u.searchParams.delete('entretienModele');
   window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
   return l;
 };
@@ -113,6 +116,9 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
   const mailInitial = lien?.cle ?? null;
   const [appel, setAppel] = useState<LigneEntretien | null>(null);
   const [choixDrive, setChoixDrive] = useState<LigneEntretien | null>(null);
+  // 🔴🔴 (Arno, 01/12/2026, 15h54) après « Noter un appel » : proposer le mail « Suite à un appel » prérempli ; la demande d'ouverture passée à la ligne
+  const [proposition, setProposition] = useState<{ l: LigneEntretien; modele: CleModeleEntretien } | null>(null);
+  const [demandeMail, setDemandeMail] = useState<{ cle: string; modele: CleModeleEntretien; n: number } | null>(null);
   /**
    * 🔴🔴 (Arno, 01/12/2026, option 1) LE BOUTON « DRIVE » : le serveur trouve (ou crée une fois) « 6 Entretien › {entretien} › {année en cours} » dans le bail
    * du locataire, puis le dossier s'ouvre dans un nouvel onglet (ouvert AVANT la réponse : jamais bloqué par le navigateur). Plusieurs entretiens : on choisit.
@@ -194,7 +200,8 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                   {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
-                      rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
+                      rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} modeleInitial={mailInitial === l.cle ? lien?.modele ?? null : null}
+                      demandeMail={demandeMail?.cle === l.cle ? demandeMail : null} onAppel={setAppel} onDrive={ouvrirDriveLigne}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
@@ -205,7 +212,22 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
         texte="Le dossier de l’entretien dans le Drive du bail, année en cours :"
         boutons={[...choixDrive.echeances.map((e) => ({ mot: libelleEntretien(e), onClic: () => { const l = choixDrive; setChoixDrive(null); void ouvrirDrive(l, e.entretienId); } })),
           { mot: 'Annuler', onClic: () => setChoixDrive(null) }]} />}
-      {appel !== null && <FenetreNoterAppel l={appel} onFermer={(fait) => { setAppel(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
+      {appel !== null && <FenetreNoterAppel l={appel} onFermer={(fait, resultat) => {
+        const l = appel; setAppel(null);
+        if (fait === null) return;
+        setMessage(fait); setVersion((v) => v + 1);
+        // « Injoignable » : rien n'est proposé ; sans droit d'écrire (Gestion sans envoi) : rien non plus
+        const modele = resultat === undefined ? null : modeleSuiteAppel(resultat);
+        if (modele !== null && mail !== null) setProposition({ l, modele });
+      }} />}
+      {proposition !== null && <FenetreCarte titre="Écrire au locataire ?" onFermer={() => setProposition(null)}
+        texte={`L’appel est enregistré. Ouvrir le mail « ${libelleModeleEntretien(proposition.modele)} », prérempli pour ${proposition.l.locataire.nom} ? Rien ne part sans « Envoyer ».`}
+        boutons={[{ mot: 'Plus tard', onClic: () => setProposition(null) }, { mot: 'Ouvrir le mail', principal: true, onClic: () => {
+          const { l, modele } = proposition; setProposition(null);
+          if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele)); return; } // la Location n'écrit pas : la Gestion, module ouvert
+          if (lu.etat === 'ok') { const k = categorieLigne(l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
+          setDemandeMail((d) => ({ cle: l.cle, modele, n: (d?.n ?? 0) + 1 }));
+        } }]} />}
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
     </div>
@@ -213,12 +235,20 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
 }
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
-function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel, onDrive, modeleInitial = null, demandeMail = null }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  modeleInitial?: CleModeleEntretien | null; demandeMail?: { modele: CleModeleEntretien; n: number } | null;
   rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void; onDrive?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
   const [ouvert, setOuvert] = useState(mailInitial);
-  const { bouton, echanges, module } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial);
+  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial);
+  // 🔴 (Arno, 01/12/2026, 15h54) « Ouvrir le mail » après « Noter un appel » : la ligne se déplie, la fenêtre s'ouvre sur le modèle (rien ne part sans « Envoyer »)
+  useEffect(() => {
+    if (demandeMail === null) return;
+    setOuvert(true); ouvrirAvecModele(demandeMail.modele);
+    const t = setTimeout(() => document.querySelector(`[data-ent-ligne="${l.cle}"]`)?.scrollIntoView?.({ block: 'start' }), 80);
+    return () => clearTimeout(t);
+  }, [demandeMail?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // 🔴 (lot F2) la ligne visée par le lien de l'alerte : amenée à l'écran (une fois)
   useEffect(() => {
     if (!mailInitial) return;
@@ -468,7 +498,7 @@ const maintenantParis = (): string => {
  * (Joint / Messagerie / Injoignable / Promet d'envoyer la facture), un commentaire. Journalisé avec l'auteur de la session, dans l'historique du bien et
  * dans l'historique des relances de la ligne ; rien ne s'efface.
  */
-function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait: string | null) => void }) {
+function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait: string | null, resultat?: string) => void }) {
   const [quand, setQuand] = useState(maintenantParis);
   const [resultat, setResultat] = useState('');
   const [commentaire, setCommentaire] = useState('');
@@ -483,7 +513,7 @@ function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait
       const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
         body: JSON.stringify({ action: 'appel', lotId: l.lotId, locataireId: l.locataire.locataireId, appeleLe: quand, resultat, commentaire }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
-      if (d.etat === 'ok') { onFermer(`✓ Appel noté — ${l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`); return; }
+      if (d.etat === 'ok') { onFermer(`✓ Appel noté — ${l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`, resultat); return; }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
   };

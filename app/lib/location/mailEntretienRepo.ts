@@ -51,8 +51,13 @@ export async function cibleDuBien(lotId: number): Promise<{ sorte: 'lot'; cle: s
 export async function noterMailEntretien(o: { lotId: number; locataireId: number; cleIdempotence: string; modele: CleModeleEntretien | null; origine?: 'manuel' | 'automatique' }): Promise<void> {
   try {
     if (!(await mailsEntretienDisponible())) return;
-    await query(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (cle_idempotence) DO NOTHING`,
-      [o.lotId, o.locataireId, o.cleIdempotence, o.modele, o.origine ?? 'manuel']);
+    const ecrire = (modele: CleModeleEntretien | null) => query(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (cle_idempotence) DO NOTHING`,
+      [o.lotId, o.locataireId, o.cleIdempotence, modele, o.origine ?? 'manuel']);
+    // 🔴 (01/12/2026, 15h54) un modèle plus récent que la contrainte de la base (sans la 532) : le mail reste rattaché à SA ligne, noté « message libre »
+    await ecrire(o.modele).catch(async (e: unknown) => {
+      if (o.modele !== null && /modele_chk|check constraint/i.test((e as Error)?.message ?? '')) { await ecrire(null); return; }
+      throw e;
+    });
   } catch (e) { console.warn('[entretiens] lien du mail non noté : %s', (e as Error)?.message ?? 'erreur'); }
 }
 

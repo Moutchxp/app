@@ -28,7 +28,9 @@ describe('🔴🔴 les trois modèles pré-remplis', () => {
   it('trois modèles, dans l’ordre, avec leurs libellés ; un mail libre : « Message libre »', () => {
     expect(MODELES_ENTRETIEN.map((m) => m.libelle)).toEqual(['Rappel d’entretien', 'Relance — entretien à prévoir', 'Entretien dépassé — urgence',
       // 🔴 (01/12/2026, 14h07, lot F2) les relances par rang
-      '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié']);
+      '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié',
+      // 🔴 (01/12/2026, 15h54) la réserve « Suite à un appel »
+      'Suite à appel — échange', 'Suite à appel — message laissé']);
     expect(libelleModeleEntretien(null)).toBe('Message libre');
     expect(libelleModeleEntretien('relance')).toBe('Relance — entretien à prévoir');
   });
@@ -45,7 +47,8 @@ describe('🔴🔴 les trois modèles pré-remplis', () => {
     expect(d.texte).toContain('— Chaudière : date limite dépassée depuis le 15/11/2026');
   });
   it('chaque modèle : obligation, professionnel qualifié, facture à envoyer, les risques ; AUCUN article de loi ; ton courtois', () => {
-    for (const m of MODELES_ENTRETIEN) {
+    // les mails « Suite à un appel » ont leurs textes exacts (épreuve à part : suiteAppelEntretien.test.ts)
+    for (const m of MODELES_ENTRETIEN.filter((x) => !x.cle.startsWith('appel_'))) {
       const { texte } = texteModeleEntretien(m.cle, { logement: LOGEMENT, echeances: [ech(1, '2027-01-10')], aujourdhui: AUJ });
       expect(texte).toContain('professionnel qualifié');
       expect(texte).toMatch(/facture ou (l’)?attestation/);
