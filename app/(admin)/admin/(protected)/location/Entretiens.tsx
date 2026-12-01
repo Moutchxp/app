@@ -62,7 +62,7 @@ export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): numbe
 }
 /** « 3 entretiens en alerte ou dépassés ». PUR. */
 export const detailPastilleEntretiens = (n: number): string => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, entretien dépassé ou en alerte`;
-export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, factures reçues';
+export const INFOBULLE_ENTRETIENS = 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, justificatifs reçus';
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
 export function BoutonEntretiens() {
@@ -141,7 +141,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
       {retour}
       <header className="svv-page-head">
         <div className="svv-page-head-ligne"><h1 className="svv-page-title">{TITRE_ENTRETIENS}</h1></div>
-        <p className="svv-page-sub">Les entretiens à prévoir des biens en gestion (chaudière, ramonage, autres) : une ligne par locataire en place, la date anniversaire avant laquelle l’entretien doit être fait, les factures reçues.</p>
+        <p className="svv-page-sub">Les entretiens à prévoir des biens en gestion (chaudière, ramonage, autres) : une ligne par locataire en place, la date anniversaire avant laquelle l’entretien doit être fait, les justificatifs reçus.</p>
       </header>
       {message !== null && <p className="gst-info" role="status" data-ent-message>{message}</p>}
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
@@ -151,7 +151,7 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
           const vues = filtrerEntretiens(d.lignes, recherche);
           const cl = classerEntretiens(vues, d.aujourdhui);
           return <>
-            {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Facture reçue » sera disponible dès qu’elle le sera.</p>}
+            {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
               <input type="search" value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_ENTRETIENS}
                 aria-label={PLACEHOLDER_RECHERCHE_ENTRETIENS} autoComplete="off" data-ent-recherche />
@@ -194,7 +194,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
     const t = setTimeout(() => document.querySelector(`[data-ent-ligne="${l.cle}"]`)?.scrollIntoView?.({ block: 'start' }), 80);
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // 🔴 (point 9) une réponse du locataire avec une pièce jointe : « Pièce jointe reçue — facture ? », accès direct à « Facture reçue » qui la propose
+  // 🔴 (point 9) une réponse du locataire avec une pièce jointe : « Pièce jointe reçue — justificatif ? » (14h59), accès direct à « Justificatif reçu » qui la propose
   const pj = repereFactureRecue(l, aujourdhui) ? l.piecesRecues![0] : null;
   const detailId = useId();
   const adresse = l.logement ?? `Bien ${l.lotId}`;
@@ -214,14 +214,14 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {(l.echanges != null || pj !== null) && <p className="ent-ligne-mails">
           <PhraseEchanges e={l.echanges} />
           {pj !== null && <button type="button" className="ent-pj-recue" disabled={!peutFacturer} data-ent-pj-recue={pj.pieceId}
-            title={`« ${pj.nom} »${pj.recuLe !== null ? `, reçue le ${pj.recuLe}` : ''} : ouvrir « Facture reçue » avec cette pièce`}
-            onClick={(e) => { e.stopPropagation(); onFacture(l, pj); }}>Pièce jointe reçue — facture ?</button>}
+            title={`« ${pj.nom} »${pj.recuLe !== null ? `, reçue le ${pj.recuLe}` : ''} : ouvrir « Justificatif reçu » avec cette pièce`}
+            onClick={(e) => { e.stopPropagation(); onFacture(l, pj); }}>Pièce jointe reçue — justificatif ?</button>}
         </p>}
       </>}
       droite={<span className="vgp-ligne-boutons">
         <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}>Fiche du bien</a>
         <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" disabled={!peutFacturer || l.echeances.length === 0}
-          onClick={() => onFacture(l)} data-ent-facture={l.cle}>Facture reçue</button>
+          onClick={() => onFacture(l)} data-ent-facture={l.cle}>Justificatif reçu</button>
         {/* 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances aussi par téléphone : « Noter un appel » */}
         {onAppel !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onAppel(l)} data-ent-noter-appel={l.cle}>Noter un appel</button>}
       </span>}
@@ -231,7 +231,7 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           {l.echeances.map((e) => (
             <div key={e.entretienId}><dt>{libelleEntretien(e)}</dt>
               <dd>{e.dateAnniversaire === null ? 'date anniversaire à renseigner' : `date anniversaire le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
-                {e.issueDUneRealisation && <span className="loc-muet"> (posée par une facture reçue)</span>}</dd></div>
+                {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd></div>
           ))}
           <div><dt>Locataire</dt><dd>{l.locataire.nom}{l.locataire.emails.length > 0 ? ` · ${l.locataire.emails.join(', ')}` : ' · adresse e-mail manquante'}{l.locataire.entree !== null ? ` · entré le ${dateFr(l.locataire.entree)}` : ''}</dd></div>
         </dl>
@@ -247,11 +247,11 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
               {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
           </ul>)}
         <h4 className="ent-historique-titre">Entretiens réalisés</h4>
-        {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucune facture reçue pour ce bien.</p> : (
+        {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucun justificatif reçu pour ce bien.</p> : (
           <ul className="ent-historique" data-ent-realisations>
             {l.realisations.map((r) => (
               <li key={r.id} data-ent-realisation={r.id}><strong>{libelleEntretien(r)}</strong> réalisé le {dateFr(r.dateRealisation)}{r.dateAnniversaire !== null ? ` (échéance du ${dateFr(r.dateAnniversaire)})` : ''}
-                {' '}→ prochaine date anniversaire le {dateFr(r.nouvelleDate)} · facture « {r.factureNom} » <span className="loc-muet">— saisi le {r.saisiLe} par {r.saisiPar}</span></li>
+                {' '}→ prochaine date anniversaire le {dateFr(r.nouvelleDate)} · justificatif « {r.factureNom} » <span className="loc-muet">— saisi le {r.saisiLe} par {r.saisiPar}</span></li>
             ))}
           </ul>
         )}
@@ -298,13 +298,13 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         : await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
           body: JSON.stringify({ action: 'facture-recue', lotId: l.lotId, dateRealisation: date, entretienIds: ids, pieceId }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] } };
-      if (d.etat === 'ok' && d.data) { onFermer(`✓ Facture enregistrée — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}`); return; }
+      if (d.etat === 'ok' && d.data) { onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine date anniversaire le ${dateFr(x.date)}`).join(' · ')}`); return; }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
   };
   const valide = choisis.size > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= aujourdhui && (pieceId !== null || fichier !== null);
   return (
-    <FenetreCarte titre="Facture reçue" onFermer={() => onFermer(null)}
+    <FenetreCarte titre="Justificatif reçu" onFermer={() => onFermer(null)}
       boutons={[{ mot: 'Annuler', onClic: () => onFermer(null) }, { mot: envoi ? 'Enregistrement…' : 'Enregistrer', principal: true, onClic: () => { if (valide) void enregistrer(); else setMotif(manque()); } }]}
       contenu={<div className="ent-facture" data-ent-fenetre-facture>
         <p className="loc-muet">{l.logement ?? `Bien ${l.lotId}`} · {l.locataire.nom}</p>
@@ -319,14 +319,14 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           <input type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} data-ent-date-realisation /></label>
         {/^\d{4}-\d{2}-\d{2}$/.test(date) && choisis.size > 0 && <p className="ent-nouvelle-date" data-ent-nouvelle-date>
           Nouvelle date anniversaire : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => `${libelleEntretien(e)} le ${dateFr(nouvelleDateAnniversaire(date, e.periodiciteMois))}`).join(' · ')}</p>}
-        <fieldset className="ent-facture-groupe"><legend>Facture *</legend>
+        <fieldset className="ent-facture-groupe"><legend>Justificatif (facture ou attestation) *</legend>
           {pieces === null ? <p className="loc-muet">Lecture des pièces jointes…</p> : pieces.length === 0 ? <p className="loc-muet" data-ent-pieces-vide>Aucune pièce jointe dans les mails de ce bien.</p> : (
             <div className="ent-pieces">{pieces.map((p) => (
               <label key={p.id} className="loc-coche"><input type="radio" name="ent-piece" checked={pieceId === p.id} data-ent-piece={p.id}
                 onChange={() => { setPieceId(p.id); setFichier(null); }} />{p.nom} <span className="loc-muet">{[p.recuLe, p.objet].filter(Boolean).join(' · ')}</span></label>
             ))}</div>)}
           <p className="ent-ou">ou</p>
-          <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => champ.current?.click()} data-ent-televerser>Téléverser la facture</button>
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => champ.current?.click()} data-ent-televerser>Téléverser le justificatif</button>
           <input ref={champ} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,.doc,.docx" data-ent-fichier
             onChange={(e) => { const f = e.target.files?.[0] ?? null; setFichier(f); if (f !== null) setPieceId(null); e.target.value = ''; }} />
           {fichier !== null && <p data-ent-fichier-choisi>Fichier choisi : {fichier.name}</p>}
@@ -339,7 +339,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
     if (choisis.size === 0) return 'Choisissez le ou les entretiens réalisés.';
     if (date === '') return 'La date de réalisation est obligatoire.';
     if (date > aujourdhui) return 'La date de réalisation ne peut pas être dans le futur.';
-    return 'La facture est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.';
+    return 'Le justificatif est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.';
   }
 }
 

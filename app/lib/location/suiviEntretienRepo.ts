@@ -235,7 +235,7 @@ export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisa
   if (fichier !== null) {
     const type = typePiece(fichier.nom, fichier.typeMime) ?? 'application/octet-stream';
     const d = await deps.deposer(fichier.octets, type, { lotId, tailleMaxOctets: PIECE_MAX_OCTETS });
-    if (!d.depose) return { etat: 'refus', motif: `La facture n’a pas pu être déposée : ${d.motif}. Rien n’est enregistré.` };
+    if (!d.depose) return { etat: 'refus', motif: `Le justificatif n’a pas pu être déposé : ${d.motif}. Rien n’est enregistré.` };
     depot = { cle: d.cle, taille: d.taille, type, nom: fichier.nom };
   }
   try {
@@ -261,7 +261,7 @@ export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisa
       }
       const fr = (d: string) => d.split('-').reverse().join('/');
       await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_entretien_realise', $2, $3, $4)`,
-        [lotId, `entretien réalisé le ${fr(v.dateRealisation)} (facture « ${piece?.nom ?? depot?.nom ?? 'facture'} ») : ${nouvelles.map((x) => `${x.libelle} → prochaine date anniversaire ${fr(x.date)}`).join(' ; ')}`,
+        [lotId, `entretien réalisé le ${fr(v.dateRealisation)} (justificatif « ${piece?.nom ?? depot?.nom ?? 'justificatif'} ») : ${nouvelles.map((x) => `${x.libelle} → prochaine date anniversaire ${fr(x.date)}`).join(' ; ')}`,
           auteur.id, auteur.libelle]);
       return nouvelles;
     });

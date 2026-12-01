@@ -62,7 +62,7 @@ describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les
     expect(container.querySelector('[data-ent-ligne="8-3"] [data-ent-sans-email]')).toBeNull();
     await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
     expect(l.querySelector('[data-ent-detail]')?.textContent).toContain('date anniversaire le 15/11/2026 · périodicité 12 mois (1 an)');
-    expect(l.querySelector('[data-ent-realisations-vide]')?.textContent).toBe('Aucune facture reçue pour ce bien.');
+    expect(l.querySelector('[data-ent-realisations-vide]')?.textContent).toBe('Aucun justificatif reçu pour ce bien.');
   });
 });
 
@@ -79,14 +79,14 @@ describe('🔴 « Facture reçue »', () => {
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(date, '2026-11-20'); date.dispatchEvent(new Event('input', { bubbles: true })); });
     expect(f.querySelector('[data-ent-nouvelle-date]')?.textContent).toBe('Nouvelle date anniversaire : Chaudière le 20/11/2027');
     await act(async () => { bouton('Enregistrer').click(); });
-    expect(f.querySelector('[data-ent-refus]')?.textContent).toBe('La facture est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.');
+    expect(f.querySelector('[data-ent-refus]')?.textContent).toBe('Le justificatif est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.');
     expect(posts).toEqual([]);
     await act(async () => { (f.querySelector('[data-ent-piece="40"]') as HTMLInputElement).click(); });
     await act(async () => { bouton('Enregistrer').click(); });
     await calmer();
     expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40 } }]);
     expect(document.querySelector('[data-ent-fenetre-facture]')).toBeNull();
-    expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Facture enregistrée — Chaudière : prochaine date anniversaire le 20/11/2027');
+    expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Justificatif enregistré — Chaudière : prochaine date anniversaire le 20/11/2027');
   });
   it('sans les migrations 526-527 : la mention, et « Facture reçue » inactif', async () => {
     donnees = { ...donnees, realisationDisponible: false };
@@ -150,7 +150,7 @@ describe('🔴🔴 lot E2 — la boîte mail annexe de chaque ligne (la règle d
       piecesRecues: [{ pieceId: 77, nom: 'facture chaudière _TEST.pdf', filId: 9, messageId: 51, recuLe: '28/11/2026' }] };
     await monter();
     const r = container.querySelector('[data-ent-pj-recue="77"]') as HTMLButtonElement;
-    expect(r.textContent).toBe('Pièce jointe reçue — facture ?');
+    expect(r.textContent).toBe('Pièce jointe reçue — justificatif ?');
     await act(async () => { r.click(); }); await calmer();
     const f = document.querySelector('[data-ent-fenetre-facture]') as HTMLElement;
     const p = f.querySelector('[data-ent-piece="77"]') as HTMLInputElement;
@@ -230,5 +230,22 @@ describe('🔴 (Arno, 01/12/2026, 14h59, point 1) l’écran « Entretiens » de
   it('le bandeau « migrations 526 et 527 » ne s’affiche QUE si la base ne les a pas (et disparaît dès qu’elles sont là)', async () => {
     await monter();
     expect(container.querySelector('[data-ent-sans-527]')).toBeNull();
+  });
+});
+
+describe('🔴 (Arno, 01/12/2026, 14h59, point 8) « Facture reçue » devient « Justificatif reçu » dans l’interface ; les données et les mails aux locataires ne changent pas', () => {
+  it('le bouton, la fenêtre, le repère, l’historique ; plus aucun « Facture reçue » affiché', async () => {
+    await monter();
+    expect(container.querySelector('[data-ent-facture="7-1"]')?.textContent).toBe('Justificatif reçu');
+    expect(container.textContent).not.toContain('Facture reçue');
+    await act(async () => { (container.querySelector('[data-ent-facture="7-1"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(document.querySelector('[data-ent-fenetre-facture]')?.closest('[role="dialog"]')?.textContent ?? document.body.textContent).toContain('Justificatif reçu');
+    expect(document.body.textContent).toContain('Justificatif (facture ou attestation) *');
+    const src = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
+    expect(src).not.toMatch(/>Facture reçue<|titre="Facture reçue"|Pièce jointe reçue — facture/);
+    expect(src).toContain("action: 'facture-recue'"); // la donnée et la route ne changent pas
+    // les trois textes de mails aux locataires gardent « facture ou attestation »
+    const m = readFileSync('app/lib/location/mailEntretien.ts', 'utf8');
+    expect((m.match(/facture ou (l’)?attestation/g) ?? []).length).toBeGreaterThanOrEqual(5);
   });
 });

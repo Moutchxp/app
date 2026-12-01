@@ -159,12 +159,12 @@ function SectionAlertesGestion() {
         defaut="réglage par défaut : aucune alerte ne part" onDemande={(v) => { setMotif(null); setInfo(null); setConfirmer(v); }}
         onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser(v); }} motActiver="Activer les alertes"
         texteConfirmer={(v) => (v
-          ? `Un mail d’alerte partira à ${lu.destinataire} pour chaque bien dont un entretien est dépassé, puis tous les 15 jours jusqu’à la facture : ${lu.alertes.length} alerte${lu.alertes.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`
+          ? `Un mail d’alerte partira à ${lu.destinataire} pour chaque bien dont un entretien est dépassé, puis tous les 15 jours jusqu’au justificatif : ${lu.alertes.length} alerte${lu.alertes.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`
           : 'Plus aucune alerte ne partira au service gestion. Les alertes déjà parties restent dans la boîte et l’historique des biens.')} />
       {motif !== null && <p className="plo-erreur" role="alert" data-rpa-motif>{motif}</p>}
       {info !== null && <p className="plo-ok" role="status" data-rpa-info>{info}</p>}
-      <p className="plo-note">Quand un entretien est dépassé sans facture, un mail part à <strong>{lu.destinataire}</strong> (un par bien) le premier jour ouvré, entre
-        {' '}{HEURE_DEBUT_RAPPEL} h et {HEURE_FIN_RAPPEL} h, puis tous les 15 jours (le jour ouvré suivant si c’est un samedi, un dimanche ou un jour férié), jusqu’à la facture.
+      <p className="plo-note">Quand un entretien est dépassé sans justificatif, un mail part à <strong>{lu.destinataire}</strong> (un par bien) le premier jour ouvré, entre
+        {' '}{HEURE_DEBUT_RAPPEL} h et {HEURE_FIN_RAPPEL} h, puis tous les 15 jours (le jour ouvré suivant si c’est un samedi, un dimanche ou un jour férié), jusqu’au justificatif.
         Il donne les coordonnées des locataires et un bouton qui ouvre la boîte d’entretien de chacun, la relance pré-remplie : rien ne part au locataire sans « Envoyer ».</p>
       <h3 className="plo-h3">Alertes qui partiraient au prochain passage — le {dateFr(lu.jour)}{!lu.interrupteur.actif && <span className="plo-muet"> (si les alertes étaient activées)</span>}</h3>
       {lu.alertes.length === 0 ? <p className="plo-muet" data-rpa-aucune>Aucune alerte ne partirait.</p> : (

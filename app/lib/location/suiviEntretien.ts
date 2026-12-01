@@ -154,7 +154,7 @@ export function verifierFactureRecue(b: { dateRealisation?: unknown; entretienId
   if (ids.length === 0) return { ok: false, motif: 'Choisissez le ou les entretiens réalisés.' };
   const pieceId = b.pieceId === undefined || b.pieceId === null || b.pieceId === '' ? null : Number(b.pieceId);
   if (pieceId !== null && !(Number.isSafeInteger(pieceId) && pieceId > 0)) return { ok: false, motif: 'La pièce jointe choisie est inconnue.' };
-  if (pieceId === null && b.fichier !== true) return { ok: false, motif: 'La facture est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.' };
-  if (pieceId !== null && b.fichier === true) return { ok: false, motif: 'Une seule facture : une pièce jointe OU un fichier téléversé.' };
+  if (pieceId === null && b.fichier !== true) return { ok: false, motif: 'Le justificatif est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.' };
+  if (pieceId !== null && b.fichier === true) return { ok: false, motif: 'Un seul justificatif : une pièce jointe OU un fichier téléversé.' };
   return { ok: true, dateRealisation: date, entretienIds: ids, pieceId };
 }
