@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { OngletRappelsEntretien } from './RappelsEntretien';
+import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
+
+/**
+ * 🔴🔴 Arno (01/12/2026, 11h34, lot E3) — Paramètres Location › « Rappels d'entretien » : l'interrupteur « Envoi automatique des rappels d'entretien »,
+ * DÉSACTIVÉ par défaut ; l'activer demande une confirmation ; l'aperçu « Mails qui partiraient au prochain passage » ; le journal des passages.
+ * Vrai composant, route simulée : rien n'est écrit.
+ */
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let donnees: ApercuRappels;
+let posts: unknown[];
+let container: HTMLDivElement; let root: Root;
+beforeEach(() => {
+  donnees = { disponible: true, interrupteur: { actif: false, poseLe: null, posePar: null }, jour: '2026-12-02',
+    rappels: [{ cle: '7-1', logement: '7 rue _TEST', locataire: '_TEST Durand', a: ['durand@exemple.test'], entretiens: [{ libelle: 'Chaudière', date: '2027-01-15' }, { libelle: 'Ramonage', date: '2027-01-16' }] }],
+    ignores: [{ cle: '8-2', logement: '8 rue _TEST', locataire: '_TEST Martin', raison: 'adresse_manquante', entretiens: ['Chaudière'], motif: 'adresse e-mail manquante' }],
+    passages: [{ jour: '2026-12-01', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '01/12/2026 09:05', detail: {} }] };
+  posts = [];
+  global.fetch = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body))); donnees = { ...donnees, interrupteur: { actif: true, poseLe: '01/12/2026 14:00', posePar: 'a.jorel@sansvisavis.com' } };
+      return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response; }
+    return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.restoreAllMocks(); });
+const calmer = async () => { await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); }); };
+const monter = async () => { await act(async () => { root.render(createElement(OngletRappelsEntretien)); }); await calmer(); };
+
+describe('🔴🔴 l’interrupteur, désactivé par défaut', () => {
+  it('aucune ligne en base : « Désactivé », réglage par défaut', async () => {
+    await monter();
+    expect(container.querySelector('[data-rpe-interrupteur]')?.getAttribute('data-rpe-interrupteur')).toBe('coupe');
+    expect((container.querySelector('[data-rpe-bascule]') as HTMLInputElement).checked).toBe(false);
+    expect(container.querySelector('[data-rpe-etat]')?.textContent).toBe('Désactivé — réglage par défaut : aucun rappel automatique ne part');
+  });
+  it('activer demande une confirmation (les mails partent pour de bon) ; « Annuler » ne pose rien ; « Activer » pose la ligne', async () => {
+    await monter();
+    await act(async () => { (container.querySelector('[data-rpe-bascule]') as HTMLInputElement).click(); }); await calmer();
+    expect(container.querySelector('[data-rpe-confirmer]')?.textContent).toContain('RÉELLEMENT');
+    expect(posts).toEqual([]);
+    await act(async () => { (container.querySelector('[data-rpe-annuler]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-rpe-confirmer]')).toBeNull();
+    expect(posts).toEqual([]);
+    await act(async () => { (container.querySelector('[data-rpe-bascule]') as HTMLInputElement).click(); }); await calmer();
+    await act(async () => { (container.querySelector('[data-rpe-valider]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([{ action: 'interrupteur', actif: true }]);
+    expect(container.querySelector('[data-rpe-etat]')?.textContent).toBe('Activé — depuis le 01/12/2026 14:00 par a.jorel@sansvisavis.com');
+  });
+  it('sans la migration 529 : la mention, et l’interrupteur inactif', async () => {
+    donnees = { ...donnees, disponible: false };
+    await monter();
+    expect(container.querySelector('[data-rpe-sans-529]')).not.toBeNull();
+    expect((container.querySelector('[data-rpe-bascule]') as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe('🔴🔴 l’aperçu et le journal', () => {
+  it('« Mails qui partiraient au prochain passage » : locataire, bien, entretiens, date ; les ignorés et pourquoi ; le journal', async () => {
+    await monter();
+    expect(container.textContent).toContain('Mails qui partiraient au prochain passage — le 02/12/2026');
+    const r = container.querySelector('[data-rpe-rappel="7-1"]')!;
+    expect(r.textContent).toBe('_TEST Durand · durand@exemple.test7 rue _TESTChaudière avant le 15/01/2027 · Ramonage avant le 16/01/2027');
+    expect(container.querySelector('[data-rpe-ignore="adresse_manquante"]')?.textContent).toContain('adresse e-mail manquante');
+    expect(container.querySelector('[data-rpe-passage="interrupteur_coupe"]')?.textContent).toBe('01/12/2026 09:05 — Interrupteur coupé : aucun envoi · 0 envoyé, 1 ignoré');
+  });
+  it('les Paramètres Location : un onglet de plus, en dernier ; les autres inchangés', () => {
+    const src = readFileSync('app/(admin)/admin/(protected)/location/ParametresLocation.tsx', 'utf8');
+    expect(src).toContain("['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],");
+    expect(src).toContain("['entretiens', 'Rappels d’entretien']] as const");
+    expect(src).toContain("onglet === 'entretiens' ? <OngletRappelsEntretien />");
+  });
+});

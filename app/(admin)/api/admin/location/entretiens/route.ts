@@ -2,6 +2,7 @@ import 'server-only';
 import { exigerLocation } from '../../../../../lib/location/garde';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { enregistrerFactureRecue } from '../../../../../lib/location/suiviEntretienRepo';
+import { poserInterrupteur } from '../../../../../lib/location/rappelEntretienRepo';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 
 /**
@@ -9,7 +10,8 @@ import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
  *   · LES LECTURES passent par la route de chaque tuile, comme le 20 % : `/api/admin/location?suiviEntretiens=1` (et `?piecesEntretien=<bien>`), et côté
  *     Gestion `/api/admin/gestion/preavis?suiviEntretiens=1` (lecture seule, droit Gestion) ;
  *   · POST JSON { action: 'facture-recue', lotId, entretienIds, dateRealisation, pieceId } → « Facture reçue » avec une pièce jointe d'un mail ;
- *   · POST multipart (lotId, entretienIds, dateRealisation, fichier) → « Facture reçue » avec un fichier téléversé (stockage de l'application).
+ *   · POST multipart (lotId, entretienIds, dateRealisation, fichier) → « Facture reçue » avec un fichier téléversé (stockage de l'application) ;
+ *   · 🔴 (lot E3) POST JSON { action: 'interrupteur', actif } → « Envoi automatique des rappels d'entretien » (une ligne de plus, jamais effacée).
  * Les écritures, comme celles du 20 % : droit Location (relu en base) ; l'auteur est celui de la session.
  */
 export const runtime = 'nodejs';
@@ -36,6 +38,11 @@ export async function POST(request: Request): Promise<Response> {
       return json(r, r.etat === 'ok' ? 200 : 409);
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (corps?.action === 'interrupteur') {
+      if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
+      const r = await poserInterrupteur(corps.actif, auteur);
+      return r.etat === 'ok' ? json({ etat: 'ok' }) : json({ etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 529) : rien n’est enregistré.' }, 409);
+    }
     if (corps?.action !== 'facture-recue') return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);
     const lot = id(corps.lotId);
     if (lot === null) return json({ etat: 'refus', motif: 'Bien non désigné.' }, 400);

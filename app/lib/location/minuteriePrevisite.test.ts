@@ -41,6 +41,8 @@ const montage = () => {
     differer: (f: () => void, ms: number) => { appels.push({ f, ms, sorte: 'premiere' }); return {}; },
     // 🔴 (24/11/2026, 25/11 : alerte de retard tous les 2 jours) l'alerte « 20 % à restituer » : doublée (jamais la base sous les tests, quel que soit le jour)
     alerteVingt: async () => ({ etat: 'pas_le_moment' }),
+    // 🔴 (01/12/2026, lot E3) le rappel des entretiens : doublé lui aussi (jamais la base sous les tests)
+    rappelsEntretien: async () => ({ etat: 'hors_fenetre' }),
   };
 };
 
@@ -146,5 +148,27 @@ describe('🔴🔴 l’alerte « 20 % à restituer en retard » sur la minuterie
     alerteVingt.mockImplementationOnce(async () => { throw new Error('base injoignable'); });
     m.appels[1].f(); await new Promise((r) => setTimeout(r, 0));
     expect(journal).toHaveBeenLastCalledWith('[20 % à restituer] alerte impossible : base injoignable');
+  });
+});
+
+describe('🔴 (01/12/2026, lot E3) le rappel automatique des entretiens, porté par la même minuterie', () => {
+  it('appelé à chaque tour après l’alerte du 20 % ; un passage ou un interrupteur coupé est dit au journal ; hors fenêtre : muet ; une erreur ne remonte pas', async () => {
+    const m = montage();
+    const rappelsEntretien = vi.fn(async () => ({ etat: 'hors_fenetre' } as { etat: string; envoyes?: number; ignores?: number; echecs?: number; auraientPu?: number }));
+    const journal = vi.fn();
+    demarrerMinuteriePrevisite({ env: DEV, passe: async () => null, journal, ...m, rappelsEntretien });
+    const tour = async () => { m.appels[1].f(); await new Promise((r) => setTimeout(r, 0)); };
+    await tour();
+    expect(rappelsEntretien).toHaveBeenCalledTimes(1);
+    expect(journal).not.toHaveBeenCalled();
+    rappelsEntretien.mockResolvedValueOnce({ etat: 'passe', envoyes: 2, ignores: 1, echecs: 0 });
+    await tour();
+    expect(journal).toHaveBeenLastCalledWith('[entretiens] rappels J-45 : 2 mail(s) mis en file, 1 ignoré(s), 0 échec(s) (journal des passages)');
+    rappelsEntretien.mockResolvedValueOnce({ etat: 'interrupteur_coupe', auraientPu: 3 });
+    await tour();
+    expect(journal).toHaveBeenLastCalledWith('[entretiens] envoi automatique désactivé : aucun rappel (3 seraient partis)');
+    rappelsEntretien.mockRejectedValueOnce(new Error('base injoignable'));
+    await tour();
+    expect(journal).toHaveBeenLastCalledWith('[entretiens] rappels impossibles : base injoignable');
   });
 });

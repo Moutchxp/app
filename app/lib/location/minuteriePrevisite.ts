@@ -25,6 +25,8 @@ export interface DepsMinuterie {
   journal?: (l: string) => void;
   /** 🔴 Arno (25/11/2026) — l'alerte « 20 % à restituer en retard » (tous les 2 jours, le matin ; remplace celle du lundi) ; absente : la vraie (`passeAlerteVingt`). */
   alerteVingt?: () => Promise<{ etat: string; motif?: string | null; mail?: { nombre: number } | null }>;
+  /** 🔴 Arno (01/12/2026, 11h34) — le rappel automatique des entretiens à J-45 (jour ouvré, 9 h-11 h ; interrupteur désactivé par défaut) ; absent : le vrai. */
+  rappelsEntretien?: () => Promise<{ etat: string; envoyes?: number; ignores?: number; echecs?: number; auraientPu?: number }>;
 }
 
 /** Lance la minuterie (idempotent). Rend `true` si elle vient d'être lancée. */
@@ -36,6 +38,8 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
   const passe = d.passe ?? (async () => (await import('./previsiteAuto')).passePrevisite());
   type AlerteVue = { etat: string; motif?: string | null; mail?: { nombre: number } | null };
   const alerteVingt: () => Promise<AlerteVue> = d.alerteVingt ?? (async () => (await import('./alerteVingtRepo')).passeAlerteVingt() as Promise<AlerteVue>);
+  type RappelsVus = { etat: string; envoyes?: number; ignores?: number; echecs?: number; auraientPu?: number };
+  const rappelsEntretien: () => Promise<RappelsVus> = d.rappelsEntretien ?? (async () => (await import('./rappelEntretienRepo')).passeRappelsEntretien() as Promise<RappelsVus>);
   let enCours = false;
   const tour = (): void => {
     if (enCours) return;
@@ -56,6 +60,13 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
         }
       })
       .catch((e: unknown) => journal(`[20 % à restituer] alerte impossible : ${(e as Error)?.message ?? 'erreur'}`))
+      // 🔴 Arno (01/12/2026) — la même minuterie porte le rappel des entretiens (un passage par jour ouvré, entre 9 h et 11 h ; rien le reste du temps)
+      .then(() => rappelsEntretien())
+      .then((r) => {
+        if (r?.etat === 'passe') journal(`[entretiens] rappels J-45 : ${r.envoyes ?? 0} mail(s) mis en file, ${r.ignores ?? 0} ignoré(s), ${r.echecs ?? 0} échec(s) (journal des passages)`);
+        else if (r?.etat === 'interrupteur_coupe') journal(`[entretiens] envoi automatique désactivé : aucun rappel (${r.auraientPu ?? 0} seraient partis)`);
+      })
+      .catch((e: unknown) => journal(`[entretiens] rappels impossibles : ${(e as Error)?.message ?? 'erreur'}`))
       .finally(() => { enCours = false; });
   };
   (d.differer ?? setTimeout)(tour, PREMIERE_PASSE_MS).unref?.();
