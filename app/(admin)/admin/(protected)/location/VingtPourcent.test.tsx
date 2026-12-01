@@ -1468,6 +1468,10 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE } }));
     await act(async () => { (container.querySelector('[data-vgp-sortie="5"] [data-vgp-envoyer-mail]') as HTMLButtonElement).click(); }); await calmer();
   };
+  it('🔴 (Arno, 01/12/2026, 19h48) le sélecteur du 20 % s’intitule aussi « Bibliothèque de mails pré-remplis » (même composant que les Entretiens)', async () => {
+    await ouvrir();
+    expect(container.querySelector('[data-vgp-mail] [data-suivi-titre-modeles], [data-suivi-titre-modeles]')?.textContent).toBe('Bibliothèque de mails pré-remplis');
+  });
   // la liste verte de la Location (ListeChoix) : ouvrir, puis cliquer l'option
   const choisir = async (v: string) => {
     await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });

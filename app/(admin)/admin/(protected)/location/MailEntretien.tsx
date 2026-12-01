@@ -11,7 +11,7 @@ import { categorieLigne, statutEcheance } from '../../../../lib/location/suiviEn
 import type { LigneEntretien } from '../../../../lib/location/suiviEntretien';
 import { brouillonNeufDuSuivi, brouillonReponseDuSuivi, ciblesAvecLeBien, MENTION_ENVOI_NON_AUTORISE, type MailVingt } from './MailVingtPourcent';
 import { EchangesLigne } from './EchangesVingt';
-import { ModuleMailSuivi } from './SuiviMail';
+import { ModuleMailSuivi, TITRE_BIBLIOTHEQUE } from './SuiviMail';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS — LA BOÎTE MAIL ANNEXE D'UNE LIGNE (Arno, 01/12/2026, 11h34, lot E2) ══════════════════════════════════════════════════════
@@ -36,8 +36,8 @@ export const modeleConseille = (l: Pick<LigneEntretien, 'echeances' | 'pour'>, a
   return d === 'depasse' ? modeleDuRang(Math.max(1, rangDeLaLigne(l, aujourdhui)), pour) : modelePour(d, pour);
 };
 
-/** 🔴 (Arno, 01/12/2026, 19h09) le libellé du sélecteur de modèles, exactement. */
-export const TITRE_BIBLIOTHEQUE = 'Bibliothèque de mails pré-remplis';
+/** 🔴 (Arno, 01/12/2026, 19h09) le libellé du sélecteur de modèles : celui du composant commun (`SuiviMail`). */
+export { TITRE_BIBLIOTHEQUE };
 export const AUCUN_PROPRIETAIRE_EN_FICHE = 'Aucun propriétaire en fiche — à renseigner dans la fiche du bien';
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,

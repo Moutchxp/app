@@ -14,6 +14,9 @@ import { ListeChoix } from './ListeChoix';
  */
 export interface MailSuivi { contexte: ContexteRedactionEcran; onGeste?: (message: string, options?: { rechargerTout?: boolean }) => void }
 
+/** 🔴 (Arno, 01/12/2026, 19h09 ; 19h48 : le 20 % aussi) le libellé du sélecteur de modèles, exactement — le même composant pour tous les suivis. */
+export const TITRE_BIBLIOTHEQUE = 'Bibliothèque de mails pré-remplis';
+
 export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = null, brouillonNeuf, options, choisirModele, aide, refus, lotFiche, verrou,
   filtreSuggestions, normaliser, modeleInitial = null, titreModeles, noteVerrou }: {
   /** 🔴 (Arno, 01/12/2026, 17h29) la phrase sous « Rattaché » : `null` = aucune (Entretiens) ; absente = celle du 20 % */
@@ -38,7 +41,7 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
   normaliser: (nouveau: BrouillonEcran, avant: BrouillonEcran) => BrouillonEcran;
   /** 🔴 (lot F2) le modèle choisi d'office à l'ouverture (le lien de l'alerte au service gestion) ; absent : « Message libre » */
   modeleInitial?: string | null;
-  /** 🔴 (Arno, 01/12/2026, 15h35) le nom de la liste des modèles (la réserve) ; absent : « Modèle de texte », comme avant */
+  /** 🔴 (Arno, 01/12/2026, 15h35) le nom de la liste des modèles ; absent : « Bibliothèque de mails pré-remplis » (🔴 19h48 : le 20 % aussi, même composant) */
   titreModeles?: string;
 }) {
   const [brouillons, setBrouillons] = useState<BrouillonEcran[] | null>(reponse !== null ? [reponse] : null);
@@ -90,7 +93,7 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
       {brouillons === null && erreur === null && <p className="loc-muet" role="status">Ouverture du module…</p>}
       {base !== null && (
         <div className="vgp-mail-modele">
-          <span data-suivi-titre-modeles>{titreModeles ?? 'Modèle de texte'}</span>
+          <span data-suivi-titre-modeles>{titreModeles ?? TITRE_BIBLIOTHEQUE}</span>
           {/* la liste VERTE de la Location (jamais de <select> natif, règle d'Arno du 24/10/2026) */}
           <ListeChoix options={options} valeur={modele} vide="Message libre" libelle="Modèle de texte"
             onChange={(id) => { void choisir(id); }} donnees={{ 'data-vgp-mail-modele': '' }} />
