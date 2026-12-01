@@ -342,15 +342,18 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
       gauche={<>
         <p className="vgp-ligne-adresse vgp-une-ligne" title={adresse} data-ent-adresse>{adresse}</p>
         {/* 🔴 (Arno, 01/12/2026, 16h20) un bien VACANT : le propriétaire à la place du locataire (et l'indivision) */}
-        <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>}{l.locataire.nom}
-          {l.colocataires.length > 0 && <span className="loc-muet"> · {l.pour === 'proprietaire' ? 'indivision avec' : 'colocation avec'} {l.colocataires.join(', ')}</span>}</p>
+        {/* 🔴🔴 (Arno, 01/12/2026, 16h59) bien vacant sans propriétaire en fiche : « Propriétaire à renseigner », en rouge */}
+        {l.sansDestinataire === true
+          ? <p className="vgp-nom vgp-une-ligne" data-ent-locataire><span className="ent-vacant" data-ent-vacant>Bien vacant — </span><span className="ent-a-renseigner" data-ent-proprietaire-a-renseigner>{l.locataire.nom}</span></p>
+          : <p className="vgp-nom vgp-une-ligne" data-ent-locataire>{l.pour === 'proprietaire' && <span className="ent-vacant" data-ent-vacant>Bien vacant — propriétaire : </span>}{l.locataire.nom}
+          {l.colocataires.length > 0 && <span className="loc-muet"> · {l.pour === 'proprietaire' ? 'indivision avec' : 'colocation avec'} {l.colocataires.join(', ')}</span>}</p>}
         <p className="vgp-ligne-limite ent-echeances" data-ent-echeances>
           {l.echeances.length === 0 ? <span className="vgp-rebours ent-rebours--orange">aucun entretien coché sur la fiche du bien</span>
             : l.echeances.map((e, i) => { const s = statutEcheance(e, aujourdhui); return (
               <span key={e.entretienId} className="ent-echeance" data-ent-echeance={e.entretienId} data-ent-statut={s}>{i > 0 && ' · '}
                 <strong>{libelleEntretien(e)}</strong> <span className={CLASSE_REBOURS[s]}>{mentionEcheance(e, aujourdhui)}</span></span>); })}
         </p>
-        {l.locataire.emails.length === 0 && <p className="ent-sans-email" data-ent-sans-email>adresse e-mail manquante</p>}
+        {l.locataire.emails.length === 0 && l.sansDestinataire !== true && <p className="ent-sans-email" data-ent-sans-email>adresse e-mail manquante</p>}
         {(l.echanges != null || pj !== null) && <p className="ent-ligne-mails">
           <PhraseEchanges e={l.echanges} />
           {pj !== null && <button type="button" className="ent-pj-recue" disabled={!peutFacturer} data-ent-pj-recue={pj.pieceId}
@@ -365,9 +368,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" disabled={!peutFacturer || l.echeances.length === 0}
           onClick={() => onFacture(l)} data-ent-facture={l.cle}>Justificatif reçu</button>
         {/* 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances aussi par téléphone : « Noter un appel » */}
-        {onAppel !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onAppel(l)} data-ent-noter-appel={l.cle}>Noter un appel</button>}
+        {onAppel !== undefined && l.sansDestinataire !== true && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onAppel(l)} data-ent-noter-appel={l.cle}>Noter un appel</button>}
         {/* 🔴 (Arno, 01/12/2026, option 1) « Drive » : le dossier « 6 Entretien › {entretien} › {année en cours} » du bail du locataire */}
-        {onDrive !== undefined && l.echeances.length > 0 && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onDrive(l)} data-ent-drive={l.cle}
+        {onDrive !== undefined && l.echeances.length > 0 && l.sansDestinataire !== true && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onDrive(l)} data-ent-drive={l.cle}
           title="Ouvre le dossier de l’entretien dans le Drive du bail (6 Locataires › Bail › 6 Entretien › … › année en cours)">Drive</button>}
       </span>}
       detail={<>
@@ -386,8 +389,9 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         </dl>
         {/* 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 % » : les colonnes LOCATAIRE / PROPRIÉTAIRE(S) (le composant du 20 %), « Envoyer un mail »
             à la même place ; la fenêtre d'écriture dessous */}
-        <Coordonnees c={l.contacts} action={bouton} />
-        {module}
+        {/* sans destinataire : aucun bouton d'envoi, aucune fenêtre d'écriture */}
+        <Coordonnees c={l.contacts} action={l.sansDestinataire === true ? undefined : bouton} />
+        {l.sansDestinataire !== true && module}
         {/* 🔴 (Arno, 01/12/2026, 14h59) « ces 3 infos […] les unes à côté des autres […] 2 lignes […] déployer chacune […] s'il y a eu des échanges mails,
             ce bloc doit être ouvert par défaut » */}
         <BlocsDeLaLigne l={l} initiaux={blocsOuverts} onChange={onBlocs} blocs={[
@@ -646,6 +650,7 @@ export const CSS_ENTRETIENS = `
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
 .ent .ent-vacant{color:var(--color-svv-muted);font-weight:700}
+.ent .ent-a-renseigner{color:var(--color-svv-red);font-weight:700}
 .ent .ent-blocs{margin-top:12px;display:flex;flex-direction:column;gap:8px}
 .ent .ent-blocs-rangee{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .ent .ent-bloc{appearance:none;font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border:1px solid var(--color-svv-line);border-radius:10px;background:var(--color-svv-surface);color:var(--color-svv-ink);cursor:pointer;min-height:44px}

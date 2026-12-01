@@ -85,6 +85,8 @@ export interface IgnorePrevu { cle: string; logement: string; locataire: string;
 export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): { rappels: RappelPrevu[]; ignores: IgnorePrevu[] } {
   const rappels: RappelPrevu[] = []; const ignores: IgnorePrevu[] = [];
   for (const l of lignes) {
+    // 🔴 (16h59) « Propriétaire à renseigner » : personne à qui écrire — aucun rappel
+    if (l.sansDestinataire === true) continue;
     const logement = l.logement ?? `Bien ${l.lotId}`;
     const sansTrace = l.echeances.filter((e): e is EcheanceEntretien & { dateAnniversaire: string } =>
       e.dateAnniversaire !== null && !traces.has(cleTrace(personneDeLigne(l), e.entretienId, e.dateAnniversaire)) && jourDuRappel(e.dateAnniversaire) <= jour);

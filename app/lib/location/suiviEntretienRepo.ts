@@ -9,7 +9,7 @@ import { deposerFactureEntretien } from '../stockage';
 import { colonneExisteMemo } from './sondeLocation';
 import { entretienDisponible, periodiciteDisponible } from './entretienAnnexeRepo';
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
-import { compteursEntretiens, nouvelleDateAnniversaire, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
+import { compteursEntretiens, nouvelleDateAnniversaire, PROPRIETAIRE_A_RENSEIGNER, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from './suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
 import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo';
 import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
@@ -75,8 +75,19 @@ export async function lireSuiviEntretiens(o: {
       WHERE lo.entretien_a_prevoir IS TRUE AND ${await sqlEnGestion('lo')}
         AND NOT EXISTS (SELECT 1 FROM gestion_annuaire_occupation o WHERE o.lot_id = lo.id AND o.sortie IS NULL AND o.absent_le IS NULL)
       ORDER BY lo.id, x.rang, p.id`);
-  if (occ.length === 0 && vac.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo, pastille: 0 };
-  const lots = [...new Set([...occ.map((r) => Number(r.lot)), ...vac.map((r) => Number(r.lot))])];
+  // 🔴🔴 (Arno, 01/12/2026, 16h59) le bien vacant SANS propriétaire en fiche (ni titulaire, ni indivision en cours) : sa ligne « Propriétaire à renseigner »,
+  //    comptée, sans destinataire — ni rappel, ni alerte, ni envoi
+  const { rows: sansProprio } = await query<{ lot: string; cle: string | null; logement: string | null; sortie: string | null }>(
+    `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle,
+            nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '') AS logement,
+            (SELECT max(o.sortie)::text FROM gestion_annuaire_occupation o WHERE o.lot_id = lo.id AND o.absent_le IS NULL) AS sortie
+       FROM gestion_annuaire_lot lo
+      WHERE lo.entretien_a_prevoir IS TRUE AND ${await sqlEnGestion('lo')} AND lo.proprietaire_id IS NULL
+        ${indivision ? 'AND NOT EXISTS (SELECT 1 FROM gestion_annuaire_lot_proprietaire lp WHERE lp.lot_id = lo.id AND lp.jusqu_a IS NULL)' : ''}
+        AND NOT EXISTS (SELECT 1 FROM gestion_annuaire_occupation o WHERE o.lot_id = lo.id AND o.sortie IS NULL AND o.absent_le IS NULL)
+      ORDER BY lo.id`);
+  if (occ.length === 0 && vac.length === 0 && sansProprio.length === 0) return { aujourdhui, lignes: [], disponible: true, realisationDisponible: realisationDispo, pastille: 0 };
+  const lots = [...new Set([...occ.map((r) => Number(r.lot)), ...vac.map((r) => Number(r.lot)), ...sansProprio.map((r) => Number(r.lot))])];
   const echeances = await echeancesDesLots(lots, realisationDispo);
   const realisations = realisationDispo ? await realisationsDesLots(lots) : new Map<number, RealisationEntretien[]>();
   const vivante = await conditionCoordonneeVivante('c');
@@ -113,6 +124,12 @@ export async function lireSuiviEntretiens(o: {
         echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [],
       });
     }
+  }
+  for (const r of sansProprio) {
+    const lotId = Number(r.lot);
+    lignes.push({ cle: `${lotId}-p0`, lotId, lotCle: r.cle, logement: r.logement, pour: 'proprietaire', sansDestinataire: true, derniereSortie: r.sortie,
+      locataire: { locataireId: 0, occupationId: 0, nom: PROPRIETAIRE_A_RENSEIGNER, entree: null, emails: [], telephones: [] },
+      colocataires: [], echeances: echeances.get(lotId) ?? [], realisations: realisations.get(lotId) ?? [] });
   }
   await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);

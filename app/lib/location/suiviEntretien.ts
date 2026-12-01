@@ -64,6 +64,11 @@ export interface LigneEntretien {
   pour?: 'proprietaire';
   /** 🔴 (Arno, 01/12/2026, 16h59) bien vacant : la date de sortie du dernier locataire (AAAA-MM-JJ), ou `null` s'il n'y en a pas. */
   derniereSortie?: string | null;
+  /**
+   * 🔴🔴 (Arno, 01/12/2026, 16h59) bien vacant SANS propriétaire en fiche : la ligne « Propriétaire à renseigner » (comptée dans sa catégorie et la pastille),
+   * sans destinataire — aucun rappel automatique, aucune alerte interne, aucun bouton d'envoi tant qu'il n'y en a pas.
+   */
+  sansDestinataire?: true;
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
 }
@@ -169,3 +174,6 @@ export function verifierFactureRecue(b: { dateRealisation?: unknown; entretienId
   if (pieceId !== null && b.fichier === true) return { ok: false, motif: 'Un seul justificatif : une pièce jointe OU un fichier téléversé.' };
   return { ok: true, dateRealisation: date, entretienIds: ids, pieceId };
 }
+
+/** 🔴 (Arno, 01/12/2026, 16h59) le libellé de la ligne d'un bien vacant sans propriétaire en fiche. */
+export const PROPRIETAIRE_A_RENSEIGNER = 'Propriétaire à renseigner';

@@ -118,3 +118,25 @@ describe('🔴🔴 les modèles du propriétaire, dans les trois réserves', () 
     expect(m).not.toMatch(/\bUPDATE gestion|\bDELETE FROM|\bINSERT INTO/);
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 4) le bien vacant SANS propriétaire en fiche : visible, compté, sans envoi', () => {
+  const sansProprio = (echeances: ReturnType<typeof ech>[]) => ({ ...ligneProprio(echeances), cle: '563-p0', lotId: 563, sansDestinataire: true as const,
+    locataire: { locataireId: 0, occupationId: 0, nom: 'Propriétaire à renseigner', emails: [], entree: null, telephones: [] } });
+  it('aucun rappel J-45 (ni même « adresse manquante ») ; aucune alerte interne', () => {
+    expect(planDuPassage([sansProprio([ech(9, '2027-01-15')])], J, new Set())).toEqual({ rappels: [], ignores: [] });
+    expect(planAlertes([sansProprio([ech(9, '2026-11-20')])], J, new Set())).toEqual([]);
+  });
+  it('comptée dans sa catégorie et dans la pastille du bouton « Entretiens »', async () => {
+    const { compteursEntretiens, categorieLigne } = await import('./suiviEntretien');
+    const l = sansProprio([ech(9, '2026-11-20')]);
+    expect(categorieLigne(l, J)).toBe('depasse');
+    const sans = compteursEntretiens([], J).pastille;
+    expect(compteursEntretiens([l], J).pastille).toBe(sans + 1);
+  });
+  it('la lecture : la ligne « {lot}-p0 », sans destinataire, la date de sortie du dernier locataire', () => {
+    const r = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8').replace(/\s+/g, ' ');
+    expect(r).toContain("cle: `${lotId}-p0`, lotId, lotCle: r.cle, logement: r.logement, pour: 'proprietaire', sansDestinataire: true, derniereSortie: r.sortie,");
+    expect(r).toContain('AND lo.proprietaire_id IS NULL');
+    expect(r).toContain('NOT EXISTS (SELECT 1 FROM gestion_annuaire_lot_proprietaire lp WHERE lp.lot_id = lo.id AND lp.jusqu_a IS NULL)');
+  });
+});

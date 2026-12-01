@@ -48,7 +48,8 @@ export interface AlertePrevue { lotId: number; logement: string; rang: number; e
 /** LE PLAN D'UN PASSAGE : par bien, les échéances dépassées dont le rang courant n'a pas de trace ; le rang du mail = le plus haut. PUR. */
 export function planAlertes(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): AlertePrevue[] {
   const parBien = new Map<number, LigneEntretien[]>();
-  for (const l of lignes) parBien.set(l.lotId, [...(parBien.get(l.lotId) ?? []), l]);
+  // 🔴 (16h59) « Propriétaire à renseigner » : personne à contacter — aucune alerte interne pour ce bien
+  for (const l of lignes) if (l.sansDestinataire !== true) parBien.set(l.lotId, [...(parBien.get(l.lotId) ?? []), l]);
   const out: AlertePrevue[] = [];
   for (const [lotId, ls] of parBien) {
     const vues = new Map<number, EcheanceAlerte>();

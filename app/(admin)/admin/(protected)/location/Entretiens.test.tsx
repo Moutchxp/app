@@ -392,3 +392,24 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 3) le champ de recherche vid�
     expect(container.querySelector('[data-ent-ligne="8-2"]')?.getAttribute('data-vgp-ouvert')).toBe('1');
   });
 });
+
+describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 4) « Propriétaire à renseigner » à l’écran', () => {
+  it('en rouge, avec « Fiche du bien » ; ni « Envoyer un mail », ni « Noter un appel », ni Drive, ni fenêtre d’écriture ; comptée', async () => {
+    donnees.lignes.push({ ...ligne(16, 0, 'Propriétaire à renseigner', [ech(16, '2026-11-20')], []), cle: '16-p0', pour: 'proprietaire', sansDestinataire: true, derniereSortie: '2026-11-15' } as never);
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte: { schemaPret: true, peutEnvoyer: true, jetonPresent: true, signature: 'S', signatureHtml: null, nomExpediteur: 'G', adresseGestion: 'gestion@criterimmo.fr', delaiAnnulationS: 10 } } as never })); });
+    await calmer();
+    const l = container.querySelector('[data-ent-ligne="16-p0"]') as HTMLElement;
+    expect(l.querySelector('[data-ent-locataire]')?.textContent).toBe('Bien vacant — Propriétaire à renseigner');
+    expect(l.querySelector('[data-ent-proprietaire-a-renseigner]')?.className).toBe('ent-a-renseigner');
+    expect(l.querySelector('[data-ent-fiche="16"]')?.textContent).toBe('Fiche du bien');
+    expect(l.querySelector('[data-ent-sans-email]')).toBeNull();
+    expect(l.querySelector('[data-ent-noter-appel]')).toBeNull();
+    expect(l.querySelector('[data-ent-drive]')).toBeNull();
+    await act(async () => { (l.querySelector('[data-vgp-deplier]') as HTMLButtonElement).click(); });
+    expect([...l.querySelectorAll('button')].map((b) => b.textContent?.trim())).not.toContain('Envoyer un mail');
+    expect(l.querySelector('[data-redaction]')).toBeNull();
+    expect(l.querySelector('[data-ent-date-occupation="sortie"] dd')?.textContent).toBe('15/11/2026');
+    expect(container.querySelector('[data-ent-categorie="depasse"]')?.getAttribute('data-ent-nombre')).toBe('2');
+    expect(posts).toEqual([]);
+  });
+});
