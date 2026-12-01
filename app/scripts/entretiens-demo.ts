@@ -15,6 +15,21 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { cheminRapport } from '../lib/ops/rapportScript';
 
+/** Un PDF d'une page, VALIDE (table des renvois exacte), portant une ligne de texte : la pièce de démonstration. PUR. */
+function pdfDeDemonstration(texte: string): Buffer {
+  const flux = `BT /F1 14 Tf 60 760 Td (${texte.replace(/[()\\]/g, ' ')}) Tj ET`;
+  const objets = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let corps = '%PDF-1.4\n';
+  const positions: number[] = [];
+  objets.forEach((o, i) => { positions.push(corps.length); corps += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = corps.length;
+  corps += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n${positions.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}`;
+  corps += `trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(corps, 'latin1');
+}
+
 async function principal(): Promise<void> {
   const { nomDeBase } = await import('../lib/recette/garde');
   if (nomDeBase(process.env.DATABASE_URL) !== 'svav_recette' && process.env.ENTRETIENS_DEMO_COPIE !== '1') { console.error('⛔ REFUS : la base n’est pas svav_recette. Rien n’est fait.'); process.exit(2); }
@@ -132,6 +147,24 @@ async function principal(): Promise<void> {
           [fil.id, lotWip(c.n), ids.lotId, AUTEUR.libelle]);
       });
       rapport.push('  cas 14 — conversation _TEST : relance du 20/11/2026, réponse du 28/11/2026 avec « facture chaudière _TEST CAS 14.pdf »');
+    }
+  }
+
+  // 🔴 (Arno, 01/12/2026, 14h59) la pièce jointe du cas 14 « s'affiche en miniature comme pour n'importe quel mail » : un VRAI fichier _TEST, déposé par la
+  // porte de la relève (`deposerPieceGestion`) — rejouable : une pièce déjà complétée n'est pas reprise
+  const { rows: sansFichier } = await query<{ id: string; message: string }>(
+    `SELECT p.id::text, p.message_id::text AS message FROM gestion_piece p JOIN gestion_message m ON m.id = p.message_id
+      WHERE m.message_id = '<demo-entretien-cas14-reponse@sansvisavis.com>' AND p.cle_stockage IS NULL`);
+  if (sansFichier.length > 0) {
+    const { deposerPieceGestion } = await import('../lib/stockage');
+    const pdf = pdfDeDemonstration('Facture _TEST CAS 14 - entretien chaudiere - document de demonstration');
+    for (const x of sansFichier) {
+      const d = await deposerPieceGestion(pdf, 'application/pdf', { messageId: Number(x.message), typesAcceptes: ['application/pdf'], tailleMaxOctets: 10 * 1024 * 1024,
+        nomFichier: 'facture chaudière _TEST CAS 14.pdf' } as never);
+      if (!d.depose) { rapport.push(`  cas 14 — fichier de la pièce non déposé : ${d.motif}`); continue; }
+      await query(`UPDATE gestion_piece SET cle_stockage = $2, taille_octets = $3, empreinte_sha256 = $4, stocke_le = now() WHERE id = $1 AND cle_stockage IS NULL`,
+        [Number(x.id), d.cle, d.taille, d.empreinte]);
+      rapport.push(`  cas 14 — fichier de la pièce ${x.id} déposé sur le stockage de l'application (${d.taille} octets)`);
     }
   }
 

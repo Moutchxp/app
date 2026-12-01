@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { MessageConversation, CSS_CONVERSATION } from '../gestion/Conversation';
-import { CSS_PIECES } from '../gestion/PiecesJointes';
+import { CSS_PIECES, PiecesJointes } from '../gestion/PiecesJointes';
+import { trierPieces } from '../../../../lib/gestion/lisibilite';
 import { CSS_PIECES_CONVERSATION } from '../gestion/PiecesDeLaConversation';
 import { chargerCorpsDuMessage } from '../gestion/chargerCorps';
 import { ApercuFichierDrive } from '../gestion/ApercuFichierDrive';
@@ -46,7 +47,7 @@ export const plusRecentDabord = <T,>(chrono: readonly T[]): T[] => [...chrono].r
 
 type Corps = { texte: string | null; html: string | null; cssMail?: string };
 
-export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele = libelleModeleVingt }: {
+export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele = libelleModeleVingt, sansTitre = false, miniaturesRepliees = false }: {
   /** une ligne de l'écran, ou une restitution faite (🔴 25/11 : les échanges suivent la sortie) */
   l: Pick<LigneVingtPourcent, 'mails' | 'echanges'>; maintenant: Date;
   /** « Répondre » sur un mail (absent : la Location, qui n'écrit pas) : la voie, le mail, son fil, son contenu déjà lu. */
@@ -55,6 +56,13 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
   onLu?: () => void;
   /** 🔴 (01/12/2026) le libellé d'un modèle (le suivi des entretiens a les siens) ; absent : ceux du 20 % */
   libelleModele?: (m: string | null) => string;
+  /** 🔴 (Arno, 01/12/2026, 14h59) le titre « Échanges (n) » porté par le bloc qui l'entoure (le suivi des entretiens) ; absent : le titre ici, comme avant */
+  sansTitre?: boolean;
+  /**
+   * 🔴 (Arno, 01/12/2026, 14h59) « lorsque le locataire répond par mail avec une pièce jointe, elle s'affiche en miniature comme pour n'importe quel mail » :
+   * les miniatures de la boîte (`PiecesJointes`, mêmes pièces triées) sous un mail REPLIÉ — sans le déplier, donc sans le marquer lu. Absent : comme avant.
+   */
+  miniaturesRepliees?: boolean;
 }) {
   const fils = l.echanges?.fils ?? [];
   // pas encore capturés : les plus récents de tous, donc EN HAUT (du plus récent au plus ancien)
@@ -117,7 +125,7 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
     return (
       <section className="vgp-echanges" data-vgp-echanges={0} aria-label="Échanges">
         <style>{CSS_ECHANGES}</style>
-        <p className="vgp-coord-titre vgp-echanges-titre">Échanges (0)</p>
+        {!sansTitre && <p className="vgp-coord-titre vgp-echanges-titre">Échanges (0)</p>}
         <p className="loc-muet vgp-echanges-aucun" data-vgp-echanges-aucun>Aucun échange pour l’instant</p>
       </section>);
   }
@@ -128,7 +136,7 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
   return (
     <section className="vgp-echanges" data-vgp-echanges={nombre} aria-label="Échanges">
       <style>{CSS_CONVERSATION}{CSS_PIECES}{CSS_PIECES_CONVERSATION}{CSS_ECHANGES}</style>
-      <p className="vgp-coord-titre vgp-echanges-titre">Échanges ({nombre})</p>
+      {!sansTitre && <p className="vgp-coord-titre vgp-echanges-titre">Échanges ({nombre})</p>}
       {erreur !== null && <p className="cp-refus" role="alert" data-vgp-echanges-erreur>{erreur}</p>}
       {lus === null && erreur === null && <p className="loc-muet" role="status">Lecture des échanges…</p>}
       {enAttente.map((e, i) => (
@@ -149,6 +157,11 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
               onBasculer={() => void deplier(m, !deplies.has(m.messageId))}
               onVisualiser={(id) => setPieceVue(id)}
               onRepondre={onRepondre !== undefined ? (voie) => onRepondre(voie, m, filId, { texte: c?.texte, html: c?.html }) : undefined} />
+            {miniaturesRepliees && !deplies.has(m.messageId) && (m.pieces ?? []).length > 0 && (() => {
+              const { vraies, signatures } = trierPieces(m.pieces ?? []);
+              return vraies.length === 0 ? null : <div className="vgp-echange-pieces" data-vgp-echange-pieces={m.messageId}>
+                <PiecesJointes messageId={m.messageId} filId={filId} vraies={vraies} signatures={signatures} onVisualiser={(id) => setPieceVue(id)} /></div>;
+            })()}
           </div>);
       })}
       {pieceAffichee !== undefined && (
@@ -169,5 +182,6 @@ const CSS_ECHANGES = `
 .vgp-echanges-titre{margin:0}
 .vgp-echanges-aucun{margin:0}
 .vgp-echange{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vgp-echange-pieces{margin:4px 0 0 0}
 .vgp-echange-origine{margin:0;font-size:.75rem;font-weight:700;color:var(--color-svv-muted);overflow-wrap:anywhere}
 `;
