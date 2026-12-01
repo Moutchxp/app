@@ -15,7 +15,7 @@ import { ListeChoix } from './ListeChoix';
 export interface MailSuivi { contexte: ContexteRedactionEcran; onGeste?: (message: string, options?: { rechargerTout?: boolean }) => void }
 
 export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = null, brouillonNeuf, options, choisirModele, aide, refus, lotFiche, verrou,
-  filtreSuggestions, normaliser }: {
+  filtreSuggestions, normaliser, modeleInitial = null }: {
   /** les attributs `data-…` du module (les repères des tests) */
   donnees: Record<string, string | number>;
   mail: MailSuivi; fermeture: number; onFermer: () => void;
@@ -33,6 +33,8 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
   filtreSuggestions?: (g: readonly GroupeSuggestions[]) => GroupeSuggestions[];
   /** chaque modification du brouillon : la cible (le seul bien de la ligne) et la marque du suivi */
   normaliser: (nouveau: BrouillonEcran, avant: BrouillonEcran) => BrouillonEcran;
+  /** 🔴 (lot F2) le modèle choisi d'office à l'ouverture (le lien de l'alerte au service gestion) ; absent : « Message libre » */
+  modeleInitial?: string | null;
 }) {
   const [brouillons, setBrouillons] = useState<BrouillonEcran[] | null>(reponse !== null ? [reponse] : null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -54,7 +56,18 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
     if (reponse !== null) return;
     let vivant = true;
     brouillonNeuf()
-      .then((b) => { if (vivant) { setBase(b); setBrouillons([b]); } })
+      .then(async (b) => {
+        if (!vivant) return;
+        setBase(b);
+        // 🔴 (lot F2) arrivé par le lien de l'alerte : la fenêtre s'ouvre sur le modèle du rang (destinataire et texte pré-remplis ; rien ne part sans « Envoyer »)
+        if (modeleInitial !== null && modeleInitial !== '' && choisirModele !== undefined) {
+          const r = await choisirModele(modeleInitial, b);
+          if (!vivant) return;
+          setModele(r.modele); setBrouillons(r.modele === '' ? [b] : r.brouillons); setGeneration((g) => g + 1);
+          return;
+        }
+        setBrouillons([b]);
+      })
       .catch(() => { if (vivant) setErreur('Le module d’envoi n’a pas pu s’ouvrir : réessayez.'); });
     return () => { vivant = false; };
     // une ouverture = un brouillon ; la ligne relue ne le refait pas

@@ -8,6 +8,7 @@ import type { MailVingt } from './MailVingtPourcent';
 import { repereFactureRecue } from '../../../../lib/location/mailEntretien';
 import { BlocCategorieSuivi, CarteLigneSuivi, type TonCompteur } from './SuiviCartes';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
+import { ListeChoix } from './ListeChoix';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite } from '../../../../lib/location/entretien';
 import {
@@ -75,15 +76,25 @@ export function BoutonEntretiens() {
   );
 }
 
-/** 🔴 (lot E2) arrivé de la Location par « Envoyer un mail » : la ligne (`entretienMail`), lue une fois puis retirée de l'adresse. */
-const lireMailInitial = (): string | null => {
+/**
+ * 🔴 (lot E2) arrivé de la Location par « Envoyer un mail » : la ligne (`entretienMail`) ; 🔴 (lot F2) arrivé par le bouton de l'alerte au service gestion :
+ * la ligne ET le rang (`entretienRang`, la fenêtre s'ouvre sur le modèle de ce rang). Lus une fois, puis retirés de l'adresse. PUR (hors l'adresse).
+ */
+export function lienInitial(recherche: string): { cle: string; rang: number | null } | null {
+  const p = new URLSearchParams(recherche);
+  const v = p.get('entretienMail');
+  if (v === null || !/^\d+-\d+$/.test(v)) return null;
+  const r = Number(p.get('entretienRang'));
+  return { cle: v, rang: Number.isInteger(r) && r >= 1 && r <= 999 ? r : null };
+}
+const lireMailInitial = (): { cle: string; rang: number | null } | null => {
   if (typeof window === 'undefined') return null;
   const u = new URL(window.location.href);
-  const v = u.searchParams.get('entretienMail');
-  if (v === null) return null;
-  u.searchParams.delete('entretienMail');
+  const l = lienInitial(u.search);
+  if (!u.searchParams.has('entretienMail') && !u.searchParams.has('entretienRang')) return null;
+  u.searchParams.delete('entretienMail'); u.searchParams.delete('entretienRang');
   window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
-  return /^\d+-\d+$/.test(v) ? v : null;
+  return l;
 };
 
 /**
@@ -91,7 +102,9 @@ const lireMailInitial = (): string | null => {
  * inactif, dit pourquoi) ; sinon le contexte du module d'envoi de la Gestion — la règle du 20 %.
  */
 export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: ReactNode; mail?: MailVingt | null }) {
-  const [mailInitial] = useState(lireMailInitial);
+  const [lien] = useState(lireMailInitial);
+  const mailInitial = lien?.cle ?? null;
+  const [appel, setAppel] = useState<LigneEntretien | null>(null);
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
   const [version, setVersion] = useState(0);
   const [recherche, setRecherche] = useState('');
@@ -151,12 +164,14 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
                   {cl[k].length === 0 ? <p className="loc-muet">Aucun locataire.</p>
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
+                      rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} onAppel={setAppel}
                       onRelire={() => setVersion((v) => v + 1)} />)}</ul>}
                 </BlocCategorieSuivi>
               );
             })}
           </>;
         })()}
+      {appel !== null && <FenetreNoterAppel l={appel} onFermer={(fait) => { setAppel(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
     </div>
@@ -164,11 +179,18 @@ export function EcranEntretiens({ api, retour, mail }: { api: string; retour?: R
 }
 
 /** Une ligne : le bien, le locataire (et ses colocataires), chaque entretien et son échéance ; à droite « Facture reçue ». */
-function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture, mail, mailInitial, onRelire, rangInitial = null, onAppel }: { l: LigneEntretien; aujourdhui: string; categorie: StatutEcheance;
+  rangInitial?: number | null; onAppel?: (l: LigneEntretien) => void;
   peutFacturer: boolean; onFacture: (l: LigneEntretien, piece?: NonNullable<LigneEntretien['piecesRecues']>[number] | null) => void;
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
   const [ouvert, setOuvert] = useState(mailInitial);
-  const { bouton, suite } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire);
+  const { bouton, suite } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial);
+  // 🔴 (lot F2) la ligne visée par le lien de l'alerte : amenée à l'écran (une fois)
+  useEffect(() => {
+    if (!mailInitial) return;
+    const t = setTimeout(() => document.querySelector(`[data-ent-ligne="${l.cle}"]`)?.scrollIntoView?.({ block: 'start' }), 80);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 🔴 (point 9) une réponse du locataire avec une pièce jointe : « Pièce jointe reçue — facture ? », accès direct à « Facture reçue » qui la propose
   const pj = repereFactureRecue(l, aujourdhui) ? l.piecesRecues![0] : null;
   const detailId = useId();
@@ -197,6 +219,8 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}>Fiche du bien</a>
         <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" disabled={!peutFacturer || l.echeances.length === 0}
           onClick={() => onFacture(l)} data-ent-facture={l.cle}>Facture reçue</button>
+        {/* 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances aussi par téléphone : « Noter un appel » */}
+        {onAppel !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onAppel(l)} data-ent-noter-appel={l.cle}>Noter un appel</button>}
       </span>}
       detail={<>
         {/* le bloc gris du 20 % : les entretiens du bien, leur date anniversaire et leur périodicité */}
@@ -211,6 +235,14 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
         {/* 🔴 (lot E2) la boîte mail annexe de la ligne : « Envoyer un mail », puis la conversation et le module (la règle du 20 %) */}
         <div className="vgp-actions ent-mail-actions">{bouton}</div>
         {suite}
+        {/* 🔴 (lot F2) l'historique des relances de la ligne : alertes au service gestion et appels notés (les mails sont dans les échanges ci-dessus) */}
+        <h4 className="ent-historique-titre">Historique des relances</h4>
+        {(l.alertes ?? []).length === 0 && (l.appels ?? []).length === 0 ? <p className="loc-muet" data-ent-relances-vide>Aucune alerte ni aucun appel pour l’instant.</p> : (
+          <ul className="ent-historique" data-ent-relances>
+            {(l.alertes ?? []).map((a) => <li key={`a${a.jour}`} data-ent-relance-alerte={a.rang}><strong>Alerte au service gestion n°{a.rang}</strong> le {dateFr(a.jour)}</li>)}
+            {(l.appels ?? []).map((a) => <li key={`p${a.id}`} data-ent-relance-appel={a.id}><strong>Appel le {a.le}</strong> — {LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}
+              {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
+          </ul>)}
         <h4 className="ent-historique-titre">Entretiens réalisés</h4>
         {l.realisations.length === 0 ? <p className="loc-muet" data-ent-realisations-vide>Aucune facture reçue pour ce bien.</p> : (
           <ul className="ent-historique" data-ent-realisations>
@@ -306,6 +338,57 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
     if (date > aujourdhui) return 'La date de réalisation ne peut pas être dans le futur.';
     return 'La facture est obligatoire : choisissez une pièce jointe d’un mail ou téléversez le fichier.';
   }
+}
+
+/** 🔴 (lot F2) les résultats d'un appel noté (531). */
+export const LIBELLES_RESULTAT_APPEL: Record<string, string> = { joint: 'Joint', messagerie: 'Messagerie', injoignable: 'Injoignable', promet_facture: 'Promet d’envoyer la facture' };
+/** « 2026-12-01T10:30 » à l'heure de Paris, pour le champ « date et heure » (par défaut : maintenant). */
+const maintenantParis = (): string => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+};
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 14h07, lot F2) « NOTER UN APPEL » : la date et l'heure (par défaut maintenant), l'interlocuteur (le locataire de la ligne), le résultat
+ * (Joint / Messagerie / Injoignable / Promet d'envoyer la facture), un commentaire. Journalisé avec l'auteur de la session, dans l'historique du bien et
+ * dans l'historique des relances de la ligne ; rien ne s'efface.
+ */
+function FenetreNoterAppel({ l, onFermer }: { l: LigneEntretien; onFermer: (fait: string | null) => void }) {
+  const [quand, setQuand] = useState(maintenantParis);
+  const [resultat, setResultat] = useState('');
+  const [commentaire, setCommentaire] = useState('');
+  const [motif, setMotif] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const enregistrer = async (): Promise<void> => {
+    if (envoi) return;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(quand)) { setMotif('La date et l’heure de l’appel sont obligatoires.'); return; }
+    if (resultat === '') { setMotif('Choisissez le résultat de l’appel.'); return; }
+    setEnvoi(true); setMotif(null);
+    try {
+      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+        body: JSON.stringify({ action: 'appel', lotId: l.lotId, locataireId: l.locataire.locataireId, appeleLe: quand, resultat, commentaire }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
+      if (d.etat === 'ok') { onFermer(`✓ Appel noté — ${l.locataire.nom} : ${LIBELLES_RESULTAT_APPEL[resultat]}`); return; }
+      setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
+    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
+  };
+  return (
+    <FenetreCarte titre="Noter un appel" onFermer={() => onFermer(null)}
+      boutons={[{ mot: 'Annuler', onClic: () => onFermer(null) }, { mot: envoi ? 'Enregistrement…' : 'Enregistrer', principal: true, onClic: () => { void enregistrer(); } }]}
+      contenu={<div className="ent-facture" data-ent-fenetre-appel>
+        <p className="loc-muet">{l.logement ?? `Bien ${l.lotId}`}</p>
+        <p data-ent-appel-interlocuteur><strong>Interlocuteur :</strong> {l.locataire.nom}{(l.locataire.telephones ?? []).length > 0 ? ` · ${(l.locataire.telephones ?? []).join(', ')}` : ' · aucun téléphone renseigné'}</p>
+        <label className="loc-champ">Date et heure de l’appel *
+          <input type="datetime-local" value={quand} onChange={(e) => setQuand(e.target.value)} data-ent-appel-quand /></label>
+        <div className="loc-champ"><span>Résultat *</span>
+          <ListeChoix options={Object.entries(LIBELLES_RESULTAT_APPEL).map(([id, libelle]) => ({ id, libelle }))} valeur={resultat} vide="— choisir —" libelle="Résultat de l’appel"
+            onChange={(id) => setResultat(id)} donnees={{ 'data-ent-appel-resultat': '' }} /></div>
+        <label className="loc-champ">Commentaire
+          <textarea value={commentaire} maxLength={2000} rows={3} onChange={(e) => setCommentaire(e.target.value)} data-ent-appel-commentaire /></label>
+        {motif !== null && <p className="cp-refus" role="alert" data-ent-appel-refus>{motif}</p>}
+      </div>} />
+  );
 }
 
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme ; les classes vgp-* sont celles du 20 %. */

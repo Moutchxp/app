@@ -1,4 +1,4 @@
-import { query } from '../db/client';
+import { query, withTransaction } from '../db/client';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { SQL_MESSAGE_DE_L_ENVOI } from '../gestion/envoiCiblesRepo';
 import { refusUnLocataireParMail } from './mailVingtPourcent';
@@ -97,4 +97,40 @@ export async function piecesRecuesDesFils(filIds: readonly number[]): Promise<{ 
         AND NOT EXISTS (SELECT 1 FROM gestion_affectation am WHERE am.message_id = m.id AND am.actif)
       ORDER BY m.recu_le DESC NULLS LAST, p.id DESC`, [[...filIds]]);
   return rows.map((r) => ({ pieceId: Number(r.piece), nom: r.nom, filId: Number(r.fil), messageId: Number(r.message), recuLe: r.le }));
+}
+
+/** 🔴 (lot F2) les résultats d'un appel noté (531). */
+export const RESULTATS_APPEL = ['joint', 'messagerie', 'injoignable', 'promet_facture'] as const;
+const MOT_RESULTAT: Record<string, string> = { joint: 'joint', messagerie: 'messagerie', injoignable: 'injoignable', promet_facture: 'promet d’envoyer la facture' };
+export const appelDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_location_appel_entretien', 'resultat');
+
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 14h07, lot F2) « NOTER UN APPEL » sur une ligne du suivi : contrôles AVANT toute écriture (bien et locataire en place, date et heure
+ * lisibles et pas dans le futur, résultat de la liste, commentaire ≤ 2 000 caractères) ; puis, dans UNE transaction, l'appel (531, ajout seul) et sa ligne
+ * au journal du bien (l'historique du bien), avec l'auteur de la session. Rien ne s'efface.
+ */
+export async function noterAppelEntretien(brut: { lotId?: unknown; locataireId?: unknown; appeleLe?: unknown; resultat?: unknown; commentaire?: unknown },
+  auteur: { id: number | null; libelle: string }, maintenant: Date = new Date()): Promise<{ etat: 'ok' } | { etat: 'refus'; motif: string } | { etat: 'sans_schema'; motif: string }> {
+  const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
+  const lotId = n(brut.lotId); const locataireId = n(brut.locataireId);
+  if (lotId === null || locataireId === null) return { etat: 'refus', motif: 'Ligne non désignée.' };
+  const quand = typeof brut.appeleLe === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(brut.appeleLe) ? brut.appeleLe : null;
+  if (quand === null) return { etat: 'refus', motif: 'La date et l’heure de l’appel sont obligatoires.' };
+  const resultat = typeof brut.resultat === 'string' && (RESULTATS_APPEL as readonly string[]).includes(brut.resultat) ? brut.resultat : null;
+  if (resultat === null) return { etat: 'refus', motif: 'Choisissez le résultat de l’appel.' };
+  const commentaire = typeof brut.commentaire === 'string' && brut.commentaire.trim() !== '' ? brut.commentaire.trim() : null;
+  if (commentaire !== null && commentaire.length > 2000) return { etat: 'refus', motif: 'Le commentaire dépasse 2 000 caractères.' };
+  if (!(await appelDisponible())) return { etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 531) : l’appel n’est pas enregistré.' };
+  const { rows: f } = await query<{ futur: boolean }>(`SELECT ($1::timestamp AT TIME ZONE 'Europe/Paris') > $2::timestamptz + interval '5 minutes' AS futur`, [quand, maintenant.toISOString()]);
+  if (f[0]?.futur === true) return { etat: 'refus', motif: 'La date de l’appel ne peut pas être dans le futur.' };
+  if (!(await adressesDesLocatairesDuBien(lotId)).has(locataireId)) return { etat: 'refus', motif: 'Ce locataire n’est plus en place dans ce bien : rien n’est enregistré.' };
+  const { rows: nom } = await query<{ nom: string }>(`SELECT coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(prenom), ''), nom)), ''), '—') AS nom FROM gestion_annuaire_locataire WHERE id = $1`, [locataireId]);
+  await withTransaction(async (q) => {
+    await q(`INSERT INTO gestion_location_appel_entretien (lot_id, locataire_id, appele_le, resultat, commentaire, saisi_par, saisi_par_libelle)
+      VALUES ($1, $2, $3::timestamp AT TIME ZONE 'Europe/Paris', $4, $5, $6, $7)`, [lotId, locataireId, quand, resultat, commentaire, auteur.id, auteur.libelle]);
+    await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_entretien_appel', $2, $3, $4)`,
+      [lotId, `appel au locataire ${nom[0]?.nom ?? ''} le ${quand.slice(8, 10)}/${quand.slice(5, 7)}/${quand.slice(0, 4)} à ${quand.slice(11, 16)} (entretien) : ${MOT_RESULTAT[resultat]}${commentaire !== null ? ` — ${commentaire}` : ''}`,
+        auteur.id, auteur.libelle]);
+  });
+  return { etat: 'ok' };
 }

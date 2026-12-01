@@ -26,7 +26,9 @@ beforeEach(() => { h.query.mockReset(); });
 
 describe('🔴🔴 les trois modèles pré-remplis', () => {
   it('trois modèles, dans l’ordre, avec leurs libellés ; un mail libre : « Message libre »', () => {
-    expect(MODELES_ENTRETIEN.map((m) => m.libelle)).toEqual(['Rappel d’entretien', 'Relance — entretien à prévoir', 'Entretien dépassé — urgence']);
+    expect(MODELES_ENTRETIEN.map((m) => m.libelle)).toEqual(['Rappel d’entretien', 'Relance — entretien à prévoir', 'Entretien dépassé — urgence',
+      // 🔴 (01/12/2026, 14h07, lot F2) les relances par rang
+      '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié']);
     expect(libelleModeleEntretien(null)).toBe('Message libre');
     expect(libelleModeleEntretien('relance')).toBe('Relance — entretien à prévoir');
   });

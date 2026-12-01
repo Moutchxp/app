@@ -10,12 +10,17 @@ import type { GroupeSuggestions } from '../gestion/suggestionsBien';
  * la facture. » Trois modèles, modifiables avant chaque envoi ; les dates et les entretiens concernés insérés d'office. Aucun texte de loi cité. La formule
  * d'appel (« Madame, ») et la signature sont celles de nos autres mails (`formulePour`, la signature du compte) : le modèle donne l'objet et le corps.
  */
-export type CleModeleEntretien = 'rappel' | 'relance' | 'depasse';
+export type CleModeleEntretien = 'rappel' | 'relance' | 'depasse' | 'depasse_2' | 'depasse_n';
 export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: string }[] = [
   { cle: 'rappel', libelle: 'Rappel d’entretien' },
   { cle: 'relance', libelle: 'Relance — entretien à prévoir' },
   { cle: 'depasse', libelle: 'Entretien dépassé — urgence' },
+  // 🔴 (Arno, 01/12/2026, 14h07, lot F2) les relances par rang de l'alerte au service gestion : le rang 2, puis le rang 3 et suivants
+  { cle: 'depasse_2', libelle: '2e relance — entretien dépassé' },
+  { cle: 'depasse_n', libelle: 'Relance n°… — entretien toujours non justifié' },
 ];
+/** 🔴 (lot F2) le modèle d'un rang d'alerte : 1 → « Entretien dépassé — urgence » ; 2 → « 2e relance » ; 3 et plus → « Relance n°… ». PUR. */
+export const modeleDuRang = (rang: number): CleModeleEntretien => (rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse');
 export const libelleModeleEntretien = (m: string | null): string => MODELES_ENTRETIEN.find((x) => x.cle === m)?.libelle ?? 'Message libre';
 
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -23,7 +28,7 @@ const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.sl
 /** Les entretiens concernés par un modèle : dépassé → les échéances dépassées ; sinon celles qui ont une date (les plus proches d'abord). PUR. */
 export function echeancesDuModele(cle: CleModeleEntretien, l: Pick<LigneEntretien, 'echeances'>, aujourdhui: string): EcheanceEntretien[] {
   const avecDate = l.echeances.filter((e) => e.dateAnniversaire !== null).sort((a, b) => String(a.dateAnniversaire).localeCompare(String(b.dateAnniversaire)));
-  if (cle === 'depasse') { const d = avecDate.filter((e) => statutEcheance(e, aujourdhui) === 'depasse'); return d.length > 0 ? d : avecDate; }
+  if (cle === 'depasse' || cle === 'depasse_2' || cle === 'depasse_n') { const d = avecDate.filter((e) => statutEcheance(e, aujourdhui) === 'depasse'); return d.length > 0 ? d : avecDate; }
   const aFaire = avecDate.filter((e) => ['alerte', 'depasse', 'a_venir'].includes(statutEcheance(e, aujourdhui)));
   return aFaire.length > 0 ? aFaire : avecDate;
 }
@@ -35,7 +40,8 @@ export function listeEntretiens(es: readonly EcheanceEntretien[], aujourdhui: st
 }
 
 /** L'objet et le corps d'un modèle, avec les vraies dates et les entretiens concernés. PUR. */
-export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string }): { objet: string; texte: string } {
+export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: string; echeances: readonly EcheanceEntretien[]; aujourdhui: string;
+  /** 🔴 (lot F2) le rang de la relance (« Relance n°3 ») ; absent : 3 */ rang?: number }): { objet: string; texte: string } {
   const limite = dateLimiteLigne({ echeances: [...d.echeances] });
   const lim = limite === null ? '[date à compléter]' : dateFr(limite);
   const liste = listeEntretiens(d.echeances, d.aujourdhui);
@@ -60,6 +66,33 @@ export function texteModeleEntretien(cle: CleModeleEntretien, d: { logement: str
       `Nous vous rappelons que cet entretien est à votre charge et qu’il doit être réalisé avant le ${lim} par un professionnel qualifié. Si ce n’est pas déjà fait, nous vous invitons à prendre rendez-vous sans attendre, puis à nous transmettre la facture ou l’attestation en réponse à ce mail.`,
       'Ne pas réaliser cet entretien vous expose à des risques réels : pour la sécurité des occupants, pour votre responsabilité en cas de sinistre, pour la prise en charge par votre assurance, qui peut être refusée, et pour votre dépôt de garantie, sur lequel une retenue peut être faite si un défaut d’entretien est constaté à votre départ.',
       'Si l’entretien a déjà été réalisé, il vous suffit de nous envoyer la facture ou l’attestation en réponse à ce mail.',
+      'Bien cordialement,',
+    ].join('\n\n') };
+  }
+  // 🔴 (lot F2) le retard en jours : la plus ancienne date dépassée
+  const jours = Math.max(0, ...d.echeances.filter((e) => e.dateAnniversaire !== null)
+    .map((e) => Math.round((Date.parse(`${d.aujourdhui}T12:00:00Z`) - Date.parse(`${e.dateAnniversaire}T12:00:00Z`)) / 86_400_000)));
+  const nj = `${jours} jour${jours > 1 ? 's' : ''}`;
+  if (cle === 'depasse_2') {
+    return { objet: `2e RELANCE — entretien dépassé de ${nj} — ${adresse}`, texte: [
+      `Malgré notre précédent message, nous n’avons toujours reçu ni facture ni attestation pour l’entretien des équipements suivants de votre logement, situé ${adresse} :`,
+      liste,
+      `Le délai d’entretien est désormais dépassé de ${nj}. Nous vous demandons impérativement de faire réaliser cet entretien, obligatoire et à votre charge, sans attendre par un professionnel qualifié, et de nous en transmettre la preuve — facture ou attestation — en réponse à ce mail.`,
+      'Nos relances ne cesseront qu’à réception de cette preuve.',
+      'Nous vous rappelons qu’un équipement non entretenu met en jeu la sécurité des occupants, que votre responsabilité pourrait être engagée en cas de sinistre, que votre assureur pourrait refuser sa prise en charge, et qu’un défaut d’entretien constaté à votre départ pourra donner lieu à une retenue sur votre dépôt de garantie.',
+      'Si l’entretien a été réalisé entre-temps, il vous suffit de nous adresser la facture ou l’attestation en réponse à ce mail.',
+      'Bien cordialement,',
+    ].join('\n\n') };
+  }
+  if (cle === 'depasse_n') {
+    const n = d.rang !== undefined && d.rang >= 3 ? d.rang : 3;
+    return { objet: `Relance n°${n} — entretien toujours non justifié — ${adresse}`, texte: [
+      `Nous revenons vers vous une nouvelle fois : à ce jour, et malgré nos précédentes relances, l’entretien des équipements suivants de votre logement, situé ${adresse}, n’est toujours pas justifié :`,
+      liste,
+      `Le délai est dépassé de ${nj}. Cet entretien est obligatoire et à votre charge : nous vous demandons de le faire réaliser dans les plus brefs délais par un professionnel qualifié et de nous envoyer la facture ou l’attestation en réponse à ce mail.`,
+      'Tant que nous n’aurons pas reçu cette preuve, nous continuerons à vous relancer, par mail et par téléphone.',
+      'L’absence d’entretien compromet la sécurité des occupants ; en cas de sinistre, votre responsabilité pourrait être engagée et votre assureur pourrait refuser sa prise en charge. Un défaut d’entretien constaté à votre départ pourra en outre donner lieu à une retenue sur votre dépôt de garantie.',
+      'Si l’entretien a été fait, merci de nous adresser la facture ou l’attestation sans délai en réponse à ce mail.',
       'Bien cordialement,',
     ].join('\n\n') };
   }

@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { SuiviEntretiensLu } from '../../../../lib/location/suiviEntretien';
+
+/**
+ * 🔴🔴 Arno (01/12/2026, 14h07, lot F2) — LE LIEN DE L'ALERTE (« Ouvrir la boîte d'entretien de … ») ET « NOTER UN APPEL », sur le vrai écran.
+ * La fenêtre d'écriture (`Redaction`) est doublée : elle montre seulement ce qu'elle reçoit (destinataire, objet) — rien ne part, AUCUN « Envoyer ».
+ */
+vi.mock('../gestion/Redaction', () => ({
+  Redaction: (p: { brouillon: { a: string[]; objet: string } }) => createElement('div', { 'data-redaction': '', 'data-a': p.brouillon.a.join(','), 'data-objet': p.brouillon.objet }),
+}));
+vi.mock('../../../../lib/gestion/nouveauMessageBien', () => ({ brouillonNouveauDepuisLeBien: async (b: unknown) => ({ ...(b as object), suggestionsBien: [] }) }));
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const { EcranEntretiens } = await import('./Entretiens');
+
+const ech = (id: number, d: string | null) => ({ entretienId: id, sorte: 'chaudiere' as const, nom: null, dateAnniversaire: d, periodiciteMois: 12, issueDUneRealisation: false });
+const ligne = (lot: number, loc: number, nom: string, echeances: ReturnType<typeof ech>[], extra: Record<string, unknown> = {}) => ({
+  cle: `${lot}-${loc}`, lotId: lot, lotCle: `W${lot}`, logement: `${lot} rue _TEST`, colocataires: [], echeances, realisations: [],
+  locataire: { locataireId: loc, occupationId: loc, nom, emails: [`a.jorel+entretien-cas${String(loc).padStart(2, '0')}@sansvisavis.com`], entree: null, telephones: ['06 12 34 56 78'] }, ...extra });
+let donnees: SuiviEntretiensLu; let posts: unknown[];
+let container: HTMLDivElement; let root: Root;
+const contexte = { schemaPret: true, peutEnvoyer: true, jetonPresent: true, signature: 'S', signatureHtml: null, nomExpediteur: 'G', adresseGestion: 'gestion@criterimmo.fr', delaiAnnulationS: 10 };
+beforeEach(() => {
+  donnees = { aujourdhui: '2026-12-01', disponible: true, realisationDisponible: true, lignes: [
+    ligne(6, 6, '_TEST CAS 06 Dépassé J+16', [ech(6, '2026-11-15')], { alertes: [{ jour: '2026-12-01', rang: 2 }, { jour: '2026-11-16', rang: 1 }],
+      appels: [{ id: 4, le: '25/11/2026 10:00', resultat: 'messagerie', commentaire: 'rappeler', par: 'jb.pons@sansvisavis.com' }] }),
+    ligne(7, 7, '_TEST CAS 07', [ech(7, '2027-06-01')]),
+  ] };
+  posts = [];
+  global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body))); return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response; }
+    return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: String(u).includes('pastille') ? { pastille: 1 } : donnees }) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.restoreAllMocks(); window.history.replaceState(null, '', '/'); });
+const calmer = async () => { await act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); }); };
+
+describe('🔴🔴 le lien de l’alerte, connecté', () => {
+  it('la ligne dépliée, sa boîte ouverte, la fenêtre d’écriture au SEUL locataire, sur le modèle du rang (2e relance) ; le lien est retiré de l’adresse', async () => {
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=6-6&entretienRang=2');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+    const l = container.querySelector('[data-ent-ligne="6-6"]') as HTMLElement;
+    expect(l.querySelector('[data-ent-detail]')).not.toBeNull();
+    const r = container.querySelector('[data-ent-mail="6-6"] [data-redaction]') as HTMLElement;
+    expect(r.getAttribute('data-a')).toBe('a.jorel+entretien-cas06@sansvisavis.com');
+    expect(r.getAttribute('data-objet')).toBe('2e RELANCE — entretien dépassé de 16 jours — 6 rue _TEST');
+    expect(window.location.search).toBe('?ecran=entretiens');
+    expect(posts).toEqual([]); // rien n'est parti : l'envoi reste au clic sur « Envoyer »
+  });
+  it('l’historique des relances de la ligne : alertes au service gestion et appels notés', async () => {
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/location' })); }); await calmer();
+    const l = container.querySelector('[data-ent-ligne="6-6"]') as HTMLElement;
+    await act(async () => { (l.querySelector('[aria-controls]') as HTMLElement).click(); }); await calmer();
+    expect([...l.querySelectorAll('[data-ent-relances] li')].map((x) => x.textContent)).toEqual([
+      'Alerte au service gestion n°2 le 01/12/2026', 'Alerte au service gestion n°1 le 16/11/2026', 'Appel le 25/11/2026 10:00 — Messagerie · rappeler — noté par jb.pons@sansvisavis.com']);
+  });
+});
+
+describe('🔴🔴 « Noter un appel »', () => {
+  it('la fenêtre : interlocuteur, date et heure (maintenant par défaut), résultat obligatoire ; l’envoi au serveur', async () => {
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/location' })); }); await calmer();
+    await act(async () => { (container.querySelector('[data-ent-noter-appel="6-6"]') as HTMLButtonElement).click(); }); await calmer();
+    const f = document.querySelector('[data-ent-fenetre-appel]') as HTMLElement;
+    expect(f.querySelector('[data-ent-appel-interlocuteur]')?.textContent).toBe('Interlocuteur : _TEST CAS 06 Dépassé J+16 · 06 12 34 56 78');
+    expect((f.querySelector('[data-ent-appel-quand]') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    const enregistrer = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer') as HTMLButtonElement;
+    await act(async () => { enregistrer.click(); }); await calmer();
+    expect(document.querySelector('[data-ent-appel-refus]')?.textContent).toBe('Choisissez le résultat de l’appel.');
+    expect(posts).toEqual([]);
+    await act(async () => { (f.querySelector('[data-ent-appel-resultat]') as HTMLElement).click(); }); await calmer();
+    const opt = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === 'Promet d’envoyer la facture') as HTMLElement;
+    await act(async () => { opt.click(); }); await calmer();
+    await act(async () => { enregistrer.click(); }); await calmer();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ action: 'appel', lotId: 6, locataireId: 6, resultat: 'promet_facture', commentaire: '' });
+    expect(document.querySelector('[data-ent-message]')?.textContent).toBe('✓ Appel noté — _TEST CAS 06 Dépassé J+16 : Promet d’envoyer la facture');
+  });
+});
