@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { demandeProposee, echeancesDuModele, pourDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
+import { demandeProposee, echeancesDuModele, ligneEquipementsConcernes, MODELES_AVEC_EQUIPEMENTS, pourDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
 import { categorieLigne, statutEcheance } from '../../../../lib/location/suiviEntretien';
@@ -55,7 +55,9 @@ export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntreti
   // la marque : la ligne (le locataire, ou le propriétaire d'un bien vacant) ; pour la demande, le propriétaire destinataire en plus
   const marque = proprietaire === undefined ? personneDe(l)
     : l.pour === 'proprietaire' ? { proprietaireId: proprietaire.id } : { locataireId: l.locataire.locataireId, proprietaireId: proprietaire.id };
-  const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature);
+  // 🔴 (20h56) la ligne « Équipement(s) concerné(s) » en gras dans le mail
+  const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature,
+    MODELES_AVEC_EQUIPEMENTS.includes(cle) ? [ligneEquipementsConcernes(echeancesDuModele(cle, l, aujourdhui))] : []);
   return { ...base, id: null, a, cc: [], cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, surlignageObjet: null,
     appel: { formule, civilites }, entretien: { lotId: l.lotId, ...marque, modele: cle } };
 }

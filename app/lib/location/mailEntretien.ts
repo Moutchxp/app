@@ -393,13 +393,26 @@ function texteProprietaire(cle: CleModeleBase, d: { logement: string; echeances:
  * Formule d'appel et signature ajoutées comme pour les autres ; {liste} = « — {entretien} » pour chaque entretien sans date. L'objet reçoit les entretiens
  * À SA place : « Entretien de votre bien — {entretiens} — date du dernier entretien, {adresse} » (pas la règle commune, qui les met avant l'adresse). PUR.
  */
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 20h56) « La liste des équipements et la liste des informations demandées sont mélangées » : la ligne « Équipement concerné :
+ * Chaudière » (« Équipements concernés : Chaudière et Ramonage » à partir de deux), EN GRAS dans le mail, puis la demande et ses deux tirets. PUR.
+ */
+const DEUX_INFORMATIONS = '— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.';
+const nombreEquipements = (es: readonly Pick<EcheanceEntretien, 'sorte' | 'nom'>[]): number => new Set(es.map((e) => libelleEntretien(e))).size;
+export function ligneEquipementsConcernes(es: readonly Pick<EcheanceEntretien, 'sorte' | 'nom'>[]): string {
+  return `${nombreEquipements(es) > 1 ? 'Équipements concernés' : 'Équipement concerné'} : ${nomsEntretiensObjet(es)}`;
+}
+/** Les modèles qui portent la ligne « Équipement(s) concerné(s) » (en gras dans le mail). PUR. */
+export const MODELES_AVEC_EQUIPEMENTS: readonly CleModeleEntretien[] = ['p_demande', 'p_info_echange', 'p_info_message'];
+
 function texteDemandeProprietaire(d: { logement: string; echeances: readonly EcheanceEntretien[] }): { objet: string; texte: string } {
-  const liste = d.echeances.map((e) => `— ${libelleEntretien(e)}`).join('\n');
   const noms = nomsEntretiensObjet(d.echeances);
+  const plusieurs = nombreEquipements(d.echeances) > 1;
   return { objet: `Entretien de votre bien — ${noms !== '' ? `${noms} — ` : ''}date du dernier entretien, ${d.logement}`, texte: [
-    `Dans le cadre de la gestion de votre bien situé ${d.logement}, nous assurons le suivi de l’entretien périodique des équipements suivants :`,
-    liste,
-    'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous communiquer, pour chacun de ces équipements :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+    // 🔴 (Arno, 01/12/2026, 20h56) les équipements, puis la demande : séparés
+    `Dans le cadre de la gestion de votre bien situé ${d.logement}, nous assurons le suivi de l’entretien périodique de ses équipements.`,
+    ligneEquipementsConcernes(d.echeances),
+    `Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous indiquer${plusieurs ? ', pour chacun' : ''} :\n${DEUX_INFORMATIONS}`, // « , pour chacun » sans virgule devant le deux-points
     'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien.',
     'Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la transmettre en réponse à ce mail : nous la conserverons dans le dossier de votre bien.',
     'Nous vous remercions par avance de votre retour et restons à votre disposition pour tout complément d’information.',
@@ -412,23 +425,25 @@ function texteDemandeProprietaire(d: { logement: string; echeances: readonly Ech
  * la règle G2 (« échange » : juste avant l'adresse ; « message laissé » : à sa place, avant « suite à notre appel »). PUR.
  */
 function texteInfoProprietaire(cle: 'p_info_echange' | 'p_info_message', d: { logement: string; echeances: readonly EcheanceEntretien[] }): { objet: string; texte: string } {
-  const liste = d.echeances.map((e) => `— ${libelleEntretien(e)}`).join('\n');
   const noms = nomsEntretiensObjet(d.echeances);
   const avecNoms = (x: string): string => (noms !== '' ? `${x} — ${noms}` : x);
-  const deuxPoints = '— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.';
+  const plusieurs = nombreEquipements(d.echeances) > 1;
   if (cle === 'p_info_echange') return { objet: `${avecNoms('Suite à notre échange téléphonique — entretien de votre bien')} — ${d.logement}`, texte: [
     'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
-    `Comme convenu, je vous adresse ce mail afin que vous puissiez nous communiquer facilement, en simple réponse, pour les équipements suivants de votre bien situé ${d.logement} :`,
-    `${liste}\n${deuxPoints}`,
+    // 🔴 (Arno, 01/12/2026, 20h56) les équipements, puis la demande : séparés
+    `Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, deux informations concernant l’entretien de votre bien situé ${d.logement}.`,
+    ligneEquipementsConcernes(d.echeances),
+    `${plusieurs ? 'Pour chacun, merci de nous indiquer' : 'Merci de nous indiquer'} :\n${DEUX_INFORMATIONS}`,
     'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien.',
     'Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la joindre : nous la conserverons dans le dossier de votre bien. Ces informations nous permettront de nous assurer auprès de vos locataires du respect de leurs obligations d’entretien.',
     'Nous restons à votre disposition pour tout complément d’information.',
   ].join('\n\n') };
   return { objet: `${avecNoms('Entretien de votre bien')} — suite à notre appel, ${d.logement}`, texte: [
     'Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
-    `Notre appel concernait le suivi de l’entretien périodique des équipements suivants de votre bien situé ${d.logement} :`,
-    liste,
-    `Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous communiquer, en réponse à ce mail :\n${deuxPoints}`,
+    // 🔴 (Arno, 01/12/2026, 20h56) les équipements, puis la demande : séparés
+    `Notre appel concernait le suivi de l’entretien périodique de votre bien situé ${d.logement}.`,
+    ligneEquipementsConcernes(d.echeances),
+    `Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous indiquer${plusieurs ? ', pour chacun,' : ''} en réponse à ce mail :\n${DEUX_INFORMATIONS}`,
     'Ce suivi est fait dans votre intérêt. Un équipement régulièrement entretenu préserve la sécurité des occupants et la bonne conservation de votre bien. En cas de sinistre, le justificatif d’entretien facilite également le règlement du dossier.',
     'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien. Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la transmettre : nous la conserverons dans le dossier de votre bien.',
     'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.',

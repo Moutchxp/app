@@ -275,8 +275,9 @@ const echapper = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '
  * « deux lignes vides » qu'Arno demande. On écrit donc chaque ligne telle quelle — c'est aussi la forme que
  * l'éditeur produit lui-même (`<p><br /></p>` pour une ligne vide).
  */
-export function lignesVersHtml(texte: string): string {
-  return texte.split('\n').map((l) => (l === '' ? '<p><br /></p>' : `<p>${echapper(l)}</p>`)).join('');
+/** `gras` (🔴 Arno, 01/12/2026, 20h56) : les lignes, telles quelles, à écrire en gras (ex. « Équipement concerné : Chaudière ») ; absent : rien en gras. */
+export function lignesVersHtml(texte: string, gras: readonly string[] = []): string {
+  return texte.split('\n').map((l) => (l === '' ? '<p><br /></p>' : gras.includes(l.trim()) ? `<p><strong>${echapper(l)}</strong></p>` : `<p>${echapper(l)}</p>`)).join('');
 }
 
 /**
@@ -287,12 +288,13 @@ export function lignesVersHtml(texte: string): string {
 export function brouillonMailSyndic(
   pret: { objet: string; surlignage: [number, number] | null; corps: string },
   signature: { texte?: string | null; html?: string | null },
+  /** 🔴 (01/12/2026, 20h56) les lignes du corps à mettre en gras dans la version HTML (absent : aucune) */ gras: readonly string[] = [],
 ): { objet: string; corps: string; corpsHtml: string; surlignageObjet: [number, number] | null; curseurEnFinDObjet: true } {
   const sigTexte = (signature.texte ?? '').trim();
   const sigHtml = (signature.html ?? '').trim();
   // Le dernier morceau vide de « …\n\n\n » est la ligne où commence la signature : on ne l'écrit pas deux fois.
   const lignes = pret.corps.endsWith('\n') ? pret.corps.slice(0, -1) : pret.corps;
-  const html = lignesVersHtml(lignes);
+  const html = lignesVersHtml(lignes, gras);
   return {
     objet: pret.objet,
     corps: `${pret.corps}${sigTexte}`,

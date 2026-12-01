@@ -25,9 +25,9 @@ describe('🔴🔴 le texte EXACT d’Arno', () => {
     const t = M.texteModeleEntretien('p_demande', { logement: ADR, echeances: M.echeancesDuModele('p_demande', l, '2026-12-01'), aujourdhui: '2026-12-01' });
     expect(t.objet).toBe(`Entretien de votre bien — Chaudière et Ramonage — date du dernier entretien, ${ADR}`);
     expect(t.texte).toBe([
-      `Dans le cadre de la gestion de votre bien situé ${ADR}, nous assurons le suivi de l’entretien périodique des équipements suivants :`,
-      '— Chaudière\n— Ramonage',
-      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous communiquer, pour chacun de ces équipements :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+      `Dans le cadre de la gestion de votre bien situé ${ADR}, nous assurons le suivi de l’entretien périodique de ses équipements.`, // 🔴 (20h56)
+      'Équipements concernés : Chaudière et Ramonage',
+      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous indiquer, pour chacun :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
       'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien.',
       'Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la transmettre en réponse à ce mail : nous la conserverons dans le dossier de votre bien.',
       'Nous vous remercions par avance de votre retour et restons à votre disposition pour tout complément d’information.',
@@ -72,8 +72,9 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à appel » AU PR
     expect(t.objet).toBe(`Suite à notre échange téléphonique — entretien de votre bien — Chaudière et Ramonage — ${ADR}`);
     expect(t.texte).toBe([
       'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
-      `Comme convenu, je vous adresse ce mail afin que vous puissiez nous communiquer facilement, en simple réponse, pour les équipements suivants de votre bien situé ${ADR} :`,
-      '— Chaudière\n— Ramonage\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+      `Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, deux informations concernant l’entretien de votre bien situé ${ADR}.`, // 🔴 (20h56)
+      'Équipements concernés : Chaudière et Ramonage',
+      'Pour chacun, merci de nous indiquer :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
       'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien.',
       'Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la joindre : nous la conserverons dans le dossier de votre bien. Ces informations nous permettront de nous assurer auprès de vos locataires du respect de leurs obligations d’entretien.',
       'Nous restons à votre disposition pour tout complément d’information.',
@@ -84,9 +85,9 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à appel » AU PR
     expect(t.objet).toBe(`Entretien de votre bien — Chaudière et Ramonage — suite à notre appel, ${ADR}`);
     expect(t.texte).toBe([
       'Nous avons tenté de vous joindre ce jour par téléphone, sans succès, et vous avons laissé un message.',
-      `Notre appel concernait le suivi de l’entretien périodique des équipements suivants de votre bien situé ${ADR} :`,
-      '— Chaudière\n— Ramonage',
-      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous communiquer, en réponse à ce mail :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
+      `Notre appel concernait le suivi de l’entretien périodique de votre bien situé ${ADR}.`, // 🔴 (20h56)
+      'Équipements concernés : Chaudière et Ramonage',
+      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous indiquer, pour chacun, en réponse à ce mail :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.',
       'Ce suivi est fait dans votre intérêt. Un équipement régulièrement entretenu préserve la sécurité des occupants et la bonne conservation de votre bien. En cas de sinistre, le justificatif d’entretien facilite également le règlement du dossier.',
       'Sans indication contraire de votre part, nous retiendrons un entretien annuel, à renouveler chaque année à la date anniversaire du dernier entretien. Si vous disposez de la dernière facture ou attestation d’entretien, n’hésitez pas à nous la transmettre : nous la conserverons dans le dossier de votre bien.',
       'Nous restons à votre disposition pour tout complément d’information, par retour de mail ou par téléphone.',
@@ -109,5 +110,37 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à appel » AU PR
     expect(['joint', 'promet_facture', 'messagerie', 'injoignable'].map((r) => M.modeleSuiteAppel(r, 'proprietaire', true))).toEqual(['p_info_echange', 'p_info_echange', 'p_info_message', null]);
     expect(['joint', 'messagerie'].map((r) => M.modeleSuiteAppel(r, 'proprietaire'))).toEqual(['p_appel_echange', 'p_appel_message']); // bien vacant
     expect(['joint', 'messagerie'].map((r) => M.modeleSuiteAppel(r, 'locataire', true))).toEqual(['appel_echange', 'appel_message']);
+  });
+});
+
+describe('🔴🔴 (Arno, 01/12/2026, 20h56) les équipements et la demande SÉPARÉS : un équipement (singulier), et la ligne en gras', () => {
+  const un = [sansDate(1)];
+  const paragraphes = (cle: 'p_demande' | 'p_info_echange' | 'p_info_message') => M.texteModeleEntretien(cle, { logement: ADR, echeances: un, aujourdhui: '2026-12-01' }).texte.split('\n\n');
+  it('« Demande au propriétaire » avec un seul équipement', () => {
+    expect(paragraphes('p_demande').slice(0, 3)).toEqual([`Dans le cadre de la gestion de votre bien situé ${ADR}, nous assurons le suivi de l’entretien périodique de ses équipements.`,
+      'Équipement concerné : Chaudière',
+      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous indiquer :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.']);
+  });
+  it('« Suite à appel — échange (propriétaire) » avec un seul équipement', () => {
+    expect(paragraphes('p_info_echange').slice(1, 4)).toEqual([`Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, deux informations concernant l’entretien de votre bien situé ${ADR}.`,
+      'Équipement concerné : Chaudière', 'Merci de nous indiquer :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.']);
+  });
+  it('« Suite à appel — message laissé (propriétaire) » avec un seul équipement', () => {
+    expect(paragraphes('p_info_message').slice(1, 4)).toEqual([`Notre appel concernait le suivi de l’entretien périodique de votre bien situé ${ADR}.`,
+      'Équipement concerné : Chaudière',
+      'Afin de pouvoir nous assurer auprès de vos locataires du respect de leurs obligations d’entretien, nous vous serions reconnaissants de bien vouloir nous indiquer en réponse à ce mail :\n— la date du dernier entretien réalisé ;\n— la périodicité d’entretien à respecter.']);
+  });
+  it('trois équipements : « Chaudière, Ramonage et Adoucisseur » ; la ligne en GRAS dans la version HTML seulement ; les autres mails sans gras', async () => {
+    expect(M.ligneEquipementsConcernes([sansDate(1), sansDate(2, 'ramonage'), sansDate(3, 'autre', 'Adoucisseur')])).toBe('Équipements concernés : Chaudière, Ramonage et Adoucisseur');
+    const { brouillonMailSyndic } = await import('../gestion/mailSyndic');
+    const c = brouillonMailSyndic({ objet: 'O', surlignage: null, corps: 'Bonjour,\n\nÉquipement concerné : Chaudière\n\nMerci.' }, {}, ['Équipement concerné : Chaudière']);
+    expect(c.corpsHtml).toContain('<p><strong>Équipement concerné : Chaudière</strong></p>');
+    expect(c.corps).toContain('Équipement concerné : Chaudière');
+    expect(brouillonMailSyndic({ objet: 'O', surlignage: null, corps: 'Équipement concerné : Chaudière' }, {}).corpsHtml).not.toContain('<strong>');
+    expect(M.MODELES_AVEC_EQUIPEMENTS).toEqual(['p_demande', 'p_info_echange', 'p_info_message']);
+  });
+  it('les modèles locataire (et Rappels / Urgence, et les biens vacants) ne portent pas cette ligne', () => {
+    for (const m of [...M.MODELES_ENTRETIEN, ...M.MODELES_PROPRIETAIRE])
+      expect(M.texteModeleEntretien(m.cle, { logement: ADR, echeances: [{ ...sansDate(1), dateAnniversaire: '2026-11-20' }], aujourdhui: '2026-12-01', rang: 3 }).texte, m.cle).not.toMatch(/Équipements? concernés? :/);
   });
 });
