@@ -414,17 +414,22 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h59, point 4) « Propriétaire à rensei
   });
 });
 
-describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 2) « Envoyer un mail » : la trame rouge d’alerte, la classe PARTAGÉE du « 20 % à restituer »', () => {
+describe('🔴🔴 (Arno, 01/12/2026, 18h04, remplace 17h29) « Envoyer un mail » : le vrai rouge, texte blanc — le style PARTAGÉ des boutons principaux', () => {
   it('Location (lien vers la Gestion) : la classe partagée ; le comportement ne change pas', async () => {
     await monter();
     await act(async () => { (container.querySelector('[data-ent-ligne="7-1"] [data-vgp-deplier]') as HTMLButtonElement).click(); });
     const b = container.querySelector('[data-ent-envoyer-mail="7-1"]') as HTMLAnchorElement;
-    expect(b.className).toBe('svv-btn svv-btn-outline gst-btn vgp-envoyer-mail trame-alerte');
+    expect(b.className).toBe('svv-btn svv-btn-primary gst-btn vgp-envoyer-mail');
+    // la même classe que « Enregistrer les modifications » et « Relever maintenant »
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('<button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={releveEnCours}');
+    expect(readFileSync('app/globals.css', 'utf8')).toContain('.svv-btn-primary{background:var(--color-svv-red);color:#fff;');
     expect(b.getAttribute('href')).toBe('/admin/gestion?ecran=entretiens&entretienMail=7-1');
   });
   it('la règle : une seule, dans globals.css, jetons du thème (clair et sombre), aucune copie dans les écrans', () => {
     const g = readFileSync('app/globals.css', 'utf8');
     expect(g.match(/\.trame-alerte\{|\.trame-alerte:hover\{/g)).toHaveLength(1);
+    // 🔴 (18h04) la trame rouge clair reste celle de « 20 % à restituer » et « Entretiens » en alerte ; « Envoyer un mail » ne la porte plus
+    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).not.toContain('trame-alerte');
     for (const f of ['location/MailEntretien.tsx', 'location/Entretiens.tsx', 'location/BoutonVingtPourcent.tsx', 'gestion/ColonneMode.tsx', 'gestion/PleinEcranBoite.tsx'])
       expect(readFileSync(`app/(admin)/admin/(protected)/${f}`, 'utf8'), f).not.toMatch(/trame-alerte[^'"` ]*\{/);
   });
