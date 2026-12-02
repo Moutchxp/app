@@ -3030,6 +3030,24 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
      Entretiens 3 ;
   4. bail 542 (28 avenue Marceau, JEULIN) à relier à la ligne 847 par l'équipe.
 
+### 02/12/2026, 01h11 et 01h16 — bloc d'état retiré des trois suivis, colonne de la boîte gardée, coordonnées des locataires — `cecd1ee1`, `b9fb31ca`, `04d9ae5c` (NON en production, NON poussé, aucune migration)
+- `cecd1ee1` : « Assurance locataire », « Assurance PNO », « Taxe foncière » de la Gestion SANS le bloc d'état (accord d'Arno pour ces trois écrans) —
+  même mécanisme qu'« Entretiens » (`sansBlocVingt`) ; « ← Retour à la Gestion » et l'écran Gestion inchangés. Les pages pleines de la Location n'ont jamais eu ce bloc.
+- `b9fb31ca` : la colonne de la boîte mail en plein écran RESTE à gauche. CAUSE : elle n'existait que dans `PleinEcranBoite` (portail `ColonneMode` +
+  `data-gst-plein`), rendu sur l'écran « boîte » seulement ; un raccourci changeait d'écran, la boîte se démontait, la barre rendait ses tuiles. REMÈDE :
+  chaque entrée pose `col=boite` (`ecranUrl` : lu, écrit, comparé ; `colonneSuivante`, pure) et GestionVue garde la même `PleinEcranBoite` (`boiteAvec`)
+  qui rend l'écran à droite, entrée active en évidence ; une étiquette ramène à la boîte ; « Précédent », rechargement et `?retour=` de la fiche du bien
+  la gardent ; Événements : une seule colonne, titre et compteur en tête de l'écran. Hors plein écran : rien ne change. Il n'existe pas de boîte en plein
+  écran dans la Location : la règle vaut pour la Gestion, où vivent tous ces raccourcis (Préavis, 20 %, Entretiens et les trois suivis compris).
+- `04d9ae5c` : coordonnées dans la ligne dépliée des QUATRE suivis. CAUSE : une ligne adressée au PROPRIÉTAIRE (PNO, taxe foncière, bien vacant des
+  Entretiens) chargeait ses coordonnées avec une liste de locataires VIDE — « — » même quand le bien était loué (recette : 11bis rue Bourgeois,
+  Deuil-la-Barre, NOEL Rachel en place ; la production n'a pas été lue). REMÈDE : `locatairesEnPlaceDesLots`, tous les colocataires, « Bien vacant »
+  (`ContactsSortie.vacant`), même composant `Coordonnees`, agencement inchangé ; champ « À » : locataires en place ET propriétaires avec leur rôle
+  (`suggestionsDeLaLigne`), « un mail = un destinataire » sur chaque personne (`groupesUnDestinataire`). Recette : PNO et TF 384 lignes avec locataire, 91 vacantes.
+- Vérifié au banc Chrome (vrais composants, données de la recette anonymisées) : les 12 raccourcis, Réception, Précédent, hors plein écran ; une ligne de
+  chaque suivi ; ordinateur et 390 px, clair et sombre — captures `.captures/verif-colonne-coordonnees/`. Les suggestions du champ « À » sont éprouvées
+  par vitest (le banc n'a pas de contexte d'envoi). Scripts `1` à `6` NON recalés.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
