@@ -2356,6 +2356,9 @@ ${CSS_BOUTON_PILULE}
 /* L'en-tête de page (titre + phrase) se replie : son titre et sa phrase repassent dans le bandeau compact, qui les
    porte l'un à côté de l'autre. Rien n'est retiré — c'est un déménagement, et il est réversible au clic sur retour. */
 :root[data-gst-plein="1"] .svv-page-head{display:none}
+/* (Arno, 02/12/2026, 10h34) un ecran de suivi ouvert DANS la colonne de la boite (col=boite) garde SON en-tete : son titre, sa phrase, et le bouton
+   coulissant du module en haut a droite — la regle du dessus ne vise que l'en-tete de la Gestion */
+:root[data-gst-plein="1"] .pe-ecran-colonne :is([data-ecran-entretiens], [data-ecran-vingt-pourcent]) > .svv-page-head{display:block}
 .gst-bandeau--compact{padding:6px 10px;margin-bottom:.6rem;gap:.5rem}
 .gst-bandeau-titre{display:inline-flex;align-items:center;gap:.4rem;font-size:15px;font-weight:700;color:var(--color-svv-ink)}
 /* LOT 5-FUSION — L'EN-TÊTE D'UNE COLONNE : son titre, et son bouton « Plein écran » au bout. Il passe à la ligne sur
