@@ -20,6 +20,10 @@ vi.mock('./sondeLocation', () => ({ colonneExisteMemo: vi.fn(async (_t: string, 
 vi.mock('./rentreOccupeRepo', () => ({ bailEnPlace: vi.fn(async () => false) }));
 vi.mock('../gestion/schema', async (orig) => ({ ...(await orig()), suppressionPersonneDisponible: vi.fn(async () => true), honorairesGestionDisponible: vi.fn(async () => false) }));
 vi.mock('../gestion/traceJournal', () => ({ colonnesTrace: vi.fn(async () => ({ colonnes: '', marques: '', valeurs: [] })) }));
+// 🔴 (Arno, 02/12/2026, 15h10) la ligne du Suivi qui SEMBLE correspondre au bail : aucune par défaut ; l'épreuve « refus d'un doublon » la pose
+const corr = vi.hoisted(() => ({ lignes: [] as { id: number; mois: string; proprietaire: string; locataire: string; totalHt: number; dateSignature: string }[], ecartees: [] as number[] }));
+vi.mock('./suivi/ligneCorrespondanteRepo', () => ({ lignesCorrespondantesDuBail: vi.fn(async () => corr.lignes),
+  ecarterLigneCorrespondante: vi.fn(async (_b: number, id: number) => { corr.ecartees.push(id); return { etat: 'ok', data: { ligneId: id, bailId: _b } }; }) }));
 vi.mock('../gestion/annuaireEditionRepo', () => ({ marquerPersonneSupprimeeTx: vi.fn(async (qq: typeof q, _s: string, id: number) => qq('UPDATE gestion_annuaire_locataire SET supprime_le = now() WHERE id = $1', [id])) }));
 
 import { alerteMoisCompte, dateSignatureProposee } from './moisCompte';
@@ -29,7 +33,7 @@ import { planSuppression, supprimerLocation } from './suivi/suppressionLocationR
 import { restaurerFicheLocataire } from './restaurerFicheLocataire';
 
 const ecritures = () => requetes.filter((r) => /^\s*(INSERT|UPDATE|DELETE)/i.test(r.sql));
-beforeEach(() => { requetes.length = 0; q.mockClear(); routeur = () => ({ rows: [] }); });
+beforeEach(() => { requetes.length = 0; q.mockClear(); routeur = () => ({ rows: [] }); corr.lignes = []; corr.ecartees = []; });
 
 describe('🔴🔴 A — le mois compté d’une nouvelle location = le mois de la date d’entrée', () => {
   it('la date de signature proposée est la date d’entrée, tant qu’on ne l’a pas changée à la main', () => {
@@ -219,5 +223,28 @@ describe('🔴 F — le journal enregistre le compte RÉELLEMENT connecté', () 
     await supprimerLocation(854, { id: 2, libelle: 'a.jorel@sansvisavis.com' });
     const j = ecritures().find((x) => x.sql.includes('INSERT INTO gestion_journal'))!;
     expect(j.params.slice(3, 5)).toEqual([2, 'a.jorel@sansvisavis.com']);
+  });
+});
+
+describe('🔴🔴 (Arno, 02/12/2026, 15h10) une ligne du Suivi qui SEMBLE être celle du bail : la nouvelle ligne REFUSÉE par le serveur tant qu’elle n’est pas écartée', () => {
+  const C847 = { id: 847, mois: 'octobre 2026', proprietaire: 'JEULIN', locataire: 'PIEULHET', totalHt: 425.66, dateSignature: '2026-10-01' };
+  it('le bloc 4 de la fiche locataire (aucun choix) : REFUS, rien n’est écrit, le motif dit la ligne et les deux gestes', async () => {
+    routeur = routeurSuivi([]); corr.lignes = [C847];
+    const r = await enregistrerActiviteBail(542, SAISIE, AUTEUR);
+    expect(r.etat).toBe('refus');
+    if (r.etat !== 'refus') return;
+    expect(r.motif).toContain('Une ligne du Suivi semble correspondre à ce bail : octobre 2026 — JEULIN / PIEULHET — 425,66 € HT');
+    expect(r.motif).toContain('« Ce n’est pas la même location »');
+    expect(ecritures()).toEqual([]);
+  });
+  it('« nouvelle » choisie en connaissance de cause (« Nouveau locataire ») : l’écart est journalisé, la ligne est créée', async () => {
+    routeur = routeurSuivi([]); corr.lignes = [C847];
+    const r = await enregistrerActiviteBail(542, { ...SAISIE, ligneImportee: 'nouvelle' }, AUTEUR);
+    expect(r.etat).toBe('ok');
+    expect(corr.ecartees).toEqual([847]);
+  });
+  it('aucune ligne correspondante : rien ne change (la ligne est créée comme avant)', async () => {
+    routeur = routeurSuivi([]);
+    expect((await enregistrerActiviteBail(542, SAISIE, AUTEUR)).etat).toBe('ok');
   });
 });

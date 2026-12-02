@@ -33,7 +33,7 @@ import { lireDossierLocation, modifierDossierLocation } from '../../../../../../
 import { ECRAN_DOSSIER } from '../../../../../../lib/location/dossierLocation';
 import { enregistrerFicheLocataire, lireFicheLocataireCartes } from '../../../../../../lib/location/ficheLocataireCartesRepo';
 import { ECRAN_FICHE_LOCATAIRE } from '../../../../../../lib/location/ficheLocataireCartes';
-import { enregistrerSuiviLocataire, lireSuiviLocataire } from '../../../../../../lib/location/suiviLocataireRepo';
+import { enregistrerSuiviLocataire, gesteLigneCorrespondante, lireSuiviLocataire } from '../../../../../../lib/location/suiviLocataireRepo';
 import { enregistrerConditionsFicheLocataire, lireConditionsFicheLocataire } from '../../../../../../lib/location/conditionsFicheLocataireRepo';
 import { ECRAN_FICHE_LOCATAIRE_LOCATION } from '../../../../../../lib/location/suiviLocataire';
 import { motifExclusiviteAdresse } from '../../../../../../lib/gestion/adresseCoproExclusivite';
@@ -231,6 +231,13 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
         const trace = { sessionId: (await lireSessionCuration(request)).jti, ecran: ECRAN_FICHE_LOCATAIRE_LOCATION };
         const issue = await avecTrace(trace, () => enregistrerConditionsFicheLocataire(id, corps, auteur));
         return Response.json(issue, { status: issue.etat === 'conflit' ? 409 : 200, headers: ENTETES });
+      }
+      // 🔴🔴 Arno (02/12/2026, 15h10) — le bloc 4 de la fiche locataire : « Rattacher à cette ligne » (seul le lien est posé) / « Ce n'est pas la même location »
+      case 'rattacher-ligne-correspondante':
+      case 'ecarter-ligne-correspondante': {
+        if (id === null) return incomplet();
+        const issue = await gesteLigneCorrespondante(id, corps, corps.action === 'rattacher-ligne-correspondante' ? 'rattacher' : 'ecarter', auteur);
+        return Response.json(issue, { status: 200, headers: ENTETES });
       }
       // 🔴 Arno (26/10/2026) — le bloc 4 de la fiche locataire (Location) : la MÊME ligne de suivi mise à jour, ou créée rattachée au bail.
       case 'enregistrer-suivi-locataire': {

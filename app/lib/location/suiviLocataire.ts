@@ -1,4 +1,5 @@
 import { lireMontant, lireTauxPourcent, verifierActivite, type TypeActivite } from './suivi/suivi';
+import type { LigneCorrespondante } from './suivi/ligneCorrespondante';
 import type { HonorairesTtcFormulaire } from './suivi/formulaireVersSuivi';
 import type { SuiviDossier } from './dossierLocation';
 
@@ -34,7 +35,9 @@ export type CourantSuivi =
   | { sorte: 'ligne'; activiteId: number; bailId: number; lotId: number; titre: string; version: string; suivi: SuiviDossier; valide: boolean;
     locataireIds: number[]; conversion: ConversionLue | null; enPlace: { dateMandat: string | null } | null }
   /** Un bail sans ligne de suivi : le bloc est vide ; enregistrer CRÉE la ligne, rattachée à ce bail. */
-  | { sorte: 'sans_ligne'; bailId: number; lotId: number; titre: string; locataireIds: number[]; enPlace: { dateMandat: string | null } | null }
+  | { sorte: 'sans_ligne'; bailId: number; lotId: number; titre: string; locataireIds: number[]; enPlace: { dateMandat: string | null } | null;
+    /** 🔴🔴 (Arno, 02/12/2026, 15h10) les lignes du Suivi (importées, sans bail) qui SEMBLENT être celle de ce bail : le bloc ne se dit pas vide */
+    correspondances?: LigneCorrespondante[] }
   /** La ligne du Suivi n'a pas de bail (reprise du fichier, « non rattachée ») : rien n'est lu ni écrit ici. */
   | { sorte: 'non_rattache' }
   /** Le locataire n'a aucun bail : rien à suivre. */

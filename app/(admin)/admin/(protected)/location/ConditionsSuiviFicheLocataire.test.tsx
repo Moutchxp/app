@@ -144,3 +144,41 @@ describe('les blocs 3 et 4 sur la fiche du locataire', () => {
     expect(fetchs).not.toHaveBeenCalled();
   });
 });
+
+describe('🔴🔴 (Arno, 02/12/2026, 15h10 et 15h19) une ligne du Suivi qui SEMBLE être celle du bail : proposée, jamais « vide », jamais automatique', () => {
+  const C847 = { id: 847, mois: 'octobre 2026', proprietaire: 'JEULIN', locataire: 'PIEULHET', totalHt: 425.66, dateSignature: '2026-10-01' };
+  const sansLigne = (correspondances: unknown[]) => etat4({ courant: { sorte: 'sans_ligne', bailId: 551, lotId: 7, titre: 'x', locataireIds: [541], enPlace: null, correspondances } });
+  it('la ligne repliée ne dit plus « suivi commercial non renseigné » ; le bloc 4 propose la ligne, ses deux gestes, et ne choisit rien d’office', async () => {
+    bloc4 = sansLigne([C847]);
+    rendre();
+    expect(ligne().textContent).toContain('une ligne du Suivi semble correspondre');
+    expect(ligne().textContent).not.toContain('non renseigné');
+    await cliquer(ligne());
+    const b = container.querySelector('[data-correspondances-suivi]') as HTMLElement;
+    expect(b.textContent).toContain('Une ligne du Suivi semble correspondre à ce bail : octobre 2026 — JEULIN / PIEULHET — 425,66 € HT');
+    expect(b.querySelector('[data-rattacher-correspondance="847"]')?.textContent).toBe('Rattacher à cette ligne');
+    expect(b.querySelector('[data-ecarter-correspondance="847"]')?.textContent).toBe('Ce n’est pas la même location');
+    expect(document.querySelector('[data-repere="confirmer-correspondance"], [role="dialog"]')).toBeNull();
+  });
+  it('ambiguë : deux lignes, toutes deux proposées', async () => {
+    bloc4 = sansLigne([C847, { ...C847, id: 900, mois: 'novembre 2026' }]);
+    rendre(); await cliquer(ligne());
+    expect(container.querySelector('[data-correspondances-plusieurs]')?.textContent).toBe('2 lignes du Suivi semblent correspondre à ce bail :');
+    expect([...container.querySelectorAll('[data-correspondance]')].map((x) => x.getAttribute('data-correspondance'))).toEqual(['847', '900']);
+  });
+  it('« Rattacher à cette ligne » : la confirmation d’abord, puis la demande au serveur (rien d’autre) ; « Ce n’est pas la même location » : la sienne', async () => {
+    bloc4 = sansLigne([C847]);
+    const posts: Record<string, unknown>[] = [];
+    global.fetch = vi.fn(async (_u: unknown, init?: RequestInit) => { posts.push(JSON.parse(String(init?.body))); return { ok: true, json: async () => ({ etat: 'ok', data: { ligneId: 847, bailId: 551 } }) } as unknown as Response; }) as unknown as typeof fetch;
+    rendre(); await cliquer(ligne());
+    await cliquer(container.querySelector('[data-rattacher-correspondance="847"]'));
+    expect(posts).toEqual([]);
+    expect(document.body.textContent).toContain('Seul le lien entre la ligne et le bail est posé : aucune ligne n’est créée, aucun montant ni aucune date ne change.');
+    await cliquer([...document.querySelectorAll('button')].find((x) => x.textContent === 'Rattacher'));
+    expect(posts).toEqual([{ action: 'rattacher-ligne-correspondante', id: 541, bailId: 551, ligneId: 847 }]);
+    expect(lire4).toHaveBeenCalled();
+    await cliquer(container.querySelector('[data-ecarter-correspondance="847"]'));
+    await cliquer([...document.querySelectorAll('button')].find((x) => x.textContent === 'Écarter'));
+    expect(posts[1]).toEqual({ action: 'ecarter-ligne-correspondante', id: 541, bailId: 551, ligneId: 847 });
+  });
+});

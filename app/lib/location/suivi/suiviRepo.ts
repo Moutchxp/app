@@ -1,4 +1,6 @@
 import 'server-only';
+import { ecarterLigneCorrespondante, lignesCorrespondantesDuBail } from './ligneCorrespondanteRepo';
+import { motifCorrespondance } from './ligneCorrespondante';
 import { enregistrerAdressePersonne } from '../../adresse/personneAdresseRepo'; // 🔴 lot 7c — le format unique de l'adresse d'une personne
 import { adresseDeLaLigne, controlerAdresse } from '../../gestion/adresseSaisieRepo';
 import type { MetaAdresse } from '../../gestion/adresseSaisie';
@@ -1164,6 +1166,16 @@ async function enregistrerActiviteBailTx(bailId: unknown, brut: unknown, auteur:
       if ((r.rowCount ?? 0) === 0) throw new RefusSuivi('Cette ligne importée vient d’être modifiée : rien n’a été enregistré.');
       await journaliserChoixLigneImportee(q, { activiteId: cible.id, action: 'ligne_importee_reliee', bailId: id, lignes: [cible], auteur });
       return { etat: 'ok', data: { id: cible.id } } as const;
+    }
+    /* 🔴🔴 Arno (02/12/2026, 15h10) — UNE LIGNE DU SUIVI QUI SEMBLE ÊTRE CELLE DE CE BAIL (même bien ou adresse, même propriétaire, même locataire, mois
+       de l'entrée ± 1, même total HT à 0,01 € près : `ligneCorrespondante.ts`) : la nouvelle ligne est REFUSÉE tant qu'elle n'est pas écartée (« Ce n'est
+       pas la même location ») ; le choix « nouvelle » de « Nouveau locataire » est un écart explicite — il est journalisé comme tel. */
+    if (!seule && !dejaLigne && typeLigne === 'bail') {
+      const corr = await lignesCorrespondantesDuBail(id, q);
+      if (corr.length > 0) {
+        if (choix !== 'nouvelle') return { etat: 'refus', motif: motifCorrespondance(corr) } as const;
+        for (const l of corr) await ecarterLigneCorrespondante(id, l.id, auteur, q);
+      }
     }
     /* 🔴🔴 Arno (30/11/2026, 14h55) — « On ne doit pas saisir deux fois la même information » : une ligne NOUVELLE de ce bail dont une case
        d'honoraires arrive vide (0) prend celle du formulaire locataire (conditions d'entrée, la source) ; une case remplie à l'écran reste telle

@@ -9,6 +9,7 @@ import { bailEnPlace, bauxEnPlace } from './rentreOccupeRepo';
 import { libelleOrigineContact, type OrigineContact, type TypeActivite } from './suivi/suivi';
 import { conditionsEntreeDisponible } from './conditionsEntreeRepo';
 import { honorairesDuBail } from './suivi/honorairesSuiviRepo';
+import { ecarterLigneCorrespondante, lignesCorrespondantesDuBail, rattacherLigneCorrespondante } from './suivi/ligneCorrespondanteRepo';
 import { ttcDuFormulaireLu, type HonorairesTtcFormulaire } from './suivi/formulaireVersSuivi';
 import { suiviValide, type BailDuLocataire, type ConversionLue, type CourantSuivi, type LectureSuiviLocataire, type ResumeLigneSuivi } from './suiviLocataire';
 
@@ -111,7 +112,10 @@ export async function lireSuiviLocataire(locataireId: number, o: { bailId?: numb
     const locs = (await query<{ id: string }>('SELECT DISTINCT locataire_id::text AS id FROM gestion_annuaire_occupation WHERE bail_id = $1 ORDER BY 1', [bailCourant])).rows.map((r) => n(r.id));
     const enPlace = await bailEnPlace(bailCourant)
       ? { dateMandat: (await bauxEnPlace({ locataireId })).find((x) => x.bailId === bailCourant)?.dateMandat ?? null } : null;
-    courant = { sorte: 'sans_ligne', bailId: bailCourant, lotId: b?.lotId ?? 0, titre: titreBail(b?.titre ?? '', b?.entree ?? null), locataireIds: locs, enPlace };
+    // 🔴🔴 (Arno, 02/12/2026, 15h10) une ligne importée qui SEMBLE être celle de ce bail : le bloc la propose (jamais pour un locataire en place)
+    const correspondances = enPlace !== null ? [] : await lignesCorrespondantesDuBail(bailCourant).catch(() => []);
+    courant = { sorte: 'sans_ligne', bailId: bailCourant, lotId: b?.lotId ?? 0, titre: titreBail(b?.titre ?? '', b?.entree ?? null), locataireIds: locs, enPlace,
+      ...(correspondances.length > 0 ? { correspondances } : {}) };
     // 🔴 Arno (30/11/2026) — le bail n'a pas de ligne : le bloc vide montre quand même les honoraires de son formulaire (la ligne les prendra).
     const bail = bailCourant;
     const f = await conditionsEntreeDisponible() ? await honorairesDuBail(query, bail) : null;
@@ -171,4 +175,19 @@ export async function enregistrerSuiviLocataire(locataireId: number, brut: unkno
   const lot = (await query<{ lot_id: string }>('SELECT lot_id::text FROM gestion_bail WHERE id = $1', [bailId])).rows[0];
   await journaliserChamps({ entite: 'location_activite', id, lotId: lot === undefined ? 0 : n(lot.lot_id), action: 'location_dossier_suivi', changements, auteur });
   return { etat: 'ok', data: { changements, activiteId: id, ...(r.data.note === undefined ? {} : { note: r.data.note }) } };
+}
+
+/**
+ * 🔴🔴 (Arno, 02/12/2026, 15h10) LES DEUX GESTES DU BLOC 4 SUR UNE LIGNE QUI SEMBLE CORRESPONDRE : « Rattacher à cette ligne » (seul le lien est posé) et
+ * « Ce n'est pas la même location » (écartée, journal). Le bail doit être celui de ce locataire. Les droits : ceux du bloc 4 (la route).
+ */
+export async function gesteLigneCorrespondante(locataireId: number, brut: unknown, geste: 'rattacher' | 'ecarter', auteur: Auteur): Promise<Issue<{ ligneId: number; bailId: number }>> {
+  const b = (brut ?? {}) as Record<string, unknown>;
+  const bailId = entier(b.bailId); const ligneId = entier(b.ligneId);
+  if (bailId === null || ligneId === null) return { etat: 'refus', motif: 'Ligne ou bail non désigné : rien n’a été enregistré.' };
+  if (!(await annuaireDisponible())) return { etat: 'sans_schema' };
+  const occupe = (await query('SELECT 1 FROM gestion_annuaire_occupation WHERE locataire_id = $1 AND bail_id = $2 LIMIT 1', [locataireId, bailId])).rows.length > 0;
+  if (!occupe) return { etat: 'refus', motif: 'Ce bail n’est pas celui de ce locataire : rien n’a été enregistré.' };
+  const r = geste === 'rattacher' ? await rattacherLigneCorrespondante(bailId, ligneId, auteur) : await ecarterLigneCorrespondante(bailId, ligneId, auteur);
+  return r.etat === 'ok' ? r : { etat: 'refus', motif: r.motif };
 }

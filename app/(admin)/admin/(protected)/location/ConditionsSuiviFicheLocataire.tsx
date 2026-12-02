@@ -14,6 +14,7 @@ import { LigneManques } from './LigneManques';
 import { ModaleIssue } from './ModaleIssue';
 import { refusDossier, TITRE_BLOC } from '../../../../lib/location/dossierLocation';
 import { ECRAN_FICHE_LOCATAIRE_LOCATION } from '../../../../lib/location/suiviLocataire';
+import { phraseCorrespondance, type LigneCorrespondante } from '../../../../lib/location/suivi/ligneCorrespondante';
 
 /**
  * ══ 🔴🔴 Arno (20/11/2026) — LES BLOCS 3 « CONDITIONS D'ENTRÉE » ET 4 « SUIVI COMMERCIAL » DE « NOUVEAU LOCATAIRE » SUR LA FICHE DU LOCATAIRE ═══
@@ -40,8 +41,10 @@ export function ConditionsSuiviFicheLocataire({ locataireId }: { locataireId: nu
 }
 
 /** Le titre de la ligne repliée, et la mention de ce qui n'a jamais été renseigné. PUR. */
-export function ligneRepliee(o: { conditionsVides: boolean; suiviVide: boolean; ouvert: boolean }): { titre: string; mention: string | null; geste: string } {
-  const mention = o.conditionsVides && o.suiviVide ? 'non renseignées'
+export function ligneRepliee(o: { conditionsVides: boolean; suiviVide: boolean; ouvert: boolean;
+  /** 🔴 (Arno, 02/12/2026, 15h10) une ligne du Suivi semble être celle du bail : le bloc 4 n'est pas « vide » */ correspondance?: boolean }): { titre: string; mention: string | null; geste: string } {
+  const mention = o.correspondance === true ? (o.conditionsVides ? 'conditions d’entrée non renseignées · une ligne du Suivi semble correspondre' : 'une ligne du Suivi semble correspondre')
+    : o.conditionsVides && o.suiviVide ? 'non renseignées'
     : o.conditionsVides ? 'conditions d’entrée non renseignées' : o.suiviVide ? 'suivi commercial non renseigné' : null;
   // Les titres des blocs 3 et 4 du formulaire « Nouveau locataire » (« Conditions d’entrée », « Suivi commercial »).
   return { titre: 'Conditions d’entrée et suivi commercial', mention, geste: o.ouvert ? 'cliquer pour replier' : 'cliquer pour afficher' };
@@ -58,8 +61,10 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
   if (bloc3.etat.sorte !== 'ok') return null;
   const e3 = bloc3.etat;
   const c4 = bloc4.courant;
-  const suiviVide = c4 === null || c4.sorte === 'sans_ligne' || (c4.sorte === 'ligne' && !c4.valide);
-  const ligne = ligneRepliee({ conditionsVides: e3.creation === true, suiviVide, ouvert });
+  // 🔴🔴 (Arno, 02/12/2026, 15h10) une ligne importée qui SEMBLE être celle de ce bail : proposée, jamais « vide » (ce serait un doublon)
+  const correspondances = c4?.sorte === 'sans_ligne' ? c4.correspondances ?? [] : [];
+  const suiviVide = correspondances.length === 0 && (c4 === null || c4.sorte === 'sans_ligne' || (c4.sorte === 'ligne' && !c4.valide));
+  const ligne = ligneRepliee({ conditionsVides: e3.creation === true, suiviVide, ouvert, correspondance: correspondances.length > 0 });
   const changements = [...bloc3.changements, ...bloc4.changements];
   // Ce que l'enregistrement du bloc 3 remplacerait sur la ligne du Suivi (valeurs remplies et différentes) : dans la même fenêtre « ancienne → nouvelle ».
   const ecartsSuivi = bloc3.changements.length > 0 ? bloc4.ecartsLigne(bloc3.honorairesTtc) : [];
@@ -136,6 +141,8 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
           </section>
           <section className="loc-section" aria-labelledby="csf-4" data-bloc-suivi-locataire data-suivi-commercial>
             <h3 id="csf-4"><PastilleBloc n={4} />{TITRE_BLOC[4]}</h3>
+            {correspondances.length > 0 && <CorrespondancesSuivi locataireId={locataireId} bailId={bailId} lignes={correspondances}
+              onFait={(t) => { setOk(t); void bloc4.lire(); }} />}
             <ContenuSuiviLocataire s={bloc4} ecran={ECRAN_FICHE_LOCATAIRE_LOCATION}
               loyer={e3.conditions?.loyer}
               onTtcLocataire={(t) => {
@@ -182,8 +189,62 @@ function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: Ret
   );
 }
 
+/**
+ * 🔴🔴 (Arno, 02/12/2026, 15h10) « Une ligne du Suivi semble correspondre à ce bail : {mois} — {propriétaire} / {locataire} — {total} HT » : « Rattacher à
+ * cette ligne » (seul le lien est posé : aucune ligne créée, aucun montant modifié) ou « Ce n'est pas la même location » (écartée) — chacun après confirmation,
+ * journalisé ; tant que rien n'est écarté, le serveur refuse d'enregistrer une nouvelle ligne.
+ */
+function CorrespondancesSuivi({ locataireId, bailId, lignes, onFait }: { locataireId: number; bailId: number; lignes: readonly LigneCorrespondante[]; onFait: (t: string) => void }) {
+  const [demande, setDemande] = useState<{ l: LigneCorrespondante; geste: 'rattacher' | 'ecarter' } | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
+  const confirmer = async (): Promise<void> => {
+    if (demande === null || envoi) return;
+    setEnvoi(true); setMotif(null);
+    try {
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-svav-confirmation': 'propre' },
+        body: JSON.stringify({ action: demande.geste === 'rattacher' ? 'rattacher-ligne-correspondante' : 'ecarter-ligne-correspondante', id: locataireId, bailId, ligneId: demande.l.id }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
+      if (d.etat === 'ok') {
+        const g = demande.geste; setDemande(null);
+        onFait(g === 'rattacher' ? '✓ Ligne du Suivi rattachée à ce bail : seul le lien est posé, aucun montant modifié.' : '✓ Ligne écartée : ce n’est pas la même location. Le suivi de ce bail peut être saisi.');
+        return;
+      }
+      setMotif(d.motif ?? 'Rien n’a été enregistré.');
+    } catch { setMotif('Rien n’a été enregistré : le serveur n’a pas répondu.'); } finally { setEnvoi(false); }
+  };
+  return (
+    <div className="csf-correspondance" role="status" data-correspondances-suivi={lignes.length}>
+      {lignes.length > 1 && <p className="csf-correspondance-titre" data-correspondances-plusieurs>{lignes.length} lignes du Suivi semblent correspondre à ce bail :</p>}
+      {lignes.map((l) => (
+        <div key={l.id} className="csf-correspondance-ligne" data-correspondance={l.id}>
+          <p className="csf-correspondance-texte">{phraseCorrespondance(l)}</p>
+          <div className="csf-correspondance-boutons">
+            <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => { setMotif(null); setDemande({ l, geste: 'rattacher' }); }} data-rattacher-correspondance={l.id}>Rattacher à cette ligne</button>
+            <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { setMotif(null); setDemande({ l, geste: 'ecarter' }); }} data-ecarter-correspondance={l.id}>Ce n’est pas la même location</button>
+          </div>
+        </div>))}
+      <p className="loc-muet" data-correspondance-regle>Aucune nouvelle ligne n’est créée pour ce bail tant qu’une ligne qui semble correspondre n’est pas écartée.</p>
+      {motif !== null && <p className="gst-erreur" role="alert" data-correspondance-motif>{motif}</p>}
+      {demande !== null && (
+        <ModaleIssue sorte="attention" titre={demande.geste === 'rattacher' ? 'Rattacher cette ligne du Suivi à ce bail ?' : 'Ce n’est pas la même location ?'} onFermer={() => setDemande(null)}
+          notes={[phraseCorrespondance(demande.l), demande.geste === 'rattacher'
+            ? 'Seul le lien entre la ligne et le bail est posé : aucune ligne n’est créée, aucun montant ni aucune date ne change. Le geste est journalisé.'
+            : 'La ligne reste telle quelle et n’est plus proposée pour ce bail ; une nouvelle ligne de suivi pourra être saisie. Le geste est journalisé.']}
+          actions={[{ libelle: 'Annuler', onClick: () => setDemande(null), repere: 'annuler-correspondance' },
+            { libelle: envoi ? 'Enregistrement…' : demande.geste === 'rattacher' ? 'Rattacher' : 'Écarter', onClick: () => { void confirmer(); }, principal: true, repere: 'confirmer-correspondance' }]} />
+      )}
+    </div>
+  );
+}
+
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons --color-svv-* seulement (clair, sombre) ; cibles de 44 px. */
 const CSS_CSF = `
+.csf-correspondance{display:flex;flex-direction:column;gap:8px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-amber-soft);color:var(--color-svv-ink)}
+.csf-correspondance-titre,.csf-correspondance-texte{margin:0;font-weight:700}
+.csf-correspondance-ligne{display:flex;flex-direction:column;gap:6px}
+.csf-correspondance-boutons{display:flex;flex-wrap:wrap;gap:8px}
+.csf-correspondance-boutons .gst-btn{width:auto;min-height:44px}
 .csf{display:flex;flex-direction:column;gap:12px}
 .csf-ligne{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--color-svv-line);border-radius:12px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;text-align:left;cursor:pointer}
 .csf-ligne:focus-visible{outline:2px solid var(--color-svv-line-strong-hover);outline-offset:2px}
