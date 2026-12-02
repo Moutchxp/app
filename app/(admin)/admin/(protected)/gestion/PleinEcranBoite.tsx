@@ -104,7 +104,7 @@ export function PleinEcranBoite({
   versionDonnees = 0, onListeRelue,
   onEvenements, evenementsOuverts = null, onSyndics, onCoproprietes, onAdressesAVerifier, adressesAVerifier = 0, onTaches, tachesDuJour = 0, onPreavis, onVingtPourcent, vingtCopros = 0, vingtUrgences = 0, vingtRetards = 0, vingtAPreparer = 0, onEntretiens, suivisAnnuels, entretiensPastille = 0, entretiensAlerte = false, preavisEnAlerte = 0, onAnnuaire, etatDiscret = null,
   onRelever, releveEnCours = false, filtre = null, onFiltre, etoile = false, onEtoileFiltre,
-  onClassementChange, onBrouillonsChange, onRetourHistoriqueBien,
+  onClassementChange, onBrouillonsChange, onRetourHistoriqueBien, ecranActif, children,
 }: {
   etiquette: Etiquette;
   etiquettes: readonly EtiquetteAffichee[];
@@ -217,6 +217,16 @@ export function PleinEcranBoite({
   /** Le nombre de préavis EN ALERTE (pastille rouge ; aucune à 0). */
   preavisEnAlerte?: number;
   onAnnuaire?: () => void;
+  /**
+   * ══ 🔴🔴 (Arno, 02/12/2026, 01h16) « LA COLONNE DE LA BOÎTE RESTE » ══════════════════════════════════════════════════════════════════════════════
+   * « lorsque je clique sur ces raccourcis, la page demandée s'ouvre, mais la colonne de gauche repasse en mode sélection de tuiles […]. Je veux rester sur
+   * la colonne qui s'affiche quand on ouvre la boîte mail en plein écran. » L'écran ouvert depuis cette colonne (`ecranActif` : « evenements »,
+   * « taches », « preavis », « vingt_pourcent », « entretiens », un suivi annuel, « syndics », « coproprietes », « adresses_a_verifier », « annuaire »)
+   * est rendu À DROITE (`children`, à la place de la liste) et la MÊME colonne reste à gauche, son entrée mise en évidence (`cm-entree--active`), avec
+   * ses pastilles et ses colorations. Absents : la boîte, exactement comme avant.
+   */
+  ecranActif?: string;
+  children?: ReactNode;
   /** Les lignes d'état ORDINAIRE, en petit. Une alerte ne passe jamais par ici. */
   etatDiscret?: readonly string[] | null;
   /**
@@ -276,7 +286,11 @@ export function PleinEcranBoite({
    */
   const [apercuBrouillon, setApercuBrouillon] = useState<number | null>(null);
   const [detailsOuverts, setDetailsOuverts] = useState(false);
-  const [panneauMobile, setPanneauMobile] = useState<PanneauMobile>('colonne');
+  // 🔴 (Arno, 02/12/2026, 01h16) un écran ouvert depuis la colonne s'affiche d'abord sur téléphone (« ← Étiquettes » ramène à la colonne)
+  const [panneauMobile, setPanneauMobile] = useState<PanneauMobile>(children !== undefined ? 'contenu' : 'colonne');
+  /** 🔴 (Arno, 02/12/2026, 01h16) l'entrée de la colonne de l'écran ouvert à droite : mise en évidence, comme l'étiquette ouverte. */
+  const actifR = (k: string): string => (ecranActif === k ? ' cm-entree--active' : '');
+  const courantR = (k: string): 'page' | undefined => (ecranActif === k ? 'page' : undefined);
   /**
    * LOT 5-GMAIL — LE PARTAGE « CLASSER ». `null` = fermé. Sinon, la voie par laquelle on y entre : « Classer dans
    * une carte » ouvre sur la recherche d'événements, « Créer un événement » sur le formulaire. Les deux voies
@@ -912,7 +926,8 @@ export function PleinEcranBoite({
         </h2>
         <ul className="cm-liste">
           {visibles.map((e) => {
-            const active = memeEtiquette(e.etiquette, etiquette);
+            // 🔴 (02/12/2026, 01h16) un autre écran est ouvert à droite : aucune étiquette n'est « l'endroit où l'on est »
+            const active = ecranActif === undefined && memeEtiquette(e.etiquette, etiquette);
             /**
              * ══ 🔴 LOT ERGO-BOITE-3 — « RÉCEPTION » PORTE DEUX SÉLECTEURS ═══════════════════════════════════════
              * « N non lus » et le total deviennent CLIQUABLES : l'un restreint la liste aux échanges portant un
@@ -1029,7 +1044,7 @@ export function PleinEcranBoite({
           <ul className="cm-liste cm-liste--apres">
             {onEvenements && (
               <li>
-                <button type="button" className="cm-entree"
+                <button type="button" className={`cm-entree${actifR('evenements')}`} aria-current={courantR('evenements')}
                   onClick={() => { onEvenements(); setPanneauMobile('contenu'); }}
                   title="Les événements en cours, en plein écran">
                   <span className="cm-nom"><span className="cm-texte">Événements</span></span>
@@ -1041,7 +1056,7 @@ export function PleinEcranBoite({
                 pastille rouge ronde, chiffre blanc : les tâches d'AUJOURD'HUI ni faites ni annulées ; aucune à 0. */}
             {onTaches && (
               <li>
-                <button type="button" className="cm-entree" data-raccourci="taches"
+                <button type="button" className={`cm-entree${actifR('taches')}`} aria-current={courantR('taches')} data-raccourci="taches"
                   onClick={() => { onTaches(); setPanneauMobile('contenu'); }}
                   title="Les rendez-vous et les tâches, en pleine page">
                   {/* 🔴 Arno (11/11/2026, lot C) — « RDV / Tâches ». */}
@@ -1058,7 +1073,7 @@ export function PleinEcranBoite({
                 pastille rouge ronde, chiffre blanc : le nombre de préavis EN ALERTE ; aucune à 0. Une entrée AJOUTÉE. */}
             {onPreavis && (
               <li>
-                <button type="button" className="cm-entree" data-raccourci="preavis"
+                <button type="button" className={`cm-entree${actifR('preavis')}`} aria-current={courantR('preavis')} data-raccourci="preavis"
                   onClick={() => { onPreavis(); setPanneauMobile('contenu'); }}
                   title="Les locataires en préavis, en pleine page">
                   <span className="cm-nom"><span className="cm-texte">Préavis</span></span>
@@ -1076,7 +1091,7 @@ export function PleinEcranBoite({
               <li>
                 {/* 🔴🔴 Arno (25/11/2026) — l'entrée ROUGE s'il y a un locataire en retard, ORANGE s'il y a une urgence, sinon d'origine */}
                 {(() => { const p = pastilleVingt({ retards: vingtRetards, urgences: vingtUrgences, copros: vingtCopros }); return (
-                <button type="button" className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} data-raccourci="vingt-pourcent" data-vgp-niveau={p.niveau ?? 'origine'}
+                <button type="button" className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}${actifR('vingt_pourcent')}`} aria-current={courantR('vingt_pourcent')} data-raccourci="vingt-pourcent" data-vgp-niveau={p.niveau ?? 'origine'}
                   onClick={() => { onVingtPourcent(); setPanneauMobile('contenu'); }}
                   title="Les locataires sortis avec 20 % retenus : AGO qui compte, date limite de restitution, dates / copropriétés manquantes">
                   <span className="cm-nom"><span className="cm-texte">20 % à restituer</span></span>
@@ -1096,7 +1111,7 @@ export function PleinEcranBoite({
                 les locataires en « Alerte » + « Entretien dépassé ». Une entrée AJOUTÉE : les autres gardent leur ordre et leur place. */}
             {onEntretiens && (
               <li>
-                <button type="button" className={`cm-entree${entretiensAlerte ? ' trame-alerte' : ''}`} data-raccourci="entretiens" data-ent-bouton-alerte={entretiensAlerte ? '1' : '0'} onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
+                <button type="button" className={`cm-entree${entretiensAlerte ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci="entretiens" data-ent-bouton-alerte={entretiensAlerte ? '1' : '0'} onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
                   title={INFOBULLE_ENTRETIENS}>
                   <span className="cm-nom"><span className="cm-texte">{TITRE_ENTRETIENS}</span></span>
                   {entretiensPastille > 0 && <span className="cm-pastilles">
@@ -1109,7 +1124,7 @@ export function PleinEcranBoite({
             {/* 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels, sous « Entretiens » et avant « Syndics » : des entrées AJOUTÉES, rien d'autre ne bouge */}
             {(suivisAnnuels ?? []).map((x) => (
               <li key={x.cle}>
-                <button type="button" className={`cm-entree${x.alerte ? ' trame-alerte' : ''}`} data-raccourci={x.cle} data-ent-bouton-alerte={x.alerte ? '1' : '0'}
+                <button type="button" className={`cm-entree${x.alerte ? ' trame-alerte' : ''}${actifR(x.cle)}`} aria-current={courantR(x.cle)} data-raccourci={x.cle} data-ent-bouton-alerte={x.alerte ? '1' : '0'}
                   onClick={() => { x.onOuvrir(); setPanneauMobile('contenu'); }} title={x.infobulle}>
                   <span className="cm-nom"><span className="cm-texte">{x.titre}</span></span>
                   {x.pastille > 0 && <span className="cm-pastilles">
@@ -1122,7 +1137,7 @@ export function PleinEcranBoite({
                 qui existaient gardent leur ordre et leur place. */}
             {onSyndics && (
               <li>
-                <button type="button" className="cm-entree" onClick={() => { onSyndics(); setPanneauMobile('contenu'); }}
+                <button type="button" className={`cm-entree${actifR('syndics')}`} aria-current={courantR('syndics')} onClick={() => { onSyndics(); setPanneauMobile('contenu'); }}
                   title="L’annuaire des syndics de copropriété">
                   <span className="cm-nom"><span className="cm-texte">Syndics</span></span>
                 </button>
@@ -1131,7 +1146,7 @@ export function PleinEcranBoite({
             {/* 🔴 Arno (16/11/2026, fiche Copropriété, lot 4) — « Copropriétés », juste sous « Syndics ». Une entrée AJOUTÉE. */}
             {onCoproprietes && (
               <li>
-                <button type="button" className="cm-entree" onClick={() => { onCoproprietes(); setPanneauMobile('contenu'); }}
+                <button type="button" className={`cm-entree${actifR('coproprietes')}`} aria-current={courantR('coproprietes')} onClick={() => { onCoproprietes(); setPanneauMobile('contenu'); }}
                   title="Les copropriétés du portefeuille (adresses, digicodes, AG, habitants)" data-entree-coproprietes>
                   <span className="cm-nom"><span className="cm-texte">Copropriétés</span></span>
                 </button>
@@ -1140,7 +1155,7 @@ export function PleinEcranBoite({
             {/* 🔴 Arno (20/11/2026, « Adresse officielle BAN », lot 6) — « Adresses à vérifier », juste sous « Copropriétés ». Une entrée AJOUTÉE. */}
             {onAdressesAVerifier && (
               <li>
-                <button type="button" className="cm-entree" onClick={() => { onAdressesAVerifier(); setPanneauMobile('contenu'); }}
+                <button type="button" className={`cm-entree${actifR('adresses_a_verifier')}`} aria-current={courantR('adresses_a_verifier')} onClick={() => { onAdressesAVerifier(); setPanneauMobile('contenu'); }}
                   title="Les écritures d’adresse dont l’adresse officielle est à vérifier" data-entree-adresses-a-verifier>
                   <span className="cm-nom"><span className="cm-texte">Adresses à vérifier</span></span>
                   {adressesAVerifier > 0 && (
@@ -1151,7 +1166,7 @@ export function PleinEcranBoite({
             )}
             {onAnnuaire && (
               <li>
-                <button type="button" className="cm-entree" onClick={() => { onAnnuaire(); setPanneauMobile('contenu'); }}>
+                <button type="button" className={`cm-entree${actifR('annuaire')}`} aria-current={courantR('annuaire')} onClick={() => { onAnnuaire(); setPanneauMobile('contenu'); }}>
                   <span className="cm-nom"><span className="cm-texte">Annuaire</span></span>
                 </button>
               </li>
@@ -1199,6 +1214,8 @@ export function PleinEcranBoite({
         ← Étiquettes
       </button>
 
+      {/* 🔴🔴 (Arno, 02/12/2026, 01h16) un écran ouvert depuis la colonne : il prend la place de la liste ; la colonne, elle, ne change pas */}
+      {children !== undefined ? <div className="pe-ecran-colonne" data-pe-ecran={ecranActif}>{children}</div> : (
       <div className={`pe-grille${classement !== null ? ' pe-grille--classer' : ''}`}>
         {/* LA LISTE — pleine largeur par défaut, et MASQUÉE (jamais démontée) pendant qu'on lit un échange. */}
         <section className="pe-liste" aria-label={`Échanges — ${titre}`} hidden={filOuvert !== null}>
@@ -1486,7 +1503,7 @@ export function PleinEcranBoite({
               onAnnuler={() => setClassement(null)} />
           </aside>
         )}
-      </div>
+      </div>)}
 
       {/* ══ 🔴🔴 LOT BROUILLONS-APERCU — LA FENÊTRE, POSÉE PAR-DESSUS TOUT LE RESTE ═══════════════════════════
           Elle ne remplace aucun écran : la liste, les résultats de recherche et la conversation restent montés

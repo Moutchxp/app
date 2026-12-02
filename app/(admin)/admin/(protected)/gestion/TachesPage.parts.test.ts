@@ -30,7 +30,8 @@ describe('la page pleine « Tâches »', () => {
     expect(lireEtatUrl(ecrireEtatUrl({ ...ETAT_DEFAUT, ecran: 'taches' })).ecran).toBe('taches');
   });
   it('c’est le MÊME composant que le module de l’écran partagé, avec un retour ; le module partagé est toujours là', () => {
-    const page = VUE.slice(VUE.indexOf("{ecran === 'taches' ? ("), VUE.indexOf(") : ecran === 'syndics' ? ("));
+    // 🔴 (02/12/2026, 01h16) la chaîne des écrans passe par l'enveloppe de la colonne de la boîte : « (colonneBoite ? boiteAvec : …)(ecran === 'taches' ? ( »
+    const page = VUE.slice(VUE.indexOf("(ecran === 'taches' ? ("), VUE.indexOf(") : ecran === 'syndics' ? ("));
     expect(page).toContain('<TableauTaches');
     expect(page).toContain('retour={');
     expect(VUE.split('<TableauTaches').length - 1).toBe(2);
@@ -46,7 +47,8 @@ describe('le raccourci « Tâches » de la colonne des mails', () => {
     expect(ev).toBeGreaterThan(0);
     expect(ta).toBeGreaterThan(ev);
     expect(sy).toBeGreaterThan(ta);
-    expect(BOITE.slice(BOITE.lastIndexOf('<button', ta), ta)).toContain('className="cm-entree"');
+    // 🔴 (02/12/2026, 01h16) même style, mis en évidence quand son écran est ouvert à droite de la colonne
+    expect(BOITE.slice(BOITE.lastIndexOf('<button', ta), ta)).toContain("className={`cm-entree${actifR('taches')}`}");
   });
   it('pastille seulement au-dessus de 0 ; ronde, rouge de la charte, chiffre clair', () => {
     expect(BOITE).toContain('{tachesDuJour > 0 && (');

@@ -64,7 +64,8 @@ describe('🔴🔴 ① le clic sur « Réception » rend la liste complète', ()
   it('🔴🔴 l’étiquette et le filtre partent ensemble, jamais en deux écritures', () => {
     expect(PLEIN).not.toContain("onFiltre('non-lus');");
     expect(PLEIN).not.toContain('onFiltre(null); }}');
-    expect(VUE).toContain('aller({ ...etatUrl, etiquette: e, filtre: f ?? null, etoile: false, filOuvert: null });');
+    // 🔴 (02/12/2026, 01h16) depuis un écran ouvert à droite de la colonne, l'étiquette ramène à la boîte — toujours UNE écriture
+    expect(VUE).toContain("aller({ ...(etatUrl.ecran === 'boite' ? etatUrl : ETAT_DEFAUT), ecran: 'boite', etiquette: e, filtre: f ?? null, etoile: false, filOuvert: null });");
   });
 
   /** 🔴 « N non lus » EST UNE BASCULE : Arno, « 2e clic sur le même lien = retour à la liste complète ». */

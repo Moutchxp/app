@@ -2,14 +2,14 @@
 
 import { contexteRedactionLu } from './useContexteRedaction';
 import { noterDepart, retourVersOrigine } from '../_composants/NavigationRetour';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CarteEvenement, EtatEcran, LigneFile } from '../../../../lib/gestion/fileRepo';
 import {
   depuis, etatVeille, formaterDateFr, libelleEtat, LIBELLE_CLASSER, mentionTroncature, messageErreurHttp,
   messageEvenementsVide, messageFileVide, messageReleve, TITRE_PAGE_TACHES,
 } from '../../../../lib/gestion/ecran';
 import {
-  ecrireEtatUrl, ETAT_DEFAUT, ETIQUETTE_ARRIVEE, ETIQUETTE_RECEPTION, lireEtatUrl, memeEtat,
+  colonneSuivante, ecrireEtatUrl, ETAT_DEFAUT, ETIQUETTE_ARRIVEE, ETIQUETTE_RECEPTION, lireEtatUrl, memeEtat,
   type EtatEcranUrl, type Etiquette, type FicheUrl,
 } from '../../../../lib/gestion/ecranUrl';
 import { decisionRetour, lireMemoire, memoirePour } from '../../../../lib/gestion/retourEcran';
@@ -446,11 +446,14 @@ export function GestionVue({ intro, location = false }: {
      * message qui n'est pas le sien. On le nettoie ICI, en un seul endroit, plutôt que dans chacun des appels — un
      * oubli parmi trente ne se verrait pas.
      */
-    const suivant = brut.filOuvert === null ? { ...brut, messageOuvert: null } : brut;
+    const net = brut.filOuvert === null ? { ...brut, messageOuvert: null } : brut;
+    /* 🔴🔴 (Arno, 02/12/2026, 01h16) la colonne de la boîte en plein écran reste à gauche d'un écran à l'autre (voir `colonneSuivante`) */
+    const avant = typeof window === 'undefined' ? null : lireEtatUrl(window.location.search);
+    const suivant: EtatEcranUrl = { ...net, col: colonneSuivante(avant, net) };
     setEtatUrl(suivant);
     if (typeof window === 'undefined') return;
     const url = `${window.location.pathname}${ecrireEtatUrl(suivant)}`;
-    const courant = lireEtatUrl(window.location.search);
+    const courant = avant ?? lireEtatUrl(window.location.search);
     /**
      * 🔴🔴 LOT FLECHES-RETOUR — CHAQUE ENTRÉE D'HISTORIQUE EMPORTE L'ÉCRAN D'OÙ L'ON VIENT.
      *
@@ -1237,6 +1240,127 @@ export function GestionVue({ intro, location = false }: {
     ...(copie.niveau === 'calme' ? [copie.texte] : []),
   ];
 
+  /**
+   * ══ 🔴🔴 (Arno, 02/12/2026, 01h16) « NE PAS CHANGER LE MENU DE LA COLONNE DE GAUCHE QUAND JE CLIQUE SUR L'UN DES BOUTONS » ══════════════════════════
+   * LA CAUSE : la colonne de la boîte en plein écran n'existe que DANS `PleinEcranBoite` (elle s'y pose dans la barre de l'administration par un portail,
+   * `ColonneMode`), et `PleinEcranBoite` n'était rendu QUE sur l'écran « boîte ». Un raccourci changeait d'écran : la boîte se démontait, sa colonne et
+   * l'attribut `data-gst-plein` partaient avec elle, et la barre rendait ses tuiles (Statistiques, Internautes, Pilotage…).
+   * LE REMÈDE, SANS COPIE : la MÊME boîte (`boiteAvec`, mêmes propriétés, mêmes pastilles) reste montée et rend l'écran demandé à droite, à la place de sa
+   * liste, tant que l'adresse porte `col=boite` (posé par chaque entrée de la colonne, voir `colonneSuivante`). Hors plein écran : rien ne change.
+   */
+  const colonneBoite = etatUrl.col === 'boite' && ecran !== 'boite' && ecran !== 'partage';
+  const boiteAvec = (enfants?: ReactNode): ReactNode => (
+        <PleinEcranBoite
+          ecrireA={ecrireA} onEcrireAConsomme={consommerEcrireA}
+          onFicheAnnuaire={(sorte, id) => aller({ ...ETAT_DEFAUT, ecran: 'annuaire', fiche: { sorte, id } })}
+          onHistorique={(c) => aller({ ...ETAT_DEFAUT, ecran: 'historique', cible: texteCible(c) })}
+          onFicheBien={ouvrirFicheBien} bienCourant={bienDuRetour}
+          /* LOT ÉCRAN-VIVANT — le battement a vu du courrier : la liste se relit si elle peut le faire sans rien
+             perdre, sinon elle l'annonce. Le compteur retombe à zéro dès qu'elle s'est relue. */
+          versionDonnees={courrierNouveau} onListeRelue={() => setCourrierNouveau(0)}
+          etiquette={etiquette} etiquettes={etiquettes} filOuvert={filOuvert} maintenant={ref}
+          /* 🔴🔴 LOT HISTORIQUE-BIEN-3, POINT 4 — voir `retourHistoriqueBien` : c'est l'écran « boîte » qui
+             rend la conversation ouverte depuis « Voir la conversation d'origine → ». */
+          onRetourHistoriqueBien={retourHistoriqueBien}
+          /* LOT MESSAGE-CLIQUÉ — le message que la ligne cliquée représentait, lu dans l'adresse. */
+          messageOuvert={messageOuvert}
+          auto={auto} onAuto={setAuto} onNonLus={majNonLus} onTotalEtiquette={majTotalEtiquette}
+          corbeilleDisponible={comptesBoite?.corbeille !== null && comptesBoite?.corbeille !== undefined}
+          peutEcrire={redaction?.peutEnvoyer === true}
+          piecesDisponibles={redaction?.piecesDisponibles === true}
+          /**
+           * 🔴🔴 LOT FILTRE-NON-LUS-BLOQUANT — UNE ENTRÉE DE COLONNE ÉCRIT L'ÉTAT ENTIER, EN UNE FOIS.
+           * L'étiquette ET le sélecteur « non lus » ET l'étoile partent dans le MÊME `aller()`. Deux appels
+           * successifs partiraient du même instantané `etatUrl` et le second écraserait le premier — c'est le
+           * défaut qui faisait perdre l'étiquette quand un filtre l'accompagnait.
+           * ⚠️ `f ?? null` : une entrée qui ne dit rien demande la liste COMPLÈTE. C'est la règle d'Arno pour
+           * « Réception », et elle vaut pour toutes les entrées — aucune ne doit enfermer dans un filtre.
+           */
+          onEtiquette={(e, f) => {
+            setPanneau(null);
+            /* 🔴 (Arno, 02/12/2026, 01h16) depuis un écran ouvert à droite de la colonne : « le retour à la boîte de réception se fait depuis cette même
+               colonne » — une étiquette ramène à la boîte (sans rien traîner de l'écran quitté) */
+            aller({ ...(etatUrl.ecran === 'boite' ? etatUrl : ETAT_DEFAUT), ecran: 'boite', etiquette: e, filtre: f ?? null, etoile: false, filOuvert: null });
+          }}
+          /* LOT BROUILLONS-GMAIL — un brouillon de réponse voyage avec l'échange : la conversation sait alors
+             lequel rouvrir, et sous quel message le poser. Absent ⇒ comportement d'avant ce lot. */
+          onOuvrir={(id, messageId, brouillonId) => aller({
+            ...etatUrl, filOuvert: id, messageOuvert: messageId ?? null, brouillonOuvert: brouillonId ?? null,
+          })}
+          brouillonOuvert={brouillonOuvert}
+          /* 🔴🔴 LOT FLECHES-RETOUR — la flèche du mail revient D'OÙ L'ON VIENT (« À rattacher », une recherche,
+             l'annuaire…), et non à l'étiquette courante. Avant ce lot, « À rattacher → mail → ← » rendait
+             « Réception » : le défaut qu'Arno a constaté. */
+          onFermerFil={retour}
+          /* ⚠️ « ← Écran partagé » DOIT NOMMER SON ÉCRAN. Depuis le lot ERGO-BOITE, `ETAT_DEFAUT` EST la boîte :
+             s'en remettre à lui ferait un bouton de retour qui ne sort de nulle part. */
+          onRetour={() => aller({ ...ETAT_DEFAUT, ecran: 'partage', etiquette: ETIQUETTE_ARRIVEE })}
+          /* LOT ERGO-BOITE-3 — le sélecteur « non lus / total » de Réception. Il passe par l'ADRESSE, comme
+             l'étiquette et l'échange ouvert : un rechargement, un « Précédent », le rafraîchissement automatique
+             de 30 s et l'icône « Relever et actualiser » le conservent sans que rien n'ait à s'en souvenir. */
+          filtre={etatUrl.filtre ?? null}
+          onFiltre={(f) => aller({ ...etatUrl, filtre: f, filOuvert: null })}
+          /* LOT FILTRE-ETOILE — comme le sélecteur des non-lus, le filtre vit dans l'ADRESSE : il survit au
+             rechargement, au « Précédent » et au rafraîchissement automatique de 30 s. */
+          etoile={etatUrl.etoile === true}
+          onEtoileFiltre={(actif) => aller({ ...etatUrl, etoile: actif, filOuvert: null })}
+          /**
+           * 🔴🔴 LOT RACCOURCI-EVENEMENTS — « ÉVÉNEMENTS » À LA PLACE EXACTE DE « À RATTACHER » (accord d'Arno).
+           * Le compteur dit les événements EN COURS, pas leur total. L'écran « À rattacher » garde ses deux
+           * chemins : le bouton de la barre d'actions (rendue sur tous les écrans SAUF la boîte) et l'adresse
+           * directe `?ecran=a_trier` — vérifiés avant le retrait, et listés dans `PleinEcranBoite`.
+           */
+          onEvenements={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'evenements', col: 'boite' }); }}
+          evenementsOuverts={d.evenementsOuverts}
+          /* 🔴 LOT ANNUAIRE-SYNDICS — l'entrée « Syndics », juste sous « Événements ». */
+          onSyndics={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'syndics', col: 'boite' }); }}
+          /* 🔴 Arno (16/11/2026) — « Copropriétés », juste sous « Syndics ». */
+          onCoproprietes={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'coproprietes', col: 'boite' }); }}
+          /* 🔴 (Arno, 20/11/2026, lot 6) « Adresses à vérifier », juste sous « Copropriétés » ; sa pastille : le nombre d'écritures à vérifier. */
+          onAdressesAVerifier={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'adresses_a_verifier', col: 'boite' }); }}
+          adressesAVerifier={adressesAVerifier}
+          /* 🔴 LOT GESTION-TACHES-PAGE — « Tâches », entre « Événements » et « Syndics » ; la page pleine du module. */
+          onTaches={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'taches', col: 'boite' }); }}
+          tachesDuJour={tachesDuJour}
+          /* 🔴 Arno (10/11/2026) — « Préavis », entre « Tâches » et « Syndics » ; sa pastille : les préavis en alerte. */
+          onPreavis={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'preavis', col: 'boite' }); }}
+          preavisEnAlerte={preavisEnAlerte}
+          /* 🔴 Arno (23/11/2026) — « 20 % à restituer », juste sous « Préavis ». */
+          onVingtPourcent={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'vingt_pourcent', col: 'boite' }); }}
+          vingtCopros={pastillesVingt.copros}
+          vingtUrgences={pastillesVingt.urgences}
+          vingtRetards={pastillesVingt.retards}
+          vingtAPreparer={pastillesVingt.aPreparer}
+          /* 🔴 Arno (01/12/2026, 11h34) — « Entretiens », juste sous « 20 % à restituer ». */
+          onEntretiens={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'entretiens', col: 'boite' }); }}
+          entretiensPastille={pastilleEntretiens}
+          entretiensAlerte={alerteEntretiens}
+          /* 🔴🔴 (Arno, 01/12/2026, 21h28) sous « Entretiens » : « Assurance locataire », « Assurance PNO », « Taxe foncière » */
+          suivisAnnuels={([[CONFIG_ASSURANCE_LOCATAIRE, boutonAL], [CONFIG_ASSURANCE_PNO, boutonPNO], [CONFIG_TAXE_FONCIERE, boutonTF]] as const).map(([c, b]) => ({
+            cle: c.cle, titre: c.titre, infobulle: c.infobulle, detail: c.detailPastille, pastille: b.pastille, alerte: b.alerte,
+            onOuvrir: () => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: c.ecranGestion as never, col: 'boite' }); } }))}
+          onAnnuaire={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'annuaire', col: 'boite' }); }}
+          etatDiscret={etatDiscret}
+          /* UN SEUL GESTE : `releverMaintenant` relève PUIS rappelle `charger()` — c'est déjà ainsi qu'il est câblé. */
+          onRelever={() => void releverMaintenant()} releveEnCours={releveEnCours}
+          onGeste={(m, o) => { surGeste(m, o); if (o?.rechargerTout) void charger(); }}
+          /**
+           * 🔴🔴 LOT STATUT-LIGNE-APRES-CLASSEMENT — LES COMPTEURS DE LA COLONNE SUIVENT LE CLASSEMENT.
+           *
+           * La LISTE se met à jour toute seule (`versionStatuts`, dans `PleinEcranBoite`) ; les sept nombres de
+           * la colonne, eux, viennent d'ici — et « À classer » en est un. Voir l'encadré de `versionComptes`.
+           *
+           * ⚠️ ON NE RAPPELLE PAS `charger()` : cette lecture-là (file, cartes, veille) n'a rien à voir avec le
+           * classement d'un mail, et la payer à chaque geste ferait relire l'écran entier pour un chiffre.
+           */
+          onClassementChange={() => setVersionComptes((v) => v + 1)}
+          /* 🔴 LOT BROUILLON-ACCES-SUPPRESSION — le compteur « Brouillons » de la colonne suit la suppression. */
+          onBrouillonsChange={() => setVersionComptes((v) => v + 1)}
+          redaction={redaction}
+          enfantAClasser={fileAClasser}
+          ecranActif={enfants === undefined ? undefined : ecran}>{enfants}</PleinEcranBoite>
+  );
+
   return (
     <>
       <style>{CSS_GESTION}</style><style>{CSS_BARRE_PAGES}</style>
@@ -1497,7 +1621,7 @@ export function GestionVue({ intro, location = false }: {
       {/* LOT RATTACHEMENT-2 — L'HISTORIQUE D'UNE CIBLE. Atteint par un clic depuis l'annuaire, depuis une étiquette du
           bandeau « Rattaché à » d'un mail, ou depuis une carte d'événement. Sans cible lisible dans l'adresse, on
           n'affiche pas un écran vide : on revient à l'écran partagé, comme pour toute valeur illisible. */}
-      {ecran === 'taches' ? (
+      {(colonneBoite ? boiteAvec : (x: ReactNode) => x)(ecran === 'taches' ? (
         /* 🔴🔴 LOT GESTION-TACHES-PAGE — LA PAGE PLEINE « TÂCHES » : le MÊME composant que le module de l'écran partagé
            (filtres, pastilles, « Faites ou annulées »), avec son retour. Rien n'est copié. */
         <div className="pe pe-taches">
@@ -1658,112 +1782,7 @@ export function GestionVue({ intro, location = false }: {
             }
             : undefined} />
       ) : ecran === 'boite' ? (
-        <PleinEcranBoite
-          ecrireA={ecrireA} onEcrireAConsomme={consommerEcrireA}
-          onFicheAnnuaire={(sorte, id) => aller({ ...ETAT_DEFAUT, ecran: 'annuaire', fiche: { sorte, id } })}
-          onHistorique={(c) => aller({ ...ETAT_DEFAUT, ecran: 'historique', cible: texteCible(c) })}
-          onFicheBien={ouvrirFicheBien} bienCourant={bienDuRetour}
-          /* LOT ÉCRAN-VIVANT — le battement a vu du courrier : la liste se relit si elle peut le faire sans rien
-             perdre, sinon elle l'annonce. Le compteur retombe à zéro dès qu'elle s'est relue. */
-          versionDonnees={courrierNouveau} onListeRelue={() => setCourrierNouveau(0)}
-          etiquette={etiquette} etiquettes={etiquettes} filOuvert={filOuvert} maintenant={ref}
-          /* 🔴🔴 LOT HISTORIQUE-BIEN-3, POINT 4 — voir `retourHistoriqueBien` : c'est l'écran « boîte » qui
-             rend la conversation ouverte depuis « Voir la conversation d'origine → ». */
-          onRetourHistoriqueBien={retourHistoriqueBien}
-          /* LOT MESSAGE-CLIQUÉ — le message que la ligne cliquée représentait, lu dans l'adresse. */
-          messageOuvert={messageOuvert}
-          auto={auto} onAuto={setAuto} onNonLus={majNonLus} onTotalEtiquette={majTotalEtiquette}
-          corbeilleDisponible={comptesBoite?.corbeille !== null && comptesBoite?.corbeille !== undefined}
-          peutEcrire={redaction?.peutEnvoyer === true}
-          piecesDisponibles={redaction?.piecesDisponibles === true}
-          /**
-           * 🔴🔴 LOT FILTRE-NON-LUS-BLOQUANT — UNE ENTRÉE DE COLONNE ÉCRIT L'ÉTAT ENTIER, EN UNE FOIS.
-           * L'étiquette ET le sélecteur « non lus » ET l'étoile partent dans le MÊME `aller()`. Deux appels
-           * successifs partiraient du même instantané `etatUrl` et le second écraserait le premier — c'est le
-           * défaut qui faisait perdre l'étiquette quand un filtre l'accompagnait.
-           * ⚠️ `f ?? null` : une entrée qui ne dit rien demande la liste COMPLÈTE. C'est la règle d'Arno pour
-           * « Réception », et elle vaut pour toutes les entrées — aucune ne doit enfermer dans un filtre.
-           */
-          onEtiquette={(e, f) => {
-            setPanneau(null);
-            aller({ ...etatUrl, etiquette: e, filtre: f ?? null, etoile: false, filOuvert: null });
-          }}
-          /* LOT BROUILLONS-GMAIL — un brouillon de réponse voyage avec l'échange : la conversation sait alors
-             lequel rouvrir, et sous quel message le poser. Absent ⇒ comportement d'avant ce lot. */
-          onOuvrir={(id, messageId, brouillonId) => aller({
-            ...etatUrl, filOuvert: id, messageOuvert: messageId ?? null, brouillonOuvert: brouillonId ?? null,
-          })}
-          brouillonOuvert={brouillonOuvert}
-          /* 🔴🔴 LOT FLECHES-RETOUR — la flèche du mail revient D'OÙ L'ON VIENT (« À rattacher », une recherche,
-             l'annuaire…), et non à l'étiquette courante. Avant ce lot, « À rattacher → mail → ← » rendait
-             « Réception » : le défaut qu'Arno a constaté. */
-          onFermerFil={retour}
-          /* ⚠️ « ← Écran partagé » DOIT NOMMER SON ÉCRAN. Depuis le lot ERGO-BOITE, `ETAT_DEFAUT` EST la boîte :
-             s'en remettre à lui ferait un bouton de retour qui ne sort de nulle part. */
-          onRetour={() => aller({ ...ETAT_DEFAUT, ecran: 'partage', etiquette: ETIQUETTE_ARRIVEE })}
-          /* LOT ERGO-BOITE-3 — le sélecteur « non lus / total » de Réception. Il passe par l'ADRESSE, comme
-             l'étiquette et l'échange ouvert : un rechargement, un « Précédent », le rafraîchissement automatique
-             de 30 s et l'icône « Relever et actualiser » le conservent sans que rien n'ait à s'en souvenir. */
-          filtre={etatUrl.filtre ?? null}
-          onFiltre={(f) => aller({ ...etatUrl, filtre: f, filOuvert: null })}
-          /* LOT FILTRE-ETOILE — comme le sélecteur des non-lus, le filtre vit dans l'ADRESSE : il survit au
-             rechargement, au « Précédent » et au rafraîchissement automatique de 30 s. */
-          etoile={etatUrl.etoile === true}
-          onEtoileFiltre={(actif) => aller({ ...etatUrl, etoile: actif, filOuvert: null })}
-          /**
-           * 🔴🔴 LOT RACCOURCI-EVENEMENTS — « ÉVÉNEMENTS » À LA PLACE EXACTE DE « À RATTACHER » (accord d'Arno).
-           * Le compteur dit les événements EN COURS, pas leur total. L'écran « À rattacher » garde ses deux
-           * chemins : le bouton de la barre d'actions (rendue sur tous les écrans SAUF la boîte) et l'adresse
-           * directe `?ecran=a_trier` — vérifiés avant le retrait, et listés dans `PleinEcranBoite`.
-           */
-          onEvenements={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'evenements' }); }}
-          evenementsOuverts={d.evenementsOuverts}
-          /* 🔴 LOT ANNUAIRE-SYNDICS — l'entrée « Syndics », juste sous « Événements ». */
-          onSyndics={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'syndics' }); }}
-          /* 🔴 Arno (16/11/2026) — « Copropriétés », juste sous « Syndics ». */
-          onCoproprietes={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'coproprietes' }); }}
-          /* 🔴 (Arno, 20/11/2026, lot 6) « Adresses à vérifier », juste sous « Copropriétés » ; sa pastille : le nombre d'écritures à vérifier. */
-          onAdressesAVerifier={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'adresses_a_verifier' }); }}
-          adressesAVerifier={adressesAVerifier}
-          /* 🔴 LOT GESTION-TACHES-PAGE — « Tâches », entre « Événements » et « Syndics » ; la page pleine du module. */
-          onTaches={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'taches' }); }}
-          tachesDuJour={tachesDuJour}
-          /* 🔴 Arno (10/11/2026) — « Préavis », entre « Tâches » et « Syndics » ; sa pastille : les préavis en alerte. */
-          onPreavis={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'preavis' }); }}
-          preavisEnAlerte={preavisEnAlerte}
-          /* 🔴 Arno (23/11/2026) — « 20 % à restituer », juste sous « Préavis ». */
-          onVingtPourcent={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'vingt_pourcent' }); }}
-          vingtCopros={pastillesVingt.copros}
-          vingtUrgences={pastillesVingt.urgences}
-          vingtRetards={pastillesVingt.retards}
-          vingtAPreparer={pastillesVingt.aPreparer}
-          /* 🔴 Arno (01/12/2026, 11h34) — « Entretiens », juste sous « 20 % à restituer ». */
-          onEntretiens={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'entretiens' }); }}
-          entretiensPastille={pastilleEntretiens}
-          entretiensAlerte={alerteEntretiens}
-          /* 🔴🔴 (Arno, 01/12/2026, 21h28) sous « Entretiens » : « Assurance locataire », « Assurance PNO », « Taxe foncière » */
-          suivisAnnuels={([[CONFIG_ASSURANCE_LOCATAIRE, boutonAL], [CONFIG_ASSURANCE_PNO, boutonPNO], [CONFIG_TAXE_FONCIERE, boutonTF]] as const).map(([c, b]) => ({
-            cle: c.cle, titre: c.titre, infobulle: c.infobulle, detail: c.detailPastille, pastille: b.pastille, alerte: b.alerte,
-            onOuvrir: () => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: c.ecranGestion as never }); } }))}
-          onAnnuaire={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'annuaire' }); }}
-          etatDiscret={etatDiscret}
-          /* UN SEUL GESTE : `releverMaintenant` relève PUIS rappelle `charger()` — c'est déjà ainsi qu'il est câblé. */
-          onRelever={() => void releverMaintenant()} releveEnCours={releveEnCours}
-          onGeste={(m, o) => { surGeste(m, o); if (o?.rechargerTout) void charger(); }}
-          /**
-           * 🔴🔴 LOT STATUT-LIGNE-APRES-CLASSEMENT — LES COMPTEURS DE LA COLONNE SUIVENT LE CLASSEMENT.
-           *
-           * La LISTE se met à jour toute seule (`versionStatuts`, dans `PleinEcranBoite`) ; les sept nombres de
-           * la colonne, eux, viennent d'ici — et « À classer » en est un. Voir l'encadré de `versionComptes`.
-           *
-           * ⚠️ ON NE RAPPELLE PAS `charger()` : cette lecture-là (file, cartes, veille) n'a rien à voir avec le
-           * classement d'un mail, et la payer à chaque geste ferait relire l'écran entier pour un chiffre.
-           */
-          onClassementChange={() => setVersionComptes((v) => v + 1)}
-          /* 🔴 LOT BROUILLON-ACCES-SUPPRESSION — le compteur « Brouillons » de la colonne suit la suppression. */
-          onBrouillonsChange={() => setVersionComptes((v) => v + 1)}
-          redaction={redaction}
-          enfantAClasser={fileAClasser} />
+                boiteAvec()
       ) : ecran === 'evenements' ? (
         /* ÉVÉNEMENTS EN PLEIN ÉCRAN — les MÊMES cartes, avec toutes leurs fonctions : rien n'est retiré, la largeur
            disponible sert seulement à en montrer deux de front au lieu d'une. */
@@ -1792,19 +1811,28 @@ export function GestionVue({ intro, location = false }: {
               la colonne des cartes portait déjà : son titre, son compteur, la mention de troncature, et le retour.
               La colonne des cartes n'a JAMAIS eu de recherche ni de filtre (la recherche d'événement, elle, vit dans
               les panneaux « Classer dans une carte » et « Déplacer », et elle y reste) — on n'en invente donc pas. */}
+          {/* 🔴 (Arno, 02/12/2026, 01h16) ouvert depuis la colonne de la boîte : c'est ELLE qui reste à gauche ; le titre et son compteur viennent en tête
+              de l'écran (le « ← Écran partagé » est déjà dans la colonne) */}
+          {colonneBoite ? (
+            <div className="gst-ev-titre-colonne" data-ev-titre-colonne>
+              <h2 className="gst-ev-titre-h2">Événements <span className="gst-compte">{d.evenementsTotal}</span></h2>
+              {troncEv && <p className="loc-muet">{troncEv}</p>}
+            </div>
+          ) : (
           <ColonneMode actif panneauMobile="contenu" titre="Événements">
-            <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => aller({ ...ETAT_DEFAUT })}>
-              ← Écran partagé
-            </button>
-            <h2 className="cm-titre" id="gst-titre-ev-plein">
-              Événements <span className="gst-compte">{d.evenementsTotal}</span>
-              {/* ⚠️ `{boutonsDeTri}` A QUITTÉ CE TITRE (lot …-ET-LIGNE-DE-FILTRES) : Arno — « Les boutons
-                  New / Urgent de la colonne de gauche passent dans la ligne ». Ils ne sont ni retirés ni
-                  réécrits : c'est la MÊME variable, rendue en tête de `LigneFiltresEvenements`. Et ils
-                  restent en place dans l'en-tête de l'écran PARTAGÉ, qui n'a pas de ligne de filtres. */}
-            </h2>
-            {troncEv && <p className="cm-note">{troncEv}</p>}
-          </ColonneMode>
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => aller({ ...ETAT_DEFAUT })}>
+                ← Écran partagé
+              </button>
+              <h2 className="cm-titre" id="gst-titre-ev-plein">
+                Événements <span className="gst-compte">{d.evenementsTotal}</span>
+                {/* ⚠️ `{boutonsDeTri}` A QUITTÉ CE TITRE (lot …-ET-LIGNE-DE-FILTRES) : Arno — « Les boutons
+                    New / Urgent de la colonne de gauche passent dans la ligne ». Ils ne sont ni retirés ni
+                    réécrits : c'est la MÊME variable, rendue en tête de `LigneFiltresEvenements`. Et ils
+                    restent en place dans l'en-tête de l'écran PARTAGÉ, qui n'a pas de ligne de filtres. */}
+              </h2>
+              {troncEv && <p className="cm-note">{troncEv}</p>}
+            </ColonneMode>
+          )}
           {filOuvert !== null && (
             <section className="gst-col">
               <Conversation filId={filOuvert} maintenant={ref} messageVise={messageOuvert}
@@ -2030,7 +2058,7 @@ export function GestionVue({ intro, location = false }: {
           pleinePage={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'preavis' }); }} />
       </div>
       </>
-      )}
+      ))}
     </>
   );
 }
@@ -2586,6 +2614,9 @@ ${CSS_BOUTON_PILULE}
    ⚠️ AUCUN ACCENT GRAVE ICI : littéral gabarit. */
 .gst-titre{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;font-size:15px;font-weight:700;color:var(--color-svv-ink);margin:0 0 .5rem}
 .gst-compte{display:inline-block;background:var(--color-svv-field);color:var(--color-svv-muted);font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px}
+/* (Arno, 02/12/2026) Événements ouverts depuis la colonne de la boîte : le titre et son compteur en tête de l'écran */
+.gst-ev-titre-colonne{display:flex;flex-direction:column;gap:2px}
+.gst-ev-titre-h2{margin:0;font-size:1.05rem;font-weight:700;color:var(--color-svv-ink)}
 .gst-bandeau{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;background:var(--color-svv-field);border:1px solid var(--color-svv-line);border-radius:10px;padding:10px 12px;margin:0 0 1rem;font-size:.85rem;color:var(--color-svv-ink);line-height:1.45}
 .gst-btn{width:auto;flex-shrink:0;min-height:44px;padding:.55rem 1rem;font-size:.85rem;border-radius:.6rem}
 .gst-actions{display:flex;flex-wrap:wrap;gap:.5rem;flex-shrink:0}

@@ -154,7 +154,8 @@ describe('point 4 — les accès : colonne de gauche de la Gestion et accueil Lo
     expect(i('data-raccourci="preavis"')).toBeLessThan(i('data-raccourci="vingt-pourcent"'));
     expect(i('data-raccourci="vingt-pourcent"')).toBeLessThan(i('{onSyndics && ('));
     const g = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');
-    expect(g).toContain("onVingtPourcent={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'vingt_pourcent' }); }}");
+    // 🔴 (02/12/2026, 01h16) ouvert depuis la colonne de la boîte : elle reste à gauche (`col: 'boite'`)
+    expect(g).toContain("onVingtPourcent={() => { setPanneau(null); aller({ ...ETAT_DEFAUT, ecran: 'vingt_pourcent', col: 'boite' }); }}");
     expect(g).toContain('<EcranVingtPourcent api={API_PREAVIS_GESTION}');
   });
 });
@@ -1081,7 +1082,7 @@ describe('🔴🔴 Arno (25/11/2026) — la couleur des boutons « 20 % à resti
     expect(b).toContain('.bvp.bvp--orange{background:var(--color-svv-orange-soft);border-color:var(--color-svv-urgence-orange);color:var(--color-svv-orange)}');
     const c = readFileSync('app/(admin)/admin/(protected)/gestion/ColonneMode.tsx', 'utf8');
     expect(c).not.toContain('.cm-entree.cm-entree--vgp-rouge{');
-    expect(readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8')).toContain("${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} data-raccourci=\"vingt-pourcent\"");
+    expect(readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8')).toContain("${p.niveau === 'rouge' ? ' trame-alerte' : ''}${actifR('vingt_pourcent')}`} aria-current={courantR('vingt_pourcent')} data-raccourci=\"vingt-pourcent\"");
     expect(c).toContain('.cm-entree.cm-entree--vgp-orange{background:var(--color-svv-orange-soft);border-color:var(--color-svv-urgence-orange);color:var(--color-svv-orange)}');
     // contraste mesuré sur les vraies valeurs des jetons (clair, puis sombre)
     const css = readFileSync('app/globals.css', 'utf8');
@@ -1096,7 +1097,7 @@ describe('🔴🔴 Arno (25/11/2026) — la couleur des boutons « 20 % à resti
   it('colonne de gauche de la Gestion : même règle (rouge / orange / d’origine), lue sur la même pastille', () => {
     const s = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
     const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onEntretiens && (')) /* (01/12/2026) « Entretiens » suit le 20 %, avant « Syndics » */;
-    expect(entree).toContain("className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`}"); // 🔴 (17h29) la trame partagée
+    expect(entree).toContain("className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}${actifR('vingt_pourcent')}`}"); // 🔴 (17h29) la trame partagée
     expect(entree).toContain("data-vgp-niveau={p.niveau ?? 'origine'}");
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('vingtRetards={pastillesVingt.retards}');
   });

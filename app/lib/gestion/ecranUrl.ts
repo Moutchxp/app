@@ -334,6 +334,17 @@ export interface EtatEcranUrl {
   tric?: string | null;
   /** `asc` ou `desc` (défaut). Recliquer le tri actif inverse le sens. */
   sens?: string | null;
+  /**
+   * ══ 🔴🔴 (Arno, 02/12/2026, 01h16) LA COLONNE DE LA BOÎTE MAIL EN PLEIN ÉCRAN RESTE À GAUCHE ═══════════════════════════════════════════════════════
+   *
+   * ARNO : « Je veux rester sur la colonne qui s'affiche quand on ouvre la boîte mail en plein écran. Ne pas changer le menu de la colonne de gauche quand je
+   * clique sur l'un des boutons, idem pour tous les boutons de la colonne. » `boite` : l'écran a été ouvert DEPUIS cette colonne, et la garde (`?col=boite`).
+   * Dans l'ADRESSE, pour que le rechargement, « Précédent » et le retour depuis la fiche du bien (`?retour=`) la gardent aussi.
+   *
+   * ⚠️ JAMAIS SUR LA BOÎTE NI SUR L'ÉCRAN PARTAGÉ : la boîte EST cette colonne, et l'écran partagé est le mode hors plein écran — « hors mode plein écran,
+   * rien ne change ». Absent (le défaut) : l'écran est exactement celui d'avant. Voir `colonneSuivante`.
+   */
+  col?: 'boite' | null;
 }
 
 const SORTES_FICHE: readonly SorteFiche[] = ['proprietaire', 'lot', 'locataire', 'bien'];
@@ -397,6 +408,8 @@ export const ETAT_DEFAUT: EtatEcranUrl = {
   /* 🔴 LOT LIGNE-DE-FILTRES — mêmes raisons : `lireEtatUrl` les rend toujours, donc le défaut doit les porter. */
   tric: null,
   sens: null,
+  /* 🔴 (Arno, 02/12/2026, 01h16) `null` : l'écran sans la colonne de la boîte — `lireEtatUrl` rend toujours ce champ, le défaut le porte aussi. */
+  col: null,
 };
 
 /**
@@ -562,6 +575,8 @@ export function lireEtatUrl(recherche: string): EtatEcranUrl {
        `lireLigne` (module pur de la ligne) qui juge des valeurs, comme `triValide` le fait pour `tri`. */
     tric: ecran === 'evenements' ? cleFiltreBrute(p.get('tric')) : null,
     sens: ecran === 'evenements' && p.get('sens') === 'asc' ? 'asc' : null,
+    /* 🔴 (Arno, 02/12/2026, 01h16) la colonne de la boîte : seulement hors de la boîte et de l'écran partagé ; toute autre valeur vaut « non » */
+    col: ecran !== 'boite' && ecran !== 'partage' && p.get('col') === 'boite' ? 'boite' : null,
   };
 }
 
@@ -643,6 +658,8 @@ export function ecrireEtatUrl(e: EtatEcranUrl): string {
      décroissant, l'adresse de l'écran des événements est celle d'avant ce lot. */
   if (e.ecran === 'evenements' && e.tric != null && e.tric !== '') p.set('tric', e.tric);
   if (e.ecran === 'evenements' && e.tric != null && e.sens === 'asc') p.set('sens', 'asc');
+  /* 🔴 (Arno, 02/12/2026, 01h16) la colonne de la boîte : écrite seulement là où elle désigne quelque chose (ni la boîte, ni l'écran partagé) */
+  if (e.ecran !== 'boite' && e.ecran !== 'partage' && e.col === 'boite') p.set('col', 'boite');
   const s = p.toString();
   return s === '' ? '' : `?${s}`;
 }
@@ -696,8 +713,24 @@ export function jetonPropre(v: string | null | undefined): string | null {
  * où le bloc pose son jeton — et le bouton « Précédent » aurait alors ramené à la même fiche sans son état,
  * c'est-à-dire exactement ce que ce jeton existe pour éviter.
  */
+/**
+ * ══ 🔴🔴 (Arno, 02/12/2026, 01h16) LA COLONNE DE LA BOÎTE SUIT LE PARCOURS ═══════════════════════════════════════════════════════════════════════════
+ *
+ * Un écran ouvert par une entrée de la colonne la DEMANDE (`col: 'boite'`). Ensuite, d'un écran à l'autre (une fiche de l'annuaire, l'historique, un autre
+ * raccourci), elle RESTE tant qu'on n'est pas revenu à la boîte ou à l'écran partagé : c'est « la même colonne à gauche ». Revenir à la boîte (une
+ * étiquette, « ← Retour à la Gestion ») ou passer à l'écran partagé la retire — la boîte EST la colonne. Hors plein écran (on ne venait pas d'elle) : rien.
+ * PUR.
+ */
+export function colonneSuivante(avant: EtatEcranUrl | null, suivant: EtatEcranUrl): 'boite' | null {
+  if (suivant.ecran === 'boite' || suivant.ecran === 'partage') return null;
+  if (suivant.col === 'boite') return 'boite';
+  return avant !== null && avant.col === 'boite' && avant.ecran !== 'boite' && avant.ecran !== 'partage' ? 'boite' : null;
+}
+
 export function memeEtat(a: EtatEcranUrl, b: EtatEcranUrl): boolean {
   return a.ecran === b.ecran && a.filOuvert === b.filOuvert
+    /* 🔴 (02/12/2026) la colonne compte : l'écran avec ou sans elle n'est pas le même endroit */
+    && (a.col ?? null) === (b.col ?? null)
     && (a.filOuvert === null || (a.messageOuvert ?? null) === (b.messageOuvert ?? null))
     && (a.filOuvert === null || (a.brouillonOuvert ?? null) === (b.brouillonOuvert ?? null))
     && (a.ecran !== 'boite' || memeEtiquette(a.etiquette, b.etiquette))
