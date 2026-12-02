@@ -13,7 +13,7 @@ import { deposerJustificatifSuivi } from '../stockage';
 import type { nonLusDesMessages } from '../gestion/lectureGmail';
 import type { Auteur } from '../gestion/gestes';
 import { categorieDesEcheances, compteursDesCategories, classerLignesSuivi, echeanceSuiviAnnuel, type StatutSuivi } from './moteurSuivi';
-import { avisNonRecusTf, cycleTf } from './calendrierTaxeFonciere';
+import { avisNonRecusTf, cycleTf, echeanceTfDeLAnnee } from './calendrierTaxeFonciere';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import type { CleSuiviAnnuel } from './modelesSuivis';
 
@@ -286,7 +286,8 @@ export type IssueJustificatif = { etat: 'ok'; data: { realisations: number; nouv
  * ou par un fichier téléversé (déposé sur le stockage AVANT la transaction, seulement si tout le reste est valide) ; journal du bien. Tous les refus avant
  * la première écriture.
  */
-export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: number, brut: { dateRealisation?: unknown; entretienIds?: unknown; pieceId?: unknown },
+export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: number, brut: { dateRealisation?: unknown; entretienIds?: unknown; pieceId?: unknown;
+  /** 🔴🔴 (Arno, 02/12/2026, 10h22 — A4) taxe foncière : les AUTRES biens du même propriétaire que le même avis valide pour l'année */ autresLots?: unknown },
   fichier: { nom: string; typeMime: string | null; octets: Buffer } | null, auteur: Auteur): Promise<IssueJustificatif> {
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'refus', motif: SANS_537 };
   const cfg = config(c);
@@ -319,6 +320,9 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
   const prochaine = cfg.prochaineEcheance({ sorte: c, nom: null, dateAnniversaire: e.dateAnniversaire, periodiciteMois: e.periodiciteMois }, v.dateRealisation);
   const loc = x.source.personne.sorte === 'locataire' ? x.source.personne.id : null;
   const nom = piece?.nom ?? depot?.nom ?? 'justificatif';
+  // 🔴🔴 (A4) les autres biens : relus — un bien en gestion du suivi, d'un propriétaire de CE bien, dont l'avis de l'année n'est pas reçu ; sinon refus, rien n'est écrit
+  const autres = c === 'taxe_fonciere' ? await autresBiensDuJustificatif(lotId, e.dateAnniversaire, brut.autresLots) : { ok: true as const, lots: [] };
+  if (!autres.ok) return { etat: 'refus', motif: autres.motif };
   try {
     await withTransaction(async (q: RequeteTx) => {
       await q(`INSERT INTO gestion_suivi_justificatif (suivi, lot_id, locataire_id, occupation_id, echeance, date_justificatif, periodicite_mois, piece_id, cle_stockage, nom, type_mime, taille, saisi_par, saisi_par_libelle)
@@ -326,14 +330,45 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
         [c, lotId, loc, loc === null ? null : x.source.personne.occupationId, e.dateAnniversaire, v.dateRealisation, e.periodiciteMois, piece?.id ?? null, depot?.cle ?? null,
           nom, piece?.type ?? depot?.type ?? null, depot?.taille ?? null, auteur.id, auteur.libelle]);
       await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5)`,
-        [lotId, `location_${c}_justificatif`, `${cfg.titre} — justificatif reçu${loc !== null ? ` (${x.source.personne.nom})` : ''} : échéance du ${fr(e.dateAnniversaire!)}, justificatif du ${fr(v.dateRealisation)} « ${nom} » → prochaine échéance ${prochaine !== '' ? fr(prochaine) : '—'}`,
+        [lotId, `location_${c}_justificatif`, `${cfg.titre} — justificatif reçu${loc !== null ? ` (${x.source.personne.nom})` : ''} : échéance du ${fr(e.dateAnniversaire!)}, justificatif du ${fr(v.dateRealisation)} « ${nom} » → prochaine échéance ${prochaine !== '' ? fr(prochaine) : '—'}${autres.lots.length > 0 ? ` ; le même avis vaut aussi pour ${autres.lots.length} autre${autres.lots.length > 1 ? 's' : ''} bien${autres.lots.length > 1 ? 's' : ''}` : ''}`,
           auteur.id, auteur.libelle]);
+      // le même avis, pour chacun des autres biens : sa propre échéance de l'année, la même pièce ; journal de chacun
+      for (const b of autres.lots) {
+        await q(`INSERT INTO gestion_suivi_justificatif (suivi, lot_id, locataire_id, occupation_id, echeance, date_justificatif, periodicite_mois, piece_id, cle_stockage, nom, type_mime, taille, saisi_par, saisi_par_libelle)
+                 VALUES ($1, $2, NULL, NULL, $3::date, $4::date, 12, $5, $6, $7, $8, $9, $10, $11)`,
+          [c, b.lotId, b.echeance, v.dateRealisation, piece?.id ?? null, depot?.cle ?? null, nom, piece?.type ?? depot?.type ?? null, depot?.taille ?? null, auteur.id, auteur.libelle]);
+        await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5)`,
+          [b.lotId, `location_${c}_justificatif`, `${cfg.titre} — justificatif reçu (le même avis que le bien ${x.l.logement ?? `n° ${lotId}`}) : échéance du ${fr(b.echeance)}, justificatif du ${fr(v.dateRealisation)} « ${nom} »`,
+            auteur.id, auteur.libelle]);
+      }
     });
   } catch (err) {
     if (/gestion_suivi_justificatif_une_fois/.test((err as Error)?.message ?? '')) return { etat: 'refus', motif: 'Cette échéance a déjà un justificatif (la page a changé) : rechargez la page. Rien n’est enregistré.' };
     throw err;
   }
-  return { etat: 'ok', data: { realisations: 1, nouvellesDates: [{ libelle: cfg.libelleEcheance({ sorte: c, nom: null }), date: prochaine }] } };
+  return { etat: 'ok', data: { realisations: 1 + autres.lots.length, nouvellesDates: [{ libelle: cfg.libelleEcheance({ sorte: c, nom: null }), date: prochaine }] } };
+}
+
+/**
+ * 🔴🔴 (Arno, 02/12/2026, 10h22 — A4) « un même avis peut valider plusieurs biens du même propriétaire » : les autres biens demandés, relus sur le suivi du jour —
+ * chacun en gestion, avec un propriétaire commun au bien de la ligne, et SANS avis reçu pour l'année de l'échéance couverte ; son échéance de cette année.
+ * Un seul bien qui ne convient pas : refus, rien n'est écrit. LECTURE SEULE.
+ */
+async function autresBiensDuJustificatif(lotId: number, echeance: string, brut: unknown): Promise<{ ok: true; lots: { lotId: number; echeance: string }[] } | { ok: false; motif: string }> {
+  if (brut === undefined || brut === null || (Array.isArray(brut) && brut.length === 0)) return { ok: true, lots: [] };
+  if (!Array.isArray(brut) || brut.length > 100 || !brut.every((x) => typeof x === 'number' && Number.isSafeInteger(x) && x > 0)) return { ok: false, motif: 'Les autres biens sont illisibles : rien n’est enregistré.' };
+  const annee = echeance.slice(0, 4);
+  const lu = await lireSuiviAnnuel('taxe_fonciere', { nonLus: false });
+  const moi = lu.lignes.find((l) => l.lotId === lotId);
+  const siens = new Set((moi?.proprietaires ?? []).map((p) => p.id));
+  const out: { lotId: number; echeance: string }[] = [];
+  for (const id of [...new Set(brut as number[])].filter((x) => x !== lotId)) {
+    const l = lu.lignes.find((x) => x.lotId === id);
+    if (l === undefined || !(l.proprietaires ?? []).some((p) => siens.has(p.id))) return { ok: false, motif: `Le bien n° ${id} n’est pas un bien en gestion de ce propriétaire : rien n’est enregistré.` };
+    if (l.realisations.some((r) => (r.dateAnniversaire ?? '').slice(0, 4) === annee)) return { ok: false, motif: `${l.logement ?? `Le bien n° ${id}`} a déjà son avis ${annee} : rien n’est enregistré (rechargez la page).` };
+    out.push({ lotId: id, echeance: echeanceTfDeLAnnee(Number(annee), l.derogationSuivi ?? null) });
+  }
+  return { ok: true, lots: out };
 }
 
 /** Le justificatif à joindre : le fichier téléversé que la dernière écriture du suivi vient de stocker. LECTURE SEULE. */

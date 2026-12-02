@@ -337,7 +337,7 @@ describe('🔴🔴 (Arno, 01/12/2026, option 1) le Drive du bail : « Drive » s
     const c = document.querySelector('[data-ent-drive-coche]') as HTMLInputElement;
     expect(c.checked).toBe(true);
     expect(document.querySelector('[data-ent-depot-drive]')?.textContent).toMatch(/Déposer aussi le justificatif dans le Drive du bail : 6 Entretien › Chaudière › \d{4}/);
-    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir })");
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,");
   });
 });
 

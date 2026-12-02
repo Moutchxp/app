@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
-import { AUCUN_PROPRIETAIRE_EN_FICHE, lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
+import { AUCUN_PROPRIETAIRE_EN_FICHE, biensEnAttenteTf, lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, MODELES_VERS_PROPRIETAIRES, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
@@ -22,7 +22,8 @@ import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFoncier
  */
 const SuiviCtx = createContext<ConfigSuivi>(CONFIG_ENTRETIENS);
 /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) les lignes de l'écran : un mail taxe foncière liste tous les biens en attente du propriétaire */
-const LignesCtx = createContext<readonly LigneEntretien[]>([]);
+const AUCUNE_LIGNE: readonly LigneEntretien[] = [];
+const LignesCtx = createContext<readonly LigneEntretien[]>(AUCUNE_LIGNE);
 const statutDe = (cfg: ConfigSuivi, e: Parameters<typeof statutEcheance>[0], j: string): StatutEcheance => statutEcheanceSuivi(e, j, cfg.regles.joursAlerte);
 const categorieDe = (cfg: ConfigSuivi, l: Pick<LigneEntretien, 'echeances'>, j: string): StatutEcheance => categorieDesEcheances(l.echeances, j, cfg.regles.joursAlerte);
 const libelleDe = (cfg: ConfigSuivi, e: { sorte: string; nom: string | null }): string => cfg.libelleEcheance(e);
@@ -313,6 +314,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
   }) });
   return (
     <SuiviCtx.Provider value={config}>
+    <LignesCtx.Provider value={lu.etat === 'ok' ? lu.data.lignes : AUCUNE_LIGNE}>
     <div className="loc-page vgp ent" data-ecran-entretiens data-ecran-suivi={config.cle}>
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS}</style>
       {retour}
@@ -329,7 +331,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
             : filtrerLignesSuivi(d.lignes, recherche, (l) => [l.logement ?? '', l.locataire.nom, ...l.colocataires, String(l.lotCle ?? '')].join(' '));
           const cl = config.cle === 'entretiens' ? classerEntretiens(vues, d.aujourdhui)
             : classerLignesSuivi(vues, (l) => categorieDe(config, l, d.aujourdhui), (l) => `${l.echeances[0]?.dateAnniversaire ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`);
-          return <LignesCtx.Provider value={d.lignes}>
+          return <>
             {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
               <input type="search" value={recherche} onChange={(e) => changerRecherche(e.target.value)} placeholder={config.placeholderRecherche}
@@ -356,7 +358,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
                 </BlocCategorieSuivi>
               );
             })}
-          </LignesCtx.Provider>;
+          </>;
         })()}
       {dateEnregistree !== null && <FenetreCarte titre="Date enregistrée" onFermer={() => setDateEnregistree(null)} texte={`${config.saisieDate === 'entree' ? 'Date d’entrée enregistrée dans l’occupation et le bail' : MESSAGE_DATE_ENREGISTREE}.`}
         contenu={<dl className="ent-saisie-dl" data-ent-date-enregistree>
@@ -390,6 +392,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
     </div>
+    </LignesCtx.Provider>
     </SuiviCtx.Provider>
   );
 }
@@ -835,6 +838,13 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   pieceInitiale?: { pieceId: number; nom: string; recuLe: string | null } | null }) {
   const cfg = useContext(SuiviCtx);
   const sa = suiviAnnuel(cfg);
+  // 🔴🔴 (Arno, 02/12/2026, 10h22 — A4) taxe foncière : « un même avis peut valider plusieurs biens du même propriétaire » — ses autres biens en attente pour
+  //    l'année de l'échéance couverte, PROPOSÉS à cocher (rien de coché d'office) ; le serveur les relit
+  const lignesDuSuivi = useContext(LignesCtx);
+  const anneeAvis = Number((l.echeances[0]?.dateAnniversaire ?? aujourdhui).slice(0, 4));
+  const autresBiens = sa !== 'taxe_fonciere' ? [] : [...new Map((l.proprietaires ?? []).flatMap((p) => biensEnAttenteTf(l, lignesDuSuivi, p.id, anneeAvis).slice(1))
+    .map((b) => [b.lotId, b] as const)).values()].sort((a, b) => a.logement.localeCompare(b.logement, 'fr'));
+  const [autresCoches, setAutresCoches] = useState<ReadonlySet<number>>(new Set());
   const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutDe(cfg, e, aujourdhui))).map((e) => e.entretienId);
   const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set(urgents.length > 0 ? urgents : l.echeances.map((e) => e.entretienId)));
   const [date, setDate] = useState('');
@@ -909,10 +919,11 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
       const r = fichier !== null
         ? await fetch(cfg.apiEcriture, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
           for (const [k, v] of Object.entries(cfg.corpsEcriture)) f.set(k, v);
-          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); return f; })() })
+          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); if (autresCoches.size > 0) f.set('autresLots', JSON.stringify([...autresCoches])); return f; })() })
         : await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-          body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir }) });
-      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[] };
+          body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,
+            ...(autresCoches.size > 0 ? { autresLots: [...autresCoches] } : {}) }) });
+      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[]; realisations?: number };
         drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null; mails?: { envoyes: number; echecs: number } };
       if (d.etat === 'ok' && d.data) {
         // 🔴 (01/12/2026) le Drive après l'enregistrement : un Drive en échec ne défait rien, l'écran le dit
@@ -920,7 +931,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           : ` · Drive : ${d.drive.map((x) => (x.etat === 'echec' ? `non déposé${x.chemin ? ` (${x.chemin})` : ''} — ${x.motif ?? ''}` : `${x.etat === 'deja' ? 'déjà là' : 'déposé'} dans ${x.chemin}`)).join(' ; ')}`;
         const motMails = d.mails === undefined || d.mails.envoyes + d.mails.echecs === 0 ? ''
           : ` · ${d.mails.envoyes} mail${d.mails.envoyes > 1 ? 's' : ''} mis en file${d.mails.echecs > 0 ? `, ${d.mails.echecs} en échec` : ''}`;
-        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine ${cfg.cle === 'entretiens' ? 'date anniversaire' : 'échéance'} le ${x.date !== '' ? dateFr(x.date) : '—'}`).join(' · ')}${motDrive}${motMails}`); return;
+        onFermer(`✓ Justificatif enregistré — ${d.data.nouvellesDates.map((x) => `${x.libelle} : prochaine ${cfg.cle === 'entretiens' ? 'date anniversaire' : 'échéance'} le ${x.date !== '' ? dateFr(x.date) : '—'}`).join(' · ')}${(d.data.realisations ?? 1) > 1 ? ` · le même avis enregistré aussi pour ${(d.data.realisations ?? 1) - 1} autre${(d.data.realisations ?? 1) > 2 ? 's' : ''} bien${(d.data.realisations ?? 1) > 2 ? 's' : ''}` : ''}${motDrive}${motMails}`); return;
       }
       setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.'));
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.'); } finally { setEnvoi(false); }
@@ -938,6 +949,12 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
               {libelleDe(cfg, e)} <span className="loc-muet">({mentionEcheance(e, aujourdhui)} · {libellePeriodicite(e.periodiciteMois)})</span></label>
           ))}
         </fieldset>
+        {autresBiens.length > 0 && <fieldset className="ent-facture-groupe" data-ent-autres-biens><legend>Le même avis vaut aussi pour (facultatif)</legend>
+          <p className="loc-muet">Les autres biens de ce propriétaire en attente de l’avis {anneeAvis} : cochez ceux que cet avis regroupe.</p>
+          {autresBiens.map((b) => <label key={b.lotId} className="loc-coche"><input type="checkbox" checked={autresCoches.has(b.lotId)} data-ent-autre-bien={b.lotId}
+            onChange={(ev) => setAutresCoches((s) => { const n = new Set(s); if (ev.target.checked) n.add(b.lotId); else n.delete(b.lotId); return n; })} />
+            {b.logement}{b.vacant === true && <span className="loc-muet"> (actuellement vacant)</span>}</label>)}
+        </fieldset>}
         <label className="loc-champ">{cfg.textes.dateJustificatif}
           <input type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} data-ent-date-realisation /></label>
         {/^\d{4}-\d{2}-\d{2}$/.test(date) && choisis.size > 0 && <p className="ent-nouvelle-date" data-ent-nouvelle-date>
