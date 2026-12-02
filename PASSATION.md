@@ -3126,7 +3126,32 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   4. à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11) et le classement des mails Monga « À classer »
      (42 références sans événement).
 
-**ÉTAT COURANT (02/12/2026, 14h36) : PRODUCTION = `bfd12083`** depuis le 02/12/2026, 14h33 (mise en production réussie, lancée par Arno), migrations jusqu'à 540 ; GitHub = `bfd12083` ; `a81a222a` (conclusion de l'étape D) et cette passation NON poussés. Restent à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11 à 22h28 ; le rattrapage 7 a été appliqué le 30/11 à 22h26) ; le classement des mails Monga « À classer » (42 références sans événement).
+### 02/12/2026, 15h10 → 15h19 — BAIL 542 / LIGNE 847 : une ligne du Suivi qui SEMBLE être celle d'un bail — `29743331`, `4b22032e` (NON en production, NON poussé, aucune migration)
+- **Diagnostic** : une ligne de suivi n'est reconnue comme celle d'un bail QUE par son lien `bail_id` ; le bloc 4 de la fiche locataire la cherche par ce lien
+  seul. La ligne 847 (importée avec le fichier d'octobre le 27/10) n'a ni bail, ni bien, ni propriétaire, ni locataire rattachés — seulement ses libellés
+  (lecture de production du 10/11, `.captures/doublon-renvoi-adhoc/resultat-prod.txt`) — et le bail 542 n'a été créé que le 06/11 : rien à rattacher à
+  l'import. La recherche des lignes importées existait côté serveur, mais seul « Nouveau locataire » proposait de les relier ; le bloc 4 renvoyait le refus.
+  Les AUTRES baux concernés en production : la liste sort de l'ESSAI du script 12 (la recette, plus ancienne, n'a ni ce cas ni aucun autre : 0 sur 218).
+- **Choix d'Arno (15h19, « a »)** : une ligne sans bien ni adresse (l'import n'en pose jamais sur une ligne non rattachée) est admise si : même locataire, mois
+  de l'entrée ± 1, même total HT à 0,01 € près, et son libellé propriétaire contient le nom du propriétaire du bail (sans casse ni accents ; libellé vide :
+  critère ignoré) ; une ligne qui porte un bien doit porter celui du bail. JAMAIS automatique : le bloc 4 PROPOSE ; plusieurs lignes : toutes proposées.
+- `29743331` : le bloc 4 dit « Une ligne du Suivi semble correspondre à ce bail : {mois} — {propriétaire} / {locataire} — {total} HT », « Rattacher à cette
+  ligne » (seul `bail_id`, confirmé, journalisé `location_ligne_correspondante_rattachee`) ou « Ce n'est pas la même location » (journal
+  `location_ligne_correspondante_ecartee`, lu pour ne plus la proposer) ; une NOUVELLE ligne est refusée par le serveur tant qu'une ligne correspondante n'est
+  pas écartée (le choix « nouvelle » de « Nouveau locataire » vaut écart, journalisé). Droits : ceux du bloc 4 (`exigerCompteActif(…, 'gestion')`).
+- `4b22032e` : script `npm run location:bail-542:rattacher`, lanceur `.captures/maj/12-rattacher-bail-542.sh` (hors dépôt, sur le modèle du 9) — --essai :
+  avant / après et la liste des autres baux concernés, lecture seule ; --appliquer : essai réussi du jour + sauvegarde du jour, le seul lien 847 → 542, refus
+  si la ligne a changé ou est rattachée ailleurs. ⚠️ Le garde `serverOnly.guard` des scripts CLI a refusé un premier jet (chaîne vers `indicesRepo`) : la sonde
+  du formulaire est lue directement, sans `conditionsEntreeRepo`.
+- **RESTE À FAIRE** (remplace la liste de 14h36) :
+  1. Arno relit les modèles de mails des quatre suivis — dont les trois de la taxe foncière — AVANT d'allumer le moindre interrupteur en production ;
+  2. l'équipe saisit les dates **PNO** des biens ;
+  3. bail 542 ↔ ligne 847 : à la prochaine mise en production (`29743331`, `4b22032e`, aucune migration ; scripts 1 à 6 à recaler), lancer
+     `bash .captures/maj/12-rattacher-bail-542.sh --essai`, puis, le même jour après la sauvegarde, `--appliquer` — et décider des autres baux que l'essai
+     liste (chacun se rattache à la main depuis son bloc 4) ; ce point sort de la liste une fois le script lancé ;
+  4. à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` et le classement des mails Monga « À classer ».
+
+**ÉTAT COURANT (02/12/2026, 15h19) : PRODUCTION = `bfd12083`** depuis le 02/12/2026, 14h33, migrations jusqu'à 540 ; GitHub = `bfd12083` ; NON poussés : `a81a222a` (conclusion de l'étape D), `2590c27e` (passation), `29743331` (bloc 4 : ligne du Suivi qui semble correspondre), `4b22032e` (script 12 du bail 542) et cette passation — aucune migration. Restent à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11 à 22h28 ; le rattrapage 7 a été appliqué le 30/11 à 22h26) ; le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
