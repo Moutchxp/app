@@ -3106,7 +3106,27 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   4. surveiller que l'alerte « Relève Gestion » disparaît ; si elle persiste : diagnostic de la relève en production (scripts écrits par Claude, lancés par Arno) ;
   5. à la prochaine mise en production : migrations 539 et 540 à faire partir (épreuve copie-prod, scripts 1 à 6 à recaler).
 
-**ÉTAT COURANT (02/12/2026, 13h54) : PRODUCTION = `7841682f`** depuis le 02/12/2026, 09h20 (mise en production réussie, lancée par Arno), migrations jusqu'à 538 ; **GitHub = `9178725c`** (poussé par Arno). En attente de mise en production : `55c23b2c` → `9178725c` (taxe foncière, interrupteur par module) et les migrations **539** et **540** (appliquées à `svav_recette` seulement). Restent à décider, repris de l'ancienne ligne d'état du 29-30/11 : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11 à 22h28 ; le rattrapage 7 a été appliqué le 30/11 à 22h26) ; le classement des mails Monga « À classer » (42 références sans événement).
+### ✅ 02/12/2026, 14h17 → 14h36 — MISE EN PRODUCTION DE `bfd12083` RÉUSSIE (lancée par Arno ; taxe foncière, interrupteur par module ; migrations 539 et 540)
+- **Épreuve copie-prod** (`.captures/migrations-539-540/` : copier-prod.sh, epreuve.sh, lire-ecrans.ts, effacer-copie-prod.sh) RÉUSSIE à 14h17 : plan exactement
+  539 puis 540, tables d'avant identiques, 2e passe sans casse, écrans des cinq suivis lisibles ; copie effacée.
+- **Sauvegarde** `2026-12-02_1418` (1-sauvegarde.sh ; espace OVH 52 %). **Push** OK. **Essai** RÉUSSI (14h28). **Appliquer** RÉUSSI (14h33) : `bfd12083` en
+  service, 539 et 540 inscrites, golden 11/11, 18 contrôles OK.
+- **FAUX ÉCHEC du 2e lancement** : `4-appliquer.sh` relancé à 14h36 — le serveur a répondu « DÉJÀ EN SERVICE — rien à faire » (rien n'a changé), mais le contrôle
+  local attendait 2 migrations « appliquées et inscrites » dans CE journal et a affiché « ÉTAPE D EN ÉCHEC ». Corrigé par `a81a222a` : la règle
+  `app/lib/ops/conclusionAppliquer.ts` et la commande `scripts/conclure-appliquer.ts`, que `4-appliquer.sh` appelle désormais (« DÉJÀ EN SERVICE — rien à
+  faire, mise à jour déjà faite », sans KO, après la seule vérification que les migrations attendues sont inscrites au registre, en lecture seule) ; rejouée
+  sur les journaux réels de 14h28 et 14h36.
+- **Vérifier** (ÉTAPE E) RÉUSSI : les cinq interrupteurs de module ACTIFS (aucune ligne) ; le mail du 15/09 désactivé, aucune trace ; aucun envoi automatique
+  actif sauf l'alerte interne « date d'entretien à renseigner » ; rotation OVH inchangée ; taxe foncière en production : 346 biens en gestion, 2
+  « Propriétaire à renseigner », 0 dérogation (la pastille de départ est donc 2 ; tous les autres biens « À venir » jusqu'au 15/09/2027).
+- **RESTE À FAIRE** (remplace la liste de 10h42) :
+  1. Arno relit les modèles de mails des quatre suivis — dont les trois de la taxe foncière — AVANT d'allumer le moindre interrupteur en production ;
+  2. l'équipe saisit les dates **PNO** des biens (plus aucune date de taxe foncière : le 15/10 pour tous) ;
+  3. bail 542 (28 avenue Marceau, JEULIN) à relier à la ligne 847 par l'équipe ;
+  4. à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11) et le classement des mails Monga « À classer »
+     (42 références sans événement).
+
+**ÉTAT COURANT (02/12/2026, 14h36) : PRODUCTION = `bfd12083`** depuis le 02/12/2026, 14h33 (mise en production réussie, lancée par Arno), migrations jusqu'à 540 ; GitHub = `bfd12083` ; `a81a222a` (conclusion de l'étape D) et cette passation NON poussés. Restent à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11 à 22h28 ; le rattrapage 7 a été appliqué le 30/11 à 22h26) ; le classement des mails Monga « À classer » (42 références sans événement).
 
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
