@@ -14,6 +14,7 @@ import { CONFIG_ENTRETIENS, configDuSuivi, quinzeOctobreProchain, type ConfigSui
 import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiereOccurrenceAPartirDe, statutEcheanceSuivi } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFonciere';
+import { BandeauModuleInactif, InterrupteurModule, PastilleInactive, useModuleInactif } from './InterrupteurModule';
 
 /**
  * 🔴🔴 (Arno, 01/12/2026, 21h28) LE SUIVI QUE L'ÉCRAN MONTRE (le moteur commun) : posé par `EcranEntretiens`, lu par la ligne, la saisie de date,
@@ -122,12 +123,16 @@ export const INFOBULLE_ENTRETIENS = CONFIG_ENTRETIENS.infobulle;
 export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
   // la clé seulement (la page de la Location est un composant serveur : une configuration porte des fonctions)
   const config = configDuSuivi(suivi) ?? CONFIG_ENTRETIENS;
-  const { pastille: n, alerte } = useBoutonEntretiens(API_LECTURE_LOCATION, config);
+  const { pastille: n0, alerte: a0 } = useBoutonEntretiens(API_LECTURE_LOCATION, config);
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration rouge d'alerte
+  const inactif = useModuleInactif(config.cle);
+  const n = inactif ? 0 : n0; const alerte = !inactif && a0;
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href={config.pagePleine} data-bouton-suivi={config.cle}
-      data-ent-bouton-alerte={alerte ? '1' : '0'} title={config.infobulle} aria-label={n > 0 ? `${config.titre} — ${config.detailPastille(n)}` : config.titre}>
+      data-ent-bouton-alerte={alerte ? '1' : '0'} title={inactif ? `${config.infobulle} — suivi inactif` : config.infobulle} aria-label={inactif ? `${config.titre} — suivi inactif` : n > 0 ? `${config.titre} — ${config.detailPastille(n)}` : config.titre}>
       <span>{config.titre}</span>
       <span className="bvp-plein" aria-hidden="true">⤢</span>
+      {inactif && <PastilleInactive module={config.cle} />}
       {n > 0 && <span className="bvp-pastille" data-pastille-suivi={n} aria-hidden="true" title={config.detailPastille(n)}>{n}</span>}
     </a>
   );
@@ -135,13 +140,17 @@ export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
 export function BoutonEntretiens() {
-  const { pastille: n, alerte } = useBoutonEntretiens();
+  const { pastille: n0, alerte: a0 } = useBoutonEntretiens();
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration rouge d'alerte
+  const inactif = useModuleInactif('entretiens');
+  const n = inactif ? 0 : n0; const alerte = !inactif && a0;
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href="/admin/location/entretiens" data-bouton-entretiens
-      data-ent-bouton-alerte={alerte ? '1' : '0'} title={INFOBULLE_ENTRETIENS}
-      aria-label={n > 0 ? `${TITRE_ENTRETIENS} — ${detailPastilleEntretiens(n)}` : TITRE_ENTRETIENS}>
+      data-ent-bouton-alerte={alerte ? '1' : '0'} title={inactif ? `${INFOBULLE_ENTRETIENS} — suivi inactif` : INFOBULLE_ENTRETIENS}
+      aria-label={inactif ? `${TITRE_ENTRETIENS} — suivi inactif` : n > 0 ? `${TITRE_ENTRETIENS} — ${detailPastilleEntretiens(n)}` : TITRE_ENTRETIENS}>
       <span>{TITRE_ENTRETIENS}</span>
       <span className="bvp-plein" aria-hidden="true">⤢</span>
+      {inactif && <PastilleInactive module="entretiens" />}
       {n > 0 && <span className="bvp-pastille" data-pastille-entretiens={n} aria-hidden="true" title={detailPastilleEntretiens(n)}>{n}</span>}
       {/* à côté de « 20 % à restituer » : un écart de 12 px ; au téléphone, à la ligne si la place manque */}
       <style>{'.svv-page-actions:has([data-bouton-entretiens]){display:inline-flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}'}</style>
@@ -319,9 +328,11 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS}</style>
       {retour}
       <header className="svv-page-head">
-        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{config.titre}</h1></div>
+        {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite : « Actif » (vert) / « Inactif » (rouge) */}
+        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{config.titre}</h1><InterrupteurModule module={config.cle} /></div>
         <p className="svv-page-sub">{config.sousTitre}</p>
       </header>
+      <BandeauModuleInactif module={config.cle} />
       {message !== null && <p className="gst-info" role="status" data-ent-message>{message}</p>}
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
         : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : (() => {

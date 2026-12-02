@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PastilleInactive, useModuleInactif } from './InterrupteurModule';
 import { detailAPreparer, nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences, pastilleVingt, TITRE_VINGT_POURCENT, type SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
 
 /**
@@ -28,17 +29,21 @@ export function usePastillesVingt(api: string = '/api/admin/location'): { copros
 }
 export function BoutonVingtPourcent() {
   const n = usePastillesVingt();
-  const p = pastilleVingt(n);
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix à la place des pastilles, plus de coloration d'alerte
+  const inactif = useModuleInactif('vingt_pourcent');
+  const p0 = pastilleVingt(n);
+  const p = inactif ? { ...p0, total: 0, niveau: null } : p0;
   // 🔴 (Arno, 25/11/2026) la pastille VERTE, en haut à gauche : « AGO passée » + « AGO < 1 mois – À préparer » ; masquée à 0
-  const v = n.aPreparer;
+  const v = inactif ? 0 : n.aPreparer;
   const nomAccessible = [TITRE_VINGT_POURCENT, ...(p.total > 0 ? [p.detail] : []), ...(v > 0 ? [detailAPreparer(v)] : [])];
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${p.niveau !== null ? ` bvp--${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} href="/admin/location/vingt-pourcent" data-bouton-vingt-pourcent
       data-vgp-niveau={p.niveau ?? 'origine'}
       title="Ouvrir « 20 % à restituer » en pleine page"
-      aria-label={nomAccessible.length > 1 ? `${nomAccessible[0]} — ${nomAccessible.slice(1).join(' · ')}` : TITRE_VINGT_POURCENT}>
+      aria-label={inactif ? `${TITRE_VINGT_POURCENT} — suivi inactif` : nomAccessible.length > 1 ? `${nomAccessible[0]} — ${nomAccessible.slice(1).join(' · ')}` : TITRE_VINGT_POURCENT}>
       <span>{TITRE_VINGT_POURCENT}</span>
       <span className="bvp-plein" aria-hidden="true">⤢</span>
+      {inactif && <PastilleInactive module="vingt_pourcent" />}
       {p.total > 0 && <span className="bvp-pastille" data-pastille-vingt-total={p.total} aria-hidden="true" title={p.detail}>{p.total}</span>}
       {v > 0 && <span className="bvp-pastille bvp-pastille--vert" data-pastille-vingt-preparer={v} aria-hidden="true" title={detailAPreparer(v)}>{v}</span>}
       <style>{CSS_BOUTON_VINGT_POURCENT}</style>

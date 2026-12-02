@@ -32,6 +32,7 @@ export type IssueAlerteVingt =
   | { etat: 'aucun_retard'; jour: string }
   | { etat: 'deja_envoye'; jour: string }
   | { etat: 'sans_schema'; jour: string }
+  | { etat: 'module_inactif'; jour: string }
   | { etat: 'essai'; mail: MailAlerteVingtLu | null }
   | { etat: 'envoye' | 'echec'; mail: MailAlerteVingtLu; motif: string | null };
 
@@ -58,6 +59,8 @@ export async function passeAlerteVingt(d: DepsAlerteVingt = {}): Promise<IssueAl
   const m = momentParis(d.maintenant ?? new Date());
   if (d.essai === true) return { etat: 'essai', mail: await preparerMail(m.jour, env) };
   if (m.heure < HEURE_ALERTE) return { etat: 'pas_le_moment', jour: m.jour };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+  if (!(await (await import('../suivis/modulesSuivisRepo')).moduleSuiviActif('vingt_pourcent'))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await alerteVingtDisponible())) return { etat: 'sans_schema', jour: m.jour };
   // avant toute lecture lourde : un envoi ce jour (toutes alertes : index unique) ? le dernier de cette alerte date-t-il de 2 jours ?
   const { rows: deja } = await query<{ n: string }>(`SELECT count(*)::text AS n FROM gestion_location_alerte_vingt WHERE lundi = $1 AND statut = 'envoye'`, [m.jour]);

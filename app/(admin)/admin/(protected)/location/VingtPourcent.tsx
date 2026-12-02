@@ -1,5 +1,6 @@
 'use client';
 
+import { BandeauModuleInactif, InterrupteurModule } from './InterrupteurModule';
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { ChampNombre } from './ChampNombre';
@@ -138,9 +139,11 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_FENETRE_RESTITUTION}</style>
       {retour}
       <header className="svv-page-head">
-        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{TITRE_VINGT_POURCENT}</h1></div>
+        {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite */}
+        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{TITRE_VINGT_POURCENT}</h1><InterrupteurModule module="vingt_pourcent" /></div>
         <p className="svv-page-sub">Les locataires sortis avec 20 % du dépôt de garantie retenus : l’AGO qui arrête leurs comptes et la date limite de restitution (un mois après l’AGO).</p>
       </header>
+      <BandeauModuleInactif module="vingt_pourcent" />
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
         : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1) }}>
           {/* 🔴🔴 Arno (24/11/2026, 23h53) — la recherche, sous le titre et au-dessus du listing : filtrage instantané, sur toutes les catégories */}

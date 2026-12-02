@@ -459,7 +459,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 3) le bouton « Entretiens »
   it('la colonne de gauche de la Gestion (et la vue boîte mail en pleine page) : la même règle, la même classe, le même calcul serveur', () => {
     const c = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
     // 🔴 (02/12/2026, 01h16) + la mise en évidence quand son écran est ouvert à droite de la colonne de la boîte
-    expect(c).toContain("className={`cm-entree${entretiensAlerte ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci=\"entretiens\"");
+    expect(c).toContain("className={`cm-entree${entretiensAlerte && !moduleInactif('entretiens') ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci=\"entretiens\"");
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('const { pastille: pastilleEntretiens, alerte: alerteEntretiens } = useBoutonEntretiens(API_PREAVIS_GESTION);');
     const r = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8');
     expect(r).toContain('pastille: compteurs.pastille, depasse: compteurs.depasse');

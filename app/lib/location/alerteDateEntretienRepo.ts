@@ -40,7 +40,7 @@ export async function poserInterrupteurDate(actif: boolean, auteur: { libelle: s
 }
 
 export type IssueAlerteDate =
-  | { etat: 'sans_schema' | 'rien_a_signaler' | 'interrupteur_coupe' | 'deja_signale' }
+  | { etat: 'sans_schema' | 'rien_a_signaler' | 'interrupteur_coupe' | 'deja_signale' | 'module_inactif' }
   | { etat: 'envoye'; a: string[]; objet: string; echecs: number };
 
 /** L'alerte d'UN bien (voir l'en-tête). */
@@ -56,6 +56,8 @@ export async function signalerDateARenseigner(lotId: number, auteur: Auteur, dec
     if (ent.length === 0) return { etat: 'rien_a_signaler' };
     const inter = await lireInterrupteurDate();
     if (!inter.actif) return { etat: 'interrupteur_coupe' };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+    if (!(await (await import('../suivis/modulesSuivisRepo')).moduleSuiviActif('entretiens'))) return { etat: 'module_inactif' };
     const env = d.env ?? process.env;
     const base = (await query<{ b: string }>('SELECT current_database() AS b')).rows[0]?.b ?? null;
     const recette = enRecette(env, base);

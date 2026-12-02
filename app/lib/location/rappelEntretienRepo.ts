@@ -76,7 +76,7 @@ export async function apercuRappels(o: { maintenant?: Date } = {}): Promise<Aper
 }
 
 export type IssueRappels =
-  | { etat: 'hors_fenetre' | 'sans_schema' | 'deja_passe'; jour: string }
+  | { etat: 'hors_fenetre' | 'sans_schema' | 'deja_passe' | 'module_inactif'; jour: string }
   | { etat: 'interrupteur_coupe'; jour: string; auraientPu: number }
   | { etat: 'passe'; jour: string; envoyes: number; ignores: number; echecs: number };
 
@@ -94,6 +94,8 @@ export interface DepsRappels {
 export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueRappels> {
   const m = momentParis(d.maintenant ?? new Date());
   if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+  if (!(await (await import('../suivis/modulesSuivisRepo')).moduleSuiviActif('entretiens'))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await rappelAutoDisponible())) return { etat: 'sans_schema', jour: m.jour };
   const dejaPasse = async (q: typeof query): Promise<boolean> => Number((await q<{ n: string }>(
     `SELECT count(*)::text AS n FROM gestion_location_rappel_entretien_passage WHERE jour = $1 AND sorte IN ('passage', 'interrupteur_coupe')`, [m.jour])).rows[0]?.n ?? 0) > 0;

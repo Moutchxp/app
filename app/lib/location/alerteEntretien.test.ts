@@ -100,6 +100,8 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: unknown[] }> {
 }
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async (t: string) => t !== 'gestion_location_appel_entretien' }));
+// 🔴 (Arno, 02/12/2026, 10h34) le module « Entretiens » actif (réglage par défaut) ; l'interrupteur par module a son épreuve
+vi.mock('../suivis/modulesSuivisRepo', () => ({ moduleSuiviActif: async () => true }));
 vi.mock('./suiviEntretienRepo', () => ({ lireSuiviEntretiens: async (o: { aujourdhui?: string }) => ({ aujourdhui: o.aujourdhui, disponible: true, realisationDisponible: true, lignes: h.lignes }) }));
 vi.mock('./mailEntretienRepo', () => ({ mailsEnvoyesDesLignes: async () => new Map() }));
 vi.mock('../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));

@@ -1,5 +1,7 @@
 'use client';
 
+import { PastilleInactive, useModulesSuivis } from '../location/InterrupteurModule';
+import type { ModuleSuivi } from '../../../../lib/suivis/modulesSuivis';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 /* 🔴🔴 LOT COMPTEURS-CORBEILLE-RECEPTION — ce qu'un geste de ligne déplace dans la colonne. Module PUR. */
 import {
@@ -290,6 +292,9 @@ export function PleinEcranBoite({
   const [panneauMobile, setPanneauMobile] = useState<PanneauMobile>(children !== undefined ? 'contenu' : 'colonne');
   /** 🔴 (Arno, 02/12/2026, 01h16) l'entrée de la colonne de l'écran ouvert à droite : mise en évidence, comme l'étiquette ouverte. */
   const actifR = (k: string): string => (ecranActif === k ? ' cm-entree--active' : '');
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) l'interrupteur par module des suivis (une source : la route des modules) ; pas encore lu : actif
+  const modulesSuivis = useModulesSuivis();
+  const moduleInactif = (m: string): boolean => modulesSuivis.lu && modulesSuivis.data.modules[m as ModuleSuivi]?.actif === false;
   const courantR = (k: string): 'page' | undefined => (ecranActif === k ? 'page' : undefined);
   /**
    * LOT 5-GMAIL — LE PARTAGE « CLASSER ». `null` = fermé. Sinon, la voie par laquelle on y entre : « Classer dans
@@ -1090,17 +1095,20 @@ export function PleinEcranBoite({
             {onVingtPourcent && (
               <li>
                 {/* 🔴🔴 Arno (25/11/2026) — l'entrée ROUGE s'il y a un locataire en retard, ORANGE s'il y a une urgence, sinon d'origine */}
-                {(() => { const p = pastilleVingt({ retards: vingtRetards, urgences: vingtUrgences, copros: vingtCopros }); return (
+                {/* 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration d'alerte, rien compté */}
+                {(() => { const ina = moduleInactif('vingt_pourcent'); const p0 = pastilleVingt({ retards: vingtRetards, urgences: vingtUrgences, copros: vingtCopros });
+                  const p = ina ? { ...p0, total: 0, niveau: null } : p0; const preparer = ina ? 0 : vingtAPreparer; return (
                 <button type="button" className={`cm-entree${p.niveau !== null ? ` cm-entree--vgp-${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}${actifR('vingt_pourcent')}`} aria-current={courantR('vingt_pourcent')} data-raccourci="vingt-pourcent" data-vgp-niveau={p.niveau ?? 'origine'}
                   onClick={() => { onVingtPourcent(); setPanneauMobile('contenu'); }}
                   title="Les locataires sortis avec 20 % retenus : AGO qui compte, date limite de restitution, dates / copropriétés manquantes">
                   <span className="cm-nom"><span className="cm-texte">20 % à restituer</span></span>
                   {/* 🔴🔴 Arno (25/11/2026) — « faire une seule capsule rouge qui cumule le nombre d'alertes » : UNE pastille rouge vif, total =
                       locataires en urgence + copropriétés à compléter (masquée à 0), le détail au survol et pour les lecteurs d'écran */}
-                  {(p.total > 0 || vingtAPreparer > 0) && <span className="cm-pastilles">
+                  {ina && <span className="cm-pastilles"><PastilleInactive classe="cm-pastille-jour" module="vingt_pourcent" /></span>}
+                  {(p.total > 0 || preparer > 0) && <span className="cm-pastilles">
                     {/* 🔴 (Arno, 25/11/2026) la pastille VERTE (« AGO passée » + « AGO < 1 mois – À préparer »), à gauche de la rouge */}
-                    {vingtAPreparer > 0 && (
-                      <span className="cm-pastille-jour cm-pastille-vert" data-pastille-vingt-preparer={vingtAPreparer} title={detailAPreparer(vingtAPreparer)} aria-label={detailAPreparer(vingtAPreparer)}>{vingtAPreparer}</span>)}
+                    {preparer > 0 && (
+                      <span className="cm-pastille-jour cm-pastille-vert" data-pastille-vingt-preparer={preparer} title={detailAPreparer(preparer)} aria-label={detailAPreparer(preparer)}>{preparer}</span>)}
                     {p.total > 0 && (
                       <span className="cm-pastille-jour cm-pastille-vif" data-pastille-vingt-total={p.total} title={p.detail} aria-label={p.detail}>{p.total}</span>)}
                   </span>}
@@ -1111,10 +1119,11 @@ export function PleinEcranBoite({
                 les locataires en « Alerte » + « Entretien dépassé ». Une entrée AJOUTÉE : les autres gardent leur ordre et leur place. */}
             {onEntretiens && (
               <li>
-                <button type="button" className={`cm-entree${entretiensAlerte ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci="entretiens" data-ent-bouton-alerte={entretiensAlerte ? '1' : '0'} onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
+                <button type="button" className={`cm-entree${entretiensAlerte && !moduleInactif('entretiens') ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci="entretiens" data-ent-bouton-alerte={entretiensAlerte ? '1' : '0'} onClick={() => { onEntretiens(); setPanneauMobile('contenu'); }}
                   title={INFOBULLE_ENTRETIENS}>
                   <span className="cm-nom"><span className="cm-texte">{TITRE_ENTRETIENS}</span></span>
-                  {entretiensPastille > 0 && <span className="cm-pastilles">
+                  {moduleInactif('entretiens') && <span className="cm-pastilles"><PastilleInactive classe="cm-pastille-jour" module="entretiens" /></span>}
+                  {entretiensPastille > 0 && !moduleInactif('entretiens') && <span className="cm-pastilles">
                     <span className="cm-pastille-jour cm-pastille-vif" data-pastille-entretiens={entretiensPastille} title={detailPastilleEntretiens(entretiensPastille)}
                       aria-label={detailPastilleEntretiens(entretiensPastille)}>{entretiensPastille}</span>
                   </span>}
@@ -1124,10 +1133,11 @@ export function PleinEcranBoite({
             {/* 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels, sous « Entretiens » et avant « Syndics » : des entrées AJOUTÉES, rien d'autre ne bouge */}
             {(suivisAnnuels ?? []).map((x) => (
               <li key={x.cle}>
-                <button type="button" className={`cm-entree${x.alerte ? ' trame-alerte' : ''}${actifR(x.cle)}`} aria-current={courantR(x.cle)} data-raccourci={x.cle} data-ent-bouton-alerte={x.alerte ? '1' : '0'}
+                <button type="button" className={`cm-entree${x.alerte && !moduleInactif(x.cle) ? ' trame-alerte' : ''}${actifR(x.cle)}`} aria-current={courantR(x.cle)} data-raccourci={x.cle} data-ent-bouton-alerte={x.alerte && !moduleInactif(x.cle) ? '1' : '0'}
                   onClick={() => { x.onOuvrir(); setPanneauMobile('contenu'); }} title={x.infobulle}>
                   <span className="cm-nom"><span className="cm-texte">{x.titre}</span></span>
-                  {x.pastille > 0 && <span className="cm-pastilles">
+                  {moduleInactif(x.cle) && <span className="cm-pastilles"><PastilleInactive classe="cm-pastille-jour" module={x.cle as ModuleSuivi} /></span>}
+                  {x.pastille > 0 && !moduleInactif(x.cle) && <span className="cm-pastilles">
                     <span className="cm-pastille-jour cm-pastille-vif" data-pastille-suivi={x.pastille} title={x.detail(x.pastille)} aria-label={x.detail(x.pastille)}>{x.pastille}</span>
                   </span>}
                 </button>

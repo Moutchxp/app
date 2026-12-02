@@ -43,7 +43,8 @@ describe('🔴🔴 l’écran « Assurance locataire »', () => {
   it('le titre, la lecture du suivi, les cinq catégories (« Dépassé »), repliées, le seuil J-15', async () => {
     await monter();
     expect(container.querySelector('h1')?.textContent).toBe('Assurance locataire');
-    expect(lectures[0]).toContain('/api/admin/location?suiviAssuranceLocataire=1');
+    // (02/12/2026, 10h34) l'état des modules se lit à part (`/api/admin/suivis/modules`) : la lecture du suivi est la première des autres
+    expect(lectures.filter((u) => !u.includes('/suivis/modules'))[0]).toContain('/api/admin/location?suiviAssuranceLocataire=1');
     expect([...container.querySelectorAll('[data-ent-categorie]')].map((c) => `${c.getAttribute('data-ent-categorie')}:${c.getAttribute('data-ent-nombre')}`))
       .toEqual(['date_a_renseigner:1', 'depasse:0', 'alerte:1', 'a_venir:1', 'a_jour:0']);
     expect(container.textContent).toContain('Dépassé');

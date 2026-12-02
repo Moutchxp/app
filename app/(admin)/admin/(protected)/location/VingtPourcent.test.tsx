@@ -79,7 +79,8 @@ const rendre = async (el: ReturnType<typeof createElement>) => { await act(async
 describe('point 3 — l’écran « 20 % à restituer »', () => {
   it('lit la route qu’on lui donne ; « Dates / copropriétés manquantes » EN TÊTE : copropriété, ce qui manque, locataires, « Compléter la fiche Copropriété »', async () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis' }));
-    expect(lectures[0]).toMatch(/^\/api\/admin\/gestion\/preavis\?vingtPourcent=1/);
+    // (02/12/2026, 10h34) l'état des modules se lit à part (`/api/admin/suivis/modules`) : la lecture du suivi est la première des autres
+    expect(lectures.filter((u) => !u.includes('/suivis/modules'))[0]).toMatch(/^\/api\/admin\/gestion\/preavis\?vingtPourcent=1/);
     const blocs = [...container.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
     // 🔴 Arno (24/11/2026) — cinq catégories exclusives, dans cet ordre (« Dates / copropriétés manquantes » toujours en tête)
     // 🔴 Arno (25/11/2026) — l'ancienne « Alerte du lundi » est remplacée par « Alerte restitution en retard », absente ici (personne en retard)
@@ -1348,7 +1349,7 @@ describe('🔴 Arno (25/11/2026) — la pastille verte des boutons « 20 % à re
     const s = readFileSync('app/(admin)/admin/(protected)/gestion/PleinEcranBoite.tsx', 'utf8');
     const entree = s.slice(s.indexOf('{onVingtPourcent && ('), s.indexOf('{onEntretiens && (')) /* (01/12/2026) « Entretiens » suit le 20 %, avant « Syndics » */;
     expect(entree.indexOf('cm-pastille-vert')).toBeLessThan(entree.indexOf('cm-pastille-vif'));
-    expect(entree).toContain('data-pastille-vingt-preparer={vingtAPreparer} title={detailAPreparer(vingtAPreparer)} aria-label={detailAPreparer(vingtAPreparer)}');
+    expect(entree).toContain('data-pastille-vingt-preparer={preparer} title={detailAPreparer(preparer)} aria-label={detailAPreparer(preparer)}');
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('vingtAPreparer={pastillesVingt.aPreparer}');
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/ColonneMode.tsx', 'utf8')).toContain('.cm-pastille-jour.cm-pastille-vert{background:var(--color-svv-green-ink)}');
   });

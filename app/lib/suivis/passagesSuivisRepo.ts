@@ -12,6 +12,7 @@ import { CONFIGS_SUIVIS } from './configSuivis';
 import { cleModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { lireMailsDuSuivi, lireSuiviAnnuel, suivisAnnuelsDisponibles } from './suiviAnnuelRepo';
 import { mentionAvisNonRecu } from './calendrierTaxeFonciere';
+import { moduleSuiviActif } from './modulesSuivisRepo';
 import {
   cleEnvoiAlerteSuivi, cleEnvoiQuinzeSeptembre, cleEnvoiRappelSuivi, cleTraceAlerteSuivi, cleTraceQuinzeSeptembre, cleTraceRappelSuivi, jourDuMailQuinzeSeptembre, mailAlerteDateSuivi,
   mailAlerteSuivi, personneAlerte, planAlertesSuivi, planMailQuinzeSeptembre, planRappelsSuivi,
@@ -122,7 +123,7 @@ async function apercuTaxeFonciere(o: { maintenant?: Date }) {
 }
 
 export type IssuePasseSuivi =
-  | { etat: 'hors_fenetre' | 'sans_schema' | 'deja_passe' | 'pas_le_jour'; jour: string }
+  | { etat: 'hors_fenetre' | 'sans_schema' | 'deja_passe' | 'pas_le_jour' | 'module_inactif'; jour: string }
   | { etat: 'interrupteur_coupe'; jour: string; auraientPu: number }
   | { etat: 'passe'; jour: string; envoyes: number; ignores: number; echecs: number };
 
@@ -135,12 +136,15 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
   if (c === 'taxe_fonciere') return passeMailQuinzeSeptembre(d);
   const m = momentParis(d.maintenant ?? new Date());
   if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+  if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   if (await passagesDuJour(c, 'rappel', m.jour)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: m.jour });
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU[c] * 100 + VERROU_ENVOI.rappel]);
     if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
+    if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
     const plan = planRappelsSuivi(c, lu.lignes, m.jour, await tracesRappels(c, q as typeof query));
     const detail = { rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores };
@@ -164,6 +168,7 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
     return { etat: 'passe' as const, retenus, ignores: plan.ignores.length };
   });
   if (decision.etat === 'deja_passe') return { etat: 'deja_passe', jour: m.jour };
+  if (decision.etat === 'module_inactif') return { etat: 'module_inactif', jour: m.jour };
   if (decision.etat === 'interrupteur_coupe') return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: decision.auraientPu };
   if (decision.retenus.length === 0) return { etat: 'passe', jour: m.jour, envoyes: 0, ignores: decision.ignores, echecs: 0 };
   const enFile = d.enFile ?? (await import('../gestion/fileEnvoiRepo')).mettreEnFile;
@@ -196,6 +201,8 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
   const m = momentParis(d.maintenant ?? new Date());
   if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
   if (m.jour !== jourDuMailQuinzeSeptembre(Number(m.jour.slice(0, 4)))) return { etat: 'pas_le_jour', jour: m.jour };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+  if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   if (await passagesDuJour(c, 'rappel', m.jour)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: m.jour });
@@ -203,6 +210,7 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU[c] * 100 + VERROU_ENVOI.rappel]);
     if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
+    if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
     const plan = planMailQuinzeSeptembre(lu.lignes, m.jour, await tracesQuinzeSeptembre(q as typeof query));
     const detail = { mails: plan.mails.map(resumeQuinze), ignores: plan.ignores };
@@ -230,6 +238,7 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
     return { etat: 'passe' as const, retenus, ignores: plan.ignores.length };
   });
   if (decision.etat === 'deja_passe') return { etat: 'deja_passe', jour: m.jour };
+  if (decision.etat === 'module_inactif') return { etat: 'module_inactif', jour: m.jour };
   if (decision.etat === 'interrupteur_coupe') return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: decision.auraientPu };
   if (decision.retenus.length === 0) return { etat: 'passe', jour: m.jour, envoyes: 0, ignores: decision.ignores, echecs: 0 };
   const enFile = d.enFile ?? (await import('../gestion/fileEnvoiRepo')).mettreEnFile;
@@ -263,6 +272,8 @@ export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { en
   const env = d.env ?? process.env;
   const m = momentParis(d.maintenant ?? new Date());
   if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+  if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   if (await passagesDuJour(c, 'alerte', m.jour)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: m.jour });
@@ -272,6 +283,7 @@ export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { en
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU[c] * 100 + VERROU_ENVOI.alerte]);
     if (await passagesDuJour(c, 'alerte', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
+    if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'alerte' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
     const plan = planAlertesSuivi(c, lu.lignes, m.jour, await tracesAlertes(c, q as typeof query));
     if (inter.rows[0]?.actif !== true) {
@@ -292,6 +304,7 @@ export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { en
     return { etat: 'passe' as const, retenues };
   });
   if (decision.etat === 'deja_passe') return { etat: 'deja_passe', jour: m.jour };
+  if (decision.etat === 'module_inactif') return { etat: 'module_inactif', jour: m.jour };
   if (decision.etat === 'interrupteur_coupe') return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: decision.auraientPu };
   const enFile = d.enFile ?? (await import('../gestion/fileEnvoiRepo')).mettreEnFile;
   let echecs = 0;
@@ -324,6 +337,8 @@ export async function passeAlertesDateSuivi(c: CleSuiviAnnuel, d: DepsRappels & 
   // 🔴🔴 (Arno, 02/12/2026, 10h22) « "Date à renseigner" ne s'applique plus à la taxe foncière » (le 15/10 pour tous) : sa tête de liste y est « Propriétaire
   //    à renseigner », que ce mail ne décrit pas — rien ne part
   if (c === 'taxe_fonciere') return { etat: 'passe', jour: m.jour, envoyes: 0, ignores: 0, echecs: 0 };
+  // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
+  if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   // 🔴 (Arno : « deux interrupteurs par suivi ») l'alerte « date à renseigner » suit l'interrupteur des ALERTES INTERNES ; seuls les biens créés depuis son activation
   const { rows: inter } = await query<{ actif: boolean; depuis: string }>(`SELECT actif, pose_le::text AS depuis FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'alerte' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
