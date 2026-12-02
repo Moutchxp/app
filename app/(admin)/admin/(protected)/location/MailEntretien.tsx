@@ -221,7 +221,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
           <span className="ent-annee-tf" data-ent-annee-tf>Année de l’avis{' '}
             <ListeChoix options={anneesTf.map((a) => ({ id: String(a), libelle: String(a) }))} valeur={String(anneeTf)} vide={null}
               onChange={(v) => { if (/^\d{4}$/.test(v)) setAnneeTf(Number(v)); }} libelle="Année de l’avis de taxe foncière" donnees={{ 'data-ent-annee-tf-choix': '' }} /></span>
-          {' '}— choisissez l’année, puis le modèle : il liste tous les biens en attente de ce propriétaire pour l’année, et la conversation est rattachée à chacun. Un mail par propriétaire. Rien ne part sans « Envoyer ».</span>
+          <span className="ent-annee-tf-aide">Choisissez l’année, puis le modèle : il liste tous les biens en attente de ce propriétaire pour l’année, et la conversation est rattachée à chacun. Un mail par propriétaire. Rien ne part sans « Envoyer ».</span></span>
         : sa !== null
         ? <span className="loc-muet vgp-aide" data-ent-aide-suivi={sa}>Bibliothèque « {cfg.titre} » : demande initiale, {categorieSuivi === 'depasse' ? 'relances de la date dépassée' : categorieSuivi === 'alerte' || categorieSuivi === 'a_venir' ? 'rappels' : 'aucun rappel tant que la date n’est pas connue'}, mails « Suite à un appel », ou un message libre. Un mail par {cfg.destinataire === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>
         : reserveAffichee === null

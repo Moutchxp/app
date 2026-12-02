@@ -1122,8 +1122,9 @@ export const CSS_ENTRETIENS = `
 .ent-nouvelle-date{margin:0;font-weight:700;color:var(--color-svv-green-ink)}
 
 .ent .ent-ligne-mails{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px;margin:4px 0 0;text-align:left}
-.ent .ent-annee-tf{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ent .ent-annee-tf > div{min-width:96px}
+.ent .ent-annee-tf{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
+.ent .ent-annee-tf > div{flex:0 0 120px;width:120px}
+.ent .ent-annee-tf-aide{display:block;flex:1 1 100%}
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}
