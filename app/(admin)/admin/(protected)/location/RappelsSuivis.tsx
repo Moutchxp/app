@@ -19,7 +19,9 @@ type Interrupteur = { actif: boolean; poseLe: string | null; posePar: string | n
 type Passage = { jour: string; sorte: string; envoyes: number; ignores: number; le: string };
 interface Apercu {
   disponible: boolean; jour: string;
-  rappel: { interrupteur: Interrupteur; prevus: { cle: string; logement: string; nom: string; a: string[]; echeance: string }[]; ignores: { cle: string; logement: string; nom: string; motif: string }[]; passages: Passage[] };
+  /** 🔴🔴 (Arno, 02/12/2026) taxe foncière : l'envoi automatique est le mail du 15 septembre (un par propriétaire, tous ses biens) ; `jour` est ce 15/09 */
+  quinzeSeptembre?: true; jourAlertes?: string;
+  rappel: { interrupteur: Interrupteur; prevus: { cle: string; logement: string; nom: string; a: string[]; echeance: string; biens?: number }[]; ignores: { cle: string; logement: string; nom: string; motif: string }[]; passages: Passage[] };
   alerte: { interrupteur: Interrupteur; prevues: { cle: string; logement: string; echeance: string; rang: number; joursRetard: number }[]; passages: Passage[] };
 }
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -60,6 +62,8 @@ function SectionSuivi({ cfg }: { cfg: ConfigSuivi }) {
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
   };
   const p = cfg.cle === 'assurance_locataire' ? 'locataires' : 'propriétaires';
+  // 🔴🔴 (Arno, 02/12/2026, 10h22 et 10h34) « seul le premier mail est automatique, les suivants sont manuels » : la taxe foncière n'a qu'un envoi, le 15/09
+  const quinze = lu?.quinzeSeptembre === true;
   return (
     <div className="rps" data-suivi-parametres={suivi}>
       <h2 className="plo-h3">{cfg.titre}</h2>
@@ -70,19 +74,22 @@ function SectionSuivi({ cfg }: { cfg: ConfigSuivi }) {
           const nombre = sorte === 'rappel' ? lu.rappel.prevus.length : lu.alerte.prevues.length;
           return (
             <div key={sorte} className="rps-bloc" data-rps-bloc={sorte}>
-              <BasculeConfirmee prefixe={`rps-${sorte}`} titre={sorte === 'rappel' ? 'Envoi automatique des rappels (J-15)' : 'Alertes au service gestion'}
+              <BasculeConfirmee prefixe={`rps-${sorte}`} titre={sorte === 'rappel' ? (quinze ? 'Mail automatique du 15 septembre' : 'Envoi automatique des rappels (J-15)') : 'Alertes au service gestion'}
                 etat={bloc.interrupteur} disponible={lu.disponible} envoi={envoi} confirmer={confirmer?.sorte === sorte ? confirmer.actif : null}
-                defaut={sorte === 'rappel' ? 'réglage par défaut : aucun rappel automatique ne part' : 'réglage par défaut : aucune alerte ne part'}
+                defaut={sorte === 'rappel' ? (quinze ? 'réglage par défaut : le mail du 15 septembre ne part pas' : 'réglage par défaut : aucun rappel automatique ne part') : 'réglage par défaut : aucune alerte ne part'}
                 onDemande={(v) => { setMotif(null); setConfirmer({ sorte, actif: v }); }} onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser(sorte, v); }}
-                motActiver={sorte === 'rappel' ? 'Activer l’envoi automatique' : 'Activer les alertes'}
+                motActiver={sorte === 'rappel' ? (quinze ? 'Activer le mail du 15 septembre' : 'Activer l’envoi automatique') : 'Activer les alertes'}
                 texteConfirmer={(v) => (!v ? 'Plus rien ne partira automatiquement. Les mails déjà partis restent dans les échanges et l’historique des biens.'
+                  : sorte === 'rappel' && quinze ? `Le mail du 15 septembre partira RÉELLEMENT aux propriétaires, depuis gestion@, le ${dateFr(lu.jour)} entre ${HEURE_DEBUT_RAPPEL} h et ${HEURE_FIN_RAPPEL} h (le 15/09, ou le jour ouvré suivant) : un mail par propriétaire, qui liste tous ses biens en attente — ${nombre} mail${nombre > 1 ? 's' : ''}, d’après l’aperçu. Aucune relance automatique ne suit : les relances se font à la main. Rien n’est envoyé pour une année déjà passée.`
                   : sorte === 'rappel' ? `Les rappels partiront RÉELLEMENT aux ${p}, depuis gestion@, à partir du prochain passage (un jour ouvré, entre ${HEURE_DEBUT_RAPPEL} h et ${HEURE_FIN_RAPPEL} h) : ${nombre} mail${nombre > 1 ? 's' : ''} au prochain passage, d’après l’aperçu.`
                     : `Les alertes partiront RÉELLEMENT au service gestion à partir du prochain passage : ${nombre} alerte${nombre > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ; et une alerte « date à renseigner » pour chaque nouveau bien sans date.`)} />
-              <h3 className="plo-h3">{sorte === 'rappel' ? 'Mails' : 'Alertes'} qui partiraient au prochain passage — le {dateFr(lu.jour)}{!bloc.interrupteur.actif && <span className="plo-muet"> (si l’envoi était activé)</span>}</h3>
+              <h3 className="plo-h3">{sorte === 'rappel' && quinze ? <>Mails qui partiraient au prochain 15/09 — le {dateFr(lu.jour)}</>
+                : <>{sorte === 'rappel' ? 'Mails' : 'Alertes'} qui partiraient au prochain passage — le {dateFr(sorte === 'alerte' && lu.jourAlertes !== undefined ? lu.jourAlertes : lu.jour)}</>}{!bloc.interrupteur.actif && <span className="plo-muet"> (si l’envoi était activé)</span>}</h3>
               {nombre === 0 ? <p className="plo-muet" data-rps-aucun={sorte}>Rien ne partirait.</p> : (
                 <ul className="rpe-liste" data-rps-prevus={sorte}>
                   {sorte === 'rappel'
-                    ? lu.rappel.prevus.map((r) => <li key={`${r.cle}-${r.a.join()}`}><strong>{r.nom}</strong> <span className="plo-muet">· {r.a.join(', ')}</span><span className="rpe-bien">{r.logement}</span><span className="rpe-ent">échéance le {dateFr(r.echeance)}</span></li>)
+                    ? lu.rappel.prevus.map((r) => <li key={`${r.cle}-${r.a.join()}`} data-rps-prevu={r.cle}><strong>{r.nom}</strong> <span className="plo-muet">· {r.a.join(', ')}</span><span className="rpe-bien">{r.logement}</span>
+                      <span className="rpe-ent">{quinze ? `${r.biens ?? 1} bien${(r.biens ?? 1) > 1 ? 's' : ''} · avant le ${dateFr(r.echeance)}` : `échéance le ${dateFr(r.echeance)}`}</span></li>)
                     : lu.alerte.prevues.map((a) => <li key={a.cle}><strong>{a.logement}</strong><span className="rpe-ent">échéance du {dateFr(a.echeance)} — {a.joursRetard} jour{a.joursRetard > 1 ? 's' : ''} de retard (relance n°{a.rang})</span></li>)}
                 </ul>)}
               {sorte === 'rappel' && lu.rappel.ignores.length > 0 && <ul className="rpe-liste" data-rps-ignores>

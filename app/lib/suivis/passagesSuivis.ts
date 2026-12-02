@@ -1,4 +1,4 @@
-import { joursAvant, joursDesRangsSuivi, jourDuRappelSuivi, statutEcheanceSuivi } from './moteurSuivi';
+import { joursAvant, joursDesRangsSuivi, jourDuRappelSuivi, jourOuvreAPartirDe, statutEcheanceSuivi } from './moteurSuivi';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import { cleModeleSuivi, libelleModeleSuivi, texteModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import type { LigneEntretien } from '../location/suiviEntretien';
@@ -54,6 +54,52 @@ export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntret
     }
   }
   return { rappels, ignores };
+}
+
+// ── 🔴🔴 TAXE FONCIÈRE : LE MAIL DU 15 SEPTEMBRE (Arno, 02/12/2026, 10h22 et 10h34 ; 10h42) ─────────────────────────────────────────────────────────────────
+// « un mail automatique qui part de la boîte gestion le 15 septembre à tous les propriétaires pour leur demander leurs taxes foncières de tous les lots en
+// gestion » ; « seul le premier mail est automatique, les suivants sont manuels ». Il REMPLACE le rappel J-15 de la taxe foncière (même interrupteur).
+//   · le 15/09, ou le jour ouvré suivant (week-end, férié) ; CE jour-là seulement — jamais rattrapé un autre jour (aucun envoi rétroactif) ;
+//   · UN mail par propriétaire (un mail = un destinataire ; chaque copropriétaire le sien) qui liste TOUS ses biens en gestion non « À jour » ;
+//   · une seule trace par propriétaire et par année (`p{id}` au 15/09 de l'année), posée AVANT l'envoi : jamais deux, même rejoué.
+
+/** Le jour du mail du 15 septembre d'une année : le 15/09, ou le jour ouvré suivant. PUR. */
+export const jourDuMailQuinzeSeptembre = (annee: number): string => jourOuvreAPartirDe(`${annee}-09-15`);
+/** La trace d'un propriétaire pour une année : « p12:2027 ». PUR. */
+export const cleTraceQuinzeSeptembre = (personne: string, annee: number): string => `${personne}:${annee}`;
+export const cleEnvoiQuinzeSeptembre = (personne: string, annee: number): string => `taxe_fonciere-15-septembre:${personne}:${annee}`;
+
+export interface MailQuinzeSeptembrePrevu { personne: string; proprietaireId: number; nom: string; a: string[]; annee: number;
+  lots: { lotId: number; lotCle: string | null; logement: string; vacant: boolean }[]; objet: string; texte: string }
+
+/** LE PLAN DU MAIL DU 15 SEPTEMBRE, au jour dit (rien un autre jour). `traces` : les « p{id}:{année} » déjà passés. PUR. */
+export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): { mails: MailQuinzeSeptembrePrevu[]; ignores: IgnoreSuivi[]; jourEnvoi: string } {
+  const annee = Number(jour.slice(0, 4));
+  const jourEnvoi = jourDuMailQuinzeSeptembre(annee);
+  if (jour !== jourEnvoi) return { mails: [], ignores: [], jourEnvoi };
+  const par = new Map<number, { nom: string; a: string[]; lots: MailQuinzeSeptembrePrevu['lots'] }>();
+  const ignores: IgnoreSuivi[] = [];
+  for (const l of lignes) {
+    if (l.sansDestinataire === true || l.echeances[0] === undefined) continue;
+    if (statutEcheanceSuivi(l.echeances[0], jour, cfg('taxe_fonciere').regles.joursAlerte) === 'a_jour') continue;
+    const logement = l.logement ?? `Bien ${l.lotId}`;
+    for (const p of l.proprietaires ?? []) {
+      if (p.emails.length === 0) { ignores.push({ cle: l.cle, logement, nom: p.nom, motif: 'adresse e-mail manquante' }); continue; }
+      const x = par.get(p.id) ?? { nom: p.nom, a: [...p.emails], lots: [] };
+      if (!x.lots.some((b) => b.lotId === l.lotId)) x.lots.push({ lotId: l.lotId, lotCle: l.lotCle, logement, vacant: l.contacts?.vacant === true });
+      par.set(p.id, x);
+    }
+  }
+  const mails: MailQuinzeSeptembrePrevu[] = [];
+  for (const [id, x] of [...par].sort((a, b) => a[1].nom.localeCompare(b[1].nom, 'fr') || a[0] - b[0])) {
+    const personne = `p${id}`;
+    if (traces.has(cleTraceQuinzeSeptembre(personne, annee))) continue;
+    const lots = [...x.lots].sort((a, b) => a.logement.localeCompare(b.logement, 'fr'));
+    const m = texteModeleSuivi('taxe_fonciere', 'p_demande', { logement: lots[0].logement, echeance: `${annee}-10-15`, aujourdhui: jour, annee,
+      biens: lots.map((b) => ({ logement: b.logement, ...(b.vacant ? { vacant: true } : {}) })) });
+    mails.push({ personne, proprietaireId: id, nom: x.nom, a: x.a, annee, lots, objet: m.objet, texte: m.texte });
+  }
+  return { mails, ignores, jourEnvoi };
 }
 
 export interface AlerteSuiviPrevue { cle: string; lotId: number; lotCle: string | null; logement: string; personne: string; echeance: string; rang: number; joursRetard: number;

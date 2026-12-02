@@ -13,9 +13,11 @@ import { cleModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { lireMailsDuSuivi, lireSuiviAnnuel, suivisAnnuelsDisponibles } from './suiviAnnuelRepo';
 import { mentionAvisNonRecu } from './calendrierTaxeFonciere';
 import {
-  cleEnvoiAlerteSuivi, cleEnvoiRappelSuivi, cleTraceAlerteSuivi, cleTraceRappelSuivi, mailAlerteDateSuivi, mailAlerteSuivi, personneAlerte, planAlertesSuivi, planRappelsSuivi,
-  type AlerteSuiviPrevue, type HistoriqueSuivi, type RappelSuiviPrevu,
+  cleEnvoiAlerteSuivi, cleEnvoiQuinzeSeptembre, cleEnvoiRappelSuivi, cleTraceAlerteSuivi, cleTraceQuinzeSeptembre, cleTraceRappelSuivi, jourDuMailQuinzeSeptembre, mailAlerteDateSuivi,
+  mailAlerteSuivi, personneAlerte, planAlertesSuivi, planMailQuinzeSeptembre, planRappelsSuivi,
+  type AlerteSuiviPrevue, type HistoriqueSuivi, type MailQuinzeSeptembrePrevu, type RappelSuiviPrevu,
 } from './passagesSuivis';
+import { noterAutresBiensDuMail } from './suiviAnnuelRepo';
 
 /**
  * ══ 🔴🔴 LES PASSAGES AUTOMATIQUES DES SUIVIS ANNUELS (Arno, 01/12/2026, 21h28) — LES PASSES. IMPUR (base, mise en file). ═══════════════════════════════
@@ -57,6 +59,20 @@ async function tracesAlertes(c: CleSuiviAnnuel, q: typeof query = query): Promis
   return new Set(rows.map((r) => cleTraceAlerteSuivi(c, Number(r.lot), r.p, r.e, Number(r.r))));
 }
 const resumeRappel = (r: RappelSuiviPrevu) => ({ cle: r.cle, logement: r.logement, nom: r.nom, a: r.a, echeance: r.echeance });
+/** 🔴 (Arno, 02/12/2026) le mail du 15 septembre, résumé pour l'aperçu et le journal : le propriétaire, ses adresses, ses biens. */
+const resumeQuinze = (m: MailQuinzeSeptembrePrevu) => ({ cle: m.personne, logement: m.lots.map((b) => `${b.logement}${b.vacant ? ' (actuellement vacant)' : ''}`).join(' · '),
+  nom: m.nom, a: m.a, echeance: `${m.annee}-10-15`, biens: m.lots.length });
+/** Les traces du mail du 15 septembre : « p{id}:{année} » (la trace au 15/09 de l'année). */
+async function tracesQuinzeSeptembre(q: typeof query = query): Promise<Set<string>> {
+  const { rows } = await q<{ p: string; a: string }>(`SELECT personne AS p, extract(year FROM echeance)::int::text AS a FROM gestion_suivi_rappel
+    WHERE suivi = 'taxe_fonciere' AND to_char(echeance, 'MM-DD') = '09-15'`);
+  return new Set(rows.map((r) => cleTraceQuinzeSeptembre(r.p, Number(r.a))));
+}
+/** 🔴 Le jour du PROCHAIN mail du 15 septembre (aujourd'hui compris) : celui de l'aperçu. PUR. */
+export const prochainQuinzeSeptembre = (jour: string): string => {
+  const a = Number(jour.slice(0, 4));
+  return jourDuMailQuinzeSeptembre(a) >= jour ? jourDuMailQuinzeSeptembre(a) : jourDuMailQuinzeSeptembre(a + 1);
+};
 const resumeAlerte = (a: AlerteSuiviPrevue) => ({ cle: a.cle, logement: a.logement, echeance: a.echeance, rang: a.rang, joursRetard: a.joursRetard });
 
 async function passagesDuJour(c: CleSuiviAnnuel, envoi: SorteInterrupteur, jour: string, q: typeof query = query): Promise<boolean> {
@@ -71,6 +87,7 @@ async function journalDesPassages(c: CleSuiviAnnuel, envoi: SorteInterrupteur): 
 
 /** 🔴 Paramètres : les deux interrupteurs du suivi, ce qui partirait au prochain passage, et le journal. LECTURE SEULE. */
 export async function apercuSuivi(c: CleSuiviAnnuel, o: { maintenant?: Date } = {}) {
+  if (c === 'taxe_fonciere') return apercuTaxeFonciere(o);
   const jour = jourDuProchainPassage(momentParis(o.maintenant ?? new Date()));
   const disponible = await suivisAnnuelsDisponibles();
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour });
@@ -83,8 +100,29 @@ export async function apercuSuivi(c: CleSuiviAnnuel, o: { maintenant?: Date } = 
   };
 }
 
+/**
+ * 🔴🔴 (Arno, 02/12/2026) Paramètres de la taxe foncière : le mail du 15 septembre — les mails qui partiraient au PROCHAIN 15/09 (le calendrier lu ce jour-là),
+ * l'interrupteur et son journal ; les alertes internes comme les autres suivis. LECTURE SEULE.
+ */
+async function apercuTaxeFonciere(o: { maintenant?: Date }) {
+  const c: CleSuiviAnnuel = 'taxe_fonciere';
+  const m = momentParis(o.maintenant ?? new Date());
+  const jour = prochainQuinzeSeptembre(m.jour);
+  const disponible = await suivisAnnuelsDisponibles();
+  const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour });
+  const plan = disponible ? planMailQuinzeSeptembre(lu.lignes, jour, await tracesQuinzeSeptembre()) : { mails: [], ignores: [], jourEnvoi: jour };
+  const jourAlertes = jourDuProchainPassage(m);
+  const luAlertes = jourAlertes === jour ? lu : await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jourAlertes });
+  const alertes = disponible ? planAlertesSuivi(c, luAlertes.lignes, jourAlertes, await tracesAlertes(c)) : [];
+  return {
+    disponible, jour, quinzeSeptembre: true as const, jourAlertes,
+    rappel: { interrupteur: await lireInterrupteurSuivi(c, 'rappel'), prevus: plan.mails.map(resumeQuinze), ignores: plan.ignores, passages: disponible ? await journalDesPassages(c, 'rappel') : [] },
+    alerte: { interrupteur: await lireInterrupteurSuivi(c, 'alerte'), prevues: alertes.map(resumeAlerte), passages: disponible ? await journalDesPassages(c, 'alerte') : [] },
+  };
+}
+
 export type IssuePasseSuivi =
-  | { etat: 'hors_fenetre' | 'sans_schema' | 'deja_passe'; jour: string }
+  | { etat: 'hors_fenetre' | 'sans_schema' | 'deja_passe' | 'pas_le_jour'; jour: string }
   | { etat: 'interrupteur_coupe'; jour: string; auraientPu: number }
   | { etat: 'passe'; jour: string; envoyes: number; ignores: number; echecs: number };
 
@@ -93,6 +131,8 @@ const lancer = (d: DepsRappels): void => (d.lancer ?? (() => { void import('../g
 
 /** UNE PASSE DES RAPPELS (J-15) d'un suivi. */
 export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}): Promise<IssuePasseSuivi> {
+  // 🔴🔴 (Arno, 02/12/2026) la taxe foncière : le mail du 15 septembre REMPLACE le rappel J-15 — AUCUNE relance automatique aux propriétaires
+  if (c === 'taxe_fonciere') return passeMailQuinzeSeptembre(d);
   const m = momentParis(d.maintenant ?? new Date());
   if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
@@ -139,6 +179,72 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
       echecs += 1;
       await query(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'echec', 0, 0, $3::jsonb)`,
         [c, m.jour, JSON.stringify({ rappel: resumeRappel(r), motif: (e as Error)?.message ?? 'mise en file impossible' })]).catch(() => undefined);
+    }
+  }
+  lancer(d);
+  return { etat: 'passe', jour: m.jour, envoyes: decision.retenus.length - echecs, ignores: decision.ignores, echecs };
+}
+
+/**
+ * 🔴🔴 LA PASSE DU MAIL DU 15 SEPTEMBRE (taxe foncière). Le jour (15/09, ou le jour ouvré suivant), dans la fenêtre (9 h-11 h, Paris) ; un autre jour : rien,
+ * rien n'est écrit. L'interrupteur (« rappel ») désactivé : AUCUN mail, le passage est journalisé avec ce qui serait parti. Activé : SOUS VERROU, pour chaque
+ * propriétaire sans trace de l'année, la TRACE (au 15/09 de l'année, sur le premier de ses biens), le lien de chacun de ses biens (537, 539), le passage ;
+ * PUIS les mails en file — chacun à un seul propriétaire, depuis la boîte Gestion, tous ses biens pour cibles, la suite rattachée (les réponses en héritent).
+ */
+export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<IssuePasseSuivi> {
+  const c: CleSuiviAnnuel = 'taxe_fonciere';
+  const m = momentParis(d.maintenant ?? new Date());
+  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  if (m.jour !== jourDuMailQuinzeSeptembre(Number(m.jour.slice(0, 4)))) return { etat: 'pas_le_jour', jour: m.jour };
+  if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
+  if (await passagesDuJour(c, 'rappel', m.jour)) return { etat: 'deja_passe', jour: m.jour };
+  const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: m.jour });
+  const annee = Number(m.jour.slice(0, 4));
+  const decision = await withTransaction(async (q) => {
+    await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU[c] * 100 + VERROU_ENVOI.rappel]);
+    if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
+    const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
+    const plan = planMailQuinzeSeptembre(lu.lignes, m.jour, await tracesQuinzeSeptembre(q as typeof query));
+    const detail = { mails: plan.mails.map(resumeQuinze), ignores: plan.ignores };
+    if (inter.rows[0]?.actif !== true) {
+      await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'interrupteur_coupe', 0, $3, $4::jsonb)`,
+        [c, m.jour, plan.ignores.length, JSON.stringify(detail)]);
+      return { etat: 'interrupteur_coupe' as const, auraientPu: plan.mails.length };
+    }
+    const retenus: MailQuinzeSeptembrePrevu[] = [];
+    for (const x of plan.mails) {
+      const cle = cleEnvoiQuinzeSeptembre(x.personne, annee);
+      // une seule trace par propriétaire et par année, quel que soit le bien qui la porte (relue sous le verrou)
+      const deja = await q(`SELECT 1 FROM gestion_suivi_rappel WHERE suivi = $1 AND personne = $2 AND echeance = $3::date`, [c, x.personne, `${annee}-09-15`]);
+      if (deja.rows.length > 0) continue;
+      const t = await q(`INSERT INTO gestion_suivi_rappel (suivi, lot_id, personne, echeance, cle_idempotence) VALUES ($1, $2, $3, $4::date, $5)
+        ON CONFLICT (suivi, lot_id, personne, echeance) DO NOTHING RETURNING id`, [c, x.lots[0].lotId, x.personne, `${annee}-09-15`, cle]);
+      if (t.rows.length === 0) continue;
+      await q(`INSERT INTO gestion_suivi_mail (suivi, lot_id, locataire_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, NULL, $3, $4, $5, 'automatique')
+        ON CONFLICT (cle_idempotence) DO NOTHING`, [c, x.lots[0].lotId, x.proprietaireId, cle, cleModeleSuivi(c, 'demande')]);
+      await noterAutresBiensDuMail(c, cle, x.lots[0].lotId, x.lots.map((b) => b.lotId), (s, v) => q(s, v));
+      retenus.push(x);
+    }
+    await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'passage', $3, $4, $5::jsonb)`,
+      [c, m.jour, retenus.length, plan.ignores.length, JSON.stringify({ ...detail, mails: retenus.map(resumeQuinze) })]);
+    return { etat: 'passe' as const, retenus, ignores: plan.ignores.length };
+  });
+  if (decision.etat === 'deja_passe') return { etat: 'deja_passe', jour: m.jour };
+  if (decision.etat === 'interrupteur_coupe') return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: decision.auraientPu };
+  if (decision.retenus.length === 0) return { etat: 'passe', jour: m.jour, envoyes: 0, ignores: decision.ignores, echecs: 0 };
+  const enFile = d.enFile ?? (await import('../gestion/fileEnvoiRepo')).mettreEnFile;
+  const sig = await signature(d);
+  let echecs = 0;
+  for (const x of decision.retenus) {
+    const b = brouillonMailSyndic({ objet: x.objet, surlignage: null, corps: `${formulePour(x.a, {})}\n\n${x.texte}\n\n\n` }, { html: sig });
+    try {
+      await enFile({ cleIdempotence: cleEnvoiQuinzeSeptembre(x.personne, annee), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
+        a: x.a, cc: [], cci: [], objet: b.objet, corps: b.corps, corpsHtml: b.corpsHtml, cibles: x.lots.map((l) => ({ sorte: 'lot' as const, cle: l.lotCle, id: l.lotId, libelle: l.logement })),
+        interne: false, horsGestion: false, rattachement: { position: 'suite', retires: [] } }, { id: null, libelle: 'Mail automatique du 15 septembre — Taxe foncière' });
+    } catch (e) {
+      echecs += 1;
+      await query(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'echec', 0, 0, $3::jsonb)`,
+        [c, m.jour, JSON.stringify({ mail: resumeQuinze(x), motif: (e as Error)?.message ?? 'mise en file impossible' })]).catch(() => undefined);
     }
   }
   lancer(d);
