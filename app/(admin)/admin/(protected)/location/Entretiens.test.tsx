@@ -229,7 +229,7 @@ describe('🔴 (Arno, 01/12/2026, 14h59, remplace ce3bade9) les cinq catégories
 describe('🔴 (Arno, 01/12/2026, 14h59, point 1) l’écran « Entretiens » de la Gestion SANS l’en-tête de la Gestion, comme « 20 % à restituer »', () => {
   it('le même retrait que le 20 % (affichage seulement) ; « ← Retour à la Gestion » reste ; les autres écrans gardent l’en-tête', () => {
     const g = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');
-    expect(g).toContain("const sansBlocVingt = ecran === 'vingt_pourcent' || ecran === 'entretiens';");
+    expect(g).toContain("const sansBlocVingt = ecran === 'vingt_pourcent' || ecran === 'entretiens' || ecran === 'assurance_locataire' || ecran === 'assurance_pno' || ecran === 'taxe_fonciere';");
     expect(g).toContain("{(sansBlocCopro || sansBlocVingt || sansBlocSyndics) && <style>{'.gst-page > .svv-page-head{display:none}'}</style>}");
     expect(g).toContain('data-retour-gestion>← Retour à la Gestion</button>');
   });
