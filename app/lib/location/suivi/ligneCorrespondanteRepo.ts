@@ -1,7 +1,6 @@
 import { query, withTransaction, type RequeteTx } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
 import { colonneExisteMemo } from '../sondeLocation';
-import { conditionsEntreeDisponible } from '../conditionsEntreeRepo';
 import { honorairesDuBail } from './honorairesSuiviRepo';
 import { honorairesDuFormulaire } from './formulaireVersSuivi';
 import {
@@ -38,7 +37,8 @@ export async function repereDuBail(q: RequeteTx, bailId: number): Promise<BailRe
     `SELECT DISTINCT lo.id::text, coalesce(nullif(btrim(concat_ws(' ', lo.prenom, lo.nom)), ''), lo.nom, '') AS nom
        FROM gestion_annuaire_occupation o JOIN gestion_annuaire_locataire lo ON lo.id = o.locataire_id WHERE o.bail_id = $1`, [bailId])).rows
     .map((r) => ({ id: Number(r.id), nom: r.nom }));
-  const f = (await conditionsEntreeDisponible()) ? await honorairesDuBail(q, bailId) : null;
+  // la sonde de `conditionsEntreeDisponible`, lue ici : `conditionsEntreeRepo` est « server-only », et le script 12 (CLI) lit ce module
+  const f = (await colonneExisteMemo('gestion_location_conditions_entree', 'hono_total_proprietaire')) ? await honorairesDuBail(q, bailId) : null;
   const h = f === null ? null : honorairesDuFormulaire(f);
   const totalHt = h === null || (h.proprietaireHt === null && h.locataireHt === null) ? null : (h.proprietaireHt ?? 0) + (h.locataireHt ?? 0);
   return { bailId, lotId: Number(b.lot), adresse: b.adresse, entree: b.entree, totalHt, proprietaires, locataires };

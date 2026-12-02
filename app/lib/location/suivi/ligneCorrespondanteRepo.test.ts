@@ -27,8 +27,7 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Ligne[]; rowCo
   throw new Error(`requête non prévue : ${s.slice(0, 120)}`);
 }
 vi.mock('../../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
-vi.mock('../sondeLocation', () => ({ colonneExisteMemo: async () => false }));
-vi.mock('../conditionsEntreeRepo', () => ({ conditionsEntreeDisponible: async () => true }));
+vi.mock('../sondeLocation', () => ({ colonneExisteMemo: async (t: string) => t === 'gestion_location_conditions_entree' }));
 const { ecarterLigneCorrespondante, lignesCorrespondantesDuBail, rattacherLigneCorrespondante } = await import('./ligneCorrespondanteRepo');
 
 const AUTEUR = { id: 5, libelle: '_TEST jb.pons' };
