@@ -196,14 +196,21 @@ export const CONFIG_ASSURANCE_PNO: ConfigSuivi = {
   },
 };
 
-/** 🔴🔴 (Arno, 01/12/2026, 21h28) « Taxe foncière » : une ligne par bien en gestion, au(x) propriétaire(s) ; la copie de l'avis ; la date du bloc « Taxe foncière ». */
+/**
+ * 🔴🔴 (Arno, 01/12/2026, 21h28) « Taxe foncière » : une ligne par bien en gestion, au(x) propriétaire(s) ; la copie de l'avis.
+ * 🔴🔴 (Arno, 02/12/2026, 10h22) son calendrier PROPRE (`calendrierTaxeFonciere`) : le 15/10 de chaque année pour tous, « Alerte » du 15/09 au 15/10, la date du
+ * bien en dérogation ; « Propriétaire à renseigner » à la place de « Date à renseigner ».
+ */
 export const CONFIG_TAXE_FONCIERE: ConfigSuivi = {
   ...CONFIG_ASSURANCE_PNO,
   cle: 'taxe_fonciere',
   titre: 'Taxe foncière',
-  sousTitre: 'La copie annuelle de l’avis de taxe foncière des propriétaires des biens en gestion : une ligne par bien, la date anniversaire et la périodicité du formulaire du bien, les avis reçus.',
-  infobulle: 'Les avis de taxe foncière des propriétaires : date anniversaire, alerte à 15 jours, avis en attente, avis reçus',
-  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : date à renseigner, avis en retard ou en alerte`,
+  sousTitre: 'La copie annuelle de l’avis de taxe foncière des propriétaires des biens en gestion : une ligne par bien, l’échéance du 15 octobre de chaque année (ou la date dérogatoire du bien), les avis reçus.',
+  infobulle: 'Les avis de taxe foncière des propriétaires : échéance au 15 octobre, alerte à partir du 15 septembre, avis en attente, avis reçus',
+  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : propriétaire à renseigner, avis en retard ou en alerte`,
+  titresCategories: { ...TITRES_CATEGORIES_SUIVI, date_a_renseigner: 'Propriétaire à renseigner' },
+  // « Alerte » les 30 jours avant l'échéance (le 15/09 pour le 15/10) : le statut est posé par le calendrier propre, ce seuil le redit
+  regles: { ...REGLES_SUIVIS_ANNUELS, joursAlerte: 30 },
   parametreLecture: 'suiviTaxeFonciere',
   parametrePastille: 'pastilleTaxeFonciere',
   evenementModifie: 'svav-taxe-fonciere-modifiee',
@@ -218,6 +225,7 @@ export const CONFIG_TAXE_FONCIERE: ConfigSuivi = {
     legendeEcheances: 'Avis reçu *', dateJustificatif: 'Date de l’avis *', legendeJustificatif: 'Justificatif (copie de l’avis de taxe foncière) *',
     choisirEcheance: 'Cochez l’avis reçu.', dateObligatoire: 'La date de l’avis est obligatoire.', dateFuture: 'La date de l’avis ne peut pas être dans le futur.',
     blocRealises: 'Avis reçus', realiseLe: 'avis du', aucunJustificatif: 'Aucun avis reçu pour ce bien', intituleEcheance: 'Taxe foncière', promet: 'Promet d’envoyer l’avis',
+    nouvelleDate: 'Prochaine échéance', aucuneEcheance: 'propriétaire à renseigner',
     driveInfobulle: 'Ouvre le dossier de la taxe foncière dans le Drive du bien (1 Propriétaire › Taxe foncière › année en cours)',
     driveDepot: 'Déposer aussi l’avis dans le Drive du bien', driveChoixTitre: 'Drive — taxe foncière', driveChoixTexte: 'Le dossier de la taxe foncière dans le Drive du bien, année en cours :',
   },

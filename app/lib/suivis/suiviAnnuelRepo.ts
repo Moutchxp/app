@@ -13,6 +13,7 @@ import { deposerJustificatifSuivi } from '../stockage';
 import type { nonLusDesMessages } from '../gestion/lectureGmail';
 import type { Auteur } from '../gestion/gestes';
 import { categorieDesEcheances, compteursDesCategories, classerLignesSuivi, echeanceSuiviAnnuel, type StatutSuivi } from './moteurSuivi';
+import { avisNonRecusTf, cycleTf } from './calendrierTaxeFonciere';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import type { CleSuiviAnnuel } from './modelesSuivis';
 
@@ -124,7 +125,14 @@ async function justificatifsDesLots(c: CleSuiviAnnuel, lots: readonly number[]):
 function ligneDe(c: CleSuiviAnnuel, s: LigneSource, justifs: Awaited<ReturnType<typeof justificatifsDesLots>>, aujourdhui: string): LigneEntretien {
   const cfg = config(c);
   const siens = justifs.filter((j) => j.lot === s.lotId && (s.personne.sorte === 'proprietaire' || j.loc === s.personne.id));
-  const e = echeanceSuiviAnnuel({ reference: s.reference, periodiciteMois: s.periodiciteMois, derniereCouverte: siens[0]?.echeance ?? null, aujourdhui });
+  // 🔴🔴 (Arno, 02/12/2026, 10h22) la taxe foncière : son calendrier propre (le 15/10 pour tous, la date du bien en dérogation) ; l'avis d'une année = un
+  //    justificatif dont l'échéance couverte est de cette année
+  const tf = c === 'taxe_fonciere' ? (() => {
+    const anneesRecues = new Set(siens.map((j) => Number(j.echeance.slice(0, 4))));
+    return { cycle: cycleTf({ derogation: s.reference, aujourdhui, anneesRecues }), nonRecus: avisNonRecusTf({ derogation: s.reference, aujourdhui, anneesRecues }) };
+  })() : null;
+  const e = tf !== null ? { dateAnniversaire: tf.cycle.echeanceOuverte, issueDUneRealisation: tf.cycle.recu }
+    : echeanceSuiviAnnuel({ reference: s.reference, periodiciteMois: s.periodiciteMois, derniereCouverte: siens[0]?.echeance ?? null, aujourdhui });
   const sorte = c as never;
   const realisations: RealisationEntretien[] = siens.map((j) => ({ id: j.id, sorte, nom: null, dateAnniversaire: j.echeance, dateRealisation: j.date, periodiciteMois: j.p,
     nouvelleDate: cfg.prochaineEcheance({ sorte: c, nom: null, dateAnniversaire: j.echeance, periodiciteMois: j.p }, j.date), factureNom: j.nom, facturePieceId: j.piece, saisiLe: j.le, saisiPar: j.par }));
@@ -134,8 +142,11 @@ function ligneDe(c: CleSuiviAnnuel, s: LigneSource, justifs: Awaited<ReturnType<
     ...(s.sansDestinataire === true ? { sansDestinataire: true as const } : {}), ...(s.mention !== undefined ? { mentionSuivi: s.mention } : {}),
     locataire: { locataireId: s.personne.id, occupationId: s.personne.occupationId, nom: s.personne.nom, emails: [], entree: s.personne.entree, telephones: [] },
     colocataires: s.colocataires,
-    echeances: [{ entretienId: s.echeanceId, sorte, nom: null, dateAnniversaire: e.dateAnniversaire, periodiciteMois: s.periodiciteMois, issueDUneRealisation: e.issueDUneRealisation }],
+    echeances: [{ entretienId: s.echeanceId, sorte, nom: null, dateAnniversaire: e.dateAnniversaire, periodiciteMois: tf !== null ? 12 : s.periodiciteMois,
+      issueDUneRealisation: e.issueDUneRealisation, ...(tf !== null ? { statutImpose: tf.cycle.statut } : {}) }],
     realisations,
+    ...(tf !== null && tf.nonRecus.length > 0 ? { avisNonRecus: tf.nonRecus } : {}),
+    ...(tf !== null && s.reference !== null ? { derogationSuivi: s.reference } : {}),
   };
 }
 
@@ -154,6 +165,9 @@ export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; 
   if (lignes.length > 0) {
     await coordonneesDesLignes(lignes);
     await proprietairesDesLignes(lignes, lots);
+    // 🔴🔴 (Arno, 02/12/2026, 10h22) taxe foncière : « Date à renseigner » ne s'applique plus, SAUF un bien sans propriétaire avec e-mail : « Propriétaire à
+    //    renseigner » (la catégorie de tête, comptée dans la pastille)
+    if (c === 'taxe_fonciere') for (const l of lignes) if (!(l.proprietaires ?? []).some((p) => p.emails.length > 0)) l.echeances[0].statutImpose = 'date_a_renseigner';
     await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null, lireMailsDuSuivi(c)).catch(() => undefined);
     await relancesDesLignes(c, lignes).catch(() => undefined);
     // 🔴🔴 (Arno, 02/12/2026, 01h16) la ligne d'un PROPRIÉTAIRE (PNO, taxe foncière) : les locataires EN PLACE du bien dans la colonne LOCATAIRE (avant : « — »

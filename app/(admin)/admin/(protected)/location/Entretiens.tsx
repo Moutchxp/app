@@ -13,6 +13,7 @@ import { avecRetour } from '../../../../lib/navigation/retour';
 import { CONFIG_ENTRETIENS, configDuSuivi, quinzeOctobreProchain, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiereOccurrenceAPartirDe, statutEcheanceSuivi } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
+import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFonciere';
 
 /**
  * 🔴🔴 (Arno, 01/12/2026, 21h28) LE SUIVI QUE L'ÉCRAN MONTRE (le moteur commun) : posé par `EcranEntretiens`, lu par la ligne, la saisie de date,
@@ -469,7 +470,11 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           {l.echeances.map((e) => (
             <div key={e.entretienId} className={e.dateAnniversaire === null ? 'ent-sans-date' : undefined}><dt><Tiret />{libelleDe(cfg, e)}</dt>
               <dd>{e.dateAnniversaire === null ? (cfg.saisieDate === 'entree' ? 'date d’entrée à renseigner' : 'date anniversaire à renseigner') : `${cfg.cle === 'entretiens' ? 'date anniversaire' : 'prochaine échéance'} le ${dateFr(e.dateAnniversaire)}`} · périodicité {libellePeriodicite(e.periodiciteMois)}
-                {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}</dd>
+                {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}
+                {/* 🔴🔴 (Arno, 02/12/2026, 10h22 et 10h42 — 2a) taxe foncière : le 15 octobre pour tous ; la date du bien en dérogation (son jour et son mois) */}
+                {cfg.cle === 'taxe_fonciere' && <span className="loc-muet" data-ent-echeance-tf={l.derogationSuivi !== undefined ? 'derogation' : '15-10'}>{l.derogationSuivi !== undefined
+                  ? ` · date dérogatoire du bien : le ${l.derogationSuivi.slice(8, 10)}/${l.derogationSuivi.slice(5, 7)} de chaque année (alerte 30 jours avant)`
+                  : ' · le 15 octobre de chaque année (alerte à partir du 15 septembre)'}</span>}</dd>
               {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
               {e.dateAnniversaire === null && (cfg.saisieDate === 'entree' ? <SaisieDateEntree l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
                 : cfg.saisieDate === 'anniversaire' ? <SaisieDateAnniversaireSuivi l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
@@ -494,10 +499,12 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
           { cle: 'echanges', titre: 'Échanges', compteur: l.echanges?.nombre ?? (l.mails ?? []).length,
             enveloppe: (l.echanges?.nonLus ?? 0) > 0 ? l.echanges!.nonLus! : 0,
             resume: resumeEchanges(l), contenu: echanges, ouvertParDefaut: (l.echanges?.nombre ?? (l.mails ?? []).length) > 0 },
-          { cle: 'relances', titre: 'Historique des relances', compteur: (l.alertes ?? []).length + (l.appels ?? []).length, resume: resumeRelances(l),
+          { cle: 'relances', titre: 'Historique des relances', compteur: (l.alertes ?? []).length + (l.appels ?? []).length + (l.avisNonRecus ?? []).length, resume: resumeRelances(l),
             contenu: <>
-        {(l.alertes ?? []).length === 0 && (l.appels ?? []).length === 0 ? <p className="loc-muet" data-ent-relances-vide>Aucune alerte ni aucun appel pour l’instant.</p> : (
+        {(l.alertes ?? []).length === 0 && (l.appels ?? []).length === 0 && (l.avisNonRecus ?? []).length === 0 ? <p className="loc-muet" data-ent-relances-vide>Aucune alerte ni aucun appel pour l’instant.</p> : (
           <ul className="ent-historique" data-ent-relances>
+            {/* 🔴🔴 (Arno, 02/12/2026, 10h42 — 1a) « l'avis non reçu de l'année passée reste consigné dans l'historique de la ligne » */}
+            {(l.avisNonRecus ?? []).map((a) => <li key={`n${a}`} data-ent-avis-non-recu={a}><strong>{mentionAvisNonRecu(a).replace(/^a/, 'A')}</strong></li>)}
             {(l.alertes ?? []).map((a) => <li key={`a${a.jour}`} data-ent-relance-alerte={a.rang}><strong>Alerte au service gestion n°{a.rang}</strong> le {dateFr(a.jour)}</li>)}
             {(l.appels ?? []).map((a) => <li key={`p${a.id}`} data-ent-relance-appel={a.id}><strong>Appel le {a.le}</strong>{a.proprietaire !== undefined && <> au propriétaire {a.proprietaire}</>} — {LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}
               {a.commentaire !== null && a.commentaire !== '' && <> · {a.commentaire}</>} <span className="loc-muet">— noté par {a.par}</span></li>)}
@@ -537,10 +544,12 @@ export function resumeEchanges(l: Pick<LigneEntretien, 'echanges' | 'mails'>): s
   return `${n} mail${n > 1 ? 's' : ''} échangé${n > 1 ? 's' : ''}${der !== null ? ` — dernier le ${jourDe(der)}` : ''}`;
 }
 /** Le résumé de « Historique des relances » : la plus récente (alerte au service gestion ou appel) avec sa date ; sinon « Aucune relance ». PUR. */
-export function resumeRelances(l: Pick<LigneEntretien, 'alertes' | 'appels'>): string {
+export function resumeRelances(l: Pick<LigneEntretien, 'alertes' | 'appels' | 'avisNonRecus'>): string {
   const cle = (d: string): string => (/^\d{4}-/.test(d) ? d : `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}${d.slice(10)}`);
   const tout = [...(l.alertes ?? []).map((a) => ({ k: cle(a.jour), t: `Alerte au service gestion n°${a.rang} le ${jourDe(a.jour)}` })),
-    ...(l.appels ?? []).map((a) => ({ k: cle(a.le), t: `Appel le ${a.le.slice(0, 10)} — ${LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}` }))];
+    ...(l.appels ?? []).map((a) => ({ k: cle(a.le), t: `Appel le ${a.le.slice(0, 10)} — ${LIBELLES_RESULTAT_APPEL[a.resultat] ?? a.resultat}` })),
+    // l'avis non reçu d'une année : rangé au lendemain de son échéance (le 16/10)
+    ...(l.avisNonRecus ?? []).map((a) => ({ k: `${a}-10-16`, t: mentionAvisNonRecu(a).replace(/^a/, 'A') }))];
   if (tout.length === 0) return 'Aucune relance ni aucun appel pour l’instant';
   return tout.sort((a, b) => b.k.localeCompare(a.k))[0].t;
 }

@@ -1313,7 +1313,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 <div data-tf-periodicite>
                   <ChampPeriodicite valeur={Number(b.tfPeriodicite) || 12} desactive={b.tfDateAnniversaire === ''} repere="tf"
                     onChange={(n) => setB((x) => ({ ...x, tfPeriodicite: String(n) }))} /></div>
-                <small className="loc-charges-mention">La demande annuelle de la copie de l’avis de taxe foncière au propriétaire (15/10 proposé)</small>
+                {/* 🔴🔴 (Arno, 02/12/2026, 10h22 et 10h42 — 2a) l'échéance est le 15/10 pour tous les biens ; une date saisie ici est une DÉROGATION (jour et mois) */}
+                <small className="loc-charges-mention" data-tf-mention>Échéance de l’avis le 15 octobre de chaque année, pour tous les biens. Une date saisie ici la remplace pour ce bien (son jour et son mois, chaque année).</small>
               </div>}
               {montre('avecCharges') && <div className="loc-charges-bloc" data-charges-copro>
                 <h4>{LIBELLE_CHARGES_COPRO_LIGNE}</h4>

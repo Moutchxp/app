@@ -11,6 +11,7 @@ import { categorieDesEcheances } from './moteurSuivi';
 import { CONFIGS_SUIVIS } from './configSuivis';
 import { cleModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { lireMailsDuSuivi, lireSuiviAnnuel, suivisAnnuelsDisponibles } from './suiviAnnuelRepo';
+import { mentionAvisNonRecu } from './calendrierTaxeFonciere';
 import {
   cleEnvoiAlerteSuivi, cleEnvoiRappelSuivi, cleTraceAlerteSuivi, cleTraceRappelSuivi, mailAlerteDateSuivi, mailAlerteSuivi, personneAlerte, planAlertesSuivi, planRappelsSuivi,
   type AlerteSuiviPrevue, type HistoriqueSuivi, type RappelSuiviPrevu,
@@ -214,6 +215,9 @@ export async function passeAlertesDateSuivi(c: CleSuiviAnnuel, d: DepsRappels & 
   const env = d.env ?? process.env;
   const m = momentParis(d.maintenant ?? new Date());
   if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  // 🔴🔴 (Arno, 02/12/2026, 10h22) « "Date à renseigner" ne s'applique plus à la taxe foncière » (le 15/10 pour tous) : sa tête de liste y est « Propriétaire
+  //    à renseigner », que ce mail ne décrit pas — rien ne part
+  if (c === 'taxe_fonciere') return { etat: 'passe', jour: m.jour, envoyes: 0, ignores: 0, echecs: 0 };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   // 🔴 (Arno : « deux interrupteurs par suivi ») l'alerte « date à renseigner » suit l'interrupteur des ALERTES INTERNES ; seuls les biens créés depuis son activation
   const { rows: inter } = await query<{ actif: boolean; depuis: string }>(`SELECT actif, pose_le::text AS depuis FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'alerte' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
@@ -244,9 +248,38 @@ export async function passeAlertesDateSuivi(c: CleSuiviAnnuel, d: DepsRappels & 
   return { etat: 'passe', jour: m.jour, envoyes, ignores: 0, echecs };
 }
 
+/**
+ * 🔴🔴 (Arno, 02/12/2026, 10h42 — 1a) TAXE FONCIÈRE : « l'avis non reçu de l'année passée reste consigné dans l'historique de la ligne et du bien (« avis {année}
+ * non reçu ») ». Au passage d'une année à la suivante (l'ouverture de la nouvelle fenêtre), UNE ligne au journal du bien par année non reçue — jamais deux
+ * (sous verrou, relue avant d'écrire). Ce n'est ni un envoi ni une alerte : aucun mail. Hors fenêtre horaire : rien (une fois par jour suffit).
+ */
+export async function consignerAvisNonRecusTf(d: DepsRappels = {}): Promise<{ etat: 'hors_fenetre' | 'sans_schema'; jour: string } | { etat: 'passe'; jour: string; consignes: number }> {
+  const m = momentParis(d.maintenant ?? new Date());
+  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
+  const lu = await lireSuiviAnnuel('taxe_fonciere', { nonLus: false, aujourdhui: m.jour });
+  const aConsigner = lu.lignes.flatMap((l) => (l.avisNonRecus ?? []).map((annee) => ({ lotId: l.lotId, annee })));
+  if (aConsigner.length === 0) return { etat: 'passe', jour: m.jour, consignes: 0 };
+  const consignes = await withTransaction(async (q) => {
+    await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU.taxe_fonciere * 100 + 40]);
+    let n = 0;
+    for (const x of aConsigner) {
+      const texte = `Taxe foncière — ${mentionAvisNonRecu(x.annee)} (échéance passée sans avis reçu ; l’année suivante a démarré)`;
+      const r = await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle)
+        SELECT 'annuaire_lot', $1, 'location_taxe_fonciere_avis_non_recu', $2, NULL, 'Suivi automatique — Taxe foncière'
+         WHERE NOT EXISTS (SELECT 1 FROM gestion_journal WHERE entite = 'annuaire_lot' AND entite_id = $1 AND action = 'location_taxe_fonciere_avis_non_recu' AND commentaire = $2)`,
+        [x.lotId, texte]);
+      n += r.rowCount ?? 0;
+    }
+    return n;
+  });
+  return { etat: 'passe', jour: m.jour, consignes };
+}
+
 /** Les passes de tous les suivis annuels branchés, pour la minuterie (un suivi en échec n'arrête pas les autres). */
 export async function passesDesSuivisAnnuels(d: DepsRappels = {}): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
+  out.avisNonRecusTf = await consignerAvisNonRecusTf(d).catch((e: unknown) => ({ etat: 'erreur', motif: (e as Error)?.message }));
   for (const c of Object.keys(CONFIGS_SUIVIS).filter((k) => k !== 'entretiens') as CleSuiviAnnuel[]) {
     out[c] = {
       rappels: await passeRappelsSuivi(c, d).catch((e: unknown) => ({ etat: 'erreur', motif: (e as Error)?.message })),

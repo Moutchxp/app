@@ -26,7 +26,9 @@ export interface ReglesSuivi {
 }
 
 /** Ce que le moteur lit d'une échéance. */
-export interface EcheanceDuMoteur { dateAnniversaire: string | null; issueDUneRealisation: boolean }
+export interface EcheanceDuMoteur { dateAnniversaire: string | null; issueDUneRealisation: boolean;
+  /** 🔴 (Arno, 02/12/2026, 10h22) un calendrier propre au suivi (la taxe foncière : le 15/10 pour tous) : le statut est posé par le serveur, lu tel quel partout */
+  statutImpose?: StatutSuivi }
 
 // ── LE CALENDRIER ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const jourUtc = (d: string): Date => new Date(`${d}T12:00:00Z`);
@@ -93,6 +95,7 @@ export function occurrenceLaPlusProche(dernier: string, dateAnniversaire: string
 // ── LES CATÉGORIES ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Le statut d'une échéance, à la date du jour, pour le seuil d'alerte du suivi. PUR. */
 export function statutEcheanceSuivi(e: EcheanceDuMoteur, aujourdhui: string, joursAlerte: number): StatutSuivi {
+  if (e.statutImpose !== undefined) return e.statutImpose;
   if (e.dateAnniversaire === null) return 'date_a_renseigner';
   const j = joursAvant(e.dateAnniversaire, aujourdhui);
   if (j < 0) return 'depasse';

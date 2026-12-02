@@ -39,6 +39,8 @@ export interface EcheanceEntretien {
   entretienId: number; sorte: SorteEntretien; nom: string | null; dateAnniversaire: string | null; periodiciteMois: number;
   /** L'échéance a été posée par « Facture reçue » (la réalisation de l'échéance d'avant). */
   issueDUneRealisation: boolean;
+  /** 🔴 (Arno, 02/12/2026, 10h22) le statut posé par le calendrier propre du suivi (la taxe foncière) : le moteur le rend tel quel */
+  statutImpose?: StatutEcheance;
 }
 export interface RealisationEntretien {
   id: number; sorte: SorteEntretien; nom: string | null; dateAnniversaire: string | null; dateRealisation: string; periodiciteMois: number;
@@ -81,6 +83,10 @@ export interface LigneEntretien {
   mentionSuivi?: string;
   /** 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles de la ligne, calculée par le SERVEUR sur l'échéance réelle (`null` : message libre seul) */
   reserve?: 'rappel' | 'urgence' | null;
+  /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 1a) taxe foncière : les années dont l'avis n'a jamais été reçu (« avis {année} non reçu »), consignées dans l'historique */
+  avisNonRecus?: number[];
+  /** 🔴 (Arno, 02/12/2026, 10h42 — 2a) taxe foncière : la date dérogatoire du bien (son jour et son mois remplacent le 15/10) ; absente : le 15/10 */
+  derogationSuivi?: string;
 }
 /** 🔴 (lot F2) un appel noté sur une ligne : quand (JJ/MM/AAAA HH:MM, Paris), le résultat, le commentaire, qui l'a noté. */
 export interface AppelEntretien { id: number; le: string; resultat: string; commentaire: string | null; par: string;
