@@ -3048,6 +3048,22 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   chaque suivi ; ordinateur et 390 px, clair et sombre — captures `.captures/verif-colonne-coordonnees/`. Les suggestions du champ « À » sont éprouvées
   par vitest (le banc n'a pas de contexte d'envoi). Scripts `1` à `6` NON recalés.
 
+### ✅ 02/12/2026, 08h47 → 09h20 — MISE EN PRODUCTION DE `7841682f` RÉUSSIE (lancée par Arno ; `cecd1ee1`, `b9fb31ca`, `04d9ae5c` et la passation ; AUCUNE migration)
+- Scripts `.captures/maj/1` à `6` recalés sur `7841682f` à 08h41 (version précédente `926526ed`, 0 migration attendue ; `5-verifier.sh` lit en plus, dans la
+  version en service, la condition qui retire le bloc d'état des trois suivis, le marqueur `col=boite` et « Bien vacant »).
+- **Sauvegarde** `2026-12-02_0847` (1-sauvegarde.sh) : rotation OVH déclenchée derrière la copie (0 suppression, espace OVH 51 %). **Push** OK.
+  **Essai** RÉUSSI (09h15, 0 migration). **Appliquer** RÉUSSI (09h20) : `7841682f` en service, golden 11/11, 17 contrôles OK ; 1 alerte déjà présente
+  avant la bascule, non bloquante : « Relève Gestion » (dernière passe 08h54).
+- **Vérifier** (ÉTAPE E) RÉUSSI : bloc d'état de la Gestion absent d'« Assurance locataire », « Assurance PNO », « Taxe foncière » ; `col=boite` servi ;
+  « Bien vacant » servi ; aucun envoi automatique actif sauf l'alerte interne « date d'entretien à renseigner » ; aucune trace d'envoi ; rotation OVH inchangée.
+- Le point 2 du « reste à faire » de 01h01 (bloc d'état des trois suivis) est soldé : retiré sur accord d'Arno (01h11), en production depuis 09h20.
+- **RESTE À FAIRE** :
+  1. Arno relit les modèles de mails des quatre suivis (Entretiens, Assurance locataire, Assurance PNO, Taxe foncière) AVANT d'allumer le moindre
+     interrupteur en production ;
+  2. l'équipe saisit les dates PNO et Taxe foncière des biens ;
+  3. bail 542 (28 avenue Marceau, JEULIN) à relier à la ligne 847 par l'équipe ;
+  4. surveiller que l'alerte « Relève Gestion » disparaît ; si elle persiste : diagnostic de la relève en production (scripts écrits par Claude, lancés par Arno).
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
