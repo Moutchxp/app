@@ -3012,6 +3012,24 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   2. lors de la prochaine mise en production complète (migrations 526 à 538) : vérifier que la rotation de l'application reprend le MÊME fichier
      `rotation-ovh.conf` (un `10-rotation-ovh.sh --appliquer` installe alors la version de current au même nom), sans doublon de branchement.
 
+### ✅ 02/12/2026, 00h43 → 01h01 — MISE EN PRODUCTION DE `926526ed` RÉUSSIE (lancée par Arno ; 96 commits depuis 9c5c6b13 ; migrations 526 à 538)
+- **Épreuve copie-prod** (`.captures/migrations-526-538/` : copier-prod.sh, epreuve.sh, effacer-copie-prod.sh, lire-ecrans.ts) RÉUSSIE à 00h43 : plan exactement
+  526→538, 332 tables d'avant identiques (lignes et empreinte du contenu), ajouts conformes, 2e passe sans casse, écrans de suivi lisibles, envois automatiques
+  désactivés ; copie effacée.
+- **Sauvegarde** `2026-12-02_0044` (1-sauvegarde.sh) : la rotation OVH s'est déclenchée derrière la copie (0 suppression, espace OVH 49 %). **Push** OK.
+  **Essai** RÉUSSI (00h54). **Appliquer** RÉUSSI (01h01) : `926526ed` en service, 13 migrations 526→538 inscrites, golden 11/11, 18 contrôles OK.
+  **Vérifier** (ÉTAPE E) RÉUSSI : aucun envoi automatique actif sauf l'alerte interne « date d'entretien à renseigner » (à l'équipe, non rétroactive), aucune
+  trace d'envoi, aucune donnée « _TEST », rotation OVH inchangée et sans doublon (son branchement appelle toujours `outils/rotation-ovh`, hors de current :
+  le point 2 du « reste à faire » précédent est vérifié ; `10-rotation-ovh.sh --appliquer` n'est pas à relancer).
+- **RESTE À FAIRE** :
+  1. Arno relit les modèles de mails des quatre suivis (Entretiens, Assurance locataire, Assurance PNO, Taxe foncière) AVANT d'allumer le moindre
+     interrupteur en production ;
+  2. Arno répond : retirer ou non le bloc d'état de la Gestion des trois nouveaux écrans (il reste tant que la première ligne d'un message d'Arno ne dit
+     pas « oui pour l'en-tête des 3 suivis ») ;
+  3. l'équipe saisit les dates PNO et Taxe foncière des biens — pastilles de départ en production : PNO 335, Taxe foncière 346, Assurance locataire 10,
+     Entretiens 3 ;
+  4. bail 542 (28 avenue Marceau, JEULIN) à relier à la ligne 847 par l'équipe.
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
