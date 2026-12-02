@@ -261,7 +261,9 @@ export function Coordonnees({ c, unSeulLocataire = false, action }: { c: Contact
   const rubrique = (titre: string, cle: string, gens: ContactsSortie['locataires']) => (
     <div className="vgp-coord" data-vgp-coordonnees={cle}>
       <p className="vgp-coord-titre">{titre}</p>
-      {gens.length === 0 ? <p className="vgp-coord-ligne loc-muet">—</p> : gens.map((g, i) => {
+      {/* 🔴 (Arno, 02/12/2026, 01h16) « — » seulement s'il n'y a vraiment personne ; un bien SANS locataire en place : « Bien vacant » */}
+      {gens.length === 0 ? (cle === 'locataires' && c.vacant === true ? <p className="vgp-coord-ligne loc-muet" data-vgp-bien-vacant>Bien vacant</p>
+        : <p className="vgp-coord-ligne loc-muet">—</p>) : gens.map((g, i) => {
         const k = coordonneesDuContact(g);
         return (
           <div key={i} className="vgp-contact" data-vgp-personne>

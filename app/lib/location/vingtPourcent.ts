@@ -173,7 +173,9 @@ export interface PersonneContact { nom: string; email: string | null; telephone:
   prenom?: string | null; nomSepare?: string | null;
   /** 🔴🔴 (Arno, 27/11/2026, 22h17) TOUS ses téléphones (le premier = `telephone`) ; absent : le seul `telephone` */
   telephones?: { affiche: string; lien: string }[] }
-export interface ContactsSortie { locataires: PersonneContact[]; proprietaires: PersonneContact[] }
+export interface ContactsSortie { locataires: PersonneContact[]; proprietaires: PersonneContact[];
+  /** 🔴 (Arno, 02/12/2026, 01h16) le bien n'a AUCUN locataire en place : la colonne LOCATAIRE dit « Bien vacant » (et non « — »). Absent : non dit. */
+  vacant?: true }
 
 /**
  * 🔴🔴 Arno (27/11/2026, 22h17) — « le nom (en majuscules) et le prénom (première lettre en majuscule, les autres en minuscules) ». « NOM Prénom » quand

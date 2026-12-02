@@ -22,11 +22,27 @@ export function nomDeFamille(prenom: string | null, nom: string | null): string 
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 02/12/2026, 01h16) « je ne vois aucune coordonnée des locataires lorsque je déplie les détails pour le suivi PNO » ══════════════════════
+ * LES LOCATAIRES EN PLACE de chaque bien (l'occupation sans sortie, non retirée : le même critère que le suivi des entretiens), dans l'ordre de leur nom. Une
+ * ligne adressée au PROPRIÉTAIRE (Assurance PNO, Taxe foncière, un bien vacant des Entretiens) n'en portait aucun : sa colonne LOCATAIRE disait « — » même
+ * quand le bien était loué. Un bien absent de la carte : aucun locataire en place (vacant). LECTURE SEULE.
+ */
+export async function locatairesEnPlaceDesLots(lots: readonly number[]): Promise<Map<number, number[]>> {
+  const out = new Map<number, number[]>();
+  if (lots.length === 0) return out;
+  const { rows } = await query<{ lot: string; loc: string }>(
+    `SELECT o.lot_id::text AS lot, l.id::text AS loc FROM gestion_annuaire_occupation o JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
+      WHERE o.lot_id = ANY($1::bigint[]) AND o.sortie IS NULL AND o.absent_le IS NULL ORDER BY o.lot_id, l.nom_normalise, l.id`, [[...new Set(lots)]]);
+  for (const r of rows) { const k = Number(r.lot); const v = out.get(k) ?? []; if (!v.includes(Number(r.loc))) v.push(Number(r.loc)); out.set(k, v); }
+  return out;
+}
+
+/**
  * 🔴 (Arno, 01/12/2026, 14h59) LES COORDONNÉES « LOCATAIRE / PROPRIÉTAIRE(S) » D'UN GROUPE (des locataires, leur bien) : la construction du 20 %, PARTAGÉE
  * (une sortie du 20 %, une ligne du suivi des entretiens) — sans copie. Locataires dans l'ordre de leur nom ; propriétaires du bien (indivision comprise) ;
  * tous leurs téléphones et e-mails encore valables. LECTURE SEULE.
  */
-export async function contactsDesGroupes<K>(groupes: readonly { cle: K; lotId: number; locataireIds: readonly number[] }[]): Promise<Map<K, ContactsSortie>> {
+export async function contactsDesGroupes<K>(groupes: readonly { cle: K; lotId: number; locataireIds: readonly number[]; vacant?: boolean }[]): Promise<Map<K, ContactsSortie>> {
   const out = new Map<K, ContactsSortie>();
   if (groupes.length === 0) return out;
   const lots = [...new Set(groupes.map((x) => x.lotId))];
@@ -71,6 +87,7 @@ export async function contactsDesGroupes<K>(groupes: readonly { cle: K; lotId: n
     out.set(g.cle, {
       locataires: locs.filter((l) => g.locataireIds.includes(Number(l.id))).map((l) => personne('locataire', l.id, nomDe(l.prenom, l.nom), l.civilite, nomDeFamille(l.prenom, l.nom), l.adresse, { prenom: l.prenom, nom: l.nom })),
       proprietaires: pros.filter((p) => Number(p.lot) === g.lotId).map((p) => personne('proprietaire', p.id, nomDe(p.prenom, p.nom, p.complet), p.civilite, nomDeFamille(p.prenom, p.nom), p.adresse, { prenom: p.prenom, nom: p.nom })),
+      ...(g.vacant === true ? { vacant: true as const } : {}),
     });
   }
   return out;

@@ -1,6 +1,7 @@
 import { libelleEntretien } from './entretien';
 import { categorieLigne, dateLimiteLigne, statutEcheance, type EcheanceEntretien, type LigneEntretien, type StatutEcheance } from './suiviEntretien';
-import type { GroupeSuggestions } from '../gestion/suggestionsBien';
+import type { GroupeSuggestions, SuggestionAdresse } from '../gestion/suggestionsBien';
+import type { ContactsSortie } from './vingtPourcent';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS — LES MAILS DE LA BOÎTE ANNEXE D'UNE LIGNE (Arno, 01/12/2026, 11h34). PUR. ════════════════════════════════════════════
@@ -293,6 +294,45 @@ export function suggestionsDuLocataire(groupes: readonly GroupeSuggestions[], em
   const cle = (a: string): string => a.trim().toLowerCase();
   const permises = new Set(emails.map(cle));
   return groupes.map((g) => ({ ...g, lignes: g.lignes.filter((x) => !((x.ton === 'locataire' || x.ton === 'ancien_locataire') && !permises.has(cle(x.adresse)))) }));
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 02/12/2026, 01h16) LES SUGGESTIONS DU CHAMP « À » D'UNE LIGNE DE SUIVI : LES LOCATAIRES ET LES PROPRIÉTAIRES DU BIEN ══════════════════════
+ * « faire venir les coordonnées manquantes des locataires, car on va aussi en avoir besoin pour écrire des mails et les avoir en propositions dans le champ
+ * de saisie des destinataires ». Les adresses proposées du bien, plus : CHAQUE locataire en place et CHAQUE propriétaire de la ligne (ses coordonnées, celles
+ * des colonnes LOCATAIRE / PROPRIÉTAIRE(S)), chacun avec son nom et son rôle (« Locataire » / « Propriétaire »). Les locataires qui ne sont PAS en place
+ * (anciens, d'un autre bien) restent écartés, comme avant ; syndic, immeuble : inchangés. La règle « un mail = un destinataire » reste celle du refus à
+ * l'envoi (`groupesUnDestinataire`). Sans coordonnées chargées : l'ancienne règle (le seul locataire de la ligne). PUR.
+ */
+export function suggestionsDeLaLigne(groupes: readonly GroupeSuggestions[], contacts: ContactsSortie | undefined, emailsDeLaLigne: readonly string[]): GroupeSuggestions[] {
+  if (contacts === undefined) return suggestionsDuLocataire(groupes, emailsDeLaLigne);
+  const cle = (a: string): string => a.trim().toLowerCase();
+  const emailsDe = (p: { email?: string | null; emails?: readonly string[] }): string[] => [...new Set([...(p.emails ?? []), ...(p.email ? [p.email] : [])].map((x) => x.trim()).filter((x) => x.includes('@')))];
+  const gens: { adresse: string; nom: string; role: 'Locataire' | 'Propriétaire'; ton: 'locataire' | 'proprietaire' }[] = [
+    ...contacts.locataires.flatMap((p) => emailsDe(p).map((adresse) => ({ adresse, nom: p.nom, role: 'Locataire' as const, ton: 'locataire' as const }))),
+    ...contacts.proprietaires.flatMap((p) => emailsDe(p).map((adresse) => ({ adresse, nom: p.nom, role: 'Propriétaire' as const, ton: 'proprietaire' as const }))),
+  ];
+  const parAdresse = new Map(gens.map((g) => [cle(g.adresse), g]));
+  const permises = new Set([...contacts.locataires.flatMap((p) => emailsDe(p).map(cle)), ...emailsDeLaLigne.map(cle)]);
+  const out = groupes.map((g) => ({ ...g, lignes: g.lignes
+    .filter((x) => !((x.ton === 'locataire' || x.ton === 'ancien_locataire') && !permises.has(cle(x.adresse))))
+    .map((x) => { const p = parAdresse.get(cle(x.adresse)); return p === undefined ? x : { ...x, nom: x.nom ?? p.nom, role: p.role, ton: p.ton }; }) }));
+  const presentes = new Set(out.flatMap((g) => g.lignes.map((x) => cle(x.adresse))));
+  const ajout: SuggestionAdresse[] = gens.filter((g, i) => !presentes.has(cle(g.adresse)) && gens.findIndex((h) => cle(h.adresse) === cle(g.adresse)) === i)
+    .map((g) => ({ adresse: g.adresse, nom: g.nom, role: g.role, ton: g.ton, propre: true, civilite: null, nomFamille: null }));
+  if (ajout.length === 0) return out;
+  const i = out.findIndex((g) => g.cle === 'clients');
+  if (i < 0) return [{ cle: 'clients', titre: 'Clients de l’agence', lignes: ajout }, ...out];
+  out[i] = { ...out[i], lignes: [...out[i].lignes, ...ajout] };
+  return out;
+}
+
+/** 🔴 (Arno, 02/12/2026, 01h16) « un mail = un destinataire » : une personne = un groupe d'adresses — la ligne, ses propriétaires, et chaque personne des
+ *  colonnes LOCATAIRE / PROPRIÉTAIRE(S) (qui peuvent maintenant être proposées). Deux personnes dans un même mail : refusé à l'envoi. PUR. */
+export function groupesUnDestinataire(l: Pick<LigneEntretien, 'locataire' | 'proprietaires' | 'contacts'>): string[][] {
+  const emailsDe = (p: { email?: string | null; emails?: readonly string[] }): string[] => [...new Set([...(p.emails ?? []), ...(p.email ? [p.email] : [])])];
+  return [l.locataire.emails as string[], ...(l.proprietaires ?? []).map((p) => p.emails as string[]),
+    ...(l.contacts?.locataires ?? []).map(emailsDe), ...(l.contacts?.proprietaires ?? []).map(emailsDe)].filter((g) => g.length > 0);
 }
 
 /** 🔴 (point 9) « Pièce jointe reçue — facture ? » : des pièces reçues dans la conversation de la ligne, et une échéance pas encore à jour. PUR. */

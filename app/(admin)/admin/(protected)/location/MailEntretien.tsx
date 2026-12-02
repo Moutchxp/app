@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail } from '../../../../lib/location/mailVingtPourcent';
-import { demandeProposee, echeancesDuModele, ligneEquipementsConcernes, MODELES_AVEC_EQUIPEMENTS, pourDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDuLocataire, texteModeleEntretien,
+import { demandeProposee, echeancesDuModele, ligneEquipementsConcernes, MODELES_AVEC_EQUIPEMENTS, pourDuModele, MODELE_DEMANDE_PROPRIETAIRE, MODELES_INFO_PROPRIETAIRE, MODELES_VERS_PROPRIETAIRES, RESERVE_DEMANDE, libelleModeleEntretien, modeleDuRang, modelePour, modeleParDefaut, modelesAppel, modelesDeReserve, RESERVE_APPEL, RESERVES_MODELES, reserveDeLigne, suggestionsDeLaLigne, groupesUnDestinataire, texteModeleEntretien,
   type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { rangCourant } from '../../../../lib/location/alerteEntretien';
 import { categorieLigne, statutEcheance } from '../../../../lib/location/suiviEntretien';
@@ -199,9 +199,11 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
         : <span className="loc-muet vgp-aide" data-ent-modele-conseille={modeleConseille(l, aujourdhui)}>
         Modèle conseillé : « {libelleModeleEntretien(modeleConseille(l, aujourdhui))} ». Le modèle remplace le message en cours ; destinataires et texte restent modifiables.
         Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>}
-      refus={(b) => refusUnLocataireParMail([l.locataire.emails, ...(l.proprietaires ?? []).map((p) => p.emails)], [...b.a, ...b.cc, ...b.cci])}
+      // 🔴 (Arno, 02/12/2026, 01h16) « un mail = un destinataire » : toutes les personnes de la ligne, y compris celles des colonnes LOCATAIRE / PROPRIÉTAIRE(S)
+      refus={(b) => refusUnLocataireParMail(groupesUnDestinataire(l), [...b.a, ...b.cc, ...b.cci])}
       lotFiche={l.lotId} verrou={l.logement ?? `Bien ${l.lotId}`}
-      filtreSuggestions={(g) => suggestionsDuLocataire(g, l.locataire.emails)}
+      // 🔴🔴 (Arno, 02/12/2026, 01h16) le champ « À » propose les locataires en place ET les propriétaires du bien, avec leur nom et leur rôle
+      filtreSuggestions={(g) => suggestionsDeLaLigne(g, l.contacts, l.locataire.emails)}
       normaliser={(nb, x) => ({ ...nb, cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false, entretien: x.entretien ?? marqueDe(l, null, sa).entretien })} />}
   </>;
   return { bouton, echanges, module, suite: <>{echanges}{module}</>, ouvrirAvecModele };

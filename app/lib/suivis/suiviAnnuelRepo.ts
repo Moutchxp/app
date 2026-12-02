@@ -4,7 +4,7 @@ import { formaterTelephone } from '../gestion/telephoneAffichage';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
 import { colonneExisteMemo } from '../location/sondeLocation';
-import { contactsDesGroupes } from '../location/contactsGroupesRepo';
+import { contactsDesGroupes, locatairesEnPlaceDesLots } from '../location/contactsGroupesRepo';
 import { boiteDesLignes, piecesDeLaConversation, piecesProposeesFacture, sqlEnGestion, type LireMailsDesLignes, type PieceDeConversation } from '../location/suiviEntretienRepo';
 import { PROPRIETAIRE_A_RENSEIGNER, verifierFactureRecue, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu } from '../location/suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from '../location/validationSortie';
@@ -156,8 +156,13 @@ export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; 
     await proprietairesDesLignes(lignes, lots);
     await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null, lireMailsDuSuivi(c)).catch(() => undefined);
     await relancesDesLignes(c, lignes).catch(() => undefined);
-    const contacts = await contactsDesGroupes(lignes.map((l) => ({ cle: l.cle, lotId: l.lotId,
-      locataireIds: l.pour === 'proprietaire' ? [] : sources.filter((s) => s.lotId === l.lotId && s.personne.sorte === 'locataire').map((s) => s.personne.id) }))).catch(() => new Map());
+    // 🔴🔴 (Arno, 02/12/2026, 01h16) la ligne d'un PROPRIÉTAIRE (PNO, taxe foncière) : les locataires EN PLACE du bien dans la colonne LOCATAIRE (avant : « — »
+    //    même quand le bien était loué) ; aucun : « Bien vacant »
+    const enPlace = await locatairesEnPlaceDesLots(lots).catch(() => new Map<number, number[]>());
+    const contacts = await contactsDesGroupes(lignes.map((l) => {
+      const ids = l.pour === 'proprietaire' ? enPlace.get(l.lotId) ?? [] : sources.filter((s) => s.lotId === l.lotId && s.personne.sorte === 'locataire').map((s) => s.personne.id);
+      return { cle: l.cle, lotId: l.lotId, locataireIds: ids, vacant: (enPlace.get(l.lotId) ?? []).length === 0 && ids.length === 0 };
+    })).catch(() => new Map());
     for (const l of lignes) { const x = contacts.get(l.cle); if (x !== undefined) l.contacts = x; }
   }
   const compteurs = compteursDesCategories(classerLignesSuivi(lignes, (l) => categorieDesEcheances(l.echeances, aujourdhui, config(c).regles.joursAlerte), (l) => l.cle));

@@ -163,8 +163,11 @@ export async function lireSuiviEntretiens(o: {
   await boiteDesLignes(lignes, o.nonLus !== false && o.depsNonLus !== undefined ? o.depsNonLus : null);
   await relancesDesLignes(lignes).catch(() => undefined);
   // 🔴 (Arno, 01/12/2026, 14h59) « comme dans le suivi des 20 %, il faut afficher les coordonnées des locataires et des propriétaires chacun dans leur colonne »
-  const contacts = await contactsDesGroupes(lignes.map((l) => ({ cle: l.cle, lotId: l.lotId,
-    locataireIds: l.pour === 'proprietaire' ? [] : occ.filter((x) => x.lot === String(l.lotId)).map((x) => Number(x.loc)) }))).catch(() => new Map());
+  // 🔴 (Arno, 02/12/2026, 01h16) une ligne adressée au propriétaire est celle d'un bien SANS locataire en place : « Bien vacant » dans la colonne LOCATAIRE
+  const contacts = await contactsDesGroupes(lignes.map((l) => {
+    const ids = l.pour === 'proprietaire' ? [] : occ.filter((x) => x.lot === String(l.lotId)).map((x) => Number(x.loc));
+    return { cle: l.cle, lotId: l.lotId, locataireIds: ids, vacant: ids.length === 0 && !occ.some((x) => x.lot === String(l.lotId)) };
+  })).catch(() => new Map());
   for (const l of lignes) { const c = contacts.get(l.cle); if (c !== undefined) l.contacts = c; }
   // 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles : décidée ICI, sur l'échéance réelle — jamais par l'écran
   for (const l of lignes) l.reserve = reserveDeLigne(l, aujourdhui);
