@@ -12,24 +12,41 @@ import type { LigneEntretien } from '../../../../lib/location/suiviEntretien';
 import { brouillonNeufDuSuivi, brouillonReponseDuSuivi, ciblesAvecLeBien, MENTION_ENVOI_NON_AUTORISE, type MailVingt } from './MailVingtPourcent';
 import { EchangesLigne } from './EchangesVingt';
 import { ModuleMailSuivi, TITRE_BIBLIOTHEQUE } from './SuiviMail';
+import { ListeChoix } from './ListeChoix';
 import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances } from '../../../../lib/suivis/moteurSuivi';
-import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, texteModeleSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
+import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, texteModeleSuivi, type BienDuModele, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 
 /**
  * 🔴🔴 (Arno, 01/12/2026, 21h28) LE BROUILLON D'UN MODÈLE D'UN SUIVI ANNUEL : à UNE personne (le locataire de la ligne, ou un propriétaire du bien), la formule
  * d'appel et la signature de nos autres mails, le texte du modèle du suivi ; la marque de la ligne avec le suivi (le serveur la revérifie). PUR.
  */
 export function brouillonDuModeleSuivi(base: BrouillonEcran, l: LigneEntretien, suivi: CleSuiviAnnuel, cle: string, aujourdhui: string,
-  signature: { texte?: string | null; html?: string | null }, rang: number | undefined, d: { emails: readonly string[] } & ({ locataireId: number } | { proprietaireId: number })): BrouillonEcran {
-  const { objet, texte } = texteModeleSuivi(suivi, cle as never, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: l.echeances[0]?.dateAnniversaire ?? null, aujourdhui, rang });
+  signature: { texte?: string | null; html?: string | null }, rang: number | undefined, d: { emails: readonly string[] } & ({ locataireId: number } | { proprietaireId: number }),
+  /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a et « a ») taxe foncière : {liste} (tous les biens en attente du propriétaire, le bien de la ligne en tête), {année} */
+  tf?: { biens: readonly (BienDuModele & { lotId: number })[]; annee: number }): BrouillonEcran {
+  const { objet, texte } = texteModeleSuivi(suivi, cle as never, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: l.echeances[0]?.dateAnniversaire ?? null, aujourdhui, rang,
+    ...(tf !== undefined ? { biens: tf.biens, annee: tf.annee } : {}) });
   const civilites = base.appel?.civilites ?? {};
   const a = [...d.emails];
   const formule = formulePour(a, civilites);
   const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature);
   const personne = 'locataireId' in d ? { locataireId: d.locataireId } : { proprietaireId: d.proprietaireId };
+  const autres = tf === undefined ? [] : tf.biens.map((b) => b.lotId).filter((x) => x !== l.lotId);
   return { ...base, id: null, a, cc: [], cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, surlignageObjet: null,
-    appel: { formule, civilites }, entretien: { lotId: l.lotId, ...personne, modele: cle, suivi } };
+    appel: { formule, civilites }, entretien: { lotId: l.lotId, ...personne, modele: cle, suivi, ...(tf !== undefined ? { annee: tf.annee } : {}), ...(autres.length > 0 ? { lotIds: autres } : {}) } };
+}
+
+/**
+ * 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) TAXE FONCIÈRE : les biens en attente d'un propriétaire pour l'année — ceux dont il est propriétaire et dont l'avis de
+ * l'année n'est pas reçu ; le bien de la ligne en tête (toujours listé). « (actuellement vacant) » : aucun locataire en place. PUR.
+ */
+export function biensEnAttenteTf(l: LigneEntretien, lignes: readonly LigneEntretien[], proprietaireId: number, annee: number): (BienDuModele & { lotId: number })[] {
+  const recu = (x: LigneEntretien): boolean => x.realisations.some((r) => (r.dateAnniversaire ?? '').slice(0, 4) === String(annee));
+  const bien = (x: LigneEntretien) => ({ lotId: x.lotId, logement: x.logement ?? `Bien ${x.lotId}`, ...(x.contacts?.vacant === true ? { vacant: true } : {}) });
+  const autres = lignes.filter((x) => x.lotId !== l.lotId && x.pour === 'proprietaire' && (x.proprietaires ?? []).some((p) => p.id === proprietaireId) && !recu(x))
+    .sort((a, b) => (a.logement ?? '').localeCompare(b.logement ?? '', 'fr'));
+  return [bien(l), ...autres.map(bien)];
 }
 
 /**
@@ -95,8 +112,13 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   /** 🔴 (lot F2) le rang du lien de l'alerte : la fenêtre s'ouvre sur le modèle de ce rang */ rangInitial: number | null = null,
   /** 🔴 (01/12/2026, 15h54) un modèle désigné par le lien (venu de la Location, après « Noter un appel ») */ modeleInitialLien: CleModeleEntretien | null = null,
   /** 🔴 (21h04) le propriétaire de l'appel, venu par le lien avec un modèle au propriétaire */ proprietaireInitialLien: number | null = null,
-  /** 🔴🔴 (21h28) le suivi de la ligne (le moteur commun) ; absent : les Entretiens */ cfg: ConfigSuivi = CONFIG_ENTRETIENS) {
+  /** 🔴🔴 (21h28) le suivi de la ligne (le moteur commun) ; absent : les Entretiens */ cfg: ConfigSuivi = CONFIG_ENTRETIENS,
+  /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) taxe foncière : les lignes de l'écran (les autres biens du propriétaire, pour {liste}) */ lignesDuSuivi: readonly LigneEntretien[] = []) {
   const sa: CleSuiviAnnuel | null = cfg.cle === 'entretiens' ? null : cfg.cle;
+  // 🔴🔴 (Arno, 02/12/2026, « a ») taxe foncière : {année} choisie dans la fenêtre — par défaut celle de l'échéance de la ligne ; 2026 reste possible à la main
+  const anneeLigne = Number((l.echeances[0]?.dateAnniversaire ?? aujourdhui).slice(0, 4));
+  const [anneeTf, setAnneeTf] = useState(anneeLigne);
+  const anneesTf = Array.from({ length: Math.max(anneeLigne, Number(aujourdhui.slice(0, 4))) - 2026 + 1 }, (_, i) => 2026 + i);
   const [modeleDuLien, setModeleDuLien] = useState<{ cle: CleModeleEntretien; rang: number } | null>(modeleInitialLien !== null ? { cle: modeleInitialLien, rang: Math.max(1, rangDeLaLigne(l, aujourdhui)) }
     : rangInitial !== null && rangInitial >= 1 ? { cle: (sa !== null ? modeleDuRangSuivi(sa, rangInitial) : modeleDuRang(rangInitial, l.pour ?? 'locataire')) as CleModeleEntretien, rang: rangInitial } : null);
   // 🔴 (Arno, 01/12/2026, 15h54) ouvrir la fenêtre sur un modèle, à la demande (après « Noter un appel ») : une fenêtre neuve
@@ -185,14 +207,22 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       legende={<p className="legende-destinataires" data-ent-legende-destinataires><span className="legende-rouge">rouge</span> : propriétaire · <span className="legende-vert">vert</span> : locataire</p>}
       choisirModele={async (cle, base) => ({ modele: cle, brouillons: sa !== null
         ? destinatairesSuivi.filter((d) => proprietaireCible === null || !('proprietaireId' in d) || d.proprietaireId === proprietaireCible)
-          .map((d) => brouillonDuModeleSuivi(base, l, sa, cle, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined, d))
+          .map((d) => brouillonDuModeleSuivi(base, l, sa, cle, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined, d,
+            sa === 'taxe_fonciere' && 'proprietaireId' in d ? { biens: biensEnAttenteTf(l, lignesDuSuivi, d.proprietaireId, anneeTf), annee: anneeTf } : undefined))
         : MODELES_VERS_PROPRIETAIRES.includes(cle as CleModeleEntretien)
         // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul (🔴 19h48 : celui de l'appel noté, s'il est désigné)
         ? destinatairesDemande.filter((p) => proprietaireCible === null || p.id === proprietaireCible)
           .map((p) => brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p))
         : [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
         { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
-      aide={() => sa !== null
+      aide={() => sa === 'taxe_fonciere'
+        ? <span className="loc-muet vgp-aide" data-ent-aide-suivi={sa}>
+          {/* 🔴🔴 (Arno, 02/12/2026, « a ») l'année de l'avis, choisie ici AVANT le modèle (2026 comprise) ; {liste} : tous les biens en attente du propriétaire */}
+          <span className="ent-annee-tf" data-ent-annee-tf>Année de l’avis{' '}
+            <ListeChoix options={anneesTf.map((a) => ({ id: String(a), libelle: String(a) }))} valeur={String(anneeTf)} vide={null}
+              onChange={(v) => { if (/^\d{4}$/.test(v)) setAnneeTf(Number(v)); }} libelle="Année de l’avis de taxe foncière" donnees={{ 'data-ent-annee-tf-choix': '' }} /></span>
+          {' '}— choisissez l’année, puis le modèle : il liste tous les biens en attente de ce propriétaire pour l’année, et la conversation est rattachée à chacun. Un mail par propriétaire. Rien ne part sans « Envoyer ».</span>
+        : sa !== null
         ? <span className="loc-muet vgp-aide" data-ent-aide-suivi={sa}>Bibliothèque « {cfg.titre} » : demande initiale, {categorieSuivi === 'depasse' ? 'relances de la date dépassée' : categorieSuivi === 'alerte' || categorieSuivi === 'a_venir' ? 'rappels' : 'aucun rappel tant que la date n’est pas connue'}, mails « Suite à un appel », ou un message libre. Un mail par {cfg.destinataire === 'proprietaire' ? 'propriétaire' : 'locataire'}. Rien ne part sans « Envoyer ».</span>
         : reserveAffichee === null
         ? <span className="loc-muet vgp-aide" data-ent-sans-modele>{demande ? <>Date à renseigner : « {MODELE_DEMANDE_PROPRIETAIRE.libelle} » (un mail par propriétaire), les mails « Suite à un appel », ou un message libre.</> : <>Date à renseigner ou entretien à jour : seuls les mails « Suite à un appel », ou un message libre. Un mail par {l.pour === 'proprietaire' ? 'propriétaire' : 'locataire'}.</>} Rien ne part sans « Envoyer ».</span>

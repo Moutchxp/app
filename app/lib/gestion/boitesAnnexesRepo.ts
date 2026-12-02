@@ -21,11 +21,13 @@ export async function mailsDeLaBoite(module: ModuleAnnexe, ids: readonly number[
   const out = new Map<string, MailVingtEnvoye[]>();
   if (ids.length === 0 || !(await tableLa(module))) return out;
   const b = BOITES_ANNEXES[module];
+  const d = (b as { depuis?: { sql: string; table: string; sonde: string } }).depuis;
+  const source = d !== undefined && (await colonneExisteMemo(d.table, d.sonde)) ? `(${d.sql})` : b.table;
   const { rows } = await query<{ cle: string; modele: string | null; le: string; a: unknown; cc: unknown; cci: unknown; message: string | null; fil: string | null }>(
     `SELECT x.cle, x.modele, x.le, x.a, x.cc, x.cci, m.id::text AS message, ${SQL_FIL_DE_L_ENVOI.replace('e.fil_id', 'x.fil_envoi')}::text AS fil
        FROM (SELECT ${b.cleLigne(await etendue(module))} AS cle, l.modele, to_char(e.parti_le AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI') AS le,
                     e.dest_a AS a, e.dest_cc AS cc, e.dest_cci AS cci, ${SQL_MESSAGE_DE_L_ENVOI} AS message_id, e.fil_id AS fil_envoi, e.parti_le
-               FROM ${b.table} l JOIN gestion_envoi e ON e.cle_idempotence = l.cle_idempotence
+               FROM ${source} l JOIN gestion_envoi e ON e.cle_idempotence = l.cle_idempotence
               WHERE ${b.filtre} AND e.etat = 'envoye' AND e.parti_le IS NOT NULL
                 AND coalesce(e.gmail_message_id, '') NOT LIKE 'recette-%') x
        LEFT JOIN gestion_message m ON m.id = x.message_id

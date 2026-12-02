@@ -21,6 +21,8 @@ import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFoncier
  * Entretiens, exactement les fonctions d'avant (mêmes résultats).
  */
 const SuiviCtx = createContext<ConfigSuivi>(CONFIG_ENTRETIENS);
+/** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) les lignes de l'écran : un mail taxe foncière liste tous les biens en attente du propriétaire */
+const LignesCtx = createContext<readonly LigneEntretien[]>([]);
 const statutDe = (cfg: ConfigSuivi, e: Parameters<typeof statutEcheance>[0], j: string): StatutEcheance => statutEcheanceSuivi(e, j, cfg.regles.joursAlerte);
 const categorieDe = (cfg: ConfigSuivi, l: Pick<LigneEntretien, 'echeances'>, j: string): StatutEcheance => categorieDesEcheances(l.echeances, j, cfg.regles.joursAlerte);
 const libelleDe = (cfg: ConfigSuivi, e: { sorte: string; nom: string | null }): string => cfg.libelleEcheance(e);
@@ -327,7 +329,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
             : filtrerLignesSuivi(d.lignes, recherche, (l) => [l.logement ?? '', l.locataire.nom, ...l.colocataires, String(l.lotCle ?? '')].join(' '));
           const cl = config.cle === 'entretiens' ? classerEntretiens(vues, d.aujourdhui)
             : classerLignesSuivi(vues, (l) => categorieDe(config, l, d.aujourdhui), (l) => `${l.echeances[0]?.dateAnniversaire ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`);
-          return <>
+          return <LignesCtx.Provider value={d.lignes}>
             {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
               <input type="search" value={recherche} onChange={(e) => changerRecherche(e.target.value)} placeholder={config.placeholderRecherche}
@@ -354,7 +356,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
                 </BlocCategorieSuivi>
               );
             })}
-          </>;
+          </LignesCtx.Provider>;
         })()}
       {dateEnregistree !== null && <FenetreCarte titre="Date enregistrée" onFermer={() => setDateEnregistree(null)} texte={`${config.saisieDate === 'entree' ? 'Date d’entrée enregistrée dans l’occupation et le bail' : MESSAGE_DATE_ENREGISTREE}.`}
         contenu={<dl className="ent-saisie-dl" data-ent-date-enregistree>
@@ -404,7 +406,8 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
   mail: MailVingt | null | undefined; mailInitial: boolean; onRelire: () => void }) {
   const cfg = useContext(SuiviCtx);
   const setOuvert = (o: boolean | ((x: boolean) => boolean)): void => onOuvert(typeof o === 'function' ? o(ouvert) : o);
-  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial, proprietaireInitial, cfg);
+  const lignesDuSuivi = useContext(LignesCtx);
+  const { bouton, echanges, module, ouvrirAvecModele } = useMailEntretien(l, aujourdhui, mail, mailInitial, onRelire, rangInitial, modeleInitial, proprietaireInitial, cfg, lignesDuSuivi);
   // 🔴 (Arno, 01/12/2026, 15h54) « Ouvrir le mail » après « Noter un appel » : la ligne se déplie, la fenêtre s'ouvre sur le modèle (rien ne part sans « Envoyer »)
   useEffect(() => {
     if (demandeMail === null) return;
@@ -1091,6 +1094,8 @@ export const CSS_ENTRETIENS = `
 .ent-nouvelle-date{margin:0;font-weight:700;color:var(--color-svv-green-ink)}
 
 .ent .ent-ligne-mails{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px;margin:4px 0 0;text-align:left}
+.ent .ent-annee-tf{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ent .ent-annee-tf > div{min-width:96px}
 .ent .ent-pj-recue{font:inherit;font-size:13px;font-weight:600;color:var(--color-svv-red);background:none;border:1px solid currentColor;border-radius:999px;padding:2px 10px;min-height:28px;cursor:pointer}
 .ent .ent-pj-recue:disabled{opacity:.5;cursor:default}
 .ent .ent-mail-actions{margin-top:12px}

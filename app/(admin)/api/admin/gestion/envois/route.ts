@@ -40,7 +40,7 @@ import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourc
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
 import { marqueEntretien, MODELES_VERS_PROPRIETAIRES, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
 import { marqueSuivi, refusModeleSuivi } from '../../../../../lib/suivis/modelesSuivis';
-import { categorieDuSuiviPourMarque, noterMailSuivi } from '../../../../../lib/suivis/suiviAnnuelRepo';
+import { biensDuMailTaxeFonciere, categorieDuSuiviPourMarque, noterMailSuivi } from '../../../../../lib/suivis/suiviAnnuelRepo';
 import { categorieDuBien, reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
 import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
 
@@ -269,12 +269,18 @@ export async function POST(request: Request): Promise<Response> {
     if (horsS !== null) return Response.json({ erreur: horsS, code: 'invalide' }, { status: 422 });
     const bienS = await cibleDuBien(suiviAnnuel.lotId);
     if (bienS === null) return Response.json({ erreur: 'Bien introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
-    demande.cibles = ciblesDemandees([bienS]);
+    // 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) taxe foncière : le mail liste TOUS les biens en attente du propriétaire — la conversation rattachée à CHACUN. Les
+    //    autres biens demandés sont RELUS (ce propriétaire, des biens en gestion du suivi) ; un bien qui n'est pas le sien est écarté, jamais rattaché
+    const autresS = suiviAnnuel.suivi === 'taxe_fonciere' && suiviAnnuel.proprietaireId !== undefined && (suiviAnnuel.lotIds ?? []).length > 0
+      ? ((await biensDuMailTaxeFonciere(suiviAnnuel.proprietaireId, suiviAnnuel.lotId, suiviAnnuel.lotIds ?? [])) ?? []).filter((b) => b.lotId !== suiviAnnuel.lotId) : [];
+    const ciblesAutres: typeof bienS[] = [];
+    for (const b of autresS) { const c = await cibleDuBien(b.lotId); if (c !== null) ciblesAutres.push(c); }
+    demande.cibles = ciblesDemandees([bienS, ...ciblesAutres]);
     demande.interne = false;
     demande.horsGestion = false;
     demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };
     await noterMailSuivi({ suivi: suiviAnnuel.suivi, lotId: suiviAnnuel.lotId, locataireId: suiviAnnuel.locataireId ?? null, proprietaireId: suiviAnnuel.proprietaireId ?? null,
-      cleIdempotence: demande.cleIdempotence, modele: suiviAnnuel.modele });
+      cleIdempotence: demande.cleIdempotence, modele: suiviAnnuel.modele, autresLots: autresS.map((b) => b.lotId) });
   }
   const entretien = suiviAnnuel !== null ? null : marqueEntretien(corps.entretien);
   if (entretien !== null) {

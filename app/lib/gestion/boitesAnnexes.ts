@@ -26,6 +26,11 @@ export interface BoiteAnnexe {
   sonde: string;
   /** une colonne ajoutée plus tard (sonde de `etendue`), ou rien */
   sondeEtendue?: string;
+  /**
+   * 🔴 (Arno, 02/12/2026, 10h22 et 10h42 — 3a) la source des liens quand un envoi vaut pour PLUSIEURS lignes (taxe foncière : un mail par propriétaire, tous
+   * ses biens) : une sous-requête aux mêmes colonnes que `table`, lue si sa table est là (sonde) ; sinon `table`
+   */
+  depuis?: { sql: string; table: string; sonde: string };
 }
 
 export const BOITES_ANNEXES = {
@@ -43,9 +48,11 @@ export const BOITES_ANNEXES = {
   /** « Assurance PNO » : la ligne = le bien (un mail par propriétaire, tous sur la ligne du bien) */
   assurance_pno: { module: 'Assurance PNO', table: 'gestion_suivi_mail', cleLigne: () => 'l.lot_id::text',
     filtre: "l.suivi = 'assurance_pno' AND l.lot_id = ANY($1::bigint[])", sonde: 'suivi' },
-  /** « Taxe foncière » : la ligne = le bien */
+  /** « Taxe foncière » : la ligne = le bien ; 🔴 (539) un mail listé sur la ligne de CHACUN des biens qu'il liste */
   taxe_fonciere: { module: 'Taxe foncière', table: 'gestion_suivi_mail', cleLigne: () => 'l.lot_id::text',
-    filtre: "l.suivi = 'taxe_fonciere' AND l.lot_id = ANY($1::bigint[])", sonde: 'suivi' },
+    filtre: "l.suivi = 'taxe_fonciere' AND l.lot_id = ANY($1::bigint[])", sonde: 'suivi',
+    depuis: { table: 'gestion_suivi_mail_bien', sonde: 'lot_id', sql: `SELECT suivi, lot_id, cle_idempotence, modele FROM gestion_suivi_mail
+      UNION ALL SELECT m.suivi, b.lot_id, m.cle_idempotence, m.modele FROM gestion_suivi_mail_bien b JOIN gestion_suivi_mail m ON m.cle_idempotence = b.cle_idempotence AND m.lot_id <> b.lot_id` } },
 } as const satisfies Record<string, BoiteAnnexe>;
 export type ModuleAnnexe = keyof typeof BOITES_ANNEXES;
 

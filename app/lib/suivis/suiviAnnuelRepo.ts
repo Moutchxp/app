@@ -444,12 +444,34 @@ export async function noterAppelSuivi(c: CleSuiviAnnuel, brut: { lotId?: unknown
 
 // ── LES LIENS DES MAILS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** À la demande d'envoi (route `envois`, après le contrôle) : le lien envoi ↔ ligne du suivi. Sans la 537 : rien. Ne lève jamais. */
-export async function noterMailSuivi(o: { suivi: CleSuiviAnnuel; lotId: number; locataireId?: number | null; proprietaireId?: number | null; cleIdempotence: string; modele: string | null; origine?: 'manuel' | 'automatique' }): Promise<void> {
+export async function noterMailSuivi(o: { suivi: CleSuiviAnnuel; lotId: number; locataireId?: number | null; proprietaireId?: number | null; cleIdempotence: string; modele: string | null; origine?: 'manuel' | 'automatique';
+  /** 🔴 (Arno, 02/12/2026, 10h42 — 3a) les AUTRES biens que le mail liste (taxe foncière) : la conversation sur la ligne de chacun (539) */ autresLots?: readonly number[] }): Promise<void> {
   try {
     if (!(await suivisAnnuelsDisponibles())) return;
     await query(`INSERT INTO gestion_suivi_mail (suivi, lot_id, locataire_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (cle_idempotence) DO NOTHING`,
       [o.suivi, o.lotId, o.locataireId ?? null, o.proprietaireId ?? null, o.cleIdempotence, o.modele, o.origine ?? 'manuel']);
+    await noterAutresBiensDuMail(o.suivi, o.cleIdempotence, o.lotId, o.autresLots ?? []);
   } catch (e) { console.warn('[suivis] lien du mail non noté : %s', (e as Error)?.message ?? 'erreur'); }
+}
+
+/** Les autres biens d'un envoi (539) ; sans la table : rien (le mail reste sur la ligne d'où il part). `q` : dans une transaction. */
+export async function noterAutresBiensDuMail(suivi: CleSuiviAnnuel, cle: string, lotId: number, autres: readonly number[], q: (t: string, v: unknown[]) => Promise<unknown> = query): Promise<void> {
+  const lots = [...new Set(autres)].filter((x) => x !== lotId);
+  if (lots.length === 0 || !(await colonneExisteMemo('gestion_suivi_mail_bien', 'lot_id'))) return;
+  await q(`INSERT INTO gestion_suivi_mail_bien (suivi, cle_idempotence, lot_id) SELECT $1, $2, x FROM unnest($3::bigint[]) x ON CONFLICT (cle_idempotence, lot_id) DO NOTHING`, [suivi, cle, lots]);
+}
+
+/**
+ * 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) LES BIENS D'UN MAIL TAXE FONCIÈRE À UN PROPRIÉTAIRE, relus en base : parmi ceux que l'écran liste, seulement les biens
+ * en gestion dont il est propriétaire (titulaire ou indivision en cours) — le bien de la ligne d'où part le mail toujours inclus. LECTURE SEULE.
+ */
+export async function biensDuMailTaxeFonciere(proprietaireId: number, lotId: number, demandes: readonly number[]): Promise<{ lotId: number; cle: string | null; logement: string }[] | null> {
+  const lu = await lireSuiviAnnuel('taxe_fonciere', { nonLus: false });
+  const siens = lu.lignes.filter((l) => (l.proprietaires ?? []).some((p) => p.id === proprietaireId));
+  if (!siens.some((l) => l.lotId === lotId)) return null;
+  const voulus = new Set([lotId, ...demandes]);
+  return siens.filter((l) => voulus.has(l.lotId)).sort((a, b) => (a.lotId === lotId ? -1 : b.lotId === lotId ? 1 : a.lotId - b.lotId))
+    .map((l) => ({ lotId: l.lotId, cle: l.lotCle, logement: l.logement ?? `Bien ${l.lotId}` }));
 }
 
 // ── LE DRIVE : `suiviAnnuelDriveRepo.ts` (le dépôt Drive est « server-only » : les commandes n'y touchent jamais) ──

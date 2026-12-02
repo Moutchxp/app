@@ -26,13 +26,23 @@ export function reservesDeCategorie(c: StatutSuivi): ReserveSuivi[] {
 }
 
 /** Ce qu'un modèle lit de la ligne : le bien, l'échéance (la date anniversaire de l'année concernée), le jour, le rang de la relance. */
-export interface DonneesModeleSuivi { logement: string; echeance: string | null; aujourdhui: string; rang?: number }
+export interface DonneesModeleSuivi { logement: string; echeance: string | null; aujourdhui: string; rang?: number;
+  /** 🔴🔴 (Arno, 02/12/2026, 10h22 et 10h42 — 3a) taxe foncière : {liste} — TOUS les biens en attente du propriétaire (absent : le bien de la ligne seul) */
+  biens?: readonly BienDuModele[];
+  /** 🔴 (Arno, 02/12/2026, « a ») taxe foncière : {année}, choisie dans la fenêtre (absente : l'année de l'échéance) */
+  annee?: number }
+/** Un bien de {liste} : son adresse, et s'il est vacant (« (actuellement vacant) »). */
+export interface BienDuModele { logement: string; vacant?: boolean }
 /** Ce que lisent « Remerciement » et « Information » : l'échéance couverte et la prochaine. */
 export interface DonneesPrevenirSuivi { logement: string; echeance: string | null; prochaine: string }
 
 interface TextesSuivi {
   /** le titre de la réserve « Urgence » (« Relance » pour la taxe foncière) */
   titreUrgence: string;
+  /** 🔴 (Arno, 02/12/2026, 10h22) les modèles PROPOSÉS de chaque réserve, quand ils diffèrent de la structure commune (taxe foncière : un par réserve) */
+  bases?: Readonly<Partial<Record<ReserveSuivi, readonly BaseModeleSuivi[]>>>;
+  /** et le titre des autres réserves, s'il diffère (taxe foncière : « Mail du 15 septembre », « Relance ») */
+  titres?: Readonly<Partial<Record<ReserveSuivi, string>>>;
   libelles: Record<BaseModeleSuivi, string>;
   texte: (b: BaseModeleSuivi, d: DonneesModeleSuivi) => { objet: string; texte: string };
   remerciement: (d: DonneesPrevenirSuivi) => { objet: string; texte: string };
@@ -180,56 +190,65 @@ const PNO: TextesSuivi = {
     'Nous vous remercions et restons à votre disposition pour tout complément d’information.') }),
 };
 
-// ── TAXE FONCIÈRE : au PROPRIÉTAIRE, ton simple et courtois ; AUCUNE notion de risque, d'urgence ni de responsabilité ; la copie de l'avis pour le dossier ──
-// 🔴 (Arno, 21h28) « La réserve « Urgence » devient « Relance » : nouvelle demande, toujours sans pression. » L'année de l'avis : celle de l'échéance.
-const anneeAvis = (d: DonneesModeleSuivi | DonneesPrevenirSuivi): string => (d.echeance !== null ? d.echeance.slice(0, 4) : 'de l’année');
+// ── TAXE FONCIÈRE : au PROPRIÉTAIRE, ton courtois ; AUCUN reproche, AUCUNE notion de risque ───────────────────────────────────────────────────────────────
+// 🔴🔴 (Arno, 02/12/2026, 10h22) « des mails pré-remplis de relance […] mails courtois et pas agressifs » ; TEXTES EXACTS. {année} = l'année de l'échéance
+// (ou celle choisie dans la fenêtre) ; {liste} = « — {adresse} » par bien concerné, « (actuellement vacant) » après l'adresse d'un bien vacant — et, s'il y en
+// a un, la phrase de la TEOM devient « … la part qui revient à votre locataire lorsque le bien est loué ». Réserves : « Mail du 15 septembre » (partout, et
+// le seul mail automatique, le 15/09), « Relance » (Alerte, À venir), « Relance — avis toujours attendu » (Dépassé), « Suite à un appel », message libre.
+const anneeAvis = (d: DonneesModeleSuivi | DonneesPrevenirSuivi): string => ('annee' in d && d.annee !== undefined ? String(d.annee) : d.echeance !== null ? d.echeance.slice(0, 4) : 'de l’année');
+const biensDuModele = (d: DonneesModeleSuivi): readonly BienDuModele[] => (d.biens !== undefined && d.biens.length > 0 ? d.biens : [{ logement: d.logement }]);
+/** {liste} : « — {adresse} » par bien, « (actuellement vacant) » après l'adresse d'un bien vacant. PUR. */
+export const listeDesBiens = (biens: readonly BienDuModele[]): string => biens.map((b) => `— ${b.logement}${b.vacant === true ? ' (actuellement vacant)' : ''}`).join('\n');
+const avecVacant = (d: DonneesModeleSuivi): boolean => biensDuModele(d).some((b) => b.vacant === true);
 const TF: TextesSuivi = {
-  titreUrgence: 'Relance',
+  titreUrgence: 'Relance — avis toujours attendu',
+  titres: { demande: 'Mail du 15 septembre', rappel: 'Relance' },
+  bases: { demande: ['demande'], rappel: ['rappel'], urgence: ['depasse'], appel: ['appel_echange', 'appel_message'] },
   libelles: {
-    demande: 'Demande de la copie de l’avis de taxe foncière',
-    rappel: 'Rappel — avis de taxe foncière',
+    demande: 'Mail du 15 septembre',
+    rappel: 'Relance — taxe foncière',
+    depasse: 'Relance — avis toujours attendu',
+    // les libellés d'avant : les mails déjà partis gardent leur nom dans les échanges (ces modèles ne sont plus proposés)
     relance: 'Relance — avis de taxe foncière',
-    depasse: 'Nouvelle demande — avis de taxe foncière',
     depasse_2: '2e demande — avis de taxe foncière',
     depasse_n: 'Demande n°… — avis de taxe foncière',
     appel_echange: 'Suite à appel — échange',
     appel_message: 'Suite à appel — message laissé',
   },
   texte: (b, d) => {
-    const a = d.logement; const an = anneeAvis(d);
+    const an = anneeAvis(d); const liste = listeDesBiens(biensDuModele(d)); const vacant = avecVacant(d);
+    const plusieurs = biensDuModele(d).length > 1;
+    const lesBiens = plusieurs ? `pour les biens suivants :\n${liste}` : `pour le bien situé ${biensDuModele(d)[0].logement}.`;
     switch (b) {
-      case 'demande': return { objet: `Taxe foncière ${an} — copie de l’avis pour le dossier de votre bien — ${a}`, texte: paragraphes(
-        `Dans le cadre de la gestion de votre bien situé ${a}, nous conservons chaque année une copie de l’avis de taxe foncière dans le dossier du bien.`,
-        `Pourriez-vous nous transmettre, en réponse à ce mail, une copie de votre avis de taxe foncière ${an} ? Une photo ou un scan lisible suffit.`,
+      case 'demande': return { objet: `Taxe foncière ${an} — vos biens en gestion`, texte: paragraphes(
+        `Comme chaque année à cette période, vous avez reçu, ou allez prochainement recevoir, votre avis de taxe foncière ${an}.`,
+        'Afin d’assurer une gestion rigoureuse de votre patrimoine, nous vous remercions de bien vouloir nous transmettre une copie de l’avis concernant le ou les biens dont nous assurons la gestion pour votre compte :',
+        liste,
+        vacant ? 'Cet avis nous permet de récupérer la part qui revient à votre locataire lorsque le bien est loué : la taxe d’enlèvement des ordures ménagères (TEOM), qui figure sur votre avis de taxe foncière.'
+          : 'Cet avis nous permet de récupérer auprès de votre locataire la part qui lui revient : la taxe d’enlèvement des ordures ménagères (TEOM), qui figure sur votre avis de taxe foncière.',
+        `Il vous suffit de nous l’adresser en réponse à ce mail, si possible avant le 15 octobre ${an}. Si un même avis regroupe plusieurs biens, une seule copie suffit.`,
         'Nous vous remercions par avance et restons à votre disposition pour tout complément d’information.') };
-      case 'rappel': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
-        `L’avis de taxe foncière ${an} est généralement disponible à l’automne.`,
-        `Lorsque vous l’aurez reçu, pourriez-vous nous en adresser une copie en réponse à ce mail, pour le dossier de votre bien situé ${a} ?`,
-        'Nous vous en remercions par avance.') };
-      case 'relance': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
-        `Nous nous permettons de revenir vers vous au sujet de la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
-        'Si vous l’avez reçu, pourriez-vous nous en adresser une copie en réponse à ce mail ?',
-        'Si vous nous l’avez déjà envoyée, merci de ne pas tenir compte de ce message.') };
-      case 'depasse': return { objet: `Taxe foncière ${an} — nouvelle demande de copie de l’avis — ${a}`, texte: paragraphes(
-        `Sauf erreur de notre part, nous n’avons pas encore reçu la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
-        'Lorsque vous en aurez l’occasion, pourriez-vous nous la transmettre en réponse à ce mail ? Elle complétera le dossier de votre bien.',
-        'Merci par avance, et belle journée.') };
-      case 'depasse_2': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
-        `Nous revenons vers vous au sujet de la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
-        'Si vous ne le retrouvez pas, il est également consultable dans votre espace particulier sur impots.gouv.fr ; une copie ou une capture d’écran nous suffit, en réponse à ce mail.',
-        'Merci par avance.') };
-      case 'depasse_n': return { objet: `Taxe foncière ${an} — copie de l’avis — ${a}`, texte: paragraphes(
-        `Un petit rappel au sujet de la copie de votre avis de taxe foncière ${an} pour le bien situé ${a} : nous ne l’avons pas encore reçue.`,
-        'Vous pouvez nous l’adresser quand cela vous convient, en réponse à ce mail.',
-        'Merci beaucoup.') };
-      case 'appel_echange': return { objet: `Suite à notre échange téléphonique — avis de taxe foncière ${an} — ${a}`, texte: paragraphes(
+      case 'rappel': case 'relance': return { objet: `Taxe foncière ${an} — petit rappel`, texte: paragraphes(
+        `Nous nous permettons de revenir vers vous au sujet de votre avis de taxe foncière ${an}, pour le ou les biens suivants :`,
+        liste,
+        `Si vous l’avez déjà reçu, il vous suffit de nous en transmettre une copie en réponse à ce mail. ${vacant
+          ? 'Nous pourrons ainsi refacturer la TEOM, la part qui revient à votre locataire lorsque le bien est loué, au bénéfice de votre gestion.'
+          : 'Nous pourrons ainsi refacturer à votre locataire la TEOM qui lui revient, au bénéfice de votre gestion.'}`,
+        'Nous vous remercions de votre aide et restons à votre disposition.') };
+      case 'depasse': case 'depasse_2': case 'depasse_n': return { objet: `Taxe foncière ${an} — avis toujours attendu`, texte: paragraphes(
+        `Sauf erreur de notre part, nous n’avons pas encore reçu la copie de votre avis de taxe foncière ${an} pour le ou les biens suivants :`,
+        liste,
+        vacant ? 'Nous vous serions reconnaissants de bien vouloir nous la transmettre dès que possible, afin que nous puissions procéder à la régularisation de la TEOM, la part qui revient à votre locataire lorsque le bien est loué.'
+          : 'Nous vous serions reconnaissants de bien vouloir nous la transmettre dès que possible, afin que nous puissions procéder à la régularisation de la TEOM auprès de votre locataire.',
+        'Si vous rencontrez la moindre difficulté pour accéder à votre avis (par exemple dans votre espace impots.gouv.fr), n’hésitez pas à nous le signaler : nous vous accompagnerons volontiers.',
+        'Nous vous remercions pour votre confiance.') };
+      case 'appel_echange': return { objet: `Suite à notre échange téléphonique — avis de taxe foncière ${an}`, texte: paragraphes(
         'Je fais suite à notre échange téléphonique de ce jour et vous remercie pour votre disponibilité.',
-        `Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, une copie de votre avis de taxe foncière ${an} pour le bien situé ${a}.`,
-        'Elle sera conservée dans le dossier de votre bien.',
+        `Comme convenu, je vous adresse ce mail afin que vous puissiez nous transmettre facilement, en simple réponse, une copie de votre avis de taxe foncière ${an} ${lesBiens}`,
         'Nous restons à votre disposition pour tout complément d’information.') };
-      case 'appel_message': return { objet: `Avis de taxe foncière ${an} — suite à notre appel, ${a}`, texte: paragraphes(
+      case 'appel_message': return { objet: `Avis de taxe foncière ${an} — suite à notre appel`, texte: paragraphes(
         'Nous avons tenté de vous joindre ce jour par téléphone et vous avons laissé un message.',
-        `Notre appel concernait la copie de votre avis de taxe foncière ${an} pour le bien situé ${a}, que nous conservons dans le dossier du bien.`,
+        `Notre appel concernait la copie de votre avis de taxe foncière ${an} ${lesBiens}`,
         'Pourriez-vous nous l’adresser en réponse à ce mail, quand cela vous convient ?',
         'Nous restons à votre disposition, par retour de mail ou par téléphone.') };
     }
@@ -256,7 +275,9 @@ export const baseModeleSuivi = (c: string): BaseModeleSuivi | null => {
 };
 /** Le titre de chaque réserve d'un suivi (les groupes de la bibliothèque). PUR. */
 export const titreReserveSuivi = (s: CleSuiviAnnuel, r: ReserveSuivi): string =>
-  r === 'demande' ? 'Demande initiale' : r === 'rappel' ? 'Rappels — date non dépassée' : r === 'urgence' ? textes(s).titreUrgence : 'Suite à un appel';
+  textes(s).titres?.[r] ?? (r === 'demande' ? 'Demande initiale' : r === 'rappel' ? 'Rappels — date non dépassée' : r === 'urgence' ? textes(s).titreUrgence : 'Suite à un appel');
+/** Les modèles d'une réserve pour un suivi (la structure commune, ou celle du suivi). PUR. */
+const basesDe = (s: CleSuiviAnnuel, r: ReserveSuivi): readonly BaseModeleSuivi[] => textes(s).bases?.[r] ?? BASES_PAR_RESERVE[r];
 export const libelleModeleSuivi = (s: CleSuiviAnnuel, m: string | null): string => {
   const b = m === null ? null : baseModeleSuivi(m);
   return b === null || (m !== cleModeleSuivi(s, b)) ? 'Message libre' : textes(s).libelles[b];
@@ -264,7 +285,7 @@ export const libelleModeleSuivi = (s: CleSuiviAnnuel, m: string | null): string 
 
 /** Les modèles proposés pour une ligne au jour dit, groupés par réserve (la bibliothèque). PUR. */
 export function modelesProposesSuivi(s: CleSuiviAnnuel, c: StatutSuivi): { cle: CleModeleSuivi; libelle: string; groupe: string }[] {
-  return reservesDeCategorie(c).flatMap((r) => BASES_PAR_RESERVE[r].map((b) => ({ cle: cleModeleSuivi(s, b), libelle: textes(s).libelles[b], groupe: titreReserveSuivi(s, r) })));
+  return reservesDeCategorie(c).flatMap((r) => basesDe(s, r).map((b) => ({ cle: cleModeleSuivi(s, b), libelle: textes(s).libelles[b], groupe: titreReserveSuivi(s, r) })));
 }
 /** La catégorie d'une ligne pour la bibliothèque (ses échéances, le seuil du suivi). PUR. */
 export const categorieModeles = (echeances: readonly { dateAnniversaire: string | null; issueDUneRealisation: boolean }[], aujourdhui: string, joursAlerte: number): StatutSuivi =>
@@ -277,9 +298,10 @@ export function refusModeleSuivi(s: CleSuiviAnnuel, modele: string | null, c: St
   if (b === null || modele !== cleModeleSuivi(s, b)) return `Ce modèle n’appartient pas à ce suivi. Le mail n’est pas envoyé ; votre brouillon est conservé — écrivez un message libre.`;
   if (modelesProposesSuivi(s, c).some((m) => m.cle === modele)) return null;
   const libelle = textes(s).libelles[b];
+  const quoi = s === 'taxe_fonciere' ? 'l’échéance de l’avis' : 'la date anniversaire';
   return c === 'depasse'
-    ? `Le modèle « ${libelle} » ne convient plus : la date anniversaire est maintenant dépassée. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un modèle de la réserve « ${textes(s).titreUrgence} ».`
-    : `Le modèle « ${libelle} » ne convient plus : la date anniversaire n’est pas dépassée. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un autre modèle.`;
+    ? `Le modèle « ${libelle} » ne convient plus : ${quoi} est maintenant dépassée. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un modèle de la réserve « ${textes(s).titreUrgence} ».`
+    : `Le modèle « ${libelle} » ne convient plus : ${quoi} n’est pas dépassée. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un autre modèle.`;
 }
 
 /** L'objet et le corps d'un modèle. PUR. */
@@ -296,16 +318,19 @@ export const avecInformation = (s: CleSuiviAnnuel): boolean => textes(s).informa
 export const modeleSuiteAppelSuivi = (s: CleSuiviAnnuel, resultat: string): CleModeleSuivi | null =>
   resultat === 'joint' || resultat === 'promet_facture' ? cleModeleSuivi(s, 'appel_echange') : resultat === 'messagerie' ? cleModeleSuivi(s, 'appel_message') : null;
 /** Le modèle d'un rang d'alerte interne : 1 → urgence ; 2 → 2e relance ; 3 et plus → relance n°… PUR. */
-export const modeleDuRangSuivi = (s: CleSuiviAnnuel, rang: number): CleModeleSuivi => cleModeleSuivi(s, rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse');
+export const modeleDuRangSuivi = (s: CleSuiviAnnuel, rang: number): CleModeleSuivi =>
+  // 🔴 (Arno, 02/12/2026, 10h22) taxe foncière : une seule relance en « Dépassé », « Relance — avis toujours attendu », quel que soit le rang
+  cleModeleSuivi(s, s === 'taxe_fonciere' ? 'depasse' : rang >= 3 ? 'depasse_n' : rang === 2 ? 'depasse_2' : 'depasse');
 
 /**
  * La marque qu'un mail est parti de la boîte d'une ligne d'un suivi annuel (la marque des Entretiens + `suivi`) — lue STRICTEMENT par le serveur : le suivi,
  * le bien, UNE personne (le locataire de la ligne, ou un propriétaire du bien), le modèle du suivi ou `null`. PUR.
  */
-export type MarqueSuivi = { suivi: CleSuiviAnnuel; lotId: number; modele: CleModeleSuivi | null } & ({ locataireId: number; proprietaireId?: undefined } | { proprietaireId: number; locataireId?: undefined });
+export type MarqueSuivi = { suivi: CleSuiviAnnuel; lotId: number; modele: CleModeleSuivi | null;
+  /** 🔴 (Arno, 02/12/2026, 10h42 — 3a) taxe foncière, au propriétaire : les AUTRES biens listés (relus par le serveur) */ lotIds?: number[] } & ({ locataireId: number; proprietaireId?: undefined } | { proprietaireId: number; locataireId?: undefined });
 export function marqueSuivi(x: unknown): MarqueSuivi | null {
   if (x === null || typeof x !== 'object') return null;
-  const o = x as { suivi?: unknown; lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; modele?: unknown };
+  const o = x as { suivi?: unknown; lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; modele?: unknown; lotIds?: unknown };
   if (typeof o.suivi !== 'string' || !Object.hasOwn(DESTINATAIRE_SUIVI, o.suivi)) return null;
   const s = o.suivi as CleSuiviAnnuel;
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
@@ -315,5 +340,8 @@ export function marqueSuivi(x: unknown): MarqueSuivi | null {
   if ((DESTINATAIRE_SUIVI[s] === 'locataire') !== (locataireId !== null)) return null;
   const b = typeof o.modele === 'string' ? baseModeleSuivi(o.modele) : null;
   const modele = b !== null && o.modele === cleModeleSuivi(s, b) ? (o.modele as CleModeleSuivi) : null;
-  return locataireId !== null ? { suivi: s, lotId, locataireId, modele } : { suivi: s, lotId, proprietaireId: proprietaireId!, modele };
+  // les autres biens : seulement la taxe foncière au propriétaire, des identifiants valides (au plus 100) ; le serveur les relit en base
+  const autres = s === 'taxe_fonciere' && proprietaireId !== null && Array.isArray(o.lotIds)
+    ? [...new Set(o.lotIds.map(n).filter((v): v is number => v !== null && v !== lotId))].slice(0, 100) : [];
+  return locataireId !== null ? { suivi: s, lotId, locataireId, modele } : { suivi: s, lotId, proprietaireId: proprietaireId!, modele, ...(autres.length > 0 ? { lotIds: autres } : {}) };
 }

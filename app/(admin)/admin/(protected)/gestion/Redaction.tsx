@@ -209,7 +209,8 @@ export interface BrouillonEcran extends Brouillon {
    */
   // 🔴 (01/12/2026, 16h20) le destinataire : un locataire, ou le propriétaire d'un bien vacant
   /** 🔴 (21h28) `suivi` : la ligne d'un suivi annuel (assurance locataire, PNO, taxe foncière) — absent : les Entretiens */
-  entretien?: { lotId: number; locataireId?: number; proprietaireId?: number; modele?: string | null; suivi?: string } | null;
+  entretien?: { lotId: number; locataireId?: number; proprietaireId?: number; modele?: string | null; suivi?: string;
+    /** 🔴 (Arno, 02/12/2026, 10h42) taxe foncière : l'année de l'avis, et les AUTRES biens que le mail liste (le serveur les relit) */ annee?: number; lotIds?: number[] } | null;
   /** La formule d'appel écrite en tête du corps, et de quoi la recalculer quand « À » change. Absent ⇒ rien. */
   appel?: AppelAuto | null;
   /**
