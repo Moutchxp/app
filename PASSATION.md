@@ -3064,6 +3064,48 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
   3. bail 542 (28 avenue Marceau, JEULIN) à relier à la ligne 847 par l'équipe ;
   4. surveiller que l'alerte « Relève Gestion » disparaît ; si elle persiste : diagnostic de la relève en production (scripts écrits par Claude, lancés par Arno).
 
+### 02/12/2026, 10h22 → 10h42 (et « a ») — TAXE FONCIÈRE : calendrier, mail du 15 septembre, modèles, avis multi-biens ; INTERRUPTEUR PAR MODULE — `55c23b2c`, `4e2353f4`, `49c4422e`, `59ea2e1e`, `2c95ec15`, `f174d05a`, `9ea628e9` (NON en production, NON poussé ; migrations 539 et 540)
+- Réponses d'Arno (10h42) : **1a** « Dépassé » jusqu'à réception de l'avis, au plus tard jusqu'au 15/09 suivant (l'année nouvelle démarre en « Alerte »), l'avis
+  non reçu consigné « avis {année} non reçu » ; **2a** la date du bien remplace le 15/10 (jour et mois, « Alerte » 30 jours avant), le bien reste dans le mail
+  du 15/09 ; **3a** un mail envoyé à la main liste tous les biens en attente du propriétaire, conversation rattachée à chacun ; **« a »** le suivi démarre
+  avec 2027 (échéances passées au lancement ignorées ; une dérogation dont la fenêtre est ouverte compte) ; choix validés : rappel J-15 remplacé par le
+  15/09 (même interrupteur), pastille = Alerte + Dépassé + Propriétaire à renseigner, alerte des 20 % bloquée par le module inactif, bascule réservée aux admins.
+- `55c23b2c` A1 calendrier (`calendrierTaxeFonciere`, PUR ; `statutImpose` du moteur commun). « Propriétaire à renseigner » à la place de « Date à
+  renseigner » (bien sans propriétaire avec e-mail) ; l'alerte interne « date à renseigner » ne vise plus la taxe foncière. Lancement fixé au 02/12/2026
+  (`LANCEMENT_TF`). **Pastille recette : 53** (51 propriétaires à renseigner + 2 dérogations `_TEST` en alerte ; 346 avant). « avis {année} non reçu » :
+  dans l'historique des relances de la ligne et UNE ligne au journal du bien (`location_taxe_fonciere_avis_non_recu`) — ⚠️ la fiche du bien n'affiche de
+  son journal que les modifications de l'encart : cette ligne est une trace d'audit, visible sur la ligne du suivi.
+- `4e2353f4` A3 modèles : textes EXACTS d'Arno (apostrophes typographiques comme le reste de la bibliothèque) ; variante « bien vacant » de la phrase TEOM
+  construite pour les deux relances sur le modèle du mail du 15/09 (« … la part qui revient à votre locataire lorsque le bien est loué ») ; « Suite à un
+  appel » adapté à {liste} (un bien : « pour le bien situé … » ; plusieurs : la liste) ; une seule relance en « Dépassé ». 3a : marque `lotIds` + `annee`,
+  relus par le serveur (`biensDuMailTaxeFonciere`), cibles de l'envoi ; **migration 539** `gestion_suivi_mail_bien` (ajout seul) — l'index unique de la 537
+  n'est PAS touché (l'ancien code s'appuie sur `ON CONFLICT (cle_idempotence)` : un retour arrière reste sûr).
+- `49c4422e` A2 le mail du 15/09 (`planMailQuinzeSeptembre`, `passeMailQuinzeSeptembre`) : le jour même seulement, 9 h-11 h ; trace « p{id} » au 15/09 de
+  l'année dans `gestion_suivi_rappel`, relue sous verrou ; Paramètres « Mail automatique du 15 septembre », aperçu du prochain 15/09. **Simulation du
+  15/09/2027 sur la recette (LECTURE SEULE, rien écrit ni envoyé) : 331 mails, 441 biens listés, 64 propriétaires à plusieurs biens, 72 mails avec un bien
+  vacant, 18 propriétaires sans adresse écartés.**
+- `59ea2e1e` A4 « Justificatif reçu » multi-biens (autres biens proposés, rien de coché ; relus par le serveur ; même pièce, journal de chacun).
+- `2c95ec15` B interrupteur par module (route `/api/admin/suivis/modules`, `InterrupteurModule.tsx`, **migration 540** `gestion_suivi_module`, aucune ligne =
+  actif) ; contrôle `moduleSuiviActif` dans CHAQUE passe automatique (suivis, Entretiens, alerte date, 20 %), sous verrou pour les suivis ; base illisible :
+  rien ne part. Aucune somme de pastilles n'existait dans le code : « exclu de toute somme » est vrai par construction.
+- `f174d05a` et `9ea628e9` : trouvés au Chrome — la ligne « Année de l'avis » ; et l'en-tête des écrans de suivi MASQUÉ dans la colonne de la boîte en plein
+  écran depuis `b9fb31ca` (la règle `:root[data-gst-plein="1"] .svv-page-head` visait toute la page) : rétabli pour ces cinq écrans seulement.
+- **Migrations 539 et 540** : éprouvées chacune sur une base jetable (schéma de la recette, deux passes, déclencheurs d'ajout seul vérifiés, base effacée),
+  puis appliquées à `svav_recette` UNIQUEMENT, HORS registre (comme 537 et 538). Le contrôleur des migrations les accepte (enveloppées, réversibles).
+- **Serveur de recette REDÉMARRÉ** (même commande ; nouveau journal `.captures/recette-interception/serveur-2026-12-02.log`, l'ancien gardé) : sa route
+  Gestion gardait une ancienne version de `contactsGroupesRepo` (« locatairesEnPlaceDesLots is not a function », 121 fois depuis le lot de 01h16) — les
+  écrans PNO, Taxe foncière et Assurance locataire de la GESTION étaient en « Lecture impossible » en recette ; la Location et la production (construite à
+  neuf) n'étaient pas concernées.
+- Vérifié au Chrome sur localhost:3000 (session d'Arno, RIEN enregistré : aucun brouillon, aucun envoi, aucune ligne de module, relu en base) : ordinateur et
+  390 px, clair et sombre ; l'état « inactif » SIMULÉ dans la page (réponses de la route interceptées, le serveur n'a rien reçu) — captures
+  `.captures/verif-taxe-fonciere-modules/` (01 à 12). Scripts `1` à `6` NON recalés.
+- **RESTE À FAIRE** (remplace la liste de 09h20) :
+  1. Arno relit les modèles de mails des quatre suivis — dont les TROIS nouveaux de la taxe foncière — AVANT d'allumer le moindre interrupteur en production ;
+  2. l'équipe saisit les dates **PNO** des biens ; **plus aucune date de taxe foncière à saisir** (le 15/10 pour tous ; une date saisie devient une dérogation) ;
+  3. bail 542 (28 avenue Marceau, JEULIN) à relier à la ligne 847 par l'équipe ;
+  4. surveiller que l'alerte « Relève Gestion » disparaît ; si elle persiste : diagnostic de la relève en production (scripts écrits par Claude, lancés par Arno) ;
+  5. à la prochaine mise en production : migrations 539 et 540 à faire partir (épreuve copie-prod, scripts 1 à 6 à recaler).
+
 GitHub = `de33b9cf` (poussé par Arno le 30/11) ; **PRODUCTION = `c11b55dd`** (retour arrière de 21h58), migrations jusqu'à 524 ; **PRODUCTION = `9c5c6b13`** depuis le
 30/11 à 23h23 (GitHub = `9c5c6b13`) ; `fe6fc66b`, `a9c2502e` et cette passation NON poussés. Mise en production de `c11b55dd` (aucune migration) PRÉPARÉE le 29/11 à 21h38 (scripts `.captures/maj/1` à `6` calés sur `c11b55dd`) — résultat non rapporté ici. **Non poussés, en attente de mise en production (aucune migration) : `1e1a160a`, `3a714bce`** (30/11, 12h16 : héritage des réponses envoyées, rattrapage), **`1438937e`** (30/11, 12h46 : « Ouvert par » par état), **`f5def5cf`**, **`24e015a9`** (30/11, 14h55 : honoraires du formulaire sur le Suivi, rattrapage), **`97694dde`**, **`f2ea7055`** (ligne « À qualifier », rattrapage qui la crée), **`824d2b74`** (mail du mandat : reporté / « à venir » / « Valorisation »), **`1378f88a`**, **`7a71b444`** (« 20 % à restituer » : bouton partout, ne demander que ce qui manque), **`6fa20ae4`** (« Dates / copropriétés manquantes » harmonisée, saisie des 20 %), **`5a820ac3`** (enveloppe rouge des mails non lus), **`5adeb5e0`** (enveloppe sans plafond) et la passation ; scripts `1` à `6` à recaler sur le nouveau HEAD. Après la mise en production : `0-controles-suivi-reponses-lecture-seule.sh`, puis `7-rattrapage-suivi-reponses.sh --essai`, puis `--appliquer` si Arno le décide ; `0-controles-honoraires-suivi-lecture-seule.sh` (PROPRIETAIRE=PASGRIMAUD), puis `8-rattrapage-honoraires-suivi.sh --essai`, puis `--appliquer` si Arno le décide. À décider : le classement des mails Monga « À classer » (42 références sans événement).
 
