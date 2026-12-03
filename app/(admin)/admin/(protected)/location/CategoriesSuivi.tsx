@@ -3,19 +3,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import {
-  ajouterCategorie, bornesDeLaCoupure, chargerVersion, compteursCategories, coteDeLaCategorie, coupureDepuisValeur, deplacerCoupure, erreursConfig,
-  legendeDeLaCategorie, memeConfig, nouvelIdentifiant, ordreDesBandes, PALETTE, periodeEnClair, phraseDeplacement, phraseLimite, refusAjout, refusSuppression,
-  refusValeurLimite, resumeChangements, supprimerCategorie, valeurDeLaLimite, vocabulaire,
-  type Categorie, type CleSuiviCategories, type ConfigCategories, type ErreurConfig, type Position, type Vocabulaire,
+  chargerVersion, compteursCategories, legendeDeLaCategorie, memeConfig, PALETTE, phraseDeplacement, resumeChangements, vocabulaire,
+  type Categorie, type CleSuiviCategories, type ConfigCategories, type Position, type Vocabulaire,
 } from '../../../../lib/suivis/categoriesSuivi';
+import {
+  ajouterSegment, analyser, brouillonDepuisConfig, configDepuisBrouillon, corrections, idNeuf, lignesDuSegment, majSegment, periodeSegment, placesPlus,
+  supprimerSegment, texteProbleme, type Brouillon, type Cote, type Probleme, type Segment,
+} from '../../../../lib/suivis/brouillonPeriodes';
 
 /**
- * ══ 🔴🔴 PARAMÈTRES LOCATION › SUIVIS › « CATÉGORIES ET PÉRIODES » — L'ÉDITEUR GRAPHIQUE (Arno, 03/12/2026) ══════════════════════════════════════════════
- * « une FRISE horizontale […] BROUILLON VISIBLE AVANT VALIDATION […] Historique […] » ; puis (correction du 03/12/2026) « le rendre compréhensible sans
- * explication » : chaque période EN TOUTES LETTRES (« De 0 à 29 jours avant la date », « Dépassée de 30 jours ou plus »), le repère central « Date
- * anniversaire » (taxe foncière : « Échéance »), une LIMITE par mur avec la phrase de résultat en direct, « Ajouter une catégorie dans cette période », les
- * aides « i », et UN SEUL bouton de validation : « Enregistrer », au pied de la fenêtre des Paramètres (la carte lui dit où elle en est : `onEtat`).
- * Tout passe par `categoriesSuivi` (la seule source : le classement des écrans, les compteurs, les légendes, les verrous — la même validation qu'au serveur).
+ * ══ 🔴🔴 PARAMÈTRES LOCATION › SUIVIS › « CATÉGORIES ET PÉRIODES » — L'ÉDITEUR (Arno, 03/12/2026 ; refonte « début et fin dans chaque bloc ») ═══════════════
+ * « modifier directement le début et la fin de la période d'une catégorie ; un « + » entre chaque catégorie et au début et à la fin de la frise pour ajouter une
+ * catégorie où il veut ; toute incohérence (trou = jours sans catégorie, chevauchement = jours dans deux catégories) est signalée et rend la validation
+ * impossible. »
+ *   · LE BROUILLON (`brouillonPeriodes`) : chaque catégorie a son début et sa fin, de son côté de la date anniversaire ; il peut être incohérent pendant la
+ *     saisie — tout est signalé en direct : TROU (zone grise hachurée), CHEVAUCHEMENT (zone rouge hachurée), champ vide / fin avant le début / catégorie qui
+ *     franchit la date / nom vide ou en double (champ rouge, la raison dessous). « Corriger » PROPOSE (aperçu), n'agit qu'au clic.
+ *   · UN SEUL bouton de validation : « Enregistrer », au pied de la fenêtre (`onEtat`) — grisé tant qu'il reste une erreur, avec la liste cliquable.
+ *   · Le brouillon cohérent devient la liste de coupures (`configDepuisBrouillon`) ; le serveur et la base la revérifient (les verrous d'avant, intacts).
  */
 const API_LECTURE = '/api/admin/location';
 const API_SUIVIS = '/api/admin/location/suivis';
@@ -25,14 +30,11 @@ interface Lecture {
   origine: ConfigCategories; versions: { version: number; motif: string; valideLe: string; validePar: string; config: ConfigCategories }[];
   positions: Position[]; aujourdhui: string; seuilAJour: number; echeanceMoisJour: string | null;
 }
-type Selection = { id: string } | null;
-/** Ce que la carte dit au pied de la fenêtre (« Enregistrer » : actif dès un brouillon valide, grisé avec la liste des erreurs sinon). */
-export interface EtatCategories { change: boolean; erreurs: string[]; ouvrirConfirmation: () => void }
+/** Une erreur de la liste (au pied et dans la carte) : son texte, et le geste qui fait défiler jusqu'à son champ. */
+export interface ErreurListe { texte: string; aller?: () => void }
+/** Ce que la carte dit au pied de la fenêtre (« Enregistrer » : actif dès un brouillon cohérent, grisé avec la liste des erreurs sinon). */
+export interface EtatCategories { change: boolean; erreurs: ErreurListe[]; ouvrirConfirmation: () => void }
 
-/** Un jour par 4 pixels de glissement : la poignée se règle au jour près, sans dépendre de la largeur de l'écran. */
-export const PIXELS_PAR_JOUR = 4;
-
-/** 🔴 (03/12/2026) l'aide « i » : un bouton qui ouvre / ferme un court texte (clavier et toucher, jamais au seul survol). */
 export function AideI({ id, titre, children }: { id: string; titre: string; children: ReactNode }) {
   const [ouvert, setOuvert] = useState(false);
   const bulle = useRef<HTMLSpanElement | null>(null);
@@ -51,60 +53,117 @@ export function AideI({ id, titre, children }: { id: string; titre: string; chil
   );
 }
 
-function Frise({ titre, c, autre, positions, v, mode, selection, onSelection, onDeplacer, coupuresEnErreur }: {
-  titre: string; c: ConfigCategories; autre: ConfigCategories; positions: readonly Position[]; v: Vocabulaire;
-  mode: 'actuelle' | 'modifiee'; selection: Selection; onSelection?: (s: Selection) => void; onDeplacer?: (i: number, x: number) => void; coupuresEnErreur: ReadonlySet<number>;
+
+/** Un champ de jours : vide = à renseigner ; le texte brut est gardé tant qu'il n'est pas un entier (la raison sous le champ). */
+function ChampJours({ champ, valeur, onValeur, erreur, libelle }: { champ: string; valeur: number | null; onValeur: (v: number | null, brut: string) => void; erreur?: string; libelle: string }) {
+  const [brut, setBrut] = useState<string | null>(null);
+  const affiche = brut ?? (valeur === null || valeur === Infinity ? '' : String(valeur));
+  const illisible = brut !== null && brut.trim() !== '' && !/^\d+$/.test(brut.trim());
+  return (
+    <span className="cat-champ-jours">
+      <input className={`pls-saisie cat-jours${erreur !== undefined || illisible ? ' cat-saisie--erreur' : ''}`} type="text" inputMode="numeric" value={affiche} aria-label={libelle}
+        aria-invalid={erreur !== undefined || illisible} data-champ={champ} onClick={(e) => e.stopPropagation()}
+        onChange={(e) => { const t = e.target.value; setBrut(t); onValeur(t.trim() === '' ? null : /^\d+$/.test(t.trim()) ? Number(t.trim()) : null, t); }}
+        onBlur={() => { if (!illisible) setBrut(null); }} />
+    </span>
+  );
+}
+
+/** La période d'une catégorie, ÉDITABLE (dans son bloc de la frise ET dans sa fiche) : « du [0] au [45] jours avant la date », « dépassée de [1] à [29] jours ». */
+function PeriodeEditable({ s, extremite, v, erreurs, onMaj }: {
+  s: Segment; extremite: boolean; v: Vocabulaire; erreurs: ReadonlyMap<string, string>; onMaj: (x: Partial<Segment>) => void;
 }) {
-  const comptes = compteursCategories(positions, c).par;
-  const idsAutre = new Set(autre.temporelles.map((k) => k.id));
-  const coupuresAutre = new Set(autre.coupures);
+  const ep = erreurs.get(`proche.${s.id}`); const el = erreurs.get(`loin.${s.id}`);
+  const sansLimite = s.loin === Infinity;
+  const proche = <ChampJours champ={`proche.${s.id}`} valeur={s.proche} erreur={ep} libelle={`${s.nom} : début`} onValeur={(x) => onMaj({ proche: x })} />;
+  const loin = <ChampJours champ={`loin.${s.id}`} valeur={s.loin} erreur={el} libelle={`${s.nom} : fin`} onValeur={(x) => onMaj({ loin: x })} />;
+  const dep = v.repere === 'Échéance' ? 'échéance dépassée' : 'dépassée';
+  return (
+    <span className="cat-periode-edit" data-periode={s.id}>
+      {s.cote === 'avant'
+        ? <>du {proche} {sansLimite ? 'jours ou plus' : <>au {loin} jours</>} avant {v.laDate}</>
+        : <>{dep} de {proche} {sansLimite ? 'jours ou plus' : <>à {loin} jours</>}</>}
+      {extremite && <label className="cat-sans-limite" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sansLimite} data-sans-limite={s.id}
+        onChange={(e) => onMaj({ loin: e.target.checked ? Infinity : null })} /> sans limite</label>}
+      {ep !== undefined && <span className="pls-erreur" role="alert" data-erreur-champ={`proche.${s.id}`}>{ep}</span>}
+      {el !== undefined && <span className="pls-erreur" role="alert" data-erreur-champ={`loin.${s.id}`}>{el}</span>}
+    </span>
+  );
+}
+
+/** Une zone de trou (grise hachurée) ou de chevauchement (rouge hachurée), à sa place, avec « Corriger » qui propose — n'agit qu'au clic. */
+function ZoneProbleme({ b, p, i, v, positions, onAppliquer }: { b: Brouillon; p: Probleme; i: number; v: Vocabulaire; positions: readonly Position[]; onAppliquer: (x: Brouillon) => void }) {
+  const [ouvert, setOuvert] = useState(false);
+  const cs = corrections(b, p, v);
+  const n = positions.filter((x) => !('etat' in x) && (p.cote === 'avant' ? x.r >= 0 && x.r >= p.de && x.r <= p.a : x.r < 0 && -x.r >= p.de && -x.r <= p.a)).length;
+  return (
+    <div className={`cat-zone cat-zone--${p.sorte}`} data-probleme={i} data-probleme-sorte={p.sorte} role="alert">
+      <p className="cat-zone-texte">{texteProbleme(b, p, v)}{p.sorte === 'trou' && n > 0 ? ` (${n} ligne${n > 1 ? 's' : ''} sans catégorie)` : ''}</p>
+      {cs.length > 0 && <button type="button" className="svv-btn svv-btn-outline gst-btn cat-petit" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)} data-corriger={i}>Corriger…</button>}
+      {ouvert && (
+        <ul className="cat-propositions" data-propositions={i}>{cs.map((c, k) => (
+          <li key={k}><span className="cat-apercu">Aperçu : {c.apercu}</span>
+            <button type="button" className="svv-btn svv-btn-primary gst-btn cat-petit" onClick={() => { onAppliquer(c.brouillon); setOuvert(false); }} data-appliquer={`${i}.${k}`}>{c.libelle}</button></li>))}</ul>)}
+    </div>
+  );
+}
+
+function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, onMaj, onPlus, erreurs, problemes, onAppliquer }: {
+  titre: string; b: Brouillon; autre: Brouillon; positions: readonly Position[]; v: Vocabulaire; mode: 'actuelle' | 'modifiee';
+  selection: string | null; onSelection?: (id: string) => void; onMaj?: (id: string, x: Partial<Segment>) => void; onPlus?: (index: number, cote: Cote) => void;
+  erreurs: ReadonlyMap<string, string>; problemes: readonly Probleme[]; onAppliquer?: (x: Brouillon) => void;
+}) {
+  const n = b.segments.length;
+  const iMur = (() => { const i = b.segments.findIndex((s) => s.cote === 'avant'); return i < 0 ? n : i; })();
+  const idsAutre = new Set(autre.segments.map((s) => s.id));
+  // la place de chaque problème dans la frise (entre ses deux voisines, sinon au bout de son côté)
+  const place = (p: Probleme): number => {
+    const ia = p.avant === undefined ? -1 : b.segments.findIndex((s) => s.id === p.avant);
+    const ib = p.apres === undefined ? -1 : b.segments.findIndex((s) => s.id === p.apres);
+    if (ia >= 0 && ib >= 0 && Math.abs(ia - ib) === 1) return Math.max(ia, ib);
+    if (ib >= 0 && ia < 0) return iMur;                                 // un trou au début d'un côté : contre la date
+    if (ia >= 0 && ib < 0) return p.cote === 'avant' ? n : 0;          // un trou au bout d'un côté : à l'extrémité
+    return p.cote === 'avant' ? n : iMur;
+  };
+  const plus = (i: number, cote: Cote) => onPlus === undefined ? null : (
+    <button key={`p${i}${cote}`} type="button" className="cat-plus" onClick={() => onPlus(i, cote)} title="Ajouter une catégorie ici" aria-label={`Ajouter une catégorie ici (${cote === 'avant' ? `avant ${v.laDate}` : 'après la date'})`} data-plus={`${i}.${cote}`}>+</button>);
+  const zones = (i: number, cote: Cote) => mode === 'actuelle' || onAppliquer === undefined ? null
+    : problemes.map((p, k) => ({ p, k })).filter(({ p }) => place(p) === i && p.cote === cote).map(({ p, k }) => <ZoneProbleme key={`z${k}`} b={b} p={p} i={k} v={v} positions={positions} onAppliquer={onAppliquer} />);
+  const largeur = (s: Segment): number => (s.proche === null || s.loin === null ? 20 : s.loin === Infinity ? 40 : Math.min(120, Math.max(8, s.loin - s.proche + 1)));
+  const sequence: ReactNode[] = [];
+  for (let i = 0; i <= n; i += 1) {
+    if (i === iMur) {
+      sequence.push(...[zones(i, 'apres'), plus(i, 'apres')].flat().filter(Boolean));
+      sequence.push(<span key="mur" className="cat-mur-repere" data-mur>{v.repere}</span>);
+      sequence.push(...[zones(i, 'avant'), plus(i, 'avant')].flat().filter(Boolean));
+    } else {
+      const cote: Cote = i < iMur ? 'apres' : 'avant';
+      sequence.push(...[zones(i, cote), plus(i, cote)].flat().filter(Boolean));
+    }
+    if (i === n) break;
+    const s = b.segments[i];
+    const nouvelle = mode === 'modifiee' && !idsAutre.has(s.id);
+    const supprimee = mode === 'actuelle' && !idsAutre.has(s.id);
+    const nb = lignesDuSegment(positions, s);
+    const extremite = (s.cote === 'apres' && i === 0) || (s.cote === 'avant' && i === n - 1);
+    const enErreur = erreurs.has(`proche.${s.id}`) || erreurs.has(`loin.${s.id}`) || erreurs.has(`nom.${s.id}`);
+    sequence.push(
+      <div key={s.id} className={`cat-bloc cat-teinte--${s.couleur}${nouvelle ? ' cat-bloc--nouvelle' : ''}${supprimee ? ' cat-bloc--supprimee' : ''}${enErreur ? ' cat-bloc--erreur' : ''}${selection === s.id ? ' cat-bloc--choisi' : ''}`}
+        style={{ flexGrow: largeur(s) }} data-bloc={s.id} data-bloc-nombre={nb}>
+        <button type="button" className="cat-bloc-nom" onClick={onSelection === undefined ? undefined : () => onSelection(s.id)} disabled={onSelection === undefined}
+          aria-pressed={selection === s.id} title="Ouvrir la fiche de cette catégorie">{s.nom.trim() === '' ? 'Nouvelle catégorie' : s.nom}</button>
+        {mode === 'modifiee' && onMaj !== undefined
+          ? <PeriodeEditable s={s} extremite={extremite} v={v} erreurs={erreurs} onMaj={(x) => onMaj(s.id, x)} />
+          : <span className="cat-bloc-periode" data-bloc-periode>{periodeSegment(s, v)}</span>}
+        <span className="cat-bloc-nombre">{nb} ligne{nb > 1 ? 's' : ''}</span>
+        {nouvelle && <span className="cat-marque" data-marque="nouvelle">nouvelle</span>}
+        {supprimee && <span className="cat-marque" data-marque="supprimee">supprimée</span>}
+      </div>);
+  }
   return (
     <div className={`cat-frise cat-frise--${mode}`} data-frise={mode}>
       <p className="cat-frise-titre">{titre}</p>
-      <div className="cat-defile">
-        <div className="cat-axe">
-          {c.temporelles.map((k, i) => {
-            const nouvelle = mode === 'modifiee' && !idsAutre.has(k.id);
-            const supprimee = mode === 'actuelle' && !idsAutre.has(k.id);
-            const erreur = coupuresEnErreur.has(i) || coupuresEnErreur.has(i - 1);
-            const x = i < c.coupures.length ? c.coupures[i] : null;
-            const mur = x === 0;
-            const deplacee = mode === 'modifiee' && x !== null && !mur && !coupuresAutre.has(x);
-            const b = x === null ? null : bornesDeLaCoupure(c, i);
-            const n = comptes[k.id] ?? 0;
-            return [
-              <button type="button" key={k.id} className={`cat-bloc cat-teinte--${k.couleur}${nouvelle ? ' cat-bloc--nouvelle' : ''}${supprimee ? ' cat-bloc--supprimee' : ''}${erreur ? ' cat-bloc--erreur' : ''}${selection?.id === k.id ? ' cat-bloc--choisi' : ''}`}
-                onClick={onSelection === undefined ? undefined : () => onSelection({ id: k.id })} disabled={onSelection === undefined}
-                aria-pressed={selection?.id === k.id} data-bloc={k.id} data-bloc-nombre={n} title={`${k.nom} — ${periodeEnClair(c, i, v)}`}>
-                <span className="cat-bloc-nom">{k.nom}</span>
-                <span className="cat-bloc-periode" data-bloc-periode>{periodeEnClair(c, i, v)}</span>
-                <span className="cat-bloc-nombre">{n} ligne{n > 1 ? 's' : ''}</span>
-                {nouvelle && <span className="cat-marque" data-marque="nouvelle">nouvelle</span>}
-                {supprimee && <span className="cat-marque" data-marque="supprimee">supprimée</span>}
-              </button>,
-              x === null ? null : (
-                <span key={`c${i}`} className={`cat-coupure${mur ? ' cat-mur' : ''}${deplacee ? ' cat-coupure--deplacee' : ''}${coupuresEnErreur.has(i) ? ' cat-coupure--erreur' : ''}`}
-                  data-coupure={i} data-coupure-valeur={x}
-                  role={mur || onDeplacer === undefined ? undefined : 'slider'} aria-valuenow={mur ? undefined : valeurDeLaLimite(c, i)}
-                  aria-label={mur ? `${v.repere} — limite fixe` : `Limite entre « ${k.nom} » et « ${c.temporelles[i + 1].nom} » (glisser, ou flèches gauche / droite)`}
-                  tabIndex={mur || onDeplacer === undefined ? -1 : 0}
-                  onKeyDown={mur || onDeplacer === undefined || b === null ? undefined : (e) => {
-                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); onDeplacer(i, Math.min(b.max, Math.max(b.min, x + (e.key === 'ArrowRight' ? 1 : -1)))); }
-                  }}
-                  onPointerDown={mur || onDeplacer === undefined || b === null ? undefined : (e) => {
-                    // 🔴 (2b) la poignée s'arrête à 1 jour de sa voisine, jamais sur la date ni de l'autre côté (`bornesDeLaCoupure`)
-                    const depart = e.clientX;
-                    const bouger = (ev: PointerEvent) => onDeplacer(i, Math.min(b.max, Math.max(b.min, x + Math.round((ev.clientX - depart) / PIXELS_PAR_JOUR))));
-                    const fin = () => { window.removeEventListener('pointermove', bouger); window.removeEventListener('pointerup', fin); };
-                    window.addEventListener('pointermove', bouger); window.addEventListener('pointerup', fin);
-                  }}>
-                  {mur && <span className="cat-coupure-etiquette" data-mur>{v.repere}</span>}
-                  {deplacee && <span className="cat-coupure-etiquette cat-deplacee" data-deplacee>modifiée</span>}
-                </span>),
-            ];
-          })}
-        </div>
-      </div>
+      <div className="cat-defile"><div className="cat-axe">{sequence}</div></div>
       <p className="cat-legende-axe"><span>← date passée</span><span>{v.repere} (limite fixe)</span><span>date encore loin →</span></p>
     </div>
   );
@@ -112,141 +171,128 @@ function Frise({ titre, c, autre, positions, v, mode, selection, onSelection, on
 
 export function CarteCategoriesSuivi({ suivi, onEtat, onEnregistre }: {
   suivi: CleSuiviCategories;
-  /** 🔴 (03/12/2026) le pied de la fenêtre : « Enregistrer » actif dès un brouillon valide (UN seul bouton de validation) */
+  /** le pied de la fenêtre : « Enregistrer » actif dès un brouillon cohérent (UN seul bouton de validation) */
   onEtat?: (e: EtatCategories | null) => void;
-  /** après une validation réussie (le pied enregistre ensuite les autres réglages modifiés, s'il y en a) */
+  /** après un enregistrement réussi (le pied enregistre ensuite les autres réglages modifiés, s'il y en a) */
   onEnregistre?: () => void;
 }) {
   const [lu, setLu] = useState<Lecture | null>(null);
   const [erreurLecture, setErreurLecture] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const [brouillon, setBrouillon] = useState<ConfigCategories | null>(null);
+  const [b, setB] = useState<Brouillon | null>(null);
   const [motif, setMotif] = useState('modification dans l’éditeur');
-  const [selection, setSelection] = useState<Selection>(null);
-  const [saisies, setSaisies] = useState<Record<number, string>>({});
-  const [ajout, setAjout] = useState<{ nom: string; jours: string } | null>(null);
-  const [supprimer, setSupprimer] = useState<'precedente' | 'suivante' | null>(null);
+  const [selection, setSelection] = useState<string | null>(null);
   const [confirmer, setConfirmer] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  const racine = useRef<HTMLElement | null>(null);
   useEffect(() => {
     let vivant = true;
     fetch(`${API_LECTURE}?categoriesSuivi=${suivi}&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: Lecture; motif?: string }>)
       .then((x) => {
         if (!vivant) return;
         if (x.etat === 'ok' && x.data !== undefined && x.data.config !== undefined && Array.isArray(x.data.positions)) {
-          setLu(x.data); setBrouillon(structuredClone(x.data.config)); setSaisies({}); setMotif('modification dans l’éditeur');
+          setLu(x.data); setB(brouillonDepuisConfig(x.data.config)); setMotif('modification dans l’éditeur');
         } else setErreurLecture(x.motif ?? 'Lecture impossible.');
       })
       .catch(() => { if (vivant) setErreurLecture('Lecture impossible : le serveur n’a pas répondu.'); });
     return () => { vivant = false; };
   }, [suivi, version]);
-  // les erreurs EN DIRECT (2b) : la validation même du serveur, plus les saisies illisibles d'une limite
-  const erreursSaisie: ErreurConfig[] = brouillon === null ? [] : Object.entries(saisies).map(([i, t]) => ({ champ: `coupure.${i}`, message: refusValeurLimite(brouillon, Number(i), t) }))
-    .filter((e): e is ErreurConfig => e.message !== null);
-  const erreurs = brouillon === null ? [] : [...erreursSaisie, ...erreursConfig(brouillon).filter((e) => !erreursSaisie.some((s) => s.champ === e.champ))];
-  const change = lu !== null && brouillon !== null && JSON.stringify(brouillon) !== JSON.stringify(lu.config);
-  const cleErreurs = erreurs.map((e) => e.message).join('|');
-  // 🔴 (03/12/2026) le pied de la fenêtre suit le brouillon ; il ouvre la confirmation de la carte
+  const actuel = lu === null ? null : brouillonDepuisConfig(lu.config);
+  const v = lu === null ? null : vocabulaire(suivi, { seuilAJour: lu.seuilAJour, echeanceMoisJour: lu.echeanceMoisJour });
+  const analyse = b === null ? { erreurs: [], problemes: [] } : analyser(b);
+  const cfg = b === null || lu === null ? null : configDepuisBrouillon(b, lu.config);
+  const change = b !== null && actuel !== null && JSON.stringify(b) !== JSON.stringify(actuel);
+  const aller = (sel: string) => () => {
+    const el = racine.current?.querySelector(sel) as HTMLElement | null;
+    el?.scrollIntoView?.({ block: 'center', behavior: typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    (el?.matches('input') ? el : el?.querySelector('input,button') as HTMLElement | null)?.focus?.({ preventScroll: true });
+  };
+  const liste: { texte: string; aller?: () => void }[] = b === null || v === null ? [] : [
+    ...analyse.erreurs.map((e) => ({ texte: e.message, aller: aller(e.champ.startsWith('nom.') ? `[data-bloc="${e.champ.slice(4)}"], [data-etat="${e.champ.slice(4)}"]` : `[data-champ="${e.champ}"]`) })),
+    ...analyse.problemes.map((p, i) => ({ texte: texteProbleme(b, p, v), aller: aller(`[data-probleme="${i}"]`) })),
+  ];
+  const cleListe = liste.map((x) => x.texte).join('|');
   useEffect(() => {
     if (onEtat === undefined) return;
-    onEtat(lu === null || !lu.disponible ? null : { change, erreurs: erreurs.map((e) => e.message), ouvrirConfirmation: () => setConfirmer(true) });
-  }, [change, cleErreurs, lu]); // eslint-disable-line react-hooks/exhaustive-deps
+    onEtat(lu === null || !lu.disponible ? null : { change, erreurs: liste, ouvrirConfirmation: () => setConfirmer(true) });
+  }, [change, cleListe, lu]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onEtat?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (lu === null || brouillon === null) return <p className="plo-muet" role="status">{erreurLecture ?? 'Lecture des catégories…'}</p>;
+  if (lu === null || b === null || actuel === null || v === null) return <p className="plo-muet" role="status">{erreurLecture ?? 'Lecture des catégories…'}</p>;
 
-  const v = vocabulaire(suivi, { seuilAJour: lu.seuilAJour, echeanceMoisJour: lu.echeanceMoisJour });
-  const erreurDe = (champ: string): string | undefined => erreurs.find((e) => e.champ === champ)?.message;
-  const coupuresEnErreur = new Set(erreurs.filter((e) => e.champ.startsWith('coupure.')).map((e) => Number(e.champ.slice(8))));
-  const resume = resumeChangements(lu.positions, lu.config, brouillon);
-  const maj = (c: ConfigCategories): void => { setBrouillon(c); setMessage(null); };
-  const choisi = selection === null ? null : ordreDesBandes(brouillon).find((k) => k.id === selection.id) ?? null;
-  const k = choisi === null ? -1 : brouillon.temporelles.findIndex((x) => x.id === choisi.id);
+  const erreursChamp = new Map(analyse.erreurs.map((e) => [e.champ, e.message] as const));
+  const maj = (x: Brouillon): void => { setB(x); setMessage(null); };
+  const choisiSeg = selection === null ? null : b.segments.find((s) => s.id === selection) ?? null;
+  const choisiEtat = selection === null ? null : b.etats.find((s) => s.id === selection) ?? null;
+  const choisi: Categorie | null = choisiSeg ?? choisiEtat;
   const majCategorie = (x: Partial<Categorie>): void => {
     if (choisi === null) return;
-    maj({ ...brouillon, temporelles: brouillon.temporelles.map((t) => (t.id === choisi.id ? { ...t, ...x } : t)), etats: brouillon.etats.map((t) => (t.id === choisi.id ? { ...t, ...x, id: t.id } : t)) });
+    maj({ ...b, segments: b.segments.map((s) => (s.id === choisi.id ? { ...s, ...x } : s)), etats: b.etats.map((s) => (s.id === choisi.id ? { ...s, ...x, id: s.id } : s)) });
   };
-  const nomAjout = ajout?.nom.trim() ?? '';
-  const refusNomAjout = ajout === null ? null : nomAjout === '' ? 'Le nom est obligatoire.' : ordreDesBandes(brouillon).some((x) => x.nom.trim().toLowerCase() === nomAjout.toLowerCase()) ? 'Nom déjà utilisé : chaque catégorie a un nom unique.' : null;
-  const refusJoursAjout = ajout === null || k < 0 || ajout.jours.trim() === '' ? null : refusAjout(brouillon, k, ajout.jours);
-  const apercuAjout = ajout !== null && k >= 0 && ajout.jours.trim() !== '' && refusJoursAjout === null
-    ? ajouterCategorie(brouillon, k, Number(ajout.jours.trim()), { id: nouvelIdentifiant(brouillon), nom: nomAjout === '' ? 'Nouvelle catégorie' : nomAjout, couleur: 'faites', legende: true, pastille: false }) : null;
+  const resume = cfg === null ? null : resumeChangements(lu.positions, lu.config, cfg);
+  const resumeTexte: ReactNode = resume === null ? <p className="plo-note" data-resume-indisponible>Le résumé des lignes qui changent de catégorie s’affichera quand il ne restera plus d’erreur.</p>
+    : resume.deplacements.length === 0
+      ? <p className="plo-note" data-resume-vide>Aucune ligne ne change de catégorie{change ? ' (noms, couleurs, légendes ou pastilles seulement).' : '.'}</p>
+      : <ul className="cat-resume" data-resume>{resume.deplacements.map((d) => <li key={`${d.de}-${d.vers}`}>{phraseDeplacement(d, lu.config, cfg!)}</li>)}</ul>;
   const valider = async (): Promise<void> => {
+    if (cfg === null) return;
     setEnvoi(true); setMessage(null);
     try {
-      const r = await fetch(API_SUIVIS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' }, body: JSON.stringify({ action: 'categories', suivi, config: brouillon, motif }) });
+      const r = await fetch(API_SUIVIS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' }, body: JSON.stringify({ action: 'categories', suivi, config: cfg, motif }) });
       const x = await r.json().catch(() => ({})) as { etat?: string; version?: number; motif?: string };
       if (x.etat === 'ok') { setConfirmer(false); setSelection(null); setMessage({ ok: true, texte: `Enregistré ✓ — catégories et périodes, version ${x.version}, au journal des réglages.` }); setVersion((n) => n + 1); onEnregistre?.(); return; }
       setMessage({ ok: false, texte: x.motif ?? 'Enregistrement refusé : rien n’est enregistré.' }); setConfirmer(false);
     } catch { setMessage({ ok: false, texte: 'Enregistrement impossible : le serveur n’a pas répondu. Rien n’est enregistré.' }); setConfirmer(false); } finally { setEnvoi(false); }
   };
-  const resumeTexte: ReactNode = resume.deplacements.length === 0
-    ? <p className="plo-note" data-resume-vide>Aucune ligne ne change de catégorie{change ? ' (noms, couleurs, légendes ou pastilles seulement).' : '.'}</p>
-    : <ul className="cat-resume" data-resume>{resume.deplacements.map((d) => <li key={`${d.de}-${d.vers}`}>{phraseDeplacement(d, lu.config, brouillon)}</li>)}</ul>;
-  const jeter = (): void => { setBrouillon(structuredClone(lu.config)); setSaisies({}); setSelection(null); setAjout(null); setSupprimer(null); setMotif('modification dans l’éditeur'); setMessage(null); };
-  const voisineSuppr = supprimer === null || k < 0 ? null : brouillon.temporelles[supprimer === 'precedente' ? k - 1 : k + 1];
+  const jeter = (): void => { setB(brouillonDepuisConfig(lu.config)); setSelection(null); setMotif('modification dans l’éditeur'); setMessage(null); };
+  const charger = (c: ConfigCategories, m: string): void => { setB(brouillonDepuisConfig(chargerVersion(c, lu.config))); setSelection(null); setMotif(m); setMessage(null); };
+  const ajouter = (index: number, cote: Cote): void => {
+    const id = idNeuf(b);
+    maj(ajouterSegment(b, index, cote, { id, nom: '', couleur: 'faites', legende: true, pastille: false }));
+    setSelection(id);
+  };
+  const iSel = choisiSeg === null ? -1 : b.segments.findIndex((s) => s.id === choisiSeg.id);
+  const extremiteSel = choisiSeg !== null && ((choisiSeg.cote === 'apres' && iSel === 0) || (choisiSeg.cote === 'avant' && iSel === b.segments.length - 1));
+  const legende = (() => { if (cfg === null || choisi === null) return null; try { return legendeDeLaCategorie(cfg, choisi.id, v); } catch { return null; } })();
 
   return (
-    <section className="pls-carte cat-carte" data-carte-suivi="categories" aria-labelledby={`cat-titre-${suivi}`}>
+    <section className="pls-carte cat-carte" data-carte-suivi="categories" aria-labelledby={`cat-titre-${suivi}`} ref={racine}>
       <style href="svv-categories-suivi" precedence="default">{CSS_CATEGORIES}</style>
       <h3 id={`cat-titre-${suivi}`} className="pls-titre">Catégories et périodes
         <AideI id={`cat-aide-${suivi}`} titre="mode d’emploi des catégories et périodes">
-          Chaque catégorie couvre une période autour de la {v.reference.toLowerCase()}. Pour changer une période, déplacez la limite entre deux catégories voisines :
-          la fin de l’une est le début de la suivante, il ne peut donc y avoir ni trou ni chevauchement. Pour créer une catégorie, ajoutez-la dans une période existante
-          (exemple : couper « À venir » à 90 jours crée « Plus tard »). Pour en supprimer une, ses lignes vont dans sa voisine. Rien n’est appliqué avant « Enregistrer ».
+          Chaque catégorie a un début et une fin, en jours par rapport à la {v.reference.toLowerCase()} : tapez-les dans son bloc. Pour ajouter une catégorie, cliquez sur
+          un « + » à l’endroit voulu. Les jours ne peuvent appartenir qu’à une seule catégorie et aucun jour ne doit rester sans catégorie : les trous et chevauchements
+          s’affichent hachurés et empêchent d’enregistrer. Rien n’est appliqué avant « Enregistrer ».
         </AideI>
       </h3>
       <p className="plo-note">Les bandes de l’écran du suivi : la période de chacune autour de la {v.reference.toLowerCase()}, sa couleur, sa légende et ce qui compte dans la pastille. Vos modifications restent un <strong>brouillon</strong> jusqu’à « Enregistrer », en bas de la fenêtre.
         {' '}<span className="plo-muet">Version {lu.version}{lu.valideLe !== null ? ` — enregistrée par ${lu.validePar}` : ''}.</span></p>
       {!lu.disponible && <p className="plo-erreur" role="alert">Mise à jour de la base à appliquer (migration 544) : la configuration affichée est celle de départ ; rien ne pourra être enregistré.</p>}
-      <div className="cat-cote-a-cote">
-        <Frise titre="Configuration actuelle" c={lu.config} autre={brouillon} positions={lu.positions} v={v} mode="actuelle" selection={null} coupuresEnErreur={new Set()} />
-        <Frise titre={change ? 'Configuration modifiée (brouillon, pas encore enregistrée)' : 'Configuration modifiée (identique)'} c={brouillon} autre={lu.config} positions={lu.positions} v={v}
-          mode="modifiee" selection={selection} onSelection={(s) => { setSelection(s); setAjout(null); setSupprimer(null); }}
-          onDeplacer={(i, x) => { setSaisies((s) => { const n = { ...s }; delete n[i]; return n; }); maj(deplacerCoupure(brouillon, i, x)); }} coupuresEnErreur={coupuresEnErreur} />
-      </div>
+      <Frise titre={change ? 'Votre brouillon (pas encore enregistré)' : 'Les catégories (tapez le début et la fin dans chaque bloc)'} b={b} autre={actuel} positions={lu.positions} v={v} mode="modifiee"
+        selection={selection} onSelection={setSelection} onMaj={(id, x) => maj(majSegment(b, id, x))} onPlus={ajouter}
+        erreurs={erreursChamp} problemes={analyse.problemes} onAppliquer={maj} />
+      {change && <Frise titre="Pour comparer : la configuration enregistrée" b={actuel} autre={b} positions={lu.positions} v={v} mode="actuelle" selection={null} erreurs={new Map()} problemes={[]} />}
       <div className="cat-etats" data-etats>
-        {brouillon.etats.map((e) => (
-          <button type="button" key={e.id} className={`cat-etat cat-teinte--${e.couleur}${selection?.id === e.id ? ' cat-bloc--choisi' : ''}`} onClick={() => { setSelection({ id: e.id }); setAjout(null); setSupprimer(null); }}
-            aria-pressed={selection?.id === e.id} data-etat={e.id}>
-            <span aria-hidden="true">🔒</span> {e.nom} <span className="cat-etat-nombre">{compteursCategories(lu.positions, brouillon).par[e.id]}</span></button>))}
+        {b.etats.map((e) => (
+          <button type="button" key={e.id} className={`cat-etat cat-teinte--${e.couleur}${selection === e.id ? ' cat-bloc--choisi' : ''}`} onClick={() => setSelection(e.id)}
+            aria-pressed={selection === e.id} data-etat={e.id}>
+            <span aria-hidden="true">🔒</span> {e.nom} <span className="cat-etat-nombre">{compteursCategories(lu.positions, lu.config).par[e.id]}</span></button>))}
         <span className="plo-muet">Catégories sans période
           <AideI id={`cat-aide-etats-${suivi}`} titre="catégories sans période">
-            Elles ne dépendent pas d’une date : une ligne « {brouillon.etats.find((x) => x.id === 'a_jour')?.nom} » ou « {brouillon.etats.find((x) => x.id === 'date_a_renseigner')?.nom} » y reste quel que soit le délai.
+            Elles ne dépendent pas d’une date : une ligne « {b.etats.find((x) => x.id === 'a_jour')?.nom} » ou « {b.etats.find((x) => x.id === 'date_a_renseigner')?.nom} » y reste quel que soit le délai.
           </AideI></span>
-      </div>
-
-      <div className="cat-limites" data-limites>
-        <p className="cat-frise-titre">Les limites entre catégories voisines</p>
-        {brouillon.coupures.map((x, i) => {
-          if (x === 0) return (
-            <p key="mur" className="cat-limite cat-limite--mur" data-limite-mur><span aria-hidden="true">🔒</span> <strong>{v.repere}</strong> — limite fixe entre les catégories « avant » et « après »
-              {' '}(« {brouillon.temporelles[i].nom} » / « {brouillon.temporelles[i + 1].nom} »).</p>);
-          const avant = x > 0;
-          const err = erreurDe(`coupure.${i}`);
-          return (
-            <div key={`l${i}`} className="cat-limite" data-limite={i}>
-              <label className="cat-limite-champ">Limite entre « {brouillon.temporelles[i].nom} » et « {brouillon.temporelles[i + 1].nom} » :
-                <input className={`pls-saisie cat-jours${err !== undefined ? ' cat-saisie--erreur' : ''}`} type="text" inputMode="numeric" value={saisies[i] ?? String(valeurDeLaLimite(brouillon, i))} data-borne={i}
-                  aria-invalid={err !== undefined} aria-describedby={`cat-phrase-${suivi}-${i}`}
-                  onChange={(ev) => { const t = ev.target.value; setSaisies((s) => ({ ...s, [i]: t })); if (refusValeurLimite(brouillon, i, t) === null) maj(deplacerCoupure(brouillon, i, coupureDepuisValeur(brouillon, i, Number(t.trim())))); }} />
-                {avant ? `jours avant ${v.laDate}` : `jours après ${v.laDate} (dépassement)`}
-              </label>
-              {err !== undefined && <span className="pls-erreur" role="alert" data-erreur-champ={`coupure.${i}`}>{err}</span>}
-              <p id={`cat-phrase-${suivi}-${i}`} className="plo-muet cat-phrase" data-phrase-limite={i}>{phraseLimite(brouillon, i, v)}</p>
-            </div>);
-        })}
       </div>
 
       {choisi !== null && (
         <div className="cat-edition" data-edition={choisi.id}>
-          <p className="cat-edition-titre">{k < 0 ? <><span aria-hidden="true">🔒</span> « {choisi.nom} » — catégorie sans période</>
-            : <>« {choisi.nom} » — {periodeEnClair(brouillon, k, v).toLowerCase()} — {coteDeLaCategorie(brouillon, choisi.id) === 'apres' ? 'après la date : modèles « Après date anniversaire / urgence »' : 'avant la date : modèles « Avant date anniversaire / rappel »'}</>}</p>
-          {k < 0 && <p className="plo-note" data-cadenas>Elle ne dépend pas d’une date et ne peut pas être supprimée : ses lignes n’auraient plus de place. Son nom, sa couleur, sa légende et sa pastille se règlent.</p>}
+          <p className="cat-edition-titre">{choisiEtat !== null ? <><span aria-hidden="true">🔒</span> « {choisi.nom} » — catégorie sans période</>
+            : <>« {choisi.nom.trim() === '' ? 'Nouvelle catégorie' : choisi.nom} » — {choisiSeg!.cote === 'apres' ? 'après la date : modèles « Après date anniversaire / urgence »' : 'avant la date : modèles « Avant date anniversaire / rappel »'}</>}</p>
+          {choisiEtat !== null && <p className="plo-note" data-cadenas>Elle ne dépend pas d’une date et ne peut pas être supprimée : ses lignes n’auraient plus de place. Son nom, sa couleur, sa légende et sa pastille se règlent.</p>}
+          {choisiSeg !== null && <p className="cat-periode-fiche">Période : <PeriodeEditable s={choisiSeg} extremite={extremiteSel} v={v} erreurs={erreursChamp} onMaj={(x) => maj(majSegment(b, choisiSeg.id, x))} /></p>}
           <div className="pls-champs cat-deux">
             <label className="pls-champ">Nom
-              <input className={`pls-saisie${erreurDe(`nom.${choisi.id}`) !== undefined ? ' cat-saisie--erreur' : ''}`} type="text" value={choisi.nom} maxLength={60} onChange={(ev) => majCategorie({ nom: ev.target.value })} data-nom={choisi.id} />
-              {erreurDe(`nom.${choisi.id}`) !== undefined && <span className="pls-erreur" role="alert" data-erreur-champ={`nom.${choisi.id}`}>{erreurDe(`nom.${choisi.id}`)}</span>}
+              <input className={`pls-saisie${erreursChamp.has(`nom.${choisi.id}`) ? ' cat-saisie--erreur' : ''}`} type="text" value={choisi.nom} maxLength={60} onChange={(ev) => majCategorie({ nom: ev.target.value })} data-nom={choisi.id} />
+              {erreursChamp.has(`nom.${choisi.id}`) && <span className="pls-erreur" role="alert" data-erreur-champ={`nom.${choisi.id}`}>{erreursChamp.get(`nom.${choisi.id}`)}</span>}
             </label>
             <fieldset className="pls-champ cat-palette"><legend>Couleur</legend>
               {PALETTE.map((p) => (
@@ -255,55 +301,17 @@ export function CarteCategoriesSuivi({ suivi, onEtat, onEnregistre }: {
           </div>
           <label className="pls-case"><input type="checkbox" checked={choisi.legende} onChange={(ev) => majCategorie({ legende: ev.target.checked })} data-case-legende={choisi.id} /> Afficher la légende sur l’écran du suivi</label>
           <label className="pls-case"><input type="checkbox" checked={choisi.pastille} onChange={(ev) => majCategorie({ pastille: ev.target.checked })} data-case-pastille={choisi.id} /> Compter dans la pastille de la tuile Location</label>
-          <p className="plo-muet">Légende sur l’écran du suivi : « {legendeDeLaCategorie(brouillon, choisi.id, v)} »</p>
-          {k >= 0 && (
-            <div className="plo-boutons cat-gestes">
-              <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { setAjout({ nom: '', jours: '' }); setSupprimer(null); }} data-couper>
-                <span aria-hidden="true">✂</span> Ajouter une catégorie dans cette période</button>
-              <AideI id={`cat-aide-ajout-${suivi}`} titre="ajouter une catégorie">
-                La période de « {choisi.nom} » est partagée en deux : la nouvelle catégorie commence au nombre de jours que vous choisissez
-                {coteDeLaCategorie(brouillon, choisi.id) === 'apres' ? ' de dépassement et prend les dossiers les plus en retard' : ' avant la date et prend la partie la plus éloignée de la date'}.
-                Exemple : ajouter « Plus tard » dans « À venir » à 90 jours donne « À venir » de 30 à 89 jours et « Plus tard » à 90 jours ou plus.
-              </AideI>
-              <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { setSupprimer(refusSuppression(brouillon, k, 'precedente') === null ? 'precedente' : 'suivante'); setAjout(null); }} data-supprimer>Supprimer cette catégorie…</button>
-            </div>)}
-          {ajout !== null && k >= 0 && (
-            <div className="cat-sous" data-coupe>
-              <div className="pls-champs cat-deux">
-                <label className="pls-champ">Nom de la nouvelle catégorie<input className="pls-saisie" type="text" value={ajout.nom} maxLength={60} onChange={(ev) => setAjout({ ...ajout, nom: ev.target.value })} data-coupe-nom />
-                  {refusNomAjout !== null && ajout.nom !== '' && <span className="pls-erreur" role="alert">{refusNomAjout}</span>}</label>
-                <label className="pls-champ">Elle commence à (jours {coteDeLaCategorie(brouillon, choisi.id) === 'apres' ? `de dépassement de ${v.laDate}` : `avant ${v.laDate}`})
-                  <input className="pls-saisie" type="text" inputMode="numeric" value={ajout.jours} onChange={(ev) => setAjout({ ...ajout, jours: ev.target.value })} data-coupe-borne />
-                  {refusJoursAjout !== null && <span className="pls-erreur" role="alert" data-coupe-refus>{refusJoursAjout}</span>}</label>
-              </div>
-              {apercuAjout !== null && (() => {
-                const kn = apercuAjout.temporelles.findIndex((x) => x.id === nouvelIdentifiant(brouillon));
-                const ko = apercuAjout.temporelles.findIndex((x) => x.id === choisi.id);
-                return <p className="plo-note" data-coupe-resultat>Résultat : « {choisi.nom} » : {periodeEnClair(apercuAjout, ko, v).toLowerCase()} ; « {apercuAjout.temporelles[kn].nom} » : {periodeEnClair(apercuAjout, kn, v).toLowerCase()}.</p>;
-              })()}
-              <div className="plo-boutons"><button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={apercuAjout === null || refusNomAjout !== null}
-                onClick={() => { if (apercuAjout === null) return; const id = nouvelIdentifiant(brouillon); maj(apercuAjout); setAjout(null); setSelection({ id }); }} data-coupe-ok>Ajouter (brouillon)</button>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setAjout(null)}>Fermer</button></div>
-            </div>)}
-          {supprimer !== null && k >= 0 && (
-            <div className="cat-sous" data-suppression>
-              <p className="plo-note">Sa période s’ajoute à la voisine choisie, qui reçoit ses lignes ; aucune ligne n’est perdue ni masquée.</p>
-              {(['precedente', 'suivante'] as const).map((s) => {
-                const refus = refusSuppression(brouillon, k, s);
-                const voisine = brouillon.temporelles[s === 'precedente' ? k - 1 : k + 1];
-                return <label key={s} className="pls-case"><input type="radio" name="voisine" checked={supprimer === s} disabled={refus !== null} onChange={() => setSupprimer(s)} data-voisine={s} />
-                  {' '}Vers « {voisine?.nom ?? '—'} »{refus !== null ? <span className="plo-muet"> — {refus}</span> : null}</label>;
-              })}
-              <div className="plo-boutons"><button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={refusSuppression(brouillon, k, supprimer) !== null}
-                onClick={() => { maj(supprimerCategorie(brouillon, k, supprimer)); setSupprimer(null); setSelection(null); }} data-suppression-ok>
-                Supprimer cette catégorie — ses lignes iront dans « {voisineSuppr?.nom ?? '—'} »</button>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setSupprimer(null)}>Fermer</button></div>
+          {legende !== null && <p className="plo-muet">Légende sur l’écran du suivi : « {legende} »</p>}
+          {choisiSeg !== null && (
+            <div className="plo-boutons">
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { maj(supprimerSegment(b, choisiSeg.id)); setSelection(null); }} data-supprimer>Supprimer cette catégorie</button>
+              <span className="plo-muet">Sa période deviendra un trou signalé ; « Corriger » proposera de l’attribuer à une voisine.</span>
             </div>)}
         </div>)}
 
       <div className="cat-pied">
         <div className="cat-resume-bloc"><p className="cat-frise-titre">Ce que le brouillon change (sur les {lu.positions.length} lignes du suivi)</p>{resumeTexte}</div>
-        {erreurs.length > 0 && <ul className="cat-erreurs" role="alert" data-erreurs>{erreurs.map((e, i) => <li key={i}>{e.message}</li>)}</ul>}
+        {liste.length > 0 && <ul className="cat-erreurs" role="alert" data-erreurs>{liste.map((e, i) => <li key={i}><button type="button" className="cat-lien-erreur" onClick={e.aller}>{e.texte}</button></li>)}</ul>}
         {message !== null && <p className={message.ok ? 'plo-ok' : 'plo-erreur'} role={message.ok ? 'status' : 'alert'} data-message-categories>{message.texte}</p>}
         <div className="plo-boutons">
           <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!change || envoi} onClick={jeter} data-annuler-categories>Jeter le brouillon</button>
@@ -313,13 +321,13 @@ export function CarteCategoriesSuivi({ suivi, onEtat, onEnregistre }: {
       <details className="cat-historique" data-historique>
         <summary>Historique et retour en arrière ({lu.versions.length} version{lu.versions.length > 1 ? 's' : ''})</summary>
         <div className="plo-boutons"><button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={memeConfig(lu.config, lu.origine) && JSON.stringify({ ...lu.config, redirections: {} }) === JSON.stringify(lu.origine)}
-          onClick={() => { setBrouillon(chargerVersion(lu.origine, lu.config)); setSaisies({}); setSelection(null); setMotif('retour à la configuration d’origine'); }} data-origine>Revenir à la configuration d’origine (brouillon)</button></div>
+          onClick={() => charger(lu.origine, 'retour à la configuration d’origine')} data-origine>Revenir à la configuration d’origine (brouillon)</button></div>
         <ul className="cat-versions">{lu.versions.map((x) => (
           <li key={x.version}>Version {x.version} — {x.valideLe} — {x.validePar} — {x.motif}{x.version === lu.version ? ' (en vigueur)' : (
-            <> <button type="button" className="svv-btn svv-btn-outline gst-btn cat-petit" onClick={() => { setBrouillon(chargerVersion(x.config, lu.config)); setSaisies({}); setSelection(null); setMotif(`retour à la version ${x.version}`); }} data-version={x.version}>Charger dans le brouillon</button></>)}</li>))}</ul>
+            <> <button type="button" className="svv-btn svv-btn-outline gst-btn cat-petit" onClick={() => charger(x.config, `retour à la version ${x.version}`)} data-version={x.version}>Charger dans le brouillon</button></>)}</li>))}</ul>
       </details>
 
-      {confirmer && (
+      {confirmer && cfg !== null && (
         <div className="cat-voile" role="presentation">
           <div className="cat-modale" role="dialog" aria-modal="true" aria-labelledby={`cat-conf-${suivi}`} data-confirmer-categories>
             <h4 id={`cat-conf-${suivi}`}>Enregistrer les catégories et périodes ?</h4>
@@ -343,9 +351,8 @@ export const CSS_CATEGORIES = `
 .cat-frise{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--color-svv-line);border-radius:12px;background:var(--color-svv-field)}
 .cat-frise-titre{margin:0;font-weight:800;font-size:.9rem}
 .cat-defile{overflow-x:auto;padding:20px 0 4px}
-.cat-axe{display:flex;align-items:stretch;min-height:92px}
-.cat-bloc{flex:1 1 0;min-width:108px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:4px;overflow:hidden;border:2px solid transparent;border-radius:8px;background:var(--cat-fond);color:var(--color-svv-ink);font:inherit;font-size:.78rem;text-align:center;cursor:pointer}
-.cat-bloc:disabled{cursor:default}
+.cat-axe{display:flex;align-items:stretch;gap:6px;min-height:110px}
+.cat-bloc{flex:1 1 0;min-width:200px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:4px;overflow:hidden;border:2px solid transparent;border-radius:8px;background:var(--cat-fond);color:var(--color-svv-ink);font:inherit;font-size:.78rem;text-align:center;cursor:default}
 .cat-bloc:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
 .cat-bloc-nom{font-weight:800;line-height:1.15}
 .cat-bloc-periode,.cat-bloc-nombre{font-weight:600}
@@ -402,4 +409,22 @@ export const CSS_CATEGORIES = `
 .cat-teinte--attente{--cat-fond:var(--color-svv-vgp-attente-accent)}
 .cat-teinte--faites{--cat-fond:var(--color-svv-vgp-faites-accent)}
 .cat-teinte--neutre{--cat-fond:var(--color-svv-surface);border-color:var(--color-svv-line-strong)}
+.cat-bloc-nom{border:0;background:transparent;color:var(--color-svv-ink);font:inherit;font-weight:800;font-size:.85rem;cursor:pointer;text-decoration:underline dotted;padding:2px 4px}
+.cat-bloc-nom:disabled{cursor:default;text-decoration:none}
+.cat-periode-edit{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;font-weight:600;font-size:.8rem}
+.cat-periode-fiche{margin:0;font-weight:700}
+.cat-periode-fiche .cat-periode-edit{justify-content:flex-start;display:inline-flex}
+.cat-champ-jours .cat-jours{width:4.2rem !important;min-height:34px !important;padding:0 6px !important;text-align:right}
+.cat-sans-limite{display:inline-flex;align-items:center;gap:3px;font-weight:600}
+.cat-plus{flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--color-svv-ink);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.25rem;font-weight:800;line-height:1;cursor:pointer}
+.cat-plus:hover{background:var(--color-svv-field)}
+.cat-plus:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
+.cat-mur-repere{flex:0 0 auto;align-self:stretch;display:flex;align-items:center;writing-mode:vertical-rl;transform:rotate(180deg);padding:6px 4px;border-radius:6px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:800;white-space:nowrap}
+.cat-zone{flex:0 0 auto;width:190px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px;border-radius:8px;border:2px dashed var(--color-svv-ink);color:var(--color-svv-ink);font-size:.78rem;font-weight:700}
+.cat-zone--trou{background:repeating-linear-gradient(135deg,var(--color-svv-field) 0 8px,var(--color-svv-surface) 8px 14px)}
+.cat-zone--chevauchement{border-color:var(--color-svv-red);background:repeating-linear-gradient(135deg,var(--color-svv-red-soft) 0 8px,var(--color-svv-surface) 8px 14px)}
+.cat-zone-texte{margin:0}
+.cat-propositions{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.cat-apercu{display:block;font-weight:600;font-size:.74rem}
+.cat-lien-erreur{border:0;background:transparent;color:inherit;font:inherit;text-align:left;text-decoration:underline;cursor:pointer;padding:0}
 `;

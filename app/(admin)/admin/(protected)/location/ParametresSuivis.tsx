@@ -37,7 +37,7 @@ const API_SUIVIS = '/api/admin/location/suivis';
  * (à côté d'« Annuler », comme les autres onglets des Paramètres), actif dès qu'une valeur a changé et qu'aucune n'est refusée ; « Enregistré ✓ » ensuite.
  * La page du suivi lui dit où elle en est (`PiedSuivisCtx`).
  */
-export interface EtatPiedSuivis { modifie: boolean; disponible: boolean; /** 🔴 (03/12/2026) la liste des erreurs, sous le pied */ listeErreurs?: string[]; erreurs: number; envoi: boolean; message: { ok: boolean; texte: string } | null; enregistrer: () => void }
+export interface EtatPiedSuivis { modifie: boolean; disponible: boolean; /** 🔴 (03/12/2026) la liste des erreurs, sous le pied — chacune cliquable (elle mène à son champ) */ listeErreurs?: { texte: string; aller?: () => void }[]; erreurs: number; envoi: boolean; message: { ok: boolean; texte: string } | null; enregistrer: () => void }
 export const PiedSuivisCtx = createContext<((p: EtatPiedSuivis | null) => void) | null>(null);
 
 /** Les valeurs refusées de la saisie, champ par champ (la clé : le `data-reglage` du champ). PUR. */
@@ -173,7 +173,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     const errReglages = Object.values(erreursDeLaSaisie(cle, saisie));
     const errCategories = etatCategories?.change === true ? etatCategories.erreurs : [];
     poserPied({ modifie: modifie || etatCategories?.change === true, disponible: d.disponible || etatCategories?.change === true, erreurs: errReglages.length + errCategories.length,
-      listeErreurs: [...errCategories, ...errReglages], envoi, message: message !== null && message.carte === 'pied' ? { ok: message.ok, texte: message.texte } : null,
+      listeErreurs: [...errCategories, ...errReglages.map((texte) => ({ texte }))], envoi, message: message !== null && message.carte === 'pied' ? { ok: message.ok, texte: message.texte } : null,
       enregistrer: () => (etatCategories?.change === true ? etatCategories.ouvrirConfirmation() : refEnregistrer.current()) });
   }, [d, saisie, envoi, message, cle, poserPied, etatCategories]);
   useEffect(() => () => poserPied?.(null), [poserPied]);
