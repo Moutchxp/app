@@ -278,6 +278,11 @@ export const titreReserveSuivi = (s: CleSuiviAnnuel, r: ReserveSuivi): string =>
   textes(s).titres?.[r] ?? (r === 'demande' ? 'Demande initiale' : r === 'rappel' ? 'Rappels — date non dépassée' : r === 'urgence' ? textes(s).titreUrgence : 'Suite à un appel');
 /** Les modèles d'une réserve pour un suivi (la structure commune, ou celle du suivi). PUR. */
 const basesDe = (s: CleSuiviAnnuel, r: ReserveSuivi): readonly BaseModeleSuivi[] => textes(s).bases?.[r] ?? BASES_PAR_RESERVE[r];
+/** 🔴🔴 (Arno, 03/12/2026) le CATALOGUE des modèles d'un suivi (Paramètres › Suivis › « Modèles de mail du suivi ») : chaque modèle de sa bibliothèque, sa
+ *  réserve, son libellé — dans l'ordre des réserves. PUR. */
+export function catalogueSuivi(s: CleSuiviAnnuel): { cle: CleModeleSuivi; libelle: string; reserve: ReserveSuivi }[] {
+  return (['demande', 'rappel', 'urgence', 'appel'] as const).flatMap((r) => basesDe(s, r).map((b) => ({ cle: cleModeleSuivi(s, b), libelle: textes(s).libelles[b], reserve: r })));
+}
 export const libelleModeleSuivi = (s: CleSuiviAnnuel, m: string | null): string => {
   const b = m === null ? null : baseModeleSuivi(m);
   return b === null || (m !== cleModeleSuivi(s, b)) ? 'Message libre' : textes(s).libelles[b];
@@ -339,7 +344,9 @@ export function marqueSuivi(x: unknown): MarqueSuivi | null {
   // le destinataire du suivi : un locataire (assurance locataire), un propriétaire (PNO, taxe foncière) — jamais l'autre
   if ((DESTINATAIRE_SUIVI[s] === 'locataire') !== (locataireId !== null)) return null;
   const b = typeof o.modele === 'string' ? baseModeleSuivi(o.modele) : null;
-  const modele = b !== null && o.modele === cleModeleSuivi(s, b) ? (o.modele as CleModeleSuivi) : null;
+  // 🔴 (03/12/2026) un modèle AJOUTÉ au suivi (« perso_<n> » ; « p_perso_<n> » pour un suivi au propriétaire) : la clé seule, le serveur le relit en base
+  const perso = typeof o.modele === 'string' && /^(p_)?perso_[1-9]\d{0,9}$/.test(o.modele) && o.modele.startsWith('p_') === (DESTINATAIRE_SUIVI[s] === 'proprietaire');
+  const modele = perso ? (o.modele as CleModeleSuivi) : b !== null && o.modele === cleModeleSuivi(s, b) ? (o.modele as CleModeleSuivi) : null;
   // les autres biens : seulement la taxe foncière au propriétaire, des identifiants valides (au plus 100) ; le serveur les relit en base
   const autres = s === 'taxe_fonciere' && proprietaireId !== null && Array.isArray(o.lotIds)
     ? [...new Set(o.lotIds.map(n).filter((v): v is number => v !== null && v !== lotId))].slice(0, 100) : [];

@@ -1,5 +1,6 @@
 import { joursAvant, joursDesRangsSuivi, statutEcheanceSuivi } from './moteurSuivi';
 import { jourDuPremierEnvoi, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from './reglagesSuivis';
+import { cleDuSuivi, texteDuModele, type Bibliotheque } from './modelesMail';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import { cleModeleSuivi, libelleModeleSuivi, texteModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import type { LigneEntretien } from '../location/suiviEntretien';
@@ -39,7 +40,8 @@ export interface RappelSuiviPrevu { cle: string; lotId: number; lotCle: string |
 export interface IgnoreSuivi { cle: string; logement: string; nom: string; motif: string }
 
 /** LE PLAN D'UN PASSAGE DES RAPPELS. PUR. */
-export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut(c)): { rappels: RappelSuiviPrevu[]; ignores: IgnoreSuivi[] } {
+export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut(c),
+  /** 🔴 (03/12/2026) la bibliothèque du suivi (un modèle modifié ou ajouté : son texte enregistré) */ biblio: Bibliotheque | null = null): { rappels: RappelSuiviPrevu[]; ignores: IgnoreSuivi[] } {
   const r = cfg(c).regles;
   const rappels: RappelSuiviPrevu[] = []; const ignores: IgnoreSuivi[] = [];
   for (const l of lignes) {
@@ -51,7 +53,9 @@ export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntret
     for (const d of destinatairesDeLaLigne(l)) {
       if (traces.has(cleTraceRappelSuivi(c, l.lotId, d.personne, e.dateAnniversaire))) continue;
       if (d.a.length === 0) { ignores.push({ cle: l.cle, logement, nom: d.nom, motif: 'adresse e-mail manquante' }); continue; }
-      const m = texteModeleSuivi(c, cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), { logement, echeance: e.dateAnniversaire, aujourdhui: jour });
+      const dM = { logement, echeance: e.dateAnniversaire, aujourdhui: jour };
+      const m = biblio === null ? texteModeleSuivi(c, cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), dM)
+        : texteDuModele(c, cleDuSuivi(c, reglages.modelePremier), dM, biblio) ?? texteModeleSuivi(c, cleModeleSuivi(c, 'rappel'), dM);
       rappels.push({ cle: l.cle, lotId: l.lotId, lotCle: l.lotCle, logement, personne: d.personne, nom: d.nom, a: d.a,
         ...(d.locataireId !== undefined ? { locataireId: d.locataireId } : {}), ...(d.proprietaireId !== undefined ? { proprietaireId: d.proprietaireId } : {}),
         echeance: e.dateAnniversaire, objet: m.objet, texte: m.texte });
@@ -81,7 +85,8 @@ export interface MailQuinzeSeptembrePrevu { personne: string; proprietaireId: nu
   lots: { lotId: number; lotCle: string | null; logement: string; vacant: boolean }[]; objet: string; texte: string }
 
 /** LE PLAN DU MAIL DU 15 SEPTEMBRE, au jour dit (rien un autre jour). `traces` : les « p{id}:{année} » déjà passés. PUR. */
-export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut('taxe_fonciere')): { mails: MailQuinzeSeptembrePrevu[]; ignores: IgnoreSuivi[]; jourEnvoi: string } {
+export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut('taxe_fonciere'),
+  biblio: Bibliotheque | null = null): { mails: MailQuinzeSeptembrePrevu[]; ignores: IgnoreSuivi[]; jourEnvoi: string } {
   const annee = Number(jour.slice(0, 4));
   const jourEnvoi = jourDuMailQuinzeSeptembre(annee, reglages);
   if (jour !== jourEnvoi) return { mails: [], ignores: [], jourEnvoi };
@@ -103,8 +108,10 @@ export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour:
     const personne = `p${id}`;
     if (traces.has(cleTraceQuinzeSeptembre(personne, annee))) continue;
     const lots = [...x.lots].sort((a, b) => a.logement.localeCompare(b.logement, 'fr'));
-    const m = texteModeleSuivi('taxe_fonciere', cleModeleSuivi('taxe_fonciere', reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), { logement: lots[0].logement, echeance: `${annee}-${reglages.echeanceMoisJour}`, aujourdhui: jour, annee,
-      biens: lots.map((b) => ({ logement: b.logement, ...(b.vacant ? { vacant: true } : {}) })) });
+    const dTf = { logement: lots[0].logement, echeance: `${annee}-${reglages.echeanceMoisJour}`, aujourdhui: jour, annee,
+      biens: lots.map((b) => ({ logement: b.logement, ...(b.vacant ? { vacant: true } : {}) })) };
+    const m = biblio === null ? texteModeleSuivi('taxe_fonciere', cleModeleSuivi('taxe_fonciere', reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), dTf)
+      : texteDuModele('taxe_fonciere', cleDuSuivi('taxe_fonciere', reglages.modelePremier), dTf, biblio) ?? texteModeleSuivi('taxe_fonciere', 'p_demande', dTf);
     mails.push({ personne, proprietaireId: id, nom: x.nom, a: x.a, annee, lots, objet: m.objet, texte: m.texte });
   }
   return { mails, ignores, jourEnvoi };

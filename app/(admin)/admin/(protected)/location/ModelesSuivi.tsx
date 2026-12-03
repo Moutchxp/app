@@ -1,0 +1,243 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
+import { LIBELLES_RESERVE, type ChampFusion, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import type { CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
+import { signalerModelesModifies } from './bibliothequeClient';
+import { API_LECTURE_LOCATION } from './Entretiens';
+import { ListeChoix } from './ListeChoix';
+import { ModaleIssue } from './ModaleIssue';
+
+/**
+ * ══ 🔴🔴 PARAMÈTRES LOCATION › SUIVIS — « MODÈLES DE MAIL DU SUIVI » (Arno, 03/12/2026 ; choix 1a et 2a) ═══════════════════════════════════════════════
+ * UNIQUEMENT les modèles du suivi ; pour chacun, une ligne repliée (nom, catégorie, badges « Premier mail », « Relance », « Envoi manuel ») et quatre actions :
+ * Lire (objet et corps, rempli sur un vrai cas de la recette), Modifier (objet et corps à liseré, les champs de fusion insérables d'un clic ; Annuler /
+ * Enregistrer ; la confirmation visuelle), Dupliquer (une copie modifiable, même catégorie), Supprimer (confirmation ; un modèle utilisé par un réglage exige un
+ * remplaçant, dans la même fenêtre ; suppression LOGIQUE). En bas : « + Ajouter un modèle ». Un modèle d'origine modifié : l'avertissement, « Revenir au
+ * texte d'origine ». ⚠️ AUCUN IMPORT QUI TIRE `pg`.
+ */
+const API_SUIVIS = '/api/admin/location/suivis';
+interface Modele {
+  cle: string; nom: string; reserve: ReserveModele; libelleReserve: string; origine: 'systeme' | 'perso'; pour: 'locataire' | 'proprietaire'; modifie: boolean;
+  badges: string[]; gabarit: { objet: string; corps: string }; apercu: { objet: string; texte: string } | null;
+  versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null }[];
+}
+interface Donnees { disponible: boolean; modeles: Modele[]; champs: ChampFusion[]; cas: string; menu: string[] }
+interface Edition { cle: string | null; nom: string; reserve: ReserveModele | ''; pour: 'locataire' | 'proprietaire'; objet: string; corps: string; origine: 'systeme' | 'perso' }
+const MOT_ACTION: Record<string, string> = { creation: 'créé', modification: 'modifié', suppression: 'supprimé', retour_origine: 'revenu au texte d’origine', duplication: 'créé par duplication' };
+
+const reservesDu = (c: CleSuiviReglable): ReserveModele[] => (c === 'entretiens' ? ['rappel', 'urgence', 'appel', 'demande'] : ['demande', 'rappel', 'urgence', 'appel']);
+
+export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; onModifie: () => void }) {
+  const [d, setD] = useState<Donnees | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [ouvert, setOuvert] = useState<{ cle: string; mode: 'lire' | 'modifier' } | null>(null);
+  const [edition, setEdition] = useState<Edition | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
+  const [succes, setSucces] = useState<{ titre: string; lignes: [string, string][] } | null>(null);
+  const [suppression, setSuppression] = useState<{ m: Modele; remplacement: string; motif: string | null } | null>(null);
+  const [retour, setRetour] = useState<Modele | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    fetch(`${API_LECTURE_LOCATION}?modelesSuivi=${cle}&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: Donnees; message?: string }>)
+      .then((x) => { if (!vivant) return; if (x.etat === 'ok' && x.data) setD(x.data); else setErreur(x.message ?? 'Lecture impossible.'); })
+      .catch(() => { if (vivant) setErreur('Lecture impossible : le serveur n’a pas répondu.'); });
+    return () => { vivant = false; };
+  }, [cle, version]);
+  if (d === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
+  const relire = (): void => { setVersion((v) => v + 1); signalerModelesModifies(); onModifie(); };
+  const poster = async (corps: Record<string, unknown>): Promise<{ etat?: string; motif?: string; message?: string; cle?: string; usages?: unknown }> => {
+    const r = await fetch(API_SUIVIS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' }, body: JSON.stringify({ suivi: cle, ...corps }) });
+    const x = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; cle?: string };
+    if (r.status === 403 && x.etat === undefined) return { etat: 'refus', motif: 'Accès refusé : droit « Location » nécessaire.' };
+    return x;
+  };
+  const enregistrer = async (): Promise<void> => {
+    if (edition === null) return;
+    setEnvoi(true); setMotif(null);
+    try {
+      const x = await poster({ action: 'modele-enregistrer', ...(edition.cle !== null ? { cle: edition.cle } : {}), nom: edition.nom, reserve: edition.reserve, pour: edition.pour, objet: edition.objet, corps: edition.corps });
+      if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Enregistrement refusé.'); return; }
+      setSucces({ titre: edition.cle === null ? 'Modèle ajouté' : 'Modèle enregistré', lignes: [['Modèle', edition.nom], ['Catégorie', edition.reserve === '' ? '—' : LIBELLES_RESERVE[edition.reserve]],
+        ['Suivi', 'disponible dans les menus « Modèle de mail utilisé » et « Modèle de relance » de ce suivi, et dans la fenêtre d’écriture des lignes'], ['Traçabilité', 'l’ancienne version est conservée']] });
+      setEdition(null); setOuvert(null); relire();
+    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
+  };
+  const dupliquer = async (m: Modele): Promise<void> => {
+    setEnvoi(true); setMotif(null);
+    try {
+      const x = await poster({ action: 'modele-dupliquer', cle: m.cle });
+      if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Duplication refusée.'); return; }
+      setSucces({ titre: 'Copie créée', lignes: [['Copie de', m.nom], ['Catégorie', m.libelleReserve], ['Suite', 'la copie est en bas de la liste : « Modifier » pour la personnaliser']] });
+      relire();
+    } catch { setMotif('Duplication impossible : le serveur n’a pas répondu.'); } finally { setEnvoi(false); }
+  };
+  const supprimer = async (): Promise<void> => {
+    if (suppression === null) return;
+    setEnvoi(true);
+    try {
+      const x = await poster({ action: 'modele-supprimer', cle: suppression.m.cle, ...(suppression.remplacement !== '' ? { remplacement: suppression.remplacement } : {}) });
+      if (x.etat !== 'ok') { setSuppression({ ...suppression, motif: x.motif ?? x.message ?? 'Suppression refusée.' }); return; }
+      setSucces({ titre: 'Modèle supprimé', lignes: [['Modèle', suppression.m.nom], ['Historique', 'les mails déjà envoyés et le journal le nomment toujours (suppression logique)'],
+        ...(suppression.remplacement !== '' ? [['Réglages', `remplacé par « ${libelleMenu(suppression.remplacement)} »`] as [string, string]] : [])] });
+      setSuppression(null); setOuvert(null); relire();
+    } catch { setSuppression({ ...suppression, motif: 'Suppression impossible : le serveur n’a pas répondu. Rien n’a été supprimé.' }); } finally { setEnvoi(false); }
+  };
+  const revenir = async (): Promise<void> => {
+    if (retour === null) return;
+    setEnvoi(true);
+    try {
+      const x = await poster({ action: 'modele-origine', cle: retour.cle });
+      if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Refusé.'); setRetour(null); return; }
+      setSucces({ titre: 'Texte d’origine rétabli', lignes: [['Modèle', retour.nom], ['Traçabilité', 'la version remplacée est conservée']] });
+      setRetour(null); setEdition(null); setOuvert(null); relire();
+    } catch { setMotif('Impossible : le serveur n’a pas répondu.'); } finally { setEnvoi(false); }
+  };
+  const libelleMenu = (base: string): string => d.modeles.find((m) => m.cle === base || m.cle === `p_${base}`)?.nom ?? base;
+  const editer = (m: Modele | null): void => {
+    setMotif(null);
+    if (m === null) { setOuvert(null); setEdition({ cle: null, nom: '', reserve: '', pour: cle === 'entretiens' || cle === 'assurance_locataire' ? 'locataire' : 'proprietaire', objet: '', corps: '', origine: 'perso' }); return; }
+    setOuvert({ cle: m.cle, mode: 'modifier' });
+    setEdition({ cle: m.cle, nom: m.nom, reserve: m.reserve, pour: m.pour, objet: m.gabarit.objet, corps: m.gabarit.corps, origine: m.origine });
+  };
+  const formulaire = edition !== null && <FormulaireModele cle={cle} edition={edition} champs={d.champs} envoi={envoi} motif={motif} onChange={setEdition}
+    onAnnuler={() => { setEdition(null); setOuvert(null); setMotif(null); }} onEnregistrer={() => { void enregistrer(); }}
+    onRevenir={edition.cle !== null ? (() => { const m = d.modeles.find((x) => x.cle === edition.cle); if (m !== undefined) setRetour(m); }) : undefined}
+    peutRevenir={d.modeles.some((x) => x.cle === edition.cle && (x.modifie || (x.origine === 'perso' && x.versions.some((v) => v.action === 'modification'))))} />;
+  return (
+    <div className="pls-modeles" data-modeles-suivi={cle}>
+      {!d.disponible && <p className="plo-alerte" role="status" data-modeles-sans-542>Mise à jour de la base à appliquer (migration 542) : les modèles d’origine s’appliquent ; ils ne se modifient pas encore.</p>}
+      <p className="plo-note">Les modèles de ce suivi seulement. L’aperçu est rempli sur un cas réel : <strong>{d.cas}</strong>.</p>
+      <ul className="pls-liste-modeles">
+        {d.modeles.map((m) => {
+          const lire = ouvert?.cle === m.cle && ouvert.mode === 'lire';
+          const modifier = ouvert?.cle === m.cle && ouvert.mode === 'modifier';
+          return (
+            <li key={m.cle} className="pls-modele" data-modele={m.cle}>
+              <div className="pls-modele-tete">
+                <strong className="pls-modele-nom">{m.nom}</strong>
+                <span className="pls-modele-cat">{m.libelleReserve}{m.origine === 'perso' ? ' · ajouté' : ''}{m.modifie ? ' · modifié' : ''}</span>
+                <span className="pls-badges">{m.badges.map((b) => <span key={b} className={`pls-badge${b === 'Envoi manuel' ? ' pls-badge--doux' : ''}`} data-badge={b}>{b}</span>)}</span>
+              </div>
+              <div className="pls-modele-actions">
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-expanded={lire} onClick={() => { setEdition(null); setOuvert(lire ? null : { cle: m.cle, mode: 'lire' }); }} data-modele-action="lire">Lire</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-expanded={modifier} disabled={!d.disponible} onClick={() => (modifier ? (setEdition(null), setOuvert(null)) : editer(m))} data-modele-action="modifier">Modifier</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!d.disponible || envoi} onClick={() => { void dupliquer(m); }} data-modele-action="dupliquer">Dupliquer</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!d.disponible} onClick={() => setSuppression({ m, remplacement: '', motif: null })} data-modele-action="supprimer">Supprimer</button>
+              </div>
+              {lire && <div className="pls-lecture" data-modele-lecture={m.cle}>
+                {m.apercu === null ? <p className="plo-muet">Aucun aperçu.</p> : <>
+                  <p className="pls-objet"><span className="plo-muet">Objet : </span>{m.apercu.objet}</p>
+                  <div className="pls-corps">{m.apercu.texte}</div></>}
+                {m.versions.length > 0 && <details className="pls-versions"><summary>Versions précédentes ({m.versions.length})</summary>
+                  <ol className="rpe-liste">{m.versions.map((v, i) => <li key={i}><strong>{v.le}</strong> — {MOT_ACTION[v.action] ?? v.action} par {v.par}
+                    {v.ancienObjet !== null && <><span className="pls-objet"><span className="plo-muet">Ancien objet : </span>{v.ancienObjet}</span><span className="pls-corps">{v.ancienCorps}</span></>}</li>)}</ol></details>}
+              </div>}
+              {modifier && formulaire}
+            </li>);
+        })}
+      </ul>
+      {edition !== null && edition.cle === null && formulaire}
+      {edition === null && <div className="plo-boutons pls-boutons"><button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={!d.disponible} onClick={() => editer(null)} data-modele-ajouter>+ Ajouter un modèle</button></div>}
+      {motif !== null && edition === null && <p className="plo-erreur" role="alert">{motif}</p>}
+      {succes !== null && <ModaleIssue sorte="succes" titre={succes.titre} lignes={succes.lignes} onFermer={() => setSucces(null)}
+        actions={[{ libelle: 'Fermer', onClick: () => setSucces(null), principal: true, repere: 'fermer-modele' }]} />}
+      {retour !== null && <ModaleIssue sorte="attention" titre={`Revenir au texte d’origine de « ${retour.nom} » ?`} onFermer={() => setRetour(null)}
+        notes={[retour.origine === 'systeme' ? 'Le modèle retrouve le texte du code, avec ses variantes automatiques. Le texte modifié reste dans les versions.' : 'Le modèle retrouve le texte de sa création. Le texte actuel reste dans les versions.']}
+        actions={[{ libelle: 'Annuler', onClick: () => setRetour(null), repere: 'annuler-retour-modele' }, { libelle: envoi ? 'Enregistrement…' : 'Revenir au texte d’origine', onClick: () => { void revenir(); }, principal: true, repere: 'confirmer-retour-modele' }]} />}
+      {suppression !== null && (() => {
+        const utilise = suppression.m.badges.includes('Premier mail') || suppression.m.badges.includes('Relance');
+        const options = d.menu.filter((b) => b !== suppression.m.cle && `p_${b}` !== suppression.m.cle).map((b) => ({ id: b, libelle: libelleMenu(b) }));
+        return (
+          <ModaleIssue sorte="attention" titre={`Supprimer le modèle « ${suppression.m.nom} » ?`} onFermer={() => setSuppression(null)}
+            notes={['Il disparaîtra des listes et des menus. Il reste conservé : l’historique des mails déjà envoyés et le journal des passages le nommeront toujours.',
+              ...(utilise ? [`Il est utilisé par un réglage (${suppression.m.badges.filter((b) => b !== 'Envoi manuel').join(', ')}) : choisissez le modèle qui le remplacera.`] : [])]}
+            actions={[{ libelle: 'Annuler', onClick: () => setSuppression(null), repere: 'annuler-suppression-modele' },
+              ...((!utilise || suppression.remplacement !== '') ? [{ libelle: envoi ? 'Suppression…' : 'Supprimer', onClick: () => { void supprimer(); }, principal: true, repere: 'confirmer-suppression-modele' }] : [])]}>
+            {utilise && <div className="pls-champ" data-remplacement-modele>Modèle de remplacement
+              <ListeChoix options={options} valeur={suppression.remplacement} onChange={(v) => setSuppression({ ...suppression, remplacement: v, motif: null })} vide="— choisir le remplaçant —"
+                classe="pls-saisie" libelle="Modèle de remplacement" donnees={{ 'data-remplacement-choix': '' }} /></div>}
+            {suppression.motif !== null && <p className="plo-erreur" role="alert" data-motif-suppression>{suppression.motif}</p>}
+          </ModaleIssue>);
+      })()}
+    </div>
+  );
+}
+
+function FormulaireModele({ cle, edition, champs, envoi, motif, onChange, onAnnuler, onEnregistrer, onRevenir, peutRevenir }: {
+  cle: CleSuiviReglable; edition: Edition; champs: ChampFusion[]; envoi: boolean; motif: string | null; onChange: (e: Edition) => void; onAnnuler: () => void; onEnregistrer: () => void;
+  onRevenir?: () => void; peutRevenir: boolean }) {
+  const objetRef = useRef<HTMLInputElement | null>(null);
+  const corpsRef = useRef<HTMLTextAreaElement | null>(null);
+  const dernier = useRef<'objet' | 'corps'>('corps');
+  const inserer = (champ: string): void => {
+    const el = dernier.current === 'objet' ? objetRef.current : corpsRef.current;
+    const k = dernier.current;
+    const v = edition[k];
+    const debut = el?.selectionStart ?? v.length; const fin = el?.selectionEnd ?? v.length;
+    const jeton = `{${champ}}`;
+    onChange({ ...edition, [k]: v.slice(0, debut) + jeton + v.slice(fin) });
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(debut + jeton.length, debut + jeton.length); });
+  };
+  const perso = edition.origine === 'perso';
+  return (
+    <div className="pls-edition" data-modele-edition={edition.cle ?? 'nouveau'}>
+      {!perso && <p className="plo-alerte" role="note" data-avertissement-variantes>Ce texte s’adapte aujourd’hui tout seul (date à venir ou dépassée, jours de retard, rang de la relance, singulier ou pluriel).
+        Après enregistrement, il deviendra un texte fixe : ces variantes sont remplacées par les champs de fusion ci-dessous. « Revenir au texte d’origine » le rétablit à tout moment.</p>}
+      <div className="pls-champs">
+        {perso && <label className="pls-champ">Nom du modèle
+          <input className="pls-saisie" value={edition.nom} maxLength={160} onChange={(e) => onChange({ ...edition, nom: e.target.value })} data-modele-champ="nom" /></label>}
+        {perso && <div className="pls-champ">Catégorie (où il est proposé dans la fenêtre d’écriture)
+          <ListeChoix options={reservesDu(cle).map((r) => ({ id: r, libelle: LIBELLES_RESERVE[r] }))} valeur={edition.reserve} onChange={(v) => onChange({ ...edition, reserve: v as ReserveModele })}
+            vide="— choisir —" classe="pls-saisie" libelle="Catégorie du modèle" donnees={{ 'data-modele-champ': 'reserve' }} /></div>}
+        {perso && cle === 'entretiens' && edition.cle === null && <div className="pls-champ">Destinataire
+          <ListeChoix options={[{ id: 'locataire', libelle: 'Le locataire' }, { id: 'proprietaire', libelle: 'Le propriétaire' }]} valeur={edition.pour}
+            onChange={(v) => onChange({ ...edition, pour: v === 'proprietaire' ? 'proprietaire' : 'locataire' })} vide={null} classe="pls-saisie" libelle="Destinataire du modèle" donnees={{ 'data-modele-champ': 'pour' }} /></div>}
+      </div>
+      <label className="pls-champ">Objet
+        <input ref={objetRef} className="pls-saisie" value={edition.objet} maxLength={400} onFocus={() => { dernier.current = 'objet'; }}
+          onChange={(e) => onChange({ ...edition, objet: e.target.value })} data-modele-champ="objet" /></label>
+      <label className="pls-champ">Corps du mail (la formule d’appel et la signature sont ajoutées à l’envoi)
+        <textarea ref={corpsRef} className="pls-saisie" rows={12} value={edition.corps} onFocus={() => { dernier.current = 'corps'; }}
+          onChange={(e) => onChange({ ...edition, corps: e.target.value })} data-modele-champ="corps" /></label>
+      <div className="pls-fusion" data-champs-fusion>
+        <span className="plo-muet">Champs de fusion (cliquez pour insérer à l’endroit du curseur) :</span>
+        {champs.map((c) => <button key={c.cle} type="button" className="pls-jeton" title={c.libelle} onMouseDown={(e) => e.preventDefault()} onClick={() => inserer(c.cle)} data-champ-fusion={c.cle}>{`{${c.cle}}`}<span className="pls-jeton-aide"> {c.libelle}</span></button>)}
+      </div>
+      {motif !== null && <p className="plo-erreur" role="alert" data-motif-modele>{motif}</p>}
+      <div className="plo-boutons pls-boutons">
+        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={onAnnuler} disabled={envoi} data-modele-annuler>Annuler</button>
+        {onRevenir !== undefined && peutRevenir && <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={onRevenir} disabled={envoi} data-modele-revenir>Revenir au texte d’origine</button>}
+        <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={onEnregistrer} disabled={envoi} data-modele-enregistrer>{envoi ? 'Enregistrement…' : 'Enregistrer'}</button>
+      </div>
+    </div>
+  );
+}
+
+/** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme. */
+export const CSS_MODELES = `
+.pls-modeles{display:flex;flex-direction:column;gap:10px}
+.pls-liste-modeles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.pls-modele{border:1px solid var(--color-svv-line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.pls-modele-tete{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px}
+.pls-modele-nom{overflow-wrap:anywhere}
+.pls-modele-cat{color:var(--color-svv-muted);font-size:.85rem}
+.pls-badges{display:flex;flex-wrap:wrap;gap:4px}
+.pls-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:700}
+.pls-badge--doux{background:var(--color-svv-line);color:var(--color-svv-ink)}
+.pls-modele-actions{display:flex;flex-wrap:wrap;gap:6px}
+.pls-modele-actions .gst-btn{min-height:44px;width:auto !important;flex:0 0 auto;padding:0 14px}
+.pls-edition .pls-boutons .gst-btn,.pls-modeles > .pls-boutons .gst-btn{width:auto !important}
+.pls-lecture{border-top:1px solid var(--color-svv-line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.pls-objet{margin:0;font-weight:600;overflow-wrap:anywhere;display:block}
+.pls-corps{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.92rem;line-height:1.45;display:block}
+.pls-versions summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.pls-edition{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--color-svv-line);padding-top:10px}
+.pls-fusion{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pls-jeton{min-height:36px;padding:4px 10px;border:1px dashed var(--color-svv-line-strong);border-radius:8px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:.85rem;cursor:pointer}
+.pls-jeton:hover,.pls-jeton:focus-visible{border-color:var(--color-svv-red);outline:none}
+.pls-jeton-aide{color:var(--color-svv-muted)}
+`;

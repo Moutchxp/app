@@ -14,6 +14,8 @@ import { cleModeleReglage, dansLeCreneau, jourDuPremierEnvoi, jourDuProchainPass
 import { journalDesEnvois, journalEnvoisDisponible, lireReglagesSuivi, noterEnvoi } from './reglagesSuivisRepo';
 import { cleDestinataire, cleEnvoiRelance, LIBELLES_ARRET, planRelances, type EnvoiDuJournal, type RelancePrevue, type UniteRelance } from './relancesSuivis';
 import { moduleSuiviActif } from './modulesSuivisRepo';
+import { refusModeleBiblio, texteDuModele, type Bibliotheque } from './modelesMail';
+import { lireBibliotheque } from './modelesMailRepo';
 
 /**
  * ══ 🔴🔴 LES RELANCES AUTOMATIQUES DES SUIVIS (Arno, 03/12/2026) — LA PASSE ET L'APERÇU. IMPUR (base, mise en file). ═══════════════════════════════════════
@@ -57,13 +59,16 @@ export function unitesDesLignes(c: CleSuiviReglable, lignes: readonly LigneEntre
 }
 
 /** Le refus du modèle de relance pour la ligne (la réserve de sa catégorie du jour — la règle d'un envoi à la main), ou `null`. PUR. */
-export function refusRelance(c: CleSuiviReglable, l: LigneEntretien | undefined, base: string, u: UniteRelance, jour: string): string | null {
+export function refusRelance(c: CleSuiviReglable, l: LigneEntretien | undefined, base: string, u: UniteRelance, jour: string, biblio: Bibliotheque | null = null): string | null {
   if (l === undefined) return 'la ligne n’est plus suivie';
   const cle = cleModeleReglage(c, base, u.pour);
-  const refus = c === 'entretiens'
-    ? refusModeleHorsReserve(cle as CleModeleEntretien, reserveDeLigne(l, jour), u.pour)
-    : refusModeleSuivi(c, cle, categorieDesEcheances(l.echeances, jour, CONFIGS_SUIVIS[c]!.regles.joursAlerte));
-  return refus === null ? null : `relance « ${libelleModeleReglage(c, base)} » hors de la réserve de la ligne : à faire à la main`;
+  // 🔴 (03/12/2026) la bibliothèque du suivi : un modèle supprimé, ou ajouté hors de sa catégorie, est refusé comme à la main
+  const refus = biblio !== null
+    ? refusModeleBiblio(c, cle, c === 'entretiens' ? { reserveEntretien: reserveDeLigne(l, jour), pour: u.pour } : { categorieSuivi: categorieDesEcheances(l.echeances, jour, CONFIGS_SUIVIS[c]!.regles.joursAlerte) }, biblio)
+    : c === 'entretiens'
+      ? refusModeleHorsReserve(cle as CleModeleEntretien, reserveDeLigne(l, jour), u.pour)
+      : refusModeleSuivi(c, cle, categorieDesEcheances(l.echeances, jour, CONFIGS_SUIVIS[c]!.regles.joursAlerte));
+  return refus === null ? null : `relance « ${libelleModeleReglage(c, base, biblio)} » hors de la réserve de la ligne : à faire à la main`;
 }
 
 /** Les destinataires qui reçoivent un premier mail ce jour (« lot:personne ») : jamais une relance le même jour. */
@@ -82,8 +87,17 @@ async function lignesDuSuivi(c: CleSuiviReglable, jour: string): Promise<LigneEn
 }
 
 /** Le mail d'une relance (UN destinataire ; taxe foncière : tous ses biens). PUR. */
-export function texteRelance(c: CleSuiviReglable, x: { unite: UniteRelance; ligne: LigneEntretien; modele: string; rang: number; jour: string; biens?: { logement: string; vacant?: boolean }[] }): { objet: string; texte: string } {
+export function texteRelance(c: CleSuiviReglable, x: { unite: UniteRelance; ligne: LigneEntretien; modele: string; rang: number; jour: string; biens?: { logement: string; vacant?: boolean }[] },
+  biblio: Bibliotheque | null = null): { objet: string; texte: string } {
   const cle = cleModeleReglage(c, x.modele, x.unite.pour);
+  if (biblio !== null) {
+    const ouvertesB = new Set(x.unite.echeances.map((e) => e.cle));
+    const echeanceB = [...x.unite.echeances].sort((a, b) => a.date.localeCompare(b.date))[0].date;
+    const t = texteDuModele(c, cle, c === 'entretiens'
+      ? { logement: x.unite.logement, aujourdhui: x.jour, rang: x.rang, echeances: x.ligne.echeances.filter((e) => ouvertesB.has(`${e.entretienId}:${e.dateAnniversaire}`)) }
+      : { logement: x.unite.logement, aujourdhui: x.jour, rang: x.rang, echeance: echeanceB, ...(x.biens !== undefined && x.biens.length > 1 ? { biens: x.biens, annee: Number(echeanceB.slice(0, 4)) } : {}) }, biblio);
+    if (t !== null) return t;
+  }
   if (c === 'entretiens') {
     const ouvertes = new Set(x.unite.echeances.map((e) => e.cle));
     return texteModeleEntretien(cle as CleModeleEntretien, { logement: x.unite.logement, echeances: x.ligne.echeances.filter((e) => ouvertes.has(`${e.entretienId}:${e.dateAnniversaire}`)), aujourdhui: x.jour, rang: x.rang });
@@ -117,12 +131,13 @@ export async function apercuRelances(c: CleSuiviReglable, o: { maintenant?: Date
   const lignes = await lignesDuSuivi(c, jour);
   const journal = await journalDesEnvois(c);
   const traces = await tracesPremiers(c);
+  const biblio = await lireBibliotheque(c);
   const plan = planRelances(unitesDesLignes(c, lignes, jour, r), jour, r, journal,
-    { exclus: premiersDuJour(c, lignes, jour, r, journal, traces), refusModele: (m, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), m, u, jour) });
+    { exclus: premiersDuJour(c, lignes, jour, r, journal, traces), refusModele: (m, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), m, u, jour, biblio) });
   return {
     disponible, actives: r.relancesActives, jour,
     relances: plan.relances.map((x) => ({ cle: `${x.unite.cle}:${x.unite.personne}`, logement: x.unite.logement, nom: x.unite.nom, a: [...x.unite.a], rang: x.rang,
-      modele: libelleModeleReglage(c, x.modele), origine: libelleModeleReglage(c, x.origine), dernier: x.dernier })),
+      modele: libelleModeleReglage(c, x.modele, biblio), origine: libelleModeleReglage(c, x.origine, biblio), dernier: x.dernier })),
     arrets: plan.arrets.map((x) => ({ cle: `${x.unite.cle}:${x.unite.personne}`, logement: x.unite.logement, nom: x.unite.nom, motif: LIBELLES_ARRET[x.raison] })),
     ignores: plan.ignores.map((x) => ({ cle: `${x.unite.cle}:${x.unite.personne}`, logement: x.unite.logement, nom: x.unite.nom, motif: x.motif })),
   };
@@ -162,13 +177,14 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
   if (!r.relancesActives) return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: 0 };
   const lignes = await lignesDuSuivi(c, m.jour);
   const avec533 = c === 'entretiens' ? await colonneExisteMemo('gestion_location_rappel_entretien', 'proprietaire_id') : true;
+  const biblio = await lireBibliotheque(c);
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(541, $1::int)', [VERROU[c]]);
     const relu = await lireReglagesSuivi(c, q);
     if (!relu.relancesActives || !(await moduleSuiviActif(c))) return { mails: [] as RelancePrevue[][], arrets: 0 };
     const journal = await journalDesEnvois(c, q);
     const plan = planRelances(unitesDesLignes(c, lignes, m.jour, relu), m.jour, relu, journal,
-      { exclus: premiersDuJour(c, lignes, m.jour, relu, journal), refusModele: (mod, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), mod, u, m.jour) });
+      { exclus: premiersDuJour(c, lignes, m.jour, relu, journal), refusModele: (mod, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), mod, u, m.jour, biblio) });
     let arrets = 0;
     for (const a of plan.arrets) {
       if (await noterEnvoi(q, c, { lotId: a.unite.lotId, personne: a.unite.personne, echeance: a.echeance, sorte: 'arret', raison: a.raison, modele: a.origine, jour: m.jour, par: auteurRelance(c) })) arrets += 1;
@@ -200,7 +216,7 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
   for (const groupe of decision.mails) {
     const tete = groupe[0];
     const ligne = lignes.find((l) => l.cle === tete.unite.cle)!;
-    const t = texteRelance(c, { unite: tete.unite, ligne, modele: tete.modele, rang: tete.rang, jour: m.jour, biens: groupe.map((x) => ({ logement: x.unite.logement })) });
+    const t = texteRelance(c, { unite: tete.unite, ligne, modele: tete.modele, rang: tete.rang, jour: m.jour, biens: groupe.map((x) => ({ logement: x.unite.logement })) }, biblio);
     const b = brouillonMailSyndic({ objet: t.objet, surlignage: null, corps: `${formulePour([...tete.unite.a], {})}\n\n${t.texte}\n\n\n` }, { html: sig });
     try {
       // 🔴 un mail nominatif : UNE seule adresse de destinataire (la ligne), sans copie ni copie cachée

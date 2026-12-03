@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { CarteModelesSuivi } from './ModelesSuivi';
+
+/**
+ * ══ 🔴🔴 (Arno, 03/12/2026) LA CARTE « MODÈLES DE MAIL DU SUIVI » — les modèles du suivi, repliés, leurs badges ; Lire (l'aperçu sur un cas réel) ; Modifier
+ * (l'avertissement des variantes, les champs de fusion insérés d'un clic, à liseré) ; Supprimer un modèle utilisé : le remplaçant est exigé dans la même
+ * fenêtre. Vrai composant, route simulée : rien n'est écrit. ══
+ */
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let posts: Record<string, unknown>[];
+let container: HTMLDivElement; let root: Root;
+const modele = (cle: string, nom: string, badges: string[], o: Record<string, unknown> = {}) => ({ cle, nom, reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire',
+  modifie: false, badges, gabarit: { objet: `Objet {adresse_bien}`, corps: 'Avant le {date_echeance}.' }, apercu: { objet: 'Objet 5 rue _TEST', texte: 'Avant le 20/05/2027.' }, versions: [], ...o });
+beforeEach(() => {
+  posts = [];
+  global.fetch = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === 'POST') { const c = JSON.parse(String(init.body)) as Record<string, unknown>; posts.push(c); return { ok: true, status: 200, json: async () => ({ etat: 'ok', cle: 'perso_7' }) } as unknown as Response; }
+    return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: '_TEST Martin — 5 rue _TEST', menu: ['rappel', 'relance', 'demande'],
+      champs: [{ cle: 'adresse_bien', libelle: 'Adresse du bien' }, { cle: 'date_echeance', libelle: 'Date d’échéance' }],
+      modeles: [modele('rappel', 'Rappel — attestation d’assurance habitation', ['Premier mail', 'Relance', 'Envoi manuel']), modele('relance', 'Relance — attestation à transmettre', ['Envoi manuel'])] } }) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.restoreAllMocks(); });
+const calmer = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); }); };
+const monter = async () => { await act(async () => { root.render(createElement(CarteModelesSuivi, { cle: 'assurance_locataire', onModifie: () => undefined })); }); await calmer(); };
+const action = (cle: string, a: string) => container.querySelector(`[data-modele="${cle}"] [data-modele-action="${a}"]`) as HTMLButtonElement;
+
+describe('🔴🔴 la carte des modèles', () => {
+  it('les modèles du suivi, repliés, avec leurs badges ; quatre actions chacun ; « + Ajouter un modèle »', async () => {
+    await monter();
+    expect([...container.querySelectorAll('[data-modele]')].map((x) => x.getAttribute('data-modele'))).toEqual(['rappel', 'relance']);
+    expect([...container.querySelectorAll('[data-modele="rappel"] [data-badge]')].map((b) => b.textContent)).toEqual(['Premier mail', 'Relance', 'Envoi manuel']);
+    expect([...container.querySelectorAll('[data-modele="relance"] [data-modele-action]')].map((b) => b.textContent)).toEqual(['Lire', 'Modifier', 'Dupliquer', 'Supprimer']);
+    expect(container.querySelector('[data-modele-lecture]')).toBeNull();
+    expect(container.querySelector('[data-modele-ajouter]')).not.toBeNull();
+  });
+  it('Lire : l’aperçu rempli sur le cas réel', async () => {
+    await monter();
+    await act(async () => { action('rappel', 'lire').click(); });
+    expect(container.querySelector('[data-modele-lecture="rappel"]')?.textContent).toContain('Objet 5 rue _TEST');
+    expect(container.textContent).toContain('_TEST Martin — 5 rue _TEST');
+  });
+  it('Modifier un modèle d’origine : l’avertissement des variantes ; objet et corps à liseré ; un champ de fusion s’insère d’un clic ; Enregistrer envoie le texte', async () => {
+    await monter();
+    await act(async () => { action('relance', 'modifier').click(); });
+    expect(container.querySelector('[data-avertissement-variantes]')?.textContent).toContain('Revenir au texte d’origine');
+    const corps = container.querySelector('[data-modele-champ="corps"]') as HTMLTextAreaElement;
+    expect(corps.classList.contains('pls-saisie')).toBe(true);
+    expect((container.querySelector('[data-modele-champ="objet"]') as HTMLInputElement).classList.contains('pls-saisie')).toBe(true);
+    await act(async () => { corps.focus(); corps.setSelectionRange(corps.value.length, corps.value.length); (container.querySelector('[data-champ-fusion="adresse_bien"]') as HTMLButtonElement).click(); });
+    expect((container.querySelector('[data-modele-champ="corps"]') as HTMLTextAreaElement).value).toBe('Avant le {date_echeance}.{adresse_bien}');
+    await act(async () => { (container.querySelector('[data-modele-enregistrer]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([{ suivi: 'assurance_locataire', action: 'modele-enregistrer', cle: 'relance', nom: 'Relance — attestation à transmettre', reserve: 'rappel', pour: 'locataire', objet: 'Objet {adresse_bien}', corps: 'Avant le {date_echeance}.{adresse_bien}' }]);
+    expect(document.querySelector('[data-fermer-modele]')).not.toBeNull(); // la confirmation visuelle
+  });
+  it('🔴 Supprimer un modèle UTILISÉ : pas de « Supprimer » tant qu’aucun remplaçant n’est choisi ; rien n’est envoyé', async () => {
+    await monter();
+    await act(async () => { action('rappel', 'supprimer').click(); });
+    expect(document.querySelector('[data-remplacement-modele]')).not.toBeNull();
+    expect(document.querySelector('[data-confirmer-suppression-modele]')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+  it('Supprimer un modèle non utilisé : la confirmation, puis l’envoi (suppression logique dite dans la fenêtre)', async () => {
+    await monter();
+    await act(async () => { action('relance', 'supprimer').click(); });
+    expect(document.body.textContent).toContain('l’historique des mails déjà envoyés et le journal des passages le nommeront toujours');
+    await act(async () => { (document.querySelector('[data-confirmer-suppression-modele]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([{ suivi: 'assurance_locataire', action: 'modele-supprimer', cle: 'relance' }]);
+  });
+  it('+ Ajouter un modèle : nom, catégorie, objet, corps, champs de fusion — tous à liseré', async () => {
+    await monter();
+    await act(async () => { (container.querySelector('[data-modele-ajouter]') as HTMLButtonElement).click(); });
+    const f = container.querySelector('[data-modele-edition="nouveau"]')!;
+    expect(f.querySelector('[data-modele-champ="nom"]')?.classList.contains('pls-saisie')).toBe(true);
+    expect(f.querySelector('[data-modele-champ="reserve"]')?.classList.contains('pls-saisie')).toBe(true);
+    expect(f.querySelector('[data-avertissement-variantes]')).toBeNull();
+    expect(f.querySelectorAll('[data-champ-fusion]')).toHaveLength(2);
+  });
+});

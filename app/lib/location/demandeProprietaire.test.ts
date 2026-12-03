@@ -57,9 +57,9 @@ describe('🔴🔴 le serveur : seulement en « Date à renseigner », seulement
   });
   it('la route d’envoi : la catégorie DU MOMENT du bien, l’option « bien loué », le lien gardé sur la ligne d’où part le mail', () => {
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
-    expect(r).toContain('const demandeProprio = entretien.modele !== null && MODELES_VERS_PROPRIETAIRES.includes(entretien.modele);'); // 🔴 (19h48) + les « Suite à appel » au propriétaire
+    expect(r).toContain("const demandeProprio = entretien.modele !== null && (MODELES_VERS_PROPRIETAIRES.includes(entretien.modele) || (persoE !== undefined && persoE.cle.startsWith('p_') && entretien.locataireId !== undefined));"); // 🔴 (19h48) + les « Suite à appel » au propriétaire ; 🔴 (03/12/2026) + un modèle ajouté au propriétaire
     expect(r).toContain('{ memeLoue: demandeProprio }');
-    expect(r).toContain('refusModeleHorsReserve(entretien.modele, reserve, dest.sorte, demandeProprio ? await categorieDuBien(entretien.lotId) : null)');
+    expect(r).toContain("const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || persoE?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);"); // 🔴 (03/12/2026) le refus d'origine, avec la bibliothèque du suivi
     expect(r).toContain('const ligne = entretien.locataireId !== undefined ? { locataireId: entretien.locataireId } : { proprietaireId: dest.id };');
     expect(readFileSync('db/migrations/534_location_mail_entretien_demande_proprietaire.sql', 'utf8')).toContain("'p_demande'));");
   });
@@ -104,7 +104,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à appel » AU PR
     expect(M.refusModeleHorsReserve('appel_echange', null, 'proprietaire', 'date_a_renseigner')).toMatch(/s’adresse à un locataire/);
     // le lien envoi ↔ ligne : enregistrées sous la clé de leur libellé (aucune migration)
     expect([M.modeleEnregistre('p_info_echange'), M.modeleEnregistre('p_info_message'), M.modeleEnregistre('rappel')]).toEqual(['p_appel_echange', 'p_appel_message', 'rappel']);
-    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8')).toContain('const demandeProprio = entretien.modele !== null && MODELES_VERS_PROPRIETAIRES.includes(entretien.modele);');
+    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8')).toContain("const demandeProprio = entretien.modele !== null && (MODELES_VERS_PROPRIETAIRES.includes(entretien.modele) || (persoE !== undefined && persoE.cle.startsWith('p_') && entretien.locataireId !== undefined));");
   });
   it('la proposition après « Noter un appel » : au propriétaire d’un bien loué, la version « recherche d’information » ; injoignable : rien ; sinon inchangé', () => {
     expect(['joint', 'promet_facture', 'messagerie', 'injoignable'].map((r) => M.modeleSuiteAppel(r, 'proprietaire', true))).toEqual(['p_info_echange', 'p_info_echange', 'p_info_message', null]);

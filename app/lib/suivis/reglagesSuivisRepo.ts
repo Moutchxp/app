@@ -1,7 +1,8 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from '../location/sondeLocation';
-import { differencesReglages, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { differencesReglages, menuDuSuivi, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import type { Bibliotheque } from './modelesMail';
 import type { EnvoiDuJournal, RaisonArret, SorteEnvoi } from './relancesSuivis';
 
 /**
@@ -42,8 +43,8 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
 }
 
 /** Écrit l'état `apres` (la ligne du suivi et ses modèles) et une ligne de journal par changement. Dans la transaction `q`. */
-async function ecrire(q: RequeteTx, c: CleSuiviReglable, avant: ReglagesSuivi, apres: ReglagesSuivi, auteur: Auteur): Promise<number> {
-  const diff = differencesReglages(c, avant, apres);
+export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant: ReglagesSuivi, apres: ReglagesSuivi, auteur: Auteur, biblio?: Bibliotheque | null): Promise<number> {
+  const diff = differencesReglages(c, avant, apres, biblio);
   if (diff.length === 0) return 0;
   const par = auteur.libelle.trim() || 'inconnu';
   await q(`INSERT INTO gestion_suivi_reglage (suivi, jours_avant, heure_debut, heure_fin, report_jour_ouvre, modele_premier, relances_actives, periodicites, echeance_mois_jour,
@@ -74,11 +75,13 @@ export type IssueReglages = { etat: 'ok'; changements: number; reglages: Reglage
 /** Enregistre la saisie des réglages d'un suivi (relue sous verrou, vérifiée) ; l'interrupteur des relances n'y passe pas (`poserRelancesActives`). */
 export async function enregistrerReglagesSuivi(c: CleSuiviReglable, brut: unknown, auteur: Auteur): Promise<IssueReglages> {
   if (!(await reglagesDisponibles())) return { etat: 'sans_schema', motif: SANS_541 };
+  // 🔴 (03/12/2026) le menu VIVANT du suivi : ses modèles supprimés retirés, ses modèles ajoutés compris
+  const biblio = await (await import('./modelesMailRepo')).lireBibliotheque(c);
   return withTransaction(async (q) => {
     const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
-    const v = verifierReglages(c, brut, avant);
+    const v = verifierReglages(c, brut, avant, menuDuSuivi(c, biblio));
     if (!v.ok) return { etat: 'refus' as const, motif: v.motif };
-    const n = await ecrire(q, c, avant, v.reglages, auteur);
+    const n = await ecrireReglagesTx(q, c, avant, v.reglages, auteur, biblio);
     return { etat: 'ok' as const, changements: n, reglages: v.reglages };
   });
 }
@@ -88,7 +91,7 @@ export async function poserRelancesActives(c: CleSuiviReglable, actif: boolean, 
   if (!(await reglagesDisponibles())) return { etat: 'sans_schema', motif: SANS_541 };
   return withTransaction(async (q) => {
     const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
-    const n = await ecrire(q, c, avant, { ...avant, relancesActives: actif }, auteur);
+    const n = await ecrireReglagesTx(q, c, avant, { ...avant, relancesActives: actif }, auteur);
     return { etat: 'ok' as const, changements: n, reglages: { ...avant, relancesActives: actif } };
   });
 }

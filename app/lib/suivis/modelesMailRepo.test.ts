@@ -1,0 +1,136 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { reglagesParDefaut, menuDuSuivi, type ReglagesSuivi } from './reglagesSuivis';
+import { gabaritDepuisCode, libelleDuModele, modelesVivants, refusModeleBiblio, texteDuModele, type Bibliotheque } from './modelesMail';
+
+/**
+ * ══ 🔴🔴 (Arno, 03/12/2026) LES MODÈLES DE MAIL DES SUIVIS — base simulée (une petite table en mémoire) : rien n'est écrit pour de bon.
+ *   · la suppression d'un modèle UTILISÉ par un réglage est BLOQUÉE tant qu'un remplaçant n'est pas choisi ; choisi, les réglages passent au remplaçant ;
+ *   · la suppression est LOGIQUE : jamais de DELETE ; l'historique nomme toujours le modèle ; un envoi avec lui est refusé ;
+ *   · un modèle ajouté entre dans les menus de SON suivi, et d'aucun autre ;
+ *   · chaque geste écrit une version : qui, quand, l'ancienne et la nouvelle (le premier changement d'un modèle d'origine : l'ancienne = le texte du code). ══
+ */
+interface Rangee { id: number; suivi: string; cle: string | null; nom: string; reserve: string; origine: string; objet: string | null; corps: string | null; supprime: boolean; pour: string }
+const h = vi.hoisted(() => ({ table: [] as Rangee[], versions: [] as unknown[][], sql: [] as string[], reglages: null as unknown, ecritsReglages: [] as unknown[] }));
+let seq = 100;
+async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string, unknown>[]; rowCount?: number }> {
+  const s = sql.replace(/\s+/g, ' ').trim();
+  h.sql.push(s);
+  if (s.startsWith('SELECT id::text, cle, nom, reserve')) return { rows: h.table.filter((r) => r.suivi === p[0] && r.cle !== null).map((r) => ({ ...r, id: String(r.id) })) };
+  if (s.startsWith("INSERT INTO gestion_suivi_modele (suivi, cle, origine, pour, nom, reserve, cree_par, modifie_par) VALUES ($1, $2, 'systeme'")) {
+    if (!h.table.some((r) => r.suivi === p[0] && r.cle === p[1])) h.table.push({ id: ++seq, suivi: String(p[0]), cle: String(p[1]), origine: 'systeme', pour: String(p[2]), nom: String(p[3]), reserve: String(p[4]), objet: null, corps: null, supprime: false });
+    return { rows: [] };
+  }
+  if (s.startsWith("INSERT INTO gestion_suivi_modele (suivi, cle, origine, pour, nom, reserve, objet, corps")) {
+    const id = ++seq; h.table.push({ id, suivi: String(p[0]), cle: null, origine: 'perso', pour: String(p[1]), nom: String(p[2]), reserve: String(p[3]), objet: String(p[4]), corps: String(p[5]), supprime: false });
+    return { rows: [{ id: String(id) }] };
+  }
+  if (s.startsWith('UPDATE gestion_suivi_modele SET cle = $2')) { h.table.find((r) => r.id === p[0])!.cle = String(p[1]); return { rows: [], rowCount: 1 }; }
+  if (s.startsWith('UPDATE gestion_suivi_modele SET objet = $2, corps = $3')) { const r = h.table.find((x) => x.id === p[0])!; r.objet = p[1] as string | null; r.corps = p[2] as string | null; return { rows: [], rowCount: 1 }; }
+  if (s.startsWith('UPDATE gestion_suivi_modele SET nom = $2')) { const r = h.table.find((x) => x.id === p[0])!; r.nom = String(p[1]); r.reserve = String(p[2]); r.objet = String(p[3]); r.corps = String(p[4]); return { rows: [], rowCount: 1 }; }
+  if (s.startsWith('UPDATE gestion_suivi_modele SET supprime_le = now()')) { h.table.find((x) => x.id === p[0])!.supprime = true; return { rows: [], rowCount: 1 }; }
+  if (s.startsWith('INSERT INTO gestion_suivi_modele_version')) { h.versions.push(p); return { rows: [] }; }
+  if (s.startsWith('SELECT nouvel_objet AS o')) { const v = h.versions.find((x) => x[0] === p[0] && (x[3] === 'creation' || x[3] === 'duplication')); return { rows: v ? [{ o: v[10], c: v[11] }] : [] }; }
+  if (s.startsWith('SELECT jours_avant')) {
+    const r = h.reglages as ReglagesSuivi;
+    return { rows: [{ jours_avant: r.joursAvant, heure_debut: r.heureDebut, heure_fin: r.heureFin, report_jour_ouvre: r.reportJourOuvre, modele_premier: r.modelePremier, relances_actives: false,
+      periodicites: r.periodicites, echeance_mois_jour: r.echeanceMoisJour, jours_fenetre: r.joursFenetre, lancement: r.lancement, cadence_alerte_jours: r.cadenceAlerteJours }] };
+  }
+  if (s.startsWith('SELECT modele, delai_jours')) return { rows: (h.reglages as ReglagesSuivi).relances.map((x) => ({ modele: x.modele, delai_jours: x.delaiJours, max_relances: x.maxRelances, modele_relance: x.modeleRelance })) };
+  if (s.startsWith('INSERT INTO gestion_suivi_reglage ') || s.startsWith('INSERT INTO gestion_suivi_reglage_relance') || s.startsWith('INSERT INTO gestion_suivi_reglage_journal')) { h.ecritsReglages.push([s.slice(0, 50), p]); return { rows: [] }; }
+  throw new Error(`requête non prévue : ${s.slice(0, 120)}`);
+}
+vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
+vi.mock('../location/sondeLocation', () => ({ colonneExisteMemo: async () => true }));
+const repo = await import('./modelesMailRepo');
+const AUTEUR = { id: 5, libelle: '_TEST a.jorel' };
+const biblio = (suivi: Bibliotheque['suivi']): Bibliotheque => ({ suivi, modeles: h.table.filter((r) => r.suivi === suivi && r.cle !== null).map((r) => ({ id: r.id, cle: r.cle!, nom: r.nom,
+  reserve: r.reserve as never, origine: r.origine as never, objet: r.objet, corps: r.corps, supprime: r.supprime })) });
+beforeEach(() => { h.table = []; h.versions = []; h.sql = []; h.ecritsReglages = []; h.reglages = reglagesParDefaut('assurance_locataire'); });
+
+describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () => {
+  it('BLOQUÉE sans remplaçant : rien n’est écrit, la raison dit qui l’utilise', async () => {
+    const r = await repo.supprimerModele('assurance_locataire', 'rappel', undefined, AUTEUR);
+    expect(r).toMatchObject({ etat: 'remplacement_requis', usages: { premier: true, relances: ['rappel'] } });
+    expect((r as { motif: string }).motif).toContain('le premier mail et 1 réglage de relance');
+    expect(h.sql.filter((x) => /^(INSERT|UPDATE|DELETE)/.test(x))).toEqual([]);
+  });
+  it('un remplaçant hors du menu du suivi : toujours bloquée', async () => {
+    expect((await repo.supprimerModele('assurance_locataire', 'rappel', 'rappel', AUTEUR)).etat).toBe('remplacement_requis');
+    expect((await repo.supprimerModele('assurance_locataire', 'rappel', 'perso_99', AUTEUR)).etat).toBe('remplacement_requis');
+  });
+  it('avec un remplaçant : les réglages passent au remplaçant (journalisé), puis le modèle est marqué supprimé — jamais de DELETE', async () => {
+    expect(await repo.supprimerModele('assurance_locataire', 'rappel', 'relance', AUTEUR)).toEqual({ etat: 'ok', cle: 'rappel' });
+    const journal = h.ecritsReglages.filter((x) => String((x as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_reglage_journal')).map((x) => ((x as unknown[])[1] as unknown[]).slice(1, 5));
+    expect(journal).toEqual([['modelePremier', 'Premier mail : modèle', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre'],
+      ['relance.rappel.modeleRelance', 'Relance « Rappel — attestation d’assurance habitation » : modèle de relance', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre']]);
+    expect(h.table.find((r) => r.cle === 'rappel')?.supprime).toBe(true);
+    expect(h.sql.some((x) => x.startsWith('DELETE'))).toBe(false);
+    expect(h.versions.map((v) => v[3])).toEqual(['suppression']);
+  });
+  it('un modèle non utilisé par un réglage (« Suite à appel ») : supprimé sans remplaçant ; un modèle prérempli, son propre modèle de relance, est « utilisé »', async () => {
+    expect(await repo.supprimerModele('assurance_locataire', 'appel_message', undefined, AUTEUR)).toEqual({ etat: 'ok', cle: 'appel_message' });
+    expect((await repo.supprimerModele('assurance_locataire', 'depasse_2', undefined, AUTEUR)).etat).toBe('remplacement_requis');
+  });
+});
+
+describe('🔴🔴 la suppression est LOGIQUE : l’historique reste lisible', () => {
+  it('le modèle supprimé disparaît des listes et des menus, l’historique le nomme toujours ; un envoi avec lui est refusé', async () => {
+    const cree = await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'Objet {adresse_bien}', corps: 'Corps {date_echeance}' }, AUTEUR);
+    const cle = (cree as { cle: string }).cle;
+    expect(cle).toMatch(/^perso_\d+$/);
+    await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR);
+    const b = biblio('assurance_locataire');
+    expect(modelesVivants('assurance_locataire', b).some((m) => m.cle === cle)).toBe(false);
+    expect(menuDuSuivi('assurance_locataire', b)).not.toContain(cle);
+    expect(libelleDuModele('assurance_locataire', cle, b)).toBe('_TEST modèle (supprimé)');
+    expect(refusModeleBiblio('assurance_locataire', cle, { categorieSuivi: 'alerte' }, b)).toContain('a été supprimé');
+    // un modèle d'origine supprimé : son libellé d'origine dans l'historique
+    await repo.supprimerModele('assurance_locataire', 'appel_message', undefined, AUTEUR);
+    expect(libelleDuModele('assurance_locataire', 'appel_message', biblio('assurance_locataire'))).toBe('Suite à appel — message laissé');
+    expect(texteDuModele('assurance_locataire', 'appel_message', { logement: 'x', aujourdhui: '2027-01-01', echeance: '2026-12-01' }, biblio('assurance_locataire'))).toBeNull();
+  });
+});
+
+describe('🔴🔴 un modèle ajouté : dans les menus de SON suivi seulement', () => {
+  it('« Modèle de mail utilisé » et « Modèle de relance » du suivi le proposent ; l’autre suivi, non ; la fenêtre le propose dans sa catégorie', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_pno', { nom: '_TEST modèle', reserve: 'urgence', objet: 'PNO {adresse_bien}', corps: 'Retard : {jours_de_retard}' }, AUTEUR)) as { cle: string }).cle;
+    expect(cle).toMatch(/^p_perso_\d+$/); // la PNO s'adresse au propriétaire
+    expect(menuDuSuivi('assurance_pno', biblio('assurance_pno'))).toContain(cle);
+    expect(menuDuSuivi('assurance_locataire', biblio('assurance_locataire'))).not.toContain(cle);
+    expect(menuDuSuivi('entretiens', biblio('entretiens'))).not.toContain(cle);
+    expect(refusModeleBiblio('assurance_pno', cle, { categorieSuivi: 'depasse' }, biblio('assurance_pno'))).toBeNull();
+    expect(refusModeleBiblio('assurance_pno', cle, { categorieSuivi: 'alerte' }, biblio('assurance_pno'))).toContain('ne convient plus');
+    expect(texteDuModele('assurance_pno', cle, { logement: '5 rue _TEST', aujourdhui: '2027-01-11', echeance: '2027-01-01' }, biblio('assurance_pno'))).toEqual({ objet: 'PNO 5 rue _TEST', texte: 'Retard : 10 jours' });
+  });
+  it('un nom déjà pris, une catégorie absente : refusé', async () => {
+    expect(await repo.enregistrerModele('assurance_locataire', { nom: 'Relance — attestation à transmettre', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)).toMatchObject({ etat: 'refus' });
+    expect(await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', objet: 'o', corps: 'c' }, AUTEUR)).toEqual({ etat: 'refus', motif: 'Choisissez la catégorie du modèle.' });
+  });
+});
+
+describe('🔴🔴 la traçabilité des versions', () => {
+  it('le premier changement d’un modèle d’origine : l’ancienne version est le texte du code (champs de fusion) ; le modèle prend le nouveau texte', async () => {
+    const g = gabaritDepuisCode('assurance_locataire', 'relance')!;
+    await repo.enregistrerModele('assurance_locataire', { cle: 'relance', objet: 'Nouvel objet {adresse_bien}', corps: 'Nouveau corps' }, AUTEUR);
+    expect(h.versions).toHaveLength(1);
+    const v = h.versions[0];
+    expect([v[3], v[6], v[7], v[10], v[11], v[14]]).toEqual(['modification', g.objet, g.corps, 'Nouvel objet {adresse_bien}', 'Nouveau corps', '_TEST a.jorel']);
+    expect(texteDuModele('assurance_locataire', 'relance', { logement: '9 rue _TEST', aujourdhui: '2027-01-01', echeance: '2027-01-20' }, biblio('assurance_locataire'))).toEqual({ objet: 'Nouvel objet 9 rue _TEST', texte: 'Nouveau corps' });
+  });
+  it('« Revenir au texte d’origine » : le texte du code revient (ses variantes), la version remplacée est conservée', async () => {
+    await repo.enregistrerModele('assurance_locataire', { cle: 'relance', objet: 'A', corps: 'B' }, AUTEUR);
+    await repo.revenirAuTexteOrigine('assurance_locataire', 'relance', AUTEUR);
+    expect(h.versions.map((v) => [v[3], v[6], v[7]])).toEqual([['modification', gabaritDepuisCode('assurance_locataire', 'relance')!.objet, gabaritDepuisCode('assurance_locataire', 'relance')!.corps], ['retour_origine', 'A', 'B']]);
+    expect(h.table.find((r) => r.cle === 'relance')).toMatchObject({ objet: null, corps: null });
+  });
+  it('un modèle ajouté modifié : ancien nom, ancienne catégorie, ancien texte ; dupliqué : une création « duplication » de la même catégorie', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'appel', objet: 'o1', corps: 'c1' }, AUTEUR)) as { cle: string }).cle;
+    await repo.enregistrerModele('assurance_locataire', { cle, nom: '_TEST modèle', reserve: 'rappel', objet: 'o2', corps: 'c2' }, AUTEUR);
+    expect(h.versions.map((v) => [v[3], v[4], v[5], v[6], v[7], v[9], v[10], v[11]])).toEqual([
+      ['creation', null, null, null, null, 'appel', 'o1', 'c1'], ['modification', '_TEST modèle', 'appel', 'o1', 'c1', 'rappel', 'o2', 'c2']]);
+    const copie = await repo.dupliquerModele('assurance_locataire', cle, AUTEUR);
+    expect(copie.etat).toBe('ok');
+    expect(h.table.find((r) => r.cle === (copie as { cle: string }).cle)).toMatchObject({ nom: 'Copie de _TEST modèle', reserve: 'rappel', objet: 'o2', corps: 'c2' });
+    expect(h.versions.at(-1)?.[3]).toBe('duplication');
+  });
+});

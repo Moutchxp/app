@@ -31,6 +31,11 @@ beforeEach(() => {
   dateInter = { disponible: true, actif: true, poseLe: null, posePar: null, journal: [] };
   const reglages = reglagesParDefaut('entretiens');
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+    // 🔴 (03/12/2026) la carte « Modèles de mail du suivi »
+    if (init?.method !== 'POST' && String(u).includes('modelesSuivi=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: '_TEST Durand — 7 rue _TEST',
+      champs: [{ cle: 'adresse_bien', libelle: 'Adresse du bien' }], menu: ['rappel'],
+      modeles: [{ cle: 'rappel', nom: 'Rappel d’entretien', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
+        badges: ['Premier mail', 'Relance', 'Envoi manuel'], gabarit: { objet: 'Entretien à prévoir — {adresse_bien}', corps: 'Bonjour {adresse_bien}' }, apercu: { objet: 'Entretien à prévoir — 7 rue _TEST', texte: 'Bonjour 7 rue _TEST' }, versions: [] }] } }) } as unknown as Response;
     // 🔴 (03/12/2026) les réglages du suivi (Paramètres › Suivis)
     if (init?.method !== 'POST' && String(u).includes('reglagesSuivi=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, reglages, defauts: reglages,
       menu: [{ cle: 'rappel', libelle: 'Rappel d’entretien' }], relancables: [], relances: { disponible: true, actives: false, jour: '2026-12-02', relances: [], arrets: [], ignores: [] }, envois: [], journal: [] } }) } as unknown as Response;

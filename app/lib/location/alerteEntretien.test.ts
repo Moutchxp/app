@@ -102,6 +102,8 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: unknown[] }> {
 vi.mock('../suivis/reglagesSuivisRepo', async () => { const { reglagesParDefaut } = await import('../suivis/reglagesSuivis');
   return { lireReglagesSuivi: async (c: Parameters<typeof reglagesParDefaut>[0]) => reglagesParDefaut(c), noterEnvoi: async () => true, noterArretJustificatif: async () => undefined,
     journalDesEnvois: async () => [], journalEnvoisDisponible: async () => false, reglagesDisponibles: async () => false }; });
+// 🔴 (03/12/2026) la bibliothèque des modèles (542) : aucun modèle modifié ni ajouté — les textes du code
+vi.mock('../suivis/modelesMailRepo', () => ({ lireBibliotheque: async (c: string) => ({ suivi: c, modeles: [] }), modelesDisponible: async () => false }));
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async (t: string) => t !== 'gestion_location_appel_entretien' }));
 // 🔴 (Arno, 02/12/2026, 10h34) le module « Entretiens » actif (réglage par défaut) ; l'interrupteur par module a son épreuve

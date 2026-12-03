@@ -38,8 +38,8 @@ import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouill
 import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
-import { marqueEntretien, MODELES_VERS_PROPRIETAIRES, refusModeleHorsReserve } from '../../../../../lib/location/mailEntretien';
-import { marqueSuivi, refusModeleSuivi } from '../../../../../lib/suivis/modelesSuivis';
+import { marqueEntretien, MODELES_VERS_PROPRIETAIRES } from '../../../../../lib/location/mailEntretien';
+import { marqueSuivi } from '../../../../../lib/suivis/modelesSuivis';
 import { biensDuMailTaxeFonciere, categorieDuSuiviPourMarque, noterMailSuivi } from '../../../../../lib/suivis/suiviAnnuelRepo';
 import { categorieDuBien, reserveDuBien } from '../../../../../lib/location/suiviEntretienRepo';
 import { cibleDuBien, noterMailEntretien, refusMailEntretien } from '../../../../../lib/location/mailEntretienRepo';
@@ -265,7 +265,10 @@ export async function POST(request: Request): Promise<Response> {
     if (motifS !== null) return Response.json({ erreur: motifS, code: 'invalide' }, { status: 422 });
     const categorie = await categorieDuSuiviPourMarque(suiviAnnuel.suivi, suiviAnnuel.lotId, suiviAnnuel.locataireId ?? null);
     if (categorie === null) return Response.json({ erreur: 'Cette ligne n’est plus suivie : le mail n’est pas envoyé ; votre brouillon est conservé.', code: 'invalide' }, { status: 422 });
-    const horsS = refusModeleSuivi(suiviAnnuel.suivi, suiviAnnuel.modele, categorie);
+    // 🔴 (03/12/2026) la bibliothèque du suivi : un modèle supprimé, ou ajouté hors de sa catégorie, est refusé
+    const { refusModeleBiblio } = await import('../../../../../lib/suivis/modelesMail');
+    const horsS = refusModeleBiblio(suiviAnnuel.suivi, suiviAnnuel.modele, { categorieSuivi: categorie },
+      await (await import('../../../../../lib/suivis/modelesMailRepo')).lireBibliotheque(suiviAnnuel.suivi));
     if (horsS !== null) return Response.json({ erreur: horsS, code: 'invalide' }, { status: 422 });
     const bienS = await cibleDuBien(suiviAnnuel.lotId);
     if (bienS === null) return Response.json({ erreur: 'Bien introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
@@ -288,7 +291,9 @@ export async function POST(request: Request): Promise<Response> {
     const dest = entretien.proprietaireId !== undefined ? { sorte: 'proprietaire' as const, id: entretien.proprietaireId } : { sorte: 'locataire' as const, id: entretien.locataireId! };
     // 🔴 (Arno, 01/12/2026, 18h04) « Demande au propriétaire » : au propriétaire du bien même loué (un mail par propriétaire) ; la ligne d'où il part reste la sienne
     // 🔴 (19h48) + les « Suite à appel » au propriétaire (recherche d'information) : la même règle
-    const demandeProprio = entretien.modele !== null && MODELES_VERS_PROPRIETAIRES.includes(entretien.modele);
+    const biblioE = await (await import('../../../../../lib/suivis/modelesMailRepo')).lireBibliotheque('entretiens');
+    const persoE = entretien.modele !== null && /perso_/.test(entretien.modele) ? biblioE.modeles.find((m) => m.cle === entretien.modele) : undefined;
+    const demandeProprio = entretien.modele !== null && (MODELES_VERS_PROPRIETAIRES.includes(entretien.modele) || (persoE !== undefined && persoE.cle.startsWith('p_') && entretien.locataireId !== undefined));
     const motif = await refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio });
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
     // 🔴🔴 (Arno, 01/12/2026, 15h35) la réserve de l'échéance DU MOMENT (la date a pu passer entre l'aperçu et l'envoi) : un modèle d'une autre réserve est
@@ -296,7 +301,9 @@ export async function POST(request: Request): Promise<Response> {
     if (entretien.modele !== null) {
       const reserve = await reserveDuBien(entretien.lotId);
       // et le modèle doit être celui du destinataire (locataire / propriétaire)
-      const horsReserve = refusModeleHorsReserve(entretien.modele, reserve, dest.sorte, demandeProprio ? await categorieDuBien(entretien.lotId) : null);
+      // 🔴 (03/12/2026) la bibliothèque du suivi : un modèle supprimé, ou ajouté hors de sa catégorie, est refusé
+      const { refusModeleBiblio } = await import('../../../../../lib/suivis/modelesMail');
+      const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || persoE?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);
       if (horsReserve !== null) return Response.json({ erreur: horsReserve, code: 'invalide', reserve }, { status: 422 });
     }
     const bien = await cibleDuBien(entretien.lotId);

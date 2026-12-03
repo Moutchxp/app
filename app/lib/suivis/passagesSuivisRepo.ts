@@ -14,6 +14,7 @@ import { lireMailsDuSuivi, lireSuiviAnnuel, suivisAnnuelsDisponibles } from './s
 import { mentionAvisNonRecu } from './calendrierTaxeFonciere';
 import { moduleSuiviActif } from './modulesSuivisRepo';
 import { lireReglagesSuivi, noterEnvoi } from './reglagesSuivisRepo';
+import { lireBibliotheque } from './modelesMailRepo';
 import type { ReglagesSuivi } from './reglagesSuivis';
 import {
   cleEnvoiAlerteSuivi, cleEnvoiQuinzeSeptembre, cleEnvoiRappelSuivi, cleTraceAlerteSuivi, cleTraceQuinzeSeptembre, cleTraceRappelSuivi, jourDuMailQuinzeSeptembre, mailAlerteDateSuivi,
@@ -95,7 +96,7 @@ export async function apercuSuivi(c: CleSuiviAnnuel, o: { maintenant?: Date } = 
   const jour = jourDuProchainPassage(momentParis(o.maintenant ?? new Date()), reglages);
   const disponible = await suivisAnnuelsDisponibles();
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour });
-  const plan = disponible ? planRappelsSuivi(c, lu.lignes, jour, await tracesRappels(c), reglages) : { rappels: [], ignores: [] };
+  const plan = disponible ? planRappelsSuivi(c, lu.lignes, jour, await tracesRappels(c), reglages, await lireBibliotheque(c)) : { rappels: [], ignores: [] };
   const alertes = disponible ? planAlertesSuivi(c, lu.lignes, jour, await tracesAlertes(c), reglages) : [];
   return {
     disponible, jour, reglages,
@@ -115,7 +116,7 @@ async function apercuTaxeFonciere(o: { maintenant?: Date }) {
   const jour = prochainQuinzeSeptembre(m.jour, reglages);
   const disponible = await suivisAnnuelsDisponibles();
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour });
-  const plan = disponible ? planMailQuinzeSeptembre(lu.lignes, jour, await tracesQuinzeSeptembre(), reglages) : { mails: [], ignores: [], jourEnvoi: jour };
+  const plan = disponible ? planMailQuinzeSeptembre(lu.lignes, jour, await tracesQuinzeSeptembre(), reglages, await lireBibliotheque(c)) : { mails: [], ignores: [], jourEnvoi: jour };
   const jourAlertes = jourDuProchainPassage(m, reglages);
   const luAlertes = jourAlertes === jour ? lu : await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jourAlertes });
   const alertes = disponible ? planAlertesSuivi(c, luAlertes.lignes, jourAlertes, await tracesAlertes(c), reglages) : [];
@@ -146,12 +147,13 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   if (await passagesDuJour(c, 'rappel', m.jour)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: m.jour });
+  const biblio = await lireBibliotheque(c);
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU[c] * 100 + VERROU_ENVOI.rappel]);
     if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
     if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
-    const plan = planRappelsSuivi(c, lu.lignes, m.jour, await tracesRappels(c, q as typeof query), reglages);
+    const plan = planRappelsSuivi(c, lu.lignes, m.jour, await tracesRappels(c, q as typeof query), reglages, biblio);
     const detail = { rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'interrupteur_coupe', 0, $3, $4::jsonb)`,
@@ -215,12 +217,13 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
   if (await passagesDuJour(c, 'rappel', m.jour)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: m.jour });
   const annee = Number(m.jour.slice(0, 4));
+  const biblio = await lireBibliotheque(c);
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(537, $1::int)', [VERROU[c] * 100 + VERROU_ENVOI.rappel]);
     if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
     if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
-    const plan = planMailQuinzeSeptembre(lu.lignes, m.jour, await tracesQuinzeSeptembre(q as typeof query), reglages);
+    const plan = planMailQuinzeSeptembre(lu.lignes, m.jour, await tracesQuinzeSeptembre(q as typeof query), reglages, biblio);
     const detail = { mails: plan.mails.map(resumeQuinze), ignores: plan.ignores };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'interrupteur_coupe', 0, $3, $4::jsonb)`,

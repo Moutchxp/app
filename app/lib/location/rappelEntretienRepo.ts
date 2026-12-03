@@ -9,6 +9,7 @@ import {
   AUTEUR_RAPPEL_AUTO, cleEnvoiRappel, cleTrace, dansLaFenetre, jourDuProchainPassage, LIBELLES_RAISON, planDuPassage, type IgnorePrevu, type RappelPrevu,
 } from './rappelEntretien';
 import { lireReglagesSuivi, noterEnvoi } from '../suivis/reglagesSuivisRepo';
+import { lireBibliotheque } from '../suivis/modelesMailRepo';
 import type { ReglagesSuivi } from '../suivis/reglagesSuivis';
 
 /**
@@ -72,7 +73,7 @@ export async function apercuRappels(o: { maintenant?: Date } = {}): Promise<Aper
   const disponible = await rappelAutoDisponible();
   const interrupteur = await lireInterrupteur();
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: jour });
-  const plan = planDuPassage(lu.lignes, jour, disponible ? await tracesPosees() : new Set(), reglages);
+  const plan = planDuPassage(lu.lignes, jour, disponible ? await tracesPosees() : new Set(), reglages, await lireBibliotheque('entretiens'));
   const passages = !disponible ? [] : (await query<{ jour: string; sorte: string; envoyes: number; ignores: number; le: string; detail: unknown }>(
     `SELECT jour::text, sorte, envoyes, ignores, to_char(passe_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, detail
        FROM gestion_location_rappel_entretien_passage ORDER BY passe_le DESC, id DESC LIMIT 30`)).rows;
@@ -109,12 +110,13 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: m.jour });
   const avec528 = await mailsEntretienDisponible();
   const avec533 = await colonneExisteMemo('gestion_location_rappel_entretien', 'proprietaire_id');
+  const biblio = await lireBibliotheque('entretiens');
   const decision = await withTransaction(async (q) => {
     // un seul passage à la fois ; tout est relu SOUS le verrou (deux processus, deux passes)
     await q('SELECT pg_advisory_xact_lock(529, 1)');
     if (await dejaPasse(q as typeof query)) return { etat: 'deja_passe' as const };
     const inter = await q<{ actif: boolean }>('SELECT actif FROM gestion_location_rappel_entretien_interrupteur ORDER BY pose_le DESC, id DESC LIMIT 1');
-    const plan = planDuPassage(lu.lignes, m.jour, await tracesPosees(q as typeof query), reglages);
+    const plan = planDuPassage(lu.lignes, m.jour, await tracesPosees(q as typeof query), reglages, biblio);
     const detail = { rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores.map(resumeIgnore) };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_location_rappel_entretien_passage (jour, sorte, envoyes, ignores, detail) VALUES ($1, 'interrupteur_coupe', 0, $2, $3::jsonb)`,

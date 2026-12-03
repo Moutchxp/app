@@ -2,6 +2,7 @@ import { libelleEntretien } from './entretien';
 import { statutEcheance, type EcheanceEntretien, type LigneEntretien } from './suiviEntretien';
 import { cleModeleReglage, dansLeCreneau, jourDuPremierEnvoi, jourDuProchainPassageRegle, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from '../suivis/reglagesSuivis';
 import { texteModeleEntretien, type CleModeleEntretien } from './mailEntretien';
+import { texteDuModele, type Bibliotheque } from '../suivis/modelesMail';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS, LOT E3 — LE RAPPEL AUTOMATIQUE À J-45 : LES RÈGLES (Arno, 01/12/2026, 11h34). PUR. ═════════════════════════════════════
@@ -51,7 +52,8 @@ export interface IgnorePrevu { cle: string; logement: string; locataire: string;
  * LE PLAN D'UN PASSAGE (le jour `jour`) : pour chaque ligne (bien × locataire), les échéances DUES (leur jour de rappel est arrivé), pas encore passées, sans
  * trace → UN mail qui les cite toutes ; les ignorées et pourquoi (une échéance dépassée sans rappel, une adresse manquante). PUR.
  */
-export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, r: ReglagesSuivi = DEFAUT): { rappels: RappelPrevu[]; ignores: IgnorePrevu[] } {
+export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, r: ReglagesSuivi = DEFAUT,
+  /** 🔴 (03/12/2026) la bibliothèque du suivi : un modèle modifié ou ajouté prend son texte enregistré ; sinon le texte du code */ biblio: Bibliotheque | null = null): { rappels: RappelPrevu[]; ignores: IgnorePrevu[] } {
   const rappels: RappelPrevu[] = []; const ignores: IgnorePrevu[] = [];
   for (const l of lignes) {
     // 🔴 (16h59) « Propriétaire à renseigner » : personne à qui écrire — aucun rappel
@@ -65,7 +67,9 @@ export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, t
     if (dues.length === 0) continue;
     if (l.locataire.emails.length === 0) { ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'adresse_manquante', entretiens: dues.map((e) => libelleEntretien(e)) }); continue; }
     // 🔴 (16h20) le propriétaire d'un bien vacant : son modèle « Rappel d'entretien (propriétaire) » ; 🔴 (03/12/2026) le modèle réglé (« Rappel d'entretien » par défaut)
-    const m = texteModeleEntretien(cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire') as CleModeleEntretien, { logement, echeances: dues, aujourdhui: jour });
+    const cleM = cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire');
+    const m = biblio === null ? texteModeleEntretien(cleM as CleModeleEntretien, { logement, echeances: dues, aujourdhui: jour })
+      : texteDuModele('entretiens', cleM, { logement, echeances: dues, aujourdhui: jour }, biblio) ?? texteModeleEntretien('rappel', { logement, echeances: dues, aujourdhui: jour });
     rappels.push({ cle: l.cle, lotId: l.lotId, locataireId: l.locataire.locataireId, ...(l.pour === 'proprietaire' ? { pour: 'proprietaire' as const } : {}), logement, locataire: l.locataire.nom, a: [...l.locataire.emails],
       echeances: dues, objet: m.objet, texte: m.texte, modele: cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire') });
   }

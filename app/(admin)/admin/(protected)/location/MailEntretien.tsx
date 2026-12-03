@@ -15,7 +15,9 @@ import { ModuleMailSuivi, TITRE_BIBLIOTHEQUE } from './SuiviMail';
 import { ListeChoix } from './ListeChoix';
 import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances } from '../../../../lib/suivis/moteurSuivi';
-import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, texteModeleSuivi, type BienDuModele, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
+import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, reservesDeCategorie, texteModeleSuivi, titreReserveSuivi, type BienDuModele, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
+import { ajoutesDeLaReserve, estClePerso, estSupprime, libelleDuModele, texteDuModele, type Bibliotheque } from '../../../../lib/suivis/modelesMail';
+import { useBibliotheque } from './bibliothequeClient';
 
 /**
  * 🔴🔴 (Arno, 01/12/2026, 21h28) LE BROUILLON D'UN MODÈLE D'UN SUIVI ANNUEL : à UNE personne (le locataire de la ligne, ou un propriétaire du bien), la formule
@@ -24,9 +26,10 @@ import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, texteModel
 export function brouillonDuModeleSuivi(base: BrouillonEcran, l: LigneEntretien, suivi: CleSuiviAnnuel, cle: string, aujourdhui: string,
   signature: { texte?: string | null; html?: string | null }, rang: number | undefined, d: { emails: readonly string[] } & ({ locataireId: number } | { proprietaireId: number }),
   /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a et « a ») taxe foncière : {liste} (tous les biens en attente du propriétaire, le bien de la ligne en tête), {année} */
-  tf?: { biens: readonly (BienDuModele & { lotId: number })[]; annee: number }): BrouillonEcran {
-  const { objet, texte } = texteModeleSuivi(suivi, cle as never, { logement: l.logement ?? `Bien ${l.lotId}`, echeance: l.echeances[0]?.dateAnniversaire ?? null, aujourdhui, rang,
-    ...(tf !== undefined ? { biens: tf.biens, annee: tf.annee } : {}) });
+  tf?: { biens: readonly (BienDuModele & { lotId: number })[]; annee: number },
+  /** 🔴 (03/12/2026) la bibliothèque du suivi : un modèle modifié ou ajouté prend son texte enregistré ; absente : le texte du code */ biblio: Bibliotheque | null = null): BrouillonEcran {
+  const dS = { logement: l.logement ?? `Bien ${l.lotId}`, echeance: l.echeances[0]?.dateAnniversaire ?? null, aujourdhui, rang, ...(tf !== undefined ? { biens: tf.biens, annee: tf.annee } : {}) };
+  const { objet, texte } = (biblio !== null ? texteDuModele(suivi, cle, dS, biblio) : null) ?? texteModeleSuivi(suivi, cle as never, dS);
   const civilites = base.appel?.civilites ?? {};
   const a = [...d.emails];
   const formule = formulePour(a, civilites);
@@ -85,9 +88,10 @@ export const avecDestinataire = <T extends { id: string }>(options: readonly T[]
 
 export function brouillonDuModeleEntretien(base: BrouillonEcran, l: LigneEntretien, cle: CleModeleEntretien, aujourdhui: string,
   signature: { texte?: string | null; html?: string | null }, rang?: number,
-  /** 🔴 (18h04) « Demande au propriétaire » : CE propriétaire (un mail par propriétaire) */ proprietaire?: { id: number; emails: readonly string[] }): BrouillonEcran {
-  const { objet, texte } = texteModeleEntretien(cle, { logement: l.logement ?? `Bien ${l.lotId}`, echeances: echeancesDuModele(cle, l, aujourdhui), aujourdhui,
-    rang: rang ?? Math.max(1, rangDeLaLigne(l, aujourdhui)) });
+  /** 🔴 (18h04) « Demande au propriétaire » : CE propriétaire (un mail par propriétaire) */ proprietaire?: { id: number; emails: readonly string[] },
+  /** 🔴 (03/12/2026) la bibliothèque du suivi (un modèle modifié ou ajouté : son texte enregistré) */ biblio: Bibliotheque | null = null): BrouillonEcran {
+  const dE = { logement: l.logement ?? `Bien ${l.lotId}`, echeances: estClePerso(cle) ? [...l.echeances] : echeancesDuModele(cle, l, aujourdhui), aujourdhui, rang: rang ?? Math.max(1, rangDeLaLigne(l, aujourdhui)) };
+  const { objet, texte } = (biblio !== null ? texteDuModele('entretiens', cle, dE, biblio) : null) ?? texteModeleEntretien(cle, dE);
   const civilites = base.appel?.civilites ?? {};
   const a = proprietaire !== undefined ? [...proprietaire.emails] : [...l.locataire.emails];
   const formule = formulePour(a, civilites);
@@ -115,6 +119,10 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   /** 🔴🔴 (21h28) le suivi de la ligne (le moteur commun) ; absent : les Entretiens */ cfg: ConfigSuivi = CONFIG_ENTRETIENS,
   /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) taxe foncière : les lignes de l'écran (les autres biens du propriétaire, pour {liste}) */ lignesDuSuivi: readonly LigneEntretien[] = []) {
   const sa: CleSuiviAnnuel | null = cfg.cle === 'entretiens' ? null : cfg.cle;
+  // 🔴🔴 (Arno, 03/12/2026) la bibliothèque du suivi : ses modèles supprimés disparaissent de la liste, ses modèles ajoutés y entrent dans LEUR catégorie (1a),
+  //    un modèle modifié prend son texte enregistré (2a) ; tant qu'elle n'est pas lue : les modèles d'origine, comme avant
+  const biblio = useBibliotheque(sa ?? 'entretiens');
+  const vivant = (cle: string): boolean => !estSupprime(biblio, cle);
   // 🔴🔴 (Arno, 02/12/2026, « a ») taxe foncière : {année} choisie dans la fenêtre — par défaut celle de l'échéance de la ligne ; 2026 reste possible à la main
   const anneeLigne = Number((l.echeances[0]?.dateAnniversaire ?? aujourdhui).slice(0, 4));
   const [anneeTf, setAnneeTf] = useState(anneeLigne);
@@ -173,7 +181,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setModeleDuLien(null); setMailOuvert(true); setDefiler((n) => n + 1); } }}>Envoyer un mail</button>;
   // 🔴 (Arno, 01/12/2026, 14h59) séparés : la conversation va dans le bloc « Échanges » (rangée des trois blocs), la fenêtre d'écriture sous les coordonnées
   const echanges = <>
-    <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={sa !== null ? (m: string | null) => libelleModeleSuivi(sa, m) : libelleModeleEntretien} sansTitre miniaturesRepliees
+    <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={(m: string | null) => (biblio !== null ? libelleDuModele(sa ?? 'entretiens', m, biblio) : sa !== null ? libelleModeleSuivi(sa, m) : libelleModeleEntretien(m))} sansTitre miniaturesRepliees
       onRepondre={mail != null ? (voie, m, filId, corps) => {
         setReponse((r) => ({ b: brouillonReponseDuSuivi(l, mail.contexte, voie, m, filId, corps, marqueDe(l, null, sa)), n: (r?.n ?? 0) + 1 }));
         setMailOuvert(true);
@@ -190,16 +198,22 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       // 🔴 (Arno, 01/12/2026, 15h54) + la réserve « Suite à un appel », un groupe à part, dans les cinq catégories
       // 🔴 (16h20) les modèles du DESTINATAIRE de la ligne : locataire, ou propriétaire d'un bien vacant
       // 🔴 (Arno, 01/12/2026, 18h04) + « Demande au propriétaire », SEULEMENT en « Date à renseigner », s'il y a un propriétaire à qui écrire
-      options={sa !== null ? avecDestinataire(modelesProposesSuivi(sa, categorieSuivi!).map((m) => ({ id: m.cle, libelle: m.libelle, groupe: m.groupe,
+      options={sa !== null ? avecDestinataire([...modelesProposesSuivi(sa, categorieSuivi!).filter((m) => vivant(m.cle)),
+          ...ajoutesDeLaReserve(biblio, reservesDeCategorie(categorieSuivi!), cfg.destinataire).map((m) => ({ cle: m.cle, libelle: m.nom, groupe: titreReserveSuivi(sa, m.reserve) }))]
+          .map((m) => ({ id: m.cle, libelle: m.libelle, groupe: m.groupe,
           ...(destinatairesSuivi.length === 0 ? { bloque: true, mention: ` — ${cfg.destinataire === 'proprietaire' ? ((l.proprietaires ?? []).length === 0 ? AUCUN_PROPRIETAIRE_EN_FICHE : 'Aucune adresse e-mail du propriétaire — à renseigner dans la fiche du bien') : 'adresse e-mail manquante'}` } : {}) })))
-        : avecDestinataire([...(demande ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle, groupe: RESERVE_DEMANDE.titre,
-          ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }] : []),
-        ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
+        : avecDestinataire([...(demande ? [...(vivant(MODELE_DEMANDE_PROPRIETAIRE.cle) ? [{ id: MODELE_DEMANDE_PROPRIETAIRE.cle, libelle: MODELE_DEMANDE_PROPRIETAIRE.libelle }] : []),
+          ...ajoutesDeLaReserve(biblio, ['demande'], 'proprietaire').map((m) => ({ id: m.cle, libelle: m.nom }))].map((m) => ({ ...m, groupe: RESERVE_DEMANDE.titre,
+          ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) })) : []),
+        ...modelesDeReserve(reserveAffichee, l.pour ?? 'locataire').filter((m) => vivant(m.cle)).map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVES_MODELES[reserveAffichee!].titre })),
+        ...(reserveAffichee !== null ? ajoutesDeLaReserve(biblio, [reserveAffichee], l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.nom, groupe: RESERVES_MODELES[reserveAffichee].titre })) : []),
         // 🔴🔴 (Arno, 01/12/2026, 19h48) en « Date à renseigner », sur la ligne d'un locataire : « Suite à un appel » AU PROPRIÉTAIRE (recherche d'information),
         //    à la place des versions locataire ; ailleurs, et pour un bien vacant, inchangé
         ...(appelAuProprietaire
-          ? MODELES_INFO_PROPRIETAIRE.map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre, ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }))
-          : modelesAppel(l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre })))])}
+          ? [...MODELES_INFO_PROPRIETAIRE.filter((m) => vivant(m.cle)).map((m) => ({ id: m.cle, libelle: m.libelle })), ...ajoutesDeLaReserve(biblio, ['appel'], 'proprietaire').map((m) => ({ id: m.cle, libelle: m.nom }))]
+            .map((m) => ({ ...m, groupe: RESERVE_APPEL.titre, ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }))
+          : [...modelesAppel(l.pour ?? 'locataire').filter((m) => vivant(m.cle)).map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre })),
+            ...ajoutesDeLaReserve(biblio, ['appel'], l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.nom, groupe: RESERVE_APPEL.titre }))])])}
       // 🔴 (Arno, 01/12/2026, 19h09) exactement « Bibliothèque de mails pré-remplis » : les réserves restent les GROUPES de la liste
       titreModeles={TITRE_BIBLIOTHEQUE}
       // 🔴🔴 (Arno, 01/12/2026, 19h48) « surligner les messages pré-remplis en rouge lorsqu'ils sont adressés aux propriétaires […] et en vert pour toutes les
@@ -208,13 +222,13 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       choisirModele={async (cle, base) => ({ modele: cle, brouillons: sa !== null
         ? destinatairesSuivi.filter((d) => proprietaireCible === null || !('proprietaireId' in d) || d.proprietaireId === proprietaireCible)
           .map((d) => brouillonDuModeleSuivi(base, l, sa, cle, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined, d,
-            sa === 'taxe_fonciere' && 'proprietaireId' in d ? { biens: biensEnAttenteTf(l, lignesDuSuivi, d.proprietaireId, anneeTf), annee: anneeTf } : undefined))
-        : MODELES_VERS_PROPRIETAIRES.includes(cle as CleModeleEntretien)
+            sa === 'taxe_fonciere' && 'proprietaireId' in d ? { biens: biensEnAttenteTf(l, lignesDuSuivi, d.proprietaireId, anneeTf), annee: anneeTf } : undefined, biblio))
+        : MODELES_VERS_PROPRIETAIRES.includes(cle as CleModeleEntretien) || (estClePerso(cle) && cle.startsWith('p_') && l.pour !== 'proprietaire')
         // un mail = un destinataire : un brouillon par propriétaire, adressé à lui seul (🔴 19h48 : celui de l'appel noté, s'il est désigné)
         ? destinatairesDemande.filter((p) => proprietaireCible === null || p.id === proprietaireCible)
-          .map((p) => brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p))
+          .map((p) => brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, undefined, p, biblio))
         : [brouillonDuModeleEntretien(base, l, cle as CleModeleEntretien, aujourdhui,
-        { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined)] })}
+        { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, modeleDuLien?.cle === cle ? modeleDuLien.rang : undefined, undefined, biblio)] })}
       aide={() => sa === 'taxe_fonciere'
         ? <span className="loc-muet vgp-aide" data-ent-aide-suivi={sa}>
           {/* 🔴🔴 (Arno, 02/12/2026, « a ») l'année de l'avis, choisie ici AVANT le modèle (2026 comprise) ; {liste} : tous les biens en attente du propriétaire */}

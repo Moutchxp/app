@@ -351,10 +351,12 @@ export function marqueEntretien(x: unknown): MarqueEntretien | null {
   const o = x as { lotId?: unknown; locataireId?: unknown; proprietaireId?: unknown; modele?: unknown };
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
   const lotId = n(o.lotId); const locataireId = n(o.locataireId); const proprietaireId = n(o.proprietaireId);
-  const modele = typeof o.modele === 'string' && [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE, MODELE_DEMANDE_PROPRIETAIRE, ...MODELES_INFO_PROPRIETAIRE].some((m) => m.cle === o.modele) ? (o.modele as CleModeleEntretien) : null;
+  // 🔴 (03/12/2026) un modèle AJOUTÉ au suivi (« perso_<n> », « p_perso_<n> ») : la clé seule, le serveur le relit en base (sa catégorie, son destinataire)
+  const perso = typeof o.modele === 'string' && /^(p_)?perso_[1-9]\d{0,9}$/.test(o.modele);
+  const modele = typeof o.modele === 'string' && (perso || [...MODELES_ENTRETIEN, ...MODELES_PROPRIETAIRE, MODELE_DEMANDE_PROPRIETAIRE, ...MODELES_INFO_PROPRIETAIRE].some((m) => m.cle === o.modele)) ? (o.modele as CleModeleEntretien) : null;
   if (lotId === null) return null;
-  // les deux : seulement pour « Demande au propriétaire » (la ligne d'un locataire, le mail à un propriétaire)
-  if (locataireId !== null && proprietaireId !== null) return modele !== null && MODELES_VERS_PROPRIETAIRES.includes(modele) ? { lotId, locataireId, proprietaireId, modele } : null;
+  // les deux : seulement pour « Demande au propriétaire » (la ligne d'un locataire, le mail à un propriétaire) — ou un modèle ajouté au propriétaire
+  if (locataireId !== null && proprietaireId !== null) return modele !== null && (MODELES_VERS_PROPRIETAIRES.includes(modele) || (perso && modele.startsWith('p_'))) ? { lotId, locataireId, proprietaireId, modele } : null;
   if (locataireId === null && proprietaireId === null) return null;
   return locataireId !== null ? { lotId, locataireId, modele } : { lotId, proprietaireId: proprietaireId!, modele };
 }

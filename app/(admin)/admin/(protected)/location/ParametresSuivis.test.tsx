@@ -30,6 +30,11 @@ beforeEach(() => {
       posts.push({ url, corps });
       return { ok: true, status: 200, json: async () => (corps.action === 'reglages' ? { etat: 'ok', changements: 1, reglages: { ...reglagesParDefaut(corps.suivi as CleSuiviReglable), joursAvant: 30 } } : { etat: 'ok' }) } as unknown as Response;
     }
+    // 🔴 (03/12/2026) la carte « Modèles de mail du suivi »
+    if (init?.method !== 'POST' && url.includes('modelesSuivi=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: '_TEST Durand — 7 rue _TEST',
+      champs: [{ cle: 'adresse_bien', libelle: 'Adresse du bien' }], menu: ['rappel'],
+      modeles: [{ cle: 'rappel', nom: 'Rappel d’entretien', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
+        badges: ['Premier mail', 'Relance', 'Envoi manuel'], gabarit: { objet: 'Entretien à prévoir — {adresse_bien}', corps: 'Bonjour {adresse_bien}' }, apercu: { objet: 'Entretien à prévoir — 7 rue _TEST', texte: 'Bonjour 7 rue _TEST' }, versions: [] }] } }) } as unknown as Response;
     const m = /reglagesSuivi=(\w+)/.exec(url);
     if (m !== null) {
       const c = m[1] as CleSuiviReglable; const r = reglagesParDefaut(c);
@@ -67,9 +72,9 @@ describe('🔴🔴 un sous-onglet par suivi, chacun sa page', () => {
     await monter(adresse);
     expect(container.querySelectorAll('[data-page-suivi]')).toHaveLength(1);
     expect(container.querySelector('[data-page-suivi]')?.getAttribute('data-page-suivi')).toBe(cle);
-    const attendues = ['premier', 'relances', 'echeances', 'apercu', 'ignores', 'journal', 'alertes', ...(cle === 'entretiens' ? ['alertes-date'] : [])];
+    const attendues = ['premier', 'relances', 'modeles', 'echeances', 'apercu', 'ignores', 'journal', 'alertes', ...(cle === 'entretiens' ? ['alertes-date'] : [])];
     expect(cartes()).toEqual(attendues);
-    expect(titres().slice(0, 6).map((t) => t?.replace(/^\d/, ''))).toEqual(['Envoi automatique du premier mail', 'Relances automatiques', 'Échéances et périodicité',
+    expect(titres().slice(0, 7).map((t) => t?.replace(/^\d/, ''))).toEqual(['Envoi automatique du premier mail', 'Relances automatiques', 'Modèles de mail du suivi', 'Échéances et périodicité',
       cle === 'taxe_fonciere' ? 'Mails qui partiraient au prochain 15/09' : 'Mails qui partiraient au prochain passage', 'Ignorés au prochain passage', 'Journal des passages']);
   });
 });
@@ -89,7 +94,11 @@ describe('🔴🔴 les cartes', () => {
     expect([...container.querySelectorAll('[data-reglage-relance]')].map((x) => x.getAttribute('data-reglage-relance'))).toEqual(['rappel', 'relance', 'depasse', 'depasse_2', 'depasse_n']);
     expect(container.querySelector('[data-bornes-periodicite]')).not.toBeNull();
     // 🔴 (vérification à l'écran, 03/12/2026) les champs ont leur bordure : on voit qu'ils se modifient
-    expect(document.head.innerHTML + container.innerHTML).toContain('.pls-champ input{min-height:44px;border:1px solid var(--color-svv-line-strong)');
+    expect(document.head.innerHTML + container.innerHTML).toContain('.pls-saisie{min-height:44px;border:1px solid var(--color-svv-line-strong)');
+    // 🔴🔴 (Arno, 03/12/2026) UN seul style de saisie, sur TOUS les champs modifiables (nombres, dates, texte, menus) ; les valeurs affichées n'en ont pas
+    const champs = [...container.querySelectorAll('[data-page-suivi] input:not([type="checkbox"]), [data-page-suivi] textarea, [data-page-suivi] .lch-champ')];
+    expect(champs.length).toBeGreaterThan(10);
+    expect(champs.filter((c) => !c.classList.contains('pls-saisie'))).toEqual([]);
     expect(container.querySelector('[data-phrase-relance="depasse"]')?.textContent).toBe('Une relance part 15 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
   });
   it('l’interrupteur des relances : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {

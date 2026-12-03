@@ -1,6 +1,7 @@
 import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
+import { estClePerso, estSupprime, libelleDuModele, type Bibliotheque } from './modelesMail';
 
 /**
  * ══ 🔴🔴 LES RÉGLAGES DES SUIVIS (Arno, 03/12/2026) — « Plus AUCUN délai ni date en dur : tout se règle dans la page du suivi, avec en valeur par défaut les
@@ -76,13 +77,27 @@ export const reglagesParDefaut = (c: CleSuiviReglable): ReglagesSuivi => structu
 export const LIBELLES_PERIODICITE: Readonly<Record<string, string>> = { chaudiere: 'Chaudière', ramonage: 'Ramonage', autre: 'Autre entretien', defaut: 'Périodicité' };
 
 /** Le libellé d'un modèle de base du suivi : « Rappel d’entretien », « Entretien dépassé — urgence », « Demande initiale »… PUR. */
-export function libelleModeleReglage(c: CleSuiviReglable, base: string): string {
+export function libelleModeleReglage(c: CleSuiviReglable, base: string, biblio?: Bibliotheque | null): string {
+  if (estClePerso(base)) return libelleDuModele(c, base, biblio);
   return c === 'entretiens' ? libelleModeleEntretien(base) : libelleModeleSuivi(c, cleModeleSuivi(c, base as BaseModeleSuivi));
 }
 /** La clé réelle du modèle pour une ligne : la version « (propriétaire) » (`p_…`) pour un propriétaire. PUR. */
 export function cleModeleReglage(c: CleSuiviReglable, base: string, pour: 'locataire' | 'proprietaire'): string {
+  // 🔴 (03/12/2026) un modèle AJOUTÉ (« perso_<n> », « p_perso_<n> ») garde sa clé
+  if (/^(p_)?perso_\d+$/.test(base)) return base;
   if (c !== 'entretiens') return cleModeleSuivi(c, base as BaseModeleSuivi);
   return pour === 'proprietaire' && !base.startsWith('p_') ? `p_${base}` : base;
+}
+/** Le destinataire par défaut des modèles du suivi (Entretiens, Assurance locataire : le locataire ; PNO, taxe foncière : le propriétaire). PUR. */
+export const pourDuSuivi = (c: CleSuiviReglable): 'locataire' | 'proprietaire' => (c === 'entretiens' || c === 'assurance_locataire' ? 'locataire' : 'proprietaire');
+/**
+ * 🔴🔴 (Arno, 03/12/2026) LE MENU VIVANT d'un suivi (« Modèle de mail utilisé », « Modèle de relance ») : le menu d'origine sans les modèles supprimés, plus les
+ * modèles AJOUTÉS au suivi (et à lui seul). PUR.
+ */
+export function menuDuSuivi(c: CleSuiviReglable, biblio?: Bibliotheque | null): string[] {
+  const origine = MODELES_DU_MENU[c].filter((m) => !estSupprime(biblio, cleModeleReglage(c, m, pourDuSuivi(c))));
+  const ajoutes = (biblio?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime && biblio?.suivi === c).map((m) => m.cle);
+  return [...origine, ...ajoutes];
 }
 /** La base d'une clé de modèle (« p_rappel » → « rappel »). PUR. */
 export const baseDeModele = (m: string): string => (m.startsWith('p_') ? m.slice(2) : m);
@@ -129,9 +144,10 @@ export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], m
  * Vérifie une saisie complète des réglages d'un suivi (la page envoie tout). Ce qui n'est pas dit garde la valeur `actuels`. Un modèle hors du menu du suivi, une
  * heure de fin avant celle de début, un nombre hors bornes : refusé, avec la raison en français. PUR.
  */
-export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: ReglagesSuivi): { ok: true; reglages: ReglagesSuivi } | { ok: false; motif: string } {
+export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: ReglagesSuivi,
+  /** 🔴 (03/12/2026) le menu du suivi : ses modèles vivants (supprimés retirés, ajoutés compris) ; absent : le menu d'origine */ menuVivant?: readonly string[]): { ok: true; reglages: ReglagesSuivi } | { ok: false; motif: string } {
   const b = (brut ?? {}) as Record<string, unknown>;
-  const menu = MODELES_DU_MENU[c];
+  const menu = menuVivant ?? MODELES_DU_MENU[c];
   const val = <T>(k: string, lire: (v: unknown) => T | null, actuel: T, motif: string): T | { motif: string } => {
     if (!(k in b) || b[k] === undefined) return actuel;
     const x = lire(b[k]);
@@ -205,14 +221,14 @@ const jjmm = (md: string | null): string => (md === null ? '—' : `${md.slice(3
 const dateFr = (d: string | null): string => (d === null ? '—' : d.split('-').reverse().join('/'));
 
 /** Les changements d'une saisie, un par champ : { champ (clé stable), libellé, ancienne, nouvelle } (rien : aucune ligne au journal). PUR. */
-export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, apres: ReglagesSuivi): { champ: string; libelle: string; ancienne: string; nouvelle: string }[] {
+export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, apres: ReglagesSuivi, biblio?: Bibliotheque | null): { champ: string; libelle: string; ancienne: string; nouvelle: string }[] {
   const out: { champ: string; libelle: string; ancienne: string; nouvelle: string }[] = [];
   const pousse = (champ: string, libelle: string, a: string, n: string): void => { if (a !== n) out.push({ champ, libelle, ancienne: a, nouvelle: n }); };
   pousse('joursAvant', 'Premier mail : jours avant l’échéance', String(avant.joursAvant), String(apres.joursAvant));
   pousse('heureDebut', 'Premier mail : heure de début', `${avant.heureDebut} h`, `${apres.heureDebut} h`);
   pousse('heureFin', 'Premier mail : heure de fin', `${avant.heureFin} h`, `${apres.heureFin} h`);
   pousse('reportJourOuvre', 'Premier mail : jour ouvré suivant', ouiNon(avant.reportJourOuvre), ouiNon(apres.reportJourOuvre));
-  pousse('modelePremier', 'Premier mail : modèle', libelleModeleReglage(c, avant.modelePremier), libelleModeleReglage(c, apres.modelePremier));
+  pousse('modelePremier', 'Premier mail : modèle', libelleModeleReglage(c, avant.modelePremier, biblio), libelleModeleReglage(c, apres.modelePremier, biblio));
   pousse('relancesActives', 'Relances automatiques', avant.relancesActives ? 'activées' : 'désactivées', apres.relancesActives ? 'activées' : 'désactivées');
   for (const r of apres.relances) {
     const a = avant.relances.find((x) => x.modele === r.modele);
@@ -220,7 +236,7 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
     const l = libelleModeleReglage(c, r.modele);
     pousse(`relance.${r.modele}.delaiJours`, `Relance « ${l} » : délai (jours)`, String(a.delaiJours), String(r.delaiJours));
     pousse(`relance.${r.modele}.maxRelances`, `Relance « ${l} » : maximum`, String(a.maxRelances), String(r.maxRelances));
-    pousse(`relance.${r.modele}.modeleRelance`, `Relance « ${l} » : modèle de relance`, libelleModeleReglage(c, a.modeleRelance), libelleModeleReglage(c, r.modeleRelance));
+    pousse(`relance.${r.modele}.modeleRelance`, `Relance « ${l} » : modèle de relance`, libelleModeleReglage(c, a.modeleRelance, biblio), libelleModeleReglage(c, r.modeleRelance, biblio));
   }
   for (const k of Object.keys(apres.periodicites)) {
     pousse(`periodicite.${k}`, `Périodicité par défaut : ${LIBELLES_PERIODICITE[k] ?? k} (mois)`, String(avant.periodicites[k] ?? '—'), String(apres.periodicites[k]));

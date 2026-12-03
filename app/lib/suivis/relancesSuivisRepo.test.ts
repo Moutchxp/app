@@ -22,6 +22,7 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
   if (s.startsWith('SELECT modele, delai_jours')) return { rows: (h.reglages?.relances ?? []).map((x) => ({ modele: x.modele, delai_jours: x.delaiJours, max_relances: x.maxRelances, modele_relance: x.modeleRelance })) };
   if (s.startsWith('SELECT lot_id::text AS lot, personne, echeance, sorte')) return { rows: h.journal as Record<string, unknown>[] };
   if (s.startsWith('SELECT (now() AT TIME ZONE')) return { rows: [{ j: '2026-12-11' }] };
+  if (s.startsWith('SELECT id::text, cle, nom, reserve')) return { rows: [] }; // 🔴 (03/12/2026) aucun modèle modifié ni ajouté
   if (/^(INSERT|UPDATE)/.test(s)) return { rows: [{ id: '1' }], rowCount: 1 };
   throw new Error(`requête non prévue : ${s.slice(0, 120)}`);
 }

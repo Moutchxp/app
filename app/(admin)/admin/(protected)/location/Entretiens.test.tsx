@@ -306,7 +306,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 14h59, points 6 et 7) la ligne dépliée :
     const e = readFileSync('app/(admin)/admin/(protected)/location/EchangesVingt.tsx', 'utf8');
     expect(e).toContain('{miniaturesRepliees && !deplies.has(m.messageId) && (m.pieces ?? []).length > 0 && (() => {');
     expect(e).toContain('<PiecesJointes messageId={m.messageId} filId={filId} vraies={vraies} signatures={signatures} onVisualiser={(id) => setPieceVue(id)} />');
-    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain('libelleModele={sa !== null ? (m: string | null) => libelleModeleSuivi(sa, m) : libelleModeleEntretien} sansTitre miniaturesRepliees');
+    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain("libelleModele={(m: string | null) => (biblio !== null ? libelleDuModele(sa ?? 'entretiens', m, biblio) : sa !== null ? libelleModeleSuivi(sa, m) : libelleModeleEntretien(m))} sansTitre miniaturesRepliees"); // 🔴 (03/12/2026) + les modèles ajoutés (leur nom)
     // le 20 % ne change pas : les deux options sont éteintes par défaut
     expect(e).toContain("sansTitre = false, miniaturesRepliees = false");
   });

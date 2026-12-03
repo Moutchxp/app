@@ -23,6 +23,8 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: unknown[]; row
 vi.mock('./reglagesSuivisRepo', async () => { const { reglagesParDefaut } = await import('./reglagesSuivis');
   return { lireReglagesSuivi: async (c: Parameters<typeof reglagesParDefaut>[0]) => reglagesParDefaut(c), noterEnvoi: async () => true, noterArretJustificatif: async () => undefined,
     journalDesEnvois: async () => [], journalEnvoisDisponible: async () => false, reglagesDisponibles: async () => false }; });
+// 🔴 (03/12/2026) la bibliothèque des modèles (542) : aucun modèle modifié ni ajouté — les textes du code
+vi.mock('./modelesMailRepo', () => ({ lireBibliotheque: async (c: string) => ({ suivi: c, modeles: [] }), modelesDisponible: async () => false }));
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('../location/sondeLocation', () => ({ colonneExisteMemo: async (t: string) => (t === 'gestion_suivi_module' ? h.table : true) }));
 vi.mock('./suiviAnnuelRepo', () => ({ suivisAnnuelsDisponibles: async () => true, lireSuiviAnnuel: async () => ({ aujourdhui: '2027-09-15', lignes: [], disponible: true }),

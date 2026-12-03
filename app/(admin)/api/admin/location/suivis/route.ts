@@ -57,6 +57,20 @@ export async function POST(request: Request): Promise<Response> {
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
     // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis : les réglages d'un suivi (les Entretiens compris) et l'interrupteur de ses relances ; chaque
     //    modification est journalisée (qui, quand, ancienne → nouvelle valeur). AUCUN interrupteur d'envoi du premier mail n'est touché ici.
+    // 🔴🔴 (Arno, 03/12/2026) les modèles de mail d'un suivi : enregistrer (ajouter, modifier), dupliquer, supprimer (logiquement ; un modèle utilisé par un
+    //    réglage exige un remplaçant), revenir au texte d'origine — chaque geste écrit une version (qui, quand, l'ancienne et la nouvelle)
+    if (typeof corps?.action === 'string' && ['modele-enregistrer', 'modele-dupliquer', 'modele-supprimer', 'modele-origine'].includes(corps.action)) {
+      const { estSuiviReglable } = await import('../../../../../lib/suivis/reglagesSuivis');
+      const repo = await import('../../../../../lib/suivis/modelesMailRepo');
+      if (!estSuiviReglable(corps.suivi)) return json({ etat: 'refus', motif: 'Suivi non désigné.' }, 400);
+      const cle = typeof corps.cle === 'string' ? corps.cle : null;
+      if (corps.action !== 'modele-enregistrer' && cle === null) return json({ etat: 'refus', motif: 'Modèle non désigné.' }, 400);
+      const r = corps.action === 'modele-enregistrer' ? await repo.enregistrerModele(corps.suivi, { cle: cle ?? undefined, nom: corps.nom, reserve: corps.reserve, pour: corps.pour, objet: corps.objet, corps: corps.corps }, auteur)
+        : corps.action === 'modele-dupliquer' ? await repo.dupliquerModele(corps.suivi, cle!, auteur)
+          : corps.action === 'modele-supprimer' ? await repo.supprimerModele(corps.suivi, cle!, corps.remplacement, auteur)
+            : await repo.revenirAuTexteOrigine(corps.suivi, cle!, auteur);
+      return json(r, r.etat === 'ok' ? 200 : 409);
+    }
     if (corps?.action === 'reglages' || corps?.action === 'relances-interrupteur') {
       const { estSuiviReglable } = await import('../../../../../lib/suivis/reglagesSuivis');
       const { enregistrerReglagesSuivi, poserRelancesActives } = await import('../../../../../lib/suivis/reglagesSuivisRepo');

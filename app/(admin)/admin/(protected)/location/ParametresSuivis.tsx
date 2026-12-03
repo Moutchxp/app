@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { CONFIGS_SUIVIS } from '../../../../lib/suivis/configSuivis';
@@ -11,6 +11,7 @@ import { ListeChoix } from './ListeChoix';
 import { SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { BasculeConfirmee, CSS_RAPPELS, dateFr, MOT_PASSAGE, SectionAlertesDate, SectionAlertesGestion, TITRE_INTERRUPTEUR } from './RappelsEntretien';
 import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type Interrupteur } from './RappelsSuivis';
+import { CarteModelesSuivi, CSS_MODELES } from './ModelesSuivi';
 
 /**
  * ══ 🔴🔴 PARAMÈTRES LOCATION › « SUIVIS » (Arno, 03/12/2026) ═════════════════════════════════════════════════════════════════════════════════════════
@@ -24,7 +25,7 @@ import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type
  *   4 Mails qui partiraient au prochain passage (l'existant) + les relances (« Relance n°k ») ;
  *   5 Ignorés au prochain passage (l'existant, la raison en rouge) ;
  *   6 Journal des passages (l'existant) — premiers envois et relances distingués, les arrêts, les modifications des réglages (qui, quand, ancienne → nouvelle) ;
- *   et, pour ne RIEN retirer de l'existant : 7 Alertes au service gestion ; 8 (Entretiens) Alertes internes : date d'entretien à renseigner.
+ *   et, pour ne RIEN retirer de l'existant : 8 Alertes au service gestion ; 9 (Entretiens) Alertes internes : date d'entretien à renseigner.
  * ⚠️ AUCUN IMPORT QUI TIRE `pg` (les types du dépôt seulement).
  */
 const API_SUIVIS = '/api/admin/location/suivis';
@@ -33,7 +34,7 @@ const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x
 export function OngletSuivis({ suivi, onSuivi }: { suivi: AdresseSuivi; onSuivi: (s: AdresseSuivi) => void }) {
   return (
     <section className="rpe pls" data-onglet-suivis>
-      <style>{CSS_RAPPELS + CSS_SUIVIS}</style>
+      <style>{CSS_RAPPELS + CSS_SUIVIS + CSS_MODELES}</style>
       <div className="pls-sous" role="tablist" aria-label="Suivis">
         {SOUS_ONGLETS_SUIVIS.map((x) => (
           <button key={x.adresse} type="button" role="tab" aria-selected={suivi === x.adresse} className="pls-sous-onglet" data-sous-suivi={x.adresse}
@@ -131,12 +132,14 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const [message, setMessage] = useState<{ ok: boolean; texte: string; carte: string } | null>(null);
   const [confirmer, setConfirmer] = useState<{ sorte: 'premier' | 'relances'; actif: boolean } | null>(null);
   const relire = (): void => setVersion((v) => v + 1);
+  /** 🔴 (03/12/2026) après un geste sur les modèles : la saisie reprend les réglages relus (un remplaçant a pu être posé), sans démonter la page */
+  const resynchroniser = useRef(false);
   useEffect(() => {
     let vivant = true;
     const lire = <T,>(q: string): Promise<T> => fetch(`${API_LECTURE_LOCATION}?${q}&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: T; message?: string; motif?: string }>)
       .then((x) => { if (x.etat === 'ok' && x.data !== undefined) return x.data; throw new Error(x.message ?? x.motif ?? 'Lecture impossible.'); });
     Promise.all([lire<Donnees>(`reglagesSuivi=${cle}`), cle === 'entretiens' ? lire<ApercuRappels>('rappelsEntretien=1').then(vueEntretiens) : lire<ApercuSuiviAnnuel>(`apercuSuivi=${cle}`).then(vueAnnuel)])
-      .then(([a, b]) => { if (!vivant) return; setD(a); setVue(b); setSaisie((s) => (s === null || version === 0 ? versSaisie(a.reglages) : s)); })
+      .then(([a, b]) => { if (!vivant) return; setD(a); setVue(b); const re = resynchroniser.current; resynchroniser.current = false; setSaisie((s) => (s === null || version === 0 || re ? versSaisie(a.reglages) : s)); })
       .catch((e: unknown) => { if (vivant) setErreur((e as Error)?.message === 'Failed to fetch' ? 'Lecture impossible : le serveur n’a pas répondu.' : (e as Error)?.message ?? 'Lecture impossible.'); });
     return () => { vivant = false; };
   }, [version, cle]);
@@ -187,7 +190,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     </div>
     {message !== null && message.carte === carte && <p className={message.ok ? 'plo-ok' : 'plo-erreur'} role={message.ok ? 'status' : 'alert'} data-message-reglages={carte}>{message.texte}</p>}
   </>;
-  const libelleModele = (m: string): string => libelleModeleReglage(cle, m);
+  // 🔴 (03/12/2026) le libellé d'un modèle : celui du menu vivant (un modèle ajouté y a son nom), sinon celui d'origine
+  const libelleModele = (m: string): string => d.menu.find((x) => x.cle === m)?.libelle ?? libelleModeleReglage(cle, m);
   const options = d.menu.map((m) => ({ id: m.cle, libelle: m.libelle }));
   return (
     <div className="pls-page" data-page-suivi={cle}>
@@ -205,15 +209,15 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
               : `Les rappels partiront RÉELLEMENT aux ${qui}, depuis gestion@, à partir du prochain passage (${r.reportJourOuvre ? 'un jour ouvré, ' : ''}${texteCreneau(r)}) : ${n} mail${n > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`)} />
         <div className="pls-champs">
           <label className="pls-champ">{tf ? `Nombre de jours avant l’échéance du ${echeanceTf}` : 'Nombre de jours avant l’échéance'}
-            <ChampNombre decimales={0} inputMode="numeric" value={saisie.joursAvant} onChange={(e) => maj({ joursAvant: e.target.value })} data-reglage="joursAvant" aria-describedby={`pls-defaut-ja-${cle}`} /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursAvant} onChange={(e) => maj({ joursAvant: e.target.value })} data-reglage="joursAvant" aria-describedby={`pls-defaut-ja-${cle}`} /></label>
           <label className="pls-champ">Créneau d’envoi : heure de début
-            <ChampNombre decimales={0} inputMode="numeric" value={saisie.heureDebut} onChange={(e) => maj({ heureDebut: e.target.value })} data-reglage="heureDebut" /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureDebut} onChange={(e) => maj({ heureDebut: e.target.value })} data-reglage="heureDebut" /></label>
           <label className="pls-champ">Heure de fin
-            <ChampNombre decimales={0} inputMode="numeric" value={saisie.heureFin} onChange={(e) => maj({ heureFin: e.target.value })} data-reglage="heureFin" /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureFin} onChange={(e) => maj({ heureFin: e.target.value })} data-reglage="heureFin" /></label>
           <label className="pls-case"><input type="checkbox" checked={saisie.reportJourOuvre} onChange={(e) => maj({ reportJourOuvre: e.target.checked })} data-reglage="reportJourOuvre" />
             Si le jour tombe un samedi, un dimanche ou un jour férié, envoyer le jour ouvré suivant</label>
           <div className="pls-champ">Modèle de mail utilisé
-            <ListeChoix options={options} valeur={saisie.modelePremier} onChange={(v) => maj({ modelePremier: v })} vide={null} libelle="Modèle du premier mail" donnees={{ 'data-reglage': 'modelePremier' }} /></div>
+            <ListeChoix options={options} valeur={saisie.modelePremier} onChange={(v) => maj({ modelePremier: v })} vide={null} classe="pls-saisie" libelle="Modèle du premier mail" donnees={{ 'data-reglage': 'modelePremier' }} /></div>
         </div>
         <p className="plo-note" id={`pls-defaut-ja-${cle}`}>
           {tf ? <>Le mail part {r.joursAvant} jours avant le {echeanceTf} (le {dateFr(vue.jour).slice(0, 5)}){r.reportJourOuvre ? ', ou le jour ouvré suivant' : ''}, {texteCreneau(r)} : un mail par propriétaire, qui liste tous ses biens en attente, avec le modèle « {libelleModele(r.modelePremier)} ». Jamais rattrapé un autre jour.</>
@@ -238,11 +242,11 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
                 <strong>Après « {libelleModele(x.modele)} »</strong>
                 <div className="pls-champs">
                   <label className="pls-champ">Délai de relance (jours, depuis le mail précédent)
-                    <ChampNombre decimales={0} inputMode="numeric" value={x.delaiJours} onChange={(e) => set({ delaiJours: e.target.value })} data-reglage={`relance.${x.modele}.delaiJours`} /></label>
+                    <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.delaiJours} onChange={(e) => set({ delaiJours: e.target.value })} data-reglage={`relance.${x.modele}.delaiJours`} /></label>
                   <label className="pls-champ">Nombre maximum de relances
-                    <ChampNombre decimales={0} inputMode="numeric" value={x.maxRelances} onChange={(e) => set({ maxRelances: e.target.value })} data-reglage={`relance.${x.modele}.maxRelances`} /></label>
+                    <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.maxRelances} onChange={(e) => set({ maxRelances: e.target.value })} data-reglage={`relance.${x.modele}.maxRelances`} /></label>
                   <div className="pls-champ">Modèle de mail de relance
-                    <ListeChoix options={options} valeur={x.modeleRelance} onChange={(v) => set({ modeleRelance: v })} vide={null} libelle={`Modèle de relance après « ${libelleModele(x.modele)} »`} donnees={{ 'data-reglage': `relance.${x.modele}.modeleRelance` }} /></div>
+                    <ListeChoix options={options} valeur={x.modeleRelance} onChange={(v) => set({ modeleRelance: v })} vide={null} classe="pls-saisie" libelle={`Modèle de relance après « ${libelleModele(x.modele)} »`} donnees={{ 'data-reglage': `relance.${x.modele}.modeleRelance` }} /></div>
                 </div>
                 <p className="plo-note" data-phrase-relance={x.modele}>{Number.isInteger(delai) && Number.isInteger(max) ? phraseRelance({ delaiJours: delai, maxRelances: max }) : 'Saisissez un nombre entier de jours et de relances.'}</p>
               </li>);
@@ -252,18 +256,23 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
         {bouton('relances')}
       </Carte>
 
-      <Carte numero={3} titre="Échéances et périodicité" donnee="echeances">
+      {/* 🔴🔴 (Arno, 03/12/2026) « une carte « Modèles de mail du suivi », juste après la carte 2 « Relances automatiques » » */}
+      <Carte numero={3} titre="Modèles de mail du suivi" donnee="modeles">
+        <CarteModelesSuivi cle={cle} onModifie={() => { resynchroniser.current = true; relire(); }} />
+      </Carte>
+
+      <Carte numero={4} titre="Échéances et périodicité" donnee="echeances">
         <div className="pls-champs">
           {Object.keys(saisie.periodicites).map((k) => (
             <label key={k} className="pls-champ">{cle === 'entretiens' ? `${LIBELLES_PERIODICITE[k] ?? k} : périodicité par défaut (mois)` : 'Périodicité par défaut (mois)'}
-              <ChampNombre decimales={0} inputMode="numeric" value={saisie.periodicites[k]} onChange={(e) => maj({ periodicites: { ...saisie.periodicites, [k]: e.target.value } })} data-reglage={`periodicite.${k}`} /></label>))}
+              <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.periodicites[k]} onChange={(e) => maj({ periodicites: { ...saisie.periodicites, [k]: e.target.value } })} data-reglage={`periodicite.${k}`} /></label>))}
           {tf && <>
             <label className="pls-champ">Échéance de chaque année (JJ/MM)
-              <input type="text" inputMode="numeric" value={saisie.echeance} onChange={(e) => maj({ echeance: e.target.value })} data-reglage="echeanceMoisJour" placeholder="ex. 15/10" /></label>
+              <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.echeance} onChange={(e) => maj({ echeance: e.target.value })} data-reglage="echeanceMoisJour" placeholder="ex. 15/10" /></label>
             <label className="pls-champ">Catégorie « Alerte » : nombre de jours avant l’échéance
-              <ChampNombre decimales={0} inputMode="numeric" value={saisie.joursFenetre} onChange={(e) => maj({ joursFenetre: e.target.value })} data-reglage="joursFenetre" /></label>
+              <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursFenetre} onChange={(e) => maj({ joursFenetre: e.target.value })} data-reglage="joursFenetre" /></label>
             <label className="pls-champ">Lancement du calendrier (une échéance antérieure ne compte pas)
-              <input type="date" value={saisie.lancement} onChange={(e) => maj({ lancement: e.target.value })} data-reglage="lancement" /></label>
+              <input className="pls-saisie" type="date" value={saisie.lancement} onChange={(e) => maj({ lancement: e.target.value })} data-reglage="lancement" /></label>
           </>}
         </div>
         <p className="plo-note">{cle === 'entretiens' ? 'La périodicité proposée pour un nouvel entretien de ce type (chaque bien garde la sienne, modifiable sur sa fiche).'
@@ -275,7 +284,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
         {bouton('echeances')}
       </Carte>
 
-      <Carte numero={4} titre={vue.quinze ? 'Mails qui partiraient au prochain 15/09' : 'Mails qui partiraient au prochain passage'} donnee="apercu">
+      <Carte numero={5} titre={vue.quinze ? 'Mails qui partiraient au prochain 15/09' : 'Mails qui partiraient au prochain passage'} donnee="apercu">
         <h4 className="plo-h3">{vue.quinze ? <>Mails qui partiraient au prochain 15/09 — le {dateFr(vue.jour)}</> : <>Mails qui partiraient au prochain passage — le {dateFr(vue.jour)}</>}
           {!vue.interrupteur.actif && <span className="plo-muet"> (si l’envoi était activé)</span>}</h4>
         {n === 0 ? <p className="plo-muet" data-apercu-aucun>{cle === 'entretiens' ? 'Aucun mail ne partirait.' : 'Rien ne partirait.'}</p> : (
@@ -290,7 +299,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           </ul>)}
       </Carte>
 
-      <Carte numero={5} titre="Ignorés au prochain passage" donnee="ignores">
+      <Carte numero={6} titre="Ignorés au prochain passage" donnee="ignores">
         {vue.ignores.length === 0 && d.relances.ignores.length === 0 && d.relances.arrets.length === 0 ? <p className="plo-muet" data-ignores-aucun>Aucun.</p> : (
           <ul className="rpe-liste" data-apercu-ignores>
             {vue.ignores.map((i) => <li key={i.cle} {...(i.raison !== undefined ? { 'data-rpe-ignore': i.raison } : {})}><strong>{i.nom}</strong> <span className="rpe-bien">{i.logement}</span>
@@ -300,7 +309,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           </ul>)}
       </Carte>
 
-      <Carte numero={6} titre="Journal des passages" donnee="journal">
+      <Carte numero={7} titre="Journal des passages" donnee="journal">
         {vue.passages.length === 0 && vue.interrupteur.journal.length === 0 && d.envois.length === 0 ? <p className="plo-muet" data-journal-vide>Aucun passage pour l’instant.</p> : (
           <ol className="rpe-liste" data-journal-passages>
             {vue.interrupteur.journal.map((j, i) => <li key={`b${i}`}><strong>{j.le}</strong> — premier mail {j.actif ? 'activé' : 'désactivé'} par {j.par}</li>)}
@@ -317,16 +326,16 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           </ol>)}
       </Carte>
 
-      <Carte numero={7} titre="Alertes au service gestion" donnee="alertes">
+      <Carte numero={8} titre="Alertes au service gestion" donnee="alertes">
         <div className="pls-champs">
           <label className="pls-champ">Une alerte tous les (jours), après le passage en « Dépassé »
-            <ChampNombre decimales={0} inputMode="numeric" value={saisie.cadenceAlerteJours} onChange={(e) => maj({ cadenceAlerteJours: e.target.value })} data-reglage="cadenceAlerteJours" /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.cadenceAlerteJours} onChange={(e) => maj({ cadenceAlerteJours: e.target.value })} data-reglage="cadenceAlerteJours" /></label>
         </div>
         {bouton('alertes')}
         {cle === 'entretiens' ? <SectionAlertesGestion reglages={r} /> : vue.annuel !== null && <BlocAlertesSuivi cfg={cfg} lu={vue.annuel} reglages={r} onRelire={relire} />}
       </Carte>
 
-      {cle === 'entretiens' && <Carte numero={8} titre="Alertes internes : date d’entretien à renseigner" donnee="alertes-date"><SectionAlertesDate /></Carte>}
+      {cle === 'entretiens' && <Carte numero={9} titre="Alertes internes : date d’entretien à renseigner" donnee="alertes-date"><SectionAlertesDate /></Carte>}
     </div>
   );
 }
@@ -347,8 +356,16 @@ export const CSS_SUIVIS = `
 .pls-champs{display:grid;grid-template-columns:1fr;gap:10px}
 @media (min-width:720px){.pls-champs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pls-champ{display:flex;flex-direction:column;gap:4px;font-weight:600;min-width:0}
-.pls-champ input{min-height:44px;border:1px solid var(--color-svv-line-strong);border-radius:10px;padding:0 10px;font:inherit;font-size:.95rem;color:var(--color-svv-ink);background:var(--color-svv-surface);min-width:0;width:100%;box-sizing:border-box}
-.pls-champ input:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:1px}
+/* 🔴🔴 (Arno, 03/12/2026) LE LISERÉ DE SAISIE — UN SEUL style pour tous les champs modifiables des Suivis (nombres, texte, dates, menus de modèles, zones de
+   texte) : fond clair, liseré gris 1 px, coins arrondis ; plus foncé au survol, couleur de l'application au focus. Une valeur affichée n'en a pas. */
+.pls-saisie{min-height:44px;border:1px solid var(--color-svv-line-strong);border-radius:8px;padding:0 10px;font:inherit;font-size:.95rem;color:var(--color-svv-ink);background:var(--color-svv-surface);min-width:0;width:100%;box-sizing:border-box;transition:border-color .15s,box-shadow .15s}
+.pls-saisie:hover:not(:disabled){border-color:var(--color-svv-line-strong-hover)}
+.pls-saisie:focus,.pls-saisie:focus-visible{outline:none;border-color:var(--color-svv-red);box-shadow:0 0 0 2px var(--color-svv-red-soft)}
+.pls .lch-champ.pls-saisie{border:1px solid var(--color-svv-line-strong);border-radius:8px;background:var(--color-svv-surface)}
+.pls .lch-champ.pls-saisie:hover:not(:disabled){border-color:var(--color-svv-line-strong-hover)}
+.pls .lch-champ.pls-saisie:focus-visible,.pls .lch-champ.pls-saisie[aria-expanded="true"]{outline:none;border-color:var(--color-svv-red)}
+textarea.pls-saisie{min-height:140px;padding:8px 10px;line-height:1.45;resize:vertical}
+@media (prefers-reduced-motion: reduce){.pls-saisie{transition:none}}
 .pls-case{display:flex;align-items:flex-start;gap:8px;min-height:44px;font-weight:600;grid-column:1/-1}
 .pls-case input{width:22px;height:22px;margin-top:2px;flex:0 0 auto}
 .pls-relances{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
