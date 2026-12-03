@@ -37,7 +37,7 @@ import { ciblesAPoserALEnvoi, type OrigineCible } from '../../../../../lib/gesti
 import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouillon';
 import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
-import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent } from '../../../../../lib/location/mailVingtPourcentRepo';
+import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent, reponseRelue } from '../../../../../lib/location/mailVingtPourcentRepo';
 import { marqueEntretien, MODELES_VERS_PROPRIETAIRES } from '../../../../../lib/location/mailEntretien';
 import { marqueSuivi } from '../../../../../lib/suivis/modelesSuivis';
 import { biensDuMailTaxeFonciere, categorieDuSuiviPourMarque, noterMailSuivi } from '../../../../../lib/suivis/suiviAnnuelRepo';
@@ -227,9 +227,12 @@ export async function POST(request: Request): Promise<Response> {
   if (habitantVisible !== null) return Response.json({ erreur: habitantVisible, code: 'invalide' }, { status: 422 });
   // 🔴🔴 Arno (25/11/2026, décision 2A) — un mail parti de l'écran « 20 % à restituer » : UN MAIL PAR LOCATAIRE, contrôlé ici aussi (adresses des
   // locataires de la sortie relues en base), avant la mise en file comme avant l'envoi direct ; rien n'est écrit ni envoyé en cas de refus.
+  // 🔴🔴 (Arno, 03/12/2026, choix a) une RÉPONSE entre personnes qui se voyaient déjà échappe à « un mail par locataire » : la voie et le mail d'origine,
+  //    relus en base ici (une fois), pour les trois contrôles ci-dessous — la règle elle-même reste UNE (`refusUnLocataireParMail`)
+  const reponse = await reponseRelue(demande.voie, demande.repondAMessageId);
   const vingt = marqueVingtPourcent(corps.vingtPourcent);
   if (vingt !== null) {
-    const motif = await refusMailVingtPourcent(vingt.sortieId, [...demande.a, ...demande.cc, ...demande.cci]);
+    const motif = await refusMailVingtPourcent(vingt.sortieId, [...demande.a, ...demande.cc, ...demande.cci], reponse);
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
     // 🔴🔴 Arno (30/11/2026, 16h39) — « demander uniquement les informations qui nous manquent » : un modèle de demande ne redemande JAMAIS une date
     // enregistrée depuis l'aperçu (relu ICI, à l'instant de l'envoi) ; rien n'est écrit ni envoyé en cas de refus.
@@ -261,7 +264,7 @@ export async function POST(request: Request): Promise<Response> {
   const suiviAnnuel = marqueSuivi(corps.entretien);
   if (suiviAnnuel !== null) {
     const dest = suiviAnnuel.proprietaireId !== undefined ? { sorte: 'proprietaire' as const, id: suiviAnnuel.proprietaireId } : { sorte: 'locataire' as const, id: suiviAnnuel.locataireId! };
-    const motifS = await refusMailEntretien(suiviAnnuel.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: dest.sorte === 'proprietaire' });
+    const motifS = await refusMailEntretien(suiviAnnuel.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: dest.sorte === 'proprietaire', reponse });
     if (motifS !== null) return Response.json({ erreur: motifS, code: 'invalide' }, { status: 422 });
     const categorie = await categorieDuSuiviPourMarque(suiviAnnuel.suivi, suiviAnnuel.lotId, suiviAnnuel.locataireId ?? null);
     if (categorie === null) return Response.json({ erreur: 'Cette ligne n’est plus suivie : le mail n’est pas envoyé ; votre brouillon est conservé.', code: 'invalide' }, { status: 422 });
@@ -294,7 +297,7 @@ export async function POST(request: Request): Promise<Response> {
     const biblioE = await (await import('../../../../../lib/suivis/modelesMailRepo')).lireBibliotheque('entretiens');
     const persoE = entretien.modele !== null && /perso_/.test(entretien.modele) ? biblioE.modeles.find((m) => m.cle === entretien.modele) : undefined;
     const demandeProprio = entretien.modele !== null && (MODELES_VERS_PROPRIETAIRES.includes(entretien.modele) || (persoE !== undefined && persoE.cle.startsWith('p_') && entretien.locataireId !== undefined));
-    const motif = await refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio });
+    const motif = await refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio, reponse });
     if (motif !== null) return Response.json({ erreur: motif, code: 'invalide' }, { status: 422 });
     // 🔴🔴 (Arno, 01/12/2026, 15h35) la réserve de l'échéance DU MOMENT (la date a pu passer entre l'aperçu et l'envoi) : un modèle d'une autre réserve est
     //    refusé, rien n'est écrit ni envoyé, le brouillon reste ouvert et le motif dit la bonne réserve

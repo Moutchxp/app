@@ -95,7 +95,7 @@ describe('🔴🔴 la marque et le contrôle du serveur : un mail = un locataire
     expect(i).toBeGreaterThan(r.indexOf('const habitantVisible = await refusEnvoiHabitants(demande);'));
     expect(i).toBeLessThan(r.indexOf('if (await fileEnvoiDisponible()) {'));
     const b = r.slice(i, r.indexOf('if (await fileEnvoiDisponible()) {'));
-    expect(b).toContain('refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio })'); // 🔴 (16h20) locataire OU propriétaire d'un bien vacant
+    expect(b).toContain('refusMailEntretien(entretien.lotId, dest, [...demande.a, ...demande.cc, ...demande.cci], { memeLoue: demandeProprio, reponse })'); // 🔴 (16h20) locataire OU propriétaire d'un bien vacant
     expect(b).toContain('demande.cibles = ciblesDemandees([bien]);');
     expect(b).toContain('demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };'); // 🔴 (19h09) « Toute la conversation »
     expect(b.indexOf('noterMailEntretien(')).toBeGreaterThan(b.indexOf('if (motif !== null) return'));

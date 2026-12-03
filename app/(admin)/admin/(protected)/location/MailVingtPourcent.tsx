@@ -8,7 +8,7 @@ import type { MessageDeFil } from '../../../../lib/gestion/carteRepo';
 import { dateHeureComplete } from '../../../../lib/gestion/ecran';
 import { brouillonNouveauDepuisLeBien } from '../../../../lib/gestion/nouveauMessageBien';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
-import { destinatairesModeleVingt, infosADemander, listeDemande, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, suggestionsDeLaSortie, texteModeleVingt,
+import { destinatairesModeleVingt, infosADemander, listeDemande, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, reponseDuBrouillon, suggestionsDeLaSortie, texteModeleVingt,
   type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
 import type { LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
 
@@ -178,7 +178,7 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
         {rienADemander && <span className="loc-muet vgp-aide" data-vgp-rien-a-demander>{NOTE_RIEN_A_DEMANDER}</span>}
         <span className="loc-muet vgp-aide">Le modèle remplace le message en cours ; destinataires et texte restent modifiables.{modele === 'locataire' && n > 1 ? ' Un mail par locataire : un module chacun.' : ''}</span>
       </>}
-      refus={(b) => refusUnLocataireParMail(locataires, [...b.a, ...b.cc, ...b.cci])}
+      refus={(b) => refusUnLocataireParMail(locataires, [...b.a, ...b.cc, ...b.cci], reponseDuBrouillon(b))}
       lotFiche={l.lotId} verrou={libelleBienVerrouille(l)}
       filtreSuggestions={(g) => suggestionsDeLaSortie(g, l.contacts?.locataires.map((x) => ({ nom: x.nom, emails: x.emails ?? (x.email !== null ? [x.email] : []) })) ?? [])}
       normaliser={(nb, x) => ({ ...nb, cibles: ciblesAvecLeBien(nb.cibles, l) as BrouillonEcran['cibles'], interne: false, vingtPourcent: x.vingtPourcent ?? { sortieId: l.sortieId } })} />

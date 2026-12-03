@@ -2,7 +2,7 @@ import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
 import { query, withTransaction } from '../db/client';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { SQL_MESSAGE_DE_L_ENVOI } from '../gestion/envoiCiblesRepo';
-import { refusUnLocataireParMail } from './mailVingtPourcent';
+import { refusUnLocataireParMail, type ReponseAuMail } from './mailVingtPourcent';
 import { colonneExisteMemo } from './sondeLocation';
 import { modeleEnregistre, type CleModeleEntretien } from './mailEntretien';
 import type { MailVingtEnvoye } from './vingtPourcent';
@@ -60,17 +60,17 @@ export async function adressesDesProprietairesDuBien(lotId: number): Promise<Map
  * d'un bien VACANT — et un mail ne s'adresse qu'à UN destinataire (un locataire, ou un propriétaire).
  */
 export async function refusMailEntretien(lotId: number, dest: number | DestinataireLigne, destinataires: readonly string[],
-  /** 🔴 (18h04) « Demande au propriétaire » : le propriétaire d'un bien LOUÉ aussi */ o: { memeLoue?: boolean } = {}): Promise<string | null> {
+  /** 🔴 (18h04) « Demande au propriétaire » : le propriétaire d'un bien LOUÉ aussi */ o: { memeLoue?: boolean; /** 🔴 (03/12/2026) la réponse relue (`reponseRelue`) */ reponse?: ReponseAuMail | null } = {}): Promise<string | null> {
   const d: DestinataireLigne = typeof dest === 'number' ? { sorte: 'locataire', id: dest } : dest;
   if (d.sorte === 'proprietaire') {
     if (o.memeLoue !== true && !(await bienVacant(lotId))) return 'Ce bien n’est plus vacant : les mails d’entretien s’adressent désormais à ses locataires. Le mail n’est pas envoyé.';
     const par = await adressesDesProprietairesDuBien(lotId);
     if (!par.has(d.id)) return 'Ce propriétaire n’est plus celui de ce bien : le mail n’est pas envoyé.';
-    return refusUnLocataireParMail([...par.values()], destinataires);
+    return refusUnLocataireParMail([...par.values()], destinataires, o.reponse);
   }
   const par = await adressesDesLocatairesDuBien(lotId);
   if (!par.has(d.id)) return 'Ce locataire n’est plus en place dans ce bien : le mail n’est pas envoyé.';
-  return refusUnLocataireParMail([...par.values()], destinataires);
+  return refusUnLocataireParMail([...par.values()], destinataires, o.reponse);
 }
 
 /** LE bien de la ligne (sa clé WIPPIMMO, son adresse) : la seule cible d'un mail parti de la boîte de la ligne. `null` : bien introuvable. LECTURE SEULE. */

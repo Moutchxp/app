@@ -1,7 +1,7 @@
 import { mailsDeLaBoite } from '../gestion/boitesAnnexesRepo';
 import { query } from '../db/client';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
-import { refusUnLocataireParMail, type CleMarqueVingt } from './mailVingtPourcent';
+import { adressesVisibles, refusUnLocataireParMail, type CleMarqueVingt, type ReponseAuMail } from './mailVingtPourcent';
 import { colonneExisteMemo } from './sondeLocation';
 import { SQL_MESSAGE_DE_L_ENVOI } from '../gestion/envoiCiblesRepo';
 import type { MailVingtEnvoye } from './vingtPourcent';
@@ -28,9 +28,24 @@ export async function adressesDesLocatairesDeLaSortie(sortieId: number): Promise
   return [...par.values()];
 }
 
-/** Le refus (motif) d'un mail parti de l'écran « 20 % à restituer », ou `null`. */
-export async function refusMailVingtPourcent(sortieId: number, destinataires: readonly string[]): Promise<string | null> {
-  return refusUnLocataireParMail(await adressesDesLocatairesDeLaSortie(sortieId), destinataires);
+/** Le refus (motif) d'un mail parti de l'écran « 20 % à restituer », ou `null`. `reponse` : 🔴 (03/12/2026) la réponse relue (`reponseRelue`). */
+export async function refusMailVingtPourcent(sortieId: number, destinataires: readonly string[], reponse: ReponseAuMail | null = null): Promise<string | null> {
+  return refusUnLocataireParMail(await adressesDesLocatairesDeLaSortie(sortieId), destinataires, reponse);
+}
+
+/**
+ * 🔴🔴 (Arno, 03/12/2026, choix a) AU SERVEUR : la voie de l'envoi et les adresses VISIBLES du mail auquel il répond, RELUES en base (expéditeur, Répondre-à,
+ * À, Cc — jamais une liste venue du navigateur). `null` : pas une réponse (mail neuf, modèle, transfert : la règle entière). Mail d'origine introuvable :
+ * `visibles: null` — la règle entière aussi. LECTURE SEULE.
+ */
+export async function reponseRelue(voie: string | null, repondAMessageId: number | null): Promise<ReponseAuMail | null> {
+  if ((voie !== 'repondre' && voie !== 'repondre_tous') || repondAMessageId === null) return null;
+  type A = { adresse: string }[] | null;
+  const { rows } = await query<{ de: string | null; repondre_a: A; dest_a: A; dest_cc: A; destinataires: string | null }>(
+    'SELECT de_adresse AS de, repondre_a, dest_a, dest_cc, destinataires FROM gestion_message WHERE id = $1', [repondAMessageId]);
+  const m = rows[0];
+  if (m === undefined) return { voie, visibles: null };
+  return { voie, visibles: adressesVisibles({ de: m.de, repondreA: m.repondre_a, destA: m.dest_a, destCc: m.dest_cc, destinatairesFondus: m.destinataires }) };
 }
 
 /**

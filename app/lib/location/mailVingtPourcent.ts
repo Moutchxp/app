@@ -11,6 +11,8 @@
  */
 
 import { libelleEtage } from './locationBien';
+import { decouperAdresses } from '../gestion/redaction';
+import { estAdresseInterne } from '../gestion/adresseInterne';
 import type { GroupeSuggestions, SuggestionAdresse } from '../gestion/suggestionsBien';
 
 export const MOTIF_DEUX_LOCATAIRES = 'Un mail par locataire : ce message s’adresse à plusieurs locataires. Écrivez à chacun séparément.';
@@ -18,9 +20,52 @@ export const MOTIF_LOCATAIRE_PAS_SEUL = 'Un mail adressé à un locataire part �
 
 const norme = (x: string): string => x.trim().toLowerCase();
 
-/** Le refus (motif) ou `null`. `locataires` : les adresses de CHAQUE locataire de la sortie ; `destinataires` : À + Cc + Cci. PUR. */
-export function refusUnLocataireParMail(locataires: readonly (readonly string[])[], destinataires: readonly string[]): string | null {
+/**
+ * ══ 🔴🔴 (Arno, 03/12/2026, choix a) LES RÉPONSES ÉCHAPPENT À LA RÈGLE — tant qu'elles ne révèlent AUCUNE adresse ═══════════════════════════════════
+ * « Les réponses — « Répondre » et « Répondre à tous » — échappent à la règle « un mail par locataire » du 25/11 quand leurs destinataires sont exactement
+ * ceux qui étaient VISIBLES sur le mail d'origine (expéditeur, À, Cc) : ces personnes se voyaient déjà, aucune adresse nouvelle n'est révélée. La règle reste
+ * entière pour les mails neufs et les modèles […] et elle s'applique de nouveau dès qu'on AJOUTE à la main […] un locataire ou un propriétaire qui n'était
+ * pas sur le mail d'origine : dans ce cas l'envoi est refusé avec un message clair qui dit qui retirer. « Transférer » reste soumis à la règle. »
+ * `voie` : celle du brouillon ; `visibles` : les adresses VISIBLES du mail d'origine (`adressesVisibles`) — à l'écran, celles du mail affiché ; au serveur,
+ * celles RELUES en base (jamais une liste du navigateur). `null` : pas une réponse, ou mail d'origine illisible → la règle entière.
+ */
+export interface ReponseAuMail { voie: string | null; visibles: readonly string[] | null }
+const VOIES_REPONSE: readonly string[] = ['repondre', 'repondre_tous'];
+/** Les adresses VISIBLES d'un mail (expéditeur, Répondre-à, À, Cc — jamais la Cci) ; À / Cc inconnus : la liste fondue d'avant. PUR. */
+export function adressesVisibles(m: { de: string | null; repondreA?: readonly { adresse: string }[] | null; destA: readonly { adresse: string }[] | null;
+  destCc: readonly { adresse: string }[] | null; destinatairesFondus?: string | null }): string[] {
+  const detaille = m.destA != null || m.destCc != null;
+  return [...new Set([m.de ?? '', ...(m.repondreA ?? []).map((x) => x.adresse), ...(detaille ? [...(m.destA ?? []), ...(m.destCc ?? [])].map((x) => x.adresse) : decouperAdresses(m.destinatairesFondus))]
+    .map(norme).filter((x) => x !== ''))];
+}
+/** 🔴 (03/12/2026) À L'ÉCRAN : la voie du brouillon et les adresses visibles du mail auquel il répond (celui que la fenêtre cite). PUR. */
+export function reponseDuBrouillon(b: { voie?: string | null; origineVoies?: { message: { de: string; destA?: readonly { adresse: string }[] | null;
+  destCc?: readonly { adresse: string }[] | null; destReplyTo?: readonly { adresse: string }[] | null; destinatairesFondus?: string | null } } | null }): ReponseAuMail | null {
+  const m = b.origineVoies?.message;
+  if (m == null) return null;
+  return { voie: b.voie ?? null, visibles: adressesVisibles({ de: m.de, repondreA: m.destReplyTo ?? null, destA: m.destA ?? null, destCc: m.destCc ?? null, destinatairesFondus: m.destinatairesFondus }) };
+}
+/** 🔴 (03/12/2026) le refus d'une réponse qui AJOUTE des adresses à celles du mail d'origine : il dit qui retirer. PUR. */
+export const motifAjoutReponse = (ajoutees: readonly string[]): string => ajoutees.length === 1
+  ? `Un mail par locataire : ${ajoutees[0]} n’était pas sur le mail d’origine. Retirez cette adresse pour répondre (une réponse ne révèle aucune adresse à quelqu’un de nouveau).`
+  : `Un mail par locataire : ${ajoutees.join(', ')} n’étaient pas sur le mail d’origine. Retirez ces adresses pour répondre (une réponse ne révèle aucune adresse à quelqu’un de nouveau).`;
+
+/**
+ * Le refus (motif) ou `null`. `locataires` : les adresses de CHAQUE locataire de la sortie ; `destinataires` : À + Cc + Cci ; `reponse` : la voie et les
+ * adresses visibles du mail d'origine (🔴 03/12/2026 : une réponse entre personnes qui se voyaient déjà passe). PUR.
+ */
+export function refusUnLocataireParMail(locataires: readonly (readonly string[])[], destinataires: readonly string[], reponse?: ReponseAuMail | null): string | null {
   const dest = [...new Set(destinataires.map(norme).filter((x) => x !== ''))];
+  const visibles = reponse != null && reponse.visibles !== null && VOIES_REPONSE.includes(reponse.voie ?? '') ? new Set(reponse.visibles.map(norme)) : null;
+  if (visibles !== null) {
+    // nos propres adresses (collègues, boîtes) ajoutées en copie ne révèlent rien à un tiers : seules les AUTRES comptent comme ajoutées — sauf si l'une
+    //    d'elles est celle d'un locataire ou d'un propriétaire de la ligne (des fiches portent nos adresses : c'est alors un CLIENT ajouté)
+    const deClient = (d: string): boolean => locataires.some((g) => g.some((x) => norme(x) === d));
+    const ajoutees = dest.filter((d) => !visibles.has(d) && (!estAdresseInterne(d) || deClient(d)));
+    if (ajoutees.length === 0) return null; // ils se voyaient déjà : aucune adresse révélée
+    // une adresse ajoutée : la règle entière ; si elle refuse, le motif dit QUI retirer (les ajoutées — sans elles, la réponse repasse)
+    return refusUnLocataireParMail(locataires, destinataires) === null ? null : motifAjoutReponse(ajoutees);
+  }
   const touches = locataires.map((ad) => new Set(ad.map(norme).filter((x) => x !== ''))).filter((s) => dest.some((d) => s.has(d)));
   if (touches.length > 1) return MOTIF_DEUX_LOCATAIRES;
   if (touches.length === 1 && dest.some((d) => !touches[0].has(d))) return MOTIF_LOCATAIRE_PAS_SEUL;
