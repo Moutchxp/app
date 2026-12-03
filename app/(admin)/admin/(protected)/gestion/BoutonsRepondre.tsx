@@ -25,6 +25,18 @@ import type { VoieRedaction } from '../../../../lib/gestion/redaction';
  * ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
  */
 
+/**
+ * 🔴🔴 (Arno, 03/12/2026) « Mets-les sur UNE SEULE ligne, côte à côte, chacun d'un tiers de la largeur […] Même hauteur, même style, même espacement entre
+ * eux. Sur un écran étroit (téléphone), ils peuvent repasser les uns sous les autres. » La MISE EN PAGE seulement : aucun bouton retiré, masqué ni conditionné.
+ * AUCUN ACCENT GRAVE DANS CE LITTERAL.
+ */
+export const CSS_RANGEE_REPONDRE = `
+.rangee-repondre{display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;width:100%}
+.rangee-repondre > .gst-btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;width:100%;min-width:0;margin:0}
+.rangee-repondre > .gst-btn > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:520px){.rangee-repondre{grid-template-columns:minmax(0,1fr)}}
+`;
+
 /** Les trois voies offertes sous un message, dans l'ordre de Gmail — et leurs mots, écrits une seule fois. */
 export const VOIES_REPONSE: readonly (readonly [VoieRedaction, string])[] = [
   ['repondre', 'Répondre'],
@@ -67,7 +79,10 @@ export function BoutonsRepondre({ onRepondre, className = 'cnv-repondre', etique
   etiquette?: string;
 }) {
   return (
-    <div className={className} role="group" aria-label={etiquette}>
+    <div className={`${className} rangee-repondre`} role="group" aria-label={etiquette}>
+      {/* 🔴🔴 (Arno, 03/12/2026) la mise en page des trois gestes, ÉCRITE ICI UNE FOIS pour tous les écrans qui montrent ce composant (Location, Gestion) :
+          React 19 n'injecte qu'une feuille pour cet `href`, même sous vingt messages dépliés */}
+      <style href="svv-rangee-repondre" precedence="default">{CSS_RANGEE_REPONDRE}</style>
       {VOIES_REPONSE.map(([voie, mot]) => (
         <button key={voie} type="button" className="svv-btn svv-btn-outline gst-btn"
           onClick={() => onRepondre(voie)}>

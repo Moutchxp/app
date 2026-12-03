@@ -55,6 +55,8 @@
   --color-svv-tip-bg: #16202c;               /* fond de l'infobulle .svv-tip (ex-var(--color-svv-ink), texte blanc) */
   --color-svv-amber: #8a5a00;                /* famille AMBRE (avertissement) — texte/accent ; usage étendu en lot 2/3 */
   --color-svv-amber-soft: #fff4e0;           /* fond de pastille ambre (texte = --color-svv-amber) */
+  --color-svv-env-ambre: #b45309;            /* 🔴 (Arno, 03/12/2026) enveloppe de conversation « une réponse » : ambre / jaune orangé foncé, loin du rouge (5,0:1 sur blanc, 4,8:1 sur env-ambre-soft) */
+  --color-svv-env-ambre-soft: #fffbeb;       /* fond jaune très pâle du bouton de l'enveloppe « une réponse » */
   --color-svv-or: #d9a441;                   /* OR — décor seulement (fête du « Oui » de la tuile Location, maquette « A+ » d'Arno 18/10/2026), jamais un texte */
   --color-svv-blanc: #ffffff;                /* BLANC PUR, le même en Clair et en Sombre — décor seulement (fête du « Oui ») */
   --color-svv-blue: #1a4d8f;                 /* LOT 39 — famille BLEU (information : « accusé reçu ») ; texte/accent */
@@ -341,6 +343,8 @@
   --color-svv-green-ink: #7ee2a4;
   --color-svv-amber: #f2b23c;
   --color-svv-amber-soft: #382a0e;
+  --color-svv-env-ambre: #fbbf24;            /* enveloppe « une réponse », sombre : 9,9:1 sur env-ambre-soft, loin du rouge #ff6b6b */
+  --color-svv-env-ambre-soft: #33260a;
   --color-svv-or: #d9a441;                   /* OR, le même en Sombre : la fête se dessine sur le rouge du bouton */
   --color-svv-blue: #7ab0f5;
   --color-svv-blue-soft: #223247;            /* LOT 97 — 2e ton SOMBRE (pastille PARTIELLE) : fond bleu ardoise, texte = --color-svv-blue (#7ab0f5) ≈ 5,6:1 */
@@ -415,6 +419,8 @@
     --color-svv-green-ink: #7ee2a4;
     --color-svv-amber: #f2b23c;
     --color-svv-amber-soft: #382a0e;
+    --color-svv-env-ambre: #fbbf24;            /* identique au bloc [data-theme='dark'] — loin du rouge #ff6b6b ; 9,9:1 sur env-ambre-soft */
+    --color-svv-env-ambre-soft: #33260a;
     --color-svv-or: #d9a441;                 /* identique au bloc [data-theme='dark'] */
     --color-svv-blue: #7ab0f5;
     --color-svv-blue-soft: #223247;            /* LOT 97 — 2e ton SOMBRE (pastille PARTIELLE), identique au bloc [data-theme='dark']. */

@@ -8,7 +8,8 @@
  *   · un mail REÇU dans ces fils est la réponse d'un destinataire de la conversation (locataire ou propriétaire, selon les destinataires des mails) ;
  *   · ses VRAIES pièces : la règle de la Gestion (`vraiesPiecesDuMessage` : images de signature et fichiers système écartés), appliquée par le serveur.
  */
-export type CouleurEnveloppe = 'rouge' | 'orange' | 'vert';
+/** 🔴 (Arno, 03/12/2026) « AMBRE à la place de l'orange » : rouge (envoyé, aucune réponse), ambre (une réponse), vert (une pièce jointe reçue). */
+export type CouleurEnveloppe = 'rouge' | 'ambre' | 'vert';
 /** Un message de la conversation, tel que le serveur l'a lu : son sens, sa date (AAAA-MM-JJ…), le nombre de ses VRAIES pièces (signatures exclues). */
 export interface MessageEnveloppe { sens: 'recu' | 'envoye'; le: string | null; vraiesPieces: number }
 export interface EtatEnveloppe {
@@ -26,7 +27,7 @@ export function etatEnveloppe(messages: readonly MessageEnveloppe[], enAttente =
   const nombre = envoyes + recus.length;
   if (nombre === 0) return null;
   const avecPiece = recus.filter((m) => m.vraiesPieces > 0);
-  const couleur: CouleurEnveloppe = avecPiece.length > 0 ? 'vert' : recus.length > 0 ? 'orange' : 'rouge';
+  const couleur: CouleurEnveloppe = avecPiece.length > 0 ? 'vert' : recus.length > 0 ? 'ambre' : 'rouge';
   const dates = (l: readonly MessageEnveloppe[]): string | null => l.map((m) => (m.le ?? '').slice(0, 10)).filter((d) => d !== '').reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
   return { nombre, envoyes, recus: recus.length, recusAvecPiece: avecPiece.length, couleur, dateReponse: avecPiece.length > 0 ? dates(avecPiece) : dates(recus) };
 }
@@ -41,7 +42,16 @@ export function infobulleEnveloppe(e: EtatEnveloppe): string {
   return `${pl(e.nombre, 'échange')} — ${pl(e.envoyes, 'envoyé')}, ${reponses}${e.dateReponse !== null ? ` (${fr(e.dateReponse)})` : ''}`;
 }
 
-/** La couleur des traits : une seule source, les jetons du thème (clair et sombre) — rouge, orange de l'urgence « Intermédiaire », vert. */
-export const COULEURS_ENVELOPPE: Readonly<Record<CouleurEnveloppe, string>> = {
-  rouge: 'var(--color-svv-red)', orange: 'var(--color-svv-urgence-orange)', vert: 'var(--color-svv-green)',
+/**
+ * 🔴🔴 (Arno, 03/12/2026) LES TROIS ÉTATS SE DISTINGUENT PAR LA COULEUR, LE FOND ET LE DESSIN — une seule source, les jetons du thème (clair et sombre) :
+ *   · ROUGE : enveloppe FERMÉE, traits et chiffre rouge franc, fond rose très pâle, bordure rouge ;
+ *   · AMBRE : enveloppe OUVERTE avec une flèche de réponse, traits et chiffre ambre foncé (#B45309 en clair), fond jaune très pâle, bordure ambre ;
+ *   · VERT : enveloppe avec un TROMBONE, traits et chiffre vert (l'encre verte : lisible AA), fond vert très pâle, bordure verte.
+ */
+export const COULEURS_ENVELOPPE: Readonly<Record<CouleurEnveloppe, { trait: string; fond: string; bord: string }>> = {
+  rouge: { trait: 'var(--color-svv-red)', fond: 'var(--color-svv-red-soft)', bord: 'var(--color-svv-red)' },
+  ambre: { trait: 'var(--color-svv-env-ambre)', fond: 'var(--color-svv-env-ambre-soft)', bord: 'var(--color-svv-env-ambre)' },
+  vert: { trait: 'var(--color-svv-green-ink)', fond: 'var(--color-svv-green-soft)', bord: 'var(--color-svv-green)' },
 };
+/** Le dessin de chaque état. */
+export const DESSIN_ENVELOPPE: Readonly<Record<CouleurEnveloppe, 'fermee' | 'ouverte_reponse' | 'trombone'>> = { rouge: 'fermee', ambre: 'ouverte_reponse', vert: 'trombone' };

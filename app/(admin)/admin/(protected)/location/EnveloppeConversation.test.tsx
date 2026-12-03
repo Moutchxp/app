@@ -29,6 +29,8 @@ describe('🔴🔴 l’enveloppe', () => {
     expect(b.querySelector('[data-enveloppe-chiffre]')?.textContent).toBe('3');
     expect(b.title).toBe('3 échanges — 3 envoyés, aucune réponse');
     expect(b.style.getPropertyValue('--env-trait')).toBe('var(--color-svv-red)');
+    expect(b.style.getPropertyValue('--env-fond')).toBe('var(--color-svv-red-soft)');
+    expect(b.querySelector('svg')?.getAttribute('data-dessin')).toBe('fermee');
     await act(async () => { b.click(); });
     expect(ouvrir).toHaveBeenCalledTimes(1);
   });
@@ -38,6 +40,7 @@ describe('🔴🔴 l’enveloppe', () => {
     expect(CLASSES_BOUTON_LIGNE).toBe('svv-btn svv-btn-outline gst-btn vgp-restituer');
     for (const c of CLASSES_BOUTON_LIGNE.split(' ')) expect(b.classList.contains(c)).toBe(true);
     expect(b.getAttribute('data-enveloppe')).toBe('vert');
+    expect(b.querySelector('svg')?.getAttribute('data-dessin')).toBe('trombone');
     // les boutons de la ligne portent ces mêmes classes
     const ecran = readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8');
     expect(ecran).toContain('<a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}');
@@ -51,5 +54,16 @@ describe('🔴🔴 l’enveloppe', () => {
     const vingt = readFileSync('app/(admin)/admin/(protected)/location/VingtPourcent.tsx', 'utf8');
     expect(vingt.indexOf('<EnveloppeLigne e={l.enveloppe} repere={String(l.sortieId)} onOuvrir={() => allerALaConversation(() => setOuvert(true)')).toBeLessThan(vingt.indexOf('data-vgp-fiche={l.sortieId}'));
     expect(vingt).toContain('<EnveloppeLigne e={f.enveloppe} repere={`faite-${f.id}`}');
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026) les trois états se distinguent par la couleur, le fond et le dessin', () => {
+  it('ambre : enveloppe OUVERTE avec une flèche de réponse, traits ambre, fond jaune très pâle', async () => {
+    await monter(etatEnveloppe([{ sens: 'envoye', le: '2026-11-10', vraiesPieces: 0 }, { sens: 'recu', le: '2026-11-28', vraiesPieces: 0 }]));
+    const b = container.querySelector('[data-enveloppe]') as HTMLButtonElement;
+    expect(b.getAttribute('data-enveloppe')).toBe('ambre');
+    expect(b.querySelector('svg')?.getAttribute('data-dessin')).toBe('ouverte_reponse');
+    expect([b.style.getPropertyValue('--env-trait'), b.style.getPropertyValue('--env-fond'), b.style.getPropertyValue('--env-bord')])
+      .toEqual(['var(--color-svv-env-ambre)', 'var(--color-svv-env-ambre-soft)', 'var(--color-svv-env-ambre)']);
   });
 });
