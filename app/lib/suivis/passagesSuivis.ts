@@ -1,5 +1,5 @@
 import { joursAvant, joursDesRangsSuivi, statutEcheanceSuivi } from './moteurSuivi';
-import { jourDuPremierEnvoi, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from './reglagesSuivis';
+import { jourDuPremierEnvoi, motifPlafond, plafondDuDestinataire, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from './reglagesSuivis';
 import { cleDuSuivi, texteDuModele, type Bibliotheque } from './modelesMail';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import { cleModeleSuivi, libelleModeleSuivi, texteModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
@@ -53,6 +53,9 @@ export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntret
     for (const d of destinatairesDeLaLigne(l)) {
       if (traces.has(cleTraceRappelSuivi(c, l.lotId, d.personne, e.dateAnniversaire))) continue;
       if (d.a.length === 0) { ignores.push({ cle: l.cle, logement, nom: d.nom, motif: 'adresse e-mail manquante' }); continue; }
+      // 🔴🔴 (Arno, 03/12/2026) le plafond anti-harcèlement : atteint, aucun envoi automatique (le premier mail non plus)
+      const siens = (l.mails ?? []).filter((x) => x.a.some((y) => d.a.map((z) => z.toLowerCase()).includes(y.toLowerCase())));
+      if (plafondDuDestinataire(siens, jour, reglages).atteint) { ignores.push({ cle: l.cle, logement, nom: d.nom, motif: motifPlafond(reglages).replace('relance non envoyée', 'premier mail non envoyé') }); continue; }
       const dM = { logement, echeance: e.dateAnniversaire, aujourdhui: jour };
       const m = biblio === null ? texteModeleSuivi(c, cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), dM)
         : texteDuModele(c, cleDuSuivi(c, reglages.modelePremier), dM, biblio) ?? texteModeleSuivi(c, cleModeleSuivi(c, 'rappel'), dM);

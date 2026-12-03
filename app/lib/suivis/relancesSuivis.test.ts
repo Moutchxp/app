@@ -158,3 +158,58 @@ describe('🔴🔴 (Arno, 03/12/2026) une RÉPONSE envoyée à la main depuis un
     expect(planRelances([unite({ mails: [{ le: '2026-12-08T15:30', modele: null, a: [] }] })], '2027-01-18', R, []).relances).toEqual([]);
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026) les règles rendues claires : séries, date dépassée, mail manuel, plafond', () => {
+  const A = ['durand@exemple.test'];
+  const P = { ...R, plafondMails: 50, plafondJours: 60 };
+  it('LE MAXIMUM EST PAR SÉRIE : chaque mail de départ a la sienne — la série « urgence » ne consomme pas celle d’avant, et inversement', () => {
+    // série « rappel » épuisée (2 relances) avant la date, puis l'urgence envoyée à la main le 16/01 : sa propre série de 3 part
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: A }, { le: '2026-12-11T09:10', modele: 'rappel', a: A }, { le: '2026-12-21T09:10', modele: 'rappel', a: A },
+      { le: '2027-01-16T10:00', modele: 'depasse', a: A }] });
+    const j = [relance('2026-12-11', 1), relance('2026-12-21', 2)];
+    expect(planRelances([u], '2027-01-29', P, j).relances).toEqual([]); // 16/01 + 15 = 31/01, un dimanche → lundi 01/02
+    const p = planRelances([u], '2027-02-01', P, j);
+    expect(p.relances.map((x) => [x.rang, x.origine])).toEqual([[1, 'depasse']]);
+  });
+  it('ARRÊT au justificatif enregistré : la série urgence s’arrête aussi', () => {
+    const u = unite({ mails: [{ le: '2027-01-16T10:00', modele: 'depasse', a: A }] });
+    const arret: EnvoiDuJournal = { lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'arret', rang: null, jour: '2027-01-20', raison: 'justificatif', modele: null };
+    expect(planRelances([u], '2027-02-01', P, [arret]).relances).toEqual([]);
+  });
+  it('LA DATE DÉPASSÉE ARRÊTE la série « avant la date » : la relance due le lendemain ne part pas (motif dit) ; la veille et le jour même, si', () => {
+    const u = unite({ mails: [{ le: '2027-01-05T09:05', modele: 'rappel', a: A }] });
+    expect(planRelances([u], '2027-01-15', P, []).relances).toHaveLength(1);
+    const p = planRelances([u], '2027-01-16', P, []);
+    expect(p.relances).toEqual([]);
+    expect(p.ignores[0].motif).toMatch(/^date dépassée : la série « avant la date » s’arrête/);
+  });
+  it('UN MAIL MANUEL repousse la relance suivante SANS consommer ni remettre à zéro la série (même du même modèle)', () => {
+    // série : rappel le 01/12, relance 1 le 11/12, renvoi À LA MAIN du même modèle le 15/12, puis message libre le 18/12
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: A }, { le: '2026-12-11T09:10', modele: 'rappel', a: A },
+      { le: '2026-12-15T14:00', modele: 'rappel', a: A }, { le: '2026-12-18T14:00', modele: null, a: A }] });
+    const j = [relance('2026-12-11', 1)];
+    expect(planRelances([u], '2026-12-25', P, j).relances).toEqual([]); // repoussée : 18/12 + 10 = 28/12
+    const p = planRelances([u], '2026-12-28', P, j);
+    expect(p.relances.map((x) => x.rang)).toEqual([2]); // la relance 2 (pas la 1 d'une série remise à zéro)
+    // la relance 2 partie : la série (2 au maximum) est épuisée
+    expect(planRelances([u], '2027-01-10', P, [...j, relance('2026-12-28', 2)]).arrets.map((x) => x.raison)).toEqual(['relances_epuisees']);
+  });
+  it('LE PLAFOND bloque l’envoi automatique : noté une fois (« relance non envoyée : plafond atteint »), puis seulement montré ; repart quand la fenêtre le permet', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: A }, { le: '2026-12-03T09:05', modele: null, a: A }, { le: '2026-12-05T09:05', modele: null, a: A }] });
+    const r3 = { ...R, plafondMails: 3, plafondJours: 60 };
+    const p = planRelances([u], '2026-12-16', r3, []);
+    expect(p.relances).toEqual([]);
+    expect(p.arrets.map((x) => x.raison)).toEqual(['plafond']);
+    const note: EnvoiDuJournal = { lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'arret', rang: null, jour: '2026-12-16', raison: 'plafond', modele: 'rappel' };
+    const q = planRelances([u], '2026-12-17', r3, [note]);
+    expect(q.arrets).toEqual([]);
+    expect(q.ignores[0].motif).toBe('relance non envoyée : plafond atteint (3 mails en 60 jours pour ce destinataire)');
+    // le premier mail (01/12) sort de la fenêtre de 60 jours le 30/01 ; mais la date (15/01) est passée : la série « avant » est arrêtée de toute façon
+    const r10 = { ...R, plafondMails: 3, plafondJours: 10 };
+    expect(planRelances([u], '2026-12-16', r10, [note]).relances).toHaveLength(1); // sur 10 jours : 05/12 seul → sous le plafond
+  });
+  it('N = 0 : aucune relance automatique après ce mail', () => {
+    const r0 = { ...P, relances: P.relances.map((x) => (x.modele === 'rappel' ? { ...x, maxRelances: 0 } : x)) };
+    expect(planRelances([unite()], '2026-12-20', r0, [])).toEqual({ relances: [], arrets: [], ignores: [] });
+  });
+});

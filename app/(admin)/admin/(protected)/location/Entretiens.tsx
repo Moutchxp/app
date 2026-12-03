@@ -6,7 +6,7 @@ import { MOT_CATEGORIE_ALERTE } from '../../../../lib/suivis/libelleAlerte';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
-import { AUCUN_PROPRIETAIRE_EN_FICHE, biensEnAttenteTf, lienMailEntretienGestion, useMailEntretien } from './MailEntretien';
+import { AUCUN_PROPRIETAIRE_EN_FICHE, biensEnAttenteTf, lienMailEntretienGestion, PlafondCtx, useMailEntretien } from './MailEntretien';
 import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, MODELES_VERS_PROPRIETAIRES, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
@@ -331,7 +331,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
     const n = new Set(s); if (o) n.add(k); else n.delete(k); return n;
   }) });
   return (
-    <SuiviCtx.Provider value={config}>
+    <SuiviCtx.Provider value={config}><PlafondCtx.Provider value={lu.etat === 'ok' ? lu.data.plafond ?? null : null}>
     <LignesCtx.Provider value={lu.etat === 'ok' ? lu.data.lignes : AUCUNE_LIGNE}>
     <div className="loc-page vgp ent" data-ecran-entretiens data-ecran-suivi={config.cle}>
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS + CSS_ENVELOPPE}</style>
@@ -425,7 +425,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
         onFermer={(fait) => { setFacture(null); if (fait !== null) { setMessage(fait); setVersion((v) => v + 1); } }} />}
     </div>
     </LignesCtx.Provider>
-    </SuiviCtx.Provider>
+    </PlafondCtx.Provider></SuiviCtx.Provider>
   );
 }
 

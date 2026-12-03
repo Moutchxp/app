@@ -465,7 +465,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 3) le bouton « Entretiens »
     expect(c).toContain("className={`cm-entree${entretiensAlerte && !moduleInactif('entretiens') ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci=\"entretiens\"");
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('const { pastille: pastilleEntretiens, alerte: alerteEntretiens } = useBoutonEntretiens(API_PREAVIS_GESTION);');
     const r = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8');
-    expect(r).toContain('pastille, depasse: compteurs.depasse, categories };'); // 🔴 (03/12/2026) la pastille : les catégories cochées « Compter dans la pastille »
+    expect(r).toContain('pastille, depasse: compteurs.depasse, categories, plafond: { plafondMails: rg.plafondMails, plafondJours: rg.plafondJours } };'); // 🔴 (03/12/2026) la pastille : les catégories cochées « Compter dans la pastille »
     expect(r).toContain('return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };');
   });
 });

@@ -68,10 +68,12 @@ describe('🔴🔴 le calendrier réglé : jour ouvré, créneau, délai avant l
     expect(jourDuProchainPassageRegle({ jour: '2026-12-01', heure: 15 }, { ...E, heureFin: 17 })).toBe('2026-12-01');
   });
   it('la phrase d’explication des relances, en français simple', () => {
-    expect(phraseRelance({ delaiJours: 10, maxRelances: 3 })).toBe('Une relance part 10 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    expect(phraseRelance({ delaiJours: 10, maxRelances: 3 })).toBe('Après ce mail, 3 relances au maximum partent automatiquement, une tous les 10 jours. Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
+    // 🔴🔴 (Arno, 03/12/2026) la phrase exacte, avec les modèles
+    expect(phraseRelance({ delaiJours: 15, maxRelances: 3 }, { depart: 'Rappel d’entretien', relance: 'Rappel d’entretien — Locataire' })).toBe('Après l’envoi de « Rappel d’entretien », 3 relances au maximum partent automatiquement, une tous les 15 jours, avec le modèle « Rappel d’entretien — Locataire ». Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
     // 🔴 (Arno, 03/12/2026) l'accord, et 0 : aucune relance
-    expect(phraseRelance({ delaiJours: 1, maxRelances: 1 })).toBe('Une relance part 1 jour après le dernier mail envoyé, au maximum 1 fois. Elle s’arrête dès que le justificatif est enregistré.');
-    expect(phraseRelance({ delaiJours: 15, maxRelances: 0 })).toBe('Aucune relance automatique pour ce modèle.');
+    expect(phraseRelance({ delaiJours: 1, maxRelances: 1 })).toBe('Après ce mail, 1 relance au maximum part automatiquement, chaque jour. Pour cette étape : 1 mail + 1 relance = 2 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
+    expect(phraseRelance({ delaiJours: 15, maxRelances: 0 })).toBe('Aucune relance automatique après ce mail.');
     expect([erreurNombre('3', [0, 20]), erreurNombre(' ', [0, 20]), erreurNombre('-1', [0, 20]), erreurNombre('1.5', [0, 20]), erreurNombre('abc', [0, 20]), erreurNombre('0', [1, 365], 'jours')])
       .toEqual([null, 'Valeur obligatoire.', 'Un nombre négatif n’est pas accepté.', 'Un nombre entier est attendu (sans virgule).', 'Un nombre entier est attendu (sans virgule).', 'Entre 1 et 365 jours.']);
   });
@@ -136,5 +138,20 @@ describe('🔴🔴 la migration 541 insère les valeurs d’avant (les mêmes qu
     expect(sql.replace(/\s+/g, ' ')).toContain("CREATE UNIQUE INDEX IF NOT EXISTS gestion_suivi_envoi_un_par_jour ON gestion_suivi_envoi (suivi, lot_id, personne, jour) WHERE sorte IN ('premier', 'relance')");
     // aucun interrupteur d'envoi touché : ni la table des Entretiens (529) ni celle des suivis (537)
     expect(sql).not.toMatch(/INSERT INTO gestion_(location_rappel_entretien_interrupteur|suivi_interrupteur|location_alerte_entretien_interrupteur)/);
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026, 545) le plafond anti-harcèlement', () => {
+  it('par défaut 6 mails sur 60 jours, partout ; entiers ≥ 1', async () => {
+    const { plafondDuDestinataire, avertissementPlafond, verifierReglages } = await import('./reglagesSuivis');
+    for (const c of ['entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'] as const) expect([reglagesParDefaut(c).plafondMails, reglagesParDefaut(c).plafondJours]).toEqual([6, 60]);
+    const mails = ['2026-10-05', '2026-10-06', '2026-11-01', '2026-11-20', '2026-12-01', '2026-12-02'].map((d) => ({ le: `${d}T09:00:00` }));
+    expect(plafondDuDestinataire(mails, '2026-12-03', { plafondMails: 6, plafondJours: 60 })).toEqual({ nombre: 6, atteint: true }); // 05/10 → 03/12 : 60 jours, bornes comprises
+    expect(plafondDuDestinataire(mails, '2026-12-04', { plafondMails: 6, plafondJours: 60 })).toEqual({ nombre: 5, atteint: false });
+    expect(avertissementPlafond(6, { plafondJours: 60 })).toBe('Ce destinataire a déjà reçu 6 mails en 60 jours.');
+    const d = reglagesParDefaut('entretiens');
+    expect(verifierReglages('entretiens', { plafondMails: 0 }, d)).toMatchObject({ ok: false });
+    expect(verifierReglages('entretiens', { plafondJours: 2.5 }, d)).toMatchObject({ ok: false });
+    expect(verifierReglages('entretiens', { plafondMails: 4, plafondJours: 30 }, d)).toMatchObject({ ok: true });
   });
 });

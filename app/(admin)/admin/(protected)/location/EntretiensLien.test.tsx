@@ -391,3 +391,24 @@ describe('🔴🔴 (Arno, 01/12/2026, 21h04, point 2) le lien direct ouvre aussi
     expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain('window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null, config.ecranGestion));');
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026, 545) le plafond anti-harcèlement, dans la fenêtre d’écriture : averti, JAMAIS bloqué', () => {
+  const ouvrir = async () => {
+    window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=6-6&entretienRang=2');
+    await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
+  };
+  const envoyes = (jours: string[]) => jours.map((d, i) => ({ le: `${d}T09:00`, a: ['a.jorel+entretien-cas06@sansvisavis.com'], copies: 0, modele: 'relance', lien: null, messageId: 60 + i, filId: 9 }));
+  it('6 mails sur 60 jours : « Ce destinataire a déjà reçu 6 mails en 60 jours. » — la fenêtre reste ouverte et utilisable', async () => {
+    donnees.plafond = { plafondMails: 6, plafondJours: 60 };
+    donnees.lignes[0] = { ...donnees.lignes[0], mails: envoyes(['2026-10-10', '2026-10-25', '2026-11-05', '2026-11-16', '2026-11-20', '2026-11-28']) } as never;
+    await ouvrir();
+    expect(container.querySelector('[data-avertissement-plafond]')?.textContent).toBe('⚠ Ce destinataire a déjà reçu 6 mails en 60 jours. L’envoi reste possible.');
+    expect(container.querySelector('[data-ent-mail="6-6"] [data-redaction]')).not.toBeNull();
+  });
+  it('sous le plafond (5 mails) : aucun avertissement', async () => {
+    donnees.plafond = { plafondMails: 6, plafondJours: 60 };
+    donnees.lignes[0] = { ...donnees.lignes[0], mails: envoyes(['2026-10-25', '2026-11-05', '2026-11-16', '2026-11-20', '2026-11-28']) } as never;
+    await ouvrir();
+    expect(container.querySelector('[data-avertissement-plafond]')).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { ajouterJours, ajouterMois, jourOuvreAPartirDe } from './moteurSuivi';
-import { baseDeModele, type ReglagesSuivi } from './reglagesSuivis';
+import { baseDeModele, motifPlafond, plafondDuDestinataire, type ReglagesSuivi } from './reglagesSuivis';
 
 /**
  * ══ 🔴🔴 LES RELANCES AUTOMATIQUES DES SUIVIS (Arno, 03/12/2026) — LA CHAÎNE. PUR. ══════════════════════════════════════════════════════════════════════
@@ -8,7 +8,12 @@ import { baseDeModele, type ReglagesSuivi } from './reglagesSuivis';
  *   · une relance part `délai` jours après le mail PRÉCÉDENT réellement envoyé à ce destinataire pour cette échéance, QUEL QUE SOIT son mode d'envoi (le
  *     premier mail automatique, un mail écrit à la main depuis la boîte de la ligne, une relance automatique) ; reporté au jour ouvré si la case est cochée ;
  *   · le réglage appliqué est celui du modèle du dernier mail qui n'est PAS une relance automatique (« le mail d'origine ») ; son modèle de relance, son
- *     maximum ; un nouveau mail écrit à la main redevient le mail d'origine (le compte repart de zéro) ; un message libre n'a pas de réglage : pas de relance ;
+ *     maximum ; un message libre n'a pas de réglage : pas de relance ;
+ *   · 🔴🔴 (Arno, 03/12/2026) LE MAXIMUM EST PAR SÉRIE : après un mail de départ, au plus N relances de ce même type. Chaque modèle de départ a sa série ; un
+ *     mail écrit à la main (même du même modèle, ou libre) compte comme DERNIER mail envoyé (il repousse la relance suivante) mais ne consomme ni ne remet à
+ *     zéro la série ; un mail d'un AUTRE modèle (ex. l'urgence) ouvre sa propre série ;
+ *     LA DATE DÉPASSÉE ARRÊTE la série « avant la date » : seule la série « après la date / urgence » peut partir ;
+ *     LE PLAFOND ANTI-HARCÈLEMENT : au plus `plafondMails` mails par destinataire sur `plafondJours` jours (automatiques et manuels) — atteint, aucune relance ;
  *   · ARRÊT DÉFINITIF : le justificatif enregistré (« Justificatif reçu » › « Enregistrer ») — une ligne « arrêt » au journal, et l'échéance change ; le
  *     destinataire disparu (locataire sorti, bien plus en gestion : la ligne n'est plus suivie) ; plus d'adresse e-mail ; le maximum atteint (« relances
  *     épuisées, à traiter à la main », une seule fois) ;
@@ -17,11 +22,13 @@ import { baseDeModele, type ReglagesSuivi } from './reglagesSuivis';
  */
 export interface MailDeLaChaine { le: string; modele: string | null; a: readonly string[] }
 export type SorteEnvoi = 'premier' | 'relance' | 'arret';
-export type RaisonArret = 'justificatif' | 'relances_epuisees' | 'adresse_manquante';
+export type RaisonArret = 'justificatif' | 'relances_epuisees' | 'adresse_manquante' | 'plafond';
 export const LIBELLES_ARRET: Readonly<Record<RaisonArret, string>> = {
   justificatif: 'justificatif enregistré : relances arrêtées',
   relances_epuisees: 'relances épuisées, à traiter à la main',
   adresse_manquante: 'adresse e-mail manquante : relances arrêtées',
+  // 🔴🔴 (Arno, 03/12/2026, 545) une relance retenue, pas un arrêt définitif : elle repart quand le plafond le permet
+  plafond: 'relance non envoyée : plafond atteint',
 };
 /** Une ligne du journal des envois par échéance (migration 541, `gestion_suivi_envoi`). */
 export interface EnvoiDuJournal { lotId: number; personne: string; echeance: string; sorte: SorteEnvoi; rang: number | null; jour: string; raison: string | null; modele: string | null }
@@ -33,6 +40,16 @@ export interface UniteRelance {
   echeances: readonly { cle: string; date: string; periodiciteMois: number }[];
   mails: readonly MailDeLaChaine[];
   locataireId?: number; proprietaireId?: number;
+}
+/** Le côté de la date d'un modèle de relance : la série « après la date / urgence » (`depasse…`), sinon « avant la date ». PUR. */
+export const coteDuModele = (base: string): 'avant' | 'apres' => (/^depasse/.test(base) ? 'apres' : 'avant');
+/**
+ * 🔴🔴 (Arno, 03/12/2026) « Quand la date anniversaire est dépassée, la série « avant la date » s'arrête ; seule la série « après la date / urgence » peut
+ * partir. » Le motif, ou `null`. `echeance` : la date de l'échéance (la plus proche). PUR.
+ */
+export function refusSerieSelonDate(base: string, echeance: string, jour: string): string | null {
+  if (coteDuModele(base) === 'avant' && echeance < jour) return 'date dépassée : la série « avant la date » s’arrête — seule la série « après la date / urgence » peut partir (son premier mail s’envoie à la main)';
+  return null;
 }
 export interface RelancePrevue { unite: UniteRelance; rang: number; origine: string; modele: string; dernier: string; echeance: string }
 export interface ArretPrevu { unite: UniteRelance; raison: Exclude<RaisonArret, 'justificatif'>; origine: string; echeance: string }
@@ -53,7 +70,7 @@ export function debutDuCycle(e: { cle: string; date: string; periodiciteMois: nu
  * LE PLAN DES RELANCES D'UN PASSAGE (le `jour`). `exclus` : les destinataires qui reçoivent un premier mail ce jour (« lot:personne ») ; `refusModele` : le
  * refus du modèle de relance pour la ligne (la réserve de sa catégorie du jour), ou `null`. PUR.
  */
-export function planRelances(unites: readonly UniteRelance[], jour: string, r: Pick<ReglagesSuivi, 'relances' | 'reportJourOuvre'>, journal: readonly EnvoiDuJournal[],
+export function planRelances(unites: readonly UniteRelance[], jour: string, r: Pick<ReglagesSuivi, 'relances' | 'reportJourOuvre'> & Partial<Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours'>>, journal: readonly EnvoiDuJournal[],
   o: { exclus?: ReadonlySet<string>; refusModele?: (modele: string, u: UniteRelance) => string | null } = {}): { relances: RelancePrevue[]; arrets: ArretPrevu[]; ignores: IgnoreRelance[] } {
   const relances: RelancePrevue[] = []; const arrets: ArretPrevu[] = []; const ignores: IgnoreRelance[] = [];
   for (const u of unites) {
@@ -76,7 +93,15 @@ export function planRelances(unites: readonly UniteRelance[], jour: string, r: P
     //    désactivée (`actif: false`, le défaut d'un modèle ajouté) : aucune relance
     const reglage = r.relances.find((x) => x.modele === base || x.modele === origine.modele);
     if (reglage === undefined || reglage.maxRelances <= 0 || reglage.actif === false) continue;
-    const depuis = jourDe(origine.le);
+    // 🔴🔴 (Arno, 03/12/2026) LA SÉRIE : du premier mail de ce même modèle de départ (sans autre modèle de départ entre eux) — un renvoi à la main du même modèle,
+    //    un message libre ou une relance ne la remettent pas à zéro ; un autre modèle de départ l'aurait close
+    let debutSerie = origine.le;
+    for (const m of [...mails].reverse()) {
+      if (m.le > origine.le || joursRelance.has(jourDe(m.le)) || m.modele === null) continue;
+      if (baseDeModele(m.modele) !== base) break;
+      debutSerie = m.le;
+    }
+    const depuis = jourDe(debutSerie);
     const n = siens.filter((j) => j.sorte === 'relance' && j.jour > depuis && j.jour >= debut).length;
     const dejaArrete = (raison: RaisonArret): boolean => siens.some((j) => j.sorte === 'arret' && j.raison === raison && j.jour >= depuis);
     if (n >= reglage.maxRelances) {
@@ -89,6 +114,17 @@ export function planRelances(unites: readonly UniteRelance[], jour: string, r: P
     if (o.exclus?.has(cleDest(u.lotId, u.personne)) === true) continue;
     if (u.a.length === 0) {
       if (!dejaArrete('adresse_manquante')) arrets.push({ unite: u, raison: 'adresse_manquante', origine: base, echeance });
+      continue;
+    }
+    // 🔴🔴 (03/12/2026) la date dépassée arrête la série « avant la date »
+    const dateEcheance = [...u.echeances].sort((a, b) => a.date.localeCompare(b.date))[0].date;
+    const horsDate = refusSerieSelonDate(base, dateEcheance, jour);
+    if (horsDate !== null) { ignores.push({ unite: u, motif: horsDate }); continue; }
+    // 🔴🔴 (03/12/2026) le plafond anti-harcèlement : atteint, aucune relance (journalisé avec les ignorés)
+    if (r.plafondMails !== undefined && r.plafondJours !== undefined && plafondDuDestinataire(u.mails, jour, { plafondMails: r.plafondMails, plafondJours: r.plafondJours }).atteint) {
+      // journalisé une fois par relance retenue (pas encore noté depuis le dernier mail) ; ensuite, seulement montré
+      if (siens.some((j) => j.sorte === 'arret' && j.raison === 'plafond' && j.jour >= dernier)) ignores.push({ unite: u, motif: motifPlafond({ plafondMails: r.plafondMails, plafondJours: r.plafondJours }) });
+      else arrets.push({ unite: u, raison: 'plafond', origine: base, echeance });
       continue;
     }
     const refus = o.refusModele?.(reglage.modeleRelance, u) ?? null;

@@ -1,6 +1,6 @@
 import { libelleEntretien } from './entretien';
 import { statutEcheance, type EcheanceEntretien, type LigneEntretien } from './suiviEntretien';
-import { cleModeleReglage, dansLeCreneau, jourDuPremierEnvoi, jourDuProchainPassageRegle, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from '../suivis/reglagesSuivis';
+import { cleModeleReglage, plafondDuDestinataire, dansLeCreneau, jourDuPremierEnvoi, jourDuProchainPassageRegle, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from '../suivis/reglagesSuivis';
 import { texteModeleEntretien, type CleModeleEntretien } from './mailEntretien';
 import { texteDuModele, type Bibliotheque } from '../suivis/modelesMail';
 
@@ -36,10 +36,12 @@ export const cleTrace = (locataireId: number | string, entretienId: number, date
 /** 🔴 (16h20) la personne d'une ligne dans les traces : « 12 » (locataire) ou « p12 » (propriétaire d'un bien vacant). PUR. */
 export const personneDeLigne = (l: Pick<LigneEntretien, 'pour' | 'locataire'>): string => `${l.pour === 'proprietaire' ? 'p' : ''}${l.locataire.locataireId}`;
 
-export type RaisonIgnore = 'adresse_manquante' | 'date_depassee';
+export type RaisonIgnore = 'adresse_manquante' | 'date_depassee' | 'plafond';
 export const LIBELLES_RAISON: Record<RaisonIgnore, string> = {
   adresse_manquante: 'adresse e-mail manquante',
   date_depassee: 'date anniversaire dépassée : le modèle « Entretien dépassé — urgence » est à envoyer à la main',
+  // 🔴🔴 (Arno, 03/12/2026) le plafond anti-harcèlement
+  plafond: 'premier mail non envoyé : plafond de mails atteint pour ce destinataire',
 };
 export interface RappelPrevu {
   cle: string; lotId: number; locataireId: number; pour?: 'proprietaire'; logement: string; locataire: string; a: string[];
@@ -66,6 +68,8 @@ export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, t
     if (depassees.length > 0) ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'date_depassee', entretiens: depassees.map((e) => libelleEntretien(e)) });
     if (dues.length === 0) continue;
     if (l.locataire.emails.length === 0) { ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'adresse_manquante', entretiens: dues.map((e) => libelleEntretien(e)) }); continue; }
+    // 🔴🔴 (Arno, 03/12/2026) le plafond anti-harcèlement : atteint, pas de premier mail automatique
+    if (plafondDuDestinataire(l.mails ?? [], jour, r).atteint) { ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'plafond', entretiens: dues.map((e) => libelleEntretien(e)) }); continue; }
     // 🔴 (16h20) le propriétaire d'un bien vacant : son modèle « Rappel d'entretien (propriétaire) » ; 🔴 (03/12/2026) le modèle réglé (« Rappel d'entretien » par défaut)
     const cleM = cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire');
     const m = biblio === null ? texteModeleEntretien(cleM as CleModeleEntretien, { logement, echeances: dues, aujourdhui: jour })

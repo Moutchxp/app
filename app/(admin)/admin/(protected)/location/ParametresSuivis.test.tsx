@@ -100,7 +100,7 @@ describe('🔴🔴 les cartes', () => {
     const champs = [...container.querySelectorAll('[data-page-suivi] input:not([type="checkbox"]), [data-page-suivi] textarea, [data-page-suivi] .lch-champ')];
     expect(champs.length).toBeGreaterThan(10);
     expect(champs.filter((c) => !c.classList.contains('pls-saisie'))).toEqual([]);
-    expect(container.querySelector('[data-phrase-relance="depasse"]')?.textContent).toBe('Une relance part 15 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    expect(container.querySelector('[data-phrase-relance="depasse"]')?.textContent).toBe('Après l’envoi de « depasse », 3 relances au maximum partent automatiquement, une tous les 15 jours, avec le modèle « depasse ». Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
   });
   it('l’interrupteur des relances : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {
     await monter('assurance-pno');
@@ -209,16 +209,16 @@ describe('🔴🔴 (Arno, 03/12/2026) le maximum de relances : enregistré, et A
     // la relecture : la saisie reprend les réglages RENDUS par le serveur (ceux enregistrés en base)
     expect((container.querySelector('[data-reglage="joursAvant"]') as HTMLInputElement).value).toBe('30');
   });
-  it('la phrase suit IMMÉDIATEMENT la saisie (délai ET maximum), avec le bon accord ; 0 : « Aucune relance automatique pour ce modèle. »', async () => {
+  it('la phrase suit IMMÉDIATEMENT la saisie (délai ET maximum), avec le bon accord ; 0 : « Aucune relance automatique après ce mail. »', async () => {
     await monter('entretiens');
     await saisir('relance.rappel.maxRelances', '1'); await saisir('relance.rappel.delaiJours', '1');
-    expect(phrase('rappel')).toBe('Une relance part 1 jour après le dernier mail envoyé, au maximum 1 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    expect(phrase('rappel')).toBe('Après l’envoi de « rappel », 1 relance au maximum part automatiquement, chaque jour, avec le modèle « rappel ». Pour cette étape : 1 mail + 1 relance = 2 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
     await saisir('relance.rappel.maxRelances', '2'); await saisir('relance.rappel.delaiJours', '20');
-    expect(phrase('rappel')).toBe('Une relance part 20 jours après le dernier mail envoyé, au maximum 2 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    expect(phrase('rappel')).toBe('Après l’envoi de « rappel », 2 relances au maximum partent automatiquement, une tous les 20 jours, avec le modèle « rappel ». Pour cette étape : 1 mail + 2 relances = 3 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
     await saisir('relance.rappel.maxRelances', '0');
-    expect(phrase('rappel')).toBe('Aucune relance automatique pour ce modèle.');
+    expect(phrase('rappel')).toBe('Aucune relance automatique après ce mail.');
     // les autres blocs ne bougent pas
-    expect(phrase('relance')).toBe('Une relance part 15 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    expect(phrase('relance')).toBe('Après l’envoi de « relance », 3 relances au maximum partent automatiquement, une tous les 15 jours, avec le modèle « relance ». Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
   });
   it('le signe « - » et la virgule ne s’écrivent même pas dans ces champs (le champ numérique les ignore) : « -2 » reste « 2 », « 2,5 » devient « 25 », refusé', async () => {
     await monter('entretiens');
@@ -243,5 +243,29 @@ describe('🔴🔴 (Arno, 03/12/2026) le maximum de relances : enregistré, et A
     await monter('entretiens');
     await saisir('relance.depasse.delaiJours', '0'); await saisir('joursAvant', '400'); await saisir('heureDebut', '');
     expect([...container.querySelectorAll('[data-erreur-champ]')].map((x) => x.getAttribute('data-erreur-champ')).sort()).toEqual(['heureDebut', 'joursAvant', 'relance.depasse.delaiJours']);
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026, 545) le plafond et le calendrier d’exemple de la carte « Relances automatiques »', () => {
+  it('les libellés ; le plafond 6 / 60 ; le calendrier recalculé à la frappe, AVANT Enregistrer — les mails retenus barrés « plafond atteint »', async () => {
+    await monter('entretiens');
+    const c = container.querySelector('[data-carte-suivi="relances"]') as HTMLElement;
+    expect([...c.querySelectorAll('[data-reglage-relance="rappel"] .pls-champ')].slice(0, 2).map((l) => l.childNodes[0].textContent?.trim()))
+      .toEqual(['Délai entre deux mails (jours)', 'Nombre de relances automatiques après ce mail']);
+    expect((c.querySelector('[data-reglage="plafondMails"]') as HTMLInputElement).value).toBe('6');
+    expect((c.querySelector('[data-reglage="plafondJours"]') as HTMLInputElement).value).toBe('60');
+    expect(c.querySelector('[data-reglages-plafond]')?.textContent).toContain('mails par destinataire sur');
+    const cal = () => c.querySelector('[data-calendrier]') as HTMLElement;
+    expect(cal().textContent).toContain('Exemple pour une date anniversaire au 15 mars');
+    expect(cal().querySelectorAll('[data-evenement="premier"]')).toHaveLength(1);
+    expect(cal().querySelector('[data-evenement="manuel"]')?.textContent).toMatch(/^16 mars — date dépassée : /);
+    expect(cal().querySelectorAll('[data-evenement="plafond"]')).toHaveLength(0);
+    await saisir('plafondMails', '2');
+    expect(cal().querySelectorAll('[data-evenement="plafond"]').length).toBeGreaterThan(0);
+    expect(cal().querySelector('[data-evenement="plafond"]')?.textContent).toContain('plafond atteint');
+    expect(cal().querySelector('[data-evenement="plafond"] s')).not.toBeNull();
+    await saisir('plafondMails', '0');
+    expect(container.querySelector('[data-erreur-champ="plafondMails"]')).not.toBeNull();
+    expect(container.querySelector('[data-calendrier="invalide"]')).not.toBeNull();
   });
 });

@@ -166,7 +166,8 @@ export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; 
   const aujourdhui = o.aujourdhui !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(o.aujourdhui) ? o.aujourdhui : j;
   if (!(await suivisAnnuelsDisponibles())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: false, pastille: 0, depasse: 0 };
   const sources = await sourceDe(c)();
-  const reglages = c === 'taxe_fonciere' ? await lireReglagesSuivi(c) : undefined;
+  const reglagesTous = await lireReglagesSuivi(c);
+  const reglages = c === 'taxe_fonciere' ? reglagesTous : undefined;
   const lots = [...new Set(sources.map((s) => s.lotId))];
   const justifs = lots.length === 0 ? [] : await justificatifsDesLots(c, lots);
   const lignes = sources.map((s) => ligneDe(c, s, justifs, aujourdhui, reglages));
@@ -193,7 +194,7 @@ export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; 
   const pastille = compteursCategories(lignes.map((l) => positionDeLaLigneSuivi(c, l, aujourdhui)), categories).pastille;
   return { aujourdhui, lignes, disponible: true, realisationDisponible: true, pastille, depasse: compteurs.depasse, categories,
     // 🔴 (Arno, 03/12/2026) le seuil même du classement (la taxe foncière : la fenêtre réglée, celle de `cycleTf`), pour l'en-tête des bandes
-    ...(c === 'taxe_fonciere' ? { echeanceMoisJour: reglageTf(reglages).moisJour } : {}) };
+    ...(c === 'taxe_fonciere' ? { echeanceMoisJour: reglageTf(reglages).moisJour } : {}), plafond: { plafondMails: reglagesTous.plafondMails, plafondJours: reglagesTous.plafondJours } };
 }
 
 /** La pastille du bouton raccourci (Date à renseigner + Dépassé + Alerte) et le nombre de « Dépassé » (la coloration). LECTURE SEULE. */

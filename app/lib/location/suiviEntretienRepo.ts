@@ -179,7 +179,8 @@ export async function lireSuiviEntretiens(o: {
   const { positionDeLaLigneSuivi } = await import('../suivis/positionsSuivi');
   const categories = (await lireCategories('entretiens')).config;
   const pastille = compteursCategories(lignes.map((l) => positionDeLaLigneSuivi('entretiens', l, aujourdhui)), categories).pastille;
-  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille, depasse: compteurs.depasse, categories };
+  const rg = await (await import('../suivis/reglagesSuivisRepo')).lireReglagesSuivi('entretiens');
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille, depasse: compteurs.depasse, categories, plafond: { plafondMails: rg.plafondMails, plafondJours: rg.plafondJours } };
 }
 
 /**

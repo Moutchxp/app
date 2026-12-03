@@ -36,6 +36,8 @@ export interface ReglagesSuivi {
   echeanceMoisJour: string | null; joursFenetre: number | null; lancement: string | null;
   /** Les alertes internes au service gestion : tous les N jours après le passage en « Dépassé » */
   cadenceAlerteJours: number;
+  /** 🔴🔴 (Arno, 03/12/2026) le PLAFOND ANTI-HARCÈLEMENT : au maximum `plafondMails` mails par destinataire sur `plafondJours` jours, automatiques et manuels confondus (545) */
+  plafondMails: number; plafondJours: number;
 }
 
 // ── LES VALEURS PAR DÉFAUT : CELLES DU CODE D'AVANT (Entretiens : J-45, 9 h-11 h, jour ouvré suivant, « Rappel d'entretien », 12 mois, alertes tous les 15 jours ;
@@ -61,7 +63,9 @@ export const MODELES_DU_MENU: Readonly<Record<CleSuiviReglable, readonly string[
   taxe_fonciere: MODELES_RELANCABLES.taxe_fonciere,
 };
 
-const commun = { heureDebut: 9, heureFin: 11, reportJourOuvre: true, relancesActives: false, cadenceAlerteJours: 15,
+export const PLAFOND_MAILS_DEFAUT = 6;
+export const PLAFOND_JOURS_DEFAUT = 60;
+const commun = { heureDebut: 9, heureFin: 11, reportJourOuvre: true, relancesActives: false, cadenceAlerteJours: 15, plafondMails: PLAFOND_MAILS_DEFAUT, plafondJours: PLAFOND_JOURS_DEFAUT,
   echeanceMoisJour: null, joursFenetre: null, lancement: null } as const;
 export const REGLAGES_PAR_DEFAUT: Readonly<Record<CleSuiviReglable, ReglagesSuivi>> = {
   entretiens: { ...commun, suivi: 'entretiens', joursAvant: 45, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.entretiens),
@@ -125,10 +129,32 @@ export function jourDuProchainPassageRegle(m: { jour: string; heure: number }, r
 /** Le texte du créneau : « entre 9 h et 11 h ». PUR. */
 export const texteCreneau = (r: Pick<ReglagesSuivi, 'heureDebut' | 'heureFin'>): string => `entre ${r.heureDebut} h et ${r.heureFin} h`;
 /** La phrase d'explication des relances, sous les champs. PUR. */
-export const phraseRelance = (x: Pick<ReglageRelance, 'delaiJours' | 'maxRelances'>): string =>
-  // 🔴 (Arno, 03/12/2026) « Si le maximum vaut 0 : « Aucune relance automatique pour ce modèle. » »
-  x.maxRelances <= 0 ? 'Aucune relance automatique pour ce modèle.'
-    : `Une relance part ${x.delaiJours} jour${x.delaiJours > 1 ? 's' : ''} après le dernier mail envoyé, au maximum ${x.maxRelances} fois. Elle s’arrête dès que le justificatif est enregistré.`;
+/**
+ * 🔴🔴 (Arno, 03/12/2026) « Après l'envoi de « Rappel d'entretien », 3 relances au maximum partent automatiquement, une tous les 15 jours, avec le modèle
+ * « Rappel d'entretien — Locataire ». Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s'arrête dès que le justificatif est enregistré. »
+ * N = 0 : « Aucune relance automatique après ce mail. » Le maximum est PAR SÉRIE (chaque mail de départ a la sienne). PUR.
+ */
+export const phraseRelance = (x: Pick<ReglageRelance, 'delaiJours' | 'maxRelances'>, noms?: { depart: string; relance: string }): string => {
+  if (x.maxRelances <= 0) return 'Aucune relance automatique après ce mail.';
+  const j = `${x.delaiJours === 1 ? 'chaque jour' : `une tous les ${x.delaiJours} jours`}`;
+  const r = (n: number) => `${n} relance${n > 1 ? 's' : ''}`;
+  const part = x.maxRelances > 1 ? 'partent' : 'part';
+  if (noms === undefined) return `Après ce mail, ${r(x.maxRelances)} au maximum ${part} automatiquement, ${j}. Pour cette étape : 1 mail + ${r(x.maxRelances)} = ${x.maxRelances + 1} mails au maximum. Tout s’arrête dès que le justificatif est enregistré.`;
+  return `Après l’envoi de « ${noms.depart} », ${r(x.maxRelances)} au maximum ${part} automatiquement, ${j}, avec le modèle « ${noms.relance} ». Pour cette étape : 1 mail + ${r(x.maxRelances)} = ${x.maxRelances + 1} mails au maximum. Tout s’arrête dès que le justificatif est enregistré.`;
+};
+
+/**
+ * 🔴🔴 (Arno, 03/12/2026) LE PLAFOND ANTI-HARCÈLEMENT : le nombre de mails reçus par ce destinataire sur les `plafondJours` derniers jours (le jour compris),
+ * automatiques et manuels confondus ; `atteint` : plus aucun envoi AUTOMATIQUE (un envoi manuel n'est jamais bloqué, il est averti). PUR.
+ */
+export function plafondDuDestinataire(mails: readonly { le: string }[], jour: string, r: Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours'>): { nombre: number; atteint: boolean } {
+  const debut = ajouterJoursPlafond(jour, -(r.plafondJours - 1));
+  const nombre = mails.filter((m) => { const d = m.le.slice(0, 10); return d >= debut && d <= jour; }).length;
+  return { nombre, atteint: nombre >= r.plafondMails };
+}
+const ajouterJoursPlafond = (d: string, n: number): string => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+export const motifPlafond = (r: Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours'>): string => `relance non envoyée : plafond atteint (${r.plafondMails} mails en ${r.plafondJours} jours pour ce destinataire)`;
+export const avertissementPlafond = (n: number, r: Pick<ReglagesSuivi, 'plafondJours'>): string => `Ce destinataire a déjà reçu ${n} mail${n > 1 ? 's' : ''} en ${r.plafondJours} jours.`;
 
 /**
  * 🔴 (Arno, 03/12/2026) LA SAISIE D'UN CHAMP NUMÉRIQUE, REFUSÉE CLAIREMENT sous le champ : vide, négative, non entière, hors bornes. `null` : acceptée. PUR.
@@ -155,7 +181,7 @@ const dateReelle = (t: string): boolean => {
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   return d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) && Number(m[1]) >= 2000;
 };
-export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], max: [0, 20], periodicite: [1, 120], fenetre: [1, 180], cadence: [1, 365] } as const;
+export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], max: [0, 20], periodicite: [1, 120], fenetre: [1, 180], cadence: [1, 365], plafondMails: [1, 50], plafondJours: [1, 365] } as const;
 
 /**
  * Vérifie une saisie complète des réglages d'un suivi (la page envoie tout). Ce qui n'est pas dit garde la valeur `actuels`. Un modèle hors du menu du suivi, une
@@ -178,6 +204,8 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
     ['heureFin', val('heureFin', (v) => dans(v, 1, 24), actuels.heureFin, 'L’heure de fin est une heure entière de 1 à 24.')],
     ['reportJourOuvre', val('reportJourOuvre', (v) => (typeof v === 'boolean' ? v : null), actuels.reportJourOuvre, 'La case « jour ouvré suivant » est cochée ou non.')],
     ['modelePremier', val('modelePremier', (v) => (typeof v === 'string' && menu.includes(v) ? v : null), actuels.modelePremier, 'Choisissez le modèle du premier mail dans la liste.')],
+    ['plafondMails', val('plafondMails', (v) => dans(v, BORNES.plafondMails[0], BORNES.plafondMails[1]), actuels.plafondMails, `Le plafond est un nombre entier de mails, de ${BORNES.plafondMails[0]} à ${BORNES.plafondMails[1]}.`)],
+    ['plafondJours', val('plafondJours', (v) => dans(v, BORNES.plafondJours[0], BORNES.plafondJours[1]), actuels.plafondJours, `La période du plafond est un nombre entier de jours, de ${BORNES.plafondJours[0]} à ${BORNES.plafondJours[1]}.`)],
     ['cadenceAlerteJours', val('cadenceAlerteJours', (v) => dans(v, BORNES.cadence[0], BORNES.cadence[1]), actuels.cadenceAlerteJours, `La cadence des alertes est un nombre entier de jours, de ${BORNES.cadence[0]} à ${BORNES.cadence[1]}.`)],
   ];
   for (const [k, v] of champs) {
@@ -266,6 +294,8 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
   pousse('joursFenetre', 'Ouverture de l’avis de l’année (jours avant l’échéance)', String(avant.joursFenetre ?? '—'), String(apres.joursFenetre ?? '—'));
   pousse('lancement', 'Lancement du calendrier', dateFr(avant.lancement), dateFr(apres.lancement));
   pousse('cadenceAlerteJours', 'Alertes au service gestion : tous les (jours)', String(avant.cadenceAlerteJours), String(apres.cadenceAlerteJours));
+  pousse('plafondMails', 'Plafond : mails au maximum par destinataire', String(avant.plafondMails), String(apres.plafondMails));
+  pousse('plafondJours', 'Plafond : sur (jours)', String(avant.plafondJours), String(apres.plafondJours));
   return out;
 }
 

@@ -1,6 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { avertissementPlafond, plafondDuDestinataire } from '../../../../lib/suivis/reglagesSuivis';
+
+/** 🔴🔴 (Arno, 03/12/2026) le plafond anti-harcèlement du suivi (fourni par l'écran) : la fenêtre d'écriture avertit, sans jamais bloquer un envoi manuel. */
+export const PlafondCtx = createContext<{ plafondMails: number; plafondJours: number } | null>(null);
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
 import { refusUnLocataireParMail, reponseDuBrouillon } from '../../../../lib/location/mailVingtPourcent';
@@ -134,6 +138,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   const [generation, setGeneration] = useState(0);
   // 🔴 (19h48) le propriétaire désigné par « Noter un appel » (la proposition ne s'adresse qu'à lui) ; `null` : tous les propriétaires
   const [proprietaireCible, setProprietaireCible] = useState<number | null>(proprietaireInitialLien);
+  // 🔴🔴 (Arno, 03/12/2026) le plafond anti-harcèlement du suivi
+  const plafond = useContext(PlafondCtx);
   const ouvrirAvecModele = (cle: CleModeleEntretien, proprietaireId: number | null = null): void => {
     if (mail == null) return;
     setProprietaireCible(proprietaireId);
@@ -189,6 +195,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       } : undefined} />
   </>;
   const module = <>
+    {mailOuvert && mail != null && plafond !== null && plafondDuDestinataire(l.mails ?? [], aujourdhui, plafond).atteint && (
+      <p className="loc-alerte loc-alerte--orange" role="status" data-avertissement-plafond>⚠ {avertissementPlafond(plafondDuDestinataire(l.mails ?? [], aujourdhui, plafond).nombre, plafond)} L’envoi reste possible.</p>)}
     {mailOuvert && mail != null && <ModuleMailSuivi key={`${reponse?.n ?? 0}:${generation}`} donnees={{ 'data-ent-mail': l.cle }} mail={mail} fermeture={fermetureMail}
       // 🔴 (Arno, 01/12/2026, 17h29) « Classer ce mail » : sans la phrase du 20 % (« … non modifiable ici. ») ; « Rattaché — {adresse} » reste
       noteVerrou={null}

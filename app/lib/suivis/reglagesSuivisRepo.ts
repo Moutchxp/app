@@ -14,11 +14,13 @@ export const reglagesDisponibles = (): Promise<boolean> => colonneExisteMemo('ge
 export const journalEnvoisDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_envoi', 'raison');
 /** 🔴 (03/12/2026, 543) la relance par modèle (un modèle ajouté) */
 export const relanceParModeleDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage_relance', 'actif');
+/** 🔴 (03/12/2026, 545) le plafond anti-harcèlement ; sans la migration : les valeurs par défaut (6 mails / 60 jours) */
+export const plafondDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'plafond_mails');
 export const SANS_541 = 'Mise à jour de la base à appliquer (migration 541) : les réglages ne s’enregistrent pas encore (les valeurs d’avant s’appliquent).';
 
 type Q = RequeteTx | typeof query;
 interface LigneReglage { jours_avant: number; heure_debut: number; heure_fin: number; report_jour_ouvre: boolean; modele_premier: string; relances_actives: boolean;
-  periodicites: Record<string, number> | null; echeance_mois_jour: string | null; jours_fenetre: number | null; lancement: string | null; cadence_alerte_jours: number }
+  periodicites: Record<string, number> | null; echeance_mois_jour: string | null; jours_fenetre: number | null; lancement: string | null; cadence_alerte_jours: number; plafond_mails?: number | null; plafond_jours?: number | null }
 
 /** Les réglages d'un suivi : la ligne en base posée sur les valeurs par défaut (un modèle sans ligne garde son défaut). LECTURE SEULE. */
 export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { verrouiller?: boolean } = {}): Promise<ReglagesSuivi> {
@@ -26,7 +28,7 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
   if (!(await reglagesDisponibles())) return defaut;
   const { rows } = await (q as typeof query)<LigneReglage>(
     `SELECT jours_avant, heure_debut, heure_fin, report_jour_ouvre, modele_premier, relances_actives, periodicites, echeance_mois_jour, jours_fenetre,
-            lancement::text AS lancement, cadence_alerte_jours FROM gestion_suivi_reglage WHERE suivi = $1${o.verrouiller === true ? ' FOR UPDATE' : ''}`, [c]);
+            lancement::text AS lancement, cadence_alerte_jours${(await plafondDisponible()) ? ', plafond_mails, plafond_jours' : ''} FROM gestion_suivi_reglage WHERE suivi = $1${o.verrouiller === true ? ' FOR UPDATE' : ''}`, [c]);
   const r = rows[0];
   if (r === undefined) return defaut;
   // 🔴 (03/12/2026, 543) + les lignes des modèles AJOUTÉS encore vivants (celle d'un modèle supprimé n'est plus montrée ; elle reste en base, pour le journal)
@@ -47,6 +49,7 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
     joursFenetre: c === 'taxe_fonciere' ? (r.jours_fenetre ?? defaut.joursFenetre) : null,
     lancement: c === 'taxe_fonciere' ? (r.lancement ?? defaut.lancement) : null,
     cadenceAlerteJours: Number(r.cadence_alerte_jours),
+    plafondMails: r.plafond_mails != null ? Number(r.plafond_mails) : defaut.plafondMails, plafondJours: r.plafond_jours != null ? Number(r.plafond_jours) : defaut.plafondJours,
   };
 }
 
@@ -64,6 +67,9 @@ export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant:
              cadence_alerte_jours = EXCLUDED.cadence_alerte_jours, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`,
     [c, apres.joursAvant, apres.heureDebut, apres.heureFin, apres.reportJourOuvre, apres.modelePremier, apres.relancesActives, JSON.stringify(apres.periodicites),
       apres.echeanceMoisJour, apres.joursFenetre, apres.lancement, apres.cadenceAlerteJours, par]);
+  if ((avant.plafondMails !== apres.plafondMails || avant.plafondJours !== apres.plafondJours) && await plafondDisponible()) {
+    await q('UPDATE gestion_suivi_reglage SET plafond_mails = $2, plafond_jours = $3 WHERE suivi = $1', [c, apres.plafondMails, apres.plafondJours]);
+  }
   const avec543 = await relanceParModeleDisponible();
   for (const r of apres.relances) {
     const a = avant.relances.find((x) => x.modele === r.modele);

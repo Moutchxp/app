@@ -101,7 +101,9 @@ export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[
   /** 🔴 (Arno, 03/12/2026) le seuil « Alerte / À faire » DU CLASSEMENT (taxe foncière : sa fenêtre réglée) et l'échéance réglée — l'en-tête des bandes */
   echeanceMoisJour?: string | null;
   /** 🔴🔴 (Arno, 03/12/2026) les catégories et périodes réglées (Paramètres › Suivis) : les bandes, leurs légendes, la pastille */
-  categories?: import('../suivis/categoriesSuivi').ConfigCategories }
+  categories?: import('../suivis/categoriesSuivi').ConfigCategories;
+  /** 🔴🔴 (Arno, 03/12/2026) le plafond anti-harcèlement du suivi : la fenêtre d'écriture avertit avant un envoi manuel */
+  plafond?: { plafondMails: number; plafondJours: number } }
 
 /** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. (Le moteur commun.) */
 export const joursAvant = joursAvantMoteur;
