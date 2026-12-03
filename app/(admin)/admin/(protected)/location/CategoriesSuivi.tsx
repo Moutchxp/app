@@ -82,7 +82,9 @@ function PeriodeEditable({ s, extremite, v, erreurs, onMaj }: {
     <span className="cat-periode-edit" data-periode={s.id}>
       {s.cote === 'avant'
         // 🔴 (Arno, 03/12/2026) les deux champs CÔTE À CÔTE, sur une seule ligne (jamais l'un sous l'autre)
-        ? <><span className="cat-paire" data-paire={s.id}>du {proche} {sansLimite ? 'jours ou plus' : <>au {loin}</>}</span> {sansLimite ? '' : 'jours '}avant {v.laDate}</>
+        // 🔴 (Arno, 04/12/2026) dans le sens du temps : le début (le plus loin de la date) à gauche, la fin à droite — « de [45] à [0] jours avant la date »
+        ? (sansLimite ? <><span className="cat-paire" data-paire={s.id}>de {proche} jours ou plus</span> avant {v.laDate}</>
+          : <><span className="cat-paire" data-paire={s.id}>de {loin} à {proche}</span> jours avant {v.laDate}</>)
         : <><span className="cat-paire" data-paire={s.id}>{dep} de {proche} {sansLimite ? 'jours ou plus' : <>à {loin}</>}</span> {sansLimite ? '' : 'jours'}</>}
       {extremite && <label className="cat-sans-limite" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sansLimite} data-sans-limite={s.id}
         onChange={(e) => onMaj({ loin: e.target.checked ? Infinity : null })} /> sans limite</label>}
@@ -189,10 +191,10 @@ function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, on
   const zones = (i: number, cote: Cote) => mode === 'actuelle' || onAppliquer === undefined ? null
     : problemes.map((p, k) => ({ p, k })).filter(({ p }) => place(p) === i && p.cote === cote).map(({ p, k }) => <ZoneProbleme key={`z${k}`} b={b} p={p} i={k} v={v} positions={positions} onAppliquer={onAppliquer} />);
   const largeur = (s: Segment): number => (s.proche === null || s.loin === null ? 20 : s.loin === Infinity ? 40 : Math.min(120, Math.max(8, s.loin - s.proche + 1)));
-  // 🔴 (Arno, 03/12/2026) la frise TIENT dans la largeur : deux moitiés (après la date | repère | avant la date) qui passent à la ligne — le repère « Date
-  //    anniversaire » est au même endroit dans les deux frises, aucun défilement horizontal
-  const gauche: ReactNode[] = []; const droite: ReactNode[] = [];
-  const pousser = (cote: Cote, x: ReactNode[]) => (cote === 'apres' ? gauche : droite).push(...x.filter(Boolean));
+  // 🔴🔴 (Arno, 04/12/2026) LE SENS DU TEMPS : à GAUCHE le plus tôt dans le cycle (« À venir »), puis « Alerte / À faire », le repère, à DROITE « Dépassé ».
+  //    Les éléments sont rangés dans l'ordre de l'axe (le plus dépassé d'abord), puis chaque moitié est retournée : « avant » à gauche, « après » à droite
+  const avantLaDate: ReactNode[] = []; const apresLaDate: ReactNode[] = [];
+  const pousser = (cote: Cote, x: ReactNode[]) => (cote === 'apres' ? apresLaDate : avantLaDate).push(...x.filter(Boolean));
   for (let i = 0; i <= n; i += 1) {
     if (i === iMur) { pousser('apres', [zones(i, 'apres'), plus(i, 'apres')].flat()); pousser('avant', [zones(i, 'avant'), plus(i, 'avant')].flat()); }
     else { const cote: Cote = i < iMur ? 'apres' : 'avant'; pousser(cote, [zones(i, cote), plus(i, cote)].flat()); }
@@ -221,12 +223,13 @@ function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, on
       <p className="cat-frise-titre">{titre}</p>
       <BandeDefilante mode={mode} defile={defile}>
         <div className="cat-axe">
-          <div className="cat-moitie cat-moitie--apres" data-moitie="apres">{gauche}</div>
+          <div className="cat-moitie cat-moitie--avant" data-moitie="avant">{[...avantLaDate].reverse()}</div>
           <span className="cat-mur-repere" data-mur>{v.repere}</span>
-          <div className="cat-moitie cat-moitie--avant" data-moitie="avant">{droite}</div>
+          <div className="cat-moitie cat-moitie--apres" data-moitie="apres">{[...apresLaDate].reverse()}</div>
         </div>
       </BandeDefilante>
-      <p className="cat-legende-axe"><span>← date passée</span><span>{v.repere} (limite fixe)</span><span>date encore loin →</span></p>
+      <p className="cat-legende-axe"><span>← date encore loin</span><span>{v.repere} (limite fixe)</span><span>{v.repere === 'Échéance' ? 'échéance dépassée' : 'date dépassée'} →</span></p>
+      <p className="cat-fleche-temps" aria-hidden="true" data-fleche-temps>le temps passe →</p>
     </div>
   );
 }
@@ -425,8 +428,9 @@ export const CSS_CATEGORIES = `
 /* une marge de défilement de chaque côté : les deux frises peuvent toujours se caler sur leur repère */
 .cat-axe{display:flex;align-items:stretch;gap:6px;width:max-content;min-width:100%;padding-inline:260px}
 .cat-moitie{display:flex;flex-wrap:nowrap;align-items:stretch;gap:6px}
-.cat-moitie--apres{justify-content:flex-end}
-.cat-moitie--avant{justify-content:flex-start}
+.cat-moitie--avant{justify-content:flex-end}
+.cat-moitie--apres{justify-content:flex-start}
+.cat-fleche-temps{margin:0;text-align:center;font-size:.78rem;color:var(--color-svv-muted);letter-spacing:.04em}
 .cat-bloc{flex:0 0 auto;width:220px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:4px;overflow:hidden;border:2px solid transparent;border-radius:8px;background:var(--cat-fond);color:var(--color-svv-ink);font:inherit;font-size:.78rem;text-align:center;cursor:default}
 .cat-bloc:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
 .cat-bloc-nom{font-weight:800;line-height:1.15}

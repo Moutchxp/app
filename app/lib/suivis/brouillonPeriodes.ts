@@ -78,14 +78,15 @@ export function analyser(b: Brouillon): { erreurs: ErreurChamp[]; problemes: Pro
 const jours = (n: number): string => `${n} jour${n > 1 ? 's' : ''}`;
 /** Une plage de jours d'un côté : « de 46 à 49 jours avant la date », « 50 jours ou plus avant la date », « dépassée de 1 à 29 jours ». PUR. */
 export function plageEnClair(cote: Cote, de: number, a: number, v: Vocabulaire): string {
-  if (cote === 'avant') return a === Infinity ? `${jours(de)} ou plus avant ${v.laDate}` : de === a ? `${jours(de)} avant ${v.laDate}` : `de ${de} à ${jours(a)} avant ${v.laDate}`;
+  // 🔴 (Arno, 04/12/2026) dans le sens du temps qui passe : le plus loin d'abord (« de 45 à 0 jours avant la date », « de 46 jours ou plus avant la date »)
+  if (cote === 'avant') return a === Infinity ? `de ${jours(de)} ou plus avant ${v.laDate}` : de === a ? `${jours(de)} avant ${v.laDate}` : `de ${a} à ${de} jour${a > 1 ? 's' : ''} avant ${v.laDate}`;
   const dep = v.repere === 'Échéance' ? 'échéance dépassée' : 'dépassée';
   return a === Infinity ? `${dep} de ${jours(de)} ou plus` : de === a ? `${dep} de ${jours(de)}` : `${dep} de ${de} à ${jours(a)}`;
 }
-/** La période d'un segment, en clair (« du 0 au 45 jours avant la date », « dépassée de 1 à 29 jours »), ou « période à renseigner ». PUR. */
+/** La période d'un segment, en clair, dans le sens du temps (« de 45 à 0 jours avant la date », « dépassée de 1 à 29 jours »), ou « période à renseigner ». PUR. */
 export function periodeSegment(s: Segment, v: Vocabulaire): string {
   if (s.proche === null || s.loin === null) return 'période à renseigner';
-  return s.cote === 'avant' && s.loin !== Infinity && s.loin !== s.proche ? `du ${s.proche} au ${jours(s.loin)} avant ${v.laDate}` : plageEnClair(s.cote, s.proche, s.loin, v);
+  return plageEnClair(s.cote, s.proche, s.loin, v);
 }
 /** Le texte d'un trou ou d'un chevauchement : « Trou : de 46 à 49 jours avant la date — aucune catégorie ». PUR. */
 export function texteProbleme(b: Brouillon, p: Probleme, v: Vocabulaire): string {
