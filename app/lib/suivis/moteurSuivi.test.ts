@@ -7,6 +7,7 @@ import {
 import { CONFIG_ENTRETIENS } from './configSuivis';
 import * as E from '../location/suiviEntretien';
 import { jourDuRappel } from '../location/rappelEntretien';
+import { REGLAGES_PAR_DEFAUT } from './reglagesSuivis';
 import { joursDesRangs } from '../location/alerteEntretien';
 
 /**
@@ -41,7 +42,9 @@ describe('🔴🔴 le moteur : les catégories pour un seuil d’alerte donné',
 
 describe('🔴🔴 les Entretiens rebranchés sur le moteur : STRICTEMENT identiques', () => {
   it('réglages : alerte et rappel à J-45, alertes tous les 15 jours', () => {
-    expect(E.REGLES_ENTRETIENS).toEqual({ joursAlerte: 45, joursRappel: 45, cadenceAlerteJours: 15 });
+    // 🔴 (03/12/2026) le seuil « Alerte » reste dans la configuration ; J-45 et la cadence de 15 jours sont les réglages par défaut du suivi (Paramètres › Suivis)
+    expect(E.REGLES_ENTRETIENS).toEqual({ joursAlerte: 45 });
+    expect([REGLAGES_PAR_DEFAUT.entretiens.joursAvant, REGLAGES_PAR_DEFAUT.entretiens.cadenceAlerteJours]).toEqual([45, 15]);
     expect(E.statutEcheance(e('2027-01-15'), J)).toBe('alerte');
     expect(E.statutEcheance(e('2027-01-16'), J)).toBe('a_venir');
     expect(jourDuRappel('2027-01-15')).toBe(jourDuRappelSuivi('2027-01-15', 45));

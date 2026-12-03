@@ -3,7 +3,8 @@
 import { LienRetour } from '../_composants/NavigationRetour';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ecrireEtatModale, lireEtatModale, OUTILS_SUIVI, PARAM_LISTE, PARAM_MODALE, PARAM_PAGE, useRechercheAdresse } from './etatModaleParametres';
+import { ecrireEtatModale, lireEtatModale, OUTILS_SUIVI, PARAM_LISTE, PARAM_MODALE, PARAM_PAGE, PARAM_SUIVI, useRechercheAdresse } from './etatModaleParametres';
+import { adresseSuivis, type AdresseSuivi } from './parametresAdresse';
 import type { ListeDestinataires } from './parametresAdresse';
 import { DELAI_MAX_MOIS, DELAI_MIN_MOIS, dureeMois, verifierDelai } from '../../../../lib/gestion/finGestion';
 import { usePathname } from 'next/navigation';
@@ -11,8 +12,7 @@ import { verifierDestinataires, type Destinataire } from '../../../../lib/locati
 import { refusVersionBareme, type VersionBareme } from '../../../../lib/location/honorairesProprietaire';
 import { erreurLigne } from './EnvoiAdhocMonga';
 import { CSS_ONGLETS_SUIVI, OngletApporteurs, OngletCommissions } from './OngletsSuivi';
-import { OngletRappelsEntretien } from './RappelsEntretien';
-import { OngletSuivisAnnuels } from './RappelsSuivis';
+import { OngletSuivis } from './ParametresSuivis';
 import { CSS_INDICES, OngletIndices } from './IndicesLoyers';
 
 /**
@@ -86,8 +86,8 @@ export function OuvrirAnnuaireApporteurs({ rendu, onFerme }: { rendu: (ouvrir: (
   return (
     <>
       {rendu(() => { setLocal(true); ecrireEtatModale({ [PARAM_MODALE]: 'apporteurs' }); })}
-      {ouvert && <ModaleParametresLocation ongletInitial={etat.onglet ?? 'apporteurs'} listeInitiale={etat.liste} url
-        onFermer={() => { setLocal(false); ecrireEtatModale({ [PARAM_MODALE]: null, [PARAM_LISTE]: null, apporteur: null, panneau: null }); onFerme?.(); }} />}
+      {ouvert && <ModaleParametresLocation ongletInitial={etat.onglet ?? 'apporteurs'} listeInitiale={etat.liste} suiviInitial={etat.suivi} url
+        onFermer={() => { setLocal(false); ecrireEtatModale({ [PARAM_MODALE]: null, [PARAM_LISTE]: null, [PARAM_SUIVI]: null, apporteur: null, panneau: null }); onFerme?.(); }} />}
     </>
   );
 }
@@ -108,13 +108,15 @@ export function RoueParametresLocation({ administrateur }: { administrateur: boo
           <path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .05-.94 7.07 7.07 0 0 0-.05-.94l2.03-1.58a.48.48 0 0 0 .12-.62l-1.92-3.32a.48.48 0 0 0-.59-.21l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.93 2h-3.86a.48.48 0 0 0-.48.41l-.36 2.54a7 7 0 0 0-1.62.94l-2.39-.96a.48.48 0 0 0-.59.21L2.71 8.46a.48.48 0 0 0 .12.62l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.48.48 0 0 0-.12.62l1.92 3.32c.12.22.38.3.59.21l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.86c.24 0 .44-.17.48-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96c.22.09.47 0 .59-.21l1.92-3.32a.48.48 0 0 0-.12-.62l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z" />
         </svg>
       </button>
-      {ouvert && <ModaleParametresLocation ongletInitial={etat.onglet ?? 'destinataires'} listeInitiale={etat.liste} url
-        onFermer={() => { setLocal(false); ecrireEtatModale({ [PARAM_MODALE]: null, [PARAM_LISTE]: null, apporteur: null, panneau: null }); }} />}
+      {ouvert && <ModaleParametresLocation ongletInitial={etat.onglet ?? 'destinataires'} listeInitiale={etat.liste} suiviInitial={etat.suivi} url
+        onFermer={() => { setLocal(false); ecrireEtatModale({ [PARAM_MODALE]: null, [PARAM_LISTE]: null, [PARAM_SUIVI]: null, apporteur: null, panneau: null }); }} />}
     </>
   );
 }
 
-export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinataires', listeInitiale = null, url = false, page = false }: { onFermer: () => void; ongletInitial?: Onglet;
+export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinataires', listeInitiale = null, suiviInitial = null, url = false, page = false }: { onFermer: () => void; ongletInitial?: Onglet;
+  /** 🔴🔴 (Arno, 03/12/2026) le sous-onglet de « Suivis » écrit dans l'adresse (`&suivi=`) ; une ancienne adresse est redirigée (`adresseSuivis`). */
+  suiviInitial?: string | null;
   /** 🔴 Arno (05/11/2026) — le sous-onglet de « Destinataires mails » à l'ouverture (`&liste=`) ; null : « Nouvelles locations ». */
   listeInitiale?: ListeDestinataires | null;
   /** L'état (onglet, carte, panneau) suit l'adresse (voir `lireEtatModale`). */
@@ -125,7 +127,13 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
    */
   page?: boolean }) {
   const titre = useId();
-  const [onglet, setOnglet] = useState<Onglet>(ongletInitial);
+  // 🔴🔴 (Arno, 03/12/2026) « Rappels d'entretien » et « Suivis annuels » ne font plus qu'UN onglet « Suivis » ; les anciennes adresses y mènent
+  const versSuivis = adresseSuivis(ongletInitial, suiviInitial);
+  const [onglet, setOnglet] = useState<Onglet>(versSuivis !== null ? 'suivis' : ongletInitial);
+  const [suivi, setSuivi] = useState<AdresseSuivi>(versSuivis?.suivi ?? 'entretiens');
+  useEffect(() => {
+    if (versSuivis?.redirige === true && (url || page)) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: 'suivis', [PARAM_SUIVI]: versSuivis.suivi });
+  }, []);
   const [sous, setSous] = useState<ListeDestinataires | null>(listeInitiale);
   /** La liste éditée : celle du sous-onglet ouvert, et seulement dans « Destinataires mails ». */
   const ldDe = (o: Onglet, l: ListeDestinataires | null) => (o === 'destinataires' ? sousOnglet(l) : null);
@@ -246,16 +254,17 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
           {/* 🔴 Arno (05/11/2026) — UN onglet « Destinataires mails » (ses trois listes en sous-onglets, dans le corps) : la ligne tient sur une ligne. */}
           {([['destinataires', 'Destinataires mails'], ['baremes', 'Barèmes d’honoraires'], ['archivage', 'Archivage des fins de gestion'],
             ['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],
-            // 🔴 (Arno, 01/12/2026, lot E3) l'interrupteur des rappels automatiques d'entretien, l'aperçu et le journal des passages — un onglet de plus, en dernier
-            ['entretiens', 'Rappels d’entretien'],
-            // 🔴 (Arno, 01/12/2026, 21h28) les suivis annuels (assurance locataire, PNO, taxe foncière) : deux interrupteurs par suivi, désactivés par défaut
-            ['suivis', 'Suivis annuels']] as const).map(([k, mot]) => (
+            // 🔴🔴 (Arno, 03/12/2026) « Fusionner « Rappels d'entretien » et « Suivis annuels » en UN SEUL onglet « Suivis » » : un sous-onglet par suivi, sa page
+            //    (lots E3, F1, 21h28 : les interrupteurs, l'aperçu et les journaux d'avant y sont tous)
+            ['suivis', 'Suivis']] as const).map(([k, mot]) => (
             <button key={k} type="button" role="tab" aria-selected={onglet === k} className="plo-onglet" data-onglet={k}
-              onClick={() => { changerOnglet(k); if (url || page) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: k, [PARAM_LISTE]: null, apporteur: null, panneau: null }); }}>{mot}</button>
+              onClick={() => { changerOnglet(k); if (k === 'suivis') setSuivi('entretiens');
+                if (url || page) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: k, [PARAM_LISTE]: null, [PARAM_SUIVI]: k === 'suivis' ? 'entretiens' : null, apporteur: null, panneau: null }); }}>{mot}</button>
           ))}
         </div>
         <div className="plo-corps" role="tabpanel">
-          {onglet === 'apporteurs' ? <OngletApporteurs url={url || page} /> : onglet === 'commissions' ? <OngletCommissions /> : onglet === 'indices' ? <OngletIndices /> : onglet === 'entretiens' ? <OngletRappelsEntretien /> : onglet === 'suivis' ? <OngletSuivisAnnuels /> : lu === null ? <p className="plo-muet" role="status">{lecture ?? 'Lecture…'}</p> : (
+          {onglet === 'apporteurs' ? <OngletApporteurs url={url || page} /> : onglet === 'commissions' ? <OngletCommissions /> : onglet === 'indices' ? <OngletIndices /> : onglet === 'suivis' ? <OngletSuivis suivi={suivi}
+            onSuivi={(x) => { setSuivi(x); if (url || page) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: 'suivis', [PARAM_SUIVI]: x }); }} /> : lu === null ? <p className="plo-muet" role="status">{lecture ?? 'Lecture…'}</p> : (
             <>
               {lu.manquantes.length > 0 && <p className="plo-alerte" role="status" data-parametres-sans-migration>Mise à jour de la base à appliquer (migration {lu.manquantes.join(', ')}) :
                 la configuration se lit, mais rien ne s’enregistre tant qu’elle n’est pas appliquée.</p>}
@@ -392,11 +401,11 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
  * de l'admin (colonne de gauche conservée), « ← Outils de suivi » en haut. L'onglet, la carte et le panneau suivent l'adresse
  * (`?onglet=…&apporteur=…&panneau=…`). « Annuler » ramène aux Outils de suivi, sans rien enregistrer (comme fermer la modale).
  */
-export function PageParametresLocation({ ongletInitial, listeInitiale = null }: { ongletInitial: Onglet; listeInitiale?: ListeDestinataires | null }) {
+export function PageParametresLocation({ ongletInitial, listeInitiale = null, suiviInitial = null }: { ongletInitial: Onglet; listeInitiale?: ListeDestinataires | null; suiviInitial?: string | null }) {
   return (
     <div data-page-parametres-location>
       <p className="plo-retour-page"><LienRetour href={OUTILS_SUIVI} mot="Outils de suivi" data-retour-outils="" /></p>
-      <ModaleParametresLocation page ongletInitial={ongletInitial} listeInitiale={listeInitiale} onFermer={() => { window.location.assign(OUTILS_SUIVI); }} />
+      <ModaleParametresLocation page ongletInitial={ongletInitial} listeInitiale={listeInitiale} suiviInitial={suiviInitial} onFermer={() => { window.location.assign(OUTILS_SUIVI); }} />
     </div>
   );
 }

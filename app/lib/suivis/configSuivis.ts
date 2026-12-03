@@ -116,8 +116,8 @@ export const CONFIG_ENTRETIENS: ConfigSuivi = {
 const occurrenceSuivante = (e: EcheanceVue): string =>
   e.dateAnniversaire === null ? '' : premiereOccurrenceAPartirDe(e.dateAnniversaire, e.periodiciteMois, ajouterJours(e.dateAnniversaire, 1));
 
-/** Les règles communes des trois suivis annuels (Arno, 21h28) : rappel automatique et « Alerte » à J-15, alertes internes tous les 15 jours. */
-export const REGLES_SUIVIS_ANNUELS: ReglesSuivi = { joursAlerte: 15, joursRappel: 15, cadenceAlerteJours: 15 };
+/** Le seuil « Alerte » des trois suivis annuels (Arno, 21h28) : 15 jours. Le premier mail et les alertes internes : Paramètres › Suivis (`reglagesSuivis.ts`). */
+export const REGLES_SUIVIS_ANNUELS: ReglesSuivi = { joursAlerte: 15 };
 export const TITRES_CATEGORIES_SUIVI: Record<StatutSuivi, string> = { depasse: 'Dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' };
 
 export const CONFIG_ASSURANCE_LOCATAIRE: ConfigSuivi = {

@@ -193,6 +193,22 @@ export async function GET(request: Request): Promise<Response> {
     if (p('alertesEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuAlertes() }, { headers: ENTETES });
     // 🔴 (Arno, 01/12/2026, 18h04) « Alertes internes : date d'entretien à renseigner » : l'interrupteur et son journal
     if (p('alertesDateEntretien') !== null) return Response.json({ etat: 'ok', data: await lireInterrupteurDate() }, { headers: ENTETES });
+    // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis : les réglages d'un suivi, les relances qui partiraient, le journal des envois et des réglages (LECTURE SEULE)
+    if (p('reglagesSuivi') !== null) {
+      const { lireReglagesSuivi, journalDesReglages, derniersEnvois, reglagesDisponibles } = await import('../../../../lib/suivis/reglagesSuivisRepo');
+      const { estSuiviReglable, reglagesParDefaut, MODELES_DU_MENU, MODELES_RELANCABLES, libelleModeleReglage } = await import('../../../../lib/suivis/reglagesSuivis');
+      const { apercuRelances } = await import('../../../../lib/suivis/relancesSuivisRepo');
+      const c = p('reglagesSuivi');
+      if (!estSuiviReglable(c)) return Response.json({ etat: 'refus', motif: 'Suivi inconnu.' }, { status: 400, headers: ENTETES });
+      // la lecture LÉGÈRE (la périodicité proposée par le formulaire du bien) : les réglages seuls
+      if (p('leger') !== null) return Response.json({ etat: 'ok', data: { reglages: await lireReglagesSuivi(c) } }, { headers: ENTETES });
+      const modeles = (l: readonly string[]) => l.map((m) => ({ cle: m, libelle: libelleModeleReglage(c, m) }));
+      return Response.json({ etat: 'ok', data: {
+        disponible: await reglagesDisponibles(), reglages: await lireReglagesSuivi(c), defauts: reglagesParDefaut(c),
+        menu: modeles(MODELES_DU_MENU[c]), relancables: modeles(MODELES_RELANCABLES[c]),
+        relances: await apercuRelances(c), envois: await derniersEnvois(c), journal: await journalDesReglages(c),
+      } }, { headers: ENTETES });
+    }
     // 🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : les pièces de TOUTE la conversation de la ligne
     const lotConv = identifiant(p('piecesConversation')); const ligneConv = p('ligne') ?? '';
     if (lotConv !== null && /^\d+-p?\d+$/.test(ligneConv)) return Response.json({ etat: 'ok', data: await piecesDeLaConversation(lotConv, ligneConv) }, { headers: ENTETES });

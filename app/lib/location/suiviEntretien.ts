@@ -21,8 +21,8 @@ import type { ContactsSortie, EchangesVingt, MailVingtEnvoye } from './vingtPour
  * Une ligne prend la catégorie la plus urgente de ses entretiens : dépassé, alerte, date à renseigner, à venir, à jour.
  */
 export const JOURS_ALERTE_ENTRETIEN = 45;
-/** 🔴🔴 (Arno, 01/12/2026, 21h28) les réglages des Entretiens dans le moteur commun des suivis : alerte et rappel à J-45, alertes internes tous les 15 jours. */
-export const REGLES_ENTRETIENS: ReglesSuivi = { joursAlerte: JOURS_ALERTE_ENTRETIEN, joursRappel: JOURS_ALERTE_ENTRETIEN, cadenceAlerteJours: 15 };
+/** 🔴🔴 (Arno, 01/12/2026, 21h28) le seuil « Alerte » des Entretiens (45 jours). Le premier mail (J-45 par défaut) et les alertes : Paramètres › Suivis. */
+export const REGLES_ENTRETIENS: ReglesSuivi = { joursAlerte: JOURS_ALERTE_ENTRETIEN };
 /** La consigne de la recherche (un moteur de recherche : pas un exemple « ex. »). */
 export const PLACEHOLDER_RECHERCHE_ENTRETIENS = 'Rechercher un bien, un locataire, un entretien';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avisNonRecusTf, cycleTf, echeanceTfDeLAnnee, LANCEMENT_TF, ouvertureTf } from './calendrierTaxeFonciere';
+import { avisNonRecusTf, cycleTf, echeanceTfDeLAnnee, REGLAGE_TF_DEFAUT, ouvertureTf } from './calendrierTaxeFonciere';
 import { categorieDesEcheances, compteursDesCategories, classerLignesSuivi, statutEcheanceSuivi } from './moteurSuivi';
 import { CONFIG_TAXE_FONCIERE } from './configSuivis';
 
@@ -36,7 +36,7 @@ describe('🔴🔴 le 15/10 pour tous : les dates limites', () => {
 
 describe('🔴🔴 « a » : le suivi démarre avec 2027', () => {
   it('le lancement : les échéances passées (15/10/2026) ne comptent pas — « À venir » jusqu’au 15/09/2027', () => {
-    expect(LANCEMENT_TF).toBe('2026-12-02');
+    expect(REGLAGE_TF_DEFAUT).toEqual({ moisJour: '10-15', joursFenetre: 30, lancement: '2026-12-02' }); // 🔴 (03/12/2026) les réglages par défaut du suivi
     expect(cycle('2026-12-02')).toMatchObject({ annee: 2027, statut: 'a_venir', echeance: '2027-10-15' });
     expect(cycle('2027-06-30').statut).toBe('a_venir');
     expect(avisNonRecusTf({ derogation: null, aujourdhui: '2027-12-01', anneesRecues: rien })).toEqual([]);

@@ -371,6 +371,7 @@ export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisa
     if (!d.depose) return { etat: 'refus', motif: `Le justificatif n’a pas pu être déposé : ${d.motif}. Rien n’est enregistré.` };
     depot = { cle: d.cle, taille: d.taille, type, nom: fichier.nom };
   }
+  const couvertes: string[] = [];
   try {
     const issue = await withTransaction(async (q: RequeteTx) => {
       const { rows } = await q<{ id: string; sorte: SorteEntretien; nom: string | null; d: string | null; p: number }>(
@@ -380,6 +381,7 @@ export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisa
       if (rows.length !== v.entretienIds.length) throw new Refus('Un des entretiens choisis n’est plus en cours sur ce bien (la page a changé) : rechargez la page. Rien n’est enregistré.');
       const nouvelles: { libelle: string; date: string }[] = [];
       for (const e of rows) {
+        couvertes.push(`${e.id}:${e.d}`);
         const date = nouvelleDateAnniversaire(v.dateRealisation, e.p);
         await q('UPDATE gestion_lot_entretien SET retire_le = now(), retire_par_libelle = $2 WHERE id = $1', [Number(e.id), auteur.libelle]);
         const { rows: n } = await q<{ id: string }>(
@@ -398,6 +400,10 @@ export async function enregistrerFactureRecue(lotId: number, brut: { dateRealisa
           auteur.id, auteur.libelle]);
       return nouvelles;
     });
+    // 🔴🔴 (Arno, 03/12/2026) « La chaîne de relances d'une échéance s'arrête DÉFINITIVEMENT dès qu'un utilisateur valide la réception du justificatif » : un
+    //    arrêt au journal des envois pour chaque destinataire du bien et chaque échéance couverte (jamais bloquant : le justificatif est enregistré)
+    const personnes = (await lireSuiviEntretiens({ nonLus: false }).catch(() => ({ lignes: [] as LigneEntretien[] }))).lignes.filter((l) => l.lotId === lotId).map((l) => `${l.pour === 'proprietaire' ? 'p' : ''}${l.locataire.locataireId}`);
+    await (await import('../suivis/reglagesSuivisRepo')).noterArretJustificatif('entretiens', { lotId, personnes: [...new Set(personnes)], echeances: couvertes, auteur });
     return { etat: 'ok', data: { realisations: issue.length, nouvellesDates: issue } };
   } catch (e) {
     if (e instanceof Refus) return { etat: 'refus', motif: e.message };

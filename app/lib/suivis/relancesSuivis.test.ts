@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { planRelances, type EnvoiDuJournal, type UniteRelance } from './relancesSuivis';
+import { REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from './reglagesSuivis';
+
+/**
+ * ══ 🔴🔴 (Arno, 03/12/2026) LA CHAÎNE DE RELANCES — le délai compté depuis le mail PRÉCÉDENT réellement envoyé (automatique ou à la main), le maximum
+ * (« relances épuisées, à traiter à la main »), l'ARRÊT DÉFINITIF à l'enregistrement du justificatif, l'arrêt à la sortie du locataire, jamais deux mails le
+ * même jour, jamais sans adresse. PUR. ══
+ */
+const R: ReglagesSuivi = { ...REGLAGES_PAR_DEFAUT.entretiens, relancesActives: true,
+  relances: REGLAGES_PAR_DEFAUT.entretiens.relances.map((x) => (x.modele === 'rappel' ? { ...x, delaiJours: 10, maxRelances: 2 } : x)) };
+const ECH = { cle: '12:2027-01-15', date: '2027-01-15', periodiciteMois: 12 };
+const unite = (o: Partial<UniteRelance> = {}): UniteRelance => ({ cle: '7-1', lotId: 7, lotCle: null, personne: '1', nom: '_TEST Durand', a: ['durand@exemple.test'],
+  pour: 'locataire', logement: '7 rue _TEST', echeances: [ECH], mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: ['durand@exemple.test'] }], locataireId: 1, ...o });
+const relance = (jour: string, rang: number): EnvoiDuJournal => ({ lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'relance', rang, jour, raison: null, modele: 'rappel' });
+
+describe('🔴🔴 le délai depuis le mail précédent', () => {
+  it('le premier mail du 01/12 : la relance part 10 jours après (le 11/12), pas avant', () => {
+    expect(planRelances([unite()], '2026-12-10', R, []).relances).toEqual([]);
+    const p = planRelances([unite()], '2026-12-11', R, []);
+    expect(p.relances.map((x) => ({ rang: x.rang, modele: x.modele, origine: x.origine, dernier: x.dernier }))).toEqual([{ rang: 1, modele: 'rappel', origine: 'rappel', dernier: '2026-12-01' }]);
+  });
+  it('quel que soit le mode d’envoi : un mail écrit À LA MAIN le 08/12 repousse la relance au 18/12 (et redevient le mail d’origine)', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-08T15:30', modele: 'rappel', a: [] }] });
+    expect(planRelances([u], '2026-12-17', R, []).relances).toEqual([]);
+    expect(planRelances([u], '2026-12-18', R, []).relances[0].dernier).toBe('2026-12-08');
+  });
+  it('la relance n°2 part 10 jours après la relance n°1 (le dernier mail envoyé, automatique) ; reporté au jour ouvré suivant', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-11T09:10', modele: 'rappel', a: [] }] });
+    const j = [relance('2026-12-11', 1)];
+    expect(planRelances([u], '2026-12-18', R, j).relances).toEqual([]);
+    // 11/12 + 10 = lundi 21/12
+    expect(planRelances([u], '2026-12-21', R, j).relances.map((x) => x.rang)).toEqual([2]);
+    // sans le report : 21/12 aussi (un lundi) ; un délai de 8 jours tombe le samedi 19 → lundi 21 avec la case, samedi 19 sans
+    const huit = { ...R, relances: R.relances.map((x) => (x.modele === 'rappel' ? { ...x, delaiJours: 8 } : x)) };
+    expect(planRelances([u], '2026-12-19', huit, j).relances).toEqual([]);
+    expect(planRelances([u], '2026-12-19', { ...huit, reportJourOuvre: false }, j).relances.map((x) => x.rang)).toEqual([2]);
+  });
+  it('le réglage du modèle d’origine s’applique, et son modèle de relance ; un message libre n’a pas de relance', () => {
+    const avecAutre = { ...R, relances: R.relances.map((x) => (x.modele === 'depasse' ? { ...x, delaiJours: 5, modeleRelance: 'depasse_2' } : x)) };
+    const u = unite({ mails: [{ le: '2027-01-20T10:00', modele: 'depasse', a: [] }] });
+    expect(planRelances([u], '2027-01-25', avecAutre, []).relances.map((x) => [x.origine, x.modele])).toEqual([['depasse', 'depasse_2']]);
+    expect(planRelances([unite({ mails: [{ le: '2026-12-01T09:05', modele: null, a: [] }] })], '2027-01-01', R, []).relances).toEqual([]);
+    // la version « (propriétaire) » suit le réglage de son modèle
+    expect(planRelances([unite({ pour: 'proprietaire', personne: 'p3', mails: [{ le: '2026-12-01T09:05', modele: 'p_rappel', a: [] }] })], '2026-12-11', R, []).relances).toHaveLength(1);
+  });
+  it('aucun mail parti pour cette échéance : aucune relance (une relance suit toujours un mail)', () => {
+    expect(planRelances([unite({ mails: [] })], '2027-03-01', R, []).relances).toEqual([]);
+  });
+});
+
+describe('🔴🔴 le maximum, et les arrêts', () => {
+  it('le maximum atteint (2) : plus de relance ; UNE ligne « relances épuisées, à traiter à la main », une seule fois', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-11T09:10', modele: 'rappel', a: [] }, { le: '2026-12-21T09:10', modele: 'rappel', a: [] }] });
+    const j = [relance('2026-12-11', 1), relance('2026-12-21', 2)];
+    const p = planRelances([u], '2027-01-04', R, j);
+    expect(p.relances).toEqual([]);
+    expect(p.arrets.map((x) => x.raison)).toEqual(['relances_epuisees']);
+    const deja: EnvoiDuJournal = { lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'arret', rang: null, jour: '2027-01-04', raison: 'relances_epuisees', modele: 'rappel' };
+    expect(planRelances([u], '2027-01-05', R, [...j, deja]).arrets).toEqual([]);
+  });
+  it('🔴 ARRÊT DÉFINITIF au justificatif enregistré (« Justificatif reçu » › « Enregistrer ») : plus rien pour cette échéance, même le mail d’avant', () => {
+    const arret: EnvoiDuJournal = { lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'arret', rang: null, jour: '2026-12-09', raison: 'justificatif', modele: null };
+    expect(planRelances([unite()], '2026-12-11', R, [arret]).relances).toEqual([]);
+    expect(planRelances([unite()], '2027-02-01', R, [arret]).relances).toEqual([]);
+    // une autre échéance de la même ligne, sans justificatif, garde sa chaîne
+    const deux = unite({ echeances: [ECH, { cle: '13:2027-01-20', date: '2027-01-20', periodiciteMois: 12 }] });
+    expect(planRelances([deux], '2026-12-11', R, [arret]).relances).toHaveLength(1);
+  });
+  it('🔴 le locataire sorti (ou le bien plus en gestion) : sa ligne n’est plus suivie — plus aucune relance', () => {
+    expect(planRelances([], '2026-12-11', R, [relance('2026-12-01', 1)])).toEqual({ relances: [], arrets: [], ignores: [] });
+    // l'échéance n'est plus ouverte (la ligne lue sans elle) : rien non plus
+    expect(planRelances([unite({ echeances: [] })], '2026-12-11', R, []).relances).toEqual([]);
+  });
+  it('plus d’adresse e-mail : arrêt « adresse e-mail manquante », une seule fois ; aucun mail', () => {
+    const p = planRelances([unite({ a: [] })], '2026-12-11', R, []);
+    expect(p.relances).toEqual([]);
+    expect(p.arrets.map((x) => x.raison)).toEqual(['adresse_manquante']);
+  });
+  it('jamais deux mails le même jour : un premier mail du jour l’emporte ; un mail déjà parti aujourd’hui aussi', () => {
+    expect(planRelances([unite()], '2026-12-11', R, [], { exclus: new Set(['7:1']) }).relances).toEqual([]);
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-11T08:30', modele: 'appel_echange', a: [] }] });
+    expect(planRelances([u], '2026-12-11', R, []).relances).toEqual([]);
+  });
+  it('le modèle de relance hors de la réserve de la ligne (une date dépassée) : ignoré, avec la raison — à la main', () => {
+    const p = planRelances([unite()], '2026-12-11', R, [], { refusModele: () => 'relance « Rappel d’entretien » hors de la réserve de la ligne : à faire à la main' });
+    expect(p.relances).toEqual([]);
+    expect(p.ignores.map((x) => x.motif)).toEqual(['relance « Rappel d’entretien » hors de la réserve de la ligne : à faire à la main']);
+  });
+  it('les mails d’un cycle passé (avant l’occurrence précédente) ne comptent pas', () => {
+    expect(planRelances([unite({ mails: [{ le: '2025-12-01T09:05', modele: 'rappel', a: [] }] })], '2026-12-11', R, []).relances).toEqual([]);
+  });
+});

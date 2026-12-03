@@ -31,6 +31,8 @@ export interface DepsMinuterie {
   alertesEntretien?: () => Promise<{ etat: string; envoyes?: number; echecs?: number; auraientPu?: number }>;
   /** 🔴 Arno (01/12/2026, 21h28) — les passes des suivis annuels (rappel J-15, alertes internes, date à renseigner ; interrupteurs désactivés par défaut) ; absentes : les vraies. */
   suivisAnnuels?: () => Promise<Record<string, unknown>>;
+  /** 🔴 Arno (03/12/2026) — les relances automatiques de chaque suivi (après les premiers mails du jour ; désactivées par défaut) ; absentes : les vraies. */
+  relances?: () => Promise<Record<string, unknown>>;
 }
 
 /** Lance la minuterie (idempotent). Rend `true` si elle vient d'être lancée. */
@@ -47,6 +49,7 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
   type AlertesVues = { etat: string; envoyes?: number; echecs?: number; auraientPu?: number };
   const alertesEntretien: () => Promise<AlertesVues> = d.alertesEntretien ?? (async () => (await import('./alerteEntretienRepo')).passeAlertesEntretien() as Promise<AlertesVues>);
   const suivisAnnuels = d.suivisAnnuels ?? (async () => (await import('../suivis/passagesSuivisRepo')).passesDesSuivisAnnuels());
+  const relances = d.relances ?? (async () => (await import('../suivis/relancesSuivisRepo')).passesDesRelances());
   let enCours = false;
   const tour = (): void => {
     if (enCours) return;
@@ -91,6 +94,14 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
         }
       })
       .catch((e: unknown) => journal(`[suivis annuels] passes impossibles : ${(e as Error)?.message ?? 'erreur'}`))
+      // 🔴 Arno (03/12/2026) — puis les relances automatiques (dans le créneau réglé de chaque suivi ; interrupteur désactivé par défaut : rien ne part)
+      .then(() => relances())
+      .then((r) => {
+        for (const [suivi, y] of Object.entries((r ?? {}) as Record<string, { etat?: string; envoyes?: number; arrets?: number; echecs?: number }>)) {
+          if (y?.etat === 'passe' && ((y.envoyes ?? 0) > 0 || (y.arrets ?? 0) > 0 || (y.echecs ?? 0) > 0)) journal(`[${suivi}] relances : ${y.envoyes ?? 0} mail(s) mis en file, ${y.arrets ?? 0} arrêt(s), ${y.echecs ?? 0} échec(s)`);
+        }
+      })
+      .catch((e: unknown) => journal(`[relances] passes impossibles : ${(e as Error)?.message ?? 'erreur'}`))
       .finally(() => { enCours = false; });
   };
   (d.differer ?? setTimeout)(tour, PREMIERE_PASSE_MS).unref?.();

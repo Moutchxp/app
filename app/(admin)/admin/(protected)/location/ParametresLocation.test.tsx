@@ -77,7 +77,7 @@ describe('🔴 la roue crantée « Paramètres Location »', () => {
     await ouvrir();
     expect(container.querySelector('[data-modale-parametres]')?.getAttribute('role')).toBe('dialog');
     // 🔴 Arno (05/11/2026) — UN onglet principal « Destinataires mails », ses trois listes en sous-onglets DANS le corps ; « Nouvelles locations » par défaut.
-    expect([...container.querySelectorAll('.plo-onglets [role="tab"]')].map((t) => t.textContent)).toEqual(['Destinataires mails', 'Barèmes d’honoraires', 'Archivage des fins de gestion', 'Apporteurs', 'Commissions', 'Indices', 'Rappels d’entretien', 'Suivis annuels']); // 406 : deux onglets AJOUTÉS en fin ; 🔴 (01/12/2026, lot E3) « Rappels d’entretien » AJOUTÉ en fin
+    expect([...container.querySelectorAll('.plo-onglets [role="tab"]')].map((t) => t.textContent)).toEqual(['Destinataires mails', 'Barèmes d’honoraires', 'Archivage des fins de gestion', 'Apporteurs', 'Commissions', 'Indices', 'Suivis']); // 406 : deux onglets AJOUTÉS en fin ; 🔴 (01/12/2026, lot E3) « Rappels d’entretien » AJOUTÉ en fin ; 🔴🔴 (Arno, 03/12/2026) « Rappels d’entretien » et « Suivis annuels » fusionnés en « Suivis »
     expect(container.querySelector('.plo-onglets [aria-selected="true"]')?.textContent).toBe('Destinataires mails');
     expect([...container.querySelectorAll('.plo-corps .plo-sous-onglets [role="tab"]')].map((t) => t.textContent)).toEqual(['Nouvelles locations', 'Préavis', 'Sorties', 'Restitution des 20 %']); // 🔴 (25/11, 22h06) + « Restitution des 20 % »
     expect(container.querySelector('.plo-sous-onglets [aria-selected="true"]')?.getAttribute('data-sous-onglet')).toBe('nouvelles');

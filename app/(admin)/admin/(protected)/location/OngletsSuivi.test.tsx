@@ -53,7 +53,7 @@ describe('🔴 Paramètres Location — Apporteurs et Commissions', () => {
   it('les cinq onglets ; les trois d’avant sont toujours là', async () => {
     await ouvrir('apporteurs');
     expect([...container.querySelectorAll('[data-onglet]')].map((b) => b.textContent))
-      .toEqual(['Destinataires mails', 'Barèmes d’honoraires', 'Archivage des fins de gestion', 'Apporteurs', 'Commissions', 'Indices', 'Rappels d’entretien', 'Suivis annuels']); // 🔴 (21h28) + « Suivis annuels » ; 🔴 (01/12/2026, lot E3) un onglet AJOUTÉ en fin
+      .toEqual(['Destinataires mails', 'Barèmes d’honoraires', 'Archivage des fins de gestion', 'Apporteurs', 'Commissions', 'Indices', 'Suivis']); // 🔴 (21h28) + « Suivis annuels » ; 🔴 (01/12/2026, lot E3) un onglet AJOUTÉ en fin ; 🔴🔴 (Arno, 03/12/2026) les deux fusionnés en « Suivis »
   });
 
   it('Apporteurs : le taux EN VIGUEUR aujourd’hui et l’historique ; « Nouveau taux » crée une version datée', async () => {

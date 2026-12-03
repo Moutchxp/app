@@ -1,0 +1,146 @@
+import { query, withTransaction, type RequeteTx } from '../db/client';
+import type { Auteur } from '../gestion/gestes';
+import { colonneExisteMemo } from '../location/sondeLocation';
+import { differencesReglages, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import type { EnvoiDuJournal, RaisonArret, SorteEnvoi } from './relancesSuivis';
+
+/**
+ * ══ 🔴🔴 LES RÉGLAGES DES SUIVIS ET LE JOURNAL DES ENVOIS (Arno, 03/12/2026) — LA BASE (migration 541). IMPUR. ═══════════════════════════════════════════
+ * Sans la 541 (ou sans ligne) : les valeurs par défaut du code — celles d'avant — et aucune relance ne part (pas de journal des envois, pas de garde). Chaque
+ * modification enregistre qui, quand, ancienne → nouvelle valeur (`gestion_suivi_reglage_journal`, en ajout seul).
+ */
+export const reglagesDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'cadence_alerte_jours');
+export const journalEnvoisDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_envoi', 'raison');
+export const SANS_541 = 'Mise à jour de la base à appliquer (migration 541) : les réglages ne s’enregistrent pas encore (les valeurs d’avant s’appliquent).';
+
+type Q = RequeteTx | typeof query;
+interface LigneReglage { jours_avant: number; heure_debut: number; heure_fin: number; report_jour_ouvre: boolean; modele_premier: string; relances_actives: boolean;
+  periodicites: Record<string, number> | null; echeance_mois_jour: string | null; jours_fenetre: number | null; lancement: string | null; cadence_alerte_jours: number }
+
+/** Les réglages d'un suivi : la ligne en base posée sur les valeurs par défaut (un modèle sans ligne garde son défaut). LECTURE SEULE. */
+export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { verrouiller?: boolean } = {}): Promise<ReglagesSuivi> {
+  const defaut = reglagesParDefaut(c);
+  if (!(await reglagesDisponibles())) return defaut;
+  const { rows } = await (q as typeof query)<LigneReglage>(
+    `SELECT jours_avant, heure_debut, heure_fin, report_jour_ouvre, modele_premier, relances_actives, periodicites, echeance_mois_jour, jours_fenetre,
+            lancement::text AS lancement, cadence_alerte_jours FROM gestion_suivi_reglage WHERE suivi = $1${o.verrouiller === true ? ' FOR UPDATE' : ''}`, [c]);
+  const r = rows[0];
+  if (r === undefined) return defaut;
+  const rel = (await (q as typeof query)<{ modele: string; delai_jours: number; max_relances: number; modele_relance: string }>(
+    'SELECT modele, delai_jours, max_relances, modele_relance FROM gestion_suivi_reglage_relance WHERE suivi = $1', [c])).rows;
+  const parModele = new Map(rel.map((x) => [x.modele, x]));
+  return {
+    suivi: c, joursAvant: Number(r.jours_avant), heureDebut: Number(r.heure_debut), heureFin: Number(r.heure_fin), reportJourOuvre: r.report_jour_ouvre === true,
+    modelePremier: r.modele_premier, relancesActives: r.relances_actives === true,
+    relances: defaut.relances.map((d) => { const x = parModele.get(d.modele); return x === undefined ? d : { modele: d.modele, delaiJours: Number(x.delai_jours), maxRelances: Number(x.max_relances), modeleRelance: x.modele_relance }; }),
+    periodicites: { ...defaut.periodicites, ...Object.fromEntries(Object.entries(r.periodicites ?? {}).filter(([k, v]) => k in defaut.periodicites && Number.isInteger(v)).map(([k, v]) => [k, Number(v)])) },
+    echeanceMoisJour: c === 'taxe_fonciere' ? (r.echeance_mois_jour ?? defaut.echeanceMoisJour) : null,
+    joursFenetre: c === 'taxe_fonciere' ? (r.jours_fenetre ?? defaut.joursFenetre) : null,
+    lancement: c === 'taxe_fonciere' ? (r.lancement ?? defaut.lancement) : null,
+    cadenceAlerteJours: Number(r.cadence_alerte_jours),
+  };
+}
+
+/** Écrit l'état `apres` (la ligne du suivi et ses modèles) et une ligne de journal par changement. Dans la transaction `q`. */
+async function ecrire(q: RequeteTx, c: CleSuiviReglable, avant: ReglagesSuivi, apres: ReglagesSuivi, auteur: Auteur): Promise<number> {
+  const diff = differencesReglages(c, avant, apres);
+  if (diff.length === 0) return 0;
+  const par = auteur.libelle.trim() || 'inconnu';
+  await q(`INSERT INTO gestion_suivi_reglage (suivi, jours_avant, heure_debut, heure_fin, report_jour_ouvre, modele_premier, relances_actives, periodicites, echeance_mois_jour,
+                                              jours_fenetre, lancement, cadence_alerte_jours, modifie_le, modifie_par)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11::date, $12, now(), $13)
+           ON CONFLICT (suivi) DO UPDATE SET jours_avant = EXCLUDED.jours_avant, heure_debut = EXCLUDED.heure_debut, heure_fin = EXCLUDED.heure_fin,
+             report_jour_ouvre = EXCLUDED.report_jour_ouvre, modele_premier = EXCLUDED.modele_premier, relances_actives = EXCLUDED.relances_actives,
+             periodicites = EXCLUDED.periodicites, echeance_mois_jour = EXCLUDED.echeance_mois_jour, jours_fenetre = EXCLUDED.jours_fenetre, lancement = EXCLUDED.lancement,
+             cadence_alerte_jours = EXCLUDED.cadence_alerte_jours, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`,
+    [c, apres.joursAvant, apres.heureDebut, apres.heureFin, apres.reportJourOuvre, apres.modelePremier, apres.relancesActives, JSON.stringify(apres.periodicites),
+      apres.echeanceMoisJour, apres.joursFenetre, apres.lancement, apres.cadenceAlerteJours, par]);
+  for (const r of apres.relances) {
+    const a = avant.relances.find((x) => x.modele === r.modele);
+    if (a !== undefined && a.delaiJours === r.delaiJours && a.maxRelances === r.maxRelances && a.modeleRelance === r.modeleRelance) continue;
+    await q(`INSERT INTO gestion_suivi_reglage_relance (suivi, modele, delai_jours, max_relances, modele_relance, modifie_le, modifie_par) VALUES ($1, $2, $3, $4, $5, now(), $6)
+             ON CONFLICT (suivi, modele) DO UPDATE SET delai_jours = EXCLUDED.delai_jours, max_relances = EXCLUDED.max_relances, modele_relance = EXCLUDED.modele_relance,
+               modifie_le = now(), modifie_par = EXCLUDED.modifie_par`, [c, r.modele, r.delaiJours, r.maxRelances, r.modeleRelance, par]);
+  }
+  for (const d of diff) {
+    await q(`INSERT INTO gestion_suivi_reglage_journal (suivi, champ, libelle, ancienne, nouvelle, pose_par_id, pose_par) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [c, d.champ, d.libelle, d.ancienne, d.nouvelle, auteur.id, par]);
+  }
+  return diff.length;
+}
+
+export type IssueReglages = { etat: 'ok'; changements: number; reglages: ReglagesSuivi } | { etat: 'refus'; motif: string } | { etat: 'sans_schema'; motif: string };
+
+/** Enregistre la saisie des réglages d'un suivi (relue sous verrou, vérifiée) ; l'interrupteur des relances n'y passe pas (`poserRelancesActives`). */
+export async function enregistrerReglagesSuivi(c: CleSuiviReglable, brut: unknown, auteur: Auteur): Promise<IssueReglages> {
+  if (!(await reglagesDisponibles())) return { etat: 'sans_schema', motif: SANS_541 };
+  return withTransaction(async (q) => {
+    const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
+    const v = verifierReglages(c, brut, avant);
+    if (!v.ok) return { etat: 'refus' as const, motif: v.motif };
+    const n = await ecrire(q, c, avant, v.reglages, auteur);
+    return { etat: 'ok' as const, changements: n, reglages: v.reglages };
+  });
+}
+
+/** L'interrupteur des relances automatiques d'un suivi (journalisé : « Relances automatiques : désactivées → activées »). */
+export async function poserRelancesActives(c: CleSuiviReglable, actif: boolean, auteur: Auteur): Promise<IssueReglages> {
+  if (!(await reglagesDisponibles())) return { etat: 'sans_schema', motif: SANS_541 };
+  return withTransaction(async (q) => {
+    const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
+    const n = await ecrire(q, c, avant, { ...avant, relancesActives: actif }, auteur);
+    return { etat: 'ok' as const, changements: n, reglages: { ...avant, relancesActives: actif } };
+  });
+}
+
+/** Le journal des modifications des réglages d'un suivi (les plus récentes d'abord). LECTURE SEULE. */
+export async function journalDesReglages(c: CleSuiviReglable): Promise<{ le: string; libelle: string; ancienne: string; nouvelle: string; par: string }[]> {
+  if (!(await reglagesDisponibles())) return [];
+  return (await query<{ le: string; libelle: string; ancienne: string; nouvelle: string; par: string }>(
+    `SELECT to_char(pose_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, libelle, ancienne, nouvelle, pose_par AS par
+       FROM gestion_suivi_reglage_journal WHERE suivi = $1 ORDER BY pose_le DESC, id DESC LIMIT 60`, [c])).rows;
+}
+
+// ── LE JOURNAL DES ENVOIS PAR ÉCHÉANCE ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Le journal des envois d'un suivi (le calcul des relances). LECTURE SEULE. */
+export async function journalDesEnvois(c: CleSuiviReglable, q: Q = query): Promise<EnvoiDuJournal[]> {
+  if (!(await journalEnvoisDisponible())) return [];
+  const { rows } = await (q as typeof query)<{ lot: string; personne: string; echeance: string; sorte: SorteEnvoi; rang: number | null; jour: string; raison: string | null; modele: string | null }>(
+    `SELECT lot_id::text AS lot, personne, echeance, sorte, rang, jour::text AS jour, raison, modele FROM gestion_suivi_envoi WHERE suivi = $1 ORDER BY pose_le, id`, [c]);
+  return rows.map((r) => ({ lotId: Number(r.lot), personne: r.personne, echeance: r.echeance, sorte: r.sorte, rang: r.rang === null ? null : Number(r.rang), jour: r.jour, raison: r.raison, modele: r.modele }));
+}
+
+/** Les dernières lignes du journal des envois, pour la carte « Journal des passages » (premiers envois, relances, arrêts). LECTURE SEULE. */
+export async function derniersEnvois(c: CleSuiviReglable): Promise<{ le: string; jour: string; sorte: SorteEnvoi; rang: number | null; raison: string | null; modele: string | null; logement: string; personne: string }[]> {
+  if (!(await journalEnvoisDisponible())) return [];
+  return (await query<{ le: string; jour: string; sorte: SorteEnvoi; rang: number | null; raison: string | null; modele: string | null; logement: string; personne: string }>(
+    `SELECT to_char(e.pose_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, e.jour::text AS jour, e.sorte, e.rang, e.raison, e.modele, e.personne,
+            coalesce(nullif(concat_ws(', ', nullif(btrim(l.adresse), ''), nullif(btrim(l.commune), '')), ''), 'Bien ' || l.id) AS logement
+       FROM gestion_suivi_envoi e JOIN gestion_annuaire_lot l ON l.id = e.lot_id WHERE e.suivi = $1 ORDER BY e.pose_le DESC, e.id DESC LIMIT 60`, [c])).rows;
+}
+
+/** Une ligne au journal des envois (dans la transaction de la passe). Le doublon du jour (index unique) n'écrit rien : rend `false`. */
+export async function noterEnvoi(q: RequeteTx, c: CleSuiviReglable, e: { lotId: number; personne: string; echeance: string; sorte: SorteEnvoi; rang?: number | null;
+  modele?: string | null; raison?: RaisonArret | null; jour: string; cle?: string | null; par: string }): Promise<boolean> {
+  if (!(await journalEnvoisDisponible())) return true;
+  const r = await q(`INSERT INTO gestion_suivi_envoi (suivi, lot_id, personne, echeance, sorte, rang, modele, raison, jour, cle_idempotence, pose_par)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11) ON CONFLICT DO NOTHING RETURNING id`,
+    [c, e.lotId, e.personne, e.echeance, e.sorte, e.rang ?? null, e.modele ?? null, e.raison ?? null, e.jour, e.cle ?? null, e.par.trim() || 'inconnu']);
+  return r.rows.length > 0;
+}
+
+/**
+ * 🔴🔴 LA RÈGLE D'ARRÊT : « La chaîne de relances d'une échéance s'arrête DÉFINITIVEMENT dès qu'un utilisateur valide la réception du justificatif dans la
+ * modale « Justificatif reçu » » — appelée par l'enregistrement du justificatif (Entretiens, suivis annuels), après son écriture. Sans la 541 : rien. Ne lève
+ * jamais (le justificatif est déjà enregistré ; l'échéance a changé, ce qui arrête la chaîne de toute façon).
+ */
+export async function noterArretJustificatif(c: CleSuiviReglable, x: { lotId: number; personnes: readonly string[]; echeances: readonly string[]; auteur: Auteur }): Promise<void> {
+  try {
+    if (!(await journalEnvoisDisponible()) || x.personnes.length === 0 || x.echeances.length === 0) return;
+    const jour = (await query<{ j: string }>(`SELECT (now() AT TIME ZONE 'Europe/Paris')::date::text AS j`)).rows[0].j;
+    for (const p of x.personnes) for (const e of x.echeances) {
+      await query(`INSERT INTO gestion_suivi_envoi (suivi, lot_id, personne, echeance, sorte, raison, jour, pose_par) VALUES ($1, $2, $3, $4, 'arret', 'justificatif', $5::date, $6)`,
+        [c, x.lotId, p, e, jour, x.auteur.libelle.trim() || 'inconnu']);
+    }
+  } catch (e) { console.warn('[suivis] arrêt des relances non noté : %s', (e as Error)?.message ?? 'erreur'); }
+}

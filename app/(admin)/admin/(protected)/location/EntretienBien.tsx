@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { libellePeriodicite, PERIODICITE_DEFAUT, PERIODICITES, type Entretien } from '../../../../lib/location/entretien';
+import { usePeriodicitesParDefaut } from './periodicitesParDefaut';
 import { ListeChoix } from './ListeChoix';
 import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerModification';
 
@@ -83,6 +84,8 @@ export function BlocEntretien({ valeur, onChange, obligatoire = false, manques, 
   confirmerPeriodicite?: boolean;
 }) {
   const s = valeur;
+  // 🔴🔴 (Arno, 03/12/2026) un NOUVEL entretien : la périodicité réglée pour son type (Paramètres › Suivis › Entretiens ; 12 mois par défaut)
+  const defauts = usePeriodicitesParDefaut();
   // la périodicité d'un entretien déjà enregistré qui change : « ancienne → nouvelle » d'abord (Annuler : la valeur d'avant reste)
   const [aConfirmer, setAConfirmer] = useState<{ libelle: string; ancienne: number; nouvelle: number; appliquer: () => void } | null>(null);
   const changerPeriodicite = (x: PeriodiciteSaisie, libelle: string, n: number, poser: (p: PeriodiciteSaisie) => void): void => {
@@ -93,7 +96,8 @@ export function BlocEntretien({ valeur, onChange, obligatoire = false, manques, 
   const ligne = (k: 'chaudiere' | 'ramonage', mot: string) => (
     <div className="loc-entretien-ligne" data-entretien={k}>
       <label className="loc-coche"><input type="checkbox" checked={s[k].coche}
-        onChange={(e) => onChange({ ...s, [k]: { ...s[k], coche: e.target.checked, date: e.target.checked ? s[k].date : '' } })} /> {mot}</label>
+        onChange={(e) => onChange({ ...s, [k]: { ...s[k], coche: e.target.checked, date: e.target.checked ? s[k].date : '',
+          ...(e.target.checked && s[k].enregistree === null ? { periodicite: defauts[k] ?? s[k].periodicite } : {}) } })} /> {mot}</label>
       <label className="loc-champ">Date anniversaire d’entretien (facultative)
         <input type="date" value={s[k].date} disabled={!s[k].coche} onChange={(e) => onChange({ ...s, [k]: { ...s[k], date: e.target.value } })} /></label>
       <ChampPeriodicite valeur={s[k].periodicite} desactive={!s[k].coche} repere={k}
@@ -134,7 +138,7 @@ export function BlocEntretien({ valeur, onChange, obligatoire = false, manques, 
             </div>
           ))}
           <div className="loc-pilules">
-            <button type="button" onClick={() => onChange({ ...s, autres: [...s.autres, { cle: Date.now() + s.autres.length, nom: '', date: '', ...NEUVE }] })} data-ajouter-entretien>+ Autre entretien</button>
+            <button type="button" onClick={() => onChange({ ...s, autres: [...s.autres, { cle: Date.now() + s.autres.length, nom: '', date: '', ...NEUVE, periodicite: defauts.autre ?? NEUVE.periodicite }] })} data-ajouter-entretien>+ Autre entretien</button>
           </div>
           {manques?.liste}
         </div>

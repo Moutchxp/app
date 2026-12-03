@@ -124,6 +124,10 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: unknown[] }> {
   }
   throw new Error(`requête non prévue : ${s.slice(0, 120)}`);
 }
+// 🔴 (03/12/2026) les réglages des suivis (541) : aucune ligne en base → les valeurs d'avant ; le journal des envois sans écriture ici
+vi.mock('../suivis/reglagesSuivisRepo', async () => { const { reglagesParDefaut } = await import('../suivis/reglagesSuivis');
+  return { lireReglagesSuivi: async (c: Parameters<typeof reglagesParDefaut>[0]) => reglagesParDefaut(c), noterEnvoi: async () => true, noterArretJustificatif: async () => undefined,
+    journalDesEnvois: async () => [], journalEnvoisDisponible: async () => false, reglagesDisponibles: async () => false }; });
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async () => true }));
 // 🔴 (Arno, 02/12/2026, 10h34) le module « Entretiens » actif (réglage par défaut) ; l'interrupteur par module a son épreuve
@@ -169,7 +173,7 @@ describe('🔴🔴 la passe', () => {
     expect(String(demande.objet)).toBe('Entretien à prévoir — Chaudière et Ramonage — 7 rue _TEST'); // 🔴 (lot G2) les deux entretiens du mail
     expect(String(demande.corpsHtml)).toContain('_TEST signature');
     expect(auteur.libelle).toBe('Rappel automatique des entretiens');
-    expect(h.mails).toEqual([[7, 1, 'entretien-rappel-auto:7:1:2026-12-01']]); // la boîte annexe de la ligne (528, origine automatique)
+    expect(h.mails).toEqual([[7, 1, 'entretien-rappel-auto:7:1:2026-12-01', 'rappel']]); // la boîte annexe de la ligne (528, origine automatique) ; 🔴 (03/12/2026) le modèle réglé, « Rappel d'entretien » par défaut
     expect(lancer).toHaveBeenCalledTimes(1);
   });
   it('relancé le même jour : rien ne repart ; le lendemain non plus (les échéances sont tracées)', async () => {

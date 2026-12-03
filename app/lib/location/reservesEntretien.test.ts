@@ -1,3 +1,4 @@
+import { cleModeleReglage, REGLAGES_PAR_DEFAUT } from '../suivis/reglagesSuivis';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -72,7 +73,9 @@ describe('🔴🔴 le contrôle du serveur à l’envoi', () => {
 
 describe('🔴 inchangés : le rappel automatique J-45 (réserve Rappels) et le lien de l’alerte (réserve Urgence, modèle du rang)', () => {
   it('J-45 : le modèle « Rappel d’entretien », de la réserve Rappels', () => {
-    expect(readFileSync('app/lib/location/rappelEntretien.ts', 'utf8')).toContain("const m = texteModeleEntretien(l.pour === 'proprietaire' ? 'p_rappel' : 'rappel', { logement, echeances: dues, aujourdhui: jour });"); // 🔴 (16h20) + le propriétaire d'un bien vacant
+    // 🔴 (03/12/2026) le modèle du premier mail est un réglage du suivi : « Rappel d'entretien » par défaut (sa version « (propriétaire) » pour un bien vacant)
+    expect(readFileSync('app/lib/location/rappelEntretien.ts', 'utf8')).toContain("const m = texteModeleEntretien(cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire') as CleModeleEntretien, { logement, echeances: dues, aujourdhui: jour });");
+    expect([REGLAGES_PAR_DEFAUT.entretiens.modelePremier, cleModeleReglage('entretiens', 'rappel', 'proprietaire')]).toEqual(['rappel', 'p_rappel']);
     expect(RESERVES_MODELES.rappel.modeles).toContain('rappel');
   });
   it('le lien de l’alerte : le modèle du rang, toujours dans la réserve Urgence', () => {

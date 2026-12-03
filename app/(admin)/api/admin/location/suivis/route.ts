@@ -55,6 +55,16 @@ export async function POST(request: Request): Promise<Response> {
       return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
+    // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis : les réglages d'un suivi (les Entretiens compris) et l'interrupteur de ses relances ; chaque
+    //    modification est journalisée (qui, quand, ancienne → nouvelle valeur). AUCUN interrupteur d'envoi du premier mail n'est touché ici.
+    if (corps?.action === 'reglages' || corps?.action === 'relances-interrupteur') {
+      const { estSuiviReglable } = await import('../../../../../lib/suivis/reglagesSuivis');
+      const { enregistrerReglagesSuivi, poserRelancesActives } = await import('../../../../../lib/suivis/reglagesSuivisRepo');
+      if (!estSuiviReglable(corps.suivi)) return json({ etat: 'refus', motif: 'Suivi non désigné.' }, 400);
+      if (corps.action === 'relances-interrupteur' && typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
+      const r = corps.action === 'reglages' ? await enregistrerReglagesSuivi(corps.suivi, corps.reglages, auteur) : await poserRelancesActives(corps.suivi, corps.actif as boolean, auteur);
+      return json(r, r.etat === 'ok' ? 200 : 409);
+    }
     const c = corps?.suivi;
     if (!estSuiviAnnuel(c)) return json({ etat: 'refus', motif: 'Suivi non désigné.' }, 400);
     if (corps?.action === 'dossier-drive') {

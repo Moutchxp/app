@@ -1,0 +1,237 @@
+import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
+import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
+import { libelleModeleEntretien } from '../location/mailEntretien';
+
+/**
+ * ══ 🔴🔴 LES RÉGLAGES DES SUIVIS (Arno, 03/12/2026) — « Plus AUCUN délai ni date en dur : tout se règle dans la page du suivi, avec en valeur par défaut les
+ * valeurs actuelles, pour que le comportement ne change pas tant qu'Arno ne touche à rien. » PUR, lisible par l'écran (aucun import qui tire `pg`).
+ * Un enregistrement par suivi (migration 541, `gestion_suivi_reglage`) + un par modèle pour les relances (`gestion_suivi_reglage_relance`). Sans la 541, ou
+ * sans ligne : les valeurs par défaut ci-dessous — celles du code d'avant, mot pour mot (une épreuve le tient).
+ *   · Carte 1 « Envoi automatique du premier mail » : J-x avant l'échéance, le créneau (heure de début, heure de fin, Paris), le report au jour ouvré suivant,
+ *     le modèle du premier mail ;
+ *   · Carte 2 « Relances automatiques » : DÉSACTIVÉES par défaut ; par modèle prérempli : le délai depuis le mail précédent, le maximum, le modèle de relance ;
+ *   · Carte 3 « Échéances et périodicité » : la périodicité par défaut (par type d'entretien) ; la taxe foncière : son échéance (15/10), sa fenêtre « Alerte »
+ *     (30 jours), le lancement de son calendrier ;
+ *   · la cadence des alertes internes au service gestion (15 jours).
+ */
+export type CleSuiviReglable = 'entretiens' | CleSuiviAnnuel;
+export const SUIVIS_REGLABLES: readonly CleSuiviReglable[] = ['entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'];
+export const estSuiviReglable = (x: unknown): x is CleSuiviReglable => typeof x === 'string' && (SUIVIS_REGLABLES as readonly string[]).includes(x);
+
+/** Le réglage des relances d'UN modèle prérempli (sa clé de base : « rappel », « depasse »… ; la version « (propriétaire) » suit le même réglage). */
+export interface ReglageRelance { modele: string; delaiJours: number; maxRelances: number; modeleRelance: string }
+
+export interface ReglagesSuivi {
+  suivi: CleSuiviReglable;
+  /** Carte 1 */
+  joursAvant: number; heureDebut: number; heureFin: number; reportJourOuvre: boolean; modelePremier: string;
+  /** Carte 2 */
+  relancesActives: boolean; relances: ReglageRelance[];
+  /** Carte 3 — la périodicité par défaut, en mois (Entretiens : par type « chaudiere », « ramonage », « autre » ; Assurance locataire, PNO : « defaut ») */
+  periodicites: Record<string, number>;
+  /** Carte 3 — taxe foncière seulement : l'échéance (« MM-JJ »), la fenêtre « Alerte » (jours), le lancement du calendrier (AAAA-MM-JJ) ; `null` ailleurs */
+  echeanceMoisJour: string | null; joursFenetre: number | null; lancement: string | null;
+  /** Les alertes internes au service gestion : tous les N jours après le passage en « Dépassé » */
+  cadenceAlerteJours: number;
+}
+
+// ── LES VALEURS PAR DÉFAUT : CELLES DU CODE D'AVANT (Entretiens : J-45, 9 h-11 h, jour ouvré suivant, « Rappel d'entretien », 12 mois, alertes tous les 15 jours ;
+//    Assurance locataire et PNO : J-15 ; taxe foncière : le mail du 15 septembre = 30 jours avant le 15/10, « Alerte » 30 jours, lancement le 02/12/2026) ────
+export const DELAI_RELANCE_DEFAUT = 15;
+export const MAX_RELANCES_DEFAUT = 3;
+const relancesDe = (bases: readonly string[]): ReglageRelance[] =>
+  bases.map((b) => ({ modele: b, delaiJours: DELAI_RELANCE_DEFAUT, maxRelances: MAX_RELANCES_DEFAUT, modeleRelance: b }));
+
+/** Les modèles préremplis de chaque suivi (les réserves « Rappels » et « Urgence » ; la taxe foncière : la demande aussi) — un réglage de relance chacun. */
+export const MODELES_RELANCABLES: Readonly<Record<CleSuiviReglable, readonly string[]>> = {
+  entretiens: ['rappel', 'relance', 'depasse', 'depasse_2', 'depasse_n'],
+  assurance_locataire: [...BASES_PAR_RESERVE.rappel, ...BASES_PAR_RESERVE.urgence],
+  assurance_pno: [...BASES_PAR_RESERVE.rappel, ...BASES_PAR_RESERVE.urgence],
+  // 🔴 (Arno, 02/12/2026, 10h22) la taxe foncière a ses propres réserves : « Demande », « Rappel », une seule relance en « Dépassé »
+  taxe_fonciere: ['demande', 'rappel', 'depasse'],
+};
+/** Les modèles du menu (premier mail, modèle de relance) : les modèles préremplis du suivi (et la demande initiale des suivis annuels). */
+export const MODELES_DU_MENU: Readonly<Record<CleSuiviReglable, readonly string[]>> = {
+  entretiens: MODELES_RELANCABLES.entretiens,
+  assurance_locataire: [...BASES_PAR_RESERVE.demande, ...MODELES_RELANCABLES.assurance_locataire],
+  assurance_pno: [...BASES_PAR_RESERVE.demande, ...MODELES_RELANCABLES.assurance_pno],
+  taxe_fonciere: MODELES_RELANCABLES.taxe_fonciere,
+};
+
+const commun = { heureDebut: 9, heureFin: 11, reportJourOuvre: true, relancesActives: false, cadenceAlerteJours: 15,
+  echeanceMoisJour: null, joursFenetre: null, lancement: null } as const;
+export const REGLAGES_PAR_DEFAUT: Readonly<Record<CleSuiviReglable, ReglagesSuivi>> = {
+  entretiens: { ...commun, suivi: 'entretiens', joursAvant: 45, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.entretiens),
+    periodicites: { chaudiere: 12, ramonage: 12, autre: 12 } },
+  assurance_locataire: { ...commun, suivi: 'assurance_locataire', joursAvant: 15, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.assurance_locataire),
+    periodicites: { defaut: 12 } },
+  assurance_pno: { ...commun, suivi: 'assurance_pno', joursAvant: 15, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.assurance_pno),
+    periodicites: { defaut: 12 } },
+  taxe_fonciere: { ...commun, suivi: 'taxe_fonciere', joursAvant: 30, modelePremier: 'demande', relances: relancesDe(MODELES_RELANCABLES.taxe_fonciere),
+    periodicites: {}, echeanceMoisJour: '10-15', joursFenetre: 30, lancement: '2026-12-02' },
+};
+export const reglagesParDefaut = (c: CleSuiviReglable): ReglagesSuivi => structuredClone(REGLAGES_PAR_DEFAUT[c]) as ReglagesSuivi;
+
+/** Les libellés des types d'entretien et de la périodicité commune (la carte 3). */
+export const LIBELLES_PERIODICITE: Readonly<Record<string, string>> = { chaudiere: 'Chaudière', ramonage: 'Ramonage', autre: 'Autre entretien', defaut: 'Périodicité' };
+
+/** Le libellé d'un modèle de base du suivi : « Rappel d’entretien », « Entretien dépassé — urgence », « Demande initiale »… PUR. */
+export function libelleModeleReglage(c: CleSuiviReglable, base: string): string {
+  return c === 'entretiens' ? libelleModeleEntretien(base) : libelleModeleSuivi(c, cleModeleSuivi(c, base as BaseModeleSuivi));
+}
+/** La clé réelle du modèle pour une ligne : la version « (propriétaire) » (`p_…`) pour un propriétaire. PUR. */
+export function cleModeleReglage(c: CleSuiviReglable, base: string, pour: 'locataire' | 'proprietaire'): string {
+  if (c !== 'entretiens') return cleModeleSuivi(c, base as BaseModeleSuivi);
+  return pour === 'proprietaire' && !base.startsWith('p_') ? `p_${base}` : base;
+}
+/** La base d'une clé de modèle (« p_rappel » → « rappel »). PUR. */
+export const baseDeModele = (m: string): string => (m.startsWith('p_') ? m.slice(2) : m);
+
+// ── LE CALENDRIER RÉGLÉ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+export type ReglagesCalendrier = Pick<ReglagesSuivi, 'joursAvant' | 'heureDebut' | 'heureFin' | 'reportJourOuvre'>;
+/** Le jour du PREMIER mail d'une échéance : J-x, reporté au jour ouvré suivant si la case est cochée. PUR. */
+export const jourDuPremierEnvoi = (dateAnniversaire: string, r: ReglagesCalendrier): string => {
+  const j = ajouterJours(dateAnniversaire, -r.joursAvant);
+  return r.reportJourOuvre ? jourOuvreAPartirDe(j) : j;
+};
+/** Un jour d'envoi : tout jour, ou un jour ouvré seulement si la case « jour ouvré suivant » est cochée. PUR. */
+export const jourDEnvoiPossible = (jour: string, r: Pick<ReglagesSuivi, 'reportJourOuvre'>): boolean => !r.reportJourOuvre || estJourOuvre(jour);
+/** Le créneau d'envoi : un jour d'envoi, de l'heure de début (incluse) à l'heure de fin (exclue), heure de Paris. PUR. */
+export const dansLeCreneau = (m: { jour: string; heure: number }, r: ReglagesCalendrier): boolean =>
+  jourDEnvoiPossible(m.jour, r) && m.heure >= r.heureDebut && m.heure < r.heureFin;
+/** Le jour du prochain passage qui enverra : aujourd'hui si le créneau n'est pas passé, sinon le prochain jour d'envoi. PUR. */
+export function jourDuProchainPassageRegle(m: { jour: string; heure: number }, r: ReglagesCalendrier): string {
+  if (jourDEnvoiPossible(m.jour, r) && m.heure < r.heureFin) return m.jour;
+  const lendemain = ajouterJours(m.jour, 1);
+  return r.reportJourOuvre ? jourOuvreAPartirDe(lendemain) : lendemain;
+}
+/** Le texte du créneau : « entre 9 h et 11 h ». PUR. */
+export const texteCreneau = (r: Pick<ReglagesSuivi, 'heureDebut' | 'heureFin'>): string => `entre ${r.heureDebut} h et ${r.heureFin} h`;
+/** La phrase d'explication des relances, sous les champs. PUR. */
+export const phraseRelance = (x: Pick<ReglageRelance, 'delaiJours' | 'maxRelances'>): string =>
+  `Une relance part ${x.delaiJours} jour${x.delaiJours > 1 ? 's' : ''} après le dernier mail envoyé, au maximum ${x.maxRelances} fois. Elle s’arrête dès que le justificatif est enregistré.`;
+
+// ── LA SAISIE ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const entier = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) ? n : null;
+};
+const dans = (v: unknown, min: number, max: number): number | null => { const n = entier(v); return n !== null && n >= min && n <= max ? n : null; };
+const dateReelle = (t: string): boolean => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (m === null) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) && Number(m[1]) >= 2000;
+};
+export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], max: [0, 20], periodicite: [1, 120], fenetre: [1, 180], cadence: [1, 365] } as const;
+
+/**
+ * Vérifie une saisie complète des réglages d'un suivi (la page envoie tout). Ce qui n'est pas dit garde la valeur `actuels`. Un modèle hors du menu du suivi, une
+ * heure de fin avant celle de début, un nombre hors bornes : refusé, avec la raison en français. PUR.
+ */
+export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: ReglagesSuivi): { ok: true; reglages: ReglagesSuivi } | { ok: false; motif: string } {
+  const b = (brut ?? {}) as Record<string, unknown>;
+  const menu = MODELES_DU_MENU[c];
+  const val = <T>(k: string, lire: (v: unknown) => T | null, actuel: T, motif: string): T | { motif: string } => {
+    if (!(k in b) || b[k] === undefined) return actuel;
+    const x = lire(b[k]);
+    return x === null ? { motif } : x;
+  };
+  const out: ReglagesSuivi = structuredClone(actuels);
+  const champs: [keyof ReglagesSuivi, unknown][] = [
+    ['joursAvant', val('joursAvant', (v) => dans(v, BORNES.joursAvant[0], BORNES.joursAvant[1]), actuels.joursAvant, `Le nombre de jours avant l’échéance est un nombre entier de ${BORNES.joursAvant[0]} à ${BORNES.joursAvant[1]}.`)],
+    ['heureDebut', val('heureDebut', (v) => dans(v, 0, 23), actuels.heureDebut, 'L’heure de début est une heure entière de 0 à 23.')],
+    ['heureFin', val('heureFin', (v) => dans(v, 1, 24), actuels.heureFin, 'L’heure de fin est une heure entière de 1 à 24.')],
+    ['reportJourOuvre', val('reportJourOuvre', (v) => (typeof v === 'boolean' ? v : null), actuels.reportJourOuvre, 'La case « jour ouvré suivant » est cochée ou non.')],
+    ['modelePremier', val('modelePremier', (v) => (typeof v === 'string' && menu.includes(v) ? v : null), actuels.modelePremier, 'Choisissez le modèle du premier mail dans la liste.')],
+    ['cadenceAlerteJours', val('cadenceAlerteJours', (v) => dans(v, BORNES.cadence[0], BORNES.cadence[1]), actuels.cadenceAlerteJours, `La cadence des alertes est un nombre entier de jours, de ${BORNES.cadence[0]} à ${BORNES.cadence[1]}.`)],
+  ];
+  for (const [k, v] of champs) {
+    if (v !== null && typeof v === 'object' && 'motif' in (v as object)) return { ok: false, motif: (v as { motif: string }).motif };
+    (out as unknown as Record<string, unknown>)[k] = v;
+  }
+  if (out.heureFin <= out.heureDebut) return { ok: false, motif: 'L’heure de fin du créneau doit être après l’heure de début.' };
+  // l'interrupteur des relances ne passe pas par l'enregistrement des réglages (il a sa confirmation) : la valeur actuelle est gardée
+  out.relancesActives = actuels.relancesActives;
+  if ('relances' in b && b.relances !== undefined) {
+    if (!Array.isArray(b.relances)) return { ok: false, motif: 'Les réglages des relances sont illisibles.' };
+    const parModele = new Map(b.relances.map((x) => [String((x as Record<string, unknown>)?.modele ?? ''), (x ?? {}) as Record<string, unknown>]));
+    out.relances = [];
+    for (const r of actuels.relances) {
+      const x = parModele.get(r.modele);
+      if (x === undefined) { out.relances.push({ ...r }); continue; }
+      const libelle = libelleModeleReglage(c, r.modele);
+      const delai = 'delaiJours' in x ? dans(x.delaiJours, BORNES.delai[0], BORNES.delai[1]) : r.delaiJours;
+      if (delai === null) return { ok: false, motif: `« ${libelle} » : le délai de relance est un nombre entier de jours, de ${BORNES.delai[0]} à ${BORNES.delai[1]}.` };
+      const max = 'maxRelances' in x ? dans(x.maxRelances, BORNES.max[0], BORNES.max[1]) : r.maxRelances;
+      if (max === null) return { ok: false, motif: `« ${libelle} » : le nombre maximum de relances est un nombre entier de ${BORNES.max[0]} à ${BORNES.max[1]}.` };
+      const modeleRelance = 'modeleRelance' in x ? (typeof x.modeleRelance === 'string' && menu.includes(x.modeleRelance) ? x.modeleRelance : null) : r.modeleRelance;
+      if (modeleRelance === null) return { ok: false, motif: `« ${libelle} » : choisissez le modèle de relance dans la liste.` };
+      out.relances.push({ modele: r.modele, delaiJours: delai, maxRelances: max, modeleRelance });
+    }
+  }
+  if ('periodicites' in b && b.periodicites !== undefined) {
+    const p = (b.periodicites ?? {}) as Record<string, unknown>;
+    for (const k of Object.keys(actuels.periodicites)) {
+      if (!(k in p)) continue;
+      const n = dans(p[k], BORNES.periodicite[0], BORNES.periodicite[1]);
+      if (n === null) return { ok: false, motif: `${LIBELLES_PERIODICITE[k] ?? k} : la périodicité est un nombre entier de mois, de ${BORNES.periodicite[0]} à ${BORNES.periodicite[1]}.` };
+      out.periodicites[k] = n;
+    }
+  }
+  if (c === 'taxe_fonciere') {
+    if ('echeanceMoisJour' in b && b.echeanceMoisJour !== undefined) {
+      const t = typeof b.echeanceMoisJour === 'string' ? b.echeanceMoisJour.trim() : '';
+      if (!/^\d{2}-\d{2}$/.test(t) || !dateReelle(`2024-${t}`)) return { ok: false, motif: 'L’échéance de la taxe foncière est un jour et un mois réels (JJ/MM).' };
+      out.echeanceMoisJour = t;
+    }
+    if ('joursFenetre' in b && b.joursFenetre !== undefined) {
+      const n = dans(b.joursFenetre, BORNES.fenetre[0], BORNES.fenetre[1]);
+      if (n === null) return { ok: false, motif: `La fenêtre « Alerte » est un nombre entier de jours, de ${BORNES.fenetre[0]} à ${BORNES.fenetre[1]}.` };
+      out.joursFenetre = n;
+    }
+    if ('lancement' in b && b.lancement !== undefined) {
+      const t = typeof b.lancement === 'string' ? b.lancement.trim() : '';
+      if (!dateReelle(t)) return { ok: false, motif: 'La date de lancement du calendrier est une date réelle.' };
+      out.lancement = t;
+    }
+  }
+  return { ok: true, reglages: out };
+}
+
+// ── LA TRAÇABILITÉ : « qui, quand, ancienne → nouvelle valeur » ───────────────────────────────────────────────────────────────────────────────────────
+const ouiNon = (v: boolean): string => (v ? 'oui' : 'non');
+const jjmm = (md: string | null): string => (md === null ? '—' : `${md.slice(3, 5)}/${md.slice(0, 2)}`);
+const dateFr = (d: string | null): string => (d === null ? '—' : d.split('-').reverse().join('/'));
+
+/** Les changements d'une saisie, un par champ : { champ (clé stable), libellé, ancienne, nouvelle } (rien : aucune ligne au journal). PUR. */
+export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, apres: ReglagesSuivi): { champ: string; libelle: string; ancienne: string; nouvelle: string }[] {
+  const out: { champ: string; libelle: string; ancienne: string; nouvelle: string }[] = [];
+  const pousse = (champ: string, libelle: string, a: string, n: string): void => { if (a !== n) out.push({ champ, libelle, ancienne: a, nouvelle: n }); };
+  pousse('joursAvant', 'Premier mail : jours avant l’échéance', String(avant.joursAvant), String(apres.joursAvant));
+  pousse('heureDebut', 'Premier mail : heure de début', `${avant.heureDebut} h`, `${apres.heureDebut} h`);
+  pousse('heureFin', 'Premier mail : heure de fin', `${avant.heureFin} h`, `${apres.heureFin} h`);
+  pousse('reportJourOuvre', 'Premier mail : jour ouvré suivant', ouiNon(avant.reportJourOuvre), ouiNon(apres.reportJourOuvre));
+  pousse('modelePremier', 'Premier mail : modèle', libelleModeleReglage(c, avant.modelePremier), libelleModeleReglage(c, apres.modelePremier));
+  pousse('relancesActives', 'Relances automatiques', avant.relancesActives ? 'activées' : 'désactivées', apres.relancesActives ? 'activées' : 'désactivées');
+  for (const r of apres.relances) {
+    const a = avant.relances.find((x) => x.modele === r.modele);
+    if (a === undefined) continue;
+    const l = libelleModeleReglage(c, r.modele);
+    pousse(`relance.${r.modele}.delaiJours`, `Relance « ${l} » : délai (jours)`, String(a.delaiJours), String(r.delaiJours));
+    pousse(`relance.${r.modele}.maxRelances`, `Relance « ${l} » : maximum`, String(a.maxRelances), String(r.maxRelances));
+    pousse(`relance.${r.modele}.modeleRelance`, `Relance « ${l} » : modèle de relance`, libelleModeleReglage(c, a.modeleRelance), libelleModeleReglage(c, r.modeleRelance));
+  }
+  for (const k of Object.keys(apres.periodicites)) {
+    pousse(`periodicite.${k}`, `Périodicité par défaut : ${LIBELLES_PERIODICITE[k] ?? k} (mois)`, String(avant.periodicites[k] ?? '—'), String(apres.periodicites[k]));
+  }
+  pousse('echeanceMoisJour', 'Échéance de la taxe foncière', jjmm(avant.echeanceMoisJour), jjmm(apres.echeanceMoisJour));
+  pousse('joursFenetre', 'Fenêtre « Alerte » (jours)', String(avant.joursFenetre ?? '—'), String(apres.joursFenetre ?? '—'));
+  pousse('lancement', 'Lancement du calendrier', dateFr(avant.lancement), dateFr(apres.lancement));
+  pousse('cadenceAlerteJours', 'Alertes au service gestion : tous les (jours)', String(avant.cadenceAlerteJours), String(apres.cadenceAlerteJours));
+  return out;
+}
+
+/** La périodicité par défaut d'une échéance : celle du type (Entretiens), ou la périodicité commune du suivi ; 12 en dernier recours. PUR. */
+export const periodiciteParDefaut = (r: Pick<ReglagesSuivi, 'periodicites'>, sorte?: string): number =>
+  (sorte !== undefined ? r.periodicites[sorte] : undefined) ?? r.periodicites.defaut ?? 12;

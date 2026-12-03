@@ -1,3 +1,4 @@
+import { REGLAGES_PAR_DEFAUT } from './reglagesSuivis';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CONFIG_ASSURANCE_LOCATAIRE, configDuSuivi } from './configSuivis';
@@ -22,7 +23,9 @@ describe('🔴🔴 la configuration « Assurance locataire »', () => {
   it('nom, destinataire (le locataire, vert), J-15, écran et page, Drive du bail, saisie de la date d’entrée', () => {
     const c = CONFIG_ASSURANCE_LOCATAIRE;
     expect([c.titre, c.destinataire, c.regles, c.ecranGestion, c.pagePleine, c.saisieDate]).toEqual(['Assurance locataire', 'locataire',
-      { joursAlerte: 15, joursRappel: 15, cadenceAlerteJours: 15 }, 'assurance_locataire', '/admin/location/assurance-locataire', 'entree']);
+      { joursAlerte: 15 }, 'assurance_locataire', '/admin/location/assurance-locataire', 'entree']);
+    // 🔴 (03/12/2026) J-15 et les alertes tous les 15 jours : les réglages par défaut du suivi (Paramètres › Suivis)
+    expect([REGLAGES_PAR_DEFAUT.assurance_locataire.joursAvant, REGLAGES_PAR_DEFAUT.assurance_locataire.cadenceAlerteJours]).toEqual([15, 15]);
     expect(c.cheminDrive({ sorte: 'assurance_locataire', nom: null }, 2026)).toBe('5 Assurances › Assurance habitation › 2026');
     expect(c.titresCategories).toEqual({ depasse: 'Dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' });
     // la prochaine échéance après un justificatif : l'occurrence suivante de la date anniversaire (elle ne bouge pas)

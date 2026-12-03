@@ -1,6 +1,7 @@
 import { libelleEntretien } from './entretien';
 import { enumererEntretiens, libelleModeleEntretien } from './mailEntretien';
-import { REGLES_ENTRETIENS, statutEcheance, type LigneEntretien } from './suiviEntretien';
+import { statutEcheance, type LigneEntretien } from './suiviEntretien';
+import { REGLAGES_PAR_DEFAUT } from '../suivis/reglagesSuivis';
 import { jourDuRang1Suivi, joursDesRangsSuivi } from '../suivis/moteurSuivi';
 
 /**
@@ -16,16 +17,17 @@ import { jourDuRang1Suivi, joursDesRangsSuivi } from '../suivis/moteurSuivi';
  *     ou « Entretien à prévoir » = Non (plus de ligne) ;
  *   · UN mail par bien et par passage (toutes ses échéances dépassées, tous ses locataires en place) ; un bouton par locataire.
  */
-export const CADENCE_ALERTE_JOURS = REGLES_ENTRETIENS.cadenceAlerteJours;
+// 🔴🔴 (Arno, 03/12/2026) la cadence (15 jours par défaut) est un RÉGLAGE du suivi (Paramètres › Suivis › Entretiens, « Alertes au service gestion »)
+const CADENCE_DEFAUT = REGLAGES_PAR_DEFAUT.entretiens.cadenceAlerteJours;
 
 /** Le jour du rang 1 : le premier jour ouvré où l'échéance est dépassée. PUR. */
 export const jourDuRang1 = jourDuRang1Suivi;
 
 /** Les jours des rangs 1, 2, … arrivés au plus tard le `jour` (vide : pas encore dépassée). PUR. */
-export const joursDesRangs = (dateAnniversaire: string, jour: string): string[] => joursDesRangsSuivi(dateAnniversaire, jour, CADENCE_ALERTE_JOURS);
+export const joursDesRangs = (dateAnniversaire: string, jour: string, cadence: number = CADENCE_DEFAUT): string[] => joursDesRangsSuivi(dateAnniversaire, jour, cadence);
 
 /** Le rang courant d'une échéance au `jour` (0 : pas encore d'alerte). PUR. */
-export const rangCourant = (dateAnniversaire: string, jour: string): number => joursDesRangs(dateAnniversaire, jour).length;
+export const rangCourant = (dateAnniversaire: string, jour: string, cadence: number = CADENCE_DEFAUT): number => joursDesRangs(dateAnniversaire, jour, cadence).length;
 
 /** Le nombre de jours de retard au `jour`. PUR. */
 export const joursDeRetard = (dateAnniversaire: string, jour: string): number =>
@@ -41,7 +43,7 @@ export interface LocataireAlerte { cle: string; nom: string; emails: string[]; t
 export interface AlertePrevue { lotId: number; logement: string; rang: number; echeances: EcheanceAlerte[]; locataires: LocataireAlerte[] }
 
 /** LE PLAN D'UN PASSAGE : par bien, les échéances dépassées dont le rang courant n'a pas de trace ; le rang du mail = le plus haut. PUR. */
-export function planAlertes(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): AlertePrevue[] {
+export function planAlertes(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, cadence: number = CADENCE_DEFAUT): AlertePrevue[] {
   const parBien = new Map<number, LigneEntretien[]>();
   // 🔴 (16h59) « Propriétaire à renseigner » : personne à contacter — aucune alerte interne pour ce bien
   for (const l of lignes) if (l.sansDestinataire !== true) parBien.set(l.lotId, [...(parBien.get(l.lotId) ?? []), l]);
@@ -50,7 +52,7 @@ export function planAlertes(lignes: readonly LigneEntretien[], jour: string, tra
     const vues = new Map<number, EcheanceAlerte>();
     for (const e of ls.flatMap((l) => l.echeances)) {
       if (e.dateAnniversaire === null || vues.has(e.entretienId) || statutEcheance(e, jour) !== 'depasse') continue;
-      const rang = rangCourant(e.dateAnniversaire, jour);
+      const rang = rangCourant(e.dateAnniversaire, jour, cadence);
       if (rang < 1 || traces.has(cleTraceAlerte(lotId, e.entretienId, e.dateAnniversaire, rang))) continue;
       vues.set(e.entretienId, { entretienId: e.entretienId, libelle: libelleEntretien(e), dateAnniversaire: e.dateAnniversaire, joursRetard: joursDeRetard(e.dateAnniversaire, jour), rang });
     }
@@ -78,7 +80,8 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 export const PREFIXE_RECETTE_ALERTE = '[RECETTE] ';
 
 /** Le mail d'alerte d'un bien : objet, texte et HTML (un bouton par locataire). `recette` : « [RECETTE] » en tête d'objet. PUR. */
-export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historique: HistoriqueRelances; recette: boolean }): { objet: string; texte: string; html: string } {
+export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historique: HistoriqueRelances; recette: boolean; cadence?: number }): { objet: string; texte: string; html: string } {
+  const cadence = d.cadence ?? CADENCE_DEFAUT;
   // 🔴 (lot G2) les entretiens dépassés du mail, juste après le libellé : « Entretien dépassé — Chaudière et Ramonage — 4 rue … — relance n°2 »
   const nomsObjet = enumererEntretiens(a.echeances.map((e) => e.libelle));
   const objet = `${d.recette ? PREFIXE_RECETTE_ALERTE : ''}Entretien dépassé — ${nomsObjet !== '' ? `${nomsObjet} — ` : ''}${a.logement} — relance n°${a.rang}`;
@@ -100,7 +103,7 @@ export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historiq
     loc.map((l) => [nomDe(l), `  Téléphone : ${l.telephones.length > 0 ? l.telephones.join(', ') : 'aucun téléphone renseigné'}`,
       `  E-mail : ${l.emails.length > 0 ? l.emails.join(', ') : 'adresse e-mail manquante'}`, `  Ouvrir la boîte d’entretien de ${l.nom} : ${l.lien}`].join('\n')).join('\n\n'),
     `Historique des relances :\n${hist.length > 0 ? hist.map((x) => `— ${x}`).join('\n') : '— aucune relance enregistrée'}`,
-    'La prochaine alerte partira dans 15 jours si la preuve de l’entretien n’est toujours pas reçue.',
+    `La prochaine alerte partira dans ${cadence} jours si la preuve de l’entretien n’est toujours pas reçue.`,
   ].join('\n\n');
   const bouton = (href: string, mot: string) => `<a href="${esc(href)}" style="display:inline-block;padding:10px 16px;border-radius:8px;background:#a30402;color:#ffffff;font-weight:700;text-decoration:none">${esc(mot)}</a>`;
   const html = [
@@ -112,7 +115,7 @@ export function mailAlerteEntretien(a: AlertePrevue, d: { base: string; historiq
       + `<p style="margin:0 0 10px">E-mail : ${l.emails.length > 0 ? l.emails.map(esc).join(', ') : '<strong style="color:#a30402">adresse e-mail manquante</strong>'}</p>`
       + `${bouton(l.lien, `Ouvrir la boîte d’entretien de ${l.nom}`)}</div>`),
     `<p><strong>Historique des relances</strong></p><ul>${hist.length > 0 ? hist.map((x) => `<li>${esc(x)}</li>`).join('') : '<li>aucune relance enregistrée</li>'}</ul>`,
-    '<p>La prochaine alerte partira dans 15 jours si la preuve de l’entretien n’est toujours pas reçue.</p>',
+    `<p>La prochaine alerte partira dans ${cadence} jours si la preuve de l’entretien n’est toujours pas reçue.</p>`,
   ].join('\n');
   return { objet, texte, html };
 }

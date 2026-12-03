@@ -8,6 +8,8 @@ import { libelleEntretien } from './entretien';
 import {
   AUTEUR_RAPPEL_AUTO, cleEnvoiRappel, cleTrace, dansLaFenetre, jourDuProchainPassage, LIBELLES_RAISON, planDuPassage, type IgnorePrevu, type RappelPrevu,
 } from './rappelEntretien';
+import { lireReglagesSuivi, noterEnvoi } from '../suivis/reglagesSuivisRepo';
+import type { ReglagesSuivi } from '../suivis/reglagesSuivis';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS, LOT E3 — LE RAPPEL AUTOMATIQUE À J-45 : LA PASSE (Arno, 01/12/2026, 11h34). IMPUR (base, mise en file). ════════════════
@@ -57,6 +59,7 @@ const resumeIgnore = (i: IgnorePrevu) => ({ ...i, motif: LIBELLES_RAISON[i.raiso
 
 export interface ApercuRappels {
   disponible: boolean; interrupteur: EtatInterrupteur; jour: string;
+  /** 🔴 (03/12/2026) les réglages du suivi (Paramètres › Suivis › Entretiens) qui ont servi à l'aperçu */ reglages: ReglagesSuivi;
   rappels: ReturnType<typeof resumeRappel>[]; ignores: ReturnType<typeof resumeIgnore>[];
   passages: { jour: string; sorte: string; envoyes: number; ignores: number; le: string; detail: unknown }[];
 }
@@ -64,15 +67,16 @@ export interface ApercuRappels {
 /** 🔴 « Mails qui partiraient au prochain passage » (locataire, bien, entretiens, date) et le journal des derniers passages. LECTURE SEULE. */
 export async function apercuRappels(o: { maintenant?: Date } = {}): Promise<ApercuRappels> {
   const m = momentParis(o.maintenant ?? new Date());
-  const jour = jourDuProchainPassage(m);
+  const reglages = await lireReglagesSuivi('entretiens');
+  const jour = jourDuProchainPassage(m, reglages);
   const disponible = await rappelAutoDisponible();
   const interrupteur = await lireInterrupteur();
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: jour });
-  const plan = planDuPassage(lu.lignes, jour, disponible ? await tracesPosees() : new Set());
+  const plan = planDuPassage(lu.lignes, jour, disponible ? await tracesPosees() : new Set(), reglages);
   const passages = !disponible ? [] : (await query<{ jour: string; sorte: string; envoyes: number; ignores: number; le: string; detail: unknown }>(
     `SELECT jour::text, sorte, envoyes, ignores, to_char(passe_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, detail
        FROM gestion_location_rappel_entretien_passage ORDER BY passe_le DESC, id DESC LIMIT 30`)).rows;
-  return { disponible, interrupteur, jour, rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores.map(resumeIgnore), passages };
+  return { disponible, interrupteur, jour, reglages, rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores.map(resumeIgnore), passages };
 }
 
 export type IssueRappels =
@@ -93,7 +97,9 @@ export interface DepsRappels {
 /** UNE PASSE (voir l'en-tête). Ne lève pas pour un mail : un échec de mise en file est journalisé (« echec »), les autres partent. */
 export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueRappels> {
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  // 🔴🔴 (03/12/2026) le créneau, le jour du rappel et le modèle : les réglages du suivi (valeurs d'avant par défaut)
+  const reglages = await lireReglagesSuivi('entretiens');
+  if (!dansLaFenetre(m, reglages)) return { etat: 'hors_fenetre', jour: m.jour };
   // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
   if (!(await (await import('../suivis/modulesSuivisRepo')).moduleSuiviActif('entretiens'))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await rappelAutoDisponible())) return { etat: 'sans_schema', jour: m.jour };
@@ -108,7 +114,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
     await q('SELECT pg_advisory_xact_lock(529, 1)');
     if (await dejaPasse(q as typeof query)) return { etat: 'deja_passe' as const };
     const inter = await q<{ actif: boolean }>('SELECT actif FROM gestion_location_rappel_entretien_interrupteur ORDER BY pose_le DESC, id DESC LIMIT 1');
-    const plan = planDuPassage(lu.lignes, m.jour, await tracesPosees(q as typeof query));
+    const plan = planDuPassage(lu.lignes, m.jour, await tracesPosees(q as typeof query), reglages);
     const detail = { rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores.map(resumeIgnore) };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_location_rappel_entretien_passage (jour, sorte, envoyes, ignores, detail) VALUES ($1, 'interrupteur_coupe', 0, $2, $3::jsonb)`,
@@ -133,10 +139,14 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
         posees += x.rows.length;
       }
       if (posees === 0) continue;
-      if (avec528 && proprio) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, 'p_rappel', 'automatique')
-        ON CONFLICT (cle_idempotence) DO NOTHING`, [r.lotId, r.locataireId, cle]);
-      else if (avec528) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, 'rappel', 'automatique')
-        ON CONFLICT (cle_idempotence) DO NOTHING`, [r.lotId, r.locataireId, cle]);
+      if (avec528 && proprio) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, 'automatique')
+        ON CONFLICT (cle_idempotence) DO NOTHING`, [r.lotId, r.locataireId, cle, r.modele]);
+      else if (avec528) await q(`INSERT INTO gestion_location_mail_entretien (lot_id, locataire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, 'automatique')
+        ON CONFLICT (cle_idempotence) DO NOTHING`, [r.lotId, r.locataireId, cle, r.modele]);
+      // 🔴🔴 (03/12/2026) le journal des envois par échéance : « premier envoi » (le calcul des relances part de là)
+      const premiere = [...r.echeances].sort((a, b) => String(a.dateAnniversaire).localeCompare(String(b.dateAnniversaire)))[0];
+      await noterEnvoi(q, 'entretiens', { lotId: r.lotId, personne: proprio ? `p${r.locataireId}` : String(r.locataireId), echeance: `${premiere.entretienId}:${premiere.dateAnniversaire}`,
+        sorte: 'premier', modele: r.modele, jour: m.jour, cle, par: AUTEUR_RAPPEL_AUTO });
       retenus.push(r);
     }
     await q(`INSERT INTO gestion_location_rappel_entretien_passage (jour, sorte, envoyes, ignores, detail) VALUES ($1, 'passage', $2, $3, $4::jsonb)`,

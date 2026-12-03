@@ -47,6 +47,8 @@ const montage = () => {
     alertesEntretien: async () => ({ etat: 'hors_fenetre' }),
     // 🔴 (01/12/2026, 21h28) les passes des suivis annuels : doublées (jamais la base sous les tests)
     suivisAnnuels: async () => ({}),
+    // 🔴 (03/12/2026) les relances automatiques (muettes ici)
+    relances: async () => ({}),
   };
 };
 

@@ -1,3 +1,4 @@
+import { REGLAGES_PAR_DEFAUT } from './reglagesSuivis';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CONFIG_ASSURANCE_PNO, configDuSuivi } from './configSuivis';
@@ -21,7 +22,7 @@ const ligne = (d: string | null, o: Partial<LigneEntretien> = {}): LigneEntretie
 describe('🔴🔴 la configuration « Assurance PNO »', () => {
   it('le propriétaire (rouge), J-15, saisie de la date anniversaire, Drive du bien « 1 Propriétaire › PNO › année »', () => {
     const c = CONFIG_ASSURANCE_PNO;
-    expect([c.titre, c.destinataire, c.regles.joursRappel, c.saisieDate, c.ecranGestion, c.pagePleine]).toEqual(['Assurance PNO', 'proprietaire', 15, 'anniversaire', 'assurance_pno', '/admin/location/assurance-pno']);
+    expect([c.titre, c.destinataire, REGLAGES_PAR_DEFAUT[c.cle as 'assurance_pno'].joursAvant, c.saisieDate, c.ecranGestion, c.pagePleine]).toEqual(['Assurance PNO', 'proprietaire', 15, 'anniversaire', 'assurance_pno', '/admin/location/assurance-pno']);
     expect(c.cheminDrive({ sorte: 'assurance_pno', nom: null }, 2026)).toBe('1 Propriétaire › PNO › 2026');
     expect(configDuSuivi('assurance_pno')).toBe(c);
   });

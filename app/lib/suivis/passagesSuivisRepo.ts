@@ -13,6 +13,8 @@ import { cleModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { lireMailsDuSuivi, lireSuiviAnnuel, suivisAnnuelsDisponibles } from './suiviAnnuelRepo';
 import { mentionAvisNonRecu } from './calendrierTaxeFonciere';
 import { moduleSuiviActif } from './modulesSuivisRepo';
+import { lireReglagesSuivi, noterEnvoi } from './reglagesSuivisRepo';
+import type { ReglagesSuivi } from './reglagesSuivis';
 import {
   cleEnvoiAlerteSuivi, cleEnvoiQuinzeSeptembre, cleEnvoiRappelSuivi, cleTraceAlerteSuivi, cleTraceQuinzeSeptembre, cleTraceRappelSuivi, jourDuMailQuinzeSeptembre, mailAlerteDateSuivi,
   mailAlerteSuivi, personneAlerte, planAlertesSuivi, planMailQuinzeSeptembre, planRappelsSuivi,
@@ -70,9 +72,9 @@ async function tracesQuinzeSeptembre(q: typeof query = query): Promise<Set<strin
   return new Set(rows.map((r) => cleTraceQuinzeSeptembre(r.p, Number(r.a))));
 }
 /** 🔴 Le jour du PROCHAIN mail du 15 septembre (aujourd'hui compris) : celui de l'aperçu. PUR. */
-export const prochainQuinzeSeptembre = (jour: string): string => {
+export const prochainQuinzeSeptembre = (jour: string, r?: ReglagesSuivi): string => {
   const a = Number(jour.slice(0, 4));
-  return jourDuMailQuinzeSeptembre(a) >= jour ? jourDuMailQuinzeSeptembre(a) : jourDuMailQuinzeSeptembre(a + 1);
+  return jourDuMailQuinzeSeptembre(a, r) >= jour ? jourDuMailQuinzeSeptembre(a, r) : jourDuMailQuinzeSeptembre(a + 1, r);
 };
 const resumeAlerte = (a: AlerteSuiviPrevue) => ({ cle: a.cle, logement: a.logement, echeance: a.echeance, rang: a.rang, joursRetard: a.joursRetard });
 
@@ -89,13 +91,14 @@ async function journalDesPassages(c: CleSuiviAnnuel, envoi: SorteInterrupteur): 
 /** 🔴 Paramètres : les deux interrupteurs du suivi, ce qui partirait au prochain passage, et le journal. LECTURE SEULE. */
 export async function apercuSuivi(c: CleSuiviAnnuel, o: { maintenant?: Date } = {}) {
   if (c === 'taxe_fonciere') return apercuTaxeFonciere(o);
-  const jour = jourDuProchainPassage(momentParis(o.maintenant ?? new Date()));
+  const reglages = await lireReglagesSuivi(c);
+  const jour = jourDuProchainPassage(momentParis(o.maintenant ?? new Date()), reglages);
   const disponible = await suivisAnnuelsDisponibles();
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour });
-  const plan = disponible ? planRappelsSuivi(c, lu.lignes, jour, await tracesRappels(c)) : { rappels: [], ignores: [] };
-  const alertes = disponible ? planAlertesSuivi(c, lu.lignes, jour, await tracesAlertes(c)) : [];
+  const plan = disponible ? planRappelsSuivi(c, lu.lignes, jour, await tracesRappels(c), reglages) : { rappels: [], ignores: [] };
+  const alertes = disponible ? planAlertesSuivi(c, lu.lignes, jour, await tracesAlertes(c), reglages) : [];
   return {
-    disponible, jour,
+    disponible, jour, reglages,
     rappel: { interrupteur: await lireInterrupteurSuivi(c, 'rappel'), prevus: plan.rappels.map(resumeRappel), ignores: plan.ignores, passages: disponible ? await journalDesPassages(c, 'rappel') : [] },
     alerte: { interrupteur: await lireInterrupteurSuivi(c, 'alerte'), prevues: alertes.map(resumeAlerte), passages: disponible ? await journalDesPassages(c, 'alerte') : [] },
   };
@@ -108,15 +111,16 @@ export async function apercuSuivi(c: CleSuiviAnnuel, o: { maintenant?: Date } = 
 async function apercuTaxeFonciere(o: { maintenant?: Date }) {
   const c: CleSuiviAnnuel = 'taxe_fonciere';
   const m = momentParis(o.maintenant ?? new Date());
-  const jour = prochainQuinzeSeptembre(m.jour);
+  const reglages = await lireReglagesSuivi(c);
+  const jour = prochainQuinzeSeptembre(m.jour, reglages);
   const disponible = await suivisAnnuelsDisponibles();
   const lu = await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour });
-  const plan = disponible ? planMailQuinzeSeptembre(lu.lignes, jour, await tracesQuinzeSeptembre()) : { mails: [], ignores: [], jourEnvoi: jour };
-  const jourAlertes = jourDuProchainPassage(m);
+  const plan = disponible ? planMailQuinzeSeptembre(lu.lignes, jour, await tracesQuinzeSeptembre(), reglages) : { mails: [], ignores: [], jourEnvoi: jour };
+  const jourAlertes = jourDuProchainPassage(m, reglages);
   const luAlertes = jourAlertes === jour ? lu : await lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jourAlertes });
-  const alertes = disponible ? planAlertesSuivi(c, luAlertes.lignes, jourAlertes, await tracesAlertes(c)) : [];
+  const alertes = disponible ? planAlertesSuivi(c, luAlertes.lignes, jourAlertes, await tracesAlertes(c), reglages) : [];
   return {
-    disponible, jour, quinzeSeptembre: true as const, jourAlertes,
+    disponible, jour, quinzeSeptembre: true as const, jourAlertes, reglages,
     rappel: { interrupteur: await lireInterrupteurSuivi(c, 'rappel'), prevus: plan.mails.map(resumeQuinze), ignores: plan.ignores, passages: disponible ? await journalDesPassages(c, 'rappel') : [] },
     alerte: { interrupteur: await lireInterrupteurSuivi(c, 'alerte'), prevues: alertes.map(resumeAlerte), passages: disponible ? await journalDesPassages(c, 'alerte') : [] },
   };
@@ -135,7 +139,8 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
   // 🔴🔴 (Arno, 02/12/2026) la taxe foncière : le mail du 15 septembre REMPLACE le rappel J-15 — AUCUNE relance automatique aux propriétaires
   if (c === 'taxe_fonciere') return passeMailQuinzeSeptembre(d);
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  const reglages = await lireReglagesSuivi(c);
+  if (!dansLaFenetre(m, reglages)) return { etat: 'hors_fenetre', jour: m.jour };
   // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
   if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
@@ -146,7 +151,7 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
     if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
     if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
-    const plan = planRappelsSuivi(c, lu.lignes, m.jour, await tracesRappels(c, q as typeof query));
+    const plan = planRappelsSuivi(c, lu.lignes, m.jour, await tracesRappels(c, q as typeof query), reglages);
     const detail = { rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'interrupteur_coupe', 0, $3, $4::jsonb)`,
@@ -160,7 +165,9 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
         ON CONFLICT (suivi, lot_id, personne, echeance) DO NOTHING RETURNING id`, [c, r.lotId, r.personne, r.echeance, cle]);
       if (x.rows.length === 0) continue;
       await q(`INSERT INTO gestion_suivi_mail (suivi, lot_id, locataire_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, $3, $4, $5, $6, 'automatique')
-        ON CONFLICT (cle_idempotence) DO NOTHING`, [c, r.lotId, r.locataireId ?? null, r.proprietaireId ?? null, cle, cleModeleSuivi(c, 'rappel')]);
+        ON CONFLICT (cle_idempotence) DO NOTHING`, [c, r.lotId, r.locataireId ?? null, r.proprietaireId ?? null, cle, cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1])]);
+      // 🔴🔴 (03/12/2026) le journal des envois par échéance : « premier envoi »
+      await noterEnvoi(q, c, { lotId: r.lotId, personne: r.personne, echeance: r.echeance, sorte: 'premier', modele: cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), jour: m.jour, cle, par: auteurDe(c, 'rappel') });
       retenus.push(r);
     }
     await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'passage', $3, $4, $5::jsonb)`,
@@ -199,8 +206,9 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
 export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<IssuePasseSuivi> {
   const c: CleSuiviAnnuel = 'taxe_fonciere';
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
-  if (m.jour !== jourDuMailQuinzeSeptembre(Number(m.jour.slice(0, 4)))) return { etat: 'pas_le_jour', jour: m.jour };
+  const reglages = await lireReglagesSuivi(c);
+  if (!dansLaFenetre(m, reglages)) return { etat: 'hors_fenetre', jour: m.jour };
+  if (m.jour !== jourDuMailQuinzeSeptembre(Number(m.jour.slice(0, 4)), reglages)) return { etat: 'pas_le_jour', jour: m.jour };
   // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
   if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
@@ -212,7 +220,7 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
     if (await passagesDuJour(c, 'rappel', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
     if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'rappel' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
-    const plan = planMailQuinzeSeptembre(lu.lignes, m.jour, await tracesQuinzeSeptembre(q as typeof query));
+    const plan = planMailQuinzeSeptembre(lu.lignes, m.jour, await tracesQuinzeSeptembre(q as typeof query), reglages);
     const detail = { mails: plan.mails.map(resumeQuinze), ignores: plan.ignores };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'interrupteur_coupe', 0, $3, $4::jsonb)`,
@@ -229,8 +237,12 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
         ON CONFLICT (suivi, lot_id, personne, echeance) DO NOTHING RETURNING id`, [c, x.lots[0].lotId, x.personne, `${annee}-09-15`, cle]);
       if (t.rows.length === 0) continue;
       await q(`INSERT INTO gestion_suivi_mail (suivi, lot_id, locataire_id, proprietaire_id, cle_idempotence, modele, origine) VALUES ($1, $2, NULL, $3, $4, $5, 'automatique')
-        ON CONFLICT (cle_idempotence) DO NOTHING`, [c, x.lots[0].lotId, x.proprietaireId, cle, cleModeleSuivi(c, 'demande')]);
+        ON CONFLICT (cle_idempotence) DO NOTHING`, [c, x.lots[0].lotId, x.proprietaireId, cle, cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1])]);
       await noterAutresBiensDuMail(c, cle, x.lots[0].lotId, x.lots.map((b) => b.lotId), (s, v) => q(s, v));
+      // 🔴🔴 (03/12/2026) le journal des envois par échéance : « premier envoi » pour chacun de ses biens (l'échéance de l'année)
+      for (const b of x.lots) {
+        await noterEnvoi(q, c, { lotId: b.lotId, personne: x.personne, echeance: `${annee}-${reglages.echeanceMoisJour}`, sorte: 'premier', modele: cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), jour: m.jour, cle, par: 'Mail automatique du 15 septembre — Taxe foncière' });
+      }
       retenus.push(x);
     }
     await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, ignores, detail) VALUES ($1, 'rappel', $2, 'passage', $3, $4, $5::jsonb)`,
@@ -271,7 +283,8 @@ async function historiqueDeLaLigne(c: CleSuiviAnnuel, l: { lotId: number; cle: s
 export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { env?: Record<string, string | undefined> } = {}): Promise<IssuePasseSuivi> {
   const env = d.env ?? process.env;
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  const reglages = await lireReglagesSuivi(c);
+  if (!dansLaFenetre(m, reglages)) return { etat: 'hors_fenetre', jour: m.jour };
   // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
   if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
@@ -285,7 +298,7 @@ export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { en
     if (await passagesDuJour(c, 'alerte', m.jour, q as typeof query)) return { etat: 'deja_passe' as const };
     if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif' as const };
     const inter = await q<{ actif: boolean }>(`SELECT actif FROM gestion_suivi_interrupteur WHERE suivi = $1 AND sorte = 'alerte' ORDER BY pose_le DESC, id DESC LIMIT 1`, [c]);
-    const plan = planAlertesSuivi(c, lu.lignes, m.jour, await tracesAlertes(c, q as typeof query));
+    const plan = planAlertesSuivi(c, lu.lignes, m.jour, await tracesAlertes(c, q as typeof query), reglages);
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_suivi_passage (suivi, envoi, jour, sorte, envoyes, detail) VALUES ($1, 'alerte', $2, 'interrupteur_coupe', 0, $3::jsonb)`, [c, m.jour, JSON.stringify({ alertes: plan.map(resumeAlerte) })]);
       return { etat: 'interrupteur_coupe' as const, auraientPu: plan.length };
@@ -311,7 +324,7 @@ export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { en
   for (const a of decision.retenues) {
     const l = lu.lignes.find((x) => x.cle === a.cle)!;
     const h = await historiqueDeLaLigne(c, l);
-    const mail = mailAlerteSuivi(c, a, { base: baseLiens, historique: { ...h, alertes: h.alertes.filter((x) => x.jour !== m.jour) }, recette });
+    const mail = mailAlerteSuivi(c, a, { base: baseLiens, historique: { ...h, alertes: h.alertes.filter((x) => x.jour !== m.jour) }, recette, cadence: reglages.cadenceAlerteJours });
     try {
       await enFile({ cleIdempotence: cleEnvoiAlerteSuivi(c, a.lotId, a.personne, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
         a: [destinataire], cc: [], cci: [], objet: mail.objet, corps: mail.texte, corpsHtml: mail.html, cibles: [{ sorte: 'lot', cle: a.lotCle, id: a.lotId, libelle: a.logement }],
@@ -333,7 +346,7 @@ export async function passeAlertesSuivi(c: CleSuiviAnnuel, d: DepsRappels & { en
 export async function passeAlertesDateSuivi(c: CleSuiviAnnuel, d: DepsRappels & { env?: Record<string, string | undefined> } = {}): Promise<IssuePasseSuivi> {
   const env = d.env ?? process.env;
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  if (!dansLaFenetre(m, await lireReglagesSuivi(c))) return { etat: 'hors_fenetre', jour: m.jour };
   // 🔴🔴 (Arno, 02/12/2026, 10h22) « "Date à renseigner" ne s'applique plus à la taxe foncière » (le 15/10 pour tous) : sa tête de liste y est « Propriétaire
   //    à renseigner », que ce mail ne décrit pas — rien ne part
   if (c === 'taxe_fonciere') return { etat: 'passe', jour: m.jour, envoyes: 0, ignores: 0, echecs: 0 };
@@ -376,7 +389,7 @@ export async function passeAlertesDateSuivi(c: CleSuiviAnnuel, d: DepsRappels & 
  */
 export async function consignerAvisNonRecusTf(d: DepsRappels = {}): Promise<{ etat: 'hors_fenetre' | 'sans_schema'; jour: string } | { etat: 'passe'; jour: string; consignes: number }> {
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  if (!dansLaFenetre(m, await lireReglagesSuivi('taxe_fonciere'))) return { etat: 'hors_fenetre', jour: m.jour };
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'sans_schema', jour: m.jour };
   const lu = await lireSuiviAnnuel('taxe_fonciere', { nonLus: false, aujourdhui: m.jour });
   const aConsigner = lu.lignes.flatMap((l) => (l.avisNonRecus ?? []).map((annee) => ({ lotId: l.lotId, annee })));

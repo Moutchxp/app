@@ -2,95 +2,20 @@
 
 import { useEffect, useState } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
-import { HEURE_DEBUT_RAPPEL, HEURE_FIN_RAPPEL } from '../../../../lib/location/rappelEntretien';
-import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import type { ApercuAlertes } from '../../../../lib/location/alerteEntretienRepo';
+import { texteCreneau, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
 import { TITRE_INTERRUPTEUR_DATE } from '../../../../lib/location/alerteDateEntretien';
 import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
 
 /**
- * ══ 🔴🔴 PARAMÈTRES LOCATION › « RAPPELS D'ENTRETIEN » (Arno, 01/12/2026, 11h34, lot E3) ════════════════════════════════════════════════════════════
- * « un interrupteur "Envoi automatique des rappels d'entretien", désactivé par défaut » ; l'aperçu « Mails qui partiraient au prochain passage » (locataire,
- * bien, entretiens, date) ; le journal des passages (envoyés, ignorés et pourquoi). Activer demande une confirmation : les mails partent pour de bon.
- * ⚠️ AUCUN IMPORT QUI TIRE `pg` (les types du dépôt seulement).
+ * ══ 🔴🔴 PARAMÈTRES LOCATION › SUIVIS › ENTRETIENS — LES BLOCS (Arno, 01/12/2026, 11h34, lot E3 ; F1 ; 18h04) ════════════════════════════════════════
+ * « un interrupteur "Envoi automatique des rappels d'entretien", désactivé par défaut » (sa confirmation : les mails partent pour de bon), les « Alertes au
+ * service gestion » et les « Alertes internes : date d'entretien à renseigner ». 🔴🔴 (Arno, 03/12/2026) ils vivent dans la page « Entretiens » de l'onglet
+ * « Suivis » (`ParametresSuivis.tsx`) — l'aperçu et le journal des rappels y sont ses cartes 4 à 6. ⚠️ AUCUN IMPORT QUI TIRE `pg` (les types seulement).
  */
 export const TITRE_INTERRUPTEUR = 'Envoi automatique des rappels d’entretien';
-const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+export const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 export const MOT_PASSAGE: Record<string, string> = { passage: 'Passage', interrupteur_coupe: 'Interrupteur coupé : aucun envoi', echec: 'Échec de mise en file' };
-
-export function OngletRappelsEntretien() {
-  const [lu, setLu] = useState<ApercuRappels | null>(null);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
-  const [confirmer, setConfirmer] = useState<boolean | null>(null);
-  const [envoi, setEnvoi] = useState(false);
-  const [motif, setMotif] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
-  useEffect(() => {
-    let vivant = true;
-    fetch(`${API_LECTURE_LOCATION}?rappelsEntretien=1&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: ApercuRappels; message?: string }>)
-      .then((d) => { if (!vivant) return; if (d.etat === 'ok' && d.data) setLu(d.data); else setErreur(d.message ?? 'Lecture impossible.'); })
-      .catch(() => { if (vivant) setErreur('Lecture impossible : le serveur n’a pas répondu.'); });
-    return () => { vivant = false; };
-  }, [version]);
-  const poser = async (actif: boolean): Promise<void> => {
-    setEnvoi(true); setMotif(null); setInfo(null);
-    try {
-      const r = await fetch(API_ENTRETIENS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' }, body: JSON.stringify({ action: 'interrupteur', actif }) });
-      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string };
-      if (d.etat === 'ok') { setInfo(actif ? 'Envoi automatique activé.' : 'Envoi automatique désactivé : aucun rappel ne partira.'); setConfirmer(null); setVersion((v) => v + 1); return; }
-      setMotif(d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement refusé.'));
-    } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
-  };
-  if (lu === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
-  const actif = lu.interrupteur.actif;
-  return (
-    <section className="rpe" data-onglet-rappels-entretien>
-      <style>{CSS_RAPPELS}</style>
-      {!lu.disponible && <p className="plo-alerte" role="status" data-rpe-sans-529>Mise à jour de la base à appliquer (migration 529) : aucun rappel automatique ne part, et l’interrupteur ne s’enregistre pas encore.</p>}
-      <BasculeConfirmee prefixe="rpe" titre={TITRE_INTERRUPTEUR} etat={lu.interrupteur} disponible={lu.disponible} envoi={envoi} confirmer={confirmer}
-        defaut="réglage par défaut : aucun rappel automatique ne part" onDemande={(v) => { setMotif(null); setInfo(null); setConfirmer(v); }}
-        onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser(v); }} motActiver="Activer l’envoi automatique"
-        texteConfirmer={(v) => (v
-          ? `Les rappels partiront RÉELLEMENT aux locataires, depuis gestion@, à partir du prochain passage (un jour ouvré, entre ${HEURE_DEBUT_RAPPEL} h et ${HEURE_FIN_RAPPEL} h) : ${lu.rappels.length} mail${lu.rappels.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`
-          : 'Plus aucun rappel automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.')} />
-      {motif !== null && <p className="plo-erreur" role="alert" data-rpe-motif>{motif}</p>}
-      {info !== null && <p className="plo-ok" role="status" data-rpe-info>{info}</p>}
-      <p className="plo-note">Le rappel part 45 jours avant la date anniversaire d’un entretien (le jour ouvré suivant si c’est un samedi, un dimanche ou un jour férié),
-        entre {HEURE_DEBUT_RAPPEL} h et {HEURE_FIN_RAPPEL} h : une seule fois par échéance et par locataire, un mail par locataire qui cite tous ses entretiens dus,
-        avec le modèle « Rappel d’entretien ». Jamais pour une date déjà dépassée, ni sans adresse e-mail.</p>
-
-      <h3 className="plo-h3">Mails qui partiraient au prochain passage — le {dateFr(lu.jour)}{!actif && <span className="plo-muet"> (si l’envoi était activé)</span>}</h3>
-      {lu.rappels.length === 0 ? <p className="plo-muet" data-rpe-aucun>Aucun mail ne partirait.</p> : (
-        <ul className="rpe-liste" data-rpe-rappels>
-          {lu.rappels.map((r) => (
-            <li key={r.cle} data-rpe-rappel={r.cle}><strong>{r.locataire}</strong> <span className="plo-muet">· {r.a.join(', ')}</span>
-              <span className="rpe-bien">{r.logement}</span>
-              <span className="rpe-ent">{r.entretiens.map((e) => `${e.libelle} avant le ${e.date !== null ? dateFr(e.date) : '—'}`).join(' · ')}</span></li>
-          ))}
-        </ul>)}
-      {lu.ignores.length > 0 && <>
-        <h3 className="plo-h3">Ignorés au prochain passage</h3>
-        <ul className="rpe-liste" data-rpe-ignores>
-          {lu.ignores.map((i) => (
-            <li key={`${i.cle}:${i.raison}`} data-rpe-ignore={i.raison}><strong>{i.locataire}</strong> <span className="rpe-bien">{i.logement}</span>
-              <span className="rpe-ent">{i.entretiens.join(' · ')} — <span className="rpe-raison">{i.motif}</span></span></li>
-          ))}
-        </ul></>}
-
-      <h3 className="plo-h3">Journal des passages</h3>
-      {lu.passages.length === 0 ? <p className="plo-muet" data-rpe-journal-vide>Aucun passage pour l’instant.</p> : (
-        <ol className="rpe-liste" data-rpe-journal>
-          {lu.passages.map((p, i) => (
-            <li key={i} data-rpe-passage={p.sorte}><strong>{p.le}</strong> — {MOT_PASSAGE[p.sorte] ?? p.sorte}
-              {p.sorte !== 'echec' && <span className="plo-muet"> · {p.envoyes} envoyé{p.envoyes > 1 ? 's' : ''}, {p.ignores} ignoré{p.ignores > 1 ? 's' : ''}</span>}</li>
-          ))}
-        </ol>)}
-      <SectionAlertesGestion />
-      <SectionAlertesDate />
-    </section>
-  );
-}
 
 /** L'interrupteur avec sa confirmation (rappels aux locataires, alertes au service gestion) ; `prefixe` : les repères `data-<prefixe>-…`. */
 export function BasculeConfirmee({ prefixe, titre, etat, disponible, envoi, confirmer, defaut, onDemande, onAnnuler, onValider, texteConfirmer, motActiver }: {
@@ -128,7 +53,7 @@ export const TITRE_ALERTES_GESTION = 'Alertes au service gestion';
  * ══ 🔴🔴 (Arno, 01/12/2026, 14h07, lot F1) « ALERTES AU SERVICE GESTION » : l'interrupteur (DÉSACTIVÉ par défaut, indépendant de celui des rappels aux
  * locataires), « Alertes qui partiraient au prochain passage » (bien, rang, entretiens dépassés, locataires) et le journal des passages.
  */
-function SectionAlertesGestion() {
+export function SectionAlertesGestion({ reglages }: { reglages: ReglagesSuivi }) {
   const [lu, setLu] = useState<ApercuAlertes | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -161,12 +86,12 @@ function SectionAlertesGestion() {
         defaut="réglage par défaut : aucune alerte ne part" onDemande={(v) => { setMotif(null); setInfo(null); setConfirmer(v); }}
         onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser(v); }} motActiver="Activer les alertes"
         texteConfirmer={(v) => (v
-          ? `Un mail d’alerte partira à ${lu.destinataire} pour chaque bien dont un entretien est dépassé, puis tous les 15 jours jusqu’au justificatif : ${lu.alertes.length} alerte${lu.alertes.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`
+          ? `Un mail d’alerte partira à ${lu.destinataire} pour chaque bien dont un entretien est dépassé, puis tous les ${reglages.cadenceAlerteJours} jours jusqu’au justificatif : ${lu.alertes.length} alerte${lu.alertes.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`
           : 'Plus aucune alerte ne partira au service gestion. Les alertes déjà parties restent dans la boîte et l’historique des biens.')} />
       {motif !== null && <p className="plo-erreur" role="alert" data-rpa-motif>{motif}</p>}
       {info !== null && <p className="plo-ok" role="status" data-rpa-info>{info}</p>}
-      <p className="plo-note">Quand un entretien est dépassé sans justificatif, un mail part à <strong>{lu.destinataire}</strong> (un par bien) le premier jour ouvré, entre
-        {' '}{HEURE_DEBUT_RAPPEL} h et {HEURE_FIN_RAPPEL} h, puis tous les 15 jours (le jour ouvré suivant si c’est un samedi, un dimanche ou un jour férié), jusqu’au justificatif.
+      <p className="plo-note">Quand un entretien est dépassé sans justificatif, un mail part à <strong>{lu.destinataire}</strong> (un par bien) le premier jour ouvré,
+        {' '}{texteCreneau(reglages)}, puis tous les {reglages.cadenceAlerteJours} jours (le jour ouvré suivant si c’est un samedi, un dimanche ou un jour férié), jusqu’au justificatif.
         Il donne les coordonnées des locataires et un bouton qui ouvre la boîte d’entretien de chacun, la relance pré-remplie : rien ne part au locataire sans « Envoyer ».</p>
       <h3 className="plo-h3">Alertes qui partiraient au prochain passage — le {dateFr(lu.jour)}{!lu.interrupteur.actif && <span className="plo-muet"> (si les alertes étaient activées)</span>}</h3>
       {lu.alertes.length === 0 ? <p className="plo-muet" data-rpa-aucune>Aucune alerte ne partirait.</p> : (
@@ -195,7 +120,7 @@ type LectureInterrupteurDate = { disponible: boolean; actif: boolean; poseLe: st
  * bien passe en gestion — ou que « Entretien à prévoir » passe à Oui — avec un entretien sans date, un mail part à l'utilisateur qui a validé et à la Gestion.
  * La confirmation avant de basculer, et le journal (qui, quand).
  */
-function SectionAlertesDate() {
+export function SectionAlertesDate() {
   const [lu, setLu] = useState<LectureInterrupteurDate | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);

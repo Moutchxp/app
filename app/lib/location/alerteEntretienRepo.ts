@@ -8,6 +8,7 @@ import { colonneExisteMemo } from './sondeLocation';
 import { lireSuiviEntretiens } from './suiviEntretienRepo';
 import { mailsEnvoyesDesLignes } from './mailEntretienRepo';
 import { dansLaFenetre, jourDuProchainPassage } from './rappelEntretien';
+import { lireReglagesSuivi } from '../suivis/reglagesSuivisRepo';
 import { cleEnvoiAlerte, cleTraceAlerte, mailAlerteEntretien, planAlertes, type AlertePrevue, type HistoriqueRelances } from './alerteEntretien';
 import type { DepsRappels } from './rappelEntretienRepo';
 import { LIBELLES_RESULTAT_APPEL } from './mailEntretien';
@@ -79,22 +80,23 @@ const resume = (a: AlertePrevue) => ({ lotId: a.lotId, logement: a.logement, ran
   echeances: a.echeances.map((e) => ({ libelle: e.libelle, date: e.dateAnniversaire, joursRetard: e.joursRetard, rang: e.rang })),
   locataires: a.locataires.map((l) => ({ nom: l.nom, telephones: l.telephones, emails: l.emails })) });
 
-export interface ApercuAlertes { disponible: boolean; interrupteur: EtatInterrupteurAlertes; jour: string; alertes: ReturnType<typeof resume>[]; destinataire: string;
+export interface ApercuAlertes { disponible: boolean; interrupteur: EtatInterrupteurAlertes; jour: string; alertes: ReturnType<typeof resume>[]; destinataire: string; cadence: number;
   passages: { jour: string; sorte: string; envoyes: number; le: string }[] }
 
 /** « Alertes qui partiraient au prochain passage » et le journal des passages. LECTURE SEULE. */
 export async function apercuAlertes(o: { maintenant?: Date; env?: Record<string, string | undefined> } = {}): Promise<ApercuAlertes> {
   const env = o.env ?? process.env;
-  const jour = jourDuProchainPassage(momentParis(o.maintenant ?? new Date()));
+  const reglages = await lireReglagesSuivi('entretiens');
+  const jour = jourDuProchainPassage(momentParis(o.maintenant ?? new Date()), reglages);
   const disponible = await alerteAutoDisponible();
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: jour });
-  const plan = planAlertes(lu.lignes, jour, disponible ? await tracesAlertes() : new Set());
+  const plan = planAlertes(lu.lignes, jour, disponible ? await tracesAlertes() : new Set(), reglages.cadenceAlerteJours);
   const base = (await query<{ b: string }>('SELECT current_database() AS b')).rows[0]?.b ?? null;
   const destinataire = enRecette(env, base) ? ADRESSE_ALERTE_RECETTE : (await chargerConfigGestion()).adresseGestion;
   const passages = !disponible ? [] : (await query<{ jour: string; sorte: string; envoyes: number; le: string }>(
     `SELECT jour::text, sorte, envoyes, to_char(passe_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le
        FROM gestion_location_alerte_entretien_passage ORDER BY passe_le DESC, id DESC LIMIT 30`)).rows;
-  return { disponible, interrupteur: await lireInterrupteurAlertes(), jour, alertes: plan.map(resume), destinataire, passages };
+  return { disponible, interrupteur: await lireInterrupteurAlertes(), jour, alertes: plan.map(resume), destinataire, passages, cadence: reglages.cadenceAlerteJours };
 }
 
 export type IssueAlertes =
@@ -108,7 +110,9 @@ export interface DepsAlertes extends Omit<DepsRappels, 'signature'> { env?: Reco
 export async function passeAlertesEntretien(d: DepsAlertes = {}): Promise<IssueAlertes> {
   const env = d.env ?? process.env;
   const m = momentParis(d.maintenant ?? new Date());
-  if (!dansLaFenetre(m)) return { etat: 'hors_fenetre', jour: m.jour };
+  // 🔴 (03/12/2026) le créneau et la cadence : les réglages du suivi (valeurs d'avant par défaut)
+  const reglages = await lireReglagesSuivi('entretiens');
+  if (!dansLaFenetre(m, reglages)) return { etat: 'hors_fenetre', jour: m.jour };
   // 🔴🔴 (Arno, 02/12/2026, 10h34) le MODULE inactif : AUCUN envoi automatique ni alerte, quel que soit l'interrupteur des Paramètres (contrôlé ici, à chaque envoi)
   if (!(await (await import('../suivis/modulesSuivisRepo')).moduleSuiviActif('entretiens'))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await alerteAutoDisponible())) return { etat: 'sans_schema', jour: m.jour };
@@ -124,7 +128,7 @@ export async function passeAlertesEntretien(d: DepsAlertes = {}): Promise<IssueA
     await q('SELECT pg_advisory_xact_lock(530, 1)');
     if (await dejaPasse(q as typeof query)) return { etat: 'deja_passe' as const };
     const inter = await q<{ actif: boolean }>('SELECT actif FROM gestion_location_alerte_entretien_interrupteur ORDER BY pose_le DESC, id DESC LIMIT 1');
-    const plan = planAlertes(lu.lignes, m.jour, await tracesAlertes(q as typeof query));
+    const plan = planAlertes(lu.lignes, m.jour, await tracesAlertes(q as typeof query), reglages.cadenceAlerteJours);
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_location_alerte_entretien_passage (jour, sorte, envoyes, detail) VALUES ($1, 'interrupteur_coupe', 0, $2::jsonb)`,
         [m.jour, JSON.stringify({ alertes: plan.map(resume) })]);
@@ -161,7 +165,7 @@ export async function passeAlertesEntretien(d: DepsAlertes = {}): Promise<IssueA
   for (const a of decision.retenues) {
     const h = historiques.get(a.lotId) ?? { mails: [], appels: [], alertes: [] };
     // l'alerte du jour n'est pas une « alerte précédente »
-    const mail = mailAlerteEntretien(a, { base: baseLiens, historique: { ...h, alertes: h.alertes.filter((x) => x.jour !== m.jour) }, recette });
+    const mail = mailAlerteEntretien(a, { base: baseLiens, historique: { ...h, alertes: h.alertes.filter((x) => x.jour !== m.jour) }, recette, cadence: reglages.cadenceAlerteJours });
     const ligne = lu.lignes.find((x) => x.lotId === a.lotId);
     try {
       await enFile({ cleIdempotence: cleEnvoiAlerte(a.lotId, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',

@@ -13,7 +13,9 @@ import { deposerJustificatifSuivi } from '../stockage';
 import type { nonLusDesMessages } from '../gestion/lectureGmail';
 import type { Auteur } from '../gestion/gestes';
 import { categorieDesEcheances, compteursDesCategories, classerLignesSuivi, echeanceSuiviAnnuel, type StatutSuivi } from './moteurSuivi';
-import { avisNonRecusTf, cycleTf, echeanceTfDeLAnnee } from './calendrierTaxeFonciere';
+import { avisNonRecusTf, cycleTf, echeanceTfDeLAnnee, reglageTf } from './calendrierTaxeFonciere';
+import { lireReglagesSuivi, noterArretJustificatif } from './reglagesSuivisRepo';
+import { periodiciteParDefaut, type ReglagesSuivi } from './reglagesSuivis';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import type { CleSuiviAnnuel } from './modelesSuivis';
 
@@ -50,7 +52,7 @@ interface LigneSource { lotId: number; lotCle: string | null; logement: string |
 const SQL_LOGEMENT = `nullif(concat_ws(', ', nullif(btrim(lo.adresse), ''), nullif(concat_ws(' ', nullif(btrim(lo.code_postal), ''), nullif(btrim(lo.commune), '')), '')), '')`;
 
 /** Assurance locataire : une ligne par locataire en place d'un bien en gestion ; la référence = sa date d'entrée (12 mois). */
-async function sourceAssuranceLocataire(): Promise<LigneSource[]> {
+async function sourceAssuranceLocataire(reglages: ReglagesSuivi): Promise<LigneSource[]> {
   const { rows } = await query<{ lot: string; cle: string | null; logement: string | null; occ: string; loc: string; nom: string; entree: string | null; bail: string | null }>(
     `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle, ${SQL_LOGEMENT} AS logement, o.id::text AS occ, l.id::text AS loc,
             coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(l.prenom), ''), l.nom)), ''), '—') AS nom, o.entree::text AS entree, o.bail_id::text AS bail
@@ -61,7 +63,7 @@ async function sourceAssuranceLocataire(): Promise<LigneSource[]> {
       ORDER BY lo.id, l.nom_normalise, l.id`);
   return rows.map((r) => ({ lotId: Number(r.lot), lotCle: r.cle, logement: r.logement,
     personne: { sorte: 'locataire' as const, id: Number(r.loc), occupationId: Number(r.occ), nom: r.nom, entree: r.entree },
-    echeanceId: Number(r.occ), reference: r.entree, periodiciteMois: 12, bailId: r.bail === null ? null : Number(r.bail),
+    echeanceId: Number(r.occ), reference: r.entree, periodiciteMois: periodiciteParDefaut(reglages), bailId: r.bail === null ? null : Number(r.bail),
     colocataires: rows.filter((x) => x.lot === r.lot && x.loc !== r.loc).map((x) => x.nom) }));
 }
 
@@ -70,7 +72,7 @@ async function sourceAssuranceLocataire(): Promise<LigneSource[]> {
  * adressée au(x) propriétaire(s) (titulaire, puis indivision en cours ; « Propriétaire à renseigner » sans aucun) ; la référence : la date du formulaire du bien.
  * PNO = « Non » ou non renseignée : la ligne reste suivie, en « Date à renseigner » tant qu'aucune date n'est saisie (sans rappel) ; « Non » : « PNO déclarée absente ».
  */
-async function sourceDuBien(c: 'assurance_pno' | 'taxe_fonciere'): Promise<LigneSource[]> {
+async function sourceDuBien(c: 'assurance_pno' | 'taxe_fonciere', reglages: ReglagesSuivi): Promise<LigneSource[]> {
   const avec538 = await colonneExisteMemo('gestion_annuaire_lot', 'tf_periodicite_mois');
   const indivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'proprietaire_id');
   const champs = c === 'assurance_pno'
@@ -92,18 +94,19 @@ async function sourceDuBien(c: 'assurance_pno' | 'taxe_fonciere'): Promise<Ligne
     const sans = pids.length === 0;
     return { lotId: Number(r.lot), lotCle: r.cle, logement: r.logement,
       personne: { sorte: 'proprietaire' as const, id: sans ? 0 : Number(pids[0]), occupationId: 0, nom: sans ? PROPRIETAIRE_A_RENSEIGNER : noms[0] ?? '—', entree: null },
-      echeanceId: Number(r.lot), reference: r.ref, periodiciteMois: r.per ?? 12, bailId: null, colocataires: noms.slice(1),
+      echeanceId: Number(r.lot), reference: r.ref, periodiciteMois: r.per ?? periodiciteParDefaut(reglages), bailId: null, colocataires: noms.slice(1),
       ...(sans ? { sansDestinataire: true as const } : {}), ...(c === 'assurance_pno' && r.pno === false ? { mention: 'PNO déclarée absente' } : {}) };
   });
 }
 
-const SOURCES: Partial<Record<CleSuiviAnnuel, () => Promise<LigneSource[]>>> = {
-  assurance_locataire: sourceAssuranceLocataire, assurance_pno: () => sourceDuBien('assurance_pno'), taxe_fonciere: () => sourceDuBien('taxe_fonciere'),
+// 🔴 (03/12/2026) la périodicité par défaut (12 mois) : le réglage du suivi (Paramètres › Suivis, carte « Échéances et périodicité »)
+const SOURCES: Partial<Record<CleSuiviAnnuel, (r: ReglagesSuivi) => Promise<LigneSource[]>>> = {
+  assurance_locataire: sourceAssuranceLocataire, assurance_pno: (r) => sourceDuBien('assurance_pno', r), taxe_fonciere: (r) => sourceDuBien('taxe_fonciere', r),
 };
 const sourceDe = (c: CleSuiviAnnuel): (() => Promise<LigneSource[]>) => {
   const s = SOURCES[c];
   if (s === undefined) throw new Error(`Suivi sans source : ${c}`);
-  return s;
+  return async () => s(await lireReglagesSuivi(c));
 };
 
 /** La clé TEXTE d'une ligne : « bien-locataire » ; « bien-p{propriétaire} » (PNO, taxe foncière). */
@@ -122,14 +125,15 @@ async function justificatifsDesLots(c: CleSuiviAnnuel, lots: readonly number[]):
 }
 
 /** La ligne de l'écran, depuis sa source, ses justificatifs et le jour. PUR. */
-function ligneDe(c: CleSuiviAnnuel, s: LigneSource, justifs: Awaited<ReturnType<typeof justificatifsDesLots>>, aujourdhui: string): LigneEntretien {
+function ligneDe(c: CleSuiviAnnuel, s: LigneSource, justifs: Awaited<ReturnType<typeof justificatifsDesLots>>, aujourdhui: string, reglages?: ReglagesSuivi): LigneEntretien {
   const cfg = config(c);
   const siens = justifs.filter((j) => j.lot === s.lotId && (s.personne.sorte === 'proprietaire' || j.loc === s.personne.id));
   // 🔴🔴 (Arno, 02/12/2026, 10h22) la taxe foncière : son calendrier propre (le 15/10 pour tous, la date du bien en dérogation) ; l'avis d'une année = un
   //    justificatif dont l'échéance couverte est de cette année
   const tf = c === 'taxe_fonciere' ? (() => {
     const anneesRecues = new Set(siens.map((j) => Number(j.echeance.slice(0, 4))));
-    return { cycle: cycleTf({ derogation: s.reference, aujourdhui, anneesRecues }), nonRecus: avisNonRecusTf({ derogation: s.reference, aujourdhui, anneesRecues }) };
+    const r = reglageTf(reglages);
+    return { cycle: cycleTf({ derogation: s.reference, aujourdhui, anneesRecues, reglage: r }), nonRecus: avisNonRecusTf({ derogation: s.reference, aujourdhui, anneesRecues, reglage: r }) };
   })() : null;
   const e = tf !== null ? { dateAnniversaire: tf.cycle.echeanceOuverte, issueDUneRealisation: tf.cycle.recu }
     : echeanceSuiviAnnuel({ reference: s.reference, periodiciteMois: s.periodiciteMois, derniereCouverte: siens[0]?.echeance ?? null, aujourdhui });
@@ -159,9 +163,10 @@ export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; 
   const aujourdhui = o.aujourdhui !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(o.aujourdhui) ? o.aujourdhui : j;
   if (!(await suivisAnnuelsDisponibles())) return { aujourdhui, lignes: [], disponible: false, realisationDisponible: false, pastille: 0, depasse: 0 };
   const sources = await sourceDe(c)();
+  const reglages = c === 'taxe_fonciere' ? await lireReglagesSuivi(c) : undefined;
   const lots = [...new Set(sources.map((s) => s.lotId))];
   const justifs = lots.length === 0 ? [] : await justificatifsDesLots(c, lots);
-  const lignes = sources.map((s) => ligneDe(c, s, justifs, aujourdhui));
+  const lignes = sources.map((s) => ligneDe(c, s, justifs, aujourdhui, reglages));
   if (lignes.length > 0) {
     await coordonneesDesLignes(lignes);
     await proprietairesDesLignes(lignes, lots);
@@ -275,7 +280,7 @@ export async function ligneDuSuivi(c: CleSuiviAnnuel, lotId: number, echeanceId:
   const aujourdhui = await aujourdhuiParis();
   const s = (await sourceDe(c)()).find((x) => x.lotId === lotId && x.echeanceId === echeanceId);
   if (s === undefined) return undefined;
-  return { l: ligneDe(c, s, await justificatifsDesLots(c, [lotId]), aujourdhui), source: s, aujourdhui };
+  return { l: ligneDe(c, s, await justificatifsDesLots(c, [lotId]), aujourdhui, c === 'taxe_fonciere' ? await lireReglagesSuivi(c) : undefined), source: s, aujourdhui };
 }
 
 // ── « JUSTIFICATIF REÇU » ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -346,7 +351,23 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
     if (/gestion_suivi_justificatif_une_fois/.test((err as Error)?.message ?? '')) return { etat: 'refus', motif: 'Cette échéance a déjà un justificatif (la page a changé) : rechargez la page. Rien n’est enregistré.' };
     throw err;
   }
+  // 🔴🔴 (Arno, 03/12/2026) LA RÈGLE D'ARRÊT DES RELANCES : un arrêt au journal des envois pour chaque destinataire de la ligne (le locataire, ou chaque
+  //    propriétaire du bien) et l'échéance couverte — et pour chacun des autres biens du même avis (jamais bloquant : le justificatif est enregistré)
+  await arreterLesRelances(c, x.l, lotId, e.dateAnniversaire, auteur);
+  for (const b of autres.lots) {
+    const y = await ligneDuSuivi(c, b.lotId, b.lotId).catch(() => undefined);
+    if (y !== undefined) await arreterLesRelances(c, y.l, b.lotId, b.echeance, auteur);
+  }
   return { etat: 'ok', data: { realisations: 1 + autres.lots.length, nouvellesDates: [{ libelle: cfg.libelleEcheance({ sorte: c, nom: null }), date: prochaine }] } };
+}
+
+/** L'arrêt des relances d'une ligne au justificatif : ses destinataires (le locataire ; les propriétaires du bien). Ne lève jamais. */
+async function arreterLesRelances(c: CleSuiviAnnuel, l: LigneEntretien, lotId: number, echeance: string, auteur: Auteur): Promise<void> {
+  try {
+    if (l.pour === 'proprietaire') await proprietairesDesLignes([l], [lotId]);
+    const personnes = l.pour === 'proprietaire' ? (l.proprietaires ?? []).map((p) => `p${p.id}`) : [String(l.locataire.locataireId)];
+    await noterArretJustificatif(c, { lotId, personnes, echeances: [echeance], auteur });
+  } catch (e) { console.warn('[suivis] arrêt des relances non noté : %s', (e as Error)?.message ?? 'erreur'); }
 }
 
 /**
@@ -366,7 +387,7 @@ async function autresBiensDuJustificatif(lotId: number, echeance: string, brut: 
     const l = lu.lignes.find((x) => x.lotId === id);
     if (l === undefined || !(l.proprietaires ?? []).some((p) => siens.has(p.id))) return { ok: false, motif: `Le bien n° ${id} n’est pas un bien en gestion de ce propriétaire : rien n’est enregistré.` };
     if (l.realisations.some((r) => (r.dateAnniversaire ?? '').slice(0, 4) === annee)) return { ok: false, motif: `${l.logement ?? `Le bien n° ${id}`} a déjà son avis ${annee} : rien n’est enregistré (rechargez la page).` };
-    out.push({ lotId: id, echeance: echeanceTfDeLAnnee(Number(annee), l.derogationSuivi ?? null) });
+    out.push({ lotId: id, echeance: echeanceTfDeLAnnee(Number(annee), l.derogationSuivi ?? null, reglageTf(await lireReglagesSuivi('taxe_fonciere'))) });
   }
   return { ok: true, lots: out };
 }

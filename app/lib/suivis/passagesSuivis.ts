@@ -1,4 +1,5 @@
-import { joursAvant, joursDesRangsSuivi, jourDuRappelSuivi, jourOuvreAPartirDe, statutEcheanceSuivi } from './moteurSuivi';
+import { joursAvant, joursDesRangsSuivi, statutEcheanceSuivi } from './moteurSuivi';
+import { jourDuPremierEnvoi, REGLAGES_PAR_DEFAUT, type ReglagesSuivi } from './reglagesSuivis';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
 import { cleModeleSuivi, libelleModeleSuivi, texteModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import type { LigneEntretien } from '../location/suiviEntretien';
@@ -15,6 +16,9 @@ import type { LigneEntretien } from '../location/suiviEntretien';
  *   · jamais sans adresse ; jamais sans destinataire (« Propriétaire à renseigner »).
  */
 const cfg = (c: CleSuiviAnnuel): ConfigSuivi => CONFIGS_SUIVIS[c]!;
+// 🔴🔴 (Arno, 03/12/2026) J-15, le créneau, le report au jour ouvré, le modèle et la cadence des alertes : les RÉGLAGES du suivi (Paramètres › Suivis, 541) ;
+//    leurs valeurs par défaut sont celles d'avant (`REGLAGES_PAR_DEFAUT`)
+const defaut = (c: CleSuiviAnnuel): ReglagesSuivi => REGLAGES_PAR_DEFAUT[c];
 const fr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
 /** Les personnes d'une ligne à qui écrire : le locataire, ou chaque propriétaire du bien (PNO, taxe foncière). */
@@ -35,19 +39,19 @@ export interface RappelSuiviPrevu { cle: string; lotId: number; lotCle: string |
 export interface IgnoreSuivi { cle: string; logement: string; nom: string; motif: string }
 
 /** LE PLAN D'UN PASSAGE DES RAPPELS. PUR. */
-export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): { rappels: RappelSuiviPrevu[]; ignores: IgnoreSuivi[] } {
+export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut(c)): { rappels: RappelSuiviPrevu[]; ignores: IgnoreSuivi[] } {
   const r = cfg(c).regles;
   const rappels: RappelSuiviPrevu[] = []; const ignores: IgnoreSuivi[] = [];
   for (const l of lignes) {
     if (l.sansDestinataire === true) continue;
     const e = l.echeances[0];
-    if (e === undefined || e.dateAnniversaire === null || jourDuRappelSuivi(e.dateAnniversaire, r.joursRappel) > jour) continue;
+    if (e === undefined || e.dateAnniversaire === null || jourDuPremierEnvoi(e.dateAnniversaire, reglages) > jour) continue;
     if (statutEcheanceSuivi(e, jour, r.joursAlerte) === 'depasse') continue;
     const logement = l.logement ?? `Bien ${l.lotId}`;
     for (const d of destinatairesDeLaLigne(l)) {
       if (traces.has(cleTraceRappelSuivi(c, l.lotId, d.personne, e.dateAnniversaire))) continue;
       if (d.a.length === 0) { ignores.push({ cle: l.cle, logement, nom: d.nom, motif: 'adresse e-mail manquante' }); continue; }
-      const m = texteModeleSuivi(c, cleModeleSuivi(c, 'rappel'), { logement, echeance: e.dateAnniversaire, aujourdhui: jour });
+      const m = texteModeleSuivi(c, cleModeleSuivi(c, reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), { logement, echeance: e.dateAnniversaire, aujourdhui: jour });
       rappels.push({ cle: l.cle, lotId: l.lotId, lotCle: l.lotCle, logement, personne: d.personne, nom: d.nom, a: d.a,
         ...(d.locataireId !== undefined ? { locataireId: d.locataireId } : {}), ...(d.proprietaireId !== undefined ? { proprietaireId: d.proprietaireId } : {}),
         echeance: e.dateAnniversaire, objet: m.objet, texte: m.texte });
@@ -63,8 +67,12 @@ export function planRappelsSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntret
 //   · UN mail par propriétaire (un mail = un destinataire ; chaque copropriétaire le sien) qui liste TOUS ses biens en gestion non « À jour » ;
 //   · une seule trace par propriétaire et par année (`p{id}` au 15/09 de l'année), posée AVANT l'envoi : jamais deux, même rejoué.
 
-/** Le jour du mail du 15 septembre d'une année : le 15/09, ou le jour ouvré suivant. PUR. */
-export const jourDuMailQuinzeSeptembre = (annee: number): string => jourOuvreAPartirDe(`${annee}-09-15`);
+/**
+ * Le jour du mail du 15 septembre d'une année : l'échéance de l'année (15/10) moins les jours réglés (30), reporté au jour ouvré suivant si la case est
+ * cochée — par défaut : le 15/09, ou le jour ouvré suivant. PUR.
+ */
+export const jourDuMailQuinzeSeptembre = (annee: number, r: ReglagesSuivi = defaut('taxe_fonciere')): string =>
+  jourDuPremierEnvoi(`${annee}-${r.echeanceMoisJour ?? REGLAGES_PAR_DEFAUT.taxe_fonciere.echeanceMoisJour}`, r);
 /** La trace d'un propriétaire pour une année : « p12:2027 ». PUR. */
 export const cleTraceQuinzeSeptembre = (personne: string, annee: number): string => `${personne}:${annee}`;
 export const cleEnvoiQuinzeSeptembre = (personne: string, annee: number): string => `taxe_fonciere-15-septembre:${personne}:${annee}`;
@@ -73,9 +81,9 @@ export interface MailQuinzeSeptembrePrevu { personne: string; proprietaireId: nu
   lots: { lotId: number; lotCle: string | null; logement: string; vacant: boolean }[]; objet: string; texte: string }
 
 /** LE PLAN DU MAIL DU 15 SEPTEMBRE, au jour dit (rien un autre jour). `traces` : les « p{id}:{année} » déjà passés. PUR. */
-export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): { mails: MailQuinzeSeptembrePrevu[]; ignores: IgnoreSuivi[]; jourEnvoi: string } {
+export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut('taxe_fonciere')): { mails: MailQuinzeSeptembrePrevu[]; ignores: IgnoreSuivi[]; jourEnvoi: string } {
   const annee = Number(jour.slice(0, 4));
-  const jourEnvoi = jourDuMailQuinzeSeptembre(annee);
+  const jourEnvoi = jourDuMailQuinzeSeptembre(annee, reglages);
   if (jour !== jourEnvoi) return { mails: [], ignores: [], jourEnvoi };
   const par = new Map<number, { nom: string; a: string[]; lots: MailQuinzeSeptembrePrevu['lots'] }>();
   const ignores: IgnoreSuivi[] = [];
@@ -95,7 +103,7 @@ export function planMailQuinzeSeptembre(lignes: readonly LigneEntretien[], jour:
     const personne = `p${id}`;
     if (traces.has(cleTraceQuinzeSeptembre(personne, annee))) continue;
     const lots = [...x.lots].sort((a, b) => a.logement.localeCompare(b.logement, 'fr'));
-    const m = texteModeleSuivi('taxe_fonciere', 'p_demande', { logement: lots[0].logement, echeance: `${annee}-10-15`, aujourdhui: jour, annee,
+    const m = texteModeleSuivi('taxe_fonciere', cleModeleSuivi('taxe_fonciere', reglages.modelePremier as Parameters<typeof cleModeleSuivi>[1]), { logement: lots[0].logement, echeance: `${annee}-${reglages.echeanceMoisJour}`, aujourdhui: jour, annee,
       biens: lots.map((b) => ({ logement: b.logement, ...(b.vacant ? { vacant: true } : {}) })) });
     mails.push({ personne, proprietaireId: id, nom: x.nom, a: x.a, annee, lots, objet: m.objet, texte: m.texte });
   }
@@ -106,14 +114,14 @@ export interface AlerteSuiviPrevue { cle: string; lotId: number; lotCle: string 
   contacts: { nom: string; emails: string[]; telephones: string[]; proprietaire: boolean }[] }
 
 /** LE PLAN D'UN PASSAGE DES ALERTES INTERNES. PUR. */
-export function planAlertesSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>): AlerteSuiviPrevue[] {
+export function planAlertesSuivi(c: CleSuiviAnnuel, lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, reglages: ReglagesSuivi = defaut(c)): AlerteSuiviPrevue[] {
   const r = cfg(c).regles;
   const out: AlerteSuiviPrevue[] = [];
   for (const l of lignes) {
     if (l.sansDestinataire === true) continue;
     const e = l.echeances[0];
     if (e === undefined || e.dateAnniversaire === null || statutEcheanceSuivi(e, jour, r.joursAlerte) !== 'depasse') continue;
-    const rang = joursDesRangsSuivi(e.dateAnniversaire, jour, r.cadenceAlerteJours).length;
+    const rang = joursDesRangsSuivi(e.dateAnniversaire, jour, reglages.cadenceAlerteJours).length;
     const personne = personneAlerte(l);
     if (rang < 1 || traces.has(cleTraceAlerteSuivi(c, l.lotId, personne, e.dateAnniversaire, rang))) continue;
     const contacts = l.pour === 'proprietaire'
@@ -135,7 +143,8 @@ export const PREFIXE_RECETTE_SUIVI = '[RECETTE] ';
 export interface HistoriqueSuivi { mails: { le: string; a: string[]; modele: string | null }[]; appels: { le: string; resultat: string; commentaire: string | null; par: string }[]; alertes: { jour: string; rang: number }[] }
 
 /** Le mail d'alerte interne d'une ligne : objet, texte et HTML (le bouton vers la boîte de la ligne). `recette` : « [RECETTE] » en tête d'objet. PUR. */
-export function mailAlerteSuivi(c: CleSuiviAnnuel, a: AlerteSuiviPrevue, d: { base: string; historique: HistoriqueSuivi; recette: boolean }): { objet: string; texte: string; html: string } {
+export function mailAlerteSuivi(c: CleSuiviAnnuel, a: AlerteSuiviPrevue, d: { base: string; historique: HistoriqueSuivi; recette: boolean; cadence?: number }): { objet: string; texte: string; html: string } {
+  const cadence = d.cadence ?? defaut(c).cadenceAlerteJours;
   const t = cfg(c).titre;
   const quoi = c === 'taxe_fonciere' ? 'la copie de l’avis de taxe foncière n’est pas reçue' : 'l’attestation n’est pas reçue';
   const objet = `${d.recette ? PREFIXE_RECETTE_SUIVI : ''}${t} — dépassé — ${a.logement} — relance n°${a.rang}`;
@@ -148,7 +157,7 @@ export function mailAlerteSuivi(c: CleSuiviAnnuel, a: AlerteSuiviPrevue, d: { ba
   ];
   const fiche = (x: AlerteSuiviPrevue['contacts'][number]): string[] => [`${x.nom}${x.proprietaire ? ' (propriétaire)' : ''}`,
     `  Téléphone : ${x.telephones.length > 0 ? x.telephones.join(', ') : 'aucun téléphone renseigné'}`, `  E-mail : ${x.emails.length > 0 ? x.emails.join(', ') : 'adresse e-mail manquante'}`];
-  const suite = c === 'taxe_fonciere' ? 'La prochaine alerte partira dans 15 jours si la copie n’est toujours pas reçue.' : 'La prochaine alerte partira dans 15 jours si l’attestation n’est toujours pas reçue.';
+  const suite = c === 'taxe_fonciere' ? `La prochaine alerte partira dans ${cadence} jours si la copie n’est toujours pas reçue.` : `La prochaine alerte partira dans ${cadence} jours si l’attestation n’est toujours pas reçue.`;
   const texte = [
     `${t} — le bien ${a.logement} : l’échéance du ${fr(a.echeance)} est dépassée de ${a.joursRetard} jour${a.joursRetard > 1 ? 's' : ''} et ${quoi} (relance n°${a.rang}).`,
     `Merci de contacter directement ${qui}, par mail et par téléphone.`,

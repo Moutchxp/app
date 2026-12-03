@@ -98,6 +98,10 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: unknown[] }> {
   if (s.startsWith('SELECT lot_id::text AS lot, jour::text, max(rang)')) return { rows: [] };
   throw new Error(`requête non prévue : ${s.slice(0, 120)}`);
 }
+// 🔴 (03/12/2026) les réglages des suivis (541) : aucune ligne en base → les valeurs d'avant ; le journal des envois sans écriture ici
+vi.mock('../suivis/reglagesSuivisRepo', async () => { const { reglagesParDefaut } = await import('../suivis/reglagesSuivis');
+  return { lireReglagesSuivi: async (c: Parameters<typeof reglagesParDefaut>[0]) => reglagesParDefaut(c), noterEnvoi: async () => true, noterArretJustificatif: async () => undefined,
+    journalDesEnvois: async () => [], journalEnvoisDisponible: async () => false, reglagesDisponibles: async () => false }; });
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async (t: string) => t !== 'gestion_location_appel_entretien' }));
 // 🔴 (Arno, 02/12/2026, 10h34) le module « Entretiens » actif (réglage par défaut) ; l'interrupteur par module a son épreuve

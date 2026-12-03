@@ -15,14 +15,13 @@ export const ORDRE_CATEGORIES_SUIVI: readonly StatutSuivi[] = ['date_a_renseigne
 /** L'ordre d'urgence (la catégorie d'une ligne : la plus urgente de ses échéances). */
 export const URGENCE_SUIVI: readonly StatutSuivi[] = ['depasse', 'alerte', 'date_a_renseigner', 'a_venir', 'a_jour'];
 
-/** Les réglages de calendrier d'un suivi : le seuil de la catégorie « Alerte », le jour du rappel automatique, la cadence des alertes internes. */
+/**
+ * Le réglage de catégorie d'un suivi : le seuil de la catégorie « Alerte ». 🔴🔴 (Arno, 03/12/2026) le jour du premier mail, le créneau, la cadence des alertes
+ * internes et les relances se règlent désormais dans Paramètres Location › Suivis (`reglagesSuivis.ts`, migration 541) : plus aucun délai d'envoi ici.
+ */
 export interface ReglesSuivi {
   /** « Alerte » : la date anniversaire est dans ce nombre de jours ou moins (Entretiens : 45). */
   joursAlerte: number;
-  /** Le rappel automatique part à J-x (Entretiens : 45). */
-  joursRappel: number;
-  /** Les alertes internes : rang 1 au lendemain de l'échéance, puis tous les N jours (Entretiens : 15). */
-  cadenceAlerteJours: number;
 }
 
 /** Ce que le moteur lit d'une échéance. */
