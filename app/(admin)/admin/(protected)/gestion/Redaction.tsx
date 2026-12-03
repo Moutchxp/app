@@ -39,7 +39,7 @@ import { RattachementsDuFil } from './RattachementsDuFil';
 /* 🔴 LOT PLEIN-ECRAN-COMPOSEUR — le plein écran, une seule géométrie pour tous les cadres du composeur. */
 import { cssPleinEcranComposeur } from './pleinEcranComposeur';
 import {
-  adresseValide, decouperAdresses, MENTION_DESTINATAIRES_APPROXIMATIFS, MENTION_PIECES_NON_JOINTES,
+  adresseValide, decouperAdresses, MENTION_DESTINATAIRES_APPROXIMATIFS, MENTION_PIECES_NON_JOINTES, MENTION_REPLI_SUR_REPONDRE,
   MENTION_SANS_SIGNATURE, motsJeterBrouillon, pretAEnvoyer, secondesRestantes,
   type Brouillon, type CibleBrouillon, type VoieRedaction, brouillonTouche} from '../../../../lib/gestion/redaction';
 // 🔴🔴 LOT CLASSER-AVANT-ENVOI — « classé ou non » est une DÉCISION, prise dans un module PUR et partagée mot
@@ -2508,6 +2508,10 @@ export function Redaction({
           le bouton qui l'ouvre PULSE tant que des biens attendent un choix (voir `ChampClassement`, `aChoisir`). */}
       {brouillon.destinatairesApproximatifs && (
         <p className="gst-tronc red-avertit">⚠ {MENTION_DESTINATAIRES_APPROXIMATIFS}</p>
+      )}
+      {/* 🔴 (Arno, 03/12/2026) « Répondre à tous » sans destinataire connu : il n'est ni masqué ni grisé ; il répond à l'expéditeur, et le dit */}
+      {brouillon.voie === 'repondre_tous' && brouillon.repliSurRepondre === true && (
+        <p className="gst-tronc red-avertit" data-repli-sur-repondre>⚠ {MENTION_REPLI_SUR_REPONDRE}</p>
       )}
 
       <div className="red-champ">

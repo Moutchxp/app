@@ -132,3 +132,29 @@ describe('🔴🔴 (Arno, 03/12/2026) le moteur respecte le maximum DE CHAQUE MO
     expect(planRelances([u], '2027-02-04', r, []).relances.map((x) => x.origine)).toEqual(['depasse']);
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026) une RÉPONSE envoyée à la main depuis un suivi : le « dernier mail envoyé », la chaîne continue', () => {
+  it('le rappel du 01/12, une réponse libre (sans modèle) le 08/12 : la relance repart du 08/12 (le 18/12), avec le modèle du rappel', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-08T15:30', modele: null, a: [] }] });
+    expect(planRelances([u], '2026-12-11', R, []).relances).toEqual([]);
+    expect(planRelances([u], '2026-12-17', R, []).relances).toEqual([]);
+    expect(planRelances([u], '2026-12-18', R, []).relances.map((x) => ({ rang: x.rang, origine: x.origine, modele: x.modele, dernier: x.dernier })))
+      .toEqual([{ rang: 1, origine: 'rappel', modele: 'rappel', dernier: '2026-12-08' }]);
+  });
+  it('après une relance automatique, une réponse à la main repousse la suivante ; le maximum compte toujours les relances (pas la réponse)', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-11T09:10', modele: 'rappel', a: [] }, { le: '2026-12-15T11:00', modele: null, a: [] }] });
+    const j = [relance('2026-12-11', 1)];
+    expect(planRelances([u], '2026-12-21', R, j).relances).toEqual([]);
+    // 15/12 + 10 = vendredi 25/12, Noël : reporté au jour ouvré suivant, lundi 28/12
+    expect(planRelances([u], '2026-12-25', R, j).relances).toEqual([]);
+    expect(planRelances([u], '2026-12-28', R, j).relances.map((x) => [x.rang, x.dernier])).toEqual([[2, '2026-12-15']]);
+  });
+  it('l’arrêt au justificatif enregistré est inchangé : plus rien, réponse ou pas', () => {
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-08T15:30', modele: null, a: [] }] });
+    const arret: EnvoiDuJournal = { lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'arret', rang: null, jour: '2026-12-09', raison: 'justificatif', modele: null };
+    expect(planRelances([u], '2026-12-18', R, [arret]).relances).toEqual([]);
+  });
+  it('seulement des messages libres : aucune relance (aucun réglage)', () => {
+    expect(planRelances([unite({ mails: [{ le: '2026-12-08T15:30', modele: null, a: [] }] })], '2027-01-18', R, []).relances).toEqual([]);
+  });
+});

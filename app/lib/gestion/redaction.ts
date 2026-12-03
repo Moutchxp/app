@@ -35,6 +35,7 @@ export interface AdresseAffichee { adresse: string; nom?: string | null }
 
 /** Ce qu'on sait du message auquel on répond. Volontairement minimal : ce module ne connaît pas la base. */
 import { sansChargeBase64 } from './imagesIntegrees';
+import { ADRESSES_INTERNES } from './adresseInterne';
 
 export interface MessageOrigine {
   messageId: number;
@@ -81,6 +82,8 @@ export interface Brouillon {
    * le dire avant qu'on envoie. Voir la règle ③.
    */
   destinatairesApproximatifs: boolean;
+  /** 🔴 (03/12/2026) « Répondre à tous » sans aucun destinataire connu du mail d'origine : il répond à l'expéditeur seul, et l'écran le dit */
+  repliSurRepondre?: boolean;
   /** L'échange visé, pour rester dans le bon fil. `null` = nouveau message hors de tout fil. */
   filId: number | null;
   /** Le message auquel on répond, pour In-Reply-To / References. `null` = nouveau message. */
@@ -331,7 +334,9 @@ export function preparerBrouillon(
   voie: VoieRedaction, origine: MessageOrigine | null, ctx: ContexteRedaction,
   o: { filId?: number | null; dateLisible?: string; origineHtml?: string | null } = {},
 ): Brouillon {
-  const nous = ctx.adresseGestion;
+  // 🔴🔴 (Arno, 03/12/2026) « Répondre à tous » : « SAUF nos propres adresses » — la boîte d'envoi ET nos boîtes nommées (`ADRESSES_INTERNES`,
+  //    gestion.criterimmo@gmail.com). Les adresses personnelles des collègues restent : on continue la conversation avec eux, comme dans Gmail.
+  const nous = [ctx.adresseGestion, ...ADRESSES_INTERNES];
   const signature = (ctx.signature ?? '').trim();
   const corps = signature === '' ? '' : `\n\n${signature}`;
   const vide: Brouillon = {
@@ -356,12 +361,12 @@ export function preparerBrouillon(
 
   // À : le Reply-To s'il est CONNU (l'expéditeur a demandé qu'on réponde là), sinon l'expéditeur.
   const replyTo = adressesDe(origine.destReplyTo);
-  const a = nettoyerDestinataires(replyTo.length > 0 ? replyTo : [origine.de], [nous]);
+  const a = nettoyerDestinataires(replyTo.length > 0 ? replyTo : [origine.de], nous);
 
   if (voie === 'repondre') {
     // Répondre à l'expéditeur SEUL. Si l'expéditeur est nous-mêmes (on répond à notre propre envoi), la liste serait
     //   vide : on retombe alors sur les destinataires du message, qui sont les gens à qui l'on parlait.
-    const repli = a.length > 0 ? a : nettoyerDestinataires(adressesDe(origine.destA), [nous]);
+    const repli = a.length > 0 ? a : nettoyerDestinataires(adressesDe(origine.destA), nous);
     return { ...base, a: repli };
   }
 
@@ -370,14 +375,19 @@ export function preparerBrouillon(
   //   235, et c'est ce qui distingue « il n'y avait personne en copie » de « on ne sait pas qui était en copie ».
   const detaille = origine.destA != null || origine.destCc != null;
   if (detaille) {
-    const cc = nettoyerDestinataires([...adressesDe(origine.destA), ...adressesDe(origine.destCc)], [nous, ...a]);
-    const aFinal = a.length > 0 ? a : nettoyerDestinataires(adressesDe(origine.destA), [nous]);
-    return { ...base, a: aFinal, cc: nettoyerDestinataires(cc, [nous, ...aFinal]) };
+    const cc = nettoyerDestinataires([...adressesDe(origine.destA), ...adressesDe(origine.destCc)], [...nous, ...a]);
+    const aFinal = a.length > 0 ? a : nettoyerDestinataires(adressesDe(origine.destA), nous);
+    return { ...base, a: aFinal, cc: nettoyerDestinataires(cc, [...nous, ...aFinal]) };
   }
   // Rien de détaillé : on propose la liste FONDUE, et l'écran annonce qu'elle est à relire.
-  const fondus = nettoyerDestinataires(decouperAdresses(origine.destinatairesFondus), [nous, ...a]);
-  return { ...base, a, cc: fondus, destinatairesApproximatifs: true };
+  const fondus = nettoyerDestinataires(decouperAdresses(origine.destinatairesFondus), [...nous, ...a]);
+  // 🔴 (Arno, 03/12/2026) destinataires vraiment inconnus (ni détaillés, ni fondus) : « Répondre à tous » se comporte comme « Répondre », et le dit
+  return { ...base, a, cc: fondus, destinatairesApproximatifs: true, ...(fondus.length === 0 ? { repliSurRepondre: true } : {}) };
 }
+
+/** 🔴 (Arno, 03/12/2026) la phrase de « Répondre à tous » quand les destinataires du mail d'origine sont inconnus. Une seule formulation, partout. */
+export const MENTION_REPLI_SUR_REPONDRE =
+  'Destinataires du mail d’origine inconnus : « Répondre à tous » répond seulement à l’expéditeur. Ajoutez les autres à la main si besoin.';
 
 /** La phrase affichée quand les destinataires ne sont pas détaillés. Une seule formulation, partout. */
 export const MENTION_DESTINATAIRES_APPROXIMATIFS =

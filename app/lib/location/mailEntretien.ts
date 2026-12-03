@@ -331,8 +331,21 @@ export function suggestionsDeLaLigne(groupes: readonly GroupeSuggestions[], cont
  *  colonnes LOCATAIRE / PROPRIÉTAIRE(S) (qui peuvent maintenant être proposées). Deux personnes dans un même mail : refusé à l'envoi. PUR. */
 export function groupesUnDestinataire(l: Pick<LigneEntretien, 'locataire' | 'proprietaires' | 'contacts'>): string[][] {
   const emailsDe = (p: { email?: string | null; emails?: readonly string[] }): string[] => [...new Set([...(p.emails ?? []), ...(p.email ? [p.email] : [])])];
-  return [l.locataire.emails as string[], ...(l.proprietaires ?? []).map((p) => p.emails as string[]),
+  const groupes = [l.locataire.emails as string[], ...(l.proprietaires ?? []).map((p) => p.emails as string[]),
     ...(l.contacts?.locataires ?? []).map(emailsDe), ...(l.contacts?.proprietaires ?? []).map(emailsDe)].filter((g) => g.length > 0);
+  // 🔴 (03/12/2026, constaté sur le cas fictif g) la même personne lue deux fois — le propriétaire d'un bien vacant est à la fois « la personne de la ligne »
+  //    et « un propriétaire » — comptait pour DEUX destinataires : même « Répondre » à lui seul était refusé (« ce message s'adresse à plusieurs
+  //    locataires »). Deux groupes qui partagent une adresse sont UNE personne : réunis. La règle « un destinataire par mail » est inchangée.
+  const norme = (x: string): string => x.trim().toLowerCase();
+  const reunis: Set<string>[] = [];
+  for (const g of groupes) {
+    const s = new Set(g.map(norme).filter((x) => x !== ''));
+    const communs = reunis.filter((r) => [...s].some((x) => r.has(x)));
+    const fusion = new Set([...s, ...communs.flatMap((r) => [...r])]);
+    for (const c of communs) reunis.splice(reunis.indexOf(c), 1);
+    reunis.push(fusion);
+  }
+  return reunis.map((r) => [...r]).filter((g) => g.length > 0);
 }
 
 /** 🔴 (point 9) « Pièce jointe reçue — facture ? » : des pièces reçues dans la conversation de la ligne, et une échéance pas encore à jour. PUR. */

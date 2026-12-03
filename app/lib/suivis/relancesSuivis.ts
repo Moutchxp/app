@@ -66,8 +66,11 @@ export function planRelances(unites: readonly UniteRelance[], jour: string, r: P
     const dernier = jourDe(mails[mails.length - 1].le);
     if (dernier >= jour) continue; // un mail est déjà parti aujourd'hui : jamais deux le même jour
     const joursRelance = new Set(siens.filter((j) => j.sorte === 'relance').map((j) => j.jour));
-    const origine = [...mails].reverse().find((m) => !joursRelance.has(jourDe(m.le))) ?? mails[0];
-    if (origine.modele === null) continue; // message libre : aucun réglage
+    // 🔴🔴 (Arno, 03/12/2026) « Une réponse envoyée à la main depuis un suivi compte comme « dernier mail envoyé » pour ce dossier : la prochaine relance
+    //    automatique repart de sa date. » La réponse (un message libre, sans modèle) DÉCALE le délai (`dernier`, ci-dessus : le dernier mail, quel qu'il soit),
+    //    mais n'est pas le mail d'ORIGINE de la chaîne : l'origine reste le dernier mail À MODÈLE (hors relances). Aucun mail à modèle : aucun réglage, rien.
+    const origine = [...mails].reverse().find((m) => m.modele !== null && !joursRelance.has(jourDe(m.le))) ?? mails.find((m) => m.modele !== null);
+    if (origine === undefined || origine.modele === null) continue; // messages libres seulement : aucun réglage
     const base = baseDeModele(origine.modele);
     // un modèle d'origine : son réglage sous sa clé de base (« rappel » vaut pour « p_rappel ») ; un modèle ajouté : sous sa clé (« p_perso_3 ») — 🔴 (543) sa relance
     //    désactivée (`actif: false`, le défaut d'un modèle ajouté) : aucune relance

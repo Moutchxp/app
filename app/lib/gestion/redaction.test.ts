@@ -264,10 +264,13 @@ describe('garanties STATIQUES', () => {
   it('🔴 module PUR : rien qui puisse tirer `pg` jusque dans le navigateur, sur toute la chaîne', () => {
     const src = readFileSync('app/lib/gestion/redaction.ts', 'utf8');
     const imports = src.split('\n').filter((l) => /^\s*import\b/.test(l)).map((l) => l.trim());
-    expect(imports).toEqual(["import { sansChargeBase64 } from './imagesIntegrees';"]);
-    // …et le module importé est lui aussi sans aucun import : la chaîne s'arrête là.
-    const amont = readFileSync('app/lib/gestion/imagesIntegrees.ts', 'utf8');
-    expect(amont.split('\n').filter((l) => /^\s*import\b/.test(l))).toEqual([]);
+    // 🔴 (Arno, 03/12/2026) + `adresseInterne` : « Répondre à tous » retire NOS adresses, la liste centrale (une seule définition, jamais recopiée)
+    expect(imports).toEqual(["import { sansChargeBase64 } from './imagesIntegrees';", "import { ADRESSES_INTERNES } from './adresseInterne';"]);
+    // …et les modules importés sont eux aussi sans aucun import : la chaîne s'arrête là.
+    for (const f of ['imagesIntegrees', 'adresseInterne']) {
+      const amont = readFileSync(`app/lib/gestion/${f}.ts`, 'utf8');
+      expect(amont.split('\n').filter((l) => /^\s*import\b/.test(l))).toEqual([]);
+    }
   });
 
   it('il ne sait ni envoyer, ni lire une base, ni parler à Google', () => {
