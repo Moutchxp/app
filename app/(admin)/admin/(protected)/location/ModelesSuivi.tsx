@@ -132,12 +132,16 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
           const modifier = ouvert?.cle === m.cle && ouvert.mode === 'modifier';
           return (
             <li key={m.cle} className={`pls-modele pls-modele--${m.pour}`} data-modele={m.cle} data-destinataire={m.pour}>
-              <div className="pls-modele-tete">
-                <span className={`pls-etiquette pls-etiquette--${m.pour}`} data-etiquette-destinataire>{MOT_POUR[m.pour]}</span>
-                <Pastille reserve={m.reserve} />
-                <strong className="pls-modele-nom">{m.nom}</strong>
-                {(m.origine === 'perso' || m.modifie) && <span className="pls-modele-cat">{m.origine === 'perso' ? 'ajouté' : ''}{m.modifie ? 'modifié' : ''}</span>}
-                <span className="pls-badges">{m.badges.map((b) => <span key={b} className={`pls-badge${b === 'Envoi manuel' ? ' pls-badge--doux' : ''}`} data-badge={b}>{b}</span>)}</span>
+              {/* 🔴🔴 (Arno, 03/12/2026) la PREMIÈRE ligne : à gauche l'étiquette, la pastille et le nom (le nom se tronque, « … », texte complet au survol) ;
+                  à DROITE, regroupés, les badges d'envoi — jamais repliés */}
+              <div className="pls-modele-tete" data-modele-tete>
+                <span className="pls-modele-gauche">
+                  <span className={`pls-etiquette pls-etiquette--${m.pour}`} data-etiquette-destinataire>{MOT_POUR[m.pour]}</span>
+                  <Pastille reserve={m.reserve} />
+                  <strong className="pls-modele-nom" title={m.nom}>{m.nom}</strong>
+                  {(m.origine === 'perso' || m.modifie) && <span className="pls-modele-cat">{m.origine === 'perso' ? 'ajouté' : ''}{m.modifie ? 'modifié' : ''}</span>}
+                </span>
+                <span className="pls-badges" data-badges-envoi>{m.badges.map((b) => <span key={b} className={`pls-badge${b === 'Envoi manuel' ? ' pls-badge--doux' : ''}`} data-badge={b}>{b}</span>)}</span>
               </div>
               <div className="pls-modele-actions">
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-expanded={lire} onClick={() => { setEdition(null); setOuvert(lire ? null : { cle: m.cle, mode: 'lire' }); }} data-modele-action="lire">Lire</button>
@@ -255,10 +259,12 @@ export const CSS_MODELES = `
 .pls-legende-trame{padding:2px 8px;border-radius:6px}
 .pls-legende-trame--locataire{background:color-mix(in srgb, var(--color-svv-green) 7%, transparent);border-left:4px solid var(--color-svv-green)}
 .pls-legende-trame--proprietaire{background:color-mix(in srgb, var(--color-svv-red) 6%, transparent);border-left:4px solid var(--color-svv-red)}
-.pls-modele-tete{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px}
-.pls-modele-nom{overflow-wrap:anywhere}
+.pls-modele-tete{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.pls-modele-gauche{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow:hidden}
+.pls-modele-gauche > *:not(.pls-modele-nom){flex:0 0 auto}
+.pls-modele-nom{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pls-modele-cat{color:var(--color-svv-muted);font-size:.85rem}
-.pls-badges{display:flex;flex-wrap:wrap;gap:4px}
+.pls-badges{display:flex;flex-wrap:nowrap;gap:4px;flex:0 0 auto;margin-left:auto;justify-content:flex-end}
 .pls-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:700}
 .pls-badge--doux{background:var(--color-svv-line);color:var(--color-svv-ink)}
 .pls-modele-actions{display:flex;flex-wrap:wrap;gap:6px}

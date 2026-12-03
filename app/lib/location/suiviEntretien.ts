@@ -57,6 +57,7 @@ export interface LigneEntretien {
   echeances: EcheanceEntretien[]; realisations: RealisationEntretien[];
   /** 🔴 (lot E2) la boîte annexe de la ligne : les mails partis d'elle (528), la conversation (fils, nombre, non lus — le lu / non lu de Gmail). */
   mails?: MailVingtEnvoye[]; echanges?: EchangesVingt;
+  /** 🔴🔴 (Arno, 03/12/2026) l'enveloppe de conversation : le nombre d'échanges, la couleur (rouge / orange / vert), l'info-bulle ; absente : aucune conversation */ enveloppe?: import('./enveloppeConversation').EtatEnveloppe;
   /** 🔴 (lot E2, point 9) les pièces jointes REÇUES dans la conversation de la ligne : « Pièce jointe reçue — facture ? » */
   piecesRecues?: { pieceId: number; nom: string; filId: number; messageId: number; recuLe: string | null }[];
   /** 🔴 (lot F2) l'historique des relances de la ligne : les appels notés (ce locataire) et les alertes internes du bien */

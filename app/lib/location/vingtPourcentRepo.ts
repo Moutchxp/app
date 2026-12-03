@@ -7,6 +7,8 @@ import type { ArreteComptes } from './arreteComptes';
 import { lireRestitutionsFaites, restitutionVingtDisponible, SQL_SANS_RESTITUTION_EN_COURS } from './restitutionVingtRepo';
 import { agosOfficielles, datesManquantes, echangesDeLaLigne, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type SuiviVingtLu } from './vingtPourcent';
 import { contactsDesGroupes } from './contactsGroupesRepo';
+import { messagesEnveloppeDesFils } from './mailVingtPourcentRepo';
+import { etatEnveloppe, type MessageEnveloppe } from './enveloppeConversation';
 import { comptesDesFils, mailsEnvoyesDesSorties, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
 import { nonLusDesMessages } from '../gestion/lectureGmail';
 import { depsNonLusCibles } from '../gestion/lectureGmailReel';
@@ -117,6 +119,11 @@ export async function lireSuiviVingtPourcent(o: {
   const avecNonLus = (e: NonNullable<LigneVingtPourcent['echanges']>): NonNullable<LigneVingtPourcent['echanges']> =>
     (recusNonLus === null ? e : { ...e, nonLus: e.fils.reduce((n, f) => n + (recusNonLus.get(f) ?? 0), 0) });
   for (const l of lignes) { const e = echangesDeLaLigne(l.mails ?? [], comptes); if (e !== null) l.echanges = avecNonLus(e); }
+  // 🔴🔴 (Arno, 03/12/2026) l'enveloppe de conversation de chaque ligne (et de chaque restitution faite)
+  const messagesEnv = await messagesEnveloppeDesFils(fils).catch(() => new Map<number, MessageEnveloppe[]>());
+  const enveloppeDe = (siens: readonly { filId?: number | null }[]) => etatEnveloppe([...new Set(siens.map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))]
+    .flatMap((f) => messagesEnv.get(f) ?? []), siens.filter((m) => m.filId == null).length);
+  for (const l of lignes) { const e = enveloppeDe(l.mails ?? []); if (e !== null) l.enveloppe = e; }
   // 🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus suit la sortie : lignes et « Restitutions faites »
   const montants = await montantsDesSorties([...lignes.map((l) => l.sortieId), ...faites.map((f) => f.sortieId)]).catch(() => new Map<number, LigneVingtPourcent['montantVingt']>());
   for (const l of lignes) if (montants.has(l.sortieId)) l.montantVingt = montants.get(l.sortieId) ?? null;
@@ -129,6 +136,8 @@ export async function lireSuiviVingtPourcent(o: {
     if (m !== undefined && m.length > 0) f.mails = m;
     const e = echangesDeLaLigne(f.mails ?? [], comptes);
     if (e !== null) f.echanges = avecNonLus(e);
+    const env = enveloppeDe(f.mails ?? []);
+    if (env !== null) f.enveloppe = env;
   }
   const manquantes = datesManquantes(lignes.flatMap((l) => {
     const p = parLot.get(l.lotId)!;

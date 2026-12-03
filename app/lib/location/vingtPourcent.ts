@@ -144,6 +144,7 @@ export interface LigneVingtPourcent {
    * (envoyés + reçus) et la date du dernier ; absents : aucun échange.
    */
   echanges?: EchangesVingt;
+  /** 🔴🔴 (Arno, 03/12/2026) l'enveloppe de conversation : le nombre d'échanges, la couleur (rouge / orange / vert), l'info-bulle ; absente : aucune conversation */ enveloppe?: import('./enveloppeConversation').EtatEnveloppe;
   /** 🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus (calculé ou saisi) ; `null` : « Montant des 20 % à saisir » ; absent : non lu */
   montantVingt?: MontantVingt | null;
   /** 🔴 (Arno, 25/11/2026, 22h06, mail au partenaire) le syndic EN COURS de la copropriété (nom du cabinet) ; `null` : aucun ; absent : non lu */
@@ -433,6 +434,7 @@ export interface RestitutionFaite {
   motifDifference?: string | null;
   /** 🔴🔴 (Arno, 25/11/2026) « l'historique des mails doit suivre le locataire quelle que soit la catégorie » : les échanges de la SORTIE, jusqu'ici */
   mails?: MailVingtEnvoye[]; echanges?: EchangesVingt;
+  /** 🔴🔴 (Arno, 03/12/2026) l'enveloppe de conversation : le nombre d'échanges, la couleur (rouge / orange / vert), l'info-bulle ; absente : aucune conversation */ enveloppe?: import('./enveloppeConversation').EtatEnveloppe;
   /** 🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus ; `null` : à saisir ; absent : non lu */
   montantVingt?: MontantVingt | null;
   /**

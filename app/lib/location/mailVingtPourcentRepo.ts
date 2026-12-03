@@ -119,3 +119,30 @@ export async function recusDesFils(filIds: readonly number[]): Promise<{ id: num
         AND NOT EXISTS (SELECT 1 FROM gestion_affectation am WHERE am.message_id = m.id AND am.actif)`, [[...filIds]]);
   return rows.map((r) => ({ id: Number(r.id), fil: Number(r.fil), messageIdRfc: r.rfc, threadId: r.fil_gmail }));
 }
+
+/**
+ * 🔴🔴 (Arno, 03/12/2026) L'ENVELOPPE DE CONVERSATION : les messages de chaque fil (comptés comme `comptesDesFils` : un mail déplacé vers une autre carte n'y est
+ * plus), leur sens, leur date (Paris), et le nombre de leurs VRAIES pièces — la règle de la Gestion (`vraiesPiecesDuMessage` : images de signature et fichiers
+ * système écartés). LECTURE SEULE.
+ */
+export async function messagesEnveloppeDesFils(filIds: readonly number[]): Promise<Map<number, import('./enveloppeConversation').MessageEnveloppe[]>> {
+  const out = new Map<number, import('./enveloppeConversation').MessageEnveloppe[]>();
+  if (filIds.length === 0) return out;
+  const { vraiesPiecesDuMessage } = await import('../gestion/piecesConversation');
+  const avecIntegree = await colonneExisteMemo('gestion_piece', 'integree');
+  const { rows } = await query<{ fil: string; sens: 'recu' | 'envoye'; le: string | null; pieces: { id: number; nom: string; type: string | null; taille: number | null; integree: boolean | null }[] | null }>(
+    `SELECT m.fil_id::text AS fil, m.sens, to_char(m.recu_le AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI') AS le,
+            (SELECT json_agg(json_build_object('id', p.id, 'nom', coalesce(nullif(btrim(p.nom_usage), ''), p.nom_fichier), 'type', p.type_mime, 'taille', p.taille_octets,
+                     'integree', ${avecIntegree ? 'p.integree' : 'NULL'})) FROM gestion_piece p WHERE p.message_id = m.id) AS pieces
+       FROM gestion_message m
+      WHERE m.fil_id = ANY($1::bigint[])
+        AND NOT EXISTS (SELECT 1 FROM gestion_affectation am WHERE am.message_id = m.id AND am.actif)
+      ORDER BY m.recu_le, m.id`, [[...filIds]]);
+  for (const r of rows) {
+    const pieces = (r.pieces ?? []).map((p) => ({ pieceId: p.id, nomFichier: p.nom ?? '', typeMime: p.type, tailleOctets: p.taille, integree: p.integree, disponible: true, motifNonStocke: null, empreinte: null }));
+    const l = out.get(Number(r.fil)) ?? [];
+    l.push({ sens: r.sens === 'recu' ? 'recu' : 'envoye', le: r.le, vraiesPieces: vraiesPiecesDuMessage(pieces as never).length });
+    out.set(Number(r.fil), l);
+  }
+  return out;
+}

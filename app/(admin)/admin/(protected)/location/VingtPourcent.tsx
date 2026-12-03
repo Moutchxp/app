@@ -1,5 +1,6 @@
 'use client';
 
+import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
 import { BandeauModuleInactif, InterrupteurModule } from './InterrupteurModule';
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
@@ -136,7 +137,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   }, [mailInitial, lu]);
   return (
     <div className="loc-page vgp" data-ecran-vingt-pourcent>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_FENETRE_RESTITUTION}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_FENETRE_RESTITUTION + CSS_ENVELOPPE}</style>
       {retour}
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite */}
@@ -379,6 +380,7 @@ function ConcerneDuBloc({ l, seul, deplie, aujourdhui, logement, onRestituer }: 
               : <span className="vgp-incertaine" data-vgp-statut-court>Date provisoire → {TITRES_CATEGORIES[cat]}</span>}
           </span>
           <span className="vgp-ligne-boutons">
+            <EnveloppeLigne e={l.enveloppe} repere={String(l.sortieId)} onOuvrir={() => allerALaConversation(() => undefined, `[data-vgp-concerne="${l.sortieId}"]`)} />
             <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onRestituer(l)} data-vgp-restituer-concerne={l.sortieId}>{LIBELLE_FAIRE_RESTITUTION}</button>
           </span>
         </div>)}
@@ -604,6 +606,8 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
           </span>
           <span className="vgp-ligne-actions">
           <span className="vgp-ligne-boutons">
+            {/* 🔴🔴 (Arno, 03/12/2026) l'enveloppe de la conversation, à GAUCHE de la fiche ; au clic, la ligne se déplie sur ses « Échanges » (lecture seule) */}
+            <EnveloppeLigne e={l.enveloppe} repere={String(l.sortieId)} onOuvrir={() => allerALaConversation(() => setOuvert(true), `[data-vgp-sortie="${l.sortieId}"]`)} />
             <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onFiche({ immeuble: l.immeuble ?? null, lotId: l.lotId })}
               data-vgp-fiche={l.sortieId}>{l.copropriete === null ? 'Créer la copropriété' : 'Fiche copropriété'}</button>
             {/* 🔴 Arno (24/11/2026) — « Restitution faite » : la fenêtre (inchangée) ; enregistrée, la ligne quitte la liste */}
@@ -686,6 +690,7 @@ function LigneFaite({ f, onAnnule }: { f: RestitutionFaite; onAnnule: () => void
           {l !== undefined && (
             <span className="vgp-ligne-actions">
               <span className="vgp-ligne-boutons">
+                <EnveloppeLigne e={f.enveloppe} repere={`faite-${f.id}`} onOuvrir={() => allerALaConversation(() => setOuvert(true), `[data-vgp-faite="${f.id}"]`)} />
                 <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" onClick={() => onFiche({ immeuble: l.immeuble ?? null, lotId: l.lotId })}
                   data-vgp-fiche-faite={f.id}>{l.copropriete === null ? 'Créer la copropriété' : 'Fiche copropriété'}</button>
               </span>

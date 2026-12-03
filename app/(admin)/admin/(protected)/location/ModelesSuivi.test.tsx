@@ -123,3 +123,18 @@ describe('🔴🔴 (Arno, 03/12/2026) le code couleur de la carte', () => {
     expect(container.querySelector('[data-modele-champ="pour"]')?.textContent).toContain('Locataire');
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026) les badges d’envoi : sur la PREMIÈRE ligne, regroupés à DROITE', () => {
+  it('la tête : à gauche l’étiquette, la pastille, le nom (tronqué, texte complet au survol) ; à droite les badges, jamais repliés ; les boutons dessous', async () => {
+    await monter();
+    const tete = container.querySelector('[data-modele="rappel"] [data-modele-tete]')!;
+    const enfants = [...tete.children].map((x) => x.className);
+    expect(enfants).toEqual(['pls-modele-gauche', 'pls-badges']);
+    expect([...tete.querySelectorAll('[data-badges-envoi] [data-badge]')].map((b) => b.textContent)).toEqual(['Premier mail', 'Relance', 'Envoi manuel']);
+    expect(tete.querySelector('.pls-modele-nom')?.getAttribute('title')).toBe('Rappel — attestation d’assurance habitation');
+    expect(tete.nextElementSibling?.className).toBe('pls-modele-actions');
+    const css = (await import('./ModelesSuivi')).CSS_MODELES;
+    expect(css).toContain('.pls-badges{display:flex;flex-wrap:nowrap;gap:4px;flex:0 0 auto;margin-left:auto;justify-content:flex-end}');
+    expect(css).toContain('.pls-modele-nom{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+  });
+});

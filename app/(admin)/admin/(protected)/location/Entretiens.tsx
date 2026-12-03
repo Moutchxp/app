@@ -45,6 +45,7 @@ import { formulePour } from '../../../../lib/gestion/mailSyndic';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import { TEINTES_CATEGORIES_SUIVI } from '../../../../lib/suivis/couleursCategories';
+import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
 import {
   categorieLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
@@ -327,7 +328,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
     <SuiviCtx.Provider value={config}>
     <LignesCtx.Provider value={lu.etat === 'ok' ? lu.data.lignes : AUCUNE_LIGNE}>
     <div className="loc-page vgp ent" data-ecran-entretiens data-ecran-suivi={config.cle}>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS + CSS_ENVELOPPE}</style>
       {retour}
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite : « Actif » (vert) / « Inactif » (rouge) */}
@@ -473,6 +474,11 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
       </>}
       droite={<span className="vgp-ligne-boutons">
         {/* 🔴🔴 (Arno, 01/12/2026, 16h59) la fiche reçoit l'adresse de départ (`?retour=`) : son « ← Retour » ramène ici, dans cet état */}
+        {/* 🔴🔴 (Arno, 03/12/2026) l'enveloppe de la conversation de la ligne, juste à GAUCHE de « Fiche du bien » (sans conversation : sa place, vide) ; au clic, la
+            ligne se déplie sur ses « Échanges » (la vue de lecture — en Location, lecture seule) */}
+        <EnveloppeLigne e={l.enveloppe} repere={l.cle} onOuvrir={() => allerALaConversation(() => setOuvert(true), `[data-ent-ligne="${CSS.escape(l.cle)}"]`, () => {
+          const b = document.querySelector<HTMLButtonElement>(`[data-ent-blocs="${CSS.escape(l.cle)}"] [data-ent-bloc="echanges"]`);
+          if (b !== null && b.getAttribute('data-ent-bloc-ouvert') !== '1') b.click(); })} />
         <a className="svv-btn svv-btn-outline gst-btn vgp-restituer" href={`/admin/location/bien/${l.lotId}`} data-ent-fiche={l.lotId}
           onClick={(e) => { e.currentTarget.href = avecRetour(`/admin/location/bien/${l.lotId}`, retourIci()); }}>Fiche du bien</a>
         <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-restituer" disabled={!peutFacturer || l.echeances.length === 0}

@@ -14,7 +14,8 @@ import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './ent
 import { categorieLigne, compteursEntretiens, nouvelleDateAnniversaire, PROPRIETAIRE_A_RENSEIGNER, verifierFactureRecue, type EcheanceEntretien, type LigneEntretien, type RealisationEntretien, type SuiviEntretiensLu , type StatutEcheance } from './suiviEntretien';
 import { PIECE_MAX_OCTETS, refusPiece, typePiece } from './validationSortie';
 import { mailsEnvoyesDesLignes, piecesRecuesDesFils } from './mailEntretienRepo';
-import { comptesDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
+import { comptesDesFils, messagesEnveloppeDesFils, recusDesFils, recusNonLusDesFils } from './mailVingtPourcentRepo';
+import { etatEnveloppe, type MessageEnveloppe } from './enveloppeConversation';
 import { echangesDeLaLigne } from './vingtPourcent';
 import { contactsDesGroupes } from './contactsGroupesRepo';
 import { reserveDeLigne, type ReserveModeles } from './mailEntretien';
@@ -243,6 +244,14 @@ export async function boiteDesLignes(lignes: LigneEntretien[], depsNonLus: Param
   const mails = await lireMails([...new Set(lignes.map((l) => l.lotId))]).catch(() => new Map<string, NonNullable<LigneEntretien['mails']>>());
   for (const l of lignes) { const m = mails.get(l.cle); if (m !== undefined && m.length > 0) l.mails = m; }
   const fils = [...new Set([...mails.values()].flat().map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))];
+  // 🔴🔴 (Arno, 03/12/2026) l'enveloppe de conversation de chaque ligne : ses fils réunis (et ses mails partis pas encore relevés)
+  const messages = await messagesEnveloppeDesFils(fils).catch(() => new Map<number, MessageEnveloppe[]>());
+  for (const l of lignes) {
+    const siens = l.mails ?? [];
+    const e = etatEnveloppe([...new Set(siens.map((m) => m.filId).filter((f): f is number => typeof f === 'number' && f > 0))].flatMap((f) => messages.get(f) ?? []),
+      siens.filter((m) => m.filId == null).length);
+    if (e !== null) l.enveloppe = e;
+  }
   if (fils.length === 0) return;
   const comptes = await comptesDesFils(fils).catch(() => new Map<number, { nombre: number; dernierLe: string | null }>());
   const recus = avecNonLus ? await recusDesFils(fils).catch(() => null) : [];
