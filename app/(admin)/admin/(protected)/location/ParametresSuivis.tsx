@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { CONFIGS_SUIVIS } from '../../../../lib/suivis/configSuivis';
 import { pastilleDeCategorie, type ReserveModele } from '../../../../lib/suivis/modelesMail';
-import { BORNES, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
+import { BORNES, erreurNombre, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
 import { ChampNombre } from './ChampNombre';
 import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
 import { ListeChoix } from './ListeChoix';
@@ -30,6 +30,30 @@ import { CarteModelesSuivi, CSS_MODELES } from './ModelesSuivi';
  * ⚠️ AUCUN IMPORT QUI TIRE `pg` (les types du dépôt seulement).
  */
 const API_SUIVIS = '/api/admin/location/suivis';
+
+/**
+ * 🔴🔴 (Arno, 03/12/2026) « Toute modification […] doit être réellement enregistrée, et Arno doit le VOIR » : le bouton « Enregistrer » du PIED de la modale
+ * (à côté d'« Annuler », comme les autres onglets des Paramètres), actif dès qu'une valeur a changé et qu'aucune n'est refusée ; « Enregistré ✓ » ensuite.
+ * La page du suivi lui dit où elle en est (`PiedSuivisCtx`).
+ */
+export interface EtatPiedSuivis { modifie: boolean; disponible: boolean; erreurs: number; envoi: boolean; message: { ok: boolean; texte: string } | null; enregistrer: () => void }
+export const PiedSuivisCtx = createContext<((p: EtatPiedSuivis | null) => void) | null>(null);
+
+/** Les valeurs refusées de la saisie, champ par champ (la clé : le `data-reglage` du champ). PUR. */
+export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie): Record<string, string> {
+  const e: Record<string, string> = {};
+  const v = (k: string, t: string, b: readonly [number, number], u = ''): void => { const x = erreurNombre(t, b, u); if (x !== null) e[k] = x; };
+  v('joursAvant', s.joursAvant, BORNES.joursAvant, 'jours'); v('heureDebut', s.heureDebut, [0, 23], 'h'); v('heureFin', s.heureFin, [1, 24], 'h');
+  if (e.heureDebut === undefined && e.heureFin === undefined && Number(s.heureFin) <= Number(s.heureDebut)) e.heureFin = 'L’heure de fin doit être après l’heure de début.';
+  for (const r of s.relances) { v(`relance.${r.modele}.delaiJours`, r.delaiJours, BORNES.delai, 'jours'); v(`relance.${r.modele}.maxRelances`, r.maxRelances, BORNES.max); }
+  for (const [k, t] of Object.entries(s.periodicites)) v(`periodicite.${k}`, t, BORNES.periodicite, 'mois');
+  if (c === 'taxe_fonciere') {
+    if (!/^\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/.test(s.echeance)) e.echeanceMoisJour = 'Un jour et un mois, au format JJ/MM.';
+    v('joursFenetre', s.joursFenetre, BORNES.fenetre, 'jours');
+  }
+  v('cadenceAlerteJours', s.cadenceAlerteJours, BORNES.cadence, 'jours');
+  return e;
+}
 const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x) => x.adresse === a)!.cle;
 
 export function OngletSuivis({ suivi, onSuivi }: { suivi: AdresseSuivi; onSuivi: (s: AdresseSuivi) => void }) {
@@ -133,6 +157,17 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const [message, setMessage] = useState<{ ok: boolean; texte: string; carte: string } | null>(null);
   const [confirmer, setConfirmer] = useState<{ sorte: 'premier' | 'relances'; actif: boolean } | null>(null);
   const relire = (): void => setVersion((v) => v + 1);
+  // 🔴🔴 (Arno, 03/12/2026) le pied de la modale : « Enregistrer » actif dès qu'une valeur a changé (et qu'aucune n'est refusée)
+  const poserPied = useContext(PiedSuivisCtx);
+  const refEnregistrer = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    if (poserPied === null) return;
+    if (d === null || saisie === null) { poserPied(null); return; }
+    const modifie = JSON.stringify(versCorps(cle, saisie)) !== JSON.stringify(versCorps(cle, versSaisie(d.reglages)));
+    poserPied({ modifie, disponible: d.disponible, erreurs: Object.keys(erreursDeLaSaisie(cle, saisie)).length, envoi, message: message !== null && message.carte === 'pied' ? { ok: message.ok, texte: message.texte } : null,
+      enregistrer: () => refEnregistrer.current() });
+  }, [d, saisie, envoi, message, cle, poserPied]);
+  useEffect(() => () => poserPied?.(null), [poserPied]);
   /** 🔴 (03/12/2026) après un geste sur les modèles : la saisie reprend les réglages relus (un remplaçant a pu être posé), sans démonter la page */
   const resynchroniser = useRef(false);
   useEffect(() => {
@@ -147,20 +182,26 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   if (d === null || vue === null || saisie === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
   const r = d.reglages;
   const maj = (x: Partial<Saisie>): void => { setSaisie({ ...saisie, ...x }); setMessage(null); };
+  // 🔴🔴 (Arno, 03/12/2026) les valeurs refusées CLAIREMENT, sous le champ (vide, négative, non entière, hors bornes) ; « Enregistrer » attend qu'il n'y en ait plus
+  const erreurs = erreursDeLaSaisie(cle, saisie);
+  const erreurDe = (k: string): ReactNode => (erreurs[k] !== undefined ? <span className="pls-erreur" role="alert" data-erreur-champ={k}>{erreurs[k]}</span> : null);
   const enregistrer = async (carte: string): Promise<void> => {
+    if (Object.keys(erreursDeLaSaisie(cle, saisie)).length > 0) { setMessage({ ok: false, carte, texte: 'Rien n’est enregistré : corrigez d’abord les valeurs signalées en rouge.' }); return; }
     setEnvoi(true); setMessage(null);
     try {
       const rep = await fetch(API_SUIVIS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
         body: JSON.stringify({ action: 'reglages', suivi: cle, reglages: versCorps(cle, saisie) }) });
       const x = await rep.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; changements?: number; reglages?: ReglagesSuivi };
       if (x.etat === 'ok') {
-        setMessage({ ok: true, carte, texte: x.changements === 0 ? 'Aucun changement : rien n’a été enregistré.' : `Réglages enregistrés (${x.changements} changement${(x.changements ?? 0) > 1 ? 's' : ''}, au journal).` });
+        setMessage({ ok: true, carte, texte: x.changements === 0 ? 'Aucun changement : rien n’a été enregistré.'
+          : carte === 'pied' ? `Enregistré ✓ — ${x.changements} changement${(x.changements ?? 0) > 1 ? 's' : ''}, au journal des réglages.` : `Réglages enregistrés (${x.changements} changement${(x.changements ?? 0) > 1 ? 's' : ''}, au journal).` });
         if (x.reglages !== undefined) setSaisie(versSaisie(x.reglages));
         relire(); return;
       }
       setMessage({ ok: false, carte, texte: x.motif ?? x.message ?? (rep.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement refusé.') });
     } catch { setMessage({ ok: false, carte, texte: 'Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.' }); } finally { setEnvoi(false); }
   };
+  refEnregistrer.current = () => { void enregistrer('pied'); };
   const poser = async (sorte: 'premier' | 'relances', actif: boolean): Promise<void> => {
     setEnvoi(true); setMessage(null);
     let refus: string | null = null;
@@ -212,11 +253,11 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
               : `Les rappels partiront RÉELLEMENT aux ${qui}, depuis gestion@, à partir du prochain passage (${r.reportJourOuvre ? 'un jour ouvré, ' : ''}${texteCreneau(r)}) : ${n} mail${n > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`)} />
         <div className="pls-champs">
           <label className="pls-champ">{tf ? `Nombre de jours avant l’échéance du ${echeanceTf}` : 'Nombre de jours avant l’échéance'}
-            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursAvant} onChange={(e) => maj({ joursAvant: e.target.value })} data-reglage="joursAvant" aria-describedby={`pls-defaut-ja-${cle}`} /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursAvant} onChange={(e) => maj({ joursAvant: e.target.value })} data-reglage="joursAvant" aria-describedby={`pls-defaut-ja-${cle}`} />{erreurDe('joursAvant')}</label>
           <label className="pls-champ">Créneau d’envoi : heure de début
-            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureDebut} onChange={(e) => maj({ heureDebut: e.target.value })} data-reglage="heureDebut" /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureDebut} onChange={(e) => maj({ heureDebut: e.target.value })} data-reglage="heureDebut" />{erreurDe('heureDebut')}</label>
           <label className="pls-champ">Heure de fin
-            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureFin} onChange={(e) => maj({ heureFin: e.target.value })} data-reglage="heureFin" /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureFin} onChange={(e) => maj({ heureFin: e.target.value })} data-reglage="heureFin" />{erreurDe('heureFin')}</label>
           <label className="pls-case"><input type="checkbox" checked={saisie.reportJourOuvre} onChange={(e) => maj({ reportJourOuvre: e.target.checked })} data-reglage="reportJourOuvre" />
             Si le jour tombe un samedi, un dimanche ou un jour férié, envoyer le jour ouvré suivant</label>
           <div className="pls-champ pls-champ--large">Modèle de mail utilisé
@@ -248,13 +289,14 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
                   Relance activée pour ce modèle</label>}
                 <div className="pls-champs">
                   <label className="pls-champ">Délai de relance (jours, depuis le mail précédent)
-                    <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.delaiJours} onChange={(e) => set({ delaiJours: e.target.value })} data-reglage={`relance.${x.modele}.delaiJours`} /></label>
+                    <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.delaiJours} onChange={(e) => set({ delaiJours: e.target.value })} data-reglage={`relance.${x.modele}.delaiJours`} />{erreurDe(`relance.${x.modele}.delaiJours`)}</label>
                   <label className="pls-champ">Nombre maximum de relances
-                    <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.maxRelances} onChange={(e) => set({ maxRelances: e.target.value })} data-reglage={`relance.${x.modele}.maxRelances`} /></label>
+                    <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.maxRelances} onChange={(e) => set({ maxRelances: e.target.value })} data-reglage={`relance.${x.modele}.maxRelances`} />{erreurDe(`relance.${x.modele}.maxRelances`)}</label>
                   <div className="pls-champ pls-champ--large">Modèle de mail de relance
                     <ListeChoix options={options} valeur={x.modeleRelance} onChange={(v) => set({ modeleRelance: v })} vide={null} classe="pls-saisie" libelle={`Modèle de relance après « ${libelleModele(x.modele)} »`} donnees={{ 'data-reglage': `relance.${x.modele}.modeleRelance` }} /></div>
                 </div>
-                <p className="plo-note" data-phrase-relance={x.modele}>{x.actif === false ? 'Relance désactivée pour ce modèle : aucune relance ne suit un mail envoyé avec lui. ' : ''}{Number.isInteger(delai) && Number.isInteger(max) ? phraseRelance({ delaiJours: delai, maxRelances: max }) : 'Saisissez un nombre entier de jours et de relances.'}</p>
+                {/* 🔴 (Arno, 03/12/2026) la phrase suit IMMÉDIATEMENT la saisie (délai ET maximum) ; 0 : « Aucune relance automatique pour ce modèle. » */}
+                <p className="plo-note" data-phrase-relance={x.modele}>{x.actif === false ? 'Relance désactivée pour ce modèle : aucune relance ne suit un mail envoyé avec lui. ' : ''}{erreurs[`relance.${x.modele}.delaiJours`] === undefined && erreurs[`relance.${x.modele}.maxRelances`] === undefined ? phraseRelance({ delaiJours: delai, maxRelances: max }) : 'Saisissez un nombre entier de jours et de relances.'}</p>
               </li>);
           })}
         </ul>
@@ -271,12 +313,12 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
         <div className="pls-champs">
           {Object.keys(saisie.periodicites).map((k) => (
             <label key={k} className="pls-champ">{cle === 'entretiens' ? `${LIBELLES_PERIODICITE[k] ?? k} : périodicité par défaut (mois)` : 'Périodicité par défaut (mois)'}
-              <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.periodicites[k]} onChange={(e) => maj({ periodicites: { ...saisie.periodicites, [k]: e.target.value } })} data-reglage={`periodicite.${k}`} /></label>))}
+              <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.periodicites[k]} onChange={(e) => maj({ periodicites: { ...saisie.periodicites, [k]: e.target.value } })} data-reglage={`periodicite.${k}`} />{erreurDe(`periodicite.${k}`)}</label>))}
           {tf && <>
             <label className="pls-champ">Échéance de chaque année (JJ/MM)
-              <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.echeance} onChange={(e) => maj({ echeance: e.target.value })} data-reglage="echeanceMoisJour" placeholder="ex. 15/10" /></label>
+              <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.echeance} onChange={(e) => maj({ echeance: e.target.value })} data-reglage="echeanceMoisJour" placeholder="ex. 15/10" />{erreurDe('echeanceMoisJour')}{erreurDe('echeanceMoisJour')}</label>
             <label className="pls-champ">Catégorie « Alerte » : nombre de jours avant l’échéance
-              <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursFenetre} onChange={(e) => maj({ joursFenetre: e.target.value })} data-reglage="joursFenetre" /></label>
+              <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursFenetre} onChange={(e) => maj({ joursFenetre: e.target.value })} data-reglage="joursFenetre" />{erreurDe('joursFenetre')}</label>
             <label className="pls-champ">Lancement du calendrier (une échéance antérieure ne compte pas)
               <input className="pls-saisie" type="date" value={saisie.lancement} onChange={(e) => maj({ lancement: e.target.value })} data-reglage="lancement" /></label>
           </>}
@@ -335,7 +377,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
       <Carte numero={8} titre="Alertes au service gestion" donnee="alertes">
         <div className="pls-champs">
           <label className="pls-champ">Une alerte tous les (jours), après le passage en « Dépassé »
-            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.cadenceAlerteJours} onChange={(e) => maj({ cadenceAlerteJours: e.target.value })} data-reglage="cadenceAlerteJours" /></label>
+            <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.cadenceAlerteJours} onChange={(e) => maj({ cadenceAlerteJours: e.target.value })} data-reglage="cadenceAlerteJours" />{erreurDe('cadenceAlerteJours')}</label>
         </div>
         {bouton('alertes')}
         {cle === 'entretiens' ? <SectionAlertesGestion reglages={r} /> : vue.annuel !== null && <BlocAlertesSuivi cfg={cfg} lu={vue.annuel} reglages={r} onRelire={relire} />}
@@ -379,4 +421,5 @@ textarea.pls-saisie{min-height:140px;padding:8px 10px;line-height:1.45;resize:ve
 .pls-relance{border:1px solid var(--color-svv-line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .pls-boutons{justify-content:flex-start}
 .pls-bornes{margin:0;font-size:.85rem}
+.pls-erreur{display:block;color:var(--color-svv-red);font-weight:700;font-size:.82rem;margin-top:2px}
 `;

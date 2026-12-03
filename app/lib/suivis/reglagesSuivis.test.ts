@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  dansLeCreneau, differencesReglages, jourDuPremierEnvoi, jourDuProchainPassageRegle, MODELES_RELANCABLES, phraseRelance, REGLAGES_PAR_DEFAUT, reglagesParDefaut,
+  dansLeCreneau, differencesReglages, jourDuPremierEnvoi, jourDuProchainPassageRegle, MODELES_RELANCABLES, phraseRelance, erreurNombre, REGLAGES_PAR_DEFAUT, reglagesParDefaut,
   verifierReglages, type ReglagesSuivi,
 } from './reglagesSuivis';
 import { jourDuMailQuinzeSeptembre } from './passagesSuivis';
@@ -69,6 +69,11 @@ describe('🔴🔴 le calendrier réglé : jour ouvré, créneau, délai avant l
   });
   it('la phrase d’explication des relances, en français simple', () => {
     expect(phraseRelance({ delaiJours: 10, maxRelances: 3 })).toBe('Une relance part 10 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    // 🔴 (Arno, 03/12/2026) l'accord, et 0 : aucune relance
+    expect(phraseRelance({ delaiJours: 1, maxRelances: 1 })).toBe('Une relance part 1 jour après le dernier mail envoyé, au maximum 1 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    expect(phraseRelance({ delaiJours: 15, maxRelances: 0 })).toBe('Aucune relance automatique pour ce modèle.');
+    expect([erreurNombre('3', [0, 20]), erreurNombre(' ', [0, 20]), erreurNombre('-1', [0, 20]), erreurNombre('1.5', [0, 20]), erreurNombre('abc', [0, 20]), erreurNombre('0', [1, 365], 'jours')])
+      .toEqual([null, 'Valeur obligatoire.', 'Un nombre négatif n’est pas accepté.', 'Un nombre entier est attendu (sans virgule).', 'Un nombre entier est attendu (sans virgule).', 'Entre 1 et 365 jours.']);
   });
 });
 

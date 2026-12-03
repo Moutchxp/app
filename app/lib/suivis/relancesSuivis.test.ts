@@ -113,3 +113,22 @@ describe('🔴🔴 (Arno, 03/12/2026, 543) un modèle AJOUTÉ : sa propre ligne,
     expect(planRelances([], '2026-12-11', r, [])).toEqual({ relances: [], arrets: [], ignores: [] });
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026) le moteur respecte le maximum DE CHAQUE MODÈLE', () => {
+  const avecMax = (max: number): ReglagesSuivi => ({ ...R, relances: R.relances.map((x) => (x.modele === 'rappel' ? { ...x, delaiJours: 10, maxRelances: max } : x)) });
+  it('maximum 0 : aucune relance, jamais (et pas d’arrêt « épuisées » non plus)', () => {
+    for (const jour of ['2026-12-11', '2026-12-31', '2027-01-10']) expect(planRelances([unite()], jour, avecMax(0), [])).toEqual({ relances: [], arrets: [], ignores: [] });
+  });
+  it('maximum 1 : une relance, puis plus aucune au-delà (« relances épuisées »)', () => {
+    expect(planRelances([unite()], '2026-12-11', avecMax(1), []).relances.map((x) => x.rang)).toEqual([1]);
+    const u = unite({ mails: [{ le: '2026-12-01T09:05', modele: 'rappel', a: [] }, { le: '2026-12-11T09:10', modele: 'rappel', a: [] }] });
+    const p = planRelances([u], '2027-01-04', avecMax(1), [relance('2026-12-11', 1)]);
+    expect(p.relances).toEqual([]);
+    expect(p.arrets.map((x) => x.raison)).toEqual(['relances_epuisees']);
+  });
+  it('le maximum d’un modèle ne vaut que pour lui : « rappel » à 0, « depasse » garde le sien', () => {
+    const r = avecMax(0);
+    const u = unite({ mails: [{ le: '2027-01-20T10:00', modele: 'depasse', a: [] }] });
+    expect(planRelances([u], '2027-02-04', r, []).relances.map((x) => x.origine)).toEqual(['depasse']);
+  });
+});

@@ -100,7 +100,8 @@ describe('🔴🔴 l’aperçu et le journal', () => {
     expect(src).toContain("['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],");
     expect(src).toContain("['suivis', 'Suivis']] as const");
     expect(src).not.toContain("'Rappels d’entretien'");
-    expect(src).toContain("onglet === 'suivis' ? <OngletSuivis suivi={suivi}");
+    // 🔴 (03/12/2026) l'onglet rendu dans le contexte du pied (« Enregistrer » à côté d'« Annuler »)
+    expect(src).toContain("onglet === 'suivis' ? <PiedSuivisCtx.Provider value={setPiedSuivis}><OngletSuivis suivi={suivi}");
   });
 });
 

@@ -126,7 +126,22 @@ export function jourDuProchainPassageRegle(m: { jour: string; heure: number }, r
 export const texteCreneau = (r: Pick<ReglagesSuivi, 'heureDebut' | 'heureFin'>): string => `entre ${r.heureDebut} h et ${r.heureFin} h`;
 /** La phrase d'explication des relances, sous les champs. PUR. */
 export const phraseRelance = (x: Pick<ReglageRelance, 'delaiJours' | 'maxRelances'>): string =>
-  `Une relance part ${x.delaiJours} jour${x.delaiJours > 1 ? 's' : ''} après le dernier mail envoyé, au maximum ${x.maxRelances} fois. Elle s’arrête dès que le justificatif est enregistré.`;
+  // 🔴 (Arno, 03/12/2026) « Si le maximum vaut 0 : « Aucune relance automatique pour ce modèle. » »
+  x.maxRelances <= 0 ? 'Aucune relance automatique pour ce modèle.'
+    : `Une relance part ${x.delaiJours} jour${x.delaiJours > 1 ? 's' : ''} après le dernier mail envoyé, au maximum ${x.maxRelances} fois. Elle s’arrête dès que le justificatif est enregistré.`;
+
+/**
+ * 🔴 (Arno, 03/12/2026) LA SAISIE D'UN CHAMP NUMÉRIQUE, REFUSÉE CLAIREMENT sous le champ : vide, négative, non entière, hors bornes. `null` : acceptée. PUR.
+ * `bornes` : celles du champ (`BORNES`).
+ */
+export function erreurNombre(texte: string, bornes: readonly [number, number], unite = ''): string | null {
+  const t = texte.trim();
+  if (t === '') return 'Valeur obligatoire.';
+  if (/^-/.test(t)) return 'Un nombre négatif n’est pas accepté.';
+  if (!/^\d+$/.test(t)) return 'Un nombre entier est attendu (sans virgule).';
+  const n = Number(t);
+  return n < bornes[0] || n > bornes[1] ? `Entre ${bornes[0]} et ${bornes[1]}${unite !== '' ? ` ${unite}` : ''}.` : null;
+}
 
 // ── LA SAISIE ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const entier = (v: unknown): number | null => {

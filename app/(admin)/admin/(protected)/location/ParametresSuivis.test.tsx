@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { OngletSuivis } from './ParametresSuivis';
+import { OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
 import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { lireEtatModale } from './etatModaleParametres';
 import { reglagesParDefaut, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
@@ -172,5 +172,76 @@ describe('🔴🔴 (Arno, 03/12/2026, 543) carte 2 : la ligne d’un modèle AJO
     expect((l.querySelector('[data-reglage="relance.perso_4.actif"]') as HTMLInputElement).checked).toBe(false);
     expect(l.querySelector('[data-phrase-relance]')?.textContent).toContain('Relance désactivée pour ce modèle');
     expect(container.querySelector('[data-reglage="relance.rappel.actif"]')).toBeNull();
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 03/12/2026) « J'ai modifié « Nombre maximum de relances » et rien n'a changé […] on ne voit qu'un bouton « Annuler » » : le bouton
+ * « Enregistrer » du PIED de la modale (actif dès qu'une valeur a changé), « Enregistré ✓ » ensuite ; la phrase suit la saisie ; les valeurs refusées
+ * sous le champ. Le pied est simulé comme ParametresLocation le pose (le contexte `PiedSuivisCtx`). ══
+ */
+function Pied() {
+  const [p, setP] = useState<EtatPiedSuivis | null>(null);
+  return createElement(PiedSuivisCtx.Provider, { value: setP },
+    createElement(OngletSuivis, { suivi: 'entretiens', onSuivi: () => undefined }),
+    createElement('footer', null,
+      p?.message != null ? createElement('p', { 'data-pied-suivis-message': '' }, p.message.texte) : null,
+      p !== null ? createElement('button', { type: 'button', onClick: p.enregistrer, disabled: p.envoi || !p.disponible || !p.modifie || p.erreurs > 0, 'data-enregistrer-suivis': '' }, 'Enregistrer') : null));
+}
+const saisir = async (k: string, v: string) => {
+  const champ = container.querySelector(`[data-reglage="${k}"]`) as HTMLInputElement;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(champ, v); champ.dispatchEvent(new Event('input', { bubbles: true })); });
+};
+const phrase = (m: string) => container.querySelector(`[data-phrase-relance="${m}"]`)?.textContent;
+const boutonPied = () => container.querySelector('[data-enregistrer-suivis]') as HTMLButtonElement;
+
+describe('🔴🔴 (Arno, 03/12/2026) le maximum de relances : enregistré, et Arno le VOIT', () => {
+  it('le pied : « Enregistrer » inactif tant que rien n’a changé, actif dès qu’une valeur change ; il envoie TOUS les réglages ; « Enregistré ✓ »', async () => {
+    await act(async () => { root.render(createElement(Pied)); }); await calmer();
+    expect(boutonPied().disabled).toBe(true);
+    await saisir('relance.rappel.maxRelances', '5'); await calmer();
+    expect(boutonPied().disabled).toBe(false);
+    await act(async () => { boutonPied().click(); }); await calmer();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].corps).toMatchObject({ action: 'reglages', suivi: 'entretiens' });
+    expect((posts[0].corps.reglages as { relances: { modele: string; maxRelances: number }[] }).relances.find((x) => x.modele === 'rappel')?.maxRelances).toBe(5);
+    expect(container.querySelector('[data-pied-suivis-message]')?.textContent).toBe('Enregistré ✓ — 1 changement, au journal des réglages.');
+    // la relecture : la saisie reprend les réglages RENDUS par le serveur (ceux enregistrés en base)
+    expect((container.querySelector('[data-reglage="joursAvant"]') as HTMLInputElement).value).toBe('30');
+  });
+  it('la phrase suit IMMÉDIATEMENT la saisie (délai ET maximum), avec le bon accord ; 0 : « Aucune relance automatique pour ce modèle. »', async () => {
+    await monter('entretiens');
+    await saisir('relance.rappel.maxRelances', '1'); await saisir('relance.rappel.delaiJours', '1');
+    expect(phrase('rappel')).toBe('Une relance part 1 jour après le dernier mail envoyé, au maximum 1 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    await saisir('relance.rappel.maxRelances', '2'); await saisir('relance.rappel.delaiJours', '20');
+    expect(phrase('rappel')).toBe('Une relance part 20 jours après le dernier mail envoyé, au maximum 2 fois. Elle s’arrête dès que le justificatif est enregistré.');
+    await saisir('relance.rappel.maxRelances', '0');
+    expect(phrase('rappel')).toBe('Aucune relance automatique pour ce modèle.');
+    // les autres blocs ne bougent pas
+    expect(phrase('relance')).toBe('Une relance part 15 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
+  });
+  it('le signe « - » et la virgule ne s’écrivent même pas dans ces champs (le champ numérique les ignore) : « -2 » reste « 2 », « 2,5 » devient « 25 », refusé', async () => {
+    await monter('entretiens');
+    await saisir('relance.rappel.maxRelances', '-2');
+    expect((container.querySelector('[data-reglage="relance.rappel.maxRelances"]') as HTMLInputElement).value).toBe('2');
+    await saisir('relance.rappel.maxRelances', '2,5');
+    expect((container.querySelector('[data-reglage="relance.rappel.maxRelances"]') as HTMLInputElement).value).toBe('25');
+    expect(container.querySelector('[data-erreur-champ="relance.rappel.maxRelances"]')?.textContent).toBe('Entre 0 et 20.');
+  });
+  it.each([['', 'Valeur obligatoire.'], ['21', 'Entre 0 et 20.']])(
+    'la valeur « %s » est refusée sous le champ (« %s ») ; rien n’est envoyé ; le pied reste inactif', async (v, texte) => {
+      await act(async () => { root.render(createElement(Pied)); }); await calmer();
+      await saisir('relance.rappel.maxRelances', v); await calmer();
+      expect(container.querySelector('[data-erreur-champ="relance.rappel.maxRelances"]')?.textContent).toBe(texte);
+      expect(boutonPied().disabled).toBe(true);
+      // le bouton de la carte non plus n'envoie rien
+      await act(async () => { (container.querySelector('[data-enregistrer-reglages="relances"]') as HTMLButtonElement).click(); }); await calmer();
+      expect(posts).toEqual([]);
+      expect(container.querySelector('[data-message-reglages="relances"]')?.textContent).toBe('Rien n’est enregistré : corrigez d’abord les valeurs signalées en rouge.');
+    });
+  it('tous les champs numériques de l’onglet ont leur message de refus (délai, jours avant, créneau…)', async () => {
+    await monter('entretiens');
+    await saisir('relance.depasse.delaiJours', '0'); await saisir('joursAvant', '400'); await saisir('heureDebut', '');
+    expect([...container.querySelectorAll('[data-erreur-champ]')].map((x) => x.getAttribute('data-erreur-champ')).sort()).toEqual(['heureDebut', 'joursAvant', 'relance.depasse.delaiJours']);
   });
 });

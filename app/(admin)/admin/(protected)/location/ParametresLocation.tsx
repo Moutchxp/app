@@ -12,7 +12,7 @@ import { verifierDestinataires, type Destinataire } from '../../../../lib/locati
 import { refusVersionBareme, type VersionBareme } from '../../../../lib/location/honorairesProprietaire';
 import { erreurLigne } from './EnvoiAdhocMonga';
 import { CSS_ONGLETS_SUIVI, OngletApporteurs, OngletCommissions } from './OngletsSuivi';
-import { OngletSuivis } from './ParametresSuivis';
+import { OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
 import { CSS_INDICES, OngletIndices } from './IndicesLoyers';
 
 /**
@@ -147,6 +147,8 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
   const [motif, setMotif] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  // 🔴🔴 (Arno, 03/12/2026) l'onglet Suivis : « Enregistrer » au pied, à côté d'« Annuler » (la page du suivi en tient l'état)
+  const [piedSuivis, setPiedSuivis] = useState<EtatPiedSuivis | null>(null);
   /** Arno (21/10/2026, 405) — le délai d'archivage saisi (mois). */
   const [delai, setDelai] = useState('24');
   const fermerRef = useRef<HTMLButtonElement | null>(null);
@@ -263,8 +265,8 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
           ))}
         </div>
         <div className="plo-corps" role="tabpanel">
-          {onglet === 'apporteurs' ? <OngletApporteurs url={url || page} /> : onglet === 'commissions' ? <OngletCommissions /> : onglet === 'indices' ? <OngletIndices /> : onglet === 'suivis' ? <OngletSuivis suivi={suivi}
-            onSuivi={(x) => { setSuivi(x); if (url || page) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: 'suivis', [PARAM_SUIVI]: x }); }} /> : lu === null ? <p className="plo-muet" role="status">{lecture ?? 'Lecture…'}</p> : (
+          {onglet === 'apporteurs' ? <OngletApporteurs url={url || page} /> : onglet === 'commissions' ? <OngletCommissions /> : onglet === 'indices' ? <OngletIndices /> : onglet === 'suivis' ? <PiedSuivisCtx.Provider value={setPiedSuivis}><OngletSuivis suivi={suivi}
+            onSuivi={(x) => { setSuivi(x); if (url || page) ecrireEtatModale({ [page ? PARAM_PAGE : PARAM_MODALE]: 'suivis', [PARAM_SUIVI]: x }); }} /></PiedSuivisCtx.Provider> : lu === null ? <p className="plo-muet" role="status">{lecture ?? 'Lecture…'}</p> : (
             <>
               {lu.manquantes.length > 0 && <p className="plo-alerte" role="status" data-parametres-sans-migration>Mise à jour de la base à appliquer (migration {lu.manquantes.join(', ')}) :
                 la configuration se lit, mais rien ne s’enregistre tant qu’elle n’est pas appliquée.</p>}
@@ -374,6 +376,8 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
         <footer className="plo-pied">
           {motif !== null && <p className="plo-erreur" role="alert" data-motif-parametres>{motif}</p>}
           {info !== null && <p className="plo-ok" role="status" data-info-parametres>{info}</p>}
+          {onglet === 'suivis' && piedSuivis?.message != null && <p className={piedSuivis.message.ok ? 'plo-ok' : 'plo-erreur'} role={piedSuivis.message.ok ? 'status' : 'alert'} data-pied-suivis-message>{piedSuivis.message.texte}</p>}
+          {onglet === 'suivis' && piedSuivis !== null && piedSuivis.erreurs > 0 && <p className="plo-erreur" role="alert" data-pied-suivis-erreurs>{piedSuivis.erreurs === 1 ? 'Une valeur est refusée' : `${piedSuivis.erreurs} valeurs sont refusées`} : corrigez-la en rouge avant d’enregistrer.</p>}
           <div className="plo-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={fermer} disabled={envoi} data-annuler-parametres>Annuler</button>
             {/* Apporteurs / Commissions : chaque ligne enregistre par son propre bouton — pas de « Enregistrer » global (il ne ferait rien). */}
@@ -381,6 +385,11 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
               <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => { void enregistrer(); }}
                 disabled={envoi || lu === null || (onglet === 'archivage' ? lu.archivage?.disponible !== true : lu.manquantes.length > 0) || (onglet === 'baremes' && refusBareme !== null)} data-enregistrer-parametres>
                 {envoi ? 'Enregistrement…' : 'Enregistrer'}</button>
+            )}
+            {onglet === 'suivis' && piedSuivis !== null && (
+              <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={piedSuivis.enregistrer}
+                disabled={piedSuivis.envoi || !piedSuivis.disponible || !piedSuivis.modifie || piedSuivis.erreurs > 0} data-enregistrer-suivis
+                title={!piedSuivis.modifie ? 'Aucune valeur modifiée' : undefined}>{piedSuivis.envoi ? 'Enregistrement…' : 'Enregistrer'}</button>
             )}
           </div>
         </footer>
