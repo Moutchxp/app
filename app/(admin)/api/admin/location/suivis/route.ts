@@ -71,6 +71,17 @@ export async function POST(request: Request): Promise<Response> {
             : await repo.revenirAuTexteOrigine(corps.suivi, cle!, auteur);
       return json(r, r.etat === 'ok' ? 200 : 409);
     }
+    // 🔴🔴 (Arno, 03/12/2026) « Catégories et périodes » : VALIDER une configuration (le brouillon, une version d'avant, celle d'origine). Le serveur
+    //    revalide TOUT (erreursConfig) et relit lui-même les vraies lignes ; il ne fait jamais confiance au navigateur
+    if (corps?.action === 'categories') {
+      const { SUIVIS_CATEGORIES } = await import('../../../../../lib/suivis/categoriesSuivi');
+      const { validerCategories, positionsDesLignes } = await import('../../../../../lib/suivis/categoriesSuiviRepo');
+      if (!SUIVIS_CATEGORIES.includes(corps.suivi as never)) return json({ etat: 'refus', motif: 'Suivi non désigné.' }, 400);
+      const motif = typeof corps.motif === 'string' && corps.motif.trim() !== '' ? corps.motif.trim().slice(0, 120) : 'modification dans l’éditeur';
+      const { positions } = await positionsDesLignes(corps.suivi as never);
+      const r = await validerCategories({ suivi: corps.suivi as never, config: corps.config, motif, auteur, positions });
+      return json(r, r.etat === 'ok' ? 200 : 409);
+    }
     if (corps?.action === 'reglages' || corps?.action === 'relances-interrupteur') {
       const { estSuiviReglable } = await import('../../../../../lib/suivis/reglagesSuivis');
       const { enregistrerReglagesSuivi, poserRelancesActives } = await import('../../../../../lib/suivis/reglagesSuivisRepo');

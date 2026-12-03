@@ -202,6 +202,20 @@ export async function GET(request: Request): Promise<Response> {
       if (!estSuiviReglable(c)) return Response.json({ etat: 'refus', motif: 'Suivi inconnu.' }, { status: 400, headers: ENTETES });
       return Response.json({ etat: 'ok', data: p('modelesSuivi') !== null ? await modelesDeLaCarte(c) : await lireBibliotheque(c) }, { headers: ENTETES });
     }
+    // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis › « Catégories et périodes » : la configuration en vigueur, celle d'origine, l'historique, et les
+    //    positions des VRAIES lignes (l'aperçu chiffré du brouillon se calcule dessus, par la même fonction que le classement) — LECTURE SEULE
+    if (p('categoriesSuivi') !== null) {
+      const { SUIVIS_CATEGORIES, configDeDepart } = await import('../../../../lib/suivis/categoriesSuivi');
+      const { lireCategories, versionsCategories, positionsDesLignes } = await import('../../../../lib/suivis/categoriesSuiviRepo');
+      const { seuilAJour } = await import('../../../../lib/suivis/positionsSuivi');
+      const c = p('categoriesSuivi') as never;
+      if (!SUIVIS_CATEGORIES.includes(c)) return Response.json({ etat: 'refus', motif: 'Suivi inconnu.' }, { status: 400, headers: ENTETES });
+      const tf = c === 'taxe_fonciere' ? await (await import('../../../../lib/suivis/reglagesSuivisRepo')).lireReglagesSuivi('taxe_fonciere') : null;
+      const fenetre = tf?.joursFenetre ?? undefined;
+      const [lu, versions, pos] = await Promise.all([lireCategories(c, fenetre), versionsCategories(c), positionsDesLignes(c)]);
+      return Response.json({ etat: 'ok', data: { ...lu, origine: configDeDepart(c, fenetre), versions, positions: pos.positions, aujourdhui: pos.aujourdhui,
+        seuilAJour: seuilAJour(c), echeanceMoisJour: tf?.echeanceMoisJour ?? null } }, { headers: ENTETES });
+    }
     // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis : les réglages d'un suivi, les relances qui partiraient, le journal des envois et des réglages (LECTURE SEULE)
     if (p('reglagesSuivi') !== null) {
       const { lireReglagesSuivi, journalDesReglages, derniersEnvois, reglagesDisponibles } = await import('../../../../lib/suivis/reglagesSuivisRepo');

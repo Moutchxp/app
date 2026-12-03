@@ -1,0 +1,295 @@
+/**
+ * ══ 🔴🔴 LES CATÉGORIES ET LEURS PÉRIODES, RÉGLÉES PAR ARNO (03/12/2026, réponses 1a et 2a) — MODULE PUR, LA SEULE SOURCE. ═══════════════════════════════
+ * « Dans Paramètres Location › Suivis, pour chaque suivi, il veut lui-même : définir la période couverte par chaque catégorie, AJOUTER et SUPPRIMER des
+ * catégories à volonté […] EXIGENCE ABSOLUE : deux périodes ne peuvent JAMAIS se chevaucher, et il ne peut y avoir AUCUN trou. »
+ * Le classement des écrans, les compteurs et la pastille, les légendes et l'aperçu de l'éditeur lisent TOUS ce module.
+ *
+ * ── L'AXE ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ * r = le nombre de jours qui restent jusqu'à la date de référence (date anniversaire ; taxe foncière : l'échéance réglée) : r = joursAvant(date, aujourd'hui).
+ * r = 0 : la date est aujourd'hui ; r = 15 : dans 15 jours ; r = −1 : dépassée depuis 1 jour. L'axe se lit de gauche (date bien dépassée) à droite (date
+ * lointaine).
+ *
+ * ── 🔴🔴 LA CONVENTION DE BORNES, UNIQUE, APPLIQUÉE PARTOUT (classement, légendes, aperçu, verrous) ────────────────────────────────────────────────────
+ * On ne stocke PAS un début et une fin par catégorie : on stocke, par suivi, UNE liste de COUPURES entières strictement croissantes c[0] < c[1] < … < c[n-1].
+ * La catégorie temporelle k (0 ≤ k ≤ n) couvre :   c[k-1] ≤ r < c[k]   — BORNE INCLUSE À GAUCHE, EXCLUE À DROITE ;
+ * la première (k = 0) : r < c[0] (ouverte vers le passé) ; la dernière (k = n) : r ≥ c[n-1] (ouverte vers l'avenir). Deux voisines partagent la même borne :
+ * un chevauchement ou un trou ne peuvent pas s'écrire.
+ *
+ * ── 🔴🔴 LE MUR J (réponse 1a) ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ * 0 est TOUJOURS une coupure, fixe, ni déplaçable ni supprimable : chaque catégorie temporelle est entièrement AVANT la date (r ≥ 0, le jour même compris)
+ * ou entièrement APRÈS (r ≤ −1). Aucune autre coupure ne peut le franchir ni le toucher. Les modèles de mail suivent ce côté (`coteDeLaCategorie`) :
+ * avant → « Avant date anniversaire / rappel », après → « Après date anniversaire / urgence » — c'est exactement la règle d'aujourd'hui (r < 0 ⇔ « dépassé »).
+ *
+ * ── LES CATÉGORIES D'ÉTAT ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ * « Date à renseigner » (taxe foncière : « Propriétaire à renseigner ») et « À jour » ne dépendent pas d'un délai : renommables, couleur modifiable, JAMAIS
+ * supprimables. Elles PRIMENT sur les temporelles EXACTEMENT comme aujourd'hui : c'est le statut métier de la ligne (`StatutSuivi`, inchangé) qui les décide.
+ */
+import type { StatutSuivi } from './moteurSuivi';
+import { URGENCE_SUIVI, joursAvant } from './moteurSuivi';
+
+export type CleSuiviCategories = 'entretiens' | 'assurance_locataire' | 'assurance_pno' | 'taxe_fonciere';
+export const SUIVIS_CATEGORIES: readonly CleSuiviCategories[] = ['entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'];
+export type IdEtat = 'date_a_renseigner' | 'a_jour';
+export const IDS_ETATS: readonly IdEtat[] = ['date_a_renseigner', 'a_jour'];
+
+/** La palette : les jetons du thème des bandes (lisibles AA en Clair et en Sombre, texte encre sur l'accent) — jamais une couleur libre. */
+export const PALETTE: readonly { id: string; libelle: string }[] = [
+  { id: 'alerte', libelle: 'Rouge' }, { id: 'urgence', libelle: 'Orange' }, { id: 'agpassee', libelle: 'Abricot' }, { id: 'preparer', libelle: 'Jaune' },
+  { id: 'attente', libelle: 'Vert' }, { id: 'faites', libelle: 'Gris' }, { id: 'neutre', libelle: 'Neutre' },
+];
+export const COULEURS: ReadonlySet<string> = new Set(PALETTE.map((p) => p.id));
+
+export interface Categorie { id: string; nom: string; couleur: string; legende: boolean; pastille: boolean }
+export interface CategorieEtat extends Categorie { id: IdEtat }
+export interface ConfigCategories {
+  suivi: CleSuiviCategories;
+  /** les coupures, entières et strictement croissantes ; 0 (le mur J) en fait toujours partie */
+  coupures: number[];
+  /** les catégories temporelles, dans l'ordre de l'axe : coupures.length + 1 */
+  temporelles: Categorie[];
+  /** les deux catégories d'état, toujours présentes */
+  etats: CategorieEtat[];
+  /** une catégorie supprimée → celle qui a reçu ses lignes (les liens `entCats=` existants continuent de marcher) */
+  redirections: Record<string, string>;
+}
+
+/** Les bornes entières permises (dix ans de chaque côté). */
+export const BORNE_MAX = 3650;
+
+// ── LA CONFIGURATION DE DÉPART : EXACTEMENT LE CLASSEMENT D'AUJOURD'HUI ────────────────────────────────────────────────────────────────────────────────
+/** Les seuils d'aujourd'hui (`regles.joursAlerte` des configurations, et la fenêtre réglée de la taxe foncière, 30 jours en recette comme par défaut). */
+export const SEUILS_DE_DEPART: Readonly<Record<CleSuiviCategories, number>> = { entretiens: 45, assurance_locataire: 15, assurance_pno: 15, taxe_fonciere: 30 };
+/**
+ * « Dépassé » : r < 0 ; « Alerte / À faire » : 0 ≤ r ≤ N, c'est-à-dire 0 ≤ r < N + 1 ; « À venir » : r ≥ N + 1 — d'où les coupures [0, N + 1]. PUR.
+ */
+export function configDeDepart(suivi: CleSuiviCategories, seuil: number = SEUILS_DE_DEPART[suivi]): ConfigCategories {
+  return {
+    suivi,
+    coupures: [0, seuil + 1],
+    temporelles: [
+      { id: 'depasse', nom: suivi === 'entretiens' ? 'Entretien dépassé' : 'Dépassé', couleur: 'alerte', legende: false, pastille: true },
+      { id: 'alerte', nom: 'Alerte / À faire', couleur: 'urgence', legende: true, pastille: true },
+      { id: 'a_venir', nom: 'À venir', couleur: 'attente', legende: true, pastille: false },
+    ],
+    etats: [
+      { id: 'date_a_renseigner', nom: suivi === 'taxe_fonciere' ? 'Propriétaire à renseigner' : 'Date à renseigner', couleur: 'neutre', legende: false, pastille: true },
+      { id: 'a_jour', nom: 'À jour', couleur: 'faites', legende: false, pastille: false },
+    ],
+    redirections: {},
+  };
+}
+
+// ── 🔴🔴 LES VERROUS (niveau 2b à l'écran et 2c au serveur : la même fonction) ────────────────────────────────────────────────────────────────────────────
+export interface ErreurConfig { champ: string; message: string }
+const norme = (s: string): string => s.trim().toLowerCase();
+/** Toutes les erreurs d'une configuration (vide : valide). `champ` : « coupure.i », « nom.<id> », « couleur.<id> », « config ». PUR. */
+export function erreursConfig(c: unknown): ErreurConfig[] {
+  const e: ErreurConfig[] = [];
+  const x = c as Partial<ConfigCategories> | null;
+  if (x === null || typeof x !== 'object') return [{ champ: 'config', message: 'Configuration illisible.' }];
+  if (!SUIVIS_CATEGORIES.includes(x.suivi as CleSuiviCategories)) e.push({ champ: 'config', message: 'Suivi inconnu.' });
+  const cs = Array.isArray(x.coupures) ? x.coupures : null;
+  if (cs === null || cs.length === 0) return [...e, { champ: 'config', message: 'Aucune coupure : la date de référence (J) doit en être une.' }];
+  cs.forEach((v, i) => {
+    if (typeof v !== 'number' || !Number.isInteger(v)) e.push({ champ: `coupure.${i}`, message: 'Une borne est un nombre entier de jours.' });
+    else if (Math.abs(v) > BORNE_MAX) e.push({ champ: `coupure.${i}`, message: `Une borne reste entre −${BORNE_MAX} et ${BORNE_MAX} jours.` });
+    else if (i > 0 && typeof cs[i - 1] === 'number' && v <= (cs[i - 1] as number)) {
+      e.push({ champ: `coupure.${i}`, message: v === cs[i - 1] ? 'Deux bornes égales : la tranche entre elles ferait 0 jour (au moins 1 jour).' : 'Cette borne doit être après la précédente (les tranches ne se chevauchent jamais).' });
+    }
+  });
+  if (!cs.includes(0)) e.push({ champ: 'config', message: 'La date de référence (J, borne 0) est un mur fixe : elle ne peut être ni déplacée ni supprimée.' });
+  const ts = Array.isArray(x.temporelles) ? x.temporelles : [];
+  if (ts.length !== cs.length + 1) e.push({ champ: 'config', message: `Il faut ${cs.length + 1} catégories temporelles pour ${cs.length} bornes (il y en a ${ts.length}).` });
+  const ets = Array.isArray(x.etats) ? x.etats : [];
+  for (const id of IDS_ETATS) if (ets.filter((k) => k?.id === id).length !== 1) e.push({ champ: 'config', message: `La catégorie d'état « ${id} » est obligatoire (une seule fois) : ses lignes n'auraient plus de place.` });
+  if (ets.length !== IDS_ETATS.length) e.push({ champ: 'config', message: 'Les catégories d’état sont exactement « Date à renseigner » et « À jour ».' });
+  const toutes = [...ts, ...ets];
+  const ids = new Set<string>(); const noms = new Map<string, string>();
+  for (const k of toutes) {
+    const id = String(k?.id ?? '');
+    if (!/^[a-z][a-z0-9_]{0,40}$/.test(id)) e.push({ champ: 'config', message: 'Identifiant de catégorie invalide.' });
+    if (ids.has(id)) e.push({ champ: `nom.${id}`, message: 'Identifiant en double.' });
+    ids.add(id);
+    const nom = typeof k?.nom === 'string' ? k.nom.trim() : '';
+    if (nom === '') e.push({ champ: `nom.${id}`, message: 'Le nom est obligatoire.' });
+    else if (nom.length > 60) e.push({ champ: `nom.${id}`, message: 'Le nom tient en 60 caractères.' });
+    else if (noms.has(norme(nom))) e.push({ champ: `nom.${id}`, message: `Nom déjà utilisé (« ${noms.get(norme(nom))} ») : chaque catégorie a un nom unique.` });
+    else noms.set(norme(nom), nom);
+    if (!COULEURS.has(String(k?.couleur))) e.push({ champ: `couleur.${id}`, message: 'Couleur hors de la palette du thème.' });
+    if (typeof k?.legende !== 'boolean' || typeof k?.pastille !== 'boolean') e.push({ champ: `nom.${id}`, message: 'Cases « légende » / « pastille » illisibles.' });
+  }
+  for (const id of IDS_ETATS) if (ts.some((k) => k?.id === id)) e.push({ champ: 'config', message: 'Une catégorie d’état ne peut pas être temporelle.' });
+  return e;
+}
+
+// ── LE CLASSEMENT ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** La position d'une ligne : une catégorie d'état, ou r (jours jusqu'à sa date de référence la plus urgente). */
+export type Position = { etat: IdEtat } | { r: number };
+/**
+ * La position d'une ligne depuis ses échéances. Le STATUT MÉTIER de la ligne (inchangé : `statutDe`, la règle d'aujourd'hui, la plus urgente en tête)
+ * décide des catégories d'état ; sinon r = le plus petit nombre de jours parmi ses échéances datées encore ouvertes (ni « à jour », ni sans date). PUR.
+ */
+export function positionDepuisEcheances<E extends { dateAnniversaire: string | null }>(echeances: readonly E[], aujourdhui: string, statutDe: (e: E) => StatutSuivi): Position {
+  const statuts = echeances.map((e) => ({ e, s: statutDe(e) }));
+  const ligne = URGENCE_SUIVI.find((x) => statuts.some((y) => y.s === x)) ?? 'date_a_renseigner';
+  if (ligne === 'date_a_renseigner' || ligne === 'a_jour') return { etat: ligne };
+  const rs = statuts.filter((y) => y.e.dateAnniversaire !== null && (y.s === 'depasse' || y.s === 'alerte' || y.s === 'a_venir')).map((y) => joursAvant(y.e.dateAnniversaire!, aujourdhui));
+  return rs.length === 0 ? { etat: 'date_a_renseigner' } : { r: Math.min(...rs) };
+}
+/** L'indice de la catégorie temporelle de r : c[k-1] ≤ r < c[k]. PUR. */
+export function indiceTemporel(coupures: readonly number[], r: number): number {
+  let k = 0;
+  while (k < coupures.length && r >= coupures[k]) k += 1;
+  return k;
+}
+/** La catégorie (son identifiant) d'une position — TOUJOURS une, et une seule. PUR. */
+export function categorieDeLaPosition(p: Position, c: ConfigCategories): string {
+  return 'etat' in p ? p.etat : c.temporelles[indiceTemporel(c.coupures, p.r)].id;
+}
+/** Les catégories dans l'ordre des bandes : « Date à renseigner », les temporelles dans l'ordre de l'axe, « À jour » (leurs places d'aujourd'hui). PUR. */
+export function ordreDesBandes(c: ConfigCategories): Categorie[] {
+  const e = (id: IdEtat) => c.etats.find((x) => x.id === id)!;
+  return [e('date_a_renseigner'), ...c.temporelles, e('a_jour')];
+}
+/** Les compteurs de chaque catégorie, la somme, et la pastille (la somme des catégories cochées « Compter dans la pastille »). PUR. */
+export function compteursCategories(positions: readonly Position[], c: ConfigCategories): { par: Record<string, number>; total: number; pastille: number } {
+  const par: Record<string, number> = Object.fromEntries(ordreDesBandes(c).map((k) => [k.id, 0]));
+  for (const p of positions) par[categorieDeLaPosition(p, c)] += 1;
+  const pastille = ordreDesBandes(c).filter((k) => k.pastille).reduce((s, k) => s + par[k.id], 0);
+  return { par, total: Object.values(par).reduce((a, b) => a + b, 0), pastille };
+}
+/** Le côté de J d'une catégorie (les modèles de mail suivent le côté, réponse 1a) ; `null` : une catégorie d'état. PUR. */
+export function coteDeLaCategorie(c: ConfigCategories, id: string): 'avant' | 'apres' | null {
+  const k = c.temporelles.findIndex((x) => x.id === id);
+  if (k < 0) return null;
+  const haut = k < c.coupures.length ? c.coupures[k] : Infinity;
+  return haut <= 0 ? 'apres' : 'avant';
+}
+/** Un lien `entCats=` : l'identifiant d'une catégorie existante, ou celle qui a reçu les lignes d'une catégorie supprimée ; `null` : inconnu. PUR. */
+export function categorieDuLien(c: ConfigCategories, id: string): string | null {
+  const ids = new Set(ordreDesBandes(c).map((k) => k.id));
+  let x: string | undefined = id; const vus = new Set<string>();
+  while (x !== undefined && !ids.has(x) && !vus.has(x)) { vus.add(x); x = c.redirections[x]; }
+  return x !== undefined && ids.has(x) ? x : null;
+}
+
+// ── LES LÉGENDES (format fourchette, bornes exactes du classement) ─────────────────────────────────────────────────────────────────────────────────────
+export interface Vocabulaire { reference: string; prochaine: string; etats: Record<IdEtat, string> }
+const j = (n: number): string => `${n} jour${n > 1 ? 's' : ''}`;
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** « 10-15 » → « 15 octobre » ; « 03-01 » → « 1er mars ». PUR. */
+export function jourMoisLisible(moisJour: string): string {
+  const [m, d] = moisJour.split('-').map(Number);
+  return `${d === 1 ? '1er' : d} ${MOIS[(m ?? 1) - 1] ?? ''}`.trim();
+}
+/**
+ * Le vocabulaire du suivi. `seuilAJour` : la règle (inchangée) de « À jour » — un justificatif reçu et la prochaine date au-delà de ce nombre de jours ;
+ * taxe foncière : l'avis de l'année reçu. PUR.
+ */
+export function vocabulaire(s: CleSuiviCategories, o: { seuilAJour: number; echeanceMoisJour?: string | null }): Vocabulaire {
+  if (s === 'taxe_fonciere') {
+    const ref = `Échéance du ${jourMoisLisible(o.echeanceMoisJour ?? '10-15')}`;
+    return { reference: ref, prochaine: 'prochaine échéance', etats: { date_a_renseigner: 'Aucun propriétaire avec adresse e-mail en fiche', a_jour: 'Avis de taxe foncière de l’année reçu' } };
+  }
+  const recu = s === 'entretiens' ? 'Entretien réalisé' : 'Attestation reçue';
+  return { reference: 'Date anniversaire', prochaine: 'prochaine date anniversaire',
+    etats: { date_a_renseigner: 'Aucune date anniversaire saisie', a_jour: `${recu} — prochaine date anniversaire dans plus de ${j(o.seuilAJour)}` } };
+}
+/**
+ * La légende d'une catégorie temporelle, bornes exactes (convention : c[k-1] ≤ r < c[k]) :
+ *   avant J : « Aujourd'hui ≤ Date anniversaire ≤ 15 jours », « 16 jours ≤ Date anniversaire ≤ 45 jours », la dernière « 46 jours ≤ Date anniversaire ≤ prochaine
+ *   date anniversaire » ; après J : « Date anniversaire dépassée de 1 à 30 jours », « Date anniversaire dépassée de plus de 30 jours » (la première, ouverte). PUR.
+ */
+export function legendeTemporelle(c: ConfigCategories, k: number, v: Vocabulaire): string {
+  const bas = k === 0 ? -Infinity : c.coupures[k - 1];
+  const haut = k === c.coupures.length ? Infinity : c.coupures[k];
+  if (bas >= 0) {
+    const de = bas === 0 ? 'Aujourd’hui' : j(bas);
+    return haut === Infinity ? `${de} ≤ ${v.reference} ≤ ${v.prochaine}` : `${de} ≤ ${v.reference} ≤ ${j(haut - 1)}`;
+  }
+  // après J : r < 0 ; dépassée de d = −r jours, d de (−haut + 1) à (−bas)
+  const dMin = -haut + 1;
+  if (bas === -Infinity) return dMin <= 1 ? `${v.reference} dépassée` : `${v.reference} dépassée de plus de ${j(dMin - 1)}`;
+  const dMax = -bas;
+  return dMin === dMax ? `${v.reference} dépassée de ${j(dMin)}` : `${v.reference} dépassée de ${dMin} à ${j(dMax)}`;
+}
+/** La légende d'une bande (n'importe laquelle), qu'elle soit affichée ou non. PUR. */
+export function legendeDeLaCategorie(c: ConfigCategories, id: string, v: Vocabulaire): string {
+  const k = c.temporelles.findIndex((x) => x.id === id);
+  return k >= 0 ? legendeTemporelle(c, k, v) : v.etats[id as IdEtat] ?? '';
+}
+
+// ── LES GESTES DE L'ÉDITEUR (chacun rend une NOUVELLE configuration ; la validation dit si elle est permise) ──────────────────────────────────────────
+/** Les bornes permises d'une coupure i (déplacement à la souris) : strictement entre ses voisines, jamais sur J ni de l'autre côté. `null` : J (fixe). PUR. */
+export function bornesDeLaCoupure(c: ConfigCategories, i: number): { min: number; max: number } | null {
+  const v = c.coupures[i];
+  if (v === 0) return null;
+  const prec = i > 0 ? c.coupures[i - 1] : -BORNE_MAX - 1;
+  const suiv = i < c.coupures.length - 1 ? c.coupures[i + 1] : BORNE_MAX + 1;
+  return { min: Math.max(prec + 1, v > 0 ? 1 : -BORNE_MAX), max: Math.min(suiv - 1, v > 0 ? BORNE_MAX : -1) };
+}
+/** Déplacer la coupure i à `valeur` (non bornée : l'écran borne la poignée, le champ numérique laisse passer et la validation le dit en rouge). PUR. */
+export function deplacerCoupure(c: ConfigCategories, i: number, valeur: number): ConfigCategories {
+  if (c.coupures[i] === 0) return c;
+  return { ...c, coupures: c.coupures.map((x, n) => (n === i ? valeur : x)) };
+}
+/** Le motif qui empêche de couper la catégorie k à `borne` (strictement à l'intérieur, entière, jamais sur J), ou `null`. PUR. */
+export function refusCoupe(c: ConfigCategories, k: number, borne: number): string | null {
+  if (!Number.isInteger(borne)) return 'La borne est un nombre entier de jours.';
+  const bas = k === 0 ? -BORNE_MAX - 1 : c.coupures[k - 1];
+  const haut = k === c.coupures.length ? BORNE_MAX + 1 : c.coupures[k];
+  if (borne === 0) return 'La date de référence (J) est déjà une borne fixe.';
+  if (!(borne > bas && borne < haut)) return 'La borne doit être strictement à l’intérieur de la catégorie coupée.';
+  return null;
+}
+/**
+ * Couper la catégorie k en deux à `borne` : la partie gauche (c[k-1] ≤ r < borne) garde la catégorie, la partie droite (borne ≤ r < c[k]) devient la
+ * NOUVELLE catégorie `nouvelle` (identifiant neuf et stable). PUR — la validation dit si la coupe est permise (`refusCoupe`).
+ */
+export function couperCategorie(c: ConfigCategories, k: number, borne: number, nouvelle: Categorie): ConfigCategories {
+  const coupures = [...c.coupures]; coupures.splice(k, 0, borne);
+  const temporelles = [...c.temporelles]; temporelles.splice(k + 1, 0, nouvelle);
+  return { ...c, coupures, temporelles };
+}
+/** Le motif qui empêche de supprimer la catégorie k vers sa voisine, ou `null` : jamais une catégorie d'état, jamais la dernière d'un côté de J. PUR. */
+export function refusSuppression(c: ConfigCategories, k: number, vers: 'precedente' | 'suivante'): string | null {
+  if (k < 0 || k >= c.temporelles.length) return 'Les catégories d’état ne se suppriment pas : leurs lignes n’auraient plus de place.';
+  const limite = vers === 'precedente' ? k - 1 : k; // la coupure qui disparaîtrait
+  if (vers === 'precedente' && k === 0) return 'Aucune catégorie avant celle-ci.';
+  if (vers === 'suivante' && k === c.temporelles.length - 1) return 'Aucune catégorie après celle-ci.';
+  if (c.coupures[limite] === 0) return 'La voisine est de l’autre côté de la date de référence (J) : choisissez la voisine du même côté. La dernière catégorie d’un côté de J ne se supprime pas.';
+  return null;
+}
+/** Supprimer la catégorie k : sa tranche est FUSIONNÉE avec la voisine choisie, qui reçoit ses lignes ; le lien vers elle mène à la voisine. PUR. */
+export function supprimerCategorie(c: ConfigCategories, k: number, vers: 'precedente' | 'suivante'): ConfigCategories {
+  const voisine = c.temporelles[vers === 'precedente' ? k - 1 : k + 1];
+  const coupures = c.coupures.filter((_, i) => i !== (vers === 'precedente' ? k - 1 : k));
+  const redirections = { ...Object.fromEntries(Object.entries(c.redirections).map(([a, b]) => [a, b === c.temporelles[k].id ? voisine.id : b])), [c.temporelles[k].id]: voisine.id };
+  return { ...c, coupures, temporelles: c.temporelles.filter((_, i) => i !== k), redirections };
+}
+/** Un identifiant neuf et stable, jamais déjà pris ni redirigé. PUR. */
+export function nouvelIdentifiant(c: ConfigCategories): string {
+  const pris = new Set([...ordreDesBandes(c).map((k) => k.id), ...Object.keys(c.redirections)]);
+  let n = 1; while (pris.has(`categorie_${n}`)) n += 1;
+  return `categorie_${n}`;
+}
+
+// ── LE BROUILLON : CE QUI CHANGE (aperçu chiffré sur les vraies lignes) ─────────────────────────────────────────────────────────────────────────────────
+export interface Deplacement { de: string; vers: string; nombre: number }
+/** Les lignes qui changent de catégorie entre deux configurations (« 12 lignes passent de À venir à Plus tard »), et les compteurs avant / après. PUR. */
+export function resumeChangements(positions: readonly Position[], avant: ConfigCategories, apres: ConfigCategories): { deplacements: Deplacement[]; avant: Record<string, number>; apres: Record<string, number> } {
+  const m = new Map<string, number>();
+  for (const p of positions) {
+    const a = categorieDeLaPosition(p, avant); const b = categorieDeLaPosition(p, apres);
+    if (a !== b) m.set(`${a}\u0000${b}`, (m.get(`${a}\u0000${b}`) ?? 0) + 1);
+  }
+  return { deplacements: [...m].map(([k, nombre]) => { const [de, vers] = k.split('\u0000'); return { de, vers, nombre }; }).sort((x, y) => y.nombre - x.nombre),
+    avant: compteursCategories(positions, avant).par, apres: compteursCategories(positions, apres).par };
+}
+const nomDe = (c: ConfigCategories, id: string): string => ordreDesBandes(c).find((k) => k.id === id)?.nom ?? id;
+/** La phrase d'un déplacement : « 12 lignes passent de « À venir » à « Plus tard » ». PUR. */
+export const phraseDeplacement = (d: Deplacement, avant: ConfigCategories, apres: ConfigCategories): string =>
+  `${d.nombre} ligne${d.nombre > 1 ? 's passent' : ' passe'} de « ${nomDe(avant, d.de)} » à « ${nomDe(apres, d.vers)} »`;
+/** Les deux configurations sont-elles identiques (rien à valider) ? PUR. */
+export const memeConfig = (a: ConfigCategories, b: ConfigCategories): boolean =>
+  JSON.stringify({ ...a, redirections: {} }) === JSON.stringify({ ...b, redirections: {} });
