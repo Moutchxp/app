@@ -88,31 +88,38 @@ export const reglagesParDefaut = (c: CleSuiviReglable): ReglagesSuivi => structu
 
 /** 🔴 (04/12/2026) le libellé d'une étape de chaîne pour son destinataire (Entretiens au propriétaire : la version « (propriétaire) »). PUR. */
 export const libelleEtape = (c: CleSuiviReglable, m: string, pour: PourChaine, biblio?: Bibliotheque | null): string =>
-  libelleModeleReglage(c, c === 'entretiens' ? cleModeleReglage(c, m, pour) : m, biblio);
+  libelleModeleReglage(c, c === 'entretiens' ? cleModeleReglage(c, m, reel(pour)) : m, biblio);
+/** Le destinataire réel d'une suite (« commun » : la version locataire). PUR. */
+export function reel(pour: PourChaine): 'locataire' | 'proprietaire' { return pour === 'proprietaire' ? 'proprietaire' : 'locataire'; }
 
 // ── 🔴🔴 (Arno, 04/12/2026) LES CHAÎNES D'ESCALADE ─────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Le côté d'un modèle du suivi (« Après date anniversaire / urgence » → après ; sinon avant), d'après sa catégorie (un modèle ajouté : la base). PUR. */
 export function coteDuModeleSuivi(c: CleSuiviReglable, m: string, pour: PourChaine, biblio?: Bibliotheque | null): CoteEtape {
-  const p = profilDuModele(c, cleModeleReglage(c, m, pour), biblio);
+  const p = profilDuModele(c, cleModeleReglage(c, m, reel(pour)), biblio);
   return p === undefined ? coteParDefaut(m) : p.reserve === 'urgence' ? 'apres' : 'avant';
 }
 /** Les modèles d'origine d'un destinataire, par catégorie, dans l'ordre du suivi (leurs clés de BASE). PUR. */
 function basesDuDestinataire(c: CleSuiviReglable, pour: PourChaine, reserve: 'rappel' | 'urgence'): string[] {
-  return catalogueDuSuivi(c).filter((m) => m.pour === pour && m.reserve === reserve).map((m) => baseDeModele(m.cle));
+  return catalogueDuSuivi(c).filter((m) => m.pour === reel(pour) && m.reserve === reserve).map((m) => baseDeModele(m.cle));
 }
 /**
  * LES CHAÎNES DE DÉPART d'un suivi, tirées de ses réglages d'avant (`chaineDeDepart`), 🔴🔴 (04/12/2026) RANGÉES dans les catégories de la frise
  * (`config` ; absente : la configuration de départ) — les mêmes envois aux mêmes dates. PUR.
  */
 export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant' | 'relances'>, config: ConfigCategories = configDeDepart(c)): ChaineRelance[] {
-  return destinatairesDuSuivi(c).map((pour) => rangerChaine(chaineDeDepart(pour, r, basesDuDestinataire(c, pour, 'rappel'), basesDuDestinataire(c, pour, 'urgence')[0] ?? null),
-    config, r.joursAvant, (m) => coteDuModeleSuivi(c, m, pour)));
+  return destinatairesDuSuivi(c).map((pour) => {
+    const ch = rangerChaine(chaineDeDepart(pour, r, basesDuDestinataire(c, pour, 'rappel'), basesDuDestinataire(c, pour, 'urgence')[0] ?? null),
+      config, r.joursAvant, (m) => coteDuModeleSuivi(c, m, pour));
+    // 🔴🔴 (04/12/2026) la suite commune : chaque mail a sa version « propriétaire » — la même base (« rappel » → « Rappel d’entretien (propriétaire) »)
+    return pour === 'commun' ? { ...ch, etapes: ch.etapes.map((e) => ({ ...e, modeleProprietaire: e.modele })) } : ch;
+  });
 }
 /**
  * Les modèles PERMIS dans une chaîne (clés rangées comme la chaîne : base d'un modèle d'origine, clé d'un modèle ajouté) : « avant » = « Avant date
  * anniversaire » et « Demande initiale » ; « après » = « Après date anniversaire / urgence ». Les modèles supprimés n'y sont plus. PUR.
  */
-export function modelesPermisChaine(c: CleSuiviReglable, pour: PourChaine, biblio?: Bibliotheque | null): { avant: string[]; apres: string[] } {
+export function modelesPermisChaine(c: CleSuiviReglable, pourChaine: PourChaine, biblio?: Bibliotheque | null): { avant: string[]; apres: string[] } {
+  const pour = reel(pourChaine);
   const vivants = catalogueDuSuivi(c).filter((m) => m.pour === pour && !estSupprime(biblio, m.cle)).map((m) => ({ cle: baseDeModele(m.cle), reserve: m.reserve }));
   const ajoutes = (biblio?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime && biblio?.suivi === c && (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') === pour)
     .map((m) => ({ cle: m.cle, reserve: m.reserve }));
@@ -286,11 +293,14 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
       const etapes = Array.isArray(x.etapes) ? (x.etapes as Record<string, unknown>[]).map((e) => ({ modele: typeof e?.modele === 'string' ? e.modele : '',
         delaiJours: typeof e?.delaiJours === 'number' ? e.delaiJours : Number.NaN, envois: e?.envois === null ? null : typeof e?.envois === 'number' ? e.envois : Number.NaN,
         // 🔴 (04/12/2026) la catégorie de la frise où le mail est rangé (contrôlée à l'écran contre la frise enregistrée)
-        ...(typeof e?.categorie === 'string' && /^[a-z0-9_]{1,40}$/.test(e.categorie) ? { categorie: e.categorie } : {}) })) : [];
+        ...(typeof e?.categorie === 'string' && /^[a-z0-9_]{1,40}$/.test(e.categorie) ? { categorie: e.categorie } : {}),
+        // 🔴🔴 (04/12/2026) la version « propriétaire » d'une suite commune
+        ...(pour === 'commun' && typeof e?.modeleProprietaire === 'string' ? { modeleProprietaire: e.modeleProprietaire } : {}) })) : [];
       const ch = avecPremierMail({ pour, etapes, renvoiJours: typeof x.renvoiJours === 'number' ? x.renvoiJours : Number.NaN }, out);
-      const err = erreursChaine(ch, modelesPermisChaine(c, pour, biblioSaisie), (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie));
+      const err = erreursChaine(ch, modelesPermisChaine(c, pour, biblioSaisie), (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie),
+        pour === 'commun' ? { permis: modelesPermisChaine(c, 'proprietaire', biblioSaisie), cote: (m) => coteDuModeleSuivi(c, m, 'proprietaire', biblioSaisie) } : undefined);
       const premiere = Object.values(err)[0];
-      if (premiere !== undefined) return { ok: false, motif: `Chaîne de relance (${pour === 'locataire' ? 'locataire' : 'propriétaire'}) : ${premiere}` };
+      if (premiere !== undefined) return { ok: false, motif: `Relances (${pour === 'commun' ? 'locataire ou propriétaire' : pour === 'locataire' ? 'locataire' : 'propriétaire'}) : ${premiere}` };
       lues.push(ch);
     }
     out.chaines = lues;
@@ -362,7 +372,7 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
     const a = avant.chaines.find((x) => x.pour === ch.pour);
     // la 1re étape (le premier mail) a déjà ses lignes (« Premier mail : modèle », « … jours avant ») : comparée sur les mêmes valeurs, elle n'en ajoute pas
     const dit = (x: ChaineRelance | undefined): string => (x === undefined ? '—' : texteChaine(c, avecPremierMail(x, apres), biblio));
-    pousse(`chaine.${ch.pour}`, `Chaîne de relance (${ch.pour === 'locataire' ? 'locataire' : 'propriétaire'})`, dit(a), dit(ch));
+    pousse(`chaine.${ch.pour}`, `Relances automatiques (${ch.pour === 'commun' ? 'locataire ou propriétaire' : ch.pour === 'locataire' ? 'locataire' : 'propriétaire'})`, dit(a), dit(ch));
   }
   return out;
 }
@@ -378,8 +388,12 @@ export function texteChaine(c: CleSuiviReglable, ch: ChaineRelance, biblio?: Bib
   return ch.etapes.map((e, k) => {
     const nom = libelleEtape(c, e.modele, ch.pour, biblio);
     // 🔴 (04/12/2026) l'ancrage : avant la date (le 1er), après la date (le 1er après le mur), après le précédent (les autres)
-    const quand = k === 0 ? `${e.delaiJours} j avant la date` : k === iApres ? `${e.delaiJours} j après la date` : `${e.delaiJours} j après`;
-    if (k < n - 1) return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom} (${e.envois ?? 1} envoi${(e.envois ?? 1) > 1 ? 's' : ''}, ${quand})`;
-    return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom} (${quand} ; puis tous les ${ch.renvoiJours} j, ${e.envois === null ? 'sans limite' : `${e.envois} fois`})`;
+    // 🔴 (Arno, 04/12/2026) « avant la date anniversaire » ; la taxe foncière : « avant l’échéance »
+    const laDate = c === 'taxe_fonciere' ? 'l’échéance' : 'la date anniversaire';
+    const quand = k === 0 ? `${e.delaiJours} j avant ${laDate}` : k === iApres ? `${e.delaiJours} j après ${laDate}` : `${e.delaiJours} j après`;
+    // 🔴 (04/12/2026) une suite commune : « Rappel d’entretien / propriétaire : Rappel d’entretien (propriétaire) »
+    const nomP = ch.pour === 'commun' ? ` / propriétaire : ${libelleEtape(c, e.modeleProprietaire ?? e.modele, 'proprietaire', biblio)}` : '';
+    if (k < n - 1) return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom}${nomP} (${e.envois ?? 1} envoi${(e.envois ?? 1) > 1 ? 's' : ''}, ${quand})`;
+    return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom}${nomP} (${quand} ; puis tous les ${ch.renvoiJours} j, ${e.envois === null ? 'sans limite' : `${e.envois} fois`})`;
   }).join(' → ');
 }

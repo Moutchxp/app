@@ -242,10 +242,10 @@ export async function GET(request: Request): Promise<Response> {
           return (await (await import('../../../../lib/suivis/categoriesSuiviRepo')).lireCategories(c, rg.joursFenetre ?? undefined)).config; })(),
         // 🔴🔴 (Arno, 04/12/2026) les chaînes d'escalade : par destinataire, les modèles permis de chaque côté de la date (libellés du destinataire)
         permisChaines: await (async () => {
-          const { destinatairesDuSuivi } = await import('../../../../lib/suivis/chainesRelances');
+          const { destinatairesReelsDuSuivi } = await import('../../../../lib/suivis/chainesRelances');
           const { modelesPermisChaine, libelleEtape } = await import('../../../../lib/suivis/reglagesSuivis');
           const lib = (m: string, pour: 'locataire' | 'proprietaire') => ({ cle: m, libelle: libelleEtape(c, m, pour, biblio) });
-          return destinatairesDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour, biblio);
+          return destinatairesReelsDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour, biblio);
             return { pour, avant: x.avant.map((m) => lib(m, pour)), apres: x.apres.map((m) => lib(m, pour)) }; });
         })(),
       } }, { headers: ENTETES });

@@ -75,7 +75,9 @@ export async function apercuRappels(o: { maintenant?: Date } = {}): Promise<Aper
   const disponible = await rappelAutoDisponible();
   const interrupteur = await lireInterrupteur();
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: jour });
-  const plan = planDuPassage(lu.lignes, jour, disponible ? await tracesPosees() : new Set(), reglages, await lireBibliotheque('entretiens'));
+  // 🔴🔴 (Arno, 04/12/2026) un sujet = un seul destinataire : locataire en place à la date anniversaire, sinon propriétaire
+  const lignes = await (await import('../suivis/destinataireDossierRepo')).lignesDesEnvoisAuto(lu.lignes);
+  const plan = planDuPassage(lignes, jour, disponible ? await tracesPosees() : new Set(), reglages, await lireBibliotheque('entretiens'));
   const passages = !disponible ? [] : (await query<{ jour: string; sorte: string; envoyes: number; ignores: number; le: string; detail: unknown }>(
     `SELECT jour::text, sorte, envoyes, ignores, to_char(passe_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, detail
        FROM gestion_location_rappel_entretien_passage ORDER BY passe_le DESC, id DESC LIMIT 30`)).rows;
@@ -110,6 +112,8 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
     `SELECT count(*)::text AS n FROM gestion_location_rappel_entretien_passage WHERE jour = $1 AND sorte IN ('passage', 'interrupteur_coupe')`, [m.jour])).rows[0]?.n ?? 0) > 0;
   if (await dejaPasse(query)) return { etat: 'deja_passe', jour: m.jour };
   const lu = await lireSuiviEntretiens({ nonLus: false, aujourdhui: m.jour });
+  // 🔴🔴 (Arno, 04/12/2026) un sujet = un seul destinataire : locataire en place à la date anniversaire, sinon propriétaire
+  const lignesAuto = await (await import('../suivis/destinataireDossierRepo')).lignesDesEnvoisAuto(lu.lignes);
   const avec528 = await mailsEntretienDisponible();
   const avec533 = await colonneExisteMemo('gestion_location_rappel_entretien', 'proprietaire_id');
   const biblio = await lireBibliotheque('entretiens');
@@ -118,7 +122,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
     await q('SELECT pg_advisory_xact_lock(529, 1)');
     if (await dejaPasse(q as typeof query)) return { etat: 'deja_passe' as const };
     const inter = await q<{ actif: boolean }>('SELECT actif FROM gestion_location_rappel_entretien_interrupteur ORDER BY pose_le DESC, id DESC LIMIT 1');
-    const plan = planDuPassage(lu.lignes, m.jour, await tracesPosees(q as typeof query), reglages, biblio);
+    const plan = planDuPassage(lignesAuto, m.jour, await tracesPosees(q as typeof query), reglages, biblio);
     const detail = { rappels: plan.rappels.map(resumeRappel), ignores: plan.ignores.map(resumeIgnore) };
     if (inter.rows[0]?.actif !== true) {
       await q(`INSERT INTO gestion_location_rappel_entretien_passage (jour, sorte, envoyes, ignores, detail) VALUES ($1, 'interrupteur_coupe', 0, $2, $3::jsonb)`,
@@ -150,7 +154,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
       // 🔴🔴 (03/12/2026) le journal des envois par échéance : « premier envoi » (le calcul des relances part de là)
       const premiere = [...r.echeances].sort((a, b) => String(a.dateAnniversaire).localeCompare(String(b.dateAnniversaire)))[0];
       await noterEnvoi(q, 'entretiens', { lotId: r.lotId, personne: proprio ? `p${r.locataireId}` : String(r.locataireId), echeance: `${premiere.entretienId}:${premiere.dateAnniversaire}`,
-        sorte: 'premier', modele: r.modele, jour: m.jour, cle, par: AUTEUR_RAPPEL_AUTO });
+        sorte: 'premier', modele: r.modele, jour: m.jour, cle, par: AUTEUR_RAPPEL_AUTO, ...(r.motifDestinataire !== undefined ? { motif: r.motifDestinataire } : {}) });
       retenus.push(r);
     }
     await q(`INSERT INTO gestion_location_rappel_entretien_passage (jour, sorte, envoyes, ignores, detail) VALUES ($1, 'passage', $2, $3, $4::jsonb)`,

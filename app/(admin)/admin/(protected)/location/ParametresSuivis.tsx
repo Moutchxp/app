@@ -8,6 +8,7 @@ import { pastilleDeCategorie, type ReserveModele } from '../../../../lib/suivis/
 import { BORNES, erreurNombre, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
 import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, erreursDesChaines, rangerPremier, versSaisieChaine, type PermisChaine, type ReglagesExemple, type SaisieChaine } from './ChainesRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
+import { CSS_OEIL } from './OeilModele';
 import { ChampNombre } from './ChampNombre';
 import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
 import { ListeChoix } from './ListeChoix';
@@ -66,7 +67,7 @@ export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie, permis: readon
   v('cadenceAlerteJours', s.cadenceAlerteJours, BORNES.cadence, 'jours');
   v('plafondMails', s.plafondMails, BORNES.plafondMails, 'mails'); v('plafondJours', s.plafondJours, BORNES.plafondJours, 'jours');
   // 🔴🔴 (04/12/2026) les chaînes d'escalade
-  Object.assign(e, erreursDesChaines(saisieRangee(s, config).chaines, s, permis, config, exempleDeLaSaisie(s, mmjj)));
+  Object.assign(e, erreursDesChaines(saisieRangee(s, config).chaines, s, permis, config, exempleDeLaSaisie(s, mmjj), c === 'taxe_fonciere' ? 'l’échéance' : 'la date anniversaire'));
   return e;
 }
 const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x) => x.adresse === a)!.cle;
@@ -74,7 +75,7 @@ const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x
 export function OngletSuivis({ suivi, onSuivi }: { suivi: AdresseSuivi; onSuivi: (s: AdresseSuivi) => void }) {
   return (
     <section className="rpe pls" data-onglet-suivis>
-      <style>{CSS_RAPPELS + CSS_SUIVIS + CSS_MODELES + CSS_CHAINES}</style>
+      <style>{CSS_RAPPELS + CSS_SUIVIS + CSS_MODELES + CSS_CHAINES + CSS_OEIL}</style>
       <div className="pls-sous" role="tablist" aria-label="Suivis">
         {SOUS_ONGLETS_SUIVIS.map((x) => (
           <button key={x.adresse} type="button" role="tab" aria-selected={suivi === x.adresse} className="pls-sous-onglet" data-sous-suivi={x.adresse}
@@ -313,7 +314,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           texteConfirmer={(v) => (v ? `Les relances partiront RÉELLEMENT aux ${qui}, depuis gestion@, ${texteCreneau(r)}, selon les délais ci-dessous : ${d.relances.relances.length} relance${d.relances.relances.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu. Elles s’arrêtent dès que le justificatif est enregistré.`
             : 'Plus aucune relance automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.')} />
         {/* 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE D'ESCALADE, une par destinataire — à la place des blocs « Après … » (séries par modèle du 03/12) */}
-        {d.categories !== undefined && <ChainesRelances saisies={saisieRangee(saisie, d.categories).chaines} onChange={(chaines) => maj({ chaines })} premier={saisie} onPremier={(x) => maj(x)}
+        {d.categories !== undefined && <ChainesRelances suivi={cle} saisies={saisieRangee(saisie, d.categories).chaines} onChange={(chaines) => maj({ chaines })} premier={saisie} onPremier={(x) => maj(x)}
           permis={d.permisChaines ?? []} erreurs={erreurs} erreurDe={erreurDe} config={d.categories}
           plafond={erreurs.plafondMails === undefined && erreurs.plafondJours === undefined ? { plafondMails: Number(saisie.plafondMails), plafondJours: Number(saisie.plafondJours) } : null}
           exemple={exempleDeLaSaisie(saisie, mmjjDe(cle, r))} repere={tf ? 'Échéance' : 'Date anniversaire'} />}

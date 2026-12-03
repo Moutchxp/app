@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { scoreRecherche, segmentsSurlignes } from '../../../../lib/location/rechercheListe';
 
 /**
@@ -75,7 +75,7 @@ const maintenant = (): number => Date.now();
 
 const norm = (t: string): string => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-export function ListeChoix({ options, valeur, onChange, vide = '— choisir —', libelle, classe, donnees, desactive = false, teinte = 'vert', recherche }: {
+export function ListeChoix({ options, valeur, onChange, vide = '— choisir —', libelle, classe, donnees, desactive = false, teinte = 'vert', recherche, multiligne = false, largeurMenuMin, actionOption }: {
   options: readonly OptionChoix[];
   /** L'id choisi ('' : aucun). */
   valeur: string;
@@ -94,6 +94,12 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
   teinte?: 'vert' | 'rouge';
   /** 🔴 25/10/2026 — le mini moteur de recherche (voir `RechercheListe`). Absent : la liste d'avant. */
   recherche?: RechercheListe;
+  /** 🔴 (Arno, 04/12/2026) les libellés longs passent à la ligne (champ et menu), sans être coupés. Absent : la liste d'avant. */
+  multiligne?: boolean;
+  /** 🔴 (04/12/2026) la largeur minimale du menu (px), plus large que le champ s'il le faut — toujours dans l'écran. Absente : la largeur du champ. */
+  largeurMenuMin?: number;
+  /** 🔴 (04/12/2026) un bouton au bout de chaque ligne (l'œil « Voir le mail ») : le cliquer ne choisit pas la ligne. Absent : rien. */
+  actionOption?: (id: string) => ReactNode;
 }) {
   const id = useId();
   const [ouvert, setOuvert] = useState(false);
@@ -165,13 +171,18 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
     const placer = (): void => {
       const r = champ.current?.getBoundingClientRect();
       if (r === undefined) return;
-      setPlace(placementMenu({ top: r.top, bottom: r.bottom, left: r.left, width: r.width }, { largeur: window.innerWidth, hauteur: window.innerHeight }, nbChoix));
+      const p = placementMenu({ top: r.top, bottom: r.bottom, left: r.left, width: r.width }, { largeur: window.innerWidth, hauteur: window.innerHeight }, nbChoix);
+      // 🔴 (04/12/2026) un menu plus large que le champ (les libellés longs) : élargi vers la droite, ramené dans l'écran
+      if (largeurMenuMin !== undefined && p.width < largeurMenuMin) {
+        const width = Math.min(largeurMenuMin, window.innerWidth - 16);
+        setPlace({ ...p, width, left: Math.max(8, Math.min(p.left, window.innerWidth - 8 - width)) });
+      } else setPlace(p);
     };
     placer();
     window.addEventListener('scroll', placer, true);
     window.addEventListener('resize', placer);
     return () => { window.removeEventListener('scroll', placer, true); window.removeEventListener('resize', placer); };
-  }, [ouvert, nbChoix]);
+  }, [ouvert, nbChoix, largeurMenuMin]);
   const options_ = (surligner: boolean) => affiches.map((c, i) => [
     c.groupe !== undefined && c.groupe !== affiches[i - 1]?.groupe && (
       <li key={`groupe-${c.groupe}`} role="presentation" className="lch-groupe" data-groupe-choix={c.groupe}>{c.groupe}</li>
@@ -184,6 +195,9 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
       <span>{surligner && cherche && c.id !== '+'
         ? segmentsSurlignes(c.libelle, q).map((x, k) => (x.fort ? <mark key={k} className="lch-surligne">{x.t}</mark> : <span key={k}>{x.t}</span>))
         : c.libelle}</span>
+      {actionOption !== undefined && c.id !== '' && c.id !== '+' && (
+        <span className="lch-action-option" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} data-action-option={c.id}>
+          {actionOption(c.id)}</span>)}
     </li>,
   ]);
   const style: CSSProperties | undefined = !ouvert || place === null ? undefined : {
@@ -230,7 +244,7 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
     }
   };
   return (
-    <div className={`lch${teinte === 'rouge' ? ' lch--rouge' : ''}${choix.some((c) => c.destinataire !== undefined) ? ' lch--destinataires' : ''}`} ref={racine}>
+    <div className={`lch${teinte === 'rouge' ? ' lch--rouge' : ''}${choix.some((c) => c.destinataire !== undefined) ? ' lch--destinataires' : ''}${multiligne ? ' lch--multiligne' : ''}`} ref={racine}>
       <style>{CSS_LISTE_CHOIX}</style>
       <button type="button" ref={champ} className={`lch-champ ${classe ?? ''}${courant?.destinataire !== undefined ? ` destinataire-${courant.destinataire}` : ''}`} disabled={desactive} data-valeur={valeur} role="combobox" aria-haspopup="listbox" aria-expanded={ouvert} aria-controls={`${id}-liste`}
         aria-label={libelle} aria-activedescendant={ouvert ? `${id}-${actif}` : undefined} onClick={() => (ouvert ? setOuvert(false) : ouvrir())} onKeyDown={clavier} {...donnees}>
@@ -282,6 +296,13 @@ export const CSS_LISTE_CHOIX = `
 .lch-liste>.lch-option--desactive{cursor:not-allowed;color:var(--color-svv-muted)}
 .lch-liste>.lch-groupe{margin:6px 0 2px;padding:4px 8px 2px;font-size:.72rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--color-svv-muted);cursor:default}
 .lch-coche{width:16px;flex:0 0 16px;color:var(--color-svv-green-ink);font-weight:800}
+/* 🔴 (Arno, 04/12/2026) « multiligne » : le nom complet visible, sur plusieurs lignes si besoin, jamais coupé ni hors de la case */
+.lch--multiligne .lch-champ{height:auto;padding:6px 10px;flex-wrap:wrap;row-gap:4px;text-align:left}
+.lch--multiligne .lch-champ>span:not(.lch-pastille){flex:1 1 8rem;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.lch--multiligne .lch-liste>.lch-option{flex-wrap:wrap;row-gap:2px;padding:6px 8px;line-height:1.3}
+.lch--multiligne .lch-liste>.lch-option>span:not(.lch-coche):not(.lch-pastille):not(.lch-action-option){flex:1 1 10rem;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.lch--multiligne .lch-pastille{white-space:normal}
+.lch-action-option{flex:0 0 auto;margin-left:auto;display:inline-flex}
 .lch-champ:disabled{opacity:.6;cursor:not-allowed}
 /* 🔴 25/10/2026 — le mode recherche : le champ en tête du menu (il reste en place), la liste défile dessous ; le terme surligné. */
 .lch-panneau{display:flex;flex-direction:column;gap:4px;overflow:hidden}

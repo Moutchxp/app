@@ -19,6 +19,8 @@ export const relanceParModeleDisponible = (): Promise<boolean> => colonneExisteM
 export const plafondDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'plafond_mails');
 /** 🔴 (04/12/2026, 546) les chaînes d'escalade ; sans la migration : les chaînes de départ (calculées des réglages) */
 export const chainesDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_chaine', 'renvoi_jours');
+/** 🔴 (04/12/2026, 547) la suite COMMUNE (une ligne « commun ») et le motif du destinataire au journal ; sans la 547 : deux lignes, comme avant */
+export const communDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_envoi', 'motif_destinataire');
 export const SANS_541 = 'Mise à jour de la base à appliquer (migration 541) : les réglages ne s’enregistrent pas encore (les valeurs d’avant s’appliquent).';
 
 type Q = RequeteTx | typeof query;
@@ -57,15 +59,22 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
   };
   // 🔴🔴 (04/12/2026, 546) les chaînes : celles en base, sinon les chaînes de départ tirées de ces réglages ; la 1re étape = le premier mail
   const enBase = (await chainesDisponibles())
-    ? (await (q as typeof query)<{ pour: 'locataire' | 'proprietaire'; etapes: { modele: string; delai_jours: number; envois: number | null; categorie?: string }[]; renvoi_jours: number }>(
+    ? (await (q as typeof query)<{ pour: 'locataire' | 'proprietaire'; etapes: { modele: string; delai_jours: number; envois: number | null; categorie?: string; modele_proprietaire?: string }[]; renvoi_jours: number }>(
       'SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine WHERE suivi = $1', [c])).rows : [];
   // 🔴🔴 (04/12/2026) rangées dans les catégories de la frise ENREGISTRÉE ; une chaîne de la 546 (sans catégories) est rangée à la lecture, aux mêmes dates
   const config = (await (await import('./categoriesSuiviRepo')).lireCategories(c, lu.joursFenetre ?? undefined)).config;
   const { coteDuModeleSuivi } = await import('./reglagesSuivis');
   lu.chaines = chainesDeDepart(c, lu, config).map((d) => {
-    const x = enBase.find((y) => y.pour === d.pour);
+    let x = enBase.find((y) => y.pour === d.pour);
+    // 🔴🔴 (04/12/2026) une suite COMMUNE sans sa ligne (avant la 547 ou avant le premier enregistrement) : les deux pistes de la 546 FUSIONNÉES — la piste du
+    //    locataire (ses délais, ses catégories), chaque mail avec la version « propriétaire » de la même place
+    if (x === undefined && d.pour === 'commun') {
+      const loc = enBase.find((y) => y.pour === 'locataire'); const pro = enBase.find((y) => y.pour === 'proprietaire');
+      if (loc !== undefined) x = { ...loc, pour: 'commun' as never, etapes: loc.etapes.map((e, k) => ({ ...e, modele_proprietaire: pro?.etapes[k]?.modele ?? e.modele })) };
+    }
     const ch: ChaineRelance = x === undefined ? d : rangerChaine({ pour: d.pour, renvoiJours: Number(x.renvoi_jours),
-      etapes: x.etapes.map((e) => ({ modele: e.modele, delaiJours: Number(e.delai_jours), envois: e.envois === null ? null : Number(e.envois), ...(e.categorie !== undefined ? { categorie: e.categorie } : {}) })) },
+      etapes: x.etapes.map((e) => ({ modele: e.modele, delaiJours: Number(e.delai_jours), envois: e.envois === null ? null : Number(e.envois), ...(e.categorie !== undefined ? { categorie: e.categorie } : {}),
+        ...(d.pour === 'commun' ? { modeleProprietaire: e.modele_proprietaire ?? e.modele } : {}) })) },
       config, lu.joursAvant, (m) => coteDuModeleSuivi(c, m, d.pour));
     return avecPremierMail(ch, lu);
   });
@@ -91,12 +100,18 @@ export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant:
   }
   // 🔴🔴 (04/12/2026, 546) les chaînes modifiées (la 1re étape s'écrit aussi : le code la relit du premier mail)
   if (await chainesDisponibles()) {
+    const commun = await communDisponible();
     for (const ch of apres.chaines) {
       const a = avant.chaines.find((x) => x.pour === ch.pour);
       if (a !== undefined && JSON.stringify(a) === JSON.stringify(ch)) continue;
-      await q(`INSERT INTO gestion_suivi_chaine (suivi, pour, etapes, renvoi_jours, modifie_le, modifie_par) VALUES ($1, $2, $3::jsonb, $4, now(), $5)
+      const ecrire = (pour: string, etapes: Record<string, unknown>[]) => q(`INSERT INTO gestion_suivi_chaine (suivi, pour, etapes, renvoi_jours, modifie_le, modifie_par) VALUES ($1, $2, $3::jsonb, $4, now(), $5)
                ON CONFLICT (suivi, pour) DO UPDATE SET etapes = EXCLUDED.etapes, renvoi_jours = EXCLUDED.renvoi_jours, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`,
-        [c, ch.pour, JSON.stringify(ch.etapes.map((e) => ({ modele: e.modele, delai_jours: e.delaiJours, envois: e.envois, ...(e.categorie !== undefined ? { categorie: e.categorie } : {}) }))), ch.renvoiJours, par]);
+        [c, pour, JSON.stringify(etapes), ch.renvoiJours, par]);
+      const base = (e: (typeof ch.etapes)[number], m: string) => ({ modele: m, delai_jours: e.delaiJours, envois: e.envois, ...(e.categorie !== undefined ? { categorie: e.categorie } : {}) });
+      if (ch.pour !== 'commun') { await ecrire(ch.pour, ch.etapes.map((e) => base(e, e.modele))); continue; }
+      // 🔴🔴 (04/12/2026) la suite commune : sa ligne (547) ; sans la 547, les deux lignes d'avant (la même suite, une version chacune)
+      if (commun) await ecrire('commun', ch.etapes.map((e) => ({ ...base(e, e.modele), modele_proprietaire: e.modeleProprietaire ?? e.modele })));
+      else { await ecrire('locataire', ch.etapes.map((e) => base(e, e.modele))); await ecrire('proprietaire', ch.etapes.map((e) => base(e, e.modeleProprietaire ?? e.modele))); }
     }
   }
   const avec543 = await relanceParModeleDisponible();
@@ -174,8 +189,15 @@ export async function derniersEnvois(c: CleSuiviReglable): Promise<{ le: string;
 
 /** Une ligne au journal des envois (dans la transaction de la passe). Le doublon du jour (index unique) n'écrit rien : rend `false`. */
 export async function noterEnvoi(q: RequeteTx, c: CleSuiviReglable, e: { lotId: number; personne: string; echeance: string; sorte: SorteEnvoi; rang?: number | null;
-  modele?: string | null; raison?: RaisonArret | null; jour: string; cle?: string | null; par: string }): Promise<boolean> {
+  modele?: string | null; raison?: RaisonArret | null; jour: string; cle?: string | null; par: string;
+  /** 🔴🔴 (04/12/2026, 547) pourquoi ce destinataire (locataire en place, bien vacant, préavis) */ motif?: string }): Promise<boolean> {
   if (!(await journalEnvoisDisponible())) return true;
+  if (e.motif !== undefined && await colonneExisteMemo('gestion_suivi_envoi', 'motif_destinataire')) {
+    const r = await q(`INSERT INTO gestion_suivi_envoi (suivi, lot_id, personne, echeance, sorte, rang, modele, raison, jour, cle_idempotence, pose_par, motif_destinataire)
+                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12) ON CONFLICT DO NOTHING RETURNING id`,
+      [c, e.lotId, e.personne, e.echeance, e.sorte, e.rang ?? null, e.modele ?? null, e.raison ?? null, e.jour, e.cle ?? null, e.par.trim() || 'inconnu', e.motif]);
+    return r.rows.length > 0;
+  }
   const r = await q(`INSERT INTO gestion_suivi_envoi (suivi, lot_id, personne, echeance, sorte, rang, modele, raison, jour, cle_idempotence, pose_par)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11) ON CONFLICT DO NOTHING RETURNING id`,
     [c, e.lotId, e.personne, e.echeance, e.sorte, e.rang ?? null, e.modele ?? null, e.raison ?? null, e.jour, e.cle ?? null, e.par.trim() || 'inconnu']);

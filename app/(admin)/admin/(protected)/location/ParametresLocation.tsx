@@ -429,7 +429,8 @@ export const CSS_PARAMETRES = `
 .plo-roue:hover{color:var(--color-svv-ink);background:var(--color-svv-surface)}
 .plo-roue:focus-visible{outline:3px solid var(--color-svv-line-strong-hover);outline-offset:2px}
 .plo-voile{position:fixed;inset:0;z-index:80;background:color-mix(in srgb, var(--color-svv-ink) 45%, transparent);display:flex;align-items:center;justify-content:center;padding:24px}
-.plo-fenetre{background:var(--color-svv-surface);color:var(--color-svv-ink);border-radius:18px;width:min(780px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;box-shadow:0 30px 60px -20px color-mix(in srgb, var(--color-svv-ink) 45%, transparent);overflow:hidden;text-align:left;font-weight:400}
+/* 🔴 (Arno, 04/12/2026) la fenêtre plus large, sur tous les onglets : 92 % de l'écran, au plus 1600 px */
+.plo-fenetre{background:var(--color-svv-surface);color:var(--color-svv-ink);border-radius:18px;width:min(1600px,92vw,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;box-shadow:0 30px 60px -20px color-mix(in srgb, var(--color-svv-ink) 45%, transparent);overflow:hidden;text-align:left;font-weight:400}
 .plo-page{display:flex;flex-direction:column;gap:12px}
 .plo-fenetre--page{width:100%;max-height:none;overflow:visible;box-shadow:none;border:1px solid var(--color-svv-line);border-radius:16px}
 .plo-fenetre--page .plo-corps{overflow:visible}

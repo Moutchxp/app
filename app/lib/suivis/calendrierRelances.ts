@@ -39,7 +39,7 @@ export function calendrierRelances(date: string, r: Reglages, ch: ChaineRelance,
   const mails: MailDeLaChaine[] = [];
   const journal: EnvoiDuJournal[] = [];
   const A = ['exemple@exemple.fr'];
-  const unite = (): UniteRelance => ({ cle: 'exemple', lotId: 1, lotCle: null, personne: '1', nom: 'Exemple', a: A, pour: ch.pour, logement: 'Exemple',
+  const unite = (): UniteRelance => ({ cle: 'exemple', lotId: 1, lotCle: null, personne: '1', nom: 'Exemple', a: A, pour: ch.pour === 'proprietaire' ? 'proprietaire' : 'locataire', logement: 'Exemple',
     echeances: [{ cle: 'e', date, periodiciteMois: 12 }], mails: [...mails] });
   const premier = jourDuPremierEnvoi(date, r);
   const m0 = ch.etapes[0].modele;

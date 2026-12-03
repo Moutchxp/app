@@ -21,7 +21,7 @@ describe('🔴🔴 la configuration de départ, lue en début / fin, revient ide
     expect(configDepuisBrouillon(b, c)).toEqual(c);
   });
   it('les périodes en clair, et les lignes de chaque catégorie sur les vraies positions', () => {
-    expect(resume(depart())).toEqual(['Entretien dépassé : dépassée de 1 jour ou plus', 'Alerte / À faire : de 45 à 0 jours avant la date', 'À venir : de 46 jours ou plus avant la date']);
+    expect(resume(depart())).toEqual(['Entretien dépassé : dépassée de 1 jour ou plus', 'Alerte / À faire : de 45 à 0 jours avant la date anniversaire', 'À venir : de 46 jours ou plus avant la date anniversaire']);
     const pos: Position[] = [-3, 0, 45, 46, 100].map((r) => ({ r }));
     expect(depart().segments.map((s) => lignesDuSegment(pos, s))).toEqual([1, 2, 2]);
   });
@@ -31,12 +31,12 @@ describe('🔴🔴 la saisie : début / fin, trous et chevauchements signalés',
   it('« À venir » commence à 50 : trou « de 46 à 49 jours » ; à 40 : chevauchement « de 40 à 45 jours » dans les deux', () => {
     const trou = majSegment(depart(), 'a_venir', { proche: 50 });
     const a = analyser(trou);
-    expect(a.problemes.map((p) => texteProbleme(trou, p, v))).toEqual(['Trou : de 49 à 46 jours avant la date — aucune catégorie']);
+    expect(a.problemes.map((p) => texteProbleme(trou, p, v))).toEqual(['Trou : de 49 à 46 jours avant la date anniversaire — aucune catégorie']);
     expect(configDepuisBrouillon(trou, configDeDepart('entretiens'))).toBeNull();
     const chev = majSegment(depart(), 'a_venir', { proche: 40 });
-    expect(analyser(chev).problemes.map((p) => texteProbleme(chev, p, v))).toEqual(['Chevauchement : de 45 à 40 jours avant la date dans « Alerte / À faire » et « À venir »']);
+    expect(analyser(chev).problemes.map((p) => texteProbleme(chev, p, v))).toEqual(['Chevauchement : de 45 à 40 jours avant la date anniversaire dans « Alerte / À faire » et « À venir »']);
   });
-  it('champ vide, fin avant le début, catégorie qui franchit la date, nom vide ou en double : chacun son message', () => {
+  it('champ vide, fin avant le début, catégorie qui franchit la date anniversaire, nom vide ou en double : chacun son message', () => {
     const b = majSegment(majSegment(majSegment(depart(), 'alerte', { loin: null }), 'a_venir', { proche: 60, loin: 50 }), 'depasse', { proche: 0, nom: 'À venir' });
     expect(analyser(b).erreurs.map((e) => e.champ)).toEqual(['proche.depasse', 'loin.alerte', 'loin.a_venir', 'nom.a_venir']);
     expect(analyser(b).erreurs[0].message).toMatch(/franchit la date anniversaire/);
@@ -46,8 +46,8 @@ describe('🔴🔴 la saisie : début / fin, trous et chevauchements signalés',
     const p = analyser(trou).problemes[0];
     const cs = corrections(trou, p, v);
     expect(cs.map((c) => [c.libelle, c.apercu])).toEqual([
-      ['Étendre « Alerte / À faire » jusqu’à 49 jours', '« Alerte / À faire » : de 49 à 0 jours avant la date'],
-      ['Faire commencer « À venir » à 46 jours', '« À venir » : de 46 jours ou plus avant la date']]);
+      ['Étendre « Alerte / À faire » jusqu’à 49 jours', '« Alerte / À faire » : de 49 à 0 jours avant la date anniversaire'],
+      ['Faire commencer « À venir » à 46 jours', '« À venir » : de 46 jours ou plus avant la date anniversaire']]);
     expect(trou.segments.find((s) => s.id === 'a_venir')?.proche).toBe(50);
     expect(analyser(cs[0].brouillon).problemes).toEqual([]);
     const chev = majSegment(depart(), 'a_venir', { proche: 40 });
@@ -55,7 +55,7 @@ describe('🔴🔴 la saisie : début / fin, trous et chevauchements signalés',
   });
 });
 
-describe('🔴🔴 les « + » : entre deux, au début, à la fin, de part et d’autre de la date', () => {
+describe('🔴🔴 les « + » : entre deux, au début, à la fin, de part et d’autre de la date anniversaire', () => {
   it('les places', () => {
     expect(placesPlus(depart())).toEqual([{ index: 0, cote: 'apres' }, { index: 1, cote: 'apres' }, { index: 1, cote: 'avant' }, { index: 2, cote: 'avant' }, { index: 3, cote: 'avant' }]);
   });
@@ -68,7 +68,7 @@ describe('🔴🔴 les « + » : entre deux, au début, à la fin, de part et d�
     expect(configDepuisBrouillon(b, configDeDepart('entretiens'))?.coupures).toEqual([0, 46, 90]);
     expect(configDepuisBrouillon(b, configDeDepart('entretiens'))).toEqual(couperCategorie(configDeDepart('entretiens'), 2, 90, NOUV('categorie_1', 'Plus tard')));
   });
-  it('« + » au début (après la date) : la plus ancienne ; « + » de part et d’autre de la date ; « + » au milieu : champs vides, rien d’autre ne bouge', () => {
+  it('« + » au début (après la date anniversaire) : la plus ancienne ; « + » de part et d’autre de la date anniversaire ; « + » au milieu : champs vides, rien d’autre ne bouge', () => {
     let b = ajouterSegment(depart(), 0, 'apres', NOUV('categorie_1', 'Très en retard'));
     expect(b.segments.slice(0, 2).map((s) => [s.id, s.proche, s.loin])).toEqual([['categorie_1', null, Infinity], ['depasse', 1, null]]);
     b = majSegment(majSegment(b, 'depasse', { loin: 29 }), 'categorie_1', { proche: 30 });
@@ -84,7 +84,7 @@ describe('🔴🔴 la suppression laisse un TROU signalé ; l’attribuer à une
   it('supprimer « Alerte / À faire » : trou du 0 au 45 jours ; deux propositions nommées', () => {
     const b = supprimerSegment(depart(), 'alerte');
     const p = analyser(b).problemes;
-    expect(p.map((x) => texteProbleme(b, x, v))).toEqual(['Trou : de 45 à 0 jours avant la date — aucune catégorie']);
+    expect(p.map((x) => texteProbleme(b, x, v))).toEqual(['Trou : de 45 à 0 jours avant la date anniversaire — aucune catégorie']);
     expect(corrections(b, p[0], v).map((c) => c.libelle)).toEqual(['Faire commencer « À venir » à 0 jour']);
     const c = corrections(b, p[0], v)[0].brouillon;
     const cfg = configDepuisBrouillon(c, configDeDepart('entretiens'))!;
@@ -95,7 +95,7 @@ describe('🔴🔴 la suppression laisse un TROU signalé ; l’attribuer à une
   it('supprimer « À venir » (l’extrémité) : trou « 46 jours ou plus » ; étendre « Alerte / À faire » sans limite', () => {
     const b = supprimerSegment(depart(), 'a_venir');
     const p = analyser(b).problemes[0];
-    expect(texteProbleme(b, p, v)).toBe('Trou : de 46 jours ou plus avant la date — aucune catégorie');
+    expect(texteProbleme(b, p, v)).toBe('Trou : de 46 jours ou plus avant la date anniversaire — aucune catégorie');
     expect(corrections(b, p, v).map((c) => c.libelle)).toEqual(['Étendre « Alerte / À faire » sans limite']);
   });
 });

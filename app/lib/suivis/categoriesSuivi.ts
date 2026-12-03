@@ -92,7 +92,7 @@ export function erreursConfig(c: unknown): ErreurConfig[] {
   if (cs === null || cs.length === 0) return [...e, { champ: 'config', message: 'Aucune limite : la date anniversaire doit en être une.' }];
   cs.forEach((v, i) => {
     if (typeof v !== 'number' || !Number.isInteger(v)) e.push({ champ: `coupure.${i}`, message: 'Une limite est un nombre entier de jours.' });
-    else if (Math.abs(v) > BORNE_MAX) e.push({ champ: `coupure.${i}`, message: `Une limite reste à moins de ${BORNE_MAX} jours de la date.` });
+    else if (Math.abs(v) > BORNE_MAX) e.push({ champ: `coupure.${i}`, message: `Une limite reste à moins de ${BORNE_MAX} jours de la date anniversaire.` });
     else if (i > 0 && typeof cs[i - 1] === 'number' && v <= (cs[i - 1] as number)) {
       e.push({ champ: `coupure.${i}`, message: v === cs[i - 1] ? 'Deux limites identiques : la catégorie entre elles ne couvrirait aucun jour (au moins 1 jour).' : 'Cette limite doit venir après la précédente : deux catégories ne peuvent pas se chevaucher.' });
     }
@@ -197,7 +197,8 @@ export function vocabulaire(s: CleSuiviCategories, o: { seuilAJour: number; eche
   const recu = s === 'entretiens' ? 'Entretien réalisé' : 'Attestation reçue';
   return { reference: 'Date anniversaire', prochaine: 'prochaine date anniversaire',
     etats: { date_a_renseigner: 'Aucune date anniversaire saisie', a_jour: `${recu} — prochaine date anniversaire dans plus de ${j(o.seuilAJour)}` },
-    repere: 'Date anniversaire', laDate: 'la date', depassee: 'Date dépassée' };
+    // 🔴 (Arno, 04/12/2026) « jours avant la date anniversaire » (jamais « la date » seule)
+    repere: 'Date anniversaire', laDate: 'la date anniversaire', depassee: 'Date dépassée' };
 }
 /**
  * La légende d'une catégorie temporelle, bornes exactes (convention : c[k-1] ≤ r < c[k]) :
@@ -358,8 +359,8 @@ export const coupureDepuisValeur = (c: ConfigCategories, i: number, valeur: numb
 export function refusValeurLimite(c: ConfigCategories, i: number, texte: string): string | null {
   if (!/^\d+$/.test(texte.trim())) return 'Un nombre entier de jours (sans signe ni virgule).';
   const n = Number(texte.trim());
-  if (coteDeLaLimite(c, i) === 'avant' && n < 1) return 'Au moins 1 jour avant la date.';
-  if (coteDeLaLimite(c, i) === 'apres' && n < 2) return 'Au moins 2 jours de dépassement (la catégorie la plus proche de la date garde le premier jour).';
+  if (coteDeLaLimite(c, i) === 'avant' && n < 1) return 'Au moins 1 jour avant la date anniversaire.';
+  if (coteDeLaLimite(c, i) === 'apres' && n < 2) return 'Au moins 2 jours de dépassement (la catégorie la plus proche de la date anniversaire garde le premier jour).';
   return null;
 }
 const minuscule = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);

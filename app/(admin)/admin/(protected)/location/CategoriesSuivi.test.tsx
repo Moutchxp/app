@@ -44,7 +44,7 @@ describe('🔴🔴 le début et la fin dans chaque bloc ; la frise suit la saisi
     // 🔴 (Arno, 04/12/2026) dans le sens du temps : « À venir », « Alerte / À faire » (de 15 à 0), le repère, « Dépassé »
     expect(champs()).toEqual(['proche.a_venir=16', 'loin.alerte=15', 'proche.alerte=0', 'proche.depasse=1']);
     expect([...container.querySelectorAll(`${F} [data-sans-limite]`)].map((c) => [c.getAttribute('data-sans-limite'), (c as HTMLInputElement).checked])).toEqual([['a_venir', true], ['depasse', true]]);
-    expect(q(`${F} [data-periode="alerte"]`).textContent).toBe('de  à  jours avant la date');
+    expect(q(`${F} [data-periode="alerte"]`).textContent).toBe('de  à  jours avant la date anniversaire');
     expect(q(`${F} [data-mur]`).textContent).toBe('Date anniversaire');
     expect(blocs()).toEqual(['a_venir:3', 'alerte:3', 'depasse:1']);
     expect(dernier()).toMatchObject({ change: false, erreurs: [] });
@@ -66,11 +66,11 @@ describe('🔴🔴 trous et chevauchements : signalés, Enregistrer grisé ; « 
   it('trou (« À venir » à 20) et chevauchement (« À venir » à 10) : zones hachurées, liste au pied, Enregistrer grisé', async () => {
     await monter();
     await saisir(`${F} [data-champ="proche.a_venir"]`, '20');
-    expect(zones()).toEqual(['trou|Trou : de 19 à 16 jours avant la date — aucune catégorie (1 ligne sans catégorie)']);
-    expect(dernier()?.erreurs.map((e) => e.texte)).toEqual(['Trou : de 19 à 16 jours avant la date — aucune catégorie']);
+    expect(zones()).toEqual(['trou|Trou : de 19 à 16 jours avant la date anniversaire — aucune catégorie (1 ligne sans catégorie)']);
+    expect(dernier()?.erreurs.map((e) => e.texte)).toEqual(['Trou : de 19 à 16 jours avant la date anniversaire — aucune catégorie']);
     expect(container.querySelector('[data-resume-indisponible]')).not.toBeNull();
     await saisir(`${F} [data-champ="proche.a_venir"]`, '10');
-    expect(zones()).toEqual(['chevauchement|Chevauchement : de 15 à 10 jours avant la date dans « Alerte / À faire » et « À venir »']);
+    expect(zones()).toEqual(['chevauchement|Chevauchement : de 15 à 10 jours avant la date anniversaire dans « Alerte / À faire » et « À venir »']);
     expect(dernier()?.erreurs).toHaveLength(1);
   });
   it('« Corriger » : les propositions avec leur aperçu ; RIEN ne change avant le clic ; appliquée, le trou disparaît', async () => {
@@ -78,8 +78,8 @@ describe('🔴🔴 trous et chevauchements : signalés, Enregistrer grisé ; « 
     await saisir(`${F} [data-champ="proche.a_venir"]`, '20');
     await clic('[data-corriger="0"]');
     expect([...container.querySelectorAll('[data-propositions="0"] li')].map((l) => l.textContent)).toEqual([
-      'Aperçu : « Alerte / À faire » : de 19 à 0 jours avant la dateÉtendre « Alerte / À faire » jusqu’à 19 jours',
-      'Aperçu : « À venir » : de 16 jours ou plus avant la dateFaire commencer « À venir » à 16 jours']);
+      'Aperçu : « Alerte / À faire » : de 19 à 0 jours avant la date anniversaireÉtendre « Alerte / À faire » jusqu’à 19 jours',
+      'Aperçu : « À venir » : de 16 jours ou plus avant la date anniversaireFaire commencer « À venir » à 16 jours']);
     expect(champs()).toContain('loin.alerte=15');
     await clic('[data-appliquer="0.0"]');
     expect(champs()).toContain('loin.alerte=19');
@@ -97,7 +97,7 @@ describe('🔴🔴 trous et chevauchements : signalés, Enregistrer grisé ; « 
 });
 
 describe('🔴🔴 les « + » : partout, une nouvelle catégorie aux champs vides', () => {
-  it('cinq « + » (début, de part et d’autre de la date, entre deux, fin) ; « + » à la fin : nouvelle, sans limite, l’ancienne extrémité à renseigner', async () => {
+  it('cinq « + » (début, de part et d’autre de la date anniversaire, entre deux, fin) ; « + » à la fin : nouvelle, sans limite, l’ancienne extrémité à renseigner', async () => {
     await monter();
     expect([...container.querySelectorAll(`${F} [data-plus]`)].map((b) => b.getAttribute('data-plus'))).toEqual(['3.avant', '2.avant', '1.avant', '1.apres', '0.apres']);
     expect(q(`${F} [data-plus="3.avant"]`).getAttribute('title')).toBe('Ajouter une catégorie ici');
@@ -107,19 +107,19 @@ describe('🔴🔴 les « + » : partout, une nouvelle catégorie aux champs vid
     expect(q(`${F} [data-bloc="categorie_1"] [data-marque]`).textContent).toBe('nouvelle');
     expect(champs()).toEqual(['proche.categorie_1=', 'loin.a_venir=', 'proche.a_venir=16', 'loin.alerte=15', 'proche.alerte=0', 'proche.depasse=1']);
     expect(dernier()?.erreurs.map((e) => e.texte)).toEqual(['« À venir » : la fin est à renseigner (ou « sans limite »).', '« Nouvelle catégorie » : le début est à renseigner.',
-      'Une catégorie sans nom : le nom est obligatoire.', 'Trou : de 16 jours ou plus avant la date — aucune catégorie']);
+      'Une catégorie sans nom : le nom est obligatoire.', 'Trou : de 16 jours ou plus avant la date anniversaire — aucune catégorie']);
     await saisir('[data-nom="categorie_1"]', 'Plus tard');
     await saisir(`${F} [data-champ="loin.a_venir"]`, '59'); await saisir(`${F} [data-champ="proche.categorie_1"]`, '60');
     expect(blocs()).toEqual(['categorie_1:1', 'a_venir:2', 'alerte:3', 'depasse:1']);
     expect(dernier()).toMatchObject({ change: true, erreurs: [] });
   });
-  it('« + » de part et d’autre de la date : la nouvelle catégorie est du bon côté', async () => {
+  it('« + » de part et d’autre de la date anniversaire : la nouvelle catégorie est du bon côté', async () => {
     await monter();
     await clic(`${F} [data-plus="1.apres"]`);
     expect(q(`${F} [data-periode="categorie_1"]`).textContent).toMatch(/^dépassée de/);
     await clic('[data-annuler-categories]');
     await clic(`${F} [data-plus="1.avant"]`);
-    expect(q(`${F} [data-periode="categorie_1"]`).textContent).toMatch(/^de .* avant la date/);
+    expect(q(`${F} [data-periode="categorie_1"]`).textContent).toMatch(/^de .* avant la date anniversaire/);
   });
 });
 
@@ -128,7 +128,7 @@ describe('🔴🔴 la suppression laisse un trou ; les catégories d’état ne 
     await monter();
     await clic(`${F} [data-bloc="alerte"] .cat-bloc-nom`);
     await clic('[data-supprimer]');
-    expect(zones()).toEqual(['trou|Trou : de 15 à 0 jours avant la date — aucune catégorie (3 lignes sans catégorie)']);
+    expect(zones()).toEqual(['trou|Trou : de 15 à 0 jours avant la date anniversaire — aucune catégorie (3 lignes sans catégorie)']);
     expect(dernier()?.erreurs).toHaveLength(1);
     await clic('[data-corriger="0"]');
     expect([...container.querySelectorAll('[data-propositions="0"] button')].map((b) => b.textContent)).toEqual(['Faire commencer « À venir » à 0 jour']);
@@ -154,7 +154,7 @@ describe('🔴🔴 la suppression laisse un trou ; les catégories d’état ne 
 describe('🔴 (Arno, 03/12/2026, retouches) enregistrée en haut, brouillon dessous ; la frise tient dans la largeur ; les chiffres centrés', () => {
   it('🔴 (Arno, 04/12/2026) les repères sous la frise dans le sens du temps, et la flèche « le temps passe → »', async () => {
     await monter();
-    expect([...container.querySelectorAll('[data-frise="modifiee"] .cat-legende-axe span')].map((x) => x.textContent)).toEqual(['← date encore loin', 'Date anniversaire (limite fixe)', 'date dépassée →']);
+    expect([...container.querySelectorAll('[data-frise="modifiee"] .cat-legende-axe span')].map((x) => x.textContent)).toEqual(['← date encore loin', 'Date anniversaire (limite fixe)', 'date anniversaire dépassée →']);
     expect(container.querySelector('[data-frise="modifiee"] [data-fleche-temps]')?.textContent).toBe('le temps passe →');
   });
   it('l’ordre des frises, le repère dans chaque frise entre ses deux moitiés', async () => {

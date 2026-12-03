@@ -16,6 +16,7 @@ import { cleModeleReglage, coteDuModeleSuivi, dansLeCreneau, jourDuPremierEnvoi,
 import { journalDesEnvois, journalEnvoisDisponible, lireReglagesSuivi, noterEnvoi } from './reglagesSuivisRepo';
 import { cleDestinataire, cleEnvoiRelance, LIBELLES_ARRET, planRelances, type EnvoiDuJournal, type RelancePrevue, type UniteRelance } from './relancesSuivis';
 import { moduleSuiviActif } from './modulesSuivisRepo';
+import type { LigneDestinee } from './destinataireDossier';
 import { refusModeleBiblio, texteDuModele, type Bibliotheque } from './modelesMail';
 import { lireBibliotheque } from './modelesMailRepo';
 
@@ -46,8 +47,12 @@ export function unitesDesLignes(c: CleSuiviReglable, lignes: readonly LigneEntre
     const logement = l.logement ?? `Bien ${l.lotId}`;
     const mails = (l.mails ?? []).map((m) => ({ le: m.le, modele: m.modele, a: m.a }));
     if (c === 'entretiens') {
+      const d = l as LigneDestinee;
       out.push({ cle: l.cle, lotId: l.lotId, lotCle: l.lotCle, personne: personneDeLigne(l), nom: l.locataire.nom, a: [...l.locataire.emails], pour: l.pour === 'proprietaire' ? 'proprietaire' : 'locataire',
-        logement, echeances: ouvertes, mails, ...(l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId }) });
+        logement, echeances: ouvertes, mails, ...(l.pour === 'proprietaire' ? { proprietaireId: l.locataire.locataireId } : { locataireId: l.locataire.locataireId }),
+        // 🔴🔴 (04/12/2026) les mails partis à l'autre destinataire du bien (la chaîne continue) ; pourquoi ce destinataire
+        ...(d.mailsAutreDestinataire !== undefined ? { mailsDuDossier: d.mailsAutreDestinataire.map((m) => ({ le: m.le, modele: m.modele, a: m.a })) } : {}),
+        ...(d.motifDestinataire !== undefined ? { motifDestinataire: d.motifDestinataire } : {}) });
       continue;
     }
     for (const d of destinatairesDeLaLigne(l)) {
@@ -84,7 +89,8 @@ function premiersDuJour(c: CleSuiviReglable, lignes: readonly LigneEntretien[], 
 }
 
 async function lignesDuSuivi(c: CleSuiviReglable, jour: string): Promise<LigneEntretien[]> {
-  if (c === 'entretiens') return (await (await import('../location/suiviEntretienRepo')).lireSuiviEntretiens({ nonLus: false, aujourdhui: jour })).lignes;
+  // 🔴🔴 (Arno, 04/12/2026) un sujet = un seul destinataire : chaque échéance au locataire en place à la date anniversaire, sinon au propriétaire
+  if (c === 'entretiens') return (await import('./destinataireDossierRepo')).lignesDesEnvoisAuto((await (await import('../location/suiviEntretienRepo')).lireSuiviEntretiens({ nonLus: false, aujourdhui: jour })).lignes);
   return (await (await import('./suiviAnnuelRepo')).lireSuiviAnnuel(c, { nonLus: false, aujourdhui: jour })).lignes;
 }
 
@@ -198,6 +204,7 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
       const retenus: RelancePrevue[] = [];
       for (const x of groupe) {
         const ok = await noterEnvoi(q, c, { lotId: x.unite.lotId, personne: x.unite.personne, echeance: x.echeance, sorte: 'relance', rang: x.rang,
+          ...(x.unite.motifDestinataire !== undefined ? { motif: x.unite.motifDestinataire } : {}),
           modele: cleModeleReglage(c, x.modele, x.unite.pour), jour: m.jour, cle, par: auteurRelance(c) });
         if (ok) retenus.push(x);
       }

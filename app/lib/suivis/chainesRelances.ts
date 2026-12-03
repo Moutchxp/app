@@ -18,7 +18,8 @@ import { ajouterJours, joursAvant, jourOuvreAPartirDe } from './moteurSuivi';
 /** La base d'une clé de modèle (« p_rappel » → « rappel ») — la même règle que `reglagesSuivis.baseDeModele` (ce module ne l'importe pas : pas de cycle). PUR. */
 const baseDeModele = (m: string): string => (m.startsWith('p_') ? m.slice(2) : m);
 
-export type PourChaine = 'locataire' | 'proprietaire';
+/** 🔴🔴 (04/12/2026) « commun » : UNE suite pour un suivi à deux destinataires (Entretiens) — chaque mail a sa version locataire ET sa version propriétaire */
+export type PourChaine = 'locataire' | 'proprietaire' | 'commun';
 export type CoteEtape = 'avant' | 'apres';
 export interface EtapeChaine {
   modele: string;
@@ -30,6 +31,8 @@ export interface EtapeChaine {
    * date ; les autres, X jours après le mail précédent.
    */
   categorie?: string;
+  /** 🔴🔴 (Arno, 04/12/2026) une suite COMMUNE (`pour: 'commun'`) : la version « propriétaire » du mail (absente : la même base que `modele`) */
+  modeleProprietaire?: string;
 }
 export interface ChaineRelance { pour: PourChaine; etapes: EtapeChaine[]; /** la dernière étape : renvoyée tous les N jours */ renvoiJours: number }
 
@@ -46,8 +49,15 @@ export const memeModele = (cleMail: string | null, etape: string): boolean => cl
 
 /** Les destinataires d'un suivi qui ont une chaîne : Entretiens, les deux ; Assurance locataire, le locataire ; PNO et taxe foncière, le propriétaire. PUR. */
 export function destinatairesDuSuivi(c: string): PourChaine[] {
+  // 🔴🔴 (Arno, 04/12/2026) un sujet = un seul destinataire : les Entretiens n'ont plus qu'UNE suite, à deux versions
+  return c === 'entretiens' ? ['commun'] : c === 'assurance_locataire' ? ['locataire'] : ['proprietaire'];
+}
+/** Les destinataires RÉELS d'un suivi (les modèles, les envois) : Entretiens, le locataire et le propriétaire. PUR. */
+export function destinatairesReelsDuSuivi(c: string): ('locataire' | 'proprietaire')[] {
   return c === 'entretiens' ? ['locataire', 'proprietaire'] : c === 'assurance_locataire' ? ['locataire'] : ['proprietaire'];
 }
+/** Le modèle d'un mail pour un destinataire : la version « propriétaire » d'une suite commune, sinon le modèle. PUR. */
+export const modelePour = (e: EtapeChaine, pour: 'locataire' | 'proprietaire'): string => (pour === 'proprietaire' && e.modeleProprietaire !== undefined ? e.modeleProprietaire : e.modele);
 
 /**
  * LA CHAÎNE DE DÉPART, tirée des réglages d'avant : le premier mail (son modèle, `joursAvant`), puis les modèles « Avant date anniversaire » qui le suivent dans
@@ -83,7 +93,9 @@ export const envoisPermis = (ch: ChaineRelance, k: number): number => {
  * LES ERREURS D'UNE CHAÎNE (clé du champ → phrase), ou rien. Les modèles permis de chaque côté (`permis`) ; la 1re étape (le premier mail) se contrôle dans
  * la carte 1 (son délai). PUR.
  */
-export function erreursChaine(ch: ChaineRelance, permis: { avant: readonly string[]; apres: readonly string[] }, cote: (m: string) => CoteEtape = coteParDefaut): Record<string, string> {
+export function erreursChaine(ch: ChaineRelance, permis: { avant: readonly string[]; apres: readonly string[] }, cote: (m: string) => CoteEtape = coteParDefaut,
+  /** 🔴 (04/12/2026) une suite commune : les modèles permis de la version « propriétaire », et leur côté */
+  proprietaire?: { permis: { avant: readonly string[]; apres: readonly string[] }; cote: (m: string) => CoteEtape }): Record<string, string> {
   const e: Record<string, string> = {};
   const p = `chaine.${ch.pour}`;
   const entier = (v: number | null, [a, b]: readonly [number, number]): boolean => v !== null && Number.isInteger(v) && v >= a && v <= b;
@@ -102,6 +114,19 @@ export function erreursChaine(ch: ChaineRelance, permis: { avant: readonly strin
     if (dernier) { if (x.envois !== null && !entier(x.envois, BORNES_CHAINE.renvoiMax)) e[`${p}.${k}.envois`] = `Un nombre entier de fois, de ${BORNES_CHAINE.renvoiMax[0]} à ${BORNES_CHAINE.renvoiMax[1]}, ou « sans limite ».`; }
     else if (!entier(x.envois, BORNES_CHAINE.envois)) e[`${p}.${k}.envois`] = `Un nombre entier d’envois, de ${BORNES_CHAINE.envois[0]} à ${BORNES_CHAINE.envois[1]}.`;
   });
+  // 🔴🔴 (04/12/2026) la version « propriétaire » d'une suite commune : un modèle propriétaire permis, du même côté de la date que la version locataire, une fois
+  if (ch.pour === 'commun' && proprietaire !== undefined) {
+    const vusP = new Set<string>();
+    ch.etapes.forEach((x, k) => {
+      if (k === 0) return; // le premier mail : la carte 1 (la même base pour les deux)
+      const m = x.modeleProprietaire ?? x.modele;
+      const cle = `${p}.${k}.modeleProprietaire`;
+      if (![...proprietaire.permis.avant, ...proprietaire.permis.apres].includes(m)) e[cle] = 'Choisissez un modèle « propriétaire » de ce suivi.';
+      else if (vusP.has(baseDeModele(m))) e[cle] = 'Ce modèle « propriétaire » est déjà dans la suite : chaque mail prérempli n’y figure qu’une fois.';
+      else if (proprietaire.cote(m) !== cote(x.modele)) e[cle] = 'Les deux versions d’un même mail sont du même côté de la date anniversaire.';
+      vusP.add(baseDeModele(m));
+    });
+  }
   if (!entier(ch.renvoiJours, BORNES_CHAINE.renvoiJours)) e[`${p}.renvoiJours`] = `Un nombre entier de jours, de ${BORNES_CHAINE.renvoiJours[0]} à ${BORNES_CHAINE.renvoiJours[1]}.`;
   return e;
 }
@@ -203,7 +228,8 @@ export function rangerChaine(ch: ChaineRelance, config: ConfigCategories, joursA
  * dans « Alerte / À faire », pas dans « À venir » ») ; un modèle du mauvais côté du mur ; une catégorie inconnue. PUR.
  */
 export function erreursRangement(ch: ChaineRelance, config: ConfigCategories, date: string, r: { joursAvant: number; reportJourOuvre: boolean },
-  cote: (m: string) => CoteEtape, enLettres: (d: string) => string): Record<string, string> {
+  cote: (m: string) => CoteEtape, enLettres: (d: string) => string,
+  /** 🔴 (04/12/2026) « la date anniversaire » ; la taxe foncière : « l’échéance » */ laDate = 'la date anniversaire'): Record<string, string> {
   const e: Record<string, string> = {};
   const nom = (id: string): string => config.temporelles.find((x) => x.id === id)?.nom ?? id;
   const dates = datesExemple(ch, date, r, cote);
@@ -216,8 +242,8 @@ export function erreursRangement(ch: ChaineRelance, config: ConfigCategories, da
     const cc = coteCategorie(config, x.categorie);
     if (cc === null) { e[cle] = 'Cette catégorie n’existe plus dans la frise enregistrée : rangez ce mail dans une autre.'; return; }
     if (cote(x.modele) !== cc) {
-      e[`chaine.${ch.pour}.${k}.modele`] = cc === 'avant' ? 'Avant la date, seulement un modèle « Avant date anniversaire » (ou la « Demande initiale »).'
-        : 'Après la date, seulement un modèle « Après date anniversaire / urgence ».';
+      e[`chaine.${ch.pour}.${k}.modele`] = cc === 'avant' ? `Avant ${laDate}, seulement un modèle « Avant date anniversaire » (ou la « Demande initiale »).`
+        : `Après ${laDate}, seulement un modèle « Après date anniversaire / urgence ».`;
       return;
     }
     const ou = categorieDuJour(config, date, enJours[k]);

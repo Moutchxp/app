@@ -156,7 +156,9 @@ describe('🔴🔴 la chaîne de départ : un seul mail par modèle', () => {
       }
     }
     expect(reglagesParDefaut('entretiens').chaines.map((ch) => [ch.pour, ch.etapes.map((e) => `${e.modele}:${e.delaiJours}`).join(' ')]))
-      .toEqual([['locataire', 'rappel:45 relance:15 depasse:1'], ['proprietaire', 'rappel:45 relance:15 depasse:1']]);
+      .toEqual([['commun', 'rappel:45 relance:15 depasse:1']]);
+    // 🔴🔴 (04/12/2026) un sujet = un seul destinataire : UNE suite, chaque mail avec sa version « propriétaire » (la même base)
+    expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.modeleProprietaire)).toEqual(['rappel', 'relance', 'depasse']);
     // 🔴 (04/12/2026) rangée dans les catégories de la frise : « Alerte / À faire », puis « Entretien dépassé »
     expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.categorie)).toEqual(['alerte', 'alerte', 'depasse']);
     expect(reglagesParDefaut('taxe_fonciere').chaines.map((ch) => ch.etapes.map((e) => e.modele))).toEqual([['demande', 'rappel', 'depasse']]);

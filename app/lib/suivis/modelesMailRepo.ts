@@ -45,13 +45,13 @@ export interface ModeleDeLaCarte {
 export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): Badge[] {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
   // 🔴🔴 (04/12/2026) « Relance » : une étape d'une chaîne d'escalade (après le premier mail) utilise ce modèle
-  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.chaines.some((ch) => ch.etapes.slice(1).some((e) => meme(e.modele))) ? ['Relance' as const] : []), 'Envoi manuel'];
+  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.chaines.some((ch) => ch.etapes.slice(1).some((e) => meme(e.modele) || (e.modeleProprietaire !== undefined && meme(e.modeleProprietaire)))) ? ['Relance' as const] : []), 'Envoi manuel'];
 }
 /** Les réglages qui utilisent un modèle (pour bloquer sa suppression tant qu'on n'a pas choisi un remplaçant). PUR. */
 export function usagesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): { premier: boolean; relances: string[] } {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
   // 🔴🔴 (04/12/2026) les étapes des chaînes d'escalade qui l'utilisent (« locataire:2 »)
-  return { premier: meme(r.modelePremier), relances: r.chaines.flatMap((ch) => ch.etapes.map((e, k) => ({ e, k })).filter((x) => x.k > 0 && meme(x.e.modele)).map((x) => `${ch.pour}:${x.k + 1}`)) };
+  return { premier: meme(r.modelePremier), relances: r.chaines.flatMap((ch) => ch.etapes.map((e, k) => ({ e, k })).filter((x) => x.k > 0 && (meme(x.e.modele) || (x.e.modeleProprietaire !== undefined && meme(x.e.modeleProprietaire)))).map((x) => `${ch.pour}:${x.k + 1}`)) };
 }
 
 /** Le cas réel de l'aperçu : la première ligne du suivi qui a une échéance (sinon une donnée d'exemple). */
@@ -209,7 +209,10 @@ export async function supprimerModele(c: CleSuiviReglable, cle: string, remplace
         relances: avant.relances.map((x) => (meme(x.modeleRelance) ? { ...x, modeleRelance: remplacement } : x)),
         // 🔴 (04/12/2026) les étapes des chaînes passent au remplaçant ; s'il y était déjà, l'étape remplacée est retirée (un mail prérempli une fois par chaîne)
         chaines: avant.chaines.map((ch) => {
-          const etapes = ch.etapes.map((e, k) => (meme(e.modele) || (k === 0 && meme(avant.modelePremier)) ? { ...e, modele: remplacement } : e));
+          const etapes = ch.etapes.map((e, k) => {
+            const x = meme(e.modele) || (k === 0 && meme(avant.modelePremier)) ? { ...e, modele: remplacement } : e;
+            return x.modeleProprietaire !== undefined && meme(x.modeleProprietaire) ? { ...x, modeleProprietaire: remplacement } : x;
+          });
           return { ...ch, etapes: etapes.filter((e, k) => k === 0 || !etapes.slice(0, k).some((x) => baseDeModele(x.modele) === baseDeModele(e.modele))) };
         }) };
       await ecrireReglagesTx(q, c, avant, apres, auteur, biblio);

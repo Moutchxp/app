@@ -77,7 +77,7 @@ describe('les relances rangées dans les catégories', () => {
     const tot = { ...RANGEE, etapes: RANGEE.etapes.map((e, k) => (k === 1 ? { ...e, categorie: 'a_venir' } : e)) };
     expect(erreursRangement(tot, CFG, '2027-03-15', R, coteParDefaut, jourEnLettres)['chaine.locataire.1.categorie']).toBe('Ce mail partirait le 13 février, donc dans « Alerte / À faire », pas dans « À venir ».');
     const cote = { ...RANGEE, etapes: RANGEE.etapes.map((e, k) => (k === 2 ? { ...e, categorie: 'alerte' } : e)) };
-    expect(erreursRangement(cote, CFG, '2027-03-15', R, coteParDefaut, jourEnLettres)['chaine.locataire.2.modele']).toBe('Avant la date, seulement un modèle « Avant date anniversaire » (ou la « Demande initiale »).');
+    expect(erreursRangement(cote, CFG, '2027-03-15', R, coteParDefaut, jourEnLettres)['chaine.locataire.2.modele']).toBe('Avant la date anniversaire, seulement un modèle « Avant date anniversaire » (ou la « Demande initiale »).');
     // la frise change (une catégorie disparaît) : le mail reste, signalé
     const sansDepasse = { ...CFG, temporelles: CFG.temporelles.map((c) => (c.id === 'depasse' ? { ...c, id: 'retard' } : c)) };
     expect(erreursRangement(RANGEE, sansDepasse, '2027-03-15', R, coteParDefaut, jourEnLettres)['chaine.locataire.2.categorie']).toContain('n’existe plus');

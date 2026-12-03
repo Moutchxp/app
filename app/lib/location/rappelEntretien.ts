@@ -47,6 +47,7 @@ export interface RappelPrevu {
   cle: string; lotId: number; locataireId: number; pour?: 'proprietaire'; logement: string; locataire: string; a: string[];
   echeances: EcheanceEntretien[]; objet: string; texte: string;
   /** 🔴 (03/12/2026) le modèle du premier mail (réglé), noté avec le mail */ modele: string;
+  /** 🔴🔴 (04/12/2026) pourquoi ce destinataire (noté au journal des envois) */ motifDestinataire?: string;
 }
 export interface IgnorePrevu { cle: string; logement: string; locataire: string; raison: RaisonIgnore; entretiens: string[] }
 
@@ -57,12 +58,17 @@ export interface IgnorePrevu { cle: string; logement: string; locataire: string;
 export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, traces: ReadonlySet<string>, r: ReglagesSuivi = DEFAUT,
   /** 🔴 (03/12/2026) la bibliothèque du suivi : un modèle modifié ou ajouté prend son texte enregistré ; sinon le texte du code */ biblio: Bibliotheque | null = null): { rappels: RappelPrevu[]; ignores: IgnorePrevu[] } {
   const rappels: RappelPrevu[] = []; const ignores: IgnorePrevu[] = [];
+  // 🔴🔴 (Arno, 04/12/2026) un sujet = un seul destinataire : le premier mail déjà parti à l'AUTRE type de destinataire (locataire ↔ propriétaire) pour cette
+  //    échéance ne repart pas — la chaîne continue, rien n'est doublé
+  const tracesParType = new Set([...traces].map((t) => { const [p, ...reste] = t.split(':'); return `${p.startsWith('p') ? 'p' : 'l'}:${reste.join(':')}`; }));
+  const dejaAutre = (l: LigneEntretien, e: EcheanceEntretien): boolean => e.dateAnniversaire !== null &&
+    tracesParType.has(`${l.pour === 'proprietaire' ? 'l' : 'p'}:${e.entretienId}:${e.dateAnniversaire}`);
   for (const l of lignes) {
     // 🔴 (16h59) « Propriétaire à renseigner » : personne à qui écrire — aucun rappel
     if (l.sansDestinataire === true) continue;
     const logement = l.logement ?? `Bien ${l.lotId}`;
     const sansTrace = l.echeances.filter((e): e is EcheanceEntretien & { dateAnniversaire: string } =>
-      e.dateAnniversaire !== null && !traces.has(cleTrace(personneDeLigne(l), e.entretienId, e.dateAnniversaire)) && jourDuRappel(e.dateAnniversaire, r) <= jour);
+      e.dateAnniversaire !== null && !traces.has(cleTrace(personneDeLigne(l), e.entretienId, e.dateAnniversaire)) && !dejaAutre(l, e) && jourDuRappel(e.dateAnniversaire, r) <= jour);
     const depassees = sansTrace.filter((e) => statutEcheance(e, jour) === 'depasse');
     const dues = sansTrace.filter((e) => statutEcheance(e, jour) !== 'depasse');
     if (depassees.length > 0) ignores.push({ cle: l.cle, logement, locataire: l.locataire.nom, raison: 'date_depassee', entretiens: depassees.map((e) => libelleEntretien(e)) });
@@ -75,7 +81,8 @@ export function planDuPassage(lignes: readonly LigneEntretien[], jour: string, t
     const m = biblio === null ? texteModeleEntretien(cleM as CleModeleEntretien, { logement, echeances: dues, aujourdhui: jour })
       : texteDuModele('entretiens', cleM, { logement, echeances: dues, aujourdhui: jour }, biblio) ?? texteModeleEntretien('rappel', { logement, echeances: dues, aujourdhui: jour });
     rappels.push({ cle: l.cle, lotId: l.lotId, locataireId: l.locataire.locataireId, ...(l.pour === 'proprietaire' ? { pour: 'proprietaire' as const } : {}), logement, locataire: l.locataire.nom, a: [...l.locataire.emails],
-      echeances: dues, objet: m.objet, texte: m.texte, modele: cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire') });
+      echeances: dues, objet: m.objet, texte: m.texte, modele: cleModeleReglage('entretiens', r.modelePremier, l.pour === 'proprietaire' ? 'proprietaire' : 'locataire'),
+      ...((l as { motifDestinataire?: string }).motifDestinataire !== undefined ? { motifDestinataire: (l as { motifDestinataire?: string }).motifDestinataire } : {}) });
   }
   return { rappels, ignores };
 }

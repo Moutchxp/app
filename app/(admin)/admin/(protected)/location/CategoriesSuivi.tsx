@@ -85,7 +85,8 @@ function PeriodeEditable({ s, extremite, v, erreurs, onMaj }: {
         // 🔴 (Arno, 04/12/2026) dans le sens du temps : le début (le plus loin de la date) à gauche, la fin à droite — « de [45] à [0] jours avant la date »
         ? (sansLimite ? <><span className="cat-paire" data-paire={s.id}>de {proche} jours ou plus</span> avant {v.laDate}</>
           : <><span className="cat-paire" data-paire={s.id}>de {loin} à {proche}</span> jours avant {v.laDate}</>)
-        : <><span className="cat-paire" data-paire={s.id}>{dep} de {proche} {sansLimite ? 'jours ou plus' : <>à {loin}</>}</span> {sansLimite ? '' : 'jours'}</>}
+        // 🔴 (04/12/2026) « échéance dépassée » peut passer à la ligne ; les champs et leurs mots restent ensemble (jamais hors du bloc)
+        : <>{dep} <span className="cat-paire" data-paire={s.id}>de {proche} {sansLimite ? 'jours ou plus' : <>à {loin}</>}</span> {sansLimite ? '' : 'jours'}</>}
       {extremite && <label className="cat-sans-limite" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sansLimite} data-sans-limite={s.id}
         onChange={(e) => onMaj({ loin: e.target.checked ? Infinity : null })} /> sans limite</label>}
       {ep !== undefined && <span className="pls-erreur" role="alert" data-erreur-champ={`proche.${s.id}`}>{ep}</span>}
@@ -228,7 +229,7 @@ function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, on
           <div className="cat-moitie cat-moitie--apres" data-moitie="apres">{[...apresLaDate].reverse()}</div>
         </div>
       </BandeDefilante>
-      <p className="cat-legende-axe"><span>← date encore loin</span><span>{v.repere} (limite fixe)</span><span>{v.repere === 'Échéance' ? 'échéance dépassée' : 'date dépassée'} →</span></p>
+      <p className="cat-legende-axe"><span>← date encore loin</span><span>{v.repere} (limite fixe)</span><span>{v.repere === 'Échéance' ? 'échéance dépassée' : 'date anniversaire dépassée'} →</span></p>
       <p className="cat-fleche-temps" aria-hidden="true" data-fleche-temps>le temps passe →</p>
     </div>
   );

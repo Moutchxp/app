@@ -81,7 +81,7 @@ describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () =
     const journal = h.ecritsReglages.filter((x) => String((x as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_reglage_journal')).map((x) => ((x as unknown[])[1] as unknown[]).slice(1, 5));
     expect(journal[0]).toEqual(['modelePremier', 'Premier mail : modèle', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre']);
     // 🔴 (04/12/2026) la chaîne : le remplaçant y était déjà (2e étape) — l'étape remplacée est retirée, il n'y figure qu'une fois
-    expect(journal.find((x) => x[0] === 'chaine.locataire')?.[3]).toBe('① Relance — attestation à transmettre (1 envoi, 15 j avant la date) → ② Attestation non reçue — urgence (15 j après la date ; puis tous les 15 j, 3 fois)');
+    expect(journal.find((x) => x[0] === 'chaine.locataire')?.[3]).toBe('① Relance — attestation à transmettre (1 envoi, 15 j avant la date anniversaire) → ② Attestation non reçue — urgence (15 j après la date anniversaire ; puis tous les 15 j, 3 fois)');
     expect(h.table.find((r) => r.cle === 'rappel')?.supprime).toBe(true);
     expect(h.sql.some((x) => x.startsWith('DELETE'))).toBe(false);
     expect(h.versions.map((v) => v[3])).toEqual(['suppression']);

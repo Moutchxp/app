@@ -1,6 +1,6 @@
 import { ajouterJours, ajouterMois, jourOuvreAPartirDe } from './moteurSuivi';
 import { motifPlafond, plafondDuDestinataire, type ReglagesSuivi } from './reglagesSuivis';
-import { coteParDefaut, envoisPermis, memeModele, type CoteEtape, type PourChaine } from './chainesRelances';
+import { coteParDefaut, envoisPermis, memeModele, modelePour, type CoteEtape, type EtapeChaine, type PourChaine } from './chainesRelances';
 
 /**
  * ══ 🔴🔴 LES RELANCES AUTOMATIQUES DES SUIVIS (Arno, 03/12/2026) — LA CHAÎNE. PUR. ══════════════════════════════════════════════════════════════════════
@@ -35,6 +35,8 @@ export interface UniteRelance {
   echeances: readonly { cle: string; date: string; periodiciteMois: number }[];
   mails: readonly MailDeLaChaine[];
   locataireId?: number; proprietaireId?: number;
+  /** 🔴🔴 (04/12/2026) les mails partis à l'AUTRE destinataire du même bien : ils font avancer la chaîne (pas le plafond de celui-ci) */ mailsDuDossier?: readonly MailDeLaChaine[];
+  /** 🔴🔴 (04/12/2026) pourquoi ce destinataire (noté au journal) */ motifDestinataire?: string;
 }
 export interface RelancePrevue { unite: UniteRelance; rang: number; origine: string; modele: string; dernier: string; echeance: string;
   /** 🔴 (04/12/2026) l'étape de la chaîne (1 = le premier mail) et le numéro de son envoi */ etape: number; envoi: number }
@@ -78,18 +80,29 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
   const coteDe = o.cote ?? ((m: string) => coteParDefaut(m));
   for (const u of unites) {
     if (u.echeances.length === 0) continue;
-    const ch = r.chaines.find((x) => x.pour === u.pour);
+    // 🔴🔴 (04/12/2026) la suite de ce destinataire, ou la suite COMMUNE (Entretiens : une seule, à deux versions)
+    const ch = r.chaines.find((x) => x.pour === u.pour) ?? r.chaines.find((x) => x.pour === 'commun');
     if (ch === undefined || ch.etapes.length === 0) continue;
     const siens = journal.filter((j) => j.lotId === u.lotId && j.personne === u.personne);
     const debut = u.echeances.map((e) => debutDuCycle(e, journal, u.lotId, u.personne)).reduce((a, b) => (b < a ? b : a));
     const premiere = [...u.echeances].sort((a, b) => a.date.localeCompare(b.date))[0];
     const echeance = premiere.cle; const date = premiere.date;
-    const mails = u.mails.filter((m) => jourDe(m.le) >= debut).slice().sort((a, b) => a.le.localeCompare(b.le));
+    // 🔴🔴 (04/12/2026) un sujet = un seul destinataire : les mails du DOSSIER — les siens, ceux partis à l'autre destinataire du bien (premier mail, relances
+    //    du journal, mails des lignes) — font avancer la chaîne ; la situation change (un préavis), la suite part à l'autre, sans recommencer ni doubler
+    const autreType = (p: string): boolean => p.startsWith('p') !== u.personne.startsWith('p');
+    const cles = new Set(u.echeances.map((e) => e.cle));
+    const duJournal: MailDeLaChaine[] = journal.filter((j) => j.lotId === u.lotId && autreType(j.personne) && cles.has(j.echeance) && (j.sorte === 'premier' || j.sorte === 'relance'))
+      .map((j) => ({ le: `${j.jour}T00:00`, modele: j.modele, a: [] }));
+    const tous = [...u.mails, ...(u.mailsDuDossier ?? []), ...duJournal];
+    const vus = new Set<string>();
+    const mails = tous.filter((m) => jourDe(m.le) >= debut).filter((m) => { const k = `${jourDe(m.le)}|${m.modele === null ? '' : m.modele.replace(/^p_/, '')}`; if (vus.has(k)) return false; vus.add(k); return true; })
+      .sort((a, b) => a.le.localeCompare(b.le));
     if (mails.length === 0) continue;
     const dernier = jourDe(mails[mails.length - 1].le);
     if (dernier >= jour) continue; // un mail est déjà parti aujourd'hui : jamais deux le même jour
     // les envois de chaque étape dans le cycle ; l'étape courante = la plus avancée qui a un envoi
-    const envois = ch.etapes.map((e) => mails.filter((m) => memeModele(m.modele, e.modele)).length);
+    const memeEtape = (m: MailDeLaChaine, e: EtapeChaine): boolean => memeModele(m.modele, e.modele) || (e.modeleProprietaire !== undefined && memeModele(m.modele, e.modeleProprietaire));
+    const envois = ch.etapes.map((e) => mails.filter((m) => memeEtape(m, e)).length);
     let courant = -1;
     envois.forEach((n, k) => { if (n > 0) courant = k; });
     if (courant < 0) continue; // seulement des messages libres (ou des modèles hors chaîne) : la chaîne n'a pas commencé
@@ -103,7 +116,7 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
       suivant = k < 0 ? derniere + 1 : k;
     }
     if (suivant > derniere) {
-      if (!dejaArrete('relances_epuisees', debut)) arrets.push({ unite: u, raison: 'relances_epuisees', origine: ch.etapes[courant].modele, echeance });
+      if (!dejaArrete('relances_epuisees', debut)) arrets.push({ unite: u, raison: 'relances_epuisees', origine: modelePour(ch.etapes[courant], u.pour), echeance });
       continue;
     }
     const etape = ch.etapes[suivant];
@@ -117,19 +130,19 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
     if (du > jour) continue;
     if (o.exclus?.has(cleDest(u.lotId, u.personne)) === true) continue;
     if (u.a.length === 0) {
-      if (!dejaArrete('adresse_manquante', debut)) arrets.push({ unite: u, raison: 'adresse_manquante', origine: ch.etapes[courant].modele, echeance });
+      if (!dejaArrete('adresse_manquante', debut)) arrets.push({ unite: u, raison: 'adresse_manquante', origine: modelePour(ch.etapes[courant], u.pour), echeance });
       continue;
     }
     // le plafond anti-harcèlement : l'envoi retenu est noté une fois (depuis le dernier mail), puis seulement montré
     if (r.plafondMails !== undefined && r.plafondJours !== undefined && plafondDuDestinataire(u.mails, jour, { plafondMails: r.plafondMails, plafondJours: r.plafondJours }).atteint) {
       if (dejaArrete('plafond', dernier)) ignores.push({ unite: u, motif: motifPlafond({ plafondMails: r.plafondMails, plafondJours: r.plafondJours }) });
-      else arrets.push({ unite: u, raison: 'plafond', origine: etape.modele, echeance });
+      else arrets.push({ unite: u, raison: 'plafond', origine: modelePour(etape, u.pour), echeance });
       continue;
     }
-    const refus = o.refusModele?.(etape.modele, u) ?? null;
+    const refus = o.refusModele?.(modelePour(etape, u.pour), u) ?? null;
     if (refus !== null) { ignores.push({ unite: u, motif: refus }); continue; }
     const rang = siens.filter((j) => j.sorte === 'relance' && j.jour >= debut).length + 1;
-    relances.push({ unite: u, rang, origine: ch.etapes[courant].modele, modele: etape.modele, dernier, echeance, etape: suivant + 1, envoi: (suivant === courant ? envois[courant] : 0) + 1 });
+    relances.push({ unite: u, rang, origine: modelePour(ch.etapes[courant], u.pour), modele: modelePour(etape, u.pour), dernier, echeance, etape: suivant + 1, envoi: (suivant === courant ? envois[courant] : 0) + 1 });
   }
   return { relances, arrets, ignores };
 }

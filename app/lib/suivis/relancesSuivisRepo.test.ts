@@ -95,18 +95,22 @@ describe('🔴🔴 les réglages en base', () => {
     expect(await enregistrerReglagesSuivi('entretiens', { joursAvant: 45 }, { id: 5, libelle: '_TEST a.jorel' })).toMatchObject({ etat: 'ok', changements: 0 });
     expect(ecritures()).toEqual([]);
     expect(h.sql.find((x) => x.s.startsWith('SELECT jours_avant'))?.s).toContain('FOR UPDATE');
-    // 🔴 (04/12/2026) la chaîne du locataire : l'urgence renvoyée 5 fois ; le délai du premier mail n'ajoute pas de ligne « chaîne » (il a la sienne)
-    const loc = { pour: 'locataire', renvoiJours: 15, etapes: [{ modele: 'rappel', delaiJours: 30, envois: 1, categorie: 'alerte' }, { modele: 'relance', delaiJours: 15, envois: 1, categorie: 'alerte' }, { modele: 'depasse', delaiJours: 1, envois: 5, categorie: 'depasse' }] };
-    const r = await enregistrerReglagesSuivi('entretiens', { joursAvant: 30, chaines: [loc] }, { id: 5, libelle: '_TEST a.jorel' });
+    // 🔴🔴 (04/12/2026) la suite COMMUNE des Entretiens (un sujet = un seul destinataire) : l'urgence renvoyée 5 fois ; le délai du premier mail n'ajoute pas
+    //    de ligne « relances » (il a la sienne)
+    const e = (modele: string, delaiJours: number, envois: number, categorie: string) => ({ modele, modeleProprietaire: modele, delaiJours, envois, categorie });
+    const commun = { pour: 'commun', renvoiJours: 15, etapes: [e('rappel', 30, 1, 'alerte'), e('relance', 15, 1, 'alerte'), e('depasse', 1, 5, 'depasse')] };
+    const r = await enregistrerReglagesSuivi('entretiens', { joursAvant: 30, chaines: [commun] }, { id: 5, libelle: '_TEST a.jorel' });
     expect(r).toMatchObject({ etat: 'ok', changements: 2 });
     const journal = ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_reglage_journal'));
+    const texte = (n: number) => '① Rappel d’entretien / propriétaire : Rappel d’entretien (propriétaire) (1 envoi, 30 j avant la date anniversaire) → '
+      + '② Relance — entretien à prévoir / propriétaire : Relance — entretien à prévoir (propriétaire) (1 envoi, 15 j après) → '
+      + `③ Entretien dépassé — urgence / propriétaire : Entretien dépassé — urgence (propriétaire) (1 j après la date anniversaire ; puis tous les 15 j, ${n} fois)`;
     expect(journal.map((x) => x.p)).toEqual([
       ['entretiens', 'joursAvant', 'Premier mail : jours avant l’échéance', '45', '30', 5, '_TEST a.jorel'],
-      ['entretiens', 'chaine.locataire', 'Chaîne de relance (locataire)',
-        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (1 j après la date ; puis tous les 15 j, 3 fois)',
-        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (1 j après la date ; puis tous les 15 j, 5 fois)', 5, '_TEST a.jorel'],
+      ['entretiens', 'chaine.commun', 'Relances automatiques (locataire ou propriétaire)', texte(3), texte(5), 5, '_TEST a.jorel'],
     ]);
-    expect(ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_chaine')).map((x) => x.p[1])).toEqual(['locataire', 'proprietaire']);
+    // une seule ligne : la suite commune (547)
+    expect(ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_chaine')).map((x) => x.p[1])).toEqual(['commun']);
   });
   it('refusé : la raison, rien n’est écrit', async () => {
     h.reglages = reglagesParDefaut('entretiens');
