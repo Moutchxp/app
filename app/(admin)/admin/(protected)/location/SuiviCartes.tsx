@@ -19,7 +19,7 @@ const CLASSE_COMPTEUR: Record<'rouge' | 'vert' | 'neutre', string> = { rouge: 'v
 export const STYLE_FENETRE = { fontSize: '.8rem', fontWeight: 500, marginLeft: '.5rem' } as const;
 export function BlocCategorieSuivi({ classes, donnees, titre, compteur, ton, ouvert, onBasculer, onClicTitre, enTete, fenetre, children }: {
   classes: string; donnees: Record<string, string | number>; titre: string; compteur: number; ton: TonCompteur;
-  /** 🔴🔴 (Arno, 03/12/2026) l'« espace temps » de la catégorie (`fenetresCategories`), juste après le compteur, plus petit ; visible replié et déplié */ fenetre?: string;
+  /** 🔴🔴 (Arno, 03/12/2026) la légende de la catégorie (ses bornes exactes, `categoriesSuivi`), juste après le compteur, plus petit ; visible replié et déplié */ fenetre?: string;
   ouvert: boolean; onBasculer: (ouvert: boolean) => void; onClicTitre?: () => void; enTete?: ReactNode; children?: ReactNode;
 }) {
   return (

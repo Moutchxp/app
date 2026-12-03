@@ -206,7 +206,8 @@ export async function GET(request: Request): Promise<Response> {
     //    positions des VRAIES lignes (l'aperçu chiffré du brouillon se calcule dessus, par la même fonction que le classement) — LECTURE SEULE
     if (p('categoriesSuivi') !== null) {
       const { SUIVIS_CATEGORIES, configDeDepart } = await import('../../../../lib/suivis/categoriesSuivi');
-      const { lireCategories, versionsCategories, positionsDesLignes } = await import('../../../../lib/suivis/categoriesSuiviRepo');
+      const { lireCategories, versionsCategories } = await import('../../../../lib/suivis/categoriesSuiviRepo');
+      const { positionsDesLignes } = await import('../../../../lib/suivis/positionsSuiviRepo');
       const { seuilAJour } = await import('../../../../lib/suivis/positionsSuivi');
       const c = p('categoriesSuivi') as never;
       if (!SUIVIS_CATEGORIES.includes(c)) return Response.json({ etat: 'refus', motif: 'Suivi inconnu.' }, { status: 400, headers: ENTETES });

@@ -1,6 +1,7 @@
 'use client';
 
-import { fenetresDesCategories, seuilAlerteDuSuivi, type CleSuiviFenetre } from '../../../../lib/suivis/fenetresCategories';
+import { categorieDeLaPosition, categorieDuLien, configDeDepart, legendeDeLaCategorie, ordreDesBandes, type CleSuiviCategories, type ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
+import { positionDeLaLigneSuivi, vocabulaireDuSuivi } from '../../../../lib/suivis/positionsSuivi';
 import { MOT_CATEGORIE_ALERTE } from '../../../../lib/suivis/libelleAlerte';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
@@ -27,6 +28,9 @@ const SuiviCtx = createContext<ConfigSuivi>(CONFIG_ENTRETIENS);
 /** 🔴🔴 (Arno, 02/12/2026, 10h42 — 3a) les lignes de l'écran : un mail taxe foncière liste tous les biens en attente du propriétaire */
 const AUCUNE_LIGNE: readonly LigneEntretien[] = [];
 const LignesCtx = createContext<readonly LigneEntretien[]>(AUCUNE_LIGNE);
+/** 🔴🔴 (Arno, 03/12/2026) la catégorie AFFICHÉE d'une ligne : les catégories et périodes réglées (la même fonction que le serveur, ses compteurs et l'éditeur). */
+const categoriesDe = (cfg: ConfigSuivi, d: { categories?: ConfigCategories } | null): ConfigCategories => d?.categories ?? configDeDepart(cfg.cle as CleSuiviCategories);
+const bandeDe = (cfg: ConfigSuivi, cats: ConfigCategories, l: Pick<LigneEntretien, 'echeances'>, j: string): string => categorieDeLaPosition(positionDeLaLigneSuivi(cfg.cle as CleSuiviCategories, l, j), cats);
 const statutDe = (cfg: ConfigSuivi, e: Parameters<typeof statutEcheance>[0], j: string): StatutEcheance => statutEcheanceSuivi(e, j, cfg.regles.joursAlerte);
 const categorieDe = (cfg: ConfigSuivi, l: Pick<LigneEntretien, 'echeances'>, j: string): StatutEcheance => categorieDesEcheances(l.echeances, j, cfg.regles.joursAlerte);
 const libelleDe = (cfg: ConfigSuivi, e: { sorte: string; nom: string | null }): string => cfg.libelleEcheance(e);
@@ -49,7 +53,7 @@ import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../
 import { TEINTES_CATEGORIES_SUIVI } from '../../../../lib/suivis/couleursCategories';
 import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
 import {
-  categorieLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
+  categorieLigne, dateLimiteLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
 } from '../../../../lib/location/suiviEntretien';
 
@@ -233,7 +237,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
   const [lu, setLu] = useState<{ etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: SuiviEntretiensLu }>({ etat: 'charge' });
   const [version, setVersion] = useState(0);
   const [recherche, setRecherche] = useState('');
-  const [ouverts, setOuverts] = useState<ReadonlySet<StatutEcheance>>(new Set(CATEGORIES_DEPLIEES_ENTRETIEN));
+  const [ouverts, setOuverts] = useState<ReadonlySet<string>>(new Set(CATEGORIES_DEPLIEES_ENTRETIEN));
   /**
    * 🔴🔴 (Arno, 01/12/2026, 16h59) « revenir directement d'où je suis parti, c'est-à-dire l'écran Entretiens, dans l'état où je l'ai quitté (déployé du premier
    * niveau ou totalement déployé) » : les lignes dépliées et leurs blocs vivent ici, et tout l'état s'écrit dans l'adresse (`etatEcranEntretiens`) — le
@@ -302,7 +306,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
           setLu({ etat: 'ok', data: d.data });
           // la ligne visée par « Envoyer un mail » : sa catégorie s'ouvre
           const vise = mailInitial === null ? undefined : d.data.lignes.find((x) => x.cle === mailInitial);
-          if (vise !== undefined) { const k = categorieDe(config, vise, d.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
+          if (vise !== undefined) { const k = bandeDe(config, categoriesDe(config, d.data), vise, d.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
         }
         else setLu({ etat: 'erreur', message: statut === 403 ? 'Accès refusé.' : d.message ?? 'Lecture impossible.' });
       })
@@ -322,7 +326,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
     }, 100);
     return () => window.clearInterval(t);
   }, [lu.etat]);
-  const ouvert = (k: StatutEcheance) => ({ ouvert: ouverts.has(k) || recherche.trim() !== '', onBasculer: (o: boolean) => setOuverts((s) => {
+  const ouvert = (k: string) => ({ ouvert: ouverts.has(k) || recherche.trim() !== '', onBasculer: (o: boolean) => setOuverts((s) => {
     if (s.has(k) === o) return s;
     const n = new Set(s); if (o) n.add(k); else n.delete(k); return n;
   }) });
@@ -345,8 +349,16 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
           if (!d.disponible) return <p className="loc-alerte loc-alerte--orange" role="status">Mise à jour de la base à appliquer (migration 379) : le suivi des entretiens se remplira dès qu’elle le sera.</p>;
           const vues = config.cle === 'entretiens' ? filtrerEntretiens(d.lignes, recherche)
             : filtrerLignesSuivi(d.lignes, recherche, (l) => [l.logement ?? '', l.locataire.nom, ...l.colocataires, String(l.lotCle ?? '')].join(' '));
-          const cl = config.cle === 'entretiens' ? classerEntretiens(vues, d.aujourdhui)
-            : classerLignesSuivi(vues, (l) => categorieDe(config, l, d.aujourdhui), (l) => `${l.echeances[0]?.dateAnniversaire ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`);
+          // 🔴🔴 (Arno, 03/12/2026) les bandes VIENNENT de la configuration réglée : nom, couleur, ordre, compteur, légende ; le tri à l'intérieur, celui d'avant
+          const cats = categoriesDe(config, d);
+          const voc = vocabulaireDuSuivi(config.cle as CleSuiviCategories, d.echeanceMoisJour);
+          const cleTri = (l: LigneEntretien): string => (config.cle === 'entretiens' ? `${dateLimiteLigne(l) ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`
+            : `${l.echeances[0]?.dateAnniversaire ?? '9999-99-99'}|${l.logement ?? ''}|${l.locataire.nom}`);
+          const cl: Record<string, LigneEntretien[]> = Object.fromEntries(ordreDesBandes(cats).map((k) => [k.id, [] as LigneEntretien[]]));
+          for (const l of vues) cl[bandeDe(config, cats, l, d.aujourdhui)].push(l);
+          for (const k of Object.keys(cl)) cl[k].sort((a, b) => cleTri(a).localeCompare(cleTri(b), 'fr'));
+          // un lien vers une catégorie supprimée ouvre celle qui a reçu ses lignes
+          const ouvertsVus = new Set([...ouverts].map((k) => categorieDuLien(cats, k)).filter((k): k is string => k !== null));
           return <>
             {!d.realisationDisponible && <p className="loc-alerte loc-alerte--orange" role="status" data-ent-sans-527>Mise à jour de la base à appliquer (migrations 526 et 527) : « Justificatif reçu » sera disponible dès qu’elle le sera.</p>}
             <div className="vgp-recherche" role="search">
@@ -355,15 +367,18 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
               {recherche !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => changerRecherche('')} aria-label="Effacer la recherche">×</button>}
             </div>
             {d.lignes.length === 0 && <p className="loc-muet" data-ent-aucun>{config.aucuneLigne}</p>}
-            {ORDRE_CATEGORIES_ENTRETIEN.filter((k) => !(recherche.trim() !== '' && cl[k].length === 0)).map((k) => {
-              const t = TEINTES_ENTRETIEN[k];
+            {ordreDesBandes(cats).filter((cat) => !(recherche.trim() !== '' && cl[cat.id].length === 0)).map((cat) => {
+              const k = cat.id;
+              const t = cat.couleur === 'neutre' ? null : cat.couleur;
+              const etat = k === 'date_a_renseigner' || k === 'a_jour';
+              const ton = cl[k].length === 0 ? null : k === 'a_jour' ? 'vert' as const : cat.pastille ? 'rouge' as const : null;
               return (
-                <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${BORDURE_A_FAIRE.has(k) && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
-                  titre={config.titresCategories[k]} compteur={cl[k].length} ton={cl[k].length > 0 ? TON_COMPTEUR[k] : null} {...ouvert(k)}
-                  fenetre={fenetresDesCategories(config.cle as CleSuiviFenetre, { seuilJours: d.seuilAlerteJours ?? seuilAlerteDuSuivi(config.cle as CleSuiviFenetre), echeanceMoisJour: d.echeanceMoisJour })[k]}
+                <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${!etat && cat.pastille && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
+                  titre={cat.nom} compteur={cl[k].length} ton={ton} ouvert={ouvertsVus.has(k) || recherche.trim() !== ''} onBasculer={ouvert(k).onBasculer}
+                  fenetre={cat.legende ? legendeDeLaCategorie(cats, k, voc) : undefined}
                   donnees={{ 'data-ent-categorie': k, 'data-ent-nombre': cl[k].length, ...(t === null ? {} : { 'data-vgp-teinte': t }) }}>
                   {cl[k].length === 0 ? <p className="loc-muet">{config.aucuneDansCategorie}</p>
-                    : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}
+                    : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={categorieDe(config, l, d.aujourdhui)}
                       peutFacturer={d.realisationDisponible} onFacture={(x, piece = null) => setFacture({ l: x, piece })} mail={mail} mailInitial={mailInitial === l.cle}
                       rangInitial={mailInitial === l.cle ? lien?.rang ?? null : null} modeleInitial={mailInitial === l.cle ? lien?.modele ?? null : null}
                       proprietaireInitial={mailInitial === l.cle ? lien?.proprietaireId ?? null : null}
@@ -403,7 +418,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
         boutons={[{ mot: 'Plus tard', onClic: () => setProposition(null) }, { mot: 'Ouvrir le mail', principal: true, onClic: () => {
           const { l, modele, proprietaire } = proposition; setProposition(null);
           if (mail === undefined) { window.location.assign(lienMailEntretienGestion(l.cle, modele, proprietaire?.id ?? null, config.ecranGestion)); return; } // la Location n'écrit pas : la Gestion, module ouvert
-          if (lu.etat === 'ok') { const k = categorieDe(config, l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
+          if (lu.etat === 'ok') { const k = bandeDe(config, categoriesDe(config, lu.data), l, lu.data.aujourdhui); setOuverts((s) => (s.has(k) ? s : new Set([...s, k]))); }
           setDemandeMail((d) => ({ cle: l.cle, modele, n: (d?.n ?? 0) + 1, ...(proprietaire !== undefined ? { proprietaireId: proprietaire.id } : {}) }));
         } }]} />}
       {facture !== null && lu.etat === 'ok' && <FenetreFactureRecue api={api} l={facture.l} pieceInitiale={facture.piece} aujourdhui={lu.data.aujourdhui}

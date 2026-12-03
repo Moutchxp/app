@@ -173,7 +173,13 @@ export async function lireSuiviEntretiens(o: {
   // 🔴 (Arno, 01/12/2026, 15h35) la réserve de modèles : décidée ICI, sur l'échéance réelle — jamais par l'écran
   for (const l of lignes) l.reserve = reserveDeLigne(l, aujourdhui);
   const compteurs = compteursEntretiens(lignes, aujourdhui);
-  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille: compteurs.pastille, depasse: compteurs.depasse };
+  // 🔴🔴 (Arno, 03/12/2026) les catégories réglées : la pastille = la somme des catégories cochées « Compter dans la pastille »
+  const { lireCategories } = await import('../suivis/categoriesSuiviRepo');
+  const { compteursCategories } = await import('../suivis/categoriesSuivi');
+  const { positionDeLaLigneSuivi } = await import('../suivis/positionsSuivi');
+  const categories = (await lireCategories('entretiens')).config;
+  const pastille = compteursCategories(lignes.map((l) => positionDeLaLigneSuivi('entretiens', l, aujourdhui)), categories).pastille;
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: realisationDispo, pastille, depasse: compteurs.depasse, categories };
 }
 
 /**

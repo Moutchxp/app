@@ -96,11 +96,3 @@ export async function validerCategories(o: { suivi: CleSuiviCategories; config: 
   }
 }
 
-/** Les positions des VRAIES lignes du suivi aujourd'hui (la lecture de l'écran, sans Gmail), et le jour. LECTURE SEULE. */
-export async function positionsDesLignes(suivi: CleSuiviCategories): Promise<{ aujourdhui: string; positions: Position[] }> {
-  const { positionDeLaLigneSuivi } = await import('./positionsSuivi');
-  const lu = suivi === 'entretiens'
-    ? await (await import('../location/suiviEntretienRepo')).lireSuiviEntretiens({ nonLus: false })
-    : await (await import('./suiviAnnuelRepo')).lireSuiviAnnuel(suivi, { nonLus: false });
-  return { aujourdhui: lu.aujourdhui, positions: lu.lignes.map((l) => positionDeLaLigneSuivi(suivi, l, lu.aujourdhui)) };
-}

@@ -1,6 +1,5 @@
 'use client';
 
-import { MOT_CATEGORIE_ALERTE } from '../../../../lib/suivis/libelleAlerte';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
@@ -321,7 +320,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           {tf && <>
             <label className="pls-champ">Échéance de chaque année (JJ/MM)
               <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.echeance} onChange={(e) => maj({ echeance: e.target.value })} data-reglage="echeanceMoisJour" placeholder="ex. 15/10" />{erreurDe('echeanceMoisJour')}{erreurDe('echeanceMoisJour')}</label>
-            <label className="pls-champ">Catégorie {MOT_CATEGORIE_ALERTE} : nombre de jours avant l’échéance
+            {/* 🔴 (03/12/2026) depuis « Catégories et périodes », ce champ ne règle plus les bandes : il ouvre le cycle (l'avis) de l'année suivante */}
+            <label className="pls-champ">Ouverture de l’avis de l’année : nombre de jours avant l’échéance
               <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursFenetre} onChange={(e) => maj({ joursFenetre: e.target.value })} data-reglage="joursFenetre" />{erreurDe('joursFenetre')}</label>
             <label className="pls-champ">Lancement du calendrier (une échéance antérieure ne compte pas)
               <input className="pls-saisie" type="date" value={saisie.lancement} onChange={(e) => maj({ lancement: e.target.value })} data-reglage="lancement" /></label>
@@ -330,7 +330,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
         <p className="plo-note">{cle === 'entretiens' ? 'La périodicité proposée pour un nouvel entretien de ce type (chaque bien garde la sienne, modifiable sur sa fiche).'
           : cle === 'assurance_locataire' ? 'L’attestation se demande à chaque anniversaire de la date d’entrée du locataire, selon cette périodicité.'
             : cle === 'assurance_pno' ? 'La périodicité d’un bien qui n’en a pas sur sa fiche (chaque bien garde la sienne).'
-              : `Le 15/10 de chaque année pour tous les biens (un bien en dérogation garde sa date) ; ${MOT_CATEGORIE_ALERTE} les jours qui précèdent ; « Dépassé » ensuite.`}
+              : `Le 15/10 de chaque année pour tous les biens (un bien en dérogation garde sa date) ; l’avis de l’année s’ouvre ce nombre de jours avant l’échéance. Les bandes et leurs périodes se règlent dans « Catégories et périodes », en tête de cette page.`}
           {' '}<span className="plo-muet">Valeurs par défaut : {[...Object.entries(d.defauts.periodicites).map(([k, v]) => `${cle === 'entretiens' ? `${LIBELLES_PERIODICITE[k] ?? k} ` : ''}${v} mois`), ...(tf ? [`échéance ${echeanceDefaut(d.defauts)}`, `« Alerte » ${d.defauts.joursFenetre} jours`, `lancement le ${dateFr(d.defauts.lancement ?? '')}`] : [])].join(', ')}.</span></p>
         {Object.keys(saisie.periodicites).length > 0 && <p className="plo-muet pls-bornes" data-bornes-periodicite>Bornes : périodicité de {BORNES.periodicite[0]} à {BORNES.periodicite[1]} mois.</p>}
         {bouton('echeances')}

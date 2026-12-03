@@ -117,9 +117,9 @@ describe('🔴🔴 l’aller-retour Entretiens → fiche → Modifier → Annule
     expect(container.querySelectorAll('[data-ent-ligne]').length).toBe(1);
     expect(new URLSearchParams(window.location.search).get('entQ')).toBe('_TEST 8');
   });
-  it('lu STRICTEMENT : une catégorie, une ligne ou un bloc inconnus sont ignorés', () => {
-    const e = lireEtatEntretiens('?entCats=depasse,pirate&entLignes=7-7,<x>&entBlocs=7-7:relances.pirate;zz:echanges&entDefil=-4');
-    expect([[...e.categories], [...e.lignes], [...e.blocs].map(([k, v]) => [k, [...v]]), e.defilement]).toEqual([['depasse'], ['7-7'], [['7-7', ['relances']]], null]);
+  it('lu STRICTEMENT : une ligne ou un bloc inconnus, une catégorie mal formée sont ignorés ; 🔴 (03/12/2026) une catégorie bien formée est gardée (une catégorie ajoutée par Arno, ou supprimée : l’écran la mène à celle qui a reçu ses lignes, ou l’ignore)', () => {
+    const e = lireEtatEntretiens('?entCats=depasse,categorie_1,<x>,Pirate&entLignes=7-7,<x>&entBlocs=7-7:relances.pirate;zz:echanges&entDefil=-4');
+    expect([[...e.categories], [...e.lignes], [...e.blocs].map(([k, v]) => [k, [...v]]), e.defilement]).toEqual([['depasse', 'categorie_1'], ['7-7'], [['7-7', ['relances']]], null]);
   });
 });
 

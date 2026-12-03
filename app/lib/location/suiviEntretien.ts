@@ -99,7 +99,9 @@ export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[
   /** 🔴 (Arno, 01/12/2026, 17h29) le nombre de lignes en « Entretien dépassé » (mêmes compteurs) : le bouton « Entretiens » prend la trame rouge dès 1 */
   depasse?: number;
   /** 🔴 (Arno, 03/12/2026) le seuil « Alerte / À faire » DU CLASSEMENT (taxe foncière : sa fenêtre réglée) et l'échéance réglée — l'en-tête des bandes */
-  seuilAlerteJours?: number; echeanceMoisJour?: string | null }
+  echeanceMoisJour?: string | null;
+  /** 🔴🔴 (Arno, 03/12/2026) les catégories et périodes réglées (Paramètres › Suivis) : les bandes, leurs légendes, la pastille */
+  categories?: import('../suivis/categoriesSuivi').ConfigCategories }
 
 /** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. (Le moteur commun.) */
 export const joursAvant = joursAvantMoteur;

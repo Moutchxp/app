@@ -28,7 +28,10 @@ vi.mock('../../../../../lib/db/client', () => ({
 }));
 // les vraies lignes du suivi (relues par la route) : trois positions
 const lignes = [-3, 0, 20].map((r, i) => ({ cle: `l${i}`, echeances: [{ dateAnniversaire: `2026-12-${String(3 + r).padStart(2, '0')}`, issueDUneRealisation: false }] }));
-vi.mock('../../../../../lib/suivis/suiviAnnuelRepo', async (orig) => ({ ...(await orig<object>()), lireSuiviAnnuel: async () => ({ aujourdhui: '2026-12-03', lignes }) }));
+vi.mock('../../../../../lib/suivis/positionsSuiviRepo', async () => {
+  const { positionDeLaLigneSuivi } = await import('../../../../../lib/suivis/positionsSuivi');
+  return { positionsDesLignes: async () => ({ aujourdhui: '2026-12-03', positions: lignes.map((l) => positionDeLaLigneSuivi('assurance_locataire', l as never, '2026-12-03')) }) };
+});
 const { POST } = await import('./route');
 const poster = (corps: unknown) => POST(new Request('http://x/api/admin/location/suivis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
 beforeEach(() => { ecrits.length = 0; journal.length = 0; enBase = null; });

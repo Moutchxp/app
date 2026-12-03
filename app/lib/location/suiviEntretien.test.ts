@@ -175,7 +175,7 @@ describe('🔴 (Arno, 01/12/2026, 13h00) la pastille du bouton, calculée par le
   it('`lireSuiviEntretiens` la pose avec `compteursEntretiens` sur ses lignes ; `pastilleEntretiens` la relit de cette même lecture', () => {
     const src = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8').replace(/\s+/g, ' ');
     expect(src).toContain('const compteurs = compteursEntretiens(lignes, aujourdhui);'); // 🔴 (17h29) + le nombre de dépassés, des mêmes compteurs
-    expect(src).toContain('pastille: compteurs.pastille, depasse: compteurs.depasse');
+    expect(src).toContain('pastille, depasse: compteurs.depasse, categories };'); // 🔴 (03/12/2026) la pastille : les catégories cochées « Compter dans la pastille »
     expect(src).toContain('const lu = await lireSuiviEntretiens({ nonLus: false });');
     expect(src).toContain('return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };');
   });

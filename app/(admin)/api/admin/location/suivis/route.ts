@@ -75,7 +75,8 @@ export async function POST(request: Request): Promise<Response> {
     //    revalide TOUT (erreursConfig) et relit lui-même les vraies lignes ; il ne fait jamais confiance au navigateur
     if (corps?.action === 'categories') {
       const { SUIVIS_CATEGORIES } = await import('../../../../../lib/suivis/categoriesSuivi');
-      const { validerCategories, positionsDesLignes } = await import('../../../../../lib/suivis/categoriesSuiviRepo');
+      const { validerCategories } = await import('../../../../../lib/suivis/categoriesSuiviRepo');
+      const { positionsDesLignes } = await import('../../../../../lib/suivis/positionsSuiviRepo');
       if (!SUIVIS_CATEGORIES.includes(corps.suivi as never)) return json({ etat: 'refus', motif: 'Suivi non désigné.' }, 400);
       const motif = typeof corps.motif === 'string' && corps.motif.trim() !== '' ? corps.motif.trim().slice(0, 120) : 'modification dans l’éditeur';
       const { positions } = await positionsDesLignes(corps.suivi as never);

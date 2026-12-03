@@ -8,7 +8,8 @@ import type { StatutEcheance } from './suiviEntretien';
  * valeur inconnue est ignorée. Les autres paramètres de l'adresse (`ecran`, …) sont gardés. PUR.
  */
 export interface EtatEcranEntretiens {
-  categories: ReadonlySet<StatutEcheance>;
+  /** 🔴 (03/12/2026) les catégories ouvertes : leurs identifiants (celles d'origine, ou ajoutées par Arno ; une supprimée mène à celle qui a reçu ses lignes) */
+  categories: ReadonlySet<string>;
   lignes: ReadonlySet<string>;
   blocs: ReadonlyMap<string, ReadonlySet<string>>;
   recherche: string;
@@ -24,7 +25,7 @@ const liste = (v: string | null): string[] => (v === null ? [] : v.split(',').ma
 
 export function lireEtatEntretiens(search: string): EtatEcranEntretiens {
   const p = new URLSearchParams(search);
-  const categories = new Set(liste(p.get('entCats')).filter((x): x is StatutEcheance => (CATEGORIES as readonly string[]).includes(x)));
+  const categories = new Set(liste(p.get('entCats')).filter((x) => (CATEGORIES as readonly string[]).includes(x) || /^[a-z][a-z0-9_]{0,40}$/.test(x)));
   const lignes = new Set(liste(p.get('entLignes')).filter((x) => CLE_LIGNE.test(x)));
   const blocs = new Map<string, ReadonlySet<string>>();
   for (const morceau of (p.get('entBlocs') ?? '').split(';')) {

@@ -52,10 +52,11 @@ describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les
     const cats = [...container.querySelectorAll('[data-ent-categorie]')];
     expect(cats.map((c) => [c.getAttribute('data-ent-categorie'), c.getAttribute('data-ent-nombre'), c.getAttribute('data-vgp-teinte')])).toEqual([
       ['date_a_renseigner', '1', null], ['depasse', '1', 'alerte'], ['alerte', '2', 'urgence'], ['a_venir', '1', 'attente'], ['a_jour', '0', 'faites']]);
-    // 🔴 (03/12/2026) le titre et le compteur, puis l'« espace temps » de la bande (même règle que le classement, seuil 45 jours)
+    // 🔴🔴 (03/12/2026) le titre et le compteur, puis la LÉGENDE de la bande — seulement si « Afficher la légende » est cochée (départ : Alerte / À faire et
+    //    À venir), au format fourchette, bornes exactes du classement (seuil 45 jours)
     expect(cats.map((c) => c.querySelector('summary')?.textContent?.replace(c.querySelector('[data-vgp-fenetre]')?.textContent ?? '', ''))).toEqual(['Date à renseigner 1', 'Entretien dépassé 1', 'Alerte / À faire 2', 'À venir 1', 'À jour 0']);
-    expect(cats.map((c) => c.querySelector('[data-vgp-fenetre]')?.textContent)).toEqual(['Aucune date anniversaire saisie', 'Date anniversaire dépassée',
-      'Date anniversaire dans 45 jours ou moins', 'Date anniversaire dans plus de 45 jours', 'Entretien réalisé — prochaine date anniversaire dans plus de 45 jours']);
+    expect(cats.map((c) => c.querySelector('[data-vgp-fenetre]')?.textContent)).toEqual([undefined, undefined,
+      'Aujourd’hui ≤ Date anniversaire ≤ 45 jours', '46 jours ≤ Date anniversaire ≤ prochaine date anniversaire', undefined]);
     expect(cats[1].querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille'); // rouge, comme l'urgence du 20 %
     expect([...cats[2].querySelectorAll('[data-ent-ligne]')].map((l) => l.getAttribute('data-ent-ligne'))).toEqual(['8-3', '8-2']); // même date, même bien : par nom
     expect(cats[2].querySelector('[data-ent-ligne="8-2"] [data-ent-locataire]')?.textContent).toBe('_TEST Martin · colocation avec _TEST Bernard');
@@ -464,7 +465,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 17h29, point 3) le bouton « Entretiens »
     expect(c).toContain("className={`cm-entree${entretiensAlerte && !moduleInactif('entretiens') ? ' trame-alerte' : ''}${actifR('entretiens')}`} aria-current={courantR('entretiens')} data-raccourci=\"entretiens\"");
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8')).toContain('const { pastille: pastilleEntretiens, alerte: alerteEntretiens } = useBoutonEntretiens(API_PREAVIS_GESTION);');
     const r = readFileSync('app/lib/location/suiviEntretienRepo.ts', 'utf8');
-    expect(r).toContain('pastille: compteurs.pastille, depasse: compteurs.depasse');
+    expect(r).toContain('pastille, depasse: compteurs.depasse, categories };'); // 🔴 (03/12/2026) la pastille : les catégories cochées « Compter dans la pastille »
     expect(r).toContain('return { pastille: lu.pastille ?? 0, depasse: lu.depasse ?? 0 };');
   });
 });
@@ -754,5 +755,30 @@ describe('🔴🔴 (Arno, 01/12/2026, 20h53, point b) « Justificatif reçu » :
     expect(css).toContain('.ent-miniatures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));');
     expect(css).not.toContain('minmax(150px,1fr)');
     expect(css).not.toMatch(/@media[^{]*\{[^}]*\.ent-miniatures\{/);
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026) les bandes VIENNENT des catégories réglées : nom, couleur, ordre, compteur, légende, lien vers une catégorie supprimée', () => {
+  it('une catégorie ajoutée (« Plus tard » ≥ 200 jours), « À venir » renommée et recolorée, la légende seulement où elle est cochée ; entCats=<supprimée> ouvre la receveuse', async () => {
+    const { configDeDepart, couperCategorie, supprimerCategorie } = await import('../../../../lib/suivis/categoriesSuivi');
+    let c = couperCategorie(configDeDepart('entretiens'), 2, 200, { id: 'categorie_1', nom: 'Plus tard', couleur: 'faites', legende: true, pastille: false });
+    c = couperCategorie(c, 0, -10, { id: 'categorie_2', nom: 'Dépassé depuis peu', couleur: 'agpassee', legende: true, pastille: true });
+    c = supprimerCategorie(c, 1, 'precedente'); // « Dépassé depuis peu » rendue à « Entretien dépassé » : son lien y mène
+    c = { ...c, temporelles: c.temporelles.map((k) => (k.id === 'a_venir' ? { ...k, nom: 'Bientôt', couleur: 'preparer', legende: false } : k)) };
+    donnees = { ...donnees, categories: c };
+    window.history.replaceState(null, '', '/admin/location/entretiens?entCats=categorie_2');
+    await monter();
+    const cats = [...container.querySelectorAll('[data-ent-categorie]')];
+    expect(cats.map((x) => [x.getAttribute('data-ent-categorie'), x.querySelector('summary')?.firstChild?.textContent?.trim(), x.getAttribute('data-ent-nombre'), x.getAttribute('data-vgp-teinte'),
+      x.querySelector('[data-vgp-fenetre]')?.textContent ?? null])).toEqual([
+      ['date_a_renseigner', 'Date à renseigner', '1', null, null],
+      ['depasse', 'Entretien dépassé', '1', 'alerte', null],
+      ['alerte', 'Alerte / À faire', '2', 'urgence', 'Aujourd’hui ≤ Date anniversaire ≤ 45 jours'],
+      ['a_venir', 'Bientôt', '0', 'preparer', null],
+      ['categorie_1', 'Plus tard', '1', 'faites', '200 jours ≤ Date anniversaire ≤ prochaine date anniversaire'],
+      ['a_jour', 'À jour', '0', 'faites', null]]);
+    // le lien vers « Dépassé depuis peu » (supprimée) ouvre « Entretien dépassé », qui a reçu ses lignes
+    expect((cats[1].querySelector('details') as HTMLDetailsElement).open).toBe(true);
+    window.history.replaceState(null, '', '/');
   });
 });
