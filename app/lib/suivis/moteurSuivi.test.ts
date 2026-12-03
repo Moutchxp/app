@@ -52,9 +52,9 @@ describe('🔴🔴 les Entretiens rebranchés sur le moteur : STRICTEMENT identi
   });
   it('la configuration de l’écran : les textes d’avant, mot pour mot', () => {
     expect(CONFIG_ENTRETIENS.titre).toBe('Entretiens');
-    expect(CONFIG_ENTRETIENS.infobulle).toBe('Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, justificatifs reçus');
-    expect(CONFIG_ENTRETIENS.detailPastille(3)).toBe('3 locataires : date à renseigner, entretien dépassé ou en alerte');
-    expect(CONFIG_ENTRETIENS.titresCategories).toEqual({ depasse: 'Entretien dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' });
+    expect(CONFIG_ENTRETIENS.infobulle).toBe('Les entretiens à prévoir des biens en gestion : date anniversaire, « Alerte / À faire » à 45 jours, entretiens dépassés, justificatifs reçus');
+    expect(CONFIG_ENTRETIENS.detailPastille(3)).toBe('3 locataires : date à renseigner, entretien dépassé ou en « Alerte / À faire »');
+    expect(CONFIG_ENTRETIENS.titresCategories).toEqual({ depasse: 'Entretien dépassé', alerte: 'Alerte / À faire', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' });
     expect([CONFIG_ENTRETIENS.parametreLecture, CONFIG_ENTRETIENS.parametrePastille, CONFIG_ENTRETIENS.evenementModifie]).toEqual(['suiviEntretiens', 'pastilleEntretiens', 'svav-entretiens-modifies']);
   });
   it('aucune copie : les règles des Entretiens appellent le moteur ; le moteur ne tire ni pg ni node:crypto', () => {
@@ -84,5 +84,20 @@ describe('🔴🔴 (Arno, 21h48, OPTION 2) l’échéance d’un suivi annuel', 
     expect(statutEcheanceSuivi(e, J, 15)).toBe('a_jour');
     const vieux = echeanceSuiviAnnuel({ reference: '2019-03-15', periodiciteMois: 12, derniereCouverte: '2025-03-15', aujourdhui: J });
     expect([vieux.dateAnniversaire, statutEcheanceSuivi(vieux, J, 15)]).toEqual(['2026-03-15', 'depasse']);
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026) la catégorie « alerte » s’affiche « Alerte / À faire » dans les quatre suivis qui l’ont — une seule source, identifiants inchangés', () => {
+  it('le libellé vient de la constante commune ; la clé technique reste « alerte »', async () => {
+    const { LIBELLE_CATEGORIE_ALERTE } = await import('./libelleAlerte');
+    const { CONFIGS_SUIVIS } = await import('./configSuivis');
+    expect(LIBELLE_CATEGORIE_ALERTE).toBe('Alerte / À faire');
+    for (const c of ['entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'] as const) {
+      expect(CONFIGS_SUIVIS[c]!.titresCategories.alerte).toBe('Alerte / À faire');
+      expect(CONFIGS_SUIVIS[c]!.infobulle).toContain('« Alerte / À faire »');
+      expect(CONFIGS_SUIVIS[c]!.detailPastille(2)).toMatch(/ou en « Alerte \/ À faire »$/);
+    }
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['app/lib/suivis/configSuivis.ts', 'app/lib/location/suiviEntretien.ts']) expect(readFileSync(f, 'utf8')).not.toMatch(/alerte: 'Alerte'/);
   });
 });

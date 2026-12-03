@@ -1,4 +1,5 @@
 import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
+import { MOT_CATEGORIE_ALERTE } from './libelleAlerte';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
 import { estClePerso, estSupprime, libelleDuModele, type Bibliotheque } from './modelesMail';
@@ -223,7 +224,7 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
     }
     if ('joursFenetre' in b && b.joursFenetre !== undefined) {
       const n = dans(b.joursFenetre, BORNES.fenetre[0], BORNES.fenetre[1]);
-      if (n === null) return { ok: false, motif: `La fenêtre « Alerte » est un nombre entier de jours, de ${BORNES.fenetre[0]} à ${BORNES.fenetre[1]}.` };
+      if (n === null) return { ok: false, motif: `La fenêtre ${MOT_CATEGORIE_ALERTE} est un nombre entier de jours, de ${BORNES.fenetre[0]} à ${BORNES.fenetre[1]}.` };
       out.joursFenetre = n;
     }
     if ('lancement' in b && b.lancement !== undefined) {
@@ -263,7 +264,7 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
     pousse(`periodicite.${k}`, `Périodicité par défaut : ${LIBELLES_PERIODICITE[k] ?? k} (mois)`, String(avant.periodicites[k] ?? '—'), String(apres.periodicites[k]));
   }
   pousse('echeanceMoisJour', 'Échéance de la taxe foncière', jjmm(avant.echeanceMoisJour), jjmm(apres.echeanceMoisJour));
-  pousse('joursFenetre', 'Fenêtre « Alerte » (jours)', String(avant.joursFenetre ?? '—'), String(apres.joursFenetre ?? '—'));
+  pousse('joursFenetre', `Fenêtre ${MOT_CATEGORIE_ALERTE} (jours)`, String(avant.joursFenetre ?? '—'), String(apres.joursFenetre ?? '—'));
   pousse('lancement', 'Lancement du calendrier', dateFr(avant.lancement), dateFr(apres.lancement));
   pousse('cadenceAlerteJours', 'Alertes au service gestion : tous les (jours)', String(avant.cadenceAlerteJours), String(apres.cadenceAlerteJours));
   return out;

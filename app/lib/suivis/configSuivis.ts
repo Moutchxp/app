@@ -1,4 +1,5 @@
 import { premiereOccurrenceAPartirDe, ajouterJours, type ReglesSuivi, type StatutSuivi } from './moteurSuivi';
+import { LIBELLE_CATEGORIE_ALERTE, MOT_CATEGORIE_ALERTE } from './libelleAlerte';
 import type { CleSuiviAnnuel, DestinataireSuivi } from './modelesSuivis';
 import { REGLES_ENTRETIENS, TITRES_CATEGORIES_ENTRETIEN, PLACEHOLDER_RECHERCHE_ENTRETIENS, nouvelleDateAnniversaire } from '../location/suiviEntretien';
 import { libelleEntretien } from '../location/entretien';
@@ -78,8 +79,8 @@ export const CONFIG_ENTRETIENS: ConfigSuivi = {
   cle: 'entretiens',
   titre: 'Entretiens',
   sousTitre: 'Les entretiens à prévoir des biens en gestion (chaudière, ramonage, autres) : une ligne par locataire en place, la date anniversaire avant laquelle l’entretien doit être fait, les justificatifs reçus.',
-  infobulle: 'Les entretiens à prévoir des biens en gestion : date anniversaire, alerte à 45 jours, entretiens dépassés, justificatifs reçus',
-  detailPastille: (n) => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, entretien dépassé ou en alerte`,
+  infobulle: `Les entretiens à prévoir des biens en gestion : date anniversaire, ${MOT_CATEGORIE_ALERTE} à 45 jours, entretiens dépassés, justificatifs reçus`,
+  detailPastille: (n) => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, entretien dépassé ou en ${MOT_CATEGORIE_ALERTE}`,
   placeholderRecherche: PLACEHOLDER_RECHERCHE_ENTRETIENS,
   titresCategories: TITRES_CATEGORIES_ENTRETIEN,
   aucuneLigne: 'Aucun locataire en place dans un bien en gestion avec un entretien à prévoir.',
@@ -118,14 +119,14 @@ const occurrenceSuivante = (e: EcheanceVue): string =>
 
 /** Le seuil « Alerte » des trois suivis annuels (Arno, 21h28) : 15 jours. Le premier mail et les alertes internes : Paramètres › Suivis (`reglagesSuivis.ts`). */
 export const REGLES_SUIVIS_ANNUELS: ReglesSuivi = { joursAlerte: 15 };
-export const TITRES_CATEGORIES_SUIVI: Record<StatutSuivi, string> = { depasse: 'Dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' };
+export const TITRES_CATEGORIES_SUIVI: Record<StatutSuivi, string> = { depasse: 'Dépassé', alerte: LIBELLE_CATEGORIE_ALERTE, a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' };
 
 export const CONFIG_ASSURANCE_LOCATAIRE: ConfigSuivi = {
   cle: 'assurance_locataire',
   titre: 'Assurance locataire',
   sousTitre: 'L’attestation annuelle d’assurance habitation des locataires des biens en gestion : une ligne par locataire en place, la date anniversaire de son entrée dans le logement, les attestations reçues.',
-  infobulle: 'Les attestations d’assurance habitation des locataires : date anniversaire d’entrée, alerte à 15 jours, attestations dépassées, attestations reçues',
-  detailPastille: (n) => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, attestation dépassée ou en alerte`,
+  infobulle: `Les attestations d’assurance habitation des locataires : date anniversaire d’entrée, ${MOT_CATEGORIE_ALERTE} à 15 jours, attestations dépassées, attestations reçues`,
+  detailPastille: (n) => `${n} locataire${n > 1 ? 's' : ''} : date à renseigner, attestation dépassée ou en ${MOT_CATEGORIE_ALERTE}`,
   placeholderRecherche: 'Rechercher un bien, un locataire',
   titresCategories: TITRES_CATEGORIES_SUIVI,
   aucuneLigne: 'Aucun locataire en place dans un bien en gestion.',
@@ -163,8 +164,8 @@ export const CONFIG_ASSURANCE_PNO: ConfigSuivi = {
   cle: 'assurance_pno',
   titre: 'Assurance PNO',
   sousTitre: 'L’attestation annuelle d’assurance propriétaire non occupant des biens en gestion, loués ou vacants : une ligne par bien, la date anniversaire et la périodicité du formulaire du bien, les attestations reçues.',
-  infobulle: 'Les attestations d’assurance PNO des propriétaires : date anniversaire, alerte à 15 jours, attestations dépassées, attestations reçues',
-  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : date à renseigner, attestation dépassée ou en alerte`,
+  infobulle: `Les attestations d’assurance PNO des propriétaires : date anniversaire, ${MOT_CATEGORIE_ALERTE} à 15 jours, attestations dépassées, attestations reçues`,
+  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : date à renseigner, attestation dépassée ou en ${MOT_CATEGORIE_ALERTE}`,
   placeholderRecherche: 'Rechercher un bien, un propriétaire',
   titresCategories: TITRES_CATEGORIES_SUIVI,
   aucuneLigne: 'Aucun bien en gestion.',
@@ -206,8 +207,8 @@ export const CONFIG_TAXE_FONCIERE: ConfigSuivi = {
   cle: 'taxe_fonciere',
   titre: 'Taxe foncière',
   sousTitre: 'La copie annuelle de l’avis de taxe foncière des propriétaires des biens en gestion : une ligne par bien, l’échéance du 15 octobre de chaque année (ou la date dérogatoire du bien), les avis reçus.',
-  infobulle: 'Les avis de taxe foncière des propriétaires : échéance au 15 octobre, alerte à partir du 15 septembre, avis en attente, avis reçus',
-  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : propriétaire à renseigner, avis en retard ou en alerte`,
+  infobulle: `Les avis de taxe foncière des propriétaires : échéance au 15 octobre, ${MOT_CATEGORIE_ALERTE} à partir du 15 septembre, avis en attente, avis reçus`,
+  detailPastille: (n) => `${n} bien${n > 1 ? 's' : ''} : propriétaire à renseigner, avis en retard ou en ${MOT_CATEGORIE_ALERTE}`,
   titresCategories: { ...TITRES_CATEGORIES_SUIVI, date_a_renseigner: 'Propriétaire à renseigner' },
   // « Alerte » les 30 jours avant l'échéance (le 15/09 pour le 15/10) : le statut est posé par le calendrier propre, ce seuil le redit
   regles: { ...REGLES_SUIVIS_ANNUELS, joursAlerte: 30 },

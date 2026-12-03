@@ -1,4 +1,5 @@
 import { libelleEntretien, PERIODICITE_DEFAUT, type SorteEntretien } from './entretien';
+import { LIBELLE_CATEGORIE_ALERTE } from '../suivis/libelleAlerte';
 import {
   ajouterMois as ajouterMoisMoteur, categorieDesEcheances, classerLignesSuivi, compteursDesCategories, filtrerLignesSuivi, joursAvant as joursAvantMoteur,
   occurrenceLaPlusProche, ORDRE_CATEGORIES_SUIVI, statutEcheanceSuivi, type ReglesSuivi, type StatutSuivi,
@@ -31,7 +32,7 @@ export type StatutEcheance = StatutSuivi;
 // 🔴 Arno (01/12/2026, 13h00) « je préfère que "Date à renseigner" soit en première position »
 export const ORDRE_CATEGORIES_ENTRETIEN: readonly StatutEcheance[] = ORDRE_CATEGORIES_SUIVI;
 export const TITRES_CATEGORIES_ENTRETIEN: Record<StatutEcheance, string> = {
-  depasse: 'Entretien dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour',
+  depasse: 'Entretien dépassé', alerte: LIBELLE_CATEGORIE_ALERTE, a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour',
 };
 
 /** Une échéance : un entretien EN COURS d'un bien (la ligne vivante de gestion_lot_entretien). */

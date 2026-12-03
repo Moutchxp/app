@@ -52,7 +52,7 @@ describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les
     const cats = [...container.querySelectorAll('[data-ent-categorie]')];
     expect(cats.map((c) => [c.getAttribute('data-ent-categorie'), c.getAttribute('data-ent-nombre'), c.getAttribute('data-vgp-teinte')])).toEqual([
       ['date_a_renseigner', '1', null], ['depasse', '1', 'alerte'], ['alerte', '2', 'urgence'], ['a_venir', '1', 'attente'], ['a_jour', '0', 'faites']]);
-    expect(cats.map((c) => c.querySelector('summary')?.textContent)).toEqual(['Date à renseigner 1', 'Entretien dépassé 1', 'Alerte 2', 'À venir 1', 'À jour 0']);
+    expect(cats.map((c) => c.querySelector('summary')?.textContent)).toEqual(['Date à renseigner 1', 'Entretien dépassé 1', 'Alerte / À faire 2', 'À venir 1', 'À jour 0']);
     expect(cats[1].querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille'); // rouge, comme l'urgence du 20 %
     expect([...cats[2].querySelectorAll('[data-ent-ligne]')].map((l) => l.getAttribute('data-ent-ligne'))).toEqual(['8-3', '8-2']); // même date, même bien : par nom
     expect(cats[2].querySelector('[data-ent-ligne="8-2"] [data-ent-locataire]')?.textContent).toBe('_TEST Martin · colocation avec _TEST Bernard');
@@ -191,7 +191,7 @@ describe('🔴🔴 Arno (01/12/2026, 13h00) — « Date à renseigner » en têt
     await act(async () => { root.render(createElement(BoutonEntretiens)); }); await calmer();
     expect(pastilles).toEqual(['/api/admin/location?pastilleEntretiens=1']);
     expect(container.querySelector('[data-pastille-entretiens]')?.textContent).toBe('4');
-    expect(container.querySelector('[data-bouton-entretiens]')?.getAttribute('aria-label')).toBe('Entretiens — 4 locataires : date à renseigner, entretien dépassé ou en alerte');
+    expect(container.querySelector('[data-bouton-entretiens]')?.getAttribute('aria-label')).toBe('Entretiens — 4 locataires : date à renseigner, entretien dépassé ou en « Alerte / À faire »');
     act(() => { root.unmount(); }); root = createRoot(container);
     pastilleServeur = 0;
     await act(async () => { root.render(createElement(BoutonEntretiens)); }); await calmer();

@@ -1,5 +1,6 @@
 'use client';
 
+import { MOT_CATEGORIE_ALERTE } from '../../../../lib/suivis/libelleAlerte';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { CSS_VINGT_POURCENT, PhraseEchanges } from './VingtPourcent';
@@ -498,8 +499,8 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
                 {e.issueDUneRealisation && <span className="loc-muet"> (posée par un justificatif reçu)</span>}
                 {/* 🔴🔴 (Arno, 02/12/2026, 10h22 et 10h42 — 2a) taxe foncière : le 15 octobre pour tous ; la date du bien en dérogation (son jour et son mois) */}
                 {cfg.cle === 'taxe_fonciere' && <span className="loc-muet" data-ent-echeance-tf={l.derogationSuivi !== undefined ? 'derogation' : '15-10'}>{l.derogationSuivi !== undefined
-                  ? ` · date dérogatoire du bien : le ${l.derogationSuivi.slice(8, 10)}/${l.derogationSuivi.slice(5, 7)} de chaque année (alerte 30 jours avant)`
-                  : ' · le 15 octobre de chaque année (alerte à partir du 15 septembre)'}</span>}</dd>
+                  ? ` · date dérogatoire du bien : le ${l.derogationSuivi.slice(8, 10)}/${l.derogationSuivi.slice(5, 7)} de chaque année (${MOT_CATEGORIE_ALERTE} 30 jours avant)`
+                  : ` · le 15 octobre de chaque année (${MOT_CATEGORIE_ALERTE} à partir du 15 septembre)`}</span>}</dd>
               {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
               {e.dateAnniversaire === null && (cfg.saisieDate === 'entree' ? <SaisieDateEntree l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
                 : cfg.saisieDate === 'anniversaire' ? <SaisieDateAnniversaireSuivi l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />

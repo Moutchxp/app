@@ -34,7 +34,7 @@ describe('🔴 les catégories : dépassé, alerte (45 jours ou moins), à venir
     expect(categorieLigne(ligne('1-1', [ech(1, '2027-06-01'), ech(2, '2026-11-01', { sorte: 'ramonage' })]), AUJ)).toBe('depasse');
     expect(categorieLigne(ligne('1-1', [ech(1, '2027-06-01'), ech(2, null, { sorte: 'ramonage' })]), AUJ)).toBe('date_a_renseigner');
     expect(categorieLigne(ligne('1-1', [ech(1, '2027-06-01', { issue: true }), ech(2, '2027-06-01')]), AUJ)).toBe('a_venir');
-    expect(ORDRE_CATEGORIES_ENTRETIEN.map((k) => TITRES_CATEGORIES_ENTRETIEN[k])).toEqual(['Date à renseigner', 'Entretien dépassé', 'Alerte', 'À venir', 'À jour']); // 🔴 Arno (01/12/2026, 13h00) « Date à renseigner » en première position
+    expect(ORDRE_CATEGORIES_ENTRETIEN.map((k) => TITRES_CATEGORIES_ENTRETIEN[k])).toEqual(['Date à renseigner', 'Entretien dépassé', 'Alerte / À faire', 'À venir', 'À jour']); // 🔴 Arno (01/12/2026, 13h00) « Date à renseigner » en première position
   });
   it('les compteurs (des locataires) et la pastille du bouton : 🔴 (13h00) Date à renseigner + Dépassé + Alerte ; chaque catégorie triée par date limite', () => {
     const ls = [ligne('1-1', [ech(1, '2026-10-01')]), ligne('2-1', [ech(2, '2026-12-20')]), ligne('3-1', [ech(3, '2026-12-05')]), ligne('4-1', [ech(4, '2027-08-01')]),

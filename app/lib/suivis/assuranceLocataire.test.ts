@@ -27,7 +27,7 @@ describe('🔴🔴 la configuration « Assurance locataire »', () => {
     // 🔴 (03/12/2026) J-15 et les alertes tous les 15 jours : les réglages par défaut du suivi (Paramètres › Suivis)
     expect([REGLAGES_PAR_DEFAUT.assurance_locataire.joursAvant, REGLAGES_PAR_DEFAUT.assurance_locataire.cadenceAlerteJours]).toEqual([15, 15]);
     expect(c.cheminDrive({ sorte: 'assurance_locataire', nom: null }, 2026)).toBe('5 Assurances › Assurance habitation › 2026');
-    expect(c.titresCategories).toEqual({ depasse: 'Dépassé', alerte: 'Alerte', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' });
+    expect(c.titresCategories).toEqual({ depasse: 'Dépassé', alerte: 'Alerte / À faire', a_venir: 'À venir', date_a_renseigner: 'Date à renseigner', a_jour: 'À jour' });
     // la prochaine échéance après un justificatif : l'occurrence suivante de la date anniversaire (elle ne bouge pas)
     expect(c.prochaineEcheance({ sorte: 'x', nom: null, dateAnniversaire: '2026-12-10', periodiciteMois: 12 }, '2026-11-25')).toBe('2027-12-10');
     expect(configDuSuivi('assurance_locataire')).toBe(c);
