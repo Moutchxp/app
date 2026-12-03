@@ -237,6 +237,14 @@ export async function GET(request: Request): Promise<Response> {
         disponible: await reglagesDisponibles(), reglages: await lireReglagesSuivi(c), defauts: reglagesParDefaut(c),
         menu: modeles(menuDuSuivi(c, biblio)), relancables: modeles(MODELES_RELANCABLES[c]),
         relances: await apercuRelances(c), envois: await derniersEnvois(c), journal: await journalDesReglages(c),
+        // 🔴🔴 (Arno, 04/12/2026) les chaînes d'escalade : par destinataire, les modèles permis de chaque côté de la date (libellés du destinataire)
+        permisChaines: await (async () => {
+          const { destinatairesDuSuivi } = await import('../../../../lib/suivis/chainesRelances');
+          const { modelesPermisChaine, libelleEtape } = await import('../../../../lib/suivis/reglagesSuivis');
+          const lib = (m: string, pour: 'locataire' | 'proprietaire') => ({ cle: m, libelle: libelleEtape(c, m, pour, biblio) });
+          return destinatairesDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour, biblio);
+            return { pour, avant: x.avant.map((m) => lib(m, pour)), apres: x.apres.map((m) => lib(m, pour)) }; });
+        })(),
       } }, { headers: ENTETES });
     }
     // 🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : les pièces de TOUTE la conversation de la ligne

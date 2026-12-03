@@ -12,7 +12,7 @@ import { categorieDesEcheances, statutEcheanceSuivi } from './moteurSuivi';
 import { CONFIGS_SUIVIS } from './configSuivis';
 import { refusModeleSuivi, texteModeleSuivi, type CleModeleSuivi } from './modelesSuivis';
 import { destinatairesDeLaLigne, planMailQuinzeSeptembre, planRappelsSuivi } from './passagesSuivis';
-import { cleModeleReglage, dansLeCreneau, jourDuPremierEnvoi, jourDuProchainPassageRegle, libelleModeleReglage, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { cleModeleReglage, coteDuModeleSuivi, dansLeCreneau, jourDuPremierEnvoi, jourDuProchainPassageRegle, libelleModeleReglage, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
 import { journalDesEnvois, journalEnvoisDisponible, lireReglagesSuivi, noterEnvoi } from './reglagesSuivisRepo';
 import { cleDestinataire, cleEnvoiRelance, LIBELLES_ARRET, planRelances, type EnvoiDuJournal, type RelancePrevue, type UniteRelance } from './relancesSuivis';
 import { moduleSuiviActif } from './modulesSuivisRepo';
@@ -135,7 +135,7 @@ export async function apercuRelances(c: CleSuiviReglable, o: { maintenant?: Date
   const traces = await tracesPremiers(c);
   const biblio = await lireBibliotheque(c);
   const plan = planRelances(unitesDesLignes(c, lignes, jour, r), jour, r, journal,
-    { exclus: premiersDuJour(c, lignes, jour, r, journal, traces), refusModele: (m, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), m, u, jour, biblio) });
+    { exclus: premiersDuJour(c, lignes, jour, r, journal, traces), refusModele: (m, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), m, u, jour, biblio), cote: (m, pour) => coteDuModeleSuivi(c, m, pour, biblio) });
   return {
     disponible, actives: r.relancesActives, jour,
     relances: plan.relances.map((x) => ({ cle: `${x.unite.cle}:${x.unite.personne}`, logement: x.unite.logement, nom: x.unite.nom, a: [...x.unite.a], rang: x.rang,
@@ -186,7 +186,7 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
     if (!relu.relancesActives || !(await moduleSuiviActif(c))) return { mails: [] as RelancePrevue[][], arrets: 0 };
     const journal = await journalDesEnvois(c, q);
     const plan = planRelances(unitesDesLignes(c, lignes, m.jour, relu), m.jour, relu, journal,
-      { exclus: premiersDuJour(c, lignes, m.jour, relu, journal), refusModele: (mod, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), mod, u, m.jour, biblio) });
+      { exclus: premiersDuJour(c, lignes, m.jour, relu, journal), refusModele: (mod, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), mod, u, m.jour, biblio), cote: (mod, pour) => coteDuModeleSuivi(c, mod, pour, biblio) });
     let arrets = 0;
     for (const a of plan.arrets) {
       if (await noterEnvoi(q, c, { lotId: a.unite.lotId, personne: a.unite.personne, echeance: a.echeance, sorte: 'arret', raison: a.raison, modele: a.origine, jour: m.jour, par: auteurRelance(c) })) arrets += 1;

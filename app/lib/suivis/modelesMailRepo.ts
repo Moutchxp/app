@@ -7,7 +7,7 @@ import {
   bibliothequeVide, catalogueDuSuivi, champsDeFusion, clePerso, estClePerso, gabaritDepuisCode, LIBELLES_RESERVE, modeleEnBase, modelesVivants, texteDuModele,
   type Bibliotheque, type ChampFusion, type DonneesTexte, type ModeleEnBase, type ReserveModele,
 } from './modelesMail';
-import { cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { baseDeModele, cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
 import { ecrireReglagesTx, lireReglagesSuivi, relanceParModeleDisponible } from './reglagesSuivisRepo';
 import { DELAI_RELANCE_DEFAUT, MAX_RELANCES_DEFAUT } from './reglagesSuivis';
 
@@ -42,14 +42,16 @@ export interface ModeleDeLaCarte {
   versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null }[];
 }
 /** Les badges d'un modèle : « Premier mail » et « Relance » (un réglage du suivi l'utilise), « Envoi manuel » (il est dans la fenêtre d'écriture des lignes). PUR. */
-export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'relances'>): Badge[] {
+export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): Badge[] {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
-  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.relances.some((x) => x.actif !== false && meme(x.modeleRelance)) ? ['Relance' as const] : []), 'Envoi manuel'];
+  // 🔴🔴 (04/12/2026) « Relance » : une étape d'une chaîne d'escalade (après le premier mail) utilise ce modèle
+  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.chaines.some((ch) => ch.etapes.slice(1).some((e) => meme(e.modele))) ? ['Relance' as const] : []), 'Envoi manuel'];
 }
 /** Les réglages qui utilisent un modèle (pour bloquer sa suppression tant qu'on n'a pas choisi un remplaçant). PUR. */
-export function usagesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'relances'>): { premier: boolean; relances: string[] } {
+export function usagesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): { premier: boolean; relances: string[] } {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
-  return { premier: meme(r.modelePremier), relances: r.relances.filter((x) => meme(x.modeleRelance) && !(estClePerso(cle) && x.modele === cle)).map((x) => x.modele) };
+  // 🔴🔴 (04/12/2026) les étapes des chaînes d'escalade qui l'utilisent (« locataire:2 »)
+  return { premier: meme(r.modelePremier), relances: r.chaines.flatMap((ch) => ch.etapes.map((e, k) => ({ e, k })).filter((x) => x.k > 0 && meme(x.e.modele)).map((x) => `${ch.pour}:${x.k + 1}`)) };
 }
 
 /** Le cas réel de l'aperçu : la première ligne du suivi qui a une échéance (sinon une donnée d'exemple). */
@@ -200,11 +202,16 @@ export async function supprimerModele(c: CleSuiviReglable, cle: string, remplace
       const menu = menuDuSuivi(c, biblio).filter((x) => cleModeleReglage(c, x, 'locataire') !== cle && cleModeleReglage(c, x, 'proprietaire') !== cle);
       if (typeof remplacement !== 'string' || !menu.includes(remplacement)) {
         return { etat: 'remplacement_requis' as const, usages,
-          motif: `Ce modèle est utilisé par ${[usages.premier ? 'le premier mail' : null, usages.relances.length > 0 ? `${usages.relances.length} réglage${usages.relances.length > 1 ? 's' : ''} de relance` : null].filter(Boolean).join(' et ')} : choisissez un modèle de remplacement. Rien n’est supprimé.` };
+          motif: `Ce modèle est utilisé par ${[usages.premier ? 'le premier mail' : null, usages.relances.length > 0 ? `${usages.relances.length} étape${usages.relances.length > 1 ? 's' : ''} de chaîne de relance` : null].filter(Boolean).join(' et ')} : choisissez un modèle de remplacement. Rien n’est supprimé.` };
       }
       const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
       const apres: ReglagesSuivi = { ...avant, modelePremier: meme(avant.modelePremier) ? remplacement : avant.modelePremier,
-        relances: avant.relances.map((x) => (meme(x.modeleRelance) ? { ...x, modeleRelance: remplacement } : x)) };
+        relances: avant.relances.map((x) => (meme(x.modeleRelance) ? { ...x, modeleRelance: remplacement } : x)),
+        // 🔴 (04/12/2026) les étapes des chaînes passent au remplaçant ; s'il y était déjà, l'étape remplacée est retirée (un mail prérempli une fois par chaîne)
+        chaines: avant.chaines.map((ch) => {
+          const etapes = ch.etapes.map((e, k) => (meme(e.modele) || (k === 0 && meme(avant.modelePremier)) ? { ...e, modele: remplacement } : e));
+          return { ...ch, etapes: etapes.filter((e, k) => k === 0 || !etapes.slice(0, k).some((x) => baseDeModele(x.modele) === baseDeModele(e.modele))) };
+        }) };
       await ecrireReglagesTx(q, c, avant, apres, auteur, biblio);
     }
     const m = estClePerso(cle) ? modeleEnBase(biblio, cle)! : await ligneOrigine(q, c, cle, auteur);

@@ -1,7 +1,8 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from '../location/sondeLocation';
-import { differencesReglages, menuDuSuivi, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { chainesDeDepart, differencesReglages, menuDuSuivi, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { avecPremierMail, type ChaineRelance } from './chainesRelances';
 import type { Bibliotheque } from './modelesMail';
 import type { EnvoiDuJournal, RaisonArret, SorteEnvoi } from './relancesSuivis';
 
@@ -16,6 +17,8 @@ export const journalEnvoisDisponible = (): Promise<boolean> => colonneExisteMemo
 export const relanceParModeleDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage_relance', 'actif');
 /** 🔴 (03/12/2026, 545) le plafond anti-harcèlement ; sans la migration : les valeurs par défaut (6 mails / 60 jours) */
 export const plafondDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'plafond_mails');
+/** 🔴 (04/12/2026, 546) les chaînes d'escalade ; sans la migration : les chaînes de départ (calculées des réglages) */
+export const chainesDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_chaine', 'renvoi_jours');
 export const SANS_541 = 'Mise à jour de la base à appliquer (migration 541) : les réglages ne s’enregistrent pas encore (les valeurs d’avant s’appliquent).';
 
 type Q = RequeteTx | typeof query;
@@ -39,7 +42,7 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
       ORDER BY r.modifie_le, r.modele`, [c])).rows;
   const parModele = new Map(rel.map((x) => [x.modele, x]));
   const ajoutes = rel.filter((x) => /perso_/.test(x.modele)).map((x) => ({ modele: x.modele, delaiJours: Number(x.delai_jours), maxRelances: Number(x.max_relances), modeleRelance: x.modele_relance, actif: x.actif === true }));
-  return {
+  const lu: ReglagesSuivi = {
     suivi: c, joursAvant: Number(r.jours_avant), heureDebut: Number(r.heure_debut), heureFin: Number(r.heure_fin), reportJourOuvre: r.report_jour_ouvre === true,
     modelePremier: r.modele_premier, relancesActives: r.relances_actives === true,
     relances: [...defaut.relances.map((d) => { const x = parModele.get(d.modele); return x === undefined ? d : { modele: d.modele, delaiJours: Number(x.delai_jours), maxRelances: Number(x.max_relances), modeleRelance: x.modele_relance }; }),
@@ -50,7 +53,19 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
     lancement: c === 'taxe_fonciere' ? (r.lancement ?? defaut.lancement) : null,
     cadenceAlerteJours: Number(r.cadence_alerte_jours),
     plafondMails: r.plafond_mails != null ? Number(r.plafond_mails) : defaut.plafondMails, plafondJours: r.plafond_jours != null ? Number(r.plafond_jours) : defaut.plafondJours,
+    chaines: [],
   };
+  // 🔴🔴 (04/12/2026, 546) les chaînes : celles en base, sinon les chaînes de départ tirées de ces réglages ; la 1re étape = le premier mail
+  const enBase = (await chainesDisponibles())
+    ? (await (q as typeof query)<{ pour: 'locataire' | 'proprietaire'; etapes: { modele: string; delai_jours: number; envois: number | null }[]; renvoi_jours: number }>(
+      'SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine WHERE suivi = $1', [c])).rows : [];
+  lu.chaines = chainesDeDepart(c, lu).map((d) => {
+    const x = enBase.find((y) => y.pour === d.pour);
+    const ch: ChaineRelance = x === undefined ? d : { pour: d.pour, renvoiJours: Number(x.renvoi_jours),
+      etapes: x.etapes.map((e) => ({ modele: e.modele, delaiJours: Number(e.delai_jours), envois: e.envois === null ? null : Number(e.envois) })) };
+    return avecPremierMail(ch, lu);
+  });
+  return lu;
 }
 
 /** Écrit l'état `apres` (la ligne du suivi et ses modèles) et une ligne de journal par changement. Dans la transaction `q`. */
@@ -69,6 +84,16 @@ export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant:
       apres.echeanceMoisJour, apres.joursFenetre, apres.lancement, apres.cadenceAlerteJours, par]);
   if ((avant.plafondMails !== apres.plafondMails || avant.plafondJours !== apres.plafondJours) && await plafondDisponible()) {
     await q('UPDATE gestion_suivi_reglage SET plafond_mails = $2, plafond_jours = $3 WHERE suivi = $1', [c, apres.plafondMails, apres.plafondJours]);
+  }
+  // 🔴🔴 (04/12/2026, 546) les chaînes modifiées (la 1re étape s'écrit aussi : le code la relit du premier mail)
+  if (await chainesDisponibles()) {
+    for (const ch of apres.chaines) {
+      const a = avant.chaines.find((x) => x.pour === ch.pour);
+      if (a !== undefined && JSON.stringify(a) === JSON.stringify(ch)) continue;
+      await q(`INSERT INTO gestion_suivi_chaine (suivi, pour, etapes, renvoi_jours, modifie_le, modifie_par) VALUES ($1, $2, $3::jsonb, $4, now(), $5)
+               ON CONFLICT (suivi, pour) DO UPDATE SET etapes = EXCLUDED.etapes, renvoi_jours = EXCLUDED.renvoi_jours, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`,
+        [c, ch.pour, JSON.stringify(ch.etapes.map((e) => ({ modele: e.modele, delai_jours: e.delaiJours, envois: e.envois }))), ch.renvoiJours, par]);
+    }
   }
   const avec543 = await relanceParModeleDisponible();
   for (const r of apres.relances) {

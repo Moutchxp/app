@@ -3,51 +3,52 @@ import { calendrierRelances, dateExemple, jourEnLettres } from './calendrierRela
 import { reglagesParDefaut } from './reglagesSuivis';
 import { planRelances, type EnvoiDuJournal, type UniteRelance } from './relancesSuivis';
 
-// 🔴🔴 (Arno, 03/12/2026) le calendrier d'exemple = le calcul du moteur
-const R = { ...reglagesParDefaut('entretiens'), joursAvant: 45, reportJourOuvre: false };
+// 🔴🔴 (Arno, 03-04/12/2026) le calendrier d'exemple = le calcul du moteur, sur la chaîne d'escalade
+const R = { ...reglagesParDefaut('entretiens'), reportJourOuvre: false };
+const CH = R.chaines[0];
 const D = '2027-03-15';
+const lignes = (e: ReturnType<typeof calendrierRelances>) => e.evenements.map((x) => `${x.jour} ${x.sorte} ${x.modele} e${x.etape}/${x.envoi}`);
 
 describe('calendrierRelances', () => {
-  it('premier mail à J − 45, relances tous les 15 jours jusqu’à la date, puis l’urgence (à la main) et sa série', () => {
-    const e = calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60 });
-    expect(e.map((x) => `${x.jour} ${x.sorte} ${x.rang ?? ''}`)).toEqual([
-      '2027-01-29 premier ', '2027-02-13 relance 1', '2027-02-28 relance 2', '2027-03-15 relance 3',
-      '2027-03-16 manuel ', '2027-03-31 relance 1', '2027-04-15 relance 2', '2027-04-30 relance 3',
+  it('la chaîne de départ : ① J − 45, ② 15 jours après, ③ le lendemain de la date puis tous les 15 jours, 3 fois ; puis fin', () => {
+    const c = calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60 }, CH);
+    expect(lignes(c)).toEqual([
+      '2027-01-29 premier rappel e1/1', '2027-02-13 relance relance e2/1',
+      '2027-03-16 relance depasse e3/1', '2027-03-31 relance depasse e3/2', '2027-04-15 relance depasse e3/3',
     ]);
-    expect(e[4].modele).toBe('depasse');
+    expect(c.tronque).toBe(false);
   });
-  it('la série « avant » s’arrête à la date : 6 relances réglées, seules celles d’avant le 15 mars partent', () => {
-    const e = calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60, relances: R.relances.map((x) => (x.modele === 'rappel' ? { ...x, maxRelances: 6 } : x)) });
-    expect(e.filter((x) => x.serie === 'avant' && x.sorte === 'relance').map((x) => x.jour)).toEqual(['2027-02-13', '2027-02-28', '2027-03-15']);
+  it('une chaîne de départ = un seul mail par modèle (sauf la dernière étape, renvoyée)', () => {
+    const c = calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60 }, CH);
+    expect(c.evenements.filter((x) => x.modele === 'rappel')).toHaveLength(1);
+    expect(c.evenements.filter((x) => x.modele === 'relance')).toHaveLength(1);
   });
-  it('le plafond barre les mails retenus (« plafond atteint ») : 4 mails sur 60 jours', () => {
-    const e = calendrierRelances(D, { ...R, plafondMails: 4, plafondJours: 60 });
-    expect(e.filter((x) => x.sorte === 'plafond').length).toBeGreaterThan(0);
-    // jamais plus de 4 mails envoyés sur une fenêtre de 60 jours… hors le mail manuel, jamais bloqué
-    const envoyes = e.filter((x) => x.sorte !== 'plafond');
+  it('le plafond barre les envois retenus (« plafond atteint ») : 2 mails sur 60 jours', () => {
+    const c = calendrierRelances(D, { ...R, plafondMails: 2, plafondJours: 60 }, CH);
+    expect(c.evenements.filter((x) => x.sorte === 'plafond').length).toBeGreaterThan(0);
+    const envoyes = c.evenements.filter((x) => x.sorte !== 'plafond');
     for (const a of envoyes) {
       const fin = new Date(`${a.jour}T12:00:00Z`); fin.setUTCDate(fin.getUTCDate() + 59);
-      const dans = envoyes.filter((b) => b.sorte !== 'manuel' && b.jour >= a.jour && b.jour <= fin.toISOString().slice(0, 10)).length;
-      expect(dans).toBeLessThanOrEqual(4);
+      expect(envoyes.filter((b) => b.jour >= a.jour && b.jour <= fin.toISOString().slice(0, 10)).length).toBeLessThanOrEqual(2);
     }
   });
-  it('N = 0 : aucune relance après le premier mail', () => {
-    const e = calendrierRelances(D, { ...R, plafondMails: 6, plafondJours: 60, relances: R.relances.map((x) => ({ ...x, maxRelances: 0 })) });
-    expect(e.map((x) => x.sorte)).toEqual(['premier', 'manuel']);
+  it('« sans limite » : le calendrier continue jusqu’à l’horizon (« … ») ; une chaîne d’un seul mail : rien après', () => {
+    const sl = { ...CH, etapes: CH.etapes.map((e, k) => (k === 2 ? { ...e, envois: null } : e)) };
+    expect(calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60 }, sl).tronque).toBe(true);
+    const seul = { ...CH, etapes: [{ ...CH.etapes[0], envois: 1 }] };
+    expect(lignes(calendrierRelances(D, { ...R, plafondMails: 6, plafondJours: 60 }, seul))).toEqual(['2027-01-29 premier rappel e1/1']);
   });
-  it('calendrier = moteur : chaque relance du calendrier est celle que planRelances fait partir ce jour-là, et aucune autre', () => {
-    const r = { ...R, plafondMails: 5, plafondJours: 60 };
-    const e = calendrierRelances(D, r);
-    const mails = e.filter((x) => x.sorte !== 'plafond');
+  it('calendrier = moteur : chaque envoi du calendrier est celui que planRelances fait partir ce jour-là, et aucun autre', () => {
+    const r = { ...R, plafondMails: 4, plafondJours: 60 };
+    const c = calendrierRelances(D, r, CH);
+    const envoyes = c.evenements.filter((x) => x.sorte !== 'plafond');
     const journal: EnvoiDuJournal[] = [];
-    for (let j = '2027-01-30'; j <= '2027-05-10'; j = new Date(Date.parse(`${j}T12:00:00Z`) + 864e5).toISOString().slice(0, 10)) {
-      const avant = mails.filter((m) => m.jour < j);
+    for (let j = '2027-01-30'; j <= '2027-06-30'; j = new Date(Date.parse(`${j}T12:00:00Z`) + 864e5).toISOString().slice(0, 10)) {
       const u: UniteRelance = { cle: 'x', lotId: 1, lotCle: null, personne: '1', nom: 'x', a: ['a@b.fr'], pour: 'locataire', logement: 'x',
-        echeances: [{ cle: 'e', date: D, periodiciteMois: 12 }], mails: avant.map((m) => ({ le: `${m.jour}T09:00:00`, modele: m.modele, a: ['a@b.fr'] })) };
-      const p = planRelances([u], j, r, journal);
-      const attendu = e.find((x) => x.jour === j && x.sorte === 'relance');
-      if (e.some((x) => x.jour === j && x.sorte === 'manuel')) continue;
-      expect(p.relances.length === 1 ? p.relances[0].rang : null).toBe(attendu?.rang ?? null);
+        echeances: [{ cle: 'e', date: D, periodiciteMois: 12 }], mails: envoyes.filter((x) => x.jour < j).map((x) => ({ le: `${x.jour}T09:00:00`, modele: x.modele, a: ['a@b.fr'] })) };
+      const p = planRelances([u], j, { ...r, chaines: [CH] }, journal);
+      const attendu = envoyes.find((x) => x.jour === j && x.sorte === 'relance');
+      expect(p.relances[0] === undefined ? null : `${p.relances[0].modele} e${p.relances[0].etape}/${p.relances[0].envoi}`).toBe(attendu === undefined ? null : `${attendu.modele} e${attendu.etape}/${attendu.envoi}`);
       if (p.relances[0] !== undefined) journal.push({ lotId: 1, personne: '1', echeance: 'e', sorte: 'relance', rang: p.relances[0].rang, jour: j, raison: null, modele: p.relances[0].modele });
       for (const a of p.arrets) journal.push({ lotId: 1, personne: '1', echeance: 'e', sorte: 'arret', rang: null, jour: j, raison: a.raison, modele: a.origine });
     }

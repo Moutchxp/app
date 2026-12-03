@@ -1,7 +1,8 @@
 import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
-import { estClePerso, estSupprime, libelleDuModele, type Bibliotheque } from './modelesMail';
+import { catalogueDuSuivi, estClePerso, estSupprime, libelleDuModele, profilDuModele, type Bibliotheque } from './modelesMail';
+import { avecPremierMail, chaineDeDepart, coteParDefaut, destinatairesDuSuivi, erreursChaine, type ChaineRelance, type CoteEtape, type PourChaine } from './chainesRelances';
 
 /**
  * ══ 🔴🔴 LES RÉGLAGES DES SUIVIS (Arno, 03/12/2026) — « Plus AUCUN délai ni date en dur : tout se règle dans la page du suivi, avec en valeur par défaut les
@@ -38,6 +39,8 @@ export interface ReglagesSuivi {
   cadenceAlerteJours: number;
   /** 🔴🔴 (Arno, 03/12/2026) le PLAFOND ANTI-HARCÈLEMENT : au maximum `plafondMails` mails par destinataire sur `plafondJours` jours, automatiques et manuels confondus (545) */
   plafondMails: number; plafondJours: number;
+  /** 🔴🔴 (Arno, 04/12/2026, 546) LA CHAÎNE D'ESCALADE de chaque destinataire du suivi (sa 1re étape = le premier mail : `modelePremier`, `joursAvant`) */
+  chaines: ChaineRelance[];
 }
 
 // ── LES VALEURS PAR DÉFAUT : CELLES DU CODE D'AVANT (Entretiens : J-45, 9 h-11 h, jour ouvré suivant, « Rappel d'entretien », 12 mois, alertes tous les 15 jours ;
@@ -67,7 +70,7 @@ export const PLAFOND_MAILS_DEFAUT = 6;
 export const PLAFOND_JOURS_DEFAUT = 60;
 const commun = { heureDebut: 9, heureFin: 11, reportJourOuvre: true, relancesActives: false, cadenceAlerteJours: 15, plafondMails: PLAFOND_MAILS_DEFAUT, plafondJours: PLAFOND_JOURS_DEFAUT,
   echeanceMoisJour: null, joursFenetre: null, lancement: null } as const;
-export const REGLAGES_PAR_DEFAUT: Readonly<Record<CleSuiviReglable, ReglagesSuivi>> = {
+const SANS_CHAINES: Readonly<Record<CleSuiviReglable, Omit<ReglagesSuivi, 'chaines'>>> = {
   entretiens: { ...commun, suivi: 'entretiens', joursAvant: 45, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.entretiens),
     periodicites: { chaudiere: 12, ramonage: 12, autre: 12 } },
   assurance_locataire: { ...commun, suivi: 'assurance_locataire', joursAvant: 15, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.assurance_locataire),
@@ -77,7 +80,40 @@ export const REGLAGES_PAR_DEFAUT: Readonly<Record<CleSuiviReglable, ReglagesSuiv
   taxe_fonciere: { ...commun, suivi: 'taxe_fonciere', joursAvant: 30, modelePremier: 'demande', relances: relancesDe(MODELES_RELANCABLES.taxe_fonciere),
     periodicites: {}, echeanceMoisJour: '10-15', joursFenetre: 30, lancement: '2026-12-02' },
 };
+/** 🔴🔴 (04/12/2026) avec leurs chaînes de départ (tirées des valeurs ci-dessus : le comportement par défaut ne dépend que d'elles) */
+export const REGLAGES_PAR_DEFAUT: Readonly<Record<CleSuiviReglable, ReglagesSuivi>> = Object.fromEntries(
+  SUIVIS_REGLABLES.map((c) => [c, { ...SANS_CHAINES[c], chaines: chainesDeDepart(c, SANS_CHAINES[c]) }])) as Record<CleSuiviReglable, ReglagesSuivi>;
 export const reglagesParDefaut = (c: CleSuiviReglable): ReglagesSuivi => structuredClone(REGLAGES_PAR_DEFAUT[c]) as ReglagesSuivi;
+
+/** 🔴 (04/12/2026) le libellé d'une étape de chaîne pour son destinataire (Entretiens au propriétaire : la version « (propriétaire) »). PUR. */
+export const libelleEtape = (c: CleSuiviReglable, m: string, pour: PourChaine, biblio?: Bibliotheque | null): string =>
+  libelleModeleReglage(c, c === 'entretiens' ? cleModeleReglage(c, m, pour) : m, biblio);
+
+// ── 🔴🔴 (Arno, 04/12/2026) LES CHAÎNES D'ESCALADE ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Le côté d'un modèle du suivi (« Après date anniversaire / urgence » → après ; sinon avant), d'après sa catégorie (un modèle ajouté : la base). PUR. */
+export function coteDuModeleSuivi(c: CleSuiviReglable, m: string, pour: PourChaine, biblio?: Bibliotheque | null): CoteEtape {
+  const p = profilDuModele(c, cleModeleReglage(c, m, pour), biblio);
+  return p === undefined ? coteParDefaut(m) : p.reserve === 'urgence' ? 'apres' : 'avant';
+}
+/** Les modèles d'origine d'un destinataire, par catégorie, dans l'ordre du suivi (leurs clés de BASE). PUR. */
+function basesDuDestinataire(c: CleSuiviReglable, pour: PourChaine, reserve: 'rappel' | 'urgence'): string[] {
+  return catalogueDuSuivi(c).filter((m) => m.pour === pour && m.reserve === reserve).map((m) => baseDeModele(m.cle));
+}
+/** LES CHAÎNES DE DÉPART d'un suivi, tirées de ses réglages d'avant (`chaineDeDepart`). PUR. */
+export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant' | 'relances'>): ChaineRelance[] {
+  return destinatairesDuSuivi(c).map((pour) => chaineDeDepart(pour, r, basesDuDestinataire(c, pour, 'rappel'), basesDuDestinataire(c, pour, 'urgence')[0] ?? null));
+}
+/**
+ * Les modèles PERMIS dans une chaîne (clés rangées comme la chaîne : base d'un modèle d'origine, clé d'un modèle ajouté) : « avant » = « Avant date
+ * anniversaire » et « Demande initiale » ; « après » = « Après date anniversaire / urgence ». Les modèles supprimés n'y sont plus. PUR.
+ */
+export function modelesPermisChaine(c: CleSuiviReglable, pour: PourChaine, biblio?: Bibliotheque | null): { avant: string[]; apres: string[] } {
+  const vivants = catalogueDuSuivi(c).filter((m) => m.pour === pour && !estSupprime(biblio, m.cle)).map((m) => ({ cle: baseDeModele(m.cle), reserve: m.reserve }));
+  const ajoutes = (biblio?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime && biblio?.suivi === c && (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') === pour)
+    .map((m) => ({ cle: m.cle, reserve: m.reserve }));
+  const tous = [...vivants, ...ajoutes];
+  return { avant: tous.filter((m) => m.reserve === 'demande' || m.reserve === 'rappel').map((m) => m.cle), apres: tous.filter((m) => m.reserve === 'urgence').map((m) => m.cle) };
+}
 
 /** Les libellés des types d'entretien et de la périodicité commune (la carte 3). */
 export const LIBELLES_PERIODICITE: Readonly<Record<string, string>> = { chaudiere: 'Chaudière', ramonage: 'Ramonage', autre: 'Autre entretien', defaut: 'Périodicité' };
@@ -106,7 +142,7 @@ export function menuDuSuivi(c: CleSuiviReglable, biblio?: Bibliotheque | null): 
   return [...origine, ...ajoutes];
 }
 /** La base d'une clé de modèle (« p_rappel » → « rappel »). PUR. */
-export const baseDeModele = (m: string): string => (m.startsWith('p_') ? m.slice(2) : m);
+export function baseDeModele(m: string): string { return m.startsWith('p_') ? m.slice(2) : m; }
 
 // ── LE CALENDRIER RÉGLÉ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type ReglagesCalendrier = Pick<ReglagesSuivi, 'joursAvant' | 'heureDebut' | 'heureFin' | 'reportJourOuvre'>;
@@ -234,6 +270,24 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
       out.relances.push({ modele: r.modele, delaiJours: delai, maxRelances: max, modeleRelance, ...(actif !== undefined ? { actif } : {}) });
     }
   }
+  // 🔴🔴 (Arno, 04/12/2026) les chaînes d'escalade : une par destinataire du suivi ; la 1re étape reprend le premier mail (modèle, jours avant)
+  if ('chaines' in b && b.chaines !== undefined) {
+    if (!Array.isArray(b.chaines)) return { ok: false, motif: 'Les chaînes de relance sont illisibles.' };
+    const lues: ChaineRelance[] = [];
+    for (const pour of destinatairesDuSuivi(c)) {
+      const x = (b.chaines as Record<string, unknown>[]).find((y) => y?.pour === pour);
+      const actuelle = actuels.chaines.find((y) => y.pour === pour)!;
+      if (x === undefined) { lues.push(avecPremierMail(actuelle, out)); continue; }
+      const etapes = Array.isArray(x.etapes) ? (x.etapes as Record<string, unknown>[]).map((e) => ({ modele: typeof e?.modele === 'string' ? e.modele : '',
+        delaiJours: typeof e?.delaiJours === 'number' ? e.delaiJours : Number.NaN, envois: e?.envois === null ? null : typeof e?.envois === 'number' ? e.envois : Number.NaN })) : [];
+      const ch = avecPremierMail({ pour, etapes, renvoiJours: typeof x.renvoiJours === 'number' ? x.renvoiJours : Number.NaN }, out);
+      const err = erreursChaine(ch, modelesPermisChaine(c, pour, biblioSaisie), (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie));
+      const premiere = Object.values(err)[0];
+      if (premiere !== undefined) return { ok: false, motif: `Chaîne de relance (${pour === 'locataire' ? 'locataire' : 'propriétaire'}) : ${premiere}` };
+      lues.push(ch);
+    }
+    out.chaines = lues;
+  } else out.chaines = actuels.chaines.map((ch) => avecPremierMail(ch, out));
   if ('periodicites' in b && b.periodicites !== undefined) {
     const p = (b.periodicites ?? {}) as Record<string, unknown>;
     for (const k of Object.keys(actuels.periodicites)) {
@@ -296,9 +350,27 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
   pousse('cadenceAlerteJours', 'Alertes au service gestion : tous les (jours)', String(avant.cadenceAlerteJours), String(apres.cadenceAlerteJours));
   pousse('plafondMails', 'Plafond : mails au maximum par destinataire', String(avant.plafondMails), String(apres.plafondMails));
   pousse('plafondJours', 'Plafond : sur (jours)', String(avant.plafondJours), String(apres.plafondJours));
+  // 🔴🔴 (04/12/2026) une ligne par chaîne modifiée, en clair : « ① Rappel d’entretien (45 j avant) → ② … »
+  for (const ch of apres.chaines) {
+    const a = avant.chaines.find((x) => x.pour === ch.pour);
+    // la 1re étape (le premier mail) a déjà ses lignes (« Premier mail : modèle », « … jours avant ») : comparée sur les mêmes valeurs, elle n'en ajoute pas
+    const dit = (x: ChaineRelance | undefined): string => (x === undefined ? '—' : texteChaine(c, avecPremierMail(x, apres), biblio));
+    pousse(`chaine.${ch.pour}`, `Chaîne de relance (${ch.pour === 'locataire' ? 'locataire' : 'propriétaire'})`, dit(a), dit(ch));
+  }
   return out;
 }
 
 /** La périodicité par défaut d'une échéance : celle du type (Entretiens), ou la périodicité commune du suivi ; 12 en dernier recours. PUR. */
 export const periodiciteParDefaut = (r: Pick<ReglagesSuivi, 'periodicites'>, sorte?: string): number =>
   (sorte !== undefined ? r.periodicites[sorte] : undefined) ?? r.periodicites.defaut ?? 12;
+
+/** Une chaîne en une ligne (le journal, l'écran) : « ① Rappel d’entretien (1 envoi, 45 j avant la date) → ② … (puis tous les 15 j, 3 fois) ». PUR. */
+export function texteChaine(c: CleSuiviReglable, ch: ChaineRelance, biblio?: Bibliotheque | null): string {
+  const n = ch.etapes.length;
+  return ch.etapes.map((e, k) => {
+    const nom = libelleEtape(c, e.modele, ch.pour, biblio);
+    const quand = k === 0 ? `${e.delaiJours} j avant la date` : `${e.delaiJours} j après`;
+    if (k < n - 1) return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom} (${e.envois ?? 1} envoi${(e.envois ?? 1) > 1 ? 's' : ''}, ${quand})`;
+    return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom} (${quand} ; puis tous les ${ch.renvoiJours} j, ${e.envois === null ? 'sans limite' : `${e.envois} fois`})`;
+  }).join(' → ');
+}

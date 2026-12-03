@@ -19,6 +19,9 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
     return { rows: r === null ? [] : [{ jours_avant: r.joursAvant, heure_debut: r.heureDebut, heure_fin: r.heureFin, report_jour_ouvre: r.reportJourOuvre, modele_premier: r.modelePremier,
       relances_actives: r.relancesActives, periodicites: r.periodicites, echeance_mois_jour: r.echeanceMoisJour, jours_fenetre: r.joursFenetre, lancement: r.lancement, cadence_alerte_jours: r.cadenceAlerteJours }] };
   }
+  // 🔴 (04/12/2026, 546) les chaînes d'escalade du réglage posé
+  if (s.startsWith('SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine')) return { rows: (h.reglages?.chaines ?? []).map((ch) => ({ pour: ch.pour, renvoi_jours: ch.renvoiJours,
+    etapes: ch.etapes.map((e) => ({ modele: e.modele, delai_jours: e.delaiJours, envois: e.envois })) })) };
   if (s.startsWith('SELECT r.modele, r.delai_jours')) return { rows: (h.reglages?.relances ?? []).map((x) => ({ modele: x.modele, delai_jours: x.delaiJours, max_relances: x.maxRelances, modele_relance: x.modeleRelance, actif: x.actif ?? true })) };
   if (s.startsWith('SELECT lot_id::text AS lot, personne, echeance, sorte')) return { rows: h.journal as Record<string, unknown>[] };
   if (s.startsWith('SELECT (now() AT TIME ZONE')) return { rows: [{ j: '2026-12-11' }] };
@@ -54,19 +57,20 @@ describe('🔴🔴 la passe des relances', () => {
     expect(ecritures()).toEqual([]);
   });
   it('activées : la relance au journal AVANT la file, le lien mail ↔ ligne (automatique) ; UN mail, UNE adresse, sans copie ni copie cachée', async () => {
-    h.reglages = { ...reglagesParDefaut('entretiens'), relancesActives: true, relances: reglagesParDefaut('entretiens').relances.map((x) => (x.modele === 'rappel' ? { ...x, delaiJours: 10 } : x)) };
+    h.reglages = { ...reglagesParDefaut('entretiens'), relancesActives: true, chaines: reglagesParDefaut('entretiens').chaines.map((ch) => ({ ...ch, etapes: ch.etapes.map((e, k) => (k === 1 ? { ...e, delaiJours: 10 } : e)) })) };
     const r = await passeRelancesSuivi('entretiens', deps);
     expect(r).toEqual({ etat: 'passe', jour: '2026-12-11', envoyes: 1, arrets: 0, echecs: 0 });
     const w = ecritures();
     expect(w.map((x) => x.s.split(' (')[0])).toEqual(['INSERT INTO gestion_suivi_envoi', 'INSERT INTO gestion_location_mail_entretien']);
-    expect(w[0].p.slice(0, 7)).toEqual(['entretiens', 7, '1', '12:2027-01-15', 'relance', 1, 'rappel']);
-    expect(w[1].p).toEqual([7, 1, 'entretiens-relance-auto:7:1:2026-12-11', 'rappel']);
+    // 🔴 (04/12/2026) la chaîne : après « Rappel d’entretien », l’étape ② « Relance — entretien à prévoir »
+    expect(w[0].p.slice(0, 7)).toEqual(['entretiens', 7, '1', '12:2027-01-15', 'relance', 1, 'relance']);
+    expect(w[1].p).toEqual([7, 1, 'entretiens-relance-auto:7:1:2026-12-11', 'relance']);
     expect(h.file).toHaveLength(1);
     expect(h.file[0]).toMatchObject({ a: ['durand@exemple.test'], cc: [], cci: [], interne: false, cleIdempotence: 'entretiens-relance-auto:7:1:2026-12-11',
       cibles: [{ sorte: 'lot', cle: 'L7', id: 7, libelle: '7 rue _TEST' }] });
   });
   it('déjà relancé aujourd’hui (le journal a la ligne du jour) : l’index unique n’écrit rien, aucun mail ne repart', async () => {
-    h.reglages = { ...reglagesParDefaut('entretiens'), relancesActives: true, relances: reglagesParDefaut('entretiens').relances.map((x) => (x.modele === 'rappel' ? { ...x, delaiJours: 10 } : x)) };
+    h.reglages = { ...reglagesParDefaut('entretiens'), relancesActives: true, chaines: reglagesParDefaut('entretiens').chaines.map((ch) => ({ ...ch, etapes: ch.etapes.map((e, k) => (k === 1 ? { ...e, delaiJours: 10 } : e)) })) };
     h.journal = [{ lot: '7', personne: '1', echeance: '12:2027-01-15', sorte: 'premier', rang: null, jour: '2026-12-11', raison: null, modele: 'rappel' }];
     expect(await passeRelancesSuivi('entretiens', deps)).toEqual({ etat: 'passe', jour: '2026-12-11', envoyes: 0, arrets: 0, echecs: 0 });
     expect(h.file).toEqual([]);
@@ -89,13 +93,18 @@ describe('🔴🔴 les réglages en base', () => {
     expect(await enregistrerReglagesSuivi('entretiens', { joursAvant: 45 }, { id: 5, libelle: '_TEST a.jorel' })).toMatchObject({ etat: 'ok', changements: 0 });
     expect(ecritures()).toEqual([]);
     expect(h.sql.find((x) => x.s.startsWith('SELECT jours_avant'))?.s).toContain('FOR UPDATE');
-    const r = await enregistrerReglagesSuivi('entretiens', { joursAvant: 30, relances: [{ modele: 'depasse', maxRelances: 5 }] }, { id: 5, libelle: '_TEST a.jorel' });
+    // 🔴 (04/12/2026) la chaîne du locataire : l'urgence renvoyée 5 fois ; le délai du premier mail n'ajoute pas de ligne « chaîne » (il a la sienne)
+    const loc = { pour: 'locataire', renvoiJours: 15, etapes: [{ modele: 'rappel', delaiJours: 30, envois: 1 }, { modele: 'relance', delaiJours: 15, envois: 1 }, { modele: 'depasse', delaiJours: 15, envois: 5 }] };
+    const r = await enregistrerReglagesSuivi('entretiens', { joursAvant: 30, chaines: [loc] }, { id: 5, libelle: '_TEST a.jorel' });
     expect(r).toMatchObject({ etat: 'ok', changements: 2 });
     const journal = ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_reglage_journal'));
     expect(journal.map((x) => x.p)).toEqual([
       ['entretiens', 'joursAvant', 'Premier mail : jours avant l’échéance', '45', '30', 5, '_TEST a.jorel'],
-      ['entretiens', 'relance.depasse.maxRelances', 'Relance « Entretien dépassé — urgence » : maximum', '3', '5', 5, '_TEST a.jorel'],
+      ['entretiens', 'chaine.locataire', 'Chaîne de relance (locataire)',
+        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (15 j après ; puis tous les 15 j, 3 fois)',
+        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (15 j après ; puis tous les 15 j, 5 fois)', 5, '_TEST a.jorel'],
     ]);
+    expect(ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_chaine')).map((x) => x.p[1])).toEqual(['locataire', 'proprietaire']);
   });
   it('refusé : la raison, rien n’est écrit', async () => {
     h.reglages = reglagesParDefaut('entretiens');

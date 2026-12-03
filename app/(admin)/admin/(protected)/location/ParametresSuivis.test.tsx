@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
 import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { lireEtatModale } from './etatModaleParametres';
-import { reglagesParDefaut, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
+import { libelleEtape, modelesPermisChaine, reglagesParDefaut, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
+import { destinatairesDuSuivi } from '../../../../lib/suivis/chainesRelances';
 
 /**
  * ══ 🔴🔴 (Arno, 03/12/2026) PARAMÈTRES LOCATION › « SUIVIS » — un sous-onglet par suivi, chacun SA page ; les 6 cartes dans le même ordre pour tous (et les
@@ -15,6 +16,11 @@ import { reglagesParDefaut, type CleSuiviReglable } from '../../../../lib/suivis
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let posts: { url: string; corps: Record<string, unknown> }[];
 let relancesAjoutees: { modele: string; delaiJours: number; maxRelances: number; modeleRelance: string; actif: boolean }[] = [];
+/** 🔴 (04/12/2026) des modèles AJOUTÉS « Avant date anniversaire », proposés dans les chaînes (comme la route les envoie) */
+let ajoutesAvant: { cle: string; libelle: string }[] = [];
+/** les modèles permis de chaque chaîne, comme la route les calcule */
+const permisDe = (c: CleSuiviReglable) => destinatairesDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour);
+  return { pour, avant: [...x.avant.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })), ...ajoutesAvant], apres: x.apres.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })) }; });
 let container: HTMLDivElement; let root: Root;
 const inter = { actif: false, poseLe: null, posePar: null, journal: [] };
 const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09-15' : '2026-12-04', ...(quinze ? { quinzeSeptembre: true, jourAlertes: '2026-12-04' } : {}),
@@ -22,7 +28,7 @@ const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09
     ignores: [{ cle: '6-p3', logement: '6 rue _TEST', nom: '_TEST Roux', motif: 'adresse e-mail manquante' }], passages: [{ jour: '2026-12-03', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '03/12/2026 09:05' }] },
   alerte: { interrupteur: inter, prevues: [], passages: [] } });
 beforeEach(() => {
-  posts = []; relancesAjoutees = [];
+  posts = []; relancesAjoutees = []; ajoutesAvant = [];
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -42,7 +48,7 @@ beforeEach(() => {
       return ok({ disponible: true, reglages: r, defauts: r, menu: r.relances.map((x) => ({ cle: x.modele, libelle: x.modele })), relancables: [],
         relances: { disponible: true, actives: false, jour: '2026-12-04', relances: [{ cle: '5-p2:p2', logement: '5 rue _TEST', nom: '_TEST Martin', a: ['martin@exemple.test'], rang: 1, modele: 'Rappel', origine: 'Rappel', dernier: '2026-11-20' }], arrets: [], ignores: [] },
         envois: [{ le: '03/12/2026 09:06', jour: '2026-12-03', sorte: 'premier', rang: null, raison: null, modele: 'rappel', logement: '5 rue _TEST', personne: 'p2' }],
-        journal: [{ le: '03/12/2026 10:00', libelle: 'Premier mail : jours avant l’échéance', ancienne: '15', nouvelle: '20', par: 'a.jorel@sansvisavis.com' }] });
+        journal: [{ le: '03/12/2026 10:00', libelle: 'Premier mail : jours avant l’échéance', ancienne: '15', nouvelle: '20', par: 'a.jorel@sansvisavis.com' }], permisChaines: permisDe(c) });
     }
     if (url.includes('rappelsEntretien=')) return ok({ disponible: true, interrupteur: { actif: false, poseLe: null, posePar: null }, jour: '2026-12-04', reglages: reglagesParDefaut('entretiens'),
       rappels: [], ignores: [{ cle: '8-2', logement: '8 rue _TEST', locataire: '_TEST Petit', raison: 'date_depassee', entretiens: ['Chaudière'], motif: 'date anniversaire dépassée : le modèle « Entretien dépassé — urgence » est à envoyer à la main' }], passages: [] });
@@ -89,10 +95,15 @@ describe('🔴🔴 les cartes', () => {
     expect((container.querySelector('[data-reglage="reportJourOuvre"]') as HTMLInputElement).checked).toBe(true);
     expect(container.querySelector('[data-reglage="modelePremier"]')).not.toBeNull();
   });
-  it('carte 2 : relances DÉSACTIVÉES ; un réglage par modèle prérempli (délai, maximum 3, modèle de relance) ; la phrase d’explication', async () => {
+  it('carte 2 : relances DÉSACTIVÉES ; la CHAÎNE d’escalade de chaque destinataire (à la place des blocs « Après … ») ; sa phrase-résumé', async () => {
     await monter('entretiens');
     expect(container.querySelector('[data-rlc-interrupteur]')?.getAttribute('data-rlc-interrupteur')).toBe('coupe');
-    expect([...container.querySelectorAll('[data-reglage-relance]')].map((x) => x.getAttribute('data-reglage-relance'))).toEqual(['rappel', 'relance', 'depasse', 'depasse_2', 'depasse_n']);
+    expect(container.querySelectorAll('[data-reglage-relance]')).toHaveLength(0);
+    expect([...container.querySelectorAll('[data-chaine]')].map((x) => x.getAttribute('data-chaine'))).toEqual(['locataire', 'proprietaire']);
+    expect([...container.querySelectorAll('[data-chaine="locataire"] [data-chaine-etape]')].map((x) => x.getAttribute('data-chaine-etape'))).toEqual(['locataire.0', 'locataire.1', 'locataire.2']);
+    // le mur « Date anniversaire » entre la dernière étape « avant » et la première « après »
+    const ordre = [...container.querySelector('[data-chaine="locataire"] .chn-etapes')!.children].map((x) => (x.hasAttribute('data-chaine-mur') ? 'MUR' : x.getAttribute('data-chaine-etape') ?? '+'));
+    expect(ordre).toEqual(['locataire.0', '+', 'locataire.1', '+', 'MUR', 'locataire.2', '+']);
     expect(container.querySelector('[data-bornes-periodicite]')).not.toBeNull();
     // 🔴 (vérification à l'écran, 03/12/2026) les champs ont leur bordure : on voit qu'ils se modifient
     expect(document.head.innerHTML + container.innerHTML).toContain('.pls-saisie{min-height:44px;border:1px solid var(--color-svv-line-strong)');
@@ -100,7 +111,9 @@ describe('🔴🔴 les cartes', () => {
     const champs = [...container.querySelectorAll('[data-page-suivi] input:not([type="checkbox"]), [data-page-suivi] textarea, [data-page-suivi] .lch-champ')];
     expect(champs.length).toBeGreaterThan(10);
     expect(champs.filter((c) => !c.classList.contains('pls-saisie'))).toEqual([]);
-    expect(container.querySelector('[data-phrase-relance="depasse"]')?.textContent).toBe('Après l’envoi de « depasse », 3 relances au maximum partent automatiquement, une tous les 15 jours, avec le modèle « depasse ». Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
+    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).toBe('Au maximum 5 mails pour ce dossier par cycle : 1 « Rappel d’entretien », 1 « Relance — entretien à prévoir », puis « Entretien dépassé — urgence » et 2 renvois (tous les 15 jours). Tout s’arrête dès que le justificatif est enregistré.');
+    // la 1re étape EST le premier mail de la carte 1 : son délai est le même champ (« jours avant »)
+    expect((container.querySelector('[data-reglage="chaine.locataire.0.delaiJours"]') as HTMLInputElement).value).toBe('45');
   });
   it('l’interrupteur des relances : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {
     await monter('assurance-pno');
@@ -162,16 +175,20 @@ describe('🔴🔴 les adresses : un sous-onglet par adresse ; les anciennes red
   });
 });
 
-describe('🔴🔴 (Arno, 03/12/2026, 543) carte 2 : la ligne d’un modèle AJOUTÉ', () => {
-  it('sa ligne, comme les autres (délai, maximum, modèle de relance), et sa case « Relance activée pour ce modèle », DÉCOCHÉE ; les lignes d’origine n’ont pas de case', async () => {
-    relancesAjoutees = [{ modele: 'perso_4', delaiJours: 15, maxRelances: 3, modeleRelance: 'perso_4', actif: false }];
+describe('🔴🔴 (Arno, 04/12/2026) carte 2 : insérer, retirer, déplacer une étape', () => {
+  it('« + » avant l’urgence propose le premier modèle « avant » pas encore dans la chaîne ; ✕ le retire ; un modèle ajouté n’y entre que si on l’y place', async () => {
+    ajoutesAvant = [{ cle: 'perso_4', libelle: '_TEST modèle ajouté' }];
     await monter('assurance-locataire');
-    const l = container.querySelector('[data-reglage-relance="perso_4"]')!;
-    expect((l.querySelector('[data-reglage="relance.perso_4.delaiJours"]') as HTMLInputElement).value).toBe('15');
-    expect((l.querySelector('[data-reglage="relance.perso_4.maxRelances"]') as HTMLInputElement).value).toBe('3');
-    expect((l.querySelector('[data-reglage="relance.perso_4.actif"]') as HTMLInputElement).checked).toBe(false);
-    expect(l.querySelector('[data-phrase-relance]')?.textContent).toContain('Relance désactivée pour ce modèle');
-    expect(container.querySelector('[data-reglage="relance.rappel.actif"]')).toBeNull();
+    expect([...container.querySelectorAll('[data-chaine-etape]')]).toHaveLength(3);
+    await act(async () => { (container.querySelector('[data-chaine-plus="locataire.2"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).toContain('1 « Demande d’attestation d’assurance habitation », puis « Attestation non reçue — urgence »');
+    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).not.toContain('_TEST modèle ajouté');
+    await act(async () => { (container.querySelector('[data-chaine-retirer="locataire.2"]') as HTMLButtonElement).click(); }); await calmer();
+    expect([...container.querySelectorAll('[data-chaine-etape]')]).toHaveLength(3);
+    // la 1re étape (le premier mail) ne se retire pas ; l'ordre se change par ◀ ▶
+    expect(container.querySelector('[data-chaine-retirer="locataire.0"]')).toBeNull();
+    await act(async () => { (container.querySelector('[data-chaine-apres="locataire.1"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-erreur-champ="chaine.locataire.2.modele"]')?.textContent).toBe('Un mail « avant la date » ne peut pas suivre un mail « après la date » : déplacez-le avant la date anniversaire.');
   });
 });
 
@@ -195,70 +212,73 @@ const saisir = async (k: string, v: string) => {
 const phrase = (m: string) => container.querySelector(`[data-phrase-relance="${m}"]`)?.textContent;
 const boutonPied = () => container.querySelector('[data-enregistrer-suivis]') as HTMLButtonElement;
 
-describe('🔴🔴 (Arno, 03/12/2026) le maximum de relances : enregistré, et Arno le VOIT', () => {
-  it('le pied : « Enregistrer » inactif tant que rien n’a changé, actif dès qu’une valeur change ; il envoie TOUS les réglages ; « Enregistré ✓ »', async () => {
+describe('🔴🔴 (Arno, 03/12/2026 ; la chaîne, 04/12/2026) les réglages des relances : enregistrés, et Arno le VOIT', () => {
+  it('le pied : « Enregistrer » inactif tant que rien n’a changé, actif dès qu’une valeur change ; il envoie TOUS les réglages (les chaînes comprises) ; « Enregistré ✓ »', async () => {
     await act(async () => { root.render(createElement(Pied)); }); await calmer();
     expect(boutonPied().disabled).toBe(true);
-    await saisir('relance.rappel.maxRelances', '5'); await calmer();
+    await saisir('chaine.locataire.2.envois', '5'); await calmer();
     expect(boutonPied().disabled).toBe(false);
     await act(async () => { boutonPied().click(); }); await calmer();
     expect(posts).toHaveLength(1);
     expect(posts[0].corps).toMatchObject({ action: 'reglages', suivi: 'entretiens' });
-    expect((posts[0].corps.reglages as { relances: { modele: string; maxRelances: number }[] }).relances.find((x) => x.modele === 'rappel')?.maxRelances).toBe(5);
+    const ch = (posts[0].corps.reglages as { chaines: { pour: string; etapes: { modele: string; envois: number | null }[] }[] }).chaines;
+    expect(ch.find((x) => x.pour === 'locataire')?.etapes.map((e) => `${e.modele}:${e.envois}`)).toEqual(['rappel:1', 'relance:1', 'depasse:5']);
     expect(container.querySelector('[data-pied-suivis-message]')?.textContent).toBe('Enregistré ✓ — 1 changement, au journal des réglages.');
     // la relecture : la saisie reprend les réglages RENDUS par le serveur (ceux enregistrés en base)
     expect((container.querySelector('[data-reglage="joursAvant"]') as HTMLInputElement).value).toBe('30');
   });
-  it('la phrase suit IMMÉDIATEMENT la saisie (délai ET maximum), avec le bon accord ; 0 : « Aucune relance automatique après ce mail. »', async () => {
+  it('la phrase-résumé suit IMMÉDIATEMENT la saisie ; « sans limite » : la phrase du plafond sous la case', async () => {
     await monter('entretiens');
-    await saisir('relance.rappel.maxRelances', '1'); await saisir('relance.rappel.delaiJours', '1');
-    expect(phrase('rappel')).toBe('Après l’envoi de « rappel », 1 relance au maximum part automatiquement, chaque jour, avec le modèle « rappel ». Pour cette étape : 1 mail + 1 relance = 2 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
-    await saisir('relance.rappel.maxRelances', '2'); await saisir('relance.rappel.delaiJours', '20');
-    expect(phrase('rappel')).toBe('Après l’envoi de « rappel », 2 relances au maximum partent automatiquement, une tous les 20 jours, avec le modèle « rappel ». Pour cette étape : 1 mail + 2 relances = 3 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
-    await saisir('relance.rappel.maxRelances', '0');
-    expect(phrase('rappel')).toBe('Aucune relance automatique après ce mail.');
-    // les autres blocs ne bougent pas
-    expect(phrase('relance')).toBe('Après l’envoi de « relance », 3 relances au maximum partent automatiquement, une tous les 15 jours, avec le modèle « relance ». Pour cette étape : 1 mail + 3 relances = 4 mails au maximum. Tout s’arrête dès que le justificatif est enregistré.');
+    const ph = () => container.querySelector('[data-phrase-chaine="locataire"]')?.textContent;
+    await saisir('chaine.locataire.2.envois', '1');
+    expect(ph()).toBe('Au maximum 3 mails pour ce dossier par cycle : 1 « Rappel d’entretien », 1 « Relance — entretien à prévoir », puis « Entretien dépassé — urgence ». Tout s’arrête dès que le justificatif est enregistré.');
+    await saisir('chaine.locataire.1.envois', '2');
+    expect(ph()).toContain('Au maximum 4 mails');
+    await act(async () => { (container.querySelector('[data-reglage="chaine.locataire.sansLimite"]') as HTMLInputElement).click(); }); await calmer();
+    expect(ph()).toBe('Pour ce dossier, à chaque cycle : 1 « Rappel d’entretien », 2 « Relance — entretien à prévoir », puis « Entretien dépassé — urgence » renvoyé tous les 15 jours jusqu’au justificatif, dans la limite du plafond de 6 mails sur 60 jours. Tout s’arrête dès que le justificatif est enregistré.');
+    expect(container.querySelector('[data-phrase-sans-limite]')?.textContent).toBe('Le plafond de 6 mails sur 60 jours s’applique toujours ; augmentez-le si vous voulez relancer davantage.');
+    expect(container.querySelector('[data-reglage="chaine.locataire.2.envois"]')).toBeNull();
+    // l'autre chaîne ne bouge pas
+    expect(container.querySelector('[data-phrase-chaine="proprietaire"]')?.textContent).toContain('Au maximum 5 mails');
   });
   it('le signe « - » et la virgule ne s’écrivent même pas dans ces champs (le champ numérique les ignore) : « -2 » reste « 2 », « 2,5 » devient « 25 », refusé', async () => {
     await monter('entretiens');
-    await saisir('relance.rappel.maxRelances', '-2');
-    expect((container.querySelector('[data-reglage="relance.rappel.maxRelances"]') as HTMLInputElement).value).toBe('2');
-    await saisir('relance.rappel.maxRelances', '2,5');
-    expect((container.querySelector('[data-reglage="relance.rappel.maxRelances"]') as HTMLInputElement).value).toBe('25');
-    expect(container.querySelector('[data-erreur-champ="relance.rappel.maxRelances"]')?.textContent).toBe('Entre 0 et 20.');
+    await saisir('chaine.locataire.1.envois', '-2');
+    expect((container.querySelector('[data-reglage="chaine.locataire.1.envois"]') as HTMLInputElement).value).toBe('2');
+    await saisir('chaine.locataire.1.envois', '2,5');
+    expect((container.querySelector('[data-reglage="chaine.locataire.1.envois"]') as HTMLInputElement).value).toBe('25');
+    expect(container.querySelector('[data-erreur-champ="chaine.locataire.1.envois"]')?.textContent).toBe('Entre 1 et 20.');
   });
-  it.each([['', 'Valeur obligatoire.'], ['21', 'Entre 0 et 20.']])(
+  it.each([['', 'Valeur obligatoire.'], ['21', 'Entre 1 et 20.']])(
     'la valeur « %s » est refusée sous le champ (« %s ») ; rien n’est envoyé ; le pied reste inactif', async (v, texte) => {
       await act(async () => { root.render(createElement(Pied)); }); await calmer();
-      await saisir('relance.rappel.maxRelances', v); await calmer();
-      expect(container.querySelector('[data-erreur-champ="relance.rappel.maxRelances"]')?.textContent).toBe(texte);
+      await saisir('chaine.locataire.1.envois', v); await calmer();
+      expect(container.querySelector('[data-erreur-champ="chaine.locataire.1.envois"]')?.textContent).toBe(texte);
       expect(boutonPied().disabled).toBe(true);
       // le bouton de la carte non plus n'envoie rien
       await act(async () => { (container.querySelector('[data-enregistrer-reglages="relances"]') as HTMLButtonElement).click(); }); await calmer();
       expect(posts).toEqual([]);
       expect(container.querySelector('[data-message-reglages="relances"]')?.textContent).toBe('Rien n’est enregistré : corrigez d’abord les valeurs signalées en rouge.');
     });
-  it('tous les champs numériques de l’onglet ont leur message de refus (délai, jours avant, créneau…)', async () => {
+  it('tous les champs numériques de l’onglet ont leur message de refus (délai d’une étape, jours avant, créneau…)', async () => {
     await monter('entretiens');
-    await saisir('relance.depasse.delaiJours', '0'); await saisir('joursAvant', '400'); await saisir('heureDebut', '');
-    expect([...container.querySelectorAll('[data-erreur-champ]')].map((x) => x.getAttribute('data-erreur-champ')).sort()).toEqual(['heureDebut', 'joursAvant', 'relance.depasse.delaiJours']);
+    await saisir('chaine.locataire.2.delaiJours', '0'); await saisir('joursAvant', '400'); await saisir('heureDebut', '');
+    // « jours avant » est aussi le délai de la 1re étape : son refus s'affiche sous les deux champs
+    expect([...new Set([...container.querySelectorAll('[data-erreur-champ]')].map((x) => x.getAttribute('data-erreur-champ')))].sort()).toEqual(['chaine.locataire.2.delaiJours', 'heureDebut', 'joursAvant']);
   });
 });
 
-describe('🔴🔴 (Arno, 03/12/2026, 545) le plafond et le calendrier d’exemple de la carte « Relances automatiques »', () => {
-  it('les libellés ; le plafond 6 / 60 ; le calendrier recalculé à la frappe, AVANT Enregistrer — les mails retenus barrés « plafond atteint »', async () => {
+describe('🔴🔴 (Arno, 03/12/2026, 545 ; la chaîne, 04/12/2026) le plafond et le calendrier d’exemple de la carte « Relances automatiques »', () => {
+  it('le plafond 6 / 60 ; le calendrier de chaque chaîne recalculé à la frappe, AVANT Enregistrer — les envois retenus barrés « plafond atteint »', async () => {
     await monter('entretiens');
     const c = container.querySelector('[data-carte-suivi="relances"]') as HTMLElement;
-    expect([...c.querySelectorAll('[data-reglage-relance="rappel"] .pls-champ')].slice(0, 2).map((l) => l.childNodes[0].textContent?.trim()))
-      .toEqual(['Délai entre deux mails (jours)', 'Nombre de relances automatiques après ce mail']);
     expect((c.querySelector('[data-reglage="plafondMails"]') as HTMLInputElement).value).toBe('6');
     expect((c.querySelector('[data-reglage="plafondJours"]') as HTMLInputElement).value).toBe('60');
     expect(c.querySelector('[data-reglages-plafond]')?.textContent).toContain('mails par destinataire sur');
-    const cal = () => c.querySelector('[data-calendrier]') as HTMLElement;
+    const cal = () => c.querySelector('[data-chaine="locataire"] [data-calendrier]') as HTMLElement;
     expect(cal().textContent).toContain('Exemple pour une date anniversaire au 15 mars');
-    expect(cal().querySelectorAll('[data-evenement="premier"]')).toHaveLength(1);
-    expect(cal().querySelector('[data-evenement="manuel"]')?.textContent).toMatch(/^16 mars — date dépassée : /);
+    expect([...cal().querySelectorAll('[data-evenement]')].map((x) => x.textContent?.replace(/^\d+(er)? \S+ — /, ''))).toEqual([
+      '① Rappel d’entretien', '② Relance — entretien à prévoir', '③ Entretien dépassé — urgence', '③ Entretien dépassé — urgence (renvoi 1)', '③ Entretien dépassé — urgence (renvoi 2)']);
     expect(cal().querySelectorAll('[data-evenement="plafond"]')).toHaveLength(0);
     await saisir('plafondMails', '2');
     expect(cal().querySelectorAll('[data-evenement="plafond"]').length).toBeGreaterThan(0);
@@ -266,6 +286,6 @@ describe('🔴🔴 (Arno, 03/12/2026, 545) le plafond et le calendrier d’exemp
     expect(cal().querySelector('[data-evenement="plafond"] s')).not.toBeNull();
     await saisir('plafondMails', '0');
     expect(container.querySelector('[data-erreur-champ="plafondMails"]')).not.toBeNull();
-    expect(container.querySelector('[data-calendrier="invalide"]')).not.toBeNull();
+    expect(container.querySelector('[data-chaine="locataire"] [data-calendrier="invalide"]')).not.toBeNull();
   });
 });

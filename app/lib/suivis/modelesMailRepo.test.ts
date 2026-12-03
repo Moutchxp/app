@@ -10,7 +10,7 @@ import { gabaritDepuisCode, libelleDuModele, modelesVivants, refusModeleBiblio, 
  *   · chaque geste écrit une version : qui, quand, l'ancienne et la nouvelle (le premier changement d'un modèle d'origine : l'ancienne = le texte du code). ══
  */
 interface Rangee { id: number; suivi: string; cle: string | null; nom: string; reserve: string; origine: string; objet: string | null; corps: string | null; supprime: boolean; pour: string }
-const h = vi.hoisted(() => ({ relancesAjoutees: [] as Record<string, unknown>[], table: [] as Rangee[], versions: [] as unknown[][], sql: [] as string[], reglages: null as unknown, ecritsReglages: [] as unknown[] }));
+const h = vi.hoisted(() => ({ relancesAjoutees: [] as Record<string, unknown>[], table: [] as Rangee[], versions: [] as unknown[][], sql: [] as string[], reglages: null as unknown, ecritsReglages: [] as unknown[], chaines: [] as unknown[] }));
 let seq = 100;
 async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string, unknown>[]; rowCount?: number }> {
   const s = sql.replace(/\s+/g, ' ').trim();
@@ -35,6 +35,9 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
     return { rows: [{ jours_avant: r.joursAvant, heure_debut: r.heureDebut, heure_fin: r.heureFin, report_jour_ouvre: r.reportJourOuvre, modele_premier: r.modelePremier, relances_actives: false,
       periodicites: r.periodicites, echeance_mois_jour: r.echeanceMoisJour, jours_fenetre: r.joursFenetre, lancement: r.lancement, cadence_alerte_jours: r.cadenceAlerteJours }] };
   }
+  // 🔴 (04/12/2026, 546) les chaînes d'escalade : aucune en base (les chaînes de départ) ; une écrite est rejouée
+  if (s.startsWith('SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine')) return { rows: h.chaines as Record<string, unknown>[] };
+  if (s.startsWith('INSERT INTO gestion_suivi_chaine')) { h.ecritsReglages.push([s.slice(0, 50), p]); return { rows: [] }; }
   if (s.startsWith('SELECT r.modele, r.delai_jours')) {
     // 🔴 (543) les lignes d'origine, et celles des modèles AJOUTÉS encore vivants (la requête le dit : EXISTS … supprime_le IS NULL)
     const vivants = new Set(h.table.filter((r) => r.cle !== null && !r.supprime).map((r) => r.cle));
@@ -54,13 +57,17 @@ const { lireReglagesSuivi } = await import('./reglagesSuivisRepo');
 const AUTEUR = { id: 5, libelle: '_TEST a.jorel' };
 const biblio = (suivi: Bibliotheque['suivi']): Bibliotheque => ({ suivi, modeles: h.table.filter((r) => r.suivi === suivi && r.cle !== null).map((r) => ({ id: r.id, cle: r.cle!, nom: r.nom,
   reserve: r.reserve as never, origine: r.origine as never, objet: r.objet, corps: r.corps, supprime: r.supprime })) });
-beforeEach(() => { h.relancesAjoutees = []; h.table = []; h.versions = []; h.sql = []; h.ecritsReglages = []; h.reglages = reglagesParDefaut('assurance_locataire'); });
+beforeEach(() => { h.chaines = []; h.relancesAjoutees = []; h.table = []; h.versions = []; h.sql = []; h.ecritsReglages = []; h.reglages = reglagesParDefaut('assurance_locataire'); });
 
 describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () => {
   it('BLOQUÉE sans remplaçant : rien n’est écrit, la raison dit qui l’utilise', async () => {
+    // 🔴 (04/12/2026) « rappel » : le premier mail (la 1re étape des chaînes) ; « relance » : la 2e étape de la chaîne du locataire
     const r = await repo.supprimerModele('assurance_locataire', 'rappel', undefined, AUTEUR);
-    expect(r).toMatchObject({ etat: 'remplacement_requis', usages: { premier: true, relances: ['rappel'] } });
-    expect((r as { motif: string }).motif).toContain('le premier mail et 1 réglage de relance');
+    expect(r).toMatchObject({ etat: 'remplacement_requis', usages: { premier: true, relances: [] } });
+    expect((r as { motif: string }).motif).toContain('le premier mail');
+    const x = await repo.supprimerModele('assurance_locataire', 'relance', undefined, AUTEUR);
+    expect(x).toMatchObject({ etat: 'remplacement_requis', usages: { premier: false, relances: ['locataire:2'] } });
+    expect((x as { motif: string }).motif).toContain('1 étape de chaîne de relance');
     expect(h.sql.filter((x) => /^(INSERT|UPDATE|DELETE)/.test(x))).toEqual([]);
   });
   it('un remplaçant hors du menu du suivi : toujours bloquée', async () => {
@@ -70,15 +77,17 @@ describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () =
   it('avec un remplaçant : les réglages passent au remplaçant (journalisé), puis le modèle est marqué supprimé — jamais de DELETE', async () => {
     expect(await repo.supprimerModele('assurance_locataire', 'rappel', 'relance', AUTEUR)).toEqual({ etat: 'ok', cle: 'rappel' });
     const journal = h.ecritsReglages.filter((x) => String((x as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_reglage_journal')).map((x) => ((x as unknown[])[1] as unknown[]).slice(1, 5));
-    expect(journal).toEqual([['modelePremier', 'Premier mail : modèle', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre'],
-      ['relance.rappel.modeleRelance', 'Relance « Rappel — attestation d’assurance habitation » : modèle de relance', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre']]);
+    expect(journal[0]).toEqual(['modelePremier', 'Premier mail : modèle', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre']);
+    // 🔴 (04/12/2026) la chaîne : le remplaçant y était déjà (2e étape) — l'étape remplacée est retirée, il n'y figure qu'une fois
+    expect(journal.find((x) => x[0] === 'chaine.locataire')?.[3]).toBe('① Relance — attestation à transmettre (1 envoi, 15 j avant la date) → ② Attestation non reçue — urgence (15 j après ; puis tous les 15 j, 3 fois)');
     expect(h.table.find((r) => r.cle === 'rappel')?.supprime).toBe(true);
     expect(h.sql.some((x) => x.startsWith('DELETE'))).toBe(false);
     expect(h.versions.map((v) => v[3])).toEqual(['suppression']);
   });
   it('un modèle non utilisé par un réglage (« Suite à appel ») : supprimé sans remplaçant ; un modèle prérempli, son propre modèle de relance, est « utilisé »', async () => {
     expect(await repo.supprimerModele('assurance_locataire', 'appel_message', undefined, AUTEUR)).toEqual({ etat: 'ok', cle: 'appel_message' });
-    expect((await repo.supprimerModele('assurance_locataire', 'depasse_2', undefined, AUTEUR)).etat).toBe('remplacement_requis');
+    // 🔴 (04/12/2026) « 2e relance » n'est plus dans la chaîne de départ : supprimable ; l'urgence (3e étape) ne l'est pas sans remplaçant
+    expect((await repo.supprimerModele('assurance_locataire', 'depasse', undefined, AUTEUR)).etat).toBe('remplacement_requis');
   });
 });
 
@@ -164,8 +173,9 @@ describe('🔴🔴 (Arno, 03/12/2026, 543) la ligne de relance d’un modèle AJ
   });
   it('utilisé par la ligne d’un AUTRE modèle (son modèle de relance) : la suppression exige toujours un remplaçant', async () => {
     const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
-    h.reglages = { ...reglagesParDefaut('assurance_locataire'), relances: reglagesParDefaut('assurance_locataire').relances.map((x) => (x.modele === 'relance' ? { ...x, modeleRelance: cle } : x)) };
-    expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: ['relance'] });
+    // 🔴 (04/12/2026) une étape de la chaîne d'escalade l'utilise
+    h.chaines = [{ pour: 'locataire', renvoi_jours: 15, etapes: [{ modele: 'rappel', delai_jours: 15, envois: 1 }, { modele: cle, delai_jours: 15, envois: 1 }, { modele: 'depasse', delai_jours: 15, envois: 3 }] }];
+    expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: ['locataire:2'] });
     expect((await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).etat).toBe('remplacement_requis');
   });
 });

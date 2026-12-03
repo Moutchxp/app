@@ -1,5 +1,6 @@
 import { ajouterJours, ajouterMois, jourOuvreAPartirDe } from './moteurSuivi';
-import { baseDeModele, motifPlafond, plafondDuDestinataire, type ReglagesSuivi } from './reglagesSuivis';
+import { motifPlafond, plafondDuDestinataire, type ReglagesSuivi } from './reglagesSuivis';
+import { coteParDefaut, envoisPermis, memeModele, type CoteEtape, type PourChaine } from './chainesRelances';
 
 /**
  * ══ 🔴🔴 LES RELANCES AUTOMATIQUES DES SUIVIS (Arno, 03/12/2026) — LA CHAÎNE. PUR. ══════════════════════════════════════════════════════════════════════
@@ -7,13 +8,7 @@ import { baseDeModele, motifPlafond, plafondDuDestinataire, type ReglagesSuivi }
  * échéance = un destinataire (le locataire, ou un propriétaire) × un suivi × une échéance :
  *   · une relance part `délai` jours après le mail PRÉCÉDENT réellement envoyé à ce destinataire pour cette échéance, QUEL QUE SOIT son mode d'envoi (le
  *     premier mail automatique, un mail écrit à la main depuis la boîte de la ligne, une relance automatique) ; reporté au jour ouvré si la case est cochée ;
- *   · le réglage appliqué est celui du modèle du dernier mail qui n'est PAS une relance automatique (« le mail d'origine ») ; son modèle de relance, son
- *     maximum ; un message libre n'a pas de réglage : pas de relance ;
- *   · 🔴🔴 (Arno, 03/12/2026) LE MAXIMUM EST PAR SÉRIE : après un mail de départ, au plus N relances de ce même type. Chaque modèle de départ a sa série ; un
- *     mail écrit à la main (même du même modèle, ou libre) compte comme DERNIER mail envoyé (il repousse la relance suivante) mais ne consomme ni ne remet à
- *     zéro la série ; un mail d'un AUTRE modèle (ex. l'urgence) ouvre sa propre série ;
- *     LA DATE DÉPASSÉE ARRÊTE la série « avant la date » : seule la série « après la date / urgence » peut partir ;
- *     LE PLAFOND ANTI-HARCÈLEMENT : au plus `plafondMails` mails par destinataire sur `plafondJours` jours (automatiques et manuels) — atteint, aucune relance ;
+ *   · 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE D'ESCALADE (`chainesRelances.ts`) : chaque mail prérempli part une fois, seul le dernier se répète — voir `planRelances` ;
  *   · ARRÊT DÉFINITIF : le justificatif enregistré (« Justificatif reçu » › « Enregistrer ») — une ligne « arrêt » au journal, et l'échéance change ; le
  *     destinataire disparu (locataire sorti, bien plus en gestion : la ligne n'est plus suivie) ; plus d'adresse e-mail ; le maximum atteint (« relances
  *     épuisées, à traiter à la main », une seule fois) ;
@@ -41,17 +36,8 @@ export interface UniteRelance {
   mails: readonly MailDeLaChaine[];
   locataireId?: number; proprietaireId?: number;
 }
-/** Le côté de la date d'un modèle de relance : la série « après la date / urgence » (`depasse…`), sinon « avant la date ». PUR. */
-export const coteDuModele = (base: string): 'avant' | 'apres' => (/^depasse/.test(base) ? 'apres' : 'avant');
-/**
- * 🔴🔴 (Arno, 03/12/2026) « Quand la date anniversaire est dépassée, la série « avant la date » s'arrête ; seule la série « après la date / urgence » peut
- * partir. » Le motif, ou `null`. `echeance` : la date de l'échéance (la plus proche). PUR.
- */
-export function refusSerieSelonDate(base: string, echeance: string, jour: string): string | null {
-  if (coteDuModele(base) === 'avant' && echeance < jour) return 'date dépassée : la série « avant la date » s’arrête — seule la série « après la date / urgence » peut partir (son premier mail s’envoie à la main)';
-  return null;
-}
-export interface RelancePrevue { unite: UniteRelance; rang: number; origine: string; modele: string; dernier: string; echeance: string }
+export interface RelancePrevue { unite: UniteRelance; rang: number; origine: string; modele: string; dernier: string; echeance: string;
+  /** 🔴 (04/12/2026) l'étape de la chaîne (1 = le premier mail) et le numéro de son envoi */ etape: number; envoi: number }
 export interface ArretPrevu { unite: UniteRelance; raison: Exclude<RaisonArret, 'justificatif'>; origine: string; echeance: string }
 export interface IgnoreRelance { unite: UniteRelance; motif: string }
 
@@ -62,74 +48,85 @@ export const cleDestinataire = cleDest;
 /** Le début du cycle d'une échéance : l'occurrence précédente, ou le dernier justificatif enregistré pour elle s'il est plus récent. PUR. */
 export function debutDuCycle(e: { cle: string; date: string; periodiciteMois: number }, journal: readonly EnvoiDuJournal[], lotId: number, personne: string): string {
   const precedente = ajouterMois(e.date, -(e.periodiciteMois > 0 ? e.periodiciteMois : 12));
-  const arrets = journal.filter((j) => j.lotId === lotId && j.personne === personne && j.sorte === 'arret' && j.raison === 'justificatif' && j.echeance === e.cle).map((j) => j.jour);
+  // 🔴 (04/12/2026) le justificatif de CETTE échéance, ou d'une occurrence PRÉCÉDENTE du même entretien (« 12:2027-01-15 » pour « 12:2028-01-15 ») : le
+  //    cycle repart après lui — les mails de la chaîne d'avant (l'urgence envoyée après sa date) ne comptent plus
+  const prefixe = (k: string): string => (k.includes(':') ? k.slice(0, k.lastIndexOf(':')) : '');
+  const meme = (k: string): boolean => k === e.cle || (prefixe(k) === prefixe(e.cle) && k.slice(-10) < e.date);
+  const arrets = journal.filter((j) => j.lotId === lotId && j.personne === personne && j.sorte === 'arret' && j.raison === 'justificatif' && meme(j.echeance)).map((j) => j.jour);
   return [precedente, ...arrets].reduce((a, b) => (b > a ? b : a));
 }
 
 /**
- * LE PLAN DES RELANCES D'UN PASSAGE (le `jour`). `exclus` : les destinataires qui reçoivent un premier mail ce jour (« lot:personne ») ; `refusModele` : le
- * refus du modèle de relance pour la ligne (la réserve de sa catégorie du jour), ou `null`. PUR.
+ * 🔴🔴 LE PLAN DES RELANCES D'UN PASSAGE (le `jour`) — LA CHAÎNE D'ESCALADE (Arno, 04/12/2026 ; remplace les « séries par modèle » du 03/12). PUR.
+ * Pour chaque destinataire, sa chaîne (`r.chaines`, selon son type) :
+ *   · l'ÉTAPE COURANTE = la plus avancée dont un mail est parti dans le cycle (premier mail, relance, ou mail À LA MAIN avec ce modèle : une étape future
+ *     envoyée à la main est FAITE, les étapes d'avant elle sont sautées) ; aucune étape faite (seulement des messages libres) : rien ;
+ *   · le mail suivant = la même étape tant que ses envois ne sont pas épuisés (la dernière : tous les `renvoiJours` jours, N fois ou sans limite), sinon
+ *     l'étape suivante ; il part son délai après le DERNIER mail envoyé à ce destinataire, quel qu'il soit (un mail à la main repousse donc l'étape suivante) ;
+ *   · LA DATE PASSÉE : une étape « avant la date » ne part plus — la chaîne saute à la première étape « après la date » ; une étape « après la date » ne part
+ *     jamais avant le lendemain de la date ;
+ *   · ARRÊTS : le justificatif (le cycle repart à zéro) ; la chaîne épuisée (« relances épuisées, à traiter à la main », une fois) ; l'adresse manquante ;
+ *     LE PLAFOND (noté une fois par envoi retenu, puis montré) ; jamais deux mails le même jour.
+ * `cote` : le côté de la date d'un modèle (défaut : les urgences `depasse…` après, le reste avant) ; `exclus` : les destinataires d'un premier mail du jour ;
+ * `refusModele` : la réserve de la ligne refuse le modèle.
  */
-export function planRelances(unites: readonly UniteRelance[], jour: string, r: Pick<ReglagesSuivi, 'relances' | 'reportJourOuvre'> & Partial<Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours'>>, journal: readonly EnvoiDuJournal[],
-  o: { exclus?: ReadonlySet<string>; refusModele?: (modele: string, u: UniteRelance) => string | null } = {}): { relances: RelancePrevue[]; arrets: ArretPrevu[]; ignores: IgnoreRelance[] } {
+export function planRelances(unites: readonly UniteRelance[], jour: string,
+  r: Pick<ReglagesSuivi, 'chaines' | 'reportJourOuvre'> & Partial<Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours'>>, journal: readonly EnvoiDuJournal[],
+  o: { exclus?: ReadonlySet<string>; refusModele?: (modele: string, u: UniteRelance) => string | null; cote?: (modele: string, pour: PourChaine) => CoteEtape } = {}):
+  { relances: RelancePrevue[]; arrets: ArretPrevu[]; ignores: IgnoreRelance[] } {
   const relances: RelancePrevue[] = []; const arrets: ArretPrevu[] = []; const ignores: IgnoreRelance[] = [];
+  const coteDe = o.cote ?? ((m: string) => coteParDefaut(m));
   for (const u of unites) {
     if (u.echeances.length === 0) continue;
+    const ch = r.chaines.find((x) => x.pour === u.pour);
+    if (ch === undefined || ch.etapes.length === 0) continue;
     const siens = journal.filter((j) => j.lotId === u.lotId && j.personne === u.personne);
     const debut = u.echeances.map((e) => debutDuCycle(e, journal, u.lotId, u.personne)).reduce((a, b) => (b < a ? b : a));
-    const echeance = [...u.echeances].sort((a, b) => a.date.localeCompare(b.date))[0].cle;
+    const premiere = [...u.echeances].sort((a, b) => a.date.localeCompare(b.date))[0];
+    const echeance = premiere.cle; const date = premiere.date;
     const mails = u.mails.filter((m) => jourDe(m.le) >= debut).slice().sort((a, b) => a.le.localeCompare(b.le));
     if (mails.length === 0) continue;
     const dernier = jourDe(mails[mails.length - 1].le);
     if (dernier >= jour) continue; // un mail est déjà parti aujourd'hui : jamais deux le même jour
-    const joursRelance = new Set(siens.filter((j) => j.sorte === 'relance').map((j) => j.jour));
-    // 🔴🔴 (Arno, 03/12/2026) « Une réponse envoyée à la main depuis un suivi compte comme « dernier mail envoyé » pour ce dossier : la prochaine relance
-    //    automatique repart de sa date. » La réponse (un message libre, sans modèle) DÉCALE le délai (`dernier`, ci-dessus : le dernier mail, quel qu'il soit),
-    //    mais n'est pas le mail d'ORIGINE de la chaîne : l'origine reste le dernier mail À MODÈLE (hors relances). Aucun mail à modèle : aucun réglage, rien.
-    const origine = [...mails].reverse().find((m) => m.modele !== null && !joursRelance.has(jourDe(m.le))) ?? mails.find((m) => m.modele !== null);
-    if (origine === undefined || origine.modele === null) continue; // messages libres seulement : aucun réglage
-    const base = baseDeModele(origine.modele);
-    // un modèle d'origine : son réglage sous sa clé de base (« rappel » vaut pour « p_rappel ») ; un modèle ajouté : sous sa clé (« p_perso_3 ») — 🔴 (543) sa relance
-    //    désactivée (`actif: false`, le défaut d'un modèle ajouté) : aucune relance
-    const reglage = r.relances.find((x) => x.modele === base || x.modele === origine.modele);
-    if (reglage === undefined || reglage.maxRelances <= 0 || reglage.actif === false) continue;
-    // 🔴🔴 (Arno, 03/12/2026) LA SÉRIE : du premier mail de ce même modèle de départ (sans autre modèle de départ entre eux) — un renvoi à la main du même modèle,
-    //    un message libre ou une relance ne la remettent pas à zéro ; un autre modèle de départ l'aurait close
-    let debutSerie = origine.le;
-    for (const m of [...mails].reverse()) {
-      if (m.le > origine.le || joursRelance.has(jourDe(m.le)) || m.modele === null) continue;
-      if (baseDeModele(m.modele) !== base) break;
-      debutSerie = m.le;
+    // les envois de chaque étape dans le cycle ; l'étape courante = la plus avancée qui a un envoi
+    const envois = ch.etapes.map((e) => mails.filter((m) => memeModele(m.modele, e.modele)).length);
+    let courant = -1;
+    envois.forEach((n, k) => { if (n > 0) courant = k; });
+    if (courant < 0) continue; // seulement des messages libres (ou des modèles hors chaîne) : la chaîne n'a pas commencé
+    const derniere = ch.etapes.length - 1;
+    const dejaArrete = (raison: RaisonArret, depuis: string): boolean => siens.some((j) => j.sorte === 'arret' && j.raison === raison && j.jour >= depuis);
+    let suivant = envois[courant] < envoisPermis(ch, courant) ? courant : courant + 1;
+    // la date passée : les étapes « avant » restantes sont sautées
+    const datePassee = date < jour;
+    if (datePassee && suivant <= derniere && coteDe(ch.etapes[suivant].modele, u.pour) === 'avant') {
+      const k = ch.etapes.findIndex((e, i) => i > courant && coteDe(e.modele, u.pour) === 'apres');
+      suivant = k < 0 ? derniere + 1 : k;
     }
-    const depuis = jourDe(debutSerie);
-    const n = siens.filter((j) => j.sorte === 'relance' && j.jour > depuis && j.jour >= debut).length;
-    const dejaArrete = (raison: RaisonArret): boolean => siens.some((j) => j.sorte === 'arret' && j.raison === raison && j.jour >= depuis);
-    if (n >= reglage.maxRelances) {
-      if (!dejaArrete('relances_epuisees')) arrets.push({ unite: u, raison: 'relances_epuisees', origine: base, echeance });
+    if (suivant > derniere) {
+      if (!dejaArrete('relances_epuisees', debut)) arrets.push({ unite: u, raison: 'relances_epuisees', origine: ch.etapes[courant].modele, echeance });
       continue;
     }
-    const brut = ajouterJours(dernier, reglage.delaiJours);
-    const du = r.reportJourOuvre ? jourOuvreAPartirDe(brut) : brut;
+    const etape = ch.etapes[suivant];
+    const delai = suivant === courant && suivant === derniere ? ch.renvoiJours : etape.delaiJours;
+    let du = ajouterJours(dernier, delai);
+    if (coteDe(etape.modele, u.pour) === 'apres' && du <= date) du = ajouterJours(date, 1);
+    if (r.reportJourOuvre) du = jourOuvreAPartirDe(du);
     if (du > jour) continue;
     if (o.exclus?.has(cleDest(u.lotId, u.personne)) === true) continue;
     if (u.a.length === 0) {
-      if (!dejaArrete('adresse_manquante')) arrets.push({ unite: u, raison: 'adresse_manquante', origine: base, echeance });
+      if (!dejaArrete('adresse_manquante', debut)) arrets.push({ unite: u, raison: 'adresse_manquante', origine: ch.etapes[courant].modele, echeance });
       continue;
     }
-    // 🔴🔴 (03/12/2026) la date dépassée arrête la série « avant la date »
-    const dateEcheance = [...u.echeances].sort((a, b) => a.date.localeCompare(b.date))[0].date;
-    const horsDate = refusSerieSelonDate(base, dateEcheance, jour);
-    if (horsDate !== null) { ignores.push({ unite: u, motif: horsDate }); continue; }
-    // 🔴🔴 (03/12/2026) le plafond anti-harcèlement : atteint, aucune relance (journalisé avec les ignorés)
+    // le plafond anti-harcèlement : l'envoi retenu est noté une fois (depuis le dernier mail), puis seulement montré
     if (r.plafondMails !== undefined && r.plafondJours !== undefined && plafondDuDestinataire(u.mails, jour, { plafondMails: r.plafondMails, plafondJours: r.plafondJours }).atteint) {
-      // journalisé une fois par relance retenue (pas encore noté depuis le dernier mail) ; ensuite, seulement montré
-      if (siens.some((j) => j.sorte === 'arret' && j.raison === 'plafond' && j.jour >= dernier)) ignores.push({ unite: u, motif: motifPlafond({ plafondMails: r.plafondMails, plafondJours: r.plafondJours }) });
-      else arrets.push({ unite: u, raison: 'plafond', origine: base, echeance });
+      if (dejaArrete('plafond', dernier)) ignores.push({ unite: u, motif: motifPlafond({ plafondMails: r.plafondMails, plafondJours: r.plafondJours }) });
+      else arrets.push({ unite: u, raison: 'plafond', origine: etape.modele, echeance });
       continue;
     }
-    const refus = o.refusModele?.(reglage.modeleRelance, u) ?? null;
+    const refus = o.refusModele?.(etape.modele, u) ?? null;
     if (refus !== null) { ignores.push({ unite: u, motif: refus }); continue; }
-    relances.push({ unite: u, rang: n + 1, origine: base, modele: reglage.modeleRelance, dernier, echeance });
+    const rang = siens.filter((j) => j.sorte === 'relance' && j.jour >= debut).length + 1;
+    relances.push({ unite: u, rang, origine: ch.etapes[courant].modele, modele: etape.modele, dernier, echeance, etape: suivant + 1, envoi: (suivant === courant ? envois[courant] : 0) + 1 });
   }
   return { relances, arrets, ignores };
 }
