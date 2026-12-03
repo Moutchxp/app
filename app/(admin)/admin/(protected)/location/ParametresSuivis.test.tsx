@@ -87,6 +87,9 @@ describe('🔴🔴 les cartes', () => {
     await monter('entretiens');
     expect(container.querySelector('[data-rlc-interrupteur]')?.getAttribute('data-rlc-interrupteur')).toBe('coupe');
     expect([...container.querySelectorAll('[data-reglage-relance]')].map((x) => x.getAttribute('data-reglage-relance'))).toEqual(['rappel', 'relance', 'depasse', 'depasse_2', 'depasse_n']);
+    expect(container.querySelector('[data-bornes-periodicite]')).not.toBeNull();
+    // 🔴 (vérification à l'écran, 03/12/2026) les champs ont leur bordure : on voit qu'ils se modifient
+    expect(document.head.innerHTML + container.innerHTML).toContain('.pls-champ input{min-height:44px;border:1px solid var(--color-svv-line-strong)');
     expect(container.querySelector('[data-phrase-relance="depasse"]')?.textContent).toBe('Une relance part 15 jours après le dernier mail envoyé, au maximum 3 fois. Elle s’arrête dès que le justificatif est enregistré.');
   });
   it('l’interrupteur des relances : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {
@@ -128,6 +131,8 @@ describe('🔴🔴 les cartes', () => {
     expect((container.querySelector('[data-reglage="joursFenetre"]') as HTMLInputElement).value).toBe('30');
     expect((container.querySelector('[data-reglage="lancement"]') as HTMLInputElement).value).toBe('2026-12-02');
     expect(container.querySelector('[data-carte-suivi="premier"]')?.textContent).toContain('Mail automatique du 15 septembre');
+    // 🔴 (vérification à l'écran, 03/12/2026) la taxe foncière n'a pas de périodicité : pas de bornes de périodicité ; les Entretiens, si
+    expect(container.querySelector('[data-bornes-periodicite]')).toBeNull();
   });
 });
 

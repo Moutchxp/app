@@ -271,7 +271,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
             : cle === 'assurance_pno' ? 'La périodicité d’un bien qui n’en a pas sur sa fiche (chaque bien garde la sienne).'
               : 'Le 15/10 de chaque année pour tous les biens (un bien en dérogation garde sa date) ; « Alerte » les jours qui précèdent ; « Dépassé » ensuite.'}
           {' '}<span className="plo-muet">Valeurs par défaut : {[...Object.entries(d.defauts.periodicites).map(([k, v]) => `${cle === 'entretiens' ? `${LIBELLES_PERIODICITE[k] ?? k} ` : ''}${v} mois`), ...(tf ? [`échéance ${echeanceDefaut(d.defauts)}`, `« Alerte » ${d.defauts.joursFenetre} jours`, `lancement le ${dateFr(d.defauts.lancement ?? '')}`] : [])].join(', ')}.</span></p>
-        <p className="plo-muet pls-bornes">Bornes : périodicité de {BORNES.periodicite[0]} à {BORNES.periodicite[1]} mois.</p>
+        {Object.keys(saisie.periodicites).length > 0 && <p className="plo-muet pls-bornes" data-bornes-periodicite>Bornes : périodicité de {BORNES.periodicite[0]} à {BORNES.periodicite[1]} mois.</p>}
         {bouton('echeances')}
       </Carte>
 
@@ -347,7 +347,8 @@ export const CSS_SUIVIS = `
 .pls-champs{display:grid;grid-template-columns:1fr;gap:10px}
 @media (min-width:720px){.pls-champs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pls-champ{display:flex;flex-direction:column;gap:4px;font-weight:600;min-width:0}
-.pls-champ input{min-height:44px;width:100%;box-sizing:border-box}
+.pls-champ input{min-height:44px;border:1px solid var(--color-svv-line-strong);border-radius:10px;padding:0 10px;font:inherit;font-size:.95rem;color:var(--color-svv-ink);background:var(--color-svv-surface);min-width:0;width:100%;box-sizing:border-box}
+.pls-champ input:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:1px}
 .pls-case{display:flex;align-items:flex-start;gap:8px;min-height:44px;font-weight:600;grid-column:1/-1}
 .pls-case input{width:22px;height:22px;margin-top:2px;flex:0 0 auto}
 .pls-relances{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
