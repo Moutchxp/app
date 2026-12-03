@@ -12,6 +12,8 @@ import type { EnvoiDuJournal, RaisonArret, SorteEnvoi } from './relancesSuivis';
  */
 export const reglagesDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'cadence_alerte_jours');
 export const journalEnvoisDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_envoi', 'raison');
+/** 🔴 (03/12/2026, 543) la relance par modèle (un modèle ajouté) */
+export const relanceParModeleDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage_relance', 'actif');
 export const SANS_541 = 'Mise à jour de la base à appliquer (migration 541) : les réglages ne s’enregistrent pas encore (les valeurs d’avant s’appliquent).';
 
 type Q = RequeteTx | typeof query;
@@ -27,13 +29,19 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
             lancement::text AS lancement, cadence_alerte_jours FROM gestion_suivi_reglage WHERE suivi = $1${o.verrouiller === true ? ' FOR UPDATE' : ''}`, [c]);
   const r = rows[0];
   if (r === undefined) return defaut;
-  const rel = (await (q as typeof query)<{ modele: string; delai_jours: number; max_relances: number; modele_relance: string }>(
-    'SELECT modele, delai_jours, max_relances, modele_relance FROM gestion_suivi_reglage_relance WHERE suivi = $1', [c])).rows;
+  // 🔴 (03/12/2026, 543) + les lignes des modèles AJOUTÉS encore vivants (celle d'un modèle supprimé n'est plus montrée ; elle reste en base, pour le journal)
+  const avec543 = await relanceParModeleDisponible();
+  const rel = (await (q as typeof query)<{ modele: string; delai_jours: number; max_relances: number; modele_relance: string; actif?: boolean }>(
+    `SELECT r.modele, r.delai_jours, r.max_relances, r.modele_relance${avec543 ? ', r.actif' : ''} FROM gestion_suivi_reglage_relance r WHERE r.suivi = $1
+      ${avec543 ? `AND (r.modele !~ 'perso_' OR EXISTS (SELECT 1 FROM gestion_suivi_modele m WHERE m.suivi = r.suivi AND m.cle = r.modele AND m.supprime_le IS NULL))` : "AND r.modele !~ 'perso_'"}
+      ORDER BY r.modifie_le, r.modele`, [c])).rows;
   const parModele = new Map(rel.map((x) => [x.modele, x]));
+  const ajoutes = rel.filter((x) => /perso_/.test(x.modele)).map((x) => ({ modele: x.modele, delaiJours: Number(x.delai_jours), maxRelances: Number(x.max_relances), modeleRelance: x.modele_relance, actif: x.actif === true }));
   return {
     suivi: c, joursAvant: Number(r.jours_avant), heureDebut: Number(r.heure_debut), heureFin: Number(r.heure_fin), reportJourOuvre: r.report_jour_ouvre === true,
     modelePremier: r.modele_premier, relancesActives: r.relances_actives === true,
-    relances: defaut.relances.map((d) => { const x = parModele.get(d.modele); return x === undefined ? d : { modele: d.modele, delaiJours: Number(x.delai_jours), maxRelances: Number(x.max_relances), modeleRelance: x.modele_relance }; }),
+    relances: [...defaut.relances.map((d) => { const x = parModele.get(d.modele); return x === undefined ? d : { modele: d.modele, delaiJours: Number(x.delai_jours), maxRelances: Number(x.max_relances), modeleRelance: x.modele_relance }; }),
+      ...ajoutes],
     periodicites: { ...defaut.periodicites, ...Object.fromEntries(Object.entries(r.periodicites ?? {}).filter(([k, v]) => k in defaut.periodicites && Number.isInteger(v)).map(([k, v]) => [k, Number(v)])) },
     echeanceMoisJour: c === 'taxe_fonciere' ? (r.echeance_mois_jour ?? defaut.echeanceMoisJour) : null,
     joursFenetre: c === 'taxe_fonciere' ? (r.jours_fenetre ?? defaut.joursFenetre) : null,
@@ -56,9 +64,16 @@ export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant:
              cadence_alerte_jours = EXCLUDED.cadence_alerte_jours, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`,
     [c, apres.joursAvant, apres.heureDebut, apres.heureFin, apres.reportJourOuvre, apres.modelePremier, apres.relancesActives, JSON.stringify(apres.periodicites),
       apres.echeanceMoisJour, apres.joursFenetre, apres.lancement, apres.cadenceAlerteJours, par]);
+  const avec543 = await relanceParModeleDisponible();
   for (const r of apres.relances) {
     const a = avant.relances.find((x) => x.modele === r.modele);
-    if (a !== undefined && a.delaiJours === r.delaiJours && a.maxRelances === r.maxRelances && a.modeleRelance === r.modeleRelance) continue;
+    if (a !== undefined && a.delaiJours === r.delaiJours && a.maxRelances === r.maxRelances && a.modeleRelance === r.modeleRelance && a.actif === r.actif) continue;
+    if (avec543 && r.actif !== undefined) {
+      await q(`INSERT INTO gestion_suivi_reglage_relance (suivi, modele, delai_jours, max_relances, modele_relance, actif, modifie_le, modifie_par) VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
+               ON CONFLICT (suivi, modele) DO UPDATE SET delai_jours = EXCLUDED.delai_jours, max_relances = EXCLUDED.max_relances, modele_relance = EXCLUDED.modele_relance,
+                 actif = EXCLUDED.actif, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`, [c, r.modele, r.delaiJours, r.maxRelances, r.modeleRelance, r.actif, par]);
+      continue;
+    }
     await q(`INSERT INTO gestion_suivi_reglage_relance (suivi, modele, delai_jours, max_relances, modele_relance, modifie_le, modifie_par) VALUES ($1, $2, $3, $4, $5, now(), $6)
              ON CONFLICT (suivi, modele) DO UPDATE SET delai_jours = EXCLUDED.delai_jours, max_relances = EXCLUDED.max_relances, modele_relance = EXCLUDED.modele_relance,
                modifie_le = now(), modifie_par = EXCLUDED.modifie_par`, [c, r.modele, r.delaiJours, r.maxRelances, r.modeleRelance, par]);
@@ -79,7 +94,7 @@ export async function enregistrerReglagesSuivi(c: CleSuiviReglable, brut: unknow
   const biblio = await (await import('./modelesMailRepo')).lireBibliotheque(c);
   return withTransaction(async (q) => {
     const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
-    const v = verifierReglages(c, brut, avant, menuDuSuivi(c, biblio));
+    const v = verifierReglages(c, brut, avant, menuDuSuivi(c, biblio), biblio);
     if (!v.ok) return { etat: 'refus' as const, motif: v.motif };
     const n = await ecrireReglagesTx(q, c, avant, v.reglages, auteur, biblio);
     return { etat: 'ok' as const, changements: n, reglages: v.reglages };

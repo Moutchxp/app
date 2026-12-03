@@ -20,7 +20,9 @@ export const SUIVIS_REGLABLES: readonly CleSuiviReglable[] = ['entretiens', 'ass
 export const estSuiviReglable = (x: unknown): x is CleSuiviReglable => typeof x === 'string' && (SUIVIS_REGLABLES as readonly string[]).includes(x);
 
 /** Le réglage des relances d'UN modèle prérempli (sa clé de base : « rappel », « depasse »… ; la version « (propriétaire) » suit le même réglage). */
-export interface ReglageRelance { modele: string; delaiJours: number; maxRelances: number; modeleRelance: string }
+export interface ReglageRelance { modele: string; delaiJours: number; maxRelances: number; modeleRelance: string;
+  /** 🔴 (Arno, 03/12/2026, 543) la relance de CE modèle : absente ou vraie pour un modèle d'origine (l'interrupteur du suivi décide) ; FAUSSE à la création
+   *  d'un modèle ajouté (« Sa relance est désactivée par défaut ») */ actif?: boolean }
 
 export interface ReglagesSuivi {
   suivi: CleSuiviReglable;
@@ -145,7 +147,8 @@ export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], m
  * heure de fin avant celle de début, un nombre hors bornes : refusé, avec la raison en français. PUR.
  */
 export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: ReglagesSuivi,
-  /** 🔴 (03/12/2026) le menu du suivi : ses modèles vivants (supprimés retirés, ajoutés compris) ; absent : le menu d'origine */ menuVivant?: readonly string[]): { ok: true; reglages: ReglagesSuivi } | { ok: false; motif: string } {
+  /** 🔴 (03/12/2026) le menu du suivi : ses modèles vivants (supprimés retirés, ajoutés compris) ; absent : le menu d'origine */ menuVivant?: readonly string[],
+  biblioSaisie?: Bibliotheque | null): { ok: true; reglages: ReglagesSuivi } | { ok: false; motif: string } {
   const b = (brut ?? {}) as Record<string, unknown>;
   const menu = menuVivant ?? MODELES_DU_MENU[c];
   const val = <T>(k: string, lire: (v: unknown) => T | null, actuel: T, motif: string): T | { motif: string } => {
@@ -176,14 +179,16 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
     for (const r of actuels.relances) {
       const x = parModele.get(r.modele);
       if (x === undefined) { out.relances.push({ ...r }); continue; }
-      const libelle = libelleModeleReglage(c, r.modele);
+      const libelle = libelleModeleReglage(c, r.modele, biblioSaisie);
       const delai = 'delaiJours' in x ? dans(x.delaiJours, BORNES.delai[0], BORNES.delai[1]) : r.delaiJours;
       if (delai === null) return { ok: false, motif: `« ${libelle} » : le délai de relance est un nombre entier de jours, de ${BORNES.delai[0]} à ${BORNES.delai[1]}.` };
       const max = 'maxRelances' in x ? dans(x.maxRelances, BORNES.max[0], BORNES.max[1]) : r.maxRelances;
       if (max === null) return { ok: false, motif: `« ${libelle} » : le nombre maximum de relances est un nombre entier de ${BORNES.max[0]} à ${BORNES.max[1]}.` };
       const modeleRelance = 'modeleRelance' in x ? (typeof x.modeleRelance === 'string' && menu.includes(x.modeleRelance) ? x.modeleRelance : null) : r.modeleRelance;
       if (modeleRelance === null) return { ok: false, motif: `« ${libelle} » : choisissez le modèle de relance dans la liste.` };
-      out.relances.push({ modele: r.modele, delaiJours: delai, maxRelances: max, modeleRelance });
+      const actif = 'actif' in x ? (typeof x.actif === 'boolean' ? x.actif : null) : r.actif;
+      if (actif === null) return { ok: false, motif: `« ${libelle} » : la case « relance activée » est cochée ou non.` };
+      out.relances.push({ modele: r.modele, delaiJours: delai, maxRelances: max, modeleRelance, ...(actif !== undefined ? { actif } : {}) });
     }
   }
   if ('periodicites' in b && b.periodicites !== undefined) {
@@ -233,10 +238,11 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
   for (const r of apres.relances) {
     const a = avant.relances.find((x) => x.modele === r.modele);
     if (a === undefined) continue;
-    const l = libelleModeleReglage(c, r.modele);
+    const l = libelleModeleReglage(c, r.modele, biblio);
     pousse(`relance.${r.modele}.delaiJours`, `Relance « ${l} » : délai (jours)`, String(a.delaiJours), String(r.delaiJours));
     pousse(`relance.${r.modele}.maxRelances`, `Relance « ${l} » : maximum`, String(a.maxRelances), String(r.maxRelances));
     pousse(`relance.${r.modele}.modeleRelance`, `Relance « ${l} » : modèle de relance`, libelleModeleReglage(c, a.modeleRelance, biblio), libelleModeleReglage(c, r.modeleRelance, biblio));
+    pousse(`relance.${r.modele}.actif`, `Relance « ${l} » : relance du modèle`, a.actif === false ? 'désactivée' : 'activée', r.actif === false ? 'désactivée' : 'activée');
   }
   for (const k of Object.keys(apres.periodicites)) {
     pousse(`periodicite.${k}`, `Périodicité par défaut : ${LIBELLES_PERIODICITE[k] ?? k} (mois)`, String(avant.periodicites[k] ?? '—'), String(apres.periodicites[k]));

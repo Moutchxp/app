@@ -14,6 +14,7 @@ import { reglagesParDefaut, type CleSuiviReglable } from '../../../../lib/suivis
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let posts: { url: string; corps: Record<string, unknown> }[];
+let relancesAjoutees: { modele: string; delaiJours: number; maxRelances: number; modeleRelance: string; actif: boolean }[] = [];
 let container: HTMLDivElement; let root: Root;
 const inter = { actif: false, poseLe: null, posePar: null, journal: [] };
 const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09-15' : '2026-12-04', ...(quinze ? { quinzeSeptembre: true, jourAlertes: '2026-12-04' } : {}),
@@ -21,7 +22,7 @@ const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09
     ignores: [{ cle: '6-p3', logement: '6 rue _TEST', nom: '_TEST Roux', motif: 'adresse e-mail manquante' }], passages: [{ jour: '2026-12-03', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '03/12/2026 09:05' }] },
   alerte: { interrupteur: inter, prevues: [], passages: [] } });
 beforeEach(() => {
-  posts = [];
+  posts = []; relancesAjoutees = [];
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -37,7 +38,7 @@ beforeEach(() => {
         badges: ['Premier mail', 'Relance', 'Envoi manuel'], gabarit: { objet: 'Entretien à prévoir — {adresse_bien}', corps: 'Bonjour {adresse_bien}' }, apercu: { objet: 'Entretien à prévoir — 7 rue _TEST', texte: 'Bonjour 7 rue _TEST' }, versions: [] }] } }) } as unknown as Response;
     const m = /reglagesSuivi=(\w+)/.exec(url);
     if (m !== null) {
-      const c = m[1] as CleSuiviReglable; const r = reglagesParDefaut(c);
+      const c = m[1] as CleSuiviReglable; const r = { ...reglagesParDefaut(c), relances: [...reglagesParDefaut(c).relances, ...relancesAjoutees] };
       return ok({ disponible: true, reglages: r, defauts: r, menu: r.relances.map((x) => ({ cle: x.modele, libelle: x.modele })), relancables: [],
         relances: { disponible: true, actives: false, jour: '2026-12-04', relances: [{ cle: '5-p2:p2', logement: '5 rue _TEST', nom: '_TEST Martin', a: ['martin@exemple.test'], rang: 1, modele: 'Rappel', origine: 'Rappel', dernier: '2026-11-20' }], arrets: [], ignores: [] },
         envois: [{ le: '03/12/2026 09:06', jour: '2026-12-03', sorte: 'premier', rang: null, raison: null, modele: 'rappel', logement: '5 rue _TEST', personne: 'p2' }],
@@ -158,5 +159,18 @@ describe('🔴🔴 les adresses : un sous-onglet par adresse ; les anciennes red
     expect(adressePageDepuisModale({ parametres: 'entretiens' })).toBe('/admin/location/outils/parametres?onglet=suivis&suivi=entretiens');
     expect(adressePageDepuisModale({ parametres: 'suivis' })).toBe('/admin/location/outils/parametres?onglet=suivis&suivi=assurance-locataire');
     expect(adressePageDepuisModale({ parametres: 'suivis', suivi: 'assurance-pno' })).toBe('/admin/location/outils/parametres?onglet=suivis&suivi=assurance-pno');
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026, 543) carte 2 : la ligne d’un modèle AJOUTÉ', () => {
+  it('sa ligne, comme les autres (délai, maximum, modèle de relance), et sa case « Relance activée pour ce modèle », DÉCOCHÉE ; les lignes d’origine n’ont pas de case', async () => {
+    relancesAjoutees = [{ modele: 'perso_4', delaiJours: 15, maxRelances: 3, modeleRelance: 'perso_4', actif: false }];
+    await monter('assurance-locataire');
+    const l = container.querySelector('[data-reglage-relance="perso_4"]')!;
+    expect((l.querySelector('[data-reglage="relance.perso_4.delaiJours"]') as HTMLInputElement).value).toBe('15');
+    expect((l.querySelector('[data-reglage="relance.perso_4.maxRelances"]') as HTMLInputElement).value).toBe('3');
+    expect((l.querySelector('[data-reglage="relance.perso_4.actif"]') as HTMLInputElement).checked).toBe(false);
+    expect(l.querySelector('[data-phrase-relance]')?.textContent).toContain('Relance désactivée pour ce modèle');
+    expect(container.querySelector('[data-reglage="relance.rappel.actif"]')).toBeNull();
   });
 });

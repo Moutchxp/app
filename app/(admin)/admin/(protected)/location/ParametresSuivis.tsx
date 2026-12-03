@@ -90,12 +90,12 @@ function vueAnnuel(lu: ApercuSuiviAnnuel): VuePremier {
 // ── LA SAISIE ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 interface Saisie {
   joursAvant: string; heureDebut: string; heureFin: string; reportJourOuvre: boolean; modelePremier: string;
-  relances: { modele: string; delaiJours: string; maxRelances: string; modeleRelance: string }[];
+  relances: { modele: string; delaiJours: string; maxRelances: string; modeleRelance: string; actif?: boolean }[];
   periodicites: Record<string, string>; echeance: string; joursFenetre: string; lancement: string; cadenceAlerteJours: string;
 }
 const versSaisie = (r: ReglagesSuivi): Saisie => ({
   joursAvant: String(r.joursAvant), heureDebut: String(r.heureDebut), heureFin: String(r.heureFin), reportJourOuvre: r.reportJourOuvre, modelePremier: r.modelePremier,
-  relances: r.relances.map((x) => ({ modele: x.modele, delaiJours: String(x.delaiJours), maxRelances: String(x.maxRelances), modeleRelance: x.modeleRelance })),
+  relances: r.relances.map((x) => ({ modele: x.modele, delaiJours: String(x.delaiJours), maxRelances: String(x.maxRelances), modeleRelance: x.modeleRelance, ...(x.actif !== undefined ? { actif: x.actif } : {}) })),
   periodicites: Object.fromEntries(Object.entries(r.periodicites).map(([k, v]) => [k, String(v)])),
   echeance: r.echeanceMoisJour === null ? '' : `${r.echeanceMoisJour.slice(3, 5)}/${r.echeanceMoisJour.slice(0, 2)}`,
   joursFenetre: r.joursFenetre === null ? '' : String(r.joursFenetre), lancement: r.lancement ?? '', cadenceAlerteJours: String(r.cadenceAlerteJours),
@@ -105,7 +105,7 @@ function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
   const m = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(s.echeance);
   return {
     joursAvant: nombre(s.joursAvant), heureDebut: nombre(s.heureDebut), heureFin: nombre(s.heureFin), reportJourOuvre: s.reportJourOuvre, modelePremier: s.modelePremier,
-    relances: s.relances.map((x) => ({ modele: x.modele, delaiJours: nombre(x.delaiJours), maxRelances: nombre(x.maxRelances), modeleRelance: x.modeleRelance })),
+    relances: s.relances.map((x) => ({ modele: x.modele, delaiJours: nombre(x.delaiJours), maxRelances: nombre(x.maxRelances), modeleRelance: x.modeleRelance, ...(x.actif !== undefined ? { actif: x.actif } : {}) })),
     periodicites: Object.fromEntries(Object.entries(s.periodicites).map(([k, v]) => [k, nombre(v)])),
     cadenceAlerteJours: nombre(s.cadenceAlerteJours),
     ...(c === 'taxe_fonciere' ? { echeanceMoisJour: m === null ? s.echeance : `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, joursFenetre: nombre(s.joursFenetre), lancement: s.lancement } : {}),
@@ -239,7 +239,10 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
             const set = (y: Partial<Saisie['relances'][number]>): void => maj({ relances: saisie.relances.map((z, j) => (j === i ? { ...z, ...y } : z)) });
             return (
               <li key={x.modele} className="pls-relance" data-reglage-relance={x.modele}>
-                <strong>Après « {libelleModele(x.modele)} »</strong>
+                <strong>Après « {libelleModele(x.modele)} »{x.actif !== undefined && <span className="plo-muet"> · modèle ajouté</span>}</strong>
+                {/* 🔴🔴 (Arno, 03/12/2026, 543) un modèle AJOUTÉ : sa relance, DÉSACTIVÉE par défaut ; l'interrupteur « Relances automatiques » du suivi reste au-dessus */}
+                {x.actif !== undefined && <label className="pls-case"><input type="checkbox" checked={x.actif} onChange={(e) => set({ actif: e.target.checked })} data-reglage={`relance.${x.modele}.actif`} />
+                  Relance activée pour ce modèle</label>}
                 <div className="pls-champs">
                   <label className="pls-champ">Délai de relance (jours, depuis le mail précédent)
                     <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.delaiJours} onChange={(e) => set({ delaiJours: e.target.value })} data-reglage={`relance.${x.modele}.delaiJours`} /></label>
@@ -248,7 +251,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
                   <div className="pls-champ">Modèle de mail de relance
                     <ListeChoix options={options} valeur={x.modeleRelance} onChange={(v) => set({ modeleRelance: v })} vide={null} classe="pls-saisie" libelle={`Modèle de relance après « ${libelleModele(x.modele)} »`} donnees={{ 'data-reglage': `relance.${x.modele}.modeleRelance` }} /></div>
                 </div>
-                <p className="plo-note" data-phrase-relance={x.modele}>{Number.isInteger(delai) && Number.isInteger(max) ? phraseRelance({ delaiJours: delai, maxRelances: max }) : 'Saisissez un nombre entier de jours et de relances.'}</p>
+                <p className="plo-note" data-phrase-relance={x.modele}>{x.actif === false ? 'Relance désactivée pour ce modèle : aucune relance ne suit un mail envoyé avec lui. ' : ''}{Number.isInteger(delai) && Number.isInteger(max) ? phraseRelance({ delaiJours: delai, maxRelances: max }) : 'Saisissez un nombre entier de jours et de relances.'}</p>
               </li>);
           })}
         </ul>

@@ -8,7 +8,8 @@ import {
   type Bibliotheque, type ChampFusion, type DonneesTexte, type ModeleEnBase, type ReserveModele,
 } from './modelesMail';
 import { cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
-import { ecrireReglagesTx, lireReglagesSuivi } from './reglagesSuivisRepo';
+import { ecrireReglagesTx, lireReglagesSuivi, relanceParModeleDisponible } from './reglagesSuivisRepo';
+import { DELAI_RELANCE_DEFAUT, MAX_RELANCES_DEFAUT } from './reglagesSuivis';
 
 /**
  * ══ 🔴🔴 LES MODÈLES DE MAIL DES SUIVIS (Arno, 03/12/2026 ; 1a, 2a) — LA BASE (migration 542). IMPUR. ══════════════════════════════════════════════════════
@@ -43,12 +44,12 @@ export interface ModeleDeLaCarte {
 /** Les badges d'un modèle : « Premier mail » et « Relance » (un réglage du suivi l'utilise), « Envoi manuel » (il est dans la fenêtre d'écriture des lignes). PUR. */
 export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'relances'>): Badge[] {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
-  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.relances.some((x) => meme(x.modeleRelance)) ? ['Relance' as const] : []), 'Envoi manuel'];
+  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.relances.some((x) => x.actif !== false && meme(x.modeleRelance)) ? ['Relance' as const] : []), 'Envoi manuel'];
 }
 /** Les réglages qui utilisent un modèle (pour bloquer sa suppression tant qu'on n'a pas choisi un remplaçant). PUR. */
 export function usagesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'relances'>): { premier: boolean; relances: string[] } {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
-  return { premier: meme(r.modelePremier), relances: r.relances.filter((x) => meme(x.modeleRelance)).map((x) => x.modele) };
+  return { premier: meme(r.modelePremier), relances: r.relances.filter((x) => meme(x.modeleRelance) && !(estClePerso(cle) && x.modele === cle)).map((x) => x.modele) };
 }
 
 /** Le cas réel de l'aperçu : la première ligne du suivi qui a une échéance (sinon une donnée d'exemple). */
@@ -154,6 +155,11 @@ export async function enregistrerModele(c: CleSuiviReglable, brut: { cle?: unkno
     const id = Number(rows[0].id);
     const nouvelle = clePerso(id, pour);
     await q('UPDATE gestion_suivi_modele SET cle = $2 WHERE id = $1', [id, nouvelle]);
+    // 🔴🔴 (Arno, 03/12/2026, 543) « sa propre ligne dans la carte 2 […] 3 par défaut, lui-même par défaut. Sa relance est désactivée par défaut. »
+    if (await relanceParModeleDisponible()) {
+      await q(`INSERT INTO gestion_suivi_reglage_relance (suivi, modele, delai_jours, max_relances, modele_relance, actif, modifie_par) VALUES ($1, $2, $3, $4, $2, false, $5)
+               ON CONFLICT (suivi, modele) DO NOTHING`, [c, nouvelle, DELAI_RELANCE_DEFAUT, MAX_RELANCES_DEFAUT, par]);
+    }
     await version(q, { id, suivi: c, cle: nouvelle }, action, { nom: null, reserve: null, objet: null, corps: null }, { nom, reserve, objet, corps }, auteur);
     return { etat: 'ok' as const, cle: nouvelle };
   });

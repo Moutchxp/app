@@ -10,7 +10,7 @@ import { gabaritDepuisCode, libelleDuModele, modelesVivants, refusModeleBiblio, 
  *   · chaque geste écrit une version : qui, quand, l'ancienne et la nouvelle (le premier changement d'un modèle d'origine : l'ancienne = le texte du code). ══
  */
 interface Rangee { id: number; suivi: string; cle: string | null; nom: string; reserve: string; origine: string; objet: string | null; corps: string | null; supprime: boolean; pour: string }
-const h = vi.hoisted(() => ({ table: [] as Rangee[], versions: [] as unknown[][], sql: [] as string[], reglages: null as unknown, ecritsReglages: [] as unknown[] }));
+const h = vi.hoisted(() => ({ relancesAjoutees: [] as Record<string, unknown>[], table: [] as Rangee[], versions: [] as unknown[][], sql: [] as string[], reglages: null as unknown, ecritsReglages: [] as unknown[] }));
 let seq = 100;
 async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string, unknown>[]; rowCount?: number }> {
   const s = sql.replace(/\s+/g, ' ').trim();
@@ -35,17 +35,26 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
     return { rows: [{ jours_avant: r.joursAvant, heure_debut: r.heureDebut, heure_fin: r.heureFin, report_jour_ouvre: r.reportJourOuvre, modele_premier: r.modelePremier, relances_actives: false,
       periodicites: r.periodicites, echeance_mois_jour: r.echeanceMoisJour, jours_fenetre: r.joursFenetre, lancement: r.lancement, cadence_alerte_jours: r.cadenceAlerteJours }] };
   }
-  if (s.startsWith('SELECT modele, delai_jours')) return { rows: (h.reglages as ReglagesSuivi).relances.map((x) => ({ modele: x.modele, delai_jours: x.delaiJours, max_relances: x.maxRelances, modele_relance: x.modeleRelance })) };
+  if (s.startsWith('SELECT r.modele, r.delai_jours')) {
+    // 🔴 (543) les lignes d'origine, et celles des modèles AJOUTÉS encore vivants (la requête le dit : EXISTS … supprime_le IS NULL)
+    const vivants = new Set(h.table.filter((r) => r.cle !== null && !r.supprime).map((r) => r.cle));
+    return { rows: [...(h.reglages as ReglagesSuivi).relances.map((x) => ({ modele: x.modele, delai_jours: x.delaiJours, max_relances: x.maxRelances, modele_relance: x.modeleRelance, actif: true })),
+      ...h.relancesAjoutees.filter((x) => vivants.has(String(x.modele)))] };
+  }
+  if (s.startsWith('INSERT INTO gestion_suivi_reglage_relance (suivi, modele, delai_jours, max_relances, modele_relance, actif, modifie_par)')) {
+    h.relancesAjoutees.push({ modele: p[1], delai_jours: p[2], max_relances: p[3], modele_relance: p[1], actif: false }); return { rows: [] };
+  }
   if (s.startsWith('INSERT INTO gestion_suivi_reglage ') || s.startsWith('INSERT INTO gestion_suivi_reglage_relance') || s.startsWith('INSERT INTO gestion_suivi_reglage_journal')) { h.ecritsReglages.push([s.slice(0, 50), p]); return { rows: [] }; }
   throw new Error(`requête non prévue : ${s.slice(0, 120)}`);
 }
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('../location/sondeLocation', () => ({ colonneExisteMemo: async () => true }));
 const repo = await import('./modelesMailRepo');
+const { lireReglagesSuivi } = await import('./reglagesSuivisRepo');
 const AUTEUR = { id: 5, libelle: '_TEST a.jorel' };
 const biblio = (suivi: Bibliotheque['suivi']): Bibliotheque => ({ suivi, modeles: h.table.filter((r) => r.suivi === suivi && r.cle !== null).map((r) => ({ id: r.id, cle: r.cle!, nom: r.nom,
   reserve: r.reserve as never, origine: r.origine as never, objet: r.objet, corps: r.corps, supprime: r.supprime })) });
-beforeEach(() => { h.table = []; h.versions = []; h.sql = []; h.ecritsReglages = []; h.reglages = reglagesParDefaut('assurance_locataire'); });
+beforeEach(() => { h.relancesAjoutees = []; h.table = []; h.versions = []; h.sql = []; h.ecritsReglages = []; h.reglages = reglagesParDefaut('assurance_locataire'); });
 
 describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () => {
   it('BLOQUÉE sans remplaçant : rien n’est écrit, la raison dit qui l’utilise', async () => {
@@ -132,5 +141,31 @@ describe('🔴🔴 la traçabilité des versions', () => {
     expect(copie.etat).toBe('ok');
     expect(h.table.find((r) => r.cle === (copie as { cle: string }).cle)).toMatchObject({ nom: 'Copie de _TEST modèle', reserve: 'rappel', objet: 'o2', corps: 'c2' });
     expect(h.versions.at(-1)?.[3]).toBe('duplication');
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026, 543) la ligne de relance d’un modèle AJOUTÉ', () => {
+  it('ajouté ou dupliqué : SA ligne dans la carte 2 — 15 jours, 3 au plus, lui-même, relance DÉSACTIVÉE ; les lignes d’origine inchangées', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
+    const copie = ((await repo.dupliquerModele('assurance_locataire', cle, AUTEUR)) as { cle: string }).cle;
+    const r = await lireReglagesSuivi('assurance_locataire');
+    expect(r.relances.slice(0, 5)).toEqual(reglagesParDefaut('assurance_locataire').relances);
+    expect(r.relances.slice(5)).toEqual([{ modele: cle, delaiJours: 15, maxRelances: 3, modeleRelance: cle, actif: false }, { modele: copie, delaiJours: 15, maxRelances: 3, modeleRelance: copie, actif: false }]);
+    // sa propre relance désactivée : pas de badge « Relance »
+    expect(repo.badgesDuModele('assurance_locataire', cle, r)).toEqual(['Envoi manuel']);
+  });
+  it('supprimé : sa ligne disparaît de la carte 2 (elle reste en base, le journal la nomme) ; sa PROPRE ligne ne bloque pas sa suppression', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
+    expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: [] });
+    expect(await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).toEqual({ etat: 'ok', cle });
+    expect((await lireReglagesSuivi('assurance_locataire')).relances.map((x) => x.modele)).not.toContain(cle);
+    expect(h.relancesAjoutees.map((x) => x.modele)).toContain(cle); // rien n'est effacé
+    expect(h.sql.some((x) => x.startsWith('DELETE'))).toBe(false);
+  });
+  it('utilisé par la ligne d’un AUTRE modèle (son modèle de relance) : la suppression exige toujours un remplaçant', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
+    h.reglages = { ...reglagesParDefaut('assurance_locataire'), relances: reglagesParDefaut('assurance_locataire').relances.map((x) => (x.modele === 'relance' ? { ...x, modeleRelance: cle } : x)) };
+    expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: ['relance'] });
+    expect((await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).etat).toBe('remplacement_requis');
   });
 });

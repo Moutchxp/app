@@ -91,3 +91,25 @@ describe('🔴🔴 le maximum, et les arrêts', () => {
     expect(planRelances([unite({ mails: [{ le: '2025-12-01T09:05', modele: 'rappel', a: [] }] })], '2026-12-11', R, []).relances).toEqual([]);
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026, 543) un modèle AJOUTÉ : sa propre ligne, désactivée par défaut, les mêmes arrêts', () => {
+  const ligneAjoutee = (actif: boolean) => ({ modele: 'perso_9', delaiJours: 10, maxRelances: 3, modeleRelance: 'perso_9', actif });
+  const u = (o: Partial<UniteRelance> = {}) => unite({ mails: [{ le: '2026-12-01T09:05', modele: 'perso_9', a: [] }], ...o });
+  it('désactivée (le défaut) : aucune relance après un mail envoyé avec lui', () => {
+    expect(planRelances([u()], '2026-12-11', { ...R, relances: [...R.relances, ligneAjoutee(false)] }, []).relances).toEqual([]);
+  });
+  it('activée : la relance part après son délai, avec lui-même ; sous sa clé complète (« p_perso_9 » pour un propriétaire)', () => {
+    expect(planRelances([u()], '2026-12-11', { ...R, relances: [...R.relances, ligneAjoutee(true)] }, []).relances.map((x) => [x.rang, x.modele])).toEqual([[1, 'perso_9']]);
+    const p = { modele: 'p_perso_9', delaiJours: 10, maxRelances: 3, modeleRelance: 'p_perso_9', actif: true };
+    expect(planRelances([unite({ pour: 'proprietaire', personne: 'p3', mails: [{ le: '2026-12-01T09:05', modele: 'p_perso_9', a: [] }] })], '2026-12-11', { ...R, relances: [...R.relances, p] }, []).relances).toHaveLength(1);
+  });
+  it('les mêmes arrêts : le justificatif enregistré, le maximum atteint (« relances épuisées »), le locataire sorti', () => {
+    const r = { ...R, relances: [...R.relances, ligneAjoutee(true)] };
+    const arret: EnvoiDuJournal = { lotId: 7, personne: '1', echeance: ECH.cle, sorte: 'arret', rang: null, jour: '2026-12-09', raison: 'justificatif', modele: null };
+    expect(planRelances([u()], '2026-12-11', r, [arret]).relances).toEqual([]);
+    const trois = [1, 2, 3].map((k) => ({ ...relance(`2026-12-1${k}`, k), modele: 'perso_9' }));
+    const mails = [{ le: '2026-12-01T09:05', modele: 'perso_9', a: [] }, ...trois.map((x) => ({ le: `${x.jour}T09:10`, modele: 'perso_9', a: [] }))];
+    expect(planRelances([u({ mails })], '2027-01-10', r, trois).arrets.map((x) => x.raison)).toEqual(['relances_epuisees']);
+    expect(planRelances([], '2026-12-11', r, [])).toEqual({ relances: [], arrets: [], ignores: [] });
+  });
+});

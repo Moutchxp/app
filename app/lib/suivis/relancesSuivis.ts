@@ -69,8 +69,10 @@ export function planRelances(unites: readonly UniteRelance[], jour: string, r: P
     const origine = [...mails].reverse().find((m) => !joursRelance.has(jourDe(m.le))) ?? mails[0];
     if (origine.modele === null) continue; // message libre : aucun réglage
     const base = baseDeModele(origine.modele);
-    const reglage = r.relances.find((x) => x.modele === base);
-    if (reglage === undefined || reglage.maxRelances <= 0) continue;
+    // un modèle d'origine : son réglage sous sa clé de base (« rappel » vaut pour « p_rappel ») ; un modèle ajouté : sous sa clé (« p_perso_3 ») — 🔴 (543) sa relance
+    //    désactivée (`actif: false`, le défaut d'un modèle ajouté) : aucune relance
+    const reglage = r.relances.find((x) => x.modele === base || x.modele === origine.modele);
+    if (reglage === undefined || reglage.maxRelances <= 0 || reglage.actif === false) continue;
     const depuis = jourDe(origine.le);
     const n = siens.filter((j) => j.sorte === 'relance' && j.jour > depuis && j.jour >= debut).length;
     const dejaArrete = (raison: RaisonArret): boolean => siens.some((j) => j.sorte === 'arret' && j.raison === raison && j.jour >= depuis);
