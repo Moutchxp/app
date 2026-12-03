@@ -152,3 +152,17 @@ describe('🔴🔴 le verrou EN BASE (migration 544) : le déclencheur refuse ce
       'BEFORE UPDATE OR DELETE ON gestion_suivi_categories_version', 'coupures integer[] NOT NULL', 'ARRAY[0, s.n + 1]']) expect(m).toContain(f);
   });
 });
+
+describe('🔴 revenir à une version : les liens des catégories disparues mènent à celle qui reprend leurs lignes', () => {
+  it('« Plus tard » (ajoutée, puis retour à l’origine) → « À venir » ; « À venir » (supprimée puis rétablie) redevient elle-même', async () => {
+    const { chargerVersion } = await import('./categoriesSuivi');
+    const origine = configDeDepart('assurance_locataire');
+    const v2 = supprimerCategorie(couperCategorie(origine, 2, 61, NOUV('categorie_1', 'Plus tard')), 2, 'suivante');
+    expect(v2.redirections).toEqual({ a_venir: 'categorie_1' });
+    const retour = chargerVersion(origine, v2);
+    expect(retour.redirections).toEqual({ categorie_1: 'a_venir' });
+    expect(categorieDuLien(retour, 'a_venir')).toBe('a_venir');
+    expect(categorieDuLien(retour, 'categorie_1')).toBe('a_venir');
+    expect(erreursConfig(retour)).toEqual([]);
+  });
+});

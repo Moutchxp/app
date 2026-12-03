@@ -293,3 +293,28 @@ export const phraseDeplacement = (d: Deplacement, avant: ConfigCategories, apres
 /** Les deux configurations sont-elles identiques (rien à valider) ? PUR. */
 export const memeConfig = (a: ConfigCategories, b: ConfigCategories): boolean =>
   JSON.stringify({ ...a, redirections: {} }) === JSON.stringify({ ...b, redirections: {} });
+
+/**
+ * Charger une version (d'origine ou d'avant) dans le brouillon : ses catégories, et les redirections encore UTILES — une catégorie qui n'existe plus mène
+ * vers une catégorie qui existe (celles des deux configurations réunies, sans boucle ni cible disparue). PUR.
+ */
+export function chargerVersion(cible: ConfigCategories, actuelle: ConfigCategories): ConfigCategories {
+  const ids = new Set(ordreDesBandes(cible).map((k) => k.id));
+  const toutes = { ...actuelle.redirections, ...cible.redirections };
+  const base: ConfigCategories = { ...structuredClone(cible), redirections: {} };
+  const avec = { ...base, redirections: toutes };
+  const redirections: Record<string, string> = {};
+  for (const id of new Set([...Object.keys(toutes), ...ordreDesBandes(actuelle).map((k) => k.id)])) {
+    if (ids.has(id)) continue;
+    let vers = categorieDuLien(avec, id);
+    // une catégorie de la configuration actuelle qui disparaît : celle de la version chargée qui reprend le cœur de sa période
+    const k = actuelle.temporelles.findIndex((x) => x.id === id);
+    if (vers === null && k >= 0) {
+      const bas = k === 0 ? null : actuelle.coupures[k - 1]; const haut = k === actuelle.coupures.length ? null : actuelle.coupures[k];
+      const r = bas !== null && haut !== null ? Math.floor((bas + haut - 1) / 2) : bas ?? (haut! - 1);
+      vers = categorieDeLaPosition({ r }, cible);
+    }
+    if (vers !== null) redirections[id] = vers;
+  }
+  return { ...base, redirections };
+}

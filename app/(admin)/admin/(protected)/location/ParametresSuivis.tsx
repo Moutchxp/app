@@ -14,6 +14,7 @@ import { SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { BasculeConfirmee, CSS_RAPPELS, dateFr, MOT_PASSAGE, SectionAlertesDate, SectionAlertesGestion, TITRE_INTERRUPTEUR } from './RappelsEntretien';
 import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type Interrupteur } from './RappelsSuivis';
 import { CarteModelesSuivi, CSS_MODELES } from './ModelesSuivi';
+import { CarteCategoriesSuivi } from './CategoriesSuivi';
 
 /**
  * ══ 🔴🔴 PARAMÈTRES LOCATION › « SUIVIS » (Arno, 03/12/2026) ═════════════════════════════════════════════════════════════════════════════════════════
@@ -244,6 +245,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
       {!d.disponible && <p className="plo-alerte" role="status" data-reglages-sans-541>Mise à jour de la base à appliquer (migration 541) : les réglages ci-dessous sont les valeurs d’avant ; ils ne s’enregistrent pas encore, et aucune relance ne part.</p>}
       {vue.sansMigration !== null && <p className="plo-alerte" role="status">{vue.sansMigration}</p>}
 
+      {/* 🔴🔴 (Arno, 03/12/2026) « Catégories et périodes », en tête : l'éditeur graphique (frise, brouillon, verrous, historique) */}
+      <CarteCategoriesSuivi suivi={cle} />
       <Carte numero={1} titre="Envoi automatique du premier mail" donnee="premier">
         <BasculeConfirmee prefixe={prefixe} titre={titrePremier} etat={vue.interrupteur} disponible={vue.disponible} envoi={envoi} confirmer={confirmer?.sorte === 'premier' ? confirmer.actif : null}
           defaut={tf ? 'réglage par défaut : le mail du 15 septembre ne part pas' : 'réglage par défaut : aucun rappel automatique ne part'}
