@@ -130,16 +130,13 @@ function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, on
   const zones = (i: number, cote: Cote) => mode === 'actuelle' || onAppliquer === undefined ? null
     : problemes.map((p, k) => ({ p, k })).filter(({ p }) => place(p) === i && p.cote === cote).map(({ p, k }) => <ZoneProbleme key={`z${k}`} b={b} p={p} i={k} v={v} positions={positions} onAppliquer={onAppliquer} />);
   const largeur = (s: Segment): number => (s.proche === null || s.loin === null ? 20 : s.loin === Infinity ? 40 : Math.min(120, Math.max(8, s.loin - s.proche + 1)));
-  const sequence: ReactNode[] = [];
+  // 🔴 (Arno, 03/12/2026) la frise TIENT dans la largeur : deux moitiés (après la date | repère | avant la date) qui passent à la ligne — le repère « Date
+  //    anniversaire » est au même endroit dans les deux frises, aucun défilement horizontal
+  const gauche: ReactNode[] = []; const droite: ReactNode[] = [];
+  const pousser = (cote: Cote, x: ReactNode[]) => (cote === 'apres' ? gauche : droite).push(...x.filter(Boolean));
   for (let i = 0; i <= n; i += 1) {
-    if (i === iMur) {
-      sequence.push(...[zones(i, 'apres'), plus(i, 'apres')].flat().filter(Boolean));
-      sequence.push(<span key="mur" className="cat-mur-repere" data-mur>{v.repere}</span>);
-      sequence.push(...[zones(i, 'avant'), plus(i, 'avant')].flat().filter(Boolean));
-    } else {
-      const cote: Cote = i < iMur ? 'apres' : 'avant';
-      sequence.push(...[zones(i, cote), plus(i, cote)].flat().filter(Boolean));
-    }
+    if (i === iMur) { pousser('apres', [zones(i, 'apres'), plus(i, 'apres')].flat()); pousser('avant', [zones(i, 'avant'), plus(i, 'avant')].flat()); }
+    else { const cote: Cote = i < iMur ? 'apres' : 'avant'; pousser(cote, [zones(i, cote), plus(i, cote)].flat()); }
     if (i === n) break;
     const s = b.segments[i];
     const nouvelle = mode === 'modifiee' && !idsAutre.has(s.id);
@@ -147,7 +144,7 @@ function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, on
     const nb = lignesDuSegment(positions, s);
     const extremite = (s.cote === 'apres' && i === 0) || (s.cote === 'avant' && i === n - 1);
     const enErreur = erreurs.has(`proche.${s.id}`) || erreurs.has(`loin.${s.id}`) || erreurs.has(`nom.${s.id}`);
-    sequence.push(
+    pousser(s.cote, [
       <div key={s.id} className={`cat-bloc cat-teinte--${s.couleur}${nouvelle ? ' cat-bloc--nouvelle' : ''}${supprimee ? ' cat-bloc--supprimee' : ''}${enErreur ? ' cat-bloc--erreur' : ''}${selection === s.id ? ' cat-bloc--choisi' : ''}`}
         style={{ flexGrow: largeur(s) }} data-bloc={s.id} data-bloc-nombre={nb}>
         <button type="button" className="cat-bloc-nom" onClick={onSelection === undefined ? undefined : () => onSelection(s.id)} disabled={onSelection === undefined}
@@ -158,12 +155,16 @@ function Frise({ titre, b, autre, positions, v, mode, selection, onSelection, on
         <span className="cat-bloc-nombre">{nb} ligne{nb > 1 ? 's' : ''}</span>
         {nouvelle && <span className="cat-marque" data-marque="nouvelle">nouvelle</span>}
         {supprimee && <span className="cat-marque" data-marque="supprimee">supprimée</span>}
-      </div>);
+      </div>]);
   }
   return (
     <div className={`cat-frise cat-frise--${mode}`} data-frise={mode}>
       <p className="cat-frise-titre">{titre}</p>
-      <div className="cat-defile"><div className="cat-axe">{sequence}</div></div>
+      <div className="cat-axe">
+        <div className="cat-moitie cat-moitie--apres" data-moitie="apres">{gauche}</div>
+        <span className="cat-mur-repere" data-mur>{v.repere}</span>
+        <div className="cat-moitie cat-moitie--avant" data-moitie="avant">{droite}</div>
+      </div>
       <p className="cat-legende-axe"><span>← date passée</span><span>{v.repere} (limite fixe)</span><span>date encore loin →</span></p>
     </div>
   );
@@ -268,10 +269,11 @@ export function CarteCategoriesSuivi({ suivi, onEtat, onEnregistre }: {
       <p className="plo-note">Les bandes de l’écran du suivi : la période de chacune autour de la {v.reference.toLowerCase()}, sa couleur, sa légende et ce qui compte dans la pastille. Vos modifications restent un <strong>brouillon</strong> jusqu’à « Enregistrer », en bas de la fenêtre.
         {' '}<span className="plo-muet">Version {lu.version}{lu.valideLe !== null ? ` — enregistrée par ${lu.validePar}` : ''}.</span></p>
       {!lu.disponible && <p className="plo-erreur" role="alert">Mise à jour de la base à appliquer (migration 544) : la configuration affichée est celle de départ ; rien ne pourra être enregistré.</p>}
-      <Frise titre={change ? 'Votre brouillon (pas encore enregistré)' : 'Les catégories (tapez le début et la fin dans chaque bloc)'} b={b} autre={actuel} positions={lu.positions} v={v} mode="modifiee"
+      {/* 🔴 (Arno, 03/12/2026) en HAUT la configuration enregistrée (pour comparer), DESSOUS le brouillon avec ses champs et ses « + » */}
+      <Frise titre="La configuration enregistrée" b={actuel} autre={b} positions={lu.positions} v={v} mode="actuelle" selection={null} erreurs={new Map()} problemes={[]} />
+      <Frise titre={change ? 'Votre brouillon (pas encore enregistré)' : 'Votre brouillon (identique — tapez le début et la fin dans chaque bloc)'} b={b} autre={actuel} positions={lu.positions} v={v} mode="modifiee"
         selection={selection} onSelection={setSelection} onMaj={(id, x) => maj(majSegment(b, id, x))} onPlus={ajouter}
         erreurs={erreursChamp} problemes={analyse.problemes} onAppliquer={maj} />
-      {change && <Frise titre="Pour comparer : la configuration enregistrée" b={actuel} autre={b} positions={lu.positions} v={v} mode="actuelle" selection={null} erreurs={new Map()} problemes={[]} />}
       <div className="cat-etats" data-etats>
         {b.etats.map((e) => (
           <button type="button" key={e.id} className={`cat-etat cat-teinte--${e.couleur}${selection === e.id ? ' cat-bloc--choisi' : ''}`} onClick={() => setSelection(e.id)}
@@ -350,9 +352,11 @@ export const CSS_CATEGORIES = `
 @container (min-width:980px){.cat-cote-a-cote{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cat-frise{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--color-svv-line);border-radius:12px;background:var(--color-svv-field)}
 .cat-frise-titre{margin:0;font-weight:800;font-size:.9rem}
-.cat-defile{overflow-x:auto;padding:20px 0 4px}
-.cat-axe{display:flex;align-items:stretch;gap:6px;min-height:110px}
-.cat-bloc{flex:1 1 0;min-width:200px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:4px;overflow:hidden;border:2px solid transparent;border-radius:8px;background:var(--cat-fond);color:var(--color-svv-ink);font:inherit;font-size:.78rem;text-align:center;cursor:default}
+.cat-axe{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:6px;min-width:0}
+.cat-moitie{display:flex;flex-wrap:wrap;align-items:stretch;gap:5px;min-width:0}
+.cat-moitie--apres{justify-content:flex-end}
+.cat-moitie--avant{justify-content:flex-start}
+.cat-bloc{flex:1 1 104px;min-width:96px;max-width:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:4px;overflow:hidden;border:2px solid transparent;border-radius:8px;background:var(--cat-fond);color:var(--color-svv-ink);font:inherit;font-size:.78rem;text-align:center;cursor:default}
 .cat-bloc:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
 .cat-bloc-nom{font-weight:800;line-height:1.15}
 .cat-bloc-periode,.cat-bloc-nombre{font-weight:600}
@@ -409,18 +413,19 @@ export const CSS_CATEGORIES = `
 .cat-teinte--attente{--cat-fond:var(--color-svv-vgp-attente-accent)}
 .cat-teinte--faites{--cat-fond:var(--color-svv-vgp-faites-accent)}
 .cat-teinte--neutre{--cat-fond:var(--color-svv-surface);border-color:var(--color-svv-line-strong)}
-.cat-bloc-nom{border:0;background:transparent;color:var(--color-svv-ink);font:inherit;font-weight:800;font-size:.85rem;cursor:pointer;text-decoration:underline dotted;padding:2px 4px}
+.cat-bloc-nom{max-width:100%;overflow-wrap:anywhere;border:0;background:transparent;color:var(--color-svv-ink);font:inherit;font-weight:800;font-size:.85rem;cursor:pointer;text-decoration:underline dotted;padding:2px 4px}
 .cat-bloc-nom:disabled{cursor:default;text-decoration:none}
-.cat-periode-edit{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;font-weight:600;font-size:.8rem}
+.cat-periode-edit{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px 4px;font-weight:600;font-size:.78rem;text-align:center}
 .cat-periode-fiche{margin:0;font-weight:700}
 .cat-periode-fiche .cat-periode-edit{justify-content:flex-start;display:inline-flex}
-.cat-champ-jours .cat-jours{width:4.2rem !important;min-height:34px !important;padding:0 6px !important;text-align:right}
+/* 🔴 (03/12/2026) le nombre CENTRÉ dans sa case, la même largeur partout (frise et fiches) */
+.cat-champ-jours .cat-jours{width:3.4rem !important;min-height:32px !important;padding:0 4px !important;text-align:center}
 .cat-sans-limite{display:inline-flex;align-items:center;gap:3px;font-weight:600}
-.cat-plus{flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--color-svv-ink);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.25rem;font-weight:800;line-height:1;cursor:pointer}
+.cat-plus{flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:2px solid var(--color-svv-ink);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1rem;font-weight:800;line-height:1;cursor:pointer}
 .cat-plus:hover{background:var(--color-svv-field)}
 .cat-plus:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
-.cat-mur-repere{flex:0 0 auto;align-self:stretch;display:flex;align-items:center;writing-mode:vertical-rl;transform:rotate(180deg);padding:6px 4px;border-radius:6px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:800;white-space:nowrap}
-.cat-zone{flex:0 0 auto;width:190px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px;border-radius:8px;border:2px dashed var(--color-svv-ink);color:var(--color-svv-ink);font-size:.78rem;font-weight:700}
+.cat-mur-repere{align-self:stretch;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);padding:6px 3px;border-radius:6px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:800;white-space:nowrap}
+.cat-zone{flex:1 1 120px;min-width:110px;max-width:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px;border-radius:8px;border:2px dashed var(--color-svv-ink);color:var(--color-svv-ink);font-size:.78rem;font-weight:700}
 .cat-zone--trou{background:repeating-linear-gradient(135deg,var(--color-svv-field) 0 8px,var(--color-svv-surface) 8px 14px)}
 .cat-zone--chevauchement{border-color:var(--color-svv-red);background:repeating-linear-gradient(135deg,var(--color-svv-red-soft) 0 8px,var(--color-svv-surface) 8px 14px)}
 .cat-zone-texte{margin:0}

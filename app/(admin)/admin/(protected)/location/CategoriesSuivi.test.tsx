@@ -149,3 +149,23 @@ describe('🔴🔴 la suppression laisse un trou ; les catégories d’état ne 
     expect(readFileSync('app/(admin)/admin/(protected)/location/ParametresLocation.tsx', 'utf8')).toContain('data-pied-erreur={i}');
   });
 });
+
+describe('🔴 (Arno, 03/12/2026, retouches) enregistrée en haut, brouillon dessous ; la frise tient dans la largeur ; les chiffres centrés', () => {
+  it('l’ordre des frises, le repère dans chaque frise entre ses deux moitiés', async () => {
+    await monter();
+    expect([...container.querySelectorAll('[data-frise]')].map((f) => [f.getAttribute('data-frise'), f.querySelector('.cat-frise-titre')?.textContent])).toEqual([
+      ['actuelle', 'La configuration enregistrée'], ['modifiee', 'Votre brouillon (identique — tapez le début et la fin dans chaque bloc)']]);
+    for (const f of container.querySelectorAll('[data-frise]')) {
+      expect([...f.querySelector('.cat-axe')!.children].map((x) => x.getAttribute('data-moitie') ?? (x.hasAttribute('data-mur') ? 'repère' : null))).toEqual(['apres', 'repère', 'avant']);
+    }
+    expect([...container.querySelectorAll('[data-frise="modifiee"] [data-moitie="apres"] [data-bloc]')].map((b) => b.getAttribute('data-bloc'))).toEqual(['depasse']);
+    expect([...container.querySelectorAll('[data-frise="modifiee"] [data-moitie="avant"] [data-bloc]')].map((b) => b.getAttribute('data-bloc'))).toEqual(['alerte', 'a_venir']);
+  });
+  it('aucun défilement horizontal (blocs qui passent à la ligne), le repère au même endroit (trois colonnes), chiffres centrés et de même largeur', async () => {
+    const { CSS_CATEGORIES } = await import('./CategoriesSuivi');
+    expect(CSS_CATEGORIES).not.toContain('overflow-x');
+    expect(CSS_CATEGORIES).toContain('.cat-axe{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);');
+    expect(CSS_CATEGORIES).toContain('.cat-moitie{display:flex;flex-wrap:wrap;');
+    expect(CSS_CATEGORIES).toContain('.cat-champ-jours .cat-jours{width:3.4rem !important;min-height:32px !important;padding:0 4px !important;text-align:center}');
+  });
+});
