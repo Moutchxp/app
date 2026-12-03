@@ -6,7 +6,8 @@ import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo
 import { CONFIGS_SUIVIS } from '../../../../lib/suivis/configSuivis';
 import { pastilleDeCategorie, type ReserveModele } from '../../../../lib/suivis/modelesMail';
 import { BORNES, erreurNombre, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
-import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, erreursDesChaines, versSaisieChaine, type PermisChaine, type SaisieChaine } from './ChainesRelances';
+import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, erreursDesChaines, rangerPremier, versSaisieChaine, type PermisChaine, type ReglagesExemple, type SaisieChaine } from './ChainesRelances';
+import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
 import { ChampNombre } from './ChampNombre';
 import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
 import { ListeChoix } from './ListeChoix';
@@ -42,7 +43,16 @@ export interface EtatPiedSuivis { modifie: boolean; disponible: boolean; /** �
 export const PiedSuivisCtx = createContext<((p: EtatPiedSuivis | null) => void) | null>(null);
 
 /** Les valeurs refusées de la saisie, champ par champ (la clé : le `data-reglage` du champ). PUR. */
-export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie, permis: readonly PermisChaine[] = []): Record<string, string> {
+/** Les réglages des dates d'exemple tirés de la saisie (la carte 1), ou `null` si elle est illisible. PUR. */
+export function exempleDeLaSaisie(s: Saisie, mmjj: string): ReglagesExemple | null {
+  const ok = (t: string, b: readonly [number, number]) => erreurNombre(t, b) === null;
+  if (!ok(s.joursAvant, BORNES.joursAvant) || !ok(s.heureDebut, [0, 23]) || !ok(s.heureFin, [1, 24])) return null;
+  return { joursAvant: Number(s.joursAvant), reportJourOuvre: s.reportJourOuvre, heureDebut: Number(s.heureDebut), heureFin: Number(s.heureFin), mmjj };
+}
+/** 🔴🔴 (04/12/2026) la saisie avec le 1er mail de chaque chaîne rangé là où tombe son délai (la frise enregistrée). PUR. */
+export const saisieRangee = (s: Saisie, config: ConfigCategories | null | undefined): Saisie =>
+  (config == null ? s : { ...s, chaines: s.chaines.map((x) => rangerPremier(x, config, s.joursAvant)) });
+export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie, permis: readonly PermisChaine[] = [], config: ConfigCategories | null = null, mmjj = '03-15'): Record<string, string> {
   const e: Record<string, string> = {};
   const v = (k: string, t: string, b: readonly [number, number], u = ''): void => { const x = erreurNombre(t, b, u); if (x !== null) e[k] = x; };
   v('joursAvant', s.joursAvant, BORNES.joursAvant, 'jours'); v('heureDebut', s.heureDebut, [0, 23], 'h'); v('heureFin', s.heureFin, [1, 24], 'h');
@@ -56,7 +66,7 @@ export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie, permis: readon
   v('cadenceAlerteJours', s.cadenceAlerteJours, BORNES.cadence, 'jours');
   v('plafondMails', s.plafondMails, BORNES.plafondMails, 'mails'); v('plafondJours', s.plafondJours, BORNES.plafondJours, 'jours');
   // 🔴🔴 (04/12/2026) les chaînes d'escalade
-  Object.assign(e, erreursDesChaines(s.chaines, s, permis));
+  Object.assign(e, erreursDesChaines(saisieRangee(s, config).chaines, s, permis, config, exempleDeLaSaisie(s, mmjj)));
   return e;
 }
 const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x) => x.adresse === a)!.cle;
@@ -88,6 +98,7 @@ interface Donnees {
   envois: { le: string; jour: string; sorte: 'premier' | 'relance' | 'arret'; rang: number | null; raison: string | null; modele: string | null; logement: string; personne: string }[];
   journal: { le: string; libelle: string; ancienne: string; nouvelle: string; par: string }[];
   /** 🔴🔴 (04/12/2026) les modèles permis de chaque chaîne d'escalade */ permisChaines?: PermisChaine[];
+  /** 🔴🔴 (04/12/2026) la frise ENREGISTRÉE (les relances sont rangées dans ses catégories) */ categories?: ConfigCategories;
 }
 /** L'aperçu du premier mail, le même pour tous les suivis (Entretiens : `ApercuRappels` ; les autres : `ApercuSuiviAnnuel`). */
 interface VuePremier {
@@ -135,6 +146,8 @@ const versSaisie = (r: ReglagesSuivi): Saisie => ({
   plafondMails: String(r.plafondMails), plafondJours: String(r.plafondJours),
   chaines: r.chaines.map(versSaisieChaine),
 });
+/** La date d'exemple (« MM-JJ ») : le 15 mars ; la taxe foncière, son échéance. PUR. */
+const mmjjDe = (c: CleSuiviReglable, r: ReglagesSuivi): string => (c === 'taxe_fonciere' && r.echeanceMoisJour !== null ? r.echeanceMoisJour : '03-15');
 const nombre = (t: string): number | string => (/^\s*\d+\s*$/.test(t) ? Number(t) : t);
 function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
   const m = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(s.echeance);
@@ -144,7 +157,7 @@ function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
     periodicites: Object.fromEntries(Object.entries(s.periodicites).map(([k, v]) => [k, nombre(v)])),
     cadenceAlerteJours: nombre(s.cadenceAlerteJours),
     plafondMails: nombre(s.plafondMails), plafondJours: nombre(s.plafondJours),
-    chaines: s.chaines.map((x) => chaineDeLaSaisie(x, s)),
+    chaines: s.chaines.map((x) => chaineDeLaSaisie(x, s)),  // (la saisie arrive rangée : `saisieRangee`)
     ...(c === 'taxe_fonciere' ? { echeanceMoisJour: m === null ? s.echeance : `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, joursFenetre: nombre(s.joursFenetre), lancement: s.lancement } : {}),
   };
 }
@@ -179,9 +192,9 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   useEffect(() => {
     if (poserPied === null) return;
     if (d === null || saisie === null) { poserPied(null); return; }
-    const modifie = JSON.stringify(versCorps(cle, saisie)) !== JSON.stringify(versCorps(cle, versSaisie(d.reglages)));
+    const modifie = JSON.stringify(versCorps(cle, saisieRangee(saisie, d.categories))) !== JSON.stringify(versCorps(cle, saisieRangee(versSaisie(d.reglages), d.categories)));
     reglagesModifies.current = modifie;
-    const errReglages = Object.values(erreursDeLaSaisie(cle, saisie, d.permisChaines ?? []));
+    const errReglages = Object.values(erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [], d.categories ?? null, mmjjDe(cle, d.reglages)));
     const errCategories = etatCategories?.change === true ? etatCategories.erreurs : [];
     poserPied({ modifie: modifie || etatCategories?.change === true, disponible: d.disponible || etatCategories?.change === true, erreurs: errReglages.length + errCategories.length,
       listeErreurs: [...errCategories, ...errReglages.map((texte) => ({ texte }))], envoi, message: message !== null && message.carte === 'pied' ? { ok: message.ok, texte: message.texte } : null,
@@ -203,14 +216,14 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const r = d.reglages;
   const maj = (x: Partial<Saisie>): void => { setSaisie({ ...saisie, ...x }); setMessage(null); };
   // 🔴🔴 (Arno, 03/12/2026) les valeurs refusées CLAIREMENT, sous le champ (vide, négative, non entière, hors bornes) ; « Enregistrer » attend qu'il n'y en ait plus
-  const erreurs = erreursDeLaSaisie(cle, saisie, d.permisChaines ?? []);
+  const erreurs = erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [], d.categories ?? null, mmjjDe(cle, d.reglages));
   const erreurDe = (k: string): ReactNode => (erreurs[k] !== undefined ? <span className="pls-erreur" role="alert" data-erreur-champ={k}>{erreurs[k]}</span> : null);
   const enregistrer = async (carte: string): Promise<void> => {
-    if (Object.keys(erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [])).length > 0) { setMessage({ ok: false, carte, texte: 'Rien n’est enregistré : corrigez d’abord les valeurs signalées en rouge.' }); return; }
+    if (Object.keys(erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [], d.categories ?? null, mmjjDe(cle, d.reglages))).length > 0) { setMessage({ ok: false, carte, texte: 'Rien n’est enregistré : corrigez d’abord les valeurs signalées en rouge.' }); return; }
     setEnvoi(true); setMessage(null);
     try {
       const rep = await fetch(API_SUIVIS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-        body: JSON.stringify({ action: 'reglages', suivi: cle, reglages: versCorps(cle, saisie) }) });
+        body: JSON.stringify({ action: 'reglages', suivi: cle, reglages: versCorps(cle, saisieRangee(saisie, d.categories)) }) });
       const x = await rep.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; changements?: number; reglages?: ReglagesSuivi };
       if (x.etat === 'ok') {
         setMessage({ ok: true, carte, texte: x.changements === 0 ? 'Aucun changement : rien n’a été enregistré.'
@@ -300,11 +313,10 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           texteConfirmer={(v) => (v ? `Les relances partiront RÉELLEMENT aux ${qui}, depuis gestion@, ${texteCreneau(r)}, selon les délais ci-dessous : ${d.relances.relances.length} relance${d.relances.relances.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu. Elles s’arrêtent dès que le justificatif est enregistré.`
             : 'Plus aucune relance automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.')} />
         {/* 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE D'ESCALADE, une par destinataire — à la place des blocs « Après … » (séries par modèle du 03/12) */}
-        <ChainesRelances saisies={saisie.chaines} onChange={(chaines) => maj({ chaines })} premier={saisie} onPremier={(x) => maj(x)} permis={d.permisChaines ?? []}
-          erreurs={erreurs} erreurDe={erreurDe}
+        {d.categories !== undefined && <ChainesRelances saisies={saisieRangee(saisie, d.categories).chaines} onChange={(chaines) => maj({ chaines })} premier={saisie} onPremier={(x) => maj(x)}
+          permis={d.permisChaines ?? []} erreurs={erreurs} erreurDe={erreurDe} config={d.categories}
           plafond={erreurs.plafondMails === undefined && erreurs.plafondJours === undefined ? { plafondMails: Number(saisie.plafondMails), plafondJours: Number(saisie.plafondJours) } : null}
-          calendrier={erreurs.joursAvant === undefined && erreurs.heureDebut === undefined && erreurs.heureFin === undefined
-            ? { joursAvant: Number(saisie.joursAvant), reportJourOuvre: saisie.reportJourOuvre, heureDebut: Number(saisie.heureDebut), heureFin: Number(saisie.heureFin), mmjj: tf && r.echeanceMoisJour !== null ? r.echeanceMoisJour : '03-15' } : null} />
+          exemple={exempleDeLaSaisie(saisie, mmjjDe(cle, r))} repere={tf ? 'Échéance' : 'Date anniversaire'} />}
         <p className="plo-note">Chaque mail prérempli part une fois (son nombre d’envois) ; seul le dernier de la chaîne se répète. Chaque délai est compté depuis le dernier mail réellement envoyé au même destinataire, qu’il soit parti automatiquement ou à la main ; un mail envoyé à la main avec le modèle d’une étape compte comme cette étape. La date anniversaire passée, les étapes « avant la date » qui restent sont sautées. Jamais deux mails le même jour ; un mail par destinataire, qui regroupe toutes ses échéances dues. Tout s’arrête au justificatif enregistré, si le locataire est sorti, si le bien n’est plus en gestion, s’il n’y a plus d’adresse e-mail, ou à la fin de la chaîne (« relances épuisées, à traiter à la main ») ; la chaîne repart de zéro au cycle suivant.</p>
         {/* 🔴🔴 (Arno, 03/12/2026, 545) LE PLAFOND ANTI-HARCÈLEMENT : par destinataire, automatiques et manuels confondus */}
         <div className="pls-plafond" data-reglages-plafond>

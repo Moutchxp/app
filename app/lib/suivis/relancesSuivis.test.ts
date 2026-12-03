@@ -9,7 +9,9 @@ import type { ChaineRelance } from './chainesRelances';
  * envoyée à la main est faite ; le justificatif arrête tout, le cycle suivant repart ; le plafond retient. PUR. ══
  */
 const CH: ChaineRelance = { pour: 'locataire', renvoiJours: 15, etapes: [
-  { modele: 'rappel', delaiJours: 45, envois: 1 }, { modele: 'relance', delaiJours: 10, envois: 1 }, { modele: 'depasse', delaiJours: 10, envois: 3 }] };
+  { modele: 'rappel', delaiJours: 45, envois: 1, categorie: 'alerte' }, { modele: 'relance', delaiJours: 10, envois: 1, categorie: 'alerte' },
+  // 🔴 (04/12/2026) le 1er mail après la date : « 1 jour APRÈS LA DATE » (l'ancrage)
+  { modele: 'depasse', delaiJours: 1, envois: 3, categorie: 'depasse' }] };
 const R: ReglagesSuivi = { ...reglagesParDefaut('entretiens'), relancesActives: true, reportJourOuvre: false, chaines: [CH, { ...CH, pour: 'proprietaire' }] };
 const ECH = { cle: '12:2027-01-15', date: '2027-01-15', periodiciteMois: 12 };
 const A = ['durand@exemple.test'];
@@ -62,10 +64,10 @@ describe('🔴🔴 chaque étape intermédiaire part UNE fois ; la dernière se 
 });
 
 describe('🔴🔴 la date dépassée en cours de chaîne : les étapes « avant » sont sautées', () => {
-  it('l’étape ② due APRÈS la date ne part pas : la chaîne passe à l’urgence ; aucun mail « avant » après la date', () => {
+  it('l’étape ② due APRÈS la date ne part pas : la chaîne passe à l’urgence, ancrée sur la date (1 jour après) ; aucun mail « avant » après la date', () => {
     const u = unite({ mails: [m('2027-01-10', 'rappel')] }); // ② due le 20/01, après la date (15/01)
-    expect(planRelances([u], '2027-01-19', R, []).relances).toEqual([]);
-    const p = planRelances([u], '2027-01-20', R, []);
+    expect(planRelances([u], '2027-01-15', R, []).relances).toEqual([]);
+    const p = planRelances([u], '2027-01-16', R, []);
     expect(resume(p)).toEqual(['depasse e3/1']);
     for (let d = 16; d <= 31; d += 1) {
       const x = planRelances([u], `2027-01-${String(d).padStart(2, '0')}`, R, []);
@@ -154,7 +156,21 @@ describe('🔴🔴 la chaîne de départ : un seul mail par modèle', () => {
       }
     }
     expect(reglagesParDefaut('entretiens').chaines.map((ch) => [ch.pour, ch.etapes.map((e) => `${e.modele}:${e.delaiJours}`).join(' ')]))
-      .toEqual([['locataire', 'rappel:45 relance:15 depasse:15'], ['proprietaire', 'rappel:45 relance:15 depasse:15']]);
+      .toEqual([['locataire', 'rappel:45 relance:15 depasse:1'], ['proprietaire', 'rappel:45 relance:15 depasse:1']]);
+    // 🔴 (04/12/2026) rangée dans les catégories de la frise : « Alerte / À faire », puis « Entretien dépassé »
+    expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.categorie)).toEqual(['alerte', 'alerte', 'depasse']);
     expect(reglagesParDefaut('taxe_fonciere').chaines.map((ch) => ch.etapes.map((e) => e.modele))).toEqual([['demande', 'rappel', 'depasse']]);
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) l’ancrage du 1er mail après la date : X jours APRÈS LA DATE', () => {
+  it('l’urgence réglée à 10 jours après la date part le 25/01, quel que soit le jour du dernier mail avant la date ; un mail à la main après la date la repousse', () => {
+    const r10: ReglagesSuivi = { ...R, chaines: [{ ...CH, etapes: CH.etapes.map((e, k) => (k === 2 ? { ...e, delaiJours: 10 } : e)) }] };
+    const u = unite({ mails: [m('2026-12-01', 'rappel'), m('2026-12-11', 'relance')] });
+    expect(planRelances([u], '2027-01-24', r10, []).relances).toEqual([]);
+    expect(resume(planRelances([u], '2027-01-25', r10, []))).toEqual(['depasse e3/1']);
+    const v = unite({ mails: [m('2026-12-01', 'rappel'), m('2026-12-11', 'relance'), m('2027-01-20', null)] });
+    expect(planRelances([v], '2027-01-25', r10, []).relances).toEqual([]);
+    expect(resume(planRelances([v], '2027-01-30', r10, []))).toEqual(['depasse e3/1']);
   });
 });

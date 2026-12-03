@@ -2,7 +2,7 @@ import { query, withTransaction, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from '../location/sondeLocation';
 import { chainesDeDepart, differencesReglages, menuDuSuivi, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
-import { avecPremierMail, type ChaineRelance } from './chainesRelances';
+import { avecPremierMail, rangerChaine, type ChaineRelance } from './chainesRelances';
 import type { Bibliotheque } from './modelesMail';
 import type { EnvoiDuJournal, RaisonArret, SorteEnvoi } from './relancesSuivis';
 
@@ -57,12 +57,16 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
   };
   // 🔴🔴 (04/12/2026, 546) les chaînes : celles en base, sinon les chaînes de départ tirées de ces réglages ; la 1re étape = le premier mail
   const enBase = (await chainesDisponibles())
-    ? (await (q as typeof query)<{ pour: 'locataire' | 'proprietaire'; etapes: { modele: string; delai_jours: number; envois: number | null }[]; renvoi_jours: number }>(
+    ? (await (q as typeof query)<{ pour: 'locataire' | 'proprietaire'; etapes: { modele: string; delai_jours: number; envois: number | null; categorie?: string }[]; renvoi_jours: number }>(
       'SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine WHERE suivi = $1', [c])).rows : [];
-  lu.chaines = chainesDeDepart(c, lu).map((d) => {
+  // 🔴🔴 (04/12/2026) rangées dans les catégories de la frise ENREGISTRÉE ; une chaîne de la 546 (sans catégories) est rangée à la lecture, aux mêmes dates
+  const config = (await (await import('./categoriesSuiviRepo')).lireCategories(c, lu.joursFenetre ?? undefined)).config;
+  const { coteDuModeleSuivi } = await import('./reglagesSuivis');
+  lu.chaines = chainesDeDepart(c, lu, config).map((d) => {
     const x = enBase.find((y) => y.pour === d.pour);
-    const ch: ChaineRelance = x === undefined ? d : { pour: d.pour, renvoiJours: Number(x.renvoi_jours),
-      etapes: x.etapes.map((e) => ({ modele: e.modele, delaiJours: Number(e.delai_jours), envois: e.envois === null ? null : Number(e.envois) })) };
+    const ch: ChaineRelance = x === undefined ? d : rangerChaine({ pour: d.pour, renvoiJours: Number(x.renvoi_jours),
+      etapes: x.etapes.map((e) => ({ modele: e.modele, delaiJours: Number(e.delai_jours), envois: e.envois === null ? null : Number(e.envois), ...(e.categorie !== undefined ? { categorie: e.categorie } : {}) })) },
+      config, lu.joursAvant, (m) => coteDuModeleSuivi(c, m, d.pour));
     return avecPremierMail(ch, lu);
   });
   return lu;
@@ -92,7 +96,7 @@ export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant:
       if (a !== undefined && JSON.stringify(a) === JSON.stringify(ch)) continue;
       await q(`INSERT INTO gestion_suivi_chaine (suivi, pour, etapes, renvoi_jours, modifie_le, modifie_par) VALUES ($1, $2, $3::jsonb, $4, now(), $5)
                ON CONFLICT (suivi, pour) DO UPDATE SET etapes = EXCLUDED.etapes, renvoi_jours = EXCLUDED.renvoi_jours, modifie_le = now(), modifie_par = EXCLUDED.modifie_par`,
-        [c, ch.pour, JSON.stringify(ch.etapes.map((e) => ({ modele: e.modele, delai_jours: e.delaiJours, envois: e.envois }))), ch.renvoiJours, par]);
+        [c, ch.pour, JSON.stringify(ch.etapes.map((e) => ({ modele: e.modele, delai_jours: e.delaiJours, envois: e.envois, ...(e.categorie !== undefined ? { categorie: e.categorie } : {}) }))), ch.renvoiJours, par]);
     }
   }
   const avec543 = await relanceParModeleDisponible();

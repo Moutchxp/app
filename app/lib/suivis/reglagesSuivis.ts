@@ -2,7 +2,8 @@ import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
 import { catalogueDuSuivi, estClePerso, estSupprime, libelleDuModele, profilDuModele, type Bibliotheque } from './modelesMail';
-import { avecPremierMail, chaineDeDepart, coteParDefaut, destinatairesDuSuivi, erreursChaine, type ChaineRelance, type CoteEtape, type PourChaine } from './chainesRelances';
+import { avecPremierMail, chaineDeDepart, coteParDefaut, destinatairesDuSuivi, erreursChaine, rangerChaine, type ChaineRelance, type CoteEtape, type PourChaine } from './chainesRelances';
+import { configDeDepart, type ConfigCategories } from './categoriesSuivi';
 
 /**
  * ══ 🔴🔴 LES RÉGLAGES DES SUIVIS (Arno, 03/12/2026) — « Plus AUCUN délai ni date en dur : tout se règle dans la page du suivi, avec en valeur par défaut les
@@ -99,9 +100,13 @@ export function coteDuModeleSuivi(c: CleSuiviReglable, m: string, pour: PourChai
 function basesDuDestinataire(c: CleSuiviReglable, pour: PourChaine, reserve: 'rappel' | 'urgence'): string[] {
   return catalogueDuSuivi(c).filter((m) => m.pour === pour && m.reserve === reserve).map((m) => baseDeModele(m.cle));
 }
-/** LES CHAÎNES DE DÉPART d'un suivi, tirées de ses réglages d'avant (`chaineDeDepart`). PUR. */
-export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant' | 'relances'>): ChaineRelance[] {
-  return destinatairesDuSuivi(c).map((pour) => chaineDeDepart(pour, r, basesDuDestinataire(c, pour, 'rappel'), basesDuDestinataire(c, pour, 'urgence')[0] ?? null));
+/**
+ * LES CHAÎNES DE DÉPART d'un suivi, tirées de ses réglages d'avant (`chaineDeDepart`), 🔴🔴 (04/12/2026) RANGÉES dans les catégories de la frise
+ * (`config` ; absente : la configuration de départ) — les mêmes envois aux mêmes dates. PUR.
+ */
+export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant' | 'relances'>, config: ConfigCategories = configDeDepart(c)): ChaineRelance[] {
+  return destinatairesDuSuivi(c).map((pour) => rangerChaine(chaineDeDepart(pour, r, basesDuDestinataire(c, pour, 'rappel'), basesDuDestinataire(c, pour, 'urgence')[0] ?? null),
+    config, r.joursAvant, (m) => coteDuModeleSuivi(c, m, pour)));
 }
 /**
  * Les modèles PERMIS dans une chaîne (clés rangées comme la chaîne : base d'un modèle d'origine, clé d'un modèle ajouté) : « avant » = « Avant date
@@ -279,7 +284,9 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
       const actuelle = actuels.chaines.find((y) => y.pour === pour)!;
       if (x === undefined) { lues.push(avecPremierMail(actuelle, out)); continue; }
       const etapes = Array.isArray(x.etapes) ? (x.etapes as Record<string, unknown>[]).map((e) => ({ modele: typeof e?.modele === 'string' ? e.modele : '',
-        delaiJours: typeof e?.delaiJours === 'number' ? e.delaiJours : Number.NaN, envois: e?.envois === null ? null : typeof e?.envois === 'number' ? e.envois : Number.NaN })) : [];
+        delaiJours: typeof e?.delaiJours === 'number' ? e.delaiJours : Number.NaN, envois: e?.envois === null ? null : typeof e?.envois === 'number' ? e.envois : Number.NaN,
+        // 🔴 (04/12/2026) la catégorie de la frise où le mail est rangé (contrôlée à l'écran contre la frise enregistrée)
+        ...(typeof e?.categorie === 'string' && /^[a-z0-9_]{1,40}$/.test(e.categorie) ? { categorie: e.categorie } : {}) })) : [];
       const ch = avecPremierMail({ pour, etapes, renvoiJours: typeof x.renvoiJours === 'number' ? x.renvoiJours : Number.NaN }, out);
       const err = erreursChaine(ch, modelesPermisChaine(c, pour, biblioSaisie), (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie));
       const premiere = Object.values(err)[0];
@@ -367,9 +374,11 @@ export const periodiciteParDefaut = (r: Pick<ReglagesSuivi, 'periodicites'>, sor
 /** Une chaîne en une ligne (le journal, l'écran) : « ① Rappel d’entretien (1 envoi, 45 j avant la date) → ② … (puis tous les 15 j, 3 fois) ». PUR. */
 export function texteChaine(c: CleSuiviReglable, ch: ChaineRelance, biblio?: Bibliotheque | null): string {
   const n = ch.etapes.length;
+  const iApres = ch.etapes.findIndex((e, k) => k > 0 && coteDuModeleSuivi(c, e.modele, ch.pour, biblio) === 'apres');
   return ch.etapes.map((e, k) => {
     const nom = libelleEtape(c, e.modele, ch.pour, biblio);
-    const quand = k === 0 ? `${e.delaiJours} j avant la date` : `${e.delaiJours} j après`;
+    // 🔴 (04/12/2026) l'ancrage : avant la date (le 1er), après la date (le 1er après le mur), après le précédent (les autres)
+    const quand = k === 0 ? `${e.delaiJours} j avant la date` : k === iApres ? `${e.delaiJours} j après la date` : `${e.delaiJours} j après`;
     if (k < n - 1) return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom} (${e.envois ?? 1} envoi${(e.envois ?? 1) > 1 ? 's' : ''}, ${quand})`;
     return `${'①②③④⑤⑥⑦⑧⑨⑩'[k] ?? `${k + 1}.`} ${nom} (${quand} ; puis tous les ${ch.renvoiJours} j, ${e.envois === null ? 'sans limite' : `${e.envois} fois`})`;
   }).join(' → ');

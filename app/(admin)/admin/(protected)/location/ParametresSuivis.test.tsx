@@ -7,6 +7,7 @@ import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type Adres
 import { lireEtatModale } from './etatModaleParametres';
 import { libelleEtape, modelesPermisChaine, reglagesParDefaut, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
 import { destinatairesDuSuivi } from '../../../../lib/suivis/chainesRelances';
+import { configDeDepart } from '../../../../lib/suivis/categoriesSuivi';
 
 /**
  * ══ 🔴🔴 (Arno, 03/12/2026) PARAMÈTRES LOCATION › « SUIVIS » — un sous-onglet par suivi, chacun SA page ; les 6 cartes dans le même ordre pour tous (et les
@@ -48,7 +49,7 @@ beforeEach(() => {
       return ok({ disponible: true, reglages: r, defauts: r, menu: r.relances.map((x) => ({ cle: x.modele, libelle: x.modele })), relancables: [],
         relances: { disponible: true, actives: false, jour: '2026-12-04', relances: [{ cle: '5-p2:p2', logement: '5 rue _TEST', nom: '_TEST Martin', a: ['martin@exemple.test'], rang: 1, modele: 'Rappel', origine: 'Rappel', dernier: '2026-11-20' }], arrets: [], ignores: [] },
         envois: [{ le: '03/12/2026 09:06', jour: '2026-12-03', sorte: 'premier', rang: null, raison: null, modele: 'rappel', logement: '5 rue _TEST', personne: 'p2' }],
-        journal: [{ le: '03/12/2026 10:00', libelle: 'Premier mail : jours avant l’échéance', ancienne: '15', nouvelle: '20', par: 'a.jorel@sansvisavis.com' }], permisChaines: permisDe(c) });
+        journal: [{ le: '03/12/2026 10:00', libelle: 'Premier mail : jours avant l’échéance', ancienne: '15', nouvelle: '20', par: 'a.jorel@sansvisavis.com' }], permisChaines: permisDe(c), categories: configDeDepart(c) });
     }
     if (url.includes('rappelsEntretien=')) return ok({ disponible: true, interrupteur: { actif: false, poseLe: null, posePar: null }, jour: '2026-12-04', reglages: reglagesParDefaut('entretiens'),
       rappels: [], ignores: [{ cle: '8-2', logement: '8 rue _TEST', locataire: '_TEST Petit', raison: 'date_depassee', entretiens: ['Chaudière'], motif: 'date anniversaire dépassée : le modèle « Entretien dépassé — urgence » est à envoyer à la main' }], passages: [] });
@@ -95,15 +96,27 @@ describe('🔴🔴 les cartes', () => {
     expect((container.querySelector('[data-reglage="reportJourOuvre"]') as HTMLInputElement).checked).toBe(true);
     expect(container.querySelector('[data-reglage="modelePremier"]')).not.toBeNull();
   });
-  it('carte 2 : relances DÉSACTIVÉES ; la CHAÎNE d’escalade de chaque destinataire (à la place des blocs « Après … ») ; sa phrase-résumé', async () => {
+  it('carte 2 : relances DÉSACTIVÉES ; un bloc par CATÉGORIE de la frise enregistrée (ordre de lecture, mur à sa place), une piste par destinataire ; les mails avec délai et date d’exemple', async () => {
     await monter('entretiens');
     expect(container.querySelector('[data-rlc-interrupteur]')?.getAttribute('data-rlc-interrupteur')).toBe('coupe');
     expect(container.querySelectorAll('[data-reglage-relance]')).toHaveLength(0);
-    expect([...container.querySelectorAll('[data-chaine]')].map((x) => x.getAttribute('data-chaine'))).toEqual(['locataire', 'proprietaire']);
-    expect([...container.querySelectorAll('[data-chaine="locataire"] [data-chaine-etape]')].map((x) => x.getAttribute('data-chaine-etape'))).toEqual(['locataire.0', 'locataire.1', 'locataire.2']);
-    // le mur « Date anniversaire » entre la dernière étape « avant » et la première « après »
-    const ordre = [...container.querySelector('[data-chaine="locataire"] .chn-etapes')!.children].map((x) => (x.hasAttribute('data-chaine-mur') ? 'MUR' : x.getAttribute('data-chaine-etape') ?? '+'));
-    expect(ordre).toEqual(['locataire.0', '+', 'locataire.1', '+', 'MUR', 'locataire.2', '+']);
+    // 🔴🔴 (Arno, 04/12/2026) les catégories temporelles, dans le sens du temps ; le mur entre « avant » et « après » ; pas les catégories d'état
+    const ordre = [...container.querySelector('.chn-blocs')!.children].map((x) => (x.hasAttribute('data-chaine-mur') ? 'MUR' : x.getAttribute('data-categorie-relance')));
+    expect(ordre).toEqual(['a_venir', 'alerte', 'MUR', 'depasse']);
+    expect([...container.querySelectorAll('[data-categorie-relance="alerte"] [data-piste]')].map((x) => x.getAttribute('data-piste'))).toEqual(['alerte.locataire', 'alerte.proprietaire']);
+    expect(container.querySelectorAll('[data-categorie-relance="a_venir"] [data-piste-vide]')).toHaveLength(2);
+    const mails = (bloc: string, pour: string) => [...container.querySelectorAll(`[data-piste="${bloc}.${pour}"] [data-chaine-etape]`)].map((x) => x.getAttribute('data-chaine-etape'));
+    expect(mails('alerte', 'locataire')).toEqual(['locataire.0', 'locataire.1']);
+    expect(mails('depasse', 'locataire')).toEqual(['locataire.2']);
+    expect(mails('alerte', 'proprietaire')).toEqual(['proprietaire.0', 'proprietaire.1']);
+    // les ancrages : avant la date (le 1er), après le précédent, après la date (le 1er après le mur)
+    expect(['0', '1', '2'].map((k) => container.querySelector(`[data-ancrage="locataire.${k}"]`)?.textContent)).toEqual(['jours avant la date', 'jours après le mail précédent', 'jours après la date']);
+    expect((container.querySelector('[data-reglage="chaine.locataire.2.delaiJours"]') as HTMLInputElement).value).toBe('1');
+    // la date d'exemple de chaque mail = celle du calendrier
+    const cal = [...container.querySelectorAll('[data-chaine="locataire"] [data-evenement]')].map((x) => x.textContent!.split(' — ')[0]);
+    expect(['0', '1', '2'].map((k) => container.querySelector(`[data-date-exemple="locataire.${k}"]`)?.textContent)).toEqual(cal.slice(0, 3).map((d) => `≈ ${d}`));
+    expect(container.querySelector('[data-envois-total="locataire"]')?.textContent).toBe('envois au total (le mail + 2 renvois)');
+    expect(container.querySelector('[data-piste="alerte.proprietaire"] [data-premier-mail]')?.textContent).toBe('Le premier mail (carte 1) — commun au locataire et au propriétaire.');
     expect(container.querySelector('[data-bornes-periodicite]')).not.toBeNull();
     // 🔴 (vérification à l'écran, 03/12/2026) les champs ont leur bordure : on voit qu'ils se modifient
     expect(document.head.innerHTML + container.innerHTML).toContain('.pls-saisie{min-height:44px;border:1px solid var(--color-svv-line-strong)');
@@ -112,8 +125,8 @@ describe('🔴🔴 les cartes', () => {
     expect(champs.length).toBeGreaterThan(10);
     expect(champs.filter((c) => !c.classList.contains('pls-saisie'))).toEqual([]);
     expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).toBe('Au maximum 5 mails pour ce dossier par cycle : 1 « Rappel d’entretien », 1 « Relance — entretien à prévoir », puis « Entretien dépassé — urgence » et 2 renvois (tous les 15 jours). Tout s’arrête dès que le justificatif est enregistré.');
-    // la 1re étape EST le premier mail de la carte 1 : son délai est le même champ (« jours avant »)
     expect((container.querySelector('[data-reglage="chaine.locataire.0.delaiJours"]') as HTMLInputElement).value).toBe('45');
+    expect(container.querySelectorAll('[data-erreur-champ]')).toHaveLength(0);
   });
   it('l’interrupteur des relances : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {
     await monter('assurance-pno');
@@ -175,20 +188,32 @@ describe('🔴🔴 les adresses : un sous-onglet par adresse ; les anciennes red
   });
 });
 
-describe('🔴🔴 (Arno, 04/12/2026) carte 2 : insérer, retirer, déplacer une étape', () => {
-  it('« + » avant l’urgence propose le premier modèle « avant » pas encore dans la chaîne ; ✕ le retire ; un modèle ajouté n’y entre que si on l’y place', async () => {
+describe('🔴🔴 (Arno, 04/12/2026) carte 2 : ajouter, retirer, réordonner un mail dans sa catégorie ; le contrôle « hors de sa catégorie »', () => {
+  it('« + » dans « Alerte / À faire » ajoute un mail avant la date (un modèle « avant » pas encore dans la chaîne) ; ◀ ▶ dans la catégorie ; ✕ le retire', async () => {
     ajoutesAvant = [{ cle: 'perso_4', libelle: '_TEST modèle ajouté' }];
-    await monter('assurance-locataire');
-    expect([...container.querySelectorAll('[data-chaine-etape]')]).toHaveLength(3);
-    await act(async () => { (container.querySelector('[data-chaine-plus="locataire.2"]') as HTMLButtonElement).click(); }); await calmer();
-    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).toContain('1 « Demande d’attestation d’assurance habitation », puis « Attestation non reçue — urgence »');
-    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).not.toContain('_TEST modèle ajouté');
-    await act(async () => { (container.querySelector('[data-chaine-retirer="locataire.2"]') as HTMLButtonElement).click(); }); await calmer();
-    expect([...container.querySelectorAll('[data-chaine-etape]')]).toHaveLength(3);
-    // la 1re étape (le premier mail) ne se retire pas ; l'ordre se change par ◀ ▶
+    await monter('entretiens');
+    await act(async () => { (container.querySelector('[data-chaine-plus="locataire.alerte"]') as HTMLButtonElement).click(); }); await calmer();
+    expect([...container.querySelectorAll('[data-piste="alerte.locataire"] [data-chaine-etape]')].map((x) => x.getAttribute('data-chaine-etape'))).toEqual(['locataire.0', 'locataire.1', 'locataire.2']);
+    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).toContain('1 « _TEST modèle ajouté », puis « Entretien dépassé — urgence »');
+    // ◀ : le mail passe avant « Relance » (dans la même catégorie) ; le 1er mail (carte 1) ne bouge pas
+    await act(async () => { (container.querySelector('[data-chaine-avant="locataire.2"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).toContain('1 « Rappel d’entretien », 1 « _TEST modèle ajouté », 1 « Relance — entretien à prévoir »');
+    expect((container.querySelector('[data-chaine-avant="locataire.1"]') as HTMLButtonElement).disabled).toBe(true);
     expect(container.querySelector('[data-chaine-retirer="locataire.0"]')).toBeNull();
-    await act(async () => { (container.querySelector('[data-chaine-apres="locataire.1"]') as HTMLButtonElement).click(); }); await calmer();
-    expect(container.querySelector('[data-erreur-champ="chaine.locataire.2.modele"]')?.textContent).toBe('Un mail « avant la date » ne peut pas suivre un mail « après la date » : déplacez-le avant la date anniversaire.');
+    await act(async () => { (container.querySelector('[data-chaine-retirer="locataire.1"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelectorAll('[data-piste="alerte.locataire"] [data-chaine-etape]')).toHaveLength(2);
+    expect(container.querySelector('[data-phrase-chaine="locataire"]')?.textContent).not.toContain('_TEST modèle ajouté');
+  });
+  it('un mail dont la date tombe HORS de sa catégorie : en rouge sous le mail, « Enregistrer » grisé', async () => {
+    await act(async () => { root.render(createElement(Pied)); }); await calmer();
+    await saisir('chaine.locataire.1.delaiJours', '50'); await calmer();
+    expect(container.querySelector('[data-erreur-champ="chaine.locataire.1.categorie"]')?.textContent).toMatch(/^Ce mail partirait le \d+(er)? \S+, donc dans « Entretien dépassé », pas dans « Alerte \/ À faire »\.$/);
+    expect(boutonPied().disabled).toBe(true);
+    // « + » dans « À venir » : un mail AVANT le premier mail — sa date tombe dans « Alerte / À faire »
+    await saisir('chaine.locataire.1.delaiJours', '15'); await calmer();
+    await act(async () => { (container.querySelector('[data-chaine-plus="locataire.a_venir"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-piste="a_venir.locataire"] [data-erreur-champ$=".categorie"]')?.textContent).toMatch(/pas dans « À venir »\.$/);
+    expect(posts).toEqual([]);
   });
 });
 

@@ -237,6 +237,9 @@ export async function GET(request: Request): Promise<Response> {
         disponible: await reglagesDisponibles(), reglages: await lireReglagesSuivi(c), defauts: reglagesParDefaut(c),
         menu: modeles(menuDuSuivi(c, biblio)), relancables: modeles(MODELES_RELANCABLES[c]),
         relances: await apercuRelances(c), envois: await derniersEnvois(c), journal: await journalDesReglages(c),
+        // 🔴🔴 (Arno, 04/12/2026) la frise ENREGISTRÉE : les relances sont rangées dans ses catégories
+        categories: await (async () => { const rg = await lireReglagesSuivi(c);
+          return (await (await import('../../../../lib/suivis/categoriesSuiviRepo')).lireCategories(c, rg.joursFenetre ?? undefined)).config; })(),
         // 🔴🔴 (Arno, 04/12/2026) les chaînes d'escalade : par destinataire, les modèles permis de chaque côté de la date (libellés du destinataire)
         permisChaines: await (async () => {
           const { destinatairesDuSuivi } = await import('../../../../lib/suivis/chainesRelances');

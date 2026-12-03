@@ -108,7 +108,10 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
     }
     const etape = ch.etapes[suivant];
     const delai = suivant === courant && suivant === derniere ? ch.renvoiJours : etape.delaiJours;
-    let du = ajouterJours(dernier, delai);
+    // 🔴🔴 (Arno, 04/12/2026) l'ANCRAGE : le 1er mail après la date part X jours APRÈS LA DATE (ou après le dernier mail, s'il est plus tard : un mail à la
+    //    main le repousse) ; les autres, X jours après le dernier mail ; un mail « après » ne part jamais avant le lendemain de la date
+    const iApres = ch.etapes.findIndex((e, k) => k > 0 && coteDe(e.modele, u.pour) === 'apres');
+    let du = suivant === iApres && suivant !== courant ? ajouterJours(dernier > date ? dernier : date, delai) : ajouterJours(dernier, delai);
     if (coteDe(etape.modele, u.pour) === 'apres' && du <= date) du = ajouterJours(date, 1);
     if (r.reportJourOuvre) du = jourOuvreAPartirDe(du);
     if (du > jour) continue;

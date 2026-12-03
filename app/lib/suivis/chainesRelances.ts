@@ -12,6 +12,9 @@
  *     sont SAUTÉES ;
  *   · les modèles d'origine sont rangés par leur clé de BASE (« rappel » vaut « p_rappel » pour le propriétaire) ; un modèle ajouté par sa clé (« p_perso_3 »).
  */
+import { indiceTemporel, type ConfigCategories } from './categoriesSuivi';
+import { ajouterJours, joursAvant, jourOuvreAPartirDe } from './moteurSuivi';
+
 /** La base d'une clé de modèle (« p_rappel » → « rappel ») — la même règle que `reglagesSuivis.baseDeModele` (ce module ne l'importe pas : pas de cycle). PUR. */
 const baseDeModele = (m: string): string => (m.startsWith('p_') ? m.slice(2) : m);
 
@@ -21,6 +24,12 @@ export interface EtapeChaine {
   modele: string;
   /** 1re étape : jours AVANT la date anniversaire (= `joursAvant`) ; suivantes : jours APRÈS l'envoi précédent */ delaiJours: number;
   /** le nombre d'envois de ce mail ; la DERNIÈRE étape : `null` = sans limite */ envois: number | null;
+  /**
+   * 🔴🔴 (Arno, 04/12/2026) la CATÉGORIE de la frise (enregistrée) où ce mail est rangé ; absente : une chaîne d'avant (546), rangée à la lecture
+   * (`rangerChaine`). L'ANCRAGE du délai suit le rangement : le 1er mail de la chaîne, X jours AVANT la date ; le 1er mail après la date, X jours APRÈS la
+   * date ; les autres, X jours après le mail précédent.
+   */
+  categorie?: string;
 }
 export interface ChaineRelance { pour: PourChaine; etapes: EtapeChaine[]; /** la dernière étape : renvoyée tous les N jours */ renvoiJours: number }
 
@@ -120,3 +129,101 @@ export function phraseChaine(ch: ChaineRelance, libelle: (m: string) => string, 
 /** La phrase sous la case « sans limite ». PUR. */
 export const phraseSansLimite = (p: { plafondMails: number; plafondJours: number }): string =>
   `Le plafond de ${p.plafondMails} mails sur ${p.plafondJours} jours s’applique toujours ; augmentez-le si vous voulez relancer davantage.`;
+
+// ── 🔴🔴 (Arno, 04/12/2026) LES MAILS RANGÉS DANS LES CATÉGORIES DE LA FRISE ─────────────────────────────────────────────────────────────────────────────
+/** L'indice du premier mail « après la date » de la chaîne (son délai se compte depuis la date), ou -1. PUR. */
+export const premierApresLaDate = (ch: ChaineRelance, cote: (m: string) => CoteEtape = coteParDefaut): number => ch.etapes.findIndex((e, k) => k > 0 && cote(e.modele) === 'apres');
+/** Le jour d'un envoi : reporté au jour ouvré suivant si la case est cochée. PUR. */
+const ouvre = (j: string, report: boolean): string => (report ? jourOuvreAPartirDe(j) : j);
+/**
+ * LES DATES D'EXEMPLE de chaque mail (son PREMIER envoi) pour une date anniversaire `date`, sans mail à la main ni justificatif : le 1er mail `joursAvant`
+ * avant la date ; le 1er mail après la date, X jours après la date (ou après le dernier envoi s'il est plus tard) ; les autres, X jours après le dernier envoi
+ * (un mail à plusieurs envois : chaque envoi à son délai). Le même calcul que le moteur (`planRelances`) : une épreuve le tient. PUR.
+ */
+export function datesExemple(ch: ChaineRelance, date: string, r: { joursAvant: number; reportJourOuvre: boolean }, cote: (m: string) => CoteEtape = coteParDefaut): string[] {
+  const iApres = premierApresLaDate(ch, cote);
+  const out: string[] = [];
+  let dernier = ouvre(ajouterJours(date, -r.joursAvant), r.reportJourOuvre);
+  ch.etapes.forEach((e, k) => {
+    if (k === 0) { out.push(dernier); dernier = repete(dernier, e, k, ch, r.reportJourOuvre); return; }
+    const premier = k === iApres ? ouvre(ajouterJours(dernier > date ? dernier : date, e.delaiJours), r.reportJourOuvre) : ouvre(ajouterJours(dernier, e.delaiJours), r.reportJourOuvre);
+    out.push(premier);
+    dernier = repete(premier, e, k, ch, r.reportJourOuvre);
+  });
+  return out;
+}
+/** Le dernier envoi d'un mail à plusieurs envois (la dernière étape : ses renvois ne comptent pas pour la suite — il n'y a pas de suite). PUR. */
+function repete(premier: string, e: EtapeChaine, k: number, ch: ChaineRelance, report: boolean): string {
+  if (k === ch.etapes.length - 1 || e.envois === null || e.envois <= 1) return premier;
+  let d = premier;
+  for (let i = 1; i < e.envois; i += 1) d = ouvre(ajouterJours(d, e.delaiJours), report);
+  return d;
+}
+/** La catégorie temporelle d'un jour d'envoi pour la date `date` (son identifiant). PUR. */
+export const categorieDuJour = (config: ConfigCategories, date: string, jour: string): string => config.temporelles[indiceTemporel(config.coupures, joursAvant(date, jour))].id;
+/** Le côté de la date d'une catégorie temporelle (`null` : inconnue). PUR. */
+export function coteCategorie(config: ConfigCategories, id: string): CoteEtape | null {
+  const k = config.temporelles.findIndex((x) => x.id === id);
+  if (k < 0) return null;
+  return (k < config.coupures.length ? config.coupures[k] : Infinity) <= 0 ? 'apres' : 'avant';
+}
+/** Les catégories temporelles dans l'ordre de LECTURE (le sens du temps : la plus lointaine avant la date à gauche, la plus dépassée à droite). PUR. */
+export const categoriesDansLOrdre = (config: ConfigCategories): ConfigCategories['temporelles'] => [...config.temporelles].reverse();
+
+/**
+ * LA CONVERSION d'une chaîne d'avant (546, sans catégories) : chaque mail rangé dans la catégorie où il tombe (calcul en jours, sans report au jour ouvré),
+ * et le délai du 1er mail après la date converti à l'ancrage « X jours après la date » pour garder les MÊMES dates (l'ancienne règle : délai après le mail
+ * précédent, jamais avant le lendemain de la date). Une chaîne déjà rangée est rendue telle quelle. PUR.
+ */
+export function rangerChaine(ch: ChaineRelance, config: ConfigCategories, joursAvantDate: number, cote: (m: string) => CoteEtape = coteParDefaut): ChaineRelance {
+  if (ch.etapes.every((e) => e.categorie !== undefined)) return ch;
+  const iApres = premierApresLaDate(ch, cote);
+  const ref = '2000-07-01'; // une date sans importance : seuls les écarts en jours comptent
+  let decalage = -joursAvantDate; // le jour du dernier envoi, en jours par rapport à la date (négatif : avant)
+  const etapes = ch.etapes.map((e, k) => {
+    let delai = e.delaiJours;
+    if (k > 0) {
+      // l'ancienne règle : max(dernier + délai, lendemain de la date) ; la nouvelle : max(date, dernier) + X — X = l'écart à la date (dernier envoi encore
+      //    avant la date), sinon le même délai (dernier envoi déjà après la date)
+      if (k === iApres) { if (decalage > 0) { decalage += e.delaiJours; } else { delai = Math.max(decalage + e.delaiJours, 1); decalage = delai; } }
+      else decalage += e.delaiJours;
+    }
+    const premier = decalage;
+    if (k < ch.etapes.length - 1 && e.envois !== null && e.envois > 1) decalage += (e.envois - 1) * e.delaiJours;
+    const c = cote(e.modele);
+    // un mail « avant » que le calcul placerait après la date : dans la dernière catégorie avant la date (le moteur le sautera — signalé à l'écran)
+    const jour = ajouterJours(ref, c === 'avant' ? Math.min(premier, 0) : Math.max(premier, 1));
+    return { ...e, delaiJours: delai, categorie: e.categorie ?? categorieDuJour(config, ref, jour) };
+  });
+  return { ...ch, etapes };
+}
+
+/**
+ * LES ERREURS DE RANGEMENT (clé du champ → phrase) : un mail dont la date d'exemple ne tombe PAS dans sa catégorie (« ce mail partirait le 20 février, donc
+ * dans « Alerte / À faire », pas dans « À venir » ») ; un modèle du mauvais côté du mur ; une catégorie inconnue. PUR.
+ */
+export function erreursRangement(ch: ChaineRelance, config: ConfigCategories, date: string, r: { joursAvant: number; reportJourOuvre: boolean },
+  cote: (m: string) => CoteEtape, enLettres: (d: string) => string): Record<string, string> {
+  const e: Record<string, string> = {};
+  const nom = (id: string): string => config.temporelles.find((x) => x.id === id)?.nom ?? id;
+  const dates = datesExemple(ch, date, r, cote);
+  // la catégorie se juge en JOURS (les périodes de la frise sont des nombres de jours) : sans le report au jour ouvré, qui décale d'un week-end un mail
+  //    réglé au bord d'une période (le mail du jour même de la date) — la date montrée, elle, est celle du calendrier
+  const enJours = datesExemple(ch, date, { ...r, reportJourOuvre: false }, cote);
+  ch.etapes.forEach((x, k) => {
+    const cle = `chaine.${ch.pour}.${k}.categorie`;
+    if (x.categorie === undefined) return;
+    const cc = coteCategorie(config, x.categorie);
+    if (cc === null) { e[cle] = 'Cette catégorie n’existe plus dans la frise enregistrée : rangez ce mail dans une autre.'; return; }
+    if (cote(x.modele) !== cc) {
+      e[`chaine.${ch.pour}.${k}.modele`] = cc === 'avant' ? 'Avant la date, seulement un modèle « Avant date anniversaire » (ou la « Demande initiale »).'
+        : 'Après la date, seulement un modèle « Après date anniversaire / urgence ».';
+      return;
+    }
+    const ou = categorieDuJour(config, date, enJours[k]);
+    if (ou !== x.categorie) e[cle] = `Ce mail partirait le ${enLettres(dates[k])}, donc dans « ${nom(ou)} », pas dans « ${nom(x.categorie)} ».`;
+  });
+  return e;
+}
+/** 🔴 (04/12/2026) la catégorie du 1er mail SUIT son délai (la carte 1, « jours avant la date ») : celle où tombe J − joursAvant. PUR. */
+export const categorieDuPremier = (config: ConfigCategories, joursAvantDate: number): string => config.temporelles[indiceTemporel(config.coupures, joursAvantDate)].id;

@@ -19,6 +19,8 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
     return { rows: r === null ? [] : [{ jours_avant: r.joursAvant, heure_debut: r.heureDebut, heure_fin: r.heureFin, report_jour_ouvre: r.reportJourOuvre, modele_premier: r.modelePremier,
       relances_actives: r.relancesActives, periodicites: r.periodicites, echeance_mois_jour: r.echeanceMoisJour, jours_fenetre: r.joursFenetre, lancement: r.lancement, cadence_alerte_jours: r.cadenceAlerteJours }] };
   }
+  // 🔴 (04/12/2026) la frise enregistrée : pas de table → la configuration de départ
+  if (s.startsWith("SELECT to_regclass('public.gestion_suivi_categories')")) return { rows: [{ ok: false }] };
   // 🔴 (04/12/2026, 546) les chaînes d'escalade du réglage posé
   if (s.startsWith('SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine')) return { rows: (h.reglages?.chaines ?? []).map((ch) => ({ pour: ch.pour, renvoi_jours: ch.renvoiJours,
     etapes: ch.etapes.map((e) => ({ modele: e.modele, delai_jours: e.delaiJours, envois: e.envois })) })) };
@@ -94,15 +96,15 @@ describe('🔴🔴 les réglages en base', () => {
     expect(ecritures()).toEqual([]);
     expect(h.sql.find((x) => x.s.startsWith('SELECT jours_avant'))?.s).toContain('FOR UPDATE');
     // 🔴 (04/12/2026) la chaîne du locataire : l'urgence renvoyée 5 fois ; le délai du premier mail n'ajoute pas de ligne « chaîne » (il a la sienne)
-    const loc = { pour: 'locataire', renvoiJours: 15, etapes: [{ modele: 'rappel', delaiJours: 30, envois: 1 }, { modele: 'relance', delaiJours: 15, envois: 1 }, { modele: 'depasse', delaiJours: 15, envois: 5 }] };
+    const loc = { pour: 'locataire', renvoiJours: 15, etapes: [{ modele: 'rappel', delaiJours: 30, envois: 1, categorie: 'alerte' }, { modele: 'relance', delaiJours: 15, envois: 1, categorie: 'alerte' }, { modele: 'depasse', delaiJours: 1, envois: 5, categorie: 'depasse' }] };
     const r = await enregistrerReglagesSuivi('entretiens', { joursAvant: 30, chaines: [loc] }, { id: 5, libelle: '_TEST a.jorel' });
     expect(r).toMatchObject({ etat: 'ok', changements: 2 });
     const journal = ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_reglage_journal'));
     expect(journal.map((x) => x.p)).toEqual([
       ['entretiens', 'joursAvant', 'Premier mail : jours avant l’échéance', '45', '30', 5, '_TEST a.jorel'],
       ['entretiens', 'chaine.locataire', 'Chaîne de relance (locataire)',
-        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (15 j après ; puis tous les 15 j, 3 fois)',
-        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (15 j après ; puis tous les 15 j, 5 fois)', 5, '_TEST a.jorel'],
+        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (1 j après la date ; puis tous les 15 j, 3 fois)',
+        '① Rappel d’entretien (1 envoi, 30 j avant la date) → ② Relance — entretien à prévoir (1 envoi, 15 j après) → ③ Entretien dépassé — urgence (1 j après la date ; puis tous les 15 j, 5 fois)', 5, '_TEST a.jorel'],
     ]);
     expect(ecritures().filter((x) => x.s.startsWith('INSERT INTO gestion_suivi_chaine')).map((x) => x.p[1])).toEqual(['locataire', 'proprietaire']);
   });
