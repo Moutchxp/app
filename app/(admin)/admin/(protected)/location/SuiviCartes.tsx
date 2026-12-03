@@ -15,14 +15,18 @@ export type TonCompteur = 'rouge' | 'vert' | null;
 const CLASSE_COMPTEUR: Record<'rouge' | 'vert' | 'neutre', string> = { rouge: 'vgp-pastille', vert: 'vgp-pastille vgp-pastille--vert', neutre: 'loc-pastille' };
 
 /** Un bloc de catégorie : `classes` s'ajoute à `vgp-bloc vgp-cat` ; `enTete` : ce qui suit le compteur dans le titre (visible replié). */
-export function BlocCategorieSuivi({ classes, donnees, titre, compteur, ton, ouvert, onBasculer, onClicTitre, enTete, children }: {
+/** 🔴 (03/12/2026) plus petit et plus discret que le titre, la couleur du titre (lisible AA en Clair et en Sombre, comme lui). */
+export const STYLE_FENETRE = { fontSize: '.8rem', fontWeight: 500, marginLeft: '.5rem' } as const;
+export function BlocCategorieSuivi({ classes, donnees, titre, compteur, ton, ouvert, onBasculer, onClicTitre, enTete, fenetre, children }: {
   classes: string; donnees: Record<string, string | number>; titre: string; compteur: number; ton: TonCompteur;
+  /** 🔴🔴 (Arno, 03/12/2026) l'« espace temps » de la catégorie (`fenetresCategories`), juste après le compteur, plus petit ; visible replié et déplié */ fenetre?: string;
   ouvert: boolean; onBasculer: (ouvert: boolean) => void; onClicTitre?: () => void; enTete?: ReactNode; children?: ReactNode;
 }) {
   return (
     <section className={`vgp-bloc vgp-cat ${classes}`} aria-label={titre} {...donnees}>
       <details open={ouvert} onToggle={(e) => onBasculer(e.currentTarget.open)} className="vgp-repli">
-        <summary className="vgp-titre" onClick={onClicTitre}>{titre} <span className={CLASSE_COMPTEUR[ton ?? 'neutre']} data-vgp-compteur>{compteur}</span>{enTete}</summary>
+        <summary className="vgp-titre" onClick={onClicTitre}>{titre} <span className={CLASSE_COMPTEUR[ton ?? 'neutre']} data-vgp-compteur>{compteur}</span>
+          {fenetre !== undefined && <span className="vgp-fenetre" style={STYLE_FENETRE} data-vgp-fenetre>{fenetre}</span>}{enTete}</summary>
         {children}
       </details>
     </section>

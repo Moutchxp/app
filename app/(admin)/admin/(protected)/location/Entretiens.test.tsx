@@ -52,7 +52,10 @@ describe('🔴 l’écran : les catégories dans l’ordre, leurs compteurs, les
     const cats = [...container.querySelectorAll('[data-ent-categorie]')];
     expect(cats.map((c) => [c.getAttribute('data-ent-categorie'), c.getAttribute('data-ent-nombre'), c.getAttribute('data-vgp-teinte')])).toEqual([
       ['date_a_renseigner', '1', null], ['depasse', '1', 'alerte'], ['alerte', '2', 'urgence'], ['a_venir', '1', 'attente'], ['a_jour', '0', 'faites']]);
-    expect(cats.map((c) => c.querySelector('summary')?.textContent)).toEqual(['Date à renseigner 1', 'Entretien dépassé 1', 'Alerte / À faire 2', 'À venir 1', 'À jour 0']);
+    // 🔴 (03/12/2026) le titre et le compteur, puis l'« espace temps » de la bande (même règle que le classement, seuil 45 jours)
+    expect(cats.map((c) => c.querySelector('summary')?.textContent?.replace(c.querySelector('[data-vgp-fenetre]')?.textContent ?? '', ''))).toEqual(['Date à renseigner 1', 'Entretien dépassé 1', 'Alerte / À faire 2', 'À venir 1', 'À jour 0']);
+    expect(cats.map((c) => c.querySelector('[data-vgp-fenetre]')?.textContent)).toEqual(['Aucune date anniversaire saisie', 'Date anniversaire dépassée',
+      'Date anniversaire dans 45 jours ou moins', 'Date anniversaire dans plus de 45 jours', 'Entretien réalisé — prochaine date anniversaire dans plus de 45 jours']);
     expect(cats[1].querySelector('[data-vgp-compteur]')?.className).toBe('vgp-pastille'); // rouge, comme l'urgence du 20 %
     expect([...cats[2].querySelectorAll('[data-ent-ligne]')].map((l) => l.getAttribute('data-ent-ligne'))).toEqual(['8-3', '8-2']); // même date, même bien : par nom
     expect(cats[2].querySelector('[data-ent-ligne="8-2"] [data-ent-locataire]')?.textContent).toBe('_TEST Martin · colocation avec _TEST Bernard');

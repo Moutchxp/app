@@ -97,7 +97,9 @@ export interface SuiviEntretiensLu { aujourdhui: string; lignes: LigneEntretien[
   /** 🔴 (01/12/2026, 13h00) la pastille du bouton, calculée par le SERVEUR sur les mêmes lignes que les compteurs de l'écran */
   pastille?: number;
   /** 🔴 (Arno, 01/12/2026, 17h29) le nombre de lignes en « Entretien dépassé » (mêmes compteurs) : le bouton « Entretiens » prend la trame rouge dès 1 */
-  depasse?: number }
+  depasse?: number;
+  /** 🔴 (Arno, 03/12/2026) le seuil « Alerte / À faire » DU CLASSEMENT (taxe foncière : sa fenêtre réglée) et l'échéance réglée — l'en-tête des bandes */
+  seuilAlerteJours?: number; echeanceMoisJour?: string | null }
 
 /** Le nombre de jours d'aujourd'hui à la date (négatif : passée). PUR. (Le moteur commun.) */
 export const joursAvant = joursAvantMoteur;

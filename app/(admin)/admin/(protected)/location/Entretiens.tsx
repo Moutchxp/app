@@ -1,5 +1,6 @@
 'use client';
 
+import { fenetresDesCategories, seuilAlerteDuSuivi, type CleSuiviFenetre } from '../../../../lib/suivis/fenetresCategories';
 import { MOT_CATEGORIE_ALERTE } from '../../../../lib/suivis/libelleAlerte';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
@@ -359,6 +360,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
               return (
                 <BlocCategorieSuivi key={k} classes={`ent-cat--${k}${t === null ? '' : ` vgp-teinte vgp-teinte--${t}`}${BORDURE_A_FAIRE.has(k) && cl[k].length > 0 ? ' vgp-cat--a-faire' : ''}`}
                   titre={config.titresCategories[k]} compteur={cl[k].length} ton={cl[k].length > 0 ? TON_COMPTEUR[k] : null} {...ouvert(k)}
+                  fenetre={fenetresDesCategories(config.cle as CleSuiviFenetre, { seuilJours: d.seuilAlerteJours ?? seuilAlerteDuSuivi(config.cle as CleSuiviFenetre), echeanceMoisJour: d.echeanceMoisJour })[k]}
                   donnees={{ 'data-ent-categorie': k, 'data-ent-nombre': cl[k].length, ...(t === null ? {} : { 'data-vgp-teinte': t }) }}>
                   {cl[k].length === 0 ? <p className="loc-muet">{config.aucuneDansCategorie}</p>
                     : <ul className="vgp-liste">{cl[k].map((l) => <LigneEntretienCarte key={l.cle} l={l} aujourdhui={d.aujourdhui} categorie={k}

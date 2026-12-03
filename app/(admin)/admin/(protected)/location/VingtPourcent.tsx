@@ -10,7 +10,8 @@ import { brouillonReponseDeLaLigne, MENTION_ENVOI_NON_AUTORISE, ModuleMailLigne,
 import { EchangesLigne } from './EchangesVingt';
 import { CSS_FENETRE_RESTITUTION, FenetreRestitutionVingt } from './FenetreRestitutionVingt';
 import type { BrouillonEcran } from '../gestion/Redaction';
-import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
+import { BlocCategorieSuivi, CarteLigneSuivi, STYLE_FENETRE } from './SuiviCartes';
+import { fenetresVingt } from '../../../../lib/suivis/fenetresCategories';
 import {
   agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
@@ -223,7 +224,7 @@ function Categorie({ cle, lignes, aujourdhui, onRestituer, ouvert, onBasculer, c
   };
   // 🔴 (01/12/2026) l'enveloppe du bloc est PARTAGÉE avec le suivi des entretiens (`BlocCategorieSuivi`) : le rendu est le même qu'avant
   return (
-    <BlocCategorieSuivi classes={`vgp-cat--${cle}${rouge ? ' vgp-cat--a-faire' : ''}${teinte(cle)}`} titre={TITRES_CATEGORIES[cle]} compteur={c.total}
+    <BlocCategorieSuivi classes={`vgp-cat--${cle}${rouge ? ' vgp-cat--a-faire' : ''}${teinte(cle)}`} titre={TITRES_CATEGORIES[cle]} compteur={c.total} fenetre={fenetresVingt()[cle]}
       ton={rouge ? 'rouge' : vert ? 'vert' : null} ouvert={ouvert} onBasculer={onBasculer}
       donnees={{ 'data-vgp-filtre': actif ?? '', 'data-vgp-teinte': TEINTES_BLOCS_VINGT[cle], 'data-vgp-categorie': cle, 'data-vgp-nombre': c.total }}
       // un clic ailleurs sur l'en-tête : le comportement d'avant (ouvrir / fermer, tout le contenu) — le filtre est retiré
@@ -308,7 +309,8 @@ function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert
   return (
     <section className={`vgp-bloc vgp-manquantes${nombre > 0 ? ' vgp-manquantes--a-faire' : ''}`} aria-label={TITRES_CATEGORIES.manquantes} data-vgp-manquantes={nombre} data-vgp-categorie="manquantes" data-vgp-nombre={nombre}>
       <details open={ouvert} onToggle={(e) => onBasculer(e.currentTarget.open)} className="vgp-repli">
-      <summary className="vgp-titre">{TITRES_CATEGORIES.manquantes} <span className={nombre > 0 ? 'vgp-pastille' : 'loc-pastille'} data-vgp-compteur>{nombre}</span></summary>
+      <summary className="vgp-titre">{TITRES_CATEGORIES.manquantes} <span className={nombre > 0 ? 'vgp-pastille' : 'loc-pastille'} data-vgp-compteur>{nombre}</span>
+        <span className="vgp-fenetre" style={STYLE_FENETRE} data-vgp-fenetre>{fenetresVingt().manquantes}</span></summary>
       {groupes.length === 0 ? <p className="loc-muet" data-vgp-manquantes-aucune>Aucun locataire sans date d’AGO.</p> : <>
         <p className="loc-muet vgp-aide">Ces locataires n’ont aucune date d’AGO officielle connue (bien sans copropriété, ou copropriété sans AGO officielle) : complétez la fiche de la copropriété pour calculer leur date de restitution.</p>
         {/* 🔴 (Arno, 24/11/2026, 23h53) « N copropriétés à compléter » retiré : la pastille de la rubrique le dit déjà */}

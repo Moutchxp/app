@@ -1,4 +1,5 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
+import { seuilAlerteDuSuivi } from './fenetresCategories';
 import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
 import { formaterTelephone } from '../gestion/telephoneAffichage';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
@@ -185,7 +186,9 @@ export async function lireSuiviAnnuel(c: CleSuiviAnnuel, o: { nonLus?: boolean; 
     for (const l of lignes) { const x = contacts.get(l.cle); if (x !== undefined) l.contacts = x; }
   }
   const compteurs = compteursDesCategories(classerLignesSuivi(lignes, (l) => categorieDesEcheances(l.echeances, aujourdhui, config(c).regles.joursAlerte), (l) => l.cle));
-  return { aujourdhui, lignes, disponible: true, realisationDisponible: true, pastille: compteurs.pastille, depasse: compteurs.depasse };
+  return { aujourdhui, lignes, disponible: true, realisationDisponible: true, pastille: compteurs.pastille, depasse: compteurs.depasse,
+    // 🔴 (Arno, 03/12/2026) le seuil même du classement (la taxe foncière : la fenêtre réglée, celle de `cycleTf`), pour l'en-tête des bandes
+    seuilAlerteJours: seuilAlerteDuSuivi(c, reglages), ...(c === 'taxe_fonciere' ? { echeanceMoisJour: reglageTf(reglages).moisJour } : {}) };
 }
 
 /** La pastille du bouton raccourci (Date à renseigner + Dépassé + Alerte) et le nombre de « Dépassé » (la coloration). LECTURE SEULE. */
