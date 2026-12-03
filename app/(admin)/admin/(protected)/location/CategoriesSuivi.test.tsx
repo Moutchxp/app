@@ -161,11 +161,16 @@ describe('🔴 (Arno, 03/12/2026, retouches) enregistrée en haut, brouillon des
     expect([...container.querySelectorAll('[data-frise="modifiee"] [data-moitie="apres"] [data-bloc]')].map((b) => b.getAttribute('data-bloc'))).toEqual(['depasse']);
     expect([...container.querySelectorAll('[data-frise="modifiee"] [data-moitie="avant"] [data-bloc]')].map((b) => b.getAttribute('data-bloc'))).toEqual(['alerte', 'a_venir']);
   });
-  it('aucun défilement horizontal (blocs qui passent à la ligne), le repère au même endroit (trois colonnes), chiffres centrés et de même largeur', async () => {
+  it('🔴 (03/12/2026) le défilement horizontal revenu (barre visible, flèches aux bords), les deux champs côte à côte sur une ligne, chiffres centrés', async () => {
     const { CSS_CATEGORIES } = await import('./CategoriesSuivi');
-    expect(CSS_CATEGORIES).not.toContain('overflow-x');
-    expect(CSS_CATEGORIES).toContain('.cat-axe{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);');
-    expect(CSS_CATEGORIES).toContain('.cat-moitie{display:flex;flex-wrap:wrap;');
+    expect(CSS_CATEGORIES).toContain('.cat-defile{overflow-x:auto;');
+    expect(CSS_CATEGORIES).toContain('.cat-defile::-webkit-scrollbar{height:10px}');
+    expect(CSS_CATEGORIES).toContain('.cat-paire{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}');
+    expect(CSS_CATEGORIES).toContain('.cat-bloc{flex:0 0 auto;width:220px;');
     expect(CSS_CATEGORIES).toContain('.cat-champ-jours .cat-jours{width:3.4rem !important;min-height:32px !important;padding:0 4px !important;text-align:center}');
+    await monter();
+    // « du [0] au [15] » : les deux champs dans le même groupe insécable
+    expect([...q('[data-frise="modifiee"] [data-paire="alerte"]').querySelectorAll('[data-champ]')].map((i) => i.getAttribute('data-champ'))).toEqual(['proche.alerte', 'loin.alerte']);
+    expect([...container.querySelectorAll('[data-defile]')].map((d) => d.getAttribute('data-defile'))).toEqual(['actuelle', 'modifiee']);
   });
 });
