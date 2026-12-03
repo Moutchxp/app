@@ -377,7 +377,9 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
           {motif !== null && <p className="plo-erreur" role="alert" data-motif-parametres>{motif}</p>}
           {info !== null && <p className="plo-ok" role="status" data-info-parametres>{info}</p>}
           {onglet === 'suivis' && piedSuivis?.message != null && <p className={piedSuivis.message.ok ? 'plo-ok' : 'plo-erreur'} role={piedSuivis.message.ok ? 'status' : 'alert'} data-pied-suivis-message>{piedSuivis.message.texte}</p>}
-          {onglet === 'suivis' && piedSuivis !== null && piedSuivis.erreurs > 0 && <p className="plo-erreur" role="alert" data-pied-suivis-erreurs>{piedSuivis.erreurs === 1 ? 'Une valeur est refusée' : `${piedSuivis.erreurs} valeurs sont refusées`} : corrigez-la en rouge avant d’enregistrer.</p>}
+          {onglet === 'suivis' && piedSuivis !== null && piedSuivis.erreurs > 0 && <div className="plo-erreur" role="alert" data-pied-suivis-erreurs>
+            <p style={{ margin: 0 }}>{piedSuivis.erreurs === 1 ? 'Une valeur est refusée' : `${piedSuivis.erreurs} valeurs sont refusées`} : corrigez-la en rouge avant d’enregistrer.</p>
+            {(piedSuivis.listeErreurs ?? []).length > 0 && <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-pied-liste-erreurs>{(piedSuivis.listeErreurs ?? []).map((e, i) => <li key={i}>{e}</li>)}</ul>}</div>}
           <div className="plo-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={fermer} disabled={envoi} data-annuler-parametres>Annuler</button>
             {/* Apporteurs / Commissions : chaque ligne enregistre par son propre bouton — pas de « Enregistrer » global (il ne ferait rien). */}

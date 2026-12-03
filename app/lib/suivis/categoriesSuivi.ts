@@ -89,17 +89,17 @@ export function erreursConfig(c: unknown): ErreurConfig[] {
   if (x === null || typeof x !== 'object') return [{ champ: 'config', message: 'Configuration illisible.' }];
   if (!SUIVIS_CATEGORIES.includes(x.suivi as CleSuiviCategories)) e.push({ champ: 'config', message: 'Suivi inconnu.' });
   const cs = Array.isArray(x.coupures) ? x.coupures : null;
-  if (cs === null || cs.length === 0) return [...e, { champ: 'config', message: 'Aucune coupure : la date de référence (J) doit en être une.' }];
+  if (cs === null || cs.length === 0) return [...e, { champ: 'config', message: 'Aucune limite : la date anniversaire doit en être une.' }];
   cs.forEach((v, i) => {
-    if (typeof v !== 'number' || !Number.isInteger(v)) e.push({ champ: `coupure.${i}`, message: 'Une borne est un nombre entier de jours.' });
-    else if (Math.abs(v) > BORNE_MAX) e.push({ champ: `coupure.${i}`, message: `Une borne reste entre −${BORNE_MAX} et ${BORNE_MAX} jours.` });
+    if (typeof v !== 'number' || !Number.isInteger(v)) e.push({ champ: `coupure.${i}`, message: 'Une limite est un nombre entier de jours.' });
+    else if (Math.abs(v) > BORNE_MAX) e.push({ champ: `coupure.${i}`, message: `Une limite reste à moins de ${BORNE_MAX} jours de la date.` });
     else if (i > 0 && typeof cs[i - 1] === 'number' && v <= (cs[i - 1] as number)) {
-      e.push({ champ: `coupure.${i}`, message: v === cs[i - 1] ? 'Deux bornes égales : la tranche entre elles ferait 0 jour (au moins 1 jour).' : 'Cette borne doit être après la précédente (les tranches ne se chevauchent jamais).' });
+      e.push({ champ: `coupure.${i}`, message: v === cs[i - 1] ? 'Deux limites identiques : la catégorie entre elles ne couvrirait aucun jour (au moins 1 jour).' : 'Cette limite doit venir après la précédente : deux catégories ne peuvent pas se chevaucher.' });
     }
   });
-  if (!cs.includes(0)) e.push({ champ: 'config', message: 'La date de référence (J, borne 0) est un mur fixe : elle ne peut être ni déplacée ni supprimée.' });
+  if (!cs.includes(0)) e.push({ champ: 'config', message: 'La date anniversaire est une limite fixe : elle ne peut être ni déplacée ni supprimée.' });
   const ts = Array.isArray(x.temporelles) ? x.temporelles : [];
-  if (ts.length !== cs.length + 1) e.push({ champ: 'config', message: `Il faut ${cs.length + 1} catégories temporelles pour ${cs.length} bornes (il y en a ${ts.length}).` });
+  if (ts.length !== cs.length + 1) e.push({ champ: 'config', message: `Il faut ${cs.length + 1} catégories de période pour ${cs.length} limites (il y en a ${ts.length}).` });
   const ets = Array.isArray(x.etats) ? x.etats : [];
   for (const id of IDS_ETATS) if (ets.filter((k) => k?.id === id).length !== 1) e.push({ champ: 'config', message: `La catégorie d'état « ${id} » est obligatoire (une seule fois) : ses lignes n'auraient plus de place.` });
   if (ets.length !== IDS_ETATS.length) e.push({ champ: 'config', message: 'Les catégories d’état sont exactement « Date à renseigner » et « À jour ».' });
@@ -174,7 +174,9 @@ export function categorieDuLien(c: ConfigCategories, id: string): string | null 
 }
 
 // ── LES LÉGENDES (format fourchette, bornes exactes du classement) ─────────────────────────────────────────────────────────────────────────────────────
-export interface Vocabulaire { reference: string; prochaine: string; etats: Record<IdEtat, string> }
+export interface Vocabulaire { reference: string; prochaine: string; etats: Record<IdEtat, string>;
+  /** 🔴 (03/12/2026) le langage clair de l'éditeur : le repère central (« Date anniversaire » / « Échéance »), « la date » (« l'échéance du 15 octobre ») */
+  repere: string; laDate: string; depassee: string }
 const j = (n: number): string => `${n} jour${n > 1 ? 's' : ''}`;
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 /** « 10-15 » → « 15 octobre » ; « 03-01 » → « 1er mars ». PUR. */
@@ -189,11 +191,13 @@ export function jourMoisLisible(moisJour: string): string {
 export function vocabulaire(s: CleSuiviCategories, o: { seuilAJour: number; echeanceMoisJour?: string | null }): Vocabulaire {
   if (s === 'taxe_fonciere') {
     const ref = `Échéance du ${jourMoisLisible(o.echeanceMoisJour ?? '10-15')}`;
-    return { reference: ref, prochaine: 'prochaine échéance', etats: { date_a_renseigner: 'Aucun propriétaire avec adresse e-mail en fiche', a_jour: 'Avis de taxe foncière de l’année reçu' } };
+    return { reference: ref, prochaine: 'prochaine échéance', etats: { date_a_renseigner: 'Aucun propriétaire avec adresse e-mail en fiche', a_jour: 'Avis de taxe foncière de l’année reçu' },
+      repere: 'Échéance', laDate: `l’échéance du ${jourMoisLisible(o.echeanceMoisJour ?? '10-15')}`, depassee: 'Échéance dépassée' };
   }
   const recu = s === 'entretiens' ? 'Entretien réalisé' : 'Attestation reçue';
   return { reference: 'Date anniversaire', prochaine: 'prochaine date anniversaire',
-    etats: { date_a_renseigner: 'Aucune date anniversaire saisie', a_jour: `${recu} — prochaine date anniversaire dans plus de ${j(o.seuilAJour)}` } };
+    etats: { date_a_renseigner: 'Aucune date anniversaire saisie', a_jour: `${recu} — prochaine date anniversaire dans plus de ${j(o.seuilAJour)}` },
+    repere: 'Date anniversaire', laDate: 'la date', depassee: 'Date dépassée' };
 }
 /**
  * La légende d'une catégorie temporelle, bornes exactes (convention : c[k-1] ≤ r < c[k]) :
@@ -235,11 +239,11 @@ export function deplacerCoupure(c: ConfigCategories, i: number, valeur: number):
 }
 /** Le motif qui empêche de couper la catégorie k à `borne` (strictement à l'intérieur, entière, jamais sur J), ou `null`. PUR. */
 export function refusCoupe(c: ConfigCategories, k: number, borne: number): string | null {
-  if (!Number.isInteger(borne)) return 'La borne est un nombre entier de jours.';
+  if (!Number.isInteger(borne)) return 'Un nombre entier de jours.';
   const bas = k === 0 ? -BORNE_MAX - 1 : c.coupures[k - 1];
   const haut = k === c.coupures.length ? BORNE_MAX + 1 : c.coupures[k];
-  if (borne === 0) return 'La date de référence (J) est déjà une borne fixe.';
-  if (!(borne > bas && borne < haut)) return 'La borne doit être strictement à l’intérieur de la catégorie coupée.';
+  if (borne === 0) return 'La date anniversaire est déjà une limite fixe.';
+  if (!(borne > bas && borne < haut)) return 'Ce nombre de jours doit être à l’intérieur de la période de la catégorie (chacune garde au moins 1 jour).';
   return null;
 }
 /**
@@ -257,7 +261,7 @@ export function refusSuppression(c: ConfigCategories, k: number, vers: 'preceden
   const limite = vers === 'precedente' ? k - 1 : k; // la coupure qui disparaîtrait
   if (vers === 'precedente' && k === 0) return 'Aucune catégorie avant celle-ci.';
   if (vers === 'suivante' && k === c.temporelles.length - 1) return 'Aucune catégorie après celle-ci.';
-  if (c.coupures[limite] === 0) return 'La voisine est de l’autre côté de la date de référence (J) : choisissez la voisine du même côté. La dernière catégorie d’un côté de J ne se supprime pas.';
+  if (c.coupures[limite] === 0) return 'Cette voisine est de l’autre côté de la date anniversaire : seule une voisine du même côté peut recevoir les lignes. La dernière catégorie d’un côté de la date ne se supprime pas.';
   return null;
 }
 /** Supprimer la catégorie k : sa tranche est FUSIONNÉE avec la voisine choisie, qui reçoit ses lignes ; le lien vers elle mène à la voisine. PUR. */
@@ -317,4 +321,74 @@ export function chargerVersion(cible: ConfigCategories, actuelle: ConfigCategori
     if (vers !== null) redirections[id] = vers;
   }
   return { ...base, redirections };
+}
+
+// ── 🔴🔴 LE LANGAGE CLAIR DE L'ÉDITEUR (Arno, 03/12/2026 : « plus aucune notation « J+29 », « J … », « borne », « négatif » ») ─────────────────────────────
+/**
+ * La période d'une catégorie temporelle, en toutes lettres (convention c[k-1] ≤ r < c[k]) :
+ *   avant la date : « De 0 à 29 jours avant la date », « 30 jours ou plus avant la date », « 5 jours avant la date » (un seul jour), « Le jour même » ;
+ *   après la date : « Date dépassée » (toute la période après), « Dépassée de 1 à 29 jours », « Dépassée de 30 jours ou plus ».
+ * Taxe foncière : « … avant l'échéance du 15 octobre », « Échéance dépassée ». PUR.
+ */
+export function periodeEnClair(c: ConfigCategories, k: number, v: Vocabulaire): string {
+  const bas = k === 0 ? null : c.coupures[k - 1];
+  const haut = k === c.coupures.length ? null : c.coupures[k];
+  if (bas !== null && bas >= 0) {
+    const fin = haut === null ? null : haut - 1;
+    if (fin === null) return `${j(bas)} ou plus avant ${v.laDate}`;
+    if (fin === bas) return bas === 0 ? `Le jour même (${v.laDate})` : `${j(bas)} avant ${v.laDate}`;
+    return `De ${bas} à ${j(fin)} avant ${v.laDate}`;
+  }
+  // après la date : dépassée de d jours, d de dMin = 1 − haut à dMax = −bas
+  const dMin = 1 - (haut ?? 1);
+  if (bas === null) return dMin <= 1 ? v.depassee : `Dépassée de ${j(dMin)} ou plus`;
+  const dMax = -bas;
+  return dMin === dMax ? `Dépassée de ${j(dMin)}` : `Dépassée de ${dMin} à ${j(dMax)}`;
+}
+/** Le côté d'une limite (sa coupure ne change jamais de côté de la date). PUR. */
+export const coteDeLaLimite = (c: ConfigCategories, i: number): 'avant' | 'apres' => (c.coupures[i] > 0 ? 'avant' : 'apres');
+/**
+ * La valeur que l'éditeur montre pour la limite i, en jours : AVANT la date, la catégorie suivante commence à N jours avant la date (N = la coupure) ;
+ * APRÈS la date, la catégorie précédente commence à N jours de dépassement (N = 1 − la coupure). PUR.
+ */
+export const valeurDeLaLimite = (c: ConfigCategories, i: number): number => (coteDeLaLimite(c, i) === 'avant' ? c.coupures[i] : 1 - c.coupures[i]);
+/** La coupure correspondant à une valeur saisie pour la limite i (son côté ne change pas). PUR. */
+export const coupureDepuisValeur = (c: ConfigCategories, i: number, valeur: number): number => (coteDeLaLimite(c, i) === 'avant' ? valeur : 1 - valeur);
+/** Le refus d'une saisie de limite (texte du champ), en langage clair ; `null` : lisible (l'ordre est vérifié par `erreursConfig`). PUR. */
+export function refusValeurLimite(c: ConfigCategories, i: number, texte: string): string | null {
+  if (!/^\d+$/.test(texte.trim())) return 'Un nombre entier de jours (sans signe ni virgule).';
+  const n = Number(texte.trim());
+  if (coteDeLaLimite(c, i) === 'avant' && n < 1) return 'Au moins 1 jour avant la date.';
+  if (coteDeLaLimite(c, i) === 'apres' && n < 2) return 'Au moins 2 jours de dépassement (la catégorie la plus proche de la date garde le premier jour).';
+  return null;
+}
+const minuscule = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
+/** La phrase de résultat sous le champ d'une limite : « « Alerte / À faire » couvre de 0 à 29 jours avant la date ; « À venir » : 30 jours ou plus avant la date. » PUR. */
+export function phraseLimite(c: ConfigCategories, i: number, v: Vocabulaire): string {
+  const a = c.temporelles[i]; const b = c.temporelles[i + 1]; const n = valeurDeLaLimite(c, i);
+  // avant la date : « A » (la plus proche) couvre …, « B » commence à N jours ; après : « B » (la plus proche) couvre …, « A » commence à N jours de dépassement
+  return coteDeLaLimite(c, i) === 'avant'
+    ? `« ${a.nom} » couvre ${minuscule(periodeEnClair(c, i, v))} ; « ${b.nom} » commence à ${j(n)} avant ${v.laDate}.`
+    : `« ${b.nom} » couvre les dates ${minuscule(periodeEnClair(c, i + 1, v)).replace(/^dépassée/, 'dépassées')} ; « ${a.nom} » commence à ${j(n)} de dépassement.`;
+}
+/**
+ * « Ajouter une catégorie dans cette période » : la nouvelle catégorie COMMENCE à `jours` — avant la date, elle prend la partie la plus éloignée de la date
+ * (« Plus tard » : 90 jours ou plus) ; après la date, la plus ancienne (« Dépassée de 30 jours ou plus »). La catégorie d'origine garde la partie la plus
+ * proche de la date. PUR — `refusAjout` dit si c'est permis.
+ */
+export function coupureDAjout(c: ConfigCategories, k: number, jours: number): number {
+  return coteDeLaCategorie(c, c.temporelles[k].id) === 'apres' ? 1 - jours : jours;
+}
+export function refusAjout(c: ConfigCategories, k: number, texte: string): string | null {
+  if (!/^\d+$/.test(texte.trim())) return 'Un nombre entier de jours (sans signe ni virgule).';
+  const refus = refusCoupe(c, k, coupureDAjout(c, k, Number(texte.trim())));
+  return refus === null ? null : 'Ce nombre de jours doit être à l’intérieur de la période de la catégorie (les deux gardent au moins 1 jour).';
+}
+export function ajouterCategorie(c: ConfigCategories, k: number, jours: number, nouvelle: Categorie): ConfigCategories {
+  const borne = coupureDAjout(c, k, jours);
+  if (coteDeLaCategorie(c, c.temporelles[k].id) !== 'apres') return couperCategorie(c, k, borne, nouvelle);
+  // après la date : la nouvelle à GAUCHE (la plus ancienne), l'origine garde la droite
+  const coupures = [...c.coupures]; coupures.splice(k, 0, borne);
+  const temporelles = [...c.temporelles]; temporelles.splice(k, 0, nouvelle);
+  return { ...c, coupures, temporelles };
 }

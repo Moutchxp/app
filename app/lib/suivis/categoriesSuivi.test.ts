@@ -89,11 +89,11 @@ describe('🔴🔴 ajouter, supprimer (fusion vers la voisine choisie), déplace
     expect(resumeChangements(positions, a, b).deplacements).toEqual([{ de: 'alerte', vers: 'a_venir', nombre: 1 }]);
   });
   it('🔴 refus : couper hors du bloc ou sur J ; supprimer une catégorie d’état, ou la dernière d’un côté de J', () => {
-    expect(refusCoupe(c, 1, 46)).toMatch(/strictement à l’intérieur/);
-    expect(refusCoupe(c, 1, 0)).toMatch(/J/);
+    expect(refusCoupe(c, 1, 46)).toMatch(/à l’intérieur de la période/);
+    expect(refusCoupe(c, 1, 0)).toMatch(/date anniversaire est déjà une limite fixe/);
     expect(refusCoupe(c, 1, 10.5)).toMatch(/entier/);
     expect(refusCoupe(c, 1, 10)).toBeNull();
-    expect(refusSuppression(c, 0, 'suivante')).toMatch(/autre côté/);
+    expect(refusSuppression(c, 0, 'suivante')).toMatch(/autre côté de la date anniversaire/);
     expect(refusSuppression(c, 0, 'precedente')).toMatch(/Aucune catégorie avant/);
     expect(refusSuppression(c, 1, 'precedente')).toMatch(/autre côté/);
     expect(refusSuppression(c, 1, 'suivante')).toBeNull();
@@ -112,12 +112,12 @@ describe('🔴🔴 les verrous (la même fonction à l’écran et au serveur)',
   const c = configDeDepart('assurance_pno');
   const avec = (coupures: number[]) => ({ ...c, coupures, temporelles: Array.from({ length: coupures.length + 1 }, (_, i) => NOUV(`t${i}`, `T${i}`)) });
   it.each([
-    ['coupures égales', avec([0, 16, 16]), 'coupure.2', /0 jour/],
-    ['coupures décroissantes', avec([0, 30, 16]), 'coupure.2', /après la précédente/],
-    ['tranche de 0 jour autour de J', avec([0, 0]), 'coupure.1', /0 jour/],
+    ['coupures égales', avec([0, 16, 16]), 'coupure.2', /aucun jour/],
+    ['coupures décroissantes', avec([0, 30, 16]), 'coupure.2', /venir après la précédente/],
+    ['tranche de 0 jour autour de J', avec([0, 0]), 'coupure.1', /aucun jour/],
     ['borne non entière', avec([0, 15.5]), 'coupure.1', /entier/],
-    ['mur J absent', avec([-3, 16]), 'config', /mur fixe/],
-    ['borne hors limite', avec([0, 9999]), 'coupure.1', /3650/],
+    ['mur J absent', avec([-3, 16]), 'config', /limite fixe/],
+    ['borne hors limite', avec([0, 9999]), 'coupure.1', /3650 jours de la date/],
   ] as const)('%s : refusé', (_n, x, champ, motif) => {
     const e = erreursConfig(x);
     expect(e.find((y) => y.champ === champ)?.message).toMatch(motif);
@@ -164,5 +164,50 @@ describe('🔴 revenir à une version : les liens des catégories disparues mèn
     expect(categorieDuLien(retour, 'a_venir')).toBe('a_venir');
     expect(categorieDuLien(retour, 'categorie_1')).toBe('a_venir');
     expect(erreursConfig(retour)).toEqual([]);
+  });
+});
+
+describe('🔴🔴 (Arno, 03/12/2026) le langage clair de l’éditeur : chaque période en toutes lettres, la phrase de résultat, les limites en jours', () => {
+  it('avant / après la date, la dernière catégorie ouverte, la taxe foncière', async () => {
+    const { periodeEnClair, vocabulaire } = await import('./categoriesSuivi');
+    const v = vocabulaire('entretiens', { seuilAJour: 45 });
+    const c = deplacerCoupure(configDeDepart('entretiens'), 1, 30);
+    expect(c.temporelles.map((_, k) => periodeEnClair(c, k, v))).toEqual(['Date dépassée', 'De 0 à 29 jours avant la date', '30 jours ou plus avant la date']);
+    const d = couperCategorie(couperCategorie(c, 2, 90, NOUV('categorie_1', 'Plus tard')), 0, -29, NOUV('categorie_2', 'Dépassée depuis peu'));
+    expect(d.temporelles.map((_, k) => periodeEnClair(d, k, v))).toEqual(['Dépassée de 30 jours ou plus', 'Dépassée de 1 à 29 jours', 'De 0 à 29 jours avant la date',
+      'De 30 à 89 jours avant la date', '90 jours ou plus avant la date']);
+    const un = deplacerCoupure(configDeDepart('entretiens'), 1, 1);
+    expect(periodeEnClair(un, 1, v)).toBe('Le jour même (la date)');
+    const tf = configDeDepart('taxe_fonciere'); const vt = vocabulaire('taxe_fonciere', { seuilAJour: 30, echeanceMoisJour: '10-15' });
+    expect(tf.temporelles.map((_, k) => periodeEnClair(tf, k, vt))).toEqual(['Échéance dépassée', 'De 0 à 30 jours avant l’échéance du 15 octobre', '31 jours ou plus avant l’échéance du 15 octobre']);
+    expect([v.repere, vt.repere]).toEqual(['Date anniversaire', 'Échéance']);
+  });
+  it('la limite en jours : avant la date (la suivante commence à N jours), après (la précédente commence à N jours de dépassement) ; la phrase de résultat', async () => {
+    const { valeurDeLaLimite, coupureDepuisValeur, phraseLimite, refusValeurLimite, vocabulaire } = await import('./categoriesSuivi');
+    const v = vocabulaire('entretiens', { seuilAJour: 45 });
+    const c = couperCategorie(deplacerCoupure(configDeDepart('entretiens'), 1, 30), 0, -29, NOUV('categorie_2', 'Dépassée depuis peu'));
+    expect(c.coupures).toEqual([-29, 0, 30]);
+    expect([valeurDeLaLimite(c, 0), valeurDeLaLimite(c, 2)]).toEqual([30, 30]);
+    expect([coupureDepuisValeur(c, 0, 10), coupureDepuisValeur(c, 2, 10)]).toEqual([-9, 10]);
+    expect(phraseLimite(c, 2, v)).toBe('« Alerte / À faire » couvre de 0 à 29 jours avant la date ; « À venir » commence à 30 jours avant la date.');
+    expect(phraseLimite(c, 0, v)).toBe('« Dépassée depuis peu » couvre les dates dépassées de 1 à 29 jours ; « Entretien dépassé » commence à 30 jours de dépassement.');
+    expect([refusValeurLimite(c, 2, '-3'), refusValeurLimite(c, 2, '2,5'), refusValeurLimite(c, 2, '0'), refusValeurLimite(c, 0, '1'), refusValeurLimite(c, 2, '12')])
+      .toEqual(['Un nombre entier de jours (sans signe ni virgule).', 'Un nombre entier de jours (sans signe ni virgule).', 'Au moins 1 jour avant la date.',
+        'Au moins 2 jours de dépassement (la catégorie la plus proche de la date garde le premier jour).', null]);
+  });
+  it('« Ajouter une catégorie dans cette période » : avant la date, la nouvelle prend la partie éloignée ; après, la plus ancienne ; refus hors de la période', async () => {
+    const { ajouterCategorie, refusAjout, periodeEnClair, vocabulaire } = await import('./categoriesSuivi');
+    const v = vocabulaire('entretiens', { seuilAJour: 45 });
+    const c = deplacerCoupure(configDeDepart('entretiens'), 1, 30);
+    const a = ajouterCategorie(c, 2, 90, NOUV('categorie_1', 'Plus tard'));
+    expect(a.temporelles.map((k, i) => `${k.nom} : ${periodeEnClair(a, i, v)}`)).toEqual(['Entretien dépassé : Date dépassée', 'Alerte / À faire : De 0 à 29 jours avant la date',
+      'À venir : De 30 à 89 jours avant la date', 'Plus tard : 90 jours ou plus avant la date']);
+    const b = ajouterCategorie(c, 0, 30, NOUV('categorie_2', 'Très en retard'));
+    expect(b.temporelles.map((k, i) => `${k.nom} : ${periodeEnClair(b, i, v)}`).slice(0, 2)).toEqual(['Très en retard : Dépassée de 30 jours ou plus', 'Entretien dépassé : Dépassée de 1 à 29 jours']);
+    expect(erreursConfig(b)).toEqual([]);
+    expect([refusAjout(c, 2, '30'), refusAjout(c, 2, '31'), refusAjout(c, 1, '30'), refusAjout(c, 0, '1'), refusAjout(c, 0, '2'), refusAjout(c, 2, 'x')]).toEqual([
+      'Ce nombre de jours doit être à l’intérieur de la période de la catégorie (les deux gardent au moins 1 jour).', null,
+      'Ce nombre de jours doit être à l’intérieur de la période de la catégorie (les deux gardent au moins 1 jour).',
+      'Ce nombre de jours doit être à l’intérieur de la période de la catégorie (les deux gardent au moins 1 jour).', null, 'Un nombre entier de jours (sans signe ni virgule).']);
   });
 });

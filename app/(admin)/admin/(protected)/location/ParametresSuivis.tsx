@@ -13,7 +13,7 @@ import { SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { BasculeConfirmee, CSS_RAPPELS, dateFr, MOT_PASSAGE, SectionAlertesDate, SectionAlertesGestion, TITRE_INTERRUPTEUR } from './RappelsEntretien';
 import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type Interrupteur } from './RappelsSuivis';
 import { CarteModelesSuivi, CSS_MODELES } from './ModelesSuivi';
-import { CarteCategoriesSuivi } from './CategoriesSuivi';
+import { CarteCategoriesSuivi, type EtatCategories } from './CategoriesSuivi';
 
 /**
  * ══ 🔴🔴 PARAMÈTRES LOCATION › « SUIVIS » (Arno, 03/12/2026) ═════════════════════════════════════════════════════════════════════════════════════════
@@ -37,7 +37,7 @@ const API_SUIVIS = '/api/admin/location/suivis';
  * (à côté d'« Annuler », comme les autres onglets des Paramètres), actif dès qu'une valeur a changé et qu'aucune n'est refusée ; « Enregistré ✓ » ensuite.
  * La page du suivi lui dit où elle en est (`PiedSuivisCtx`).
  */
-export interface EtatPiedSuivis { modifie: boolean; disponible: boolean; erreurs: number; envoi: boolean; message: { ok: boolean; texte: string } | null; enregistrer: () => void }
+export interface EtatPiedSuivis { modifie: boolean; disponible: boolean; /** 🔴 (03/12/2026) la liste des erreurs, sous le pied */ listeErreurs?: string[]; erreurs: number; envoi: boolean; message: { ok: boolean; texte: string } | null; enregistrer: () => void }
 export const PiedSuivisCtx = createContext<((p: EtatPiedSuivis | null) => void) | null>(null);
 
 /** Les valeurs refusées de la saisie, champ par champ (la clé : le `data-reglage` du champ). PUR. */
@@ -161,13 +161,21 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   // 🔴🔴 (Arno, 03/12/2026) le pied de la modale : « Enregistrer » actif dès qu'une valeur a changé (et qu'aucune n'est refusée)
   const poserPied = useContext(PiedSuivisCtx);
   const refEnregistrer = useRef<() => void>(() => undefined);
+  // 🔴🔴 (Arno, 03/12/2026) « Catégories et périodes » : UN SEUL bouton de validation, « Enregistrer » au pied — actif dès un brouillon valide de la carte,
+  //    grisé avec la liste des erreurs sinon ; il ouvre la confirmation de la carte (le résumé chiffré), puis enregistre les autres réglages modifiés
+  const [etatCategories, setEtatCategories] = useState<EtatCategories | null>(null);
+  const reglagesModifies = useRef(false);
   useEffect(() => {
     if (poserPied === null) return;
     if (d === null || saisie === null) { poserPied(null); return; }
     const modifie = JSON.stringify(versCorps(cle, saisie)) !== JSON.stringify(versCorps(cle, versSaisie(d.reglages)));
-    poserPied({ modifie, disponible: d.disponible, erreurs: Object.keys(erreursDeLaSaisie(cle, saisie)).length, envoi, message: message !== null && message.carte === 'pied' ? { ok: message.ok, texte: message.texte } : null,
-      enregistrer: () => refEnregistrer.current() });
-  }, [d, saisie, envoi, message, cle, poserPied]);
+    reglagesModifies.current = modifie;
+    const errReglages = Object.values(erreursDeLaSaisie(cle, saisie));
+    const errCategories = etatCategories?.change === true ? etatCategories.erreurs : [];
+    poserPied({ modifie: modifie || etatCategories?.change === true, disponible: d.disponible || etatCategories?.change === true, erreurs: errReglages.length + errCategories.length,
+      listeErreurs: [...errCategories, ...errReglages], envoi, message: message !== null && message.carte === 'pied' ? { ok: message.ok, texte: message.texte } : null,
+      enregistrer: () => (etatCategories?.change === true ? etatCategories.ouvrirConfirmation() : refEnregistrer.current()) });
+  }, [d, saisie, envoi, message, cle, poserPied, etatCategories]);
   useEffect(() => () => poserPied?.(null), [poserPied]);
   /** 🔴 (03/12/2026) après un geste sur les modèles : la saisie reprend les réglages relus (un remplaçant a pu être posé), sans démonter la page */
   const resynchroniser = useRef(false);
@@ -245,7 +253,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
       {vue.sansMigration !== null && <p className="plo-alerte" role="status">{vue.sansMigration}</p>}
 
       {/* 🔴🔴 (Arno, 03/12/2026) « Catégories et périodes », en tête : l'éditeur graphique (frise, brouillon, verrous, historique) */}
-      <CarteCategoriesSuivi suivi={cle} />
+      <CarteCategoriesSuivi suivi={cle} onEtat={setEtatCategories} onEnregistre={() => { if (reglagesModifies.current) refEnregistrer.current(); }} />
       <Carte numero={1} titre="Envoi automatique du premier mail" donnee="premier">
         <BasculeConfirmee prefixe={prefixe} titre={titrePremier} etat={vue.interrupteur} disponible={vue.disponible} envoi={envoi} confirmer={confirmer?.sorte === 'premier' ? confirmer.actif : null}
           defaut={tf ? 'réglage par défaut : le mail du 15 septembre ne part pas' : 'réglage par défaut : aucun rappel automatique ne part'}

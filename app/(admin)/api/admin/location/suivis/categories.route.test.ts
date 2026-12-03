@@ -39,11 +39,11 @@ beforeEach(() => { ecrits.length = 0; journal.length = 0; enBase = null; });
 describe('🔴🔴 requêtes forgées : refus complet, RIEN n’est écrit', () => {
   const base = configDeDepart('assurance_locataire');
   const cas: [string, unknown, RegExp][] = [
-    ['coupures égales', { ...base, coupures: [0, 16, 16], temporelles: [...base.temporelles, { id: 'x', nom: 'X', couleur: 'faites', legende: false, pastille: false }] }, /0 jour/],
-    ['coupures décroissantes', { ...base, coupures: [0, 30, 16], temporelles: [...base.temporelles, { id: 'x', nom: 'X', couleur: 'faites', legende: false, pastille: false }] }, /après la précédente/],
+    ['coupures égales', { ...base, coupures: [0, 16, 16], temporelles: [...base.temporelles, { id: 'x', nom: 'X', couleur: 'faites', legende: false, pastille: false }] }, /aucun jour/],
+    ['coupures décroissantes', { ...base, coupures: [0, 30, 16], temporelles: [...base.temporelles, { id: 'x', nom: 'X', couleur: 'faites', legende: false, pastille: false }] }, /venir après la précédente/],
     ['borne non entière', { ...base, coupures: [0, 15.5] }, /nombre entier/],
-    ['mur J retiré', { ...base, coupures: [-5, 16] }, /mur fixe/],
-    ['mauvais nombre de catégories', { ...base, coupures: [0, 16, 40] }, /4 catégories temporelles pour 3 bornes/],
+    ['mur J retiré', { ...base, coupures: [-5, 16] }, /limite fixe/],
+    ['mauvais nombre de catégories', { ...base, coupures: [0, 16, 40] }, /4 catégories de période pour 3 limites/],
     ['catégorie d’état supprimée', { ...base, etats: base.etats.slice(1) }, /obligatoire/],
     ['nom vide', { ...base, temporelles: base.temporelles.map((k, i) => (i === 1 ? { ...k, nom: '  ' } : k)) }, /nom est obligatoire/],
     ['nom en double', { ...base, temporelles: base.temporelles.map((k, i) => (i === 1 ? { ...k, nom: 'à venir' } : k)) }, /Nom déjà utilisé/],
