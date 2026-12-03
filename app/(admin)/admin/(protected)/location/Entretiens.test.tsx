@@ -302,13 +302,12 @@ describe('🔴🔴 (Arno, 01/12/2026, 14h59, points 6 et 7) la ligne dépliée :
     expect(src).toContain('.ent .ent-blocs-rangee{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}');
     expect(src).toContain('@media (max-width:600px){.ent .ent-blocs-rangee{grid-template-columns:minmax(0,1fr)}');
   });
-  it('point 2 : les pièces jointes en miniature avec le composant de la boîte (PiecesJointes), sous le mail replié — sans le déplier, donc sans le marquer lu', () => {
+  it('🔴🔴 (Arno, 03/12/2026, remplace le point 2 du 01/12) mail REPLIÉ : aucune miniature, aucun bloc de pièces — seul le trombone de la ligne les signale', () => {
     const e = readFileSync('app/(admin)/admin/(protected)/location/EchangesVingt.tsx', 'utf8');
-    expect(e).toContain('{miniaturesRepliees && !deplies.has(m.messageId) && (m.pieces ?? []).length > 0 && (() => {');
-    expect(e).toContain('<PiecesJointes messageId={m.messageId} filId={filId} vraies={vraies} signatures={signatures} onVisualiser={(id) => setPieceVue(id)} />');
-    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).toContain("libelleModele={(m: string | null) => (biblio !== null ? libelleDuModele(sa ?? 'entretiens', m, biblio) : sa !== null ? libelleModeleSuivi(sa, m) : libelleModeleEntretien(m))} sansTitre miniaturesRepliees"); // 🔴 (03/12/2026) + les modèles ajoutés (leur nom)
-    // le 20 % ne change pas : les deux options sont éteintes par défaut
-    expect(e).toContain("sansTitre = false, miniaturesRepliees = false");
+    expect(e).not.toContain('miniaturesRepliees');
+    expect(e).not.toContain('<PiecesJointes');
+    expect(e).not.toContain('data-vgp-echange-pieces');
+    expect(readFileSync('app/(admin)/admin/(protected)/location/MailEntretien.tsx', 'utf8')).not.toContain('miniaturesRepliees');
   });
 });
 

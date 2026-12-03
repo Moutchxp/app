@@ -1,4 +1,6 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
+// 🔴🔴 (Arno, 03/12/2026) un mail de suivi part TOUJOURS avec le bien de sa ligne (sa clé) — sinon rien n'est mis en file, l'échec est journalisé
+import { exigerBienDuSuivi } from '../location/bienDuSuivi';
 import { brouillonMailSyndic, formulePour } from '../gestion/mailSyndic';
 import { momentParis } from '../location/alerteVingt';
 import { colonneExisteMemo } from '../location/sondeLocation';
@@ -222,7 +224,7 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
       // 🔴 un mail nominatif : UNE seule adresse de destinataire (la ligne), sans copie ni copie cachée
       await enFile({ cleIdempotence: cleEnvoiRelance(c, tete.unite.lotId, tete.unite.personne, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
         a: [...tete.unite.a], cc: [], cci: [], objet: b.objet, corps: b.corps, corpsHtml: b.corpsHtml,
-        cibles: groupe.map((x) => ({ sorte: 'lot' as const, cle: x.unite.lotCle, id: x.unite.lotId, libelle: x.unite.logement })),
+        cibles: exigerBienDuSuivi(groupe.map((x) => ({ sorte: 'lot' as const, cle: x.unite.lotCle, id: x.unite.lotId, libelle: x.unite.logement }))),
         interne: false, horsGestion: false, rattachement: { position: 'suite', retires: [] } }, { id: null, libelle: auteurRelance(c) });
     } catch (e) {
       echecs += 1;

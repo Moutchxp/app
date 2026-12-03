@@ -65,6 +65,7 @@ import { MenuDiscret } from './MenuDiscret';
 import { Redaction, type BrouillonEcran, type ContexteRedactionEcran } from './Redaction';
 /* 🔴🔴 LOT REPONDRE-DEPUIS-HISTORIQUE-DU-BIEN — les trois boutons et leurs icônes, partagés avec la vie du bien. */
 import { BoutonsRepondre, IconeVoie } from './BoutonsRepondre';
+import { Trombone } from './Trombone';
 import { preparerBrouillon, type VoieRedaction } from '../../../../lib/gestion/redaction';
 import { estBasculable } from '../../../../lib/gestion/changerVoie';
 // LOT BROUILLONS-GMAIL — la traduction « brouillon en base → brouillon d'éditeur », PURE.
@@ -3309,11 +3310,11 @@ export function MessageConversation({
             ⚠️ AUCUN TROMBONE SANS PIÈCE : pas de zéro, pas de trombone éteint. Une marque qui ne dit rien est du
             bruit sur toutes les lignes qui n'ont rien. */}
         {vraies.length > 0 && (
-          <span className="cnv-pieces"
-            title={vraies.length > 1
-              ? `${vraies.length} pièces jointes dans ce message`
-              : '1 pièce jointe dans ce message'}>
-            <span aria-hidden="true">📎</span> {vraies.length}
+          // 🔴🔴 (Arno, 03/12/2026) « plus visible et rouge » : un TRACÉ (un emoji ignore la couleur), à la hauteur du texte de la date, traits épais,
+          //    rouge du thème, le nombre en gras de la même couleur ; info-bulle « 1 pièce jointe » / « N pièces jointes »
+          <span className="cnv-pieces" title={vraies.length > 1 ? `${vraies.length} pièces jointes` : '1 pièce jointe'}
+            aria-label={vraies.length > 1 ? `${vraies.length} pièces jointes` : '1 pièce jointe'} data-trombone-mail={vraies.length}>
+            <Trombone taille={16} trait={2.6} /><span className="cnv-pieces-nombre">{vraies.length}</span>
           </span>
         )}
         {/* ══ 🔴 LOT STATUT-PAR-MAIL — LA CAPSULE DU MAIL, EN PREMIER ═══════════════════════════════════════════
@@ -3928,8 +3929,12 @@ ${CSS_TRIANGLE}
    suit le theme (noir en Clair, blanc en Sombre) parce que c'est un JETON, et jamais une couleur ecrite en dur.
    ⚠️ AUCUN ACCENT GRAVE DANS CE BLOC : il vit dans un litteral de gabarit, et un seul le refermerait (TS1005).
    ⚠️ white-space:nowrap — « 📎 2 » ne se coupe pas entre le trombone et son nombre, meme sur un telephone. */
-.cnv-pieces{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;
-  font-size:.76rem;font-weight:600;color:var(--color-svv-ink)}
+/* 🔴 (Arno, 03/12/2026) ROUGE du theme (lisible AA en Clair comme en Sombre), le trace a la hauteur du texte de la date (.cnv-quand : .8rem), le
+   nombre en gras de la meme couleur. */
+.cnv-pieces{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;white-space:nowrap;
+  font-size:.8rem;font-weight:800;color:var(--color-svv-red)}
+.cnv-pieces svg{width:1.25em;height:1.25em;flex:0 0 auto;display:block}
+.cnv-pieces-nombre{font-weight:800;color:inherit;font-variant-numeric:tabular-nums}
 /* Les gestes révélés prennent la LARGEUR ENTIÈRE : ils s'empilent donc d'eux-mêmes sur un téléphone. */
 .cnv-statut-actions{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;padding:0 4px 10px}
 .cnv-statut{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}

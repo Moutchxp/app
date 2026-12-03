@@ -1,4 +1,6 @@
 import { query, withTransaction } from '../db/client';
+// 🔴🔴 (Arno, 03/12/2026) un mail de suivi part TOUJOURS avec le bien de sa ligne (sa clé) — sinon rien n'est mis en file, l'échec est journalisé
+import { exigerBienDuSuivi } from '../location/bienDuSuivi';
 import { adresseApplication } from '../gestion/adresseApplication';
 import { chargerConfigGestion } from '../gestion/config';
 import { brouillonMailSyndic, formulePour } from '../gestion/mailSyndic';
@@ -187,7 +189,7 @@ export async function passeRappelsSuivi(c: CleSuiviAnnuel, d: DepsRappels = {}):
     const b = brouillonMailSyndic({ objet: r.objet, surlignage: null, corps: `${formulePour(r.a, {})}\n\n${r.texte}\n\n\n` }, { html: sig });
     try {
       await enFile({ cleIdempotence: cleEnvoiRappelSuivi(c, r.lotId, r.personne, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
-        a: r.a, cc: [], cci: [], objet: b.objet, corps: b.corps, corpsHtml: b.corpsHtml, cibles: [{ sorte: 'lot', cle: r.lotCle, id: r.lotId, libelle: r.logement }],
+        a: r.a, cc: [], cci: [], objet: b.objet, corps: b.corps, corpsHtml: b.corpsHtml, cibles: exigerBienDuSuivi([{ sorte: 'lot' as const, cle: r.lotCle, id: r.lotId, libelle: r.logement }]),
         interne: false, horsGestion: false, rattachement: { position: 'suite', retires: [] } }, { id: null, libelle: auteurDe(c, 'rappel') });
     } catch (e) {
       echecs += 1;
@@ -263,7 +265,7 @@ export async function passeMailQuinzeSeptembre(d: DepsRappels = {}): Promise<Iss
     const b = brouillonMailSyndic({ objet: x.objet, surlignage: null, corps: `${formulePour(x.a, {})}\n\n${x.texte}\n\n\n` }, { html: sig });
     try {
       await enFile({ cleIdempotence: cleEnvoiQuinzeSeptembre(x.personne, annee), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
-        a: x.a, cc: [], cci: [], objet: b.objet, corps: b.corps, corpsHtml: b.corpsHtml, cibles: x.lots.map((l) => ({ sorte: 'lot' as const, cle: l.lotCle, id: l.lotId, libelle: l.logement })),
+        a: x.a, cc: [], cci: [], objet: b.objet, corps: b.corps, corpsHtml: b.corpsHtml, cibles: exigerBienDuSuivi(x.lots.map((l) => ({ sorte: 'lot' as const, cle: l.lotCle, id: l.lotId, libelle: l.logement }))),
         interne: false, horsGestion: false, rattachement: { position: 'suite', retires: [] } }, { id: null, libelle: 'Mail automatique du 15 septembre — Taxe foncière' });
     } catch (e) {
       echecs += 1;

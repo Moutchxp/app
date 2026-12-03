@@ -204,7 +204,7 @@ describe('🔴🔴 le bien d’un mail parti d’une ligne : celui de la SORTIE 
     expect(bien).toBeGreaterThan(r.indexOf('const motif = await refusMailVingtPourcent(vingt.sortieId'));
     expect(bien).toBeGreaterThan(r.indexOf('demande.cibles = gardees;'));    // après le filet : rien ne peut l'écarter
     expect(bien).toBeLessThan(r.indexOf('if (await fileEnvoiDisponible()) {'));
-    const suite = r.slice(bien, bien + 500);
+    const suite = r.slice(bien, bien + 900); // 🔴 (03/12/2026) + le garde-fou « jamais un mail de suivi orphelin » après la pose du bien
     expect(suite).toContain('demande.cibles = ciblesDemandees([bien]);');
     expect(suite).toContain('demande.interne = false;');
     expect(suite).toContain('demande.horsGestion = false;');

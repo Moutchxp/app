@@ -25,10 +25,10 @@
  * ⚠️ `aria-hidden` : le trombone est une REDONDANCE visuelle de l'infobulle, qui porte déjà la phrase entière. Le
  * faire lire en plus annoncerait deux fois la même chose.
  */
-export function Trombone({ taille = 13 }: { taille?: number }) {
+export function Trombone({ taille = 13, trait = 2 }: { taille?: number; /** 🔴 (03/12/2026) l'épaisseur du trait ; défaut : celle d'avant */ trait?: number }) {
   return (
     <svg viewBox="0 0 24 24" width={taille} height={taille} aria-hidden="true"
-      fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      fill="none" stroke="currentColor" strokeWidth={String(trait)} strokeLinecap="round" strokeLinejoin="round">
       {/* Le trombone ordinaire : la boucle ouverte vers le haut, comme le glyphe qu'il remplace. */}
       <path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.2 3.2 0 0 1 4.6 4.6L9.6 17a1.4 1.4 0 0 1-2-2l7.8-7.8" />
     </svg>

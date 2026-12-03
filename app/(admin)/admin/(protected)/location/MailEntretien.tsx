@@ -182,7 +182,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setModeleDuLien(null); setMailOuvert(true); setDefiler((n) => n + 1); } }}>Envoyer un mail</button>;
   // 🔴 (Arno, 01/12/2026, 14h59) séparés : la conversation va dans le bloc « Échanges » (rangée des trois blocs), la fenêtre d'écriture sous les coordonnées
   const echanges = <>
-    <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={(m: string | null) => (biblio !== null ? libelleDuModele(sa ?? 'entretiens', m, biblio) : sa !== null ? libelleModeleSuivi(sa, m) : libelleModeleEntretien(m))} sansTitre miniaturesRepliees
+    <EchangesLigne l={l} maintenant={maintenant} onLu={onRelire} libelleModele={(m: string | null) => (biblio !== null ? libelleDuModele(sa ?? 'entretiens', m, biblio) : sa !== null ? libelleModeleSuivi(sa, m) : libelleModeleEntretien(m))} sansTitre
       onRepondre={mail != null ? (voie, m, filId, corps) => {
         setReponse((r) => ({ b: brouillonReponseDuSuivi(l, mail.contexte, voie, m, filId, corps, marqueDe(l, null, sa)), n: (r?.n ?? 0) + 1 }));
         setMailOuvert(true);

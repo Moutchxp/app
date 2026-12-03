@@ -1,4 +1,6 @@
 import { query, withTransaction } from '../db/client';
+// 🔴🔴 (Arno, 03/12/2026) un mail de suivi part TOUJOURS avec le bien de sa ligne (sa clé) — sinon rien n'est mis en file, l'échec est journalisé
+import { exigerBienDuSuivi } from './bienDuSuivi';
 import { brouillonMailSyndic, formulePour } from '../gestion/mailSyndic';
 import { momentParis } from './alerteVingt';
 import { colonneExisteMemo } from './sondeLocation';
@@ -168,7 +170,7 @@ export async function passeRappelsEntretien(d: DepsRappels = {}): Promise<IssueR
     try {
       await enFile({ cleIdempotence: cleEnvoiRappel(r.lotId, r.pour === 'proprietaire' ? `p${r.locataireId}` : r.locataireId, m.jour), brouillonId: null, filId: null, repondAMessageId: null, voie: 'nouveau',
         a: r.a, cc: [], cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml,
-        cibles: [{ sorte: 'lot', cle: lu.lignes.find((x) => x.cle === r.cle)?.lotCle ?? null, id: r.lotId, libelle: r.logement }],
+        cibles: exigerBienDuSuivi([{ sorte: 'lot' as const, cle: lu.lignes.find((x) => x.cle === r.cle)?.lotCle ?? null, id: r.lotId, libelle: r.logement }]),
         interne: false, horsGestion: false, rattachement: { position: 'suite', retires: [] } }, { id: null, libelle: AUTEUR_RAPPEL_AUTO });
     } catch (e) {
       echecs += 1;

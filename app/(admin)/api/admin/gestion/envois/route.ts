@@ -38,6 +38,7 @@ import { rattachementRecu } from '../../../../../lib/gestion/rattachementBrouill
 import { marqueVingtPourcent, MODELES_DE_DEMANDE, refusDemandeDepassee } from '../../../../../lib/location/mailVingtPourcent';
 import { infosADemanderDeLaSortie } from '../../../../../lib/location/vingtPourcentRepo';
 import { cibleDeLaSortie, noterMailVingt, refusMailVingtPourcent, reponseRelue } from '../../../../../lib/location/mailVingtPourcentRepo';
+import { refusCiblesSansBien } from '../../../../../lib/location/bienDuSuivi';
 import { marqueEntretien, MODELES_VERS_PROPRIETAIRES } from '../../../../../lib/location/mailEntretien';
 import { marqueSuivi } from '../../../../../lib/suivis/modelesSuivis';
 import { biensDuMailTaxeFonciere, categorieDuSuiviPourMarque, noterMailSuivi } from '../../../../../lib/suivis/suiviAnnuelRepo';
@@ -246,6 +247,8 @@ export async function POST(request: Request): Promise<Response> {
     const bien = await cibleDeLaSortie(vingt.sortieId);
     if (bien === null) return Response.json({ erreur: 'Sortie introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
     demande.cibles = ciblesDemandees([bien]);
+    // 🔴🔴 (Arno, 03/12/2026) jamais un mail de suivi orphelin : le bien de la ligne, avec sa clé, sinon refus (rien n'est écrit ni envoyé)
+    { const sansBien = refusCiblesSansBien(demande.cibles); if (sansBien !== null) return Response.json({ erreur: sansBien, code: 'invalide' }, { status: 422 }); }
     demande.interne = false;
     demande.horsGestion = false;
     // 🔴🔴 (Arno, 25/11/2026) « les réponses reçues sont rattachées au même bien » : la portée « Ce mail + futurs échanges » — la position de la fenêtre
@@ -282,6 +285,8 @@ export async function POST(request: Request): Promise<Response> {
     const ciblesAutres: typeof bienS[] = [];
     for (const b of autresS) { const c = await cibleDuBien(b.lotId); if (c !== null) ciblesAutres.push(c); }
     demande.cibles = ciblesDemandees([bienS, ...ciblesAutres]);
+    // 🔴🔴 (Arno, 03/12/2026) jamais un mail de suivi orphelin : le bien de la ligne, avec sa clé, sinon refus (rien n'est écrit ni envoyé)
+    { const sansBien = refusCiblesSansBien(demande.cibles); if (sansBien !== null) return Response.json({ erreur: sansBien, code: 'invalide' }, { status: 422 }); }
     demande.interne = false;
     demande.horsGestion = false;
     demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };
@@ -312,6 +317,8 @@ export async function POST(request: Request): Promise<Response> {
     const bien = await cibleDuBien(entretien.lotId);
     if (bien === null) return Response.json({ erreur: 'Bien introuvable : le mail n’est pas envoyé.', code: 'invalide' }, { status: 422 });
     demande.cibles = ciblesDemandees([bien]);
+    // 🔴🔴 (Arno, 03/12/2026) jamais un mail de suivi orphelin : le bien de la ligne, avec sa clé, sinon refus (rien n'est écrit ni envoyé)
+    { const sansBien = refusCiblesSansBien(demande.cibles); if (sansBien !== null) return Response.json({ erreur: sansBien, code: 'invalide' }, { status: 422 }); }
     demande.interne = false;
     demande.horsGestion = false;
     demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE }; // 🔴🔴 (Arno, 01/12/2026, 19h09) boîte annexe : « Toute la conversation » (gestion/boitesAnnexes)

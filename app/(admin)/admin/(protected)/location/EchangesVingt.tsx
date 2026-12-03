@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { MessageConversation, CSS_CONVERSATION } from '../gestion/Conversation';
-import { CSS_PIECES, PiecesJointes } from '../gestion/PiecesJointes';
-import { trierPieces } from '../../../../lib/gestion/lisibilite';
+import { CSS_PIECES } from '../gestion/PiecesJointes';
 import { CSS_PIECES_CONVERSATION } from '../gestion/PiecesDeLaConversation';
 import { chargerCorpsDuMessage } from '../gestion/chargerCorps';
 import { ApercuFichierDrive } from '../gestion/ApercuFichierDrive';
@@ -47,7 +46,7 @@ export const plusRecentDabord = <T,>(chrono: readonly T[]): T[] => [...chrono].r
 
 type Corps = { texte: string | null; html: string | null; cssMail?: string };
 
-export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele = libelleModeleVingt, sansTitre = false, miniaturesRepliees = false }: {
+export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele = libelleModeleVingt, sansTitre = false }: {
   /** une ligne de l'écran, ou une restitution faite (🔴 25/11 : les échanges suivent la sortie) */
   l: Pick<LigneVingtPourcent, 'mails' | 'echanges'>; maintenant: Date;
   /** « Répondre » sur un mail (absent : la Location, qui n'écrit pas) : la voie, le mail, son fil, son contenu déjà lu. */
@@ -58,11 +57,6 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
   libelleModele?: (m: string | null) => string;
   /** 🔴 (Arno, 01/12/2026, 14h59) le titre « Échanges (n) » porté par le bloc qui l'entoure (le suivi des entretiens) ; absent : le titre ici, comme avant */
   sansTitre?: boolean;
-  /**
-   * 🔴 (Arno, 01/12/2026, 14h59) « lorsque le locataire répond par mail avec une pièce jointe, elle s'affiche en miniature comme pour n'importe quel mail » :
-   * les miniatures de la boîte (`PiecesJointes`, mêmes pièces triées) sous un mail REPLIÉ — sans le déplier, donc sans le marquer lu. Absent : comme avant.
-   */
-  miniaturesRepliees?: boolean;
 }) {
   const fils = l.echanges?.fils ?? [];
   // pas encore capturés : les plus récents de tous, donc EN HAUT (du plus récent au plus ancien)
@@ -157,11 +151,9 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
               onBasculer={() => void deplier(m, !deplies.has(m.messageId))}
               onVisualiser={(id) => setPieceVue(id)}
               onRepondre={onRepondre !== undefined ? (voie) => onRepondre(voie, m, filId, { texte: c?.texte, html: c?.html }) : undefined} />
-            {miniaturesRepliees && !deplies.has(m.messageId) && (m.pieces ?? []).length > 0 && (() => {
-              const { vraies, signatures } = trierPieces(m.pieces ?? []);
-              return vraies.length === 0 ? null : <div className="vgp-echange-pieces" data-vgp-echange-pieces={m.messageId}>
-                <PiecesJointes messageId={m.messageId} filId={filId} vraies={vraies} signatures={signatures} onVisualiser={(id) => setPieceVue(id)} /></div>;
-            })()}
+            {/* 🔴🔴 (Arno, 03/12/2026, remplace le point 2 du 01/12) « Mail replié : aucune miniature, aucun bloc « pièce(s) jointe(s) », aucune ligne
+                « Pièce non récupérée ». Seul le trombone sur la ligne du mail signale les pièces jointes. » Déplié : le bloc des pièces de la carte de la
+                boîte (miniatures, voir, télécharger, Drive), sous le corps du mail — rien n'est retiré. */}
           </div>);
       })}
       {pieceAffichee !== undefined && (

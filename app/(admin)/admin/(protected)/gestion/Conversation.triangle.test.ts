@@ -275,9 +275,14 @@ describe('🔴 le trombone du message, à gauche de la capsule', () => {
    * ⚠️ ET PAS DE GRIS ICI, contrairement à la liste : une ligne de fil EST un message, donc le nombre affiché
    * est exact et il n'y a rien d'« ailleurs » à signaler.
    */
-  it('🔴 il est en couleur de texte principal, jamais en dur', () => {
-    expect(CSS_CONVERSATION).toContain('.cnv-pieces{');
-    expect(CSS_CONVERSATION).toContain('color:var(--color-svv-ink)');
+  // 🔴🔴 (Arno, 03/12/2026) « Agrandis-le (même hauteur que le texte de la date), traits plus épais, en ROUGE (jeton de couleur du thème […]) » :
+  //    un tracé (jamais l'emoji, qui ignore la couleur), le nombre en gras de la même couleur, l'info-bulle « 1 pièce jointe » / « N pièces jointes »
+  it('🔴 il est ROUGE (jeton du thème), à la hauteur de la date, tracé épais, jamais en dur ni en emoji', () => {
+    expect(CSS_CONVERSATION).toContain('.cnv-pieces{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;white-space:nowrap;\n  font-size:.8rem;font-weight:800;color:var(--color-svv-red)}');
+    expect(CSS_CONVERSATION).toContain('.cnv-quand{font-size:.8rem;');
+    expect(src).toContain('<Trombone taille={16} trait={2.6} /><span className="cnv-pieces-nombre">{vraies.length}</span>');
+    expect(src).toContain("title={vraies.length > 1 ? `${vraies.length} pièces jointes` : '1 pièce jointe'}");
+    expect(src.slice(src.indexOf('<span className="cnv-pieces"'), src.indexOf('<span className="cnv-pieces"') + 600)).not.toContain('📎');
     const regle = CSS_CONVERSATION.slice(CSS_CONVERSATION.indexOf('.cnv-pieces{'));
     expect(regle.slice(0, regle.indexOf('}'))).not.toMatch(/#[0-9a-f]{3,6}/i);
   });
