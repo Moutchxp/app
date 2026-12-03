@@ -82,7 +82,7 @@ describe('🔴🔴 l’écran « Assurance locataire »', () => {
     window.history.replaceState(null, '', '/admin/gestion?ecran=assurance_locataire&entretienMail=10-1');
     await monter({ contexte });
     await act(async () => { (container.querySelector('[data-ent-mail="10-1"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
-    const options = [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''));
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, ''));
     expect(options).toEqual(['Message libre', 'Demande d’attestation d’assurance habitation', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre',
       'Suite à appel — échange', 'Suite à appel — message laissé']);
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.getAttribute('data-option') === 'rappel') as HTMLElement).click(); }); await calmer();

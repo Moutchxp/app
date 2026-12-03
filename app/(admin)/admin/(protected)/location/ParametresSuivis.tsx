@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { CONFIGS_SUIVIS } from '../../../../lib/suivis/configSuivis';
+import { pastilleDeCategorie, type ReserveModele } from '../../../../lib/suivis/modelesMail';
 import { BORNES, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
 import { ChampNombre } from './ChampNombre';
 import { API_ENTRETIENS, API_LECTURE_LOCATION } from './Entretiens';
@@ -53,7 +54,7 @@ interface ApercuRelances {
   ignores: { cle: string; logement: string; nom: string; motif: string }[];
 }
 interface Donnees {
-  disponible: boolean; reglages: ReglagesSuivi; defauts: ReglagesSuivi; menu: { cle: string; libelle: string }[]; relancables: { cle: string; libelle: string }[];
+  disponible: boolean; reglages: ReglagesSuivi; defauts: ReglagesSuivi; menu: { cle: string; libelle: string; reserve?: ReserveModele; pour?: 'locataire' | 'proprietaire' }[]; relancables: { cle: string; libelle: string }[];
   relances: ApercuRelances;
   envois: { le: string; jour: string; sorte: 'premier' | 'relance' | 'arret'; rang: number | null; raison: string | null; modele: string | null; logement: string; personne: string }[];
   journal: { le: string; libelle: string; ancienne: string; nouvelle: string; par: string }[];
@@ -192,7 +193,9 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   </>;
   // 🔴 (03/12/2026) le libellé d'un modèle : celui du menu vivant (un modèle ajouté y a son nom), sinon celui d'origine
   const libelleModele = (m: string): string => d.menu.find((x) => x.cle === m)?.libelle ?? libelleModeleReglage(cle, m);
-  const options = d.menu.map((m) => ({ id: m.cle, libelle: m.libelle }));
+  // 🔴🔴 (Arno, 03/12/2026) le code couleur des menus : la trame du destinataire, la pastille de la catégorie, « Locataire » / « Propriétaire »
+  const options = d.menu.map((m) => ({ id: m.cle, libelle: m.libelle, ...(m.pour !== undefined ? { destinataire: m.pour, mention: ` — ${m.pour === 'proprietaire' ? 'Propriétaire' : 'Locataire'}` } : {}),
+    ...(m.reserve !== undefined ? { pastille: pastilleDeCategorie(m.reserve) } : {}) }));
   return (
     <div className="pls-page" data-page-suivi={cle}>
       <h2 className="plo-h3 pls-nom">{cfg.titre}</h2>
@@ -216,7 +219,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
             <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.heureFin} onChange={(e) => maj({ heureFin: e.target.value })} data-reglage="heureFin" /></label>
           <label className="pls-case"><input type="checkbox" checked={saisie.reportJourOuvre} onChange={(e) => maj({ reportJourOuvre: e.target.checked })} data-reglage="reportJourOuvre" />
             Si le jour tombe un samedi, un dimanche ou un jour férié, envoyer le jour ouvré suivant</label>
-          <div className="pls-champ">Modèle de mail utilisé
+          <div className="pls-champ pls-champ--large">Modèle de mail utilisé
             <ListeChoix options={options} valeur={saisie.modelePremier} onChange={(v) => maj({ modelePremier: v })} vide={null} classe="pls-saisie" libelle="Modèle du premier mail" donnees={{ 'data-reglage': 'modelePremier' }} /></div>
         </div>
         <p className="plo-note" id={`pls-defaut-ja-${cle}`}>
@@ -248,7 +251,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
                     <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.delaiJours} onChange={(e) => set({ delaiJours: e.target.value })} data-reglage={`relance.${x.modele}.delaiJours`} /></label>
                   <label className="pls-champ">Nombre maximum de relances
                     <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={x.maxRelances} onChange={(e) => set({ maxRelances: e.target.value })} data-reglage={`relance.${x.modele}.maxRelances`} /></label>
-                  <div className="pls-champ">Modèle de mail de relance
+                  <div className="pls-champ pls-champ--large">Modèle de mail de relance
                     <ListeChoix options={options} valeur={x.modeleRelance} onChange={(v) => set({ modeleRelance: v })} vide={null} classe="pls-saisie" libelle={`Modèle de relance après « ${libelleModele(x.modele)} »`} donnees={{ 'data-reglage': `relance.${x.modele}.modeleRelance` }} /></div>
                 </div>
                 <p className="plo-note" data-phrase-relance={x.modele}>{x.actif === false ? 'Relance désactivée pour ce modèle : aucune relance ne suit un mail envoyé avec lui. ' : ''}{Number.isInteger(delai) && Number.isInteger(max) ? phraseRelance({ delaiJours: delai, maxRelances: max }) : 'Saisissez un nombre entier de jours et de relances.'}</p>
@@ -349,13 +352,13 @@ export const CSS_SUIVIS = `
 .pls{gap:14px}
 .pls-sous{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--color-svv-line);padding-bottom:8px}
 .pls-sous-onglet{min-height:44px;padding:8px 14px;border:1px solid var(--color-svv-line);border-radius:999px;background:var(--color-svv-surface);color:var(--color-svv-ink);font-weight:600;cursor:pointer}
-.pls-sous-onglet[aria-selected="true"]{background:var(--color-svv-ink);color:var(--color-svv-blanc);border-color:var(--color-svv-ink)}
+.pls-sous-onglet[aria-selected="true"]{background:var(--color-svv-ink);color:var(--color-svv-surface);border-color:var(--color-svv-ink)}
 .pls-sous-onglet:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
 .pls-page{display:flex;flex-direction:column;gap:14px}
 .pls-nom{margin:0}
 .pls-carte{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--color-svv-line);border-radius:14px;background:var(--color-svv-surface)}
 .pls-titre{display:flex;align-items:center;gap:8px;margin:0;font-size:1.05rem}
-.pls-num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--color-svv-ink);color:var(--color-svv-blanc);font-size:.85rem;flex:0 0 auto}
+.pls-num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.85rem;flex:0 0 auto}
 .pls-champs{display:grid;grid-template-columns:1fr;gap:10px}
 @media (min-width:720px){.pls-champs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pls-champ{display:flex;flex-direction:column;gap:4px;font-weight:600;min-width:0}
@@ -369,6 +372,7 @@ export const CSS_SUIVIS = `
 .pls .lch-champ.pls-saisie:focus-visible,.pls .lch-champ.pls-saisie[aria-expanded="true"]{outline:none;border-color:var(--color-svv-red)}
 textarea.pls-saisie{min-height:140px;padding:8px 10px;line-height:1.45;resize:vertical}
 @media (prefers-reduced-motion: reduce){.pls-saisie{transition:none}}
+.pls-champ--large{grid-column:1/-1}
 .pls-case{display:flex;align-items:flex-start;gap:8px;min-height:44px;font-weight:600;grid-column:1/-1}
 .pls-case input{width:22px;height:22px;margin-top:2px;flex:0 0 auto}
 .pls-relances{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}

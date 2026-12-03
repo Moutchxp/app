@@ -214,7 +214,10 @@ export async function GET(request: Request): Promise<Response> {
       // 🔴 (03/12/2026) le menu VIVANT du suivi : ses modèles supprimés retirés, ses modèles ajoutés compris
       const biblio = await (await import('../../../../lib/suivis/modelesMailRepo')).lireBibliotheque(c);
       const { menuDuSuivi } = await import('../../../../lib/suivis/reglagesSuivis');
-      const modeles = (l: readonly string[]) => l.map((m) => ({ cle: m, libelle: libelleModeleReglage(c, m, biblio) }));
+      // 🔴 (03/12/2026) + le destinataire et la catégorie de chaque modèle (le code couleur des menus)
+      const { profilDuModele } = await import('../../../../lib/suivis/modelesMail');
+      const { cleModeleReglage, pourDuSuivi } = await import('../../../../lib/suivis/reglagesSuivis');
+      const modeles = (l: readonly string[]) => l.map((m) => ({ cle: m, libelle: libelleModeleReglage(c, m, biblio), ...(profilDuModele(c, cleModeleReglage(c, m, pourDuSuivi(c)), biblio) ?? {}) }));
       return Response.json({ etat: 'ok', data: {
         disponible: await reglagesDisponibles(), reglages: await lireReglagesSuivi(c), defauts: reglagesParDefaut(c),
         menu: modeles(menuDuSuivi(c, biblio)), relancables: modeles(MODELES_RELANCABLES[c]),

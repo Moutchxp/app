@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
-import { LIBELLES_RESERVE, type ChampFusion, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import { NOMS_CATEGORIE, ORDRE_CATEGORIES, pastilleDeCategorie, trierModeles, type ChampFusion, type ReserveModele } from '../../../../lib/suivis/modelesMail';
 import type { CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
 import { signalerModelesModifies } from './bibliothequeClient';
 import { API_LECTURE_LOCATION } from './Entretiens';
@@ -24,10 +24,18 @@ interface Modele {
   versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null }[];
 }
 interface Donnees { disponible: boolean; modeles: Modele[]; champs: ChampFusion[]; cas: string; menu: string[] }
-interface Edition { cle: string | null; nom: string; reserve: ReserveModele | ''; pour: 'locataire' | 'proprietaire'; objet: string; corps: string; origine: 'systeme' | 'perso' }
+interface Edition { cle: string | null; nom: string; reserve: ReserveModele | ''; pour: 'locataire' | 'proprietaire' | ''; objet: string; corps: string; origine: 'systeme' | 'perso' }
 const MOT_ACTION: Record<string, string> = { creation: 'créé', modification: 'modifié', suppression: 'supprimé', retour_origine: 'revenu au texte d’origine', duplication: 'créé par duplication' };
 
-const reservesDu = (c: CleSuiviReglable): ReserveModele[] => (c === 'entretiens' ? ['rappel', 'urgence', 'appel', 'demande'] : ['demande', 'rappel', 'urgence', 'appel']);
+const reservesDu = (_c: CleSuiviReglable): ReserveModele[] => [...ORDRE_CATEGORIES];
+/** 🔴 (Arno, 03/12/2026) les destinataires possibles d'un modèle du suivi : les Entretiens écrivent aux deux ; l'Assurance locataire au locataire ; PNO, taxe foncière au propriétaire. */
+const destinatairesDu = (c: CleSuiviReglable): ('locataire' | 'proprietaire')[] => (c === 'entretiens' ? ['locataire', 'proprietaire'] : c === 'assurance_locataire' ? ['locataire'] : ['proprietaire']);
+const MOT_POUR: Record<'locataire' | 'proprietaire', string> = { locataire: 'Locataire', proprietaire: 'Propriétaire' };
+/** La pastille d'une catégorie : son nom, la couleur du bandeau de l'écran du suivi (la source commune). */
+function Pastille({ reserve }: { reserve: ReserveModele }) {
+  const p = pastilleDeCategorie(reserve);
+  return <span className="pls-pastille" style={{ background: p.fond, borderColor: p.bord }} data-pastille-categorie={reserve}>{p.nom}</span>;
+}
 
 export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; onModifie: () => void }) {
   const [d, setD] = useState<Donnees | null>(null);
@@ -57,11 +65,12 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
   };
   const enregistrer = async (): Promise<void> => {
     if (edition === null) return;
+    if (edition.cle === null && edition.pour === '') { setMotif('Choisissez le destinataire du modèle : Locataire ou Propriétaire.'); return; }
     setEnvoi(true); setMotif(null);
     try {
       const x = await poster({ action: 'modele-enregistrer', ...(edition.cle !== null ? { cle: edition.cle } : {}), nom: edition.nom, reserve: edition.reserve, pour: edition.pour, objet: edition.objet, corps: edition.corps });
       if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Enregistrement refusé.'); return; }
-      setSucces({ titre: edition.cle === null ? 'Modèle ajouté' : 'Modèle enregistré', lignes: [['Modèle', edition.nom], ['Catégorie', edition.reserve === '' ? '—' : LIBELLES_RESERVE[edition.reserve]],
+      setSucces({ titre: edition.cle === null ? 'Modèle ajouté' : 'Modèle enregistré', lignes: [['Modèle', edition.nom], ['Destinataire', edition.pour === '' ? '—' : MOT_POUR[edition.pour]], ['Catégorie', edition.reserve === '' ? '—' : NOMS_CATEGORIE[edition.reserve]],
         ['Suivi', 'disponible dans les menus « Modèle de mail utilisé » et « Modèle de relance » de ce suivi, et dans la fenêtre d’écriture des lignes'], ['Traçabilité', 'l’ancienne version est conservée']] });
       setEdition(null); setOuvert(null); relire();
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
@@ -71,7 +80,7 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
     try {
       const x = await poster({ action: 'modele-dupliquer', cle: m.cle });
       if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Duplication refusée.'); return; }
-      setSucces({ titre: 'Copie créée', lignes: [['Copie de', m.nom], ['Catégorie', m.libelleReserve], ['Suite', 'la copie est en bas de la liste : « Modifier » pour la personnaliser']] });
+      setSucces({ titre: 'Copie créée', lignes: [['Copie de', m.nom], ['Destinataire', MOT_POUR[m.pour]], ['Catégorie', NOMS_CATEGORIE[m.reserve]], ['Suite', 'la copie est rangée avec les modèles de sa catégorie : « Modifier » pour la personnaliser']] });
       relire();
     } catch { setMotif('Duplication impossible : le serveur n’a pas répondu.'); } finally { setEnvoi(false); }
   };
@@ -99,7 +108,8 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
   const libelleMenu = (base: string): string => d.modeles.find((m) => m.cle === base || m.cle === `p_${base}`)?.nom ?? base;
   const editer = (m: Modele | null): void => {
     setMotif(null);
-    if (m === null) { setOuvert(null); setEdition({ cle: null, nom: '', reserve: '', pour: cle === 'entretiens' || cle === 'assurance_locataire' ? 'locataire' : 'proprietaire', objet: '', corps: '', origine: 'perso' }); return; }
+    // 🔴 (Arno, 03/12/2026) le destinataire est OBLIGATOIRE : à choisir (Entretiens) ; un suivi qui n'écrit qu'à l'un : déjà posé
+    if (m === null) { const possibles = destinatairesDu(cle); setOuvert(null); setEdition({ cle: null, nom: '', reserve: '', pour: possibles.length === 1 ? possibles[0] : '', objet: '', corps: '', origine: 'perso' }); return; }
     setOuvert({ cle: m.cle, mode: 'modifier' });
     setEdition({ cle: m.cle, nom: m.nom, reserve: m.reserve, pour: m.pour, objet: m.gabarit.objet, corps: m.gabarit.corps, origine: m.origine });
   };
@@ -111,15 +121,22 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
     <div className="pls-modeles" data-modeles-suivi={cle}>
       {!d.disponible && <p className="plo-alerte" role="status" data-modeles-sans-542>Mise à jour de la base à appliquer (migration 542) : les modèles d’origine s’appliquent ; ils ne se modifient pas encore.</p>}
       <p className="plo-note">Les modèles de ce suivi seulement. L’aperçu est rempli sur un cas réel : <strong>{d.cas}</strong>.</p>
+      {/* 🔴🔴 (Arno, 03/12/2026) la légende, sur une ligne : la trame du destinataire, puis les pastilles de catégorie du suivi */}
+      <p className="pls-legende" data-legende-modeles>
+        {destinatairesDu(cle).map((p) => <span key={p} className={`pls-legende-trame pls-legende-trame--${p}`} data-legende-destinataire={p}>trame {p === 'locataire' ? 'verte' : 'rouge'} = {MOT_POUR[p]}</span>)}
+        {[...new Set(d.modeles.map((m) => m.reserve))].sort((a, b) => ORDRE_CATEGORIES.indexOf(a) - ORDRE_CATEGORIES.indexOf(b)).map((r) => <Pastille key={r} reserve={r} />)}
+      </p>
       <ul className="pls-liste-modeles">
-        {d.modeles.map((m) => {
+        {trierModeles(d.modeles).map((m) => {
           const lire = ouvert?.cle === m.cle && ouvert.mode === 'lire';
           const modifier = ouvert?.cle === m.cle && ouvert.mode === 'modifier';
           return (
-            <li key={m.cle} className="pls-modele" data-modele={m.cle}>
+            <li key={m.cle} className={`pls-modele pls-modele--${m.pour}`} data-modele={m.cle} data-destinataire={m.pour}>
               <div className="pls-modele-tete">
+                <span className={`pls-etiquette pls-etiquette--${m.pour}`} data-etiquette-destinataire>{MOT_POUR[m.pour]}</span>
+                <Pastille reserve={m.reserve} />
                 <strong className="pls-modele-nom">{m.nom}</strong>
-                <span className="pls-modele-cat">{m.libelleReserve}{m.origine === 'perso' ? ' · ajouté' : ''}{m.modifie ? ' · modifié' : ''}</span>
+                {(m.origine === 'perso' || m.modifie) && <span className="pls-modele-cat">{m.origine === 'perso' ? 'ajouté' : ''}{m.modifie ? 'modifié' : ''}</span>}
                 <span className="pls-badges">{m.badges.map((b) => <span key={b} className={`pls-badge${b === 'Envoi manuel' ? ' pls-badge--doux' : ''}`} data-badge={b}>{b}</span>)}</span>
               </div>
               <div className="pls-modele-actions">
@@ -150,7 +167,9 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
         actions={[{ libelle: 'Annuler', onClick: () => setRetour(null), repere: 'annuler-retour-modele' }, { libelle: envoi ? 'Enregistrement…' : 'Revenir au texte d’origine', onClick: () => { void revenir(); }, principal: true, repere: 'confirmer-retour-modele' }]} />}
       {suppression !== null && (() => {
         const utilise = suppression.m.badges.includes('Premier mail') || suppression.m.badges.includes('Relance');
-        const options = d.menu.filter((b) => b !== suppression.m.cle && `p_${b}` !== suppression.m.cle).map((b) => ({ id: b, libelle: libelleMenu(b) }));
+        const profil = (b: string) => d.modeles.find((m) => m.cle === b || m.cle === `p_${b}`);
+        const options = d.menu.filter((b) => b !== suppression.m.cle && `p_${b}` !== suppression.m.cle).map((b) => { const p = profil(b);
+          return { id: b, libelle: libelleMenu(b), ...(p !== undefined ? { destinataire: p.pour, pastille: pastilleDeCategorie(p.reserve), mention: ` — ${MOT_POUR[p.pour]}` } : {}) }; });
         return (
           <ModaleIssue sorte="attention" titre={`Supprimer le modèle « ${suppression.m.nom} » ?`} onFermer={() => setSuppression(null)}
             notes={['Il disparaîtra des listes et des menus. Il reste conservé : l’historique des mails déjà envoyés et le journal des passages le nommeront toujours.',
@@ -191,11 +210,13 @@ function FormulaireModele({ cle, edition, champs, envoi, motif, onChange, onAnnu
         {perso && <label className="pls-champ">Nom du modèle
           <input className="pls-saisie" value={edition.nom} maxLength={160} onChange={(e) => onChange({ ...edition, nom: e.target.value })} data-modele-champ="nom" /></label>}
         {perso && <div className="pls-champ">Catégorie (où il est proposé dans la fenêtre d’écriture)
-          <ListeChoix options={reservesDu(cle).map((r) => ({ id: r, libelle: LIBELLES_RESERVE[r] }))} valeur={edition.reserve} onChange={(v) => onChange({ ...edition, reserve: v as ReserveModele })}
+          <ListeChoix options={reservesDu(cle).map((r) => ({ id: r, libelle: NOMS_CATEGORIE[r], pastille: pastilleDeCategorie(r) }))} valeur={edition.reserve} onChange={(v) => onChange({ ...edition, reserve: v as ReserveModele })}
             vide="— choisir —" classe="pls-saisie" libelle="Catégorie du modèle" donnees={{ 'data-modele-champ': 'reserve' }} /></div>}
-        {perso && cle === 'entretiens' && edition.cle === null && <div className="pls-champ">Destinataire
-          <ListeChoix options={[{ id: 'locataire', libelle: 'Le locataire' }, { id: 'proprietaire', libelle: 'Le propriétaire' }]} valeur={edition.pour}
-            onChange={(v) => onChange({ ...edition, pour: v === 'proprietaire' ? 'proprietaire' : 'locataire' })} vide={null} classe="pls-saisie" libelle="Destinataire du modèle" donnees={{ 'data-modele-champ': 'pour' }} /></div>}
+        {/* 🔴🔴 (Arno, 03/12/2026) le destinataire, OBLIGATOIRE à la création (une copie reprend celui de l'original) */}
+        {perso && edition.cle === null && <div className="pls-champ">Destinataire *
+          <ListeChoix options={destinatairesDu(cle).map((p) => ({ id: p, libelle: MOT_POUR[p], destinataire: p }))} valeur={edition.pour}
+            onChange={(v) => onChange({ ...edition, pour: v === 'proprietaire' ? 'proprietaire' : v === 'locataire' ? 'locataire' : '' })} vide={destinatairesDu(cle).length > 1 ? '— choisir —' : null}
+            classe="pls-saisie" libelle="Destinataire du modèle" donnees={{ 'data-modele-champ': 'pour' }} /></div>}
       </div>
       <label className="pls-champ">Objet
         <input ref={objetRef} className="pls-saisie" value={edition.objet} maxLength={400} onFocus={() => { dernier.current = 'objet'; }}
@@ -222,6 +243,18 @@ export const CSS_MODELES = `
 .pls-modeles{display:flex;flex-direction:column;gap:10px}
 .pls-liste-modeles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .pls-modele{border:1px solid var(--color-svv-line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+/* 🔴🔴 (Arno, 03/12/2026) la TRAME du destinataire : fond très léger (transparent), bord gauche de 4 px ; les jetons partagés (rouge : propriétaire, vert : locataire) */
+.pls-modele--locataire{background:color-mix(in srgb, var(--color-svv-green) 7%, transparent);border-left:4px solid var(--color-svv-green)}
+.pls-modele--proprietaire{background:color-mix(in srgb, var(--color-svv-red) 6%, transparent);border-left:4px solid var(--color-svv-red)}
+.pls-etiquette{font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.02em}
+.pls-etiquette--locataire{color:var(--color-svv-green-ink)}
+.pls-etiquette--proprietaire{color:var(--color-svv-red)}
+/* la PASTILLE de catégorie : pleine, opaque, son nom écrit dessus ; sa couleur vient de la source commune des bandeaux (style en ligne) */
+.pls-pastille{display:inline-flex;align-items:center;padding:2px 9px;border:1px solid transparent;border-radius:999px;color:var(--color-svv-ink);font-size:.75rem;font-weight:700;white-space:nowrap}
+.pls-legende{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;font-size:.82rem}
+.pls-legende-trame{padding:2px 8px;border-radius:6px}
+.pls-legende-trame--locataire{background:color-mix(in srgb, var(--color-svv-green) 7%, transparent);border-left:4px solid var(--color-svv-green)}
+.pls-legende-trame--proprietaire{background:color-mix(in srgb, var(--color-svv-red) 6%, transparent);border-left:4px solid var(--color-svv-red)}
 .pls-modele-tete{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px}
 .pls-modele-nom{overflow-wrap:anywhere}
 .pls-modele-cat{color:var(--color-svv-muted);font-size:.85rem}

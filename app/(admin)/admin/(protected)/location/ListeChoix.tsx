@@ -29,6 +29,8 @@ export interface OptionChoix {
   recherche?: string;
   /** 🔴 Arno (01/12/2026, 19h48) — le DESTINATAIRE du choix : son surlignage partagé (rouge : propriétaire, vert : locataire) ; le champ fermé le reprend */
   destinataire?: 'proprietaire' | 'locataire';
+  /** 🔴 Arno (03/12/2026) — une PASTILLE devant le libellé (la catégorie d'un modèle de mail : son nom, la couleur de son bandeau) ; absente : rien */
+  pastille?: { nom: string; fond: string; bord: string };
 }
 
 /**
@@ -101,12 +103,12 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
   const liste = useRef<HTMLUListElement | null>(null);
   const champ = useRef<HTMLButtonElement | null>(null);
   // Les choix : « aucun » (si permis), les comptes actifs, et un compte désactivé seulement s'il est le choix en cours.
-  const choix: { id: string; libelle: string; desactive: boolean; bloque?: boolean; groupe?: string; recherche?: string; destinataire?: 'proprietaire' | 'locataire' }[] = [
+  const choix: { id: string; libelle: string; desactive: boolean; bloque?: boolean; groupe?: string; recherche?: string; destinataire?: 'proprietaire' | 'locataire'; pastille?: OptionChoix['pastille'] }[] = [
     ...(vide === null ? [] : [{ id: '', libelle: vide, desactive: false }]),
     ...options.filter((o) => o.actif !== false || String(o.id) === valeur).map((o) => ({
       id: String(o.id), libelle: `${o.libelle}${o.actif === false ? ' (compte désactivé)' : ''}${o.mention ?? ''}`, desactive: o.actif === false || o.bloque === true, ...(o.bloque === true ? { bloque: true } : {}),
       ...(o.groupe !== undefined ? { groupe: o.groupe } : {}), ...(o.recherche !== undefined ? { recherche: o.recherche } : {}),
-      ...(o.destinataire !== undefined ? { destinataire: o.destinataire } : {}),
+      ...(o.destinataire !== undefined ? { destinataire: o.destinataire } : {}), ...(o.pastille !== undefined ? { pastille: o.pastille } : {}),
     })),
   ];
   const courant = choix.find((c) => c.id === valeur);
@@ -178,6 +180,7 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
       className={['lch-option', i === actif ? 'lch-option--actif' : '', c.id === valeur ? 'lch-option--choisi' : '', c.desactive ? 'lch-option--desactive' : '', c.id === '' ? 'lch-vide' : '', c.destinataire !== undefined ? `destinataire-${c.destinataire}` : ''].filter(Boolean).join(' ')}
       onMouseEnter={() => setActif(i)} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); choisir(i); }}>
       <span className="lch-coche" aria-hidden="true">{c.id === valeur ? '✓' : ''}</span>
+      {c.pastille !== undefined && <span className="lch-pastille" style={{ background: c.pastille.fond, borderColor: c.pastille.bord }} data-pastille-choix>{c.pastille.nom}</span>}
       <span>{surligner && cherche && c.id !== '+'
         ? segmentsSurlignes(c.libelle, q).map((x, k) => (x.fort ? <mark key={k} className="lch-surligne">{x.t}</mark> : <span key={k}>{x.t}</span>))
         : c.libelle}</span>
@@ -231,6 +234,7 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
       <style>{CSS_LISTE_CHOIX}</style>
       <button type="button" ref={champ} className={`lch-champ ${classe ?? ''}${courant?.destinataire !== undefined ? ` destinataire-${courant.destinataire}` : ''}`} disabled={desactive} data-valeur={valeur} role="combobox" aria-haspopup="listbox" aria-expanded={ouvert} aria-controls={`${id}-liste`}
         aria-label={libelle} aria-activedescendant={ouvert ? `${id}-${actif}` : undefined} onClick={() => (ouvert ? setOuvert(false) : ouvrir())} onKeyDown={clavier} {...donnees}>
+        {courant?.pastille !== undefined && <span className="lch-pastille" style={{ background: courant.pastille.fond, borderColor: courant.pastille.bord }} data-pastille-champ>{courant.pastille.nom}</span>}
         <span className={courant === undefined || courant.id === '' ? 'lch-vide' : undefined}>{courant === undefined ? (vide ?? '') : courant.libelle}</span>
         <svg className="lch-chevron" viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
       </button>
@@ -263,6 +267,7 @@ export function ListeChoix({ options, valeur, onChange, vide = '— choisir —'
 }
 
 export const CSS_LISTE_CHOIX = `
+.lch-pastille{display:inline-flex;align-items:center;flex:0 0 auto;padding:1px 7px;margin-right:6px;border:1px solid transparent;border-radius:999px;color:var(--color-svv-ink);font-size:.72rem;font-weight:700;white-space:nowrap}
 .lch{position:relative;width:100%;min-width:0}
 .lch-champ{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:10px;padding:0 10px;font:inherit;font-size:.95rem;font-weight:400;color:var(--color-svv-ink);background:var(--color-svv-surface);text-align:left;cursor:pointer}
 .lch-champ>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

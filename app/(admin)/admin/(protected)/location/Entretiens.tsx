@@ -44,6 +44,7 @@ import { PARENT_PIECES_CONVERSATION } from '../../../../lib/gestion/piecesConver
 import { formulePour } from '../../../../lib/gestion/mailSyndic';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
+import { TEINTES_CATEGORIES_SUIVI } from '../../../../lib/suivis/couleursCategories';
 import {
   categorieLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
@@ -67,7 +68,8 @@ const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.sl
 const anneeCourante = (): number => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric' }).format(new Date()));
 
 /** La teinte de chaque catégorie : les jetons du 20 % (rouge, orange, attente, faites) ; « Date à renseigner » : sans teinte, comme « Dates manquantes ». */
-export const TEINTES_ENTRETIEN: Record<StatutEcheance, string | null> = { depasse: 'alerte', alerte: 'urgence', a_venir: 'attente', date_a_renseigner: null, a_jour: 'faites' };
+// 🔴 (03/12/2026) la table des teintes vit dans `couleursCategories.ts` : la SEULE source (les pastilles de catégorie des modèles la lisent aussi)
+export const TEINTES_ENTRETIEN: Readonly<Record<StatutEcheance, string | null>> = TEINTES_CATEGORIES_SUIVI;
 // 🔴 (Arno, 01/12/2026, 13h00) « Date à renseigner » : pastille ROUGE dès 1 locataire (le style de « Alerte ») ; à 0, neutre — la teinte du bloc ne change pas
 const TON_COMPTEUR: Record<StatutEcheance, TonCompteur> = { depasse: 'rouge', alerte: 'rouge', a_venir: null, date_a_renseigner: 'rouge', a_jour: 'vert' };
 /** La bordure rouge « à faire » du 20 % : Dépassé et Alerte seulement (« Les couleurs de catégorie ne changent pas »). */

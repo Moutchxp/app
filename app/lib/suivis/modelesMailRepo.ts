@@ -148,8 +148,10 @@ export async function enregistrerModele(c: CleSuiviReglable, brut: { cle?: unkno
       await version(q, { id: m.id, suivi: c, cle }, 'modification', { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps }, { nom, reserve, objet, corps }, auteur);
       return { etat: 'ok' as const, cle };
     }
-    // un modèle AJOUTÉ : au destinataire choisi (Entretiens), sinon celui du suivi
-    const pour = c === 'entretiens' && (brut.pour === 'locataire' || brut.pour === 'proprietaire') ? brut.pour : pourDuSuivi(c);
+    // un modèle AJOUTÉ : 🔴 (Arno, 03/12/2026) son destinataire est OBLIGATOIRE — à choisir pour les Entretiens (les deux), celui du suivi ailleurs
+    const pour = brut.pour === 'locataire' || brut.pour === 'proprietaire' ? brut.pour : c === 'entretiens' ? null : pourDuSuivi(c);
+    if (pour === null) return { etat: 'refus' as const, motif: 'Choisissez le destinataire du modèle : Locataire ou Propriétaire.' };
+    if (c !== 'entretiens' && pour !== pourDuSuivi(c)) return { etat: 'refus' as const, motif: `Ce suivi n’écrit qu’au ${pourDuSuivi(c) === 'locataire' ? 'locataire' : 'propriétaire'}.` };
     const { rows } = await q<{ id: string }>(`INSERT INTO gestion_suivi_modele (suivi, cle, origine, pour, nom, reserve, objet, corps, cree_par, modifie_par)
       VALUES ($1, NULL, 'perso', $2, $3, $4, $5, $6, $7, $7) RETURNING id::text`, [c, pour, nom, reserve, objet, corps, par]);
     const id = Number(rows[0].id);

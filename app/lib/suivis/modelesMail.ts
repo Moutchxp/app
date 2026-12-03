@@ -5,6 +5,7 @@ import {
 } from '../location/mailEntretien';
 import { dateLimiteLigne, type EcheanceEntretien, type StatutEcheance } from '../location/suiviEntretien';
 import { ajouterJours, joursAvant, type StatutSuivi } from './moteurSuivi';
+import { couleurDuBandeau } from './couleursCategories';
 import {
   catalogueSuivi, cleModeleSuivi, DESTINATAIRE_SUIVI, libelleModeleSuivi, listeDesBiens, refusModeleSuivi, reservesDeCategorie, texteModeleSuivi,
   type BienDuModele, type CleModeleSuivi, type CleSuiviAnnuel,
@@ -198,3 +199,30 @@ export function refusModeleBiblio(s: CleSuiviReglable, modele: string | null, ct
 
 /** La clé d'un modèle pour le destinataire du suivi annuel (`p_` : le propriétaire) ; un modèle ajouté garde sa clé. PUR. */
 export const cleDuSuivi = (s: CleSuiviAnnuel, base: string): string => (estClePerso(base) ? base : cleModeleSuivi(s, base as never));
+
+// ── 🔴🔴 (Arno, 03/12/2026) LE CODE COULEUR : DESTINATAIRE (la trame) ET CATÉGORIE (la pastille) ──────────────────────────────────────────────────────────
+/** Le nom de chaque catégorie sur sa pastille, dans l'ordre chronologique du suivi. */
+export const NOMS_CATEGORIE: Readonly<Record<ReserveModele, string>> = {
+  demande: 'Demande initiale', rappel: 'Avant date anniversaire', urgence: 'Après date anniversaire', appel: 'Suite à un appel',
+};
+export const ORDRE_CATEGORIES: readonly ReserveModele[] = ['demande', 'rappel', 'urgence', 'appel'];
+/**
+ * Le bandeau de l'écran du suivi dont chaque catégorie prend la couleur : « Avant date anniversaire » = « Alerte » ; « Après date anniversaire » = « Dépassé »
+ * (« Entretien dépassé ») ; « Demande initiale » = « Date à renseigner » ; « Suite à un appel » : aucun (neutre).
+ */
+export const BANDEAU_DE_LA_CATEGORIE: Readonly<Record<ReserveModele, StatutSuivi | null>> = { demande: 'date_a_renseigner', rappel: 'alerte', urgence: 'depasse', appel: null };
+/** La pastille d'une catégorie : son nom, et la couleur de son bandeau (la source commune). PUR. */
+export const pastilleDeCategorie = (r: ReserveModele): { nom: string } & ReturnType<typeof couleurDuBandeau> => ({ nom: NOMS_CATEGORIE[r], ...couleurDuBandeau(BANDEAU_DE_LA_CATEGORIE[r]) });
+
+/** La catégorie et le destinataire d'un modèle du suivi (d'origine : le catalogue ; ajouté : la base) ; inconnu : `undefined`. PUR. */
+export function profilDuModele(s: CleSuiviReglable, cle: string, b?: Bibliotheque | null): { reserve: ReserveModele; pour: 'locataire' | 'proprietaire' } | undefined {
+  const m = modeleEnBase(b, cle);
+  if (m !== undefined && m.origine === 'perso') return { reserve: m.reserve, pour: cle.startsWith('p_') ? 'proprietaire' : 'locataire' };
+  const cat = catalogueDuSuivi(s).find((x) => x.cle === cle);
+  return cat === undefined ? undefined : { reserve: cat.reserve, pour: cat.pour };
+}
+/** Le tri de la carte : d'abord les modèles au LOCATAIRE, puis au PROPRIÉTAIRE ; à l'intérieur, par catégorie dans l'ordre chronologique ; puis l'ordre reçu. PUR. */
+export function trierModeles<T extends { pour: 'locataire' | 'proprietaire'; reserve: ReserveModele }>(l: readonly T[]): T[] {
+  return l.map((m, i) => ({ m, i })).sort((a, b) => (a.m.pour === b.m.pour ? 0 : a.m.pour === 'locataire' ? -1 : 1)
+    || ORDRE_CATEGORIES.indexOf(a.m.reserve) - ORDRE_CATEGORIES.indexOf(b.m.reserve) || a.i - b.i).map((x) => x.m);
+}

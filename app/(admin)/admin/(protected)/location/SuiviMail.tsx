@@ -29,7 +29,8 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
   brouillonNeuf: () => Promise<BrouillonEcran>;
   /** les modèles proposés (« Message libre » toujours en tête) */
   /** `bloque` + `mention` (🔴 19h09) : un modèle MONTRÉ mais pas choisissable, et pourquoi */
-  options: readonly { id: string; libelle: string; groupe?: string; bloque?: boolean; mention?: string; destinataire?: 'proprietaire' | 'locataire' }[];
+  options: readonly { id: string; libelle: string; groupe?: string; bloque?: boolean; mention?: string; destinataire?: 'proprietaire' | 'locataire';
+    /** 🔴 (Arno, 03/12/2026) la pastille de la catégorie du modèle (la couleur du bandeau de l'écran du suivi) */ pastille?: { nom: string; fond: string; bord: string } }[];
   /** 🔴 (Arno, 01/12/2026, 19h48) une légende discrète sous le sélecteur (Entretiens : « rouge : propriétaire · vert : locataire ») */
   legende?: ReactNode;
   /** le modèle choisi → ses brouillons, et le modèle retenu (« '' » : message libre — le suivi peut refuser un modèle devenu sans objet) */

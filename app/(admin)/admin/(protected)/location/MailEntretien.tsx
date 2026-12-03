@@ -16,7 +16,7 @@ import { ListeChoix } from './ListeChoix';
 import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, reservesDeCategorie, texteModeleSuivi, titreReserveSuivi, type BienDuModele, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
-import { ajoutesDeLaReserve, estClePerso, estSupprime, libelleDuModele, texteDuModele, type Bibliotheque } from '../../../../lib/suivis/modelesMail';
+import { ajoutesDeLaReserve, estClePerso, estSupprime, libelleDuModele, pastilleDeCategorie, profilDuModele, texteDuModele, type Bibliotheque } from '../../../../lib/suivis/modelesMail';
 import { useBibliotheque } from './bibliothequeClient';
 
 /**
@@ -123,6 +123,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   //    un modèle modifié prend son texte enregistré (2a) ; tant qu'elle n'est pas lue : les modèles d'origine, comme avant
   const biblio = useBibliotheque(sa ?? 'entretiens');
   const vivant = (cle: string): boolean => !estSupprime(biblio, cle);
+  const avecPastille = <T extends { id: string }>(l: T[]): T[] => l.map((o) => { const p = profilDuModele(sa ?? 'entretiens', o.id, biblio); return p === undefined ? o : { ...o, pastille: pastilleDeCategorie(p.reserve) }; });
   // 🔴🔴 (Arno, 02/12/2026, « a ») taxe foncière : {année} choisie dans la fenêtre — par défaut celle de l'échéance de la ligne ; 2026 reste possible à la main
   const anneeLigne = Number((l.echeances[0]?.dateAnniversaire ?? aujourdhui).slice(0, 4));
   const [anneeTf, setAnneeTf] = useState(anneeLigne);
@@ -198,7 +199,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
       // 🔴 (Arno, 01/12/2026, 15h54) + la réserve « Suite à un appel », un groupe à part, dans les cinq catégories
       // 🔴 (16h20) les modèles du DESTINATAIRE de la ligne : locataire, ou propriétaire d'un bien vacant
       // 🔴 (Arno, 01/12/2026, 18h04) + « Demande au propriétaire », SEULEMENT en « Date à renseigner », s'il y a un propriétaire à qui écrire
-      options={sa !== null ? avecDestinataire([...modelesProposesSuivi(sa, categorieSuivi!).filter((m) => vivant(m.cle)),
+      // 🔴🔴 (Arno, 03/12/2026) + la pastille de la catégorie de chaque modèle (la couleur du bandeau de l'écran du suivi)
+      options={avecPastille(sa !== null ? avecDestinataire([...modelesProposesSuivi(sa, categorieSuivi!).filter((m) => vivant(m.cle)),
           ...ajoutesDeLaReserve(biblio, reservesDeCategorie(categorieSuivi!), cfg.destinataire).map((m) => ({ cle: m.cle, libelle: m.nom, groupe: titreReserveSuivi(sa, m.reserve) }))]
           .map((m) => ({ id: m.cle, libelle: m.libelle, groupe: m.groupe,
           ...(destinatairesSuivi.length === 0 ? { bloque: true, mention: ` — ${cfg.destinataire === 'proprietaire' ? ((l.proprietaires ?? []).length === 0 ? AUCUN_PROPRIETAIRE_EN_FICHE : 'Aucune adresse e-mail du propriétaire — à renseigner dans la fiche du bien') : 'adresse e-mail manquante'}` } : {}) })))
@@ -213,7 +215,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
           ? [...MODELES_INFO_PROPRIETAIRE.filter((m) => vivant(m.cle)).map((m) => ({ id: m.cle, libelle: m.libelle })), ...ajoutesDeLaReserve(biblio, ['appel'], 'proprietaire').map((m) => ({ id: m.cle, libelle: m.nom }))]
             .map((m) => ({ ...m, groupe: RESERVE_APPEL.titre, ...(demandeBloquee ? { bloque: true, mention: ` — ${motifDemandeBloquee}` } : {}) }))
           : [...modelesAppel(l.pour ?? 'locataire').filter((m) => vivant(m.cle)).map((m) => ({ id: m.cle, libelle: m.libelle, groupe: RESERVE_APPEL.titre })),
-            ...ajoutesDeLaReserve(biblio, ['appel'], l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.nom, groupe: RESERVE_APPEL.titre }))])])}
+            ...ajoutesDeLaReserve(biblio, ['appel'], l.pour ?? 'locataire').map((m) => ({ id: m.cle, libelle: m.nom, groupe: RESERVE_APPEL.titre }))])]))}
       // 🔴 (Arno, 01/12/2026, 19h09) exactement « Bibliothèque de mails pré-remplis » : les réserves restent les GROUPES de la liste
       titreModeles={TITRE_BIBLIOTHEQUE}
       // 🔴🔴 (Arno, 01/12/2026, 19h48) « surligner les messages pré-remplis en rouge lorsqu'ils sont adressés aux propriétaires […] et en vert pour toutes les

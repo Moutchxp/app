@@ -96,7 +96,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 15h35) la fenêtre d’écriture ne propos
     await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
     const m = container.querySelector(`[data-ent-mail="${cle}"]`) as HTMLElement;
     await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
-    return { titre: m.querySelector('[data-suivi-titre-modeles]')?.textContent, options: [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, '')) }; // « ✓ » : l'option choisie
+    return { titre: m.querySelector('[data-suivi-titre-modeles]')?.textContent, options: [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, '')) }; // « ✓ » : l'option choisie
   };
   it('« Entretien dépassé » : la réserve Urgence, et elle seule', async () => {
     donnees.lignes[0] = { ...donnees.lignes[0], reserve: 'urgence' } as never;
@@ -126,7 +126,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 15h54) après « Noter un appel » : le ma
     await act(async () => { (container.querySelector('[data-ent-noter-appel="6-6"]') as HTMLButtonElement).click(); }); await calmer();
     const f = document.querySelector('[data-ent-fenetre-appel]') as HTMLElement;
     await act(async () => { (f.querySelector('[data-ent-appel-resultat]') as HTMLElement).click(); }); await calmer();
-    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => (o.textContent ?? '').replace(/^✓/, '') === resultatLibelle) as HTMLElement).click(); }); await calmer();
+    await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, '') === resultatLibelle) as HTMLElement).click(); }); await calmer();
     await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer') as HTMLButtonElement).click(); }); await calmer();
   };
   const bouton = (t: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -169,7 +169,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h20) le bien VACANT : la ligne du propri
     const m = container.querySelector('[data-ent-mail="7-p40"]') as HTMLElement;
     expect(m.querySelector('[data-redaction]')?.getAttribute('data-a')).toBe('');
     await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
-    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''))).toEqual(['Message libre',
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, ''))).toEqual(['Message libre',
       'Rappel d’entretien (propriétaire)', 'Relance — entretien à prévoir (propriétaire)', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Rappel d’entretien (propriétaire)')) as HTMLElement).click(); }); await calmer();
     expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-a')).toBe('a.jorel+entretien-cas17@sansvisavis.com');
@@ -185,7 +185,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 4) « Demande au propriétair
     await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
     const m = container.querySelector('[data-ent-mail="8-8"]') as HTMLElement;
     await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
-    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''))).toEqual(['Message libre',
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, ''))).toEqual(['Message libre',
       'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']); // 🔴 (19h48) au propriétaire
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Demande au propriétaire')) as HTMLElement).click(); }); await calmer();
     expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([
@@ -234,7 +234,9 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 4) « Demande au propriétair
   it('aucun propriétaire en fiche : l’entrée est là, GRISÉE, avec « Aucun propriétaire en fiche — à renseigner dans la fiche du bien » ; on ne peut pas la choisir', async () => {
     const o = await ouvrirListe([]);
     expect(o.getAttribute('aria-disabled')).toBe('true');
-    expect(o.textContent).toBe('Demande au propriétaire — date du dernier entretien — Aucun propriétaire en fiche — à renseigner dans la fiche du bien');
+    // 🔴 (03/12/2026) la pastille de catégorie « Demande initiale » précède le libellé
+    expect(o.querySelector('[data-pastille-choix]')?.textContent).toBe('Demande initiale');
+    expect((o.textContent ?? '').replace('Demande initiale', '')).toBe('Demande au propriétaire — date du dernier entretien — Aucun propriétaire en fiche — à renseigner dans la fiche du bien');
     await act(async () => { o.click(); }); await calmer();
     expect(container.querySelector('[data-ent-mail="8-8"] [data-redaction]')?.getAttribute('data-objet') ?? '').not.toContain('date du dernier entretien');
   });
@@ -253,7 +255,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h09, point 4) « Demande au propriétair
 
 describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à un appel » en « Date à renseigner » : au propriétaire', () => {
   const proprios = [{ id: 40, nom: '_TEST Propriétaire A', emails: ['a.jorel+proprio-a@sansvisavis.com'] }, { id: 41, nom: '_TEST Propriétaire B', emails: ['a.jorel+proprio-b@sansvisavis.com'] }];
-  const libelles = () => [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(/^✓/, ''));
+  const libelles = () => [...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, ''));
   it('« Date à renseigner » (ligne d’un locataire) : les versions propriétaire à la place des versions locataire ; un brouillon par propriétaire', async () => {
     donnees.lignes = [{ ...ligne(8, 8, '_TEST CAS 01', [{ ...ech(8, null) }]), proprietaires: proprios, reserve: null } as never];
     window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=8-8');

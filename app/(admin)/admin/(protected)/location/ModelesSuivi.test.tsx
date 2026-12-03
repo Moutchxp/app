@@ -81,3 +81,45 @@ describe('🔴🔴 la carte des modèles', () => {
     expect(f.querySelectorAll('[data-champ-fusion]')).toHaveLength(2);
   });
 });
+
+describe('🔴🔴 (Arno, 03/12/2026) le code couleur de la carte', () => {
+  const monterAvec = async (cle: 'entretiens' | 'assurance_locataire', modeles: unknown[]) => {
+    global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: 'x', menu: [], champs: [], modeles } }) })) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(CarteModelesSuivi, { cle, onModifie: () => undefined })); }); await calmer();
+  };
+  it('la TRAME du destinataire et son étiquette ; la PASTILLE de catégorie à la couleur du bandeau ; les badges gardés à leur place', async () => {
+    await monterAvec('entretiens', [modele('p_depasse', 'Entretien dépassé — urgence (propriétaire)', ['Envoi manuel'], { pour: 'proprietaire', reserve: 'urgence' }),
+      modele('rappel', 'Rappel d’entretien', ['Premier mail', 'Relance', 'Envoi manuel'])]);
+    const loc = container.querySelector('[data-modele="rappel"]')!; const pro = container.querySelector('[data-modele="p_depasse"]')!;
+    expect(loc.className).toContain('pls-modele--locataire'); expect(pro.className).toContain('pls-modele--proprietaire');
+    expect(loc.querySelector('[data-etiquette-destinataire]')?.textContent).toBe('Locataire');
+    expect(pro.querySelector('[data-etiquette-destinataire]')?.textContent).toBe('Propriétaire');
+    const p = pro.querySelector('[data-pastille-categorie="urgence"]') as HTMLElement;
+    expect(p.textContent).toBe('Après date anniversaire');
+    expect(p.style.background).toBe('var(--color-svv-vgp-alerte-accent)'); // le bandeau « Entretien dépassé » (teinte « alerte »)
+    expect((loc.querySelector('[data-pastille-categorie="rappel"]') as HTMLElement).style.background).toBe('var(--color-svv-vgp-urgence-accent)'); // le bandeau « Alerte »
+    expect([...loc.querySelectorAll('[data-badge]')].map((b) => b.textContent)).toEqual(['Premier mail', 'Relance', 'Envoi manuel']);
+  });
+  it('le TRI : le Locataire d’abord, puis le Propriétaire ; par catégorie dans l’ordre chronologique ; la légende sur une ligne', async () => {
+    await monterAvec('entretiens', [modele('p_demande', 'Demande au propriétaire', [], { pour: 'proprietaire', reserve: 'demande' }), modele('appel_echange', 'Suite à appel — échange', [], { reserve: 'appel' }),
+      modele('depasse', 'Entretien dépassé — urgence', [], { reserve: 'urgence' }), modele('rappel', 'Rappel d’entretien', [])]);
+    expect([...container.querySelectorAll('[data-modele]')].map((x) => x.getAttribute('data-modele'))).toEqual(['rappel', 'depasse', 'appel_echange', 'p_demande']);
+    const l = container.querySelector('[data-legende-modeles]')!;
+    expect([...l.querySelectorAll('[data-legende-destinataire]')].map((x) => x.textContent)).toEqual(['trame verte = Locataire', 'trame rouge = Propriétaire']);
+    expect([...l.querySelectorAll('[data-pastille-categorie]')].map((x) => x.textContent)).toEqual(['Demande initiale', 'Avant date anniversaire', 'Après date anniversaire', 'Suite à un appel']);
+  });
+  it('Ajouter (Entretiens) : le destinataire est OBLIGATOIRE — sans lui, rien n’est envoyé', async () => {
+    await monterAvec('entretiens', []);
+    await act(async () => { (container.querySelector('[data-modele-ajouter]') as HTMLButtonElement).click(); });
+    expect(container.querySelector('[data-modele-champ="pour"]')?.textContent).toContain('— choisir —');
+    const f = vi.mocked(global.fetch); f.mockClear();
+    await act(async () => { (container.querySelector('[data-modele-enregistrer]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-motif-modele]')?.textContent).toBe('Choisissez le destinataire du modèle : Locataire ou Propriétaire.');
+    expect(f.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toEqual([]);
+  });
+  it('Ajouter (Assurance locataire) : le destinataire est déjà posé — le seul possible, le locataire', async () => {
+    await monterAvec('assurance_locataire', []);
+    await act(async () => { (container.querySelector('[data-modele-ajouter]') as HTMLButtonElement).click(); });
+    expect(container.querySelector('[data-modele-champ="pour"]')?.textContent).toContain('Locataire');
+  });
+});
