@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { BlocTaxeFonciere, refusSaisieTf, saisieInitialeTf, saisieTfChangee, type LectureTf, type SaisieTf } from './BlocTaxeFonciere';
+import { BlocTaxeFonciere, MOTIF_ANNEE_A_CONFIRMER, refusSaisieTf, saisieInitialeTf, saisieTfChangee, type LectureTf, type SaisieTf } from './BlocTaxeFonciere';
 import type { LigneTf } from '../../../../lib/location/taxeFonciere';
 
 /**
@@ -104,12 +104,78 @@ describe('la réouverture d’un bien : la dernière taxe connue, telle qu’enr
 
 describe('les règles de la saisie du haut', () => {
   it('montant vide : rien à écrire, rien de bloqué ; montant saisi sans année : refusé ; la saisie changée seulement si le montant ou l’année change', () => {
-    expect(refusSaisieTf({ montant: '', annee: '', confirmer: false }, [], '2026-12-04')).toBeNull();
-    expect(refusSaisieTf({ montant: '980', annee: '', confirmer: false }, [], '2026-12-04')).toContain('obligatoire');
-    const init = { montant: '950,00', annee: '2025', confirmer: false };
+    expect(refusSaisieTf({ montant: '', annee: '', confirmer: false, anneeConfirmee: false }, [], '2026-12-04')).toBeNull();
+    expect(refusSaisieTf({ montant: '980', annee: '', confirmer: false, anneeConfirmee: false }, [], '2026-12-04')).toContain('obligatoire');
+    const init = { montant: '950,00', annee: '2025', confirmer: false, anneeConfirmee: true };
     expect(saisieTfChangee(init, init)).toBe(false);
     expect(saisieTfChangee({ ...init, montant: '960' }, init)).toBe(true);
     expect(saisieTfChangee({ ...init, annee: '2026' }, init)).toBe(true);
     expect(saisieTfChangee({ ...init, montant: '' }, init)).toBe(false);
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) l’année de l’avis doit être CONFIRMÉE dès qu’un montant est saisi', () => {
+  const souris = async (el: HTMLElement) => { await act(async () => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); el.focus(); }); };
+  const etat = () => annee().getAttribute('data-tf-annee-confirmee');
+  it('proposée : grise (non confirmée) ; la touche Tabulation seule ne confirme pas ; un CLIC la confirme telle quelle (noire, valeur inchangée)', async () => {
+    G.__svavAujourdhui = '2026-12-04';
+    await monter(null, lecture());
+    await taper(montant(), '980');
+    expect(annee().value).toBe('2026');
+    expect(etat()).toBe('non');
+    expect(annee().classList.contains('tf-annee-proposee')).toBe(true);
+    expect(annee().classList.contains('tf-annee-a-confirmer')).toBe(true); // le liseré d'alerte
+    expect(refusSaisieTf(derniere!, [], '2026-12-04')).toBe(`${MOTIF_ANNEE_A_CONFIRMER}.`);
+    // Tabulation : le champ reçoit le focus, sans clic — rien n'est confirmé
+    await act(async () => { annee().focus(); annee().dispatchEvent(new FocusEvent('focusin', { bubbles: true })); });
+    expect(etat()).toBe('non');
+    await souris(annee());
+    expect([etat(), annee().value]).toEqual(['oui', '2026']);
+    expect(annee().classList.contains('tf-annee-proposee')).toBe(false);
+    expect(annee().classList.contains('tf-annee-a-confirmer')).toBe(false);
+    expect(refusSaisieTf(derniere!, [], '2026-12-04')).toBeNull();
+  });
+  it('une autre année tapée est confirmée ; confirmée, elle le reste si le montant change ; le montant VIDÉ : de nouveau proposée (grise)', async () => {
+    G.__svavAujourdhui = '2026-12-04';
+    await monter(null, lecture());
+    await taper(montant(), '980');
+    await taper(annee(), '2025');
+    expect([etat(), annee().value]).toEqual(['oui', '2025']);
+    await taper(montant(), '990');
+    expect(etat()).toBe('oui');
+    await taper(montant(), '');
+    expect(etat()).toBe('non');
+    expect(annee().classList.contains('tf-annee-a-confirmer')).toBe(false); // sans montant : aucune obligation
+    expect(refusSaisieTf(derniere!, [], '2026-12-04')).toBeNull();
+  });
+  it('pendant la période de transition : rouge CLAIR tant qu’elle n’est que proposée, rouge FRANC une fois confirmée (bulle inchangée)', async () => {
+    G.__svavAujourdhui = '2026-09-25';
+    await monter(null, lecture());
+    await taper(montant(), '980');
+    expect(['tf-annee-transition', 'tf-annee-proposee'].every((c) => annee().classList.contains(c))).toBe(true);
+    expect(annee().title).toBe('Période de transition : vérifiez l’année de l’avis.');
+    await souris(annee());
+    expect(annee().classList.contains('tf-annee-transition')).toBe(true);
+    expect(annee().classList.contains('tf-annee-proposee')).toBe(false);
+    const { CSS_TAXE_FONCIERE } = await import('./BlocTaxeFonciere');
+    expect(CSS_TAXE_FONCIERE).toContain('.tf-annee-champ input.tf-annee-transition.tf-annee-proposee{color:color-mix(in srgb, var(--color-svv-red) 42%, transparent)');
+  });
+  it('une taxe déjà enregistrée : son année est affichée CONFIRMÉE à la réouverture ; « Corriger » ne redemande rien ; « + Ajouter une année » : à confirmer', async () => {
+    G.__svavAujourdhui = '2026-12-04';
+    await monter(7, lecture([L(1, 2025, 950)]));
+    expect(etat()).toBe('oui');
+    await act(async () => { (hote.querySelector('[data-tf-historique-titre]') as HTMLButtonElement).click(); });
+    await act(async () => { (hote.querySelector('[data-tf-corriger="2025"]') as HTMLButtonElement).click(); });
+    expect(hote.querySelector('[data-tf-ligne-saisie="1"] [data-tf-annee] input')?.getAttribute('data-tf-annee-confirmee')).toBe('oui');
+    await act(async () => { (hote.querySelector('[data-tf-ligne-saisie="1"] .svv-btn--secondaire') as HTMLButtonElement).click(); });
+    await act(async () => { (hote.querySelector('[data-tf-ajouter]') as HTMLButtonElement).click(); });
+    const ajout = () => hote.querySelector('[data-tf-ligne-saisie="ajout"]') as HTMLElement;
+    const an = () => ajout().querySelector('[data-tf-annee] input') as HTMLInputElement;
+    await taper(ajout().querySelector('[data-tf-montant] input') as HTMLInputElement, '1010');
+    expect(an().getAttribute('data-tf-annee-confirmee')).toBe('non');
+    await act(async () => { (ajout().querySelector('[data-tf-enregistrer-ligne]') as HTMLButtonElement).click(); });
+    expect(ajout().querySelector('[role="alert"]')?.textContent).toBe(`${MOTIF_ANNEE_A_CONFIRMER}.`);
+    await souris(an());
+    expect(an().getAttribute('data-tf-annee-confirmee')).toBe('oui');
   });
 });

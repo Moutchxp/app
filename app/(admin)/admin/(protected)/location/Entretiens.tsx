@@ -54,7 +54,7 @@ import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregi
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import { TEINTES_CATEGORIES_SUIVI } from '../../../../lib/suivis/couleursCategories';
 import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
-import { ChampAnneeAvis, ChampMontantTf, CSS_TAXE_FONCIERE, anneeAConfirmer, useLectureTf } from './BlocTaxeFonciere';
+import { ChampAnneeAvis, ChampMontantTf, CSS_TAXE_FONCIERE, MOTIF_ANNEE_A_CONFIRMER, anneeAConfirmer, useLectureTf } from './BlocTaxeFonciere';
 import { REGLAGE_ANNEE_TF_DEFAUT, jourDeLEcran, montantTfFr, verifierSaisieTf } from '../../../../lib/location/taxeFonciere';
 import {
   categorieLigne, dateLimiteLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
@@ -896,6 +896,8 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [montantTf, setMontantTf] = useState('');
   const [anneeTf, setAnneeTf] = useState(String(anneeAvis));
   const [confirmerTf, setConfirmerTf] = useState(false);
+  // 🔴 (Arno, 04/12/2026) l'année du suivi n'est que PROPOSÉE : un clic dans la case (ou une année tapée) la confirme ; montant vidé : de nouveau proposée
+  const [anneeTfConfirmee, setAnneeTfConfirmee] = useState(false);
   const jourTf = jourDeLEcran();
   const collisionTf = sa === 'taxe_fonciere' && lectureTf !== null ? anneeAConfirmer({ montant: montantTf, annee: anneeTf }, lectureTf.historique, null, jourTf) : null;
   const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutDe(cfg, e, aujourdhui))).map((e) => e.entretienId);
@@ -964,6 +966,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
     if (sa === 'taxe_fonciere' && montantTf.trim() !== '') {
       const v = verifierSaisieTf({ montant: montantTf, annee: anneeTf }, jourTf);
       if (!v.ok) { setMotif(v.motif); return; }
+      if (!anneeTfConfirmee) { setMotif(`${MOTIF_ANNEE_A_CONFIRMER}.`); return; }
       if (collisionTf !== null && !confirmerTf) { setMotif(`L’année ${collisionTf.annee} existe déjà dans l’historique du bien (${montantTfFr(collisionTf.montant)}) : cochez la confirmation pour la mettre à jour.`); return; }
     }
     const champsTf = sa === 'taxe_fonciere' && montantTf.trim() !== '' ? { montantAvis: montantTf, anneeAvis: anneeTf, confirmerAnnee: confirmerTf } : null;
@@ -1018,8 +1021,9 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         <label className="loc-champ">{cfg.textes.dateJustificatif}
           <input type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} data-ent-date-realisation /></label>
         {sa === 'taxe_fonciere' && (lectureTf === null || lectureTf.disponible) && <div className="tf-champs" data-ent-montant-tf>
-          <ChampMontantTf valeur={montantTf} onChange={(v) => { setMontantTf(v); setConfirmerTf(false); }} libelle="Montant de l’avis (facultatif)" repere="justificatif" />
-          <ChampAnneeAvis valeur={anneeTf} onChange={(v) => { setAnneeTf(v); setConfirmerTf(false); }} aujourdhui={jourTf} reglage={lectureTf?.reglage ?? REGLAGE_ANNEE_TF_DEFAUT} repere="justificatif" />
+          <ChampMontantTf valeur={montantTf} onChange={(v) => { setMontantTf(v); setConfirmerTf(false); if (v.trim() === '') setAnneeTfConfirmee(false); }} libelle="Montant de l’avis (facultatif)" repere="justificatif" />
+          <ChampAnneeAvis valeur={anneeTf} onChange={(v) => { setAnneeTf(v); setConfirmerTf(false); setAnneeTfConfirmee(true); }} aujourdhui={jourTf} reglage={lectureTf?.reglage ?? REGLAGE_ANNEE_TF_DEFAUT} repere="justificatif"
+            confirmee={anneeTfConfirmee} onConfirmer={() => setAnneeTfConfirmee(true)} aConfirmer={montantTf.trim() !== '' && !anneeTfConfirmee} />
         </div>}
         {collisionTf !== null && <label className="loc-coche tf-confirmer" data-tf-confirmer>
           <input type="checkbox" checked={confirmerTf} onChange={(e) => setConfirmerTf(e.target.checked)} />

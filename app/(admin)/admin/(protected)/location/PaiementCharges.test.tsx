@@ -240,3 +240,36 @@ describe('🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) « Taxe foncière » et la
       .toEqual(['2027-10-15', '2026-10-15', '2026-10-15']);
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) taxe foncière : l’année de l’avis CONFIRMÉE dès qu’un montant est saisi', () => {
+  beforeEach(() => {
+    const avant = global.fetch;
+    // la base à jour (552) : le bloc propose le montant
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => (String(url).includes('taxeFonciere=')
+      ? ok({ disponible: true, historique: [], reglage: { bascule: '09-20', debut: '09-01', fin: '10-31' } }) : avant(url as string, init))) as unknown as typeof fetch;
+  });
+  it('montant saisi, année seulement proposée : « Reste à renseigner » le dit et « Enregistrer le bien » refuse ; un clic dans la case : enregistré', async () => {
+    await rendre();
+    await parkingComplet();
+    const tf = container.querySelector('[data-taxe-fonciere]') as HTMLElement;
+    const annee = tf.querySelector('[data-tf-annee="fiche"] input') as HTMLInputElement;
+    await saisir(tf.querySelector('[data-tf-montant="fiche"] input') as HTMLInputElement, '980');
+    expect(annee.getAttribute('data-tf-annee-confirmee')).toBe('non');
+    expect(barre()).toContain('Confirmez l’année de la taxe foncière (cliquez dans la case Année de l’avis)');
+    await soumettre();
+    expect(posts).toEqual([]);
+    await act(async () => { annee.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(annee.getAttribute('data-tf-annee-confirmee')).toBe('oui');
+    expect(barre()).not.toContain('Confirmez l’année');
+    await soumettre();
+    expect(posts.length).toBeGreaterThan(0);
+    expect(posts.at(-1)).toMatchObject({ action: 'taxe-fonciere-enregistrer', lotId: 9, montant: '980' });
+  });
+  it('sans montant : aucune obligation (le montant reste facultatif)', async () => {
+    await rendre();
+    await parkingComplet();
+    expect(barre()).not.toContain('Confirmez l’année');
+    await soumettre();
+    expect(posts.length).toBe(1);
+  });
+});

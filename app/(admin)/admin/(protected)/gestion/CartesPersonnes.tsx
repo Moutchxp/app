@@ -2403,12 +2403,17 @@ export function FenetreCarte({ titre, texte, lignes = [], boutons, onFermer, con
   const premier = useRef<HTMLButtonElement | null>(null);
   // 🔴 (Arno, 01/12/2026, 20h53) la page derrière ne défile plus tant que la fenêtre est ouverte (le verrou commun)
   useVerrouDefilement();
+  // 🔴 (04/12/2026) le focus du premier bouton À L'OUVERTURE seulement : un appelant qui passe une nouvelle fonction `onFermer` à chaque rendu
+  //    (« Justificatif reçu ») relançait l'effet à chaque frappe, et le champ en cours de saisie perdait la main après un caractère.
+  //    Échap appelle toujours la fermeture la plus récente.
+  const fermerRef = useRef(onFermer);
+  useEffect(() => { fermerRef.current = onFermer; }, [onFermer]);
   useEffect(() => {
     premier.current?.focus();
-    const touche = (e: KeyboardEvent): void => { if (e.key === 'Escape') onFermer(); };
+    const touche = (e: KeyboardEvent): void => { if (e.key === 'Escape') fermerRef.current(); };
     window.addEventListener('keydown', touche);
     return () => window.removeEventListener('keydown', touche);
-  }, [onFermer]);
+  }, []);
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div className="cpf-voile" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onFermer(); }}>

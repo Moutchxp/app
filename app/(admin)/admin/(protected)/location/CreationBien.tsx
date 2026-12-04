@@ -32,7 +32,7 @@ import { ChampFleches, CSS_CHAMP_FLECHES } from './ChampFleches';
 import { BlocEntretien, ChampPeriodicite, CSS_ENTRETIEN, ENTRETIEN_VIDE, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
 
 import { quinzeOctobreProchain } from '../../../../lib/suivis/configSuivis';
-import { BlocTaxeFonciere, CSS_TAXE_FONCIERE, SAISIE_TF_VIDE, enregistrerTf, refusSaisieTf, saisieInitialeTf, saisieTfChangee, useLectureTf, type SaisieTf } from './BlocTaxeFonciere';
+import { BlocTaxeFonciere, CSS_TAXE_FONCIERE, MOTIF_ANNEE_A_CONFIRMER, SAISIE_TF_VIDE, anneeTfAConfirmer, enregistrerTf, refusSaisieTf, saisieInitialeTf, saisieTfChangee, useLectureTf, type SaisieTf } from './BlocTaxeFonciere';
 import { derniereTf, jourDeLEcran, lireMontantTf, montantTfFr } from '../../../../lib/location/taxeFonciere';
 export { quinzeOctobreProchain };
 import { CSS_ZONE_AUTO, ZoneAuto } from './ZoneAuto';
@@ -778,12 +778,14 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // Pré-remplie au jour de la saisie (une date de mandat déjà connue est gardée) ; modifiable.
     if (oui && dateMandatVue === '') poserDateMandat(aujourdhui);
   };
-  const manque = ficheAnnexe ? {} : { ...manquesDuBien({
+  const manque: Record<string, string> = ficheAnnexe ? {} : { ...manquesDuBien({
     proprietaireIds: continuite !== undefined || modification !== undefined ? [1] : proprietaires.map((p) => p.id), adresse: b.adresse, famille, typeLogement: type, typeLocal, parkingType,
     dpeClasse: b.dpeClasse, dpeDate: b.dpeDate, entretienAPrevoir: entretien.aPrevoir, entretiens: versEnvoiEntretien(entretien).entretiens, aujourdhui,
     annexes: avecAnnexes ? annexes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe })) : [],
     ...(enGestion !== undefined && modification === undefined ? { enGestion } : {}),
-  }), ...(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {}) };
+  }), ...(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {}),
+    // 🔴 (Arno, 04/12/2026) un montant de taxe foncière saisi : l'année de l'avis doit être CONFIRMÉE (un clic dans la case, ou une année tapée)
+    ...(tfMontantSaisi && anneeTfAConfirmer(tf) ? { taxeFonciereAnnee: MOTIF_ANNEE_A_CONFIRMER } : {}) };
   const manqueDe = (k: string): React.ReactNode => (tente && manque[k] !== undefined ? <p className="loc-manque" role="alert">{manque[k]}</p> : null);
   // La liste de « Reste à renseigner » (barre du bas) : la ligne, son compteur et la bulle la lisent toutes trois.
   const manquesLigne = Object.values(manque).map((m) => m.replace(/\.$/, ''));
