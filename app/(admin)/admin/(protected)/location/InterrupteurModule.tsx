@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import {
   API_MODULES_SUIVI, BANDEAU_SUIVI_INACTIF, EVENEMENT_MODULES_SUIVI, INFOBULLE_SUIVI_INACTIF, questionModule, texteConfirmationModule, TITRES_MODULES,
   type ModuleSuivi, type ModulesSuivisLus,
 } from '../../../../lib/suivis/modulesSuivis';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
+import { InfoBulle } from '../InfoBulle';
 
 /**
  * ══ 🔴🔴 L'INTERRUPTEUR PAR MODULE DES SUIVIS (Arno, 02/12/2026, 10h34) — L'ÉCRAN ═════════════════════════════════════════════════════════════════════════════
@@ -16,7 +17,12 @@ import { FenetreCarte } from '../gestion/CartesPersonnes';
  */
 type Etat = { lu: false } | { lu: true; data: ModulesSuivisLus };
 let lecture: Promise<ModulesSuivisLus | null> | null = null;
-const lire = (): Promise<ModulesSuivisLus | null> => {
+let luLe = 0;
+/** 🔴🔴 (Arno, 04/12/2026) `frais` : relue si la lecture partagée a plus d'une seconde (l'affichage d'une page, le retour sur l'onglet) — une bascule faite
+ *  ailleurs (l'écran du suivi, les Paramètres, un autre onglet) se voit sans rechargement ; les boutons d'une même page partagent toujours UNE lecture. */
+const lire = (frais = false): Promise<ModulesSuivisLus | null> => {
+  if (frais && Date.now() - luLe > 1000) lecture = null;
+  if (lecture === null) luLe = Date.now();
   lecture ??= fetch(API_MODULES_SUIVI, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: ModulesSuivisLus }>)
     // lu STRICTEMENT : une réponse qui n'a pas la forme attendue est ignorée (l'aspect actif, le réglage par défaut)
     .then((d) => (d.etat === 'ok' && d.data !== undefined && typeof d.data.modules === 'object' && d.data.modules !== null && typeof d.data.disponible === 'boolean' ? d.data : null))
@@ -31,10 +37,14 @@ export function useModulesSuivis(): Etat {
   const [e, setE] = useState<Etat>({ lu: false });
   useEffect(() => {
     let vivant = true;
-    const relire = (): void => { void lire().then((d) => { if (vivant && d !== null) setE({ lu: true, data: d }); }); };
-    relire();
-    window.addEventListener(EVENEMENT_MODULES_SUIVI, relire);
-    return () => { vivant = false; window.removeEventListener(EVENEMENT_MODULES_SUIVI, relire); };
+    const relire = (frais = false): void => { void lire(frais).then((d) => { if (vivant && d !== null) setE({ lu: true, data: d }); }); };
+    const annonce = (): void => relire();
+    // 🔴🔴 (04/12/2026) relue à l'affichage, et au retour sur l'onglet (l'autre page a pu basculer le suivi)
+    const retour = (): void => { if (document.visibilityState === 'visible') relire(true); };
+    relire(true);
+    window.addEventListener(EVENEMENT_MODULES_SUIVI, annonce);
+    window.addEventListener('focus', retour); document.addEventListener('visibilitychange', retour);
+    return () => { vivant = false; window.removeEventListener(EVENEMENT_MODULES_SUIVI, annonce); window.removeEventListener('focus', retour); document.removeEventListener('visibilitychange', retour); };
   }, []);
   return e;
 }
@@ -59,7 +69,8 @@ export function BandeauModuleInactif({ module }: { module: ModuleSuivi }) {
 }
 
 /** Le bouton coulissant, en haut à droite de la page du module : « Actif » (vert) / « Inactif » (rouge) ; réservé aux administrateurs (le serveur le revérifie). */
-export function InterrupteurModule({ module }: { module: ModuleSuivi }) {
+export function InterrupteurModule({ module, aide }: { module: ModuleSuivi;
+  /** 🔴🔴 (Arno, 04/12/2026) une info-bulle à côté (Paramètres : « Prend effet immédiatement ») ; absente : l'écran du suivi, inchangé */ aide?: ReactNode }) {
   const e = useModulesSuivis();
   const [demande, setDemande] = useState<boolean | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -86,6 +97,7 @@ export function InterrupteurModule({ module }: { module: ModuleSuivi }) {
         <span className="intm-piste" aria-hidden="true"><span className="intm-curseur" /></span>
         <span className="intm-mot">{actif ? 'Actif' : 'Inactif'}</span>
       </button>
+      {aide !== undefined && <InfoBulle libelle="Suivi actif ou inactif" cible={`intm-aide-${module}`} contenu={aide} dansLEcran />}
       {raison !== null && e.lu && <span className="intm-raison" data-interrupteur-module-raison>{raison}</span>}
       {etat?.poseLe != null && <span className="intm-raison" data-interrupteur-module-journal>{actif ? 'activé' : 'désactivé'} le {etat.poseLe} par {etat.posePar}</span>}
       {motif !== null && <p className="cp-refus" role="alert" data-interrupteur-module-motif>{motif}</p>}

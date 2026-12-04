@@ -4,6 +4,7 @@ import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Carte, OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
 import { signalerModelesModifies } from './bibliothequeClient';
+import { annoncerModulesModifies, InterrupteurModule } from './InterrupteurModule';
 import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { lireEtatModale } from './etatModaleParametres';
 import { libelleEtape, modelesPermisChaine, reglagesParDefaut, relancesDuSuivi, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
@@ -26,6 +27,8 @@ let relancesActivesLues = false; let modelesEnPlus: Record<string, unknown>[] = 
 /** 🔴 (04/12/2026) une chaîne lue autre que celle de départ (une version propriétaire manquante…) */
 let chainesLues: ChaineRelance[] | null = null;
 let biblioLue = false;
+/** 🔴 (04/12/2026) l'état Actif / Inactif de chaque suivi, tel que la route des modules le lit (et l'écrit) */
+let modulesLus: Record<string, { actif: boolean; poseLe: string | null; posePar: string | null }> = {};
 /** les modèles permis de chaque chaîne, comme la route les calcule */
 const permisDe = (c: CleSuiviReglable) => destinatairesReelsDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour);
   return { pour, avant: [...x.avant.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })), ...(pour === 'locataire' ? ajoutesAvant : [])], apres: x.apres.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })),
@@ -40,13 +43,15 @@ const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09
     ignores: [{ cle: '6-p3', logement: '6 rue _TEST', nom: '_TEST Roux', motif: 'adresse e-mail manquante' }], passages: [{ jour: '2026-12-03', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '03/12/2026 09:05' }] },
   alerte: { interrupteur: inter, prevues: [], passages: [] } });
 beforeEach(() => {
-  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = []; premierLu = false; chainesLues = null; biblioLue = false;
+  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = []; premierLu = false; chainesLues = null; biblioLue = false; modulesLus = {}; annoncerModulesModifies();
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
     if (init?.method === 'POST') {
       const corps = JSON.parse(String(init.body)) as Record<string, unknown>;
       posts.push({ url, corps });
+      if (url.includes('/api/admin/suivis/modules')) { modulesLus[String(corps.module)] = { actif: corps.actif === true, poseLe: '04/12/2026 16:00', posePar: '_TEST a.jorel' };
+        return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response; }
       return { ok: true, status: 200, json: async () => (corps.action === 'reglages' ? { etat: 'ok', changements: 1, reglages: { ...reglagesParDefaut(corps.suivi as CleSuiviReglable), joursAvant: 30 } } : { etat: 'ok' }) } as unknown as Response;
     }
     // 🔴 (03/12/2026) la carte « Modèles de mail du suivi »
@@ -54,6 +59,10 @@ beforeEach(() => {
       champs: [{ cle: 'adresse_bien', libelle: 'Adresse du bien' }], menu: ['rappel'],
       modeles: [{ cle: 'rappel', nom: 'Rappel d’entretien', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
         badges: ['Premier mail', 'Relance', 'Envoi manuel'], gabarit: { objet: 'Entretien à prévoir — {adresse_bien}', corps: 'Bonjour {adresse_bien}' }, apercu: { objet: 'Entretien à prévoir — 7 rue _TEST', texte: 'Bonjour 7 rue _TEST' }, versions: [] }, ...modelesEnPlus] } }) } as unknown as Response;
+    // 🔴 (04/12/2026) la route des modules (l'interrupteur « Actif / Inactif », le mode d'automatisation) : la même que l'écran du suivi
+    if (url.includes('/api/admin/suivis/modules')) return ok({ disponible: true, peutModifier: true,
+      modules: Object.fromEntries(['vingt_pourcent', 'entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'].map((k) => [k, { ...(modulesLus[k] ?? { actif: true, poseLe: null, posePar: null }), journal: [] }])),
+      automatisation: Object.fromEntries(['entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'].map((k) => [k, { premier: premierLu, relances: relancesActivesLues }])) });
     const m = /reglagesSuivi=(\w+)/.exec(url);
     if (m !== null) {
       const c = m[1] as CleSuiviReglable; const r = { ...reglagesParDefaut(c), relancesActives: relancesActivesLues, relances: [...reglagesParDefaut(c).relances, ...relancesAjoutees], ...(chainesLues !== null ? { chaines: chainesLues } : {}) };
@@ -399,13 +408,13 @@ describe('🔴🔴 (Arno, 03/12/2026, 545 ; la chaîne, 04/12/2026) le plafond e
 describe('🔴🔴 (Arno, 04/12/2026) le mode d’automatisation en tête de page ; les badges des modèles suivent la saisie, sans rechargement', () => {
   it('en tête : « Manuel » (① et ② désactivés) ; ① activé : « Semi-auto — premier mail auto » ; ① et ② : « Automatique »', async () => {
     await monter('entretiens');
-    expect(container.querySelector('[data-page-suivi="entretiens"] .pls-tete [data-mode-auto]')?.textContent).toBe('Manuel');
-    act(() => { root.unmount(); }); root = createRoot(container); premierLu = true;
+    expect(container.querySelector('[data-page-suivi="entretiens"] .pls-tete [data-mode-auto] .bmo-mot')?.textContent).toBe('Manuel');
+    act(() => { root.unmount(); }); root = createRoot(container); premierLu = true; annoncerModulesModifies();
     await monter('assurance-pno');
-    expect(container.querySelector('[data-page-suivi] .pls-tete [data-mode-auto]')?.textContent).toBe('Semi-auto — premier mail auto');
-    act(() => { root.unmount(); }); root = createRoot(container); relancesActivesLues = true;
+    expect(container.querySelector('[data-page-suivi] .pls-tete [data-mode-auto] .bmo-mot')?.textContent).toBe('Semi-auto — premier mail auto');
+    act(() => { root.unmount(); }); root = createRoot(container); relancesActivesLues = true; annoncerModulesModifies();
     await monter('assurance-pno');
-    expect(container.querySelector('[data-page-suivi] .pls-tete [data-mode-auto]')?.textContent).toBe('Automatique');
+    expect(container.querySelector('[data-page-suivi] .pls-tete [data-mode-auto] .bmo-mot')?.textContent).toBe('Automatique');
   });
   it('① et ② activés : « Relance — entretien à prévoir » (propriétaire) porte « Envoi auto » ; remplacé comme version propriétaire (pas encore enregistré) : « Envoi manuel (non enregistré) », sans relecture', async () => {
     relancesActivesLues = true; premierLu = true;
@@ -525,5 +534,65 @@ describe('🔴🔴 (Arno, 04/12/2026) le calendrier des relances, à l’écran'
     expect(boutonPied().disabled).toBe(false);
     await act(async () => { boutonPied().click(); }); await calmer();
     expect((posts.at(-1) as unknown as { corps: { reglages: { ecartMinJours: number } } }).corps.reglages.ecartMinJours).toBe(10);
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) l’interrupteur « Actif / Inactif » du suivi dans Paramètres : le même que l’écran du suivi', () => {
+  const tete = () => container.querySelector('[data-page-suivi] .pls-tete')!;
+  const interrupteur = (racine: Element = tete()) => racine.querySelector('[data-interrupteur-module-etat]') as HTMLButtonElement;
+  it('en tête, à droite du titre : le bouton de mode (menu des modes) puis l’interrupteur et sa mention — les MÊMES composants ; l’info-bulle « Prend effet immédiatement »', async () => {
+    modulesLus = { assurance_locataire: { actif: true, poseLe: '01/12/2026 09:00', posePar: '_TEST a.jorel' } };
+    await monter('assurance-locataire');
+    expect(tete().querySelector('[data-bouton-mode="assurance_locataire"] .bmo-mot')?.textContent).toBe('Manuel');
+    expect(tete().querySelector('[data-interrupteur-module="assurance_locataire"]')).not.toBeNull();
+    expect(interrupteur().textContent).toBe('Actif');
+    expect(tete().querySelector('[data-interrupteur-module-journal]')?.textContent).toBe('activé le 01/12/2026 09:00 par _TEST a.jorel');
+    // l'ordre : le bouton de mode, puis l'interrupteur
+    const enfants = [...tete().querySelectorAll('[data-bouton-mode], [data-interrupteur-module]')].map((x) => (x.hasAttribute('data-bouton-mode') ? 'mode' : 'interrupteur'));
+    expect(enfants).toEqual(['mode', 'interrupteur']);
+    expect(tete().querySelector('[data-interrupteur-module] .svv-pil-ib, [data-interrupteur-module] .svv-pil-ib-btn')).not.toBeNull();
+    // le menu des modes : le même que l'écran du suivi
+    await act(async () => { (tete().querySelector('[data-bouton-mode] button') as HTMLButtonElement).click(); });
+    expect(tete().querySelectorAll('[data-option-mode]').length).toBe(3);
+  });
+  it('🔴 la bascule : la MÊME confirmation, la même route (journalisée) ; immédiate — elle n’entre pas dans le brouillon et n’attend pas « Enregistrer »', async () => {
+    await act(async () => { root.render(createElement(Pied)); }); await calmer();
+    await saisir('plafondMails', '9'); await calmer(); // un brouillon en cours
+    expect(boutonPied().disabled).toBe(false);
+    await act(async () => { interrupteur().click(); });
+    expect(document.body.textContent).toContain('Désactiver le suivi « Entretiens »');
+    await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Désactiver') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts.map((x) => x.corps)).toEqual([{ module: 'entretiens', actif: false }]); // la route des modules, seule — pas les réglages
+    expect(interrupteur().textContent).toBe('Inactif');
+    expect(tete().querySelector('[data-interrupteur-module-journal]')?.textContent).toBe('désactivé le 04/12/2026 16:00 par _TEST a.jorel');
+    expect(tete().querySelector('[data-mode-auto] .bmo-mot')?.textContent).toBe('Manuel — suivi inactif');
+    // le brouillon est intact
+    expect((container.querySelector('[data-reglage="plafondMails"]') as HTMLInputElement).value).toBe('9');
+    expect(boutonPied().disabled).toBe(false);
+  });
+  it('🔴 synchronisée : une bascule dans Paramètres se voit sur l’écran du suivi (le même interrupteur), et inversement — sans rechargement', async () => {
+    await monter('assurance-pno');
+    const ecran = document.createElement('div'); document.body.appendChild(ecran); const rEcran = createRoot(ecran);
+    await act(async () => { rEcran.render(createElement(InterrupteurModule, { module: 'assurance_pno' })); }); await calmer();
+    expect([interrupteur().textContent, interrupteur(ecran).textContent]).toEqual(['Actif', 'Actif']);
+    // depuis Paramètres
+    await act(async () => { interrupteur().click(); });
+    await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Désactiver') as HTMLButtonElement).click(); }); await calmer();
+    expect([interrupteur().textContent, interrupteur(ecran).textContent]).toEqual(['Inactif', 'Inactif']);
+    // depuis l'écran du suivi
+    await act(async () => { interrupteur(ecran).click(); });
+    await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Réactiver') as HTMLButtonElement).click(); }); await calmer();
+    expect([interrupteur().textContent, interrupteur(ecran).textContent]).toEqual(['Actif', 'Actif']);
+    act(() => { rEcran.unmount(); }); ecran.remove();
+  });
+  it('🔴 un AUTRE ONGLET a basculé le suivi : au retour sur l’onglet, l’interrupteur et le mode sont relus', async () => {
+    await monter('taxe-fonciere');
+    expect(interrupteur().textContent).toBe('Actif');
+    modulesLus = { taxe_fonciere: { actif: false, poseLe: '04/12/2026 17:00', posePar: '_TEST autre onglet' } };
+    await new Promise((r) => setTimeout(r, 1100)); // la lecture partagée a plus d'une seconde
+    await act(async () => { window.dispatchEvent(new Event('focus')); }); await calmer();
+    expect(interrupteur().textContent).toBe('Inactif');
+    expect(tete().querySelector('[data-interrupteur-module-journal]')?.textContent).toBe('désactivé le 04/12/2026 17:00 par _TEST autre onglet');
+    expect(posts).toEqual([]);
   });
 });

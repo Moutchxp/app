@@ -20,7 +20,8 @@ import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type
 import { CarteModelesSuivi, CSS_MODELES, type ChaineDesModeles, type EnvoiDesModeles } from './ModelesSuivi';
 import { InfoBulle, INFOBULLE_CSS } from '../InfoBulle';
 import { CarteCategoriesSuivi, type EtatCategories } from './CategoriesSuivi';
-import { CartoucheMode } from './CartoucheMode';
+import { BoutonModeSuivi } from './CartoucheMode';
+import { InterrupteurModule } from './InterrupteurModule';
 import { ACTIVEZ_D_ABORD_PREMIER, relancesActivables, RELANCES_AUSSI_DESACTIVEES } from '../../../../lib/suivis/modeAutomatisation';
 import { annoncerModulesModifies, useModulesSuivis } from './InterrupteurModule';
 
@@ -227,6 +228,15 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const reglagesModifies = useRef(false);
   // 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation tient compte du suivi « Actif / Inactif » (l'état partagé des modules)
   const modules = useModulesSuivis();
+  // 🔴🔴 (04/12/2026) l'état du suivi (actif, ①, ②) change ailleurs (le bouton de mode, l'écran du suivi, un autre onglet) : les cartes se relisent — le
+  //    brouillon de la page est gardé (seules les données lues changent)
+  const cleModules = modules.lu ? JSON.stringify([modules.data.modules[cle], modules.data.automatisation?.[cle]]) : null;
+  const vuModules = useRef<string | null>(null);
+  useEffect(() => {
+    if (cleModules === null) return;
+    if (vuModules.current !== null && vuModules.current !== cleModules) setVersion((v) => v + 1);
+    vuModules.current = cleModules;
+  }, [cleModules]);
   // 🔴🔴 (Arno, 04/12/2026) l'aperçu d'un changement de catégorie (carte 3, avant « Enregistrer ») : la chaîne et les badges le montrent, non enregistré
   const [apercuCat, setApercuCat] = useState<{ cle: string; reserve: ReserveModele } | null>(null);
   const biblioClient = useBibliotheque(cle);
@@ -354,7 +364,10 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     <div className="pls-page" data-page-suivi={cle}>
       {/* 🔴🔴 (Arno, 04/12/2026) en tête : le MODE D'AUTOMATISATION, d'après les deux interrupteurs (et le suivi « Actif / Inactif ») */}
       <div className="pls-tete"><h2 className="plo-h3 pls-nom">{cfg.titre}</h2>
-        <CartoucheMode etat={{ premier: vue.interrupteur.actif, relances: r.relancesActives }} suiviActif={suiviActif} /></div>
+        {/* 🔴🔴 (Arno, 04/12/2026) LES MÊMES COMPOSANTS que l'écran du suivi (aucune copie) : le bouton de mode (menu des modes, explication, Annuler / Valider), puis
+            l'interrupteur « Actif / Inactif » et sa mention « activé / désactivé le … par … » — mêmes routes, même confirmation, même journal. Immédiat : hors
+            du brouillon de la page. */}
+        <span className="ent-tete-droite pls-tete-droite"><BoutonModeSuivi suivi={cle} /><InterrupteurModule module={cle} aide={AIDE_INTERRUPTEUR} /></span></div>
       {!d.disponible && <p className="plo-alerte" role="status" data-reglages-sans-541>Mise à jour de la base à appliquer (migration 541) : les réglages ci-dessous sont les valeurs d’avant ; ils ne s’enregistrent pas encore, et aucune relance ne part.</p>}
       {vue.sansMigration !== null && <p className="plo-alerte" role="status">{vue.sansMigration}</p>}
 
@@ -517,6 +530,11 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   );
 }
 /** 🔴🔴 (Arno, 04/12/2026) la bulle « i » de la carte « Relances automatiques ». */
+/** 🔴🔴 (Arno, 04/12/2026) l'info-bulle de l'interrupteur du suivi, dans Paramètres */
+export const AIDE_INTERRUPTEUR = <>
+  <p><strong>Prend effet immédiatement.</strong> L’interrupteur « Actif / Inactif » ne fait pas partie des réglages de la page : il n’attend pas « Enregistrer »,
+    après une confirmation. C’est le même que sur l’écran du suivi : une bascule ici s’y voit, et inversement.</p>
+</>;
 export const AIDE_RELANCES = <>
   <p>La chaîne reprend TOUS les modèles de relance de la bibliothèque du suivi (catégories « Avant date anniversaire » et « Après date anniversaire », hors premier
     mail), dans l’ordre de la bibliothèque : chacun part une fois, seul le dernier se répète. Réordonner ici réordonne la bibliothèque, et inversement.</p>
@@ -546,6 +564,8 @@ export const CSS_SUIVIS = `
 .pls-carte.pls-carte--repliee{padding-top:6px;padding-bottom:6px}
 .pls-grise{margin:0;font-weight:700;font-size:.88rem;color:var(--color-svv-muted)}
 .pls-tete{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pls-tete-droite{display:inline-flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-left:auto}
+.pls-tete-droite .intm{margin-left:0}
 .pls-carte{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--color-svv-line);border-radius:14px;background:var(--color-svv-surface)}
 .pls-titre{display:flex;align-items:center;gap:8px;margin:0;font-size:1.05rem}
 .pls-num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.85rem;flex:0 0 auto}
