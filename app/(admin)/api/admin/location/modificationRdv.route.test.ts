@@ -36,6 +36,8 @@ const renvoi = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => [] as unknown[
 vi.mock('../../../../lib/gestion/acceptationAutorisee', () => ({
   envoyerAuxInvites: (...a: unknown[]) => h.envoyerAuxInvites(...a), envoyerSiAutorise: (...a: unknown[]) => h.envoyerSiAutorise(...a),
   renvoyerInvitationsNonParties: (...a: unknown[]) => renvoi(...a),
+  // 🔴 (04/12/2026) les invitations entre collègues : sans contrôle du droit d'envoi (même simulation que l'envoi d'avant)
+  envoyerInvitationsCollegues: (...a: unknown[]) => h.envoyerAuxInvites(...a),
 }));
 const m = vi.hoisted(() => ({ etat: null as null | Record<string, unknown>, prevenir: vi.fn(async () => []) }));
 vi.mock('../../../../lib/gestion/modificationRdvRepo', () => ({
@@ -67,7 +69,7 @@ describe('🔴 A — « Modifier / déplacer » la pré-visite change aussi les 
     expect(h.deplacerPrevisite).toHaveBeenCalledWith(expect.objectContaining({ destinataires: [5] }), expect.anything());
     expect(m.prevenir).toHaveBeenCalledWith(41, m.etat, { id: 2, libelle: 'Arnaud Jorel' });
     // 🔴 (04/12/2026) un collaborateur gardé dont l'invitation n'est jamais partie la reçoit (même requête, même auteur)
-    expect(renvoi).toHaveBeenCalledWith(expect.any(Request), expect.any(Number), { id: 2, libelle: 'Arnaud Jorel' }, expect.anything());
+    expect(renvoi).toHaveBeenCalledWith(expect.any(Number), { id: 2, libelle: 'Arnaud Jorel' }, expect.anything());
   });
   it('sans collègues dans la demande : le déplacement seul (comme avant)', async () => {
     await post({ action: 'deplacer-previsite', ...RDV });
@@ -79,7 +81,7 @@ describe('🔴 D et J — l’état des lieux', () => {
   it('« Modifier / déplacer » avec un autre collaborateur : le collaborateur initial est prévenu', async () => {
     expect(await (await post({ action: 'deplacer-edls', ...RDV, confieA: 5 })).json()).toMatchObject({ etat: 'ok' });
     expect(m.prevenir).toHaveBeenCalledWith(41, m.etat, { id: 2, libelle: 'Arnaud Jorel' });
-    expect(renvoi).toHaveBeenCalledWith(expect.any(Request), expect.any(Number), { id: 2, libelle: 'Arnaud Jorel' }, expect.anything());
+    expect(renvoi).toHaveBeenCalledWith(expect.any(Number), { id: 2, libelle: 'Arnaud Jorel' }, expect.anything());
   });
   it('🔴 J corrigée — une date PASSÉE mais un rendez-vous encore à faire : modifiable (date, collaborateur, mails)', async () => {
     m.etat = { ...m.etat, jour: '2020-01-01', etat: 'a_faire' };

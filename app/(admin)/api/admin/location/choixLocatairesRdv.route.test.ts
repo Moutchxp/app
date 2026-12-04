@@ -35,6 +35,8 @@ const renvoi = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => [] as unknown[
 vi.mock('../../../../lib/gestion/acceptationAutorisee', () => ({
   envoyerAuxInvites: (...a: unknown[]) => h.envoyerAuxInvites(...a), envoyerSiAutorise: (...a: unknown[]) => h.envoyerSiAutorise(...a),
   renvoyerInvitationsNonParties: (...a: unknown[]) => renvoi(...a),
+  // 🔴 (04/12/2026) les invitations entre collègues : sans contrôle du droit d'envoi (même simulation que l'envoi d'avant)
+  envoyerInvitationsCollegues: (...a: unknown[]) => h.envoyerAuxInvites(...a),
 }));
 vi.mock('../../../../lib/gestion/agendaSynchroRepo', () => ({ synchroniserApresGeste: async () => '' }));
 vi.mock('../../../../lib/location/preavisTestInvitation', () => ({ planifierInvitationTest: vi.fn() }));

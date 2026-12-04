@@ -22,16 +22,15 @@ const renvoyerInvitation = vi.fn(async (tacheId: number, inviteId: number) => ({
 }));
 vi.mock('./invitesRepo', () => ({ renvoyerInvitation: (t: number, i: number) => renvoyerInvitation(t, i) }));
 
-const { renvoyerInvitationsNonParties } = await import('./acceptationAutorisee');
+const { renvoyerInvitationsNonParties, envoyerInvitationsCollegues } = await import('./acceptationAutorisee');
 const AUTEUR = { id: 11, libelle: 'Alexandra DA SILVA' };
-const req = new Request('https://app.test/x');
 
 beforeEach(() => { Object.assign(etat, { droit: true, envoiMail: true, lignes: [] }); appels.length = 0; renvoyerInvitation.mockClear(); envoyerSiBesoin.mockClear(); });
 
 describe('renvoi des invitations jamais parties, après une modification du rendez-vous', () => {
   it('le collaborateur gardé « en attente » dont le mail n’est jamais parti reçoit une invitation (nouveau lien), envoyée par le canal habituel', async () => {
     etat.lignes = [{ invite_id: '62' }];
-    const r = await renvoyerInvitationsNonParties(req, 46, AUTEUR, [{ demandeId: 70, statut: 'en_attente', jeton: 'x', inviteId: 63, destinataireLibelle: 'X' }]);
+    const r = await renvoyerInvitationsNonParties(46, AUTEUR, [{ demandeId: 70, statut: 'en_attente', jeton: 'x', inviteId: 63, destinataireLibelle: 'X' }]);
     expect(r).toEqual([{ destinataire: 'Jean-Baptiste PONS', etat: 'envoye', objet: 'Invitation' }]);
     expect(renvoyerInvitation).toHaveBeenCalledWith(46, 62);
     // la requête : invités ACTIFS, demande EN ATTENTE, mail jamais parti, hors des demandes que le geste vient de poser
@@ -40,16 +39,32 @@ describe('renvoi des invitations jamais parties, après une modification du rend
     expect(sql.params).toEqual([46, [70]]);
   });
   it('rien à renvoyer : aucun mail, aucune nouvelle demande', async () => {
-    expect(await renvoyerInvitationsNonParties(req, 46, AUTEUR, [])).toEqual([]);
+    expect(await renvoyerInvitationsNonParties(46, AUTEUR, [])).toEqual([]);
     expect(renvoyerInvitation).not.toHaveBeenCalled();
   });
-  it('sans le droit d’envoi au nom de gestion@, ou envoi des demandes coupé : rien (aucune demande remplacée pour rien)', async () => {
+  it('🔴 (accord d’Arno, 04/12/2026) SANS le droit d’envoi au nom de gestion@, l’invitation interne part quand même ; réglage des mails coupé : rien', async () => {
     etat.lignes = [{ invite_id: '62' }];
     etat.droit = false;
-    expect(await renvoyerInvitationsNonParties(req, 46, AUTEUR, [])).toEqual([]);
-    etat.droit = true; etat.envoiMail = false;
-    expect(await renvoyerInvitationsNonParties(req, 46, AUTEUR, [])).toEqual([]);
+    expect(await renvoyerInvitationsNonParties(46, AUTEUR, [])).toEqual([{ destinataire: 'Jean-Baptiste PONS', etat: 'envoye', objet: 'Invitation' }]);
+    renvoyerInvitation.mockClear(); envoyerSiBesoin.mockClear();
+    etat.envoiMail = false;
+    expect(await renvoyerInvitationsNonParties(46, AUTEUR, [])).toEqual([]);
     expect(renvoyerInvitation).not.toHaveBeenCalled();
     expect(envoyerSiBesoin).not.toHaveBeenCalled();
+  });
+});
+
+describe('🔴 les invitations entre collègues d’un rendez-vous de préavis partent toujours', () => {
+  it('une invitation par collègue en attente, chacune son lien ; l’acceptation d’office (créateur participant) n’envoie rien ; le droit d’envoi n’est pas consulté', async () => {
+    etat.droit = false;
+    const r = await envoyerInvitationsCollegues([
+      { demandeId: 1, statut: 'acceptee', jeton: null, inviteId: 10, destinataireLibelle: 'Alexandra _TEST' },
+      { demandeId: 2, statut: 'en_attente', jeton: 'j2', inviteId: 11, destinataireLibelle: 'Jean-Baptiste _TEST' },
+      { demandeId: 3, statut: 'en_attente', jeton: 'j3', inviteId: 12, destinataireLibelle: 'Cédric _TEST' },
+    ]);
+    expect(r.map((x) => [x.destinataire, x.etat])).toEqual([['Jean-Baptiste _TEST', 'envoye'], ['Cédric _TEST', 'envoye']]);
+    expect(envoyerSiBesoin).toHaveBeenCalledTimes(2);
+    const { peutEnvoyerAuNomDeGestion } = await import('./gardeEnvoi');
+    expect(peutEnvoyerAuNomDeGestion).not.toHaveBeenCalled();
   });
 });

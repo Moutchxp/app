@@ -3153,6 +3153,31 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 
 **ÉTAT COURANT (02/12/2026, 15h19) : PRODUCTION = `bfd12083`** depuis le 02/12/2026, 14h33, migrations jusqu'à 540 ; GitHub = `bfd12083` ; NON poussés : `a81a222a` (conclusion de l'étape D), `2590c27e` (passation), `29743331` (bloc 4 : ligne du Suivi qui semble correspondre), `4b22032e` (script 12 du bail 542) et cette passation — aucune migration. Restent à décider : `8-rattrapage-honoraires-suivi.sh --appliquer` (seul l'essai a été lancé, le 30/11 à 22h28 ; le rattrapage 7 a été appliqué le 30/11 à 22h26) ; le classement des mails Monga « À classer » (42 références sans événement).
 
+### 04/12/2026 — RDV d'agenda pré-visite / état des lieux de sortie : contenu complet, invitations entre collègues toujours envoyées, RATTRAPAGE à la mise en production — `70a89876` + ce lot (NON en production, NON poussé, aucune migration)
+- **Constat d'Arno (dossier SIDERIS SAINTILAN, lot 309)** : RDV « Occupé » sans titre chez Alexandra DA SILVA ; Jean-Baptiste PONS jamais invité ; Alexandra
+  retirée mais encore « en attente ». Diagnostic de production : `.captures/previsite-agenda/prod-lecture-seule-sideris.sql` (lecture seule, NON lancé) —
+  ses vérifications sont reprises dans la simulation du rattrapage ci-dessous : Arno n'a aucune requête à lancer lui-même.
+- `70a89876` : titre « Pré-visite — NOMS — adresse » / « État des lieux de sortie — NOMS — adresse » ; description (lien du compte rendu en tête pour la
+  pré-visite, bien, accès, locataires, propriétaires, collaborateurs, « non renseigné ») ; empreinte du contenu au journal des appels d'agenda ; la
+  minuterie (5 min) réécrit l'événement d'un RDV à venir dont le contenu a changé ; un collègue gardé jamais invité est réinvité à la modification.
+- Ce lot : **accord d'Arno (04/12/2026)** — les invitations ENTRE COLLÈGUES d'un RDV de préavis partent TOUJOURS, sans le droit d'envoi au nom de gestion@
+  de la personne qui valide (`envoyerInvitationsCollegues`, expéditeur système gestion@, réglage « envoyer les demandes par mail » et verrous recette /
+  préavis de test inchangés) ; locataires, propriétaires, partenaires : règles inchangées. Mail de l'heure de début : inchangé (tous ceux qui n'ont pas refusé).
+- **RATTRAPAGE — `npm run location:rdv:rattraper`** (`scripts/rattraper-rdv-preavis.ts`, règle `app/lib/location/rattrapageRdvPreavis.ts`) : RDV de
+  pré-visite et d'état des lieux de sortie À VENIR ; a = invitation jamais partie → envoyée ; b = confirmé sans RDV complet → créé / réécrit (jamais un
+  second) ; c = créateur participant non confirmé → confirmé d'office + RDV ; d = retiré encore affiché ou encore dans un agenda → nettoyé. Jamais :
+  réinviter qui a répondu, écrire aux locataires / propriétaires, toucher un RDV passé. Simulation par défaut (session PostgreSQL en LECTURE SEULE, vérifiée
+  par le script) ; `--appliquer` refusé si l'envoi des invitations ou l'envoi vers l'agenda est coupé. Rapport : `.captures/rattraper-rdv-preavis/`.
+- **SÉQUENCE PRÉVUE EN PRODUCTION (Arno décide du moment ; l'agent ne lance rien)** :
+  1. déploiement habituel (`deploy/maj/`), AUCUNE migration dans ces deux lots ;
+  2. SIMULATION : `cd /home/ubuntu/sansvisavis/current && npm run location:rdv:rattraper` ;
+  3. Arno LIT le rapport (`.captures/rattraper-rdv-preavis/simulation-<date>.txt`) : RDV par RDV, dossier, date, collègue, action (a/b/c/d), cause,
+     et l'état lu de chaque RDV (attendu pour SIDERIS : d pour Alexandra, a pour Jean-Baptiste sur ses deux pré-visites) ;
+  4. sur sa décision : `npm run location:rdv:rattraper -- --appliquer` (rapport `application-<date>.txt`), puis une nouvelle simulation de contrôle.
+  ⚠️ Dès le déploiement, la minuterie réécrit une fois au nouveau format les événements des RDV à venir déjà posés dans les agendas (accord d'Arno, décision 3).
+- Recette (préavis de test, aucun effet réel) : `.captures/previsite-agenda/lot2-*.txt` — simulation 8 actions (a ×5, b, c, d) ; application : b, c, d
+  résolus ; restent les « a » des collègues autres que le créateur du test, bloqués EXPRÈS par le verrou des préavis de test.
+
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
 - Sauvegarde : `/home/ubuntu/sauvegardes/2026-11-28_1535`.

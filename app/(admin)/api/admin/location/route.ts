@@ -71,7 +71,7 @@ import {
   envoyerRefus, programmerPrevisite, reaffecterPrevisite, texteRefusPropose,
 } from '../../../../lib/location/previsiteRepo';
 import { apercuMailsPreavis, apercuMailsSortie, destinatairesPourInfo, envoyerMailsSortie, enregistrerPreavisAvecMails, envoyerMailSortieAdhoc, logementDe, partenairesDeSortie } from '../../../../lib/location/mailsPreavisSortieRepo';
-import { envoyerAuxInvites, envoyerSiAutorise, renvoyerInvitationsNonParties } from '../../../../lib/gestion/acceptationAutorisee';
+import { envoyerInvitationsCollegues, renvoyerInvitationsNonParties } from '../../../../lib/gestion/acceptationAutorisee';
 import { synchroniserApresGeste } from '../../../../lib/gestion/agendaSynchroRepo';
 import { avecPerimetreTest, perimetreCourant } from '../../../../lib/location/perimetreTest';
 import { creerPreavisTest, perimetreDuGeste, supprimerPreavisTest, testDisponible } from '../../../../lib/location/preavisTestRepo';
@@ -916,14 +916,10 @@ async function postLocation(request: Request): Promise<Response> {
               ...(typeof corps.commentaire === 'string' ? { commentaire: corps.commentaire } : {}) }, auteur)
             : await reattribuerEdls({ occupationIds: occs, confieA }, auteur);
         if (r.etat !== 'ok') return repondre(r);
-        let mails: { destinataire: string; etat: string; objet?: string }[] = [];
-        if (r.demandes !== undefined) mails = await envoyerAuxInvites(request, r.demandes);
-        else {
-          const m = await envoyerSiAutorise(request, r.demande);
-          if (m !== null) mails = [{ destinataire: r.demande?.destinataireLibelle ?? '', etat: m }];
-        }
+        // 🔴 Arno (04/12/2026) — les invitations entre collègues partent TOUJOURS (droit d'envoi de la personne qui valide non exigé)
+        const mails: { destinataire: string; etat: string; objet?: string }[] = await envoyerInvitationsCollegues(r.demandes ?? (r.demande ? [r.demande] : []));
         // 🔴 Arno (04/12/2026) — un collaborateur gardé dont l'invitation n'est jamais partie la reçoit maintenant (planifier : déjà envoyée ci-dessus)
-        if (action !== 'planifier-edls') mails.push(...await renvoyerInvitationsNonParties(request, r.tacheId, auteur, r.demandes ?? (r.demande ? [r.demande] : [])));
+        if (action !== 'planifier-edls') mails.push(...await renvoyerInvitationsNonParties(r.tacheId, auteur, r.demandes ?? (r.demande ? [r.demande] : [])));
         const agenda = await synchroniserApresGeste(r.tacheId);
         // 🔴 Arno (19/11/2026, règle D) — le collaborateur initial retiré par quelqu'un d'autre : prévenu (ancien / nouveau créneau et collaborateur)
         if (tacheAvantE !== null) await prevenirCollaborateurInitial(tacheAvantE, etatAvantE, auteur);
@@ -992,9 +988,10 @@ async function postLocation(request: Request): Promise<Response> {
               ...(corps.destinataires !== undefined ? { destinataires: idsOccupations(corps.destinataires) } : {}) }, auteur)
             : await reaffecterPrevisite({ occupationIds: occs, destinataires: idsOccupations(corps.destinataires) }, auteur);
         if (r.etat !== 'ok') return repondre(r);
-        const collegues = await envoyerAuxInvites(request, r.demandes);
+        // 🔴 Arno (04/12/2026) — les invitations entre collègues partent TOUJOURS (droit d'envoi de la personne qui valide non exigé)
+        const collegues = await envoyerInvitationsCollegues(r.demandes);
         // 🔴 Arno (04/12/2026) — un collaborateur gardé dont l'invitation n'est jamais partie la reçoit maintenant (création : déjà envoyée ci-dessus)
-        if (action !== 'programmer-previsite') collegues.push(...await renvoyerInvitationsNonParties(request, r.data.tacheId, auteur, r.demandes));
+        if (action !== 'programmer-previsite') collegues.push(...await renvoyerInvitationsNonParties(r.data.tacheId, auteur, r.demandes));
         if (tacheAvantP !== null) await prevenirCollaborateurInitial(tacheAvantP, etatAvantP, auteur);
         const agenda = await synchroniserApresGeste(r.data.tacheId);
         // 🔴 Arno (18/11/2026) « Non » : aucun mail aux locataires — le rendez-vous est CONFIRMÉ côté locataires (validation à la main, auteur journalisé).

@@ -44,19 +44,36 @@ export async function envoyerAuxInvites(request: Request, demandes: readonly Dem
 }
 
 /**
+ * 🔴🔴 Arno (04/12/2026, accord explicite) — LES INVITATIONS ENTRE COLLÈGUES D'UN RENDEZ-VOUS DE PRÉAVIS (pré-visite, état des lieux de sortie)
+ * PARTENT TOUJOURS, quels que soient les droits de la personne qui valide (`perm_gestion` / `perm_gestion_envoi`) : le contrôle du droit
+ * d'envoi au nom de gestion@ est levé pour CES invitations internes seulement. Elles partent par l'expéditeur système (gestion@, le transport
+ * des mails internes automatiques, `envoyerDemande`), sous le réglage « envoyer les demandes par mail » et le verrou de la recette / des
+ * préavis de test, inchangés. Les mails aux locataires, aux propriétaires et aux partenaires gardent leurs règles et leurs contrôles.
+ */
+export async function envoyerInvitationsCollegues(demandes: readonly DemandePosee[] | null | undefined):
+  Promise<{ destinataire: string; etat: EtatMailRoute; objet?: string }[]> {
+  const out: { destinataire: string; etat: EtatMailRoute; objet?: string }[] = [];
+  for (const d of (demandes ?? []).filter((x) => x.jeton !== null)) {
+    const sortie: { objet?: string } = {};
+    const etat = (await envoyerSiBesoin(d, sortie)) ?? 'aucun';
+    out.push({ destinataire: d.destinataireLibelle ?? '', etat, ...(sortie.objet ? { objet: sortie.objet } : {}) });
+  }
+  return out;
+}
+
+/**
  * 🔴🔴 Arno (04/12/2026) — « L'INVITATION À UN COLLABORATEUR PART RÉELLEMENT DANS TOUS LES CAS ». Constaté : un collaborateur GARDÉ lors d'une
  * modification du rendez-vous (pré-visite, état des lieux de sortie) n'était pas réinvité — normal quand son invitation était partie, mais
  * s'il ne l'avait jamais reçue (mail en échec, ou jamais envoyé), il ne pouvait ni accepter ni voir le rendez-vous entrer dans son agenda.
  * Après le geste : chaque invité ACTIF « en attente » dont le mail n'est jamais parti (`aucun`, `echec`) — hors des demandes que le geste vient
- * de poser — reçoit une invitation renvoyée (nouveau lien ; l'ancien cesse d'agir), par le même canal et la même garde que les autres.
- * Sans le droit d'envoi, ou réglage des mails coupé : rien (rien ne pourrait partir). Ne lève jamais.
+ * de poser — reçoit une invitation renvoyée (nouveau lien ; l'ancien cesse d'agir), par le même canal que les autres.
+ * Réglage des mails coupé : rien (rien ne pourrait partir). Invitation interne : sans contrôle du droit d'envoi (accord d'Arno, 04/12/2026). Ne lève jamais.
  */
-export async function renvoyerInvitationsNonParties(request: Request, tacheId: number, auteur: Auteur, dejaPosees: readonly DemandePosee[] | null | undefined):
+export async function renvoyerInvitationsNonParties(tacheId: number, auteur: Auteur, dejaPosees: readonly DemandePosee[] | null | undefined):
   Promise<{ destinataire: string; etat: EtatMailRoute; objet?: string }[]> {
   try {
     if (!(await invitesTacheDisponible())) return [];
     if (!(await lireReglageTaches()).envoiMail) return [];
-    if (!(await peutEnvoyerAuNomDeGestion(request))) return [];
     const { rows } = await query<{ invite_id: string }>(
       `SELECT i.id::text AS invite_id FROM gestion_tache_invite i
          JOIN gestion_tache_demande d ON d.invite_id = i.id AND d.statut = 'en_attente'
@@ -65,7 +82,7 @@ export async function renvoyerInvitationsNonParties(request: Request, tacheId: n
     const out: { destinataire: string; etat: EtatMailRoute; objet?: string }[] = [];
     for (const r of rows) {
       const n = await renvoyerInvitation(tacheId, Number(r.invite_id), auteur);
-      if (n.ok) out.push(...(await envoyerAuxInvites(request, n.demandes)));
+      if (n.ok) out.push(...(await envoyerInvitationsCollegues(n.demandes)));
     }
     return out;
   } catch (e) {
