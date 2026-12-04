@@ -36,6 +36,11 @@ export interface OptionsRattrapage {
    * pouvoir poser, et l'écran ne pouvait pas y répondre.
    */
   automatique?: boolean;
+  /**
+   * 🔴🔴 (Arno, 04/12/2026) NE PAS relire le spam ni la corbeille à cette passe (la relève continue ne les lit qu'une passe sur dix :
+   * `rythmeDossiersAnnexes`). Absent : les trois dossiers, comme avant (bouton, CLI).
+   */
+  sansDossiersAnnexes?: boolean;
 }
 
 /**
@@ -136,7 +141,9 @@ export function depsReellesReleve(journal?: (ligne: string) => void, options: Op
        * écouteur d'erreur et sa propre surveillance, et des dépendances neuves par-dessus.
        */
       const principal = await capturer(depsCapture(), appliquer, optionsCapture);
-      const spam = await capturerSpam(async () => { courant = await fabriquer(); return depsCapture(); }, appliquer, journal);
+      // 🔴🔴 (04/12/2026) le spam et la corbeille : seulement quand la passe les demande (une passe sur dix en relève continue)
+      const annexes = options.sansDossiersAnnexes !== true;
+      const spam = annexes ? await capturerSpam(async () => { courant = await fabriquer(); return depsCapture(); }, appliquer, journal) : null;
       /**
        * ══ 🔴 LOT BOITE-INTERNE-CORBEILLE — LA TROISIÈME PASSE, EN DEUX TEMPS ═══════════════════════════════════
        *   ① CAPTURE, exactement comme le spam : les mails de « [Gmail]/Corbeille » que nous ne connaissons pas
@@ -154,8 +161,8 @@ export function depsReellesReleve(journal?: (ligne: string) => void, options: Op
        * ⚠️ EN SIMULATION, LE TEMPS ② NE TOURNE PAS : réconcilier est une écriture. Le temps ① se comporte comme
        * toute capture simulée — il lit, il compte, il n'écrit rien.
        */
-      const corbeille = await capturerCorbeille(
-        async () => { courant = await fabriquer(); return depsCapture(); }, appliquer, journal);
+      const corbeille = annexes ? await capturerCorbeille(
+        async () => { courant = await fabriquer(); return depsCapture(); }, appliquer, journal) : null;
       const miroir = appliquer ? await reconcilierCorbeille(journal) : null;
       if (miroir !== null) {
         journal?.(`corbeille : ${miroir.vus} mail(s) dans le dossier · ${miroir.poses} marqué(s) · `

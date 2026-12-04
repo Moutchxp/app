@@ -31,6 +31,8 @@ export function lireUnTour(argv: readonly string[]): boolean {
  * une épreuve vérifie que `suiteReleveReel` n'émet aucune ligne sans lui. Deux endroits, une seule vérité.
  */
 export const PREFIXE_SUITE = 'suite : ';
+/** 🔴 (04/12/2026) la ligne du journal quand le spam et la corbeille ont été relus (3 connexions IMAP ce tour-là, 1 sinon). */
+export const LIGNE_ANNEXES = 'spam et corbeille relus (3 connexions IMAP ce tour-ci ; 1 aux autres tours)';
 
 export function enTete(unTour: boolean): string[] {
   return [
@@ -126,6 +128,9 @@ async function main(): Promise<void> {
   let vivant = true;
   let toursRestants = unTour ? 1 : Number.POSITIVE_INFINITY;
   const minuterie = creerMinuterie();
+  // 🔴🔴 (Arno, 04/12/2026) le spam et la corbeille : une passe réussie sur dix (`rythmeDossiersAnnexes`) ; la boîte de gestion : à chaque passe
+  const { annexesDues, compteurApres } = await import('../lib/gestion/rythmeDossiersAnnexes');
+  let compteurAnnexes: number | null = null;
   const arreter = (signal: string) => {
     if (!vivant) return;
     vivant = false;
@@ -187,8 +192,12 @@ async function main(): Promise<void> {
        * ⚠️ ZÉRO LIGNE DE PLUS SUR UN TOUR CALME : la suite sort tout de suite (« rien de nouveau à rattacher »)
        * et chacune de ses étapes ne parle que lorsqu'elle a fait quelque chose.
        */
+      const avecAnnexes = annexesDues(compteurAnnexes);
       const issue = await relever(
-        true, (l) => { if (l.startsWith(PREFIXE_SUITE)) console.log(`  ${l}`); }, { automatique: true });
+        true, (l) => { if (l.startsWith(PREFIXE_SUITE)) console.log(`  ${l}`); }, { automatique: true, ...(avecAnnexes ? {} : { sansDossiersAnnexes: true }) });
+      compteurAnnexes = compteurApres(compteurAnnexes, issue.resultat, avecAnnexes);
+      // une ligne toutes les ~10 min (jamais à chaque tour) : c'est elle qui permet de compter les connexions IMAP par heure sur le serveur
+      if (avecAnnexes && issue.resultat === 'ok') console.log(`  ${LIGNE_ANNEXES}`);
 
       /**
        * ══ 🔴🔴 LOT DOCUMENTS-AUTO-SUITE — LES DOCUMENTS SE RANGENT AU FIL DE L'EAU ═════════════════════════════
