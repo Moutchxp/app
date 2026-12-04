@@ -68,7 +68,7 @@ export function ChampAnneeAvis({ valeur, onChange, aujourdhui, reglage, libelle 
     <label className="loc-champ tf-annee-champ" {...(repere ? { 'data-tf-annee': repere } : { 'data-tf-annee': '' })}>
       <span>{libelle}</span>
       <input type="text" inputMode="numeric" maxLength={4} value={valeur} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))}
-        className={transition ? 'tf-annee-transition' : undefined} title={transition ? BULLE_TRANSITION : undefined}
+        className={transition ? 'tf-annee-saisie tf-annee-transition' : 'tf-annee-saisie'} title={transition ? BULLE_TRANSITION : undefined}
         data-tf-transition={transition ? 'oui' : 'non'} />
     </label>
   );
@@ -78,8 +78,8 @@ export function ChampAnneeAvis({ valeur, onChange, aujourdhui, reglage, libelle 
 export function ChampMontantTf({ valeur, onChange, libelle, repere }: { valeur: string; onChange: (v: string) => void; libelle: string; repere: string }) {
   return (
     <label className="loc-champ tf-montant-champ" data-tf-montant={repere}>
-      <span>{libelle}</span>
-      <span className="tf-montant-saisie"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250,00"
+      <span className="tf-montant-libelle">{libelle}</span>
+      <span className="tf-montant-saisie"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250"
         onChange={(e) => onChange(e.currentTarget.value)} /><span aria-hidden="true">€</span></span>
     </label>
   );
@@ -216,7 +216,6 @@ export function BlocTaxeFonciere({ lotId, lecture, saisie, onSaisie, onHistoriqu
       {collision !== null && <label className="loc-coche tf-confirmer" data-tf-confirmer>
         <input type="checkbox" checked={saisie.confirmer} onChange={(e) => onSaisie({ ...saisie, confirmer: e.target.checked })} />
         L’année {collision.annee} existe déjà ({montantTfFr(collision.montant)}) : mettre à jour sa ligne</label>}
-      <small className="loc-charges-mention">Facultatif. L’échéance de l’avis se règle dans Paramètres › Suivis › Taxe foncière, pour tous les biens.</small>
       {lotId !== null && lecture !== null
         ? <HistoriqueTf lotId={lotId} lecture={lecture} aujourdhui={aujourdhui} onChange={onHistoriqueChange} />
         : <p className="loc-muet tf-historique-creation" data-tf-historique-creation>Historique : il s’enrichit après l’enregistrement du bien.</p>}
@@ -225,12 +224,20 @@ export function BlocTaxeFonciere({ lotId, lecture, saisie, onSaisie, onHistoriqu
 }
 
 export const CSS_TAXE_FONCIERE = `
-.tf-bloc{display:flex;flex-direction:column;gap:10px}
-.tf-champs{display:grid;grid-template-columns:minmax(0,1fr);gap:10px 14px;align-items:end}
-@media (min-width:560px){ .tf-champs{grid-template-columns:minmax(0,1fr) minmax(7rem,9rem)} }
-.tf-montant-saisie{display:flex;align-items:center;gap:6px}
-.tf-montant-saisie input{flex:1;min-width:0}
-.tf-annee-champ input{max-width:9rem;font-variant-numeric:tabular-nums}
+.tf-bloc{display:flex;flex-direction:column;gap:10px;container-type:inline-size}
+.tf-ligne-saisie{container-type:inline-size}
+/* 🔴 (Arno, 04/12/2026, retouches) le libellé du montant sur TOUTE la largeur, au-dessus des champs ; le montant (et son « € ») prend la plus grande
+   partie de la ligne ; l'année : la largeur de 4 chiffres, son libellé au-dessus d'elle ; même hauteur ; au téléphone, l'un sous l'autre */
+.tf-champs{display:grid;grid-template-columns:minmax(0,1fr) min-content;grid-template-areas:"lib lib" "mont an";column-gap:14px;row-gap:6px;align-items:end}
+.tf-champs > .tf-montant-champ{display:contents}
+.tf-champs .tf-montant-libelle{grid-area:lib}
+.tf-champs .tf-montant-saisie{grid-area:mont}
+.tf-champs > .tf-annee-champ{grid-area:an}
+@container (max-width:259px){ .tf-champs{grid-template-columns:minmax(0,1fr);grid-template-areas:"lib" "mont" "an"} }
+@media (max-width:420px){ .tf-champs{grid-template-columns:minmax(0,1fr);grid-template-areas:"lib" "mont" "an"} }
+.tf-montant-saisie{display:flex;align-items:center;gap:6px;min-width:0}
+.tf-montant-saisie input{flex:1;min-width:calc(9ch + 36px)}
+.tf-champs .tf-annee-champ input.tf-annee-saisie{width:calc(4.6ch + 40px);max-width:none;min-width:0;font-variant-numeric:tabular-nums;box-sizing:border-box}
 /* 🔴 (Arno, 04/12/2026) la période de transition : l'année en ROUGE (le rouge de l'application), avec sa bulle d'aide — rien n'est bloqué */
 .tf-annee-champ input.tf-annee-transition{color:var(--color-svv-red);font-weight:800}
 .tf-confirmer{font-weight:600;min-height:44px}

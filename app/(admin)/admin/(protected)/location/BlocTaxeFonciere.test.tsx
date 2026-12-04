@@ -38,15 +38,20 @@ describe('l’année proposée et la période de transition (date du jour simul�
     G.__svavAujourdhui = '2026-09-15';
     await monter(null, lecture());
     expect(annee().value).toBe('2025');
-    expect(annee().className).toBe('tf-annee-transition');
+    expect(annee().classList.contains('tf-annee-transition')).toBe(true);
     expect(annee().title).toBe('Période de transition : vérifiez l’année de l’avis.');
-    expect(hote.querySelector('[data-tf-historique-creation]')).not.toBeNull();
+    expect(hote.querySelector('[data-tf-historique-creation]')?.textContent).toBe('Historique : il s’enrichit après l’enregistrement du bien.');
+    // 🔴 (Arno, 04/12/2026, accord explicite) la légende sous les champs est retirée — rien d'autre
+    expect(hote.textContent).not.toContain('Facultatif. L’échéance de l’avis se règle');
+    // le libellé du montant : sa propre zone (toute la largeur), séparée du champ ; l'exemple lisible en entier
+    expect(hote.querySelector('[data-tf-montant="fiche"] .tf-montant-libelle')?.textContent).toBe('Montant de la dernière taxe foncière connue');
+    expect(montant().placeholder).toBe('ex. 1 250');
   });
   it('le 04/12/2026 : 2026 proposée, affichage normal (ni rouge ni bulle)', async () => {
     G.__svavAujourdhui = '2026-12-04';
     await monter(null, lecture());
     expect(annee().value).toBe('2026');
-    expect(annee().className).toBe('');
+    expect(annee().classList.contains('tf-annee-transition')).toBe(false);
     expect(annee().title).toBe('');
   });
   it('🔴 une année modifiée à la main reste en rouge pendant la transition, et n’est jamais réécrasée', async () => {
@@ -55,7 +60,7 @@ describe('l’année proposée et la période de transition (date du jour simul�
     expect(annee().value).toBe('2026');
     await taper(annee(), '2024');
     expect(annee().value).toBe('2024');
-    expect(annee().className).toBe('tf-annee-transition');
+    expect(annee().classList.contains('tf-annee-transition')).toBe(true);
     expect(derniere?.annee).toBe('2024');
   });
 });
