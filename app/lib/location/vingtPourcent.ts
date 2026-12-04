@@ -646,9 +646,21 @@ export function mentionNonLus(e: EchangesVingt | null | undefined): string | nul
   return e == null || e.nombre <= 0 || n <= 0 ? null : `${n} mail${n > 1 ? 's' : ''} non lu${n > 1 ? 's' : ''}`;
 }
 
-/** 🔴 (Arno, 25/11/2026) sous la capsule AGO de la ligne repliée : « 3 mails échangés — dernier le 25/11/2026 » (singulier) ; `null` : aucun. PUR. */
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA phrase des échanges, une seule source (les lignes des cinq suivis sous le nom du locataire, le résumé du bloc « Échanges (N) ») :
+ * « Dernier mail échangé le 25/11/2026 » — le nombre reste dans « Échanges (N) », l'enveloppe et l'info-bulle. La date : « AAAA-MM-JJ… » ou « JJ/MM/AAAA… ».
+ * Sans date lisible : « 3 mails échangés ». `null` : aucun. PUR.
+ */
+export function phraseDernierMailEchange(nombre: number, dernierLe: string | null | undefined): string | null {
+  if (!(nombre > 0)) return null;
+  const d = dernierLe ?? '';
+  const jour = /^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : /^\d{2}\/\d{2}\/\d{4}/.test(d) ? d.slice(0, 10) : null;
+  return jour !== null ? `Dernier mail échangé le ${jour}` : nombreDeMailsEchanges(nombre);
+}
+/** « 3 mails échangés » (singulier) — l'info-bulle de la phrase. PUR. */
+export const nombreDeMailsEchanges = (n: number): string => `${n} mail${n > 1 ? 's' : ''} échangé${n > 1 ? 's' : ''}`;
+/** 🔴 (Arno, 25/11/2026) sous la capsule AGO de la ligne repliée — 🔴🔴 (04/12/2026) « Dernier mail échangé le 25/11/2026 » ; `null` : aucun. PUR. */
 export function mentionMailsEchanges(e: EchangesVingt | null | undefined): string | null {
   if (e == null || e.nombre <= 0) return null;
-  const d = e.dernierLe;
-  return `${e.nombre} mail${e.nombre > 1 ? 's' : ''} échangé${e.nombre > 1 ? 's' : ''}${d !== null && d.length >= 10 ? ` — dernier le ${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : ''}`;
+  return phraseDernierMailEchange(e.nombre, e.dernierLe);
 }

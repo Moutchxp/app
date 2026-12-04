@@ -5,6 +5,8 @@ import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { estModuleSuivi } from '../../../../../lib/suivis/modulesSuivis';
 import { lireModulesSuivis, poserModuleSuivi } from '../../../../../lib/suivis/modulesSuivisRepo';
 import { ENTETE_CONFIRMATION } from '../../../../../lib/location/confirmationEnregistrement';
+import { lireEtatAutomatisation } from '../../../../../lib/suivis/modeAutomatisationRepo';
+import { SUIVIS_REGLABLES } from '../../../../../lib/suivis/reglagesSuivis';
 
 /**
  * ══ 🔴🔴 L'INTERRUPTEUR PAR MODULE DES SUIVIS (Arno, 02/12/2026, 10h34) — LA ROUTE, commune à la Gestion et à la Location (UNE source) ════════════════════════
@@ -16,11 +18,18 @@ const ENTETES = { 'Cache-Control': 'private, no-store' } as const;
 const json = (x: unknown, status = 200): Response => Response.json(x, { status, headers: ENTETES });
 const estAdmin = async (request: Request): Promise<boolean> => !('refus' in (await exigerAdministrateur(request)));
 
+/** 🔴🔴 (04/12/2026) les deux interrupteurs de chaque suivi, pour le cartouche du mode (tuile Location, écran du suivi) ; un suivi illisible : absent. */
+async function lireAutomatisations(): Promise<Record<string, { premier: boolean; relances: boolean }>> {
+  const lus = await Promise.all(SUIVIS_REGLABLES.map(async (c) => [c, await lireEtatAutomatisation(c).catch(() => null)] as const));
+  return Object.fromEntries(lus.flatMap(([c, e]) => (e === null ? [] : [[c, e] as const])));
+}
+
 export async function GET(request: Request): Promise<Response> {
   const location = await exigerLocation(request);
   if ('refus' in location && (await exigerCompteActif(request, 'gestion')) !== null) return location.refus;
   try {
-    return json({ etat: 'ok', data: await lireModulesSuivis(await estAdmin(request)) });
+    const data = await lireModulesSuivis(await estAdmin(request));
+    return json({ etat: 'ok', data: { ...data, automatisation: await lireAutomatisations() } });
   } catch (e) {
     console.error('[suivis/modules] lecture impossible', e);
     return json({ etat: 'erreur', message: 'Lecture impossible : la base n’a pas répondu.' }, 503);

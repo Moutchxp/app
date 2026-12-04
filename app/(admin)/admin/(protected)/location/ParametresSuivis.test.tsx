@@ -19,6 +19,8 @@ let posts: { url: string; corps: Record<string, unknown> }[];
 let relancesAjoutees: { modele: string; delaiJours: number; maxRelances: number; modeleRelance: string; actif: boolean }[] = [];
 /** 🔴 (04/12/2026) des modèles AJOUTÉS « Avant date anniversaire », proposés dans les chaînes (comme la route les envoie) */
 let ajoutesAvant: { cle: string; libelle: string }[] = [];
+/** 🔴 (04/12/2026) l'interrupteur ② enregistré, et des modèles en plus dans la carte des modèles */
+let relancesActivesLues = false; let modelesEnPlus: Record<string, unknown>[] = [];
 /** les modèles permis de chaque chaîne, comme la route les calcule */
 const permisDe = (c: CleSuiviReglable) => destinatairesReelsDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour);
   return { pour, avant: [...x.avant.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })), ...ajoutesAvant], apres: x.apres.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })) }; });
@@ -29,7 +31,7 @@ const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09
     ignores: [{ cle: '6-p3', logement: '6 rue _TEST', nom: '_TEST Roux', motif: 'adresse e-mail manquante' }], passages: [{ jour: '2026-12-03', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '03/12/2026 09:05' }] },
   alerte: { interrupteur: inter, prevues: [], passages: [] } });
 beforeEach(() => {
-  posts = []; relancesAjoutees = []; ajoutesAvant = [];
+  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = [];
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -42,10 +44,10 @@ beforeEach(() => {
     if (init?.method !== 'POST' && url.includes('modelesSuivi=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: '_TEST Durand — 7 rue _TEST',
       champs: [{ cle: 'adresse_bien', libelle: 'Adresse du bien' }], menu: ['rappel'],
       modeles: [{ cle: 'rappel', nom: 'Rappel d’entretien', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
-        badges: ['Premier mail', 'Relance', 'Envoi manuel'], gabarit: { objet: 'Entretien à prévoir — {adresse_bien}', corps: 'Bonjour {adresse_bien}' }, apercu: { objet: 'Entretien à prévoir — 7 rue _TEST', texte: 'Bonjour 7 rue _TEST' }, versions: [] }] } }) } as unknown as Response;
+        badges: ['Premier mail', 'Relance', 'Envoi manuel'], gabarit: { objet: 'Entretien à prévoir — {adresse_bien}', corps: 'Bonjour {adresse_bien}' }, apercu: { objet: 'Entretien à prévoir — 7 rue _TEST', texte: 'Bonjour 7 rue _TEST' }, versions: [] }, ...modelesEnPlus] } }) } as unknown as Response;
     const m = /reglagesSuivi=(\w+)/.exec(url);
     if (m !== null) {
-      const c = m[1] as CleSuiviReglable; const r = { ...reglagesParDefaut(c), relances: [...reglagesParDefaut(c).relances, ...relancesAjoutees] };
+      const c = m[1] as CleSuiviReglable; const r = { ...reglagesParDefaut(c), relancesActives: relancesActivesLues, relances: [...reglagesParDefaut(c).relances, ...relancesAjoutees] };
       return ok({ disponible: true, reglages: r, defauts: r, menu: r.relances.map((x) => ({ cle: x.modele, libelle: x.modele })), relancables: [],
         relances: { disponible: true, actives: false, jour: '2026-12-04', relances: [{ cle: '5-p2:p2', logement: '5 rue _TEST', nom: '_TEST Martin', a: ['martin@exemple.test'], rang: 1, modele: 'Rappel', origine: 'Rappel', dernier: '2026-11-20' }], arrets: [], ignores: [] },
         envois: [{ le: '03/12/2026 09:06', jour: '2026-12-03', sorte: 'premier', rang: null, raison: null, modele: 'rappel', logement: '5 rue _TEST', personne: 'p2' }],
@@ -323,3 +325,28 @@ describe('🔴🔴 (Arno, 03/12/2026, 545 ; la chaîne, 04/12/2026) le plafond e
     expect(container.querySelector('[data-chaine="commun"] [data-calendrier="invalide"]')).not.toBeNull();
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) le mode d’automatisation en tête de page ; les badges des modèles suivent la saisie, sans rechargement', () => {
+  it('en tête : « Manuel » (① et ② désactivés) ; ② activé : « Semi-auto — relances auto »', async () => {
+    await monter('entretiens');
+    expect(container.querySelector('[data-page-suivi="entretiens"] .pls-tete [data-mode-auto]')?.textContent).toBe('Manuel');
+    act(() => { root.unmount(); }); root = createRoot(container); relancesActivesLues = true;
+    await monter('assurance-pno');
+    const page = container.querySelector('[data-page-suivi]');
+    expect(page?.querySelector('.pls-tete [data-mode-auto]')?.textContent).toBe('Semi-auto — relances auto');
+  });
+  it('② activé : « Relance — entretien à prévoir » porte « Envoi auto » ; retiré de la chaîne (pas encore enregistré) : « Envoi manuel (non enregistré) », sans relecture', async () => {
+    relancesActivesLues = true;
+    modelesEnPlus = [{ cle: 'relance', nom: 'Relance — entretien à prévoir', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
+      badges: ['Relance', 'Envoi manuel'], gabarit: { objet: 'R', corps: 'R' }, apercu: null, versions: [] }];
+    await monter('entretiens');
+    const badges = (cle: string) => [...container.querySelectorAll(`[data-modele="${cle}"] [data-badge]`)].map((b) => b.textContent);
+    expect([badges('rappel'), badges('relance')]).toEqual([['Premier mail', 'Envoi manuel'], ['Relance', 'Envoi auto']]);
+    const lectures = (global.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    await act(async () => { (container.querySelector('[data-chaine-retirer="commun.1"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(badges('relance')).toEqual(['Envoi manuel (non enregistré)']);
+    expect((global.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(lectures);
+    expect(posts).toEqual([]);
+  });
+});
+

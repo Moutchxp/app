@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import { NOMS_CATEGORIE, ORDRE_CATEGORIES, pastilleDeCategorie, trierModeles, type ChampFusion, type ReserveModele } from '../../../../lib/suivis/modelesMail';
 import type { CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
+import { badgesDuModele, type EtatEnvoiAuto } from '../../../../lib/suivis/modeAutomatisation';
 import { signalerModelesModifies } from './bibliothequeClient';
 import { API_LECTURE_LOCATION } from './Entretiens';
 import { ListeChoix } from './ListeChoix';
@@ -11,7 +12,7 @@ import { ModaleIssue } from './ModaleIssue';
 
 /**
  * ══ 🔴🔴 PARAMÈTRES LOCATION › SUIVIS — « MODÈLES DE MAIL DU SUIVI » (Arno, 03/12/2026 ; choix 1a et 2a) ═══════════════════════════════════════════════
- * UNIQUEMENT les modèles du suivi ; pour chacun, une ligne repliée (nom, catégorie, badges « Premier mail », « Relance », « Envoi manuel ») et quatre actions :
+ * UNIQUEMENT les modèles du suivi ; pour chacun, une ligne repliée (nom, catégorie, badges « Premier mail », « Relance », « Envoi auto » ou « Envoi manuel ») et quatre actions :
  * Lire (objet et corps, rempli sur un vrai cas de la recette), Modifier (objet et corps à liseré, les champs de fusion insérables d'un clic ; Annuler /
  * Enregistrer ; la confirmation visuelle), Dupliquer (une copie modifiable, même catégorie), Supprimer (confirmation ; un modèle utilisé par un réglage exige un
  * remplaçant, dans la même fenêtre ; suppression LOGIQUE). En bas : « + Ajouter un modèle ». Un modèle d'origine modifié : l'avertissement, « Revenir au
@@ -37,7 +38,19 @@ function Pastille({ reserve }: { reserve: ReserveModele }) {
   return <span className="pls-pastille" style={{ background: p.fond, borderColor: p.bord }} data-pastille-categorie={reserve}>{p.nom}</span>;
 }
 
-export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; onModifie: () => void }) {
+/**
+ * 🔴🔴 (Arno, 04/12/2026) les cartouches « Envoi auto » / « Envoi manuel » À JOUR INSTANTANÉMENT : la page passe l'état AFFICHÉ (les interrupteurs, le modèle du
+ * premier mail, la chaîne en cours de saisie) et l'état ENREGISTRÉ ; les badges sont recalculés à chaque geste par la même fonction que le serveur
+ * (`badgesDuModele` de `modeAutomatisation`) ; un badge qui ne vaut que pour la saisie : « (non enregistré) ». Sans eux : les badges lus du serveur.
+ */
+export interface EnvoiDesModeles { courant: EtatEnvoiAuto; enregistre: EtatEnvoiAuto }
+export function badgesAffiches(c: CleSuiviReglable, cle: string, serveur: readonly string[], envoi: EnvoiDesModeles | undefined): { badge: string; nonEnregistre: boolean }[] {
+  if (envoi === undefined) return serveur.map((badge) => ({ badge, nonEnregistre: false }));
+  const avant = badgesDuModele(c, cle, envoi.enregistre);
+  return badgesDuModele(c, cle, envoi.courant).map((badge) => ({ badge, nonEnregistre: !avant.includes(badge) }));
+}
+
+export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto }: { cle: CleSuiviReglable; onModifie: () => void; envoi?: EnvoiDesModeles }) {
   const [d, setD] = useState<Donnees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -141,7 +154,9 @@ export function CarteModelesSuivi({ cle, onModifie }: { cle: CleSuiviReglable; o
                   <strong className="pls-modele-nom" title={m.nom}>{m.nom}</strong>
                   {(m.origine === 'perso' || m.modifie) && <span className="pls-modele-cat">{m.origine === 'perso' ? 'ajouté' : ''}{m.modifie ? 'modifié' : ''}</span>}
                 </span>
-                <span className="pls-badges" data-badges-envoi>{m.badges.map((b) => <span key={b} className={`pls-badge${b === 'Envoi manuel' ? ' pls-badge--doux' : ''}`} data-badge={b}>{b}</span>)}</span>
+                <span className="pls-badges" data-badges-envoi>{badgesAffiches(cle, m.cle, m.badges, envoiAuto).map(({ badge: b, nonEnregistre }) => (
+                  <span key={b} className={`pls-badge${b === 'Envoi manuel' ? ' pls-badge--doux' : b === 'Envoi auto' ? ' pls-badge--auto' : ''}`} data-badge={b}
+                    {...(nonEnregistre ? { 'data-non-enregistre': '', title: 'Selon la saisie en cours : pas encore enregistré' } : {})}>{b}{nonEnregistre ? ' (non enregistré)' : ''}</span>))}</span>
               </div>
               <div className="pls-modele-actions">
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-expanded={lire} onClick={() => { setEdition(null); setOuvert(lire ? null : { cle: m.cle, mode: 'lire' }); }} data-modele-action="lire">Lire</button>
@@ -267,6 +282,7 @@ export const CSS_MODELES = `
 .pls-badges{display:flex;flex-wrap:nowrap;gap:4px;flex:0 0 auto;margin-left:auto;justify-content:flex-end}
 .pls-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:700}
 .pls-badge--doux{background:var(--color-svv-line);color:var(--color-svv-ink)}
+.pls-badge--auto{background:var(--color-svv-green-ink);color:var(--color-svv-surface)}
 .pls-modele-actions{display:flex;flex-wrap:wrap;gap:6px}
 .pls-modele-actions .gst-btn{min-height:44px;width:auto !important;flex:0 0 auto;padding:0 14px}
 .pls-edition .pls-boutons .gst-btn,.pls-modeles > .pls-boutons .gst-btn{width:auto !important}

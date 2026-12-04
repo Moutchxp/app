@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { CarteModelesSuivi } from './ModelesSuivi';
+import { CarteModelesSuivi, type EnvoiDesModeles } from './ModelesSuivi';
+import { reglagesParDefaut } from '../../../../lib/suivis/reglagesSuivis';
 
 /**
  * ══ 🔴🔴 (Arno, 03/12/2026) LA CARTE « MODÈLES DE MAIL DU SUIVI » — les modèles du suivi, repliés, leurs badges ; Lire (l'aperçu sur un cas réel) ; Modifier
@@ -138,3 +139,29 @@ describe('🔴🔴 (Arno, 03/12/2026) les badges d’envoi : sur la PREMIÈRE li
     expect(css).toContain('.pls-modele-nom{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) « Envoi auto » / « Envoi manuel » À JOUR INSTANTANÉMENT, sans relecture', () => {
+  const A = reglagesParDefaut('assurance_locataire');
+  const etat = (premier: boolean, relances: boolean, chaines = A.chaines) => ({ premier, relances, modelePremier: A.modelePremier, chaines });
+  const rendre = async (envoi: EnvoiDesModeles) => { await act(async () => { root.render(createElement(CarteModelesSuivi, { cle: 'assurance_locataire', onModifie: () => undefined, envoi })); }); await calmer(); };
+  const badges = (cle: string) => [...container.querySelectorAll(`[data-modele="${cle}"] [data-badge]`)].map((b) => b.textContent);
+  it('un interrupteur basculé : le badge change aussitôt ; la chaîne modifiée (non enregistrée) : « (non enregistré) » ; aucune relecture du serveur', async () => {
+    await rendre({ courant: etat(false, false), enregistre: etat(false, false) });
+    const lectures = (global.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    expect([badges('rappel'), badges('relance')]).toEqual([['Premier mail', 'Envoi manuel'], ['Relance', 'Envoi manuel']]);
+    // ① activé (enregistré aussitôt par la confirmation de la carte 1)
+    await rendre({ courant: etat(true, false), enregistre: etat(true, false) });
+    expect([badges('rappel'), badges('relance')]).toEqual([['Premier mail', 'Envoi auto'], ['Relance', 'Envoi manuel']]);
+    expect(container.querySelector('[data-modele="rappel"] [data-badge="Envoi auto"]')?.classList.contains('pls-badge--auto')).toBe(true);
+    // ② activé
+    await rendre({ courant: etat(true, true), enregistre: etat(true, true) });
+    expect(badges('relance')).toEqual(['Relance', 'Envoi auto']);
+    // la relance retirée de la chaîne, PAS ENCORE ENREGISTRÉE
+    const ch = A.chaines[0];
+    await rendre({ courant: etat(true, true, [{ ...ch, etapes: [ch.etapes[0], ch.etapes[2]] }]), enregistre: etat(true, true) });
+    expect(badges('relance')).toEqual(['Envoi manuel (non enregistré)']);
+    expect(container.querySelector('[data-modele="relance"] [data-badge="Envoi manuel"]')?.hasAttribute('data-non-enregistre')).toBe(true);
+    expect((global.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(lectures);
+  });
+});
+

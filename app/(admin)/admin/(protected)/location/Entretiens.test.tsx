@@ -293,7 +293,8 @@ describe('🔴🔴 (Arno, 01/12/2026, 14h59, points 6 et 7) la ligne dépliée :
     const l = await deplier('7-1');
     const e = l.querySelector('[data-ent-bloc="echanges"]') as HTMLButtonElement;
     expect(e.getAttribute('data-ent-bloc-ouvert')).toBe('1');
-    expect(l.querySelector('[data-ent-bloc-resume="echanges"]')?.textContent).toBe('2 mails échangés — dernier le 28/11/2026');
+    expect(l.querySelector('[data-ent-bloc-resume="echanges"]')?.textContent).toBe('Dernier mail échangé le 28/11/2026');
+    expect(e.textContent).toContain('Échanges (2)');   // 🔴 (04/12/2026) le nombre reste dans le titre du bloc
     expect(e.querySelector('[data-vgp-non-lus]')?.getAttribute('data-vgp-non-lus')).toBe('1');
     expect(l.querySelector('[data-ent-bloc-contenu="echanges"]')).not.toBeNull();
     await act(async () => { e.click(); });

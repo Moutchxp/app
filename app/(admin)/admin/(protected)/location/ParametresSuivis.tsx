@@ -15,8 +15,10 @@ import { ListeChoix } from './ListeChoix';
 import { SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { BasculeConfirmee, CSS_RAPPELS, dateFr, MOT_PASSAGE, SectionAlertesDate, SectionAlertesGestion, TITRE_INTERRUPTEUR } from './RappelsEntretien';
 import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type Interrupteur } from './RappelsSuivis';
-import { CarteModelesSuivi, CSS_MODELES } from './ModelesSuivi';
+import { CarteModelesSuivi, CSS_MODELES, type EnvoiDesModeles } from './ModelesSuivi';
 import { CarteCategoriesSuivi, type EtatCategories } from './CategoriesSuivi';
+import { CartoucheMode } from './CartoucheMode';
+import { annoncerModulesModifies, useModulesSuivis } from './InterrupteurModule';
 
 /**
  * ══ 🔴🔴 PARAMÈTRES LOCATION › « SUIVIS » (Arno, 03/12/2026) ═════════════════════════════════════════════════════════════════════════════════════════
@@ -190,6 +192,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   //    grisé avec la liste des erreurs sinon ; il ouvre la confirmation de la carte (le résumé chiffré), puis enregistre les autres réglages modifiés
   const [etatCategories, setEtatCategories] = useState<EtatCategories | null>(null);
   const reglagesModifies = useRef(false);
+  // 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation tient compte du suivi « Actif / Inactif » (l'état partagé des modules)
+  const modules = useModulesSuivis();
   useEffect(() => {
     if (poserPied === null) return;
     if (d === null || saisie === null) { poserPied(null); return; }
@@ -251,8 +255,13 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
       } else refus = await poserInterrupteurAnnuel(cfg, 'rappel', actif);
     } catch { refus = 'Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'; }
     setEnvoi(false);
-    if (refus === null) { setConfirmer(null); relire(); } else setMessage({ ok: false, carte: sorte === 'premier' ? 'premier' : 'relances', texte: refus });
+    // (04/12/2026) la tuile Location et l'écran du suivi relisent le mode d'automatisation
+    if (refus === null) { setConfirmer(null); relire(); annoncerModulesModifies(); } else setMessage({ ok: false, carte: sorte === 'premier' ? 'premier' : 'relances', texte: refus });
   };
+  // 🔴🔴 (Arno, 04/12/2026) les cartouches « Envoi auto » / « Envoi manuel » des modèles : l'état AFFICHÉ (interrupteurs, premier mail, chaîne saisie) et l'enregistré
+  const etatEnvoi = (x: Saisie): EnvoiDesModeles['courant'] => ({ premier: vue.interrupteur.actif, relances: r.relancesActives, modelePremier: x.modelePremier,
+    chaines: saisieRangee(x, d.categories).chaines.map((ch) => chaineDeLaSaisie(ch, x)) });
+  const envoiDesModeles: EnvoiDesModeles = { courant: etatEnvoi(saisie), enregistre: etatEnvoi(versSaisie(r)) };
   const n = vue.prevus.length;
   const qui = cle === 'entretiens' || cle === 'assurance_locataire' ? 'locataires' : 'propriétaires';
   const tf = cle === 'taxe_fonciere';
@@ -273,7 +282,9 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     ...(m.reserve !== undefined ? { pastille: pastilleDeCategorie(m.reserve) } : {}) }));
   return (
     <div className="pls-page" data-page-suivi={cle}>
-      <h2 className="plo-h3 pls-nom">{cfg.titre}</h2>
+      {/* 🔴🔴 (Arno, 04/12/2026) en tête : le MODE D'AUTOMATISATION, d'après les deux interrupteurs (et le suivi « Actif / Inactif ») */}
+      <div className="pls-tete"><h2 className="plo-h3 pls-nom">{cfg.titre}</h2>
+        <CartoucheMode etat={{ premier: vue.interrupteur.actif, relances: r.relancesActives }} suiviActif={!(modules.lu && modules.data.modules[cle]?.actif === false)} /></div>
       {!d.disponible && <p className="plo-alerte" role="status" data-reglages-sans-541>Mise à jour de la base à appliquer (migration 541) : les réglages ci-dessous sont les valeurs d’avant ; ils ne s’enregistrent pas encore, et aucune relance ne part.</p>}
       {vue.sansMigration !== null && <p className="plo-alerte" role="status">{vue.sansMigration}</p>}
 
@@ -334,7 +345,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
 
       {/* 🔴🔴 (Arno, 03/12/2026) « une carte « Modèles de mail du suivi », juste après la carte 2 « Relances automatiques » » */}
       <Carte numero={3} titre="Modèles de mail du suivi" donnee="modeles">
-        <CarteModelesSuivi cle={cle} onModifie={() => { resynchroniser.current = true; relire(); }} />
+        <CarteModelesSuivi cle={cle} onModifie={() => { resynchroniser.current = true; relire(); }} envoi={envoiDesModeles} />
       </Carte>
 
       <Carte numero={4} titre="Échéances et périodicité" donnee="echeances">
@@ -427,6 +438,7 @@ export const CSS_SUIVIS = `
 .pls-sous-onglet:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
 .pls-page{display:flex;flex-direction:column;gap:14px}
 .pls-nom{margin:0}
+.pls-tete{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .pls-carte{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--color-svv-line);border-radius:14px;background:var(--color-svv-surface)}
 .pls-titre{display:flex;align-items:center;gap:8px;margin:0;font-size:1.05rem}
 .pls-num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.85rem;flex:0 0 auto}

@@ -12,7 +12,7 @@ import { CSS_FENETRE_RESTITUTION, FenetreRestitutionVingt } from './FenetreResti
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import {
-  agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
+  agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, nombreDeMailsEchanges, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 
@@ -461,7 +461,7 @@ export function PhraseEchanges({ e }: { e: EchangesVingt | null | undefined }) {
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor"
             d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1.4 2L12 12.2 19.6 7H4.4ZM20 8.3l-7.4 5.1a1 1 0 0 1-1.2 0L4 8.3V17h16V8.3Z" /></svg>
         </span>)}
-      <span className="vgp-mails-echanges vgp-une-ligne" data-vgp-mails-echanges={e!.nombre}>{phrase}</span>
+      <span className="vgp-mails-echanges vgp-une-ligne" data-vgp-mails-echanges={e!.nombre} title={nombreDeMailsEchanges(e!.nombre)}>{phrase}</span>
     </span>);
 }
 

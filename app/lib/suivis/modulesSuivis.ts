@@ -18,7 +18,11 @@ export const TITRES_MODULES: Readonly<Record<ModuleSuivi, string>> = { vingt_pou
   assurance_pno: 'Assurance PNO', taxe_fonciere: 'Taxe foncière' };
 
 export interface EtatModuleSuivi { actif: boolean; poseLe: string | null; posePar: string | null }
-export interface ModulesSuivisLus { disponible: boolean; peutModifier: boolean; modules: Record<ModuleSuivi, EtatModuleSuivi & { journal: { le: string; actif: boolean; par: string }[] }> }
+export interface ModulesSuivisLus {
+  disponible: boolean; peutModifier: boolean; modules: Record<ModuleSuivi, EtatModuleSuivi & { journal: { le: string; actif: boolean; par: string }[] }>;
+  /** 🔴🔴 (04/12/2026) les deux interrupteurs de chaque suivi (① premier mail, ② relances) — le mode d'automatisation ; absent : non lu */
+  automatisation?: Partial<Record<ModuleSuivi, { premier: boolean; relances: boolean }>>;
+}
 
 export const INFOBULLE_SUIVI_INACTIF = 'Suivi inactif';
 export const BANDEAU_SUIVI_INACTIF = 'Suivi inactif — aucun envoi automatique';

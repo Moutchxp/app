@@ -10,6 +10,8 @@ import {
 import { baseDeModele, cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
 import { ecrireReglagesTx, lireReglagesSuivi, relanceParModeleDisponible } from './reglagesSuivisRepo';
 import { DELAI_RELANCE_DEFAUT, MAX_RELANCES_DEFAUT } from './reglagesSuivis';
+import { badgesDuModele as badgesSelon, type Badge } from './modeAutomatisation';
+import { lireEtatAutomatisation } from './modeAutomatisationRepo';
 
 /**
  * ══ 🔴🔴 LES MODÈLES DE MAIL DES SUIVIS (Arno, 03/12/2026 ; 1a, 2a) — LA BASE (migration 542). IMPUR. ══════════════════════════════════════════════════════
@@ -32,7 +34,7 @@ export async function lireBibliotheque(c: CleSuiviReglable, q: Q = query, o: { v
 }
 
 // ── LA CARTE : LES MODÈLES, LEURS BADGES, L'APERÇU SUR UN VRAI CAS ────────────────────────────────────────────────────────────────────────────────────
-export type Badge = 'Premier mail' | 'Relance' | 'Envoi manuel';
+export type { Badge } from './modeAutomatisation';
 export interface ModeleDeLaCarte {
   cle: string; nom: string; reserve: ReserveModele; libelleReserve: string; origine: 'systeme' | 'perso'; pour: 'locataire' | 'proprietaire';
   /** un modèle d'origine dont le texte a été modifié */ modifie: boolean;
@@ -41,11 +43,12 @@ export interface ModeleDeLaCarte {
   /** l'aperçu sur le cas réel de la recette */ apercu: { objet: string; texte: string } | null;
   versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null }[];
 }
-/** Les badges d'un modèle : « Premier mail » et « Relance » (un réglage du suivi l'utilise), « Envoi manuel » (il est dans la fenêtre d'écriture des lignes). PUR. */
-export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): Badge[] {
-  const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
-  // 🔴🔴 (04/12/2026) « Relance » : une étape d'une chaîne d'escalade (après le premier mail) utilise ce modèle
-  return [...(meme(r.modelePremier) ? ['Premier mail' as const] : []), ...(r.chaines.some((ch) => ch.etapes.slice(1).some((e) => meme(e.modele) || (e.modeleProprietaire !== undefined && meme(e.modeleProprietaire)))) ? ['Relance' as const] : []), 'Envoi manuel'];
+/**
+ * Les badges d'un modèle : « Premier mail » et « Relance » (un réglage du suivi l'utilise), puis « Envoi auto » / « Envoi manuel » selon les interrupteurs
+ * enregistrés (🔴🔴 04/12/2026 : la même fonction que l'écran, `modeAutomatisation`). PUR.
+ */
+export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'> & { relancesActives?: boolean }, premierActif = false): Badge[] {
+  return badgesSelon(c, cle, { premier: premierActif, relances: r.relancesActives === true, modelePremier: r.modelePremier, chaines: r.chaines });
 }
 /** Les réglages qui utilisent un modèle (pour bloquer sa suppression tant qu'on n'a pas choisi un remplaçant). PUR. */
 export function usagesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): { premier: boolean; relances: string[] } {
@@ -74,6 +77,8 @@ export async function modelesDeLaCarte(c: CleSuiviReglable): Promise<{ disponibl
   const disponible = await modelesDisponible();
   const biblio = await lireBibliotheque(c);
   const reglages = await lireReglagesSuivi(c);
+  // 🔴🔴 (04/12/2026) « Envoi auto » : l'interrupteur ① enregistré (② est dans les réglages)
+  const premierActif = await lireEtatAutomatisation(c).then((x) => x.premier).catch(() => false);
   const cas = await casReel(c).catch(() => ({ libelle: 'exemple', ligne: null, aujourdhui: new Date().toISOString().slice(0, 10) }));
   const versions = disponible ? (await query<{ cle: string; le: string; action: string; par: string; nom: string | null; objet: string | null; corps: string | null }>(
     `SELECT cle, to_char(pose_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, action, pose_par AS par, ancien_nom AS nom, ancien_objet AS objet, ancien_corps AS corps
@@ -83,7 +88,7 @@ export async function modelesDeLaCarte(c: CleSuiviReglable): Promise<{ disponibl
     const gabarit = enBase?.objet != null && enBase.corps != null ? { objet: enBase.objet, corps: enBase.corps } : gabaritDepuisCode(c, m.cle) ?? { objet: '', corps: '' };
     return {
       cle: m.cle, nom: m.libelle, reserve: m.reserve, libelleReserve: LIBELLES_RESERVE[m.reserve], origine: enBase?.origine ?? 'systeme', pour: m.pour,
-      modifie: enBase?.origine === 'systeme' && enBase.objet !== null, badges: badgesDuModele(c, m.cle, reglages), gabarit,
+      modifie: enBase?.origine === 'systeme' && enBase.objet !== null, badges: badgesDuModele(c, m.cle, reglages, premierActif), gabarit,
       apercu: texteDuModele(c, m.cle, donneesDuCas(c, m.cle, cas.ligne, cas.aujourdhui), biblio),
       versions: versions.filter((v) => v.cle === m.cle).slice(0, 20).map((v) => ({ le: v.le, action: v.action, par: v.par, ancienNom: v.nom, ancienObjet: v.objet, ancienCorps: v.corps })),
     };

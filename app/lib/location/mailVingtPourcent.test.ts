@@ -241,7 +241,7 @@ describe('🔴 suggestionsDeLaSortie', () => {
   });
 });
 
-import { echangesDeLaLigne, mentionMailsEchanges } from './vingtPourcent';
+import { echangesDeLaLigne, mentionMailsEchanges, nombreDeMailsEchanges, phraseDernierMailEchange } from './vingtPourcent';
 /**
  * 🔴🔴 Arno (25/11/2026) — la conversation d'une ligne (les fils de ses mails partis, réponses comprises) et « combien de mails ont été échangés »
  * (envoyés + reçus), sous la capsule AGO de la ligne repliée.
@@ -256,9 +256,16 @@ describe('🔴🔴 les échanges d’une ligne', () => {
     expect(echangesDeLaLigne([], comptes)).toBeNull();
     expect(echangesDeLaLigne([E('2026-11-24T09:05', 99)], comptes)).toBeNull();   // fil sans mail lisible (déplacé) : rien
   });
+  it('🔴🔴 (04/12/2026) « Dernier mail échangé le JJ/MM/AAAA » — une seule source ; sans date lisible : le nombre ; aucun : rien', () => {
+    expect(phraseDernierMailEchange(4, '2026-11-25T10:12')).toBe('Dernier mail échangé le 25/11/2026');
+    expect(phraseDernierMailEchange(2, '28/11/2026 09:40')).toBe('Dernier mail échangé le 28/11/2026');
+    expect(phraseDernierMailEchange(3, null)).toBe('3 mails échangés');
+    expect(phraseDernierMailEchange(0, '2026-11-25')).toBeNull();
+    expect(nombreDeMailsEchanges(1)).toBe('1 mail échangé');
+  });
   it('mentionMailsEchanges : pluriel, singulier, rien', () => {
-    expect(mentionMailsEchanges({ fils: [1], nombre: 3, dernierLe: '2026-11-25T10:12' })).toBe('3 mails échangés — dernier le 25/11/2026');
-    expect(mentionMailsEchanges({ fils: [1], nombre: 1, dernierLe: '2026-11-24T18:30' })).toBe('1 mail échangé — dernier le 24/11/2026');
+    expect(mentionMailsEchanges({ fils: [1], nombre: 3, dernierLe: '2026-11-25T10:12' })).toBe('Dernier mail échangé le 25/11/2026');
+    expect(mentionMailsEchanges({ fils: [1], nombre: 1, dernierLe: '2026-11-24T18:30' })).toBe('Dernier mail échangé le 24/11/2026');
     expect(mentionMailsEchanges({ fils: [], nombre: 0, dernierLe: null })).toBeNull();
     expect(mentionMailsEchanges(undefined)).toBeNull();
   });

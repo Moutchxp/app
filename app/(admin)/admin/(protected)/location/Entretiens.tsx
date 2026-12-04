@@ -11,6 +11,7 @@ import { Coordonnees } from './VingtPourcent';
 import type { MailVingt } from './MailVingtPourcent';
 import { LIBELLES_RESULTAT_APPEL, libelleModeleEntretien, MODELE_DEMANDE_PROPRIETAIRE, MODELES_ENTRETIEN, MODELES_VERS_PROPRIETAIRES, texteInformationProprietaire, texteRemerciementLocataire, modeleSuiteAppel, repereFactureRecue, type CleModeleEntretien } from '../../../../lib/location/mailEntretien';
 import { cheminDossierEntretien } from '../../../../lib/location/driveEntretien';
+import { phraseDernierMailEchange } from '../../../../lib/location/vingtPourcent';
 import { ecrireEtatEntretiens, lireEtatEntretiens, type EtatEcranEntretiens } from '../../../../lib/location/etatEcranEntretiens';
 import { avecRetour } from '../../../../lib/navigation/retour';
 import { CONFIG_ENTRETIENS, configDuSuivi, quinzeOctobreProchain, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
@@ -18,6 +19,7 @@ import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiere
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFonciere';
 import { BandeauModuleInactif, InterrupteurModule, PastilleInactive, useModuleInactif } from './InterrupteurModule';
+import { CartoucheModeSuivi } from './CartoucheMode';
 
 /**
  * 🔴🔴 (Arno, 01/12/2026, 21h28) LE SUIVI QUE L'ÉCRAN MONTRE (le moteur commun) : posé par `EcranEntretiens`, lu par la ligne, la saisie de date,
@@ -143,6 +145,8 @@ export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
       <span className="bvp-plein" aria-hidden="true">⤢</span>
       {inactif && <PastilleInactive module={config.cle} />}
       {n > 0 && <span className="bvp-pastille" data-pastille-suivi={n} aria-hidden="true" title={config.detailPastille(n)}>{n}</span>}
+      {/* 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation du suivi */}
+      <CartoucheModeSuivi suivi={config.cle} compact />
     </a>
   );
 }
@@ -161,6 +165,7 @@ export function BoutonEntretiens() {
       <span className="bvp-plein" aria-hidden="true">⤢</span>
       {inactif && <PastilleInactive module="entretiens" />}
       {n > 0 && <span className="bvp-pastille" data-pastille-entretiens={n} aria-hidden="true" title={detailPastilleEntretiens(n)}>{n}</span>}
+      <CartoucheModeSuivi suivi="entretiens" compact />
       {/* à côté de « 20 % à restituer » : un écart de 12 px ; au téléphone, à la ligne si la place manque */}
       <style>{'.svv-page-actions:has([data-bouton-entretiens]){display:inline-flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}'}</style>
     </a>
@@ -338,7 +343,9 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
       {retour}
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite : « Actif » (vert) / « Inactif » (rouge) */}
-        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{config.titre}</h1><InterrupteurModule module={config.cle} /></div>
+        <div className="svv-page-head-ligne"><h1 className="svv-page-title">{config.titre}</h1>
+          {/* 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation, à côté de l'interrupteur « Actif / Inactif » */}
+          <span className="ent-tete-droite"><CartoucheModeSuivi suivi={config.cle} /><InterrupteurModule module={config.cle} /></span></div>
         <p className="svv-page-sub">{config.sousTitre}</p>
       </header>
       <BandeauModuleInactif module={config.cle} />
@@ -579,12 +586,13 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
 
 /** « 28/11/2026 » d'un « AAAA-MM-JJ… » ou d'un « JJ/MM/AAAA HH:MM ». PUR. */
 const jourDe = (d: string): string => (/^\d{4}-/.test(d) ? dateFr(d.slice(0, 10)) : d.slice(0, 10));
-/** Le résumé du bloc « Échanges » : le dernier échange et sa date ; sinon « Aucun échange pour l'instant ». PUR. */
+/** Le résumé du bloc « Échanges » : « Dernier mail échangé le … » ; sinon « Aucun échange pour l'instant ». PUR. */
 export function resumeEchanges(l: Pick<LigneEntretien, 'echanges' | 'mails'>): string {
   const n = l.echanges?.nombre ?? (l.mails ?? []).length;
   if (n === 0) return 'Aucun échange pour l’instant';
   const der = l.echanges?.dernierLe ?? (l.mails ?? []).map((m) => m.le).sort().at(-1) ?? null;
-  return `${n} mail${n > 1 ? 's' : ''} échangé${n > 1 ? 's' : ''}${der !== null ? ` — dernier le ${jourDe(der)}` : ''}`;
+  // 🔴🔴 (Arno, 04/12/2026) « Dernier mail échangé le JJ/MM/AAAA » : la même phrase que sous le nom du locataire (une seule source)
+  return phraseDernierMailEchange(n, der) ?? 'Aucun échange pour l’instant';
 }
 /** Le résumé de « Historique des relances » : la plus récente (alerte au service gestion ou appel) avec sa date ; sinon « Aucune relance ». PUR. */
 export function resumeRelances(l: Pick<LigneEntretien, 'alertes' | 'appels' | 'avisNonRecus'>): string {
@@ -1131,6 +1139,9 @@ function FenetreNoterAppel({ l, aujourdhui, onFermer }: { l: LigneEntretien; auj
 
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme ; les classes vgp-* sont celles du 20 %. */
 export const CSS_ENTRETIENS = `
+/* (04/12/2026) en haut a droite : le mode d automatisation, puis l interrupteur Actif / Inactif */
+.ent-tete-droite{display:inline-flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-left:auto}
+.ent-tete-droite .intm{margin-left:0}
 /* plusieurs entretiens par ligne : la ligne prend la hauteur qu il faut (le 20 % reserve deux lignes au telephone) */
 .ent .vgp-ligne-gauche > .vgp-ligne-limite.ent-echeances{display:block;white-space:normal;height:auto;overflow:visible;line-height:1.35}
 .ent-rebours--orange{color:var(--color-svv-orange);font-weight:700}
