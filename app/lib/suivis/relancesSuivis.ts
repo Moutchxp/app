@@ -78,7 +78,7 @@ export function debutDuCycle(e: { cle: string; date: string; periodiciteMois: nu
  * `refusModele` : la réserve de la ligne refuse le modèle.
  */
 export function planRelances(unites: readonly UniteRelance[], jour: string,
-  r: Pick<ReglagesSuivi, 'chaines' | 'reportJourOuvre'> & Partial<Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours'>>, journal: readonly EnvoiDuJournal[],
+  r: Pick<ReglagesSuivi, 'chaines' | 'reportJourOuvre'> & Partial<Pick<ReglagesSuivi, 'plafondMails' | 'plafondJours' | 'ecartMinJours'>>, journal: readonly EnvoiDuJournal[],
   o: { exclus?: ReadonlySet<string>; refusModele?: (modele: string, u: UniteRelance) => string | null; cote?: (modele: string, pour: PourChaine) => CoteEtape } = {}):
   { relances: RelancePrevue[]; arrets: ArretPrevu[]; ignores: IgnoreRelance[] } {
   const relances: RelancePrevue[] = []; const arrets: ArretPrevu[] = []; const ignores: IgnoreRelance[] = [];
@@ -114,8 +114,9 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
     const derniere = ch.etapes.length - 1;
     const dejaArrete = (raison: RaisonArret, depuis: string): boolean => siens.some((j) => j.sorte === 'arret' && j.raison === raison && j.jour >= depuis);
     let suivant = envois[courant] < envoisPermis(ch, courant) ? courant : courant + 1;
-    // la date passée : les étapes « avant » restantes sont sautées
-    const datePassee = date < jour;
+    // la date passée : les étapes « avant » restantes sont sautées — 🔴🔴 (Arno, 04/12/2026) dès le JOUR de la date : un mail « avant » part au plus tard la
+    //    veille (`erreursCalendrier`, la même borne à l'écran et au serveur)
+    const datePassee = date <= jour;
     if (datePassee && suivant <= derniere && coteDe(ch.etapes[suivant].modele, u.pour) === 'avant') {
       const k = ch.etapes.findIndex((e, i) => i > courant && coteDe(e.modele, u.pour) === 'apres');
       suivant = k < 0 ? derniere + 1 : k;
@@ -131,6 +132,14 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
     const iApres = ch.etapes.findIndex((e, k) => k > 0 && coteDe(e.modele, u.pour) === 'apres');
     let du = suivant === iApres && suivant !== courant ? ajouterJours(dernier > date ? dernier : date, delai) : ajouterJours(dernier, delai);
     if (coteDe(etape.modele, u.pour) === 'apres' && du <= date) du = ajouterJours(date, 1);
+    // 🔴🔴 (Arno, 04/12/2026) L'ÉCART MINIMUM entre deux mails AUTOMATIQUES à ce destinataire (premier mail et relances du journal) : l'envoi est DÉCALÉ, jamais
+    //    avancé ; les mails à la main n'y comptent pas (ils repoussent déjà l'étape suivante par son délai) — un mail « avant » décalé au jour de la date ou
+    //    au-delà ne part plus (la chaîne passe aux mails « après »)
+    if (r.ecartMinJours !== undefined && r.ecartMinJours >= 1) {
+      const dernierAuto = siens.filter((j) => j.sorte === 'premier' || j.sorte === 'relance').map((j) => j.jour).reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
+      if (dernierAuto !== null && du < ajouterJours(dernierAuto, r.ecartMinJours)) du = ajouterJours(dernierAuto, r.ecartMinJours);
+    }
+    if (coteDe(etape.modele, u.pour) === 'avant' && du >= date) continue;
     if (r.reportJourOuvre) du = jourOuvreAPartirDe(du);
     if (du > jour) continue;
     if (o.exclus?.has(cleDest(u.lotId, u.personne)) === true) continue;

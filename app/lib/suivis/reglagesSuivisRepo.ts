@@ -18,6 +18,8 @@ export const journalEnvoisDisponible = (): Promise<boolean> => colonneExisteMemo
 export const relanceParModeleDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage_relance', 'actif');
 /** 🔴 (03/12/2026, 545) le plafond anti-harcèlement ; sans la migration : les valeurs par défaut (6 mails / 60 jours) */
 export const plafondDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'plafond_mails');
+/** 🔴🔴 (04/12/2026, 551) l'écart minimum entre deux mails automatiques ; sans la migration : 7 jours */
+export const ecartDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_reglage', 'ecart_min_jours');
 /** 🔴 (04/12/2026, 546) les chaînes d'escalade ; sans la migration : les chaînes de départ (calculées des réglages) */
 export const chainesDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_suivi_chaine', 'renvoi_jours');
 /** 🔴 (04/12/2026, 547) la suite COMMUNE (une ligne « commun ») et le motif du destinataire au journal ; sans la 547 : deux lignes, comme avant */
@@ -26,7 +28,7 @@ export const SANS_541 = 'Mise à jour de la base à appliquer (migration 541) : 
 
 type Q = RequeteTx | typeof query;
 interface LigneReglage { jours_avant: number; heure_debut: number; heure_fin: number; report_jour_ouvre: boolean; modele_premier: string; relances_actives: boolean;
-  periodicites: Record<string, number> | null; echeance_mois_jour: string | null; jours_fenetre: number | null; lancement: string | null; cadence_alerte_jours: number; plafond_mails?: number | null; plafond_jours?: number | null }
+  periodicites: Record<string, number> | null; echeance_mois_jour: string | null; jours_fenetre: number | null; lancement: string | null; cadence_alerte_jours: number; plafond_mails?: number | null; plafond_jours?: number | null; ecart_min_jours?: number | null }
 
 /** Les réglages d'un suivi : la ligne en base posée sur les valeurs par défaut (un modèle sans ligne garde son défaut). LECTURE SEULE. */
 export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { verrouiller?: boolean } = {}): Promise<ReglagesSuivi> {
@@ -34,7 +36,7 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
   if (!(await reglagesDisponibles())) return defaut;
   const { rows } = await (q as typeof query)<LigneReglage>(
     `SELECT jours_avant, heure_debut, heure_fin, report_jour_ouvre, modele_premier, relances_actives, periodicites, echeance_mois_jour, jours_fenetre,
-            lancement::text AS lancement, cadence_alerte_jours${(await plafondDisponible()) ? ', plafond_mails, plafond_jours' : ''} FROM gestion_suivi_reglage WHERE suivi = $1${o.verrouiller === true ? ' FOR UPDATE' : ''}`, [c]);
+            lancement::text AS lancement, cadence_alerte_jours${(await plafondDisponible()) ? ', plafond_mails, plafond_jours' : ''}${(await ecartDisponible()) ? ', ecart_min_jours' : ''} FROM gestion_suivi_reglage WHERE suivi = $1${o.verrouiller === true ? ' FOR UPDATE' : ''}`, [c]);
   const r = rows[0];
   if (r === undefined) return defaut;
   // 🔴 (03/12/2026, 543) + les lignes des modèles AJOUTÉS encore vivants (celle d'un modèle supprimé n'est plus montrée ; elle reste en base, pour le journal)
@@ -56,6 +58,7 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
     lancement: c === 'taxe_fonciere' ? (r.lancement ?? defaut.lancement) : null,
     cadenceAlerteJours: Number(r.cadence_alerte_jours),
     plafondMails: r.plafond_mails != null ? Number(r.plafond_mails) : defaut.plafondMails, plafondJours: r.plafond_jours != null ? Number(r.plafond_jours) : defaut.plafondJours,
+    ecartMinJours: r.ecart_min_jours != null ? Number(r.ecart_min_jours) : defaut.ecartMinJours,
     chaines: [],
   };
   // 🔴🔴 (04/12/2026, 546) les chaînes : celles en base, sinon les chaînes de départ tirées de ces réglages ; la 1re étape = le premier mail
@@ -102,6 +105,9 @@ export async function ecrireReglagesTx(q: RequeteTx, c: CleSuiviReglable, avant:
       apres.echeanceMoisJour, apres.joursFenetre, apres.lancement, apres.cadenceAlerteJours, par]);
   if ((avant.plafondMails !== apres.plafondMails || avant.plafondJours !== apres.plafondJours) && await plafondDisponible()) {
     await q('UPDATE gestion_suivi_reglage SET plafond_mails = $2, plafond_jours = $3 WHERE suivi = $1', [c, apres.plafondMails, apres.plafondJours]);
+  }
+  if (avant.ecartMinJours !== apres.ecartMinJours && await ecartDisponible()) {
+    await q('UPDATE gestion_suivi_reglage SET ecart_min_jours = $2 WHERE suivi = $1', [c, apres.ecartMinJours]);
   }
   // 🔴🔴 (04/12/2026, 546) les chaînes modifiées (la 1re étape s'écrit aussi : le code la relit du premier mail)
   if (await chainesDisponibles()) {

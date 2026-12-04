@@ -86,16 +86,27 @@ export interface RelanceBibliotheque { cle: string; cote: CoteEtape }
 /** Le délai par défaut d'un mail ajouté : 15 jours après le précédent ; le premier après le mur, 1 jour après la date. */
 export const DELAI_PREMIER_APRES_DEFAUT = 1;
 
+/** 🔴🔴 (Arno, 04/12/2026) l'ÉCART MINIMUM par défaut entre deux mails AUTOMATIQUES au même destinataire (renvois et passage du mur compris), en jours. */
+export const ECART_MIN_DEFAUT = 7;
+export const BORNES_ECART = [1, 365] as const;
+
 /**
  * 🔴🔴 LA CHAÎNE DE DÉPART D'UNE BIBLIOTHÈQUE : le premier mail (`joursAvant` avant la date), puis CHAQUE modèle de relance dans l'ordre de la bibliothèque —
  * ceux d'avant le mur (15 jours après le précédent), puis ceux d'après (le premier 1 jour après la date, les suivants 15 jours après le précédent) — chacun
- * envoyé UNE fois ; le DERNIER renvoyé tous les 15 jours, 3 envois au total. PUR.
+ * envoyé UNE fois ; le DERNIER renvoyé tous les 15 jours, 3 envois au total. 🔴🔴 (Arno, 04/12/2026) RECALÉE pour respecter le calendrier
+ * (`erreursCalendrier`) : si les mails « avant » à 15 jours d'écart finiraient trop près de la date (le dernier doit partir au plus tard la veille, et au moins
+ * `ecartMinJours` avant le premier mail « après », 1 jour après la date), ils sont espacés de `ecartMinJours` (Assurance locataire : J-15, puis J-8). PUR.
  */
-export function chaineDeBibliotheque(pour: PourChaine, premier: { modele: string; joursAvant: number }, relances: readonly RelanceBibliotheque[]): ChaineRelance {
+export function chaineDeBibliotheque(pour: PourChaine, premier: { modele: string; joursAvant: number }, relances: readonly RelanceBibliotheque[],
+  ecartMinJours: number = ECART_MIN_DEFAUT): ChaineRelance {
   const avant = relances.filter((x) => x.cote === 'avant' && baseDeModele(x.cle) !== baseDeModele(premier.modele));
   const apres = relances.filter((x) => x.cote === 'apres');
+  // le dernier mail « avant » : au plus tard `ecartMinJours` jours avant le premier « après » (J+1), et la veille de la date
+  const limite = Math.min(-1, (apres.length > 0 ? DELAI_PREMIER_APRES_DEFAUT : 0) - ecartMinJours);
+  const tient = (d: number): boolean => avant.length === 0 || -premier.joursAvant + avant.length * d <= limite;
+  const delaiAvant = tient(DELAI_ETAPE_DEFAUT) ? DELAI_ETAPE_DEFAUT : ecartMinJours;
   const etapes: EtapeChaine[] = [{ modele: premier.modele, delaiJours: premier.joursAvant, envois: 1 },
-    ...avant.map((x) => ({ modele: x.cle, delaiJours: DELAI_ETAPE_DEFAUT, envois: 1 })),
+    ...avant.map((x) => ({ modele: x.cle, delaiJours: delaiAvant, envois: 1 })),
     ...apres.map((x, i) => ({ modele: x.cle, delaiJours: i === 0 ? DELAI_PREMIER_APRES_DEFAUT : DELAI_ETAPE_DEFAUT, envois: 1 }))];
   if (etapes.length > 1) etapes[etapes.length - 1].envois = ENVOIS_DERNIERE_DEFAUT;
   return { pour, etapes, renvoiJours: RENVOI_JOURS_DEFAUT };
@@ -283,6 +294,44 @@ function repete(premier: string, e: EtapeChaine, k: number, ch: ChaineRelance, r
   for (let i = 1; i < e.envois; i += 1) d = ouvre(ajouterJours(d, e.delaiJours), report);
   return d;
 }
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LE CALENDRIER D'UNE CHAÎNE, EN JOURS — UNE SEULE SOURCE (l'écran, le serveur ; le moteur applique les mêmes bornes) :
+ *   · un mail « avant » (premier mail compris) part AU PLUS TARD LA VEILLE de la date : le jour même, il serait déjà « en retard » (dans la frise, le jour J
+ *     est encore « Alerte / À faire » — c'est pourquoi le contrôle des catégories ne le voyait pas) ;
+ *   · deux mails AUTOMATIQUES consécutifs au même destinataire sont espacés d'au moins `ecartMinJours` jours : d'un mail au suivant, entre les envois d'un mail
+ *     à plusieurs envois, au passage du mur (dernier « avant » → premier « après »), et entre les renvois du dernier mail.
+ * Sans report au jour ouvré (les écarts se règlent en jours). Clés : `joursAvant` (le premier mail), `chaine.<pour>.<k>.delaiJours`, `chaine.<pour>.renvoiJours`.
+ * Un nombre illisible : rien (son propre contrôle le signale). PUR.
+ */
+export function erreursCalendrier(ch: ChaineRelance, r: { joursAvant: number; ecartMinJours: number }, cote: (m: string) => CoteEtape = coteParDefaut,
+  laDate = 'la date anniversaire'): Record<string, string> {
+  const e: Record<string, string> = {};
+  const ecart = r.ecartMinJours;
+  if (!Number.isInteger(ecart) || ecart < 1 || !Number.isInteger(r.joursAvant) || ch.etapes.length === 0) return e;
+  if (ch.etapes.some((x, k) => (k > 0 && !Number.isInteger(x.delaiJours)) || (x.envois !== null && !Number.isInteger(x.envois)))) return e;
+  const ref = '2000-07-01';
+  const dates = datesExemple(ch, ref, { joursAvant: r.joursAvant, reportJourOuvre: false }, cote);
+  const decalage = (d: string): number => -joursAvant(ref, d); // en jours par rapport à la date (négatif : avant)
+  const p = `chaine.${ch.pour}`;
+  const jours = (n: number): string => `${n} jour${Math.abs(n) > 1 ? 's' : ''}`;
+  let precedent: number | null = null;
+  ch.etapes.forEach((x, k) => {
+    const o = decalage(dates[k]);
+    const champ = k === 0 ? 'joursAvant' : `${p}.${k}.delaiJours`;
+    if (cote(x.modele) === 'avant' && o >= 0) {
+      e[champ] = `Un mail « avant » part au plus tard la veille de ${laDate} : celui-ci partirait ${o === 0 ? 'le jour même' : `${jours(o)} après`}.`;
+    } else if (precedent !== null && o - precedent < ecart) {
+      e[champ] = `Au moins ${jours(ecart)} entre deux mails automatiques : celui-ci partirait ${jours(o - precedent)} après le précédent.`;
+    }
+    const dernier = k === ch.etapes.length - 1;
+    const plusieurs = x.envois === null || x.envois > 1;
+    if (!dernier && plusieurs && x.delaiJours < ecart && e[champ] === undefined) e[champ] = `Au moins ${jours(ecart)} entre deux mails automatiques : ses envois sont espacés de ${jours(x.delaiJours)}.`;
+    if (dernier && plusieurs && k > 0 && Number.isInteger(ch.renvoiJours) && ch.renvoiJours < ecart) e[`${p}.renvoiJours`] = `Au moins ${jours(ecart)} entre deux mails automatiques : renvoyé tous les ${jours(ch.renvoiJours)}.`;
+    precedent = !dernier && plusieurs && x.envois !== null ? o + (x.envois - 1) * x.delaiJours : o;
+  });
+  return e;
+}
+
 /** La catégorie temporelle d'un jour d'envoi pour la date `date` (son identifiant). PUR. */
 export const categorieDuJour = (config: ConfigCategories, date: string, jour: string): string => config.temporelles[indiceTemporel(config.coupures, joursAvant(date, jour))].id;
 /** Le côté de la date d'une catégorie temporelle (`null` : inconnue). PUR. */

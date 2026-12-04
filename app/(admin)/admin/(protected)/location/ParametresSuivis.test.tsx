@@ -79,6 +79,8 @@ const calmer = async () => { await act(async () => { for (let i = 0; i < 12; i++
 const monter = async (suivi: AdresseSuivi, onSuivi: (s: AdresseSuivi) => void = () => undefined) => { await act(async () => { root.render(createElement(OngletSuivis, { suivi, onSuivi })); }); await calmer(); };
 const cartes = () => [...container.querySelectorAll('[data-carte-suivi]')].map((c) => c.getAttribute('data-carte-suivi'));
 // (le texte du titre, sans le picto « i » de sa bulle)
+/** 🔴 (04/12/2026) le nom d'un modèle de la chaîne, sans son cartouche de catégorie */
+const sansCartouche = (x: Element): string => { const y = x.cloneNode(true) as HTMLElement; y.querySelectorAll('[data-cartouche-categorie]').forEach((c) => c.remove()); return y.textContent ?? ''; };
 const titres = () => [...container.querySelectorAll('.pls-titre')].map((t) => { const x = t.cloneNode(true) as HTMLElement; x.querySelectorAll('.svv-pil-ib, .svv-pil-ib-btn, .pls-pli-resume, .pls-pli-triangle').forEach((b) => b.remove()); return x.textContent; });
 
 describe('🔴🔴 un sous-onglet par suivi, chacun sa page', () => {
@@ -124,7 +126,7 @@ describe('🔴🔴 les cartes', () => {
     expect(mails('alerte', 'commun')).toEqual(['commun.0', 'commun.1']);
     // 🔴🔴 (04/12/2026) la chaîne = la bibliothèque : TOUS les modèles de relance — après le mur, l'urgence, la 2e relance, « Relance n°… »
     expect(mails('depasse', 'commun')).toEqual(['commun.2', 'commun.3', 'commun.4']);
-    expect([...container.querySelectorAll('[data-chaine-etape] [data-modele-nom$=".locataire"]')].map((x) => x.textContent)).toEqual([
+    expect([...container.querySelectorAll('[data-chaine-etape] [data-modele-nom$=".locataire"]')].map(sansCartouche)).toEqual([
       'Relance — entretien à prévoir', 'Entretien dépassé — urgence', '2e relance — entretien dépassé', 'Relance n°… — entretien toujours non justifié']);
     // chaque mail : deux versions, chacune avec sa condition (locataire en place / sinon propriétaire)
     expect([...container.querySelectorAll('[data-chaine-etape="commun.2"] [data-version]')].map((x) => [x.getAttribute('data-version'), x.querySelector('.chn-condition')?.textContent])).toEqual([
@@ -141,7 +143,7 @@ describe('🔴🔴 les cartes', () => {
     expect(['0', '1', '2'].map((k) => container.querySelector(`[data-date-exemple="commun.${k}"]`)?.textContent)).toEqual(cal.slice(0, 3).map((d) => `≈ ${d}`));
     expect(container.querySelector('[data-envois-total="commun"]')?.textContent).toBe('envois au total (le mail + 2 renvois)');
     expect(container.querySelector('[data-chaine-etape="commun.0"] [data-premier-mail]')?.textContent).toBe('Le premier mail (carte 1) : la version propriétaire du même modèle.');
-    expect(container.querySelector('[data-chaine-etape="commun.0"] [data-modele-fixe]')?.textContent).toBe('Rappel d’entretien (propriétaire)');
+    expect(sansCartouche(container.querySelector('[data-chaine-etape="commun.0"] [data-modele-fixe]')!)).toBe('Rappel d’entretien (propriétaire)');
     expect(container.querySelector('[data-bornes-periodicite]')).not.toBeNull();
     // 🔴 (vérification à l'écran, 03/12/2026) les champs ont leur bordure : on voit qu'ils se modifient
     expect(document.head.innerHTML + container.innerHTML).toContain('.pls-saisie{min-height:44px;border:1px solid var(--color-svv-line-strong)');
@@ -240,6 +242,9 @@ describe('🔴🔴 (Arno, 04/12/2026) carte 2 : ajouter, retirer, réordonner un
     expect(container.querySelectorAll('[data-chaine-etape="commun.1"] [data-oeil]')).toHaveLength(2);
     // ◀ : « 2e relance » passe avant l'urgence (même catégorie) ; la répétition reste sur le dernier
     await act(async () => { (container.querySelector('[data-chaine-avant="commun.3"]') as HTMLButtonElement).click(); }); await calmer();
+    // 🔴🔴 (Arno, 04/12/2026) l'urgence (1 jour après le précédent) tombe à moins de 7 jours de la 2e relance : l'écart minimum le signale sous son délai
+    expect(container.querySelector('[data-erreur-champ="chaine.commun.3.delaiJours"]')?.textContent).toBe('Au moins 7 jours entre deux mails automatiques : celui-ci partirait 1 jour après le précédent.');
+    await saisir('chaine.commun.3.delaiJours', '15'); await calmer();
     expect(container.querySelector('[data-phrase-chaine="commun"]')?.textContent).toContain('1 « 2e relance — entretien dépassé », 1 « Entretien dépassé — urgence », puis « Relance n°… — entretien toujours non justifié » et 2 renvois');
     expect((container.querySelector('[data-chaine-avant="commun.1"]') as HTMLButtonElement).disabled).toBe(true);
     expect((container.querySelector('[data-chaine-avant="commun.2"]') as HTMLButtonElement).disabled).toBe(true);
@@ -474,5 +479,51 @@ describe('🔴 une carte repliable qui porte une erreur ou une modification non 
     await act(async () => { root.render(createElement(Carte, { numero: 5, titre: '_TEST', donnee: 'essai', repliable: { resume: 'x', ouverteSi: true }, children: createElement('p', { 'data-contenu': '' }, 'contenu') })); });
     const bouton = container.querySelector('[data-plier-carte="essai"]') as HTMLButtonElement;
     expect([bouton.getAttribute('aria-expanded'), bouton.disabled, (container.querySelector('.pls-corps-carte') as HTMLElement).hidden]).toEqual(['true', true, false]);
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) le calendrier des relances, à l’écran', () => {
+  const cartouches = (etape: Element) => [...etape.querySelectorAll('[data-cartouche-categorie], [data-pastille-champ]')].map((x) => x.textContent);
+  it('un CARTOUCHE de catégorie sur CHAQUE mail de la chaîne (Assurance locataire) : « Avant date anniversaire » pour ① ②, « Après date anniversaire » pour ③ ④ ⑤', async () => {
+    await monter('assurance-locataire');
+    expect([...container.querySelectorAll('[data-chaine-etape]')].map(cartouches)).toEqual([['Avant date anniversaire'], ['Avant date anniversaire'],
+      ['Après date anniversaire'], ['Après date anniversaire'], ['Après date anniversaire']]);
+  });
+  it('Entretiens : les DEUX versions de chaque mail (locataire et propriétaire), aux couleurs de la bibliothèque', async () => {
+    await monter('entretiens');
+    expect([...container.querySelectorAll('[data-chaine-etape]')].map(cartouches)).toEqual([
+      ['Avant date anniversaire', 'Avant date anniversaire'], ['Avant date anniversaire', 'Avant date anniversaire'],
+      ['Après date anniversaire', 'Après date anniversaire'], ['Après date anniversaire', 'Après date anniversaire'], ['Après date anniversaire', 'Après date anniversaire']]);
+    const c = container.querySelector('[data-cartouche-categorie="chaine.commun.2.locataire"]') as HTMLElement;
+    const b = container.querySelector('[data-cartouche-categorie="chaine.commun.1.locataire"]') as HTMLElement;
+    expect(c.style.background).not.toBe(b.style.background); // deux couleurs : celles de la bibliothèque
+  });
+  it('Taxe foncière : « Avant l’échéance » / « Après l’échéance »', async () => {
+    await monter('taxe-fonciere');
+    expect([...container.querySelectorAll('[data-chaine-etape]')].map(cartouches)).toEqual([['Avant l’échéance'], ['Avant l’échéance'], ['Après l’échéance']]);
+  });
+  it('🔴 un mail « avant » le JOUR de la date : l’erreur sous son délai, « Enregistrer » grisé ; rien n’est envoyé', async () => {
+    await act(async () => { root.render(createElement(Pied)); }); await calmer();
+    await saisir('chaine.commun.1.delaiJours', '45'); await calmer();
+    expect(container.querySelector('[data-erreur-champ="chaine.commun.1.delaiJours"]')?.textContent).toBe('Un mail « avant » part au plus tard la veille de la date anniversaire : celui-ci partirait le jour même.');
+    expect(boutonPied().disabled).toBe(true);
+    expect(posts).toEqual([]);
+  });
+  it('🔴 « Écart minimum entre deux mails automatiques : [7] jours » : le réglage ; un écart plus grand que des délais → l’erreur sous chacun, « Enregistrer » grisé ; hors bornes → l’erreur sous le champ', async () => {
+    await act(async () => { root.render(createElement(Pied)); }); await calmer();
+    const champ = container.querySelector('[data-reglage="ecartMinJours"]') as HTMLInputElement;
+    expect(champ.value).toBe('7');
+    expect(container.querySelector('[data-reglage-ecart]')?.textContent).toContain('Écart minimum entre deux mails automatiques :');
+    await saisir('ecartMinJours', '20'); await calmer();
+    expect(container.querySelector('[data-erreur-champ="chaine.commun.1.delaiJours"]')?.textContent).toBe('Au moins 20 jours entre deux mails automatiques : celui-ci partirait 15 jours après le précédent.');
+    expect(container.querySelector('[data-erreur-champ="chaine.commun.renvoiJours"]')?.textContent).toBe('Au moins 20 jours entre deux mails automatiques : renvoyé tous les 15 jours.');
+    expect(boutonPied().disabled).toBe(true);
+    await saisir('ecartMinJours', '0'); await calmer();
+    expect(container.querySelector('[data-erreur-champ="ecartMinJours"]')).not.toBeNull();
+    await saisir('ecartMinJours', '10'); await calmer();
+    expect(container.querySelectorAll('[data-erreur-champ]')).toHaveLength(0);
+    expect(boutonPied().disabled).toBe(false);
+    await act(async () => { boutonPied().click(); }); await calmer();
+    expect((posts.at(-1) as unknown as { corps: { reglages: { ecartMinJours: number } } }).corps.reglages.ecartMinJours).toBe(10);
   });
 });

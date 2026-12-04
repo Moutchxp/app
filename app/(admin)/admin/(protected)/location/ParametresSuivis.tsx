@@ -72,8 +72,11 @@ export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie, permis: readon
   }
   v('cadenceAlerteJours', s.cadenceAlerteJours, BORNES.cadence, 'jours');
   v('plafondMails', s.plafondMails, BORNES.plafondMails, 'mails'); v('plafondJours', s.plafondJours, BORNES.plafondJours, 'jours');
-  // 🔴🔴 (04/12/2026) les chaînes d'escalade
-  Object.assign(e, erreursDesChaines(saisieRangee(s, config).chaines, s, permis, config, exempleDeLaSaisie(s, mmjj), c === 'taxe_fonciere' ? 'l’échéance' : 'la date anniversaire'));
+  v('ecartMinJours', s.ecartMinJours, BORNES.ecart, 'jours');
+  // 🔴🔴 (04/12/2026) les chaînes d'escalade (et leur calendrier : un mail « avant » au plus tard la veille, l'écart minimum entre deux mails automatiques)
+  const chaines = erreursDesChaines(saisieRangee(s, config).chaines, s, permis, config, exempleDeLaSaisie(s, mmjj), c === 'taxe_fonciere' ? 'l’échéance' : 'la date anniversaire',
+    e.ecartMinJours === undefined ? Number(s.ecartMinJours) : undefined);
+  for (const [k, t] of Object.entries(chaines)) if (e[k] === undefined) e[k] = t;
   return e;
 }
 const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x) => x.adresse === a)!.cle;
@@ -142,6 +145,7 @@ interface Saisie {
   relances: { modele: string; delaiJours: string; maxRelances: string; modeleRelance: string; actif?: boolean }[];
   periodicites: Record<string, string>; echeance: string; joursFenetre: string; lancement: string; cadenceAlerteJours: string;
   /** 🔴🔴 (Arno, 03/12/2026, 545) le plafond anti-harcèlement */ plafondMails: string; plafondJours: string;
+  /** 🔴🔴 (Arno, 04/12/2026, 551) l'écart minimum entre deux mails automatiques */ ecartMinJours: string;
   /** 🔴🔴 (Arno, 04/12/2026, 546) les chaînes d'escalade (la 1re étape : `modelePremier`, `joursAvant`) */ chaines: SaisieChaine[];
 }
 const versSaisie = (r: ReglagesSuivi): Saisie => ({
@@ -150,7 +154,7 @@ const versSaisie = (r: ReglagesSuivi): Saisie => ({
   periodicites: Object.fromEntries(Object.entries(r.periodicites).map(([k, v]) => [k, String(v)])),
   echeance: r.echeanceMoisJour === null ? '' : `${r.echeanceMoisJour.slice(3, 5)}/${r.echeanceMoisJour.slice(0, 2)}`,
   joursFenetre: r.joursFenetre === null ? '' : String(r.joursFenetre), lancement: r.lancement ?? '', cadenceAlerteJours: String(r.cadenceAlerteJours),
-  plafondMails: String(r.plafondMails), plafondJours: String(r.plafondJours),
+  plafondMails: String(r.plafondMails), plafondJours: String(r.plafondJours), ecartMinJours: String(r.ecartMinJours ?? 7),
   chaines: r.chaines.map(versSaisieChaine),
 });
 /** La date d'exemple (« MM-JJ ») : le 15 mars ; la taxe foncière, son échéance. PUR. */
@@ -163,7 +167,7 @@ function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
     relances: s.relances.map((x) => ({ modele: x.modele, delaiJours: nombre(x.delaiJours), maxRelances: nombre(x.maxRelances), modeleRelance: x.modeleRelance, ...(x.actif !== undefined ? { actif: x.actif } : {}) })),
     periodicites: Object.fromEntries(Object.entries(s.periodicites).map(([k, v]) => [k, nombre(v)])),
     cadenceAlerteJours: nombre(s.cadenceAlerteJours),
-    plafondMails: nombre(s.plafondMails), plafondJours: nombre(s.plafondJours),
+    plafondMails: nombre(s.plafondMails), plafondJours: nombre(s.plafondJours), ecartMinJours: nombre(s.ecartMinJours),
     chaines: s.chaines.map((x) => chaineDeLaSaisie(x, s)),  // (la saisie arrive rangée : `saisieRangee`)
     ...(c === 'taxe_fonciere' ? { echeanceMoisJour: m === null ? s.echeance : `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, joursFenetre: nombre(s.joursFenetre), lancement: s.lancement } : {}),
   };
@@ -394,6 +398,14 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           texteConfirmer={(v) => (v ? `Les relances partiront RÉELLEMENT aux ${qui}, depuis gestion@, ${texteCreneau(r)}, selon les délais ci-dessous : ${d.relances.relances.length} relance${d.relances.relances.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu. Elles s’arrêtent dès que le justificatif est enregistré.`
             : 'Plus aucune relance automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.')} />
         {!relancesActivables(vue.interrupteur.actif) && !r.relancesActives && <p className="pls-grise" role="note" data-relances-grise>{ACTIVEZ_D_ABORD_PREMIER}</p>}
+        {/* 🔴🔴 (Arno, 04/12/2026, 551) L'ÉCART MINIMUM entre deux mails automatiques : contrôlé sous chaque délai, au serveur, et par le moteur (qui décale) */}
+        <div className="pls-plafond" data-reglage-ecart>
+          <p className="pls-phrase-plafond">Écart minimum entre deux mails automatiques :{' '}
+            <ChampNombre className="pls-saisie pls-saisie--courte" decimales={0} inputMode="numeric" value={saisie.ecartMinJours} onChange={(e) => maj({ ecartMinJours: e.target.value })} data-reglage="ecartMinJours" aria-label="Écart minimum entre deux mails automatiques, en jours" />
+            {' '}jours</p>
+          {erreurDe('ecartMinJours')}
+          <p className="plo-note">Entre deux mails partis automatiquement au même destinataire, renvois du dernier mail et passage de la date compris : un délai plus court est signalé en rouge sous le mail ; le moteur décale l’envoi plutôt que de l’envoyer trop tôt. Les mails envoyés à la main ne sont jamais bloqués ni comptés dans cet écart (ils repoussent seulement le mail automatique suivant) ; le plafond ci-dessous ne fait que les signaler.</p>
+        </div>
         {/* 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE D'ESCALADE, une par destinataire — à la place des blocs « Après … » (séries par modèle du 03/12) */}
         {/* 🔴🔴 (04/12/2026) en aperçu d'une catégorie changée (carte 3) : la chaîne montrée avec le modèle entré ou sorti ; un geste ici s'applique à la chaîne réelle */}
         {enApercu && <p className="plo-alerte" role="status" data-apercu-chaine-categorie>Aperçu, non enregistré : la catégorie d’un modèle est en cours de modification (carte 3 « Modèles de mail du suivi »). La chaîne ci-dessous la montre ; elle ne change qu’à « Enregistrer » dans la fenêtre du modèle.</p>}

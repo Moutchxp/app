@@ -81,7 +81,7 @@ describe('🔴🔴 les modèles du propriétaire, dans les trois réserves', () 
   it('sept modèles « (propriétaire) », mêmes réserves que ceux du locataire', () => {
     expect(M.MODELES_PROPRIETAIRE.map((m) => m.libelle)).toEqual(['Rappel d’entretien (propriétaire)', 'Relance — entretien à prévoir (propriétaire)',
       'Entretien dépassé — urgence (propriétaire)', '2e relance — entretien dépassé (propriétaire)', 'Relance n°… — entretien toujours non justifié (propriétaire)',
-      'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
+      'Suite à appel — échange (propriétaire, bien vacant)', 'Suite à appel — message laissé (propriétaire, bien vacant)']); // 🔴 (Arno, 04/12/2026) leur usage dans le nom
     expect(M.modelesDeReserve('rappel', 'proprietaire').map((m) => m.cle)).toEqual(['p_rappel', 'p_relance']);
     expect(M.modelesDeReserve('urgence', 'proprietaire').map((m) => m.cle)).toEqual(['p_depasse', 'p_depasse_2', 'p_depasse_n']);
     expect(M.modelesAppel('proprietaire').map((m) => m.cle)).toEqual(['p_appel_echange', 'p_appel_message']);

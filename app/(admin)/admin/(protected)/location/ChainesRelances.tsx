@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { BORNES_CHAINE, ENVOIS_DERNIERE_DEFAUT, DELAI_ETAPE_DEFAUT, categorieDuPremier, categoriesDansLOrdre, coteCategorie, datesExemple, erreursChaine, erreursRangement,
-  alignerChaine, phraseChaine, phraseSansLimite, rangerManquantes, retirerAvantChangementDeCote, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from '../../../../lib/suivis/chainesRelances';
+  alignerChaine, erreursCalendrier, phraseChaine, phraseSansLimite, rangerManquantes, retirerAvantChangementDeCote, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from '../../../../lib/suivis/chainesRelances';
 import { calendrierRelances, dateExemple, jourEnLettres } from '../../../../lib/suivis/calendrierRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
 import { jumelleDe, pastilleDeCategorie, type Bibliotheque, type ReserveModele } from '../../../../lib/suivis/modelesMail';
@@ -73,7 +73,8 @@ export const dateDeLExemple = (r: ReglagesExemple): string => dateExemple(new Da
  * « propriétaire ») par `erreursChaine` ; le RANGEMENT (date hors de la catégorie, mauvais côté du mur) par `erreursRangement`, contre la frise ENREGISTRÉE. PUR.
  */
 export function erreursDesChaines(saisies: readonly SaisieChaine[], premier: { modelePremier: string; joursAvant: string }, permis: readonly PermisChaine[],
-  config: ConfigCategories | null = null, exemple: ReglagesExemple | null = null, laDate = 'la date anniversaire'): Record<string, string> {
+  config: ConfigCategories | null = null, exemple: ReglagesExemple | null = null, laDate = 'la date anniversaire',
+  /** 🔴🔴 (04/12/2026) l'écart minimum entre deux mails automatiques (absent : le calendrier n'est pas contrôlé) */ ecartMinJours?: number): Record<string, string> {
   const e: Record<string, string> = {};
   for (const s of saisies) {
     const { p, pP } = permisDe(s, permis);
@@ -96,6 +97,10 @@ export function erreursDesChaines(saisies: readonly SaisieChaine[], premier: { m
       && Number.isFinite(ch.etapes[0]?.delaiJours);
     if (config !== null && exemple !== null && lisible) {
       for (const [k, t] of Object.entries(erreursRangement(ch, config, dateDeLExemple(exemple), exemple, coteSelonPermis(p), jourEnLettres, laDate))) if (e[k] === undefined) e[k] = t;
+    }
+    // 🔴🔴 (Arno, 04/12/2026) LE CALENDRIER (la même fonction que le serveur) : un mail « avant » au plus tard la veille, l'écart minimum
+    if (ecartMinJours !== undefined) {
+      for (const [k, t] of Object.entries(erreursCalendrier(ch, { joursAvant: nombreOuNaN(premier.joursAvant), ecartMinJours }, coteSelonPermis(p), laDate))) if (e[k] === undefined) e[k] = t;
     }
   }
   return e;
@@ -253,9 +258,15 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
   });
   const orphelines = [...new Set(saisies.flatMap((s) => s.etapes.filter((e, k) => k > 0 && !cats.some((c) => c.id === e.categorie)).map((e) => e.categorie)))];
   /** la liste d'un modèle : les modèles du bon côté, l'œil sur chaque ligne */
+  // 🔴🔴 (Arno, 04/12/2026) LE CARTOUCHE DE CATÉGORIE de chaque mail : « Avant / Après date anniversaire » (la taxe foncière : « Avant / Après l’échéance »), aux
+  //    couleurs de la bibliothèque — dans les listes ET sur les mails montrés par leur nom seul, versions locataire et propriétaire
+  const pastilleCote = (cote: CoteEtape) => { const x = pastilleDeCategorie(cote === 'apres' ? 'urgence' : 'rappel');
+    return suivi === 'taxe_fonciere' ? { ...x, nom: cote === 'apres' ? 'Après l’échéance' : 'Avant l’échéance' } : x; };
+  const cartouche = (cote: CoteEtape, repere: string) => { const x = pastilleCote(cote);
+    return <span className="lch-pastille" style={{ background: x.fond, borderColor: x.bord }} data-cartouche-categorie={repere} data-cote={cote}>{x.nom}</span>; };
   const options = (pm: PermisChaine | undefined, coteBloc: CoteEtape | null, k: number, pour: 'locataire' | 'proprietaire') => {
-    const avant = (pm?.avant ?? []).map((x) => ({ id: x.cle, libelle: x.libelle, pastille: pastilleDeCategorie('rappel'), destinataire: pour }));
-    const apres = (pm?.apres ?? []).map((x) => ({ id: x.cle, libelle: x.libelle, pastille: pastilleDeCategorie('urgence'), destinataire: pour }));
+    const avant = (pm?.avant ?? []).map((x) => ({ id: x.cle, libelle: x.libelle, pastille: pastilleCote('avant'), destinataire: pour }));
+    const apres = (pm?.apres ?? []).map((x) => ({ id: x.cle, libelle: x.libelle, pastille: pastilleCote('apres'), destinataire: pour }));
     return k === 0 || coteBloc === 'avant' ? avant : coteBloc === 'apres' ? apres : [...avant, ...apres];
   };
   const tousP = (pm: PermisChaine | undefined): string[] => [...(pm?.avant ?? []), ...(pm?.apres ?? [])].map((x) => x.cle);
@@ -282,9 +293,10 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
           const memeCat = (j: number): boolean => j > 0 && j < n && s.etapes[j].categorie === categorie;
           const ancrage = k === 0 ? `jours avant ${laDate}` : k === iApres ? `jours après ${laDate}` : 'jours après le mail précédent';
           // 🔴🔴 (04/12/2026) un mail de relance EST un modèle de la bibliothèque : son nom et l'œil (le premier mail garde le menu de la carte 1)
+          const coteDe = (pour: 'locataire' | 'proprietaire', valeur: string): CoteEtape => coteSelonPermis(pour === 'proprietaire' && pP !== undefined ? pP : p)(valeur);
           const nomModele = (pour: 'locataire' | 'proprietaire', valeur: string, libelle: string) => (
             <div className="chn-modele-ligne">
-              <span className="chn-modele-fixe" data-modele-nom={`${cle}.${pour}`}>{libelle}</span>
+              <span className="chn-modele-fixe" data-modele-nom={`${cle}.${pour}`}>{cartouche(coteDe(pour, valeur), `${cle}.${pour}`)}{libelle}</span>
               <OeilModele suivi={suivi} cle={cleModeleReglage(suivi, valeur, pour)} pour={pour} date={date} />
             </div>
           );
@@ -317,7 +329,7 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
                 <div className="chn-version chn-version--proprietaire" data-version={`${s.pour}.${k}.proprietaire`}>
                   <span className="chn-condition">{CONDITION_PROPRIETAIRE}</span>
                   {k === 0
-                    ? <div className="chn-modele-ligne"><span className="chn-modele-fixe" data-modele-fixe>{contexte[i].libelleP(modele)}</span>
+                    ? <div className="chn-modele-ligne"><span className="chn-modele-fixe" data-modele-fixe>{cartouche(coteDe('proprietaire', modele), `${cle}.proprietaire`)}{contexte[i].libelleP(modele)}</span>
                       <OeilModele suivi={suivi} cle={cleModeleReglage(suivi, modele, 'proprietaire')} pour="proprietaire" date={date} /></div>
                     : (() => {
                       // la version « propriétaire » : choisie, sinon la même base si elle existe ; aucune : MANQUANTE (orange, « créer »), sans bloquer

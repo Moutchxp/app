@@ -74,8 +74,12 @@ describe('🔴🔴 la date dépassée en cours de chaîne : les étapes « avant
       expect(x.relances.every((y) => y.modele !== 'relance' && y.modele !== 'rappel')).toBe(true);
     }
   });
-  it('le jour même de la date, l’étape « avant » part encore', () => {
-    expect(resume(planRelances([unite({ mails: [m('2027-01-05', 'rappel')] })], '2027-01-15', R, []))).toEqual(['relance e2/1']);
+  // 🔴🔴 (Arno, 04/12/2026) « un mail « avant » doit partir AU PLUS TARD la veille de la date anniversaire » (remplace « le jour même, l’étape « avant » part
+  //    encore ») : le jour même, elle est sautée — la chaîne passe aux mails « après »
+  it('le jour même de la date, l’étape « avant » NE part PLUS (au plus tard la veille) : la chaîne passe aux mails « après »', () => {
+    expect(planRelances([unite({ mails: [m('2027-01-05', 'rappel')] })], '2027-01-15', R, []).relances).toEqual([]);
+    expect(resume(planRelances([unite({ mails: [m('2027-01-05', 'rappel')] })], '2027-01-14', R, []))).toEqual([]); // dû le 15 seulement
+    expect(planRelances([unite({ mails: [m('2027-01-05', 'rappel')] })], '2027-01-16', R, []).relances.map((x) => x.modele)).toEqual(['depasse']);
   });
   it('aucune étape « après » dans la chaîne : la date passée, la chaîne est finie', () => {
     const av: ReglagesSuivi = { ...R, chaines: [{ ...CH, etapes: CH.etapes.slice(0, 2) }] };

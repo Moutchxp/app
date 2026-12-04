@@ -32,7 +32,13 @@ export const MODELES_ENTRETIEN: readonly { cle: CleModeleEntretien; libelle: str
   { cle: 'appel_message', libelle: 'Suite à appel — message laissé' },
 ];
 /** 🔴 (Arno, 01/12/2026, 16h20) les mêmes modèles, pour le PROPRIÉTAIRE d'un bien vacant (mêmes réserves, même ton, adaptés). */
-export const MODELES_PROPRIETAIRE: readonly { cle: CleModeleEntretien; libelle: string }[] = MODELES_ENTRETIEN.map((m) => ({ cle: `p_${m.cle as CleModeleBase}` as CleModeleEntretien, libelle: `${m.libelle} (propriétaire)` }));
+// 🔴🔴 (Arno, 04/12/2026) les « Suite à appel » au propriétaire disent leur usage : « bien vacant » (le justificatif) — distincts des versions « date
+//    d'entretien » (`MODELES_INFO_PROPRIETAIRE`), qui portaient le même nom
+const LIBELLES_PROPRIETAIRE_PROPRES: Partial<Record<CleModeleBase, string>> = {
+  appel_echange: 'Suite à appel — échange (propriétaire, bien vacant)', appel_message: 'Suite à appel — message laissé (propriétaire, bien vacant)',
+};
+export const MODELES_PROPRIETAIRE: readonly { cle: CleModeleEntretien; libelle: string }[] = MODELES_ENTRETIEN.map((m) => ({ cle: `p_${m.cle as CleModeleBase}` as CleModeleEntretien,
+  libelle: LIBELLES_PROPRIETAIRE_PROPRES[m.cle as CleModeleBase] ?? `${m.libelle} (propriétaire)` }));
 /** Les modèles d'un destinataire. PUR. */
 export const modelesDu = (pour: PourLigne): readonly { cle: CleModeleEntretien; libelle: string }[] => (pour === 'proprietaire' ? MODELES_PROPRIETAIRE : MODELES_ENTRETIEN);
 /**
@@ -65,16 +71,17 @@ export const RESERVE_DEMANDE: { titre: string; modeles: readonly CleModeleEntret
 /**
  * 🔴🔴 (Arno, 01/12/2026, 19h48) « adapter les mails "Suite à appel" pour qu'ils soient adressés aux propriétaires dans le cadre de la recherche
  * d'information » : en « Date à renseigner », sur la ligne d'un LOCATAIRE, le groupe « Suite à un appel » propose ces deux modèles AU PROPRIÉTAIRE (un mail par
- * propriétaire) à la place des versions locataire. Ailleurs (et pour un bien vacant), rien ne change. Mêmes libellés que les versions propriétaire existantes :
- * le lien envoi ↔ ligne les enregistre sous celles-ci (`modeleEnregistre`, aucune migration).
+ * propriétaire) à la place des versions locataire. Ailleurs (et pour un bien vacant), rien ne change. 🔴🔴 (Arno, 04/12/2026) leur nom dit leur usage, « date
+ * d'entretien » (la date du dernier entretien et la périodicité) ; la 550 les admet dans le lien envoi ↔ ligne (avant elle : enregistrés sous les versions
+ * « bien vacant », `modeleEnregistre`).
  */
 export const MODELES_INFO_PROPRIETAIRE: readonly { cle: CleModeleEntretien; libelle: string }[] = [
-  { cle: 'p_info_echange', libelle: 'Suite à appel — échange (propriétaire)' },
-  { cle: 'p_info_message', libelle: 'Suite à appel — message laissé (propriétaire)' },
+  { cle: 'p_info_echange', libelle: 'Suite à appel — échange (propriétaire, date d’entretien)' },
+  { cle: 'p_info_message', libelle: 'Suite à appel — message laissé (propriétaire, date d’entretien)' },
 ];
 /** Les modèles adressés aux PROPRIÉTAIRES du bien depuis la ligne d'un locataire, en « Date à renseigner » seulement. PUR. */
 export const MODELES_VERS_PROPRIETAIRES: readonly CleModeleEntretien[] = ['p_demande', 'p_info_echange', 'p_info_message'];
-/** La clé enregistrée dans le lien envoi ↔ ligne (la contrainte de la base) : les versions « recherche d'information » sous leur libellé. PUR. */
+/** La clé de REPLI du lien envoi ↔ ligne, sans la 550 (la contrainte d'avant) : les versions « recherche d'information » sous les versions « bien vacant ». PUR. */
 export const modeleEnregistre = (m: CleModeleEntretien | null): CleModeleEntretien | null =>
   (m === 'p_info_echange' ? 'p_appel_echange' : m === 'p_info_message' ? 'p_appel_message' : m);
 /** La réserve « Demande au propriétaire » s'applique-t-elle à cette catégorie ? PUR. */

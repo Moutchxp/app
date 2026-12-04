@@ -56,9 +56,9 @@ const TABLE: Record<CleSuiviReglable, [string, string, 'locataire' | 'proprietai
     ['appel_echange', 'Suite à appel — échange', L, 'appel'], ['appel_message', 'Suite à appel — message laissé', L, 'appel'],
     ['p_rappel', 'Rappel d’entretien (propriétaire)', P, 'rappel'], ['p_relance', 'Relance — entretien à prévoir (propriétaire)', P, 'rappel'],
     ['p_depasse', 'Entretien dépassé — urgence (propriétaire)', P, 'urgence'], ['p_depasse_2', '2e relance — entretien dépassé (propriétaire)', P, 'urgence'],
-    ['p_depasse_n', 'Relance n°… — entretien toujours non justifié (propriétaire)', P, 'urgence'], ['p_appel_echange', 'Suite à appel — échange (propriétaire)', P, 'appel'],
-    ['p_appel_message', 'Suite à appel — message laissé (propriétaire)', P, 'appel'], ['p_demande', 'Demande au propriétaire — date du dernier entretien', P, 'demande'],
-    ['p_info_echange', 'Suite à appel — échange (propriétaire)', P, 'appel'], ['p_info_message', 'Suite à appel — message laissé (propriétaire)', P, 'appel'],
+    ['p_depasse_n', 'Relance n°… — entretien toujours non justifié (propriétaire)', P, 'urgence'], ['p_appel_echange', 'Suite à appel — échange (propriétaire, bien vacant)', P, 'appel'],
+    ['p_appel_message', 'Suite à appel — message laissé (propriétaire, bien vacant)', P, 'appel'], ['p_demande', 'Demande au propriétaire — date du dernier entretien', P, 'demande'],
+    ['p_info_echange', 'Suite à appel — échange (propriétaire, date d’entretien)', P, 'appel'], ['p_info_message', 'Suite à appel — message laissé (propriétaire, date d’entretien)', P, 'appel'],
   ],
   assurance_locataire: [
     ['demande', 'Demande d’attestation d’assurance habitation', L, 'demande'], ['rappel', 'Rappel — attestation d’assurance habitation', L, 'rappel'],

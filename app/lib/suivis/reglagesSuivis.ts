@@ -2,7 +2,7 @@ import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
 import { catalogueDuSuivi, estClePerso, estSupprime, libelleDuModele, profilDuModele, type Bibliotheque } from './modelesMail';
-import { alignerChaine, avecPremierMail, chaineDeBibliotheque, coteParDefaut, destinatairesDuSuivi, erreursChaine, rangerManquantes, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from './chainesRelances';
+import { alignerChaine, avecPremierMail, BORNES_ECART, chaineDeBibliotheque, coteParDefaut, destinatairesDuSuivi, ECART_MIN_DEFAUT, erreursCalendrier, erreursChaine, rangerManquantes, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from './chainesRelances';
 import { configDeDepart, type ConfigCategories } from './categoriesSuivi';
 
 /**
@@ -40,6 +40,11 @@ export interface ReglagesSuivi {
   cadenceAlerteJours: number;
   /** 🔴🔴 (Arno, 03/12/2026) le PLAFOND ANTI-HARCÈLEMENT : au maximum `plafondMails` mails par destinataire sur `plafondJours` jours, automatiques et manuels confondus (545) */
   plafondMails: number; plafondJours: number;
+  /**
+   * 🔴🔴 (Arno, 04/12/2026, 551) L'ÉCART MINIMUM entre deux mails AUTOMATIQUES au même destinataire (renvois et passage du mur compris), en jours : contrôlé à
+   * l'écran et au serveur (`erreursCalendrier`), le moteur DÉCALE l'envoi plutôt que de l'envoyer trop tôt. Les mails à la main n'en dépendent jamais.
+   */
+  ecartMinJours: number;
   /** 🔴🔴 (Arno, 04/12/2026, 546) LA CHAÎNE D'ESCALADE de chaque destinataire du suivi (sa 1re étape = le premier mail : `modelePremier`, `joursAvant`) */
   chaines: ChaineRelance[];
 }
@@ -70,7 +75,7 @@ export const MODELES_DU_MENU: Readonly<Record<CleSuiviReglable, readonly string[
 export const PLAFOND_MAILS_DEFAUT = 6;
 export const PLAFOND_JOURS_DEFAUT = 60;
 const commun = { heureDebut: 9, heureFin: 11, reportJourOuvre: true, relancesActives: false, cadenceAlerteJours: 15, plafondMails: PLAFOND_MAILS_DEFAUT, plafondJours: PLAFOND_JOURS_DEFAUT,
-  echeanceMoisJour: null, joursFenetre: null, lancement: null } as const;
+  ecartMinJours: ECART_MIN_DEFAUT, echeanceMoisJour: null, joursFenetre: null, lancement: null } as const;
 const SANS_CHAINES: Readonly<Record<CleSuiviReglable, Omit<ReglagesSuivi, 'chaines'>>> = {
   entretiens: { ...commun, suivi: 'entretiens', joursAvant: 45, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.entretiens),
     periodicites: { chaudiere: 12, ramonage: 12, autre: 12 } },
@@ -124,9 +129,9 @@ export function versionProprietaireDe(c: CleSuiviReglable, cle: string, biblio?:
  * l'ordre, le dernier répété ; RANGÉES dans les catégories de la frise (`config` ; absente : la configuration de départ). Une suite commune : chaque mail avec
  * sa version « propriétaire » (la même base, quand elle existe). PUR.
  */
-export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant'>, config: ConfigCategories = configDeDepart(c), biblio?: Bibliotheque | null): ChaineRelance[] {
+export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant'> & Partial<Pick<ReglagesSuivi, 'ecartMinJours'>>, config: ConfigCategories = configDeDepart(c), biblio?: Bibliotheque | null): ChaineRelance[] {
   return destinatairesDuSuivi(c).map((pour) => {
-    const brute = chaineDeBibliotheque(pour, { modele: r.modelePremier, joursAvant: r.joursAvant }, relancesDuSuivi(c, pour, r.modelePremier, biblio));
+    const brute = chaineDeBibliotheque(pour, { modele: r.modelePremier, joursAvant: r.joursAvant }, relancesDuSuivi(c, pour, r.modelePremier, biblio), r.ecartMinJours ?? ECART_MIN_DEFAUT);
     const ch = pour === 'commun'
       ? { ...brute, etapes: brute.etapes.map((e, k) => { const v = k === 0 ? e.modele : versionProprietaireDe(c, e.modele, biblio); return v === undefined ? e : { ...e, modeleProprietaire: v }; }) }
       : brute;
@@ -261,7 +266,7 @@ const dateReelle = (t: string): boolean => {
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   return d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) && Number(m[1]) >= 2000;
 };
-export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], max: [0, 20], periodicite: [1, 120], fenetre: [1, 180], cadence: [1, 365], plafondMails: [1, 50], plafondJours: [1, 365] } as const;
+export const BORNES = { joursAvant: [0, 365], heure: [0, 24], delai: [1, 365], max: [0, 20], periodicite: [1, 120], fenetre: [1, 180], cadence: [1, 365], plafondMails: [1, 50], plafondJours: [1, 365], ecart: BORNES_ECART } as const;
 
 /**
  * Vérifie une saisie complète des réglages d'un suivi (la page envoie tout). Ce qui n'est pas dit garde la valeur `actuels`. Un modèle hors du menu du suivi, une
@@ -286,6 +291,7 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
     ['modelePremier', val('modelePremier', (v) => (typeof v === 'string' && menu.includes(v) ? v : null), actuels.modelePremier, 'Choisissez le modèle du premier mail dans la liste.')],
     ['plafondMails', val('plafondMails', (v) => dans(v, BORNES.plafondMails[0], BORNES.plafondMails[1]), actuels.plafondMails, `Le plafond est un nombre entier de mails, de ${BORNES.plafondMails[0]} à ${BORNES.plafondMails[1]}.`)],
     ['plafondJours', val('plafondJours', (v) => dans(v, BORNES.plafondJours[0], BORNES.plafondJours[1]), actuels.plafondJours, `La période du plafond est un nombre entier de jours, de ${BORNES.plafondJours[0]} à ${BORNES.plafondJours[1]}.`)],
+    ['ecartMinJours', val('ecartMinJours', (v) => dans(v, BORNES.ecart[0], BORNES.ecart[1]), actuels.ecartMinJours, `L’écart minimum entre deux mails automatiques est un nombre entier de jours, de ${BORNES.ecart[0]} à ${BORNES.ecart[1]}.`)],
     ['cadenceAlerteJours', val('cadenceAlerteJours', (v) => dans(v, BORNES.cadence[0], BORNES.cadence[1]), actuels.cadenceAlerteJours, `La cadence des alertes est un nombre entier de jours, de ${BORNES.cadence[0]} à ${BORNES.cadence[1]}.`)],
   ];
   for (const [k, v] of champs) {
@@ -333,6 +339,9 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
       const ch = alignerChainesDuSuivi(c, [avecPremierMail({ pour, etapes, renvoiJours: typeof x.renvoiJours === 'number' ? x.renvoiJours : Number.NaN }, out)], out, configDeDepart(c), biblioSaisie)[0];
       const err = erreursChaine(ch, modelesPermisChaine(c, pour, biblioSaisie), (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie),
         pour === 'commun' ? { permis: modelesPermisChaine(c, 'proprietaire', biblioSaisie), cote: (m) => coteDuModeleSuivi(c, m, 'proprietaire', biblioSaisie) } : undefined);
+      // 🔴🔴 (Arno, 04/12/2026) le calendrier : un mail « avant » au plus tard la veille, l'écart minimum entre deux mails automatiques (la même règle que l'écran)
+      Object.assign(err, Object.fromEntries(Object.entries(erreursCalendrier(ch, out, (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie), c === 'taxe_fonciere' ? 'l’échéance' : 'la date anniversaire'))
+        .filter(([k]) => err[k] === undefined)));
       const premiere = Object.values(err)[0];
       if (premiere !== undefined) return { ok: false, motif: `Relances (${pour === 'commun' ? 'locataire ou propriétaire' : pour === 'locataire' ? 'locataire' : 'propriétaire'}) : ${premiere}` };
       lues.push(ch);
@@ -401,6 +410,7 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
   pousse('cadenceAlerteJours', 'Alertes au service gestion : tous les (jours)', String(avant.cadenceAlerteJours), String(apres.cadenceAlerteJours));
   pousse('plafondMails', 'Plafond : mails au maximum par destinataire', String(avant.plafondMails), String(apres.plafondMails));
   pousse('plafondJours', 'Plafond : sur (jours)', String(avant.plafondJours), String(apres.plafondJours));
+  pousse('ecartMinJours', 'Écart minimum entre deux mails automatiques (jours)', String(avant.ecartMinJours), String(apres.ecartMinJours));
   // 🔴🔴 (04/12/2026) une ligne par chaîne modifiée, en clair : « ① Rappel d’entretien (45 j avant) → ② … »
   for (const ch of apres.chaines) {
     const a = avant.chaines.find((x) => x.pour === ch.pour);

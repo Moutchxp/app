@@ -170,7 +170,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 16h20) le bien VACANT : la ligne du propri
     expect(m.querySelector('[data-redaction]')?.getAttribute('data-a')).toBe('');
     await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
     expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, ''))).toEqual(['Message libre',
-      'Rappel d’entretien (propriétaire)', 'Relance — entretien à prévoir (propriétaire)', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
+      'Rappel d’entretien (propriétaire)', 'Relance — entretien à prévoir (propriétaire)', 'Suite à appel — échange (propriétaire, bien vacant)', 'Suite à appel — message laissé (propriétaire, bien vacant)']);
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Rappel d’entretien (propriétaire)')) as HTMLElement).click(); }); await calmer();
     expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-a')).toBe('a.jorel+entretien-cas17@sansvisavis.com');
     expect(container.querySelector('[data-ent-mail="7-p40"] [data-redaction]')?.getAttribute('data-objet')).toBe('Entretien à prévoir — Chaudière — 7 rue _TEST');
@@ -186,7 +186,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 18h04, point 4) « Demande au propriétair
     const m = container.querySelector('[data-ent-mail="8-8"]') as HTMLElement;
     await act(async () => { (m.querySelector('[data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
     expect([...document.querySelectorAll('[role="option"]')].map((o) => (o.textContent ?? '').replace(o.querySelector('[data-pastille-choix]')?.textContent ?? '', '').replace(/^✓/, ''))).toEqual(['Message libre',
-      'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']); // 🔴 (19h48) au propriétaire
+      'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire, date d’entretien)', 'Suite à appel — message laissé (propriétaire, date d’entretien)']); // 🔴 (19h48) au propriétaire
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Demande au propriétaire')) as HTMLElement).click(); }); await calmer();
     expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([
       ['a.jorel+proprio-a@sansvisavis.com', 'Entretien de votre bien — Chaudière — date du dernier entretien, 8 rue _TEST'],
@@ -261,7 +261,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 1) « Suite à un appel » en
     window.history.replaceState(null, '', '/admin/gestion?ecran=entretiens&entretienMail=8-8');
     await act(async () => { root.render(createElement(EcranEntretiens, { api: '/api/admin/gestion/preavis', mail: { contexte } as never })); }); await calmer();
     await act(async () => { (container.querySelector('[data-ent-mail="8-8"] [data-vgp-mail-modele]') as HTMLElement).click(); }); await calmer();
-    expect(libelles()).toEqual(['Message libre', 'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire)', 'Suite à appel — message laissé (propriétaire)']);
+    expect(libelles()).toEqual(['Message libre', 'Demande au propriétaire — date du dernier entretien', 'Suite à appel — échange (propriétaire, date d’entretien)', 'Suite à appel — message laissé (propriétaire, date d’entretien)']);
     await act(async () => { ([...document.querySelectorAll('[role="option"]')].find((o) => o.getAttribute('data-option') === 'p_info_message') as HTMLElement).click(); }); await calmer();
     expect([...container.querySelectorAll('[data-ent-mail="8-8"] [data-redaction]')].map((r) => [r.getAttribute('data-a'), r.getAttribute('data-objet')])).toEqual([
       ['a.jorel+proprio-a@sansvisavis.com', 'Entretien de votre bien — Chaudière — suite à notre appel, 8 rue _TEST'],
@@ -299,7 +299,7 @@ describe('🔴🔴 (Arno, 01/12/2026, 19h48, point 2) « Noter un appel » en «
     await enregistrer();
     expect(posts.at(-1)).toMatchObject({ action: 'appel', lotId: 8, proprietaireId: 41, resultat: 'joint' });
     expect(document.querySelector('[data-fenetre-carte] h2')?.textContent).toBe('Écrire au propriétaire ?');
-    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('« Suite à appel — échange (propriétaire) », prérempli pour _TEST Propriétaire B');
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('« Suite à appel — échange (propriétaire, date d’entretien) », prérempli pour _TEST Propriétaire B');
     const avant = posts.length;
     await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Ouvrir le mail') as HTMLButtonElement).click(); }); await calmer();
     await act(async () => { await new Promise((r) => setTimeout(r, 120)); }); await calmer();
