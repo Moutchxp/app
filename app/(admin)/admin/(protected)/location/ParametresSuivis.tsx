@@ -169,7 +169,29 @@ function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
   };
 }
 
-function Carte({ numero, titre, children, donnee, aide }: { numero: number; titre: string; children: ReactNode; donnee: string; /** la bulle « i » du titre */ aide?: ReactNode }) {
+/**
+ * 🔴🔴 (Arno, 04/12/2026) UNE CARTE REPLIABLE (`repliable`) : repliée par défaut sur UNE ligne — numéro, titre, court résumé, triangle ; un clic sur la ligne la
+ * déplie, contenu inchangé (il reste dans la page, masqué : rien n'est retiré). Une carte qui porte une erreur ou une modification non enregistrée
+ * (`ouverteSi`) reste dépliée.
+ */
+export function Carte({ numero, titre, children, donnee, aide, repliable }: { numero: number; titre: string; children: ReactNode; donnee: string; /** la bulle « i » du titre */ aide?: ReactNode;
+  repliable?: { resume: string; ouverteSi?: boolean } }) {
+  const [ouverte, setOuverte] = useState(false);
+  if (repliable !== undefined) {
+    const visible = ouverte || repliable.ouverteSi === true;
+    return (
+      <section className={`pls-carte${visible ? '' : ' pls-carte--repliee'}`} data-carte-suivi={donnee} data-repliee={visible ? undefined : ''} aria-labelledby={`pls-c${numero}-${donnee}`}>
+        <h3 id={`pls-c${numero}-${donnee}`} className="pls-titre pls-titre--repliable">
+          <button type="button" className="pls-pli" aria-expanded={visible} aria-controls={`pls-corps-${donnee}`} disabled={repliable.ouverteSi === true}
+            onClick={() => setOuverte((o) => !o)} data-plier-carte={donnee}>
+            <span className="pls-num" aria-hidden="true">{numero}</span><span className="pls-pli-titre">{titre}</span>
+            <span className="pls-pli-resume" data-resume-carte={donnee}>{repliable.resume}</span>
+            <span className="pls-pli-triangle" aria-hidden="true">{visible ? '▼' : '▶'}</span>
+          </button></h3>
+        <div id={`pls-corps-${donnee}`} className="pls-corps-carte" hidden={!visible}>{children}</div>
+      </section>
+    );
+  }
   return (
     <section className="pls-carte" data-carte-suivi={donnee} aria-labelledby={`pls-c${numero}-${donnee}`}>
       <h3 id={`pls-c${numero}-${donnee}`} className="pls-titre"><span className="pls-num" aria-hidden="true">{numero}</span>{titre}
@@ -178,6 +200,8 @@ function Carte({ numero, titre, children, donnee, aide }: { numero: number; titr
     </section>
   );
 }
+/** « 2 mails », « aucun mail ». PUR. */
+export const compte = (n: number, mot: string, pluriel = `${mot}s`): string => (n === 0 ? `aucun ${mot}` : `${n} ${n > 1 ? pluriel : mot}`);
 
 function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const cfg = CONFIGS_SUIVIS[cle]!;
@@ -421,7 +445,9 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
         {bouton('echeances')}
       </Carte>
 
-      <Carte numero={5} titre={vue.quinze ? 'Mails qui partiraient au prochain 15/09' : 'Mails qui partiraient au prochain passage'} donnee="apercu">
+      {/* 🔴🔴 (Arno, 04/12/2026) cartes 5, 6 et 7 : repliées par défaut sur une ligne (résumé), dépliées d'un clic — lecture seule, rien à enregistrer */}
+      <Carte numero={5} titre={vue.quinze ? 'Mails qui partiraient au prochain 15/09' : 'Mails qui partiraient au prochain passage'} donnee="apercu"
+        repliable={{ resume: `${compte(n, 'mail')}, ${compte(d.relances.relances.length, 'relance')}` }}>
         <h4 className="plo-h3">{vue.quinze ? <>Mails qui partiraient au prochain 15/09 — le {dateFr(vue.jour)}</> : <>Mails qui partiraient au prochain passage — le {dateFr(vue.jour)}</>}
           {!vue.interrupteur.actif && <span className="plo-muet"> (si l’envoi était activé)</span>}</h4>
         {n === 0 ? <p className="plo-muet" data-apercu-aucun>{cle === 'entretiens' ? 'Aucun mail ne partirait.' : 'Rien ne partirait.'}</p> : (
@@ -436,7 +462,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           </ul>)}
       </Carte>
 
-      <Carte numero={6} titre="Ignorés au prochain passage" donnee="ignores">
+      <Carte numero={6} titre="Ignorés au prochain passage" donnee="ignores"
+        repliable={{ resume: compte(vue.ignores.length + d.relances.ignores.length + d.relances.arrets.length, 'ignoré') }}>
         {vue.ignores.length === 0 && d.relances.ignores.length === 0 && d.relances.arrets.length === 0 ? <p className="plo-muet" data-ignores-aucun>Aucun.</p> : (
           <ul className="rpe-liste" data-apercu-ignores>
             {vue.ignores.map((i) => <li key={i.cle} {...(i.raison !== undefined ? { 'data-rpe-ignore': i.raison } : {})}><strong>{i.nom}</strong> <span className="rpe-bien">{i.logement}</span>
@@ -446,7 +473,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           </ul>)}
       </Carte>
 
-      <Carte numero={7} titre="Journal des passages" donnee="journal">
+      <Carte numero={7} titre="Journal des passages" donnee="journal"
+        repliable={{ resume: `${compte(vue.passages.length + vue.interrupteur.journal.length + d.envois.length, 'entrée')}, ${compte(d.journal.length, 'modification des réglages', 'modifications des réglages')}` }}>
         {vue.passages.length === 0 && vue.interrupteur.journal.length === 0 && d.envois.length === 0 ? <p className="plo-muet" data-journal-vide>Aucun passage pour l’instant.</p> : (
           <ol className="rpe-liste" data-journal-passages>
             {vue.interrupteur.journal.map((j, i) => <li key={`b${i}`}><strong>{j.le}</strong> — premier mail {j.actif ? 'activé' : 'désactivé'} par {j.par}</li>)}
@@ -496,6 +524,14 @@ export const CSS_SUIVIS = `
 .pls-sous-onglet:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
 .pls-page{display:flex;flex-direction:column;gap:14px}
 .pls-nom{margin:0}
+.pls-titre--repliable{margin:0}
+.pls-pli{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pls-pli:disabled{cursor:default}
+.pls-pli:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px;border-radius:6px}
+.pls-pli-titre{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pls-pli-resume{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--color-svv-muted);font-weight:500;font-size:.88rem}
+.pls-pli-triangle{flex:0 0 auto;margin-left:auto;color:var(--color-svv-ink);font-size:.85rem;line-height:1}
+.pls-carte.pls-carte--repliee{padding-top:6px;padding-bottom:6px}
 .pls-grise{margin:0;font-weight:700;font-size:.88rem;color:var(--color-svv-muted)}
 .pls-tete{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .pls-carte{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--color-svv-line);border-radius:14px;background:var(--color-svv-surface)}

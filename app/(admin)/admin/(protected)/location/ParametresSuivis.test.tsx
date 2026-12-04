@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
+import { Carte, OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
 import { signalerModelesModifies } from './bibliothequeClient';
 import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { lireEtatModale } from './etatModaleParametres';
@@ -79,7 +79,7 @@ const calmer = async () => { await act(async () => { for (let i = 0; i < 12; i++
 const monter = async (suivi: AdresseSuivi, onSuivi: (s: AdresseSuivi) => void = () => undefined) => { await act(async () => { root.render(createElement(OngletSuivis, { suivi, onSuivi })); }); await calmer(); };
 const cartes = () => [...container.querySelectorAll('[data-carte-suivi]')].map((c) => c.getAttribute('data-carte-suivi'));
 // (le texte du titre, sans le picto « i » de sa bulle)
-const titres = () => [...container.querySelectorAll('.pls-titre')].map((t) => { const x = t.cloneNode(true) as HTMLElement; x.querySelectorAll('.svv-pil-ib, .svv-pil-ib-btn').forEach((b) => b.remove()); return x.textContent; });
+const titres = () => [...container.querySelectorAll('.pls-titre')].map((t) => { const x = t.cloneNode(true) as HTMLElement; x.querySelectorAll('.svv-pil-ib, .svv-pil-ib-btn, .pls-pli-resume, .pls-pli-triangle').forEach((b) => b.remove()); return x.textContent; });
 
 describe('🔴🔴 un sous-onglet par suivi, chacun sa page', () => {
   it('les quatre suivis recensés, dans l’ordre ; le clic change de sous-onglet', async () => {
@@ -442,5 +442,37 @@ describe('🔴🔴 (Arno, 04/12/2026) changer la catégorie d’un modèle d’o
     expect(badges()).toEqual(['Relance', 'Envoi manuel']);
     expect(posts).toEqual([]);
     biblioLue = false; signalerModelesModifies();
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) cartes 5, 6 et 7 repliées par défaut', () => {
+  it.each(SOUS_ONGLETS_SUIVIS.map((x) => [x.adresse] as const))('%s : repliées sur une ligne (numéro, titre, résumé, triangle) ; un clic déplie, contenu inchangé ; un second replie ; les autres cartes dépliées', async (adresse) => {
+    await monter(adresse);
+    for (const donnee of ['apercu', 'ignores', 'journal']) {
+      const carte = container.querySelector(`[data-carte-suivi="${donnee}"]`)!;
+      const bouton = carte.querySelector(`[data-plier-carte="${donnee}"]`) as HTMLButtonElement;
+      const corps = carte.querySelector('.pls-corps-carte') as HTMLElement;
+      expect([carte.hasAttribute('data-repliee'), bouton.getAttribute('aria-expanded'), corps.hidden, bouton.textContent?.includes('▶')]).toEqual([true, 'false', true, true]);
+      expect(carte.querySelector(`[data-resume-carte="${donnee}"]`)?.textContent).not.toBe('');
+      const contenu = corps.innerHTML; // rien n'est retiré : le contenu est là, masqué
+      await act(async () => { bouton.click(); });
+      expect([carte.hasAttribute('data-repliee'), bouton.getAttribute('aria-expanded'), corps.hidden, bouton.textContent?.includes('▼'), corps.innerHTML]).toEqual([false, 'true', false, true, contenu]);
+      await act(async () => { bouton.click(); });
+      expect(corps.hidden).toBe(true);
+    }
+    for (const donnee of ['premier', 'relances', 'modeles', 'echeances', 'alertes']) expect(container.querySelector(`[data-carte-suivi="${donnee}"]`)?.hasAttribute('data-repliee')).toBe(false);
+  });
+  it('les résumés : nombre de mails et de relances, d’ignorés, d’entrées du journal et de modifications', async () => {
+    await monter('assurance-locataire');
+    const resume = (d: string) => container.querySelector(`[data-resume-carte="${d}"]`)?.textContent;
+    expect([resume('apercu'), resume('ignores'), resume('journal')]).toEqual(['1 mail, 1 relance', '1 ignoré', '2 entrées, 1 modification des réglages']);
+  });
+});
+
+describe('🔴 une carte repliable qui porte une erreur ou une modification non enregistrée', () => {
+  it('reste dépliée (la ligne ne la replie pas)', async () => {
+    await act(async () => { root.render(createElement(Carte, { numero: 5, titre: '_TEST', donnee: 'essai', repliable: { resume: 'x', ouverteSi: true }, children: createElement('p', { 'data-contenu': '' }, 'contenu') })); });
+    const bouton = container.querySelector('[data-plier-carte="essai"]') as HTMLButtonElement;
+    expect([bouton.getAttribute('aria-expanded'), bouton.disabled, (container.querySelector('.pls-corps-carte') as HTMLElement).hidden]).toEqual(['true', true, false]);
   });
 });
