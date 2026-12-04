@@ -54,6 +54,8 @@ import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregi
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import { TEINTES_CATEGORIES_SUIVI } from '../../../../lib/suivis/couleursCategories';
 import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
+import { ChampAnneeAvis, ChampMontantTf, CSS_TAXE_FONCIERE, anneeAConfirmer, useLectureTf } from './BlocTaxeFonciere';
+import { REGLAGE_ANNEE_TF_DEFAUT, jourDeLEcran, montantTfFr, verifierSaisieTf } from '../../../../lib/location/taxeFonciere';
 import {
   categorieLigne, dateLimiteLigne, echeanceRetenue, classerEntretiens, filtrerEntretiens, mentionEcheance, nouvelleDateAnniversaire, ORDRE_CATEGORIES_ENTRETIEN, statutEcheance, TITRES_CATEGORIES_ENTRETIEN,
   type LigneEntretien, type StatutEcheance, type SuiviEntretiensLu,
@@ -336,7 +338,7 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
     <SuiviCtx.Provider value={config}><PlafondCtx.Provider value={lu.etat === 'ok' ? lu.data.plafond ?? null : null}>
     <LignesCtx.Provider value={lu.etat === 'ok' ? lu.data.lignes : AUCUNE_LIGNE}>
     <div className="loc-page vgp ent" data-ecran-entretiens data-ecran-suivi={config.cle}>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS + CSS_ENVELOPPE}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_ENTRETIENS + CSS_ENVELOPPE + CSS_TAXE_FONCIERE}</style>
       {retour}
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite : « Actif » (vert) / « Inactif » (rouge) */}
@@ -523,7 +525,8 @@ function LigneEntretienCarte({ l, aujourdhui, categorie, peutFacturer, onFacture
                   ? ` · date dérogatoire du bien : le ${l.derogationSuivi.slice(8, 10)}/${l.derogationSuivi.slice(5, 7)} de chaque année (${MOT_CATEGORIE_ALERTE} 30 jours avant)`
                   : ` · le 15 octobre de chaque année (${MOT_CATEGORIE_ALERTE} à partir du 15 septembre)`}</span>}</dd>
               {/* 🔴🔴 (Arno, 01/12/2026, 17h29) la date manquante, saisie ici, justifiée à droite : la donnée du formulaire du bien */}
-              {e.dateAnniversaire === null && (cfg.saisieDate === 'entree' ? <SaisieDateEntree l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
+              {/* 🔴 (Arno, 04/12/2026, accord explicite) taxe foncière : plus de date propre au bien — l'échéance se règle dans Paramètres › Suivis (la PNO garde l'action) */}
+              {e.dateAnniversaire === null && cfg.cle !== 'taxe_fonciere' && (cfg.saisieDate === 'entree' ? <SaisieDateEntree l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
                 : cfg.saisieDate === 'anniversaire' ? <SaisieDateAnniversaireSuivi l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />
                 : <SaisieDateManquante l={l} e={e} aujourdhui={aujourdhui} onEnregistre={onDateEnregistree} />)}</div>
           ))}
@@ -887,6 +890,14 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const autresBiens = sa !== 'taxe_fonciere' ? [] : [...new Map((l.proprietaires ?? []).flatMap((p) => biensEnAttenteTf(l, lignesDuSuivi, p.id, anneeAvis).slice(1))
     .map((b) => [b.lotId, b] as const)).values()].sort((a, b) => a.logement.localeCompare(b.logement, 'fr'));
   const [autresCoches, setAutresCoches] = useState<ReadonlySet<number>>(new Set());
+  /* 🔴🔴 (Arno, 04/12/2026, 552) taxe foncière : « Montant de l'avis » (facultatif) et son année (celle du suivi concerné, modifiable à la main, en rouge
+     pendant la période de transition) — écrits dans l'historique de la taxe foncière DU BIEN, la même table que sa fiche ; rien d'autre ne change ici */
+  const { lecture: lectureTf } = useLectureTf(sa === 'taxe_fonciere' ? l.lotId : null);
+  const [montantTf, setMontantTf] = useState('');
+  const [anneeTf, setAnneeTf] = useState(String(anneeAvis));
+  const [confirmerTf, setConfirmerTf] = useState(false);
+  const jourTf = jourDeLEcran();
+  const collisionTf = sa === 'taxe_fonciere' && lectureTf !== null ? anneeAConfirmer({ montant: montantTf, annee: anneeTf }, lectureTf.historique, null, jourTf) : null;
   const urgents = l.echeances.filter((e) => ['depasse', 'alerte'].includes(statutDe(cfg, e, aujourdhui))).map((e) => e.entretienId);
   const [choisis, setChoisis] = useState<ReadonlySet<number>>(new Set(urgents.length > 0 ? urgents : l.echeances.map((e) => e.entretienId)));
   const [date, setDate] = useState('');
@@ -950,6 +961,12 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   }, [api, l.lotId]); // eslint-disable-line react-hooks/exhaustive-deps
   const enregistrer = async (): Promise<void> => {
     if (envoi) return;
+    if (sa === 'taxe_fonciere' && montantTf.trim() !== '') {
+      const v = verifierSaisieTf({ montant: montantTf, annee: anneeTf }, jourTf);
+      if (!v.ok) { setMotif(v.motif); return; }
+      if (collisionTf !== null && !confirmerTf) { setMotif(`L’année ${collisionTf.annee} existe déjà dans l’historique du bien (${montantTfFr(collisionTf.montant)}) : cochez la confirmation pour la mettre à jour.`); return; }
+    }
+    const champsTf = sa === 'taxe_fonciere' && montantTf.trim() !== '' ? { montantAvis: montantTf, anneeAvis: anneeTf, confirmerAnnee: confirmerTf } : null;
     setEnvoi(true); setMotif(null);
     try {
       const ids = [...choisis];
@@ -961,10 +978,11 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
       const r = fichier !== null
         ? await fetch(cfg.apiEcriture, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
           for (const [k, v] of Object.entries(cfg.corpsEcriture)) f.set(k, v);
+          if (champsTf !== null) { f.set('montantAvis', champsTf.montantAvis); f.set('anneeAvis', champsTf.anneeAvis); f.set('confirmerAnnee', champsTf.confirmerAnnee ? '1' : '0'); }
           f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); if (autresCoches.size > 0) f.set('autresLots', JSON.stringify([...autresCoches])); return f; })() })
         : await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
           body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,
-            ...(autresCoches.size > 0 ? { autresLots: [...autresCoches] } : {}) }) });
+            ...(autresCoches.size > 0 ? { autresLots: [...autresCoches] } : {}), ...(champsTf ?? {}) }) });
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[]; realisations?: number };
         drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null; mails?: { envoyes: number; echecs: number } };
       if (d.etat === 'ok' && d.data) {
@@ -999,6 +1017,13 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         </fieldset>}
         <label className="loc-champ">{cfg.textes.dateJustificatif}
           <input type="date" value={date} max={aujourdhui} onChange={(e) => setDate(e.target.value)} data-ent-date-realisation /></label>
+        {sa === 'taxe_fonciere' && (lectureTf === null || lectureTf.disponible) && <div className="tf-champs" data-ent-montant-tf>
+          <ChampMontantTf valeur={montantTf} onChange={(v) => { setMontantTf(v); setConfirmerTf(false); }} libelle="Montant de l’avis (facultatif)" repere="justificatif" />
+          <ChampAnneeAvis valeur={anneeTf} onChange={(v) => { setAnneeTf(v); setConfirmerTf(false); }} aujourdhui={jourTf} reglage={lectureTf?.reglage ?? REGLAGE_ANNEE_TF_DEFAUT} repere="justificatif" />
+        </div>}
+        {collisionTf !== null && <label className="loc-coche tf-confirmer" data-tf-confirmer>
+          <input type="checkbox" checked={confirmerTf} onChange={(e) => setConfirmerTf(e.target.checked)} />
+          L’année {collisionTf.annee} existe déjà dans l’historique du bien ({montantTfFr(collisionTf.montant)}) : mettre à jour sa ligne</label>}
         {/^\d{4}-\d{2}-\d{2}$/.test(date) && choisis.size > 0 && <p className="ent-nouvelle-date" data-ent-nouvelle-date>
           {cfg.textes.nouvelleDate} : {l.echeances.filter((e) => choisis.has(e.entretienId)).map((e) => { const n = cfg.prochaineEcheance(e, date); return `${libelleDe(cfg, e)} le ${n !== '' ? dateFr(n) : '—'}`; }).join(' · ')}</p>}
         <fieldset className="ent-facture-groupe"><legend>{cfg.textes.legendeJustificatif}</legend>

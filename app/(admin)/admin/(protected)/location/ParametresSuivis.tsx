@@ -1,5 +1,6 @@
 'use client';
 
+import { AIDE_BASCULE, AIDE_TRANSITION, incoherenceReglageAnneeTf, jjmm, versMoisJour } from '../../../../lib/location/taxeFonciere';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
@@ -70,6 +71,13 @@ export function erreursDeLaSaisie(c: CleSuiviReglable, s: Saisie, permis: readon
   if (c === 'taxe_fonciere') {
     if (!/^\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/.test(s.echeance)) e.echeanceMoisJour = 'Un jour et un mois, au format JJ/MM.';
     v('joursFenetre', s.joursFenetre, BORNES.fenetre, 'jours');
+    // 🔴🔴 (Arno, 04/12/2026, 552) la bascule de l'année de l'avis et la période de transition : jours et mois réels, la bascule ENTRE le début et la fin
+    const md = { tfBascule: versMoisJour(s.tfBascule), tfTransitionDebut: versMoisJour(s.tfTransitionDebut), tfTransitionFin: versMoisJour(s.tfTransitionFin) };
+    for (const k of ['tfBascule', 'tfTransitionDebut', 'tfTransitionFin'] as const) if (md[k] === null) e[k] = 'Un jour et un mois réels, au format JJ/MM.';
+    if (md.tfBascule !== null && md.tfTransitionDebut !== null && md.tfTransitionFin !== null) {
+      const x = incoherenceReglageAnneeTf({ bascule: md.tfBascule, debut: md.tfTransitionDebut, fin: md.tfTransitionFin });
+      if (x !== null) e.tfBascule = x;
+    }
   }
   v('cadenceAlerteJours', s.cadenceAlerteJours, BORNES.cadence, 'jours');
   v('plafondMails', s.plafondMails, BORNES.plafondMails, 'mails'); v('plafondJours', s.plafondJours, BORNES.plafondJours, 'jours');
@@ -145,6 +153,8 @@ interface Saisie {
   joursAvant: string; heureDebut: string; heureFin: string; reportJourOuvre: boolean; modelePremier: string;
   relances: { modele: string; delaiJours: string; maxRelances: string; modeleRelance: string; actif?: boolean }[];
   periodicites: Record<string, string>; echeance: string; joursFenetre: string; lancement: string; cadenceAlerteJours: string;
+  /** 🔴🔴 (Arno, 04/12/2026, 552) taxe foncière : la bascule de l'année de l'avis, le début et la fin de la période de transition (« JJ/MM ») */
+  tfBascule: string; tfTransitionDebut: string; tfTransitionFin: string;
   /** 🔴🔴 (Arno, 03/12/2026, 545) le plafond anti-harcèlement */ plafondMails: string; plafondJours: string;
   /** 🔴🔴 (Arno, 04/12/2026, 551) l'écart minimum entre deux mails automatiques */ ecartMinJours: string;
   /** 🔴🔴 (Arno, 04/12/2026, 546) les chaînes d'escalade (la 1re étape : `modelePremier`, `joursAvant`) */ chaines: SaisieChaine[];
@@ -155,6 +165,7 @@ const versSaisie = (r: ReglagesSuivi): Saisie => ({
   periodicites: Object.fromEntries(Object.entries(r.periodicites).map(([k, v]) => [k, String(v)])),
   echeance: r.echeanceMoisJour === null ? '' : `${r.echeanceMoisJour.slice(3, 5)}/${r.echeanceMoisJour.slice(0, 2)}`,
   joursFenetre: r.joursFenetre === null ? '' : String(r.joursFenetre), lancement: r.lancement ?? '', cadenceAlerteJours: String(r.cadenceAlerteJours),
+  tfBascule: r.tfBascule ? jjmm(r.tfBascule) : '', tfTransitionDebut: r.tfTransitionDebut ? jjmm(r.tfTransitionDebut) : '', tfTransitionFin: r.tfTransitionFin ? jjmm(r.tfTransitionFin) : '',
   plafondMails: String(r.plafondMails), plafondJours: String(r.plafondJours), ecartMinJours: String(r.ecartMinJours ?? 7),
   chaines: r.chaines.map(versSaisieChaine),
 });
@@ -170,7 +181,8 @@ function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
     cadenceAlerteJours: nombre(s.cadenceAlerteJours),
     plafondMails: nombre(s.plafondMails), plafondJours: nombre(s.plafondJours), ecartMinJours: nombre(s.ecartMinJours),
     chaines: s.chaines.map((x) => chaineDeLaSaisie(x, s)),  // (la saisie arrive rangée : `saisieRangee`)
-    ...(c === 'taxe_fonciere' ? { echeanceMoisJour: m === null ? s.echeance : `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, joursFenetre: nombre(s.joursFenetre), lancement: s.lancement } : {}),
+    ...(c === 'taxe_fonciere' ? { echeanceMoisJour: m === null ? s.echeance : `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, joursFenetre: nombre(s.joursFenetre), lancement: s.lancement,
+      tfBascule: versMoisJour(s.tfBascule) ?? s.tfBascule, tfTransitionDebut: versMoisJour(s.tfTransitionDebut) ?? s.tfTransitionDebut, tfTransitionFin: versMoisJour(s.tfTransitionFin) ?? s.tfTransitionFin } : {}),
   };
 }
 
@@ -459,13 +471,23 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
               <ChampNombre className="pls-saisie" decimales={0} inputMode="numeric" value={saisie.joursFenetre} onChange={(e) => maj({ joursFenetre: e.target.value })} data-reglage="joursFenetre" />{erreurDe('joursFenetre')}</label>
             <label className="pls-champ">Lancement du calendrier (une échéance antérieure ne compte pas)
               <input className="pls-saisie" type="date" value={saisie.lancement} onChange={(e) => maj({ lancement: e.target.value })} data-reglage="lancement" /></label>
+            {/* 🔴🔴 (Arno, 04/12/2026, 552) l'année de l'avis proposée à la saisie d'un montant (fiche du bien, « Justificatif reçu ») et sa période de transition */}
+            <label className="pls-champ">Date de bascule de l’année de l’avis (JJ/MM)
+              <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.tfBascule} onChange={(e) => maj({ tfBascule: e.target.value })} data-reglage="tfBascule" placeholder="ex. 20/09" />
+              <small className="plo-muet">{AIDE_BASCULE}</small>{erreurDe('tfBascule')}</label>
+            <label className="pls-champ">Début de la période de transition (JJ/MM)
+              <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.tfTransitionDebut} onChange={(e) => maj({ tfTransitionDebut: e.target.value })} data-reglage="tfTransitionDebut" placeholder="ex. 01/09" />{erreurDe('tfTransitionDebut')}</label>
+            <label className="pls-champ">Fin de la période de transition (JJ/MM)
+              <input className="pls-saisie" type="text" inputMode="numeric" value={saisie.tfTransitionFin} onChange={(e) => maj({ tfTransitionFin: e.target.value })} data-reglage="tfTransitionFin" placeholder="ex. 31/10" />
+              <small className="plo-muet">{AIDE_TRANSITION}</small>{erreurDe('tfTransitionFin')}</label>
           </>}
         </div>
         <p className="plo-note">{cle === 'entretiens' ? 'La périodicité proposée pour un nouvel entretien de ce type (chaque bien garde la sienne, modifiable sur sa fiche).'
           : cle === 'assurance_locataire' ? 'L’attestation se demande à chaque anniversaire de la date d’entrée du locataire, selon cette périodicité.'
             : cle === 'assurance_pno' ? 'La périodicité d’un bien qui n’en a pas sur sa fiche (chaque bien garde la sienne).'
-              : `Le 15/10 de chaque année pour tous les biens (un bien en dérogation garde sa date) ; l’avis de l’année s’ouvre ce nombre de jours avant l’échéance. Les bandes et leurs périodes se règlent dans « Catégories et périodes », en tête de cette page.`}
-          {' '}<span className="plo-muet">Valeurs par défaut : {[...Object.entries(d.defauts.periodicites).map(([k, v]) => `${cle === 'entretiens' ? `${LIBELLES_PERIODICITE[k] ?? k} ` : ''}${v} mois`), ...(tf ? [`échéance ${echeanceDefaut(d.defauts)}`, `« Alerte » ${d.defauts.joursFenetre} jours`, `lancement le ${dateFr(d.defauts.lancement ?? '')}`] : [])].join(', ')}.</span></p>
+              : `L’échéance de chaque année vaut pour tous les biens (la fiche d’un bien n’en porte plus) ; l’avis de l’année s’ouvre ce nombre de jours avant l’échéance. Les bandes et leurs périodes se règlent dans « Catégories et périodes », en tête de cette page.`}
+          {' '}<span className="plo-muet">Valeurs par défaut : {[...Object.entries(d.defauts.periodicites).map(([k, v]) => `${cle === 'entretiens' ? `${LIBELLES_PERIODICITE[k] ?? k} ` : ''}${v} mois`), ...(tf ? [`échéance ${echeanceDefaut(d.defauts)}`, `« Alerte » ${d.defauts.joursFenetre} jours`, `lancement le ${dateFr(d.defauts.lancement ?? '')}`,
+            `bascule de l’année de l’avis le ${d.defauts.tfBascule ? jjmm(d.defauts.tfBascule) : '—'}`, `période de transition du ${d.defauts.tfTransitionDebut ? jjmm(d.defauts.tfTransitionDebut) : '—'} au ${d.defauts.tfTransitionFin ? jjmm(d.defauts.tfTransitionFin) : '—'}`] : [])].join(', ')}.</span></p>
         {Object.keys(saisie.periodicites).length > 0 && <p className="plo-muet pls-bornes" data-bornes-periodicite>Bornes : périodicité de {BORNES.periodicite[0]} à {BORNES.periodicite[1]} mois.</p>}
         {bouton('echeances')}
       </Carte>

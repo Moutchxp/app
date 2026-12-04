@@ -72,6 +72,7 @@ import {
 } from '../../../../lib/location/previsiteRepo';
 import { apercuMailsPreavis, apercuMailsSortie, destinatairesPourInfo, envoyerMailsSortie, enregistrerPreavisAvecMails, envoyerMailSortieAdhoc, logementDe, partenairesDeSortie } from '../../../../lib/location/mailsPreavisSortieRepo';
 import { envoyerInvitationsCollegues, renvoyerInvitationsNonParties } from '../../../../lib/gestion/acceptationAutorisee';
+import { enregistrerAnneeTf, historiqueTaxeFonciere, reglageAnneeTf, taxeFonciereDisponible } from '../../../../lib/location/taxeFonciereRepo';
 import { synchroniserApresGeste } from '../../../../lib/gestion/agendaSynchroRepo';
 import { avecPerimetreTest, perimetreCourant } from '../../../../lib/location/perimetreTest';
 import { creerPreavisTest, perimetreDuGeste, supprimerPreavisTest, testDisponible } from '../../../../lib/location/preavisTestRepo';
@@ -281,6 +282,11 @@ export async function GET(request: Request): Promise<Response> {
       const administrateur = !('refus' in (await exigerAdministrateur(request)));
       // 🔴 Arno (18/11/2026) — + les minutes autorisées des rendez-vous (réglage 498 ; sans lui : 00, 15, 30, 45)
       return Response.json({ etat: 'ok', data: { ...lignes, preavisTest: { administrateur, disponible: administrateur && await testDisponible() }, minutesRdv: await minutesRdvAutorisees(), plageRdv: await plageRdvAutorisee(), dureesRdv: await dureesRdvReglees() } }, { headers: ENTETES });
+    }
+    // 🔴🔴 Arno (04/12/2026, 552) — la taxe foncière d'un bien : son historique (une ligne par année) et les trois dates réglables — LECTURE SEULE.
+    if (p('taxeFonciere') !== null) {
+      const lotTf = identifiant(p('taxeFonciere'));
+      return Response.json({ etat: 'ok', data: { disponible: await taxeFonciereDisponible(), historique: lotTf === null ? [] : await historiqueTaxeFonciere(lotTf), reglage: await reglageAnneeTf() } }, { headers: ENTETES });
     }
     // 🔴 Arno (10/11/2026) — les collègues destinataires d'une pré-visite (accès Gestion et/ou Location, Workspace ; moi en tête) — LECTURE SEULE.
     if (p('previsiteCollegues') !== null) {
@@ -931,6 +937,13 @@ async function postLocation(request: Request): Promise<Response> {
         if (choixEdls === 'non') await confirmerSansDemande('edl', r.tacheId, occs, auteur);
         const locataires = action === 'reattribuer-edls' || choixEdls === 'non' ? { envois: [], sansEmail: [] } : await envoyerMailLocatairesEdls(r.tacheId, occs, auteur);
         return repondre({ etat: 'ok', data: { ...r.data, statut, mails, agenda: agenda.trim(), locataires: locataires.envois, sansEmail: locataires.sansEmail, choixLocataires: choixEdls } });
+      }
+      // 🔴🔴 Arno (04/12/2026, 552) — la taxe foncière d'un bien : une année saisie, ajoutée ou corrigée (fiche du bien) ; une année existante : confirmation.
+      case 'taxe-fonciere-enregistrer': {
+        const lotTf = identifiant(corps.lotId);
+        if (lotTf === null) return incomplet();
+        return repondre(await enregistrerAnneeTf({ lotId: lotTf, ligneId: identifiant(corps.ligneId), annee: corps.annee, montant: corps.montant,
+          confirmer: corps.confirmer === true, origine: 'fiche' }, auteur));
       }
       // 🔴 Arno (18/11/2026, 495) — « Valider le rendez-vous sans prévenir les locataires » (et l'annuler) : journalisé, aucun mail aux locataires.
       case 'valider-rdv-main':

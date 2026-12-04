@@ -47,7 +47,9 @@ export async function POST(request: Request): Promise<Response> {
       const octets = Buffer.from(await x.arrayBuffer());
       const ids = JSON.parse(String(f.get('entretienIds') ?? '[]')) as unknown;
       const autresLots = ((): unknown => { try { return JSON.parse(String(f.get('autresLots') ?? '[]')); } catch { return 'illisible'; } })();
-      const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: f.get('dateRealisation'), entretienIds: ids, autresLots }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
+      // 🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation d'une année déjà saisie
+      const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: f.get('dateRealisation'), entretienIds: ids, autresLots,
+        montantAvis: f.get('montantAvis') ?? undefined, anneeAvis: f.get('anneeAvis') ?? undefined, confirmerAnnee: f.get('confirmerAnnee') === '1' }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
       const ech = Array.isArray(ids) && typeof ids[0] === 'number' ? ids[0] : null;
       const drive = r.etat === 'ok' && f.get('drive') === '1' && ech !== null
         ? await deposerJustificatifSuiviDrive(c, { lotId: lot, echeanceId: ech, annee: anneeParis(), auteur, fichier: { nom: x.name, typeMime: x.type || null, octets } }).catch(() => null) : undefined;
@@ -134,7 +136,9 @@ export async function POST(request: Request): Promise<Response> {
     const ligneP = ligneDeLaCle(corps.ligne, lot);
     const refusP = await refusPrevenir(lot, ligneP, prev);
     if (refusP !== null) return json({ etat: 'refus', motif: refusP }, 409);
-    const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId, autresLots: corps.autresLots }, null, auteur);
+    // 🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation d'une année déjà saisie
+    const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId, autresLots: corps.autresLots,
+      montantAvis: corps.montantAvis, anneeAvis: corps.anneeAvis, confirmerAnnee: corps.confirmerAnnee === true }, null, auteur);
     const piece = id(corps.pieceId);
     const ech = Array.isArray(corps.entretienIds) && typeof corps.entretienIds[0] === 'number' ? corps.entretienIds[0] as number : null;
     const drive = r.etat === 'ok' && corps.drive === true && piece !== null && ech !== null

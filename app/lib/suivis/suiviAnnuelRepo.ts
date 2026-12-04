@@ -17,6 +17,7 @@ import type { nonLusDesMessages } from '../gestion/lectureGmail';
 import type { Auteur } from '../gestion/gestes';
 import { categorieDesEcheances, compteursDesCategories, classerLignesSuivi, echeanceSuiviAnnuel, type StatutSuivi } from './moteurSuivi';
 import { avisNonRecusTf, cycleTf, echeanceTfDeLAnnee, reglageTf } from './calendrierTaxeFonciere';
+import { controlerSaisieTf, enregistrerAnneeTfTx } from '../location/taxeFonciereRepo';
 import { lireReglagesSuivi, noterArretJustificatif } from './reglagesSuivisRepo';
 import { periodiciteParDefaut, type ReglagesSuivi } from './reglagesSuivis';
 import { CONFIGS_SUIVIS, type ConfigSuivi } from './configSuivis';
@@ -80,7 +81,9 @@ async function sourceDuBien(c: 'assurance_pno' | 'taxe_fonciere', reglages: Regl
   const indivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'proprietaire_id');
   const champs = c === 'assurance_pno'
     ? `CASE WHEN lo.assurance_pno IS TRUE THEN lo.pno_date_anniversaire::text END AS ref, ${avec538 ? 'lo.pno_periodicite_mois' : 'NULL::integer'} AS per, lo.assurance_pno AS pno`
-    : `${avec538 ? 'lo.tf_date_anniversaire::text' : 'NULL::text'} AS ref, ${avec538 ? 'lo.tf_periodicite_mois' : 'NULL::integer'} AS per, NULL::boolean AS pno`;
+    // 🔴🔴 (Arno, 04/12/2026, option 1) la taxe foncière : TOUS les biens suivent l'échéance de Paramètres › Suivis — la date et la périodicité propres au
+    //    bien (538) restent en base, plus lues (0 bien concerné en production, vérifié par Arno le 04/12/2026)
+    : 'NULL::text AS ref, NULL::integer AS per, NULL::boolean AS pno';
   const { rows } = await query<{ lot: string; cle: string | null; logement: string | null; ref: string | null; per: number | null; pno: boolean | null; pids: string[] | null; noms: string[] | null }>(
     `SELECT lo.id::text AS lot, lo.wippimmo_id::text AS cle, ${SQL_LOGEMENT} AS logement, ${champs},
             (SELECT array_agg(x.pid::text ORDER BY x.rang, x.pid) FROM (SELECT lo.proprietaire_id AS pid, 0 AS rang WHERE lo.proprietaire_id IS NOT NULL
@@ -293,7 +296,13 @@ export async function ligneDuSuivi(c: CleSuiviAnnuel, lotId: number, echeanceId:
 }
 
 // ── « JUSTIFICATIF REÇU » ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type IssueJustificatif = { etat: 'ok'; data: { realisations: number; nouvellesDates: { libelle: string; date: string }[] } } | { etat: 'refus'; motif: string };
+export type IssueJustificatif = { etat: 'ok'; data: { realisations: number; nouvellesDates: { libelle: string; date: string }[]; taxeFonciere?: { annee: number; montant: number } | null } }
+  | { etat: 'refus'; motif: string }
+  /** 🔴 (04/12/2026) taxe foncière : l'année de l'avis existe déjà dans l'historique du bien — rien n'est écrit ; relancer avec la confirmation */
+  | { etat: 'a_confirmer'; motif: string; annee: number; montantActuel: number };
+
+/** Un refus de la taxe foncière DANS la transaction du justificatif : tout est annulé. */
+class RefusTaxeFonciere extends Error {}
 
 /**
  * « Justificatif reçu » d'une ligne : l'échéance EN COURS de la ligne est couverte (ajout seul, 537) par une pièce d'un mail du bien ou de la conversation,
@@ -301,7 +310,9 @@ export type IssueJustificatif = { etat: 'ok'; data: { realisations: number; nouv
  * la première écriture.
  */
 export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: number, brut: { dateRealisation?: unknown; entretienIds?: unknown; pieceId?: unknown;
-  /** 🔴🔴 (Arno, 02/12/2026, 10h22 — A4) taxe foncière : les AUTRES biens du même propriétaire que le même avis valide pour l'année */ autresLots?: unknown },
+  /** 🔴🔴 (Arno, 02/12/2026, 10h22 — A4) taxe foncière : les AUTRES biens du même propriétaire que le même avis valide pour l'année */ autresLots?: unknown;
+  /** 🔴🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation si l'année existe déjà dans l'historique */
+  montantAvis?: unknown; anneeAvis?: unknown; confirmerAnnee?: unknown },
   fichier: { nom: string; typeMime: string | null; octets: Buffer } | null, auteur: Auteur): Promise<IssueJustificatif> {
   if (!(await suivisAnnuelsDisponibles())) return { etat: 'refus', motif: SANS_537 };
   const cfg = config(c);
@@ -313,6 +324,10 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
   if (x === undefined) return { etat: 'refus', motif: 'Cette ligne n’est plus suivie (la page a changé) : rechargez la page. Rien n’est enregistré.' };
   const e = x.l.echeances[0];
   if (e.dateAnniversaire === null) return { etat: 'refus', motif: 'La date anniversaire est à renseigner avant d’enregistrer un justificatif. Rien n’est enregistré.' };
+  // 🔴🔴 (Arno, 04/12/2026, 552) le montant de l'avis : contrôlé AVANT toute écriture (et avant le dépôt du fichier) — refus, ou année à confirmer
+  const tf = c === 'taxe_fonciere' ? await controlerSaisieTf(lotId, { annee: brut.anneeAvis, montant: brut.montantAvis, confirmer: brut.confirmerAnnee === true }) : { etat: 'rien' as const };
+  if (tf.etat === 'refus') return { etat: 'refus', motif: tf.motif };
+  if (tf.etat === 'a_confirmer') return { etat: 'a_confirmer', motif: tf.motif, annee: tf.annee, montantActuel: tf.montantActuel };
   if (fichier !== null) {
     const r0 = refusPiece({ nom: fichier.nom, typeMime: fichier.typeMime, taille: fichier.octets.byteLength }, []);
     if (r0 !== null) return { etat: 'refus', motif: r0 };
@@ -337,6 +352,7 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
   // 🔴🔴 (A4) les autres biens : relus — un bien en gestion du suivi, d'un propriétaire de CE bien, dont l'avis de l'année n'est pas reçu ; sinon refus, rien n'est écrit
   const autres = c === 'taxe_fonciere' ? await autresBiensDuJustificatif(lotId, e.dateAnniversaire, brut.autresLots) : { ok: true as const, lots: [] };
   if (!autres.ok) return { etat: 'refus', motif: autres.motif };
+  let montantEcrit: { annee: number; montant: number } | null = null;
   try {
     await withTransaction(async (q: RequeteTx) => {
       await q(`INSERT INTO gestion_suivi_justificatif (suivi, lot_id, locataire_id, occupation_id, echeance, date_justificatif, periodicite_mois, piece_id, cle_stockage, nom, type_mime, taille, saisi_par, saisi_par_libelle)
@@ -346,6 +362,12 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
       await q(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, $2, $3, $4, $5)`,
         [lotId, `location_${c}_justificatif`, `${cfg.titre} — justificatif reçu${loc !== null ? ` (${x.source.personne.nom})` : ''} : échéance du ${fr(e.dateAnniversaire!)}, justificatif du ${fr(v.dateRealisation)} « ${nom} » → prochaine échéance ${prochaine !== '' ? fr(prochaine) : '—'}${autres.lots.length > 0 ? ` ; le même avis vaut aussi pour ${autres.lots.length} autre${autres.lots.length > 1 ? 's' : ''} bien${autres.lots.length > 1 ? 's' : ''}` : ''}`,
           auteur.id, auteur.libelle]);
+      // 🔴🔴 (Arno, 04/12/2026, 552) le montant de l'avis : dans l'historique de la taxe foncière DU BIEN (la même table que sa fiche), même transaction
+      if (tf.etat === 'pret') {
+        const t = await enregistrerAnneeTfTx(q, { lotId, annee: brut.anneeAvis, montant: brut.montantAvis, confirmer: brut.confirmerAnnee === true, origine: 'suivi' }, auteur);
+        if (t.etat !== 'ok') throw new RefusTaxeFonciere(t.etat === 'a_confirmer' ? t.motif : t.motif);
+        montantEcrit = { annee: t.ligne.annee, montant: t.ligne.montant };
+      }
       // le même avis, pour chacun des autres biens : sa propre échéance de l'année, la même pièce ; journal de chacun
       for (const b of autres.lots) {
         await q(`INSERT INTO gestion_suivi_justificatif (suivi, lot_id, locataire_id, occupation_id, echeance, date_justificatif, periodicite_mois, piece_id, cle_stockage, nom, type_mime, taille, saisi_par, saisi_par_libelle)
@@ -357,6 +379,7 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
       }
     });
   } catch (err) {
+    if (err instanceof RefusTaxeFonciere) return { etat: 'refus', motif: `${err.message} Rien n’est enregistré.` };
     if (/gestion_suivi_justificatif_une_fois/.test((err as Error)?.message ?? '')) return { etat: 'refus', motif: 'Cette échéance a déjà un justificatif (la page a changé) : rechargez la page. Rien n’est enregistré.' };
     throw err;
   }
@@ -367,7 +390,8 @@ export async function enregistrerJustificatifSuivi(c: CleSuiviAnnuel, lotId: num
     const y = await ligneDuSuivi(c, b.lotId, b.lotId).catch(() => undefined);
     if (y !== undefined) await arreterLesRelances(c, y.l, b.lotId, b.echeance, auteur);
   }
-  return { etat: 'ok', data: { realisations: 1 + autres.lots.length, nouvellesDates: [{ libelle: cfg.libelleEcheance({ sorte: c, nom: null }), date: prochaine }] } };
+  return { etat: 'ok', data: { realisations: 1 + autres.lots.length, nouvellesDates: [{ libelle: cfg.libelleEcheance({ sorte: c, nom: null }), date: prochaine }],
+    ...(c === 'taxe_fonciere' ? { taxeFonciere: montantEcrit } : {}) } };
 }
 
 /** L'arrêt des relances d'une ligne au justificatif : ses destinataires (le locataire ; les propriétaires du bien). Ne lève jamais. */
@@ -451,6 +475,8 @@ export async function poserDateEntreeSuivi(lotId: number, occupationId: number, 
  */
 export async function poserDateAnniversaireSuivi(c: 'assurance_pno' | 'taxe_fonciere', lotId: number, brut: { date?: unknown; periodicite?: unknown }, auteur: Auteur):
   Promise<{ ok: true; dateAnniversaire: string } | { ok: false; motif: string }> {
+  // 🔴 (Arno, 04/12/2026, accord explicite) la taxe foncière n'a plus de date propre au bien : l'échéance se règle dans Paramètres › Suivis (la PNO garde ce geste)
+  if (c === 'taxe_fonciere') return { ok: false, motif: 'L’échéance de la taxe foncière se règle dans Paramètres › Suivis › Taxe foncière, pour tous les biens : rien n’est enregistré.' };
   if (!dateValideSuivi(brut.date)) return { ok: false, motif: 'La date anniversaire n’est pas une date valide.' };
   const per = brut.periodicite === undefined || brut.periodicite === null || brut.periodicite === '' ? 12 : Number(brut.periodicite);
   if (!Number.isInteger(per) || per < 1 || per > 120) return { ok: false, motif: 'La périodicité va de 1 à 120 mois.' };

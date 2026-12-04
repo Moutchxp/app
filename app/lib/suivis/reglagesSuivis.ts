@@ -1,3 +1,4 @@
+import { REGLAGE_ANNEE_TF_DEFAUT, incoherenceReglageAnneeTf, moisJourValide } from '../location/taxeFonciere';
 import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
@@ -36,6 +37,9 @@ export interface ReglagesSuivi {
   periodicites: Record<string, number>;
   /** Carte 3 — taxe foncière seulement : l'échéance (« MM-JJ »), la fenêtre « Alerte » (jours), le lancement du calendrier (AAAA-MM-JJ) ; `null` ailleurs */
   echeanceMoisJour: string | null; joursFenetre: number | null; lancement: string | null;
+  /** 🔴🔴 (Arno, 04/12/2026, 552) taxe foncière seulement, « MM-JJ » : la BASCULE de l'année de l'avis proposée, le début et la fin de la PÉRIODE DE TRANSITION
+   *  (l'année de l'avis en rouge) ; `null` ailleurs */
+  tfBascule: string | null; tfTransitionDebut: string | null; tfTransitionFin: string | null;
   /** Les alertes internes au service gestion : tous les N jours après le passage en « Dépassé » */
   cadenceAlerteJours: number;
   /** 🔴🔴 (Arno, 03/12/2026) le PLAFOND ANTI-HARCÈLEMENT : au maximum `plafondMails` mails par destinataire sur `plafondJours` jours, automatiques et manuels confondus (545) */
@@ -75,7 +79,7 @@ export const MODELES_DU_MENU: Readonly<Record<CleSuiviReglable, readonly string[
 export const PLAFOND_MAILS_DEFAUT = 6;
 export const PLAFOND_JOURS_DEFAUT = 60;
 const commun = { heureDebut: 9, heureFin: 11, reportJourOuvre: true, relancesActives: false, cadenceAlerteJours: 15, plafondMails: PLAFOND_MAILS_DEFAUT, plafondJours: PLAFOND_JOURS_DEFAUT,
-  ecartMinJours: ECART_MIN_DEFAUT, echeanceMoisJour: null, joursFenetre: null, lancement: null } as const;
+  ecartMinJours: ECART_MIN_DEFAUT, echeanceMoisJour: null, joursFenetre: null, lancement: null, tfBascule: null, tfTransitionDebut: null, tfTransitionFin: null } as const;
 const SANS_CHAINES: Readonly<Record<CleSuiviReglable, Omit<ReglagesSuivi, 'chaines'>>> = {
   entretiens: { ...commun, suivi: 'entretiens', joursAvant: 45, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.entretiens),
     periodicites: { chaudiere: 12, ramonage: 12, autre: 12 } },
@@ -84,7 +88,8 @@ const SANS_CHAINES: Readonly<Record<CleSuiviReglable, Omit<ReglagesSuivi, 'chain
   assurance_pno: { ...commun, suivi: 'assurance_pno', joursAvant: 15, modelePremier: 'rappel', relances: relancesDe(MODELES_RELANCABLES.assurance_pno),
     periodicites: { defaut: 12 } },
   taxe_fonciere: { ...commun, suivi: 'taxe_fonciere', joursAvant: 30, modelePremier: 'demande', relances: relancesDe(MODELES_RELANCABLES.taxe_fonciere),
-    periodicites: {}, echeanceMoisJour: '10-15', joursFenetre: 30, lancement: '2026-12-02' },
+    periodicites: {}, echeanceMoisJour: '10-15', joursFenetre: 30, lancement: '2026-12-02',
+    tfBascule: REGLAGE_ANNEE_TF_DEFAUT.bascule, tfTransitionDebut: REGLAGE_ANNEE_TF_DEFAUT.debut, tfTransitionFin: REGLAGE_ANNEE_TF_DEFAUT.fin },
 };
 /** 🔴🔴 (04/12/2026) avec leurs chaînes de départ (tirées des valeurs ci-dessus : le comportement par défaut ne dépend que d'elles) */
 export const REGLAGES_PAR_DEFAUT: Readonly<Record<CleSuiviReglable, ReglagesSuivi>> = Object.fromEntries(
@@ -373,6 +378,16 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
       if (!dateReelle(t)) return { ok: false, motif: 'La date de lancement du calendrier est une date réelle.' };
       out.lancement = t;
     }
+    // 🔴🔴 (Arno, 04/12/2026, 552) la bascule de l'année de l'avis et la période de transition : jours et mois réels, la bascule ENTRE le début et la fin
+    for (const [k, nom] of [['tfBascule', 'La date de bascule de l’année de l’avis'], ['tfTransitionDebut', 'Le début de la période de transition'], ['tfTransitionFin', 'La fin de la période de transition']] as const) {
+      if (!(k in b) || b[k] === undefined) continue;
+      const t = typeof b[k] === 'string' ? (b[k] as string).trim() : '';
+      if (!moisJourValide(t)) return { ok: false, motif: `${nom} est un jour et un mois réels (JJ/MM).` };
+      out[k] = t;
+    }
+    const incoherence = incoherenceReglageAnneeTf({ bascule: out.tfBascule ?? REGLAGE_ANNEE_TF_DEFAUT.bascule, debut: out.tfTransitionDebut ?? REGLAGE_ANNEE_TF_DEFAUT.debut,
+      fin: out.tfTransitionFin ?? REGLAGE_ANNEE_TF_DEFAUT.fin });
+    if (incoherence !== null) return { ok: false, motif: incoherence };
   }
   return { ok: true, reglages: out };
 }
@@ -407,6 +422,9 @@ export function differencesReglages(c: CleSuiviReglable, avant: ReglagesSuivi, a
   pousse('echeanceMoisJour', 'Échéance de la taxe foncière', jjmm(avant.echeanceMoisJour), jjmm(apres.echeanceMoisJour));
   pousse('joursFenetre', 'Ouverture de l’avis de l’année (jours avant l’échéance)', String(avant.joursFenetre ?? '—'), String(apres.joursFenetre ?? '—'));
   pousse('lancement', 'Lancement du calendrier', dateFr(avant.lancement), dateFr(apres.lancement));
+  pousse('tfBascule', 'Date de bascule de l’année de l’avis', jjmm(avant.tfBascule ?? null), jjmm(apres.tfBascule ?? null));
+  pousse('tfTransitionDebut', 'Début de la période de transition', jjmm(avant.tfTransitionDebut ?? null), jjmm(apres.tfTransitionDebut ?? null));
+  pousse('tfTransitionFin', 'Fin de la période de transition', jjmm(avant.tfTransitionFin ?? null), jjmm(apres.tfTransitionFin ?? null));
   pousse('cadenceAlerteJours', 'Alertes au service gestion : tous les (jours)', String(avant.cadenceAlerteJours), String(apres.cadenceAlerteJours));
   pousse('plafondMails', 'Plafond : mails au maximum par destinataire', String(avant.plafondMails), String(apres.plafondMails));
   pousse('plafondJours', 'Plafond : sur (jours)', String(avant.plafondJours), String(apres.plafondJours));

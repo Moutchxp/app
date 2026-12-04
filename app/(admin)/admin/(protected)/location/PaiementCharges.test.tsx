@@ -223,16 +223,15 @@ describe('🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non » dans l
 });
 
 describe('🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) « Taxe foncière » et la périodicité de la PNO, dans le formulaire du bien', () => {
-  it('la taxe foncière : vide d’abord ; le 15/10 PROPOSÉ à la saisie (focus) ; périodicité 12 mois ; la PNO : « Périodicité » dans son bloc, à sa place', async () => {
+  it('la taxe foncière (Arno, 04/12/2026) : plus de date anniversaire ni de périodicité — le montant de la dernière taxe connue et l’année de l’avis ; la PNO : « Périodicité » dans son bloc, à sa place', async () => {
     await rendre();
     await clic(container.querySelector('[data-famille="logement"]')!);
     const tf = container.querySelector('[data-taxe-fonciere]') as HTMLElement;
     expect(tf.querySelector('h4')?.textContent).toBe('Taxe foncière');
-    const d = tf.querySelector('[data-tf-date] input') as HTMLInputElement;
-    expect(d.value).toBe('');
-    await act(async () => { d.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); d.focus(); });
-    expect(d.value).toMatch(/^\d{4}-10-15$/);
-    expect(tf.querySelector('[data-tf-periodicite]')?.textContent).toContain('Périodicité');
+    // 🔴 retrait accordé par Arno : la date anniversaire, la périodicité et la mention du 15 octobre ne sont plus dans le bloc
+    expect(tf.querySelector('[data-tf-date]')).toBeNull();
+    expect(tf.querySelector('[data-tf-periodicite]')).toBeNull();
+    expect(tf.textContent).not.toContain('Échéance de l’avis le 15 octobre');
     const pno = container.querySelector('[data-pno]') as HTMLElement;
     expect(pno.querySelector('[data-pno-periodicite]')?.textContent).toContain('Périodicité');
     expect(pno.closest('[data-ligne-dpe-pno]')).not.toBeNull(); // le bloc PNO n'a pas bougé

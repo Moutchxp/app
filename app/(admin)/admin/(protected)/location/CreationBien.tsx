@@ -32,6 +32,8 @@ import { ChampFleches, CSS_CHAMP_FLECHES } from './ChampFleches';
 import { BlocEntretien, ChampPeriodicite, CSS_ENTRETIEN, ENTRETIEN_VIDE, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
 
 import { quinzeOctobreProchain } from '../../../../lib/suivis/configSuivis';
+import { BlocTaxeFonciere, CSS_TAXE_FONCIERE, SAISIE_TF_VIDE, enregistrerTf, refusSaisieTf, saisieInitialeTf, saisieTfChangee, useLectureTf, type SaisieTf } from './BlocTaxeFonciere';
+import { derniereTf, jourDeLEcran, lireMontantTf, montantTfFr } from '../../../../lib/location/taxeFonciere';
 export { quinzeOctobreProchain };
 import { CSS_ZONE_AUTO, ZoneAuto } from './ZoneAuto';
 import { aujourdhuiParis } from '../../../../lib/location/reglagesDpe';
@@ -541,6 +543,29 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const avecEntretienEncadre = avecComplements && montre('avecEntretien');
   /** 🔴 (Arno, 01/12/2026, 22h52) « Taxe foncière » : sur le bien (jamais une annexe), quand la 538 est là (en création : toujours proposée). */
   const avecTaxeFonciere = !ficheAnnexe && (lu === undefined || lu.avecSuivisBien === true);
+  /* 🔴🔴 (Arno, 04/12/2026, 552) « Taxe foncière » : le montant de la dernière taxe connue et l'année de l'avis (enregistrés avec le bien), l'historique.
+     La saisie de départ : la dernière taxe connue, sinon l'année proposée ; une saisie touchée n'est jamais réécrasée (relecture après un geste de
+     l'historique : seulement si le haut n'a pas été touché). */
+  const { lecture: lectureTf, relire: relireTf } = useLectureTf(modification?.lotId ?? null);
+  const [tf, setTf] = useState<SaisieTf>(SAISIE_TF_VIDE);
+  const [tfInitiale, setTfInitiale] = useState<SaisieTf | null>(null);
+  useEffect(() => {
+    if (lectureTf === null) return;
+    const init = saisieInitialeTf(lectureTf, jourDeLEcran());
+    // la saisie de départ, une fois lue (puis après un geste de l'historique, si le haut n'est pas touché)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (tfInitiale === null || (tf.montant === tfInitiale.montant && tf.annee === tfInitiale.annee)) setTf(init);
+    setTfInitiale(init);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- relancé à chaque lecture seulement
+  }, [lectureTf]);
+  const historiqueTf = lectureTf?.historique ?? [];
+  const tfChange = avecTaxeFonciere && tfInitiale !== null && (lectureTf?.disponible ?? false) && saisieTfChangee(tf, tfInitiale);
+  const tfMontantSaisi = avecTaxeFonciere && (lectureTf?.disponible ?? false) && tf.montant.trim() !== '';
+  /** La ligne que le haut représente (la dernière taxe connue, si l'année est la sienne) : une correction de son montant. */
+  const ligneTfDuHaut = (): number | null => { const d = derniereTf(historiqueTf); return d !== null && String(d.annee) === tf.annee.trim() ? d.id : null; };
+  const changementsTf: ChangementFiche[] = !tfChange || tfInitiale === null ? [] : [{ cle: 'taxeFonciere', champ: 'Taxe foncière (montant de l’avis)',
+    avant: (() => { const m = lireMontantTf(tfInitiale.montant); return typeof m === 'number' ? `${tfInitiale.annee} : ${montantTfFr(m)}` : '—'; })(),
+    apres: (() => { const m = lireMontantTf(tf.montant); return typeof m === 'number' ? `${tf.annee.trim()} : ${montantTfFr(m)}` : '—'; })() }];
   const [transition, setTransition] = useState<TransitionSaisie | null>(null);
   /** 🔴 Arno (18/11/2026) — la ligne sous la rangée « Bâtiment / cage d'escalier — Étage — N° de porte », où vont ses légendes. */
   const [zoneLegendesSituation, setZoneLegendesSituation] = useState<HTMLDivElement | null>(null);
@@ -581,8 +606,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       ...v, categorie, adresse: b.adresse, codePostal: b.codePostal, commune: b.commune,
       assurancePno: enOuiNon(assurancePno), pnoDateAnniversaire: assurancePno === true ? b.pnoDateAnniversaire : '',
       // 🔴 (22h52) seulement là où la fiche les montre (sinon la valeur lue repart telle quelle : aucun faux changement)
-      ...(l.encart.avecSuivisBien === true ? { pnoPeriodicite: assurancePno === true ? b.pnoPeriodicite : '', tfDateAnniversaire: b.tfDateAnniversaire,
-        tfPeriodicite: b.tfDateAnniversaire !== '' ? b.tfPeriodicite : '' } : {}),
+      // 🔴 (Arno, 04/12/2026) la date anniversaire et la périodicité de la taxe foncière : plus saisies ici (la valeur lue repart telle quelle, aucun changement)
+      ...(l.encart.avecSuivisBien === true ? { pnoPeriodicite: assurancePno === true ? b.pnoPeriodicite : '' } : {}),
       etage: b.etage, porte: b.porte, numLotCopro: b.numLotCopro, surfaceCarrezM2: b.surfaceCarrezM2, surfaceExterieureM2: b.surfaceExterieureM2,
       typeLogement: type ?? '', typeLocal: typeLocal ?? '', parkingSituation: parkingSituation ?? '', parkingType: parkingType ?? '', meuble: enOuiNon(meuble),
       nombrePieces: b.nombrePieces, surfaceHabitableM2: b.surfaceHabitableM2, surfaceM2: b.surfaceM2, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage,
@@ -621,7 +646,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const changementsMandat: ChangementFiche[] = !mandatBienChange || sorteMandatBien === null || mandatBienLu === null || mandatBienSaisi === null ? [] : [{
     cle: 'mandatBien', champ: LIBELLE_MANDAT[sorteMandatBien], avant: libelleMandat(sorteMandatBien, mandatBienLu[sorteMandatBien]) ?? '—',
     apres: libelleMandat(sorteMandatBien, { numero: (mandatBienSaisi.numero ?? '').trim() || mandatBienLu[sorteMandatBien].numero, signeLe: mandatBienSaisi.signeLe ?? mandatBienLu[sorteMandatBien].signeLe }) ?? '—' }];
-  const changementsModif = modification === undefined || saisieModif === null ? [] : [...changementsFiche(modification.lecture, saisieModif), ...changementsDigi, ...changementsPv, ...changementsMandat];
+  const changementsModif = modification === undefined || saisieModif === null ? [] : [...changementsFiche(modification.lecture, saisieModif), ...changementsDigi, ...changementsPv, ...changementsMandat, ...changementsTf];
   const conflit = modification !== undefined && enregistre === null && modification.versionDistante !== null && modification.versionDistante !== modification.lecture.version;
   useAvertissementSortie(modification !== undefined && enregistre === null && changementsModif.length > 0);
   const annulerModification = (): void => {
@@ -673,7 +698,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const validerModification = async (): Promise<void> => {
     if (modification === undefined || saisieModif === null || enCours.current || enregistre !== null) return;
     if (changementsModif.length === 0) { setIssue({ sorte: 'aucune' }); return; }
-    const refus = refusFiche(modification.lecture, saisieModif);
+    const refus = refusFiche(modification.lecture, saisieModif) ?? (tfMontantSaisi ? refusSaisieTf(tf, historiqueTf, jourDeLEcran()) : null);
     if (refus !== null) { setIssue({ sorte: 'erreur', cause: 'saisie', motif: refus }); return; }
     if (!adressesPretes()) return;
     // « Supprimer » une annexe LOUÉE : l'avertissement de la fiche, dit dans la contre-validation (la sortie clôt ses locations).
@@ -699,18 +724,36 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     enCours.current = true;
     setEnvoi(true);
     try {
-      const { statut, corps: d } = await modification.enregistrer({ ...saisieModif, ...(confirmeOccupation ? { confirmeOccupation: true } : {}), ...(confirmeMandat ? { confirmeMandat: true } : {}) });
-      // 🔴🔴 (Arno, 18/11/2026) le n° est déjà celui d'un autre bien de ce propriétaire : la fenêtre (rien n'a été écrit)
-      if (d.etat === 'mandat_a_confirmer') { setIssue({ sorte: 'mandat-modif', motif: d.motif ?? '', confirmeOccupation }); return; }
-      if (statut !== null && statut < 400 && d.etat === 'ok') {
-        setEnregistre('modifie');
-        setIssue({ sorte: 'succes-modif', changements: d.data?.changements ?? changementsModif, notes: d.data?.notes ?? [] });
-        annoncerBienModifie(modification.lotId);
-        return;
+      // 🔴 (Arno, 04/12/2026) la taxe foncière s'enregistre APRÈS le reste de la fiche (sa propre écriture, journalisée) ; seule changée : elle seule
+      const autres = changementsModif.filter((c) => c.cle !== 'taxeFonciere');
+      let faits: ChangementFiche[] = autres;
+      let notes: string[] = [];
+      if (autres.length > 0) {
+        const { statut, corps: d } = await modification.enregistrer({ ...saisieModif, ...(confirmeOccupation ? { confirmeOccupation: true } : {}), ...(confirmeMandat ? { confirmeMandat: true } : {}) });
+        // 🔴🔴 (Arno, 18/11/2026) le n° est déjà celui d'un autre bien de ce propriétaire : la fenêtre (rien n'a été écrit)
+        if (d.etat === 'mandat_a_confirmer') { setIssue({ sorte: 'mandat-modif', motif: d.motif ?? '', confirmeOccupation }); return; }
+        if (!(statut !== null && statut < 400 && d.etat === 'ok')) {
+          if (d.etat === 'conflit') { setIssue({ sorte: 'conflit' }); return; }
+          setIssue({ sorte: 'erreur', cause: causeDeLaReponse({ statut, etat: d.etat, erreur: d.erreur }),
+            motif: d.etat === 'sans_schema' ? 'La base de données n’est pas à jour pour cet enregistrement.' : d.motif ?? d.message ?? null });
+          return;
+        }
+        faits = d.data?.changements ?? autres;
+        notes = d.data?.notes ?? [];
       }
-      if (d.etat === 'conflit') { setIssue({ sorte: 'conflit' }); return; }
-      setIssue({ sorte: 'erreur', cause: causeDeLaReponse({ statut, etat: d.etat, erreur: d.erreur }),
-        motif: d.etat === 'sans_schema' ? 'La base de données n’est pas à jour pour cet enregistrement.' : d.motif ?? d.message ?? null });
+      if (changementsTf.length > 0) {
+        const r = await enregistrerTf({ lotId: modification.lotId, ligneId: ligneTfDuHaut(), annee: tf.annee.trim(), montant: tf.montant, confirmer: tf.confirmer });
+        if (r.etat !== 'ok') {
+          if (autres.length > 0) { setEnregistre('modifie'); annoncerBienModifie(modification.lotId); }
+          setIssue({ sorte: 'erreur', cause: 'saisie', motif: `${autres.length > 0 ? 'Les autres modifications sont enregistrées. ' : ''}${r.motif ?? 'La taxe foncière n’est pas enregistrée.'}` });
+          return;
+        }
+        relireTf();
+        faits = [...faits, ...changementsTf];
+      }
+      setEnregistre('modifie');
+      setIssue({ sorte: 'succes-modif', changements: faits, notes });
+      annoncerBienModifie(modification.lotId);
     } catch {
       setIssue({ sorte: 'erreur', cause: 'technique', motif: null });
     } finally {
@@ -766,6 +809,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       return;
     }
     setTente(true);
+    // 🔴 (Arno, 04/12/2026) la taxe foncière : montant facultatif ; saisi, l'année de l'avis est obligatoire (rien n'est créé sinon)
+    const refusTf = tfMontantSaisi ? refusSaisieTf(tf, [], jourDeLEcran()) : null;
+    if (refusTf !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: refusTf }); return; }
     if (Object.keys(manque).length > 0) {
       // Arno (21/10/2026) : jamais de silence — la modale dit ce qui manque ; la page garde ses messages et descend au premier.
       const raison = `Il manque : ${Object.values(manque).map((m) => m.replace(/\.$/, '')).join(' · ')}.`;
@@ -811,7 +857,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       logement: restreindreAuChemin({ ...b, syndicId: syndic === null ? '' : String(syndic.id), famille, typeLogement: type, typeLocal, parkingSituation, parkingType, meuble, ascenseur, digicode,
         assurancePno, pnoDateAnniversaire: assurancePno === true ? b.pnoDateAnniversaire : '', ...(famille === 'parking' ? {} : versEnvoiEntretien(entretien)),
         // 🔴 (Arno, 01/12/2026, 22h52) la périodicité de la PNO ; la taxe foncière (le 15/10 n'est qu'une proposition de la saisie : rien d'écrit sans « Enregistrer »)
-        pnoPeriodiciteMois: assurancePno === true ? b.pnoPeriodicite : '', tfDateAnniversaire: b.tfDateAnniversaire, tfPeriodiciteMois: b.tfDateAnniversaire !== '' ? b.tfPeriodicite : '',
+        pnoPeriodiciteMois: assurancePno === true ? b.pnoPeriodicite : '',
+        // 🔴 (Arno, 04/12/2026) la date anniversaire et la périodicité de la taxe foncière ne se saisissent plus ici (Paramètres › Suivis, pour tous les biens)
         ...(chargesCopro === null ? {} : { chargesCopro }), ...(copropriete === null ? {} : { copropriete }),
         ...(digiEnvoi !== null ? { digicodesBien: digiEnvoi } : {}),
         // 🔴 (« Adresses uniformisées », lot 3) ce que l'écran dit de l'adresse : choisie dans la liste, ou « hors liste » confirmée ; « sans numéro » confirmée
@@ -857,8 +904,14 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // propose « Créer le dossier »).
     const drive = r.drive !== undefined && !r.drive.ok
       ? `Dossier Drive à créer : ${r.drive.motif ?? 'le Drive n’a pas répondu'}. Ouvrez la fiche du bien et cliquez « Créer le dossier ».` : null;
+    // 🔴 (Arno, 04/12/2026) le montant de la taxe foncière, dans l'historique du bien qui vient d'être créé ; un échec n'annule rien : il est DIT
+    let noteTf: string | null = null;
+    if (tfMontantSaisi && id !== undefined && typeof lireMontantTf(tf.montant) === 'number') {
+      const t = await enregistrerTf({ lotId: id, annee: tf.annee.trim(), montant: tf.montant });
+      if (t.etat !== 'ok') noteTf = `Taxe foncière non enregistrée : ${t.motif ?? 'erreur'} Saisissez-la depuis la fiche du bien (« Modifier »).`;
+    }
     // Arno (21/10/2026) : le succès s'ouvre en modale (résumé, « Voir la fiche du bien », « Créer un autre bien », « Fermer »).
-    const notes = [echec, drive].filter((x): x is string => x !== null);
+    const notes = [echec, drive, noteTf].filter((x): x is string => x !== null);
     /* 🔴 Arno (26/10/2026, 430) — RENTRÉ OCCUPÉ : dans la foulée, le formulaire complet « Nouveau locataire » pour le locataire en place. Une
        note à lire (mail, Drive) : la modale d'abord, avec « Saisir le locataire en place » en premier geste. */
     const suite = questionOccupe && entreOccupe === true && id !== undefined ? lienLocataireEnPlace(id) : undefined;
@@ -885,7 +938,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // noValidate : les refus sont ceux de la règle (`bienComplet.ts`), dits sous chaque champ — jamais la bulle du navigateur
     // (la date du DPE porte `max` = aujourd'hui pour griser le futur dans le sélecteur).
     <form className="loc-page loc-ample" noValidate onSubmit={(e) => { e.preventDefault(); void enregistrer(); }}>
-      <style>{CSS_CHAMP_CODE_DIGICODE + CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_CARTES + CSS_RATTACHEMENT + CSS_CHAMP_ADRESSE + CSS_ADRESSE_BIEN + CSS_CHAMP_FLECHES + CSS_ENTRETIEN + CSS_ZONE_AUTO + CSS_ANNEXE_CARTE + CSS_DPE_PNO + CSS_FETE + CSS_RENTRE_OCCUPE}</style>
+      <style>{CSS_CHAMP_CODE_DIGICODE + CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_CARTES + CSS_RATTACHEMENT + CSS_CHAMP_ADRESSE + CSS_ADRESSE_BIEN + CSS_CHAMP_FLECHES + CSS_ENTRETIEN + CSS_TAXE_FONCIERE + CSS_ZONE_AUTO + CSS_ANNEXE_CARTE + CSS_DPE_PNO + CSS_FETE + CSS_RENTRE_OCCUPE}</style>
       {modification !== undefined ? (
         <>
           {/* Arno (23/10/2026) : la page « Ajouter un nouveau bien », à l'identique, sans le bloc « Propriétaire(s) » (le bien y est
@@ -1302,19 +1355,11 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 <BlocEntretien valeur={entretien} onChange={setEntretien} obligatoire={modification === undefined} confirmerPeriodicite={modification === undefined}
                   manques={{ reponse: manqueDe('entretien'), liste: manqueDe('entretienListe'), autre: (k) => manqueDe(`entretien-autre-${k}`) }} />
               </div>}
-              {/* 🔴🔴 (Arno, 01/12/2026, 21h28 et 22h52) « TAXE FONCIÈRE » à côté d'« Entretien à prévoir », sur le même modèle : la date anniversaire (le 15/10
-                  PROPOSÉ à la saisie — jamais écrit sans « Enregistrer ») et la périodicité (12 mois par défaut) ; facultative */}
+              {/* 🔴🔴 (Arno, 04/12/2026, accord explicite) « TAXE FONCIÈRE » : « Date anniversaire » et « Périodicité » retirées (l'échéance se règle dans
+                  Paramètres › Suivis, pour tous les biens) ; à la place, le montant de la dernière taxe connue, l'année de l'avis et l'historique du bien */}
               {avecTaxeFonciere && <div className="loc-charges-bloc" data-taxe-fonciere>
                 <h4>Taxe foncière</h4>
-                <label className="loc-champ" data-tf-date><span>Date anniversaire</span>
-                  <input type="date" value={b.tfDateAnniversaire}
-                    onFocus={() => { if (b.tfDateAnniversaire === '') setB((x) => ({ ...x, tfDateAnniversaire: quinzeOctobreProchain() })); }}
-                    onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, tfDateAnniversaire: val })); }} /></label>
-                <div data-tf-periodicite>
-                  <ChampPeriodicite valeur={Number(b.tfPeriodicite) || 12} desactive={b.tfDateAnniversaire === ''} repere="tf"
-                    onChange={(n) => setB((x) => ({ ...x, tfPeriodicite: String(n) }))} /></div>
-                {/* 🔴🔴 (Arno, 02/12/2026, 10h22 et 10h42 — 2a) l'échéance est le 15/10 pour tous les biens ; une date saisie ici est une DÉROGATION (jour et mois) */}
-                <small className="loc-charges-mention" data-tf-mention>Échéance de l’avis le 15 octobre de chaque année, pour tous les biens. Une date saisie ici la remplace pour ce bien (son jour et son mois, chaque année).</small>
+                <BlocTaxeFonciere lotId={modification?.lotId ?? null} lecture={lectureTf} saisie={tf} onSaisie={setTf} onHistoriqueChange={relireTf} />
               </div>}
               {montre('avecCharges') && <div className="loc-charges-bloc" data-charges-copro>
                 <h4>{LIBELLE_CHARGES_COPRO_LIGNE}</h4>
