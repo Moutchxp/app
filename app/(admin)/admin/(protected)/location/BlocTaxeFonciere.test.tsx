@@ -46,6 +46,11 @@ describe('l’année proposée et la période de transition (date du jour simul�
     // le libellé du montant : sa propre zone (toute la largeur), séparée du champ ; l'exemple lisible en entier
     expect(hote.querySelector('[data-tf-montant="fiche"] .tf-montant-libelle')?.textContent).toBe('Montant de la dernière taxe foncière connue');
     expect(montant().placeholder).toBe('ex. 1 250');
+    // 🔴 (Arno, 04/12/2026) l'intitulé « Montant » juste au-dessus du champ, dans sa colonne (comme « Année de l'avis » au-dessus de l'année)
+    const colonne = hote.querySelector('[data-tf-montant="fiche"] .tf-montant-colonne') as HTMLElement;
+    expect(colonne.querySelector('[data-tf-montant-intitule]')?.textContent).toBe('Montant');
+    expect(colonne.firstElementChild?.hasAttribute('data-tf-montant-intitule')).toBe(true);
+    expect(colonne.querySelector('input')).toBe(montant());
   });
   it('le 04/12/2026 : 2026 proposée, affichage normal (ni rouge ni bulle)', async () => {
     G.__svavAujourdhui = '2026-12-04';

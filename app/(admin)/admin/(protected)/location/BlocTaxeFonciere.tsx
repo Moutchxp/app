@@ -74,13 +74,16 @@ export function ChampAnneeAvis({ valeur, onChange, aujourdhui, reglage, libelle 
   );
 }
 
-/** Le CHAMP montant (euros, virgule décimale). */
-export function ChampMontantTf({ valeur, onChange, libelle, repere }: { valeur: string; onChange: (v: string) => void; libelle: string; repere: string }) {
+/** Le CHAMP montant (euros, virgule décimale). `intitule` : le petit intitulé juste au-dessus du champ (« Montant »), au niveau de « Année de l'avis ». */
+export function ChampMontantTf({ valeur, onChange, libelle, repere, intitule }: { valeur: string; onChange: (v: string) => void; libelle: string; repere: string; intitule?: string }) {
   return (
     <label className="loc-champ tf-montant-champ" data-tf-montant={repere}>
       <span className="tf-montant-libelle">{libelle}</span>
-      <span className="tf-montant-saisie"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250"
-        onChange={(e) => onChange(e.currentTarget.value)} /><span aria-hidden="true">€</span></span>
+      <span className="tf-montant-colonne">
+        {intitule !== undefined && <span className="tf-montant-intitule" data-tf-montant-intitule>{intitule}</span>}
+        <span className="tf-montant-saisie"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250"
+          onChange={(e) => onChange(e.currentTarget.value)} /><span aria-hidden="true">€</span></span>
+      </span>
     </label>
   );
 }
@@ -210,7 +213,7 @@ export function BlocTaxeFonciere({ lotId, lecture, saisie, onSaisie, onHistoriqu
   return (
     <div className="tf-bloc" data-tf-bloc>
       <div className="tf-champs">
-        <ChampMontantTf valeur={saisie.montant} onChange={(v) => onSaisie({ ...saisie, montant: v, confirmer: false })} libelle="Montant de la dernière taxe foncière connue" repere="fiche" />
+        <ChampMontantTf valeur={saisie.montant} onChange={(v) => onSaisie({ ...saisie, montant: v, confirmer: false })} libelle="Montant de la dernière taxe foncière connue" repere="fiche" intitule="Montant" />
         <ChampAnneeAvis valeur={saisie.annee} onChange={(v) => onSaisie({ ...saisie, annee: v, confirmer: false })} aujourdhui={aujourdhui} reglage={reglage} repere="fiche" />
       </div>
       {collision !== null && <label className="loc-coche tf-confirmer" data-tf-confirmer>
@@ -231,7 +234,10 @@ export const CSS_TAXE_FONCIERE = `
 .tf-champs{display:grid;grid-template-columns:minmax(0,1fr) min-content;grid-template-areas:"lib lib" "mont an";column-gap:14px;row-gap:6px;align-items:end}
 .tf-champs > .tf-montant-champ{display:contents}
 .tf-champs .tf-montant-libelle{grid-area:lib}
-.tf-champs .tf-montant-saisie{grid-area:mont}
+.tf-champs .tf-montant-colonne{grid-area:mont}
+/* 🔴 (Arno, 04/12/2026) « Montant » au-dessus du champ, au niveau de « Année de l'avis » : même style (celui du libellé du champ), même écart ;
+   les deux colonnes alignées en bas — les champs à la même hauteur, les deux intitulés sur leur ligne du bas */
+.tf-montant-colonne{display:flex;flex-direction:column;gap:inherit;min-width:0}
 .tf-champs > .tf-annee-champ{grid-area:an}
 @container (max-width:259px){ .tf-champs{grid-template-columns:minmax(0,1fr);grid-template-areas:"lib" "mont" "an"} }
 @media (max-width:420px){ .tf-champs{grid-template-columns:minmax(0,1fr);grid-template-areas:"lib" "mont" "an"} }
