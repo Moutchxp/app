@@ -92,6 +92,14 @@ export interface DelaisImap {
 }
 /** Valeurs par défaut d'imapflow 1.6.6 (imap-flow.js:55/253-261), rendues explicites : le fonctionnement normal ne change pas. */
 export const DELAIS_IMAP: Readonly<DelaisImap> = { connexionMs: 90_000, accueilMs: 16_000, socketMs: 300_000 };
+/**
+ * 🔴🔴 (Arno, 04/12/2026 — alertes « Relève Gestion : aucune passe réussie depuis 10-12 min » en boucle la nuit) LES DÉLAIS DE LA RELÈVE GESTION, plus courts
+ * que ceux d'imapflow : une connexion Gmail qui se fige (aucun octet) retenait la passe jusqu'à 5 MIN par opération (inactivité par défaut), et la passe
+ * suivante — 60 s plus tard — n'arrivait qu'après le seuil de la surveillance. Ici, un lien mort rend la main en 90 s (inactivité) ou 30 s (connexion) :
+ * la passe échoue proprement (« erreur », journalisée) et la suivante réessaie une minute après. Un téléchargement normal fait passer des octets en continu :
+ * il n'est pas concerné. La veille (Permis) et les autres clients gardent les délais d'avant.
+ */
+export const DELAIS_IMAP_RELEVE_GESTION: Readonly<DelaisImap> = { connexionMs: 30_000, accueilMs: 16_000, socketMs: 90_000 };
 
 /** Options des clients de relève et d'envoyés. `delais` sert aux épreuves ; `surErreur` remplace l'écouteur par défaut. */
 export interface OptionsClientImap {
@@ -429,7 +437,7 @@ export function piecesDeStructure(noeud: unknown): PieceLegere[] {
   }];
 }
 
-export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error) => void): ClientApprofondi & {
+export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error) => void, delais?: Partial<DelaisImap>): ClientApprofondi & {
   telechargerEntetes(uid: number): Promise<MessageLeger>;
   messageIdsDesUids(uids: number[]): Promise<Map<number, string>>;
   uidValidite(): string | null;
@@ -440,6 +448,9 @@ export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error)
     secure: compte.tls,
     auth: { user: compte.user, pass: compte.pass },
     logger: false,
+    // 🔴 (04/12/2026) délais explicites SEULEMENT si l'appelant les donne (la relève Gestion) ; sinon ceux d'imapflow, comme avant
+    ...(delais !== undefined ? { connectionTimeout: delais.connexionMs ?? DELAIS_IMAP.connexionMs, greetingTimeout: delais.accueilMs ?? DELAIS_IMAP.accueilMs,
+      socketTimeout: delais.socketMs ?? DELAIS_IMAP.socketMs } : {}),
   });
   if (surErreur) client.on('error', surErreur); // opt-in : sans cet argument, rien n'est attaché (cf. en-tête)
   let uidValidity: string | null = null; // renseignée à l'ouverture d'un dossier (cf. ouvrirBoite)

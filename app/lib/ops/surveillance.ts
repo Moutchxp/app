@@ -33,6 +33,11 @@ export const SEUILS = {
   sauvegardeHeuresMax: 26,
   disqueMax: 0.85,
   releveMinutesMax: 10,
+  /**
+   * 🔴🔴 (Arno, 04/12/2026) LA MARGE DE CONFIRMATION de la relève : le retard doit DURER — vu au-delà de 10 min, puis encore là 10 min plus tard (soit au moins
+   * 20 min sans passe réussie) — avant le mail. Une passe lente isolée (10-12 min) ne fait plus « ⚠ » puis « ✅ » ; une vraie panne est toujours signalée.
+   */
+  releveConfirmationMinutes: 10,
   rappelHeures: 6,
   echecEnvoiAttenteMinutes: 30,
 } as const;
@@ -133,6 +138,11 @@ export interface Probleme {
   titreResolu?: string;
   /** Rappel tous les N jours CIVILS (heure de Paris), au lieu du rappel toutes les 6 h — le certificat https. */
   rappelJours?: number;
+  /**
+   * 🔴🔴 (04/12/2026) Délai de CONFIRMATION : le problème n'est annoncé que s'il est vu sans interruption depuis au moins N minutes (noté dans `Etat.enAttente`) ;
+   * disparu avant : aucun mail (ni « ⚠ », ni « ✅ »). Absent : annoncé dès la première passe, comme avant.
+   */
+  confirmerMinutes?: number;
 }
 export interface LigneControle {
   quoi: string;
@@ -270,11 +280,12 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
   }
   if (!releveActive) sansObjet('Relève Gestion (fraîcheur)', 'relève non activée — pas surveillée');
   else if (!baseOk) sansObjet('Relève Gestion (fraîcheur)', 'non vérifiable : base injoignable');
-  else if (!releve) ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: 'Relève Gestion : aucune passe réussie', detail: 'aucune passe « ok » dans gestion_releve_run' });
+  else if (!releve) ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: 'Relève Gestion : aucune passe réussie', detail: 'aucune passe « ok » dans gestion_releve_run', confirmerMinutes: SEUILS.releveConfirmationMinutes });
   else {
     const minutes = Math.floor((maintenant.getTime() - releve.getTime()) / 60_000);
     if (minutes < SEUILS.releveMinutesMax) ok('Relève Gestion (fraîcheur)', `dernière passe réussie il y a ${minutes} min`);
-    else ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: `Relève Gestion : aucune passe réussie depuis ${minutes} min`, detail: `dernière passe réussie le ${dateLisible(releve)}` });
+    else ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: `Relève Gestion : aucune passe réussie depuis ${minutes} min`, detail: `dernière passe réussie le ${dateLisible(releve)}`,
+      confirmerMinutes: SEUILS.releveConfirmationMinutes });
   }
 
   return { lignes, problemes };
@@ -294,6 +305,8 @@ export interface Etat {
   problemes: Record<string, ProblemeSuivi>;
   dernierRecap?: string; // AAAA-MM-JJ (heure de Paris)
   envoiEnEchec?: { depuis: string; prochainEssai: string; motif: string };
+  /** 🔴🔴 (04/12/2026) les problèmes à confirmer (`Probleme.confirmerMinutes`), vus mais pas encore annoncés : clé → première vue (ISO) */
+  enAttente?: Record<string, string>;
 }
 
 export const ETAT_VIDE: Etat = { version: 1, problemes: {} };
@@ -352,6 +365,30 @@ function blocControles(lignes: LigneControle[]): string[] {
 }
 
 /**
+ * 🔴🔴 (Arno, 04/12/2026) LA MARGE DE CONFIRMATION : note la première vue de chaque problème à confirmer qui n'est pas encore annoncé, et oublie ceux qui ont
+ * disparu (ou qui sont annoncés). Rend l'état d'entrée tel quel s'il n'y a rien à changer. PUR.
+ */
+export function noterEnAttente(etat: Etat, controles: Controles, maintenant: Date): Etat {
+  const avant = etat.enAttente ?? {};
+  const apres: Record<string, string> = {};
+  for (const p of controles.problemes) {
+    if (!p.confirmerMinutes || etat.problemes[p.cle]) continue;
+    apres[p.cle] = avant[p.cle] ?? maintenant.toISOString();
+  }
+  const memes = Object.keys(apres).length === Object.keys(avant).length && Object.entries(apres).every(([k, v]) => avant[k] === v);
+  if (memes) return etat;
+  const e: Etat = { ...etat, enAttente: apres };
+  if (Object.keys(apres).length === 0) delete e.enAttente;
+  return e;
+}
+/** Le problème à confirmer est-il confirmé (vu sans interruption depuis assez longtemps) ? Sans délai de confirmation : oui. PUR. */
+function confirme(etat: Etat, p: Probleme, maintenant: Date): boolean {
+  if (!p.confirmerMinutes) return true;
+  const vu = etat.enAttente?.[p.cle];
+  return vu !== undefined && maintenant.getTime() - Date.parse(vu) >= p.confirmerMinutes * 60_000;
+}
+
+/**
  * Décide des mails d'une passe. PUR. Nouveaux problèmes, rappels (≥ 6 h depuis le dernier mail ; tous les N jours civils
  * pour un problème à `rappelJours`, le certificat https) et résolus partent dans
  * UN seul mail ; le récapitulatif quotidien, s'il est dû, dans un second.
@@ -360,7 +397,8 @@ export function planifier(etat: Etat, controles: Controles, maintenant: Date, re
   const envois: Envoi[] = [];
   const iso = maintenant.toISOString();
   const actuels = new Map(controles.problemes.map((p) => [p.cle, p]));
-  const nouveaux = controles.problemes.filter((p) => !etat.problemes[p.cle]);
+  // 🔴🔴 (04/12/2026) un problème à confirmer n'est « nouveau » qu'une fois confirmé (`noterEnAttente` a noté sa première vue)
+  const nouveaux = controles.problemes.filter((p) => !etat.problemes[p.cle] && confirme(etat, p, maintenant));
   const rappels = controles.problemes.filter((p) => {
     const s = etat.problemes[p.cle];
     if (!s) return false;
@@ -390,10 +428,17 @@ export function planifier(etat: Etat, controles: Controles, maintenant: Date, re
       mail: { sujet: tronquer(`${PREFIXE_OBJET} ${sujet}`), corps: corps.join('\n') },
       appliquer: (e) => {
         const problemes = { ...e.problemes };
-        for (const p of nouveaux) problemes[p.cle] = { titre: p.titre, detail: p.detail, depuis: iso, dernierEnvoi: iso, ...(p.titreResolu ? { titreResolu: p.titreResolu } : {}) };
+        // « depuis » : la PREMIÈRE vue (un problème confirmé a commencé avant le mail)
+        const enAttente = { ...(e.enAttente ?? {}) };
+        for (const p of nouveaux) {
+          problemes[p.cle] = { titre: p.titre, detail: p.detail, depuis: enAttente[p.cle] ?? iso, dernierEnvoi: iso, ...(p.titreResolu ? { titreResolu: p.titreResolu } : {}) };
+          delete enAttente[p.cle];
+        }
         for (const p of rappels) if (problemes[p.cle]) problemes[p.cle] = { ...problemes[p.cle], titre: p.titre, detail: p.detail, dernierEnvoi: iso };
         for (const [cle] of resolus) delete problemes[cle];
-        return { ...e, problemes };
+        const suite: Etat = { ...e, problemes, enAttente };
+        if (Object.keys(enAttente).length === 0) delete suite.enAttente;
+        return suite;
       },
     });
   }

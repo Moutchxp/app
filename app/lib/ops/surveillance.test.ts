@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  cleUnite, controler, ETAT_VIDE, executer, lireEtat, lireReglages, planifier, planifierEchecUnite, REGLAGES_DEFAUT,
-  rendreEssai, type Controles, type Etat, type EtatUnite, type Mail, type Sondes,
+  cleUnite, controler, ETAT_VIDE, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, REGLAGES_DEFAUT,
+  rendreEssai, SEUILS, type Controles, type Etat, type EtatUnite, type Mail, type Sondes,
 } from './surveillance';
 
 // Horloge simulée : 14/10/2026 10:00 heure de Paris (UTC+2) — la même quel que soit le fuseau du processus.
@@ -313,5 +313,65 @@ describe('réglages, état, essai', () => {
     const texte = rendreEssai(c, planifier(lireEtat(null), c, T0, SANS_RECAP, 'm'), 'a.jorel@sansvisavis.com');
     expect(texte).toContain('Objet : [SVAV serveur] ⚠ 2 problèmes : Disque / plein à 90 % ; Espace OVH plein à 90 %');
     expect(texte).toContain('aucun mail envoyé');
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 04/12/2026) « ⚠ Relève Gestion : aucune passe réussie depuis 10-12 min » puis « ✅ Résolu », en boucle toute la nuit : LA MARGE DE CONFIRMATION.
+ * On rejoue la vraie passe de la surveillance (contrôles → première vue notée → mails → état), toutes les 5 min, avec l'âge de la dernière passe réussie.
+ */
+describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalée', () => {
+  /** Une suite de passes de la surveillance, toutes les 5 min ; `ages` : l'âge (min) de la dernière passe réussie à chaque contrôle. */
+  async function rejouer(ages: (number | null)[], depart = T0, etat0 = lireEtat(null)) {
+    let etat = etat0; const mails: string[][] = []; const lignesReleve: (boolean | null)[] = [];
+    for (const [i, age] of ages.entries()) {
+      const t = plus(depart, i * 5);
+      const c = await controler(sondesSaines(t, { base: async () => ({ derniereReleveOk: age === null ? null : plus(t, -age) }) }, { 'svav-gestion-continu.service': ACTIF }), SANS_RECAP, t);
+      lignesReleve.push(c.lignes.find((l) => l.quoi === 'Relève Gestion (fraîcheur)')?.ok ?? null);
+      const base = noterEnAttente(etat, c, t);
+      const envois = planifier(base, c, t, SANS_RECAP, 'svav-prod');
+      mails.push(envois.map((e) => e.mail.sujet));
+      etat = await executer(base, envois, async () => undefined, t, () => undefined);
+    }
+    return { etat, mails: mails.flat(), lignesReleve };
+  }
+  it('la nuit du 04/12 : des passes lentes isolées (11 ou 12 min) → AUCUN mail, ni « ⚠ » ni « ✅ »', async () => {
+    const { etat, mails, lignesReleve } = await rejouer([1, 6, 11, 1, 1, 1, 1, 12, 2, 1, 1, 11, 1]);
+    // le contrôle VOIT bien les retards (la ligne de l'état des contrôles le dit) — seul le mail attend la confirmation
+    expect(lignesReleve).toEqual([true, true, false, true, true, true, true, false, true, true, true, false, true]);
+    expect(mails).toEqual([]);
+    expect(etat.enAttente).toBeUndefined();
+    expect(etat.problemes).toEqual({});
+  });
+  it('🔴 une vraie panne (plus aucune passe réussie) : UN mail dès que le retard a duré 10 min de plus (≥ 20 min), puis plus rien jusqu’au rappel de 6 h ; UN « Résolu » au retour', async () => {
+    const { etat, mails } = await rejouer([1, 6, 11, 16, 21, 26, 31, 36, 1]);
+    expect(mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 21 min', '[SVAV serveur] ✅ Résolu : Relève Gestion : aucune passe réussie depuis 21 min']);
+    expect(etat.problemes).toEqual({});
+  });
+  it('« depuis » = la PREMIÈRE vue du retard (pas l’heure du mail) ; la première vue ne s’efface pas tant que le retard dure', async () => {
+    const { etat } = await rejouer([11, 16, 21]);
+    expect(etat.problemes.releve.depuis).toBe(T0.toISOString());
+    expect(etat.enAttente).toBeUndefined();
+    const e2 = await rejouer([11, 16]);
+    expect(e2.etat.enAttente).toEqual({ releve: T0.toISOString() });
+    expect(e2.mails).toEqual([]);
+  });
+  it('un retard qui revient juste après une passe réussie repart de zéro (la marge recommence) ; aucune passe « ok » du tout : même règle', async () => {
+    expect((await rejouer([11, 16, 1, 11, 16])).mails).toEqual([]);
+    expect((await rejouer([null, null, null])).mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie']);
+  });
+  it('les AUTRES contrôles ne changent pas : un problème sans marge (disque plein) part dès la première passe', async () => {
+    const t = T0;
+    const c = await controler(sondesSaines(t, { occupation: async (ch) => (ch === '/' ? 0.91 : 0.5) }), SANS_RECAP, t);
+    const base = noterEnAttente(lireEtat(null), c, t);
+    expect(base.enAttente).toBeUndefined();
+    expect(planifier(base, c, t, SANS_RECAP, 'svav-prod').map((e) => e.mail.sujet)).toEqual(['[SVAV serveur] ⚠ Disque / plein à 91 %']);
+  });
+  it('l’état d’une passe sans changement est RENDU tel quel (aucune écriture inutile du fichier d’état)', async () => {
+    const t = T0;
+    const c = await controler(sondesSaines(t), SANS_RECAP, t);
+    const e = lireEtat(null);
+    expect(noterEnAttente(e, c, t)).toBe(e);
+    expect(SEUILS.releveConfirmationMinutes).toBe(10);
   });
 });

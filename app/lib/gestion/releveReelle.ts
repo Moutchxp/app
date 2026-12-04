@@ -83,9 +83,10 @@ export function depsReellesReleve(journal?: (ligne: string) => void, options: Op
     const { lireCompteImap } = await import('../email');
     const compte = lireCompteImap(''); // compte PAR DÉFAUT = la boîte qui porte le libellé de gestion
     if (compte === null) return null;  // profil inactif : rien à relever, ce n'est pas une erreur
-    const { creerClientApprofondi } = await import('../email/imap');
+    const { creerClientApprofondi, DELAIS_IMAP_RELEVE_GESTION } = await import('../email/imap');
     const etat = nouvelEtat();
-    const brut = creerClientApprofondi(compte, noterErreur(etat)) as unknown as ClientDossier;
+    // 🔴🔴 (04/12/2026) des délais courts : un lien Gmail figé fait échouer la passe en 90 s au plus, au lieu de la retenir 5 min par opération
+    const brut = creerClientApprofondi(compte, noterErreur(etat), DELAIS_IMAP_RELEVE_GESTION) as unknown as ClientDossier;
     return surveiller(brut, etat);
   };
 

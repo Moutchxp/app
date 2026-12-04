@@ -56,7 +56,8 @@ vi.mock('imapflow', async () => {
   return { ImapFlow: FauxImapFlow };
 });
 
-import { creerClientBoite, creerClientEnvoyes, DELAIS_IMAP, ErreurConnexionImap } from './imap';
+import { creerClientApprofondi, creerClientBoite, creerClientEnvoyes, DELAIS_IMAP, DELAIS_IMAP_RELEVE_GESTION, ErreurConnexionImap } from './imap';
+import { readFileSync } from 'node:fs';
 import { executerReleveManuelle, executerReleveDemandee, type DepsReleveAuto } from '../veille/releveAuto';
 
 type Faux = EventEmitter & { options: Record<string, unknown>; fermetures: number; logouts: number; ouvertures: { chemin: string; opts: unknown }[]; couperAuRepos(): void };
@@ -71,6 +72,21 @@ describe('MESURE — sans écouteur, l’émission d’« error » JETTE (le mé
   it('un EventEmitter Node qui émet « error » sans écouteur lève l’erreur — c’est ce que fait ImapFlow.emitError', () => {
     const nu = new EventEmitter();
     expect(() => nu.emit('error', new Error('read ECONNRESET'))).toThrow('read ECONNRESET');
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) la relève GESTION : des délais courts — un lien Gmail figé ne retient plus la passe 5 min par opération', () => {
+  it('le client de la relève Gestion : connexion 30 s, accueil 16 s, inactivité 90 s', () => {
+    expect(DELAIS_IMAP_RELEVE_GESTION).toEqual({ connexionMs: 30_000, accueilMs: 16_000, socketMs: 90_000 });
+    creerClientApprofondi(COMPTE, () => undefined, DELAIS_IMAP_RELEVE_GESTION);
+    expect(derniere().options).toMatchObject({ connectionTimeout: 30_000, greetingTimeout: 16_000, socketTimeout: 90_000 });
+  });
+  it('sans délais donnés (la veille Permis) : rien ne change — les valeurs d’imapflow, comme avant', () => {
+    creerClientApprofondi(COMPTE);
+    expect(Object.keys(derniere().options).filter((k) => /Timeout$/.test(k))).toEqual([]);
+  });
+  it('la relève Gestion (releveReelle) crée bien son client avec ces délais', () => {
+    expect(readFileSync('app/lib/gestion/releveReelle.ts', 'utf8')).toContain('creerClientApprofondi(compte, noterErreur(etat), DELAIS_IMAP_RELEVE_GESTION)');
   });
 });
 

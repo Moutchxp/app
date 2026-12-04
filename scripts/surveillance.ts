@@ -24,7 +24,7 @@ import path from 'node:path';
 import { lireConfigEmail, obtenirTransporteur } from '../app/lib/email';
 import { ENTETE_AUTO_EMISSION, VALEUR_AUTO_EMISSION } from '../app/lib/email/enteteAuto';
 import {
-  controler, executer, lireEtat, lireReglages, planifier, planifierEchecUnite, rendreEssai, type Envoi, type Etat, type Expedier,
+  controler, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, rendreEssai, type Envoi, type Etat, type Expedier,
 } from '../app/lib/ops/surveillance';
 import { finDuJournal, sondesSysteme } from '../app/lib/ops/surveillanceSysteme';
 
@@ -63,13 +63,16 @@ async function main(): Promise<void> {
 
   let envois: Envoi[];
   let controles = null;
+  // 🔴🔴 (04/12/2026) l'état de la passe : les problèmes à confirmer y notent leur première vue (marge de confirmation)
+  let base = etat;
   if (UNITE) {
     const e = planifierEchecUnite(etat, UNITE, await finDuJournal(UNITE), maintenant, machine);
     envois = e ? [e] : [];
     if (!e) console.log(`[surveillance] échec de ${UNITE} déjà signalé il y a moins de 6 h : pas de nouveau mail.`);
   } else {
     controles = await controler(sondesSysteme(process.env.DATABASE_URL), reglages, maintenant);
-    envois = planifier(etat, controles, maintenant, reglages, machine);
+    base = noterEnAttente(etat, controles, maintenant);
+    envois = planifier(base, controles, maintenant, reglages, machine);
   }
 
   if (ESSAI) {
@@ -81,7 +84,7 @@ async function main(): Promise<void> {
     const n = controles.problemes.length;
     console.log(`[surveillance] ${controles.lignes.length} contrôles, ${n} problème(s)${n ? ` : ${controles.problemes.map((p) => p.titre).join(' ; ')}` : ''}.`);
   }
-  const apres = await executer(etat, envois, expediteur(reglages.destinataire), maintenant, (m) => console.error(m));
+  const apres = await executer(base, envois, expediteur(reglages.destinataire), maintenant, (m) => console.error(m));
   if (apres !== etat) await ecrireFichierEtat(apres);
 }
 

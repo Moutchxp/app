@@ -122,7 +122,8 @@ describe('garantie STATIQUE — le module reste pur, et imap.ts reste opt-in', (
 
   it('la relève RÉELLE fournit bien l’écouteur ET l’enveloppe (sinon tout ceci ne servirait à rien)', () => {
     const src = readFileSync('app/lib/gestion/releveReelle.ts', 'utf8');
-    expect(src).toContain('creerClientApprofondi(compte, noterErreur(etat))');
+    // 🔴 (04/12/2026) l'écouteur d'erreur, ET les délais courts de la relève Gestion
+    expect(src).toContain('creerClientApprofondi(compte, noterErreur(etat), DELAIS_IMAP_RELEVE_GESTION)');
     expect(src).toContain('surveiller(brut, etat)');
   });
 });
