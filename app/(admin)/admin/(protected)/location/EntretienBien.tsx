@@ -60,6 +60,9 @@ export function versEnvoiEntretien(s: SaisieEntretien, o: { toutConfirme?: boole
   };
 }
 
+/** L'intitulé du champ date d'un entretien (suivi de « (facultatif) » en petit gris). */
+export const MOT_DATE_ANNIVERSAIRE = 'Date anniversaire';
+
 /** Les choix du sélecteur « Périodicité » (1 à 120 mois). */
 const OPTIONS_PERIODICITE = PERIODICITES.map((n) => ({ id: n, libelle: libellePeriodicite(n) }));
 
@@ -98,10 +101,13 @@ export function BlocEntretien({ valeur, onChange, obligatoire = false, manques, 
       <label className="loc-coche"><input type="checkbox" checked={s[k].coche}
         onChange={(e) => onChange({ ...s, [k]: { ...s[k], coche: e.target.checked, date: e.target.checked ? s[k].date : '',
           ...(e.target.checked && s[k].enregistree === null ? { periodicite: defauts[k] ?? s[k].periodicite } : {}) } })} /> {mot}</label>
-      <label className="loc-champ">Date anniversaire d’entretien (facultative)
-        <input type="date" value={s[k].date} disabled={!s[k].coche} onChange={(e) => onChange({ ...s, [k]: { ...s[k], date: e.target.value } })} /></label>
-      <ChampPeriodicite valeur={s[k].periodicite} desactive={!s[k].coche} repere={k}
-        onChange={(n) => changerPeriodicite(s[k], `la périodicité ${k === 'chaudiere' ? 'de la chaudière' : 'du ramonage'}`, n, (p) => onChange({ ...s, [k]: { ...s[k], ...p } }))} />
+      {/* 🔴 (Arno, 04/12/2026) 2e rangée : la date et la périodicité côte à côte, à parts égales (l'une sous l'autre sur un écran étroit) */}
+      <div className="loc-entretien-champs">
+        <label className="loc-champ loc-entretien-date"><span>{MOT_DATE_ANNIVERSAIRE} <span className="loc-entretien-facultatif">(facultatif)</span></span>
+          <input type="date" value={s[k].date} disabled={!s[k].coche} onChange={(e) => onChange({ ...s, [k]: { ...s[k], date: e.target.value } })} /></label>
+        <ChampPeriodicite valeur={s[k].periodicite} desactive={!s[k].coche} repere={k}
+          onChange={(n) => changerPeriodicite(s[k], `la périodicité ${k === 'chaudiere' ? 'de la chaudière' : 'du ramonage'}`, n, (p) => onChange({ ...s, [k]: { ...s[k], ...p } }))} />
+      </div>
     </div>
   );
   return (
@@ -124,16 +130,21 @@ export function BlocEntretien({ valeur, onChange, obligatoire = false, manques, 
           {ligne('ramonage', 'Ramonage')}
           {s.autres.map((a, i) => (
             <div key={a.cle} className="loc-entretien-ligne" data-entretien="autre">
-              <label className="loc-champ"><span>Autre entretien <span className="loc-oblig">*</span></span>
-                <input value={a.nom} maxLength={120} placeholder="ex. Climatisation, VMC, adoucisseur"
-                  onChange={(e) => onChange({ ...s, autres: s.autres.map((x, j) => (j === i ? { ...x, nom: e.target.value } : x)) })} /></label>
-              <label className="loc-champ">Date anniversaire (facultative)
-                <input type="date" value={a.date} onChange={(e) => onChange({ ...s, autres: s.autres.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)) })} /></label>
-              <ChampPeriodicite valeur={a.periodicite} repere={`autre-${i}`}
-                onChange={(n) => changerPeriodicite(a, `la périodicité de « ${a.nom.trim() || 'Autre entretien'} »`, n,
-                  (p) => onChange({ ...s, autres: s.autres.map((x, j) => (j === i ? { ...x, ...p } : x)) }))} />
-              <button type="button" className="svv-btn svv-btn-outline gst-btn loc-entretien-suppr" aria-label={`Supprimer l’entretien ${a.nom || i + 1}`}
-                onClick={() => onChange({ ...s, autres: s.autres.filter((_, j) => j !== i) })}>Supprimer</button>
+              {/* 🔴 (Arno, 04/12/2026) 1re rangée : le nom (toute la largeur) et « Supprimer » ; 2e rangée : la date et la périodicité */}
+              <div className="loc-entretien-tete">
+                <label className="loc-champ loc-entretien-nom"><span>Autre entretien <span className="loc-oblig">*</span></span>
+                  <input value={a.nom} maxLength={120} placeholder="ex. Climatisation, VMC, adoucisseur"
+                    onChange={(e) => onChange({ ...s, autres: s.autres.map((x, j) => (j === i ? { ...x, nom: e.target.value } : x)) })} /></label>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn loc-entretien-suppr" aria-label={`Supprimer l’entretien ${a.nom || i + 1}`}
+                  onClick={() => onChange({ ...s, autres: s.autres.filter((_, j) => j !== i) })}>Supprimer</button>
+              </div>
+              <div className="loc-entretien-champs">
+                <label className="loc-champ loc-entretien-date"><span>{MOT_DATE_ANNIVERSAIRE} <span className="loc-entretien-facultatif">(facultatif)</span></span>
+                  <input type="date" value={a.date} onChange={(e) => onChange({ ...s, autres: s.autres.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)) })} /></label>
+                <ChampPeriodicite valeur={a.periodicite} repere={`autre-${i}`}
+                  onChange={(n) => changerPeriodicite(a, `la périodicité de « ${a.nom.trim() || 'Autre entretien'} »`, n,
+                    (p) => onChange({ ...s, autres: s.autres.map((x, j) => (j === i ? { ...x, ...p } : x)) }))} />
+              </div>
               {manques?.autre?.(i)}
             </div>
           ))}
@@ -153,12 +164,19 @@ export function BlocEntretien({ valeur, onChange, obligatoire = false, manques, 
 
 export const CSS_ENTRETIEN = `
 .loc-entretiens{display:flex;flex-direction:column;gap:14px}
-.loc-entretien-ligne{display:grid;grid-template-columns:minmax(0,1fr);gap:10px 18px;align-items:end;border:1px solid var(--color-svv-line);border-radius:16px;padding:12px 14px;background:var(--color-svv-field)}
-/* 🔴 (Arno, 01/12/2026) la date plus etroite, la periodicite juste a droite sur la meme ligne ; au telephone (une colonne) l une sous l autre */
-@media (min-width:760px){ .loc-entretien-ligne{grid-template-columns:minmax(10rem,14rem) minmax(0,13rem) minmax(0,13rem)}
-  /* un « Autre entretien » : son nom sur toute la largeur (il garde sa place), puis date, periodicite et Supprimer sur la meme ligne */
-  .loc-entretien-ligne[data-entretien="autre"]{grid-template-columns:minmax(0,13rem) minmax(0,13rem) max-content}
-  .loc-entretien-ligne[data-entretien="autre"] > label.loc-champ:first-child{grid-column:1 / -1} }
+/* 🔴 (Arno, 04/12/2026) une carte par entretien, en DEUX rangées : ① la case et le nom (ou le nom saisi et « Supprimer »), toute la largeur ;
+   ② la date et la périodicité côte à côte, chacune la moitié, avec un écart net, intitulés et champs alignés ; carte de moins de 300 px ou
+   téléphone : l'une sous l'autre, chaque intitulé au-dessus de son champ, rien de tronqué */
+.loc-entretien-ligne{display:flex;flex-direction:column;gap:10px;border:1px solid var(--color-svv-line);border-radius:16px;padding:12px 14px;background:var(--color-svv-field);container-type:inline-size}
+.loc-entretien-champs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;align-items:end}
+@container (max-width:299px){ .loc-entretien-champs{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:420px){ .loc-entretien-champs{grid-template-columns:minmax(0,1fr)} }
+.loc-entretien-champs > .loc-champ{min-width:0}
+.loc-entretien-champs input[type=date]{width:100%;min-width:0;box-sizing:border-box}
+.loc-entretien-date > span{white-space:nowrap}
+.loc-entretien-facultatif{font-size:.8em;font-weight:400;color:var(--color-svv-muted)}
+.loc-entretien-tete{display:flex;align-items:flex-end;gap:10px 14px;flex-wrap:wrap}
+.loc-entretien-tete > .loc-entretien-nom{flex:1 1 14rem;min-width:0}
 .loc-coche{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:700;color:var(--color-svv-ink);cursor:pointer}
 .loc-coche input{width:22px;height:22px;accent-color:var(--color-svv-red)}
 .loc-entretien-ligne input:disabled{background:var(--color-svv-field);color:var(--color-svv-muted);cursor:not-allowed}

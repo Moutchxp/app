@@ -297,9 +297,13 @@ describe('🔴🔴 Arno (01/12/2026, 10h50) — « Périodicité » à droite de
     const bloc = () => container.querySelector('[data-entretien-bloc]') as HTMLElement;
     await act(async () => { (bloc().querySelector('[data-entretien-reponse="oui"]') as HTMLButtonElement).click(); });
     const chaudiere = () => bloc().querySelector('[data-entretien="chaudiere"]') as HTMLElement;
-    // l'ordre des champs : la case, la date, la périodicité (juste à droite)
-    expect([...chaudiere().children].map((c) => c.className)).toEqual(['loc-coche', 'loc-champ', 'loc-champ loc-entretien-periodicite']);
-    expect(chaudiere().children[1].textContent).toBe('Date anniversaire d’entretien (facultative)');
+    // 🔴 (Arno, 04/12/2026) deux rangées : ① la case et le nom ; ② la date puis la périodicité, côte à côte
+    expect([...chaudiere().children].map((c) => c.className)).toEqual(['loc-coche', 'loc-entretien-champs']);
+    expect([...chaudiere().querySelector('.loc-entretien-champs')!.children].map((c) => c.className)).toEqual(['loc-champ loc-entretien-date', 'loc-champ loc-entretien-periodicite']);
+    expect(chaudiere().querySelector('.loc-entretien-date > span')?.textContent).toBe('Date anniversaire (facultatif)');
+    expect(chaudiere().querySelector('.loc-entretien-date .loc-entretien-facultatif')?.textContent).toBe('(facultatif)');
+    // rien de désactivé de plus qu'avant : la date, inactive tant que la case n'est pas cochée (comme avant)
+    expect((chaudiere().querySelector('input[type="date"]') as HTMLInputElement).disabled).toBe(true);
     expect(chaudiere().querySelector('.loc-entretien-periodicite > span')?.textContent).toBe('Périodicité');
     expect(per(chaudiere(), 'chaudiere').textContent).toContain('12 mois (1 an)');
     expect(per(chaudiere(), 'chaudiere').closest('[aria-disabled="true"], [disabled], .lch--desactive') ?? per(chaudiere(), 'chaudiere').getAttribute('aria-disabled')).toBeTruthy();
@@ -351,12 +355,13 @@ describe('🔴🔴 Arno (01/12/2026, 10h50) — « Périodicité » à droite de
       { sorte: 'autre', nom: 'VMC', dateAnniversaire: '', periodiciteMois: 3, periodiciteConfirmee: true }] } });
   });
 
-  it('la mise en page : date plus étroite et périodicité sur la même ligne à l’ordinateur ; à 390 px, l’une sous l’autre (une colonne) ; rien d’autre ne change', async () => {
+  it('🔴 (Arno, 04/12/2026) la mise en page : deux rangées par carte ; la date et la périodicité à parts égales ; l’une sous l’autre sur une carte de moins de 300 px ou un téléphone', async () => {
     const { CSS_ENTRETIEN } = await import('./EntretienBien');
     const css = CSS_ENTRETIEN.replace(/\s+/g, ' ');
-    expect(css).toContain('.loc-entretien-ligne{display:grid;grid-template-columns:minmax(0,1fr);');
-    expect(css).toContain('@media (min-width:760px){ .loc-entretien-ligne{grid-template-columns:minmax(10rem,14rem) minmax(0,13rem) minmax(0,13rem)}');
-    expect(css).toContain('.loc-entretien-ligne[data-entretien="autre"]{grid-template-columns:minmax(0,13rem) minmax(0,13rem) max-content}');
-    expect(css).toContain('.loc-entretien-ligne[data-entretien="autre"] > label.loc-champ:first-child{grid-column:1 / -1} }');
+    expect(css).toContain('.loc-entretien-ligne{display:flex;flex-direction:column;');
+    expect(css).toContain('.loc-entretien-champs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;align-items:end}');
+    expect(css).toContain('@container (max-width:299px){ .loc-entretien-champs{grid-template-columns:minmax(0,1fr)} }');
+    expect(css).toContain('@media (max-width:420px){ .loc-entretien-champs{grid-template-columns:minmax(0,1fr)} }');
+    expect(css).toContain('.loc-entretien-date > span{white-space:nowrap}');
   });
 });
