@@ -121,6 +121,9 @@ export interface ContenuTache {
   /** 🔴 Arno (11/11/2026, 469 / 470) — le type, et le créneau de 30 min d'une tâche SANS heure (`placeDansAgenda`). */
   sorte?: 'rdv' | 'tache';
   creneau?: string | null;
+  /** 🔴 Arno (04/12/2026) — le rendez-vous d'une pré-visite ou d'un état des lieux de sortie : SON titre et SA description (HTML),
+   *  composés par `rdvAgendaPreavis.ts`, à la place du titre « Tâche gestion — … » et du texte de la note. */
+  rdvPreavis?: { titre: string; description: string } | null;
 }
 
 /* ══ 🔴🔴 Arno (11/11/2026) — LA PLACE D'UNE ENTRÉE DANS L'AGENDA ═══════════════════════════════════════════════════════════════════════════
@@ -295,10 +298,11 @@ export function construireEvenement(c: ContenuTache, o: {
     'Créée depuis l’application Gestion. Pour la modifier, passez par l’application.',
   ].filter((x) => x !== '');
   const lieu = c.sansBien === true ? null : adresseComplete(c.adresse, c.codePostal, c.commune);
+  const rdv = c.rdvPreavis ?? null;
   return {
-    summary: titreEvenement(c),
+    summary: rdv !== null ? `${c.faite ? PREFIXE_FAITE : ''}${rdv.titre}` : titreEvenement(c),
     ...(lieu !== null ? { location: lieu } : {}),
-    description: blocs.join('\n\n'),
+    description: rdv !== null ? rdv.description : blocs.join('\n\n'),
     visibility: 'private',
     colorId: COULEUR_EVENEMENT,
     start: place !== null ? { dateTime: `${c.jour}T${place.heure}:00`, timeZone: FUSEAU_AGENDA } : { date: c.jour },

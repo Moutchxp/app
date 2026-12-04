@@ -4,6 +4,7 @@
  * les routes continuent de passer par `agendaSynchroRepo.ts`, qui porte la garde et réexporte ce module.
  * Aucun de ses imports ne porte `server-only`.
  */
+import { createHash } from 'node:crypto';
 import { perimetreCourant } from '../location/perimetreTest';
 import { dureesRdvReglees } from '../location/minutesRdvRepo';
 import { DUREES_PAR_DEFAUT } from '../location/minutesRdv';
@@ -46,6 +47,34 @@ import { creerFauxGoogle, jetonFactice, type FauxGoogle } from './agendaFauxGoog
  * 🔴 GARDE-FOU : seuls NOS événements sont touchés — voir `agendaGoogle.ts` (verrou du fetch + relecture de la marque).
  * Chaque appel est consigné dans `gestion_tache_agenda_appel` (journal inaltérable).
  */
+
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   🔴🔴 Arno (04/12/2026) — LE CONTENU D'UN RENDEZ-VOUS DE PRÉAVIS (pré-visite, état des lieux de sortie)
+   Le titre et la description viennent de la Location (`rdvAgendaRepo.ts`, sous `server-only`) : ce module, chargé aussi par la CLI de
+   rattrapage, ne l'importe pas. `agendaSynchroRepo.ts` (la porte des écrans et des routes) le BRANCHE ici ; sans branchement, l'événement
+   reste celui d'une tâche.
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+export interface ContenuRdvAgenda { titre: string; description: string }
+export type SourceContenuRdv = (tacheId: number, o: { siteUrl: string | null; lienLocal: boolean }) => Promise<ContenuRdvAgenda | null>;
+let sourceContenuRdv: SourceContenuRdv | null = null;
+export function brancherContenuRdv(f: SourceContenuRdv | null): void { sourceContenuRdv = f; }
+
+/** Le contenu du rendez-vous de cette tâche, ou `null` (tâche ordinaire, ou lecture impossible : l'événement d'une tâche, jamais d'échec). */
+export async function contenuRdvDeLaTache(tacheId: number, o: { siteUrl: string | null; lienLocal: boolean }): Promise<ContenuRdvAgenda | null> {
+  if (sourceContenuRdv === null) return null;
+  try { return await sourceContenuRdv(tacheId, o); } catch (e) {
+    console.error('[taches/agenda] contenu du rendez-vous illisible', tacheId, (e as Error)?.message);
+    return null;
+  }
+}
+
+/** L'EMPREINTE d'un contenu de rendez-vous, notée au journal des appels à chaque création / modification réussie : une donnée du bien ou
+ *  des locataires qui change change l'empreinte, et la passe de rafraîchissement remet l'événement à jour (jamais un second). */
+export const PREFIXE_EMPREINTE = 'empreinte:';
+export function empreinteContenuRdv(c: ContenuRdvAgenda): string {
+  return createHash('sha256').update(`${c.titre}\n${c.description}`).digest('hex').slice(0, 24);
+}
 
 /* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
    LE RÉGLAGE
@@ -303,7 +332,10 @@ export type IssueSynchro =
 async function reconcilier(
   porte: PorteAgenda, tacheId: number, voulu: PlaceVoulue, depart: { agenda: string; id: string } | null,
   ev: (faite: boolean) => Promise<ReturnType<typeof construireEvenement>>,
+  /** 🔴 (04/12/2026) l'empreinte du contenu d'un rendez-vous de préavis, notée sur chaque création / modification RÉUSSIE. */
+  empreinte: string | null = null,
 ): Promise<{ ok: true; actuel: { agenda: string; id: string } | null } | { ok: false; motif: string; actuel: { agenda: string; id: string } | null }> {
+  const detailPose = empreinte === null ? null : `${PREFIXE_EMPREINTE}${empreinte}`;
   let actuel = depart;
   // ① RETIRER de l'agenda où elle ne doit plus être.
   if (actuel !== null && (voulu.sorte === 'absent' || voulu.agenda !== actuel.agenda.toLowerCase())) {
@@ -318,7 +350,7 @@ async function reconcilier(
     const e = await ev(voulu.faite);
     if (actuel !== null) {
       const m = await porte.modifier(actuel.agenda, actuel.id, tacheId, e);
-      await journal(tacheId, 'modification', actuel.agenda, actuel.id, m);
+      await journal(tacheId, 'modification', actuel.agenda, actuel.id, m, detailPose);
       if (!m.ok && m.sorte === 'echec') return { ok: false, motif: m.motif, actuel };
       if (!m.ok) actuel = null; // disparu dans Google, ou étranger : on recrée le nôtre
     }
@@ -330,7 +362,7 @@ async function reconcilier(
       for (const id of c.ids) {
         if (actuel === null) {
           const m = await porte.modifier(voulu.agenda, id, tacheId, e);
-          await journal(tacheId, 'modification', voulu.agenda, id, m);
+          await journal(tacheId, 'modification', voulu.agenda, id, m, detailPose);
           if (!m.ok && m.sorte === 'echec') return { ok: false, motif: m.motif, actuel };
           if (m.ok) actuel = { agenda: voulu.agenda, id };
         } else {
@@ -341,7 +373,7 @@ async function reconcilier(
       }
       if (actuel === null) {
         const n = await porte.creer(voulu.agenda, tacheId, e);
-        await journal(tacheId, 'creation', voulu.agenda, n.ok ? n.id : null, n);
+        await journal(tacheId, 'creation', voulu.agenda, n.ok ? n.id : null, n, detailPose);
         if (!n.ok) return { ok: false, motif: n.sorte === 'echec' ? n.motif : 'Création refusée.', actuel };
         actuel = { agenda: voulu.agenda, id: n.id };
       }
@@ -381,7 +413,11 @@ export async function synchroniserTache(tacheId: number, o: { porte?: PorteAgend
       if (r === undefined) return { etat: 'introuvable' } as const;
       const domaines = await domainesWorkspace();
       const dureeTache = (await dureesRdvReglees()).defauts?.tache ?? DUREES_PAR_DEFAUT.tache;
+      // 🔴 Arno (04/12/2026) — une pré-visite ou un état des lieux de sortie : SON titre et SA description (lus une fois par synchronisation)
+      const rdv = await contenuRdvDeLaTache(tacheId, { siteUrl: siteUrl ?? null, lienLocal: lienLocal === true });
+      const empreinte = rdv === null ? null : empreinteContenuRdv(rdv);
       const ev = async (faite: boolean) => construireEvenement({
+        rdvPreavis: rdv,
         id: tacheId, objet: r.objet, texte: texteCompletTache(r.note, await contactsDe(tacheId)), jour: r.jour, heure: r.heure,
         // 🔴 Arno (19/11/2026, 503) — une tâche qui n'est pas un rendez-vous : 15 min dans l'agenda (réglage), sauf durée à elle
         dureeMinutes: r.duree_minutes ?? (r.sorte === 'tache' ? dureeTache : null), rappels: Array.isArray(r.rappels) ? r.rappels : [], faite, lotId: Number(r.lot_id),
@@ -422,7 +458,7 @@ export async function synchroniserTache(tacheId: number, o: { porte?: PorteAgend
             const voulu = placeInvite(r, i, domaines);
             const actuel = i.google_agenda && i.google_evenement_id ? { agenda: i.google_agenda, id: i.google_evenement_id } : null;
             if (actuel !== null) avaitUnEvenement = true;
-            const res = await reconcilier(porte, tacheId, voulu, actuel, ev);
+            const res = await reconcilier(porte, tacheId, voulu, actuel, ev, empreinte);
             if (!res.ok) return echouer(res.motif, res.actuel, Number(i.id));
             await q(`UPDATE gestion_tache_invite SET google_agenda = $2, google_evenement_id = $3 WHERE id = $1`,
               [Number(i.id), res.actuel?.agenda ?? null, res.actuel?.id ?? null]);
@@ -446,7 +482,7 @@ export async function synchroniserTache(tacheId: number, o: { porte?: PorteAgend
       const actuelTache: { agenda: string; id: string } | null =
         r.google_agenda && r.google_evenement_id ? { agenda: r.google_agenda, id: r.google_evenement_id } : null;
       const avaitUnEvenement = actuelTache !== null;
-      const res = await reconcilier(porte, tacheId, voulu, actuelTache, ev);
+      const res = await reconcilier(porte, tacheId, voulu, actuelTache, ev, empreinte);
       if (!res.ok) return echouer(res.motif, res.actuel, null);
       const actuel = res.actuel;
 

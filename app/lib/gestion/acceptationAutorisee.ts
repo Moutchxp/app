@@ -1,6 +1,10 @@
 import 'server-only';
 import { peutEnvoyerAuNomDeGestion } from './gardeEnvoi';
-import { envoyerSiBesoin, type DemandePosee } from './acceptationRepo';
+import { envoyerSiBesoin, lireReglageTaches, type DemandePosee } from './acceptationRepo';
+import { query } from '../db/client';
+import type { Auteur } from './gestes';
+import { renvoyerInvitation } from './invitesRepo';
+import { invitesTacheDisponible } from './schema';
 import type { EtatMail } from './acceptationTache';
 
 /**
@@ -37,4 +41,35 @@ export async function envoyerAuxInvites(request: Request, demandes: readonly Dem
     out.push({ destinataire: d.destinataireLibelle ?? '', etat, ...(sortie.objet ? { objet: sortie.objet } : {}) });
   }
   return out;
+}
+
+/**
+ * 🔴🔴 Arno (04/12/2026) — « L'INVITATION À UN COLLABORATEUR PART RÉELLEMENT DANS TOUS LES CAS ». Constaté : un collaborateur GARDÉ lors d'une
+ * modification du rendez-vous (pré-visite, état des lieux de sortie) n'était pas réinvité — normal quand son invitation était partie, mais
+ * s'il ne l'avait jamais reçue (mail en échec, ou jamais envoyé), il ne pouvait ni accepter ni voir le rendez-vous entrer dans son agenda.
+ * Après le geste : chaque invité ACTIF « en attente » dont le mail n'est jamais parti (`aucun`, `echec`) — hors des demandes que le geste vient
+ * de poser — reçoit une invitation renvoyée (nouveau lien ; l'ancien cesse d'agir), par le même canal et la même garde que les autres.
+ * Sans le droit d'envoi, ou réglage des mails coupé : rien (rien ne pourrait partir). Ne lève jamais.
+ */
+export async function renvoyerInvitationsNonParties(request: Request, tacheId: number, auteur: Auteur, dejaPosees: readonly DemandePosee[] | null | undefined):
+  Promise<{ destinataire: string; etat: EtatMailRoute; objet?: string }[]> {
+  try {
+    if (!(await invitesTacheDisponible())) return [];
+    if (!(await lireReglageTaches()).envoiMail) return [];
+    if (!(await peutEnvoyerAuNomDeGestion(request))) return [];
+    const { rows } = await query<{ invite_id: string }>(
+      `SELECT i.id::text AS invite_id FROM gestion_tache_invite i
+         JOIN gestion_tache_demande d ON d.invite_id = i.id AND d.statut = 'en_attente'
+        WHERE i.tache_id = $1 AND i.retire_le IS NULL AND d.mail_etat IN ('aucun', 'echec') AND NOT (d.id = ANY($2::bigint[]))
+        ORDER BY i.rang, i.id`, [tacheId, (dejaPosees ?? []).map((d) => d.demandeId)]);
+    const out: { destinataire: string; etat: EtatMailRoute; objet?: string }[] = [];
+    for (const r of rows) {
+      const n = await renvoyerInvitation(tacheId, Number(r.invite_id), auteur);
+      if (n.ok) out.push(...(await envoyerAuxInvites(request, n.demandes)));
+    }
+    return out;
+  } catch (e) {
+    console.error('[rdv] renvoi des invitations jamais parties', (e as Error)?.message);
+    return [];
+  }
 }

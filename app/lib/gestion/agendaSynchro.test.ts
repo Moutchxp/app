@@ -67,7 +67,7 @@ vi.mock('../db/client', () => ({
 }));
 vi.mock('./comptesGoogleRepo', () => ({ lireDomainesAutorises: async () => 'criterimmo.fr,sansvisavis.com' }));
 
-const { synchroniserTache, marquerASynchroniser, reprendreSynchros, complementsAgenda, porteParDefaut, fauxGoogleDesTests } = await import('./agendaSynchroRepo');
+const { synchroniserTache, marquerASynchroniser, reprendreSynchros, complementsAgenda, porteParDefaut, fauxGoogleDesTests, brancherContenuRdv, PREFIXE_EMPREINTE, empreinteContenuRdv } = await import('./agendaSynchroRepo');
 const { creerPorteAgenda } = await import('./agendaGoogle');
 const { creerFauxGoogle, jetonFactice } = await import('./agendaFauxGoogle');
 type Faux = ReturnType<typeof creerFauxGoogle>;
@@ -330,5 +330,48 @@ describe('🔴 préavis de TEST confié à un collègue', () => {
     expect(r2).toMatchObject({ etat: 'ok' });
     expect(evenements(CLAIRE)).toHaveLength(1);
     expect(etrangers()).toBe(etrangersAvant);
+  });
+});
+
+describe('🔴🔴 Arno (04/12/2026) — le rendez-vous d’une pré-visite / d’un état des lieux de sortie : son contenu, sans doublon, et le changement de collaborateur', () => {
+  let contenu: { titre: string; description: string } = { titre: 'Pré-visite — Maria _TEST — 2 rue Anatole France', description: '<a href="https://app.test/x"><b>▶ OUVRIR LE COMPTE RENDU DE PRÉ-VISITE</b></a><br><br><b>━━ BIEN ━━</b>' };
+  const branche = () => brancherContenuRdv(async (id) => (id === 50 ? contenu : null));
+  const poses = () => journal.filter((p) => p[1] === 'creation' || p[1] === 'modification');
+  it('l’événement porte le titre et la description du rendez-vous ; une donnée qui change met à jour LE MÊME événement (jamais un second) ; l’empreinte est notée', async () => {
+    branche();
+    tache(50, { heure: '15:00', duree_minutes: 30 });
+    await geste(50);
+    const [ev] = evenements(ARNO);
+    expect(ev).toMatchObject({ summary: contenu.titre, description: contenu.description, visibility: 'private' });
+    expect(poses().at(-1)?.[5]).toBe(`${PREFIXE_EMPREINTE}${empreinteContenuRdv(contenu)}`);
+    contenu = { ...contenu, description: `${contenu.description}<br>Digicode(s) : 1234` }; // le digicode change sur la fiche
+    await geste(50);
+    expect(evenements(ARNO)).toHaveLength(1);
+    expect(evenements(ARNO)[0]).toMatchObject({ id: ev.id, description: contenu.description });
+    expect(poses().at(-1)).toMatchObject([50, 'modification', ARNO, ev.id, 'ok', `${PREFIXE_EMPREINTE}${empreinteContenuRdv(contenu)}`]);
+    await geste(50, { jour: '2026-10-16' }); // date changée : toujours le même
+    expect(evenements(ARNO).map((x) => x.id)).toEqual([ev.id]);
+    brancherContenuRdv(null);
+  });
+  it('changement de collaborateur : l’événement du retiré est SUPPRIMÉ ; le nouveau ne l’a qu’à son « Accepter », avec le contenu complet', async () => {
+    branche();
+    tache(50, { heure: '15:00', duree_minutes: 30 });
+    await geste(50);
+    expect(evenements(ARNO)).toHaveLength(1);
+    await geste(50, { confiee_a: 3, confiee_a_libelle: 'Claire', confiee_email: CLAIRE, cree_par: 2, acceptation: 'en_attente' });
+    expect(evenements(ARNO)).toEqual([]);
+    expect(evenements(CLAIRE)).toEqual([]);
+    await geste(50, { acceptation: 'acceptee' });
+    expect(evenements(CLAIRE)).toHaveLength(1);
+    expect(evenements(CLAIRE)[0]).toMatchObject({ summary: contenu.titre, description: contenu.description, visibility: 'private' });
+    expect(etrangers()).toBe(etrangersAvant);
+    brancherContenuRdv(null);
+  });
+  it('une source de contenu en échec : l’événement d’une tâche, jamais d’échec de synchronisation', async () => {
+    brancherContenuRdv(async () => { throw new Error('base illisible'); });
+    tache(51);
+    expect(await geste(51)).toMatchObject({ etat: 'ok', place: { sorte: 'present' } });
+    expect(evenements(ARNO)[0].summary).toBe('Tâche gestion — _TEST agenda — 7 avenue de l’Union');
+    brancherContenuRdv(null);
   });
 });

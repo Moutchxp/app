@@ -30,8 +30,11 @@ vi.mock('../../../../lib/location/reponsesRdvRepo', () => ({
   envoyerMailLocatairesEdls: (...a: unknown[]) => h.envoyerMailLocatairesEdls(...a), confirmerSansDemande: (...a: unknown[]) => h.confirmerSansDemande(...a),
   apercuLocatairesEdls: vi.fn(), avecReponsesRdv: vi.fn(), validerRdvALaMain: vi.fn(), versionRdv: vi.fn(),
 }));
+// 🔴 (04/12/2026) le renvoi des invitations jamais parties, après une modification (éprouvé dans `renvoiInvitationsNonParties.test.ts`)
+const renvoi = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => [] as unknown[]));
 vi.mock('../../../../lib/gestion/acceptationAutorisee', () => ({
   envoyerAuxInvites: (...a: unknown[]) => h.envoyerAuxInvites(...a), envoyerSiAutorise: (...a: unknown[]) => h.envoyerSiAutorise(...a),
+  renvoyerInvitationsNonParties: (...a: unknown[]) => renvoi(...a),
 }));
 vi.mock('../../../../lib/gestion/agendaSynchroRepo', () => ({ synchroniserApresGeste: async () => '' }));
 vi.mock('../../../../lib/location/preavisTestInvitation', () => ({ planifierInvitationTest: vi.fn() }));

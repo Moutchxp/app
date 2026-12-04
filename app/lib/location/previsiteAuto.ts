@@ -179,6 +179,9 @@ export async function passePrevisite(deps: DepsAvis & { maintenant?: Date } = {}
   const { lignes } = await preavisEnCours();
   const a = await passeAlertesPrevisite(lignes, deps);
   const c = await passeInvitationsCompteRendu(deps);
+  // 🔴 Arno (04/12/2026) — les rendez-vous d'agenda (pré-visite, état des lieux de sortie) dont le contenu a changé : remis à jour, jamais doublés
+  const r = await (await import('./rdvAgendaRepo')).rafraichirRdvAgenda().catch(() => null);
+  if (r !== null && (r.misAJour > 0 || r.echecs > 0)) console.log(`[rendez-vous/agenda] ${r.misAJour} événement(s) remis à jour, ${r.echecs} échec(s) (réessayés)`);
   return { alertes: a.alertes, invitations: c.invitations, echecs: a.echecs + c.echecs, recapitulatif: a.recapitulatif };
 }
 
