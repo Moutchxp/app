@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
-import { NOMS_CATEGORIE, ORDRE_CATEGORIES, pastilleDeCategorie, trierModeles, type ChampFusion, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import { jumelleDe, NOMS_CATEGORIE, ORDRE_CATEGORIES, pastilleDeCategorie, PREMIER_SANS_CHANGEMENT_CATEGORIE, trierModeles, type ChampFusion, type ReserveModele } from '../../../../lib/suivis/modelesMail';
 import type { CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
 import { badgesDuModele, type EtatEnvoiAuto } from '../../../../lib/suivis/modeAutomatisation';
 import { signalerModelesModifies } from './bibliothequeClient';
@@ -22,8 +22,9 @@ import { ModaleIssue } from './ModaleIssue';
 const API_SUIVIS = '/api/admin/location/suivis';
 interface Modele {
   cle: string; nom: string; reserve: ReserveModele; libelleReserve: string; origine: 'systeme' | 'perso'; pour: 'locataire' | 'proprietaire'; modifie: boolean;
+  /** 🔴🔴 (04/12/2026) la catégorie d'origine (« Revenir au texte d'origine » la rétablit) ; absente (ancien serveur) : l'actuelle */ reserveOrigine?: ReserveModele;
   badges: string[]; gabarit: { objet: string; corps: string }; apercu: { objet: string; texte: string } | null;
-  versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null }[];
+  versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null; ancienneReserve?: ReserveModele | null; nouvelleReserve?: ReserveModele | null }[];
 }
 interface Donnees { disponible: boolean; modeles: Modele[]; champs: ChampFusion[]; cas: string; menu: string[] }
 interface Edition { cle: string | null; nom: string; reserve: ReserveModele | ''; pour: 'locataire' | 'proprietaire' | ''; objet: string; corps: string; origine: 'systeme' | 'perso' }
@@ -55,7 +56,13 @@ export function badgesAffiches(c: CleSuiviReglable, cle: string, serveur: readon
  * 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE — UN SEUL ORDRE : les modèles de relance montrés dans l'ordre de la chaîne (`ordre` : leurs clés réelles),
  * et leurs ◀ ▶ déplacent le mail dans la chaîne (le même geste que la carte « Relances automatiques », brouillon jusqu'à « Enregistrer »).
  */
-export interface ChaineDesModeles { ordre: readonly string[]; peut: (cle: string, sens: -1 | 1) => boolean; deplacer: (cle: string, sens: -1 | 1) => void }
+export interface ChaineDesModeles { ordre: readonly string[]; peut: (cle: string, sens: -1 | 1) => boolean; deplacer: (cle: string, sens: -1 | 1) => void;
+  /**
+   * 🔴🔴 (Arno, 04/12/2026) L'APERÇU D'UN CHANGEMENT DE CATÉGORIE, avant « Enregistrer » : la carte « Relances automatiques » montre la chaîne avec le modèle
+   * entré ou sorti (non enregistré), les badges suivent ; `phrase` le dit dans la fenêtre de modification. `poser(null)` : plus d'aperçu.
+   */
+  apercu?: { poser: (x: { cle: string; reserve: ReserveModele } | null) => void; phrase: string | null } }
+
 /** Le tri de la carte, les relances dans l'ordre de la chaîne (à l'intérieur de leur destinataire et de leur catégorie ; le premier mail en tête). PUR. */
 export function ordonnerSelonChaine<T extends { cle: string; pour: 'locataire' | 'proprietaire'; reserve: ReserveModele }>(l: readonly T[], ordre: readonly string[] | undefined): T[] {
   const tries = trierModeles(l);
@@ -88,6 +95,16 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
     window.addEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
     return () => window.removeEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
   }, [cle]);
+  // 🔴🔴 (04/12/2026) l'aperçu de la chaîne suit la catégorie choisie dans la fenêtre de modification (un modèle existant, catégorie changée), jusqu'à
+  //    « Enregistrer » ou « Annuler »
+  const poserApercu = chaine?.apercu?.poser;
+  const apercuCle = edition !== null && edition.cle !== null && edition.reserve !== '' && d?.modeles.find((m) => m.cle === edition.cle)?.reserve !== edition.reserve ? edition.cle : null;
+  const apercuReserve = apercuCle !== null ? edition!.reserve as ReserveModele : null;
+  useEffect(() => {
+    if (poserApercu === undefined) return;
+    poserApercu(apercuCle !== null && apercuReserve !== null ? { cle: apercuCle, reserve: apercuReserve } : null);
+  }, [apercuCle, apercuReserve]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => poserApercu?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let vivant = true;
     fetch(`${API_LECTURE_LOCATION}?modelesSuivi=${cle}&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: Donnees; message?: string }>)
@@ -97,9 +114,9 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
   }, [cle, version]);
   if (d === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
   const relire = (): void => { setVersion((v) => v + 1); signalerModelesModifies(); onModifie(); };
-  const poster = async (corps: Record<string, unknown>): Promise<{ etat?: string; motif?: string; message?: string; cle?: string; usages?: unknown }> => {
+  const poster = async (corps: Record<string, unknown>): Promise<{ etat?: string; motif?: string; message?: string; cle?: string; usages?: unknown; note?: string }> => {
     const r = await fetch(API_SUIVIS, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' }, body: JSON.stringify({ suivi: cle, ...corps }) });
-    const x = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; cle?: string };
+    const x = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; cle?: string; note?: string };
     if (r.status === 403 && x.etat === undefined) return { etat: 'refus', motif: 'Accès refusé : droit « Location » nécessaire.' };
     return x;
   };
@@ -110,7 +127,11 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
     try {
       const x = await poster({ action: 'modele-enregistrer', ...(edition.cle !== null ? { cle: edition.cle } : {}), nom: edition.nom, reserve: edition.reserve, pour: edition.pour, objet: edition.objet, corps: edition.corps });
       if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Enregistrement refusé.'); return; }
-      setSucces({ titre: edition.cle === null ? 'Modèle ajouté' : 'Modèle enregistré', lignes: [['Modèle', edition.nom], ['Destinataire', edition.pour === '' ? '—' : MOT_POUR[edition.pour]], ['Catégorie', edition.reserve === '' ? '—' : NOMS_CATEGORIE[edition.reserve]],
+      const avantM = edition.cle !== null ? d.modeles.find((m) => m.cle === edition.cle) : undefined;
+      const changee = avantM !== undefined && edition.reserve !== '' && avantM.reserve !== edition.reserve;
+      setSucces({ titre: edition.cle === null ? 'Modèle ajouté' : 'Modèle enregistré', lignes: [['Modèle', edition.nom], ['Destinataire', edition.pour === '' ? '—' : MOT_POUR[edition.pour]],
+        ['Catégorie', edition.reserve === '' ? '—' : changee ? `${NOMS_CATEGORIE[avantM.reserve]} → ${NOMS_CATEGORIE[edition.reserve as ReserveModele]}` : NOMS_CATEGORIE[edition.reserve]],
+        ...(changee && chaine?.apercu?.phrase != null ? [['Chaîne de relances', `${chaine.apercu.phrase.replace(/^Aperçu \(non enregistré\) : /, '')} Enregistré, au journal des réglages.`] as [string, string]] : []),
         ['Suivi', 'disponible dans les menus « Modèle de mail utilisé » et « Modèle de relance » de ce suivi, et dans la fenêtre d’écriture des lignes'], ['Traçabilité', 'l’ancienne version est conservée']] });
       setEdition(null); setOuvert(null); relire();
     } catch { setMotif('Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.'); } finally { setEnvoi(false); }
@@ -141,7 +162,10 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
     try {
       const x = await poster({ action: 'modele-origine', cle: retour.cle });
       if (x.etat !== 'ok') { setMotif(x.motif ?? x.message ?? 'Refusé.'); setRetour(null); return; }
-      setSucces({ titre: 'Texte d’origine rétabli', lignes: [['Modèle', retour.nom], ['Traçabilité', 'la version remplacée est conservée']] });
+      const cat = retour.reserveOrigine !== undefined && retour.reserveOrigine !== retour.reserve;
+      setSucces({ titre: 'Texte d’origine rétabli', lignes: [['Modèle', retour.nom],
+        ...(x.note !== undefined ? [['Catégorie', x.note] as [string, string]] : cat ? [['Catégorie', `${NOMS_CATEGORIE[retour.reserve]} → ${NOMS_CATEGORIE[retour.reserveOrigine!]} (catégorie d’origine) ; la chaîne de relances suit`] as [string, string]] : []),
+        ['Traçabilité', 'la version remplacée est conservée']] });
       setRetour(null); setEdition(null); setOuvert(null); relire();
     } catch { setMotif('Impossible : le serveur n’a pas répondu.'); } finally { setEnvoi(false); }
   };
@@ -153,10 +177,13 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
     setOuvert({ cle: m.cle, mode: 'modifier' });
     setEdition({ cle: m.cle, nom: m.nom, reserve: m.reserve, pour: m.pour, objet: m.gabarit.objet, corps: m.gabarit.corps, origine: m.origine });
   };
+  const estPremier = (m: Modele): boolean => m.badges.includes('Premier mail') || badgesAffiches(cle, m.cle, m.badges, envoiAuto).some((b) => b.badge === 'Premier mail');
+  const modeleEdite = edition !== null && edition.cle !== null ? d.modeles.find((x) => x.cle === edition.cle) : undefined;
   const formulaire = edition !== null && <FormulaireModele cle={cle} edition={edition} champs={d.champs} envoi={envoi} motif={motif} onChange={setEdition}
+    premier={modeleEdite !== undefined && estPremier(modeleEdite)} apercu={apercuCle !== null ? chaine?.apercu?.phrase ?? null : null}
     onAnnuler={() => { setEdition(null); setOuvert(null); setMotif(null); }} onEnregistrer={() => { void enregistrer(); }}
     onRevenir={edition.cle !== null ? (() => { const m = d.modeles.find((x) => x.cle === edition.cle); if (m !== undefined) setRetour(m); }) : undefined}
-    peutRevenir={d.modeles.some((x) => x.cle === edition.cle && (x.modifie || (x.origine === 'perso' && x.versions.some((v) => v.action === 'modification'))))} />;
+    peutRevenir={d.modeles.some((x) => x.cle === edition.cle && (x.modifie || (x.reserveOrigine !== undefined && x.reserveOrigine !== x.reserve) || (x.origine === 'perso' && x.versions.some((v) => v.action === 'modification'))))} />;
   return (
     <div className="pls-modeles" data-modeles-suivi={cle}>
       {!d.disponible && <p className="plo-alerte" role="status" data-modeles-sans-542>Mise à jour de la base à appliquer (migration 542) : les modèles d’origine s’appliquent ; ils ne se modifient pas encore.</p>}
@@ -202,6 +229,7 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
                   <div className="pls-corps">{m.apercu.texte}</div></>}
                 {m.versions.length > 0 && <details className="pls-versions"><summary>Versions précédentes ({m.versions.length})</summary>
                   <ol className="rpe-liste">{m.versions.map((v, i) => <li key={i}><strong>{v.le}</strong> — {MOT_ACTION[v.action] ?? v.action} par {v.par}
+                    {v.ancienneReserve != null && v.nouvelleReserve != null && v.ancienneReserve !== v.nouvelleReserve && <span className="pls-objet" data-version-categorie><span className="plo-muet">Catégorie : </span>{NOMS_CATEGORIE[v.ancienneReserve]} → {NOMS_CATEGORIE[v.nouvelleReserve]}</span>}
                     {v.ancienObjet !== null && <><span className="pls-objet"><span className="plo-muet">Ancien objet : </span>{v.ancienObjet}</span><span className="pls-corps">{v.ancienCorps}</span></>}</li>)}</ol></details>}
               </div>}
               {modifier && formulaire}
@@ -214,7 +242,11 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
       {succes !== null && <ModaleIssue sorte="succes" titre={succes.titre} lignes={succes.lignes} onFermer={() => setSucces(null)}
         actions={[{ libelle: 'Fermer', onClick: () => setSucces(null), principal: true, repere: 'fermer-modele' }]} />}
       {retour !== null && <ModaleIssue sorte="attention" titre={`Revenir au texte d’origine de « ${retour.nom} » ?`} onFermer={() => setRetour(null)}
-        notes={[retour.origine === 'systeme' ? 'Le modèle retrouve le texte du code, avec ses variantes automatiques. Le texte modifié reste dans les versions.' : 'Le modèle retrouve le texte de sa création. Le texte actuel reste dans les versions.']}
+        notes={[retour.origine === 'systeme' ? 'Le modèle retrouve le texte du code, avec ses variantes automatiques. Le texte modifié reste dans les versions.' : 'Le modèle retrouve le texte de sa création. Le texte actuel reste dans les versions.',
+          // 🔴🔴 (04/12/2026) et sa catégorie d'origine (sauf le premier mail, qui garde la sienne)
+          ...(retour.reserveOrigine !== undefined && retour.reserveOrigine !== retour.reserve ? [estPremier(retour)
+            ? `Sa catégorie reste « ${NOMS_CATEGORIE[retour.reserve]} » : c’est le premier mail du suivi.`
+            : `Il retrouve aussi sa catégorie d’origine, « ${NOMS_CATEGORIE[retour.reserveOrigine]} » (au lieu de « ${NOMS_CATEGORIE[retour.reserve]} ») : il ${['rappel', 'urgence'].includes(retour.reserveOrigine) ? 'entre dans' : 'sort de'} la chaîne de relances.`] : [])]}
         actions={[{ libelle: 'Annuler', onClick: () => setRetour(null), repere: 'annuler-retour-modele' }, { libelle: envoi ? 'Enregistrement…' : 'Revenir au texte d’origine', onClick: () => { void revenir(); }, principal: true, repere: 'confirmer-retour-modele' }]} />}
       {suppression !== null && (() => {
         // 🔴🔴 (Arno, 04/12/2026) seul le premier mail exige un remplaçant ; une relance sort de la chaîne (l'avant-dernier reprend la répétition)
@@ -240,9 +272,11 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
   );
 }
 
-function FormulaireModele({ cle, edition, champs, envoi, motif, onChange, onAnnuler, onEnregistrer, onRevenir, peutRevenir }: {
+function FormulaireModele({ cle, edition, champs, envoi, motif, onChange, onAnnuler, onEnregistrer, onRevenir, peutRevenir, premier = false, apercu = null }: {
   cle: CleSuiviReglable; edition: Edition; champs: ChampFusion[]; envoi: boolean; motif: string | null; onChange: (e: Edition) => void; onAnnuler: () => void; onEnregistrer: () => void;
-  onRevenir?: () => void; peutRevenir: boolean }) {
+  onRevenir?: () => void; peutRevenir: boolean;
+  /** 🔴🔴 (04/12/2026) le modèle est le premier mail : catégorie grisée, avec la raison */ premier?: boolean;
+  /** la phrase de l'aperçu de la chaîne (catégorie changée, non enregistrée) */ apercu?: string | null }) {
   const objetRef = useRef<HTMLInputElement | null>(null);
   const corpsRef = useRef<HTMLTextAreaElement | null>(null);
   const dernier = useRef<'objet' | 'corps'>('corps');
@@ -259,13 +293,18 @@ function FormulaireModele({ cle, edition, champs, envoi, motif, onChange, onAnnu
   return (
     <div className="pls-edition" data-modele-edition={edition.cle ?? 'nouveau'}>
       {!perso && <p className="plo-alerte" role="note" data-avertissement-variantes>Ce texte s’adapte aujourd’hui tout seul (date à venir ou dépassée, jours de retard, rang de la relance, singulier ou pluriel).
-        Après enregistrement, il deviendra un texte fixe : ces variantes sont remplacées par les champs de fusion ci-dessous. « Revenir au texte d’origine » le rétablit à tout moment.</p>}
+        Si vous changez son objet ou son corps, il deviendra un texte fixe : ces variantes sont remplacées par les champs de fusion ci-dessous. Changer seulement sa catégorie les garde. « Revenir au texte d’origine » rétablit son texte et sa catégorie à tout moment.</p>}
       <div className="pls-champs">
         {perso && <label className="pls-champ">Nom du modèle
           <input className="pls-saisie" value={edition.nom} maxLength={160} onChange={(e) => onChange({ ...edition, nom: e.target.value })} data-modele-champ="nom" /></label>}
-        {perso && <div className="pls-champ">Catégorie (où il est proposé dans la fenêtre d’écriture)
+        {/* 🔴🔴 (Arno, 04/12/2026) la catégorie se change aussi pour un modèle d'ORIGINE ; celle du premier mail est grisée, avec la raison */}
+        <div className="pls-champ">Catégorie (où il est proposé dans la fenêtre d’écriture ; « Avant » et « Après date anniversaire » : dans la chaîne de relances)
           <ListeChoix options={reservesDu(cle).map((r) => ({ id: r, libelle: NOMS_CATEGORIE[r], pastille: pastilleDeCategorie(r) }))} valeur={edition.reserve} onChange={(v) => onChange({ ...edition, reserve: v as ReserveModele })}
-            vide="— choisir —" classe="pls-saisie" libelle="Catégorie du modèle" donnees={{ 'data-modele-champ': 'reserve' }} /></div>}
+            vide={edition.cle === null ? '— choisir —' : null} classe="pls-saisie" libelle="Catégorie du modèle" desactive={premier} donnees={{ 'data-modele-champ': 'reserve' }} />
+          {premier && <span className="pls-grise" role="note" data-categorie-verrouillee>{PREMIER_SANS_CHANGEMENT_CATEGORIE}</span>}
+          {!premier && edition.cle !== null && jumelleDe(cle, edition.cle) !== undefined && <span className="plo-muet" role="note" data-categorie-jumelle>
+            Sa version {edition.cle.startsWith('p_') ? 'locataire' : 'propriétaire'} change de catégorie avec lui : les deux versions sont un même mail de la chaîne de relances.</span>}
+          {apercu !== null && !premier && <span className="plo-alerte pls-apercu-categorie" role="status" data-apercu-categorie>{apercu}</span>}</div>
         {/* 🔴🔴 (Arno, 03/12/2026) le destinataire, OBLIGATOIRE à la création (une copie reprend celui de l'original) */}
         {perso && edition.cle === null && <div className="pls-champ">Destinataire *
           <ListeChoix options={destinatairesDu(cle).map((p) => ({ id: p, libelle: MOT_POUR[p], destinataire: p }))} valeur={edition.pour}

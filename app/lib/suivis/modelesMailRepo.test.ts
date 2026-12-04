@@ -25,11 +25,12 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
     return { rows: [{ id: String(id) }] };
   }
   if (s.startsWith('UPDATE gestion_suivi_modele SET cle = $2')) { h.table.find((r) => r.id === p[0])!.cle = String(p[1]); return { rows: [], rowCount: 1 }; }
-  if (s.startsWith('UPDATE gestion_suivi_modele SET objet = $2, corps = $3')) { const r = h.table.find((x) => x.id === p[0])!; r.objet = p[1] as string | null; r.corps = p[2] as string | null; return { rows: [], rowCount: 1 }; }
+  if (s.startsWith('UPDATE gestion_suivi_modele SET objet = $2, corps = $3')) { const r = h.table.find((x) => x.id === p[0])!; r.objet = p[1] as string | null; r.corps = p[2] as string | null; if (s.includes('reserve = $4')) r.reserve = String(p[3]); return { rows: [], rowCount: 1 }; }
+  if (s.startsWith('UPDATE gestion_suivi_modele SET reserve = $2')) { h.table.find((x) => x.id === p[0])!.reserve = String(p[1]); return { rows: [], rowCount: 1 }; }
   if (s.startsWith('UPDATE gestion_suivi_modele SET nom = $2')) { const r = h.table.find((x) => x.id === p[0])!; r.nom = String(p[1]); r.reserve = String(p[2]); r.objet = String(p[3]); r.corps = String(p[4]); return { rows: [], rowCount: 1 }; }
   if (s.startsWith('UPDATE gestion_suivi_modele SET supprime_le = now()')) { h.table.find((x) => x.id === p[0])!.supprime = true; return { rows: [], rowCount: 1 }; }
   if (s.startsWith('INSERT INTO gestion_suivi_modele_version')) { h.versions.push(p); return { rows: [] }; }
-  if (s.startsWith('SELECT nouvel_objet AS o')) { const v = h.versions.find((x) => x[0] === p[0] && (x[3] === 'creation' || x[3] === 'duplication')); return { rows: v ? [{ o: v[10], c: v[11] }] : [] }; }
+  if (s.startsWith('SELECT nouvel_objet AS o')) { const v = h.versions.find((x) => x[0] === p[0] && (x[3] === 'creation' || x[3] === 'duplication')); return { rows: v ? [{ o: v[10], c: v[11], r: v[9] }] : [] }; }
   if (s.startsWith('SELECT jours_avant')) {
     const r = h.reglages as ReglagesSuivi;
     return { rows: [{ jours_avant: r.joursAvant, heure_debut: r.heureDebut, heure_fin: r.heureFin, report_jour_ouvre: r.reportJourOuvre, modele_premier: r.modelePremier, relances_actives: false,
@@ -184,5 +185,103 @@ describe('🔴🔴 (Arno, 03/12/2026, 543) la ligne de relance d’un modèle AJ
     h.chaines = [{ pour: 'locataire', renvoi_jours: 15, etapes: [{ modele: 'rappel', delai_jours: 15, envois: 1 }, { modele: cle, delai_jours: 15, envois: 1 }, { modele: 'depasse', delai_jours: 15, envois: 3 }] }];
     expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: ['locataire:2'] });
     expect((await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).etat).toBe('ok');
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 04/12/2026) LA CATÉGORIE D'UN MODÈLE D'ORIGINE SE CHANGE ══════════════════════════════════════════════════════════════════════════════════════
+ * « Garde-fous : le modèle utilisé comme premier mail ne peut pas changer de catégorie tant qu'il est le premier mail ; un modèle qui change de catégorie garde
+ * son historique de versions et « Revenir au texte d'origine » (qui restaure aussi sa catégorie d'origine) ; changer la catégorie le fait entrer ou sortir de
+ * la chaîne aussitôt. » Base simulée : rien n'est écrit pour de bon.
+ */
+describe('🔴🔴 la catégorie d’un modèle d’origine se change', () => {
+  const chaineEcrite = (pour = 'locataire'): string[] => {
+    const x = [...h.ecritsReglages].reverse().find((y) => String((y as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_chaine') && ((y as unknown[])[1] as unknown[])[1] === pour);
+    return x === undefined ? [] : (JSON.parse(String(((x as unknown[])[1] as unknown[])[2])) as { modele: string; envois: number | null; categorie?: string }[]).map((e) => `${e.modele}:${e.envois}:${e.categorie ?? ''}`);
+  };
+  const enregistrer = (cle: string, reserve: string, suivi: 'assurance_locataire' | 'entretiens' = 'assurance_locataire') => {
+    const g = gabaritDepuisCode(suivi, cle)!;
+    return repo.enregistrerModele(suivi, { cle, reserve, objet: g.objet, corps: g.corps }, AUTEUR);
+  };
+  it('« Suite à un appel » → « Avant date anniversaire » : il ENTRE dans la chaîne aussitôt (enregistrée, journalisée) ; son texte reste celui du code (ses variantes)', async () => {
+    expect(await enregistrer('appel_echange', 'rappel')).toEqual({ etat: 'ok', cle: 'appel_echange' });
+    expect(h.table.find((r) => r.cle === 'appel_echange')).toMatchObject({ reserve: 'rappel', objet: null, corps: null });
+    expect(chaineEcrite()).toEqual(['rappel:1:alerte', 'relance:1:alerte', 'appel_echange:1:alerte', 'depasse:1:depasse', 'depasse_2:1:depasse', 'depasse_n:3:depasse']);
+    const journal = h.ecritsReglages.filter((y) => String((y as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_reglage_journal')).map((y) => ((y as unknown[])[1] as unknown[]).slice(1, 5));
+    expect(journal.some((y) => y[0] === 'chaine.locataire')).toBe(true);
+    // l'historique des versions : l'ancienne catégorie, la nouvelle, et la raison
+    const v = h.versions.at(-1)!;
+    expect([v[3], v[5], v[9]]).toEqual(['modification', 'appel', 'rappel']);
+    expect(String(v[12])).toContain('catégorie : Suite à un appel → Rappels — date non dépassée');
+    // les menus de la fenêtre d'écriture et le refus du serveur suivent la nouvelle catégorie
+    const b = biblio('assurance_locataire');
+    expect(modelesVivants('assurance_locataire', b).find((m) => m.cle === 'appel_echange')?.reserve).toBe('rappel');
+    expect(refusModeleBiblio('assurance_locataire', 'appel_echange', { categorieSuivi: 'depasse' }, b)).toContain('ne convient plus');
+    expect(refusModeleBiblio('assurance_locataire', 'appel_echange', { categorieSuivi: 'alerte' }, b)).toBeNull();
+  });
+  it('une relance → « Suite à un appel » : elle SORT de la chaîne ; envoi manuel uniquement', async () => {
+    expect((await enregistrer('relance', 'appel')).etat).toBe('ok');
+    expect(chaineEcrite()).toEqual(['rappel:1:alerte', 'depasse:1:depasse', 'depasse_2:1:depasse', 'depasse_n:3:depasse']);
+    expect(repo.badgesDuModele('assurance_locataire', 'relance', await lireReglagesSuivi('assurance_locataire'))).toEqual(['Envoi manuel']);
+  });
+  it('« Avant » → « Après date anniversaire » (change de côté du mur) : retirée de sa place, elle revient à la FIN, la dernière — elle reprend la répétition', async () => {
+    expect((await enregistrer('relance', 'urgence')).etat).toBe('ok');
+    expect(chaineEcrite()).toEqual(['rappel:1:alerte', 'depasse:1:depasse', 'depasse_2:1:depasse', 'depasse_n:1:depasse', 'relance:3:depasse']);
+  });
+  it('🔴 le PREMIER MAIL : sa catégorie ne change pas tant qu’il l’est — refusé AVANT toute écriture, la raison le dit ; son texte, lui, se modifie', async () => {
+    const r = await enregistrer('rappel', 'appel');
+    expect(r).toEqual({ etat: 'refus', motif: expect.stringContaining('premier mail du suivi') });
+    expect(h.sql.filter((x) => /^(INSERT|UPDATE|DELETE)/.test(x))).toEqual([]);
+    expect((await repo.enregistrerModele('assurance_locataire', { cle: 'rappel', objet: '_TEST objet', corps: '_TEST corps' }, AUTEUR)).etat).toBe('ok');
+    expect(h.table.find((r2) => r2.cle === 'rappel')).toMatchObject({ reserve: 'rappel', objet: '_TEST objet' });
+  });
+  it('🔴 un modèle AJOUTÉ devenu premier mail : même garde-fou', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST premier', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
+    h.reglages = { ...reglagesParDefaut('assurance_locataire'), modelePremier: cle };
+    expect(await repo.enregistrerModele('assurance_locataire', { cle, nom: '_TEST premier', reserve: 'appel', objet: 'o', corps: 'c' }, AUTEUR)).toMatchObject({ etat: 'refus' });
+    expect(h.table.find((r) => r.cle === cle)?.reserve).toBe('rappel');
+  });
+  it('« Revenir au texte d’origine » rétablit AUSSI la catégorie d’origine — la chaîne suit ; les versions sont gardées', async () => {
+    await repo.enregistrerModele('assurance_locataire', { cle: 'appel_echange', reserve: 'rappel', objet: '_TEST objet', corps: '_TEST corps' }, AUTEUR);
+    expect(chaineEcrite()).toContain('appel_echange:1:alerte');
+    expect(await repo.revenirAuTexteOrigine('assurance_locataire', 'appel_echange', AUTEUR)).toEqual({ etat: 'ok', cle: 'appel_echange' });
+    expect(h.table.find((r) => r.cle === 'appel_echange')).toMatchObject({ reserve: 'appel', objet: null, corps: null });
+    expect(chaineEcrite()).not.toContain('appel_echange:1:alerte');
+    expect(h.versions.map((v) => [v[3], v[5], v[9]])).toEqual([['modification', 'appel', 'rappel'], ['retour_origine', 'rappel', 'appel']]);
+    expect(String(h.versions.at(-1)![12])).toContain('catégorie d’origine rétablie');
+  });
+  it('« Revenir » sur une catégorie SEULE changée (texte d’origine) : la catégorie revient', async () => {
+    await enregistrer('relance', 'appel');
+    await repo.revenirAuTexteOrigine('assurance_locataire', 'relance', AUTEUR);
+    expect(h.table.find((r) => r.cle === 'relance')?.reserve).toBe('rappel');
+    expect(chaineEcrite()).toEqual(['rappel:1:alerte', 'relance:1:alerte', 'depasse:1:depasse', 'depasse_2:1:depasse', 'depasse_n:3:depasse']);
+  });
+  it('« Revenir » sur un modèle ajouté : le texte ET la catégorie de sa création', async () => {
+    const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'appel', objet: 'o1', corps: 'c1' }, AUTEUR)) as { cle: string }).cle;
+    await repo.enregistrerModele('assurance_locataire', { cle, nom: '_TEST modèle', reserve: 'rappel', objet: 'o2', corps: 'c2' }, AUTEUR);
+    await repo.revenirAuTexteOrigine('assurance_locataire', cle, AUTEUR);
+    expect(h.table.find((r) => r.cle === cle)).toMatchObject({ reserve: 'appel', objet: 'o1', corps: 'c1' });
+  });
+  it('« Revenir » sur le premier mail dont la catégorie diffère (posée avant qu’il le devienne) : le texte revient, la catégorie reste — la note le dit', async () => {
+    h.table.push({ id: ++seq, suivi: 'assurance_locataire', cle: 'rappel', origine: 'systeme', pour: 'locataire', nom: 'Rappel', reserve: 'urgence', objet: 'A', corps: 'B', supprime: false });
+    const r = await repo.revenirAuTexteOrigine('assurance_locataire', 'rappel', AUTEUR);
+    expect(r).toMatchObject({ etat: 'ok', note: expect.stringContaining('premier mail du suivi') });
+    expect(h.table.find((x) => x.cle === 'rappel')).toMatchObject({ reserve: 'urgence', objet: null, corps: null });
+  });
+  it('🔴 aux Entretiens : la version jumelle (« p_relance ») change de catégorie avec « relance » (un même mail de la suite commune) ; son texte ne bouge pas', async () => {
+    h.reglages = reglagesParDefaut('entretiens');
+    expect((await enregistrer('relance', 'appel', 'entretiens')).etat).toBe('ok');
+    expect(h.table.filter((r) => r.suivi === 'entretiens').map((r) => `${r.cle}:${r.reserve}:${r.objet}`).sort()).toEqual(['p_relance:appel:null', 'relance:appel:null']);
+    expect(chaineEcrite('commun').map((x) => x.split(':')[0])).toEqual(['rappel', 'depasse', 'depasse_2', 'depasse_n']);
+    expect(String(h.versions.at(-1)![12])).toContain('suit sa version locataire');
+    // la version propriétaire seule ne peut pas désynchroniser la suite : le même geste, depuis elle
+    await repo.revenirAuTexteOrigine('entretiens', 'p_relance', AUTEUR);
+    expect(h.table.filter((r) => r.suivi === 'entretiens').map((r) => `${r.cle}:${r.reserve}`).sort()).toEqual(['p_relance:rappel', 'relance:rappel']);
+    expect(chaineEcrite('commun').map((x) => x.split(':')[0])).toEqual(['rappel', 'relance', 'depasse', 'depasse_2', 'depasse_n']);
+  });
+  it('les modèles des Entretiens au propriétaire SEUL (« p_info_echange ») n’ont pas de jumelle : seul lui change', async () => {
+    h.reglages = reglagesParDefaut('entretiens');
+    expect((await enregistrer('p_info_echange', 'rappel', 'entretiens')).etat).toBe('ok');
+    expect(h.table.filter((r) => r.suivi === 'entretiens').map((r) => `${r.cle}:${r.reserve}`)).toEqual(['p_info_echange:rappel']);
   });
 });

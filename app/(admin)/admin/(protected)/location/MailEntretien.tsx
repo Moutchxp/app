@@ -20,7 +20,7 @@ import { ListeChoix } from './ListeChoix';
 import { CONFIG_ENTRETIENS, type ConfigSuivi } from '../../../../lib/suivis/configSuivis';
 import { categorieDesEcheances } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleDuRangSuivi, modelesProposesSuivi, reservesDeCategorie, texteModeleSuivi, titreReserveSuivi, type BienDuModele, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
-import { ajoutesDeLaReserve, estClePerso, estSupprime, libelleDuModele, pastilleDeCategorie, profilDuModele, texteDuModele, type Bibliotheque } from '../../../../lib/suivis/modelesMail';
+import { ajoutesDeLaReserve, aSaPlaceDOrigine, estClePerso, libelleDuModele, pastilleDeCategorie, profilDuModele, texteDuModele, type Bibliotheque } from '../../../../lib/suivis/modelesMail';
 import { useBibliotheque } from './bibliothequeClient';
 
 /**
@@ -126,7 +126,8 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   // 🔴🔴 (Arno, 03/12/2026) la bibliothèque du suivi : ses modèles supprimés disparaissent de la liste, ses modèles ajoutés y entrent dans LEUR catégorie (1a),
   //    un modèle modifié prend son texte enregistré (2a) ; tant qu'elle n'est pas lue : les modèles d'origine, comme avant
   const biblio = useBibliotheque(sa ?? 'entretiens');
-  const vivant = (cle: string): boolean => !estSupprime(biblio, cle);
+  // 🔴🔴 (04/12/2026) un modèle d'origine dont la catégorie a changé quitte son groupe d'origine : il est proposé dans sa nouvelle catégorie (`ajoutesDeLaReserve`)
+  const vivant = (cle: string): boolean => aSaPlaceDOrigine(sa ?? 'entretiens', cle, biblio);
   const avecPastille = <T extends { id: string }>(l: T[]): T[] => l.map((o) => { const p = profilDuModele(sa ?? 'entretiens', o.id, biblio); return p === undefined ? o : { ...o, pastille: pastilleDeCategorie(p.reserve) }; });
   // 🔴🔴 (Arno, 02/12/2026, « a ») taxe foncière : {année} choisie dans la fenêtre — par défaut celle de l'échéance de la ligne ; 2026 reste possible à la main
   const anneeLigne = Number((l.echeances[0]?.dateAnniversaire ?? aujourdhui).slice(0, 4));

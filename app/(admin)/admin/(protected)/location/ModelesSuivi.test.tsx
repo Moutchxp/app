@@ -165,3 +165,59 @@ describe('🔴🔴 (Arno, 04/12/2026) « Envoi auto » / « Envoi manuel » À J
   });
 });
 
+
+describe('🔴🔴 (Arno, 04/12/2026) la catégorie d’un modèle d’ORIGINE se change', () => {
+  const poser = vi.fn();
+  const monterChaine = async (cle: 'assurance_locataire' | 'entretiens' = 'assurance_locataire', modeles?: unknown[]) => {
+    poser.mockClear();
+    if (modeles !== undefined) {
+      global.fetch = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => {
+        if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return { ok: true, status: 200, json: async () => ({ etat: 'ok', cle: 'x' }) } as unknown as Response; }
+        return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: 'x', menu: [], champs: [], modeles } }) } as unknown as Response;
+      }) as unknown as typeof fetch;
+    }
+    await act(async () => { root.render(createElement(CarteModelesSuivi, { cle, onModifie: () => undefined,
+      chaine: { ordre: [], peut: () => false, deplacer: () => undefined, apercu: { poser, phrase: 'Aperçu (non enregistré) : ce modèle sort de la chaîne de relances (envoi manuel uniquement).' } } })); });
+    await calmer();
+  };
+  it('Modifier : la catégorie est proposée ; changée, l’aperçu de la chaîne est demandé et dit dans la fenêtre ; « Enregistrer » envoie la nouvelle catégorie', async () => {
+    await monterChaine();
+    await act(async () => { action('relance', 'modifier').click(); });
+    const liste = container.querySelector('[data-modele-edition="relance"] [data-modele-champ="reserve"]') as HTMLButtonElement;
+    expect([liste.getAttribute('data-valeur'), liste.disabled]).toEqual(['rappel', false]);
+    expect(container.querySelector('[data-apercu-categorie]')).toBeNull();
+    await act(async () => { liste.click(); }); await calmer();
+    await act(async () => { (container.querySelector('[data-option="appel"]') as HTMLElement).click(); }); await calmer();
+    expect(poser).toHaveBeenLastCalledWith({ cle: 'relance', reserve: 'appel' });
+    expect(container.querySelector('[data-apercu-categorie]')?.textContent).toContain('sort de la chaîne de relances');
+    await act(async () => { (container.querySelector('[data-modele-enregistrer]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts.at(-1)).toMatchObject({ action: 'modele-enregistrer', cle: 'relance', reserve: 'appel' });
+    expect(document.querySelector('[data-fermer-modele]')?.closest('[role="dialog"], body')?.textContent).toContain('Avant date anniversaire → Suite à un appel');
+  });
+  it('« Annuler » : plus d’aperçu (la chaîne réelle revient)', async () => {
+    await monterChaine();
+    await act(async () => { action('relance', 'modifier').click(); });
+    await act(async () => { (container.querySelector('[data-modele-champ="reserve"]') as HTMLButtonElement).click(); }); await calmer();
+    await act(async () => { (container.querySelector('[data-option="urgence"]') as HTMLElement).click(); }); await calmer();
+    await act(async () => { (container.querySelector('[data-modele-annuler]') as HTMLButtonElement).click(); }); await calmer();
+    expect(poser).toHaveBeenLastCalledWith(null);
+  });
+  it('🔴 le PREMIER MAIL : catégorie grisée, avec la raison ; son texte reste modifiable', async () => {
+    await monterChaine();
+    await act(async () => { action('rappel', 'modifier').click(); });
+    expect((container.querySelector('[data-modele-edition="rappel"] [data-modele-champ="reserve"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(container.querySelector('[data-categorie-verrouillee]')?.textContent).toContain('premier mail du suivi : sa catégorie ne change pas tant qu’il l’est');
+    expect((container.querySelector('[data-modele-champ="corps"]') as HTMLTextAreaElement).disabled).toBe(false);
+  });
+  it('« Revenir au texte d’origine » : proposé dès que la catégorie diffère de celle d’origine ; la fenêtre dit qu’elle revient aussi', async () => {
+    await monterChaine('assurance_locataire', [modele('appel_echange', 'Suite à un appel — échange', ['Relance', 'Envoi manuel'], { reserve: 'rappel', reserveOrigine: 'appel' })]);
+    await act(async () => { action('appel_echange', 'modifier').click(); });
+    await act(async () => { (container.querySelector('[data-modele-revenir]') as HTMLButtonElement).click(); });
+    expect(document.body.textContent).toContain('Il retrouve aussi sa catégorie d’origine, « Suite à un appel » (au lieu de « Avant date anniversaire ») : il sort de la chaîne de relances.');
+  });
+  it('Entretiens : la fenêtre dit que la version jumelle change de catégorie avec lui', async () => {
+    await monterChaine('entretiens', [modele('relance', 'Relance — entretien à prévoir', ['Relance', 'Envoi manuel'])]);
+    await act(async () => { action('relance', 'modifier').click(); });
+    expect(container.querySelector('[data-categorie-jumelle]')?.textContent).toContain('Sa version propriétaire change de catégorie avec lui');
+  });
+});

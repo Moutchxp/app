@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
+import { signalerModelesModifies } from './bibliothequeClient';
 import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { lireEtatModale } from './etatModaleParametres';
 import { libelleEtape, modelesPermisChaine, reglagesParDefaut, relancesDuSuivi, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
@@ -24,6 +25,7 @@ let ajoutesAvant: { cle: string; libelle: string }[] = [];
 let relancesActivesLues = false; let modelesEnPlus: Record<string, unknown>[] = [];
 /** 🔴 (04/12/2026) une chaîne lue autre que celle de départ (une version propriétaire manquante…) */
 let chainesLues: ChaineRelance[] | null = null;
+let biblioLue = false;
 /** les modèles permis de chaque chaîne, comme la route les calcule */
 const permisDe = (c: CleSuiviReglable) => destinatairesReelsDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour);
   return { pour, avant: [...x.avant.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })), ...(pour === 'locataire' ? ajoutesAvant : [])], apres: x.apres.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })),
@@ -38,7 +40,7 @@ const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09
     ignores: [{ cle: '6-p3', logement: '6 rue _TEST', nom: '_TEST Roux', motif: 'adresse e-mail manquante' }], passages: [{ jour: '2026-12-03', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '03/12/2026 09:05' }] },
   alerte: { interrupteur: inter, prevues: [], passages: [] } });
 beforeEach(() => {
-  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = []; premierLu = false; chainesLues = null;
+  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = []; premierLu = false; chainesLues = null; biblioLue = false;
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -66,6 +68,8 @@ beforeEach(() => {
     if (url.includes('alertesDateEntretien=')) return ok({ disponible: true, actif: true, poseLe: null, posePar: null, journal: [] });
     if (url.includes('apercuSuivi=taxe_fonciere')) return ok(annuel(true));
     if (url.includes('apercuSuivi=')) return ok(annuel(false));
+    // 🔴 (04/12/2026) la bibliothèque du suivi (l'aperçu d'une catégorie changée) : servie seulement par les épreuves qui la demandent
+    if (biblioLue && url.includes('bibliothequeSuivi=')) return ok({ suivi: /bibliothequeSuivi=(\w+)/.exec(url)![1], modeles: [] });
     throw new Error(`lecture non prévue : ${url}`);
   }) as unknown as typeof fetch;
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -414,3 +418,29 @@ describe('🔴🔴 (Arno, 04/12/2026) le mode d’automatisation en tête de pag
   });
 });
 
+
+describe('🔴🔴 (Arno, 04/12/2026) changer la catégorie d’un modèle d’origine : le même aperçu avant « Enregistrer »', () => {
+  it('« Suite à un appel » choisie dans la fenêtre du modèle : la chaîne de la carte 2 la montre SANS lui (non enregistré), les badges suivent, la fenêtre le dit ; « Annuler » : tout revient — rien n’est envoyé', async () => {
+    biblioLue = true; signalerModelesModifies();
+    modelesEnPlus = [{ cle: 'relance', nom: 'Relance — entretien à prévoir', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
+      badges: ['Relance', 'Envoi manuel'], gabarit: { objet: 'R', corps: 'R' }, apercu: null, versions: [] }];
+    await monter('entretiens');
+    const phrase = () => container.querySelector('[data-phrase-chaine="commun"]')?.textContent ?? '';
+    const badges = () => [...container.querySelectorAll('[data-modele="relance"] [data-badge]')].map((b) => b.textContent);
+    expect(phrase()).toContain('« Relance — entretien à prévoir »');
+    await act(async () => { (container.querySelector('[data-modele="relance"] [data-modele-action="modifier"]') as HTMLButtonElement).click(); }); await calmer();
+    await act(async () => { (container.querySelector('[data-modele-edition="relance"] [data-modele-champ="reserve"]') as HTMLButtonElement).click(); }); await calmer();
+    await act(async () => { (container.querySelector('[data-modele-edition="relance"] [data-option="appel"]') as HTMLElement).click(); }); await calmer();
+    expect(container.querySelector('[data-apercu-chaine-categorie]')?.textContent).toContain('Aperçu, non enregistré');
+    expect(phrase()).not.toContain('« Relance — entretien à prévoir »');
+    expect(container.querySelector('[data-apercu-categorie]')?.textContent).toBe('Aperçu (non enregistré) : ce modèle sort de la chaîne de relances (envoi manuel uniquement). Voir la carte 2 « Relances automatiques ».');
+    expect(badges()).toEqual(['Envoi manuel']);
+    expect(container.querySelectorAll('[data-erreur-champ^="chaine.commun"]')).toHaveLength(0);
+    await act(async () => { (container.querySelector('[data-modele-annuler]') as HTMLButtonElement).click(); }); await calmer();
+    expect(container.querySelector('[data-apercu-chaine-categorie]')).toBeNull();
+    expect(phrase()).toContain('« Relance — entretien à prévoir »');
+    expect(badges()).toEqual(['Relance', 'Envoi manuel']);
+    expect(posts).toEqual([]);
+    biblioLue = false; signalerModelesModifies();
+  });
+});

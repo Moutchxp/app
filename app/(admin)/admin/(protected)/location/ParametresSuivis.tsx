@@ -4,9 +4,11 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { CONFIGS_SUIVIS } from '../../../../lib/suivis/configSuivis';
-import { pastilleDeCategorie, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import { pastilleDeCategorie, profilDuModele, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import { changeDeCote } from '../../../../lib/suivis/chainesRelances';
+import { useBibliotheque } from './bibliothequeClient';
 import { BORNES, cleModeleReglage, erreurNombre, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
-import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, deplacerEtapeSaisie, erreursDesChaines, etapeDuModele, peutDeplacerEtape, rangerPremier, realignerSaisie, versSaisieChaine, type PermisChaine, type ReglagesExemple, type SaisieChaine } from './ChainesRelances';
+import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, deplacerEtapeSaisie, erreursDesChaines, etapeDuModele, peutDeplacerEtape, permisAvecCategorie, phraseApercuCategorie, rangerPremier, realignerSaisie, versSaisieChaine, type PermisChaine, type ReglagesExemple, type SaisieChaine } from './ChainesRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
 import { CSS_OEIL } from './OeilModele';
 import { ChampNombre } from './ChampNombre';
@@ -197,6 +199,9 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const reglagesModifies = useRef(false);
   // 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation tient compte du suivi « Actif / Inactif » (l'état partagé des modules)
   const modules = useModulesSuivis();
+  // 🔴🔴 (Arno, 04/12/2026) l'aperçu d'un changement de catégorie (carte 3, avant « Enregistrer ») : la chaîne et les badges le montrent, non enregistré
+  const [apercuCat, setApercuCat] = useState<{ cle: string; reserve: ReserveModele } | null>(null);
+  const biblioClient = useBibliotheque(cle);
   useEffect(() => {
     if (poserPied === null) return;
     if (d === null || saisie === null) { poserPied(null); return; }
@@ -222,6 +227,15 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   }, [version, cle]);
   if (d === null || vue === null || saisie === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
   const r = d.reglages;
+  // 🔴🔴 (04/12/2026) l'APERÇU d'une catégorie changée : les modèles permis recalculés, la chaîne réalignée (le modèle entre, sort, ou change de côté du mur)
+  const permisReels = d.permisChaines ?? [];
+  const reserveActuelle = apercuCat === null ? undefined : profilDuModele(cle, apercuCat.cle, biblioClient)?.reserve;
+  const enApercu = apercuCat !== null && biblioClient !== null && d.categories !== undefined;
+  const permisAffiches = enApercu ? permisAvecCategorie(cle, permisReels, biblioClient, apercuCat) : permisReels;
+  const saisiesReelles = saisieRangee(saisie, d.categories).chaines;
+  const saisiesAffichees = enApercu ? saisiesReelles.map((ch) => realignerSaisie(ch, saisie, permisAffiches, d.categories ?? null,
+    reserveActuelle !== undefined && changeDeCote(reserveActuelle, apercuCat.reserve) ? apercuCat.cle : undefined)) : saisiesReelles;
+  const phraseApercu = enApercu ? phraseApercuCategorie(cle, apercuCat.cle, saisiesReelles, saisiesAffichees) : null;
   const maj = (x: Partial<Saisie>): void => {
     let suite = { ...saisie, ...x };
     // 🔴🔴 (04/12/2026) la chaîne = la bibliothèque : un nouveau premier mail réaligne les chaînes (la relance devenue premier mail en sort, l'ancien y rentre)
@@ -231,7 +245,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     setSaisie(suite); setMessage(null);
   };
   // 🔴🔴 (Arno, 03/12/2026) les valeurs refusées CLAIREMENT, sous le champ (vide, négative, non entière, hors bornes) ; « Enregistrer » attend qu'il n'y en ait plus
-  const erreurs = erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [], d.categories ?? null, mmjjDe(cle, d.reglages));
+  // (en aperçu : les erreurs de la chaîne montrée ; « Enregistrer » valide toujours la saisie réelle)
+  const erreurs = erreursDeLaSaisie(cle, enApercu ? { ...saisie, chaines: saisiesAffichees } : saisie, permisAffiches, d.categories ?? null, mmjjDe(cle, d.reglages));
   const erreurDe = (k: string): ReactNode => (erreurs[k] !== undefined ? <span className="pls-erreur" role="alert" data-erreur-champ={k}>{erreurs[k]}</span> : null);
   const enregistrer = async (carte: string): Promise<void> => {
     if (Object.keys(erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [], d.categories ?? null, mmjjDe(cle, d.reglages))).length > 0) { setMessage({ ok: false, carte, texte: 'Rien n’est enregistré : corrigez d’abord les valeurs signalées en rouge.' }); return; }
@@ -272,7 +287,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const suiviActif = !(modules.lu && modules.data.modules[cle]?.actif === false);
   const etatEnvoi = (x: Saisie): EnvoiDesModeles['courant'] => ({ premier: vue.interrupteur.actif, relances: r.relancesActives, suiviActif, modelePremier: x.modelePremier,
     chaines: saisieRangee(x, d.categories).chaines.map((ch) => chaineDeLaSaisie(ch, x)) });
-  const envoiDesModeles: EnvoiDesModeles = { courant: etatEnvoi(saisie), enregistre: etatEnvoi(versSaisie(r)) };
+  const envoiDesModeles: EnvoiDesModeles = { courant: enApercu ? { ...etatEnvoi(saisie), chaines: saisiesAffichees.map((ch) => chaineDeLaSaisie(ch, saisie)) } : etatEnvoi(saisie),
+    enregistre: etatEnvoi(versSaisie(r)) };
   // 🔴🔴 (Arno, 04/12/2026) UN SEUL ORDRE : la bibliothèque montre les relances dans l'ordre de la chaîne, et ses ◀ ▶ déplacent le mail dans la chaîne (brouillon)
   const chainesSaisie = saisieRangee(saisie, d.categories).chaines;
   const baseDe = (m: string): string => (cle === 'entretiens' && !/^(p_)?perso_\d+$/.test(m) ? m.replace(/^p_/, '') : m);
@@ -286,6 +302,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
       : [cleModeleReglage(cle, e.modele, ch.pour === 'proprietaire' ? 'proprietaire' : 'locataire')])),
     peut: (m, sens) => { const o = ouEst(m); return o !== null && peutDeplacerEtape(chainesSaisie[o.i], o.k, sens); },
     deplacer: (m, sens) => { const o = ouEst(m); if (o === null) return; maj({ chaines: chainesSaisie.map((ch, i) => (i === o.i ? deplacerEtapeSaisie(ch, o.k, sens) : ch)) }); },
+    apercu: { poser: setApercuCat, phrase: phraseApercu },
   };
   const n = vue.prevus.length;
   const qui = cle === 'entretiens' || cle === 'assurance_locataire' ? 'locataires' : 'propriétaires';
@@ -354,8 +371,11 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
             : 'Plus aucune relance automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.')} />
         {!relancesActivables(vue.interrupteur.actif) && !r.relancesActives && <p className="pls-grise" role="note" data-relances-grise>{ACTIVEZ_D_ABORD_PREMIER}</p>}
         {/* 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE D'ESCALADE, une par destinataire — à la place des blocs « Après … » (séries par modèle du 03/12) */}
-        {d.categories !== undefined && <ChainesRelances suivi={cle} saisies={saisieRangee(saisie, d.categories).chaines} onChange={(chaines) => maj({ chaines })} premier={saisie} onPremier={(x) => maj(x)}
-          permis={d.permisChaines ?? []} erreurs={erreurs} erreurDe={erreurDe} config={d.categories}
+        {/* 🔴🔴 (04/12/2026) en aperçu d'une catégorie changée (carte 3) : la chaîne montrée avec le modèle entré ou sorti ; un geste ici s'applique à la chaîne réelle */}
+        {enApercu && <p className="plo-alerte" role="status" data-apercu-chaine-categorie>Aperçu, non enregistré : la catégorie d’un modèle est en cours de modification (carte 3 « Modèles de mail du suivi »). La chaîne ci-dessous la montre ; elle ne change qu’à « Enregistrer » dans la fenêtre du modèle.</p>}
+        {d.categories !== undefined && <ChainesRelances suivi={cle} saisies={saisiesAffichees}
+          onChange={(chaines) => maj({ chaines: enApercu ? chaines.map((ch) => realignerSaisie(ch, saisie, permisReels, d.categories ?? null)) : chaines })} premier={saisie} onPremier={(x) => maj(x)}
+          permis={permisAffiches} erreurs={erreurs} erreurDe={erreurDe} config={d.categories}
           plafond={erreurs.plafondMails === undefined && erreurs.plafondJours === undefined ? { plafondMails: Number(saisie.plafondMails), plafondJours: Number(saisie.plafondJours) } : null}
           exemple={exempleDeLaSaisie(saisie, mmjjDe(cle, r))} repere={tf ? 'Échéance' : 'Date anniversaire'} />}
         <p className="plo-note">Chaque mail prérempli part une fois (son nombre d’envois) ; seul le dernier de la chaîne se répète. Chaque délai est compté depuis le dernier mail réellement envoyé au même destinataire, qu’il soit parti automatiquement ou à la main ; un mail envoyé à la main avec le modèle d’une étape compte comme cette étape. La date anniversaire passée, les étapes « avant la date » qui restent sont sautées. Jamais deux mails le même jour ; un mail par destinataire, qui regroupe toutes ses échéances dues. Tout s’arrête au justificatif enregistré, si le locataire est sorti, si le bien n’est plus en gestion, s’il n’y a plus d’adresse e-mail, ou à la fin de la chaîne (« relances épuisées, à traiter à la main ») ; la chaîne repart de zéro au cycle suivant.</p>
@@ -374,7 +394,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
 
       {/* 🔴🔴 (Arno, 03/12/2026) « une carte « Modèles de mail du suivi », juste après la carte 2 « Relances automatiques » » */}
       <Carte numero={3} titre="Modèles de mail du suivi" donnee="modeles">
-        <CarteModelesSuivi cle={cle} onModifie={() => { resynchroniser.current = true; relire(); }} envoi={envoiDesModeles} chaine={chaineDesModeles} />
+        <CarteModelesSuivi cle={cle} onModifie={() => { setApercuCat(null); resynchroniser.current = true; relire(); }} envoi={envoiDesModeles} chaine={chaineDesModeles} />
       </Carte>
 
       <Carte numero={4} titre="Échéances et périodicité" donnee="echeances">
@@ -462,8 +482,8 @@ export const AIDE_RELANCES = <>
     mail), dans l’ordre de la bibliothèque : chacun part une fois, seul le dernier se répète. Réordonner ici réordonne la bibliothèque, et inversement.</p>
   <p>« + Nouveau modèle de relance » crée un modèle dans la bibliothèque : il entre dans la chaîne à sa place. Supprimer un modèle le retire de la chaîne.</p>
   <p><strong>Pour sortir un modèle de la chaîne sans le supprimer</strong> : changez sa catégorie en « Suite à un appel » dans la bibliothèque (« Modifier ») ; il
-    devient un envoi manuel uniquement. La catégorie d’un modèle d’origine ne se change pas : dupliquez-le, rangez la copie en « Suite à un appel », puis
-    supprimez l’original.</p>
+    devient un envoi manuel uniquement. Cela vaut aussi pour les modèles d’origine ; aux Entretiens, sa version propriétaire suit. La chaîne montre le
+    changement avant « Enregistrer ». Le premier mail ne change pas de catégorie tant qu’il l’est ; « Revenir au texte d’origine » rétablit aussi la catégorie.</p>
 </>;
 const echeanceDefaut = (r: ReglagesSuivi): string => (r.echeanceMoisJour === null ? '—' : `${r.echeanceMoisJour.slice(3, 5)}/${r.echeanceMoisJour.slice(0, 2)}`);
 

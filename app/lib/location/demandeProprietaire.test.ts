@@ -59,7 +59,7 @@ describe('🔴🔴 le serveur : seulement en « Date à renseigner », seulement
     const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
     expect(r).toContain("const demandeProprio = entretien.modele !== null && (MODELES_VERS_PROPRIETAIRES.includes(entretien.modele) || (persoE !== undefined && persoE.cle.startsWith('p_') && entretien.locataireId !== undefined));"); // 🔴 (19h48) + les « Suite à appel » au propriétaire ; 🔴 (03/12/2026) + un modèle ajouté au propriétaire
     expect(r).toContain('{ memeLoue: demandeProprio, reponse }'); // 🔴 (03/12/2026) + la réponse relue (choix a)
-    expect(r).toContain("const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || persoE?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);"); // 🔴 (03/12/2026) le refus d'origine, avec la bibliothèque du suivi
+    expect(r).toContain("const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || (persoE ?? biblioE.modeles.find((m) => m.cle === entretien.modele && !m.supprime))?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);"); // 🔴 (03/12/2026) le refus d'origine, avec la bibliothèque du suivi (🔴 04/12/2026 : la catégorie ACTUELLE d'un modèle d'origine)
     expect(r).toContain('const ligne = entretien.locataireId !== undefined ? { locataireId: entretien.locataireId } : { proprietaireId: dest.id };');
     expect(readFileSync('db/migrations/534_location_mail_entretien_demande_proprietaire.sql', 'utf8')).toContain("'p_demande'));");
   });

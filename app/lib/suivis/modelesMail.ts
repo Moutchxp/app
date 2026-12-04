@@ -15,7 +15,8 @@ import type { CleSuiviReglable } from './reglagesSuivis';
 /**
  * ══ 🔴🔴 LES MODÈLES DE MAIL, SUIVI PAR SUIVI (Arno, 03/12/2026 ; choix 1a et 2a) — PUR, lisible par l'écran (aucun import qui tire `pg`). ══════════════════════
  * « Dans chaque sous-onglet, une carte « Modèles de mail du suivi » […] Lire, Modifier, Dupliquer, Supprimer ; + Ajouter un modèle. » Décisions d'Arno :
- *   · 1a — la catégorie (réserve) d'un modèle se choisit à sa création ; une copie reprend celle de l'original ;
+ *   · 1a — la catégorie (réserve) d'un modèle se choisit à sa création ; une copie reprend celle de l'original ; 🔴🔴 (04/12/2026) celle d'un modèle d'origine
+ *     se change aussi (sauf le premier mail), « Revenir au texte d'origine » la rétablit ;
  *   · 2a — un modèle d'origine NON modifié garde EXACTEMENT son comportement (les fonctions du code, avec leurs variantes) ; modifié, il devient un texte fixe à
  *     CHAMPS DE FUSION ({date_echeance}, {jours_de_retard}, {rang}, {liste_entretiens}…), avec l'avertissement, et « Revenir au texte d'origine ».
  * Les modèles ajoutés ont la clé « perso_<n> » (« p_perso_<n> » pour un propriétaire) ; un modèle supprimé l'est LOGIQUEMENT (l'historique le nomme toujours).
@@ -61,9 +62,36 @@ export function catalogueDuSuivi(s: CleSuiviReglable): ModeleCatalogue[] {
   }
   return catalogueSuivi(s).map((m) => ({ cle: m.cle, libelle: m.libelle, reserve: m.reserve, pour: DESTINATAIRE_SUIVI[s] }));
 }
-/** Tous les modèles vivants d'un suivi : le catalogue d'origine moins les supprimés, plus les modèles ajoutés. PUR. */
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA CATÉGORIE D'UN MODÈLE D'ORIGINE SE CHANGE : sa catégorie ACTUELLE est celle de sa ligne en base (posée à son premier geste, égale
+ * à celle du code tant qu'on n'y touche pas) ; « Revenir au texte d'origine » la remet à celle du code. Les menus, la chaîne et les refus suivent la catégorie
+ * actuelle. PUR.
+ */
+export const reserveDOrigine = (s: CleSuiviReglable, cle: string): ReserveModele | undefined => catalogueDuSuivi(s).find((m) => m.cle === cle)?.reserve;
+/** 🔴🔴 (04/12/2026) LE PREMIER MAIL NE CHANGE PAS DE CATÉGORIE tant qu'il est le premier mail (les deux versions, aux Entretiens) — l'écran et le serveur. */
+export const PREMIER_SANS_CHANGEMENT_CATEGORIE = 'Ce modèle est le premier mail du suivi : sa catégorie ne change pas tant qu’il l’est. Choisissez d’abord un autre « Modèle de mail utilisé » (carte 1), puis changez sa catégorie.';
+/** Un modèle d'ORIGINE dont la catégorie a été changée (il n'est plus proposé dans son groupe d'origine, mais dans sa nouvelle catégorie). PUR. */
+export function categorieChangee(s: CleSuiviReglable, cle: string, b: Bibliotheque | null | undefined): boolean {
+  const m = modeleEnBase(b, cle);
+  const o = reserveDOrigine(s, cle);
+  return m !== undefined && m.origine === 'systeme' && !m.supprime && o !== undefined && m.reserve !== o;
+}
+
+/**
+ * 🔴🔴 (04/12/2026) LA VERSION JUMELLE d'un modèle d'origine des Entretiens (« relance » ↔ « p_relance ») : les deux versions sont UN mail de la suite
+ * commune (une étape, ses deux destinataires) — elles changent de catégorie ENSEMBLE. Aucune ailleurs, ni pour un modèle ajouté, ni pour les modèles qui ne
+ * s'adressent qu'au propriétaire (« p_demande », « p_info_… »). PUR.
+ */
+export function jumelleDe(s: CleSuiviReglable, cle: string): string | undefined {
+  if (s !== 'entretiens' || estClePerso(cle)) return undefined;
+  const autre = cle.startsWith('p_') ? cle.slice(2) : `p_${cle}`;
+  const cat = catalogueDuSuivi(s);
+  return cat.some((m) => m.cle === cle) && cat.some((m) => m.cle === autre) ? autre : undefined;
+}
+
+/** Tous les modèles vivants d'un suivi : le catalogue d'origine moins les supprimés (dans leur catégorie ACTUELLE), plus les modèles ajoutés. PUR. */
 export function modelesVivants(s: CleSuiviReglable, b: Bibliotheque | null | undefined): ModeleCatalogue[] {
-  const origine = catalogueDuSuivi(s).filter((m) => !estSupprime(b, m.cle));
+  const origine = catalogueDuSuivi(s).filter((m) => !estSupprime(b, m.cle)).map((m) => (categorieChangee(s, m.cle, b) ? { ...m, reserve: modeleEnBase(b, m.cle)!.reserve } : m));
   const ajoutes = (b?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime)
     .map((m) => ({ cle: m.cle, libelle: m.nom, reserve: m.reserve, pour: (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') as 'locataire' | 'proprietaire' }));
   return [...origine, ...ajoutes];
@@ -169,9 +197,16 @@ export function gabaritDepuisCode(s: CleSuiviReglable, cle: string): { objet: st
 }
 
 // ── LES MENUS ET LES REFUS ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-/** Les modèles ajoutés d'une réserve, pour la fenêtre d'écriture d'une ligne (ceux de son destinataire). PUR. */
+/**
+ * Les modèles de la bibliothèque d'une réserve, pour la fenêtre d'écriture d'une ligne (ceux de son destinataire) : les modèles AJOUTÉS, et — 🔴🔴 (Arno,
+ * 04/12/2026) — les modèles d'ORIGINE dont la catégorie a été changée (ils quittent leur groupe d'origine pour leur nouvelle catégorie). PUR.
+ */
 export const ajoutesDeLaReserve = (b: Bibliotheque | null | undefined, reserves: readonly ReserveModele[], pour: 'locataire' | 'proprietaire'): ModeleEnBase[] =>
-  (b?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime && reserves.includes(m.reserve) && (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') === pour);
+  (b?.modeles ?? []).filter((m) => !m.supprime && reserves.includes(m.reserve) && (m.origine === 'perso'
+    ? (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') === pour
+    : categorieChangee(b!.suivi, m.cle, b) && catalogueDuSuivi(b!.suivi).find((x) => x.cle === m.cle)?.pour === pour));
+/** Un modèle d'origine proposé dans son groupe d'ORIGINE de la fenêtre d'écriture : vivant, et sa catégorie inchangée. PUR. */
+export const aSaPlaceDOrigine = (s: CleSuiviReglable, cle: string, b: Bibliotheque | null | undefined): boolean => !estSupprime(b, cle) && !categorieChangee(s, cle, b);
 
 /**
  * LE REFUS D'UN MODÈLE À L'ENVOI (le serveur, sur la catégorie DU MOMENT), avec la bibliothèque du suivi : un modèle supprimé, ou ajouté hors de sa réserve,
@@ -181,10 +216,12 @@ export function refusModeleBiblio(s: CleSuiviReglable, modele: string | null, ct
   pour?: 'locataire' | 'proprietaire'; categorieEntretien?: StatutEcheance | null }, b?: Bibliotheque | null): string | null {
   if (modele === null) return null;
   if (estSupprime(b, modele)) return `Le modèle « ${libelleDuModele(s, modele, b)} » a été supprimé. Le mail n’est pas envoyé ; votre brouillon est conservé — choisissez un autre modèle ou écrivez un message libre.`;
-  if (estClePerso(modele)) {
+  // 🔴🔴 (04/12/2026) un modèle d'origine dont la catégorie a changé : la règle des modèles ajoutés, sur sa catégorie ACTUELLE
+  const deplace = categorieChangee(s, modele, b);
+  if (estClePerso(modele) || deplace) {
     const m = modeleEnBase(b, modele);
-    if (m === undefined || m.origine !== 'perso') return 'Ce modèle n’appartient pas à ce suivi. Le mail n’est pas envoyé ; votre brouillon est conservé — écrivez un message libre.';
-    const pour = modele.startsWith('p_') ? 'proprietaire' : 'locataire';
+    if (m === undefined || (m.origine !== 'perso' && !deplace)) return 'Ce modèle n’appartient pas à ce suivi. Le mail n’est pas envoyé ; votre brouillon est conservé — écrivez un message libre.';
+    const pour = deplace ? catalogueDuSuivi(s).find((x) => x.cle === modele)!.pour : modele.startsWith('p_') ? 'proprietaire' : 'locataire';
     if (s === 'entretiens') {
       if (m.reserve === 'demande') return pour === 'proprietaire' && demandeProposee(ctx.categorieEntretien ?? null) ? null : `Le modèle « ${m.nom} » ne convient qu’en « Date à renseigner », au propriétaire. Le mail n’est pas envoyé ; votre brouillon est conservé.`;
       if (pour !== (ctx.pour ?? 'locataire')) return `Le modèle « ${m.nom} » ne s’adresse pas à ce destinataire. Le mail n’est pas envoyé ; votre brouillon est conservé.`;
@@ -219,7 +256,8 @@ export function profilDuModele(s: CleSuiviReglable, cle: string, b?: Bibliothequ
   const m = modeleEnBase(b, cle);
   if (m !== undefined && m.origine === 'perso') return { reserve: m.reserve, pour: cle.startsWith('p_') ? 'proprietaire' : 'locataire' };
   const cat = catalogueDuSuivi(s).find((x) => x.cle === cle);
-  return cat === undefined ? undefined : { reserve: cat.reserve, pour: cat.pour };
+  // 🔴🔴 (04/12/2026) un modèle d'origine : sa catégorie ACTUELLE
+  return cat === undefined ? undefined : { reserve: categorieChangee(s, cle, b) ? m!.reserve : cat.reserve, pour: cat.pour };
 }
 /** Le tri de la carte : d'abord les modèles au LOCATAIRE, puis au PROPRIÉTAIRE ; à l'intérieur, par catégorie dans l'ordre chronologique ; puis l'ordre reçu. PUR. */
 export function trierModeles<T extends { pour: 'locataire' | 'proprietaire'; reserve: ReserveModele }>(l: readonly T[]): T[] {

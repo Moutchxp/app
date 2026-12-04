@@ -311,7 +311,7 @@ export async function POST(request: Request): Promise<Response> {
       // et le modèle doit être celui du destinataire (locataire / propriétaire)
       // 🔴 (03/12/2026) la bibliothèque du suivi : un modèle supprimé, ou ajouté hors de sa catégorie, est refusé
       const { refusModeleBiblio } = await import('../../../../../lib/suivis/modelesMail');
-      const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || persoE?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);
+      const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || (persoE ?? biblioE.modeles.find((m) => m.cle === entretien.modele && !m.supprime))?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);
       if (horsReserve !== null) return Response.json({ erreur: horsReserve, code: 'invalide', reserve }, { status: 422 });
     }
     const bien = await cibleDuBien(entretien.lotId);

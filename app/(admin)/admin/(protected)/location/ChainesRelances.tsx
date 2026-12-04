@@ -2,11 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 import { BORNES_CHAINE, ENVOIS_DERNIERE_DEFAUT, DELAI_ETAPE_DEFAUT, categorieDuPremier, categoriesDansLOrdre, coteCategorie, datesExemple, erreursChaine, erreursRangement,
-  alignerChaine, phraseChaine, phraseSansLimite, rangerManquantes, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from '../../../../lib/suivis/chainesRelances';
+  alignerChaine, phraseChaine, phraseSansLimite, rangerManquantes, retirerAvantChangementDeCote, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from '../../../../lib/suivis/chainesRelances';
 import { calendrierRelances, dateExemple, jourEnLettres } from '../../../../lib/suivis/calendrierRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
-import { pastilleDeCategorie } from '../../../../lib/suivis/modelesMail';
-import { cleModeleReglage, erreurNombre, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
+import { jumelleDe, pastilleDeCategorie, type Bibliotheque, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import { cleModeleReglage, erreurNombre, libelleEtape, modelesPermisChaine, relancesDuSuivi, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
 import { ChampNombre } from './ChampNombre';
 import { ListeChoix } from './ListeChoix';
 import { OeilModele } from './OeilModele';
@@ -138,10 +138,12 @@ export const etapeDuModele = (s: SaisieChaine, base: string): number => s.etapes
  * 🔴🔴 (04/12/2026) LA SAISIE RÉALIGNÉE SUR LA BIBLIOTHÈQUE (le même `alignerChaine` que le serveur) — quand le premier mail change (carte 1) : la relance
  * devenue premier mail sort de la chaîne, l'ancien premier mail y rentre (s'il est une relance), à sa place ; la répétition reste sur le dernier. PUR.
  */
-export function realignerSaisie(s: SaisieChaine, premier: { modelePremier: string; joursAvant: string }, permis: readonly PermisChaine[], config: ConfigCategories | null): SaisieChaine {
+export function realignerSaisie(s: SaisieChaine, premier: { modelePremier: string; joursAvant: string }, permis: readonly PermisChaine[], config: ConfigCategories | null,
+  /** 🔴🔴 (04/12/2026) un modèle qui change de CÔTÉ du mur : retiré de sa place d'abord (il revient à la fin de son nouveau côté) */ changeDeCoteCle?: string): SaisieChaine {
   const { p, pP } = permisDe(s, permis);
   if (p?.relances === undefined || config === null) return s;
-  const ch = chaineDeLaSaisie(s, premier);
+  const ch0 = chaineDeLaSaisie(s, premier);
+  const ch = changeDeCoteCle !== undefined ? retirerAvantChangementDeCote(ch0, changeDeCoteCle) : ch0;
   const proprio = [...(pP?.avant ?? []), ...(pP?.apres ?? [])].map((x) => x.cle);
   const alignee = alignerChaine(ch, p.relances, (cle) => (proprio.includes(cle) ? cle : undefined));
   if (alignee === ch) return s;
@@ -156,6 +158,48 @@ export function realignerSaisie(s: SaisieChaine, premier: { modelePremier: strin
       const avant = k > 0 ? s.etapes.find((x, j) => j > 0 && x.modele === e.modele) : s.etapes[0];
       return avant === undefined ? e : { ...avant, ...(k === 0 ? { categorie: e.categorie } : {}), envois: dernierChange ? e.envois : avant.envois };
     }) };
+}
+
+/**
+ * 🔴🔴 (Arno, 04/12/2026) L'APERÇU D'UN CHANGEMENT DE CATÉGORIE (carte « Modèles de mail du suivi », avant « Enregistrer ») : les modèles permis de chaque
+ * chaîne recalculés sur la bibliothèque où ce modèle a sa NOUVELLE catégorie (les mêmes fonctions que le serveur) ; sans bibliothèque lue : inchangés. PUR.
+ */
+export function permisAvecCategorie(c: CleSuiviReglable, permis: readonly PermisChaine[], biblio: Bibliotheque | null, x: { cle: string; reserve: ReserveModele }): PermisChaine[] {
+  if (biblio === null) return [...permis];
+  // (aux Entretiens, la version jumelle — locataire ou propriétaire — change de catégorie avec lui : `jumelleDe`)
+  let modeles = [...biblio.modeles];
+  for (const cle of [x.cle, ...(jumelleDe(c, x.cle) !== undefined ? [jumelleDe(c, x.cle)!] : [])]) {
+    modeles = modeles.some((m) => m.cle === cle) ? modeles.map((m) => (m.cle === cle ? { ...m, reserve: x.reserve } : m))
+      : [...modeles, { id: -1, cle, nom: cle, reserve: x.reserve, origine: 'systeme', objet: null, corps: null, supprime: false }];
+  }
+  const b: Bibliotheque = { suivi: c, modeles };
+  const libelles = new Map(permis.flatMap((p) => [...p.avant, ...p.apres].map((o) => [`${p.pour}|${o.cle}`, o.libelle] as const)));
+  return permis.map((p) => {
+    const m = modelesPermisChaine(c, p.pour, b);
+    const lib = (k: string) => ({ cle: k, libelle: libelles.get(`${p.pour}|${k}`) ?? libelleEtape(c, k, p.pour, b) });
+    return { ...p, avant: m.avant.map(lib), apres: m.apres.map(lib), ...(p.relances !== undefined ? { relances: relancesDuSuivi(c, p.pour, '', b) } : {}) };
+  });
+}
+/** Les clés (de la bibliothèque) d'une étape : la version locataire — ou du seul destinataire — et, dans une suite commune, la version propriétaire. PUR. */
+export const clesDeLEtape = (c: CleSuiviReglable, pour: PourChaine, e: { modele: string; modeleProprietaire: string }): string[] => (pour === 'commun'
+  ? [cleModeleReglage(c, e.modele, 'locataire'), ...(e.modeleProprietaire !== '' ? [cleModeleReglage(c, e.modeleProprietaire, 'proprietaire')] : [])]
+  : [cleModeleReglage(c, e.modele, pour === 'proprietaire' ? 'proprietaire' : 'locataire')]);
+/** La phrase de l'aperçu, dans la fenêtre de modification : le modèle entre dans la chaîne, en sort, ou y change de place. PUR. */
+export function phraseApercuCategorie(c: CleSuiviReglable, cle: string, avant: readonly SaisieChaine[], apres: readonly SaisieChaine[]): string {
+  const place = (chs: readonly SaisieChaine[]): { k: number; n: number; dernier: boolean } | null => {
+    for (const ch of chs) {
+      const k = ch.etapes.findIndex((e, j) => j > 0 && clesDeLEtape(c, ch.pour, e).includes(cle));
+      if (k > 0) return { k: k + 1, n: ch.etapes.length, dernier: k === ch.etapes.length - 1 };
+    }
+    return null;
+  };
+  const a = place(avant); const b = place(apres);
+  const voir = ' Voir la carte 2 « Relances automatiques ».';
+  if (a === null && b === null) return `Aperçu (non enregistré) : ce modèle reste hors de la chaîne de relances (envoi manuel uniquement).`;
+  if (a === null) return `Aperçu (non enregistré) : ce modèle entre dans la chaîne de relances — mail ${b!.k} sur ${b!.n}${b!.dernier ? ', le dernier : il reprend la répétition' : ''}.${voir}`;
+  if (b === null) return `Aperçu (non enregistré) : ce modèle sort de la chaîne de relances (envoi manuel uniquement)${a.dernier ? ' ; le mail précédent devient le dernier et reprend la répétition' : ''}.${voir}`;
+  return a.k === b.k ? `Aperçu (non enregistré) : ce modèle reste le mail ${b.k} sur ${b.n} de la chaîne de relances.${voir}`
+    : `Aperçu (non enregistré) : ce modèle change de côté de la date — mail ${a.k} → mail ${b.k} sur ${b.n}${b.dernier ? ', le dernier : il reprend la répétition' : ''}.${voir}`;
 }
 
 /** « 3 envois au total (le mail + 2 renvois) ». PUR. */

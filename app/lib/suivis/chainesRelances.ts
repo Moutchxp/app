@@ -138,6 +138,22 @@ export function alignerChaine(ch: ChaineRelance, relances: readonly RelanceBibli
   return { ...ch, etapes };
 }
 
+/**
+ * 🔴🔴 (Arno, 04/12/2026) UN MODÈLE QUI CHANGE DE CÔTÉ DU MUR (« Avant » ↔ « Après date anniversaire ») : retiré de sa place (s'il était le dernier, le
+ * précédent reprend sa répétition), l'alignement le rajoute comme un mail neuf à la fin de son nouveau côté (délai et catégorie de la frise par défaut). PUR.
+ */
+export function retirerAvantChangementDeCote(ch: ChaineRelance, modele: string): ChaineRelance {
+  // (une suite commune : « p_relance » et « relance » sont la même étape — les deux versions changent de catégorie ensemble, `jumelleDe`)
+  const b = baseDeModele(modele);
+  const k = ch.etapes.findIndex((e, j) => j > 0 && baseDeModele(e.modele) === b);
+  if (k < 0) return ch;
+  const etapes = ch.etapes.filter((_, j) => j !== k);
+  if (k === ch.etapes.length - 1 && etapes.length > 1) etapes[etapes.length - 1] = { ...etapes[etapes.length - 1], envois: ch.etapes[k].envois };
+  return { ...ch, etapes };
+}
+/** Le changement de catégorie fait-il changer le modèle de CÔTÉ du mur (il reste une relance, mais passe de l'autre côté de la date) ? PUR. */
+export const changeDeCote = (de: string, vers: string): boolean => de !== vers && ['rappel', 'urgence'].includes(de) && ['rappel', 'urgence'].includes(vers);
+
 /** Les étapes SANS catégorie (neuves) rangées dans celle où tombe leur date (calcul en jours, du bon côté du mur) ; les autres inchangées. PUR. */
 export function rangerManquantes(ch: ChaineRelance, config: ConfigCategories, r: { joursAvant: number }, cote: (m: string) => CoteEtape = coteParDefaut): ChaineRelance {
   if (ch.etapes.every((e) => e.categorie !== undefined)) return ch;

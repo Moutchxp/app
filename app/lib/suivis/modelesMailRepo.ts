@@ -4,10 +4,11 @@ import { colonneExisteMemo } from '../location/sondeLocation';
 import type { LigneEntretien } from '../location/suiviEntretien';
 import { echeancesDuModele, type CleModeleEntretien } from '../location/mailEntretien';
 import {
-  bibliothequeVide, catalogueDuSuivi, champsDeFusion, clePerso, estClePerso, gabaritDepuisCode, LIBELLES_RESERVE, modeleEnBase, modelesVivants, texteDuModele,
+  bibliothequeVide, catalogueDuSuivi, champsDeFusion, clePerso, estClePerso, gabaritDepuisCode, LIBELLES_RESERVE, modeleEnBase, jumelleDe, modelesVivants, NOMS_CATEGORIE, PREMIER_SANS_CHANGEMENT_CATEGORIE, reserveDOrigine, texteDuModele,
   type Bibliotheque, type ChampFusion, type DonneesTexte, type ModeleEnBase, type ReserveModele,
 } from './modelesMail';
-import { baseDeModele, cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { alignerChainesDuSuivi, baseDeModele, cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
+import { changeDeCote, retirerAvantChangementDeCote } from './chainesRelances';
 import { ecrireReglagesTx, lireReglagesSuivi, relanceParModeleDisponible } from './reglagesSuivisRepo';
 import { DELAI_RELANCE_DEFAUT, MAX_RELANCES_DEFAUT } from './reglagesSuivis';
 import { badgesDuModele as badgesSelon, type Badge } from './modeAutomatisation';
@@ -39,10 +40,11 @@ export type { Badge } from './modeAutomatisation';
 export interface ModeleDeLaCarte {
   cle: string; nom: string; reserve: ReserveModele; libelleReserve: string; origine: 'systeme' | 'perso'; pour: 'locataire' | 'proprietaire';
   /** un modèle d'origine dont le texte a été modifié */ modifie: boolean;
+  /** 🔴🔴 (04/12/2026) la catégorie d'ORIGINE (celle du code ; un modèle ajouté : celle de sa création) */ reserveOrigine: ReserveModele;
   badges: Badge[];
   /** le gabarit modifiable : le texte enregistré, ou celui du code devenu champs de fusion (2a) */ gabarit: { objet: string; corps: string };
   /** l'aperçu sur le cas réel de la recette */ apercu: { objet: string; texte: string } | null;
-  versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null }[];
+  versions: { le: string; action: string; par: string; ancienNom: string | null; ancienObjet: string | null; ancienCorps: string | null; ancienneReserve?: ReserveModele | null; nouvelleReserve?: ReserveModele | null }[];
 }
 /**
  * Les badges d'un modèle : « Premier mail » et « Relance » (un réglage du suivi l'utilise), puis « Envoi auto » / « Envoi manuel » selon les interrupteurs
@@ -83,26 +85,62 @@ export async function modelesDeLaCarte(c: CleSuiviReglable): Promise<{ disponibl
   // 🔴🔴 (décision d'Arno, 04/12/2026) suivi « Inactif » : rien ne part — « Envoi manuel » partout
   const suiviActif = await moduleSuiviActif(c);
   const cas = await casReel(c).catch(() => ({ libelle: 'exemple', ligne: null, aujourdhui: new Date().toISOString().slice(0, 10) }));
-  const versions = disponible ? (await query<{ cle: string; le: string; action: string; par: string; nom: string | null; objet: string | null; corps: string | null }>(
-    `SELECT cle, to_char(pose_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, action, pose_par AS par, ancien_nom AS nom, ancien_objet AS objet, ancien_corps AS corps
+  const versions = disponible ? (await query<{ cle: string; le: string; action: string; par: string; nom: string | null; objet: string | null; corps: string | null; ar: ReserveModele | null; nr: ReserveModele | null }>(
+    `SELECT cle, to_char(pose_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, action, pose_par AS par, ancien_nom AS nom, ancien_objet AS objet, ancien_corps AS corps,
+            ancienne_reserve AS ar, nouvelle_reserve AS nr
        FROM gestion_suivi_modele_version WHERE suivi = $1 ORDER BY pose_le DESC, id DESC LIMIT 400`, [c])).rows : [];
+  // la catégorie de création des modèles ajoutés (« Revenir au texte d'origine » la rétablit)
+  const creations = disponible ? new Map((await query<{ cle: string; reserve: ReserveModele }>(
+    `SELECT DISTINCT ON (cle) cle, nouvelle_reserve AS reserve FROM gestion_suivi_modele_version WHERE suivi = $1 AND action IN ('creation', 'duplication') AND nouvelle_reserve IS NOT NULL ORDER BY cle, id`, [c])).rows
+    .map((x) => [x.cle, x.reserve])) : new Map<string, ReserveModele>();
   const modeles = modelesVivants(c, biblio).map((m): ModeleDeLaCarte => {
     const enBase = modeleEnBase(biblio, m.cle);
     const gabarit = enBase?.objet != null && enBase.corps != null ? { objet: enBase.objet, corps: enBase.corps } : gabaritDepuisCode(c, m.cle) ?? { objet: '', corps: '' };
     return {
       cle: m.cle, nom: m.libelle, reserve: m.reserve, libelleReserve: LIBELLES_RESERVE[m.reserve], origine: enBase?.origine ?? 'systeme', pour: m.pour,
-      modifie: enBase?.origine === 'systeme' && enBase.objet !== null, badges: badgesDuModele(c, m.cle, reglages, premierActif, suiviActif), gabarit,
+      modifie: enBase?.origine === 'systeme' && enBase.objet !== null, reserveOrigine: reserveOrigineDe(c, m.cle, m.reserve, creations), badges: badgesDuModele(c, m.cle, reglages, premierActif, suiviActif), gabarit,
       apercu: texteDuModele(c, m.cle, donneesDuCas(c, m.cle, cas.ligne, cas.aujourdhui), biblio),
-      versions: versions.filter((v) => v.cle === m.cle).slice(0, 20).map((v) => ({ le: v.le, action: v.action, par: v.par, ancienNom: v.nom, ancienObjet: v.objet, ancienCorps: v.corps })),
+      versions: versions.filter((v) => v.cle === m.cle).slice(0, 20).map((v) => ({ le: v.le, action: v.action, par: v.par, ancienNom: v.nom, ancienObjet: v.objet, ancienCorps: v.corps, ancienneReserve: v.ar, nouvelleReserve: v.nr })),
     };
   });
   return { disponible, modeles, champs: champsDeFusion(c), cas: cas.libelle, menu: menuDuSuivi(c, biblio) };
 }
 
+/** La catégorie d'origine d'un modèle : celle du code (modèle d'origine), celle de sa création (modèle ajouté), sinon l'actuelle. PUR. */
+const reserveOrigineDe = (c: CleSuiviReglable, cle: string, actuelle: ReserveModele, creations: ReadonlyMap<string, ReserveModele>): ReserveModele =>
+  reserveDOrigine(c, cle) ?? creations.get(cle) ?? actuelle;
+
 // ── LES GESTES ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type IssueModele = { etat: 'ok'; cle: string } | { etat: 'refus'; motif: string } | { etat: 'sans_schema'; motif: string };
+export type IssueModele = { etat: 'ok'; cle: string; /** ce qui n'a pas été fait, et pourquoi */ note?: string } | { etat: 'refus'; motif: string } | { etat: 'sans_schema'; motif: string };
 const RESERVES: readonly ReserveModele[] = ['demande', 'rappel', 'urgence', 'appel'];
 const texte = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() !== '' && v.length <= max ? v.replace(/\r\n/g, '\n') : null);
+
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE : après un changement de catégorie (ou une suppression), la chaîne relue sur la bibliothèque à jour
+ * (alignée à la lecture : le modèle entre ou sort) est enregistrée et journalisée si elle a changé. `avant` : les réglages lus AVANT le geste. Dans la transaction.
+ */
+async function enregistrerChaineAlignee(q: RequeteTx, c: CleSuiviReglable, avant: ReglagesSuivi, auteur: Auteur,
+  /** une catégorie changée : un modèle qui change de CÔTÉ du mur est retiré de sa place, puis rajouté à la fin de son nouveau côté */ changement?: { cle: string; de: ReserveModele; vers: ReserveModele }): Promise<void> {
+  const relue = await lireReglagesSuivi(c, q);
+  const biblio = await lireBibliotheque(c, q);
+  let chaines = relue.chaines;
+  if (changement !== undefined && changeDeCote(changement.de, changement.vers)) {
+    const config = (await (await import('./categoriesSuiviRepo')).lireCategories(c, relue.joursFenetre ?? undefined)).config;
+    chaines = alignerChainesDuSuivi(c, avant.chaines.map((ch) => retirerAvantChangementDeCote(ch, changement.cle)), relue, config, biblio);
+  }
+  await ecrireReglagesTx(q, c, avant, { ...avant, chaines }, auteur, biblio);
+}
+
+/** 🔴🔴 (04/12/2026) aux Entretiens, la version jumelle d'un modèle d'origine prend la même catégorie (son texte, lui, ne change pas). Une version. Dans la transaction. */
+async function categorieDeLaJumelle(q: RequeteTx, c: CleSuiviReglable, cle: string, reserve: ReserveModele, auteur: Auteur, commentaire: string): Promise<void> {
+  const j = jumelleDe(c, cle);
+  if (j === undefined) return;
+  const t = await ligneOrigine(q, c, j, auteur);
+  if (t.supprime || t.reserve === reserve) return;
+  await q('UPDATE gestion_suivi_modele SET reserve = $2, modifie_le = now(), modifie_par = $3 WHERE id = $1', [t.id, reserve, auteur.libelle.trim() || 'inconnu']);
+  await version(q, { id: t.id, suivi: c, cle: j }, 'modification', { nom: t.nom, reserve: t.reserve, objet: t.objet, corps: t.corps }, { nom: t.nom, reserve, objet: t.objet, corps: t.corps }, auteur,
+    `catégorie : ${LIBELLES_RESERVE[t.reserve]} → ${LIBELLES_RESERVE[reserve]} — ${commentaire}`);
+}
 
 async function version(q: RequeteTx, m: { id: number; suivi: string; cle: string }, action: string, avant: { nom: string | null; reserve: string | null; objet: string | null; corps: string | null },
   apres: { nom: string | null; reserve: string | null; objet: string | null; corps: string | null }, auteur: Auteur, commentaire: string | null = null): Promise<void> {
@@ -121,7 +159,7 @@ async function ligneOrigine(q: RequeteTx, c: CleSuiviReglable, cle: string, aute
 
 /**
  * ENREGISTRER un modèle : `cle` absente → un modèle AJOUTÉ au suivi (nom, catégorie, destinataire, objet, corps) ; `cle` d'un modèle d'origine → son texte
- * devient un gabarit à champs de fusion (le nom et la catégorie d'origine restent) ; `cle` d'un modèle ajouté → nom, catégorie, objet, corps. Une version.
+ * devient un gabarit à champs de fusion (le nom reste ; 🔴🔴 04/12/2026 : sa catégorie se change, sauf celle du premier mail) ; `cle` d'un modèle ajouté → nom, catégorie, objet, corps. Une version.
  */
 export async function enregistrerModele(c: CleSuiviReglable, brut: { cle?: unknown; nom?: unknown; reserve?: unknown; pour?: unknown; objet?: unknown; corps?: unknown }, auteur: Auteur,
   action: 'creation' | 'modification' | 'duplication' = brut.cle === undefined || brut.cle === null ? 'creation' : 'modification'): Promise<IssueModele> {
@@ -135,12 +173,24 @@ export async function enregistrerModele(c: CleSuiviReglable, brut: { cle?: unkno
     const cle = typeof brut.cle === 'string' ? brut.cle : null;
     if (cle !== null && !estClePerso(cle)) {
       if (!catalogueDuSuivi(c).some((m) => m.cle === cle) || modeleEnBase(biblio, cle)?.supprime === true) return { etat: 'refus' as const, motif: 'Ce modèle n’existe plus dans ce suivi (la page a changé) : rechargez-la.' };
+      // 🔴🔴 (Arno, 04/12/2026) la catégorie d'un modèle d'origine se change (absente ou invalide : inchangée) — jamais celle du premier mail (refusé AVANT
+      //    toute écriture : un refus rendu après une écriture serait validé quand même)
+      const actuelle = modeleEnBase(biblio, cle)?.reserve ?? reserveDOrigine(c, cle)!;
+      const reserve = RESERVES.includes(brut.reserve as ReserveModele) ? (brut.reserve as ReserveModele) : actuelle;
+      const reglages = reserve !== actuelle ? await lireReglagesSuivi(c, q, { verrouiller: true }) : null;
+      if (reglages !== null && usagesDuModele(c, cle, reglages).premier) return { etat: 'refus' as const, motif: PREMIER_SANS_CHANGEMENT_CATEGORIE };
       const m = await ligneOrigine(q, c, cle, auteur);
       const avant = { nom: m.nom, reserve: m.reserve, ...(m.objet !== null ? { objet: m.objet, corps: m.corps } : (() => { const g = gabaritDepuisCode(c, cle)!; return { objet: g.objet, corps: g.corps }; })()) };
-      if (avant.objet === objet && avant.corps === corps) return { etat: 'ok' as const, cle };
-      await q('UPDATE gestion_suivi_modele SET objet = $2, corps = $3, modifie_le = now(), modifie_par = $4 WHERE id = $1', [m.id, objet, corps, par]);
-      await version(q, { id: m.id, suivi: c, cle }, 'modification', avant, { nom: m.nom, reserve: m.reserve, objet, corps }, auteur,
-        m.objet === null ? 'premier changement : l’ancienne version est le texte d’origine du code, ses variantes devenues des champs de fusion' : null);
+      const texteChange = avant.objet !== objet || avant.corps !== corps;
+      if (!texteChange && reserve === m.reserve) return { etat: 'ok' as const, cle };
+      // le texte ne devient un gabarit QUE s'il a changé : une catégorie seule changée garde le texte du code (ses variantes)
+      await q('UPDATE gestion_suivi_modele SET objet = $2, corps = $3, reserve = $4, modifie_le = now(), modifie_par = $5 WHERE id = $1',
+        [m.id, texteChange ? objet : m.objet, texteChange ? corps : m.corps, reserve, par]);
+      await version(q, { id: m.id, suivi: c, cle }, 'modification', avant, { nom: m.nom, reserve, objet, corps }, auteur,
+        [texteChange && m.objet === null ? 'premier changement : l’ancienne version est le texte d’origine du code, ses variantes devenues des champs de fusion' : null,
+          reserve !== m.reserve ? `catégorie : ${LIBELLES_RESERVE[m.reserve]} → ${LIBELLES_RESERVE[reserve]}` : null].filter((x) => x !== null).join(' ; ') || null);
+      if (reserve !== m.reserve) await categorieDeLaJumelle(q, c, cle, reserve, auteur, `suit sa version ${cle.startsWith('p_') ? 'propriétaire' : 'locataire'} (un même mail de la suite commune)`);
+      if (reglages !== null) await enregistrerChaineAlignee(q, c, reglages, auteur, { cle, de: m.reserve, vers: reserve });
       return { etat: 'ok' as const, cle };
     }
     const nom = texte(brut.nom, 160)?.trim() ?? null;
@@ -154,8 +204,12 @@ export async function enregistrerModele(c: CleSuiviReglable, brut: { cle?: unkno
       const m = modeleEnBase(biblio, cle);
       if (m === undefined || m.origine !== 'perso' || m.supprime) return { etat: 'refus' as const, motif: 'Ce modèle n’existe plus dans ce suivi (la page a changé) : rechargez-la.' };
       if (m.nom === nom && m.reserve === reserve && m.objet === objet && m.corps === corps) return { etat: 'ok' as const, cle };
+      // 🔴🔴 (04/12/2026) le premier mail ne change pas de catégorie ; une catégorie changée fait entrer ou sortir le modèle de la chaîne (enregistrée, journalisée)
+      const reglages = reserve !== m.reserve ? await lireReglagesSuivi(c, q, { verrouiller: true }) : null;
+      if (reglages !== null && usagesDuModele(c, cle, reglages).premier) return { etat: 'refus' as const, motif: PREMIER_SANS_CHANGEMENT_CATEGORIE };
       await q('UPDATE gestion_suivi_modele SET nom = $2, reserve = $3, objet = $4, corps = $5, modifie_le = now(), modifie_par = $6 WHERE id = $1', [m.id, nom, reserve, objet, corps, par]);
       await version(q, { id: m.id, suivi: c, cle }, 'modification', { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps }, { nom, reserve, objet, corps }, auteur);
+      if (reglages !== null) await enregistrerChaineAlignee(q, c, reglages, auteur, { cle, de: m.reserve, vers: reserve });
       return { etat: 'ok' as const, cle };
     }
     // un modèle AJOUTÉ : 🔴 (Arno, 03/12/2026) son destinataire est OBLIGATOIRE — à choisir pour les Entretiens (les deux), celui du suivi ailleurs
@@ -228,32 +282,43 @@ export async function supprimerModele(c: CleSuiviReglable, cle: string, remplace
     await version(q, { id: m.id, suivi: c, cle }, 'suppression', { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps }, { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps }, auteur,
       usages.premier && typeof remplacement === 'string' ? `remplacé dans les réglages par « ${remplacement} »` : null);
     // 🔴🔴 (04/12/2026) la chaîne relue sur la bibliothèque SANS ce modèle (alignée à la lecture) : enregistrée et journalisée si elle a changé
-    if (usages.relances.length > 0) {
-      const relue = await lireReglagesSuivi(c, q);
-      await ecrireReglagesTx(q, c, avant, { ...avant, chaines: relue.chaines }, auteur, await lireBibliotheque(c, q));
-    }
+    if (usages.relances.length > 0) await enregistrerChaineAlignee(q, c, avant, auteur);
     return { etat: 'ok' as const, cle };
   });
 }
 
-/** REVENIR AU TEXTE D'ORIGINE : un modèle d'origine retrouve le texte du code (et ses variantes) ; un modèle ajouté, le texte de sa création. Une version. */
+/**
+ * REVENIR AU TEXTE D'ORIGINE : un modèle d'origine retrouve le texte du code (et ses variantes) ; un modèle ajouté, le texte de sa création. 🔴🔴 (Arno,
+ * 04/12/2026) Et sa catégorie d'origine (celle du code ; celle de la création) — sauf le premier mail, qui garde la sienne tant qu'il l'est (dit dans `note`) ;
+ * la chaîne suit (le modèle y entre ou en sort). Une version.
+ */
 export async function revenirAuTexteOrigine(c: CleSuiviReglable, cle: string, auteur: Auteur): Promise<IssueModele> {
   if (!(await modelesDisponible())) return { etat: 'sans_schema', motif: SANS_542 };
   const par = auteur.libelle.trim() || 'inconnu';
   return withTransaction(async (q) => {
     const m = modeleEnBase(await lireBibliotheque(c, q, { verrouiller: true }), cle);
     if (m === undefined || m.supprime) return { etat: 'refus' as const, motif: 'Ce modèle n’a pas de texte modifié à annuler.' };
-    let objet: string | null = null; let corps: string | null = null;
+    let objet: string | null = null; let corps: string | null = null; let reserveOrigine: ReserveModele = reserveDOrigine(c, cle) ?? m.reserve;
     if (m.origine === 'perso') {
-      const { rows } = await q<{ o: string; c: string }>(`SELECT nouvel_objet AS o, nouveau_corps AS c FROM gestion_suivi_modele_version WHERE modele_id = $1 AND action IN ('creation', 'duplication') ORDER BY id LIMIT 1`, [m.id]);
+      const { rows } = await q<{ o: string; c: string; r: ReserveModele | null }>(`SELECT nouvel_objet AS o, nouveau_corps AS c, nouvelle_reserve AS r FROM gestion_suivi_modele_version WHERE modele_id = $1 AND action IN ('creation', 'duplication') ORDER BY id LIMIT 1`, [m.id]);
       if (rows[0] === undefined) return { etat: 'refus' as const, motif: 'Le texte de création de ce modèle est introuvable.' };
-      objet = rows[0].o; corps = rows[0].c;
-      if (objet === m.objet && corps === m.corps) return { etat: 'ok' as const, cle };
-    } else if (m.objet === null) return { etat: 'ok' as const, cle };
-    await q('UPDATE gestion_suivi_modele SET objet = $2, corps = $3, modifie_le = now(), modifie_par = $4 WHERE id = $1', [m.id, objet, corps, par]);
+      objet = rows[0].o; corps = rows[0].c; reserveOrigine = rows[0].r ?? m.reserve;
+    }
+    const reglages = reserveOrigine !== m.reserve ? await lireReglagesSuivi(c, q, { verrouiller: true }) : null;
+    const premier = reglages !== null && usagesDuModele(c, cle, reglages).premier;
+    const reserve = premier ? m.reserve : reserveOrigine;
+    if (objet === m.objet && corps === m.corps && reserve === m.reserve) {
+      return premier ? { etat: 'ok' as const, cle, note: `La catégorie reste « ${NOMS_CATEGORIE[m.reserve]} » : ${PREMIER_SANS_CHANGEMENT_CATEGORIE}` } : { etat: 'ok' as const, cle };
+    }
+    await q('UPDATE gestion_suivi_modele SET objet = $2, corps = $3, reserve = $4, modifie_le = now(), modifie_par = $5 WHERE id = $1', [m.id, objet, corps, reserve, par]);
     const g = m.origine === 'systeme' ? gabaritDepuisCode(c, cle) : null;
     await version(q, { id: m.id, suivi: c, cle }, 'retour_origine', { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps },
-      { nom: m.nom, reserve: m.reserve, objet: objet ?? g?.objet ?? null, corps: corps ?? g?.corps ?? null }, auteur, m.origine === 'systeme' ? 'retour au texte du code (avec ses variantes)' : 'retour au texte de création');
-    return { etat: 'ok' as const, cle };
+      { nom: m.nom, reserve, objet: objet ?? g?.objet ?? null, corps: corps ?? g?.corps ?? null }, auteur,
+      [m.origine === 'systeme' ? 'retour au texte du code (avec ses variantes)' : 'retour au texte de création',
+        reserve !== m.reserve ? `catégorie d’origine rétablie : ${LIBELLES_RESERVE[m.reserve]} → ${LIBELLES_RESERVE[reserve]}` : null,
+        premier ? 'catégorie gardée : modèle du premier mail' : null].filter((x) => x !== null).join(' ; '));
+    if (reserve !== m.reserve && m.origine === 'systeme') await categorieDeLaJumelle(q, c, cle, reserve, auteur, 'catégorie d’origine rétablie avec sa version jumelle');
+    if (reglages !== null && reserve !== m.reserve) await enregistrerChaineAlignee(q, c, reglages, auteur, { cle, de: m.reserve, vers: reserve });
+    return premier ? { etat: 'ok' as const, cle, note: `La catégorie reste « ${NOMS_CATEGORIE[m.reserve]} » : ${PREMIER_SANS_CHANGEMENT_CATEGORIE}` } : { etat: 'ok' as const, cle };
   });
 }
