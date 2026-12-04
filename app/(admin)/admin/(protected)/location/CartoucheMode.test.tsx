@@ -37,7 +37,8 @@ const lu = () => { const c = container.querySelector('[data-mode-auto]') as HTML
 describe('le cartouche du mode', () => {
   it('🔴🔴 les TROIS modes et le suivi inactif : texte, couleur, info-bulle', async () => {
     const cas: [boolean, boolean, boolean, string, string][] = [[false, false, true, 'Manuel', 'manuel'], [true, false, true, 'Semi-auto — premier mail auto', 'semi'],
-      [false, true, true, 'Manuel', 'manuel'], [true, true, true, 'Automatique', 'automatique'], [true, true, false, 'Manuel — suivi inactif', 'inactif']];
+      [false, true, true, 'Manuel', 'manuel'], [true, true, true, 'Automatique', 'automatique'], [true, true, false, 'Automatique (en pause : suivi inactif)', 'inactif'], [true, false, false, 'Semi-auto — premier mail auto (en pause : suivi inactif)', 'inactif'],
+      [false, false, false, 'Manuel (suivi inactif)', 'inactif']];
     for (const [premier, relances, suiviActif, texte, teinte] of cas) {
       await act(async () => { root.render(createElement(CartoucheMode, { etat: { premier, relances }, suiviActif })); });
       expect(lu()).toEqual([texte, teinte]);
@@ -53,7 +54,7 @@ describe('le cartouche du mode', () => {
     expect(lu()).toEqual(['Semi-auto — premier mail auto', 'semi']);
     etat = { actif: false, premier: false, relances: true };
     await act(async () => { annoncerModulesModifies(); }); await calmer();
-    expect(lu()).toEqual(['Manuel — suivi inactif', 'inactif']);
+    expect(lu()).toEqual(['Manuel (suivi inactif)', 'inactif']);
   });
   it('le texte en encre du thème sur une teinte légère (lisible en Clair et en Sombre)', () => {
     expect(CSS_CARTOUCHE_MODE).toContain('color:var(--color-svv-ink)');
@@ -108,7 +109,7 @@ describe('🔴🔴 (Arno, 04/12/2026) le BOUTON DE MODE de l’écran du suivi',
   it('suivi inactif : le bouton le dit, la fenêtre rappelle que rien ne part', async () => {
     etat = { actif: false, premier: false, relances: false };
     await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
-    expect(bouton().textContent).toContain('Manuel — suivi inactif');
+    expect(bouton().textContent).toContain('Manuel (suivi inactif)');
     await act(async () => { bouton().click(); });
     await act(async () => { (container.querySelector('[data-option-mode="semi_premier"]') as HTMLButtonElement).click(); });
     expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('Ce suivi est « Inactif » : rien ne part');

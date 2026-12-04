@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgesDuModele, cartoucheMode, explicationMode, interrupteursDuMode, libelleMode, modeAutomatisation, modelesEnvoiAuto, MODES_AUTOMATISATION, refusCombinaison, relancesActivables, relancesAutomatiques, RELANCES_AUSSI_DESACTIVEES, type EtatEnvoiAuto } from './modeAutomatisation';
+import { rappelModeALaReactivation, badgesDuModele, cartoucheMode, explicationMode, interrupteursDuMode, libelleMode, modeAutomatisation, modelesEnvoiAuto, MODES_AUTOMATISATION, refusCombinaison, relancesActivables, relancesAutomatiques, RELANCES_AUSSI_DESACTIVEES, type EtatEnvoiAuto } from './modeAutomatisation';
 import { planRelances, type UniteRelance } from './relancesSuivis';
 import { reglagesParDefaut, type ReglagesSuivi } from './reglagesSuivis';
 import { planDuPassage } from '../location/rappelEntretien';
@@ -34,12 +34,23 @@ describe('le mode d’automatisation', () => {
     expect([relancesAutomatiques({ relancesActives: true }, true), relancesAutomatiques({ relancesActives: true }, false), relancesAutomatiques({ relancesActives: false }, true)]).toEqual([true, false, false]);
     expect(RELANCES_AUSSI_DESACTIVEES).toBe('Les relances automatiques seront aussi désactivées.');
   });
-  it('🔴 suivi INACTIF : « Manuel — suivi inactif », quels que soient les interrupteurs (personne ne croit que des mails partent)', () => {
-    for (const [p, r] of [[false, false], [true, true], [true, false]]) {
+  // 🔴🔴 (Arno, 04/12/2026, remplace « Manuel — suivi inactif » quels que soient les interrupteurs) : le mode RÉELLEMENT réglé, avec la pause en plus —
+  //    « pour qu'on ne réactive jamais un suivi en croyant être en Manuel »
+  it('🔴 suivi INACTIF : les TROIS modes en pause — le mode réellement réglé, la pause en plus ; l’info-bulle le dit ; la réactivation rappelle le mode', () => {
+    const cas: [boolean, boolean, string, string][] = [
+      [false, false, 'Manuel (suivi inactif)', 'Mode réglé : « Manuel ». Aucun mail ne partira tout seul : le premier mail et les relances s’enverront à la main.'],
+      [true, false, 'Semi-auto — premier mail auto (en pause : suivi inactif)', 'Mode réglé : « Semi-auto — premier mail auto ». Le premier mail partira automatiquement ; les relances s’enverront à la main.'],
+      [true, true, 'Automatique (en pause : suivi inactif)', 'Mode réglé : « Automatique ». Le premier mail et les relances partiront automatiquement.']];
+    for (const [p, r, texte, reactivation] of cas) {
       const c = cartoucheMode({ premier: p, relances: r }, false);
-      expect([c.texte, c.teinte]).toEqual(['Manuel — suivi inactif', 'inactif']);
-      expect(c.infobulle).toContain('aucun mail ne part automatiquement');
+      expect([c.texte, c.teinte]).toEqual([texte, 'inactif']);
+      expect(c.infobulle).toContain('Suivi inactif : aucun mail ne part automatiquement pour l’instant.');
+      expect(c.infobulle).toContain(`Mode réglé : « ${texte.replace(/ \((en pause : )?suivi inactif\)$/, '')} »`);
+      expect(rappelModeALaReactivation({ premier: p, relances: r })).toBe(reactivation);
     }
+    expect(cartoucheMode({ premier: true, relances: false }, false).infobulle).toContain('À la réactivation : le premier mail partira automatiquement');
+    // actif : inchangé
+    expect(cartoucheMode({ premier: true, relances: false }, true).texte).toBe('Semi-auto — premier mail auto');
   });
 });
 

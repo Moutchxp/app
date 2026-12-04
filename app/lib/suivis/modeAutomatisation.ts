@@ -45,18 +45,34 @@ export interface CartoucheMode {
 }
 const etatMot = (v: boolean): string => (v ? 'activé' : 'désactivé');
 /** Le cartouche du mode : le texte, sa couleur, l'info-bulle qui l'explique. Un suivi inactif : « Manuel — suivi inactif ». PUR. */
+/** Le nom et l'explication de chaque mode (la seule source : le cartouche, le bouton, la fenêtre de réactivation). */
+export const EXPLICATIONS_MODES: Readonly<Record<ModeAutomatisation, { libelle: string; precision: string | null; explication: string; aLaReactivation: string }>> = {
+  manuel: { libelle: 'Manuel', precision: null, explication: 'Aucun mail ne part tout seul : le premier mail et les relances s’envoient à la main.',
+    aLaReactivation: 'Aucun mail ne partira tout seul : le premier mail et les relances s’enverront à la main.' },
+  semi_premier: { libelle: 'Semi-auto', precision: 'premier mail auto', explication: 'Le premier mail part automatiquement ; les relances s’envoient à la main.',
+    aLaReactivation: 'Le premier mail partira automatiquement ; les relances s’enverront à la main.' },
+  automatique: { libelle: 'Automatique', precision: null, explication: 'Le premier mail et les relances partent automatiquement.',
+    aLaReactivation: 'Le premier mail et les relances partiront automatiquement.' },
+};
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA FENÊTRE DE RÉACTIVATION d'un suivi rappelle le mode qui va s'appliquer : « Mode réglé : « Semi-auto — premier mail auto ». Le
+ * premier mail partira automatiquement ; … ». PUR.
+ */
+export function rappelModeALaReactivation(e: EtatAutomatisation): string {
+  const m = modeAutomatisation(e);
+  const t = EXPLICATIONS_MODES[m];
+  return `Mode réglé : « ${t.precision === null ? t.libelle : `${t.libelle} — ${t.precision}`} ». ${t.aLaReactivation}`;
+}
 export function cartoucheMode(e: EtatAutomatisation, suiviActif = true): CartoucheMode {
   const mode = modeAutomatisation(e);
   const interrupteurs = `Envoi automatique du premier mail : ${etatMot(e.premier)} ; relances automatiques : ${etatMot(e.relances)}.`;
+  const t = EXPLICATIONS_MODES[mode];
+  const reel = t.precision === null ? t.libelle : `${t.libelle} — ${t.precision}`;
   if (!suiviActif) {
-    return { teinte: 'inactif', mode, libelle: 'Manuel', precision: 'suivi inactif', texte: 'Manuel — suivi inactif',
-      infobulle: `Suivi inactif : aucun mail ne part automatiquement, quels que soient les interrupteurs des Paramètres (${interrupteurs.slice(0, -1)}). Les envois à la main restent possibles.` };
+    // 🔴🔴 (Arno, 04/12/2026) le mode RÉELLEMENT réglé, avec la pause en plus — on ne réactive jamais un suivi en croyant être en « Manuel »
+    return { teinte: 'inactif', mode, libelle: t.libelle, precision: t.precision, texte: mode === 'manuel' ? 'Manuel (suivi inactif)' : `${reel} (en pause : suivi inactif)`,
+      infobulle: `Suivi inactif : aucun mail ne part automatiquement pour l’instant. Mode réglé : « ${reel} »${mode === 'manuel' ? '' : `, en pause`} (${interrupteurs.slice(0, -1)}). À la réactivation : ${t.aLaReactivation.charAt(0).toLowerCase()}${t.aLaReactivation.slice(1)} Les envois à la main restent possibles.` };
   }
-  const t = {
-    manuel: { libelle: 'Manuel', precision: null, explication: 'Aucun mail ne part tout seul : le premier mail et les relances s’envoient à la main.' },
-    semi_premier: { libelle: 'Semi-auto', precision: 'premier mail auto', explication: 'Le premier mail part automatiquement ; les relances s’envoient à la main.' },
-    automatique: { libelle: 'Automatique', precision: null, explication: 'Le premier mail et les relances partent automatiquement.' },
-  }[mode];
   return { teinte: mode === 'automatique' ? 'automatique' : mode === 'manuel' ? 'manuel' : 'semi', mode, libelle: t.libelle, precision: t.precision,
     texte: t.precision === null ? t.libelle : `${t.libelle} — ${t.precision}`, infobulle: `${t.libelle} : ${t.explication.charAt(0).toLowerCase()}${t.explication.slice(1)} ${interrupteurs}` };
 }

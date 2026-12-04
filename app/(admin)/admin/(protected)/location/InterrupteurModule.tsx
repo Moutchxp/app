@@ -7,6 +7,7 @@ import {
   type ModuleSuivi, type ModulesSuivisLus,
 } from '../../../../lib/suivis/modulesSuivis';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
+import { rappelModeALaReactivation } from '../../../../lib/suivis/modeAutomatisation';
 import { InfoBulle } from '../InfoBulle';
 
 /**
@@ -101,7 +102,9 @@ export function InterrupteurModule({ module, aide }: { module: ModuleSuivi;
       {raison !== null && e.lu && <span className="intm-raison" data-interrupteur-module-raison>{raison}</span>}
       {etat?.poseLe != null && <span className="intm-raison" data-interrupteur-module-journal>{actif ? 'activé' : 'désactivé'} le {etat.poseLe} par {etat.posePar}</span>}
       {motif !== null && <p className="cp-refus" role="alert" data-interrupteur-module-motif>{motif}</p>}
-      {demande !== null && <FenetreCarte titre={questionModule(module, demande)} texte={texteConfirmationModule(demande)} onFermer={() => setDemande(null)}
+      {/* 🔴🔴 (Arno, 04/12/2026) à la réactivation d'un suivi, la fenêtre rappelle le mode qui va s'appliquer (le mode réglé, en pause jusque-là) */}
+      {demande !== null && <FenetreCarte titre={questionModule(module, demande)} onFermer={() => setDemande(null)}
+        texte={demande && e.lu && e.data.automatisation?.[module] !== undefined ? `${rappelModeALaReactivation(e.data.automatisation[module]!)} ${texteConfirmationModule(demande)}` : texteConfirmationModule(demande)}
         boutons={[{ mot: 'Annuler', onClic: () => setDemande(null) }, { mot: envoi ? 'Enregistrement…' : demande ? 'Réactiver' : 'Désactiver', principal: true, inactif: envoi, onClic: () => { void poser(demande); } }]} />}
     </div>
   );

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { Carte, OngletSuivis, PiedSuivisCtx, type EtatPiedSuivis } from './ParametresSuivis';
 import { signalerModelesModifies } from './bibliothequeClient';
 import { annoncerModulesModifies, InterrupteurModule } from './InterrupteurModule';
+import { BoutonModeSuivi } from './CartoucheMode';
 import { adressePageDepuisModale, adresseSuivis, SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { lireEtatModale } from './etatModaleParametres';
 import { libelleEtape, modelesPermisChaine, reglagesParDefaut, relancesDuSuivi, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
@@ -565,7 +566,7 @@ describe('🔴🔴 (Arno, 04/12/2026) l’interrupteur « Actif / Inactif » du 
     expect(posts.map((x) => x.corps)).toEqual([{ module: 'entretiens', actif: false }]); // la route des modules, seule — pas les réglages
     expect(interrupteur().textContent).toBe('Inactif');
     expect(tete().querySelector('[data-interrupteur-module-journal]')?.textContent).toBe('désactivé le 04/12/2026 16:00 par _TEST a.jorel');
-    expect(tete().querySelector('[data-mode-auto] .bmo-mot')?.textContent).toBe('Manuel — suivi inactif');
+    expect(tete().querySelector('[data-mode-auto] .bmo-mot')?.textContent).toBe('Manuel (suivi inactif)');
     // le brouillon est intact
     expect((container.querySelector('[data-reglage="plafondMails"]') as HTMLInputElement).value).toBe('9');
     expect(boutonPied().disabled).toBe(false);
@@ -594,5 +595,32 @@ describe('🔴🔴 (Arno, 04/12/2026) l’interrupteur « Actif / Inactif » du 
     expect(interrupteur().textContent).toBe('Inactif');
     expect(tete().querySelector('[data-interrupteur-module-journal]')?.textContent).toBe('désactivé le 04/12/2026 17:00 par _TEST autre onglet');
     expect(posts).toEqual([]);
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) suivi INACTIF : le bouton de mode montre le mode RÉELLEMENT réglé, la pause en plus — aux deux endroits', () => {
+  const tete = () => container.querySelector('[data-page-suivi] .pls-tete')!;
+  const motMode = (r: Element) => r.querySelector('[data-bouton-mode] .bmo-mot')?.textContent;
+  it.each([
+    [false, false, 'Manuel (suivi inactif)', 'Mode réglé : « Manuel ». Aucun mail ne partira tout seul'],
+    [true, false, 'Semi-auto — premier mail auto (en pause : suivi inactif)', 'Mode réglé : « Semi-auto — premier mail auto ». Le premier mail partira automatiquement'],
+    [true, true, 'Automatique (en pause : suivi inactif)', 'Mode réglé : « Automatique ». Le premier mail et les relances partiront automatiquement'],
+  ] as const)('① %s ② %s : « %s » dans Paramètres ET sur l’écran du suivi (les mêmes composants) ; l’info-bulle ; la réactivation rappelle le mode ; les modèles restent « Envoi manuel »', async (p, r, texte, rappel) => {
+    premierLu = p; relancesActivesLues = r; annoncerModulesModifies();
+    modulesLus = { entretiens: { actif: false, poseLe: '04/12/2026 15:25', posePar: '_TEST a.jorel' } };
+    await monter('entretiens');
+    // l'écran du suivi : le même bouton de mode et le même interrupteur
+    const ecran = document.createElement('div'); document.body.appendChild(ecran); const rEcran = createRoot(ecran);
+    await act(async () => { rEcran.render(createElement('span', null, createElement(BoutonModeSuivi, { suivi: 'entretiens' }), createElement(InterrupteurModule, { module: 'entretiens' }))); }); await calmer();
+    expect([motMode(tete()), motMode(ecran)]).toEqual([texte, texte]);
+    expect((tete().querySelector('[data-bouton-mode] button') as HTMLButtonElement).title).toContain('Suivi inactif : aucun mail ne part automatiquement pour l’instant.');
+    // les cartouches des modèles : « Envoi manuel » tant que le suivi est inactif, quel que soit le mode réglé
+    expect([...container.querySelectorAll('[data-modele="rappel"] [data-badge]')].map((b) => b.textContent)).toEqual(['Premier mail', 'Envoi manuel']);
+    // la réactivation : la fenêtre rappelle le mode qui va s'appliquer ; Annuler — rien n'est basculé
+    await act(async () => { (tete().querySelector('[data-interrupteur-module-etat]') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain(rappel);
+    await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLButtonElement).click(); });
+    expect(posts).toEqual([]);
+    act(() => { rEcran.unmount(); }); ecran.remove();
   });
 });
