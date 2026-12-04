@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { BORNES_CHAINE, ENVOIS_DERNIERE_DEFAUT, DELAI_ETAPE_DEFAUT, categorieDuPremier, categoriesDansLOrdre, coteCategorie, datesExemple, erreursChaine, erreursRangement,
-  phraseChaine, phraseSansLimite, type ChaineRelance, type CoteEtape, type PourChaine } from '../../../../lib/suivis/chainesRelances';
+  alignerChaine, phraseChaine, phraseSansLimite, rangerManquantes, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from '../../../../lib/suivis/chainesRelances';
 import { calendrierRelances, dateExemple, jourEnLettres } from '../../../../lib/suivis/calendrierRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
 import { pastilleDeCategorie } from '../../../../lib/suivis/modelesMail';
@@ -22,21 +22,32 @@ import { OeilModele } from './OeilModele';
  *     précédent ; la date d'exemple (celle du calendrier) ; le dernier mail : renvoyé tous les [D] jours, « [N] envois au total (le mail + N-1 renvois) » ou
  *     « sans limite » ;
  *   · l'ŒIL « Voir le mail » à côté de chaque modèle et sur chaque ligne de la liste : l'aperçu en lecture seule (valeurs d'exemple signalées) ;
- *   · « + », ◀ ▶, ✕ ; les contrôles en rouge (date hors de la catégorie, mauvais côté du mur, doublon, délai) ; brouillon jusqu'au « Enregistrer » du pied.
+ *   · ◀ ▶ ; les contrôles en rouge (date hors de la catégorie, mauvais côté du mur, doublon, délai) ; brouillon jusqu'au « Enregistrer » du pied.
+ *   · 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE : chaque mail EST un modèle de relance de la bibliothèque (son nom et l'œil, plus de menu côté
+ *     locataire) ; « + Nouveau modèle de relance » ouvre la création dans la bibliothèque (la catégorie du côté du mur), le modèle entre à sa place ; plus de
+ *     « ✕ » : on retire un mail en supprimant son modèle, ou en le rangeant en « Suite à un appel » ; la version « propriétaire » garde son menu — manquante,
+ *     elle est signalée en orange (« version propriétaire manquante — créer »), sans bloquer.
  */
+/** L'évènement qui ouvre la création d'un modèle dans la bibliothèque de la page (« + Nouveau modèle de relance », « créer » une version propriétaire). */
+export const EVENEMENT_NOUVEAU_MODELE = 'svav-nouveau-modele-relance';
+export interface DemandeNouveauModele { reserve: 'rappel' | 'urgence'; pour: 'locataire' | 'proprietaire' }
+const demanderNouveauModele = (d: DemandeNouveauModele): void => { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<DemandeNouveauModele>(EVENEMENT_NOUVEAU_MODELE, { detail: d })); };
 export interface SaisieChaine {
   pour: PourChaine;
   etapes: { modele: string; delaiJours: string; envois: string; categorie: string; /** une suite commune : la version « propriétaire » */ modeleProprietaire: string }[];
   renvoiJours: string; sansLimite: boolean;
 }
-export interface PermisChaine { pour: 'locataire' | 'proprietaire'; avant: { cle: string; libelle: string }[]; apres: { cle: string; libelle: string }[] }
+export interface PermisChaine { pour: 'locataire' | 'proprietaire'; avant: { cle: string; libelle: string }[]; apres: { cle: string; libelle: string }[];
+  /** 🔴🔴 (04/12/2026) les modèles de RELANCE de la bibliothèque, dans l'ordre (la chaîne = la bibliothèque) ; absent : pas de réalignement à l'écran */
+  relances?: RelanceBibliotheque[] }
 /** Les réglages du calcul des dates d'exemple (la carte 1). */
 export interface ReglagesExemple { joursAvant: number; reportJourOuvre: boolean; heureDebut: number; heureFin: number; mmjj: string }
 
 export const versSaisieChaine = (ch: ChaineRelance): SaisieChaine => ({
   pour: ch.pour, renvoiJours: String(ch.renvoiJours), sansLimite: ch.etapes[ch.etapes.length - 1]?.envois === null,
   etapes: ch.etapes.map((e) => ({ modele: e.modele, delaiJours: String(e.delaiJours), envois: e.envois === null ? String(ENVOIS_DERNIERE_DEFAUT) : String(e.envois), categorie: e.categorie ?? '',
-    modeleProprietaire: ch.pour === 'commun' ? e.modeleProprietaire ?? e.modele : '' })),
+    // 🔴 (04/12/2026) une version « propriétaire » absente reste vide (manquante si aucun modèle propriétaire de la même base)
+    modeleProprietaire: ch.pour === 'commun' ? e.modeleProprietaire ?? '' : '' })),
 });
 const nombreOuNaN = (t: string): number => (/^\s*\d+\s*$/.test(t) ? Number(t) : Number.NaN);
 /** La saisie d'une chaîne, lue (la 1re étape : le premier mail de la carte 1, la même base pour les deux versions). PUR. */
@@ -45,7 +56,7 @@ export function chaineDeLaSaisie(s: SaisieChaine, premier: { modelePremier: stri
   return { pour: s.pour, renvoiJours: nombreOuNaN(s.renvoiJours),
     etapes: s.etapes.map((e, k) => ({ modele: k === 0 ? premier.modelePremier : e.modele, delaiJours: nombreOuNaN(k === 0 ? premier.joursAvant : e.delaiJours),
       envois: k === n - 1 && s.sansLimite ? null : nombreOuNaN(e.envois), ...(e.categorie !== '' ? { categorie: e.categorie } : {}),
-      ...(s.pour === 'commun' ? { modeleProprietaire: k === 0 ? premier.modelePremier : (e.modeleProprietaire || e.modele) } : {}) })) };
+      ...(s.pour === 'commun' ? (k === 0 ? { modeleProprietaire: premier.modelePremier } : e.modeleProprietaire !== '' ? { modeleProprietaire: e.modeleProprietaire } : {}) : {}) })) };
 }
 /** Le côté d'un modèle d'après les modèles permis (la catégorie, côté serveur). PUR. */
 export const coteSelonPermis = (p: PermisChaine | undefined) => (m: string): CoteEtape => (p?.apres.some((x) => x.cle === m) === true ? 'apres' : 'avant');
@@ -104,6 +115,49 @@ export function ordonnerSaisie(s: SaisieChaine, config: ConfigCategories): Saisi
   const tries = reste.map((e, i) => ({ e, i })).sort((a, b) => rang(a.e.categorie) - rang(b.e.categorie) || a.i - b.i).map((x) => x.e);
   return { ...s, etapes: premier === undefined ? [] : [premier, ...tries] };
 }
+/** 🔴🔴 (04/12/2026) un mail peut-il passer avant (-1) / après (1) son voisin ? Seulement dans sa catégorie (le premier mail ne bouge pas). PUR. */
+export function peutDeplacerEtape(s: SaisieChaine, k: number, d: -1 | 1): boolean {
+  const j = k + d;
+  return k > 0 && j > 0 && j < s.etapes.length && s.etapes[j].categorie === s.etapes[k].categorie;
+}
+/**
+ * 🔴🔴 (04/12/2026) DÉPLACER un mail d'un cran dans sa catégorie — le geste de la chaîne (◀ ▶) ET de la bibliothèque (UN seul ordre) ; la répétition
+ * (N envois / sans limite) reste sur le DERNIER. Un déplacement impossible rend la saisie telle quelle. PUR.
+ */
+export function deplacerEtapeSaisie(s: SaisieChaine, k: number, d: -1 | 1): SaisieChaine {
+  if (!peutDeplacerEtape(s, k, d)) return s;
+  const n = s.etapes.length;
+  const t = [...s.etapes]; [t[k], t[k + d]] = [t[k + d], t[k]];
+  if (k === n - 1 || k + d === n - 1) { const autre = k === n - 1 ? k + d : k; const a = t[n - 1].envois; t[n - 1] = { ...t[n - 1], envois: t[autre].envois }; t[autre] = { ...t[autre], envois: a }; }
+  return { ...s, etapes: t };
+}
+/** L'étape d'une saisie dont le modèle (version locataire ou propriétaire) est `base` ; -1 : aucune. PUR. */
+export const etapeDuModele = (s: SaisieChaine, base: string): number => s.etapes.findIndex((e, k) => k > 0 && (e.modele === base || e.modeleProprietaire === base));
+
+/**
+ * 🔴🔴 (04/12/2026) LA SAISIE RÉALIGNÉE SUR LA BIBLIOTHÈQUE (le même `alignerChaine` que le serveur) — quand le premier mail change (carte 1) : la relance
+ * devenue premier mail sort de la chaîne, l'ancien premier mail y rentre (s'il est une relance), à sa place ; la répétition reste sur le dernier. PUR.
+ */
+export function realignerSaisie(s: SaisieChaine, premier: { modelePremier: string; joursAvant: string }, permis: readonly PermisChaine[], config: ConfigCategories | null): SaisieChaine {
+  const { p, pP } = permisDe(s, permis);
+  if (p?.relances === undefined || config === null) return s;
+  const ch = chaineDeLaSaisie(s, premier);
+  const proprio = [...(pP?.avant ?? []), ...(pP?.apres ?? [])].map((x) => x.cle);
+  const alignee = alignerChaine(ch, p.relances, (cle) => (proprio.includes(cle) ? cle : undefined));
+  if (alignee === ch) return s;
+  const n = Number(premier.joursAvant);
+  const rangee = rangerManquantes(alignee, config, { joursAvant: Number.isFinite(n) ? n : 0 }, coteSelonPermis(p));
+  const neuve = versSaisieChaine(rangee);
+  // les champs saisis des étapes gardées restent tels quels (une valeur en cours de frappe n'est pas réécrite) ; si le DERNIER a changé, les envois
+  //    suivent l'alignement (la répétition passe sur le nouveau dernier)
+  const dernierChange = neuve.etapes.at(-1)?.modele !== s.etapes.at(-1)?.modele;
+  return { ...neuve, renvoiJours: s.renvoiJours, sansLimite: s.sansLimite,
+    etapes: neuve.etapes.map((e, k) => {
+      const avant = k > 0 ? s.etapes.find((x, j) => j > 0 && x.modele === e.modele) : s.etapes[0];
+      return avant === undefined ? e : { ...avant, ...(k === 0 ? { categorie: e.categorie } : {}), envois: dernierChange ? e.envois : avant.envois };
+    }) };
+}
+
 /** « 3 envois au total (le mail + 2 renvois) ». PUR. */
 export function texteEnvoisTotal(t: string): string {
   const n = nombreOuNaN(t);
@@ -160,6 +214,7 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
     const apres = (pm?.apres ?? []).map((x) => ({ id: x.cle, libelle: x.libelle, pastille: pastilleDeCategorie('urgence'), destinataire: pour }));
     return k === 0 || coteBloc === 'avant' ? avant : coteBloc === 'apres' ? apres : [...avant, ...apres];
   };
+  const tousP = (pm: PermisChaine | undefined): string[] => [...(pm?.avant ?? []), ...(pm?.apres ?? [])].map((x) => x.cle);
   const oeil = (pour: 'locataire' | 'proprietaire') => (id: string) => <OeilModele suivi={suivi} cle={cleModeleReglage(suivi, id, pour)} pour={pour} date={date} />;
   const suite = (i: number, categorie: string, coteBloc: CoteEtape | null) => {
     const { s, p, pP, dates } = contexte[i];
@@ -169,25 +224,9 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
     const ici = s.etapes.map((e, k) => ({ e, k })).filter(({ e }) => e.categorie === categorie);
     const iApres = s.etapes.findIndex((e, k) => k > 0 && coteCategorie(config, e.categorie) === 'apres');
     const setEtape = (k: number, y: Partial<SaisieChaine['etapes'][number]>): void => maj(i, { ...s, etapes: s.etapes.map((e, j) => (j === k ? { ...e, ...y } : e)) });
-    const ajouter = (): void => {
-      const cote = coteBloc ?? 'avant';
-      const libres = (cote === 'apres' ? p?.apres ?? [] : p?.avant ?? []).filter((x) => !s.etapes.some((e, k) => (k === 0 ? premier.modelePremier : e.modele) === x.cle));
-      const m = libres[0]?.cle ?? '';
-      const neuf = { modele: m, delaiJours: String(cote === 'apres' && iApres < 0 ? 1 : DELAI_ETAPE_DEFAUT), envois: '1', categorie, modeleProprietaire: commun ? m : '' };
-      const suivante = ordonnerSaisie({ ...s, etapes: [...s.etapes, neuf] }, config);
-      const kNeuf = suivante.etapes.indexOf(neuf);
-      if (kNeuf === suivante.etapes.length - 1 && n > 0) suivante.etapes = suivante.etapes.map((e, k) => (k === n - 1 ? { ...e, envois: '1' } : k === kNeuf ? { ...e, envois: s.etapes[n - 1].envois } : e));
-      maj(i, suivante);
-    };
-    const retirer = (k: number): void => {
-      const etapes = s.etapes.filter((_, j) => j !== k);
-      maj(i, { ...s, etapes: k === n - 1 && etapes.length > 0 ? etapes.map((e, j) => (j === etapes.length - 1 ? { ...e, envois: s.etapes[k].envois } : e)) : etapes });
-    };
-    const deplacer = (k: number, d: -1 | 1): void => {
-      const t = [...s.etapes]; [t[k], t[k + d]] = [t[k + d], t[k]];
-      if (k === n - 1 || k + d === n - 1) { const autre = k === n - 1 ? k + d : k; const a = t[n - 1].envois; t[n - 1] = { ...t[n - 1], envois: t[autre].envois }; t[autre] = { ...t[autre], envois: a }; }
-      maj(i, { ...s, etapes: t });
-    };
+    // 🔴🔴 (04/12/2026) « + Nouveau modèle de relance » : la création dans la bibliothèque, de ce côté du mur ; le modèle entre dans la chaîne à sa place
+    const nouveau = (): void => demanderNouveauModele({ reserve: coteBloc === 'apres' ? 'urgence' : 'rappel', pour: pourSeul });
+    const deplacer = (k: number, d: -1 | 1): void => maj(i, deplacerEtapeSaisie(s, k, d));
     return (
       <div key={s.pour} className={`chn-suite${commun ? '' : ` chn-suite--${pourSeul}`}`} data-suite={`${categorie}.${s.pour}`}>
         {!commun && <span className={`chn-piste-titre pls-etiquette--${pourSeul}`}>{MOT_POUR[s.pour]}</span>}
@@ -198,6 +237,13 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
           const modele = k === 0 ? premier.modelePremier : e.modele;
           const memeCat = (j: number): boolean => j > 0 && j < n && s.etapes[j].categorie === categorie;
           const ancrage = k === 0 ? `jours avant ${laDate}` : k === iApres ? `jours après ${laDate}` : 'jours après le mail précédent';
+          // 🔴🔴 (04/12/2026) un mail de relance EST un modèle de la bibliothèque : son nom et l'œil (le premier mail garde le menu de la carte 1)
+          const nomModele = (pour: 'locataire' | 'proprietaire', valeur: string, libelle: string) => (
+            <div className="chn-modele-ligne">
+              <span className="chn-modele-fixe" data-modele-nom={`${cle}.${pour}`}>{libelle}</span>
+              <OeilModele suivi={suivi} cle={cleModeleReglage(suivi, valeur, pour)} pour={pour} date={date} />
+            </div>
+          );
           const choixModele = (pour: 'locataire' | 'proprietaire', pm: PermisChaine | undefined, valeur: string, champ: 'modele' | 'modeleProprietaire') => (
             <div className="chn-modele-ligne">
               <div className="chn-modele-liste">
@@ -217,23 +263,34 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
                 {k > 0 && <span className="chn-ordre">
                   <button type="button" className="chn-mini" disabled={!memeCat(k - 1)} onClick={() => deplacer(k, -1)} aria-label="Déplacer avant" data-chaine-avant={`${s.pour}.${k}`}>◀</button>
                   <button type="button" className="chn-mini" disabled={!memeCat(k + 1)} onClick={() => deplacer(k, 1)} aria-label="Déplacer après" data-chaine-apres={`${s.pour}.${k}`}>▶</button>
-                  <button type="button" className="chn-mini chn-mini--retirer" onClick={() => retirer(k)} aria-label="Retirer ce mail" data-chaine-retirer={`${s.pour}.${k}`}>✕</button>
                 </span>}
               </div>
               {commun ? <>
                 <div className="chn-version chn-version--locataire" data-version={`${s.pour}.${k}.locataire`}>
                   <span className="chn-condition">{CONDITION_LOCATAIRE}</span>
-                  {choixModele('locataire', p, modele, 'modele')}{erreurDe(`${cle}.modele`)}
+                  {k === 0 ? choixModele('locataire', p, modele, 'modele') : nomModele('locataire', modele, contexte[i].libelle(modele))}{erreurDe(`${cle}.modele`)}
                 </div>
                 <div className="chn-version chn-version--proprietaire" data-version={`${s.pour}.${k}.proprietaire`}>
                   <span className="chn-condition">{CONDITION_PROPRIETAIRE}</span>
                   {k === 0
                     ? <div className="chn-modele-ligne"><span className="chn-modele-fixe" data-modele-fixe>{contexte[i].libelleP(modele)}</span>
                       <OeilModele suivi={suivi} cle={cleModeleReglage(suivi, modele, 'proprietaire')} pour="proprietaire" date={date} /></div>
-                    : choixModele('proprietaire', pP, e.modeleProprietaire || e.modele, 'modeleProprietaire')}
+                    : (() => {
+                      // la version « propriétaire » : choisie, sinon la même base si elle existe ; aucune : MANQUANTE (orange, « créer »), sans bloquer
+                      const valeurP = e.modeleProprietaire !== '' ? e.modeleProprietaire : tousP(pP).includes(e.modele) ? e.modele : '';
+                      return <>
+                        {valeurP === '' && <p className="chn-manquante" role="note" data-version-manquante={`${s.pour}.${k}`}>version propriétaire manquante —{' '}
+                          <button type="button" className="chn-lien" onClick={() => demanderNouveauModele({ reserve: coteCategorie(config, e.categorie) === 'apres' ? 'urgence' : 'rappel', pour: 'proprietaire' })}
+                            data-creer-version={`${s.pour}.${k}`}>créer</button></p>}
+                        {valeurP === '' ? <div className="chn-modele-liste">
+                          <ListeChoix options={options(pP, coteBloc, k, 'proprietaire')} valeur="" vide="— choisir un modèle propriétaire —" classe="pls-saisie" libelle={`Mail ${k + 1} — modèle propriétaire`}
+                            multiligne largeurMenuMin={420} actionOption={oeil('proprietaire')} onChange={(x) => setEtape(k, { modeleProprietaire: x })} donnees={{ 'data-reglage': `${cle}.modeleProprietaire` }} />
+                        </div> : choixModele('proprietaire', pP, valeurP, 'modeleProprietaire')}
+                      </>;
+                    })()}
                   {erreurDe(`${cle}.modeleProprietaire`)}
                 </div>
-              </> : <div className="pls-champ">Modèle{choixModele(pourSeul, p, modele, 'modele')}{erreurDe(`${cle}.modele`)}</div>}
+              </> : <div className="pls-champ">Modèle{k === 0 ? choixModele(pourSeul, p, modele, 'modele') : nomModele(pourSeul, modele, contexte[i].libelle(modele))}{erreurDe(`${cle}.modele`)}</div>}
               {k === 0 && <p className="plo-muet chn-note" data-premier-mail>Le premier mail (carte 1){commun ? ' : la version propriétaire du même modèle' : ''}.</p>}
               <label className="pls-champ chn-champ">Délai{commun ? ' (commun)' : ''}
                 <span className="chn-ligne-champ">
@@ -259,8 +316,8 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
             </div>
           );
         })}
-        {coteBloc !== null && <button type="button" className="chn-bouton-plus" onClick={ajouter} data-chaine-plus={`${s.pour}.${categorie}`}
-          aria-label="Ajouter un mail dans cette catégorie" title="Ajouter un mail ici">+</button>}
+        {coteBloc !== null && <button type="button" className="chn-bouton-plus" onClick={nouveau} data-chaine-plus={`${s.pour}.${categorie}`}
+          title={`Créer un modèle de relance « ${coteBloc === 'apres' ? 'Après date anniversaire' : 'Avant date anniversaire'} » dans la bibliothèque : il entre dans la chaîne à sa place`}>+ Nouveau modèle de relance</button>}
       </div>
     );
   };
@@ -344,7 +401,10 @@ export const CSS_CHAINES = `
 .chn-ligne-champ{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .chn-nombre{flex:0 0 auto;width:4.2rem !important;min-width:4.2rem;text-align:center}
 .chn-note{margin:0;font-size:.78rem}
-.chn-bouton-plus{align-self:center;min-width:34px;min-height:34px;border-radius:50%;border:1px dashed var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font-weight:800;cursor:pointer}
+.chn-bouton-plus{align-self:center;min-height:36px;padding:4px 12px;border-radius:999px;border:1px dashed var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font-weight:700;font-size:.85rem;cursor:pointer}
+/* (04/12/2026) la version proprietaire manquante, en orange */
+.chn-manquante{margin:0;padding:4px 8px;border-radius:8px;border:1px solid var(--color-svv-orange);background:color-mix(in srgb, var(--color-svv-orange) 12%, var(--color-svv-surface));color:var(--color-svv-ink);font-size:.8rem;font-weight:700}
+.chn-lien{border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 /* 🔴 (Arno, 04/12/2026) le mur sur TOUTE la hauteur des blocs, quelle que soit celle de leur contenu */
 .chn-mur{flex:0 0 auto;display:flex;align-items:stretch;align-self:stretch}
 .chn-mur span{display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);background:var(--color-svv-ink);color:var(--color-svv-surface);font-weight:800;font-size:.72rem;padding:8px 4px;border-radius:6px}

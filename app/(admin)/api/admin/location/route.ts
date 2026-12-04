@@ -243,10 +243,11 @@ export async function GET(request: Request): Promise<Response> {
         // 🔴🔴 (Arno, 04/12/2026) les chaînes d'escalade : par destinataire, les modèles permis de chaque côté de la date (libellés du destinataire)
         permisChaines: await (async () => {
           const { destinatairesReelsDuSuivi } = await import('../../../../lib/suivis/chainesRelances');
-          const { modelesPermisChaine, libelleEtape } = await import('../../../../lib/suivis/reglagesSuivis');
+          const { modelesPermisChaine, libelleEtape, relancesDuSuivi } = await import('../../../../lib/suivis/reglagesSuivis');
           const lib = (m: string, pour: 'locataire' | 'proprietaire') => ({ cle: m, libelle: libelleEtape(c, m, pour, biblio) });
+          // 🔴🔴 (04/12/2026) + les modèles de RELANCE de la bibliothèque, dans l'ordre (la chaîne = la bibliothèque, réalignée à l'écran si le premier mail change)
           return destinatairesReelsDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour, biblio);
-            return { pour, avant: x.avant.map((m) => lib(m, pour)), apres: x.apres.map((m) => lib(m, pour)) }; });
+            return { pour, avant: x.avant.map((m) => lib(m, pour)), apres: x.apres.map((m) => lib(m, pour)), relances: relancesDuSuivi(c, pour, '', biblio) }; });
         })(),
       } }, { headers: ENTETES });
     }

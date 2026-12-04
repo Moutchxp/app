@@ -10,11 +10,12 @@ const D = '2027-03-15';
 const lignes = (e: ReturnType<typeof calendrierRelances>) => e.evenements.map((x) => `${x.jour} ${x.sorte} ${x.modele} e${x.etape}/${x.envoi}`);
 
 describe('calendrierRelances', () => {
-  it('la chaîne de départ : ① J − 45, ② 15 jours après, ③ le lendemain de la date puis tous les 15 jours, 3 fois ; puis fin', () => {
+  it('🔴🔴 (04/12/2026) la chaîne = la bibliothèque : ① J − 45, ② 15 jours après, mur, ③ le lendemain de la date, ④ 15 jours après, ⑤ 15 jours après puis tous les 15 jours, 3 envois ; puis fin', () => {
     const c = calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60 }, CH);
     expect(lignes(c)).toEqual([
       '2027-01-29 premier rappel e1/1', '2027-02-13 relance relance e2/1',
-      '2027-03-16 relance depasse e3/1', '2027-03-31 relance depasse e3/2', '2027-04-15 relance depasse e3/3',
+      '2027-03-16 relance depasse e3/1', '2027-03-31 relance depasse_2 e4/1',
+      '2027-04-15 relance depasse_n e5/1', '2027-04-30 relance depasse_n e5/2', '2027-05-15 relance depasse_n e5/3',
     ]);
     expect(c.tronque).toBe(false);
   });
@@ -33,7 +34,7 @@ describe('calendrierRelances', () => {
     }
   });
   it('« sans limite » : le calendrier continue jusqu’à l’horizon (« … ») ; une chaîne d’un seul mail : rien après', () => {
-    const sl = { ...CH, etapes: CH.etapes.map((e, k) => (k === 2 ? { ...e, envois: null } : e)) };
+    const sl = { ...CH, etapes: CH.etapes.map((e, k) => (k === CH.etapes.length - 1 ? { ...e, envois: null } : e)) };
     expect(calendrierRelances(D, { ...R, plafondMails: 50, plafondJours: 60 }, sl).tronque).toBe(true);
     const seul = { ...CH, etapes: [{ ...CH.etapes[0], envois: 1 }] };
     expect(lignes(calendrierRelances(D, { ...R, plafondMails: 6, plafondJours: 60 }, seul))).toEqual(['2027-01-29 premier rappel e1/1']);

@@ -39,7 +39,12 @@ export interface UniteRelance {
   /** 🔴🔴 (04/12/2026) pourquoi ce destinataire (noté au journal) */ motifDestinataire?: string;
 }
 export interface RelancePrevue { unite: UniteRelance; rang: number; origine: string; modele: string; dernier: string; echeance: string;
-  /** 🔴 (04/12/2026) l'étape de la chaîne (1 = le premier mail) et le numéro de son envoi */ etape: number; envoi: number }
+  /** 🔴 (04/12/2026) l'étape de la chaîne (1 = le premier mail) et le numéro de son envoi */ etape: number; envoi: number;
+  /**
+   * 🔴🔴 (Arno, 04/12/2026) le CHAMP DE FUSION {rang} du texte (« Relance n°… ») : un mail après la date, sa place parmi les mails d'après la date + ses renvois
+   * (urgence 1, 2e relance 2, « Relance n°… » 3, puis 4, 5 à chaque renvoi) ; un mail avant la date, le numéro de son envoi. `rang` (au journal) est inchangé.
+   */
+  rangTexte: number }
 export interface ArretPrevu { unite: UniteRelance; raison: Exclude<RaisonArret, 'justificatif'>; origine: string; echeance: string }
 export interface IgnoreRelance { unite: UniteRelance; motif: string }
 
@@ -142,7 +147,10 @@ export function planRelances(unites: readonly UniteRelance[], jour: string,
     const refus = o.refusModele?.(modelePour(etape, u.pour), u) ?? null;
     if (refus !== null) { ignores.push({ unite: u, motif: refus }); continue; }
     const rang = siens.filter((j) => j.sorte === 'relance' && j.jour >= debut).length + 1;
-    relances.push({ unite: u, rang, origine: modelePour(ch.etapes[courant], u.pour), modele: modelePour(etape, u.pour), dernier, echeance, etape: suivant + 1, envoi: (suivant === courant ? envois[courant] : 0) + 1 });
+    const envoi = (suivant === courant ? envois[courant] : 0) + 1;
+    const placeApres = coteDe(etape.modele, u.pour) === 'apres' ? ch.etapes.slice(0, suivant + 1).filter((e, i) => i > 0 && coteDe(e.modele, u.pour) === 'apres').length : 0;
+    relances.push({ unite: u, rang, origine: modelePour(ch.etapes[courant], u.pour), modele: modelePour(etape, u.pour), dernier, echeance, etape: suivant + 1, envoi,
+      rangTexte: placeApres > 0 ? placeApres + envoi - 1 : envoi });
   }
   return { relances, arrets, ignores };
 }

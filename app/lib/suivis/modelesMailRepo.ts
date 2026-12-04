@@ -204,31 +204,34 @@ export async function supprimerModele(c: CleSuiviReglable, cle: string, remplace
     const biblio = await lireBibliotheque(c, q, { verrouiller: true });
     const vivant = modelesVivants(c, biblio).find((x) => x.cle === cle);
     if (vivant === undefined) return { etat: 'refus' as const, motif: 'Ce modèle n’existe plus dans ce suivi (la page a changé) : rechargez-la.' };
-    const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
+    let avant = await lireReglagesSuivi(c, q, { verrouiller: true });
     const usages = usagesDuModele(c, cle, avant);
-    if (usages.premier || usages.relances.length > 0) {
+    // 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE : seul le PREMIER MAIL exige un remplaçant ; une relance supprimée sort simplement de la chaîne
+    //    (l'avant-dernier devient le dernier et reprend les réglages de répétition — plus bas, après la suppression)
+    if (usages.premier) {
       const menu = menuDuSuivi(c, biblio).filter((x) => cleModeleReglage(c, x, 'locataire') !== cle && cleModeleReglage(c, x, 'proprietaire') !== cle);
       if (typeof remplacement !== 'string' || !menu.includes(remplacement)) {
         return { etat: 'remplacement_requis' as const, usages,
-          motif: `Ce modèle est utilisé par ${[usages.premier ? 'le premier mail' : null, usages.relances.length > 0 ? `${usages.relances.length} étape${usages.relances.length > 1 ? 's' : ''} de chaîne de relance` : null].filter(Boolean).join(' et ')} : choisissez un modèle de remplacement. Rien n’est supprimé.` };
+          motif: 'Ce modèle est utilisé par le premier mail : choisissez un modèle de remplacement. Rien n’est supprimé.' };
       }
       const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
-      const apres: ReglagesSuivi = { ...avant, modelePremier: meme(avant.modelePremier) ? remplacement : avant.modelePremier,
+      const apres: ReglagesSuivi = { ...avant, modelePremier: remplacement,
         relances: avant.relances.map((x) => (meme(x.modeleRelance) ? { ...x, modeleRelance: remplacement } : x)),
-        // 🔴 (04/12/2026) les étapes des chaînes passent au remplaçant ; s'il y était déjà, l'étape remplacée est retirée (un mail prérempli une fois par chaîne)
-        chaines: avant.chaines.map((ch) => {
-          const etapes = ch.etapes.map((e, k) => {
-            const x = meme(e.modele) || (k === 0 && meme(avant.modelePremier)) ? { ...e, modele: remplacement } : e;
-            return x.modeleProprietaire !== undefined && meme(x.modeleProprietaire) ? { ...x, modeleProprietaire: remplacement } : x;
-          });
-          return { ...ch, etapes: etapes.filter((e, k) => k === 0 || !etapes.slice(0, k).some((x) => baseDeModele(x.modele) === baseDeModele(e.modele))) };
-        }) };
+        // la 1re étape de chaque chaîne EST le premier mail : elle passe au remplaçant (qui sort des relances, s'il y était)
+        chaines: avant.chaines.map((ch) => ({ ...ch, etapes: ch.etapes.map((e, k) => (k === 0 ? { ...e, modele: remplacement, ...(e.modeleProprietaire !== undefined ? { modeleProprietaire: remplacement } : {}) } : e))
+          .filter((e, k) => k === 0 || baseDeModele(e.modele) !== baseDeModele(remplacement)) })) };
       await ecrireReglagesTx(q, c, avant, apres, auteur, biblio);
+      avant = apres;
     }
     const m = estClePerso(cle) ? modeleEnBase(biblio, cle)! : await ligneOrigine(q, c, cle, auteur);
     await q('UPDATE gestion_suivi_modele SET supprime_le = now(), supprime_par = $2, modifie_le = now(), modifie_par = $2 WHERE id = $1', [m.id, par]);
     await version(q, { id: m.id, suivi: c, cle }, 'suppression', { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps }, { nom: m.nom, reserve: m.reserve, objet: m.objet, corps: m.corps }, auteur,
-      typeof remplacement === 'string' ? `remplacé dans les réglages par « ${remplacement} »` : null);
+      usages.premier && typeof remplacement === 'string' ? `remplacé dans les réglages par « ${remplacement} »` : null);
+    // 🔴🔴 (04/12/2026) la chaîne relue sur la bibliothèque SANS ce modèle (alignée à la lecture) : enregistrée et journalisée si elle a changé
+    if (usages.relances.length > 0) {
+      const relue = await lireReglagesSuivi(c, q);
+      await ecrireReglagesTx(q, c, avant, { ...avant, chaines: relue.chaines }, auteur, await lireBibliotheque(c, q));
+    }
     return { etat: 'ok' as const, cle };
   });
 }

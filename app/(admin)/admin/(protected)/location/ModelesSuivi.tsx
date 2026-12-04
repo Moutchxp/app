@@ -8,6 +8,7 @@ import { badgesDuModele, type EtatEnvoiAuto } from '../../../../lib/suivis/modeA
 import { signalerModelesModifies } from './bibliothequeClient';
 import { API_LECTURE_LOCATION } from './Entretiens';
 import { ListeChoix } from './ListeChoix';
+import { EVENEMENT_NOUVEAU_MODELE, type DemandeNouveauModele } from './ChainesRelances';
 import { ModaleIssue } from './ModaleIssue';
 
 /**
@@ -50,7 +51,21 @@ export function badgesAffiches(c: CleSuiviReglable, cle: string, serveur: readon
   return badgesDuModele(c, cle, envoi.courant).map((badge) => ({ badge, nonEnregistre: !avant.includes(badge) }));
 }
 
-export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto }: { cle: CleSuiviReglable; onModifie: () => void; envoi?: EnvoiDesModeles }) {
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE — UN SEUL ORDRE : les modèles de relance montrés dans l'ordre de la chaîne (`ordre` : leurs clés réelles),
+ * et leurs ◀ ▶ déplacent le mail dans la chaîne (le même geste que la carte « Relances automatiques », brouillon jusqu'à « Enregistrer »).
+ */
+export interface ChaineDesModeles { ordre: readonly string[]; peut: (cle: string, sens: -1 | 1) => boolean; deplacer: (cle: string, sens: -1 | 1) => void }
+/** Le tri de la carte, les relances dans l'ordre de la chaîne (à l'intérieur de leur destinataire et de leur catégorie ; le premier mail en tête). PUR. */
+export function ordonnerSelonChaine<T extends { cle: string; pour: 'locataire' | 'proprietaire'; reserve: ReserveModele }>(l: readonly T[], ordre: readonly string[] | undefined): T[] {
+  const tries = trierModeles(l);
+  if (ordre === undefined || ordre.length === 0) return tries;
+  const groupe = (m: T): string => `${m.pour}|${m.reserve}`;
+  const rang = (m: T, i: number): number => { const k = ordre.indexOf(m.cle); return k < 0 ? -1_000_000 + i : k; };
+  return tries.map((m, i) => ({ m, i })).sort((a, b) => (groupe(a.m) === groupe(b.m) ? rang(a.m, a.i) - rang(b.m, b.i) : a.i - b.i)).map((x) => x.m);
+}
+
+export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: { cle: CleSuiviReglable; onModifie: () => void; envoi?: EnvoiDesModeles; chaine?: ChaineDesModeles }) {
   const [d, setD] = useState<Donnees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -61,6 +76,18 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto }: { cle: C
   const [succes, setSucces] = useState<{ titre: string; lignes: [string, string][] } | null>(null);
   const [suppression, setSuppression] = useState<{ m: Modele; remplacement: string; motif: string | null } | null>(null);
   const [retour, setRetour] = useState<Modele | null>(null);
+  // 🔴🔴 (Arno, 04/12/2026) « + Nouveau modèle de relance » de la chaîne (ou « créer » une version propriétaire) : la création ici, catégorie et destinataire posés
+  useEffect(() => {
+    const ouvrirCreation = (ev: Event): void => {
+      const x = (ev as CustomEvent<DemandeNouveauModele>).detail;
+      const possibles = destinatairesDu(cle);
+      setOuvert(null); setMotif(null);
+      setEdition({ cle: null, nom: '', reserve: x.reserve, pour: possibles.includes(x.pour) ? x.pour : possibles.length === 1 ? possibles[0] : '', objet: '', corps: '', origine: 'perso' });
+      setTimeout(() => document.querySelector('[data-modele-edition="nouveau"]')?.scrollIntoView({ block: 'center' }), 50);
+    };
+    window.addEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
+    return () => window.removeEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
+  }, [cle]);
   useEffect(() => {
     let vivant = true;
     fetch(`${API_LECTURE_LOCATION}?modelesSuivi=${cle}&v=${version}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: Donnees; message?: string }>)
@@ -140,7 +167,7 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto }: { cle: C
         {[...new Set(d.modeles.map((m) => m.reserve))].sort((a, b) => ORDRE_CATEGORIES.indexOf(a) - ORDRE_CATEGORIES.indexOf(b)).map((r) => <Pastille key={r} reserve={r} />)}
       </p>
       <ul className="pls-liste-modeles">
-        {trierModeles(d.modeles).map((m) => {
+        {ordonnerSelonChaine(d.modeles, chaine?.ordre).map((m) => {
           const lire = ouvert?.cle === m.cle && ouvert.mode === 'lire';
           const modifier = ouvert?.cle === m.cle && ouvert.mode === 'modifier';
           return (
@@ -163,6 +190,11 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto }: { cle: C
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-expanded={modifier} disabled={!d.disponible} onClick={() => (modifier ? (setEdition(null), setOuvert(null)) : editer(m))} data-modele-action="modifier">Modifier</button>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!d.disponible || envoi} onClick={() => { void dupliquer(m); }} data-modele-action="dupliquer">Dupliquer</button>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={!d.disponible} onClick={() => setSuppression({ m, remplacement: '', motif: null })} data-modele-action="supprimer">Supprimer</button>
+                {/* 🔴🔴 (04/12/2026) un modèle de relance : sa place dans la chaîne (UN seul ordre), dans sa catégorie */}
+                {chaine !== undefined && chaine.ordre.includes(m.cle) && <span className="pls-ordre-chaine" data-ordre-chaine={m.cle}>
+                  <button type="button" className="chn-mini" disabled={!chaine.peut(m.cle, -1)} onClick={() => chaine.deplacer(m.cle, -1)} aria-label="Plus tôt dans la chaîne" title="Plus tôt dans la chaîne" data-modele-ordre="avant">◀</button>
+                  <button type="button" className="chn-mini" disabled={!chaine.peut(m.cle, 1)} onClick={() => chaine.deplacer(m.cle, 1)} aria-label="Plus tard dans la chaîne" title="Plus tard dans la chaîne" data-modele-ordre="apres">▶</button>
+                </span>}
               </div>
               {lire && <div className="pls-lecture" data-modele-lecture={m.cle}>
                 {m.apercu === null ? <p className="plo-muet">Aucun aperçu.</p> : <>
@@ -185,14 +217,17 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto }: { cle: C
         notes={[retour.origine === 'systeme' ? 'Le modèle retrouve le texte du code, avec ses variantes automatiques. Le texte modifié reste dans les versions.' : 'Le modèle retrouve le texte de sa création. Le texte actuel reste dans les versions.']}
         actions={[{ libelle: 'Annuler', onClick: () => setRetour(null), repere: 'annuler-retour-modele' }, { libelle: envoi ? 'Enregistrement…' : 'Revenir au texte d’origine', onClick: () => { void revenir(); }, principal: true, repere: 'confirmer-retour-modele' }]} />}
       {suppression !== null && (() => {
-        const utilise = suppression.m.badges.includes('Premier mail') || suppression.m.badges.includes('Relance');
+        // 🔴🔴 (Arno, 04/12/2026) seul le premier mail exige un remplaçant ; une relance sort de la chaîne (l'avant-dernier reprend la répétition)
+        const utilise = suppression.m.badges.includes('Premier mail');
+        const relance = suppression.m.badges.includes('Relance');
         const profil = (b: string) => d.modeles.find((m) => m.cle === b || m.cle === `p_${b}`);
         const options = d.menu.filter((b) => b !== suppression.m.cle && `p_${b}` !== suppression.m.cle).map((b) => { const p = profil(b);
           return { id: b, libelle: libelleMenu(b), ...(p !== undefined ? { destinataire: p.pour, pastille: pastilleDeCategorie(p.reserve), mention: ` — ${MOT_POUR[p.pour]}` } : {}) }; });
         return (
           <ModaleIssue sorte="attention" titre={`Supprimer le modèle « ${suppression.m.nom} » ?`} onFermer={() => setSuppression(null)}
             notes={['Il disparaîtra des listes et des menus. Il reste conservé : l’historique des mails déjà envoyés et le journal des passages le nommeront toujours.',
-              ...(utilise ? [`Il est utilisé par un réglage (${suppression.m.badges.filter((b) => b !== 'Envoi manuel').join(', ')}) : choisissez le modèle qui le remplacera.`] : [])]}
+              ...(utilise ? ['Il est utilisé par le premier mail : choisissez le modèle qui le remplacera.'] : []),
+              ...(relance && !utilise ? ['Il sera retiré de la chaîne de relances ; s’il en était le dernier mail, le précédent devient le dernier et reprend ses réglages de répétition.'] : [])]}
             actions={[{ libelle: 'Annuler', onClick: () => setSuppression(null), repere: 'annuler-suppression-modele' },
               ...((!utilise || suppression.remplacement !== '') ? [{ libelle: envoi ? 'Suppression…' : 'Supprimer', onClick: () => { void supprimer(); }, principal: true, repere: 'confirmer-suppression-modele' }] : [])]}>
             {utilise && <div className="pls-champ" data-remplacement-modele>Modèle de remplacement
@@ -282,6 +317,7 @@ export const CSS_MODELES = `
 .pls-badges{display:flex;flex-wrap:nowrap;gap:4px;flex:0 0 auto;margin-left:auto;justify-content:flex-end}
 .pls-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.75rem;font-weight:700}
 .pls-badge--doux{background:var(--color-svv-line);color:var(--color-svv-ink)}
+.pls-ordre-chaine{display:inline-flex;gap:4px;align-items:center;margin-left:auto}
 .pls-badge--auto{background:var(--color-svv-green-ink);color:var(--color-svv-surface)}
 .pls-modele-actions{display:flex;flex-wrap:wrap;gap:6px}
 .pls-modele-actions .gst-btn{min-height:44px;width:auto !important;flex:0 0 auto;padding:0 14px}

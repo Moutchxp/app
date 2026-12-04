@@ -5,8 +5,8 @@ import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregi
 import type { ApercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { CONFIGS_SUIVIS } from '../../../../lib/suivis/configSuivis';
 import { pastilleDeCategorie, type ReserveModele } from '../../../../lib/suivis/modelesMail';
-import { BORNES, erreurNombre, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
-import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, erreursDesChaines, rangerPremier, versSaisieChaine, type PermisChaine, type ReglagesExemple, type SaisieChaine } from './ChainesRelances';
+import { BORNES, cleModeleReglage, erreurNombre, LIBELLES_PERIODICITE, libelleModeleReglage, phraseRelance, texteCreneau, type CleSuiviReglable, type ReglagesSuivi } from '../../../../lib/suivis/reglagesSuivis';
+import { chaineDeLaSaisie, ChainesRelances, CSS_CHAINES, deplacerEtapeSaisie, erreursDesChaines, etapeDuModele, peutDeplacerEtape, rangerPremier, realignerSaisie, versSaisieChaine, type PermisChaine, type ReglagesExemple, type SaisieChaine } from './ChainesRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
 import { CSS_OEIL } from './OeilModele';
 import { ChampNombre } from './ChampNombre';
@@ -15,7 +15,8 @@ import { ListeChoix } from './ListeChoix';
 import { SOUS_ONGLETS_SUIVIS, type AdresseSuivi } from './parametresAdresse';
 import { BasculeConfirmee, CSS_RAPPELS, dateFr, MOT_PASSAGE, SectionAlertesDate, SectionAlertesGestion, TITRE_INTERRUPTEUR } from './RappelsEntretien';
 import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type Interrupteur } from './RappelsSuivis';
-import { CarteModelesSuivi, CSS_MODELES, type EnvoiDesModeles } from './ModelesSuivi';
+import { CarteModelesSuivi, CSS_MODELES, type ChaineDesModeles, type EnvoiDesModeles } from './ModelesSuivi';
+import { InfoBulle, INFOBULLE_CSS } from '../InfoBulle';
 import { CarteCategoriesSuivi, type EtatCategories } from './CategoriesSuivi';
 import { CartoucheMode } from './CartoucheMode';
 import { ACTIVEZ_D_ABORD_PREMIER, relancesActivables, RELANCES_AUSSI_DESACTIVEES } from '../../../../lib/suivis/modeAutomatisation';
@@ -78,7 +79,7 @@ const cleDe = (a: AdresseSuivi): CleSuiviReglable => SOUS_ONGLETS_SUIVIS.find((x
 export function OngletSuivis({ suivi, onSuivi }: { suivi: AdresseSuivi; onSuivi: (s: AdresseSuivi) => void }) {
   return (
     <section className="rpe pls" data-onglet-suivis>
-      <style>{CSS_RAPPELS + CSS_SUIVIS + CSS_MODELES + CSS_CHAINES + CSS_OEIL}</style>
+      <style>{CSS_RAPPELS + CSS_SUIVIS + CSS_MODELES + CSS_CHAINES + CSS_OEIL + INFOBULLE_CSS}</style>
       <div className="pls-sous" role="tablist" aria-label="Suivis">
         {SOUS_ONGLETS_SUIVIS.map((x) => (
           <button key={x.adresse} type="button" role="tab" aria-selected={suivi === x.adresse} className="pls-sous-onglet" data-sous-suivi={x.adresse}
@@ -166,10 +167,11 @@ function versCorps(c: CleSuiviReglable, s: Saisie): Record<string, unknown> {
   };
 }
 
-function Carte({ numero, titre, children, donnee }: { numero: number; titre: string; children: ReactNode; donnee: string }) {
+function Carte({ numero, titre, children, donnee, aide }: { numero: number; titre: string; children: ReactNode; donnee: string; /** la bulle « i » du titre */ aide?: ReactNode }) {
   return (
     <section className="pls-carte" data-carte-suivi={donnee} aria-labelledby={`pls-c${numero}-${donnee}`}>
-      <h3 id={`pls-c${numero}-${donnee}`} className="pls-titre"><span className="pls-num" aria-hidden="true">{numero}</span>{titre}</h3>
+      <h3 id={`pls-c${numero}-${donnee}`} className="pls-titre"><span className="pls-num" aria-hidden="true">{numero}</span>{titre}
+        {aide !== undefined && <InfoBulle libelle={titre} cible={`pls-aide-${donnee}`} contenu={aide} dansLEcran />}</h3>
       {children}
     </section>
   );
@@ -220,7 +222,14 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   }, [version, cle]);
   if (d === null || vue === null || saisie === null) return <p className="plo-muet" role="status">{erreur ?? 'Lecture…'}</p>;
   const r = d.reglages;
-  const maj = (x: Partial<Saisie>): void => { setSaisie({ ...saisie, ...x }); setMessage(null); };
+  const maj = (x: Partial<Saisie>): void => {
+    let suite = { ...saisie, ...x };
+    // 🔴🔴 (04/12/2026) la chaîne = la bibliothèque : un nouveau premier mail réaligne les chaînes (la relance devenue premier mail en sort, l'ancien y rentre)
+    if (x.modelePremier !== undefined && x.modelePremier !== saisie.modelePremier) {
+      suite = { ...suite, chaines: suite.chaines.map((ch) => realignerSaisie(ch, suite, d.permisChaines ?? [], d.categories ?? null)) };
+    }
+    setSaisie(suite); setMessage(null);
+  };
   // 🔴🔴 (Arno, 03/12/2026) les valeurs refusées CLAIREMENT, sous le champ (vide, négative, non entière, hors bornes) ; « Enregistrer » attend qu'il n'y en ait plus
   const erreurs = erreursDeLaSaisie(cle, saisie, d.permisChaines ?? [], d.categories ?? null, mmjjDe(cle, d.reglages));
   const erreurDe = (k: string): ReactNode => (erreurs[k] !== undefined ? <span className="pls-erreur" role="alert" data-erreur-champ={k}>{erreurs[k]}</span> : null);
@@ -264,6 +273,20 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const etatEnvoi = (x: Saisie): EnvoiDesModeles['courant'] => ({ premier: vue.interrupteur.actif, relances: r.relancesActives, suiviActif, modelePremier: x.modelePremier,
     chaines: saisieRangee(x, d.categories).chaines.map((ch) => chaineDeLaSaisie(ch, x)) });
   const envoiDesModeles: EnvoiDesModeles = { courant: etatEnvoi(saisie), enregistre: etatEnvoi(versSaisie(r)) };
+  // 🔴🔴 (Arno, 04/12/2026) UN SEUL ORDRE : la bibliothèque montre les relances dans l'ordre de la chaîne, et ses ◀ ▶ déplacent le mail dans la chaîne (brouillon)
+  const chainesSaisie = saisieRangee(saisie, d.categories).chaines;
+  const baseDe = (m: string): string => (cle === 'entretiens' && !/^(p_)?perso_\d+$/.test(m) ? m.replace(/^p_/, '') : m);
+  const ouEst = (m: string): { i: number; k: number } | null => {
+    for (const [i, ch] of chainesSaisie.entries()) { const k = etapeDuModele(ch, baseDe(m)); if (k > 0) return { i, k }; }
+    return null;
+  };
+  const chaineDesModeles: ChaineDesModeles = {
+    ordre: chainesSaisie.flatMap((ch) => ch.etapes.slice(1).flatMap((e) => ch.pour === 'commun'
+      ? [cleModeleReglage(cle, e.modele, 'locataire'), ...(e.modeleProprietaire !== '' ? [cleModeleReglage(cle, e.modeleProprietaire, 'proprietaire')] : [])]
+      : [cleModeleReglage(cle, e.modele, ch.pour === 'proprietaire' ? 'proprietaire' : 'locataire')])),
+    peut: (m, sens) => { const o = ouEst(m); return o !== null && peutDeplacerEtape(chainesSaisie[o.i], o.k, sens); },
+    deplacer: (m, sens) => { const o = ouEst(m); if (o === null) return; maj({ chaines: chainesSaisie.map((ch, i) => (i === o.i ? deplacerEtapeSaisie(ch, o.k, sens) : ch)) }); },
+  };
   const n = vue.prevus.length;
   const qui = cle === 'entretiens' || cle === 'assurance_locataire' ? 'locataires' : 'propriétaires';
   const tf = cle === 'taxe_fonciere';
@@ -319,7 +342,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
         {bouton('premier')}
       </Carte>
 
-      <Carte numero={2} titre="Relances automatiques" donnee="relances">
+      {/* 🔴🔴 (Arno, 04/12/2026) la bulle « i » : la chaîne = la bibliothèque, et comment en sortir un modèle sans le supprimer */}
+      <Carte numero={2} titre="Relances automatiques" donnee="relances" aide={AIDE_RELANCES}>
         {/* 🔴🔴 (Arno, 04/12/2026) ② ne s'active QUE si ① l'est : grisé sinon, avec la phrase (la règle de `modeAutomatisation`, la même que le serveur et le moteur) */}
         <BasculeConfirmee prefixe="rlc" titre="Relances automatiques" etat={{ actif: r.relancesActives, poseLe: null, posePar: null }}
           disponible={d.disponible && (relancesActivables(vue.interrupteur.actif) || r.relancesActives)} envoi={envoi}
@@ -350,7 +374,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
 
       {/* 🔴🔴 (Arno, 03/12/2026) « une carte « Modèles de mail du suivi », juste après la carte 2 « Relances automatiques » » */}
       <Carte numero={3} titre="Modèles de mail du suivi" donnee="modeles">
-        <CarteModelesSuivi cle={cle} onModifie={() => { resynchroniser.current = true; relire(); }} envoi={envoiDesModeles} />
+        <CarteModelesSuivi cle={cle} onModifie={() => { resynchroniser.current = true; relire(); }} envoi={envoiDesModeles} chaine={chaineDesModeles} />
       </Carte>
 
       <Carte numero={4} titre="Échéances et périodicité" donnee="echeances">
@@ -432,6 +456,15 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     </div>
   );
 }
+/** 🔴🔴 (Arno, 04/12/2026) la bulle « i » de la carte « Relances automatiques ». */
+export const AIDE_RELANCES = <>
+  <p>La chaîne reprend TOUS les modèles de relance de la bibliothèque du suivi (catégories « Avant date anniversaire » et « Après date anniversaire », hors premier
+    mail), dans l’ordre de la bibliothèque : chacun part une fois, seul le dernier se répète. Réordonner ici réordonne la bibliothèque, et inversement.</p>
+  <p>« + Nouveau modèle de relance » crée un modèle dans la bibliothèque : il entre dans la chaîne à sa place. Supprimer un modèle le retire de la chaîne.</p>
+  <p><strong>Pour sortir un modèle de la chaîne sans le supprimer</strong> : changez sa catégorie en « Suite à un appel » dans la bibliothèque (« Modifier ») ; il
+    devient un envoi manuel uniquement. La catégorie d’un modèle d’origine ne se change pas : dupliquez-le, rangez la copie en « Suite à un appel », puis
+    supprimez l’original.</p>
+</>;
 const echeanceDefaut = (r: ReglagesSuivi): string => (r.echeanceMoisJour === null ? '—' : `${r.echeanceMoisJour.slice(3, 5)}/${r.echeanceMoisJour.slice(0, 2)}`);
 
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme. Mobile d'abord : une colonne, des cibles de 44 px. */

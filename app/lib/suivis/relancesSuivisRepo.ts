@@ -229,7 +229,8 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
   for (const groupe of decision.mails) {
     const tete = groupe[0];
     const ligne = lignes.find((l) => l.cle === tete.unite.cle)!;
-    const t = texteRelance(c, { unite: tete.unite, ligne, modele: tete.modele, rang: tete.rang, jour: m.jour, biens: groupe.map((x) => ({ logement: x.unite.logement })) }, biblio);
+    // 🔴🔴 (04/12/2026) {rang} : la place du mail après la date + ses renvois (« Relance n°3 », puis n°4, n°5)
+    const t = texteRelance(c, { unite: tete.unite, ligne, modele: tete.modele, rang: tete.rangTexte, jour: m.jour, biens: groupe.map((x) => ({ logement: x.unite.logement })) }, biblio);
     const b = brouillonMailSyndic({ objet: t.objet, surlignage: null, corps: `${formulePour([...tete.unite.a], {})}\n\n${t.texte}\n\n\n` }, { html: sig });
     try {
       // 🔴 un mail nominatif : UNE seule adresse de destinataire (la ligne), sans copie ni copie cachée

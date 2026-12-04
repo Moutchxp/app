@@ -102,6 +102,15 @@ export function modelesEnvoiAuto(c: CleSuiviReglable, e: EtatEnvoiAuto): Set<str
 export const envoiDuModele = (c: CleSuiviReglable, cle: string, e: EtatEnvoiAuto): 'Envoi auto' | 'Envoi manuel' => (modelesEnvoiAuto(c, e).has(cle) ? 'Envoi auto' : 'Envoi manuel');
 
 export type Badge = 'Premier mail' | 'Relance' | 'Envoi auto' | 'Envoi manuel';
+/** Les clés réelles des modèles des étapes de relance (après le premier mail) : la version de chaque destinataire. PUR. */
+export function clesDesRelances(c: CleSuiviReglable, chaines: readonly ChaineRelance[]): Set<string> {
+  const cles = new Set<string>();
+  for (const ch of chaines) {
+    const pours: ('locataire' | 'proprietaire')[] = ch.pour === 'commun' ? ['locataire', 'proprietaire'] : [ch.pour];
+    for (const et of ch.etapes.slice(1)) for (const p of pours) cles.add(cleModeleReglage(c, modelePour(et, p), p));
+  }
+  return cles;
+}
 /**
  * Les badges d'un modèle de la carte « Modèles de mail du suivi » : « Premier mail » et « Relance » (un réglage du suivi l'utilise), puis « Envoi auto » ou
  * « Envoi manuel » (selon les interrupteurs). Le serveur (l'état enregistré) et l'écran (l'état affiché, à chaque geste) appellent cette même fonction. PUR.
@@ -109,6 +118,7 @@ export type Badge = 'Premier mail' | 'Relance' | 'Envoi auto' | 'Envoi manuel';
 export function badgesDuModele(c: CleSuiviReglable, cle: string, e: EtatEnvoiAuto): Badge[] {
   const meme = (base: string): boolean => cleModeleReglage(c, base, 'locataire') === cle || cleModeleReglage(c, base, 'proprietaire') === cle;
   return [...(meme(e.modelePremier) ? ['Premier mail' as const] : []),
-    ...(e.chaines.some((ch) => ch.etapes.slice(1).some((x) => meme(x.modele) || (x.modeleProprietaire !== undefined && meme(x.modeleProprietaire)))) ? ['Relance' as const] : []),
+    // 🔴🔴 (04/12/2026) « Relance » : une étape de relance l'utilise — version par version (la version locataire ne badge pas son homologue propriétaire)
+    ...(clesDesRelances(c, e.chaines).has(cle) ? ['Relance' as const] : []),
     envoiDuModele(c, cle, e)];
 }

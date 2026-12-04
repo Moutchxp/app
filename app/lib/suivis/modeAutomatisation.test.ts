@@ -49,7 +49,7 @@ describe('« Envoi auto » / « Envoi manuel » des modèles — la même foncti
   const envoi = (cle: string, e: EtatEnvoiAuto) => badgesDuModele('entretiens', cle, e).at(-1);
   it('① seul : le modèle du premier mail (les deux versions) ; ① et ② : aussi les étapes de relance ; ② sans ① : rien', () => {
     expect([...modelesEnvoiAuto('entretiens', etat(true, false))].sort()).toEqual(['p_rappel', 'rappel']);
-    expect([...modelesEnvoiAuto('entretiens', etat(true, true))].sort()).toEqual(['depasse', 'p_depasse', 'p_rappel', 'p_relance', 'rappel', 'relance']);
+    expect([...modelesEnvoiAuto('entretiens', etat(true, true))].sort()).toEqual(['depasse', 'depasse_2', 'depasse_n', 'p_depasse', 'p_depasse_2', 'p_depasse_n', 'p_rappel', 'p_relance', 'rappel', 'relance']);
     expect(modelesEnvoiAuto('entretiens', etat(false, true)).size).toBe(0);
     expect(modelesEnvoiAuto('entretiens', etat(false, false)).size).toBe(0);
     expect([envoi('rappel', etat(true, false)), envoi('relance', etat(true, false)), envoi('relance', etat(true, true)), envoi('relance', etat(false, true))])

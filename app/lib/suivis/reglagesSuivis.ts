@@ -2,7 +2,7 @@ import { ajouterJours, estJourOuvre, jourOuvreAPartirDe } from './moteurSuivi';
 import { BASES_PAR_RESERVE, cleModeleSuivi, libelleModeleSuivi, type BaseModeleSuivi, type CleSuiviAnnuel } from './modelesSuivis';
 import { libelleModeleEntretien } from '../location/mailEntretien';
 import { catalogueDuSuivi, estClePerso, estSupprime, libelleDuModele, profilDuModele, type Bibliotheque } from './modelesMail';
-import { avecPremierMail, chaineDeDepart, coteParDefaut, destinatairesDuSuivi, erreursChaine, rangerChaine, type ChaineRelance, type CoteEtape, type PourChaine } from './chainesRelances';
+import { alignerChaine, avecPremierMail, chaineDeBibliotheque, coteParDefaut, destinatairesDuSuivi, erreursChaine, rangerManquantes, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from './chainesRelances';
 import { configDeDepart, type ConfigCategories } from './categoriesSuivi';
 
 /**
@@ -98,20 +98,50 @@ export function coteDuModeleSuivi(c: CleSuiviReglable, m: string, pour: PourChai
   const p = profilDuModele(c, cleModeleReglage(c, m, reel(pour)), biblio);
   return p === undefined ? coteParDefaut(m) : p.reserve === 'urgence' ? 'apres' : 'avant';
 }
-/** Les modèles d'origine d'un destinataire, par catégorie, dans l'ordre du suivi (leurs clés de BASE). PUR. */
-function basesDuDestinataire(c: CleSuiviReglable, pour: PourChaine, reserve: 'rappel' | 'urgence'): string[] {
-  return catalogueDuSuivi(c).filter((m) => m.pour === reel(pour) && m.reserve === reserve).map((m) => baseDeModele(m.cle));
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LES MODÈLES DE RELANCE DE LA BIBLIOTHÈQUE d'un destinataire, dans l'ordre de la bibliothèque (les modèles d'origine, puis les modèles
+ * ajoutés) : les catégories « Avant date anniversaire » et « Après date anniversaire », hors premier mail ; « Suite à un appel » et « Demande initiale » n'en
+ * sont pas. Les modèles supprimés non plus. Clés rangées comme la chaîne (base d'un modèle d'origine, clé d'un modèle ajouté). PUR.
+ */
+export function relancesDuSuivi(c: CleSuiviReglable, pourChaine: PourChaine, modelePremier: string, biblio?: Bibliotheque | null): RelanceBibliotheque[] {
+  const pour = reel(pourChaine);
+  const reserveDe = (cle: string, origine: string): string | undefined => (biblio?.modeles.find((m) => m.cle === cle && !m.supprime)?.reserve ?? origine);
+  const origine = catalogueDuSuivi(c).filter((m) => m.pour === pour && !estSupprime(biblio, m.cle)).map((m) => ({ cle: baseDeModele(m.cle), reserve: reserveDe(m.cle, m.reserve) }));
+  const ajoutes = (biblio?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime && biblio?.suivi === c && (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') === pour)
+    .map((m) => ({ cle: m.cle, reserve: m.reserve as string }));
+  const tous = [...origine, ...ajoutes].filter((m) => (m.reserve === 'rappel' || m.reserve === 'urgence') && baseDeModele(m.cle) !== baseDeModele(modelePremier));
+  return [...tous.filter((m) => m.reserve === 'rappel'), ...tous.filter((m) => m.reserve === 'urgence')]
+    .map((m) => ({ cle: m.cle, cote: m.reserve === 'urgence' ? 'apres' as const : 'avant' as const }));
+}
+/** La version « propriétaire » d'une relance d'une suite commune : la même base si le modèle propriétaire existe, sinon `undefined` (manquante). PUR. */
+export function versionProprietaireDe(c: CleSuiviReglable, cle: string, biblio?: Bibliotheque | null): string | undefined {
+  const p = modelesPermisChaine(c, 'proprietaire', biblio);
+  const base = baseDeModele(cle);
+  return [...p.avant, ...p.apres].includes(base) ? base : undefined;
 }
 /**
- * LES CHAÎNES DE DÉPART d'un suivi, tirées de ses réglages d'avant (`chaineDeDepart`), 🔴🔴 (04/12/2026) RANGÉES dans les catégories de la frise
- * (`config` ; absente : la configuration de départ) — les mêmes envois aux mêmes dates. PUR.
+ * LES CHAÎNES DE DÉPART d'un suivi — 🔴🔴 (Arno, 04/12/2026) TOUTE LA BIBLIOTHÈQUE (`chaineDeBibliotheque`) : le premier mail, puis chaque modèle de relance dans
+ * l'ordre, le dernier répété ; RANGÉES dans les catégories de la frise (`config` ; absente : la configuration de départ). Une suite commune : chaque mail avec
+ * sa version « propriétaire » (la même base, quand elle existe). PUR.
  */
-export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant' | 'relances'>, config: ConfigCategories = configDeDepart(c)): ChaineRelance[] {
+export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant'>, config: ConfigCategories = configDeDepart(c), biblio?: Bibliotheque | null): ChaineRelance[] {
   return destinatairesDuSuivi(c).map((pour) => {
-    const ch = rangerChaine(chaineDeDepart(pour, r, basesDuDestinataire(c, pour, 'rappel'), basesDuDestinataire(c, pour, 'urgence')[0] ?? null),
-      config, r.joursAvant, (m) => coteDuModeleSuivi(c, m, pour));
-    // 🔴🔴 (04/12/2026) la suite commune : chaque mail a sa version « propriétaire » — la même base (« rappel » → « Rappel d’entretien (propriétaire) »)
-    return pour === 'commun' ? { ...ch, etapes: ch.etapes.map((e) => ({ ...e, modeleProprietaire: e.modele })) } : ch;
+    const brute = chaineDeBibliotheque(pour, { modele: r.modelePremier, joursAvant: r.joursAvant }, relancesDuSuivi(c, pour, r.modelePremier, biblio));
+    const ch = pour === 'commun'
+      ? { ...brute, etapes: brute.etapes.map((e, k) => { const v = k === 0 ? e.modele : versionProprietaireDe(c, e.modele, biblio); return v === undefined ? e : { ...e, modeleProprietaire: v }; }) }
+      : brute;
+    return rangerManquantes(ch, config, r, (m) => coteDuModeleSuivi(c, m, pour, biblio));
+  });
+}
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE : chaque chaîne alignée sur les modèles de relance du suivi (`alignerChaine` : une relance ajoutée entre à
+ * sa place, une relance supprimée — ou passée en « Suite à un appel » — sort, la répétition reste sur le dernier), ses étapes neuves rangées. PUR.
+ */
+export function alignerChainesDuSuivi(c: CleSuiviReglable, chaines: readonly ChaineRelance[], r: Pick<ReglagesSuivi, 'modelePremier' | 'joursAvant'>, config: ConfigCategories,
+  biblio?: Bibliotheque | null): ChaineRelance[] {
+  return chaines.map((ch) => {
+    const alignee = alignerChaine(ch, relancesDuSuivi(c, ch.pour, r.modelePremier, biblio), (cle) => versionProprietaireDe(c, cle, biblio));
+    return alignee === ch ? ch : rangerManquantes(alignee, config, r, (m) => coteDuModeleSuivi(c, m, ch.pour, biblio));
   });
 }
 /**
@@ -120,7 +150,9 @@ export function chainesDeDepart(c: CleSuiviReglable, r: Pick<ReglagesSuivi, 'mod
  */
 export function modelesPermisChaine(c: CleSuiviReglable, pourChaine: PourChaine, biblio?: Bibliotheque | null): { avant: string[]; apres: string[] } {
   const pour = reel(pourChaine);
-  const vivants = catalogueDuSuivi(c).filter((m) => m.pour === pour && !estSupprime(biblio, m.cle)).map((m) => ({ cle: baseDeModele(m.cle), reserve: m.reserve }));
+  // 🔴 (04/12/2026) la catégorie ACTUELLE d'un modèle d'origine (changée dans la bibliothèque : « Suite à un appel » le sort de la chaîne)
+  const vivants = catalogueDuSuivi(c).filter((m) => m.pour === pour && !estSupprime(biblio, m.cle))
+    .map((m) => ({ cle: baseDeModele(m.cle), reserve: biblio?.modeles.find((x) => x.cle === m.cle && !x.supprime)?.reserve ?? m.reserve }));
   const ajoutes = (biblio?.modeles ?? []).filter((m) => m.origine === 'perso' && !m.supprime && biblio?.suivi === c && (m.cle.startsWith('p_') ? 'proprietaire' : 'locataire') === pour)
     .map((m) => ({ cle: m.cle, reserve: m.reserve }));
   const tous = [...vivants, ...ajoutes];
@@ -296,7 +328,9 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
         ...(typeof e?.categorie === 'string' && /^[a-z0-9_]{1,40}$/.test(e.categorie) ? { categorie: e.categorie } : {}),
         // 🔴🔴 (04/12/2026) la version « propriétaire » d'une suite commune
         ...(pour === 'commun' && typeof e?.modeleProprietaire === 'string' ? { modeleProprietaire: e.modeleProprietaire } : {}) })) : [];
-      const ch = avecPremierMail({ pour, etapes, renvoiJours: typeof x.renvoiJours === 'number' ? x.renvoiJours : Number.NaN }, out);
+      // 🔴🔴 (04/12/2026) alignée sur la bibliothèque AVANT le contrôle : une relance devenue premier mail en sort, l'ancien premier y rentre, une étape qui
+      //    n'est pas une relance du suivi est écartée (la chaîne = la bibliothèque)
+      const ch = alignerChainesDuSuivi(c, [avecPremierMail({ pour, etapes, renvoiJours: typeof x.renvoiJours === 'number' ? x.renvoiJours : Number.NaN }, out)], out, configDeDepart(c), biblioSaisie)[0];
       const err = erreursChaine(ch, modelesPermisChaine(c, pour, biblioSaisie), (m) => coteDuModeleSuivi(c, m, pour, biblioSaisie),
         pour === 'commun' ? { permis: modelesPermisChaine(c, 'proprietaire', biblioSaisie), cote: (m) => coteDuModeleSuivi(c, m, 'proprietaire', biblioSaisie) } : undefined);
       const premiere = Object.values(err)[0];
@@ -304,7 +338,7 @@ export function verifierReglages(c: CleSuiviReglable, brut: unknown, actuels: Re
       lues.push(ch);
     }
     out.chaines = lues;
-  } else out.chaines = actuels.chaines.map((ch) => avecPremierMail(ch, out));
+  } else out.chaines = alignerChainesDuSuivi(c, actuels.chaines.map((ch) => avecPremierMail(ch, out)), out, configDeDepart(c), biblioSaisie);
   if ('periodicites' in b && b.periodicites !== undefined) {
     const p = (b.periodicites ?? {}) as Record<string, unknown>;
     for (const k of Object.keys(actuels.periodicites)) {

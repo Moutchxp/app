@@ -146,7 +146,7 @@ describe('🔴🔴 le justificatif, le cycle suivant, le plafond, les arrêts', 
 });
 
 describe('🔴🔴 la chaîne de départ : un seul mail par modèle', () => {
-  it('Entretiens : ① Rappel d’entretien → ② Relance — entretien à prévoir → ③ Entretien dépassé — urgence (15 j, 3 fois) ; chaque modèle une fois', () => {
+  it('🔴🔴 (04/12/2026) Entretiens : ① Rappel d’entretien → ② Relance — entretien à prévoir → mur → ③ urgence (1 j) → ④ 2e relance (15 j) → ⑤ Relance n°… (15 j, 3 envois) ; chaque modèle une fois', () => {
     for (const c of ['entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'] as const) {
       for (const ch of reglagesParDefaut(c).chaines) {
         const mods = ch.etapes.map((e) => e.modele);
@@ -156,11 +156,11 @@ describe('🔴🔴 la chaîne de départ : un seul mail par modèle', () => {
       }
     }
     expect(reglagesParDefaut('entretiens').chaines.map((ch) => [ch.pour, ch.etapes.map((e) => `${e.modele}:${e.delaiJours}`).join(' ')]))
-      .toEqual([['commun', 'rappel:45 relance:15 depasse:1']]);
+      .toEqual([['commun', 'rappel:45 relance:15 depasse:1 depasse_2:15 depasse_n:15']]);
     // 🔴🔴 (04/12/2026) un sujet = un seul destinataire : UNE suite, chaque mail avec sa version « propriétaire » (la même base)
-    expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.modeleProprietaire)).toEqual(['rappel', 'relance', 'depasse']);
+    expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.modeleProprietaire)).toEqual(['rappel', 'relance', 'depasse', 'depasse_2', 'depasse_n']);
     // 🔴 (04/12/2026) rangée dans les catégories de la frise : « Alerte / À faire », puis « Entretien dépassé »
-    expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.categorie)).toEqual(['alerte', 'alerte', 'depasse']);
+    expect(reglagesParDefaut('entretiens').chaines[0].etapes.map((e) => e.categorie)).toEqual(['alerte', 'alerte', 'depasse', 'depasse', 'depasse']);
     expect(reglagesParDefaut('taxe_fonciere').chaines.map((ch) => ch.etapes.map((e) => e.modele))).toEqual([['demande', 'rappel', 'depasse']]);
   });
 });

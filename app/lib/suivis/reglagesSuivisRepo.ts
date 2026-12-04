@@ -64,8 +64,10 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
       'SELECT pour, etapes, renvoi_jours FROM gestion_suivi_chaine WHERE suivi = $1', [c])).rows : [];
   // 🔴🔴 (04/12/2026) rangées dans les catégories de la frise ENREGISTRÉE ; une chaîne de la 546 (sans catégories) est rangée à la lecture, aux mêmes dates
   const config = (await (await import('./categoriesSuiviRepo')).lireCategories(c, lu.joursFenetre ?? undefined)).config;
-  const { coteDuModeleSuivi } = await import('./reglagesSuivis');
-  lu.chaines = chainesDeDepart(c, lu, config).map((d) => {
+  const { coteDuModeleSuivi, alignerChainesDuSuivi } = await import('./reglagesSuivis');
+  // 🔴🔴 (Arno, 04/12/2026) la chaîne = la bibliothèque : lue (sans la 542, vide), pour aligner la chaîne sur ses modèles de relance
+  const biblio = await (await import('./modelesMailRepo')).lireBibliotheque(c, q).catch(() => null);
+  lu.chaines = chainesDeDepart(c, lu, config, biblio).map((d) => {
     let x = enBase.find((y) => y.pour === d.pour);
     // 🔴🔴 (04/12/2026) une suite COMMUNE sans sa ligne (avant la 547 ou avant le premier enregistrement) : les deux pistes de la 546 FUSIONNÉES — la piste du
     //    locataire (ses délais, ses catégories), chaque mail avec la version « propriétaire » de la même place
@@ -75,10 +77,12 @@ export async function lireReglagesSuivi(c: CleSuiviReglable, q: Q = query, o: { 
     }
     const ch: ChaineRelance = x === undefined ? d : rangerChaine({ pour: d.pour, renvoiJours: Number(x.renvoi_jours),
       etapes: x.etapes.map((e) => ({ modele: e.modele, delaiJours: Number(e.delai_jours), envois: e.envois === null ? null : Number(e.envois), ...(e.categorie !== undefined ? { categorie: e.categorie } : {}),
-        ...(d.pour === 'commun' ? { modeleProprietaire: e.modele_proprietaire ?? e.modele } : {}) })) },
+        // 🔴 (04/12/2026) une version « propriétaire » absente reste absente (manquante, signalée) — plus de repli silencieux sur la base du locataire
+        ...(d.pour === 'commun' && e.modele_proprietaire != null ? { modeleProprietaire: e.modele_proprietaire } : {}) })) },
       config, lu.joursAvant, (m) => coteDuModeleSuivi(c, m, d.pour));
     return avecPremierMail(ch, lu);
   });
+  lu.chaines = alignerChainesDuSuivi(c, lu.chaines, lu, config, biblio);
   return lu;
 }
 

@@ -76,6 +76,87 @@ export function chaineDeDepart(pour: PourChaine, r: { modelePremier: string; jou
   return { pour, etapes, renvoiJours: der?.delaiJours ?? RENVOI_JOURS_DEFAUT };
 }
 
+// ── 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE = LA BIBLIOTHÈQUE ─────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * « Tout modèle prérempli qui suit la demande initiale est une RELANCE : catégories « Avant date anniversaire » (hors premier mail) et « Après date
+ * anniversaire ». Les modèles « Suite à un appel » ne sont pas des relances. » Un modèle de relance de la bibliothèque, rangé comme la chaîne (clé de base, ou clé
+ * d'un modèle ajouté), et son côté du mur.
+ */
+export interface RelanceBibliotheque { cle: string; cote: CoteEtape }
+/** Le délai par défaut d'un mail ajouté : 15 jours après le précédent ; le premier après le mur, 1 jour après la date. */
+export const DELAI_PREMIER_APRES_DEFAUT = 1;
+
+/**
+ * 🔴🔴 LA CHAÎNE DE DÉPART D'UNE BIBLIOTHÈQUE : le premier mail (`joursAvant` avant la date), puis CHAQUE modèle de relance dans l'ordre de la bibliothèque —
+ * ceux d'avant le mur (15 jours après le précédent), puis ceux d'après (le premier 1 jour après la date, les suivants 15 jours après le précédent) — chacun
+ * envoyé UNE fois ; le DERNIER renvoyé tous les 15 jours, 3 envois au total. PUR.
+ */
+export function chaineDeBibliotheque(pour: PourChaine, premier: { modele: string; joursAvant: number }, relances: readonly RelanceBibliotheque[]): ChaineRelance {
+  const avant = relances.filter((x) => x.cote === 'avant' && baseDeModele(x.cle) !== baseDeModele(premier.modele));
+  const apres = relances.filter((x) => x.cote === 'apres');
+  const etapes: EtapeChaine[] = [{ modele: premier.modele, delaiJours: premier.joursAvant, envois: 1 },
+    ...avant.map((x) => ({ modele: x.cle, delaiJours: DELAI_ETAPE_DEFAUT, envois: 1 })),
+    ...apres.map((x, i) => ({ modele: x.cle, delaiJours: i === 0 ? DELAI_PREMIER_APRES_DEFAUT : DELAI_ETAPE_DEFAUT, envois: 1 }))];
+  if (etapes.length > 1) etapes[etapes.length - 1].envois = ENVOIS_DERNIERE_DEFAUT;
+  return { pour, etapes, renvoiJours: RENVOI_JOURS_DEFAUT };
+}
+
+/**
+ * 🔴🔴 ALIGNER UNE CHAÎNE SUR LA BIBLIOTHÈQUE : le premier mail reste en tête ; les étapes dont le modèle n'est plus une relance (supprimé, passé en « Suite à
+ * un appel » ou « Demande initiale ») sont RETIRÉES ; chaque relance absente ENTRE à sa place — à la fin de son côté du mur — avec le délai par défaut (15
+ * jours, ou 1 jour après la date pour le premier après le mur) ; l'ordre des étapes présentes est gardé (UN seul ordre : celui de la chaîne). La RÉPÉTITION
+ * (« tous les D jours », « N envois » / « sans limite ») est TOUJOURS sur le dernier : un nouveau dernier la reprend, l'ancien repasse à 1 envoi. Les étapes
+ * neuves n'ont pas de catégorie (`rangerManquantes` la calcule). `versionProprietaire` : la version « propriétaire » d'une étape neuve d'une suite commune
+ * (`undefined` : manquante). Rend la chaîne d'entrée telle quelle si rien ne change. PUR.
+ */
+export function alignerChaine(ch: ChaineRelance, relances: readonly RelanceBibliotheque[], versionProprietaire: (cle: string) => string | undefined = (x) => x): ChaineRelance {
+  if (ch.etapes.length === 0) return ch;
+  const [premier, ...reste] = ch.etapes;
+  const estRelance = new Map(relances.filter((x) => baseDeModele(x.cle) !== baseDeModele(premier.modele)).map((x) => [baseDeModele(x.cle), x]));
+  const gardees = reste.filter((e) => { const r = estRelance.get(baseDeModele(e.modele)); return r !== undefined; });
+  const presentes = new Set(gardees.map((e) => baseDeModele(e.modele)));
+  const coteDe = (m: string): CoteEtape => estRelance.get(baseDeModele(m))?.cote ?? 'avant';
+  const avant = gardees.filter((e) => coteDe(e.modele) === 'avant');
+  const apres = gardees.filter((e) => coteDe(e.modele) === 'apres');
+  const neuve = (x: RelanceBibliotheque, premiereApres: boolean): EtapeChaine => ({ modele: x.cle, delaiJours: premiereApres ? DELAI_PREMIER_APRES_DEFAUT : DELAI_ETAPE_DEFAUT, envois: 1,
+    ...(ch.pour === 'commun' ? (() => { const v = versionProprietaire(x.cle); return v === undefined ? {} : { modeleProprietaire: v }; })() : {}) });
+  for (const x of relances) {
+    if (presentes.has(baseDeModele(x.cle)) || baseDeModele(x.cle) === baseDeModele(premier.modele)) continue;
+    if (x.cote === 'avant') avant.push(neuve(x, false)); else apres.push(neuve(x, apres.length === 0));
+    presentes.add(baseDeModele(x.cle));
+  }
+  const etapes = [premier, ...avant, ...apres];
+  const memes = etapes.length === ch.etapes.length && etapes.every((e, k) => e === ch.etapes[k]);
+  if (memes) return ch;
+  // la répétition reste sur le DERNIER : l'ancien dernier (s'il est encore là) repasse à 1 envoi, le nouveau dernier reprend ses envois
+  const ancienDernier = ch.etapes[ch.etapes.length - 1];
+  const nouveauDernier = etapes[etapes.length - 1];
+  if (etapes.length > 1 && nouveauDernier !== ancienDernier) {
+    const repetition = ch.etapes.length > 1 ? ancienDernier.envois : ENVOIS_DERNIERE_DEFAUT;
+    return { ...ch, etapes: etapes.map((e, k) => (k === etapes.length - 1 ? { ...e, envois: repetition } : e === ancienDernier ? { ...e, envois: 1 } : e)) };
+  }
+  return { ...ch, etapes };
+}
+
+/** Les étapes SANS catégorie (neuves) rangées dans celle où tombe leur date (calcul en jours, du bon côté du mur) ; les autres inchangées. PUR. */
+export function rangerManquantes(ch: ChaineRelance, config: ConfigCategories, r: { joursAvant: number }, cote: (m: string) => CoteEtape = coteParDefaut): ChaineRelance {
+  if (ch.etapes.every((e) => e.categorie !== undefined)) return ch;
+  const ref = '2000-07-01'; // une date sans importance : seuls les écarts en jours comptent
+  const dates = datesExemple(ch, ref, { joursAvant: r.joursAvant, reportJourOuvre: false }, cote);
+  return { ...ch, etapes: ch.etapes.map((e, k) => {
+    if (e.categorie !== undefined) return e;
+    const ecart = joursAvant(ref, dates[k]); // jours AVANT la date (négatif : après)
+    const jour = ajouterJours(ref, cote(e.modele) === 'avant' ? Math.min(-ecart, 0) : Math.max(-ecart, 1));
+    return { ...e, categorie: categorieDuJour(config, ref, jour) };
+  }) };
+}
+
+/** 🔴🔴 (04/12/2026) Les étapes d'une suite commune dont la version « propriétaire » MANQUE (aucun modèle propriétaire de cette relance) : leurs indices. PUR. */
+export function versionsProprietaireManquantes(ch: ChaineRelance, permisProprietaire: readonly string[]): number[] {
+  if (ch.pour !== 'commun') return [];
+  return ch.etapes.flatMap((e, k) => (k > 0 && e.modeleProprietaire === undefined && !permisProprietaire.includes(e.modele) ? [k] : []));
+}
+
 /** La 1re étape EST le premier mail (carte 1) : son modèle et son délai repris des réglages. PUR. */
 export function avecPremierMail(ch: ChaineRelance, r: { modelePremier: string; joursAvant: number }): ChaineRelance {
   if (ch.etapes.length === 0) return { ...ch, etapes: [{ modele: r.modelePremier, delaiJours: r.joursAvant, envois: 1 }] };
@@ -121,6 +202,8 @@ export function erreursChaine(ch: ChaineRelance, permis: { avant: readonly strin
       if (k === 0) return; // le premier mail : la carte 1 (la même base pour les deux)
       const m = x.modeleProprietaire ?? x.modele;
       const cle = `${p}.${k}.modeleProprietaire`;
+      // 🔴🔴 (04/12/2026) une version « propriétaire » MANQUANTE (aucun modèle propriétaire pour cette relance) : signalée en orange, elle ne bloque pas
+      if (x.modeleProprietaire === undefined && ![...proprietaire.permis.avant, ...proprietaire.permis.apres].includes(m)) return;
       if (![...proprietaire.permis.avant, ...proprietaire.permis.apres].includes(m)) e[cle] = 'Choisissez un modèle « propriétaire » de ce suivi.';
       else if (vusP.has(baseDeModele(m))) e[cle] = 'Ce modèle « propriétaire » est déjà dans la suite : chaque mail prérempli n’y figure qu’une fois.';
       else if (proprietaire.cote(m) !== cote(x.modele)) e[cle] = 'Les deux versions d’un même mail sont du même côté de la date anniversaire.';

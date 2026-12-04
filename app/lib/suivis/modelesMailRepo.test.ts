@@ -62,15 +62,19 @@ const biblio = (suivi: Bibliotheque['suivi']): Bibliotheque => ({ suivi, modeles
 beforeEach(() => { h.chaines = []; h.relancesAjoutees = []; h.table = []; h.versions = []; h.sql = []; h.ecritsReglages = []; h.reglages = reglagesParDefaut('assurance_locataire'); });
 
 describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () => {
-  it('BLOQUÉE sans remplaçant : rien n’est écrit, la raison dit qui l’utilise', async () => {
-    // 🔴 (04/12/2026) « rappel » : le premier mail (la 1re étape des chaînes) ; « relance » : la 2e étape de la chaîne du locataire
+  it('le PREMIER MAIL : BLOQUÉE sans remplaçant, rien n’est écrit, la raison le dit', async () => {
     const r = await repo.supprimerModele('assurance_locataire', 'rappel', undefined, AUTEUR);
     expect(r).toMatchObject({ etat: 'remplacement_requis', usages: { premier: true, relances: [] } });
     expect((r as { motif: string }).motif).toContain('le premier mail');
-    const x = await repo.supprimerModele('assurance_locataire', 'relance', undefined, AUTEUR);
-    expect(x).toMatchObject({ etat: 'remplacement_requis', usages: { premier: false, relances: ['locataire:2'] } });
-    expect((x as { motif: string }).motif).toContain('1 étape de chaîne de relance');
     expect(h.sql.filter((x) => /^(INSERT|UPDATE|DELETE)/.test(x))).toEqual([]);
+  });
+  it('🔴🔴 (Arno, 04/12/2026) une RELANCE : supprimée sans remplaçant, elle SORT de la chaîne (journalisé) ; jamais de DELETE', async () => {
+    const x = await repo.supprimerModele('assurance_locataire', 'relance', undefined, AUTEUR);
+    expect(x).toEqual({ etat: 'ok', cle: 'relance' });
+    expect(h.table.find((r) => r.cle === 'relance')?.supprime).toBe(true);
+    const journal = h.ecritsReglages.filter((y) => String((y as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_reglage_journal')).map((y) => ((y as unknown[])[1] as unknown[]).slice(1, 5));
+    expect(journal.find((y) => y[0] === 'chaine.locataire')?.[3]).not.toContain('Relance — attestation à transmettre');
+    expect(h.sql.some((y) => y.startsWith('DELETE'))).toBe(false);
   });
   it('un remplaçant hors du menu du suivi : toujours bloquée', async () => {
     expect((await repo.supprimerModele('assurance_locataire', 'rappel', 'rappel', AUTEUR)).etat).toBe('remplacement_requis');
@@ -80,16 +84,16 @@ describe('🔴🔴 la suppression d’un modèle utilisé par un réglage', () =
     expect(await repo.supprimerModele('assurance_locataire', 'rappel', 'relance', AUTEUR)).toEqual({ etat: 'ok', cle: 'rappel' });
     const journal = h.ecritsReglages.filter((x) => String((x as unknown[])[0]).startsWith('INSERT INTO gestion_suivi_reglage_journal')).map((x) => ((x as unknown[])[1] as unknown[]).slice(1, 5));
     expect(journal[0]).toEqual(['modelePremier', 'Premier mail : modèle', 'Rappel — attestation d’assurance habitation', 'Relance — attestation à transmettre']);
-    // 🔴 (04/12/2026) la chaîne : le remplaçant y était déjà (2e étape) — l'étape remplacée est retirée, il n'y figure qu'une fois
-    expect(journal.find((x) => x[0] === 'chaine.locataire')?.[3]).toBe('① Relance — attestation à transmettre (1 envoi, 15 j avant la date anniversaire) → ② Attestation non reçue — urgence (15 j après la date anniversaire ; puis tous les 15 j, 3 fois)');
+    // 🔴 (04/12/2026) la chaîne : le remplaçant (une relance) devient le premier mail et sort des relances — il n'y figure qu'une fois
+    expect(journal.find((x) => x[0] === 'chaine.locataire')?.[3]).toBe('① Relance — attestation à transmettre (1 envoi, 15 j avant la date anniversaire) → ② Attestation non reçue — urgence (1 envoi, 1 j après la date anniversaire) → ③ 2e relance — attestation non reçue (1 envoi, 15 j après) → ④ Relance n°… — attestation toujours non reçue (15 j après ; puis tous les 15 j, 3 fois)');
     expect(h.table.find((r) => r.cle === 'rappel')?.supprime).toBe(true);
     expect(h.sql.some((x) => x.startsWith('DELETE'))).toBe(false);
     expect(h.versions.map((v) => v[3])).toEqual(['suppression']);
   });
   it('un modèle non utilisé par un réglage (« Suite à appel ») : supprimé sans remplaçant ; un modèle prérempli, son propre modèle de relance, est « utilisé »', async () => {
     expect(await repo.supprimerModele('assurance_locataire', 'appel_message', undefined, AUTEUR)).toEqual({ etat: 'ok', cle: 'appel_message' });
-    // 🔴 (04/12/2026) « 2e relance » n'est plus dans la chaîne de départ : supprimable ; l'urgence (3e étape) ne l'est pas sans remplaçant
-    expect((await repo.supprimerModele('assurance_locataire', 'depasse', undefined, AUTEUR)).etat).toBe('remplacement_requis');
+    // 🔴🔴 (04/12/2026) une relance (l'urgence) : supprimable sans remplaçant, elle sort de la chaîne
+    expect((await repo.supprimerModele('assurance_locataire', 'depasse', undefined, AUTEUR)).etat).toBe('ok');
   });
 });
 
@@ -162,22 +166,23 @@ describe('🔴🔴 (Arno, 03/12/2026, 543) la ligne de relance d’un modèle AJ
     const r = await lireReglagesSuivi('assurance_locataire');
     expect(r.relances.slice(0, 5)).toEqual(reglagesParDefaut('assurance_locataire').relances);
     expect(r.relances.slice(5)).toEqual([{ modele: cle, delaiJours: 15, maxRelances: 3, modeleRelance: cle, actif: false }, { modele: copie, delaiJours: 15, maxRelances: 3, modeleRelance: copie, actif: false }]);
-    // sa propre relance désactivée : pas de badge « Relance »
-    expect(repo.badgesDuModele('assurance_locataire', cle, r)).toEqual(['Envoi manuel']);
+    // 🔴🔴 (04/12/2026) la chaîne = la bibliothèque : un modèle ajouté « Avant date anniversaire » ENTRE dans la chaîne — badge « Relance »
+    expect(repo.badgesDuModele('assurance_locataire', cle, r)).toEqual(['Relance', 'Envoi manuel']);
   });
   it('supprimé : sa ligne disparaît de la carte 2 (elle reste en base, le journal la nomme) ; sa PROPRE ligne ne bloque pas sa suppression', async () => {
     const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
-    expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: [] });
+    // 🔴🔴 (04/12/2026) il est dans la chaîne (une relance) — sa suppression ne demande pas de remplaçant : il en sort
+    expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire')).premier).toBe(false);
     expect(await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).toEqual({ etat: 'ok', cle });
     expect((await lireReglagesSuivi('assurance_locataire')).relances.map((x) => x.modele)).not.toContain(cle);
     expect(h.relancesAjoutees.map((x) => x.modele)).toContain(cle); // rien n'est effacé
     expect(h.sql.some((x) => x.startsWith('DELETE'))).toBe(false);
   });
-  it('utilisé par la ligne d’un AUTRE modèle (son modèle de relance) : la suppression exige toujours un remplaçant', async () => {
+  it('🔴🔴 (04/12/2026) une étape de la chaîne l’utilise : la suppression NE demande PAS de remplaçant (il sort de la chaîne)', async () => {
     const cle = ((await repo.enregistrerModele('assurance_locataire', { nom: '_TEST modèle', reserve: 'rappel', objet: 'o', corps: 'c' }, AUTEUR)) as { cle: string }).cle;
     // 🔴 (04/12/2026) une étape de la chaîne d'escalade l'utilise
     h.chaines = [{ pour: 'locataire', renvoi_jours: 15, etapes: [{ modele: 'rappel', delai_jours: 15, envois: 1 }, { modele: cle, delai_jours: 15, envois: 1 }, { modele: 'depasse', delai_jours: 15, envois: 3 }] }];
     expect(repo.usagesDuModele('assurance_locataire', cle, await lireReglagesSuivi('assurance_locataire'))).toEqual({ premier: false, relances: ['locataire:2'] });
-    expect((await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).etat).toBe('remplacement_requis');
+    expect((await repo.supprimerModele('assurance_locataire', cle, undefined, AUTEUR)).etat).toBe('ok');
   });
 });
