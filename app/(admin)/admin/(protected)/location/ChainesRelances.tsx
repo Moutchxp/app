@@ -5,7 +5,7 @@ import { BORNES_CHAINE, ENVOIS_DERNIERE_DEFAUT, DELAI_ETAPE_DEFAUT, categorieDuP
   alignerChaine, erreursCalendrier, phraseChaine, phraseSansLimite, rangerManquantes, retirerAvantChangementDeCote, type ChaineRelance, type CoteEtape, type PourChaine, type RelanceBibliotheque } from '../../../../lib/suivis/chainesRelances';
 import { calendrierRelances, dateExemple, jourEnLettres } from '../../../../lib/suivis/calendrierRelances';
 import type { ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
-import { jumelleDe, pastilleDeCategorie, type Bibliotheque, type ReserveModele } from '../../../../lib/suivis/modelesMail';
+import { jumelleDe, nomCategorie, pastilleDeCategorie, type Bibliotheque, type ReserveModele } from '../../../../lib/suivis/modelesMail';
 import { cleModeleReglage, erreurNombre, libelleEtape, modelesPermisChaine, relancesDuSuivi, type CleSuiviReglable } from '../../../../lib/suivis/reglagesSuivis';
 import { ChampNombre } from './ChampNombre';
 import { ListeChoix } from './ListeChoix';
@@ -260,8 +260,7 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
   /** la liste d'un modèle : les modèles du bon côté, l'œil sur chaque ligne */
   // 🔴🔴 (Arno, 04/12/2026) LE CARTOUCHE DE CATÉGORIE de chaque mail : « Avant / Après date anniversaire » (la taxe foncière : « Avant / Après l’échéance »), aux
   //    couleurs de la bibliothèque — dans les listes ET sur les mails montrés par leur nom seul, versions locataire et propriétaire
-  const pastilleCote = (cote: CoteEtape) => { const x = pastilleDeCategorie(cote === 'apres' ? 'urgence' : 'rappel');
-    return suivi === 'taxe_fonciere' ? { ...x, nom: cote === 'apres' ? 'Après l’échéance' : 'Avant l’échéance' } : x; };
+  const pastilleCote = (cote: CoteEtape) => pastilleDeCategorie(cote === 'apres' ? 'urgence' : 'rappel', suivi);
   const cartouche = (cote: CoteEtape, repere: string) => { const x = pastilleCote(cote);
     return <span className="lch-pastille" style={{ background: x.fond, borderColor: x.bord }} data-cartouche-categorie={repere} data-cote={cote}>{x.nom}</span>; };
   const options = (pm: PermisChaine | undefined, coteBloc: CoteEtape | null, k: number, pour: 'locataire' | 'proprietaire') => {
@@ -373,7 +372,7 @@ export function ChainesRelances({ suivi, saisies, onChange, premier, onPremier, 
           );
         })}
         {coteBloc !== null && <button type="button" className="chn-bouton-plus" onClick={nouveau} data-chaine-plus={`${s.pour}.${categorie}`}
-          title={`Créer un modèle de relance « ${coteBloc === 'apres' ? 'Après date anniversaire' : 'Avant date anniversaire'} » dans la bibliothèque : il entre dans la chaîne à sa place`}>+ Nouveau modèle de relance</button>}
+          title={`Créer un modèle de relance « ${nomCategorie(coteBloc === 'apres' ? 'urgence' : 'rappel', suivi)} » dans la bibliothèque : il entre dans la chaîne à sa place`}>+ Nouveau modèle de relance</button>}
       </div>
     );
   };

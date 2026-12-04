@@ -4,7 +4,7 @@ import { colonneExisteMemo } from '../location/sondeLocation';
 import type { LigneEntretien } from '../location/suiviEntretien';
 import { echeancesDuModele, type CleModeleEntretien } from '../location/mailEntretien';
 import {
-  bibliothequeVide, catalogueDuSuivi, champsDeFusion, clePerso, estClePerso, gabaritDepuisCode, LIBELLES_RESERVE, modeleEnBase, jumelleDe, modelesVivants, NOMS_CATEGORIE, PREMIER_SANS_CHANGEMENT_CATEGORIE, reserveDOrigine, texteDuModele,
+  bibliothequeVide, catalogueDuSuivi, champsDeFusion, clePerso, estClePerso, gabaritDepuisCode, LIBELLES_RESERVE, modeleEnBase, jumelleDe, modelesVivants, nomCategorie, PREMIER_SANS_CHANGEMENT_CATEGORIE, reserveDOrigine, texteDuModele,
   type Bibliotheque, type ChampFusion, type DonneesTexte, type ModeleEnBase, type ReserveModele,
 } from './modelesMail';
 import { alignerChainesDuSuivi, baseDeModele, cleModeleReglage, menuDuSuivi, pourDuSuivi, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
@@ -308,7 +308,7 @@ export async function revenirAuTexteOrigine(c: CleSuiviReglable, cle: string, au
     const premier = reglages !== null && usagesDuModele(c, cle, reglages).premier;
     const reserve = premier ? m.reserve : reserveOrigine;
     if (objet === m.objet && corps === m.corps && reserve === m.reserve) {
-      return premier ? { etat: 'ok' as const, cle, note: `La catégorie reste « ${NOMS_CATEGORIE[m.reserve]} » : ${PREMIER_SANS_CHANGEMENT_CATEGORIE}` } : { etat: 'ok' as const, cle };
+      return premier ? { etat: 'ok' as const, cle, note: `La catégorie reste « ${nomCategorie(m.reserve, c)} » : ${PREMIER_SANS_CHANGEMENT_CATEGORIE}` } : { etat: 'ok' as const, cle };
     }
     await q('UPDATE gestion_suivi_modele SET objet = $2, corps = $3, reserve = $4, modifie_le = now(), modifie_par = $5 WHERE id = $1', [m.id, objet, corps, reserve, par]);
     const g = m.origine === 'systeme' ? gabaritDepuisCode(c, cle) : null;
@@ -319,6 +319,6 @@ export async function revenirAuTexteOrigine(c: CleSuiviReglable, cle: string, au
         premier ? 'catégorie gardée : modèle du premier mail' : null].filter((x) => x !== null).join(' ; '));
     if (reserve !== m.reserve && m.origine === 'systeme') await categorieDeLaJumelle(q, c, cle, reserve, auteur, 'catégorie d’origine rétablie avec sa version jumelle');
     if (reglages !== null && reserve !== m.reserve) await enregistrerChaineAlignee(q, c, reglages, auteur, { cle, de: m.reserve, vers: reserve });
-    return premier ? { etat: 'ok' as const, cle, note: `La catégorie reste « ${NOMS_CATEGORIE[m.reserve]} » : ${PREMIER_SANS_CHANGEMENT_CATEGORIE}` } : { etat: 'ok' as const, cle };
+    return premier ? { etat: 'ok' as const, cle, note: `La catégorie reste « ${nomCategorie(m.reserve, c)} » : ${PREMIER_SANS_CHANGEMENT_CATEGORIE}` } : { etat: 'ok' as const, cle };
   });
 }

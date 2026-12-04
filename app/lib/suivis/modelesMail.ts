@@ -249,7 +249,16 @@ export const ORDRE_CATEGORIES: readonly ReserveModele[] = ['demande', 'rappel', 
  */
 export const BANDEAU_DE_LA_CATEGORIE: Readonly<Record<ReserveModele, StatutSuivi | null>> = { demande: 'date_a_renseigner', rappel: 'alerte', urgence: 'depasse', appel: null };
 /** La pastille d'une catégorie : son nom, et la couleur de son bandeau (la source commune). PUR. */
-export const pastilleDeCategorie = (r: ReserveModele): { nom: string } & ReturnType<typeof couleurDuBandeau> => ({ nom: NOMS_CATEGORIE[r], ...couleurDuBandeau(BANDEAU_DE_LA_CATEGORIE[r]) });
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LE NOM AFFICHÉ d'une catégorie, suivi par suivi : la Taxe foncière parle d'ÉCHÉANCE (« Avant l’échéance » / « Après l’échéance ») ;
+ * les autres suivis, de date anniversaire. Affichage seulement : les identifiants (« rappel », « urgence ») ne changent pas. PUR.
+ */
+export function nomCategorie(r: ReserveModele, suivi?: CleSuiviReglable | null): string {
+  if (suivi === 'taxe_fonciere' && r === 'rappel') return 'Avant l’échéance';
+  if (suivi === 'taxe_fonciere' && r === 'urgence') return 'Après l’échéance';
+  return NOMS_CATEGORIE[r];
+}
+export const pastilleDeCategorie = (r: ReserveModele, suivi?: CleSuiviReglable | null): { nom: string } & ReturnType<typeof couleurDuBandeau> => ({ nom: nomCategorie(r, suivi), ...couleurDuBandeau(BANDEAU_DE_LA_CATEGORIE[r]) });
 
 /** La catégorie et le destinataire d'un modèle du suivi (d'origine : le catalogue ; ajouté : la base) ; inconnu : `undefined`. PUR. */
 export function profilDuModele(s: CleSuiviReglable, cle: string, b?: Bibliotheque | null): { reserve: ReserveModele; pour: 'locataire' | 'proprietaire' } | undefined {

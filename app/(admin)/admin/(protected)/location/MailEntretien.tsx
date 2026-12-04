@@ -128,7 +128,7 @@ export function useMailEntretien(l: LigneEntretien, aujourdhui: string, mail: Ma
   const biblio = useBibliotheque(sa ?? 'entretiens');
   // 🔴🔴 (04/12/2026) un modèle d'origine dont la catégorie a changé quitte son groupe d'origine : il est proposé dans sa nouvelle catégorie (`ajoutesDeLaReserve`)
   const vivant = (cle: string): boolean => aSaPlaceDOrigine(sa ?? 'entretiens', cle, biblio);
-  const avecPastille = <T extends { id: string }>(l: T[]): T[] => l.map((o) => { const p = profilDuModele(sa ?? 'entretiens', o.id, biblio); return p === undefined ? o : { ...o, pastille: pastilleDeCategorie(p.reserve) }; });
+  const avecPastille = <T extends { id: string }>(l: T[]): T[] => l.map((o) => { const p = profilDuModele(sa ?? 'entretiens', o.id, biblio); return p === undefined ? o : { ...o, pastille: pastilleDeCategorie(p.reserve, sa ?? 'entretiens') }; });
   // 🔴🔴 (Arno, 02/12/2026, « a ») taxe foncière : {année} choisie dans la fenêtre — par défaut celle de l'échéance de la ligne ; 2026 reste possible à la main
   const anneeLigne = Number((l.echeances[0]?.dateAnniversaire ?? aujourdhui).slice(0, 4));
   const [anneeTf, setAnneeTf] = useState(anneeLigne);

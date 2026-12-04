@@ -221,3 +221,23 @@ describe('🔴🔴 (Arno, 04/12/2026) la catégorie d’un modèle d’ORIGINE s
     expect(container.querySelector('[data-categorie-jumelle]')?.textContent).toContain('Sa version propriétaire change de catégorie avec lui');
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) la bibliothèque de la Taxe foncière : « Avant l’échéance » / « Après l’échéance »', () => {
+  const monterTf = async (cle: 'taxe_fonciere' | 'assurance_locataire') => {
+    global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, cas: 'x', menu: [], champs: [],
+      modeles: [modele('p_rappel', 'Relance — taxe foncière', ['Relance', 'Envoi manuel'], { pour: 'proprietaire' }), modele('p_depasse', 'Relance — avis toujours attendu', ['Relance', 'Envoi manuel'], { pour: 'proprietaire', reserve: 'urgence' })] } }) })) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(CarteModelesSuivi, { cle, onModifie: () => undefined })); }); await calmer();
+  };
+  it('les pastilles des modèles et la légende ; la liste des catégories de la fenêtre « Modifier » ; les autres suivis : « date anniversaire »', async () => {
+    await monterTf('taxe_fonciere');
+    expect([...container.querySelectorAll('[data-modele] [data-pastille-categorie]')].map((x) => x.textContent)).toEqual(['Avant l’échéance', 'Après l’échéance']);
+    expect([...container.querySelectorAll('[data-legende-modeles] [data-pastille-categorie]')].map((x) => x.textContent)).toEqual(['Avant l’échéance', 'Après l’échéance']);
+    expect(container.querySelector('[data-pastille-categorie="rappel"]')).not.toBeNull(); // l'identifiant ne change pas
+    await act(async () => { (container.querySelector('[data-modele="p_rappel"] [data-modele-action="modifier"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-modele-champ="reserve"]') as HTMLButtonElement).click(); }); await calmer();
+    expect([...container.querySelectorAll('[data-option]')].map((x) => x.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Avant l’échéance'), expect.stringContaining('Après l’échéance')]));
+    act(() => { root.unmount(); }); root = createRoot(container);
+    await monterTf('assurance_locataire');
+    expect([...container.querySelectorAll('[data-modele] [data-pastille-categorie]')].map((x) => x.textContent)).toEqual(['Avant date anniversaire', 'Après date anniversaire']);
+  });
+});

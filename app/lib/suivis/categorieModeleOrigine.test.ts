@@ -102,3 +102,17 @@ describe('🔴 l’aperçu avant « Enregistrer » (la même règle que le serve
     expect(permisAvecCategorie('assurance_locataire', permis, null, { cle: 'relance', reserve: 'appel' })).toEqual(permis);
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) la Taxe foncière parle d’ÉCHÉANCE : « Avant l’échéance » / « Après l’échéance » — affichage seulement', () => {
+  it('une seule source (bibliothèque, fenêtre d’écriture, chaîne) ; les autres suivis gardent « date anniversaire » ; les identifiants ne changent pas', async () => {
+    const { nomCategorie, pastilleDeCategorie, NOMS_CATEGORIE } = await import('./modelesMail');
+    expect(['rappel', 'urgence', 'demande', 'appel'].map((r) => nomCategorie(r as never, 'taxe_fonciere'))).toEqual(['Avant l’échéance', 'Après l’échéance', 'Demande initiale', 'Suite à un appel']);
+    for (const c of ['entretiens', 'assurance_locataire', 'assurance_pno', undefined] as const) {
+      expect([nomCategorie('rappel', c), nomCategorie('urgence', c)]).toEqual(['Avant date anniversaire', 'Après date anniversaire']);
+    }
+    // mêmes couleurs ; le nom seul change
+    const tf = pastilleDeCategorie('urgence', 'taxe_fonciere'); const al = pastilleDeCategorie('urgence', 'assurance_locataire');
+    expect([tf.nom, tf.fond, tf.bord]).toEqual(['Après l’échéance', al.fond, al.bord]);
+    expect(NOMS_CATEGORIE.rappel).toBe('Avant date anniversaire');
+  });
+});

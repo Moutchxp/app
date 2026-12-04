@@ -359,7 +359,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
   const libelleModele = (m: string): string => d.menu.find((x) => x.cle === m)?.libelle ?? libelleModeleReglage(cle, m);
   // 🔴🔴 (Arno, 03/12/2026) le code couleur des menus : la trame du destinataire, la pastille de la catégorie, « Locataire » / « Propriétaire »
   const options = d.menu.map((m) => ({ id: m.cle, libelle: m.libelle, ...(m.pour !== undefined ? { destinataire: m.pour, mention: ` — ${m.pour === 'proprietaire' ? 'Propriétaire' : 'Locataire'}` } : {}),
-    ...(m.reserve !== undefined ? { pastille: pastilleDeCategorie(m.reserve) } : {}) }));
+    ...(m.reserve !== undefined ? { pastille: pastilleDeCategorie(m.reserve, cle) } : {}) }));
   return (
     <div className="pls-page" data-page-suivi={cle}>
       {/* 🔴🔴 (Arno, 04/12/2026) en tête : le MODE D'AUTOMATISATION, d'après les deux interrupteurs (et le suivi « Actif / Inactif ») */}
