@@ -10,7 +10,7 @@ import { choisirAdresseBan } from './choisirAdresseEssai';
 /**
  * 🔴 Arno (21/10/2026, migration 400) — « Nouveau bien », bloc 6 : l'encadré « PAIEMENT DES CHARGES » (Propriétaire / Agence), même
  * style que DPE / Assurance PNO, avec la mention « Qui règle les charges de copropriété au syndic ». FACULTATIF : ne bloque pas
- * « Enregistrer le bien », absent de « Reste à renseigner » ; pour les TROIS familles (logement, local, parking). Envoyé avec le
+ * « Enregistrer le bien », absent de « Reste à renseigner » (🔴 Arno, 04/12/2026 : sauf quand « Copropriété » = Oui — il est alors obligatoire) ; pour les TROIS familles (logement, local, parking). Envoyé avec le
  * bien quand il est choisi, jamais sinon. Les VRAIS composants, routes simulées ; la géométrie est mesurée dans Chrome (banc).
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,12 +46,15 @@ const soumettre = async () => {
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };
 const rendre = async () => { await act(async () => { root.render(createElement(CreationBien, { proprietairesInitiaux: [1] })); }); await calmer(); };
-/** Un parking nu complet (tout l'obligatoire), en gestion. */
-const parkingComplet = async () => {
+const boutonCopro = (mot: 'Oui' | 'Non') => [...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === mot) as HTMLButtonElement;
+/** Un parking nu complet (tout l'obligatoire), en gestion. 🔴 (Arno, 04/12/2026) « Copropriété » est obligatoire : « Non » par défaut
+ *  (les charges ne sont alors pas exigées) ; `copro: null` laisse la question sans réponse. */
+const parkingComplet = async (copro: 'Oui' | 'Non' | null = 'Non') => {
   await clic(container.querySelector('[data-famille="parking"]')!);
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '3 rue du Port');
   await clic([...container.querySelectorAll('[data-question-gestion="bien"] button')].find((b) => b.textContent?.replace('✓ ', '') === 'En gestion')!);
+  if (copro !== null) await clic(boutonCopro(copro));
 };
 
 describe('🔴 « Paiement des charges » — l’encadré de « Nouveau bien »', () => {
@@ -78,14 +81,32 @@ describe('🔴 « Paiement des charges » — l’encadré de « Nouveau bien »
     expect([...container.querySelectorAll('form > .loc-section h3')].map((h) => h.textContent)).toContain('6Commentaires');
   });
 
-  it('FACULTATIF : jamais dans « Reste à renseigner » ; le bien s’enregistre sans lui, et rien n’est envoyé pour lui', async () => {
+  // 🔴 (Arno, 04/12/2026) règle changée : obligatoire quand « Copropriété » = Oui ; avec « Non », visible et FACULTATIF (ancien test : « jamais
+  // dans Reste à renseigner » quelle que soit la copropriété).
+  it('copropriété = Non : FACULTATIF, jamais dans « Reste à renseigner » ; le bien s’enregistre sans lui, et rien n’est envoyé pour lui', async () => {
     await rendre();
-    await parkingComplet();
+    await parkingComplet('Non');
+    expect(encadre()).not.toBeNull();
+    expect(encadre()?.querySelector('h4')?.textContent).toBe('Paiement des charges de copropriété');
     expect(barre()).not.toMatch(/charges/i);
     await soumettre();
     expect(posts).toHaveLength(1);
     expect(posts[0].action).toBe('creer-bien');
     expect(Object.prototype.hasOwnProperty.call(posts[0].logement, 'chargesCopro')).toBe(false);
+  });
+
+  it('🔴 (Arno, 04/12/2026) copropriété = Oui : OBLIGATOIRE — « Reste à renseigner » le dit, rien n’est envoyé ; choisi : enregistré avec lui', async () => {
+    await rendre();
+    await parkingComplet('Oui');
+    expect(encadre()?.querySelector('h4')?.innerHTML).toBe('Paiement des charges de copropriété <span class="loc-oblig">*</span>');
+    expect(barre()).toContain('Indiquez qui paie les charges de copropriété.');
+    await soumettre();
+    expect(posts).toEqual([]);
+    await clic(choix('Propriétaire'));
+    expect(barre()).not.toContain('Indiquez qui paie les charges de copropriété.');
+    await soumettre();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].logement).toMatchObject({ copropriete: true, chargesCopro: 'proprietaire' });
   });
 
   it('« Agence » choisie : envoyée avec le bien ; un second clic la désélectionne (rien n’est alors envoyé)', async () => {
@@ -197,25 +218,31 @@ describe('🔴 « Paiement des charges » — la fiche du bien (modifiable) (l�
 describe('🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non » dans la CRÉATION du bien', () => {
   const bloc = () => container.querySelector('[data-copropriete]') as HTMLElement | null;
   const bouton = (mot: string) => [...(bloc()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.replace('✓ ', '') === mot) as HTMLButtonElement;
-  it('proposé, FACULTATIF : jamais dans « Reste à renseigner » ; non choisi → rien n’est envoyé (« non renseigné ») ; jamais déduit', async () => {
+  // 🔴 (Arno, 04/12/2026) règle changée : « Copropriété » OBLIGATOIRE (ancien test : « proposé, FACULTATIF : jamais dans Reste à renseigner ;
+  // non choisi → rien n'est envoyé »). Toujours jamais déduite : aucune pastille pré-sélectionnée.
+  it('proposé, OBLIGATOIRE : sans réponse, dans « Reste à renseigner » et rien n’est envoyé ; jamais déduit', async () => {
     await rendre();
-    await parkingComplet();
-    expect(bloc()?.querySelector('h4')?.textContent).toBe('Copropriété');
+    await parkingComplet(null);
+    expect(bloc()?.querySelector('h4')?.innerHTML).toBe('Copropriété <span class="loc-oblig">*</span>');
+    expect(bloc()?.querySelector('.loc-charges-mention')?.textContent).toBe('Le logement est-il dans un immeuble en copropriété ?');
     expect(bouton('Oui').getAttribute('aria-pressed')).not.toBe('true');
     expect(bouton('Non').getAttribute('aria-pressed')).not.toBe('true');
-    expect(barre()).not.toMatch(/copropri/i);
+    expect(barre()).toContain('Indiquez si le bien est en copropriété.');
+    expect(barre()).not.toContain('Indiquez qui paie les charges de copropriété.');
     await soumettre();
-    expect(Object.prototype.hasOwnProperty.call(posts.at(-1)?.logement, 'copropriete')).toBe(false);
+    expect(posts).toEqual([]);
   });
   it('« Oui » choisi : envoyé avec le bien (copropriete: true) ; « Non » : false', async () => {
     await rendre();
-    await parkingComplet();
+    await parkingComplet(null);
     await clic(bouton('Oui'));
+    expect(barre()).not.toContain('Indiquez si le bien est en copropriété.');
+    await clic(choix('Agence')); // 🔴 (Arno, 04/12/2026) avec « Oui », le paiement des charges est exigé
     await soumettre();
-    expect(posts.at(-1)?.logement).toMatchObject({ copropriete: true });
+    expect(posts.at(-1)?.logement).toMatchObject({ copropriete: true, chargesCopro: 'agence' });
     act(() => { root.unmount(); }); root = createRoot(container); posts = [];
     await rendre();
-    await parkingComplet();
+    await parkingComplet(null);
     await clic(bouton('Non'));
     await soumettre();
     expect(posts.at(-1)?.logement).toMatchObject({ copropriete: false });

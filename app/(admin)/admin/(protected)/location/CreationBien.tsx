@@ -19,7 +19,7 @@ import { adresseBienEnLigne, adresseBienTouchee, metaAdresseBien, refusAdresseBi
 import { ChampCodeDigicode, CSS_CHAMP_CODE_DIGICODE, ChoixBatimentCopro, DigicodesBien, digicodesBienEnvoi, digicodesBienLisibles, motValeur, reporterSaisieBien, saisieDigicodesBien, type DigicodesAdresseSaisis, type DigicodesPourBienLu, choixDigicodeEffectif, codesConnusDuBien, envoiSelonChoixDigicode, useRetraitsBatiment } from '../gestion/DigicodesCopropriete';
 import {
   AVERTISSEMENT_ID_FISCAL, CHAUFFAGES, DPE_NON_SOUMIS, idFiscalInhabituel, EPOQUES_CONSTRUCTION, FAMILLES, LIBELLE_FAMILLE, LIBELLE_SITUATION_PARKING, LIBELLE_TYPE_LOCAL,
-  LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, manquesDuBien, NOM_FAMILLE, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING,
+  LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, manquesDuBien, manquesFormulaireBien, NOM_FAMILLE, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING,
   LIBELLE_CHARGES_COPRO, type ChargesCopro, type Famille, type SituationParking, type TypeLocal, type TypeLogement, type TypeParking,
 } from '../../../../lib/location/bienComplet';
 import { verifierChampsBien, type Categorie } from '../../../../lib/location/locationBien';
@@ -293,6 +293,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   };
   const [annexes, setAnnexes] = useState<Annexe[]>(init?.annexes ?? []);
   const [tente, setTente] = useState(false);
+  /** 🔴 (Arno, 04/12/2026) une modification refusée pour surface / copropriété / charges manquantes : leurs messages et liserés s'affichent */
+  const [tenteObligations, setTenteObligations] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
   /** Le bien est enregistré, mais le mail « nouveau mandat » n'est pas parti (Arno, 18/10/2026). */
   const [mailEchec, setMailEchec] = useState<{ phrase: string; cible: string } | null>(null);
@@ -502,9 +504,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   }, [idsProprietaires, continuite]);
   const recherche = useLecture<ResultatPortefeuille[]>(terme.length >= 2 ? `proprietairesRecherche=${encodeURIComponent(terme)}` : null);
 
-  const champ = (k: Champ, mot: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}, aide?: string) => (
-    <label className="loc-champ">{mot}{props.inputMode === 'decimal' ? <ChampNombre value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} />}
-      {aide !== undefined && <small className="loc-aide">{aide}</small>}</label>
+  const champ = (k: Champ, mot: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}, aide?: string, apres?: React.ReactNode) => (
+    <label className={`loc-champ${apres ? ' loc-champ--manque' : ''}`}>{mot}{props.inputMode === 'decimal' ? <ChampNombre value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} />}
+      {aide !== undefined && <small className="loc-aide">{aide}</small>}{apres}</label>
   );
   const choix = (k: Champ, mot: string, options: readonly string[]) => (
     <label className="loc-champ">{mot}
@@ -698,6 +700,12 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const validerModification = async (): Promise<void> => {
     if (modification === undefined || saisieModif === null || enCours.current || enregistre !== null) return;
     if (changementsModif.length === 0) { setIssue({ sorte: 'aucune' }); return; }
+    // 🔴🔴 (Arno, 04/12/2026) un bien existant incomplet se complète à sa prochaine modification : surface Carrez/Boutin, copropriété, paiement des charges
+    if (obligationsManquantes.length > 0) {
+      setTenteObligations(true);
+      setIssue({ sorte: 'erreur', cause: 'champs', motif: `Il manque : ${obligationsManquantes.map((m) => m.replace(/\.$/, '')).join(' · ')}.` });
+      return;
+    }
     const refus = refusFiche(modification.lecture, saisieModif) ?? (tfMontantSaisi ? refusSaisieTf(tf, historiqueTf, jourDeLEcran()) : null);
     if (refus !== null) { setIssue({ sorte: 'erreur', cause: 'saisie', motif: refus }); return; }
     if (!adressesPretes()) return;
@@ -778,15 +786,34 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // Pré-remplie au jour de la saisie (une date de mandat déjà connue est gardée) ; modifiable.
     if (oui && dateMandatVue === '') poserDateMandat(aujourdhui);
   };
-  const manque: Record<string, string> = ficheAnnexe ? {} : { ...manquesDuBien({
+  const baseManque = ficheAnnexe ? {} : manquesDuBien({
     proprietaireIds: continuite !== undefined || modification !== undefined ? [1] : proprietaires.map((p) => p.id), adresse: b.adresse, famille, typeLogement: type, typeLocal, parkingType,
     dpeClasse: b.dpeClasse, dpeDate: b.dpeDate, entretienAPrevoir: entretien.aPrevoir, entretiens: versEnvoiEntretien(entretien).entretiens, aujourdhui,
     annexes: avecAnnexes ? annexes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe })) : [],
     ...(enGestion !== undefined && modification === undefined ? { enGestion } : {}),
-  }), ...(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {}),
+  });
+  // 🔴🔴 (Arno, 04/12/2026) surface Carrez/Boutin (logement, local), « Copropriété », « Paiement des charges » si copropriété : en création ET en modification
+  const obligations = ficheAnnexe ? {} : manquesFormulaireBien({ famille, surfaceCarrez: b.surfaceCarrezM2,
+    avecCopropriete: montre('avecCopropriete'), copropriete, avecCharges: montre('avecCharges'), chargesCopro });
+  // L'ordre de « Reste à renseigner » suit le formulaire : le bien (sa surface), l'adresse, les annexes, les compléments (DPE, entretien, taxe foncière,
+  // paiement des charges, copropriété), le statut.
+  const SECTION_BIEN = ['proprietaires', 'famille', 'typeLogement', 'typeLocal', 'parkingType'];
+  const entreesBase = Object.entries(baseManque);
+  const manque: Record<string, string> = Object.fromEntries([
+    ...entreesBase.filter(([k]) => SECTION_BIEN.includes(k)),
+    ...(obligations.surfaceCarrez !== undefined ? [['surfaceCarrez', obligations.surfaceCarrez]] : []),
+    ...entreesBase.filter(([k]) => !SECTION_BIEN.includes(k) && k !== 'enGestion'),
     // 🔴 (Arno, 04/12/2026) un montant de taxe foncière saisi : l'année de l'avis doit être CONFIRMÉE (un clic dans la case, ou une année tapée)
-    ...(tfMontantSaisi && anneeTfAConfirmer(tf) ? { taxeFonciereAnnee: MOTIF_ANNEE_A_CONFIRMER } : {}) };
-  const manqueDe = (k: string): React.ReactNode => (tente && manque[k] !== undefined ? <p className="loc-manque" role="alert">{manque[k]}</p> : null);
+    ...(tfMontantSaisi && anneeTfAConfirmer(tf) ? [['taxeFonciereAnnee', MOTIF_ANNEE_A_CONFIRMER]] : []),
+    ...(obligations.chargesCopro !== undefined ? [['chargesCopro', obligations.chargesCopro]] : []),
+    ...(obligations.copropriete !== undefined ? [['copropriete', obligations.copropriete]] : []),
+    ...entreesBase.filter(([k]) => k === 'enGestion'),
+    ...Object.entries(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {}),
+  ]);
+  /** ce que la modification exige aussi (les autres manques n'y sont qu'une information) */
+  const obligationsManquantes = Object.values(obligations);
+  const signale = (k: string): boolean => manque[k] !== undefined && (tente || (tenteObligations && k in obligations));
+  const manqueDe = (k: string): React.ReactNode => (signale(k) ? <p className="loc-manque" role="alert">{manque[k]}</p> : null);
   // La liste de « Reste à renseigner » (barre du bas) : la ligne, son compteur et la bulle la lisent toutes trois.
   const manquesLigne = Object.values(manque).map((m) => m.replace(/\.$/, ''));
 
@@ -1073,7 +1100,10 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
               <ChampFleches sorte="pieces" libelle={famille === 'local' ? 'Nombre de bureaux / pièces' : 'Nombre de pièces'} placeholder="ex. 3"
                 valeur={b.nombrePieces} onChange={(v) => setB((x) => ({ ...x, nombrePieces: v }))} />
               {champ('surfaceHabitableM2', famille === 'local' ? 'Surface (m²)' : 'Surface habitable (m²)', { inputMode: 'decimal' })}
-              {champ('surfaceCarrezM2', 'Surface Carrez/Boutin m²', { inputMode: 'decimal' })}
+              {/* 🔴 (Arno, 04/12/2026) obligatoire pour un logement ou un local (un nombre strictement positif) */}
+              {champ('surfaceCarrezM2', famille === 'logement' || famille === 'local' ? <span data-carrez-intitule>Surface Carrez/Boutin m² <span className="loc-oblig">*</span></span>
+                : <span data-carrez-intitule>Surface Carrez/Boutin m²</span>, { inputMode: 'decimal', 'data-carrez': '', ...(signale('surfaceCarrez') ? { 'aria-invalid': true } : {}) } as React.InputHTMLAttributes<HTMLInputElement>,
+                undefined, manqueDe('surfaceCarrez'))}
               {champ('surfaceExterieureM2', 'Surface extérieure (m²)', { inputMode: 'decimal' }, 'balcon, terrasse, jardin')}
             </div>
           </div>
@@ -1363,21 +1393,24 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 <h4>Taxe foncière</h4>
                 <BlocTaxeFonciere lotId={modification?.lotId ?? null} lecture={lectureTf} saisie={tf} onSaisie={setTf} onHistoriqueChange={relireTf} />
               </div>}
-              {montre('avecCharges') && <div className="loc-charges-bloc" data-charges-copro>
-                <h4>{LIBELLE_CHARGES_COPRO_LIGNE}</h4>
+              {montre('avecCharges') && <div className={`loc-charges-bloc${signale('chargesCopro') ? ' loc-charges-bloc--manque' : ''}`} data-charges-copro>
+                {/* 🔴 (Arno, 04/12/2026) obligatoire quand « Copropriété » = Oui ; sinon visible et utilisable, sans astérisque */}
+                <h4>{LIBELLE_CHARGES_COPRO_LIGNE}{copropriete === true && <> <span className="loc-oblig">*</span></>}</h4>
                 <Pilules etiquette={LIBELLE_CHARGES_COPRO_LIGNE} options={ORDRE_BOUTONS_CHARGES} libelle={LIBELLE_CHARGES_COPRO} valeur={chargesCopro} onChoix={setChargesCopro} />
                 <small className="loc-charges-mention">Qui règle les charges de copropriété au syndic</small>
+                {manqueDe('chargesCopro')}
               </div>}
             </div>
           )}
-          {/* 🔴 Arno (06/11/2026, 461) — « COPROPRIÉTÉ : OUI / NON » : facultative (ne bloque rien), jamais déduite du type ni de l'adresse ; elle décide
-              du paragraphe de la provision de 20 % dans l'accusé de préavis et le mail de sortie aux locataires. */}
+          {/* 🔴 Arno (06/11/2026, 461) — « COPROPRIÉTÉ : OUI / NON » : jamais déduite du type ni de l'adresse ; elle décide du paragraphe de la provision
+              de 20 % dans l'accusé de préavis et le mail de sortie aux locataires. 🔴 (Arno, 04/12/2026) OBLIGATOIRE pour tout bien (création et modification). */}
           {montre('avecCopropriete') && !ficheAnnexe && (
             <div className="loc-charges" data-ligne-copropriete>
-              <div className="loc-charges-bloc" data-copropriete>
-                <h4>Copropriété</h4>
+              <div className={`loc-charges-bloc${signale('copropriete') ? ' loc-charges-bloc--manque' : ''}`} data-copropriete>
+                <h4>Copropriété <span className="loc-oblig">*</span></h4>
                 <Pilules etiquette="Copropriété" options={OUI_NON} libelle={LIBELLE_OUI_NON} valeur={versOuiNon(copropriete)} onChoix={(v) => setCopropriete(v === null ? null : v === 'oui')} />
-                <small className="loc-charges-mention">Le logement est-il dans un immeuble en copropriété ? (facultatif)</small>
+                <small className="loc-charges-mention">Le logement est-il dans un immeuble en copropriété ?</small>
+                {manqueDe('copropriete')}
               </div>
             </div>
           )}

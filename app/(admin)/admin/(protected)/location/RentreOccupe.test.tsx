@@ -70,6 +70,8 @@ const bienEnGestion = async () => {
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '25 Rue Henri Barbusse');
   await clic(statut('En gestion'));
+  // 🔴 (Arno, 04/12/2026) « Copropriété » est obligatoire : « Non » (le paiement des charges n'est alors pas exigé)
+  await clic([...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!);
 };
 
 describe('R1 — la question, obligatoire pour un bien en gestion', () => {

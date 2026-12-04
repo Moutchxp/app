@@ -42,6 +42,8 @@ const rendre = async () => {
   await clic(container.querySelector('[data-famille="parking"]')!);
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '6 rue _TEST MANDAT');
+  // 🔴 (Arno, 04/12/2026) « Copropriété » est obligatoire : « Non » (le paiement des charges n'est alors pas exigé)
+  await clic([...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!);
   const b = [...container.querySelectorAll('[data-question-gestion="bien"] .loc-oui-non button')].find((x) => x.textContent?.replace('✓ ', '') === 'En gestion')!;
   await clic(b);
   await saisir(container.querySelector('[data-mandat-numero="gestion"]') as HTMLInputElement, 'MG 41');

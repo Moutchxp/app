@@ -73,9 +73,18 @@ export function saisieTfChangee(s: SaisieTf, initiale: SaisieTf): boolean {
 }
 
 /**
+ * 🔴🔴 (Arno, 04/12/2026) la touche Entrée dans un champ de la taxe foncière n'ENVOIE PAS le formulaire qui l'entoure. Sans cela, le navigateur fait
+ * « l'envoi implicite » d'un formulaire (Entrée dans un champ texte = clic sur son bouton d'envoi) : « Enregistrer le bien » partait, et la modale
+ * « Il manque des informations » s'ouvrait à chaque confirmation de l'année au clavier.
+ */
+export function sansEnvoiParEntree(e: React.KeyboardEvent<HTMLInputElement>): void {
+  if (e.key === 'Enter') e.preventDefault();
+}
+
+/**
  * Le CHAMP « Année de l'avis » : rouge pendant la période de transition, avec sa bulle d'aide. 🔴 (Arno, 04/12/2026) une année seulement PROPOSÉE
  * (`confirmee` faux) s'affiche en gris clair (rouge clair pendant la transition) : un CLIC dans la case la confirme telle quelle (le passage par la
- * touche Tabulation ne confirme pas), une année tapée est confirmée ; `aConfirmer` : le liseré d'alerte d'un champ obligatoire manquant.
+ * touche Tabulation ne confirme pas), la touche Entrée aussi (sans rien envoyer), une année tapée est confirmée ; `aConfirmer` : le liseré d'alerte d'un champ obligatoire manquant.
  */
 export function ChampAnneeAvis({ valeur, onChange, aujourdhui, reglage, libelle = 'Année de l’avis', repere, confirmee = true, onConfirmer, aConfirmer = false }: {
   valeur: string; onChange: (v: string) => void; aujourdhui: string; reglage: ReglageAnneeTf; libelle?: string; repere?: string;
@@ -88,6 +97,7 @@ export function ChampAnneeAvis({ valeur, onChange, aujourdhui, reglage, libelle 
       <span>{libelle}</span>
       <input type="text" inputMode="numeric" maxLength={4} value={valeur} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))}
         onMouseDown={() => { if (!confirmee) onConfirmer?.(); }}
+        onKeyDown={(e) => { sansEnvoiParEntree(e); if (e.key === 'Enter' && !confirmee) onConfirmer?.(); }}
         className={classes.join(' ')} title={transition ? BULLE_TRANSITION : undefined}
         data-tf-transition={transition ? 'oui' : 'non'} data-tf-annee-confirmee={confirmee ? 'oui' : 'non'} {...(aConfirmer ? { 'aria-invalid': true } : {})} />
     </label>
@@ -102,7 +112,7 @@ export function ChampMontantTf({ valeur, onChange, libelle, repere, intitule }: 
       <span className="tf-montant-colonne">
         {intitule !== undefined && <span className="tf-montant-intitule" data-tf-montant-intitule>{intitule}</span>}
         <span className="tf-montant-saisie"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250"
-          onChange={(e) => onChange(e.currentTarget.value)} /><span aria-hidden="true">€</span></span>
+          onChange={(e) => onChange(e.currentTarget.value)} onKeyDown={sansEnvoiParEntree} /><span aria-hidden="true">€</span></span>
       </span>
     </label>
   );

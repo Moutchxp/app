@@ -41,8 +41,9 @@ export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, ai
             }
           }} />
         <span className="loc-fleches-boutons">
-          <button type="button" className="loc-fleche" aria-label={mots[0]} title={mots[0]} disabled={!possible(1)} onClick={() => poser(pas(1))} data-fleche="haut">▲</button>
+          {/* 🔴 (Arno, 04/12/2026) « ▼ » à gauche, « ▲ » à droite : seule la place change (action, style, ordre de tabulation = ordre visuel) */}
           <button type="button" className="loc-fleche" aria-label={mots[1]} title={mots[1]} disabled={!possible(-1)} onClick={() => poser(pas(-1))} data-fleche="bas">▼</button>
+          <button type="button" className="loc-fleche" aria-label={mots[0]} title={mots[0]} disabled={!possible(1)} onClick={() => poser(pas(1))} data-fleche="haut">▲</button>
         </span>
       </span>
       {aide !== undefined && <small className="loc-aide">{aide}</small>}

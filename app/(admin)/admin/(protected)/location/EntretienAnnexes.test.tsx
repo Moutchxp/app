@@ -88,6 +88,9 @@ const remplirMinimum = async () => {
   await act(async () => { [...container.querySelectorAll('[aria-label="Type de logement"] button')][0].dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '3 rue du Port');
   await remplirDpeEntretien();
+  // 🔴 (Arno, 04/12/2026) surface Carrez/Boutin et « Copropriété » obligatoires : 45 m², « Non » (le paiement des charges n'est alors pas exigé)
+  await saisir(container.querySelector('[data-carrez]') as HTMLInputElement, '45');
+  await act(async () => { [...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 };
 /** Arno (18/10/2026) : DPE et « Entretien à prévoir » sont obligatoires pour un logement / local — remplis ici (classe D, date, Non). */
 const remplirDpeEntretien = async () => {

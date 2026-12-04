@@ -84,12 +84,17 @@ const soumettre = async () => {
   await calmer();
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };
-/** Logement minimal : famille, type, adresse — sans DPE ni entretien. */
+/** Copropriété « Non » : 🔴 (Arno, 04/12/2026) la question est obligatoire ; « Non » n'exige pas le paiement des charges. */
+const coproNon = async () => { await clic([...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!); };
+/** Logement minimal : famille, type, adresse — sans DPE ni entretien. 🔴 (Arno, 04/12/2026) + surface Carrez/Boutin et copropriété,
+ *  désormais obligatoires. */
 const logementMinimal = async (f: 'logement' | 'local' = 'logement') => {
   await famille(f);
   if (f === 'logement') await clic(container.querySelectorAll('[aria-label="Type de logement"] button')[0]);
   else await clic([...container.querySelectorAll('[aria-label="Type de local"] button')][1]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '3 rue du Port');
+  await saisir(container.querySelector('[data-carrez]') as HTMLInputElement, '45');
+  await coproNon();
 };
 const rendre = async (props: Parameters<typeof CreationBien>[0] = { proprietairesInitiaux: [1] }) => {
   await act(async () => { root.render(createElement(CreationBien, props)); });
@@ -199,6 +204,7 @@ describe('🔴 « Ajouter un nouveau bien » : DPE et entretien obligatoires (lo
     await famille('parking');
     await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
     await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '3 rue du Port');
+    await coproNon(); // 🔴 (Arno, 04/12/2026) « Copropriété » obligatoire (pas de surface Carrez pour un parking)
     expect(container.querySelector('[data-dpe]')).toBeNull();
     expect(container.querySelector('[data-entretien-bloc]')).toBeNull();
     expect(barre()).toBe('Tout l’obligatoire est renseigné.');

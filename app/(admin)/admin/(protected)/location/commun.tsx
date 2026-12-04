@@ -360,6 +360,12 @@ export const CSS_LOCATION_CREATION = `
 .loc-ample .loc-champ .lch-champ{min-height:58px;font-size:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px}
 .loc-oblig{color:var(--color-svv-red)}
 .loc-manque{color:var(--color-svv-red);font-size:.95rem;font-weight:600;margin:0}
+/* 🔴 (Arno, 04/12/2026) le liseré d'alerte d'un champ obligatoire manquant : la surface Carrez/Boutin, les blocs Copropriété / Paiement des charges */
+.loc-champ--manque input{border-color:var(--color-svv-red);box-shadow:0 0 0 1px var(--color-svv-red)}
+/* son message se pose SOUS le champ sans décaler la rangée (comme l'aide « balcon, terrasse, jardin ») ; au téléphone (une colonne), dans le flux */
+.loc-ample .loc-champ--manque > .loc-manque{position:absolute;top:100%;left:0;margin-top:4px;white-space:nowrap}
+@media (max-width:560px){ .loc-ample .loc-champ--manque > .loc-manque{position:static;white-space:normal;margin-top:2px} }
+.loc-charges-bloc.loc-charges-bloc--manque{border-color:var(--color-svv-red)}
 .loc-ample .svv-btn{min-height:52px;border-radius:16px;font-size:1.02rem;padding:0 22px}
 ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:12px}
 .loc-puce{display:inline-flex;align-items:center;gap:12px;border-radius:999px;padding:8px 8px 8px 20px;background:var(--color-svv-green-soft);color:var(--color-svv-green-ink);font-size:1.05rem;font-weight:700;border:2px solid var(--color-svv-green-ink)}

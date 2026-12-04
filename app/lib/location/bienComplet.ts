@@ -259,6 +259,39 @@ export function manquesDuBien(s: {
   return m;
 }
 
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LES OBLIGATIONS DU FORMULAIRE DE BIEN, en création ET en modification (un bien existant incomplet se complète à sa prochaine
+ * modification) : la surface Carrez/Boutin d'un logement ou d'un local (un nombre strictement positif, virgule acceptée ; un parking nu n'en a pas),
+ * « Copropriété » (Oui / Non) pour tout bien où la question est posée, et « Paiement des charges de copropriété » quand la copropriété est « Oui ».
+ * Rien n'est jamais réécrit en base : la règle ne fait que demander. PUR.
+ */
+export const MANQUE_SURFACE_CARREZ = 'Indiquez la surface Carrez/Boutin.';
+export const MANQUE_COPROPRIETE = 'Indiquez si le bien est en copropriété.';
+export const MANQUE_CHARGES_COPRO = 'Indiquez qui paie les charges de copropriété.';
+/** Les clés de ces obligations (celles qui bloquent aussi la modification). */
+export const CLES_OBLIGATIONS_FORMULAIRE = ['surfaceCarrez', 'copropriete', 'chargesCopro'] as const;
+
+/** Une surface saisie à l'écran (« 45,5 », « 45.5 », « 1 045 ») : strictement positive ? PUR. */
+export function surfaceStrictementPositive(v: unknown): boolean {
+  if (typeof v !== 'string' && typeof v !== 'number') return false;
+  const t = String(v).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(t)) return false;
+  return Number(t) > 0;
+}
+
+export function manquesFormulaireBien(s: {
+  famille: unknown; surfaceCarrez: unknown;
+  /** la question « Copropriété » est-elle posée (bloc affiché) ? */ avecCopropriete: boolean; copropriete: boolean | null;
+  /** le bloc « Paiement des charges de copropriété » est-il affiché ? */ avecCharges: boolean; chargesCopro: unknown;
+}): { surfaceCarrez?: string; copropriete?: string; chargesCopro?: string } {
+  const m: { surfaceCarrez?: string; copropriete?: string; chargesCopro?: string } = {};
+  const famille = dans(FAMILLES, s.famille);
+  if ((famille === 'logement' || famille === 'local') && !surfaceStrictementPositive(s.surfaceCarrez)) m.surfaceCarrez = MANQUE_SURFACE_CARREZ;
+  if (s.avecCopropriete && s.copropriete === null) m.copropriete = MANQUE_COPROPRIETE;
+  if (s.avecCharges && s.copropriete === true && vide(s.chargesCopro)) m.chargesCopro = MANQUE_CHARGES_COPRO;
+  return m;
+}
+
 /** Le DPE et l'entretien à prévoir d'un logement / local à créer : ce qui manque (même ordre que l'écran). PUR. */
 export function manquesDpeEntretien(s: { dpeClasse?: unknown; dpeDate?: unknown; entretienAPrevoir?: unknown; entretiens?: unknown }, aujourdhui: string): Record<string, string> {
   const m: Record<string, string> = {};

@@ -364,13 +364,21 @@ describe('🔴 Arno (25/10/2026) — choix en cascade remis à zéro, en MODIFIC
     await clic('[data-famille="local"]');
     expect(q('[data-chemin-efface]')?.textContent).toBe('Les informations propres à « Logement » ont été effacées.');
     await clic([...document.querySelectorAll('[aria-label="Type de local"] button')][1] as HTMLElement);
+    // 🔴 (Arno, 04/12/2026) la surface Carrez/Boutin, vidée par la cascade, est OBLIGATOIRE pour un local : la modification est refusée
+    // tant qu'elle n'est pas ressaisie (« Il manque : … »), rien n'est envoyé ; ressaisie, elle part avec le chemin choisi.
+    expect(champ('Surface Carrez/Boutin m²').value).toBe('');
+    await clic('[data-valider-modification]');
+    expect(document.querySelector('[data-modale-issue]')?.textContent).toContain('Il manque : Indiquez la surface Carrez/Boutin.');
+    expect(posts()).toEqual([]);
+    await clic([...document.querySelectorAll('[data-modale-issue] button')].find((b) => b.textContent === 'Fermer') as HTMLElement);
+    await saisir(champ('Surface Carrez/Boutin m²'), '45');
     await clic('[data-valider-modification]');
     const confirmer = q('[data-confirmer-modification]')!;
     await act(async () => { confirmer.click(); });
     await attendre();
     const corps = JSON.parse(String(posts()[0].init?.body));
     const v = corps.saisie.valeurs as Record<string, string>;
-    expect([v.categorie, v.typeLogement, v.meuble, v.nombrePieces, v.surfaceHabitableM2, v.surfaceCarrezM2]).toEqual(['local', '', '', '', '', '']);
+    expect([v.categorie, v.typeLogement, v.meuble, v.nombrePieces, v.surfaceHabitableM2, v.surfaceCarrezM2]).toEqual(['local', '', '', '', '', '45']);
     expect(v.typeLocal).not.toBe('');
     // Les champs communs ne bougent pas.
     expect([v.adresse, v.codePostal, v.dpeClasse, v.commentaire, v.etage, v.porte]).toEqual([VALEURS.adresse, VALEURS.codePostal, VALEURS.dpeClasse, VALEURS.commentaire, VALEURS.etage, VALEURS.porte]);
@@ -382,7 +390,7 @@ describe('🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non » dans l
     lecture = { ...LECTURE, encart: { ...LECTURE.encart, avecCopropriete: true, valeurs: { ...VALEURS, copropriete: 'oui' } } };
     await ouvrir();
     const bloc = q('[data-copropriete]')!;
-    expect(bloc.querySelector('h4')?.textContent).toBe('Copropriété');
+    expect(bloc.querySelector('h4')?.innerHTML).toBe('Copropriété <span class="loc-oblig">*</span>'); // 🔴 (Arno, 04/12/2026) obligatoire
     const bouton = (mot: string) => [...bloc.querySelectorAll('button')].find((b) => b.textContent?.replace('✓ ', '') === mot) as HTMLButtonElement;
     expect(bouton('Oui').getAttribute('aria-pressed')).toBe('true');
     await clic(bouton('Non'));
