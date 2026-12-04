@@ -93,9 +93,15 @@ export type Demande = { quoi: 'piece'; pieceId: number; nom: string } | { quoi: 
 
 export function PiecesJointes({
   messageId, filId, vraies, signatures, onVisualiser, onNomChange, gmailDuMail = null,
-  destinataires = [],
+  destinataires = [], refuseesEnVignettes = false,
 }: {
   messageId: number;
+  /**
+   * 🔴🔴 (Arno, 04/12/2026) les pièces NON conservées en VIGNETTE GÉNÉRIQUE (icône du type, nom, « voir dans Gmail »), au même endroit et au même
+   * format que les miniatures, au lieu d'une ligne de texte — demandé pour les mails dépliés des suivis de la Location. ABSENT (défaut) : la ligne
+   * d'avant, au caractère près (boîte Gestion, historique d'une cible, vie d'un bien).
+   */
+  refuseesEnVignettes?: boolean;
   /**
    * ══ 🔴🔴 LOT HISTORIQUE-BIEN-14, POINT 2 — À QUELLE PARTIE CE MAIL A-T-IL ÉTÉ ENVOYÉ ════════════════════════
    *
@@ -247,7 +253,7 @@ export function PiecesJointes({
       {vraies.length > 0 && (
         <BlocPieces
           messageId={messageId} pieces={vraies} depotDe={depotDe} indisponible={empeche}
-          gmailDuMail={gmailDuMail} destinataires={destinataires}
+          gmailDuMail={gmailDuMail} destinataires={destinataires} refuseesEnVignettes={refuseesEnVignettes}
           emplacementsDePiece={(id) => emplacementsDe(statuts, id)}
           onVoirDansLeDrive={setAVoirDansLeDrive}
           onDrive={(d) => setDemande(d)} onVisualiser={onVisualiser}
@@ -373,9 +379,10 @@ export function aRanger(d: Demande, vraies: PieceAffichee[], signatures: PieceAf
 
 function BlocPieces({
   messageId, pieces, archive = true, depotDe, indisponible, onDrive, onVisualiser,
-  emplacementsDePiece, onVoirDansLeDrive, gmailDuMail, destinataires = [],
+  emplacementsDePiece, onVoirDansLeDrive, gmailDuMail, destinataires = [], refuseesEnVignettes = false,
 }: {
   messageId: number; pieces: PieceAffichee[]; archive?: boolean;
+  /** 🔴🔴 (Arno, 04/12/2026) voir `PiecesJointes` */ refuseesEnVignettes?: boolean;
   /** 🔴🔴 LOT HISTORIQUE-BIEN-14, POINT 2 — les parties à qui nous avons envoyé ce mail. Vide ⇒ rien n'est rendu. */
   destinataires?: readonly FamilleVue[];
   /** 🔴🔴 POINT 5 — l'adresse du mail dans Gmail, pour les pièces non conservées. Voir `PiecesJointes`. */
@@ -441,11 +448,13 @@ function BlocPieces({
             onVisualiser={onVisualiser}
           />
         ))}
+        {/* 🔴🔴 (Arno, 04/12/2026) une pièce non conservée : une vignette GÉNÉRIQUE, au même format, avec les pictos possibles (« voir dans Gmail ») */}
+        {refuseesEnVignettes && refusees.map((p) => <VignettePieceNonStockee key={p.pieceId} piece={p} gmailDuMail={gmailDuMail} />)}
       </ul>
 
       {/* ══ LES PIÈCES REFUSÉES À LA CAPTURE ══ Listées À PART, avec leur motif. Elles ne sont jamais silencieusement
           absentes : une pièce qu'on n'a pas doit se voir, sinon on la croit reçue. */}
-      {refusees.length > 0 && (
+      {!refuseesEnVignettes && refusees.length > 0 && (
         <ul className="pj-refusees">
           {refusees.map((p) => (
             <li key={p.pieceId} className="pj-refusee">
@@ -513,6 +522,40 @@ function BlocPieces({
  * `loading="lazy"` + dimensions réservées : vingt pièces ne déclenchent pas vingt requêtes au chargement, et la page
  * ne saute pas quand les images arrivent.
  */
+/**
+ * 🔴🔴 (Arno, 04/12/2026) LA VIGNETTE GÉNÉRIQUE D'UNE PIÈCE NON CONSERVÉE : la carte des miniatures (mêmes classes), l'étiquette du type à la place de
+ * l'image, le nom, la phrase de `mentionPieceRefusee` (le même verdict que la ligne d'avant, son motif quand il apprend quelque chose), et le seul geste
+ * possible : « voir dans Gmail » (le mail ; Gmail n'adresse pas une pièce seule). Aucun œil ni téléchargement : nous n'avons pas le fichier.
+ */
+export function VignettePieceNonStockee({ piece: p, gmailDuMail }: { piece: PieceAffichee; gmailDuMail: string | null }) {
+  const r = mentionPieceRefusee(p.motifNonStocke);
+  const mention = r.mention.replace(/ — voir dans Gmail$/, '');
+  return (
+    <li className="pj-carte pj-carte--non-stockee" data-piece-non-stockee={p.pieceId}>
+      <span className="pj-apercu" title={`${mention}${r.mention === MENTION_DEFAUT.mention && p.motifNonStocke ? ` (${p.motifNonStocke})` : ''}`}>
+        <span className="pj-type" aria-hidden="true">{etiquetteType(p.nomFichier, p.typeMime)}</span>
+      </span>
+      <div className="pj-pied">
+        <span className="pj-nom" title={p.nomFichier}>{tronquerNom(p.nomFichier)}</span>
+        {p.tailleOctets !== null && p.tailleOctets !== undefined && <span className="pj-taille">{formaterTaille(p.tailleOctets)}</span>}
+        <span className="pj-non-stockee" data-piece-non-stockee-mention>{mention}{r.mention === MENTION_DEFAUT.mention && p.motifNonStocke ? ` (${p.motifNonStocke})` : ''}</span>
+      </div>
+      <div className="pj-actions">
+        {r.avecLienGmail && (gmailDuMail !== null ? (
+          <a className="pj-action" href={gmailDuMail} target="_blank" rel="noreferrer" aria-label={`Voir ${p.nomFichier} dans Gmail`} title="Voir dans Gmail — la pièce y est encore"
+            data-piece-gmail>
+            <span aria-hidden="true">↗</span>
+          </a>
+        ) : (
+          <span className="pj-action pj-action--muette" role="note" title="Voir dans Gmail (adresse du mail inconnue)" aria-label="Voir dans Gmail (adresse du mail inconnue)">
+            <span aria-hidden="true">↗</span>
+          </span>
+        ))}
+      </div>
+    </li>
+  );
+}
+
 function CartePiece({
   piece: p, depot, indisponible, onDrive, onVisualiser, emplacements, onVoirDansLeDrive,
   destinataires = [], rangIntegree = 1,
@@ -791,6 +834,7 @@ ${CSS_PICTO_DANS_LE_DRIVE}
 
 .pj-refusees{list-style:none;margin:.45rem 0 0;padding:0;display:flex;flex-direction:column;gap:.2rem}
 .pj-refusee{font-size:.78rem;color:var(--color-svv-ink-soft)}
+.pj-non-stockee{font-size:.74rem;color:var(--color-svv-ink-soft);overflow-wrap:anywhere}
 /* 🔴 LOT HISTORIQUES-UNE-SEULE-REGLE, POINT 5 — « voir dans Gmail » : un LIEN, qui se voit comme un lien (souligne
    et teinte), et un simple mot quand il n'y a nulle part a pointer. Meme jeton que les autres liens du module,
    donc lisible en Clair comme en Sombre. */

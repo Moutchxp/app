@@ -333,8 +333,8 @@ export function BlocConditionsEntree({ valeur, onChange, manque, entretien, bare
       </div>
 
       <div className="loc-cond-bloc" data-cond="sommes">
-        {actionSommes === undefined ? <h4>Sommes dues à l’entrée{complet && <> <span className="loc-oblig">*</span></>}</h4> : (
-          <div className="loc-cond-tete"><h4>Sommes dues à l’entrée{complet && <> <span className="loc-oblig">*</span></>}</h4>{actionSommes}</div>
+        {actionSommes === undefined ? <h4>Sommes dues à l’entrée par le(s) locataire(s){complet && <> <span className="loc-oblig">*</span></>}</h4> : (
+          <div className="loc-cond-tete"><h4>Sommes dues à l’entrée par le(s) locataire(s){complet && <> <span className="loc-oblig">*</span></>}</h4>{actionSommes}</div>
         )}
         <div className="loc-grille loc-grille-sommes">
           {SOMMES.map((k) => {

@@ -259,7 +259,8 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     if (refus === null) { setConfirmer(null); relire(); annoncerModulesModifies(); } else setMessage({ ok: false, carte: sorte === 'premier' ? 'premier' : 'relances', texte: refus });
   };
   // 🔴🔴 (Arno, 04/12/2026) les cartouches « Envoi auto » / « Envoi manuel » des modèles : l'état AFFICHÉ (interrupteurs, premier mail, chaîne saisie) et l'enregistré
-  const etatEnvoi = (x: Saisie): EnvoiDesModeles['courant'] => ({ premier: vue.interrupteur.actif, relances: r.relancesActives, modelePremier: x.modelePremier,
+  const suiviActif = !(modules.lu && modules.data.modules[cle]?.actif === false);
+  const etatEnvoi = (x: Saisie): EnvoiDesModeles['courant'] => ({ premier: vue.interrupteur.actif, relances: r.relancesActives, suiviActif, modelePremier: x.modelePremier,
     chaines: saisieRangee(x, d.categories).chaines.map((ch) => chaineDeLaSaisie(ch, x)) });
   const envoiDesModeles: EnvoiDesModeles = { courant: etatEnvoi(saisie), enregistre: etatEnvoi(versSaisie(r)) };
   const n = vue.prevus.length;
@@ -284,7 +285,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
     <div className="pls-page" data-page-suivi={cle}>
       {/* 🔴🔴 (Arno, 04/12/2026) en tête : le MODE D'AUTOMATISATION, d'après les deux interrupteurs (et le suivi « Actif / Inactif ») */}
       <div className="pls-tete"><h2 className="plo-h3 pls-nom">{cfg.titre}</h2>
-        <CartoucheMode etat={{ premier: vue.interrupteur.actif, relances: r.relancesActives }} suiviActif={!(modules.lu && modules.data.modules[cle]?.actif === false)} /></div>
+        <CartoucheMode etat={{ premier: vue.interrupteur.actif, relances: r.relancesActives }} suiviActif={suiviActif} /></div>
       {!d.disponible && <p className="plo-alerte" role="status" data-reglages-sans-541>Mise à jour de la base à appliquer (migration 541) : les réglages ci-dessous sont les valeurs d’avant ; ils ne s’enregistrent pas encore, et aucune relance ne part.</p>}
       {vue.sansMigration !== null && <p className="plo-alerte" role="status">{vue.sansMigration}</p>}
 

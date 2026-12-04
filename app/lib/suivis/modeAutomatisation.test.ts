@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgesDuModele, cartoucheMode, modeAutomatisation, modelesEnvoiAuto, relancesAutomatiques, type EtatEnvoiAuto } from './modeAutomatisation';
+import { badgesDuModele, cartoucheMode, explicationMode, interrupteursDuMode, libelleMode, modeAutomatisation, modelesEnvoiAuto, MODES_AUTOMATISATION, relancesAutomatiques, type EtatEnvoiAuto } from './modeAutomatisation';
 import { planRelances, type UniteRelance } from './relancesSuivis';
 import { reglagesParDefaut, type ReglagesSuivi } from './reglagesSuivis';
 import { planDuPassage } from '../location/rappelEntretien';
@@ -85,3 +85,31 @@ describe('🔴 les deux combinaisons croisées des interrupteurs fonctionnent', 
     expect(planDuPassage([l], '2027-02-01', new Set(), { ...E, relancesActives: false }).rappels).toHaveLength(1);
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) le choix du mode depuis l’écran du suivi ; suivi inactif → « Envoi manuel »', () => {
+  it('chaque mode pose ses deux interrupteurs ; ses noms', () => {
+    expect(MODES_AUTOMATISATION.map((m) => [libelleMode(m), interrupteursDuMode(m)])).toEqual([
+      ['Manuel', { premier: false, relances: false }], ['Semi-auto — premier mail auto', { premier: true, relances: false }],
+      ['Semi-auto — relances auto', { premier: false, relances: true }], ['Automatique', { premier: true, relances: true }]]);
+    for (const m of MODES_AUTOMATISATION) expect(modeAutomatisation(interrupteursDuMode(m))).toBe(m);
+  });
+  it('la fenêtre explique en clair : ce qui part tout seul, ce qui reste à la main, l’arrêt au justificatif, les interrupteurs posés ; le rappel « suivi inactif »', () => {
+    const r = explicationMode('semi_relances', true);
+    expect(r[0]).toBe('Le premier mail reste à la main.');
+    expect(r[1]).toContain('Les relances partent toutes seules');
+    expect(r).toContain('Tout s’arrête dès que le justificatif est enregistré.');
+    expect(r.at(-1)).toBe('Valider règle les deux interrupteurs : « Envoi automatique du premier mail » désactivé, « Relances automatiques » activé.');
+    expect(r.some((x) => x.includes('Inactif'))).toBe(false);
+    expect(explicationMode('automatique', false)).toContain('Ce suivi est « Inactif » : rien ne part, quel que soit le mode, tant qu’il n’est pas réactivé.');
+    expect(explicationMode('manuel', true)[0]).toBe('Rien ne part tout seul.');
+  });
+  it('🔴 suivi INACTIF : tous les modèles « Envoi manuel », puisque rien ne part (les badges d’usage restent)', () => {
+    const E = reglagesParDefaut('entretiens');
+    const e: EtatEnvoiAuto = { premier: true, relances: true, modelePremier: E.modelePremier, chaines: E.chaines, suiviActif: false };
+    expect(modelesEnvoiAuto('entretiens', e).size).toBe(0);
+    expect(badgesDuModele('entretiens', 'rappel', e)).toEqual(['Premier mail', 'Envoi manuel']);
+    expect(badgesDuModele('entretiens', 'relance', e)).toEqual(['Relance', 'Envoi manuel']);
+    expect(badgesDuModele('entretiens', 'relance', { ...e, suiviActif: true })).toEqual(['Relance', 'Envoi auto']);
+  });
+});
+

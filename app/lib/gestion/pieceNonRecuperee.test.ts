@@ -75,7 +75,12 @@ describe('🔴🔴 ① le mot d’Arno, au caractère près', () => {
      */
     const code = PJ.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ');
     expect((code.match(/Pièce non récupérée/g) ?? [])).toHaveLength(0);
-    expect((code.match(/mentionPieceRefusee\(/g) ?? [])).toHaveLength(1);
+    // 🔴🔴 (Arno, 04/12/2026) DEUX lectures du verdict, toutes deux pour des pièces NON conservées : la ligne de la liste des refusées (par défaut) et la
+    // vignette générique des suivis de la Location (`VignettePieceNonStockee`, rendue pour les seules `refusees`) — jamais sur une pièce disponible
+    expect((code.match(/mentionPieceRefusee\(/g) ?? [])).toHaveLength(2);
+    const vignette = code.slice(code.indexOf('export function VignettePieceNonStockee'), code.indexOf('function CartePiece('));
+    expect((vignette.match(/mentionPieceRefusee\(/g) ?? [])).toHaveLength(1);
+    expect(code).toContain('refuseesEnVignettes && refusees.map((p) => <VignettePieceNonStockee');
     const debut = PJ.indexOf('<li key={p.pieceId} className="pj-refusee">');
     const fin = PJ.indexOf('</li>', debut);
     expect(debut).toBeGreaterThan(0);

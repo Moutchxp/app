@@ -50,10 +50,35 @@ export function cartoucheMode(e: EtatAutomatisation, suiviActif = true): Cartouc
     texte: t.precision === null ? t.libelle : `${t.libelle} — ${t.precision}`, infobulle: `${t.libelle} : ${t.explication.charAt(0).toLowerCase()}${t.explication.slice(1)} ${interrupteurs}` };
 }
 
-export interface EtatEnvoiAuto extends EtatAutomatisation { modelePremier: string; chaines: readonly ChaineRelance[] }
+// ── LE CHOIX DU MODE DEPUIS L'ÉCRAN DU SUIVI (Arno, 04/12/2026) ─────────────────────────────────────────────────────────────────────────────────────────
+export const MODES_AUTOMATISATION: readonly ModeAutomatisation[] = ['manuel', 'semi_premier', 'semi_relances', 'automatique'];
+/** Les deux interrupteurs qu'un mode pose (① premier mail, ② relances). PUR. */
+export const interrupteursDuMode = (m: ModeAutomatisation): EtatAutomatisation => ({ premier: m === 'semi_premier' || m === 'automatique', relances: m === 'semi_relances' || m === 'automatique' });
+/** Le nom d'un mode (« Semi-auto — relances auto »). PUR. */
+export const libelleMode = (m: ModeAutomatisation): string => cartoucheMode(interrupteursDuMode(m)).texte;
+/** La fenêtre qui explique un mode en clair : ce qui part tout seul, ce qui reste à la main, l'arrêt au justificatif, le suivi inactif, les interrupteurs posés. PUR. */
+export function explicationMode(m: ModeAutomatisation, suiviActif: boolean): string[] {
+  const i = interrupteursDuMode(m);
+  const corps: Record<ModeAutomatisation, string[]> = {
+    manuel: ['Rien ne part tout seul.', 'Le premier mail et les relances restent à la main : vous les envoyez depuis l’écran du suivi.'],
+    semi_premier: ['Le premier mail part tout seul, au délai et dans le créneau réglés dans Paramètres Location › Suivis.', 'Les relances restent à la main.'],
+    semi_relances: ['Le premier mail reste à la main.', 'Les relances partent toutes seules, selon la chaîne réglée dans Paramètres Location › Suivis, à partir du premier mail envoyé.'],
+    automatique: ['Le premier mail et les relances partent tout seuls, selon les réglages de Paramètres Location › Suivis.', 'Rien ne reste à faire à la main, sauf ce que vous choisissez d’envoyer vous-même.'],
+  };
+  return [...corps[m],
+    ...(m === 'manuel' ? [] : ['Tout s’arrête dès que le justificatif est enregistré.']),
+    ...(suiviActif ? [] : ['Ce suivi est « Inactif » : rien ne part, quel que soit le mode, tant qu’il n’est pas réactivé.']),
+    `Valider règle les deux interrupteurs : « Envoi automatique du premier mail » ${etatMot(i.premier)}, « Relances automatiques » ${etatMot(i.relances)}.`];
+}
+
+export interface EtatEnvoiAuto extends EtatAutomatisation {
+  modelePremier: string; chaines: readonly ChaineRelance[];
+  /** 🔴🔴 (décision d'Arno, 04/12/2026) suivi « Inactif » : rien ne part — tous les modèles « Envoi manuel » ; absent : actif */ suiviActif?: boolean;
+}
 /** Les clés de modèle qui partent automatiquement selon cet état (① : le premier mail ; ② : les étapes de relance, les deux versions). PUR. */
 export function modelesEnvoiAuto(c: CleSuiviReglable, e: EtatEnvoiAuto): Set<string> {
   const cles = new Set<string>();
+  if (e.suiviActif === false) return cles;
   const poser = (base: string, pour: 'locataire' | 'proprietaire'): void => { if (base !== '') cles.add(cleModeleReglage(c, base, pour)); };
   for (const ch of e.chaines) {
     const pours: ('locataire' | 'proprietaire')[] = ch.pour === 'commun' ? ['locataire', 'proprietaire'] : [ch.pour];

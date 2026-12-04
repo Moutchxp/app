@@ -125,6 +125,20 @@ describe('🔴🔴 les mails de la ligne (528) et ses conversations', () => {
     expect(sql).toContain("m.sens = 'recu' AND m.exclu_le IS NULL");
     expect(await piecesRecuesDesFils([])).toEqual([]);
   });
+  it('🔴🔴 (Arno, 04/12/2026) SEULEMENT une vraie pièce d’une RÉPONSE : signature seule → rien ; nos envois jamais ; une vraie pièce du client → oui (le filtre de l’enveloppe)', async () => {
+    const R = (piece: string, nom: string, type: string, taille: number, integree: boolean | null, message = '51') => ({ piece, nom, usage: null, type, taille, integree, fil: '9', message, le: '28/11/2026' });
+    // cas e : la réponse ne porte que l'image de signature (intégrée au corps)
+    h.query.mockResolvedValueOnce({ rows: [R('27681', 'signature-1.png', 'image/png', 3120, true)] });
+    expect(await piecesRecuesDesFils([9])).toEqual([]);
+    // un logo de signature non marqué intégré (règle de nom/taille de la Gestion) et un fichier système macOS : rien non plus
+    h.query.mockResolvedValueOnce({ rows: [R('1', 'image001.png', 'image/png', 900, null), R('2', '._attestation.pdf', 'application/pdf', 4096, null)] });
+    expect(await piecesRecuesDesFils([9])).toEqual([]);
+    // nos envois ne comptent jamais : seuls les mails REÇUS sont lus
+    expect(String(h.query.mock.calls[0][0]).replace(/\s+/g, ' ')).toContain("m.sens = 'recu'");
+    // cas f : une vraie pièce jointe du client (la signature à côté reste écartée)
+    h.query.mockResolvedValueOnce({ rows: [R('27682', 'attestation _TEST ENVELOPPE.pdf', 'application/pdf', 184320, null, '58578'), R('3', 'signature-1.png', 'image/png', 3120, true, '58578')] });
+    expect((await piecesRecuesDesFils([9])).map((x) => x.pieceId)).toEqual([27682]);
+  });
   it('« Pièce jointe reçue — facture ? » : une pièce reçue et une échéance pas à jour', () => {
     const p = [{ pieceId: 40, nom: 'f.pdf', filId: 9, messageId: 51, recuLe: null }];
     expect(repereFactureRecue({ piecesRecues: p, echeances: [ech(1, '2026-12-20')] }, AUJ)).toBe(true);

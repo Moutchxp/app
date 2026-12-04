@@ -146,7 +146,7 @@ export function EchangesLigne({ l, maintenant, onRepondre, onLu, libelleModele =
             {envoi !== undefined && (
               <p className="vgp-echange-origine" data-vgp-echange-modele={envoi.modele ?? ''}>Envoyé depuis cette page — {libelleModele(envoi.modele)}
                 {envoi.lien !== null && <>{' — '}<a href={envoi.lien} data-vgp-mail-lien>Voir dans l’historique</a></>}</p>)}
-            <MessageConversation message={m} maintenant={maintenant} filId={filId} ouvert={deplies.has(m.messageId)}
+            <MessageConversation message={m} maintenant={maintenant} filId={filId} ouvert={deplies.has(m.messageId)} piecesNonStockeesEnVignettes
               corpsCharge={c?.texte} htmlCharge={c?.html} cssMailCharge={c?.cssMail}
               onBasculer={() => void deplier(m, !deplies.has(m.messageId))}
               onVisualiser={(id) => setPieceVue(id)}

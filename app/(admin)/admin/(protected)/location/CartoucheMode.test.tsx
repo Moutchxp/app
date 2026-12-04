@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { CartoucheMode, CartoucheModeSuivi, CSS_CARTOUCHE_MODE } from './CartoucheMode';
+import { BoutonModeSuivi, CartoucheMode, CartoucheModeSuivi, CSS_CARTOUCHE_MODE } from './CartoucheMode';
+import { BoutonEntretiens, BoutonSuivi } from './Entretiens';
 import { annoncerModulesModifies } from './InterrupteurModule';
 
 /**
@@ -12,10 +13,20 @@ import { annoncerModulesModifies } from './InterrupteurModule';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement; let root: Root;
 let etat: { actif: boolean; premier: boolean; relances: boolean };
+let posts: { url: string; corps: Record<string, unknown> }[];
 beforeEach(() => {
-  etat = { actif: true, premier: false, relances: false };
-  global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, peutModifier: false,
-    modules: { entretiens: { actif: etat.actif, poseLe: null, posePar: null, journal: [] } }, automatisation: { entretiens: { premier: etat.premier, relances: etat.relances } } } }) }) as unknown as Response) as unknown as typeof fetch;
+  etat = { actif: true, premier: false, relances: false }; posts = [];
+  global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const corps = JSON.parse(String(init.body)) as Record<string, unknown>; posts.push({ url: String(u), corps });
+      if (corps.action === 'interrupteur') etat = { ...etat, premier: corps.actif as boolean };
+      if (corps.action === 'relances-interrupteur') etat = { ...etat, relances: corps.actif as boolean };
+      return { ok: true, status: 200, json: async () => ({ etat: 'ok' }) } as unknown as Response;
+    }
+    if (!String(u).includes('/suivis/modules')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { pastille: 3, alerte: false, lignes: [] } }) } as unknown as Response;
+    return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { disponible: true, peutModifier: false,
+    modules: { entretiens: { actif: etat.actif, poseLe: null, posePar: null, journal: [] }, assurance_locataire: { actif: etat.actif, poseLe: null, posePar: null, journal: [] } }, automatisation: { entretiens: { premier: etat.premier, relances: etat.relances }, assurance_locataire: { premier: etat.premier, relances: etat.relances } } } }) } as unknown as Response;
+  }) as unknown as typeof fetch;
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   annoncerModulesModifies();
 });
@@ -49,3 +60,61 @@ describe('le cartouche du mode', () => {
     expect(CSS_CARTOUCHE_MODE).toContain('.cmo--automatique{border-color:var(--color-svv-green-ink);background:color-mix(in srgb, var(--color-svv-green) 16%, var(--color-svv-surface))}');
   });
 });
+
+describe('🔴🔴 (Arno, 04/12/2026) le BOUTON DE MODE de l’écran du suivi', () => {
+  const bouton = () => container.querySelector('[data-bouton-mode] .bmo-bouton') as HTMLButtonElement;
+  it('au format de « Actif / Inactif » ; clic : les quatre modes, l’actuel coché', async () => {
+    await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
+    expect(bouton().textContent).toContain('Manuel');
+    expect(CSS_CARTOUCHE_MODE).toContain('.bmo-bouton{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:4px 12px;border-radius:999px;border-width:1px;border-style:solid;font:inherit;font-weight:700;');
+    await act(async () => { bouton().click(); });
+    expect([...container.querySelectorAll('[data-option-mode]')].map((o) => [o.textContent, o.getAttribute('aria-checked')])).toEqual([
+      ['✓Manuel', 'true'], ['Semi-auto — premier mail auto', 'false'], ['Semi-auto — relances auto', 'false'], ['Automatique', 'false']]);
+  });
+  it('un mode choisi : la fenêtre l’explique ; « Annuler » ne change rien (aucun envoi au serveur)', async () => {
+    await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
+    await act(async () => { bouton().click(); });
+    await act(async () => { (container.querySelector('[data-option-mode="automatique"]') as HTMLButtonElement).click(); });
+    const f = document.querySelector('[data-fenetre-carte]') as HTMLElement;
+    expect(f.querySelector('#cpf-titre')?.textContent).toBe('Mode « Automatique »');
+    expect(f.textContent).toContain('Tout s’arrête dès que le justificatif est enregistré.');
+    await act(async () => { ([...f.querySelectorAll('button')].find((b) => b.textContent === 'Annuler') as HTMLButtonElement).click(); }); await calmer();
+    expect(document.querySelector('[data-fenetre-carte]')).toBeNull();
+    expect(posts).toEqual([]);
+    expect(bouton().textContent).toContain('Manuel');
+  });
+  it('« Valider » pose les deux interrupteurs par les routes des Paramètres (seulement ceux qui changent) ; le bouton suit aussitôt', async () => {
+    await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
+    const choisir = async (m: string) => {
+      await act(async () => { bouton().click(); });
+      await act(async () => { (container.querySelector(`[data-option-mode="${m}"]`) as HTMLButtonElement).click(); });
+      await act(async () => { ([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Valider') as HTMLButtonElement).click(); }); await calmer();
+    };
+    await choisir('automatique');
+    expect(posts).toEqual([{ url: '/api/admin/location/suivis', corps: { action: 'interrupteur', sorte: 'rappel', actif: true, suivi: 'assurance_locataire' } },
+      { url: '/api/admin/location/suivis', corps: { action: 'relances-interrupteur', suivi: 'assurance_locataire', actif: true } }]);
+    expect(bouton().textContent).toContain('Automatique');
+    posts = [];
+    await choisir('semi_premier');
+    expect(posts).toEqual([{ url: '/api/admin/location/suivis', corps: { action: 'relances-interrupteur', suivi: 'assurance_locataire', actif: false } }]);
+    expect(bouton().textContent).toContain('Semi-auto — premier mail auto');
+  });
+  it('suivi inactif : le bouton le dit, la fenêtre rappelle que rien ne part', async () => {
+    etat = { actif: false, premier: false, relances: false };
+    await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
+    expect(bouton().textContent).toContain('Manuel — suivi inactif');
+    await act(async () => { bouton().click(); });
+    await act(async () => { (container.querySelector('[data-option-mode="semi_relances"]') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('Ce suivi est « Inactif » : rien ne part');
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026) la tuile Location : AUCUN cartouche de mode sur les boutons des suivis (l’aspect d’avant)', () => {
+  it('Entretiens et un suivi annuel : pas de cartouche', async () => {
+    await act(async () => { root.render(createElement('div', null, createElement(BoutonEntretiens), createElement(BoutonSuivi, { suivi: 'assurance_locataire' }))); }); await calmer();
+    expect(container.querySelector('[data-bouton-entretiens]')).not.toBeNull();
+    expect(container.querySelector('[data-bouton-suivi="assurance_locataire"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-mode-auto], .cmo, [data-bouton-mode]')).toHaveLength(0);
+  });
+});
+

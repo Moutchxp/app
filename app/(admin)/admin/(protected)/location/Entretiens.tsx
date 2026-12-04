@@ -19,7 +19,7 @@ import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiere
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFonciere';
 import { BandeauModuleInactif, InterrupteurModule, PastilleInactive, useModuleInactif } from './InterrupteurModule';
-import { CartoucheModeSuivi } from './CartoucheMode';
+import { BoutonModeSuivi } from './CartoucheMode';
 
 /**
  * 🔴🔴 (Arno, 01/12/2026, 21h28) LE SUIVI QUE L'ÉCRAN MONTRE (le moteur commun) : posé par `EcranEntretiens`, lu par la ligne, la saisie de date,
@@ -145,8 +145,6 @@ export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
       <span className="bvp-plein" aria-hidden="true">⤢</span>
       {inactif && <PastilleInactive module={config.cle} />}
       {n > 0 && <span className="bvp-pastille" data-pastille-suivi={n} aria-hidden="true" title={config.detailPastille(n)}>{n}</span>}
-      {/* 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation du suivi */}
-      <CartoucheModeSuivi suivi={config.cle} compact />
     </a>
   );
 }
@@ -165,7 +163,6 @@ export function BoutonEntretiens() {
       <span className="bvp-plein" aria-hidden="true">⤢</span>
       {inactif && <PastilleInactive module="entretiens" />}
       {n > 0 && <span className="bvp-pastille" data-pastille-entretiens={n} aria-hidden="true" title={detailPastilleEntretiens(n)}>{n}</span>}
-      <CartoucheModeSuivi suivi="entretiens" compact />
       {/* à côté de « 20 % à restituer » : un écart de 12 px ; au téléphone, à la ligne si la place manque */}
       <style>{'.svv-page-actions:has([data-bouton-entretiens]){display:inline-flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}'}</style>
     </a>
@@ -344,8 +341,8 @@ export function EcranEntretiens({ api, retour, mail, config = CONFIG_ENTRETIENS 
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite : « Actif » (vert) / « Inactif » (rouge) */}
         <div className="svv-page-head-ligne"><h1 className="svv-page-title">{config.titre}</h1>
-          {/* 🔴🔴 (Arno, 04/12/2026) le mode d'automatisation, à côté de l'interrupteur « Actif / Inactif » */}
-          <span className="ent-tete-droite"><CartoucheModeSuivi suivi={config.cle} /><InterrupteurModule module={config.cle} /></span></div>
+          {/* 🔴🔴 (Arno, 04/12/2026) le bouton de mode (menu des quatre modes), à gauche de l'interrupteur « Actif / Inactif », au même format */}
+          <span className="ent-tete-droite"><BoutonModeSuivi suivi={config.cle} /><InterrupteurModule module={config.cle} /></span></div>
         <p className="svv-page-sub">{config.sousTitre}</p>
       </header>
       <BandeauModuleInactif module={config.cle} />

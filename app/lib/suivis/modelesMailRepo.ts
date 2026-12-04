@@ -12,6 +12,7 @@ import { ecrireReglagesTx, lireReglagesSuivi, relanceParModeleDisponible } from 
 import { DELAI_RELANCE_DEFAUT, MAX_RELANCES_DEFAUT } from './reglagesSuivis';
 import { badgesDuModele as badgesSelon, type Badge } from './modeAutomatisation';
 import { lireEtatAutomatisation } from './modeAutomatisationRepo';
+import { moduleSuiviActif } from './modulesSuivisRepo';
 
 /**
  * ══ 🔴🔴 LES MODÈLES DE MAIL DES SUIVIS (Arno, 03/12/2026 ; 1a, 2a) — LA BASE (migration 542). IMPUR. ══════════════════════════════════════════════════════
@@ -47,8 +48,8 @@ export interface ModeleDeLaCarte {
  * Les badges d'un modèle : « Premier mail » et « Relance » (un réglage du suivi l'utilise), puis « Envoi auto » / « Envoi manuel » selon les interrupteurs
  * enregistrés (🔴🔴 04/12/2026 : la même fonction que l'écran, `modeAutomatisation`). PUR.
  */
-export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'> & { relancesActives?: boolean }, premierActif = false): Badge[] {
-  return badgesSelon(c, cle, { premier: premierActif, relances: r.relancesActives === true, modelePremier: r.modelePremier, chaines: r.chaines });
+export function badgesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'> & { relancesActives?: boolean }, premierActif = false, suiviActif = true): Badge[] {
+  return badgesSelon(c, cle, { premier: premierActif, relances: r.relancesActives === true, modelePremier: r.modelePremier, chaines: r.chaines, suiviActif });
 }
 /** Les réglages qui utilisent un modèle (pour bloquer sa suppression tant qu'on n'a pas choisi un remplaçant). PUR. */
 export function usagesDuModele(c: CleSuiviReglable, cle: string, r: Pick<ReglagesSuivi, 'modelePremier' | 'chaines'>): { premier: boolean; relances: string[] } {
@@ -79,6 +80,8 @@ export async function modelesDeLaCarte(c: CleSuiviReglable): Promise<{ disponibl
   const reglages = await lireReglagesSuivi(c);
   // 🔴🔴 (04/12/2026) « Envoi auto » : l'interrupteur ① enregistré (② est dans les réglages)
   const premierActif = await lireEtatAutomatisation(c).then((x) => x.premier).catch(() => false);
+  // 🔴🔴 (décision d'Arno, 04/12/2026) suivi « Inactif » : rien ne part — « Envoi manuel » partout
+  const suiviActif = await moduleSuiviActif(c);
   const cas = await casReel(c).catch(() => ({ libelle: 'exemple', ligne: null, aujourdhui: new Date().toISOString().slice(0, 10) }));
   const versions = disponible ? (await query<{ cle: string; le: string; action: string; par: string; nom: string | null; objet: string | null; corps: string | null }>(
     `SELECT cle, to_char(pose_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le, action, pose_par AS par, ancien_nom AS nom, ancien_objet AS objet, ancien_corps AS corps
@@ -88,7 +91,7 @@ export async function modelesDeLaCarte(c: CleSuiviReglable): Promise<{ disponibl
     const gabarit = enBase?.objet != null && enBase.corps != null ? { objet: enBase.objet, corps: enBase.corps } : gabaritDepuisCode(c, m.cle) ?? { objet: '', corps: '' };
     return {
       cle: m.cle, nom: m.libelle, reserve: m.reserve, libelleReserve: LIBELLES_RESERVE[m.reserve], origine: enBase?.origine ?? 'systeme', pour: m.pour,
-      modifie: enBase?.origine === 'systeme' && enBase.objet !== null, badges: badgesDuModele(c, m.cle, reglages, premierActif), gabarit,
+      modifie: enBase?.origine === 'systeme' && enBase.objet !== null, badges: badgesDuModele(c, m.cle, reglages, premierActif, suiviActif), gabarit,
       apercu: texteDuModele(c, m.cle, donneesDuCas(c, m.cle, cas.ligne, cas.aujourdhui), biblio),
       versions: versions.filter((v) => v.cle === m.cle).slice(0, 20).map((v) => ({ le: v.le, action: v.action, par: v.par, ancienNom: v.nom, ancienObjet: v.objet, ancienCorps: v.corps })),
     };

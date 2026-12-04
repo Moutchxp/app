@@ -2785,8 +2785,10 @@ export function MessageConversation({
   rattachements = null, horsGestion = null, interne = null, onInterne, onHorsGestion, exception = null, exceptionDetail = null,
   mailsDuFil = [],
   onRattachement, onGesteRattachement, onHistorique, onVisualiser, onNomChange, onCorbeilleMessage,
-  onReintegrerMessage, etoileDuMessage, piecesCitables = [], onFicheBien, bienCourant = null, vueDuFil = false,
+  onReintegrerMessage, etoileDuMessage, piecesCitables = [], onFicheBien, bienCourant = null, vueDuFil = false, piecesNonStockeesEnVignettes = false,
 }: {
+  /** 🔴🔴 (Arno, 04/12/2026) les pièces non conservées en vignette générique (les échanges des suivis de la Location) ; absent : la ligne d'avant */
+  piecesNonStockeesEnVignettes?: boolean;
   /** 🔴 LOT GESTION-SUIVI-MIXTE — la page d'un fil : étoile pleine seulement, pas de flèche « Répondre », favoris au menu. */
   vueDuFil?: boolean;
   /** 🔴🔴 LOT BOUTON-HISTORIQUE-SUR-LES-MAILS-RATTACHES — voir les propriétés du même nom de `Conversation`. */
@@ -3770,7 +3772,7 @@ export function MessageConversation({
               pièces que nous n'avons PAS conservées (« voir dans Gmail »), et le même module pur la construit que
               pour le menu « Ouvrir dans Gmail » du coin : une seule façon de pointer vers Gmail dans ce module. */}
           <PiecesJointes messageId={message.messageId} filId={filId} vraies={vraies} signatures={signatures}
-            onVisualiser={onVisualiser} onNomChange={onNomChange}
+            onVisualiser={onVisualiser} onNomChange={onNomChange} refuseesEnVignettes={piecesNonStockeesEnVignettes}
             gmailDuMail={lienGmail(COMPTE_GESTION_DEFAUT, { messageIdRfc: message.messageIdRfc })} />
 
           {/* ══ 🔴 LOT FIL-LECTURE — RÉPONDRE À **CE** MESSAGE, PAS AU DERNIER DU FIL ═══════════════════════════

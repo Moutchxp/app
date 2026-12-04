@@ -115,18 +115,33 @@ export async function mailsEnvoyesDesLignes(lots: readonly number[]): Promise<Ma
 
 /**
  * 🔴 (Arno, 01/12/2026, point 9) les pièces jointes des mails REÇUS dans les conversations des lignes (un mail déplacé vers une autre carte ou exclu n'y est
- * pas, comme le compte des échanges) : « Pièce jointe reçue — facture ? ». LECTURE SEULE.
+ * pas, comme le compte des échanges) : « Pièce jointe reçue — facture ? ».
+ * 🔴🔴 (Arno, 04/12/2026) SEULEMENT LES VRAIES PIÈCES d'une RÉPONSE d'un destinataire : le filtre de l'enveloppe verte, une seule source
+ * (`vraiesPiecesDuMessage` : images de signature, images intégrées au corps et fichiers système écartés) ; nos envois (`sens = 'envoye'`) ne comptent jamais.
+ * LECTURE SEULE.
  */
 export async function piecesRecuesDesFils(filIds: readonly number[]): Promise<{ pieceId: number; nom: string; filId: number; messageId: number; recuLe: string | null }[]> {
   if (filIds.length === 0) return [];
-  const { rows } = await query<{ piece: string; nom: string; fil: string; message: string; le: string | null }>(
-    `SELECT p.id::text AS piece, coalesce(nullif(btrim(p.nom_fichier), ''), 'pièce ' || p.id) AS nom, m.fil_id::text AS fil, m.id::text AS message,
+  const { vraiesPiecesDuMessage } = await import('../gestion/piecesConversation');
+  const avecIntegree = await colonneExisteMemo('gestion_piece', 'integree');
+  const { rows } = await query<{ piece: string; nom: string; usage: string | null; type: string | null; taille: string | number | null; integree: boolean | null; fil: string; message: string; le: string | null }>(
+    `SELECT p.id::text AS piece, coalesce(nullif(btrim(p.nom_fichier), ''), 'pièce ' || p.id) AS nom, nullif(btrim(p.nom_usage), '') AS usage, p.type_mime AS type,
+            p.taille_octets AS taille, ${avecIntegree ? 'p.integree' : 'NULL::boolean'} AS integree, m.fil_id::text AS fil, m.id::text AS message,
             to_char(m.recu_le AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY') AS le
        FROM gestion_piece p JOIN gestion_message m ON m.id = p.message_id
       WHERE m.fil_id = ANY($1::bigint[]) AND m.sens = 'recu' AND m.exclu_le IS NULL
         AND NOT EXISTS (SELECT 1 FROM gestion_affectation am WHERE am.message_id = m.id AND am.actif)
       ORDER BY m.recu_le DESC NULLS LAST, p.id DESC`, [[...filIds]]);
-  return rows.map((r) => ({ pieceId: Number(r.piece), nom: r.nom, filId: Number(r.fil), messageId: Number(r.message), recuLe: r.le }));
+  // le filtre de l'enveloppe, message par message (une signature se reconnaît parmi les pièces de SON mail)
+  const parMessage = new Map<string, typeof rows>();
+  for (const r of rows) parMessage.set(r.message, [...(parMessage.get(r.message) ?? []), r]);
+  const vraies = new Set<string>();
+  for (const ps of parMessage.values()) {
+    const portees = ps.map((r) => ({ pieceId: Number(r.piece), nomFichier: r.usage ?? r.nom, typeMime: r.type, tailleOctets: r.taille === null ? null : Number(r.taille), integree: r.integree,
+      disponible: true, motifNonStocke: null, empreinte: null }));
+    for (const v of vraiesPiecesDuMessage(portees as never) as { pieceId: number }[]) vraies.add(String(v.pieceId));
+  }
+  return rows.filter((r) => vraies.has(r.piece)).map((r) => ({ pieceId: Number(r.piece), nom: r.nom, filId: Number(r.fil), messageId: Number(r.message), recuLe: r.le }));
 }
 
 /** 🔴 (lot F2) les résultats d'un appel noté (531). */
