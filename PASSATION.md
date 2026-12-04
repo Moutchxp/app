@@ -3178,6 +3178,176 @@ et la 524 est inscrite en production ; épreuve `migrationsEnAttente.test.ts`).
 - Recette (préavis de test, aucun effet réel) : `.captures/previsite-agenda/lot2-*.txt` — simulation 8 actions (a ×5, b, c, d) ; application : b, c, d
   résolus ; restent les « a » des collègues autres que le créateur du test, bloqués EXPRÈS par le verrou des préavis de test.
 
+### 🟠 MISE EN PRODUCTION PRÉPARÉE (04/12/2026, NON LANCÉE) — `70a89876` + `7c76a320` (RDV de préavis + rattrapage) — À FAIRE AVANT LE 11/12/2026, 15h00
+**Arno lance tout ; l'agent ne pousse pas, ne déploie pas et ne lance rien sur le serveur.** Pré-visite SIDERIS SAINTILAN le **11/12/2026 à 15h00** : la
+séquence doit être terminée AVANT, et de préférence la veille au plus tard, pour que Jean-Baptiste PONS ait le temps d'accepter.
+
+- **État du dépôt (vérifié le 04/12/2026)** : `git log origin/main..HEAD` = `70a89876`, `7c76a320`, puis le commit de cette passation (3 commits à pousser) ;
+  aucun fichier suivi modifié ; non suivis, jamais committés : `RAPPORT_NUIT_GESTION.md`, `public/images/sceau-certifie copie.svg`,
+  `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
+- ⚠️ **CE QUE LA MISE À JOUR EMPORTE AUSSI** : la dernière mise en production consignée ici est `bfd12083` (02/12/2026, 14h33, migrations jusqu'à 540).
+  Si la production y est toujours, la mise à jour emporte AUSSI les 46 commits poussés depuis (Paramètres › Suivis, relances, modèles…) et les
+  **migrations 541 à 551** (toutes « enveloppées », aucune irréversible, aucune refusée par le garde : vérifié en local avec le même module que le serveur).
+  Leurs interrupteurs restent désactivés par défaut. L'étape 0 dit ce qui est en service ; l'essai (étape b) liste les migrations nouvelles.
+- Aucune migration dans `70a89876` / `7c76a320`.
+
+**Étape 0 — ce qui est en service (lecture seule). Où : Terminal de macOS** (Cmd+Espace → « Terminal », Cmd+N pour une fenêtre neuve, `whoami` doit
+afficher `macbookprom4arnaud`).
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION; column -t -s \$'\t' /home/ubuntu/sansvisavis/maj/historique.tsv | tail -3"
+```
+Attendu : un commit (40 caractères) — `bfd12083…` ou plus récent — et les trois dernières lignes d'historique. Si la REVISION est `0c50ecbd…`, seuls les
+3 commits de ce lot partiront, sans migration.
+
+**Étape a — push (le geste d'Arno). Où : VS Code, bouton « Sync Changes » / « Push » du panneau Source Control** (ou le Terminal ci-dessous).
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+git push
+git log --oneline -1 origin/main
+```
+Attendu : `origin/main` = le commit de cette passation (le dernier des trois).
+
+**Étape b — mise à jour de la production (procédure habituelle, `deploy/maj/README.md`). Où : Terminal de macOS.**
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+mkdir -p .captures/maj
+npm run prod:mettre-a-jour -- --essai 2>&1 | tee .captures/maj/essai-$(date +%Y-%m-%d-%H%M).txt
+```
+Attendu : la dernière ligne `═══ ESSAI RÉUSSI — rien n'a changé en service ═══`, et à l'étape 4 la liste des migrations nouvelles (aucune si la production
+était déjà à `0c50ecbd`, sinon `541_…` à `551_…`). Puis, seulement si l'essai est réussi :
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+npm run prod:mettre-a-jour -- --appliquer 2>&1 | tee .captures/maj/appliquer-$(date +%Y-%m-%d-%H%M).txt
+```
+Attendu : `═══ MISE À JOUR RÉUSSIE — <commit de la passation> en service ═══`. Tout autre fin : ne rien lancer d'autre, envoyer le fichier à Claude
+(le tableau « Si un ⛔ apparaît » de `deploy/maj/README.md` dit dans quel cas on est). ⚠️ Dès la bascule, la minuterie du serveur web (toutes les 5 min)
+réécrit au nouveau format les rendez-vous à venir DÉJÀ posés dans les agendas (accord d'Arno, décision 3) : c'est attendu.
+
+**Étape c — contrôles AVANT le rattrapage, en production, en LECTURE SEULE. Où : Terminal de macOS.** Aucune écriture : la base est ouverte en lecture
+seule ; vers Google, seulement l'obtention des autorisations et la lecture des SEULS événements de l'application (filtre imposé par le verrou de l'agenda).
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+mkdir -p .captures/maj
+ssh svav-prod 'bash -s' <<'DISTANT' 2>&1 | grep -v 'injected env' | tee .captures/maj/rdv-preavis-c-controles-$(date +%Y-%m-%d-%H%M).txt
+cd /home/ubuntu/sansvisavis/current || { echo "KO   dossier de production introuvable"; exit 1; }
+echo "== 0. Version en service : $(cat REVISION)"
+export $(grep -E '^DATABASE_URL=' .env | xargs)
+PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=60000" psql "$DATABASE_URL" -X -P pager=off <<'SQL'
+\pset footer off
+\echo '== 1. Lecture seule ? (attendu : on)'
+SELECT current_setting('default_transaction_read_only') AS lecture_seule;
+\echo '== 2. Réglages des tâches (attendu : t et t)'
+SELECT envoi_mail_acceptation AS envoi_invitations_par_mail, envoi_agenda AS envoi_vers_agenda FROM gestion_tache_reglage WHERE id = 1;
+\echo '== 3. Comptes de Jean-Baptiste PONS et Alexandra DA SILVA (attendu : actifs ; identifiants jb.pons@ et a.dasilva@)'
+SELECT id, prenom, nom, identifiant, actif FROM admin_utilisateur WHERE nom ILIKE '%pons%' OR nom ILIKE '%da silva%' ORDER BY id;
+\echo '== 4. Envois de gestion@ sur 7 jours (attendu : des « envoye »)'
+SELECT 'invitations de tâches' AS quoi, mail_etat AS etat, count(*) FROM gestion_tache_demande WHERE mail_le > now() - interval '7 days' GROUP BY 2
+UNION ALL SELECT 'mails Location', statut, count(*) FROM gestion_location_mail_avis WHERE envoye_le > now() - interval '7 days' GROUP BY 2 ORDER BY 1, 2;
+\echo '== 7. Pré-visites SIDERIS SAINTILAN : date, mail de l heure de début (cr_invitation_le vide = pas encore parti), qui le recevra'
+SELECT p.id AS previsite, p.tache_id, to_char(t.jour, 'DD/MM/YYYY') AS jour, to_char(t.heure, 'HH24:MI') AS heure, t.etat, p.cr_invitation_le, p.effectuee_le, p.refus_le,
+       (SELECT string_agg(d.destinataire_libelle || ' <' || coalesce(d.destinataire_email, '?') || '> ' || d.statut, ' ; ' ORDER BY d.id)
+          FROM gestion_tache_demande d LEFT JOIN gestion_tache_invite i ON i.id = d.invite_id
+         WHERE d.tache_id = p.tache_id AND d.statut NOT IN ('remplacee', 'refusee') AND (i.id IS NULL OR i.retire_le IS NULL)) AS mail_heure_de_debut_a
+  FROM gestion_location_previsite p JOIN gestion_tache t ON t.id = p.tache_id JOIN gestion_annuaire_lot l ON l.id = p.lot_id
+ WHERE l.adresse ILIKE '%anatole france%' AND l.commune ILIKE '%courbevoie%' AND p.clos_le IS NULL ORDER BY p.id;
+\echo '== 8. Toutes les pré-visites à venir de Jean-Baptiste PONS'
+SELECT t.id AS tache, to_char(t.jour, 'DD/MM/YYYY') AS jour, to_char(t.heure, 'HH24:MI') AS heure, l.adresse, d.statut, d.mail_etat
+  FROM gestion_tache_invite i JOIN gestion_tache t ON t.id = i.tache_id JOIN gestion_location_previsite p ON p.tache_id = t.id
+  JOIN gestion_annuaire_lot l ON l.id = p.lot_id
+  LEFT JOIN gestion_tache_demande d ON d.invite_id = i.id AND d.statut <> 'remplacee'
+ WHERE i.retire_le IS NULL AND i.libelle ILIKE '%pons%' AND t.etat = 'a_faire' AND t.jour >= (now() AT TIME ZONE 'Europe/Paris')::date ORDER BY t.jour;
+SQL
+node --env-file=.env --import tsx --input-type=module -e '
+const { jetonAgendaPour } = await import("./app/lib/gestion/agendaDelegue.ts");
+const { creerPorteAgenda } = await import("./app/lib/gestion/agendaGoogle.ts");
+const { lireIdentifiants, rafraichirJeton } = await import("./app/lib/gestion/google.ts");
+const { lireJeton } = await import("./app/lib/gestion/googleJeton.ts");
+const porte = creerPorteAgenda({ jeton: (a) => jetonAgendaPour(a, { fetch }), fetch });
+console.log("== 5. Accès aux agendas des collègues (attendu : OK pour les deux ; seuls les événements de l’application sont lus)");
+for (const a of ["jb.pons@sansvisavis.com", "a.dasilva@sansvisavis.com"]) {
+  const j = await jetonAgendaPour(a, { fetch });
+  if (!j.ok) { console.log(`KO   ${a} : ${j.motif}`); continue; }
+  const l = await porte.listerNotres(a);
+  console.log(l.ok ? `OK   ${a} : délégation agenda valide (${l.evenements.length} événement(s) de l’application dans son agenda)` : `KO   ${a} : ${l.motif ?? l.sorte}`);
+}
+console.log("== 6. Expéditeur système gestion@ (attendu : OK, droit d’envoi Gmail présent)");
+const id = lireIdentifiants(); const jt = lireJeton();
+if (id === null || jt === null) console.log("KO   gestion@ : connexion Google non configurée");
+else {
+  const r = await rafraichirJeton({ identifiants: id, refreshToken: jt.refreshToken }, { fetch });
+  if (!r.ok) console.log(`KO   gestion@ : jeton refusé par Google (${r.motif})`);
+  else {
+    const t = await (await fetch("https://oauth2.googleapis.com/tokeninfo", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ access_token: r.valeur }) })).json();
+    const s = String(t.scope ?? "");
+    console.log(/gmail\.send|gmail\.modify|mail\.google\.com/.test(s) ? "OK   gestion@ : jeton valide, droit d’envoi Gmail présent" : `KO   gestion@ : jeton valide mais sans droit d’envoi (portées : ${s})`);
+  }
+}
+'
+DISTANT
+```
+Attendu :
+- `== 0` : le commit de la passation (la mise à jour est en service) ;
+- `== 1` : `on` ;
+- `== 2` : `t` et `t` (envoi des invitations par mail ALLUMÉ, envoi vers l'agenda ALLUMÉ) — sinon le rattrapage `--appliquer` refusera, et rien ne
+  partirait : NE PAS allumer sans décision d'Arno, envoyer le fichier à Claude ;
+- `== 3` : deux comptes actifs, identifiants `jb.pons@sansvisavis.com` et `a.dasilva@sansvisavis.com` ;
+- `== 4` : des lignes `envoye` (gestion@ envoie bien en ce moment) ;
+- `== 5` : `OK` pour les deux adresses (délégation de l'agenda valide en production) ;
+- `== 6` : `OK   gestion@ : jeton valide, droit d'envoi Gmail présent` ;
+- `== 7` : la pré-visite SIDERIS du 11/12/2026 à 15:00, `etat` = `a_faire`, `cr_invitation_le` vide (le mail de l'heure de début n'est pas encore
+  parti), et dans `mail_heure_de_debut_a` : Jean-Baptiste PONS (`en_attente` ou `acceptee`) ; Alexandra DA SILVA ne doit pas y figurer après le
+  rattrapage (si elle y figure ici, c'est l'anomalie que l'action « d » nettoie) ;
+- `== 8` : les pré-visites à venir de Jean-Baptiste PONS (Arno en attend deux).
+Un `KO` ou un résultat différent : NE PAS lancer le rattrapage, envoyer le fichier à Claude.
+
+**Étape d — rattrapage en SIMULATION (lecture seule stricte, rien n'est écrit, rien ne part). Où : Terminal de macOS.**
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+ssh svav-prod 'cd /home/ubuntu/sansvisavis/current && npm run --silent location:rdv:rattraper' 2>&1 | grep -v 'injected env' | tee .captures/maj/rdv-preavis-d-simulation-$(date +%Y-%m-%d-%H%M).txt
+grep -E 'SIDERIS|PONS|DA SILVA' .captures/maj/rdv-preavis-d-simulation-*.txt | tail -40
+```
+À lire : l'en-tête `SIMULATION (rien n'est écrit, rien ne part)`, `Réglages : … ALLUMÉ ; … ALLUMÉ`, puis dans `ACTIONS` :
+- sur la ligne SIDERIS SAINTILAN : `Alexandra DA SILVA | d — nettoyer son statut et retirer son rendez-vous` ;
+- `Jean-Baptiste PONS | a — envoyer son invitation`, **une fois sur CHACUNE de ses deux pré-visites** (cause : `invitation jamais partie (mail : aucun)`
+  ou `echec`/`desactive`) ;
+- d'autres lignes peuvent apparaître (autres dossiers) : chacune dit son action et sa cause ; aucune ne doit viser un RDV passé ni un collègue qui a
+  déjà répondu (le script ne le fait jamais).
+**Si ce n'est pas ce qui est attendu (pas de « d » pour Alexandra, pas deux « a » pour Jean-Baptiste, une action inattendue, un message ⛔, une
+erreur) : NE PAS appliquer, envoyer le fichier `.captures/maj/rdv-preavis-d-simulation-….txt` à Claude.**
+
+**Étape e — rattrapage `--appliquer`, SEULEMENT après la lecture de l'étape d par Arno. Où : Terminal de macOS.**
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+ssh svav-prod 'cd /home/ubuntu/sansvisavis/current && npm run --silent location:rdv:rattraper -- --appliquer' 2>&1 | grep -v 'injected env' | tee .captures/maj/rdv-preavis-e-application-$(date +%Y-%m-%d-%H%M).txt
+```
+Attendu : l'en-tête `APPLICATION`, les MÊMES actions qu'en simulation, chacune avec son résultat : `invitation envoyée — agenda à jour` (a),
+`statut nettoyé — agenda à jour` (d), `rendez-vous à (ré)écrire — agenda à jour` (b), `confirmé d'office — agenda à jour` (c). Un `échec`, `agenda à
+resynchroniser` ou `⛔ Application refusée` : ne rien relancer, envoyer le fichier à Claude. Aucun mail ne part aux locataires ni aux propriétaires.
+
+**Étape f — simulation de CONTRÔLE. Où : Terminal de macOS.**
+```
+cd /Users/macbookprom4arnaud/sansvisavis/app
+ssh svav-prod 'cd /home/ubuntu/sansvisavis/current && npm run --silent location:rdv:rattraper' 2>&1 | grep -v 'injected env' | tee .captures/maj/rdv-preavis-f-controle-$(date +%Y-%m-%d-%H%M).txt
+grep -E 'action\(s\) prévue|SIDERIS|PONS|DA SILVA' .captures/maj/rdv-preavis-f-controle-*.txt | tail -30
+```
+Attendu : `0 action(s) prévue(s)`. Dans « ÉTAT LU », Jean-Baptiste PONS `en_attente, mail envoye` (il a reçu son invitation, on attend sa réponse) ;
+Alexandra DA SILVA n'apparaît plus qu'en `(retiré) — aucune demande`. Il ne doit rester que des collègues « en attente » de réponse, mail `envoye`.
+Une action restante : envoyer le fichier à Claude (ne pas relancer `--appliquer` sans lecture).
+
+**Étape g — vérification à l'écran (Arno, navigateur, connecté à la production) :**
+- `/admin/location` → Préavis → la ligne **SIDERIS SAINTILAN Maria et Enzo** (2 rue Anatole France, Courbevoie), dépliée : sous la pré-visite du
+  11/12/2026 15h00-15h30, **« Jean-Baptiste PONS : en attente »** seul ; **Alexandra DA SILVA a disparu**.
+- Boîte de Jean-Baptiste (`jb.pons@sansvisavis.com`) : un mail de **gestion@**, objet `Pré-visite EDL de sortie — <adresse> — <date et créneau>`
+  (un par pré-visite rattrapée), nominatif, avec les boutons **Accepter / Refuser** et l'invitation d'agenda `.ics` jointe.
+- À son **« Accepter »** : la ligne passe **« Confirmé »** (vert) ; dans SON agenda Google, le RDV **« Pré-visite — <noms des locataires> — 2 rue Anatole
+  France, 92400 Courbevoie »**, avec en tête de la description **« ▶ OUVRIR LE COMPTE RENDU DE PRÉ-VISITE »**, puis bien, accès, locataires,
+  propriétaires, collaborateurs. À un « Refuser » : rien dans son agenda, la ligne passe « Refusé » (rouge).
+- **Le 11/12/2026 à 15h00** : le mail « Compte rendu de pré-visite à faire — <adresse> — 11/12/2026 à 15h00 » part à tous les collaborateurs du
+  rendez-vous qui n'ont pas refusé — donc à Jean-Baptiste PONS, qu'il ait déjà accepté ou qu'il soit encore en attente (règle inchangée, décision 2
+  d'Arno) — avec le lien de la page du compte rendu. Conditions, vérifiées à l'étape c (`== 7`) : pré-visite `a_faire`, `cr_invitation_le` vide,
+  Jean-Baptiste non « refusé » ; le serveur web (`svav-next`) en service porte la minuterie qui l'envoie.
+
 ### ✅ MISE EN PRODUCTION DU 28/11/2026 (15h22-17h02) — TERMINÉE, `5fd602ee` en service, 524 appliquée (compte rendu d'Arno)
 - Copie de la production + épreuve de la 524 : OK (0 erreur, 8/8 recopiées) ; copie effacée (journaux gardés).
 - Sauvegarde : `/home/ubuntu/sauvegardes/2026-11-28_1535`.
