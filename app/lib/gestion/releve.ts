@@ -13,6 +13,7 @@
  * ⚠️ AUCUN BRANCHEMENT dans `executerVeille` : cette passe ne se déclenche que par un geste explicite (bouton ou CLI).
  * L'automatiser est une question d'hébergement, pas de ce lot.
  */
+import { motifErreurImap } from './clientSurveille';
 import type { ConfigGestion } from './config';
 import { ErreurCapture, type RapportCapture } from './capture';
 import type { ClientDossier, MajRun } from './captureRepo';
@@ -65,7 +66,7 @@ export async function executerReleveGestion(deps: DepsReleveGestion, appliquer: 
       try {
         rapport = await deps.capturer(client, false);
       } catch (e) {
-        const motif = e instanceof Error ? e.message : String(e);
+        const motif = motifErreurImap(e); // 🔴 (04/12/2026) avec la réponse du serveur IMAP, pas seulement « Command failed »
         return { resultat: 'erreur', raison: motif, runId: null, rapport: e instanceof ErreurCapture ? e.rapport : null };
       }
       return { resultat: 'ok', raison: resume(rapport), runId: null, rapport };
@@ -80,7 +81,7 @@ export async function executerReleveGestion(deps: DepsReleveGestion, appliquer: 
       // LOT 3-ter — LA PASSE A ÉCHOUÉ, MAIS ELLE AVAIT TRAVAILLÉ. `ErreurCapture` porte le rapport PARTIEL : la ligne de
       //   journal garde ce qui a réellement été capturé avant la panne, au lieu d'un échec sans chiffres. Ce qui est
       //   capturé est ACQUIS (chaque message est écrit au fil de l'eau) — la passe suivante reprendra où celle-ci s'arrête.
-      const motif = e instanceof Error ? e.message : String(e);
+      const motif = motifErreurImap(e); // 🔴 (04/12/2026) avec la réponse du serveur IMAP, pas seulement « Command failed »
       const partiel = e instanceof ErreurCapture ? e.rapport : null;
       await deps.finaliserRun(runId, { resultat: 'erreur', termineLe: deps.maintenant(), erreur: motif, rapport: partiel ?? undefined });
       return { resultat: 'erreur', raison: motif, runId, rapport: partiel };

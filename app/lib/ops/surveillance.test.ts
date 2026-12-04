@@ -343,10 +343,30 @@ describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalé
     expect(etat.enAttente).toBeUndefined();
     expect(etat.problemes).toEqual({});
   });
-  it('🔴 une vraie panne (plus aucune passe réussie) : UN mail dès que le retard a duré 10 min de plus (≥ 20 min), puis plus rien jusqu’au rappel de 6 h ; UN « Résolu » au retour', async () => {
-    const { etat, mails } = await rejouer([1, 6, 11, 16, 21, 26, 31, 36, 1]);
-    expect(mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 21 min', '[SVAV serveur] ✅ Résolu : Relève Gestion : aucune passe réussie depuis 21 min']);
-    expect(etat.problemes).toEqual({});
+  it('🔴 une vraie panne (plus aucune passe réussie) : UN mail dès que le retard a duré 10 min de plus (≥ 20 min) ; UN « Résolu » quand la relève a TENU 30 min', async () => {
+    const { etat, mails } = await rejouer([1, 6, 11, 16, 21, 26, 31, 36, 1, 1, 1, 1, 1, 1]);
+    // pas encore 30 min de stabilité (6 contrôles après le retour = 25 min) : le « ⚠ » seul
+    expect(mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 21 min']);
+    expect(etat.problemes.releve.absentDepuis).toBeDefined();
+    const fin = await rejouer([1, 6, 11, 16, 21, 26, 31, 36, 1, 1, 1, 1, 1, 1, 1]);
+    expect(fin.mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 21 min', '[SVAV serveur] ✅ Résolu : Relève Gestion : aucune passe réussie depuis 21 min']);
+    expect(fin.etat.problemes).toEqual({});
+  });
+  it('🔴🔴 LA NUIT DU 04/12 MESURÉE SUR svav-prod (≈ 14 min de reprise, ≈ 46 min de panne, chaque heure) : UN seul « ⚠ » pour toute la nuit, pas de « ✅ » à chaque reprise ; UN « ✅ » au matin quand la relève tient', async () => {
+    const heure = [1, 1, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45];       // un cycle de 60 min, contrôle toutes les 5 min
+    const nuit = [...heure, ...heure, ...heure, ...heure, ...heure, ...heure];
+    const { mails, etat } = await rejouer(nuit);
+    expect(mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 20 min']);
+    expect(etat.problemes.releve).toBeDefined();
+    const matin = await rejouer([...nuit, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(matin.mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 20 min', '[SVAV serveur] ✅ Résolu : Relève Gestion : aucune passe réussie depuis 20 min']);
+  });
+  it('une panne qui dure plus de 6 h : le rappel « Toujours en cours » part, comme pour tout problème (rien n’est masqué)', async () => {
+    const heure = [1, 1, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45];
+    const { mails } = await rejouer(Array.from({ length: 8 }, () => heure).flat());
+    expect(mails[0]).toBe('[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 20 min');
+    expect(mails.slice(1).every((m) => m.startsWith('[SVAV serveur] ⚠ Toujours en cours : Relève Gestion'))).toBe(true);
+    expect(mails).toHaveLength(2);
   });
   it('« depuis » = la PREMIÈRE vue du retard (pas l’heure du mail) ; la première vue ne s’efface pas tant que le retard dure', async () => {
     const { etat } = await rejouer([11, 16, 21]);
@@ -372,6 +392,6 @@ describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalé
     const c = await controler(sondesSaines(t), SANS_RECAP, t);
     const e = lireEtat(null);
     expect(noterEnAttente(e, c, t)).toBe(e);
-    expect(SEUILS.releveConfirmationMinutes).toBe(10);
+    expect([SEUILS.releveConfirmationMinutes, SEUILS.releveResolutionMinutes]).toEqual([10, 30]);
   });
 });

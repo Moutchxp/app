@@ -118,3 +118,27 @@ export function surveiller(client: ClientDossier, etat: EtatConnexion): ClientDo
     fermer: () => client.fermer(),
   };
 }
+
+/**
+ * 🔴🔴 (Arno, 04/12/2026 — svav-prod, nuit du 04/12 : 47 passes en « Command failed », sans rien d'autre) LE MOTIF COMPLET D'UNE ERREUR IMAP. imapflow
+ * jette `Error('Command failed')` sur une réponse NO / BAD du serveur et range LA RAISON à côté (`responseStatus`, `responseText`, `serverResponseCode`,
+ * `executedCommand`). Ne garder que le message, c'était perdre la seule information qui dit pourquoi Gmail refuse (connexions simultanées, quota, …).
+ * On ajoute le statut, le texte du serveur, son code et le NOM de la commande — jamais ses arguments (un LOGIN porte le mot de passe). PUR.
+ */
+export function motifErreurImap(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const x = e as Error & { responseStatus?: unknown; responseText?: unknown; serverResponseCode?: unknown; executedCommand?: unknown; code?: unknown };
+  const morceaux: string[] = [];
+  const texte = typeof x.responseText === 'string' ? x.responseText.trim() : '';
+  if (typeof x.responseStatus === 'string' || texte !== '') morceaux.push(`réponse du serveur : ${typeof x.responseStatus === 'string' ? `${x.responseStatus} ` : ''}${texte}`.trim());
+  if (typeof x.serverResponseCode === 'string' && x.serverResponseCode !== '') morceaux.push(`code ${x.serverResponseCode}`);
+  // le NOM de la commande seulement : « 3 LOGIN "u" "secret" » → « LOGIN » ; « 7 UID FETCH 1:* … » → « UID FETCH »
+  if (typeof x.executedCommand === 'string') {
+    const mots = x.executedCommand.trim().split(/\s+/).slice(1);
+    const nom = mots[0]?.toUpperCase() === 'UID' && mots[1] !== undefined ? `UID ${mots[1].toUpperCase()}` : (mots[0] ?? '').toUpperCase();
+    if (/^[A-Z ]{2,20}$/.test(nom)) morceaux.push(`commande ${nom}`);
+  }
+  if (typeof x.code === 'string' && x.code !== '' && !morceaux.length) morceaux.push(`code ${x.code}`);
+  return morceaux.length === 0 ? e.message : `${e.message} (${morceaux.join(' ; ')})`;
+}
+

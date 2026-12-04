@@ -223,7 +223,8 @@ async function main(): Promise<void> {
       }
 
       toursRestants -= 1;
-      return { resultat: issue.resultat, captures: issue.rapport?.captures ?? null };
+      // 🔴 (04/12/2026) la raison d'un échec (réponse du serveur IMAP comprise) sur la ligne « échec N » du journal
+      return { resultat: issue.resultat, captures: issue.rapport?.captures ?? null, ...(issue.resultat === 'erreur' && issue.raison ? { raison: issue.raison } : {}) };
     },
     // RELU à chaque tour : `UPDATE gestion_config SET releve_continue_secondes = 30` prend effet au tour suivant,
     //   sans rien redémarrer. Base injoignable ⇒ `chargerConfigGestion` se replie sur 60 s (elle ne jette jamais).

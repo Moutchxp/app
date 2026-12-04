@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ErreurConnexion, noterErreur, nouvelEtat, surveiller, type ClientDossier } from './clientSurveille';
+import { ErreurConnexion, motifErreurImap, noterErreur, nouvelEtat, surveiller, type ClientDossier } from './clientSurveille';
 
 /**
  * LOT 3-ter — la surveillance de la connexion. Ce qui est en jeu, mesuré sur l'incident du 23/09 :
@@ -125,5 +125,32 @@ describe('garantie STATIQUE — le module reste pur, et imap.ts reste opt-in', (
     // 🔴 (04/12/2026) l'écouteur d'erreur, ET les délais courts de la relève Gestion
     expect(src).toContain('creerClientApprofondi(compte, noterErreur(etat), DELAIS_IMAP_RELEVE_GESTION)');
     expect(src).toContain('surveiller(brut, etat)');
+  });
+});
+
+describe('🔴🔴 (Arno, 04/12/2026 — svav-prod : 47 passes en « Command failed », sans rien d’autre) le motif COMPLET d’une erreur IMAP', () => {
+  const refus = (o: Record<string, unknown>) => Object.assign(new Error('Command failed'), o);
+  it('le statut, le texte et le code du serveur, et le NOM de la commande — jamais ses arguments (le mot de passe d’un LOGIN)', () => {
+    const e = refus({ responseStatus: 'NO', responseText: '[ALERT] Too many simultaneous connections. (Failure)', serverResponseCode: 'ALERT',
+      executedCommand: '3 LOGIN "gestion@exemple.test" "motdepasse-secret"' });
+    const m = motifErreurImap(e);
+    expect(m).toBe('Command failed (réponse du serveur : NO [ALERT] Too many simultaneous connections. (Failure) ; code ALERT ; commande LOGIN)');
+    expect(m).not.toContain('secret');
+    expect(m).not.toContain('gestion@exemple.test');
+  });
+  it('une commande UID : « UID FETCH » ; un statut sans texte ; une erreur ordinaire : son message seul', () => {
+    expect(motifErreurImap(refus({ responseStatus: 'BAD', executedCommand: '7 UID FETCH 1:* (UID ENVELOPE)' }))).toBe('Command failed (réponse du serveur : BAD ; commande UID FETCH)');
+    expect(motifErreurImap(new Error('read ECONNRESET'))).toBe('read ECONNRESET');
+    expect(motifErreurImap('texte')).toBe('texte');
+  });
+  it('la relève l’écrit au journal des passes (capture et passe) — c’est là que « Command failed » était tout ce qu’on avait', () => {
+    expect(readFileSync('app/lib/gestion/capture.ts', 'utf8')).toContain('const motif = motifErreurImap(e);');
+    expect((readFileSync('app/lib/gestion/releve.ts', 'utf8').match(/const motif = motifErreurImap\(e\);/g) ?? [])).toHaveLength(2);
+  });
+  it('les clients de la gestion ferment TOUJOURS le socket, même si le LOGOUT échoue (aucune connexion orpheline chez Gmail)', () => {
+    const imap = readFileSync('app/lib/email/imap.ts', 'utf8');
+    const approfondi = imap.slice(imap.indexOf('export function creerClientApprofondi'));
+    expect(approfondi).toMatch(/async fermer\(\): Promise<void> \{\s*try \{ await client\.logout\(\); \} catch \{[^}]*\}\s*\/\/[^\n]*\n\s*finally \{ client\.close\(\); \}/);
+    expect(readFileSync('app/lib/gestion/clientEntetes.ts', 'utf8')).toMatch(/try \{ await client\.logout\(\); \} catch \{[^}]*\}\s*\/\/[^\n]*\n\s*finally \{ client\.close\(\); \}/);
   });
 });

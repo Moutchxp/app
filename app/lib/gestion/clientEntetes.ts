@@ -109,6 +109,8 @@ export function creerClientEntetes(compte: CompteImap, surErreur?: (e: Error) =>
     },
     async fermer(): Promise<void> {
       try { await client.logout(); } catch { /* best-effort : refermer une connexion morte ne doit rien faire échouer */ }
+      // 🔴🔴 (04/12/2026) le socket est TOUJOURS fermé, même si le LOGOUT échoue (idempotent) : aucune connexion orpheline chez Gmail
+      finally { client.close(); }
     },
   };
 }

@@ -208,3 +208,12 @@ describe('garanties STATIQUES — aucune connexion réelle, aucune nouveauté r�
     expect(route).toContain('DÉCLENCHEUR MANUEL');
   });
 });
+
+describe('🔴 (Arno, 04/12/2026 — svav-prod) la ligne « échec N » dit POURQUOI (la réponse du serveur IMAP)', () => {
+  it('la raison suit le délai ; sans raison : la ligne d’avant, au caractère près', () => {
+    const r = { ...REGLAGES_CONTINU_DEFAUT, intervalleS: 60 };
+    expect(suiteDuTour({ resultat: 'erreur', captures: null, raison: 'Command failed (réponse du serveur : NO [THROTTLED] ; commande LOGIN)' }, { echecsConsecutifs: 0 }, r).motif)
+      .toBe('échec 1 — nouvelle tentative dans 30 s — Command failed (réponse du serveur : NO [THROTTLED] ; commande LOGIN)');
+    expect(suiteDuTour({ resultat: 'erreur', captures: null }, { echecsConsecutifs: 6 }, r).motif).toBe('échec 7 — nouvelle tentative dans 900 s');
+  });
+});

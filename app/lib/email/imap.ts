@@ -523,6 +523,8 @@ export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error)
     },
     async fermer(): Promise<void> {
       try { await client.logout(); } catch { /* best-effort : la fermeture ne doit pas faire échouer la relève */ }
+      // 🔴🔴 (04/12/2026) le socket est TOUJOURS fermé, même si le LOGOUT échoue (idempotent) : aucune connexion orpheline chez Gmail
+      finally { client.close(); }
     },
   };
 }

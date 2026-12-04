@@ -24,6 +24,8 @@ export interface IssuePasse {
   resultat: 'ok' | 'erreur' | 'occupe' | 'inactif';
   /** Messages capturés à cette passe. `null` quand la passe n'a pas eu lieu. */
   captures: number | null;
+  /** 🔴 (04/12/2026) la raison d'un échec (la réponse du serveur IMAP comprise), écrite sur la ligne « échec N » du journal ; absente : comme avant */
+  raison?: string;
 }
 
 export interface ReglagesContinu {
@@ -73,7 +75,8 @@ export function suiteDuTour(issue: IssuePasse, etat: EtatContinu, r: ReglagesCon
   if (issue.resultat === 'erreur') {
     const echecs = etat.echecsConsecutifs + 1;
     const attendreS = Math.min(r.backoffBaseS * 2 ** Math.max(0, echecs - 1), r.backoffMaxS);
-    return { attendreS, motif: `échec ${echecs} — nouvelle tentative dans ${attendreS} s` };
+    const raison = (issue.raison ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    return { attendreS, motif: `échec ${echecs} — nouvelle tentative dans ${attendreS} s${raison !== '' ? ` — ${raison}` : ''}` };
   }
   if (issue.resultat === 'occupe') {
     return { attendreS: r.attenteVerrouS, motif: `une autre passe tient le verrou — on repasse dans ${r.attenteVerrouS} s` };

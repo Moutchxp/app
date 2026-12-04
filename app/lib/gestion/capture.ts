@@ -17,7 +17,7 @@
  * ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
  */
 import { destinatairesSepares, type DestinatairesSepares } from './adresses';
-import { ErreurConnexion } from './clientSurveille';
+import { ErreurConnexion, motifErreurImap } from './clientSurveille';
 import type { ConfigGestion } from './config';
 import { cleDuFil, identifiantsMessage, pourComparaison } from './fil';
 import { appliquerRegles, type Exclusion, type RegleExclusion } from './regles';
@@ -459,7 +459,7 @@ export async function capturer(deps: DepsCapture, appliquer = false, options: Op
     r.dureeMedianeMs = mediane(mesures.map((x) => x.ms));
     r.dureeMaxMs = mesures.reduce((max, x) => Math.max(max, x.ms), 0);
     r.lesPlusLents = plusLentes(mesures);
-    const motif = e instanceof Error ? e.message : String(e);
+    const motif = motifErreurImap(e); // 🔴 (04/12/2026) avec la réponse du serveur IMAP, pas seulement « Command failed »
     deps.journal?.(`⚠ passe interrompue après ${r.vus} message(s) lu(s) : ${motif}`);
     throw new ErreurCapture(motif, r, e);
   } finally {
