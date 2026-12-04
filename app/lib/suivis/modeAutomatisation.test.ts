@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badgesDuModele, cartoucheMode, explicationMode, interrupteursDuMode, libelleMode, modeAutomatisation, modelesEnvoiAuto, MODES_AUTOMATISATION, relancesAutomatiques, type EtatEnvoiAuto } from './modeAutomatisation';
+import { badgesDuModele, cartoucheMode, explicationMode, interrupteursDuMode, libelleMode, modeAutomatisation, modelesEnvoiAuto, MODES_AUTOMATISATION, refusCombinaison, relancesActivables, relancesAutomatiques, RELANCES_AUSSI_DESACTIVEES, type EtatEnvoiAuto } from './modeAutomatisation';
 import { planRelances, type UniteRelance } from './relancesSuivis';
 import { reglagesParDefaut, type ReglagesSuivi } from './reglagesSuivis';
 import { planDuPassage } from '../location/rappelEntretien';
@@ -11,20 +11,28 @@ import type { LigneEntretien } from '../location/suiviEntretien';
  * « Envoi auto » : le modèle du premier mail si ①, les modèles des étapes de relance si ② ; les deux combinaisons croisées fonctionnent.
  */
 describe('le mode d’automatisation', () => {
-  it('Manuel / Semi-auto (premier mail auto) / Semi-auto (relances auto) / Automatique, d’après les deux interrupteurs', () => {
+  it('🔴🔴 TROIS modes seulement : Manuel / Semi-auto (premier mail auto) / Automatique ; ② sans ① ne part pas : « Manuel »', () => {
     expect(modeAutomatisation({ premier: false, relances: false })).toBe('manuel');
     expect(modeAutomatisation({ premier: true, relances: false })).toBe('semi_premier');
-    expect(modeAutomatisation({ premier: false, relances: true })).toBe('semi_relances');
     expect(modeAutomatisation({ premier: true, relances: true })).toBe('automatique');
-    expect([[false, false], [true, false], [false, true], [true, true]].map(([p, r]) => cartoucheMode({ premier: p, relances: r }).texte))
-      .toEqual(['Manuel', 'Semi-auto — premier mail auto', 'Semi-auto — relances auto', 'Automatique']);
-    expect([[false, false], [true, false], [false, true], [true, true]].map(([p, r]) => cartoucheMode({ premier: p, relances: r }).teinte))
-      .toEqual(['manuel', 'semi', 'semi', 'automatique']);
+    expect(modeAutomatisation({ premier: false, relances: true })).toBe('manuel');
+    expect([[false, false], [true, false], [true, true]].map(([p, r]) => cartoucheMode({ premier: p, relances: r }).texte)).toEqual(['Manuel', 'Semi-auto — premier mail auto', 'Automatique']);
+    expect([[false, false], [true, false], [true, true]].map(([p, r]) => cartoucheMode({ premier: p, relances: r }).teinte)).toEqual(['manuel', 'semi', 'automatique']);
+    for (const [p, r] of [[false, false], [true, false], [true, true], [false, true]]) {
+      const c = cartoucheMode({ premier: p, relances: r }); expect(c.texte + c.infobulle).not.toMatch(/relances auto(?!matiques)/);
+    }
   });
   it('l’info-bulle explique le mode et dit l’état des deux interrupteurs', () => {
-    const c = cartoucheMode({ premier: false, relances: true });
-    expect(c.infobulle).toContain('Semi-auto : le premier mail s’envoie à la main ; les relances partent automatiquement');
-    expect(c.infobulle).toContain('Envoi automatique du premier mail : désactivé ; relances automatiques : activé.');
+    const c = cartoucheMode({ premier: true, relances: false });
+    expect(c.infobulle).toContain('Semi-auto : le premier mail part automatiquement ; les relances s’envoient à la main.');
+    expect(c.infobulle).toContain('Envoi automatique du premier mail : activé ; relances automatiques : désactivé.');
+  });
+  it('🔴🔴 la combinaison interdite : ② ne s’active que si ① l’est (la même règle pour l’écran, le serveur et le moteur)', () => {
+    expect([relancesActivables(true), relancesActivables(false)]).toEqual([true, false]);
+    expect(refusCombinaison({ premier: false, relances: true })).toBe('Activez d’abord l’envoi automatique du premier mail.');
+    expect([refusCombinaison({ premier: true, relances: true }), refusCombinaison({ premier: false, relances: false }), refusCombinaison({ premier: true, relances: false })]).toEqual([null, null, null]);
+    expect([relancesAutomatiques({ relancesActives: true }, true), relancesAutomatiques({ relancesActives: true }, false), relancesAutomatiques({ relancesActives: false }, true)]).toEqual([true, false, false]);
+    expect(RELANCES_AUSSI_DESACTIVEES).toBe('Les relances automatiques seront aussi désactivées.');
   });
   it('🔴 suivi INACTIF : « Manuel — suivi inactif », quels que soient les interrupteurs (personne ne croit que des mails partent)', () => {
     for (const [p, r] of [[false, false], [true, true], [true, false]]) {
@@ -39,22 +47,23 @@ describe('« Envoi auto » / « Envoi manuel » des modèles — la même foncti
   const E = reglagesParDefaut('entretiens');
   const etat = (premier: boolean, relances: boolean, o: Partial<EtatEnvoiAuto> = {}): EtatEnvoiAuto => ({ premier, relances, modelePremier: E.modelePremier, chaines: E.chaines, ...o });
   const envoi = (cle: string, e: EtatEnvoiAuto) => badgesDuModele('entretiens', cle, e).at(-1);
-  it('① seul : le modèle du premier mail (les deux versions) ; ② seul : les étapes de relance (les deux versions), pas le premier mail', () => {
+  it('① seul : le modèle du premier mail (les deux versions) ; ① et ② : aussi les étapes de relance ; ② sans ① : rien', () => {
     expect([...modelesEnvoiAuto('entretiens', etat(true, false))].sort()).toEqual(['p_rappel', 'rappel']);
-    expect([...modelesEnvoiAuto('entretiens', etat(false, true))].sort()).toEqual(['depasse', 'p_depasse', 'p_relance', 'relance']);
+    expect([...modelesEnvoiAuto('entretiens', etat(true, true))].sort()).toEqual(['depasse', 'p_depasse', 'p_rappel', 'p_relance', 'rappel', 'relance']);
+    expect(modelesEnvoiAuto('entretiens', etat(false, true)).size).toBe(0);
     expect(modelesEnvoiAuto('entretiens', etat(false, false)).size).toBe(0);
-    expect([envoi('rappel', etat(true, false)), envoi('relance', etat(true, false)), envoi('relance', etat(false, true)), envoi('rappel', etat(false, true))])
+    expect([envoi('rappel', etat(true, false)), envoi('relance', etat(true, false)), envoi('relance', etat(true, true)), envoi('relance', etat(false, true))])
       .toEqual(['Envoi auto', 'Envoi manuel', 'Envoi auto', 'Envoi manuel']);
   });
   it('un modèle changé dans la chaîne, un mail ajouté ou retiré : le badge suit', () => {
     const ch = E.chaines[0];
     const change = { ...ch, etapes: [ch.etapes[0], { ...ch.etapes[1], modele: 'depasse_2', modeleProprietaire: 'depasse_2' }, ch.etapes[2]] };
-    expect(envoi('relance', etat(false, true, { chaines: [change] }))).toBe('Envoi manuel');
-    expect(envoi('depasse_2', etat(false, true, { chaines: [change] }))).toBe('Envoi auto');
+    expect(envoi('relance', etat(true, true, { chaines: [change] }))).toBe('Envoi manuel');
+    expect(envoi('depasse_2', etat(true, true, { chaines: [change] }))).toBe('Envoi auto');
     const retire = { ...ch, etapes: ch.etapes.slice(0, 2) };
-    expect(envoi('depasse', etat(false, true, { chaines: [retire] }))).toBe('Envoi manuel');
+    expect(envoi('depasse', etat(true, true, { chaines: [retire] }))).toBe('Envoi manuel');
     const ajoute = { ...ch, etapes: [...ch.etapes, { ...ch.etapes[2], modele: 'depasse_n', modeleProprietaire: 'depasse_n' }] };
-    expect(envoi('p_depasse_n', etat(false, true, { chaines: [ajoute] }))).toBe('Envoi auto');
+    expect(envoi('p_depasse_n', etat(true, true, { chaines: [ajoute] }))).toBe('Envoi auto');
   });
   it('les badges d’usage restent (« Premier mail », « Relance ») ; un suivi à un destinataire', () => {
     const A = reglagesParDefaut('assurance_locataire');
@@ -63,21 +72,23 @@ describe('« Envoi auto » / « Envoi manuel » des modèles — la même foncti
   });
 });
 
-describe('🔴 les deux combinaisons croisées des interrupteurs fonctionnent', () => {
+describe('🔴 les combinaisons des interrupteurs (② sans ① n’existe plus)', () => {
   const R: ReglagesSuivi = { ...reglagesParDefaut('assurance_locataire'), reportJourOuvre: false };
   const ECH = { cle: '12:2027-03-15', date: '2027-03-15', periodiciteMois: 12 };
   const u = (mails: UniteRelance['mails']): UniteRelance => ({ cle: '7-1', lotId: 7, lotCle: 'L7', personne: '1', nom: '_TEST Loc', a: ['loc@exemple.test'], pour: 'locataire',
     logement: '7 rue _TEST', echeances: [ECH], mails });
-  it('premier mail MANUEL + relances AUTO : la chaîne part du premier mail envoyé à la main (il compte comme l’étape 1)', () => {
+  it('🔴🔴 premier mail MANUEL + relances AUTO : n’existe plus — sans ①, le moteur ne lance aucune relance', () => {
+    expect(relancesAutomatiques({ ...R, relancesActives: true }, false)).toBe(false);
+  });
+  it('Automatique : la chaîne part du premier mail envoyé (un premier mail envoyé à la main compte aussi comme l’étape 1)', () => {
     const RA: ReglagesSuivi = { ...R, relancesActives: true };
-    expect(relancesAutomatiques({ ...R, relancesActives: true })).toBe(true);
+    expect(relancesAutomatiques(RA, true)).toBe(true);
     const p = planRelances([u([{ le: '2027-02-10T10:00', modele: 'rappel', a: ['loc@exemple.test'] }])], '2027-02-26', RA, []);
     expect(p.relances.map((x) => [x.etape, x.modele])).toEqual([[2, 'relance']]);
-    // sans premier mail envoyé : aucune relance (la chaîne attend le premier mail, à la main)
     expect(planRelances([u([])], '2027-02-26', RA, []).relances).toEqual([]);
   });
   it('premier mail AUTO + relances MANUELLES : le premier mail part (il ne dépend pas de ②) ; aucune relance automatique', () => {
-    expect(relancesAutomatiques({ ...R, relancesActives: false })).toBe(false);
+    expect(relancesAutomatiques({ ...R, relancesActives: false }, true)).toBe(false);
     const E = reglagesParDefaut('entretiens');
     const l = { cle: '7-1', lotId: 7, lotCle: 'L7', logement: '7 rue _TEST', locataire: { locataireId: 1, occupationId: 31, nom: '_TEST Loc', emails: ['loc@exemple.test'], entree: null },
       colocataires: [], realisations: [], proprietaires: [], mails: [],
@@ -89,16 +100,16 @@ describe('🔴 les deux combinaisons croisées des interrupteurs fonctionnent', 
 describe('🔴🔴 (Arno, 04/12/2026) le choix du mode depuis l’écran du suivi ; suivi inactif → « Envoi manuel »', () => {
   it('chaque mode pose ses deux interrupteurs ; ses noms', () => {
     expect(MODES_AUTOMATISATION.map((m) => [libelleMode(m), interrupteursDuMode(m)])).toEqual([
-      ['Manuel', { premier: false, relances: false }], ['Semi-auto — premier mail auto', { premier: true, relances: false }],
-      ['Semi-auto — relances auto', { premier: false, relances: true }], ['Automatique', { premier: true, relances: true }]]);
+      ['Manuel', { premier: false, relances: false }], ['Semi-auto — premier mail auto', { premier: true, relances: false }], ['Automatique', { premier: true, relances: true }]]);
+    for (const m of MODES_AUTOMATISATION) expect(refusCombinaison(interrupteursDuMode(m))).toBeNull();
     for (const m of MODES_AUTOMATISATION) expect(modeAutomatisation(interrupteursDuMode(m))).toBe(m);
   });
   it('la fenêtre explique en clair : ce qui part tout seul, ce qui reste à la main, l’arrêt au justificatif, les interrupteurs posés ; le rappel « suivi inactif »', () => {
-    const r = explicationMode('semi_relances', true);
-    expect(r[0]).toBe('Le premier mail reste à la main.');
-    expect(r[1]).toContain('Les relances partent toutes seules');
+    const r = explicationMode('semi_premier', true);
+    expect(r[0]).toContain('Le premier mail part tout seul');
+    expect(r[1]).toBe('Les relances restent à la main.');
     expect(r).toContain('Tout s’arrête dès que le justificatif est enregistré.');
-    expect(r.at(-1)).toBe('Valider règle les deux interrupteurs : « Envoi automatique du premier mail » désactivé, « Relances automatiques » activé.');
+    expect(r.at(-1)).toBe('Valider règle les deux interrupteurs : « Envoi automatique du premier mail » activé, « Relances automatiques » désactivé.');
     expect(r.some((x) => x.includes('Inactif'))).toBe(false);
     expect(explicationMode('automatique', false)).toContain('Ce suivi est « Inactif » : rien ne part, quel que soit le mode, tant qu’il n’est pas réactivé.');
     expect(explicationMode('manuel', true)[0]).toBe('Rien ne part tout seul.');

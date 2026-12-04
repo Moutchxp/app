@@ -106,6 +106,8 @@ export async function POST(request: Request): Promise<Response> {
     if (corps?.action === 'interrupteur') {
       if (typeof corps.actif !== 'boolean' || !['rappel', 'alerte', 'alerte_date'].includes(String(corps.sorte))) return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
       const r = await poserInterrupteurSuivi(c, corps.sorte as 'rappel' | 'alerte' | 'alerte_date', corps.actif, auteur);
+      // 🔴🔴 (Arno, 04/12/2026) désactiver ① (« rappel ») désactive ② (jamais de relances automatiques sans le premier mail automatique)
+      if (r.etat === 'ok' && corps.sorte === 'rappel' && !corps.actif) await (await import('../../../../../lib/suivis/modeAutomatisationRepo')).desactiverRelancesAvecPremier(c, auteur);
       return r.etat === 'ok' ? json({ etat: 'ok' }) : json({ etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 537) : rien n’est enregistré.' }, 409);
     }
     // 🔴🔴 (Arno, 21h48, VALIDÉ) la date d'entrée manquante (Assurance locataire) : l'occupation et le bail, seulement s'ils sont vides

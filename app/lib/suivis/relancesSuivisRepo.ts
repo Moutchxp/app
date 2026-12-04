@@ -1,6 +1,7 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
 // 🔴🔴 (Arno, 03/12/2026) un mail de suivi part TOUJOURS avec le bien de sa ligne (sa clé) — sinon rien n'est mis en file, l'échec est journalisé
 import { relancesAutomatiques } from './modeAutomatisation';
+import { premierAutomatiqueActif } from './modeAutomatisationRepo';
 import { exigerBienDuSuivi } from '../location/bienDuSuivi';
 import { brouillonMailSyndic, formulePour } from '../gestion/mailSyndic';
 import { momentParis } from '../location/alerteVingt';
@@ -183,14 +184,16 @@ export async function passeRelancesSuivi(c: CleSuiviReglable, d: DepsRappels = {
   if (!(await moduleSuiviActif(c))) return { etat: 'module_inactif', jour: m.jour };
   if (!(await journalEnvoisDisponible())) return { etat: 'sans_schema', jour: m.jour };
   // 🔴 l'interrupteur des relances DÉSACTIVÉ (défaut) : AUCUN mail, RIEN n'est écrit
-  if (!relancesAutomatiques(r)) return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: 0 };
+  // 🔴🔴 (Arno, 04/12/2026) et jamais sans ① « Envoi automatique du premier mail »
+  const premierActif = await premierAutomatiqueActif(c);
+  if (!relancesAutomatiques(r, premierActif)) return { etat: 'interrupteur_coupe', jour: m.jour, auraientPu: 0 };
   const lignes = await lignesDuSuivi(c, m.jour);
   const avec533 = c === 'entretiens' ? await colonneExisteMemo('gestion_location_rappel_entretien', 'proprietaire_id') : true;
   const biblio = await lireBibliotheque(c);
   const decision = await withTransaction(async (q) => {
     await q('SELECT pg_advisory_xact_lock(541, $1::int)', [VERROU[c]]);
     const relu = await lireReglagesSuivi(c, q);
-    if (!relancesAutomatiques(relu) || !(await moduleSuiviActif(c))) return { mails: [] as RelancePrevue[][], arrets: 0 };
+    if (!relancesAutomatiques(relu, await premierAutomatiqueActif(c)) || !(await moduleSuiviActif(c))) return { mails: [] as RelancePrevue[][], arrets: 0 };
     const journal = await journalDesEnvois(c, q);
     const plan = planRelances(unitesDesLignes(c, lignes, m.jour, relu), m.jour, relu, journal,
       { exclus: premiersDuJour(c, lignes, m.jour, relu, journal), refusModele: (mod, u) => refusRelance(c, lignes.find((l) => l.cle === u.cle), mod, u, m.jour, biblio), cote: (mod, pour) => coteDuModeleSuivi(c, mod, pour, biblio) });

@@ -55,15 +55,18 @@ async function poster(url: string, corps: Record<string, unknown>): Promise<stri
 export async function poserMode(suivi: CleSuiviReglable, avant: EtatAutomatisation, m: ModeAutomatisation): Promise<string | null> {
   const cible = interrupteursDuMode(m);
   const cfg = CONFIGS_SUIVIS[suivi]!;
+  // 🔴🔴 (04/12/2026) jamais ② sans ① : on retire ② AVANT ①, on pose ① AVANT ②
+  const poserPremier = (actif: boolean): Promise<string | null> => poster(cfg.apiEcriture, suivi === 'entretiens' ? { action: 'interrupteur', actif } : { action: 'interrupteur', sorte: 'rappel', actif, ...cfg.corpsEcriture });
+  const poserRelances = (actif: boolean): Promise<string | null> => poster(API_SUIVIS, { action: 'relances-interrupteur', suivi, actif });
+  const etapes: (() => Promise<string | null>)[] = [];
+  if (!cible.relances && avant.relances) etapes.push(() => poserRelances(false));
+  if (cible.premier !== avant.premier) etapes.push(() => poserPremier(cible.premier));
+  if (cible.relances && !avant.relances) etapes.push(() => poserRelances(true));
   let fait = 0;
-  if (cible.premier !== avant.premier) {
-    const refus = await poster(cfg.apiEcriture, suivi === 'entretiens' ? { action: 'interrupteur', actif: cible.premier } : { action: 'interrupteur', sorte: 'rappel', actif: cible.premier, ...cfg.corpsEcriture });
-    if (refus !== null) return `${refus} Rien n’a été modifié.`;
+  for (const e of etapes) {
+    const refus = await e();
+    if (refus !== null) return fait > 0 ? `${refus} Une partie a été enregistrée : le mode affiché est l’état réel.` : `${refus} Rien n’a été modifié.`;
     fait++;
-  }
-  if (cible.relances !== avant.relances) {
-    const refus = await poster(API_SUIVIS, { action: 'relances-interrupteur', suivi, actif: cible.relances });
-    if (refus !== null) return fait > 0 ? `${refus} L’envoi automatique du premier mail a été ${cible.premier ? 'activé' : 'désactivé'} ; les relances n’ont pas changé.` : `${refus} Rien n’a été modifié.`;
   }
   return null;
 }

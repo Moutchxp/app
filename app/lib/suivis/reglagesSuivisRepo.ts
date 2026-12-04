@@ -1,4 +1,5 @@
 import { query, withTransaction, type RequeteTx } from '../db/client';
+import { refusCombinaison } from './modeAutomatisation';
 import type { Auteur } from '../gestion/gestes';
 import { colonneExisteMemo } from '../location/sondeLocation';
 import { chainesDeDepart, differencesReglages, menuDuSuivi, reglagesParDefaut, verifierReglages, type CleSuiviReglable, type ReglagesSuivi } from './reglagesSuivis';
@@ -154,6 +155,12 @@ export async function enregistrerReglagesSuivi(c: CleSuiviReglable, brut: unknow
 /** L'interrupteur des relances automatiques d'un suivi (journalisé : « Relances automatiques : désactivées → activées »). */
 export async function poserRelancesActives(c: CleSuiviReglable, actif: boolean, auteur: Auteur): Promise<IssueReglages> {
   if (!(await reglagesDisponibles())) return { etat: 'sans_schema', motif: SANS_541 };
+  // 🔴🔴 (Arno, 04/12/2026) ② ne s'active JAMAIS sans ① (la règle de `modeAutomatisation`, la même que l'écran et le moteur)
+  if (actif) {
+    const { premierAutomatiqueActif } = await import('./modeAutomatisationRepo');
+    const refus = refusCombinaison({ premier: await premierAutomatiqueActif(c), relances: true });
+    if (refus !== null) return { etat: 'refus', motif: `${refus} Rien n’a été modifié.` };
+  }
   return withTransaction(async (q) => {
     const avant = await lireReglagesSuivi(c, q, { verrouiller: true });
     const n = await ecrireReglagesTx(q, c, avant, { ...avant, relancesActives: actif }, auteur);

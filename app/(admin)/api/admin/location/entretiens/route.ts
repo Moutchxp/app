@@ -89,6 +89,8 @@ export async function POST(request: Request): Promise<Response> {
     if (corps?.action === 'interrupteur') {
       if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
       const r = await poserInterrupteur(corps.actif, auteur);
+      // 🔴🔴 (Arno, 04/12/2026) désactiver ① désactive ② (jamais de relances automatiques sans le premier mail automatique)
+      if (r.etat === 'ok' && !corps.actif) await (await import('../../../../../lib/suivis/modeAutomatisationRepo')).desactiverRelancesAvecPremier('entretiens', auteur);
       return r.etat === 'ok' ? json({ etat: 'ok' }) : json({ etat: 'sans_schema', motif: 'Mise à jour de la base à appliquer (migration 529) : rien n’est enregistré.' }, 409);
     }
     // 🔴🔴 (Arno, 01/12/2026, 17h29) la date anniversaire manquante, saisie depuis l'écran : la donnée du formulaire du bien (source unique)

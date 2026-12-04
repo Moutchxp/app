@@ -25,13 +25,15 @@ let relancesActivesLues = false; let modelesEnPlus: Record<string, unknown>[] = 
 const permisDe = (c: CleSuiviReglable) => destinatairesReelsDuSuivi(c).map((pour) => { const x = modelesPermisChaine(c, pour);
   return { pour, avant: [...x.avant.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })), ...ajoutesAvant], apres: x.apres.map((m) => ({ cle: m, libelle: libelleEtape(c, m, pour) })) }; });
 let container: HTMLDivElement; let root: Root;
-const inter = { actif: false, poseLe: null, posePar: null, journal: [] };
+/** 🔴 (04/12/2026) ① « Envoi automatique du premier mail », tel que les routes le lisent (annuels : `inter` ; Entretiens : `rappelsEntretien`) */
+let premierLu = false;
+const inter = { get actif() { return premierLu; }, poseLe: null, posePar: null, journal: [] };
 const annuel = (quinze: boolean) => ({ disponible: true, jour: quinze ? '2027-09-15' : '2026-12-04', ...(quinze ? { quinzeSeptembre: true, jourAlertes: '2026-12-04' } : {}),
   rappel: { interrupteur: inter, prevus: [{ cle: '5-p2', logement: '5 rue _TEST', nom: '_TEST Martin', a: ['martin@exemple.test'], echeance: '2026-12-18', ...(quinze ? { biens: 2 } : {}) }],
     ignores: [{ cle: '6-p3', logement: '6 rue _TEST', nom: '_TEST Roux', motif: 'adresse e-mail manquante' }], passages: [{ jour: '2026-12-03', sorte: 'interrupteur_coupe', envoyes: 0, ignores: 1, le: '03/12/2026 09:05' }] },
   alerte: { interrupteur: inter, prevues: [], passages: [] } });
 beforeEach(() => {
-  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = [];
+  posts = []; relancesAjoutees = []; ajoutesAvant = []; relancesActivesLues = false; modelesEnPlus = []; premierLu = false;
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     const url = String(u);
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -53,7 +55,7 @@ beforeEach(() => {
         envois: [{ le: '03/12/2026 09:06', jour: '2026-12-03', sorte: 'premier', rang: null, raison: null, modele: 'rappel', logement: '5 rue _TEST', personne: 'p2' }],
         journal: [{ le: '03/12/2026 10:00', libelle: 'Premier mail : jours avant l’échéance', ancienne: '15', nouvelle: '20', par: 'a.jorel@sansvisavis.com' }], permisChaines: permisDe(c), categories: configDeDepart(c) });
     }
-    if (url.includes('rappelsEntretien=')) return ok({ disponible: true, interrupteur: { actif: false, poseLe: null, posePar: null }, jour: '2026-12-04', reglages: reglagesParDefaut('entretiens'),
+    if (url.includes('rappelsEntretien=')) return ok({ disponible: true, interrupteur: { actif: premierLu, poseLe: null, posePar: null }, jour: '2026-12-04', reglages: reglagesParDefaut('entretiens'),
       rappels: [], ignores: [{ cle: '8-2', logement: '8 rue _TEST', locataire: '_TEST Petit', raison: 'date_depassee', entretiens: ['Chaudière'], motif: 'date anniversaire dépassée : le modèle « Entretien dépassé — urgence » est à envoyer à la main' }], passages: [] });
     if (url.includes('alertesEntretien=')) return ok({ disponible: true, interrupteur: { actif: false, poseLe: null, posePar: null }, jour: '2026-12-04', destinataire: 'gestion@criterimmo.fr', alertes: [], passages: [], cadence: 15 });
     if (url.includes('alertesDateEntretien=')) return ok({ disponible: true, actif: true, poseLe: null, posePar: null, journal: [] });
@@ -138,8 +140,25 @@ describe('🔴🔴 les cartes', () => {
     expect((container.querySelector('[data-reglage="chaine.commun.0.delaiJours"]') as HTMLInputElement).value).toBe('45');
     expect(container.querySelectorAll('[data-erreur-champ]')).toHaveLength(0);
   });
-  it('l’interrupteur des relances : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {
+  it('🔴🔴 ① désactivé : ② GRISÉ, avec « Activez d’abord l’envoi automatique du premier mail. » ; rien ne s’envoie', async () => {
     await monter('assurance-pno');
+    expect((container.querySelector('[data-rlc-bascule]') as HTMLInputElement).disabled).toBe(true);
+    expect(container.querySelector('[data-relances-grise]')?.textContent).toBe('Activez d’abord l’envoi automatique du premier mail.');
+    expect(posts).toEqual([]);
+  });
+  it('🔴🔴 désactiver ① alors que ② est activé : l’avertissement « Les relances automatiques seront aussi désactivées. » avant', async () => {
+    premierLu = true; relancesActivesLues = true;
+    await monter('assurance-pno');
+    expect(container.querySelector('[data-relances-grise]')).toBeNull();
+    await act(async () => { (container.querySelector('[data-rps-rappel-bascule]') as HTMLInputElement).click(); }); await calmer();
+    expect(container.querySelector('[data-rps-rappel-confirmer]')?.textContent).toMatch(/^Les relances automatiques seront aussi désactivées\. /);
+    await act(async () => { (container.querySelector('[data-rps-rappel-annuler]') as HTMLButtonElement).click(); }); await calmer();
+    expect(posts).toEqual([]);
+  });
+  it('l’interrupteur des relances (① activé) : activer demande une confirmation ; « Annuler » ne pose rien ; « Activer » l’envoie', async () => {
+    premierLu = true;
+    await monter('assurance-pno');
+    expect(container.querySelector('[data-relances-grise]')).toBeNull();
     await act(async () => { (container.querySelector('[data-rlc-bascule]') as HTMLInputElement).click(); }); await calmer();
     expect(container.querySelector('[data-rlc-confirmer]')?.textContent).toContain('RÉELLEMENT');
     await act(async () => { (container.querySelector('[data-rlc-annuler]') as HTMLButtonElement).click(); }); await calmer();
@@ -327,21 +346,23 @@ describe('🔴🔴 (Arno, 03/12/2026, 545 ; la chaîne, 04/12/2026) le plafond e
 });
 
 describe('🔴🔴 (Arno, 04/12/2026) le mode d’automatisation en tête de page ; les badges des modèles suivent la saisie, sans rechargement', () => {
-  it('en tête : « Manuel » (① et ② désactivés) ; ② activé : « Semi-auto — relances auto »', async () => {
+  it('en tête : « Manuel » (① et ② désactivés) ; ① activé : « Semi-auto — premier mail auto » ; ① et ② : « Automatique »', async () => {
     await monter('entretiens');
     expect(container.querySelector('[data-page-suivi="entretiens"] .pls-tete [data-mode-auto]')?.textContent).toBe('Manuel');
+    act(() => { root.unmount(); }); root = createRoot(container); premierLu = true;
+    await monter('assurance-pno');
+    expect(container.querySelector('[data-page-suivi] .pls-tete [data-mode-auto]')?.textContent).toBe('Semi-auto — premier mail auto');
     act(() => { root.unmount(); }); root = createRoot(container); relancesActivesLues = true;
     await monter('assurance-pno');
-    const page = container.querySelector('[data-page-suivi]');
-    expect(page?.querySelector('.pls-tete [data-mode-auto]')?.textContent).toBe('Semi-auto — relances auto');
+    expect(container.querySelector('[data-page-suivi] .pls-tete [data-mode-auto]')?.textContent).toBe('Automatique');
   });
-  it('② activé : « Relance — entretien à prévoir » porte « Envoi auto » ; retiré de la chaîne (pas encore enregistré) : « Envoi manuel (non enregistré) », sans relecture', async () => {
-    relancesActivesLues = true;
+  it('① et ② activés : « Relance — entretien à prévoir » porte « Envoi auto » ; retiré de la chaîne (pas encore enregistré) : « Envoi manuel (non enregistré) », sans relecture', async () => {
+    relancesActivesLues = true; premierLu = true;
     modelesEnPlus = [{ cle: 'relance', nom: 'Relance — entretien à prévoir', reserve: 'rappel', libelleReserve: 'Rappels — date non dépassée', origine: 'systeme', pour: 'locataire', modifie: false,
       badges: ['Relance', 'Envoi manuel'], gabarit: { objet: 'R', corps: 'R' }, apercu: null, versions: [] }];
     await monter('entretiens');
     const badges = (cle: string) => [...container.querySelectorAll(`[data-modele="${cle}"] [data-badge]`)].map((b) => b.textContent);
-    expect([badges('rappel'), badges('relance')]).toEqual([['Premier mail', 'Envoi manuel'], ['Relance', 'Envoi auto']]);
+    expect([badges('rappel'), badges('relance')]).toEqual([['Premier mail', 'Envoi auto'], ['Relance', 'Envoi auto']]);
     const lectures = (global.fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
     await act(async () => { (container.querySelector('[data-chaine-retirer="commun.1"]') as HTMLButtonElement).click(); }); await calmer();
     expect(badges('relance')).toEqual(['Envoi manuel (non enregistré)']);

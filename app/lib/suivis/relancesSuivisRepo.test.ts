@@ -9,7 +9,7 @@ import { reglagesParDefaut, type ReglagesSuivi } from './reglagesSuivis';
  *   · l'enregistrement des réglages : relu sous verrou, une ligne de journal par changement (qui, ancienne → nouvelle) ;
  *   · le justificatif enregistré : un arrêt au journal des envois. ══
  */
-const h = vi.hoisted(() => ({ sql: [] as { s: string; p: unknown[] }[], reglages: null as null | ReglagesSuivi, lignes: [] as unknown[], journal: [] as unknown[], file: [] as unknown[] }));
+const h = vi.hoisted(() => ({ sql: [] as { s: string; p: unknown[] }[], reglages: null as null | ReglagesSuivi, lignes: [] as unknown[], journal: [] as unknown[], file: [] as unknown[], premier: true }));
 async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string, unknown>[]; rowCount?: number }> {
   const s = sql.replace(/\s+/g, ' ').trim();
   h.sql.push({ s, p });
@@ -34,9 +34,11 @@ async function q(sql: string, p: unknown[] = []): Promise<{ rows: Record<string,
 vi.mock('../db/client', () => ({ query: (s: string, p?: unknown[]) => q(s, p), withTransaction: async (f: (x: typeof q) => unknown) => f(q) }));
 vi.mock('../location/sondeLocation', () => ({ colonneExisteMemo: async () => true }));
 vi.mock('./modulesSuivisRepo', () => ({ moduleSuiviActif: async () => true }));
+// 🔴🔴 (04/12/2026) ① « Envoi automatique du premier mail » : les relances automatiques ne partent jamais sans lui
+vi.mock('./modeAutomatisationRepo', () => ({ premierAutomatiqueActif: async () => h.premier }));
 vi.mock('../location/suiviEntretienRepo', () => ({ lireSuiviEntretiens: async () => ({ lignes: h.lignes }) }));
 const { passeRelancesSuivi, unitesDesLignes } = await import('./relancesSuivisRepo');
-const { enregistrerReglagesSuivi, lireReglagesSuivi, noterArretJustificatif } = await import('./reglagesSuivisRepo');
+const { enregistrerReglagesSuivi, lireReglagesSuivi, noterArretJustificatif, poserRelancesActives } = await import('./reglagesSuivisRepo');
 
 const ligne = (): LigneEntretien => ({ cle: '7-1', lotId: 7, lotCle: 'L7', logement: '7 rue _TEST', locataire: { locataireId: 1, occupationId: 3, nom: '_TEST Durand', emails: ['durand@exemple.test'], entree: null, telephones: [] },
   echeances: [{ entretienId: 12, sorte: 'chaudiere', nom: null, dateAnniversaire: '2027-01-15', periodiciteMois: 12, issueDUneRealisation: false }], realisations: [],
@@ -44,11 +46,17 @@ const ligne = (): LigneEntretien => ({ cle: '7-1', lotId: 7, lotCle: 'L7', logem
 const A_11H = new Date('2026-12-11T09:30:00Z'); // vendredi 11/12/2026, 10 h 30 à Paris
 const ecritures = () => h.sql.filter((x) => /^(INSERT|UPDATE|DELETE)/.test(x.s));
 const deps = { maintenant: A_11H, enFile: vi.fn(async (d: unknown) => { h.file.push(d); return 1; }), lancer: () => undefined, signature: async () => '' };
-beforeEach(() => { h.sql = []; h.reglages = null; h.lignes = [ligne()]; h.journal = []; h.file = []; });
+beforeEach(() => { h.sql = []; h.reglages = null; h.lignes = [ligne()]; h.journal = []; h.file = []; h.premier = true; });
 
 describe('🔴🔴 la passe des relances', () => {
   it('relances DÉSACTIVÉES (le réglage par défaut) : AUCUN mail, RIEN n’est écrit', async () => {
     h.reglages = reglagesParDefaut('entretiens');
+    expect(await passeRelancesSuivi('entretiens', deps)).toEqual({ etat: 'interrupteur_coupe', jour: '2026-12-11', auraientPu: 0 });
+    expect(ecritures()).toEqual([]);
+    expect(h.file).toEqual([]);
+  });
+  it('🔴🔴 (Arno, 04/12/2026) ② activé mais ① désactivé (la combinaison interdite) : le moteur ne lance AUCUNE relance, rien n’est écrit', async () => {
+    h.reglages = { ...reglagesParDefaut('entretiens'), relancesActives: true }; h.premier = false;
     expect(await passeRelancesSuivi('entretiens', deps)).toEqual({ etat: 'interrupteur_coupe', jour: '2026-12-11', auraientPu: 0 });
     expect(ecritures()).toEqual([]);
     expect(h.file).toEqual([]);
@@ -87,6 +95,15 @@ describe('🔴🔴 la passe des relances', () => {
 });
 
 describe('🔴🔴 les réglages en base', () => {
+  it('🔴🔴 (Arno, 04/12/2026) le serveur REFUSE ② sans ① ; avec ①, ② s’active ; ② se désactive toujours', async () => {
+    h.reglages = reglagesParDefaut('assurance_locataire'); h.premier = false;
+    expect(await poserRelancesActives('assurance_locataire', true, { id: 5, libelle: '_TEST a.jorel' })).toEqual({ etat: 'refus', motif: 'Activez d’abord l’envoi automatique du premier mail. Rien n’a été modifié.' });
+    expect(ecritures()).toEqual([]);
+    h.premier = true;
+    expect(await poserRelancesActives('assurance_locataire', true, { id: 5, libelle: '_TEST a.jorel' })).toMatchObject({ etat: 'ok', changements: 1 });
+    h.sql = []; h.reglages = { ...reglagesParDefaut('assurance_locataire'), relancesActives: true }; h.premier = false;
+    expect(await poserRelancesActives('assurance_locataire', false, { id: 5, libelle: '_TEST a.jorel' })).toMatchObject({ etat: 'ok', changements: 1 });
+  });
   it('sans ligne : les valeurs d’avant', async () => {
     expect(await lireReglagesSuivi('assurance_pno')).toEqual(reglagesParDefaut('assurance_pno'));
   });

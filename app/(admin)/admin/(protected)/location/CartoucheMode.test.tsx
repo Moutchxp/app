@@ -35,9 +35,9 @@ const calmer = async () => { await act(async () => { for (let i = 0; i < 12; i++
 const lu = () => { const c = container.querySelector('[data-mode-auto]') as HTMLElement | null; return c === null ? null : [c.textContent, c.getAttribute('data-mode-teinte')]; };
 
 describe('le cartouche du mode', () => {
-  it('les quatre modes et le suivi inactif : texte, couleur, info-bulle', async () => {
+  it('🔴🔴 les TROIS modes et le suivi inactif : texte, couleur, info-bulle', async () => {
     const cas: [boolean, boolean, boolean, string, string][] = [[false, false, true, 'Manuel', 'manuel'], [true, false, true, 'Semi-auto — premier mail auto', 'semi'],
-      [false, true, true, 'Semi-auto — relances auto', 'semi'], [true, true, true, 'Automatique', 'automatique'], [true, true, false, 'Manuel — suivi inactif', 'inactif']];
+      [false, true, true, 'Manuel', 'manuel'], [true, true, true, 'Automatique', 'automatique'], [true, true, false, 'Manuel — suivi inactif', 'inactif']];
     for (const [premier, relances, suiviActif, texte, teinte] of cas) {
       await act(async () => { root.render(createElement(CartoucheMode, { etat: { premier, relances }, suiviActif })); });
       expect(lu()).toEqual([texte, teinte]);
@@ -48,9 +48,9 @@ describe('le cartouche du mode', () => {
     await act(async () => { root.render(createElement(CartoucheModeSuivi, { suivi: 'entretiens', compact: true })); }); await calmer();
     expect(lu()).toEqual(['Manuel', 'manuel']);
     expect(container.querySelector('.cmo--compact')).not.toBeNull();
-    etat = { actif: true, premier: false, relances: true };
+    etat = { actif: true, premier: true, relances: false };
     await act(async () => { annoncerModulesModifies(); }); await calmer();
-    expect(lu()).toEqual(['Semi-auto — relances auto', 'semi']);
+    expect(lu()).toEqual(['Semi-auto — premier mail auto', 'semi']);
     etat = { actif: false, premier: false, relances: true };
     await act(async () => { annoncerModulesModifies(); }); await calmer();
     expect(lu()).toEqual(['Manuel — suivi inactif', 'inactif']);
@@ -63,13 +63,14 @@ describe('le cartouche du mode', () => {
 
 describe('🔴🔴 (Arno, 04/12/2026) le BOUTON DE MODE de l’écran du suivi', () => {
   const bouton = () => container.querySelector('[data-bouton-mode] .bmo-bouton') as HTMLButtonElement;
-  it('au format de « Actif / Inactif » ; clic : les quatre modes, l’actuel coché', async () => {
+  it('au format de « Actif / Inactif » ; clic : les TROIS modes (plus « Semi-auto — relances auto »), l’actuel coché', async () => {
     await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
     expect(bouton().textContent).toContain('Manuel');
     expect(CSS_CARTOUCHE_MODE).toContain('.bmo-bouton{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:4px 12px;border-radius:999px;border-width:1px;border-style:solid;font:inherit;font-weight:700;');
     await act(async () => { bouton().click(); });
     expect([...container.querySelectorAll('[data-option-mode]')].map((o) => [o.textContent, o.getAttribute('aria-checked')])).toEqual([
-      ['✓Manuel', 'true'], ['Semi-auto — premier mail auto', 'false'], ['Semi-auto — relances auto', 'false'], ['Automatique', 'false']]);
+      ['✓Manuel', 'true'], ['Semi-auto — premier mail auto', 'false'], ['Automatique', 'false']]);
+    expect(container.querySelector('[data-option-mode="semi_relances"]')).toBeNull();
   });
   it('un mode choisi : la fenêtre l’explique ; « Annuler » ne change rien (aucun envoi au serveur)', async () => {
     await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
@@ -98,13 +99,18 @@ describe('🔴🔴 (Arno, 04/12/2026) le BOUTON DE MODE de l’écran du suivi',
     await choisir('semi_premier');
     expect(posts).toEqual([{ url: '/api/admin/location/suivis', corps: { action: 'relances-interrupteur', suivi: 'assurance_locataire', actif: false } }]);
     expect(bouton().textContent).toContain('Semi-auto — premier mail auto');
+    // 🔴🔴 jamais ② sans ① : de « Automatique » à « Manuel », ② est retiré AVANT ①
+    await choisir('automatique'); posts = [];
+    await choisir('manuel');
+    expect(posts.map((p) => p.corps.action)).toEqual(['relances-interrupteur', 'interrupteur']);
+    expect(bouton().textContent).toContain('Manuel');
   });
   it('suivi inactif : le bouton le dit, la fenêtre rappelle que rien ne part', async () => {
     etat = { actif: false, premier: false, relances: false };
     await act(async () => { root.render(createElement(BoutonModeSuivi, { suivi: 'assurance_locataire' })); }); await calmer();
     expect(bouton().textContent).toContain('Manuel — suivi inactif');
     await act(async () => { bouton().click(); });
-    await act(async () => { (container.querySelector('[data-option-mode="semi_relances"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-option-mode="semi_premier"]') as HTMLButtonElement).click(); });
     expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('Ce suivi est « Inactif » : rien ne part');
   });
 });

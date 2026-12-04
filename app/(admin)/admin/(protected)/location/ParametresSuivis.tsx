@@ -18,6 +18,7 @@ import { BlocAlertesSuivi, poserInterrupteurAnnuel, type ApercuSuiviAnnuel, type
 import { CarteModelesSuivi, CSS_MODELES, type EnvoiDesModeles } from './ModelesSuivi';
 import { CarteCategoriesSuivi, type EtatCategories } from './CategoriesSuivi';
 import { CartoucheMode } from './CartoucheMode';
+import { ACTIVEZ_D_ABORD_PREMIER, relancesActivables, RELANCES_AUSSI_DESACTIVEES } from '../../../../lib/suivis/modeAutomatisation';
 import { annoncerModulesModifies, useModulesSuivis } from './InterrupteurModule';
 
 /**
@@ -296,7 +297,7 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
           defaut={tf ? 'réglage par défaut : le mail du 15 septembre ne part pas' : 'réglage par défaut : aucun rappel automatique ne part'}
           onDemande={(v) => { setMessage(null); setConfirmer({ sorte: 'premier', actif: v }); }} onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser('premier', v); }}
           motActiver={tf ? 'Activer le mail du 15 septembre' : 'Activer l’envoi automatique'}
-          texteConfirmer={(v) => (!v ? (cle === 'entretiens' ? 'Plus aucun rappel automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.' : 'Plus rien ne partira automatiquement. Les mails déjà partis restent dans les échanges et l’historique des biens.')
+          texteConfirmer={(v) => (!v ? (r.relancesActives ? `${RELANCES_AUSSI_DESACTIVEES} ` : '') + (cle === 'entretiens' ? 'Plus aucun rappel automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.' : 'Plus rien ne partira automatiquement. Les mails déjà partis restent dans les échanges et l’historique des biens.')
             : tf ? `Le mail du 15 septembre partira RÉELLEMENT aux propriétaires, depuis gestion@, le ${dateFr(vue.jour)} ${texteCreneau(r)} : un mail par propriétaire, qui liste tous ses biens en attente — ${n} mail${n > 1 ? 's' : ''}, d’après l’aperçu. Rien n’est envoyé pour une année déjà passée.`
               : `Les rappels partiront RÉELLEMENT aux ${qui}, depuis gestion@, à partir du prochain passage (${r.reportJourOuvre ? 'un jour ouvré, ' : ''}${texteCreneau(r)}) : ${n} mail${n > 1 ? 's' : ''} au prochain passage, d’après l’aperçu ci-dessous.`)} />
         <div className="pls-champs">
@@ -319,12 +320,15 @@ function PageSuivi({ cle }: { cle: CleSuiviReglable }) {
       </Carte>
 
       <Carte numero={2} titre="Relances automatiques" donnee="relances">
-        <BasculeConfirmee prefixe="rlc" titre="Relances automatiques" etat={{ actif: r.relancesActives, poseLe: null, posePar: null }} disponible={d.disponible} envoi={envoi}
+        {/* 🔴🔴 (Arno, 04/12/2026) ② ne s'active QUE si ① l'est : grisé sinon, avec la phrase (la règle de `modeAutomatisation`, la même que le serveur et le moteur) */}
+        <BasculeConfirmee prefixe="rlc" titre="Relances automatiques" etat={{ actif: r.relancesActives, poseLe: null, posePar: null }}
+          disponible={d.disponible && (relancesActivables(vue.interrupteur.actif) || r.relancesActives)} envoi={envoi}
           confirmer={confirmer?.sorte === 'relances' ? confirmer.actif : null} defaut={r.relancesActives ? 'les relances partent' : 'réglage par défaut : aucune relance ne part'}
           onDemande={(v) => { setMessage(null); setConfirmer({ sorte: 'relances', actif: v }); }} onAnnuler={() => setConfirmer(null)} onValider={(v) => { void poser('relances', v); }}
           motActiver="Activer les relances"
           texteConfirmer={(v) => (v ? `Les relances partiront RÉELLEMENT aux ${qui}, depuis gestion@, ${texteCreneau(r)}, selon les délais ci-dessous : ${d.relances.relances.length} relance${d.relances.relances.length > 1 ? 's' : ''} au prochain passage, d’après l’aperçu. Elles s’arrêtent dès que le justificatif est enregistré.`
             : 'Plus aucune relance automatique ne partira. Les mails déjà partis restent dans les échanges et l’historique des biens.')} />
+        {!relancesActivables(vue.interrupteur.actif) && !r.relancesActives && <p className="pls-grise" role="note" data-relances-grise>{ACTIVEZ_D_ABORD_PREMIER}</p>}
         {/* 🔴🔴 (Arno, 04/12/2026) LA CHAÎNE D'ESCALADE, une par destinataire — à la place des blocs « Après … » (séries par modèle du 03/12) */}
         {d.categories !== undefined && <ChainesRelances suivi={cle} saisies={saisieRangee(saisie, d.categories).chaines} onChange={(chaines) => maj({ chaines })} premier={saisie} onPremier={(x) => maj(x)}
           permis={d.permisChaines ?? []} erreurs={erreurs} erreurDe={erreurDe} config={d.categories}
@@ -439,6 +443,7 @@ export const CSS_SUIVIS = `
 .pls-sous-onglet:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
 .pls-page{display:flex;flex-direction:column;gap:14px}
 .pls-nom{margin:0}
+.pls-grise{margin:0;font-weight:700;font-size:.88rem;color:var(--color-svv-muted)}
 .pls-tete{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .pls-carte{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--color-svv-line);border-radius:14px;background:var(--color-svv-surface)}
 .pls-titre{display:flex;align-items:center;gap:8px;margin:0;font-size:1.05rem}

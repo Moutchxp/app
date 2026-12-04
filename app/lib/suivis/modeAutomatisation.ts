@@ -3,32 +3,44 @@ import { cleModeleReglage, type CleSuiviReglable } from './reglagesSuivis';
 
 /**
  * ══ 🔴🔴 LE MODE D'AUTOMATISATION D'UN SUIVI ET L'« ENVOI AUTO » DE SES MODÈLES (Arno, 04/12/2026). PUR — LA SEULE SOURCE. ═══════════════════════════════════
- * Deux interrupteurs indépendants : ① « Envoi automatique du premier mail », ② « Relances automatiques ». D'eux seuls :
- *   · le MODE : « Manuel » (aucun), « Semi-auto » (un seul — « premier mail auto » ou « relances auto »), « Automatique » (les deux) ; un suivi « Inactif »
- *     n'envoie rien, quels que soient les interrupteurs : « Manuel — suivi inactif » ;
+ * Deux interrupteurs : ① « Envoi automatique du premier mail », ② « Relances automatiques ». D'eux seuls :
+ *   · le MODE — 🔴🔴 TROIS SEULEMENT (Arno, 04/12/2026 : « Semi-auto — relances auto » supprimé, « il ne sert à rien ») : « Manuel » (aucun), « Semi-auto —
+ *     premier mail auto » (① seul), « Automatique » (① et ②) ; un suivi « Inactif » n'envoie rien : « Manuel — suivi inactif » ;
+ *   · 🔴🔴 LA COMBINAISON INTERDITE : ② activé avec ① désactivé ne peut plus exister — l'écran grise ②, le serveur la refuse, désactiver ① désactive ②, et le
+ *     moteur ne lance aucune relance sans ① (`relancesAutomatiques`) ; les mêmes règles ici pour les trois ;
  *   · les modèles qui partent TOUT SEULS (« Envoi auto ») : le modèle du premier mail si ① est activé ; chaque modèle d'une étape de relance (après le premier
  *     mail, les deux versions d'une suite commune) si ② est activé — les autres : « Envoi manuel ».
  * Le moteur des relances lit les mêmes fonctions (`relancesAutomatiques`, `modelePour`) : l'écran ne peut pas dire autre chose que ce qui part.
  * ⚠️ AUCUN IMPORT QUI TIRE `pg` (l'écran le lit).
  */
 export interface EtatAutomatisation { /** ① */ premier: boolean; /** ② */ relances: boolean }
-export type ModeAutomatisation = 'manuel' | 'semi_premier' | 'semi_relances' | 'automatique';
+export type ModeAutomatisation = 'manuel' | 'semi_premier' | 'automatique';
 
-/** ② : les relances automatiques partent-elles ? (le moteur des relances le lit) PUR. */
-export const relancesAutomatiques = (r: { relancesActives: boolean }): boolean => r.relancesActives === true;
+/** La phrase sous ② grisé, et le refus du serveur. */
+export const ACTIVEZ_D_ABORD_PREMIER = 'Activez d’abord l’envoi automatique du premier mail.';
+/** L'avertissement avant de désactiver ① quand ② est activé. */
+export const RELANCES_AUSSI_DESACTIVEES = 'Les relances automatiques seront aussi désactivées.';
+/** Le motif de la conversion des états existants (migration 548). */
+export const MOTIF_SEMI_RELANCES_SUPPRIME = 'mode Semi-auto — relances auto supprimé';
 
-/** Le mode, d'après les deux interrupteurs. PUR. */
+/** ② peut-il être activé ? Seulement si ① l'est. PUR. */
+export const relancesActivables = (premier: boolean): boolean => premier === true;
+/** Le refus d'une combinaison : ② activé sans ① ; `null` : permise. PUR. */
+export const refusCombinaison = (e: EtatAutomatisation): string | null => (e.relances && !e.premier ? ACTIVEZ_D_ABORD_PREMIER : null);
+/** ② : les relances automatiques partent-elles ? Il faut ② ET ① (le moteur des relances le lit). PUR. */
+export const relancesAutomatiques = (r: { relancesActives: boolean }, premier: boolean): boolean => r.relancesActives === true && relancesActivables(premier);
+
+/** Le mode, d'après les deux interrupteurs (② sans ① ne part pas : « Manuel »). PUR. */
 export function modeAutomatisation(e: EtatAutomatisation): ModeAutomatisation {
   if (e.premier && e.relances) return 'automatique';
   if (e.premier) return 'semi_premier';
-  if (e.relances) return 'semi_relances';
   return 'manuel';
 }
 
 export interface CartoucheMode {
   /** la couleur du cartouche (« inactif » : le suivi est coupé) */ teinte: 'manuel' | 'semi' | 'automatique' | 'inactif';
   mode: ModeAutomatisation; libelle: string; precision: string | null;
-  /** le texte du cartouche : « Semi-auto — relances auto », « Manuel — suivi inactif » */ texte: string;
+  /** le texte du cartouche : « Semi-auto — premier mail auto », « Manuel — suivi inactif » */ texte: string;
   infobulle: string;
 }
 const etatMot = (v: boolean): string => (v ? 'activé' : 'désactivé');
@@ -43,7 +55,6 @@ export function cartoucheMode(e: EtatAutomatisation, suiviActif = true): Cartouc
   const t = {
     manuel: { libelle: 'Manuel', precision: null, explication: 'Aucun mail ne part tout seul : le premier mail et les relances s’envoient à la main.' },
     semi_premier: { libelle: 'Semi-auto', precision: 'premier mail auto', explication: 'Le premier mail part automatiquement ; les relances s’envoient à la main.' },
-    semi_relances: { libelle: 'Semi-auto', precision: 'relances auto', explication: 'Le premier mail s’envoie à la main ; les relances partent automatiquement, à partir du premier mail envoyé.' },
     automatique: { libelle: 'Automatique', precision: null, explication: 'Le premier mail et les relances partent automatiquement.' },
   }[mode];
   return { teinte: mode === 'automatique' ? 'automatique' : mode === 'manuel' ? 'manuel' : 'semi', mode, libelle: t.libelle, precision: t.precision,
@@ -51,10 +62,10 @@ export function cartoucheMode(e: EtatAutomatisation, suiviActif = true): Cartouc
 }
 
 // ── LE CHOIX DU MODE DEPUIS L'ÉCRAN DU SUIVI (Arno, 04/12/2026) ─────────────────────────────────────────────────────────────────────────────────────────
-export const MODES_AUTOMATISATION: readonly ModeAutomatisation[] = ['manuel', 'semi_premier', 'semi_relances', 'automatique'];
+export const MODES_AUTOMATISATION: readonly ModeAutomatisation[] = ['manuel', 'semi_premier', 'automatique'];
 /** Les deux interrupteurs qu'un mode pose (① premier mail, ② relances). PUR. */
-export const interrupteursDuMode = (m: ModeAutomatisation): EtatAutomatisation => ({ premier: m === 'semi_premier' || m === 'automatique', relances: m === 'semi_relances' || m === 'automatique' });
-/** Le nom d'un mode (« Semi-auto — relances auto »). PUR. */
+export const interrupteursDuMode = (m: ModeAutomatisation): EtatAutomatisation => ({ premier: m === 'semi_premier' || m === 'automatique', relances: m === 'automatique' });
+/** Le nom d'un mode (« Semi-auto — premier mail auto »). PUR. */
 export const libelleMode = (m: ModeAutomatisation): string => cartoucheMode(interrupteursDuMode(m)).texte;
 /** La fenêtre qui explique un mode en clair : ce qui part tout seul, ce qui reste à la main, l'arrêt au justificatif, le suivi inactif, les interrupteurs posés. PUR. */
 export function explicationMode(m: ModeAutomatisation, suiviActif: boolean): string[] {
@@ -62,7 +73,6 @@ export function explicationMode(m: ModeAutomatisation, suiviActif: boolean): str
   const corps: Record<ModeAutomatisation, string[]> = {
     manuel: ['Rien ne part tout seul.', 'Le premier mail et les relances restent à la main : vous les envoyez depuis l’écran du suivi.'],
     semi_premier: ['Le premier mail part tout seul, au délai et dans le créneau réglés dans Paramètres Location › Suivis.', 'Les relances restent à la main.'],
-    semi_relances: ['Le premier mail reste à la main.', 'Les relances partent toutes seules, selon la chaîne réglée dans Paramètres Location › Suivis, à partir du premier mail envoyé.'],
     automatique: ['Le premier mail et les relances partent tout seuls, selon les réglages de Paramètres Location › Suivis.', 'Rien ne reste à faire à la main, sauf ce que vous choisissez d’envoyer vous-même.'],
   };
   return [...corps[m],
@@ -83,7 +93,7 @@ export function modelesEnvoiAuto(c: CleSuiviReglable, e: EtatEnvoiAuto): Set<str
   for (const ch of e.chaines) {
     const pours: ('locataire' | 'proprietaire')[] = ch.pour === 'commun' ? ['locataire', 'proprietaire'] : [ch.pour];
     if (e.premier) for (const p of pours) poser(e.modelePremier, p);
-    if (relancesAutomatiques({ relancesActives: e.relances })) for (const et of ch.etapes.slice(1)) for (const p of pours) poser(modelePour(et, p), p);
+    if (relancesAutomatiques({ relancesActives: e.relances }, e.premier)) for (const et of ch.etapes.slice(1)) for (const p of pours) poser(modelePour(et, p), p);
   }
   if (e.premier && e.chaines.length === 0) { poser(e.modelePremier, 'locataire'); poser(e.modelePremier, 'proprietaire'); }
   return cles;
