@@ -420,6 +420,21 @@ ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wr
 .loc-legendes-ligne:empty{display:none}
 .loc-legendes-ligne > p{margin:0;overflow-wrap:anywhere}
 @media (max-width:560px){ .loc-grille[data-ligne-situation] > *{order:3} .loc-grille[data-ligne-situation] > [data-cbc]{order:1} .loc-grille[data-ligne-situation] > .loc-legendes-ligne{order:2;margin-top:-12px} }
+/* 🔴🔴 Arno (05/12/2026) — « Bâtiment / cage d'escalier », « Étage » et « N° de porte » : les CHAMPS sur la MÊME ligne. ① La colonne « N° de porte » est
+   plus large (son libellé, gardé tel quel, tient sur une ligne quand la place le permet) — trois colonnes, la 3ᵉ à 1,5 part, dès que la rangée a 760 px ;
+   « Étage » jamais sous 280 px (son champ, ▼ ▲ et RDC), « Bâtiment » jamais sous 200 px.
+   ② Sinon (libellé sur deux lignes), chaque case se cale sur DEUX rangées partagées (subgrid) : la rangée des libellés, alignés EN BAS, puis celle des
+   champs, alignés EN HAUT — ce que la case Bâtiment montre sous son champ (« Ajouter un bâtiment », un message) ne décale plus rien. Au téléphone
+   (une colonne), rien ne change : même écart libellé–champ (8 px, celui de .loc-ample .loc-champ). */
+.loc-sous-section[data-situation-acces]{container-type:inline-size}
+@container (min-width:760px){ .loc-grille[data-ligne-situation]:has(> [data-cbc]){grid-template-columns:minmax(200px,1fr) minmax(280px,1fr) minmax(220px,1.5fr)} }
+@supports (grid-template-rows:subgrid){
+  .loc-grille[data-ligne-situation] > .loc-champ:not(.loc-pleine){display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:4px;align-items:end}
+  .loc-ample .loc-grille[data-ligne-situation] > .loc-champ:not(.loc-pleine){row-gap:8px}
+  /* le libellé (texte nu d'un <label>, ou le <span> de la case Bâtiment) en bas de sa rangée ; le champ et ce qui le suit en haut de la sienne */
+  .loc-grille[data-ligne-situation] > .loc-champ:not(.loc-pleine) > *{align-self:start}
+  .loc-grille[data-ligne-situation] > .loc-champ[data-cbc] > span:first-child{align-self:end}
+}
 .loc-ample .loc-champ{position:relative}
 .loc-aide{position:absolute;top:100%;left:0;margin-top:4px;font-size:.82rem;font-weight:400;color:var(--color-svv-muted);white-space:nowrap}
 /* Une aide en phrase (dernière AG) : dans le flux, elle passe à la ligne — jamais de débordement au téléphone. */
