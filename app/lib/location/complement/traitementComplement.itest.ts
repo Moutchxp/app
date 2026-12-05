@@ -52,7 +52,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
   it('réponse partielle : champs du bien VIDES recopiés, champ rempli entre-temps → PROPOSÉ, coordonnée → PROPOSÉE (jamais recopiée), commentaire RANGÉ À PART (auteur propriétaire, même s’il imite l’agence), retour partiel, relances arrêtées, accusé + notification', async () => {
     await query(`UPDATE gestion_annuaire_contact SET archive_le = now() WHERE sujet = 'proprietaire' AND sujet_id = $1 AND sorte = 'telephone'`, [proprietaireId]);
     const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['telephone', 'parkingType', 'surfaceM2', 'copropriete', 'idFiscal'],
-      rythmeJours: 2, relancesMax: 5, message: null }, AUTEUR, { ...deps, disponible: () => true });
+      rythmeJours: 2, relancesMax: 5, message: null, civilite: 'M.' }, AUTEUR, { ...deps, disponible: () => true });
     expect(r.etat).toBe('ok');
     if (r.etat !== 'ok') return;
     const jeton = jetonDu(mails[0]!);
@@ -130,7 +130,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
     mails.length = 0;
     await query('UPDATE gestion_annuaire_lot SET id_fiscal = NULL WHERE id = $1', [lotId]);
     const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['idFiscal'], rythmeJours: 1, relancesMax: null,
-      message: null }, AUTEUR, { ...deps, disponible: () => true });
+      message: null, civilite: 'M.' }, AUTEUR, { ...deps, disponible: () => true });
     if (r.etat !== 'ok') throw new Error(JSON.stringify(r));
     const jeton = jetonDu(mails[0]!);
     expect((await query<{ r: string }>('SELECT complement_public_deposer($1, $2, $3::jsonb, $4, $5, $6) AS r',
@@ -144,7 +144,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
   it('une relance refusée par le serveur de mail : arrêtée (mail en erreur), collaborateur prévenu', async () => {
     mails.length = 0;
     const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['idFiscal'], rythmeJours: 1, relancesMax: 3,
-      message: null }, AUTEUR, { ...deps, disponible: () => true });
+      message: null, civilite: 'M.' }, AUTEUR, { ...deps, disponible: () => true });
     if (r.etat !== 'ok') throw new Error(JSON.stringify(r));
     const refus = async (m: { a: string[]; objet: string }) => { mails.push({ ...m, texte: '', html: '' }); return m.objet.startsWith('Rappel') ? { ok: false as const, motif: 'adresse rejetée' } : { ok: true as const, a: m.a, redirige: false }; };
     expect(await envoyerRelance(r.data.demandeId, AUTEUR, { envoyer: refus, signature: async () => '' })).toEqual({ etat: 'echec', motif: 'adresse rejetée' });
@@ -155,7 +155,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
 
   it('🔴 (05/12/2026, essai A) accusé et notification refusés par Gmail (quota) : RENVOYÉS par la passe suivante, une seule fois, et journalisés', async () => {
     const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.renvoi@exemple.test', champs: ['idFiscal'],
-      rythmeJours: 2, relancesMax: 5, message: null }, AUTEUR, { ...deps, disponible: () => true });
+      rythmeJours: 2, relancesMax: 5, message: null, civilite: 'M.' }, AUTEUR, { ...deps, disponible: () => true });
     expect(r.etat).toBe('ok');
     if (r.etat !== 'ok') return;
     const demandeMail = mails.filter((m) => /^Votre bien .* : quelques informations à compléter$/.test(m.objet)).at(-1)!;

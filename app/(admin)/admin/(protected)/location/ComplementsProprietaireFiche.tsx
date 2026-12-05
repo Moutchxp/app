@@ -34,7 +34,7 @@ export function CommentairesProprietaire({ commentaires }: { commentaires: reado
 
 /** La rubrique du catalogue ↔ le libellé du champ sur la fiche du bien (`SectionsLocationFiche`). */
 export const LIBELLE_SUR_FICHE: Record<string, string> = {
-  etage: 'Étage', ascenseur: 'Ascenseur', typeLogement: 'Type de logement', typeLocal: 'Type de local', parkingType: 'Type de parking', parkingSituation: 'Intérieur / extérieur',
+  etage: 'Étage', porte: 'N° de porte', ascenseur: 'Ascenseur', typeLogement: 'Type de logement', typeLocal: 'Type de local', parkingType: 'Type de parking', parkingSituation: 'Intérieur / extérieur',
   meuble: 'Meublé', nombrePieces: 'Nombre de pièces', surfaceHabitableM2: 'Surface habitable', surfaceCarrezM2: 'Surface Carrez/Boutin m²', surfaceM2: 'Surface',
   copropriete: 'Copropriété', numLotCopro: 'N° de lot de copropriété', idFiscal: 'ID fiscal', epoqueConstruction: 'Époque de construction', chauffage: 'Chauffage',
   dpeClasse: 'DPE', dpeDate: 'DPE', assurancePno: 'Assurance PNO', pnoDateAnniversaire: 'Assurance PNO',

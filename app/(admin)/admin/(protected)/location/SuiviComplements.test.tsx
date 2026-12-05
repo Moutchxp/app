@@ -35,16 +35,35 @@ const clic = async (el: Element) => { await act(async () => { (el as HTMLElement
 const $ = (s: string) => container.querySelector(s) as HTMLElement;
 
 describe('le suivi « Compléments propriétaires »', () => {
-  it('compteurs (un clic filtre), lignes, recherche envoyée au serveur', async () => {
+  it('🔴 (Arno, 05/12/2026) des BANDES de catégorie (ordre, teinte, nombre, flèche) ; le total sous le titre ; badges sur la bande et la ligne ; recherche → dépliées', async () => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 5, en_attente: 1, retour_partiel: 1, completee: 1, arretee: 1, classee: 1, a_valider: 3, a_traiter: 3 },
+        demandes: [demande(1, 'en_attente'), demande(2, 'retour_partiel'), demande(3, 'completee'),
+          demande(4, 'arretee', { motifArret: 'stoppee', classementMotif: 'Envoi d’essai vers une adresse erronée', champs: [] }),
+          demande(5, 'classee', { classementMotif: 'Vendu', champs: [] })] });
+    }) as unknown as typeof fetch;
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
-    expect([...container.querySelectorAll('[data-cpls-compteur]')].map((b) => b.textContent)).toEqual(['Sollicités au total · 3', 'En attente · 1', 'Retour partiel · 1',
-      'Demande complétée · 1', 'Arrêtée · 0', 'Classée manuellement · 0', 'Valeurs proposées à valider · 3']);
-    expect(container.querySelectorAll('[data-cpls-demande]').length).toBe(3);
-    await clic($('[data-cpls-compteur="retour_partiel"]'));
-    expect([...container.querySelectorAll('[data-cpls-statut]')].map((x) => x.textContent)).toEqual(['Retour partiel']);
+    expect($('[data-cpls-compteur="total"]').textContent).toBe('Sollicités au total : 5');
+    // plus de rangée de pastilles-filtres : quatre bandes, de haut en bas, chacune son nombre de lignes et sa teinte
+    const bandes = [...container.querySelectorAll('[data-cpls-categorie]')] as HTMLElement[];
+    expect(bandes.map((b) => [b.dataset.cplsCategorie, b.querySelector('summary')?.firstChild?.textContent?.trim(), b.querySelector('[data-vgp-compteur]')?.textContent]))
+      .toEqual([['en_attente', 'En attente', '1'], ['retour_partiel', 'Retour partiel', '1'], ['completee', 'Demande complétée', '1'], ['classees', 'Classées définitivement', '2']]);
+    expect(bandes.map((b) => [...b.classList].find((c) => c.startsWith('vgp-teinte--')))).toEqual(['vgp-teinte--preparer', 'vgp-teinte--urgence', 'vgp-teinte--attente', 'vgp-teinte--faites']);
+    // repliées par défaut ; une flèche (summary) déplie
+    expect(bandes.every((b) => !(b.querySelector('details') as HTMLDetailsElement).open)).toBe(true);
+    // « Valeurs proposées à valider » et « Pris en compte en attente » : sur la bande ET sur la ligne (l'information ne disparaît pas)
+    expect([...bandes[0]!.querySelectorAll('[data-cpls-badge]')].map((x) => x.textContent)).toEqual(['Valeurs proposées à valider · 1', 'Pris en compte en attente · 1']);
+    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => (x as HTMLElement).dataset.cplsBadgeLigne)).toEqual(['a_valider', 'pris_en_compte']);
+    // « Classées définitivement » : arrêtées et classées à la main, le MOTIF sur chaque ligne
+    expect([...bandes[3]!.querySelectorAll('[data-cpls-motif]')].map((x) => x.textContent))
+      .toEqual(['Arrêtée — Envoi d’essai vers une adresse erronée', 'Classée manuellement — Vendu']);
+    // la recherche : envoyée au serveur ; les catégories qui contiennent un résultat se déplient d'elles-mêmes
     await act(async () => { const i = $('[data-cpls-recherche]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, 'DUPONT'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 300)); }); await calmer();
     expect(gets.at(-1)).toContain('suivi=1&q=DUPONT');
+    expect(([...container.querySelectorAll('[data-cpls-categorie] details')] as HTMLDetailsElement[]).map((d) => d.open)).toEqual([true, true, true, true]);
   });
   it('ligne dépliée : synthèse par nature (4 cartes), états distincts, rouge jusqu’au « Pris en compte », saisie sur place, barre d’actions, commentaire du propriétaire', async () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();

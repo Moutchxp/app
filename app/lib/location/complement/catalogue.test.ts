@@ -21,7 +21,7 @@ describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
 
 describe('complétude', () => {
   it('logement vide : tout ce qui compte manque, dans l’ordre du catalogue ; parking : ses seuls champs', () => {
-    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2',
+    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'porte', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2',
       'copropriete', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage', 'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire', 'entretien']);
     expect(manquesBien({ famille: 'parking' })).toEqual(['parkingType', 'parkingSituation', 'surfaceM2', 'copropriete', 'numLotCopro', 'idFiscal', 'assurancePno', 'pnoDateAnniversaire']);
   });

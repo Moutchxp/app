@@ -81,16 +81,20 @@ describe('🔴 DPE et assurance PNO : deux blocs, rangées partagées', () => {
     // La géométrie réelle (aucun bouton hors de son encadré, 390 à 1440 px, clair et sombre) est mesurée dans Chrome par le banc.
   });
 
-  it('les deux dates sur la MÊME rangée (la 3e) ; même hauteur des blocs par la grille partagée (subgrid, 4 rangées)', async () => {
+  it('🔴 (Arno, 05/12/2026) une ligne « DPE » puis une ligne « Assurance PNO », chacune ses deux champs CÔTE À CÔTE (choix | date) ; au téléphone l’un sous l’autre', async () => {
     await ouvrir();
     const ligne = container.querySelector('[data-ligne-dpe-pno]') as HTMLElement;
     const [blocDpe, blocPno] = [...ligne.children];
+    expect(blocDpe.matches('[data-dpe]') && blocPno.matches('[data-pno]')).toBe(true);
     expect(blocDpe.children[2].querySelector('[data-dpe-date] input[type="date"]')).not.toBeNull();
     expect(blocPno.children[2].querySelector('[data-pno-date] input[type="date"]')).not.toBeNull();
     expect(blocPno.children[2].querySelector('[data-pno-date] span')?.textContent).toBe('Date anniversaire');
-    const bureau = CSS_DPE_PNO.slice(CSS_DPE_PNO.indexOf('@media (min-width:900px)'));
-    expect(bureau).toContain('grid-template-rows:auto auto auto auto');
-    expect(bureau).toContain('.loc-dpe-pno-bloc{grid-row:span 4;grid-template-rows:subgrid');
+    // les deux blocs l'un SOUS l'autre (une colonne, à toutes les largeurs) ; DANS chaque bloc, choix et date côte à côte dès 700 px
+    expect(CSS_DPE_PNO).toContain('.loc-dpe-pno{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}');
+    expect(CSS_DPE_PNO).not.toMatch(/\.loc-dpe-pno\{grid-template-columns:minmax\(0,3fr\)/);
+    const large = CSS_DPE_PNO.slice(CSS_DPE_PNO.indexOf('@media (min-width:700px)'));
+    expect(large).toContain('.loc-dpe-pno-bloc{grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:24px}');
+    expect(large).toContain('.loc-dpe-pno-bloc > h4,.loc-dpe-pno-notes{grid-column:1 / -1}');
   });
 
   it('dates sans objet : grisées À LEUR PLACE (PNO pas « Oui », DPE « Non soumis »)', async () => {

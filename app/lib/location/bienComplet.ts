@@ -232,7 +232,7 @@ const vide = (v: unknown): boolean => v === undefined || v === null || (typeof v
  */
 export function manquesDuBien(s: {
   proprietaireIds: readonly number[]; adresse: unknown; famille?: unknown; typeLogement?: unknown; typeLocal?: unknown; parkingType?: unknown;
-  annexes?: readonly { autreAdresse?: unknown; adresse?: unknown; categorie?: unknown; nomAnnexe?: unknown }[];
+  annexes?: readonly { autreAdresse?: unknown; adresse?: unknown; categorie?: unknown; nomAnnexe?: unknown; detachee?: unknown }[];
   dpeClasse?: unknown; dpeDate?: unknown; entretienAPrevoir?: unknown; entretiens?: unknown;
   /** La date civile du jour (« AAAA-MM-JJ ») — la date du DPE ne peut pas la dépasser. Par défaut : aujourd'hui à Paris. */
   aujourdhui?: string;
@@ -251,7 +251,13 @@ export function manquesDuBien(s: {
   (s.annexes ?? []).forEach((a, i) => {
     const nom = refusNomAnnexe(a.categorie, a.nomAnnexe);
     if (nom !== null) m[`annexe-nom-${i}`] = `Annexe ${i + 1} : ${nom}`;
-    if (ouiNon(a.autreAdresse) === true && vide(a.adresse)) m[`annexe-${i}`] = `Annexe ${i + 1} : l’autre adresse est à renseigner.`;
+    // 🔴🔴 (Arno, 05/12/2026, point 6b) l'autre adresse d'une annexe RATTACHÉE n'est plus bloquante : elle se complète dans la modale, ou se demande au
+    // propriétaire (rien ne la lit à l'enregistrement). Une annexe DÉTACHÉE devient un bien à part : son adresse range son dossier Drive (sans elle, toutes
+    // celles du même propriétaire tomberaient dans un même dossier « Adresse non renseignée ») — elle reste exigée.
+    if (ouiNon(a.autreAdresse) === true && vide(a.adresse)) {
+      if (a.detachee === true) m[`annexe-detachee-${i}`] = `Annexe ${i + 1} (détachée : un bien à part) : l’autre adresse est à renseigner.`;
+      else m[`annexe-${i}`] = `Annexe ${i + 1} : l’autre adresse est à renseigner.`;
+    }
   });
   if (famille === 'logement' || famille === 'local') Object.assign(m, manquesDpeEntretien(s, s.aujourdhui ?? aujourdhuiParis()));
   // Le dernier bloc du formulaire (Arno, 20/10/2026), donc le dernier manque.
@@ -308,6 +314,8 @@ export const CLES_MANQUES_NON_BLOQUANTS: ReadonlySet<string> = new Set(['typeLog
 /** Ce manque bloque-t-il l'enregistrement ? (la date du DPE : seulement si elle est dans le futur, pas si elle est absente) PUR. */
 export function manqueBloquant(cle: string, message: string): boolean {
   if (CLES_MANQUES_NON_BLOQUANTS.has(cle)) return false;
+  // 🔴 (Arno, 05/12/2026, point 6b) l'autre adresse d'une annexe rattachée : une information manquante, jamais un verrou
+  if (/^annexe-\d+$/.test(cle)) return false;
   if (cle === 'dpeDate') return message !== MANQUE_DPE_DATE;
   return true;
 }
@@ -467,7 +475,7 @@ export function verifierBienComplet(s: SaisieBien):
   const manque = Object.values(manquesBloquants(manquesDuBien({
     proprietaireIds: ids, adresse: l.adresse, famille: l.famille, typeLogement: l.typeLogement, typeLocal: l.typeLocal, parkingType: l.parkingType,
     dpeClasse: l.dpeClasse, dpeDate: l.dpeDate, entretienAPrevoir: l.entretienAPrevoir, entretiens: l.entretiens,
-    annexes: brutes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe })),
+    annexes: brutes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe, detachee: a.detachee })),
     ...(s.enGestion !== undefined ? { enGestion: s.enGestion } : {}),
   })));
   if (manque.length > 0) return { ok: false, motif: manque.join(' ') };

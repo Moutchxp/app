@@ -70,7 +70,11 @@ describe('🔴 « Nouveau bien » — jamais de silence', () => {
     expect(m.getAttribute('role')).toBe('dialog');
     expect(m.querySelector('h2')?.textContent).toBe('Il manque des informations');
     expect(m.querySelector('[data-bloquants]')?.textContent).toMatch(/Impossible d’enregistrer le bien sans :.*famille.*adresse/i);
-    expect(m.querySelector('[data-complement-sans-envoi]')).toBeNull();
+    // 🔴🔴 (Arno, 05/12/2026, point 6c) rien n'est masqué : les boutons restent AFFICHÉS, grisés, la raison écrite à côté
+    expect((m.querySelector('[data-complement-sans-envoi]') as HTMLButtonElement).disabled).toBe(true);
+    expect((m.querySelector('[data-complement-envoyer]') as HTMLButtonElement).disabled).toBe(true);
+    expect(m.querySelector('[data-pourquoi-pas-envoi]')?.textContent).toMatch(/^Avant d’enregistrer : /);
+    expect(m.querySelector('[data-envoi]')).not.toBeNull();
     expect(posts).toEqual([]);
     await calmer();
     expect(JSON.parse(balises[0])).toMatchObject({ action: 'journal-echec', ecran: 'nouveau-bien', pour: 'creer-bien', cause: 'champs' });

@@ -156,7 +156,9 @@ export function refusFiche(lu: { encart: PorteeEncart & { valeurs: ValeursEncart
   for (const [i, a] of gardees.entries()) {
     const nom = refusNomAnnexe(a.categorie, a.nomAnnexe);
     if (nom !== null) return `Annexe ${i + 1} : ${nom}`;
-    if (a.autreAdresse && a.adresse.trim() === '') return `Annexe ${i + 1} : l’autre adresse est à renseigner.`;
+    // 🔴 (Arno, 05/12/2026, point 6b) comme à la création : seule une annexe DÉTACHÉE (un bien à part) exige son autre adresse ; celle d'une annexe
+    // rattachée se complète plus tard (modale, demande au propriétaire) et n'empêche jamais d'enregistrer le reste de la fiche
+    if (a.autreAdresse && a.adresse.trim() === '' && a.detachee === true) return `Annexe ${i + 1} (détachée : un bien à part) : l’autre adresse est à renseigner.`;
     const lue = a.id === null ? undefined : lu.annexes.find((x) => x.id === a.id);
     if (lue !== undefined && !lue.adresseModifiable && adresseEnMots(lue) !== adresseEnMots(a)) {
       return `Annexe ${titreAnnexeSaisie(lue)} : son adresse est tenue par l’import WIPPIMMO, elle ne se modifie pas ici.`;

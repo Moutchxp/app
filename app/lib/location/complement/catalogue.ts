@@ -14,8 +14,8 @@ import {
 } from '../bienComplet';
 
 export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
-export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'caracteristiques';
-export type CibleChamp = 'bien' | 'proprietaire';
+export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
+export type CibleChamp = 'bien' | 'proprietaire' | 'annexe';
 
 export interface Option { valeur: string; libelle: string }
 
@@ -34,6 +34,11 @@ export interface DescripteurChamp {
   aide?: string;
   /** 🔴 (Arno, 05/12/2026) une ADRESSE : l'intitulé ROUGE au-dessus du bloc (« Adresse principale », « Logement loué », « Annexe — Parking »…) */
   intitule?: string;
+  /**
+   * 🔴 (Arno, 05/12/2026) la RANGÉE : des champs qui vont ensemble, sur leur propre ligne, côte à côte (« DPE » : classe | date ; « PNO » : Oui / Non |
+   * date anniversaire ; « construction » : époque | chauffage) — jamais mêlés aux autres. Au téléphone, l'un sous l'autre.
+   */
+  rangee?: 'construction' | 'dpe' | 'pno';
   /** Le champ peut-il être demandé au propriétaire ? (`raison` dit pourquoi, dans le tableau du § 2) */
   envoyable: boolean;
   raison: string;
@@ -42,11 +47,17 @@ export interface DescripteurChamp {
 /** Le titre des blocs, dans l'ordre du formulaire (l'identité du propriétaire d'abord). */
 export const BLOCS: readonly { bloc: BlocComplement; titre: string }[] = [
   { bloc: 'identite', titre: 'Vos coordonnées' },
-  { bloc: 'situation', titre: 'Adresse et situation' },
+  { bloc: 'situation', titre: 'Adresse et situation du bien loué' },
   { bloc: 'bien', titre: 'Le bien' },
   { bloc: 'copropriete', titre: 'Copropriété' },
+  // 🔴 (Arno, 05/12/2026) chaque annexe est un bloc À PART, titré par son intitulé rouge (« Annexe — Parking »…) : ce titre-ci n'est que celui de la famille
+  { bloc: 'annexe', titre: 'Annexes' },
   { bloc: 'caracteristiques', titre: 'Caractéristiques complémentaires' },
 ];
+/** Le titre d'une rangée (aucun pour « construction » : époque et chauffage sur leur ligne, sans titre). */
+export const TITRES_RANGEES: Record<NonNullable<DescripteurChamp['rangee']>, string | null> = {
+  construction: null, dpe: 'DPE', pno: 'Assurance propriétaire non occupant (PNO)',
+};
 /** Le titre interne (modale) du bloc d'identité : « Vos coordonnées » est le mot de la page du propriétaire. */
 export const TITRE_IDENTITE_INTERNE = 'Le propriétaire';
 
@@ -62,8 +73,10 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     raison: 'Recopiée si la Base Adresse Nationale la retrouve, sinon proposée.' },
   { cle: 'telephone', libelle: 'Téléphone', bloc: 'identite', cible: 'proprietaire', type: 'telephone', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’un numéro.' },
   { cle: 'email', libelle: 'E-mail', bloc: 'identite', cible: 'proprietaire', type: 'email', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’une adresse.' },
-  // ── Adresse et situation ──
+  // ── Adresse et situation du bien loué ──
   { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 10, aide: 'Par exemple : RDC, 3, 3e.', envoyable: true, raison: 'Texte court.' },
+  // 🔴 (Arno, 05/12/2026 : « tout ce qui manque doit pouvoir être demandé ») le n° de porte du logement / local
+  { cle: 'porte', libelle: 'N° de porte', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 20, aide: 'Par exemple : 12, B, gauche.', envoyable: true, raison: 'Texte court.' },
   { cle: 'ascenseur', libelle: 'Ascenseur', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
   // ── Le bien ──
   { cle: 'typeLogement', libelle: 'Type de logement', bloc: 'bien', cible: 'bien', familles: ['logement'], type: 'liste',
@@ -92,17 +105,17 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     raison: 'Organisation interne (agence / propriétaire).' },
   // ── Caractéristiques complémentaires ──
   { cle: 'epoqueConstruction', libelle: 'Époque de construction', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'liste',
-    options: opts(EPOQUES_CONSTRUCTION), envoyable: true, raison: 'Liste fermée.' },
+    options: opts(EPOQUES_CONSTRUCTION), rangee: 'construction', envoyable: true, raison: 'Liste fermée.' },
   { cle: 'chauffage', libelle: 'Chauffage', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'liste', options: opts(CHAUFFAGES),
-    envoyable: true, raison: 'Liste fermée.' },
+    rangee: 'construction', envoyable: true, raison: 'Liste fermée.' },
   { cle: 'dpeClasse', libelle: 'DPE : classe énergie', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'liste',
-    options: [...opts(CLASSES_DPE), { valeur: DPE_NON_SOUMIS, libelle: LIBELLE_DPE_NON_SOUMIS }], envoyable: true, raison: 'A à G, ou « Non soumis ».' },
+    options: [...opts(CLASSES_DPE), { valeur: DPE_NON_SOUMIS, libelle: LIBELLE_DPE_NON_SOUMIS }], rangee: 'dpe', envoyable: true, raison: 'A à G, ou « Non soumis ».' },
   { cle: 'dpeDate', libelle: 'DPE : date du diagnostic', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'date',
-    aide: 'Sauf « Non soumis ».', envoyable: true, raison: 'Date valide, jamais dans le futur.' },
+    aide: 'Sauf « Non soumis ».', rangee: 'dpe', envoyable: true, raison: 'Date valide, jamais dans le futur.' },
   { cle: 'assurancePno', libelle: 'Assurance propriétaire non occupant (PNO)', bloc: 'caracteristiques', cible: 'bien', type: 'ouiNon', options: OUI_NON,
-    envoyable: true, raison: 'Oui / Non.' },
+    rangee: 'pno', envoyable: true, raison: 'Oui / Non.' },
   { cle: 'pnoDateAnniversaire', libelle: 'Assurance PNO : date anniversaire du contrat', bloc: 'caracteristiques', cible: 'bien', type: 'date',
-    aide: 'Seulement si vous avez une assurance PNO.', envoyable: true, raison: 'Date valide.' },
+    aide: 'Seulement si vous avez une assurance PNO.', rangee: 'pno', envoyable: true, raison: 'Date valide.' },
   { cle: 'entretien', libelle: 'Entretien à prévoir', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', envoyable: false,
     raison: 'Liste structurée (chaudière, ramonage, dates, périodicités) : à compléter par l’agence en v1.' },
 ];
@@ -115,8 +128,45 @@ const PAR_CLE = new Map(CATALOGUE.map((d) => [d.cle, d]));
  * Box, Autre…). Une adresse inconnue de cette règle garde un intitulé : son libellé. PUR.
  */
 export const TYPES_ANNEXE_INTITULE: Record<string, string> = { parking: 'Parking', cave: 'Cave', box: 'Box', autre: 'Autre' };
+
+/* ══ 🔴🔴 LES ANNEXES (Arno, 05/12/2026 : « s'il manque des informations, quelles qu'elles soient, on doit pouvoir les demander au propriétaire, annexes
+   comprises ») ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   Une annexe est une fiche à part (cave, parking, box, autre), rattachée au logement. Ses rubriques ont une clé qui la DÉSIGNE :
+   « annexe_<repère>_<catégorie>_<champ> » — le repère est l'identifiant de sa fiche (« annexe_4812_parking_etage »), ou, dans la modale d'un bien pas
+   encore enregistré, son rang dans le formulaire (« annexe_x0_parking_etage », traduit par le serveur à la création de la demande). */
+export const CATEGORIES_ANNEXE = ['cave', 'parking', 'box', 'autre'] as const;
+export type CategorieAnnexe = (typeof CATEGORIES_ANNEXE)[number];
+export const CHAMPS_ANNEXE = ['adresse', 'parkingSituation', 'parkingType', 'etage', 'porte', 'numLotCopro'] as const;
+export type ChampAnnexe = (typeof CHAMPS_ANNEXE)[number];
+const FORME_CLE_ANNEXE = /^annexe_(\d{1,15}|x\d{1,3})_(cave|parking|box|autre)_(adresse|parkingSituation|parkingType|etage|porte|numLotCopro)$/;
+export interface CleAnnexe { repere: string; categorie: CategorieAnnexe; champ: ChampAnnexe }
+/** Une clé d'annexe lue (sinon `null`). PUR. */
+export function lireCleAnnexe(cle: string): CleAnnexe | null {
+  const m = FORME_CLE_ANNEXE.exec(cle);
+  return m === null ? null : { repere: m[1]!, categorie: m[2] as CategorieAnnexe, champ: m[3] as ChampAnnexe };
+}
+export const cleAnnexe = (repere: string | number, categorie: CategorieAnnexe, champ: ChampAnnexe): string => `annexe_${repere}_${categorie}_${champ}`;
+const estParkingAnnexe = (c: CategorieAnnexe): boolean => c === 'parking' || c === 'box';
+/** L'intitulé ROUGE d'une annexe : « Annexe — Parking » / « Annexe — Cave » / « Annexe — Box » / « Annexe — Autre ». PUR. */
+export const intituleAnnexe = (categorie: string): string => `Annexe — ${TYPES_ANNEXE_INTITULE[categorie] ?? 'Autre'}`;
+function descripteurAnnexe(cle: string): DescripteurChamp | undefined {
+  const a = lireCleAnnexe(cle);
+  if (a === null) return undefined;
+  const base = { cle, bloc: 'annexe' as const, cible: 'annexe' as const, envoyable: true };
+  switch (a.champ) {
+    case 'adresse': return { ...base, libelle: 'Adresse de l’annexe', type: 'adresse', intitule: intituleAnnexe(a.categorie),
+      aide: 'Adresse introuvable ? Laissez cette rubrique vide et indiquez-la dans le champ Commentaires.', raison: 'Annexe à une autre adresse que le bien : choisie dans la Base Adresse Nationale.' };
+    case 'parkingSituation': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Intérieur ou extérieur', type: 'liste', options: opts(SITUATIONS_PARKING, LIBELLE_SITUATION_PARKING), raison: 'Liste fermée.' } : undefined;
+    case 'parkingType': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Type de parking', type: 'liste', options: opts(TYPES_PARKING, LIBELLE_TYPE_PARKING), raison: 'Liste fermée.' } : undefined;
+    case 'etage': return { ...base, libelle: 'Étage', type: 'texte', max: 10, aide: 'Par exemple : -1, RDC, 2.', raison: 'Texte court.' };
+    case 'porte': return { ...base, libelle: estParkingAnnexe(a.categorie) ? 'N° de place' : 'N° de porte', type: 'texte', max: 20, raison: 'Texte court.' };
+    case 'numLotCopro': return { ...base, libelle: 'N° de lot de copropriété', type: 'texte', max: 40, raison: 'Texte court.' };
+    default: return undefined;
+  }
+}
+
 export function intituleAdresse(cle: string): string {
-  const d = PAR_CLE.get(cle);
+  const d = PAR_CLE.get(cle) ?? descripteurAnnexe(cle);
   if (d?.intitule) return d.intitule;
   if (cle === 'adresseResidence') return 'Adresse principale';
   if (cle === 'adresseLogement') return 'Logement loué';
@@ -124,8 +174,16 @@ export function intituleAdresse(cle: string): string {
   if (annexe !== null) return annexe[1] ? `Annexe — ${TYPES_ANNEXE_INTITULE[annexe[1].toLowerCase()] ?? annexe[1]}` : 'Annexe';
   return d?.libelle ?? 'Adresse';
 }
-export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle);
+export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle) ?? descripteurAnnexe(cle);
+/** Les clés FIXES envoyables (une clé d'annexe l'est aussi : voir `estEnvoyable`). */
 export const CLES_ENVOYABLES: ReadonlySet<string> = new Set(CATALOGUE.filter((d) => d.envoyable).map((d) => d.cle));
+/** Le libellé d'une rubrique hors de son bloc (historique du bien, journal) : une rubrique d'annexe dit de quelle annexe il s'agit. PUR. */
+export function libelleComplet(cle: string): string {
+  const a = lireCleAnnexe(cle);
+  const d = descripteur(cle);
+  return a !== null && d !== undefined ? `${intituleAnnexe(a.categorie)} : ${d.libelle}` : d?.libelle ?? cle;
+}
+export const estEnvoyable = (cle: string): boolean => CLES_ENVOYABLES.has(cle) || descripteurAnnexe(cle) !== undefined;
 
 /** Les sous-champs d'une adresse (noms des champs du formulaire public : `<cle>_<partie>`). */
 export const PARTIES_ADRESSE = ['voie', 'codePostal', 'commune'] as const;
@@ -136,7 +194,7 @@ export type AdresseSaisie = { voie: string; codePostal: string; commune: string 
 /** Ce qu'on sait du bien (valeurs de la fiche ou du formulaire, textes ou valeurs brutes ; vide = manquant). */
 export interface EtatBien {
   famille: Famille | null;
-  etage?: unknown; ascenseur?: unknown; typeLogement?: unknown; typeLocal?: unknown; parkingType?: unknown; parkingSituation?: unknown; meuble?: unknown;
+  etage?: unknown; porte?: unknown; ascenseur?: unknown; typeLogement?: unknown; typeLocal?: unknown; parkingType?: unknown; parkingSituation?: unknown; meuble?: unknown;
   nombrePieces?: unknown; surfaceHabitableM2?: unknown; surfaceCarrezM2?: unknown; surfaceM2?: unknown; copropriete?: unknown; numLotCopro?: unknown;
   idFiscal?: unknown; syndic?: unknown; chargesCopro?: unknown; epoqueConstruction?: unknown; chauffage?: unknown; dpeClasse?: unknown; dpeDate?: unknown;
   assurancePno?: unknown; pnoDateAnniversaire?: unknown; entretien?: unknown;
@@ -180,8 +238,39 @@ export function manquesProprietaire(p: EtatProprietaire): string[] {
 
 /** Une demande ne porte que des clés ENVOYABLES, connues, sans doublon — dans l'ordre du catalogue (celui du formulaire). PUR. */
 export function clesDemandables(cles: readonly unknown[]): string[] {
-  const voulues = new Set(cles.filter((c): c is string => typeof c === 'string' && CLES_ENVOYABLES.has(c)));
-  return CATALOGUE.map((d) => d.cle).filter((c) => voulues.has(c));
+  const voulues = new Set(cles.filter((c): c is string => typeof c === 'string' && estEnvoyable(c)));
+  return ordonner([...voulues]);
+}
+
+/** L'ordre du formulaire : le catalogue fixe, les annexes (par repère, puis l'ordre de leurs champs) avant les caractéristiques complémentaires. PUR. */
+export function ordonner(cles: readonly string[]): string[] {
+  const rang = (c: string): [number, string, number] => {
+    const a = lireCleAnnexe(c);
+    if (a !== null) {
+      const caract = CATALOGUE.findIndex((d) => d.bloc === 'caracteristiques');
+      return [caract - 0.5, a.repere.padStart(16, '0'), CHAMPS_ANNEXE.indexOf(a.champ)];
+    }
+    return [CATALOGUE.findIndex((d) => d.cle === c), '', 0];
+  };
+  return [...new Set(cles)].sort((x, y) => {
+    const [a1, a2, a3] = rang(x); const [b1, b2, b3] = rang(y);
+    return a1 - b1 || a2.localeCompare(b2) || a3 - b3;
+  });
+}
+
+/** Les manques d'UNE annexe (vide = complète). `copropriete` : celle du bien (Non : pas de n° de lot). PUR. */
+export function manquesAnnexe(a: { repere: string | number; categorie: string; autreAdresse: boolean; adresse?: unknown; etage?: unknown; porte?: unknown;
+  numLotCopro?: unknown; parkingType?: unknown; parkingSituation?: unknown }, copropriete: boolean | null): string[] {
+  if (!(CATEGORIES_ANNEXE as readonly string[]).includes(a.categorie)) return [];
+  const c = a.categorie as CategorieAnnexe;
+  const r: string[] = [];
+  if (a.autreAdresse && estVide(a.adresse)) r.push(cleAnnexe(a.repere, c, 'adresse'));
+  if (estParkingAnnexe(c) && estVide(a.parkingSituation)) r.push(cleAnnexe(a.repere, c, 'parkingSituation'));
+  if (estParkingAnnexe(c) && estVide(a.parkingType)) r.push(cleAnnexe(a.repere, c, 'parkingType'));
+  if (estVide(a.etage)) r.push(cleAnnexe(a.repere, c, 'etage'));
+  if (estVide(a.porte)) r.push(cleAnnexe(a.repere, c, 'porte'));
+  if (copropriete !== false && estVide(a.numLotCopro)) r.push(cleAnnexe(a.repere, c, 'numLotCopro'));
+  return r;
 }
 
 /* ══ LA VALIDATION STRICTE D'UNE RÉPONSE (page publique ; refaite par le code interne avant recopiage) ═══════════════════════════════════ */
@@ -305,7 +394,56 @@ export function validerCommentaire(brut: unknown): { ok: true; texte: string | n
 }
 
 /** Les rubriques d'une demande, regroupées par bloc dans l'ordre du formulaire (le mail les liste, la page les montre). PUR. */
-export function rubriquesParBloc(cles: readonly string[]): { bloc: BlocComplement; titre: string; champs: DescripteurChamp[] }[] {
-  return BLOCS.map((b) => ({ ...b, champs: CATALOGUE.filter((d) => d.bloc === b.bloc && d.envoyable && cles.includes(d.cle)) }))
-    .filter((b) => b.champs.length > 0);
+export interface GroupeRubriques {
+  bloc: BlocComplement;
+  /** unique : le bloc, ou « annexe_<repère> » (une annexe = un bloc) */
+  groupe: string;
+  titre: string;
+  /** l'intitulé ROUGE du bloc (une annexe : « Annexe — Parking ») */
+  intitule: string | null;
+  champs: DescripteurChamp[];
+}
+/** Les rubriques regroupées par bloc dans l'ordre du formulaire ; chaque ANNEXE est son propre bloc (le mail les liste, la page et la modale les montrent). PUR. */
+export function groupesRubriques(cles: readonly string[], o: { envoyablesSeulement?: boolean } = {}): GroupeRubriques[] {
+  const voulues = ordonner(cles).filter((c) => descripteur(c) !== undefined && (o.envoyablesSeulement !== true || descripteur(c)!.envoyable));
+  const r: GroupeRubriques[] = [];
+  for (const b of BLOCS) {
+    if (b.bloc !== 'annexe') {
+      const champs = voulues.map((c) => descripteur(c)!).filter((d) => d.bloc === b.bloc);
+      if (champs.length > 0) r.push({ bloc: b.bloc, groupe: b.bloc, titre: b.titre, intitule: null, champs });
+      continue;
+    }
+    const parAnnexe = new Map<string, DescripteurChamp[]>();
+    for (const c of voulues) {
+      const a = lireCleAnnexe(c);
+      if (a === null) continue;
+      const k = `annexe_${a.repere}`;
+      parAnnexe.set(k, [...(parAnnexe.get(k) ?? []), descripteur(c)!]);
+    }
+    // deux annexes de même sorte : numérotées (« Annexe — Parking 1 », « Annexe — Parking 2 »)
+    const sortes = [...parAnnexe.values()].map((ch) => lireCleAnnexe(ch[0]!.cle)!.categorie);
+    const vus = new Map<string, number>();
+    for (const [groupe, champs] of parAnnexe) {
+      const cat = lireCleAnnexe(champs[0]!.cle)!.categorie;
+      const n = (vus.get(cat) ?? 0) + 1; vus.set(cat, n);
+      const intitule = `${intituleAnnexe(cat)}${sortes.filter((x) => x === cat).length > 1 ? ` ${n}` : ''}`;
+      r.push({ bloc: 'annexe', groupe, titre: intitule, intitule, champs });
+    }
+  }
+  return r;
+}
+/** Les rubriques ENVOYABLES d'une demande, par bloc (le mail, la page). PUR. */
+export function rubriquesParBloc(cles: readonly string[]): GroupeRubriques[] {
+  return groupesRubriques(cles, { envoyablesSeulement: true });
+}
+
+/** Les champs d'un bloc en RANGÉES (Arno, 05/12/2026) : les champs d'une même rangée ensemble, sur leur ligne ; les autres, un par un. PUR. */
+export function rangees(champs: readonly DescripteurChamp[]): { rangee: DescripteurChamp['rangee'] | null; titre: string | null; champs: DescripteurChamp[] }[] {
+  const r: { rangee: DescripteurChamp['rangee'] | null; titre: string | null; champs: DescripteurChamp[] }[] = [];
+  for (const d of champs) {
+    const der = r[r.length - 1];
+    if (d.rangee !== undefined && der !== undefined && der.rangee === d.rangee) der.champs.push(d);
+    else r.push({ rangee: d.rangee ?? null, titre: d.rangee !== undefined ? TITRES_RANGEES[d.rangee] : null, champs: [d] });
+  }
+  return r;
 }

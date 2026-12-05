@@ -17,6 +17,8 @@ import { envoyerMailComplement, signatureGestion, type IssueMail, type MailCompl
 import { genererJeton } from './jeton';
 import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from './mails';
 import { complementDisponible } from './publicRepo';
+import { CIVILITES_CHOIX, sorteCivilite } from './style';
+import { manquesAnnexesEnBase, traduireClesAnnexes } from './annexesRepo';
 
 export const MOTIF_INDISPONIBLE = 'La page sécurisée des compléments n’est pas en service sur ce serveur (rôle PostgreSQL « svav_complement » à poser, docs/COMPLEMENT_PROPRIETAIRE.md § 9) : aucune demande ne peut être envoyée.';
 export const VALIDITE_JOURS = 30;
@@ -58,7 +60,7 @@ export interface LotLu { id: number; adresse: string | null; etat: EtatBien; com
 
 /** Ce que la fiche du bien porte, pour la complétude (et l'adresse publique de la demande). */
 export async function lireLot(lotId: number): Promise<LotLu | null> {
-  const { rows } = await query<Record<string, unknown>>(`SELECT id::text, adresse, code_postal, commune, categorie, nature, type_bien, etage, ascenseur, type_logement,
+  const { rows } = await query<Record<string, unknown>>(`SELECT id::text, adresse, code_postal, commune, categorie, nature, type_bien, etage, porte, ascenseur, type_logement,
       type_local, parking_type, parking_situation, meuble, nombre_pieces, surface_habitable_m2::text, surface_carrez_m2::text, surface_m2::text, copropriete,
       num_lot_copro, id_fiscal, syndic_id::text, charges_copro, epoque_construction, chauffage, dpe_classe, dpe_date::text, dpe_non_soumis, assurance_pno,
       pno_date_anniversaire::text, entretien_a_prevoir, commentaire
@@ -74,7 +76,7 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
     commentaire: t('commentaire'),
     etat: {
       famille: familleDuLot({ categorie: t('categorie'), nature: t('nature'), typeBien: t('type_bien') }),
-      etage: t('etage'), ascenseur: b('ascenseur'), typeLogement: t('type_logement'), typeLocal: t('type_local'), parkingType: t('parking_type'),
+      etage: t('etage'), porte: t('porte'), ascenseur: b('ascenseur'), typeLogement: t('type_logement'), typeLocal: t('type_local'), parkingType: t('parking_type'),
       parkingSituation: t('parking_situation'), meuble: b('meuble'), nombrePieces: r.nombre_pieces ?? null, surfaceHabitableM2: t('surface_habitable_m2'),
       surfaceCarrezM2: t('surface_carrez_m2'), surfaceM2: t('surface_m2'), copropriete: b('copropriete'), numLotCopro: t('num_lot_copro'), idFiscal: t('id_fiscal'),
       syndic: t('syndic_id'), chargesCopro: t('charges_copro'), epoqueConstruction: t('epoque_construction'), chauffage: t('chauffage'),
@@ -90,6 +92,8 @@ export async function manquesEnBase(lot: LotLu | null, proprietaireId: number): 
   return new Set([
     ...(p === undefined ? [] : manquesProprietaire({ prenom: p.prenom, adresse: p.adresse, telephones: p.telephones, emails: p.emails.length })),
     ...(lot === null ? [] : manquesBien(lot.etat)),
+    // 🔴 (Arno, 05/12/2026) les annexes du bien : tout ce qui leur manque se demande aussi
+    ...(lot === null ? [] : await manquesAnnexesEnBase(lot.id, typeof lot.etat.copropriete === 'boolean' ? lot.etat.copropriete : null)),
   ]);
 }
 
@@ -144,7 +148,12 @@ export interface SaisieDemande {
   rythmeJours: unknown;
   relancesMax: unknown;
   message: unknown;
+  /** 🔴 (Arno, 05/12/2026) la civilité choisie dans la modale quand la fiche n'en a pas (« M. », « Mme », « Sté ») : enregistrée sur la fiche */
+  civilite?: unknown;
 }
+
+/** 🔴 (Arno, 05/12/2026) la salutation exige la civilité : sans elle, la demande ne part pas (jamais « Bonjour, » seul vers un particulier). */
+export const MOTIF_CIVILITE_MANQUANTE = 'Choisissez la civilité du propriétaire (Monsieur, Madame ou Société) : le mail le salue par son nom.';
 
 export type IssueDemande =
   | { etat: 'ok'; data: { demandeId: number; prenom: string | null; nom: string; email: string; champs: string[]; copie: boolean; copieA: string | null; redirige: boolean } }
@@ -204,6 +213,17 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   let [p] = await identites([proprietaireId]);
   if (p === undefined) return { etat: 'refus', motif: 'Fiche du propriétaire introuvable.' };
 
+  // 1 bis. 🔴 LA CIVILITÉ (Arno, 05/12/2026) : celle de la fiche ; sans elle, celle choisie dans la modale, enregistrée sur la fiche (seulement si vide).
+  if (sorteCivilite(p.civilite ?? null, p.nom) === 'inconnue') {
+    const choisie = CIVILITES_CHOIX.find((c) => c.valeur === s.civilite)?.valeur ?? null;
+    if (choisie === null) return { etat: 'refus', motif: MOTIF_CIVILITE_MANQUANTE };
+    if ((p.civilite ?? '').trim() === '') {
+      const r = await modifierPersonne('proprietaire', proprietaireId, { civilite: choisie }, auteur).catch((e: unknown) => ({ etat: 'refus' as const, motif: (e as Error).message }));
+      if (r.etat !== 'ok') return { etat: 'refus', motif: `La civilité n’a pas pu être enregistrée sur la fiche : ${'motif' in r ? r.motif : 'refus'}` };
+    }
+    p = { ...p, civilite: choisie };
+  }
+
   // 2. L'adresse du destinataire : l'une des siennes ; sans aucune, celle saisie dans la modale (ajoutée à sa fiche, valeur de l'agence).
   let email: string;
   const saisie = typeof s.email === 'string' ? s.email.trim().toLowerCase() : '';
@@ -222,7 +242,9 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
 
   // 3. Seulement les clés envoyables ET encore vides en base (le collaborateur a pu remplir entre-temps).
   const manquent = await manquesEnBase(lot, proprietaireId);
-  const champs = clesDemandables(s.champs).filter((c) => manquent.has(c) && (lot !== null || descripteur(c)?.cible === 'proprietaire'));
+  // les annexes d'un bien qu'on vient de créer sont désignées par leur rang dans le formulaire : elles prennent ici l'identifiant de leur fiche
+  const demandees = lot === null ? s.champs : await traduireClesAnnexes(lot.id, s.champs.filter((c): c is string => typeof c === 'string'));
+  const champs = clesDemandables(demandees).filter((c) => manquent.has(c) && (lot !== null || descripteur(c)?.cible === 'proprietaire'));
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations cochées sont déjà remplies (ou ne peuvent pas être demandées au propriétaire).' };
 
   // 4. La demande, ses champs, son jeton (empreinte seule) — dans une transaction.

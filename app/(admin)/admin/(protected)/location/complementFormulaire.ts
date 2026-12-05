@@ -13,8 +13,8 @@ export const API_COMPLEMENT = '/api/admin/location/complement';
 export interface InfoComplement { disponible: boolean; motifIndisponible: string | null; copieA: string | null; proprietaires: ProprietaireModale[] }
 const INFO_VIDE: InfoComplement = { disponible: false, motifIndisponible: 'La lecture des propriétaires a échoué : la demande ne peut pas être envoyée.', copieA: null, proprietaires: [] };
 
-interface IdentiteLue { id: number; nom: string; prenom: string | null; adresse: string | null; telephones: number; emails: string[] }
-const versModale = (p: IdentiteLue): ProprietaireModale => ({ cle: `id-${p.id}`, id: p.id, nom: p.nom, prenom: p.prenom, emails: p.emails,
+interface IdentiteLue { id: number; nom: string; prenom: string | null; civilite?: string | null; adresse: string | null; telephones: number; emails: string[] }
+const versModale = (p: IdentiteLue): ProprietaireModale => ({ cle: `id-${p.id}`, id: p.id, nom: p.nom, prenom: p.prenom, emails: p.emails, civilite: p.civilite ?? null,
   manques: manquesProprietaire({ prenom: p.prenom, adresse: p.adresse, telephones: p.telephones, emails: p.emails.length }) });
 
 /** L'identité des propriétaires EXISTANTS (par identifiants, ou ceux d'un bien). Jamais d'exception. */
@@ -33,12 +33,12 @@ export async function chargerInfoComplement(o: { ids?: readonly number[]; lotId?
 /** Les cartes « Propriétaire (client) » saisies dans la page (pas encore en base) : leur identité, pour la modale. PUR. */
 export function proprietairesDesCartes(cartes: readonly unknown[]): ProprietaireModale[] {
   return cartes.map((brut, i) => {
-    const c = (brut ?? {}) as { nom?: string; prenom?: string | null; adresse?: string | null; coordonnees?: { sorte?: string; valeur?: string }[] };
+    const c = (brut ?? {}) as { nom?: string; prenom?: string | null; civilite?: string | null; adresse?: string | null; coordonnees?: { sorte?: string; valeur?: string }[] };
     const coord = Array.isArray(c.coordonnees) ? c.coordonnees : [];
     const emails = coord.filter((k) => k.sorte === 'email' && (k.valeur ?? '').trim() !== '').map((k) => (k.valeur ?? '').trim());
     const telephones = coord.filter((k) => k.sorte === 'telephone' && (k.valeur ?? '').trim() !== '').length;
     const prenom = (c.prenom ?? '').trim() || null;
-    return { cle: `carte-${i}`, id: null, nom: (c.nom ?? '').trim(), prenom, emails,
+    return { cle: `carte-${i}`, id: null, nom: (c.nom ?? '').trim(), prenom, emails, civilite: (c.civilite ?? '').trim() || null,
       manques: manquesProprietaire({ prenom, adresse: (c.adresse ?? '').trim() || null, telephones, emails: emails.length }) };
   });
 }
@@ -71,7 +71,8 @@ export async function suiteComplement(r: ResultatModale, lotId: number | null, p
   if (r.envoi === null) return { demande: null, notes };
   const dest = proprietaires.find((x) => x.cle === r.envoi!.destinataire);
   const d = await poster({ action: 'creer', lotId, destinataire: dest === undefined ? {} : dest.id !== null ? { id: dest.id } : { nom: dest.nom },
-    email: r.envoi.email, champs: r.envoi.champs, rythmeJours: r.envoi.rythmeJours, relancesMax: r.envoi.relancesMax ?? 'sans_limite', message: r.envoi.message });
+    email: r.envoi.email, champs: r.envoi.champs, rythmeJours: r.envoi.rythmeJours, relancesMax: r.envoi.relancesMax ?? 'sans_limite', message: r.envoi.message,
+    ...(r.envoi.civilite !== null ? { civilite: r.envoi.civilite } : {}) });
   if (d.etat === 'ok') {
     const x = d.data as { prenom: string | null; nom: string; email: string; copieA: string | null; copie: boolean; redirige: boolean };
     return { demande: x, notes };

@@ -9,7 +9,7 @@ import { MESSAGE_NEUTRE } from './rendu';
  * pour toute cause, aucune donnée de la base hormis l'adresse et le nom prévus, liste blanche des champs, rejeu impossible, en-têtes stricts.
  */
 const HOTE = 'recette.exemple.fr';
-const LECTURE: LecturePublique = { adresse: '12 rue des Essais, 75011 Paris', prenom: 'Camille', nom: 'TESTEUR', champs: ['prenom', 'telephone', 'dpeClasse', 'copropriete'] };
+const LECTURE: LecturePublique = { adresse: '12 rue des Essais, 75011 Paris', prenom: 'Camille', nom: 'TESTEUR', civilite: 'Mme', champs: ['prenom', 'telephone', 'dpeClasse', 'copropriete'] };
 
 function fausses(over: Partial<DepsPage> & { valide?: Set<string> } = {}) {
   const journal: string[] = [];
@@ -84,7 +84,7 @@ describe('le formulaire — aucune donnée de la base hormis l’adresse et le n
     expect(r.status).toBe(200);
     const h = await r.text();
     expect(h).toContain('12 rue des Essais, 75011 Paris');
-    expect(h).toContain('Camille TESTEUR');
+    expect(h).toContain('Bonjour Madame TESTEUR,'); // 🔴 (Arno, 05/12/2026) la civilité et le nom de la fiche
     expect(h).toContain('name="telephone" value=""');
     expect(h).toContain('name="prenom" value=""');
     expect(h).toMatch(/<textarea[^>]*name="commentaire"[^>]*><\/textarea>/);
@@ -146,7 +146,8 @@ describe('l’envoi — contrôles stricts', () => {
   it('CSRF absent ou faux → rien de déposé ; autre origine → page neutre ; envoi de fichier (multipart) ou corps trop gros → page neutre', async () => {
     const { jeton, f, csrf } = pret();
     await envoyer(post(`/complement/${jeton}`, { prenom: 'A' }), jeton, f.deps);
-    await envoyer(post(`/complement/${jeton}`, { csrf: `${csrf.slice(0, -1)}0`, prenom: 'A' }), jeton, f.deps);
+    // (05/12/2026) le dernier caractère CHANGÉ à coup sûr (le remplacer par « 0 » laissait le jeton intact une fois sur seize : épreuve intermittente)
+    await envoyer(post(`/complement/${jeton}`, { csrf: `${csrf.slice(0, -1)}${csrf.endsWith('0') ? '1' : '0'}`, prenom: 'A' }), jeton, f.deps);
     expect(f.depots).toEqual([]);
     expect(f.journal.filter((x) => x === 'envoi:refus_csrf')).toHaveLength(2);
     const ailleurs = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }, { origin: 'https://pirate.exemple' }), jeton, f.deps);

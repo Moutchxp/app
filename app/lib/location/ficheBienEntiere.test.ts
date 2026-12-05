@@ -74,7 +74,9 @@ describe('🔴 les annexes', () => {
   it('refus d’avant toute écriture : nom d’une annexe « Autre », autre adresse vide, parking nu avec annexes, adresse d’une annexe importée', () => {
     const l = lu();
     expect(refusFiche(l, saisie(l, { annexes: [{ ...CAVE }, { ...CAVE, id: null, categorie: 'autre', nomAnnexe: '' }] }))).toMatch(/^Annexe 2 : le nom de l’annexe « Autre » est obligatoire/);
-    expect(refusFiche(l, saisie(l, { annexes: [{ ...CAVE, id: null, autreAdresse: true, adresse: '' }] }))).toBe('Annexe 1 : l’autre adresse est à renseigner.');
+    // 🔴 (Arno, 05/12/2026, point 6b) l'autre adresse vide d'une annexe RATTACHÉE ne bloque plus (elle se complète ou se demande) ; DÉTACHÉE, si
+    expect(refusFiche(l, saisie(l, { annexes: [{ ...CAVE, id: null, autreAdresse: true, adresse: '' }] }))).toBeNull();
+    expect(refusFiche(l, saisie(l, { annexes: [{ ...CAVE, id: null, autreAdresse: true, adresse: '', detachee: true }] }))).toBe('Annexe 1 (détachée : un bien à part) : l’autre adresse est à renseigner.');
     expect(refusFiche(l, saisie(l, { valeurs: { ...l.encart.valeurs, categorie: 'parking' } }))).toMatch(/^Un parking nu n’a pas d’annexes/);
     expect(refusFiche(l, saisie(l, { valeurs: { ...l.encart.valeurs, categorie: 'parking' }, annexes: [{ ...CAVE, sortir: true }] }))).toBeNull();
     const autre = { ...CAVE, autreAdresse: true, adresse: '3 rue X' };

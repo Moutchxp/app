@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BLOCS, CATALOGUE, descripteur, TITRE_IDENTITE_INTERNE, type BlocComplement, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
-import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
+import { CATALOGUE, descripteur, groupesRubriques, lireCleAnnexe, rangees, TITRE_IDENTITE_INTERNE, type BlocComplement, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
+import { CIVILITES_CHOIX, CSS_CHAMPS_COMPLEMENT, sorteCivilite } from '../../../../lib/location/complement/style';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { ChampComplement, champRempli, valeursAEnvoyer } from './ChampsComplement';
 import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
@@ -31,12 +31,14 @@ export interface ProprietaireModale {
   /** ses champs d'identité manquants (prenom, adresseResidence, telephone, email) */
   manques: string[];
   emails: string[];
+  /** 🔴 (Arno, 05/12/2026) la civilité de la fiche (« M. », « Mme », « Sté »…) ; absente : à choisir ici avant d'envoyer */
+  civilite?: string | null;
 }
 
 export interface ResultatModale {
   valeursBien: Record<string, string>;
   identites: { cle: string; valeurs: Record<string, string> }[];
-  envoi: null | { destinataire: string; email: string; champs: string[]; rythmeJours: number; relancesMax: number | null; message: string };
+  envoi: null | { destinataire: string; email: string; champs: string[]; rythmeJours: number; relancesMax: number | null; message: string; civilite: string | null };
 }
 
 export const RYTHMES_LIBELLES: [number, string][] = [[1, 'Chaque jour'], [2, 'Tous les 2 jours'], [3, 'Tous les 3 jours'], [4, 'Tous les 4 jours'],
@@ -81,6 +83,7 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   const [rythme, setRythme] = useState(2);
   const [plafond, setPlafond] = useState('5');
   const [message, setMessage] = useState('');
+  const [civiliteChoisie, setCiviliteChoisie] = useState<Record<string, string>>({});
 
   const coche = (cle: string): boolean => demander[cle] !== false;
   const dest = proprietaires.find((p) => p.cle === destinataire) ?? null;
@@ -93,8 +96,10 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   // Les manques du bien, par bloc, après la saisie de la modale.
   const champsBien = useMemo(() => manquesBien.map((c) => descripteur(c)).filter((d): d is DescripteurChamp => d !== undefined), [manquesBien]);
   const restantsBien = champsBien.filter((d) => !champRempli(d, valeurs));
-  const blocsBien = BLOCS.filter((b) => b.bloc !== 'identite').map((b) => ({ ...b, champs: champsBien.filter((d) => d.bloc === b.bloc) })).filter((b) => b.champs.length > 0);
-  const envoyablesBien = restantsBien.filter((d) => d.envoyable && coche(`bien-${d.bloc}`)).map((d) => d.cle);
+  // 🔴 (Arno, 05/12/2026) chaque ANNEXE incomplète est un bloc à part (intitulé rouge « Annexe — Parking »…), sa case « À demander » cochée par défaut
+  const blocsBien = useMemo(() => groupesRubriques(manquesBien).filter((b) => b.bloc !== 'identite'), [manquesBien]);
+  const groupeDe = (d: DescripteurChamp): string => { const a = lireCleAnnexe(d.cle); return a !== null ? `annexe_${a.repere}` : d.bloc; };
+  const envoyablesBien = restantsBien.filter((d) => d.envoyable && coche(`bien-${groupeDe(d)}`)).map((d) => d.cle);
   const identiteDest = dest === null ? [] : dest.manques.filter((c) => {
     const d = descripteur(c);
     return d !== undefined && d.envoyable && coche(`id-${dest.cle}`) && !champRempli(d, identite[dest.cle] ?? {})
@@ -114,17 +119,24 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   ];
   const nbManques = champsBien.length + proprietaires.reduce((n, p) => n + p.manques.length, 0);
 
-  const pourquoiPasEnvoi = bloquants.length > 0 ? 'Complétez d’abord ce qui bloque l’enregistrement.'
-    : !disponible ? (motifIndisponible ?? 'La page sécurisée n’est pas en service.')
+  // 🔴 (Arno, 05/12/2026) la civilité du destinataire : sans elle (fiche vide ou illisible), à choisir ici ; elle sera enregistrée sur sa fiche
+  const civiliteManque = dest !== null && sorteCivilite(dest.civilite ?? null, dest.nom) === 'inconnue';
+  const civiliteEnvoi = dest !== null && civiliteManque ? (civiliteChoisie[dest.cle] ?? null) : null;
+  // 🔴🔴 (Arno, 05/12/2026) RIEN N'EST MASQUÉ : un verrou du socle grise les boutons, et la raison est écrite juste à côté
+  const raisonBloquante = raisonDuSocle(bloquants);
+  const pourquoiPasEnvoi = raisonBloquante
+    ?? (!disponible ? (motifIndisponible ?? 'La page sécurisée n’est pas en service.')
       : dest === null ? 'Choisissez le propriétaire destinataire.'
         : !emailValide ? (dest.emails.length === 0 ? 'Ce propriétaire n’a pas d’adresse e-mail : saisissez-en une valide pour envoyer la demande.' : 'Adresse e-mail non valide.')
-          : champsEnvoi.length === 0 ? 'Aucune information à demander : cochez « À demander au propriétaire » sur au moins un bloc.' : null;
+          : civiliteManque && civiliteEnvoi === null ? 'Choisissez la civilité du propriétaire (Monsieur, Madame ou Société) : le mail le salue par son nom.'
+            : champsEnvoi.length === 0 ? 'Aucune information à demander : cochez « À demander au propriétaire » sur au moins un bloc.' : null);
 
   const resultat = (envoi: boolean): ResultatModale => ({
     valeursBien: valeursAEnvoyer(Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v.trim() !== ''))),
     identites: Object.entries(identite).map(([cle, v]) => ({ cle, valeurs: valeursAEnvoyer(Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim() !== ''))) }))
       .filter((x) => Object.keys(x.valeurs).length > 0),
-    envoi: envoi && dest !== null ? { destinataire: dest.cle, email, champs: champsEnvoi, rythmeJours: rythme, relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message } : null,
+    envoi: envoi && dest !== null ? { destinataire: dest.cle, email, champs: champsEnvoi, rythmeJours: rythme, relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message,
+      civilite: civiliteEnvoi } : null,
   });
 
   const caseDemander = (cle: string, mot = 'À demander au propriétaire') => (
@@ -171,16 +183,26 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
             const fillables = b.champs.filter((d) => !DANS_LE_FORMULAIRE.has(d.cle));
             const avecEnvoyable = b.champs.some((d) => d.envoyable);
             return (
-              <section key={b.bloc} className="cpl-bloc" data-bloc-bien={b.bloc}>
-                <h3>{pastille()}{b.titre}</h3>
-                {avecEnvoyable && caseDemander(`bien-${b.bloc}`)}
+              <section key={b.groupe} className="cpl-bloc" data-bloc-bien={b.groupe}>
+                <h3>{pastille()}{b.intitule !== null
+                  ? <span className="cpl-intitule-bloc" data-intitule-annexe><span aria-hidden="true">◆ </span>{b.intitule}</span> : b.titre}</h3>
+                {avecEnvoyable && caseDemander(`bien-${b.groupe}`)}
                 <div className="cpl-grille">
-                  {fillables.map((d) => (
-                    <div key={d.cle} className="cplm-champ">
-                      <ChampComplement d={d} valeurs={valeurs} onChange={(nom, v) => setValeurs((x) => ({ ...x, [nom]: v }))} />
-                      {!d.envoyable && <small className="cplm-agence">À compléter par l’agence</small>}
-                    </div>
-                  ))}
+                  {/* 🔴 (Arno, 05/12/2026) DPE, PNO, époque et chauffage : chacun sur SA ligne, ses deux champs côte à côte */}
+                  {rangees(fillables).map((r, k) => {
+                    const champs = r.champs.map((d) => (
+                      <div key={d.cle} className="cplm-champ">
+                        <ChampComplement d={d} valeurs={valeurs} onChange={(nom, v) => setValeurs((x) => ({ ...x, [nom]: v }))} />
+                        {!d.envoyable && <small className="cplm-agence">À compléter par l’agence</small>}
+                      </div>
+                    ));
+                    return r.rangee === null ? champs : (
+                      <div key={`r-${k}`} className="cpl-rangee" data-rangee={r.rangee}>
+                        {r.titre !== null && <p className="cpl-rangee-titre">{r.titre}</p>}
+                        <div className="cpl-rangee-champs">{champs}</div>
+                      </div>
+                    );
+                  })}
                 </div>
                 {b.champs.filter((d) => DANS_LE_FORMULAIRE.has(d.cle)).map((d) => (
                   <p key={d.cle} className="cplm-note">{d.libelle} : à compléter par l’agence, dans le formulaire.</p>
@@ -194,7 +216,8 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
               <ul>{agence.map((a) => <li key={a}>{a}</li>)}</ul>
             </section>
           )}
-          {bloquants.length === 0 && (
+          {/* 🔴 (Arno, 05/12/2026) toujours visible, même quand un verrou du socle subsiste : le destinataire, le rythme, le message se préparent */}
+          {(
             <section className="cpl-bloc" data-envoi>
               <h3>{pastille()}La demande au propriétaire</h3>
               {proprietaires.length > 1 && (
@@ -220,6 +243,17 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
                   <input type="email" maxLength={254} value={emailSaisi} onChange={(e) => setEmailSaisi(e.target.value)} data-email-saisi />
                 </label>
               ))}
+              {dest !== null && civiliteManque && (
+                <fieldset className="cpl-champ" data-civilite-a-choisir>
+                  <legend>Civilité du propriétaire <span className="cplm-oblig">(obligatoire : le mail le salue par son nom ; elle sera enregistrée sur sa fiche)</span></legend>
+                  <div className="cpl-pilules">
+                    {CIVILITES_CHOIX.map((c) => (
+                      <label key={c.valeur}><input type="radio" name={`cplm-civilite-${dest.cle}`} checked={civiliteChoisie[dest.cle] === c.valeur}
+                        onChange={() => setCiviliteChoisie((x) => ({ ...x, [dest.cle]: c.valeur }))} data-civilite={c.valeur} /><span>{c.libelle}</span></label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               <div className="cpl-grille">
                 <div className="cpl-champ"><span>Rythme des relances</span>
                   <ListeChoix options={RYTHMES_LIBELLES.map(([v, l]) => ({ id: String(v), libelle: l }))} valeur={String(rythme)} vide={null} libelle="Rythme des relances"
@@ -238,15 +272,13 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
           )}
         </div>
         <div className="cplm-boutons">
-          {pourquoiPasEnvoi !== null && bloquants.length === 0 && <p className="cplm-pourquoi" data-pourquoi-pas-envoi>{pourquoiPasEnvoi}</p>}
+          {pourquoiPasEnvoi !== null && <p className="cplm-pourquoi" data-pourquoi-pas-envoi>{pourquoiPasEnvoi}</p>}
           <button ref={premier} type="button" className="svv-btn svv-btn-outline gst-btn" onClick={onAnnuler} data-complement-annuler>{bloquants.length > 0 ? 'Revenir au formulaire' : 'Annuler'}</button>
-          {bloquants.length === 0 && (
-            <>
-              <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => onValider(resultat(false))} data-complement-sans-envoi>Valider sans envoyer</button>
-              <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || pourquoiPasEnvoi !== null} onClick={() => onValider(resultat(true))}
-                data-complement-envoyer>{enCours ? 'Enregistrement…' : 'Enregistrer et envoyer la demande au propriétaire'}</button>
-            </>
-          )}
+          {/* 🔴🔴 (Arno, 05/12/2026) les deux boutons restent AFFICHÉS : grisés tant qu'un verrou du socle subsiste, la raison juste au-dessus */}
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours || raisonBloquante !== null} onClick={() => onValider(resultat(false))}
+            title={raisonBloquante ?? undefined} data-complement-sans-envoi>Valider sans envoyer</button>
+          <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || pourquoiPasEnvoi !== null} onClick={() => onValider(resultat(true))}
+            title={pourquoiPasEnvoi ?? undefined} data-complement-envoyer>{enCours ? 'Enregistrement…' : 'Enregistrer et envoyer la demande au propriétaire'}</button>
         </div>
       </div>
     </div>
@@ -255,6 +287,17 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
 }
 
 const minus = (s: string): string => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLocaleLowerCase('fr') + s.slice(1) : s);
+
+/**
+ * La raison écrite près des boutons grisés (Arno, 05/12/2026 : « Renseignez d'abord l'adresse du logement »). PUR.
+ * Un seul manque « … est obligatoire » → « Renseignez d'abord … » ; sinon la liste, telle que le formulaire la dit.
+ */
+export function raisonDuSocle(bloquants: readonly string[]): string | null {
+  if (bloquants.length === 0) return null;
+  const m = bloquants.length === 1 ? /^(.+) est obligatoire\.?$/.exec(bloquants[0]!) : null;
+  if (m !== null) return `Renseignez d’abord ${m[1]![0]!.toLocaleLowerCase('fr')}${m[1]!.slice(1)}.`;
+  return `Avant d’enregistrer : ${bloquants.map((b) => b.replace(/\.$/, '')).join(' · ')}.`;
+}
 
 /** Le catalogue d'un bloc (pour les épreuves). */
 export const champsDuBloc = (bloc: BlocComplement): DescripteurChamp[] => CATALOGUE.filter((d) => d.bloc === bloc);
@@ -278,6 +321,7 @@ export const CSS_MODALE_COMPLEMENT = `
 .cplm-agence{font-size:.85rem;font-weight:700;color:var(--color-svv-muted)}
 .cplm-champ{display:flex;flex-direction:column;gap:4px;min-width:0}
 .cplm-dest{margin:0;font-size:1.02rem}
+.cplm-oblig{font-weight:600;color:var(--color-svv-red);font-size:.9rem}
 .cpl-champ .lch-champ.cpl-liste{min-height:58px;font-size:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px}
 .cplm-boutons{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;align-items:center;padding:14px 24px 18px;border-top:1px solid var(--color-svv-line);background:var(--color-svv-surface)}
 .cplm-boutons .svv-btn{width:auto;min-height:48px;margin:0}

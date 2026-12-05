@@ -3,17 +3,36 @@
  * (il entre dans le paquet du navigateur : ni `node:crypto`, ni `pg`).
  */
 /**
- * 🔴🔴 LA SALUTATION (Arno, 05/12/2026) : prénom et nom connus → « Bonjour Prénom Nom, » ; prénom inconnu mais civilité connue → « Bonjour Monsieur Nom, »
- * / « Bonjour Madame Nom, » ; sinon → « Bonjour, ». PUR.
+ * 🔴🔴 LA SALUTATION (Arno, 05/12/2026, remplace la règle « Bonjour Prénom Nom, ») : la CIVILITÉ et le NOM tel qu'il est enregistré sur la fiche.
+ *   · Monsieur → « Bonjour Monsieur Bercier, » ; Madame → « Bonjour Madame Bercier, » ;
+ *   · société ou personne morale (Sté, SCI, SARL…, ou un nom qui commence par sa forme juridique) → « Bonjour Madame, Monsieur, » ;
+ *   · un couple (« Mme et M. », « M. et Mme »…) → « Bonjour Madame, Monsieur Bercier, » ;
+ *   · civilité inconnue (une demande d'avant la règle) → « Bonjour Madame, Monsieur Bercier, ».
+ * Plus JAMAIS « Bonjour, » seul vers un particulier : une nouvelle demande exige la civilité (modale et serveur). PUR.
  */
-export function salutation(d: { civilite?: string | null; prenom: string | null; nom: string | null }): string {
-  const prenom = (d.prenom ?? '').trim();
+export type SorteCivilite = 'monsieur' | 'madame' | 'couple' | 'societe' | 'inconnue';
+const FORMES_JURIDIQUES = /^(sci|sarl|sas|sasu|eurl|sa|snc|scp|scm|sccv|selarl|soci[ée]t[ée]|st[ée]|ets|[ée]tablissements|groupe|cabinet|indivision|consorts|succession)(?=$|[\s.,'’-])/i;
+export function sorteCivilite(civilite: string | null | undefined, nom?: string | null): SorteCivilite {
+  const c = (civilite ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (FORMES_JURIDIQUES.test(c) || FORMES_JURIDIQUES.test((nom ?? '').trim())) return 'societe';
+  const mots = c.replace(/[.,]/g, ' ').split(/\s+/).filter(Boolean);
+  const homme = mots.some((m) => ['m', 'mr', 'monsieur', 'mm', 'messieurs'].includes(m));
+  const femme = mots.some((m) => ['mme', 'madame', 'mlle', 'mademoiselle', 'ms', 'mmes', 'mesdames'].includes(m));
+  if (homme && femme) return 'couple';
+  if (homme) return 'monsieur';
+  if (femme) return 'madame';
+  return 'inconnue';
+}
+/** La civilité ENREGISTRÉE sur la fiche pour le choix de la modale (les valeurs déjà employées par l'annuaire). */
+export const CIVILITES_CHOIX: readonly { valeur: string; libelle: string }[] = [
+  { valeur: 'M.', libelle: 'Monsieur' }, { valeur: 'Mme', libelle: 'Madame' }, { valeur: 'Sté', libelle: 'Société (personne morale)' }];
+export function salutation(d: { civilite?: string | null; prenom?: string | null; nom: string | null }): string {
   const nom = (d.nom ?? '').trim();
-  if (prenom !== '' && nom !== '') return `Bonjour ${prenom} ${nom},`;
-  const c = (d.civilite ?? '').trim().toLowerCase().replace(/\.$/, '');
-  const mot = ['m', 'mr', 'monsieur'].includes(c) ? 'Monsieur' : ['mme', 'madame', 'mlle', 'mademoiselle'].includes(c) ? 'Madame' : null;
-  if (mot !== null && nom !== '') return `Bonjour ${mot} ${nom},`;
-  return 'Bonjour,';
+  const s = sorteCivilite(d.civilite, nom);
+  if (s === 'societe' || nom === '') return 'Bonjour Madame, Monsieur,';
+  if (s === 'monsieur') return `Bonjour Monsieur ${nom},`;
+  if (s === 'madame') return `Bonjour Madame ${nom},`;
+  return `Bonjour Madame, Monsieur ${nom},`;
 }
 
 export const echapper = (s: string): string =>
@@ -40,6 +59,11 @@ export const CSS_CHAMPS_COMPLEMENT = `
 .cpl-pilules input:checked + span{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-surface)}
 .cpl-pilules input:focus-visible + span{outline:3px solid var(--color-svv-red);outline-offset:2px}
 .cpl-adresse{display:grid;grid-template-columns:1fr;gap:12px}
+.cpl-rangee{grid-column:1/-1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.cpl-rangee-titre{margin:0;font-weight:800;font-size:1rem;color:var(--color-svv-ink)}
+.cpl-rangee-champs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;min-width:0}
+@media (max-width:600px){.cpl-rangee-champs{grid-template-columns:minmax(0,1fr)}}
+.cpl-intitule-bloc{color:var(--color-svv-red);font-weight:800}
 .cpl-intitule-adresse{display:block;margin:0 0 4px;color:var(--color-svv-red);font-weight:800;font-size:1.02rem;letter-spacing:.01em}
 .cpl-libelle-adresse{display:block;font-weight:600}
 .cpl-champ--adresse > legend{display:block}

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { CLES_ENVOYABLES, descripteur, intituleAdresse } from '../../../../lib/location/complement/catalogue';
+import { Fragment, useEffect, useState } from 'react';
+import { descripteur, estEnvoyable, groupesRubriques, libelleComplet, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -12,7 +12,7 @@ import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 import { ListeChoix } from './ListeChoix';
 import { PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
-import { CarteLigneSuivi } from './SuiviCartes';
+import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import { CSS_VINGT_POURCENT } from './VingtPourcent';
 
 /**
@@ -46,7 +46,23 @@ const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', 
 const ETATS: Record<string, string> = { demande: 'Demandé', recu: 'Reçu du propriétaire', rempli_agence: 'Rempli par l’agence', propose: 'Valeur proposée par le propriétaire',
   refuse: 'Valeur proposée refusée', retire: 'Retiré de la demande' };
 const quand = (iso: string | null): string => (iso === null ? '—' : new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
-const ORDRE: StatutDemande[] = ['en_attente', 'retour_partiel', 'completee', 'arretee', 'classee'];
+/**
+ * 🔴🔴 (Arno, 05/12/2026) LES CATÉGORIES, de haut en bas, comme le suivi « 20 % à restituer » : des BANDES pleine largeur (teinte, titre gras, pastille du
+ * nombre de lignes, flèche pour déplier). « Classées définitivement » réunit les demandes arrêtées et celles classées à la main (motif sur chaque ligne).
+ */
+export type CategorieSuivi = 'en_attente' | 'retour_partiel' | 'completee' | 'classees';
+export const CATEGORIES_SUIVI: readonly { cle: CategorieSuivi; titre: string; statuts: readonly StatutDemande[]; teinte: string }[] = [
+  { cle: 'en_attente', titre: 'En attente', statuts: ['en_attente'], teinte: 'preparer' },
+  { cle: 'retour_partiel', titre: 'Retour partiel', statuts: ['retour_partiel'], teinte: 'urgence' },
+  { cle: 'completee', titre: 'Demande complétée', statuts: ['completee'], teinte: 'attente' },
+  { cle: 'classees', titre: 'Classées définitivement', statuts: ['arretee', 'classee'], teinte: 'faites' },
+];
+/** Une demande a-t-elle une valeur proposée à valider ? une valeur reçue pas encore « Pris en compte » ? PUR. */
+export const aValider = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.some((c) => c.etat === 'propose');
+export const prisEnCompteEnAttente = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.some((c) => c.etat === 'recu' && c.origine === 'proprietaire' && !c.prisEnCompte);
+/** Le motif d'une demande classée définitivement (arrêtée : pourquoi ; classée : le motif saisi). PUR. */
+export const motifClassement = (d: Pick<DemandeSuivi, 'statut' | 'motifArret' | 'classementMotif'>): string | null =>
+  d.statut === 'classee' ? (d.classementMotif ?? 'classée manuellement') : d.statut === 'arretee' ? (d.classementMotif ?? (d.motifArret !== null ? LIBELLE_ARRET[d.motifArret] ?? d.motifArret : 'arrêtée')) : null;
 
 async function geste(corps: Record<string, unknown>): Promise<string | null> {
   try {
@@ -62,23 +78,26 @@ export function SuiviComplements() {
   useEffect(() => { const t = setTimeout(() => setTerme(texte.trim()), 250); return () => clearTimeout(t); }, [texte]);
   // 🔴 (Arno, 05/12/2026) une lecture toujours FINIE : délai maximal, erreur dite avec « Réessayer », session expirée appelée par son nom
   const { etat, rafraichir, reessayer } = useLectureComplement<Suivi>(`suivi=1&q=${encodeURIComponent(terme)}`);
-  const [filtre, setFiltre] = useState<StatutDemande | 'a_valider' | null>(null);
   const [ouverte, setOuverte] = useState<number | null>(null);
+  // les catégories : repliées par défaut ; la ligne du lien du mail ouvre la sienne ; une recherche ouvre celles qui ont un résultat
+  const [categoriesOuvertes, setCategoriesOuvertes] = useState<Partial<Record<CategorieSuivi, boolean>>>({});
+  const [demandeDuLien, setDemandeDuLien] = useState<number | null>(null);
   useEffect(() => {
     const d = Number(new URLSearchParams(window.location.search).get('demande'));
-    if (Number.isInteger(d) && d > 0) setOuverte(d); // eslint-disable-line react-hooks/set-state-in-effect -- la ligne du lien du mail, une fois
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- la ligne du lien du mail, une fois
+    if (Number.isInteger(d) && d > 0) { setOuverte(d); setDemandeDuLien(d); }
   }, []);
   const suivi = etat.etat === 'ok' ? etat.data : null;
-  const lignes = (suivi?.demandes ?? []).filter((d) => filtre === null || (filtre === 'a_valider' ? d.champs.some((c) => c.etat === 'propose') : d.statut === filtre));
-  const capsule = (k: StatutDemande | 'a_valider' | null, mot: string, n: number) => (
-    <button key={k ?? 'total'} type="button" className={`vgp-capsule vgp-capsule--${n === 0 ? 'zero' : k === 'retour_partiel' || k === 'arretee' || k === 'a_valider' ? 'rouge' : 'vert'}`}
-      aria-pressed={filtre === k} onClick={() => setFiltre(k)} data-cpls-compteur={k ?? 'total'}>{mot} · {n}</button>
-  );
+  const categorieDe = (d: DemandeSuivi): CategorieSuivi => CATEGORIES_SUIVI.find((c) => c.statuts.includes(d.statut))?.cle ?? 'classees';
+  const estOuverte = (c: CategorieSuivi, lignes: readonly DemandeSuivi[]): boolean => categoriesOuvertes[c]
+    ?? ((terme !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
+      {/* le total, sous le titre de la page */}
+      {suivi !== null && suivi.disponible && <p className="cpls-total" data-cpls-compteur="total">Sollicités au total : <strong>{suivi.compteurs.total}</strong></p>}
       {etat.etat === 'charge' && <p className="vgp-aide">Chargement…</p>}
       {etat.etat === 'erreur' && (
         <div className="cpls-erreur" role="alert" data-cpls-erreur={etat.session ? 'session' : 'lecture'}>
@@ -91,27 +110,50 @@ export function SuiviComplements() {
       {suivi !== null && !suivi.disponible && <p className="vgp-aide">Le suivi sera disponible après la mise à jour de la base (migration 553).</p>}
       {suivi !== null && suivi.disponible && (
         <>
-          <div className="cpls-compteurs" data-cpls-compteurs>
-            {capsule(null, 'Sollicités au total', suivi.compteurs.total)}
-            {ORDRE.map((k) => capsule(k, LIBELLE_STATUT[k], suivi.compteurs[k]))}
-            {capsule('a_valider', 'Valeurs proposées à valider', suivi.compteurs.a_valider)}
-          </div>
           <div className="vgp-recherche" role="search">
             <input value={texte} onChange={(e) => setTexte(e.target.value)} placeholder="Chercher un propriétaire, un bien, une adresse, un e-mail" aria-label="Rechercher"
               autoComplete="off" data-cpls-recherche />
             {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setTexte('')} aria-label="Effacer la recherche">×</button>}
           </div>
-          {lignes.length === 0 ? <p className="vgp-aucun-resultat">Aucune demande{filtre !== null ? ` « ${filtre === 'a_valider' ? 'Valeurs proposées à valider' : LIBELLE_STATUT[filtre]} »` : ''}{terme !== '' ? ' pour cette recherche' : ''}.</p> : (
-            <ul className="vgp-liste" data-cpls-liste>
-              {lignes.map((d) => (
-                <CarteLigneSuivi key={d.id} classes={`cpls-ligne cpls-ligne--${d.statut}`} donnees={{ 'data-cpls-demande': d.id }} ouvert={ouverte === d.id}
-                  onBasculer={() => setOuverte((x) => (x === d.id ? null : d.id))} detailId={`cpls-detail-${d.id}`}
-                  gauche={<><span className="vgp-nom">{d.proprietaire}</span><span className="vgp-ligne-adresse">{d.adresse ?? 'Fiche du propriétaire'} · {d.email}</span></>}
-                  droite={<span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span>}
-                  detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
-              ))}
-            </ul>
-          )}
+          {terme !== '' && suivi.demandes.length === 0 && <p className="vgp-aucun-resultat">Aucune demande pour cette recherche.</p>}
+          <div className="cpls-categories" data-cpls-compteurs>
+            {CATEGORIES_SUIVI.map((c) => {
+              const lignes = suivi.demandes.filter((d) => categorieDe(d) === c.cle);
+              const nValider = lignes.filter(aValider).length;
+              const nPris = lignes.filter(prisEnCompteEnAttente).length;
+              return (
+                <BlocCategorieSuivi key={c.cle} classes={`cpls-cat cpls-cat--${c.cle} vgp-teinte vgp-teinte--${c.teinte}`} titre={c.titre} compteur={lignes.length}
+                  ton={c.cle === 'retour_partiel' && lignes.length > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
+                  onBasculer={(o) => setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }))}
+                  donnees={{ 'data-cpls-categorie': c.cle, 'data-cpls-nombre': lignes.length }}
+                  enTete={(nValider > 0 || nPris > 0) && (
+                    <span className="vgp-capsules" data-cpls-badges>
+                      {nValider > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="a_valider">Valeurs proposées à valider · {nValider}</span>}
+                      {nPris > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="pris_en_compte">Pris en compte en attente · {nPris}</span>}
+                    </span>
+                  )}>
+                  {lignes.length === 0 ? <p className="loc-muet" data-cpls-categorie-vide>Aucune demande.</p> : (
+                    <ul className="vgp-liste" data-cpls-liste>
+                      {lignes.map((d) => {
+                        const motif = motifClassement(d);
+                        return (
+                          <CarteLigneSuivi key={d.id} classes={`cpls-ligne cpls-ligne--${d.statut}`} donnees={{ 'data-cpls-demande': d.id }} ouvert={ouverte === d.id}
+                            onBasculer={() => setOuverte((x) => (x === d.id ? null : d.id))} detailId={`cpls-detail-${d.id}`}
+                            gauche={<><span className="vgp-nom">{d.proprietaire}</span><span className="vgp-ligne-adresse">{d.adresse ?? 'Fiche du propriétaire'} · {d.email}</span>
+                              {motif !== null && <span className="cpls-motif" data-cpls-motif>{LIBELLE_STATUT[d.statut]} — {motif}</span>}</>}
+                            droite={<span className="cpls-badges-ligne">
+                              {aValider(d) && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="a_valider">Valeurs proposées à valider</span>}
+                              {prisEnCompteEnAttente(d) && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="pris_en_compte">Pris en compte en attente</span>}
+                              <span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span></span>}
+                            detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
+                        );
+                      })}
+                    </ul>
+                  )}
+                </BlocCategorieSuivi>
+              );
+            })}
+          </div>
         </>
       )}
     </div>
@@ -127,8 +169,19 @@ export const NATURES: readonly { cle: string; titre: string; blocs: readonly str
   { cle: 'coordonnees', titre: 'Coordonnées du propriétaire', blocs: ['identite'], icone: 'M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7c0-3 2.7-5 6-5s6 2 6 5' },
   { cle: 'bien', titre: 'Le bien', blocs: ['situation', 'bien'], icone: 'M3 9.5 10 4l7 5.5V17H3Z M8 17v-4h4v4' },
   { cle: 'copropriete', titre: 'Copropriété', blocs: ['copropriete'], icone: 'M4 17V5h7v12 M11 9h5v8 M6 8h2 M6 11h2 M6 14h2 M13 12h1' },
+  // 🔴 (Arno, 05/12/2026) les annexes : chacune sous son intitulé rouge (« Annexe — Parking »…)
+  { cle: 'annexes', titre: 'Annexes', blocs: ['annexe'], icone: 'M4 8h12v9H4Z M7 8V5h6v3' },
   { cle: 'caracteristiques', titre: 'Caractéristiques', blocs: ['caracteristiques'], icone: 'M5 5h10 M5 10h10 M5 15h6' },
 ];
+/** Le sous-titre d'une rubrique dans sa carte : son annexe, ou sa rangée (DPE, PNO) ; sinon rien. PUR. */
+export function sousTitre(cle: string, intitules: ReadonlyMap<string, string> = new Map()): { texte: string; annexe: boolean; groupe: string } | null {
+  const a = lireCleAnnexe(cle);
+  // deux annexes de même sorte : l'intitulé numéroté du regroupement commun (« Annexe — Parking 1 », « … 2 »)
+  if (a !== null) return { texte: intitules.get(`annexe_${a.repere}`) ?? intituleAnnexe(a.categorie), annexe: true, groupe: `annexe_${a.repere}` };
+  const r = descripteur(cle)?.rangee;
+  const t = r === undefined ? null : TITRES_RANGEES[r];
+  return t === null || t === undefined ? null : { texte: t, annexe: false, groupe: r! };
+}
 export type EtatAffiche = 'demande' | 'recu_nouveau' | 'recu_pris' | 'propose' | 'agence' | 'refuse' | 'retire';
 /** L'état d'une rubrique tel qu'affiché (pastille, couleur, icône). PUR. */
 export function etatAffiche(c: { etat: string; origine: string | null; prisEnCompte: boolean }): EtatAffiche {
@@ -166,7 +219,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
     setMotif(m);
     if (m === null) { setFenetre(null); setEnSaisie(null); onChange(); }
   };
-  const cles = [...new Set([...d.champs.map((c) => c.cle), ...d.champsDemandes])].filter((c) => CLES_ENVOYABLES.has(c));
+  const cles = [...new Set([...d.champs.map((c) => c.cle), ...d.champsDemandes])].filter((c) => estEnvoyable(c));
   const nouvelles = d.champs.filter((c) => etatAffiche(c) === 'recu_nouveau').length;
   const basculer = (p: 'rubriques' | 'rythme' | 'historique'): void => setPanneau((x) => (x === p ? null : p));
   return (
@@ -196,7 +249,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           <legend>Rubriques demandées pour les prochaines relances</legend>
           {cles.map((c) => (
             <label key={c}><input type="checkbox" checked={demandes.includes(c)} onChange={(e) => setDemandes((x) => (e.target.checked ? [...x, c] : x.filter((y) => y !== c)))} />
-              {' '}{descripteur(c)?.libelle ?? c}</label>
+              {' '}{libelleComplet(c)}</label>
           ))}
           <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'champs', champs: demandes })} data-cpls-enregistrer-champs>
             Enregistrer les informations demandées</button>
@@ -229,7 +282,9 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
 
       <div className="cpls-natures" data-cpls-synthese>
         {NATURES.map((n) => {
-          const lignes = d.champs.filter((c) => n.blocs.includes(descripteur(c.cle)?.bloc ?? ''));
+          const parCle = new Map(d.champs.map((c) => [c.cle, c]));
+          const intitules = new Map(groupesRubriques(d.champs.map((c) => c.cle)).filter((g) => g.bloc === 'annexe').map((g) => [g.groupe, g.intitule ?? g.titre]));
+          const lignes = ordonner(d.champs.filter((c) => n.blocs.includes(descripteur(c.cle)?.bloc ?? '')).map((c) => c.cle)).map((k) => parCle.get(k)!);
           if (lignes.length === 0) return null;
           return (
             <section key={n.cle} className={`cpls-nature cpls-nature--${n.cle}`} data-cpls-nature={n.cle}>
@@ -237,13 +292,19 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
               <table className="cpls-table">
                 <thead><tr><th scope="col">Rubrique</th><th scope="col">État</th><th scope="col">Valeur</th></tr></thead>
                 <tbody>
-                  {lignes.map((c) => {
+                  {lignes.map((c, k) => {
                     const e = etatAffiche(c);
+                    // 🔴 (Arno, 05/12/2026) un sous-titre quand le groupe change : une annexe (intitulé ROUGE), la rangée « DPE » ou « Assurance … (PNO) »
+                    const st = sousTitre(c.cle, intitules);
+                    const nouveauGroupe = st !== null && (k === 0 || sousTitre(lignes[k - 1]!.cle, intitules)?.groupe !== st.groupe);
                     const desc = descripteur(c.cle);
                     const saisie = saisies[c.cle] ?? {};
                     return (
-                      <tr key={c.cle} className={`cpls-ligne-champ cpls-ligne-champ--${e}`} data-cpls-champ={c.cle} data-cpls-etat-affiche={e}>
-                        <th scope="row">{desc?.type === 'adresse' && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}{c.libelle}</th>
+                      <Fragment key={c.cle}>
+                      {nouveauGroupe && <tr className={`cpls-sous-titre${st.annexe ? ' cpls-sous-titre--annexe' : ''}`} data-cpls-sous-titre={st.texte}>
+                        <th scope="rowgroup" colSpan={3}>{st.annexe && <span aria-hidden="true">◆ </span>}{st.texte}</th></tr>}
+                      <tr className={`cpls-ligne-champ cpls-ligne-champ--${e}`} data-cpls-champ={c.cle} data-cpls-etat-affiche={e}>
+                        <th scope="row">{desc?.type === 'adresse' && lireCleAnnexe(c.cle) === null && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}{c.libelle}</th>
                         <td><span className={`cpls-etat cpls-etat--${e}`} data-cpls-etat><span aria-hidden="true">{PASTILLES[e].icone}</span> {PASTILLES[e].mot}</span></td>
                         <td className="cpls-valeur">
                           {(e === 'recu_nouveau' || e === 'propose') && (
@@ -277,6 +338,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                           )}
                         </td>
                       </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -312,6 +374,13 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme seulement. */
 export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-compteurs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.cpls-total{margin:0 0 12px;font-size:1.02rem;color:var(--color-svv-ink)}
+.cpls-categories{display:flex;flex-direction:column;gap:14px;margin-top:14px}
+.cpls-motif{display:block;margin-top:2px;font-size:.88rem;font-weight:700;color:var(--color-svv-muted)}
+.cpls-badges-ligne{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.cpls-sous-titre th{padding:10px 8px 4px;text-align:left;font-weight:800;color:var(--color-svv-ink);border-bottom:1px solid var(--color-svv-line)}
+.cpls-table tr.cpls-sous-titre--annexe th{color:var(--color-svv-red)}
+.cpls-nature--annexes{--cpls-teinte:var(--color-svv-rose-soft);--cpls-accent:var(--color-svv-red)}
 .cpls-erreur{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border:2px solid var(--color-svv-red);border-radius:12px;background:var(--color-svv-surface)}
 .cpls-erreur p{margin:0;font-weight:700;color:var(--color-svv-ink)}
 .cpls-erreur .svv-btn{width:auto;min-height:44px;margin:0}

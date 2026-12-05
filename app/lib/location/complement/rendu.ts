@@ -9,7 +9,7 @@
  * quand une valeur est refusée. Aucun script (CSP `script-src 'none'`) : un formulaire HTML ordinaire, lisible sur téléphone.
  */
 import { createHash } from 'node:crypto';
-import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, PARTIES_ADRESSE, rubriquesParBloc, type DescripteurChamp } from './catalogue';
+import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, lireCleAnnexe, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
@@ -42,7 +42,8 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       // les trois parties et la signature du choix partent en champs cachés ; une saisie libre ne part pas. L'intitulé ROUGE dit de quelle adresse il s'agit.
       const choisie = val(`${d.cle}_signature`) !== '' ? [val(`${d.cle}_voie`), [val(`${d.cle}_codePostal`), val(`${d.cle}_commune`)].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
       return `<fieldset class="${classe} cpl-champ--adresse" data-champ="${d.cle}" data-adresse-auto${o.relais !== undefined ? ` data-relais="${echapper(o.relais)}"` : ''}>`
-        + `<legend><span class="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>${echapper(intituleAdresse(d.cle))}</span>`
+        // une annexe : son bloc porte déjà l'intitulé rouge (jamais deux fois)
+        + `<legend>${lireCleAnnexe(d.cle) === null ? `<span class="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>${echapper(intituleAdresse(d.cle))}</span>` : ''}`
         + `<span class="cpl-libelle-adresse">${echapper(d.libelle)}</span></legend>`
         + `<div class="cab-enveloppe"><input id="${id}" class="cp-saisie cpl-adresse-saisie" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"`
         + ` aria-label="Rechercher l’adresse" placeholder="ex. 12 rue de la Paix, 75002 Paris" maxlength="120" value="${echapper(choisie)}"><ul class="cab-liste" role="listbox" hidden></ul></div>`
@@ -166,8 +167,14 @@ export function pageFormulaire(d: DonneesFormulaire): string {
     + (d.adresse !== null ? `<p>Pour tenir à jour le dossier du bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>`
       : '<p>Pour tenir à jour votre dossier, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>')
     + '<p>Remplissez ce que vous connaissez : une rubrique laissée vide n’est pas un problème. Nous restons à votre disposition pour toute question.</p></section>';
-  const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.bloc}"><h2>${numero(i)}${echapper(b.titre)}</h2><div class="cpl-grille">`
-    + b.champs.map((c) => champHtml(c, d.saisie, { relais: `${d.action}/adresse` })).join('') + '</div></section>').join('');
+  const champ = (c: DescripteurChamp): string => champHtml(c, d.saisie, { relais: `${d.action}/adresse` });
+  // 🔴 (Arno, 05/12/2026) chaque ANNEXE est un bloc à part, titré par son intitulé ROUGE ; DPE, PNO, époque et chauffage chacun sur LEUR ligne (rangées)
+  const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.groupe}">`
+    + (b.intitule !== null ? `<h2>${numero(i)}<span class="cpl-intitule-bloc" data-intitule-annexe><span aria-hidden="true">◆ </span>${echapper(b.intitule)}</span></h2>` : `<h2>${numero(i)}${echapper(b.titre)}</h2>`)
+    + '<div class="cpl-grille">'
+    + rangees(b.champs).map((r) => (r.rangee === null ? r.champs.map(champ).join('')
+      : `<div class="cpl-rangee" data-rangee="${r.rangee}">${r.titre !== null ? `<p class="cpl-rangee-titre">${echapper(r.titre)}</p>` : ''}<div class="cpl-rangee-champs">${r.champs.map(champ).join('')}</div></div>`)).join('')
+    + '</div></section>').join('');
   const commentaire = `<section class="cpl-bloc" data-bloc="commentaires"><h2>${numero(blocs.length)}Commentaires</h2>`
     + `<label class="cpl-champ" for="cpl-commentaire">Un mot pour votre gestionnaire (facultatif)<textarea id="cpl-commentaire" name="commentaire" maxlength="${COMMENTAIRE_MAX}">${echapper(d.commentaire ?? '')}</textarea></label></section>`;
   const piege = '<div class="cpl-piege" aria-hidden="true"><label>Site web<input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></div>';

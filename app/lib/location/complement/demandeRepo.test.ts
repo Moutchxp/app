@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * La base est simulée (routage par fragments du SQL émis) ; le comportement et les paramètres liés sont vérifiés, jamais la forme du SQL.
  */
 const base = vi.hoisted(() => ({
-  proprietaires: new Map<number, { nom: string; prenom: string | null; adresse: string | null; telephones: number; emails: string[] }>(),
+  proprietaires: new Map<number, { nom: string; prenom: string | null; civilite?: string | null; adresse: string | null; telephones: number; emails: string[] }>(),
   lotProprietaires: [] as number[],
   lot: {} as Record<string, unknown>,
   ecritures: [] as { sql: string; params: unknown[] }[],
@@ -17,11 +17,12 @@ vi.mock('../../db/client', () => {
     const s = sql.replace(/\s+/g, ' ');
     if (s.includes('FROM gestion_annuaire_proprietaire p')) {
       const ids = (params[0] as number[]).filter((id) => base.proprietaires.has(id));
-      return { rows: ids.map((id) => { const p = base.proprietaires.get(id)!; return { id: String(id), nom: p.nom, prenom: p.prenom, adresse: p.adresse, a_adresse: p.adresse !== null, telephones: p.telephones, emails: p.emails }; }) };
+      return { rows: ids.map((id) => { const p = base.proprietaires.get(id)!; return { id: String(id), nom: p.nom, prenom: p.prenom, civilite: p.civilite ?? null, adresse: p.adresse, a_adresse: p.adresse !== null, telephones: p.telephones, emails: p.emails }; }) };
     }
     if (s.includes('SELECT x.id::text FROM')) return { rows: base.lotProprietaires.map((id) => ({ id: String(id) })) };
     if (s.includes('FROM gestion_annuaire_lot WHERE id = $1')) return { rows: Number(params[0]) === 9 ? [base.lot] : [] };
     if (s.includes('FROM gestion_annuaire_contact')) return { rows: [] };
+    if (s.includes('FROM gestion_lot_annexe')) return { rows: [] }; // (05/12/2026) les annexes du bien : aucune ici
     base.ecritures.push({ sql: s, params });
     if (s.includes('INSERT INTO location_complement_demande')) return { rows: [{ id: '5' }] };
     if (s.includes('INSERT INTO location_complement_jeton')) return { rows: [{ id: '7' }] };
@@ -41,9 +42,9 @@ const SAISIE: SaisieDemande = { lotId: 9, destinataire: { id: 1 }, email: null, 
 
 beforeEach(() => {
   base.proprietaires = new Map([
-    [1, { nom: 'DUPONT', prenom: 'Paul', adresse: null, telephones: 1, emails: ['paul.dupont@exemple.test'] }],
-    [2, { nom: 'MARTIN', prenom: null, adresse: null, telephones: 0, emails: [] }],
-    [3, { nom: 'ETRANGER', prenom: 'Zoé', adresse: null, telephones: 0, emails: ['zoe@exemple.test'] }],
+    [1, { nom: 'DUPONT', prenom: 'Paul', civilite: 'M.', adresse: null, telephones: 1, emails: ['paul.dupont@exemple.test'] }],
+    [2, { nom: 'MARTIN', prenom: null, civilite: 'Mme', adresse: null, telephones: 0, emails: [] }],
+    [3, { nom: 'ETRANGER', prenom: 'Zoé', civilite: 'Mme', adresse: null, telephones: 0, emails: ['zoe@exemple.test'] }],
   ]);
   base.lotProprietaires = [1, 2];
   base.lot = { id: '9', adresse: '3 rue du Port', code_postal: '92400', commune: 'COURBEVOIE', categorie: 'parking', parking_type: null, parking_situation: 'interieur',

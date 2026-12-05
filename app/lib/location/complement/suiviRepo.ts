@@ -11,9 +11,10 @@ import type { Auteur } from '../../gestion/gestes';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
-import { clesDemandables, descripteur, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { clesDemandables, descripteur, libelleComplet, lireCleAnnexe, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, identites, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
 import { COLONNES_BIEN, envoyerRelance, reclasserDemandesOuvertes } from './traitementRepo';
+import { ecrireAnnexe } from './annexesRepo';
 
 export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
 export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null;
@@ -166,6 +167,7 @@ export async function completerChamp(demandeId: number, cle: string, champs: Rec
   } else {
     if (d.lot_id === null) return { etat: 'refus', motif: 'Cette demande ne vise aucun bien.' };
     const ecrit = await withTransaction(async (q) => {
+      if (lireCleAnnexe(cle) !== null) return (await ecrireAnnexe(q, d.lot_id!, cle, v.v)).ecrit;
       if (cle === 'dpeClasse' && v.v === DPE_NON_SOUMIS) {
         return (await q(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true WHERE id = $1 AND dpe_classe IS NULL AND coalesce(dpe_non_soumis, false) = false RETURNING id`, [d.lot_id])).rows.length > 0;
       }
@@ -174,7 +176,7 @@ export async function completerChamp(demandeId: number, cle: string, champs: Rec
       return (await q(`UPDATE gestion_annuaire_lot SET ${c.colonne} = $2 WHERE id = $1 AND ${vide} RETURNING id`, [d.lot_id, v.v])).rows.length > 0;
     });
     if (!ecrit) return { etat: 'refus', motif: 'Ce champ est déjà rempli sur la fiche du bien : rien n’est écrasé.' };
-    await journaliserBien(d.lot_id, { titre: 'Compléments (suivi « Compléments propriétaires »)' }, [{ champ: desc.libelle, avant: '—', apres: lisible(v.v) ?? '' }], auteur).catch(() => undefined);
+    await journaliserBien(d.lot_id, { titre: 'Compléments (suivi « Compléments propriétaires »)' }, [{ champ: libelleComplet(cle), avant: '—', apres: lisible(v.v) ?? '' }], auteur).catch(() => undefined);
   }
   await query(`INSERT INTO location_complement_champ (demande_id, cle, etat, origine, rempli_le, rempli_par_libelle) VALUES ($1, $2, 'rempli_agence', 'agence', now(), $3)
     ON CONFLICT (demande_id, cle) DO UPDATE SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3`, [d.id, cle, auteur.libelle]);
@@ -205,12 +207,22 @@ export async function accepterPropose(demandeId: number, cle: string, auteur: Au
     }
   } else {
     if (d.lot_id === null) return { etat: 'refus', motif: 'Cette demande ne vise aucun bien.' };
+    if (lireCleAnnexe(cle) !== null) {
+      // 🔴 (Arno, 05/12/2026) une rubrique d'annexe : écrite dans la fiche de l'annexe (de CE bien seulement), dite dans l'historique du bien
+      const r = await withTransaction((q) => ecrireAnnexe(q, d.lot_id!, cle, v, true));
+      if (!r.ecrit) return { etat: 'refus', motif: 'Cette annexe n’est plus rattachée au bien (ou n’est pas à une autre adresse) : rien n’a été écrit.' };
+      await journaliserBien(d.lot_id, { titre: 'Valeur proposée par le propriétaire, acceptée' }, [{ champ: libelleComplet(cle), avant: r.avant ?? '—', apres: lisible(v) ?? '' }], auteur).catch(() => undefined);
+      await query(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`, [d.id, cle, auteur.libelle]);
+      await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'accepter_propose', resultat: 'ok', auteur, detail: { cle } });
+      await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
+      return { etat: 'ok' };
+    }
     const lot = await lireLot(d.lot_id);
     const avant = lisible((lot?.etat as unknown as Record<string, unknown>)?.[cle] ?? null) ?? '—';
     if (cle === 'dpeClasse' && v === DPE_NON_SOUMIS) await query(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true, dpe_classe = NULL, dpe_date = NULL WHERE id = $1`, [d.lot_id]);
     else if (cle === 'dpeClasse') await query(`UPDATE gestion_annuaire_lot SET dpe_classe = $2, dpe_non_soumis = NULL WHERE id = $1`, [d.lot_id, v]);
     else { const c = COLONNES_BIEN[cle]!; await query(`UPDATE gestion_annuaire_lot SET ${c.colonne} = $2 WHERE id = $1`, [d.lot_id, v]); }
-    await journaliserBien(d.lot_id, { titre: 'Valeur proposée par le propriétaire, acceptée' }, [{ champ: desc.libelle, avant, apres: lisible(v) ?? '' }], auteur).catch(() => undefined);
+    await journaliserBien(d.lot_id, { titre: 'Valeur proposée par le propriétaire, acceptée' }, [{ champ: libelleComplet(cle), avant, apres: lisible(v) ?? '' }], auteur).catch(() => undefined);
   }
   await query(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`, [d.id, cle, auteur.libelle]);
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'accepter_propose', resultat: 'ok', auteur, detail: { cle } });
@@ -322,7 +334,7 @@ export async function complementsDuLot(lotId: number): Promise<{ proposes: Propo
   const { rows: m } = await query<Record<string, unknown>>(`SELECT k.texte, k.recu_le::text AS le, concat_ws(' ', d.public_prenom, d.public_nom) AS qui
     FROM location_complement_commentaire k JOIN location_complement_demande d ON d.id = k.demande_id WHERE k.lot_id = $1 ORDER BY k.recu_le DESC, k.id DESC LIMIT 50`, [lotId]);
   return {
-    proposes: p.map((x) => ({ demandeId: Number(x.d), cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), valeur: lisible(x.v),
+    proposes: p.map((x) => ({ demandeId: Number(x.d), cle: String(x.cle), libelle: libelleComplet(String(x.cle)), valeur: lisible(x.v),
       proprietaire: String(x.qui ?? ''), recuLe: (x.le as string | null) ?? null, etat: x.etat === 'propose' ? 'propose' as const : 'recu' as const, prisEnCompte: x.pris === true })),
     commentaires: m.map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.le), proprietaire: String(x.qui ?? '') })),
   };

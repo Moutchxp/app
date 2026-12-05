@@ -6,7 +6,7 @@
  * La COPIE au collaborateur : rendu identique, lien DÉSACTIVÉ, bandeau « Copie pour contrôle — lien désactivé ».
  * L'accusé de réception au propriétaire ; la notification au collaborateur (copie gestion@).
  */
-import { BLOCS, descripteur, TITRE_IDENTITE_INTERNE } from './catalogue';
+import { descripteur, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
 import { echapper, salutation } from './style';
 
 const ROUGE = '#a30402';
@@ -15,10 +15,8 @@ export const BANDEAU_COPIE = 'Copie pour contrôle — lien désactivé';
 
 /** Les rubriques d'une demande, lisibles (« Vos coordonnées : téléphone, adresse de résidence principale »). PUR. */
 export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos coordonnées'): string[] {
-  return BLOCS.map((b) => {
-    const libelles = cles.map((c) => descripteur(c)).filter((d) => d !== undefined && d.bloc === b.bloc).map((d) => minuscule(d!.libelle));
-    return libelles.length === 0 ? null : `${b.bloc === 'identite' ? titreIdentite : b.titre} : ${libelles.join(', ')}`;
-  }).filter((x): x is string => x !== null);
+  // 🔴 (Arno, 05/12/2026) chaque annexe est une ligne à part (« Annexe — Parking : étage, n° de place ») ; les titres sont ceux du formulaire
+  return groupesRubriques(cles).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.champs.map((d) => minuscule(d.libelle)).join(', ')}`);
 }
 const minuscule = (s: string): string => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLocaleLowerCase('fr') + s.slice(1) : s);
 

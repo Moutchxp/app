@@ -1,6 +1,6 @@
 'use client';
 
-import { intituleAdresse, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
+import { intituleAdresse, lireCleAnnexe, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
 import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 
@@ -51,7 +51,8 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
       const saisie = val(`${d.cle}_saisie`);
       return (
         <fieldset className="cpl-champ cpl-champ--adresse" data-champ={d.cle}>
-          <legend><span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(d.cle)}</span>
+          {/* une annexe : son bloc porte déjà l'intitulé rouge (jamais deux fois) */}
+          <legend>{lireCleAnnexe(d.cle) === null && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(d.cle)}</span>}
             <span className="cpl-libelle-adresse">{d.libelle}</span></legend>
           <ChampAdresseBan id={id} valeur={saisie} verifiee={choisie} exemple="ex. 12 rue de la Paix, 75002 Paris"
             onChange={(v) => { onChange(`${d.cle}_saisie`, v); onChange(`${d.cle}_choisie`, ''); for (const p of PARTIES_ADRESSE) onChange(`${d.cle}_${p}`, ''); }}

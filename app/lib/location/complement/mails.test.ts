@@ -3,14 +3,14 @@ import { destinatairesEffectifs, envoyerMailComplement } from './envoi';
 import { BANDEAU_COPIE, htmlDemande, lignesRubriques, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesMailDemande } from './mails';
 
 /** 🔴🔴 Arno (05/12/2026) — les mails de la demande de compléments : rubriques sans valeur, copie au lien désactivé, recette vers a.jorel seul. */
-const D: DonneesMailDemande = { prenom: 'Camille', nom: 'TESTEUR', adresse: '12 rue des Essais, 75011 Paris', cles: ['telephone', 'surfaceCarrezM2', 'dpeClasse', 'copropriete'],
+const D: DonneesMailDemande = { prenom: 'Camille', nom: 'TESTEUR', civilite: 'Mme', adresse: '12 rue des Essais, 75011 Paris', cles: ['telephone', 'surfaceCarrezM2', 'dpeClasse', 'copropriete'],
   lien: 'https://exemple.test/complement/JETON', lienArret: 'https://exemple.test/complement/JETON/arret', messagePerso: 'Bonne journée.', relance: 0 };
 
 describe('le mail au propriétaire', () => {
   it('rappelle l’adresse, liste les RUBRIQUES (aucune valeur), porte le bouton, le message personnel et « Ne plus recevoir ces rappels »', () => {
     const t = texteDemande(D);
     expect(objetDemande(D)).toBe('Votre bien 12 rue des Essais, 75011 Paris : quelques informations à compléter');
-    expect(t).toContain('Bonjour Camille TESTEUR,');
+    expect(t).toContain('Bonjour Madame TESTEUR,'); // 🔴 (Arno, 05/12/2026) la civilité et le nom
     expect(t).toContain('gérer au mieux le bien situé 12 rue des Essais, 75011 Paris que vous nous avez confié');
     expect(lignesRubriques(D.cles)).toEqual(['Vos coordonnées : téléphone', 'Le bien : surface Carrez/Boutin (m²)', 'Copropriété : le bien est-il en copropriété ?',
       'Caractéristiques complémentaires : DPE : classe énergie']);

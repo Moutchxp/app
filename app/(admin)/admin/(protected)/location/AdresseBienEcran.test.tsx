@@ -83,7 +83,9 @@ describe('🔴 « Nouveau bien » : l’adresse se CHOISIT dans la liste', () =>
     expect(q('[data-adresse-a-choisir]')?.textContent).toContain('Adresse absente de la liste ?');
     await soumettre();
     expect(posts).toHaveLength(0);
-    expect(q('.mis-boite')?.textContent).toContain('Choisissez l’adresse dans la liste proposée');
+    // 🔴 (Arno, 05/12/2026, point 6a) dès la modale : un verrou du socle, dit précisément, et le champ mis en évidence (message rouge sous l'adresse)
+    expect(q('[data-bloquants]')?.textContent).toContain('Choisissez l’adresse du parking dans la liste proposée');
+    expect(q('.loc-manque')?.textContent).toContain('Choisissez l’adresse du parking dans la liste proposée');
   });
 
   it('« Adresse absente de la liste ? » : la confirmation ; « Revenir à la liste » ne change rien ; confirmée : saisie libre marquée, « hors liste » envoyée', async () => {

@@ -63,6 +63,7 @@ export async function POST(request: Request): Promise<Response> {
         email: typeof corps.email === 'string' ? corps.email.slice(0, 254) : null,
         champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [],
         rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax, message: corps.message,
+        civilite: typeof corps.civilite === 'string' ? corps.civilite.slice(0, 10) : null,
       }, auteur);
       return json(r, r.etat === 'ok' ? 200 : r.etat === 'echec_mail' ? 502 : 409);
     }

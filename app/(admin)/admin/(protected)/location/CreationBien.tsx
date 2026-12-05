@@ -15,7 +15,7 @@ import { AdresseBien, CSS_ADRESSE_BIEN } from './AdresseBien';
 import { PropositionRattachement } from './PropositionRattachement';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { TITRE_SANS_NUMERO_PERSONNE, texteSansNumeroPersonne } from '../../../../lib/gestion/adresseSaisie';
-import { adresseBienEnLigne, adresseBienTouchee, metaAdresseBien, refusAdresseBienEcran, sansNumeroAConfirmer, type AdresseBienSaisie } from '../../../../lib/location/adresseBienSaisie';
+import { adresseBienEnLigne, adresseBienTouchee, metaAdresseBien, MOTIF_ADRESSE_BIEN_A_CHOISIR, refusAdresseBienEcran, sansNumeroAConfirmer, type AdresseBienSaisie } from '../../../../lib/location/adresseBienSaisie';
 import { ChampCodeDigicode, CSS_CHAMP_CODE_DIGICODE, ChoixBatimentCopro, DigicodesBien, digicodesBienEnvoi, digicodesBienLisibles, motValeur, reporterSaisieBien, saisieDigicodesBien, type DigicodesAdresseSaisis, type DigicodesPourBienLu, choixDigicodeEffectif, codesConnusDuBien, envoiSelonChoixDigicode, useRetraitsBatiment } from '../gestion/DigicodesCopropriete';
 import {
   AVERTISSEMENT_ID_FISCAL, CHAUFFAGES, DPE_NON_SOUMIS, idFiscalInhabituel, EPOQUES_CONSTRUCTION, FAMILLES, LIBELLE_FAMILLE, LIBELLE_SITUATION_PARKING, LIBELLE_TYPE_LOCAL,
@@ -62,7 +62,7 @@ import { AgDuBien } from '../gestion/AgCopropriete';
 import { dateFr as dateFrAg, SIGLE_NATURE_AG, type SaisiePv } from '../../../../lib/location/agCopropriete';
 import { CHAMPS_DU_CHEMIN, champsRemplisDuChemin, messageEffacement, restreindreAuChemin, viderHorsChemin, type FamilleBien } from '../../../../lib/location/cheminsBien';
 // 🔴🔴 (Arno, 05/12/2026) « Demande de compléments au propriétaire » : la modale remplace « Il manque des informations »
-import { manquesBien as manquesBienComplement } from '../../../../lib/location/complement/catalogue';
+import { lireCleAnnexe, manquesAnnexe, manquesBien as manquesBienComplement } from '../../../../lib/location/complement/catalogue';
 import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
 import { chargerInfoComplement, phraseEnvoi, proprietairesDesCartes, suiteComplement, type InfoComplement } from './complementFormulaire';
 
@@ -77,7 +77,7 @@ import { chargerInfoComplement, phraseEnvoi, proprietairesDesCartes, suiteComple
  * les personnes propriétaires liées, leurs contacts — `RattachementProprietaires.tsx`) ; les cartes retenues s'affichent en
  * bas du bloc 1, en lecture seule. Seules les personnes cochées deviennent propriétaires du bien.
  * « Formulaire complet, logique ENTONNOIR (du plus général / important au détail), en sections titrées » : Propriétaire(s)
- * · Adresse et situation · Le bien · Copropriété · Annexes · Caractéristiques complémentaires · Commentaires.
+ * · Adresse et situation du bien loué · Le bien · Copropriété · Annexes · Caractéristiques complémentaires · Commentaires.
  * Bouton « Enregistrer le bien » toujours accessible (en bas et collant). La règle est celle de `bienComplet.ts`, la même
  * que le serveur.
  *
@@ -835,7 +835,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const baseManque = ficheAnnexe ? {} : manquesDuBien({
     proprietaireIds: continuite !== undefined || modification !== undefined ? [1] : proprietaires.map((p) => p.id), adresse: b.adresse, famille, typeLogement: type, typeLocal, parkingType,
     dpeClasse: b.dpeClasse, dpeDate: b.dpeDate, entretienAPrevoir: entretien.aPrevoir, entretiens: versEnvoiEntretien(entretien).entretiens, aujourdhui,
-    annexes: avecAnnexes ? annexes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe })) : [],
+    annexes: avecAnnexes ? annexes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe, detachee: a.detachee })) : [],
     ...(enGestion !== undefined && modification === undefined ? { enGestion } : {}),
   });
   // 🔴🔴 (Arno, 04/12/2026) surface Carrez/Boutin (logement, local), « Copropriété », « Paiement des charges » si copropriété : en création ET en modification
@@ -844,7 +844,11 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   // L'ordre de « Reste à renseigner » suit le formulaire : le bien (sa surface), l'adresse, les annexes, les compléments (DPE, entretien, taxe foncière,
   // paiement des charges, copropriété), le statut.
   const SECTION_BIEN = ['proprietaires', 'famille', 'typeLogement', 'typeLocal', 'parkingType'];
-  const entreesBase = Object.entries(baseManque);
+  // 🔴🔴 (Arno, 05/12/2026, point 6a) le socle exige l'adresse du logement CHOISIE dans l'auto-complétion : une adresse tapée sans être choisie (et non
+  // confirmée « hors liste ») le dit dès la modale, champ mis en évidence — au lieu d'un refus après coup.
+  const adresseAChoisir = !ficheAnnexe && b.adresse.trim() !== '' && refusAdresseBienEcran(avecConfirmation('bien', adrBien), adrBienTouchee) === MOTIF_ADRESSE_BIEN_A_CHOISIR;
+  const entreesBase = Object.entries(adresseAChoisir
+    ? { ...baseManque, adresse: `Choisissez l’adresse du ${famille === null ? 'bien' : NOM_FAMILLE[famille as Famille]} dans la liste proposée.` } : baseManque);
   const manque: Record<string, string> = Object.fromEntries([
     ...entreesBase.filter(([k]) => SECTION_BIEN.includes(k)),
     ...(obligations.surfaceCarrez !== undefined ? [['surfaceCarrez', obligations.surfaceCarrez]] : []),
@@ -868,15 +872,27 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
      peut manquer : la modale le dit, le fait remplir sur place, ou le fait demander au propriétaire (docs/COMPLEMENT_PROPRIETAIRE.md). */
   const manquesComplementBien = (): string[] => {
     if (ficheAnnexe || famille === null) return [];
-    const m = manquesBienComplement({ famille, etage: b.etage, ascenseur, typeLogement: type, typeLocal, parkingType, parkingSituation, meuble, nombrePieces: b.nombrePieces,
+    const m = manquesBienComplement({ famille, etage: b.etage, porte: b.porte, ascenseur, typeLogement: type, typeLocal, parkingType, parkingSituation, meuble, nombrePieces: b.nombrePieces,
       surfaceHabitableM2: b.surfaceHabitableM2, surfaceCarrezM2: b.surfaceCarrezM2, surfaceM2: b.surfaceM2, copropriete, numLotCopro: b.numLotCopro, idFiscal: b.idFiscal,
       syndic: syndic?.id ?? null, chargesCopro, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage, dpeClasse: b.dpeClasse, dpeDate: b.dpeDate,
       assurancePno, pnoDateAnniversaire: b.pnoDateAnniversaire, entretien: entretien.aPrevoir });
     // seulement ce que CETTE fiche montre (une fiche existante sans PNO, sans copropriété… ne fait rien demander de ce qu'elle n'a pas)
-    return m.filter((k) => !((k === 'copropriete' || k === 'numLotCopro' || k === 'syndic') && !montre('avecCopropriete'))
+    return [...m.filter((k) => !((k === 'copropriete' || k === 'numLotCopro' || k === 'syndic') && !montre('avecCopropriete'))
       && !(k === 'chargesCopro' && !montre('avecCharges')) && !((k === 'assurancePno' || k === 'pnoDateAnniversaire') && !montre('avecPno'))
-      && !(k === 'idFiscal' && !montre('avecIdFiscal')) && !(k === 'entretien' && !avecEntretienEncadre));
+      && !(k === 'idFiscal' && !montre('avecIdFiscal')) && !(k === 'entretien' && !avecEntretienEncadre)), ...manquesAnnexesComplement()];
   };
+  /**
+   * 🔴🔴 (Arno, 05/12/2026) « S'il manque des informations, quelles qu'elles soient, on doit pouvoir les demander au propriétaire, annexes comprises » :
+   * chaque annexe incomplète, désignée par son RANG dans le formulaire (bien à créer : elle n'a pas encore de fiche) ou par sa fiche (bien existant).
+   * Une annexe ajoutée dans « Modifier » n'a pas encore de fiche : elle se demandera à la prochaine fois (son rang ne désigne rien de sûr).
+   */
+  const repereAnnexe = (a: Annexe, i: number): string | null => (a.id !== undefined && a.id !== null ? String(a.id) : modification === undefined ? `x${i}` : null);
+  const manquesAnnexesComplement = (): string[] => (ficheAnnexe || !avecAnnexes ? [] : annexes.flatMap((a, i) => {
+    if (a.sortir === true) return [];
+    const repere = repereAnnexe(a, i);
+    return repere === null ? [] : manquesAnnexe({ repere, categorie: a.categorie, autreAdresse: a.autreAdresse, adresse: a.adresse, etage: a.etage, porte: a.porte,
+      numLotCopro: a.numLotCopro, parkingType: a.parkingType, parkingSituation: a.parkingSituation }, montre('avecCopropriete') ? copropriete : false);
+  }));
   /** Ouvre la modale s'il manque quelque chose (ou si le socle bloque) ; faux : rien ne manque, l'enregistrement continue. */
   const ouvrirComplement = async (bloquants: string[]): Promise<boolean> => {
     const mb = manquesComplementBien();
@@ -895,7 +911,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   };
   /** Ce que le collaborateur a rempli dans la modale, posé dans le formulaire (il part avec l'enregistrement, comme une saisie du formulaire). */
   const appliquerValeursBien = (v: Record<string, string>): void => {
-    const TEXTES = ['etage', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceM2', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage',
+    const TEXTES = ['etage', 'porte', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceM2', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage',
       'dpeClasse', 'dpeDate', 'pnoDateAnniversaire'];
     const textes = Object.entries(v).filter(([k]) => TEXTES.includes(k));
     if (textes.length > 0) setB((x) => ({ ...x, ...Object.fromEntries(textes) }));
@@ -909,6 +925,22 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (ouiNon('copropriete') !== null) setCopropriete(ouiNon('copropriete'));
     if (ouiNon('assurancePno') !== null) setAssurancePno(ouiNon('assurancePno'));
     if (v.chargesCopro === 'proprietaire' || v.chargesCopro === 'agence') setChargesCopro(v.chargesCopro);
+    // 🔴 (Arno, 05/12/2026) les rubriques d'ANNEXE remplies dans la modale : posées dans l'annexe du formulaire (l'adresse, choisie dans la liste)
+    annexes.forEach((a, i) => {
+      const repere = repereAnnexe(a, i);
+      if (repere === null) return;
+      const lu = (champ: string): string | undefined => {
+        const k = Object.keys(v).find((x) => { const c = lireCleAnnexe(x.replace(/_(voie|codePostal|commune)$/, '')); return c !== null && c.repere === repere && (x.endsWith(`_${champ}`)); });
+        return k === undefined ? undefined : v[k];
+      };
+      const maj: Partial<Annexe> = {};
+      for (const [champ, cle] of [['etage', 'etage'], ['porte', 'porte'], ['numLotCopro', 'numLotCopro']] as const) { const x = lu(champ); if (x !== undefined && x.trim() !== '') maj[cle] = x; }
+      const sit = lu('parkingSituation'); if (sit) maj.parkingSituation = sit as SituationParking;
+      const typ = lu('parkingType'); if (typ) maj.parkingType = typ as TypeParking;
+      const voie = lu('adresse_voie'); const cp = lu('adresse_codePostal'); const commune = lu('adresse_commune');
+      if (voie && cp && commune) Object.assign(maj, { adresse: voie, codePostal: cp, commune, adresseVerifiee: true, adresseNature: 'liste', horsListeConfirme: false });
+      if (Object.keys(maj).length > 0) changerAnnexe(i, (x) => ({ ...x, ...maj }));
+    });
   };
   /** « Un message qui dit quoi remplir et défile jusqu'au bloc » (Arno, 18/10/2026) : le premier manque, dans l'ordre du formulaire. */
   const defilerAuPremierManque = (): void => {
@@ -1231,7 +1263,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       </section>
 
       <section className="loc-section" aria-labelledby="loc-b2">
-        <h3 id="loc-b2"><PastilleBloc n={n('adresse')} />Adresse et situation</h3>
+        <h3 id="loc-b2"><PastilleBloc n={n('adresse')} />Adresse et situation du bien loué</h3>
         {lu !== undefined && !lu.adresseModifiable ? (
           /* L'adresse d'un bien importé est tenue par WIPPIMMO (l'import la réécrirait) : montrée, jamais modifiable ici. */
           <div className="loc-grille mfb-fige" data-adresse-figee>
@@ -1423,6 +1455,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                   </div>
                 )}
                 {manqueDe(`annexe-${i}`)}
+                {manqueDe(`annexe-detachee-${i}`)}
                 {estParking(a.categorie) && (
                   <div className="loc-annexe-parking">
                     <Pilules etiquette="Intérieur ou extérieur" options={SITUATIONS_PARKING} libelle={LIBELLE_SITUATION_PARKING} valeur={a.parkingSituation}

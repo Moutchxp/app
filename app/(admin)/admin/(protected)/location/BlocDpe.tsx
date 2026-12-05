@@ -10,10 +10,8 @@ import { alertesDpe } from '../../../../lib/location/reglagesDpe';
  * l'ancienne page « Nouveau propriétaire + bien » : mêmes choix, mêmes messages, mêmes alertes — la règle est celle de
  * `bienComplet.ts` (`manquesDpeEntretien`), la même que le serveur.
  *
- * MISE EN PAGE (Arno) : le bloc a QUATRE rangées — titre · choix · date · alertes. Posé dans `.loc-dpe-pno` à côté du bloc
- * « Assurance PNO » (mêmes quatre rangées), les deux partagent la MÊME grille (`subgrid`) : les choix sont sur une ligne,
- * les dates sur la ligne suivante, et les blocs ont la même hauteur ; les alertes du DPE vont dans la 4e rangée, sous les
- * dates, sans rien désaligner.
+ * MISE EN PAGE (Arno, 05/12/2026) : UNE LIGNE « DPE » — titre, puis la classe énergie et la date du diagnostic CÔTE À CÔTE, puis les alertes ;
+ * le bloc « Assurance PNO » est la ligne suivante, bâtie de même (Oui / Non | date anniversaire). Au téléphone, chaque paire l'un sous l'autre.
  * Arno (21/10/2026, débordement constaté en production) : les lettres A à G sont des pastilles compactes de MÊME largeur, sur une
  * ligne ; « Non soumis » les suit s'il y a la place, sinon passe à la ligne suivante — jamais coupé, jamais hors de l'encadré.
  */
@@ -52,9 +50,10 @@ export function BlocDpe({ classe, date, onClasse, onDate, aujourdhui, manque }: 
 }
 
 export const CSS_DPE_PNO = `
-/* DPE (gauche) et assurance PNO (droite) : deux blocs de même hauteur, rangées partagées (Arno, 18/10/2026). */
+/* 🔴🔴 (Arno, 05/12/2026, remplace la mise en page du 18/10/2026) UNE LIGNE « DPE » (classe énergie | date du diagnostic), PUIS UNE LIGNE « Assurance PNO »
+   (Oui / Non | date anniversaire) : chacun ses deux champs côte à côte, jamais mêlés l'un à l'autre ; au téléphone, chaque paire l'un sous l'autre. */
 .loc-dpe-pno{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
-.loc-dpe-pno-bloc{display:grid;grid-template-rows:auto auto auto auto;row-gap:14px;align-content:start;align-items:start;min-width:0;
+.loc-dpe-pno-bloc{display:grid;grid-template-columns:minmax(0,1fr);row-gap:14px;align-content:start;align-items:start;min-width:0;
   border:2px solid var(--color-svv-line);border-radius:20px;padding:18px 20px;background:var(--color-svv-field);box-sizing:border-box}
 .loc-dpe-pno-bloc > h4{margin:0;font-size:1.08rem;font-weight:700;color:var(--color-svv-ink)}
 .loc-dpe-pno-choix,.loc-dpe-pno-date,.loc-dpe-pno-notes{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -78,12 +77,9 @@ export const CSS_DPE_PNO = `
   .loc-pilules--dpe button{font-size:1rem}
   .loc-pilules--dpe button.loc-dpe-lettre{width:44px}
 }
-@media (min-width:900px){
-  .loc-dpe-pno{grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:auto auto auto auto;column-gap:24px;row-gap:0}
-  .loc-dpe-pno-bloc{grid-row:span 4;grid-template-rows:subgrid;row-gap:14px}
-  .loc-dpe-pno-notes:empty{display:flex}
-  /* Le DPE seul (ancienne page « Nouveau propriétaire + bien ») : une colonne. */
-  .loc-dpe-pno.loc-dpe-pno--seul{grid-template-columns:minmax(0,44rem)}
+@media (min-width:700px){
+  .loc-dpe-pno-bloc{grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:24px}
+  .loc-dpe-pno-bloc > h4,.loc-dpe-pno-notes{grid-column:1 / -1}
 }
 /* « Paiement des charges » (Arno, 21/10/2026) : un petit encadré, même style que DPE / PNO, à la largeur de son contenu ; ses
    pastilles passent à la ligne s'il le faut — jamais hors de l'encadré. */
@@ -105,7 +101,7 @@ export const CSS_DPE_PNO = `
 @media (min-width:900px){ .loc-charges.loc-charges--trio{grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,2fr);column-gap:20px} }
 /* Bureau étroit : DPE plus large que PNO, encadrés un peu resserrés (les pastilles gardent leur taille). */
 @media (min-width:900px) and (max-width:1099px){
-  .loc-dpe-pno,.loc-charges.loc-charges--paire{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+  .loc-charges.loc-charges--paire{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
   .loc-dpe-pno-bloc{padding:18px 16px}
   .loc-pilules--dpe{gap:6px}
 }

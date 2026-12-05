@@ -140,7 +140,7 @@ export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = fal
             un syndic choisi, le bouton garde « Changer de syndic ». ») */}
         <button type="button" className="svv-btn svv-btn-outline gst-btn loc-syndic-choisir" title={adressePrete ? 'Chercher le syndic dans l’annuaire (nom, e-mail, téléphone)' : 'Saisissez d’abord l’adresse du bien'}
           disabled={!adressePrete} onClick={() => ouvrir('recherche')} data-choisir-syndic>{choisi === null ? 'Choisir / créer le syndic' : 'Changer de syndic'}</button>
-        {!adressePrete && <span className="loc-muet">Saisissez d’abord l’adresse du bien (section « Adresse et situation »).</span>}
+        {!adressePrete && <span className="loc-muet">Saisissez d’abord l’adresse du bien (section « Adresse et situation du bien loué »).</span>}
       </div>
 
       {/* Le bandeau « déjà connu — Rattacher » sous le champ est RETIRÉ (accord d'Arno, 17/10/2026) : la suggestion passe

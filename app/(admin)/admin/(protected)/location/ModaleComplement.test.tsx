@@ -23,7 +23,7 @@ beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   posts = [];
   disponible = true;
-  identites = [{ id: 1, nom: 'DUPONT', prenom: 'Paul', adresse: '1 rue A, 75001 Paris', telephones: 1, emails: ['paul.dupont@exemple.test'] }];
+  identites = [{ id: 1, nom: 'DUPONT', prenom: 'Paul', civilite: 'M.', adresse: '1 rue A, 75001 Paris', telephones: 1, emails: ['paul.dupont@exemple.test'] }];
   Element.prototype.scrollIntoView = function scrollIntoView() {};
   global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
@@ -124,8 +124,8 @@ describe('la modale seule : destinataire, e-mail, propriétaires', () => {
     await calmer();
     return onValider;
   };
-  const A: ProprietaireModale = { cle: 'id-1', id: 1, nom: 'DUPONT', prenom: 'Paul', manques: ['adresseResidence'], emails: ['p@exemple.test'] };
-  const B: ProprietaireModale = { cle: 'id-2', id: 2, nom: 'MARTIN', prenom: 'Anne', manques: ['telephone', 'prenom'], emails: [] };
+  const A: ProprietaireModale = { cle: 'id-1', id: 1, nom: 'DUPONT', prenom: 'Paul', civilite: 'M.', manques: ['adresseResidence'], emails: ['p@exemple.test'] };
+  const B: ProprietaireModale = { cle: 'id-2', id: 2, nom: 'MARTIN', prenom: 'Anne', civilite: 'Mme', manques: ['telephone', 'prenom'], emails: [] };
 
   it('plusieurs propriétaires : UN destinataire ; il ne reçoit que SES champs d’identité et ceux du bien, jamais ceux de l’autre', async () => {
     const f = await rendre([A, B]);

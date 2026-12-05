@@ -22,8 +22,9 @@ import { chargerConfigGestion } from '../../gestion/config';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { momentParis } from '../alerteVingt';
-import { descripteur, validerCommentaire, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { descripteur, libelleComplet, lireCleAnnexe, validerCommentaire, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
+import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
 import { htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesNotification } from './mails';
@@ -35,7 +36,7 @@ const SYSTEME: Auteur = { id: null, libelle: 'Relances automatiques' };
 
 /** La colonne de la fiche du bien pour chaque clé du catalogue (bien seulement). */
 export const COLONNES_BIEN: Record<string, { colonne: string; sorte: 'texte' | 'bool' | 'entier' | 'nombre' | 'date' }> = {
-  etage: { colonne: 'etage', sorte: 'texte' }, ascenseur: { colonne: 'ascenseur', sorte: 'bool' }, typeLogement: { colonne: 'type_logement', sorte: 'texte' },
+  etage: { colonne: 'etage', sorte: 'texte' }, porte: { colonne: 'porte', sorte: 'texte' }, ascenseur: { colonne: 'ascenseur', sorte: 'bool' }, typeLogement: { colonne: 'type_logement', sorte: 'texte' },
   typeLocal: { colonne: 'type_local', sorte: 'texte' }, parkingType: { colonne: 'parking_type', sorte: 'texte' }, parkingSituation: { colonne: 'parking_situation', sorte: 'texte' },
   meuble: { colonne: 'meuble', sorte: 'bool' }, nombrePieces: { colonne: 'nombre_pieces', sorte: 'entier' }, surfaceHabitableM2: { colonne: 'surface_habitable_m2', sorte: 'nombre' },
   surfaceCarrezM2: { colonne: 'surface_carrez_m2', sorte: 'nombre' }, surfaceM2: { colonne: 'surface_m2', sorte: 'nombre' }, copropriete: { colonne: 'copropriete', sorte: 'bool' },
@@ -58,11 +59,13 @@ export function versChamps(valeurs: Record<string, unknown>): Record<string, str
   return r;
 }
 
-const libelle = (c: string): string => descripteur(c)?.libelle ?? c;
+const libelle = (c: string): string => libelleComplet(c);
 const lisible = (v: ValeurNormalisee): string => (typeof v === 'boolean' ? (v ? 'Oui' : 'Non') : typeof v === 'object' ? `${v.voie}, ${v.codePostal} ${v.commune}` : String(v));
 
 /** Recopie UNE valeur du bien si le champ est encore vide. Vrai : écrite. */
 async function recopierBien(q: RequeteTx, lotId: number, cle: string, v: ValeurNormalisee): Promise<boolean> {
+  // 🔴 (Arno, 05/12/2026) une rubrique d'ANNEXE : dans la fiche de l'annexe (celle de CE bien seulement), si elle est encore vide
+  if (lireCleAnnexe(cle) !== null) return (await ecrireAnnexe(q, lotId, cle, v)).ecrit;
   if (cle === 'dpeClasse' && v === DPE_NON_SOUMIS) {
     const { rows } = await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true, dpe_classe = NULL, dpe_date = NULL
       WHERE id = $1 AND dpe_classe IS NULL AND coalesce(dpe_non_soumis, false) = false RETURNING id::text`, [lotId]);

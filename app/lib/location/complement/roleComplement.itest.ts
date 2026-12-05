@@ -106,13 +106,13 @@ describe('svav_complement — par les fonctions seulement, et seulement l’inst
   it('jeton valide : l’adresse, le prénom, le nom et les clés demandées — rien d’autre', async () => {
     const r = await essai(() => c.query('SELECT * FROM complement_public_lire($1, $2, $3, $4)', [empreinte(jeton), 'ouverture', 'itest', 'vitest']));
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.v.rows).toEqual([{ etat: 'ok', adresse: '1 rue de l\'Essai, 75000 Paris', prenom: 'Camille', nom: '_TEST ROLE COMPLEMENT', champs: ['prenom', 'telephone'] }]);
+    if (r.ok) expect(r.v.rows).toEqual([{ etat: 'ok', adresse: '1 rue de l\'Essai, 75000 Paris', prenom: 'Camille', nom: '_TEST ROLE COMPLEMENT', champs: ['prenom', 'telephone'], civilite: null }]); // (05/12/2026) la civilité de l'instantané public
   });
   it('jeton inconnu ou modifié d’un caractère : « invalide », sans aucune valeur', async () => {
     const modifie = `${jeton.slice(0, 3)}${jeton[3] === 'a' ? 'b' : 'a'}${jeton.slice(4)}`;
     for (const e of [empreinte(modifie), randomBytes(32), Buffer.alloc(31)]) {
       const r = await essai(() => c.query('SELECT * FROM complement_public_lire($1, $2, $3, $4)', [e, 'ouverture', 'itest', 'vitest']));
-      if (r.ok) expect(r.v.rows).toEqual([{ etat: 'invalide', adresse: null, prenom: null, nom: null, champs: null }]);
+      if (r.ok) expect(r.v.rows).toEqual([{ etat: 'invalide', adresse: null, prenom: null, nom: null, champs: null, civilite: null }]);
       else expect.unreachable(r.message);
     }
   });

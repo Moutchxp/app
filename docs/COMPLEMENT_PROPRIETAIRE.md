@@ -30,8 +30,11 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
   des réglages et de tout champ d'administration.
 - **Jamais envoyable en v1** : tout champ qui attend un fichier. Le propriétaire ne peut envoyer aucun fichier.
 - **Non envoyable en v1 (prudence)** : un champ dont la valeur ne peut pas être recopiée sans risque. C'est le cas d'un registre
-  partagé entre plusieurs biens (digicode, bâtiment de la copropriété, syndic, dernière AG), d'une liste structurée (annexes,
-  entretiens) ou d'un historique à confirmer (taxe foncière).
+  partagé entre plusieurs biens (digicode, bâtiment et cage d'escalier de la copropriété, syndic, dernière AG), d'une liste
+  structurée (entretiens) ou d'un historique à confirmer (taxe foncière).
+- **🔴 (Arno, 05/12/2026) « S'il manque des informations, quelles qu'elles soient, on doit pouvoir les demander au propriétaire,
+  annexes comprises. »** Les ANNEXES sont désormais envoyables, chacune en bloc à part (§ 2.2 bis), ainsi que le n° de porte du
+  logement. Ce qui reste non envoyable est listé au § 2.5, avec la raison.
 - **Envoyable** : une information que le propriétaire connaît mieux que nous et qui se range dans une seule case de la fiche,
   avec une validation stricte (liste fermée, nombre, date, texte court).
 - **Socle bloquant** (jamais manquant à l'enregistrement, donc jamais demandé) : au moins un propriétaire, la famille du bien et
@@ -45,14 +48,14 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Bloc | Champ (clé) | Familles | Compte | Envoyable | Raison |
 |---|---|---|---|---|---|
 | Propriétaire(s) | propriétaires rattachés | toutes | socle | **non** | Organisation interne (choix des propriétaires). Bloquant. |
-| Adresse et situation | adresse, code postal, commune | toutes | socle | **non** | Bloquant ; toujours connue au moment de la demande. |
-| Adresse et situation | bâtiment (`batiment`) | toutes | non | **non** | Se choisit dans le registre des bâtiments de la copropriété, partagé entre biens. |
-| Adresse et situation | cage d'escalier (`escalier`) | toutes | non | **non** (v1) | Facultatif, n'entre pas dans la complétude. |
-| Adresse et situation | étage (`etage`) | logement, local | oui | **oui** | Texte court (10 car.) : « RDC », « 3 », « 3e ». |
-| Adresse et situation | n° de porte (`porte`) | logement, local | non | **non** (v1) | Facultatif (maisons, locaux sans porte numérotée). |
-| Adresse et situation | précision d'accès (`precisionAcces`) | toutes | non | **non** (v1) | Facultatif. |
-| Adresse et situation | ascenseur (`ascenseur`) | logement, local | oui | **oui** | Oui / Non. |
-| Adresse et situation | digicode et code | toutes | non | **non** | Registre de la copropriété partagé entre les biens, avec arbitrage. Un recopiage automatique pourrait écraser le code d'un autre bien. |
+| Adresse et situation du bien loué | adresse, code postal, commune | toutes | socle | **non** | Bloquant ; toujours connue au moment de la demande. |
+| Adresse et situation du bien loué | bâtiment (`batiment`) | toutes | non | **non** | Se choisit dans le registre des bâtiments de la copropriété, partagé entre biens. |
+| Adresse et situation du bien loué | cage d'escalier (`escalier`) | toutes | non | **non** (v1) | Facultatif, n'entre pas dans la complétude. |
+| Adresse et situation du bien loué | étage (`etage`) | logement, local | oui | **oui** | Texte court (10 car.) : « RDC », « 3 », « 3e ». |
+| Adresse et situation du bien loué | n° de porte (`porte`) | logement, local | oui | **oui** | 🔴 (05/12/2026) Texte de 20 car. au plus. |
+| Adresse et situation du bien loué | précision d'accès (`precisionAcces`) | toutes | non | **non** (v1) | Facultatif. |
+| Adresse et situation du bien loué | ascenseur (`ascenseur`) | logement, local | oui | **oui** | Oui / Non. |
+| Adresse et situation du bien loué | digicode et code | toutes | non | **non** | Registre de la copropriété partagé entre les biens, avec arbitrage. Un recopiage automatique pourrait écraser le code d'un autre bien. |
 | Le bien | famille | toutes | socle | **non** | Bloquant. |
 | Le bien | type de logement (`typeLogement`) | logement | oui | **oui** | Liste fermée : appartement, chambre, studio, duplex, loft, maison, autre. |
 | Le bien | type de local (`typeLocal`) | local | oui | **oui** | Liste fermée : commercial, bureaux. |
@@ -70,7 +73,7 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Copropriété | paiement des charges (`chargesCopro`) | si copropriété = oui | oui | **non** | Organisation interne (agence / propriétaire). |
 | Copropriété | ID fiscal du bien (`idFiscal`) | logement, local, parking | oui | **oui** | Texte de 40 car. au plus, espaces retirés. |
 | Copropriété | dernière AG, PV d'AG | — | non | **non** | Registre de l'immeuble ; un PV est un fichier. |
-| Annexes | caves, parkings, box, autres | logement, local | non | **non** | Liste structurée (catégorie, adresse, lot…) ; le propriétaire ne peut pas la créer sans risque d'erreur. |
+| Annexes | créer ou supprimer une annexe, sa catégorie, son nom (« Autre ») | logement, local | — | **non** | La liste des annexes est tenue par l'agence ; le propriétaire complète celles qui existent (§ 2.2 bis). |
 | Caractéristiques | époque de construction (`epoqueConstruction`) | logement, local | oui | **oui** | Liste fermée (Avant 1949 … Depuis 2012). |
 | Caractéristiques | chauffage (`chauffage`) | logement, local | oui | **oui** | Liste fermée (Individuel gaz … Autre). |
 | Caractéristiques | DPE : classe (`dpeClasse`) | logement, local | oui | **oui** | A à G, ou « Non soumis ». |
@@ -85,6 +88,25 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Statut | bien en gestion ? / location seule, mandat, loué à la prise en gestion | toutes | socle | **non** | Organisation interne. Bloquant (§ 2.4). |
 | Origine du contact | origine | — | — | **non** | Organisation interne. |
 
+### 2.2 bis Les annexes (🔴 Arno, 05/12/2026)
+
+Chaque annexe incomplète du bien (cave, parking, box, autre) est un **bloc à part**, titré par son intitulé rouge
+(« Annexe — Parking », « Annexe — Cave », « Annexe — Box », « Annexe — Autre » ; numéroté s'il y en a deux de même sorte), dans la
+modale (« À demander au propriétaire » cochée par défaut), sur la page du propriétaire, dans le suivi et dans le mail. Une rubrique
+d'annexe désigne la fiche de l'annexe (`annexe_<id>_<catégorie>_<champ>`) ; dans la modale d'un bien pas encore enregistré, son rang
+dans le formulaire (`annexe_x<rang>_…`), traduit à la création de la demande. Toute écriture vérifie que l'annexe est bien celle du
+bien de la demande (`annexesRepo.ts`).
+
+| Champ (clé) | Catégories | Compte | Envoyable | Raison |
+|---|---|---|---|---|
+| autre adresse (`adresse`) | toutes, si « à une autre adresse » | oui | **oui** | Choisie dans la Base Adresse Nationale (relais signé, § 6.2). |
+| intérieur / extérieur (`parkingSituation`) | parking, box | oui | **oui** | Liste fermée. |
+| type de parking (`parkingType`) | parking, box | oui | **oui** | Liste fermée. |
+| étage (`etage`) | toutes | oui | **oui** | Texte de 10 car. |
+| n° de place / de porte (`porte`) | toutes | oui | **oui** | Texte de 20 car. |
+| n° de lot de copropriété (`numLotCopro`) | toutes, sauf bien hors copropriété | oui | **oui** | Texte de 40 car. |
+| annotation (`annotation`) | toutes | non | **non** | Note interne de l'agence (accès, clé chez le gardien…). |
+
 ### 2.3 Le propriétaire (fiche de l'annuaire)
 
 **Une fiche propriétaire est complète** quand elle a un nom, un prénom, une adresse de résidence principale, au moins un
@@ -97,7 +119,8 @@ téléphone et au moins un e-mail.
 | adresse de résidence principale (`adresseResidence`) | oui | **oui** | Trois champs : voie (200 car.), code postal (5 chiffres) et commune (100 car.). Recopiée seulement si la Base Adresse Nationale la retrouve, sinon proposée (§ 6.2). |
 | téléphone (`telephone`) | oui | **oui** | 8 à 20 chiffres, avec + ( ) . - et espaces. |
 | e-mail (`email`) | oui | **oui** | Format d'adresse strict, 254 car. au plus. S'il manque, le collaborateur doit le saisir dans la modale pour envoyer la demande : la demande part à cette adresse. |
-| civilité, qualité | non | **non** (v1) | Facultatifs. |
+| civilité (`civilite`) | — | **non** | 🔴 (05/12/2026) Jamais demandée au propriétaire : le mail en a besoin (« Bonjour Monsieur Bercier, »). Si la fiche n'en a pas, le collaborateur la choisit dans la modale (Monsieur, Madame ou Société) avant d'envoyer ; elle est enregistrée sur la fiche. |
+| qualité | non | **non** (v1) | Facultative. |
 | note interne, origine du contact, mandat, statut | — | **non** | Organisation interne. |
 
 **Cloisonnement entre copropriétaires** : une demande vise **un** propriétaire. Elle ne peut contenir que les champs
@@ -109,9 +132,26 @@ Arno a fixé le socle : au moins un propriétaire, la famille du bien et l'adres
 aussi pour les obligations ajoutées le 04/12/2026 (surface Carrez/Boutin, copropriété, paiement des charges), le type de bien,
 le DPE et l'entretien : ils passent dans la modale.
 
-Ce qui reste bloquant, outre le socle : une saisie **incohérente**. C'est le cas d'une date de DPE dans le futur, d'une annexe sans
-nom ou sans son autre adresse, d'un entretien « Oui » sans entretien nommé, ou d'un montant de taxe foncière sans année
-(`manqueBloquant`, `bienComplet.ts`).
+Ce qui reste bloquant, outre le socle : une saisie **incohérente**. C'est le cas d'une date de DPE dans le futur, d'une annexe « Autre »
+sans nom, d'un entretien « Oui » sans entretien nommé, ou d'un montant de taxe foncière sans année (`manqueBloquant`, `bienComplet.ts`).
+
+🔴 **Décision d'Arno du 05/12/2026** : le socle est « au moins un propriétaire, la famille du bien, l'adresse du logement principal
+(CHOISIE dans l'auto-complétion) ». Une adresse tapée sans être choisie le dit dès la modale (« Choisissez l'adresse du logement dans
+la liste proposée »), champ mis en évidence. Deux verrous ont été examinés :
+
+- **« Annexe : l'autre adresse »** — LEVÉ pour une annexe rattachée : rien ne la lit à l'enregistrement (copropriété ignorée sans
+  adresse, aucun appel Drive, mails et suivis sans adresse d'annexe). Elle devient une rubrique à compléter ou à demander
+  (auto-complétion BAN, intitulé rouge). **GARDÉ** pour une annexe **détachée** : elle devient un bien à part, et son adresse range son
+  dossier Drive (sans elle, toutes celles du même propriétaire tomberaient dans un même dossier « Adresse non renseignée »). La fiche
+  du bien (« Modifier ») suit la même règle.
+- **« Le bien est-il loué au moment de la prise en gestion ? »** — **GARDÉ** : le mail « Nouveau mandat de gestion » se décide à
+  l'enregistrement (`mailPortefeuilleRepo.ts`, `creation: true`) — un bien loué ne le reçoit pas (il part à la validation du locataire
+  en place, avec les vrais montants), un bien vide le reçoit aussitôt. Sans la réponse, le mail partirait comme pour un bien vide, et
+  l'enchaînement vers « locataire en place » et la date d'entrée dans les suivis (date du mandat) manqueraient. Le statut est interne :
+  il ne serait de toute façon jamais demandé au propriétaire.
+
+Quand un verrou subsiste, la modale garde visibles la liste des manques, le choix du destinataire et le rythme ; les boutons d'envoi
+restent affichés mais grisés, la raison écrite à côté (« Renseignez d'abord l'adresse du logement »).
 
 La règle vaut pour la tuile **Location** (« Nouveau bien », « Créer un nouveau propriétaire », « Modifier le bien » ouvert depuis la
 Location). Dans la tuile **Gestion**, « Modifier le bien » (composant partagé) garde son comportement d'avant : les obligations du
@@ -127,6 +167,23 @@ ces deux-là ont des effets) :
 - **La règle de la carte complète du 18/10/2026** : la première carte client d'une création a un téléphone ET un e-mail.
   Elle est commune à la Gestion et à la Location, et vérifiée par le serveur. La modale sert alors pour les propriétaires
   existants incomplets (imports WIPPIMMO) et pour les cartes suivantes.
+
+### 2.5 Ce qui reste NON envoyable, et pourquoi (🔴 05/12/2026)
+
+| Champ | Pourquoi |
+|---|---|
+| statut du bien (en gestion / location seule), loué à la prise en gestion, mandat, origine du contact | Organisation interne. |
+| commentaire interne, note interne, annotation d'une annexe | Interne : jamais envoyés (le propriétaire a son propre champ « Commentaires »). |
+| paiement des charges de copropriété | Organisation interne (agence / propriétaire). |
+| réglages : périodicité PNO, dates des suivis | Réglages de l'agence. |
+| choix des propriétaires, création / suppression d'une annexe, catégorie, nom d'une annexe « Autre » | La liste est tenue par l'agence. |
+| DPE (document), PV d'AG, toute pièce | Fichiers : aucun fichier n'est reçu en v1. |
+| nom et civilité du propriétaire | Le nom existe toujours ; la civilité est choisie par l'agence (le mail en a besoin). |
+| syndic | **À trancher par Arno** : se choisit dans notre annuaire des syndics (registre partagé, avec ses contacts) ; un texte libre ne s'y range pas. |
+| digicode et code, bâtiment, cage d'escalier, dernière AG | **À trancher par Arno** : registres de l'IMMEUBLE, partagés par tous ses biens (avec arbitrage) ; une valeur recopiée écraserait celle des autres. |
+| entretien à prévoir et entretiens | **À trancher par Arno** : liste structurée (sorte, nom, date, périodicité) ; à compléter par l'agence en v1. |
+| taxe foncière (montant, année de l'avis) | **À trancher par Arno** : historique des avis, année à confirmer, écriture dédiée et journalisée. |
+| précision d'accès, surface extérieure | **À trancher par Arno** : facultatifs ; vides, ils veulent souvent dire « sans objet » (pas d'extérieur) — les demander à chaque fois rendrait toute demande incomplète. |
 
 ---
 
@@ -320,6 +377,10 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 
 ## 7. Les mails
 
+- **🔴 La salutation (Arno, 05/12/2026)** — premier envoi, rappels, accusé de réception et page sécurisée : la civilité et le nom tel qu'il est
+  enregistré sur la fiche. « Bonjour Monsieur Bercier, » / « Bonjour Madame Bercier, » ; société ou personne morale (Sté, SCI, SARL…) :
+  « Bonjour Madame, Monsieur, » ; couple (« Mme et M. ») : « Bonjour Madame, Monsieur Bercier, ». Plus jamais « Bonjour, » seul vers un
+  particulier : une nouvelle demande exige la civilité (modale et serveur, `MOTIF_CIVILITE_MANQUANTE`).
 - **Expéditeur** : gestion@criterimmo.fr, nom affiché « Gestion », avec la même signature que les mails existants du service gestion
   (`signatureHtmlDeGestion`). L'envoi passe par l'API Gmail (`transportParDefaut`, `avecVerrouTest`), et chaque mail est
   journalisé dans `location_complement_journal`.

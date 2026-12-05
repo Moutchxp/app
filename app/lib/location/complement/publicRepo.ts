@@ -41,17 +41,17 @@ function lePool(): Pool | null {
 /** La fonction est-elle en service (connexion du rôle public possible) ? */
 export const complementDisponible = (): boolean => lePool() !== null;
 
-export interface LecturePublique { adresse: string | null; prenom: string | null; nom: string; champs: string[] }
+export interface LecturePublique { adresse: string | null; prenom: string | null; nom: string; champs: string[]; civilite?: string | null }
 
 /** Lire la demande par l'empreinte du jeton. `null` : invalide, inconnu, expiré, fermé, limite atteinte, ou fonction désactivée. */
 export async function lirePublic(empreinte: Buffer, pour: 'ouverture' | 'lecture_envoi' | 'lecture_arret' | 'lecture_adresse', ip: string | null, agent: string | null): Promise<LecturePublique | null> {
   const p = lePool();
   if (p === null) return null;
-  const { rows } = await p.query<{ etat: string; adresse: string | null; prenom: string | null; nom: string | null; champs: string[] | null }>(
-    'SELECT etat, adresse, prenom, nom, champs FROM public.complement_public_lire($1, $2, $3, $4)', [empreinte, pour, ip, agent]);
+  const { rows } = await p.query<{ etat: string; adresse: string | null; prenom: string | null; nom: string | null; champs: string[] | null; civilite: string | null }>(
+    'SELECT etat, adresse, prenom, nom, champs, civilite FROM public.complement_public_lire($1, $2, $3, $4)', [empreinte, pour, ip, agent]);
   const r = rows[0];
   if (r === undefined || r.etat !== 'ok' || r.nom === null || r.champs === null) return null;
-  return { adresse: r.adresse, prenom: r.prenom, nom: r.nom, champs: r.champs };
+  return { adresse: r.adresse, prenom: r.prenom, nom: r.nom, champs: r.champs, civilite: r.civilite };
 }
 
 /** Déposer une réponse (ou l'arrêt des rappels). 'ok', 'invalide' (page neutre) ou 'refus' (champ non demandé, forme). */

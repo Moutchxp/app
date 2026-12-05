@@ -128,10 +128,11 @@ describe('🔴 « Bien en gestion ? » — le bloc de l’écran « Nouveau bien
     expect(barre()).toBe('Reste à renseigner (1) : Statut du bien : choisissez « En gestion » ou « Location seule ».');
     await soumettre();
     expect(posts).toEqual([]);
-    // 🔴 (Arno, 05/12/2026) le statut reste BLOQUANT (gardé en attendant sa décision) : la modale le liste à part, sans aucun bouton d'enregistrement
+    // 🔴 (Arno, 05/12/2026) le statut reste BLOQUANT : la modale le liste à part ; les boutons restent AFFICHÉS mais grisés, la raison à côté (point 6c)
     expect(document.querySelector('[data-bloquants]')?.textContent).toContain('Statut du bien : choisissez « En gestion » ou « Location seule »');
-    expect(document.querySelector('[data-complement-sans-envoi]')).toBeNull();
-    expect(document.querySelector('[data-complement-envoyer]')).toBeNull();
+    expect((document.querySelector('[data-complement-sans-envoi]') as HTMLButtonElement).disabled).toBe(true);
+    expect((document.querySelector('[data-complement-envoyer]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-pourquoi-pas-envoi]')?.textContent).toContain('Statut du bien : choisissez « En gestion » ou « Location seule »');
     await act(async () => { (document.querySelector('[data-complement-annuler]') as HTMLButtonElement).click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
     expect(posts).toEqual([]);

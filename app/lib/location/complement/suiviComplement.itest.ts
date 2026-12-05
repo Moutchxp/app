@@ -28,7 +28,7 @@ beforeAll(async () => {
   lotId = Number(rows[0]!.id); proprietaireId = Number(rows[0]!.p);
   await query(`UPDATE gestion_annuaire_lot SET parking_type = NULL, parking_situation = NULL, surface_m2 = NULL, copropriete = NULL, num_lot_copro = NULL, id_fiscal = NULL, assurance_pno = NULL WHERE id = $1`, [lotId]);
   const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: null, champs: ['parkingType', 'surfaceM2', 'idFiscal', 'copropriete'], rythmeJours: 2, relancesMax: 5,
-    message: null }, AUTEUR, deps);
+    message: null, civilite: 'M.' }, AUTEUR, deps); // (05/12/2026) la civilité exigée : celle choisie dans la modale
   if (r.etat !== 'ok') throw new Error(JSON.stringify(r));
   demandeId = r.data.demandeId;
 });
