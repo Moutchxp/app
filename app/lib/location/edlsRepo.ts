@@ -332,9 +332,10 @@ export async function edlsDesOccupations(occupationIds: readonly number[]): Prom
   const duree = (await colonneExisteMemo('gestion_tache', 'duree_minutes')) ? 't.duree_minutes' : 'NULL::int';
   const demande = await colonneExisteMemo('gestion_tache_demande', 'statut');
   const { rows } = await query<{ id: string; tache_id: string; occupation_ids: string[]; jour: string; heure: string | null; duree: number | null;
-    confiee_a: string | null; confiee_a_libelle: string; statut: string | null; repondu_par: string | null; motif: string | null; commentaire: string | null }>(
+    confiee_a: string | null; confiee_a_libelle: string; statut: string | null; repondu_par: string | null; motif: string | null; commentaire: string | null; createur: boolean }>(
     `SELECT e.id::text, e.tache_id::text, e.commentaire, e.occupation_ids::text[] AS occupation_ids, to_char(t.jour, 'YYYY-MM-DD') AS jour,
             to_char(t.heure, 'HH24:MI') AS heure, ${duree} AS duree, t.confiee_a::text, t.confiee_a_libelle,
+            (t.confiee_a IS NOT NULL AND t.confiee_a = t.cree_par) AS createur,
             ${demande ? 'd.statut, d.repondu_par_libelle AS repondu_par, d.motif' : 'NULL::text AS statut, NULL::text AS repondu_par, NULL::text AS motif'}
        FROM gestion_location_edls e JOIN gestion_tache t ON t.id = e.tache_id
        ${demande ? `LEFT JOIN LATERAL (SELECT d0.* FROM gestion_tache_demande d0 WHERE d0.tache_id = t.id AND d0.statut <> 'remplacee'
@@ -345,7 +346,7 @@ export async function edlsDesOccupations(occupationIds: readonly number[]): Prom
     occupationIds: r.occupation_ids.map(Number),
     edls: {
       edlsId: Number(r.id), tacheId: Number(r.tache_id), jour: r.jour, heure: r.heure, dureeMinutes: r.duree === null ? null : Number(r.duree),
-      confieA: r.confiee_a_libelle, confieAId: r.confiee_a === null ? null : Number(r.confiee_a),
+      confieA: r.confiee_a_libelle, confieAId: r.confiee_a === null ? null : Number(r.confiee_a), createur: r.createur === true,
       statut: r.statut === 'en_attente' || r.statut === 'acceptee' || r.statut === 'refusee' ? r.statut : null,
       reponduPar: r.repondu_par, motifRefus: r.motif, commentaire: r.commentaire,
     },

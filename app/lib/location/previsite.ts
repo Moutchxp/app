@@ -110,7 +110,9 @@ export function compterPreavisEnAlerte(lignes: readonly { previsite?: { statut: 
 export type ReponseCollegue = 'en_attente' | 'acceptee' | 'refusee';
 
 /** Un collègue invité au rendez-vous et sa réponse courante. */
-export interface ReponseDuCollegue { collaborateurId: number | null; libelle: string; email: string | null; statut: ReponseCollegue | null; motif: string | null }
+export interface ReponseDuCollegue { collaborateurId: number | null; libelle: string; email: string | null; statut: ReponseCollegue | null; motif: string | null;
+  /** 🔴🔴 Arno (05/12/2026) — l'invité est le CRÉATEUR du rendez-vous (il s'est invité lui-même : « Confirmé ») ; absent : inconnu (non). */
+  createur?: boolean }
 
 /** Ce que la ligne du préavis montre de la pré-visite. */
 export interface PrevisiteAffiche {

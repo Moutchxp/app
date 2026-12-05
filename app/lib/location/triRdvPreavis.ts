@@ -18,8 +18,8 @@ export const estModeTriRdv = (x: unknown): x is ModeTriRdv => x === 'proches' ||
 
 /** Ce qu'il faut d'une ligne : le rendez-vous de sa pré-visite (s'il tient encore), son état des lieux planifié, sa fin de préavis. */
 export interface LigneRdv {
-  previsite?: { statut: string; rdv?: { jour: string; heure: string | null } | null; collegues?: readonly { libelle: string; statut: string | null }[] } | null;
-  edls?: { jour: string; heure: string | null; confieA?: string | null; statut?: string | null } | null;
+  previsite?: { statut: string; rdv?: { jour: string; heure: string | null } | null; collegues?: readonly { libelle: string; statut: string | null; createur?: boolean }[] } | null;
+  edls?: { jour: string; heure: string | null; confieA?: string | null; statut?: string | null; createur?: boolean } | null;
   /** la fin de préavis (AAAA-MM-JJ) : l'ordre des lignes SANS rendez-vous fixé */
   dateMax?: string | null;
 }
@@ -167,6 +167,23 @@ export function prenomNom(libelle: string): string {
   return reste.length === 0 ? x : `${prenom} ${reste.join(' ').toLocaleUpperCase('fr-FR')}`;
 }
 const etatDe = (statut: string | null | undefined): EtatMission => (statut === 'en_attente' ? 'attente' : statut === 'refusee' ? 'refuse' : 'confirme');
+/* ══ 🔴🔴 Arno (05/12/2026) — UNE LIGNE PAR INVITÉ du rendez-vous, sous lui, chacune avec SON statut ══════════════════════════════════════════
+   « En attente » tant qu'il n'a pas répondu ; « Accepté » s'il accepte ; « Refusé » s'il refuse ; le CRÉATEUR qui s'est invité lui-même (demande
+   acceptée d'office) : « Confirmé ». Le créateur qui ne s'est pas invité n'a pas de ligne (il n'a pas de demande). Une demande sans statut (acceptation
+   non installée) : « Confirmé », comme avant. Couleurs : Confirmé et Accepté en vert, En attente en orange discret, Refusé en rouge. */
+export type EtatInvite = 'confirme' | 'accepte' | 'attente' | 'refuse';
+export const LIBELLE_ETAT_INVITE: Record<EtatInvite, string> = { confirme: 'Confirmé', accepte: 'Accepté', attente: 'En attente', refuse: 'Refusé' };
+const etatInvite = (statut: string | null | undefined, createur: boolean | undefined): EtatInvite =>
+  (statut === 'en_attente' ? 'attente' : statut === 'refusee' ? 'refuse' : statut === 'acceptee' && createur !== true ? 'accepte' : 'confirme');
+/** Les invités du rendez-vous de cette sorte, dans l'ordre (la personne confiée d'abord), chacun avec son statut. PUR. */
+export function invitesDeLigne(l: LigneRdv, sorte: 'previsite' | 'edl'): { qui: string; etat: EtatInvite }[] {
+  if (sorte === 'edl') {
+    const e = l.edls;
+    if (!e || !e.confieA || e.confieA.trim() === '') return [];
+    return [{ qui: prenomNom(e.confieA), etat: etatInvite(e.statut, e.createur) }];
+  }
+  return (l.previsite?.collegues ?? []).filter((c) => c.libelle.trim() !== '').map((c) => ({ qui: prenomNom(c.libelle), etat: etatInvite(c.statut, c.createur) }));
+}
 /** La mission du rendez-vous de cette sorte (celui de la colonne « rendez-vous »), ou null. PUR. */
 export function missionDeLigne(l: LigneRdv, sorte: 'previsite' | 'edl'): { qui: string; etat: EtatMission } | null {
   if (sorte === 'edl') {

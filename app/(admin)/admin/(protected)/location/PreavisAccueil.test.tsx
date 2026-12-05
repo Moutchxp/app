@@ -221,7 +221,7 @@ describe('les lignes', () => {
     expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-l2{display:contents}');
     expect(regle('.pva-l2', bureau)).toBe('display:grid;grid-template-columns:minmax(0,1fr);row-gap:2px;min-width:0;font-size:.88rem'); // le téléphone : une colonne
     expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-col-rdv,.pva-col-rdv--deux > [data-rang="1"]{order:1}');
-    expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-colconf > .pva-col-mission{display:flex;align-items:center;gap:6px;min-height:1.2rem}');
+    expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:1.2rem}');
     await rendre();
     const a = container.querySelector('[data-ligne-preavis="A"]')!;
     expect(a.querySelector('.pva-noms')?.getAttribute('title')).toBe('BERNARD Alice / BERNARD Paul'); // 🔴 (09h56) séparés par « / »
@@ -3599,7 +3599,7 @@ describe('🔴🔴 Arno (15/11/2026) — le listing sur DEUX lignes, colonnes fi
     expect([col('C', 'rdv').textContent, col('C', 'rdv').getAttribute('data-col-rdv')]).toEqual(['État des lieux · mar. 03/02 · 11h30', 'edl']);
     expect([col('B', 'rdv').textContent, col('B', 'rdv').getAttribute('data-col-rdv')]).toEqual(['Pré-visite effectuée le 15/11', 'effectuee']);
     // 🔴 (15/11/2026) « confié à Prénom NOM » + l'état de la mission, juste à droite de la date ; la colonne C ne répète plus la date
-    expect(col('C', 'mission').textContent).toBe('confié à Arno TESTConfirmé');
+    expect(col('C', 'mission').textContent).toBe('confié à Arno TESTAccepté');
     expect(col('C', 'details').textContent).toBe('');
     expect(col('A', 'fin').textContent).toBe('Fin de préavis 01/12/2099');
     // ligne 1 : badge éventuel + nom(s) + adresse ; le cartouche de statut et « Ouvrir » à droite
@@ -3692,9 +3692,9 @@ describe('🔴🔴 Arno (15/11/2026) — mission à droite de la date (sans date
   const sel = (cle: string, s: string) => container.querySelector(`[data-ligne-preavis="${cle}"] ${s}`)!;
   it('« confié à Prénom NOM » + cartouche : En attente de confirmation / Confirmé / Refusé — à réattribuer, juste à droite de la date', async () => {
     await rendre(true);
-    expect([sel('A', '.pva-confie').textContent, sel('A', '[data-etat-mission]').textContent, sel('A', '[data-etat-mission]').className]).toEqual(['confié à Claire TEST', 'En attente de confirmation', 'pva-etat-mission pva-etat-mission--attente']);
-    expect([sel('B', '.pva-confie').textContent, sel('B', '[data-etat-mission]').textContent]).toEqual(['confié à Arno TEST', 'Confirmé']);
-    expect([sel('C', '[data-col-rdv]').textContent, sel('C', '.pva-confie').textContent, sel('C', '[data-etat-mission]').textContent]).toEqual(['État des lieux · mar. 03/02 · 11h30', 'confié à Claire TEST', 'Refusé — à réattribuer']);
+    expect([sel('A', '.pva-confie').textContent, sel('A', '[data-etat-mission]').textContent, sel('A', '[data-etat-mission]').className]).toEqual(['confié à Claire TEST', 'En attente', 'pva-etat-mission pva-etat-mission--attente']);
+    expect([sel('B', '.pva-confie').textContent, sel('B', '[data-etat-mission]').textContent]).toEqual(['confié à Arno TEST', 'Accepté']);
+    expect([sel('C', '[data-col-rdv]').textContent, sel('C', '.pva-confie').textContent, sel('C', '[data-etat-mission]').textContent]).toEqual(['État des lieux · mar. 03/02 · 11h30', 'confié à Claire TEST', 'Refusé']);
     // la mission vient juste après la date, dans la même grille pour toutes les lignes
     for (const cle of ['A', 'B', 'C']) expect([...container.querySelectorAll(`[data-ligne-preavis="${cle}"] .pva-l2 > span`)].map((x) => x.className.split(' ')[0])).toEqual(['pva-col-fin', 'pva-col-rdv', 'pva-colconf', 'pva-col-details']);
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n');
@@ -3916,7 +3916,7 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     const conf = sel('A', '[data-colconf]');
     expect([...conf.children].map((x) => [x.getAttribute('data-rang'), x.getAttribute('data-mission-de')])).toEqual([['1', 'previsite'], ['2', 'edl']]);
     expect([...conf.querySelectorAll('.pva-confie')].map((x) => x.textContent)).toEqual(['confié à Arno TEST', 'confié à Claire TEST']);
-    expect([...conf.querySelectorAll('[data-etat-mission]')].map((x) => x.textContent)).toEqual(['Confirmé', 'En attente de confirmation']);
+    expect([...conf.querySelectorAll('[data-etat-mission]')].map((x) => x.textContent)).toEqual(['Accepté', 'En attente']);
     expect([...container.querySelectorAll('[data-ligne-preavis="A"] .pva-l2 > span')].map((x) => x.className.split(' ')[0])).toEqual(['pva-col-fin', 'pva-col-rdv', 'pva-colconf', 'pva-col-details']);
     expect(sel('A', '.pva-ligne').className).toBe('pva-ligne pva-ligne--deux-rdv');
     expect([...container.querySelectorAll('[data-ligne-preavis="B"] .pva-l2 > span')].map((x) => x.className.split(' ')[0])).toEqual(['pva-col-fin', 'pva-col-rdv', 'pva-colconf', 'pva-col-details']);
@@ -3939,7 +3939,7 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     lignes = [{ ...LIGNES[0], previsite: PV('programmee', '2099-01-10', [{ libelle: 'Claire Test', statut: 'acceptee' }]), edls: EDLS('2099-02-03', 'acceptee'),
       reponsesRdv: { previsite: { etat: 'confirme', main: false, par: 'x' }, edl: { etat: 'confirme', main: true, par: 'y', sansDemande: true } } } as never, LIGNES[1], LIGNES[2]];
     await rendre(true);
-    expect(missions('A')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Confirmé'], ['2', 'edl', 'confié à Claire TEST', 'Confirmé']]);
+    expect(missions('A')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Accepté'], ['2', 'edl', 'confié à Claire TEST', 'Accepté']]);
     expect(sel('A', '.pva-col-commune')).toBeNull();
     expect([...sel('A', '[data-colconf]').querySelectorAll('[data-cartouche-locataires-court]')].map((x) => x.textContent)).toEqual(['Locataires : Confirmé']);
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n').replace(/\s+/g, ' ');
@@ -3950,14 +3950,14 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
   it('🔴 10h13 — deux RDV, collaborateurs DIFFÉRENTS : chacun en face de son rendez-vous', async () => {
     lignes = [{ ...LIGNES[0], previsite: PV('programmee', '2099-01-10', [{ libelle: 'Claire Test', statut: 'acceptee' }]), edls: { ...EDLS('2099-02-03', 'acceptee'), confieA: 'Arnaud Jorel' } } as never, LIGNES[1], LIGNES[2]];
     await rendre(true);
-    expect(missions('A')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Confirmé'], ['2', 'edl', 'confié à Arnaud JOREL', 'Confirmé']]);
+    expect(missions('A')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Accepté'], ['2', 'edl', 'confié à Arnaud JOREL', 'Accepté']]);
   });
   it('🔴 10h13 — deux RDV, statuts DIFFÉRENTS (Confirmé / En attente, Refusé) : chacun son cartouche', async () => {
     lignes = [{ ...LIGNES[0], previsite: PV('programmee', '2099-01-10', [{ libelle: 'Claire Test', statut: 'acceptee' }]), edls: EDLS('2099-02-03', 'en_attente') },
       { ...LIGNES[2], previsite: PV('programmee', '2099-01-12', [{ libelle: 'Claire Test', statut: 'refusee' }]), edls: EDLS('2099-02-05', 'acceptee') }, LIGNES[1]] as never;
     await rendre(true);
-    expect(missions('A')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Confirmé'], ['2', 'edl', 'confié à Claire TEST', 'En attente de confirmation']]);
-    expect(missions('C')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Refusé — à réattribuer'], ['2', 'edl', 'confié à Claire TEST', 'Confirmé']]);
+    expect(missions('A')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Accepté'], ['2', 'edl', 'confié à Claire TEST', 'En attente']]);
+    expect(missions('C')).toEqual([['1', 'previsite', 'confié à Claire TEST', 'Refusé'], ['2', 'edl', 'confié à Claire TEST', 'Accepté']]);
   });
   it('🔴 10h13 — pré-visite EFFECTUÉE (compte rendu envoyé) : sa ligne disparaît (date, « date dépassée », collaborateur, statut) ; « Compte rendu pré-visite à faire » aussi', async () => {
     // avant : pré-visite programmée, date passée, compte rendu pas fait — deux rangées et l'alerte orange
@@ -3971,7 +3971,7 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     // après le compte rendu : la pré-visite est « effectuée »
     lignes = [{ ...LIGNES[0], previsite: PV('effectuee', '2020-01-10', [{ libelle: 'Claire Test', statut: 'acceptee' }]), edls: EDLS('2099-02-03', 'acceptee') } as never, LIGNES[1], LIGNES[2]];
     await rendre(true);
-    expect(missions('A')).toEqual([['1', 'edl', 'confié à Claire TEST', 'Confirmé']]); // la seule ligne de l'état des lieux
+    expect(missions('A')).toEqual([['1', 'edl', 'confié à Claire TEST', 'Accepté']]); // la seule ligne de l'état des lieux
     expect([...sel('A', '.pva-col-rdv').querySelectorAll('.pva-rdv-date')].map((x) => x.textContent)).toEqual(['État des lieux · mar. 03/02 · 11h30']);
     expect(sel('A', '[data-rdv-depassee]')).toBeNull();
     expect(sel('A', '[data-alerte-rdv]')).toBeNull();
@@ -3985,7 +3985,7 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     await rendre(true);
     const conf = sel('B', '.pva-l2 > .pva-colconf');
     expect([...conf.children].map((x) => x.className)).toEqual(['pva-locs pva-col-loc', 'pva-col-mission']);
-    expect(conf.textContent).toBe('Locataires : En attenteconfié à Claire TESTConfirmé');
+    expect(conf.textContent).toBe('Locataires : En attenteconfié à Claire TESTAccepté');
     expect(sel('B', '.pva-textes').className).toBe('pva-textes pva-textes--loc'); // la ligne du nom laisse la place à « Locataires »
     expect(sel('A', '.pva-textes').className).toBe('pva-textes'); // la pré-visite de A n'a pas de réponse des locataires
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n').replace(/\s+/g, ' ');
@@ -4106,6 +4106,41 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     expect(css).toContain('.pva-ligne > .pva-droite{flex:0 0 auto;display:flex;align-items:center;gap:10px;min-width:0}');
     expect(css).toContain('.pva-droite > .psl-cartouches,.pva-droite > .pva-ouvrir{flex:0 0 auto;width:auto}');
     expect(css).toContain('.pva-droite{display:contents}');
+  });
+  // 🔴🔴 (Arno, 05/12/2026) les libellés par invité REMPLACENT ceux d'avant : « Accepté » (un invité qui a accepté ; le créateur qui s'est invité :
+  //    « Confirmé »), « En attente » (avant : « En attente de confirmation »), « Refusé » (avant : « Refusé — à réattribuer ») — attentes ci-dessus mises à jour
+  // ══ 🔴🔴 Arno (05/12/2026) — les INVITÉS d'un rendez-vous : une ligne par invité, sous le rendez-vous, avec SON statut ══
+  it('🔴🔴 05/12 — une ligne par invité : Confirmé (le créateur qui s’est invité), Accepté, En attente, Refusé ; l’état des lieux : sa personne confiée', async () => {
+    const collegues = [
+      { collaborateurId: 2, libelle: 'Arnaud Jorel', email: 'a@x', statut: 'acceptee', motif: null, createur: true },
+      { collaborateurId: 5, libelle: 'Jean-Baptiste Pons', email: 'b@x', statut: 'acceptee', motif: null, createur: false },
+      { collaborateurId: 6, libelle: 'Cédric Jullien', email: 'c@x', statut: 'en_attente', motif: null },
+      { collaborateurId: 7, libelle: 'Essai Invité', email: 'd@x', statut: 'refusee', motif: 'Indisponible' },
+    ];
+    lignes = [
+      { ...LIGNES[0], cle: 'I', previsite: { ...PV('programmee', '2099-01-10'), collegues }, edls: { ...EDLS('2099-02-03', 'acceptee'), confieA: 'Arnaud Jorel', createur: true } },
+      { ...LIGNES[2], cle: 'J', previsite: null, edls: { ...EDLS('2099-02-03', 'en_attente'), confieA: 'Claire Test', createur: false } },
+    ] as never;
+    await rendre(true);
+    const invites = (cle: string, sorte: string) => [...container.querySelectorAll(`[data-ligne-preavis="${cle}"] [data-mission-de="${sorte}"] [data-invite]`)]
+      .map((x) => [x.querySelector('.pva-confie')!.textContent, x.querySelector('.pva-etat-mission')!.textContent, x.querySelector('.pva-etat-mission')!.className]);
+    expect(invites('I', 'previsite')).toEqual([
+      ['confié à Arnaud JOREL', 'Confirmé', 'pva-etat-mission pva-etat-mission--confirme'],
+      ['confié à Jean-Baptiste PONS', 'Accepté', 'pva-etat-mission pva-etat-mission--accepte'],
+      ['confié à Cédric JULLIEN', 'En attente', 'pva-etat-mission pva-etat-mission--attente'],
+      ['confié à Essai INVITÉ', 'Refusé', 'pva-etat-mission pva-etat-mission--refuse'],
+    ]);
+    expect(invites('I', 'edl')).toEqual([['confié à Arnaud JOREL', 'Confirmé', 'pva-etat-mission pva-etat-mission--confirme']]);
+    expect(invites('J', 'edl')).toEqual([['confié à Claire TEST', 'En attente', 'pva-etat-mission pva-etat-mission--attente']]);
+    // les couleurs : Confirmé et Accepté du même vert ; En attente orange discret ; Refusé rouge
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n').replace(/\s+/g, ' ');
+    expect(css).toContain('.pva-etat-mission--confirme{background:var(--color-svv-green-soft);color:var(--color-svv-green-ink)}');
+    expect(css).toContain('.pva-etat-mission--accepte{background:var(--color-svv-green-soft);color:var(--color-svv-green-ink)}');
+    expect(css).toContain('.pva-etat-mission--attente{background:var(--color-svv-orange-soft);color:var(--color-svv-orange)}');
+    expect(css).toContain('.pva-etat-mission--refuse{background:var(--color-svv-red-soft);color:var(--color-svv-red)}');
+    // l'ordinateur : les invités l'un sous l'autre, sur la rangée de leur rendez-vous ; le téléphone : l'un sous l'autre
+    expect(css).toContain('.pva-colconf > .pva-col-mission:not(:empty){display:grid;grid-column:1 / -1;grid-template-columns:subgrid;');
+    expect(css).toContain('.pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:1.2rem}');
   });
   // ══ 🔴🔴 Arno (28/11/2026, 10h35) — « prioriser l'affichage à l'échelle normale des cartouches si l'espace du bloc locataire le permet, sinon les
   //    réduire comme aujourd'hui » : la mesure réelle décide (jsdom n'a pas de mise en page : on simule la hauteur des lignes) ══

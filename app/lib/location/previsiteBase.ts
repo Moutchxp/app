@@ -136,16 +136,18 @@ export async function reponsesDesTaches(tacheIds: readonly number[]): Promise<Ma
   const m = new Map<number, ReponseDuCollegue[]>();
   if (tacheIds.length === 0) return m;
   const invites = await colonneExisteMemo('gestion_tache_demande', 'invite_id');
-  const { rows } = await query<{ tache_id: string; destinataire_id: string | null; libelle: string; email: string | null; statut: string; motif: string | null }>(
-    `SELECT d.tache_id::text, d.destinataire_id::text, d.destinataire_libelle AS libelle, d.destinataire_email AS email, d.statut, d.motif
-       FROM gestion_tache_demande d
+  // 🔴🔴 Arno (05/12/2026) — `createur` : l'invité est celui qui a créé le rendez-vous (il s'est invité lui-même ; sa demande est acceptée d'office)
+  const { rows } = await query<{ tache_id: string; destinataire_id: string | null; libelle: string; email: string | null; statut: string; motif: string | null; createur: boolean }>(
+    `SELECT d.tache_id::text, d.destinataire_id::text, d.destinataire_libelle AS libelle, d.destinataire_email AS email, d.statut, d.motif,
+            (d.destinataire_id IS NOT NULL AND d.destinataire_id = t.cree_par) AS createur
+       FROM gestion_tache_demande d JOIN gestion_tache t ON t.id = d.tache_id
        ${invites ? 'LEFT JOIN gestion_tache_invite i ON i.id = d.invite_id' : ''}
       WHERE d.tache_id = ANY($1::bigint[]) AND d.statut <> 'remplacee'${invites ? ' AND (i.id IS NULL OR i.retire_le IS NULL)' : ''}
       ORDER BY d.tache_id, d.id`, [[...tacheIds]]);
   for (const r of rows) {
     const l = m.get(Number(r.tache_id)) ?? [];
     l.push({ collaborateurId: r.destinataire_id === null ? null : Number(r.destinataire_id), libelle: r.libelle, email: r.email,
-      statut: r.statut === 'en_attente' || r.statut === 'acceptee' || r.statut === 'refusee' ? r.statut : null, motif: r.motif });
+      statut: r.statut === 'en_attente' || r.statut === 'acceptee' || r.statut === 'refusee' ? r.statut : null, motif: r.motif, createur: r.createur === true });
     m.set(Number(r.tache_id), l);
   }
   return m;

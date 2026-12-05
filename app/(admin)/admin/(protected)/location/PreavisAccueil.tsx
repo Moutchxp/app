@@ -28,7 +28,7 @@ import { ligneDesLocataires } from '../../../../lib/location/nomsPreavis';
 import { CLASSE_PILE_REDUITE, mesurerFormatPile } from '../../../../lib/location/formatPile';
 import { dateAlerteSansPrevisite, dateDuStatut, dateEchu, ordonnerReperes } from '../../../../lib/location/reperesLigne';
 import { estFiltreLigne, lignePasseFiltre, statutsLigne, type FiltreLigne, type StatutLigne } from '../../../../lib/location/statutLignePreavis';
-import { alertesRdv, colonnesRdv, LIBELLE_ALERTE_RDV, LIBELLE_ETAT_MISSION, missionDeLigne, rdvDuStatut, ecrireModeTriRdv, LIBELLE_TRI_RDV, lireModeTriRdv, maintenantParis, MODE_TRI_RDV_DEFAUT, modeTriRdvSuivant, grouperParRdv, TITRE_GROUPE_RDV, type ModeTriRdv } from '../../../../lib/location/triRdvPreavis';
+import { alertesRdv, colonnesRdv, invitesDeLigne, LIBELLE_ALERTE_RDV, LIBELLE_ETAT_INVITE, missionDeLigne, rdvDuStatut, ecrireModeTriRdv, LIBELLE_TRI_RDV, lireModeTriRdv, maintenantParis, MODE_TRI_RDV_DEFAUT, modeTriRdvSuivant, grouperParRdv, TITRE_GROUPE_RDV, type ModeTriRdv } from '../../../../lib/location/triRdvPreavis';
 import { Icone } from './IconesCompteRendu';
 import { useRecapEnvois } from '../gestion/RecapEnvoisTache';
 import type { ApercuEnvois, IssueGeste } from '../gestion/tachesClient';
@@ -341,9 +341,13 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                 const rdv = rdvs[0];
                 // 🔴 (15/11/2026) la mission du rendez-vous affiché : « confié à Prénom NOM » + l'état de la tâche
                 const missionDe = (r: typeof rdv) => (r.sorte === 'previsite' || r.sorte === 'edl' ? missionDeLigne(l, r.sorte) : null);
-                const missionHtml = (m: ReturnType<typeof missionDe>) => m && <>
-                  <span className="pva-confie" title={`confié à ${m.qui}`}>confié à {m.qui}</span>
-                  <span className={`pva-etat-mission pva-etat-mission--${m.etat}`} data-etat-mission={m.etat}>{LIBELLE_ETAT_MISSION[m.etat]}</span></>;
+                /* 🔴🔴 Arno (05/12/2026) — UNE LIGNE PAR INVITÉ du rendez-vous, sous lui (« confié à Prénom NOM » et SON statut : En attente, Accepté,
+                   Refusé ; le créateur qui s'est invité lui-même : Confirmé). Avant : une seule mention par rendez-vous (le premier accepté, sinon…). */
+                const invitesHtml = (r: typeof rdv) => (r.sorte === 'previsite' || r.sorte === 'edl' ? invitesDeLigne(l, r.sorte) : []).map((x, j) => (
+                  <span key={`${x.qui}-${j}`} className="pva-invite" data-invite={x.qui} data-invite-etat={x.etat}>
+                    <span className="pva-confie" title={`confié à ${x.qui}`}>confié à {x.qui}</span>
+                    <span className={`pva-etat-mission pva-etat-mission--${x.etat}`} data-etat-mission={x.etat}>{LIBELLE_ETAT_INVITE[x.etat]}</span>
+                  </span>));
                 /* 🔴 Arno (18/11/2026) — le statut des LOCATAIRES du rendez-vous, dans SA colonne, à droite de celle du collègue (qui ne change pas) :
                    « Locataires : En attente / Confirmé / Refusé », aucun nom ; rien sans rendez-vous fixé. Même calcul que la frise. */
                 const locHtml = (sorte: string) => (sorte === 'previsite' || sorte === 'edl') && <CartoucheLocataires e={l.reponsesRdv?.[sorte]} court />;
@@ -368,7 +372,7 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                   <span className="pva-colconf" data-colconf>
                     {locs.length > 0 && <span className="pva-locs pva-col-loc" data-col-loc={locs.flatMap((x) => x.sortes).join(' ')}>
                       {locs.map((x) => <CartoucheLocataires key={x.mot} e={l.reponsesRdv?.[x.sortes[0]]} court />)}</span>}
-                    {rdvs.map((r, i) => <span key={`${r.sorte}-m`} className="pva-col-mission" data-rang={i + 1} data-col-mission={ms[i]?.etat ?? 'aucune'} data-mission-de={r.sorte}>{missionHtml(ms[i])}</span>)}
+                    {rdvs.map((r, i) => <span key={`${r.sorte}-m`} className="pva-col-mission" data-rang={i + 1} data-col-mission={ms[i]?.etat ?? 'aucune'} data-mission-de={r.sorte}>{invitesHtml(r)}</span>)}
                   </span>);
                 const dateHtml = (r: typeof rdv) => <>
                   <span className="pva-rdv-date">{r.texte}</span>
@@ -1000,6 +1004,9 @@ export const CSS_PREAVIS_ACCUEIL = `
 .pva-etat-mission--attente{background:var(--color-svv-orange-soft);color:var(--color-svv-orange)}
 .pva-etat-mission--confirme{background:var(--color-svv-green-soft);color:var(--color-svv-green-ink)}
 .pva-etat-mission--refuse{background:var(--color-svv-red-soft);color:var(--color-svv-red)}
+/* 🔴🔴 Arno (05/12/2026) — une ligne par invité : « Accepté » dans le vert de « Confirmé » ; « En attente » orange discret ; « Refusé » rouge */
+.pva-etat-mission--accepte{background:var(--color-svv-green-soft);color:var(--color-svv-green-ink)}
+.pva-invite{display:flex;align-items:center;gap:6px;min-width:0}
 /* 🔴 Arno (18/11/2026, 495) — le cartouche des LOCATAIRES, à côté de celui du collègue : même forme, le mot toujours écrit, jetons du thème */
 .pva-loc{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:.76rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px dashed currentColor;margin-left:6px}
 .pva-loc--attente{background:var(--color-svv-field);color:var(--color-svv-muted)}
@@ -1065,6 +1072,11 @@ export const CSS_PREAVIS_ACCUEIL = `
   .pva-l2 > .pva-colconf{grid-column:3 / span 2;grid-row:2 / -1}
   .pva-colconf{display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,max-content) max-content;column-gap:6px;justify-self:start;align-items:center;min-width:0;max-width:100%}
   .pva-colconf > .pva-col-mission{display:contents}
+  /* 🔴🔴 (Arno, 05/12/2026) les invités d'un rendez-vous l'un sous l'autre, sur la rangée de leur rendez-vous, mêmes colonnes (nom, statut) */
+  .pva-colconf > .pva-col-mission:not(:empty){display:grid;grid-column:1 / -1;grid-template-columns:subgrid;row-gap:2px;align-items:center;min-width:0}
+  .pva-colconf > .pva-col-mission[data-rang="1"]{grid-row:2}
+  .pva-colconf > .pva-col-mission[data-rang="2"]{grid-row:3}
+  .pva-invite{display:contents}
   .pva-colconf .pva-confie{grid-column:1}
   .pva-colconf .pva-etat-mission{grid-column:2}
   .pva-colconf > [data-rang="1"] > *{grid-row:2}
@@ -1096,7 +1108,7 @@ export const CSS_PREAVIS_ACCUEIL = `
   /* 🔴 (28/11/2026, 01h52) l'un sous l'autre : la date (pre-visite), « Locataires : … », sa mission, puis l'etat des lieux et sa mission, la mission
      la fin de preavis ; chaque mission sous SA date (10h13 : plus de mention commune) ; la ligne s'allonge d'autant */
   .pva-col-rdv--deux,.pva-colconf,.pva-colconf > .pva-col-mission:empty{display:contents}
-  .pva-colconf > .pva-col-mission{display:flex;align-items:center;gap:6px;min-height:1.2rem}
+  .pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:1.2rem}
   .pva-col-rdv,.pva-col-rdv--deux > [data-rang="1"]{order:1}
   .pva-locs{order:2;flex-direction:row;flex-wrap:wrap;align-items:center}
   .pva-colconf > [data-rang="1"]{order:3}

@@ -80,6 +80,8 @@ export interface EdlsAffiche {
   dureeMinutes: number | null;
   confieA: string;
   confieAId: number | null;
+  /** 🔴🔴 Arno (05/12/2026) — la personne confiée est le CRÉATEUR du rendez-vous (auto-affectation : « Confirmé ») ; absent : inconnu (non). */
+  createur?: boolean;
   /** `null` : acceptation non installée (migration 349) — l'EDLS est planifié sans statut de réponse. */
   statut: 'en_attente' | 'acceptee' | 'refusee' | null;
   reponduPar: string | null;

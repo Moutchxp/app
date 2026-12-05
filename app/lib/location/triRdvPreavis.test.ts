@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALERTE_DU_RDV, alertesRdv, colonnesRdv, LIBELLE_ALERTE_RDV, LIBELLE_TRI_RDV, maintenantParis, MODE_TRI_RDV_DEFAUT, modeTriRdvSuivant, ordonnerParRdv, rdvDuStatut, type LigneRdv } from './triRdvPreavis';
+import { ALERTE_DU_RDV, alertesRdv, colonnesRdv, invitesDeLigne, LIBELLE_ALERTE_RDV, LIBELLE_ETAT_INVITE, LIBELLE_TRI_RDV, maintenantParis, MODE_TRI_RDV_DEFAUT, modeTriRdvSuivant, ordonnerParRdv, rdvDuStatut, type LigneRdv } from './triRdvPreavis';
 
 /** 🔴🔴 Arno (15/11/2026) — le tri chronologique des rendez-vous de la liste des préavis. */
 const MAINTENANT = '2026-11-15 18:00';
@@ -163,5 +163,31 @@ describe('🔴🔴 décision d’Arno (28/11/2026) — grouperParRdv, tri RDV d�
   it('l’ordre reçu (celui du panneau), partagé en deux', () => {
     const LS = [L('a1', { previsite: pv('programmee', '2026-12-20') }), L('s1', { previsite: pv('recu') }), L('a2', { previsite: pv('programmee', '2026-11-20') }), L('s2', { previsite: pv('alerte') })];
     expect(grouperParRdv(LS, 'off').map((g) => [g.groupe, g.lignes.map((x) => x.cle)])).toEqual([['sans', ['s1', 's2']], ['avec', ['a1', 'a2']]]);
+  });
+});
+
+/* 🔴🔴 Arno (05/12/2026) — une ligne PAR INVITÉ, chacune avec SON statut ; le créateur qui s'est invité lui-même : « Confirmé » */
+describe('invitesDeLigne', () => {
+  it('pré-visite : Confirmé (créateur invité), Accepté, En attente, Refusé — dans l’ordre des invités ; sans statut : Confirmé, comme avant', () => {
+    const l = { previsite: { statut: 'programmee', collegues: [
+      { libelle: 'Arnaud Jorel', statut: 'acceptee', createur: true }, { libelle: 'Jean-Baptiste Pons', statut: 'acceptee', createur: false },
+      { libelle: 'Cédric Jullien', statut: 'en_attente' }, { libelle: 'Essai Invité', statut: 'refusee' }, { libelle: 'Ancien Mode', statut: null }] } };
+    expect(invitesDeLigne(l, 'previsite')).toEqual([
+      { qui: 'Arnaud JOREL', etat: 'confirme' }, { qui: 'Jean-Baptiste PONS', etat: 'accepte' }, { qui: 'Cédric JULLIEN', etat: 'attente' },
+      { qui: 'Essai INVITÉ', etat: 'refuse' }, { qui: 'Ancien MODE', etat: 'confirme' }]);
+    expect(Object.values(LIBELLE_ETAT_INVITE)).toEqual(['Confirmé', 'Accepté', 'En attente', 'Refusé']);
+  });
+  it('le créateur qui ne s’est PAS invité n’a pas de ligne (il n’a pas de demande) ; aucun invité : aucune ligne', () => {
+    expect(invitesDeLigne({ previsite: { statut: 'programmee', collegues: [{ libelle: 'Claire Test', statut: 'en_attente' }] } }, 'previsite')).toHaveLength(1);
+    expect(invitesDeLigne({ previsite: { statut: 'programmee', collegues: [] } }, 'previsite')).toEqual([]);
+    expect(invitesDeLigne({ previsite: null }, 'previsite')).toEqual([]);
+  });
+  it('état des lieux : sa personne confiée ; créateur auto-affecté : Confirmé ; acceptée par un autre : Accepté', () => {
+    const e = (statut: string | null, createur?: boolean) => ({ edls: { jour: '2099-01-01', heure: '10:00', confieA: 'Claire Test', statut, ...(createur === undefined ? {} : { createur }) } });
+    expect(invitesDeLigne(e('acceptee', true), 'edl')).toEqual([{ qui: 'Claire TEST', etat: 'confirme' }]);
+    expect(invitesDeLigne(e('acceptee', false), 'edl')).toEqual([{ qui: 'Claire TEST', etat: 'accepte' }]);
+    expect(invitesDeLigne(e('en_attente'), 'edl')).toEqual([{ qui: 'Claire TEST', etat: 'attente' }]);
+    expect(invitesDeLigne(e('refusee'), 'edl')).toEqual([{ qui: 'Claire TEST', etat: 'refuse' }]);
+    expect(invitesDeLigne({ edls: null }, 'edl')).toEqual([]);
   });
 });
