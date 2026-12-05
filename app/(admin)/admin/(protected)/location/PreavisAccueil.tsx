@@ -987,6 +987,10 @@ export const CSS_PREAVIS_ACCUEIL = `
 .pva-locs{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:0}
 /* les cartouches de la colonne (locataires, etat de la mission) : la meme largeur, centres (« les deux justifies ») */
 .pva-colconf .pva-etat-mission,.pva-locs .pva-loc{justify-self:stretch;justify-content:center;text-align:center;box-sizing:border-box}
+/* 🔴🔴 Arno (05/12/2026) — UN SEUL FORMAT, le GRAND : les statuts des collègues (Confirmé, Accepté, En attente, Refusé) et « Locataires : … » ont TOUS la
+   même largeur (celle du plus long, « Locataires : Non sollicités ») et la même hauteur, alignés en colonne, sur toutes les lignes de toutes les listes
+   (avant : 148 px à côté de « Locataires : … », 74 px seuls) */
+.pva-colconf .pva-etat-mission,.pva-colconf .pva-loc{width:11.25rem;max-width:100%;min-width:0;flex:0 0 auto;box-sizing:border-box;justify-content:center;text-align:center;margin-left:0}
 .pva-detail{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* 🔴🔴 (Arno, 28/11/2026, 09h56) les noms et l'adresse : chacun sur sa ligne, même police qu'avant ; jamais tronqués, un retour à la ligne propre */
 .pva-noms{display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;font-weight:800;color:var(--color-svv-ink)}
@@ -1111,7 +1115,12 @@ export const CSS_PREAVIS_ACCUEIL = `
   /* 🔴 (28/11/2026, 01h52) l'un sous l'autre : la date (pre-visite), « Locataires : … », sa mission, puis l'etat des lieux et sa mission, la mission
      la fin de preavis ; chaque mission sous SA date (10h13 : plus de mention commune) ; la ligne s'allonge d'autant */
   .pva-col-rdv--deux,.pva-colconf,.pva-colconf > .pva-col-mission:empty{display:contents}
-  .pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:1.2rem}
+  .pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:1.2rem}
+  /* 🔴🔴 (Arno, 05/12/2026) le grand format au téléphone aussi : les cartouches calés à DROITE, en colonne (« Locataires : … » compris) */
+  .pva-invite{justify-content:flex-end;flex-wrap:wrap;row-gap:2px}
+  /* le nom jamais tronqué : trop long pour la ligne, le cartouche passe dessous, toujours calé à droite */
+  .pva-invite > .pva-confie{flex:1 1 auto;overflow:visible;text-overflow:clip;white-space:normal}
+  .pva-locs{justify-content:flex-end}
   .pva-col-rdv,.pva-col-rdv--deux > [data-rang="1"]{order:1}
   .pva-locs{order:2;flex-direction:row;flex-wrap:wrap;align-items:center}
   .pva-colconf > [data-rang="1"]{order:3}

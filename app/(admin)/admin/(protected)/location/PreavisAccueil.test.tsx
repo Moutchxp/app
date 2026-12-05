@@ -221,7 +221,7 @@ describe('les lignes', () => {
     expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-l2{display:contents}');
     expect(regle('.pva-l2', bureau)).toBe('display:grid;grid-template-columns:minmax(0,1fr);row-gap:2px;min-width:0;font-size:.88rem'); // le téléphone : une colonne
     expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-col-rdv,.pva-col-rdv--deux > [data-rang="1"]{order:1}');
-    expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:1.2rem}');
+    expect(CSS_PREAVIS_ACCUEIL).toContain('.pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:1.2rem}');
     await rendre();
     const a = container.querySelector('[data-ligne-preavis="A"]')!;
     expect(a.querySelector('.pva-noms')?.getAttribute('title')).toBe('BERNARD Alice / BERNARD Paul'); // 🔴 (09h56) séparés par « / »
@@ -4140,7 +4140,19 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     expect(css).toContain('.pva-etat-mission--refuse{background:var(--color-svv-red-soft);color:var(--color-svv-red)}');
     // l'ordinateur : les invités l'un sous l'autre, sur la rangée de leur rendez-vous ; le téléphone : l'un sous l'autre
     expect(css).toContain('.pva-colconf > .pva-col-mission:not(:empty){display:grid;grid-column:1 / -1;grid-template-columns:subgrid;');
-    expect(css).toContain('.pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:1.2rem}');
+    expect(css).toContain('.pva-colconf > .pva-col-mission{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:1.2rem}');
+  });
+  it('🔴🔴 05/12 (2e lot) — UN SEUL FORMAT, le grand : statuts des collègues et « Locataires : … » de même largeur et même hauteur, alignés en colonne', async () => {
+    await rendre(true);
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n').replace(/\s+/g, ' ');
+    // la largeur du plus long (« Locataires : Non sollicités »), partout ; la même forme (police, marge intérieure) pour les deux
+    expect(css).toContain('.pva-colconf .pva-etat-mission,.pva-colconf .pva-loc{width:11.25rem;max-width:100%;min-width:0;flex:0 0 auto;box-sizing:border-box;justify-content:center;text-align:center;margin-left:0}');
+    expect(css).toMatch(/\.pva-etat-mission\{[^}]*padding:1px 8px;border-radius:999px;font-size:\.76rem;font-weight:800/);
+    expect(css).toMatch(/\.pva-loc\{[^}]*padding:1px 8px;border-radius:999px;font-size:\.76rem;font-weight:800/);
+    // au téléphone : calés à droite, en colonne ; le nom jamais tronqué (le cartouche passe dessous)
+    expect(css).toContain('.pva-invite{justify-content:flex-end;flex-wrap:wrap;row-gap:2px}');
+    expect(css).toContain('.pva-invite > .pva-confie{flex:1 1 auto;overflow:visible;text-overflow:clip;white-space:normal}');
+    expect(css).toContain('.pva-locs{justify-content:flex-end}');
   });
   // ══ 🔴🔴 Arno (28/11/2026, 10h35) — « prioriser l'affichage à l'échelle normale des cartouches si l'espace du bloc locataire le permet, sinon les
   //    réduire comme aujourd'hui » : la mesure réelle décide (jsdom n'a pas de mise en page : on simule la hauteur des lignes) ══
