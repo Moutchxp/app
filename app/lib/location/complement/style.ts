@@ -68,6 +68,23 @@ export const CSS_CHAMPS_COMPLEMENT = `
 .cpl-libelle-adresse{display:block;font-weight:600}
 .cpl-champ--adresse > legend{display:block}
 .cpl-grille > .cpl-champ:has(> .cpl-adresse),.cpl-grille > * > .cpl-champ:has(> .cpl-adresse){grid-column:1/-1}
+/* 🔴 (Arno, 05/12/2026) « ordinaire » en ROUGE ; les sous-groupes discrets de l'encart du bien (situation, description et surfaces, copropriété) */
+.cpl-libelle{display:block}
+.cpl-ordinaire{color:var(--color-svv-red);font-weight:800}
+.cpl-sous-groupe{display:flex;flex-direction:column;gap:12px;min-width:0}
+.cpl-sous-groupe + .cpl-sous-groupe{border-top:1px solid var(--color-svv-line);padding-top:16px}
+.cpl-sous-groupe-titre{margin:0;font-size:.85rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--color-svv-muted)}
+/* 🔴 (Arno, 05/12/2026) iPhone (Safari, navigateur de Gmail) : un champ de date ne déborde JAMAIS de son encart ; aucun champ non plus */
+.cpl-champ input,.cpl-champ select,.cpl-champ textarea{min-width:0;max-width:100%}
+.cpl-champ input[type="date"]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;line-height:54px}
+.cpl-champ input[type="date"]::-webkit-date-and-time-value{text-align:left}
+.cpl-champ input[type="date"]::-webkit-datetime-edit{padding:0}
+/* 🔴 (Arno, 05/12/2026) des champs CÔTE À CÔTE : intitulés sur la même rangée (alignés en bas, même si l'un passe sur deux lignes), contrôles sur la même rangée */
+@supports (grid-template-rows:subgrid){
+  .cpl-grille > .cpl-champ:not(.cpl-champ--adresse),.cpl-rangee-champs > .cpl-champ:not(.cpl-champ--adresse),
+  .cpl-grille > .cplm-champ:not(:has(.cpl-champ--adresse)),.cpl-rangee-champs > .cplm-champ:not(:has(.cpl-champ--adresse)){display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:8px;align-items:end;align-content:start}
+  .cplm-champ:not(:has(.cpl-champ--adresse)) > .cpl-champ{display:contents}
+}
 @media (min-width:640px){ .cpl-adresse{grid-template-columns:2fr 1fr 1.4fr} }
 `;
 

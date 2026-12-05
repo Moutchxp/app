@@ -106,6 +106,8 @@ END $$;
 -- 🔴🔴 (Arno, 05/12/2026, après l'essai réel) la CIVILITÉ dans l'instantané (la salutation « Bonjour Madame Nom, ») ; le « PRIS EN COMPTE » d'une valeur
 -- reçue du propriétaire (elle reste signalée en rouge jusque-là ; ensuite, une mention discrète « Propriétaire » garde son origine).
 ALTER TABLE location_complement_demande ADD COLUMN IF NOT EXISTS public_civilite text;
+-- (05/12/2026) la famille du bien (« Logement loué », « Local loué », « Parking loué » : l'intitulé de l'encart du bien sur la page). Colonne AJOUTÉE.
+ALTER TABLE location_complement_demande ADD COLUMN IF NOT EXISTS public_famille text CHECK (public_famille IS NULL OR public_famille IN ('logement', 'local', 'parking'));
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS pris_en_compte_le timestamptz;
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS pris_en_compte_par text;
 
@@ -182,7 +184,7 @@ $$;
 -- donc recréée (une fonction seulement, aucune donnée ; ses droits sont redonnés plus bas, comme à la première pose).
 DROP FUNCTION IF EXISTS complement_public_lire(bytea, text, text, text);
 CREATE OR REPLACE FUNCTION complement_public_lire(p_empreinte bytea, p_pour text, p_ip text, p_agent text)
-  RETURNS TABLE (etat text, adresse text, prenom text, nom text, champs text[], civilite text)
+  RETURNS TABLE (etat text, adresse text, prenom text, nom text, champs text[], civilite text, famille text)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   j public.location_complement_jeton%ROWTYPE;
@@ -196,7 +198,7 @@ BEGIN
     IF NOT public.complement_public_trop(v_ip, NULL) THEN
       INSERT INTO public.location_complement_journal (evenement, resultat, ip, agent) VALUES (v_evt, 'invalide', v_ip, v_agent);
     END IF;
-    RETURN QUERY SELECT 'invalide'::text, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::text; RETURN;
+    RETURN QUERY SELECT 'invalide'::text, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::text, NULL::text; RETURN;
   END IF;
   SELECT * INTO j FROM public.location_complement_jeton WHERE empreinte = p_empreinte;
   IF public.complement_public_trop(v_ip, j.id) THEN
@@ -212,9 +214,9 @@ BEGIN
       VALUES (CASE WHEN j.id IS NULL THEN NULL ELSE j.demande_id END, j.id, v_evt, v_etat, v_ip, v_agent);
   END IF;
   IF v_etat = 'ok' THEN
-    RETURN QUERY SELECT 'ok'::text, d.public_adresse, d.public_prenom, d.public_nom, d.champs, d.public_civilite;
+    RETURN QUERY SELECT 'ok'::text, d.public_adresse, d.public_prenom, d.public_nom, d.champs, d.public_civilite, d.public_famille;
   ELSE
-    RETURN QUERY SELECT 'invalide'::text, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::text;
+    RETURN QUERY SELECT 'invalide'::text, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::text, NULL::text;
   END IF;
 END $$;
 

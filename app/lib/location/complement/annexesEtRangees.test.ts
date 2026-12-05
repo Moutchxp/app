@@ -11,10 +11,16 @@ import { raisonDuSocle } from '../../../(admin)/admin/(protected)/location/Modal
 /** 🔴🔴 Arno (05/12/2026) — renommage, annexes demandables, DPE / PNO séparés, verrous du socle (points 3 à 6). */
 
 describe('③ « Adresse et situation du bien loué »', () => {
-  it('le titre du bloc, partout (page, mail, modale lisent le catalogue)', () => {
-    expect(BLOCS.find((b) => b.bloc === 'situation')?.titre).toBe('Adresse et situation du bien loué');
-    expect(lignesRubriques(['etage'])).toEqual(['Adresse et situation du bien loué : étage']);
-    expect(pageFormulaire({ adresse: 'x', prenom: null, nom: 'N', civilite: 'M.', champs: ['etage'], action: '/a', actionArret: '/b', csrf: 'c' })).toContain('Adresse et situation du bien loué');
+  it('🔴 (Arno, 05/12/2026) UN encart pour le bien principal, selon la famille : « Logement loué » / « Local loué » / « Parking loué » (page, mail)', () => {
+    expect(BLOCS.find((b) => b.bloc === 'situation')?.titre).toBe('Adresse et situation du bien loué'); // le titre du bloc lui-même (formulaire sans famille)
+    expect(lignesRubriques(['etage', 'surfaceCarrezM2', 'copropriete'], undefined, 'logement')).toEqual(['Logement loué : étage, surface Carrez/Boutin (m²), le bien est-il en copropriété ?']);
+    expect(lignesRubriques(['etage'], undefined, 'local')).toEqual(['Local loué : étage']);
+    expect(lignesRubriques(['parkingType'], undefined, 'parking')).toEqual(['Parking loué : type de parking']);
+    const h = pageFormulaire({ adresse: 'x', prenom: null, nom: 'N', civilite: 'M.', famille: 'logement', champs: ['etage', 'surfaceCarrezM2', 'copropriete'], action: '/a', actionArret: '/b', csrf: 'c' });
+    expect(h).toMatch(/<section class="cpl-bloc" data-bloc="bien"><h2>[^]*Logement loué<\/h2>/);
+    expect([...h.matchAll(/data-sous-groupe="(\w+)"><p class="cpl-sous-groupe-titre">([^<]+)</g)].map((m) => [m[1], m[2]]))
+      .toEqual([['situation', 'Situation'], ['bien', 'Description et surfaces'], ['copropriete', 'Copropriété']]);
+    expect(h.match(/<section class="cpl-bloc"/g)).toHaveLength(2); // l'encart du bien + « Commentaires »
   });
 });
 
@@ -34,7 +40,7 @@ describe('④ les annexes : tout ce qui leur manque se demande', () => {
     expect(estEnvoyable('annexe_4812_cave_etage')).toBe(true);
     expect(estEnvoyable('annexe_abc_cave_etage')).toBe(false);
     expect(descripteur('annexe_9_parking_porte')?.libelle).toBe('N° de place');
-    expect(descripteur('annexe_9_cave_porte')?.libelle).toBe('N° de porte');
+    expect(descripteur('annexe_9_cave_porte')?.libelle).toBe('N° de porte (si numéro affiché sur la porte)');
     expect(libelleComplet('annexe_9_parking_etage')).toBe('Annexe — Parking : Étage');
     const v = validerReponse(['annexe_9_parking_parkingType', 'annexe_9_parking_etage'], { annexe_9_parking_parkingType: 'box_simple', annexe_9_parking_etage: '-2' }, '2026-12-05');
     expect(v).toEqual({ ok: true, valeurs: { annexe_9_parking_parkingType: 'box_simple', annexe_9_parking_etage: '-2' } });
@@ -45,7 +51,7 @@ describe('④ les annexes : tout ce qui leur manque se demande', () => {
   it('chaque annexe est son propre bloc, titré par son intitulé rouge (numéroté si deux de même sorte), placé avant les caractéristiques', () => {
     const g = groupesRubriques(['dpeClasse', 'annexe_x1_cave_etage', 'annexe_x0_parking_porte', 'annexe_x2_parking_etage', 'etage']);
     expect(g.map((x) => [x.groupe, x.titre, x.intitule])).toEqual([
-      ['situation', 'Adresse et situation du bien loué', null],
+      ['bien', 'Le bien loué', null],
       ['annexe_x0', 'Annexe — Parking 1', 'Annexe — Parking 1'], ['annexe_x1', 'Annexe — Cave', 'Annexe — Cave'], ['annexe_x2', 'Annexe — Parking 2', 'Annexe — Parking 2'],
       ['caracteristiques', 'Caractéristiques complémentaires', null]]);
     expect(intituleAdresse('annexe_7_box_adresse')).toBe('Annexe — Box');

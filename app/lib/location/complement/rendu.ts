@@ -9,7 +9,7 @@
  * quand une valeur est refusée. Aucun script (CSP `script-src 'none'`) : un formulaire HTML ordinaire, lisible sur téléphone.
  */
 import { createHash } from 'node:crypto';
-import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, lireCleAnnexe, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
+import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
@@ -21,6 +21,9 @@ export interface Saisie { valeurs: Readonly<Record<string, string>>; erreurs: Re
 const SAISIE_VIDE: Saisie = { valeurs: {}, erreurs: {} };
 
 /** Un champ, en HTML (la même structure que le composant React de la modale). PUR. */
+/** Un intitulé en HTML, « ordinaire » en ROUGE. PUR. */
+export const libelleHtml = (libelle: string): string => morceauxLibelle(libelle).map((m) => (m.rouge ? `<span class="cpl-ordinaire">${echapper(m.texte)}</span>` : echapper(m.texte))).join('');
+
 export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { relais?: string } = {}): string {
   const val = (nom: string): string => s.valeurs[nom] ?? '';
   const erreur = s.erreurs[d.cle];
@@ -28,13 +31,16 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
   const aide = d.aide !== undefined ? `<small class="cpl-aide">${echapper(d.aide)}</small>` : '';
   const msg = erreur !== undefined ? `<p class="cpl-erreur" role="alert">${echapper(erreur)}</p>` : '';
   const id = `cpl-${d.cle}`;
+  // 🔴 (Arno, 05/12/2026) l'intitulé dans SON élément (alignement des champs côte à côte), « ordinaire » en ROUGE, « (si concerné) » sur la page
+  const libelle = `<span class="cpl-libelle" id="${id}-libelle">${libelleHtml(libellePage(d))}</span>`;
   switch (d.type) {
     case 'ouiNon':
-      return `<fieldset class="${classe}" data-champ="${d.cle}"><legend>${echapper(d.libelle)}</legend><div class="cpl-pilules">`
+      // un GROUPE relié à son intitulé (et non plus un fieldset : sa légende ne s'aligne pas avec les champs voisins)
+      return `<div class="${classe}" role="group" aria-labelledby="${id}-libelle" data-champ="${d.cle}">${libelle}<div class="cpl-pilules">`
         + (d.options ?? []).map((o) => `<label><input type="radio" name="${d.cle}" value="${echapper(o.valeur)}"${val(d.cle) === o.valeur ? ' checked' : ''}><span>${echapper(o.libelle)}</span></label>`).join('')
-        + `</div>${aide}${msg}</fieldset>`;
+        + `</div>${aide}${msg}</div>`;
     case 'liste':
-      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${echapper(d.libelle)}<select id="${id}" name="${d.cle}"><option value="">— Choisir —</option>`
+      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}<select id="${id}" name="${d.cle}"><option value="">— Choisir —</option>`
         + (d.options ?? []).map((o) => `<option value="${echapper(o.valeur)}"${val(d.cle) === o.valeur ? ' selected' : ''}>${echapper(o.libelle)}</option>`).join('')
         + `</select>${aide}${msg}</label>`;
     case 'adresse': {
@@ -57,7 +63,7 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       const extra = d.type === 'entier' ? ' inputmode="numeric" maxlength="2"' : d.type === 'nombre' ? ' inputmode="decimal" maxlength="12"'
         : d.type === 'email' ? ' maxlength="254" autocomplete="email"' : d.type === 'telephone' ? ' maxlength="20" autocomplete="tel"'
         : d.type === 'texte' ? ` maxlength="${d.max ?? 100}"` : '';
-      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${echapper(d.libelle)}<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}>${aide}${msg}</label>`;
+      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}>${aide}${msg}</label>`;
     }
   }
 }
@@ -151,6 +157,8 @@ export function pageNeutre(): string {
 
 export interface DonneesFormulaire {
   adresse: string | null; prenom: string | null; nom: string; civilite?: string | null; champs: readonly string[];
+  /** 🔴 (05/12/2026) la famille du bien : l'intitulé de son encart (« Logement loué », « Local loué », « Parking loué ») */
+  famille?: 'logement' | 'local' | 'parking' | null;
   /** l'adresse du formulaire (la page elle-même) et de l'arrêt des rappels */
   action: string; actionArret: string;
   csrf: string;
@@ -160,11 +168,17 @@ export interface DonneesFormulaire {
 }
 
 /** La page du propriétaire : accueil, blocs demandés VIDES, « Commentaires » toujours présent et vide, « Envoyer mes informations ». PUR. */
+/** Une grille de champs, en rangées (DPE, PNO, construction : chacune sur sa ligne). PUR. */
+function grilleHtml(champs: readonly DescripteurChamp[], champ: (c: DescripteurChamp) => string): string {
+  return '<div class="cpl-grille">' + rangees(champs).map((r) => (r.rangee === null ? r.champs.map(champ).join('')
+    : `<div class="cpl-rangee" data-rangee="${r.rangee}">${r.titre !== null ? `<p class="cpl-rangee-titre">${echapper(r.titre)}</p>` : ''}<div class="cpl-rangee-champs">${r.champs.map(champ).join('')}</div></div>`)).join('') + '</div>';
+}
+
 /** 🔴🔴 (Arno, 05/12/2026) le texte de la page du propriétaire, exactement. */
 export const TEXTE_INCITATIF = 'Un dossier complet nous permet de gérer votre bien plus vite et plus sereinement : moins d’échanges, et des démarches traitées sans délai (assurances, copropriété, diagnostics, mise en location). Merci de renseigner chacune des rubriques ci-dessous. Si une information vous manque, précisez-le simplement dans le champ « Commentaires ». Nous restons à votre disposition pour toute question.';
 
 export function pageFormulaire(d: DonneesFormulaire): string {
-  const blocs = rubriquesParBloc(d.champs);
+  const blocs = rubriquesParBloc(d.champs, d.famille ?? null);
   const numero = (i: number): string => `<span class="cpl-pastille" aria-hidden="true">${i + 1}</span>`;
   const accueil = `<section class="cpl-accueil"><p>${echapper(salutation(d))}</p>`
     + (d.adresse !== null ? `<p>Pour tenir à jour le dossier du bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>`
@@ -175,10 +189,10 @@ export function pageFormulaire(d: DonneesFormulaire): string {
   // 🔴 (Arno, 05/12/2026) chaque ANNEXE est un bloc à part, titré par son intitulé ROUGE ; DPE, PNO, époque et chauffage chacun sur LEUR ligne (rangées)
   const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.groupe}">`
     + (b.intitule !== null ? `<h2>${numero(i)}<span class="cpl-intitule-bloc" data-intitule-annexe><span aria-hidden="true">◆ </span>${echapper(b.intitule)}</span></h2>` : `<h2>${numero(i)}${echapper(b.titre)}</h2>`)
-    + '<div class="cpl-grille">'
-    + rangees(b.champs).map((r) => (r.rangee === null ? r.champs.map(champ).join('')
-      : `<div class="cpl-rangee" data-rangee="${r.rangee}">${r.titre !== null ? `<p class="cpl-rangee-titre">${echapper(r.titre)}</p>` : ''}<div class="cpl-rangee-champs">${r.champs.map(champ).join('')}</div></div>`)).join('')
-    + '</div></section>').join('');
+    // 🔴 (Arno, 05/12/2026) l'encart unique du bien : ses sous-groupes discrets (situation, description et surfaces, copropriété)
+    + (b.sousGroupes ?? [{ bloc: b.bloc, titre: '', champs: b.champs }]).map((g) => (b.sousGroupes !== undefined
+      ? `<div class="cpl-sous-groupe" data-sous-groupe="${g.bloc}"><p class="cpl-sous-groupe-titre">${echapper(g.titre)}</p>${grilleHtml(g.champs, champ)}</div>` : grilleHtml(g.champs, champ))).join('')
+    + '</section>').join('');
   const commentaire = `<section class="cpl-bloc" data-bloc="commentaires"><h2>${numero(blocs.length)}Commentaires</h2>`
     + `<label class="cpl-champ" for="cpl-commentaire">Un mot pour votre gestionnaire (facultatif)<textarea id="cpl-commentaire" name="commentaire" maxlength="${COMMENTAIRE_MAX}">${echapper(d.commentaire ?? '')}</textarea></label></section>`;
   const piege = '<div class="cpl-piege" aria-hidden="true"><label>Site web<input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></div>';

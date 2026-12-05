@@ -70,7 +70,7 @@ describe('🔴 (Arno, 05/12/2026) le rappel : sans réponse, ou APRÈS une répo
     expect(objetDemande(R)).toMatch(/^Rappel — /); // le même objet dans les deux cas
     expect(t.split('\n').slice(0, 5)).toEqual(['Bonjour Monsieur Bercier,', '',
       'Merci pour les informations que vous nous avez déjà transmises. Pour finaliser votre dossier, il nous manque encore les éléments suivants :',
-      '  – Le bien : surface Carrez/Boutin (m²)', '  – Caractéristiques complémentaires : DPE : classe énergie']);
+      '  – Le bien loué : surface Carrez/Boutin (m²)', '  – Caractéristiques complémentaires : DPE : classe énergie']);
     expect(t).not.toMatch(/resté sans réponse|Afin de disposer/);
     const h = htmlDemande({ ...R, apresReponse: true }, '');
     expect(h).toContain('Merci pour les informations que vous nous avez déjà transmises.');

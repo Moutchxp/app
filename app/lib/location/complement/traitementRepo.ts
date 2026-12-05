@@ -86,9 +86,10 @@ interface DemandeLue {
   id: number; lot_id: number | null; proprietaire_id: number; destinataire_email: string; public_adresse: string | null; public_prenom: string | null; public_nom: string;
   champs: string[]; message_perso: string | null; rythme_jours: number; relances_max: number | null; relances_faites: number; statut: string; cree_par_email: string | null;
   public_civilite: string | null;
+  public_famille: 'logement' | 'local' | 'parking' | null;
 }
 const SQL_DEMANDE = `SELECT id::text::int AS id, lot_id::text::int AS lot_id, proprietaire_id::text::int AS proprietaire_id, destinataire_email, public_adresse, public_prenom,
-  public_nom, champs, message_perso, rythme_jours, relances_max, relances_faites, statut, cree_par_email, public_civilite FROM location_complement_demande`;
+  public_nom, champs, message_perso, rythme_jours, relances_max, relances_faites, statut, cree_par_email, public_civilite, public_famille FROM location_complement_demande`;
 
 export function lienSuivi(demandeId: number, env: Record<string, string | undefined> = process.env): string {
   return `${adresseApplication(env).base}/admin/location/complements?demande=${demandeId}`;
@@ -334,7 +335,13 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   }
   // 🔴 (Arno, 05/12/2026) la demande a-t-elle DÉJÀ reçu une réponse du propriétaire ? (le rappel le remercie, au lieu de « resté sans réponse »)
   const apresReponse = ((await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_reponse WHERE demande_id = $1 AND sorte = 'reponse'`, [d.id])).rows[0]?.n ?? 0) > 0;
-  const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang, apresReponse };
+  // 🔴 (05/12/2026) une demande d'avant l'encart « Logement loué » : la famille lue sur la fiche du bien (et gardée pour sa page)
+  if (d.public_famille === null && d.lot_id !== null) {
+    const f = (await lireLot(d.lot_id))?.etat.famille ?? null;
+    if (f !== null) { d.public_famille = f; await query('UPDATE location_complement_demande SET public_famille = $2 WHERE id = $1 AND public_famille IS NULL', [d.id, f]); }
+  }
+  const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang, apresReponse,
+    famille: d.public_famille };
   const r = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
   if (!r.ok) {
     await withTransaction(async (q) => {

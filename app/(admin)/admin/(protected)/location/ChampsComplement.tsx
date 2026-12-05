@@ -1,6 +1,6 @@
 'use client';
 
-import { intituleAdresse, lireCleAnnexe, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
+import { intituleAdresse, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
 import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 
@@ -18,11 +18,13 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
   const val = (nom: string): string => valeurs[nom] ?? '';
   const id = `${prefixe}-${d.cle}`;
   const aide = d.aide !== undefined ? <small className="cpl-aide">{d.aide}</small> : null;
+  // 🔴 (Arno, 05/12/2026) l'intitulé dans SON élément (alignement des champs côte à côte), « ordinaire » en ROUGE
+  const libelle = <span className="cpl-libelle" id={`${id}-libelle`}><Libelle texte={d.libelle} /></span>;
   switch (d.type) {
     case 'ouiNon':
       return (
-        <fieldset className="cpl-champ" data-champ={d.cle}>
-          <legend>{d.libelle}</legend>
+        <div className="cpl-champ" role="group" aria-labelledby={`${id}-libelle`} data-champ={d.cle}>
+          {libelle}
           <div className="cpl-pilules">
             {(d.options ?? []).map((o) => (
               <label key={o.valeur}>
@@ -33,12 +35,12 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
             ))}
           </div>
           {aide}
-        </fieldset>
+        </div>
       );
     case 'liste':
       // la liste VERTE de la tuile Location (jamais de <select> natif ici) ; la page du propriétaire, sans script, garde la liste du navigateur
       return (
-        <div className="cpl-champ" data-champ={d.cle}><span>{d.libelle}</span>
+        <div className="cpl-champ" data-champ={d.cle}>{libelle}
           <ListeChoix options={(d.options ?? []).map((o) => ({ id: o.valeur, libelle: o.libelle }))} valeur={val(d.cle)} vide="— Choisir —" libelle={d.libelle}
             classe="cpl-liste" onChange={(v) => onChange(d.cle, v)} donnees={{ 'data-choix-complement': d.cle }} />
           {aide}
@@ -68,7 +70,7 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
       const extra = d.type === 'entier' ? { inputMode: 'numeric' as const, maxLength: 2 } : d.type === 'nombre' ? { inputMode: 'decimal' as const, maxLength: 12 }
         : d.type === 'email' ? { maxLength: 254 } : d.type === 'telephone' ? { maxLength: 20 } : { maxLength: d.max ?? 100 };
       return (
-        <label className="cpl-champ" htmlFor={id} data-champ={d.cle}>{d.libelle}
+        <label className="cpl-champ" htmlFor={id} data-champ={d.cle}>{libelle}
           <input id={id} type={type} value={val(d.cle)} onChange={(e) => onChange(d.cle, e.target.value)} {...extra} />
           {aide}
         </label>
@@ -88,4 +90,9 @@ export function valeursAEnvoyer(valeurs: Readonly<Record<string, string>>): Reco
   const nonChoisies = new Set(Object.keys(valeurs).filter((k) => k.endsWith('_saisie')).map((k) => k.slice(0, -'_saisie'.length)).filter((c) => valeurs[`${c}_choisie`] !== '1'));
   return Object.fromEntries(Object.entries(valeurs).filter(([k]) => !k.endsWith('_saisie') && !k.endsWith('_choisie')
     && ![...nonChoisies].some((c) => k.startsWith(`${c}_`))));
+}
+
+/** 🔴 (Arno, 05/12/2026) un intitulé dont le mot « ordinaire » est en ROUGE (lisible en Clair et en Sombre). */
+export function Libelle({ texte }: { texte: string }) {
+  return <>{morceauxLibelle(texte).map((m, i) => (m.rouge ? <span key={i} className="cpl-ordinaire" style={{ color: 'var(--color-svv-red)', fontWeight: 800 }}>{m.texte}</span> : <span key={i}>{m.texte}</span>))}</>;
 }

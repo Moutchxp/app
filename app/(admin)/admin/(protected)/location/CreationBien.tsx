@@ -62,8 +62,9 @@ import { AgDuBien } from '../gestion/AgCopropriete';
 import { dateFr as dateFrAg, SIGLE_NATURE_AG, type SaisiePv } from '../../../../lib/location/agCopropriete';
 import { CHAMPS_DU_CHEMIN, champsRemplisDuChemin, messageEffacement, restreindreAuChemin, viderHorsChemin, type FamilleBien } from '../../../../lib/location/cheminsBien';
 // 🔴🔴 (Arno, 05/12/2026) « Demande de compléments au propriétaire » : la modale remplace « Il manque des informations »
-import { lireCleAnnexe, manquesAnnexe, manquesBien as manquesBienComplement } from '../../../../lib/location/complement/catalogue';
+import { LIBELLE_PORTE, lireCleAnnexe, manquesAnnexe, manquesBien as manquesBienComplement, titreBienPrincipal } from '../../../../lib/location/complement/catalogue';
 import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
+import { Libelle } from './ChampsComplement';
 import { chargerInfoComplement, phraseEnvoi, proprietairesDesCartes, suiteComplement, type InfoComplement } from './complementFormulaire';
 
 /**
@@ -1267,7 +1268,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       </section>
 
       <section className="loc-section" aria-labelledby="loc-b2">
-        <h3 id="loc-b2"><PastilleBloc n={n('adresse')} />Adresse et situation du bien loué</h3>
+        <h3 id="loc-b2"><PastilleBloc n={n('adresse')} />{/* 🔴 (Arno, 05/12/2026) selon la famille choisie ; aucune encore : l'intitulé d'avant */}
+          {famille === 'logement' || famille === 'local' || famille === 'parking' ? titreBienPrincipal(famille) : 'Adresse et situation du bien loué'}</h3>
         {lu !== undefined && !lu.adresseModifiable ? (
           /* L'adresse d'un bien importé est tenue par WIPPIMMO (l'import la réécrirait) : montrée, jamais modifiable ici. */
           <div className="loc-grille mfb-fige" data-adresse-figee>
@@ -1351,7 +1353,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 notée, elle est PROPOSÉE dans le menu « Bâtiment / cage d'escalier » (jamais écrite toute seule). Sans la 478, le champ reste. */}
             {digiBien === null && !digiCharge && champ('escalier', 'Escalier', { placeholder: 'ex. 2' })}
             <ChampFleches sorte="etage" libelle="Étage" placeholder="ex. 3, RDC, -1" valeur={b.etage} onChange={(v) => setB((x) => ({ ...x, etage: v }))} />
-            {champ('porte', famille === 'parking' ? 'N° de place' : 'N° de porte')}
+            {champ('porte', famille === 'parking' ? 'N° de place' : LIBELLE_PORTE)}
             {/* 🔴 Arno (18/11/2026) — les légendes de la rangée (« Bâtiment A retiré : choisissez un autre bâtiment (ou aucun). », « Bâtiments de l'adresse … »)
                 SOUS la rangée entière, sur toute la largeur : les trois titres et les trois champs restent alignés ; c'est « Précision » qui descend. Sur
                 téléphone, où les champs s'empilent, la ligne reste juste sous le champ Bâtiment. */}
@@ -1472,7 +1474,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                   <ChampFleches sorte="etage" libelle="Étage" placeholder="ex. -1" valeur={a.etage} onChange={(v) => changerAnnexe(i, (x) => ({ ...x, etage: v }))} />
                   {(['numLotCopro', 'porte'] as const).map((k) => (
                     <label key={k} className="loc-champ">
-                      {k === 'numLotCopro' ? 'N° de lot' : estParking(a.categorie) ? 'N° de place' : 'N° de porte'}
+                      {k === 'numLotCopro' ? 'N° de lot' : estParking(a.categorie) ? 'N° de place' : LIBELLE_PORTE}
                       <input value={a[k]} onChange={(e) => { const val = e.target.value; changerAnnexe(i, (x) => ({ ...x, [k]: val })); }} />
                     </label>
                   ))}
@@ -1502,7 +1504,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           <div className="loc-grille loc-grille--debut" data-ligne-epoque>
             {choix('epoqueConstruction', 'Époque de construction', EPOQUES_CONSTRUCTION)}
             {choix('chauffage', 'Chauffage', CHAUFFAGES)}
-            {montre('avecAg') && <label className="loc-champ" data-derniere-ag>{LIBELLE_AG}
+            {montre('avecAg') && <label className="loc-champ" data-derniere-ag><span><Libelle texte={LIBELLE_AG} /></span>
               <input type="date" value={b.derniereAg} onChange={(e) => { agTouchee.current = true; const val = e.target.value; setB((x) => ({ ...x, derniereAg: val })); }} />
               <small className="loc-aide loc-aide--long">{agConnue !== null && b.derniereAg === agConnue
                 ? 'Déjà connue pour cet immeuble : la modifier met à jour tous ses lots.' : 'Assemblée générale de copropriété — partagée par tous les lots de l’immeuble.'}</small></label>}
@@ -1516,8 +1518,10 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
             {montre('avecPno') && <div className="loc-dpe-pno-bloc" data-pno>
               <h4>Assurance PNO</h4>
               <div className="loc-dpe-pno-choix">
+                {/* 🔴 (Arno, 05/12/2026) Oui / Non à gauche, la date anniversaire et la périodicité à droite : intitulés alignés sur le haut */}
+                <div className="loc-champ"><span className="loc-dpe-pno-intitule">Assurance souscrite</span>
                 <Pilules etiquette="Assurance PNO" options={OUI_NON} libelle={LIBELLE_OUI_NON} valeur={versOuiNon(assurancePno)}
-                  onChoix={(v) => { setAssurancePno(v === null ? null : v === 'oui'); if (v !== 'oui') setB((x) => ({ ...x, pnoDateAnniversaire: '' })); }} />
+                  onChoix={(v) => { setAssurancePno(v === null ? null : v === 'oui'); if (v !== 'oui') setB((x) => ({ ...x, pnoDateAnniversaire: '' })); }} /></div>
               </div>
               <div className="loc-dpe-pno-date">
                 <label className="loc-champ" data-pno-date><span>Date anniversaire</span>
@@ -1723,6 +1727,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       ) : null)}
       {complement !== null && (
         <ModaleComplement objet={modification !== undefined ? 'les modifications' : continuite !== undefined ? 'le propriétaire et le bien' : 'le bien'}
+          famille={(famille as Famille | null) ?? null}
           bloquants={complement.bloquants} manquesBien={complement.manquesBien} proprietaires={complement.info.proprietaires}
           disponible={complement.info.disponible} motifIndisponible={complement.info.motifIndisponible} copieA={complement.info.copieA} enCours={envoi}
           onAnnuler={() => { const bloque = complement.bloquants.length > 0; suiteComplementRef.current = null; setComplement(null); if (bloque) defilerAuPremierManque(); }}

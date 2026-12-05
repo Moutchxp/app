@@ -37,6 +37,8 @@ export interface DemandeSuivi {
   commentaires: CommentaireProprietaire[];
   /** 🔴 (Arno, 05/12/2026) ce qui se DEMANDE ENCORE au propriétaire (vide, ni reçu ni complété par l'agence) : la suite de la demande (étape 2) */
   aDemander?: string[];
+  /** 🔴 (Arno, 05/12/2026) la famille du bien : l'intitulé de sa carte (« Logement loué », « Local loué », « Parking loué ») */
+  famille?: 'logement' | 'local' | 'parking' | null;
   /** 🔴 (Arno, 05/12/2026) une NOUVELLE RÉPONSE (que personne n'a encore ouverte) : reçue le … ; sinon `null` */
   nouvelleReponseLe?: string | null;
 }
@@ -135,8 +137,10 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     `SELECT demande_id::text AS d, texte, recu_le::text AS recu_le FROM location_complement_commentaire WHERE demande_id = ANY($1::bigint[]) ORDER BY recu_le, id`, [ids]);
   // la valeur ACTUELLE de chaque rubrique (la fiche du bien, la fiche du propriétaire), pour le tableau de synthèse
   const actuelles = new Map<string, Record<string, unknown>>();
+  const familles = new Map<string, 'logement' | 'local' | 'parking' | null>();
   for (const r of rows) {
     const lot = r.lot_id === null ? null : await lireLot(Number(r.lot_id));
+    familles.set(String(r.id), lot?.etat.famille ?? null);
     const [p] = await identites([Number(r.proprietaire_id)]);
     actuelles.set(String(r.id), { ...(lot?.etat ?? {}), ...(p === undefined ? {} : { prenom: p.prenom, adresseResidence: p.adresse,
       telephone: p.telephones > 0 ? `${p.telephones} numéro${p.telephones > 1 ? 's' : ''}` : null, email: p.emails.join(', ') || null }) });
@@ -162,6 +166,7 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     .catch(() => ({ rows: [] as { d: string; le: string }[] }));
   for (const d of demandes) {
     d.nouvelleReponseLe = nv.find((x) => Number(x.d) === d.id)?.le ?? null;
+    d.famille = familles.get(String(d.id)) ?? null;
     if (d.statut === 'en_attente' || d.statut === 'retour_partiel' || d.statut === 'completee') {
       d.aDemander = await aDemanderEncore({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: d.champsDemandes }).catch(() => []);
     }

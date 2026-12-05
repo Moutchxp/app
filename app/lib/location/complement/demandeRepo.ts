@@ -262,10 +262,10 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const { jeton, empreinte } = genererJeton();
   const { demandeId, jetonId } = await withTransaction(async (q) => {
     const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_demande (lot_id, proprietaire_id, destinataire_email, public_adresse, public_prenom, public_nom,
-        champs, message_perso, rythme_jours, relances_max, prochaine_relance_le, dernier_mail_le, cree_par, cree_par_libelle, cree_par_email, public_civilite)
-      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, now() + make_interval(days => $9), now(), $11, $12, $13, $14) RETURNING id::text`,
+        champs, message_perso, rythme_jours, relances_max, prochaine_relance_le, dernier_mail_le, cree_par, cree_par_libelle, cree_par_email, public_civilite, public_famille)
+      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, now() + make_interval(days => $9), now(), $11, $12, $13, $14, $15) RETURNING id::text`,
       [lot?.id ?? null, proprietaireId, email, lot?.adresse?.slice(0, 300) ?? null, p!.prenom?.slice(0, 100) ?? null, p!.nom.slice(0, 200) || 'Propriétaire', champs, message,
-        rythme.rythme, rythme.max, auteur.id, auteur.libelle, (await emailDeLAuteur(auteur)).email, p!.civilite?.slice(0, 40) ?? null]);
+        rythme.rythme, rythme.max, auteur.id, auteur.libelle, (await emailDeLAuteur(auteur)).email, p!.civilite?.slice(0, 40) ?? null, lot?.etat.famille ?? null]);
     const id = Number(rows[0]!.id);
     for (const c of champs) await q('INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2)', [id, c]);
     const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
@@ -279,7 +279,8 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const sig = await (deps.signature ?? signatureGestion)();
   const envoyer = deps.envoyer ?? ((m: MailComplement) => envoyerMailComplement(m));
   const { lien, lienArret } = liensPublics(jeton);
-  const donnees: DonneesMailDemande = { prenom: p!.prenom, nom: p!.nom, civilite: p!.civilite ?? null, adresse: lot?.adresse ?? null, cles: champs, lien, lienArret, messagePerso: message, relance: 0 };
+  const donnees: DonneesMailDemande = { prenom: p!.prenom, nom: p!.nom, civilite: p!.civilite ?? null, adresse: lot?.adresse ?? null, cles: champs, lien, lienArret, messagePerso: message, relance: 0,
+    famille: lot?.etat.famille ?? null };
   const r = await envoyer({ a: [email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
   if (!r.ok) {
     await withTransaction(async (q) => {

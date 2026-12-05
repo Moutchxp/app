@@ -7,6 +7,7 @@
  * L'accusé de réception au propriétaire ; la notification au collaborateur (copie gestion@).
  */
 import { descripteur, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
+import type { Famille } from '../bienComplet';
 import { echapper, salutation } from './style';
 
 const ROUGE = '#a30402';
@@ -14,10 +15,14 @@ const POLICE = 'font-family:Arial,Helvetica,sans-serif';
 export const BANDEAU_COPIE = 'Copie pour contrôle — lien désactivé';
 
 /** Les rubriques d'une demande, lisibles (« Vos coordonnées : téléphone, adresse de résidence principale »). PUR. */
-export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos coordonnées'): string[] {
-  // 🔴 (Arno, 05/12/2026) chaque annexe est une ligne à part (« Annexe — Parking : étage, n° de place ») ; les titres sont ceux du formulaire
-  return groupesRubriques(cles).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.champs.map((d) => minuscule(d.libelle)).join(', ')}`);
+export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos coordonnées', famille: Famille | null = null): string[] {
+  // 🔴 (Arno, 05/12/2026) chaque annexe est une ligne à part (« Annexe — Parking : étage, n° de place ») ; le bien principal : UNE ligne, « Logement loué »…
+  return groupesRubriques(cles, { famille }).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.champs.map((d) => minuscule(d.libelle)).join(', ')}`);
 }
+/** Une rubrique dans le mail en TEXTE : « ORDINAIRE » en majuscules, faute de couleur. PUR. */
+const rubriqueTexte = (r: string): string => r.replace(/ordinaire/g, 'ORDINAIRE');
+/** Une rubrique dans le mail HTML : « ordinaire » en ROUGE. PUR. */
+const rubriqueHtml = (r: string): string => echapper(r).replace(/ordinaire/g, `<span style="color:${ROUGE};font-weight:bold">ordinaire</span>`);
 const minuscule = (s: string): string => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLocaleLowerCase('fr') + s.slice(1) : s);
 
 export interface DonneesMailDemande {
@@ -31,6 +36,8 @@ export interface DonneesMailDemande {
   relance: number;
   /** 🔴 (Arno, 05/12/2026) la demande a DÉJÀ reçu une réponse du propriétaire : le rappel le remercie et ne liste que ce qui manque encore */
   apresReponse?: boolean;
+  /** 🔴 (Arno, 05/12/2026) la famille du bien : l'intitulé de son encart (« Logement loué », « Local loué », « Parking loué ») */
+  famille?: Famille | null;
   copieControle?: boolean;
 }
 
@@ -44,7 +51,7 @@ export function paragraphesDemande(d: DonneesMailDemande): { avant: string[]; ru
   // 🔴🔴 (Arno, 05/12/2026) un rappel APRÈS une réponse : la phrase propre, suivie de la seule liste de ce qui manque encore ; « resté sans réponse »
   //    reste réservé aux demandes sans aucune réponse
   if (d.relance > 0 && d.apresReponse === true) {
-    return { avant: [salutation(d), PHRASE_RAPPEL_APRES_REPONSE], rubriques: lignesRubriques(d.cles), apres: apresDemande(d) };
+    return { avant: [salutation(d), PHRASE_RAPPEL_APRES_REPONSE], rubriques: lignesRubriques(d.cles, undefined, d.famille ?? null), apres: apresDemande(d) };
   }
   const avant = [
     salutation(d),
@@ -53,7 +60,7 @@ export function paragraphesDemande(d: DonneesMailDemande): { avant: string[]; ru
       ? `Afin de disposer d’un dossier complet et de gérer au mieux le bien situé ${d.adresse} que vous nous avez confié, nous aurions besoin de quelques informations complémentaires :`
       : 'Afin de disposer d’un dossier complet et de vous accompagner au mieux, nous aurions besoin de quelques informations complémentaires :',
   ];
-  return { avant, rubriques: lignesRubriques(d.cles), apres: apresDemande(d) };
+  return { avant, rubriques: lignesRubriques(d.cles, undefined, d.famille ?? null), apres: apresDemande(d) };
 }
 export const PHRASE_RAPPEL_SANS_REPONSE = 'Nous nous permettons de revenir vers vous au sujet de notre précédent message, resté sans réponse à ce jour.';
 export const PHRASE_RAPPEL_APRES_REPONSE = 'Merci pour les informations que vous nous avez déjà transmises. Pour finaliser votre dossier, il nous manque encore les éléments suivants :';
@@ -74,7 +81,7 @@ export function texteDemande(d: DonneesMailDemande): string {
   return [
     ...(d.copieControle ? [`*** ${BANDEAU_COPIE} ***`, ''] : []),
     ...p.avant.flatMap((x) => [x, '']).slice(0, -1),
-    ...p.rubriques.map((r) => `  – ${r}`), '',
+    ...p.rubriques.map((r) => `  – ${rubriqueTexte(r)}`), '',
     p.apres[0]!, '',
     `${MOT_BOUTON} : ${d.lien ?? '[lien désactivé dans cette copie]'}`, '',
     ...p.apres.slice(1).flatMap((x) => [x, '']),
@@ -86,19 +93,30 @@ export function texteDemande(d: DonneesMailDemande): string {
 
 const para = (t: string): string => `<p style="margin:0 0 12px;${POLICE};font-size:15px;line-height:1.5;color:#1a1f26">${echapper(t).replace(/\n/g, '<br>')}</p>`;
 
+/**
+ * 🔴🔴 (Arno, 05/12/2026) LE BOUTON DU MAIL : toute la largeur utile sur téléphone (marges du mail), 480 px au plus sur ordinateur ; un TABLEAU (les
+ * messageries ignorent le CSS moderne) ; le fond en attribut ET en style (Gmail en mode sombre garde le rouge et le texte blanc). La copie : grisé.
+ */
+export function boutonMail(lien: string | null, mot: string): string {
+  const fond = lien !== null ? ROUGE : '#9aa0a6';
+  const contenu = lien !== null
+    ? `<a href="${echapper(lien)}" target="_blank" style="display:block;padding:16px 18px;${POLICE};font-size:17px;line-height:22px;font-weight:bold;color:#ffffff;text-decoration:none;text-align:center;border-radius:10px;background-color:${fond}">${echapper(mot)}</a>`
+    : `<span style="display:block;padding:16px 18px;${POLICE};font-size:17px;line-height:22px;font-weight:bold;color:#ffffff;text-align:center" data-lien-desactive="">${echapper(mot)} (lien désactivé)</span>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:480px;margin:18px 0 20px;border-collapse:separate" data-bouton-mail="">`
+    + `<tr><td align="center" bgcolor="${fond}" style="background-color:${fond};border-radius:10px">${contenu}</td></tr></table>`;
+}
+
 export function htmlDemande(d: DonneesMailDemande, signatureHtml: string): string {
   const p = paragraphesDemande(d);
   const bandeau = d.copieControle
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td style="padding:10px 14px;border:2px dashed ${ROUGE};border-radius:8px;${POLICE};font-size:14px;font-weight:bold;color:${ROUGE};background:#fff4f4" data-bandeau-copie="">${echapper(BANDEAU_COPIE)}</td></tr></table>` : '';
-  const bouton = d.lien !== null
-    ? `<a href="${echapper(d.lien)}" style="display:inline-block;padding:14px 26px;border-radius:10px;background:${ROUGE};color:#ffffff;${POLICE};font-size:16px;font-weight:bold;text-decoration:none">${MOT_BOUTON}</a>`
-    : `<span style="display:inline-block;padding:14px 26px;border-radius:10px;background:#9aa0a6;color:#ffffff;${POLICE};font-size:16px;font-weight:bold" data-lien-desactive="">${MOT_BOUTON} (lien désactivé)</span>`;
+  const bouton = boutonMail(d.lien, MOT_BOUTON);
   const arret = d.lienArret !== null ? `<a href="${echapper(d.lienArret)}" style="color:#5c6573">Ne plus recevoir ces rappels</a>` : '<span>Ne plus recevoir ces rappels (lien désactivé)</span>';
   return `<div style="${POLICE};color:#1a1f26">${bandeau}`
     + p.avant.map(para).join('')
-    + `<ul style="margin:0 0 14px;padding-left:22px;${POLICE};font-size:15px;line-height:1.6;color:#1a1f26">${p.rubriques.map((r) => `<li>${echapper(r)}</li>`).join('')}</ul>`
+    + `<ul style="margin:0 0 14px;padding-left:22px;${POLICE};font-size:15px;line-height:1.6;color:#1a1f26">${p.rubriques.map((r) => `<li>${rubriqueHtml(r)}</li>`).join('')}</ul>`
     + para(p.apres[0]!)
-    + `<p style="margin:18px 0 20px">${bouton}</p>`
+    + bouton
     + p.apres.slice(1).map(para).join('')
     + (signatureHtml.trim() !== '' ? `<div>${signatureHtml}</div>` : para('Service Gestion — CRITERIMMO'))
     + `<p style="margin:22px 0 0;${POLICE};font-size:12px;line-height:1.5;color:#5c6573">Ce lien est personnel : merci de ne pas le transférer. Il reste valable 30 jours. ${arret}</p>`

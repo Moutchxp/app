@@ -69,10 +69,13 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     expect(modale()).not.toBeNull();
     expect(posts).toEqual([]);
     expect($m('h2')?.textContent).toBe('Il manque des informations');
-    expect($m('[data-resume-manques]')?.textContent).toContain('Le bien : type de parking, situation du parking, surface (m²)');
+    // (05/12/2026) le bien principal : UN encart, « Parking loué » (situation, description et surfaces, copropriété)
+    expect($m('[data-resume-manques]')?.textContent).toContain('Parking loué : code d’accès de l’immeuble (digicode), précision d’accès, type de parking, situation du parking, surface (m²)');
     expect([...modale()!.querySelectorAll('[data-demander]')].map((c) => [(c as HTMLInputElement).dataset.demander, (c as HTMLInputElement).checked]))
       // (05/12/2026) + « Adresse et situation du bien loué » : le digicode et la précision d'accès sont désormais demandables
-      .toEqual([['bien-situation', true], ['bien-bien', true], ['bien-copropriete', true], ['bien-caracteristiques', true]]);
+      // (05/12/2026) UNE case par bloc : l'encart du bien principal (situation, description, copropriété) et les caractéristiques
+      .toEqual([['bien-bien', true], ['bien-caracteristiques', true]]);
+    expect(modale()!.querySelectorAll('[data-demander-champ]').length).toBe(0);
     // le destinataire unique (complet) et son adresse ; le rythme par défaut
     expect($m('[data-email-destinataire]')?.textContent).toBe('À : Paul DUPONT <paul.dupont@exemple.test>');
     expect($m('[data-rythme]')?.textContent).toContain('Tous les 2 jours');
@@ -94,7 +97,8 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     expect((posts[0]!.corps.logement as Record<string, unknown>).surfaceM2).toBe('12,5');
     expect(posts[1]!.corps).toMatchObject({ lotId: 9, destinataire: { id: 1 }, email: 'paul.dupont@exemple.test', rythmeJours: 2, relancesMax: 5, message: 'Merci de votre aide.' });
     // (05/12/2026) le digicode est demandable ; la précision d'accès ne part pas (« À demander » décochée par défaut)
-    expect(posts[1]!.corps.champs).toEqual(['digicode', 'parkingType', 'parkingSituation', 'copropriete', 'numLotCopro', 'idFiscal']);
+    // (05/12/2026) UNE case par bloc : la précision d'accès part avec les autres
+    expect(posts[1]!.corps.champs).toEqual(['digicode', 'precisionAcces', 'parkingType', 'parkingSituation', 'copropriete', 'numLotCopro', 'idFiscal']);
     const succes = document.querySelector('[data-modale-issue="succes"]') as HTMLElement;
     expect(succes.querySelector('h2')?.textContent).toBe('✓ Bien enregistré — demande envoyée');
     expect(succes.textContent).toContain('Le bien est enregistré. La demande de compléments a été envoyée à Paul DUPONT <paul.dupont@exemple.test>.');
@@ -160,7 +164,7 @@ describe('la modale seule : destinataire, e-mail, propriétaires', () => {
     const r = f.mock.calls[0]![0] as ResultatModale;
     expect(r.valeursBien).toEqual({ copropriete: 'non' });
     expect(r.envoi!.champs).toEqual(['idFiscal']);
-    await clic($m('[data-demander="bien-copropriete"]')!);
+    await clic($m('[data-demander="bien-bien"]')!);
     expect(($m('[data-complement-envoyer]') as HTMLButtonElement).disabled).toBe(true);
     expect($m('[data-pourquoi-pas-envoi]')?.textContent).toMatch(/^Aucune information à demander/);
   });

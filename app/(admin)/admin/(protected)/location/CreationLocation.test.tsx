@@ -264,7 +264,8 @@ describe('🔴 Ajouter un nouveau bien', () => {
     expect(bloc().textContent).toContain('Intérieur');
     expect([...bloc().querySelectorAll('[aria-label="Type de parking"] button')].map((x) => x.textContent)).toEqual(['Place simple', 'Place double', 'Box simple', 'Box double']);
     expect(bloc().textContent).not.toMatch(/Nombre de pièces|Meublé|Carrez/);
-    expect(titres()).toEqual(['Propriétaire(s)', 'Le bien', 'Adresse et situation du bien loué', 'Copropriété & ID fiscal', 'Caractéristiques complémentaires', 'Commentaires', 'Statut du bien']);
+    // 🔴 (Arno, 05/12/2026) l'intitulé selon la famille : « Parking loué »
+    expect(titres()).toEqual(['Propriétaire(s)', 'Le bien', 'Parking loué', 'Copropriété & ID fiscal', 'Caractéristiques complémentaires', 'Commentaires', 'Statut du bien']);
     expect(container.querySelector('[data-charges-copro]')).not.toBeNull();
     expect(container.querySelector('[data-ligne-dpe-pno], [data-entretien-bloc]')).toBeNull();
     // « N° de porte » devient « N° de place » dans la situation d'un parking nu.

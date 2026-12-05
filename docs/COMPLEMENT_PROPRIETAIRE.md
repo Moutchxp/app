@@ -53,7 +53,7 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Adresse et situation du bien loué | cage d'escalier (`escalier`) | si copropriété = oui | oui | **oui — À valider** | 🔴 (05/12/2026) Commun à l'immeuble : jamais recopié ; écrit au « Valider ». |
 | Adresse et situation du bien loué | étage (`etage`) | logement, local | oui | **oui** | Texte court (10 car.) : « RDC », « 3 », « 3e ». |
 | Adresse et situation du bien loué | n° de porte (`porte`) | logement, local | oui | **oui** | 🔴 (05/12/2026) Texte de 20 car. au plus. |
-| Adresse et situation du bien loué | précision d'accès (`precisionAcces`) | toutes | oui | **oui — décochée par défaut** | 🔴 (05/12/2026) Texte de 200 car. ; « À demander au propriétaire » DÉCOCHÉE par défaut dans la modale. |
+| Adresse et situation du bien loué | précision d'accès (`precisionAcces`) | toutes | oui | **oui** | 🔴 (05/12/2026) Texte de 200 car. ; « (si concerné) » sur la page du propriétaire ; demandée avec son bloc (une seule case par bloc). |
 | Adresse et situation du bien loué | ascenseur (`ascenseur`) | logement, local | oui | **oui** | Oui / Non. |
 | Adresse et situation du bien loué | digicode (`digicode`) | toutes | oui | **oui — À valider** | 🔴 (05/12/2026) Registre des digicodes de l'immeuble : jamais recopié ; au « Valider », écrit en « saisie » (jamais à la place d'un code connu : refus dit, la valeur reste à valider). |
 | Le bien | famille | toutes | socle | **non** | Bloquant. |
@@ -65,7 +65,7 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Le bien | nombre de pièces (`nombrePieces`) | logement, local | oui | **oui** | Entier de 1 à 50. |
 | Le bien | surface habitable (`surfaceHabitableM2`) | logement, local | oui | **oui** | Nombre > 0, au plus 100 000 m². |
 | Le bien | surface Carrez/Boutin (`surfaceCarrezM2`) | logement, local | oui | **oui** | Nombre > 0, au plus 100 000 m². |
-| Le bien | surface extérieure (`surfaceExterieureM2`) | logement, local | oui | **oui — décochée par défaut** | 🔴 (05/12/2026) Nombre positif ; « À demander au propriétaire » DÉCOCHÉE par défaut. |
+| Le bien | surface extérieure (`surfaceExterieureM2`) | logement, local | oui | **oui** | 🔴 (05/12/2026) Nombre positif ; « (si concerné) » sur la page du propriétaire ; demandée avec son bloc. |
 | Le bien | surface (`surfaceM2`) | parking | oui | **oui** | Nombre > 0, au plus 100 000 m². |
 | Copropriété | copropriété (`copropriete`) | toutes | oui | **oui** | Oui / Non. |
 | Copropriété | n° de lot de copropriété (`numLotCopro`) | toutes, si copropriété = oui | oui | **oui** | Texte court (40 car.). |
@@ -236,6 +236,22 @@ Toute valeur reçue du propriétaire a un seul état : **« À valider »** (rou
   « Retour partiel ».
 - « Tout valider » : à droite de sa ligne ; contour vert au repos, plein au survol et au clic ; une fois fait, « ✓ Tout validé » plein et désactivé.
   « Relancer le propriétaire » : à droite, après une marge nette sous le message.
+
+## 2.10 🔴 Alignements, une case par bloc, encart unique du bien, bouton du mail (Arno, 05/12/2026)
+
+- **Une seule case « À demander au propriétaire » par bloc**, cochée par défaut ; plus de case propre à un champ (« décochées par défaut » ne s'applique
+  plus). Précision d'accès et surface extérieure portent « (si concerné) » sur la page du propriétaire.
+- **L'encart unique du bien principal** (page, modale, suivi, mail) : « Logement loué », « Local loué » ou « Parking loué » selon la famille
+  (`public_famille`, colonne ajoutée ; « Le bien loué » si inconnue), avec trois sous-groupes discrets (Situation ; Description et surfaces ;
+  Copropriété). « Caractéristiques complémentaires » et les annexes restent à part. Le formulaire du bien garde ses encarts ; seul l'intitulé
+  « Adresse et situation du bien loué » devient « Logement loué » / « Local loué » / « Parking loué » une fois la famille choisie.
+- **Intitulés** : « Date de la dernière assemblée générale ordinaire » (« ordinaire » en rouge ; « ORDINAIRE » dans le mail en texte) ; « N° de porte
+  (si numéro affiché sur la porte) ».
+- **Alignements** : des champs côte à côte ont leurs intitulés sur la même rangée (alignés en bas) et leurs contrôles sur la même rangée (sous-grille
+  CSS) ; DPE et PNO du formulaire : « Classe énergie » face à « Date du DPE », « Assurance souscrite » face à « Date anniversaire ».
+- **iPhone** : les champs de date tiennent dans leur encart (largeur 100 %, largeur minimale nulle, apparence neutre).
+- **Le bouton du mail** : un tableau HTML pleine largeur (480 px au plus), fond en attribut et en style (Gmail sombre), pour le premier envoi, les
+  rappels et la copie.
 
 ## 3. Le circuit
 

@@ -193,8 +193,15 @@ export const CSS_LOCATION_ECRANS = `
 .loc-bloc h3{margin:0 0 10px;font-size:1rem}
 .loc-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
 .loc-champ{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--color-svv-muted)}
-.loc-champ input,.loc-champ select{min-height:44px;border:1px solid var(--color-svv-line);border-radius:9px;padding:0 10px;font:inherit;color:var(--color-svv-ink);background:var(--color-svv-surface)}
+.loc-champ input,.loc-champ select{min-width:0;max-width:100%;min-height:44px;border:1px solid var(--color-svv-line);border-radius:9px;padding:0 10px;font:inherit;color:var(--color-svv-ink);background:var(--color-svv-surface)}
 .loc-boutons{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}
+/* 🔴 (Arno, 05/12/2026) iPhone : un champ de date tient dans sa colonne (largeur 100 %, largeur minimale nulle, apparence neutre) */
+.loc-champ input[type="date"]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;box-sizing:border-box;line-height:42px}
+.loc-champ input[type="date"]::-webkit-date-and-time-value{text-align:left}
+/* 🔴 (Arno, 05/12/2026) des champs côte à côte (bloc 6, copropriété) : intitulés sur la même rangée (alignés en bas), contrôles sur la même rangée */
+@supports (grid-template-rows:subgrid){
+  .loc-ample .loc-grille.loc-grille--debut > .loc-champ,.loc-ample .loc-grille.loc-grille--copro > .loc-champ{display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:4px;align-items:end;align-content:start}
+}
 .loc-actions .svv-btn,.loc-boutons .svv-btn,.loc-alerte .svv-btn{width:auto}
 /* Bouton rouge plein : texte en couleur de SURFACE (convention de la Gestion, cf. .hdb-petit--actif) — blanc en Clair, encre
    sombre sur le rouge clair du thème Sombre (≈ 5,8:1, contre 2,78:1 pour du blanc). Limité à la tuile Location. */

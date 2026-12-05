@@ -12,7 +12,8 @@ describe('le mail au propriétaire', () => {
     expect(objetDemande(D)).toBe('Votre bien 12 rue des Essais, 75011 Paris : quelques informations à compléter');
     expect(t).toContain('Bonjour Madame TESTEUR,'); // 🔴 (Arno, 05/12/2026) la civilité et le nom
     expect(t).toContain('gérer au mieux le bien situé 12 rue des Essais, 75011 Paris que vous nous avez confié');
-    expect(lignesRubriques(D.cles)).toEqual(['Vos coordonnées : téléphone', 'Le bien : surface Carrez/Boutin (m²)', 'Copropriété : le bien est-il en copropriété ?',
+    // (05/12/2026) le bien principal : UNE ligne (« Le bien loué » sans famille connue)
+    expect(lignesRubriques(D.cles)).toEqual(['Vos coordonnées : téléphone', 'Le bien loué : surface Carrez/Boutin (m²), le bien est-il en copropriété ?',
       'Caractéristiques complémentaires : DPE : classe énergie']);
     expect(t).toContain('Compléter mon dossier : https://exemple.test/complement/JETON');
     expect(t).toContain('Bonne journée.');

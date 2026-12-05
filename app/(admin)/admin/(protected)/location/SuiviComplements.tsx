@@ -1,13 +1,13 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AUTRE_MOTIF, descripteur, estEnvoyable, groupesRubriques, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
+import { AUTRE_MOTIF, BLOCS_BIEN_PRINCIPAL, descripteur, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
-import { ChampComplement, champRempli, valeursAEnvoyer } from './ChampsComplement';
+import { ChampComplement, champRempli, Libelle, valeursAEnvoyer } from './ChampsComplement';
 import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 import { ListeChoix } from './ListeChoix';
@@ -221,8 +221,8 @@ export function SuiviComplements() {
    mention datée) jusqu'au « Pris en compte » ; ensuite couleur normale, mention discrète « Propriétaire ». */
 export const NATURES: readonly { cle: string; titre: string; blocs: readonly string[]; icone: string }[] = [
   { cle: 'coordonnees', titre: 'Coordonnées du propriétaire', blocs: ['identite'], icone: 'M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 7c0-3 2.7-5 6-5s6 2 6 5' },
-  { cle: 'bien', titre: 'Le bien', blocs: ['situation', 'bien'], icone: 'M3 9.5 10 4l7 5.5V17H3Z M8 17v-4h4v4' },
-  { cle: 'copropriete', titre: 'Copropriété', blocs: ['copropriete'], icone: 'M4 17V5h7v12 M11 9h5v8 M6 8h2 M6 11h2 M6 14h2 M13 12h1' },
+  // 🔴🔴 (Arno, 05/12/2026) UNE carte pour le bien principal (situation, description et surfaces, copropriété), titrée selon la famille (« Logement loué »…)
+  { cle: 'bien', titre: 'Le bien loué', blocs: ['situation', 'bien', 'copropriete'], icone: 'M3 9.5 10 4l7 5.5V17H3Z M8 17v-4h4v4' },
   // 🔴 (Arno, 05/12/2026) les annexes : chacune sous son intitulé rouge (« Annexe — Parking »…)
   { cle: 'annexes', titre: 'Annexes', blocs: ['annexe'], icone: 'M4 8h12v9H4Z M7 8V5h6v3' },
   { cle: 'caracteristiques', titre: 'Caractéristiques', blocs: ['caracteristiques'], icone: 'M5 5h10 M5 10h10 M5 15h6' },
@@ -232,7 +232,10 @@ export function sousTitre(cle: string, intitules: ReadonlyMap<string, string> = 
   const a = lireCleAnnexe(cle);
   // deux annexes de même sorte : l'intitulé numéroté du regroupement commun (« Annexe — Parking 1 », « … 2 »)
   if (a !== null) return { texte: intitules.get(`annexe_${a.repere}`) ?? intituleAnnexe(a.categorie), annexe: true, groupe: `annexe_${a.repere}` };
-  const r = descripteur(cle)?.rangee;
+  const desc = descripteur(cle);
+  // 🔴 (05/12/2026) la carte du bien principal : ses sous-groupes discrets (situation, description et surfaces, copropriété)
+  if (desc !== undefined && BLOCS_BIEN_PRINCIPAL.includes(desc.bloc)) return { texte: SOUS_TITRES_BIEN[desc.bloc]!, annexe: false, groupe: desc.bloc };
+  const r = desc?.rangee;
   const t = r === undefined ? null : TITRES_RANGEES[r];
   return t === null || t === undefined ? null : { texte: t, annexe: false, groupe: r! };
 }
@@ -417,7 +420,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           if (lignes.length === 0) return null;
           return (
             <section key={n.cle} className={`cpls-nature cpls-nature--${n.cle}`} data-cpls-nature={n.cle}>
-              <h4 className="cpls-nature-titre"><span className="cpls-nature-icone"><Icone d={n.icone} /></span>{n.titre}</h4>
+              <h4 className="cpls-nature-titre"><span className="cpls-nature-icone"><Icone d={n.icone} /></span>{n.cle === 'bien' ? titreBienPrincipal(d.famille ?? null) : n.titre}</h4>
               <table className="cpls-table">
                 <thead><tr><th scope="col">Rubrique</th><th scope="col">État</th><th scope="col">Valeur</th></tr></thead>
                 <tbody>
@@ -433,7 +436,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                       {nouveauGroupe && <tr className={`cpls-sous-titre${st.annexe ? ' cpls-sous-titre--annexe' : ''}`} data-cpls-sous-titre={st.texte}>
                         <th scope="rowgroup" colSpan={3}>{st.annexe && <span aria-hidden="true">◆ </span>}{st.texte}</th></tr>}
                       <tr className={`cpls-ligne-champ cpls-ligne-champ--${e}`} data-cpls-champ={c.cle} data-cpls-etat-affiche={e}>
-                        <th scope="row">{desc?.type === 'adresse' && lireCleAnnexe(c.cle) === null && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}{c.libelle}</th>
+                        <th scope="row">{desc?.type === 'adresse' && lireCleAnnexe(c.cle) === null && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}<Libelle texte={c.libelle} /></th>
                         <td><span className={`cpls-etat cpls-etat--${e}`} data-cpls-etat><span aria-hidden="true">{PASTILLES[e].icone}</span> {PASTILLES[e].mot}</span></td>
                         <td className="cpls-valeur">
                           {e === 'a_valider' && (

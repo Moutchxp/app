@@ -8,12 +8,12 @@ describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
   it('organisation interne : statut, mandat, paiement des charges, entretien (plus tard), commentaire, propriétaires — jamais envoyables', () => {
     // 🔴 (Arno, 05/12/2026) le syndic est désormais demandable (« À valider ») ; l'entretien reste « plus tard »
     for (const cle of ['chargesCopro', 'entretien']) expect(CLES_ENVOYABLES.has(cle)).toBe(false);
-    // les données communes à l'immeuble : demandables, jamais recopiées (« À valider ») ; précision d'accès et surface extérieure : décochées par défaut
+    // les données communes à l'immeuble : demandables, jamais recopiées (« À valider »)
     for (const cle of ['syndic', 'digicode', 'batiment', 'escalier', 'derniereAg', 'taxeFonciereMontant', 'taxeFonciereAnnee']) {
       expect(CLES_ENVOYABLES.has(cle)).toBe(true);
       expect(descripteur(cle)?.aValiderToujours).toBe(true);
     }
-    for (const cle of ['precisionAcces', 'surfaceExterieureM2']) expect(descripteur(cle)?.decocheParDefaut).toBe(true);
+    for (const cle of ['precisionAcces', 'surfaceExterieureM2']) expect(descripteur(cle)?.siConcerne).toBe(true); // (05/12/2026) « (si concerné) » ; une seule case par bloc
     for (const cle of ['statut', 'enGestion', 'mandat', 'commentaire', 'proprietaires', 'nom', 'origine', 'note']) {
       expect(CLES_ENVOYABLES.has(cle)).toBe(false);
     }
@@ -98,6 +98,6 @@ describe('validerReponse — liste blanche et types stricts', () => {
 describe('rubriques', () => {
   it('regroupées par bloc, dans l’ordre du formulaire, sans les clés non envoyables', () => {
     expect(rubriquesParBloc(['dpeClasse', 'prenom', 'chargesCopro', 'copropriete']).map((b) => [b.titre, b.champs.map((c) => c.cle)])).toEqual([
-      ['Vos coordonnées', ['prenom']], ['Copropriété', ['copropriete']], ['Caractéristiques complémentaires', ['dpeClasse']]]);
+      ['Vos coordonnées', ['prenom']], ['Le bien loué', ['copropriete']], ['Caractéristiques complémentaires', ['dpeClasse']]]); // (05/12/2026) l'encart unique du bien
   });
 });

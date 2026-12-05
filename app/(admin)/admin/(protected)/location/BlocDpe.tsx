@@ -25,6 +25,8 @@ export function BlocDpe({ classe, date, onClasse, onDate, aujourdhui, manque }: 
     <div className="loc-dpe-pno-bloc" data-dpe>
       <h4>DPE <span className="loc-oblig">*</span></h4>
       <div className="loc-dpe-pno-choix">
+        {/* 🔴 (Arno, 05/12/2026) un intitulé à la hauteur de « Date du DPE » : intitulés sur la même ligne, contrôles sur la même ligne */}
+        <div className="loc-champ"><span className="loc-dpe-pno-intitule">Classe énergie <span className="loc-oblig">*</span></span>
         <div className="loc-pilules loc-pilules--dpe" role="group" aria-label="Classe DPE">
           {CLASSES_DPE.map((c) => (
             <button key={c} type="button" className="loc-dpe-lettre" aria-pressed={classe === c} onClick={() => onClasse(classe === c ? '' : c)}>{c}</button>
@@ -32,7 +34,7 @@ export function BlocDpe({ classe, date, onClasse, onDate, aujourdhui, manque }: 
           {/* « Non soumis » (bien dispensé de DPE), dans le prolongement des lettres : la date est vidée et grisée. */}
           <button type="button" aria-pressed={nonSoumis} data-dpe-non-soumis
             onClick={() => { if (nonSoumis) onClasse(''); else { onClasse(DPE_NON_SOUMIS); onDate(''); } }}>{LIBELLE_DPE_NON_SOUMIS}</button>
-        </div>
+        </div></div>
         {manque('dpe')}
       </div>
       <div className="loc-dpe-pno-date">
@@ -57,6 +59,8 @@ export const CSS_DPE_PNO = `
   border:2px solid var(--color-svv-line);border-radius:20px;padding:18px 20px;background:var(--color-svv-field);box-sizing:border-box}
 .loc-dpe-pno-bloc > h4{margin:0;font-size:1.08rem;font-weight:700;color:var(--color-svv-ink)}
 .loc-dpe-pno-choix,.loc-dpe-pno-date,.loc-dpe-pno-notes{display:flex;flex-direction:column;gap:10px;min-width:0}
+/* 🔴 (Arno, 05/12/2026) l'intitulé du choix est celui d'un champ (« Date du DPE ») : même style, même écart avec son contrôle (.loc-champ) */
+.loc-dpe-pno-date > .loc-champ{margin:0}
 .loc-dpe-pno-notes:empty{display:none}
 .loc-dpe-pno-notes .loc-alerte{margin:0}
 .loc-dpe-pno.loc-dpe-pno--seul{margin-bottom:16px}

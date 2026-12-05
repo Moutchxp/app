@@ -9,7 +9,8 @@ import { cleImmeuble } from '../gestion/syndics';
  * incomplets) prend son adresse — sauf un PARKING NU, qui n'a alors pas d'immeuble : pas de date d'AG.
  */
 
-export const LIBELLE_AG = 'Date de la dernière AG';
+/** 🔴 (Arno, 05/12/2026) « ordinaire » s'affiche en ROUGE (`Libelle`) */
+export const LIBELLE_AG = 'Date de la dernière assemblée générale ordinaire';
 
 /** L'immeuble d'un lot pour l'AG : sa clé et son libellé, ou `null` (parking nu sans immeuble, ou rien de connu). PUR. */
 export function immeubleDeLAg(l: { immeuble?: string | null; adresse?: string | null; parking: boolean }): { cle: string; libelle: string } | null {

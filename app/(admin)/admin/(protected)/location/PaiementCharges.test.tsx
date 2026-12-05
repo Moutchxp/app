@@ -104,7 +104,7 @@ describe('🔴 « Paiement des charges » — l’encadré de « Nouveau bien »
     await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
     await calmer();
     expect(posts).toEqual([]);
-    const charges = document.querySelector('[data-modale-complement] [data-bloc-bien="copropriete"] [data-champ="chargesCopro"]')?.closest('.cplm-champ');
+    const charges = document.querySelector('[data-modale-complement] [data-bloc-bien="bien"] [data-sous-groupe="copropriete"] [data-champ="chargesCopro"]')?.closest('.cplm-champ');
     expect(charges?.textContent).toContain('À compléter par l’agence');
     await validerSansEnvoyer();
     expect(posts).toHaveLength(1);

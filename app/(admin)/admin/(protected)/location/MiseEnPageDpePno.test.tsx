@@ -58,8 +58,11 @@ describe('🔴 DPE et assurance PNO : deux blocs, rangées partagées', () => {
     expect(ligne.querySelector('[data-entretien-bloc]')).toBeNull();
     expect(ligne.nextElementSibling?.matches('[data-ligne-entretien-charges]')).toBe(true);
     expect(ligne.nextElementSibling?.querySelector(':scope > [data-entretien-encadre] > [data-entretien-bloc]')).not.toBeNull();
-    // Époque / Chauffage / Dernière AG : inchangés, alignés en haut.
-    expect([...container.querySelectorAll('[data-ligne-epoque] > label')].map((l) => l.firstChild?.textContent)).toEqual(['Époque de construction', 'Chauffage', 'Date de la dernière AG']);
+    // Époque / Chauffage / Dernière AG ; 🔴 (Arno, 05/12/2026) « Date de la dernière assemblée générale ordinaire », « ordinaire » en ROUGE
+    expect([...container.querySelectorAll('[data-ligne-epoque] > label')].map((l) => l.firstChild?.textContent)).toEqual(['Époque de construction', 'Chauffage', 'Date de la dernière assemblée générale ordinaire']);
+    expect(container.querySelector('[data-derniere-ag] .cpl-ordinaire')?.textContent).toBe('ordinaire');
+    // intitulés à la même hauteur : « Classe énergie » face à « Date du DPE », « Assurance souscrite » face à « Date anniversaire »
+    expect([...container.querySelectorAll('.loc-dpe-pno-choix > .loc-champ > .loc-dpe-pno-intitule')].map((x) => x.textContent)).toEqual(['Classe énergie *', 'Assurance souscrite']);
   });
 
   it('🔴 Arno (21/10/2026, débordement constaté en production) : lettres A à G compactes de même largeur ; « Non soumis » à la suite ou à la ligne, jamais hors de l’encadré', async () => {

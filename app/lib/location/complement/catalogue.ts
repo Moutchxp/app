@@ -44,8 +44,8 @@ export interface DescripteurChamp {
    * COMMUNES À L'IMMEUBLE (syndic, digicode, bâtiment, escalier, dernière AG) et la taxe foncière.
    */
   aValiderToujours?: true;
-  /** 🔴 (Arno, 05/12/2026) demandable, mais la case « À demander au propriétaire » est DÉCOCHÉE par défaut (précision d'accès, surface extérieure) */
-  decocheParDefaut?: true;
+  /** 🔴 (Arno, 05/12/2026) sur la page du propriétaire, « (si concerné) » après l'intitulé (précision d'accès, surface extérieure) */
+  siConcerne?: true;
   /** Le champ peut-il être demandé au propriétaire ? (`raison` dit pourquoi, dans le tableau du § 2) */
   envoyable: boolean;
   raison: string;
@@ -72,6 +72,16 @@ const OUI_NON: readonly Option[] = [{ valeur: 'oui', libelle: 'Oui' }, { valeur:
 const opts = (l: readonly string[], lib?: Record<string, string>): Option[] => l.map((v) => ({ valeur: v, libelle: lib?.[v] ?? v }));
 const LOGEMENT_LOCAL: readonly Famille[] = ['logement', 'local'];
 
+/** 🔴 (Arno, 05/12/2026) les intitulés communs (formulaire, modale, page, suivi, mail) */
+export const LIBELLE_PORTE = 'N° de porte (si numéro affiché sur la porte)';
+export const LIBELLE_DERNIERE_AG = 'Date de la dernière assemblée générale ordinaire';
+/** Le mot mis en ROUGE dans un intitulé (« ordinaire ») : les morceaux à afficher. PUR. */
+export function morceauxLibelle(libelle: string): { texte: string; rouge: boolean }[] {
+  return libelle.split(/(ordinaire)/).filter((x) => x !== '').map((x) => ({ texte: x, rouge: x === 'ordinaire' }));
+}
+/** L'intitulé sur la page du propriétaire (« (si concerné) » pour les champs qui ne concernent pas tous les biens). PUR. */
+export const libellePage = (d: Pick<DescripteurChamp, 'libelle' | 'siConcerne'>): string => (d.siConcerne === true ? `${d.libelle} (si concerné)` : d.libelle);
+
 export const CATALOGUE: readonly DescripteurChamp[] = [
   // ── Le propriétaire ──
   { cle: 'prenom', libelle: 'Prénom', bloc: 'identite', cible: 'proprietaire', type: 'texte', max: 100, envoyable: true, raison: 'Identité du propriétaire.' },
@@ -83,7 +93,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   // ── Adresse et situation du bien loué ──
   { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 10, aide: 'Par exemple : RDC, 3, 3e.', envoyable: true, raison: 'Texte court.' },
   // 🔴 (Arno, 05/12/2026 : « tout ce qui manque doit pouvoir être demandé ») le n° de porte du logement / local
-  { cle: 'porte', libelle: 'N° de porte', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 20, aide: 'Par exemple : 12, B, gauche.', envoyable: true, raison: 'Texte court.' },
+  { cle: 'porte', libelle: LIBELLE_PORTE, bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 20, aide: 'Par exemple : 12, B, gauche.', envoyable: true, raison: 'Texte court.' },
   // 🔴 (Arno, 05/12/2026) données de l'IMMEUBLE : demandables, jamais recopiées (« À valider », écrites au « Valider »)
   { cle: 'batiment', libelle: 'Bâtiment', bloc: 'situation', cible: 'bien', type: 'texte', max: 40, aide: 'Par exemple : A, B, Bâtiment 2.', aValiderToujours: true,
     envoyable: true, raison: 'Registre de l’immeuble : à valider (relié au bâtiment de la copropriété).' },
@@ -93,7 +103,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     aide: 'Le code de la porte d’entrée. S’il n’y en a pas, précisez-le dans le champ Commentaires.', aValiderToujours: true,
     envoyable: true, raison: 'Registre des digicodes de l’immeuble : à valider (jamais à la place d’un code connu).' },
   { cle: 'precisionAcces', libelle: 'Précision d’accès', bloc: 'situation', cible: 'bien', type: 'texte', max: 200, aide: 'Par exemple : porte au fond de la cour.',
-    decocheParDefaut: true, envoyable: true, raison: 'Texte de 200 car. ; « À demander » décochée par défaut.' },
+    siConcerne: true, envoyable: true, raison: 'Texte de 200 car. ; « (si concerné) » sur la page du propriétaire.' },
   { cle: 'ascenseur', libelle: 'Ascenseur', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
   // ── Le bien ──
   { cle: 'typeLogement', libelle: 'Type de logement', bloc: 'bien', cible: 'bien', familles: ['logement'], type: 'liste',
@@ -109,7 +119,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'surfaceHabitableM2', libelle: 'Surface habitable (m²)', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'nombre', envoyable: true, raison: 'Nombre positif.' },
   { cle: 'surfaceCarrezM2', libelle: 'Surface Carrez/Boutin (m²)', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'nombre', envoyable: true, raison: 'Nombre positif.' },
   { cle: 'surfaceExterieureM2', libelle: 'Surface extérieure (m²)', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'nombre', aide: 'Balcon, terrasse, jardin.',
-    decocheParDefaut: true, envoyable: true, raison: 'Nombre positif ; « À demander » décochée par défaut.' },
+    siConcerne: true, envoyable: true, raison: 'Nombre positif ; « (si concerné) » sur la page du propriétaire.' },
   { cle: 'surfaceM2', libelle: 'Surface (m²)', bloc: 'bien', cible: 'bien', familles: ['parking'], type: 'nombre', envoyable: true, raison: 'Nombre positif.' },
   // ── Copropriété ──
   { cle: 'copropriete', libelle: 'Le bien est-il en copropriété ?', bloc: 'copropriete', cible: 'bien', type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
@@ -119,7 +129,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     aide: 'Il figure sur l’avis de taxe foncière (12 chiffres en général).', envoyable: true, raison: 'Texte de 40 caractères au plus.' },
   { cle: 'syndic', libelle: 'Syndic (nom du cabinet)', bloc: 'copropriete', cible: 'bien', type: 'texte', max: 120, aValiderToujours: true, envoyable: true,
     raison: 'Commun à l’immeuble : à valider ; rattaché au syndic de notre annuaire qui porte ce nom.' },
-  { cle: 'derniereAg', libelle: 'Date de la dernière assemblée générale', bloc: 'copropriete', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
+  { cle: 'derniereAg', libelle: LIBELLE_DERNIERE_AG, bloc: 'copropriete', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
     raison: 'Commune à l’immeuble : à valider.' },
   { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'liste',
     options: [{ valeur: 'proprietaire', libelle: 'Propriétaire' }, { valeur: 'agence', libelle: 'Agence' }], envoyable: false,
@@ -185,7 +195,7 @@ function descripteurAnnexe(cle: string): DescripteurChamp | undefined {
     case 'parkingSituation': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Intérieur ou extérieur', type: 'liste', options: opts(SITUATIONS_PARKING, LIBELLE_SITUATION_PARKING), raison: 'Liste fermée.' } : undefined;
     case 'parkingType': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Type de parking', type: 'liste', options: opts(TYPES_PARKING, LIBELLE_TYPE_PARKING), raison: 'Liste fermée.' } : undefined;
     case 'etage': return { ...base, libelle: 'Étage', type: 'texte', max: 10, aide: 'Par exemple : -1, RDC, 2.', raison: 'Texte court.' };
-    case 'porte': return { ...base, libelle: estParkingAnnexe(a.categorie) ? 'N° de place' : 'N° de porte', type: 'texte', max: 20, raison: 'Texte court.' };
+    case 'porte': return { ...base, libelle: estParkingAnnexe(a.categorie) ? 'N° de place' : LIBELLE_PORTE, type: 'texte', max: 20, raison: 'Texte court.' };
     case 'numLotCopro': return { ...base, libelle: 'N° de lot de copropriété', type: 'texte', max: 40, raison: 'Texte court.' };
     default: return undefined;
   }
@@ -435,8 +445,16 @@ export function validerCommentaire(brut: unknown): { ok: true; texte: string | n
 }
 
 /** Les rubriques d'une demande, regroupées par bloc dans l'ordre du formulaire (le mail les liste, la page les montre). PUR. */
+/** 🔴🔴 (Arno, 05/12/2026) L'ENCART UNIQUE du bien principal : son intitulé selon la famille (« Logement loué », « Local loué », « Parking loué »). PUR. */
+export const BLOCS_BIEN_PRINCIPAL: readonly BlocComplement[] = ['situation', 'bien', 'copropriete'];
+export const SOUS_TITRES_BIEN: Record<string, string> = { situation: 'Situation', bien: 'Description et surfaces', copropriete: 'Copropriété' };
+export function titreBienPrincipal(famille: Famille | null | undefined): string {
+  return famille === 'logement' ? 'Logement loué' : famille === 'local' ? 'Local loué' : famille === 'parking' ? 'Parking loué' : 'Le bien loué';
+}
 export interface GroupeRubriques {
   bloc: BlocComplement;
+  /** 🔴 (05/12/2026) l'encart unique du bien principal : ses sous-groupes discrets (situation, description et surfaces, copropriété) */
+  sousGroupes?: { bloc: BlocComplement; titre: string; champs: DescripteurChamp[] }[];
   /** unique : le bloc, ou « annexe_<repère> » (une annexe = un bloc) */
   groupe: string;
   titre: string;
@@ -445,10 +463,20 @@ export interface GroupeRubriques {
   champs: DescripteurChamp[];
 }
 /** Les rubriques regroupées par bloc dans l'ordre du formulaire ; chaque ANNEXE est son propre bloc (le mail les liste, la page et la modale les montrent). PUR. */
-export function groupesRubriques(cles: readonly string[], o: { envoyablesSeulement?: boolean } = {}): GroupeRubriques[] {
+export function groupesRubriques(cles: readonly string[], o: { envoyablesSeulement?: boolean; famille?: Famille | null; separes?: boolean } = {}): GroupeRubriques[] {
   const voulues = ordonner(cles).filter((c) => descripteur(c) !== undefined && (o.envoyablesSeulement !== true || descripteur(c)!.envoyable));
   const r: GroupeRubriques[] = [];
   for (const b of BLOCS) {
+    // 🔴🔴 (Arno, 05/12/2026) « Adresse et situation », « Le bien » et « Copropriété » : UN encart, « Logement loué » / « Local loué » / « Parking loué »
+    if (o.separes !== true && BLOCS_BIEN_PRINCIPAL.includes(b.bloc)) {
+      if (b.bloc !== BLOCS_BIEN_PRINCIPAL[0]) continue;
+      const sousGroupes = BLOCS_BIEN_PRINCIPAL.map((x) => ({ bloc: x, titre: SOUS_TITRES_BIEN[x]!, champs: voulues.map((c) => descripteur(c)!).filter((d) => d.bloc === x) }))
+        .filter((g) => g.champs.length > 0);
+      if (sousGroupes.length > 0) {
+        r.push({ bloc: 'bien', groupe: 'bien', titre: titreBienPrincipal(o.famille), intitule: null, champs: sousGroupes.flatMap((g) => g.champs), sousGroupes });
+      }
+      continue;
+    }
     if (b.bloc !== 'annexe') {
       const champs = voulues.map((c) => descripteur(c)!).filter((d) => d.bloc === b.bloc);
       if (champs.length > 0) r.push({ bloc: b.bloc, groupe: b.bloc, titre: b.titre, intitule: null, champs });
@@ -474,8 +502,8 @@ export function groupesRubriques(cles: readonly string[], o: { envoyablesSeuleme
   return r;
 }
 /** Les rubriques ENVOYABLES d'une demande, par bloc (le mail, la page). PUR. */
-export function rubriquesParBloc(cles: readonly string[]): GroupeRubriques[] {
-  return groupesRubriques(cles, { envoyablesSeulement: true });
+export function rubriquesParBloc(cles: readonly string[], famille?: Famille | null): GroupeRubriques[] {
+  return groupesRubriques(cles, { envoyablesSeulement: true, famille });
 }
 
 /** Les champs d'un bloc en RANGÉES (Arno, 05/12/2026) : les champs d'une même rangée ensemble, sur leur ligne ; les autres, un par un. PUR. */

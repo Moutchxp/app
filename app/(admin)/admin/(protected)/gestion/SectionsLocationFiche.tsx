@@ -45,6 +45,7 @@ import { aujourdhuiParisEcran, CSS_PREAVIS, GestesPreavis, MentionPreavis } from
 import type { PreavisAffiche } from '../../../../lib/location/preavis';
 import { libelleBien, phraseArchivage, type ApercuArchivage, type OrigineArchivage } from '../../../../lib/location/archivage';
 import { LIBELLE_AG } from '../../../../lib/location/immeubleAg';
+import { Libelle } from '../location/ChampsComplement';
 import { majusculesDigicode } from '../../../../lib/location/digicodeImmeuble';
 import { AgCopropriete } from './AgCopropriete';
 import type { SortiePortefeuille } from '../../../../lib/location/recherchePortefeuille';
@@ -1012,7 +1013,7 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
             {!parking && champ('dpeDate', 'Date du DPE', { type: 'date', disabled: v.dpeClasse === DPE_NON_SOUMIS })}
             {choix('assurancePno', 'Assurance PNO', [['oui', 'Oui'], ['non', 'Non']])}
             {v.assurancePno === 'oui' && <span data-pno-date>{champ('pnoDateAnniversaire', 'Date anniversaire (PNO)', { type: 'date' })}</span>}
-            {avecAg && <label className="loc-champ" data-derniere-ag>{LIBELLE_AG}
+            {avecAg && <label className="loc-champ" data-derniere-ag><span><Libelle texte={LIBELLE_AG} /></span>
               <input type="date" value={v.derniereAg} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, derniereAg: val })); }} />
               <small className="loc-muet">Partagée par tous les lots de l’immeuble : la modifier ici la met à jour pour eux.</small></label>}
           </div>}

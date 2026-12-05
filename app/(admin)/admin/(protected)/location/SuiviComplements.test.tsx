@@ -69,7 +69,7 @@ describe('le suivi « Compléments propriétaires »', () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
     await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
     expect([...container.querySelectorAll('[data-cpls-detail="1"] [data-cpls-nature]')].map((n) => (n as HTMLElement).dataset.cplsNature))
-      .toEqual(['coordonnees', 'bien', 'copropriete', 'caracteristiques']);
+      .toEqual(['coordonnees', 'bien', 'caracteristiques']); // (05/12/2026) le bien principal : UNE carte
     const etat = (cle: string) => ($(`[data-cpls-champ="${cle}"]`) as HTMLElement).dataset.cplsEtatAffiche;
     // proposée ET recopiée non validée : le même « À valider » ; validée : « Validé » ; refusée : « Refusé »
     expect(['surfaceM2', 'copropriete', 'idFiscal', 'dpeClasse', 'chauffage', 'prenom'].map(etat)).toEqual(['demande', 'a_valider', 'a_valider', 'valide', 'agence', 'refuse']);
