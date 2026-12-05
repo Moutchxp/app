@@ -45,7 +45,12 @@ else
 fi
 export DATABASE_URL SVAV_RECETTE=1 NEXT_TURBO=0 RECETTE_ENVOI_REEL_VERS RECETTE_CLIENT_ESSAI
 [[ -n "$APPEL_URL_PUBLIQUE" ]] && export GESTION_URL_APPLICATION RECETTE_ORIGINES_DEV
-# 🔴🔴 (05/12/2026) WEBPACK, explicitement : depuis Next 16.4, `next dev` part sous Turbopack quoi que dise NEXT_TURBO=0, et Turbopack surveille TOUT le
-# projet — le journal du serveur écrit dans .captures/ y déclenchait une recompilation à chaque ligne, donc un rechargement de la page ouverte, donc une
-# requête, donc une ligne : une boucle sans fin (le suivi « Compléments propriétaires » restait sur « Chargement… »). Webpack ne surveille que le code.
-exec node_modules/.bin/next dev --webpack
+# 🔴🔴 (05/12/2026, soir — audit de réactivité) TURBOPACK, le bundler par défaut de `next dev` en Next 16.4. Le passage à webpack du matin (boucle
+# « Chargement… » attribuée au journal écrit dans .captures/) coûtait cher : le serveur webpack montait à 14 Go de mémoire en une demi-heure (le Mac
+# entier en swap), recompilait les pages laissées inactives et imposait des rechargements complets (37 dans la journée). MESURÉ le 05/12/2026 sous
+# Turbopack, en mode recette, journal écrit dans .captures/ : aucune boucle (page du suivi ouverte 90 s, puis .tsx, .json, .png, .log écrits dans
+# .captures/ : 0 recompilation, 0 relecture) ; 1,9 Go de mémoire après les 7 pages mesurées ; pages 2 à 10 fois plus rapides. La lecture bornée du suivi
+# (« Réessayer », eab9b407) reste la protection côté écran. `next dev --webpack` reste possible à la main en cas de besoin.
+# Le cache de .next est d'abord purgé s'il dépasse 10 Go (le même garde-fou que `npm run dev`), jamais sous un serveur vivant.
+node_modules/.bin/tsx app/scripts/purger-cache-next.ts || true
+exec node_modules/.bin/next dev

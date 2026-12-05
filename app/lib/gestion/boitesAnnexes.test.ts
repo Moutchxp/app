@@ -56,7 +56,8 @@ describe('🔴🔴 toute la conversation dans la boîte annexe, d’où que l’
   it('le fil d’un mail parti mais pas encore reconnu sans ambiguïté : celui auquel l’envoi répond (écart corrigé)', async () => {
     h.liens = [{ module: 'entretien', cle: '7-3', fil: null, filEnvoi: 10 }];
     expect((await boite('entretiens', 7, '7-3'))?.fils).toEqual([10]);
-    expect(h.sql.find((s) => s.includes('FROM gestion_location_mail_entretien l'))).toContain('coalesce(m.fil_id, x.fil_envoi)::text AS fil');
+    // la règle : le fil du message reconnu, sinon celui de l'envoi (🔴 05/12/2026 : le message lu par sa clé primaire, plus par une jointure sur expression)
+    expect(h.sql.find((s) => s.includes('FROM gestion_location_mail_entretien l'))).toContain('coalesce((SELECT mm.fil_id FROM gestion_message mm WHERE mm.id = x.message_id), x.fil_envoi)::text AS fil');
   });
   it('un transfert reste dans le fil : il répond au message transféré (In-Reply-To / References), comme une réponse', () => {
     const origine = { messageId: 4, objet: 'Entretien', de: 'loc@exemple.test', a: [], cc: [], recuLe: '2026-12-01', corps: 'x', destReplyTo: null } as never;
