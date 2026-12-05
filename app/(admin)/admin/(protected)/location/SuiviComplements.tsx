@@ -37,6 +37,9 @@ const EVENEMENTS: Record<string, string> = {
   completer_agence: 'Champ complété par l’agence', accepter_propose: 'Valeur proposée acceptée', refuser_propose: 'Valeur proposée refusée',
   modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée manuellement',
 };
+const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'complétée', invalide: 'lien non valide',
+  limite: 'limite atteinte', refus_csrf: 'refusé : page expirée ou autre origine', refus_robot: 'refusé : robot', refus_forme: 'refusé : envoi mal formé',
+  refus_taille: 'refusé : trop long', refus_champ: 'refusé : champ non demandé', refus_valeur: 'refusé : valeur non valide', commentaire: 'commentaire refusé', champ: 'champ refusé' };
 const ETATS: Record<string, string> = { demande: 'Demandé', recu: 'Reçu du propriétaire', rempli_agence: 'Rempli par l’agence', propose: 'Valeur proposée par le propriétaire',
   refuse: 'Valeur proposée refusée', retire: 'Retiré de la demande' };
 const quand = (iso: string | null): string => (iso === null ? '—' : new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
@@ -82,7 +85,7 @@ export function SuiviComplements() {
             {ORDRE.map((k) => capsule(k, LIBELLE_STATUT[k], suivi.compteurs[k]))}
           </div>
           <div className="vgp-recherche" role="search">
-            <input value={texte} onChange={(e) => setTexte(e.target.value)} placeholder="Rechercher un propriétaire, un bien, une adresse, un e-mail" aria-label="Rechercher"
+            <input value={texte} onChange={(e) => setTexte(e.target.value)} placeholder="Chercher un propriétaire, un bien, une adresse, un e-mail" aria-label="Rechercher"
               autoComplete="off" data-cpls-recherche />
             {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setTexte('')} aria-label="Effacer la recherche">×</button>}
           </div>
@@ -142,7 +145,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           return (
             <li key={c.cle} className={`cpls-champ cpls-champ--${c.etat}`} data-cpls-champ={c.cle}>
               <div className="cpls-champ-tete"><strong>{c.libelle}</strong> — <span data-cpls-etat>{ETATS[c.etat] ?? c.etat}</span>
-                {c.rempli_le !== null && c.etat !== 'demande' ? <span className="cpls-origine"> ({c.origine === 'agence' ? 'agence' : c.origine === 'proprietaire' ? 'propriétaire' : '—'}, {quand(c.rempli_le)}{c.rempli_par ? `, ${c.rempli_par}` : ''})</span> : null}
+                {c.rempli_le !== null && c.etat !== 'demande' ? <span className="cpls-origine"> ({[c.origine === 'agence' ? 'agence' : c.origine === 'proprietaire' ? 'propriétaire' : null, quand(c.rempli_le), c.rempli_par].filter(Boolean).join(', ')})</span> : null}
               </div>
               {(c.etat === 'propose' || c.etat === 'refuse') && c.propose !== null && (
                 <p className="cpls-propose" data-cpls-propose>Valeur proposée par le propriétaire : <strong>{c.propose}</strong></p>)}
@@ -201,7 +204,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
       <ul className="cpls-historique" data-cpls-historique>
         {d.historique.map((h, i) => (
           <li key={`${h.le}-${i}`}><span className="cpls-quand">{quand(h.le)}</span> — {EVENEMENTS[h.evenement] ?? h.evenement}
-            {h.resultat !== null && h.resultat !== 'ok' ? ` (${h.resultat})` : ''}{h.auteur !== null ? ` · ${h.auteur}` : ''}
+            {h.resultat !== null && h.resultat !== 'ok' ? ` (${RESULTATS[h.resultat] ?? h.resultat})` : ''}{h.auteur !== null ? ` · ${h.auteur}` : ''}
             {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}</li>
         ))}
       </ul>

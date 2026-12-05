@@ -20,7 +20,7 @@ export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos co
     return libelles.length === 0 ? null : `${b.bloc === 'identite' ? titreIdentite : b.titre} : ${libelles.join(', ')}`;
   }).filter((x): x is string => x !== null);
 }
-const minuscule = (s: string): string => (/^[A-Z][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
+const minuscule = (s: string): string => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLocaleLowerCase('fr') + s.slice(1) : s);
 
 export interface DonneesMailDemande {
   prenom: string | null; nom: string;
@@ -118,7 +118,7 @@ export function mailAccuse(d: { prenom: string | null; nom: string; adresse: str
 /* ══ LA NOTIFICATION AU COLLABORATEUR (copie gestion@) ═════════════════════════════════════════════════════════════════════════════════════ */
 
 export interface DonneesNotification {
-  sorte: 'complete' | 'partielle' | 'arret' | 'erreur_mail';
+  sorte: 'complete' | 'partielle' | 'arret' | 'erreur_mail' | 'refusee';
   proprietaire: string; adresse: string | null;
   recus: readonly string[];
   /** les champs encore manquants (après recopiage) */
@@ -135,13 +135,15 @@ export function mailNotification(d: DonneesNotification): { objet: string; texte
   const objet = d.sorte === 'complete' ? `Compléments reçus (demande complétée) : ${d.proprietaire}${bien}`
     : d.sorte === 'partielle' ? `Compléments reçus (retour partiel) : ${d.proprietaire}${bien}`
       : d.sorte === 'arret' ? `Rappels refusés par le propriétaire : ${d.proprietaire}${bien}`
-        : `Demande de compléments : mail en erreur pour ${d.proprietaire}${bien}`;
+        : d.sorte === 'refusee' ? `Réponse du propriétaire non reprise : ${d.proprietaire}${bien}`
+          : `Demande de compléments : mail en erreur pour ${d.proprietaire}${bien}`;
   const libelles = (cles: readonly string[]): string => cles.map((c) => (c === 'commentaire' ? 'commentaire' : minuscule(descripteur(c)?.libelle ?? c))).join(', ');
   const lignes = [
     d.sorte === 'complete' ? `${d.proprietaire} a répondu à la demande de compléments : tout ce qui était demandé est maintenant rempli.`
       : d.sorte === 'partielle' ? `${d.proprietaire} a répondu à la demande de compléments, mais il manque encore des informations. Les relances sont arrêtées : décidez depuis le suivi s’il faut relancer.`
         : d.sorte === 'arret' ? `${d.proprietaire} a cliqué sur « Ne plus recevoir ces rappels ». Les relances sont arrêtées.`
-          : `Le mail de la demande de compléments n’a pas pu partir (${d.motif ?? 'adresse rejetée'}). Les relances sont arrêtées.`,
+          : d.sorte === 'refusee' ? `${d.proprietaire} a envoyé une réponse, mais elle n’a pas passé le contrôle interne : rien n’a été recopié dans la fiche. Reprenez contact avec lui (la demande reste ouverte).`
+            : `Le mail de la demande de compléments n’a pas pu partir (${d.motif ?? 'adresse rejetée'}). Les relances sont arrêtées.`,
     ...(d.recus.length > 0 ? [`Reçu : ${libelles(d.recus)}.`] : []),
     ...(d.commentaire ? ['Le propriétaire a laissé un commentaire : il est ajouté à la suite du commentaire du bien.'] : []),
     ...(d.proposes.length > 0 ? [`À vérifier (valeur proposée par le propriétaire, non recopiée) : ${libelles(d.proposes)}.`] : []),

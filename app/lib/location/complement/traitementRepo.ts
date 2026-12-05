@@ -150,7 +150,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     if (!v.ok || !com.ok) {
       await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ refus: v.ok ? 'commentaire' : v.raison })]);
       await journaliser(q, { demandeId: d.id, evenement: 'reponse_refusee', resultat: v.ok ? 'commentaire' : v.raison });
-      return null;
+      return { d, sorte: 'refusee' as const, recus: [] as string[], proposes: [] as string[], commentaire: false };
     }
     // 2. RECOPIER le bien (champ par champ, seulement s'il est encore vide).
     const recus: string[] = [];
@@ -186,6 +186,11 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   });
   if (issue === null) return false;
   const d = issue.d;
+  if (issue.sorte === 'refusee') {
+    // jamais de silence : le propriétaire a vu « Merci » ; le collaborateur est prévenu que la réponse n'a pas pu être reprise
+    await notifier(d, { sorte: 'refusee', recus: [], manquants: await restants(d), proposes: [], commentaire: false }, deps);
+    return true;
+  }
   if (issue.sorte === 'arret') {
     await notifier(d, { sorte: 'arret', recus: [], manquants: await restants(d), proposes: [], commentaire: false }, deps);
     return true;
@@ -273,6 +278,9 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   const d = (await query<DemandeLue>(`${SQL_DEMANDE} WHERE id = $1`, [demandeId])).rows[0];
   if (d === undefined) return { etat: 'refus', motif: 'Demande introuvable.' };
   if (d.statut !== 'en_attente' && d.statut !== 'retour_partiel') return { etat: 'refus', motif: 'Cette demande est close : elle ne se relance plus.' };
+  if ((await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_reponse WHERE demande_id = $1 AND traite_le IS NULL', [demandeId])).rows[0]!.n > 0) {
+    return { etat: 'refus', motif: 'Une réponse du propriétaire est en cours de traitement : réessayez dans quelques minutes.' };
+  }
   if (!complementDisponible()) return { etat: 'refus', motif: 'La page sécurisée n’est pas en service : aucune relance ne peut partir.' };
   const reste = await restants(d);
   if (reste.length === 0) { await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' }; }
@@ -313,6 +321,8 @@ export async function passeRelancesComplement(deps: DepsTraitement = {}): Promis
   if (!complementDisponible()) return { etat: 'indisponible' };
   const tableOk = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
   if (!tableOk) return { etat: 'sans_schema' };
+  // les traces ANONYMES (lien inconnu ou mal formé) de plus de 90 jours : purgées (taille bornée, durée de conservation des IP et navigateurs)
+  await query(`DELETE FROM location_complement_journal WHERE demande_id IS NULL AND le < now() - interval '90 days'`).catch(() => undefined);
   const { traitees } = await traiterReponsesEnAttente(deps);
   const completees = await reclasserDemandesOuvertes();
   const maintenant = (deps.maintenant ?? (() => new Date()))();

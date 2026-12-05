@@ -189,7 +189,8 @@ function dateValide(t: string): boolean {
 /** Une valeur d'un champ, déjà réduite à une chaîne non vide. Rend la valeur normalisée, ou le motif du refus. PUR. */
 export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: string): { ok: true; valeur: ValeurNormalisee } | { ok: false; motif: string } {
   const t = brut.trim();
-  if (!TEXTE_SUR.test(t)) return { ok: false, motif: 'Caractères non autorisés.' };
+  // un champ d'UNE ligne : ni tabulation ni retour à la ligne (audit du 05/12/2026 : ils remonteraient dans un en-tête de mail ailleurs)
+  if (!TEXTE_SUR.test(t) || /[\t\r\n]/.test(t)) return { ok: false, motif: 'Caractères non autorisés.' };
   switch (d.type) {
     case 'liste':
     case 'ouiNon': {
@@ -259,7 +260,7 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
       const commune = (champs[`${c}_commune`] ?? '').trim();
       if (voie === '' && cp === '' && commune === '') continue;
       if (voie === '' || cp === '' || commune === '') { erreurs[c] = 'Indiquez la voie, le code postal et la commune.'; continue; }
-      if (![voie, cp, commune].every((x) => TEXTE_SUR.test(x))) { erreurs[c] = 'Caractères non autorisés.'; continue; }
+      if (![voie, cp, commune].every((x) => TEXTE_SUR.test(x) && !/[\t\r\n]/.test(x))) { erreurs[c] = 'Caractères non autorisés.'; continue; }
       if (voie.length > 200 || commune.length > 100) { erreurs[c] = 'Adresse trop longue.'; continue; }
       if (!/^\d{5}$/.test(cp)) { erreurs[c] = 'Le code postal compte 5 chiffres.'; continue; }
       valeurs[c] = { voie, codePostal: cp, commune };

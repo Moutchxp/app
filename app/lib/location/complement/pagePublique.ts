@@ -58,13 +58,14 @@ const ipDe = (req: Request): string => sujetVisiteur(req).slice(0, 64);
 
 /** L'origine de la requête est-elle la nôtre ? (en-têtes `Origin` / `Sec-Fetch-Site`, quand le navigateur les envoie) PUR. */
 export function origineAdmise(req: Request): boolean {
-  const site = req.headers.get('sec-fetch-site');
-  if (site !== null && site !== 'same-origin') return false;
-  const origine = req.headers.get('origin');
-  if (origine === null) return true;
+  // La règle de l'admin (`origineAutorisee`), plus stricte : un envoi de formulaire n'est jamais « none ».
+  const site = req.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  if (site) return site === 'same-origin';
+  const origine = req.headers.get('origin')?.trim();
+  if (!origine) return true;
   if (origine === 'null') return false;
-  const hote = (req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? '').split(',')[0]?.trim().toLowerCase() ?? '';
-  try { return new URL(origine).host.toLowerCase() === hote && hote !== ''; } catch { return false; }
+  const hotes = [req.headers.get('host'), ...(req.headers.get('x-forwarded-host') ?? '').split(',')].map((h) => (h ?? '').trim().toLowerCase()).filter((h) => h !== '');
+  try { const o = new URL(origine).host.toLowerCase(); return hotes.includes(o); } catch { return false; }
 }
 
 /** Le corps d'un formulaire HTML ordinaire, borné ; `null` : autre type, trop gros, ou un nom répété. */

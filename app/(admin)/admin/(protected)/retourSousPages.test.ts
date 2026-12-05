@@ -51,6 +51,8 @@ const SOUS_PAGES: Record<string, { fichier: string; lien: string }[]> = {
   // 🔴 Arno (13/11/2026) — le récapitulatif des coûts et du CA gestion : « ← Retour » vers la page d'origine (Mon espace par défaut)
   'mon-espace/recapitulatif': [{ fichier: 'app/(admin)/admin/(protected)/mon-espace/recapitulatif/page.tsx', lien: '<LienRetour href="/admin/mon-espace" />' }],
   'location/clients': [{ fichier: `${L}/ClientsEtBiens.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
+  // 🔴🔴 Arno (05/12/2026) — le suivi « Compléments propriétaires » : l'en-tête de la Location et son retour.
+  'location/complements': [RETOUR_LOCATION, { fichier: `${L}/SuiviComplements.tsx`, lien: '<EnTeteLocation titre="Compléments propriétaires"' }],
   'location/honoraires': [{ fichier: `${L}/honoraires/HonorairesGestion.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
   'location/locataires': [{ fichier: `${L}/EcransLocation.tsx`, lien: '<LienRetour href="/admin/location" mot="Location" />' }],
   'location/locataires/ajouter': [{ fichier: `${L}/SortieLocataires.tsx`, lien: '<LienRetour href="/admin/location/locataires" mot="Locataires" />' }],

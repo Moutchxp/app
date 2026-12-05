@@ -75,8 +75,8 @@ describe('🔴 RECETTE : tout mail part vers l’adresse d’essai SEULE', () =>
     const d = destinatairesEffectifs({ a: ['vrai.proprietaire@exemple.fr'], cc: ['gestion@criterimmo.fr'], objet: 'X', texte: '', html: '' }, RECETTE);
     expect(d).toEqual({ a: ['a.jorel@sansvisavis.com'], cc: [], objet: '[RECETTE → vrai.proprietaire@exemple.fr, gestion@criterimmo.fr] X', redirige: true });
   });
-  it('recette sans adresse d’essai : destinataires inchangés (la garde de recette simule l’envoi) ; hors recette : tels quels', () => {
-    expect(destinatairesEffectifs({ a: ['p@x.fr'], objet: 'X', texte: '', html: '' }, { SVAV_RECETTE: '1' }).a).toEqual(['p@x.fr']);
+  it('recette sans adresse d’essai : AUCUN destinataire (simulé dans le module) ; hors recette : tels quels', () => {
+    expect(destinatairesEffectifs({ a: ['p@x.fr'], objet: 'X', texte: '', html: '' }, { SVAV_RECETTE: '1' }).a).toEqual([]);
     expect(destinatairesEffectifs({ a: ['p@x.fr'], objet: 'X', texte: '', html: '' }, {})).toEqual({ a: ['p@x.fr'], cc: [], objet: 'X', redirige: false });
   });
   it('l’envoi passe par le transport avec les destinataires EFFECTIFS ; une erreur est rendue, jamais levée', async () => {

@@ -14,7 +14,7 @@ import { fabriquerMessageId } from '../../gestion/envoiGmail';
 import { etatRecette } from '../../recette/modeEtat';
 
 export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string }
-export type IssueMail = { ok: true; a: string[]; redirige: boolean } | { ok: false; motif: string };
+export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true } | { ok: false; motif: string };
 
 /** Les destinataires effectifs : en RECETTE, l'adresse d'essai seule (objet annoté) ; sinon tels quels. PUR. */
 export function destinatairesEffectifs(m: MailComplement, env: Record<string, string | undefined>, machine = ''):
@@ -26,7 +26,8 @@ export function destinatairesEffectifs(m: MailComplement, env: Record<string, st
     const origine = [...m.a, ...cc].join(', ');
     return { a: [essai], cc: [], objet: `[RECETTE → ${origine}] ${m.objet}`, redirige: true };
   }
-  if (recette) return { a: m.a, cc, objet: `[RECETTE] ${m.objet}`, redirige: false };
+  // recette sans adresse d'essai : AUCUN destinataire réel (le mail est simulé ici même, sans compter sur la garde réseau)
+  if (recette) return { a: [], cc: [], objet: `[RECETTE] ${m.objet}`, redirige: false };
   return { a: m.a, cc, objet: m.objet, redirige: false };
 }
 
@@ -34,7 +35,10 @@ export async function envoyerMailComplement(m: MailComplement, deps: { transport
   try {
     const env = deps.env ?? process.env;
     const d = destinatairesEffectifs(m, env, hostname());
-    if (d.a.length === 0) return { ok: false, motif: 'aucun destinataire' };
+    if (d.a.length === 0) {
+      if (etatRecette(env, hostname()).actif) return { ok: true, a: [], redirige: false, simule: true };
+      return { ok: false, motif: 'aucun destinataire' };
+    }
     const expediteur = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
     const domaine = expediteur.split('@')[1] ?? 'criterimmo.fr';
     const r = await (deps.transport ?? transportParDefaut(env)).envoyer({

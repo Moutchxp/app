@@ -102,9 +102,11 @@ CREATE INDEX IF NOT EXISTS location_complement_journal_ip ON location_complement
 CREATE INDEX IF NOT EXISTS location_complement_journal_jeton ON location_complement_journal (jeton_id, le);
 COMMENT ON TABLE location_complement_journal IS 'Journal des demandes de complément (ouvertures, envois, refus, mails, gestes) — ajout seul — migration 553.';
 
--- Le journal ne se modifie ni ne s'efface.
+-- Le journal ne se modifie ni ne s'efface — sauf les traces ANONYMES (aucune demande : lien inconnu ou mal formé) de plus de 90 jours, purgées
+-- par la minuterie (audit du 05/12/2026 : le journal ne grossit pas sans fin ; durée de conservation des IP et navigateurs anonymes).
 CREATE OR REPLACE FUNCTION location_complement_journal_immuable() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'DELETE' AND OLD.demande_id IS NULL AND OLD.le < now() - interval '90 days' THEN RETURN OLD; END IF;
   RAISE EXCEPTION 'location_complement_journal : ajout seul (ni modification ni suppression)';
 END $$;
 DROP TRIGGER IF EXISTS location_complement_journal_immuable ON location_complement_journal;
@@ -116,13 +118,15 @@ CREATE TRIGGER location_complement_journal_immuable_tr BEFORE TRUNCATE ON locati
 
 -- ══ LES FONCTIONS DE LA PAGE PUBLIQUE (SECURITY DEFINER, search_path figé, tout nom qualifié) ═══════════════════════════════════════════════
 
--- La limite de débit : 60 requêtes par IP en 10 minutes, 40 par jeton en une heure. Vrai = trop.
+-- La limite de débit : 60 requêtes par IP en 10 minutes, 100 par jeton en une heure (les robots d'analyse des messageries ouvrent aussi les
+-- liens). Le « seau commun » (aucune IP de confiance, `partage:…`) n'a PAS de limite par IP : sinon un seul visiteur fermerait la page à tous.
+-- Au-delà de la limite, plus RIEN n'est écrit au journal (sa taille reste bornée). Vrai = trop.
 CREATE OR REPLACE FUNCTION complement_public_trop(p_ip text, p_jeton bigint) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT (p_ip IS NOT NULL AND (SELECT count(*) FROM public.location_complement_journal
+  SELECT (p_ip IS NOT NULL AND p_ip NOT LIKE 'partage:%' AND (SELECT count(*) FROM public.location_complement_journal
             WHERE ip = p_ip AND le > now() - interval '10 minutes') >= 60)
       OR (p_jeton IS NOT NULL AND (SELECT count(*) FROM public.location_complement_journal
-            WHERE jeton_id = p_jeton AND le > now() - interval '1 hour') >= 40)
+            WHERE jeton_id = p_jeton AND le > now() - interval '1 hour') >= 100)
 $$;
 
 -- Lire la demande par l'empreinte du jeton : l'instantané public et les clés demandées, si le jeton est valide. Toute lecture est journalisée
@@ -139,7 +143,9 @@ DECLARE
   v_evt text := CASE WHEN p_pour IN ('lecture_envoi', 'lecture_arret') THEN p_pour ELSE 'ouverture' END;
 BEGIN
   IF p_empreinte IS NULL OR length(p_empreinte) <> 32 THEN
-    INSERT INTO public.location_complement_journal (evenement, resultat, ip, agent) VALUES (v_evt, 'invalide', v_ip, v_agent);
+    IF NOT public.complement_public_trop(v_ip, NULL) THEN
+      INSERT INTO public.location_complement_journal (evenement, resultat, ip, agent) VALUES (v_evt, 'invalide', v_ip, v_agent);
+    END IF;
     RETURN QUERY SELECT 'invalide'::text, NULL::text, NULL::text, NULL::text, NULL::text[]; RETURN;
   END IF;
   SELECT * INTO j FROM public.location_complement_jeton WHERE empreinte = p_empreinte;
@@ -151,8 +157,10 @@ BEGIN
     SELECT * INTO d FROM public.location_complement_demande WHERE id = j.demande_id;
     IF j.ferme_le IS NULL AND j.expire_le > now() AND d.statut IN ('en_attente', 'retour_partiel') THEN v_etat := 'ok'; ELSE v_etat := 'invalide'; END IF;
   END IF;
-  INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
-    VALUES (CASE WHEN j.id IS NULL THEN NULL ELSE j.demande_id END, j.id, v_evt, v_etat, v_ip, v_agent);
+  IF v_etat <> 'limite' THEN
+    INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
+      VALUES (CASE WHEN j.id IS NULL THEN NULL ELSE j.demande_id END, j.id, v_evt, v_etat, v_ip, v_agent);
+  END IF;
   IF v_etat = 'ok' THEN
     RETURN QUERY SELECT 'ok'::text, d.public_adresse, d.public_prenom, d.public_nom, d.champs;
   ELSE
@@ -174,13 +182,13 @@ DECLARE
   v_evt text := CASE WHEN p_sorte = 'arret' THEN 'arret' ELSE 'envoi' END;
 BEGIN
   IF p_empreinte IS NULL OR length(p_empreinte) <> 32 OR p_sorte IS NULL OR p_sorte NOT IN ('reponse', 'arret') THEN
-    INSERT INTO public.location_complement_journal (evenement, resultat, ip, agent) VALUES (v_evt, 'invalide', v_ip, v_agent);
+    IF NOT public.complement_public_trop(v_ip, NULL) THEN
+      INSERT INTO public.location_complement_journal (evenement, resultat, ip, agent) VALUES (v_evt, 'invalide', v_ip, v_agent);
+    END IF;
     RETURN 'invalide';
   END IF;
   SELECT * INTO j FROM public.location_complement_jeton WHERE empreinte = p_empreinte FOR UPDATE;
   IF public.complement_public_trop(v_ip, j.id) THEN
-    INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
-      VALUES (CASE WHEN j.id IS NULL THEN NULL ELSE j.demande_id END, j.id, v_evt, 'limite', v_ip, v_agent);
     RETURN 'invalide';
   END IF;
   IF j.id IS NOT NULL THEN SELECT * INTO d FROM public.location_complement_demande WHERE id = j.demande_id; END IF;
@@ -228,6 +236,7 @@ BEGIN
   IF p_empreinte IS NOT NULL AND length(p_empreinte) = 32 THEN
     SELECT * INTO j FROM public.location_complement_jeton WHERE empreinte = p_empreinte;
   END IF;
+  IF public.complement_public_trop(left(p_ip, 64), j.id) THEN RETURN; END IF;
   INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
     VALUES (CASE WHEN j.id IS NULL THEN NULL ELSE j.demande_id END, j.id, p_evenement, p_resultat, left(p_ip, 64), left(p_agent, 300));
 END $$;

@@ -30,6 +30,7 @@ const lisible = (v: unknown): string | null => {
   if (v === null || v === undefined) return null;
   if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
   if (typeof v === 'object') { const a = v as Partial<AdresseSaisie>; return `${a.voie ?? ''}, ${a.codePostal ?? ''} ${a.commune ?? ''}`.trim(); }
+  if (typeof v === 'number') return v.toLocaleString('fr-FR');
   const s = String(v);
   const o = descripteur('dpeClasse')?.options?.find((x) => x.valeur === s);
   return o?.libelle ?? s;
@@ -78,6 +79,11 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
 }
 
 /* ══ LES GESTES ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+export const REPONSE_EN_ATTENTE = 'Une réponse du propriétaire est en cours de traitement : réessayez dans quelques minutes.';
+async function reponseEnAttente(demandeId: number): Promise<boolean> {
+  return (await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_reponse WHERE demande_id = $1 AND traite_le IS NULL', [demandeId])).rows[0]!.n > 0;
+}
 
 export type IssueGeste = { etat: 'ok'; data?: unknown } | { etat: 'refus'; motif: string };
 const OUVERTS = ['en_attente', 'retour_partiel'];
@@ -180,6 +186,7 @@ export async function modifierChampsDemandes(demandeId: number, brut: readonly u
   const d = await lireDemande(demandeId);
   if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
   if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close.' };
+  if (await reponseEnAttente(d.id)) return { etat: 'refus', motif: REPONSE_EN_ATTENTE };
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
   const manquent = await manquesEnBase(lot, d.proprietaire_id);
   const champs = clesDemandables(brut).filter((c) => manquent.has(c));
@@ -243,6 +250,7 @@ export async function classerDemande(demandeId: number, motif: unknown, auteur: 
 
 /** « Relancer maintenant » (hors créneau compris : le geste est humain) ; une demande en retour partiel repasse « En attente ». */
 export async function relancerMaintenant(demandeId: number, auteur: Auteur): Promise<IssueGeste> {
+  if (await reponseEnAttente(demandeId)) return { etat: 'refus', motif: REPONSE_EN_ATTENTE };
   const r = await envoyerRelance(demandeId, auteur, { manuelle: true });
   if (r.etat === 'ok') {
     await query(`UPDATE location_complement_demande SET statut = 'en_attente' WHERE id = $1 AND statut = 'retour_partiel'`, [demandeId]);

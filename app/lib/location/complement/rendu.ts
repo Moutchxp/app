@@ -66,7 +66,7 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-service{font-size:.95rem;font-weight:600;color:var(--color-svv-muted)}
 .cpl-accueil{font-size:1.05rem;margin:0 0 18px}
 .cpl-accueil p{margin:0 0 10px}
-.cpl-bien{display:inline-block;font-weight:700}
+.cpl-bien{font-weight:700}
 .cpl-envoyer{display:block;width:100%;min-height:60px;border-radius:16px;border:0;background:var(--color-svv-red);color:#fff;font:inherit;font-size:1.15rem;font-weight:800;cursor:pointer}
 .cpl-envoyer:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:3px}
 .cpl-piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}

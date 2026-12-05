@@ -253,7 +253,7 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   return typeof document === 'undefined' ? contenu : createPortal(contenu, document.querySelector('.svv-adm-root') ?? document.body);
 }
 
-const minus = (s: string): string => (/^[A-Z][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
+const minus = (s: string): string => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLocaleLowerCase('fr') + s.slice(1) : s);
 
 /** Le catalogue d'un bloc (pour les épreuves). */
 export const champsDuBloc = (bloc: BlocComplement): DescripteurChamp[] => CATALOGUE.filter((d) => d.bloc === bloc);

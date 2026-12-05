@@ -217,8 +217,10 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
     « Ne plus recevoir ces rappels »), ferme le jeton et journalise.
   - `complement_public_journaliser(empreinte, evenement, resultat, ip, agent)` : trace d'un refus décidé avant la base (CSRF,
     robot, forme, taille, champ, valeur), avec des mots d'une liste fermée.
-- La limite de débit (`complement_public_trop`, interne) autorise 60 requêtes par IP en 10 minutes et 40 par jeton en une
-  heure. Au-delà, la page est neutre.
+- La limite de débit (`complement_public_trop`, interne) autorise 60 requêtes par IP en 10 minutes et 100 par jeton en une
+  heure. Au-delà, la page est neutre et **plus rien n'est écrit au journal**.
+  - Sans IP de confiance (le « seau commun »), seule la limite par jeton s'applique.
+  - Les traces anonymes (lien inconnu ou mal formé) sont purgées après 90 jours.
 - PostgreSQL accorde par défaut à PUBLIC le droit de créer des tables TEMPORAIRES : elles sont propres à la session et ne
   donnent accès à aucune donnée. Les fonctions placent `pg_temp` en dernier et qualifient chaque nom : aucune table temporaire
   ne peut s'y substituer.
@@ -361,3 +363,7 @@ Chaque action est journalisée avec son auteur.
    `sudo -u postgres psql -d <base> -c "CREATE ROLE svav_complement LOGIN PASSWORD '<mot de passe>'"`
 3. Poser `DATABASE_URL_COMPLEMENT=postgresql://svav_complement:<mot de passe>@localhost:5432/<base>` dans le `.env` du serveur.
 4. Sans les étapes 2 et 3, rien ne casse : la page publique reste neutre et l'envoi est refusé, avec un message clair.
+5. Recommandations de l'audit de sécurité (05/12/2026) :
+   - poser `CADENCE_ENTETE_IP`, pour que la limite par IP s'applique ;
+   - masquer `/complement/*` dans les journaux d'accès de Caddy ;
+   - limiter `svav_complement` à la base de production dans `pg_hba.conf`, avec mot de passe.

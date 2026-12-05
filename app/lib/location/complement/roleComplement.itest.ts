@@ -11,8 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * Adresse : `COMPLEMENT_ITEST_URL`, sinon la recette locale. Absente ou sans la 553 : l'épreuve le dit et s'arrête.
  */
 const URL_BASE = process.env.COMPLEMENT_ITEST_URL ?? 'postgresql://localhost:5432/svav_recette';
-/** Les seules vues lisibles par TOUS (PUBLIC) : les métadonnées de PostGIS, sans aucune donnée métier. */
-const METADONNEES_POSTGIS = new Set(['geography_columns', 'geometry_columns', 'raster_columns', 'raster_overviews', 'spatial_ref_sys']);
+/** Les seules relations lisibles par TOUS (PUBLIC) : les métadonnées de PostGIS (et de son extension topologie, vides), sans aucune donnée métier. */
+const METADONNEES_POSTGIS = new Set(['public.geography_columns', 'public.geometry_columns', 'public.raster_columns', 'public.raster_overviews', 'public.spatial_ref_sys',
+  'topology.topology', 'topology.layer']);
 
 const c = new Client({ connectionString: URL_BASE });
 let pret = false;
@@ -60,14 +61,15 @@ describe('svav_complement — aucun droit sur aucune table', () => {
     expect(pret).toBe(true);
   });
 
-  it('🔴 LECTURE refusée sur CHAQUE table et vue du schéma public (sauf les métadonnées PostGIS)', async () => {
-    const { rows } = await essai(() => c.query<{ t: string }>(`SELECT c.relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1`)).then((r) => (r.ok ? r.v : { rows: [] }));
+  it('🔴 LECTURE refusée sur CHAQUE table et vue de TOUS les schémas de la base (sauf les métadonnées PostGIS)', async () => {
+    const { rows } = await essai(() => c.query<{ s: string; t: string }>(`SELECT n.nspname AS s, c.relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
+        AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1, 2`)).then((r) => (r.ok ? r.v : { rows: [] }));
     expect(rows.length).toBeGreaterThan(100);
     const lisibles: string[] = [];
-    for (const { t } of rows) {
-      const r = await essai(() => c.query(`SELECT 1 FROM public.${JSON.stringify(t)} LIMIT 1`));
-      if (r.ok) lisibles.push(t);
+    for (const { s, t } of rows) {
+      const r = await essai(() => c.query(`SELECT 1 FROM ${JSON.stringify(s)}.${JSON.stringify(t)} LIMIT 1`));
+      if (r.ok) lisibles.push(`${s}.${t}`);
       else expect(r.code, `${t} : ${r.message}`).toBe('42501'); // insufficient_privilege
     }
     expect(lisibles.filter((t) => !METADONNEES_POSTGIS.has(t))).toEqual([]);

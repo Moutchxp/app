@@ -26,6 +26,7 @@ export const CSS_CHAMPS_COMPLEMENT = `
 .cpl-pilules input:checked + span{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-surface)}
 .cpl-pilules input:focus-visible + span{outline:3px solid var(--color-svv-red);outline-offset:2px}
 .cpl-adresse{display:grid;grid-template-columns:1fr;gap:12px}
+.cpl-grille > .cpl-champ:has(> .cpl-adresse),.cpl-grille > * > .cpl-champ:has(> .cpl-adresse){grid-column:1/-1}
 @media (min-width:640px){ .cpl-adresse{grid-template-columns:2fr 1fr 1.4fr} }
 `;
 
