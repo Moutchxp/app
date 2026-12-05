@@ -28,7 +28,7 @@ vi.mock('../../../../../../lib/gestion/partenaires', () => ({
   lirePartenairesInternes: (...a: unknown[]) => lirePartenairesInternes(...a),
 }));
 
-import { GET, listes, piece } from './route';
+import { GET, listes, piece } from './route-logique';
 
 const req = (qs = '') => new Request(`http://local/api/admin/gestion/boite/recherche${qs}`);
 const page = { lignes: [], suivant: null, total: null, pleinTexte: true, automatiquesMasques: null };

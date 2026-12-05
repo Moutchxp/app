@@ -201,7 +201,7 @@ describe('🔴🔴 la mise à la corbeille n’écrit QUE `corbeille_le`', () =>
    * (le drapeau est `false`) — supprimer une conversation supprime la conversation.
    */
   it('🔴🔴 une conversation : seuls les mails RÉELLEMENT à la corbeille reviennent', () => {
-    const route = readFileSync('app/(admin)/api/admin/gestion/corbeille/route.ts', 'utf8');
+    const route = readFileSync('app/(admin)/api/admin/gestion/corbeille/route-logique.ts', 'utf8');
     expect(route).toContain("const ids = await messagesDuFil(fils, action !== 'corbeille');");
     const fil = readFileSync('app/lib/gestion/corbeilleFil.ts', 'utf8');
     expect(fil).toContain("'AND corbeille_le IS NOT NULL'");
@@ -215,7 +215,7 @@ describe('🔴🔴 la mise à la corbeille n’écrit QUE `corbeille_le`', () =>
    * il n'y a rien à vérifier trois fois, et c'est précisément ce qu'il faut démontrer.
    */
   it('🔴🔴 les trois chemins n’ont qu’une seule écriture', () => {
-    const route = readFileSync('app/(admin)/api/admin/gestion/corbeille/route.ts', 'utf8');
+    const route = readFileSync('app/(admin)/api/admin/gestion/corbeille/route-logique.ts', 'utf8');
     expect(route).toContain('marquerCorbeille');
     /**
      * 🔴🔴 ON COMPTE LA PROPRIÉTÉ, PAS LES OCCURRENCES. Ce fichier porte QUATRE `UPDATE gestion_message` — les

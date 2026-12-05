@@ -10,7 +10,7 @@ vi.mock('server-only', () => ({}));
 const biensDesClients = vi.fn();
 vi.mock('../../../../lib/gestion/biensDesClientsRepo', () => ({ biensDesClients: (...a: unknown[]) => biensDesClients(...a) }));
 const { ciblesAvecLeBien, libelleBienVerrouille } = await import('./MailVingtPourcent');
-const { ciblesCoherentes, ciblesDemandees } = await import('../../../api/admin/gestion/envois/route');
+const { ciblesCoherentes, ciblesDemandees } = await import('../../../api/admin/gestion/envois/route-logique');
 
 const L = { lotId: 445, lotCle: 'W445', logement: '1 rue du Préavis de Test' };
 
@@ -40,7 +40,7 @@ describe('🔴 le même mécanisme que les autres mails : envoi → cible → ra
   });
   it('l’envoi écrit la cible (gestion_envoi_cible) et sa ligne de journal ; la capture du mail envoyé en fait un rattachement confirmé', () => {
     expect(readFileSync('app/lib/gestion/envoiReel.ts', 'utf8')).toContain('enregistrerCiblesEnvoi');
-    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8')).toContain('INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle)');
+    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8')).toContain('INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle)');
     expect(readFileSync('app/lib/gestion/captureImmediateReelle.ts', 'utf8')).toContain('await c.appliquerCiblesEnAttente();');
     expect(readFileSync('app/lib/gestion/suiteReleveReel.ts', 'utf8')).toContain('const posesEnvoi = await appliquerCiblesEnAttente();');
   });

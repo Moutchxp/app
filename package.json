@@ -11,6 +11,7 @@
     "predev:https": "tsx app/scripts/purger-cache-next.ts",
     "dev:https": "NEXT_TURBO=0 next dev --experimental-https --experimental-https-key ./certificates/localhost-key.pem --experimental-https-cert ./certificates/localhost.pem",
     "build": "NODE_OPTIONS=--max-old-space-size=8192 next build",
+    "verif:build": "bash scripts/verif-build.sh",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit",

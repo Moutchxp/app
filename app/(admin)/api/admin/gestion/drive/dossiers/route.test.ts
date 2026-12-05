@@ -42,7 +42,7 @@ vi.mock('../../../../../../lib/gestion/drive', async (importOriginal) => ({
   listerPartagesAvecMoi: async () => ({ ok: true, valeur: [] }),
 }));
 
-import { GET } from './route';
+import { GET } from './route-logique';
 
 const dossier = (id: string, nom: string, parents: string[] = []): DossierDetail =>
   ({ id, nom, parents, driveId: null, mimeType: MIME_DOSSIER, corbeille: false });

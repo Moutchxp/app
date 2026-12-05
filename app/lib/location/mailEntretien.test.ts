@@ -90,7 +90,7 @@ describe('🔴🔴 la marque et le contrôle du serveur : un mail = un locataire
     expect(await refusMailEntretien(7, 9, ['alice@exemple.test'])).toMatch(/plus en place/); // locataire sorti : plus de mail
   });
   it('la route d’envoi : contrôle AVANT la mise en file, seul le bien de la ligne pour cible, « ce mail + futurs échanges », le lien noté', () => {
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     const i = r.indexOf('const entretien = suiviAnnuel !== null ? null : marqueEntretien(corps.entretien);'); // 🔴 (21h28) après la marque d'un suivi annuel
     expect(i).toBeGreaterThan(r.indexOf('const habitantVisible = await refusEnvoiHabitants(demande);'));
     expect(i).toBeLessThan(r.indexOf('if (await fileEnvoiDisponible()) {'));

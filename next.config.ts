@@ -17,8 +17,8 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // 🔴 (05/12/2026) mesure en VERSION COMPILÉE à côté du serveur de recette (qui garde `.next`) : `SVAV_DIST_DIR=.next-mesure next build && next start -p …`.
   //    Absent : `.next`, comme toujours.
-  //    (la MESURE seulement : sans le contrôle de types de la construction — `npm test` le fait — ; jamais pour la production)
-  ...(process.env.SVAV_DIST_DIR ? { distDir: process.env.SVAV_DIST_DIR, typescript: { ignoreBuildErrors: true } } : {}),
+  //    Le contrôle de types de la construction reste ENTIER (c'est lui que `npm run verif:build` vérifie).
+  ...(process.env.SVAV_DIST_DIR ? { distDir: process.env.SVAV_DIST_DIR } : {}),
   // AUDIT POINT 7 (15/10/2026) — en-têtes de sécurité de l'ADMIN, posés par l'application (cf. entetesSecurite.ts).
   async headers() {
     return entetesSecuriteAdmin(process.env.NODE_ENV === 'production');

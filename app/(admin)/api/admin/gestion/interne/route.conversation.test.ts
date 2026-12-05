@@ -49,7 +49,7 @@ vi.mock('../../../../../lib/gestion/interneMessageRepo', () => ({
   },
 }));
 
-import { POST, DELETE } from './route';
+import { POST, DELETE } from './route-logique';
 
 const MAILS = [101, 102, 103, 104]; // ordre chronologique
 const statut = (m: number) => interneDuMail({

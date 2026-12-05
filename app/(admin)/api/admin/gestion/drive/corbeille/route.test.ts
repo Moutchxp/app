@@ -88,7 +88,7 @@ vi.mock('../../../../../../lib/gestion/empreinteDriveRepo', () => ({
   noterFichiersRevus: (...a: unknown[]) => indexRevusMock(...a),
 }));
 
-import { GET, POST, MOTIF_CORBEILLE_OUTIL } from './route';
+import { GET, POST, MOTIF_CORBEILLE_OUTIL } from './route-logique';
 
 /**
  * L'ARBORESCENCE D'ESSAI :

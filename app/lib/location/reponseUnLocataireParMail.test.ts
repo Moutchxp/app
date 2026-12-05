@@ -74,7 +74,7 @@ describe('🔴🔴 au serveur : le mail d’origine RELU en base, la même règl
     vi.doUnmock('../db/client');
   });
   it('la route des envois passe la réponse relue aux trois contrôles (20 %, suivis annuels, entretiens) — la règle n’est écrite qu’une fois', () => {
-    const src = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8').replace(/\s+/g, ' ');
+    const src = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8').replace(/\s+/g, ' ');
     expect(src).toContain('const reponse = await reponseRelue(demande.voie, demande.repondAMessageId);');
     expect(src).toContain('refusMailVingtPourcent(vingt.sortieId, [...demande.a, ...demande.cc, ...demande.cci], reponse)');
     expect(src).toContain("{ memeLoue: dest.sorte === 'proprietaire', reponse }");

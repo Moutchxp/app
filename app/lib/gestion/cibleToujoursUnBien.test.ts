@@ -190,8 +190,8 @@ describe('🔴 ② la liste blanche, et les portes qui s’y réfèrent', () => 
     .split('\n').filter((l) => !l.trimStart().startsWith('//')).join('\n');
 
   const PORTES = [
-    'app/(admin)/api/admin/gestion/rattachements/route.ts',
-    'app/(admin)/api/admin/gestion/envois/route.ts',
+    'app/(admin)/api/admin/gestion/rattachements/route-logique.ts',
+    'app/(admin)/api/admin/gestion/envois/route-logique.ts',
   ];
 
   it('🔴🔴 aucune porte d’écriture ne recopie une liste de sortes avec une personne dedans', () => {

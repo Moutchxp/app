@@ -339,7 +339,7 @@ describe('🔒 ⑤ les deux routes', () => {
     const moteur = readFileSync('app/lib/gestion/envoi.ts', 'utf8');
     expect(moteur).toContain('const nonClasse = refusSiNonClasse(d);');
     expect(moteur).toContain("return { ok: false, code: 'invalide', motif: nonClasse };");
-    const route = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const route = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     expect(route).toContain('const nonClasse = refusSiNonClasse(demande);');
     expect(route).toContain("{ status: 422 }");
   });

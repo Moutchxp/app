@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
  * elles se lisent. Monter la route demanderait de doubler Google, et c'est alors la doublure qu'on éprouverait.
  */
 
-const ROUTE = 'app/(admin)/api/admin/gestion/drive/corbeille/route.ts';
+const ROUTE = 'app/(admin)/api/admin/gestion/drive/corbeille/route-logique.ts';
 const route = readFileSync(ROUTE, 'utf8');
 const drive = readFileSync('app/lib/gestion/drive.ts', 'utf8');
 const ecran = readFileSync('app/(admin)/admin/(protected)/gestion/SelecteurFichierDrive.tsx', 'utf8');

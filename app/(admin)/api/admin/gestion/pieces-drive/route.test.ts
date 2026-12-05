@@ -15,7 +15,7 @@ vi.mock('../../../../../lib/gestion/schema', () => ({
   depotsDriveDisponibles: (...a: unknown[]) => schemaMock(...a),
 }));
 
-import { GET, PIECES_DRIVE_MAX } from './route';
+import { GET, PIECES_DRIVE_MAX } from './route-logique';
 
 /**
  * LOT HISTORIQUE-BIEN-1 — CE QUI EST DÉJÀ DANS LE DRIVE, POUR UNE LISTE DE PIÈCES DE PLUSIEURS ÉCHANGES.

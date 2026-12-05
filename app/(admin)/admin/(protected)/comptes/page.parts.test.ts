@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { formaterDate, Chip, DetailContenu, LIBELLE_SERVICE_GESTION, AIDE_SERVICE_GESTION, LIBELLE_VOIR_COMMISSIONS, MENTION_VOIR_COMMISSIONS_SANS_EFFET } from './page';
+import { formaterDate, Chip, DetailContenu, LIBELLE_SERVICE_GESTION, AIDE_SERVICE_GESTION, LIBELLE_VOIR_COMMISSIONS, MENTION_VOIR_COMMISSIONS_SANS_EFFET } from './page-contenu';
 
 describe('formaterDate (M3-4 Lot E)', () => {
   it('null → « jamais »', () => {
@@ -120,7 +120,7 @@ describe('DetailContenu — édition d’identité (M3-4 Lot F2, F-1/F-2)', () =
 });
 
 describe('Aucune couleur bleue dans la page (charte : pas de bleu)', () => {
-  const src = readFileSync('app/(admin)/admin/(protected)/comptes/page.tsx', 'utf8');
+  const src = readFileSync('app/(admin)/admin/(protected)/comptes/page-contenu.tsx', 'utf8');
   it('aucune valeur/classe bleue en dur', () => {
     expect(src).not.toMatch(/blue/i);
     expect(src).not.toMatch(/#0000ff|#00f\b|rgb\(\s*0\s*,\s*0\s*,\s*255/i);
@@ -132,7 +132,7 @@ describe('Aucune couleur bleue dans la page (charte : pas de bleu)', () => {
 });
 
 describe('Libellé de la règle administrateur (M3-4 Lot F1)', () => {
-  const src = readFileSync('app/(admin)/admin/(protected)/comptes/page.tsx', 'utf8');
+  const src = readFileSync('app/(admin)/admin/(protected)/comptes/page-contenu.tsx', 'utf8');
   it('le texte exact figure, dans la colonne d’identité (classe cpt-regle), pas dans la rangée de boutons', () => {
     expect(src).toContain('Un administrateur ne peut pas être désactivé depuis l’interface.');
     expect(src).toContain('cpt-regle');

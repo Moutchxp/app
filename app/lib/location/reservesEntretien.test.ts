@@ -62,7 +62,7 @@ describe('🔴🔴 le contrôle du serveur à l’envoi', () => {
     expect(refusModeleHorsReserve(null, 'urgence')).toBeNull();
   });
   it('la route d’envoi relit la réserve DU MOMENT (le bien, aujourd’hui) et refuse AVANT toute écriture', () => {
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     const i = r.indexOf('const reserve = await reserveDuBien(entretien.lotId);');
     expect(i).toBeGreaterThan(r.indexOf('const entretien = marqueEntretien(corps.entretien);'));
     expect(i).toBeLessThan(r.indexOf('await noterMailEntretien({ lotId: entretien.lotId'));

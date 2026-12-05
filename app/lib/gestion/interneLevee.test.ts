@@ -346,15 +346,15 @@ describe('🔴🔴 ⑧ la trace de la décision de suivi, des deux côtés de la
     ]);
     /* 🔴 LOT GESTION-ONESHOT-BADGE — les quatre champs des mails en one shot ; la route les relit aussi. */
     for (const champ of ['mailsEpargnes', 'mailsEcrases', 'liensAvant', 'sortiesEcrasees', 'marquesEcrasees']) {
-      expect(readFileSync('app/(admin)/api/admin/gestion/suivi/route.ts', 'utf8')).toContain(`Array.isArray(o.${champ})`);
+      expect(readFileSync('app/(admin)/api/admin/gestion/suivi/route-logique.ts', 'utf8')).toContain(`Array.isArray(o.${champ})`);
     }
     /* 🔴 LOT GESTION-DETACHER — `liensDetaches` : les liens sortis parce que leur bien a été décoché ; la route les relit. */
-    expect(readFileSync('app/(admin)/api/admin/gestion/suivi/route.ts', 'utf8')).toContain('liensDetaches: liste(o.liensDetaches)');
+    expect(readFileSync('app/(admin)/api/admin/gestion/suivi/route-logique.ts', 'utf8')).toContain('liensDetaches: liste(o.liensDetaches)');
   });
 
   /** ⚠️ Et la route les relit un par un : un champ oublié là arriverait `null`, donc jamais défait. */
   it('⚠️ la route lit les six champs de la trace', () => {
-    const src = readFileSync('app/(admin)/api/admin/gestion/suivi/route.ts', 'utf8');
+    const src = readFileSync('app/(admin)/api/admin/gestion/suivi/route-logique.ts', 'utf8');
     const debut = src.indexOf('export function traceRecue');
     const corps = src.slice(debut, src.indexOf('\n}', debut));
     for (const champ of ['filId', 'messageId', 'periodeCreee', 'exceptionCreee',

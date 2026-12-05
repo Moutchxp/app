@@ -80,7 +80,7 @@ describe('🔴🔴 le verrou : un seul mécanisme, pour l’historique du bien a
   });
   it('l’historique du bien : un mail parti d’une boîte annexe rattache « Toute la conversation » (anciens mails compris) — les deux boîtes', () => {
     expect(RATTACHEMENT_BOITE_ANNEXE).toEqual({ position: 'conversation', retires: [] });
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     expect(r.match(/demande\.rattachement = \{ \.\.\.RATTACHEMENT_BOITE_ANNEXE \};/g)).toHaveLength(3); // 🔴 (21h28) + les suivis annuels
     expect(r).not.toContain("demande.rattachement = { position: 'suite', retires: [] };");
   });

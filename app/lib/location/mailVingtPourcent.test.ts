@@ -41,7 +41,7 @@ describe('🔴🔴 le contrôle du serveur', () => {
     expect(await refusMailVingtPourcent(7, ['leo@exemple.test'])).toBeNull();
   });
   it('la route d’envoi l’applique aux seuls mails marqués, avant la mise en file comme avant l’envoi direct', () => {
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     const i = r.indexOf('const vingt = marqueVingtPourcent(corps.vingtPourcent);');
     expect(i).toBeGreaterThan(r.indexOf('const habitantVisible = await refusEnvoiHabitants(demande);'));
     expect(i).toBeLessThan(r.indexOf('if (await fileEnvoiDisponible()) {'));
@@ -172,7 +172,7 @@ describe('🔴🔴 les mails envoyés depuis la ligne', () => {
     expect(h.query.mock.calls.at(-1)![1]).toEqual([[7]]);
   });
   it('la route note le lien APRÈS le contrôle « un mail par locataire » (un mail refusé n’est jamais noté)', () => {
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     expect(r.indexOf('await noterMailVingt({ sortieId: vingt.sortieId, cleIdempotence: demande.cleIdempotence, modele: vingt.modele });'))
       .toBeGreaterThan(r.indexOf('const motif = await refusMailVingtPourcent(vingt.sortieId'));
     expect(readFileSync('app/(admin)/admin/(protected)/gestion/Redaction.tsx', 'utf8')).toContain('modele: b.vingtPourcent.modele ?? null');
@@ -199,7 +199,7 @@ describe('🔴🔴 le bien d’un mail parti d’une ligne : celui de la SORTIE 
     expect(await cibleDeLaSortie(999)).toBeNull();
   });
   it('la route REPOSE ce seul bien (ni interne, ni hors gestion) après le contrôle « un mail par locataire », avant la mise en file ; sortie introuvable : refus', () => {
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     const bien = r.indexOf('const bien = await cibleDeLaSortie(vingt.sortieId);');
     expect(bien).toBeGreaterThan(r.indexOf('const motif = await refusMailVingtPourcent(vingt.sortieId'));
     expect(bien).toBeGreaterThan(r.indexOf('demande.cibles = gardees;'));    // après le filet : rien ne peut l'écarter
@@ -284,7 +284,7 @@ describe('🔴🔴 les échanges d’une ligne', () => {
     expect(h.query).not.toHaveBeenCalled();
   });
   it('« les réponses reçues sont rattachées au même bien » : la route pose la portée « Ce mail + futurs échanges » (le chemin de la fenêtre de rattachement)', () => {
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     const i = r.indexOf('demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };'); // 🔴 (19h09) « Toute la conversation », anciens mails compris
     expect(i).toBeGreaterThan(r.indexOf('demande.cibles = ciblesDemandees([bien]);'));
     expect(i).toBeLessThan(r.indexOf('if (await fileEnvoiDisponible()) {'));
@@ -321,7 +321,7 @@ describe('🔴 la marque des mails de restitution', () => {
     expect(f).toContain("const API_ENVOIS = '/api/admin/gestion/envois';");
     expect(f).toContain('vingtPourcent: { sortieId: l.sortieId, modele: m.modele }');
     // la route : noté après le contrôle, classé sur le bien de la sortie, et « Ce mail + futurs échanges » — les réponses suivent le même bien et le même fil
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     const bloc = r.slice(r.indexOf('const vingt = marqueVingtPourcent(corps.vingtPourcent);'), r.indexOf('if (await fileEnvoiDisponible())'));
     expect(bloc).toContain('demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };'); // 🔴 (19h09) « Toute la conversation »
     expect(bloc).toContain('await noterMailVingt({ sortieId: vingt.sortieId, cleIdempotence: demande.cleIdempotence, modele: vingt.modele });');

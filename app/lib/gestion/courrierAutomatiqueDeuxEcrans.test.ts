@@ -35,7 +35,7 @@ import {
 
 const RECEPTION_REPO = readFileSync('app/lib/gestion/receptionRepo.ts', 'utf8');
 const BOITE_REPO = readFileSync('app/lib/gestion/boiteRepo.ts', 'utf8');
-const ROUTE = readFileSync('app/(admin)/api/admin/gestion/reception/route.ts', 'utf8');
+const ROUTE = readFileSync('app/(admin)/api/admin/gestion/reception/route-logique.ts', 'utf8');
 const BRC = readFileSync('app/(admin)/admin/(protected)/gestion/BoiteReception.tsx', 'utf8');
 const BTE = readFileSync('app/(admin)/admin/(protected)/gestion/BoiteMail.tsx', 'utf8');
 const VUE = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');

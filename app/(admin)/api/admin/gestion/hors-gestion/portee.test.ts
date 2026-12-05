@@ -50,8 +50,8 @@ vi.mock('../../../../../lib/gestion/interneMessageRepo', () => ({
   declarerNonInterneDesMessages: async (o: unknown) => { noter('declarerNonInterneDesMessages')(o); return { ok: true, nb: 1 }; },
 }));
 
-const { POST: posterHorsGestion } = await import('./route');
-const { POST: posterInterne, DELETE: retirerInterne } = await import('../interne/route');
+const { POST: posterHorsGestion } = await import('./route-logique');
+const { POST: posterInterne, DELETE: retirerInterne } = await import('../interne/route-logique');
 
 const requete = (corps: unknown) => new Request('http://localhost/x', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps),

@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('server-only', () => ({}));
 const biensDesClients = vi.fn();
 vi.mock('../../../../../lib/gestion/biensDesClientsRepo', () => ({ biensDesClients: (...a: unknown[]) => biensDesClients(...a) }));
-const { ciblesCoherentes, ciblesDemandees } = await import('./route');
+const { ciblesCoherentes, ciblesDemandees } = await import('./route-logique');
 
 const b = (cle: string) => ({ lotId: Number(cle), cle, libelle: `lot ${cle}`, categorie: 'logement', role: 'proprietaire', nom: null });
 beforeEach(() => {

@@ -191,7 +191,7 @@ describe('🔴 branché dans l’envoi : en dernier, au mieux-effort', () => {
   });
   it('les deux portes d’envoi réelles la câblent (travailleur de la file et envoi direct)', () => {
     expect(readFileSync('app/lib/gestion/envoiReel.ts', 'utf8')).toContain('await capturerApresEnvoi(o, () => deps.jetonAcces(), c.origine);');
-    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8'))
+    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8'))
       .toContain("await capturerApresEnvoi(o, () => deps.jetonAcces(), 'envois');");
     vi.restoreAllMocks();
   });

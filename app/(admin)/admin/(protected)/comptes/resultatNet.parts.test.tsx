@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import ComptesPage, { LIBELLE_RESULTAT_NET } from './page';
+import ComptesPage, { LIBELLE_RESULTAT_NET } from './page-contenu';
 
 /**
  * 🔴 Arno (26/10/2026, 428) — PAGE COMPTES : « Accès au Résultat net de l'agence ? » est RATTACHÉE à la tuile Location (dans son bloc, en

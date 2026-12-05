@@ -25,7 +25,7 @@ import {
 
 const CONV = readFileSync('app/(admin)/admin/(protected)/gestion/Conversation.tsx', 'utf8');
 const GESTES = readFileSync('app/(admin)/admin/(protected)/gestion/gestesLigne.ts', 'utf8');
-const ROUTE = readFileSync('app/(admin)/api/admin/gestion/corbeille/route.ts', 'utf8');
+const ROUTE = readFileSync('app/(admin)/api/admin/gestion/corbeille/route-logique.ts', 'utf8');
 
 /* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
    ① 🔴🔴 LA CORBEILLE EXISTANTE, ET RIEN D'AUTRE

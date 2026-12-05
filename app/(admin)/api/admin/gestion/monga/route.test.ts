@@ -45,7 +45,7 @@ vi.mock('../../../../../lib/gestion/mongaClassement', () => ({
   delierLaReference: (...a: unknown[]) => delierLaReference(...a),
 }));
 
-const { GET, POST, referenceRecue } = await import('./route');
+const { GET, POST, referenceRecue } = await import('./route-logique');
 
 const ARNO = { id: 7, libelle: 'Arnaud JOREL' };
 const poste = (corps: unknown) => new Request('http://local/api/admin/gestion/monga', {

@@ -251,7 +251,7 @@ describe('🔴🔴 ④ c’est bien branché, aux deux endroits', () => {
   });
 
   it('🔴🔴 l’ouverture d’un mail passe par le filet', async () => {
-    const route = await lire('app/(admin)/api/admin/gestion/classement/route.ts');
+    const route = await lire('app/(admin)/api/admin/gestion/classement/route-logique.ts');
     expect(route).toContain('rafraichirAvantOuverture(message)');
   });
 

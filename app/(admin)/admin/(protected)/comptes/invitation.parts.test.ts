@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { montrerRenvoi, LIB_RENVOYER_INVITATION, type InvitationVue } from './page';
+import { montrerRenvoi, LIB_RENVOYER_INVITATION, type InvitationVue } from './page-contenu';
 
 // LOT GESTION-INVITATION-ADMIN — le bouton « Renvoyer le mail d'invitation » de la liste des comptes.
 const inv = (o: Partial<InvitationVue> = {}): InvitationVue => ({ active: false, dernierEnvoi: null, mailEtat: null, mailErreur: null, expireLe: null, ...o });
@@ -20,7 +20,7 @@ describe('« Renvoyer le mail d’invitation »', () => {
   });
   it('libellé exact, et la carte affiche la phrase VRAIE du renvoi ; la modale de création dit le sort du mail', () => {
     expect(LIB_RENVOYER_INVITATION).toBe('Renvoyer le mail d’invitation');
-    const src = readFileSync(path.join(process.cwd(), 'app/(admin)/admin/(protected)/comptes/page.tsx'), 'utf8').replace(/\s+/g, ' ');
+    const src = readFileSync(path.join(process.cwd(), 'app/(admin)/admin/(protected)/comptes/page-contenu.tsx'), 'utf8').replace(/\s+/g, ' ');
     expect(src).toContain("fetch(`/api/admin/comptes/${c.id}/invitation`, { method: 'POST' })");
     expect(src).toContain("{invitation.ok ? '✓ ' : '⚠ '}{invitation.phrase}");
     // la fonction existante est conservée : « Régénérer le mot de passe » reste là

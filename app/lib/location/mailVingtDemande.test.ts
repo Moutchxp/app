@@ -90,7 +90,7 @@ describe('🔴 une date saisie entre l’aperçu et l’envoi : jamais redemand�
     expect(refusDemandeDepassee(undefined, { ago: false, cloture: false })).toBeNull();
   });
   it('la route d’envoi relit ce qui manque À L’ENVOI, pour les seuls modèles de demande, avant toute écriture ; la lecture de l’aperçu est la même fonction', () => {
-    const route = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const route = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     expect(route).toContain('const maintenant = await infosADemanderDeLaSortie(vingt.sortieId);');
     expect(route).toContain('refusDemandeDepassee(vingt.demande, maintenant)');
     expect(route.indexOf('refusDemandeDepassee(vingt.demande, maintenant)')).toBeLessThan(route.indexOf('await noterMailVingt('));

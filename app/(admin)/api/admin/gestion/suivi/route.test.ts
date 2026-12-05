@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { choixRecu, classementRecu } from './route';
+import { choixRecu, classementRecu } from './route-logique';
 
 /**
  * ══ 🔴🔴 LOT SUIVI-CONVERSATION — CE QUE LA ROUTE ACCEPTE DU NAVIGATEUR ════════════════════════════════════════

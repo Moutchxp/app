@@ -166,7 +166,7 @@ describe('🔴🔴 la clause SQL', () => {
 describe('🔴🔴 les cinq conséquences demandées par Arno', () => {
   const RAT = readFileSync('app/lib/gestion/rattachementRepo.ts', 'utf8');
   const BOITE = readFileSync('app/lib/gestion/boiteRepo.ts', 'utf8');
-  const ROUTE = readFileSync('app/(admin)/api/admin/gestion/corbeille/route.ts', 'utf8');
+  const ROUTE = readFileSync('app/(admin)/api/admin/gestion/corbeille/route-logique.ts', 'utf8');
 
   /**
    * 🔴🔴 ① ET ② — « À rattacher » : LA FILE ET SES COMPTEURS. C'est ce que ce lot ajoute, et c'est le seul

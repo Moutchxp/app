@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import ComptesPage, { LIBELLE_CREER_COLLABORATEUR, messageCompteCree } from './page';
+import ComptesPage, { LIBELLE_CREER_COLLABORATEUR, messageCompteCree } from './page-contenu';
 
 /**
  * 🔴 Arno (05/11/2026) — LE FORMULAIRE « CRÉER UN COMPTE » REPLIÉ PAR DÉFAUT sur une seule ligne « Créer un nouveau Collaborateur ».

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ChoixSociete } from './page';
+import { ChoixSociete } from './page-contenu';
 
 /**
  * 🔴 TRANSACTION, LOT K (Arno, 28/10/2026) — PAGE COMPTES : le champ Société accepte une troisième valeur « CRITERIMMO et MACJ » (règle

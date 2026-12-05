@@ -121,6 +121,6 @@ describe('🔴🔴 la base : la date d’entrée n’écrase jamais une date exi
     const drive = readFileSync('app/lib/suivis/suiviAnnuelDriveRepo.ts', 'utf8'); // 🔴 (L7) le Drive à part : « server-only », hors de portée des commandes
     expect(drive).toContain('niveauxSousDossier(');
     expect(drive).toContain('deposerCopieDansDossier(');
-    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8')).toContain('const suiviAnnuel = marqueSuivi(corps.entretien);');
+    expect(readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8')).toContain('const suiviAnnuel = marqueSuivi(corps.entretien);');
   });
 });

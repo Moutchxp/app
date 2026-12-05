@@ -35,6 +35,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   `app/lib/garde/clientBoundary.guard.test.ts` attrape désormais ce cas dans la suite ; la preuve curl reste le
   contrôle de dernier recours, parce qu'elle seule exerce le vrai bundler.
 
+- 🔴 **`npm run verif:build` À LA FIN DE CHAQUE LOT** (Arno, 05/12/2026) : `next build` (Turbopack, la construction de la production) puis
+  `next build --webpack` (qui contrôle les exports de chaque page et route), à part dans `.captures/verif-build/`, `tsconfig.json` remis à
+  l'identique. Précédent : 19 pages/routes exportaient des aides refusées par Next depuis le 11/07/2026 — invisible à `npm test`. Une page ou
+  une route n'exporte que ses points d'entrée et sa configuration : la logique et ses aides vont dans `route-logique.ts` / `page-contenu.tsx`.
+
 - **Suite rouge par intermittence ?** Consulter `docs/FLAKES_CONNUS.md` (registre des flakes connus avec
   leur niveau de preuve) AVANT de diagnostiquer : un échec déjà instruit — et ses pistes déjà réfutées — y
   figure, avec la conduite à tenir (p. ex. le flake `certificatPdf.test.ts` dumpe ses buffers dans tmpdir).

@@ -108,8 +108,8 @@ const RACINES: readonly (readonly [string, string])[] = [
   ['Transaction', 'app/(admin)/admin/(protected)/transaction/page.tsx'],
   // MON ESPACE (02/11/2026) — la tuile « Mon espace » (lot 1 : la page d'accueil de l'espace).
   ['Mon espace', 'app/(admin)/admin/(protected)/mon-espace/page.tsx'],
-  ['Audit', 'app/(admin)/admin/(protected)/audit/page.tsx'],
-  ['Administratif — comptes', 'app/(admin)/admin/(protected)/comptes/page.tsx'],
+  ['Audit', 'app/(admin)/admin/(protected)/audit/page-contenu.tsx'],
+  ['Administratif — comptes', 'app/(admin)/admin/(protected)/comptes/page-contenu.tsx'],
   // 🔴 LOT TACHES-ACCEPTATION — « Mes tâches » (réponse aux demandes d’acceptation), sous la même garde que les autres.
   ['Mes tâches', 'app/(admin)/admin/(protected)/taches/page.tsx'],
 ];
@@ -185,7 +185,7 @@ describe('🔴🔴 ② aucune page admin ne repose un plafond de largeur', () =>
       ['Curation', 'app/(admin)/admin/(protected)/curation/CurationCarte.tsx', 'gap:.6rem;max-width:1100px'],
       ['Permis de construire', 'app/(admin)/admin/(protected)/permis/page.tsx', 'maxWidth: 1120'],
       ['Gestion', 'app/(admin)/admin/(protected)/gestion/GestionVue.tsx', '.gst-page{max-width:1120px}'],
-      ['Audit', 'app/(admin)/admin/(protected)/audit/page.tsx', 'maxWidth: 760'],
+      ['Audit', 'app/(admin)/admin/(protected)/audit/page-contenu.tsx', 'maxWidth: 760'],
     ];
     for (const [nom, chemin, plafond] of disparus) {
       const code = readFileSync(chemin, 'utf8')
@@ -216,7 +216,7 @@ describe('⚠️ ③ ce qui est HORS périmètre garde ses plafonds', () => {
    */
   it('⚠️ modales, bulles et cartes isolées gardent leur largeur', () => {
     const temoins: readonly (readonly [string, string])[] = [
-      ['app/(admin)/admin/(protected)/comptes/page.tsx', '.cpt-modale{width:100%;max-width:420px'],
+      ['app/(admin)/admin/(protected)/comptes/page-contenu.tsx', '.cpt-modale{width:100%;max-width:420px'],
       ['app/(admin)/admin/(protected)/internautes/InternautesVue.tsx', 'max-width:240px'],
       ['app/(admin)/admin/(protected)/RevocationWatcher.tsx', '.svv-revoque-carte{width:100%;max-width:360px'],
     ];

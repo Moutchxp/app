@@ -21,7 +21,7 @@ describe('🔴🔴 le garde-fou : jamais un mail de suivi sans le bien de sa lig
     expect(exigerBienDuSuivi([{ sorte: 'lot', cle: 'k', id: 1 }])).toEqual([{ sorte: 'lot', cle: 'k', id: 1 }]);
   });
   it('🔴 la route des envois (« Envoyer un mail », modèle, réponse, répondre à tous, transfert) : refus 422 AVANT tout écrit, aux trois marques (20 %, suivis annuels, entretiens)', () => {
-    const r = lire('app/(admin)/api/admin/gestion/envois/route.ts');
+    const r = lire('app/(admin)/api/admin/gestion/envois/route-logique.ts');
     const garde = "{ const sansBien = refusCiblesSansBien(demande.cibles); if (sansBien !== null) return Response.json({ erreur: sansBien, code: 'invalide' }, { status: 422 }); }";
     expect(r.split(garde).length - 1).toBe(3);
     // chaque garde suit la pose du bien de la ligne, et précède la marque du lien envoi ↔ ligne
@@ -40,7 +40,7 @@ describe('🔴🔴 le garde-fou : jamais un mail de suivi sans le bien de sa lig
   });
   it('🔴 la réponse reçue dans le fil hérite du bien : les envois de suivi portent « toute la conversation » / « la suite », jamais « ce mail seul »', () => {
     expect(RATTACHEMENT_BOITE_ANNEXE.position).toBe('conversation');
-    const r = lire('app/(admin)/api/admin/gestion/envois/route.ts');
+    const r = lire('app/(admin)/api/admin/gestion/envois/route-logique.ts');
     expect(r.split('demande.rattachement = { ...RATTACHEMENT_BOITE_ANNEXE };').length - 1).toBeGreaterThanOrEqual(3);
     for (const f of ['app/lib/location/rappelEntretienRepo.ts', 'app/lib/suivis/relancesSuivisRepo.ts'])
       expect(lire(f)).toContain("rattachement: { position: 'suite', retires: [] }");

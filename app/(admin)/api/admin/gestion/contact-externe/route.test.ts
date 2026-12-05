@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { biensRecus, entier } from './route';
-import { personnesRecues } from '../suivi/route';
+import { biensRecus, entier } from './route-logique';
+import { personnesRecues } from '../suivi/route-logique';
 
 /**
  * ══ 🔴🔴 LOT CONTACTS-EXTERNES — CE QUE LES DEUX ROUTES ACCEPTENT DU NAVIGATEUR ════════════════════════════════

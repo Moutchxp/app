@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleChoix, ciblesDeLaLigne } from './ChoisirCible';
 import { motSorte } from './EncartRattachement';
 import type { LigneResultat } from '../../../../lib/gestion/annuaireRepo';
-import { lireCible, lireIssue, lireMessages, MESSAGES_MAX } from '../../../api/admin/gestion/rattachements/route';
+import { lireCible, lireIssue, lireMessages, MESSAGES_MAX } from '../../../api/admin/gestion/rattachements/route-logique';
 
 /**
  * LOT RATTACHEMENT-1 — LES PARTIES PURES DE L'ÉCRAN ET DE SA ROUTE.

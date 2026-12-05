@@ -118,10 +118,10 @@ describe('🔴 ② au serveur : le DROIT d’envoi décide, depuis la Location c
   });
   it('les routes d’envoi et de brouillons ne refusent plus « depuis la Location », mais gardent TOUTES le contrôle du droit d’envoi', () => {
     const lire = (f: string) => require('node:fs').readFileSync(f, 'utf8') as string;
-    for (const f of ['app/(admin)/api/admin/gestion/envois/route.ts', 'app/(admin)/api/admin/gestion/brouillons/route.ts', 'app/(admin)/api/admin/gestion/brouillons/[id]/pieces/route.ts']) {
+    for (const f of ['app/(admin)/api/admin/gestion/envois/route-logique.ts', 'app/(admin)/api/admin/gestion/brouillons/route.ts', 'app/(admin)/api/admin/gestion/brouillons/[id]/pieces/route.ts']) {
       expect(lire(f), f).not.toMatch(/requeteDepuisLaLocation\(request\)/);
     }
-    for (const f of ['app/(admin)/api/admin/gestion/envois/route.ts', 'app/(admin)/api/admin/gestion/brouillons/route.ts']) {
+    for (const f of ['app/(admin)/api/admin/gestion/envois/route-logique.ts', 'app/(admin)/api/admin/gestion/brouillons/route.ts']) {
       expect((lire(f).match(/if \(!await peutEnvoyerAuNomDeGestion\(request\)\) return refusEnvoi\(\);/g) ?? []).length, f).toBeGreaterThan(0);
     }
     expect(lire('app/lib/gestion/gardeEnvoi.ts')).not.toMatch(/requeteDepuisLaLocation/);

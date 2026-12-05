@@ -166,7 +166,7 @@ describe('🔴🔴 la recherche par nom ne déplace aucune barrière', () => {
 
 describe('🔴🔴 l’historique « Récents » n’écrit rien dans le Drive', () => {
   it('sa route ne parle jamais à Google', () => {
-    const c = code('app/(admin)/api/admin/gestion/pieces-recentes/route.ts');
+    const c = code('app/(admin)/api/admin/gestion/pieces-recentes/route-logique.ts');
     expect(/googleapis|drive\.google|jetonPourRequete|files\.list/.test(c)).toBe(false);
     expect(/method:\s*'(POST|PATCH|PUT|DELETE)'/.test(c)).toBe(false);
     expect(c).toContain('export async function GET');
@@ -175,7 +175,7 @@ describe('🔴🔴 l’historique « Récents » n’écrit rien dans le Drive',
 
   /** 🔒 Le compte vient de la SESSION, jamais d'un paramètre : l'historique d'autrui ne se demande pas. */
   it('🔒 le compte est lu dans la session, pas dans la requête', () => {
-    const c = code('app/(admin)/api/admin/gestion/pieces-recentes/route.ts');
+    const c = code('app/(admin)/api/admin/gestion/pieces-recentes/route-logique.ts');
     expect(c).toContain('auteurDeLaRequete(request)');
     expect(c).not.toMatch(/searchParams\.get\(\s*'compte/);
   });

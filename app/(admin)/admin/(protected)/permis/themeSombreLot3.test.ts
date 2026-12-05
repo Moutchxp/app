@@ -46,7 +46,7 @@ describe('LOT 39 — familles de tokens ambre / bleu / rouge-soft', () => {
       'permis/CaracteristiquesRendu.tsx', 'permis/ContactRendu.tsx', 'permis/CollaborateursRendu.tsx',
       'permis/AutomatisationRendu.tsx', 'permis/ReponsesRendu.tsx', 'permis/SaisinesRendu.tsx',
       'permis/ReglagesRendu.tsx', 'permis/PermisVue.tsx', 'pilotage/page.tsx',
-      'curation/CurationCarte.tsx', 'internautes/InternautesVue.tsx', 'comptes/page.tsx',
+      'curation/CurationCarte.tsx', 'internautes/InternautesVue.tsx', 'comptes/page-contenu.tsx',
     ];
     for (const rel of fichiers) {
       const src = lire(P + rel);

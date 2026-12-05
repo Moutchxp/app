@@ -108,7 +108,7 @@ describe('🔴🔴 les modèles du propriétaire, dans les trois réserves', () 
     expect(M.refusModeleHorsReserve('p_rappel', 'urgence', 'proprietaire')).toMatch(/Urgence — date dépassée/);
     expect(M.marqueEntretien({ lotId: 564, proprietaireId: 40, modele: 'p_rappel' })).toEqual({ lotId: 564, proprietaireId: 40, modele: 'p_rappel' });
     expect(M.marqueEntretien({ lotId: 564, proprietaireId: 40, locataireId: 3 })).toBeNull();
-    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route.ts', 'utf8');
+    const r = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     expect(r).toContain("const horsReserve = refusModeleBiblio('entretiens', entretien.modele, { reserveEntretien: reserve, pour: dest.sorte, categorieEntretien: demandeProprio || (persoE ?? biblioE.modeles.find((m) => m.cle === entretien.modele && !m.supprime))?.reserve === 'demande' ? await categorieDuBien(entretien.lotId) : null }, biblioE);"); // 🔴 (03/12/2026) refusModeleBiblio délègue aux règles d'origine pour un modèle d'origine (🔴 04/12/2026 : sauf catégorie changée)
   });
   it('la migration 533 : un destinataire exactement (locataire OU propriétaire), aucune ligne touchée', () => {
