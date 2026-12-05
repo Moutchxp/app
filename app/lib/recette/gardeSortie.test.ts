@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { depots } = vi.hoisted(() => ({ depots: [] as Record<string, unknown>[] }));
 vi.mock('./boite', async (orig) => ({ ...(await orig<typeof import('./boite')>()), deposerDansBoite: (e: Record<string, unknown>) => { depots.push(e); } }));
 
-const { politiqueSortie, fetchSortant, nomDeBase } = await import('./gardeSortie');
+const { politiqueSortie, fetchSortant, nomDeBase, AGENDA_REEL_RECETTE, agendaDeLAppel, agendaReelPermis } = await import('./gardeSortie');
 const { installerVerrouRecette, retirerVerrouRecette, verrouRecettePose, autoControleRecette } = await import('./installer');
 const { envoyerViaGmail } = await import('../gestion/envoiGmail');
 const { creerPorteAgenda } = await import('../gestion/agendaGoogle');
@@ -202,11 +202,15 @@ describe('🔴🔴 Arno (15/11/2026) — l’exception d’envoi réel de la rec
     expect(reseau).toEqual([]);
     expect(depots.every((d) => d.issue === 'intercepte')).toBe(true);
   });
-  it('🔴 l’agenda et le Drive restent TOUJOURS interceptés, même vers l’adresse permise', async () => {
+  // 🔴🔴 (Arno, 05/12/2026) l'agenda de a.jorel@ seul part désormais pour de vrai (exception d'agenda, testée plus bas) ; le Drive, JAMAIS ; tout autre agenda, jamais
+  it('🔴 le Drive reste TOUJOURS intercepté, même vers l’adresse permise ; un autre agenda aussi ; seul l’agenda de a.jorel@ part (décision du 05/12/2026)', async () => {
     poserEnv(AVEC);
-    await envoyer()('https://www.googleapis.com/calendar/v3/calendars/a.jorel%40sansvisavis.com/events', { method: 'POST', body: JSON.stringify({ attendees: [{ email: MOI }] }) });
     await envoyer()('https://www.googleapis.com/drive/v3/files', { method: 'POST', body: '{}' });
+    await envoyer()('https://www.googleapis.com/calendar/v3/calendars/collegue%40sansvisavis.com/events', { method: 'POST', body: JSON.stringify({ attendees: [{ email: MOI }] }) });
     expect(reseau).toEqual([]);
+    await envoyer()('https://www.googleapis.com/calendar/v3/calendars/a.jorel%40sansvisavis.com/events', { method: 'POST', body: JSON.stringify({ attendees: [{ email: MOI }] }) });
+    expect(reseau).toEqual(['POST https://www.googleapis.com/calendar/v3/calendars/a.jorel%40sansvisavis.com/events']);
+    delete process.env.RECETTE_ENVOI_REEL_VERS;
   });
   it('base qui n’est pas svav_recette : l’exception est ignorée, tout reste intercepté', async () => {
     poserEnv({ ...AVEC, DATABASE_URL: 'postgres://u@localhost/svav_recette_copie' });
@@ -245,5 +249,46 @@ describe('🔴 le bandeau RECETTE nomme l’exception', () => {
     expect(src).toContain('RECETTE — envois réels autorisés vers <span className="svv-adresse-css" data-adresse={reel.adresse}');
     expect(src).toContain("background: reel.actif ? 'var(--color-svv-red)' : 'var(--color-svv-ink)'");
     expect(src).toContain("'RECETTE — aucun envoi réel'");
+  });
+});
+
+describe('🔴🔴 Arno (05/12/2026) — l’exception d’AGENDA de la recette : le SEUL agenda de a.jorel@sansvisavis.com', () => {
+  const MOI = 'a.jorel@sansvisavis.com';
+  const AVEC = { ...RECETTE, RECETTE_ENVOI_REEL_VERS: MOI };
+  const ecrire = () => fetchSortant(faux);
+  const poserEnvAgenda = (e: Record<string, string>) => { delete process.env.RECETTE_ENVOI_REEL_VERS; delete process.env.RECETTE_CLIENT_ESSAI; poserEnv(e); };
+  afterEach(() => { delete process.env.RECETTE_ENVOI_REEL_VERS; delete process.env.RECETTE_CLIENT_ESSAI; });
+  const evenements = (agenda: string) => `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(agenda)}/events`;
+  it('l’agenda permis est écrit en dur ; il doit être NOMMÉ dans l’adresse de l’appel', () => {
+    expect(AGENDA_REEL_RECETTE).toBe(MOI);
+    expect(agendaDeLAppel(evenements(MOI))).toBe(MOI);
+    expect(agendaDeLAppel(`${evenements(MOI)}/abc123?sendUpdates=none`)).toBe(MOI);
+    expect(agendaDeLAppel('https://www.googleapis.com/calendar/v3/calendars/primary/events')).toBe('primary');
+    expect(agendaDeLAppel('https://exemple.fr/calendar/v3/calendars/a.jorel%40sansvisavis.com/events')).toBeNull();
+  });
+  it('🔴 exception des mails active : une écriture dans SON agenda part pour de vrai (création, mise à jour, suppression), tracée', async () => {
+    poserEnvAgenda(AVEC);
+    for (const [methode, url] of [['POST', evenements(MOI)], ['PATCH', `${evenements(MOI)}/evt1`], ['DELETE', `${evenements(MOI)}/evt1`]] as const) {
+      await ecrire()(url, { method: methode, body: methode === 'DELETE' ? undefined : '{}' });
+    }
+    expect(reseau).toEqual([`POST ${evenements(MOI)}`, `PATCH ${evenements(MOI)}/evt1`, `DELETE ${evenements(MOI)}/evt1`]);
+    expect(depots.every((d) => d.canal === 'agenda' && d.issue === 'envoye_reel')).toBe(true);
+  });
+  it('🔴🔴 GARDE-FOU : AUCUNE écriture dans un autre agenda depuis la recette (collègue, « primary », adresse voisine, client d’essai) — tout reste intercepté', async () => {
+    poserEnvAgenda({ ...AVEC, RECETTE_CLIENT_ESSAI: 'arnaud.jorel@gmail.com' });
+    for (const autre of ['jb.pons@sansvisavis.com', 'primary', 'a.jorel@sansvisavis.co', 'xa.jorel@sansvisavis.com', 'arnaud.jorel@gmail.com', 'gestion@criterimmo.fr']) {
+      const r = await ecrire()(evenements(autre), { method: 'POST', body: '{}' });
+      expect(r.status).toBe(200);
+      expect(((await r.json()) as { id: string }).id).toMatch(/^recette/);
+    }
+    expect(reseau).toEqual([]);
+  });
+  it('🔴 sans l’exception des mails (ou hors svav_recette, ou hors recette) : même SON agenda reste intercepté', async () => {
+    for (const env of [RECETTE, { ...AVEC, DATABASE_URL: 'postgres://u@localhost/sansvisavis' }, { ...AVEC, SVAV_RECETTE: '' }]) {
+      poserEnvAgenda(env);
+      await ecrire()(evenements(MOI), { method: 'POST', body: '{}' }).catch(() => null);
+      expect(reseau).toEqual([]);
+    }
+    expect(agendaReelPermis(evenements(MOI), { actif: false, demande: false })).toBe(false);
   });
 });

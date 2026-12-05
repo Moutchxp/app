@@ -28,7 +28,7 @@ const json = (corps: unknown, status = 200) => Response.json(corps, { status, he
 const jetonValable = (j: unknown): j is string => typeof j === 'string' && j.trim() !== '' && j.length <= 200;
 
 async function resume(jeton: string) {
-  const { tache, verdict } = await demandeDuJeton(jeton, 'destinataire');
+  const { tache, verdict, peutRefuser } = await demandeDuJeton(jeton, 'destinataire');
   return {
     tache: tache === null ? null : {
       objet: tache.objet, jour: tache.jour, heure: tache.heure, echeance: echeanceLisible(tache.jour, tache.heure),
@@ -36,6 +36,8 @@ async function resume(jeton: string) {
       demandeur: tache.demandeurLibelle,
     },
     peutRepondre: verdict.ok,
+    // 🔴🔴 Arno (05/12/2026) — déjà acceptée : le lien « Refuser » reste valable jusqu'à l'heure du rendez-vous
+    peutRefuser,
     cause: verdict.ok ? null : verdict.cause,
     message: verdict.ok ? null : verdict.message,
   };

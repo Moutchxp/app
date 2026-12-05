@@ -100,6 +100,8 @@ export function refusChangementDestinataire(statut: StatutAcceptation | null): s
 export interface TacheRecue {
   tacheId: number; objet: string; jour: string; heure: string | null; etat: string; adresseBien: string; note: string | null;
   demandeurLibelle: string; statut: StatutAcceptation; demandeLe: string; reponduLe: string | null; motif: string | null;
+  /** 🔴🔴 Arno (05/12/2026) — déjà acceptée : « Refuser » encore possible (jusqu'à l'heure du rendez-vous) */
+  peutRefuser?: boolean;
 }
 
 /** Le badge, à côté de l'échéance. Un mot avec le signe : jamais un signe seul. */
@@ -296,6 +298,24 @@ export function verdictLien(
   if (tacheEtat !== null && tacheEtat !== 'a_faire') return non('tache_terminee');
   return { ok: true };
 }
+
+/**
+ * 🔴🔴 Arno (05/12/2026) — REFUSER APRÈS AVOIR ACCEPTÉ : « le lien « Refuser » du mail reste valable jusqu'à l'heure du rendez-vous (usage multiple
+ * jusque-là, toujours lié au seul invité concerné) » ; « Mes tâches » propose aussi « Refuser ». Possible seulement pour SA demande (le destinataire),
+ * acceptée, non retirée ni remplacée, la tâche encore à faire, AVANT l'heure du rendez-vous (`limite` : jour + heure à Paris ; sans heure, la fin du jour).
+ * L'expiration du lien (7 jours) ne joue pas ici : la limite est le rendez-vous. Tout le reste du lien ne change pas (une seule acceptation). PUR.
+ */
+export function refusApresAcceptation(
+  d: { statut: string; destinataireId: number | null; inviteRetire?: boolean } | null,
+  tacheEtat: string | null, utilisateurId: number | null, maintenant: Date, limite: string | null,
+): boolean {
+  if (d === null || d.inviteRetire === true || d.statut !== 'acceptee') return false;
+  if (utilisateurId === null || d.destinataireId === null || Number(d.destinataireId) !== Number(utilisateurId)) return false;
+  if (tacheEtat !== null && tacheEtat !== 'a_faire') return false;
+  return limite !== null && maintenant.getTime() < new Date(limite).getTime();
+}
+/** La limite d'un refus après acceptation, en SQL : l'heure du rendez-vous à Paris (sans heure : la fin du jour). */
+export const SQL_LIMITE_REFUS = `((t.jour + coalesce(t.heure, time '23:59:59')) AT TIME ZONE 'Europe/Paris')`;
 
 /** Le motif d'un refus : obligatoire, borné. `null` si valable, sinon le message. PUR. */
 export function erreurMotif(motif: string | null | undefined): string | null {

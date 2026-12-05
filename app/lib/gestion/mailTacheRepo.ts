@@ -221,6 +221,8 @@ export async function messageDeLaDemande(o: {
   a?: readonly string[];
   /** 🔴 LOT GESTION-DECALER-TACHE — invitation après décalage : la date d'avant (mail « Tâche déplacée »). */
   ancienneDate?: { jour: string; heure: string | null; dureeMinutes: number | null };
+  /** 🔴🔴 Arno (05/12/2026) — déplacement d'une mission déjà acceptée : participation maintenue, seul « Refuser ». */
+  maintien?: boolean;
 }): Promise<{ ok: true; m: MessageTache } | { ok: false; motif: string }> {
   const d = await lireDemande(o.demandeId);
   if (d === null) return { ok: false, motif: 'Demande introuvable.' };
@@ -267,7 +269,7 @@ export async function messageDeLaDemande(o: {
       ? { acceptation: { par: d.repondu_par_libelle ?? d.destinataire_libelle, le: iso(d.repondu_le) ?? maintenant.toISOString() } } : {}),
     /* 🔴 LOT GESTION-DECALER-TACHE — la confirmation d'un REFUS dit « Refusée par … » et le motif. */
     ...(o.sorte === 'confirmation' && d.statut === 'refusee' ? { refus: { motif: (d.motif ?? '').trim() } } : {}),
-    ...(o.sorte === 'invitation' && o.ancienneDate ? { deplacement: o.ancienneDate } : {}),
+    ...(o.sorte === 'invitation' && o.ancienneDate ? { deplacement: o.ancienneDate, ...(o.maintien ? { maintien: true } : {}) } : {}),
     piecesExpirentLe: piecesMail.some((p) => !p.jointe && p.lien !== null) ? finLiens.toISOString() : null,
   });
   const adresseCourte = d.lot_id === null ? null : (d.adresse ?? '').trim() || titreLogement(d.adresse, d.commune);

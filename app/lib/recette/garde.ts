@@ -137,6 +137,20 @@ export function intercepter(entree: RequestInfo | URL, init: RequestInit | undef
       return null;
     }
   }
+  /* 🔴🔴 Arno (05/12/2026) — l'exception d'AGENDA de la recette : une écriture dans le SEUL agenda de a.jorel@sansvisavis.com (désigné EN TOUTES
+     LETTRES dans l'adresse de l'appel) part pour de vrai, aux mêmes conditions que l'exception des mails (recette, base `svav_recette`, exception
+     posée). Tout autre agenda (« primary » compris) reste intercepté. Le Drive, toujours. */
+  if (politique === 'recette' && d.canal === 'agenda' && !estAutoControle(init)) {
+    const e = etatEnvoiReel(env, branchementsGarde()?.nomMachine() ?? '');
+    if (agendaReelPermis(url, e)) {
+      const marquee = init !== undefined && (init as Record<symbol, unknown>)[TRACE_ENVOI_REEL] === true;
+      if (!marquee) {
+        try { branchementsGarde()?.trace({ canal: 'agenda', issue: 'envoye_reel', requete: requeteLisible(url, methode), a: AGENDA_REEL_RECETTE }); } catch { /* rien */ }
+        if (init !== undefined) { try { Object.defineProperty(init, TRACE_ENVOI_REEL, { value: true, enumerable: false }); } catch { /* objet figé : rien */ } }
+      }
+      return null;
+    }
+  }
   if (!estAutoControle(init)) {
     try {
       if (politique === 'recette') deposer(url, methode, d, lireCorpsTexte(init));
@@ -153,7 +167,8 @@ export function intercepter(entree: RequestInfo | URL, init: RequestInit | undef
 /* ══ 🔴 Arno (15/11/2026) — L'EXCEPTION D'ENVOI RÉEL DE LA RECETTE (test iPhone) ═════════════════════════════════════════════════════════
  * `RECETTE_ENVOI_REEL_VERS=<adresse>` (désactivée par défaut) : en recette, et SEULEMENT sur la base `svav_recette`, un mail dont TOUS les
  * destinataires (À, Cc, Cci) sont EXACTEMENT cette adresse part pour de vrai. Un seul autre destinataire, un destinataire illisible, aucun
- * destinataire : le mail reste intercepté EN ENTIER (jamais d'envoi partiel). L'agenda et le Drive restent TOUJOURS interceptés. */
+ * destinataire : le mail reste intercepté EN ENTIER (jamais d'envoi partiel). Le Drive reste TOUJOURS intercepté ; l'agenda aussi, sauf le seul agenda de
+ * a.jorel@sansvisavis.com (exception d'agenda du 05/12/2026, `AGENDA_REEL_RECETTE`). */
 export const VARIABLE_ENVOI_REEL = 'RECETTE_ENVOI_REEL_VERS';
 /**
  * 🔴🔴 Arno (05/12/2026, essai réel « compléments propriétaires ») — `RECETTE_CLIENT_ESSAI=<adresse>` : UNE seconde adresse permise, celle qui
@@ -224,6 +239,28 @@ export function envoiReelPermis(destinataires: readonly string[] | null, e: Etat
   const permises = [e.adresse, ...(e.clientEssai ? [e.clientEssai] : [])].filter(dansLaListeBlanche);
   // comparaison EXACTE à la liste blanche (au moment même de l'envoi, quoi que dise l'état lu plus tôt)
   return destinataires.every((x) => permises.includes(x.trim().toLowerCase()) && dansLaListeBlanche(x));
+}
+
+/**
+ * 🔴🔴 Arno (05/12/2026) — L'EXCEPTION D'AGENDA DE LA RECETTE : « une exception pour le seul agenda de a.jorel@sansvisavis.com, sur le même principe que
+ * l'exception des mails, avec un garde-fou testé : aucune écriture dans un autre agenda depuis la recette ». L'agenda permis est écrit ICI, en dur
+ * (jamais lu de l'environnement) ; l'exception des mails doit être active (recette, base `svav_recette`, `RECETTE_ENVOI_REEL_VERS` dans la liste
+ * blanche). L'agenda doit être NOMMÉ dans l'adresse de l'appel (`/calendar/v3/calendars/<agenda>/…`) : « primary », un autre agenda, une adresse
+ * illisible → intercepté.
+ */
+export const AGENDA_REEL_RECETTE = 'a.jorel@sansvisavis.com';
+/** L'agenda désigné par l'adresse d'un appel d'agenda Google (décodé, en minuscules), ou `null`. PUR. */
+export function agendaDeLAppel(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== 'www.googleapis.com' && u.hostname !== 'calendar.googleapis.com') return null;
+    const m = /^\/calendar\/v3\/calendars\/([^/]+)(?:\/|$)/.exec(u.pathname);
+    return m === null ? null : decodeURIComponent(m[1]).trim().toLowerCase();
+  } catch { return null; }
+}
+/** Cette écriture d'agenda peut-elle partir pour de vrai depuis la recette ? Seulement vers l'agenda permis, exception des mails active. PUR. */
+export function agendaReelPermis(url: string, e: EtatEnvoiReel): boolean {
+  return e.actif && agendaDeLAppel(url) === AGENDA_REEL_RECETTE && dansLaListeBlanche(AGENDA_REEL_RECETTE);
 }
 
 const MARQUE_SORTANT = Symbol.for('svav.garde.fetchSortant');

@@ -54,7 +54,7 @@ export default async function MesTachesPage({ searchParams }: { searchParams: Pr
     <section className="svv-page">
       <EnTetePage titre="Mes tâches" intro={INTRO} />
       <MesTaches nom={compte.nom} taches={taches} jeton={j} decisionProposee={d}
-        demande={demande === null ? null : { tache: demande.tache, verdict: demande.verdict }} />
+        demande={demande === null ? null : { tache: demande.tache, verdict: demande.verdict, peutRefuser: demande.peutRefuser }} />
     </section>
   );
 }

@@ -20,6 +20,8 @@ type Statut = "en_attente" | "acceptee" | "refusee";
 interface Resume {
   tache: { objet: string; echeance: string; adresse: string; statut: Statut; demandeur: string } | null;
   peutRepondre: boolean;
+  /** 🔴🔴 Arno (05/12/2026) — déjà acceptée : « Refuser » reste possible jusqu'à l'heure du rendez-vous */
+  peutRefuser?: boolean;
   cause: string | null;
   message: string | null;
 }
@@ -97,7 +99,9 @@ export function ReponseTache({ jeton, decision }: { jeton: string; decision: "ac
 
   // Lien qui ne peut plus agir : déjà utilisé → la réponse enregistrée ; sinon le message clair.
   const afficherResume = (r: Resume) => {
-    if (!r.peutRepondre && r.cause === "deja_utilise" && (r.tache?.statut === "acceptee" || r.tache?.statut === "refusee")) {
+    if (!r.peutRepondre && r.peutRefuser === true && r.tache?.statut === "acceptee" && decision === "refuser") {
+      setEcran({ sorte: "motif", r });
+    } else if (!r.peutRepondre && r.cause === "deja_utilise" && (r.tache?.statut === "acceptee" || r.tache?.statut === "refusee")) {
       setEcran({ sorte: "fait", statut: r.tache.statut, r, deja: true });
     } else if (!r.peutRepondre) {
       setEcran({ sorte: "refus_lien", r });
@@ -154,6 +158,12 @@ export function ReponseTache({ jeton, decision }: { jeton: string; decision: "ac
               ? `Merci !${phraseAgenda(ecran.agenda ?? "")}`
               : "Votre refus est enregistré : la personne qui vous l’a confiée va la réattribuer."}
         </p>
+        {/* 🔴🔴 Arno (05/12/2026) — déjà acceptée : le lien « Refuser » reste valable jusqu'à l'heure du rendez-vous (l'événement quitte alors votre agenda) */}
+        {acceptee && ecran.r.peutRefuser === true && (
+          <button type="button" disabled={envoi} onClick={() => setEcran({ sorte: "motif", r: ecran.r })} className="svv-btn svv-btn-outline mt-4" data-refuser-apres-acceptation>
+            Refuser finalement
+          </button>
+        )}
       </Bloc>
     );
   }

@@ -5,7 +5,7 @@ import { chargerConfigGestion } from './config';
 import { titreLogement } from './annuaireRecherche';
 import type { Auteur } from './gestes';
 import {
-  acceptationInitiale, erreurMotif, verdictLien,
+  acceptationInitiale, erreurMotif, refusApresAcceptation, SQL_LIMITE_REFUS, verdictLien,
   type AcceptationTache, type EtatMail, type StatutAcceptation, type TacheRecue, type VerdictLien,
 } from './acceptationTache';
 import { avecVerrouTest, transportParDefaut, type TransportDemande } from './envoiDemandeTache';
@@ -83,6 +83,8 @@ export interface DemandePosee {
    * invitation neuve (nouvel invité) : son mail ne dit rien de l'ancienne date.
    */
   ancienneDate?: AncienneDate;
+  /** 🔴🔴 Arno (05/12/2026) — déplacement d'une mission DÉJÀ ACCEPTÉE : le mail d'INFORMATION (participation maintenue, seul « Refuser »). */
+  maintien?: boolean;
 }
 
 /** 🔴 LOT GESTION-DECALER-TACHE — la date d'une tâche AVANT son décalage. */
@@ -137,6 +139,23 @@ export async function poserDemande(q: RequeteTx, o: {
   return { demandeId: Number(rows[0].id), statut, jeton, inviteId: o.inviteId ?? null, destinataireLibelle: o.confieeLibelle, ...deplacement };
 }
 
+/**
+ * 🔴🔴 Arno (05/12/2026) — DÉPLACEMENT (date ou heure) d'une mission que l'invité AVAIT ACCEPTÉE : son statut est GARDÉ (l'événement est déplacé dans
+ * son agenda par la synchronisation), et il reçoit un mail d'INFORMATION avec le lien « Refuser ». La base ne garde que l'empreinte du jeton : un NOUVEAU
+ * jeton est posé sur SA demande (toujours acceptée) ; l'ancien lien cesse d'agir. Rien d'autre ne change. Tracé.
+ */
+export async function maintenirApresDeplacement(q: RequeteTx, o: {
+  tacheId: number; inviteId: number; libelle: string; auteur: Auteur; nom: string; ancienneDate: AncienneDate;
+}): Promise<DemandePosee | null> {
+  const jeton = randomBytes(32).toString('base64url');
+  const { rows } = await q<{ id: number }>(
+    `UPDATE gestion_tache_demande SET jeton_empreinte = $2, mail_etat = 'aucun', mail_erreur = NULL
+      WHERE invite_id = $1 AND statut = 'acceptee' RETURNING id::int AS id`, [o.inviteId, empreinteJeton(jeton)]);
+  if (rows[0] === undefined) return null;
+  await tracer(q, o.tacheId, null, { participationMaintenue: o.libelle, raison: 'deplacement' }, o.auteur, o.nom);
+  return { demandeId: Number(rows[0].id), statut: 'acceptee', jeton, inviteId: o.inviteId, destinataireLibelle: o.libelle, ancienneDate: o.ancienneDate, maintien: true };
+}
+
 /* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
    ENVOYER LE MAIL (après la transaction ; un échec n'annule pas la demande, il se DIT)
    ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
@@ -148,6 +167,8 @@ export async function envoyerDemande(
   ancienneDate?: AncienneDate,
   /** 🔴 Arno (10/11/2026) — reçoit l'objet du mail tel qu'il part (la fenêtre de résultat l'affiche). */
   sortie?: { objet?: string },
+  /** 🔴🔴 Arno (05/12/2026) — déplacement d'une mission déjà acceptée : le mail d'information (seul « Refuser »). */
+  maintien?: boolean,
 ): Promise<EtatMail> {
   const reglage = await lireReglageTaches();
   const marquer = async (etat: EtatMail, erreur: string | null = null, gmailId: string | null = null) => {
@@ -165,7 +186,7 @@ export async function envoyerDemande(
   /* 🔴 LOT GESTION-DECALER-TACHE (Arno) — la boîte gestion@ ne reçoit jamais d'invitation : rien ne part vers elle. */
   const vers = (await query<{ e: string | null }>(`SELECT destinataire_email AS e FROM gestion_tache_demande WHERE id = $1`, [demandeId])).rows[0]?.e ?? '';
   if (vers.trim().toLowerCase() === config.adresseGestion.trim().toLowerCase()) return marquer('aucun');
-  const r0 = await messageDeLaDemande({ demandeId, sorte: 'invitation', jeton, de: config.adresseGestion, lecteur, maintenant, ancienneDate });
+  const r0 = await messageDeLaDemande({ demandeId, sorte: 'invitation', jeton, de: config.adresseGestion, lecteur, maintenant, ancienneDate, ...(maintien ? { maintien } : {}) });
   if (!r0.ok) return r0.motif === 'Demande introuvable.' ? 'aucun' : marquer('echec', r0.motif);
   if (sortie) sortie.objet = r0.m.message.objet;
   const r = await t.envoyer(r0.m.message);
@@ -277,7 +298,7 @@ export function agendaApresAcceptation(phraseSynchro: string): 'ajoutee' | 'bien
 export async function envoyerSiBesoin(demande: DemandePosee | null | undefined, sortie?: { objet?: string }): Promise<EtatMail | null> {
   if (!demande || demande.jeton === null) return null;
   try {
-    return await envoyerDemande(demande.demandeId, demande.jeton, null, new Date(), undefined, demande.ancienneDate, sortie);
+    return await envoyerDemande(demande.demandeId, demande.jeton, null, new Date(), undefined, demande.ancienneDate, sortie, demande.maintien === true);
   } catch (e) {
     console.error('[taches/acceptation] préparation du mail impossible', e);
     await query(`UPDATE gestion_tache_demande SET mail_etat = 'echec', mail_le = now(), mail_erreur = $2 WHERE id = $1`,
@@ -296,7 +317,7 @@ export type IssueReponse =
 
 interface LigneDemande {
   id: number; tache_id: number; statut: string; destinataire_id: number | null; destinataire_libelle: string | null;
-  expire_le: Date | null; utilise_le: Date | null; tache_etat: string; invite_retire?: boolean | null;
+  expire_le: Date | null; utilise_le: Date | null; tache_etat: string; invite_retire?: boolean | null; limite_refus?: Date | null;
 }
 
 /**
@@ -323,7 +344,7 @@ export async function repondreDemande(o: {
        (une par invité) : on prend celle de la personne connectée, jamais celle d'un autre invité. */
     const { rows } = await q<LigneDemande>(
       `SELECT d.id::int AS id, d.tache_id::int AS tache_id, d.statut, d.destinataire_id::int AS destinataire_id,
-              d.destinataire_libelle, d.expire_le, d.utilise_le, t.etat AS tache_etat,
+              d.destinataire_libelle, d.expire_le, d.utilise_le, t.etat AS tache_etat, ${SQL_LIMITE_REFUS} AS limite_refus,
               ${avecInvites ? '(i.retire_le IS NOT NULL)' : 'false'} AS invite_retire
          FROM gestion_tache_demande d JOIN gestion_tache t ON t.id = d.tache_id
          ${avecInvites ? 'LEFT JOIN gestion_tache_invite i ON i.id = d.invite_id' : ''}
@@ -345,13 +366,17 @@ export async function repondreDemande(o: {
         expireLe: parJeton ? iso(d.expire_le) : null, utiliseLe: iso(d.utilise_le), inviteRetire: d.invite_retire === true,
       },
       d?.tache_etat ?? null, utilisateur.id, o.maintenant ?? new Date());
-    if (!v.ok) return { ok: false, statut: v.cause === 'autre_personne' ? 403 : 409, message: v.message, cause: v.cause };
+    /* 🔴🔴 Arno (05/12/2026) — refuser APRÈS avoir accepté, jusqu'à l'heure du rendez-vous : par le lien du mail (usage multiple pour ce seul geste)
+       ou par « Mes tâches ». Le reste du verdict ne change pas (une seule acceptation, jamais pour un autre, jamais une demande remplacée). */
+    const apresAcceptation = !v.ok && o.decision === 'refuser' && d !== null && refusApresAcceptation(
+      { statut: d.statut, destinataireId: d.destinataire_id, inviteRetire: d.invite_retire === true }, d.tache_etat, utilisateur.id, o.maintenant ?? new Date(), (d.limite_refus ? iso(d.limite_refus) : null));
+    if (!v.ok && !apresAcceptation) return { ok: false, statut: v.cause === 'autre_personne' ? 403 : 409, message: v.message, cause: v.cause };
     const statut: StatutAcceptation = o.decision === 'accepter' ? 'acceptee' : 'refusee';
     const motif = o.decision === 'refuser' ? (o.motif ?? '').trim() : null;
     await q(
       `UPDATE gestion_tache_demande SET statut = $2, repondu_le = now(), repondu_par_libelle = $3, motif = $4, utilise_le = now()
         WHERE id = $1`, [d!.id, statut, nom, motif]);
-    await tracer(q, d!.tache_id, { acceptation: 'en_attente' },
+    await tracer(q, d!.tache_id, { acceptation: apresAcceptation ? 'acceptee' : 'en_attente' },
       { acceptation: statut, ...(motif ? { motif } : {}), ...(parLien ? { canal: 'lien du mail' } : {}) }, utilisateur, nom);
     await marquerASynchroniser(q, Number(d!.tache_id));
     return {
@@ -369,20 +394,23 @@ export type { TacheRecue } from './acceptationTache';
 
 const SQL_RECUES = `
   SELECT t.id::int AS tache_id, t.objet, to_char(t.jour, 'YYYY-MM-DD') AS jour, to_char(t.heure, 'HH24:MI') AS heure,
-         t.etat, t.note, t.lot_id::int AS lot_id, l.adresse, l.commune, d.demandeur_libelle, d.statut, d.cree_le, d.repondu_le, d.motif
+         t.etat, t.note, t.lot_id::int AS lot_id, l.adresse, l.commune, d.demandeur_libelle, d.statut, d.cree_le, d.repondu_le, d.motif,
+         ${SQL_LIMITE_REFUS} AS limite_refus
     FROM gestion_tache t
     LEFT JOIN gestion_annuaire_lot l ON l.id = t.lot_id
     JOIN gestion_tache_demande d ON d.tache_id = t.id AND d.statut <> 'remplacee'`;
 
 type LigneRecue = { tache_id: number; objet: string; jour: string; heure: string | null; etat: string; note: string | null;
   adresse: string | null; commune: string | null; demandeur_libelle: string; statut: StatutAcceptation; cree_le: Date;
-  repondu_le: Date | null; motif: string | null; lot_id?: number | null };
+  repondu_le: Date | null; motif: string | null; lot_id?: number | null; limite_refus?: Date | null };
 
 const versRecue = (r: LigneRecue): TacheRecue => ({
   tacheId: Number(r.tache_id), objet: r.objet, jour: r.jour, heure: r.heure, etat: r.etat, note: r.note,
   /* 🔴 LOT GESTION-TACHES-SANS-BIEN — sans bien : aucune adresse (jamais « Adresse non renseignée »). */
   adresseBien: r.lot_id === null ? '' : titreLogement(r.adresse, r.commune), demandeurLibelle: r.demandeur_libelle, statut: r.statut,
   demandeLe: iso(r.cree_le) ?? '', reponduLe: iso(r.repondu_le), motif: r.motif,
+  // 🔴🔴 Arno (05/12/2026) — acceptée, encore à faire, avant l'heure du rendez-vous : « Refuser » reste possible (la liste est celle du destinataire)
+  peutRefuser: r.statut === 'acceptee' && r.etat === 'a_faire' && r.limite_refus != null && Date.now() < new Date(r.limite_refus).getTime(),
 });
 
 /** 🔴 SES PROPRES TÂCHES, ET RIEN D'AUTRE : celles dont la demande courante lui est adressée (non annulées). */
@@ -397,12 +425,12 @@ export async function mesTachesRecues(utilisateurId: number): Promise<TacheRecue
  * La demande d'un jeton, pour l'afficher sur la page — avec le verdict pour CETTE personne. `'destinataire'` (page
  * publique du lien, sans connexion) : le verdict est rendu pour le destinataire désigné par le jeton.
  */
-export async function demandeDuJeton(jeton: string, utilisateurId: number | null | 'destinataire'): Promise<{ tache: TacheRecue | null; verdict: VerdictLien }> {
+export async function demandeDuJeton(jeton: string, utilisateurId: number | null | 'destinataire'): Promise<{ tache: TacheRecue | null; verdict: VerdictLien; peutRefuser: boolean }> {
   const avecInvites = await invitesTacheDisponible();
-  const { rows } = await query<LigneRecue & { destinataire_id: number | null; expire_le: Date | null; utilise_le: Date | null; statut_brut: string; invite_retire: boolean | null }>(
+  const { rows } = await query<LigneRecue & { destinataire_id: number | null; expire_le: Date | null; utilise_le: Date | null; statut_brut: string; invite_retire: boolean | null; limite_refus: Date | null }>(
     `SELECT t.id::int AS tache_id, t.objet, to_char(t.jour, 'YYYY-MM-DD') AS jour, to_char(t.heure, 'HH24:MI') AS heure,
             t.etat, t.note, t.lot_id::int AS lot_id, l.adresse, l.commune, d.demandeur_libelle, d.statut, d.statut AS statut_brut, d.cree_le,
-            d.repondu_le, d.motif, d.destinataire_id::int AS destinataire_id, d.expire_le, d.utilise_le,
+            d.repondu_le, d.motif, d.destinataire_id::int AS destinataire_id, d.expire_le, d.utilise_le, ${SQL_LIMITE_REFUS} AS limite_refus,
             ${avecInvites ? '(i.retire_le IS NOT NULL)' : 'false'} AS invite_retire
        FROM gestion_tache_demande d JOIN gestion_tache t ON t.id = d.tache_id LEFT JOIN gestion_annuaire_lot l ON l.id = t.lot_id
        ${avecInvites ? 'LEFT JOIN gestion_tache_invite i ON i.id = d.invite_id' : ''}
@@ -414,7 +442,10 @@ export async function demandeDuJeton(jeton: string, utilisateurId: number | null
   }, r?.etat ?? null, utilisateurId === 'destinataire' ? (r?.destinataire_id ?? null) : utilisateurId, new Date());
   // Une autre personne — ou un ancien invité dont la place a été donnée — ne voit RIEN de la tâche : seulement le refus.
   const cache = !verdict.ok && (verdict.cause === 'autre_personne' || verdict.cause === 'plus_destinee');
-  return { tache: r === undefined || cache ? null : versRecue(r), verdict };
+  // 🔴🔴 Arno (05/12/2026) — déjà acceptée : « Refuser » reste possible jusqu'à l'heure du rendez-vous
+  const peutRefuser = r !== undefined && refusApresAcceptation({ statut: r.statut_brut, destinataireId: r.destinataire_id, inviteRetire: r.invite_retire === true },
+    r.etat ?? null, utilisateurId === 'destinataire' ? (r.destinataire_id ?? null) : utilisateurId, new Date(), (r.limite_refus ? iso(r.limite_refus) : null));
+  return { tache: r === undefined || cache ? null : versRecue(r), verdict, peutRefuser };
 }
 
 /** La demande courante d'une tâche, pour les écrans de Gestion. */

@@ -13,7 +13,7 @@ import { echeanceLisible, horodatageLisible, MESSAGE_SESSION_EXPIREE } from '../
  *
  * ⚠️ AUCUN IMPORT QUI TIRE `pg` : seuls les modules purs entrent ici.
  */
-type Demande = { tache: TacheRecue | null; verdict: VerdictLien };
+type Demande = { tache: TacheRecue | null; verdict: VerdictLien; peutRefuser?: boolean };
 
 export function MesTaches({ nom, taches, jeton, decisionProposee, demande }: {
   nom: string; taches: TacheRecue[]; jeton: string | null; decisionProposee: 'accepter' | 'refuser' | null; demande: Demande | null;
@@ -25,11 +25,16 @@ export function MesTaches({ nom, taches, jeton, decisionProposee, demande }: {
       {demande !== null && (
         <section className="svv-card mtc-demande" aria-label="Demande reçue par mail">
           <h2 className="mtc-titre">Demande reçue par mail</h2>
-          {!demande.verdict.ok && <p className="mtc-alerte" role="alert">{demande.verdict.message}</p>}
+          {!demande.verdict.ok && demande.peutRefuser !== true && <p className="mtc-alerte" role="alert">{demande.verdict.message}</p>}
           {demande.tache !== null && <Resume t={demande.tache} />}
           {demande.verdict.ok && demande.tache !== null && (
             <Reponse cle={{ jeton }} decisionProposee={decisionProposee}
               onRepondu={(statut) => setListe((l) => l.map((x) => (x.tacheId === demande.tache?.tacheId ? { ...x, statut } : x)))} />
+          )}
+          {/* 🔴🔴 Arno (05/12/2026) — déjà acceptée : « Refuser » reste possible jusqu'à l'heure du rendez-vous */}
+          {!demande.verdict.ok && demande.peutRefuser === true && demande.tache !== null && (
+            <Reponse cle={{ jeton }} decisionProposee={decisionProposee} refusSeul
+              onRepondu={(statut) => setListe((l) => l.map((x) => (x.tacheId === demande.tache?.tacheId ? { ...x, statut, peutRefuser: false } : x)))} />
           )}
         </section>
       )}
@@ -43,6 +48,10 @@ export function MesTaches({ nom, taches, jeton, decisionProposee, demande }: {
               {t.statut === 'en_attente' && t.etat === 'a_faire' && (
                 <Reponse cle={{ tacheId: t.tacheId }} decisionProposee={null}
                   onRepondu={(statut) => setListe((l) => l.map((x) => (x.tacheId === t.tacheId ? { ...x, statut } : x)))} />
+              )}
+              {t.statut === 'acceptee' && t.peutRefuser === true && (
+                <Reponse cle={{ tacheId: t.tacheId }} decisionProposee={null} refusSeul
+                  onRepondu={(statut) => setListe((l) => l.map((x) => (x.tacheId === t.tacheId ? { ...x, statut, peutRefuser: false } : x)))} />
               )}
             </li>
           ))}
@@ -68,9 +77,11 @@ function Resume({ t }: { t: TacheRecue }) {
   );
 }
 
-function Reponse({ cle, decisionProposee, onRepondu }: {
+function Reponse({ cle, decisionProposee, onRepondu, refusSeul = false }: {
   cle: { jeton: string | null } | { tacheId: number };
   decisionProposee: 'accepter' | 'refuser' | null;
+  /** 🔴🔴 (Arno, 05/12/2026) une tâche DÉJÀ acceptée : seulement « Refuser… » (jusqu'à l'heure du rendez-vous) */
+  refusSeul?: boolean;
   onRepondu: (statut: 'acceptee' | 'refusee') => void;
 }) {
   const [refuser, setRefuser] = useState(decisionProposee === 'refuser');
@@ -121,9 +132,9 @@ function Reponse({ cle, decisionProposee, onRepondu }: {
         </>
       ) : (
         <div className="mtc-boutons">
-          <button type="button" className="svv-btn mtc-btn" disabled={occupe} onClick={() => void envoyer('accepter')}>
+          {!refusSeul && <button type="button" className="svv-btn mtc-btn" disabled={occupe} onClick={() => void envoyer('accepter')}>
             {occupe ? 'Enregistrement…' : decisionProposee === 'accepter' ? 'Confirmer : j’accepte' : 'Accepter'}
-          </button>
+          </button>}
           <button type="button" className="svv-btn svv-btn-outline mtc-btn" disabled={occupe} onClick={() => setRefuser(true)}>
             Refuser…
           </button>

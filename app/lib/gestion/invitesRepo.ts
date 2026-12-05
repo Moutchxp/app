@@ -5,7 +5,7 @@ import { lireDomainesAutorises } from './comptesGoogleRepo';
 import { lireDomaines } from './googleCollaborateur';
 import { collaborateursPourTache, type CollaborateurTache } from './taches';
 import { acceptationInitiale, attenteAvantRenvoi, messageAttenteRenvoi, refusChangementDestinataire, type EtatMail, type InviteTache, type StatutAcceptation } from './acceptationTache';
-import { poserDemande, type AncienneDate, type DemandePosee, type RaisonDemande } from './acceptationRepo';
+import { maintenirApresDeplacement, poserDemande, type AncienneDate, type DemandePosee, type RaisonDemande } from './acceptationRepo';
 import { marquerASynchroniser } from './agendaSynchroRepo';
 import { invitesTacheDisponible } from './schema';
 
@@ -140,6 +140,17 @@ export async function alignerInvites(q: RequeteTx, o: {
       if (deja.rang !== rang) await q(`UPDATE gestion_tache_invite SET rang = $2 WHERE id = $1`, [deja.inviteId, rang]);
       if (!o.relancer) continue;
       if (acceptationInitiale(p.id, o.auteur.id) === 'acceptee' && deja.statut === 'acceptee') continue;
+      /* 🔴🔴 Arno (05/12/2026) — DÉPLACEMENT : ceux qui avaient ACCEPTÉ (le créateur « Confirmé » compris) GARDENT leur statut ; leur événement est
+         déplacé dans leur agenda (synchronisation) et ils reçoivent un mail d'INFORMATION (nouvelle date, lien « Refuser »). Les « Refusé » ne
+         reçoivent rien. Les « En attente » restent en attente : leur invitation porte la nouvelle date (la relance ci-dessous, comme avant). */
+      if (deja.statut === 'acceptee') {
+        if (o.ancienneDate) {
+          const m = await maintenirApresDeplacement(q, { tacheId: o.tacheId, inviteId: deja.inviteId, libelle: p.libelle, auteur: o.auteur, nom: o.nom, ancienneDate: o.ancienneDate });
+          if (m !== null) demandes.push(m);
+        }
+        continue;
+      }
+      if (deja.statut === 'refusee') continue;
       demandes.push(await poserDemande(q, {
         tacheId: o.tacheId, confieeA: p.id, confieeLibelle: p.libelle, auteur: o.auteur, nom: o.nom, inviteId: deja.inviteId, raison: 'relance',
         ...(o.ancienneDate ? { ancienneDate: o.ancienneDate } : {}),

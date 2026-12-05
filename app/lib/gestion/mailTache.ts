@@ -84,6 +84,11 @@ export interface ContenuMailTache {
    * Le mail dit « Tâche déplacée », l'ancienne date barrée, la nouvelle en évidence. Absent pour un invité NOUVEAU.
    */
   deplacement?: { jour: string; heure: string | null; dureeMinutes: number | null };
+  /**
+   * 🔴🔴 Arno (05/12/2026) — déplacement d'une mission que l'invité AVAIT ACCEPTÉE : sa participation est MAINTENUE (statut gardé), l'événement est
+   * déplacé dans son agenda ; le mail l'en INFORME, avec le seul lien « Refuser » (valable jusqu'à l'heure du rendez-vous). Jamais « Accepter ».
+   */
+  maintien?: boolean;
   /** Récapitulatif : la tâche est-elle dans son agenda ? */
   agenda?: 'ajoutee' | 'bientot' | 'sans_agenda';
   /** « (lien valable sur l'ordinateur où tourne l'application) » quand l'adresse de base est locale. */
@@ -166,6 +171,7 @@ export const PREFIXE_OBJET_DEPLACEMENT = 'Tâche déplacée — ';
 
 /** La salutation, selon la sorte du mail. PUR. */
 function salutation(c: ContenuMailTache): string {
+  if (c.sorte === 'invitation' && c.deplacement && c.maintien) return `Bonjour ${c.destinataire}, la mission que vous avez acceptée a été déplacée. Votre participation est maintenue : l’événement est déplacé dans votre agenda. Si vous ne pouvez plus y participer, vous pouvez la refuser ci-dessous.`;
   if (c.sorte === 'invitation' && c.deplacement) return `Bonjour ${c.destinataire}, la mission suivante a été déplacée. Merci d’accepter ou de refuser la nouvelle date :`;
   if (c.sorte === 'invitation') return `Bonjour ${c.destinataire}, vous êtes invité(e) à une mission :`;
   if (c.sorte === 'recapitulatif') return `Bonjour ${c.destinataire}, voici le récapitulatif de la mission que vous avez acceptée :`;
@@ -191,7 +197,7 @@ function texteMail(c: ContenuMailTache): string {
     if (c.refus) l.push(`Motif du refus : ${c.refus.motif}`);
     l.push('');
   }
-  if (c.sorte === 'invitation' && c.deplacement) l.push('TÂCHE DÉPLACÉE', '');
+  if (c.sorte === 'invitation' && c.deplacement) l.push(c.maintien ? 'TÂCHE DÉPLACÉE — PARTICIPATION MAINTENUE' : 'TÂCHE DÉPLACÉE', '');
   l.push(EN_TETE_SERVICE, `Invitation envoyée par ${c.expediteur}`, `Demande du ${horodatageMail(c.demandeLe)}`, '');
   l.push(salutation(c));
   if (c.deplacement) {
@@ -226,7 +232,12 @@ function texteMail(c: ContenuMailTache): string {
       l.push(`Liens de téléchargement valables jusqu’au ${horodatageMail(c.piecesExpirentLe)}.`);
     }
   }
-  if (c.sorte === 'invitation' && c.liens) {
+  if (c.sorte === 'invitation' && c.liens && c.maintien) {
+    section('Vous ne pouvez plus y participer ?');
+    l.push(`Refuser : ${c.liens.refuser}`);
+    if (c.mentionLiens) l.push(c.mentionLiens);
+    l.push('', 'Ce lien est personnel ; il reste valable jusqu’à l’heure du rendez-vous. Aucune connexion n’est demandée : votre refus n’est enregistré qu’après « Confirmer ».');
+  } else if (c.sorte === 'invitation' && c.liens) {
     section('Votre réponse');
     l.push(`Accepter : ${c.liens.accepter}`, `Refuser : ${c.liens.refuser}`);
     if (c.mentionLiens) l.push(c.mentionLiens);
@@ -275,7 +286,7 @@ function htmlMail(c: ContenuMailTache): string {
   // 🔴 LOT GESTION-DECALER-TACHE — invitation après décalage : le bandeau « Tâche déplacée ».
   if (c.sorte === 'invitation' && c.deplacement) {
     r.push(`<tr><td style="background:#fff4e0;border-bottom:1px solid ${LIGNE};border-radius:10px 10px 0 0;padding:12px 24px;${POLICE};font-size:17px;font-weight:bold;color:#8a5a00">`
-      + `Tâche déplacée</td></tr>`);
+      + `${c.maintien ? 'Tâche déplacée — participation maintenue' : 'Tâche déplacée'}</td></tr>`);
   }
   // 1. En-tête.
   r.push(`<tr><td style="padding:20px 24px 14px;border-bottom:3px solid ${ROUGE};${POLICE}">`
@@ -332,7 +343,14 @@ function htmlMail(c: ContenuMailTache): string {
         ? `<div style="margin-top:6px;font-size:13px;color:${GRIS}">Liens de téléchargement valables jusqu’au ${echapper(horodatageMail(c.piecesExpirentLe))}.</div>` : '')));
   }
   // 9. Boutons, ou confirmation.
-  if (c.sorte === 'invitation' && c.liens) {
+  if (c.sorte === 'invitation' && c.liens && c.maintien) {
+    r.push(titreSection('Vous ne pouvez plus y participer ?'));
+    r.push(`<tr><td style="padding:2px 24px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
+      + bouton(c.liens.refuser, 'Refuser', ROUGE) + `</tr></table></td></tr>`);
+    if (c.mentionLiens) r.push(bloc(`<div style="font-size:13px;color:${GRIS}">${echapper(c.mentionLiens)}</div>`));
+    r.push(bloc(`<div style="font-size:13px;color:${GRIS};margin-top:6px">Ce lien est personnel ; il reste valable jusqu’à l’heure du rendez-vous. `
+      + `Aucune connexion n’est demandée : votre refus n’est enregistré qu’après « Confirmer ».</div>`));
+  } else if (c.sorte === 'invitation' && c.liens) {
     r.push(titreSection('Votre réponse'));
     r.push(`<tr><td style="padding:2px 24px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
       + bouton(c.liens.accepter, 'Accepter', VERT) + bouton(c.liens.refuser, 'Refuser', ROUGE) + `</tr></table></td></tr>`);
