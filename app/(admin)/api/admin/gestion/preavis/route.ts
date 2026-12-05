@@ -1,10 +1,10 @@
 import 'server-only';
 import { depsNonLusCibles } from '../../../../../lib/gestion/lectureGmailReel';
 import { exigerCompteActif } from '../../../../../lib/admin/garde';
-import { preavisEnCours } from '../../../../../lib/location/preavisRepo';
-import { avecPrevisites } from '../../../../../lib/location/previsiteRepo';
-import { avecReponsesRdv, versionRdv } from '../../../../../lib/location/reponsesRdvRepo';
-import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../../lib/location/minutesRdvRepo';
+import { lireSuiviPreavis } from '../../../../../lib/location/suiviPreavisRepo';
+import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
+import { exigerAdministrateur } from '../../../../../lib/admin/garde';
+import { versionRdv } from '../../../../../lib/location/reponsesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
 import { infosADemanderDeLaSortie, lireSuiviVingtPourcent, pastillesVingt } from '../../../../../lib/location/vingtPourcentRepo';
 import { lectureSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
@@ -36,8 +36,10 @@ export async function GET(request: Request): Promise<Response> {
     if (p.get('rdvVersion') !== null) return Response.json({ etat: 'ok', data: { version: await versionRdv() } }, { headers: ENTETES });
     // 🔴 Arno (18/11/2026, 495) — + la réponse des locataires à chaque rendez-vous (le même cartouche qu'en Location ; sans la 495 : rien de plus)
     if (p.get('preavisEnCours') !== null) {
-      // 🔴 Arno (18/11/2026) — + les minutes autorisées des rendez-vous (réglage 498 ; sans lui : 00, 15, 30, 45)
-      return Response.json({ etat: 'ok', data: { ...(await avecReponsesRdv(await avecPrevisites(await preavisEnCours()))), minutesRdv: await minutesRdvAutorisees(), plageRdv: await plageRdvAutorisee(), dureesRdv: await dureesRdvReglees() } }, { headers: ENTETES });
+      // 🔴🔴 Arno (05/12/2026) — UN SEUL état du suivi des préavis : la MÊME lecture que la Location (`lireSuiviPreavis`). Avant, cette route lisait
+      // `preavisEnCours` sans argument, donc SANS les préavis de TEST de la personne connectée (Gestion « Tous (4) » contre Location « Tous (9) » en recette).
+      const moi = await auteurDeLaRequete(request);
+      return Response.json({ etat: 'ok', data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) }) }, { headers: ENTETES });
     }
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi (lecture seule : rien n'est envoyé ni écrit)
     if (p.get('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });

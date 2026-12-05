@@ -23,7 +23,7 @@ import { apercuAlertes } from '../../../../lib/location/alerteEntretienRepo';
 import { lireInterrupteurDate } from '../../../../lib/location/alerteDateEntretienRepo';
 import { passeAlerteVingt } from '../../../../lib/location/alerteVingtRepo';
 import { annulerRestitution, enregistrerRestitution } from '../../../../lib/location/restitutionVingtRepo';
-import { annulerPreavis, annulerPreavisGroupe, corrigerPreavis, corrigerPreavisGroupe, enregistrerEtatDesLieux, PREAVIS_GROUPE_MAX, lireChoix, preavisDuBail, preavisEnCours } from '../../../../lib/location/preavisRepo';
+import { annulerPreavis, annulerPreavisGroupe, corrigerPreavis, corrigerPreavisGroupe, enregistrerEtatDesLieux, PREAVIS_GROUPE_MAX, lireChoix, preavisDuBail } from '../../../../lib/location/preavisRepo';
 import { auteurDeLaRequete } from '../../../../lib/gestion/auteur';
 import type { RepartitionCoordonnee } from '../../../../lib/gestion/annuaireEdition';
 import { archiverPersonne, modifierPersonne, separerPersonne } from '../../../../lib/gestion/annuaireEditionRepo';
@@ -58,16 +58,16 @@ import {
   annulerSortie, bauxDuLocataire, corrigerSortie, encartDuBail, enregistrerSortie, lireBail, notifierSortie, rechercherOccupants, rechercherSortiesEnregistrees,
 } from '../../../../lib/location/sortieLocatairesRepo';
 import { apercuEdls, confiablesEdls, deplacerEdls, planifierEdls, reattribuerEdls } from '../../../../lib/location/edlsRepo';
-import { apercuLocatairesEdls, avecReponsesRdv, confirmerSansDemande, envoyerMailLocatairesEdls, validerRdvALaMain, versionRdv } from '../../../../lib/location/reponsesRdvRepo';
+import { apercuLocatairesEdls, confirmerSansDemande, envoyerMailLocatairesEdls, validerRdvALaMain, versionRdv } from '../../../../lib/location/reponsesRdvRepo';
 import { lireChoixLocataires, MOTIF_CHOIX_LOCATAIRES } from '../../../../lib/location/reponsesRdv';
 import { refusMinutesRdv, refusPlageRdv } from '../../../../lib/location/minutesRdv';
 import { etatDuRdv, prevenirCollaborateurInitial, tacheDuRdvPreavis } from '../../../../lib/gestion/modificationRdvRepo';
 import { MOTIF_RDV_NON_MODIFIABLE, rdvModifiable } from '../../../../lib/gestion/modificationRdv';
 import { envoyerLienCompteRenduMaintenant } from '../../../../lib/location/previsiteAuto';
-import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../lib/location/minutesRdvRepo';
+import { minutesRdvAutorisees, plageRdvAutorisee } from '../../../../lib/location/minutesRdvRepo';
 import { apercuValidationSortie, demandeValidationDuCorps, validerSortieEdls, agPourSortie } from '../../../../lib/location/validationSortieRepo';
 import {
-  apercuCompteRendu, apercuRdvPrevisite, apercuRefus, avecPrevisites, collegesPrevisite, deplacerPrevisite, destinatairesCompteRendu, envoyerCompteRendu, envoyerMailLocatairesPrevisite,
+  apercuCompteRendu, apercuRdvPrevisite, apercuRefus, collegesPrevisite, deplacerPrevisite, destinatairesCompteRendu, envoyerCompteRendu, envoyerMailLocatairesPrevisite,
   envoyerRefus, programmerPrevisite, reaffecterPrevisite, texteRefusPropose,
 } from '../../../../lib/location/previsiteRepo';
 import { apercuMailsPreavis, apercuMailsSortie, destinatairesPourInfo, envoyerMailsSortie, enregistrerPreavisAvecMails, envoyerMailSortieAdhoc, logementDe, partenairesDeSortie } from '../../../../lib/location/mailsPreavisSortieRepo';
@@ -75,9 +75,10 @@ import { envoyerInvitationsCollegues, renvoyerInvitationsNonParties } from '../.
 import { enregistrerAnneeTf, historiqueTaxeFonciere, reglageAnneeTf, taxeFonciereDisponible } from '../../../../lib/location/taxeFonciereRepo';
 import { synchroniserApresGeste } from '../../../../lib/gestion/agendaSynchroRepo';
 import { avecPerimetreTest, perimetreCourant } from '../../../../lib/location/perimetreTest';
-import { creerPreavisTest, perimetreDuGeste, supprimerPreavisTest, testDisponible } from '../../../../lib/location/preavisTestRepo';
+import { creerPreavisTest, perimetreDuGeste, supprimerPreavisTest } from '../../../../lib/location/preavisTestRepo';
 import { planifierInvitationTest } from '../../../../lib/location/preavisTestInvitation';
 import { exigerAdministrateur } from '../../../../lib/admin/garde';
+import { lireSuiviPreavis } from '../../../../lib/location/suiviPreavisRepo';
 import { ficheDuBienPourBail, refusSansRegroupement } from '../../../../lib/location/regroupementRepo';
 import { planifierBail } from '../../../../lib/location/regroupement';
 import { conditionsEntreeDisponible, schemaConditionsEntree } from '../../../../lib/location/conditionsEntreeRepo';
@@ -278,12 +279,10 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (18/11/2026, 2e lot) — l'empreinte des rendez-vous (réponses des locataires et des collègues) : l'écran ne relit que si elle change.
     if (p('rdvVersion') !== null) return Response.json({ etat: 'ok', data: { version: await versionRdv() } }, { headers: ENTETES });
     if (p('preavisEnCours') !== null) {
+      // 🔴🔴 Arno (05/12/2026) — UN SEUL état du suivi des préavis : la MÊME lecture que la Gestion (`lireSuiviPreavis`) ; préavis de TEST de la personne
+      // connectée compris, réponses des locataires (495), minutes / plage / durées des rendez-vous, le droit de créer un préavis de test.
       const moi = await auteurDeLaRequete(request);
-      // 🔴 Arno (18/11/2026, 495) — + la réponse des LOCATAIRES à chaque rendez-vous (cartouche « Locataires : … ») ; sans la 495 : telles quelles.
-      const lignes = await avecReponsesRdv(await avecPrevisites(await preavisEnCours({ tests: { visiteur: moi.id } })));
-      const administrateur = !('refus' in (await exigerAdministrateur(request)));
-      // 🔴 Arno (18/11/2026) — + les minutes autorisées des rendez-vous (réglage 498 ; sans lui : 00, 15, 30, 45)
-      return Response.json({ etat: 'ok', data: { ...lignes, preavisTest: { administrateur, disponible: administrateur && await testDisponible() }, minutesRdv: await minutesRdvAutorisees(), plageRdv: await plageRdvAutorisee(), dureesRdv: await dureesRdvReglees() } }, { headers: ENTETES });
+      return Response.json({ etat: 'ok', data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) }) }, { headers: ENTETES });
     }
     // 🔴🔴 Arno (04/12/2026, 552) — la taxe foncière d'un bien : son historique (une ligne par année) et les trois dates réglables — LECTURE SEULE.
     if (p('taxeFonciere') !== null) {

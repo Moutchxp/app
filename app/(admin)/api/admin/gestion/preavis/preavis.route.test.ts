@@ -7,12 +7,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let droitGestion = true;
 vi.mock('../../../../../lib/admin/garde', () => ({
   exigerCompteActif: async (_r: Request, module: string) => (module === 'gestion' && !droitGestion ? new Response(null, { status: 403 }) : null),
+  exigerAdministrateur: async () => ({ ok: true }),
 }));
+// 🔴🔴 (Arno, 05/12/2026) un seul suivi : la personne connectée (ses préavis de TEST), comme la Location
+vi.mock('../../../../../lib/gestion/auteur', () => ({ auteurDeLaRequete: async () => ({ id: 2, libelle: 'Arnaud Jorel' }) }));
+vi.mock('../../../../../lib/location/preavisTestRepo', () => ({ testDisponible: async () => true }));
 const LIGNES = { disponible: true, etatDesLieux: true, planification: true, lignes: [{ cle: 'A' }] };
-const preavisEnCours = vi.fn(async () => LIGNES);
+const preavisEnCours = vi.fn(async (_o?: unknown) => LIGNES);
 const avecPrevisites = vi.fn(async (r: unknown) => ({ ...(r as object), previsite: true }));
 const encartDuBail = vi.fn(async (id: number) => (id === 11 ? { lotId: 7 } : null));
-vi.mock('../../../../../lib/location/preavisRepo', () => ({ preavisEnCours: () => preavisEnCours() }));
+vi.mock('../../../../../lib/location/preavisRepo', () => ({ preavisEnCours: (o?: unknown) => preavisEnCours(o) }));
 vi.mock('../../../../../lib/location/previsiteRepo', () => ({ avecPrevisites: (r: unknown) => avecPrevisites(r) }));
 vi.mock('../../../../../lib/location/sortieLocatairesRepo', () => ({ encartDuBail: (id: number) => encartDuBail(id) }));
 
@@ -22,12 +26,13 @@ const get = (q: string) => route.GET(new Request(`http://localhost/api/admin/ges
 beforeEach(() => { droitGestion = true; preavisEnCours.mockClear(); avecPrevisites.mockClear(); encartDuBail.mockClear(); });
 
 describe('la lecture des préavis côté Gestion', () => {
-  it('compte Gestion : la même donnée que la Location (preavisEnCours + avecPrevisites)', async () => {
+  it('compte Gestion : la même donnée que la Location (`lireSuiviPreavis` : préavis de TEST de la personne connectée compris)', async () => {
     const r = await get('preavisEnCours=1');
     expect(r.status).toBe(200);
     // 🔴 Arno (18/11/2026) — + les minutes autorisées des rendez-vous (sans la 498 : 00, 15, 30, 45)
-    expect(await r.json()).toEqual({ etat: 'ok', data: { ...LIGNES, previsite: true, minutesRdv: [0, 15, 30, 45], plageRdv: { debutMin: '08:00', debutMax: '20:00', finMax: '21:00' }, dureesRdv: { durees: [15, 30, 45, 60], defaut: 30, defauts: { previsite: 30, edl: 60, rdvTache: 30, tache: 15 } } } });
+    expect(await r.json()).toEqual({ etat: 'ok', data: { ...LIGNES, previsite: true, preavisTest: { administrateur: true, disponible: true }, minutesRdv: [0, 15, 30, 45], plageRdv: { debutMin: '08:00', debutMax: '20:00', finMax: '21:00' }, dureesRdv: { durees: [15, 30, 45, 60], defaut: 30, defauts: { previsite: 30, edl: 60, rdvTache: 30, tache: 15 } } } });
     expect(preavisEnCours).toHaveBeenCalledTimes(1);
+    expect(preavisEnCours).toHaveBeenCalledWith({ tests: { visiteur: 2 } }); // 🔴 05/12 : avant, `preavisEnCours()` — sans les préavis de TEST
     expect(avecPrevisites).toHaveBeenCalledWith(LIGNES);
   });
   it('l’encart du logement de la ligne dépliée', async () => {
@@ -38,6 +43,14 @@ describe('la lecture des préavis côté Gestion', () => {
     droitGestion = false;
     expect((await get('preavisEnCours=1')).status).toBe(403);
     expect(preavisEnCours).not.toHaveBeenCalled();
+  });
+  it('🔴🔴 05/12 — UN SEUL ÉTAT : les deux routes (Gestion, Location) rendent `lireSuiviPreavis`, et rien d’autre pour `preavisEnCours=1`', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['app/(admin)/api/admin/gestion/preavis/route.ts', 'app/(admin)/api/admin/location/route.ts']) {
+      const src = readFileSync(f, 'utf8');
+      expect(src).toContain("data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) })");
+      expect(src).not.toMatch(/preavisEnCours\(/); // plus aucune lecture propre à une vue
+    }
   });
   it('🔴 AUCUNE ÉCRITURE atteignable : la route n’exporte que GET', () => {
     expect(Object.keys(route).filter((k) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(k))).toEqual([]);

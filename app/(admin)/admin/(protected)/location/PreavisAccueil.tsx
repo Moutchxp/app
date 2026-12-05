@@ -147,7 +147,9 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
   /* 🔴🔴 Arno (15/11/2026) — le TRI CHRONOLOGIQUE DES RENDEZ-VOUS (défaut : plus proches d'abord), mémorisé sur l'appareil par écran ; actif, il
      prime sur les tris du panneau ; choisir un tri du panneau le désactive. */
   // 🔴 (15/11/2026) mémoire VERSIONNÉE (clé .v2) : une valeur d'un format ancien ou invalide est ignorée, le défaut « plus proches d'abord » revient
-  const cleTriRdv = `svav.preavis.triRdv.v2:${plein ? 'plein' : 'bloc'}:${lecture}`;
+  // 🔴🔴 Arno (05/12/2026) — un seul suivi, MÊME ORDRE dans toutes les vues : la mémoire du tri RDV et du filtre est COMMUNE à la Location et à la Gestion
+  // (celle de la Location, gardée telle quelle ; avant, la Gestion avait la sienne)
+  const cleTriRdv = `svav.preavis.triRdv.v2:${plein ? 'plein' : 'bloc'}:location`;
   const [triRdv, setTriRdv] = useState<ModeTriRdv>(MODE_TRI_RDV_DEFAUT);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { let v: ModeTriRdv = MODE_TRI_RDV_DEFAUT; try { v = lireModeTriRdv(window.localStorage.getItem(cleTriRdv)); } catch { /* sans stockage */ } setTriRdv(v); }, [cleTriRdv]);
@@ -183,7 +185,7 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
   // 🔴 Arno (15/11/2026) — le filtre des STATUTS de ligne (arbre validé par Arno ; vide : tous ; « Alerte préavis » gardé à part).
   const [filtre, setFiltre] = useState<Set<FiltreLigne>>(new Set());
   // 🔴 (15/11/2026) le filtre choisi est MÉMORISÉ sur cet appareil (par écran), comme le tri
-  const cleFiltre = `svav.preavis.filtre:${plein ? 'plein' : 'bloc'}:${lecture}`;
+  const cleFiltre = `svav.preavis.filtre:${plein ? 'plein' : 'bloc'}:location`;
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { try { const v = JSON.parse(window.localStorage.getItem(cleFiltre) ?? '[]') as unknown; if (Array.isArray(v)) setFiltre(new Set(v.filter(estFiltreLigne))); } catch { /* sans stockage */ } }, [cleFiltre]);
   const choisirFiltre = (f: Set<FiltreLigne>): void => { setFiltre(f); try { window.localStorage.setItem(cleFiltre, JSON.stringify([...f])); } catch { /* sans stockage */ } };
@@ -316,7 +318,8 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
           {/* 🔴 Arno (14/11/2026, 473) — « Préavis de test » : discret, réservé aux administrateurs (écran Location seulement). */}
           {/* 🔴 (15/11/2026) la ligne juste au-dessus de la liste : « Préavis de test » à gauche, le tri chronologique des rendez-vous à droite */}
           <div className="pva-avant-liste">
-            <div className="pva-avant-liste-gauche">{lecture === 'location' && d!.preavisTest?.administrateur === true && <CreerPreavisTest disponible={d!.preavisTest.disponible} apres={(m) => { setBilan(m); apresGeste(); }} />}</div>
+            <div className="pva-avant-liste-gauche">{/* 🔴🔴 Arno (05/12/2026) — un seul suivi : « Créer un préavis de test » dans TOUTES les vues (avant : Location seule) ; il écrit par la
+                route Location : au droit « Location » (`ecriture`) */}{ecriture && d!.preavisTest?.administrateur === true && <CreerPreavisTest disponible={d!.preavisTest.disponible} apres={(m) => { setBilan(m); apresGeste(); }} />}</div>
             <button type="button" className="pva-tri-rdv" aria-label={`${LIBELLE_TRI_RDV[triRdv]} — toucher pour changer`} title="Tri chronologique des rendez-vous"
               onClick={() => { const m = modeTriRdvSuivant(triRdv); choisirTriRdv(m); }} data-tri-rdv={triRdv}>
               <Icone nom="horloge" taille={20} /><span>{LIBELLE_TRI_RDV[triRdv]}</span></button>
