@@ -14,7 +14,7 @@ vi.mock('../mailPortefeuilleRepo', () => ({ emailDeLAuteur: async () => ({ email
 vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));
 
 import { creerDemande } from './demandeRepo';
-import { envoyerRelance, reclasserDemandesOuvertes, traiterReponsesEnAttente } from './traitementRepo';
+import { envoyerRelance, reclasserDemandesOuvertes, renvoyerMailsEnEchec, traiterReponsesEnAttente } from './traitementRepo';
 import { accepterPropose, nombreATraiter, prendreEnCompte } from './suiviRepo';
 
 const AUTEUR = { id: null, libelle: '_TEST COMPLEMENT itest' };
@@ -151,5 +151,28 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
     expect((await query<{ statut: string; motif_arret: string }>('SELECT statut, motif_arret FROM location_complement_demande WHERE id = $1', [r.data.demandeId])).rows[0])
       .toEqual({ statut: 'arretee', motif_arret: 'mail_en_erreur' });
     expect(mails.at(-1)?.objet).toMatch(/^Demande de compléments : mail en erreur/);
+  });
+
+  it('🔴 (05/12/2026, essai A) accusé et notification refusés par Gmail (quota) : RENVOYÉS par la passe suivante, une seule fois, et journalisés', async () => {
+    const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.renvoi@exemple.test', champs: ['idFiscal'],
+      rythmeJours: 2, relancesMax: 5, message: null }, AUTEUR, { ...deps, disponible: () => true });
+    expect(r.etat).toBe('ok');
+    if (r.etat !== 'ok') return;
+    const demandeMail = mails.filter((m) => /^Votre bien .* : quelques informations à compléter$/.test(m.objet)).at(-1)!;
+    const jeton = jetonDu(demandeMail);
+    expect(await deposer(jeton, { idFiscal: '1234567890123' }, null)).toBe('ok');
+    const refus = async () => ({ ok: false as const, motif: 'Quota exceeded' });
+    await traiterReponsesEnAttente({ envoyer: refus, signature: async () => '' });
+    const etats = async () => (await query<{ evenement: string; resultat: string }>(`SELECT evenement, resultat FROM location_complement_journal
+      WHERE demande_id = $1 AND evenement IN ('mail_accuse', 'mail_notification') ORDER BY id`, [r.data.demandeId])).rows.map((x) => `${x.evenement}:${x.resultat}`);
+    expect(await etats()).toEqual(['mail_accuse:echec', 'mail_notification:echec']);
+    const avant = mails.length;
+    // (d'autres demandes de la base en échec peuvent être renvoyées dans la même passe : l'envoi est simulé, la transaction annulée)
+    expect((await renvoyerMailsEnEchec(deps)).renvoyes).toBeGreaterThanOrEqual(2);
+    expect(mails.slice(avant).map((m) => m.a[0])).toEqual(expect.arrayContaining([demandeMail.a[0], 'collegue@exemple.test']));
+    expect(await etats()).toEqual(['mail_accuse:echec', 'mail_notification:echec', 'mail_accuse:envoye', 'mail_notification:envoye']);
+    // déjà renvoyés : plus rien pour elle
+    await renvoyerMailsEnEchec(deps);
+    expect(await etats()).toHaveLength(4);
   });
 });

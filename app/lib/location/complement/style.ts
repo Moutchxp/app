@@ -40,6 +40,9 @@ export const CSS_CHAMPS_COMPLEMENT = `
 .cpl-pilules input:checked + span{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-surface)}
 .cpl-pilules input:focus-visible + span{outline:3px solid var(--color-svv-red);outline-offset:2px}
 .cpl-adresse{display:grid;grid-template-columns:1fr;gap:12px}
+.cpl-intitule-adresse{display:block;margin:0 0 4px;color:var(--color-svv-red);font-weight:800;font-size:1.02rem;letter-spacing:.01em}
+.cpl-libelle-adresse{display:block;font-weight:600}
+.cpl-champ--adresse > legend{display:block}
 .cpl-grille > .cpl-champ:has(> .cpl-adresse),.cpl-grille > * > .cpl-champ:has(> .cpl-adresse){grid-column:1/-1}
 @media (min-width:640px){ .cpl-adresse{grid-template-columns:2fr 1fr 1.4fr} }
 `;

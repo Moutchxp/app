@@ -44,7 +44,7 @@ export const complementDisponible = (): boolean => lePool() !== null;
 export interface LecturePublique { adresse: string | null; prenom: string | null; nom: string; champs: string[] }
 
 /** Lire la demande par l'empreinte du jeton. `null` : invalide, inconnu, expiré, fermé, limite atteinte, ou fonction désactivée. */
-export async function lirePublic(empreinte: Buffer, pour: 'ouverture' | 'lecture_envoi' | 'lecture_arret', ip: string | null, agent: string | null): Promise<LecturePublique | null> {
+export async function lirePublic(empreinte: Buffer, pour: 'ouverture' | 'lecture_envoi' | 'lecture_arret' | 'lecture_adresse', ip: string | null, agent: string | null): Promise<LecturePublique | null> {
   const p = lePool();
   if (p === null) return null;
   const { rows } = await p.query<{ etat: string; adresse: string | null; prenom: string | null; nom: string | null; champs: string[] | null }>(

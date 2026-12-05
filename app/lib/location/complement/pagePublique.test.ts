@@ -67,7 +67,8 @@ describe('page neutre — aucune cause ne se distingue', () => {
     expect(r.headers.get('cache-control')).toContain('no-store');
     expect(r.headers.get('referrer-policy')).toBe('no-referrer');
     const csp = r.headers.get('content-security-policy') ?? '';
-    expect(csp).toContain("script-src 'none'");
+    expect(csp).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/); // 🔴 (05/12/2026) le seul script autorisé : l'auto-complétion d'adresse, par son empreinte
+    expect(csp).toContain("connect-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("default-src 'none'");
     expect(csp).not.toContain('unsafe-inline');

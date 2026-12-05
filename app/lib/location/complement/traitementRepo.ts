@@ -214,6 +214,44 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   return true;
 }
 
+/* ══ 🔴🔴 LES MAILS DE RÉPONSE RESTÉS EN ÉCHEC (Arno, 05/12/2026) ═══════════════════════════════════════════════════════════════════════════════
+   Constaté : l'accusé et la notification d'une réponse refusés par Gmail (quota par minute dépassé) n'étaient jamais retentés. Désormais la passe de la
+   minuterie les RENVOIE (3 essais au plus par mail), recomposés depuis la base ; chaque essai est journalisé. */
+export const ESSAIS_MAIL_MAX = 3;
+export async function renvoyerMailsEnEchec(deps: DepsTraitement = {}): Promise<{ renvoyes: number }> {
+  const { rows } = await query<{ demande_id: string; evenement: string; echecs: number }>(`
+    SELECT j.demande_id::text, j.evenement, count(*)::int AS echecs FROM location_complement_journal j
+     WHERE j.evenement IN ('mail_accuse', 'mail_notification') AND j.resultat = 'echec' AND j.demande_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM location_complement_journal k WHERE k.demande_id = j.demande_id AND k.evenement = j.evenement AND k.resultat = 'envoye' AND k.id > j.id)
+       AND j.le > now() - interval '7 days'
+     GROUP BY j.demande_id, j.evenement HAVING count(*) < $1 ORDER BY 1 LIMIT 20`, [ESSAIS_MAIL_MAX]);
+  let renvoyes = 0;
+  for (const r of rows) {
+    const d = (await query<DemandeLue>(`${SQL_DEMANDE} WHERE id = $1`, [Number(r.demande_id)])).rows[0];
+    if (d === undefined) continue;
+    if (r.evenement === 'mail_accuse') {
+      const sig = await (deps.signature ?? signatureGestion)();
+      const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
+      const x = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html });
+      await journaliser((sq, pr) => query(sq, pr), { demandeId: d.id, evenement: 'mail_accuse', resultat: x.ok ? 'envoye' : 'echec',
+        detail: x.ok ? { a: x.a, renvoi: true } : { motif: x.motif.slice(0, 300), renvoi: true } });
+      if (x.ok) renvoyes++;
+    } else {
+      const { rows: ch } = await query<{ cle: string; etat: string; origine: string | null }>('SELECT cle, etat, origine FROM location_complement_champ WHERE demande_id = $1', [d.id]);
+      const recus = ch.filter((c) => c.etat === 'recu' && c.origine === 'proprietaire').map((c) => c.cle);
+      const proposes = ch.filter((c) => c.etat === 'propose').map((c) => c.cle);
+      const manquants = (await restants(d)).filter((c) => !proposes.includes(c));
+      const commentaire = ((await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_commentaire WHERE demande_id = $1', [d.id])).rows[0]?.n ?? 0) > 0;
+      const sorte = d.statut === 'completee' ? 'complete' : d.statut === 'retour_partiel' ? 'partielle' : d.statut === 'arretee' ? 'arret' : 'partielle';
+      const avant = (await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'mail_notification' AND resultat = 'envoye'`, [d.id])).rows[0]?.n ?? 0;
+      await notifier(d, { sorte, recus, manquants, proposes, commentaire }, deps);
+      const apres = (await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'mail_notification' AND resultat = 'envoye'`, [d.id])).rows[0]?.n ?? 0;
+      if (apres > avant) renvoyes++;
+    }
+  }
+  return { renvoyes };
+}
+
 /* ══ LE RECLASSEMENT : l'agence a tout rempli ═══════════════════════════════════════════════════════════════════════════════════════════════ */
 
 /** Les demandes ouvertes dont plus rien ne manque (rempli par l'agence) : « Demande complétée », liens fermés. Rend leur nombre. */
@@ -299,6 +337,7 @@ export async function passeRelancesComplement(deps: DepsTraitement = {}): Promis
   // les traces ANONYMES (lien inconnu ou mal formé) de plus de 90 jours : purgées (taille bornée, durée de conservation des IP et navigateurs)
   await query(`DELETE FROM location_complement_journal WHERE demande_id IS NULL AND le < now() - interval '90 days'`).catch(() => undefined);
   const { traitees } = await traiterReponsesEnAttente(deps);
+  await renvoyerMailsEnEchec(deps).catch((e: unknown) => console.error('[complement] renvoi des mails en échec', (e as Error)?.message));
   const completees = await reclasserDemandesOuvertes();
   const maintenant = (deps.maintenant ?? (() => new Date()))();
   if (!dansLeCreneauRelance(maintenant)) return { etat: 'hors_creneau', reponses: traitees, completees };

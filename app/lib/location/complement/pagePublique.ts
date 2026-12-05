@@ -9,8 +9,10 @@
  * durée minimale — sans indice sur la cause. Chaque ouverture, chaque envoi et chaque refus sont journalisés (date, IP, agent, résultat).
  */
 import { sujetVisiteur } from '../../cadence/ip';
-import { validerCommentaire, validerReponse } from './catalogue';
-import { empreinteDe, signerCsrf, verifierCsrf } from './jeton';
+import { descripteur, validerCommentaire, validerReponse } from './catalogue';
+import { adressesDepuisReponse, urlRechercheAdresse, type AdresseOfficielle } from '../../../components/adresse/adresseOfficielle';
+import { adresseDepuisBan } from '../../gestion/saisieFiche';
+import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
 import { deposerPublic, journaliserPublic, lirePublic, type LecturePublique } from './publicRepo';
 import { entetesPublics, pageArret, pageArretFait, pageFormulaire, pageMerci, pageNeutre } from './rendu';
 
@@ -20,6 +22,8 @@ export const DUREE_MINIMALE_MS = 450;
 export const CORPS_MAX = 32 * 1024;
 
 export interface DepsPage {
+  /** La recherche dans la Base Adresse Nationale (le relais d'adresse) ; absente : la vraie (l’API Adresse, par le module unique `components/adresse`), côté serveur. */
+  chercherBan?: (q: string) => Promise<AdresseOfficielle[]>;
   lire: typeof lirePublic;
   deposer: typeof deposerPublic;
   journaliser: typeof journaliserPublic;
@@ -135,6 +139,20 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
         alerte: 'Cette page était ouverte depuis trop longtemps. Vérifiez vos informations, puis cliquez à nouveau sur « Envoyer mes informations ».' }));
     }
     if ((piege ?? '') !== '') { await deps.journaliser(empreinte, 'envoi', 'refus_robot', ip, agent); return auPlusTot(debut, deps, html(pageMerci(), 200)); }
+    // 🔴🔴 (Arno, 05/12/2026) une adresse n'est acceptée que CHOISIE dans les suggestions : sa signature (posée par le relais) doit être la nôtre
+    const erreursAdresse: Record<string, string> = {};
+    for (const c of l.champs) {
+      if (descripteur(c)?.type !== 'adresse') continue;
+      const a = { voie: champs[`${c}_voie`] ?? '', codePostal: champs[`${c}_codePostal`] ?? '', commune: champs[`${c}_commune`] ?? '' };
+      if (a.voie.trim() === '' && a.codePostal.trim() === '' && a.commune.trim() === '') continue;
+      if (!verifierAdresse(empreinte, a, champs[`${c}_signature`])) erreursAdresse[c] = MOTIF_ADRESSE_NON_CHOISIE;
+    }
+    if (Object.keys(erreursAdresse).length > 0) {
+      await deps.journaliser(empreinte, 'envoi', 'refus_valeur', ip, agent);
+      const valeurs = Object.fromEntries(Object.entries(champs).filter(([k]) => !/_(voie|codePostal|commune|signature)$/.test(k)).map(([k, x]) => [k, x.slice(0, 300)]));
+      return auPlusTot(debut, deps, formulaire(jeton, l, nouveauCsrf, { saisie: { valeurs, erreurs: erreursAdresse }, commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '',
+        alerte: 'Certaines informations ne sont pas valides : corrigez-les (en rouge), puis renvoyez.' }));
+    }
     const v = validerReponse(l.champs, champs, deps.aujourdhui());
     if (!v.ok && v.raison === 'champ') { await deps.journaliser(empreinte, 'envoi', 'refus_champ', ip, agent); return auPlusTot(debut, deps, neutre()); }
     if (!v.ok || !commentaire.ok) {
@@ -192,5 +210,60 @@ export async function arreter(req: Request, jeton: string, deps: DepsPage = DEPS
   } catch (e) {
     console.error('[complement] page publique (arrêt)', (e as Error)?.message);
     return auPlusTot(debut, deps, neutre());
+  }
+}
+
+/* ══ 🔴🔴 LE RELAIS D'ADRESSE DE LA PAGE PUBLIQUE (Arno, 05/12/2026) — GET /complement/<jeton>/adresse?q=… ════════════════════════════════════════
+ * Les suggestions viennent UNIQUEMENT de la Base Adresse Nationale, interrogée par NOTRE serveur (le navigateur n'appelle aucun domaine tiers).
+ * Il exige un jeton valide et ouvert (vérifié par le rôle dédié, comme la page), dont la demande porte une rubrique d'adresse ; il est limité en débit
+ * (par jeton et par IP : ici, et dans la base) et en longueur de saisie (3 à 120 caractères) ; il ne rend que les champs d'adresse nécessaires, chacun
+ * SIGNÉ (le serveur refuse ensuite toute adresse qui n'en porte pas la signature). Il n'interroge JAMAIS nos tables métier.
+ */
+export const MOTIF_ADRESSE_NON_CHOISIE = 'Choisissez l’adresse dans la liste proposée (ou laissez cette rubrique vide et indiquez-la dans le champ Commentaires).';
+export const RELAIS_PAR_MINUTE = 30;
+const fenetresRelais = new Map<string, number[]>();
+/** La limite du relais en mémoire : 30 requêtes par minute et par clé (jeton, IP). Vrai : trop. */
+export function relaisTrop(cle: string, maintenant: number): boolean {
+  const l = (fenetresRelais.get(cle) ?? []).filter((t) => t > maintenant - 60_000);
+  l.push(maintenant);
+  fenetresRelais.set(cle, l);
+  if (fenetresRelais.size > 5000) fenetresRelais.clear();
+  return l.length > RELAIS_PAR_MINUTE;
+}
+const chercherBanServeur = async (q: string): Promise<AdresseOfficielle[]> => {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), 4000);
+  try {
+    const r = await fetch(urlRechercheAdresse(q, 7), { signal: c.signal, cache: 'no-store' });
+    return r.ok ? adressesDepuisReponse(await r.json()) : [];
+  } finally { clearTimeout(t); }
+};
+const json = (corps: unknown, status: number): Response => new Response(JSON.stringify(corps), { status, headers: {
+  'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, max-age=0', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' } });
+
+export async function suggererAdresses(req: Request, jeton: string, deps: DepsPage = DEPS_PAR_DEFAUT): Promise<Response> {
+  const vide = (status: number) => json({ suggestions: [] }, status);
+  try {
+    const empreinte = empreinteDe(jeton);
+    if (empreinte === null) return vide(404);
+    const ip = ipDe(req);
+    const maintenant = deps.maintenant();
+    if (relaisTrop(`j:${empreinte.toString('hex')}`, maintenant) || (!ip.startsWith('partage:') && relaisTrop(`ip:${ip}`, maintenant))) return vide(429);
+    const q = (new URL(req.url).searchParams.get('q') ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (q.length < 3 || q.length > 120) return vide(400);
+    const l = await deps.lire(empreinte, 'lecture_adresse', ip, agentDe(req));
+    if (l === null) return vide(404);
+    if (!l.champs.some((c) => descripteur(c)?.type === 'adresse')) return vide(404);
+    const trouvees = await (deps.chercherBan ?? chercherBanServeur)(q).catch(() => [] as AdresseOfficielle[]);
+    const suggestions = trouvees.slice(0, 7).map((a) => {
+      const d = adresseDepuisBan({ label: a.libelle, name: a.voie, postcode: a.codePostal, city: a.commune });
+      const p = { voie: (d?.voie ?? a.voie).slice(0, 200), codePostal: (d?.codePostal ?? a.codePostal).slice(0, 5), commune: (d?.commune ?? a.commune).slice(0, 100) };
+      return { libelle: a.libelle.slice(0, 250), ...p, signature: signerAdresse(empreinte, p) };
+    }).filter((x) => /^\d{5}$/.test(x.codePostal) && x.voie !== '' && x.commune !== '');
+    return json({ suggestions }, 200);
+  } catch (e) {
+    console.error('[complement] relais d’adresse', (e as Error)?.message);
+    return vide(404);
   }
 }

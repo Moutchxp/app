@@ -45,4 +45,7 @@ else
 fi
 export DATABASE_URL SVAV_RECETTE=1 NEXT_TURBO=0 RECETTE_ENVOI_REEL_VERS RECETTE_CLIENT_ESSAI
 [[ -n "$APPEL_URL_PUBLIQUE" ]] && export GESTION_URL_APPLICATION RECETTE_ORIGINES_DEV
-exec node_modules/.bin/next dev
+# 🔴🔴 (05/12/2026) WEBPACK, explicitement : depuis Next 16.4, `next dev` part sous Turbopack quoi que dise NEXT_TURBO=0, et Turbopack surveille TOUT le
+# projet — le journal du serveur écrit dans .captures/ y déclenchait une recompilation à chaque ligne, donc un rechargement de la page ouverte, donc une
+# requête, donc une ligne : une boucle sans fin (le suivi « Compléments propriétaires » restait sur « Chargement… »). Webpack ne surveille que le code.
+exec node_modules/.bin/next dev --webpack

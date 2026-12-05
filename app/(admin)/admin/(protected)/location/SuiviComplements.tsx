@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CLES_ENVOYABLES, descripteur } from '../../../../lib/location/complement/catalogue';
+import { CLES_ENVOYABLES, descripteur, intituleAdresse } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
-import { CSS_LOCATION_ECRANS, EnTeteLocation, useLecture } from './commun';
-import { ChampComplement, champRempli } from './ChampsComplement';
-import { API_COMPLEMENT } from './complementFormulaire';
+import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
+import { ChampComplement, champRempli, valeursAEnvoyer } from './ChampsComplement';
+import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
+import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 import { ListeChoix } from './ListeChoix';
 import { PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
 import { CarteLigneSuivi } from './SuiviCartes';
@@ -37,7 +38,7 @@ const EVENEMENTS: Record<string, string> = {
   mail_accuse: 'Accusé de réception au propriétaire', mail_notification: 'Notification au collaborateur', relance: 'Relance', completee_agence: 'Complétée par l’agence',
   completer_agence: 'Champ complété par l’agence', accepter_propose: 'Valeur proposée acceptée', refuser_propose: 'Valeur proposée refusée',
   modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée manuellement',
-  pris_en_compte: 'Valeurs du propriétaire prises en compte',
+  pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page',
 };
 const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'complétée', invalide: 'lien non valide',
   limite: 'limite atteinte', refus_csrf: 'refusé : page expirée ou autre origine', refus_robot: 'refusé : robot', refus_forme: 'refusé : envoi mal formé',
@@ -59,7 +60,8 @@ export function SuiviComplements() {
   const [texte, setTexte] = useState('');
   const [terme, setTerme] = useState('');
   useEffect(() => { const t = setTimeout(() => setTerme(texte.trim()), 250); return () => clearTimeout(t); }, [texte]);
-  const { etat, rafraichir } = useLecture<Suivi>(`suivi=1&q=${encodeURIComponent(terme)}`, API_COMPLEMENT);
+  // 🔴 (Arno, 05/12/2026) une lecture toujours FINIE : délai maximal, erreur dite avec « Réessayer », session expirée appelée par son nom
+  const { etat, rafraichir, reessayer } = useLectureComplement<Suivi>(`suivi=1&q=${encodeURIComponent(terme)}`);
   const [filtre, setFiltre] = useState<StatutDemande | 'a_valider' | null>(null);
   const [ouverte, setOuverte] = useState<number | null>(null);
   useEffect(() => {
@@ -74,11 +76,18 @@ export function SuiviComplements() {
   );
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
       {etat.etat === 'charge' && <p className="vgp-aide">Chargement…</p>}
-      {etat.etat === 'erreur' && <p className="cp-refus" role="alert">{etat.message}</p>}
+      {etat.etat === 'erreur' && (
+        <div className="cpls-erreur" role="alert" data-cpls-erreur={etat.session ? 'session' : 'lecture'}>
+          <p>{etat.message}</p>
+          {etat.session
+            ? <a className="svv-btn svv-btn-primary gst-btn" href={`/admin/login?retour=${encodeURIComponent('/admin/location/complements')}`} data-cpls-reconnecter>Se reconnecter</a>
+            : <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={reessayer} data-cpls-reessayer>Réessayer</button>}
+        </div>
+      )}
       {suivi !== null && !suivi.disponible && <p className="vgp-aide">Le suivi sera disponible après la mise à jour de la base (migration 553).</p>}
       {suivi !== null && suivi.disponible && (
         <>
@@ -234,7 +243,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                     const saisie = saisies[c.cle] ?? {};
                     return (
                       <tr key={c.cle} className={`cpls-ligne-champ cpls-ligne-champ--${e}`} data-cpls-champ={c.cle} data-cpls-etat-affiche={e}>
-                        <th scope="row">{c.libelle}</th>
+                        <th scope="row">{desc?.type === 'adresse' && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}{c.libelle}</th>
                         <td><span className={`cpls-etat cpls-etat--${e}`} data-cpls-etat><span aria-hidden="true">{PASTILLES[e].icone}</span> {PASTILLES[e].mot}</span></td>
                         <td className="cpls-valeur">
                           {(e === 'recu_nouveau' || e === 'propose') && (
@@ -261,7 +270,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                               <ChampComplement d={desc} prefixe={`cpls-${d.id}`} valeurs={saisie} onChange={(nom, v) => setSaisies((x) => ({ ...x, [c.cle]: { ...(x[c.cle] ?? {}), [nom]: v } }))} />
                               <span className="cpls-gestes">
                                 <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || !champRempli(desc, saisie)}
-                                  onClick={() => void agir({ action: 'completer', cle: c.cle, valeurs: saisie })} data-cpls-completer={c.cle}>Enregistrer</button>
+                                  onClick={() => void agir({ action: 'completer', cle: c.cle, valeurs: valeursAEnvoyer(saisie) })} data-cpls-completer={c.cle}>Enregistrer</button>
                                 <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEnSaisie(null)} data-cpls-annuler-completer={c.cle}>Annuler</button>
                               </span>
                             </div>
@@ -303,6 +312,9 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme seulement. */
 export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-compteurs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.cpls-erreur{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border:2px solid var(--color-svv-red);border-radius:12px;background:var(--color-svv-surface)}
+.cpls-erreur p{margin:0;font-weight:700;color:var(--color-svv-ink)}
+.cpls-erreur .svv-btn{width:auto;min-height:44px;margin:0}
 .cpls-compteurs .vgp-capsule{font-size:.85rem;padding:6px 12px;min-height:36px;cursor:pointer}
 .cpls-compteurs .vgp-capsule[aria-pressed="true"]{outline:2px solid var(--color-svv-ink);outline-offset:1px}
 .cpls-statut{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.8rem;font-weight:800;border:1px solid var(--color-svv-line-strong);white-space:nowrap}

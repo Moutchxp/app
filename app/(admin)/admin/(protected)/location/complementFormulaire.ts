@@ -6,6 +6,7 @@
  */
 import { manquesProprietaire } from '../../../../lib/location/complement/catalogue';
 import type { ProprietaireModale, ResultatModale } from './ModaleComplement';
+import { useCallback, useEffect, useState } from 'react';
 
 export const API_COMPLEMENT = '/api/admin/location/complement';
 
@@ -83,4 +84,43 @@ export async function suiteComplement(r: ResultatModale, lotId: number | null, p
 /** La phrase de la confirmation. PUR. */
 export function phraseEnvoi(quoi: string, d: NonNullable<SuiteComplement['demande']>): string {
   return `${quoi} La demande de compléments a été envoyée à ${[d.prenom, d.nom].filter(Boolean).join(' ')} <${d.email}>.`;
+}
+
+/* ══ 🔴🔴 (Arno, 05/12/2026) PLUS JAMAIS DE « CHARGEMENT… » INFINI SUR LES ÉCRANS DES COMPLÉMENTS ═════════════════════════════════════════════════
+   Un délai maximal (15 s), une erreur DITE (avec « Réessayer »), et la session expirée appelée par son nom (401 du proxy : « Votre session a expiré,
+   reconnectez-vous »), jamais présentée comme une panne. */
+export const DELAI_LECTURE_MS = 15_000;
+export const MOTIF_SESSION_EXPIREE = 'Votre session a expiré, reconnectez-vous.';
+export type EtatLectureComplement<T> = { etat: 'charge' } | { etat: 'ok'; data: T } | { etat: 'erreur'; message: string; session: boolean };
+
+/** Une lecture de la route des compléments : son issue, toujours FINIE (ok, ou erreur dite). Jamais d'exception. */
+export async function lireComplement<T>(parametres: string, deps: { fetch?: typeof fetch; delaiMs?: number } = {}): Promise<EtatLectureComplement<T>> {
+  const controle = new AbortController();
+  const minuterie = setTimeout(() => controle.abort(), deps.delaiMs ?? DELAI_LECTURE_MS);
+  try {
+    const r = await (deps.fetch ?? fetch)(`${API_COMPLEMENT}?${parametres}`, { cache: 'no-store', signal: controle.signal });
+    if (r.status === 401) return { etat: 'erreur', message: MOTIF_SESSION_EXPIREE, session: true };
+    if (r.status === 403) return { etat: 'erreur', message: 'Accès refusé : droit « Location » requis (ou session à renouveler).', session: false };
+    const d = (await r.json().catch(() => null)) as { etat?: string; data?: T; message?: string } | null;
+    if (d !== null && d.etat === 'ok' && d.data !== undefined) return { etat: 'ok', data: d.data };
+    return { etat: 'erreur', message: d?.message ?? `Lecture impossible (réponse ${r.status}).`, session: false };
+  } catch {
+    return { etat: 'erreur', message: controle.signal.aborted ? 'Le serveur met trop de temps à répondre.' : 'Lecture impossible : le serveur n’a pas répondu.', session: false };
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
+/** Le crochet d'écran : `etat` (jamais « charge » au-delà du délai), `rafraichir` (relit en gardant l'affichage), `reessayer` (repart de « charge »). */
+export function useLectureComplement<T>(parametres: string | null): { etat: EtatLectureComplement<T>; rafraichir: () => void; reessayer: () => void } {
+  const [lu, setLu] = useState<{ cle: string; etat: EtatLectureComplement<T> } | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (parametres === null) return;
+    let vivant = true;
+    void lireComplement<T>(parametres).then((e) => { if (vivant) setLu({ cle: parametres, etat: e }); });
+    return () => { vivant = false; };
+  }, [parametres, n]);
+  const etat: EtatLectureComplement<T> = lu !== null && lu.cle === parametres ? lu.etat : { etat: 'charge' };
+  return { etat, rafraichir: useCallback(() => setN((x) => x + 1), []), reessayer: useCallback(() => { setLu(null); setN((x) => x + 1); }, []) };
 }

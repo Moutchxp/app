@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { descripteur, intituleAdresse } from '../../../../lib/location/complement/catalogue';
+import { createContext, useContext, useState } from 'react';
 import type { CommentaireProprietaire, ProposeFiche } from '../../../../lib/location/complement/suiviRepo';
-import { API_COMPLEMENT } from './complementFormulaire';
+import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 
 /**
  * ══ 🔴🔴 LES VALEURS ET LES COMMENTAIRES DU PROPRIÉTAIRE SUR LA FICHE DU BIEN (Arno, 05/12/2026) ═════════════════════════════════════════════════
@@ -44,27 +45,26 @@ const ContexteValeurs = createContext<{ lu: Lu | null; agir: (action: 'accepter'
 
 /** La lecture partagée par le bloc du haut et les champs de la fiche (UNE lecture ; un geste relit tout). Sans le droit Location : rien. */
 export function ValeursProprietaireFiche({ lotId, children }: { lotId: number; children?: React.ReactNode }) {
-  const [lu, setLu] = useState<Lu | null>(null);
-  const [n, setN] = useState(0);
+  // 🔴 (Arno, 05/12/2026) une lecture toujours FINIE ; en erreur, une ligne discrète avec « Réessayer » (la fiche, elle, s'affiche toujours)
+  const { etat, rafraichir, reessayer } = useLectureComplement<Lu>(`fiche=${lotId}`);
+  const lu = etat.etat === 'ok' ? etat.data : null;
   const [enCours, setEnCours] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
-  useEffect(() => {
-    let vivant = true;
-    fetch(`${API_COMPLEMENT}?fiche=${lotId}`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: Lu }>)
-      .then((d) => { if (vivant && d.etat === 'ok' && d.data) setLu(d.data); }).catch(() => { /* rien à montrer */ });
-    return () => { vivant = false; };
-  }, [lotId, n]);
   const agir = async (action: 'accepter' | 'refuser' | 'pris-en-compte', demandeId: number, cle: string | null): Promise<void> => {
     setEnCours(true); setMotif(null);
     try {
       const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, demandeId, cle: cle ?? '' }) });
       const d = (await r.json()) as { etat?: string; motif?: string };
-      if (d.etat !== 'ok') setMotif(d.motif ?? 'Refusé.'); else setN((x) => x + 1);
+      if (d.etat !== 'ok') setMotif(d.motif ?? 'Refusé.'); else rafraichir();
     } catch { setMotif('Le serveur n’a pas répondu : rien n’a été modifié.'); } finally { setEnCours(false); }
   };
   return (
     <ContexteValeurs.Provider value={{ lu, agir, enCours }}>
       {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
+      {etat.etat === 'erreur' && (
+        <p className="cpc-erreur" role="status" data-complements-fiche-erreur={etat.session ? 'session' : 'lecture'}>Compléments du propriétaire : {etat.message}{' '}
+          {etat.session ? <a href="/admin/login">Se reconnecter</a> : <button type="button" className="cpc-reessayer" onClick={reessayer}>Réessayer</button>}</p>
+      )}
       {children}
       <style>{CSS_COMMENTAIRES_PROPRIETAIRE}</style>
     </ContexteValeurs.Provider>
@@ -112,7 +112,7 @@ export function ComplementsProprietaireFiche() {
         <ul className="cpc-proposes">
           {actives.map((p) => (
             <li key={`${p.demandeId}-${p.cle}`} data-propose-fiche={p.cle} data-etat={p.etat}>
-              <span className="cpc-intitule"><strong>{p.libelle}</strong></span>
+              <span className="cpc-intitule">{descripteur(p.cle)?.type === 'adresse' && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(p.cle)}</span>}<strong>{p.libelle}</strong></span>
               <span className="cpc-valeur-nouvelle">
                 <span className="cpc-valeur-texte"><span aria-hidden="true">✉ </span>{p.valeur ?? '—'}</span>
                 <small>{p.etat === 'propose' ? 'Proposé — à valider' : 'Fourni'} par le propriétaire le {jour(p.recuLe)}</small>
@@ -141,6 +141,8 @@ export function ComplementsProprietaireFiche() {
 
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme seulement. */
 export const CSS_COMMENTAIRES_PROPRIETAIRE = `
+/* l'intitule ROUGE d'un bloc d'adresse (Arno, 05/12/2026), le meme que sur la page du proprietaire, la modale et le suivi */
+.cpc-intitule .cpl-intitule-adresse{display:block;margin:0 0 2px;color:var(--color-svv-red);font-weight:800}
 .cpc-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .cpc-commentaire{border:1px solid var(--color-svv-line);border-left:4px solid var(--color-svv-green-ink);border-radius:10px;padding:8px 12px;background:var(--color-svv-surface)}
 .cpc-tete{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px}
@@ -161,4 +163,6 @@ export const CSS_COMMENTAIRES_PROPRIETAIRE = `
 .cpc-boutons .svv-btn{width:auto;min-height:40px;margin:0;padding:0 12px}
 .cpc-encadre{border:2px solid var(--color-svv-green-ink);border-radius:12px;padding:10px 12px;background:var(--color-svv-green-soft)}
 .cpc-lien{margin:0;font-size:.9rem}
+.cpc-erreur{margin:0 0 10px;font-size:.9rem;color:var(--color-svv-muted)}
+.cpc-reessayer{background:none;border:0;padding:0;font:inherit;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer;min-height:32px}
 `;

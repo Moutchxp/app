@@ -194,8 +194,7 @@ export async function accepterPropose(demandeId: number, cle: string, auteur: Au
   if (desc === undefined) return { etat: 'refus', motif: 'Champ inconnu.' };
   if (desc.cible === 'proprietaire') {
     const champs = cle === 'prenom' ? { prenom: String(v) }
-      : cle === 'adresseResidence' ? { adresse: (v as AdresseSaisie).voie, codePostal: (v as AdresseSaisie).codePostal, commune: (v as AdresseSaisie).commune,
-        adresseSaisie: { nature: 'hors_liste' as const, horsListeConfirme: true } }
+      : cle === 'adresseResidence' ? { adresse: (v as AdresseSaisie).voie, codePostal: (v as AdresseSaisie).codePostal, commune: (v as AdresseSaisie).commune }
         : null;
     if (champs === null) {
       const r = await completerIdentite(d.proprietaire_id, { [cle]: v } as never, auteur);

@@ -32,6 +32,8 @@ export interface DescripteurChamp {
   max?: number;
   /** La phrase d'aide sous le champ (page publique comme modale). */
   aide?: string;
+  /** 🔴 (Arno, 05/12/2026) une ADRESSE : l'intitulé ROUGE au-dessus du bloc (« Adresse principale », « Logement loué », « Annexe — Parking »…) */
+  intitule?: string;
   /** Le champ peut-il être demandé au propriétaire ? (`raison` dit pourquoi, dans le tableau du § 2) */
   envoyable: boolean;
   raison: string;
@@ -55,7 +57,8 @@ const LOGEMENT_LOCAL: readonly Famille[] = ['logement', 'local'];
 export const CATALOGUE: readonly DescripteurChamp[] = [
   // ── Le propriétaire ──
   { cle: 'prenom', libelle: 'Prénom', bloc: 'identite', cible: 'proprietaire', type: 'texte', max: 100, envoyable: true, raison: 'Identité du propriétaire.' },
-  { cle: 'adresseResidence', libelle: 'Adresse de résidence principale', bloc: 'identite', cible: 'proprietaire', type: 'adresse', envoyable: true,
+  { cle: 'adresseResidence', libelle: 'Adresse de résidence principale', bloc: 'identite', cible: 'proprietaire', type: 'adresse', envoyable: true, intitule: 'Adresse principale',
+    aide: 'Adresse introuvable ? Laissez cette rubrique vide et indiquez-la dans le champ Commentaires.',
     raison: 'Recopiée si la Base Adresse Nationale la retrouve, sinon proposée.' },
   { cle: 'telephone', libelle: 'Téléphone', bloc: 'identite', cible: 'proprietaire', type: 'telephone', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’un numéro.' },
   { cle: 'email', libelle: 'E-mail', bloc: 'identite', cible: 'proprietaire', type: 'email', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’une adresse.' },
@@ -105,6 +108,22 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
 ];
 
 const PAR_CLE = new Map(CATALOGUE.map((d) => [d.cle, d]));
+
+/**
+ * 🔴🔴 L'INTITULÉ ROUGE D'UN BLOC D'ADRESSE (Arno, 05/12/2026) — la règle pour TOUT bloc d'adresse, d'aujourd'hui ou de demain : la résidence
+ * principale du propriétaire → « Adresse principale » ; le logement loué → « Logement loué » ; une annexe → « Annexe — <type> » (Parking, Cave,
+ * Box, Autre…). Une adresse inconnue de cette règle garde un intitulé : son libellé. PUR.
+ */
+export const TYPES_ANNEXE_INTITULE: Record<string, string> = { parking: 'Parking', cave: 'Cave', box: 'Box', autre: 'Autre' };
+export function intituleAdresse(cle: string): string {
+  const d = PAR_CLE.get(cle);
+  if (d?.intitule) return d.intitule;
+  if (cle === 'adresseResidence') return 'Adresse principale';
+  if (cle === 'adresseLogement') return 'Logement loué';
+  const annexe = /^adresseAnnexe_?([a-z]+)?$/i.exec(cle);
+  if (annexe !== null) return annexe[1] ? `Annexe — ${TYPES_ANNEXE_INTITULE[annexe[1].toLowerCase()] ?? annexe[1]}` : 'Annexe';
+  return d?.libelle ?? 'Adresse';
+}
 export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle);
 export const CLES_ENVOYABLES: ReadonlySet<string> = new Set(CATALOGUE.filter((d) => d.envoyable).map((d) => d.cle));
 
@@ -241,7 +260,8 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
   for (const c of demandees) {
     const d = descripteur(c);
     if (d === undefined || !d.envoyable) continue;
-    if (d.type === 'adresse') for (const p of PARTIES_ADRESSE) permis.add(`${c}_${p}`);
+    // une adresse : ses trois parties et la SIGNATURE de la suggestion choisie (vérifiée par la page publique avant le dépôt)
+    if (d.type === 'adresse') { for (const p of PARTIES_ADRESSE) permis.add(`${c}_${p}`); permis.add(`${c}_signature`); }
     else permis.add(c);
   }
   const intrus = Object.keys(champs).filter((k) => !permis.has(k));

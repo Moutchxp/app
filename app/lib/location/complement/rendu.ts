@@ -9,7 +9,7 @@
  * quand une valeur est refusée. Aucun script (CSP `script-src 'none'`) : un formulaire HTML ordinaire, lisible sur téléphone.
  */
 import { createHash } from 'node:crypto';
-import { BLOCS, COMMENTAIRE_MAX, PARTIES_ADRESSE, rubriquesParBloc, type DescripteurChamp } from './catalogue';
+import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, PARTIES_ADRESSE, rubriquesParBloc, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
@@ -21,7 +21,7 @@ export interface Saisie { valeurs: Readonly<Record<string, string>>; erreurs: Re
 const SAISIE_VIDE: Saisie = { valeurs: {}, erreurs: {} };
 
 /** Un champ, en HTML (la même structure que le composant React de la modale). PUR. */
-export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE): string {
+export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { relais?: string } = {}): string {
   const val = (nom: string): string => s.valeurs[nom] ?? '';
   const erreur = s.erreurs[d.cle];
   const classe = `cpl-champ${erreur !== undefined ? ' cpl-champ--erreur' : ''}`;
@@ -37,14 +37,20 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE): string 
       return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${echapper(d.libelle)}<select id="${id}" name="${d.cle}"><option value="">— Choisir —</option>`
         + (d.options ?? []).map((o) => `<option value="${echapper(o.valeur)}"${val(d.cle) === o.valeur ? ' selected' : ''}>${echapper(o.libelle)}</option>`).join('')
         + `</select>${aide}${msg}</label>`;
-    case 'adresse':
-      return `<fieldset class="${classe}" data-champ="${d.cle}"><legend>${echapper(d.libelle)}</legend><div class="cpl-adresse">`
-        + PARTIES_ADRESSE.map((p) => {
-          const lib = p === 'voie' ? 'N° et voie' : p === 'codePostal' ? 'Code postal' : 'Commune';
-          const extra = p === 'codePostal' ? ' inputmode="numeric" maxlength="5" autocomplete="postal-code"' : p === 'voie' ? ' maxlength="200" autocomplete="street-address"' : ' maxlength="100" autocomplete="address-level2"';
-          return `<label class="cpl-champ" for="${id}-${p}">${lib}<input id="${id}-${p}" type="text" name="${d.cle}_${p}" value="${echapper(val(`${d.cle}_${p}`))}"${extra}></label>`;
-        }).join('')
-        + `</div>${aide}${msg}</fieldset>`;
+    case 'adresse': {
+      // 🔴🔴 (Arno, 05/12/2026) l'AUTO-COMPLÉTION obligatoire : on cherche, on CHOISIT une suggestion de la Base Adresse Nationale (par notre relais) ;
+      // les trois parties et la signature du choix partent en champs cachés ; une saisie libre ne part pas. L'intitulé ROUGE dit de quelle adresse il s'agit.
+      const choisie = val(`${d.cle}_signature`) !== '' ? [val(`${d.cle}_voie`), [val(`${d.cle}_codePostal`), val(`${d.cle}_commune`)].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
+      return `<fieldset class="${classe} cpl-champ--adresse" data-champ="${d.cle}" data-adresse-auto${o.relais !== undefined ? ` data-relais="${echapper(o.relais)}"` : ''}>`
+        + `<legend><span class="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>${echapper(intituleAdresse(d.cle))}</span>`
+        + `<span class="cpl-libelle-adresse">${echapper(d.libelle)}</span></legend>`
+        + `<div class="cab-enveloppe"><input id="${id}" class="cp-saisie cpl-adresse-saisie" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"`
+        + ` aria-label="Rechercher l’adresse" placeholder="ex. 12 rue de la Paix, 75002 Paris" maxlength="120" value="${echapper(choisie)}"><ul class="cab-liste" role="listbox" hidden></ul></div>`
+        + `<p class="cpl-adresse-choix" aria-live="polite">${choisie !== '' ? `Adresse retenue : ${echapper(choisie)}` : ''}</p>`
+        + PARTIES_ADRESSE.map((p) => `<input type="hidden" name="${d.cle}_${p}" data-partie="${p}" value="${echapper(val(`${d.cle}_${p}`))}">`).join('')
+        + `<input type="hidden" name="${d.cle}_signature" data-partie="signature" value="${echapper(val(`${d.cle}_signature`))}">`
+        + `${aide}${msg}</fieldset>`;
+    }
     default: {
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
       const extra = d.type === 'entier' ? ' inputmode="numeric" maxlength="2"' : d.type === 'nombre' ? ' inputmode="decimal" maxlength="12"'
@@ -75,11 +81,44 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-pied form{display:inline}
 .cpl-lien-bouton{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 .cpl-neutre{font-size:1.15rem;font-weight:700;margin:24px 0}
+.cab-enveloppe{position:relative;display:block}
+.cab-liste{position:absolute;z-index:40;left:0;right:0;top:100%;margin:.15rem 0 0;padding:.2rem;list-style:none;max-height:15rem;overflow:auto;border:1px solid var(--color-svv-line);border-radius:.5rem;background:var(--color-svv-surface);box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.cab-prop{display:block;width:100%;min-height:44px;padding:.45rem .6rem;border:0;border-radius:.35rem;background:none;text-align:left;font:inherit;font-size:1rem;color:var(--color-svv-ink);cursor:pointer}
+.cab-prop:hover,.cab-prop:focus-visible{background:var(--color-svv-field);outline:none}
+.cab-vide{padding:.45rem .6rem;color:var(--color-svv-muted)}
+.cpl-adresse-choix{margin:0;font-size:.95rem;font-weight:700;color:var(--color-svv-ink)}
 ${CSS_CHAMPS_COMPLEMENT}`;
 
-/** L'empreinte du seul bloc de style : la CSP l'autorise lui seul (aucun autre style, aucun script). */
+/**
+ * 🔴🔴 LE SEUL SCRIPT DE LA PAGE (Arno, 05/12/2026) : l'auto-complétion d'adresse. Écrit ici, en ligne, autorisé par SON empreinte (CSP) ; il n'appelle
+ * que NOTRE relais (`connect-src 'self'`), jamais un domaine tiers ; il n'écrit que dans les champs de son bloc (textContent, jamais du HTML).
+ */
+export const SCRIPT_ADRESSE = `(function(){
+var blocs=document.querySelectorAll('[data-adresse-auto]');
+Array.prototype.forEach.call(blocs,function(f){
+var relais=f.getAttribute('data-relais');var saisie=f.querySelector('.cpl-adresse-saisie');var liste=f.querySelector('.cab-liste');var choix=f.querySelector('.cpl-adresse-choix');
+if(!relais||!saisie||!liste)return;
+var h={};Array.prototype.forEach.call(f.querySelectorAll('[data-partie]'),function(x){h[x.getAttribute('data-partie')]=x;});
+var minuterie=null,demande=0;
+function fermer(){liste.hidden=true;liste.textContent='';saisie.setAttribute('aria-expanded','false');}
+function vider(){['voie','codePostal','commune','signature'].forEach(function(k){if(h[k])h[k].value='';});if(choix)choix.textContent='';}
+function afficher(s){liste.textContent='';
+if(!s.length){var v=document.createElement('li');v.className='cab-vide';v.textContent='Aucune adresse trouvée.';liste.appendChild(v);}
+s.forEach(function(a){var li=document.createElement('li');var b=document.createElement('button');b.type='button';b.className='cab-prop';b.textContent=a.libelle;
+b.addEventListener('click',function(){h.voie.value=a.voie;h.codePostal.value=a.codePostal;h.commune.value=a.commune;h.signature.value=a.signature;saisie.value=a.libelle;
+if(choix)choix.textContent='Adresse retenue : '+a.libelle;fermer();});li.appendChild(b);liste.appendChild(li);});
+liste.hidden=false;saisie.setAttribute('aria-expanded','true');}
+saisie.addEventListener('input',function(){vider();clearTimeout(minuterie);var q=saisie.value.trim();if(q.length<3||q.length>120){fermer();return;}
+minuterie=setTimeout(function(){var n=++demande;
+fetch(relais+'?q='+encodeURIComponent(q),{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
+.then(function(r){return r.ok?r.json():{suggestions:[]};}).then(function(d){if(n===demande)afficher((d&&d.suggestions)||[]);}).catch(fermer);},250);});
+saisie.addEventListener('keydown',function(e){if(e.key==='Escape')fermer();});
+});})();`;
+
+/** Les empreintes du seul bloc de style et du seul script : la CSP n'autorise qu'eux (aucun autre style, aucun autre script, aucun domaine tiers). */
 const HASH_CSS = createHash('sha256').update(CSS_PAGE, 'utf8').digest('base64');
-export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+const HASH_SCRIPT = createHash('sha256').update(SCRIPT_ADRESSE, 'utf8').digest('base64');
+export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 /** Les en-têtes de toute réponse de la page publique (formulaire, merci, page neutre). */
 export function entetesPublics(): Record<string, string> {
@@ -102,7 +141,7 @@ function page(titre: string, corps: string): string {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
     + `<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${echapper(titre)}</title>`
     + `<style>${CSS_PAGE}</style></head><body><main class="cpl-page"><header class="cpl-entete"><span class="cpl-marque">CRITERIMMO</span>`
-    + `<span class="cpl-service">Service Gestion</span></header>${corps}</main></body></html>`;
+    + `<span class="cpl-service">Service Gestion</span></header>${corps}</main>${corps.includes('data-adresse-auto') ? `<script>${SCRIPT_ADRESSE}</script>` : ''}</body></html>`;
 }
 
 export function pageNeutre(): string {
@@ -128,7 +167,7 @@ export function pageFormulaire(d: DonneesFormulaire): string {
       : '<p>Pour tenir à jour votre dossier, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>')
     + '<p>Remplissez ce que vous connaissez : une rubrique laissée vide n’est pas un problème. Nous restons à votre disposition pour toute question.</p></section>';
   const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.bloc}"><h2>${numero(i)}${echapper(b.titre)}</h2><div class="cpl-grille">`
-    + b.champs.map((c) => champHtml(c, d.saisie)).join('') + '</div></section>').join('');
+    + b.champs.map((c) => champHtml(c, d.saisie, { relais: `${d.action}/adresse` })).join('') + '</div></section>').join('');
   const commentaire = `<section class="cpl-bloc" data-bloc="commentaires"><h2>${numero(blocs.length)}Commentaires</h2>`
     + `<label class="cpl-champ" for="cpl-commentaire">Un mot pour votre gestionnaire (facultatif)<textarea id="cpl-commentaire" name="commentaire" maxlength="${COMMENTAIRE_MAX}">${echapper(d.commentaire ?? '')}</textarea></label></section>`;
   const piege = '<div class="cpl-piege" aria-hidden="true"><label>Site web<input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></div>';

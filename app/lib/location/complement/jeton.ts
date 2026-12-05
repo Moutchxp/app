@@ -58,3 +58,25 @@ export function verifierCsrf(empreinte: Buffer, valeur: unknown, maintenant: num
     return false;
   }
 }
+
+/* ══ 🔴🔴 L'ADRESSE CHOISIE DANS LES SUGGESTIONS (Arno, 05/12/2026) ══════════════════════════════════════════════════════════════════════════════
+   Chaque suggestion du relais d'adresse porte une SIGNATURE (HMAC-SHA-256 de l'empreinte du jeton et des trois parties de l'adresse, telles que la
+   Base Adresse Nationale les rend). Le serveur n'accepte une adresse que si sa signature est la sienne : une saisie libre (ou retouchée après le choix)
+   est refusée côté serveur, pas seulement à l'écran. */
+function cleAdresse(env: Record<string, string | undefined>): Buffer {
+  return createHmac('sha256', lireCle(env)).update('svav-complement-adresse-v1').digest();
+}
+const corpsAdresse = (a: { voie: string; codePostal: string; commune: string }): string => [a.voie, a.codePostal, a.commune].map((x) => x.trim()).join('\u0001');
+
+export function signerAdresse(empreinte: Buffer, a: { voie: string; codePostal: string; commune: string }, env: Record<string, string | undefined> = process.env): string {
+  return createHmac('sha256', cleAdresse(env)).update(empreinte).update('|').update(corpsAdresse(a), 'utf8').digest('hex');
+}
+
+export function verifierAdresse(empreinte: Buffer, a: { voie: string; codePostal: string; commune: string }, signature: unknown, env: Record<string, string | undefined> = process.env): boolean {
+  if (typeof signature !== 'string' || !/^[0-9a-f]{64}$/.test(signature)) return false;
+  try {
+    return egaux(Buffer.from(signerAdresse(empreinte, a, env), 'hex'), Buffer.from(signature, 'hex'));
+  } catch {
+    return false;
+  }
+}

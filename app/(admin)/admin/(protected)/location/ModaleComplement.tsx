@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { BLOCS, CATALOGUE, descripteur, TITRE_IDENTITE_INTERNE, type BlocComplement, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
-import { ChampComplement, champRempli } from './ChampsComplement';
+import { ChampComplement, champRempli, valeursAEnvoyer } from './ChampsComplement';
+import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 
 /**
@@ -120,8 +121,8 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
           : champsEnvoi.length === 0 ? 'Aucune information à demander : cochez « À demander au propriétaire » sur au moins un bloc.' : null;
 
   const resultat = (envoi: boolean): ResultatModale => ({
-    valeursBien: Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v.trim() !== '')),
-    identites: Object.entries(identite).map(([cle, v]) => ({ cle, valeurs: Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim() !== '')) }))
+    valeursBien: valeursAEnvoyer(Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v.trim() !== ''))),
+    identites: Object.entries(identite).map(([cle, v]) => ({ cle, valeurs: valeursAEnvoyer(Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim() !== ''))) }))
       .filter((x) => Object.keys(x.valeurs).length > 0),
     envoi: envoi && dest !== null ? { destinataire: dest.cle, email, champs: champsEnvoi, rythmeJours: rythme, relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message } : null,
   });
@@ -134,7 +135,7 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
 
   const contenu = (
     <div className="cplm-voile" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onAnnuler(); }}>
-      <style>{CSS_CHAMPS_COMPLEMENT + CSS_MODALE_COMPLEMENT}</style>
+      <style>{CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_MODALE_COMPLEMENT}</style>
       <div className="cplm" role="dialog" aria-modal="true" aria-labelledby={idTitre} data-modale-complement>
         <h2 id={idTitre} className="cplm-titre">Il manque des informations</h2>
         <div className="cplm-corps">

@@ -1,6 +1,7 @@
 'use client';
 
-import { PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
+import { intituleAdresse, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
+import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 
 /**
@@ -43,21 +44,24 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
           {aide}
         </div>
       );
-    case 'adresse':
+    case 'adresse': {
+      // 🔴🔴 (Arno, 05/12/2026) l'auto-complétion INTERNE habituelle (Base Adresse Nationale) ; l'adresse n'est retenue que CHOISIE dans la liste
+      // (le serveur la revérifie dans la Base Adresse Nationale) ; l'intitulé ROUGE dit de quelle adresse il s'agit.
+      const choisie = val(`${d.cle}_choisie`) === '1';
+      const saisie = val(`${d.cle}_saisie`);
       return (
-        <fieldset className="cpl-champ" data-champ={d.cle}>
-          <legend>{d.libelle}</legend>
-          <div className="cpl-adresse">
-            {PARTIES_ADRESSE.map((p) => (
-              <label key={p} className="cpl-champ" htmlFor={`${id}-${p}`}>{p === 'voie' ? 'N° et voie' : p === 'codePostal' ? 'Code postal' : 'Commune'}
-                <input id={`${id}-${p}`} type="text" value={val(`${d.cle}_${p}`)} onChange={(e) => onChange(`${d.cle}_${p}`, e.target.value)}
-                  {...(p === 'codePostal' ? { inputMode: 'numeric' as const, maxLength: 5 } : { maxLength: p === 'voie' ? 200 : 100 })} />
-              </label>
-            ))}
-          </div>
+        <fieldset className="cpl-champ cpl-champ--adresse" data-champ={d.cle}>
+          <legend><span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(d.cle)}</span>
+            <span className="cpl-libelle-adresse">{d.libelle}</span></legend>
+          <ChampAdresseBan id={id} valeur={saisie} verifiee={choisie} exemple="ex. 12 rue de la Paix, 75002 Paris"
+            onChange={(v) => { onChange(`${d.cle}_saisie`, v); onChange(`${d.cle}_choisie`, ''); for (const p of PARTIES_ADRESSE) onChange(`${d.cle}_${p}`, ''); }}
+            onChoisir={(c) => { onChange(`${d.cle}_voie`, c.voie); onChange(`${d.cle}_codePostal`, c.codePostal); onChange(`${d.cle}_commune`, c.commune);
+              onChange(`${d.cle}_saisie`, [c.voie, [c.codePostal, c.commune].filter(Boolean).join(' ')].filter(Boolean).join(', ')); onChange(`${d.cle}_choisie`, '1'); }} />
+          {saisie.trim() !== '' && !choisie && <small className="cpl-erreur" data-adresse-non-choisie>Choisissez l’adresse dans la liste proposée.</small>}
           {aide}
         </fieldset>
       );
+    }
     default: {
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
       const extra = d.type === 'entier' ? { inputMode: 'numeric' as const, maxLength: 2 } : d.type === 'nombre' ? { inputMode: 'decimal' as const, maxLength: 12 }
@@ -72,8 +76,15 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
   }
 }
 
-/** Une valeur saisie pour ce champ (une adresse : ses trois parties, au moins une) ? PUR. */
+/** Une valeur saisie pour ce champ (une adresse : CHOISIE dans la liste, ses trois parties posées) ? PUR. */
 export function champRempli(d: DescripteurChamp, valeurs: Readonly<Record<string, string>>): boolean {
-  if (d.type === 'adresse') return PARTIES_ADRESSE.some((p) => (valeurs[`${d.cle}_${p}`] ?? '').trim() !== '');
+  if (d.type === 'adresse') return valeurs[`${d.cle}_choisie`] === '1' && PARTIES_ADRESSE.every((p) => (valeurs[`${d.cle}_${p}`] ?? '').trim() !== '');
   return (valeurs[d.cle] ?? '').trim() !== '';
+}
+
+/** Les valeurs à ENVOYER : sans les marques d'écran d'une adresse (la frappe, le « choisie »), et sans une adresse tapée mais pas choisie. PUR. */
+export function valeursAEnvoyer(valeurs: Readonly<Record<string, string>>): Record<string, string> {
+  const nonChoisies = new Set(Object.keys(valeurs).filter((k) => k.endsWith('_saisie')).map((k) => k.slice(0, -'_saisie'.length)).filter((c) => valeurs[`${c}_choisie`] !== '1'));
+  return Object.fromEntries(Object.entries(valeurs).filter(([k]) => !k.endsWith('_saisie') && !k.endsWith('_choisie')
+    && ![...nonChoisies].some((c) => k.startsWith(`${c}_`))));
 }

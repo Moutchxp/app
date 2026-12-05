@@ -157,7 +157,8 @@ CREATE OR REPLACE FUNCTION complement_public_trop(p_ip text, p_jeton bigint) RET
 $$;
 
 -- Lire la demande par l'empreinte du jeton : l'instantané public et les clés demandées, si le jeton est valide. Toute lecture est journalisée
--- (p_pour : 'ouverture' = la page affichée, 'lecture_envoi' = la relecture d'un envoi, 'lecture_arret' = la page « ne plus recevoir »).
+-- (p_pour : 'ouverture' = la page affichée, 'lecture_envoi' = la relecture d'un envoi, 'lecture_arret' = la page « ne plus recevoir »,
+-- 'lecture_adresse' = le relais d'adresse : suggestions de la Base Adresse Nationale, aucune table métier lue).
 CREATE OR REPLACE FUNCTION complement_public_lire(p_empreinte bytea, p_pour text, p_ip text, p_agent text)
   RETURNS TABLE (etat text, adresse text, prenom text, nom text, champs text[])
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -167,7 +168,7 @@ DECLARE
   v_ip text := left(p_ip, 64);
   v_agent text := left(p_agent, 300);
   v_etat text;
-  v_evt text := CASE WHEN p_pour IN ('lecture_envoi', 'lecture_arret') THEN p_pour ELSE 'ouverture' END;
+  v_evt text := CASE WHEN p_pour IN ('lecture_envoi', 'lecture_arret', 'lecture_adresse') THEN p_pour ELSE 'ouverture' END;
 BEGIN
   IF p_empreinte IS NULL OR length(p_empreinte) <> 32 THEN
     IF NOT public.complement_public_trop(v_ip, NULL) THEN
