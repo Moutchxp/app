@@ -117,7 +117,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
     expect(jetonDu(mails[0]!)).not.toBe(jeton);
     expect(await demande(r.data.demandeId)).toMatchObject({ relances_faites: 1, champs: ['copropriete', 'idFiscal'] });
 
-    // l'agence remplit le reste : « Demande complétée », liens fermés
+    // l'agence remplit le reste : « Retour complet », liens fermés
     await query('UPDATE gestion_annuaire_lot SET copropriete = false, id_fiscal = $2 WHERE id = $1', [lotId, '123456789012']);
     await query(`UPDATE location_complement_champ SET etat = 'refuse' WHERE demande_id = $1 AND cle IN ('surfaceM2')`, [r.data.demandeId]);
     expect(await reclasserDemandesOuvertes({ demandeId: r.data.demandeId })).toBe(1);

@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { aRecuUneReponse, statutRelances } from '../../../../lib/location/complement/statutsSuivi';
+import { aRecuUneReponse, raisonRappelsRefuses, statutRelances } from '../../../../lib/location/complement/statutsSuivi';
 import { AUTRE_MOTIF, BLOCS_BIEN_PRINCIPAL, descripteur, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
@@ -20,7 +20,7 @@ import { CSS_VINGT_POURCENT } from './VingtPourcent';
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
  * Construit sur le modèle des suivis existants (lignes `vgp-*` qui se déplient, recherche, capsules de compteurs) :
- *   · compteurs : sollicités au total, En attente, Retour partiel, Demande complétée, Arrêtée (stoppée, refus des relances, mail en erreur),
+ *   · compteurs : sollicités au total, En attente, Retour partiel, Retour complet, Arrêtée (stoppée, refus des relances, mail en erreur),
  *     Classée manuellement — un clic filtre la liste ;
  *   · recherche par propriétaire, bien, adresse ou e-mail ;
  *   · chaque ligne : les informations demandées et leur état, l'historique (envoi, relances, ouvertures, réponses), et les gestes (compléter,
@@ -30,7 +30,7 @@ import { CSS_VINGT_POURCENT } from './VingtPourcent';
 interface Suivi { disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }
 
 export const LIBELLE_STATUT: Record<StatutDemande, string> = {
-  en_attente: 'En attente', retour_partiel: 'Retour partiel', completee: 'Demande complétée', arretee: 'Arrêtée', classee: 'Classée définitivement',
+  en_attente: 'En attente', retour_partiel: 'Retour partiel', completee: 'Retour complet', arretee: 'Arrêtée', classee: 'Classée définitivement',
 };
 const LIBELLE_ARRET: Record<string, string> = { stoppee: 'relances arrêtées par l’agence', refus_relances: 'le propriétaire ne veut plus de rappels', mail_en_erreur: 'mail en erreur' };
 const EVENEMENTS: Record<string, string> = {
@@ -43,7 +43,7 @@ const EVENEMENTS: Record<string, string> = {
   pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page', valider: 'Informations validées',
   refuser: 'Information refusée', reprendre: 'Relances reprises', reponse_ouverte: 'Réponse ouverte (plus « nouvelle »)', continuer: 'Demande relancée (informations manquantes)',
 };
-const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'complétée', invalide: 'lien non valide',
+const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'retour complet', invalide: 'lien non valide',
   limite: 'limite atteinte', refus_csrf: 'refusé : page expirée ou autre origine', refus_robot: 'refusé : robot', refus_forme: 'refusé : envoi mal formé',
   refus_taille: 'refusé : trop long', refus_champ: 'refusé : champ non demandé', refus_valeur: 'refusé : valeur non valide', commentaire: 'commentaire refusé', champ: 'champ refusé' };
 const ETATS: Record<string, string> = { demande: 'Demandé', recu: 'Reçu du propriétaire', rempli_agence: 'Rempli par l’agence', propose: 'Valeur proposée par le propriétaire',
@@ -61,13 +61,27 @@ const quand = (iso: string | null): string => (iso === null ? '—' : new Date(i
  * 🔴🔴 (Arno, 05/12/2026) LES CATÉGORIES, de haut en bas, comme le suivi « 20 % à restituer » : des BANDES pleine largeur (teinte, titre gras, pastille du
  * nombre de lignes, flèche pour déplier). « Classées définitivement » réunit les demandes arrêtées et celles classées à la main (motif sur chaque ligne).
  */
-export type CategorieSuivi = 'en_attente' | 'retour_partiel' | 'completee' | 'classees';
+export type CategorieSuivi = 'en_attente' | 'retour_partiel' | 'completee' | 'classees' | 'annulees';
 export const CATEGORIES_SUIVI: readonly { cle: CategorieSuivi; titre: string; statuts: readonly StatutDemande[]; teinte: string }[] = [
   { cle: 'en_attente', titre: 'En attente', statuts: ['en_attente'], teinte: 'preparer' },
   { cle: 'retour_partiel', titre: 'Retour partiel', statuts: ['retour_partiel'], teinte: 'urgence' },
-  { cle: 'completee', titre: 'Demande complétée', statuts: ['completee'], teinte: 'attente' },
+  { cle: 'completee', titre: 'Retour complet', statuts: ['completee'], teinte: 'attente' },
   { cle: 'classees', titre: 'Classées définitivement', statuts: ['arretee', 'classee'], teinte: 'faites' },
+  // 🔴🔴 (Arno, 05/12/2026) la 5ᵉ bande, SOUS « Classées définitivement » et séparée d'elles : l'arrêt des rappels confirmé par le propriétaire
+  { cle: 'annulees', titre: 'Relances annulées par le propriétaire', statuts: [], teinte: 'annulees' },
 ];
+/**
+ * 🔴🔴 (Arno, 05/12/2026) la catégorie d'une demande : le propriétaire a CONFIRMÉ l'arrêt des rappels (ni complète ni classée) → « Relances annulées par le
+ * propriétaire » ; il répond ensuite → Retour partiel / Retour complet ; l'agence la classe → « Classées définitivement ». Sinon : par son statut. PUR.
+ */
+export function categorieDeDemande(d: Pick<DemandeSuivi, 'statut' | 'motifArret'> & { rappelsRefusesLe?: string | null }): CategorieSuivi {
+  if (d.statut === 'arretee' && d.motifArret === 'refus_relances') return 'annulees';
+  return CATEGORIES_SUIVI.find((c) => c.statuts.includes(d.statut))?.cle ?? 'classees';
+}
+/** La mention d'une demande sortie de « Relances annulées » par une réponse du propriétaire. PUR. */
+export const mentionAnnulationAnterieure = (d: Pick<DemandeSuivi, 'statut'> & { rappelsRefusesLe?: string | null }): string | null =>
+  d.rappelsRefusesLe && d.statut !== 'arretee' && d.statut !== 'classee' ? `Le propriétaire avait annulé les rappels le ${jourCourt(d.rappelsRefusesLe)}` : null;
+const jourCourt = (iso: string): string => new Date(iso.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
 /** 🔴 (Arno, 05/12/2026) UN SEUL badge : la demande a-t-elle au moins une valeur « À valider » (proposée, ou recopiée pas encore validée) ? PUR. */
 export const aValider = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.some((c) => c.etat === 'propose' || (c.etat === 'recu' && c.origine === 'proprietaire' && !c.prisEnCompte));
 /** Le motif d'une demande classée définitivement (arrêtée : pourquoi ; classée : le motif saisi). PUR. */
@@ -109,7 +123,7 @@ export function SuiviComplements() {
   // 🔴🔴 (Arno, 05/12/2026) LES NOUVELLES RÉPONSES : en tête de leur catégorie ; la première, ouverte d'office quand on arrive par la pastille rouge
   const ordreAffiche = (l: readonly DemandeSuivi[]): DemandeSuivi[] => [...l].sort((a, b) => (b.nouvelleReponseLe ? 1 : 0) - (a.nouvelleReponseLe ? 1 : 0)
     || (b.nouvelleReponseLe ?? '').localeCompare(a.nouvelleReponseLe ?? ''));
-  const nouvelles = suivi === null ? [] : CATEGORIES_SUIVI.flatMap((c) => ordreAffiche(suivi.demandes.filter((d) => (CATEGORIES_SUIVI.find((x) => x.statuts.includes(d.statut))?.cle ?? 'classees') === c.cle)))
+  const nouvelles = suivi === null ? [] : CATEGORIES_SUIVI.flatMap((c) => ordreAffiche(suivi.demandes.filter((d) => categorieDeDemande(d) === c.cle)))
     .filter((d) => d.nouvelleReponseLe);
   const allerA = (id: number): void => {
     setOuverte(id); setDemandeDuLien(id);
@@ -132,7 +146,7 @@ export function SuiviComplements() {
     const d = suivi.demandes.find((x) => x.id === ouverte);
     if (d?.nouvelleReponseLe) { vues.current.add(ouverte); void geste({ demandeId: ouverte, action: 'vu' }); }
   }, [ouverte, suivi]);
-  const categorieDe = (d: DemandeSuivi): CategorieSuivi => CATEGORIES_SUIVI.find((c) => c.statuts.includes(d.statut))?.cle ?? 'classees';
+  const categorieDe = (d: DemandeSuivi): CategorieSuivi => categorieDeDemande(d);
   const estOuverte = (c: CategorieSuivi, lignes: readonly DemandeSuivi[]): boolean => categoriesOuvertes[c]
     ?? ((terme !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
   return (
@@ -175,6 +189,9 @@ export function SuiviComplements() {
               const nValider = lignes.filter(aValider).length;
               const nNouvelles = lignes.filter((d) => d.nouvelleReponseLe).length;
               return (
+                <Fragment key={c.cle}>
+                {/* 🔴🔴 (Arno, 05/12/2026) la 5ᵉ bande, nettement séparée des quatre autres (un fin séparateur et son petit intitulé) */}
+                {c.cle === 'annulees' && <div className="cpls-separation" role="separator" aria-label="Rappels arrêtés par le propriétaire" data-cpls-separation><span>Rappels arrêtés par le propriétaire</span></div>}
                 <BlocCategorieSuivi key={c.cle} classes={`cpls-cat cpls-cat--${c.cle} vgp-teinte vgp-teinte--${c.teinte}`} titre={c.titre} compteur={lignes.length}
                   ton={nNouvelles > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
                   onBasculer={(o) => setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }))}
@@ -195,7 +212,8 @@ export function SuiviComplements() {
                             donnees={{ 'data-cpls-demande': d.id, ...(d.nouvelleReponseLe ? { 'data-cpls-nouvelle': d.nouvelleReponseLe } : {}) }} ouvert={ouverte === d.id}
                             onBasculer={() => setOuverte((x) => (x === d.id ? null : d.id))} detailId={`cpls-detail-${d.id}`}
                             gauche={<><span className="vgp-nom">{d.proprietaire}</span><span className="vgp-ligne-adresse">{d.adresse ?? 'Fiche du propriétaire'} · {d.email}</span>
-                              {motif !== null && <span className="cpls-motif" data-cpls-motif>{LIBELLE_STATUT[d.statut]} — {motif}</span>}</>}
+                              {motif !== null && <span className="cpls-motif" data-cpls-motif>{LIBELLE_STATUT[d.statut]} — {motif}</span>}
+                              {mentionAnnulationAnterieure(d) !== null && <span className="cpls-motif" data-cpls-annulation-anterieure>{mentionAnnulationAnterieure(d)}</span>}</>}
                             droite={<span className="cpls-badges-ligne">
                               {d.nouvelleReponseLe && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="nouvelle">Nouvelle réponse — reçue le {jourHeure(d.nouvelleReponseLe)}</span>}
                               {aValider(d) && <span className="vgp-capsule cpls-capsule-grise" data-cpls-badge-ligne="a_valider">À valider · {nombreAValider(d)}</span>}
@@ -207,6 +225,7 @@ export function SuiviComplements() {
                     </ul>
                   )}
                 </BlocCategorieSuivi>
+                </Fragment>
               );
             })}
           </div>
@@ -321,7 +340,11 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   const aValiderN = nombreAValider(d);
   const basculer = (p: 'rubriques' | 'rythme' | 'historique' | 'continuer'): void => setPanneau((x) => (x === p ? null : p));
   // ÉTAPE 2 : retour partiel ou complète avec des manques → classer, ou continuer ; en attente → les gestes des relances ; complète sans manque → rien
-  const suite = enAttente ? 'en_attente' : (d.statut === 'retour_partiel' || d.statut === 'completee') && manquantes.length > 0 ? 'manques' : null;
+  // 🔴🔴 (Arno, 05/12/2026) le propriétaire a CONFIRMÉ l'arrêt des rappels : toute relance grisée, la raison écrite ; Compléter, Modifier, Valider, Classer restent
+  const refusLe = d.rappelsRefusesLe ?? null;
+  const raisonRefus = refusLe !== null ? raisonRappelsRefuses(refusLe) : null;
+  const suite = d.statut === 'arretee' && d.motifArret === 'refus_relances' ? 'annulee'
+    : enAttente ? 'en_attente' : (d.statut === 'retour_partiel' || d.statut === 'completee') && manquantes.length > 0 ? 'manques' : null;
   const motifEnvoye = motifChoisi === AUTRE_MOTIF ? `${AUTRE_MOTIF} : ${motifAutre.trim()}` : motifChoisi;
   // 🔴🔴 (Arno, 05/12/2026) l'ORDRE DES BLOCS : le propriétaire a répondu → ① Valider, les cartes de données, ② « Suite de la demande » EN DERNIER (on valide
   // en voyant les données, puis on décide) ; rien reçu → l'ordre d'avant (② avant les cartes). Les numéros ① ② restent ceux des étapes.
@@ -336,10 +359,11 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
               <div className="cpls-choix" data-cpls-choix>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-choix-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>
                   <strong>Classer définitivement</strong><small>Plus aucune relance ; le lien du propriétaire se ferme.</small></button>
-                <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-choix-btn" aria-pressed={panneau === 'continuer'} disabled={enCours}
-                  onClick={() => { setARedemander(manquantes); basculer('continuer'); }} data-cpls-continuer>
-                  <strong>Continuer à demander les informations manquantes</strong><small>Un nouveau lien, un mail qui ne demande que ce qui manque.</small></button>
+                <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-choix-btn" aria-pressed={panneau === 'continuer'} disabled={enCours || raisonRefus !== null}
+                  title={raisonRefus ?? undefined} onClick={() => { setARedemander(manquantes); basculer('continuer'); }} data-cpls-continuer>
+                  <strong>Continuer à demander les informations manquantes</strong><small>{raisonRefus ?? 'Un nouveau lien, un mail qui ne demande que ce qui manque.'}</small></button>
               </div>
+              {raisonRefus !== null && <p className="cpls-raison-refus" data-cpls-raison-refus>{raisonRefus} : aucune relance ne peut lui être envoyée.</p>}
               {panneau === 'continuer' && (
                 <div className="cpls-panneau" data-cpls-panneau-continuer>
                   <div className="cpl-grille cpls-rythme">
@@ -384,7 +408,18 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
               </div>
             </>
           )}
-          {suite === null && <p className="cpls-etape-texte" data-cpls-suite-rien>{d.statut === 'completee' ? 'Rien ne manque : la demande est complétée.'
+          {suite === 'annulee' && (
+            <>
+              <p className="cpls-raison-refus" data-cpls-raison-refus>{raisonRefus ?? 'Le propriétaire a demandé l’arrêt des rappels'} : aucune relance ne peut lui être envoyée.
+                {manquantes.length > 0 ? ` Il manque encore : ${manquantes.map((c) => libelleComplet(c)).join(', ')}.` : ''}</p>
+              <div className="cpls-barre cpls-barre--grisee" role="toolbar" aria-label="Relances de la demande" data-cpls-barre>
+                <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled title={raisonRefus ?? undefined} data-cpls-relancer>Relancer maintenant</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled title={raisonRefus ?? undefined} data-cpls-reprendre>Reprendre les relances</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer définitivement</button>
+              </div>
+            </>
+          )}
+          {suite === null && <p className="cpls-etape-texte" data-cpls-suite-rien>{d.statut === 'completee' ? 'Rien ne manque : retour complet.'
             : d.statut === 'classee' ? `Classée définitivement${d.classementMotif !== null ? ` — ${d.classementMotif}` : ''}.` : 'La demande est close.'}</p>}
         </section>
   </>);
@@ -653,6 +688,12 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-relances-activees{margin:0;display:inline-block;align-self:flex-start;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.85rem;border:1px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink);background:color-mix(in srgb,var(--color-svv-green-ink) 12%,transparent);cursor:help}
 .cpls-relances-arretees{margin:0;display:inline-block;align-self:flex-start;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.85rem;border:1px solid var(--color-svv-red);color:var(--color-svv-red)}
 .cpls-historique-lien{display:flex;justify-content:flex-end}
+/* 🔴🔴 (Arno, 05/12/2026) « Relances annulées par le propriétaire » : une teinte à elle (violet, lisible en Clair et en Sombre), séparée des quatre autres */
+.vgp-teinte--annulees{--vgp-fond:color-mix(in srgb,var(--color-svv-violet) 7%,var(--color-svv-surface));--vgp-accent:color-mix(in srgb,var(--color-svv-violet) 30%,var(--color-svv-surface))}
+.cpls-separation{display:flex;align-items:center;gap:12px;margin:18px 0 0;color:var(--color-svv-muted);font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.cpls-separation::before,.cpls-separation::after{content:"";flex:1 1 auto;border-top:1px solid var(--color-svv-line-strong)}
+.cpls-barre--grisee .svv-btn:disabled,.cpls-choix .svv-btn:disabled[title]{opacity:1;background:var(--color-svv-field)!important;color:var(--color-svv-muted)!important;border:1px solid var(--color-svv-line-strong)!important;box-shadow:none!important;cursor:not-allowed}
+.cpls-raison-refus{margin:0;padding:8px 12px;border-radius:10px;border:1px solid var(--color-svv-red);color:var(--color-svv-red);font-weight:700;font-size:.92rem;background:color-mix(in srgb,var(--color-svv-red) 8%,transparent)}
 .cpls-lien{background:none;border:0;padding:6px 2px;font:inherit;font-size:.9rem;color:var(--color-svv-muted);text-decoration:underline;cursor:pointer;min-height:44px}
 .cpls-motifs{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .cpls-motif-choix{display:flex;align-items:center;gap:10px;min-height:40px;font-size:.98rem;color:var(--color-svv-ink);cursor:pointer}

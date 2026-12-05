@@ -225,7 +225,7 @@ export async function refuserValeur(id: number, cle: string, auteur: Auteur): Pr
 /* ══ 🔴🔴 LE CLASSEMENT AUTOMATIQUE (Arno, 05/12/2026) ════════════════════════════════════════════════════════════════════════════════════════════
    Une demande COMPLÉTÉE qui n'a plus aucune information manquante ET plus aucune valeur « À valider » passe d'elle-même dans « Classées définitivement »,
    motif « Toutes les informations reçues ont été validées », journalisé au nom de l'auteur de la dernière décision (validation, refus, saisie de l'agence) ;
-   liens fermés, plus aucune relance. « Demande complétée » ne garde que les demandes complètes qui ont encore des valeurs à valider. Une valeur refusée qui
+   liens fermés, plus aucune relance. « Retour complet » ne garde que les demandes complètes qui ont encore des valeurs à valider. Une valeur refusée qui
    rend sa rubrique vide la fait manquer : la demande repasse en « Retour partiel » (jamais classée). */
 export const MOTIF_CLASSEMENT_AUTOMATIQUE = 'Toutes les informations reçues ont été validées';
 export async function classerDemandesTerminees(filtre: { demandeId?: number } = {}, auteur: Auteur | null = null): Promise<number> {

@@ -10,11 +10,15 @@
 export interface StatutRelances { actives: boolean; bulle: string }
 export interface EtatRelances {
   statut: string; relancesActives: boolean; prochaineRelanceLe: string | null; relancesFaites: number; relancesMax: number | null; motifArret: string | null;
+  /** 🔴 (05/12/2026) l'arrêt des rappels CONFIRMÉ par le propriétaire */ rappelsRefusesLe?: string | null;
 }
 /** Le dernier arrêt manuel des relances, s'il n'a pas été repris depuis (lu au journal). */
 export interface ArretManuel { par: string | null; le: string }
 
 const FUSEAU = 'Europe/Paris';
+/** 🔴🔴 (Arno, 05/12/2026) la raison des boutons de relance grisés (et le refus du serveur) : l'arrêt confirmé par le propriétaire. PUR. */
+export const raisonRappelsRefuses = (iso: string): string => `Le propriétaire a demandé l’arrêt des rappels le ${dateHeure(iso).jour}`;
+export const motifRappelsRefuses = (iso: string): string => `${raisonRappelsRefuses(iso)} : aucune relance ne peut lui être envoyée.`;
 export const dateHeure = (iso: string): { jour: string; heure: string } => {
   const d = new Date(iso);
   return { jour: d.toLocaleDateString('fr-FR', { timeZone: FUSEAU, day: '2-digit', month: '2-digit', year: 'numeric' }),
@@ -24,15 +28,17 @@ export const dateHeure = (iso: string): { jour: string; heure: string } => {
 /** Le statut des relances d'une demande (la pastille de chaque ligne et sa bulle). PUR. */
 export function statutRelances(d: EtatRelances, arret: ArretManuel | null = null): StatutRelances {
   const maxAtteint = d.relancesMax !== null && d.relancesFaites >= d.relancesMax;
-  if (d.relancesActives && (d.statut === 'en_attente' || d.statut === 'retour_partiel') && d.prochaineRelanceLe !== null && !maxAtteint) {
+  const refuses = d.rappelsRefusesLe ?? null;
+  if (refuses === null && d.relancesActives && (d.statut === 'en_attente' || d.statut === 'retour_partiel') && d.prochaineRelanceLe !== null && !maxAtteint) {
     const { jour, heure } = dateHeure(d.prochaineRelanceLe);
     const rang = d.relancesFaites + 1;
     return { actives: true, bulle: `Prochaine relance le ${jour} à ${heure} (${d.relancesMax === null ? `${rang}, sans limite` : `${rang} sur ${d.relancesMax}`})` };
   }
   const raison = d.statut === 'classee' ? 'Demande classée'
+    : refuses !== null ? `Annulées par le propriétaire le ${dateHeure(refuses).jour}`
     : d.motifArret === 'mail_en_erreur' ? 'Mail en erreur : les relances sont arrêtées'
       : d.motifArret === 'refus_relances' ? 'Le propriétaire a refusé les rappels'
-        : d.statut === 'completee' ? 'Demande complétée : plus rien à demander'
+        : d.statut === 'completee' ? 'Retour complet : plus rien à demander'
           : maxAtteint ? `Nombre maximum atteint (${d.relancesFaites} sur ${d.relancesMax})`
             : arret !== null ? `Relances arrêtées${arret.par !== null && arret.par !== '' ? ` par ${arret.par}` : ''} le ${dateHeure(arret.le).jour}`
               : d.statut === 'retour_partiel' ? 'Relances suspendues : le propriétaire a répondu (la suite se décide dans le suivi)'

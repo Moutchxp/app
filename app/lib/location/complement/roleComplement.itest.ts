@@ -93,12 +93,20 @@ describe('svav_complement — aucun droit sur aucune table', () => {
     }
   });
 
-  it('seules TROIS fonctions SECURITY DEFINER lui sont exécutables : lire, déposer, journaliser', async () => {
+  it('seules QUATRE fonctions SECURITY DEFINER lui sont exécutables : lire, déposer, journaliser, et (05/12/2026) les rubriques manquantes de la page d’arrêt', async () => {
     const r = await essai(() => c.query<{ f: string }>(`SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND has_function_privilege('svav_complement', p.oid, 'EXECUTE') ORDER BY 1`));
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.v.rows.map((x) => x.f)).toEqual([
-      'complement_public_deposer(bytea,text,jsonb,text,text,text)', 'complement_public_journaliser(bytea,text,text,text,text)', 'complement_public_lire(bytea,text,text,text)']);
+      'complement_public_deposer(bytea,text,jsonb,text,text,text)', 'complement_public_journaliser(bytea,text,text,text,text)', 'complement_public_lire(bytea,text,text,text)',
+      'complement_public_manquants(bytea)']);
+  });
+  it('(05/12/2026) les rubriques manquantes : les CLÉS de la demande d’un jeton valable, rien d’autre ; un jeton inconnu : rien', async () => {
+    const r = await essai(() => c.query<{ r: string[] | null }>('SELECT complement_public_manquants($1) AS r', [empreinte(jeton)]));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.v.rows[0]!.r).toEqual(['prenom', 'telephone']);
+    const x = await essai(() => c.query<{ r: string[] | null }>('SELECT complement_public_manquants($1) AS r', [empreinte('inconnu'.padEnd(43, 'x'))]));
+    expect(x.ok && x.v.rows[0]!.r).toBeNull();
   });
 });
 

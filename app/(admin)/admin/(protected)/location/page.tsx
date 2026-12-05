@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { EnTetePage } from '../_composants/EnTetePage';
 import { accesLocation, REFUS_LOCATION } from './acces';
@@ -8,6 +9,8 @@ import { BoutonEntretiens, BoutonSuivi } from './Entretiens';
 import { redirectionAncienLien } from '../../../../lib/location/cheminCompteRendu';
 import { compterLotsVacants } from '../../../../lib/location/lotsVacantsRepo';
 import { titreLocation } from '../../../../lib/location/lotsVacants';
+import { lireRaccourcisAccueil } from '../../../../lib/location/raccourcisAccueilRepo';
+import { FournisseurRaccourcis } from './RaccourcisInitiaux';
 
 /**
  * Module « LOCATION » — l'accueil de la tuile (refonte d'Arno du 17/10/2026) : un moteur de recherche en haut, puis
@@ -38,11 +41,22 @@ export default async function LocationPage({ searchParams }: { searchParams: Pro
       <EnTetePage titre={vacants === null ? titreLocation(null)
         : <>Location <span className="loc-titre-vacants" data-lots-vacants={vacants.total}
             data-lots-vacants-detail={vacants.parType.map((x) => `${x.type}:${x.n}`).join('|')}>{titreLocation(vacants).slice('Location '.length)}</span></>}
-        intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent seulementActif /><BoutonEntretiens seulementActif /><BoutonSuivi suivi="assurance_locataire" seulementActif /><BoutonSuivi suivi="assurance_pno" seulementActif /><BoutonSuivi suivi="taxe_fonciere" seulementActif /><BoutonComplements /></> } : {})} />
+        intro={INTRO_LOCATION} {...(autorise ? { actions: <Suspense fallback={null}><RaccourcisAccueil /></Suspense> } : {})} />
       {autorise ? <AccueilLocation gestion={gestion} /> : (
         <div className="svv-card" style={{ color: 'var(--color-svv-muted)' }}>{REFUS_LOCATION}</div>
       )}
     </section>
+  );
+}
+
+/**
+ * 🔴 (Arno, 05/12/2026, audit de la lenteur) les RACCOURCIS, lus par le serveur et DIFFUSÉS avec la page (sans bloquer le reste : la page part aussitôt, les
+ * raccourcis arrivent dans le même flux dès qu'ils sont lus — plus d'attente du script puis de dix lectures). Une lecture en échec : le raccourci relit sa route.
+ */
+async function RaccourcisAccueil() {
+  const raccourcis = await lireRaccourcisAccueil().catch(() => null);
+  return (
+    <FournisseurRaccourcis valeurs={raccourcis}><BoutonVingtPourcent seulementActif /><BoutonEntretiens seulementActif /><BoutonSuivi suivi="assurance_locataire" seulementActif /><BoutonSuivi suivi="assurance_pno" seulementActif /><BoutonSuivi suivi="taxe_fonciere" seulementActif /><BoutonComplements /></FournisseurRaccourcis>
   );
 }
 

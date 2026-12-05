@@ -73,3 +73,11 @@ export async function journaliserPublic(empreinte: Buffer | null, evenement: 'ou
   if (p === null) return;
   await p.query('SELECT public.complement_public_journaliser($1, $2, $3, $4, $5)', [empreinte, evenement, resultat, ip, agent]).catch(() => undefined);
 }
+
+/** 🔴🔴 (Arno, 05/12/2026) la page « Ne plus recevoir ces rappels » : les CLÉS des rubriques encore manquantes (jeton revérifié par la base). `null` : jeton non valable. */
+export async function manquantsPublic(empreinte: Buffer): Promise<string[] | null> {
+  const p = lePool();
+  if (p === null) return null;
+  const { rows } = await p.query<{ r: string[] | null }>('SELECT public.complement_public_manquants($1) AS r', [empreinte]);
+  return rows[0]?.r ?? null;
+}

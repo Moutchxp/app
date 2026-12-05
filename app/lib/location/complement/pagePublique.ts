@@ -4,16 +4,18 @@
  * Route HORS /admin, sans session : le jeton est la seule autorisation. La base n'est atteinte QUE par le rôle dédié (`publicRepo.ts`).
  *   · GET  /complement/<jeton>         → le formulaire (blocs demandés VIDES), ou la page neutre ;
  *   · POST /complement/<jeton>         → contrôles (forme, taille, origine, CSRF, piège, liste blanche des champs, types), dépôt, merci ;
- *   · GET  /complement/<jeton>/arret   → « Ne plus recevoir ces rappels ? » ; POST → l'arrêt déposé.
+ *   · GET  /complement/<jeton>/arret   → « Ne plus recevoir ces rappels ? » : la CONFIRMATION (rien n'est arrêté par le lien du mail ; 🔴 Arno, 05/12/2026 :
+ *     les antivirus de messagerie ouvrent les liens) — ce qui manque encore, « Compléter mon dossier maintenant » ; POST (CSRF) → l'arrêt déposé ;
+ *     le lien de saisie reste valable jusqu'à son échéance.
  * Tout jeton invalide, expiré, fermé, inconnu ou modifié, toute limite atteinte : LA MÊME page neutre, le même code HTTP (404), la même
  * durée minimale — sans indice sur la cause. Chaque ouverture, chaque envoi et chaque refus sont journalisés (date, IP, agent, résultat).
  */
 import { sujetVisiteur } from '../../cadence/ip';
-import { descripteur, validerCommentaire, validerReponse } from './catalogue';
+import { descripteur, libelleComplet, validerCommentaire, validerReponse } from './catalogue';
 import { adressesDepuisReponse, urlRechercheAdresse, type AdresseOfficielle } from '../../../components/adresse/adresseOfficielle';
 import { adresseDepuisBan } from '../../gestion/saisieFiche';
 import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
-import { deposerPublic, journaliserPublic, lirePublic, type LecturePublique } from './publicRepo';
+import { deposerPublic, journaliserPublic, lirePublic, manquantsPublic, type LecturePublique } from './publicRepo';
 import { entetesPublics, pageArret, pageArretFait, pageFormulaire, pageMerci, pageNeutre } from './rendu';
 
 /** La durée minimale de TOUTE réponse (formulaire, neutre, merci) : aucune cause ne se distingue par son temps. */
@@ -27,6 +29,8 @@ export interface DepsPage {
   lire: typeof lirePublic;
   deposer: typeof deposerPublic;
   journaliser: typeof journaliserPublic;
+  /** 🔴 (05/12/2026) les rubriques encore manquantes (la page « Ne plus recevoir ces rappels ») ; absente : aucune liste */
+  manquants?: typeof manquantsPublic;
   /** Après un dépôt réussi : le code INTERNE traite la réponse (recopiage, classement, mails). Jamais bloquant pour la page. */
   apresDepot: () => Promise<void>;
   maintenant: () => number;
@@ -36,7 +40,7 @@ export interface DepsPage {
 
 const aujourdhuiParis = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 export const DEPS_PAR_DEFAUT: DepsPage = {
-  lire: lirePublic, deposer: deposerPublic, journaliser: journaliserPublic,
+  lire: lirePublic, deposer: deposerPublic, journaliser: journaliserPublic, manquants: manquantsPublic,
   // Le traitement INTERNE (recopiage, classement, mails ; connexion normale) — la page publique n'en dépend pas pour répondre ; un échec est
   // repris par la passe suivante de la minuterie.
   apresDepot: async () => {
@@ -182,7 +186,11 @@ export async function afficherArret(req: Request, jeton: string, deps: DepsPage 
     if (empreinte === null) { await deps.journaliser(null, 'arret', 'invalide', ipDe(req), agentDe(req)); return auPlusTot(debut, deps, neutre()); }
     const l = await deps.lire(empreinte, 'lecture_arret', ipDe(req), agentDe(req));
     if (l === null) return auPlusTot(debut, deps, neutre());
-    return auPlusTot(debut, deps, html(pageArret({ action: chemin(jeton, true), csrf: signerCsrf(empreinte, deps.maintenant()) }), 200));
+    // 🔴🔴 (Arno, 05/12/2026) ce qui manque ENCORE (les intitulés seulement) ; l'adresse du bien et la salutation, rien d'autre de notre base
+    const cles = deps.manquants === undefined ? [] : (await deps.manquants(empreinte).catch(() => null)) ?? [];
+    return auPlusTot(debut, deps, html(pageArret({ action: chemin(jeton, true), csrf: signerCsrf(empreinte, deps.maintenant()), lienSaisie: chemin(jeton),
+      manquants: cles.filter((c) => descripteur(c) !== undefined).map((c) => libelleComplet(c)), salutation: { prenom: l.prenom, nom: l.nom, civilite: l.civilite ?? null },
+      adresse: l.adresse }), 200));
   } catch (e) {
     console.error('[complement] page publique (arrêt)', (e as Error)?.message);
     return auPlusTot(debut, deps, neutre());
@@ -206,7 +214,7 @@ export async function arreter(req: Request, jeton: string, deps: DepsPage = DEPS
     const r = await deps.deposer(empreinte, 'arret', {}, null, ip, agent);
     if (r !== 'ok') return auPlusTot(debut, deps, neutre());
     void deps.apresDepot();
-    return auPlusTot(debut, deps, html(pageArretFait(), 200));
+    return auPlusTot(debut, deps, html(pageArretFait({ lienSaisie: chemin(jeton) }), 200));
   } catch (e) {
     console.error('[complement] page publique (arrêt)', (e as Error)?.message);
     return auPlusTot(debut, deps, neutre());

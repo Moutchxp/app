@@ -5,7 +5,7 @@ import { contexteAgDuLot, entreesAg } from './agCoproprieteRepo';
 import { arretesDe } from './arreteComptesRepo';
 import type { ArreteComptes } from './arreteComptes';
 import { lireRestitutionsFaites, restitutionVingtDisponible, SQL_SANS_RESTITUTION_EN_COURS } from './restitutionVingtRepo';
-import { agosOfficielles, datesManquantes, echangesDeLaLigne, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type SuiviVingtLu } from './vingtPourcent';
+import { agosOfficielles, datesManquantes, echangesDeLaLigne, nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type SuiviVingtLu } from './vingtPourcent';
 import { contactsDesGroupes } from './contactsGroupesRepo';
 import { messagesEnveloppeDesFils } from './mailVingtPourcentRepo';
 import { etatEnveloppe, type MessageEnveloppe } from './enveloppeConversation';
@@ -196,4 +196,15 @@ export async function infosADemanderDeLaSortie(sortieId: number): Promise<InfosA
   const arrete = coproId === null ? null : (await arretesDe([coproId])).get(coproId) ?? null;
   const suivi = suiviVingtPourcent({ dateSortie: r.date_sortie, valideLe: r.valide_le, arrete, officielles, aujourdhui: j[0].j });
   return infosADemander({ arrete, suivi });
+}
+
+/**
+ * 🔴 (Arno, 05/12/2026, audit de la lenteur) LES PASTILLES du raccourci « 20 % à restituer » (accueil Location, colonne de la Gestion) : les mêmes compteurs que
+ * l'écran, calculés ICI sur la même lecture — SANS la lecture Gmail des mails non lus (l'enveloppe rouge de chaque ligne), qui n'entre dans aucun compteur et
+ * coûtait 0,5 à 0,9 s à chaque ouverture de l'accueil. LECTURE SEULE.
+ */
+export interface PastillesVingt { copros: number; urgences: number; retards: number; aPreparer: number }
+export async function pastillesVingt(): Promise<PastillesVingt> {
+  const lu = await lireSuiviVingtPourcent({ nonLus: false });
+  return { copros: nombreSansDate(lu), urgences: nombreUrgences(lu), retards: nombreRetards(lu), aPreparer: nombreAPreparer(lu) };
 }

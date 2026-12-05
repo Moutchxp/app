@@ -1,6 +1,7 @@
 'use client';
 
 import { categorieDeLaPosition, categorieDuLien, configDeDepart, legendeDeLaCategorie, ordreDesBandes, type CleSuiviCategories, type ConfigCategories } from '../../../../lib/suivis/categoriesSuivi';
+import { useRaccourcisInitiaux } from './RaccourcisInitiaux';
 import { positionDeLaLigneSuivi, vocabulaireDuSuivi } from '../../../../lib/suivis/positionsSuivi';
 import { MOT_CATEGORIE_ALERTE } from '../../../../lib/suivis/libelleAlerte';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -106,7 +107,10 @@ export function usePastilleEntretiens(api: string = API_LECTURE_LOCATION): numbe
  * lecture ou en échec : l'aspect normal, sans pastille.
  */
 export function useBoutonEntretiens(api: string = API_LECTURE_LOCATION, config: ConfigSuivi = CONFIG_ENTRETIENS): { pastille: number; alerte: boolean } {
-  const [n, setN] = useState({ pastille: 0, alerte: false });
+  // 🔴 (Arno, 05/12/2026, audit de la lenteur) la valeur du premier rendu serveur (accueil Location) : pas de lecture au premier affichage
+  const initial = useRaccourcisInitiaux()?.suivis[config.parametrePastille] ?? null;
+  const [n, setN] = useState(initial !== null ? { pastille: Math.max(0, initial.pastille), alerte: initial.depasse > 0 } : { pastille: 0, alerte: false });
+  const dejaLu = initial !== null;
   useEffect(() => {
     let vivant = true;
     const nombre = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
@@ -115,11 +119,11 @@ export function useBoutonEntretiens(api: string = API_LECTURE_LOCATION, config: 
         .then((d) => { if (vivant && d.etat === 'ok' && d.data !== undefined) setN({ pastille: nombre(d.data.pastille), alerte: nombre(d.data.depasse) > 0 }); })
         .catch(() => { /* sans pastille */ });
     };
-    lire();
+    if (!dejaLu) lire();
     // 🔴 (17h29) une saisie de l'écran (date anniversaire) : la pastille et la coloration se relisent aussitôt
     window.addEventListener(config.evenementModifie, lire);
     return () => { vivant = false; window.removeEventListener(config.evenementModifie, lire); };
-  }, [api, config]);
+  }, [api, config, dejaLu]);
   return n;
 }
 

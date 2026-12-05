@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { PastilleInactive, useModuleActif, useModuleInactif } from './InterrupteurModule';
-import { detailAPreparer, nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences, pastilleVingt, TITRE_VINGT_POURCENT, type SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
+import { detailAPreparer, pastilleVingt, TITRE_VINGT_POURCENT } from '../../../../lib/location/vingtPourcent';
+import { useRaccourcisInitiaux } from './RaccourcisInitiaux';
 
 /**
  * 🔴 Arno (23/11/2026) — sur la ligne du titre « Location » de l'accueil, aligné à droite : le petit bouton qui ouvre « 20 % à restituer » en
@@ -17,14 +18,20 @@ import { detailAPreparer, nombreAPreparer, nombreRetards, nombreSansDate, nombre
  * plus les copropriétés : la pastille = Alerte + Urgence + Dates / copropriétés manquantes, en locataires, sans doublon.
  */
 export function usePastillesVingt(api: string = '/api/admin/location'): { copros: number; urgences: number; retards: number; aPreparer: number } {
-  const [n, setN] = useState({ copros: 0, urgences: 0, retards: 0, aPreparer: 0 });
+  // 🔴 (Arno, 05/12/2026, audit de la lenteur) les compteurs du premier rendu serveur (accueil Location) : aucune lecture de plus ; sinon, la route légère
+  const initial = useRaccourcisInitiaux()?.vingt ?? null;
+  const [n, setN] = useState(initial ?? { copros: 0, urgences: 0, retards: 0, aPreparer: 0 });
   useEffect(() => {
+    if (initial !== null) return;
     let vivant = true;
-    fetch(`${api}?vingtPourcent=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: SuiviVingtLu }>)
-      .then((d) => { if (vivant && d.etat === 'ok' && d.data) setN({ copros: nombreSansDate(d.data), urgences: nombreUrgences(d.data), retards: nombreRetards(d.data), aPreparer: nombreAPreparer(d.data) }); })
+    fetch(`${api}?pastillesVingt=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { copros?: unknown; urgences?: unknown; retards?: unknown; aPreparer?: unknown } }>)
+      .then((d) => {
+        const v = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, x) : 0);
+        if (vivant && d.etat === 'ok' && d.data) setN({ copros: v(d.data.copros), urgences: v(d.data.urgences), retards: v(d.data.retards), aPreparer: v(d.data.aPreparer) });
+      })
       .catch(() => { /* sans pastille */ });
     return () => { vivant = false; };
-  }, [api]);
+  }, [api, initial]);
   return n;
 }
 /**

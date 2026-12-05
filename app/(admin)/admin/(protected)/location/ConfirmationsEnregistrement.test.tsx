@@ -7,7 +7,7 @@ import { ConfirmationsEnregistrement } from './ConfirmationsEnregistrement';
 
 /**
  * 🔴 Arno (21/10/2026) — TUILE LOCATION : l'hôte des confirmations, avec le vrai composant et un `fetch` simulé :
- *   · une écriture réussie → modale VERTE « ✓ … » (la fiche, « Voir la fiche ») ; refusée / serveur muet → modale ROUGE (quoi,
+ *   · une écriture réussie → modale VERTE « ✓ … » (la fiche ; « Fermer » seul, centré — Arno, 05/12/2026) ; refusée / serveur muet → modale ROUGE (quoi,
  *     pourquoi, quoi faire ; saisie conservée) ;
  *   · le bouton du geste passe à « Enregistrement… » le temps de la requête, puis revient ;
  *   · un DOUBLE CLIC n'envoie qu'UNE requête (les deux appels reçoivent la même réponse) ;
@@ -50,7 +50,7 @@ const geste = (b: HTMLButtonElement, corps: Record<string, unknown>, url = '/api
 };
 
 describe('🔴 les confirmations d’enregistrement de la tuile Location', () => {
-  it('SUCCÈS : modale verte « ✓ … », la fiche, « Voir la fiche » ; la réponse reste intacte pour l’écran', async () => {
+  it('SUCCÈS : modale verte « ✓ … », la fiche, « Fermer » seul (plus de « Voir la fiche ») ; la réponse reste intacte pour l’écran', async () => {
     await monter();
     const p = geste(bouton('Enregistrer'), { action: 'conditions-entree', occupationId: 4 });
     await act(async () => { expect(await (await p).json()).toEqual({ etat: 'ok' }); });
@@ -58,7 +58,8 @@ describe('🔴 les confirmations d’enregistrement de la tuile Location', () =>
     expect(modale()?.getAttribute('data-modale-issue')).toBe('succes');
     expect(modale()?.querySelector('h2')?.textContent).toBe('✓ Conditions d’entrée enregistrées');
     expect(modale()?.querySelector('[data-resume]')?.textContent).toBe('FicheDUPONT Paul');
-    expect(modale()?.querySelector('[data-voir-fiche-confirmation]')?.getAttribute('href')).toBe('/');
+    expect(modale()?.querySelector('[data-voir-fiche-confirmation]')).toBeNull();
+    expect([...modale()!.querySelectorAll('.mis-actions a, .mis-actions button')].map((x) => x.textContent)).toEqual(['Fermer']);
     await act(async () => { (modale()!.querySelector('[data-fermer-confirmation]') as HTMLElement).click(); });
     expect(modale()).toBeNull();
   });
@@ -127,7 +128,7 @@ describe('🔴 les confirmations d’enregistrement de la tuile Location', () =>
 });
 
 describe('🔴🔴 (Arno, 05/12/2026) la modale « Modification enregistrée » du suivi « Compléments propriétaires »', () => {
-  it('« Fermer » SEUL (plus de « Voir la fiche »), titre et bouton centrés ; ailleurs dans la tuile : inchangé (« Fermer » et « Voir la fiche »)', async () => {
+  it('« Fermer » SEUL (plus de « Voir la fiche »), titre et bouton centrés — le suivi des compléments ET toute la tuile Location', async () => {
     await monter();
     const p = geste(bouton('Enregistrer'), { demandeId: 7, action: 'modifier', cle: 'etage', valeurs: { etage: '3' } }, '/api/admin/location/complement');
     await act(async () => { await p; });
@@ -141,11 +142,11 @@ describe('🔴🔴 (Arno, 05/12/2026) la modale « Modification enregistrée » 
     expect(css).toContain('.mis-boite--centree .mis-actions{justify-content:center}');
     await act(async () => { (modale()!.querySelector('[data-fermer-confirmation]') as HTMLButtonElement).click(); });
     expect(modale()).toBeNull();
-    // une autre route de la tuile : la modale d'avant, telle quelle
+    // une autre route de la tuile : la même modale (Arno, 05/12/2026 : « partout dans la tuile Location »)
     const q = geste(bouton('Enregistrer'), { action: 'conditions-entree', occupationId: 4 });
     await act(async () => { await q; });
     await calmer();
-    expect([...modale()!.querySelectorAll('.mis-actions a, .mis-actions button')].map((x) => x.textContent)).toEqual(['Fermer', 'Voir la fiche']);
-    expect(modale()!.classList.contains('mis-boite--centree')).toBe(false);
+    expect([...modale()!.querySelectorAll('.mis-actions a, .mis-actions button')].map((x) => x.textContent)).toEqual(['Fermer']);
+    expect(modale()!.classList.contains('mis-boite--centree')).toBe(true);
   });
 });

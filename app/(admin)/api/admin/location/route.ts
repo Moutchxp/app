@@ -15,7 +15,7 @@ import { arbreDisponible, creerDossierDuBien } from '../../../../lib/gestion/arb
 import { clientsEtBiens, lireFiltreStatut } from '../../../../lib/location/clientsBiensRepo';
 import { exigerLocation } from '../../../../lib/location/garde';
 import { exigerCompteActif } from '../../../../lib/admin/garde';
-import { lireSuiviVingtPourcent } from '../../../../lib/location/vingtPourcentRepo';
+import { lireSuiviVingtPourcent, pastillesVingt } from '../../../../lib/location/vingtPourcentRepo';
 import { lectureSuiviAnnuel } from '../../../../lib/suivis/lectureSuivis';
 import { lireSuiviEntretiens, pastilleEntretiens, piecesDeLaConversation, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
 import { apercuRappels } from '../../../../lib/location/rappelEntretienRepo';
@@ -181,6 +181,8 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (23/11/2026) — « 20 % à restituer » : les locataires sortis avec 20 % retenus, l'AGO qui compte, la limite, les dates manquantes (LECTURE SEULE).
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi : le mail tel qu'il partirait, RIEN n'est envoyé ni écrit
     if (p('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
+    // 🔴 (Arno, 05/12/2026, audit de la lenteur) les pastilles du raccourci : les mêmes compteurs, sans la lecture Gmail des non-lus (0,5 à 0,9 s)
+    if (p('pastillesVingt') !== null) return Response.json({ etat: 'ok', data: await pastillesVingt() }, { headers: ENTETES });
     if (p('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » : le suivi, et les pièces jointes proposables comme facture (LECTURE SEULE)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens », calculée par le serveur (Date à renseigner + Dépassé + Alerte)

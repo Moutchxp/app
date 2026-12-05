@@ -19,7 +19,7 @@ describe('le statut des relances de chaque ligne', () => {
     expect(r({ statut: 'classee', relancesActives: false, prochaineRelanceLe: null }).bulle).toBe('Demande classée');
     expect(r({ statut: 'arretee', motifArret: 'refus_relances', relancesActives: false, prochaineRelanceLe: null }).bulle).toBe('Le propriétaire a refusé les rappels');
     expect(r({ statut: 'arretee', motifArret: 'mail_en_erreur', relancesActives: false, prochaineRelanceLe: null }).bulle).toBe('Mail en erreur : les relances sont arrêtées');
-    expect(r({ statut: 'completee', relancesActives: false, prochaineRelanceLe: null }).bulle).toBe('Demande complétée : plus rien à demander');
+    expect(r({ statut: 'completee', relancesActives: false, prochaineRelanceLe: null }).bulle).toBe('Retour complet : plus rien à demander');
     expect(r({ statut: 'retour_partiel', relancesActives: false, prochaineRelanceLe: null }).bulle).toBe('Relances suspendues : le propriétaire a répondu (la suite se décide dans le suivi)');
     expect(r({ prochaineRelanceLe: null }).actives).toBe(false); // actives mais rien de programmé : pas « activées »
   });

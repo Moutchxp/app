@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { API_COMPLEMENT } from './complementFormulaire';
 import { CSS_BOUTON_VINGT_POURCENT } from './BoutonVingtPourcent';
+import { useRaccourcisInitiaux } from './RaccourcisInitiaux';
 
 /**
  * 🔴🔴 Arno (05/12/2026) — le raccourci « Compléments propriétaires » de la ligne de l'accueil Location (même style que « Entretiens », « Taxe
@@ -10,13 +11,16 @@ import { CSS_BOUTON_VINGT_POURCENT } from './BoutonVingtPourcent';
  * ne s'affiche PAS quand il n'y a rien à traiter (le suivi reste accessible par « Outils de suivi »).
  */
 export const TITRE_COMPLEMENTS = 'Compléments propriétaires';
-export const detailPastilleComplements = (n: number): string => `${n} demande${n > 1 ? 's' : ''} à traiter : en attente, retour partiel ou information à valider`;
+export const detailPastilleComplements = (n: number): string => `${n} demande${n > 1 ? 's' : ''} à traiter : en attente, retour partiel, relances annulées par le propriétaire ou information à valider`;
 export const detailNouvellesReponses = (n: number): string => `${n} nouvelle${n > 1 ? 's' : ''} réponse${n > 1 ? 's' : ''} du propriétaire, pas encore ouverte${n > 1 ? 's' : ''}`;
 
 /** 🔴🔴 (Arno, 05/12/2026) la pastille : `nouvelles` (ROUGE) prime ; sinon `aTraiter` (GRISE) ; rien à traiter : pas de raccourci. */
 export function usePastilleComplements(): { aTraiter: number; nouvelles: number } {
-  const [n, setN] = useState({ aTraiter: 0, nouvelles: 0 });
+  // 🔴 (Arno, 05/12/2026, audit de la lenteur) la valeur du premier rendu serveur (accueil Location) : le raccourci s'affiche AVEC la page
+  const initial = useRaccourcisInitiaux()?.complements ?? null;
+  const [n, setN] = useState(initial ?? { aTraiter: 0, nouvelles: 0 });
   useEffect(() => {
+    if (initial !== null) return;
     let vivant = true;
     fetch(`${API_COMPLEMENT}?pastille=1`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ etat?: string; data?: { aTraiter?: unknown; nouvelles?: unknown } }>)
       .then((d) => {
@@ -25,7 +29,7 @@ export function usePastilleComplements(): { aTraiter: number; nouvelles: number 
       })
       .catch(() => { /* sans raccourci */ });
     return () => { vivant = false; };
-  }, []);
+  }, [initial]);
   return n;
 }
 /** Le nombre « à traiter » (compatibilité : la pastille d'avant). */

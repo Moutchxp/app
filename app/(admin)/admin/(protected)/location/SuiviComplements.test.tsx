@@ -49,8 +49,9 @@ describe('le suivi « Compléments propriétaires »', () => {
     // plus de rangée de pastilles-filtres : quatre bandes, de haut en bas, chacune son nombre de lignes et sa teinte
     const bandes = [...container.querySelectorAll('[data-cpls-categorie]')] as HTMLElement[];
     expect(bandes.map((b) => [b.dataset.cplsCategorie, b.querySelector('summary')?.firstChild?.textContent?.trim(), b.querySelector('[data-vgp-compteur]')?.textContent]))
-      .toEqual([['en_attente', 'En attente', '1'], ['retour_partiel', 'Retour partiel', '1'], ['completee', 'Demande complétée', '1'], ['classees', 'Classées définitivement', '2']]);
-    expect(bandes.map((b) => [...b.classList].find((c) => c.startsWith('vgp-teinte--')))).toEqual(['vgp-teinte--preparer', 'vgp-teinte--urgence', 'vgp-teinte--attente', 'vgp-teinte--faites']);
+      .toEqual([['en_attente', 'En attente', '1'], ['retour_partiel', 'Retour partiel', '1'], ['completee', 'Retour complet', '1'], ['classees', 'Classées définitivement', '2'],
+        ['annulees', 'Relances annulées par le propriétaire', '0']]); // 🔴 (05/12/2026) la 5ᵉ bande
+    expect(bandes.map((b) => [...b.classList].find((c) => c.startsWith('vgp-teinte--')))).toEqual(['vgp-teinte--preparer', 'vgp-teinte--urgence', 'vgp-teinte--attente', 'vgp-teinte--faites', 'vgp-teinte--annulees']);
     // repliées par défaut ; une flèche (summary) déplie
     expect(bandes.every((b) => !(b.querySelector('details') as HTMLDetailsElement).open)).toBe(true);
     // 🔴 (Arno, 05/12/2026) UN SEUL badge « À valider · N » : sur la bande (demandes) ET sur la ligne (informations)
@@ -64,7 +65,7 @@ describe('le suivi « Compléments propriétaires »', () => {
     await act(async () => { const i = $('[data-cpls-recherche]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, 'DUPONT'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 300)); }); await calmer();
     expect(gets.at(-1)).toContain('suivi=1&q=DUPONT');
-    expect(([...container.querySelectorAll('[data-cpls-categorie] details')] as HTMLDetailsElement[]).map((d) => d.open)).toEqual([true, true, true, true]);
+    expect(([...container.querySelectorAll('[data-cpls-categorie] details')] as HTMLDetailsElement[]).map((d) => d.open)).toEqual([true, true, true, true, false]); // la 5ᵉ, sans résultat : repliée
   });
   it('🔴 (Arno, 05/12/2026) ligne dépliée : un seul état « À valider » (Valider / Refuser), « Validé » en vert, « Refusé » barré ; saisie sur place ; commentaire du propriétaire', async () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();

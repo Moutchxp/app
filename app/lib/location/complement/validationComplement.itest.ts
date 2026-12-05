@@ -125,7 +125,7 @@ describe('Valider / Refuser, Tout valider, Continuer, Classer (base de recette, 
     expect(hist.at(-1)!.d).toEqual({ motif: 'Informations déjà saisies dans la fiche du bien' });
   });
 
-  it('🔴 point 4 : plus rien à demander (tout reçu, même pas encore validé) → aucune relance ne part, « Demande complétée »', async () => {
+  it('🔴 point 4 : plus rien à demander (tout reçu, même pas encore validé) → aucune relance ne part, « Retour complet »', async () => {
     const S = Date.now().toString(36);
     const p = await creerProprietaires({ enGestion: false, numeroMandatTransaction: 'MT itest', origine: { origine: 'inconnue' }, cartes: [{ nom: `_TEST VALIDER B ${S}`, civilite: 'Mme',
       coordonnees: [{ sorte: 'telephone' as const, valeur: '06 20 20 20 21', libelle: 'Mobile' }, { sorte: 'email' as const, valeur: `valider.b.${S}@exemple.test`, libelle: 'E-mail' }] }] }, AUTEUR);
@@ -173,7 +173,7 @@ describe('Valider / Refuser, Tout valider, Continuer, Classer (base de recette, 
       return { id: r.data.demandeId, lotId: b.data.logementId };
     };
     const etat = async (id: number) => (await query<{ s: string; m: string | null }>('SELECT statut AS s, classement_motif AS m FROM location_complement_demande WHERE id = $1', [id])).rows[0]!;
-    // 1. complète, deux valeurs à valider : « Demande complétée » ; la dernière validée → classée automatiquement
+    // 1. complète, deux valeurs à valider : « Retour complet » ; la dernière validée → classée automatiquement
     const a = await nouveau(7);
     expect(await etat(a.id)).toEqual({ s: 'completee', m: null });
     const avant = await pastilleComplements();

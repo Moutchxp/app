@@ -7,17 +7,18 @@
  * les relances, relancer maintenant, classer avec un motif obligatoire. Tout geste est journalisé avec son auteur ; RIEN ne s'efface.
  */
 import { query, withTransaction } from '../../db/client';
-import { aRecuUneReponse, arretManuel, statutRelances, toutValideParBouton, type StatutRelances } from './statutsSuivi';
+import { aRecuUneReponse, arretManuel, motifRappelsRefuses, statutRelances, toutValideParBouton, type StatutRelances } from './statutsSuivi';
 import type { Auteur } from '../../gestion/gestes';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { clesDemandables, descripteur, libelleComplet, lireCleAnnexe, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, identites, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
-import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, reclasserDemandesOuvertes } from './traitementRepo';
+import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes } from './traitementRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { classerDemandesTerminees, ecrireValeur, refuserValeur, validerValeurs } from './validationRepo';
 import { motifClassementValide } from './catalogue';
+import { colonneExisteMemo } from '../sondeLocation';
 import type { DepsTraitement } from './traitementRepo';
 
 export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
@@ -49,15 +50,19 @@ export interface DemandeSuivi {
   toutValideParBouton?: boolean;
   /** 🔴 (Arno, 05/12/2026) le propriétaire a envoyé au moins une information : « Suite de la demande » passe en dernier */
   aRepondu?: boolean;
+  /** 🔴🔴 (Arno, 05/12/2026) le propriétaire a CONFIRMÉ l'arrêt des rappels, le … (« Relances annulées par le propriétaire » ; plus aucune relance) */
+  rappelsRefusesLe?: string | null;
   /** 🔴 (Arno, 05/12/2026) une NOUVELLE RÉPONSE (que personne n'a encore ouverte) : reçue le … ; sinon `null` */
   nouvelleReponseLe?: string | null;
 }
 export interface Compteurs { total: number; en_attente: number; retour_partiel: number; completee: number; arretee: number; classee: number;
+  /** 🔴🔴 (Arno, 05/12/2026) « Relances annulées par le propriétaire » (arrêt confirmé, ni complète ni classée) */ annulees?: number;
   /** les demandes qui ont au moins une valeur proposée par le propriétaire, à accepter ou refuser */ a_valider: number;
   /** 🔴 (Arno, 05/12/2026) « à traiter » : en attente, retour partiel, ou une valeur proposée à valider (sans doublon) — la pastille du raccourci */ a_traiter: number }
 
 /** Le nombre de demandes « à traiter » (le raccourci de l'accueil Location : visible seulement au-delà de 0). */
 export const SQL_A_TRAITER = `SELECT count(*)::int AS n FROM location_complement_demande d WHERE d.statut IN ('en_attente', 'retour_partiel')
+  OR (d.statut = 'arretee' AND d.motif_arret = 'refus_relances')
   OR EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = d.id
     AND (c.etat = 'propose' OR (c.etat = 'recu' AND c.origine = 'proprietaire' AND c.pris_en_compte_le IS NULL)))`;
 /** 🔴🔴 (Arno, 05/12/2026) les demandes qui ont une NOUVELLE RÉPONSE : reçue du propriétaire, que personne n'a encore ouverte. */
@@ -128,13 +133,15 @@ export function valeurLisible(cle: string, v: unknown): string | null {
 /** La liste du suivi (la plus récente d'abord), filtrée par la recherche, et les compteurs (de tout, sans filtre). */
 export async function lireSuivi(recherche: string | null): Promise<{ disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
-  const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0 };
+  const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0, annulees: 0 };
   if (!ok) return { disponible: false, compteurs: vide, demandes: [] };
   // 🔴 (Arno, 05/12/2026) le classement automatique, appliqué aussi aux demandes déjà dans cet état (recalcul à la lecture)
   await classerDemandesTerminees().catch((e: unknown) => console.error('[complement] classement automatique', (e as Error)?.message));
   const { rows: c } = await query<{ statut: StatutDemande; n: number }>(`SELECT statut, count(*)::int AS n FROM location_complement_demande GROUP BY statut`);
   const compteurs = { ...vide };
   for (const r of c) { compteurs[r.statut] = r.n; compteurs.total += r.n; }
+  const avecRefus = await colonneExisteMemo('location_complement_demande', 'rappels_refuses_le');
+  compteurs.annulees = (await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_demande WHERE statut = 'arretee' AND motif_arret = 'refus_relances'`)).rows[0]?.n ?? 0;
   // 🔴 (Arno, 05/12/2026) UN SEUL « À valider » : proposée, ou recopiée pas encore validée
   compteurs.a_valider = (await query<{ n: number }>(`SELECT count(DISTINCT demande_id)::int AS n FROM location_complement_champ
     WHERE etat = 'propose' OR (etat = 'recu' AND origine = 'proprietaire' AND pris_en_compte_le IS NULL)`)).rows[0]?.n ?? 0;
@@ -144,7 +151,7 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     SELECT d.id::text AS id, d.statut, d.motif_arret, d.classement_motif, d.lot_id::text AS lot_id, d.proprietaire_id::text AS proprietaire_id,
            concat_ws(' ', d.public_prenom, d.public_nom) AS proprietaire, d.destinataire_email AS email, d.public_adresse AS adresse, d.cree_le::text AS cree_le,
            d.cree_par_libelle, d.dernier_mail_le::text AS dernier_mail_le, d.relances_faites, d.relances_max, d.rythme_jours, d.relances_actives,
-           d.prochaine_relance_le::text AS prochaine, d.champs
+           d.prochaine_relance_le::text AS prochaine, d.champs, ${avecRefus ? `to_char(d.rappels_refuses_le AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')` : 'NULL::text'} AS rappels_refuses_le
       FROM location_complement_demande d
       LEFT JOIN gestion_annuaire_lot lo ON lo.id = d.lot_id
      WHERE $1 = '' OR concat_ws(' ', d.public_prenom, d.public_nom, d.public_adresse, d.destinataire_email, lo.adresse, lo.commune, lo.code_postal, d.lot_id::text)
@@ -168,10 +175,14 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   // la valeur ACTUELLE de chaque rubrique (la fiche du bien, la fiche du propriétaire), pour le tableau de synthèse
   const actuelles = new Map<string, Record<string, unknown>>();
   const familles = new Map<string, 'logement' | 'local' | 'parking' | null>();
+  // 🔴 (Arno, 05/12/2026, audit de la lenteur) plus de requêtes par ligne : chaque bien lu UNE fois (en parallèle), les propriétaires en UNE requête
+  const idsLots = [...new Set(rows.filter((r) => r.lot_id !== null).map((r) => Number(r.lot_id)))];
+  const lots = new Map(await Promise.all(idsLots.map(async (id) => [id, await lireLot(id)] as const)));
+  const proprios = new Map((await identites([...new Set(rows.map((r) => Number(r.proprietaire_id)))])).map((p) => [p.id, p]));
   for (const r of rows) {
-    const lot = r.lot_id === null ? null : await lireLot(Number(r.lot_id));
+    const lot = r.lot_id === null ? null : lots.get(Number(r.lot_id)) ?? null;
     familles.set(String(r.id), lot?.etat.famille ?? null);
-    const [p] = await identites([Number(r.proprietaire_id)]);
+    const p = proprios.get(Number(r.proprietaire_id));
     actuelles.set(String(r.id), { ...(lot?.etat ?? {}), ...(p === undefined ? {} : { prenom: p.prenom, adresseResidence: p.adresse,
       telephone: p.telephones > 0 ? `${p.telephones} numéro${p.telephones > 1 ? 's' : ''}` : null, email: p.emails.join(', ') || null }) });
   }
@@ -194,6 +205,7 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     historique: jo.filter((x) => x.d === r.id).map((x) => ({ le: String(x.le), evenement: String(x.evenement), resultat: (x.resultat as string | null) ?? null,
       auteur: (x.auteur_libelle as string | null) ?? null, ip: (x.ip as string | null) ?? null, detail: (x.detail as Record<string, unknown> | null) ?? null })),
     commentaires: co.filter((x) => x.d === r.id).map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.recu_le) })),
+    rappelsRefusesLe: (r.rappels_refuses_le as string | null) ?? null,
   }));
   const { rows: nv } = ids.length === 0 ? { rows: [] as { d: string; le: string }[] } : await query<{ d: string; le: string }>(
     `SELECT demande_id::text AS d, max(recu_le)::text AS le FROM location_complement_reponse WHERE demande_id = ANY($1::bigint[]) AND sorte = 'reponse' AND vue_le IS NULL GROUP BY demande_id`, [ids])
@@ -205,10 +217,10 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
       auteur: (x.auteur_nom as string | null) ?? null, detail: null }))));
     d.toutValideParBouton = toutValideParBouton(d.historique);
     d.aRepondu = aRecuUneReponse(d);
-    if (d.statut === 'en_attente' || d.statut === 'retour_partiel' || d.statut === 'completee') {
-      d.aDemander = await aDemanderEncore({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: d.champsDemandes }).catch(() => []);
-    }
   }
+  // ce qui se demande encore : les demandes ouvertes, en parallèle (plus une à une)
+  await Promise.all(demandes.filter((d) => d.statut === 'en_attente' || d.statut === 'retour_partiel' || d.statut === 'completee' || (d.statut === 'arretee' && d.rappelsRefusesLe))
+    .map(async (d) => { d.aDemander = await aDemanderEncore({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: d.champsDemandes }).catch(() => []); }));
   return { disponible: true, compteurs, demandes };
 }
 
@@ -360,6 +372,9 @@ export async function modifierRythme(demandeId: number, rythme: unknown, max: un
   const r = lireRythme(rythme, max);
   if (!r.ok) return { etat: 'refus', motif: r.motif };
   const on = actives === true;
+  // 🔴🔴 (Arno, 05/12/2026) l'arrêt confirmé par le propriétaire : les relances ne se rallument pas
+  const refus = on ? await rappelsRefusesLe(d.id) : null;
+  if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET rythme_jours = $2, relances_max = $3, relances_actives = $4,
         prochaine_relance_le = CASE WHEN $4 THEN coalesce(dernier_mail_le, now()) + make_interval(days => $2) ELSE NULL END WHERE id = $1`, [d.id, r.rythme, r.max, on]);
@@ -388,6 +403,8 @@ export async function arreterDemande(demandeId: number, auteur: Auteur): Promise
 export async function reprendreRelances(demandeId: number, auteur: Auteur): Promise<IssueGeste> {
   const d = await lireDemande(demandeId);
   if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  const refus = await rappelsRefusesLe(d.id);
+  if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
   if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close.' };
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET relances_actives = true, prochaine_relance_le = now() + make_interval(days => rythme_jours) WHERE id = $1`, [d.id]);
@@ -406,6 +423,9 @@ export async function continuerDemande(demandeId: number, o: { champs: readonly 
   const d = await lireDemande(demandeId);
   if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
   if (!['en_attente', 'retour_partiel', 'completee'].includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close : classée ou arrêtée.' };
+  // 🔴🔴 (Arno, 05/12/2026) « Continuer à demander » envoie un mail au propriétaire : refusé après l'arrêt qu'il a confirmé (rien n'est écrit)
+  const refus = await rappelsRefusesLe(d.id);
+  if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
   if (await reponseEnAttente(d.id)) return { etat: 'refus', motif: REPONSE_EN_ATTENTE };
   const r = lireRythme(o.rythmeJours, o.relancesMax);
   if (!r.ok) return { etat: 'refus', motif: r.motif };

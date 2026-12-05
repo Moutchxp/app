@@ -5,6 +5,29 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import type { SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
+import { nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences } from '../../../../lib/location/vingtPourcent';
+
+/* 🔴 (Arno, 05/12/2026, audit de la lenteur) les raccourcis lisent `?pastillesVingt=1` : les COMPTEURS calculés par le serveur sur la même lecture (`pastillesVingt`,
+   sans les non-lus Gmail). Chaque simulation de ce fichier rend la lecture entière (`?vingtPourcent=1`) : la route légère y est traduite, avec les MÊMES fonctions
+   pures que le serveur — toutes les assertions des pastilles restent celles d'avant. */
+{
+  // chaque simulation posée garde son rang : une simulation qui en enveloppe une autre (`const f = global.fetch; global.fetch = vi.fn(… f(u, i))`) la retrouve
+  const pile: (typeof fetch)[] = [(async () => { throw new Error('fetch non simulé'); }) as unknown as typeof fetch];
+  const couche = (k: number): typeof fetch => {
+    const f = (async (u: string | URL | Request, init?: RequestInit) => {
+      const url = String(u);
+      if (!url.includes('pastillesVingt=1')) return pile[k]!(u, init);
+      const r = await pile[k]!(url.replace('pastillesVingt=1', 'vingtPourcent=1'), init);
+      const d = (await r.json()) as { etat?: string; data?: SuiviVingtLu };
+      if (d.etat !== 'ok' || d.data === undefined) return new Response(JSON.stringify(d), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ etat: 'ok', data: { copros: nombreSansDate(d.data), urgences: nombreUrgences(d.data), retards: nombreRetards(d.data), aPreparer: nombreAPreparer(d.data) } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    Object.defineProperty(f, 'mock', { get: () => (pile[k] as unknown as { mock?: unknown }).mock });
+    return f;
+  };
+  Object.defineProperty(globalThis, 'fetch', { configurable: true, get: () => couche(pile.length - 1), set: (f: typeof fetch) => { pile.push(f); } });
+}
 
 /** 🔴 Arno (23/11/2026) — « 20 % à restituer » : l'écran (point 3) et ses accès (point 4), routes simulées : rien n'est écrit, rien ne part. */
 const fiche = vi.fn();
@@ -143,7 +166,7 @@ describe('point 4 — les accès : colonne de gauche de la Gestion et accueil Lo
     const page = readFileSync('app/(admin)/admin/(protected)/location/page.tsx', 'utf8');
     // 🔴 (Arno, 27/11/2026, 23h30) le titre porte le nombre de lots vacants ; le bouton « 20 % à restituer » reste dans la zone « actions » (il ne bouge pas)
     // 🔴 (Arno, 01/12/2026) « Entretiens » s'ajoute juste après, sur la même ligne de titre (rien d'autre ne change)
-    expect(page).toContain('intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent seulementActif /><BoutonEntretiens seulementActif /><BoutonSuivi suivi="assurance_locataire" seulementActif /><BoutonSuivi suivi="assurance_pno" seulementActif /><BoutonSuivi suivi="taxe_fonciere" seulementActif /><BoutonComplements /></> } : {})} />'); // 🔴 (21h28) + les trois suivis, après « Entretiens » ; 🔴 (05/12/2026) seulement les suivis actifs, + « Compléments propriétaires »
+    expect(page).toContain('<FournisseurRaccourcis valeurs={raccourcis}><BoutonVingtPourcent seulementActif /><BoutonEntretiens seulementActif /><BoutonSuivi suivi="assurance_locataire" seulementActif /><BoutonSuivi suivi="assurance_pno" seulementActif /><BoutonSuivi suivi="taxe_fonciere" seulementActif /><BoutonComplements /></FournisseurRaccourcis>'); // 🔴 (21h28) + les trois suivis, après « Entretiens » ; 🔴 (05/12/2026) seulement les suivis actifs, + « Compléments propriétaires »
     expect(page).toContain('<EnTetePage titre={vacants === null ? titreLocation(null)');
     expect(page).toContain('<AccueilLocation gestion={gestion} />');
     expect(readFileSync('app/(admin)/admin/(protected)/location/vingt-pourcent/page.tsx', 'utf8')).toContain('<PageVingtPourcent />');

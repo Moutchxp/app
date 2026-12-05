@@ -9,6 +9,7 @@ import {
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { rappelModeALaReactivation } from '../../../../lib/suivis/modeAutomatisation';
 import { InfoBulle } from '../InfoBulle';
+import { useRaccourcisInitiaux } from './RaccourcisInitiaux';
 
 /**
  * ══ 🔴🔴 L'INTERRUPTEUR PAR MODULE DES SUIVIS (Arno, 02/12/2026, 10h34) — L'ÉCRAN ═════════════════════════════════════════════════════════════════════════════
@@ -35,18 +36,21 @@ export const annoncerModulesModifies = (): void => { lecture = null; if (typeof 
 
 /** L'état des modules (une lecture partagée par la page ; relue à chaque bascule). */
 export function useModulesSuivis(): Etat {
-  const [e, setE] = useState<Etat>({ lu: false });
+  // 🔴 (Arno, 05/12/2026, audit de la lenteur) l'état du premier rendu serveur (accueil Location) : lu d'emblée ; relu ensuite comme avant (bascule, retour sur l'onglet)
+  const initial = useRaccourcisInitiaux()?.modules ?? null;
+  const [e, setE] = useState<Etat>(initial !== null ? { lu: true, data: initial } : { lu: false });
+  const dejaLu = initial !== null;
   useEffect(() => {
     let vivant = true;
     const relire = (frais = false): void => { void lire(frais).then((d) => { if (vivant && d !== null) setE({ lu: true, data: d }); }); };
     const annonce = (): void => relire();
     // 🔴🔴 (04/12/2026) relue à l'affichage, et au retour sur l'onglet (l'autre page a pu basculer le suivi)
     const retour = (): void => { if (document.visibilityState === 'visible') relire(true); };
-    relire(true);
+    if (!dejaLu) relire(true);
     window.addEventListener(EVENEMENT_MODULES_SUIVI, annonce);
     window.addEventListener('focus', retour); document.addEventListener('visibilitychange', retour);
     return () => { vivant = false; window.removeEventListener(EVENEMENT_MODULES_SUIVI, annonce); window.removeEventListener('focus', retour); document.removeEventListener('visibilitychange', retour); };
-  }, []);
+  }, [dejaLu]);
   return e;
 }
 /** Le module est-il INACTIF (lu tel quel) ? Pas encore lu, ou en échec : non. */

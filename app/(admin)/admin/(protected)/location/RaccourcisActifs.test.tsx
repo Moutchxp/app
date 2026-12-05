@@ -46,7 +46,7 @@ describe('« Compléments propriétaires » dans la ligne de raccourcis', () => 
     expect(a.className).toContain('bvp');
     const p = a.querySelector('[data-pastille-complements]') as HTMLElement;
     expect([p.textContent, p.dataset.pastilleTon, p.className.includes('bvp-pastille--grise')]).toEqual(['3', 'gris', true]);
-    expect(a.getAttribute('aria-label')).toBe('Compléments propriétaires — 3 demandes à traiter : en attente, retour partiel ou information à valider');
+    expect(a.getAttribute('aria-label')).toBe('Compléments propriétaires — 3 demandes à traiter : en attente, retour partiel, relances annulées par le propriétaire ou information à valider');
   });
   it('🔴 (05/12/2026) 2 NOUVELLES réponses : pastille ROUGE « 2 », le clic mène droit à la première (?nouvelle=1)', async () => {
     reponses['complement?pastille=1'] = { aTraiter: 5, nouvelles: 2 };
@@ -129,5 +129,39 @@ describe('🔴 le commentaire du propriétaire : badge posé par le CODE, jamais
     expect(li.querySelector('[data-commentaire-texte]')?.textContent).toBe(imitation);
     expect(li.querySelector('b')).toBeNull();
     expect(container.textContent).not.toMatch(/Agence(?! le 01)/);
+  });
+});
+
+describe('🔴 (Arno, 05/12/2026, audit de la lenteur) les raccourcis arrivent AVEC la page (valeurs du premier rendu serveur)', () => {
+  const VALEURS = { modules: modules({}), vingt: { copros: 1, urgences: 0, retards: 0, aPreparer: 0 },
+    suivis: { pastilleEntretiens: { pastille: 2, depasse: 0 }, pastilleAssuranceLocataire: { pastille: 0, depasse: 0 }, pastilleAssurancePno: { pastille: 1, depasse: 1 }, pastilleTaxeFonciere: null },
+    complements: { aTraiter: 3, nouvelles: 0 } };
+  it('avec le fournisseur : chaque raccourci s’affiche d’emblée (mêmes pastilles), SANS aucune lecture ; celui sans valeur (taxe foncière) lit sa route comme avant', async () => {
+    const { FournisseurRaccourcis } = await import('./RaccourcisInitiaux');
+    reponses = { 'suivis/modules': modules({}), pastilleTaxeFonciere: { pastille: 4, depasse: 0 } };
+    await act(async () => {
+      const el = (c: unknown, p: Record<string, unknown> | null = null) => createElement(c as never, p as never);
+      root.render(createElement(FournisseurRaccourcis, { valeurs: VALEURS as never }, el(BoutonVingtPourcent, { seulementActif: true }), el(BoutonEntretiens, { seulementActif: true }),
+        el(BoutonSuivi, { suivi: 'assurance_locataire', seulementActif: true }), el(BoutonSuivi, { suivi: 'assurance_pno', seulementActif: true }),
+        el(BoutonSuivi, { suivi: 'taxe_fonciere', seulementActif: true }), el(BoutonComplements)));
+    });
+    // AU PREMIER RENDU, avant toute lecture : 20 %, Entretiens, PNO, Compléments (l'assurance locataire, à 0, ne s'affiche pas — la règle d'avant)
+    expect(container.querySelector('[data-pastille-complements]')?.textContent).toBe('3');
+    expect(container.querySelector('[data-bouton-vingt-pourcent] [data-pastille-vingt-total]')?.textContent).toBe('1');
+    expect(container.querySelector('[data-pastille-entretiens]')?.textContent).toBe('2');
+    expect(container.querySelector('[data-bouton-suivi="assurance_pno"] [data-pastille-suivi]')?.textContent).toBe('1');
+    expect(container.querySelector('[data-bouton-suivi="assurance_locataire"]')).toBeNull();
+    for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    const lues = (global.fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => String(c[0]));
+    expect(lues).toEqual(['/api/admin/location?pastilleTaxeFonciere=1']);
+    expect(container.querySelector('[data-bouton-suivi="taxe_fonciere"] [data-pastille-suivi]')?.textContent).toBe('4');
+  });
+  it('sans fournisseur (ailleurs) : la lecture d’avant ; la pastille « 20 % » lit la route LÉGÈRE (`pastillesVingt`, sans les non-lus Gmail)', async () => {
+    reponses = { 'suivis/modules': modules({}), pastillesVingt: { copros: 0, urgences: 2, retards: 0, aPreparer: 0 } };
+    await rendre(createElement(BoutonVingtPourcent as never, { seulementActif: true } as never));
+    const lues = (global.fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => String(c[0]));
+    expect(lues).toContain('/api/admin/location?pastillesVingt=1');
+    expect(lues.some((u) => u.includes('vingtPourcent=1'))).toBe(false);
+    expect(container.querySelector('[data-pastille-vingt-total]')?.textContent).toBe('2');
   });
 });

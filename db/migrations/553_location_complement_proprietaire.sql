@@ -116,6 +116,12 @@ ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS modifie_le timest
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS modifie_par text CHECK (modifie_par IS NULL OR length(modifie_par) <= 200);
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS valeur_proprietaire jsonb;
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS proprietaire_le timestamptz;
+-- 🔴🔴 (Arno, 05/12/2026) « NE PLUS RECEVOIR CES RAPPELS », CONFIRMÉ PAR LE PROPRIÉTAIRE : la date (la catégorie « Relances annulées par le propriétaire », le
+-- blocage de toute relance). Colonne AJOUTÉE ; posée aussi sur les arrêts déjà enregistrés (la date de leur journal « arret_proprietaire »), rien d'autre ne change.
+ALTER TABLE location_complement_demande ADD COLUMN IF NOT EXISTS rappels_refuses_le timestamptz;
+UPDATE location_complement_demande d SET rappels_refuses_le = (SELECT min(j.le) FROM location_complement_journal j WHERE j.demande_id = d.id AND j.evenement = 'arret_proprietaire')
+ WHERE d.motif_arret = 'refus_relances' AND d.rappels_refuses_le IS NULL
+   AND EXISTS (SELECT 1 FROM location_complement_journal j WHERE j.demande_id = d.id AND j.evenement = 'arret_proprietaire');
 
 -- 🔴🔴 (Arno, 05/12/2026) LE COMMENTAIRE DU PROPRIÉTAIRE : rangé À PART (jamais dans le commentaire interne du bien), son auteur posé par le CODE
 -- (toujours « proprietaire »), sa date ; l'écran l'affiche avec un badge « Propriétaire » produit par le code, jamais déduit du texte. Ni modifié ni effacé.
@@ -213,7 +219,8 @@ BEGIN
     v_etat := 'invalide';
   ELSE
     SELECT * INTO d FROM public.location_complement_demande WHERE id = j.demande_id;
-    IF j.ferme_le IS NULL AND j.expire_le > now() AND d.statut IN ('en_attente', 'retour_partiel') THEN v_etat := 'ok'; ELSE v_etat := 'invalide'; END IF;
+    -- (05/12/2026) les rappels arrêtés PAR LE PROPRIÉTAIRE : son lien reste valable jusqu'à son échéance (il peut encore compléter son dossier)
+    IF j.ferme_le IS NULL AND j.expire_le > now() AND (d.statut IN ('en_attente', 'retour_partiel') OR (d.statut = 'arretee' AND d.motif_arret = 'refus_relances')) THEN v_etat := 'ok'; ELSE v_etat := 'invalide'; END IF;
   END IF;
   IF v_etat <> 'limite' THEN
     INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
@@ -250,7 +257,7 @@ BEGIN
     RETURN 'invalide';
   END IF;
   IF j.id IS NOT NULL THEN SELECT * INTO d FROM public.location_complement_demande WHERE id = j.demande_id; END IF;
-  IF j.id IS NULL OR j.ferme_le IS NOT NULL OR j.expire_le <= now() OR d.statut NOT IN ('en_attente', 'retour_partiel') THEN
+  IF j.id IS NULL OR j.ferme_le IS NOT NULL OR j.expire_le <= now() OR NOT (d.statut IN ('en_attente', 'retour_partiel') OR (d.statut = 'arretee' AND d.motif_arret = 'refus_relances')) THEN
     INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
       VALUES (CASE WHEN j.id IS NULL THEN NULL ELSE j.demande_id END, j.id, v_evt, 'invalide', v_ip, v_agent);
     RETURN 'invalide';
@@ -274,8 +281,11 @@ BEGIN
     VALUES (j.demande_id, j.id, p_sorte, CASE WHEN p_sorte = 'reponse' THEN p_valeurs ELSE '{}'::jsonb END,
             CASE WHEN p_sorte = 'reponse' THEN NULLIF(btrim(p_commentaire), '') END, v_ip, v_agent);
   -- TOUS les liens encore ouverts de la demande se ferment (chaque relance porte le sien) : une seule réponse, jamais un rejeu par un ancien mail.
-  UPDATE public.location_complement_jeton SET ferme_le = now(), ferme_motif = CASE WHEN p_sorte = 'arret' THEN 'arret' ELSE 'reponse' END
-    WHERE demande_id = j.demande_id AND ferme_le IS NULL;
+  -- (05/12/2026) l'ARRÊT DES RAPPELS ne ferme plus rien : le lien de saisie reste valable jusqu'à son échéance normale
+  IF p_sorte = 'reponse' THEN
+    UPDATE public.location_complement_jeton SET ferme_le = now(), ferme_motif = 'reponse'
+      WHERE demande_id = j.demande_id AND ferme_le IS NULL;
+  END IF;
   INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
     VALUES (j.demande_id, j.id, v_evt, 'ok', v_ip, v_agent);
   RETURN 'ok';
@@ -300,6 +310,26 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION complement_public_trop(text, bigint) FROM PUBLIC;
+-- (05/12/2026) « Ne plus recevoir ces rappels » : les rubriques ENCORE MANQUANTES de la demande (ni reçues, ni proposées, ni complétées par l'agence), pour la
+-- page de confirmation — les CLÉS seulement (la page n'en montre que les intitulés). Jeton revérifié comme pour la page ; rien d'autre n'est rendu.
+CREATE OR REPLACE FUNCTION complement_public_manquants(p_empreinte bytea)
+  RETURNS text[]
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  j public.location_complement_jeton%ROWTYPE;
+  d public.location_complement_demande%ROWTYPE;
+  r text[];
+BEGIN
+  IF p_empreinte IS NULL OR length(p_empreinte) <> 32 THEN RETURN NULL; END IF;
+  SELECT * INTO j FROM public.location_complement_jeton WHERE empreinte = p_empreinte;
+  IF j.id IS NULL OR j.ferme_le IS NOT NULL OR j.expire_le <= now() THEN RETURN NULL; END IF;
+  SELECT * INTO d FROM public.location_complement_demande WHERE id = j.demande_id;
+  IF NOT (d.statut IN ('en_attente', 'retour_partiel') OR (d.statut = 'arretee' AND d.motif_arret = 'refus_relances')) THEN RETURN NULL; END IF;
+  SELECT coalesce(array_agg(k ORDER BY o), ARRAY[]::text[]) INTO r FROM unnest(d.champs) WITH ORDINALITY AS u(k, o)
+   WHERE NOT EXISTS (SELECT 1 FROM public.location_complement_champ c WHERE c.demande_id = d.id AND c.cle = u.k AND c.etat IN ('recu', 'propose', 'rempli_agence', 'retire'));
+  RETURN r;
+END $$;
+REVOKE ALL ON FUNCTION complement_public_manquants(bytea) FROM PUBLIC;
 REVOKE ALL ON FUNCTION complement_public_lire(bytea, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION complement_public_deposer(bytea, text, jsonb, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION complement_public_journaliser(bytea, text, text, text, text) FROM PUBLIC;
@@ -324,5 +354,6 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION complement_public_lire(bytea, text, text, text) TO svav_complement';
     EXECUTE 'GRANT EXECUTE ON FUNCTION complement_public_deposer(bytea, text, jsonb, text, text, text) TO svav_complement';
     EXECUTE 'GRANT EXECUTE ON FUNCTION complement_public_journaliser(bytea, text, text, text, text) TO svav_complement';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION complement_public_manquants(bytea) TO svav_complement';
   END IF;
 END $$;

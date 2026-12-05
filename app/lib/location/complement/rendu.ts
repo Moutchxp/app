@@ -136,6 +136,11 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-pied form{display:inline}
 .cpl-lien-bouton{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 .cpl-neutre{font-size:1.15rem;font-weight:700;margin:24px 0}
+.cpl-manquants{margin:0 0 12px;padding-left:1.3em;font-weight:700}
+.cpl-manquants li{margin:2px 0}
+.cpl-arret-actions{display:flex;flex-direction:column;gap:12px}
+.cpl-bouton-lien{display:flex;align-items:center;justify-content:center;text-decoration:none;text-align:center;box-sizing:border-box}
+.cpl-envoyer--second{background:var(--color-svv-surface);color:var(--color-svv-ink);border:2px solid var(--color-svv-line-strong)}
 .cab-enveloppe{position:relative;display:block}
 .cab-liste{position:absolute;z-index:40;left:0;right:0;top:100%;margin:.15rem 0 0;padding:.2rem;list-style:none;max-height:15rem;overflow:auto;border:1px solid var(--color-svv-line);border-radius:.5rem;background:var(--color-svv-surface);box-shadow:0 6px 18px rgba(0,0,0,.18)}
 .cab-prop{display:block;width:100%;min-height:44px;padding:.45rem .6rem;border:0;border-radius:.35rem;background:none;text-align:left;font:inherit;font-size:1rem;color:var(--color-svv-ink);cursor:pointer}
@@ -349,16 +354,32 @@ export function pageMerci(): string {
     + '<p>Votre gestionnaire les reprend dans votre dossier. Un accusé de réception vous est envoyé par e-mail. Nous restons à votre disposition pour toute question.</p></section>');
 }
 
-export function pageArret(d: { action: string; csrf: string }): string {
-  return page('Ne plus recevoir ces rappels', '<section class="cpl-accueil"><p>Vous ne souhaitez plus recevoir de rappel pour cette demande ?</p>'
-    + '<p>Votre gestionnaire en sera prévenu.</p></section>'
+/**
+ * 🔴🔴 (Arno, 05/12/2026) « NE PLUS RECEVOIR CES RAPPELS » : le lien du mail n'arrête RIEN (les antivirus de messagerie ouvrent les liens) ; cette page demande la
+ * confirmation, par un bouton (POST, CSRF). S'il manque encore des informations : leurs intitulés seulement, la phrase d'Arno, et « Compléter mon dossier
+ * maintenant » (la page de saisie). Aucune donnée de notre base, sauf la salutation et l'adresse du bien. PUR.
+ */
+export const PHRASE_DOSSIER_COMPLET = 'Un dossier complet nous permet de gérer votre bien plus vite et plus sereinement.';
+export const MOT_CONFIRMER_ARRET = 'Confirmer l’arrêt des rappels';
+export const MOT_COMPLETER_DOSSIER = 'Compléter mon dossier maintenant';
+export function pageArret(d: { action: string; csrf: string; lienSaisie?: string | null; manquants?: readonly string[];
+  salutation?: { prenom: string | null; nom: string; civilite?: string | null } | null; adresse?: string | null }): string {
+  const manquants = d.manquants ?? [];
+  const accueil = '<section class="cpl-accueil">'
+    + (d.salutation ? `<p>${echapper(salutation(d.salutation))}</p>` : '')
+    + `<p>Vous ne souhaitez plus recevoir de rappel pour ${d.adresse ? `le bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>` : 'cette demande'} ?</p>`
+    + (manquants.length > 0 ? `<p>Il nous manque encore les informations suivantes :</p><ul class="cpl-manquants" data-manquants>${manquants.map((m) => `<li>${echapper(m)}</li>`).join('')}</ul>`
+      + `<p>${echapper(PHRASE_DOSSIER_COMPLET)}</p>` : '')
+    + '<p>Votre gestionnaire sera prévenu de votre choix.</p></section>';
+  const completer = manquants.length > 0 && d.lienSaisie ? `<a class="cpl-envoyer cpl-bouton-lien" href="${echapper(d.lienSaisie)}" data-completer-dossier>${MOT_COMPLETER_DOSSIER}</a>` : '';
+  return page('Ne plus recevoir ces rappels', accueil + '<div class="cpl-arret-actions">' + completer
     + `<form method="post" action="${echapper(d.action)}"><input type="hidden" name="csrf" value="${echapper(d.csrf)}">`
-    + '<button type="submit" class="cpl-envoyer">Ne plus recevoir ces rappels</button></form>');
+    + `<button type="submit" class="${completer !== '' ? 'cpl-envoyer cpl-envoyer--second' : 'cpl-envoyer'}" data-confirmer-arret>${MOT_CONFIRMER_ARRET}</button></form></div>`);
 }
 
-export function pageArretFait(): string {
-  return page('Rappels arrêtés', '<p class="cpl-neutre">C’est noté : vous ne recevrez plus de rappel pour cette demande.</p>'
-    + '<p>Votre gestionnaire en est prévenu et reste à votre disposition.</p>');
+export function pageArretFait(d: { lienSaisie?: string | null } = {}): string {
+  return page('Rappels arrêtés', '<section class="cpl-accueil"><p class="cpl-neutre">Vous ne recevrez plus de rappels.</p>'
+    + `<p>Vous pouvez toujours compléter votre dossier${d.lienSaisie ? ` avec <a href="${echapper(d.lienSaisie)}" data-lien-saisie>ce lien</a>` : ' avec le lien reçu'}, ou nous contacter.</p></section>`);
 }
 
 /** Pour les épreuves : les titres des blocs connus (aucun titre ne doit venir d'ailleurs). */

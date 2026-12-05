@@ -161,7 +161,7 @@ export const MOT_BOUTON_SUIVI = 'Voir la demande dans le suivi';
 
 export function mailNotification(d: DonneesNotification): { objet: string; texte: string; html: string } {
   const bien = d.adresse !== null ? ` — ${d.adresse}` : '';
-  const objet = d.sorte === 'complete' ? `Compléments reçus (demande complétée) : ${d.proprietaire}${bien}`
+  const objet = d.sorte === 'complete' ? `Compléments reçus (retour complet) : ${d.proprietaire}${bien}`
     : d.sorte === 'partielle' ? `Compléments reçus (retour partiel) : ${d.proprietaire}${bien}`
       : d.sorte === 'arret' ? `Rappels refusés par le propriétaire : ${d.proprietaire}${bien}`
         : d.sorte === 'refusee' ? `Réponse du propriétaire non reprise : ${d.proprietaire}${bien}`
@@ -170,7 +170,7 @@ export function mailNotification(d: DonneesNotification): { objet: string; texte
   const lignes = [
     d.sorte === 'complete' ? `${d.proprietaire} a répondu à la demande de compléments : tout ce qui était demandé est maintenant rempli.`
       : d.sorte === 'partielle' ? `${d.proprietaire} a répondu à la demande de compléments, mais il manque encore des informations. Les relances sont arrêtées : décidez depuis le suivi s’il faut relancer.`
-        : d.sorte === 'arret' ? `${d.proprietaire} a cliqué sur « Ne plus recevoir ces rappels ». Les relances sont arrêtées.`
+        : d.sorte === 'arret' ? `${d.proprietaire} a confirmé l’arrêt des rappels (« Ne plus recevoir ces rappels »). Plus aucune relance ne lui sera envoyée pour cette demande ; son lien reste valable jusqu’à son échéance.`
           : d.sorte === 'refusee' ? `${d.proprietaire} a envoyé une réponse, mais elle n’a pas passé le contrôle interne : rien n’a été recopié dans la fiche. Reprenez contact avec lui (la demande reste ouverte).`
             : `Le mail de la demande de compléments n’a pas pu partir (${d.motif ?? 'adresse rejetée'}). Les relances sont arrêtées.`,
     ...(d.recus.length > 0 ? [`Reçu : ${libelles(d.recus)}.`] : []),

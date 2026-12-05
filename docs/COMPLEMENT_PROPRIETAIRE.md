@@ -206,7 +206,7 @@ Toute valeur reçue du propriétaire a un seul état : **« À valider »** (rou
   retour en « En attente ». « En attente » → relancer, rythme, rubriques, arrêter (la ligne RESTE en attente, « Relances arrêtées », « Reprendre les
   relances »), classer définitivement. « Historique » : lien discret en bas.
 - **Toute relance se recalcule à l'envoi** (`aDemanderEncore`) : seulement les rubriques demandées encore vides — jamais celles reçues du propriétaire
-  (même pas encore validées) ni complétées par l'agence. Rien à demander → aucune relance, « Demande complétée ». Chaque relance ferme l'ancien lien.
+  (même pas encore validées) ni complétées par l'agence. Rien à demander → aucune relance, « Retour complet ». Chaque relance ferme l'ancien lien.
 - **Motifs de « Classer définitivement »** : Informations déjà saisies dans la fiche du bien ; reçues par téléphone ; par texto ; par e-mail ; Le
   propriétaire ne souhaite pas répondre ; Le bien n'est plus en gestion ; Autre motif (texte obligatoire). Contrôlés aussi par le serveur.
 
@@ -232,7 +232,7 @@ Toute valeur reçue du propriétaire a un seul état : **« À valider »** (rou
 - Une demande COMPLÈTE qui n'a plus aucune information manquante ET plus aucune valeur « À valider » passe d'elle-même dans « Classées définitivement »,
   motif « Toutes les informations reçues ont été validées », journalisé au nom de l'auteur de la dernière décision ; liens fermés, plus de relance
   (`classerDemandesTerminees`, après chaque validation, refus, saisie de l'agence, à la passe de la minuterie, et à la lecture du suivi pour les demandes
-  déjà dans cet état). « Demande complétée » ne garde que les demandes complètes qui ont encore des valeurs à valider. Un refus qui rend une rubrique vide :
+  déjà dans cet état). « Retour complet » ne garde que les demandes complètes qui ont encore des valeurs à valider. Un refus qui rend une rubrique vide :
   « Retour partiel ».
 - « Tout valider » : à droite de sa ligne ; contour vert au repos, plein au survol et au clic ; une fois fait, « ✓ Tout validé » plein et désactivé.
   « Relancer le propriétaire » : à droite, après une marge nette sous le message.
@@ -272,7 +272,7 @@ Code interne (connexion normale, jamais le rôle public) :
    recopie les champs demandés ENCORE VIDES (origine : propriétaire, date) ;
    un champ rempli entre-temps par l'agence → « valeur proposée par le propriétaire » (accepter / refuser) ;
    commentaire du propriétaire AJOUTÉ à la suite ;
-   classement : tout rempli → « Demande complétée » ; sinon → « Retour partiel » (relances arrêtées par défaut) ;
+   classement : tout rempli → « Retour complet » ; sinon → « Retour partiel » (relances arrêtées par défaut) ;
    mail au collaborateur (copie gestion@criterimmo.fr) avec ce qui manque encore et le lien vers le suivi.
 
 Relances : la minuterie du serveur (celle des suivis de la Location, toutes les 5 min), envoi seulement de 9 h à 19 h (heure
@@ -412,7 +412,7 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 - Chaque valeur garde son origine (agence / propriétaire, date) dans `location_complement_champ`. Le journal de la fiche du bien
   reçoit une ligne par recopiage.
 - **Classement** :
-  - le propriétaire a répondu à tout ce qui était demandé (recopié, ou proposé à valider) → « Demande complétée » ;
+  - le propriétaire a répondu à tout ce qui était demandé (recopié, ou proposé à valider) → « Retour complet » ;
   - sinon → « Retour partiel ».
   - Les valeurs proposées restent « à valider » jusqu'à la décision.
 
@@ -476,7 +476,7 @@ Le suivi « Compléments propriétaires » se trouve dans la tuile Location.
   - sollicités au total ;
   - en attente ;
   - retour partiel ;
-  - demande complétée ;
+  - retour complet ;
   - arrêtée ;
   - classée manuellement.
 - **Recherche** par propriétaire, bien, adresse ou e-mail.
@@ -531,3 +531,21 @@ Il y a aussi un **raccourci** sur l'accueil de la Location (ligne de raccourcis,
    - poser `CADENCE_ENTETE_IP`, pour que la limite par IP s'applique ;
    - masquer `/complement/*` dans les journaux d'accès de Caddy ;
    - limiter `svav_complement` à la base de production dans `pg_hba.conf`, avec mot de passe.
+
+## Mise à jour du 05/12/2026 (Arno) — « Retour complet », arrêt des rappels confirmé, « Relances annulées par le propriétaire »
+
+- **« Demande complétée » devient « Retour complet »** (bande, pastilles d'état, notification « Compléments reçus (retour complet) », historique). Le motif
+  du classement automatique ne change pas.
+- **« Ne plus recevoir ces rappels » se CONFIRME** : le lien du mail ouvre une page (même charte, même sécurité : jeton, CSP, aucune donnée de la base sauf
+  la salutation et l'adresse du bien) ; rien n'est arrêté par le lien (les antivirus de messagerie ouvrent les liens). S'il manque encore des informations :
+  leurs intitulés (fonction `complement_public_manquants`, rôle dédié), la phrase « Un dossier complet nous permet de gérer votre bien plus vite et plus
+  sereinement. », « Compléter mon dossier maintenant » (la page de saisie) et « Confirmer l'arrêt des rappels » ; sinon ce seul bouton. L'arrêt : un POST
+  avec CSRF, journalisé (date, IP). Le lien de saisie reste valable jusqu'à son échéance normale.
+- **Côté agence** : la demande passe « Arrêtée » (motif `refus_relances`) avec la date `rappels_refuses_le` (migration 553, colonne ajoutée ; posée aussi sur les
+  arrêts déjà enregistrés). Plus AUCUNE relance ne peut partir vers ce propriétaire pour cette demande (automatique, « Relancer maintenant », « Reprendre »,
+  rythme rallumé, « Continuer à demander » : refusés par le serveur, la raison dite) ; les boutons sont grisés, la raison écrite. Compléter, Modifier,
+  Valider, Classer définitivement restent. La notification « Rappels refusés par le propriétaire » part une fois.
+- **5ᵉ catégorie « Relances annulées par le propriétaire »**, sous « Classées définitivement », séparée : les demandes arrêtées par le propriétaire, ni
+  complètes ni classées ; pastille rouge « Relances arrêtées » (« Annulées par le propriétaire le … »). Une réponse ensuite → « Retour partiel » / « Retour
+  complet », avec la mention « Le propriétaire avait annulé les rappels le … » ; classée → « Classées définitivement ». Elles comptent « à traiter » (pastille
+  du raccourci) ; la pastille rouge « nouvelle réponse » s'y applique aussi.

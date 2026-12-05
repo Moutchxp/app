@@ -8,12 +8,12 @@
  *   · 🔴🔴 (Arno, 05/12/2026) les COORDONNÉES du propriétaire ne sont jamais recopiées : « valeurs proposées » à accepter ou refuser (suivi, fiche) ;
  *   · le commentaire du propriétaire est rangé À PART (table des commentaires, auteur « propriétaire » posé par le code, date), jamais mêlé au
  *     commentaire interne du bien ;
- *   · réponse à tout ce qui était demandé (recopié ou proposé) → « Demande complétée » ; sinon « Retour partiel », relances ARRÊTÉES par défaut ;
+ *   · réponse à tout ce qui était demandé (recopié ou proposé) → « Retour complet » ; sinon « Retour partiel », relances ARRÊTÉES par défaut ;
  *   · accusé de réception au propriétaire ; notification au collaborateur (copie gestion@) avec ce qui manque encore et le lien du suivi.
  * « NE PLUS RECEVOIR CES RAPPELS » : arrêtée (refus des relances), collaborateur prévenu.
  * RELANCES : de 9 h à 19 h (Paris), jamais le dimanche, au rythme choisi, dans la limite du maximum ; chaque relance porte un NOUVEAU lien (le jeton
  * en clair n'est jamais gardé) et ne demande que ce qui manque encore ; une adresse rejetée arrête les relances et prévient le collaborateur.
- * Une demande dont l'agence a tout rempli passe « Demande complétée » et ses liens se ferment.
+ * Une demande dont l'agence a tout rempli passe « Retour complet » et ses liens se ferment.
  */
 import { query, withTransaction, type RequeteTx } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
@@ -30,6 +30,8 @@ import { envoyerMailComplement, signatureGestion, type IssueMail, type MailCompl
 import { genererJeton } from './jeton';
 import { htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesNotification } from './mails';
 import { complementDisponible } from './publicRepo';
+import { colonneExisteMemo } from '../sondeLocation';
+import { motifRappelsRefuses } from './statutsSuivi';
 
 /** L'auteur des écritures faites par la réponse du propriétaire (journal de la fiche). */
 export const AUTEUR_PROPRIETAIRE: Auteur = { id: null, libelle: 'Propriétaire (formulaire sécurisé)' };
@@ -149,19 +151,21 @@ export async function traiterReponsesEnAttente(deps: DepsTraitement = {}): Promi
 async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promise<boolean> {
   const maintenant = (deps.maintenant ?? (() => new Date()))();
   const issue = await withTransaction(async (q) => {
-    const { rows } = await q<{ demande_id: string; sorte: string; valeurs: Record<string, unknown>; commentaire: string | null; recu_le: Date }>(
-      `SELECT demande_id::text, sorte, valeurs, commentaire, recu_le FROM location_complement_reponse WHERE id = $1 AND traite_le IS NULL FOR UPDATE SKIP LOCKED`, [reponseId]);
+    const { rows } = await q<{ demande_id: string; sorte: string; valeurs: Record<string, unknown>; commentaire: string | null; recu_le: Date; ip: string | null }>(
+      `SELECT demande_id::text, sorte, valeurs, commentaire, recu_le, ip FROM location_complement_reponse WHERE id = $1 AND traite_le IS NULL FOR UPDATE SKIP LOCKED`, [reponseId]);
     const rep = rows[0];
     if (rep === undefined) return null;
     const { rows: dl } = await q<DemandeLue>(`${SQL_DEMANDE} WHERE id = $1 FOR UPDATE`, [Number(rep.demande_id)]);
     const d = dl[0]!;
     if (rep.sorte === 'arret') {
-      await q(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'refus_relances', relances_actives = false, prochaine_relance_le = NULL, clos_le = now()
-        WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id]);
-      await fermerLiens(q, d.id, 'arretee');
+      // 🔴🔴 (Arno, 05/12/2026) l'arrêt CONFIRMÉ par le propriétaire : plus aucune relance (la date le dit, `rappels_refuses_le`) ; « Relances annulées par le
+      //    propriétaire » ; le lien de saisie RESTE valable jusqu'à son échéance (il peut encore compléter). Un second arrêt ne change rien (ni re-notification).
+      const { rows: fait } = await q<{ id: string }>(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'refus_relances', relances_actives = false,
+          prochaine_relance_le = NULL, clos_le = now(), rappels_refuses_le = coalesce(rappels_refuses_le, $2)
+        WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel') RETURNING id::text`, [d.id, rep.recu_le]);
       await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ sorte: 'arret' })]);
-      await journaliser(q, { demandeId: d.id, evenement: 'arret_proprietaire', resultat: 'ok' });
-      return { d, sorte: 'arret' as const, recus: [] as string[], proposes: [] as string[], commentaire: false };
+      await journaliser(q, { demandeId: d.id, evenement: 'arret_proprietaire', resultat: fait.length > 0 ? 'ok' : 'deja', detail: { ip: rep.ip, recuLe: rep.recu_le.toISOString() } });
+      return { d, sorte: fait.length > 0 ? 'arret' as const : 'arret_deja' as const, recus: [] as string[], proposes: [] as string[], commentaire: false };
     }
     // 1. REVALIDER (défense en profondeur) : liste blanche de la demande, types stricts.
     // 🔴 (Arno, 05/12/2026) un étage / un digicode inhabituel n'a été DÉPOSÉ qu'après sa confirmation sur la page (la base n'accepte que les clés demandées :
@@ -215,6 +219,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     await notifier(d, { sorte: 'arret', recus: [], manquants: await restants(d), proposes: [], commentaire: false }, deps);
     return true;
   }
+  if (issue.sorte === 'arret_deja') return true;
   const recus = [...issue.recus];
   const proposes = [...issue.proposes];
   if (d.lot_id !== null && issue.changementsBien!.length > 0) {
@@ -226,7 +231,8 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   const complete = manquants.length === 0;
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET statut = $2, relances_actives = false, prochaine_relance_le = NULL, clos_le = CASE WHEN $2 = 'completee' THEN now() ELSE clos_le END
-      WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id, complete ? 'completee' : 'retour_partiel']);
+      WHERE id = $1 AND (statut IN ('en_attente', 'retour_partiel') OR (statut = 'arretee' AND motif_arret = 'refus_relances'))`, [d.id, complete ? 'completee' : 'retour_partiel']);
+    // 🔴 (Arno, 05/12/2026) une réponse APRÈS l'arrêt des rappels : la demande rejoint « Retour partiel » ou « Retour complet » (l'arrêt reste daté : aucune relance)
     if (complete) await fermerLiens(q, d.id, 'completee');
     await journaliser(q, { demandeId: d.id, evenement: 'reponse', resultat: complete ? 'completee' : 'retour_partiel', auteur: AUTEUR_PROPRIETAIRE,
       detail: { recus, proposes, manquants, commentaire: issue.commentaire } });
@@ -280,7 +286,7 @@ export async function renvoyerMailsEnEchec(deps: DepsTraitement = {}): Promise<{
 
 /* ══ LE RECLASSEMENT : l'agence a tout rempli ═══════════════════════════════════════════════════════════════════════════════════════════════ */
 
-/** Les demandes ouvertes dont plus rien ne manque (rempli par l'agence) : « Demande complétée », liens fermés. Rend leur nombre. */
+/** Les demandes ouvertes dont plus rien ne manque (rempli par l'agence) : « Retour complet », liens fermés. Rend leur nombre. */
 export async function reclasserDemandesOuvertes(filtre: { lotId?: number; demandeId?: number } = {}, auteur: Auteur = SYSTEME): Promise<number> {
   const { rows } = await query<DemandeLue>(`${SQL_DEMANDE} WHERE statut IN ('en_attente', 'retour_partiel')
     ${filtre.lotId !== undefined ? 'AND lot_id = $1' : filtre.demandeId !== undefined ? 'AND id = $1' : ''} ORDER BY id LIMIT 500`,
@@ -291,7 +297,7 @@ export async function reclasserDemandesOuvertes(filtre: { lotId?: number; demand
     // les champs remplis par l'agence (hors réponse du propriétaire) gardent leur origine
     await query(`UPDATE location_complement_champ SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3
       WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, reste, auteur.libelle]);
-    // 🔴 (05/12/2026, point 4) plus rien à DEMANDER (les valeurs « À valider » restent à valider, badge à l'appui) → « Demande complétée »
+    // 🔴 (05/12/2026, point 4) plus rien à DEMANDER (les valeurs « À valider » restent à valider, badge à l'appui) → « Retour complet »
     if ((await aDemanderEncore(d)).length > 0) continue;
     await withTransaction(async (q) => {
       await q(`UPDATE location_complement_demande SET statut = 'completee', relances_actives = false, prochaine_relance_le = NULL, clos_le = now()
@@ -313,7 +319,20 @@ export function dansLeCreneauRelance(d: Date): boolean {
 }
 
 /** Envoie UNE relance (ou « relancer maintenant ») : nouveau lien, ce qui manque encore seulement. */
+/**
+ * 🔴🔴 (Arno, 05/12/2026) le propriétaire a CONFIRMÉ l'arrêt des rappels : la date (`null` : non). Plus AUCUNE relance ne part vers lui pour cette demande —
+ * automatique, « Relancer maintenant », « Reprendre », « Continuer à demander » : tous refusés (la raison est dite).
+ */
+export async function rappelsRefusesLe(demandeId: number): Promise<string | null> {
+  if (!(await colonneExisteMemo('location_complement_demande', 'rappels_refuses_le'))) return null;
+  const { rows } = await query<{ le: Date | null }>('SELECT rappels_refuses_le AS le FROM location_complement_demande WHERE id = $1', [demandeId]);
+  return rows[0]?.le instanceof Date ? rows[0].le.toISOString() : null;
+}
+
 export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: DepsTraitement & { manuelle?: boolean } = {}): Promise<{ etat: 'ok' | 'completee' | 'echec' | 'refus'; motif?: string }> {
+  // 🔴🔴 (Arno, 05/12/2026) le verrou de TOUTE relance (automatique comme manuelle) : l'arrêt confirmé par le propriétaire
+  const refus = await rappelsRefusesLe(demandeId);
+  if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
   const d = (await query<DemandeLue>(`${SQL_DEMANDE} WHERE id = $1`, [demandeId])).rows[0];
   if (d === undefined) return { etat: 'refus', motif: 'Demande introuvable.' };
   if (d.statut !== 'en_attente' && d.statut !== 'retour_partiel') return { etat: 'refus', motif: 'Cette demande est close : elle ne se relance plus.' };
@@ -321,7 +340,7 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     return { etat: 'refus', motif: 'Une réponse du propriétaire est en cours de traitement : réessayez dans quelques minutes.' };
   }
   if (!complementDisponible()) return { etat: 'refus', motif: 'La page sécurisée n’est pas en service : aucune relance ne peut partir.' };
-  // 🔴 (05/12/2026, point 4) recalculé à l'envoi : seulement ce qui se demande encore ; rien → aucune relance, « Demande complétée »
+  // 🔴 (05/12/2026, point 4) recalculé à l'envoi : seulement ce qui se demande encore ; rien → aucune relance, « Retour complet »
   const reste = await aDemanderEncore(d);
   if (reste.length === 0) { await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' }; }
   const { jeton, empreinte } = genererJeton();

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { genererJeton, signerCsrf } from './jeton';
 import { afficher, afficherArret, arreter, DUREE_MINIMALE_MS, envoyer, type DepsPage } from './pagePublique';
 import type { LecturePublique } from './publicRepo';
-import { MESSAGE_NEUTRE } from './rendu';
+import { MESSAGE_NEUTRE, PHRASE_DOSSIER_COMPLET } from './rendu';
 
 /**
  * 🔴🔴 Arno (05/12/2026) — « strictement impossible de donner accès à nos données à des personnes extérieures ». La page publique : neutre
@@ -21,7 +21,7 @@ function fausses(over: Partial<DepsPage> & { valide?: Set<string> } = {}) {
     lire: vi.fn(async (e: Buffer) => (valide.has(e.toString('hex')) ? LECTURE : null)),
     deposer: vi.fn(async (e: Buffer, sorte, valeurs, commentaire) => {
       if (!valide.has(e.toString('hex'))) return 'invalide' as const;
-      valide.delete(e.toString('hex')); // le jeton se ferme au premier dépôt
+      if (sorte === 'reponse') valide.delete(e.toString('hex')); // le jeton se ferme à la réponse (🔴 05/12/2026 : PAS à l'arrêt des rappels)
       depots.push({ sorte, valeurs, commentaire });
       return 'ok' as const;
     }),
@@ -178,18 +178,53 @@ describe('l’envoi — contrôles stricts', () => {
 });
 
 describe('« Ne plus recevoir ces rappels »', () => {
-  it('GET = la question (rien n’est fait) ; POST signé = l’arrêt déposé ; un second POST → page neutre', async () => {
+  it('🔴🔴 (05/12/2026) GET = la CONFIRMATION seule (rien n’est arrêté : un antivirus qui ouvre le lien ne fait rien) ; ce qui manque, « Compléter mon dossier maintenant »', async () => {
+    const { jeton, empreinte } = genererJeton();
+    const f = fausses({ valide: new Set([empreinte.toString('hex')]), manquants: vi.fn(async () => ['etage', 'digicode']) });
+    const q = await afficherArret(get(`/complement/${jeton}/arret`), jeton, f.deps);
+    const h = await q.text();
+    expect(q.status).toBe(200);
+    expect(h).toContain('Bonjour Madame TESTEUR,</p><p>Vous ne souhaitez plus recevoir de rappel pour le bien situé <span class="cpl-bien">12 rue des Essais, 75011 Paris</span>');
+    expect(h).toContain('Il nous manque encore les informations suivantes :');
+    expect(h).toMatch(/<ul class="cpl-manquants" data-manquants><li>Étage<\/li><li>Code d’accès de l’immeuble \(digicode\)<\/li><\/ul>/);
+    expect(h).toContain(`<p>${PHRASE_DOSSIER_COMPLET}</p>`);
+    expect(h).toContain(`<a class="cpl-envoyer cpl-bouton-lien" href="/complement/${jeton}" data-completer-dossier>Compléter mon dossier maintenant</a>`);
+    expect(h).toMatch(/<form method="post" action="\/complement\/[^"]+\/arret"><input type="hidden" name="csrf" value="[^"]+"><button type="submit" class="cpl-envoyer cpl-envoyer--second" data-confirmer-arret>Confirmer l’arrêt des rappels<\/button><\/form>/);
+    expect(f.depots).toEqual([]); // la page seule n'arrête rien
+    expect(f.deps.apresDepot).not.toHaveBeenCalled();
+  });
+  it('plus rien ne manque : UN seul bouton « Confirmer l’arrêt des rappels » ; ni liste ni « Compléter »', async () => {
+    const { jeton, empreinte } = genererJeton();
+    const f = fausses({ valide: new Set([empreinte.toString('hex')]), manquants: vi.fn(async () => []) });
+    const h = await (await afficherArret(get(`/complement/${jeton}/arret`), jeton, f.deps)).text();
+    expect(h).not.toContain('Il nous manque encore');
+    expect(h).not.toContain('data-completer-dossier');
+    expect(h.match(/<button type="submit"/g)).toHaveLength(1);
+    expect(h).toContain('<button type="submit" class="cpl-envoyer" data-confirmer-arret>Confirmer l’arrêt des rappels</button>');
+  });
+  it('POST sans CSRF valable : rien d’arrêté (la question revient) ; POST signé : l’arrêt déposé, la page de remerciement, le lien de saisie reste valable', async () => {
     const { jeton, empreinte } = genererJeton();
     const f = fausses({ valide: new Set([empreinte.toString('hex')]) });
-    const q = await afficherArret(get(`/complement/${jeton}/arret`), jeton, f.deps);
-    expect(await q.text()).toContain('Vous ne souhaitez plus recevoir de rappel');
+    const sansJeton = await arreter(post(`/complement/${jeton}/arret`, { csrf: 'faux' }), jeton, f.deps);
+    expect(await sansJeton.text()).toContain('Confirmer l’arrêt des rappels');
     expect(f.depots).toEqual([]);
+    expect(f.journal).toContain('arret:refus_csrf');
     const csrf = signerCsrf(empreinte, f.maintenant());
     const r = await arreter(post(`/complement/${jeton}/arret`, { csrf }), jeton, f.deps);
-    expect(await r.text()).toContain('vous ne recevrez plus de rappel');
+    const merci = await r.text();
+    expect(merci).toContain('Vous ne recevrez plus de rappels.');
+    expect(merci).toContain(`Vous pouvez toujours compléter votre dossier avec <a href="/complement/${jeton}" data-lien-saisie>ce lien</a>, ou nous contacter.`);
     expect(f.depots).toEqual([{ sorte: 'arret', valeurs: {}, commentaire: null }]);
-    const encore = await arreter(post(`/complement/${jeton}/arret`, { csrf }), jeton, f.deps);
-    expect(encore.status).toBe(404);
+    expect(f.deps.apresDepot).toHaveBeenCalledTimes(1);
+    // le lien de saisie : toujours valable (le formulaire s'affiche)
+    expect((await afficher(get(`/complement/${jeton}`), jeton, f.deps)).status).toBe(200);
+  });
+  it('jeton invalide (inconnu, expiré, fermé) : la page neutre, à l’affichage comme à l’envoi ; rien de déposé', async () => {
+    const { jeton } = genererJeton();
+    const f = fausses({ valide: new Set() });
+    expect((await afficherArret(get(`/complement/${jeton}/arret`), jeton, f.deps)).status).toBe(404);
+    expect((await arreter(post(`/complement/${jeton}/arret`, { csrf: 'x' }), jeton, f.deps)).status).toBe(404);
+    expect(f.depots).toEqual([]);
   });
   it('un champ en plus dans l’arrêt → page neutre, rien de déposé', async () => {
     const { jeton, empreinte } = genererJeton();

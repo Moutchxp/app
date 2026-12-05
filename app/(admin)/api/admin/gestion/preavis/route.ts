@@ -6,7 +6,7 @@ import { avecPrevisites } from '../../../../../lib/location/previsiteRepo';
 import { avecReponsesRdv, versionRdv } from '../../../../../lib/location/reponsesRdvRepo';
 import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from '../../../../../lib/location/minutesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
-import { infosADemanderDeLaSortie, lireSuiviVingtPourcent } from '../../../../../lib/location/vingtPourcentRepo';
+import { infosADemanderDeLaSortie, lireSuiviVingtPourcent, pastillesVingt } from '../../../../../lib/location/vingtPourcentRepo';
 import { lectureSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
 import { lireSuiviEntretiens, piecesDeLaConversation, piecesProposeesFacture, pastilleEntretiens } from '../../../../../lib/location/suiviEntretienRepo';
 import { passeAlerteVingt } from '../../../../../lib/location/alerteVingtRepo';
@@ -41,6 +41,8 @@ export async function GET(request: Request): Promise<Response> {
     }
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi (lecture seule : rien n'est envoyé ni écrit)
     if (p.get('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });
+    // 🔴 (Arno, 05/12/2026, audit de la lenteur) les pastilles du raccourci : les mêmes compteurs, sans la lecture Gmail des non-lus (0,5 à 0,9 s)
+    if (p.get('pastillesVingt') !== null) return Response.json({ etat: 'ok', data: await pastillesVingt() }, { headers: ENTETES });
     if (p.get('vingtPourcent') !== null) return Response.json({ etat: 'ok', data: await lireSuiviVingtPourcent() }, { headers: ENTETES });
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens », lus côté Gestion (LECTURE SEULE ; les écritures passent par la Location)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens » : le même calcul serveur que la Location
