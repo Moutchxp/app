@@ -91,6 +91,17 @@ ALTER TABLE location_complement_champ ADD CONSTRAINT location_complement_champ_c
 -- dans `valeur_proposee` (rien n'est perdu). Colonnes AJOUTÉES seulement.
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS refuse_le timestamptz;
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS refuse_par text CHECK (refuse_par IS NULL OR length(refuse_par) <= 200);
+-- (05/12/2026) LA « NOUVELLE RÉPONSE » (pastille rouge) : une réponse du propriétaire que personne n'a encore ouverte (ligne dépliée dans le suivi, ou lien de la
+-- notification). Ouverte par un collaborateur : plus nouvelle pour personne (qui, quand). Colonnes AJOUTÉES ; à leur création seulement, les réponses déjà
+-- là sont posées « vues » (elles avaient été lues avant la règle) — une nouvelle réponse ne l'est jamais par une nouvelle pose du fichier.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'location_complement_reponse' AND column_name = 'vue_le') THEN
+    ALTER TABLE location_complement_reponse ADD COLUMN vue_le timestamptz;
+    ALTER TABLE location_complement_reponse ADD COLUMN vue_par text CHECK (vue_par IS NULL OR length(vue_par) <= 200);
+    UPDATE location_complement_reponse SET vue_le = coalesce(traite_le, recu_le), vue_par = '(lue avant la règle des nouvelles réponses)';
+  END IF;
+END $$;
 
 -- 🔴🔴 (Arno, 05/12/2026, après l'essai réel) la CIVILITÉ dans l'instantané (la salutation « Bonjour Madame Nom, ») ; le « PRIS EN COMPTE » d'une valeur
 -- reçue du propriétaire (elle reste signalée en rouge jusque-là ; ensuite, une mention discrète « Propriétaire » garde son origine).

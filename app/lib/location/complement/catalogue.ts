@@ -76,7 +76,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   // ── Le propriétaire ──
   { cle: 'prenom', libelle: 'Prénom', bloc: 'identite', cible: 'proprietaire', type: 'texte', max: 100, envoyable: true, raison: 'Identité du propriétaire.' },
   { cle: 'adresseResidence', libelle: 'Adresse de résidence principale', bloc: 'identite', cible: 'proprietaire', type: 'adresse', envoyable: true, intitule: 'Adresse principale',
-    aide: 'Adresse introuvable ? Laissez cette rubrique vide et indiquez-la dans le champ Commentaires.',
+    aide: 'Adresse introuvable ? Indiquez-la dans le champ Commentaires.',
     raison: 'Recopiée si la Base Adresse Nationale la retrouve, sinon proposée.' },
   { cle: 'telephone', libelle: 'Téléphone', bloc: 'identite', cible: 'proprietaire', type: 'telephone', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’un numéro.' },
   { cle: 'email', libelle: 'E-mail', bloc: 'identite', cible: 'proprietaire', type: 'email', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’une adresse.' },
@@ -90,7 +90,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'escalier', libelle: 'Cage d’escalier', bloc: 'situation', cible: 'bien', type: 'texte', max: 40, aValiderToujours: true,
     envoyable: true, raison: 'Commune à l’immeuble : à valider.' },
   { cle: 'digicode', libelle: 'Code d’accès de l’immeuble (digicode)', bloc: 'situation', cible: 'bien', type: 'texte', max: 15,
-    aide: 'Le code de la porte d’entrée. S’il n’y en a pas, laissez vide et dites-le dans le champ Commentaires.', aValiderToujours: true,
+    aide: 'Le code de la porte d’entrée. S’il n’y en a pas, précisez-le dans le champ Commentaires.', aValiderToujours: true,
     envoyable: true, raison: 'Registre des digicodes de l’immeuble : à valider (jamais à la place d’un code connu).' },
   { cle: 'precisionAcces', libelle: 'Précision d’accès', bloc: 'situation', cible: 'bien', type: 'texte', max: 200, aide: 'Par exemple : porte au fond de la cour.',
     decocheParDefaut: true, envoyable: true, raison: 'Texte de 200 car. ; « À demander » décochée par défaut.' },
@@ -181,7 +181,7 @@ function descripteurAnnexe(cle: string): DescripteurChamp | undefined {
   const base = { cle, bloc: 'annexe' as const, cible: 'annexe' as const, envoyable: true };
   switch (a.champ) {
     case 'adresse': return { ...base, libelle: 'Adresse de l’annexe', type: 'adresse', intitule: intituleAnnexe(a.categorie),
-      aide: 'Adresse introuvable ? Laissez cette rubrique vide et indiquez-la dans le champ Commentaires.', raison: 'Annexe à une autre adresse que le bien : choisie dans la Base Adresse Nationale.' };
+      aide: 'Adresse introuvable ? Indiquez-la dans le champ Commentaires.', raison: 'Annexe à une autre adresse que le bien : choisie dans la Base Adresse Nationale.' };
     case 'parkingSituation': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Intérieur ou extérieur', type: 'liste', options: opts(SITUATIONS_PARKING, LIBELLE_SITUATION_PARKING), raison: 'Liste fermée.' } : undefined;
     case 'parkingType': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Type de parking', type: 'liste', options: opts(TYPES_PARKING, LIBELLE_TYPE_PARKING), raison: 'Liste fermée.' } : undefined;
     case 'etage': return { ...base, libelle: 'Étage', type: 'texte', max: 10, aide: 'Par exemple : -1, RDC, 2.', raison: 'Texte court.' };

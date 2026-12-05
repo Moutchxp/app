@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { PastilleInactive, useModuleInactif } from './InterrupteurModule';
+import { PastilleInactive, useModuleActif, useModuleInactif } from './InterrupteurModule';
 import { detailAPreparer, nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences, pastilleVingt, TITRE_VINGT_POURCENT, type SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
 
 /**
@@ -43,7 +43,9 @@ export function BoutonVingtPourcent({ seulementActif = false }: { seulementActif
   const p = inactif ? { ...p0, total: 0, niveau: null } : p0;
   // 🔴 (Arno, 25/11/2026) la pastille VERTE, en haut à gauche : « AGO passée » + « AGO < 1 mois – À préparer » ; masquée à 0
   const v = inactif ? 0 : n.aPreparer;
-  if (seulementActif && aTraiterVingt(n) === 0) return null;
+  // 🔴🔴 (Arno, 05/12/2026) l'accueil : seulement un suivi « Actif » ET avec au moins une ligne à traiter (un suivi inactif : « Outils de suivi »)
+  const actif = useModuleActif('vingt_pourcent');
+  if (seulementActif && (actif !== true || aTraiterVingt(n) === 0)) return null;
   const nomAccessible = [TITRE_VINGT_POURCENT, ...(p.total > 0 ? [p.detail] : []), ...(v > 0 ? [detailAPreparer(v)] : [])];
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${p.niveau !== null ? ` bvp--${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} href="/admin/location/vingt-pourcent" data-bouton-vingt-pourcent
@@ -60,8 +62,9 @@ export function BoutonVingtPourcent({ seulementActif = false }: { seulementActif
   );
 }
 
-/** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme ; cible de 44 px. */
-const CSS_BOUTON_VINGT_POURCENT = `
+/** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme ; cible de 44 px.
+ * 🔴 (05/12/2026) le style COMMUN des raccourcis : chaque raccourci l'injecte lui-même (un « 20 % » inactif, donc absent, ne le porte plus pour les autres). */
+export const CSS_BOUTON_VINGT_POURCENT = `
 .bvp{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:44px;width:auto;padding:6px 12px;font-size:.88rem;text-decoration:none;white-space:nowrap}
 .bvp-plein{font-size:1rem;line-height:1}
 .bvp-pastille.bvp-pastille--vert{right:auto;left:-8px;background:var(--color-svv-green-ink)}

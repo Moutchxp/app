@@ -18,7 +18,8 @@ import { CONFIG_ENTRETIENS, configDuSuivi, quinzeOctobreProchain, type ConfigSui
 import { categorieDesEcheances, classerLignesSuivi, filtrerLignesSuivi, premiereOccurrenceAPartirDe, statutEcheanceSuivi } from '../../../../lib/suivis/moteurSuivi';
 import { libelleModeleSuivi, modeleSuiteAppelSuivi, texteInformationSuivi, texteRemerciementSuivi, type CleSuiviAnnuel } from '../../../../lib/suivis/modelesSuivis';
 import { mentionAvisNonRecu } from '../../../../lib/suivis/calendrierTaxeFonciere';
-import { BandeauModuleInactif, InterrupteurModule, PastilleInactive, useModuleInactif } from './InterrupteurModule';
+import { CSS_BOUTON_VINGT_POURCENT } from './BoutonVingtPourcent';
+import { BandeauModuleInactif, InterrupteurModule, PastilleInactive, useModuleActif, useModuleInactif } from './InterrupteurModule';
 import { BoutonModeSuivi } from './CartoucheMode';
 
 /**
@@ -141,7 +142,9 @@ export function BoutonSuivi({ suivi, seulementActif = false }: { suivi: CleSuivi
   // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration rouge d'alerte
   const inactif = useModuleInactif(config.cle);
   const n = inactif ? 0 : n0; const alerte = !inactif && a0;
-  if (seulementActif && n0 === 0) return null;
+  // 🔴🔴 (Arno, 05/12/2026) l'accueil : seulement un suivi « Actif » ET avec au moins une ligne à traiter
+  const actif = useModuleActif(config.cle);
+  if (seulementActif && (actif !== true || n0 === 0)) return null;
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href={config.pagePleine} data-bouton-suivi={config.cle}
       data-ent-bouton-alerte={alerte ? '1' : '0'} title={inactif ? `${config.infobulle} — suivi inactif` : config.infobulle} aria-label={inactif ? `${config.titre} — suivi inactif` : n > 0 ? `${config.titre} — ${config.detailPastille(n)}` : config.titre}>
@@ -149,6 +152,7 @@ export function BoutonSuivi({ suivi, seulementActif = false }: { suivi: CleSuivi
       <span className="bvp-plein" aria-hidden="true">⤢</span>
       {inactif && <PastilleInactive module={config.cle} />}
       {n > 0 && <span className="bvp-pastille" data-pastille-suivi={n} aria-hidden="true" title={config.detailPastille(n)}>{n}</span>}
+      <style>{CSS_BOUTON_VINGT_POURCENT}</style>
     </a>
   );
 }
@@ -159,7 +163,9 @@ export function BoutonEntretiens({ seulementActif = false }: { seulementActif?: 
   // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration rouge d'alerte
   const inactif = useModuleInactif('entretiens');
   const n = inactif ? 0 : n0; const alerte = !inactif && a0;
-  if (seulementActif && n0 === 0) return null;
+  // 🔴🔴 (Arno, 05/12/2026) l'accueil : seulement un suivi « Actif » ET avec au moins une ligne à traiter
+  const actif = useModuleActif('entretiens');
+  if (seulementActif && (actif !== true || n0 === 0)) return null;
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href="/admin/location/entretiens" data-bouton-entretiens
       data-ent-bouton-alerte={alerte ? '1' : '0'} title={inactif ? `${INFOBULLE_ENTRETIENS} — suivi inactif` : INFOBULLE_ENTRETIENS}
@@ -168,6 +174,7 @@ export function BoutonEntretiens({ seulementActif = false }: { seulementActif?: 
       <span className="bvp-plein" aria-hidden="true">⤢</span>
       {inactif && <PastilleInactive module="entretiens" />}
       {n > 0 && <span className="bvp-pastille" data-pastille-entretiens={n} aria-hidden="true" title={detailPastilleEntretiens(n)}>{n}</span>}
+      <style>{CSS_BOUTON_VINGT_POURCENT}</style>
       {/* à côté de « 20 % à restituer » : un écart de 12 px ; au téléphone, à la ligne si la place manque */}
       <style>{'.svv-page-actions:has([data-bouton-entretiens]){display:inline-flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}'}</style>
     </a>

@@ -210,6 +210,23 @@ Toute valeur reçue du propriétaire a un seul état : **« À valider »** (rou
 - **Motifs de « Classer définitivement »** : Informations déjà saisies dans la fiche du bien ; reçues par téléphone ; par texto ; par e-mail ; Le
   propriétaire ne souhaite pas répondre ; Le bien n'est plus en gestion ; Autre motif (texte obligatoire). Contrôlés aussi par le serveur.
 
+## 2.8 🔴 Texte de la page, rappel après réponse, nouvelle réponse, raccourcis (Arno, 05/12/2026)
+
+- **La page du propriétaire** est incitative : « Un dossier complet nous permet de gérer votre bien plus vite et plus sereinement : moins d'échanges, et
+  des démarches traitées sans délai (assurances, copropriété, diagnostics, mise en location). Merci de renseigner chacune des rubriques ci-dessous. Si une
+  information vous manque, précisez-le simplement dans le champ « Commentaires ». Nous restons à votre disposition pour toute question. » Plus aucune
+  phrase « une rubrique vide n'est pas un problème » ; les champs restent facultatifs (rien ne bloque l'envoi).
+- **Le rappel d'une demande qui a déjà reçu une réponse** (manuel, automatique, ou « Continuer à demander ») : « Merci pour les informations que vous nous
+  avez déjà transmises. Pour finaliser votre dossier, il nous manque encore les éléments suivants : » puis la seule liste de ce qui manque. « Resté sans
+  réponse » est réservé aux demandes sans aucune réponse. Objet « Rappel — … » dans les deux cas.
+- **Nouvelle réponse** = une réponse du propriétaire que personne n'a encore ouverte (ligne dépliée dans le suivi, ou lien de la notification). Ouverte :
+  plus nouvelle pour personne (`vue_le`, `vue_par` ; journal « reponse_ouverte »). Raccourci : pastille ROUGE avec le nombre de nouvelles réponses (le clic
+  ouvre la première, catégorie et ligne dépliées) ; sinon pastille GRISE avec le nombre à traiter ; rien à traiter : pas de raccourci. Dans le suivi : en
+  tête de sa catégorie, badge rouge « Nouvelle réponse — reçue le jj/mm à hh:mm », liseré rouge ; la bande : « Nouvelle réponse · N » (rouge),
+  « À valider · N » (gris) ; plusieurs : un bandeau avec un lien vers chacune.
+- **Raccourcis de l'accueil Location** : seulement un suivi « Actif » (interrupteur) ET avec au moins une ligne à traiter. Un suivi « Inactif » n'y apparaît
+  jamais (il reste dans « Outils de suivi », pastille grise à croix) ; « Compléments propriétaires » (sans interrupteur) est actif.
+
 ## 3. Le circuit
 
 ```

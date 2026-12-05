@@ -6,8 +6,8 @@ import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprie
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
-  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, nombreATraiter, prendreEnCompte, refuserPropose,
-  relancerMaintenant, continuerDemande, reprendreRelances } from '../../../../../lib/location/complement/suiviRepo';
+  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
+  relancerMaintenant, continuerDemande, reprendreRelances, marquerVue, pastilleComplements } from '../../../../../lib/location/complement/suiviRepo';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS AU PROPRIÉTAIRE — LA ROUTE INTERNE (Arno, 05/12/2026 ; docs/COMPLEMENT_PROPRIETAIRE.md) ═══════════════════════
@@ -32,7 +32,8 @@ export async function GET(request: Request): Promise<Response> {
     const u = new URL(request.url);
     if (u.searchParams.get('suivi') === '1') return json({ etat: 'ok', data: await lireSuivi(u.searchParams.get('q')) });
     // 🔴 (Arno, 05/12/2026) la pastille du raccourci de l'accueil, et la fiche du bien (valeurs proposées, commentaires du propriétaire)
-    if (u.searchParams.get('pastille') === '1') return json({ etat: 'ok', data: { aTraiter: await nombreATraiter() } });
+    // 🔴 (Arno, 05/12/2026) + les NOUVELLES réponses (la pastille rouge)
+    if (u.searchParams.get('pastille') === '1') return json({ etat: 'ok', data: await pastilleComplements() });
     const fiche = id(u.searchParams.get('fiche'));
     if (fiche !== null) return json({ etat: 'ok', data: await complementsDuLot(fiche) });
     const lot = id(u.searchParams.get('lot'));
@@ -105,6 +106,7 @@ export async function POST(request: Request): Promise<Response> {
       // 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE : « Valider » (une valeur) / « Tout valider » (sans clé) ; « Refuser »
       valider: () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
       reprendre: () => reprendreRelances(demandeId!, auteur),
+      vu: () => marquerVue(demandeId!, auteur),
       continuer: () => continuerDemande(demandeId!, { champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [], rythmeJours: corps.rythmeJours,
         relancesMax: corps.relancesMax, message: corps.message }, auteur),
     };

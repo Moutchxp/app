@@ -37,6 +37,8 @@ export interface DemandeSuivi {
   commentaires: CommentaireProprietaire[];
   /** 🔴 (Arno, 05/12/2026) ce qui se DEMANDE ENCORE au propriétaire (vide, ni reçu ni complété par l'agence) : la suite de la demande (étape 2) */
   aDemander?: string[];
+  /** 🔴 (Arno, 05/12/2026) une NOUVELLE RÉPONSE (que personne n'a encore ouverte) : reçue le … ; sinon `null` */
+  nouvelleReponseLe?: string | null;
 }
 export interface Compteurs { total: number; en_attente: number; retour_partiel: number; completee: number; arretee: number; classee: number;
   /** les demandes qui ont au moins une valeur proposée par le propriétaire, à accepter ou refuser */ a_valider: number;
@@ -46,6 +48,24 @@ export interface Compteurs { total: number; en_attente: number; retour_partiel: 
 export const SQL_A_TRAITER = `SELECT count(*)::int AS n FROM location_complement_demande d WHERE d.statut IN ('en_attente', 'retour_partiel')
   OR EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = d.id
     AND (c.etat = 'propose' OR (c.etat = 'recu' AND c.origine = 'proprietaire' AND c.pris_en_compte_le IS NULL)))`;
+/** 🔴🔴 (Arno, 05/12/2026) les demandes qui ont une NOUVELLE RÉPONSE : reçue du propriétaire, que personne n'a encore ouverte. */
+export const SQL_NOUVELLES = `SELECT count(DISTINCT r.demande_id)::int AS n FROM location_complement_reponse r WHERE r.sorte = 'reponse' AND r.vue_le IS NULL`;
+/** La pastille du raccourci : les nouvelles réponses (rouge) ; sinon les demandes à traiter (grise). */
+export async function pastilleComplements(): Promise<{ aTraiter: number; nouvelles: number }> {
+  const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
+  if (!ok) return { aTraiter: 0, nouvelles: 0 };
+  const vue = (await query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'location_complement_reponse' AND column_name = 'vue_le') AS ok`)).rows[0]?.ok === true;
+  return { aTraiter: (await query<{ n: number }>(SQL_A_TRAITER)).rows[0]?.n ?? 0, nouvelles: vue ? (await query<{ n: number }>(SQL_NOUVELLES)).rows[0]?.n ?? 0 : 0 };
+}
+
+/** 🔴🔴 (Arno, 05/12/2026) un collaborateur OUVRE la ligne (ou le lien de la notification) : la réponse n'est plus nouvelle, pour tout le monde ; journalisé. */
+export async function marquerVue(demandeId: number, auteur: Auteur): Promise<IssueGeste> {
+  const { rows } = await query<{ id: string }>(`UPDATE location_complement_reponse SET vue_le = now(), vue_par = $2 WHERE demande_id = $1 AND sorte = 'reponse' AND vue_le IS NULL RETURNING id::text`,
+    [demandeId, auteur.libelle]);
+  if (rows.length > 0) await journaliser((s, p) => query(s, p), { demandeId, evenement: 'reponse_ouverte', resultat: 'ok', auteur, detail: { reponses: rows.length } });
+  return { etat: 'ok', data: { vues: rows.length } };
+}
+
 export async function nombreATraiter(): Promise<number> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
   return ok ? (await query<{ n: number }>(SQL_A_TRAITER)).rows[0]?.n ?? 0 : 0;
@@ -135,7 +155,11 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
       auteur: (x.auteur_libelle as string | null) ?? null, ip: (x.ip as string | null) ?? null, detail: (x.detail as Record<string, unknown> | null) ?? null })),
     commentaires: co.filter((x) => x.d === r.id).map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.recu_le) })),
   }));
+  const { rows: nv } = ids.length === 0 ? { rows: [] as { d: string; le: string }[] } : await query<{ d: string; le: string }>(
+    `SELECT demande_id::text AS d, max(recu_le)::text AS le FROM location_complement_reponse WHERE demande_id = ANY($1::bigint[]) AND sorte = 'reponse' AND vue_le IS NULL GROUP BY demande_id`, [ids])
+    .catch(() => ({ rows: [] as { d: string; le: string }[] }));
   for (const d of demandes) {
+    d.nouvelleReponseLe = nv.find((x) => Number(x.d) === d.id)?.le ?? null;
     if (d.statut === 'en_attente' || d.statut === 'retour_partiel' || d.statut === 'completee') {
       d.aDemander = await aDemanderEncore({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: d.champsDemandes }).catch(() => []);
     }

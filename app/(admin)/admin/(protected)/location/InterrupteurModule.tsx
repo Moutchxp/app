@@ -55,6 +55,15 @@ export function useModuleInactif(m: ModuleSuivi): boolean {
   return e.lu && e.data.modules[m]?.actif === false;
 }
 
+/**
+ * 🔴🔴 (Arno, 05/12/2026) la ligne de raccourcis de l'accueil Location : un raccourci n'apparaît que si son suivi est « Actif » (et qu'il a une ligne à traiter).
+ * `null` : pas encore lu (rien ne s'affiche avant de le savoir) ; un suivi absent de la liste des modules : actif.
+ */
+export function useModuleActif(m: ModuleSuivi): boolean | null {
+  const e = useModulesSuivis();
+  return e.lu ? e.data.modules[m]?.actif !== false : null;
+}
+
 /** La pastille grise à croix d'un bouton raccourci : « Suivi inactif ». */
 export function PastilleInactive({ classe = 'bvp-pastille', module }: { classe?: string; module: ModuleSuivi }) {
   return <><span className={`${classe} pastille-inactive`} data-pastille-inactive={module} title={INFOBULLE_SUIVI_INACTIF} aria-label={INFOBULLE_SUIVI_INACTIF} role="img">

@@ -125,7 +125,7 @@ describe('③ les intitulés d’adresse en rouge, et la CSP', () => {
     expect(h).toMatch(/<span class="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ <\/span>Adresse principale<\/span>/);
     expect(h).toContain('data-relais="/complement/JETON/adresse"');
     expect(h).toContain('<input type="hidden" name="adresseResidence_signature"');
-    expect(h).toContain('Adresse introuvable ? Laissez cette rubrique vide et indiquez-la dans le champ Commentaires.');
+    expect(h).toContain('Adresse introuvable ? Indiquez-la dans le champ Commentaires.');
     expect(h).toContain(`<script>${SCRIPT_ADRESSE}</script>`);
     expect(h.split('<script').length - 1).toBe(1);
     // CSP : le seul script autorisé par son empreinte, aucun appel du navigateur vers un domaine tiers

@@ -332,7 +332,9 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     const { rows: c } = await query<{ c: string | null }>(`SELECT nullif(btrim(civilite), '') AS c FROM gestion_annuaire_proprietaire WHERE id = $1`, [d.proprietaire_id]);
     if (c[0]?.c) { d.public_civilite = c[0].c.slice(0, 40); await query('UPDATE location_complement_demande SET public_civilite = $2 WHERE id = $1 AND public_civilite IS NULL', [d.id, d.public_civilite]); }
   }
-  const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang };
+  // 🔴 (Arno, 05/12/2026) la demande a-t-elle DÉJÀ reçu une réponse du propriétaire ? (le rappel le remercie, au lieu de « resté sans réponse »)
+  const apresReponse = ((await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_reponse WHERE demande_id = $1 AND sorte = 'reponse'`, [d.id])).rows[0]?.n ?? 0) > 0;
+  const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang, apresReponse };
   const r = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
   if (!r.ok) {
     await withTransaction(async (q) => {

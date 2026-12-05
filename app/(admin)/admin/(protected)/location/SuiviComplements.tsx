@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { AUTRE_MOTIF, descripteur, estEnvoyable, groupesRubriques, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
@@ -39,13 +39,21 @@ const EVENEMENTS: Record<string, string> = {
   completer_agence: 'Champ complété par l’agence', accepter_propose: 'Valeur proposée acceptée', refuser_propose: 'Valeur proposée refusée',
   modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée définitivement',
   pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page', valider: 'Informations validées',
-  refuser: 'Information refusée', reprendre: 'Relances reprises', continuer: 'Demande relancée (informations manquantes)',
+  refuser: 'Information refusée', reprendre: 'Relances reprises', reponse_ouverte: 'Réponse ouverte (plus « nouvelle »)', continuer: 'Demande relancée (informations manquantes)',
 };
 const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'complétée', invalide: 'lien non valide',
   limite: 'limite atteinte', refus_csrf: 'refusé : page expirée ou autre origine', refus_robot: 'refusé : robot', refus_forme: 'refusé : envoi mal formé',
   refus_taille: 'refusé : trop long', refus_champ: 'refusé : champ non demandé', refus_valeur: 'refusé : valeur non valide', commentaire: 'commentaire refusé', champ: 'champ refusé' };
 const ETATS: Record<string, string> = { demande: 'Demandé', recu: 'Reçu du propriétaire', rempli_agence: 'Rempli par l’agence', propose: 'Valeur proposée par le propriétaire',
   refuse: 'Valeur proposée refusée', retire: 'Retiré de la demande' };
+/** « jj/mm à hh:mm » (heure de Paris). */
+const jourHeure = (iso: string | null): string => {
+  if (iso === null) return '';
+  const d = new Date(iso);
+  const j = d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' });
+  const h = d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
+  return `${j} à ${h}`;
+};
 const quand = (iso: string | null): string => (iso === null ? '—' : new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
 /**
  * 🔴🔴 (Arno, 05/12/2026) LES CATÉGORIES, de haut en bas, comme le suivi « 20 % à restituer » : des BANDES pleine largeur (teinte, titre gras, pastille du
@@ -86,12 +94,42 @@ export function SuiviComplements() {
   // les catégories : repliées par défaut ; la ligne du lien du mail ouvre la sienne ; une recherche ouvre celles qui ont un résultat
   const [categoriesOuvertes, setCategoriesOuvertes] = useState<Partial<Record<CategorieSuivi, boolean>>>({});
   const [demandeDuLien, setDemandeDuLien] = useState<number | null>(null);
+  const [versNouvelle, setVersNouvelle] = useState(false);
   useEffect(() => {
-    const d = Number(new URLSearchParams(window.location.search).get('demande'));
+    const q = new URLSearchParams(window.location.search);
+    const d = Number(q.get('demande'));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- la ligne du lien du mail, une fois
     if (Number.isInteger(d) && d > 0) { setOuverte(d); setDemandeDuLien(d); }
+    // 🔴 (Arno, 05/12/2026) la pastille ROUGE du raccourci : droit sur la première nouvelle réponse
+    else if (q.get('nouvelle') === '1') setVersNouvelle(true);
   }, []);
   const suivi = etat.etat === 'ok' ? etat.data : null;
+  // 🔴🔴 (Arno, 05/12/2026) LES NOUVELLES RÉPONSES : en tête de leur catégorie ; la première, ouverte d'office quand on arrive par la pastille rouge
+  const ordreAffiche = (l: readonly DemandeSuivi[]): DemandeSuivi[] => [...l].sort((a, b) => (b.nouvelleReponseLe ? 1 : 0) - (a.nouvelleReponseLe ? 1 : 0)
+    || (b.nouvelleReponseLe ?? '').localeCompare(a.nouvelleReponseLe ?? ''));
+  const nouvelles = suivi === null ? [] : CATEGORIES_SUIVI.flatMap((c) => ordreAffiche(suivi.demandes.filter((d) => (CATEGORIES_SUIVI.find((x) => x.statuts.includes(d.statut))?.cle ?? 'classees') === c.cle)))
+    .filter((d) => d.nouvelleReponseLe);
+  const allerA = (id: number): void => {
+    setOuverte(id); setDemandeDuLien(id);
+    setTimeout(() => {
+      const el = document.querySelector(`[data-cpls-demande="${id}"]`);
+      const reduit = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (el instanceof HTMLElement && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: reduit ? 'auto' : 'smooth' });
+    }, 60);
+  };
+  useEffect(() => {
+    if (suivi === null) return;
+    if (versNouvelle && nouvelles[0] !== undefined) { setVersNouvelle(false); allerA(nouvelles[0].id); } // eslint-disable-line react-hooks/set-state-in-effect -- une fois
+    else if (demandeDuLien !== null && ouverte === demandeDuLien) allerA(demandeDuLien);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- à la première lecture
+  }, [suivi === null]);
+  // ouvrir une ligne qui porte une nouvelle réponse : elle n'est plus nouvelle (pour tout le monde) — le badge reste visible jusqu'à la prochaine lecture
+  const vues = useRef(new Set<number>());
+  useEffect(() => {
+    if (ouverte === null || suivi === null || vues.current.has(ouverte)) return;
+    const d = suivi.demandes.find((x) => x.id === ouverte);
+    if (d?.nouvelleReponseLe) { vues.current.add(ouverte); void geste({ demandeId: ouverte, action: 'vu' }); }
+  }, [ouverte, suivi]);
   const categorieDe = (d: DemandeSuivi): CategorieSuivi => CATEGORIES_SUIVI.find((c) => c.statuts.includes(d.statut))?.cle ?? 'classees';
   const estOuverte = (c: CategorieSuivi, lignes: readonly DemandeSuivi[]): boolean => categoriesOuvertes[c]
     ?? ((terme !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
@@ -120,18 +158,30 @@ export function SuiviComplements() {
             {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setTexte('')} aria-label="Effacer la recherche">×</button>}
           </div>
           {terme !== '' && suivi.demandes.length === 0 && <p className="vgp-aucun-resultat">Aucune demande pour cette recherche.</p>}
+          {nouvelles.length > 1 && (
+            <nav className="cpls-bandeau-nouvelles" aria-label="Nouvelles réponses" data-cpls-bandeau-nouvelles>
+              <strong>{nouvelles.length} nouvelles réponses</strong>
+              {nouvelles.map((d) => (
+                <button key={d.id} type="button" className="cpls-lien-nouvelle" onClick={() => allerA(d.id)} data-cpls-aller={d.id}>
+                  {d.proprietaire} — {d.adresse ?? 'fiche du propriétaire'} (reçue le {jourHeure(d.nouvelleReponseLe ?? null)})</button>
+              ))}
+            </nav>
+          )}
           <div className="cpls-categories" data-cpls-compteurs>
             {CATEGORIES_SUIVI.map((c) => {
-              const lignes = suivi.demandes.filter((d) => categorieDe(d) === c.cle);
+              const lignes = ordreAffiche(suivi.demandes.filter((d) => categorieDe(d) === c.cle));
               const nValider = lignes.filter(aValider).length;
+              const nNouvelles = lignes.filter((d) => d.nouvelleReponseLe).length;
               return (
                 <BlocCategorieSuivi key={c.cle} classes={`cpls-cat cpls-cat--${c.cle} vgp-teinte vgp-teinte--${c.teinte}`} titre={c.titre} compteur={lignes.length}
-                  ton={c.cle === 'retour_partiel' && lignes.length > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
+                  ton={nNouvelles > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
                   onBasculer={(o) => setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }))}
                   donnees={{ 'data-cpls-categorie': c.cle, 'data-cpls-nombre': lignes.length }}
-                  enTete={nValider > 0 && (
+                  enTete={(nValider > 0 || nNouvelles > 0) && (
                     <span className="vgp-capsules" data-cpls-badges>
-                      <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="a_valider">À valider · {nValider}</span>
+                      {/* 🔴 (Arno, 05/12/2026) ROUGE = nouvelle réponse seulement ; « À valider » en gris */}
+                      {nNouvelles > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="nouvelle">Nouvelle réponse · {nNouvelles}</span>}
+                      {nValider > 0 && <span className="vgp-capsule cpls-capsule-grise" data-cpls-badge="a_valider">À valider · {nValider}</span>}
                     </span>
                   )}>
                   {lignes.length === 0 ? <p className="loc-muet" data-cpls-categorie-vide>Aucune demande.</p> : (
@@ -139,12 +189,14 @@ export function SuiviComplements() {
                       {lignes.map((d) => {
                         const motif = motifClassement(d);
                         return (
-                          <CarteLigneSuivi key={d.id} classes={`cpls-ligne cpls-ligne--${d.statut}`} donnees={{ 'data-cpls-demande': d.id }} ouvert={ouverte === d.id}
+                          <CarteLigneSuivi key={d.id} classes={`cpls-ligne cpls-ligne--${d.statut}${d.nouvelleReponseLe ? ' cpls-ligne--nouvelle' : ''}`}
+                            donnees={{ 'data-cpls-demande': d.id, ...(d.nouvelleReponseLe ? { 'data-cpls-nouvelle': d.nouvelleReponseLe } : {}) }} ouvert={ouverte === d.id}
                             onBasculer={() => setOuverte((x) => (x === d.id ? null : d.id))} detailId={`cpls-detail-${d.id}`}
                             gauche={<><span className="vgp-nom">{d.proprietaire}</span><span className="vgp-ligne-adresse">{d.adresse ?? 'Fiche du propriétaire'} · {d.email}</span>
                               {motif !== null && <span className="cpls-motif" data-cpls-motif>{LIBELLE_STATUT[d.statut]} — {motif}</span>}</>}
                             droite={<span className="cpls-badges-ligne">
-                              {aValider(d) && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="a_valider">À valider · {nombreAValider(d)}</span>}
+                              {d.nouvelleReponseLe && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="nouvelle">Nouvelle réponse — reçue le {jourHeure(d.nouvelleReponseLe)}</span>}
+                              {aValider(d) && <span className="vgp-capsule cpls-capsule-grise" data-cpls-badge-ligne="a_valider">À valider · {nombreAValider(d)}</span>}
                               {d.statut === 'en_attente' && !d.relancesActives && <span className="cpls-relances-arretees" data-cpls-badge-ligne="relances_arretees">Relances arrêtées</span>}
                               <span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span></span>}
                             detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
@@ -489,6 +541,11 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-sous-titre th{padding:10px 8px 4px;text-align:left;font-weight:800;color:var(--color-svv-ink);border-bottom:1px solid var(--color-svv-line)}
 .cpls-table tr.cpls-sous-titre--annexe th{color:var(--color-svv-red)}
 .cpls-nature--annexes{--cpls-teinte:var(--color-svv-rose-soft);--cpls-accent:var(--color-svv-red)}
+.cpls-ligne--nouvelle{border-left:6px solid var(--color-svv-red)!important}
+.cpls-capsule-grise{background:var(--color-svv-field);border:1px solid var(--color-svv-line-strong);color:var(--color-svv-ink)}
+.cpls-bandeau-nouvelles{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px;padding:10px 14px;border-radius:12px;border:2px solid var(--color-svv-red);background:var(--color-svv-red-soft);color:var(--color-svv-ink)}
+.cpls-bandeau-nouvelles strong{color:var(--color-svv-red)}
+.cpls-lien-nouvelle{background:none;border:0;padding:6px 2px;min-height:40px;font:inherit;font-size:.92rem;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer;text-align:left}
 .cpls-etape{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:14px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface)}
 .cpls-etape-titre{display:flex;align-items:center;gap:10px;margin:0;font-size:1.05rem;font-weight:800;color:var(--color-svv-ink)}
 .cpls-etape-numero{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-bg);font-size:.9rem}

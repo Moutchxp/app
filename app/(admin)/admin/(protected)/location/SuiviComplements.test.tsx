@@ -175,4 +175,47 @@ describe('le suivi « Compléments propriétaires »', () => {
     await clic(bouton());
     expect(posts.at(-1)).toEqual({ demandeId: 2, action: 'classer', motif: 'Informations déjà saisies dans la fiche du bien' });
   });
+
+  it('🔴🔴 (Arno, 05/12/2026) NOUVELLE RÉPONSE : en tête de sa catégorie, badge et liseré rouges ; la bande « Nouvelle réponse · N » (rouge), « À valider » en gris ; bandeau si plusieurs', async () => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 3, en_attente: 0, retour_partiel: 3, completee: 0, arretee: 0, classee: 0, a_valider: 3, a_traiter: 3 },
+        demandes: [demande(5, 'retour_partiel'), demande(6, 'retour_partiel', { nouvelleReponseLe: '2026-12-05 15:04:00+01' }), demande(7, 'retour_partiel', { nouvelleReponseLe: '2026-12-05 15:10:00+01' })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    const bande = $('[data-cpls-categorie="retour_partiel"]');
+    // en tête : les nouvelles réponses (la plus récente d'abord)
+    expect([...bande.querySelectorAll('[data-cpls-demande]')].map((x) => (x as HTMLElement).dataset.cplsDemande)).toEqual(['7', '6', '5']);
+    expect(bande.querySelector('[data-cpls-badge="nouvelle"]')?.textContent).toBe('Nouvelle réponse · 2');
+    expect(bande.querySelector('[data-cpls-badge="nouvelle"]')?.className).toContain('vgp-capsule--rouge');
+    expect(bande.querySelector('[data-cpls-badge="a_valider"]')?.className).not.toContain('rouge');
+    expect(bande.querySelector('[data-vgp-compteur]')?.className).toContain('vgp-pastille');
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="nouvelle"]').textContent).toBe('Nouvelle réponse — reçue le 05/12 à 15:10');
+    expect($('[data-cpls-demande="7"]').className).toContain('cpls-ligne--nouvelle');
+    expect($('[data-cpls-demande="5"] [data-cpls-badge-ligne="nouvelle"]')).toBeNull();
+    // plusieurs : le bandeau, et des liens directs ; un lien ouvre la ligne — qui n'est alors plus « nouvelle » (journalisé côté serveur)
+    expect($('[data-cpls-bandeau-nouvelles] strong').textContent).toBe('2 nouvelles réponses');
+    await clic($('[data-cpls-aller="6"]'));
+    expect($('[data-cpls-detail="6"]')).not.toBeNull();
+    expect(posts).toEqual([{ demandeId: 6, action: 'vu' }]);
+    // une ligne sans nouvelle réponse : rien n'est envoyé à son ouverture
+    await clic($('[data-cpls-demande="5"] [data-vgp-deplier]'));
+    expect(posts).toEqual([{ demandeId: 6, action: 'vu' }]);
+  });
+
+  it('🔴🔴 arrivée par la pastille ROUGE (?nouvelle=1) : la catégorie et la PREMIÈRE ligne à nouvelle réponse s’ouvrent d’elles-mêmes', async () => {
+    window.history.replaceState(null, '', '/admin/location/complements?nouvelle=1');
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 2, en_attente: 1, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 2 },
+        demandes: [demande(8, 'en_attente', { champs: [] }), demande(9, 'retour_partiel', { champs: [], nouvelleReponseLe: '2026-12-05 15:10:00+01' })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer(); await calmer();
+    expect(($('[data-cpls-categorie="retour_partiel"] details') as HTMLDetailsElement).open).toBe(true);
+    expect($('[data-cpls-detail="9"]')).not.toBeNull();
+    expect(posts).toEqual([{ demandeId: 9, action: 'vu' }]);
+    window.history.replaceState(null, '', '/');
+  });
 });

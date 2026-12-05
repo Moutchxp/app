@@ -29,6 +29,8 @@ export interface DonneesMailDemande {
   messagePerso: string | null;
   /** 0 : le premier envoi ; n : la n-ième relance. */
   relance: number;
+  /** 🔴 (Arno, 05/12/2026) la demande a DÉJÀ reçu une réponse du propriétaire : le rappel le remercie et ne liste que ce qui manque encore */
+  apresReponse?: boolean;
   copieControle?: boolean;
 }
 
@@ -39,21 +41,30 @@ export function objetDemande(d: Pick<DonneesMailDemande, 'adresse' | 'relance' |
 
 /** Les paragraphes du mail (le même texte pour la version texte et la version HTML). PUR. */
 export function paragraphesDemande(d: DonneesMailDemande): { avant: string[]; rubriques: string[]; apres: string[] } {
+  // 🔴🔴 (Arno, 05/12/2026) un rappel APRÈS une réponse : la phrase propre, suivie de la seule liste de ce qui manque encore ; « resté sans réponse »
+  //    reste réservé aux demandes sans aucune réponse
+  if (d.relance > 0 && d.apresReponse === true) {
+    return { avant: [salutation(d), PHRASE_RAPPEL_APRES_REPONSE], rubriques: lignesRubriques(d.cles), apres: apresDemande(d) };
+  }
   const avant = [
     salutation(d),
-    ...(d.relance > 0 ? ['Nous nous permettons de revenir vers vous au sujet de notre précédent message, resté sans réponse à ce jour.'] : []),
+    ...(d.relance > 0 ? [PHRASE_RAPPEL_SANS_REPONSE] : []),
     d.adresse !== null
       ? `Afin de disposer d’un dossier complet et de gérer au mieux le bien situé ${d.adresse} que vous nous avez confié, nous aurions besoin de quelques informations complémentaires :`
       : 'Afin de disposer d’un dossier complet et de vous accompagner au mieux, nous aurions besoin de quelques informations complémentaires :',
   ];
-  const apres = [
-    // 🔴 (Arno, 05/12/2026) la phrase exacte ; la page du propriétaire garde, elle, sa phrase sur les rubriques laissées vides
+  return { avant, rubriques: lignesRubriques(d.cles), apres: apresDemande(d) };
+}
+export const PHRASE_RAPPEL_SANS_REPONSE = 'Nous nous permettons de revenir vers vous au sujet de notre précédent message, resté sans réponse à ce jour.';
+export const PHRASE_RAPPEL_APRES_REPONSE = 'Merci pour les informations que vous nous avez déjà transmises. Pour finaliser votre dossier, il nous manque encore les éléments suivants :';
+function apresDemande(d: DonneesMailDemande): string[] {
+  return [
+    // 🔴 (Arno, 05/12/2026) la phrase exacte ; la page du propriétaire a son propre texte incitatif (TEXTE_INCITATIF)
     'Vous pouvez les renseigner en quelques instants sur notre page sécurisée, en cliquant sur le bouton ci-dessous.',
     ...(d.messagePerso !== null && d.messagePerso.trim() !== '' ? [d.messagePerso.trim()] : []),
     'Nous restons à votre disposition pour toute question.',
     'Bien cordialement,',
   ];
-  return { avant, rubriques: lignesRubriques(d.cles), apres };
 }
 
 const MOT_BOUTON = 'Compléter mon dossier';

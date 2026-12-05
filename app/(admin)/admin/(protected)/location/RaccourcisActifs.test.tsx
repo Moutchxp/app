@@ -6,6 +6,7 @@ import { BoutonComplements } from './BoutonComplements';
 import { BoutonEntretiens, BoutonSuivi } from './Entretiens';
 import { BoutonVingtPourcent } from './BoutonVingtPourcent';
 import { CommentairesProprietaire } from './ComplementsProprietaireFiche';
+import { annoncerModulesModifies } from './InterrupteurModule';
 
 /**
  * 🔴🔴 Arno (05/12/2026) — la ligne de raccourcis de l'accueil Location : un raccourci ne s'affiche que si son suivi a au moins une ligne à
@@ -17,7 +18,9 @@ let container: HTMLDivElement; let root: Root;
 let reponses: Record<string, unknown>;
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-  reponses = {};
+  // 🔴 (Arno, 05/12/2026) les interrupteurs des suivis : tous « Actif » par défaut ici
+  reponses = { 'suivis/modules': modules({}) };
+  annoncerModulesModifies();
   global.fetch = vi.fn(async (url: string | URL | Request) => {
     const u = String(url);
     for (const [motif, d] of Object.entries(reponses)) if (u.includes(motif)) return ok(d);
@@ -25,6 +28,8 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.restoreAllMocks(); });
+const modules = (inactifs: Record<string, boolean>) => ({ disponible: true, peutModifier: false, modules: Object.fromEntries(
+  ['vingt_pourcent', 'entretiens', 'assurance_locataire', 'assurance_pno', 'taxe_fonciere'].map((m) => [m, { actif: inactifs[m] !== true, journal: [] }])) });
 const rendre = async (el: React.ReactElement) => { await act(async () => { root.render(el); }); for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 
 describe('« Compléments propriétaires » dans la ligne de raccourcis', () => {
@@ -33,14 +38,26 @@ describe('« Compléments propriétaires » dans la ligne de raccourcis', () => 
     await rendre(createElement(BoutonComplements));
     expect(container.querySelector('[data-bouton-complements]')).toBeNull();
   });
-  it('3 à traiter : le raccourci vers le suivi, pastille 3, même style que les autres (bvp)', async () => {
-    reponses['complement?pastille=1'] = { aTraiter: 3 };
+  it('🔴 (05/12/2026) rien de NOUVEAU, 3 à traiter : pastille GRISE « 3 », le suivi', async () => {
+    reponses['complement?pastille=1'] = { aTraiter: 3, nouvelles: 0 };
     await rendre(createElement(BoutonComplements));
     const a = container.querySelector('[data-bouton-complements]') as HTMLAnchorElement;
     expect(a.getAttribute('href')).toBe('/admin/location/complements');
     expect(a.className).toContain('bvp');
-    expect(a.querySelector('[data-pastille-complements]')?.textContent).toBe('3');
-    expect(a.getAttribute('aria-label')).toBe('Compléments propriétaires — 3 demandes à traiter : en attente, retour partiel ou valeur proposée à valider');
+    const p = a.querySelector('[data-pastille-complements]') as HTMLElement;
+    expect([p.textContent, p.dataset.pastilleTon, p.className.includes('bvp-pastille--grise')]).toEqual(['3', 'gris', true]);
+    expect(a.getAttribute('aria-label')).toBe('Compléments propriétaires — 3 demandes à traiter : en attente, retour partiel ou information à valider');
+  });
+  it('🔴 (05/12/2026) 2 NOUVELLES réponses : pastille ROUGE « 2 », le clic mène droit à la première (?nouvelle=1)', async () => {
+    reponses['complement?pastille=1'] = { aTraiter: 5, nouvelles: 2 };
+    await rendre(createElement(BoutonComplements));
+    const a = container.querySelector('[data-bouton-complements]') as HTMLAnchorElement;
+    expect(a.getAttribute('href')).toBe('/admin/location/complements?nouvelle=1');
+    const p = a.querySelector('[data-pastille-complements]') as HTMLElement;
+    expect([p.textContent, p.dataset.pastilleTon, p.className.includes('bvp-pastille--grise')]).toEqual(['2', 'rouge', false]);
+    expect(a.getAttribute('aria-label')).toBe('Compléments propriétaires — 2 nouvelles réponses du propriétaire, pas encore ouvertes');
+    // 🔴 (05/12/2026) le style commun des raccourcis voyage avec le bouton (le « 20 % », inactif et donc absent, ne le porte plus pour lui)
+    expect(a.querySelector('style')?.textContent).toContain('.bvp{position:relative');
   });
 });
 
@@ -70,6 +87,35 @@ describe('les suivis existants : seulement s’ils ont une ligne à traiter (acc
     reponses['vingtPourcent=1'] = lecture(false);
     await rendre(createElement(BoutonVingtPourcent as (p: { seulementActif?: boolean }) => React.ReactElement | null, { seulementActif: true }));
     expect(container.querySelector('[data-bouton-vingt-pourcent]')).toBeNull();
+  });
+});
+
+describe('🔴🔴 (Arno, 05/12/2026) un suivi « Inactif » n’apparaît JAMAIS dans la ligne de raccourcis, même avec des lignes à traiter', () => {
+  it('20 % à restituer inactif : absent de la ligne de raccourcis ; ailleurs (« Outils de suivi ») : inchangé, pastille grise à croix', async () => {
+    reponses['vingtPourcent=1'] = { lignes: [], aPreparer: [] };
+    reponses['suivis/modules'] = modules({ vingt_pourcent: true });
+    annoncerModulesModifies();
+    await rendre(createElement(BoutonVingtPourcent as (p: { seulementActif?: boolean }) => React.ReactElement | null, { seulementActif: true }));
+    expect(container.querySelector('[data-bouton-vingt-pourcent]')).toBeNull();
+    await rendre(createElement(BoutonVingtPourcent));
+    expect(container.querySelector('[data-pastille-inactive="vingt_pourcent"]')).not.toBeNull();
+  });
+  it('Entretiens et Taxe foncière inactifs (pastille > 0) : absents', async () => {
+    reponses['pastilleEntretiens=1'] = { pastille: 4, depasse: 1 };
+    reponses['pastilleTaxeFonciere=1'] = { pastille: 2, depasse: 0 };
+    reponses['suivis/modules'] = modules({ entretiens: true, taxe_fonciere: true });
+    annoncerModulesModifies();
+    await rendre(createElement('div', null, createElement(BoutonEntretiens as (p: { seulementActif?: boolean }) => React.ReactElement | null, { seulementActif: true }),
+      createElement(BoutonSuivi, { suivi: 'taxe_fonciere', seulementActif: true })));
+    expect(container.querySelector('[data-bouton-entretiens], [data-bouton-suivi]')).toBeNull();
+  });
+  it('les MÊMES lignes à traiter, suivis « Actif » : présents (la seule différence est l’interrupteur)', async () => {
+    reponses['pastilleEntretiens=1'] = { pastille: 4, depasse: 1 };
+    reponses['pastilleTaxeFonciere=1'] = { pastille: 2, depasse: 0 };
+    await rendre(createElement('div', null, createElement(BoutonEntretiens as (p: { seulementActif?: boolean }) => React.ReactElement | null, { seulementActif: true }),
+      createElement(BoutonSuivi, { suivi: 'taxe_fonciere', seulementActif: true })));
+    expect(container.querySelector('[data-pastille-entretiens]')?.textContent).toBe('4');
+    expect(container.querySelector('[data-pastille-suivi]')?.textContent).toBe('2');
   });
 });
 

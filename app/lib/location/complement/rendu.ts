@@ -160,13 +160,17 @@ export interface DonneesFormulaire {
 }
 
 /** La page du propriétaire : accueil, blocs demandés VIDES, « Commentaires » toujours présent et vide, « Envoyer mes informations ». PUR. */
+/** 🔴🔴 (Arno, 05/12/2026) le texte de la page du propriétaire, exactement. */
+export const TEXTE_INCITATIF = 'Un dossier complet nous permet de gérer votre bien plus vite et plus sereinement : moins d’échanges, et des démarches traitées sans délai (assurances, copropriété, diagnostics, mise en location). Merci de renseigner chacune des rubriques ci-dessous. Si une information vous manque, précisez-le simplement dans le champ « Commentaires ». Nous restons à votre disposition pour toute question.';
+
 export function pageFormulaire(d: DonneesFormulaire): string {
   const blocs = rubriquesParBloc(d.champs);
   const numero = (i: number): string => `<span class="cpl-pastille" aria-hidden="true">${i + 1}</span>`;
   const accueil = `<section class="cpl-accueil"><p>${echapper(salutation(d))}</p>`
     + (d.adresse !== null ? `<p>Pour tenir à jour le dossier du bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>`
       : '<p>Pour tenir à jour votre dossier, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>')
-    + '<p>Remplissez ce que vous connaissez : une rubrique laissée vide n’est pas un problème. Nous restons à votre disposition pour toute question.</p></section>';
+    // 🔴🔴 (Arno, 05/12/2026) le texte INCITATIF, exactement (les champs restent facultatifs techniquement : rien ne bloque l'envoi)
+    + `<p>${echapper(TEXTE_INCITATIF)}</p></section>`;
   const champ = (c: DescripteurChamp): string => champHtml(c, d.saisie, { relais: `${d.action}/adresse` });
   // 🔴 (Arno, 05/12/2026) chaque ANNEXE est un bloc à part, titré par son intitulé ROUGE ; DPE, PNO, époque et chauffage chacun sur LEUR ligne (rangées)
   const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.groupe}">`

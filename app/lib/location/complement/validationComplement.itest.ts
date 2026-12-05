@@ -15,7 +15,7 @@ vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ ad
 import { creerBienComplet, creerProprietaires } from '../creationBienRepo';
 import { creerDemande } from './demandeRepo';
 import { aDemanderEncore, envoyerRelance, traiterReponsesEnAttente } from './traitementRepo';
-import { arreterDemande, classerDemande, continuerDemande, lireSuivi, nombreATraiter, reprendreRelances } from './suiviRepo';
+import { arreterDemande, classerDemande, continuerDemande, lireSuivi, marquerVue, nombreATraiter, pastilleComplements, reprendreRelances } from './suiviRepo';
 import { refuserValeur, validerValeurs } from './validationRepo';
 
 const AUTEUR = { id: null, libelle: '_TEST VALIDER itest' };
@@ -95,6 +95,9 @@ describe('Valider / Refuser, Tout valider, Continuer, Classer (base de recette, 
     const relance = mails.find((m) => m.a[0] === `valider.${S}@exemple.test`)!;
     expect(relance.objet).toMatch(/^Rappel — /);
     expect(relance.texte.split('\n')[0]).toBe(`Bonjour Monsieur _TEST VALIDER ${S},`);
+    // 🔴 (05/12/2026) la demande a déjà reçu une réponse : la phrase propre, jamais « resté sans réponse »
+    expect(relance.texte).toContain('Merci pour les informations que vous nous avez déjà transmises. Pour finaliser votre dossier, il nous manque encore les éléments suivants :');
+    expect(relance.texte).not.toContain('resté sans réponse');
     expect(relance.texte).toContain('cage d’escalier');
     expect(relance.texte).toContain('surface Carrez/Boutin');
     expect(relance.texte).not.toMatch(/prénom|bâtiment|Étage|étage, /);
@@ -137,6 +140,16 @@ describe('Valider / Refuser, Tout valider, Continuer, Classer (base de recette, 
     expect(await deposer(jetonDu(mails[0]!), { etage: '2' })).toBe('ok');
     await traiterReponsesEnAttente(deps);
     expect((await query<{ s: string }>('SELECT statut AS s FROM location_complement_demande WHERE id = $1', [r.data.demandeId])).rows[0]!.s).toBe('completee');
+    // 🔴🔴 (Arno, 05/12/2026) une NOUVELLE RÉPONSE : comptée (pastille rouge) et datée sur sa ligne, jusqu'à ce qu'un collaborateur ouvre la ligne
+    const avant = await pastilleComplements();
+    expect(avant.nouvelles).toBeGreaterThanOrEqual(1);
+    expect((await lireSuivi(`_TEST VALIDER B ${S}`)).demandes.find((d) => d.id === r.data.demandeId)?.nouvelleReponseLe).not.toBeNull();
+    expect(await marquerVue(r.data.demandeId, AUTEUR)).toEqual({ etat: 'ok', data: { vues: 1 } });
+    expect((await pastilleComplements()).nouvelles).toBe(avant.nouvelles - 1);
+    expect((await lireSuivi(`_TEST VALIDER B ${S}`)).demandes.find((d) => d.id === r.data.demandeId)?.nouvelleReponseLe).toBeNull();
+    expect(await marquerVue(r.data.demandeId, AUTEUR)).toEqual({ etat: 'ok', data: { vues: 0 } });
+    expect((await query<{ a: string; e: string }>(`SELECT auteur_libelle AS a, evenement AS e FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'reponse_ouverte'`, [r.data.demandeId])).rows)
+      .toEqual([{ a: AUTEUR.libelle, e: 'reponse_ouverte' }]);
     mails.length = 0;
     expect(await envoyerRelance(r.data.demandeId, AUTEUR, deps)).toMatchObject({ etat: 'refus' });
     expect(mails).toEqual([]);
