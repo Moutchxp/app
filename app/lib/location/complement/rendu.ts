@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { BLOCS, COMMENTAIRE_MAX, PARTIES_ADRESSE, rubriquesParBloc, type DescripteurChamp } from './catalogue';
-import { CSS_CHAMPS_COMPLEMENT, echapper } from './style';
+import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
 /** Le message de la page neutre — le même pour un jeton inconnu, expiré, fermé, modifié, ou une limite atteinte. */
@@ -110,7 +110,7 @@ export function pageNeutre(): string {
 }
 
 export interface DonneesFormulaire {
-  adresse: string | null; prenom: string | null; nom: string; champs: readonly string[];
+  adresse: string | null; prenom: string | null; nom: string; civilite?: string | null; champs: readonly string[];
   /** l'adresse du formulaire (la page elle-même) et de l'arrêt des rappels */
   action: string; actionArret: string;
   csrf: string;
@@ -121,10 +121,9 @@ export interface DonneesFormulaire {
 
 /** La page du propriétaire : accueil, blocs demandés VIDES, « Commentaires » toujours présent et vide, « Envoyer mes informations ». PUR. */
 export function pageFormulaire(d: DonneesFormulaire): string {
-  const qui = [d.prenom, d.nom].filter((x): x is string => x !== null && x.trim() !== '').join(' ');
   const blocs = rubriquesParBloc(d.champs);
   const numero = (i: number): string => `<span class="cpl-pastille" aria-hidden="true">${i + 1}</span>`;
-  const accueil = `<section class="cpl-accueil"><p>Bonjour ${echapper(qui)},</p>`
+  const accueil = `<section class="cpl-accueil"><p>${echapper(salutation(d))}</p>`
     + (d.adresse !== null ? `<p>Pour tenir à jour le dossier du bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>`
       : '<p>Pour tenir à jour votre dossier, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>')
     + '<p>Remplissez ce que vous connaissez : une rubrique laissée vide n’est pas un problème. Nous restons à votre disposition pour toute question.</p></section>';

@@ -1,5 +1,6 @@
 'use client';
 
+import { MarqueProprietaire } from '../location/ComplementsProprietaireFiche';
 import { eurosHonoraire, type EcartHonoraire } from '../../../../lib/location/suivi/formulaireVersSuivi';
 import type { MandatDUnBien } from '../../../../lib/location/mandatParBienRepo';
 import { PropositionRattachement } from '../location/PropositionRattachement';
@@ -715,7 +716,8 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
               ['Surface Carrez/Boutin m²', b.surfaceCarrezM2 === null ? null : `${String(b.surfaceCarrezM2).replace('.', ',')} m²`],
               ['Surface extérieure', b.surfaceExterieureM2 === null ? null : `${String(b.surfaceExterieureM2).replace('.', ',')} m²`]]
               .map(([mot, val]) => (
-                <div key={mot}><dt className="loc-muet">{mot}</dt><dd style={{ margin: 0 }}>{val ?? <span className="loc-muet">non renseigné</span>}</dd></div>
+                <div key={mot}><dt className="loc-muet">{mot}</dt><dd style={{ margin: 0 }}>{val ?? <span className="loc-muet">non renseigné</span>}
+                  {/* 🔴🔴 (Arno, 05/12/2026) la valeur du propriétaire (rouge jusqu'au « Pris en compte ») ; hors fiche de la Location : rien */}<MarqueProprietaire libelle={mot as string} /></dd></div>
               ))}
           </dl>
           {modifiable && <div className="loc-boutons"><button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { setV(initial); setAdrEtat(adrInitial); setEdition(true); }}>Modifier</button></div>}
@@ -940,7 +942,8 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
                       onPlanifier={(a, appliqueLe, changements) => appelDigi({ action: 'digicode-planifier', adresseCle: a, appliqueLe, changements })}
                       onApercu={(a, appliqueLe, changements) => echangeDigi({ action: 'digicode-apercu-envoi', adresseCle: a, appliqueLe, changements })}
                       onEnvoyer={async (a, appliqueLe, changements, proprietaires, options) => { const r = await echangeDigi<IssueEnvoi>({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) });
-                        if (typeof r !== 'string') { setDigiRelire((n) => n + 1); apres(); } return r; }} />)}</dd></div>
+                        if (typeof r !== 'string') { setDigiRelire((n) => n + 1); apres(); } return r; }} />)}
+                  {/* 🔴🔴 (Arno, 05/12/2026) la valeur du propriétaire (rouge jusqu'au « Pris en compte ») ; hors fiche de la Location : rien */}<MarqueProprietaire libelle={mot} /></dd></div>
               );
             })}
           </dl>

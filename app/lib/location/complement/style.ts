@@ -2,6 +2,20 @@
  * 🔴🔴 DEMANDE DE COMPLÉMENTS — LE STYLE DES CHAMPS, partagé par la modale interne (client) et la page publique. MODULE PUR, SANS AUCUN IMPORT
  * (il entre dans le paquet du navigateur : ni `node:crypto`, ni `pg`).
  */
+/**
+ * 🔴🔴 LA SALUTATION (Arno, 05/12/2026) : prénom et nom connus → « Bonjour Prénom Nom, » ; prénom inconnu mais civilité connue → « Bonjour Monsieur Nom, »
+ * / « Bonjour Madame Nom, » ; sinon → « Bonjour, ». PUR.
+ */
+export function salutation(d: { civilite?: string | null; prenom: string | null; nom: string | null }): string {
+  const prenom = (d.prenom ?? '').trim();
+  const nom = (d.nom ?? '').trim();
+  if (prenom !== '' && nom !== '') return `Bonjour ${prenom} ${nom},`;
+  const c = (d.civilite ?? '').trim().toLowerCase().replace(/\.$/, '');
+  const mot = ['m', 'mr', 'monsieur'].includes(c) ? 'Monsieur' : ['mme', 'madame', 'mlle', 'mademoiselle'].includes(c) ? 'Madame' : null;
+  if (mot !== null && nom !== '') return `Bonjour ${mot} ${nom},`;
+  return 'Bonjour,';
+}
+
 export const echapper = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 

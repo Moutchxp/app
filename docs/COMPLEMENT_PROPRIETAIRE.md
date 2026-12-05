@@ -323,7 +323,7 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 - **Expéditeur** : gestion@criterimmo.fr, nom affiché « Gestion », avec la même signature que les mails existants du service gestion
   (`signatureHtmlDeGestion`). L'envoi passe par l'API Gmail (`transportParDefaut`, `avecVerrouTest`), et chaque mail est
   journalisé dans `location_complement_journal`.
-- **Recette, essai réel (05/12/2026)** : `RECETTE_CLIENT_ESSAI` (arnaud.jore@gmail.com) est la seconde et dernière adresse autorisée.
+- **Recette, essai réel (05/12/2026)** : `RECETTE_CLIENT_ESSAI` (arnaud.jorel@gmail.com) est la seconde et dernière adresse autorisée. La liste blanche (a.jorel@sansvisavis.com, arnaud.jorel@gmail.com) est écrite **en dur** dans `garde.ts`, comparée exactement : une adresse presque identique est interceptée.
   - Un mail adressé à elle seule part tel quel, sans aucun préfixe, avec une ligne discrète « Envoi de recette » en bas.
   - Tout autre mail (copies, notifications, gestion@) va à a.jorel@sansvisavis.com, préfixé.
 - **Recette** : tout mail de ce module est redirigé vers l'adresse de `RECETTE_ENVOI_REEL_VERS` (a.jorel@sansvisavis.com). Les
@@ -363,6 +363,27 @@ Le suivi « Compléments propriétaires » se trouve dans la tuile Location.
   - classer avec un motif.
 
 Chaque action est journalisée avec son auteur.
+
+**Présentation (05/12/2026).** La ligne dépliée commence par l'en-tête de la demande et une **barre d'actions** : relancer, tout prendre
+en compte, rubriques demandées, rythme, historique, arrêter, classer.
+
+Vient ensuite un **tableau de synthèse** en quatre cartes teintées : « Coordonnées du propriétaire », « Le bien », « Copropriété »,
+« Caractéristiques ». Chaque ligne donne la rubrique, son état et sa valeur. Les états :
+- Demandé : gris ;
+- Reçu du propriétaire : rouge, icône ✉ ;
+- Proposé — à valider : rouge, avec Accepter / Refuser ;
+- Complété par l'agence : vert ;
+- Refusé : barré.
+
+« Compléter » ouvre la saisie sur place, avec Enregistrer / Annuler. Le commentaire du propriétaire a son encadré, avec le badge
+« Propriétaire ».
+
+**Valeur du propriétaire en rouge.** Une valeur reçue s'affiche en ROUGE, avec l'icône ✉ et « Fourni par le propriétaire le
+jj/mm/aaaa », jusqu'au « Pris en compte » d'un collaborateur.
+- Le « Pris en compte » se fait sur la valeur, ou pour toute la demande. Il est possible dans le suivi, sur la fiche du bien (bloc du
+  haut et champ concerné) ; il est journalisé avec son auteur.
+- Ensuite, la valeur reprend sa couleur normale, avec une mention discrète « Propriétaire ».
+- La pastille du raccourci compte aussi ces demandes.
 
 Il y a aussi un **raccourci** sur l'accueil de la Location (ligne de raccourcis, à droite).
 - Il apparaît seulement s'il y a au moins une demande à traiter : en attente, retour partiel, ou avec une valeur proposée à valider.

@@ -7,7 +7,7 @@
  * L'accusé de réception au propriétaire ; la notification au collaborateur (copie gestion@).
  */
 import { BLOCS, descripteur, TITRE_IDENTITE_INTERNE } from './catalogue';
-import { echapper } from './style';
+import { echapper, salutation } from './style';
 
 const ROUGE = '#a30402';
 const POLICE = 'font-family:Arial,Helvetica,sans-serif';
@@ -23,7 +23,7 @@ export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos co
 const minuscule = (s: string): string => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLocaleLowerCase('fr') + s.slice(1) : s);
 
 export interface DonneesMailDemande {
-  prenom: string | null; nom: string;
+  prenom: string | null; nom: string; civilite?: string | null;
   adresse: string | null;
   cles: readonly string[];
   /** Le lien de la page sécurisée et celui de l'arrêt ; `null` dans la COPIE (lien désactivé). */
@@ -41,16 +41,16 @@ export function objetDemande(d: Pick<DonneesMailDemande, 'adresse' | 'relance' |
 
 /** Les paragraphes du mail (le même texte pour la version texte et la version HTML). PUR. */
 export function paragraphesDemande(d: DonneesMailDemande): { avant: string[]; rubriques: string[]; apres: string[] } {
-  const qui = [d.prenom, d.nom].filter((x) => x && x.trim() !== '').join(' ');
   const avant = [
-    `Bonjour ${qui},`,
+    salutation(d),
     ...(d.relance > 0 ? ['Nous nous permettons de revenir vers vous au sujet de notre précédent message, resté sans réponse à ce jour.'] : []),
     d.adresse !== null
       ? `Afin de disposer d’un dossier complet et de gérer au mieux le bien situé ${d.adresse} que vous nous avez confié, nous aurions besoin de quelques informations complémentaires :`
       : 'Afin de disposer d’un dossier complet et de vous accompagner au mieux, nous aurions besoin de quelques informations complémentaires :',
   ];
   const apres = [
-    'Vous pouvez les renseigner en quelques minutes sur notre page sécurisée, en cliquant sur le bouton ci-dessous. Remplissez simplement ce que vous connaissez : une rubrique laissée vide n’est pas un problème.',
+    // 🔴 (Arno, 05/12/2026) la phrase exacte ; la page du propriétaire garde, elle, sa phrase sur les rubriques laissées vides
+    'Vous pouvez les renseigner en quelques instants sur notre page sécurisée, en cliquant sur le bouton ci-dessous.',
     ...(d.messagePerso !== null && d.messagePerso.trim() !== '' ? [d.messagePerso.trim()] : []),
     'Nous restons à votre disposition pour toute question.',
     'Bien cordialement,',
@@ -98,10 +98,9 @@ export function htmlDemande(d: DonneesMailDemande, signatureHtml: string): strin
 
 /* ══ L'ACCUSÉ DE RÉCEPTION (au propriétaire) — sans aucune valeur ══════════════════════════════════════════════════════════════════════════ */
 
-export function mailAccuse(d: { prenom: string | null; nom: string; adresse: string | null }, signatureHtml: string): { objet: string; texte: string; html: string } {
-  const qui = [d.prenom, d.nom].filter((x) => x && x.trim() !== '').join(' ');
+export function mailAccuse(d: { prenom: string | null; nom: string; civilite?: string | null; adresse: string | null }, signatureHtml: string): { objet: string; texte: string; html: string } {
   const lignes = [
-    `Bonjour ${qui},`,
+    salutation(d),
     d.adresse !== null ? `Nous avons bien reçu les informations que vous nous avez transmises pour le bien situé ${d.adresse}. Merci pour votre retour.`
       : 'Nous avons bien reçu les informations que vous nous avez transmises. Merci pour votre retour.',
     'Votre gestionnaire les reprend dans votre dossier et reviendra vers vous si besoin.',

@@ -21,9 +21,9 @@ import { complementDisponible } from './publicRepo';
 export const MOTIF_INDISPONIBLE = 'La page sécurisée des compléments n’est pas en service sur ce serveur (rôle PostgreSQL « svav_complement » à poser, docs/COMPLEMENT_PROPRIETAIRE.md § 9) : aucune demande ne peut être envoyée.';
 export const VALIDITE_JOURS = 30;
 
-export interface IdentiteProprietaire { id: number; nom: string; prenom: string | null; adresse: string | null; telephones: number; emails: string[] }
+export interface IdentiteProprietaire { id: number; nom: string; prenom: string | null; civilite?: string | null; adresse: string | null; telephones: number; emails: string[] }
 
-const SQL_IDENTITE = `SELECT p.id::text AS id, coalesce(nullif(btrim(p.nom), ''), p.nom_complet, '') AS nom, nullif(btrim(p.prenom), '') AS prenom,
+const SQL_IDENTITE = `SELECT p.id::text AS id, coalesce(nullif(btrim(p.nom), ''), p.nom_complet, '') AS nom, nullif(btrim(p.prenom), '') AS prenom, nullif(btrim(p.civilite), '') AS civilite,
     nullif(concat_ws(', ', nullif(btrim(p.adresse), ''), nullif(btrim(concat_ws(' ', p.code_postal, p.commune)), '')), '') AS adresse,
     nullif(btrim(p.adresse), '') IS NOT NULL AS a_adresse,
     (SELECT count(*)::int FROM gestion_annuaire_contact c WHERE c.sujet = 'proprietaire' AND c.sujet_id = p.id AND c.sorte = 'telephone'
@@ -32,8 +32,8 @@ const SQL_IDENTITE = `SELECT p.id::text AS id, coalesce(nullif(btrim(p.nom), '')
        AND c.sorte = 'email' AND c.absent_le IS NULL AND c.archive_le IS NULL AND btrim(c.valeur) <> ''), '{}') AS emails
   FROM gestion_annuaire_proprietaire p`;
 
-type LigneIdentite = { id: string; nom: string; prenom: string | null; adresse: string | null; a_adresse: boolean; telephones: number; emails: string[] };
-const versIdentite = (r: LigneIdentite): IdentiteProprietaire => ({ id: Number(r.id), nom: r.nom, prenom: r.prenom, adresse: r.a_adresse ? r.adresse : null,
+type LigneIdentite = { id: string; nom: string; prenom: string | null; civilite: string | null; adresse: string | null; a_adresse: boolean; telephones: number; emails: string[] };
+const versIdentite = (r: LigneIdentite): IdentiteProprietaire => ({ id: Number(r.id), nom: r.nom, prenom: r.prenom, civilite: r.civilite, adresse: r.a_adresse ? r.adresse : null,
   telephones: r.telephones, emails: r.emails });
 
 /** L'identité (pour la complétude) des propriétaires demandés, dans l'ordre demandé. */
@@ -229,10 +229,10 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const { jeton, empreinte } = genererJeton();
   const { demandeId, jetonId } = await withTransaction(async (q) => {
     const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_demande (lot_id, proprietaire_id, destinataire_email, public_adresse, public_prenom, public_nom,
-        champs, message_perso, rythme_jours, relances_max, prochaine_relance_le, dernier_mail_le, cree_par, cree_par_libelle, cree_par_email)
-      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, now() + make_interval(days => $9), now(), $11, $12, $13) RETURNING id::text`,
+        champs, message_perso, rythme_jours, relances_max, prochaine_relance_le, dernier_mail_le, cree_par, cree_par_libelle, cree_par_email, public_civilite)
+      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, now() + make_interval(days => $9), now(), $11, $12, $13, $14) RETURNING id::text`,
       [lot?.id ?? null, proprietaireId, email, lot?.adresse?.slice(0, 300) ?? null, p!.prenom?.slice(0, 100) ?? null, p!.nom.slice(0, 200) || 'Propriétaire', champs, message,
-        rythme.rythme, rythme.max, auteur.id, auteur.libelle, (await emailDeLAuteur(auteur)).email]);
+        rythme.rythme, rythme.max, auteur.id, auteur.libelle, (await emailDeLAuteur(auteur)).email, p!.civilite?.slice(0, 40) ?? null]);
     const id = Number(rows[0]!.id);
     for (const c of champs) await q('INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2)', [id, c]);
     const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
@@ -246,7 +246,7 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const sig = await (deps.signature ?? signatureGestion)();
   const envoyer = deps.envoyer ?? ((m: MailComplement) => envoyerMailComplement(m));
   const { lien, lienArret } = liensPublics(jeton);
-  const donnees: DonneesMailDemande = { prenom: p!.prenom, nom: p!.nom, adresse: lot?.adresse ?? null, cles: champs, lien, lienArret, messagePerso: message, relance: 0 };
+  const donnees: DonneesMailDemande = { prenom: p!.prenom, nom: p!.nom, civilite: p!.civilite ?? null, adresse: lot?.adresse ?? null, cles: champs, lien, lienArret, messagePerso: message, relance: 0 };
   const r = await envoyer({ a: [email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
   if (!r.ok) {
     await withTransaction(async (q) => {

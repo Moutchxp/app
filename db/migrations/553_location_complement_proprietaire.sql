@@ -84,6 +84,12 @@ CREATE TABLE IF NOT EXISTS location_complement_champ (
 );
 COMMENT ON TABLE location_complement_champ IS 'État de chaque champ demandé (demandé, reçu du propriétaire, rempli par l''agence, proposé, refusé) et son origine — migration 553.';
 
+-- 🔴🔴 (Arno, 05/12/2026, après l'essai réel) la CIVILITÉ dans l'instantané (la salutation « Bonjour Madame Nom, ») ; le « PRIS EN COMPTE » d'une valeur
+-- reçue du propriétaire (elle reste signalée en rouge jusque-là ; ensuite, une mention discrète « Propriétaire » garde son origine).
+ALTER TABLE location_complement_demande ADD COLUMN IF NOT EXISTS public_civilite text;
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS pris_en_compte_le timestamptz;
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS pris_en_compte_par text;
+
 -- 🔴🔴 (Arno, 05/12/2026) LE COMMENTAIRE DU PROPRIÉTAIRE : rangé À PART (jamais dans le commentaire interne du bien), son auteur posé par le CODE
 -- (toujours « proprietaire »), sa date ; l'écran l'affiche avec un badge « Propriétaire » produit par le code, jamais déduit du texte. Ni modifié ni effacé.
 CREATE TABLE IF NOT EXISTS location_complement_commentaire (

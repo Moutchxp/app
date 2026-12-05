@@ -79,9 +79,10 @@ async function recopierBien(q: RequeteTx, lotId: number, cle: string, v: ValeurN
 interface DemandeLue {
   id: number; lot_id: number | null; proprietaire_id: number; destinataire_email: string; public_adresse: string | null; public_prenom: string | null; public_nom: string;
   champs: string[]; message_perso: string | null; rythme_jours: number; relances_max: number | null; relances_faites: number; statut: string; cree_par_email: string | null;
+  public_civilite: string | null;
 }
 const SQL_DEMANDE = `SELECT id::text::int AS id, lot_id::text::int AS lot_id, proprietaire_id::text::int AS proprietaire_id, destinataire_email, public_adresse, public_prenom,
-  public_nom, champs, message_perso, rythme_jours, relances_max, relances_faites, statut, cree_par_email FROM location_complement_demande`;
+  public_nom, champs, message_perso, rythme_jours, relances_max, relances_faites, statut, cree_par_email, public_civilite FROM location_complement_demande`;
 
 export function lienSuivi(demandeId: number, env: Record<string, string | undefined> = process.env): string {
   return `${adresseApplication(env).base}/admin/location/complements?demande=${demandeId}`;
@@ -158,8 +159,10 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
       else proposes.push(cle);
     }
     for (const cle of recus) {
-      await q(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_le = now(), rempli_par_libelle = $3, valeur_proposee = NULL WHERE demande_id = $1 AND cle = $2`,
-        [d.id, cle, AUTEUR_PROPRIETAIRE.libelle]);
+      // la valeur du propriétaire est GARDÉE avec la rubrique (affichée en rouge jusqu'au « Pris en compte »)
+      await q(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_le = now(), rempli_par_libelle = $3, valeur_proposee = $4::jsonb,
+          pris_en_compte_le = NULL, pris_en_compte_par = NULL WHERE demande_id = $1 AND cle = $2`,
+        [d.id, cle, AUTEUR_PROPRIETAIRE.libelle, JSON.stringify(v.valeurs[cle])]);
     }
     for (const cle of proposes) {
       await q(`UPDATE location_complement_champ SET etat = 'propose', valeur_proposee = $3::jsonb, rempli_le = now() WHERE demande_id = $1 AND cle = $2`,
@@ -204,7 +207,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   });
   // 6. Accusé au propriétaire ; notification au collaborateur (copie gestion@).
   const sig = await (deps.signature ?? signatureGestion)();
-  const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, adresse: d.public_adresse }, sig);
+  const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
   const ra = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html });
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec', detail: ra.ok ? { a: ra.a } : { motif: ra.motif.slice(0, 300) } });
   await notifier(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire }, deps);
@@ -267,7 +270,7 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   });
   const { lien, lienArret } = liensPublics(jeton);
   const sig = await (deps.signature ?? signatureGestion)();
-  const donnees = { prenom: d.public_prenom, nom: d.public_nom, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang };
+  const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang };
   const r = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
   if (!r.ok) {
     await withTransaction(async (q) => {

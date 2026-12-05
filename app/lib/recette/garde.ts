@@ -161,6 +161,13 @@ export const VARIABLE_ENVOI_REEL = 'RECETTE_ENVOI_REEL_VERS';
  * reste interceptée. La liste blanche ne compte donc jamais plus de DEUX adresses.
  */
 export const VARIABLE_CLIENT_ESSAI = 'RECETTE_CLIENT_ESSAI';
+/**
+ * 🔴🔴 GARDE-FOU PERMANENT (Arno, 05/12/2026, après un essai parti vers « arnaud.jore@gmail.com », une faute de frappe) : la LISTE BLANCHE de la
+ * recette est écrite ICI, en dur, et nulle part ailleurs. Une adresse posée dans `RECETTE_ENVOI_REEL_VERS` ou `RECETTE_CLIENT_ESSAI` qui n'en fait pas
+ * partie EXACTEMENT (caractère pour caractère, casse mise à part) est REFUSÉE : tout reste intercepté. Une adresse « presque identique » ne passe pas.
+ */
+export const LISTE_BLANCHE_RECETTE: readonly string[] = ['a.jorel@sansvisavis.com', 'arnaud.jorel@gmail.com'];
+const dansLaListeBlanche = (a: string): boolean => LISTE_BLANCHE_RECETTE.includes(a.trim().toLowerCase());
 const TRACE_ENVOI_REEL = Symbol.for('svav.garde.envoiReelTrace');
 const ADRESSE = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
 
@@ -171,10 +178,12 @@ export function etatEnvoiReel(env: Record<string, string | undefined>, nomMachin
   const brut = (env[VARIABLE_ENVOI_REEL] ?? '').trim();
   if (brut === '') return { actif: false, demande: false };
   if (!ADRESSE.test(brut)) return { actif: false, demande: true, refus: 'adresse illisible' };
+  if (!dansLaListeBlanche(brut)) return { actif: false, demande: true, refus: 'adresse hors de la liste blanche de la recette' };
   if (nomDeBase(env.DATABASE_URL) !== 'svav_recette') return { actif: false, demande: true, refus: 'la base n’est pas svav_recette' };
   if (!etatRecette(env, nomMachine).actif) return { actif: false, demande: true, refus: 'le mode recette n’est pas actif' };
   const client = (env[VARIABLE_CLIENT_ESSAI] ?? '').trim().toLowerCase();
   if (client !== '' && !ADRESSE.test(client)) return { actif: false, demande: true, refus: 'adresse du client d’essai illisible' };
+  if (client !== '' && !dansLaListeBlanche(client)) return { actif: false, demande: true, refus: 'adresse du client d’essai hors de la liste blanche de la recette' };
   return { actif: true, adresse: brut.toLowerCase(), ...(client === '' ? {} : { clientEssai: client }) };
 }
 
@@ -212,8 +221,9 @@ export function destinatairesDuMessage(message: string | null): string[] | null 
 /** Ce mail peut-il partir pour de vrai au titre de l'exception ? Oui SEULEMENT si tous ses destinataires sont l'adresse permise. PUR. */
 export function envoiReelPermis(destinataires: readonly string[] | null, e: EtatEnvoiReel): boolean {
   if (!e.actif || destinataires === null || destinataires.length === 0) return false;
-  const permises = [e.adresse, ...(e.clientEssai ? [e.clientEssai] : [])];
-  return destinataires.every((x) => permises.includes(x.trim().toLowerCase()));
+  const permises = [e.adresse, ...(e.clientEssai ? [e.clientEssai] : [])].filter(dansLaListeBlanche);
+  // comparaison EXACTE à la liste blanche (au moment même de l'envoi, quoi que dise l'état lu plus tôt)
+  return destinataires.every((x) => permises.includes(x.trim().toLowerCase()) && dansLaListeBlanche(x));
 }
 
 const MARQUE_SORTANT = Symbol.for('svav.garde.fetchSortant');

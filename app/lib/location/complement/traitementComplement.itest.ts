@@ -15,7 +15,7 @@ vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ ad
 
 import { creerDemande } from './demandeRepo';
 import { envoyerRelance, reclasserDemandesOuvertes, traiterReponsesEnAttente } from './traitementRepo';
-import { accepterPropose } from './suiviRepo';
+import { accepterPropose, nombreATraiter, prendreEnCompte } from './suiviRepo';
 
 const AUTEUR = { id: null, libelle: '_TEST COMPLEMENT itest' };
 let essai: EssaiAnnule | null = null;
@@ -79,7 +79,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
     expect(champs).toEqual([
       { cle: 'copropriete', etat: 'demande', origine: null, valeur_proposee: null },
       { cle: 'idFiscal', etat: 'demande', origine: null, valeur_proposee: null },
-      { cle: 'parkingType', etat: 'recu', origine: 'proprietaire', valeur_proposee: null },
+      { cle: 'parkingType', etat: 'recu', origine: 'proprietaire', valeur_proposee: 'box_simple' }, // la valeur du propriétaire est gardée avec la rubrique
       { cle: 'surfaceM2', etat: 'propose', origine: null, valeur_proposee: 14 },
       { cle: 'telephone', etat: 'propose', origine: null, valeur_proposee: '06 98 76 54 32' },
     ]);
@@ -91,6 +91,16 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
     expect(mails[1]!.texte).toContain('À vérifier (valeur proposée par le propriétaire, non recopiée) : téléphone, surface (m²).');
     // la notification et l'accusé n'ont aucun commentaire interne de l'agence
     for (const m of mails) expect(m.texte).not.toContain('Note interne');
+    // 🔴 (05/12/2026) la valeur reçue (parkingType) reste « à prendre en compte » ; la pastille compte la demande ; le geste est journalisé
+    const valeurRecue = async () => (await query<{ pris: string | null; v: unknown }>(`SELECT pris_en_compte_le::text AS pris, valeur_proposee AS v FROM location_complement_champ WHERE demande_id = $1 AND cle = 'parkingType'`, [r.data.demandeId])).rows[0];
+    expect(await valeurRecue()).toEqual({ pris: null, v: 'box_simple' });
+    const avant = await nombreATraiter();
+    expect(avant).toBeGreaterThanOrEqual(1);
+    expect(await prendreEnCompte(r.data.demandeId, 'parkingType', AUTEUR)).toEqual({ etat: 'ok' });
+    expect((await valeurRecue())?.pris).not.toBeNull();
+    expect(await prendreEnCompte(r.data.demandeId, 'parkingType', AUTEUR)).toMatchObject({ etat: 'refus' });
+    expect((await query<{ a: string; d: unknown }>(`SELECT auteur_libelle AS a, detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'pris_en_compte'`, [r.data.demandeId])).rows)
+      .toEqual([{ a: AUTEUR.libelle, d: { cles: ['parkingType'] } }]);
     // accepter la coordonnée proposée : AJOUTÉE à la fiche (jamais à la place)
     expect(await accepterPropose(r.data.demandeId, 'telephone', AUTEUR)).toEqual({ etat: 'ok' });
     expect(await tel()).toBe(1);

@@ -12,11 +12,15 @@ import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { clesDemandables, descripteur, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
-import { completerIdentite, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
+import { completerIdentite, identites, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
 import { COLONNES_BIEN, envoyerRelance, reclasserDemandesOuvertes } from './traitementRepo';
 
 export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
-export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null; propose: string | null }
+export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null;
+  /** la valeur du PROPRIÉTAIRE (reçue, ou proposée à valider), lisible */ propose: string | null;
+  /** la valeur actuelle de la fiche (bien ou propriétaire), lisible */ valeur: string | null;
+  /** 🔴 (Arno, 05/12/2026) la valeur du propriétaire a été « prise en compte » par un collaborateur (le rouge s'éteint, la mention reste) */
+  prisEnCompte: boolean; prisLe: string | null; prisPar: string | null }
 /** Un commentaire du PROPRIÉTAIRE : l'auteur est posé par le code (jamais lu dans le texte). */
 export interface CommentaireProprietaire { auteur: 'proprietaire'; texte: string; recuLe: string }
 export interface EvenementSuivi { le: string; evenement: string; resultat: string | null; auteur: string | null; ip: string | null; detail: Record<string, unknown> | null }
@@ -33,7 +37,8 @@ export interface Compteurs { total: number; en_attente: number; retour_partiel: 
 
 /** Le nombre de demandes « à traiter » (le raccourci de l'accueil Location : visible seulement au-delà de 0). */
 export const SQL_A_TRAITER = `SELECT count(*)::int AS n FROM location_complement_demande d WHERE d.statut IN ('en_attente', 'retour_partiel')
-  OR EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = d.id AND c.etat = 'propose')`;
+  OR EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = d.id
+    AND (c.etat = 'propose' OR (c.etat = 'recu' AND c.origine = 'proprietaire' AND c.pris_en_compte_le IS NULL)))`;
 export async function nombreATraiter(): Promise<number> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
   return ok ? (await query<{ n: number }>(SQL_A_TRAITER)).rows[0]?.n ?? 0 : 0;
@@ -45,9 +50,25 @@ const lisible = (v: unknown): string | null => {
   if (typeof v === 'object') { const a = v as Partial<AdresseSaisie>; return `${a.voie ?? ''}, ${a.codePostal ?? ''} ${a.commune ?? ''}`.trim(); }
   if (typeof v === 'number') return v.toLocaleString('fr-FR');
   const s = String(v);
-  const o = descripteur('dpeClasse')?.options?.find((x) => x.valeur === s);
-  return o?.libelle ?? s;
+  for (const d of ['dpeClasse', 'typeLogement', 'typeLocal', 'parkingType', 'parkingSituation']) {
+    const o = descripteur(d)?.options?.find((x) => x.valeur === s);
+    if (o !== undefined) return o.libelle;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  return s;
 };
+
+/** La valeur d'une rubrique, lisible (listes fermées : leur libellé ; oui / non ; nombres à la française). PUR. */
+export function valeurLisible(cle: string, v: unknown): string | null {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
+  const s = String(v);
+  const o = descripteur(cle)?.options?.find((x) => x.valeur === s);
+  if (o !== undefined) return o.libelle;
+  if (/^\d+(\.\d+)?$/.test(s) && descripteur(cle)?.type === 'nombre') return Number(s).toLocaleString('fr-FR');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  return s;
+}
 
 /** La liste du suivi (la plus récente d'abord), filtrée par la recherche, et les compteurs (de tout, sans filtre). */
 export async function lireSuivi(recherche: string | null): Promise<{ disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }> {
@@ -72,13 +93,21 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
      ORDER BY d.cree_le DESC, d.id DESC LIMIT 300`, [terme]);
   const ids = rows.map((r) => Number(r.id));
   const { rows: ch } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
-    `SELECT demande_id::text AS d, cle, etat, origine, rempli_le::text AS rempli_le, rempli_par_libelle, valeur_proposee FROM location_complement_champ
-      WHERE demande_id = ANY($1::bigint[]) ORDER BY id`, [ids]);
+    `SELECT demande_id::text AS d, cle, etat, origine, rempli_le::text AS rempli_le, rempli_par_libelle, valeur_proposee, pris_en_compte_le::text AS pris_le,
+        pris_en_compte_par FROM location_complement_champ WHERE demande_id = ANY($1::bigint[]) ORDER BY id`, [ids]);
   const { rows: jo } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
     `SELECT demande_id::text AS d, le::text AS le, evenement, resultat, auteur_libelle, ip, detail FROM location_complement_journal
       WHERE demande_id = ANY($1::bigint[]) ORDER BY le DESC, id DESC`, [ids]);
   const { rows: co } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
     `SELECT demande_id::text AS d, texte, recu_le::text AS recu_le FROM location_complement_commentaire WHERE demande_id = ANY($1::bigint[]) ORDER BY recu_le, id`, [ids]);
+  // la valeur ACTUELLE de chaque rubrique (la fiche du bien, la fiche du propriétaire), pour le tableau de synthèse
+  const actuelles = new Map<string, Record<string, unknown>>();
+  for (const r of rows) {
+    const lot = r.lot_id === null ? null : await lireLot(Number(r.lot_id));
+    const [p] = await identites([Number(r.proprietaire_id)]);
+    actuelles.set(String(r.id), { ...(lot?.etat ?? {}), ...(p === undefined ? {} : { prenom: p.prenom, adresseResidence: p.adresse,
+      telephone: p.telephones > 0 ? `${p.telephones} numéro${p.telephones > 1 ? 's' : ''}` : null, email: p.emails.join(', ') || null }) });
+  }
   const demandes: DemandeSuivi[] = rows.map((r) => ({
     id: Number(r.id), statut: r.statut as StatutDemande, motifArret: (r.motif_arret as string | null) ?? null, classementMotif: (r.classement_motif as string | null) ?? null,
     lotId: r.lot_id === null ? null : Number(r.lot_id), proprietaireId: Number(r.proprietaire_id), proprietaire: String(r.proprietaire ?? ''), email: String(r.email),
@@ -87,7 +116,8 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     relancesActives: r.relances_actives === true, prochaineRelanceLe: (r.prochaine as string | null) ?? null, champsDemandes: (r.champs as string[]) ?? [],
     champs: ch.filter((x) => x.d === r.id).map((x) => ({ cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), etat: String(x.etat),
       origine: (x.origine as string | null) ?? null, rempli_le: (x.rempli_le as string | null) ?? null, rempli_par: (x.rempli_par_libelle as string | null) ?? null,
-      propose: lisible(x.valeur_proposee) })),
+      propose: lisible(x.valeur_proposee), valeur: valeurLisible(String(x.cle), actuelles.get(String(r.id))?.[String(x.cle)]),
+      prisEnCompte: x.pris_le !== null && x.pris_le !== undefined, prisLe: (x.pris_le as string | null) ?? null, prisPar: (x.pris_en_compte_par as string | null) ?? null })),
     // l'IP n'est montrée qu'en clair court (sujet de cadence) ; l'agent utilisateur ne quitte pas la base
     historique: jo.filter((x) => x.d === r.id).map((x) => ({ le: String(x.le), evenement: String(x.evenement), resultat: (x.resultat as string | null) ?? null,
       auteur: (x.auteur_libelle as string | null) ?? null, ip: (x.ip as string | null) ?? null, detail: (x.detail as Record<string, unknown> | null) ?? null })),
@@ -280,18 +310,34 @@ export async function relancerMaintenant(demandeId: number, auteur: Auteur): Pro
 
 /* ══ LA FICHE DU BIEN : les valeurs proposées à valider et les commentaires du propriétaire (Arno, 05/12/2026) ════════════════════════════════ */
 
-export interface ProposeFiche { demandeId: number; cle: string; libelle: string; valeur: string | null; proprietaire: string; recuLe: string | null }
+export interface ProposeFiche { demandeId: number; cle: string; libelle: string; valeur: string | null; proprietaire: string; recuLe: string | null;
+  /** 'propose' : à accepter ou refuser ; 'recu' : intégrée à la fiche */ etat: 'propose' | 'recu'; prisEnCompte: boolean }
+/** Sur la fiche du bien : toutes les valeurs du propriétaire (proposées, ou reçues et intégrées) et ses commentaires. */
 export async function complementsDuLot(lotId: number): Promise<{ proposes: ProposeFiche[]; commentaires: (CommentaireProprietaire & { proprietaire: string })[] }> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_commentaire') IS NOT NULL AS ok`)).rows[0]?.ok === true;
   if (!ok) return { proposes: [], commentaires: [] };
-  const { rows: p } = await query<Record<string, unknown>>(`SELECT c.demande_id::text AS d, c.cle, c.valeur_proposee AS v, c.rempli_le::text AS le,
-      concat_ws(' ', d.public_prenom, d.public_nom) AS qui
-    FROM location_complement_champ c JOIN location_complement_demande d ON d.id = c.demande_id WHERE d.lot_id = $1 AND c.etat = 'propose' ORDER BY c.rempli_le, c.id`, [lotId]);
+  const { rows: p } = await query<Record<string, unknown>>(`SELECT c.demande_id::text AS d, c.cle, c.etat, c.valeur_proposee AS v, c.rempli_le::text AS le,
+      c.pris_en_compte_le IS NOT NULL AS pris, concat_ws(' ', d.public_prenom, d.public_nom) AS qui
+    FROM location_complement_champ c JOIN location_complement_demande d ON d.id = c.demande_id
+    WHERE d.lot_id = $1 AND (c.etat = 'propose' OR (c.etat = 'recu' AND c.origine = 'proprietaire')) ORDER BY c.rempli_le DESC, c.id DESC`, [lotId]);
   const { rows: m } = await query<Record<string, unknown>>(`SELECT k.texte, k.recu_le::text AS le, concat_ws(' ', d.public_prenom, d.public_nom) AS qui
     FROM location_complement_commentaire k JOIN location_complement_demande d ON d.id = k.demande_id WHERE k.lot_id = $1 ORDER BY k.recu_le DESC, k.id DESC LIMIT 50`, [lotId]);
   return {
     proposes: p.map((x) => ({ demandeId: Number(x.d), cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), valeur: lisible(x.v),
-      proprietaire: String(x.qui ?? ''), recuLe: (x.le as string | null) ?? null })),
+      proprietaire: String(x.qui ?? ''), recuLe: (x.le as string | null) ?? null, etat: x.etat === 'propose' ? 'propose' as const : 'recu' as const, prisEnCompte: x.pris === true })),
     commentaires: m.map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.le), proprietaire: String(x.qui ?? '') })),
   };
+}
+
+/**
+ * 🔴🔴 « PRIS EN COMPTE » (Arno, 05/12/2026) : la valeur reçue du propriétaire cesse d'être signalée en rouge ; une mention discrète « Propriétaire » garde
+ * son origine. Sur UNE rubrique (`cle`), ou sur toutes les valeurs reçues de la demande. Journalisé avec son auteur. Une valeur PROPOSÉE se décide
+ * d'abord (Accepter / Refuser).
+ */
+export async function prendreEnCompte(demandeId: number, cle: string | null, auteur: Auteur): Promise<IssueGeste> {
+  const { rows } = await query<{ cle: string }>(`UPDATE location_complement_champ SET pris_en_compte_le = now(), pris_en_compte_par = $3
+    WHERE demande_id = $1 AND etat = 'recu' AND origine = 'proprietaire' AND pris_en_compte_le IS NULL AND ($2::text IS NULL OR cle = $2) RETURNING cle`, [demandeId, cle, auteur.libelle]);
+  if (rows.length === 0) return { etat: 'refus', motif: 'Aucune valeur reçue du propriétaire n’attend d’être prise en compte.' };
+  await journaliser((s, p) => query(s, p), { demandeId, evenement: 'pris_en_compte', resultat: 'ok', auteur, detail: { cles: rows.map((r) => r.cle) } });
+  return { etat: 'ok' };
 }

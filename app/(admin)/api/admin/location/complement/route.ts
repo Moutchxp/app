@@ -6,7 +6,7 @@ import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprie
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
-  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, nombreATraiter, refuserPropose,
+  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, nombreATraiter, prendreEnCompte, refuserPropose,
   relancerMaintenant,
 } from '../../../../../lib/location/complement/suiviRepo';
 
@@ -101,6 +101,7 @@ export async function POST(request: Request): Promise<Response> {
       arreter: () => arreterDemande(demandeId!, auteur),
       relancer: () => relancerMaintenant(demandeId!, auteur),
       classer: () => classerDemande(demandeId!, corps.motif, auteur),
+      'pris-en-compte': () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
     };
     const geste = typeof corps.action === 'string' && Object.hasOwn(gestes, corps.action) ? gestes[corps.action] : undefined;
     if (geste !== undefined) {

@@ -12,6 +12,7 @@ import { chargerConfigGestion } from '../../gestion/config';
 import { transportParDefaut, type TransportDemande } from '../../gestion/envoiDemandeTache';
 import { fabriquerMessageId } from '../../gestion/envoiGmail';
 import { etatRecette } from '../../recette/modeEtat';
+import { LISTE_BLANCHE_RECETTE } from '../../recette/garde';
 
 export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string }
 export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true } | { ok: false; motif: string };
@@ -28,7 +29,9 @@ export function destinatairesEffectifs(m: MailComplement, env: Record<string, st
   { a: string[]; cc: string[]; objet: string; redirige: boolean; pied: boolean } {
   const recette = etatRecette(env, machine).actif;
   const essai = (env.RECETTE_ENVOI_REEL_VERS ?? '').trim().toLowerCase();
-  const client = (env.RECETTE_CLIENT_ESSAI ?? '').trim().toLowerCase();
+  // 🔴 (05/12/2026) seule une adresse de la LISTE BLANCHE en dur compte, comparée exactement ; toute autre est ignorée (le mail va à l'adresse interne)
+  const clientBrut = (env.RECETTE_CLIENT_ESSAI ?? '').trim().toLowerCase();
+  const client = LISTE_BLANCHE_RECETTE.includes(clientBrut) ? clientBrut : '';
   const cc = m.cc ?? [];
   const tous = [...m.a, ...cc].map((x) => x.trim().toLowerCase());
   if (recette && essai !== '' && client !== '' && tous.length > 0 && tous.every((x) => x === client)) {
