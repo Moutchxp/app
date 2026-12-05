@@ -198,16 +198,21 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 
 ### 4.1 Le rôle PostgreSQL dédié `svav_complement`
 
-- **Aucun droit sur aucune table.** Il n'a que l'EXÉCUTION de quatre fonctions `SECURITY DEFINER`, avec un `search_path`
-  figé et `REVOKE ALL … FROM PUBLIC` :
-  - `complement_public_lire(empreinte, ip, agent)` : rate-limit, journal de l'ouverture, puis rend SEULEMENT l'instantané
-    public (adresse, prénom, nom) et la liste des clés demandées, si le jeton est valide. Sinon il rend « invalide », sans
-    cause.
-  - `complement_public_deposer(empreinte, valeurs, commentaire, ip, agent)` : revérifie le jeton et que chaque clé reçue
-    figure dans la demande. Il INSÈRE ensuite la réponse en attente, ferme le jeton et journalise.
-  - `complement_public_arreter(empreinte, ip, agent)` : « Ne plus recevoir ces rappels ».
-  - `complement_public_journaliser(empreinte, evenement, resultat, ip, agent, detail)` : trace d'un refus (CSRF, champ
-    injecté, robot).
+- **Aucun droit sur aucune table.** Il n'a que l'EXÉCUTION de trois fonctions `SECURITY DEFINER`, avec un `search_path`
+  figé (`pg_catalog, pg_temp`), des noms tous qualifiés et `REVOKE ALL … FROM PUBLIC` :
+  - `complement_public_lire(empreinte, pour, ip, agent)` : rate-limit, journal de la lecture (`ouverture`, `lecture_envoi`,
+    `lecture_arret`), puis rend SEULEMENT l'instantané public (adresse, prénom, nom) et la liste des clés demandées, si le
+    jeton est valide. Sinon il rend « invalide », sans cause.
+  - `complement_public_deposer(empreinte, sorte, valeurs, commentaire, ip, agent)` : revérifie le jeton (verrouillé) et que
+    chaque clé reçue figure dans la demande. Il INSÈRE ensuite la réponse en attente (`sorte` = `reponse`, ou `arret` pour
+    « Ne plus recevoir ces rappels »), ferme le jeton et journalise.
+  - `complement_public_journaliser(empreinte, evenement, resultat, ip, agent)` : trace d'un refus décidé avant la base (CSRF,
+    robot, forme, taille, champ, valeur), avec des mots d'une liste fermée.
+- La limite de débit (`complement_public_trop`, interne) autorise 60 requêtes par IP en 10 minutes et 40 par jeton en une
+  heure. Au-delà, la page est neutre.
+- PostgreSQL accorde par défaut à PUBLIC le droit de créer des tables TEMPORAIRES : elles sont propres à la session et ne
+  donnent accès à aucune donnée. Les fonctions placent `pg_temp` en dernier et qualifient chaque nom : aucune table temporaire
+  ne peut s'y substituer.
 - Le rôle ne peut donc ni lister les demandes, ni lire une autre table, ni écrire ailleurs. Il ne peut même pas lire
   `location_complement_demande` directement.
 - Il se connecte par sa propre URL (`DATABASE_URL_COMPLEMENT`), sur une connexion séparée du reste de l'application. **Sans

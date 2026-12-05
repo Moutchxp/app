@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { CATALOGUE, CLES_ENVOYABLES, clesDemandables, manquesBien, manquesProprietaire, rubriquesParBloc, validerCommentaire, validerReponse } from './catalogue';
+
+/** 🔴🔴 Arno (05/12/2026) — le catalogue des champs d'une demande de compléments : envoyables, complétude, validation stricte. */
+const JOUR = '2026-12-05';
+
+describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
+  it('organisation interne et registres : statut, mandat, syndic, paiement des charges, entretien, commentaire, propriétaires — jamais envoyables', () => {
+    for (const cle of ['syndic', 'chargesCopro', 'entretien']) expect(CLES_ENVOYABLES.has(cle)).toBe(false);
+    for (const cle of ['statut', 'enGestion', 'mandat', 'commentaire', 'proprietaires', 'digicode', 'batiment', 'nom', 'origine', 'note']) {
+      expect(CLES_ENVOYABLES.has(cle)).toBe(false);
+    }
+  });
+  it('aucun champ fichier n’existe dans le catalogue', () => {
+    expect(CATALOGUE.some((d) => /fichier|pdf|^piece|justificatif|document/i.test(d.cle) || (d.type as string) === 'fichier')).toBe(false);
+  });
+  it('une demande ne garde que des clés envoyables, connues, sans doublon', () => {
+    expect(clesDemandables(['prenom', 'syndic', 'inconnu', 'prenom', 12, 'dpeClasse'])).toEqual(['prenom', 'dpeClasse']);
+  });
+});
+
+describe('complétude', () => {
+  it('logement vide : tout ce qui compte manque, dans l’ordre du catalogue ; parking : ses seuls champs', () => {
+    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2',
+      'copropriete', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage', 'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire', 'entretien']);
+    expect(manquesBien({ famille: 'parking' })).toEqual(['parkingType', 'parkingSituation', 'surfaceM2', 'copropriete', 'numLotCopro', 'idFiscal', 'assurancePno', 'pnoDateAnniversaire']);
+  });
+  it('les conditions : copropriété Non → ni lot ni syndic ; Oui → syndic et charges ; PNO Non → pas de date ; DPE non soumis → pas de date', () => {
+    const m = manquesBien({ famille: 'parking', copropriete: false, assurancePno: 'non' });
+    expect(m).not.toContain('numLotCopro'); expect(m).not.toContain('pnoDateAnniversaire');
+    expect(manquesBien({ famille: 'parking', copropriete: true })).toEqual(expect.arrayContaining(['syndic', 'chargesCopro', 'numLotCopro']));
+    expect(manquesBien({ famille: 'logement', dpeClasse: 'non_soumis' })).not.toContain('dpeDate');
+  });
+  it('propriétaire complet = prénom, adresse, au moins un téléphone, au moins un e-mail', () => {
+    expect(manquesProprietaire({ prenom: '', adresse: null, telephones: 0, emails: 0 })).toEqual(['prenom', 'adresseResidence', 'telephone', 'email']);
+    expect(manquesProprietaire({ prenom: 'Anne', adresse: '1 rue A', telephones: 1, emails: 1 })).toEqual([]);
+  });
+});
+
+describe('validerReponse — liste blanche et types stricts', () => {
+  const demandes = ['prenom', 'telephone', 'email', 'adresseResidence', 'nombrePieces', 'surfaceCarrezM2', 'dpeClasse', 'dpeDate', 'copropriete', 'etage'];
+  it('valeurs valides : normalisées (nombre, booléen, e-mail en minuscules, adresse en trois parties) ; un champ vide est absent', () => {
+    const r = validerReponse(demandes, { prenom: ' Anne ', telephone: '06 12 34 56 78', email: 'Anne@Exemple.FR', adresseResidence_voie: '3 rue des Lilas',
+      adresseResidence_codePostal: '75011', adresseResidence_commune: 'Paris', nombrePieces: '3', surfaceCarrezM2: '41,8', dpeClasse: 'non_soumis', dpeDate: '',
+      copropriete: 'oui', etage: '' }, JOUR);
+    expect(r).toEqual({ ok: true, valeurs: { prenom: 'Anne', telephone: '06 12 34 56 78', email: 'anne@exemple.fr',
+      adresseResidence: { voie: '3 rue des Lilas', codePostal: '75011', commune: 'Paris' }, nombrePieces: 3, surfaceCarrezM2: 41.8, dpeClasse: 'non_soumis', copropriete: true } });
+  });
+  it('🔴 un champ NON DEMANDÉ injecté (ou un champ d’un autre bien / d’un autre propriétaire, ou une clé interne) → refus ENTIER', () => {
+    for (const intrus of ['commentaireInterne', 'syndic', 'statut', 'lotId', 'proprietaireId', 'meuble', 'proprietaire_42_email', '__proto__', 'constructor']) {
+      const r = validerReponse(['prenom'], { prenom: 'Anne', [intrus]: 'x' }, JOUR);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.raison).toBe('champ');
+    }
+  });
+  it('un champ envoyable mais non demandé dans CETTE demande est refusé (cloisonnement entre demandes)', () => {
+    const r = validerReponse(['prenom'], { prenom: 'Anne', email: 'a@b.fr' }, JOUR);
+    expect(r.ok === false && r.raison === 'champ').toBe(true);
+  });
+  it('texte trop long → refus « taille » ; script ou balise dans un champ → refus de la valeur', () => {
+    const long = validerReponse(['prenom'], { prenom: 'x'.repeat(301) }, JOUR);
+    expect(long.ok === false && long.raison === 'taille').toBe(true);
+    const plusQueMax = validerReponse(['prenom'], { prenom: 'x'.repeat(101) }, JOUR);
+    expect(plusQueMax.ok === false && plusQueMax.raison === 'valeur').toBe(true);
+    for (const v of ['<script>alert(1)</script>', 'Anne<b>', '"><img src=x onerror=1>', 'a\u0000b']) {
+      const r = validerReponse(['prenom'], { prenom: v }, JOUR);
+      expect(r.ok === false && r.raison === 'valeur').toBe(true);
+    }
+  });
+  it('listes fermées, nombres, dates : toute valeur hors règle est refusée', () => {
+    const cas: [string, string][] = [['dpeClasse', 'H'], ['copropriete', 'peut-être'], ['nombrePieces', '0'], ['nombrePieces', '51'], ['nombrePieces', '2.5'],
+      ['surfaceCarrezM2', '-3'], ['surfaceCarrezM2', '1e9'], ['dpeDate', '2026-02-30'], ['dpeDate', '2027-01-01'], ['email', 'pas-un-mail'], ['telephone', '12']];
+    for (const [k, v] of cas) expect(validerReponse([k], { [k]: v }, JOUR).ok, `${k}=${v}`).toBe(false);
+  });
+  it('adresse incomplète ou code postal faux → refus de la valeur', () => {
+    expect(validerReponse(['adresseResidence'], { adresseResidence_voie: '1 rue A', adresseResidence_codePostal: '', adresseResidence_commune: 'Paris' }, JOUR).ok).toBe(false);
+    expect(validerReponse(['adresseResidence'], { adresseResidence_voie: '1 rue A', adresseResidence_codePostal: '7501', adresseResidence_commune: 'Paris' }, JOUR).ok).toBe(false);
+  });
+  it('commentaire : borné à 4 000 caractères, sans caractère de contrôle ; vide → null', () => {
+    expect(validerCommentaire('  ')).toEqual({ ok: true, texte: null });
+    expect(validerCommentaire('Ligne 1\r\nLigne 2')).toEqual({ ok: true, texte: 'Ligne 1\nLigne 2' });
+    expect(validerCommentaire('x'.repeat(4001)).ok).toBe(false);
+    expect(validerCommentaire('a\u0007b').ok).toBe(false);
+  });
+});
+
+describe('rubriques', () => {
+  it('regroupées par bloc, dans l’ordre du formulaire, sans les clés non envoyables', () => {
+    expect(rubriquesParBloc(['dpeClasse', 'prenom', 'syndic', 'copropriete']).map((b) => [b.titre, b.champs.map((c) => c.cle)])).toEqual([
+      ['Vos coordonnées', ['prenom']], ['Copropriété', ['copropriete']], ['Caractéristiques complémentaires', ['dpeClasse']]]);
+  });
+});
