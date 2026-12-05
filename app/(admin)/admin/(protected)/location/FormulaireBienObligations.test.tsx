@@ -75,7 +75,9 @@ describe('① les flèches : « ▼ » à gauche, « ▲ » à droite — action
     await clic(container.querySelector('[data-famille="logement"]')!);
     for (const sorte of ['pieces', 'etage']) {
       const f = container.querySelector(`[data-champ-fleches="${sorte}"]`) as HTMLElement;
-      expect([...f.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['▼', '▲']);
+      expect([...f.querySelectorAll('button.loc-fleche')].map((b) => b.textContent)).toEqual(['▼', '▲']);
+      expect(f.querySelector('input')?.getAttribute('inputmode')).toBe('numeric'); // (05/12/2026) pavé numérique, « ABC » dans le champ
+      expect(f.querySelector('.clv-bascule')?.textContent).toBe('ABC');
     }
   });
 });

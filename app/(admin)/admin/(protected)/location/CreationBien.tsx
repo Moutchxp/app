@@ -65,6 +65,8 @@ import { CHAMPS_DU_CHEMIN, champsRemplisDuChemin, messageEffacement, restreindre
 import { LIBELLE_PORTE, lireCleAnnexe, manquesAnnexe, manquesBien as manquesBienComplement, titreBienPrincipal } from '../../../../lib/location/complement/catalogue';
 import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
 import { Libelle } from './ChampsComplement';
+import { SaisieClavier } from '../_composants/SaisieClavier';
+import { clavierDuChamp } from '../../../../lib/location/claviers';
 import { chargerInfoComplement, phraseEnvoi, proprietairesDesCartes, suiteComplement, type InfoComplement } from './complementFormulaire';
 
 /**
@@ -519,7 +521,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const recherche = useLecture<ResultatPortefeuille[]>(terme.length >= 2 ? `proprietairesRecherche=${encodeURIComponent(terme)}` : null);
 
   const champ = (k: Champ, mot: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}, aide?: string, apres?: React.ReactNode) => (
-    <label className={`loc-champ${apres ? ' loc-champ--manque' : ''}`}>{mot}{props.inputMode === 'decimal' ? <ChampNombre value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} />}
+    // 🔴 (Arno, 05/12/2026) le clavier adapté au champ : surfaces au pavé décimal, n° de lot en chiffres, n° de porte / de place à notre pavé « 0-9 + A-F »
+    <label className={`loc-champ${apres ? ' loc-champ--manque' : ''}`}>{mot}<SaisieClavier clavier={clavierDuChamp(k, props.inputMode === 'decimal' ? 'nombre' : undefined)}>{props.inputMode === 'decimal' ? <ChampNombre value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} />}</SaisieClavier>
       {aide !== undefined && <small className="loc-aide">{aide}</small>}{apres}</label>
   );
   const choix = (k: Champ, mot: string, options: readonly string[]) => (
@@ -1374,8 +1377,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         <div className="loc-grille loc-grille--debut loc-grille--copro" data-ligne-copro>
           {champ('numLotCopro', 'N° de lot (règlement de copropriété)')}
           {montre('avecIdFiscal') && <label className="loc-champ" data-id-fiscal>ID fiscal du bien
-            <input value={b.idFiscal} inputMode="numeric" maxLength={60} placeholder="ex. 921234567890" aria-describedby="loc-id-fiscal-aide"
-              onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, idFiscal: val })); }} />
+            <SaisieClavier clavier="numeric"><input value={b.idFiscal} inputMode="numeric" maxLength={60} placeholder="ex. 921234567890" aria-describedby="loc-id-fiscal-aide"
+              onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, idFiscal: val })); }} /></SaisieClavier>
             <small className="loc-aide loc-aide--long" id="loc-id-fiscal-aide">Sur l’avis de taxe foncière</small>
             {idFiscalInhabituel(b.idFiscal) && <small className="loc-aide loc-aide--long loc-aide--avert" role="status" data-id-fiscal-avert>{AVERTISSEMENT_ID_FISCAL}</small>}
           </label>}
@@ -1475,7 +1478,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                   {(['numLotCopro', 'porte'] as const).map((k) => (
                     <label key={k} className="loc-champ">
                       {k === 'numLotCopro' ? 'N° de lot' : estParking(a.categorie) ? 'N° de place' : LIBELLE_PORTE}
-                      <input value={a[k]} onChange={(e) => { const val = e.target.value; changerAnnexe(i, (x) => ({ ...x, [k]: val })); }} />
+                      <SaisieClavier clavier={clavierDuChamp(k)}><input value={a[k]} onChange={(e) => { const val = e.target.value; changerAnnexe(i, (x) => ({ ...x, [k]: val })); }} /></SaisieClavier>
                     </label>
                   ))}
                 </div>

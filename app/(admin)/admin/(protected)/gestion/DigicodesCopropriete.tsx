@@ -2,6 +2,7 @@
 
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
+import { SaisieClavier } from '../_composants/SaisieClavier';
 import { avertissementApresSaisie, avertissementApresSaisieDeLAdresse, avertissementsDeLAdresse, avertissementsDesBatiments, batimentDe, connusAutresAdresses, connusPourAdresse, LIBELLE_BATIMENT_CAGE, menuBatiments, nomenclatureEnPlace, type AvertissementBatiment, type BatimentConnu, type Nomenclature } from '../../../../lib/gestion/batimentsCopropriete';
 import { adresseImmeuble } from '../../../../lib/gestion/syndics';
 import { codeDigicodeTropLong, majusculesBatiment, majusculesDigicode, MAX_CODE_DIGICODE, TEXTE_LIMITE_CODE_DIGICODE } from '../../../../lib/location/digicodeImmeuble';
@@ -86,8 +87,9 @@ export function ChampCodeDigicode({ valeur, onCode, ...props }: { valeur: string
   const v = majusculesDigicode(valeur ?? '');
   const depasse = trop || codeDigicodeTropLong(v);
   return (<>
-    <input {...props} value={v} aria-invalid={depasse || undefined}
-      onChange={(e) => { const c = majusculesDigicode(e.target.value); if (c.length > MAX_CODE_DIGICODE) { setTrop(true); return; } setTrop(false); onCode(c); }} />
+    {/* 🔴 (Arno, 05/12/2026) sur écran tactile, notre pavé « 0-9 + A-F » (Effacer, OK, ABC) ; chaque touche passe par CE onChange (majuscules, limite) */}
+    <SaisieClavier clavier="pave"><input {...props} value={v} aria-invalid={depasse || undefined}
+      onChange={(e) => { const c = majusculesDigicode(e.target.value); if (c.length > MAX_CODE_DIGICODE) { setTrop(true); return; } setTrop(false); onCode(c); }} /></SaisieClavier>
     <span className="ccd-pied" data-ccd-pied>
       {depasse && <span className="ccd-trop" role="alert" data-ccd-trop>{TEXTE_LIMITE_CODE_DIGICODE}</span>}
       <span className="ccd-compteur" data-ccd-compteur>{v.length}/{MAX_CODE_DIGICODE}</span></span>
@@ -106,6 +108,9 @@ label:not(.dcp-champ):has(> .ccd-pied){padding-bottom:1.25em}
 .ccd-compteur{color:var(--color-svv-muted);font-variant-numeric:tabular-nums;margin-left:auto}
 .ccd-trop{color:var(--color-svv-red);font-weight:700}
 .dcp-champ-code .ccd-pied{width:calc(15ch + 20px);max-width:100%;flex-wrap:wrap}
+/* 🔴 (Arno, 05/12/2026) le champ enveloppé (bouton « ABC / 123 », pavé) garde la largeur de 15 caractères ; sur écran tactile, la place du bouton en plus */
+.dcp-champ-code .clv-saisie{width:calc(15ch + 20px);max-width:100%}
+@media (pointer:coarse){.dcp-champ-code .clv-saisie--bascule,.dcp-champ.dcp-champ-code .clv-saisie--bascule > input{width:calc(15ch + 88px)}}
 `;
 
 export function avecTousLesBatiments(lignes: readonly LigneBatiment[], connus: readonly Pick<BatimentConnu, 'cle' | 'libelle'>[], deja: ReadonlySet<string> = new Set()): LigneBatiment[] {

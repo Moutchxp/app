@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ChampNombre } from './ChampNombre';
+import { SaisieClavier } from '../_composants/SaisieClavier';
 import {
   BULLE_TRANSITION, REGLAGE_ANNEE_TF_DEFAUT, anneeAvisParDefaut, derniereTf, enPeriodeTransition, jourDeLEcran, ligneDeLAnnee, lireAnneeTf, lireMontantTf,
   montantTfFr, verifierSaisieTf, type LigneTf, type ReglageAnneeTf,
@@ -111,8 +112,8 @@ export function ChampMontantTf({ valeur, onChange, libelle, repere, intitule }: 
       <span className="tf-montant-libelle">{libelle}</span>
       <span className="tf-montant-colonne">
         {intitule !== undefined && <span className="tf-montant-intitule" data-tf-montant-intitule>{intitule}</span>}
-        <span className="tf-montant-saisie"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250"
-          onChange={(e) => onChange(e.currentTarget.value)} onKeyDown={sansEnvoiParEntree} /><span aria-hidden="true">€</span></span>
+        <span className="tf-montant-saisie"><SaisieClavier clavier="decimal"><ChampNombre decimales={2} value={valeur} placeholder="ex. 1 250"
+          onChange={(e) => onChange(e.currentTarget.value)} onKeyDown={sansEnvoiParEntree} /></SaisieClavier><span aria-hidden="true">€</span></span>
       </span>
     </label>
   );
@@ -277,6 +278,7 @@ export const CSS_TAXE_FONCIERE = `
 @media (max-width:420px){ .tf-champs{grid-template-columns:minmax(0,1fr);grid-template-areas:"lib" "mont" "an"} }
 .tf-montant-saisie{display:flex;align-items:center;gap:6px;min-width:0}
 .tf-montant-saisie input{flex:1;min-width:calc(9ch + 36px)}
+.tf-montant-saisie > .clv-saisie{flex:1;min-width:0}
 .tf-champs .tf-annee-champ input.tf-annee-saisie{width:calc(4.6ch + 40px);max-width:none;min-width:0;font-variant-numeric:tabular-nums;box-sizing:border-box}
 /* 🔴 (Arno, 04/12/2026) la période de transition : l'année en ROUGE (le rouge de l'application), avec sa bulle d'aide — rien n'est bloqué */
 .tf-annee-champ input.tf-annee-transition{color:var(--color-svv-red);font-weight:800}

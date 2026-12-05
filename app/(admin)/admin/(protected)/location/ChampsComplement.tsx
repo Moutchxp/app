@@ -3,6 +3,8 @@
 import { intituleAdresse, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
 import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
+import { SaisieClavier } from '../_composants/SaisieClavier';
+import { clavierDuChamp } from '../../../../lib/location/claviers';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — UN CHAMP, DANS LA MODALE (Arno, 05/12/2026) ══════════════════════════════════════════════════════════════════
@@ -71,7 +73,8 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
         : d.type === 'email' ? { maxLength: 254 } : d.type === 'telephone' ? { maxLength: 20 } : { maxLength: d.max ?? 100 };
       return (
         <label className="cpl-champ" htmlFor={id} data-champ={d.cle}>{libelle}
-          <input id={id} type={type} value={val(d.cle)} onChange={(e) => onChange(d.cle, e.target.value)} {...extra} />
+          {/* 🔴 (Arno, 05/12/2026) le clavier adapté : chiffres (+ « ABC »), téléphone, ou notre pavé « 0-9 + A-F » (digicode, porte, place) */}
+          <SaisieClavier clavier={clavierDuChamp(d.cle, d.type)}><input id={id} type={type} value={val(d.cle)} onChange={(e) => onChange(d.cle, e.target.value)} {...extra} /></SaisieClavier>
           {aide}
         </label>
       );

@@ -1300,7 +1300,7 @@ describe('ADRESSES : une seule présentation de ligne pour les 4 états', () => 
   it('la couleur : seul le texte d’une adresse « Nouvelle » est en bleu (classe fcp-adr-nouvelle, couleur du thème)', async () => {
     await ouvrir4();
     expect(lignes().map((li) => li.classList.contains('fcp-adr-nouvelle'))).toEqual([false, false, false, true]);
-    expect(document.querySelector('style')?.textContent ?? [...document.querySelectorAll('style')].map((x) => x.textContent).join('')).toContain('.fcp-adr-nouvelle .fcp-adr-texte{color:var(--color-svv-blue)');
+    expect([...document.querySelectorAll('style')].map((x) => x.textContent).join('')).toContain('.fcp-adr-nouvelle .fcp-adr-texte{color:var(--color-svv-blue)'); // (05/12/2026) toutes les feuilles (celle des claviers s'ajoute)
   });
   it('« Vérifier » sur une adresse déjà vérifiée et sur la principale : l’examen, « Confirmer » ; la confirmation part avec « Valider » (la principale : non retirable)', async () => {
     const avant = global.fetch;
@@ -1370,7 +1370,7 @@ describe('le champ de digicode : limité à 15, compteur, message, rien de coup�
     await ouvrir();
     const champ = $('[data-dcp-code-commun]') as HTMLInputElement;
     expect(champ.hasAttribute('maxlength')).toBe(false); // un maxLength couperait un collage en silence
-    const pied = () => champ.nextElementSibling as HTMLElement;
+    const pied = () => champ.closest('.clv-saisie')!.nextElementSibling as HTMLElement; // (05/12/2026) le champ est enveloppé (claviers)
     await taper(champ, 'a1b2c3d4');
     expect([champ.value, pied().querySelector('[data-ccd-compteur]')!.textContent, pied().querySelector('[data-ccd-trop]')]).toEqual(['A1B2C3D4', '8/15', null]);
     await taper(champ, 'A1B2C3D4E5F6G7H');

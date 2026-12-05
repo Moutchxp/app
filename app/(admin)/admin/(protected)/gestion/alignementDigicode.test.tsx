@@ -27,7 +27,9 @@ describe('le compteur « 0/15 » ne pousse plus la case', () => {
     const c = document.createElement('div'); document.body.appendChild(c); const r = createRoot(c);
     await act(async () => { r.render(createElement('label', { className: 'dcp-champ' }, createElement(ChampCodeDigicode, { valeur: 'ab1', onCode: () => {} }))); });
     const label = c.querySelector('label')!;
-    expect([...label.children].map((x) => x.tagName + (x.className ? `.${x.className}` : ''))).toEqual(['INPUT', 'SPAN.ccd-pied']);
+    // (05/12/2026) le champ est enveloppé avec son bouton « ABC » (pavé « 0-9 + A-F ») ; le compteur reste à côté
+    expect([...label.children].map((x) => x.tagName + (x.className ? `.${x.className}` : ''))).toEqual(['SPAN.clv-saisie clv-saisie--bascule', 'SPAN.ccd-pied']);
+    expect(label.querySelector('.clv-saisie > input[data-clavier="pave"]')).not.toBeNull();
     expect(label.querySelector('[data-ccd-compteur]')?.textContent).toBe('3/15');
     act(() => r.unmount()); c.remove();
   });

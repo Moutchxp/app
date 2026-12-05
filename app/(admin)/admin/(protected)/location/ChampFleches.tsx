@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
+import { SaisieClavier } from '../_composants/SaisieClavier';
 import { etageEnNombre, etageAffiche, etagePossible, pasEtage, pasPieces, piecesPossible } from '../../../../lib/location/pasChamp';
 
 /**
@@ -30,7 +31,8 @@ export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, ai
   return (
     <label className="loc-champ" data-champ-fleches={sorte}>{libelle}
       <span className="loc-fleches">
-        <input value={valeur} placeholder={placeholder} inputMode={etage ? 'text' : 'numeric'}
+        {/* 🔴 (Arno, 05/12/2026) le pavé numérique par défaut (étage compris) ; « ABC » dans le champ pour « RDC », « 3e » */}
+        <SaisieClavier clavier="numeric"><input value={valeur} placeholder={placeholder} inputMode="numeric"
           onChange={(e) => onChange(e.target.value)}
           onBlur={() => { if (etage && valeur.trim() === '0') onChange(etageAffiche(0)); }}
           onKeyDown={(e) => {
@@ -39,7 +41,7 @@ export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, ai
               const sens = e.key === 'ArrowUp' ? 1 : -1;
               if (possible(sens)) { e.preventDefault(); poser(pas(sens)); }
             }
-          }} />
+          }} /></SaisieClavier>
         <span className="loc-fleches-boutons">
           {/* 🔴 (Arno, 04/12/2026) « ▼ » à gauche, « ▲ » à droite : seule la place change (action, style, ordre de tabulation = ordre visuel) */}
           <button type="button" className="loc-fleche" aria-label={mots[1]} title={mots[1]} disabled={!possible(-1)} onClick={() => poser(pas(-1))} data-fleche="bas">▼</button>
@@ -54,6 +56,7 @@ export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, ai
 export const CSS_CHAMP_FLECHES = `
 .loc-fleches{display:flex;align-items:center;gap:8px;min-width:0}
 .loc-fleches input{flex:1 1 auto;min-width:0}
+.loc-fleches > .clv-saisie{flex:1 1 auto;min-width:0}
 .loc-fleches-boutons{display:flex;gap:6px;flex:0 0 auto}
 .loc-fleche{width:44px;height:44px;border-radius:999px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:.9rem;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
 .loc-fleche:hover:not(:disabled){border-color:var(--color-svv-ink)}

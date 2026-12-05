@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { SaisieClavier } from '../_composants/SaisieClavier';
 import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { communeAffichee } from '../../../../lib/adresse/libelleAffiche';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -96,8 +97,8 @@ export function AdresseBien({ valeur, onChange, etiquette, manque, id, nom = 'ad
               onClick={() => onChange((x) => ({ ...x, nature: 'liste', horsListeConfirme: false, verifiee: false, sansNumeroConfirme: false }))}>Revenir aux suggestions</button>
           </div>
           <label className="loc-champ">Code postal
-            <input value={valeur.codePostal} inputMode="numeric" maxLength={5} data-adresse-cp
-              onChange={(e) => { const v = codePostalFormate(e.target.value); onChange((x) => ({ ...x, codePostal: v })); }} /></label>
+            <SaisieClavier clavier="numeric"><input value={valeur.codePostal} inputMode="numeric" maxLength={5} data-adresse-cp
+              onChange={(e) => { const v = codePostalFormate(e.target.value); onChange((x) => ({ ...x, codePostal: v })); }} /></SaisieClavier></label>
           <label className="loc-champ">Commune
             <input value={valeur.commune} data-adresse-commune
               onChange={(e) => { const v = communeEnSaisie(e.target.value); onChange((x) => ({ ...x, commune: v })); }} /></label>

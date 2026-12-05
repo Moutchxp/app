@@ -3,6 +3,7 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { ContexteEditionTracee } from './editionTracee';
+import { SaisieClavier } from '../_composants/SaisieClavier';
 import { changementsCarte, saisieDesChangements, type ChangementChamp } from '../../../../lib/gestion/traceFiche';
 import { createPortal } from 'react-dom';
 import {
@@ -1159,8 +1160,9 @@ export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, 
           <div className="cp-champ cp-champ--duo">
             <label className="cp-duo-part">
               <span className="cp-champ-mot">Code postal</span>
-              <input className="cp-saisie" value={codePostal} inputMode="numeric" maxLength={5} data-adresse-cp
-                onChange={(e) => setCodePostal(codePostalFormate(e.target.value))} />
+              {/* 🔴 (Arno, 05/12/2026) le pavé numérique, « ABC » dans le champ pour revenir aux lettres */}
+              <SaisieClavier clavier="numeric"><input className="cp-saisie" value={codePostal} inputMode="numeric" maxLength={5} data-adresse-cp
+                onChange={(e) => setCodePostal(codePostalFormate(e.target.value))} /></SaisieClavier>
               {manqueDe('codePostal')}
             </label>
             <label className="cp-duo-part">

@@ -6,11 +6,13 @@
  *
  * LA PAGE PUBLIQUE N'AFFICHE AUCUNE DONNÉE DE NOTRE BASE, sauf l'adresse du bien, le prénom et le nom du destinataire (pour qu'il reconnaisse
  * sa demande) ; les blocs demandés sont VIDES. Seules exceptions : ce que le propriétaire vient lui-même de taper, renvoyé avec un message
- * quand une valeur est refusée. Aucun script (CSP `script-src 'none'`) : un formulaire HTML ordinaire, lisible sur téléphone.
+ * quand une valeur est refusée. Un formulaire HTML ordinaire, lisible sur téléphone ; deux petits scripts à nous seulement (auto-complétion
+ * d'adresse, claviers), autorisés par leur empreinte (CSP).
  */
 import { createHash } from 'node:crypto';
 import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
+import { avecBascule, clavierDuChamp, CSS_CLAVIERS, MOTS_PAVE, TOUCHES_PAVE, type Clavier } from '../claviers';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
 /** Le message de la page neutre — le même pour un jeton inconnu, expiré, fermé, modifié, ou une limite atteinte. */
@@ -60,12 +62,38 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
     }
     default: {
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
-      const extra = d.type === 'entier' ? ' inputmode="numeric" maxlength="2"' : d.type === 'nombre' ? ' inputmode="decimal" maxlength="12"'
+      const extra = d.type === 'entier' ? ' maxlength="2"' : d.type === 'nombre' ? ' maxlength="12"'
         : d.type === 'email' ? ' maxlength="254" autocomplete="email"' : d.type === 'telephone' ? ' maxlength="20" autocomplete="tel"'
         : d.type === 'texte' ? ` maxlength="${d.max ?? 100}"` : '';
-      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}>${aide}${msg}</label>`;
+      const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}`);
+      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}${saisie}${aide}${msg}</label>`;
     }
   }
+}
+
+/**
+ * 🔴🔴 (Arno, 05/12/2026) le clavier adapté : `inputmode` (chiffres, décimal, téléphone) ; notre pavé « 0-9 + A-F » (`data-clavier="pave"`) ; le bouton
+ * « ABC / 123 » DANS le champ (visible sur écran tactile seulement). `debut` : l'`<input` sans son `>`. PUR.
+ */
+export function saisieClavierHtml(clavier: Clavier | null, debut: string): string {
+  if (clavier === null) return `${debut}>`;
+  const mode = clavier === 'pave' ? ' autocapitalize="characters" autocomplete="off"' : ` inputmode="${clavier}"`;
+  const champ = `${debut}${mode} data-clavier="${clavier}">`;
+  if (!avecBascule(clavier)) return `<span class="clv-saisie">${champ}</span>`;
+  const annonce = clavier === 'pave' ? MOTS_PAVE.abcAnnonce : MOTS_PAVE.versLettres;
+  return `<span class="clv-saisie clv-saisie--bascule">${champ}<button type="button" class="clv-bascule" aria-label="${annonce}" title="${annonce}" data-bascule="lettres">ABC</button></span>`;
+}
+
+/** NOTRE pavé « 0-9 + A-F », une fois par page, caché tant qu'aucun champ ne l'ouvre (écran tactile). PUR. */
+export function paveHtml(): string {
+  const t = (attr: string, classe: string, annonce: string | null, texte: string): string =>
+    `<button type="button" class="clv-touche${classe}"${annonce !== null ? ` aria-label="${annonce}"` : ''} ${attr}>${texte}</button>`;
+  return `<div class="clv-pave" role="group" aria-label="${MOTS_PAVE.groupe}" data-pave hidden><div class="clv-pave-grille">`
+    + TOUCHES_PAVE.map((x) => t(`data-touche="${x}"`, /[A-F]/.test(x) ? ' clv-touche--lettre' : '', null, x)).join('')
+    + t('data-touche-abc', ' clv-touche--action', MOTS_PAVE.abcAnnonce, MOTS_PAVE.abc)
+    + t('data-touche-effacer', ' clv-touche--action clv-touche--effacer', MOTS_PAVE.effacerAnnonce, `<span aria-hidden="true">⌫ </span>${MOTS_PAVE.effacer}`)
+    + t('data-touche-ok', ' clv-touche--action clv-touche--ok', MOTS_PAVE.okAnnonce, MOTS_PAVE.ok)
+    + '</div></div>';
 }
 
 const CSS_PAGE = `
@@ -94,7 +122,8 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cab-prop:hover,.cab-prop:focus-visible{background:var(--color-svv-field);outline:none}
 .cab-vide{padding:.45rem .6rem;color:var(--color-svv-muted)}
 .cpl-adresse-choix{margin:0;font-size:.95rem;font-weight:700;color:var(--color-svv-ink)}
-${CSS_CHAMPS_COMPLEMENT}`;
+${CSS_CHAMPS_COMPLEMENT}
+${CSS_CLAVIERS}`;
 
 /**
  * 🔴🔴 LE SEUL SCRIPT DE LA PAGE (Arno, 05/12/2026) : l'auto-complétion d'adresse. Écrit ici, en ligne, autorisé par SON empreinte (CSP) ; il n'appelle
@@ -122,10 +151,51 @@ fetch(relais+'?q='+encodeURIComponent(q),{credentials:'omit',cache:'no-store',re
 saisie.addEventListener('keydown',function(e){if(e.key==='Escape')fermer();});
 });})();`;
 
+/**
+ * 🔴🔴 LE SCRIPT DES CLAVIERS (Arno, 05/12/2026) : écrit ici, sans bibliothèque, autorisé par SON empreinte (CSP). Il bascule « ABC / 123 » et mène
+ * NOTRE pavé (écran tactile seulement) ; chaque touche pose la valeur comme une frappe (le formulaire l'envoie comme une saisie clavier). Aucun style
+ * en ligne : seulement des classes et l'attribut `hidden`.
+ */
+export const SCRIPT_CLAVIERS = `(function(){
+var tactile=!!(window.matchMedia&&window.matchMedia('(pointer: coarse)').matches);
+var pave=document.querySelector('[data-pave]');var actif=null;
+function garder(e){e.preventDefault();}
+function lettres(el){return el.getAttribute('data-lettres')==='1';}
+function fermer(){if(!pave)return;pave.hidden=true;actif=null;document.documentElement.classList.remove('clv-pave-ouvert');}
+function ouvrir(el){if(!pave)return;actif=el;pave.hidden=false;document.documentElement.classList.add('clv-pave-ouvert');
+(window.requestAnimationFrame?window.requestAnimationFrame.bind(window):function(f){setTimeout(f,0);})(function(){if(el.scrollIntoView)el.scrollIntoView({block:'center',behavior:'smooth'});});}
+function poser(el,v,c){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));try{el.setSelectionRange(c,c);}catch(x){}}
+function basculer(el,b){var vers=!lettres(el);el.setAttribute('data-lettres',vers?'1':'0');
+el.setAttribute('inputmode',vers?'text':el.getAttribute('data-clavier-normal'));
+b.textContent=vers?'123':'ABC';b.setAttribute('data-bascule',vers?'chiffres':'lettres');
+var a=vers?'${MOTS_PAVE.versChiffres}':(el.getAttribute('data-clavier')==='pave'?'${MOTS_PAVE.abcAnnonce}':'${MOTS_PAVE.versLettres}');b.setAttribute('aria-label',a);b.setAttribute('title',a);
+if(vers)fermer();el.blur();el.focus();}
+Array.prototype.forEach.call(document.querySelectorAll('input[data-clavier]'),function(el){
+var c=el.getAttribute('data-clavier');var normal=c==='pave'?(tactile?'none':'text'):c;el.setAttribute('data-clavier-normal',normal);
+if(c==='pave'&&tactile)el.setAttribute('inputmode','none');
+var b=el.parentNode.querySelector('[data-bascule]');
+if(b){b.addEventListener('pointerdown',garder);b.addEventListener('mousedown',garder);b.addEventListener('click',function(){basculer(el,b);});}
+if(c==='pave'){el.addEventListener('focus',function(){if(tactile&&!lettres(el))ouvrir(el);});
+el.addEventListener('click',function(){if(tactile&&!lettres(el)&&actif!==el)ouvrir(el);});}});
+if(pave){
+Array.prototype.forEach.call(pave.querySelectorAll('button'),function(t){t.addEventListener('pointerdown',garder);t.addEventListener('mousedown',garder);});
+pave.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('button'):null;if(!t||!actif)return;var el=actif;var v=el.value;
+var d=el.selectionStart==null?v.length:el.selectionStart;var f=el.selectionEnd==null?d:el.selectionEnd;
+if(t.hasAttribute('data-touche')){var k=t.getAttribute('data-touche');var n=v.slice(0,d)+k+v.slice(f);if(el.maxLength>0&&n.length>el.maxLength)return;poser(el,n,d+k.length);}
+else if(t.hasAttribute('data-touche-effacer')){if(f>d)poser(el,v.slice(0,d)+v.slice(f),d);else if(d>0)poser(el,v.slice(0,d-1)+v.slice(d),d-1);}
+else if(t.hasAttribute('data-touche-ok')){fermer();el.blur();}
+else if(t.hasAttribute('data-touche-abc')){var b=el.parentNode.querySelector('[data-bascule]');if(b)basculer(el,b);}});
+pave.addEventListener('keydown',function(e){if(e.key==='Escape')fermer();});
+function dehors(e){if(pave.hidden||!actif)return;var t=e.target;if(pave.contains(t)||actif.parentNode.contains(t))return;fermer();}
+document.addEventListener('pointerdown',dehors,true);document.addEventListener('focusin',dehors,true);}
+})();`;
+
 /** Les empreintes du seul bloc de style et du seul script : la CSP n'autorise qu'eux (aucun autre style, aucun autre script, aucun domaine tiers). */
 const HASH_CSS = createHash('sha256').update(CSS_PAGE, 'utf8').digest('base64');
 const HASH_SCRIPT = createHash('sha256').update(SCRIPT_ADRESSE, 'utf8').digest('base64');
-export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+const HASH_SCRIPT_CLAVIERS = createHash('sha256').update(SCRIPT_CLAVIERS, 'utf8').digest('base64');
+// 🔴 (05/12/2026) les mêmes directives qu'avant ; seule l'empreinte de NOTRE script des claviers s'ajoute (aucun script tiers, rien d'« unsafe »)
+export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}' 'sha256-${HASH_SCRIPT_CLAVIERS}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 /** Les en-têtes de toute réponse de la page publique (formulaire, merci, page neutre). */
 export function entetesPublics(): Record<string, string> {
@@ -148,7 +218,8 @@ function page(titre: string, corps: string): string {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
     + `<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${echapper(titre)}</title>`
     + `<style>${CSS_PAGE}</style></head><body><main class="cpl-page"><header class="cpl-entete"><span class="cpl-marque">CRITERIMMO</span>`
-    + `<span class="cpl-service">Service Gestion</span></header>${corps}</main>${corps.includes('data-adresse-auto') ? `<script>${SCRIPT_ADRESSE}</script>` : ''}</body></html>`;
+    + `<span class="cpl-service">Service Gestion</span></header>${corps}</main>${corps.includes('data-clavier="pave"') ? paveHtml() : ''}`
+    + `${corps.includes('data-adresse-auto') ? `<script>${SCRIPT_ADRESSE}</script>` : ''}${corps.includes('data-bascule=') ? `<script>${SCRIPT_CLAVIERS}</script>` : ''}</body></html>`;
 }
 
 export function pageNeutre(): string {
