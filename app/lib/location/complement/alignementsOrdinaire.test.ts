@@ -11,7 +11,7 @@ const D: DonneesMailDemande = { prenom: null, nom: 'Bercier', civilite: 'M.', ad
 
 describe('les intitulés', () => {
   it('« Date de la dernière assemblée générale ordinaire » : le même intitulé au formulaire du bien et dans les compléments', () => {
-    expect(LIBELLE_AG).toBe('Date de la dernière assemblée générale ordinaire');
+    expect(LIBELLE_AG).toBe('Dernière assemblée générale ordinaire'); // 🔴 Arno (05/12/2026) — avant : « Date de la dernière… »
     expect(descripteur('derniereAg')?.libelle).toBe(LIBELLE_DERNIERE_AG);
     expect(LIBELLE_DERNIERE_AG).toBe(LIBELLE_AG);
     expect(descripteur('porte')?.libelle).toBe(LIBELLE_PORTE);
@@ -20,15 +20,15 @@ describe('les intitulés', () => {
   it('la page : « ordinaire » en ROUGE, « (si concerné) » après précision d’accès et surface extérieure', () => {
     const h = pageFormulaire({ adresse: 'x', prenom: null, nom: 'N', civilite: 'M.', famille: 'logement', champs: ['derniereAg', 'precisionAcces', 'surfaceExterieureM2'],
       action: '/a', actionArret: '/b', csrf: 'c' });
-    expect(h).toContain('Date de la dernière assemblée générale <span class="cpl-ordinaire">ordinaire</span></span>');
+    expect(h).toContain('Dernière assemblée générale <span class="cpl-ordinaire">ordinaire</span></span>');
     expect(h).toContain('>Précision d’accès (si concerné)</span>');
     expect(h).toContain('>Surface extérieure (m²) (si concerné)</span>');
     expect(libellePage(descripteur('etage')!)).toBe('Étage');
     expect(h).toContain('.cpl-ordinaire{color:var(--color-svv-red);font-weight:800}');
   });
   it('le mail : « ORDINAIRE » en majuscules en texte brut, en ROUGE dans le HTML ; l’encart « Logement loué »', () => {
-    expect(texteDemande(D)).toContain('  – Logement loué : N° de porte (si numéro affiché sur la porte), date de la dernière assemblée générale ORDINAIRE');
-    expect(htmlDemande(D, '')).toContain('date de la dernière assemblée générale <span style="color:#a30402;font-weight:bold">ordinaire</span>');
+    expect(texteDemande(D)).toContain('  – Logement loué : N° de porte (si numéro affiché sur la porte), dernière assemblée générale ORDINAIRE');
+    expect(htmlDemande(D, '')).toContain('dernière assemblée générale <span style="color:#a30402;font-weight:bold">ordinaire</span>');
   });
   it('l’encart unique : le titre selon la famille ; sans famille, « Le bien loué »', () => {
     expect(['logement', 'local', 'parking', null].map((f) => titreBienPrincipal(f as never))).toEqual(['Logement loué', 'Local loué', 'Parking loué', 'Le bien loué']);

@@ -109,7 +109,7 @@ describe('🔴 bloc 6 : la date d’AG alignée ; « Entretien à prévoir »', 
     await remplirMinimum();
     const ligne = container.querySelector('[data-ligne-epoque]') as HTMLElement;
     expect(ligne.classList.contains('loc-grille--debut')).toBe(true);
-    expect([...ligne.querySelectorAll(':scope > label')].map((l) => l.firstChild?.textContent)).toEqual(['Époque de construction', 'Chauffage', 'Date de la dernière assemblée générale ordinaire']);
+    expect([...ligne.querySelectorAll(':scope > label')].map((l) => l.firstChild?.textContent)).toEqual(['Époque de construction', 'Chauffage', 'Dernière assemblée générale ordinaire']);
     const css = [...container.querySelectorAll('style')].map((x) => x.textContent).join('');
     expect(css).toContain('.loc-ample .loc-grille.loc-grille--debut{align-items:start}');
   });

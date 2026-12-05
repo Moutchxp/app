@@ -75,7 +75,8 @@ const LOGEMENT_LOCAL: readonly Famille[] = ['logement', 'local'];
 
 /** 🔴 (Arno, 05/12/2026) les intitulés communs (formulaire, modale, page, suivi, mail) */
 export const LIBELLE_PORTE = 'N° de porte (si numéro affiché sur la porte)';
-export const LIBELLE_DERNIERE_AG = 'Date de la dernière assemblée générale ordinaire';
+// 🔴 Arno (05/12/2026) — « Dernière assemblée générale ordinaire » (avant : « Date de la dernière… ») ; « ordinaire » en rouge partout
+export const LIBELLE_DERNIERE_AG = 'Dernière assemblée générale ordinaire';
 /** Le mot mis en ROUGE dans un intitulé (« ordinaire ») : les morceaux à afficher. PUR. */
 export function morceauxLibelle(libelle: string): { texte: string; rouge: boolean }[] {
   return libelle.split(/(ordinaire)/).filter((x) => x !== '').map((x) => ({ texte: x, rouge: x === 'ordinaire' }));
