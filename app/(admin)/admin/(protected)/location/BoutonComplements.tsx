@@ -7,8 +7,9 @@ import { useRaccourcisInitiaux } from './RaccourcisInitiaux';
 
 /**
  * 🔴🔴 Arno (05/12/2026) — le raccourci « Compléments propriétaires » de la ligne de l'accueil Location (même style que « Entretiens », « Taxe
- * foncière »…) : il ouvre le suivi, porte le nombre de lignes À TRAITER (en attente + retour partiel + valeurs proposées à valider, sans doublon), et
- * ne s'affiche PAS quand il n'y a rien à traiter (le suivi reste accessible par « Outils de suivi »).
+ * foncière »…) : il ouvre le suivi, porte le nombre de lignes À TRAITER (en attente + retour partiel + valeurs proposées à valider, sans doublon).
+ * 🔴🔴 (Arno, 05/12/2026, plus tard) la tuile des « Outils de suivi » est retirée : ce raccourci est le SEUL accès au suivi — il est TOUJOURS affiché
+ * (ce suivi n'a pas d'interrupteur, il compte comme actif) ; la pastille seulement s'il y a quelque chose à traiter (rouge : nouvelle réponse ; grise sinon).
  */
 export const TITRE_COMPLEMENTS = 'Compléments propriétaires';
 export const detailPastilleComplements = (n: number): string => `${n} demande${n > 1 ? 's' : ''} à traiter : en attente, retour partiel, relances annulées par le propriétaire ou information à valider`;
@@ -39,16 +40,16 @@ export function useATraiterComplements(): number {
 
 export function BoutonComplements() {
   const { aTraiter, nouvelles } = usePastilleComplements();
-  if (aTraiter === 0 && nouvelles === 0) return null;
   const rouge = nouvelles > 0;
-  const detail = rouge ? detailNouvellesReponses(nouvelles) : detailPastilleComplements(aTraiter);
+  const pastille = rouge || aTraiter > 0;
+  const detail = rouge ? detailNouvellesReponses(nouvelles) : aTraiter > 0 ? detailPastilleComplements(aTraiter) : null;
   return (
     <a className="svv-btn svv-btn-outline gst-btn bvp" href={rouge ? '/admin/location/complements?nouvelle=1' : '/admin/location/complements'} data-bouton-complements
-      title={rouge ? 'Ouvrir la première nouvelle réponse' : 'Ouvrir le suivi « Compléments propriétaires »'} aria-label={`${TITRE_COMPLEMENTS} — ${detail}`}>
+      title={rouge ? 'Ouvrir la première nouvelle réponse' : 'Ouvrir le suivi « Compléments propriétaires »'} aria-label={detail === null ? TITRE_COMPLEMENTS : `${TITRE_COMPLEMENTS} — ${detail}`}>
       <span>{TITRE_COMPLEMENTS}</span>
       <span className="bvp-plein" aria-hidden="true">⤢</span>
-      <span className={`bvp-pastille${rouge ? '' : ' bvp-pastille--grise'}`} data-pastille-complements={rouge ? nouvelles : aTraiter} data-pastille-ton={rouge ? 'rouge' : 'gris'}
-        aria-hidden="true" title={detail}>{rouge ? nouvelles : aTraiter}</span>
+      {pastille && <span className={`bvp-pastille${rouge ? '' : ' bvp-pastille--grise'}`} data-pastille-complements={rouge ? nouvelles : aTraiter} data-pastille-ton={rouge ? 'rouge' : 'gris'}
+        aria-hidden="true" title={detail ?? undefined}>{rouge ? nouvelles : aTraiter}</span>}
       <style>{`${CSS_BOUTON_VINGT_POURCENT}.bvp-pastille.bvp-pastille--grise{background:var(--color-svv-muted);color:var(--color-svv-surface)}`}</style>
     </a>
   );

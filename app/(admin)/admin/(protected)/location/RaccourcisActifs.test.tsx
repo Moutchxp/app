@@ -33,10 +33,18 @@ const modules = (inactifs: Record<string, boolean>) => ({ disponible: true, peut
 const rendre = async (el: React.ReactElement) => { await act(async () => { root.render(el); }); for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 
 describe('« Compléments propriétaires » dans la ligne de raccourcis', () => {
-  it('rien à traiter : AUCUN raccourci', async () => {
-    reponses['complement?pastille=1'] = { aTraiter: 0 };
+  it('🔴🔴 (Arno, 05/12/2026) rien à traiter : le raccourci est TOUJOURS là (seul accès au suivi), SANS pastille ; nom accessible : le titre seul', async () => {
+    reponses['complement?pastille=1'] = { aTraiter: 0, nouvelles: 0 };
     await rendre(createElement(BoutonComplements));
-    expect(container.querySelector('[data-bouton-complements]')).toBeNull();
+    const a = container.querySelector('[data-bouton-complements]') as HTMLAnchorElement;
+    expect(a).not.toBeNull();
+    expect([a.getAttribute('href'), a.querySelector('[data-pastille-complements]'), a.getAttribute('aria-label')]).toEqual(['/admin/location/complements', null, 'Compléments propriétaires']);
+  });
+  it('🔴🔴 toujours là AVANT toute lecture, et quand la lecture échoue (aucune règle « suivi actif » : ce suivi n’a pas d’interrupteur)', async () => {
+    global.fetch = vi.fn(async () => { throw new Error('serveur muet'); }) as unknown as typeof fetch;
+    await rendre(createElement(BoutonComplements));
+    expect(container.querySelector('[data-bouton-complements]')).not.toBeNull();
+    expect(container.querySelector('[data-pastille-complements]')).toBeNull();
   });
   it('🔴 (05/12/2026) rien de NOUVEAU, 3 à traiter : pastille GRISE « 3 », le suivi', async () => {
     reponses['complement?pastille=1'] = { aTraiter: 3, nouvelles: 0 };

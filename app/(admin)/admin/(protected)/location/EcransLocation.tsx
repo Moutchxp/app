@@ -123,9 +123,6 @@ export const BRIQUES_SUIVI = [
     phrase: 'Une feuille par mois : les locations signées, les nouvelles gestions, les mandats perdus, le bas de feuille et les apporteurs du mois.' },
   { cle: 'annee', href: '/admin/location/outils/annee', titre: 'Suivi annuel',
     phrase: 'Le cumul de l’année et ses courbes, les apporteurs, la gestion récurrente, les indicateurs, les négociateurs et l’export .xlsx.' },
-  // 🔴🔴 (Arno, 05/12/2026) le suivi des demandes de compléments envoyées aux propriétaires
-  { cle: 'complements', href: '/admin/location/complements', titre: 'Compléments propriétaires',
-    phrase: 'Les demandes de compléments envoyées aux propriétaires : en attente, retours partiels, complétées ; compléter, relancer, arrêter ou classer.' },
 ] as const;
 
 /**
