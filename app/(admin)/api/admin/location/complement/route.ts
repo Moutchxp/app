@@ -5,6 +5,9 @@ import { validerReponse, type ValeurNormalisee } from '../../../../../lib/locati
 import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprietairesDuLot } from '../../../../../lib/location/complement/demandeRepo';
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
+import {
+  accepterPropose, arreterDemande, classerDemande, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, refuserPropose, relancerMaintenant,
+} from '../../../../../lib/location/complement/suiviRepo';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS AU PROPRIÉTAIRE — LA ROUTE INTERNE (Arno, 05/12/2026 ; docs/COMPLEMENT_PROPRIETAIRE.md) ═══════════════════════
@@ -12,6 +15,9 @@ import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo
  *   · GET  ?proprietaires=1,2 | ?lot=ID → l'identité des propriétaires (ce qui manque), si la page sécurisée est en service, l'adresse de la copie ;
  *   · POST { action: 'creer', … }       → la demande (un seul destinataire, parmi les propriétaires du bien), le mail et sa copie ;
  *   · POST { action: 'identite', … }    → ce que le collaborateur a rempli dans la modale pour un propriétaire (seulement ce qui est vide).
+ *   · GET  ?suivi=1&q=…                  → le suivi « Compléments propriétaires » (compteurs, demandes, champs, historique) ;
+ *   · POST { action: 'completer' | 'accepter' | 'refuser' | 'champs' | 'rythme' | 'arreter' | 'relancer' | 'classer', demandeId, … } → les gestes du
+ *     suivi, chacun journalisé avec son auteur (rien ne s'efface).
  */
 export const runtime = 'nodejs';
 const ENTETES = { 'Cache-Control': 'private, no-store' } as const;
@@ -24,6 +30,7 @@ export async function GET(request: Request): Promise<Response> {
   if ('refus' in g) return g.refus;
   try {
     const u = new URL(request.url);
+    if (u.searchParams.get('suivi') === '1') return json({ etat: 'ok', data: await lireSuivi(u.searchParams.get('q')) });
     const lot = id(u.searchParams.get('lot'));
     const ids = lot !== null ? await proprietairesDuLot(lot)
       : (u.searchParams.get('proprietaires') ?? '').split(',').map(id).filter((x): x is number => x !== null).slice(0, 12);
@@ -76,6 +83,25 @@ export async function POST(request: Request): Promise<Response> {
         ...(typeof val.email === 'string' ? { email: val.email } : {}),
       }, auteur);
       return json({ etat: 'ok', data: r });
+    }
+    const demandeId = id(corps.demandeId);
+    const cle = typeof corps.cle === 'string' ? corps.cle.slice(0, 40) : '';
+    const gestes: Record<string, () => Promise<{ etat: 'ok'; data?: unknown } | { etat: 'refus'; motif: string }>> = {
+      completer: () => completerChamp(demandeId!, cle, Object.fromEntries(Object.entries((corps.valeurs ?? {}) as Record<string, unknown>)
+        .filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 60), (v as string).slice(0, 300)])), auteur),
+      accepter: () => accepterPropose(demandeId!, cle, auteur),
+      refuser: () => refuserPropose(demandeId!, cle, auteur),
+      champs: () => modifierChampsDemandes(demandeId!, Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [], auteur),
+      rythme: () => modifierRythme(demandeId!, corps.rythmeJours, corps.relancesMax, corps.actives, auteur),
+      arreter: () => arreterDemande(demandeId!, auteur),
+      relancer: () => relancerMaintenant(demandeId!, auteur),
+      classer: () => classerDemande(demandeId!, corps.motif, auteur),
+    };
+    const geste = typeof corps.action === 'string' && Object.hasOwn(gestes, corps.action) ? gestes[corps.action] : undefined;
+    if (geste !== undefined) {
+      if (demandeId === null) return json({ etat: 'refus', motif: 'Demande non désignée.' }, 400);
+      const r = await geste();
+      return json(r, r.etat === 'ok' ? 200 : 409);
     }
     return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);
   } catch (e) {

@@ -40,7 +40,7 @@ const monter = async (el: ReturnType<typeof createElement>) => { await act(async
 describe('🔴 Accès à l’annuaire des apporteurs', () => {
   it('la 3ᵉ brique des Outils de suivi : le nombre d’apporteurs, « à rattacher » en orange ; elle mène à la PAGE « Paramètres Location » (onglet Apporteurs)', async () => {
     await monter(createElement(EcranOutils, { administrateur: true }));
-    expect([...container.querySelectorAll('[data-brique]')].map((b) => b.getAttribute('data-brique'))).toEqual(['mois', 'annee', 'annuaire']);
+    expect([...container.querySelectorAll('[data-brique]')].map((b) => b.getAttribute('data-brique'))).toEqual(['mois', 'annee', 'complements', 'annuaire']);
     expect(container.querySelector('[data-compte-apporteurs]')?.textContent).toBe('3 apporteurs · 2 à rattacher');
     expect(container.querySelector('[data-compte-a-rattacher]')?.className).toBe('loc-orange');
     // 🔴 Arno (25/10/2026) — depuis Outils de suivi : une PAGE (lien), plus une modale.

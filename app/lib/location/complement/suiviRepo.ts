@@ -1,0 +1,253 @@
+/**
+ * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — L'OUTIL DE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (code INTERNE ; Arno, 05/12/2026) ══════════════════════════════
+ *
+ * Compteurs (sollicités, en attente, retour partiel, complétée, arrêtée, classée), recherche (propriétaire, bien, adresse, e-mail), et pour
+ * chaque demande : les informations demandées et leur état, l'historique (envoi, relances, ouvertures, réponses), et les gestes — compléter un
+ * champ (au téléphone avec le propriétaire), accepter / refuser une valeur proposée, modifier les informations demandées ou le rythme, arrêter
+ * les relances, relancer maintenant, classer avec un motif obligatoire. Tout geste est journalisé avec son auteur ; RIEN ne s'efface.
+ */
+import { query, withTransaction } from '../../db/client';
+import type { Auteur } from '../../gestion/gestes';
+import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
+import { journaliser as journaliserBien } from '../encartBienRepo';
+import { DPE_NON_SOUMIS } from '../bienComplet';
+import { clesDemandables, descripteur, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { completerIdentite, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
+import { COLONNES_BIEN, envoyerRelance, reclasserDemandesOuvertes } from './traitementRepo';
+
+export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
+export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null; propose: string | null }
+export interface EvenementSuivi { le: string; evenement: string; resultat: string | null; auteur: string | null; ip: string | null; detail: Record<string, unknown> | null }
+export interface DemandeSuivi {
+  id: number; statut: StatutDemande; motifArret: string | null; classementMotif: string | null;
+  lotId: number | null; proprietaireId: number; proprietaire: string; email: string; adresse: string | null;
+  creeLe: string; creePar: string; dernierMailLe: string | null; relancesFaites: number; relancesMax: number | null; rythmeJours: number;
+  relancesActives: boolean; prochaineRelanceLe: string | null; champsDemandes: string[]; champs: ChampSuivi[]; historique: EvenementSuivi[];
+}
+export interface Compteurs { total: number; en_attente: number; retour_partiel: number; completee: number; arretee: number; classee: number }
+
+const lisible = (v: unknown): string | null => {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
+  if (typeof v === 'object') { const a = v as Partial<AdresseSaisie>; return `${a.voie ?? ''}, ${a.codePostal ?? ''} ${a.commune ?? ''}`.trim(); }
+  const s = String(v);
+  const o = descripteur('dpeClasse')?.options?.find((x) => x.valeur === s);
+  return o?.libelle ?? s;
+};
+
+/** La liste du suivi (la plus récente d'abord), filtrée par la recherche, et les compteurs (de tout, sans filtre). */
+export async function lireSuivi(recherche: string | null): Promise<{ disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }> {
+  const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
+  const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0 };
+  if (!ok) return { disponible: false, compteurs: vide, demandes: [] };
+  const { rows: c } = await query<{ statut: StatutDemande; n: number }>(`SELECT statut, count(*)::int AS n FROM location_complement_demande GROUP BY statut`);
+  const compteurs = { ...vide };
+  for (const r of c) { compteurs[r.statut] = r.n; compteurs.total += r.n; }
+  const terme = (recherche ?? '').trim().slice(0, 100);
+  const { rows } = await query<Record<string, unknown>>(`
+    SELECT d.id::text AS id, d.statut, d.motif_arret, d.classement_motif, d.lot_id::text AS lot_id, d.proprietaire_id::text AS proprietaire_id,
+           concat_ws(' ', d.public_prenom, d.public_nom) AS proprietaire, d.destinataire_email AS email, d.public_adresse AS adresse, d.cree_le::text AS cree_le,
+           d.cree_par_libelle, d.dernier_mail_le::text AS dernier_mail_le, d.relances_faites, d.relances_max, d.rythme_jours, d.relances_actives,
+           d.prochaine_relance_le::text AS prochaine, d.champs
+      FROM location_complement_demande d
+      LEFT JOIN gestion_annuaire_lot lo ON lo.id = d.lot_id
+     WHERE $1 = '' OR concat_ws(' ', d.public_prenom, d.public_nom, d.public_adresse, d.destinataire_email, lo.adresse, lo.commune, lo.code_postal, d.lot_id::text)
+           ILIKE '%' || replace(replace($1, '%', ''), '_', '') || '%'
+     ORDER BY d.cree_le DESC, d.id DESC LIMIT 300`, [terme]);
+  const ids = rows.map((r) => Number(r.id));
+  const { rows: ch } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
+    `SELECT demande_id::text AS d, cle, etat, origine, rempli_le::text AS rempli_le, rempli_par_libelle, valeur_proposee FROM location_complement_champ
+      WHERE demande_id = ANY($1::bigint[]) ORDER BY id`, [ids]);
+  const { rows: jo } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
+    `SELECT demande_id::text AS d, le::text AS le, evenement, resultat, auteur_libelle, ip, detail FROM location_complement_journal
+      WHERE demande_id = ANY($1::bigint[]) ORDER BY le DESC, id DESC`, [ids]);
+  const demandes: DemandeSuivi[] = rows.map((r) => ({
+    id: Number(r.id), statut: r.statut as StatutDemande, motifArret: (r.motif_arret as string | null) ?? null, classementMotif: (r.classement_motif as string | null) ?? null,
+    lotId: r.lot_id === null ? null : Number(r.lot_id), proprietaireId: Number(r.proprietaire_id), proprietaire: String(r.proprietaire ?? ''), email: String(r.email),
+    adresse: (r.adresse as string | null) ?? null, creeLe: String(r.cree_le), creePar: String(r.cree_par_libelle ?? ''), dernierMailLe: (r.dernier_mail_le as string | null) ?? null,
+    relancesFaites: Number(r.relances_faites), relancesMax: r.relances_max === null ? null : Number(r.relances_max), rythmeJours: Number(r.rythme_jours),
+    relancesActives: r.relances_actives === true, prochaineRelanceLe: (r.prochaine as string | null) ?? null, champsDemandes: (r.champs as string[]) ?? [],
+    champs: ch.filter((x) => x.d === r.id).map((x) => ({ cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), etat: String(x.etat),
+      origine: (x.origine as string | null) ?? null, rempli_le: (x.rempli_le as string | null) ?? null, rempli_par: (x.rempli_par_libelle as string | null) ?? null,
+      propose: lisible(x.valeur_proposee) })),
+    // l'IP n'est montrée qu'en clair court (sujet de cadence) ; l'agent utilisateur ne quitte pas la base
+    historique: jo.filter((x) => x.d === r.id).map((x) => ({ le: String(x.le), evenement: String(x.evenement), resultat: (x.resultat as string | null) ?? null,
+      auteur: (x.auteur_libelle as string | null) ?? null, ip: (x.ip as string | null) ?? null, detail: (x.detail as Record<string, unknown> | null) ?? null })),
+  }));
+  return { disponible: true, compteurs, demandes };
+}
+
+/* ══ LES GESTES ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+export type IssueGeste = { etat: 'ok'; data?: unknown } | { etat: 'refus'; motif: string };
+const OUVERTS = ['en_attente', 'retour_partiel'];
+
+async function lireDemande(id: number): Promise<{ id: number; lot_id: number | null; proprietaire_id: number; statut: string; champs: string[] } | null> {
+  const { rows } = await query<{ id: string; lot_id: string | null; proprietaire_id: string; statut: string; champs: string[] }>(
+    'SELECT id::text, lot_id::text, proprietaire_id::text, statut, champs FROM location_complement_demande WHERE id = $1', [id]);
+  const r = rows[0];
+  return r === undefined ? null : { id: Number(r.id), lot_id: r.lot_id === null ? null : Number(r.lot_id), proprietaire_id: Number(r.proprietaire_id), statut: r.statut, champs: r.champs };
+}
+
+const aujourdhui = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+/** Une valeur saisie dans le suivi (mêmes règles strictes que la page du propriétaire). */
+function valeurSaisie(cle: string, champs: Record<string, string>): { ok: true; v: ValeurNormalisee } | { ok: false; motif: string } {
+  const r = validerReponse([cle], Object.fromEntries(Object.entries(champs).filter(([k]) => k === cle || k.startsWith(`${cle}_`))), aujourdhui());
+  if (!r.ok) return { ok: false, motif: Object.values(r.erreurs).join(' ') || 'Valeur refusée.' };
+  const v = r.valeurs[cle];
+  return v === undefined ? { ok: false, motif: 'Valeur vide.' } : { ok: true, v };
+}
+
+/** « Compléter » un champ (au téléphone avec le propriétaire) : écrit dans la fiche s'il est ENCORE VIDE (origine : agence). */
+export async function completerChamp(demandeId: number, cle: string, champs: Record<string, string>, auteur: Auteur): Promise<IssueGeste> {
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  const desc = descripteur(cle);
+  if (desc === undefined || !desc.envoyable) return { etat: 'refus', motif: 'Champ inconnu.' };
+  const v = valeurSaisie(cle, champs);
+  if (!v.ok) return { etat: 'refus', motif: v.motif };
+  if (desc.cible === 'proprietaire') {
+    const r = await completerIdentite(d.proprietaire_id, { [cle]: v.v } as never, auteur);
+    if (!r.ecrits.includes(cle)) return { etat: 'refus', motif: r.motifs.join(' ') || 'Ce champ est déjà rempli sur la fiche du propriétaire.' };
+  } else {
+    if (d.lot_id === null) return { etat: 'refus', motif: 'Cette demande ne vise aucun bien.' };
+    const ecrit = await withTransaction(async (q) => {
+      if (cle === 'dpeClasse' && v.v === DPE_NON_SOUMIS) {
+        return (await q(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true WHERE id = $1 AND dpe_classe IS NULL AND coalesce(dpe_non_soumis, false) = false RETURNING id`, [d.lot_id])).rows.length > 0;
+      }
+      const c = COLONNES_BIEN[cle]!;
+      const vide = c.sorte === 'texte' ? `(${c.colonne} IS NULL OR btrim(${c.colonne}) = '')` : `${c.colonne} IS NULL`;
+      return (await q(`UPDATE gestion_annuaire_lot SET ${c.colonne} = $2 WHERE id = $1 AND ${vide} RETURNING id`, [d.lot_id, v.v])).rows.length > 0;
+    });
+    if (!ecrit) return { etat: 'refus', motif: 'Ce champ est déjà rempli sur la fiche du bien : rien n’est écrasé.' };
+    await journaliserBien(d.lot_id, { titre: 'Compléments (suivi « Compléments propriétaires »)' }, [{ champ: desc.libelle, avant: '—', apres: lisible(v.v) ?? '' }], auteur).catch(() => undefined);
+  }
+  await query(`INSERT INTO location_complement_champ (demande_id, cle, etat, origine, rempli_le, rempli_par_libelle) VALUES ($1, $2, 'rempli_agence', 'agence', now(), $3)
+    ON CONFLICT (demande_id, cle) DO UPDATE SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3`, [d.id, cle, auteur.libelle]);
+  await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'completer_agence', resultat: 'ok', auteur, detail: { cle } });
+  await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
+  return { etat: 'ok' };
+}
+
+/** Accepter la valeur PROPOSÉE par le propriétaire : elle remplace la valeur de la fiche (dit dans l'historique du bien). */
+export async function accepterPropose(demandeId: number, cle: string, auteur: Auteur): Promise<IssueGeste> {
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  const { rows } = await query<{ v: unknown }>(`SELECT valeur_proposee AS v FROM location_complement_champ WHERE demande_id = $1 AND cle = $2 AND etat = 'propose'`, [d.id, cle]);
+  if (rows[0] === undefined) return { etat: 'refus', motif: 'Aucune valeur proposée pour ce champ.' };
+  const v = rows[0].v as ValeurNormalisee;
+  const desc = descripteur(cle);
+  if (desc === undefined) return { etat: 'refus', motif: 'Champ inconnu.' };
+  if (desc.cible === 'proprietaire') {
+    const champs = cle === 'prenom' ? { prenom: String(v) }
+      : cle === 'adresseResidence' ? { adresse: (v as AdresseSaisie).voie, codePostal: (v as AdresseSaisie).codePostal, commune: (v as AdresseSaisie).commune,
+        adresseSaisie: { nature: 'hors_liste' as const, horsListeConfirme: true } }
+        : null;
+    if (champs === null) {
+      const r = await completerIdentite(d.proprietaire_id, { [cle]: v } as never, auteur);
+      if (!r.ecrits.includes(cle)) return { etat: 'refus', motif: r.motifs.join(' ') || 'Refusé par la fiche du propriétaire.' };
+    } else {
+      const r = await modifierPersonne('proprietaire', d.proprietaire_id, champs, auteur);
+      if (r.etat !== 'ok') return { etat: 'refus', motif: 'motif' in r ? r.motif : 'Refusé par la fiche du propriétaire.' };
+    }
+  } else {
+    if (d.lot_id === null) return { etat: 'refus', motif: 'Cette demande ne vise aucun bien.' };
+    const lot = await lireLot(d.lot_id);
+    const avant = lisible((lot?.etat as unknown as Record<string, unknown>)?.[cle] ?? null) ?? '—';
+    if (cle === 'dpeClasse' && v === DPE_NON_SOUMIS) await query(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true, dpe_classe = NULL, dpe_date = NULL WHERE id = $1`, [d.lot_id]);
+    else if (cle === 'dpeClasse') await query(`UPDATE gestion_annuaire_lot SET dpe_classe = $2, dpe_non_soumis = NULL WHERE id = $1`, [d.lot_id, v]);
+    else { const c = COLONNES_BIEN[cle]!; await query(`UPDATE gestion_annuaire_lot SET ${c.colonne} = $2 WHERE id = $1`, [d.lot_id, v]); }
+    await journaliserBien(d.lot_id, { titre: 'Valeur proposée par le propriétaire, acceptée' }, [{ champ: desc.libelle, avant, apres: lisible(v) ?? '' }], auteur).catch(() => undefined);
+  }
+  await query(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`, [d.id, cle, auteur.libelle]);
+  await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'accepter_propose', resultat: 'ok', auteur, detail: { cle } });
+  await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
+  return { etat: 'ok' };
+}
+
+/** Refuser la valeur proposée : la fiche garde la sienne ; la proposition reste lisible dans le suivi (jamais effacée). */
+export async function refuserPropose(demandeId: number, cle: string, auteur: Auteur): Promise<IssueGeste> {
+  const { rows } = await query<{ id: string }>(`UPDATE location_complement_champ SET etat = 'refuse', rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2 AND etat = 'propose' RETURNING id::text`,
+    [demandeId, cle, auteur.libelle]);
+  if (rows.length === 0) return { etat: 'refus', motif: 'Aucune valeur proposée pour ce champ.' };
+  await journaliser((s, p) => query(s, p), { demandeId, evenement: 'refuser_propose', resultat: 'ok', auteur, detail: { cle } });
+  await reclasserDemandesOuvertes({ demandeId }, auteur);
+  return { etat: 'ok' };
+}
+
+/** Modifier les informations demandées POUR LES PROCHAINES RELANCES : envoyables, encore vides, du bien et de CE propriétaire seulement. */
+export async function modifierChampsDemandes(demandeId: number, brut: readonly unknown[], auteur: Auteur): Promise<IssueGeste> {
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close.' };
+  const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
+  const manquent = await manquesEnBase(lot, d.proprietaire_id);
+  const champs = clesDemandables(brut).filter((c) => manquent.has(c));
+  if (champs.length === 0) return { etat: 'refus', motif: 'Aucune information à demander : celles cochées sont déjà remplies (ou ne se demandent pas au propriétaire).' };
+  await withTransaction(async (q) => {
+    await q('UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1', [d.id, champs]);
+    for (const c of champs) {
+      await q(`INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2) ON CONFLICT (demande_id, cle) DO UPDATE SET etat = 'demande'
+        WHERE location_complement_champ.etat = 'retire'`, [d.id, c]);
+    }
+    await q(`UPDATE location_complement_champ SET etat = 'retire' WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, champs]);
+    await journaliser(q, { demandeId: d.id, evenement: 'modifier_champs', resultat: 'ok', auteur, detail: { avant: d.champs, apres: champs } });
+  });
+  return { etat: 'ok' };
+}
+
+/** Le rythme, le plafond et la marche des relances automatiques. */
+export async function modifierRythme(demandeId: number, rythme: unknown, max: unknown, actives: unknown, auteur: Auteur): Promise<IssueGeste> {
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close.' };
+  const r = lireRythme(rythme, max);
+  if (!r.ok) return { etat: 'refus', motif: r.motif };
+  const on = actives === true;
+  await withTransaction(async (q) => {
+    await q(`UPDATE location_complement_demande SET rythme_jours = $2, relances_max = $3, relances_actives = $4,
+        prochaine_relance_le = CASE WHEN $4 THEN coalesce(dernier_mail_le, now()) + make_interval(days => $2) ELSE NULL END WHERE id = $1`, [d.id, r.rythme, r.max, on]);
+    await journaliser(q, { demandeId: d.id, evenement: 'modifier_rythme', resultat: 'ok', auteur, detail: { rythme: r.rythme, max: r.max, actives: on } });
+  });
+  return { etat: 'ok' };
+}
+
+/** Arrêter les relances : « Arrêtée » (stoppée), liens fermés. */
+export async function arreterDemande(demandeId: number, auteur: Auteur): Promise<IssueGeste> {
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est déjà close.' };
+  await withTransaction(async (q) => {
+    await q(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'stoppee', relances_actives = false, prochaine_relance_le = NULL, clos_le = now() WHERE id = $1`, [d.id]);
+    await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'arretee' WHERE demande_id = $1 AND ferme_le IS NULL`, [d.id]);
+    await journaliser(q, { demandeId: d.id, evenement: 'arreter', resultat: 'ok', auteur });
+  });
+  return { etat: 'ok' };
+}
+
+/** Classer à la main, avec un motif OBLIGATOIRE (« reçu par téléphone », « reçu par texto »…) : liens fermés ; rien n'est effacé. */
+export async function classerDemande(demandeId: number, motif: unknown, auteur: Auteur): Promise<IssueGeste> {
+  const m = typeof motif === 'string' ? motif.trim() : '';
+  if (m === '') return { etat: 'refus', motif: 'Le motif est obligatoire (par exemple « reçu par téléphone »).' };
+  if (m.length > 300) return { etat: 'refus', motif: 'Le motif fait 300 caractères au plus.' };
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  if (d.statut === 'classee') return { etat: 'refus', motif: 'Cette demande est déjà classée.' };
+  await withTransaction(async (q) => {
+    await q(`UPDATE location_complement_demande SET statut = 'classee', classement_motif = $2, relances_actives = false, prochaine_relance_le = NULL, clos_le = now() WHERE id = $1`, [d.id, m]);
+    await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'classee' WHERE demande_id = $1 AND ferme_le IS NULL`, [d.id]);
+    await journaliser(q, { demandeId: d.id, evenement: 'classer', resultat: 'ok', auteur, detail: { motif: m } });
+  });
+  return { etat: 'ok' };
+}
+
+/** « Relancer maintenant » (hors créneau compris : le geste est humain) ; une demande en retour partiel repasse « En attente ». */
+export async function relancerMaintenant(demandeId: number, auteur: Auteur): Promise<IssueGeste> {
+  const r = await envoyerRelance(demandeId, auteur, { manuelle: true });
+  if (r.etat === 'ok') {
+    await query(`UPDATE location_complement_demande SET statut = 'en_attente' WHERE id = $1 AND statut = 'retour_partiel'`, [demandeId]);
+    return { etat: 'ok' };
+  }
+  if (r.etat === 'completee') return { etat: 'ok', data: { completee: true } };
+  return { etat: 'refus', motif: r.motif ?? 'La relance n’est pas partie.' };
+}
