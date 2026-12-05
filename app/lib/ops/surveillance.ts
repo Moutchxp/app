@@ -13,7 +13,8 @@
  *   4. disque / et espace OVH remplis à 85 % au plus ;
  *   5. PostgreSQL répond ; si la relève Gestion est activée, elle a une passe réussie de moins de 10 min.
  * Et, appelée par OnFailure= des unités svav-* (svav-alerte@.service), un mail IMMÉDIAT à l'échec d'une unité, avec les
- * 30 dernières lignes de son journal.
+ * 30 dernières lignes de son journal — au 3e échec CONSÉCUTIF pour une unité déclenchée par un minuteur (05/12/2026).
+ *   6. (05/12/2026) si la veille est activée, DiDo (Sitadel) injoignable depuis plus de 24 h : un mail, un « de nouveau joignable ».
  *
  * ANTI-AVALANCHE : un mail à l'apparition d'un problème, un rappel toutes les 6 h tant qu'il dure, un mail « résolu »
  * quand il disparaît ; les événements d'une même passe partent dans UN seul mail. Récapitulatif quotidien à 8 h (réglage,
@@ -25,6 +26,8 @@
  * seule, `default_transaction_read_only`). Ce module est PUR : horloge, système et transport sont INJECTÉS (tests sans
  * réseau ni envoi) ; les sondes réelles sont dans `surveillanceSysteme.ts`.
  */
+
+import { MARQUE_SOURCE_INDISPONIBLE } from '../sitadel/sourceExterieure';
 
 // ── Réglages et seuils ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -46,7 +49,21 @@ export const SEUILS = {
   releveResolutionMinutes: 30,
   rappelHeures: 6,
   echecEnvoiAttenteMinutes: 30,
+  /**
+   * 🔴🔴 (Arno, 05/12/2026) UNITÉS DÉCLENCHÉES PAR UN MINUTEUR (svav-veille.service et ses semblables, reconnues par `TriggeredBy=…timer`) :
+   * le mail « ⚠ Échec » ne part qu'au 3e échec CONSÉCUTIF, puis UN seul « ✅ Résolu » quand l'unité RÉUSSIT de nouveau (une passe qui
+   * redémarre ne suffit pas). Le contrôle reste affiché dès le 1er échec. Les services permanents gardent l'alerte immédiate.
+   */
+  echecsMinuteesAvantMail: 3,
+  /**
+   * 🔴🔴 (Arno, 05/12/2026) DiDo (Sitadel) injoignable sans interruption depuis plus de N heures → UN mail ; UN « DiDo de nouveau
+   * joignable » au retour ; aucun rappel entre les deux. Compté sur `veille_run` (passes marquées `MARQUE_SOURCE_INDISPONIBLE`).
+   */
+  didoIndisponibleHeures: 24,
 } as const;
+
+/** Clé d'état de l'indisponibilité prolongée de DiDo. */
+export const CLE_DIDO = 'source-dido';
 
 /** Toujours actifs sur le serveur. Un service arrêté est une alerte. */
 export const SERVICES_ESSENTIELS = ['svav-next.service', 'svav-minio.service', 'caddy.service', 'postgresql.service'] as const;
@@ -118,6 +135,25 @@ export interface EtatUnite {
   actif: string; // ActiveState : active | inactive | failed | activating | …
   sousEtat: string; // SubState
   fichier: string; // UnitFileState : enabled | disabled | static | …
+  /** Result : success | exit-code | timeout | … (05/12/2026 — facultatifs : unités déclenchées par un minuteur) */
+  resultat?: string;
+  /** Fin de la dernière exécution (ExecMainExitTimestamp, à défaut InactiveEnterTimestamp) : identifie UN échec, pour ne le compter qu'une fois. */
+  finLe?: string;
+  /** TriggeredBy : p. ex. « svav-veille.timer » pour une unité déclenchée par un minuteur. */
+  declenchePar?: string;
+}
+
+/** L'unité est-elle déclenchée par un minuteur (svav-veille.service…) ? PUR. */
+export function estMinutee(e: EtatUnite | null | undefined): boolean {
+  return (e?.declenchePar ?? '').split(/\s+/).some((u) => u.endsWith('.timer'));
+}
+
+/** Ce que `veille_run` dit de DiDo (lu en lecture seule) : passes marquées « source indisponible » APRÈS la dernière passe où DiDo a répondu. */
+export interface HistoriqueDido {
+  premierEchec: Date | null;
+  dernierEchec: Date | null;
+  derniereErreur: string | null;
+  dernierJoignable: Date | null;
 }
 
 export interface Sondes {
@@ -132,6 +168,8 @@ export interface Sondes {
   occupation(chemin: string): Promise<number>;
   /** Ping de la base (lecture seule) ; avec `releve`, la fin de la dernière passe de relève réussie. */
   base(releve: boolean): Promise<{ derniereReleveOk: Date | null }>;
+  /** (05/12/2026) Indisponibilité de DiDo lue dans `veille_run` (lecture seule). Absente : contrôle non fait. */
+  sourceDido?(): Promise<HistoriqueDido>;
 }
 
 // ── Contrôles ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -154,6 +192,19 @@ export interface Probleme {
    * `ProblemeSuivi.absentDepuis`) ; revenu avant : le même incident continue, aucun mail. Absent : « résolu » dès la première passe sans lui, comme avant.
    */
   resolutionMinutes?: number;
+  /** 🔴🔴 (05/12/2026) annoncé seulement quand `Etat.echecsUnites[cle].n` atteint ce nombre (unité déclenchée par un minuteur). */
+  seuilEchecs?: number;
+  /** 🔴🔴 (05/12/2026) « résolu » seulement quand le rétablissement est CONSTATÉ (`Controles.retablis`), jamais sur une simple absence. */
+  resolutionConstatee?: boolean;
+  /** 🔴🔴 (05/12/2026) aucun rappel « Toujours en cours » : un mail à l'apparition, un au retour (DiDo). */
+  sansRappel?: boolean;
+}
+/** (05/12/2026) Ce qu'une passe a vu d'une unité déclenchée par un minuteur. */
+export interface ObservationMinutee {
+  cle: string;
+  unite: string;
+  issue: 'echec' | 'reussite' | 'en_cours';
+  finLe: string | null;
 }
 export interface LigneControle {
   quoi: string;
@@ -164,6 +215,10 @@ export interface LigneControle {
 export interface Controles {
   lignes: LigneControle[];
   problemes: Probleme[];
+  /** (05/12/2026) unités déclenchées par un minuteur observées pendant la passe */
+  minutees?: ObservationMinutee[];
+  /** (05/12/2026) clés dont le rétablissement est CONSTATÉ (unité minutée réussie, DiDo de nouveau joignable) */
+  retablis?: string[];
 }
 
 /** Clé d'état d'une unité : la même pour le contrôle périodique et pour l'alerte OnFailure (jamais deux mails). */
@@ -177,9 +232,11 @@ const pourcent = (f: number) => `${Math.floor(f * 100)} %`;
 const motif = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Exécute tous les contrôles. Chaque sonde est isolée : une sonde qui casse donne un problème, jamais un plantage. */
-export async function controler(sondes: Sondes, reglages: Reglages, maintenant: Date): Promise<Controles> {
+export async function controler(sondes: Sondes, reglages: Reglages, maintenant: Date, unitesSuivies: readonly string[] = []): Promise<Controles> {
   const lignes: LigneControle[] = [];
   const problemes: Probleme[] = [];
+  const minutees: ObservationMinutee[] = [];
+  const retablis: string[] = [];
   const ok = (quoi: string, detail: string): void => { lignes.push({ quoi, ok: true, detail }); };
   const sansObjet = (quoi: string, detail: string): void => { lignes.push({ quoi, ok: null, detail }); };
   const ko = (quoi: string, p: Probleme) => { lignes.push({ quoi, ok: false, detail: p.detail }); problemes.push(p); };
@@ -199,12 +256,14 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
 
   // 1 bis. Automatismes, seulement installés ET activés.
   let releveActive = false;
+  let veilleActive = false;
   for (const a of AUTOMATISMES) {
     await essayer(a.nom, cleUnite(a.unite), async () => {
       const e = await sondes.etatUnite(a.unite);
       if (e.charge !== 'loaded') return sansObjet(a.nom, `${a.unite} non installé — pas surveillé`);
       if (e.fichier !== 'enabled' && e.fichier !== 'enabled-runtime') return sansObjet(a.nom, `${a.unite} installé, non activé (${e.fichier || 'inconnu'}) — pas surveillé`);
       if (a.unite === UNITE_RELEVE) releveActive = true;
+      if (a.unite === 'svav-veille.timer') veilleActive = true;
       if (e.actif === 'active') ok(a.nom, `${a.unite} actif (${e.sousEtat})`);
       else ko(a.nom, { cle: cleUnite(a.unite), titre: `${a.nom} arrêtée (${a.unite} : ${e.actif})`, detail: `${a.unite} activé mais ${e.actif}/${e.sousEtat}` });
     });
@@ -217,7 +276,29 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
     const nouvelles = echecs.filter((u) => !dejaVues.has(cleUnite(u)));
     if (echecs.length === 0) ok('Unités svav-* en échec', 'aucune');
     else if (nouvelles.length === 0) lignes.push({ quoi: 'Unités svav-* en échec', ok: false, detail: echecs.join(', ') });
-    for (const u of nouvelles) ko('Unités svav-* en échec', { cle: cleUnite(u), titre: `Unité ${u} en échec`, detail: `systemctl status ${u} ; journalctl -u ${u}` });
+    for (const u of nouvelles) {
+      // 🔴🔴 (05/12/2026) une unité déclenchée par un minuteur : affichée dès le 1er échec, annoncée au 3e consécutif, résolue sur réussite.
+      let e: EtatUnite | null = null;
+      try { e = await sondes.etatUnite(u); } catch { /* état illisible : alerte immédiate, comme avant */ }
+      const base = { cle: cleUnite(u), titre: `Unité ${u} en échec`, detail: `systemctl status ${u} ; journalctl -u ${u}` };
+      if (e && estMinutee(e)) {
+        minutees.push({ cle: base.cle, unite: u, issue: 'echec', finLe: e.finLe || null });
+        ko('Unités svav-* en échec', { ...base, seuilEchecs: SEUILS.echecsMinuteesAvantMail, resolutionConstatee: true });
+      } else ko('Unités svav-* en échec', base);
+    }
+    // Les unités minutées suivies (échecs comptés ou alerte en cours) qui ne sont pas en échec : réussie, ou en cours d'exécution ?
+    const enEchec = new Set(echecs.map(cleUnite));
+    for (const u of unitesSuivies) {
+      const cle = cleUnite(u);
+      if (enEchec.has(cle)) continue;
+      try {
+        const e = await sondes.etatUnite(u);
+        const issue = e.charge === 'not-found' || ((e.actif === 'inactive' || e.actif === 'active') && e.resultat === 'success') ? 'reussite'
+          : e.actif === 'failed' ? 'echec' : 'en_cours';
+        minutees.push({ cle, unite: u, issue, finLe: e.finLe || null });
+        if (issue === 'reussite') retablis.push(cle);
+      } catch { /* illisible : rien n'est conclu à cette passe */ }
+    }
   });
 
   // 2. Site et certificat.
@@ -300,8 +381,42 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
       confirmerMinutes: SEUILS.releveConfirmationMinutes, resolutionMinutes: SEUILS.releveResolutionMinutes });
   }
 
-  return { lignes, problemes };
+  // 6. 🔴🔴 (05/12/2026) Source DiDo (Sitadel), si la veille est activée : un mail au-delà de 24 h d'indisponibilité continue, un au retour.
+  if (veilleActive && sondes.sourceDido) {
+    const quoi = 'Source DiDo (Sitadel)';
+    await essayer(quoi, CLE_DIDO, async () => {
+      const h = await sondes.sourceDido!();
+      if (h.premierEchec === null) {
+        if (h.dernierJoignable) { ok(quoi, `joignable (dernière réponse le ${dateLisible(h.dernierJoignable)})`); retablis.push(CLE_DIDO); }
+        else sansObjet(quoi, 'aucune passe de veille ne l\'a encore interrogée');
+        return;
+      }
+      const heuresIndispo = (maintenant.getTime() - h.premierEchec.getTime()) / 3_600_000;
+      const { code, rid } = lireMotifDido(h.derniereErreur);
+      const detail = `injoignable depuis le ${dateLisible(h.premierEchec)} (premier échec) ; dernier échec le ${dateLisible(h.dernierEchec ?? h.premierEchec)}`
+        + ` ; dernier code : ${code ?? 'pas de réponse'} ; rid ${rid ?? 'inconnu'}`;
+      if (heuresIndispo <= SEUILS.didoIndisponibleHeures) {
+        // Une indisponibilité de moins de 24 h n'est pas une alerte : affichée, sans mail (la veille réessaie toutes les 15 min).
+        sansObjet(quoi, `${detail} — mail au-delà de ${SEUILS.didoIndisponibleHeures} h`);
+        return;
+      }
+      ko(quoi, { cle: CLE_DIDO, titre: `DiDo (Sitadel) injoignable depuis plus de ${SEUILS.didoIndisponibleHeures} h`, detail,
+        titreResolu: 'DiDo de nouveau joignable', resolutionConstatee: true, sansRappel: true });
+    });
+  }
+
+  return { lignes, problemes, ...(minutees.length ? { minutees } : {}), ...(retablis.length ? { retablis } : {}) };
 }
+
+/** Code HTTP et rid lus dans le motif écrit par la veille (`SourceIndisponibleError`). PUR. */
+export function lireMotifDido(erreur: string | null): { code: string | null; rid: string | null } {
+  const texte = erreur ?? '';
+  const code = /HTTP (\d{3})/.exec(texte)?.[1];
+  return { code: code ? `HTTP ${code}` : null, rid: /rid ([0-9a-f-]{36})/i.exec(texte)?.[1] ?? null };
+}
+
+/** Motif SQL (`LIKE`) des passes de veille closes sur une source indisponible. */
+export const MOTIF_SQL_SOURCE_INDISPONIBLE = `${MARQUE_SOURCE_INDISPONIBLE}%`;
 
 // ── État et anti-avalanche ─────────────────────────────────────────────────────────────────────────────────────────
 
@@ -314,7 +429,12 @@ export interface ProblemeSuivi {
   /** 🔴🔴 (04/12/2026) délai de stabilité avant « résolu » (repris du problème) et première passe sans lui (ISO), tant qu'il n'est pas confirmé résolu */
   resolutionMinutes?: number;
   absentDepuis?: string;
+  /** 🔴🔴 (05/12/2026) repris du problème : « résolu » sur rétablissement constaté seulement ; jamais de rappel */
+  resolutionConstatee?: true;
+  sansRappel?: true;
 }
+/** 🔴🔴 (05/12/2026) échecs consécutifs d'une unité déclenchée par un minuteur : nombre, premier échec (ISO), identifiant du dernier compté */
+export interface EchecsUnite { n: number; depuis: string; dernier: string }
 export interface Etat {
   version: 1;
   problemes: Record<string, ProblemeSuivi>;
@@ -322,6 +442,8 @@ export interface Etat {
   envoiEnEchec?: { depuis: string; prochainEssai: string; motif: string };
   /** 🔴🔴 (04/12/2026) les problèmes à confirmer (`Probleme.confirmerMinutes`), vus mais pas encore annoncés : clé → première vue (ISO) */
   enAttente?: Record<string, string>;
+  /** 🔴🔴 (05/12/2026) unités déclenchées par un minuteur : échecs consécutifs (remis à zéro à la première réussite constatée) */
+  echecsUnites?: Record<string, EchecsUnite>;
 }
 
 export const ETAT_VIDE: Etat = { version: 1, problemes: {} };
@@ -367,6 +489,12 @@ function ecartJoursCivils(avant: Date, apres: Date): number {
   return Math.round((utc(apres) - utc(avant)) / 86_400_000);
 }
 
+/** « 3 échecs consécutifs depuis le … » pour une unité minutée (vide sinon). PUR. */
+function serieEchecs(etat: Etat, cle: string): string {
+  const s = etat.echecsUnites?.[cle];
+  return s ? `\n    ${s.n} échec${s.n > 1 ? 's' : ''} consécutif${s.n > 1 ? 's' : ''} depuis le ${dateLisible(new Date(s.depuis))}` : '';
+}
+
 const tronquer = (s: string, n = 180) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
 const PIED = [
   '',
@@ -401,13 +529,35 @@ export function noterEnAttente(etat: Etat, controles: Controles, maintenant: Dat
     else if (!absent && s.absentDepuis !== undefined) { const { absentDepuis: _oublie, ...reste } = s; problemes = { ...problemes, [cle]: reste }; }
   }
   const memes = Object.keys(apres).length === Object.keys(avant).length && Object.entries(apres).every(([k, v]) => avant[k] === v);
-  if (memes && problemes === etat.problemes) return etat;
-  const e: Etat = { ...etat, problemes, enAttente: apres };
+  // 🔴🔴 (05/12/2026) unités minutées : un échec observé est compté (une fois), une réussite remet le compte à zéro
+  let suite: Etat = etat;
+  for (const o of controles.minutees ?? []) {
+    if (o.issue === 'echec' && o.finLe) suite = compterEchecUnite(suite, o.cle, o.finLe, maintenant);
+    else if (o.issue === 'reussite' && suite.echecsUnites?.[o.cle]) {
+      const { [o.cle]: _oublie, ...reste } = suite.echecsUnites;
+      suite = { ...suite, echecsUnites: reste };
+      if (Object.keys(reste).length === 0) delete suite.echecsUnites;
+    }
+  }
+  if (memes && problemes === etat.problemes && suite === etat) return etat;
+  const e: Etat = { ...suite, problemes, enAttente: apres };
   if (Object.keys(apres).length === 0) delete e.enAttente;
   return e;
 }
+
+/**
+ * 🔴🔴 (05/12/2026) Compte UN échec d'une unité déclenchée par un minuteur. `idEchec` (fin de l'exécution vue par systemd) identifie
+ * l'échec : vu par l'alerte OnFailure PUIS par le contrôle périodique, il n'est compté qu'une fois. Rend l'état tel quel s'il est déjà compté. PUR.
+ */
+export function compterEchecUnite(etat: Etat, cle: string, idEchec: string, maintenant: Date): Etat {
+  const avant = etat.echecsUnites?.[cle];
+  if (avant && avant.dernier === idEchec) return etat;
+  const apres: EchecsUnite = avant ? { ...avant, n: avant.n + 1, dernier: idEchec } : { n: 1, depuis: maintenant.toISOString(), dernier: idEchec };
+  return { ...etat, echecsUnites: { ...(etat.echecsUnites ?? {}), [cle]: apres } };
+}
 /** Le problème à confirmer est-il confirmé (vu sans interruption depuis assez longtemps) ? Sans délai de confirmation : oui. PUR. */
 function confirme(etat: Etat, p: Probleme, maintenant: Date): boolean {
+  if (p.seuilEchecs && (etat.echecsUnites?.[p.cle]?.n ?? 0) < p.seuilEchecs) return false;
   if (!p.confirmerMinutes) return true;
   const vu = etat.enAttente?.[p.cle];
   return vu !== undefined && maintenant.getTime() - Date.parse(vu) >= p.confirmerMinutes * 60_000;
@@ -427,11 +577,15 @@ export function planifier(etat: Etat, controles: Controles, maintenant: Date, re
   const rappels = controles.problemes.filter((p) => {
     const s = etat.problemes[p.cle];
     if (!s) return false;
+    if (s.sansRappel || p.sansRappel) return false;
     if (p.rappelJours) return ecartJoursCivils(new Date(s.dernierEnvoi), maintenant) >= p.rappelJours;
     return maintenant.getTime() - Date.parse(s.dernierEnvoi) >= SEUILS.rappelHeures * 3_600_000;
   });
   // 🔴🔴 (04/12/2026) « résolu » : absent ET, pour un problème à délai de stabilité, absent depuis assez longtemps (`noterEnAttente`)
+  // 🔴🔴 (05/12/2026) et, pour un problème à rétablissement constaté (unité minutée, DiDo), seulement quand le retour est CONSTATÉ
+  const retablis = new Set(controles.retablis ?? []);
   const resolus = Object.entries(etat.problemes).filter(([cle, s]) => !actuels.has(cle)
+    && (!s.resolutionConstatee || retablis.has(cle))
     && (!s.resolutionMinutes || (s.absentDepuis !== undefined && maintenant.getTime() - Date.parse(s.absentDepuis) >= s.resolutionMinutes * 60_000)));
 
   if (nouveaux.length + rappels.length + resolus.length > 0) {
@@ -445,7 +599,7 @@ export function planifier(etat: Etat, controles: Controles, maintenant: Date, re
     if (nouveaux.length > 0 && resolus.length > 0) sujet += ` (+ ${resolus.length} résolu${resolus.length > 1 ? 's' : ''})`;
 
     const corps: string[] = [`Serveur ${machine}, contrôle du ${dateLisible(maintenant)}.`, ''];
-    if (nouveaux.length) corps.push('NOUVEAU PROBLÈME :', ...nouveaux.map((p) => `  ⚠ ${p.titre}\n    ${p.detail}`), '');
+    if (nouveaux.length) corps.push('NOUVEAU PROBLÈME :', ...nouveaux.map((p) => `  ⚠ ${p.titre}\n    ${p.detail}${serieEchecs(etat, p.cle)}`), '');
     if (rappels.length) corps.push('TOUJOURS EN COURS :',
       ...rappels.map((p) => `  ⚠ ${p.titre} — depuis le ${dateLisible(new Date(etat.problemes[p.cle].depuis))} (${p.rappelJours ? (p.rappelJours === 1 ? 'rappel chaque jour' : `rappel tous les ${p.rappelJours} jours`) : `rappel toutes les ${SEUILS.rappelHeures} h`})\n    ${p.detail}`), '');
     if (resolus.length) corps.push('RÉSOLU :', ...resolus.map(([, s]) => `  ✅ ${s.titreResolu ?? s.titre} — apparu le ${dateLisible(new Date(s.depuis))}`), '');
@@ -459,7 +613,8 @@ export function planifier(etat: Etat, controles: Controles, maintenant: Date, re
         const enAttente = { ...(e.enAttente ?? {}) };
         for (const p of nouveaux) {
           problemes[p.cle] = { titre: p.titre, detail: p.detail, depuis: enAttente[p.cle] ?? iso, dernierEnvoi: iso, ...(p.titreResolu ? { titreResolu: p.titreResolu } : {}),
-            ...(p.resolutionMinutes ? { resolutionMinutes: p.resolutionMinutes } : {}) };
+            ...(p.resolutionMinutes ? { resolutionMinutes: p.resolutionMinutes } : {}),
+            ...(p.resolutionConstatee ? { resolutionConstatee: true as const } : {}), ...(p.sansRappel ? { sansRappel: true as const } : {}) };
           delete enAttente[p.cle];
         }
         for (const p of rappels) if (problemes[p.cle]) problemes[p.cle] = { ...problemes[p.cle], titre: p.titre, detail: p.detail, dernierEnvoi: iso };
@@ -497,20 +652,23 @@ export function planifier(etat: Etat, controles: Controles, maintenant: Date, re
  * Échec d'une unité (OnFailure=) : mail IMMÉDIAT avec la fin de son journal — sauf si un mail pour cette unité est
  * parti il y a moins de 6 h (une unité qui échoue à chaque passe ne fait pas un mail par passe). PUR.
  */
-export function planifierEchecUnite(etat: Etat, unite: string, journal: string, maintenant: Date, machine: string): Envoi | null {
+export function planifierEchecUnite(etat: Etat, unite: string, journal: string, maintenant: Date, machine: string,
+  opts: { minutee?: boolean } = {}): Envoi | null {
   const cle = cleUnite(unite);
   const iso = maintenant.toISOString();
   const s = etat.problemes[cle];
   if (s && maintenant.getTime() - Date.parse(s.dernierEnvoi) < SEUILS.rappelHeures * 3_600_000) return null;
+  // 🔴🔴 (05/12/2026) unité déclenchée par un minuteur : pas de mail avant le 3e échec consécutif (compté par `compterEchecUnite`)
+  if (opts.minutee && !s && (etat.echecsUnites?.[cle]?.n ?? 0) < SEUILS.echecsMinuteesAvantMail) return null;
   const titre = `Échec de ${unite}`;
   return {
     mail: {
       sujet: tronquer(`${PREFIXE_OBJET} ⚠ ${titre}`),
       corps: [
-        `Serveur ${machine} : l'unité ${unite} vient d'échouer (${dateLisible(maintenant)}).`, '',
+        `Serveur ${machine} : l'unité ${unite} vient d'échouer (${dateLisible(maintenant)}).${serieEchecs(etat, cle).replace(/^\n\s*/, ' ')}`, '',
         `30 DERNIÈRES LIGNES DU JOURNAL (journalctl -u ${unite}) :`, '',
         journal.trim() || '(journal vide ou illisible)', '',
-        `Un mail « résolu » partira quand l'unité ne sera plus en échec.`,
+        opts.minutee ? `Un mail « résolu » partira quand l'unité aura de nouveau réussi une passe.` : `Un mail « résolu » partira quand l'unité ne sera plus en échec.`,
         ...PIED,
       ].join('\n'),
     },
@@ -518,7 +676,8 @@ export function planifierEchecUnite(etat: Etat, unite: string, journal: string, 
       ...e,
       problemes: {
         ...e.problemes,
-        [cle]: s ? { ...s, dernierEnvoi: iso } : { titre, detail: `journalctl -u ${unite}`, depuis: iso, dernierEnvoi: iso },
+        [cle]: s ? { ...s, dernierEnvoi: iso } : { titre, detail: `journalctl -u ${unite}`, depuis: etat.echecsUnites?.[cle]?.depuis ?? iso, dernierEnvoi: iso,
+          ...(opts.minutee ? { resolutionConstatee: true as const } : {}) },
       },
     }),
   };

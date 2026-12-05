@@ -19,6 +19,7 @@ import {
   type Dossier, type LigneBrute, type Requete,
   dansPerimetre, pcRetenu, pdRetenu, mapLignePC, mapLignePD, fusionnerPC, upserterDossier, csvParaitComplet,
 } from './ingest';
+import { appelerSource, type OptionsReprises } from './sourceExterieure';
 
 /** Millésime de RÉFÉRENCE (S2, premier ingéré) — sert seulement de valeur par défaut à `fichiersMillesime`. ⚠️ Depuis
  *  S11a-FIX il n'est PLUS la cible figée de l'ingestion : `ingererMillesime` ingère le millésime DÉTECTÉ à distance. */
@@ -70,8 +71,10 @@ const q: Requete = <R = Record<string, unknown>>(text: string, params?: unknown[
  * (on retombe alors sur le comportement historique : on tente et on échoue si indisponible).
  */
 export interface MillesimeDistant { millesime: string; publieLe: Date | null }
-export async function millesimeDistantDido(): Promise<MillesimeDistant> {
-  const res = await fetch(urlMetadonneesDido(RIDS.logements), { headers: { 'User-Agent': 'sansvisavis-sitadel-ingest' } });
+/** DiDo indisponible (5xx, délai, réseau) après les reprises → `SourceIndisponibleError` ; une réponse 4xx reste une erreur ordinaire. */
+export async function millesimeDistantDido(reprises: OptionsReprises = {}): Promise<MillesimeDistant> {
+  const res = await appelerSource('DiDo métadonnées', RIDS.logements, urlMetadonneesDido(RIDS.logements),
+    { headers: { 'User-Agent': 'sansvisavis-sitadel-ingest' } }, reprises);
   if (!res.ok) throw new Error(`DiDo métadonnées HTTP ${res.status} pour rid ${RIDS.logements}`);
   const meta = (await res.json()) as { millesime?: unknown; published?: unknown };
   const mil = typeof meta.millesime === 'string' ? meta.millesime.trim() : '';
@@ -156,7 +159,8 @@ async function telecharger(rid: string, chemin: string): Promise<void> {
   const MAX_ESSAIS = 3;
   for (let essai = 1; essai <= MAX_ESSAIS; essai++) {
     console.log(`  ↓ téléchargement ${chemin} (essai ${essai}/${MAX_ESSAIS}) …`);
-    const res = await fetch(urlDido(rid), { headers: { 'User-Agent': 'sansvisavis-sitadel-ingest' } });
+    // DiDo indisponible (5xx, délai, réseau) après ses propres reprises → SourceIndisponibleError (la veille ne tombe pas en erreur).
+    const res = await appelerSource('DiDo téléchargement', rid, urlDido(rid), { headers: { 'User-Agent': 'sansvisavis-sitadel-ingest' } });
     if (!res.ok || res.body === null) {
       // CEINTURE : un 400 dont le corps annonce une indisponibilité DATÉE = millésime pas encore publié (pas une panne).
       if (res.status === 400) { const dispo = extraireDateIndisponibilite(await res.text().catch(() => '')); if (dispo) throw new DiDoIndisponibleError(rid, dispo); }

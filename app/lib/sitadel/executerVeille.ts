@@ -54,6 +54,7 @@ import { CLE_VERROU_VEILLE } from '../veille/verrouVeille';
 import { executerAlerteMisesAJour } from '../veille/alerteMisesAJour';
 import { depsReellesAlerteMisesAJour } from '../veille/alerteMisesAJourRepo';
 import { ingererMillesime, millesimeDistantDido, DiDoIndisponibleError, DOSSIER_LOCAL, type CompteursIngestion, type MillesimeDistant } from './ingestionMillesime';
+import { SourceIndisponibleError } from './sourceExterieure';
 import {
   doitSExecuter, millesimeEstNouveau, fichiersCsvAPurger,
   type Declencheur, type StatutRun, type ConfigAuto, type RunVeille, type FichierCsv,
@@ -84,7 +85,12 @@ export function parserFamille(args: string[]): FamilleVeille | undefined {
   if (valeur === 'mairies' || valeur === 'donnees') return valeur;
   throw new Error(`--famille invalide : « ${valeur || '(vide)'} ». Valeurs acceptées : mairies | donnees. (Omettre --famille lance TOUT.)`);
 }
-export interface ResultatVeille { statut: StatutRun; raison: string; runId: number | null; compteurs?: CompteursIngestion }
+/**
+ * `source_indisponible` (05/12/2026) : DiDo est resté injoignable après ses reprises. La passe se termine SANS erreur (code de sortie 0) ;
+ * la ligne `veille_run` garde le statut 'echec' avec le motif `MARQUE_SOURCE_INDISPONIBLE…` (code HTTP et rid) — l'alarme « échecs
+ * consécutifs » de l'écran Automatisation continue donc de compter ces passes (elle sert à repérer un changement de rid).
+ */
+export interface ResultatVeille { statut: StatutRun | 'source_indisponible'; raison: string; runId: number | null; compteurs?: CompteursIngestion }
 
 interface MajRun {
   statut: StatutRun;
@@ -489,7 +495,7 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
     runId = await deps.insererRun(declencheur, deps.maintenant());
 
     // 4) Millésime distant (bon marché) vs base. ⚠️ Si l'appel DiDo échoue (réseau/format/champ absent), l'exception
-    //    remonte au catch → statut 'echec' : SURTOUT PAS de repli vers l'ingestion complète « au cas où ». Un moteur qui,
+    //    remonte au catch → statut 'echec' (DiDo INDISPONIBLE après reprises : passe close sans erreur, cf. catch) : SURTOUT PAS de repli vers l'ingestion complète « au cas où ». Un moteur qui,
     //    en panne réseau, lance le travail lourd (880 Mo + UPSERT) serait dangereux (re-téléchargements en boucle).
     const distant = await chrono(deps, 'millesimeDistant (DiDo)', () => deps.millesimeDistant());
     detecte = distant.millesime;
@@ -531,9 +537,18 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
       await deps.finaliserRun(runId, { statut: 'rien_a_faire', finiLe: deps.maintenant(), millesimeDetecte: detecte, message });
       return { statut: 'rien_a_faire', raison: message, runId };
     }
-    // Trace lisible AVANT de relancer ; les CSV ne sont PAS purgés (on n'atteint pas l'étape 6).
+    // SOURCE EXTÉRIEURE INDISPONIBLE (05/12/2026) : DiDo n'a pas répondu après ses reprises (5xx, délai, réseau). Ce n'est pas une
+    //   panne de NOTRE code : trace en base (statut 'echec', motif avec code HTTP et rid) et ligne explicite au journal, puis la passe
+    //   se termine SANS relancer — code de sortie 0, aucune alerte d'échec d'unité. La passe suivante (15 min) réessaie.
+    if (e instanceof SourceIndisponibleError && runId !== null) {
+      deps.journal?.(`[veille] source indisponible : ${e.message} — passe terminée sans erreur, nouvel essai à la passe suivante`);
+      await deps.finaliserRun(runId, { statut: 'echec', finiLe: deps.maintenant(), ...(detecte !== null ? { millesimeDetecte: detecte } : {}), erreur: e.message });
+      return { statut: 'source_indisponible', raison: e.message, runId };
+    }
+    // Trace lisible AVANT de relancer ; les CSV ne sont PAS purgés (on n'atteint pas l'étape 6). Le millésime détecté (s'il l'a été)
+    //   est noté : il prouve que DiDo a répondu (la surveillance du serveur s'en sert pour dire « DiDo de nouveau joignable »).
     const motif = e instanceof Error ? e.message : String(e);
-    if (runId !== null) await deps.finaliserRun(runId, { statut: 'echec', finiLe: deps.maintenant(), erreur: motif });
+    if (runId !== null) await deps.finaliserRun(runId, { statut: 'echec', finiLe: deps.maintenant(), ...(detecte !== null ? { millesimeDetecte: detecte } : {}), erreur: motif });
     throw e;
   } finally {
     // 7) Le verrou est TOUJOURS libéré, même sur plantage.

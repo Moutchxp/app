@@ -6,7 +6,9 @@
  *                                                    svav-surveillance.timer.
  *   npm run surveillance -- --unite=svav-veille.service
  *                                                  → échec d'une unité (svav-alerte@.service, via OnFailure=) : mail
- *                                                    immédiat avec les 30 dernières lignes de son journal.
+ *                                                    immédiat avec les 30 dernières lignes de son journal — ou, pour
+ *                                                    une unité déclenchée par un minuteur, échec COMPTÉ et mail au
+ *                                                    3e consécutif (05/12/2026).
  *   npm run surveillance -- --essai [--unite=…]   → affiche les contrôles et les mails qui partiraient, SANS rien
  *                                                    envoyer et SANS toucher au fichier d'état.
  *
@@ -24,11 +26,13 @@ import path from 'node:path';
 import { lireConfigEmail, obtenirTransporteur } from '../app/lib/email';
 import { ENTETE_AUTO_EMISSION, VALEUR_AUTO_EMISSION } from '../app/lib/email/enteteAuto';
 import {
-  controler, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, rendreEssai, type Envoi, type Etat, type Expedier,
+  cleUnite, compterEchecUnite, controler, estMinutee, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, rendreEssai,
+  SEUILS, type Envoi, type Etat, type EtatUnite, type Expedier,
 } from '../app/lib/ops/surveillance';
 import { finDuJournal, sondesSysteme } from '../app/lib/ops/surveillanceSysteme';
 
 const ESSAI = process.argv.includes('--essai');
+const SEUIL_MINUTEES = SEUILS.echecsMinuteesAvantMail;
 const UNITE = process.argv.find((a) => a.startsWith('--unite='))?.slice('--unite='.length).trim() || null;
 const FICHIER_ETAT = (process.env.SURVEILLANCE_ETAT ?? '').trim() || '/var/lib/svav-surveillance/etat.json';
 
@@ -65,12 +69,28 @@ async function main(): Promise<void> {
   let controles = null;
   // 🔴🔴 (04/12/2026) l'état de la passe : les problèmes à confirmer y notent leur première vue (marge de confirmation)
   let base = etat;
+  const sondes = sondesSysteme(process.env.DATABASE_URL);
   if (UNITE) {
-    const e = planifierEchecUnite(etat, UNITE, await finDuJournal(UNITE), maintenant, machine);
+    // 🔴🔴 (05/12/2026) une unité déclenchée par un minuteur : l'échec est COMPTÉ ; le mail ne part qu'au 3e consécutif
+    let observee: EtatUnite | null = null;
+    try { observee = await sondes.etatUnite(UNITE); } catch { /* état illisible : alerte immédiate, comme avant */ }
+    const minutee = estMinutee(observee);
+    if (minutee) base = compterEchecUnite(etat, cleUnite(UNITE), observee?.finLe || maintenant.toISOString(), maintenant);
+    const e = planifierEchecUnite(base, UNITE, await finDuJournal(UNITE), maintenant, machine, { minutee });
     envois = e ? [e] : [];
-    if (!e) console.log(`[surveillance] échec de ${UNITE} déjà signalé il y a moins de 6 h : pas de nouveau mail.`);
+    if (!e) {
+      const n = base.echecsUnites?.[cleUnite(UNITE)]?.n ?? 0;
+      console.log(base.problemes[cleUnite(UNITE)]
+        ? `[surveillance] échec de ${UNITE} déjà signalé il y a moins de 6 h : pas de nouveau mail.`
+        : `[surveillance] échec de ${UNITE} (déclenchée par un minuteur) : ${n} échec(s) consécutif(s), mail au ${SEUIL_MINUTEES}e.`);
+    }
   } else {
-    controles = await controler(sondesSysteme(process.env.DATABASE_URL), reglages, maintenant);
+    // Les unités minutées dont on suit les échecs ou l'alerte : le contrôle regarde si elles ont RÉUSSI depuis.
+    const suivies = [...new Set([
+      ...Object.keys(etat.echecsUnites ?? {}),
+      ...Object.entries(etat.problemes).filter(([, s]) => s.resolutionConstatee).map(([cle]) => cle),
+    ].filter((cle) => cle.startsWith('unite:')).map((cle) => cle.slice('unite:'.length)))];
+    controles = await controler(sondes, reglages, maintenant, suivies);
     base = noterEnAttente(etat, controles, maintenant);
     envois = planifier(base, controles, maintenant, reglages, machine);
   }

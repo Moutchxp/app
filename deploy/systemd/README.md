@@ -35,7 +35,7 @@ ci-dessous se fait à la main.
 | `svav-analytics-maintenance.service.in` + `.timer` | Maintenance des statistiques, chaque nuit à 04 h 30 (après la sauvegarde de 03 h 30) — **à activer après la bascule** (décision du 14/10/2026) | aucun (n'existe nulle part aujourd'hui) |
 | `svav-archivage-fins.service.in` + `.timer` | Archivage automatique des fins de gestion, chaque jour à 05 h 15 (`gestion:archiver-fins --reel`) — **à activer après l'application de la migration 405** (Arno, 21/10/2026) | aucun (n'existe nulle part aujourd'hui) |
 | `svav-surveillance.service.in` + `svav-surveillance.timer` | Surveillance du serveur toutes les 5 min : mail à Arno à l'apparition, au rappel (6 h) et à la résolution d'un problème, récapitulatif à 8 h (`docs/BASCULE_CHECKLIST.md` §6) — tourne en root, système de fichiers en lecture seule | aucun |
-| `svav-alerte@.service.in` | Mail immédiat à l'échec d'une unité svav-* (appelée par `OnFailure=` des gabarits), avec la fin de son journal | aucun |
+| `svav-alerte@.service.in` | Mail à l'échec d'une unité svav-* (appelée par `OnFailure=` des gabarits), avec la fin de son journal : immédiat pour un service permanent, au 3e échec consécutif pour une unité déclenchée par un minuteur | aucun |
 | `svav.conf.exemple` | Les réglages d'installation (dossier du dépôt, compte, chemin de node, port) | — |
 | `installer.sh` | Remplit les gabarits avec vos réglages et les copie dans systemd, **sans rien activer** | — |
 

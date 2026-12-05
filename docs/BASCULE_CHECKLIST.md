@@ -292,7 +292,7 @@ Préparation (Arno, dans Google Drive sur le web) : créer sous « Base de donn�
 |---|---|
 | `svav-next`, `svav-minio`, `caddy`, `postgresql` | pas actif (ou introuvable) |
 | Automatismes `svav-gestion-continu`, `svav-veille.timer`, `svav-drive-empreintes.timer`, `svav-analytics-maintenance.timer` | **seulement s'ils sont installés ET activés** : pas actif. Non installé ou non activé = « non concerné », jamais une alerte |
-| Toute unité `svav-*` | en échec (`systemctl --failed`) |
+| Toute unité `svav-*` | en échec (`systemctl --failed`) — affichée dès le 1er échec ; pour une unité **déclenchée par un minuteur**, mail au **3e échec consécutif** seulement (cf. 6.2) |
 | Site (`SURVEILLANCE_URL`, défaut `https://authentification.sansvisavis.com/`) | pas de 200, ou 10 s et plus |
 | Certificat https du site | invalide, ou 20 jours restants ou moins (`SURVEILLANCE_CERT_JOURS`) : **un mail par jour** (`SURVEILLANCE_CERT_RAPPEL_JOURS`, défaut 1) avec le décompte du jour, ex. « [SVAV serveur] ⚠ Certificat https : coupure dans 17 jours (le 31/01/2027) » ; « ✅ Résolu : Certificat https renouvelé » quand il redépasse 20 jours |
 | Dernière sauvegarde locale (`/home/ubuntu/sauvegardes/*/TERMINEE`, date du fichier) | 26 h et plus, ou aucune |
@@ -301,9 +301,11 @@ Préparation (Arno, dans Google Drive sur le web) : créer sous « Base de donn�
 | Disque `/`, espace OVH | plus de 85 % occupés |
 | PostgreSQL | ne répond pas |
 | Relève Gestion (si `svav-gestion-continu` est activé) | aucune passe `ok` dans `gestion_releve_run` depuis 10 min |
+| Source DiDo (Sitadel) (si `svav-veille.timer` est activé) | DiDo injoignable **sans interruption depuis plus de 24 h** (passes de `veille_run` closes sur « source extérieure indisponible » depuis la dernière réponse de DiDo). Moins de 24 h : affiché « — » avec la date du premier échec, sans mail |
 
 Et à **l'échec de toute unité `svav-*`** (`OnFailure=svav-alerte@%n.service`, posé dans les gabarits de ce dépôt) : un
-mail immédiat avec les 30 dernières lignes de son journal. `svav-minio` n'est pas un gabarit de ce dépôt : il est
+mail avec les 30 dernières lignes de son journal — immédiat pour un service permanent, au 3e échec consécutif pour une
+unité déclenchée par un minuteur (cf. 6.2). `svav-minio` n'est pas un gabarit de ce dépôt : il est
 surveillé par le contrôle toutes les 5 minutes ; pour l'alerte immédiate, ajouter la même ligne par
 `sudo systemctl edit svav-minio` (section `[Unit]`).
 
@@ -311,8 +313,22 @@ surveillé par le contrôle toutes les 5 minutes ; pour l'alerte immédiate, ajo
 
 - **Apparition** d'un problème → un mail « [SVAV serveur] ⚠ … » ; **rappel** toutes les 6 h tant qu'il dure (certificat https : un par jour, décompte recalculé) ;
   **disparition** → « [SVAV serveur] ✅ Résolu : … ». Les événements d'une même passe partent dans UN seul mail.
-- **Échec d'une unité** → mail immédiat, puis au plus un par 6 h pour la même unité ; le « résolu » part quand elle n'est
-  plus en échec (pour un minuteur : à la passe réussie suivante).
+- **Échec d'un service permanent** (`svav-next`, `caddy`, `postgresql`, `svav-minio`, `svav-gestion-continu`) → mail
+  **immédiat**, puis au plus un par 6 h pour la même unité ; « résolu » quand il n'est plus en échec. Inchangé.
+- **Échec d'une unité déclenchée par un minuteur** (`svav-veille.service`, `svav-drive-empreintes.service`,
+  `svav-analytics-maintenance.service`, `svav-archivage-fins.service`… : toute unité dont `TriggeredBy=` nomme un `.timer`)
+  → **aucun mail pour 1 ou 2 échecs isolés** ; le mail « ⚠ » part au **3e échec consécutif** (« N échecs consécutifs
+  depuis le … »), puis au plus un par 6 h ; **un seul « ✅ Résolu »** quand l'unité **réussit** de nouveau une passe (une
+  passe simplement relancée par le minuteur ne suffit pas). Une réussite remet le compte à zéro. Dès le 1er échec, le
+  contrôle reste affiché « ⚠ » dans « ÉTAT DE TOUS LES CONTRÔLES » et dans le récapitulatif quotidien. Chaque échec est
+  compté une seule fois (identifié par la fin d'exécution vue par systemd), qu'il soit vu par l'alerte `OnFailure=` ou
+  par le contrôle des 5 minutes.
+- **DiDo (Sitadel) injoignable plus de 24 h** → **un seul** mail « ⚠ DiDo (Sitadel) injoignable depuis plus de 24 h »
+  (date du premier échec, dernier code HTTP, rid), **aucun rappel**, puis **un seul** « ✅ Résolu : DiDo de nouveau
+  joignable » au retour. Une panne de DiDo ne fait plus échouer `svav-veille.service` : la veille fait 3 tentatives
+  (délai 30 s par appel, attentes 5 s puis 15 s), écrit « source extérieure indisponible — … » dans `veille_run` et au
+  journal, et sort en succès (`app/lib/sitadel/sourceExterieure.ts`). Le compte des 24 h part de la première passe faite
+  avec ce code (les échecs plus anciens n'ont pas ce motif).
 - **Récapitulatif quotidien** à 8 h (« tout va bien » ou la liste des problèmes en cours).
 - **Envoi raté** → écrit dans le journal (`journalctl -u svav-surveillance`), aucun nouvel essai pendant 30 min, jamais de
   mail sur l'échec d'un mail.

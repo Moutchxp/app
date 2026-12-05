@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 import { Client } from 'pg';
-import type { EtatUnite, Sondes } from './surveillance';
+import { MOTIF_SQL_SOURCE_INDISPONIBLE, type EtatUnite, type HistoriqueDido, type Sondes } from './surveillance';
 
 const DELAI_COMMANDE_MS = 20_000;
 /** Un montage réseau qui ne répond plus ne doit pas figer la passe. */
@@ -62,13 +62,17 @@ async function archivesOvh(point: string): Promise<string[]> {
 export function sondesSysteme(databaseUrl: string | undefined): Sondes {
   return {
     async etatUnite(unite: string): Promise<EtatUnite> {
-      const sortie = await lancer('systemctl', ['show', unite, '-p', 'LoadState,ActiveState,SubState,UnitFileState', '--no-pager']);
+      const sortie = await lancer('systemctl', ['show', unite, '-p',
+        'LoadState,ActiveState,SubState,UnitFileState,Result,ExecMainExitTimestamp,InactiveEnterTimestamp,TriggeredBy', '--no-pager']);
       const v: Record<string, string> = {};
       for (const ligne of sortie.split('\n')) {
         const i = ligne.indexOf('=');
         if (i > 0) v[ligne.slice(0, i)] = ligne.slice(i + 1).trim();
       }
-      return { charge: v.LoadState ?? '', actif: v.ActiveState ?? '', sousEtat: v.SubState ?? '', fichier: v.UnitFileState ?? '' };
+      return {
+        charge: v.LoadState ?? '', actif: v.ActiveState ?? '', sousEtat: v.SubState ?? '', fichier: v.UnitFileState ?? '',
+        resultat: v.Result ?? '', finLe: v.ExecMainExitTimestamp || v.InactiveEnterTimestamp || '', declenchePar: v.TriggeredBy ?? '',
+      };
     },
 
     async unitesSvavEnEchec(): Promise<string[]> {
@@ -126,15 +130,7 @@ export function sondesSysteme(databaseUrl: string | undefined): Sondes {
     },
 
     async base(releve: boolean) {
-      if (!databaseUrl) throw new Error('DATABASE_URL absente');
-      const client = new Client({
-        connectionString: databaseUrl,
-        connectionTimeoutMillis: 10_000,
-        statement_timeout: 10_000,
-        options: '-c default_transaction_read_only=on',
-        application_name: 'svav-surveillance',
-      });
-      await client.connect();
+      const client = await connecterLectureSeule(databaseUrl);
       try {
         await client.query('SELECT 1');
         if (!releve) return { derniereReleveOk: null };
@@ -145,7 +141,43 @@ export function sondesSysteme(databaseUrl: string | undefined): Sondes {
         await client.end().catch(() => undefined);
       }
     },
+
+    // 🔴🔴 (05/12/2026) DiDo : passes closes sur « source extérieure indisponible » APRÈS la dernière passe où DiDo a répondu
+    //   (millésime détecté, sans ce motif). Lecture seule.
+    async sourceDido(): Promise<HistoriqueDido> {
+      const client = await connecterLectureSeule(databaseUrl);
+      try {
+        const { rows } = await client.query<{ dernier_joignable: Date | null; premier: Date | null; dernier: Date | null; erreur: string | null }>(
+          `WITH joignable AS (
+             SELECT max(demarre_le) AS d FROM veille_run
+              WHERE millesime_detecte IS NOT NULL AND (erreur IS NULL OR erreur NOT LIKE $1))
+           SELECT (SELECT d FROM joignable) AS dernier_joignable, min(v.demarre_le) AS premier, max(v.demarre_le) AS dernier,
+                  (array_agg(v.erreur ORDER BY v.demarre_le DESC))[1] AS erreur
+             FROM veille_run v
+            WHERE v.statut = 'echec' AND v.erreur LIKE $1
+              AND v.demarre_le > coalesce((SELECT d FROM joignable), '-infinity'::timestamptz)`,
+          [MOTIF_SQL_SOURCE_INDISPONIBLE]);
+        const r = rows[0];
+        return { premierEchec: r?.premier ?? null, dernierEchec: r?.dernier ?? null, derniereErreur: r?.erreur ?? null, dernierJoignable: r?.dernier_joignable ?? null };
+      } finally {
+        await client.end().catch(() => undefined);
+      }
+    },
   };
+}
+
+/** Connexion PostgreSQL en LECTURE SEULE (`default_transaction_read_only`), délais courts. */
+async function connecterLectureSeule(databaseUrl: string | undefined): Promise<Client> {
+  if (!databaseUrl) throw new Error('DATABASE_URL absente');
+  const client = new Client({
+    connectionString: databaseUrl,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 10_000,
+    options: '-c default_transaction_read_only=on',
+    application_name: 'svav-surveillance',
+  });
+  await client.connect();
+  return client;
 }
 
 /** Les 30 dernières lignes du journal d'une unité (lecture seule). */

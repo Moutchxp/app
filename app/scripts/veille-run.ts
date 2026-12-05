@@ -10,7 +10,8 @@
  *   --famille=<f>     (H1) restreint les étapes à une famille : « mairies » (permis/relances/saisines + cœur Sitadel) ou
  *                     « donnees » (détection/ingestion/alerte des sources, AUCUN envoi mairie). OMIS → TOUT (inchangé).
  *
- * Code de sortie : 0 sur 'succes' et 'rien_a_faire' ; non nul sur 'echec'. AUCUN ENVOI.
+ * Code de sortie : 0 sur 'succes', 'rien_a_faire' et 'source_indisponible' (DiDo injoignable après reprises : une panne d'un site
+ * extérieur n'est pas un échec de la passe, cf. `sourceExterieure.ts`) ; non nul sur toute autre erreur. AUCUN ENVOI.
  */
 import '../lib/chargerEnv';
 import { closePool } from '../lib/db/client';

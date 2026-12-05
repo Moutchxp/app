@@ -2,8 +2,10 @@
 #
 # ALERTE D'ÉCHEC (lot SURVEILLANCE DU SERVEUR, 14/10/2026) : lancée par `OnFailure=svav-alerte@%n.service` des unités
 # svav-*. L'instance (%i) est le nom complet de l'unité qui a échoué, p. ex. svav-alerte@svav-veille.service.service.
-# Un mail IMMÉDIAT à Arno avec les 30 dernières lignes du journal de cette unité (au plus un toutes les 6 h par unité ;
-# le « résolu » part de la passe de surveillance suivante). Ne doit JAMAIS porter elle-même de OnFailure= (boucle).
+# Un mail à Arno avec les 30 dernières lignes du journal de cette unité (au plus un toutes les 6 h par unité ;
+# le « résolu » part de la passe de surveillance suivante). Immédiat pour un service permanent ; pour une unité déclenchée
+# par un minuteur (svav-veille…), l'échec est seulement COMPTÉ et le mail part au 3e consécutif (05/12/2026, cf.
+# docs/BASCULE_CHECKLIST.md §6.2). Ne doit JAMAIS porter elle-même de OnFailure= (boucle).
 # Un envoi raté s'écrit dans le journal et la sortie reste 0 : jamais d'alerte sur l'échec d'une alerte.
 [Unit]
 Description=Sans Vis-à-Vis — alerte par mail : échec de %i
