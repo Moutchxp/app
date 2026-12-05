@@ -55,7 +55,8 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect(bandes.every((b) => !(b.querySelector('details') as HTMLDetailsElement).open)).toBe(true);
     // 🔴 (Arno, 05/12/2026) UN SEUL badge « À valider · N » : sur la bande (demandes) ET sur la ligne (informations)
     expect([...bandes[0]!.querySelectorAll('[data-cpls-badge]')].map((x) => x.textContent)).toEqual(['À valider · 1']);
-    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => x.textContent)).toEqual(['À valider · 2']);
+    // (05/12/2026) + le statut des relances, sur chaque ligne
+    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => x.textContent)).toEqual(['À valider · 2', 'Relances activées']);
     // « Classées définitivement » : arrêtées et classées à la main, le MOTIF sur chaque ligne
     expect([...bandes[3]!.querySelectorAll('[data-cpls-motif]')].map((x) => x.textContent))
       .toEqual(['Arrêtée — Envoi d’essai vers une adresse erronée', 'Classée définitivement — Vendu']);
@@ -244,12 +245,79 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect(e.querySelector('button')).toBeNull();
     // les styles : contour vert au repos, plein au survol, plein une fois fait ; le bouton de relance à droite, après une marge
     const css = document.querySelector('[data-suivi-complements] style')?.textContent ?? '';
-    expect(css).toContain('.cpls-etape .cpls-btn-tout-valider{margin-left:auto;background:var(--color-svv-bg);border:2px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink)');
+    // (05/12/2026) fond BLANC au repos (la surface des cartes en Sombre)
+    expect(css).toContain('.cpls-etape .cpls-btn-tout-valider{margin-left:auto;background:var(--color-svv-surface);border:2px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink)');
     expect(css).toContain('.cpls-btn-tout-valider:hover:not(:disabled)');
-    // 🔴 (Arno, 05/12/2026) « Valider » de chaque ligne : le style de « Tout valider » (contour vert, fond de la page ; plein au survol et au clic)
-    expect(css).toContain('.cpls-btn-valider{background:var(--color-svv-bg)!important;border:2px solid var(--color-svv-green-ink)!important;color:var(--color-svv-green-ink)!important;font-weight:800}');
-    expect(css).toContain('.cpls-btn-valider:hover:not(:disabled),.cpls-btn-valider:active:not(:disabled),.cpls-btn-valider:focus-visible{background:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}');
     expect(css).not.toContain('.cpls-btn-valider{background:var(--color-svv-green-ink)');
     expect(css).toContain('.cpls-actions-droite{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:20px}');
+  });
+});
+
+describe('🔴🔴 (Arno, 05/12/2026) statuts : « Tout valider », « Demandé », relances, ordre des blocs', () => {
+  const rendre = async (demandes: ReturnType<typeof demande>[]) => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      return ok({ disponible: true, compteurs: { total: demandes.length, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0 }, demandes });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+  };
+  const deplier = async (id: number) => clic($(`[data-cpls-demande="${id}"] [data-vgp-deplier]`));
+  const valide = { cle: 'etage', libelle: 'Étage', etat: 'recu', origine: 'proprietaire', rempli_le: '2026-12-05T11:00:00Z', rempli_par: 'Propriétaire', propose: '4', valeur: '4',
+    prisEnCompte: true, prisLe: '2026-12-05T12:00:00Z', prisPar: 'Arnaud Jorel' };
+
+  it('« Tout valider » : fond blanc au repos (contour vert), contour marqué au survol, vert plein au clic (et tant que la confirmation est ouverte)', async () => {
+    await rendre([demande(1, 'en_attente')]);
+    await deplier(1);
+    const btn = $('[data-cpls-detail="1"] [data-cpls-tout-valider]');
+    expect(btn.className).not.toContain('--clique');
+    await clic(btn);
+    expect($('[data-cpls-detail="1"] [data-cpls-tout-valider]').className).toContain('cpls-btn-tout-valider--clique');
+    const css = document.querySelector('[data-suivi-complements] style')?.textContent ?? '';
+    expect(css).toContain('.cpls-etape .cpls-btn-tout-valider:hover:not(:disabled){background:var(--color-svv-surface);color:var(--color-svv-green-ink);box-shadow:0 0 0 2px var(--color-svv-green-ink)}');
+    expect(css).toContain('.cpls-etape .cpls-btn-tout-valider:active:not(:disabled),.cpls-etape .cpls-btn-tout-valider.cpls-btn-tout-valider--clique{background:var(--color-svv-green-ink);color:var(--color-svv-bg);box-shadow:none}');
+    expect(css).toContain('.cpls-btn-tout-valider--fait.cpls-btn-tout-valider--lignes:disabled{background:var(--color-svv-surface);color:var(--color-svv-green-ink)}');
+  });
+  it('« ✓ Tout validé » : vert plein par le bouton ; contour vert sur fond blanc si tout a été validé ligne par ligne (cas de la demande 192)', async () => {
+    await rendre([demande(1, 'completee', { champs: [valide], toutValideParBouton: false }), demande(2, 'completee', { champs: [valide], toutValideParBouton: true })]);
+    await deplier(1);
+    const l = $('[data-cpls-detail="1"] [data-cpls-tout-valide]') as HTMLButtonElement;
+    expect([l.dataset.cplsToutValide, l.className.includes('cpls-btn-tout-valider--lignes'), l.disabled]).toEqual(['lignes', true, true]);
+    await deplier(2);
+    const b = $('[data-cpls-detail="2"] [data-cpls-tout-valide]') as HTMLButtonElement;
+    expect([b.dataset.cplsToutValide, b.className.includes('cpls-btn-tout-valider--lignes'), b.disabled]).toEqual(['bouton', false, true]);
+  });
+  it('« Demandé » : contour et texte rouges, fond rouge transparent ; son icône ○ (« À valider » garde ✉)', async () => {
+    await rendre([demande(1, 'en_attente')]);
+    await deplier(1);
+    const css = document.querySelector('[data-suivi-complements] style')?.textContent ?? '';
+    expect(css).toContain('.cpls-etat--demande{background:color-mix(in srgb,var(--color-svv-red) 10%,transparent);border-color:var(--color-svv-red);color:var(--color-svv-red)}');
+    expect($('[data-cpls-champ="surfaceM2"] [data-cpls-etat]').textContent).toBe('○ Demandé');
+    expect($('[data-cpls-champ="copropriete"] [data-cpls-etat]').textContent).toBe('✉ À valider');
+  });
+  it('la pastille des relances, sur CHAQUE ligne (repliée et dépliée), à côté de l’état ; la raison au survol', async () => {
+    await rendre([
+      demande(1, 'en_attente', { relances: { actives: true, bulle: 'Prochaine relance le 07/12/2026 à 11:00 (2 sur 5)' } }),
+      demande(2, 'retour_partiel', { relances: { actives: false, bulle: 'Relances arrêtées par Arnaud Jorel le 05/12/2026' } }),
+      demande(3, 'en_attente', { relancesFaites: 5, relancesActives: false, prochaineRelanceLe: null }), // sans calcul du serveur : la même règle, ici
+      demande(4, 'classee', { relancesActives: false, prochaineRelanceLe: null, classementMotif: 'Vendu', champs: [] })]);
+    const p = (id: number) => $(`[data-cpls-demande="${id}"] [data-cpls-badge-ligne^="relances_"]`);
+    expect([1, 2, 3, 4].map((id) => [p(id).textContent, p(id).getAttribute('title')])).toEqual([
+      ['Relances activées', 'Prochaine relance le 07/12/2026 à 11:00 (2 sur 5)'], ['Relances arrêtées', 'Relances arrêtées par Arnaud Jorel le 05/12/2026'],
+      ['Relances arrêtées', 'Nombre maximum atteint (5 sur 5)'], ['Relances arrêtées', 'Demande classée']]);
+    expect(p(1).className).toBe('cpls-relances-activees');
+    expect(p(1).nextElementSibling?.matches('[data-cpls-statut]')).toBe(true); // à côté de la pastille d'état
+    await deplier(1);
+    expect(p(1).textContent).toBe('Relances activées'); // dépliée : toujours là
+  });
+  it('l’ordre des blocs : réponse reçue → ① Valider, les cartes, ② Suite EN DERNIER ; rien reçu → ① ② puis les cartes (inchangé)', async () => {
+    const vide = [{ cle: 'surfaceM2', libelle: 'Surface (m²)', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null }];
+    await rendre([demande(1, 'retour_partiel', { aRepondu: true }), demande(2, 'en_attente', { champs: vide, commentaires: [], aRepondu: false })]);
+    const ordre = (id: number) => [...$(`[data-cpls-detail="${id}"]`).children].map((x) => (x as HTMLElement).dataset.cplsEtape ? `etape${(x as HTMLElement).dataset.cplsEtape}`
+      : x.matches('[data-cpls-synthese]') ? 'cartes' : x.matches('[data-cpls-commentaires]') ? 'commentaire' : null).filter(Boolean);
+    await deplier(1);
+    expect([$('[data-cpls-detail="1"]').dataset.cplsOrdre, ordre(1)]).toEqual(['reponse', ['etape1', 'cartes', 'commentaire', 'etape2']]);
+    expect([...$('[data-cpls-detail="1"]').querySelectorAll('.cpls-etape-numero')].map((x) => x.textContent)).toEqual(['1', '2']);
+    await deplier(2);
+    expect([$('[data-cpls-detail="2"]').dataset.cplsOrdre, ordre(2)]).toEqual(['sans_reponse', ['etape1', 'etape2', 'cartes']]);
   });
 });

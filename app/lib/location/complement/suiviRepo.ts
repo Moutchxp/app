@@ -7,6 +7,7 @@
  * les relances, relancer maintenant, classer avec un motif obligatoire. Tout geste est journalisé avec son auteur ; RIEN ne s'efface.
  */
 import { query, withTransaction } from '../../db/client';
+import { aRecuUneReponse, arretManuel, statutRelances, toutValideParBouton, type StatutRelances } from './statutsSuivi';
 import type { Auteur } from '../../gestion/gestes';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { journaliser as journaliserBien } from '../encartBienRepo';
@@ -39,6 +40,12 @@ export interface DemandeSuivi {
   aDemander?: string[];
   /** 🔴 (Arno, 05/12/2026) la famille du bien : l'intitulé de sa carte (« Logement loué », « Local loué », « Parking loué ») */
   famille?: 'logement' | 'local' | 'parking' | null;
+  /** 🔴🔴 (Arno, 05/12/2026) le statut des relances (calculé ici, sur l'état réel des relances programmées) : la pastille de chaque ligne */
+  relances?: StatutRelances;
+  /** 🔴 (Arno, 05/12/2026) « Tout validé » par le bouton « Tout valider » (vert plein) ; sinon ligne par ligne (contour vert) */
+  toutValideParBouton?: boolean;
+  /** 🔴 (Arno, 05/12/2026) le propriétaire a envoyé au moins une information : « Suite de la demande » passe en dernier */
+  aRepondu?: boolean;
   /** 🔴 (Arno, 05/12/2026) une NOUVELLE RÉPONSE (que personne n'a encore ouverte) : reçue le … ; sinon `null` */
   nouvelleReponseLe?: string | null;
 }
@@ -131,7 +138,10 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
         coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(pris_en_compte_par) LIMIT 1), pris_en_compte_par) AS pris_en_compte_par, refuse_le::text AS refuse_le,
         coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(refuse_par) LIMIT 1), refuse_par) AS refuse_par FROM location_complement_champ WHERE demande_id = ANY($1::bigint[]) ORDER BY id`, [ids]);
   const { rows: jo } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
-    `SELECT demande_id::text AS d, le::text AS le, evenement, resultat, auteur_libelle, ip, detail FROM location_complement_journal
+    `SELECT demande_id::text AS d, le::text AS le, evenement, resultat, auteur_libelle, ip, detail,
+        -- 🔴 (05/12/2026) « Relances arrêtées par Prénom Nom » : le compte devient son prénom et son nom
+        coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(auteur_libelle) LIMIT 1), auteur_libelle) AS auteur_nom
+      FROM location_complement_journal
       WHERE demande_id = ANY($1::bigint[]) ORDER BY le DESC, id DESC`, [ids]);
   const { rows: co } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
     `SELECT demande_id::text AS d, texte, recu_le::text AS recu_le FROM location_complement_commentaire WHERE demande_id = ANY($1::bigint[]) ORDER BY recu_le, id`, [ids]);
@@ -167,6 +177,10 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   for (const d of demandes) {
     d.nouvelleReponseLe = nv.find((x) => Number(x.d) === d.id)?.le ?? null;
     d.famille = familles.get(String(d.id)) ?? null;
+    d.relances = statutRelances(d, arretManuel(jo.filter((x) => Number(x.d) === d.id).map((x) => ({ evenement: String(x.evenement), le: String(x.le),
+      auteur: (x.auteur_nom as string | null) ?? null, detail: null }))));
+    d.toutValideParBouton = toutValideParBouton(d.historique);
+    d.aRepondu = aRecuUneReponse(d);
     if (d.statut === 'en_attente' || d.statut === 'retour_partiel' || d.statut === 'completee') {
       d.aDemander = await aDemanderEncore({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: d.champsDemandes }).catch(() => []);
     }

@@ -168,7 +168,7 @@ export async function validerValeurs(id: number, cle: string | null, auteur: Aut
       valides.push(k);
     }
   }
-  if (valides.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'valider', resultat: 'ok', auteur, detail: { cles: valides, refus } });
+  if (valides.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'valider', resultat: 'ok', auteur, detail: { cles: valides, refus, tout: cle === null } }); // tout : par le bouton « Tout valider »
   await reclasserDemandesOuvertes({ demandeId: id }, auteur);
   await classerDemandesTerminees({ demandeId: id }, auteur);
   if (valides.length === 0) return { etat: 'refus', motif: refus.map((r) => r.motif).join(' ') };
