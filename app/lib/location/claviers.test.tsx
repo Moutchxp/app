@@ -50,7 +50,8 @@ describe('② la page du propriétaire (HTML + NOTRE script, CSP stricte)', () =
     const h = pageFormulaire({ ...PAGE, champs: ['digicode', 'porte', 'surfaceCarrezM2', 'nombrePieces', 'etage', 'telephone', 'taxeFonciereMontant', 'idFiscal', 'numLotCopro', 'dpeDate'] });
     expect(h).toMatch(/name="surfaceCarrezM2" value="" maxlength="12" inputmode="decimal" data-clavier="decimal"><button type="button" class="clv-bascule"[^>]*>ABC<\/button>/);
     expect(h).toContain('name="nombrePieces" value="" maxlength="2" inputmode="numeric" data-clavier="numeric">');
-    expect(h).toMatch(/name="etage" value="" maxlength="\d+" inputmode="numeric" data-clavier="numeric">/);
+    // 🔴 (05/12/2026) l'étage porte aussi sa confirmation (valeur inhabituelle) et le bouton « RDC »
+    expect(h).toMatch(/name="etage" value="" maxlength="\d+" data-confirmer="etage" inputmode="numeric" data-clavier="numeric">/);
     expect(h).toMatch(/name="taxeFonciereMontant" value=""[^>]* inputmode="decimal"/);
     expect(h).toMatch(/name="idFiscal" value=""[^>]* inputmode="numeric"/);
     expect(h).toMatch(/name="numLotCopro" value=""[^>]* inputmode="numeric"/);
@@ -60,13 +61,14 @@ describe('② la page du propriétaire (HTML + NOTRE script, CSP stricte)', () =
     expect(h.match(/data-pave hidden/g)).toHaveLength(1);
     expect(h).toContain(`<script>${SCRIPT_CLAVIERS}</script>`);
   });
-  it('CSP : les mêmes directives ; seules les empreintes de NOS deux scripts ; ni domaine tiers, ni « unsafe », ni style en ligne', () => {
-    expect(CSP_PUBLIQUE).toMatch(/^default-src 'none'; style-src 'sha256-[A-Za-z0-9+/=]+'; img-src 'none'; script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'$/);
+  it('CSP : les mêmes directives ; seules les empreintes de NOS trois scripts ; ni domaine tiers, ni « unsafe », ni style en ligne', () => {
+    // 🔴 (05/12/2026) le troisième : les confirmations (étage, digicode) et le bouton « RDC »
+    expect(CSP_PUBLIQUE).toMatch(/^default-src 'none'; style-src 'sha256-[A-Za-z0-9+/=]+'; img-src 'none'; script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'$/);
     expect(CSP_PUBLIQUE).not.toMatch(/https?:|\*|unsafe/);
     expect(SCRIPT_CLAVIERS).not.toMatch(/https?:\/\/|innerHTML|eval\(|\.style\b|setAttribute\('style'/);
     const h = pageFormulaire({ ...PAGE, champs: ['digicode', 'surfaceCarrezM2'] });
     expect(h).not.toMatch(/ style="/);
-    expect(h.match(/<script>/g)).toHaveLength(1); // sans rubrique d'adresse : le seul script des claviers
+    expect(h.match(/<script>/g)).toHaveLength(2); // sans rubrique d'adresse : les claviers, et les confirmations (le digicode)
     expect(pageFormulaire({ ...PAGE, champs: ['telephone'] })).not.toContain('<script'); // le téléphone n'en a pas besoin
     expect(pageFormulaire({ ...PAGE, champs: ['adresseResidence', 'digicode'] })).toContain(`<script>${SCRIPT_ADRESSE}</script>`);
   });

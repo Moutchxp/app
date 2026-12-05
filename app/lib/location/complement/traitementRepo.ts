@@ -23,6 +23,7 @@ import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { momentParis } from '../alerteVingt';
 import { descripteur, libelleComplet, lireCleAnnexe, validerCommentaire, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
@@ -47,6 +48,12 @@ export const COLONNES_BIEN: Record<string, { colonne: string; sorte: 'texte' | '
 };
 
 /** Une valeur normalisée, revenue en texte de formulaire (pour la revalider avec les mêmes règles). PUR. */
+/** Les valeurs déposées : l'étage et le digicode y sont confirmés (la page ne dépose qu'une valeur confirmée). PUR. */
+export function confirmesAuDepot(demandees: readonly string[], champs: Record<string, string>): Record<string, string> {
+  const r = { ...champs };
+  for (const c of demandees) if (sorteConfirmation(c) !== null && (r[c] ?? '') !== '') r[`${c}${SUFFIXE_CONFIRME}`] = '1';
+  return r;
+}
 export function versChamps(valeurs: Record<string, unknown>): Record<string, string> {
   const r: Record<string, string> = {};
   for (const [k, v] of Object.entries(valeurs)) {
@@ -157,7 +164,9 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
       return { d, sorte: 'arret' as const, recus: [] as string[], proposes: [] as string[], commentaire: false };
     }
     // 1. REVALIDER (défense en profondeur) : liste blanche de la demande, types stricts.
-    const v = validerReponse(d.champs, versChamps(rep.valeurs ?? {}), maintenant.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }));
+    // 🔴 (Arno, 05/12/2026) un étage / un digicode inhabituel n'a été DÉPOSÉ qu'après sa confirmation sur la page (la base n'accepte que les clés demandées :
+    //    l'indicateur n'y est pas) — il est donc confirmé ici
+    const v = validerReponse(d.champs, confirmesAuDepot(d.champs, versChamps(rep.valeurs ?? {})), maintenant.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }));
     const com = validerCommentaire(rep.commentaire);
     if (!v.ok || !com.ok) {
       await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ refus: v.ok ? 'commentaire' : v.raison })]);

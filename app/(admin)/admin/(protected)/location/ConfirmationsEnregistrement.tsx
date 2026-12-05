@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ModaleIssue } from './ModaleIssue';
-import { annonceDeLaReponse, requeteAConfirmer, type Annonce } from '../../../../lib/location/confirmationEnregistrement';
+import { annonceDeLaReponse, requeteAConfirmer, sansVoirLaFiche, type Annonce } from '../../../../lib/location/confirmationEnregistrement';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — L'HÔTE DES CONFIRMATIONS D'ENREGISTREMENT (Arno, 21/10/2026) ═════════════════════════════════════════
@@ -11,7 +11,7 @@ import { annonceDeLaReponse, requeteAConfirmer, type Annonce } from '../../../..
  * pour chaque écriture vers les routes de la Location et de la fiche commune (`requeteAConfirmer`) :
  *   · le BOUTON qui l'a déclenchée passe à « Enregistrement… » et ne répond plus au clic tant que la réponse n'est pas là ;
  *   · une MÊME requête déjà en vol n'est pas renvoyée (double clic, double Entrée) : le second appel reçoit la même réponse ;
- *   · à la réponse : la modale VERTE « ✓ … » (résumé, « Voir la fiche ») ou ROUGE (quoi, pourquoi, quoi faire ; saisie conservée).
+ *   · à la réponse : la modale VERTE « ✓ … » (résumé, « Voir la fiche » — sauf le suivi « Compléments propriétaires » : « Fermer » seul, centré) ou ROUGE (quoi, pourquoi, quoi faire ; saisie conservée).
  * La réponse rendue à l'écran est INTACTE : ses messages d'avant restent ; la modale s'y ajoute. Hors de la tuile : rien.
  */
 type FenetreAvecFetch = Window & { __svavConfirmations?: { origine: typeof fetch; actif: boolean } };
@@ -62,7 +62,8 @@ export function installerConfirmations(w: FenetreAvecFetch = window as FenetreAv
     base.then(async () => {
       const c = await copie;
       const json = await c.clone().json().catch(() => null);
-      const a = annonceDeLaReponse({ action: r.action, corps: r.corps, statut: c.status, json, fiche: ficheAffichee() });
+      const a0 = annonceDeLaReponse({ action: r.action, corps: r.corps, statut: c.status, json, fiche: ficheAffichee() });
+      const a = a0 !== null && a0.sorte === 'succes' && sansVoirLaFiche(url) ? { ...a0, sansFiche: true } : a0;
       if (a !== null) w.dispatchEvent(new CustomEvent<Annonce>(EVENEMENT, { detail: a }));
     }, () => {
       const a = annonceDeLaReponse({ action: r.action, corps: r.corps, statut: null, json: null, fiche: null });
@@ -99,9 +100,15 @@ export function ConfirmationsEnregistrement() {
     <>
       <style>{CSS_ENREGISTREMENT_EN_COURS}</style>
       {annonce !== null && (annonce.sorte === 'succes' ? (
-        <ModaleIssue sorte="succes" titre={annonce.titre} lignes={annonce.lignes} notes={annonce.notes} onFermer={() => setAnnonce(null)}
-          actions={[{ libelle: 'Fermer', onClick: () => setAnnonce(null), repere: 'fermer-confirmation' },
-            { libelle: 'Voir la fiche', href: ici, principal: true, repere: 'voir-fiche-confirmation' }]} />
+        // 🔴🔴 (Arno, 05/12/2026) le suivi « Compléments propriétaires » : « Fermer » seul, titre et bouton centrés ; ailleurs, inchangé
+        annonce.sansFiche === true ? (
+          <ModaleIssue sorte="succes" centree titre={annonce.titre} lignes={annonce.lignes} notes={annonce.notes} onFermer={() => setAnnonce(null)}
+            actions={[{ libelle: 'Fermer', onClick: () => setAnnonce(null), principal: true, repere: 'fermer-confirmation' }]} />
+        ) : (
+          <ModaleIssue sorte="succes" titre={annonce.titre} lignes={annonce.lignes} notes={annonce.notes} onFermer={() => setAnnonce(null)}
+            actions={[{ libelle: 'Fermer', onClick: () => setAnnonce(null), repere: 'fermer-confirmation' },
+              { libelle: 'Voir la fiche', href: ici, principal: true, repere: 'voir-fiche-confirmation' }]} />
+        )
       ) : (
         <ModaleIssue sorte="erreur" titre={annonce.titre} echec={annonce.echec} onFermer={() => setAnnonce(null)}
           actions={[{ libelle: 'Fermer', onClick: () => setAnnonce(null), principal: true, repere: 'fermer-confirmation' }]} />

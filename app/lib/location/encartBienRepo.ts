@@ -157,6 +157,8 @@ export async function modifierEncartBien(id: number, quoi: GroupeEncart | readon
       categorie: apres.categorie || e.categorie, adresse: e.adresseModifiable ? apres.adresse : e.adresse ?? '',
       codePostal: e.adresseModifiable ? apres.codePostal : e.codePostal ?? '', commune: e.adresseModifiable ? apres.commune : e.commune ?? '', nomAnnexe: e.nomAnnexe ?? '',
       etage: apres.etage, porte: apres.porte, numLotCopro: apres.numLotCopro, surfaceCarrezM2: apres.surfaceCarrezM2, surfaceExterieureM2: apres.surfaceExterieureM2,
+      // 🔴 (Arno, 05/12/2026) un étage inhabituel confirmé dans la modale de l'écran
+      ...(brut.etageConfirme === true ? { etageConfirme: true } : {}),
       ...(e.adresseModifiable && brut.adresseSaisie !== undefined ? { adresseSaisie: brut.adresseSaisie } : {}),
     }, auteur, controleAdresse);
     if (r.etat !== 'ok') {

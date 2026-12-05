@@ -1,4 +1,5 @@
 import 'server-only';
+import { refusDigicodesBien } from './saisiesAConfirmer';
 import type { Auteur } from '../gestion/gestes';
 import { lireStatutBien } from '../gestion/statutBienRepo';
 import { transitionStatutAvecSuites } from '../gestion/statutBienSuites';
@@ -123,6 +124,7 @@ function lireAnnexe(b: unknown): AnnexeSaisie | null {
     nomAnnexe: s('nomAnnexe', 80), annotation: s('annotation', 2000), detachee: a.detachee === true, parkingSituation: s('parkingSituation', 40),
     parkingType: s('parkingType', 40), autreAdresse: a.autreAdresse === true, adresse: s('adresse', 300), codePostal: s('codePostal', 10), commune: s('commune', 120),
     ...(a.sortir === true ? { sortir: true } : {}),
+    ...(a.etageConfirme === true ? { etageConfirme: true } : {}),
     ...(metaPropre(a.adresseSaisie) !== undefined ? { adresseSaisie: metaPropre(a.adresseSaisie) } : {}),
   };
 }
@@ -150,6 +152,8 @@ export function lireSaisie(brut: Record<string, unknown>, valeursLues: ValeursEn
     annexes: Array.isArray(brut.annexes) ? brut.annexes.slice(0, 40).map(lireAnnexe).filter((a): a is AnnexeSaisie => a !== null) : [],
     statut: lireTransition(brut.statut),
     ...(brut.confirmeOccupation === true ? { confirmeOccupation: true } : {}),
+    ...(brut.etageConfirme === true ? { etageConfirme: true } : {}),
+    ...(brut.digicodeConfirme === true ? { digicodeConfirme: true } : {}),
     ...(metaPropre(brut.adresseSaisie) !== undefined ? { adresseSaisie: metaPropre(brut.adresseSaisie) } : {}),
   };
 }
@@ -192,6 +196,9 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
   // 🔴🔴 (« Digicodes unifiés », lot 4) le bâtiment choisi au menu et les premières valeurs des digicodes : par le chemin serveur unique, d'abord
   // (un refus — numérotation non confirmée, code déjà connu — arrête tout, rien d'autre n'est écrit)
   const digicodesBien = (await digicodesUnifiesDisponibles()) ? validerDigicodesBien(brut.digicodesBien) : null;
+  // 🔴🔴 (Arno, 05/12/2026) un digicode sans aucun chiffre : enregistré seulement CONFIRMÉ (la modale de l'écran), sinon refusé avant toute écriture
+  const refusLettres = refusDigicodesBien(digicodesBien, s.digicodeConfirme);
+  if (refusLettres !== null) return { etat: 'refus', motif: refusLettres };
   let digicodesFaits = false;
   // 🔴🔴 (Arno, 27/11/2026, 23h30, point 4) l'ADRESSE change dans ce même « Modifier » : les digicodes et bâtiments saisis sont ceux de la NOUVELLE adresse
   //    (l'écran les lit là) — ils s'écrivent APRÈS l'adresse, dans la copropriété qu'elle désigne (avant : dans celle de l'ancienne adresse)
@@ -232,7 +239,7 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
   const partiel = (motif: string): IssueFiche => ({ etat: 'refus', motif: faits.length === 0 ? motif : `${motif} Ont été enregistrés : ${faits.join(', ')}.` });
 
   // ① LE BIEN — tous les groupes de l'encart, par l'écriture de l'encart (mêmes contrôles, une ligne d'Historique par groupe).
-  const v = await modifierEncartBien(id, GROUPES_FICHE, s.valeurs as unknown as Record<string, unknown>, auteur, adr.bien);
+  const v = await modifierEncartBien(id, GROUPES_FICHE, { ...s.valeurs, ...(s.etageConfirme === true ? { etageConfirme: true } : {}) } as unknown as Record<string, unknown>, auteur, adr.bien);
   if (v.etat !== 'ok') return v.etat === 'refus' ? partiel(v.motif) : v;
   faits.push(...v.data.changements.map((c) => c.champ));
   // 🔴🔴 (point 4) l'adresse a changé : maintenant, les digicodes et bâtiments, dans la copropriété de la nouvelle adresse
@@ -263,7 +270,7 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
         const r = await modifierBien(a.id, {
           categorie: brute.categorie, adresse: autre ? a.adresse : t(brute.adresse), codePostal: autre ? a.codePostal : t(brute.codePostal), commune: autre ? a.commune : t(brute.commune),
           etage: a.etage, porte: a.porte, numLotCopro: a.numLotCopro, surfaceCarrezM2: t(brute.surfaceCarrezM2), surfaceExterieureM2: t(brute.surfaceExterieureM2),
-          nomAnnexe: a.nomAnnexe, annotation: a.annotation,
+          nomAnnexe: a.nomAnnexe, annotation: a.annotation, ...(a.etageConfirme === true ? { etageConfirme: true } : {}),
         }, auteur, adr.annexes.get(a.id));
         if (r.etat !== 'ok') return partiel('motif' in r && typeof r.motif === 'string' ? r.motif : 'L’annexe n’a pas pu être modifiée.');
       }

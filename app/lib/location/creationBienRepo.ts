@@ -34,6 +34,7 @@ import { digicodesUnifiesDisponibles, RefusDigicode } from '../gestion/digicodes
 import { ecrireDigicodesDuBien, rattacherAnnexeALaCopropriete, rattacherBienALaCoproprieteDeSonAdresse, realignerBatimentDuBien } from '../gestion/digicodesBienRepo';
 import { ajouterPvsDuBien, pvsDuBienValides } from './agCoproprieteRepo';
 import { validerDigicodesBien } from '../gestion/digicodes';
+import { refusDigicodesBien } from './saisiesAConfirmer';
 import { natureAdresseDisponible } from '../gestion/adresseSaisieRepo';
 import { controlerAdresseBien, type ControleAdresseBien } from './adresseBienRepo';
 import { enregistrerAdresseSaisieDuLot } from '../adresse/adresseSaisieRepo';
@@ -417,6 +418,9 @@ async function creerBienInterne(s: SaisieBien & {
   // anciennes tables ne sont plus écrites) ; un digicode venu par l'ancien chemin serait perdu : refusé, clairement
   const unifie = await digicodesUnifiesDisponibles();
   const digicodesBien = unifie ? validerDigicodesBien((s.logement as Record<string, unknown> | undefined)?.digicodesBien) : null;
+  // 🔴🔴 (Arno, 05/12/2026) un digicode sans aucun chiffre : enregistré seulement CONFIRMÉ (la modale de l'écran), sinon refusé avant toute écriture
+  const refusLettres = refusDigicodesBien(digicodesBien, (s.logement as Record<string, unknown> | undefined)?.digicodeConfirme);
+  if (refusLettres !== null) return { etat: 'refus', motif: refusLettres };
   // 🔴 (Arno, 17/11/2026 : « un PV saisi avant l'enregistrement du bien est rattaché à la copropriété à l'enregistrement ») : contrôlés AVANT toute écriture, écrits dans la transaction du bien
   const pvAg = await pvsDuBienValides((s as unknown as { pvAg?: unknown }).pvAg);
   if (!pvAg.ok) return { etat: 'refus', motif: pvAg.motif };

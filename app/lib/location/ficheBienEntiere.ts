@@ -40,6 +40,7 @@ export interface AnnexeLue {
 
 /** Une annexe de la saisie : `id` = une annexe existante ; `null` = une annexe NOUVELLE. `sortir` : à sortir du portefeuille. */
 export interface AnnexeSaisie extends Omit<AnnexeLue, 'id' | 'adresseModifiable' | 'adresseNature'> { id: number | null; sortir?: boolean;
+  /** 🔴 (Arno, 05/12/2026) un étage inhabituel (ni un nombre ni « RDC ») confirmé dans la modale */ etageConfirme?: boolean;
   /** 🔴 (« Adresses uniformisées », lot 3) ce que l'écran dit de l'« Autre adresse » saisie : sa nature et les confirmations */
   adresseSaisie?: MetaAdresse }
 
@@ -61,6 +62,8 @@ export interface SaisieFiche {
   pvAg?: { date: string; nature: 'ago' | 'age'; note: string | null }[];
   /** 🔴 (Arno, 17/11/2026, « Adresses uniformisées », lot 3) ce que l'écran dit de l'adresse du bien, quand elle a été touchée */
   adresseSaisie?: MetaAdresse;
+  /** 🔴 (Arno, 05/12/2026) l'étage inhabituel du bien / un digicode sans chiffre : confirmés dans la modale de l'écran */
+  etageConfirme?: boolean; digicodeConfirme?: boolean;
 }
 
 const LIBELLE_ANNEXE: Record<string, string> = { cave: 'Cave', parking: 'Parking', box: 'Box', autre: 'Autre annexe' };

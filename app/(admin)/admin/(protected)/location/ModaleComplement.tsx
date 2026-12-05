@@ -6,7 +6,8 @@ import { BLOCS_BIEN_PRINCIPAL, CATALOGUE, descripteur, groupesRubriques, lireCle
 import type { Famille } from '../../../../lib/location/bienComplet';
 import { CIVILITES_CHOIX, CSS_CHAMPS_COMPLEMENT, sorteCivilite } from '../../../../lib/location/complement/style';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
-import { ChampComplement, champRempli, valeursAEnvoyer } from './ChampsComplement';
+import { avecConfirmations, ChampComplement, champRempli, saisiesAConfirmerDe, valeursAEnvoyer } from './ChampsComplement';
+import { CSS_CONFIRMATION_SAISIE, useConfirmationsSaisie } from './ConfirmationSaisie';
 import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 
@@ -72,7 +73,8 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   useEffect(() => { annulerRef.current = onAnnuler; }, [onAnnuler]);
   useEffect(() => {
     premier.current?.focus();
-    const touche = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopImmediatePropagation(); annulerRef.current(); } };
+    // 🔴 (05/12/2026) Échap dans la modale de confirmation (étage, digicode) ne ferme qu'elle
+    const touche = (e: KeyboardEvent): void => { if (e.key === 'Escape' && document.querySelector('[data-modale-issue]') === null) { e.stopImmediatePropagation(); annulerRef.current(); } };
     window.addEventListener('keydown', touche, true);
     return () => window.removeEventListener('keydown', touche, true);
   }, []);
@@ -137,13 +139,20 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
             : champsEnvoi.length === 0 ? 'Aucune information à demander : cochez « À demander au propriétaire » sur au moins un bloc.' : null);
 
   const resultat = (envoi: boolean): ResultatModale => ({
-    valeursBien: valeursAEnvoyer(Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v.trim() !== ''))),
+    // 🔴 (Arno, 05/12/2026) l'étage inhabituel confirmé : son indicateur part avec la valeur (le formulaire ne le redemande pas)
+    valeursBien: avecConfirmations(valeursAEnvoyer(Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v.trim() !== '')))),
     identites: Object.entries(identite).map(([cle, v]) => ({ cle, valeurs: valeursAEnvoyer(Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim() !== ''))) }))
       .filter((x) => Object.keys(x.valeurs).length > 0),
     envoi: envoi && dest !== null ? { destinataire: dest.cle, email, champs: champsEnvoi, rythmeJours: rythme, relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message,
       civilite: civiliteEnvoi } : null,
   });
 
+  // 🔴🔴 (Arno, 05/12/2026) un étage inhabituel saisi ici se CONFIRME d'abord (modale « Modifier » / « Confirmer »)
+  const { demander: demanderConfirmation, modale: modaleConfirmation } = useConfirmationsSaisie();
+  const valider = async (envoi: boolean): Promise<void> => {
+    if (!(await demanderConfirmation(saisiesAConfirmerDe(valeursAEnvoyer(Object.fromEntries(Object.entries(valeurs).filter(([, v]) => v.trim() !== ''))), 'cplm')))) return;
+    onValider(resultat(envoi));
+  };
   const caseDemander = (cle: string, mot = 'À demander au propriétaire') => (
     <label className="cplm-demander"><input type="checkbox" checked={coche(cle)} onChange={(e) => setDemander((x) => ({ ...x, [cle]: e.target.checked }))} data-demander={cle} /> {mot}</label>
   );
@@ -152,7 +161,8 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
 
   const contenu = (
     <div className="cplm-voile" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onAnnuler(); }}>
-      <style>{CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_MODALE_COMPLEMENT}</style>
+      <style>{CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_MODALE_COMPLEMENT + CSS_CONFIRMATION_SAISIE}</style>
+      {modaleConfirmation}
       <div className="cplm" role="dialog" aria-modal="true" aria-labelledby={idTitre} data-modale-complement>
         <h2 id={idTitre} className="cplm-titre">Il manque des informations</h2>
         <div className="cplm-corps">
@@ -284,9 +294,9 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
           {pourquoiPasEnvoi !== null && <p className="cplm-pourquoi" data-pourquoi-pas-envoi>{pourquoiPasEnvoi}</p>}
           <button ref={premier} type="button" className="svv-btn svv-btn-outline gst-btn" onClick={onAnnuler} data-complement-annuler>{bloquants.length > 0 ? 'Revenir au formulaire' : 'Annuler'}</button>
           {/* 🔴🔴 (Arno, 05/12/2026) les deux boutons restent AFFICHÉS : grisés tant qu'un verrou du socle subsiste, la raison juste au-dessus */}
-          <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours || raisonBloquante !== null} onClick={() => onValider(resultat(false))}
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours || raisonBloquante !== null} onClick={() => void valider(false)}
             title={raisonBloquante ?? undefined} data-complement-sans-envoi>Valider sans envoyer</button>
-          <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || pourquoiPasEnvoi !== null} onClick={() => onValider(resultat(true))}
+          <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || pourquoiPasEnvoi !== null} onClick={() => void valider(true)}
             title={pourquoiPasEnvoi ?? undefined} data-complement-envoyer>{enCours ? 'Enregistrement…' : 'Enregistrer et envoyer la demande au propriétaire'}</button>
         </div>
       </div>

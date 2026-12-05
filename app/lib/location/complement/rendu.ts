@@ -13,6 +13,8 @@ import { createHash } from 'node:crypto';
 import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
 import { avecBascule, clavierDuChamp, CSS_CLAVIERS, MOTS_PAVE, TOUCHES_PAVE, type Clavier } from '../claviers';
+import { ETAGE_MAX, ETAGE_MIN } from '../pasChamp';
+import { ETAGE_RDC, caseJeConfirme, motifConfirmationPage, MOTS_CONFIRMATION, questionConfirmation, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
 /** Le message de la page neutre — le même pour un jeton inconnu, expiré, fermé, modifié, ou une limite atteinte. */
@@ -65,8 +67,18 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       const extra = d.type === 'entier' ? ' maxlength="2"' : d.type === 'nombre' ? ' maxlength="12"'
         : d.type === 'email' ? ' maxlength="254" autocomplete="email"' : d.type === 'telephone' ? ' maxlength="20" autocomplete="tel"'
         : d.type === 'texte' ? ` maxlength="${d.max ?? 100}"` : '';
-      const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}`);
-      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}${saisie}${aide}${msg}</label>`;
+      // 🔴🔴 (Arno, 05/12/2026) l'étage et le digicode : une valeur inhabituelle se CONFIRME (modale du script ; sans script, la case « Je confirme »)
+      const sorte = sorteConfirmation(d.cle);
+      const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}${sorte !== null ? ` data-confirmer="${sorte}"` : ''}`);
+      const nomConf = `${d.cle}${SUFFIXE_CONFIRME}`;
+      const confirmation = sorte === null ? ''
+        : erreur !== undefined && erreur === motifConfirmationPage(sorte, val(d.cle))
+          ? `<label class="cpl-confirme"><input type="checkbox" name="${nomConf}" value="1" data-confirme-pour="${id}"> ${echapper(caseJeConfirme(sorte, val(d.cle)))}</label>`
+          : `<input type="hidden" name="${nomConf}" value="${val(nomConf) === '1' ? '1' : ''}" data-confirme-pour="${id}">`;
+      // la case est HORS du libellé du champ (un clic sur elle ne doit pas donner le focus au champ)
+      // 🔴 (Arno, 05/12/2026) l'étage : le bouton rapide « RDC », à côté du champ (sans passer par le clavier)
+      const ligne = sorte === 'etage' ? `<span class="cpl-etage-ligne">${saisie}<button type="button" class="cpl-rdc" data-rdc-pour="${id}" aria-label="Rez-de-chaussée">${ETAGE_RDC}</button></span>` : saisie;
+      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}${ligne}${aide}${msg}</label>${confirmation}`;
     }
   }
 }
@@ -82,6 +94,14 @@ export function saisieClavierHtml(clavier: Clavier | null, debut: string): strin
   if (!avecBascule(clavier)) return `<span class="clv-saisie">${champ}</span>`;
   const annonce = clavier === 'pave' ? MOTS_PAVE.abcAnnonce : MOTS_PAVE.versLettres;
   return `<span class="clv-saisie clv-saisie--bascule">${champ}<button type="button" class="clv-bascule" aria-label="${annonce}" title="${annonce}" data-bascule="lettres">ABC</button></span>`;
+}
+
+/** 🔴🔴 (Arno, 05/12/2026) LA MODALE DE CONFIRMATION (étage, digicode), une fois par page, cachée ; le script y écrit la question (textContent). PUR. */
+export function confirmationHtml(): string {
+  return '<div class="cpl-conf-voile" data-confirmation hidden><div class="cpl-conf" role="alertdialog" aria-modal="true" aria-labelledby="cpl-conf-titre" aria-describedby="cpl-conf-texte">'
+    + '<h2 id="cpl-conf-titre" class="cpl-conf-titre">Vérifiez cette information</h2><p id="cpl-conf-texte" class="cpl-conf-texte" data-conf-texte></p>'
+    + `<div class="cpl-conf-actions"><button type="button" class="cpl-conf-bouton" data-conf-modifier>${MOTS_CONFIRMATION.modifier}</button>`
+    + `<button type="button" class="cpl-conf-bouton cpl-conf-bouton--confirmer" data-conf-confirmer>${MOTS_CONFIRMATION.confirmer}</button></div></div></div>`;
 }
 
 /** NOTRE pavé « 0-9 + A-F », une fois par page, caché tant qu'aucun champ ne l'ouvre (écran tactile). PUR. */
@@ -122,6 +142,22 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cab-prop:hover,.cab-prop:focus-visible{background:var(--color-svv-field);outline:none}
 .cab-vide{padding:.45rem .6rem;color:var(--color-svv-muted)}
 .cpl-adresse-choix{margin:0;font-size:.95rem;font-weight:700;color:var(--color-svv-ink)}
+.cpl-etage-ligne{display:flex;align-items:center;gap:8px;min-width:0}
+.cpl-etage-ligne > .clv-saisie,.cpl-etage-ligne > input{flex:1 1 auto;min-width:0}
+.cpl-rdc{flex:0 0 auto;min-height:44px;min-width:64px;padding:0 12px;border-radius:12px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-weight:800;letter-spacing:.04em;cursor:pointer}
+.cpl-rdc:focus-visible{outline:3px solid var(--color-svv-red);outline-offset:2px}
+.cpl-confirme{display:flex;align-items:center;gap:10px;margin:-6px 0 14px;min-height:44px;font-weight:700;color:var(--color-svv-ink)}
+.cpl-confirme input{width:22px;height:22px;accent-color:var(--color-svv-red)}
+.cpl-conf-voile{position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.cpl-conf-voile[hidden]{display:none}
+.cpl-conf{width:min(480px,100%);background:var(--color-svv-surface);color:var(--color-svv-ink);border:2px solid var(--color-svv-red);border-radius:18px;padding:20px;box-shadow:0 24px 48px rgba(0,0,0,.3)}
+.cpl-conf-titre{margin:0 0 10px;font-size:1.2rem;font-weight:800;color:var(--color-svv-red)}
+.cpl-conf-texte{margin:0 0 18px;font-size:1.05rem;line-height:1.45;overflow-wrap:anywhere}
+.cpl-conf-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.cpl-conf-bouton{min-height:48px;padding:10px 18px;border-radius:12px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-weight:800;cursor:pointer}
+.cpl-conf-bouton--confirmer{background:var(--color-svv-red);border-color:var(--color-svv-red);color:#fff}
+.cpl-conf-bouton:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}
+@media (max-width:480px){.cpl-conf-actions{flex-direction:column-reverse}.cpl-conf-bouton{width:100%}}
 ${CSS_CHAMPS_COMPLEMENT}
 ${CSS_CLAVIERS}`;
 
@@ -190,12 +226,43 @@ function dehors(e){if(pave.hidden||!actif)return;var t=e.target;if(pave.contains
 document.addEventListener('pointerdown',dehors,true);document.addEventListener('focusin',dehors,true);}
 })();`;
 
+/**
+ * 🔴🔴 LE SCRIPT DES CONFIRMATIONS (Arno, 05/12/2026) : à l'envoi, un étage qui n'est ni un nombre de −5 à 60 ni « RDC », un digicode sans aucun chiffre ouvrent
+ * la modale « Modifier » / « Confirmer » (la même règle que le serveur, `saisiesAConfirmer.ts`). « Confirmer » pose l'indicateur et renvoie le formulaire ;
+ * « Modifier » rend la main au champ. Le serveur refuse de toute façon une valeur non confirmée. Écrit ici, autorisé par SON empreinte (CSP) ; textContent seulement.
+ */
+export const SCRIPT_CONFIRMATIONS = `(function(){
+var voile=document.querySelector('[data-confirmation]');if(!voile)return;
+var texte=voile.querySelector('[data-conf-texte]');var bModifier=voile.querySelector('[data-conf-modifier]');var bConfirmer=voile.querySelector('[data-conf-confirmer]');
+var Q={etage:${JSON.stringify(questionConfirmation('etage', '%V%'))},digicode:${JSON.stringify(questionConfirmation('digicode', '%V%'))}};
+var encours=null;
+function inhabituel(s,v){var t=v.replace(/^\\s+|\\s+$/g,'');if(t==='')return false;
+if(s==='etage'){if(/^rdc$/i.test(t)||/^rez/i.test(t))return false;if(!/^-?\\d+$/.test(t))return true;var n=Number(t);return n<${ETAGE_MIN}||n>${ETAGE_MAX};}
+var c=t.replace(/\\s+/g,'');return /[A-Za-z\\u00C0-\\u024F]/.test(c)&&!/\\d/.test(c);}
+function marque(el){return document.querySelector('[data-confirme-pour="'+el.id+'"]');}
+function confirme(m){return !!m&&(m.type==='checkbox'?m.checked:m.value==='1');}
+function fermer(){voile.hidden=true;var e=encours;encours=null;return e;}
+Array.prototype.forEach.call(document.querySelectorAll('input[data-confirmer]'),function(el){el.addEventListener('input',function(){var m=marque(el);if(m&&m.type==='hidden')m.value='';});});
+Array.prototype.forEach.call(document.querySelectorAll('form'),function(f){f.addEventListener('submit',function(e){
+var champs=f.querySelectorAll('input[data-confirmer]');for(var i=0;i<champs.length;i++){var el=champs[i];var s=el.getAttribute('data-confirmer');
+if(inhabituel(s,el.value)&&!confirme(marque(el))){e.preventDefault();encours={champ:el,form:f};var v=el.value.replace(/^\\s+|\\s+$/g,'');if(s==='digicode')v=v.replace(/\\s+/g,'');
+texte.textContent=Q[s].replace('%V%',v);voile.hidden=false;bModifier.focus();return;}}});});
+Array.prototype.forEach.call(document.querySelectorAll('[data-rdc-pour]'),function(b){b.addEventListener('click',function(){var el=document.getElementById(b.getAttribute('data-rdc-pour'));
+if(!el)return;el.value='${ETAGE_RDC}';el.dispatchEvent(new Event('input',{bubbles:true}));});});
+bModifier.addEventListener('click',function(){var e=fermer();if(e)e.champ.focus();});
+bConfirmer.addEventListener('click',function(){var e=fermer();if(!e)return;var m=marque(e.champ);if(m){if(m.type==='checkbox')m.checked=true;else m.value='1';}
+if(e.form.requestSubmit)e.form.requestSubmit();else e.form.submit();});
+voile.addEventListener('keydown',function(e){if(e.key==='Escape'){var x=fermer();if(x)x.champ.focus();}
+if(e.key==='Tab'){var a=document.activeElement;if(e.shiftKey&&a===bModifier){e.preventDefault();bConfirmer.focus();}else if(!e.shiftKey&&a===bConfirmer){e.preventDefault();bModifier.focus();}}});
+})();`;
+
 /** Les empreintes du seul bloc de style et du seul script : la CSP n'autorise qu'eux (aucun autre style, aucun autre script, aucun domaine tiers). */
 const HASH_CSS = createHash('sha256').update(CSS_PAGE, 'utf8').digest('base64');
 const HASH_SCRIPT = createHash('sha256').update(SCRIPT_ADRESSE, 'utf8').digest('base64');
 const HASH_SCRIPT_CLAVIERS = createHash('sha256').update(SCRIPT_CLAVIERS, 'utf8').digest('base64');
+const HASH_SCRIPT_CONFIRMATIONS = createHash('sha256').update(SCRIPT_CONFIRMATIONS, 'utf8').digest('base64');
 // 🔴 (05/12/2026) les mêmes directives qu'avant ; seule l'empreinte de NOTRE script des claviers s'ajoute (aucun script tiers, rien d'« unsafe »)
-export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}' 'sha256-${HASH_SCRIPT_CLAVIERS}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}' 'sha256-${HASH_SCRIPT_CLAVIERS}' 'sha256-${HASH_SCRIPT_CONFIRMATIONS}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 /** Les en-têtes de toute réponse de la page publique (formulaire, merci, page neutre). */
 export function entetesPublics(): Record<string, string> {
@@ -219,7 +286,9 @@ function page(titre: string, corps: string): string {
     + `<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${echapper(titre)}</title>`
     + `<style>${CSS_PAGE}</style></head><body><main class="cpl-page"><header class="cpl-entete"><span class="cpl-marque">CRITERIMMO</span>`
     + `<span class="cpl-service">Service Gestion</span></header>${corps}</main>${corps.includes('data-clavier="pave"') ? paveHtml() : ''}`
-    + `${corps.includes('data-adresse-auto') ? `<script>${SCRIPT_ADRESSE}</script>` : ''}${corps.includes('data-bascule=') ? `<script>${SCRIPT_CLAVIERS}</script>` : ''}</body></html>`;
+    + `${corps.includes('data-confirmer=') ? confirmationHtml() : ''}`
+    + `${corps.includes('data-adresse-auto') ? `<script>${SCRIPT_ADRESSE}</script>` : ''}${corps.includes('data-bascule=') ? `<script>${SCRIPT_CLAVIERS}</script>` : ''}`
+    + `${corps.includes('data-confirmer=') ? `<script>${SCRIPT_CONFIRMATIONS}</script>` : ''}</body></html>`;
 }
 
 export function pageNeutre(): string {

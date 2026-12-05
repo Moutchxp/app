@@ -110,6 +110,12 @@ ALTER TABLE location_complement_demande ADD COLUMN IF NOT EXISTS public_civilite
 ALTER TABLE location_complement_demande ADD COLUMN IF NOT EXISTS public_famille text CHECK (public_famille IS NULL OR public_famille IN ('logement', 'local', 'parking'));
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS pris_en_compte_le timestamptz;
 ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS pris_en_compte_par text;
+-- 🔴🔴 (Arno, 05/12/2026) « MODIFIER » UNE INFORMATION DÉJÀ RENSEIGNÉE (suivi) : qui, quand ; une valeur donnée par le PROPRIÉTAIRE et modifiée par l'agence garde
+-- sa valeur d'origine et sa date (« Valeur du propriétaire : … le … »), jamais effacées. Colonnes AJOUTÉES seulement.
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS modifie_le timestamptz;
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS modifie_par text CHECK (modifie_par IS NULL OR length(modifie_par) <= 200);
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS valeur_proprietaire jsonb;
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS proprietaire_le timestamptz;
 
 -- 🔴🔴 (Arno, 05/12/2026) LE COMMENTAIRE DU PROPRIÉTAIRE : rangé À PART (jamais dans le commentaire interne du bien), son auteur posé par le CODE
 -- (toujours « proprietaire »), sa date ; l'écran l'affiche avec un badge « Propriétaire » produit par le code, jamais déduit du texte. Ni modifié ni effacé.

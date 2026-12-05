@@ -123,11 +123,23 @@ export function requeteAConfirmer(url: string, methode: string, corpsBrut: unkno
   if (typeof corpsBrut === 'string') { try { const o = JSON.parse(corpsBrut) as unknown; if (o !== null && typeof o === 'object' && !Array.isArray(o)) corps = o as Record<string, unknown>; } catch { /* corps non JSON */ } }
   const action = typeof corps.action === 'string' ? corps.action : '';
   if (ACTIONS_SANS_ANNONCE.has(action) || estUneLecture(action, corps)) return null;
-  return { action, corps };
+  // 🔴 (Arno, 05/12/2026) les gestes du suivi « Compléments propriétaires » s'annoncent « Modification enregistrée » (leur « modifier » n'est pas celui d'une fiche)
+  return { action: sansVoirLaFiche(url) ? `complement:${action}` : action, corps };
+}
+
+/**
+ * 🔴🔴 (Arno, 05/12/2026) LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » : sa modale « ✓ Modification enregistrée » n'a QUE « Fermer » (plus de « Voir la fiche » : la ligne
+ * a déjà son lien « Ouvrir la fiche du bien »), titre et bouton centrés. Les autres écrans de la tuile gardent leur modale telle quelle. PUR.
+ */
+export const ROUTES_SANS_VOIR_LA_FICHE = ['/api/admin/location/complement'] as const;
+export function sansVoirLaFiche(url: string): boolean {
+  let chemin: string;
+  try { chemin = new URL(url, 'http://local').pathname; } catch { return false; }
+  return ROUTES_SANS_VOIR_LA_FICHE.some((r) => chemin === r || chemin.startsWith(`${r}/`));
 }
 
 export type Annonce =
-  | { sorte: 'succes'; titre: string; lignes: [string, string][]; notes: string[] }
+  | { sorte: 'succes'; titre: string; lignes: [string, string][]; notes: string[]; sansFiche?: boolean }
   | { sorte: 'erreur'; titre: string; echec: ExplicationEchec };
 
 /**

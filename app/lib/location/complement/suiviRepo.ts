@@ -26,7 +26,10 @@ export interface ChampSuivi { cle: string; libelle: string; etat: string; origin
   /** la valeur actuelle de la fiche (bien ou propriétaire), lisible */ valeur: string | null;
   /** 🔴 (Arno, 05/12/2026) la valeur du propriétaire a été « prise en compte » par un collaborateur (le rouge s'éteint, la mention reste) */
   prisEnCompte: boolean; prisLe: string | null; prisPar: string | null;
-  /** 🔴 (05/12/2026) refusée : quand et par qui (la valeur refusée reste dans `propose`) */ refuseLe?: string | null; refusePar?: string | null }
+  /** 🔴 (05/12/2026) refusée : quand et par qui (la valeur refusée reste dans `propose`) */ refuseLe?: string | null; refusePar?: string | null;
+  /** 🔴🔴 (Arno, 05/12/2026) « Modifier » : quand et par qui ; une valeur du PROPRIÉTAIRE modifiée par l'agence garde sa valeur d'origine et sa date */
+  modifieLe?: string | null; modifiePar?: string | null; valeurProprietaire?: string | null; proprietaireLe?: string | null;
+  /** 🔴 (05/12/2026) la valeur actuelle, telle qu'un champ de saisie la reçoit (le champ rouvert par « Modifier » en part) */ saisie?: Record<string, string> }
 /** Un commentaire du PROPRIÉTAIRE : l'auteur est posé par le code (jamais lu dans le texte). */
 export interface CommentaireProprietaire { auteur: 'proprietaire'; texte: string; recuLe: string }
 export interface EvenementSuivi { le: string; evenement: string; resultat: string | null; auteur: string | null; ip: string | null; detail: Record<string, unknown> | null }
@@ -94,6 +97,22 @@ const lisible = (v: unknown): string | null => {
   return s;
 };
 
+/** 🔴 (Arno, 05/12/2026) une valeur → ce qu'en reçoit le champ de saisie (« Modifier » rouvre le champ avec elle) : oui / non, « 41,8 », AAAA-MM-JJ ;
+ *  une adresse : son texte (à CHOISIR de nouveau dans la liste). PUR. */
+export function saisieDe(cle: string, v: unknown): Record<string, string> {
+  if (v === null || v === undefined || v === '') return {};
+  if (typeof v === 'boolean') return { [cle]: v ? 'oui' : 'non' };
+  if (typeof v === 'number') return { [cle]: String(v).replace('.', ',') };
+  if (typeof v === 'object') {
+    const a = v as Partial<AdresseSaisie>;
+    return { [`${cle}_saisie`]: [a.voie ?? '', [a.codePostal ?? '', a.commune ?? ''].filter(Boolean).join(' ')].filter(Boolean).join(', ') };
+  }
+  const t = descripteur(cle)?.type;
+  // un nombre lu en base (« 52.4 ») : saisi à la française (« 52,4 »)
+  if ((t === 'nombre' || t === 'montant') && /^-?\d+\.\d+$/.test(String(v))) return { [cle]: String(v).replace('.', ',') };
+  return { [cle]: String(v) };
+}
+
 /** La valeur d'une rubrique, lisible (listes fermées : leur libellé ; oui / non ; nombres à la française). PUR. */
 export function valeurLisible(cle: string, v: unknown): string | null {
   if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
@@ -135,7 +154,8 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   const { rows: ch } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
     `SELECT demande_id::text AS d, cle, etat, origine, rempli_le::text AS rempli_le, rempli_par_libelle, valeur_proposee, pris_en_compte_le::text AS pris_le,
         -- 🔴 (05/12/2026) « Validé le … par Prénom Nom » : le compte (son identifiant) devient son prénom et son nom
-        coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(pris_en_compte_par) LIMIT 1), pris_en_compte_par) AS pris_en_compte_par, refuse_le::text AS refuse_le,
+        coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(pris_en_compte_par) LIMIT 1), pris_en_compte_par) AS pris_en_compte_par, refuse_le::text AS refuse_le, modifie_le::text AS modifie_le, valeur_proprietaire, proprietaire_le::text AS proprietaire_le,
+        coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(modifie_par) LIMIT 1), modifie_par) AS modifie_par,
         coalesce((SELECT nullif(concat_ws(' ', u.prenom, u.nom), '') FROM admin_utilisateur u WHERE lower(u.identifiant) = lower(refuse_par) LIMIT 1), refuse_par) AS refuse_par FROM location_complement_champ WHERE demande_id = ANY($1::bigint[]) ORDER BY id`, [ids]);
   const { rows: jo } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
     `SELECT demande_id::text AS d, le::text AS le, evenement, resultat, auteur_libelle, ip, detail,
@@ -165,7 +185,11 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
       origine: (x.origine as string | null) ?? null, rempli_le: (x.rempli_le as string | null) ?? null, rempli_par: (x.rempli_par_libelle as string | null) ?? null,
       propose: lisible(x.valeur_proposee), valeur: valeurLisible(String(x.cle), actuelles.get(String(r.id))?.[String(x.cle)]),
       prisEnCompte: x.pris_le !== null && x.pris_le !== undefined, prisLe: (x.pris_le as string | null) ?? null, prisPar: (x.pris_en_compte_par as string | null) ?? null,
-      refuseLe: (x.refuse_le as string | null) ?? null, refusePar: (x.refuse_par as string | null) ?? null })),
+      refuseLe: (x.refuse_le as string | null) ?? null, refusePar: (x.refuse_par as string | null) ?? null,
+      modifieLe: (x.modifie_le as string | null) ?? null, modifiePar: (x.modifie_par as string | null) ?? null,
+      valeurProprietaire: lisible(x.valeur_proprietaire), proprietaireLe: (x.proprietaire_le as string | null) ?? null,
+      saisie: saisieDe(String(x.cle), (() => { const a = actuelles.get(String(r.id))?.[String(x.cle)]; const ident = descripteur(String(x.cle))?.cible === 'proprietaire';
+        return (ident && String(x.cle) !== 'prenom') || a === null || a === undefined || a === '' ? x.valeur_proposee : a; })()) })),
     // l'IP n'est montrée qu'en clair court (sujet de cadence) ; l'agent utilisateur ne quitte pas la base
     historique: jo.filter((x) => x.d === r.id).map((x) => ({ le: String(x.le), evenement: String(x.evenement), resultat: (x.resultat as string | null) ?? null,
       auteur: (x.auteur_libelle as string | null) ?? null, ip: (x.ip as string | null) ?? null, detail: (x.detail as Record<string, unknown> | null) ?? null })),
@@ -248,6 +272,47 @@ export async function completerChamp(demandeId: number, cle: string, champs: Rec
   await query(`INSERT INTO location_complement_champ (demande_id, cle, etat, origine, rempli_le, rempli_par_libelle) VALUES ($1, $2, 'rempli_agence', 'agence', now(), $3)
     ON CONFLICT (demande_id, cle) DO UPDATE SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3`, [d.id, cle, auteur.libelle]);
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'completer_agence', resultat: 'ok', auteur, detail: { cle } });
+  await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
+  await classerDemandesTerminees({ demandeId: d.id }, auteur);
+  return { etat: 'ok' };
+}
+
+/**
+ * 🔴🔴 (Arno, 05/12/2026) « MODIFIER » UNE INFORMATION DÉJÀ RENSEIGNÉE : complétée par l'agence, ou donnée par le propriétaire (validée ou encore « À valider »).
+ * La nouvelle valeur REMPLACE celle de la fiche (l'écriture de la validation : colonne du bien, annexe, registre des digicodes, AG, fiche du propriétaire —
+ * un téléphone ou un e-mail s'AJOUTE, jamais à la place d'un autre). Une valeur du propriétaire garde sa valeur d'origine et sa date (`valeur_proprietaire`,
+ * `proprietaire_le` ; jamais effacées) : la ligne passe « Modifié par l'agence », n'est plus « À valider » (les compteurs suivent). Journalisé avec l'auteur.
+ */
+export async function modifierChamp(demandeId: number, cle: string, champs: Record<string, string>, auteur: Auteur): Promise<IssueGeste> {
+  const d = await lireDemande(demandeId);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  if (await reponseEnAttente(d.id)) return { etat: 'refus', motif: REPONSE_EN_ATTENTE };
+  const desc = descripteur(cle);
+  if (desc === undefined || !desc.envoyable) return { etat: 'refus', motif: 'Champ inconnu.' };
+  const { rows } = await query<{ etat: string; origine: string | null; valeur_proposee: ValeurNormalisee | null; rempli_le: Date | null; valeur_proprietaire: unknown }>(
+    `SELECT etat, origine, valeur_proposee, rempli_le, valeur_proprietaire FROM location_complement_champ WHERE demande_id = $1 AND cle = $2`, [d.id, cle]);
+  const ch = rows[0];
+  const duProprietaire = ch !== undefined && (ch.etat === 'propose' || (ch.etat === 'recu' && ch.origine === 'proprietaire'));
+  const deLAgence = ch !== undefined && (ch.etat === 'rempli_agence' || (ch.etat === 'recu' && ch.origine === 'agence'));
+  if (!duProprietaire && !deLAgence) return { etat: 'refus', motif: 'Cette information n’est pas renseignée : utilisez « Compléter ».' };
+  if (cle === 'taxeFonciereMontant' || cle === 'taxeFonciereAnnee') return { etat: 'refus', motif: 'La taxe foncière se modifie dans la fiche du bien (montant ET année de l’avis).' };
+  if (cle === 'syndic') return { etat: 'refus', motif: 'Le syndic se change depuis la fiche du bien (bloc Syndic) : rien n’est modifié ici.' };
+  const v = valeurSaisie(cle, champs);
+  if (!v.ok) return { etat: 'refus', motif: v.motif };
+  const refus = await ecrireValeur({ ...d }, cle, v.v, auteur, new Map(), 'Modifié par l’agence (suivi « Compléments propriétaires »)')
+    .catch((e: unknown) => `Erreur : ${(e as Error).message}`);
+  if (refus !== null) return { etat: 'refus', motif: refus };
+  const avant = duProprietaire ? lisible(ch.valeur_proposee) : null;
+  await withTransaction(async (q) => {
+    // la valeur d'origine du propriétaire : posée à la PREMIÈRE modification, jamais réécrite ensuite (ni effacée)
+    await q(`UPDATE location_complement_champ SET etat = 'rempli_agence', origine = 'agence', modifie_le = now(), modifie_par = $3,
+        valeur_proprietaire = CASE WHEN valeur_proprietaire IS NULL AND $4 THEN valeur_proposee ELSE valeur_proprietaire END,
+        proprietaire_le = CASE WHEN proprietaire_le IS NULL AND $4 THEN rempli_le ELSE proprietaire_le END,
+        rempli_le = CASE WHEN $4 THEN rempli_le ELSE now() END, rempli_par_libelle = CASE WHEN $4 THEN rempli_par_libelle ELSE $3 END
+      WHERE demande_id = $1 AND cle = $2`, [d.id, cle, auteur.libelle, duProprietaire]);
+    await journaliser(q, { demandeId: d.id, evenement: 'modifier_agence', resultat: 'ok', auteur, detail: {
+      cle, origine: duProprietaire ? 'proprietaire' : 'agence', apres: lisible(v.v), ...(avant !== null ? { valeurProprietaire: avant, recueLe: ch.rempli_le instanceof Date ? ch.rempli_le.toISOString() : ch.rempli_le } : {}) } });
+  });
   await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
   await classerDemandesTerminees({ demandeId: d.id }, auteur);
   return { etat: 'ok' };

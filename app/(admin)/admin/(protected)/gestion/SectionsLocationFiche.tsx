@@ -1,5 +1,7 @@
 'use client';
 
+import { BoutonRdc, CSS_CONFIRMATION_SAISIE, useConfirmationsSaisie } from '../location/ConfirmationSaisie';
+import { etageInhabituel } from '../../../../lib/location/saisiesAConfirmer';
 import { MarqueProprietaire } from '../location/ComplementsProprietaireFiche';
 import { eurosHonoraire, type EcartHonoraire } from '../../../../lib/location/suivi/formulaireVersSuivi';
 import type { MandatDUnBien } from '../../../../lib/location/mandatParBienRepo';
@@ -603,8 +605,11 @@ function AjoutAnnexes({ parentId, rattachables, apres }: { parentId: number; rat
   const [champs, setChamps] = useState({ etage: '', numLotCopro: '', porte: '', nomAnnexe: '' });
   const [choisi, setChoisi] = useState('');
   const [motif, setMotif] = useState<string | null>(null);
+  // 🔴🔴 (Arno, 05/12/2026) un étage inhabituel (ni un nombre ni « RDC ») se confirme d'abord ; l'indicateur part avec lui
+  const { demander, modale } = useConfirmationsSaisie();
   const ajouter = async (): Promise<void> => {
-    const m = await envoyer({ action: 'ajouter-annexe', id: parentId, champs: { ...champs, categorie } });
+    if (!(await demander([{ sorte: 'etage', valeur: champs.etage, champ: () => document.getElementById(`loc-annexe-etage-${parentId}`) }]))) return;
+    const m = await envoyer({ action: 'ajouter-annexe', id: parentId, champs: { ...champs, categorie, ...(etageInhabituel(champs.etage) ? { etageConfirme: true } : {}) } });
     setMotif(m);
     if (m === null) { setCategorie(null); setChamps({ etage: '', numLotCopro: '', porte: '', nomAnnexe: '' }); apres(); }
   };
@@ -622,8 +627,10 @@ function AjoutAnnexes({ parentId, rattachables, apres }: { parentId: number; rat
           </button>
         ))}
       </div>
+      {modale}
       {categorie !== null && (
         <form className="loc-bloc" style={{ marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); void ajouter(); }}>
+          <style>{CSS_CONFIRMATION_SAISIE}</style>
           <div className="loc-grille">
             {categorie === 'autre' && (
               <label className="loc-champ loc-pleine" data-nom-annexe>Nom de l’annexe <span className="loc-oblig">*</span>
@@ -634,7 +641,8 @@ function AjoutAnnexes({ parentId, rattachables, apres }: { parentId: number; rat
               <select value={categorie} onChange={(e) => setCategorie(e.target.value as Categorie)}>
                 {CATEGORIES_ANNEXE.map((c) => <option key={c} value={c}>{LIBELLE_CATEGORIE[c]}</option>)}
               </select></label>
-            <label className="loc-champ">Étage<input value={champs.etage} onChange={(e) => setChamps({ ...champs, etage: e.target.value })} placeholder="ex. -1" /></label>
+            <label className="loc-champ">Étage<span className="loc-etage-ligne"><input id={`loc-annexe-etage-${parentId}`} value={champs.etage} onChange={(e) => setChamps({ ...champs, etage: e.target.value })} placeholder="ex. -1" inputMode="numeric" />
+              <BoutonRdc onChoisir={(x) => setChamps({ ...champs, etage: x })} /></span></label>
             <label className="loc-champ">N° de lot de copropriété<input value={champs.numLotCopro} onChange={(e) => setChamps({ ...champs, numLotCopro: e.target.value })} /></label>
             <label className="loc-champ">{categorie === 'parking' || categorie === 'box' ? 'N° de place' : 'N° de porte'}
               <input autoFocus={categorie !== 'autre'} value={champs.porte} onChange={(e) => setChamps({ ...champs, porte: e.target.value })} /></label>
@@ -693,13 +701,18 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
   const champ = (k: keyof typeof initial, mot: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="loc-champ">{mot}{props.inputMode === 'decimal' ? <ChampNombre value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} />}</label>
   );
+  // 🔴🔴 (Arno, 05/12/2026) un étage inhabituel CHANGÉ se confirme d'abord (modale) ; déjà enregistré et inchangé : rien ne se redemande
+  const { demander, modale } = useConfirmationsSaisie();
   const enregistrer = async (sansNumeroOk = adr.sansNumeroConfirme): Promise<void> => {
-    const verdict = verifierChampsBien(v);
+    const etageChange = v.etage.trim() !== initial.etage.trim();
+    if (etageChange && !(await demander([{ sorte: 'etage', valeur: v.etage, champ: () => document.getElementById(`loc-etage-${b.id}`) }]))) return;
+    const etageConfirme = etageInhabituel(v.etage);
+    const verdict = verifierChampsBien({ ...v, etageConfirme });
     if (!verdict.ok) { setMotif(verdict.motif); return; }
     const refusAdr = refusAdresseBienEcran(adr, adrTouchee);
     if (refusAdr !== null) { setMotif(refusAdr); return; }
     if (sansNumeroAConfirmer({ ...adr, sansNumeroConfirme: sansNumeroOk }, adrTouchee)) { setFenetreSansNumero(true); return; }
-    const champs = { ...(v.categorie === 'autre' ? v : { ...v, nomAnnexe: '' }),
+    const champs = { ...(v.categorie === 'autre' ? v : { ...v, nomAnnexe: '' }), ...(etageConfirme ? { etageConfirme: true } : {}),
       ...(adrTouchee ? { adresseSaisie: metaAdresseBien({ ...adr, sansNumeroConfirme: sansNumeroOk }) } : {}) };
     const m = await envoyer({ action: 'modifier-bien', id: b.id, champs });
     setMotif(m);
@@ -707,6 +720,7 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
   };
   return (
     <section className="loc-bloc">
+      {modale}
       <h3>Caractéristiques</h3>
       {!edition ? (
         <>
@@ -725,6 +739,7 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
         </>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); void enregistrer(); }}>
+          <style>{CSS_CONFIRMATION_SAISIE}</style>
           <div className="loc-grille">
             <label className="loc-champ">Catégorie
               <select value={v.categorie} onChange={(e) => changerCategorie(e.target.value)} data-categorie-fiche>
@@ -732,7 +747,8 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
               </select>
               {nomEfface && <small className="loc-muet" role="status" data-chemin-efface="autre">Les informations propres à « {LIBELLE_CATEGORIE.autre} » ont été effacées.</small>}</label>
             {v.categorie === 'autre' && champ('nomAnnexe', 'Nom de l’annexe *', { placeholder: 'ex. Cellier, Grenier, Local vélo', maxLength: 80 })}
-            {champ('etage', 'Étage', { placeholder: 'ex. 3, RDC, -1' })}
+            <label className="loc-champ">Étage<span className="loc-etage-ligne"><input id={`loc-etage-${b.id}`} value={v.etage} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, etage: val })); }}
+              placeholder="ex. 3, RDC, -1" inputMode="numeric" /><BoutonRdc onChoisir={(x) => setV((y) => ({ ...y, etage: x }))} /></span></label>
             {champ('porte', 'N° de porte / de place')}
             {champ('numLotCopro', 'N° de lot de copropriété')}
             {champ('surfaceCarrezM2', 'Surface Carrez/Boutin m²', { inputMode: 'decimal' })}

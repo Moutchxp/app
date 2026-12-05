@@ -9,6 +9,7 @@
  * son lien avec le logement d'origine. » (Arno)
  */
 import { lireNombre } from '../gestion/honorairesGestion';
+import { etageInhabituel, motifNonConfirme } from './saisiesAConfirmer';
 
 export const CATEGORIES = ['logement', 'cave', 'parking', 'box', 'local', 'autre'] as const;
 export type Categorie = (typeof CATEGORIES)[number];
@@ -67,11 +68,14 @@ export function verifierChampsBien(brut: Record<string, unknown>): { ok: true; v
   if (cat !== null && !(CATEGORIES as readonly string[]).includes(cat)) return { ok: false, motif: 'Catégorie de bien inconnue.' };
   const cp = texte(brut.codePostal, 10);
   if (cp !== null && !/^\d{5}$/.test(cp)) return { ok: false, motif: 'Le code postal doit compter 5 chiffres.' };
+  // 🔴🔴 (Arno, 05/12/2026) l'étage : un nombre de −5 à 60 ou « RDC » ; toute autre valeur n'est enregistrée que CONFIRMÉE (`etageConfirme`, la modale)
+  const etage = texte(brut.etage, 40);
+  if (etage !== null && etageInhabituel(etage) && brut.etageConfirme !== true) return { ok: false, motif: motifNonConfirme('etage', etage) };
   return {
     ok: true,
     valeurs: {
       categorie: cat as Categorie | null,
-      etage: texte(brut.etage, 40), porte: texte(brut.porte, 40), numLotCopro: texte(brut.numLotCopro, 40),
+      etage, porte: texte(brut.porte, 40), numLotCopro: texte(brut.numLotCopro, 40),
       surfaceCarrezM2: carrez, surfaceExterieureM2: ext,
       adresse: texte(brut.adresse, 300), codePostal: cp, commune: texte(brut.commune, 200),
     },

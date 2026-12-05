@@ -460,7 +460,10 @@ export async function modifierBien(lotId: number, brut: Record<string, unknown>,
   /** 🔴 (lot 3) le contrôle d'adresse déjà fait par l'appelant (la fiche entière contrôle tout AVANT toute écriture) ; absent : fait ici */
   controleAdresse?: ControleAdresseBien): Promise<Issue> {
   if (!(await locationDisponible())) return { etat: 'sans_schema' };
-  const v = verifierChampsBien(brut);
+  // 🔴 (Arno, 05/12/2026) un étage DÉJÀ enregistré, renvoyé tel quel (une autre rubrique change), n'est pas à reconfirmer : les valeurs existantes ne changent pas
+  const etageEnBase = typeof brut.etage === 'string' && brut.etageConfirme !== true
+    ? (await query<{ etage: string | null }>('SELECT etage FROM gestion_annuaire_lot WHERE id = $1', [lotId])).rows[0]?.etage ?? null : null;
+  const v = verifierChampsBien(etageEnBase !== null && etageEnBase.trim() === (brut.etage as string).trim() ? { ...brut, etageConfirme: true } : brut);
   if (!v.ok) return { etat: 'refus', motif: v.motif };
   const c = v.valeurs;
   // 🔴🔴 (Arno, 17/11/2026, « Adresses uniformisées », lot 3, migration 485) l'adresse d'un bien créé ici, nouvelle ou changée : choisie dans la

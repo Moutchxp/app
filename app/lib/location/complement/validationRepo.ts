@@ -50,7 +50,8 @@ async function aValider(id: number, cle: string | null): Promise<{ cle: string; 
  * ÉCRIRE une valeur dans la fiche (à la validation d'une valeur jamais recopiée, ou quand l'agence complète une rubrique « à valider toujours »).
  * Rend `null` (écrite) ou le motif du refus (rien d'écrit). `toutes` : les autres valeurs reçues de la demande (la taxe foncière s'écrit en paire).
  */
-export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee, auteur: Auteur, toutes: ReadonlyMap<string, ValeurNormalisee> = new Map()): Promise<string | null> {
+export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee, auteur: Auteur, toutes: ReadonlyMap<string, ValeurNormalisee> = new Map(),
+  /** 🔴 (05/12/2026) le titre de la ligne d'Historique du bien (« Modifié par l'agence » quand le suivi modifie une valeur) */ titreJournal = 'Valeur du propriétaire, validée'): Promise<string | null> {
   const desc = descripteur(cle);
   if (desc === undefined) return 'Champ inconnu.';
   // le PROPRIÉTAIRE : sa fiche
@@ -65,7 +66,7 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
   }
   if (d.lot_id === null) return 'Cette demande ne vise aucun bien.';
   const lotId = d.lot_id;
-  const journal = async (avant: string | null, titre = 'Valeur du propriétaire, validée'): Promise<void> => {
+  const journal = async (avant: string | null, titre = titreJournal): Promise<void> => {
     await journaliserBien(lotId, { titre }, [{ champ: libelleComplet(cle), avant: avant ?? '—', apres: lisible(v) }], auteur).catch(() => undefined);
   };
   // une ANNEXE de ce bien

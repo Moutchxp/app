@@ -29,6 +29,8 @@ import { lireContactsEnAttente, oublierContactsEnAttente } from './contactsEnAtt
 import { CartesDuBloc, CSS_RATTACHEMENT, PanneauQuiRattacher } from './RattachementProprietaires';
 import { LIBELLE_AG } from '../../../../lib/location/immeubleAg';
 import { ChampFleches, CSS_CHAMP_FLECHES } from './ChampFleches';
+import { useConfirmationsSaisie, type SaisieAConfirmer } from './ConfirmationSaisie';
+import { digicodesToutEnLettres, etageInhabituel, SUFFIXE_CONFIRME } from '../../../../lib/location/saisiesAConfirmer';
 import { BlocEntretien, ChampPeriodicite, CSS_ENTRETIEN, ENTRETIEN_VIDE, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
 
 import { quinzeOctobreProchain } from '../../../../lib/suivis/configSuivis';
@@ -332,6 +334,10 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const [enregistrerApresRattachement, setEnregistrerApresRattachement] = useState(false);
   const [enregistre, setEnregistre] = useState<string | null>(null);
   const enCours = useRef(false);
+  /* 🔴🔴 (Arno, 05/12/2026) LES SAISIES INHABITUELLES CONFIRMÉES (« Confirmer » de la modale, ici ou dans la modale « Il manque des informations ») :
+     « etage|<valeur> », « annexe-<repère>|<valeur> », « digicode|<code> ». L'indicateur part avec la valeur ; le serveur refuse sans lui. */
+  const confirmes = useRef(new Set<string>());
+  const { demander: demanderConfirmation, modale: modaleConfirmation } = useConfirmationsSaisie();
   /* 🔴🔴 (Arno, 05/12/2026) LA MODALE « IL MANQUE DES INFORMATIONS » (demande de compléments) : ce qui bloque (le socle), ce qui manque au bien, l'identité
      des propriétaires ; ce que le collaborateur a choisi (valeurs remplies, demande) attend l'enregistrement dans `suiteComplementRef`. */
   const [complement, setComplement] = useState<{ bloquants: string[]; manquesBien: string[]; info: InfoComplement } | null>(null);
@@ -472,6 +478,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const digiConnus = codesConnusDuBien(digiSaisie);
   const digiChoixVu = choixDigicodeEffectif(digiChoix, digiConnus);
   const digiEnvoi = digiBien !== null && digiSaisie !== null ? envoiSelonChoixDigicode(digicodesBienEnvoi(digiSaisie, b.batiment, batimentConfirme, batimentsCrees, digiBien.connus), digiChoixVu, digiConnus) : null;
+  /** 🔴🔴 (Arno, 05/12/2026) l'étage confirmé (inhabituel ET « Confirmer ») : l'indicateur envoyé au serveur. */
+  const etageConfirme = (repere: string, v: string): boolean => etageInhabituel(v) && confirmes.current.has(`${repere}|${v.trim()}`);
+  const digicodeConfirme = (): boolean => digicodesToutEnLettres(digiEnvoi).some((c) => confirmes.current.has(`digicode|${c}`));
   /** « Corriger une erreur » / « Garder ce code » : immédiats, par le même chemin serveur que la fiche Copropriété ; les digicodes se relisent. */
   /** 🔴 (« Digicodes unifiés », lot 6) l'écran des destinataires et l'envoi, par la route de la Location. */
   const echangeDigi = async <T,>(corpsGeste: Record<string, unknown>): Promise<T | string> => {
@@ -641,6 +650,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       // 🔴 (« Digicodes unifiés », lot 4) le bâtiment choisi au menu et les premières valeurs, par le chemin serveur unique
       ...(digiEnvoi !== null ? { digicodesBien: digiEnvoi } : {}),
       version: l.version, valeurs: valeursDuChemin, statut: transition,
+      // 🔴🔴 (Arno, 05/12/2026) l'étage inhabituel et le digicode sans chiffre, confirmés dans la modale
+      ...(etageConfirme('etage', b.etage) ? { etageConfirme: true } : {}), ...(digicodeConfirme() ? { digicodeConfirme: true } : {}),
       ...(mandatBienChange && sorteMandatBien !== null && mandatBienSaisi !== null
         ? { mandatBien: { sorte: sorteMandatBien, numero: (mandatBienSaisi.numero ?? '').trim(), signeLe: mandatBienSaisi.signeLe ?? '' } } : {}),
       ...(pvEnAttente.length > 0 ? { pvAg: pvEnAttente } : {}),
@@ -651,6 +662,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         id: a.id ?? null, categorie: a.categorie, etage: a.etage, porte: a.porte, numLotCopro: a.numLotCopro, nomAnnexe: a.nomAnnexe, annotation: a.annotation,
         detachee: a.detachee, parkingSituation: a.parkingSituation ?? '', parkingType: a.parkingType ?? '', autreAdresse: a.autreAdresse,
         adresse: a.adresse, codePostal: a.codePostal, commune: a.commune, ...(a.sortir === true ? { sortir: true } : {}),
+        ...(etageConfirme(`annexe-${a.cle}`, a.etage) ? { etageConfirme: true } : {}),
         ...(annexeAdresseTouchee(a) ? { adresseSaisie: metaAdresseBien(adrAnnexe(a)) } : {}),
       })),
     };
@@ -748,6 +760,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       }
       setIssue({ sorte: 'aucune' }); return;
     }
+    if (!(await confirmerSaisies())) return;
     const refus = refusFiche(modification.lecture, saisieModif) ?? (tfMontantSaisi ? refusSaisieTf(tf, historiqueTf, jourDeLEcran()) : null);
     if (refus !== null) { setIssue({ sorte: 'erreur', cause: 'saisie', motif: refus }); return; }
     if (!adressesPretes()) return;
@@ -923,6 +936,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       'dpeClasse', 'dpeDate', 'pnoDateAnniversaire'];
     const textes = Object.entries(v).filter(([k]) => TEXTES.includes(k));
     if (textes.length > 0) setB((x) => ({ ...x, ...Object.fromEntries(textes) }));
+    // 🔴 (Arno, 05/12/2026) un étage inhabituel confirmé dans la modale : il ne se redemande pas à l'enregistrement
+    if (v[`etage${SUFFIXE_CONFIRME}`] === '1' && (v.etage ?? '').trim() !== '') confirmes.current.add(`etage|${v.etage!.trim()}`);
     const ouiNon = (k: string): boolean | null => (v[k] === 'oui' ? true : v[k] === 'non' ? false : null);
     if (v.typeLogement) setType(v.typeLogement as TypeLogement);
     if (v.typeLocal) setTypeLocal(v.typeLocal as TypeLocal);
@@ -943,6 +958,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       };
       const maj: Partial<Annexe> = {};
       for (const [champ, cle] of [['etage', 'etage'], ['porte', 'porte'], ['numLotCopro', 'numLotCopro']] as const) { const x = lu(champ); if (x !== undefined && x.trim() !== '') maj[cle] = x; }
+      if (maj.etage !== undefined && lu(`etage${SUFFIXE_CONFIRME}`) === '1') confirmes.current.add(`annexe-${a.cle}|${maj.etage.trim()}`);
       const sit = lu('parkingSituation'); if (sit) maj.parkingSituation = sit as SituationParking;
       const typ = lu('parkingType'); if (typ) maj.parkingType = typ as TypeParking;
       const voie = lu('adresse_voie'); const cp = lu('adresse_codePostal'); const commune = lu('adresse_commune');
@@ -974,6 +990,28 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     champ?.scrollIntoView?.({ block: 'center' }); champ?.focus();
     // la fenêtre refermée rend le focus à ce qui l'avait ouverte : le champ le reprend juste après
     setTimeout(() => { champ?.focus(); }, 60);
+  };
+  /**
+   * Avant tout envoi : l'étage du bien et de chaque annexe (nouveau ou changé), et les digicodes saisis, s'ils sont inhabituels → la modale « Modifier » /
+   * « Confirmer », l'une après l'autre. Une valeur déjà enregistrée et inchangée ne se redemande pas. Faux : « Modifier » (le focus revient au champ).
+   */
+  const confirmerSaisies = async (): Promise<boolean> => {
+    const l: (SaisieAConfirmer & { cle: string })[] = [];
+    const avantBien = modification?.lecture.encart.valeurs.etage ?? '';
+    if (b.etage.trim() !== '' && b.etage.trim() !== avantBien.trim()) {
+      l.push({ cle: `etage|${b.etage.trim()}`, sorte: 'etage', valeur: b.etage, champ: () => document.querySelector<HTMLElement>('[data-etage-repere="bien"] input') });
+    }
+    if (avecAnnexes) for (const a of annexes) {
+      const avant = a.id !== undefined && a.id !== null ? (modification?.lecture.annexes.find((x) => x.id === a.id)?.etage ?? '') : '';
+      if (a.etage.trim() !== '' && a.etage.trim() !== avant.trim()) {
+        l.push({ cle: `annexe-${a.cle}|${a.etage.trim()}`, sorte: 'etage', valeur: a.etage, champ: () => document.querySelector<HTMLElement>(`[data-etage-repere="annexe-${a.cle}"] input`) });
+      }
+    }
+    for (const code of digicodesToutEnLettres(digiEnvoi)) l.push({ cle: `digicode|${code}`, sorte: 'digicode', valeur: code });
+    const restants = l.filter((x) => !confirmes.current.has(x.cle));
+    if (!(await demanderConfirmation(restants))) return false;
+    for (const x of restants) confirmes.current.add(x.cle);
+    return true;
   };
   const enregistrer = async (options: { confirmeDoublon?: boolean; confirmeMandat?: boolean; apresComplement?: boolean } = {}): Promise<void> => {
     if (modification !== undefined) { await validerModification(); return; }
@@ -1008,7 +1046,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       setComplement({ bloquants, manquesBien: [], info: { disponible: false, motifIndisponible: null, copieA: null, proprietaires: [] } });
       return;
     }
-    const v = verifierChampsBien(b);
+    if (!(await confirmerSaisies())) return;
+    const v = verifierChampsBien({ ...b, etageConfirme: etageConfirme('etage', b.etage) });
     if (!v.ok) { setMotif(v.motif); setIssue({ sorte: 'erreur', cause: 'saisie', motif: v.motif }); journalEchec('saisie', v.motif); return; }
     if (!adressesPretes()) return;
     enCours.current = true;
@@ -1038,6 +1077,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         // 🔴 (Arno, 04/12/2026) la date anniversaire et la périodicité de la taxe foncière ne se saisissent plus ici (Paramètres › Suivis, pour tous les biens)
         ...(chargesCopro === null ? {} : { chargesCopro }), ...(copropriete === null ? {} : { copropriete }),
         ...(digiEnvoi !== null ? { digicodesBien: digiEnvoi } : {}),
+        // 🔴🔴 (Arno, 05/12/2026) l'étage inhabituel et le digicode sans chiffre, confirmés dans la modale
+        ...(etageConfirme('etage', b.etage) ? { etageConfirme: true } : {}), ...(digicodeConfirme() ? { digicodeConfirme: true } : {}),
         // 🔴 (« Adresses uniformisées », lot 3) ce que l'écran dit de l'adresse : choisie dans la liste, ou « hors liste » confirmée ; « sans numéro » confirmée
         ...(adrBienTouchee ? { adresseSaisie: metaAdresseBien(avecConfirmation('bien', adrBien)) } : {}) } as Record<string, unknown>, famille as FamilleBien | null),
       syndic: syndic === null ? null : { id: syndic.id, contactsIds: syndic.contactsIds, nouveauxContacts: syndic.nouveauxContacts },
@@ -1046,6 +1087,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         const { categorie, etage, numLotCopro, porte, nomAnnexe, annotation, detachee, parkingSituation: s, parkingType: t, autreAdresse, adresse, codePostal, commune } = a;
         return {
           categorie, etage, numLotCopro, porte, parkingSituation: s, parkingType: t, autreAdresse, annotation, detachee,
+          ...(etageConfirme(`annexe-${a.cle}`, etage) ? { etageConfirme: true } : {}),
           ...(categorie === 'autre' ? { nomAnnexe } : {}),
           ...(autreAdresse ? { adresse, codePostal, commune, adresseSaisie: metaAdresseBien(avecConfirmation(`annexe-${i}`, adrAnnexe(a))) } : {}),
         };
@@ -1128,6 +1170,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // (la date du DPE porte `max` = aujourd'hui pour griser le futur dans le sélecteur).
     <form className="loc-page loc-ample" noValidate onSubmit={(e) => { e.preventDefault(); void enregistrer(); }}>
       <style>{CSS_CHAMP_CODE_DIGICODE + CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_CARTES + CSS_RATTACHEMENT + CSS_CHAMP_ADRESSE + CSS_ADRESSE_BIEN + CSS_CHAMP_FLECHES + CSS_ENTRETIEN + CSS_TAXE_FONCIERE + CSS_ZONE_AUTO + CSS_ANNEXE_CARTE + CSS_DPE_PNO + CSS_FETE + CSS_RENTRE_OCCUPE}</style>
+      {modaleConfirmation}
       {modification !== undefined ? (
         <>
           {/* Arno (23/10/2026) : la page « Ajouter un nouveau bien », à l'identique, sans le bloc « Propriétaire(s) » (le bien y est
@@ -1355,7 +1398,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 Le champ « Escalier » est RETIRÉ […] ici ET partout où un bien se crée ou se modifie ») : sa valeur reste en base et repart telle quelle ;
                 notée, elle est PROPOSÉE dans le menu « Bâtiment / cage d'escalier » (jamais écrite toute seule). Sans la 478, le champ reste. */}
             {digiBien === null && !digiCharge && champ('escalier', 'Escalier', { placeholder: 'ex. 2' })}
-            <ChampFleches sorte="etage" libelle="Étage" placeholder="ex. 3, RDC, -1" valeur={b.etage} onChange={(v) => setB((x) => ({ ...x, etage: v }))} />
+            <ChampFleches sorte="etage" libelle="Étage" placeholder="ex. 3, RDC, -1" valeur={b.etage} onChange={(v) => setB((x) => ({ ...x, etage: v }))} repere="bien" />
             {champ('porte', famille === 'parking' ? 'N° de place' : LIBELLE_PORTE)}
             {/* 🔴 Arno (18/11/2026) — les légendes de la rangée (« Bâtiment A retiré : choisissez un autre bâtiment (ou aucun). », « Bâtiments de l'adresse … »)
                 SOUS la rangée entière, sur toute la largeur : les trois titres et les trois champs restent alignés ; c'est « Précision » qui descend. Sur
@@ -1474,7 +1517,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                   </div>
                 )}
                 <div className="loc-grille">
-                  <ChampFleches sorte="etage" libelle="Étage" placeholder="ex. -1" valeur={a.etage} onChange={(v) => changerAnnexe(i, (x) => ({ ...x, etage: v }))} />
+                  <ChampFleches sorte="etage" libelle="Étage" placeholder="ex. -1" valeur={a.etage} onChange={(v) => changerAnnexe(i, (x) => ({ ...x, etage: v }))} repere={`annexe-${a.cle}`} />
                   {(['numLotCopro', 'porte'] as const).map((k) => (
                     <label key={k} className="loc-champ">
                       {k === 'numLotCopro' ? 'N° de lot' : estParking(a.categorie) ? 'N° de place' : LIBELLE_PORTE}

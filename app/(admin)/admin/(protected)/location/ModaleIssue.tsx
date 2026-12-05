@@ -24,8 +24,10 @@ export interface ActionIssue {
   repere?: string;
 }
 
-export function ModaleIssue({ sorte, titre, lignes = [], echec, notes = [], actions, onFermer, children }: {
+export function ModaleIssue({ sorte, titre, lignes = [], echec, notes = [], actions, onFermer, children, centree = false }: {
   sorte: 'succes' | 'erreur' | 'attention';
+  /** 🔴 (Arno, 05/12/2026) le titre et les boutons CENTRÉS (la modale « Modification enregistrée » du suivi des compléments) */
+  centree?: boolean;
   titre: string;
   /** Le résumé (succès) : [libellé, valeur]. */
   lignes?: [string, ReactNode][];
@@ -55,7 +57,7 @@ export function ModaleIssue({ sorte, titre, lignes = [], echec, notes = [], acti
   const contenu = (
     <div className="mis-voile" onMouseDown={(e) => { if (e.target === e.currentTarget) onFermer(); }}>
       <style>{CSS_MODALE_ISSUE}</style>
-      <div ref={boite} className={`mis-boite mis-boite--${sorte}`} role={sorte === 'succes' ? 'dialog' : 'alertdialog'} aria-modal="true"
+      <div ref={boite} className={`mis-boite mis-boite--${sorte}${centree ? ' mis-boite--centree' : ''}`} role={sorte === 'succes' ? 'dialog' : 'alertdialog'} aria-modal="true"
         aria-labelledby={idTitre} data-modale-issue={sorte}>
         <h2 id={idTitre} className="mis-titre">{sorte === 'succes' ? '✓ ' : sorte === 'erreur' ? '✕ ' : '⚠ '}{titre}</h2>
         {echec !== undefined && (
@@ -108,6 +110,8 @@ export const CSS_MODALE_ISSUE = `
 .mis-conserve{margin:0;font-weight:700;color:var(--color-svv-ink)}
 .mis-note{margin:0;padding:10px 12px;border-radius:10px;border:1px solid var(--color-svv-amber);color:var(--color-svv-ink);background:var(--color-svv-amber-soft);overflow-wrap:anywhere}
 .mis-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;padding-top:4px}
+.mis-boite--centree .mis-titre{text-align:center}
+.mis-boite--centree .mis-actions{justify-content:center}
 .mis-actions .mis-action{box-sizing:border-box;min-height:48px;width:auto;margin:0;padding:10px 18px;line-height:1.25;font-size:.98rem;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 @media (max-width:640px){
   .mis-voile{padding:0;align-items:flex-end}

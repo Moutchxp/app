@@ -2,6 +2,7 @@
 
 import { useRef } from 'react';
 import { SaisieClavier } from '../_composants/SaisieClavier';
+import { BoutonRdc, CSS_CONFIRMATION_SAISIE } from './ConfirmationSaisie';
 import { etageEnNombre, etageAffiche, etagePossible, pasEtage, pasPieces, piecesPossible } from '../../../../lib/location/pasChamp';
 
 /**
@@ -12,13 +13,15 @@ import { etageEnNombre, etageAffiche, etagePossible, pasEtage, pasPieces, pieces
  * tuile, accessibles au clavier. » Les boutons sont de vrais `<button type="button">` (Tab, Entrée, Espace), désactivés en
  * butée ; le texte saisi à la main n'est jamais réécrit, sauf « 0 » qui devient « RDC » en quittant le champ.
  */
-export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, aide }: {
+export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, aide, repere }: {
   sorte: 'etage' | 'pieces';
   libelle: React.ReactNode;
   valeur: string;
   onChange: (v: string) => void;
   placeholder?: string;
   aide?: string;
+  /** 🔴 (05/12/2026) le repère du champ (« bien », « annexe-<n> ») : la modale de confirmation y rend le focus sur « Modifier » */
+  repere?: string;
 }) {
   const etage = sorte === 'etage';
   // La valeur COURANTE, tenue à jour dès le clic : deux clics rapides (avant le nouveau rendu) s'enchaînent sans se perdre.
@@ -29,7 +32,7 @@ export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, ai
   const possible = (sens: 1 | -1): boolean => (etage ? etagePossible(valeur, sens) : piecesPossible(valeur, sens));
   const mots = etage ? ['Monter d’un étage', 'Descendre d’un étage'] : ['Ajouter une pièce', 'Retirer une pièce'];
   return (
-    <label className="loc-champ" data-champ-fleches={sorte}>{libelle}
+    <label className="loc-champ" data-champ-fleches={sorte} {...(repere !== undefined ? { 'data-etage-repere': repere } : {})}>{libelle}
       <span className="loc-fleches">
         {/* 🔴 (Arno, 05/12/2026) le pavé numérique par défaut (étage compris) ; « ABC » dans le champ pour « RDC », « 3e » */}
         <SaisieClavier clavier="numeric"><input value={valeur} placeholder={placeholder} inputMode="numeric"
@@ -47,13 +50,15 @@ export function ChampFleches({ sorte, libelle, valeur, onChange, placeholder, ai
           <button type="button" className="loc-fleche" aria-label={mots[1]} title={mots[1]} disabled={!possible(-1)} onClick={() => poser(pas(-1))} data-fleche="bas">▼</button>
           <button type="button" className="loc-fleche" aria-label={mots[0]} title={mots[0]} disabled={!possible(1)} onClick={() => poser(pas(1))} data-fleche="haut">▲</button>
         </span>
+        {/* 🔴 (Arno, 05/12/2026) le bouton rapide « RDC » : rez-de-chaussée sans passer par le clavier */}
+        {etage && <BoutonRdc onChoisir={poser} />}
       </span>
       {aide !== undefined && <small className="loc-aide">{aide}</small>}
     </label>
   );
 }
 
-export const CSS_CHAMP_FLECHES = `
+export const CSS_CHAMP_FLECHES = CSS_CONFIRMATION_SAISIE + `
 .loc-fleches{display:flex;align-items:center;gap:8px;min-width:0}
 .loc-fleches input{flex:1 1 auto;min-width:0}
 .loc-fleches > .clv-saisie{flex:1 1 auto;min-width:0}

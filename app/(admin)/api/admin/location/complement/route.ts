@@ -6,7 +6,7 @@ import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprie
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
-  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
+  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChamp, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
   relancerMaintenant, continuerDemande, reprendreRelances, marquerVue, pastilleComplements } from '../../../../../lib/location/complement/suiviRepo';
 
 /**
@@ -16,7 +16,7 @@ import {
  *   · POST { action: 'creer', … }       → la demande (un seul destinataire, parmi les propriétaires du bien), le mail et sa copie ;
  *   · POST { action: 'identite', … }    → ce que le collaborateur a rempli dans la modale pour un propriétaire (seulement ce qui est vide).
  *   · GET  ?suivi=1&q=…                  → le suivi « Compléments propriétaires » (compteurs, demandes, champs, historique) ;
- *   · POST { action: 'completer' | 'accepter' | 'refuser' | 'champs' | 'rythme' | 'arreter' | 'relancer' | 'classer', demandeId, … } → les gestes du
+ *   · POST { action: 'completer' | 'modifier' | 'accepter' | 'refuser' | 'champs' | 'rythme' | 'arreter' | 'relancer' | 'classer', demandeId, … } → les gestes du
  *     suivi, chacun journalisé avec son auteur (rien ne s'efface).
  */
 export const runtime = 'nodejs';
@@ -94,6 +94,9 @@ export async function POST(request: Request): Promise<Response> {
     const cle = typeof corps.cle === 'string' ? corps.cle.slice(0, 40) : '';
     const gestes: Record<string, () => Promise<{ etat: 'ok'; data?: unknown } | { etat: 'refus'; motif: string }>> = {
       completer: () => completerChamp(demandeId!, cle, Object.fromEntries(Object.entries((corps.valeurs ?? {}) as Record<string, unknown>)
+        .filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 60), (v as string).slice(0, 300)])), auteur),
+      // 🔴🔴 (Arno, 05/12/2026) « Modifier » une information déjà renseignée (par l'agence, ou par le propriétaire après l'avertissement)
+      modifier: () => modifierChamp(demandeId!, cle, Object.fromEntries(Object.entries((corps.valeurs ?? {}) as Record<string, unknown>)
         .filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 60), (v as string).slice(0, 300)])), auteur),
       accepter: () => accepterPropose(demandeId!, cle, auteur),
       refuser: () => refuserPropose(demandeId!, cle, auteur),

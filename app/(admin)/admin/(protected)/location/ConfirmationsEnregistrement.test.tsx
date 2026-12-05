@@ -125,3 +125,27 @@ describe('🔴 les confirmations d’enregistrement de la tuile Location', () =>
     expect(layout).toMatch(/<ConfirmationsEnregistrement \/>\s*\{children\}/);
   });
 });
+
+describe('🔴🔴 (Arno, 05/12/2026) la modale « Modification enregistrée » du suivi « Compléments propriétaires »', () => {
+  it('« Fermer » SEUL (plus de « Voir la fiche »), titre et bouton centrés ; ailleurs dans la tuile : inchangé (« Fermer » et « Voir la fiche »)', async () => {
+    await monter();
+    const p = geste(bouton('Enregistrer'), { demandeId: 7, action: 'modifier', cle: 'etage', valeurs: { etage: '3' } }, '/api/admin/location/complement');
+    await act(async () => { await p; });
+    await calmer();
+    expect(modale()?.querySelector('h2')?.textContent).toBe('✓ Modification enregistrée');
+    expect([...modale()!.querySelectorAll('.mis-actions a, .mis-actions button')].map((x) => x.textContent)).toEqual(['Fermer']);
+    expect(modale()!.querySelector('[data-voir-fiche-confirmation]')).toBeNull();
+    expect(modale()!.classList.contains('mis-boite--centree')).toBe(true);
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
+    expect(css).toContain('.mis-boite--centree .mis-titre{text-align:center}');
+    expect(css).toContain('.mis-boite--centree .mis-actions{justify-content:center}');
+    await act(async () => { (modale()!.querySelector('[data-fermer-confirmation]') as HTMLButtonElement).click(); });
+    expect(modale()).toBeNull();
+    // une autre route de la tuile : la modale d'avant, telle quelle
+    const q = geste(bouton('Enregistrer'), { action: 'conditions-entree', occupationId: 4 });
+    await act(async () => { await q; });
+    await calmer();
+    expect([...modale()!.querySelectorAll('.mis-actions a, .mis-actions button')].map((x) => x.textContent)).toEqual(['Fermer', 'Voir la fiche']);
+    expect(modale()!.classList.contains('mis-boite--centree')).toBe(false);
+  });
+});

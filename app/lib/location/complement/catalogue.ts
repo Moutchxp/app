@@ -12,6 +12,7 @@ import {
   CHAUFFAGES, CLASSES_DPE, DPE_NON_SOUMIS, EPOQUES_CONSTRUCTION, LIBELLE_DPE_NON_SOUMIS, LIBELLE_SITUATION_PARKING, LIBELLE_TYPE_LOCAL,
   LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING, type Famille,
 } from '../bienComplet';
+import { aConfirmer, motifConfirmationPage, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 
 export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
 export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
@@ -91,7 +92,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'telephone', libelle: 'Téléphone', bloc: 'identite', cible: 'proprietaire', type: 'telephone', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’un numéro.' },
   { cle: 'email', libelle: 'E-mail', bloc: 'identite', cible: 'proprietaire', type: 'email', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’une adresse.' },
   // ── Adresse et situation du bien loué ──
-  { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 10, aide: 'Par exemple : RDC, 3, 3e.', envoyable: true, raison: 'Texte court.' },
+  { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 10, aide: 'Un nombre (par exemple 3 ou -1), ou RDC.', envoyable: true, raison: 'Texte court.' },
   // 🔴 (Arno, 05/12/2026 : « tout ce qui manque doit pouvoir être demandé ») le n° de porte du logement / local
   { cle: 'porte', libelle: LIBELLE_PORTE, bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 20, aide: 'Par exemple : 12, B, gauche.', envoyable: true, raison: 'Texte court.' },
   // 🔴 (Arno, 05/12/2026) données de l'IMMEUBLE : demandables, jamais recopiées (« À valider », écrites au « Valider »)
@@ -194,7 +195,7 @@ function descripteurAnnexe(cle: string): DescripteurChamp | undefined {
       aide: 'Adresse introuvable ? Indiquez-la dans le champ Commentaires.', raison: 'Annexe à une autre adresse que le bien : choisie dans la Base Adresse Nationale.' };
     case 'parkingSituation': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Intérieur ou extérieur', type: 'liste', options: opts(SITUATIONS_PARKING, LIBELLE_SITUATION_PARKING), raison: 'Liste fermée.' } : undefined;
     case 'parkingType': return estParkingAnnexe(a.categorie) ? { ...base, libelle: 'Type de parking', type: 'liste', options: opts(TYPES_PARKING, LIBELLE_TYPE_PARKING), raison: 'Liste fermée.' } : undefined;
-    case 'etage': return { ...base, libelle: 'Étage', type: 'texte', max: 10, aide: 'Par exemple : -1, RDC, 2.', raison: 'Texte court.' };
+    case 'etage': return { ...base, libelle: 'Étage', type: 'texte', max: 10, aide: 'Un nombre (par exemple -1 ou 2), ou RDC.', raison: 'Texte court.' };
     case 'porte': return { ...base, libelle: estParkingAnnexe(a.categorie) ? 'N° de place' : LIBELLE_PORTE, type: 'texte', max: 20, raison: 'Texte court.' };
     case 'numLotCopro': return { ...base, libelle: 'N° de lot de copropriété', type: 'texte', max: 40, raison: 'Texte court.' };
     default: return undefined;
@@ -332,8 +333,12 @@ function dateValide(t: string): boolean {
 }
 
 /** Une valeur d'un champ, déjà réduite à une chaîne non vide. Rend la valeur normalisée, ou le motif du refus. PUR. */
-export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: string): { ok: true; valeur: ValeurNormalisee } | { ok: false; motif: string } {
+export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: string,
+  /** 🔴 (Arno, 05/12/2026) un étage ou un digicode inhabituel, confirmé dans la modale (`<clé>_confirme` = « 1 ») */ confirme = false): { ok: true; valeur: ValeurNormalisee } | { ok: false; motif: string } {
   const t = brut.trim();
+  // 🔴🔴 (Arno, 05/12/2026) l'étage (un nombre de −5 à 60 ou « RDC ») et le digicode (au moins un chiffre) : sinon, seulement CONFIRMÉ
+  const sorte = sorteConfirmation(d.cle);
+  if (sorte !== null && !confirme && t !== '' && aConfirmer(sorte, t)) return { ok: false, motif: motifConfirmationPage(sorte, t) };
   // un champ d'UNE ligne : ni tabulation ni retour à la ligne (audit du 05/12/2026 : ils remonteraient dans un en-tête de mail ailleurs)
   if (!TEXTE_SUR.test(t) || /[\t\r\n]/.test(t)) return { ok: false, motif: 'Caractères non autorisés.' };
   switch (d.type) {
@@ -403,6 +408,8 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
     // une adresse : ses trois parties et la SIGNATURE de la suggestion choisie (vérifiée par la page publique avant le dépôt)
     if (d.type === 'adresse') { for (const p of PARTIES_ADRESSE) permis.add(`${c}_${p}`); permis.add(`${c}_signature`); }
     else permis.add(c);
+    // 🔴 (Arno, 05/12/2026) la confirmation d'un étage ou d'un digicode inhabituel
+    if (sorteConfirmation(c) !== null) permis.add(`${c}${SUFFIXE_CONFIRME}`);
   }
   const intrus = Object.keys(champs).filter((k) => !permis.has(k));
   if (intrus.length > 0) return { ok: false, raison: 'champ', cles: intrus.slice(0, 20), erreurs: {} };
@@ -428,7 +435,7 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
     }
     const brut = champs[c];
     if (brut === undefined || brut.trim() === '') continue;
-    const v = validerValeur(d, brut, aujourdhui);
+    const v = validerValeur(d, brut, aujourdhui, champs[`${c}${SUFFIXE_CONFIRME}`] === '1');
     if (v.ok) valeurs[c] = v.valeur; else erreurs[c] = v.motif;
   }
   if (Object.keys(erreurs).length > 0) return { ok: false, raison: 'valeur', cles: Object.keys(erreurs), erreurs };

@@ -8,7 +8,8 @@ import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/loc
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
-import { ChampComplement, champRempli, Libelle, valeursAEnvoyer } from './ChampsComplement';
+import { avecConfirmations, ChampComplement, champRempli, Libelle, saisiesAConfirmerDe, valeursAEnvoyer } from './ChampsComplement';
+import { CSS_CONFIRMATION_SAISIE, useConfirmationsSaisie } from './ConfirmationSaisie';
 import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 import { ListeChoix } from './ListeChoix';
@@ -37,7 +38,7 @@ const EVENEMENTS: Record<string, string> = {
   lecture_envoi: 'Envoi reçu par la page', lecture_arret: 'Page « Ne plus recevoir ces rappels » ouverte', envoi: 'Réponse envoyée par le propriétaire',
   arret: '« Ne plus recevoir ces rappels »', reponse: 'Réponse traitée', reponse_refusee: 'Réponse refusée (contrôle interne)', arret_proprietaire: 'Rappels refusés par le propriétaire',
   mail_accuse: 'Accusé de réception au propriétaire', mail_notification: 'Notification au collaborateur', relance: 'Relance', completee_agence: 'Complétée par l’agence',
-  completer_agence: 'Champ complété par l’agence', accepter_propose: 'Valeur proposée acceptée', refuser_propose: 'Valeur proposée refusée',
+  completer_agence: 'Champ complété par l’agence', modifier_agence: 'Information modifiée par l’agence', accepter_propose: 'Valeur proposée acceptée', refuser_propose: 'Valeur proposée refusée',
   modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée définitivement',
   pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page', valider: 'Informations validées',
   refuser: 'Information refusée', reprendre: 'Relances reprises', reponse_ouverte: 'Réponse ouverte (plus « nouvelle »)', continuer: 'Demande relancée (informations manquantes)',
@@ -136,7 +137,7 @@ export function SuiviComplements() {
     ?? ((terme !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
       {/* le total, sous le titre de la page */}
@@ -244,9 +245,10 @@ export function sousTitre(cle: string, intitules: ReadonlyMap<string, string> = 
  * 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE : toute valeur reçue du propriétaire est « À valider » (rouge, Valider / Refuser) — plus de « Proposé » ni de « Pris en
  * compte ». Validée : VERT net (pastille « Validé », valeur cochée, « Validé le … par … »). Refusée : barrée, grise (« Refusé le … par … »).
  */
-export type EtatAffiche = 'demande' | 'a_valider' | 'valide' | 'agence' | 'refuse' | 'retire';
-/** L'état d'une rubrique tel qu'affiché (pastille, couleur, icône). PUR. */
-export function etatAffiche(c: { etat: string; origine: string | null; prisEnCompte: boolean }): EtatAffiche {
+export type EtatAffiche = 'demande' | 'a_valider' | 'valide' | 'agence' | 'modifie' | 'refuse' | 'retire';
+/** L'état d'une rubrique tel qu'affiché (pastille, couleur, icône). 🔴 (05/12/2026) une valeur du propriétaire modifiée par l'agence : « Modifié par l'agence ». PUR. */
+export function etatAffiche(c: { etat: string; origine: string | null; prisEnCompte: boolean; valeurProprietaire?: string | null }): EtatAffiche {
+  if (c.etat === 'rempli_agence' && (c.valeurProprietaire ?? null) !== null) return 'modifie';
   if (c.etat === 'recu') return c.origine === 'proprietaire' && !c.prisEnCompte ? 'a_valider' : c.origine === 'proprietaire' ? 'valide' : 'agence';
   if (c.etat === 'propose') return 'a_valider';
   if (c.etat === 'rempli_agence') return 'agence';
@@ -256,8 +258,16 @@ export function etatAffiche(c: { etat: string; origine: string | null; prisEnCom
 }
 export const PASTILLES: Record<EtatAffiche, { mot: string; icone: string }> = {
   demande: { mot: 'Demandé', icone: '○' }, a_valider: { mot: 'À valider', icone: '✉' }, valide: { mot: 'Validé', icone: '✓' },
-  agence: { mot: 'Complété par l’agence', icone: '✓' }, refuse: { mot: 'Refusé', icone: '✕' }, retire: { mot: 'Retiré', icone: '–' },
+  agence: { mot: 'Complété par l’agence', icone: '✓' }, modifie: { mot: 'Modifié par l’agence', icone: '✎' }, refuse: { mot: 'Refusé', icone: '✕' }, retire: { mot: 'Retiré', icone: '–' },
 };
+/** 🔴🔴 (Arno, 05/12/2026) l'avertissement avant de modifier une valeur donnée par le propriétaire, exactement. PUR. */
+export function avertissementModifier(proprietaire: string, c: Pick<DemandeSuivi['champs'][number], 'propose' | 'valeur' | 'rempli_le'>): string {
+  return `Cette information a été donnée par le propriétaire (${proprietaire.trim() || 'propriétaire'}) le ${jour(c.rempli_le)} : « ${c.propose ?? c.valeur ?? '—'} ». Voulez-vous vraiment la modifier ?`;
+}
+/** Une date du journal : ISO, ou le texte de PostgreSQL (« 2026-12-05 17:55:09.18+01 ») rendu lisible par le navigateur. PUR. */
+export const isoDuJournal = (t: string): string => t.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+/** Les rubriques qui ne se modifient pas ici (leur propre écran : la taxe foncière, le syndic). PUR. */
+const rubriqueModifiable = (cle: string): boolean => cle !== 'syndic' && cle !== 'taxeFonciereMontant' && cle !== 'taxeFonciereAnnee';
 /** Le nombre de valeurs « À valider » d'une demande. PUR. */
 export const nombreAValider = (d: Pick<DemandeSuivi, 'champs'>): number => d.champs.filter((c) => etatAffiche(c) === 'a_valider').length;
 /** 🔴🔴 (Arno, 05/12/2026) le statut des relances, sur CHAQUE ligne (calculé par le serveur ; à défaut, ici avec la même règle) ; la raison au survol. */
@@ -277,6 +287,17 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   const [saisies, setSaisies] = useState<Record<string, Record<string, string>>>({});
   const [enSaisie, setEnSaisie] = useState<string | null>(null);
   const [fenetre, setFenetre] = useState<'arreter' | 'classer' | 'tout_valider' | null>(null);
+  // 🔴🔴 (Arno, 05/12/2026) « Modifier » une valeur donnée par le PROPRIÉTAIRE : l'avertissement d'abord (la clé en attente de la réponse)
+  const [avertir, setAvertir] = useState<string | null>(null);
+  const { demander, modale: modaleConfirmation } = useConfirmationsSaisie();
+  /** Rouvre le champ sur place, avec la valeur actuelle (« Modifier ») ou vide (« Compléter »). */
+  const ouvrirSaisie = (cle: string, valeurs: Record<string, string> = {}): void => { setSaisies((x) => ({ ...x, [cle]: valeurs })); setEnSaisie(cle); };
+  /** « Enregistrer » : l'étage / le digicode inhabituel se confirme d'abord (modale) ; l'indicateur part avec la valeur. */
+  const enregistrerSaisie = async (action: 'completer' | 'modifier', cle: string, saisie: Record<string, string>): Promise<void> => {
+    const v = valeursAEnvoyer(saisie);
+    if (!(await demander(saisiesAConfirmerDe(v, `cpls-${d.id}`)))) return;
+    await agir({ action, cle, valeurs: avecConfirmations(v) });
+  };
   const [panneau, setPanneau] = useState<'rubriques' | 'rythme' | 'historique' | 'continuer' | null>(null);
   const [motifChoisi, setMotifChoisi] = useState<string | null>(null);
   const [motifAutre, setMotifAutre] = useState('');
@@ -424,7 +445,8 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                           <th scope="rowgroup" colSpan={3}>{st.annexe && <span aria-hidden="true">◆ </span>}{st.texte}</th></tr>}
                         <tr className={`cpls-ligne-champ cpls-ligne-champ--${e}`} data-cpls-champ={c.cle} data-cpls-etat-affiche={e}>
                           <th scope="row">{desc?.type === 'adresse' && lireCleAnnexe(c.cle) === null && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}<Libelle texte={c.libelle} /></th>
-                          <td><span className={`cpls-etat cpls-etat--${e}`} data-cpls-etat><span aria-hidden="true">{PASTILLES[e].icone}</span> {PASTILLES[e].mot}</span></td>
+                          <td><span className={`cpls-etat cpls-etat--${e}`} data-cpls-etat
+                            {...(e === 'modifie' ? { title: `Valeur du propriétaire : ${c.valeurProprietaire ?? '—'} le ${jour(c.proprietaireLe)}` } : {})}><span aria-hidden="true">{PASTILLES[e].icone}</span> {PASTILLES[e].mot}</span></td>
                           <td className="cpls-valeur">
                             {e === 'a_valider' && (
                               <span className="cpls-valeur-proprio" data-cpls-valeur-proprio>
@@ -439,6 +461,13 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                               </span>
                             )}
                             {e === 'agence' && <span>{c.valeur ?? '—'}</span>}
+                            {/* 🔴🔴 (Arno, 05/12/2026) modifiée par l'agence : la valeur d'origine du propriétaire au survol, et écrite en petit (écran tactile) */}
+                            {e === 'modifie' && (
+                              <span className="cpls-valeur-modifiee" title={`Valeur du propriétaire : ${c.valeurProprietaire ?? '—'} le ${jour(c.proprietaireLe)}`} data-cpls-valeur-modifiee>
+                                <span>{c.valeur ?? '—'}</span>
+                                <small>Valeur du propriétaire : {c.valeurProprietaire ?? '—'} le {jour(c.proprietaireLe)}{c.modifieLe ? ` · modifiée le ${jour(c.modifieLe)}${c.modifiePar ? ` par ${c.modifiePar}` : ''}` : ''}</small>
+                              </span>
+                            )}
                             {e === 'refuse' && (
                               <span className="cpls-valeur-refusee" data-cpls-valeur-refusee>
                                 <span className="cpls-barre-texte">{c.propose ?? '—'}</span>
@@ -451,14 +480,20 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                                 <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => void agir({ action: 'valider', cle: c.cle })} data-cpls-valider={c.cle}>Valider</button>
                                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'refuser', cle: c.cle })} data-cpls-refuser={c.cle}>Refuser</button></>}
                               {e === 'demande' && enSaisie !== c.cle && desc !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn"
-                                onClick={() => setEnSaisie(c.cle)} data-cpls-ouvrir-completer={c.cle}>Compléter</button>}
+                                onClick={() => ouvrirSaisie(c.cle)} data-cpls-ouvrir-completer={c.cle}>Compléter</button>}
+                              {/* 🔴🔴 (Arno, 05/12/2026) « Modifier », tout à DROITE de la ligne : la valeur de l'agence se rouvre sur place ; celle du propriétaire,
+                                  après l'avertissement. « Valider » / « Refuser » restent en place. */}
+                              {(e === 'agence' || e === 'modifie' || e === 'valide' || e === 'a_valider') && enSaisie !== c.cle && desc !== undefined && rubriqueModifiable(c.cle) && (
+                                <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-btn-modifier" disabled={enCours}
+                                  onClick={() => (e === 'valide' || e === 'a_valider' ? setAvertir(c.cle) : ouvrirSaisie(c.cle, c.saisie ?? {}))} data-cpls-modifier={c.cle}>Modifier</button>
+                              )}
                             </span>
-                            {e === 'demande' && enSaisie === c.cle && desc !== undefined && (
-                              <div className="cpls-completer" data-cpls-saisie={c.cle}>
+                            {enSaisie === c.cle && desc !== undefined && (
+                              <div className="cpls-completer" data-cpls-saisie={c.cle} data-cpls-saisie-sorte={e === 'demande' ? 'completer' : 'modifier'}>
                                 <ChampComplement d={desc} prefixe={`cpls-${d.id}`} valeurs={saisie} onChange={(nom, v) => setSaisies((x) => ({ ...x, [c.cle]: { ...(x[c.cle] ?? {}), [nom]: v } }))} />
                                 <span className="cpls-gestes">
                                   <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || !champRempli(desc, saisie)}
-                                    onClick={() => void agir({ action: 'completer', cle: c.cle, valeurs: valeursAEnvoyer(saisie) })} data-cpls-completer={c.cle}>Enregistrer</button>
+                                    onClick={() => void enregistrerSaisie(e === 'demande' ? 'completer' : 'modifier', c.cle, saisie)} data-cpls-completer={c.cle}>Enregistrer</button>
                                   <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEnSaisie(null)} data-cpls-annuler-completer={c.cle}>Annuler</button>
                                 </span>
                               </div>
@@ -525,11 +560,24 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           {d.historique.map((h, i) => (
             <li key={`${h.le}-${i}`}><span className="cpls-quand">{quand(h.le)}</span> — {EVENEMENTS[h.evenement] ?? h.evenement}
               {h.resultat !== null && h.resultat !== 'ok' ? ` (${RESULTATS[h.resultat] ?? h.resultat})` : ''}{h.auteur !== null ? ` · ${h.auteur}` : ''}
-              {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}</li>
+              {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}
+              {/* 🔴 (Arno, 05/12/2026) « Modifier » : la rubrique, la nouvelle valeur et, pour une valeur du propriétaire, sa valeur d'origine */}
+              {h.evenement === 'modifier_agence' && typeof h.detail?.cle === 'string'
+                ? ` · ${libelleComplet(h.detail.cle)} : « ${String(h.detail.apres ?? '—')} »${typeof h.detail.valeurProprietaire === 'string' ? ` (valeur du propriétaire : « ${h.detail.valeurProprietaire} »${typeof h.detail.recueLe === 'string' ? ` reçue le ${jour(isoDuJournal(h.detail.recueLe))}` : ''})` : ''}` : ''}</li>
           ))}
         </ul>
       )}
 
+      {modaleConfirmation}
+      {avertir !== null && (() => {
+        const c = d.champs.find((x) => x.cle === avertir);
+        if (c === undefined) return null;
+        return (
+          <FenetreCarte titre="Modifier une information du propriétaire" texte={avertissementModifier(d.proprietaire, c)}
+            onFermer={() => setAvertir(null)} boutons={[{ mot: 'Annuler', onClic: () => setAvertir(null) },
+              { mot: 'Modifier quand même', principal: true, onClic: () => { setAvertir(null); ouvrirSaisie(c.cle, c.saisie ?? {}); } }]} />
+        );
+      })()}
       {fenetre === 'tout_valider' && (
         <FenetreCarte titre="Tout valider" texte={`Valider les ${aValiderN} informations reçues ?`}
           onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
@@ -649,7 +697,13 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-etat--demande{background:color-mix(in srgb,var(--color-svv-red) 10%,transparent);border-color:var(--color-svv-red);color:var(--color-svv-red)}
 .cpls-etat--a_valider{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red)}
 .cpls-etat--valide{background:var(--color-svv-green-ink);border-color:var(--color-svv-green-ink);color:var(--color-svv-bg)}
-.cpls-etat--agence{background:var(--color-svv-green-soft);border-color:var(--color-svv-green-ink);color:var(--color-svv-green-ink)}
+.cpls-etat--agence,.cpls-etat--modifie{background:var(--color-svv-green-soft);border-color:var(--color-svv-green-ink);color:var(--color-svv-green-ink)}
+.cpls-etat--modifie{cursor:help}
+.cpls-valeur-modifiee{display:flex;flex-direction:column;gap:2px}
+.cpls-valeur-modifiee small{color:var(--color-svv-muted);font-size:.8rem;font-weight:600}
+/* 🔴 (Arno, 05/12/2026) « Modifier » tout à DROITE de la ligne ; « Valider » / « Refuser » restent à leur place */
+.cpls-valeur > .cpls-gestes{display:flex;width:100%;box-sizing:border-box}
+.cpls-gestes .svv-btn.cpls-btn-modifier{margin-left:auto}
 .cpls-etat--refuse{background:var(--color-svv-field);border-color:var(--color-svv-line-strong);color:var(--color-svv-muted);text-decoration:line-through}
 .cpls-valeur{display:flex;flex-direction:column;gap:6px}
 .cpls-valeur-proprio{display:flex;flex-direction:column;gap:2px;padding-left:10px;border-left:4px double var(--color-svv-red)}

@@ -5,6 +5,8 @@ import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 import { SaisieClavier } from '../_composants/SaisieClavier';
 import { clavierDuChamp } from '../../../../lib/location/claviers';
+import { aConfirmer, sorteConfirmation, SUFFIXE_CONFIRME } from '../../../../lib/location/saisiesAConfirmer';
+import { BoutonRdc, type SaisieAConfirmer } from './ConfirmationSaisie';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — UN CHAMP, DANS LA MODALE (Arno, 05/12/2026) ══════════════════════════════════════════════════════════════════
@@ -74,7 +76,13 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
       return (
         <label className="cpl-champ" htmlFor={id} data-champ={d.cle}>{libelle}
           {/* 🔴 (Arno, 05/12/2026) le clavier adapté : chiffres (+ « ABC »), téléphone, ou notre pavé « 0-9 + A-F » (digicode, porte, place) */}
-          <SaisieClavier clavier={clavierDuChamp(d.cle, d.type)}><input id={id} type={type} value={val(d.cle)} onChange={(e) => onChange(d.cle, e.target.value)} {...extra} /></SaisieClavier>
+          {sorteConfirmation(d.cle) === 'etage' ? (
+            // 🔴 (Arno, 05/12/2026) l'étage : le bouton rapide « RDC », à côté du champ
+            <span className="loc-etage-ligne">
+              <SaisieClavier clavier={clavierDuChamp(d.cle, d.type)}><input id={id} type={type} value={val(d.cle)} onChange={(e) => onChange(d.cle, e.target.value)} {...extra} /></SaisieClavier>
+              <BoutonRdc onChoisir={(v) => onChange(d.cle, v)} />
+            </span>
+          ) : <SaisieClavier clavier={clavierDuChamp(d.cle, d.type)}><input id={id} type={type} value={val(d.cle)} onChange={(e) => onChange(d.cle, e.target.value)} {...extra} /></SaisieClavier>}
           {aide}
         </label>
       );
@@ -93,6 +101,20 @@ export function valeursAEnvoyer(valeurs: Readonly<Record<string, string>>): Reco
   const nonChoisies = new Set(Object.keys(valeurs).filter((k) => k.endsWith('_saisie')).map((k) => k.slice(0, -'_saisie'.length)).filter((c) => valeurs[`${c}_choisie`] !== '1'));
   return Object.fromEntries(Object.entries(valeurs).filter(([k]) => !k.endsWith('_saisie') && !k.endsWith('_choisie')
     && ![...nonChoisies].some((c) => k.startsWith(`${c}_`))));
+}
+
+/** 🔴🔴 (Arno, 05/12/2026) les saisies d'étage et de digicode d'un ensemble de valeurs (modale, suivi) : à confirmer si elles sont inhabituelles. PUR. */
+export function saisiesAConfirmerDe(valeurs: Readonly<Record<string, string>>, prefixe: string): SaisieAConfirmer[] {
+  return Object.entries(valeurs).flatMap(([k, v]) => {
+    const sorte = sorteConfirmation(k);
+    return sorte === null || v.trim() === '' ? [] : [{ sorte, valeur: v, champ: () => (typeof document === 'undefined' ? null : document.getElementById(`${prefixe}-${k}`)) }];
+  });
+}
+/** Les valeurs à envoyer avec l'indicateur de confirmation (`<clé>_confirme` = « 1 ») de chaque étage / digicode inhabituel — confirmé dans la modale. PUR. */
+export function avecConfirmations(valeurs: Readonly<Record<string, string>>): Record<string, string> {
+  const r: Record<string, string> = { ...valeurs };
+  for (const [k, v] of Object.entries(valeurs)) { const s = sorteConfirmation(k); if (s !== null && aConfirmer(s, v)) r[`${k}${SUFFIXE_CONFIRME}`] = '1'; }
+  return r;
 }
 
 /** 🔴 (Arno, 05/12/2026) un intitulé dont le mot « ordinaire » est en ROUGE (lisible en Clair et en Sombre). */
