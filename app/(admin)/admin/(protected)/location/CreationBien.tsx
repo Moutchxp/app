@@ -20,7 +20,7 @@ import { ChampCodeDigicode, CSS_CHAMP_CODE_DIGICODE, ChoixBatimentCopro, Digicod
 import {
   AVERTISSEMENT_ID_FISCAL, CHAUFFAGES, DPE_NON_SOUMIS, idFiscalInhabituel, EPOQUES_CONSTRUCTION, FAMILLES, LIBELLE_FAMILLE, LIBELLE_SITUATION_PARKING, LIBELLE_TYPE_LOCAL,
   LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, manquesDuBien, manquesFormulaireBien, NOM_FAMILLE, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING,
-  LIBELLE_CHARGES_COPRO, type ChargesCopro, type Famille, type SituationParking, type TypeLocal, type TypeLogement, type TypeParking,
+  LIBELLE_CHARGES_COPRO, manqueBloquant, type ChargesCopro, type Famille, type SituationParking, type TypeLocal, type TypeLogement, type TypeParking,
 } from '../../../../lib/location/bienComplet';
 import { verifierChampsBien, type Categorie } from '../../../../lib/location/locationBien';
 import type { ResultatPortefeuille } from '../../../../lib/location/recherchePortefeuille';
@@ -61,6 +61,10 @@ import { ChampNombre } from './ChampNombre';
 import { AgDuBien } from '../gestion/AgCopropriete';
 import { dateFr as dateFrAg, SIGLE_NATURE_AG, type SaisiePv } from '../../../../lib/location/agCopropriete';
 import { CHAMPS_DU_CHEMIN, champsRemplisDuChemin, messageEffacement, restreindreAuChemin, viderHorsChemin, type FamilleBien } from '../../../../lib/location/cheminsBien';
+// 🔴🔴 (Arno, 05/12/2026) « Demande de compléments au propriétaire » : la modale remplace « Il manque des informations »
+import { manquesBien as manquesBienComplement } from '../../../../lib/location/complement/catalogue';
+import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
+import { chargerInfoComplement, phraseEnvoi, proprietairesDesCartes, suiteComplement, type InfoComplement } from './complementFormulaire';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — « AJOUTER UN NOUVEAU BIEN » (/admin/location/nouveau-bien), Arno, 17/10/2026 ══════════════════
@@ -196,6 +200,9 @@ export interface ModificationBien {
    */
   detailConflit?: string | null;
   desactiverSansChangement?: boolean;
+  /** 🔴🔴 (Arno, 05/12/2026) ouvert depuis la tuile LOCATION : la modale « Il manque des informations » (demande de compléments au propriétaire)
+   *  remplace le refus des obligations. Absent (la Gestion) : l'écran d'avant, inchangé. */
+  complement?: boolean;
 }
 
 const ouiNonDe = (v: string): boolean | null => (v === 'oui' ? true : v === 'non' ? false : null);
@@ -307,7 +314,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   /* Arno (21/10/2026) — PLUS AUCUN ÉCHEC SILENCIEUX : l'issue de « Enregistrer le bien » s'ouvre en MODALE (succès : résumé et
      gestes suivants ; échec : quoi, pourquoi, quoi faire). `enCours` interdit le double clic (avant même le rendu suivant) ;
      `enregistre` : le bien est créé — le bouton ne le recrée jamais. */
-  const [issue, setIssue] = useState<{ sorte: 'succes'; cible: string; notes: string[]; suite?: string } | { sorte: 'erreur'; cause: CauseEchec; motif: string | null }
+  const [issue, setIssue] = useState<{ sorte: 'succes'; cible: string; notes: string[]; suite?: string; envoiPhrase?: string } | { sorte: 'erreur'; cause: CauseEchec; motif: string | null }
     | { sorte: 'selection' } | { sorte: 'doublon'; motif: string; lotId: number }
     // « Modifier » la fiche (Arno, 23/10/2026) : contre-validation, succès, version dépassée, abandon de la saisie.
     | { sorte: 'contre'; changements: ChangementFiche[]; notes: string[]; confirmeOccupation: boolean } | { sorte: 'succes-modif'; changements: ChangementFiche[]; notes: string[] }
@@ -322,6 +329,12 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const [enregistrerApresRattachement, setEnregistrerApresRattachement] = useState(false);
   const [enregistre, setEnregistre] = useState<string | null>(null);
   const enCours = useRef(false);
+  /* 🔴🔴 (Arno, 05/12/2026) LA MODALE « IL MANQUE DES INFORMATIONS » (demande de compléments) : ce qui bloque (le socle), ce qui manque au bien, l'identité
+     des propriétaires ; ce que le collaborateur a choisi (valeurs remplies, demande) attend l'enregistrement dans `suiteComplementRef`. */
+  const [complement, setComplement] = useState<{ bloquants: string[]; manquesBien: string[]; info: InfoComplement } | null>(null);
+  const suiteComplementRef = useRef<ResultatModale | null>(null);
+  const proprietairesModale = useRef<ProprietaireModale[]>([]);
+  const [reprendreApresComplement, setReprendreApresComplement] = useState(0);
   /** Le contrôle de la PAGE qui bloque l'envoi : dit au journal du serveur (best effort, jamais bloquant). */
   const journalEchec = (cause: CauseEchec | 'selection', raison: string): void => {
     journaliserEchecPage({ ecran: 'nouveau-bien', pour: 'creer-bien', cause, raison });
@@ -695,16 +708,41 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (cle === 'bien') setAdrEtat((x) => ({ ...x, sansNumeroConfirme: true }));
     else changerAnnexe(Number(cle.slice('annexe-'.length)), (x) => ({ ...x, sansNumeroConfirme: true }));
     setFenetreSansNumero(null);
-    void enregistrer();
+    // la modale « Il manque des informations » a déjà été vue (elle précède le contrôle des adresses) : elle ne se rouvre pas
+    void enregistrer({ apresComplement: true });
   };
-  const validerModification = async (): Promise<void> => {
+  const validerModification = async (apresComplement = false): Promise<void> => {
     if (modification === undefined || saisieModif === null || enCours.current || enregistre !== null) return;
-    if (changementsModif.length === 0) { setIssue({ sorte: 'aucune' }); return; }
-    // 🔴🔴 (Arno, 04/12/2026) un bien existant incomplet se complète à sa prochaine modification : surface Carrez/Boutin, copropriété, paiement des charges
-    if (obligationsManquantes.length > 0) {
-      setTenteObligations(true);
-      setIssue({ sorte: 'erreur', cause: 'champs', motif: `Il manque : ${obligationsManquantes.map((m) => m.replace(/\.$/, '')).join(' · ')}.` });
-      return;
+    /* 🔴🔴 (Arno, 05/12/2026) un bien existant incomplet ne BLOQUE plus sa modification (surface Carrez/Boutin, copropriété, paiement des charges, le
+       04/12/2026) : la modale « Il manque des informations » le dit, le fait remplir sur place ou demander au propriétaire. */
+    // La Gestion (sans `complement`) : l'écran d'avant, inchangé — « Aucune modification », puis les obligations du 04/12/2026 refusent l'enregistrement.
+    if (modification.complement !== true) {
+      if (changementsModif.length === 0) { setIssue({ sorte: 'aucune' }); return; }
+      if (obligationsManquantes.length > 0) {
+        setTenteObligations(true);
+        setIssue({ sorte: 'erreur', cause: 'champs', motif: `Il manque : ${obligationsManquantes.map((m) => m.replace(/\.$/, '')).join(' · ')}.` });
+        return;
+      }
+    } else if (!apresComplement) {
+      setTenteObligations(obligationsManquantes.length > 0);
+      enCours.current = true;
+      let ouverte = false;
+      try { ouverte = await ouvrirComplement([]); } finally { enCours.current = false; }
+      if (ouverte) return;
+    }
+    if (changementsModif.length === 0) {
+      // rien à enregistrer ; la demande au propriétaire (si elle a été choisie) part quand même
+      const choix = suiteComplementRef.current;
+      suiteComplementRef.current = null;
+      if (choix !== null && (choix.envoi !== null || choix.identites.length > 0)) {
+        enCours.current = true; setEnvoi(true);
+        try {
+          const sc = await suiteComplement(choix, modification.lotId, proprietairesModale.current);
+          setIssue({ sorte: 'succes-modif', changements: [], notes: [...(sc.demande !== null ? [phraseEnvoi('Aucune modification de la fiche du bien.', sc.demande)] : []), ...sc.notes] });
+        } finally { enCours.current = false; setEnvoi(false); }
+        return;
+      }
+      setIssue({ sorte: 'aucune' }); return;
     }
     const refus = refusFiche(modification.lecture, saisieModif) ?? (tfMontantSaisi ? refusSaisieTf(tf, historiqueTf, jourDeLEcran()) : null);
     if (refus !== null) { setIssue({ sorte: 'erreur', cause: 'saisie', motif: refus }); return; }
@@ -758,6 +796,14 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         }
         relireTf();
         faits = [...faits, ...changementsTf];
+      }
+      // 🔴🔴 (Arno, 05/12/2026) la suite de la modale « Il manque des informations » : identité remplie, demande au propriétaire
+      const choix = suiteComplementRef.current;
+      suiteComplementRef.current = null;
+      if (choix !== null) {
+        const sc = await suiteComplement(choix, modification.lotId, proprietairesModale.current);
+        notes = [...(sc.demande !== null ? [phraseEnvoi('Les modifications sont enregistrées.', sc.demande)
+          + (sc.demande.copie ? ` Une copie, avec le lien désactivé, vous a été envoyée${sc.demande.copieA !== null ? ` (${sc.demande.copieA})` : ''}.` : '')] : []), ...sc.notes, ...notes];
       }
       setEnregistre('modifie');
       setIssue({ sorte: 'succes-modif', changements: faits, notes });
@@ -817,6 +863,71 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   // La liste de « Reste à renseigner » (barre du bas) : la ligne, son compteur et la bulle la lisent toutes trois.
   const manquesLigne = Object.values(manque).map((m) => m.replace(/\.$/, ''));
 
+  /* ══ 🔴🔴 (Arno, 05/12/2026) LA MODALE « IL MANQUE DES INFORMATIONS » — DEMANDE DE COMPLÉMENTS AU PROPRIÉTAIRE ══════════════════════════════════
+     Seul le SOCLE bloque (propriétaire, famille, adresse — plus une saisie incohérente, et le statut gardé en attendant Arno) ; tout le reste
+     peut manquer : la modale le dit, le fait remplir sur place, ou le fait demander au propriétaire (docs/COMPLEMENT_PROPRIETAIRE.md). */
+  const manquesComplementBien = (): string[] => {
+    if (ficheAnnexe || famille === null) return [];
+    const m = manquesBienComplement({ famille, etage: b.etage, ascenseur, typeLogement: type, typeLocal, parkingType, parkingSituation, meuble, nombrePieces: b.nombrePieces,
+      surfaceHabitableM2: b.surfaceHabitableM2, surfaceCarrezM2: b.surfaceCarrezM2, surfaceM2: b.surfaceM2, copropriete, numLotCopro: b.numLotCopro, idFiscal: b.idFiscal,
+      syndic: syndic?.id ?? null, chargesCopro, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage, dpeClasse: b.dpeClasse, dpeDate: b.dpeDate,
+      assurancePno, pnoDateAnniversaire: b.pnoDateAnniversaire, entretien: entretien.aPrevoir });
+    // seulement ce que CETTE fiche montre (une fiche existante sans PNO, sans copropriété… ne fait rien demander de ce qu'elle n'a pas)
+    return m.filter((k) => !((k === 'copropriete' || k === 'numLotCopro' || k === 'syndic') && !montre('avecCopropriete'))
+      && !(k === 'chargesCopro' && !montre('avecCharges')) && !((k === 'assurancePno' || k === 'pnoDateAnniversaire') && !montre('avecPno'))
+      && !(k === 'idFiscal' && !montre('avecIdFiscal')) && !(k === 'entretien' && !avecEntretienEncadre));
+  };
+  /** Ouvre la modale s'il manque quelque chose (ou si le socle bloque) ; faux : rien ne manque, l'enregistrement continue. */
+  const ouvrirComplement = async (bloquants: string[]): Promise<boolean> => {
+    const mb = manquesComplementBien();
+    let info: InfoComplement;
+    if (modification !== undefined) info = await chargerInfoComplement({ lotId: modification.lotId });
+    else if (continuite !== undefined) {
+      const existants = (continuite.proprietairesACreer.existants ?? []).filter((x) => Number.isInteger(x));
+      const lu = await chargerInfoComplement({ ids: existants });
+      info = { ...lu, proprietaires: [...proprietairesDesCartes(continuite.proprietairesACreer.cartes ?? []), ...lu.proprietaires] };
+    } else info = await chargerInfoComplement({ ids: proprietaires.map((p) => p.id) });
+    if (bloquants.length === 0 && mb.length === 0 && !info.proprietaires.some((p) => p.manques.length > 0)) return false;
+    proprietairesModale.current = info.proprietaires;
+    suiteComplementRef.current = null;
+    setComplement({ bloquants, manquesBien: mb, info });
+    return true;
+  };
+  /** Ce que le collaborateur a rempli dans la modale, posé dans le formulaire (il part avec l'enregistrement, comme une saisie du formulaire). */
+  const appliquerValeursBien = (v: Record<string, string>): void => {
+    const TEXTES = ['etage', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceM2', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage',
+      'dpeClasse', 'dpeDate', 'pnoDateAnniversaire'];
+    const textes = Object.entries(v).filter(([k]) => TEXTES.includes(k));
+    if (textes.length > 0) setB((x) => ({ ...x, ...Object.fromEntries(textes) }));
+    const ouiNon = (k: string): boolean | null => (v[k] === 'oui' ? true : v[k] === 'non' ? false : null);
+    if (v.typeLogement) setType(v.typeLogement as TypeLogement);
+    if (v.typeLocal) setTypeLocal(v.typeLocal as TypeLocal);
+    if (v.parkingType) setParkingType(v.parkingType as TypeParking);
+    if (v.parkingSituation) setParkingSituation(v.parkingSituation as SituationParking);
+    if (ouiNon('ascenseur') !== null) setAscenseur(ouiNon('ascenseur'));
+    if (ouiNon('meuble') !== null) setMeuble(ouiNon('meuble'));
+    if (ouiNon('copropriete') !== null) setCopropriete(ouiNon('copropriete'));
+    if (ouiNon('assurancePno') !== null) setAssurancePno(ouiNon('assurancePno'));
+    if (v.chargesCopro === 'proprietaire' || v.chargesCopro === 'agence') setChargesCopro(v.chargesCopro);
+  };
+  /** « Un message qui dit quoi remplir et défile jusqu'au bloc » (Arno, 18/10/2026) : le premier manque, dans l'ordre du formulaire. */
+  const defilerAuPremierManque = (): void => {
+    setTimeout(() => {
+      const premier = document.querySelector('.loc-page .loc-manque');
+      // Le bloc entier s'il tient à l'écran ; sinon le message lui-même (jamais caché sous la barre collante au téléphone).
+      const conteneur = premier?.closest('.loc-dpe-pno-bloc, .loc-sous-section, .loc-section') ?? null;
+      const bloc = conteneur !== null && conteneur.getBoundingClientRect().height < window.innerHeight * 0.6 ? conteneur : premier;
+      const reduit = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (bloc instanceof HTMLElement && typeof bloc.scrollIntoView === 'function') bloc.scrollIntoView({ block: 'center', behavior: reduit ? 'auto' : 'smooth' });
+    }, 0);
+  };
+  // « Valider sans envoyer » / « Enregistrer et envoyer » : l'enregistrement reprend APRÈS que les valeurs de la modale sont posées (rendu suivant).
+  useEffect(() => {
+    if (reprendreApresComplement === 0) return;
+    if (modification !== undefined) void validerModification(true); else void enregistrer({ apresComplement: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- relancé une fois par choix dans la modale
+  }, [reprendreApresComplement]);
+
   /** « Corriger » : le champ du n° de mandat visible reprend la main. */
   const focusMandat = (): void => {
     const champ = [...document.querySelectorAll<HTMLInputElement>('[data-mandat-numero], [data-mandat-bien-numero], [data-mandat-propose] input')].find((x) => x.closest('[inert], [aria-hidden="true"]') === null);
@@ -824,7 +935,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // la fenêtre refermée rend le focus à ce qui l'avait ouverte : le champ le reprend juste après
     setTimeout(() => { champ?.focus(); }, 60);
   };
-  const enregistrer = async (options: { confirmeDoublon?: boolean; confirmeMandat?: boolean } = {}): Promise<void> => {
+  const enregistrer = async (options: { confirmeDoublon?: boolean; confirmeMandat?: boolean; apresComplement?: boolean } = {}): Promise<void> => {
     if (modification !== undefined) { await validerModification(); return; }
     if (enCours.current || enregistre !== null) return;
     // 🔴🔴 (Arno, 18/11/2026) continuité : ce que l'écran du dessus exige d'abord (une carte client enregistrée, aucune carte ouverte, l'origine)
@@ -841,23 +952,20 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // 🔴 (Arno, 04/12/2026) la taxe foncière : montant facultatif ; saisi, l'année de l'avis est obligatoire (rien n'est créé sinon)
     const refusTf = tfMontantSaisi ? refusSaisieTf(tf, [], jourDeLEcran()) : null;
     if (refusTf !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: refusTf }); return; }
-    if (Object.keys(manque).length > 0) {
-      // Arno (21/10/2026) : jamais de silence — la modale dit ce qui manque ; la page garde ses messages et descend au premier.
-      const raison = `Il manque : ${Object.values(manque).map((m) => m.replace(/\.$/, '')).join(' · ')}.`;
-      setIssue({ sorte: 'erreur', cause: 'champs', motif: raison });
-      journalEchec('champs', raison);
-      // La barre collante dit, EN DIRECT, ce qui reste à renseigner (elle se vide au fur et à mesure) ; les messages
-      // apparaissent sous chaque champ manquant.
+    // 🔴🔴 (Arno, 05/12/2026) seul le SOCLE bloque ; le reste passe par la modale « Il manque des informations » (remplir, ou demander au propriétaire).
+    // Un nouvel essai qui suit la modale (ou un doublon / un mandat confirmés) ne la rouvre pas.
+    const bloquants = Object.entries(manque).filter(([k, m]) => manqueBloquant(k, m)).map(([, m]) => m.replace(/\.$/, ''));
+    if (options.apresComplement !== true && options.confirmeDoublon !== true && options.confirmeMandat !== true) {
       setMotif(null);
-      // « Un message qui dit quoi remplir et défile jusqu'au bloc » (Arno, 18/10/2026) : le premier manque, dans l'ordre du formulaire.
-      setTimeout(() => {
-        const premier = document.querySelector('.loc-page .loc-manque');
-        // Le bloc entier s'il tient à l'écran ; sinon le message lui-même (jamais caché sous la barre collante au téléphone).
-        const conteneur = premier?.closest('.loc-dpe-pno-bloc, .loc-sous-section, .loc-section') ?? null;
-        const bloc = conteneur !== null && conteneur.getBoundingClientRect().height < window.innerHeight * 0.6 ? conteneur : premier;
-        const reduit = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (bloc instanceof HTMLElement && typeof bloc.scrollIntoView === 'function') bloc.scrollIntoView({ block: 'center', behavior: reduit ? 'auto' : 'smooth' });
-      }, 0);
+      enCours.current = true;
+      let ouverte = false;
+      try { ouverte = await ouvrirComplement(bloquants); } finally { enCours.current = false; }
+      if (ouverte) {
+        if (bloquants.length > 0) journalEchec('champs', `Il manque : ${bloquants.join(' · ')}.`);
+        return;
+      }
+    } else if (bloquants.length > 0) {
+      setComplement({ bloquants, manquesBien: [], info: { disponible: false, motifIndisponible: null, copieA: null, proprietaires: [] } });
       return;
     }
     const v = verifierChampsBien(b);
@@ -941,11 +1049,23 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     }
     // Arno (21/10/2026) : le succès s'ouvre en modale (résumé, « Voir la fiche du bien », « Créer un autre bien », « Fermer »).
     const notes = [echec, drive, noteTf].filter((x): x is string => x !== null);
+    // 🔴🔴 (Arno, 05/12/2026) la suite de la modale : l'identité remplie pour un propriétaire, puis la demande de compléments (jamais bloquantes, DITES)
+    let envoiPhrase: string | undefined;
+    const choix = suiteComplementRef.current;
+    suiteComplementRef.current = null;
+    if (choix !== null && id !== undefined) {
+      const sc = await suiteComplement(choix, id, proprietairesModale.current);
+      notes.unshift(...sc.notes);
+      if (sc.demande !== null) {
+        envoiPhrase = `${phraseEnvoi(continuite !== undefined ? 'Le propriétaire et le bien sont enregistrés.' : 'Le bien est enregistré.', sc.demande)}`
+          + (sc.demande.copie ? ` Une copie, avec le lien désactivé, vous a été envoyée${sc.demande.copieA !== null ? ` (${sc.demande.copieA})` : ''}.` : '');
+      }
+    }
     /* 🔴 Arno (26/10/2026, 430) — RENTRÉ OCCUPÉ : dans la foulée, le formulaire complet « Nouveau locataire » pour le locataire en place. Une
        note à lire (mail, Drive) : la modale d'abord, avec « Saisir le locataire en place » en premier geste. */
     const suite = questionOccupe && entreOccupe === true && id !== undefined ? lienLocataireEnPlace(id) : undefined;
-    if (suite !== undefined && notes.length === 0) { window.location.assign(suite); return; }
-    setIssue({ sorte: 'succes', cible, notes, ...(suite !== undefined ? { suite } : {}) });
+    if (suite !== undefined && notes.length === 0 && envoiPhrase === undefined) { window.location.assign(suite); return; }
+    setIssue({ sorte: 'succes', cible, notes, ...(suite !== undefined ? { suite } : {}), ...(envoiPhrase !== undefined ? { envoiPhrase } : {}) });
   };
   // « Rattacher et enregistrer » : dès que la sélection est posée (panneau refermé, cartes ajoutées), l'enregistrement repart.
   useEffect(() => {
@@ -1523,7 +1643,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           actions={[{ libelle: 'Fermer', onClick: () => setIssue(null), principal: true, repere: 'fermer-erreur-modification' }]} />
       ) : null)}
       {modification === undefined && issue !== null && (issue.sorte === 'succes' ? (
-        <ModaleIssue sorte="succes" titre="Bien enregistré" onFermer={() => setIssue(null)} notes={issue.notes}
+        <ModaleIssue sorte="succes" titre={issue.envoiPhrase !== undefined ? 'Bien enregistré — demande envoyée' : 'Bien enregistré'} onFermer={() => setIssue(null)}
+          notes={issue.envoiPhrase !== undefined ? [issue.envoiPhrase, ...issue.notes] : issue.notes}
           lignes={[[nomsProprietaires.includes(',') ? 'Propriétaires' : 'Propriétaire', nomsProprietaires || '—'], ['Adresse', adresseComplete || '—'],
             ...(famille !== null ? [['Bien', LIBELLE_FAMILLE[famille]] as [string, string]] : [])]}
           actions={[
@@ -1563,6 +1684,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           onFermer={() => setIssue(null)}
           actions={[{ libelle: issue.cause === 'champs' ? 'Compléter' : 'Fermer', onClick: () => setIssue(null), principal: true, repere: 'fermer-issue' }]} />
       ) : null)}
+      {complement !== null && (
+        <ModaleComplement objet={modification !== undefined ? 'les modifications' : continuite !== undefined ? 'le propriétaire et le bien' : 'le bien'}
+          bloquants={complement.bloquants} manquesBien={complement.manquesBien} proprietaires={complement.info.proprietaires}
+          disponible={complement.info.disponible} motifIndisponible={complement.info.motifIndisponible} copieA={complement.info.copieA} enCours={envoi}
+          onAnnuler={() => { const bloque = complement.bloquants.length > 0; suiteComplementRef.current = null; setComplement(null); if (bloque) defilerAuPremierManque(); }}
+          onValider={(r) => { appliquerValeursBien(r.valeursBien); suiteComplementRef.current = r; setComplement(null); setReprendreApresComplement((n) => n + 1); }} />
+      )}
       {/* Après la modale fermée : le succès reste dit sur la page (le bien n'est jamais recréé par erreur). */}
       {modification === undefined && enregistre !== null && issue === null && mailEchec === null && (
         <div className="loc-alerte loc-alerte--verte" role="status" data-bien-enregistre>

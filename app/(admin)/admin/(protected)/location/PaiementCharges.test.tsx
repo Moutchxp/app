@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -41,7 +42,7 @@ const encadre = () => container.querySelector('[data-charges-copro]') as HTMLEle
 const choix = (mot: string) => [...(encadre()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === mot) as HTMLButtonElement;
 const barre = () => container.querySelector('[data-collant] .loc-manques')?.textContent ?? '';
 const soumettre = async () => {
-  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer();
   await calmer();
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };
@@ -95,18 +96,20 @@ describe('🔴 « Paiement des charges » — l’encadré de « Nouveau bien »
     expect(Object.prototype.hasOwnProperty.call(posts[0].logement, 'chargesCopro')).toBe(false);
   });
 
-  it('🔴 (Arno, 04/12/2026) copropriété = Oui : OBLIGATOIRE — « Reste à renseigner » le dit, rien n’est envoyé ; choisi : enregistré avec lui', async () => {
+  it('🔴 (Arno, 05/12/2026) copropriété = Oui sans paiement des charges : « Reste à renseigner » le dit, la modale le classe « à compléter par l’agence » ; plus bloquant', async () => {
     await rendre();
     await parkingComplet('Oui');
     expect(encadre()?.querySelector('h4')?.innerHTML).toBe('Paiement des charges de copropriété <span class="loc-oblig">*</span>');
     expect(barre()).toContain('Indiquez qui paie les charges de copropriété.');
-    await soumettre();
+    await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+    await calmer();
     expect(posts).toEqual([]);
-    await clic(choix('Propriétaire'));
-    expect(barre()).not.toContain('Indiquez qui paie les charges de copropriété.');
-    await soumettre();
+    const charges = document.querySelector('[data-modale-complement] [data-bloc-bien="copropriete"] [data-champ="chargesCopro"]')?.closest('.cplm-champ');
+    expect(charges?.textContent).toContain('À compléter par l’agence');
+    await validerSansEnvoyer();
     expect(posts).toHaveLength(1);
-    expect(posts[0].logement).toMatchObject({ copropriete: true, chargesCopro: 'proprietaire' });
+    expect(posts[0].logement).toMatchObject({ copropriete: true });
+    expect(posts[0].logement).not.toHaveProperty('chargesCopro');
   });
 
   it('« Agence » choisie : envoyée avec le bien ; un second clic la désélectionne (rien n’est alors envoyé)', async () => {
@@ -220,7 +223,7 @@ describe('🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non » dans l
   const bouton = (mot: string) => [...(bloc()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.replace('✓ ', '') === mot) as HTMLButtonElement;
   // 🔴 (Arno, 04/12/2026) règle changée : « Copropriété » OBLIGATOIRE (ancien test : « proposé, FACULTATIF : jamais dans Reste à renseigner ;
   // non choisi → rien n'est envoyé »). Toujours jamais déduite : aucune pastille pré-sélectionnée.
-  it('proposé, OBLIGATOIRE : sans réponse, dans « Reste à renseigner » et rien n’est envoyé ; jamais déduit', async () => {
+  it('proposé, sans réponse : dans « Reste à renseigner », jamais déduit ; 🔴 (Arno, 05/12/2026) plus bloquant — enregistré sans lui', async () => {
     await rendre();
     await parkingComplet(null);
     expect(bloc()?.querySelector('h4')?.innerHTML).toBe('Copropriété <span class="loc-oblig">*</span>');
@@ -230,7 +233,8 @@ describe('🔴 Arno (06/11/2026, 461) — « Copropriété : Oui / Non » dans l
     expect(barre()).toContain('Indiquez si le bien est en copropriété.');
     expect(barre()).not.toContain('Indiquez qui paie les charges de copropriété.');
     await soumettre();
-    expect(posts).toEqual([]);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].logement).not.toHaveProperty('copropriete');
   });
   it('« Oui » choisi : envoyé avec le bien (copropriete: true) ; « Non » : false', async () => {
     await rendre();

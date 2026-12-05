@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { createRoot, type Root } from 'react-dom/client';
@@ -49,7 +50,7 @@ const bloc = () => container.querySelector('[data-question-gestion="bien"]') as 
 const bouton = (mot: 'En gestion' | 'Location seule') => [...(bloc()?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.replace('✓ ', '') === mot) as HTMLButtonElement;
 const barre = () => container.querySelector('[data-collant] .loc-manques')?.textContent ?? '';
 const soumettre = async () => {
-  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer();
   await calmer();
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };
@@ -121,11 +122,18 @@ describe('🔴 « Bien en gestion ? » — le bloc de l’écran « Nouveau bien
     expect([...container.querySelectorAll('style')].some((s) => s.textContent?.includes('.fete-hote{position:relative;overflow:hidden'))).toBe(true);
   });
 
-  it('OBLIGATOIRE : dans « Reste à renseigner », rien n’est envoyé, le message est sous le bloc et la page y défile', async () => {
+  it('OBLIGATOIRE : dans « Reste à renseigner », rien n’est envoyé, la modale le dit (🔴 05/12/2026 : « Impossible d’enregistrer »), « Revenir au formulaire » : le message est sous le bloc et la page y défile', async () => {
     await rendreBien();
     await parkingComplet();
     expect(barre()).toBe('Reste à renseigner (1) : Statut du bien : choisissez « En gestion » ou « Location seule ».');
     await soumettre();
+    expect(posts).toEqual([]);
+    // 🔴 (Arno, 05/12/2026) le statut reste BLOQUANT (gardé en attendant sa décision) : la modale le liste à part, sans aucun bouton d'enregistrement
+    expect(document.querySelector('[data-bloquants]')?.textContent).toContain('Statut du bien : choisissez « En gestion » ou « Location seule »');
+    expect(document.querySelector('[data-complement-sans-envoi]')).toBeNull();
+    expect(document.querySelector('[data-complement-envoyer]')).toBeNull();
+    await act(async () => { (document.querySelector('[data-complement-annuler]') as HTMLButtonElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
     expect(posts).toEqual([]);
     expect(bloc()?.querySelector('.loc-manque')?.textContent).toBe('Statut du bien : choisissez « En gestion » ou « Location seule ».');
     expect(defile.at(-1)).toBe(bloc());

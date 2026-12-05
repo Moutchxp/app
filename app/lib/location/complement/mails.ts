@@ -1,0 +1,159 @@
+/**
+ * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — LES MAILS (Arno, 05/12/2026 ; docs/COMPLEMENT_PROPRIETAIRE.md § 7). MODULE PUR. ═════════════════════════════
+ *
+ * Au propriétaire : l'adresse du bien, la LISTE DES RUBRIQUES à compléter (aucune valeur déjà connue, aucun commentaire interne), le
+ * bouton vers la page sécurisée, le message personnel facultatif, « Ne plus recevoir ces rappels ». Ton professionnel et bienveillant.
+ * La COPIE au collaborateur : rendu identique, lien DÉSACTIVÉ, bandeau « Copie pour contrôle — lien désactivé ».
+ * L'accusé de réception au propriétaire ; la notification au collaborateur (copie gestion@).
+ */
+import { BLOCS, descripteur, TITRE_IDENTITE_INTERNE } from './catalogue';
+import { echapper } from './style';
+
+const ROUGE = '#a30402';
+const POLICE = 'font-family:Arial,Helvetica,sans-serif';
+export const BANDEAU_COPIE = 'Copie pour contrôle — lien désactivé';
+
+/** Les rubriques d'une demande, lisibles (« Vos coordonnées : téléphone, adresse de résidence principale »). PUR. */
+export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos coordonnées'): string[] {
+  return BLOCS.map((b) => {
+    const libelles = cles.map((c) => descripteur(c)).filter((d) => d !== undefined && d.bloc === b.bloc).map((d) => minuscule(d!.libelle));
+    return libelles.length === 0 ? null : `${b.bloc === 'identite' ? titreIdentite : b.titre} : ${libelles.join(', ')}`;
+  }).filter((x): x is string => x !== null);
+}
+const minuscule = (s: string): string => (/^[A-Z][a-zà-ÿ]/.test(s) && !/^(DPE|PNO)/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
+
+export interface DonneesMailDemande {
+  prenom: string | null; nom: string;
+  adresse: string | null;
+  cles: readonly string[];
+  /** Le lien de la page sécurisée et celui de l'arrêt ; `null` dans la COPIE (lien désactivé). */
+  lien: string | null; lienArret: string | null;
+  messagePerso: string | null;
+  /** 0 : le premier envoi ; n : la n-ième relance. */
+  relance: number;
+  copieControle?: boolean;
+}
+
+export function objetDemande(d: Pick<DonneesMailDemande, 'adresse' | 'relance' | 'copieControle'>): string {
+  const base = d.adresse !== null ? `Votre bien ${d.adresse} : quelques informations à compléter` : 'Votre dossier : quelques informations à compléter';
+  return `${d.copieControle ? '[Copie pour contrôle] ' : ''}${d.relance > 0 ? 'Rappel — ' : ''}${base}`;
+}
+
+/** Les paragraphes du mail (le même texte pour la version texte et la version HTML). PUR. */
+export function paragraphesDemande(d: DonneesMailDemande): { avant: string[]; rubriques: string[]; apres: string[] } {
+  const qui = [d.prenom, d.nom].filter((x) => x && x.trim() !== '').join(' ');
+  const avant = [
+    `Bonjour ${qui},`,
+    ...(d.relance > 0 ? ['Nous nous permettons de revenir vers vous au sujet de notre précédent message, resté sans réponse à ce jour.'] : []),
+    d.adresse !== null
+      ? `Afin de disposer d’un dossier complet et de gérer au mieux le bien situé ${d.adresse} que vous nous avez confié, nous aurions besoin de quelques informations complémentaires :`
+      : 'Afin de disposer d’un dossier complet et de vous accompagner au mieux, nous aurions besoin de quelques informations complémentaires :',
+  ];
+  const apres = [
+    'Vous pouvez les renseigner en quelques minutes sur notre page sécurisée, en cliquant sur le bouton ci-dessous. Remplissez simplement ce que vous connaissez : une rubrique laissée vide n’est pas un problème.',
+    ...(d.messagePerso !== null && d.messagePerso.trim() !== '' ? [d.messagePerso.trim()] : []),
+    'Nous restons à votre disposition pour toute question.',
+    'Bien cordialement,',
+  ];
+  return { avant, rubriques: lignesRubriques(d.cles), apres };
+}
+
+const MOT_BOUTON = 'Compléter mon dossier';
+
+export function texteDemande(d: DonneesMailDemande): string {
+  const p = paragraphesDemande(d);
+  return [
+    ...(d.copieControle ? [`*** ${BANDEAU_COPIE} ***`, ''] : []),
+    ...p.avant.flatMap((x) => [x, '']).slice(0, -1),
+    ...p.rubriques.map((r) => `  – ${r}`), '',
+    p.apres[0]!, '',
+    `${MOT_BOUTON} : ${d.lien ?? '[lien désactivé dans cette copie]'}`, '',
+    ...p.apres.slice(1).flatMap((x) => [x, '']),
+    'Service Gestion — CRITERIMMO', '',
+    '—',
+    `Ce lien est personnel : merci de ne pas le transférer. Il reste valable 30 jours. Ne plus recevoir ces rappels : ${d.lienArret ?? '[lien désactivé dans cette copie]'}`,
+  ].join('\n');
+}
+
+const para = (t: string): string => `<p style="margin:0 0 12px;${POLICE};font-size:15px;line-height:1.5;color:#1a1f26">${echapper(t).replace(/\n/g, '<br>')}</p>`;
+
+export function htmlDemande(d: DonneesMailDemande, signatureHtml: string): string {
+  const p = paragraphesDemande(d);
+  const bandeau = d.copieControle
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td style="padding:10px 14px;border:2px dashed ${ROUGE};border-radius:8px;${POLICE};font-size:14px;font-weight:bold;color:${ROUGE};background:#fff4f4" data-bandeau-copie="">${echapper(BANDEAU_COPIE)}</td></tr></table>` : '';
+  const bouton = d.lien !== null
+    ? `<a href="${echapper(d.lien)}" style="display:inline-block;padding:14px 26px;border-radius:10px;background:${ROUGE};color:#ffffff;${POLICE};font-size:16px;font-weight:bold;text-decoration:none">${MOT_BOUTON}</a>`
+    : `<span style="display:inline-block;padding:14px 26px;border-radius:10px;background:#9aa0a6;color:#ffffff;${POLICE};font-size:16px;font-weight:bold" data-lien-desactive="">${MOT_BOUTON} (lien désactivé)</span>`;
+  const arret = d.lienArret !== null ? `<a href="${echapper(d.lienArret)}" style="color:#5c6573">Ne plus recevoir ces rappels</a>` : '<span>Ne plus recevoir ces rappels (lien désactivé)</span>';
+  return `<div style="${POLICE};color:#1a1f26">${bandeau}`
+    + p.avant.map(para).join('')
+    + `<ul style="margin:0 0 14px;padding-left:22px;${POLICE};font-size:15px;line-height:1.6;color:#1a1f26">${p.rubriques.map((r) => `<li>${echapper(r)}</li>`).join('')}</ul>`
+    + para(p.apres[0]!)
+    + `<p style="margin:18px 0 20px">${bouton}</p>`
+    + p.apres.slice(1).map(para).join('')
+    + (signatureHtml.trim() !== '' ? `<div>${signatureHtml}</div>` : para('Service Gestion — CRITERIMMO'))
+    + `<p style="margin:22px 0 0;${POLICE};font-size:12px;line-height:1.5;color:#5c6573">Ce lien est personnel : merci de ne pas le transférer. Il reste valable 30 jours. ${arret}</p>`
+    + '</div>';
+}
+
+/* ══ L'ACCUSÉ DE RÉCEPTION (au propriétaire) — sans aucune valeur ══════════════════════════════════════════════════════════════════════════ */
+
+export function mailAccuse(d: { prenom: string | null; nom: string; adresse: string | null }, signatureHtml: string): { objet: string; texte: string; html: string } {
+  const qui = [d.prenom, d.nom].filter((x) => x && x.trim() !== '').join(' ');
+  const lignes = [
+    `Bonjour ${qui},`,
+    d.adresse !== null ? `Nous avons bien reçu les informations que vous nous avez transmises pour le bien situé ${d.adresse}. Merci pour votre retour.`
+      : 'Nous avons bien reçu les informations que vous nous avez transmises. Merci pour votre retour.',
+    'Votre gestionnaire les reprend dans votre dossier et reviendra vers vous si besoin.',
+    'Nous restons à votre disposition pour toute question.',
+    'Bien cordialement,',
+  ];
+  return {
+    objet: d.adresse !== null ? `Votre bien ${d.adresse} : informations bien reçues` : 'Vos informations ont bien été reçues',
+    texte: [...lignes.flatMap((x) => [x, '']), 'Service Gestion — CRITERIMMO'].join('\n'),
+    html: `<div style="${POLICE};color:#1a1f26">${lignes.map(para).join('')}${signatureHtml.trim() !== '' ? `<div>${signatureHtml}</div>` : para('Service Gestion — CRITERIMMO')}</div>`,
+  };
+}
+
+/* ══ LA NOTIFICATION AU COLLABORATEUR (copie gestion@) ═════════════════════════════════════════════════════════════════════════════════════ */
+
+export interface DonneesNotification {
+  sorte: 'complete' | 'partielle' | 'arret' | 'erreur_mail';
+  proprietaire: string; adresse: string | null;
+  recus: readonly string[];
+  /** les champs encore manquants (après recopiage) */
+  manquants: readonly string[];
+  /** valeurs du propriétaire non recopiées (le champ a été rempli entre-temps, ou l'adresse est introuvable) */
+  proposes: readonly string[];
+  commentaire: boolean;
+  lienSuivi: string;
+  motif?: string | null;
+}
+
+export function mailNotification(d: DonneesNotification): { objet: string; texte: string; html: string } {
+  const bien = d.adresse !== null ? ` — ${d.adresse}` : '';
+  const objet = d.sorte === 'complete' ? `Compléments reçus (demande complétée) : ${d.proprietaire}${bien}`
+    : d.sorte === 'partielle' ? `Compléments reçus (retour partiel) : ${d.proprietaire}${bien}`
+      : d.sorte === 'arret' ? `Rappels refusés par le propriétaire : ${d.proprietaire}${bien}`
+        : `Demande de compléments : mail en erreur pour ${d.proprietaire}${bien}`;
+  const libelles = (cles: readonly string[]): string => cles.map((c) => (c === 'commentaire' ? 'commentaire' : minuscule(descripteur(c)?.libelle ?? c))).join(', ');
+  const lignes = [
+    d.sorte === 'complete' ? `${d.proprietaire} a répondu à la demande de compléments : tout ce qui était demandé est maintenant rempli.`
+      : d.sorte === 'partielle' ? `${d.proprietaire} a répondu à la demande de compléments, mais il manque encore des informations. Les relances sont arrêtées : décidez depuis le suivi s’il faut relancer.`
+        : d.sorte === 'arret' ? `${d.proprietaire} a cliqué sur « Ne plus recevoir ces rappels ». Les relances sont arrêtées.`
+          : `Le mail de la demande de compléments n’a pas pu partir (${d.motif ?? 'adresse rejetée'}). Les relances sont arrêtées.`,
+    ...(d.recus.length > 0 ? [`Reçu : ${libelles(d.recus)}.`] : []),
+    ...(d.commentaire ? ['Le propriétaire a laissé un commentaire : il est ajouté à la suite du commentaire du bien.'] : []),
+    ...(d.proposes.length > 0 ? [`À vérifier (valeur proposée par le propriétaire, non recopiée) : ${libelles(d.proposes)}.`] : []),
+    ...(d.manquants.length > 0 ? [`Encore manquant : ${libelles(d.manquants)}.`] : []),
+    `Voir la demande dans le suivi : ${d.lienSuivi}`,
+  ];
+  return {
+    objet,
+    texte: lignes.join('\n\n'),
+    html: `<div style="${POLICE};color:#1a1f26">${lignes.slice(0, -1).map(para).join('')}<p style="margin:16px 0"><a href="${echapper(d.lienSuivi)}" style="display:inline-block;padding:12px 22px;border-radius:10px;background:${ROUGE};color:#ffffff;${POLICE};font-size:15px;font-weight:bold;text-decoration:none">Voir la demande dans le suivi</a></p></div>`,
+  };
+}
+
+/** Le titre interne du bloc d'identité (modale, suivi). */
+export const TITRE_IDENTITE = TITRE_IDENTITE_INTERNE;

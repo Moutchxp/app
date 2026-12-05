@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -42,7 +43,7 @@ const champId = () => bloc()?.querySelector('input') as HTMLInputElement;
 const avert = () => bloc()?.querySelector('[data-id-fiscal-avert]')?.textContent ?? null;
 const barre = () => container.querySelector('[data-collant] .loc-manques')?.textContent ?? '';
 const soumettre = async () => {
-  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer();
   await calmer();
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };

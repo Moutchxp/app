@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -48,7 +49,7 @@ const rendre = async () => {
   await clic(b);
   await saisir(container.querySelector('[data-mandat-numero="gestion"]') as HTMLInputElement, 'MG 41');
 };
-const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await calmer(); };
+const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer(); await calmer(); };
 
 describe('🔴 « Nouveau bien » : le n° déjà utilisé', () => {
   it('même propriétaire : la fenêtre, mot pour mot ; rien n’est créé ; « Confirmer » renvoie avec la confirmation', async () => {

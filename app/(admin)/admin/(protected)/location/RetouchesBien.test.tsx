@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -65,7 +66,7 @@ const remplirDpeEntretien = async () => {
   await saisir(container.querySelector('[data-dpe-date] input') as HTMLInputElement, '2024-03-01');
   await act(async () => { (container.querySelector('[data-entretien-reponse="non"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 };
-const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await calmer(); };
+const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer(); await calmer(); };
 
 describe('🔴 annexe « Autre » : son nom, obligatoire, en tête de la carte et en titre', () => {
   it('sans nom : refusé, rien n’est envoyé ; avec nom : titre de l’annexe et envoyé', async () => {

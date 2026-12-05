@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -121,7 +122,7 @@ describe('🔴 bloc 1 « Propriétaire(s) » : qui rattacher à ce bien ?', () =
     const carrez = container.querySelector('[data-carrez]') as HTMLInputElement;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(carrez, '45'); carrez.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { [...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer();
     await calmer();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ action: 'creer-bien', proprietaireIds: [3, 4], contactsExistants: [70] });

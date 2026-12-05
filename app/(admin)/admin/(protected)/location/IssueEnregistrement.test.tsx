@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -50,7 +51,7 @@ const saisir = async (el: HTMLInputElement, v: string) => {
 const modale = () => document.querySelector('[data-modale-issue]') as HTMLElement | null;
 const texte = (sel: string) => modale()?.querySelector(sel)?.textContent ?? null;
 const bouton = () => container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement;
-const soumettre = async () => { await act(async () => { bouton().click(); }); await calmer(); };
+const soumettre = async () => { await act(async () => { bouton().click(); }); await calmer(); await validerSansEnvoyer(); };
 const rendreBien = async () => { await act(async () => { root.render(createElement(CreationBien, { proprietairesInitiaux: [1] })); }); await calmer(); };
 const parkingComplet = async () => {
   await clic(container.querySelector('[data-famille="parking"]')!);
@@ -61,21 +62,21 @@ const parkingComplet = async () => {
 };
 
 describe('🔴 « Nouveau bien » — jamais de silence', () => {
-  it('champs manquants : modale ROUGE « Il manque des informations » (quoi, pourquoi, quoi faire) ; rien n’est envoyé ; journal par balise', async () => {
+  it('🔴 (Arno, 05/12/2026) le SOCLE manquant : la modale « Il manque des informations » le dit (« Impossible d’enregistrer »), sans bouton d’enregistrement ; rien n’est envoyé ; journal par balise', async () => {
     await rendreBien();
-    await soumettre();
-    expect(modale()?.getAttribute('data-modale-issue')).toBe('erreur');
-    expect(modale()?.getAttribute('role')).toBe('alertdialog');
-    expect(texte('h2')).toBe('✕ Il manque des informations');
-    expect(texte('[data-echec-quoi]')).toBe('Le bien n’a pas été enregistré.');
-    expect(texte('[data-echec-pourquoi]')).toMatch(/^Il manque : .*adresse/i);
-    expect(texte('[data-echec-faire]')).toMatch(/signalé en rouge sous chaque champ/);
-    expect(texte('[data-echec-conserve]')).toBe('Rien n’a été enregistré. Votre saisie est conservée : vous pouvez réessayer.');
+    await act(async () => { bouton().click(); });
+    await calmer();
+    const m = document.querySelector('[data-modale-complement]') as HTMLElement;
+    expect(m.getAttribute('role')).toBe('dialog');
+    expect(m.querySelector('h2')?.textContent).toBe('Il manque des informations');
+    expect(m.querySelector('[data-bloquants]')?.textContent).toMatch(/Impossible d’enregistrer le bien sans :.*famille.*adresse/i);
+    expect(m.querySelector('[data-complement-sans-envoi]')).toBeNull();
     expect(posts).toEqual([]);
     await calmer();
     expect(JSON.parse(balises[0])).toMatchObject({ action: 'journal-echec', ecran: 'nouveau-bien', pour: 'creer-bien', cause: 'champs' });
-    await clic(modale()!.querySelector('[data-fermer-issue]')!);
-    expect(modale()).toBeNull();
+    await clic(m.querySelector('[data-complement-annuler]')!);
+    expect(document.querySelector('[data-modale-complement]')).toBeNull();
+    expect(posts).toEqual([]);
   });
 
   it('droit manquant (403 ACCES_REVOQUE du serveur) : la modale dit le DROIT et quoi faire ; la saisie reste ; on peut réessayer', async () => {
@@ -117,6 +118,9 @@ describe('🔴 « Nouveau bien » — jamais de silence', () => {
     await rendreBien();
     await parkingComplet();
     await act(async () => { bouton().click(); bouton().click(); });
+    // 🔴 (05/12/2026) la modale « Il manque des informations » s'ouvre UNE fois ; « Valider sans envoyer » lance l'unique envoi
+    expect(document.querySelectorAll('[data-modale-complement]').length).toBeLessThanOrEqual(1);
+    await validerSansEnvoyer();
     await act(async () => { bouton().click(); });
     expect(bouton().textContent).toBe('Enregistrement…');
     expect(bouton().disabled).toBe(true);

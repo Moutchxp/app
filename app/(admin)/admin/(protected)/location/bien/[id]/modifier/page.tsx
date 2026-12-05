@@ -19,7 +19,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       {!autorise ? <div className="svv-card" style={{ color: 'var(--color-svv-muted)' }}>{REFUS_LOCATION}</div>
         : !gestion ? <><LienRetour href="/admin/location" /><div className="svv-card" style={{ color: 'var(--color-svv-muted)' }}>{REFUS_FICHE_COMMUNE}</div></>
           : id === null ? <><LienRetour href="/admin/location" /><div className="svv-card">Adresse incomplète : identifiant manquant.</div></>
-            : <ModifierFicheBien lotId={id} retour={retourVersLaFiche(id, true, retour)} />}
+            : <ModifierFicheBien lotId={id} retour={retourVersLaFiche(id, true, retour)} complement />}
     </section>
   );
 }

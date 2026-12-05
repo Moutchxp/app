@@ -84,7 +84,8 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     aide: 'Il figure sur l’avis de taxe foncière (12 chiffres en général).', envoyable: true, raison: 'Texte de 40 caractères au plus.' },
   { cle: 'syndic', libelle: 'Syndic', bloc: 'copropriete', cible: 'bien', type: 'texte', envoyable: false,
     raison: 'Se choisit dans notre annuaire des syndics (registre interne).' },
-  { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'texte', envoyable: false,
+  { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'liste',
+    options: [{ valeur: 'proprietaire', libelle: 'Propriétaire' }, { valeur: 'agence', libelle: 'Agence' }], envoyable: false,
     raison: 'Organisation interne (agence / propriétaire).' },
   // ── Caractéristiques complémentaires ──
   { cle: 'epoqueConstruction', libelle: 'Époque de construction', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'liste',
@@ -158,11 +159,10 @@ export function manquesProprietaire(p: EtatProprietaire): string[] {
   return r;
 }
 
-/** Une demande ne porte que des clés ENVOYABLES, connues, sans doublon. PUR. */
+/** Une demande ne porte que des clés ENVOYABLES, connues, sans doublon — dans l'ordre du catalogue (celui du formulaire). PUR. */
 export function clesDemandables(cles: readonly unknown[]): string[] {
-  const r: string[] = [];
-  for (const c of cles) if (typeof c === 'string' && CLES_ENVOYABLES.has(c) && !r.includes(c)) r.push(c);
-  return r;
+  const voulues = new Set(cles.filter((c): c is string => typeof c === 'string' && CLES_ENVOYABLES.has(c)));
+  return CATALOGUE.map((d) => d.cle).filter((c) => voulues.has(c));
 }
 
 /* ══ LA VALIDATION STRICTE D'UNE RÉPONSE (page publique ; refaite par le code interne avant recopiage) ═══════════════════════════════════ */

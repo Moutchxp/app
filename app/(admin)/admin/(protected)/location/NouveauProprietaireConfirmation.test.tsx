@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationProprietaires } from './CreationProprietaires';
@@ -65,7 +66,7 @@ describe('🔴 « Non » (Sauvegarde du propriétaire)', () => {
   });
   it('propriétaire INCOMPLET (aucune carte client enregistrée) : rien n’est envoyé, les manques en rouge, PAS de modale', async () => {
     await act(async () => { root.render(createElement(CreationProprietaires)); });
-    await act(async () => { non().click(); });
+    await act(async () => { non().click(); }); await validerSansEnvoyer();
     await calmer();
     expect(posts).toEqual([]);
     expect(modale()).toBeNull();
@@ -73,7 +74,7 @@ describe('🔴 « Non » (Sauvegarde du propriétaire)', () => {
   });
   it('« Non » valide : UN propriétaire enregistré, AUCUN bien, la modale « Propriétaire enregistré », sa phrase et « Ouvrir la fiche du propriétaire »', async () => {
     await carte();
-    await act(async () => { non().click(); });
+    await act(async () => { non().click(); }); await validerSansEnvoyer();
     await calmer();
     expect(creations().map((p) => p.action)).toEqual(['creer-proprietaires']);
     expect(posts[0]).not.toHaveProperty('enGestion');
@@ -92,19 +93,20 @@ describe('🔴 « Non » (Sauvegarde du propriétaire)', () => {
     reponse = () => new Promise((r) => { liberer = () => r(ok({ ids: [41] })); });
     await carte();
     await act(async () => { non().click(); non().click(); });
+    await validerSansEnvoyer(); // 🔴 (05/12/2026) la modale « Il manque des informations » (adresse manquante), une seule fois
     expect(non().disabled).toBe(true);
     await act(async () => { liberer(); });
     await calmer();
     expect(creations()).toHaveLength(1);
     await act(async () => { (modale()!.querySelector('[data-fermer-issue]') as HTMLElement).click(); });
-    await act(async () => { non().click(); });
+    await act(async () => { non().click(); }); await validerSansEnvoyer();
     await calmer();
     expect(creations()).toHaveLength(1);
     expect(modale()?.getAttribute('data-modale-issue')).toBe('succes');
   });
   it('🔴 enregistré par « Non », puis « Oui » : le bien se rattache à CETTE fiche — elle n’est jamais recréée', async () => {
     await carte();
-    await act(async () => { non().click(); });
+    await act(async () => { non().click(); }); await validerSansEnvoyer();
     await calmer();
     await act(async () => { (modale()!.querySelector('[data-fermer-issue]') as HTMLElement).click(); });
     await act(async () => { bouton('Oui').click(); });
@@ -115,7 +117,7 @@ describe('🔴 « Non » (Sauvegarde du propriétaire)', () => {
   it('un refus du SERVEUR (pas un manque) : sa modale rouge, comme avant — quoi, pourquoi, quoi faire ; la saisie reste', async () => {
     reponse = async () => new Response(JSON.stringify({ etat: 'refus', motif: 'Ce numéro de téléphone est déjà celui d’une autre fiche.' }), { headers: { 'Content-Type': 'application/json' } });
     await carte();
-    await act(async () => { non().click(); });
+    await act(async () => { non().click(); }); await validerSansEnvoyer();
     await calmer();
     expect(modale()?.getAttribute('data-modale-issue')).toBe('erreur');
     expect(modale()?.querySelector('[data-echec-quoi]')?.textContent).toBe('Le propriétaire n’a pas été enregistré.');

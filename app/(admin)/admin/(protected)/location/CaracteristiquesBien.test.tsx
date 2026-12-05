@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
@@ -107,7 +108,7 @@ const choisirBien = async () => {
 };
 const enregistrerSurface = async (v: string) => {
   await saisir(surface(), v);
-  await clic('[data-modale-caracteristiques-bien] [data-valider-modification]');
+  await clic('[data-modale-caracteristiques-bien] [data-valider-modification]'); await validerSansEnvoyer();
   const lignes = [...document.querySelectorAll('[data-contre-validation] li')].map((l) => l.textContent ?? '');
   expect(lignes).toHaveLength(1);
   expect(lignes[0]).toMatch(/^Surface Carrez.*61,8.*→.*70/);   // la contre-validation habituelle

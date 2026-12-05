@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 vi.mock('next/navigation', () => ({ usePathname: () => '/admin/location/nouveau-bien', useRouter: () => ({ push: vi.fn() }) }));
@@ -55,7 +56,7 @@ const monter = async () => {
   await calmer();
 };
 const enregistrer = async () => {
-  await clic($('[data-valider-modification]'));
+  await clic($('[data-valider-modification]')); await validerSansEnvoyer();
   await clic($('[data-repere="confirmer-modification"]') ?? [...document.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLElement);
 };
 

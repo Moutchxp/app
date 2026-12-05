@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -80,7 +81,7 @@ const dateDpe = () => container.querySelector('[data-dpe-date] input') as HTMLIn
 const entretien = (v: 'oui' | 'non') => container.querySelector(`[data-entretien-reponse="${v}"]`)!;
 const barre = () => container.querySelector('[data-collant] .loc-manques')?.textContent ?? '';
 const soumettre = async () => {
-  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+  await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer();
   await calmer();
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 };
@@ -119,40 +120,44 @@ describe('🔴 « Ajouter un nouveau bien » : DPE et entretien obligatoires (lo
     expect(dateDpe().max).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('bloqué sans classe : rien n’est envoyé, le message est sous le champ et la page défile jusqu’au bloc DPE', async () => {
+  it('🔴 (Arno, 05/12/2026) sans DPE ni entretien : PLUS bloqué — la modale « Il manque des informations » les liste ; « Valider sans envoyer » enregistre sans eux', async () => {
     await rendre();
     await logementMinimal();
-    await soumettre();
+    await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+    await calmer();
     expect(posts).toEqual([]);
-    const blocDpe = container.querySelector('[data-dpe]') as HTMLElement;
-    expect(blocDpe.querySelector('.loc-manque')?.textContent).toBe('Choisissez la classe DPE (A à G) ou « Non soumis ».');
-    expect(defile[0]).toBe(blocDpe);
-    expect(container.querySelector('[data-entretien-bloc] .loc-manque')?.textContent).toBe('Entretien à prévoir : répondez Oui ou Non.');
+    const modale = document.querySelector('[data-modale-complement]') as HTMLElement;
+    expect(modale).not.toBeNull();
+    expect(modale.querySelector('[data-bloquants]')).toBeNull();
+    // le DPE (classe et date) : demandable au propriétaire, dans son bloc ; l'entretien : à compléter par l'agence, dans le formulaire
+    expect(modale.querySelector('[data-bloc-bien="caracteristiques"] [data-champ="dpeClasse"]')).not.toBeNull();
+    expect(modale.querySelector('[data-bloc-bien="caracteristiques"] [data-champ="dpeDate"]')).not.toBeNull();
+    expect(modale.textContent).toContain('Entretien à prévoir : à compléter par l’agence, dans le formulaire.');
+    await validerSansEnvoyer();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].logement).not.toHaveProperty('dpeClasse', 'C');
+    expect(posts[0].logement).toMatchObject({ dpeClasse: '', dpeDate: '' });
   });
 
-  it('bloqué sans date, puis sans Oui / Non, puis avec Oui sans entretien ; enregistré avec un entretien', async () => {
+  it('une saisie INCOHÉRENTE bloque toujours : « Oui » sans entretien, un « Autre » sans nom ; nommé : enregistré (la classe sans date passe)', async () => {
     await rendre();
     await logementMinimal();
     await clic(dpe('C'));
-    await soumettre();
-    expect(posts).toEqual([]);
-    expect((container.querySelector('[data-dpe]') as HTMLElement).querySelector('.loc-manque')?.textContent).toBe('La date du DPE est obligatoire (sauf « Non soumis »).');
-    await saisir(dateDpe(), '2023-05-10');
-    await soumettre();
-    expect(posts).toEqual([]);
-    expect(defile.at(-1)).toBe(container.querySelector('[data-entretien-bloc]'));
     await clic(entretien('oui'));
     await soumettre();
     expect(posts).toEqual([]);
+    expect(document.querySelector('[data-bloquants]')?.textContent).toContain('Entretien à prévoir : cochez ou ajoutez au moins un entretien');
+    await act(async () => { (document.querySelector('[data-complement-annuler]') as HTMLButtonElement).click(); });
     expect(container.querySelector('[data-entretien-bloc] .loc-manque')?.textContent)
       .toBe('Entretien à prévoir : cochez ou ajoutez au moins un entretien (Chaudière, Ramonage ou un autre entretien nommé).');
     // Un « Autre » sans nom ne compte pas.
     await clic(container.querySelector('[data-ajouter-entretien]')!);
     await soumettre();
     expect(posts).toEqual([]);
+    await act(async () => { (document.querySelector('[data-complement-annuler]') as HTMLButtonElement).click(); });
     expect(container.querySelector('[data-entretien="autre"] .loc-manque')?.textContent).toBe('Autre entretien 1 : donnez-lui un nom (ex. Climatisation, VMC).');
     await saisir(container.querySelector('[data-entretien="autre"] input:not([type])') as HTMLInputElement, 'VMC');
-    expect(barre()).toBe('Tout l’obligatoire est renseigné.');
+    await saisir(dateDpe(), '2023-05-10');
     await soumettre();
     expect(posts).toHaveLength(1);
     expect(posts[0].logement).toMatchObject({ dpeClasse: 'C', dpeDate: '2023-05-10', entretienAPrevoir: true, entretiens: [{ sorte: 'autre', nom: 'VMC', dateAnniversaire: '' }] });
@@ -212,19 +217,18 @@ describe('🔴 « Ajouter un nouveau bien » : DPE et entretien obligatoires (lo
     expect(posts).toHaveLength(1);
   });
 
-  it('le même formulaire enchaîné après « Créer un nouveau propriétaire » applique la même règle (et rien ne part avant)', async () => {
+  it('le même formulaire enchaîné après « Créer un nouveau propriétaire » : la même modale, puis UN seul envoi (fiches et bien)', async () => {
     const proprietairesACreer = { cartes: [{ nom: 'NOUVEAU', prenom: 'Jean' }], existants: [], origine: { origine: 'inconnue' } };
     await rendre({ proprietairesInitiaux: [], continuite: { proprietaires: [{ nom: 'NOUVEAU Jean' }], contacts: [], proprietairesACreer } });
     await logementMinimal();
     // 🔴 (Arno, 18/11/2026) « Bien en gestion ? » se pose désormais ici aussi
     await clic([...container.querySelectorAll('[data-question-gestion="bien"] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Location seule')!);
-    await soumettre();
+    await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
+    await calmer();
     expect(posts).toEqual([]);
-    expect(container.textContent).toContain('pour un logement ou un local, le DPE et l’entretien à prévoir');
-    await clic(dpe('A'));
-    await saisir(dateDpe(), '2025-06-01');
-    await clic(entretien('non'));
-    await soumettre();
+    // la carte à créer (pas encore en base) : son identité aussi est dans la modale (adresse, téléphone, e-mail manquants)
+    expect(document.querySelector('[data-bloc-identite="carte-0"]')?.textContent).toContain('Le propriétaire — Jean NOUVEAU');
+    await validerSansEnvoyer();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ action: 'creer-proprietaires-et-bien', proprietaires: proprietairesACreer });
   });

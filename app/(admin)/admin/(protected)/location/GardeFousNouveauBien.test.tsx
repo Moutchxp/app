@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -44,7 +45,7 @@ const saisir = async (el: HTMLInputElement, v: string) => {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); });
 };
 const modale = () => document.querySelector('[data-modale-issue]') as HTMLElement | null;
-const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await calmer(); };
+const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer(); await calmer(); };
 const parkingComplet = async () => {
   await clic(container.querySelector('[data-famille="parking"]')!);
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
@@ -74,6 +75,7 @@ describe('① sélection cochée, « Rattacher la sélection » oublié', () => 
     expect(modale()?.querySelector('[data-echec-pourquoi]')?.textContent).toBe('Vous avez sélectionné un propriétaire sans cliquer sur « Rattacher la sélection ».');
     await clic(modale()!.querySelector('[data-rattacher-et-enregistrer]')!);
     await calmer();
+    await validerSansEnvoyer(); // 🔴 (05/12/2026) la modale « Il manque des informations » passe, puis l'enregistrement part
     expect(container.querySelector('[data-carte-proprietaire="49"]')).not.toBeNull();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ action: 'creer-bien', proprietaireIds: [49] });

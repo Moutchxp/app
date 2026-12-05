@@ -29,7 +29,10 @@ const API = '/api/admin/gestion/annuaire/location';
  * locataire ») ; « Annuler », Échap et le lien de l'en-tête la referment sans rien écrire, l'enregistrement la referme et prévient
  * l'hôte (qui relit le bien). Absent : la page, qui revient à la fiche (comportement inchangé).
  */
-export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres }: { lotId: number; retour: { href: string; mot: string };
+export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, complement = false }: { lotId: number; retour: { href: string; mot: string };
+  /** 🔴🔴 (Arno, 05/12/2026) la tuile LOCATION : la modale « Il manque des informations » (demande de compléments au propriétaire). Absent (la
+   *  Gestion) : l'écran d'avant, inchangé. */
+  complement?: boolean;
   /** 🔴 425 — un bloc ajouté sous « Statut du bien » (le bloc 9 « Origine du contact », depuis le Suivi du mois). */
   blocApres?: (numero: number) => React.ReactNode;
   modale?: { onFermer: () => void; onEnregistre: () => void };
@@ -85,6 +88,7 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres }: {
       <CreationBien key={`${lecture.version}-${n}`} proprietairesInitiaux={[]}
         modification={{
           lotId, lecture, versionDistante, importe, retour, ...(modale !== undefined ? { dansModale: true } : {}), ...(blocApres !== undefined ? { blocApres } : {}),
+          ...(complement ? { complement: true } : {}),
           onFermer: revenir,
           onEnregistre: () => { annoncerBienModifie(lotId); if (modale !== undefined) modale.onEnregistre(); else revenir(); },
           onRecharger: () => { void lire(); if (trace !== undefined) relireTrace(); },

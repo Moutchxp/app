@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validerSansEnvoyer } from './modaleComplementEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 vi.mock('next/navigation', () => ({ usePathname: () => '/admin/location/nouveau-bien', useRouter: () => ({ push: vi.fn() }) }));
@@ -71,7 +72,7 @@ describe('🔴🔴 la fiche du bien en Location, avec la base unique', () => {
     await monter();
     await clic($('[data-cbc-escalier]'));
     await saisir($('[data-digicodes-unifies] [data-dcp-batiment="2"] [data-dcp-code-batiment]'), '2B22'); await calmer();
-    await clic($('[data-valider-modification]'));
+    await clic($('[data-valider-modification]')); await validerSansEnvoyer();
     const contre = document.querySelector('[data-modale-issue], [role="dialog"]')?.textContent ?? '';
     expect(contre).toContain('Digicode du bâtiment 2 (première saisie)');
     await clic($('[data-repere="confirmer-modification"]') ?? [...document.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer') as HTMLElement);

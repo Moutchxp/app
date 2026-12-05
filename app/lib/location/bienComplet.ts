@@ -292,6 +292,30 @@ export function manquesFormulaireBien(s: {
   return m;
 }
 
+export const MANQUE_DPE_DATE = 'La date du DPE est obligatoire (sauf « Non soumis »).';
+
+/**
+ * ══ 🔴🔴 LE SOCLE BLOQUANT (Arno, 05/12/2026, « Demande de compléments au propriétaire ») ══════════════════════════════════════════════════════
+ * « Socle minimal bloquant (le seul) : au moins un propriétaire, la famille du bien, l'adresse du bien. Tout le reste peut manquer à
+ * l'enregistrement » — et passe dans la modale « Il manque des informations » (à remplir sur place ou à demander au propriétaire).
+ * NE BLOQUENT PLUS : le type (logement, local, parking), le DPE absent, « Entretien à prévoir » sans réponse, la surface Carrez/Boutin,
+ * « Copropriété », « Paiement des charges ». BLOQUENT TOUJOURS : le socle ; une saisie INCOHÉRENTE (date du DPE dans le futur, annexe sans
+ * nom ou sans son autre adresse, entretien « Oui » sans entretien nommé, montant de taxe foncière sans année) ; et, gardés en attendant la
+ * décision d'Arno (docs/COMPLEMENT_PROPRIETAIRE.md § 2.4), « Bien en gestion ? » et « Loué au moment de la prise en gestion ? ».
+ */
+export const CLES_MANQUES_NON_BLOQUANTS: ReadonlySet<string> = new Set(['typeLogement', 'typeLocal', 'parkingType', 'dpe', 'entretien',
+  'surfaceCarrez', 'copropriete', 'chargesCopro']);
+/** Ce manque bloque-t-il l'enregistrement ? (la date du DPE : seulement si elle est dans le futur, pas si elle est absente) PUR. */
+export function manqueBloquant(cle: string, message: string): boolean {
+  if (CLES_MANQUES_NON_BLOQUANTS.has(cle)) return false;
+  if (cle === 'dpeDate') return message !== MANQUE_DPE_DATE;
+  return true;
+}
+/** Les seuls manques qui bloquent l'enregistrement. PUR. */
+export function manquesBloquants(m: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(m).filter(([k, v]) => manqueBloquant(k, v)));
+}
+
 /** Le DPE et l'entretien à prévoir d'un logement / local à créer : ce qui manque (même ordre que l'écran). PUR. */
 export function manquesDpeEntretien(s: { dpeClasse?: unknown; dpeDate?: unknown; entretienAPrevoir?: unknown; entretiens?: unknown }, aujourdhui: string): Record<string, string> {
   const m: Record<string, string> = {};
@@ -299,7 +323,7 @@ export function manquesDpeEntretien(s: { dpeClasse?: unknown; dpeDate?: unknown;
   if (!nonSoumis && dans(CLASSES_DPE, typeof s.dpeClasse === 'string' ? s.dpeClasse.toUpperCase() : s.dpeClasse) === null) {
     m.dpe = 'Choisissez la classe DPE (A à G) ou « Non soumis ».';
   }
-  if (!nonSoumis && vide(s.dpeDate)) m.dpeDate = 'La date du DPE est obligatoire (sauf « Non soumis »).';
+  if (!nonSoumis && vide(s.dpeDate)) m.dpeDate = MANQUE_DPE_DATE;
   else if (!nonSoumis && dateDpeFuture(String(s.dpeDate).trim(), aujourdhui)) m.dpeDate = 'La date du DPE ne peut pas être dans le futur.';
   return Object.assign(m, manquesEntretien(s));
 }
@@ -439,12 +463,13 @@ export function verifierBienComplet(s: SaisieBien):
   const ids = [...new Set((Array.isArray(s.proprietaireIds) ? s.proprietaireIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   const l = s.logement ?? {};
   const brutes = Array.isArray(s.annexes) ? s.annexes : [];
-  const manque = Object.values(manquesDuBien({
+  // 🔴 (Arno, 05/12/2026) seul le SOCLE bloque (et une saisie incohérente) : le reste se complète ensuite (modale, demande au propriétaire).
+  const manque = Object.values(manquesBloquants(manquesDuBien({
     proprietaireIds: ids, adresse: l.adresse, famille: l.famille, typeLogement: l.typeLogement, typeLocal: l.typeLocal, parkingType: l.parkingType,
     dpeClasse: l.dpeClasse, dpeDate: l.dpeDate, entretienAPrevoir: l.entretienAPrevoir, entretiens: l.entretiens,
     annexes: brutes.map((a) => ({ autreAdresse: a.autreAdresse, adresse: a.adresse, categorie: a.categorie, nomAnnexe: a.nomAnnexe })),
     ...(s.enGestion !== undefined ? { enGestion: s.enGestion } : {}),
-  }));
+  })));
   if (manque.length > 0) return { ok: false, motif: manque.join(' ') };
   const famille = dans(FAMILLES, l.famille) as Famille;
   const base = verifierChampsBien({ ...l, categorie: famille });
@@ -452,7 +477,7 @@ export function verifierBienComplet(s: SaisieBien):
   const comp = verifierComplements(l);
   if (!comp.ok) return comp;
   const c = comp.valeurs;
-  if (famille === 'logement' && c.typeLogement === null) return { ok: false, motif: 'Type de logement inconnu.' };
+  if (famille === 'logement' && c.typeLogement === null && !vide(l.typeLogement)) return { ok: false, motif: 'Type de logement inconnu.' };
   if (famille === 'parking' && brutes.length > 0) return { ok: false, motif: 'Un parking nu n’a pas d’annexe.' };
 
   // Ce qui n'a pas de sens pour la famille n'est jamais enregistré (une saisie restée d'une autre famille est ignorée).

@@ -109,6 +109,15 @@ Arno a fixé le socle : au moins un propriétaire, la famille du bien et l'adres
 aussi pour les obligations ajoutées le 04/12/2026 (surface Carrez/Boutin, copropriété, paiement des charges), le type de bien,
 le DPE et l'entretien : ils passent dans la modale.
 
+Ce qui reste bloquant, outre le socle : une saisie **incohérente**. C'est le cas d'une date de DPE dans le futur, d'une annexe sans
+nom ou sans son autre adresse, d'un entretien « Oui » sans entretien nommé, ou d'un montant de taxe foncière sans année
+(`manqueBloquant`, `bienComplet.ts`).
+
+La règle vaut pour la tuile **Location** (« Nouveau bien », « Créer un nouveau propriétaire », « Modifier le bien » ouvert depuis la
+Location). Dans la tuile **Gestion**, « Modifier le bien » (composant partagé) garde son comportement d'avant : les obligations du
+04/12/2026 y refusent toujours l'enregistrement. Les astérisques « * » et la barre « Reste à renseigner » restent affichés : ils
+disent ce qui manque, sans plus bloquer.
+
 Deux contrôles existants sont **gardés en attendant la décision d'Arno** (un contrôle ne se retire pas sans son accord, et
 ces deux-là ont des effets) :
 

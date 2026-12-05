@@ -15,6 +15,9 @@ import { ModaleIssue } from './ModaleIssue';
 import { poserContactsEnAttente } from './contactsEnAttente';
 import { explicationEchecDe, type CauseEchec } from '../../../../lib/location/issueEnregistrement';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
+// 🔴🔴 (Arno, 05/12/2026) « Demande de compléments au propriétaire » : la modale « Il manque des informations » au moment d'enregistrer le propriétaire
+import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
+import { chargerInfoComplement, phraseEnvoi, proprietairesDesCartes, suiteComplement, type InfoComplement } from './complementFormulaire';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — « CRÉER UN NOUVEAU PROPRIÉTAIRE » (/admin/location/nouveau-proprietaire), Arno, 17/10/2026 ══
@@ -90,7 +93,10 @@ export function CreationProprietaires() {
    * propriétaire », « Fermer ») — ou la modale rouge (quoi, pourquoi, quoi faire ; la saisie reste). Un seul envoi à la fois.
    * Les contacts du propriétaire saisis ici attendent le premier bien (ils sont rangés sur ses biens).
    */
-  const [issue, setIssue] = useState<{ sorte: 'succes'; ids: number[] } | { sorte: 'erreur'; cause: CauseEchec; motif: string | null } | null>(null);
+  const [issue, setIssue] = useState<{ sorte: 'succes'; ids: number[]; notesComplement?: string[] } | { sorte: 'erreur'; cause: CauseEchec; motif: string | null } | null>(null);
+  /** 🔴🔴 (Arno, 05/12/2026) la modale « Il manque des informations » (prénom, adresse, téléphone, e-mail) et ce qu'on y a choisi */
+  const [complement, setComplement] = useState<InfoComplement | null>(null);
+  const choixComplement = useRef<ResultatModale | null>(null);
   const [envoiProprietaire, setEnvoiProprietaire] = useState(false);
   /** 🔴 Arno (18/11/2026) — les fiches déjà enregistrées par « Non » : jamais recréées (ni par un second « Non », ni par « Oui » puis le bien). */
   const [enregistres, setEnregistres] = useState<number[] | null>(null);
@@ -100,9 +106,19 @@ export function CreationProprietaires() {
    * propriétaire est bien enregistré. » Les mêmes contrôles qu'avant ; il manque quelque chose : rien n'est enregistré, les manques en rouge, PAS de modale
    * (un refus du serveur garde sa modale rouge, comme avant). Un seul envoi à la fois ; une fois enregistré, plus aucune création n'est renvoyée.
    */
-  const enregistrerProprietaire = async (): Promise<void> => {
+  const enregistrerProprietaire = async (apresComplement = false): Promise<void> => {
     if (enCours.current) return;
     if (idsCrees.current === null && empeche !== null) { setMotif(empeche); return; }
+    // 🔴🔴 (Arno, 05/12/2026) il manque le prénom, l'adresse, un téléphone ou un e-mail : la modale (remplir ici, ou demander au propriétaire)
+    if (!apresComplement && idsCrees.current === null) {
+      enCours.current = true;
+      let info: InfoComplement;
+      try {
+        const lu = await chargerInfoComplement({ ids: etat.existants.map((x) => x.id) });
+        info = { ...lu, proprietaires: [...proprietairesDesCartes(etat.clients), ...lu.proprietaires] };
+      } finally { enCours.current = false; }
+      if (info.proprietaires.some((p) => p.manques.length > 0)) { choixComplement.current = null; setComplement(info); return; }
+    }
     enCours.current = true;
     setEnvoiProprietaire(true);
     try {
@@ -111,12 +127,25 @@ export function CreationProprietaires() {
       if ('motif' in r) { setMotif(r.motif); setIssue({ sorte: 'erreur', cause: r.cause ?? 'saisie', motif: r.motif }); return; }
       setMotif(null);
       if (etat.contacts.length > 0) poserContactsEnAttente(r.ids, etat.contacts);
-      setIssue({ sorte: 'succes', ids: r.ids });
+      // la suite de la modale : les fiches existent maintenant (carte n° i → i-ème fiche créée) ; identité remplie, puis la demande
+      const choix = choixComplement.current;
+      choixComplement.current = null;
+      let notesComplement: string[] = [];
+      if (choix !== null) {
+        const proprietaires: ProprietaireModale[] = (complementLu.current ?? []).map((p) => (p.cle.startsWith('carte-') ? { ...p, id: r.ids[Number(p.cle.slice(6))] ?? null } : p));
+        const sc = await suiteComplement(choix, null, proprietaires);
+        notesComplement = [...(sc.demande !== null ? [phraseEnvoi('Le propriétaire est enregistré.', sc.demande)
+          + (sc.demande.copie ? ` Une copie, avec le lien désactivé, vous a été envoyée${sc.demande.copieA !== null ? ` (${sc.demande.copieA})` : ''}.` : '')] : []), ...sc.notes];
+      }
+      setIssue({ sorte: 'succes', ids: r.ids, notesComplement });
     } finally {
       enCours.current = false;
       setEnvoiProprietaire(false);
     }
   };
+  /** Les propriétaires montrés dans la modale (leur clé « carte-i » se résout après la création des fiches). */
+  const complementLu = useRef<ProprietaireModale[] | null>(null);
+  useEffect(() => { if (complement !== null) complementLu.current = complement.proprietaires; }, [complement]);
   const premier = etat.clients[0];
   const coordonnee = (sorte: string): string | null => premier?.coordonnees?.find((c) => c.sorte === sorte)?.valeur ?? null;
   /** « Prénom NOM » (la phrase de la modale d'Arno). */
@@ -179,7 +208,7 @@ export function CreationProprietaires() {
         /* 🔴 Arno (18/11/2026) — « une modale s'ouvre : titre « Propriétaire enregistré », texte « Le nouveau propriétaire Prénom NOM est bien enregistré. »,
            un bouton « Ouvrir la fiche du propriétaire » (va sur sa fiche) » ; les gestes qui y étaient déjà restent, en second. */
         <ModaleIssue sorte="succes" titre="Propriétaire enregistré" onFermer={() => setIssue(null)}
-          notes={etat.contacts.length > 0 ? [`${etat.contacts.length === 1 ? 'Le contact saisi sera enregistré' : `Les ${etat.contacts.length} contacts saisis seront enregistrés`} avec le premier bien (« Ajouter un bien à ce propriétaire »).`] : []}
+          notes={[...(issue.notesComplement ?? []), ...(etat.contacts.length > 0 ? [`${etat.contacts.length === 1 ? 'Le contact saisi sera enregistré' : `Les ${etat.contacts.length} contacts saisis seront enregistrés`} avec le premier bien (« Ajouter un bien à ce propriétaire »).`] : [])]}
           actions={[
             { libelle: 'Ouvrir la fiche du propriétaire', href: `/admin/location/proprietaire/${issue.ids[0]}`, principal: true, repere: 'voir-fiche-proprietaire' },
             { libelle: 'Ajouter un bien à ce propriétaire', href: `/admin/location/nouveau-bien?proprietaires=${issue.ids.join(',')}`, repere: 'ajouter-bien-proprietaire' },
@@ -194,6 +223,12 @@ export function CreationProprietaires() {
               {coordonnee('email') !== null && <div><dt>E-mail</dt><dd>{coordonnee('email')}</dd></div>}
             </dl>)}
         </ModaleIssue>
+      )}
+      {complement !== null && (
+        <ModaleComplement objet="le propriétaire" bloquants={[]} manquesBien={[]} proprietaires={complement.proprietaires} disponible={complement.disponible}
+          motifIndisponible={complement.motifIndisponible} copieA={complement.copieA} enCours={envoiProprietaire}
+          onAnnuler={() => { choixComplement.current = null; setComplement(null); }}
+          onValider={(r) => { choixComplement.current = r; setComplement(null); void enregistrerProprietaire(true); }} />
       )}
       {issue?.sorte === 'erreur' && (
         <ModaleIssue sorte="erreur" titre="Propriétaire non enregistré" onFermer={() => setIssue(null)}

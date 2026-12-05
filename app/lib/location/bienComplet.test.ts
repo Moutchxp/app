@@ -68,10 +68,19 @@ describe('🔴 DPE et « Entretien à prévoir » obligatoires à la création d
     const v = verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A', famille: 'parking', parkingType: 'box_simple', dpeClasse: DPE_NON_SOUMIS }, annexes: [] });
     expect(v.ok && v.logement).toMatchObject({ dpeClasse: null, dpeNonSoumis: null });
   });
-  it('le serveur refuse avec le même message (verifierBienComplet = la règle de l’écran)', () => {
+  it('🔴 (Arno, 05/12/2026) le serveur n’exige plus que le SOCLE : DPE, entretien et type absents s’enregistrent ; une date de DPE future reste refusée', () => {
     const r = verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A', famille: 'logement', typeLogement: 'studio' }, annexes: [] });
-    expect(r).toEqual({ ok: false, motif: expect.stringContaining('Choisissez la classe DPE (A à G) ou « Non soumis ».') });
-    expect(!r.ok && r.motif).toContain('Entretien à prévoir : répondez Oui ou Non.');
+    expect(r.ok).toBe(true);
+    const sansType = verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A', famille: 'logement' }, annexes: [] });
+    expect(sansType.ok && sansType.logement.typeLogement).toBeNull();
+    expect(verifierBienComplet({ proprietaireIds: [], logement: { adresse: '1 rue A', famille: 'logement' }, annexes: [] })).toEqual({ ok: false, motif: 'Choisissez au moins un propriétaire.' });
+    expect(verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '', famille: 'logement' }, annexes: [] }).ok).toBe(false);
+    expect(verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A' }, annexes: [] }).ok).toBe(false);
+    const futur = verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A', famille: 'logement', dpeClasse: 'C', dpeDate: '2999-01-01' }, annexes: [] });
+    expect(futur).toEqual({ ok: false, motif: 'La date du DPE ne peut pas être dans le futur.' });
+    expect(verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A', famille: 'logement', typeLogement: 'chateau' }, annexes: [] }).ok).toBe(false);
+    // « Bien en gestion ? » envoyé sans réponse : TOUJOURS bloquant (gardé en attendant la décision d'Arno)
+    expect(verifierBienComplet({ proprietaireIds: [1], logement: { adresse: '1 rue A', famille: 'parking' }, annexes: [], enGestion: null }).ok).toBe(false);
   });
   it('alertes NON bloquantes : classe G (réglage daté) et DPE de plus de 10 ans', () => {
     expect(alertesDpe({ classe: 'G', date: '2024-03-01' }, '2026-10-18')).toEqual(['Location interdite depuis le 01/01/2025 pour un nouveau bail']);
