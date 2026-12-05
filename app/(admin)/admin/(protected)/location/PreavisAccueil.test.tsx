@@ -3604,7 +3604,9 @@ describe('🔴🔴 Arno (15/11/2026) — le listing sur DEUX lignes, colonnes fi
     expect(col('A', 'fin').textContent).toBe('Fin de préavis 01/12/2099');
     // ligne 1 : badge éventuel + nom(s) + adresse ; le cartouche de statut et « Ouvrir » à droite
     const a = container.querySelector('[data-ligne-preavis="A"] .pva-ligne')!;
-    expect([...a.children].map((x) => x.className.split(' ')[0])).toEqual(['pva-textes', 'psl-cartouches', 'svv-btn']);
+    // 🔴🔴 (Arno, 05/12/2026) la pile des cartouches et « Ouvrir » ensemble, dans `.pva-droite` (au téléphone : display:contents, sans effet)
+    expect([...a.children].map((x) => x.className.split(' ')[0])).toEqual(['pva-textes', 'pva-droite']);
+    expect([...a.querySelector('.pva-droite')!.children].map((x) => x.className.split(' ')[0])).toEqual(['psl-cartouches', 'svv-btn']);
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n');
     expect(css).toContain('.pva-col-rdv--previsite{color:var(--color-svv-sarcelle)}');
     expect(css).toContain('.pva-col-rdv--edl{color:var(--color-svv-violet)}');
@@ -4058,11 +4060,12 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     expect(pile('Q2')).toEqual(['RDV état des lieux fixé', 'Sortie à valider']);
     expect(pile('Q1')).toEqual(['RDV pré-visite fixé']);
     expect(container.querySelectorAll('[data-ligne-preavis="Q0"] [data-alerte-rdv]')).toHaveLength(0);
-    // empilés dans UNE pile (les lignes sans alerte : comme avant, sans pile) ; 🔴🔴 (Arno, 28/11/2026, 10h35) taille NORMALE tant que la ligne le permet
+    // empilés dans UNE pile ; 🔴🔴 (Arno, 28/11/2026, 10h35) taille NORMALE tant que la ligne le permet ; 🔴🔴 (Arno, 05/12/2026) une ligne sans alerte
+    // aussi : « les cartouches d'une ligne sont TOUJOURS empilés » (avant : sans pile, côte à côte)
     expect(sel('Q4', '[data-pile-rdv]').getAttribute('data-pile-rdv')).toBe('4');
     expect(sel('Q4', '[data-pile-rdv]').className).toBe('psl-pile');
     expect(sel('Q2', '[data-pile-rdv]').className).toBe('psl-pile');
-    expect(container.querySelector('[data-ligne-preavis="Q1"] [data-pile-rdv]')).toBeNull();
+    expect(sel('Q1', '[data-pile-rdv]').getAttribute('data-pile-rdv')).toBe('1');
     expect(sel('Q4', '.pva-ligne').className).toBe('pva-ligne pva-ligne--deux-rdv pva-ligne--pile');
     expect(sel('Q1', '.pva-ligne').className).toBe('pva-ligne');
     // le même composant, la même forme que « Aucune pré-visite fixée »
@@ -4070,6 +4073,39 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n').replace(/\s+/g, ' ');
     expect(css).toContain('.psl-pile{display:flex;flex-direction:column;align-items:flex-end;');
     expect(css).toContain('.pva-ligne--deux-rdv.pva-ligne--pile{height:auto;');
+  });
+  // ══ 🔴🔴 Arno (05/12/2026) — « les cartouches d'une ligne sont TOUJOURS empilés les uns au-dessus des autres, en UNE seule colonne alignée à droite,
+  //    à côté de « Ouvrir », sans aucun chevauchement, quel que soit leur nombre » ; l'ordre actuel, les cartouches propres à la ligne en dernier ══
+  const cartouchesDe = (cle: string) => [...container.querySelectorAll(`[data-ligne-preavis="${cle}"] [data-cartouches-ligne] :is([data-statut-ligne], [data-alerte-rdv], [data-preavis], [data-cartouche-previsite])`)];
+  it('🔴🔴 05/12 — 1, 3 et 5 cartouches (texte long compris) : TOUS dans la MÊME pile, une seule colonne, dans l’ordre ; « Préavis échu » en dernier', async () => {
+    lignes = [
+      { ...LIGNES[0], cle: 'U1', previsite: PV('programmee', '2099-01-10') },                                                    // 1 : RDV pré-visite fixé
+      { ...LIGNES[0], cle: 'U3', previsite: PV('programmee', '2020-01-10'), edls: EDLS('2099-02-03') },                          // 3 : + alerte, + EDL
+      { ...LIGNES[2], cle: 'U5', adresse: '128 boulevard de la Très Longue Adresse du Préavis de Test, Bâtiment des Essais, 92600 Asnières-sur-Seine', dateMax: '2020-03-01', previsite: PV('programmee', '2020-01-10'), edls: EDLS('2020-02-03') },   // 5 : 4 + « Préavis échu »
+    ] as never;
+    await rendre(true);
+    for (const [cle, n] of [['U1', 1], ['U3', 3], ['U5', 5]] as const) {
+      const c = sel(cle, '[data-cartouches-ligne]');
+      // un seul enfant : la pile ; chaque cartouche est DANS la pile (jamais à côté d'elle)
+      expect([...c.children].map((x) => x.className.split(' ')[0])).toEqual(['psl-pile']);
+      expect(cartouchesDe(cle)).toHaveLength(n);
+      for (const x of cartouchesDe(cle)) expect(x.closest('.psl-pile')).toBe(c.firstElementChild);
+    }
+    expect(cartouchesDe('U5').map((x) => x.textContent)).toEqual(['RDV pré-visite fixé', 'Compte rendu pré-visite à faire', 'RDV état des lieux fixé', 'Sortie à valider',
+      'Préavis échu — sortie à saisir']);
+    // la pile et « Ouvrir » ensemble, « Ouvrir » après
+    const droite = sel('U5', '[data-droite-ligne]');
+    expect([...droite.children].map((x) => x.className.split(' ')[0])).toEqual(['psl-cartouches', 'svv-btn']);
+  });
+  it('🔴🔴 05/12 — la règle de style : une colonne alignée à droite ; le texte garde toute sa largeur, la pile et « Ouvrir » passent dessous ensemble s’il le faut', async () => {
+    await rendre(true);
+    const css = [...document.querySelectorAll('style')].map((x) => x.textContent).join('\n').replace(/\s+/g, ' ');
+    expect(css).toContain('.psl-pile{display:flex;flex-direction:column;align-items:flex-end;');
+    expect(css).toContain('.pva-ligne{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;column-gap:10px}');
+    expect(css).toContain('.pva-ligne > .pva-textes{flex:1 1 0;min-width:min-content}');
+    expect(css).toContain('.pva-ligne > .pva-droite{flex:0 0 auto;display:flex;align-items:center;gap:10px;min-width:0}');
+    expect(css).toContain('.pva-droite > .psl-cartouches,.pva-droite > .pva-ouvrir{flex:0 0 auto;width:auto}');
+    expect(css).toContain('.pva-droite{display:contents}');
   });
   // ══ 🔴🔴 Arno (28/11/2026, 10h35) — « prioriser l'affichage à l'échelle normale des cartouches si l'espace du bloc locataire le permet, sinon les
   //    réduire comme aujourd'hui » : la mesure réelle décide (jsdom n'a pas de mise en page : on simule la hauteur des lignes) ══
@@ -4095,7 +4131,8 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     espion.mockRestore();
   });
   it('🔴 10h35 — réduit FORCÉ : seule la pile qui allongerait sa ligne passe au format réduit d’aujourd’hui (même composant, même classe)', async () => {
-    const espion = hauteurSimulee((pile) => pile.children.length >= 4); // la ligne à 4 cartouches ne tient pas en taille normale
+    // la ligne à 4 cartouches ne tient pas en taille normale (🔴 05/12/2026 : on compte les CARTOUCHES — la pile porte aussi, toujours, le conteneur « pré-visite »)
+    const espion = hauteurSimulee((pile) => pile.querySelectorAll('[data-statut-ligne], [data-alerte-rdv]').length >= 4);
     lignes = QUATRE();
     await rendre(true);
     expect(format('Q4')).toEqual(['psl-pile psl-pile--serree', 'reduit']);
@@ -4116,7 +4153,7 @@ describe('🔴🔴 Arno (16/11/2026) — la pré-visite ET l’état des lieux f
     let etroit = true;
     const largeurAvant = window.innerWidth;
     onTestFinished(() => { Object.defineProperty(window, 'innerWidth', { configurable: true, value: largeurAvant }); });
-    const espion = hauteurSimulee((pile) => etroit && pile.children.length >= 3);
+    const espion = hauteurSimulee((pile) => etroit && pile.querySelectorAll('[data-statut-ligne], [data-alerte-rdv]').length >= 3);
     lignes = QUATRE();
     await rendre(true);
     expect(format('Q3')[1]).toBe('reduit');

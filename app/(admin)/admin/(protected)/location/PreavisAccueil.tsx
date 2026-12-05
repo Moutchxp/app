@@ -407,6 +407,8 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                       </div>
                       {/* 🔴🔴 Arno (15/11/2026) — LE statut de la ligne (un seul, calculé) à la place de « en préavis » fixe ; l'alerte « Préavis
                           échu » reste affichée à côté ; un état des lieux refusé par le collègue garde son repère « EDLS à réattribuer ». */}
+                      {/* 🔴🔴 Arno (05/12/2026) la pile des cartouches et « Ouvrir » ENSEMBLE, toujours côte à côte (au téléphone : sans effet, display:contents) */}
+                      <span className="pva-droite" data-droite-ligne>
                       {rdvDuStatut(l) === null ? (() => {
                         /* 🔴🔴 Arno (28/11/2026, 01h52) — une ligne « Sans rendez-vous fixé » : TOUS ses repères (statut et alertes) l'un sous l'autre,
                            alignés à droite, du plus ancien (en haut) au plus récent (en bas) — `ordonnerReperes` ; aucun n'est retiré */
@@ -425,28 +427,33 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                           </span>);
                       })() : (
                       <span className="psl-cartouches" data-cartouches-ligne>
-                        {/* 🔴 (16/11/2026) deux statuts côte à côte quand la pré-visite et l'état des lieux sont fixés tous les deux */}
                         {(() => {
                           /* 🔴🔴 Arno (28/11/2026, 01h04) — « un message d'alerte doit être sous le cartouche qui y est lié » : la pile, dans cet ordre,
                              alignée à droite — « RDV pré-visite fixé », « Compte rendu pré-visite à faire », « RDV état des lieux fixé », « Sortie à
-                             valider » (au plus quatre). Sans alerte : les statuts comme avant. */
+                             valider » (au plus quatre).
+                             🔴🔴 Arno (05/12/2026) — « les cartouches d'une ligne sont TOUJOURS empilés les uns au-dessus des autres, en UNE seule colonne
+                             alignée à droite, à côté de « Ouvrir », sans aucun chevauchement, quel que soit leur nombre » (avant : sans alerte, les statuts
+                             côte à côte ; les repères de la ligne À CÔTÉ de la pile, sur deux colonnes, l'une recouvrant « Confirmé »). L'ordre ne change
+                             pas : les statuts et leurs alertes, puis les cartouches propres à la ligne (« Préavis échu — sortie à saisir », « EDLS à
+                             réattribuer », « Aucune pré-visite fixée »), dans la MÊME pile — sa taille (normale ou réduite) se mesure comme avant. */
                           const statuts = statutsLigne(l);
-                          if (alertes.length === 0) return statuts.map((s) => <CartoucheStatutLigne key={s} statut={s} />);
                           const lie: Record<'compte_rendu' | 'sortie', StatutLigne> = { compte_rendu: 'rdv_previsite', sortie: 'rdv_edl' };
                           const alerteHtml = (a: (typeof alertes)[number]) => <CartoucheAlerte key={`alerte-${a}`} texte={LIBELLE_ALERTE_RDV[a]} donnees={{ 'data-alerte-rdv': a }} />;
                           const pile = statuts.flatMap((s) => [<CartoucheStatutLigne key={s} statut={s} />, ...alertes.filter((a) => lie[a] === s).map(alerteHtml)]);
                           // une alerte sans son statut (jamais attendu) reste affichée, au bout de la pile
                           pile.push(...alertes.filter((a) => !statuts.includes(lie[a])).map(alerteHtml));
-                          return <span className={`psl-pile${pilesReduites[l.cle] ? ` ${CLASSE_PILE_REDUITE}` : ''}`} data-format-pile={pilesReduites[l.cle] ? 'reduit' : 'normal'} data-pile-rdv={pile.length}>{pile}</span>;
+                          return <span className={`psl-pile${pilesReduites[l.cle] ? ` ${CLASSE_PILE_REDUITE}` : ''}`} data-format-pile={pilesReduites[l.cle] ? 'reduit' : 'normal'} data-pile-rdv={pile.length}>{pile}
+                            {statutPreavis(l, jour) === 'echu' && <MentionPreavis p={l} jour={jour} court />}
+                            {l.edls?.statut === 'refusee' && <span className="pvs-mention pvs-mention--en_preavis" data-preavis="edls" data-edls-statut="refusee">{pastilleEdls(l.edls)}</span>}
+                            {/* 🔴 Arno (10/11/2026) — « Aucune pré-visite fixée » / « Personne n'a accepté la pré-visite ». */}
+                            <span className="pvv-cartouches" data-cartouches-previsite><CartouchesPrevisite p={l.previsite} /></span>
+                          </span>;
                         })()}
-                        {statutPreavis(l, jour) === 'echu' && <MentionPreavis p={l} jour={jour} court />}
-                        {l.edls?.statut === 'refusee' && <span className="pvs-mention pvs-mention--en_preavis" data-preavis="edls" data-edls-statut="refusee">{pastilleEdls(l.edls)}</span>}
-                        {/* 🔴 Arno (10/11/2026) — « Aucune pré-visite fixée » / « Personne n'a accepté la pré-visite ». */}
-                        <span className="pvv-cartouches" data-cartouches-previsite><CartouchesPrevisite p={l.previsite} /></span>
                       </span>)}
                       <button type="button" className="svv-btn svv-btn-outline gst-btn pva-ouvrir" aria-expanded={estOuverte}
                         aria-label={`${estOuverte ? 'Fermer' : 'Ouvrir'} le préavis de ${noms}`} data-ouvrir-preavis={l.cle}
                         onClick={() => setOuverte(estOuverte ? null : l.cle)}>{estOuverte ? 'Fermer' : 'Ouvrir'}</button>
+                      </span>
                     </div>
                     {estOuverte && (
                       <LigneDepliee l={l} gestion={gestion} edlDisponible={d!.etatDesLieux} planification={d!.planification === true}
@@ -1068,7 +1075,17 @@ export const CSS_PREAVIS_ACCUEIL = `
   .pva-col-rdv.pva-col-rdv--deux{display:grid;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);justify-content:start;row-gap:2px;align-items:center}
   .pva-col-rdv--deux > [data-rang="1"]{grid-row:1}
   .pva-col-rdv--deux > [data-rang="2"]{grid-row:2}
+  /* 🔴🔴 Arno (05/12/2026) — « sans aucun chevauchement […] La colonne des statuts (« Confirmé », etc.) ne doit jamais être recouverte » : le texte de la
+     ligne (colonnes fixes, « confié à », « Confirmé ») garde TOUTE la largeur qu'il lui faut (min-content) ; la pile des cartouches et « Ouvrir » se
+     posent à sa droite. Quand la ligne n'a pas la place pour les trois, la pile et « Ouvrir » passent ENSEMBLE dessous, toujours alignés à droite (avant,
+     la grille donnait au texte moins que son besoin : il débordait sous la pile, qui recouvrait « Confirmé »). En grand écran, la même disposition. */
+  .pva-ligne{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;column-gap:10px}
+  .pva-ligne > .pva-textes{flex:1 1 0;min-width:min-content}
+  .pva-ligne > .pva-droite{flex:0 0 auto;display:flex;align-items:center;gap:10px;min-width:0}
+  .pva-droite > .psl-cartouches,.pva-droite > .pva-ouvrir{flex:0 0 auto;width:auto}
 }
+/* la pile et « Ouvrir » : un seul bloc à l'ordinateur ; ailleurs, chacun reste une case de la ligne, comme avant */
+.pva-droite{display:contents}
 @media (max-width:760px){
   /* 🔴 (16/11/2026) 10,5 rem : la place de la mention « date dépassée — … » sous la date, sur toutes les lignes (hauteur constante) */
   /* 🔴🔴 (décision d'Arno, 28/11/2026) « aucun repère ne doit être coupé, la zone s'agrandit » : 10,5 rem est un MINIMUM (les lignes ordinaires gardent
