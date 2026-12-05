@@ -170,6 +170,7 @@ export async function validerValeurs(id: number, cle: string | null, auteur: Aut
   }
   if (valides.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'valider', resultat: 'ok', auteur, detail: { cles: valides, refus } });
   await reclasserDemandesOuvertes({ demandeId: id }, auteur);
+  await classerDemandesTerminees({ demandeId: id }, auteur);
   if (valides.length === 0) return { etat: 'refus', motif: refus.map((r) => r.motif).join(' ') };
   return { etat: 'ok', data: { valides, refus } };
 }
@@ -215,5 +216,45 @@ export async function refuserValeur(id: number, cle: string, auteur: Auteur): Pr
   if (d.statut === 'completee' && (await aDemanderEncore(d)).length > 0) {
     await query(`UPDATE location_complement_demande SET statut = 'retour_partiel', clos_le = NULL WHERE id = $1 AND statut = 'completee'`, [id]);
   }
+  // la dernière décision : plus rien à valider ni à demander → « Classées définitivement »
+  await classerDemandesTerminees({ demandeId: id }, auteur);
   return { etat: 'ok', data: { valides: [], refus: note === null ? [] : [{ cle, motif: note }] } };
+}
+
+/* ══ 🔴🔴 LE CLASSEMENT AUTOMATIQUE (Arno, 05/12/2026) ════════════════════════════════════════════════════════════════════════════════════════════
+   Une demande COMPLÉTÉE qui n'a plus aucune information manquante ET plus aucune valeur « À valider » passe d'elle-même dans « Classées définitivement »,
+   motif « Toutes les informations reçues ont été validées », journalisé au nom de l'auteur de la dernière décision (validation, refus, saisie de l'agence) ;
+   liens fermés, plus aucune relance. « Demande complétée » ne garde que les demandes complètes qui ont encore des valeurs à valider. Une valeur refusée qui
+   rend sa rubrique vide la fait manquer : la demande repasse en « Retour partiel » (jamais classée). */
+export const MOTIF_CLASSEMENT_AUTOMATIQUE = 'Toutes les informations reçues ont été validées';
+export async function classerDemandesTerminees(filtre: { demandeId?: number } = {}, auteur: Auteur | null = null): Promise<number> {
+  const { rows } = await query<{ id: string; lot_id: string | null; proprietaire_id: string; champs: string[] }>(`SELECT d.id::text, d.lot_id::text, d.proprietaire_id::text, d.champs
+    FROM location_complement_demande d
+    WHERE d.statut = 'completee' ${filtre.demandeId !== undefined ? 'AND d.id = $1' : ''}
+      AND NOT EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = d.id
+        AND (c.etat = 'propose' OR (c.etat = 'recu' AND c.origine = 'proprietaire' AND c.pris_en_compte_le IS NULL)))
+      AND NOT EXISTS (SELECT 1 FROM location_complement_reponse r WHERE r.demande_id = d.id AND r.traite_le IS NULL)
+    ORDER BY d.id LIMIT 500`, filtre.demandeId !== undefined ? [filtre.demandeId] : []);
+  let n = 0;
+  for (const r of rows) {
+    const d = { id: Number(r.id), lot_id: r.lot_id === null ? null : Number(r.lot_id), proprietaire_id: Number(r.proprietaire_id), champs: r.champs };
+    if ((await aDemanderEncore(d)).length > 0) continue;
+    // l'auteur : celui du geste ; à défaut (recalcul à la lecture), celui de la dernière décision journalisée
+    const qui: Auteur = auteur ?? await (async () => {
+      const { rows: j } = await query<{ id: string | null; libelle: string | null }>(`SELECT auteur_id::text AS id, auteur_libelle AS libelle FROM location_complement_journal
+        WHERE demande_id = $1 AND evenement IN ('valider', 'refuser', 'completer_agence', 'pris_en_compte', 'accepter_propose', 'refuser_propose') AND auteur_libelle IS NOT NULL
+        ORDER BY id DESC LIMIT 1`, [d.id]);
+      return j[0] !== undefined ? { id: j[0].id === null ? null : Number(j[0].id), libelle: j[0].libelle! } : { id: null, libelle: 'Classement automatique' };
+    })();
+    const fait = await withTransaction(async (q) => {
+      const { rows: u } = await q<{ id: string }>(`UPDATE location_complement_demande SET statut = 'classee', classement_motif = $2, relances_actives = false, prochaine_relance_le = NULL,
+          clos_le = coalesce(clos_le, now()) WHERE id = $1 AND statut = 'completee' RETURNING id::text`, [d.id, MOTIF_CLASSEMENT_AUTOMATIQUE]);
+      if (u.length === 0) return false;
+      await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'classee' WHERE demande_id = $1 AND ferme_le IS NULL`, [d.id]);
+      await journaliser(q, { demandeId: d.id, evenement: 'classer', resultat: 'ok', auteur: qui, detail: { motif: MOTIF_CLASSEMENT_AUTOMATIQUE, automatique: true } });
+      return true;
+    });
+    if (fait) n++;
+  }
+  return n;
 }

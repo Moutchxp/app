@@ -365,6 +365,8 @@ export async function passeRelancesComplement(deps: DepsTraitement = {}): Promis
   const { traitees } = await traiterReponsesEnAttente(deps);
   await renvoyerMailsEnEchec(deps).catch((e: unknown) => console.error('[complement] renvoi des mails en échec', (e as Error)?.message));
   const completees = await reclasserDemandesOuvertes();
+  // 🔴 (05/12/2026) complète et plus rien à valider : « Classées définitivement » (import dynamique : validationRepo dépend de ce module)
+  await (await import('./validationRepo')).classerDemandesTerminees().catch((e: unknown) => console.error('[complement] classement automatique', (e as Error)?.message));
   const maintenant = (deps.maintenant ?? (() => new Date()))();
   if (!dansLeCreneauRelance(maintenant)) return { etat: 'hors_creneau', reponses: traitees, completees };
   const { rows } = await query<{ id: string }>(`SELECT d.id::text FROM location_complement_demande d

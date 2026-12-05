@@ -154,4 +154,42 @@ describe('Valider / Refuser, Tout valider, Continuer, Classer (base de recette, 
     expect(await envoyerRelance(r.data.demandeId, AUTEUR, deps)).toMatchObject({ etat: 'refus' });
     expect(mails).toEqual([]);
   });
+
+  it('🔴🔴 (Arno, 05/12/2026) la DERNIÈRE validation : « Classées définitivement » automatiquement (motif, auteur, liens fermés) ; un refus qui rend une rubrique vide : « Retour partiel »', async () => {
+    const S = Date.now().toString(36);
+    const p = await creerProprietaires({ enGestion: false, numeroMandatTransaction: 'MT itest', origine: { origine: 'inconnue' }, cartes: [{ nom: `_TEST AUTO ${S}`, civilite: 'M.',
+      coordonnees: [{ sorte: 'telephone' as const, valeur: '06 20 20 20 22', libelle: 'Mobile' }, { sorte: 'email' as const, valeur: `auto.${S}@exemple.test`, libelle: 'E-mail' }] }] }, AUTEUR);
+    if (p.etat !== 'ok') throw new Error(JSON.stringify(p));
+    const nouveau = async (n: number) => {
+      const b = await creerBienComplet({ proprietaireIds: [p.data.ids[0]!], logement: { adresse: `${n} rue _TEST AUTO ${S}`, codePostal: '75011', commune: 'Paris', famille: 'logement',
+        typeLogement: 'studio', adresseSaisie: { nature: 'hors_liste', horsListeConfirme: true } }, annexes: [] }, AUTEUR);
+      if (b.etat !== 'ok') throw new Error(JSON.stringify(b));
+      mails.length = 0;
+      const r = await creerDemande({ lotId: b.data.logementId, destinataire: { id: p.data.ids[0]! }, email: null, champs: ['etage', 'porte'], rythmeJours: 2, relancesMax: 5, message: null },
+        AUTEUR, { ...deps, disponible: () => true });
+      if (r.etat !== 'ok') throw new Error(JSON.stringify(r));
+      expect(await deposer(jetonDu(mails[0]!), { etage: '2', porte: '7' })).toBe('ok');
+      await traiterReponsesEnAttente(deps);
+      return { id: r.data.demandeId, lotId: b.data.logementId };
+    };
+    const etat = async (id: number) => (await query<{ s: string; m: string | null }>('SELECT statut AS s, classement_motif AS m FROM location_complement_demande WHERE id = $1', [id])).rows[0]!;
+    // 1. complète, deux valeurs à valider : « Demande complétée » ; la dernière validée → classée automatiquement
+    const a = await nouveau(7);
+    expect(await etat(a.id)).toEqual({ s: 'completee', m: null });
+    const avant = await pastilleComplements();
+    await validerValeurs(a.id, 'etage', AUTEUR);
+    expect((await etat(a.id)).s).toBe('completee');
+    await validerValeurs(a.id, 'porte', AUTEUR);
+    expect(await etat(a.id)).toEqual({ s: 'classee', m: 'Toutes les informations reçues ont été validées' });
+    expect((await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_jeton WHERE demande_id = $1 AND ferme_le IS NULL', [a.id])).rows[0]!.n).toBe(0);
+    expect((await query<{ a: string; d: unknown }>(`SELECT auteur_libelle AS a, detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'classer'`, [a.id])).rows)
+      .toEqual([{ a: AUTEUR.libelle, d: { motif: 'Toutes les informations reçues ont été validées', automatique: true } }]);
+    expect(await envoyerRelance(a.id, AUTEUR, deps)).toMatchObject({ etat: 'refus' });
+    expect((await pastilleComplements()).aTraiter).toBe(avant.aTraiter - 1);
+    // 2. un refus qui rend la rubrique vide : elle manque → « Retour partiel », jamais classée
+    const b = await nouveau(8);
+    await validerValeurs(b.id, 'etage', AUTEUR);
+    await refuserValeur(b.id, 'porte', AUTEUR);
+    expect(await etat(b.id)).toEqual({ s: 'retour_partiel', m: null });
+  });
 });

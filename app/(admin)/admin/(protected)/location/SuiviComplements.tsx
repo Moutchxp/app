@@ -305,13 +305,19 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
       {/* 🔴🔴 (Arno, 05/12/2026) ÉTAPE 1 — VALIDER LES INFORMATIONS REÇUES */}
       <section className="cpls-etape" aria-labelledby={`cpls-e1-${d.id}`} data-cpls-etape="1">
         <h4 id={`cpls-e1-${d.id}`} className="cpls-etape-titre"><span className="cpls-etape-numero" aria-hidden="true">1</span>Valider les informations reçues</h4>
-        {aValiderN === 0 ? <p className="cpls-etape-texte" data-cpls-rien-a-valider>Aucune information à valider.</p> : (
+        {/* 🔴 (Arno, 05/12/2026) le texte à gauche, le bouton à DROITE ; trois états : contour vert (à faire), plein au survol, « ✓ Tout validé » (fait) */}
+        {aValiderN > 0 ? (
           <div className="cpls-etape-ligne">
-            <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => setFenetre('tout_valider')} data-cpls-tout-valider>
-              Tout valider ({aValiderN})</button>
             <p className="cpls-etape-texte">{aValiderN === 1 ? '1 information à valider' : `${aValiderN} informations à valider`}. Chaque ligne a aussi ses propres boutons « Valider » et « Refuser ».</p>
+            <button type="button" className="svv-btn gst-btn cpls-btn-tout-valider" disabled={enCours} onClick={() => setFenetre('tout_valider')} data-cpls-tout-valider>
+              Tout valider ({aValiderN})</button>
           </div>
-        )}
+        ) : d.champs.some((c) => etatAffiche(c) === 'valide') ? (
+          <div className="cpls-etape-ligne">
+            <p className="cpls-etape-texte">Toutes les informations reçues sont validées.</p>
+            <button type="button" className="svv-btn gst-btn cpls-btn-tout-valider cpls-btn-tout-valider--fait" disabled aria-disabled="true" data-cpls-tout-valide>✓ Tout validé</button>
+          </div>
+        ) : <p className="cpls-etape-texte" data-cpls-rien-a-valider>Aucune information à valider.</p>}
       </section>
 
       {/* ÉTAPE 2 — SUITE DE LA DEMANDE, selon son état */}
@@ -346,11 +352,12 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                 </fieldset>
                 <label className="cpl-champ">Message personnel (facultatif, ajouté au mail)
                   <textarea maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} data-cpls-continuer-message /></label>
-                <div className="vgp-ligne-boutons">
+                {/* 🔴 (Arno, 05/12/2026) une vraie marge sous le message ; le bouton À DROITE, comme les boutons de validation de l'interface */}
+                <div className="cpls-actions-droite">
+                  {aRedemander.length === 0 && <span className="cpls-etape-texte">Cochez au moins une rubrique.</span>}
                   <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || aRedemander.length === 0}
                     onClick={() => void agir({ action: 'continuer', champs: aRedemander, rythmeJours: Number(rythme), relancesMax: plafond, message })} data-cpls-relancer-proprietaire>
                     Relancer le propriétaire</button>
-                  {aRedemander.length === 0 && <span className="cpls-etape-texte">Cochez au moins une rubrique.</span>}
                 </div>
               </div>
             )}
@@ -550,7 +557,13 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-etape-titre{display:flex;align-items:center;gap:10px;margin:0;font-size:1.05rem;font-weight:800;color:var(--color-svv-ink)}
 .cpls-etape-numero{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-bg);font-size:.9rem}
 .cpls-etape-texte{margin:0;color:var(--color-svv-ink);font-size:.95rem}
-.cpls-etape-ligne{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cpls-etape-ligne{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.cpls-etape-ligne > .cpls-etape-texte{flex:1 1 20rem}
+.cpls-etape .cpls-btn-tout-valider{margin-left:auto;background:var(--color-svv-bg);border:2px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink);font-weight:800}
+.cpls-etape .cpls-btn-tout-valider:hover:not(:disabled),.cpls-etape .cpls-btn-tout-valider:active:not(:disabled),.cpls-etape .cpls-btn-tout-valider:focus-visible{background:var(--color-svv-green-ink);color:var(--color-svv-bg)}
+.cpls-etape .cpls-btn-tout-valider.cpls-btn-tout-valider--fait,.cpls-etape .cpls-btn-tout-valider.cpls-btn-tout-valider--fait:disabled{background:var(--color-svv-green-ink);color:var(--color-svv-bg);opacity:1;cursor:default}
+.cpls-actions-droite{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:20px}
+.cpls-actions-droite .svv-btn{width:auto;min-height:44px;margin:0}
 .cpls-etape .svv-btn{width:auto;min-height:44px;margin:0}
 .cpls-btn-valider{background:var(--color-svv-green-ink)!important;border-color:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
 .cpls-choix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

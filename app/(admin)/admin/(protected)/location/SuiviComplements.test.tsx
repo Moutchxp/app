@@ -218,4 +218,34 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect(posts).toEqual([{ demandeId: 9, action: 'vu' }]);
     window.history.replaceState(null, '', '/');
   });
+
+  it('🔴 (Arno, 05/12/2026) « Tout valider » : texte à gauche, bouton à droite ; à faire (contour), fait (« ✓ Tout validé », désactivé), rien (« Aucune information à valider. »)', async () => {
+    const champ = (etat: string, extra: Record<string, unknown> = {}) => ({ cle: 'idFiscal', libelle: 'Identifiant fiscal du bien', etat, origine: 'proprietaire', rempli_le: '2026-12-05T11:00:00Z',
+      rempli_par: null, propose: '1', valeur: '1', prisEnCompte: false, prisLe: null, prisPar: null, ...extra });
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 3, en_attente: 0, retour_partiel: 3, completee: 0, arretee: 0, classee: 0, a_valider: 1, a_traiter: 3 },
+        demandes: [demande(11, 'retour_partiel', { champs: [champ('recu')] }), demande(12, 'retour_partiel', { champs: [champ('recu', { prisEnCompte: true, prisLe: '2026-12-05T12:00:00Z', prisPar: 'Arnaud Jorel' })] }),
+          demande(13, 'retour_partiel', { champs: [champ('demande', { origine: null, propose: null })] })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    const e1 = async (id: number) => { await clic($(`[data-cpls-demande="${id}"] [data-vgp-deplier]`)); return $(`[data-cpls-detail="${id}"] [data-cpls-etape="1"]`); };
+    let e = await e1(11);
+    const ligne = e.querySelector('.cpls-etape-ligne')!;
+    expect([...ligne.children].map((x) => x.tagName)).toEqual(['P', 'BUTTON']); // le texte, PUIS le bouton (à droite)
+    const btn = e.querySelector('[data-cpls-tout-valider]') as HTMLButtonElement;
+    expect([btn.textContent, btn.disabled, btn.className.includes('cpls-btn-tout-valider--fait')]).toEqual(['Tout valider (1)', false, false]);
+    e = await e1(12);
+    const fait = e.querySelector('[data-cpls-tout-valide]') as HTMLButtonElement;
+    expect([fait.textContent, fait.disabled, fait.className.includes('cpls-btn-tout-valider--fait')]).toEqual(['✓ Tout validé', true, true]);
+    e = await e1(13);
+    expect(e.querySelector('[data-cpls-rien-a-valider]')?.textContent).toBe('Aucune information à valider.');
+    expect(e.querySelector('button')).toBeNull();
+    // les styles : contour vert au repos, plein au survol, plein une fois fait ; le bouton de relance à droite, après une marge
+    const css = document.querySelector('[data-suivi-complements] style')?.textContent ?? '';
+    expect(css).toContain('.cpls-etape .cpls-btn-tout-valider{margin-left:auto;background:var(--color-svv-bg);border:2px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink)');
+    expect(css).toContain('.cpls-btn-tout-valider:hover:not(:disabled)');
+    expect(css).toContain('.cpls-actions-droite{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:20px}');
+  });
 });

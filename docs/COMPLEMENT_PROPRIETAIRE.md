@@ -227,6 +227,16 @@ Toute valeur reçue du propriétaire a un seul état : **« À valider »** (rou
 - **Raccourcis de l'accueil Location** : seulement un suivi « Actif » (interrupteur) ET avec au moins une ligne à traiter. Un suivi « Inactif » n'y apparaît
   jamais (il reste dans « Outils de suivi », pastille grise à croix) ; « Compléments propriétaires » (sans interrupteur) est actif.
 
+## 2.9 🔴 Classement automatique et finitions (Arno, 05/12/2026)
+
+- Une demande COMPLÈTE qui n'a plus aucune information manquante ET plus aucune valeur « À valider » passe d'elle-même dans « Classées définitivement »,
+  motif « Toutes les informations reçues ont été validées », journalisé au nom de l'auteur de la dernière décision ; liens fermés, plus de relance
+  (`classerDemandesTerminees`, après chaque validation, refus, saisie de l'agence, à la passe de la minuterie, et à la lecture du suivi pour les demandes
+  déjà dans cet état). « Demande complétée » ne garde que les demandes complètes qui ont encore des valeurs à valider. Un refus qui rend une rubrique vide :
+  « Retour partiel ».
+- « Tout valider » : à droite de sa ligne ; contour vert au repos, plein au survol et au clic ; une fois fait, « ✓ Tout validé » plein et désactivé.
+  « Relancer le propriétaire » : à droite, après une marge nette sous le message.
+
 ## 3. Le circuit
 
 ```

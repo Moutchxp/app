@@ -15,7 +15,7 @@ import { clesDemandables, descripteur, libelleComplet, lireCleAnnexe, validerRep
 import { completerIdentite, identites, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, reclasserDemandesOuvertes } from './traitementRepo';
 import { ecrireAnnexe } from './annexesRepo';
-import { ecrireValeur, refuserValeur, validerValeurs } from './validationRepo';
+import { classerDemandesTerminees, ecrireValeur, refuserValeur, validerValeurs } from './validationRepo';
 import { motifClassementValide } from './catalogue';
 import type { DepsTraitement } from './traitementRepo';
 
@@ -102,6 +102,8 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
   const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0 };
   if (!ok) return { disponible: false, compteurs: vide, demandes: [] };
+  // 🔴 (Arno, 05/12/2026) le classement automatique, appliqué aussi aux demandes déjà dans cet état (recalcul à la lecture)
+  await classerDemandesTerminees().catch((e: unknown) => console.error('[complement] classement automatique', (e as Error)?.message));
   const { rows: c } = await query<{ statut: StatutDemande; n: number }>(`SELECT statut, count(*)::int AS n FROM location_complement_demande GROUP BY statut`);
   const compteurs = { ...vide };
   for (const r of c) { compteurs[r.statut] = r.n; compteurs.total += r.n; }
@@ -228,6 +230,7 @@ export async function completerChamp(demandeId: number, cle: string, champs: Rec
     ON CONFLICT (demande_id, cle) DO UPDATE SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3`, [d.id, cle, auteur.libelle]);
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'completer_agence', resultat: 'ok', auteur, detail: { cle } });
   await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
+  await classerDemandesTerminees({ demandeId: d.id }, auteur);
   return { etat: 'ok' };
 }
 
