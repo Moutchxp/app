@@ -106,7 +106,7 @@ function ValeurFiche({ p, c }: { p: ProposeFiche; c: NonNullable<React.ContextTy
       <span className="cpc-valeur-texte"><span aria-hidden="true">✉ </span>{p.valeur ?? '—'}</span>
       <small>À valider · reçu du propriétaire le {jour(p.recuLe)}</small>
       <span className="cpc-boutons">
-        <button type="button" className="svv-btn svv-btn-primary gst-btn cpc-btn-valider" disabled={c.enCours} onClick={() => void c.agir('valider', p.demandeId, p.cle)} data-valider-fiche={p.cle}>Valider</button>
+        <button type="button" className="svv-btn svv-btn-primary gst-btn cpc-btn-valider cpc-btn-valider-ligne" disabled={c.enCours} onClick={() => void c.agir('valider', p.demandeId, p.cle)} data-valider-fiche={p.cle}>Valider</button>
         <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('refuser', p.demandeId, p.cle)} data-refuser-fiche={p.cle}>Refuser</button>
       </span>
     </span>
@@ -196,6 +196,9 @@ export const CSS_COMMENTAIRES_PROPRIETAIRE = `
 .cpc-valeur-refusee small{font-size:.78rem}
 .cpc-barre{text-decoration:line-through}
 .cpc-btn-valider{background:var(--color-svv-green-ink)!important;border-color:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
+/* 🔴 (Arno, 05/12/2026) « Valider » de chaque ligne = le style de « Tout valider » du suivi : contour et texte verts sur le fond de la page ; plein au survol et au clic */
+.cpc-btn-valider.cpc-btn-valider-ligne{background:var(--color-svv-bg)!important;border:2px solid var(--color-svv-green-ink)!important;color:var(--color-svv-green-ink)!important;font-weight:800}
+.cpc-btn-valider.cpc-btn-valider-ligne:hover:not(:disabled),.cpc-btn-valider.cpc-btn-valider-ligne:active:not(:disabled),.cpc-btn-valider.cpc-btn-valider-ligne:focus-visible{background:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
 .cpc-confirmer{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border:2px solid var(--color-svv-green-ink);border-radius:12px;background:var(--color-svv-surface)}
 .cpc-confirmer p{margin:0;font-weight:700;color:var(--color-svv-ink)}
 .cpc-erreur{margin:0 0 10px;font-size:.9rem;color:var(--color-svv-muted)}

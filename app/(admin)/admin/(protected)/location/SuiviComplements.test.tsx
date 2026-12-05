@@ -246,6 +246,10 @@ describe('le suivi « Compléments propriétaires »', () => {
     const css = document.querySelector('[data-suivi-complements] style')?.textContent ?? '';
     expect(css).toContain('.cpls-etape .cpls-btn-tout-valider{margin-left:auto;background:var(--color-svv-bg);border:2px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink)');
     expect(css).toContain('.cpls-btn-tout-valider:hover:not(:disabled)');
+    // 🔴 (Arno, 05/12/2026) « Valider » de chaque ligne : le style de « Tout valider » (contour vert, fond de la page ; plein au survol et au clic)
+    expect(css).toContain('.cpls-btn-valider{background:var(--color-svv-bg)!important;border:2px solid var(--color-svv-green-ink)!important;color:var(--color-svv-green-ink)!important;font-weight:800}');
+    expect(css).toContain('.cpls-btn-valider:hover:not(:disabled),.cpls-btn-valider:active:not(:disabled),.cpls-btn-valider:focus-visible{background:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}');
+    expect(css).not.toContain('.cpls-btn-valider{background:var(--color-svv-green-ink)');
     expect(css).toContain('.cpls-actions-droite{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:20px}');
   });
 });

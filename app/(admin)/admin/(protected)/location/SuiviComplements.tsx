@@ -568,7 +568,9 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-actions-droite{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:20px}
 .cpls-actions-droite .svv-btn{width:auto;min-height:44px;margin:0}
 .cpls-etape .svv-btn{width:auto;min-height:44px;margin:0}
-.cpls-btn-valider{background:var(--color-svv-green-ink)!important;border-color:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
+/* 🔴 (Arno, 05/12/2026) « Valider » de chaque ligne = le style de « Tout valider » : contour et texte verts sur le fond de la page ; plein au survol et au clic */
+.cpls-btn-valider{background:var(--color-svv-bg)!important;border:2px solid var(--color-svv-green-ink)!important;color:var(--color-svv-green-ink)!important;font-weight:800}
+.cpls-btn-valider:hover:not(:disabled),.cpls-btn-valider:active:not(:disabled),.cpls-btn-valider:focus-visible{background:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
 .cpls-choix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media (max-width:700px){.cpls-choix{grid-template-columns:minmax(0,1fr)}}
 .cpls-etape .cpls-choix-btn{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;white-space:normal;padding:12px 14px;width:100%}

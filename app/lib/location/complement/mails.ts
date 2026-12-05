@@ -94,7 +94,7 @@ export function texteDemande(d: DonneesMailDemande): string {
 const para = (t: string): string => `<p style="margin:0 0 12px;${POLICE};font-size:15px;line-height:1.5;color:#1a1f26">${echapper(t).replace(/\n/g, '<br>')}</p>`;
 
 /**
- * 🔴🔴 (Arno, 05/12/2026) LE BOUTON DU MAIL : toute la largeur utile sur téléphone (marges du mail), 480 px au plus sur ordinateur ; un TABLEAU (les
+ * 🔴🔴 (Arno, 05/12/2026) LE BOUTON DE TOUS LES MAILS DU MODULE (demande, rappels, copie de contrôle, notification au collaborateur et à gestion@) : toute la largeur utile sur téléphone (marges du mail), 480 px au plus sur ordinateur ; un TABLEAU (les
  * messageries ignorent le CSS moderne) ; le fond en attribut ET en style (Gmail en mode sombre garde le rouge et le texte blanc). La copie : grisé.
  */
 export function boutonMail(lien: string | null, mot: string): string {
@@ -156,6 +156,9 @@ export interface DonneesNotification {
   motif?: string | null;
 }
 
+/** Le mot du bouton de la notification au collaborateur. */
+export const MOT_BOUTON_SUIVI = 'Voir la demande dans le suivi';
+
 export function mailNotification(d: DonneesNotification): { objet: string; texte: string; html: string } {
   const bien = d.adresse !== null ? ` — ${d.adresse}` : '';
   const objet = d.sorte === 'complete' ? `Compléments reçus (demande complétée) : ${d.proprietaire}${bien}`
@@ -179,7 +182,7 @@ export function mailNotification(d: DonneesNotification): { objet: string; texte
   return {
     objet,
     texte: lignes.join('\n\n'),
-    html: `<div style="${POLICE};color:#1a1f26">${lignes.slice(0, -1).map(para).join('')}<p style="margin:16px 0"><a href="${echapper(d.lienSuivi)}" style="display:inline-block;padding:12px 22px;border-radius:10px;background:${ROUGE};color:#ffffff;${POLICE};font-size:15px;font-weight:bold;text-decoration:none">Voir la demande dans le suivi</a></p></div>`,
+    html: `<div style="${POLICE};color:#1a1f26">${lignes.slice(0, -1).map(para).join('')}${boutonMail(d.lienSuivi, MOT_BOUTON_SUIVI)}</div>`, // 🔴 (Arno, 05/12/2026) le gabarit commun : pleine largeur sur téléphone
   };
 }
 
