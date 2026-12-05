@@ -33,6 +33,8 @@ export interface DepsMinuterie {
   suivisAnnuels?: () => Promise<Record<string, unknown>>;
   /** 🔴 Arno (03/12/2026) — les relances automatiques de chaque suivi (après les premiers mails du jour ; désactivées par défaut) ; absentes : les vraies. */
   relances?: () => Promise<Record<string, unknown>>;
+  /** 🔴🔴 Arno (05/12/2026) — les demandes de compléments au propriétaire (réponses à traiter, relances de 9 h à 19 h, jamais le dimanche) ; absentes : les vraies. */
+  complements?: () => Promise<{ etat: string; reponses?: number; completees?: number; envoyes?: number; echecs?: number }>;
 }
 
 /** Lance la minuterie (idempotent). Rend `true` si elle vient d'être lancée. */
@@ -50,6 +52,7 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
   const alertesEntretien: () => Promise<AlertesVues> = d.alertesEntretien ?? (async () => (await import('./alerteEntretienRepo')).passeAlertesEntretien() as Promise<AlertesVues>);
   const suivisAnnuels = d.suivisAnnuels ?? (async () => (await import('../suivis/passagesSuivisRepo')).passesDesSuivisAnnuels());
   const relances = d.relances ?? (async () => (await import('../suivis/relancesSuivisRepo')).passesDesRelances());
+  const complements = d.complements ?? (async () => (await import('./complement/traitementRepo')).passeRelancesComplement());
   let enCours = false;
   const tour = (): void => {
     if (enCours) return;
@@ -102,6 +105,16 @@ export function demarrerMinuteriePrevisite(d: DepsMinuterie): boolean {
         }
       })
       .catch((e: unknown) => journal(`[relances] passes impossibles : ${(e as Error)?.message ?? 'erreur'}`))
+      // 🔴🔴 Arno (05/12/2026) — puis les demandes de compléments au propriétaire
+      .then(() => complements())
+      .then((r) => {
+        if (r?.etat === 'passe' || r?.etat === 'hors_creneau') {
+          if ((r.reponses ?? 0) > 0 || (r.completees ?? 0) > 0 || (r.envoyes ?? 0) > 0 || (r.echecs ?? 0) > 0) {
+            journal(`[compléments] ${r.reponses ?? 0} réponse(s) traitée(s), ${r.completees ?? 0} complétée(s) par l’agence, ${r.envoyes ?? 0} relance(s), ${r.echecs ?? 0} échec(s)`);
+          }
+        }
+      })
+      .catch((e: unknown) => journal(`[compléments] passe impossible : ${(e as Error)?.message ?? 'erreur'}`))
       .finally(() => { enCours = false; });
   };
   (d.differer ?? setTimeout)(tour, PREMIERE_PASSE_MS).unref?.();

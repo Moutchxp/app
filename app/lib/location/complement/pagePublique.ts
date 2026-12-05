@@ -33,8 +33,12 @@ export interface DepsPage {
 const aujourdhuiParis = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 export const DEPS_PAR_DEFAUT: DepsPage = {
   lire: lirePublic, deposer: deposerPublic, journaliser: journaliserPublic,
-  // Le traitement INTERNE (recopiage, classement, mails) se branche ici (lot 3) ; la page publique n'en dépend pas pour répondre.
-  apresDepot: async () => {},
+  // Le traitement INTERNE (recopiage, classement, mails ; connexion normale) — la page publique n'en dépend pas pour répondre ; un échec est
+  // repris par la passe suivante de la minuterie.
+  apresDepot: async () => {
+    const m = await import('./traitementRepo').catch(() => null);
+    await m?.traiterReponsesEnAttente().catch((e: unknown) => console.error('[complement] traitement après dépôt', (e as Error)?.message));
+  },
   maintenant: () => Date.now(), attendre: (ms) => new Promise((r) => setTimeout(r, ms)), aujourdhui: aujourdhuiParis,
 };
 

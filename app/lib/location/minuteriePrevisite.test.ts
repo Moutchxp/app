@@ -49,6 +49,8 @@ const montage = () => {
     suivisAnnuels: async () => ({}),
     // 🔴 (03/12/2026) les relances automatiques (muettes ici)
     relances: async () => ({}),
+    // 🔴 (05/12/2026) les demandes de compléments au propriétaire : doublées (jamais la base sous les tests)
+    complements: async () => ({ etat: 'indisponible' }),
   };
 };
 
@@ -211,6 +213,32 @@ describe('🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels, portés par la 
     m.appels.find((x) => x.sorte === 'premiere')!.f();
     await new Promise((r) => setTimeout(r, 20));
     expect(journal).toHaveBeenCalledWith('[assurance_locataire] rappels : 2 mail(s) mis en file, 0 échec(s)');
+    oublierMinuteriePrevisite();
+  });
+});
+
+describe('🔴🔴 (Arno, 05/12/2026) les demandes de compléments au propriétaire sur la minuterie existante', () => {
+  it('appelées à chaque tour, après les relances des suivis ; une activité est dite au journal, le calme est muet ; une erreur ne remonte pas', async () => {
+    oublierMinuteriePrevisite();
+    const appels: { f: () => void }[] = [];
+    const journal = vi.fn();
+    const complements = vi.fn(async () => ({ etat: 'passe', reponses: 1, completees: 0, envoyes: 2, echecs: 0 }));
+    demarrerMinuteriePrevisite({ env: {}, journal, passe: async () => null, alerteVingt: async () => ({ etat: 'pas_le_moment' }),
+      rappelsEntretien: async () => ({ etat: 'hors_fenetre' }), alertesEntretien: async () => ({ etat: 'hors_fenetre' }), suivisAnnuels: async () => ({}),
+      relances: async () => ({}), complements, programmer: (f: () => void) => { appels.push({ f }); return {}; }, differer: (f: () => void) => { appels.push({ f }); return {}; } });
+    appels[0]!.f();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(complements).toHaveBeenCalledTimes(1);
+    expect(journal).toHaveBeenCalledWith('[compléments] 1 réponse(s) traitée(s), 0 complétée(s) par l’agence, 2 relance(s), 0 échec(s)');
+    journal.mockClear();
+    complements.mockImplementationOnce(async () => ({ etat: 'hors_creneau', reponses: 0, completees: 0, envoyes: 0, echecs: 0 }));
+    appels[1]!.f();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(journal).not.toHaveBeenCalled();
+    complements.mockImplementationOnce(async () => { throw new Error('base injoignable'); });
+    appels[1]!.f();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(journal).toHaveBeenCalledWith('[compléments] passe impossible : base injoignable');
     oublierMinuteriePrevisite();
   });
 });

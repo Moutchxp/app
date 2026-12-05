@@ -207,7 +207,9 @@ BEGIN
   INSERT INTO public.location_complement_reponse (demande_id, jeton_id, sorte, valeurs, commentaire, ip, agent)
     VALUES (j.demande_id, j.id, p_sorte, CASE WHEN p_sorte = 'reponse' THEN p_valeurs ELSE '{}'::jsonb END,
             CASE WHEN p_sorte = 'reponse' THEN NULLIF(btrim(p_commentaire), '') END, v_ip, v_agent);
-  UPDATE public.location_complement_jeton SET ferme_le = now(), ferme_motif = CASE WHEN p_sorte = 'arret' THEN 'arret' ELSE 'reponse' END WHERE id = j.id;
+  -- TOUS les liens encore ouverts de la demande se ferment (chaque relance porte le sien) : une seule réponse, jamais un rejeu par un ancien mail.
+  UPDATE public.location_complement_jeton SET ferme_le = now(), ferme_motif = CASE WHEN p_sorte = 'arret' THEN 'arret' ELSE 'reponse' END
+    WHERE demande_id = j.demande_id AND ferme_le IS NULL;
   INSERT INTO public.location_complement_journal (demande_id, jeton_id, evenement, resultat, ip, agent)
     VALUES (j.demande_id, j.id, v_evt, 'ok', v_ip, v_agent);
   RETURN 'ok';

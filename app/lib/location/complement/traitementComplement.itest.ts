@@ -1,0 +1,133 @@
+import { createHash } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { query } from '../../db/client';
+import { ouvrirEssaiAnnule, type EssaiAnnule } from '../../db/essaiAnnule';
+
+/**
+ * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — LE PARCOURS EN BASE RÉELLE, ANNULÉ (Arno, 05/12/2026) ══════════════════════════════════════════════════════
+ * Lancer sur la RECETTE : `DATABASE_URL=postgresql://localhost:5432/svav_recette npx vitest run --config vitest.integration.config.ts <ce fichier>`.
+ * Tout passe dans UNE transaction annulée à la fin (`ouvrirEssaiAnnule`) : aucune ligne ne reste, journal compris. Aucun mail ne part (envoi
+ * simulé, capturé). Le dépôt passe par la VRAIE fonction de la page publique (`complement_public_deposer`).
+ */
+vi.mock('./publicRepo', () => ({ complementDisponible: () => true }));
+vi.mock('../mailPortefeuilleRepo', () => ({ emailDeLAuteur: async () => ({ email: 'collegue@exemple.test', nom: 'Collègue' }) }));
+vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));
+
+import { creerDemande } from './demandeRepo';
+import { commentaireAjoute, enteteCommentaireProprietaire, envoyerRelance, reclasserDemandesOuvertes, traiterReponsesEnAttente } from './traitementRepo';
+
+const AUTEUR = { id: null, libelle: '_TEST COMPLEMENT itest' };
+let essai: EssaiAnnule | null = null;
+let pret = false;
+let lotId = 0;
+let proprietaireId = 0;
+const mails: { a: string[]; cc?: string[]; objet: string; texte: string; html: string }[] = [];
+const envoyer = async (m: { a: string[]; cc?: string[]; objet: string; texte: string; html: string }) => { mails.push(m); return { ok: true as const, a: m.a, redirige: false }; };
+const deps = { envoyer, signature: async () => '' };
+const jetonDu = (m: { texte: string }): string => /\/complement\/([A-Za-z0-9_-]{43})/.exec(m.texte)![1]!;
+const deposer = async (jeton: string, valeurs: object, commentaire: string | null) => (await query<{ r: string }>('SELECT complement_public_deposer($1, $2, $3::jsonb, $4, $5, $6) AS r',
+  [createHash('sha256').update(jeton).digest(), 'reponse', JSON.stringify(valeurs), commentaire, 'itest', 'vitest'])).rows[0]?.r;
+const lot = async () => (await query<Record<string, unknown>>('SELECT parking_type, surface_m2::text, copropriete, id_fiscal, commentaire FROM gestion_annuaire_lot WHERE id = $1', [lotId])).rows[0]!;
+const demande = async (id: number) => (await query<{ statut: string; relances_actives: boolean; relances_faites: number; champs: string[] }>(
+  'SELECT statut, relances_actives, relances_faites, champs FROM location_complement_demande WHERE id = $1', [id])).rows[0]!;
+
+beforeAll(async () => {
+  const { rows } = await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`);
+  pret = rows[0]?.ok === true;
+  if (!pret) return;
+  essai = await ouvrirEssaiAnnule();
+  // un bien parking de la recette, ses champs du complément VIDÉS dans l'essai (annulé à la fin)
+  const { rows: l } = await query<{ id: string; p: string }>(`SELECT id::text, proprietaire_id::text AS p FROM gestion_annuaire_lot
+    WHERE proprietaire_id IS NOT NULL AND categorie = 'parking' ORDER BY id LIMIT 1`);
+  lotId = Number(l[0]!.id); proprietaireId = Number(l[0]!.p);
+  await query(`UPDATE gestion_annuaire_lot SET parking_type = NULL, parking_situation = NULL, surface_m2 = NULL, copropriete = NULL, num_lot_copro = NULL, id_fiscal = NULL,
+    assurance_pno = NULL, pno_date_anniversaire = NULL, commentaire = 'Note interne de l''agence' WHERE id = $1`, [lotId]);
+});
+afterAll(async () => { await essai?.annuler(); });
+
+describe('parcours complet (base de recette, transaction annulée)', () => {
+  it('la base porte la migration 553', () => { expect(pret).toBe(true); });
+
+  it('réponse partielle : champs VIDES recopiés, champ rempli entre-temps → PROPOSÉ (valeur agence gardée), commentaire AJOUTÉ à la suite, retour partiel, relances arrêtées, accusé + notification', async () => {
+    const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['parkingType', 'surfaceM2', 'copropriete', 'idFiscal'],
+      rythmeJours: 2, relancesMax: 5, message: null }, AUTEUR, { ...deps, disponible: () => true });
+    expect(r.etat).toBe('ok');
+    if (r.etat !== 'ok') return;
+    const jeton = jetonDu(mails[0]!);
+    // l'agence remplit la surface entre-temps
+    await query('UPDATE gestion_annuaire_lot SET surface_m2 = 11 WHERE id = $1', [lotId]);
+    expect(await deposer(jeton, { parkingType: 'box_simple', surfaceM2: 14 }, 'Le box est au 2e sous-sol.')).toBe('ok');
+    // rejeu : refusé par la base
+    expect(await deposer(jeton, { parkingType: 'place_simple' }, null)).toBe('invalide');
+    mails.length = 0;
+    expect(await traiterReponsesEnAttente(deps)).toEqual({ traitees: 1 });
+    const l = await lot();
+    expect(l).toMatchObject({ parking_type: 'box_simple', surface_m2: '11' });
+    expect(String(l.commentaire)).toBe(commentaireAjoute('Note interne de l\'agence', 'Le box est au 2e sous-sol.', new Date()));
+    expect(String(l.commentaire)).toContain(enteteCommentaireProprietaire(new Date()));
+    expect(await demande(r.data.demandeId)).toMatchObject({ statut: 'retour_partiel', relances_actives: false });
+    const champs = (await query<{ cle: string; etat: string; origine: string | null; valeur_proposee: unknown }>(
+      'SELECT cle, etat, origine, valeur_proposee FROM location_complement_champ WHERE demande_id = $1 ORDER BY cle', [r.data.demandeId])).rows;
+    expect(champs).toEqual([
+      { cle: 'copropriete', etat: 'demande', origine: null, valeur_proposee: null },
+      { cle: 'idFiscal', etat: 'demande', origine: null, valeur_proposee: null },
+      { cle: 'parkingType', etat: 'recu', origine: 'proprietaire', valeur_proposee: null },
+      { cle: 'surfaceM2', etat: 'propose', origine: null, valeur_proposee: 14 },
+    ]);
+    // l'accusé part à l'adresse de la demande (celle de la fiche quand elle en a une), la notification au collaborateur, copie gestion@
+    expect(mails.map((m) => [m.a, m.cc ?? []])).toEqual([[[r.data.email], []], [['collegue@exemple.test'], ['gestion@criterimmo.fr']]]);
+    expect(mails[0]!.objet).toMatch(/informations bien reçues$/);
+    expect(mails[1]!.objet).toMatch(/^Compléments reçus \(retour partiel\)/);
+    expect(mails[1]!.texte).toContain('Encore manquant : le bien est-il en copropriété ?, identifiant fiscal du bien.');
+    expect(mails[1]!.texte).toContain('À vérifier (valeur proposée par le propriétaire, non recopiée) : surface (m²).');
+    // la notification et l'accusé n'ont aucun commentaire interne de l'agence
+    for (const m of mails) expect(m.texte).not.toContain('Note interne');
+    // l'historique du bien dit ce qui a été recopié, et par qui
+    const h = (await query<{ c: string; a: string }>(`SELECT commentaire AS c, auteur_libelle AS a FROM gestion_journal WHERE entite = 'annuaire_lot' AND entite_id = $1
+      AND action = 'location_encart_modifie' ORDER BY id DESC LIMIT 1`, [lotId])).rows[0];
+    expect(h).toMatchObject({ a: 'Propriétaire (formulaire sécurisé)' });
+    expect(h?.c).toContain('Compléments envoyés par le propriétaire');
+
+    // relancer maintenant : un NOUVEAU lien, seulement ce qui manque encore
+    mails.length = 0;
+    expect(await envoyerRelance(r.data.demandeId, AUTEUR, deps)).toEqual({ etat: 'ok' });
+    expect(mails[0]!.objet).toMatch(/^Rappel — /);
+    expect(jetonDu(mails[0]!)).not.toBe(jeton);
+    expect(await demande(r.data.demandeId)).toMatchObject({ relances_faites: 1, champs: ['copropriete', 'idFiscal'] });
+
+    // l'agence remplit le reste : « Demande complétée », liens fermés
+    await query('UPDATE gestion_annuaire_lot SET copropriete = false, id_fiscal = $2 WHERE id = $1', [lotId, '123456789012']);
+    await query(`UPDATE location_complement_champ SET etat = 'refuse' WHERE demande_id = $1 AND cle = 'surfaceM2'`, [r.data.demandeId]);
+    expect(await reclasserDemandesOuvertes({ demandeId: r.data.demandeId })).toBe(1);
+    expect((await demande(r.data.demandeId)).statut).toBe('completee');
+    expect((await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_jeton WHERE demande_id = $1 AND ferme_le IS NULL', [r.data.demandeId])).rows[0]?.n).toBe(0);
+    expect(await deposer(jetonDu(mails[0]!), { copropriete: true }, null)).toBe('invalide');
+  });
+
+  it('« Ne plus recevoir ces rappels » : arrêtée (refus des relances), liens fermés, collaborateur prévenu', async () => {
+    mails.length = 0;
+    await query('UPDATE gestion_annuaire_lot SET id_fiscal = NULL WHERE id = $1', [lotId]);
+    const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['idFiscal'], rythmeJours: 1, relancesMax: null,
+      message: null }, AUTEUR, { ...deps, disponible: () => true });
+    if (r.etat !== 'ok') throw new Error(JSON.stringify(r));
+    const jeton = jetonDu(mails[0]!);
+    expect((await query<{ r: string }>('SELECT complement_public_deposer($1, $2, $3::jsonb, $4, $5, $6) AS r',
+      [createHash('sha256').update(jeton).digest(), 'arret', '{}', null, 'itest', 'vitest'])).rows[0]?.r).toBe('ok');
+    mails.length = 0;
+    await traiterReponsesEnAttente(deps);
+    expect(await demande(r.data.demandeId)).toMatchObject({ statut: 'arretee', relances_actives: false });
+    expect(mails.map((m) => m.objet)).toEqual([expect.stringMatching(/^Rappels refusés par le propriétaire/)]);
+  });
+
+  it('une relance refusée par le serveur de mail : arrêtée (mail en erreur), collaborateur prévenu', async () => {
+    mails.length = 0;
+    const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['idFiscal'], rythmeJours: 1, relancesMax: 3,
+      message: null }, AUTEUR, { ...deps, disponible: () => true });
+    if (r.etat !== 'ok') throw new Error(JSON.stringify(r));
+    const refus = async (m: { a: string[]; objet: string }) => { mails.push({ ...m, texte: '', html: '' }); return m.objet.startsWith('Rappel') ? { ok: false as const, motif: 'adresse rejetée' } : { ok: true as const, a: m.a, redirige: false }; };
+    expect(await envoyerRelance(r.data.demandeId, AUTEUR, { envoyer: refus, signature: async () => '' })).toEqual({ etat: 'echec', motif: 'adresse rejetée' });
+    expect((await query<{ statut: string; motif_arret: string }>('SELECT statut, motif_arret FROM location_complement_demande WHERE id = $1', [r.data.demandeId])).rows[0])
+      .toEqual({ statut: 'arretee', motif_arret: 'mail_en_erreur' });
+    expect(mails.at(-1)?.objet).toMatch(/^Demande de compléments : mail en erreur/);
+  });
+});

@@ -269,7 +269,10 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 - Il se ferme :
   - à la première réponse ;
   - si la demande est arrêtée, classée ou complétée (y compris quand l'agence a tout rempli elle-même).
-- Une relance prolonge `expire_le` de 30 jours après l'envoi. Si le jeton courant est fermé, elle en crée un nouveau.
+- Le jeton en clair n'étant jamais gardé, **chaque relance porte un NOUVEAU lien**, valable 30 jours après son mail. Les liens
+  des mails précédents restent valables jusqu'à leur propre échéance. La première réponse (ou l'arrêt des rappels) les ferme
+  **tous** dans la même transaction : un ancien mail ne permet jamais un second envoi.
+- Une relance ne demande que ce qui manque encore : la liste des clés de la demande est réduite à ce qui est vide en base.
 
 ### 6.2 Le recopiage d'une réponse
 

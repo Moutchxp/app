@@ -1,0 +1,336 @@
+/**
+ * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — RÉPONSES, RELANCES, NOTIFICATIONS (code INTERNE, connexion normale ; Arno, 05/12/2026) ═════════════════════════
+ *
+ * RÉPONSE (déposée par le rôle public, jamais recopiée par lui) :
+ *   · les valeurs sont REVALIDÉES (liste blanche de la demande, types stricts), puis recopiées dans la fiche UNIQUEMENT pour les champs demandés
+ *     et encore VIDES (`UPDATE … WHERE col IS NULL`) ; un champ rempli entre-temps par l'agence garde sa valeur, celle du propriétaire devient
+ *     « valeur proposée par le propriétaire » (à accepter ou refuser dans le suivi) ; chaque valeur garde son origine (propriétaire / agence, date) ;
+ *   · le commentaire du propriétaire est AJOUTÉ à la suite de celui du bien (« — Ajouté par le propriétaire le jj/mm/aaaa — »), jamais à la place ;
+ *   · tout rempli → « Demande complétée » ; sinon « Retour partiel », relances ARRÊTÉES par défaut (le collaborateur décide) ;
+ *   · accusé de réception au propriétaire ; notification au collaborateur (copie gestion@) avec ce qui manque encore et le lien du suivi.
+ * « NE PLUS RECEVOIR CES RAPPELS » : arrêtée (refus des relances), collaborateur prévenu.
+ * RELANCES : de 9 h à 19 h (Paris), jamais le dimanche, au rythme choisi, dans la limite du maximum ; chaque relance porte un NOUVEAU lien (le jeton
+ * en clair n'est jamais gardé) et ne demande que ce qui manque encore ; une adresse rejetée arrête les relances et prévient le collaborateur.
+ * Une demande dont l'agence a tout rempli passe « Demande complétée » et ses liens se ferment.
+ */
+import { query, withTransaction, type RequeteTx } from '../../db/client';
+import type { Auteur } from '../../gestion/gestes';
+import { adresseApplication } from '../../gestion/adresseApplication';
+import { chargerConfigGestion } from '../../gestion/config';
+import { journaliser as journaliserBien } from '../encartBienRepo';
+import { DPE_NON_SOUMIS } from '../bienComplet';
+import { momentParis } from '../alerteVingt';
+import { descripteur, validerCommentaire, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
+import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
+import { genererJeton } from './jeton';
+import { htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesNotification } from './mails';
+import { complementDisponible } from './publicRepo';
+
+/** L'auteur des écritures faites par la réponse du propriétaire (journal de la fiche). */
+export const AUTEUR_PROPRIETAIRE: Auteur = { id: null, libelle: 'Propriétaire (formulaire sécurisé)' };
+const SYSTEME: Auteur = { id: null, libelle: 'Relances automatiques' };
+
+/** La colonne de la fiche du bien pour chaque clé du catalogue (bien seulement). */
+export const COLONNES_BIEN: Record<string, { colonne: string; sorte: 'texte' | 'bool' | 'entier' | 'nombre' | 'date' }> = {
+  etage: { colonne: 'etage', sorte: 'texte' }, ascenseur: { colonne: 'ascenseur', sorte: 'bool' }, typeLogement: { colonne: 'type_logement', sorte: 'texte' },
+  typeLocal: { colonne: 'type_local', sorte: 'texte' }, parkingType: { colonne: 'parking_type', sorte: 'texte' }, parkingSituation: { colonne: 'parking_situation', sorte: 'texte' },
+  meuble: { colonne: 'meuble', sorte: 'bool' }, nombrePieces: { colonne: 'nombre_pieces', sorte: 'entier' }, surfaceHabitableM2: { colonne: 'surface_habitable_m2', sorte: 'nombre' },
+  surfaceCarrezM2: { colonne: 'surface_carrez_m2', sorte: 'nombre' }, surfaceM2: { colonne: 'surface_m2', sorte: 'nombre' }, copropriete: { colonne: 'copropriete', sorte: 'bool' },
+  numLotCopro: { colonne: 'num_lot_copro', sorte: 'texte' }, idFiscal: { colonne: 'id_fiscal', sorte: 'texte' }, epoqueConstruction: { colonne: 'epoque_construction', sorte: 'texte' },
+  chauffage: { colonne: 'chauffage', sorte: 'texte' }, dpeClasse: { colonne: 'dpe_classe', sorte: 'texte' }, dpeDate: { colonne: 'dpe_date', sorte: 'date' },
+  assurancePno: { colonne: 'assurance_pno', sorte: 'bool' }, pnoDateAnniversaire: { colonne: 'pno_date_anniversaire', sorte: 'date' },
+};
+
+const dateFr = (d: Date): string => d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
+/** La marque d'un commentaire du propriétaire, ajoutée à la suite (jamais à la place). PUR. */
+export const enteteCommentaireProprietaire = (d: Date): string => `— Ajouté par le propriétaire le ${dateFr(d)} —`;
+/** Le commentaire du bien après l'ajout du propriétaire. PUR. */
+export function commentaireAjoute(avant: string | null, texte: string, d: Date): string {
+  const bloc = `${enteteCommentaireProprietaire(d)}\n${texte}`;
+  return avant === null || avant.trim() === '' ? bloc : `${avant.replace(/\s+$/, '')}\n\n${bloc}`;
+}
+
+/** Une valeur normalisée, revenue en texte de formulaire (pour la revalider avec les mêmes règles). PUR. */
+export function versChamps(valeurs: Record<string, unknown>): Record<string, string> {
+  const r: Record<string, string> = {};
+  for (const [k, v] of Object.entries(valeurs)) {
+    if (typeof v === 'boolean') r[k] = v ? 'oui' : 'non';
+    else if (typeof v === 'number' || typeof v === 'string') r[k] = String(v);
+    else if (v !== null && typeof v === 'object') {
+      const a = v as Partial<AdresseSaisie>;
+      r[`${k}_voie`] = String(a.voie ?? ''); r[`${k}_codePostal`] = String(a.codePostal ?? ''); r[`${k}_commune`] = String(a.commune ?? '');
+    } else r[k] = '__invalide__';
+  }
+  return r;
+}
+
+const libelle = (c: string): string => descripteur(c)?.libelle ?? c;
+const lisible = (v: ValeurNormalisee): string => (typeof v === 'boolean' ? (v ? 'Oui' : 'Non') : typeof v === 'object' ? `${v.voie}, ${v.codePostal} ${v.commune}` : String(v));
+
+/** Recopie UNE valeur du bien si le champ est encore vide. Vrai : écrite. */
+async function recopierBien(q: RequeteTx, lotId: number, cle: string, v: ValeurNormalisee): Promise<boolean> {
+  if (cle === 'dpeClasse' && v === DPE_NON_SOUMIS) {
+    const { rows } = await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true, dpe_classe = NULL, dpe_date = NULL
+      WHERE id = $1 AND dpe_classe IS NULL AND coalesce(dpe_non_soumis, false) = false RETURNING id::text`, [lotId]);
+    return rows.length > 0;
+  }
+  const c = COLONNES_BIEN[cle];
+  if (c === undefined) return false;
+  const vide = c.sorte === 'texte' ? `(${c.colonne} IS NULL OR btrim(${c.colonne}) = '')` : `${c.colonne} IS NULL`;
+  const garde = cle === 'dpeDate' ? ' AND coalesce(dpe_non_soumis, false) = false' : '';
+  const { rows } = await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET ${c.colonne} = $2 WHERE id = $1 AND ${vide}${garde} RETURNING id::text`, [lotId, v]);
+  return rows.length > 0;
+}
+
+interface DemandeLue {
+  id: number; lot_id: number | null; proprietaire_id: number; destinataire_email: string; public_adresse: string | null; public_prenom: string | null; public_nom: string;
+  champs: string[]; message_perso: string | null; rythme_jours: number; relances_max: number | null; relances_faites: number; statut: string; cree_par_email: string | null;
+}
+const SQL_DEMANDE = `SELECT id::text::int AS id, lot_id::text::int AS lot_id, proprietaire_id::text::int AS proprietaire_id, destinataire_email, public_adresse, public_prenom,
+  public_nom, champs, message_perso, rythme_jours, relances_max, relances_faites, statut, cree_par_email FROM location_complement_demande`;
+
+export function lienSuivi(demandeId: number, env: Record<string, string | undefined> = process.env): string {
+  return `${adresseApplication(env).base}/admin/location/complements?demande=${demandeId}`;
+}
+
+export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; maintenant?: () => Date }
+
+/** La notification au collaborateur qui a créé la demande, copie gestion@. */
+async function notifier(d: DemandeLue, n: Omit<DonneesNotification, 'proprietaire' | 'adresse' | 'lienSuivi'>, deps: DepsTraitement): Promise<void> {
+  const gestion = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
+  const a = d.cree_par_email !== null && d.cree_par_email.includes('@') ? [d.cree_par_email] : [gestion];
+  const m = mailNotification({ ...n, proprietaire: [d.public_prenom, d.public_nom].filter(Boolean).join(' '), adresse: d.public_adresse, lienSuivi: lienSuivi(d.id) });
+  const r = await (deps.envoyer ?? envoyerMailComplement)({ a, cc: a[0] === gestion ? [] : [gestion], objet: m.objet, texte: m.texte, html: m.html });
+  await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_notification', resultat: r.ok ? 'envoye' : 'echec',
+    detail: r.ok ? { a: r.a, sorte: n.sorte } : { motif: r.motif.slice(0, 300), sorte: n.sorte } });
+}
+
+/** Les clés de la demande encore vides en base (dans l'ordre de la demande). */
+async function restants(d: DemandeLue): Promise<string[]> {
+  const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
+  const m = await manquesEnBase(lot, d.proprietaire_id);
+  return d.champs.filter((c) => m.has(c));
+}
+
+/** Ferme les liens encore ouverts d'une demande. */
+async function fermerLiens(q: RequeteTx, demandeId: number, motif: 'arretee' | 'classee' | 'completee'): Promise<void> {
+  await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = $2 WHERE demande_id = $1 AND ferme_le IS NULL`, [demandeId, motif]);
+}
+
+/* ══ LES RÉPONSES EN ATTENTE ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+export async function traiterReponsesEnAttente(deps: DepsTraitement = {}): Promise<{ traitees: number }> {
+  const { rows } = await query<{ id: string }>(`SELECT id::text FROM location_complement_reponse WHERE traite_le IS NULL ORDER BY recu_le, id LIMIT 50`);
+  let traitees = 0;
+  for (const r of rows) if (await traiterUneReponse(Number(r.id), deps).catch((e: unknown) => { console.error('[complement] traitement', (e as Error)?.message); return false; })) traitees++;
+  return { traitees };
+}
+
+async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promise<boolean> {
+  const maintenant = (deps.maintenant ?? (() => new Date()))();
+  const issue = await withTransaction(async (q) => {
+    const { rows } = await q<{ demande_id: string; sorte: string; valeurs: Record<string, unknown>; commentaire: string | null; recu_le: Date }>(
+      `SELECT demande_id::text, sorte, valeurs, commentaire, recu_le FROM location_complement_reponse WHERE id = $1 AND traite_le IS NULL FOR UPDATE SKIP LOCKED`, [reponseId]);
+    const rep = rows[0];
+    if (rep === undefined) return null;
+    const { rows: dl } = await q<DemandeLue>(`${SQL_DEMANDE} WHERE id = $1 FOR UPDATE`, [Number(rep.demande_id)]);
+    const d = dl[0]!;
+    if (rep.sorte === 'arret') {
+      await q(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'refus_relances', relances_actives = false, prochaine_relance_le = NULL, clos_le = now()
+        WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id]);
+      await fermerLiens(q, d.id, 'arretee');
+      await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ sorte: 'arret' })]);
+      await journaliser(q, { demandeId: d.id, evenement: 'arret_proprietaire', resultat: 'ok' });
+      return { d, sorte: 'arret' as const, recus: [] as string[], proposes: [] as string[], commentaire: false };
+    }
+    // 1. REVALIDER (défense en profondeur) : liste blanche de la demande, types stricts.
+    const v = validerReponse(d.champs, versChamps(rep.valeurs ?? {}), maintenant.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }));
+    const com = validerCommentaire(rep.commentaire);
+    if (!v.ok || !com.ok) {
+      await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ refus: v.ok ? 'commentaire' : v.raison })]);
+      await journaliser(q, { demandeId: d.id, evenement: 'reponse_refusee', resultat: v.ok ? 'commentaire' : v.raison });
+      return null;
+    }
+    // 2. RECOPIER le bien (champ par champ, seulement s'il est encore vide).
+    const recus: string[] = [];
+    const proposes: string[] = [];
+    const changementsBien: { champ: string; avant: string; apres: string }[] = [];
+    const identite: Record<string, ValeurNormalisee> = {};
+    for (const [cle, val] of Object.entries(v.valeurs)) {
+      if (descripteur(cle)?.cible === 'proprietaire') { identite[cle] = val; continue; }
+      if (d.lot_id === null) continue;
+      if (await recopierBien(q, d.lot_id, cle, val)) { recus.push(cle); changementsBien.push({ champ: libelle(cle), avant: '—', apres: lisible(val) }); }
+      else proposes.push(cle);
+    }
+    for (const cle of recus) {
+      await q(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_le = now(), rempli_par_libelle = $3, valeur_proposee = NULL WHERE demande_id = $1 AND cle = $2`,
+        [d.id, cle, AUTEUR_PROPRIETAIRE.libelle]);
+    }
+    for (const cle of proposes) {
+      await q(`UPDATE location_complement_champ SET etat = 'propose', valeur_proposee = $3::jsonb, rempli_le = now() WHERE demande_id = $1 AND cle = $2`,
+        [d.id, cle, JSON.stringify(v.valeurs[cle])]);
+    }
+    // 3. Le COMMENTAIRE : ajouté à la suite (le bien ; sans bien, la note de la fiche du propriétaire).
+    if (com.texte !== null) {
+      if (d.lot_id !== null) {
+        await q(`UPDATE gestion_annuaire_lot SET commentaire = $2 WHERE id = $1`, [d.lot_id,
+          commentaireAjoute((await q<{ c: string | null }>('SELECT commentaire AS c FROM gestion_annuaire_lot WHERE id = $1 FOR UPDATE', [d.lot_id])).rows[0]?.c ?? null, com.texte, maintenant)]);
+      } else {
+        await q(`UPDATE gestion_annuaire_proprietaire SET note = $2 WHERE id = $1`, [d.proprietaire_id,
+          commentaireAjoute((await q<{ c: string | null }>('SELECT note AS c FROM gestion_annuaire_proprietaire WHERE id = $1 FOR UPDATE', [d.proprietaire_id])).rows[0]?.c ?? null, com.texte, maintenant)]);
+      }
+    }
+    await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ recus, proposes, commentaire: com.texte !== null })]);
+    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien };
+  });
+  if (issue === null) return false;
+  const d = issue.d;
+  if (issue.sorte === 'arret') {
+    await notifier(d, { sorte: 'arret', recus: [], manquants: await restants(d), proposes: [], commentaire: false }, deps);
+    return true;
+  }
+  // 4. L'IDENTITÉ du propriétaire (hors transaction : la fiche a ses propres contrôles, l'adresse passe par la Base Adresse Nationale).
+  const recus = [...issue.recus];
+  const proposes = [...issue.proposes];
+  if (Object.keys(issue.identite ?? {}).length > 0) {
+    const id = issue.identite!;
+    const r = await completerIdentite(d.proprietaire_id, {
+      ...(typeof id.prenom === 'string' ? { prenom: id.prenom } : {}),
+      ...(typeof id.adresseResidence === 'object' ? { adresseResidence: id.adresseResidence as AdresseSaisie } : {}),
+      ...(typeof id.telephone === 'string' ? { telephone: id.telephone } : {}),
+      ...(typeof id.email === 'string' ? { email: id.email } : {}),
+    }, AUTEUR_PROPRIETAIRE);
+    for (const cle of r.ecrits) {
+      recus.push(cle);
+      await query(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_le = now(), rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`,
+        [d.id, cle, AUTEUR_PROPRIETAIRE.libelle]);
+    }
+    for (const cle of r.proposes) {
+      proposes.push(cle);
+      await query(`UPDATE location_complement_champ SET etat = 'propose', valeur_proposee = $3::jsonb, rempli_le = now() WHERE demande_id = $1 AND cle = $2`,
+        [d.id, cle, JSON.stringify(id[cle])]);
+    }
+  }
+  if (d.lot_id !== null && issue.changementsBien!.length > 0) {
+    await journaliserBien(d.lot_id, { titre: 'Compléments envoyés par le propriétaire' }, issue.changementsBien!, AUTEUR_PROPRIETAIRE).catch(() => undefined);
+  }
+  // 5. Le CLASSEMENT : tout rempli → complétée ; sinon retour partiel, relances ARRÊTÉES par défaut.
+  const manquants = await restants(d);
+  const complete = manquants.length === 0 && proposes.length === 0;
+  await withTransaction(async (q) => {
+    await q(`UPDATE location_complement_demande SET statut = $2, relances_actives = false, prochaine_relance_le = NULL, clos_le = CASE WHEN $2 = 'completee' THEN now() ELSE clos_le END
+      WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id, complete ? 'completee' : 'retour_partiel']);
+    if (complete) await fermerLiens(q, d.id, 'completee');
+    await journaliser(q, { demandeId: d.id, evenement: 'reponse', resultat: complete ? 'completee' : 'retour_partiel', auteur: AUTEUR_PROPRIETAIRE,
+      detail: { recus, proposes, manquants, commentaire: issue.commentaire } });
+  });
+  // 6. Accusé au propriétaire ; notification au collaborateur (copie gestion@).
+  const sig = await (deps.signature ?? signatureGestion)();
+  const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, adresse: d.public_adresse }, sig);
+  const ra = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html });
+  await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec', detail: ra.ok ? { a: ra.a } : { motif: ra.motif.slice(0, 300) } });
+  await notifier(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire }, deps);
+  return true;
+}
+
+/* ══ LE RECLASSEMENT : l'agence a tout rempli ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/** Les demandes ouvertes dont plus rien ne manque (rempli par l'agence) : « Demande complétée », liens fermés. Rend leur nombre. */
+export async function reclasserDemandesOuvertes(filtre: { lotId?: number; demandeId?: number } = {}, auteur: Auteur = SYSTEME): Promise<number> {
+  const { rows } = await query<DemandeLue>(`${SQL_DEMANDE} WHERE statut IN ('en_attente', 'retour_partiel')
+    ${filtre.lotId !== undefined ? 'AND lot_id = $1' : filtre.demandeId !== undefined ? 'AND id = $1' : ''} ORDER BY id LIMIT 500`,
+    filtre.lotId !== undefined ? [filtre.lotId] : filtre.demandeId !== undefined ? [filtre.demandeId] : []);
+  let n = 0;
+  for (const d of rows) {
+    const reste = await restants(d);
+    const { rows: prop } = await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_champ WHERE demande_id = $1 AND etat = 'propose'`, [d.id]);
+    // les champs remplis par l'agence (hors réponse du propriétaire) gardent leur origine
+    await query(`UPDATE location_complement_champ SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3
+      WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, reste, auteur.libelle]);
+    if (reste.length > 0 || (prop[0]?.n ?? 0) > 0) continue;
+    await withTransaction(async (q) => {
+      await q(`UPDATE location_complement_demande SET statut = 'completee', relances_actives = false, prochaine_relance_le = NULL, clos_le = now()
+        WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id]);
+      await fermerLiens(q, d.id, 'completee');
+      await journaliser(q, { demandeId: d.id, evenement: 'completee_agence', resultat: 'ok', auteur });
+    });
+    n++;
+  }
+  return n;
+}
+
+/* ══ LES RELANCES ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/** Le créneau des relances : 9 h – 19 h à Paris, jamais le dimanche. PUR. */
+export function dansLeCreneauRelance(d: Date): boolean {
+  const m = momentParis(d);
+  return m.jourSemaine !== 7 && m.heure >= 9 && m.heure < 19;
+}
+
+/** Envoie UNE relance (ou « relancer maintenant ») : nouveau lien, ce qui manque encore seulement. */
+export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: DepsTraitement & { manuelle?: boolean } = {}): Promise<{ etat: 'ok' | 'completee' | 'echec' | 'refus'; motif?: string }> {
+  const d = (await query<DemandeLue>(`${SQL_DEMANDE} WHERE id = $1`, [demandeId])).rows[0];
+  if (d === undefined) return { etat: 'refus', motif: 'Demande introuvable.' };
+  if (d.statut !== 'en_attente' && d.statut !== 'retour_partiel') return { etat: 'refus', motif: 'Cette demande est close : elle ne se relance plus.' };
+  if (!complementDisponible()) return { etat: 'refus', motif: 'La page sécurisée n’est pas en service : aucune relance ne peut partir.' };
+  const reste = await restants(d);
+  if (reste.length === 0) { await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' }; }
+  const { jeton, empreinte } = genererJeton();
+  const rang = d.relances_faites + 1;
+  const jetonId = await withTransaction(async (q) => {
+    const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
+      [d.id, empreinte, VALIDITE_JOURS]);
+    // la page ne montre plus que ce qui manque encore
+    await q(`UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1`, [d.id, reste]);
+    return Number(rows[0]!.id);
+  });
+  const { lien, lienArret } = liensPublics(jeton);
+  const sig = await (deps.signature ?? signatureGestion)();
+  const donnees = { prenom: d.public_prenom, nom: d.public_nom, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang };
+  const r = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
+  if (!r.ok) {
+    await withTransaction(async (q) => {
+      await q(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'mail_en_erreur', relances_actives = false, prochaine_relance_le = NULL, clos_le = now() WHERE id = $1`, [d.id]);
+      await fermerLiens(q, d.id, 'arretee');
+      await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'echec', auteur, detail: { rang, motif: r.motif.slice(0, 300) } });
+    });
+    await notifier(d, { sorte: 'erreur_mail', recus: [], manquants: reste, proposes: [], commentaire: false, motif: r.motif }, deps);
+    return { etat: 'echec', motif: r.motif };
+  }
+  const plafond = d.relances_max !== null && rang >= d.relances_max;
+  await withTransaction(async (q) => {
+    await q(`UPDATE location_complement_demande SET relances_faites = $2, dernier_mail_le = now(),
+        prochaine_relance_le = CASE WHEN $3 THEN NULL ELSE now() + make_interval(days => rythme_jours) END, relances_actives = CASE WHEN $3 THEN false ELSE relances_actives END
+      WHERE id = $1`, [d.id, rang, plafond]);
+    await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'envoye', auteur, detail: { rang, a: r.a, manuelle: deps.manuelle === true, champs: reste } });
+  });
+  return { etat: 'ok' };
+}
+
+/** La passe des relances (minuterie de la Location, toutes les 5 minutes). */
+export async function passeRelancesComplement(deps: DepsTraitement = {}): Promise<{ etat: string; reponses?: number; completees?: number; envoyes?: number; echecs?: number }> {
+  if (!complementDisponible()) return { etat: 'indisponible' };
+  const tableOk = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
+  if (!tableOk) return { etat: 'sans_schema' };
+  const { traitees } = await traiterReponsesEnAttente(deps);
+  const completees = await reclasserDemandesOuvertes();
+  const maintenant = (deps.maintenant ?? (() => new Date()))();
+  if (!dansLeCreneauRelance(maintenant)) return { etat: 'hors_creneau', reponses: traitees, completees };
+  const { rows } = await query<{ id: string }>(`SELECT d.id::text FROM location_complement_demande d
+    WHERE d.relances_actives AND d.statut IN ('en_attente', 'retour_partiel') AND d.prochaine_relance_le <= $1
+      AND (d.relances_max IS NULL OR d.relances_faites < d.relances_max)
+      AND NOT EXISTS (SELECT 1 FROM location_complement_reponse r WHERE r.demande_id = d.id AND r.traite_le IS NULL)
+    ORDER BY d.prochaine_relance_le LIMIT 50`, [maintenant]);
+  let envoyes = 0;
+  let echecs = 0;
+  for (const r of rows) {
+    // la demande est RÉSERVÉE avant l'envoi (deux passes ne relancent jamais la même) ; l'envoi pose ensuite la vraie prochaine date
+    const pris = await query<{ id: string }>(`UPDATE location_complement_demande SET prochaine_relance_le = now() + interval '30 minutes'
+      WHERE id = $1 AND prochaine_relance_le <= $2 AND relances_actives RETURNING id::text`, [Number(r.id), maintenant]);
+    if (pris.rows.length === 0) continue;
+    const x = await envoyerRelance(Number(r.id), SYSTEME, deps);
+    if (x.etat === 'ok') envoyes++; else if (x.etat === 'echec') echecs++;
+  }
+  return { etat: 'passe', reponses: traitees, completees, envoyes, echecs };
+}
