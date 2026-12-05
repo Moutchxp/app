@@ -1,0 +1,346 @@
+# Demande de compléments au propriétaire — spécification
+
+> Demandé par Arno le 05/12/2026 (tuile Location). Cinq lots, un commit chacun : 0 spécification, 1 socle sécurisé,
+> 2 modale à l'enregistrement, 3 réponse / relances / notifications, 4 outil de suivi.
+>
+> **Exigence n° 1 d'Arno** : « strictement impossible de donner accès à nos données à des personnes extérieures ; ne
+> prendre aucun risque, sinon on ne fait pas ». Tout ce qui suit en découle : en cas de doute, un champ n'est pas
+> envoyable, une requête est refusée, une page reste neutre.
+
+---
+
+## 1. Le besoin
+
+Les collaborateurs de la tuile Location créent des biens et des propriétaires incomplets, et personne ne revient compléter.
+
+1. À l'enregistrement d'un bien ou d'un propriétaire incomplet, une **modale** reprend tout ce qui manque. Le collaborateur
+   peut le remplir sur place, ou le **demander au propriétaire**.
+2. Le propriétaire reçoit un **mail** avec un lien vers une **page sécurisée** où il remplit lui-même les rubriques demandées.
+   Des **relances automatiques** partent au rythme choisi.
+3. Un **outil de suivi** (« Compléments propriétaires ») liste les demandes, leur état et leur historique, et permet d'agir.
+
+---
+
+## 2. Le tableau des champs
+
+### 2.1 La règle
+
+- **Jamais envoyable** : tout ce qui décrit notre organisation interne. C'est le cas du statut du bien (En gestion / Location
+  seule), du mandat, des commentaires internes, du choix des propriétaires, du paiement des charges (agence / propriétaire),
+  des réglages et de tout champ d'administration.
+- **Jamais envoyable en v1** : tout champ qui attend un fichier. Le propriétaire ne peut envoyer aucun fichier.
+- **Non envoyable en v1 (prudence)** : un champ dont la valeur ne peut pas être recopiée sans risque. C'est le cas d'un registre
+  partagé entre plusieurs biens (digicode, bâtiment de la copropriété, syndic, dernière AG), d'une liste structurée (annexes,
+  entretiens) ou d'un historique à confirmer (taxe foncière).
+- **Envoyable** : une information que le propriétaire connaît mieux que nous et qui se range dans une seule case de la fiche,
+  avec une validation stricte (liste fermée, nombre, date, texte court).
+- **Socle bloquant** (jamais manquant à l'enregistrement, donc jamais demandé) : au moins un propriétaire, la famille du bien et
+  l'adresse du bien, plus le statut du bien (voir § 2.4).
+
+### 2.2 Le bien (formulaire « Nouveau bien » / « Modifier le bien »)
+
+« Compte » signifie que le champ entre dans la complétude du bien : s'il est vide, la modale le signale. La colonne
+« Familles » dit pour quel type de bien le champ existe.
+
+| Bloc | Champ (clé) | Familles | Compte | Envoyable | Raison |
+|---|---|---|---|---|---|
+| Propriétaire(s) | propriétaires rattachés | toutes | socle | **non** | Organisation interne (choix des propriétaires). Bloquant. |
+| Adresse et situation | adresse, code postal, commune | toutes | socle | **non** | Bloquant ; toujours connue au moment de la demande. |
+| Adresse et situation | bâtiment (`batiment`) | toutes | non | **non** | Se choisit dans le registre des bâtiments de la copropriété, partagé entre biens. |
+| Adresse et situation | cage d'escalier (`escalier`) | toutes | non | **non** (v1) | Facultatif, n'entre pas dans la complétude. |
+| Adresse et situation | étage (`etage`) | logement, local | oui | **oui** | Texte court (10 car.) : « RDC », « 3 », « 3e ». |
+| Adresse et situation | n° de porte (`porte`) | logement, local | non | **non** (v1) | Facultatif (maisons, locaux sans porte numérotée). |
+| Adresse et situation | précision d'accès (`precisionAcces`) | toutes | non | **non** (v1) | Facultatif. |
+| Adresse et situation | ascenseur (`ascenseur`) | logement, local | oui | **oui** | Oui / Non. |
+| Adresse et situation | digicode et code | toutes | non | **non** | Registre de la copropriété partagé entre les biens, avec arbitrage. Un recopiage automatique pourrait écraser le code d'un autre bien. |
+| Le bien | famille | toutes | socle | **non** | Bloquant. |
+| Le bien | type de logement (`typeLogement`) | logement | oui | **oui** | Liste fermée : appartement, chambre, studio, duplex, loft, maison, autre. |
+| Le bien | type de local (`typeLocal`) | local | oui | **oui** | Liste fermée : commercial, bureaux. |
+| Le bien | type de parking (`parkingType`) | parking | oui | **oui** | Liste fermée : place simple, place double, box simple, box double. |
+| Le bien | situation du parking (`parkingSituation`) | parking | oui | **oui** | Liste fermée : intérieur, extérieur. |
+| Le bien | meublé (`meuble`) | logement | oui | **oui** | Oui / Non. |
+| Le bien | nombre de pièces (`nombrePieces`) | logement, local | oui | **oui** | Entier de 1 à 50. |
+| Le bien | surface habitable (`surfaceHabitableM2`) | logement, local | oui | **oui** | Nombre > 0, au plus 100 000 m². |
+| Le bien | surface Carrez/Boutin (`surfaceCarrezM2`) | logement, local | oui | **oui** | Nombre > 0, au plus 100 000 m². |
+| Le bien | surface extérieure (`surfaceExterieureM2`) | logement, local | non | **non** (v1) | Facultatif (la plupart des biens n'en ont pas). |
+| Le bien | surface (`surfaceM2`) | parking | oui | **oui** | Nombre > 0, au plus 100 000 m². |
+| Copropriété | copropriété (`copropriete`) | toutes | oui | **oui** | Oui / Non. |
+| Copropriété | n° de lot de copropriété (`numLotCopro`) | toutes, si copropriété = oui | oui | **oui** | Texte court (40 car.). |
+| Copropriété | syndic | si copropriété = oui | oui | **non** | Se choisit dans notre annuaire des syndics (registre interne). Compléter par l'agence. |
+| Copropriété | paiement des charges (`chargesCopro`) | si copropriété = oui | oui | **non** | Organisation interne (agence / propriétaire). |
+| Copropriété | ID fiscal du bien (`idFiscal`) | logement, local, parking | oui | **oui** | Texte de 40 car. au plus, espaces retirés. |
+| Copropriété | dernière AG, PV d'AG | — | non | **non** | Registre de l'immeuble ; un PV est un fichier. |
+| Annexes | caves, parkings, box, autres | logement, local | non | **non** | Liste structurée (catégorie, adresse, lot…) ; le propriétaire ne peut pas la créer sans risque d'erreur. |
+| Caractéristiques | époque de construction (`epoqueConstruction`) | logement, local | oui | **oui** | Liste fermée (Avant 1949 … Depuis 2012). |
+| Caractéristiques | chauffage (`chauffage`) | logement, local | oui | **oui** | Liste fermée (Individuel gaz … Autre). |
+| Caractéristiques | DPE : classe (`dpeClasse`) | logement, local | oui | **oui** | A à G, ou « Non soumis ». |
+| Caractéristiques | DPE : date (`dpeDate`) | logement, local, sauf « Non soumis » | oui | **oui** | Date valide, jamais dans le futur. |
+| Caractéristiques | DPE : document | — | — | **non** | Fichier. |
+| Caractéristiques | assurance PNO (`assurancePno`) | toutes | oui | **oui** | Oui / Non. |
+| Caractéristiques | PNO : date anniversaire (`pnoDateAnniversaire`) | si PNO = oui | oui | **oui** | Date valide. |
+| Caractéristiques | PNO : périodicité | si PNO = oui | non | **non** | Réglage (12 mois par défaut). |
+| Caractéristiques | entretien à prévoir et entretiens | logement, local | oui | **non** (v1) | Liste structurée (chaudière, ramonage, autres, dates, périodicités). Compléter par l'agence. |
+| Caractéristiques | taxe foncière (montant, année de l'avis) | bien | non | **non** (v1) | Historique des avis avec année à confirmer ; écriture dédiée et journalisée. |
+| Commentaires | commentaire interne (`commentaire`) | toutes | non | **non** | Jamais envoyé. Le propriétaire a son propre champ « Commentaires », toujours vide, dont le texte est **ajouté à la suite** (§ 6.3). |
+| Statut | bien en gestion ? / location seule, mandat, loué à la prise en gestion | toutes | socle | **non** | Organisation interne. Bloquant (§ 2.4). |
+| Origine du contact | origine | — | — | **non** | Organisation interne. |
+
+### 2.3 Le propriétaire (fiche de l'annuaire)
+
+**Une fiche propriétaire est complète** quand elle a un nom, un prénom, une adresse de résidence principale, au moins un
+téléphone et au moins un e-mail.
+
+| Champ (clé) | Compte | Envoyable | Raison |
+|---|---|---|---|
+| nom (`nom`) | oui | **non** | Toujours présent (la base l'exige). |
+| prénom (`prenom`) | oui | **oui** | Texte de 100 car. au plus. |
+| adresse de résidence principale (`adresseResidence`) | oui | **oui** | Trois champs : voie (200 car.), code postal (5 chiffres) et commune (100 car.). Recopiée seulement si la Base Adresse Nationale la retrouve, sinon proposée (§ 6.2). |
+| téléphone (`telephone`) | oui | **oui** | 8 à 20 chiffres, avec + ( ) . - et espaces. |
+| e-mail (`email`) | oui | **oui** | Format d'adresse strict, 254 car. au plus. S'il manque, le collaborateur doit le saisir dans la modale pour envoyer la demande : la demande part à cette adresse. |
+| civilité, qualité | non | **non** (v1) | Facultatifs. |
+| note interne, origine du contact, mandat, statut | — | **non** | Organisation interne. |
+
+**Cloisonnement entre copropriétaires** : une demande vise **un** propriétaire. Elle ne peut contenir que les champs
+d'identité de ce propriétaire et les champs du bien. Elle ne contient jamais ceux d'un autre propriétaire du même bien.
+
+### 2.4 Ce qui reste bloquant à l'enregistrement
+
+Arno a fixé le socle : au moins un propriétaire, la famille du bien et l'adresse du bien. Tout le reste peut manquer. Cela vaut
+aussi pour les obligations ajoutées le 04/12/2026 (surface Carrez/Boutin, copropriété, paiement des charges), le type de bien,
+le DPE et l'entretien : ils passent dans la modale.
+
+Deux contrôles existants sont **gardés en attendant la décision d'Arno** (un contrôle ne se retire pas sans son accord, et
+ces deux-là ont des effets) :
+
+- **« Bien en gestion ? »** (et « Loué au moment de la prise en gestion ? »). Sans réponse, le serveur rangerait le bien
+  « en gestion » par défaut, avec son dossier Drive, le mail de portefeuille, le mandat et l'entrée dans les suivis. Le
+  statut est interne : il ne serait de toute façon jamais demandé au propriétaire.
+- **La règle de la carte complète du 18/10/2026** : la première carte client d'une création a un téléphone ET un e-mail.
+  Elle est commune à la Gestion et à la Location, et vérifiée par le serveur. La modale sert alors pour les propriétaires
+  existants incomplets (imports WIPPIMMO) et pour les cartes suivantes.
+
+---
+
+## 3. Le circuit
+
+```
+Collaborateur ── « Enregistrer » ──► modale « Compléter le dossier »
+   │   ├─ remplit sur place                         → enregistré dans la fiche (origine : agence)
+   │   ├─ « Valider sans envoyer »                  → enregistré, aucun mail
+   │   └─ « Enregistrer et envoyer la demande »     → enregistré, puis demande créée :
+   │          jeton (256 bits) ── empreinte SHA-256 en base ── mail au propriétaire (lien)
+   │          copie au collaborateur (lien désactivé, bandeau « Copie pour contrôle »)
+   ▼
+Propriétaire ── lien ──► /complement/<jeton>     (page publique, rôle PostgreSQL dédié)
+   │   affiche : adresse du bien, prénom et nom du destinataire, blocs demandés VIDES, « Commentaires » vide
+   │   « Envoyer mes informations » ─► réponse en attente (INSERT seul) ─► jeton fermé ─► page de remerciement
+   │                                                                  ─► accusé de réception (mail)
+   ▼
+Code interne (connexion normale, jamais le rôle public) :
+   recopie les champs demandés ENCORE VIDES (origine : propriétaire, date) ;
+   un champ rempli entre-temps par l'agence → « valeur proposée par le propriétaire » (accepter / refuser) ;
+   commentaire du propriétaire AJOUTÉ à la suite ;
+   classement : tout rempli → « Demande complétée » ; sinon → « Retour partiel » (relances arrêtées par défaut) ;
+   mail au collaborateur (copie gestion@criterimmo.fr) avec ce qui manque encore et le lien vers le suivi.
+
+Relances : la minuterie du serveur (celle des suivis de la Location, toutes les 5 min), envoi seulement de 9 h à 19 h (heure
+de Paris), jamais le dimanche, au rythme choisi, dans la limite du nombre maximum. Chaque relance prolonge la validité du jeton (30 jours après le dernier mail). Une
+relance après une réponse partielle crée un NOUVEAU jeton. Une adresse rejetée arrête les relances et prévient le collaborateur.
+```
+
+### 3.1 Les états d'une demande
+
+| État | Sens | Lien |
+|---|---|---|
+| `en_attente` | Envoyée, aucune réponse. Relances selon le rythme. | ouvert |
+| `retour_partiel` | Le propriétaire a répondu, mais il manque encore des informations. Relances arrêtées par défaut ; le collaborateur décide. | fermé (une relance en ouvre un nouveau) |
+| `completee` | Tout ce qui était demandé est rempli, par le propriétaire ou par l'agence. | fermé |
+| `arretee` | Relances arrêtées. Motif : arrêtées par le collaborateur, refus du propriétaire (« Ne plus recevoir ces rappels ») ou mail en erreur. | fermé |
+| `classee` | Classée à la main avec un motif obligatoire (« reçu par téléphone », « reçu par texto »…). | fermé |
+
+Une demande ne s'efface jamais : elle se classe.
+
+---
+
+## 4. Le schéma de données (migration 553, additive)
+
+Toutes les tables sont nouvelles ; aucune table existante n'est modifiée.
+
+- **`location_complement_demande`** : la demande.
+  - Cible : `lot_id` (bien, NULL pour une demande sur le propriétaire seul) et `proprietaire_id`.
+  - Destinataire : `destinataire_email`.
+  - **Instantané public** : `public_adresse`, `public_prenom`, `public_nom`. C'est la seule chose que la page publique
+    peut lire.
+  - Champs : `champs text[]` (les clés demandées, prises dans le catalogue du § 2).
+  - Message : `message_perso`.
+  - Relances : `rythme_jours` (1 à 7), `relances_max` (NULL = sans limite), `relances_faites`, `relances_actives`,
+    `prochaine_relance_le`, `dernier_mail_le`.
+  - État : `statut`, `motif_arret`, `classement_motif`.
+  - Auteur : `cree_le`, `cree_par`, `cree_par_libelle`, `cree_par_email`, `clos_le`.
+- **`location_complement_jeton`** :
+  - `demande_id`, `empreinte bytea` (SHA-256, UNIQUE, jamais le jeton en clair) ;
+  - `cree_le`, `expire_le` (dernier mail + 30 jours) ;
+  - `ferme_le`, `ferme_motif`.
+- **`location_complement_reponse`** : les réponses EN ATTENTE, déposées par le rôle public.
+  - Contenu : `demande_id`, `jeton_id`, `recu_le`, `valeurs jsonb`, `commentaire`, `ip`, `agent`.
+  - Traitement : `traite_le` et `traite_resultat`, remplis par le code interne.
+- **`location_complement_champ`** : l'état de chaque champ demandé.
+  - Clé : `demande_id`, `cle`.
+  - État : `etat`, qui vaut `demande`, `recu`, `rempli_agence`, `propose` ou `refuse`.
+  - Origine : `origine` (`proprietaire` | `agence`), `rempli_le`, `rempli_par_libelle`.
+  - Valeur proposée : `valeur_proposee` (une valeur du propriétaire en attente de décision).
+- **`location_complement_journal`** : le journal, en ajout seul.
+  - Quoi : `demande_id`, `jeton_id`, `le`, `evenement`, `resultat`, `detail jsonb`.
+  - Qui : `ip`, `agent`, `auteur_id`, `auteur_libelle`.
+  - Contenu : chaque ouverture, chaque envoi, chaque refus, chaque mail et chaque geste d'un collaborateur.
+
+Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
+
+### 4.1 Le rôle PostgreSQL dédié `svav_complement`
+
+- **Aucun droit sur aucune table.** Il n'a que l'EXÉCUTION de quatre fonctions `SECURITY DEFINER`, avec un `search_path`
+  figé et `REVOKE ALL … FROM PUBLIC` :
+  - `complement_public_lire(empreinte, ip, agent)` : rate-limit, journal de l'ouverture, puis rend SEULEMENT l'instantané
+    public (adresse, prénom, nom) et la liste des clés demandées, si le jeton est valide. Sinon il rend « invalide », sans
+    cause.
+  - `complement_public_deposer(empreinte, valeurs, commentaire, ip, agent)` : revérifie le jeton et que chaque clé reçue
+    figure dans la demande. Il INSÈRE ensuite la réponse en attente, ferme le jeton et journalise.
+  - `complement_public_arreter(empreinte, ip, agent)` : « Ne plus recevoir ces rappels ».
+  - `complement_public_journaliser(empreinte, evenement, resultat, ip, agent, detail)` : trace d'un refus (CSRF, champ
+    injecté, robot).
+- Le rôle ne peut donc ni lister les demandes, ni lire une autre table, ni écrire ailleurs. Il ne peut même pas lire
+  `location_complement_demande` directement.
+- Il se connecte par sa propre URL (`DATABASE_URL_COMPLEMENT`), sur une connexion séparée du reste de l'application. **Sans
+  cette URL, ou si le rôle n'existe pas, la page publique est neutre et l'envoi d'une demande est refusé** : jamais de repli
+  sur la connexion normale.
+- En production, la migration crée le rôle si l'utilisateur de l'application en a le droit (`CREATEROLE`). Sinon, elle le dit
+  et l'administrateur le crée une fois (§ 9).
+- Les seules choses lisibles par tous les rôles (PUBLIC) dans la base sont les vues de métadonnées de PostGIS
+  (`geometry_columns`, `geography_columns`, `raster_columns`, `raster_overviews`, `spatial_ref_sys`). Elles ne contiennent
+  aucune donnée métier, et l'épreuve du lot 1 les liste nommément.
+
+---
+
+## 5. Modèle de menaces et parades
+
+| # | Menace | Parade |
+|---|---|---|
+| M1 | Deviner un jeton | 256 bits aléatoires (`crypto.randomBytes(32)`, base64url, 43 caractères). Format vérifié avant tout accès. Limite de débit par IP et par jeton. Journal. |
+| M2 | Vol de la base → jetons | Seule l'empreinte SHA-256 est stockée ; le jeton en clair n'existe que dans le mail. |
+| M3 | Fuite du jeton par le Referer, le cache ou un moteur de recherche | `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, et aucune ressource externe (CSP). |
+| M4 | Lecture de nos données par la page | La page n'affiche que l'instantané (adresse, prénom, nom) et des champs VIDES. Le rôle public ne peut rien lire d'autre (droits en base). Une épreuve vérifie qu'aucune autre valeur de la base n'apparaît dans le HTML. |
+| M5 | Écriture dans nos tables par la page | Le rôle public ne peut qu'INSÉRER une réponse en attente, par une fonction. Le recopiage dans la fiche est fait par le code interne, et seulement pour les champs demandés encore vides. |
+| M6 | Champ non demandé, ou appartenant à un autre bien ou à un autre propriétaire | Liste blanche : seules les clés de la demande sont acceptées. Toute autre clé fait rejeter la réponse ENTIÈRE et la journalise. Les identifiants (bien, propriétaire) ne viennent jamais du formulaire : ils sont lus de la demande. |
+| M7 | Injection (script, SQL) | Requêtes paramétrées. Valeurs validées par type (liste fermée, nombre, date, e-mail, téléphone) et par taille (refus au-delà, jamais tronquées en silence). HTML échappé à l'affichage. CSP sans script. |
+| M8 | Rejeu après réponse | Le jeton est fermé à la première réponse, dans la même transaction que le dépôt. Un rejeu reçoit la page neutre. |
+| M9 | CSRF | Champ caché signé (HMAC-SHA-256 du jeton et de l'heure, valable 2 h), contrôle de l'en-tête `Origin` et de `Sec-Fetch-Site`. Aucun cookie de session sur la page publique. |
+| M10 | Robots | Champ piège invisible : rempli, la réponse est ignorée et journalisée. Limite de débit. |
+| M11 | Distinguer « inconnu », « expiré » et « fermé » | Une page unique et neutre (« Ce lien n'est plus valide. Contactez votre gestionnaire. »), avec le même code HTTP (404) et une durée minimale identique, quelle que soit la cause. |
+| M12 | Accès à l'admin depuis la page | Aucun lien vers /admin. Route hors de /admin, sans session. |
+| M13 | Le mail contient des données | Le mail ne liste que les RUBRIQUES à compléter, sans aucune valeur connue. Aucun commentaire interne. La copie au collaborateur porte un lien désactivé. |
+| M14 | Mails réels en recette | En recette, tous les mails partent vers a.jorel@sansvisavis.com (garde de recette existante). L'épreuve vérifie qu'aucune autre adresse n'est servie. |
+| M15 | Envoi de fichier | Aucun champ fichier. Les requêtes `multipart/form-data` sont refusées, et la taille du corps est bornée (32 Ko). |
+| M16 | Clickjacking | `frame-ancestors 'none'` et `X-Frame-Options: DENY`. |
+
+---
+
+## 6. Les règles de traitement
+
+### 6.1 Le jeton
+
+- Il est valide si toutes ces conditions sont vraies :
+  - il n'est pas fermé ;
+  - la date du jour est avant `expire_le` ;
+  - la demande est `en_attente` ou `retour_partiel`.
+- Il se ferme :
+  - à la première réponse ;
+  - si la demande est arrêtée, classée ou complétée (y compris quand l'agence a tout rempli elle-même).
+- Une relance prolonge `expire_le` de 30 jours après l'envoi. Si le jeton courant est fermé, elle en crée un nouveau.
+
+### 6.2 Le recopiage d'une réponse
+
+- Seuls les champs **demandés** et **encore vides** dans la fiche sont recopiés. L'écriture est conditionnelle : `UPDATE …
+  WHERE col IS NULL`.
+- Un champ rempli par l'agence entre-temps garde la valeur de l'agence. Celle du propriétaire devient « valeur proposée par le
+  propriétaire », à accepter ou à refuser dans le suivi.
+- L'adresse de résidence n'est recopiée que si la Base Adresse Nationale la retrouve ; sinon elle reste proposée. Les
+  téléphones et e-mails s'ajoutent à la fiche (jamais à la place d'un existant).
+- Chaque valeur garde son origine (agence / propriétaire, date) dans `location_complement_champ`. Le journal de la Gestion
+  reçoit une ligne par recopiage.
+
+### 6.3 Les commentaires
+
+- Ce que l'agence a écrit n'est JAMAIS envoyé : ni dans le mail, ni dans la page.
+- Ce que le propriétaire écrit est **ajouté à la suite** du commentaire du bien, sous une ligne « — Ajouté par le
+  propriétaire le jj/mm/aaaa — ». Il n'est jamais écrit à la place de l'existant.
+
+### 6.4 Les relances
+
+- Elles sont envoyées par la minuterie du serveur (`minuteriePrevisite.ts`, la même que les relances des suivis : une passe toutes
+  les 5 minutes, jamais deux à la fois, jamais sous les tests), uniquement :
+  - entre 9 h et 19 h, heure de Paris ;
+  - jamais le dimanche ;
+  - quand `prochaine_relance_le` est passée ;
+  - tant que le nombre maximum n'est pas atteint.
+- Elles s'arrêtent dès que le propriétaire a renvoyé au moins une information.
+- Une erreur d'envoi (adresse rejetée) arrête les relances (état `arretee`, motif `mail_en_erreur`) et prévient le
+  collaborateur.
+- ⚠️ « Adresse rejetée » = refus AU MOMENT de l'envoi (l'API Gmail refuse le message). Un rejet différé (le serveur du
+  destinataire renvoie un avis de non-remise quelques minutes plus tard) n'est pas détecté en v1.
+- La passe pose un verrou consultatif dans sa transaction : deux passes ne relancent jamais la même demande.
+
+---
+
+## 7. Les mails
+
+- **Expéditeur** : gestion@criterimmo.fr, nom affiché « Gestion », avec la même signature que les mails existants du service gestion
+  (`signatureHtmlDeGestion`). L'envoi passe par l'API Gmail (`transportParDefaut`, `avecVerrouTest`), et chaque mail est
+  journalisé dans `location_complement_journal`.
+- **Recette** : tout mail de ce module est redirigé vers l'adresse de `RECETTE_ENVOI_REEL_VERS` (a.jorel@sansvisavis.com). Les
+  destinataires d'origine sont rappelés dans l'objet (« [RECETTE → …] »). Sans cette variable, le mail est simulé. Le garde de
+  recette existant (`fetchSortant`) refuse de toute façon tout envoi réel vers une autre adresse.
+- **Au propriétaire** :
+  - il rappelle l'adresse du bien et liste les rubriques à compléter, sans aucune valeur ;
+  - il porte le bouton vers la page sécurisée et le message personnel facultatif ;
+  - il contient le lien « Ne plus recevoir ces rappels ».
+- **Copie au collaborateur** : un rendu identique, mais le lien est désactivé, sous un bandeau « Copie pour contrôle — lien
+  désactivé ».
+- **Accusé de réception** au propriétaire après sa réponse, sans les valeurs.
+- **Notification** au collaborateur, avec copie à gestion@criterimmo.fr : réponse complète ou partielle, informations encore
+  manquantes, lien vers la ligne du suivi.
+
+---
+
+## 8. L'outil de suivi
+
+Le suivi « Compléments propriétaires » se trouve dans la tuile Location.
+
+- **Compteurs** :
+  - sollicités au total ;
+  - en attente ;
+  - retour partiel ;
+  - demande complétée ;
+  - arrêtée ;
+  - classée manuellement.
+- **Recherche** par propriétaire, bien, adresse ou e-mail.
+- **Ligne dépliée** : les informations demandées et leur état, puis l'historique (envoi, relances, ouvertures, réponses).
+- **Actions** :
+  - compléter un champ ;
+  - accepter ou refuser une valeur proposée ;
+  - modifier les informations demandées ou le rythme ;
+  - arrêter les relances ;
+  - relancer maintenant ;
+  - classer avec un motif.
+
+Chaque action est journalisée avec son auteur.
+
+---
+
+## 9. Mise en service (pour Arno)
+
+1. La migration 553 crée les tables et les fonctions. Elle crée aussi le rôle `svav_complement` si l'utilisateur de la base en
+   a le droit.
+2. Si elle annonce « rôle absent », créer le rôle une fois en administrateur, puis relancer les droits de la migration :
+   `sudo -u postgres psql -d <base> -c "CREATE ROLE svav_complement LOGIN PASSWORD '<mot de passe>'"`
+3. Poser `DATABASE_URL_COMPLEMENT=postgresql://svav_complement:<mot de passe>@localhost:5432/<base>` dans le `.env` du serveur.
+4. Sans les étapes 2 et 3, rien ne casse : la page publique reste neutre et l'envoi est refusé, avec un message clair.
