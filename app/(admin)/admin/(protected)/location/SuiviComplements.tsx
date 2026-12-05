@@ -188,6 +188,8 @@ export function SuiviComplements() {
               const lignes = ordreAffiche(suivi.demandes.filter((d) => categorieDe(d) === c.cle));
               const nValider = lignes.filter(aValider).length;
               const nNouvelles = lignes.filter((d) => d.nouvelleReponseLe).length;
+              // 🔴🔴 (Arno, 05/12/2026) sous « À valider » : « Relance Off · N » (le compte des pastilles « Relances arrêtées » des lignes, sur les données déjà lues)
+              const nOff = CATEGORIES_RELANCE_OFF.includes(c.cle) ? nombreRelanceOff(lignes) : 0;
               return (
                 <Fragment key={c.cle}>
                 {/* 🔴🔴 (Arno, 05/12/2026) la 5ᵉ bande, nettement séparée des quatre autres (un fin séparateur et son petit intitulé) */}
@@ -196,11 +198,13 @@ export function SuiviComplements() {
                   ton={nNouvelles > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
                   onBasculer={(o) => setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }))}
                   donnees={{ 'data-cpls-categorie': c.cle, 'data-cpls-nombre': lignes.length }}
-                  enTete={(nValider > 0 || nNouvelles > 0) && (
+                  enTete={(nValider > 0 || nNouvelles > 0 || nOff > 0) && (
                     <span className="vgp-capsules" data-cpls-badges>
                       {/* 🔴 (Arno, 05/12/2026) ROUGE = nouvelle réponse seulement ; « À valider » en gris */}
                       {nNouvelles > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="nouvelle">Nouvelle réponse · {nNouvelles}</span>}
                       {nValider > 0 && <span className="vgp-capsule cpls-capsule-grise" data-cpls-badge="a_valider">À valider · {nValider}</span>}
+                      {nOff > 0 && <span className="vgp-capsule cpls-capsule-relance-off" data-cpls-badge="relance_off"
+                        title={`${nOff} ligne${nOff > 1 ? 's' : ''} dont les relances sont arrêtées ou terminées`}>Relance Off · {nOff}</span>}
                     </span>
                   )}>
                   {lignes.length === 0 ? <p className="loc-muet" data-cpls-categorie-vide>Aucune demande.</p> : (
@@ -290,8 +294,14 @@ const rubriqueModifiable = (cle: string): boolean => cle !== 'syndic' && cle !==
 /** Le nombre de valeurs « À valider » d'une demande. PUR. */
 export const nombreAValider = (d: Pick<DemandeSuivi, 'champs'>): number => d.champs.filter((c) => etatAffiche(c) === 'a_valider').length;
 /** 🔴🔴 (Arno, 05/12/2026) le statut des relances, sur CHAQUE ligne (calculé par le serveur ; à défaut, ici avec la même règle) ; la raison au survol. */
+/** 🔴🔴 (Arno, 05/12/2026) LE statut des relances d'une ligne — UNE source pour sa pastille ET pour le cartouche « Relance Off » de sa catégorie. PUR. */
+export const relancesDeLaLigne = (d: DemandeSuivi): ReturnType<typeof statutRelances> => d.relances ?? statutRelances(d);
+/** 🔴🔴 (Arno, 05/12/2026) « Relance Off · N » : les lignes dont la pastille dit « Relances arrêtées » (arrêtées par l'agence, nombre maximum atteint…). PUR. */
+export const nombreRelanceOff = (lignes: readonly DemandeSuivi[]): number => lignes.filter((d) => !relancesDeLaLigne(d).actives).length;
+/** Les catégories qui portent le cartouche (dans les deux autres, toutes les relances sont arrêtées par nature : il répéterait le total). */
+export const CATEGORIES_RELANCE_OFF: readonly CategorieSuivi[] = ['en_attente', 'retour_partiel', 'completee'];
 function PastilleRelances({ d }: { d: DemandeSuivi }) {
-  const r = d.relances ?? statutRelances(d);
+  const r = relancesDeLaLigne(d);
   const mot = r.actives ? 'Relances activées' : 'Relances arrêtées';
   return <span className={r.actives ? 'cpls-relances-activees' : 'cpls-relances-arretees'} title={r.bulle} aria-label={`${mot} — ${r.bulle}`}
     data-cpls-badge-ligne={r.actives ? 'relances_activees' : 'relances_arretees'}>{mot}</span>;
@@ -656,6 +666,10 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-nature--annexes{--cpls-teinte:var(--color-svv-rose-soft);--cpls-accent:var(--color-svv-red)}
 .cpls-ligne--nouvelle{border-left:6px solid var(--color-svv-red)!important}
 .cpls-capsule-grise{background:var(--color-svv-field);border:1px solid var(--color-svv-line-strong);color:var(--color-svv-ink)}
+/* 🔴🔴 (Arno, 05/12/2026) « Relance Off » : la couleur de la pastille « Relances arrêtées » des lignes (contour et texte rouges), sur le fond des cartes (lisible
+   sur la bande, en Clair et en Sombre) ; « À valider » au-dessus, la même largeur minimale (empilés, alignés à droite) */
+.cpls-capsule-relance-off{background:var(--color-svv-surface);border:1px solid var(--color-svv-red);color:var(--color-svv-red)}
+.cpls-cat [data-cpls-badge="a_valider"],.cpls-cat [data-cpls-badge="relance_off"]{min-width:8.2em;text-align:center;box-sizing:border-box}
 .cpls-bandeau-nouvelles{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px;padding:10px 14px;border-radius:12px;border:2px solid var(--color-svv-red);background:var(--color-svv-red-soft);color:var(--color-svv-ink)}
 .cpls-bandeau-nouvelles strong{color:var(--color-svv-red)}
 .cpls-lien-nouvelle{background:none;border:0;padding:6px 2px;min-height:40px;font:inherit;font-size:.92rem;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer;text-align:left}
