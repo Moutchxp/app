@@ -699,7 +699,7 @@ function Caracteristiques({ b, modifiable, apres }: { b: BienLocation; modifiabl
     setV((x) => ({ ...x, categorie: val, ...(x.categorie === 'autre' && val !== 'autre' ? { nomAnnexe: '' } : {}) }));
   };
   const champ = (k: keyof typeof initial, mot: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="loc-champ">{mot}{props.inputMode === 'decimal' ? <ChampNombre value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} />}</label>
+    <label className="loc-champ">{mot}{props.inputMode === 'decimal' ? <ChampNombre value={v[k]} surface={/^surface/.test(String(k))} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} />}</label>
   );
   // 🔴🔴 (Arno, 05/12/2026) un étage inhabituel CHANGÉ se confirme d'abord (modale) ; déjà enregistré et inchangé : rien ne se redemande
   const { demander, modale } = useConfirmationsSaisie();
@@ -931,7 +931,7 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
     : [...lignesPrincipal, ...lignesBrutes.filter(([mot]) => !(parking && horsParking.has(mot))
       && !(famille === 'local' && (mot === 'Type de logement' || mot === 'Meublé'))), ...lignesAcces];
   const champ = (k: keyof typeof initial, mot: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="loc-champ">{mot}{props.inputMode === 'decimal' || k === 'nombrePieces' ? <ChampNombre decimales={k === 'nombrePieces' ? 0 : 2} value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} />}</label>
+    <label className="loc-champ">{mot}{props.inputMode === 'decimal' || k === 'nombrePieces' ? <ChampNombre decimales={k === 'nombrePieces' ? 0 : 2} surface={/^surface/.test(String(k))} value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={v[k]} onChange={(e) => { const val = e.target.value; setV((x) => ({ ...x, [k]: val })); }} {...props} />}</label>
   );
   const choix = (k: keyof typeof initial, mot: string, options: readonly (readonly [string, string])[]) => (
     <label className="loc-champ">{mot}

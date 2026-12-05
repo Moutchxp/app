@@ -531,7 +531,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
 
   const champ = (k: Champ, mot: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}, aide?: string, apres?: React.ReactNode) => (
     // 🔴 (Arno, 05/12/2026) le clavier adapté au champ : surfaces au pavé décimal, n° de lot en chiffres, n° de porte / de place à notre pavé « 0-9 + A-F »
-    <label className={`loc-champ${apres ? ' loc-champ--manque' : ''}`}>{mot}<SaisieClavier clavier={clavierDuChamp(k, props.inputMode === 'decimal' ? 'nombre' : undefined)}>{props.inputMode === 'decimal' ? <ChampNombre value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} />}</SaisieClavier>
+    <label className={`loc-champ${apres ? ' loc-champ--manque' : ''}`}>{mot}<SaisieClavier clavier={clavierDuChamp(k, props.inputMode === 'decimal' ? 'nombre' : undefined)}>{props.inputMode === 'decimal' ? <ChampNombre value={b[k]} surface={/^surface/.test(k)} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} /> : <input value={b[k]} onChange={(e) => { const val = e.target.value; setB((x) => ({ ...x, [k]: val })); }} {...props} />}</SaisieClavier>
       {aide !== undefined && <small className="loc-aide">{aide}</small>}{apres}</label>
   );
   const choix = (k: Champ, mot: string, options: readonly string[]) => (

@@ -13,6 +13,7 @@ import {
   LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING, type Famille,
 } from '../bienComplet';
 import { aConfirmer, motifConfirmationPage, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
+import { lireSurface } from '../../nombres/decimal';
 
 export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
 export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
@@ -355,10 +356,10 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
       return n >= 1 && n <= 50 ? { ok: true, valeur: n } : { ok: false, motif: 'Un nombre entier de 1 à 50.' };
     }
     case 'nombre': {
-      const s = t.replace(/[\s  ]/g, '').replace(',', '.');
-      if (!/^\d{1,6}(\.\d{1,2})?$/.test(s)) return { ok: false, motif: 'Un nombre de m², par exemple 41,8.' };
-      const n = Number(s);
-      return n > 0 && n <= 100_000 ? { ok: true, valeur: n } : { ok: false, motif: 'Un nombre de m² positif.' };
+      // 🔴🔴 Arno (05/12/2026) — la lecture unique des surfaces (page du propriétaire, modale des compléments, serveur)
+      const r = lireSurface(t);
+      if (!r.ok) return { ok: false, motif: `${r.motif}.` };
+      return r.valeur !== null && r.valeur > 0 ? { ok: true, valeur: r.valeur } : { ok: false, motif: 'Un nombre de m² positif.' };
     }
     case 'montant': {
       const s = t.replace(/[\s  €]/g, '').replace(',', '.');

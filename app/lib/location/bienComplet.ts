@@ -18,8 +18,8 @@
  */
 import { codeDigicodeTropLong, majusculesBatimentOuNul, majusculesDigicodeOuNul, MAX_CODE_DIGICODE, MOTIF_CODE_DIGICODE_TROP_LONG } from './digicodeImmeuble';
 import { verifierChampsBien, type ChampsBien } from './locationBien';
-import { lireNombre } from '../gestion/honorairesGestion';
 import { aujourdhuiParis, dateDpeFuture } from './reglagesDpe';
+import { lireSurface } from '../nombres/decimal';
 
 export const TYPES_LOGEMENT = ['appartement', 'chambre', 'studio', 'duplex', 'loft', 'maison', 'autre'] as const; // ordre d'Arno (17/10/2026)
 export type TypeLogement = (typeof TYPES_LOGEMENT)[number];
@@ -279,10 +279,9 @@ export const CLES_OBLIGATIONS_FORMULAIRE = ['surfaceCarrez', 'copropriete', 'cha
 
 /** Une surface saisie à l'écran (« 45,5 », « 45.5 », « 1 045 ») : strictement positive ? PUR. */
 export function surfaceStrictementPositive(v: unknown): boolean {
-  if (typeof v !== 'string' && typeof v !== 'number') return false;
-  const t = String(v).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
-  if (!/^\d+(\.\d+)?$/.test(t)) return false;
-  return Number(t) > 0;
+  // 🔴🔴 Arno (05/12/2026) — la lecture unique des surfaces
+  const r = lireSurface(v);
+  return r.ok && r.valeur !== null && r.valeur > 0;
 }
 
 export function manquesFormulaireBien(s: {
@@ -386,9 +385,9 @@ export function verifierComplements(l: Record<string, unknown>): { ok: true; val
   }
   let habitable: number | null = null;
   if (!vide(l.surfaceHabitableM2)) {
-    const n = lireNombre(typeof l.surfaceHabitableM2 === 'number' ? l.surfaceHabitableM2 : String(l.surfaceHabitableM2));
-    if (n === null || n < 0 || n > 100_000) return { ok: false, motif: 'La surface habitable doit être un nombre de m² (ex. 41,8).' };
-    habitable = n;
+    const r = lireSurface(l.surfaceHabitableM2);
+    if (!r.ok) return { ok: false, motif: `Surface habitable : ${r.motif.charAt(0).toLowerCase()}${r.motif.slice(1)}.` };
+    habitable = r.valeur;
   }
   const meuble = l.meuble === true || l.meuble === 'oui' ? true : l.meuble === false || l.meuble === 'non' ? false : null;
   let syndicId: number | null = null;
@@ -408,9 +407,9 @@ export function verifierComplements(l: Record<string, unknown>): { ok: true; val
   if (!vide(l.parkingType) && dans(TYPES_PARKING, l.parkingType) === null) return { ok: false, motif: 'Type de parking inconnu.' };
   let surface: number | null = null;
   if (!vide(l.surfaceM2)) {
-    const n = lireNombre(typeof l.surfaceM2 === 'number' ? l.surfaceM2 : String(l.surfaceM2));
-    if (n === null || n < 0 || n > 100_000) return { ok: false, motif: 'La surface doit être un nombre de m² (ex. 12,5).' };
-    surface = n;
+    const r = lireSurface(l.surfaceM2);
+    if (!r.ok) return { ok: false, motif: `Surface : ${r.motif.charAt(0).toLowerCase()}${r.motif.slice(1)}.` };
+    surface = r.valeur;
   }
   const digicode = ouiNon(l.digicode);
   // Le code du digicode : seulement si digicode = oui ; 🔴🔴 (décision d'Arno, 26/11/2026) MAX_CODE_DIGICODE (15) caractères au plus, la limite

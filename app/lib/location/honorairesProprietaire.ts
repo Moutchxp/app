@@ -1,3 +1,4 @@
+import { normaliserDecimal } from '../nombres/decimal';
 /**
  * ══ 🔴🔴 TUILE LOCATION — LES « HONORAIRES PROPRIÉTAIRE » D'UNE ENTRÉE (Arno, 20/10/2026). PUR. ═══════════════════════════
  *
@@ -22,9 +23,10 @@ export interface Decimal { n: bigint; echelle: number }
 /** « 41,8 », « 41.83 », 12.1 → décimal exact ; `null` si vide, illisible ou négatif. */
 export function lireDecimal(brut: unknown): Decimal | null {
   if (brut === null || brut === undefined) return null;
-  const texte = (typeof brut === 'number' ? (Number.isFinite(brut) ? String(brut) : '') : typeof brut === 'string' ? brut : '')
-    .replace(/[\s  ]/g, '').replace(',', '.');
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(texte);
+  // 🔴🔴 Arno (05/12/2026) — la lecture unique des décimaux (« 45,5 » = « 45.5 » ; une saisie ambiguë : rien) ; ici sans borne de décimales (calcul exact)
+  const c = normaliserDecimal(brut);
+  if (c === null || c === 'invalide') return null;
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(c);
   if (m === null) return null;
   const frac = m[2] ?? '';
   return { n: BigInt(m[1] + frac), echelle: frac.length };

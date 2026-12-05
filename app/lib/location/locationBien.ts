@@ -8,8 +8,8 @@
  * (cave, parking) EN ARBRE sous leur logement, avec étage, n° de lot, n° de porte ou de place. Une annexe garde toujours
  * son lien avec le logement d'origine. » (Arno)
  */
-import { lireNombre } from '../gestion/honorairesGestion';
 import { etageInhabituel, motifNonConfirme } from './saisiesAConfirmer';
+import { lireSurface } from '../nombres/decimal';
 
 export const CATEGORIES = ['logement', 'cave', 'parking', 'box', 'local', 'autre'] as const;
 export type Categorie = (typeof CATEGORIES)[number];
@@ -54,11 +54,10 @@ const texte = (v: unknown, max: number): string | null => {
 
 /** Vérifie les champs d'un bien saisis à l'écran (écran ET serveur appellent la même fonction). Tout est facultatif. */
 export function verifierChampsBien(brut: Record<string, unknown>): { ok: true; valeurs: ChampsBien } | { ok: false; motif: string } {
+  // 🔴🔴 Arno (05/12/2026) — LA lecture unique des surfaces (`lireSurface`) : virgule ou point, deux décimales au plus, une saisie ambiguë refusée
   const surface = (v: unknown, mot: string): number | null | string => {
-    if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) return null;
-    const n = lireNombre(typeof v === 'number' ? v : String(v));
-    if (n === null || n < 0 || n > 100_000) return `La surface ${mot} doit être un nombre de m² (ex. 41,8).`;
-    return n;
+    const r = lireSurface(v);
+    return r.ok ? r.valeur : `Surface ${mot} : ${r.motif.charAt(0).toLowerCase()}${r.motif.slice(1)}.`;
   };
   const carrez = surface(brut.surfaceCarrezM2, 'Carrez/Boutin');
   if (typeof carrez === 'string') return { ok: false, motif: carrez };
