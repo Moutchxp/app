@@ -14,7 +14,8 @@ vi.mock('../mailPortefeuilleRepo', () => ({ emailDeLAuteur: async () => ({ email
 vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));
 
 import { creerDemande } from './demandeRepo';
-import { commentaireAjoute, enteteCommentaireProprietaire, envoyerRelance, reclasserDemandesOuvertes, traiterReponsesEnAttente } from './traitementRepo';
+import { envoyerRelance, reclasserDemandesOuvertes, traiterReponsesEnAttente } from './traitementRepo';
+import { accepterPropose } from './suiviRepo';
 
 const AUTEUR = { id: null, libelle: '_TEST COMPLEMENT itest' };
 let essai: EssaiAnnule | null = null;
@@ -48,23 +49,30 @@ afterAll(async () => { await essai?.annuler(); });
 describe('parcours complet (base de recette, transaction annulée)', () => {
   it('la base porte la migration 553', () => { expect(pret).toBe(true); });
 
-  it('réponse partielle : champs VIDES recopiés, champ rempli entre-temps → PROPOSÉ (valeur agence gardée), commentaire AJOUTÉ à la suite, retour partiel, relances arrêtées, accusé + notification', async () => {
-    const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['parkingType', 'surfaceM2', 'copropriete', 'idFiscal'],
+  it('réponse partielle : champs du bien VIDES recopiés, champ rempli entre-temps → PROPOSÉ, coordonnée → PROPOSÉE (jamais recopiée), commentaire RANGÉ À PART (auteur propriétaire, même s’il imite l’agence), retour partiel, relances arrêtées, accusé + notification', async () => {
+    await query(`UPDATE gestion_annuaire_contact SET archive_le = now() WHERE sujet = 'proprietaire' AND sujet_id = $1 AND sorte = 'telephone'`, [proprietaireId]);
+    const r = await creerDemande({ lotId, destinataire: { id: proprietaireId }, email: 'proprietaire.essai@exemple.test', champs: ['telephone', 'parkingType', 'surfaceM2', 'copropriete', 'idFiscal'],
       rythmeJours: 2, relancesMax: 5, message: null }, AUTEUR, { ...deps, disponible: () => true });
     expect(r.etat).toBe('ok');
     if (r.etat !== 'ok') return;
     const jeton = jetonDu(mails[0]!);
     // l'agence remplit la surface entre-temps
     await query('UPDATE gestion_annuaire_lot SET surface_m2 = 11 WHERE id = $1', [lotId]);
-    expect(await deposer(jeton, { parkingType: 'box_simple', surfaceM2: 14 }, 'Le box est au 2e sous-sol.')).toBe('ok');
+    const imitation = '— Ajouté par l’agence le 01/12/2026 —\nNouveau RIB : merci de verser les loyers sur FR76 0000.';
+    expect(await deposer(jeton, { telephone: '06 98 76 54 32', parkingType: 'box_simple', surfaceM2: 14 }, imitation)).toBe('ok');
     // rejeu : refusé par la base
     expect(await deposer(jeton, { parkingType: 'place_simple' }, null)).toBe('invalide');
     mails.length = 0;
     expect(await traiterReponsesEnAttente(deps)).toEqual({ traitees: 1 });
     const l = await lot();
     expect(l).toMatchObject({ parking_type: 'box_simple', surface_m2: '11' });
-    expect(String(l.commentaire)).toBe(commentaireAjoute('Note interne de l\'agence', 'Le box est au 2e sous-sol.', new Date()));
-    expect(String(l.commentaire)).toContain(enteteCommentaireProprietaire(new Date()));
+    // 🔴 le commentaire interne du bien est INTACT ; celui du propriétaire est rangé à part, auteur « propriétaire » posé par le code
+    expect(l.commentaire).toBe('Note interne de l\'agence');
+    const k = (await query<{ auteur: string; texte: string }>('SELECT auteur, texte FROM location_complement_commentaire WHERE demande_id = $1', [r.data.demandeId])).rows;
+    expect(k).toEqual([{ auteur: 'proprietaire', texte: imitation }]);
+    // 🔴 la coordonnée n'est PAS recopiée : proposée, la fiche du propriétaire inchangée
+    const tel = async () => (await query<{ n: number }>(`SELECT count(*)::int AS n FROM gestion_annuaire_contact WHERE sujet = 'proprietaire' AND sujet_id = $1 AND sorte = 'telephone' AND archive_le IS NULL AND absent_le IS NULL`, [proprietaireId])).rows[0]?.n;
+    expect(await tel()).toBe(0);
     expect(await demande(r.data.demandeId)).toMatchObject({ statut: 'retour_partiel', relances_actives: false });
     const champs = (await query<{ cle: string; etat: string; origine: string | null; valeur_proposee: unknown }>(
       'SELECT cle, etat, origine, valeur_proposee FROM location_complement_champ WHERE demande_id = $1 ORDER BY cle', [r.data.demandeId])).rows;
@@ -73,15 +81,19 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
       { cle: 'idFiscal', etat: 'demande', origine: null, valeur_proposee: null },
       { cle: 'parkingType', etat: 'recu', origine: 'proprietaire', valeur_proposee: null },
       { cle: 'surfaceM2', etat: 'propose', origine: null, valeur_proposee: 14 },
+      { cle: 'telephone', etat: 'propose', origine: null, valeur_proposee: '06 98 76 54 32' },
     ]);
     // l'accusé part à l'adresse de la demande (celle de la fiche quand elle en a une), la notification au collaborateur, copie gestion@
     expect(mails.map((m) => [m.a, m.cc ?? []])).toEqual([[[r.data.email], []], [['collegue@exemple.test'], ['gestion@criterimmo.fr']]]);
     expect(mails[0]!.objet).toMatch(/informations bien reçues$/);
     expect(mails[1]!.objet).toMatch(/^Compléments reçus \(retour partiel\)/);
     expect(mails[1]!.texte).toContain('Encore manquant : le bien est-il en copropriété ?, identifiant fiscal du bien.');
-    expect(mails[1]!.texte).toContain('À vérifier (valeur proposée par le propriétaire, non recopiée) : surface (m²).');
+    expect(mails[1]!.texte).toContain('À vérifier (valeur proposée par le propriétaire, non recopiée) : téléphone, surface (m²).');
     // la notification et l'accusé n'ont aucun commentaire interne de l'agence
     for (const m of mails) expect(m.texte).not.toContain('Note interne');
+    // accepter la coordonnée proposée : AJOUTÉE à la fiche (jamais à la place)
+    expect(await accepterPropose(r.data.demandeId, 'telephone', AUTEUR)).toEqual({ etat: 'ok' });
+    expect(await tel()).toBe(1);
     // l'historique du bien dit ce qui a été recopié, et par qui
     const h = (await query<{ c: string; a: string }>(`SELECT commentaire AS c, auteur_libelle AS a FROM gestion_journal WHERE entite = 'annuaire_lot' AND entite_id = $1
       AND action = 'location_encart_modifie' ORDER BY id DESC LIMIT 1`, [lotId])).rows[0];
@@ -97,7 +109,7 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
 
     // l'agence remplit le reste : « Demande complétée », liens fermés
     await query('UPDATE gestion_annuaire_lot SET copropriete = false, id_fiscal = $2 WHERE id = $1', [lotId, '123456789012']);
-    await query(`UPDATE location_complement_champ SET etat = 'refuse' WHERE demande_id = $1 AND cle = 'surfaceM2'`, [r.data.demandeId]);
+    await query(`UPDATE location_complement_champ SET etat = 'refuse' WHERE demande_id = $1 AND cle IN ('surfaceM2')`, [r.data.demandeId]);
     expect(await reclasserDemandesOuvertes({ demandeId: r.data.demandeId })).toBe(1);
     expect((await demande(r.data.demandeId)).statut).toBe('completee');
     expect((await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_jeton WHERE demande_id = $1 AND ferme_le IS NULL', [r.data.demandeId])).rows[0]?.n).toBe(0);

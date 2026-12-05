@@ -133,13 +133,15 @@ export const INFOBULLE_ENTRETIENS = CONFIG_ENTRETIENS.infobulle;
  * 🔴🔴 (Arno, 01/12/2026, 21h28) un suivi annuel dans la ligne de titre de la Location, après « Entretiens » : le même bouton (pastille, trame rouge s'il y a
  * un dépassé, infobulle), sa page pleine.
  */
-export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
+export function BoutonSuivi({ suivi, seulementActif = false }: { suivi: CleSuiviAnnuel;
+  /** 🔴🔴 Arno (05/12/2026) — l'accueil Location : visible seulement avec au moins une ligne à traiter (la pastille du suivi), même inactif */ seulementActif?: boolean }) {
   // la clé seulement (la page de la Location est un composant serveur : une configuration porte des fonctions)
   const config = configDuSuivi(suivi) ?? CONFIG_ENTRETIENS;
   const { pastille: n0, alerte: a0 } = useBoutonEntretiens(API_LECTURE_LOCATION, config);
   // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration rouge d'alerte
   const inactif = useModuleInactif(config.cle);
   const n = inactif ? 0 : n0; const alerte = !inactif && a0;
+  if (seulementActif && n0 === 0) return null;
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href={config.pagePleine} data-bouton-suivi={config.cle}
       data-ent-bouton-alerte={alerte ? '1' : '0'} title={inactif ? `${config.infobulle} — suivi inactif` : config.infobulle} aria-label={inactif ? `${config.titre} — suivi inactif` : n > 0 ? `${config.titre} — ${config.detailPastille(n)}` : config.titre}>
@@ -152,11 +154,12 @@ export function BoutonSuivi({ suivi }: { suivi: CleSuiviAnnuel }) {
 }
 
 /** Le bouton de la ligne de titre de la Location, à côté de « 20 % à restituer » (la Location n'a pas de colonne de gauche). */
-export function BoutonEntretiens() {
+export function BoutonEntretiens({ seulementActif = false }: { seulementActif?: boolean } = {}) {
   const { pastille: n0, alerte: a0 } = useBoutonEntretiens();
   // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix, plus de coloration rouge d'alerte
   const inactif = useModuleInactif('entretiens');
   const n = inactif ? 0 : n0; const alerte = !inactif && a0;
+  if (seulementActif && n0 === 0) return null;
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${alerte ? ' trame-alerte' : ''}`} href="/admin/location/entretiens" data-bouton-entretiens
       data-ent-bouton-alerte={alerte ? '1' : '0'} title={inactif ? `${INFOBULLE_ENTRETIENS} — suivi inactif` : INFOBULLE_ENTRETIENS}

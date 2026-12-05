@@ -143,7 +143,7 @@ describe('point 4 — les accès : colonne de gauche de la Gestion et accueil Lo
     const page = readFileSync('app/(admin)/admin/(protected)/location/page.tsx', 'utf8');
     // 🔴 (Arno, 27/11/2026, 23h30) le titre porte le nombre de lots vacants ; le bouton « 20 % à restituer » reste dans la zone « actions » (il ne bouge pas)
     // 🔴 (Arno, 01/12/2026) « Entretiens » s'ajoute juste après, sur la même ligne de titre (rien d'autre ne change)
-    expect(page).toContain('intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent /><BoutonEntretiens /><BoutonSuivi suivi="assurance_locataire" /><BoutonSuivi suivi="assurance_pno" /><BoutonSuivi suivi="taxe_fonciere" /></> } : {})} />'); // 🔴 (21h28) + les trois suivis, après « Entretiens »
+    expect(page).toContain('intro={INTRO_LOCATION} {...(autorise ? { actions: <><BoutonVingtPourcent seulementActif /><BoutonEntretiens seulementActif /><BoutonSuivi suivi="assurance_locataire" seulementActif /><BoutonSuivi suivi="assurance_pno" seulementActif /><BoutonSuivi suivi="taxe_fonciere" seulementActif /><BoutonComplements /></> } : {})} />'); // 🔴 (21h28) + les trois suivis, après « Entretiens » ; 🔴 (05/12/2026) seulement les suivis actifs, + « Compléments propriétaires »
     expect(page).toContain('<EnTetePage titre={vacants === null ? titreLocation(null)');
     expect(page).toContain('<AccueilLocation gestion={gestion} />');
     expect(readFileSync('app/(admin)/admin/(protected)/location/vingt-pourcent/page.tsx', 'utf8')).toContain('<PageVingtPourcent />');

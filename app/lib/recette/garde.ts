@@ -155,10 +155,16 @@ export function intercepter(entree: RequestInfo | URL, init: RequestInit | undef
  * destinataires (À, Cc, Cci) sont EXACTEMENT cette adresse part pour de vrai. Un seul autre destinataire, un destinataire illisible, aucun
  * destinataire : le mail reste intercepté EN ENTIER (jamais d'envoi partiel). L'agenda et le Drive restent TOUJOURS interceptés. */
 export const VARIABLE_ENVOI_REEL = 'RECETTE_ENVOI_REEL_VERS';
+/**
+ * 🔴🔴 Arno (05/12/2026, essai réel « compléments propriétaires ») — `RECETTE_CLIENT_ESSAI=<adresse>` : UNE seconde adresse permise, celle qui
+ * joue le CLIENT (sa boîte personnelle), aux mêmes conditions (recette, base `svav_recette`, `RECETTE_ENVOI_REEL_VERS` posée). Toute autre adresse
+ * reste interceptée. La liste blanche ne compte donc jamais plus de DEUX adresses.
+ */
+export const VARIABLE_CLIENT_ESSAI = 'RECETTE_CLIENT_ESSAI';
 const TRACE_ENVOI_REEL = Symbol.for('svav.garde.envoiReelTrace');
 const ADRESSE = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
 
-export type EtatEnvoiReel = { actif: false; demande: false } | { actif: false; demande: true; refus: string } | { actif: true; adresse: string };
+export type EtatEnvoiReel = { actif: false; demande: false } | { actif: false; demande: true; refus: string } | { actif: true; adresse: string; clientEssai?: string | null };
 
 /** L'exception est-elle demandée, et permise ici ? PUR. */
 export function etatEnvoiReel(env: Record<string, string | undefined>, nomMachine = ''): EtatEnvoiReel {
@@ -167,7 +173,9 @@ export function etatEnvoiReel(env: Record<string, string | undefined>, nomMachin
   if (!ADRESSE.test(brut)) return { actif: false, demande: true, refus: 'adresse illisible' };
   if (nomDeBase(env.DATABASE_URL) !== 'svav_recette') return { actif: false, demande: true, refus: 'la base n’est pas svav_recette' };
   if (!etatRecette(env, nomMachine).actif) return { actif: false, demande: true, refus: 'le mode recette n’est pas actif' };
-  return { actif: true, adresse: brut.toLowerCase() };
+  const client = (env[VARIABLE_CLIENT_ESSAI] ?? '').trim().toLowerCase();
+  if (client !== '' && !ADRESSE.test(client)) return { actif: false, demande: true, refus: 'adresse du client d’essai illisible' };
+  return { actif: true, adresse: brut.toLowerCase(), ...(client === '' ? {} : { clientEssai: client }) };
 }
 
 /** Le message RFC 822 d'un envoi Gmail (`{"raw": …}` en base64url, ou le message brut d'un /upload/). `null` : illisible. PUR. */
@@ -203,7 +211,9 @@ export function destinatairesDuMessage(message: string | null): string[] | null 
 
 /** Ce mail peut-il partir pour de vrai au titre de l'exception ? Oui SEULEMENT si tous ses destinataires sont l'adresse permise. PUR. */
 export function envoiReelPermis(destinataires: readonly string[] | null, e: EtatEnvoiReel): boolean {
-  return e.actif && destinataires !== null && destinataires.length > 0 && destinataires.every((x) => x.trim().toLowerCase() === e.adresse);
+  if (!e.actif || destinataires === null || destinataires.length === 0) return false;
+  const permises = [e.adresse, ...(e.clientEssai ? [e.clientEssai] : [])];
+  return destinataires.every((x) => permises.includes(x.trim().toLowerCase()));
 }
 
 const MARQUE_SORTANT = Symbol.for('svav.garde.fetchSortant');

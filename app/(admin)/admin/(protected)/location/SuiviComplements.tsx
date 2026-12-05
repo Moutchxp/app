@@ -5,6 +5,7 @@ import { CLES_ENVOYABLES, descripteur } from '../../../../lib/location/complemen
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
+import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation, useLecture } from './commun';
 import { ChampComplement, champRempli } from './ChampsComplement';
 import { API_COMPLEMENT } from './complementFormulaire';
@@ -58,21 +59,21 @@ export function SuiviComplements() {
   const [terme, setTerme] = useState('');
   useEffect(() => { const t = setTimeout(() => setTerme(texte.trim()), 250); return () => clearTimeout(t); }, [texte]);
   const { etat, rafraichir } = useLecture<Suivi>(`suivi=1&q=${encodeURIComponent(terme)}`, API_COMPLEMENT);
-  const [filtre, setFiltre] = useState<StatutDemande | null>(null);
+  const [filtre, setFiltre] = useState<StatutDemande | 'a_valider' | null>(null);
   const [ouverte, setOuverte] = useState<number | null>(null);
   useEffect(() => {
     const d = Number(new URLSearchParams(window.location.search).get('demande'));
     if (Number.isInteger(d) && d > 0) setOuverte(d); // eslint-disable-line react-hooks/set-state-in-effect -- la ligne du lien du mail, une fois
   }, []);
   const suivi = etat.etat === 'ok' ? etat.data : null;
-  const lignes = (suivi?.demandes ?? []).filter((d) => filtre === null || d.statut === filtre);
-  const capsule = (k: StatutDemande | null, mot: string, n: number) => (
-    <button key={k ?? 'total'} type="button" className={`vgp-capsule vgp-capsule--${n === 0 ? 'zero' : k === 'retour_partiel' || k === 'arretee' ? 'rouge' : 'vert'}`}
+  const lignes = (suivi?.demandes ?? []).filter((d) => filtre === null || (filtre === 'a_valider' ? d.champs.some((c) => c.etat === 'propose') : d.statut === filtre));
+  const capsule = (k: StatutDemande | 'a_valider' | null, mot: string, n: number) => (
+    <button key={k ?? 'total'} type="button" className={`vgp-capsule vgp-capsule--${n === 0 ? 'zero' : k === 'retour_partiel' || k === 'arretee' || k === 'a_valider' ? 'rouge' : 'vert'}`}
       aria-pressed={filtre === k} onClick={() => setFiltre(k)} data-cpls-compteur={k ?? 'total'}>{mot} · {n}</button>
   );
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_SUIVI_COMPLEMENTS}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
       {etat.etat === 'charge' && <p className="vgp-aide">Chargement…</p>}
@@ -83,13 +84,14 @@ export function SuiviComplements() {
           <div className="cpls-compteurs" data-cpls-compteurs>
             {capsule(null, 'Sollicités au total', suivi.compteurs.total)}
             {ORDRE.map((k) => capsule(k, LIBELLE_STATUT[k], suivi.compteurs[k]))}
+            {capsule('a_valider', 'Valeurs proposées à valider', suivi.compteurs.a_valider)}
           </div>
           <div className="vgp-recherche" role="search">
             <input value={texte} onChange={(e) => setTexte(e.target.value)} placeholder="Chercher un propriétaire, un bien, une adresse, un e-mail" aria-label="Rechercher"
               autoComplete="off" data-cpls-recherche />
             {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setTexte('')} aria-label="Effacer la recherche">×</button>}
           </div>
-          {lignes.length === 0 ? <p className="vgp-aucun-resultat">Aucune demande{filtre !== null ? ` « ${LIBELLE_STATUT[filtre]} »` : ''}{terme !== '' ? ' pour cette recherche' : ''}.</p> : (
+          {lignes.length === 0 ? <p className="vgp-aucun-resultat">Aucune demande{filtre !== null ? ` « ${filtre === 'a_valider' ? 'Valeurs proposées à valider' : LIBELLE_STATUT[filtre]} »` : ''}{terme !== '' ? ' pour cette recherche' : ''}.</p> : (
             <ul className="vgp-liste" data-cpls-liste>
               {lignes.map((d) => (
                 <CarteLigneSuivi key={d.id} classes={`cpls-ligne cpls-ligne--${d.statut}`} donnees={{ 'data-cpls-demande': d.id }} ouvert={ouverte === d.id}
@@ -199,6 +201,8 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
       {d.statut !== 'classee' && (
         <div className="vgp-ligne-boutons"><button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer manuellement</button></div>
       )}
+
+      {d.commentaires.length > 0 && <><h4 className="cpls-h">Commentaires du propriétaire</h4><CommentairesProprietaire commentaires={d.commentaires} /></>}
 
       <h4 className="cpls-h">Historique</h4>
       <ul className="cpls-historique" data-cpls-historique>

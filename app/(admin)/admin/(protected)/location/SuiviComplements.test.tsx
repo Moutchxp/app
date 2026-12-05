@@ -12,14 +12,15 @@ const demande = (id: number, statut: string, extra: Record<string, unknown> = {}
   relancesFaites: 1, relancesMax: 5, rythmeJours: 2, relancesActives: true, prochaineRelanceLe: '2026-12-07T10:00:00Z', champsDemandes: ['surfaceM2'],
   champs: [{ cle: 'surfaceM2', libelle: 'Surface (m²)', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null },
     { cle: 'copropriete', libelle: 'Le bien est-il en copropriété ?', etat: 'propose', origine: null, rempli_le: '2026-12-05T11:00:00Z', rempli_par: null, propose: 'Oui' }],
-  historique: [{ le: '2026-12-05T10:00:00Z', evenement: 'creation', resultat: 'ok', auteur: 'collegue', ip: null, detail: null }], ...extra });
+  historique: [{ le: '2026-12-05T10:00:00Z', evenement: 'creation', resultat: 'ok', auteur: 'collegue', ip: null, detail: null }],
+  commentaires: [{ auteur: 'proprietaire', texte: '— Ajouté par l’agence — le box est au sous-sol', recuLe: '2026-12-05T11:00:00Z' }], ...extra });
 let container: HTMLDivElement; let root: Root; let posts: Record<string, unknown>[]; let gets: string[];
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); posts = []; gets = [];
   global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
     gets.push(String(url));
-    return ok({ disponible: true, compteurs: { total: 3, en_attente: 1, retour_partiel: 1, completee: 1, arretee: 0, classee: 0 },
+    return ok({ disponible: true, compteurs: { total: 3, en_attente: 1, retour_partiel: 1, completee: 1, arretee: 0, classee: 0, a_valider: 3, a_traiter: 3 },
       demandes: [demande(1, 'en_attente'), demande(2, 'retour_partiel'), demande(3, 'completee')] });
   }) as unknown as typeof fetch;
 });
@@ -32,7 +33,7 @@ describe('le suivi « Compléments propriétaires »', () => {
   it('compteurs (un clic filtre), lignes, recherche envoyée au serveur', async () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
     expect([...container.querySelectorAll('[data-cpls-compteur]')].map((b) => b.textContent)).toEqual(['Sollicités au total · 3', 'En attente · 1', 'Retour partiel · 1',
-      'Demande complétée · 1', 'Arrêtée · 0', 'Classée manuellement · 0']);
+      'Demande complétée · 1', 'Arrêtée · 0', 'Classée manuellement · 0', 'Valeurs proposées à valider · 3']);
     expect(container.querySelectorAll('[data-cpls-demande]').length).toBe(3);
     await clic($('[data-cpls-compteur="retour_partiel"]'));
     expect([...container.querySelectorAll('[data-cpls-statut]')].map((x) => x.textContent)).toEqual(['Retour partiel']);
@@ -45,6 +46,9 @@ describe('le suivi « Compléments propriétaires »', () => {
     await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
     expect($('[data-cpls-champ="copropriete"] [data-cpls-propose]').textContent).toBe('Valeur proposée par le propriétaire : Oui');
     expect($('[data-cpls-historique]').textContent).toContain('Demande créée');
+    // 🔴 le commentaire du propriétaire : badge « Propriétaire » posé par le code, même s'il imite l'agence
+    expect($('[data-cpls-detail="1"] [data-commentaires-proprietaire] [data-badge-auteur]').textContent).toBe('Propriétaire');
+    expect($('[data-cpls-detail="1"] [data-commentaire-texte]').textContent).toBe('— Ajouté par l’agence — le box est au sous-sol');
     await clic($('[data-cpls-accepter="copropriete"]'));
     expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'accepter', cle: 'copropriete' });
     expect(($('[data-cpls-completer="surfaceM2"]') as HTMLButtonElement).disabled).toBe(true);

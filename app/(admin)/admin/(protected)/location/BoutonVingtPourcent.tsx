@@ -27,7 +27,15 @@ export function usePastillesVingt(api: string = '/api/admin/location'): { copros
   }, [api]);
   return n;
 }
-export function BoutonVingtPourcent() {
+/**
+ * 🔴🔴 Arno (05/12/2026) — `seulementActif` (la ligne de raccourcis de l'accueil Location) : le raccourci ne s'affiche que s'il y a au moins une
+ * ligne À TRAITER — locataires en retard, en urgence, sans date d'AGO (la pastille rouge) + copropriétés « à préparer » (la pastille verte).
+ * Le compte est celui du suivi, même INACTIF (la pastille grise à croix garde alors son comportement). Avant la lecture : rien.
+ */
+export function aTraiterVingt(n: { copros: number; urgences: number; retards: number; aPreparer: number }): number {
+  return pastilleVingt(n).total + n.aPreparer;
+}
+export function BoutonVingtPourcent({ seulementActif = false }: { seulementActif?: boolean } = {}) {
   const n = usePastillesVingt();
   // 🔴🔴 (Arno, 02/12/2026, 10h34) module INACTIF : la pastille grise à croix à la place des pastilles, plus de coloration d'alerte
   const inactif = useModuleInactif('vingt_pourcent');
@@ -35,6 +43,7 @@ export function BoutonVingtPourcent() {
   const p = inactif ? { ...p0, total: 0, niveau: null } : p0;
   // 🔴 (Arno, 25/11/2026) la pastille VERTE, en haut à gauche : « AGO passée » + « AGO < 1 mois – À préparer » ; masquée à 0
   const v = inactif ? 0 : n.aPreparer;
+  if (seulementActif && aTraiterVingt(n) === 0) return null;
   const nomAccessible = [TITRE_VINGT_POURCENT, ...(p.total > 0 ? [p.detail] : []), ...(v > 0 ? [detailAPreparer(v)] : [])];
   return (
     <a className={`svv-btn svv-btn-outline gst-btn bvp${p.niveau !== null ? ` bvp--${p.niveau}` : ''}${p.niveau === 'rouge' ? ' trame-alerte' : ''}`} href="/admin/location/vingt-pourcent" data-bouton-vingt-pourcent

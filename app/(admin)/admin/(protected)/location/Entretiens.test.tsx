@@ -118,7 +118,7 @@ describe('🔴 les boutons : Gestion (colonne de gauche, sous « 20 % à restitu
   });
   it('la Location : « Entretiens » juste après « 20 % à restituer » sur la ligne de titre', () => {
     const src = readFileSync('app/(admin)/admin/(protected)/location/page.tsx', 'utf8');
-    expect(src).toContain('<BoutonVingtPourcent /><BoutonEntretiens />');
+    expect(src).toContain('<BoutonVingtPourcent seulementActif /><BoutonEntretiens seulementActif />'); // 🔴 (05/12/2026) seulement les suivis actifs
   });
   it('les lectures par la route de la tuile (Gestion : la sienne, jamais celle de la Location) ; l’écriture par la Location', () => {
     const g = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');

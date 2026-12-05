@@ -6,7 +6,8 @@ import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprie
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
-  accepterPropose, arreterDemande, classerDemande, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, refuserPropose, relancerMaintenant,
+  accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, nombreATraiter, refuserPropose,
+  relancerMaintenant,
 } from '../../../../../lib/location/complement/suiviRepo';
 
 /**
@@ -31,6 +32,10 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const u = new URL(request.url);
     if (u.searchParams.get('suivi') === '1') return json({ etat: 'ok', data: await lireSuivi(u.searchParams.get('q')) });
+    // 🔴 (Arno, 05/12/2026) la pastille du raccourci de l'accueil, et la fiche du bien (valeurs proposées, commentaires du propriétaire)
+    if (u.searchParams.get('pastille') === '1') return json({ etat: 'ok', data: { aTraiter: await nombreATraiter() } });
+    const fiche = id(u.searchParams.get('fiche'));
+    if (fiche !== null) return json({ etat: 'ok', data: await complementsDuLot(fiche) });
     const lot = id(u.searchParams.get('lot'));
     const ids = lot !== null ? await proprietairesDuLot(lot)
       : (u.searchParams.get('proprietaires') ?? '').split(',').map(id).filter((x): x is number => x !== null).slice(0, 12);

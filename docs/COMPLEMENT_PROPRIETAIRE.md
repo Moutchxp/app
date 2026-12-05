@@ -278,20 +278,28 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 
 ### 6.2 Le recopiage d'une réponse
 
-- Seuls les champs **demandés** et **encore vides** dans la fiche sont recopiés. L'écriture est conditionnelle : `UPDATE …
-  WHERE col IS NULL`.
-- Un champ rempli par l'agence entre-temps garde la valeur de l'agence. Celle du propriétaire devient « valeur proposée par le
-  propriétaire », à accepter ou à refuser dans le suivi.
-- L'adresse de résidence n'est recopiée que si la Base Adresse Nationale la retrouve ; sinon elle reste proposée. Les
-  téléphones et e-mails s'ajoutent à la fiche (jamais à la place d'un existant).
-- Chaque valeur garde son origine (agence / propriétaire, date) dans `location_complement_champ`. Le journal de la Gestion
+- **Champs du bien** (surface, copropriété, DPE…) : seuls les champs **demandés** et **encore vides** dans la fiche sont recopiés.
+  L'écriture est conditionnelle : `UPDATE … WHERE col IS NULL`.
+- Un champ du bien rempli par l'agence entre-temps garde la valeur de l'agence. Celle du propriétaire devient « valeur proposée par le
+  propriétaire », à accepter ou à refuser.
+- **Coordonnées du propriétaire** (prénom, adresse de résidence, téléphone, e-mail) : **jamais recopiées directement** (décision
+  d'Arno du 05/12/2026). Elles arrivent toujours en « valeur proposée par le propriétaire ».
+  - Elles s'acceptent ou se refusent en un clic, dans le suivi et sur la fiche du bien.
+  - Accepter un téléphone ou un e-mail l'**ajoute** à la fiche, jamais à la place.
+- Chaque valeur garde son origine (agence / propriétaire, date) dans `location_complement_champ`. Le journal de la fiche du bien
   reçoit une ligne par recopiage.
+- **Classement** :
+  - le propriétaire a répondu à tout ce qui était demandé (recopié, ou proposé à valider) → « Demande complétée » ;
+  - sinon → « Retour partiel ».
+  - Les valeurs proposées restent « à valider » jusqu'à la décision.
 
 ### 6.3 Les commentaires
 
 - Ce que l'agence a écrit n'est JAMAIS envoyé : ni dans le mail, ni dans la page.
-- Ce que le propriétaire écrit est **ajouté à la suite** du commentaire du bien, sous une ligne « — Ajouté par le
-  propriétaire le jj/mm/aaaa — ». Il n'est jamais écrit à la place de l'existant.
+- Ce que le propriétaire écrit est rangé **à part** (`location_complement_commentaire`), avec l'auteur `proprietaire` **posé par le
+  code** et sa date. Il n'est jamais mêlé au commentaire interne du bien. La table est en ajout seul.
+- L'écran l'affiche avec un badge « Propriétaire » produit par le code, **jamais déduit du texte**. Un texte qui imite
+  « — Ajouté par l'agence — » reste affiché comme écrit par le propriétaire, tel quel.
 
 ### 6.4 Les relances
 
@@ -315,6 +323,9 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 - **Expéditeur** : gestion@criterimmo.fr, nom affiché « Gestion », avec la même signature que les mails existants du service gestion
   (`signatureHtmlDeGestion`). L'envoi passe par l'API Gmail (`transportParDefaut`, `avecVerrouTest`), et chaque mail est
   journalisé dans `location_complement_journal`.
+- **Recette, essai réel (05/12/2026)** : `RECETTE_CLIENT_ESSAI` (arnaud.jore@gmail.com) est la seconde et dernière adresse autorisée.
+  - Un mail adressé à elle seule part tel quel, sans aucun préfixe, avec une ligne discrète « Envoi de recette » en bas.
+  - Tout autre mail (copies, notifications, gestion@) va à a.jorel@sansvisavis.com, préfixé.
 - **Recette** : tout mail de ce module est redirigé vers l'adresse de `RECETTE_ENVOI_REEL_VERS` (a.jorel@sansvisavis.com). Les
   destinataires d'origine sont rappelés dans l'objet (« [RECETTE → …] »). Sans cette variable, le mail est simulé. Le garde de
   recette existant (`fetchSortant`) refuse de toute façon tout envoi réel vers une autre adresse.
@@ -352,6 +363,11 @@ Le suivi « Compléments propriétaires » se trouve dans la tuile Location.
   - classer avec un motif.
 
 Chaque action est journalisée avec son auteur.
+
+Il y a aussi un **raccourci** sur l'accueil de la Location (ligne de raccourcis, à droite).
+- Il apparaît seulement s'il y a au moins une demande à traiter : en attente, retour partiel, ou avec une valeur proposée à valider.
+- Sa pastille porte ce nombre.
+- Les autres raccourcis de cette ligne suivent la même règle : chacun ne s'affiche qu'avec au moins une ligne à traiter.
 
 ---
 

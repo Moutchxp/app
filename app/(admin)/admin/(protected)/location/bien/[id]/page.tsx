@@ -3,6 +3,7 @@ import { FicheCommuneLocation } from '../../../gestion/FicheCommune';
 import { LienRetour } from '../../../_composants/EnTetePage';
 import { AlerteIndiceBien } from '../../IndicesLoyers';
 import { BauxEnPlace } from '../../BauxEnPlace';
+import { ComplementsProprietaireFiche } from '../../ComplementsProprietaireFiche';
 import { retourInterne } from '../../../../../../lib/navigation/retour';
 
 /**
@@ -22,7 +23,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         : !gestion ? <>{/* Arno (22/10/2026) — sans la fiche, un « ← Retour » vers la Location. */}<LienRetour href="/admin/location" /><div className="svv-card" style={{ color: 'var(--color-svv-muted)' }}>{REFUS_FICHE_COMMUNE}</div></>
           : id === null ? <><LienRetour href="/admin/location" /><div className="svv-card">Adresse incomplète : identifiant manquant.</div></>
             : <>{/* 🔴 Arno (25/10/2026) — l'alerte « indice manquant » du bail de ce bien, au-dessus de la fiche (rien s'il n'en manque aucun). */}
-              <AlerteIndiceBien lotId={id} parCle={parCle} />{!parCle && <BauxEnPlace lotId={id} />}<FicheCommuneLocation fiche={{ sorte: parCle ? 'bien' : 'lot', id }} {...(retour !== null ? { retour } : {})} /></>}
+              <AlerteIndiceBien lotId={id} parCle={parCle} />{!parCle && <BauxEnPlace lotId={id} />}
+              {/* 🔴🔴 (Arno, 05/12/2026) les valeurs proposées par le propriétaire (Accepter / Refuser) et ses commentaires ; rien à montrer : rien */}
+              {!parCle && <ComplementsProprietaireFiche lotId={id} />}<FicheCommuneLocation fiche={{ sorte: parCle ? 'bien' : 'lot', id }} {...(retour !== null ? { retour } : {})} /></>}
     </section>
   );
 }

@@ -5,8 +5,10 @@
  *   · les valeurs sont REVALIDÉES (liste blanche de la demande, types stricts), puis recopiées dans la fiche UNIQUEMENT pour les champs demandés
  *     et encore VIDES (`UPDATE … WHERE col IS NULL`) ; un champ rempli entre-temps par l'agence garde sa valeur, celle du propriétaire devient
  *     « valeur proposée par le propriétaire » (à accepter ou refuser dans le suivi) ; chaque valeur garde son origine (propriétaire / agence, date) ;
- *   · le commentaire du propriétaire est AJOUTÉ à la suite de celui du bien (« — Ajouté par le propriétaire le jj/mm/aaaa — »), jamais à la place ;
- *   · tout rempli → « Demande complétée » ; sinon « Retour partiel », relances ARRÊTÉES par défaut (le collaborateur décide) ;
+ *   · 🔴🔴 (Arno, 05/12/2026) les COORDONNÉES du propriétaire ne sont jamais recopiées : « valeurs proposées » à accepter ou refuser (suivi, fiche) ;
+ *   · le commentaire du propriétaire est rangé À PART (table des commentaires, auteur « propriétaire » posé par le code, date), jamais mêlé au
+ *     commentaire interne du bien ;
+ *   · réponse à tout ce qui était demandé (recopié ou proposé) → « Demande complétée » ; sinon « Retour partiel », relances ARRÊTÉES par défaut ;
  *   · accusé de réception au propriétaire ; notification au collaborateur (copie gestion@) avec ce qui manque encore et le lien du suivi.
  * « NE PLUS RECEVOIR CES RAPPELS » : arrêtée (refus des relances), collaborateur prévenu.
  * RELANCES : de 9 h à 19 h (Paris), jamais le dimanche, au rythme choisi, dans la limite du maximum ; chaque relance porte un NOUVEAU lien (le jeton
@@ -41,15 +43,6 @@ export const COLONNES_BIEN: Record<string, { colonne: string; sorte: 'texte' | '
   chauffage: { colonne: 'chauffage', sorte: 'texte' }, dpeClasse: { colonne: 'dpe_classe', sorte: 'texte' }, dpeDate: { colonne: 'dpe_date', sorte: 'date' },
   assurancePno: { colonne: 'assurance_pno', sorte: 'bool' }, pnoDateAnniversaire: { colonne: 'pno_date_anniversaire', sorte: 'date' },
 };
-
-const dateFr = (d: Date): string => d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
-/** La marque d'un commentaire du propriétaire, ajoutée à la suite (jamais à la place). PUR. */
-export const enteteCommentaireProprietaire = (d: Date): string => `— Ajouté par le propriétaire le ${dateFr(d)} —`;
-/** Le commentaire du bien après l'ajout du propriétaire. PUR. */
-export function commentaireAjoute(avant: string | null, texte: string, d: Date): string {
-  const bloc = `${enteteCommentaireProprietaire(d)}\n${texte}`;
-  return avant === null || avant.trim() === '' ? bloc : `${avant.replace(/\s+$/, '')}\n\n${bloc}`;
-}
 
 /** Une valeur normalisée, revenue en texte de formulaire (pour la revalider avec les mêmes règles). PUR. */
 export function versChamps(valeurs: Record<string, unknown>): Record<string, string> {
@@ -152,13 +145,14 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
       await journaliser(q, { demandeId: d.id, evenement: 'reponse_refusee', resultat: v.ok ? 'commentaire' : v.raison });
       return { d, sorte: 'refusee' as const, recus: [] as string[], proposes: [] as string[], commentaire: false };
     }
-    // 2. RECOPIER le bien (champ par champ, seulement s'il est encore vide).
+    // 2. RECOPIER le bien (champ par champ, seulement s'il est encore vide). 🔴🔴 (Arno, 05/12/2026) les COORDONNÉES du propriétaire (prénom,
+    //    adresse de résidence, téléphone, e-mail) ne sont JAMAIS recopiées : « valeur proposée par le propriétaire », à accepter ou refuser.
     const recus: string[] = [];
     const proposes: string[] = [];
     const changementsBien: { champ: string; avant: string; apres: string }[] = [];
     const identite: Record<string, ValeurNormalisee> = {};
     for (const [cle, val] of Object.entries(v.valeurs)) {
-      if (descripteur(cle)?.cible === 'proprietaire') { identite[cle] = val; continue; }
+      if (descripteur(cle)?.cible === 'proprietaire') { identite[cle] = val; proposes.push(cle); continue; }
       if (d.lot_id === null) continue;
       if (await recopierBien(q, d.lot_id, cle, val)) { recus.push(cle); changementsBien.push({ champ: libelle(cle), avant: '—', apres: lisible(val) }); }
       else proposes.push(cle);
@@ -171,15 +165,11 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
       await q(`UPDATE location_complement_champ SET etat = 'propose', valeur_proposee = $3::jsonb, rempli_le = now() WHERE demande_id = $1 AND cle = $2`,
         [d.id, cle, JSON.stringify(v.valeurs[cle])]);
     }
-    // 3. Le COMMENTAIRE : ajouté à la suite (le bien ; sans bien, la note de la fiche du propriétaire).
+    // 3. Le COMMENTAIRE (🔴🔴 Arno, 05/12/2026) : rangé À PART, auteur « propriétaire » posé par le code, avec sa date — jamais mêlé au commentaire
+    //    interne du bien ; l'écran le montre avec un badge « Propriétaire » produit par le code, jamais déduit du texte (qui peut imiter l'agence).
     if (com.texte !== null) {
-      if (d.lot_id !== null) {
-        await q(`UPDATE gestion_annuaire_lot SET commentaire = $2 WHERE id = $1`, [d.lot_id,
-          commentaireAjoute((await q<{ c: string | null }>('SELECT commentaire AS c FROM gestion_annuaire_lot WHERE id = $1 FOR UPDATE', [d.lot_id])).rows[0]?.c ?? null, com.texte, maintenant)]);
-      } else {
-        await q(`UPDATE gestion_annuaire_proprietaire SET note = $2 WHERE id = $1`, [d.proprietaire_id,
-          commentaireAjoute((await q<{ c: string | null }>('SELECT note AS c FROM gestion_annuaire_proprietaire WHERE id = $1 FOR UPDATE', [d.proprietaire_id])).rows[0]?.c ?? null, com.texte, maintenant)]);
-      }
+      await q(`INSERT INTO location_complement_commentaire (demande_id, lot_id, proprietaire_id, texte, recu_le) VALUES ($1, $2, $3, $4, $5)`,
+        [d.id, d.lot_id, d.proprietaire_id, com.texte, maintenant]);
     }
     await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ recus, proposes, commentaire: com.texte !== null })]);
     return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien };
@@ -195,34 +185,16 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     await notifier(d, { sorte: 'arret', recus: [], manquants: await restants(d), proposes: [], commentaire: false }, deps);
     return true;
   }
-  // 4. L'IDENTITÉ du propriétaire (hors transaction : la fiche a ses propres contrôles, l'adresse passe par la Base Adresse Nationale).
   const recus = [...issue.recus];
   const proposes = [...issue.proposes];
-  if (Object.keys(issue.identite ?? {}).length > 0) {
-    const id = issue.identite!;
-    const r = await completerIdentite(d.proprietaire_id, {
-      ...(typeof id.prenom === 'string' ? { prenom: id.prenom } : {}),
-      ...(typeof id.adresseResidence === 'object' ? { adresseResidence: id.adresseResidence as AdresseSaisie } : {}),
-      ...(typeof id.telephone === 'string' ? { telephone: id.telephone } : {}),
-      ...(typeof id.email === 'string' ? { email: id.email } : {}),
-    }, AUTEUR_PROPRIETAIRE);
-    for (const cle of r.ecrits) {
-      recus.push(cle);
-      await query(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', rempli_le = now(), rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`,
-        [d.id, cle, AUTEUR_PROPRIETAIRE.libelle]);
-    }
-    for (const cle of r.proposes) {
-      proposes.push(cle);
-      await query(`UPDATE location_complement_champ SET etat = 'propose', valeur_proposee = $3::jsonb, rempli_le = now() WHERE demande_id = $1 AND cle = $2`,
-        [d.id, cle, JSON.stringify(id[cle])]);
-    }
-  }
   if (d.lot_id !== null && issue.changementsBien!.length > 0) {
     await journaliserBien(d.lot_id, { titre: 'Compléments envoyés par le propriétaire' }, issue.changementsBien!, AUTEUR_PROPRIETAIRE).catch(() => undefined);
   }
-  // 5. Le CLASSEMENT : tout rempli → complétée ; sinon retour partiel, relances ARRÊTÉES par défaut.
-  const manquants = await restants(d);
-  const complete = manquants.length === 0 && proposes.length === 0;
+  // 5. Le CLASSEMENT : le propriétaire a répondu à TOUT ce qui était demandé (recopié, ou proposé à valider) → complétée ; sinon retour
+  //    partiel, relances ARRÊTÉES par défaut. Les valeurs proposées restent « à valider » (compteur du suivi, raccourci) jusqu'à la décision.
+  const { rows: enProposition } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat = 'propose'`, [d.id]);
+  const manquants = (await restants(d)).filter((c) => !enProposition.some((x) => x.cle === c));
+  const complete = manquants.length === 0;
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET statut = $2, relances_actives = false, prochaine_relance_le = NULL, clos_le = CASE WHEN $2 = 'completee' THEN now() ELSE clos_le END
       WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id, complete ? 'completee' : 'retour_partiel']);

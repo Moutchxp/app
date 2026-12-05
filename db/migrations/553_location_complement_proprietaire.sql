@@ -84,6 +84,27 @@ CREATE TABLE IF NOT EXISTS location_complement_champ (
 );
 COMMENT ON TABLE location_complement_champ IS 'État de chaque champ demandé (demandé, reçu du propriétaire, rempli par l''agence, proposé, refusé) et son origine — migration 553.';
 
+-- 🔴🔴 (Arno, 05/12/2026) LE COMMENTAIRE DU PROPRIÉTAIRE : rangé À PART (jamais dans le commentaire interne du bien), son auteur posé par le CODE
+-- (toujours « proprietaire »), sa date ; l'écran l'affiche avec un badge « Propriétaire » produit par le code, jamais déduit du texte. Ni modifié ni effacé.
+CREATE TABLE IF NOT EXISTS location_complement_commentaire (
+  id bigserial PRIMARY KEY,
+  demande_id bigint NOT NULL REFERENCES location_complement_demande(id),
+  lot_id bigint REFERENCES gestion_annuaire_lot(id),
+  proprietaire_id bigint NOT NULL REFERENCES gestion_annuaire_proprietaire(id),
+  auteur text NOT NULL DEFAULT 'proprietaire' CHECK (auteur = 'proprietaire'),
+  texte text NOT NULL CHECK (length(btrim(texte)) BETWEEN 1 AND 4000),
+  recu_le timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS location_complement_commentaire_lot ON location_complement_commentaire (lot_id, recu_le);
+COMMENT ON TABLE location_complement_commentaire IS 'Commentaires écrits par le PROPRIÉTAIRE dans la page sécurisée (auteur posé par le code) — migration 553.';
+CREATE OR REPLACE FUNCTION location_complement_commentaire_immuable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'location_complement_commentaire : ni modification ni suppression';
+END $$;
+DROP TRIGGER IF EXISTS location_complement_commentaire_immuable ON location_complement_commentaire;
+CREATE TRIGGER location_complement_commentaire_immuable BEFORE UPDATE OR DELETE ON location_complement_commentaire
+  FOR EACH ROW EXECUTE FUNCTION location_complement_commentaire_immuable();
+
 CREATE TABLE IF NOT EXISTS location_complement_journal (
   id bigserial PRIMARY KEY,
   demande_id bigint REFERENCES location_complement_demande(id),
@@ -246,6 +267,7 @@ REVOKE ALL ON FUNCTION complement_public_lire(bytea, text, text, text) FROM PUBL
 REVOKE ALL ON FUNCTION complement_public_deposer(bytea, text, jsonb, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION complement_public_journaliser(bytea, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION location_complement_journal_immuable() FROM PUBLIC;
+REVOKE ALL ON FUNCTION location_complement_commentaire_immuable() FROM PUBLIC;
 
 -- ══ LE RÔLE DÉDIÉ ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 DO $$

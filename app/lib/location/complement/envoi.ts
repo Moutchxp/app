@@ -16,19 +16,30 @@ import { etatRecette } from '../../recette/modeEtat';
 export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string }
 export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true } | { ok: false; motif: string };
 
-/** Les destinataires effectifs : en RECETTE, l'adresse d'essai seule (objet annoté) ; sinon tels quels. PUR. */
+/** La ligne discrète ajoutée en bas d'un mail parti pour de vrai au client d'essai (recette). */
+export const PIED_RECETTE = 'Envoi de recette';
+
+/**
+ * Les destinataires effectifs. RECETTE : un mail adressé au SEUL client d'essai (`RECETTE_CLIENT_ESSAI`, Arno 05/12/2026) part tel quel — même
+ * objet qu'un vrai envoi, une ligne « Envoi de recette » en bas ; tout autre mail (copies, notifications, gestion@, un autre propriétaire) part
+ * vers l'adresse d'essai INTERNE (`RECETTE_ENVOI_REEL_VERS`), objet annoté. Sans adresse d'essai : aucun destinataire (simulé). PUR.
+ */
 export function destinatairesEffectifs(m: MailComplement, env: Record<string, string | undefined>, machine = ''):
-  { a: string[]; cc: string[]; objet: string; redirige: boolean } {
+  { a: string[]; cc: string[]; objet: string; redirige: boolean; pied: boolean } {
   const recette = etatRecette(env, machine).actif;
   const essai = (env.RECETTE_ENVOI_REEL_VERS ?? '').trim().toLowerCase();
+  const client = (env.RECETTE_CLIENT_ESSAI ?? '').trim().toLowerCase();
   const cc = m.cc ?? [];
+  const tous = [...m.a, ...cc].map((x) => x.trim().toLowerCase());
+  if (recette && essai !== '' && client !== '' && tous.length > 0 && tous.every((x) => x === client)) {
+    return { a: [client], cc: [], objet: m.objet, redirige: false, pied: true };
+  }
   if (recette && essai !== '') {
-    const origine = [...m.a, ...cc].join(', ');
-    return { a: [essai], cc: [], objet: `[RECETTE → ${origine}] ${m.objet}`, redirige: true };
+    return { a: [essai], cc: [], objet: `[RECETTE → ${[...m.a, ...cc].join(', ')}] ${m.objet}`, redirige: true, pied: false };
   }
   // recette sans adresse d'essai : AUCUN destinataire réel (le mail est simulé ici même, sans compter sur la garde réseau)
-  if (recette) return { a: [], cc: [], objet: `[RECETTE] ${m.objet}`, redirige: false };
-  return { a: m.a, cc, objet: m.objet, redirige: false };
+  if (recette) return { a: [], cc: [], objet: `[RECETTE] ${m.objet}`, redirige: false, pied: false };
+  return { a: m.a, cc, objet: m.objet, redirige: false, pied: false };
 }
 
 export async function envoyerMailComplement(m: MailComplement, deps: { transport?: TransportDemande; env?: Record<string, string | undefined> } = {}): Promise<IssueMail> {
@@ -42,7 +53,9 @@ export async function envoyerMailComplement(m: MailComplement, deps: { transport
     const expediteur = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
     const domaine = expediteur.split('@')[1] ?? 'criterimmo.fr';
     const r = await (deps.transport ?? transportParDefaut(env)).envoyer({
-      de: expediteur, deNom: 'Gestion', a: d.a, cc: d.cc, cci: [], objet: d.objet, corps: m.texte, corpsHtml: m.html,
+      de: expediteur, deNom: 'Gestion', a: d.a, cc: d.cc, cci: [], objet: d.objet,
+      corps: d.pied ? `${m.texte}\n\n${PIED_RECETTE}` : m.texte,
+      corpsHtml: d.pied ? `${m.html}<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9aa0a6">${PIED_RECETTE}</p>` : m.html,
       messageId: fabriquerMessageId(domaine, randomBytes(12).toString('hex'), new Date()),
     });
     return r.ok ? { ok: true, a: d.a, redirige: d.redirige } : { ok: false, motif: r.motif };

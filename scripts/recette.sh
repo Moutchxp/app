@@ -17,9 +17,11 @@ BASE=svav_recette
 #   RECETTE_URL_PUBLIQUE=https://<nom>.trycloudflare.com → adresse des liens des mails (GESTION_URL_APPLICATION, la même variable qu'en
 #                                                          production) et nom d'hôte admis par le serveur de développement (RECETTE_ORIGINES_DEV) ;
 #   RECETTE_ENVOI_REEL_VERS=<adresse>                    → l'exception d'envoi réel (cf. app/lib/recette/garde.ts), base svav_recette seulement.
-APPEL_URL_PUBLIQUE="${RECETTE_URL_PUBLIQUE:-}"; APPEL_ENVOI_REEL="${RECETTE_ENVOI_REEL_VERS:-}"
+APPEL_URL_PUBLIQUE="${RECETTE_URL_PUBLIQUE:-}"; APPEL_ENVOI_REEL="${RECETTE_ENVOI_REEL_VERS:-}"; APPEL_CLIENT_ESSAI="${RECETTE_CLIENT_ESSAI:-}"
 set -a; . ./.env; [[ -f .env.local ]] && . ./.env.local; set +a
 RECETTE_ENVOI_REEL_VERS="$APPEL_ENVOI_REEL"
+# 🔴 Arno (05/12/2026) — RECETTE_CLIENT_ESSAI=<adresse> : la boîte qui joue le CLIENT (essai réel), seconde et dernière adresse permise.
+RECETTE_CLIENT_ESSAI="$APPEL_CLIENT_ESSAI"
 if [[ -n "$APPEL_URL_PUBLIQUE" ]]; then
   if [[ ! "$APPEL_URL_PUBLIQUE" =~ ^https://[a-z0-9-]+\.trycloudflare\.com/?$ ]]; then
     echo "⛔ RECETTE_URL_PUBLIQUE doit être une adresse https://<nom>.trycloudflare.com : rien n'est lancé."; exit 1
@@ -41,6 +43,6 @@ if [[ -n "$RECETTE_ENVOI_REEL_VERS" ]]; then
 else
   echo "▶ RECETTE — base : $(psql "$DATABASE_URL" -X -At -c 'select current_database()') — aucun envoi réel."
 fi
-export DATABASE_URL SVAV_RECETTE=1 NEXT_TURBO=0 RECETTE_ENVOI_REEL_VERS
+export DATABASE_URL SVAV_RECETTE=1 NEXT_TURBO=0 RECETTE_ENVOI_REEL_VERS RECETTE_CLIENT_ESSAI
 [[ -n "$APPEL_URL_PUBLIQUE" ]] && export GESTION_URL_APPLICATION RECETTE_ORIGINES_DEV
 exec node_modules/.bin/next dev

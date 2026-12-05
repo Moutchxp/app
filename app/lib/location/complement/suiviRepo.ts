@@ -17,14 +17,27 @@ import { COLONNES_BIEN, envoyerRelance, reclasserDemandesOuvertes } from './trai
 
 export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
 export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null; propose: string | null }
+/** Un commentaire du PROPRIÉTAIRE : l'auteur est posé par le code (jamais lu dans le texte). */
+export interface CommentaireProprietaire { auteur: 'proprietaire'; texte: string; recuLe: string }
 export interface EvenementSuivi { le: string; evenement: string; resultat: string | null; auteur: string | null; ip: string | null; detail: Record<string, unknown> | null }
 export interface DemandeSuivi {
   id: number; statut: StatutDemande; motifArret: string | null; classementMotif: string | null;
   lotId: number | null; proprietaireId: number; proprietaire: string; email: string; adresse: string | null;
   creeLe: string; creePar: string; dernierMailLe: string | null; relancesFaites: number; relancesMax: number | null; rythmeJours: number;
   relancesActives: boolean; prochaineRelanceLe: string | null; champsDemandes: string[]; champs: ChampSuivi[]; historique: EvenementSuivi[];
+  commentaires: CommentaireProprietaire[];
 }
-export interface Compteurs { total: number; en_attente: number; retour_partiel: number; completee: number; arretee: number; classee: number }
+export interface Compteurs { total: number; en_attente: number; retour_partiel: number; completee: number; arretee: number; classee: number;
+  /** les demandes qui ont au moins une valeur proposée par le propriétaire, à accepter ou refuser */ a_valider: number;
+  /** 🔴 (Arno, 05/12/2026) « à traiter » : en attente, retour partiel, ou une valeur proposée à valider (sans doublon) — la pastille du raccourci */ a_traiter: number }
+
+/** Le nombre de demandes « à traiter » (le raccourci de l'accueil Location : visible seulement au-delà de 0). */
+export const SQL_A_TRAITER = `SELECT count(*)::int AS n FROM location_complement_demande d WHERE d.statut IN ('en_attente', 'retour_partiel')
+  OR EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = d.id AND c.etat = 'propose')`;
+export async function nombreATraiter(): Promise<number> {
+  const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
+  return ok ? (await query<{ n: number }>(SQL_A_TRAITER)).rows[0]?.n ?? 0 : 0;
+}
 
 const lisible = (v: unknown): string | null => {
   if (v === null || v === undefined) return null;
@@ -39,11 +52,13 @@ const lisible = (v: unknown): string | null => {
 /** La liste du suivi (la plus récente d'abord), filtrée par la recherche, et les compteurs (de tout, sans filtre). */
 export async function lireSuivi(recherche: string | null): Promise<{ disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
-  const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0 };
+  const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0 };
   if (!ok) return { disponible: false, compteurs: vide, demandes: [] };
   const { rows: c } = await query<{ statut: StatutDemande; n: number }>(`SELECT statut, count(*)::int AS n FROM location_complement_demande GROUP BY statut`);
   const compteurs = { ...vide };
   for (const r of c) { compteurs[r.statut] = r.n; compteurs.total += r.n; }
+  compteurs.a_valider = (await query<{ n: number }>(`SELECT count(DISTINCT demande_id)::int AS n FROM location_complement_champ WHERE etat = 'propose'`)).rows[0]?.n ?? 0;
+  compteurs.a_traiter = (await query<{ n: number }>(SQL_A_TRAITER)).rows[0]?.n ?? 0;
   const terme = (recherche ?? '').trim().slice(0, 100);
   const { rows } = await query<Record<string, unknown>>(`
     SELECT d.id::text AS id, d.statut, d.motif_arret, d.classement_motif, d.lot_id::text AS lot_id, d.proprietaire_id::text AS proprietaire_id,
@@ -62,6 +77,8 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   const { rows: jo } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
     `SELECT demande_id::text AS d, le::text AS le, evenement, resultat, auteur_libelle, ip, detail FROM location_complement_journal
       WHERE demande_id = ANY($1::bigint[]) ORDER BY le DESC, id DESC`, [ids]);
+  const { rows: co } = ids.length === 0 ? { rows: [] as Record<string, unknown>[] } : await query<Record<string, unknown>>(
+    `SELECT demande_id::text AS d, texte, recu_le::text AS recu_le FROM location_complement_commentaire WHERE demande_id = ANY($1::bigint[]) ORDER BY recu_le, id`, [ids]);
   const demandes: DemandeSuivi[] = rows.map((r) => ({
     id: Number(r.id), statut: r.statut as StatutDemande, motifArret: (r.motif_arret as string | null) ?? null, classementMotif: (r.classement_motif as string | null) ?? null,
     lotId: r.lot_id === null ? null : Number(r.lot_id), proprietaireId: Number(r.proprietaire_id), proprietaire: String(r.proprietaire ?? ''), email: String(r.email),
@@ -74,6 +91,7 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     // l'IP n'est montrée qu'en clair court (sujet de cadence) ; l'agent utilisateur ne quitte pas la base
     historique: jo.filter((x) => x.d === r.id).map((x) => ({ le: String(x.le), evenement: String(x.evenement), resultat: (x.resultat as string | null) ?? null,
       auteur: (x.auteur_libelle as string | null) ?? null, ip: (x.ip as string | null) ?? null, detail: (x.detail as Record<string, unknown> | null) ?? null })),
+    commentaires: co.filter((x) => x.d === r.id).map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.recu_le) })),
   }));
   return { disponible: true, compteurs, demandes };
 }
@@ -258,4 +276,22 @@ export async function relancerMaintenant(demandeId: number, auteur: Auteur): Pro
   }
   if (r.etat === 'completee') return { etat: 'ok', data: { completee: true } };
   return { etat: 'refus', motif: r.motif ?? 'La relance n’est pas partie.' };
+}
+
+/* ══ LA FICHE DU BIEN : les valeurs proposées à valider et les commentaires du propriétaire (Arno, 05/12/2026) ════════════════════════════════ */
+
+export interface ProposeFiche { demandeId: number; cle: string; libelle: string; valeur: string | null; proprietaire: string; recuLe: string | null }
+export async function complementsDuLot(lotId: number): Promise<{ proposes: ProposeFiche[]; commentaires: (CommentaireProprietaire & { proprietaire: string })[] }> {
+  const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_commentaire') IS NOT NULL AS ok`)).rows[0]?.ok === true;
+  if (!ok) return { proposes: [], commentaires: [] };
+  const { rows: p } = await query<Record<string, unknown>>(`SELECT c.demande_id::text AS d, c.cle, c.valeur_proposee AS v, c.rempli_le::text AS le,
+      concat_ws(' ', d.public_prenom, d.public_nom) AS qui
+    FROM location_complement_champ c JOIN location_complement_demande d ON d.id = c.demande_id WHERE d.lot_id = $1 AND c.etat = 'propose' ORDER BY c.rempli_le, c.id`, [lotId]);
+  const { rows: m } = await query<Record<string, unknown>>(`SELECT k.texte, k.recu_le::text AS le, concat_ws(' ', d.public_prenom, d.public_nom) AS qui
+    FROM location_complement_commentaire k JOIN location_complement_demande d ON d.id = k.demande_id WHERE k.lot_id = $1 ORDER BY k.recu_le DESC, k.id DESC LIMIT 50`, [lotId]);
+  return {
+    proposes: p.map((x) => ({ demandeId: Number(x.d), cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), valeur: lisible(x.v),
+      proprietaire: String(x.qui ?? ''), recuLe: (x.le as string | null) ?? null })),
+    commentaires: m.map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.le), proprietaire: String(x.qui ?? '') })),
+  };
 }
