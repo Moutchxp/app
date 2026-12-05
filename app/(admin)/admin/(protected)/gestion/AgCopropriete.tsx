@@ -351,7 +351,7 @@ export function AgDuBien({ lotId, immeuble, sansAdresse, enAttente, onEnAttente 
         ? <FormulairePv immeuble={copro?.cle ?? ''} corrige={null} onFermer={() => setForm(false)} api={API_LOCATION} action="pv-ag"
             onEnregistre={(e) => { setForm(false); if (d !== null) setLu({ q: q as string, data: { ...d, entrees: e } }); }}
             {...(immediat ? {} : { onLocal: (x: SaisiePv) => { setForm(false); onEnAttente([...enAttente, x]); } })} />
-        : <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline gst-btn agc-bouton" onClick={() => setForm(true)} data-agc-ajouter-pv>+ Ajouter un PV d’AG</button></p>}
+        : <p className="agc-ajouter"><button type="button" className="svv-btn svv-btn-outline svv-btn-trame gst-btn agc-bouton" onClick={() => setForm(true)} data-agc-ajouter-pv>+ Ajouter un PV d’AG</button></p>}
       <style>{CSS_AG_COPROPRIETE}</style>
     </div>
   );
