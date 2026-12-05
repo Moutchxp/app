@@ -13,7 +13,7 @@ import {
   LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING, type Famille,
 } from '../bienComplet';
 
-export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
+export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
 export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
 export type CibleChamp = 'bien' | 'proprietaire' | 'annexe';
 
@@ -38,7 +38,14 @@ export interface DescripteurChamp {
    * 🔴 (Arno, 05/12/2026) la RANGÉE : des champs qui vont ensemble, sur leur propre ligne, côte à côte (« DPE » : classe | date ; « PNO » : Oui / Non |
    * date anniversaire ; « construction » : époque | chauffage) — jamais mêlés aux autres. Au téléphone, l'un sous l'autre.
    */
-  rangee?: 'construction' | 'dpe' | 'pno';
+  rangee?: 'construction' | 'dpe' | 'pno' | 'taxe';
+  /**
+   * 🔴🔴 (Arno, 05/12/2026) JAMAIS recopiée automatiquement : la réponse arrive toujours « À valider », et n'est écrite qu'au « Valider » — les données
+   * COMMUNES À L'IMMEUBLE (syndic, digicode, bâtiment, escalier, dernière AG) et la taxe foncière.
+   */
+  aValiderToujours?: true;
+  /** 🔴 (Arno, 05/12/2026) demandable, mais la case « À demander au propriétaire » est DÉCOCHÉE par défaut (précision d'accès, surface extérieure) */
+  decocheParDefaut?: true;
   /** Le champ peut-il être demandé au propriétaire ? (`raison` dit pourquoi, dans le tableau du § 2) */
   envoyable: boolean;
   raison: string;
@@ -56,7 +63,7 @@ export const BLOCS: readonly { bloc: BlocComplement; titre: string }[] = [
 ];
 /** Le titre d'une rangée (aucun pour « construction » : époque et chauffage sur leur ligne, sans titre). */
 export const TITRES_RANGEES: Record<NonNullable<DescripteurChamp['rangee']>, string | null> = {
-  construction: null, dpe: 'DPE', pno: 'Assurance propriétaire non occupant (PNO)',
+  construction: null, dpe: 'DPE', pno: 'Assurance propriétaire non occupant (PNO)', taxe: 'Taxe foncière (dernier avis)',
 };
 /** Le titre interne (modale) du bloc d'identité : « Vos coordonnées » est le mot de la page du propriétaire. */
 export const TITRE_IDENTITE_INTERNE = 'Le propriétaire';
@@ -77,6 +84,16 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 10, aide: 'Par exemple : RDC, 3, 3e.', envoyable: true, raison: 'Texte court.' },
   // 🔴 (Arno, 05/12/2026 : « tout ce qui manque doit pouvoir être demandé ») le n° de porte du logement / local
   { cle: 'porte', libelle: 'N° de porte', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 20, aide: 'Par exemple : 12, B, gauche.', envoyable: true, raison: 'Texte court.' },
+  // 🔴 (Arno, 05/12/2026) données de l'IMMEUBLE : demandables, jamais recopiées (« À valider », écrites au « Valider »)
+  { cle: 'batiment', libelle: 'Bâtiment', bloc: 'situation', cible: 'bien', type: 'texte', max: 40, aide: 'Par exemple : A, B, Bâtiment 2.', aValiderToujours: true,
+    envoyable: true, raison: 'Registre de l’immeuble : à valider (relié au bâtiment de la copropriété).' },
+  { cle: 'escalier', libelle: 'Cage d’escalier', bloc: 'situation', cible: 'bien', type: 'texte', max: 40, aValiderToujours: true,
+    envoyable: true, raison: 'Commune à l’immeuble : à valider.' },
+  { cle: 'digicode', libelle: 'Code d’accès de l’immeuble (digicode)', bloc: 'situation', cible: 'bien', type: 'texte', max: 15,
+    aide: 'Le code de la porte d’entrée. S’il n’y en a pas, laissez vide et dites-le dans le champ Commentaires.', aValiderToujours: true,
+    envoyable: true, raison: 'Registre des digicodes de l’immeuble : à valider (jamais à la place d’un code connu).' },
+  { cle: 'precisionAcces', libelle: 'Précision d’accès', bloc: 'situation', cible: 'bien', type: 'texte', max: 200, aide: 'Par exemple : porte au fond de la cour.',
+    decocheParDefaut: true, envoyable: true, raison: 'Texte de 200 car. ; « À demander » décochée par défaut.' },
   { cle: 'ascenseur', libelle: 'Ascenseur', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
   // ── Le bien ──
   { cle: 'typeLogement', libelle: 'Type de logement', bloc: 'bien', cible: 'bien', familles: ['logement'], type: 'liste',
@@ -91,6 +108,8 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'nombrePieces', libelle: 'Nombre de pièces', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'entier', envoyable: true, raison: 'Entier de 1 à 50.' },
   { cle: 'surfaceHabitableM2', libelle: 'Surface habitable (m²)', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'nombre', envoyable: true, raison: 'Nombre positif.' },
   { cle: 'surfaceCarrezM2', libelle: 'Surface Carrez/Boutin (m²)', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'nombre', envoyable: true, raison: 'Nombre positif.' },
+  { cle: 'surfaceExterieureM2', libelle: 'Surface extérieure (m²)', bloc: 'bien', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'nombre', aide: 'Balcon, terrasse, jardin.',
+    decocheParDefaut: true, envoyable: true, raison: 'Nombre positif ; « À demander » décochée par défaut.' },
   { cle: 'surfaceM2', libelle: 'Surface (m²)', bloc: 'bien', cible: 'bien', familles: ['parking'], type: 'nombre', envoyable: true, raison: 'Nombre positif.' },
   // ── Copropriété ──
   { cle: 'copropriete', libelle: 'Le bien est-il en copropriété ?', bloc: 'copropriete', cible: 'bien', type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
@@ -98,8 +117,10 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     envoyable: true, raison: 'Texte court.' },
   { cle: 'idFiscal', libelle: 'Identifiant fiscal du bien', bloc: 'copropriete', cible: 'bien', type: 'texte', max: 40,
     aide: 'Il figure sur l’avis de taxe foncière (12 chiffres en général).', envoyable: true, raison: 'Texte de 40 caractères au plus.' },
-  { cle: 'syndic', libelle: 'Syndic', bloc: 'copropriete', cible: 'bien', type: 'texte', envoyable: false,
-    raison: 'Se choisit dans notre annuaire des syndics (registre interne).' },
+  { cle: 'syndic', libelle: 'Syndic (nom du cabinet)', bloc: 'copropriete', cible: 'bien', type: 'texte', max: 120, aValiderToujours: true, envoyable: true,
+    raison: 'Commun à l’immeuble : à valider ; rattaché au syndic de notre annuaire qui porte ce nom.' },
+  { cle: 'derniereAg', libelle: 'Date de la dernière assemblée générale', bloc: 'copropriete', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
+    raison: 'Commune à l’immeuble : à valider.' },
   { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'liste',
     options: [{ valeur: 'proprietaire', libelle: 'Propriétaire' }, { valeur: 'agence', libelle: 'Agence' }], envoyable: false,
     raison: 'Organisation interne (agence / propriétaire).' },
@@ -116,8 +137,13 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     rangee: 'pno', envoyable: true, raison: 'Oui / Non.' },
   { cle: 'pnoDateAnniversaire', libelle: 'Assurance PNO : date anniversaire du contrat', bloc: 'caracteristiques', cible: 'bien', type: 'date',
     aide: 'Seulement si vous avez une assurance PNO.', rangee: 'pno', envoyable: true, raison: 'Date valide.' },
+  // 🔴 (Arno, 05/12/2026) la taxe foncière : le montant du dernier avis connu et son année, « À valider »
+  { cle: 'taxeFonciereMontant', libelle: 'Taxe foncière : montant du dernier avis (€)', bloc: 'caracteristiques', cible: 'bien', type: 'montant', rangee: 'taxe',
+    aValiderToujours: true, envoyable: true, raison: 'Montant en euros : à valider avec son année.' },
+  { cle: 'taxeFonciereAnnee', libelle: 'Taxe foncière : année de l’avis', bloc: 'caracteristiques', cible: 'bien', type: 'annee', rangee: 'taxe',
+    aValiderToujours: true, envoyable: true, raison: 'Année de l’avis : à valider avec le montant.' },
   { cle: 'entretien', libelle: 'Entretien à prévoir', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', envoyable: false,
-    raison: 'Liste structurée (chaudière, ramonage, dates, périodicités) : à compléter par l’agence en v1.' },
+    raison: 'PLUS TARD (Arno, 05/12/2026) : liste structurée (chaudière, ramonage, dates, périodicités), à compléter par l’agence.' },
 ];
 
 const PAR_CLE = new Map(CATALOGUE.map((d) => [d.cle, d]));
@@ -196,7 +222,8 @@ export interface EtatBien {
   famille: Famille | null;
   etage?: unknown; porte?: unknown; ascenseur?: unknown; typeLogement?: unknown; typeLocal?: unknown; parkingType?: unknown; parkingSituation?: unknown; meuble?: unknown;
   nombrePieces?: unknown; surfaceHabitableM2?: unknown; surfaceCarrezM2?: unknown; surfaceM2?: unknown; copropriete?: unknown; numLotCopro?: unknown;
-  idFiscal?: unknown; syndic?: unknown; chargesCopro?: unknown; epoqueConstruction?: unknown; chauffage?: unknown; dpeClasse?: unknown; dpeDate?: unknown;
+  idFiscal?: unknown; syndic?: unknown; chargesCopro?: unknown; batiment?: unknown; escalier?: unknown; digicode?: unknown; precisionAcces?: unknown;
+  surfaceExterieureM2?: unknown; derniereAg?: unknown; taxeFonciereMontant?: unknown; taxeFonciereAnnee?: unknown; epoqueConstruction?: unknown; chauffage?: unknown; dpeClasse?: unknown; dpeDate?: unknown;
   assurancePno?: unknown; pnoDateAnniversaire?: unknown; entretien?: unknown;
 }
 /** Ce qu'on sait du propriétaire. */
@@ -217,7 +244,7 @@ export function manquesBien(b: EtatBien): string[] {
     if (d.familles !== undefined && !d.familles.includes(famille)) continue;
     // Les champs conditionnels : demandés tant que la condition n'est pas fausse (le propriétaire peut répondre aux deux d'un coup).
     if ((d.cle === 'numLotCopro' || d.cle === 'syndic' || d.cle === 'chargesCopro') && copro === false) continue;
-    if ((d.cle === 'syndic' || d.cle === 'chargesCopro') && copro !== true) continue;
+    if ((d.cle === 'syndic' || d.cle === 'chargesCopro' || d.cle === 'derniereAg' || d.cle === 'batiment' || d.cle === 'escalier') && copro !== true) continue;
     if (d.cle === 'pnoDateAnniversaire' && pno === false) continue;
     if (d.cle === 'dpeDate' && b.dpeClasse === DPE_NON_SOUMIS) continue;
     const v = (b as unknown as Record<string, unknown>)[d.cle];
@@ -317,9 +344,20 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
       const n = Number(s);
       return n > 0 && n <= 100_000 ? { ok: true, valeur: n } : { ok: false, motif: 'Un nombre de m² positif.' };
     }
+    case 'montant': {
+      const s = t.replace(/[\s  €]/g, '').replace(',', '.');
+      if (!/^\d{1,8}(\.\d{1,2})?$/.test(s)) return { ok: false, motif: 'Un montant en euros, par exemple 1 250,50.' };
+      const n = Number(s);
+      return n <= 10_000_000 ? { ok: true, valeur: n } : { ok: false, motif: 'Un montant de 10 000 000 € au plus.' };
+    }
+    case 'annee': {
+      if (!/^\d{4}$/.test(t)) return { ok: false, motif: 'Une année sur 4 chiffres.' };
+      const n = Number(t); const an = Number(aujourdhui.slice(0, 4));
+      return n >= 1990 && n <= an + 1 ? { ok: true, valeur: n } : { ok: false, motif: `Une année de 1990 à ${an + 1}.` };
+    }
     case 'date': {
       if (!dateValide(t)) return { ok: false, motif: 'Une date valide.' };
-      if (d.cle === 'dpeDate' && t > aujourdhui) return { ok: false, motif: 'La date du diagnostic ne peut pas être dans le futur.' };
+      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg') && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
       return { ok: true, valeur: t };
     }
     case 'email': {
@@ -332,7 +370,10 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
     }
     case 'texte': {
       if (t.length > (d.max ?? 100)) return { ok: false, motif: `${d.max ?? 100} caractères au plus.` };
-      return { ok: true, valeur: d.cle === 'idFiscal' ? t.replace(/\s+/g, '') : t };
+      if (d.cle === 'digicode' && !/^[A-Za-z0-9#*]{1,15}$/.test(t.replace(/\s+/g, ''))) return { ok: false, motif: 'Le code : chiffres, lettres, # ou *.' };
+      if (d.cle === 'idFiscal') return { ok: true, valeur: t.replace(/\s+/g, '') };
+      if (d.cle === 'digicode' || d.cle === 'batiment' || d.cle === 'escalier') return { ok: true, valeur: (d.cle === 'digicode' ? t.replace(/\s+/g, '') : t).toLocaleUpperCase('fr-FR') };
+      return { ok: true, valeur: t };
     }
     default:
       return { ok: false, motif: 'Champ inconnu.' };
@@ -446,4 +487,21 @@ export function rangees(champs: readonly DescripteurChamp[]): { rangee: Descript
     else r.push({ rangee: d.rangee ?? null, titre: d.rangee !== undefined ? TITRES_RANGEES[d.rangee] : null, champs: [d] });
   }
   return r;
+}
+
+/* ══ 🔴🔴 « CLASSER DÉFINITIVEMENT » : LES MOTIFS PROPOSÉS (Arno, 05/12/2026), dans cet ordre ; un seul choix ═══════════════════════════════════════ */
+export const MOTIFS_CLASSEMENT = [
+  'Informations déjà saisies dans la fiche du bien', 'Informations reçues par téléphone', 'Informations reçues par texto', 'Informations reçues par e-mail',
+  'Le propriétaire ne souhaite pas répondre', 'Le bien n’est plus en gestion',
+] as const;
+export const AUTRE_MOTIF = 'Autre motif';
+/** Le motif à enregistrer : un motif de la liste, ou « Autre motif : <texte> » (texte obligatoire, 300 car. au plus en tout) ; sinon `null`. PUR. */
+export function motifClassementValide(brut: unknown): string | null {
+  if (typeof brut !== 'string') return null;
+  const t = brut.trim();
+  if ((MOTIFS_CLASSEMENT as readonly string[]).includes(t)) return t;
+  const m = /^Autre motif\s*:\s*([\s\S]+)$/.exec(t);
+  if (m === null) return null;
+  const texte = m[1]!.replace(/\s+/g, ' ').trim();
+  return texte === '' || /[<>]/.test(texte) || `${AUTRE_MOTIF} : ${texte}`.length > 300 ? null : `${AUTRE_MOTIF} : ${texte}`;
 }

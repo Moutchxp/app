@@ -1,0 +1,219 @@
+/**
+ * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS — UN SEUL GESTE : « VALIDER » (OU « REFUSER ») (Arno, 05/12/2026) ═════════════════════════════════════════════════
+ *
+ * Toute valeur reçue du propriétaire a UN état : « À valider » (rouge). Deux cas en base :
+ *   · recopiée dans la fiche à la réception (le champ était vide) : `etat = 'recu'`, pas encore validée (`pris_en_compte_le` vide) ;
+ *   · jamais recopiée (coordonnées, données communes à l'immeuble, taxe foncière, champ déjà rempli) : `etat = 'propose'`.
+ * « Valider » : la première est simplement marquée validée ; la seconde est ÉCRITE dans la fiche à ce moment-là, par l'écriture existante de sa donnée
+ * (fiche du propriétaire, colonne du bien, fiche de l'annexe, bâtiment, registre des digicodes, AG de l'immeuble, annuaire des syndics, taxe foncière).
+ * Elle passe en VERT (« Validé le … par … »). « Refuser » : une valeur recopiée est RETIRÉE de la fiche (le champ retrouve sa valeur d'avant, vide), et la
+ * valeur refusée reste lisible dans le suivi (barrée, « Refusé le … par … ») ; tout est journalisé, rien n'est perdu.
+ */
+import { query, withTransaction } from '../../db/client';
+import type { Auteur } from '../../gestion/gestes';
+import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
+import { ecrireDigicodesDuBien, realignerBatimentDuBien } from '../../gestion/digicodesBienRepo';
+import { RefusDigicode } from '../../gestion/digicodesRepo';
+import { rapprocherNoms } from '../../gestion/doublonSyndic';
+import { journaliser as journaliserBien } from '../encartBienRepo';
+import { DPE_NON_SOUMIS } from '../bienComplet';
+import { syndicsConnus } from '../creationBienRepo';
+import { immeubleAgDuLot, enregistrerAg } from '../immeubleAgRepo';
+import { rattacherSyndicAuBien } from '../syndicLocationRepo';
+import { enregistrerAnneeTf } from '../taxeFonciereRepo';
+import { ecrireAnnexe } from './annexesRepo';
+import { descripteur, libelleComplet, lireCleAnnexe, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { completerIdentite, journaliser, lireLot } from './demandeRepo';
+import { aDemanderEncore, COLONNES_BIEN, reclasserDemandesOuvertes } from './traitementRepo';
+
+export type IssueValidation = { etat: 'ok'; data: { valides: string[]; refus: { cle: string; motif: string }[] } } | { etat: 'refus'; motif: string };
+
+interface DemandeV { id: number; lot_id: number | null; proprietaire_id: number; statut: string; champs: string[] }
+async function lireDemandeV(id: number): Promise<DemandeV | null> {
+  const { rows } = await query<{ id: string; lot_id: string | null; proprietaire_id: string; statut: string; champs: string[] }>(
+    'SELECT id::text, lot_id::text, proprietaire_id::text, statut, champs FROM location_complement_demande WHERE id = $1', [id]);
+  const r = rows[0];
+  return r === undefined ? null : { id: Number(r.id), lot_id: r.lot_id === null ? null : Number(r.lot_id), proprietaire_id: Number(r.proprietaire_id), statut: r.statut, champs: r.champs };
+}
+const lisible = (v: unknown): string => (v === null || v === undefined ? '—' : typeof v === 'boolean' ? (v ? 'Oui' : 'Non')
+  : typeof v === 'object' ? `${(v as AdresseSaisie).voie}, ${(v as AdresseSaisie).codePostal} ${(v as AdresseSaisie).commune}` : String(v));
+
+/** Les valeurs « À valider » d'une demande (toutes, ou une clé). */
+async function aValider(id: number, cle: string | null): Promise<{ cle: string; etat: 'recu' | 'propose'; v: ValeurNormalisee }[]> {
+  const { rows } = await query<{ cle: string; etat: 'recu' | 'propose'; v: ValeurNormalisee }>(`SELECT cle, etat, valeur_proposee AS v FROM location_complement_champ
+    WHERE demande_id = $1 AND ($2::text IS NULL OR cle = $2)
+      AND (etat = 'propose' OR (etat = 'recu' AND origine = 'proprietaire' AND pris_en_compte_le IS NULL)) ORDER BY id`, [id, cle]);
+  return rows;
+}
+
+/**
+ * ÉCRIRE une valeur dans la fiche (à la validation d'une valeur jamais recopiée, ou quand l'agence complète une rubrique « à valider toujours »).
+ * Rend `null` (écrite) ou le motif du refus (rien d'écrit). `toutes` : les autres valeurs reçues de la demande (la taxe foncière s'écrit en paire).
+ */
+export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee, auteur: Auteur, toutes: ReadonlyMap<string, ValeurNormalisee> = new Map()): Promise<string | null> {
+  const desc = descripteur(cle);
+  if (desc === undefined) return 'Champ inconnu.';
+  // le PROPRIÉTAIRE : sa fiche
+  if (desc.cible === 'proprietaire') {
+    if (cle === 'prenom' || cle === 'adresseResidence') {
+      const champs = cle === 'prenom' ? { prenom: String(v) } : { adresse: (v as AdresseSaisie).voie, codePostal: (v as AdresseSaisie).codePostal, commune: (v as AdresseSaisie).commune };
+      const r = await modifierPersonne('proprietaire', d.proprietaire_id, champs, auteur);
+      return r.etat === 'ok' ? null : ('motif' in r ? r.motif : 'Refusé par la fiche du propriétaire.');
+    }
+    const r = await completerIdentite(d.proprietaire_id, { [cle]: v } as never, auteur);
+    return r.ecrits.includes(cle) ? null : (r.motifs.join(' ') || 'Refusé par la fiche du propriétaire.');
+  }
+  if (d.lot_id === null) return 'Cette demande ne vise aucun bien.';
+  const lotId = d.lot_id;
+  const journal = async (avant: string | null, titre = 'Valeur du propriétaire, validée'): Promise<void> => {
+    await journaliserBien(lotId, { titre }, [{ champ: libelleComplet(cle), avant: avant ?? '—', apres: lisible(v) }], auteur).catch(() => undefined);
+  };
+  // une ANNEXE de ce bien
+  if (lireCleAnnexe(cle) !== null) {
+    const r = await withTransaction((q) => ecrireAnnexe(q, lotId, cle, v, true));
+    if (!r.ecrit) return 'Cette annexe n’est plus rattachée au bien (ou n’est pas à une autre adresse) : rien n’a été écrit.';
+    await journal(r.avant);
+    return null;
+  }
+  const lot = await lireLot(lotId);
+  const avant = (lot?.etat as unknown as Record<string, unknown> | undefined)?.[cle];
+  switch (cle) {
+    case 'batiment':
+    case 'escalier': {
+      await withTransaction(async (q) => {
+        await q(`UPDATE gestion_annuaire_lot SET ${cle} = $2 WHERE id = $1`, [lotId, String(v).slice(0, 40)]);
+        if (cle === 'batiment') await realignerBatimentDuBien(q, lotId, String(v), auteur);
+      });
+      await journal(avant === null || avant === undefined ? null : String(avant));
+      return null;
+    }
+    case 'digicode': {
+      try {
+        const refus = await withTransaction((q) => ecrireDigicodesDuBien(q, lotId, { batiment: null, batimentConfirme: false, commun: { code: String(v), aucun: false },
+          codeBatiment: null, autres: [] }, 'fiche_bien', auteur));
+        return refus;
+      } catch (e) {
+        return e instanceof RefusDigicode ? e.message : `Le digicode n’a pas pu être enregistré : ${(e as Error).message}`;
+      }
+    }
+    case 'derniereAg': {
+      const i = await immeubleAgDuLot(lotId);
+      if (i === null) return 'Ce bien n’a pas d’immeuble (parking nu) : la date d’AG ne s’y range pas.';
+      const r = await enregistrerAg(i, String(v), lotId, auteur, 'fiche_bien');
+      return r.ok ? null : r.motif;
+    }
+    case 'syndic': {
+      // un syndic déjà rattaché au bien (par l'agence) : la réponse est prise acte, rien n'est remplacé
+      const { rows } = await query<{ s: string | null; adresse: string | null; cp: string | null; commune: string | null }>(
+        'SELECT syndic_id::text AS s, adresse, code_postal AS cp, commune FROM gestion_annuaire_lot WHERE id = $1', [lotId]);
+      if (rows[0]?.s !== null && rows[0]?.s !== undefined) return null;
+      const memes = (await syndicsConnus()).filter((x) => rapprocherNoms(x.nom, String(v)) === 'identique');
+      if (memes.length !== 1) {
+        return memes.length === 0 ? `Aucun syndic « ${String(v)} » dans notre annuaire : rattachez-le depuis la fiche du bien (bloc Syndic), puis validez.`
+          : `Plusieurs syndics s’appellent « ${String(v)} » : choisissez le bon depuis la fiche du bien (bloc Syndic), puis validez.`;
+      }
+      const r = await rattacherSyndicAuBien(lotId, { id: memes[0]!.id }, { libelle: rows[0]?.adresse ?? '', codePostal: rows[0]?.cp ?? '', commune: rows[0]?.commune ?? '' }, auteur,
+        'le suivi « Compléments propriétaires »');
+      if (!r.ok) return r.motif;
+      await journal(null);
+      return null;
+    }
+    case 'taxeFonciereMontant':
+    case 'taxeFonciereAnnee': {
+      const montant = cle === 'taxeFonciereMontant' ? v : toutes.get('taxeFonciereMontant');
+      const annee = cle === 'taxeFonciereAnnee' ? v : toutes.get('taxeFonciereAnnee');
+      if (montant === undefined || annee === undefined) {
+        return `La taxe foncière se valide avec son ${cle === 'taxeFonciereMontant' ? 'année' : 'montant'} : il manque dans la réponse (saisissez-la dans la fiche du bien).`;
+      }
+      const r = await enregistrerAnneeTf({ lotId, annee, montant, confirmer: true, origine: 'fiche' }, auteur);
+      return r.etat === 'ok' ? null : ('motif' in r ? r.motif : 'La taxe foncière n’a pas pu être enregistrée.');
+    }
+    default: break;
+  }
+  // une colonne du bien : la valeur du propriétaire REMPLACE (la décision du collaborateur), dite dans l'historique du bien
+  if (cle === 'dpeClasse' && v === DPE_NON_SOUMIS) await query(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = true, dpe_classe = NULL, dpe_date = NULL WHERE id = $1`, [lotId]);
+  else if (cle === 'dpeClasse') await query(`UPDATE gestion_annuaire_lot SET dpe_classe = $2, dpe_non_soumis = NULL WHERE id = $1`, [lotId, v]);
+  else {
+    const c = COLONNES_BIEN[cle];
+    if (c === undefined) return 'Ce champ ne s’écrit pas ici.';
+    await query(`UPDATE gestion_annuaire_lot SET ${c.colonne} = $2 WHERE id = $1`, [lotId, v]);
+  }
+  await journal(avant === null || avant === undefined ? null : lisible(avant));
+  return null;
+}
+
+/**
+ * « Valider » une valeur (ou, `cle` nulle, « Tout valider ») : chacune passe en VERT ; une valeur jamais recopiée est écrite dans la fiche à ce moment-là.
+ * Une valeur que la fiche refuse reste « À valider », avec le motif (les autres sont validées). Le classement de la demande est revu ensuite.
+ */
+export async function validerValeurs(id: number, cle: string | null, auteur: Auteur): Promise<IssueValidation> {
+  const d = await lireDemandeV(id);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  const liste = await aValider(id, cle);
+  if (liste.length === 0) return { etat: 'refus', motif: cle === null ? 'Aucune information à valider.' : 'Cette information n’est pas à valider.' };
+  const toutes = new Map((await aValider(id, null)).map((x) => [x.cle, x.v]));
+  const valides: string[] = []; const refus: { cle: string; motif: string }[] = [];
+  const deja = new Set<string>();
+  for (const x of liste) {
+    if (deja.has(x.cle)) continue;
+    const motif = x.etat === 'recu' ? null : await ecrireValeur(d, x.cle, x.v, auteur, toutes).catch((e: unknown) => `Erreur : ${(e as Error).message}`);
+    // la taxe foncière s'écrit EN PAIRE : son autre moitié est validée avec elle
+    const paire = x.etat === 'propose' && (x.cle === 'taxeFonciereMontant' || x.cle === 'taxeFonciereAnnee') && motif === null
+      ? [x.cle, x.cle === 'taxeFonciereMontant' ? 'taxeFonciereAnnee' : 'taxeFonciereMontant'] : [x.cle];
+    if (motif !== null) { refus.push({ cle: x.cle, motif }); continue; }
+    for (const k of paire) {
+      deja.add(k);
+      await query(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', pris_en_compte_le = now(), pris_en_compte_par = $3
+        WHERE demande_id = $1 AND cle = $2 AND (etat = 'propose' OR (etat = 'recu' AND pris_en_compte_le IS NULL))`, [id, k, auteur.libelle]);
+      valides.push(k);
+    }
+  }
+  if (valides.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'valider', resultat: 'ok', auteur, detail: { cles: valides, refus } });
+  await reclasserDemandesOuvertes({ demandeId: id }, auteur);
+  if (valides.length === 0) return { etat: 'refus', motif: refus.map((r) => r.motif).join(' ') };
+  return { etat: 'ok', data: { valides, refus } };
+}
+
+/**
+ * « Refuser » une valeur « À valider » : jamais recopiée → rien dans la fiche ; recopiée à la réception → RETIRÉE de la fiche (le champ retrouve sa valeur
+ * d'avant : vide), seulement si la fiche porte encore cette valeur (une saisie faite depuis n'est jamais écrasée). Barrée dans le suivi, journalisée ;
+ * la rubrique manque de nouveau (une demande « complétée » repasse en « Retour partiel »).
+ */
+export async function refuserValeur(id: number, cle: string, auteur: Auteur): Promise<IssueValidation> {
+  const d = await lireDemandeV(id);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  const [x] = await aValider(id, cle);
+  if (x === undefined) return { etat: 'refus', motif: 'Cette information n’est pas à valider.' };
+  let note: string | null = null;
+  if (x.etat === 'recu' && d.lot_id !== null) {
+    const lotId = d.lot_id;
+    const retire = await withTransaction(async (q) => {
+      const a = lireCleAnnexe(cle);
+      if (a !== null) {
+        const col = a.champ === 'adresse' ? 'adresse' : ({ etage: 'etage', porte: 'porte', numLotCopro: 'num_lot_copro', parkingType: 'parking_type', parkingSituation: 'parking_situation' } as Record<string, string>)[a.champ]!;
+        const val = a.champ === 'adresse' ? (x.v as AdresseSaisie).voie : String(x.v);
+        const { rows } = await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET ${col} = NULL${a.champ === 'adresse' ? ', code_postal = NULL, commune = NULL' : ''}
+          WHERE id = $1 AND ${col}::text = $2 AND id IN (SELECT annexe_id FROM gestion_lot_annexe WHERE parent_id = $3) RETURNING id::text`, [Number(a.repere), val, lotId]);
+        return rows.length > 0;
+      }
+      if (cle === 'dpeClasse' && x.v === DPE_NON_SOUMIS) {
+        return (await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET dpe_non_soumis = NULL WHERE id = $1 AND dpe_non_soumis IS TRUE AND dpe_classe IS NULL RETURNING id::text`, [lotId])).rows.length > 0;
+      }
+      const c = COLONNES_BIEN[cle];
+      if (c === undefined) return false;
+      const egal = c.sorte === 'bool' ? `${c.colonne} = $2::boolean` : c.sorte === 'nombre' || c.sorte === 'entier' ? `${c.colonne}::numeric = $2::numeric` : `${c.colonne}::text = $2::text`;
+      return (await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET ${c.colonne} = NULL WHERE id = $1 AND ${egal} RETURNING id::text`, [lotId, x.v])).rows.length > 0;
+    });
+    if (retire) await journaliserBien(lotId, { titre: 'Valeur du propriétaire refusée (retirée de la fiche)' }, [{ champ: libelleComplet(cle), avant: lisible(x.v), apres: '—' }], auteur).catch(() => undefined);
+    else note = 'La fiche porte désormais une autre valeur (saisie depuis) : elle est gardée.';
+  }
+  await withTransaction(async (q) => {
+    await q(`UPDATE location_complement_champ SET etat = 'refuse', refuse_le = now(), refuse_par = $3, rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`, [id, cle, auteur.libelle]);
+    await journaliser(q, { demandeId: id, evenement: 'refuser', resultat: 'ok', auteur, detail: { cle, valeur: lisible(x.v), ...(note !== null ? { note } : {}) } });
+  });
+  // la rubrique manque de nouveau : une demande « complétée » repasse en « Retour partiel » (les deux choix de la suite s'y offrent)
+  if (d.statut === 'completee' && (await aDemanderEncore(d)).length > 0) {
+    await query(`UPDATE location_complement_demande SET statut = 'retour_partiel', clos_le = NULL WHERE id = $1 AND statut = 'completee'`, [id]);
+  }
+  return { etat: 'ok', data: { valides: [], refus: note === null ? [] : [{ cle, motif: note }] } };
+}

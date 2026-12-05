@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOGUE, CLES_ENVOYABLES, clesDemandables, manquesBien, manquesProprietaire, rubriquesParBloc, validerCommentaire, validerReponse } from './catalogue';
+import { CATALOGUE, CLES_ENVOYABLES, descripteur, clesDemandables, manquesBien, manquesProprietaire, rubriquesParBloc, validerCommentaire, validerReponse } from './catalogue';
 
 /** 🔴🔴 Arno (05/12/2026) — le catalogue des champs d'une demande de compléments : envoyables, complétude, validation stricte. */
 const JOUR = '2026-12-05';
 
 describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
-  it('organisation interne et registres : statut, mandat, syndic, paiement des charges, entretien, commentaire, propriétaires — jamais envoyables', () => {
-    for (const cle of ['syndic', 'chargesCopro', 'entretien']) expect(CLES_ENVOYABLES.has(cle)).toBe(false);
-    for (const cle of ['statut', 'enGestion', 'mandat', 'commentaire', 'proprietaires', 'digicode', 'batiment', 'nom', 'origine', 'note']) {
+  it('organisation interne : statut, mandat, paiement des charges, entretien (plus tard), commentaire, propriétaires — jamais envoyables', () => {
+    // 🔴 (Arno, 05/12/2026) le syndic est désormais demandable (« À valider ») ; l'entretien reste « plus tard »
+    for (const cle of ['chargesCopro', 'entretien']) expect(CLES_ENVOYABLES.has(cle)).toBe(false);
+    // les données communes à l'immeuble : demandables, jamais recopiées (« À valider ») ; précision d'accès et surface extérieure : décochées par défaut
+    for (const cle of ['syndic', 'digicode', 'batiment', 'escalier', 'derniereAg', 'taxeFonciereMontant', 'taxeFonciereAnnee']) {
+      expect(CLES_ENVOYABLES.has(cle)).toBe(true);
+      expect(descripteur(cle)?.aValiderToujours).toBe(true);
+    }
+    for (const cle of ['precisionAcces', 'surfaceExterieureM2']) expect(descripteur(cle)?.decocheParDefaut).toBe(true);
+    for (const cle of ['statut', 'enGestion', 'mandat', 'commentaire', 'proprietaires', 'nom', 'origine', 'note']) {
       expect(CLES_ENVOYABLES.has(cle)).toBe(false);
     }
   });
@@ -15,15 +22,19 @@ describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
     expect(CATALOGUE.some((d) => /fichier|pdf|^piece|justificatif|document/i.test(d.cle) || (d.type as string) === 'fichier')).toBe(false);
   });
   it('une demande ne garde que des clés envoyables, connues, sans doublon', () => {
-    expect(clesDemandables(['prenom', 'syndic', 'inconnu', 'prenom', 12, 'dpeClasse'])).toEqual(['prenom', 'dpeClasse']);
+    expect(clesDemandables(['prenom', 'chargesCopro', 'inconnu', 'prenom', 12, 'dpeClasse'])).toEqual(['prenom', 'dpeClasse']);
   });
 });
 
 describe('complétude', () => {
   it('logement vide : tout ce qui compte manque, dans l’ordre du catalogue ; parking : ses seuls champs', () => {
-    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'porte', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2',
-      'copropriete', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage', 'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire', 'entretien']);
-    expect(manquesBien({ famille: 'parking' })).toEqual(['parkingType', 'parkingSituation', 'surfaceM2', 'copropriete', 'numLotCopro', 'idFiscal', 'assurancePno', 'pnoDateAnniversaire']);
+    // 🔴 (Arno, 05/12/2026) + digicode, précision d'accès, surface extérieure, taxe foncière (bâtiment, escalier, syndic, AG : seulement en copropriété)
+    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'porte', 'digicode', 'precisionAcces', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces', 'surfaceHabitableM2',
+      'surfaceCarrezM2', 'surfaceExterieureM2', 'copropriete', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage', 'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire',
+      'taxeFonciereMontant', 'taxeFonciereAnnee', 'entretien']);
+    expect(manquesBien({ famille: 'parking' })).toEqual(['digicode', 'precisionAcces', 'parkingType', 'parkingSituation', 'surfaceM2', 'copropriete', 'numLotCopro', 'idFiscal',
+      'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
+    expect(manquesBien({ famille: 'logement', copropriete: true })).toEqual(expect.arrayContaining(['batiment', 'escalier', 'syndic', 'derniereAg']));
   });
   it('les conditions : copropriété Non → ni lot ni syndic ; Oui → syndic et charges ; PNO Non → pas de date ; DPE non soumis → pas de date', () => {
     const m = manquesBien({ famille: 'parking', copropriete: false, assurancePno: 'non' });
@@ -86,7 +97,7 @@ describe('validerReponse — liste blanche et types stricts', () => {
 
 describe('rubriques', () => {
   it('regroupées par bloc, dans l’ordre du formulaire, sans les clés non envoyables', () => {
-    expect(rubriquesParBloc(['dpeClasse', 'prenom', 'syndic', 'copropriete']).map((b) => [b.titre, b.champs.map((c) => c.cle)])).toEqual([
+    expect(rubriquesParBloc(['dpeClasse', 'prenom', 'chargesCopro', 'copropriete']).map((b) => [b.titre, b.champs.map((c) => c.cle)])).toEqual([
       ['Vos coordonnées', ['prenom']], ['Copropriété', ['copropriete']], ['Caractéristiques complémentaires', ['dpeClasse']]]);
   });
 });

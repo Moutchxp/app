@@ -7,8 +7,7 @@ import { complementDisponible } from '../../../../../lib/location/complement/pub
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
   accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChampsDemandes, modifierRythme, nombreATraiter, prendreEnCompte, refuserPropose,
-  relancerMaintenant,
-} from '../../../../../lib/location/complement/suiviRepo';
+  relancerMaintenant, continuerDemande, reprendreRelances } from '../../../../../lib/location/complement/suiviRepo';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS AU PROPRIÉTAIRE — LA ROUTE INTERNE (Arno, 05/12/2026 ; docs/COMPLEMENT_PROPRIETAIRE.md) ═══════════════════════
@@ -103,6 +102,11 @@ export async function POST(request: Request): Promise<Response> {
       relancer: () => relancerMaintenant(demandeId!, auteur),
       classer: () => classerDemande(demandeId!, corps.motif, auteur),
       'pris-en-compte': () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
+      // 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE : « Valider » (une valeur) / « Tout valider » (sans clé) ; « Refuser »
+      valider: () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
+      reprendre: () => reprendreRelances(demandeId!, auteur),
+      continuer: () => continuerDemande(demandeId!, { champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [], rythmeJours: corps.rythmeJours,
+        relancesMax: corps.relancesMax, message: corps.message }, auteur),
     };
     const geste = typeof corps.action === 'string' && Object.hasOwn(gestes, corps.action) ? gestes[corps.action] : undefined;
     if (geste !== undefined) {

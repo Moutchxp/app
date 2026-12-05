@@ -71,7 +71,8 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     expect($m('h2')?.textContent).toBe('Il manque des informations');
     expect($m('[data-resume-manques]')?.textContent).toContain('Le bien : type de parking, situation du parking, surface (m²)');
     expect([...modale()!.querySelectorAll('[data-demander]')].map((c) => [(c as HTMLInputElement).dataset.demander, (c as HTMLInputElement).checked]))
-      .toEqual([['bien-bien', true], ['bien-copropriete', true], ['bien-caracteristiques', true]]);
+      // (05/12/2026) + « Adresse et situation du bien loué » : le digicode et la précision d'accès sont désormais demandables
+      .toEqual([['bien-situation', true], ['bien-bien', true], ['bien-copropriete', true], ['bien-caracteristiques', true]]);
     // le destinataire unique (complet) et son adresse ; le rythme par défaut
     expect($m('[data-email-destinataire]')?.textContent).toBe('À : Paul DUPONT <paul.dupont@exemple.test>');
     expect($m('[data-rythme]')?.textContent).toContain('Tous les 2 jours');
@@ -92,7 +93,8 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     expect(posts.map((p) => [p.url, p.corps.action])).toEqual([['/api/admin/location', 'creer-bien'], ['/api/admin/location/complement', 'creer']]);
     expect((posts[0]!.corps.logement as Record<string, unknown>).surfaceM2).toBe('12,5');
     expect(posts[1]!.corps).toMatchObject({ lotId: 9, destinataire: { id: 1 }, email: 'paul.dupont@exemple.test', rythmeJours: 2, relancesMax: 5, message: 'Merci de votre aide.' });
-    expect(posts[1]!.corps.champs).toEqual(['parkingType', 'parkingSituation', 'copropriete', 'numLotCopro', 'idFiscal']);
+    // (05/12/2026) le digicode est demandable ; la précision d'accès ne part pas (« À demander » décochée par défaut)
+    expect(posts[1]!.corps.champs).toEqual(['digicode', 'parkingType', 'parkingSituation', 'copropriete', 'numLotCopro', 'idFiscal']);
     const succes = document.querySelector('[data-modale-issue="succes"]') as HTMLElement;
     expect(succes.querySelector('h2')?.textContent).toBe('✓ Bien enregistré — demande envoyée');
     expect(succes.textContent).toContain('Le bien est enregistré. La demande de compléments a été envoyée à Paul DUPONT <paul.dupont@exemple.test>.');
@@ -163,12 +165,12 @@ describe('la modale seule : destinataire, e-mail, propriétaires', () => {
     expect($m('[data-pourquoi-pas-envoi]')?.textContent).toMatch(/^Aucune information à demander/);
   });
 
-  it('les champs NON envoyables (paiement des charges, syndic, entretien) : à compléter par l’agence, jamais dans la demande', async () => {
+  it('les champs NON envoyables (paiement des charges, entretien) : à compléter par l’agence ; le syndic (🔴 05/12/2026) : demandable, rempli dans le formulaire', async () => {
     const f = await rendre([{ ...A, manques: [] }], ['copropriete', 'syndic', 'chargesCopro']);
     expect($m('[data-agence]')?.textContent).toContain('Paiement des charges de copropriété');
-    expect(modale()!.textContent).toContain('Syndic : à compléter par l’agence, dans le formulaire.');
+    expect($m('[data-dans-formulaire="syndic"]')?.textContent).toBe('Syndic (nom du cabinet) : se remplit dans le formulaire, ou se demande au propriétaire (réponse « À valider »).');
     await clic($m('[data-complement-envoyer]')!);
-    expect((f.mock.calls[0]![0] as ResultatModale).envoi!.champs).toEqual(['copropriete']);
+    expect((f.mock.calls[0]![0] as ResultatModale).envoi!.champs).toEqual(['copropriete', 'syndic']);
   });
 
   it('propriétaire seul (aucun champ du bien) : seulement son identité', async () => {

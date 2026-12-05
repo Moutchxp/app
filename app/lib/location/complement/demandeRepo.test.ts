@@ -23,6 +23,8 @@ vi.mock('../../db/client', () => {
     if (s.includes('FROM gestion_annuaire_lot WHERE id = $1')) return { rows: Number(params[0]) === 9 ? [base.lot] : [] };
     if (s.includes('FROM gestion_annuaire_contact')) return { rows: [] };
     if (s.includes('FROM gestion_lot_annexe')) return { rows: [] }; // (05/12/2026) les annexes du bien : aucune ici
+    // (05/12/2026) les lectures de l'AG de l'immeuble et de la taxe foncière (lireLot) : aucune ici
+    if (/information_schema|to_regclass|gestion_location_taxe_fonciere|gestion_copropriete|gestion_immeuble_ag|SELECT immeuble, adresse, categorie/.test(s)) return { rows: [] };
     base.ecritures.push({ sql: s, params });
     if (s.includes('INSERT INTO location_complement_demande')) return { rows: [{ id: '5' }] };
     if (s.includes('INSERT INTO location_complement_jeton')) return { rows: [{ id: '7' }] };

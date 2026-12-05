@@ -87,6 +87,10 @@ COMMENT ON TABLE location_complement_champ IS 'État de chaque champ demandé (d
 -- (aucune ligne existante n'est touchée), posé aussi sur une base où la table existait déjà.
 ALTER TABLE location_complement_champ DROP CONSTRAINT IF EXISTS location_complement_champ_cle_check;
 ALTER TABLE location_complement_champ ADD CONSTRAINT location_complement_champ_cle_check CHECK (cle ~ '^[a-zA-Z0-9_]{1,64}$');
+-- (05/12/2026) UN SEUL GESTE « Valider » / « Refuser » : qui a refusé une valeur du propriétaire, et quand (« Refusé le … par … ») ; la valeur refusée reste
+-- dans `valeur_proposee` (rien n'est perdu). Colonnes AJOUTÉES seulement.
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS refuse_le timestamptz;
+ALTER TABLE location_complement_champ ADD COLUMN IF NOT EXISTS refuse_par text CHECK (refuse_par IS NULL OR length(refuse_par) <= 200);
 
 -- 🔴🔴 (Arno, 05/12/2026, après l'essai réel) la CIVILITÉ dans l'instantané (la salutation « Bonjour Madame Nom, ») ; le « PRIS EN COMPTE » d'une valeur
 -- reçue du propriétaire (elle reste signalée en rouge jusque-là ; ensuite, une mention discrète « Propriétaire » garde son origine).

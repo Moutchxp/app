@@ -53,61 +53,126 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect(bandes.map((b) => [...b.classList].find((c) => c.startsWith('vgp-teinte--')))).toEqual(['vgp-teinte--preparer', 'vgp-teinte--urgence', 'vgp-teinte--attente', 'vgp-teinte--faites']);
     // repliées par défaut ; une flèche (summary) déplie
     expect(bandes.every((b) => !(b.querySelector('details') as HTMLDetailsElement).open)).toBe(true);
-    // « Valeurs proposées à valider » et « Pris en compte en attente » : sur la bande ET sur la ligne (l'information ne disparaît pas)
-    expect([...bandes[0]!.querySelectorAll('[data-cpls-badge]')].map((x) => x.textContent)).toEqual(['Valeurs proposées à valider · 1', 'Pris en compte en attente · 1']);
-    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => (x as HTMLElement).dataset.cplsBadgeLigne)).toEqual(['a_valider', 'pris_en_compte']);
+    // 🔴 (Arno, 05/12/2026) UN SEUL badge « À valider · N » : sur la bande (demandes) ET sur la ligne (informations)
+    expect([...bandes[0]!.querySelectorAll('[data-cpls-badge]')].map((x) => x.textContent)).toEqual(['À valider · 1']);
+    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => x.textContent)).toEqual(['À valider · 2']);
     // « Classées définitivement » : arrêtées et classées à la main, le MOTIF sur chaque ligne
     expect([...bandes[3]!.querySelectorAll('[data-cpls-motif]')].map((x) => x.textContent))
-      .toEqual(['Arrêtée — Envoi d’essai vers une adresse erronée', 'Classée manuellement — Vendu']);
+      .toEqual(['Arrêtée — Envoi d’essai vers une adresse erronée', 'Classée définitivement — Vendu']);
     // la recherche : envoyée au serveur ; les catégories qui contiennent un résultat se déplient d'elles-mêmes
     await act(async () => { const i = $('[data-cpls-recherche]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, 'DUPONT'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 300)); }); await calmer();
     expect(gets.at(-1)).toContain('suivi=1&q=DUPONT');
     expect(([...container.querySelectorAll('[data-cpls-categorie] details')] as HTMLDetailsElement[]).map((d) => d.open)).toEqual([true, true, true, true]);
   });
-  it('ligne dépliée : synthèse par nature (4 cartes), états distincts, rouge jusqu’au « Pris en compte », saisie sur place, barre d’actions, commentaire du propriétaire', async () => {
+  it('🔴 (Arno, 05/12/2026) ligne dépliée : un seul état « À valider » (Valider / Refuser), « Validé » en vert, « Refusé » barré ; saisie sur place ; commentaire du propriétaire', async () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
     await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
-    // les natures (cartes) dans l'ordre, chacune avec ses rubriques
     expect([...container.querySelectorAll('[data-cpls-detail="1"] [data-cpls-nature]')].map((n) => (n as HTMLElement).dataset.cplsNature))
       .toEqual(['coordonnees', 'bien', 'copropriete', 'caracteristiques']);
     const etat = (cle: string) => ($(`[data-cpls-champ="${cle}"]`) as HTMLElement).dataset.cplsEtatAffiche;
-    expect(['surfaceM2', 'copropriete', 'idFiscal', 'dpeClasse', 'chauffage', 'prenom'].map(etat)).toEqual(['demande', 'propose', 'recu_nouveau', 'recu_pris', 'agence', 'refuse']);
-    expect($('[data-cpls-champ="idFiscal"] [data-cpls-etat]').textContent).toBe('✉ Reçu du propriétaire');
-    expect($('[data-cpls-champ="idFiscal"] [data-cpls-valeur-proprio]').textContent).toContain('Fourni par le propriétaire le 05/12/2026');
-    expect($('[data-cpls-champ="dpeClasse"] [data-cpls-valeur-pris]').textContent).toBe('C Propriétaire');
-    expect($('[data-cpls-champ="dpeClasse"] [data-cpls-valeur-proprio]')).toBeNull();
+    // proposée ET recopiée non validée : le même « À valider » ; validée : « Validé » ; refusée : « Refusé »
+    expect(['surfaceM2', 'copropriete', 'idFiscal', 'dpeClasse', 'chauffage', 'prenom'].map(etat)).toEqual(['demande', 'a_valider', 'a_valider', 'valide', 'agence', 'refuse']);
+    expect($('[data-cpls-champ="idFiscal"] [data-cpls-etat]').textContent).toBe('✉ À valider');
+    expect($('[data-cpls-champ="copropriete"] [data-cpls-etat]').textContent).toBe('✉ À valider');
+    expect($('[data-cpls-champ="idFiscal"] [data-cpls-valeur-proprio]').textContent).toContain('Reçu du propriétaire le 05/12/2026');
+    expect($('[data-cpls-champ="dpeClasse"] [data-cpls-etat]').textContent).toBe('✓ Validé');
+    expect($('[data-cpls-champ="dpeClasse"] [data-cpls-valeur-valide]').textContent).toBe('✓ CValidé le 05/12/2026 par collegue');
     expect($('[data-cpls-champ="chauffage"] [data-cpls-etat]').textContent).toBe('✓ Complété par l’agence');
-    expect($('[data-cpls-champ="prenom"] .cpls-barre-texte').textContent).toBe('Jean');
-    // « Pris en compte » (une valeur) et « Tout prendre en compte »
-    await clic($('[data-cpls-pris="idFiscal"]'));
-    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'pris-en-compte', cle: 'idFiscal' });
-    await clic($('[data-cpls-tout-pris]'));
-    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'pris-en-compte' });
-    // accepter une proposition
-    await clic($('[data-cpls-accepter="copropriete"]'));
-    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'accepter', cle: 'copropriete' });
-    // la saisie par l'agence : fermée par défaut, ouverte sur place, Enregistrer / Annuler
-    expect($('[data-cpls-saisie="surfaceM2"]')).toBeNull();
+    expect($('[data-cpls-champ="prenom"] [data-cpls-valeur-refusee]').textContent).toContain('Jean');
+    // plus de « Pris en compte » ni d'« Accepter » : « Valider » / « Refuser » sur chaque valeur à valider
+    expect(container.querySelector('[data-cpls-pris], [data-cpls-accepter], [data-cpls-tout-pris]')).toBeNull();
+    await clic($('[data-cpls-valider="idFiscal"]'));
+    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'valider', cle: 'idFiscal' });
+    await clic($('[data-cpls-refuser="copropriete"]'));
+    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'refuser', cle: 'copropriete' });
+    // la saisie par l'agence : fermée par défaut, ouverte sur place
     await clic($('[data-cpls-ouvrir-completer="surfaceM2"]'));
     await act(async () => { const i = $('[data-cpls-saisie="surfaceM2"] input') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, '12'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await clic($('[data-cpls-completer="surfaceM2"]'));
     expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'completer', cle: 'surfaceM2', valeurs: { surfaceM2: '12' } });
-    // la barre d'actions : rien n'a disparu (relancer, rubriques, rythme, historique, arrêter, classer)
-    expect([...$('[data-cpls-barre]').querySelectorAll('button')].map((b) => b.textContent)).toEqual(expect.arrayContaining(['Relancer maintenant', 'Rubriques demandées', 'Rythme',
-      'Historique', 'Arrêter les relances', 'Classer manuellement']));
-    await clic($('[data-cpls-ouvrir-historique]'));
-    expect($('[data-cpls-historique]').textContent).toContain('Demande créée');
-    await clic($('[data-cpls-relancer]'));
-    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'relancer' });
     // 🔴 le commentaire du propriétaire : encadré distinct, badge posé par le code, même s'il imite l'agence
     expect($('[data-cpls-commentaires] [data-badge-auteur]').textContent).toBe('Propriétaire');
     expect($('[data-cpls-commentaires] [data-commentaire-texte]').textContent).toBe('— Ajouté par l’agence — le box est au sous-sol');
-    await clic($('[data-cpls-classer]'));
-    const classer = [...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Classer') as HTMLButtonElement;
-    expect(classer.disabled).toBe(true);
-    await act(async () => { const i = document.querySelector('[data-cpls-motif]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, 'reçu par téléphone'); i.dispatchEvent(new Event('input', { bubbles: true })); });
-    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Classer')!);
-    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'classer', motif: 'reçu par téléphone' });
+  });
+
+  it('🔴 étape 1 « Valider les informations reçues » : « Tout valider », avec la confirmation « Valider les N informations reçues ? »', async () => {
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
+    const e1 = $('[data-cpls-detail="1"] [data-cpls-etape="1"]');
+    expect(e1.querySelector('h4')?.textContent).toBe('1Valider les informations reçues');
+    expect(e1.textContent).toContain('2 informations à valider. Chaque ligne a aussi ses propres boutons « Valider » et « Refuser ».');
+    await clic(e1.querySelector('[data-cpls-tout-valider]')!);
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('Valider les 2 informations reçues ?');
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Tout valider')!);
+    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'valider' });
+  });
+
+  it('🔴 « Tout valider » en partie refusé par la fiche : le motif est DIT (la valeur reste « À valider »), la liste se relit', async () => {
+    const lectures = gets.length;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { valides: ['idFiscal'], refus: [{ cle: 'copropriete', motif: 'Refus de la fiche (essai).' }] } }) } as unknown as Response; }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 1, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 1, a_traiter: 1 }, demandes: [demande(1, 'en_attente')] });
+    }) as unknown as typeof fetch;
+    await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
+    await clic($('[data-cpls-detail="1"] [data-cpls-tout-valider]'));
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Tout valider')!);
+    expect($('[data-cpls-refus]').textContent).toBe('Validé : 1. Reste à valider — Le bien est-il en copropriété ? : Refus de la fiche (essai).');
+    expect(gets.length).toBeGreaterThan(lectures + 1);
+  });
+
+  it('🔴 étape 2, « En attente » : relancer, rythme, rubriques, arrêter (la ligne reste En attente) / reprendre, classer définitivement ; « Historique » en lien discret', async () => {
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
+    const e2 = $('[data-cpls-detail="1"] [data-cpls-etape="2"]');
+    expect(e2.querySelector('h4')?.textContent).toBe('2Suite de la demande');
+    expect([...e2.querySelectorAll('[data-cpls-barre] button')].map((b) => b.textContent))
+      .toEqual(['Relancer maintenant', 'Rythme', 'Rubriques demandées', 'Arrêter les relances', 'Classer définitivement']);
+    await clic(e2.querySelector('[data-cpls-relancer]')!);
+    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'relancer' });
+    await clic(e2.querySelector('[data-cpls-arreter]')!);
+    expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('La demande reste « En attente »');
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Arrêter les relances')!);
+    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'arreter' });
+    await clic($('[data-cpls-detail="1"] [data-cpls-ouvrir-historique]'));
+    expect($('[data-cpls-historique]').textContent).toContain('Demande créée');
+  });
+
+  it('🔴 étape 2, « Retour partiel » avec des manques : « Classer définitivement » (motifs) ou « Continuer à demander » (rubriques manquantes, rythme, message)', async () => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 1, a_traiter: 1 },
+        demandes: [demande(2, 'retour_partiel', { relancesActives: false, aDemander: ['surfaceM2'] })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($('[data-cpls-demande="2"] [data-vgp-deplier]'));
+    const e2 = $('[data-cpls-detail="2"] [data-cpls-etape="2"]');
+    expect(e2.textContent).toContain('Il manque encore 1 information : Surface (m²).');
+    expect([...e2.querySelectorAll('[data-cpls-choix] strong')].map((x) => x.textContent)).toEqual(['Classer définitivement', 'Continuer à demander les informations manquantes']);
+    // ② continuer : seules les informations encore manquantes, pré-cochées ; « Relancer le propriétaire »
+    await clic(e2.querySelector('[data-cpls-continuer]')!);
+    // la rubrique manquante pré-cochée ; une valeur REFUSÉE (le prénom) peut se redemander, décochée
+    expect([...e2.querySelectorAll('[data-cpls-continuer-rubriques] label')].map((l) => [l.textContent?.trim(), (l.querySelector('input') as HTMLInputElement).checked]))
+      .toEqual([['Surface (m²)', true], ['Prénom', false]]);
+    await act(async () => { const t = e2.querySelector('[data-cpls-continuer-message]') as HTMLTextAreaElement; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(t, 'Merci !'); t.dispatchEvent(new Event('input', { bubbles: true })); });
+    await clic(e2.querySelector('[data-cpls-relancer-proprietaire]')!);
+    expect(posts.at(-1)).toEqual({ demandeId: 2, action: 'continuer', champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5', message: 'Merci !' });
+    // ① classer : la liste des motifs, dans l'ordre ; « Classer » grisé tant qu'aucun motif ; « Autre motif » exige son texte
+    await clic(e2.querySelector('[data-cpls-classer]')!);
+    expect([...document.querySelectorAll('[data-cpls-motif-choix]')].map((x) => (x as HTMLInputElement).dataset.cplsMotifChoix)).toEqual([
+      'Informations déjà saisies dans la fiche du bien', 'Informations reçues par téléphone', 'Informations reçues par texto', 'Informations reçues par e-mail',
+      'Le propriétaire ne souhaite pas répondre', 'Le bien n’est plus en gestion', 'Autre motif']);
+    const bouton = () => [...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Classer') as HTMLButtonElement;
+    expect(bouton().disabled).toBe(true);
+    await clic(document.querySelector('[data-cpls-motif-choix="Autre motif"]')!);
+    expect(bouton().disabled).toBe(true);
+    await clic(document.querySelector('[data-cpls-motif-choix="Informations déjà saisies dans la fiche du bien"]')!);
+    expect(bouton().disabled).toBe(false);
+    await clic(bouton());
+    expect(posts.at(-1)).toEqual({ demandeId: 2, action: 'classer', motif: 'Informations déjà saisies dans la fiche du bien' });
   });
 });

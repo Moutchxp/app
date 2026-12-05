@@ -41,7 +41,8 @@ export const LIBELLE_SUR_FICHE: Record<string, string> = {
 };
 
 type Lu = { proposes: ProposeFiche[]; commentaires: (CommentaireProprietaire & { proprietaire: string })[] };
-const ContexteValeurs = createContext<{ lu: Lu | null; agir: (action: 'accepter' | 'refuser' | 'pris-en-compte', demandeId: number, cle: string | null) => Promise<void>; enCours: boolean } | null>(null);
+type ActionFiche = 'valider' | 'refuser';
+const ContexteValeurs = createContext<{ lu: Lu | null; agir: (action: ActionFiche, demandeId: number, cle: string | null) => Promise<void>; enCours: boolean } | null>(null);
 
 /** La lecture partagée par le bloc du haut et les champs de la fiche (UNE lecture ; un geste relit tout). Sans le droit Location : rien. */
 export function ValeursProprietaireFiche({ lotId, children }: { lotId: number; children?: React.ReactNode }) {
@@ -50,12 +51,17 @@ export function ValeursProprietaireFiche({ lotId, children }: { lotId: number; c
   const lu = etat.etat === 'ok' ? etat.data : null;
   const [enCours, setEnCours] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
-  const agir = async (action: 'accepter' | 'refuser' | 'pris-en-compte', demandeId: number, cle: string | null): Promise<void> => {
+  const agir = async (action: ActionFiche, demandeId: number, cle: string | null): Promise<void> => {
     setEnCours(true); setMotif(null);
     try {
       const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, demandeId, cle: cle ?? '' }) });
-      const d = (await r.json()) as { etat?: string; motif?: string };
-      if (d.etat !== 'ok') setMotif(d.motif ?? 'Refusé.'); else rafraichir();
+      const d = (await r.json()) as { etat?: string; motif?: string; data?: { refus?: { cle: string; motif: string }[] } };
+      if (d.etat !== 'ok') setMotif(d.motif ?? 'Refusé.');
+      else {
+        // 🔴 (05/12/2026) une valeur que la fiche refuse reste « À valider » : le motif est dit
+        if ((d.data?.refus ?? []).length > 0) setMotif((d.data?.refus ?? []).map((x) => x.motif).join(' · '));
+        rafraichir();
+      }
     } catch { setMotif('Le serveur n’a pas répondu : rien n’a été modifié.'); } finally { setEnCours(false); }
   };
   return (
@@ -71,67 +77,86 @@ export function ValeursProprietaireFiche({ lotId, children }: { lotId: number; c
   );
 }
 
-/** Dans un champ de la fiche (par son libellé) : la valeur du propriétaire, en rouge jusqu'au « Pris en compte », puis la mention discrète. */
-export function MarqueProprietaire({ libelle }: { libelle: string }) {
-  const c = useContext(ContexteValeurs);
-  if (c === null || c.lu === null) return null;
-  const v = c.lu.proposes.filter((p) => LIBELLE_SUR_FICHE[p.cle] === libelle);
-  if (v.length === 0) return null;
+/**
+ * 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE, le même rendu que le suivi : « À valider » (rouge, Valider / Refuser) ; « Validé » (VERT net : coche, « Validé le … par … ») ;
+ * « Refusé » (barré, gris).
+ */
+const etatFiche = (p: ProposeFiche): 'a_valider' | 'valide' | 'refuse' => (p.etat === 'refuse' ? 'refuse' : p.etat === 'recu' && p.prisEnCompte ? 'valide' : 'a_valider');
+function ValeurFiche({ p, c }: { p: ProposeFiche; c: NonNullable<React.ContextType<typeof ContexteValeurs>> }) {
+  const e = etatFiche(p);
+  if (e === 'valide') {
+    return (
+      <span className="cpc-valeur-validee" data-valeur-proprietaire={p.cle} data-etat="valide">
+        <span className="cpc-pastille-validee">✓ Validé</span>
+        <span className="cpc-valeur-validee-texte"><span aria-hidden="true">✓ </span>{p.valeur ?? '—'}</span>
+        <small>Validé le {jour(p.decideLe ?? null)}{p.decidePar ? ` par ${p.decidePar}` : ''}</small>
+      </span>
+    );
+  }
+  if (e === 'refuse') {
+    return (
+      <span className="cpc-valeur-refusee" data-valeur-proprietaire={p.cle} data-etat="refuse">
+        <span className="cpc-barre">{p.valeur ?? '—'}</span>
+        <small>Refusé le {jour(p.decideLe ?? null)}{p.decidePar ? ` par ${p.decidePar}` : ''}</small>
+      </span>
+    );
+  }
   return (
-    <span className="cpc-marques">
-      {v.map((p) => (p.etat === 'recu' && p.prisEnCompte
-        ? <small key={`${p.demandeId}-${p.cle}`} className="cpc-mention" data-mention-proprietaire={p.cle}>Propriétaire</small>
-        : (
-          <span key={`${p.demandeId}-${p.cle}`} className="cpc-valeur-nouvelle" data-valeur-proprietaire={p.cle} data-etat={p.etat}>
-            <span className="cpc-valeur-texte"><span aria-hidden="true">✉ </span>{p.etat === 'propose' ? `Proposé : ${p.valeur ?? '—'}` : p.valeur ?? '—'}</span>
-            <small>{p.etat === 'propose' ? 'Proposé' : 'Fourni'} par le propriétaire le {jour(p.recuLe)}</small>
-            <span className="cpc-boutons">
-              {p.etat === 'propose' ? <>
-                <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={c.enCours} onClick={() => void c.agir('accepter', p.demandeId, p.cle)}>Accepter</button>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('refuser', p.demandeId, p.cle)}>Refuser</button></>
-                : <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('pris-en-compte', p.demandeId, p.cle)}
-                  data-pris-fiche={p.cle}>Pris en compte</button>}
-            </span>
-          </span>
-        )))}
+    <span className="cpc-valeur-nouvelle" data-valeur-proprietaire={p.cle} data-etat="a_valider">
+      <span className="cpc-valeur-texte"><span aria-hidden="true">✉ </span>{p.valeur ?? '—'}</span>
+      <small>À valider · reçu du propriétaire le {jour(p.recuLe)}</small>
+      <span className="cpc-boutons">
+        <button type="button" className="svv-btn svv-btn-primary gst-btn cpc-btn-valider" disabled={c.enCours} onClick={() => void c.agir('valider', p.demandeId, p.cle)} data-valider-fiche={p.cle}>Valider</button>
+        <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('refuser', p.demandeId, p.cle)} data-refuser-fiche={p.cle}>Refuser</button>
+      </span>
     </span>
   );
 }
 
-/** Le bloc en haut de la fiche : les valeurs du propriétaire (même charte), « Tout prendre en compte », et ses commentaires. Rien à montrer : rien. */
+/** Dans un champ de la fiche (par son libellé) : la valeur du propriétaire, à valider (rouge), validée (vert) ; une valeur refusée n'y figure pas. */
+export function MarqueProprietaire({ libelle }: { libelle: string }) {
+  const c = useContext(ContexteValeurs);
+  if (c === null || c.lu === null) return null;
+  const v = c.lu.proposes.filter((p) => LIBELLE_SUR_FICHE[p.cle] === libelle && p.etat !== 'refuse');
+  if (v.length === 0) return null;
+  return <span className="cpc-marques">{v.map((p) => <ValeurFiche key={`${p.demandeId}-${p.cle}`} p={p} c={c} />)}</span>;
+}
+
+/** Le bloc en haut de la fiche : les valeurs du propriétaire (à valider, validées, refusées), « Tout valider » (avec confirmation), et ses commentaires. */
 export function ComplementsProprietaireFiche() {
   const c = useContext(ContexteValeurs);
+  const [confirmer, setConfirmer] = useState<number | null>(null);
   const lu = c?.lu ?? null;
-  if (c === null || lu === null || (lu.proposes.filter((p) => !(p.etat === 'recu' && p.prisEnCompte)).length === 0 && lu.commentaires.length === 0)) return null;
-  const actives = lu.proposes.filter((p) => !(p.etat === 'recu' && p.prisEnCompte));
-  const demandesNouvelles = [...new Set(actives.filter((p) => p.etat === 'recu').map((p) => p.demandeId))];
+  if (c === null || lu === null || (lu.proposes.length === 0 && lu.commentaires.length === 0)) return null;
+  const parDemande = [...new Set(lu.proposes.filter((p) => etatFiche(p) === 'a_valider').map((p) => p.demandeId))];
+  const nombre = (id: number): number => lu.proposes.filter((p) => p.demandeId === id && etatFiche(p) === 'a_valider').length;
   return (
     <section className="svv-card cpc-fiche" data-complements-fiche>
       <h3 className="cpc-titre"><span aria-hidden="true">✉</span> Compléments envoyés par le propriétaire</h3>
-      {actives.length > 0 && (
+      {lu.proposes.length > 0 && (
         <ul className="cpc-proposes">
-          {actives.map((p) => (
-            <li key={`${p.demandeId}-${p.cle}`} data-propose-fiche={p.cle} data-etat={p.etat}>
+          {lu.proposes.map((p) => (
+            <li key={`${p.demandeId}-${p.cle}`} data-propose-fiche={p.cle} data-etat={etatFiche(p)}>
               <span className="cpc-intitule">{descripteur(p.cle)?.type === 'adresse' && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(p.cle)}</span>}<strong>{p.libelle}</strong></span>
-              <span className="cpc-valeur-nouvelle">
-                <span className="cpc-valeur-texte"><span aria-hidden="true">✉ </span>{p.valeur ?? '—'}</span>
-                <small>{p.etat === 'propose' ? 'Proposé — à valider' : 'Fourni'} par le propriétaire le {jour(p.recuLe)}</small>
-              </span>
-              <span className="cpc-boutons">
-                {p.etat === 'propose' ? <>
-                  <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={c.enCours} onClick={() => void c.agir('accepter', p.demandeId, p.cle)} data-accepter-fiche={p.cle}>Accepter</button>
-                  <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('refuser', p.demandeId, p.cle)} data-refuser-fiche={p.cle}>Refuser</button></>
-                  : <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('pris-en-compte', p.demandeId, p.cle)}
-                    data-pris-haut={p.cle}>Pris en compte</button>}
-              </span>
+              <ValeurFiche p={p} c={c} />
             </li>
           ))}
         </ul>
       )}
-      {demandesNouvelles.length > 0 && (
-        <p className="cpc-boutons">{demandesNouvelles.map((id) => (
-          <button key={id} type="button" className="svv-btn svv-btn-outline gst-btn" disabled={c.enCours} onClick={() => void c.agir('pris-en-compte', id, null)}
-            data-tout-pris-fiche={id}>Tout prendre en compte</button>))}</p>
+      {parDemande.length > 0 && (
+        <p className="cpc-boutons">{parDemande.map((id) => (
+          <button key={id} type="button" className="svv-btn svv-btn-primary gst-btn cpc-btn-valider" disabled={c.enCours} onClick={() => setConfirmer(id)}
+            data-tout-valider-fiche={id}>Tout valider ({nombre(id)})</button>))}</p>
+      )}
+      {confirmer !== null && (
+        <div className="cpc-confirmer" role="alertdialog" aria-label="Tout valider" data-confirmer-tout-valider>
+          <p>Valider les {nombre(confirmer)} informations reçues ?</p>
+          <span className="cpc-boutons">
+            <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setConfirmer(null)}>Revenir</button>
+            <button type="button" className="svv-btn svv-btn-primary gst-btn cpc-btn-valider" disabled={c.enCours}
+              onClick={() => { const id = confirmer; setConfirmer(null); void c.agir('valider', id, null); }} data-confirmer-valider>Tout valider</button>
+          </span>
+        </div>
       )}
       {lu.commentaires.length > 0 && <div className="cpc-encadre"><CommentairesProprietaire commentaires={lu.commentaires} /></div>}
       <p className="cpc-lien"><a href="/admin/location/complements">Voir le suivi « Compléments propriétaires »</a></p>
@@ -163,6 +188,16 @@ export const CSS_COMMENTAIRES_PROPRIETAIRE = `
 .cpc-boutons .svv-btn{width:auto;min-height:40px;margin:0;padding:0 12px}
 .cpc-encadre{border:2px solid var(--color-svv-green-ink);border-radius:12px;padding:10px 12px;background:var(--color-svv-green-soft)}
 .cpc-lien{margin:0;font-size:.9rem}
+.cpc-valeur-validee{display:inline-flex;flex-direction:column;gap:2px;padding-left:8px;border-left:4px solid var(--color-svv-green-ink)}
+.cpc-pastille-validee{align-self:flex-start;padding:1px 8px;border-radius:999px;background:var(--color-svv-green-ink);color:var(--color-svv-bg);font-size:.75rem;font-weight:800}
+.cpc-valeur-validee-texte{color:var(--color-svv-green-ink);font-weight:800}
+.cpc-valeur-validee small{color:var(--color-svv-green-ink);font-size:.78rem;font-weight:600}
+.cpc-valeur-refusee{display:inline-flex;flex-direction:column;gap:2px;color:var(--color-svv-muted)}
+.cpc-valeur-refusee small{font-size:.78rem}
+.cpc-barre{text-decoration:line-through}
+.cpc-btn-valider{background:var(--color-svv-green-ink)!important;border-color:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
+.cpc-confirmer{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border:2px solid var(--color-svv-green-ink);border-radius:12px;background:var(--color-svv-surface)}
+.cpc-confirmer p{margin:0;font-weight:700;color:var(--color-svv-ink)}
 .cpc-erreur{margin:0 0 10px;font-size:.9rem;color:var(--color-svv-muted)}
 .cpc-reessayer{background:none;border:0;padding:0;font:inherit;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer;min-height:32px}
 `;

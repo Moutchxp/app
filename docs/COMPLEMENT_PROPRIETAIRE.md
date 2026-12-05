@@ -49,13 +49,13 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 |---|---|---|---|---|---|
 | Propriétaire(s) | propriétaires rattachés | toutes | socle | **non** | Organisation interne (choix des propriétaires). Bloquant. |
 | Adresse et situation du bien loué | adresse, code postal, commune | toutes | socle | **non** | Bloquant ; toujours connue au moment de la demande. |
-| Adresse et situation du bien loué | bâtiment (`batiment`) | toutes | non | **non** | Se choisit dans le registre des bâtiments de la copropriété, partagé entre biens. |
-| Adresse et situation du bien loué | cage d'escalier (`escalier`) | toutes | non | **non** (v1) | Facultatif, n'entre pas dans la complétude. |
+| Adresse et situation du bien loué | bâtiment (`batiment`) | si copropriété = oui | oui | **oui — À valider** | 🔴 (05/12/2026) Commun à l'immeuble : jamais recopié ; écrit au « Valider » (relié au bâtiment de la copropriété). |
+| Adresse et situation du bien loué | cage d'escalier (`escalier`) | si copropriété = oui | oui | **oui — À valider** | 🔴 (05/12/2026) Commun à l'immeuble : jamais recopié ; écrit au « Valider ». |
 | Adresse et situation du bien loué | étage (`etage`) | logement, local | oui | **oui** | Texte court (10 car.) : « RDC », « 3 », « 3e ». |
 | Adresse et situation du bien loué | n° de porte (`porte`) | logement, local | oui | **oui** | 🔴 (05/12/2026) Texte de 20 car. au plus. |
-| Adresse et situation du bien loué | précision d'accès (`precisionAcces`) | toutes | non | **non** (v1) | Facultatif. |
+| Adresse et situation du bien loué | précision d'accès (`precisionAcces`) | toutes | oui | **oui — décochée par défaut** | 🔴 (05/12/2026) Texte de 200 car. ; « À demander au propriétaire » DÉCOCHÉE par défaut dans la modale. |
 | Adresse et situation du bien loué | ascenseur (`ascenseur`) | logement, local | oui | **oui** | Oui / Non. |
-| Adresse et situation du bien loué | digicode et code | toutes | non | **non** | Registre de la copropriété partagé entre les biens, avec arbitrage. Un recopiage automatique pourrait écraser le code d'un autre bien. |
+| Adresse et situation du bien loué | digicode (`digicode`) | toutes | oui | **oui — À valider** | 🔴 (05/12/2026) Registre des digicodes de l'immeuble : jamais recopié ; au « Valider », écrit en « saisie » (jamais à la place d'un code connu : refus dit, la valeur reste à valider). |
 | Le bien | famille | toutes | socle | **non** | Bloquant. |
 | Le bien | type de logement (`typeLogement`) | logement | oui | **oui** | Liste fermée : appartement, chambre, studio, duplex, loft, maison, autre. |
 | Le bien | type de local (`typeLocal`) | local | oui | **oui** | Liste fermée : commercial, bureaux. |
@@ -65,14 +65,14 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Le bien | nombre de pièces (`nombrePieces`) | logement, local | oui | **oui** | Entier de 1 à 50. |
 | Le bien | surface habitable (`surfaceHabitableM2`) | logement, local | oui | **oui** | Nombre > 0, au plus 100 000 m². |
 | Le bien | surface Carrez/Boutin (`surfaceCarrezM2`) | logement, local | oui | **oui** | Nombre > 0, au plus 100 000 m². |
-| Le bien | surface extérieure (`surfaceExterieureM2`) | logement, local | non | **non** (v1) | Facultatif (la plupart des biens n'en ont pas). |
+| Le bien | surface extérieure (`surfaceExterieureM2`) | logement, local | oui | **oui — décochée par défaut** | 🔴 (05/12/2026) Nombre positif ; « À demander au propriétaire » DÉCOCHÉE par défaut. |
 | Le bien | surface (`surfaceM2`) | parking | oui | **oui** | Nombre > 0, au plus 100 000 m². |
 | Copropriété | copropriété (`copropriete`) | toutes | oui | **oui** | Oui / Non. |
 | Copropriété | n° de lot de copropriété (`numLotCopro`) | toutes, si copropriété = oui | oui | **oui** | Texte court (40 car.). |
-| Copropriété | syndic | si copropriété = oui | oui | **non** | Se choisit dans notre annuaire des syndics (registre interne). Compléter par l'agence. |
+| Copropriété | syndic (`syndic`) | si copropriété = oui | oui | **oui — À valider** | 🔴 (05/12/2026) Le nom du cabinet ; jamais recopié ; au « Valider », rattaché au syndic de notre annuaire qui porte CE nom (un seul) ; sinon le motif est dit (le rattacher depuis la fiche, puis valider). |
 | Copropriété | paiement des charges (`chargesCopro`) | si copropriété = oui | oui | **non** | Organisation interne (agence / propriétaire). |
 | Copropriété | ID fiscal du bien (`idFiscal`) | logement, local, parking | oui | **oui** | Texte de 40 car. au plus, espaces retirés. |
-| Copropriété | dernière AG, PV d'AG | — | non | **non** | Registre de l'immeuble ; un PV est un fichier. |
+| Copropriété | date de la dernière AG (`derniereAg`) | si copropriété = oui | oui | **oui — À valider** | 🔴 (05/12/2026) Commune à l'immeuble : jamais recopiée ; écrite au « Valider » dans l'historique des AG. Le PV d'AG (fichier) reste non envoyable. |
 | Annexes | créer ou supprimer une annexe, sa catégorie, son nom (« Autre ») | logement, local | — | **non** | La liste des annexes est tenue par l'agence ; le propriétaire complète celles qui existent (§ 2.2 bis). |
 | Caractéristiques | époque de construction (`epoqueConstruction`) | logement, local | oui | **oui** | Liste fermée (Avant 1949 … Depuis 2012). |
 | Caractéristiques | chauffage (`chauffage`) | logement, local | oui | **oui** | Liste fermée (Individuel gaz … Autre). |
@@ -82,8 +82,8 @@ Les collaborateurs de la tuile Location créent des biens et des propriétaires 
 | Caractéristiques | assurance PNO (`assurancePno`) | toutes | oui | **oui** | Oui / Non. |
 | Caractéristiques | PNO : date anniversaire (`pnoDateAnniversaire`) | si PNO = oui | oui | **oui** | Date valide. |
 | Caractéristiques | PNO : périodicité | si PNO = oui | non | **non** | Réglage (12 mois par défaut). |
-| Caractéristiques | entretien à prévoir et entretiens | logement, local | oui | **non** (v1) | Liste structurée (chaudière, ramonage, autres, dates, périodicités). Compléter par l'agence. |
-| Caractéristiques | taxe foncière (montant, année de l'avis) | bien | non | **non** (v1) | Historique des avis avec année à confirmer ; écriture dédiée et journalisée. |
+| Caractéristiques | entretien à prévoir et entretiens | logement, local | oui | **non — PLUS TARD** | 🔴 (Arno, 05/12/2026) Liste structurée (chaudière, ramonage, autres, dates, périodicités) : non demandable pour l'instant, prévu plus tard. |
+| Caractéristiques | taxe foncière (`taxeFonciereMontant`, `taxeFonciereAnnee`) | bien | oui | **oui — À valider** | 🔴 (05/12/2026) Le montant du dernier avis connu et son année, en paire : jamais recopiés ; écrits ensemble au « Valider » (historique des avis). |
 | Commentaires | commentaire interne (`commentaire`) | toutes | non | **non** | Jamais envoyé. Le propriétaire a son propre champ « Commentaires », toujours vide, dont le texte est **ajouté à la suite** (§ 6.3). |
 | Statut | bien en gestion ? / location seule, mandat, loué à la prise en gestion | toutes | socle | **non** | Organisation interne. Bloquant (§ 2.4). |
 | Origine du contact | origine | — | — | **non** | Organisation interne. |
@@ -168,7 +168,7 @@ ces deux-là ont des effets) :
   Elle est commune à la Gestion et à la Location, et vérifiée par le serveur. La modale sert alors pour les propriétaires
   existants incomplets (imports WIPPIMMO) et pour les cartes suivantes.
 
-### 2.5 Ce qui reste NON envoyable, et pourquoi (🔴 05/12/2026)
+### 2.5 Ce qui reste NON envoyable, et pourquoi (🔴 05/12/2026, mis à jour avec les réponses d'Arno)
 
 | Champ | Pourquoi |
 |---|---|
@@ -179,13 +179,36 @@ ces deux-là ont des effets) :
 | choix des propriétaires, création / suppression d'une annexe, catégorie, nom d'une annexe « Autre » | La liste est tenue par l'agence. |
 | DPE (document), PV d'AG, toute pièce | Fichiers : aucun fichier n'est reçu en v1. |
 | nom et civilité du propriétaire | Le nom existe toujours ; la civilité est choisie par l'agence (le mail en a besoin). |
-| syndic | **À trancher par Arno** : se choisit dans notre annuaire des syndics (registre partagé, avec ses contacts) ; un texte libre ne s'y range pas. |
-| digicode et code, bâtiment, cage d'escalier, dernière AG | **À trancher par Arno** : registres de l'IMMEUBLE, partagés par tous ses biens (avec arbitrage) ; une valeur recopiée écraserait celle des autres. |
-| entretien à prévoir et entretiens | **À trancher par Arno** : liste structurée (sorte, nom, date, périodicité) ; à compléter par l'agence en v1. |
-| taxe foncière (montant, année de l'avis) | **À trancher par Arno** : historique des avis, année à confirmer, écriture dédiée et journalisée. |
-| précision d'accès, surface extérieure | **À trancher par Arno** : facultatifs ; vides, ils veulent souvent dire « sans objet » (pas d'extérieur) — les demander à chaque fois rendrait toute demande incomplète. |
+| entretien à prévoir et entretiens | **PLUS TARD** (Arno, 05/12/2026) : liste structurée (sorte, nom, date, périodicité) ; à compléter par l'agence. |
 
 ---
+
+## 2.6 🔴🔴 UN SEUL GESTE : « VALIDER » (Arno, 05/12/2026)
+
+Toute valeur reçue du propriétaire a un seul état : **« À valider »** (rouge), avec « Valider » et « Refuser » — sur le suivi comme sur la fiche du bien.
+- Une valeur recopiée à la réception (le champ était vide) reste dans la fiche, rouge tant qu'elle n'est pas validée. **Refuser** la retire de la fiche (le
+  champ retrouve sa valeur d'avant : vide), seulement si la fiche porte encore cette valeur ; journalisé, la valeur refusée reste lisible dans le suivi.
+- Une valeur jamais recopiée (coordonnées du propriétaire, données de l'immeuble, taxe foncière, champ déjà rempli) n'est **écrite dans la fiche qu'au
+  « Valider »**, par l'écriture existante de sa donnée (`validationRepo.ts`). Si la fiche la refuse (digicode déjà connu, syndic introuvable…), elle reste
+  « À valider » avec le motif.
+- Validée : **vert** (pastille « Validé », valeur cochée, « Validé le … par … »). Refusée : barrée, grise (« Refusé le … par … »).
+- **« Tout valider »** (confirmation « Valider les N informations reçues ? ») valide TOUTES les valeurs à valider de la demande. Le bug d'avant (« Tout
+  prendre en compte » ne faisait rien) : il ne traitait que les valeurs recopiées, jamais les valeurs « proposées » (coordonnées, champ déjà rempli),
+  qui restaient « à valider » ; le bouton disparaissait sans rien dire.
+- Un seul badge **« À valider · N »** (bande de catégorie, ligne) ; la pastille du raccourci compte les demandes « En attente », « Retour partiel » et
+  celles qui ont au moins une valeur à valider.
+
+## 2.7 🔴 La suite de la demande et la règle des relances (Arno, 05/12/2026)
+
+- **Étape 1 — « Valider les informations reçues »** ; **étape 2 — « Suite de la demande »** : « Retour partiel » (ou complète devenue incomplète par un
+  refus) → « Classer définitivement » (motif de la liste) ou « Continuer à demander les informations manquantes » (rubriques pré-cochées = ce qui manque
+  encore ; rythme ; plafond ; message) → nouveau lien (l'ancien fermé), mail « Rappel — … » qui ne demande que ce qui manque, relances au rythme choisi,
+  retour en « En attente ». « En attente » → relancer, rythme, rubriques, arrêter (la ligne RESTE en attente, « Relances arrêtées », « Reprendre les
+  relances »), classer définitivement. « Historique » : lien discret en bas.
+- **Toute relance se recalcule à l'envoi** (`aDemanderEncore`) : seulement les rubriques demandées encore vides — jamais celles reçues du propriétaire
+  (même pas encore validées) ni complétées par l'agence. Rien à demander → aucune relance, « Demande complétée ». Chaque relance ferme l'ancien lien.
+- **Motifs de « Classer définitivement »** : Informations déjà saisies dans la fiche du bien ; reçues par téléphone ; par texto ; par e-mail ; Le
+  propriétaire ne souhaite pas répondre ; Le bien n'est plus en gestion ; Autre motif (texte obligatoire). Contrôlés aussi par le serveur.
 
 ## 3. Le circuit
 

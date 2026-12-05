@@ -96,11 +96,11 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
     expect(await valeurRecue()).toEqual({ pris: null, v: 'box_simple' });
     const avant = await nombreATraiter();
     expect(avant).toBeGreaterThanOrEqual(1);
-    expect(await prendreEnCompte(r.data.demandeId, 'parkingType', AUTEUR)).toEqual({ etat: 'ok' });
+    expect(await prendreEnCompte(r.data.demandeId, 'parkingType', AUTEUR)).toMatchObject({ etat: 'ok', data: { valides: ['parkingType'] } });
     expect((await valeurRecue())?.pris).not.toBeNull();
     expect(await prendreEnCompte(r.data.demandeId, 'parkingType', AUTEUR)).toMatchObject({ etat: 'refus' });
-    expect((await query<{ a: string; d: unknown }>(`SELECT auteur_libelle AS a, detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'pris_en_compte'`, [r.data.demandeId])).rows)
-      .toEqual([{ a: AUTEUR.libelle, d: { cles: ['parkingType'] } }]);
+    expect((await query<{ a: string; d: unknown }>(`SELECT auteur_libelle AS a, detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'valider'`, [r.data.demandeId])).rows)
+      .toEqual([{ a: AUTEUR.libelle, d: { cles: ['parkingType'], refus: [] } }]);
     // accepter la coordonnée proposée : AJOUTÉE à la fiche (jamais à la place)
     expect(await accepterPropose(r.data.demandeId, 'telephone', AUTEUR)).toEqual({ etat: 'ok' });
     expect(await tel()).toBe(1);

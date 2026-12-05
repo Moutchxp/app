@@ -50,7 +50,7 @@ describe('④ les annexes : tout ce qui leur manque se demande', () => {
       ['caracteristiques', 'Caractéristiques complémentaires', null]]);
     expect(intituleAdresse('annexe_7_box_adresse')).toBe('Annexe — Box');
     expect(intituleAdresse('annexe_7_autre_adresse')).toBe('Annexe — Autre');
-    expect(clesDemandables(['annexe_x0_parking_etage', 'interdit', 'dpeClasse', 'syndic'])).toEqual(['annexe_x0_parking_etage', 'dpeClasse']);
+    expect(clesDemandables(['annexe_x0_parking_etage', 'interdit', 'dpeClasse', 'chargesCopro'])).toEqual(['annexe_x0_parking_etage', 'dpeClasse']);
   });
   it('la page du propriétaire et le mail : un bloc par annexe, intitulé rouge', () => {
     const h = pageFormulaire({ adresse: 'x', prenom: null, nom: 'N', civilite: 'M.', champs: ['annexe_x0_parking_adresse', 'annexe_x0_parking_etage'], action: '/a', actionArret: '/b', csrf: 'c' });

@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useState } from 'react';
-import { descripteur, estEnvoyable, groupesRubriques, libelleComplet, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
+import { AUTRE_MOTIF, descripteur, estEnvoyable, groupesRubriques, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
@@ -28,7 +28,7 @@ import { CSS_VINGT_POURCENT } from './VingtPourcent';
 interface Suivi { disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }
 
 export const LIBELLE_STATUT: Record<StatutDemande, string> = {
-  en_attente: 'En attente', retour_partiel: 'Retour partiel', completee: 'Demande complétée', arretee: 'Arrêtée', classee: 'Classée manuellement',
+  en_attente: 'En attente', retour_partiel: 'Retour partiel', completee: 'Demande complétée', arretee: 'Arrêtée', classee: 'Classée définitivement',
 };
 const LIBELLE_ARRET: Record<string, string> = { stoppee: 'relances arrêtées par l’agence', refus_relances: 'le propriétaire ne veut plus de rappels', mail_en_erreur: 'mail en erreur' };
 const EVENEMENTS: Record<string, string> = {
@@ -37,8 +37,9 @@ const EVENEMENTS: Record<string, string> = {
   arret: '« Ne plus recevoir ces rappels »', reponse: 'Réponse traitée', reponse_refusee: 'Réponse refusée (contrôle interne)', arret_proprietaire: 'Rappels refusés par le propriétaire',
   mail_accuse: 'Accusé de réception au propriétaire', mail_notification: 'Notification au collaborateur', relance: 'Relance', completee_agence: 'Complétée par l’agence',
   completer_agence: 'Champ complété par l’agence', accepter_propose: 'Valeur proposée acceptée', refuser_propose: 'Valeur proposée refusée',
-  modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée manuellement',
-  pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page',
+  modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée définitivement',
+  pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page', valider: 'Informations validées',
+  refuser: 'Information refusée', reprendre: 'Relances reprises', continuer: 'Demande relancée (informations manquantes)',
 };
 const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'complétée', invalide: 'lien non valide',
   limite: 'limite atteinte', refus_csrf: 'refusé : page expirée ou autre origine', refus_robot: 'refusé : robot', refus_forme: 'refusé : envoi mal formé',
@@ -57,9 +58,8 @@ export const CATEGORIES_SUIVI: readonly { cle: CategorieSuivi; titre: string; st
   { cle: 'completee', titre: 'Demande complétée', statuts: ['completee'], teinte: 'attente' },
   { cle: 'classees', titre: 'Classées définitivement', statuts: ['arretee', 'classee'], teinte: 'faites' },
 ];
-/** Une demande a-t-elle une valeur proposée à valider ? une valeur reçue pas encore « Pris en compte » ? PUR. */
-export const aValider = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.some((c) => c.etat === 'propose');
-export const prisEnCompteEnAttente = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.some((c) => c.etat === 'recu' && c.origine === 'proprietaire' && !c.prisEnCompte);
+/** 🔴 (Arno, 05/12/2026) UN SEUL badge : la demande a-t-elle au moins une valeur « À valider » (proposée, ou recopiée pas encore validée) ? PUR. */
+export const aValider = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.some((c) => c.etat === 'propose' || (c.etat === 'recu' && c.origine === 'proprietaire' && !c.prisEnCompte));
 /** Le motif d'une demande classée définitivement (arrêtée : pourquoi ; classée : le motif saisi). PUR. */
 export const motifClassement = (d: Pick<DemandeSuivi, 'statut' | 'motifArret' | 'classementMotif'>): string | null =>
   d.statut === 'classee' ? (d.classementMotif ?? 'classée manuellement') : d.statut === 'arretee' ? (d.classementMotif ?? (d.motifArret !== null ? LIBELLE_ARRET[d.motifArret] ?? d.motifArret : 'arrêtée')) : null;
@@ -67,7 +67,11 @@ export const motifClassement = (d: Pick<DemandeSuivi, 'statut' | 'motifArret' | 
 async function geste(corps: Record<string, unknown>): Promise<string | null> {
   try {
     const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-    const d = (await r.json()) as { etat?: string; motif?: string; message?: string };
+    const d = (await r.json()) as { etat?: string; motif?: string; message?: string; data?: { valides?: string[]; refus?: { cle: string; motif: string }[] } };
+    // 🔴 (05/12/2026) « Tout valider » partiel : ce que la fiche a refusé est DIT (la valeur reste « À valider »), jamais tu
+    if (d.etat === 'ok' && (d.data?.refus ?? []).length > 0) {
+      return `${(d.data?.valides ?? []).length > 0 ? `Validé : ${(d.data?.valides ?? []).length}. ` : ''}Reste à valider — ${(d.data?.refus ?? []).map((x) => `${libelleComplet(x.cle)} : ${x.motif}`).join(' · ')}`;
+    }
     return d.etat === 'ok' ? null : (d.motif ?? d.message ?? 'Refusé.');
   } catch { return 'Le serveur n’a pas répondu : rien n’a été modifié.'; }
 }
@@ -120,16 +124,14 @@ export function SuiviComplements() {
             {CATEGORIES_SUIVI.map((c) => {
               const lignes = suivi.demandes.filter((d) => categorieDe(d) === c.cle);
               const nValider = lignes.filter(aValider).length;
-              const nPris = lignes.filter(prisEnCompteEnAttente).length;
               return (
                 <BlocCategorieSuivi key={c.cle} classes={`cpls-cat cpls-cat--${c.cle} vgp-teinte vgp-teinte--${c.teinte}`} titre={c.titre} compteur={lignes.length}
                   ton={c.cle === 'retour_partiel' && lignes.length > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
                   onBasculer={(o) => setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }))}
                   donnees={{ 'data-cpls-categorie': c.cle, 'data-cpls-nombre': lignes.length }}
-                  enTete={(nValider > 0 || nPris > 0) && (
+                  enTete={nValider > 0 && (
                     <span className="vgp-capsules" data-cpls-badges>
-                      {nValider > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="a_valider">Valeurs proposées à valider · {nValider}</span>}
-                      {nPris > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="pris_en_compte">Pris en compte en attente · {nPris}</span>}
+                      <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="a_valider">À valider · {nValider}</span>
                     </span>
                   )}>
                   {lignes.length === 0 ? <p className="loc-muet" data-cpls-categorie-vide>Aucune demande.</p> : (
@@ -142,8 +144,8 @@ export function SuiviComplements() {
                             gauche={<><span className="vgp-nom">{d.proprietaire}</span><span className="vgp-ligne-adresse">{d.adresse ?? 'Fiche du propriétaire'} · {d.email}</span>
                               {motif !== null && <span className="cpls-motif" data-cpls-motif>{LIBELLE_STATUT[d.statut]} — {motif}</span>}</>}
                             droite={<span className="cpls-badges-ligne">
-                              {aValider(d) && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="a_valider">Valeurs proposées à valider</span>}
-                              {prisEnCompteEnAttente(d) && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="pris_en_compte">Pris en compte en attente</span>}
+                              {aValider(d) && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="a_valider">À valider · {nombreAValider(d)}</span>}
+                              {d.statut === 'en_attente' && !d.relancesActives && <span className="cpls-relances-arretees" data-cpls-badge-ligne="relances_arretees">Relances arrêtées</span>}
                               <span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span></span>}
                             detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
                         );
@@ -182,46 +184,61 @@ export function sousTitre(cle: string, intitules: ReadonlyMap<string, string> = 
   const t = r === undefined ? null : TITRES_RANGEES[r];
   return t === null || t === undefined ? null : { texte: t, annexe: false, groupe: r! };
 }
-export type EtatAffiche = 'demande' | 'recu_nouveau' | 'recu_pris' | 'propose' | 'agence' | 'refuse' | 'retire';
+/**
+ * 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE : toute valeur reçue du propriétaire est « À valider » (rouge, Valider / Refuser) — plus de « Proposé » ni de « Pris en
+ * compte ». Validée : VERT net (pastille « Validé », valeur cochée, « Validé le … par … »). Refusée : barrée, grise (« Refusé le … par … »).
+ */
+export type EtatAffiche = 'demande' | 'a_valider' | 'valide' | 'agence' | 'refuse' | 'retire';
 /** L'état d'une rubrique tel qu'affiché (pastille, couleur, icône). PUR. */
 export function etatAffiche(c: { etat: string; origine: string | null; prisEnCompte: boolean }): EtatAffiche {
-  if (c.etat === 'recu') return c.prisEnCompte ? 'recu_pris' : 'recu_nouveau';
-  if (c.etat === 'propose') return 'propose';
+  if (c.etat === 'recu') return c.origine === 'proprietaire' && !c.prisEnCompte ? 'a_valider' : c.origine === 'proprietaire' ? 'valide' : 'agence';
+  if (c.etat === 'propose') return 'a_valider';
   if (c.etat === 'rempli_agence') return 'agence';
   if (c.etat === 'refuse') return 'refuse';
   if (c.etat === 'retire') return 'retire';
   return 'demande';
 }
 export const PASTILLES: Record<EtatAffiche, { mot: string; icone: string }> = {
-  demande: { mot: 'Demandé', icone: '○' }, recu_nouveau: { mot: 'Reçu du propriétaire', icone: '✉' }, recu_pris: { mot: 'Reçu du propriétaire', icone: '✉' },
-  propose: { mot: 'Proposé — à valider', icone: '✉' }, agence: { mot: 'Complété par l’agence', icone: '✓' }, refuse: { mot: 'Refusé', icone: '✕' }, retire: { mot: 'Retiré', icone: '–' },
+  demande: { mot: 'Demandé', icone: '○' }, a_valider: { mot: 'À valider', icone: '✉' }, valide: { mot: 'Validé', icone: '✓' },
+  agence: { mot: 'Complété par l’agence', icone: '✓' }, refuse: { mot: 'Refusé', icone: '✕' }, retire: { mot: 'Retiré', icone: '–' },
 };
-const jour = (iso: string | null): string => (iso === null ? '' : new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }));
+/** Le nombre de valeurs « À valider » d'une demande. PUR. */
+export const nombreAValider = (d: Pick<DemandeSuivi, 'champs'>): number => d.champs.filter((c) => etatAffiche(c) === 'a_valider').length;
+const jour = (iso: string | null | undefined): string => (iso === null || iso === undefined ? '' : new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }));
 const Icone = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
-  const ouverte = d.statut === 'en_attente' || d.statut === 'retour_partiel';
+  const enAttente = d.statut === 'en_attente';
   const [motif, setMotif] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [saisies, setSaisies] = useState<Record<string, Record<string, string>>>({});
   const [enSaisie, setEnSaisie] = useState<string | null>(null);
-  const [fenetre, setFenetre] = useState<'arreter' | 'classer' | null>(null);
-  const [panneau, setPanneau] = useState<'rubriques' | 'rythme' | 'historique' | null>(null);
-  const [motifClassement, setMotifClassement] = useState('');
+  const [fenetre, setFenetre] = useState<'arreter' | 'classer' | 'tout_valider' | null>(null);
+  const [panneau, setPanneau] = useState<'rubriques' | 'rythme' | 'historique' | 'continuer' | null>(null);
+  const [motifChoisi, setMotifChoisi] = useState<string | null>(null);
+  const [motifAutre, setMotifAutre] = useState('');
   const [rythme, setRythme] = useState(String(d.rythmeJours));
   const [plafond, setPlafond] = useState(d.relancesMax === null ? 'sans_limite' : String(d.relancesMax));
   const [actives, setActives] = useState(d.relancesActives);
   const [demandes, setDemandes] = useState<string[]>(d.champsDemandes);
+  const manquantes = d.aDemander ?? [];
+  const [aRedemander, setARedemander] = useState<string[]>(manquantes);
+  const [message, setMessage] = useState('');
   const agir = async (corps: Record<string, unknown>): Promise<void> => {
     setEnCours(true);
     const m = await geste({ demandeId: d.id, ...corps });
     setEnCours(false);
     setMotif(m);
-    if (m === null) { setFenetre(null); setEnSaisie(null); onChange(); }
+    if (m === null) { setFenetre(null); setEnSaisie(null); setPanneau(null); onChange(); }
+    // un geste en partie fait (« Tout valider » : une valeur refusée par la fiche) : la liste se relit aussi, le motif reste affiché
+    else if (m.startsWith('Validé : ')) { setFenetre(null); onChange(); }
   };
   const cles = [...new Set([...d.champs.map((c) => c.cle), ...d.champsDemandes])].filter((c) => estEnvoyable(c));
-  const nouvelles = d.champs.filter((c) => etatAffiche(c) === 'recu_nouveau').length;
-  const basculer = (p: 'rubriques' | 'rythme' | 'historique'): void => setPanneau((x) => (x === p ? null : p));
+  const aValiderN = nombreAValider(d);
+  const basculer = (p: 'rubriques' | 'rythme' | 'historique' | 'continuer'): void => setPanneau((x) => (x === p ? null : p));
+  // ÉTAPE 2 : retour partiel ou complète avec des manques → classer, ou continuer ; en attente → les gestes des relances ; complète sans manque → rien
+  const suite = enAttente ? 'en_attente' : (d.statut === 'retour_partiel' || d.statut === 'completee') && manquantes.length > 0 ? 'manques' : null;
+  const motifEnvoye = motifChoisi === AUTRE_MOTIF ? `${AUTRE_MOTIF} : ${motifAutre.trim()}` : motifChoisi;
   return (
     <div className="cpls-detail" data-cpls-detail={d.id}>
       <dl className="cpls-entete">
@@ -233,18 +250,80 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
         {d.lotId !== null && <div><dt>Bien</dt><dd><a href={`/admin/location/bien/${d.lotId}`}>Ouvrir la fiche du bien</a></dd></div>}
       </dl>
 
-      <div className="cpls-barre" role="toolbar" aria-label="Actions de la demande" data-cpls-barre>
-        {ouverte && <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={() => void agir({ action: 'relancer' })} data-cpls-relancer>Relancer maintenant</button>}
-        {nouvelles > 0 && <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'pris-en-compte' })} data-cpls-tout-pris>Tout prendre en compte ({nouvelles})</button>}
-        {ouverte && <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'rubriques'} onClick={() => basculer('rubriques')} data-cpls-ouvrir-rubriques>Rubriques demandées</button>}
-        {ouverte && <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'rythme'} onClick={() => basculer('rythme')} data-cpls-ouvrir-rythme>Rythme</button>}
-        <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'historique'} onClick={() => basculer('historique')} data-cpls-ouvrir-historique>Historique</button>
-        {ouverte && <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('arreter')} data-cpls-arreter>Arrêter les relances</button>}
-        {d.statut !== 'classee' && <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer manuellement</button>}
-      </div>
+      {/* 🔴🔴 (Arno, 05/12/2026) ÉTAPE 1 — VALIDER LES INFORMATIONS REÇUES */}
+      <section className="cpls-etape" aria-labelledby={`cpls-e1-${d.id}`} data-cpls-etape="1">
+        <h4 id={`cpls-e1-${d.id}`} className="cpls-etape-titre"><span className="cpls-etape-numero" aria-hidden="true">1</span>Valider les informations reçues</h4>
+        {aValiderN === 0 ? <p className="cpls-etape-texte" data-cpls-rien-a-valider>Aucune information à valider.</p> : (
+          <div className="cpls-etape-ligne">
+            <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => setFenetre('tout_valider')} data-cpls-tout-valider>
+              Tout valider ({aValiderN})</button>
+            <p className="cpls-etape-texte">{aValiderN === 1 ? '1 information à valider' : `${aValiderN} informations à valider`}. Chaque ligne a aussi ses propres boutons « Valider » et « Refuser ».</p>
+          </div>
+        )}
+      </section>
+
+      {/* ÉTAPE 2 — SUITE DE LA DEMANDE, selon son état */}
+      <section className="cpls-etape" aria-labelledby={`cpls-e2-${d.id}`} data-cpls-etape="2">
+        <h4 id={`cpls-e2-${d.id}`} className="cpls-etape-titre"><span className="cpls-etape-numero" aria-hidden="true">2</span>Suite de la demande</h4>
+        {suite === 'manques' && (
+          <>
+            <p className="cpls-etape-texte">{manquantes.length === 1 ? 'Il manque encore 1 information' : `Il manque encore ${manquantes.length} informations`} : {manquantes.map((c) => libelleComplet(c)).join(', ')}.</p>
+            <div className="cpls-choix" data-cpls-choix>
+              <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-choix-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>
+                <strong>Classer définitivement</strong><small>Plus aucune relance ; le lien du propriétaire se ferme.</small></button>
+              <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-choix-btn" aria-pressed={panneau === 'continuer'} disabled={enCours}
+                onClick={() => { setARedemander(manquantes); basculer('continuer'); }} data-cpls-continuer>
+                <strong>Continuer à demander les informations manquantes</strong><small>Un nouveau lien, un mail qui ne demande que ce qui manque.</small></button>
+            </div>
+            {panneau === 'continuer' && (
+              <div className="cpls-panneau" data-cpls-panneau-continuer>
+                <div className="cpl-grille cpls-rythme">
+                  <div className="cpl-champ"><span>Rythme des relances</span>
+                    <ListeChoix options={RYTHMES_LIBELLES.map(([v, l]) => ({ id: String(v), libelle: l }))} valeur={rythme} vide={null} libelle="Rythme des relances" classe="cpl-liste"
+                      onChange={setRythme} donnees={{ 'data-cpls-continuer-rythme': '' }} /></div>
+                  <div className="cpl-champ"><span>Nombre de relances</span>
+                    <ListeChoix options={PLAFONDS.map(([v, l]) => ({ id: v, libelle: l }))} valeur={plafond} vide={null} libelle="Nombre de relances" classe="cpl-liste"
+                      onChange={setPlafond} donnees={{ 'data-cpls-continuer-plafond': '' }} /></div>
+                </div>
+                <fieldset className="cpls-cases" data-cpls-continuer-rubriques>
+                  <legend>Rubriques demandées (seules les informations encore manquantes sont cochées)</legend>
+                  {[...new Set([...manquantes, ...cles.filter((c) => d.champs.find((x) => x.cle === c)?.etat === 'refuse')])].map((c) => (
+                    <label key={c}><input type="checkbox" checked={aRedemander.includes(c)} onChange={(e) => setARedemander((x) => (e.target.checked ? [...x, c] : x.filter((y) => y !== c)))} />
+                      {' '}{libelleComplet(c)}</label>
+                  ))}
+                </fieldset>
+                <label className="cpl-champ">Message personnel (facultatif, ajouté au mail)
+                  <textarea maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} data-cpls-continuer-message /></label>
+                <div className="vgp-ligne-boutons">
+                  <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || aRedemander.length === 0}
+                    onClick={() => void agir({ action: 'continuer', champs: aRedemander, rythmeJours: Number(rythme), relancesMax: plafond, message })} data-cpls-relancer-proprietaire>
+                    Relancer le propriétaire</button>
+                  {aRedemander.length === 0 && <span className="cpls-etape-texte">Cochez au moins une rubrique.</span>}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        {suite === 'en_attente' && (
+          <>
+            {!d.relancesActives && <p className="cpls-relances-arretees" data-cpls-relances-arretees>Relances arrêtées</p>}
+            <div className="cpls-barre" role="toolbar" aria-label="Relances de la demande" data-cpls-barre>
+              <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={() => void agir({ action: 'relancer' })} data-cpls-relancer>Relancer maintenant</button>
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'rythme'} onClick={() => basculer('rythme')} data-cpls-ouvrir-rythme>Rythme</button>
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'rubriques'} onClick={() => basculer('rubriques')} data-cpls-ouvrir-rubriques>Rubriques demandées</button>
+              {d.relancesActives
+                ? <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('arreter')} data-cpls-arreter>Arrêter les relances</button>
+                : <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'reprendre' })} data-cpls-reprendre>Reprendre les relances</button>}
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer définitivement</button>
+            </div>
+          </>
+        )}
+        {suite === null && <p className="cpls-etape-texte" data-cpls-suite-rien>{d.statut === 'completee' ? 'Rien ne manque : la demande est complétée.'
+          : d.statut === 'classee' ? `Classée définitivement${d.classementMotif !== null ? ` — ${d.classementMotif}` : ''}.` : 'La demande est close.'}</p>}
+      </section>
       {motif !== null && <p className="cp-refus" role="alert" data-cpls-refus>{motif}</p>}
 
-      {panneau === 'rubriques' && ouverte && (
+      {panneau === 'rubriques' && enAttente && (
         <fieldset className="cpls-panneau cpls-cases" data-cpls-champs-demandes>
           <legend>Rubriques demandées pour les prochaines relances</legend>
           {cles.map((c) => (
@@ -255,7 +334,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
             Enregistrer les informations demandées</button>
         </fieldset>
       )}
-      {panneau === 'rythme' && ouverte && (
+      {panneau === 'rythme' && enAttente && (
         <div className="cpls-panneau">
           <div className="cpl-grille cpls-rythme">
             <div className="cpl-champ"><span>Rythme des relances</span>
@@ -269,15 +348,6 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           <div className="vgp-ligne-boutons"><button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours}
             onClick={() => void agir({ action: 'rythme', rythmeJours: Number(rythme), relancesMax: plafond, actives })} data-cpls-enregistrer-rythme>Enregistrer le rythme</button></div>
         </div>
-      )}
-      {panneau === 'historique' && (
-        <ul className="cpls-panneau cpls-historique" data-cpls-historique>
-          {d.historique.map((h, i) => (
-            <li key={`${h.le}-${i}`}><span className="cpls-quand">{quand(h.le)}</span> — {EVENEMENTS[h.evenement] ?? h.evenement}
-              {h.resultat !== null && h.resultat !== 'ok' ? ` (${RESULTATS[h.resultat] ?? h.resultat})` : ''}{h.auteur !== null ? ` · ${h.auteur}` : ''}
-              {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}</li>
-          ))}
-        </ul>
       )}
 
       <div className="cpls-natures" data-cpls-synthese>
@@ -307,22 +377,30 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                         <th scope="row">{desc?.type === 'adresse' && lireCleAnnexe(c.cle) === null && <span className="cpl-intitule-adresse" data-intitule-adresse><span aria-hidden="true">◆ </span>{intituleAdresse(c.cle)}</span>}{c.libelle}</th>
                         <td><span className={`cpls-etat cpls-etat--${e}`} data-cpls-etat><span aria-hidden="true">{PASTILLES[e].icone}</span> {PASTILLES[e].mot}</span></td>
                         <td className="cpls-valeur">
-                          {(e === 'recu_nouveau' || e === 'propose') && (
+                          {e === 'a_valider' && (
                             <span className="cpls-valeur-proprio" data-cpls-valeur-proprio>
                               <span className="cpls-valeur-texte"><span aria-hidden="true">✉ </span>{c.propose ?? c.valeur ?? '—'}</span>
-                              <small className="cpls-fourni">{e === 'propose' ? 'Proposé' : 'Fourni'} par le propriétaire le {jour(c.rempli_le)}{e === 'propose' && c.valeur !== null ? ` · actuellement : ${c.valeur}` : ''}</small>
+                              <small className="cpls-fourni">Reçu du propriétaire le {jour(c.rempli_le)}{c.etat === 'propose' && c.valeur !== null ? ` · actuellement : ${c.valeur}` : ''}</small>
                             </span>
                           )}
-                          {e === 'recu_pris' && <span data-cpls-valeur-pris>{c.propose ?? c.valeur ?? '—'} <small className="cpls-mention-proprio">Propriétaire</small></span>}
+                          {e === 'valide' && (
+                            <span className="cpls-valeur-valide" data-cpls-valeur-valide>
+                              <span className="cpls-valeur-valide-texte"><span aria-hidden="true">✓ </span>{c.propose ?? c.valeur ?? '—'}</span>
+                              <small>Validé le {jour(c.prisLe)}{c.prisPar !== null ? ` par ${c.prisPar}` : ''}</small>
+                            </span>
+                          )}
                           {e === 'agence' && <span>{c.valeur ?? '—'}</span>}
-                          {e === 'refuse' && <span className="cpls-barre-texte">{c.propose ?? '—'}</span>}
+                          {e === 'refuse' && (
+                            <span className="cpls-valeur-refusee" data-cpls-valeur-refusee>
+                              <span className="cpls-barre-texte">{c.propose ?? '—'}</span>
+                              <small>Refusé{c.refuseLe ? ` le ${jour(c.refuseLe)}` : ''}{c.refusePar ? ` par ${c.refusePar}` : c.rempli_par ? ` par ${c.rempli_par}` : ''}</small>
+                            </span>
+                          )}
                           {(e === 'demande' || e === 'retire') && enSaisie !== c.cle && <span className="cpls-vide">—</span>}
                           <span className="cpls-gestes">
-                            {e === 'propose' && <>
-                              <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={() => void agir({ action: 'accepter', cle: c.cle })} data-cpls-accepter={c.cle}>Accepter</button>
+                            {e === 'a_valider' && <>
+                              <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => void agir({ action: 'valider', cle: c.cle })} data-cpls-valider={c.cle}>Valider</button>
                               <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'refuser', cle: c.cle })} data-cpls-refuser={c.cle}>Refuser</button></>}
-                            {e === 'recu_nouveau' && <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours}
-                              onClick={() => void agir({ action: 'pris-en-compte', cle: c.cle })} data-cpls-pris={c.cle}>Pris en compte</button>}
                             {e === 'demande' && enSaisie !== c.cle && desc !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn"
                               onClick={() => setEnSaisie(c.cle)} data-cpls-ouvrir-completer={c.cle}>Compléter</button>}
                           </span>
@@ -355,17 +433,47 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
         </section>
       )}
 
+      {/* « Historique » : toujours accessible, en lien discret en bas de la ligne */}
+      <div className="cpls-historique-lien">
+        <button type="button" className="cpls-lien" aria-expanded={panneau === 'historique'} onClick={() => basculer('historique')} data-cpls-ouvrir-historique>
+          {panneau === 'historique' ? 'Masquer l’historique' : 'Historique'}</button>
+      </div>
+      {panneau === 'historique' && (
+        <ul className="cpls-panneau cpls-historique" data-cpls-historique>
+          {d.historique.map((h, i) => (
+            <li key={`${h.le}-${i}`}><span className="cpls-quand">{quand(h.le)}</span> — {EVENEMENTS[h.evenement] ?? h.evenement}
+              {h.resultat !== null && h.resultat !== 'ok' ? ` (${RESULTATS[h.resultat] ?? h.resultat})` : ''}{h.auteur !== null ? ` · ${h.auteur}` : ''}
+              {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}</li>
+          ))}
+        </ul>
+      )}
+
+      {fenetre === 'tout_valider' && (
+        <FenetreCarte titre="Tout valider" texte={`Valider les ${aValiderN} informations reçues ?`}
+          onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
+            { mot: 'Tout valider', principal: true, inactif: enCours, onClic: () => void agir({ action: 'valider' }) }]} />
+      )}
       {fenetre === 'arreter' && (
-        <FenetreCarte titre="Arrêter les relances ?" texte="La demande passe « Arrêtée » : plus aucun rappel ne part, et le lien du propriétaire se ferme. Rien n’est effacé."
+        <FenetreCarte titre="Arrêter les relances ?" texte="La demande reste « En attente » : les rappels automatiques sont suspendus, le lien du propriétaire reste valable. Vous pourrez les reprendre."
           onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
             { mot: 'Arrêter les relances', principal: true, inactif: enCours, onClic: () => void agir({ action: 'arreter' }) }]} />
       )}
       {fenetre === 'classer' && (
-        <FenetreCarte titre="Classer manuellement" texte="Le motif est obligatoire (par exemple « reçu par téléphone », « reçu par texto »). Le lien du propriétaire se ferme ; rien n’est effacé."
+        <FenetreCarte titre="Classer définitivement" texte="Choisissez le motif. Plus aucune relance ne part et le lien du propriétaire se ferme ; rien n’est effacé."
           onFermer={() => setFenetre(null)}
-          contenu={<label className="cpl-champ">Motif<input value={motifClassement} maxLength={300} onChange={(e) => setMotifClassement(e.target.value)} data-cpls-motif /></label>}
+          contenu={(
+            <fieldset className="cpls-motifs" data-cpls-motifs>
+              <legend className="cpls-visuel-masque">Motif du classement</legend>
+              {[...MOTIFS_CLASSEMENT, AUTRE_MOTIF].map((m) => (
+                <label key={m} className="cpls-motif-choix"><input type="radio" name={`cpls-motif-${d.id}`} checked={motifChoisi === m} onChange={() => setMotifChoisi(m)} data-cpls-motif-choix={m} /> {m}</label>
+              ))}
+              {motifChoisi === AUTRE_MOTIF && <label className="cpl-champ">Précisez le motif (obligatoire)
+                <input value={motifAutre} maxLength={280} onChange={(e) => setMotifAutre(e.target.value)} data-cpls-motif-autre /></label>}
+            </fieldset>
+          )}
           boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
-            { mot: 'Classer', principal: true, inactif: enCours || motifClassement.trim() === '', onClic: () => void agir({ action: 'classer', motif: motifClassement }) }]} />
+            { mot: 'Classer', principal: true, inactif: enCours || motifChoisi === null || (motifChoisi === AUTRE_MOTIF && motifAutre.trim() === ''),
+              onClic: () => void agir({ action: 'classer', motif: motifEnvoye }) }]} />
       )}
     </div>
   );
@@ -381,6 +489,29 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-sous-titre th{padding:10px 8px 4px;text-align:left;font-weight:800;color:var(--color-svv-ink);border-bottom:1px solid var(--color-svv-line)}
 .cpls-table tr.cpls-sous-titre--annexe th{color:var(--color-svv-red)}
 .cpls-nature--annexes{--cpls-teinte:var(--color-svv-rose-soft);--cpls-accent:var(--color-svv-red)}
+.cpls-etape{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:14px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface)}
+.cpls-etape-titre{display:flex;align-items:center;gap:10px;margin:0;font-size:1.05rem;font-weight:800;color:var(--color-svv-ink)}
+.cpls-etape-numero{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-bg);font-size:.9rem}
+.cpls-etape-texte{margin:0;color:var(--color-svv-ink);font-size:.95rem}
+.cpls-etape-ligne{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cpls-etape .svv-btn{width:auto;min-height:44px;margin:0}
+.cpls-btn-valider{background:var(--color-svv-green-ink)!important;border-color:var(--color-svv-green-ink)!important;color:var(--color-svv-bg)!important}
+.cpls-choix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:700px){.cpls-choix{grid-template-columns:minmax(0,1fr)}}
+.cpls-etape .cpls-choix-btn{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;white-space:normal;padding:12px 14px;width:100%}
+.cpls-choix-btn small{font-weight:500;font-size:.85rem}
+.cpls-relances-arretees{margin:0;display:inline-block;align-self:flex-start;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.85rem;border:1px solid var(--color-svv-red);color:var(--color-svv-red)}
+.cpls-historique-lien{display:flex;justify-content:flex-end}
+.cpls-lien{background:none;border:0;padding:6px 2px;font:inherit;font-size:.9rem;color:var(--color-svv-muted);text-decoration:underline;cursor:pointer;min-height:44px}
+.cpls-motifs{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cpls-motif-choix{display:flex;align-items:center;gap:10px;min-height:40px;font-size:.98rem;color:var(--color-svv-ink);cursor:pointer}
+.cpls-motif-choix input{width:20px;height:20px;accent-color:var(--color-svv-red)}
+.cpls-visuel-masque{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.cpls-valeur-valide{display:flex;flex-direction:column;gap:2px;padding-left:10px;border-left:4px solid var(--color-svv-green-ink)}
+.cpls-valeur-valide-texte{color:var(--color-svv-green-ink);font-weight:800}
+.cpls-valeur-valide small{color:var(--color-svv-green-ink);font-size:.8rem;font-weight:600}
+.cpls-valeur-refusee{display:flex;flex-direction:column;gap:2px}
+.cpls-valeur-refusee small{color:var(--color-svv-muted);font-size:.8rem}
 .cpls-erreur{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border:2px solid var(--color-svv-red);border-radius:12px;background:var(--color-svv-surface)}
 .cpls-erreur p{margin:0;font-weight:700;color:var(--color-svv-ink)}
 .cpls-erreur .svv-btn{width:auto;min-height:44px;margin:0}
@@ -411,8 +542,8 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-table tbody th{font-weight:700;width:30%}
 .cpls-etat{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:.8rem;font-weight:800;white-space:nowrap;border:1px solid}
 .cpls-etat--demande,.cpls-etat--retire{background:var(--color-svv-field);border-color:var(--color-svv-line-strong);color:var(--color-svv-muted)}
-.cpls-etat--recu_nouveau,.cpls-etat--propose{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red)}
-.cpls-etat--recu_pris{background:var(--color-svv-surface);border-color:var(--color-svv-line-strong);color:var(--color-svv-ink)}
+.cpls-etat--a_valider{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red)}
+.cpls-etat--valide{background:var(--color-svv-green-ink);border-color:var(--color-svv-green-ink);color:var(--color-svv-bg)}
 .cpls-etat--agence{background:var(--color-svv-green-soft);border-color:var(--color-svv-green-ink);color:var(--color-svv-green-ink)}
 .cpls-etat--refuse{background:var(--color-svv-field);border-color:var(--color-svv-line-strong);color:var(--color-svv-muted);text-decoration:line-through}
 .cpls-valeur{display:flex;flex-direction:column;gap:6px}

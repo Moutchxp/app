@@ -36,7 +36,8 @@ const SYSTEME: Auteur = { id: null, libelle: 'Relances automatiques' };
 
 /** La colonne de la fiche du bien pour chaque clé du catalogue (bien seulement). */
 export const COLONNES_BIEN: Record<string, { colonne: string; sorte: 'texte' | 'bool' | 'entier' | 'nombre' | 'date' }> = {
-  etage: { colonne: 'etage', sorte: 'texte' }, porte: { colonne: 'porte', sorte: 'texte' }, ascenseur: { colonne: 'ascenseur', sorte: 'bool' }, typeLogement: { colonne: 'type_logement', sorte: 'texte' },
+  etage: { colonne: 'etage', sorte: 'texte' }, porte: { colonne: 'porte', sorte: 'texte' }, precisionAcces: { colonne: 'precision_acces', sorte: 'texte' },
+  surfaceExterieureM2: { colonne: 'surface_exterieure_m2', sorte: 'nombre' }, ascenseur: { colonne: 'ascenseur', sorte: 'bool' }, typeLogement: { colonne: 'type_logement', sorte: 'texte' },
   typeLocal: { colonne: 'type_local', sorte: 'texte' }, parkingType: { colonne: 'parking_type', sorte: 'texte' }, parkingSituation: { colonne: 'parking_situation', sorte: 'texte' },
   meuble: { colonne: 'meuble', sorte: 'bool' }, nombrePieces: { colonne: 'nombre_pieces', sorte: 'entier' }, surfaceHabitableM2: { colonne: 'surface_habitable_m2', sorte: 'nombre' },
   surfaceCarrezM2: { colonne: 'surface_carrez_m2', sorte: 'nombre' }, surfaceM2: { colonne: 'surface_m2', sorte: 'nombre' }, copropriete: { colonne: 'copropriete', sorte: 'bool' },
@@ -64,6 +65,8 @@ const lisible = (v: ValeurNormalisee): string => (typeof v === 'boolean' ? (v ? 
 
 /** Recopie UNE valeur du bien si le champ est encore vide. Vrai : écrite. */
 async function recopierBien(q: RequeteTx, lotId: number, cle: string, v: ValeurNormalisee): Promise<boolean> {
+  // 🔴🔴 (Arno, 05/12/2026) les données COMMUNES À L'IMMEUBLE et la taxe foncière ne sont JAMAIS recopiées : « À valider », écrites au « Valider »
+  if (descripteur(cle)?.aValiderToujours === true) return false;
   // 🔴 (Arno, 05/12/2026) une rubrique d'ANNEXE : dans la fiche de l'annexe (celle de CE bien seulement), si elle est encore vide
   if (lireCleAnnexe(cle) !== null) return (await ecrireAnnexe(q, lotId, cle, v)).ecrit;
   if (cle === 'dpeClasse' && v === DPE_NON_SOUMIS) {
@@ -108,6 +111,17 @@ async function restants(d: DemandeLue): Promise<string[]> {
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
   const m = await manquesEnBase(lot, d.proprietaire_id);
   return d.champs.filter((c) => m.has(c));
+}
+
+/**
+ * 🔴🔴 (Arno, 05/12/2026, point 4 — RÈGLE COMMUNE) ce qui se DEMANDE ENCORE, recalculé au moment de l'envoi : les rubriques demandées encore vides,
+ * jamais celles reçues du propriétaire (même pas encore validées), ni celles complétées par l'agence. Une valeur REFUSÉE se redemande (elle manque).
+ */
+export async function aDemanderEncore(d: Pick<DemandeLue, 'id' | 'lot_id' | 'proprietaire_id' | 'champs'>): Promise<string[]> {
+  const reste = await restants(d as DemandeLue);
+  const { rows } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat IN ('recu', 'propose', 'rempli_agence')`, [d.id]);
+  const deja = new Set(rows.map((r) => r.cle));
+  return reste.filter((c) => !deja.has(c));
 }
 
 /** Ferme les liens encore ouverts d'une demande. */
@@ -198,8 +212,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   }
   // 5. Le CLASSEMENT : le propriétaire a répondu à TOUT ce qui était demandé (recopié, ou proposé à valider) → complétée ; sinon retour
   //    partiel, relances ARRÊTÉES par défaut. Les valeurs proposées restent « à valider » (compteur du suivi, raccourci) jusqu'à la décision.
-  const { rows: enProposition } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat = 'propose'`, [d.id]);
-  const manquants = (await restants(d)).filter((c) => !enProposition.some((x) => x.cle === c));
+  const manquants = await aDemanderEncore(d);
   const complete = manquants.length === 0;
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET statut = $2, relances_actives = false, prochaine_relance_le = NULL, clos_le = CASE WHEN $2 = 'completee' THEN now() ELSE clos_le END
@@ -265,11 +278,11 @@ export async function reclasserDemandesOuvertes(filtre: { lotId?: number; demand
   let n = 0;
   for (const d of rows) {
     const reste = await restants(d);
-    const { rows: prop } = await query<{ n: number }>(`SELECT count(*)::int AS n FROM location_complement_champ WHERE demande_id = $1 AND etat = 'propose'`, [d.id]);
     // les champs remplis par l'agence (hors réponse du propriétaire) gardent leur origine
     await query(`UPDATE location_complement_champ SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3
       WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, reste, auteur.libelle]);
-    if (reste.length > 0 || (prop[0]?.n ?? 0) > 0) continue;
+    // 🔴 (05/12/2026, point 4) plus rien à DEMANDER (les valeurs « À valider » restent à valider, badge à l'appui) → « Demande complétée »
+    if ((await aDemanderEncore(d)).length > 0) continue;
     await withTransaction(async (q) => {
       await q(`UPDATE location_complement_demande SET statut = 'completee', relances_actives = false, prochaine_relance_le = NULL, clos_le = now()
         WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id]);
@@ -298,11 +311,14 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     return { etat: 'refus', motif: 'Une réponse du propriétaire est en cours de traitement : réessayez dans quelques minutes.' };
   }
   if (!complementDisponible()) return { etat: 'refus', motif: 'La page sécurisée n’est pas en service : aucune relance ne peut partir.' };
-  const reste = await restants(d);
+  // 🔴 (05/12/2026, point 4) recalculé à l'envoi : seulement ce qui se demande encore ; rien → aucune relance, « Demande complétée »
+  const reste = await aDemanderEncore(d);
   if (reste.length === 0) { await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' }; }
   const { jeton, empreinte } = genererJeton();
   const rang = d.relances_faites + 1;
   const jetonId = await withTransaction(async (q) => {
+    // un NOUVEAU lien : l'ancien se ferme (un seul lien valable à la fois)
+    await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE demande_id = $1 AND ferme_le IS NULL`, [d.id]);
     const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
       [d.id, empreinte, VALIDITE_JOURS]);
     // la page ne montre plus que ce qui manque encore
@@ -311,6 +327,11 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   });
   const { lien, lienArret } = liensPublics(jeton);
   const sig = await (deps.signature ?? signatureGestion)();
+  // 🔴 (05/12/2026) une demande d'avant la règle de civilité : la relance reprend celle de la fiche du propriétaire (et la garde pour la suite)
+  if (d.public_civilite === null) {
+    const { rows: c } = await query<{ c: string | null }>(`SELECT nullif(btrim(civilite), '') AS c FROM gestion_annuaire_proprietaire WHERE id = $1`, [d.proprietaire_id]);
+    if (c[0]?.c) { d.public_civilite = c[0].c.slice(0, 40); await query('UPDATE location_complement_demande SET public_civilite = $2 WHERE id = $1 AND public_civilite IS NULL', [d.id, d.public_civilite]); }
+  }
   const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang };
   const r = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
   if (!r.ok) {

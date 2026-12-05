@@ -47,7 +47,8 @@ export const PLAFONDS: [string, string][] = [...Array.from({ length: 10 }, (_, i
   ['sans_limite', 'Sans limite']];
 const EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 /** Les manques qui ne se remplissent PAS dans la modale (composants dédiés du formulaire) : dits, à compléter dans le formulaire. */
-const DANS_LE_FORMULAIRE = new Set(['syndic', 'entretien']);
+/** 🔴 (05/12/2026) les données qui ont leur propre écriture dans le formulaire (syndic, digicode, taxe foncière, entretien) : demandables, remplies dans le formulaire. */
+const DANS_LE_FORMULAIRE = new Set(['syndic', 'entretien', 'digicode', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
 
 export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires, disponible, motifIndisponible, copieA, enCours, onAnnuler, onValider }: {
   /** ce qu'on enregistre : « le bien », « le propriétaire », « le propriétaire et le bien » */
@@ -99,7 +100,8 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   // 🔴 (Arno, 05/12/2026) chaque ANNEXE incomplète est un bloc à part (intitulé rouge « Annexe — Parking »…), sa case « À demander » cochée par défaut
   const blocsBien = useMemo(() => groupesRubriques(manquesBien).filter((b) => b.bloc !== 'identite'), [manquesBien]);
   const groupeDe = (d: DescripteurChamp): string => { const a = lireCleAnnexe(d.cle); return a !== null ? `annexe_${a.repere}` : d.bloc; };
-  const envoyablesBien = restantsBien.filter((d) => d.envoyable && coche(`bien-${groupeDe(d)}`)).map((d) => d.cle);
+  // 🔴 (Arno, 05/12/2026) précision d'accès et surface extérieure : demandables, mais à cocher une par une (« À demander » décochée par défaut)
+  const envoyablesBien = restantsBien.filter((d) => d.envoyable && coche(`bien-${groupeDe(d)}`) && (d.decocheParDefaut !== true || demander[`champ-${d.cle}`] === true)).map((d) => d.cle);
   const identiteDest = dest === null ? [] : dest.manques.filter((c) => {
     const d = descripteur(c);
     return d !== undefined && d.envoyable && coche(`id-${dest.cle}`) && !champRempli(d, identite[dest.cle] ?? {})
@@ -194,6 +196,10 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
                       <div key={d.cle} className="cplm-champ">
                         <ChampComplement d={d} valeurs={valeurs} onChange={(nom, v) => setValeurs((x) => ({ ...x, [nom]: v }))} />
                         {!d.envoyable && <small className="cplm-agence">À compléter par l’agence</small>}
+                        {d.envoyable && d.decocheParDefaut === true && (
+                          <label className="cplm-demander cplm-demander--champ"><input type="checkbox" checked={demander[`champ-${d.cle}`] === true}
+                            onChange={(e) => setDemander((x) => ({ ...x, [`champ-${d.cle}`]: e.target.checked }))} data-demander-champ={d.cle} /> À demander au propriétaire</label>
+                        )}
                       </div>
                     ));
                     return r.rangee === null ? champs : (
@@ -205,7 +211,7 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
                   })}
                 </div>
                 {b.champs.filter((d) => DANS_LE_FORMULAIRE.has(d.cle)).map((d) => (
-                  <p key={d.cle} className="cplm-note">{d.libelle} : à compléter par l’agence, dans le formulaire.</p>
+                  <p key={d.cle} className="cplm-note" data-dans-formulaire={d.cle}>{d.libelle} : {d.envoyable ? 'se remplit dans le formulaire, ou se demande au propriétaire (réponse « À valider »).' : 'à compléter par l’agence, dans le formulaire.'}</p>
                 ))}
               </section>
             );
@@ -317,6 +323,7 @@ export const CSS_MODALE_COMPLEMENT = `
 .cplm-bloquant ul{font-weight:700;color:var(--color-svv-red)}
 .cplm-demander{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:700;cursor:pointer}
 .cplm-demander input{width:22px;height:22px;accent-color:var(--color-svv-red)}
+.cplm-demander--champ{min-height:36px;font-size:.88rem;font-weight:600}
 .cplm-note{margin:0;font-size:.95rem;color:var(--color-svv-muted)}
 .cplm-agence{font-size:.85rem;font-weight:700;color:var(--color-svv-muted)}
 .cplm-champ{display:flex;flex-direction:column;gap:4px;min-width:0}

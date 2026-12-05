@@ -19,6 +19,9 @@ import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from
 import { complementDisponible } from './publicRepo';
 import { CIVILITES_CHOIX, sorteCivilite } from './style';
 import { manquesAnnexesEnBase, traduireClesAnnexes } from './annexesRepo';
+import { immeubleAgDuLot, lireAg } from '../immeubleAgRepo';
+import { historiqueTaxeFonciere } from '../taxeFonciereRepo';
+import { derniereTf } from '../taxeFonciere';
 
 export const MOTIF_INDISPONIBLE = 'La page sécurisée des compléments n’est pas en service sur ce serveur (rôle PostgreSQL « svav_complement » à poser, docs/COMPLEMENT_PROPRIETAIRE.md § 9) : aucune demande ne peut être envoyée.';
 export const VALIDITE_JOURS = 30;
@@ -63,7 +66,10 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
   const { rows } = await query<Record<string, unknown>>(`SELECT id::text, adresse, code_postal, commune, categorie, nature, type_bien, etage, porte, ascenseur, type_logement,
       type_local, parking_type, parking_situation, meuble, nombre_pieces, surface_habitable_m2::text, surface_carrez_m2::text, surface_m2::text, copropriete,
       num_lot_copro, id_fiscal, syndic_id::text, charges_copro, epoque_construction, chauffage, dpe_classe, dpe_date::text, dpe_non_soumis, assurance_pno,
-      pno_date_anniversaire::text, entretien_a_prevoir, commentaire
+      pno_date_anniversaire::text, entretien_a_prevoir, commentaire, batiment, escalier, precision_acces, surface_exterieure_m2::text, immeuble,
+      -- 🔴 (05/12/2026) le digicode est CONNU s'il est au registre de l'immeuble (478) ou sur l'ancienne colonne du bien
+      (digicode_code IS NOT NULL AND btrim(digicode_code) <> '') OR digicode IS FALSE
+        OR (to_regclass('public.gestion_digicode') IS NOT NULL AND EXISTS (SELECT 1 FROM gestion_digicode g WHERE g.annule_le IS NULL AND (g.lot_id = gestion_annuaire_lot.id OR g.adresse_cle = gestion_annuaire_lot.immeuble))) AS digicode_connu
     FROM gestion_annuaire_lot WHERE id = $1`, [lotId]);
   const r = rows[0];
   if (r === undefined) return null;
@@ -82,6 +88,11 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
       syndic: t('syndic_id'), chargesCopro: t('charges_copro'), epoqueConstruction: t('epoque_construction'), chauffage: t('chauffage'),
       dpeClasse: r.dpe_non_soumis === true ? DPE_NON_SOUMIS : t('dpe_classe'), dpeDate: t('dpe_date'), assurancePno: b('assurance_pno'),
       pnoDateAnniversaire: t('pno_date_anniversaire'), entretien: b('entretien_a_prevoir'),
+      batiment: t('batiment'), escalier: t('escalier'), precisionAcces: t('precision_acces'), surfaceExterieureM2: t('surface_exterieure_m2'),
+      digicode: r.digicode_connu === true ? 'connu' : null,
+      derniereAg: await (async () => { const i = await immeubleAgDuLot(lotId).catch(() => null); return i === null ? null : await lireAg(i.cle).catch(() => null); })(),
+      ...(await (async () => { const tf = derniereTf(await historiqueTaxeFonciere(lotId).catch(() => []));
+        return tf === null ? { taxeFonciereMontant: null, taxeFonciereAnnee: null } : { taxeFonciereMontant: tf.montant, taxeFonciereAnnee: tf.annee }; })()),
     },
   };
 }

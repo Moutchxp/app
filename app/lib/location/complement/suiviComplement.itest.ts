@@ -53,7 +53,9 @@ describe('le suivi', () => {
     expect(await completerChamp(demandeId, 'parkingType', { parkingType: 'place_simple' }, AUTEUR)).toMatchObject({ etat: 'refus' });
     expect((await query<{ v: string }>('SELECT parking_type AS v FROM gestion_annuaire_lot WHERE id = $1', [lotId])).rows[0]?.v).toBe('box_double');
     expect(await completerChamp(demandeId, 'surfaceM2', { surfaceM2: '<b>12</b>' }, AUTEUR)).toMatchObject({ etat: 'refus' });
-    expect(await completerChamp(demandeId, 'syndic', { syndic: '1' }, AUTEUR)).toEqual({ etat: 'refus', motif: 'Champ inconnu.' });
+    expect(await completerChamp(demandeId, 'chargesCopro', { chargesCopro: 'agence' }, AUTEUR)).toEqual({ etat: 'refus', motif: 'Champ inconnu.' });
+    // (05/12/2026) le syndic est demandable : il s'écrit par l'annuaire des syndics — un nom inconnu y est refusé, rien n'est écrit
+    expect(await completerChamp(demandeId, 'syndic', { syndic: 'Cabinet introuvable itest' }, AUTEUR)).toMatchObject({ etat: 'refus' });
     const c = (await lireSuivi(null)).demandes.find((x) => x.id === demandeId)!.champs.find((x) => x.cle === 'parkingType')!;
     expect(c).toMatchObject({ etat: 'rempli_agence', origine: 'agence', rempli_par: AUTEUR.libelle });
   });
@@ -86,13 +88,15 @@ describe('le suivi', () => {
 
   it('classer : motif OBLIGATOIRE ; classée, liens fermés ; jamais effacée ; chaque geste journalisé avec son auteur', async () => {
     expect(await classerDemande(demandeId, '  ', AUTEUR)).toMatchObject({ etat: 'refus' });
-    expect(await classerDemande(demandeId, 'reçu par téléphone', AUTEUR)).toEqual({ etat: 'ok' });
+    // (05/12/2026) un motif de la LISTE
+    expect(await classerDemande(demandeId, 'reçu par téléphone', AUTEUR)).toMatchObject({ etat: 'refus' });
+    expect(await classerDemande(demandeId, 'Informations reçues par téléphone', AUTEUR)).toEqual({ etat: 'ok' });
     expect((await query<{ statut: string; classement_motif: string }>('SELECT statut, classement_motif FROM location_complement_demande WHERE id = $1', [demandeId])).rows[0])
-      .toEqual({ statut: 'classee', classement_motif: 'reçu par téléphone' });
+      .toEqual({ statut: 'classee', classement_motif: 'Informations reçues par téléphone' });
     expect((await query<{ n: number }>('SELECT count(*)::int AS n FROM location_complement_jeton WHERE demande_id = $1 AND ferme_le IS NULL', [demandeId])).rows[0]?.n).toBe(0);
     expect(await arreterDemande(demandeId, AUTEUR)).toMatchObject({ etat: 'refus' });
     const j = await journal();
-    for (const e of ['completer_agence', 'accepter_propose', 'refuser_propose', 'modifier_champs', 'modifier_rythme', 'classer']) {
+    for (const e of ['completer_agence', 'valider', 'refuser', 'modifier_champs', 'modifier_rythme', 'classer']) {
       expect(j.find((x) => x.evenement === e)?.auteur_libelle, e).toBe(AUTEUR.libelle);
     }
   });

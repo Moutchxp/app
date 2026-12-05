@@ -875,7 +875,11 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     const m = manquesBienComplement({ famille, etage: b.etage, porte: b.porte, ascenseur, typeLogement: type, typeLocal, parkingType, parkingSituation, meuble, nombrePieces: b.nombrePieces,
       surfaceHabitableM2: b.surfaceHabitableM2, surfaceCarrezM2: b.surfaceCarrezM2, surfaceM2: b.surfaceM2, copropriete, numLotCopro: b.numLotCopro, idFiscal: b.idFiscal,
       syndic: syndic?.id ?? null, chargesCopro, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage, dpeClasse: b.dpeClasse, dpeDate: b.dpeDate,
-      assurancePno, pnoDateAnniversaire: b.pnoDateAnniversaire, entretien: entretien.aPrevoir });
+      assurancePno, pnoDateAnniversaire: b.pnoDateAnniversaire, entretien: entretien.aPrevoir,
+      // 🔴 (Arno, 05/12/2026) désormais demandables : l'immeuble (bâtiment, escalier, digicode, AG), la précision d'accès, la surface extérieure, la taxe foncière
+      batiment: b.batiment, escalier: b.escalier, precisionAcces: b.precisionAcces, surfaceExterieureM2: b.surfaceExterieureM2, derniereAg: b.derniereAg,
+      digicode: digicode !== null || digiEnvoi !== null ? 'connu' : null,
+      taxeFonciereMontant: avecTaxeFonciere ? tf.montant : 'sans objet', taxeFonciereAnnee: avecTaxeFonciere ? tf.annee : 'sans objet' });
     // seulement ce que CETTE fiche montre (une fiche existante sans PNO, sans copropriété… ne fait rien demander de ce qu'elle n'a pas)
     return [...m.filter((k) => !((k === 'copropriete' || k === 'numLotCopro' || k === 'syndic') && !montre('avecCopropriete'))
       && !(k === 'chargesCopro' && !montre('avecCharges')) && !((k === 'assurancePno' || k === 'pnoDateAnniversaire') && !montre('avecPno'))
@@ -911,7 +915,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   };
   /** Ce que le collaborateur a rempli dans la modale, posé dans le formulaire (il part avec l'enregistrement, comme une saisie du formulaire). */
   const appliquerValeursBien = (v: Record<string, string>): void => {
-    const TEXTES = ['etage', 'porte', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceM2', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage',
+    const TEXTES = ['etage', 'porte', 'batiment', 'escalier', 'precisionAcces', 'surfaceExterieureM2', 'derniereAg', 'nombrePieces', 'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceM2', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage',
       'dpeClasse', 'dpeDate', 'pnoDateAnniversaire'];
     const textes = Object.entries(v).filter(([k]) => TEXTES.includes(k));
     if (textes.length > 0) setB((x) => ({ ...x, ...Object.fromEntries(textes) }));
