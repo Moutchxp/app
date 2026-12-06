@@ -2141,9 +2141,9 @@ describe('🔴🔴 Arno (14/11/2026, 473) — le PRÉAVIS DE TEST à l’écran'
     expect(affichees).toBe(4);
     expect(container.querySelector('[data-nombre-preavis]')!.textContent).toBe('4');
     expect(container.querySelector('[data-ligne-preavis="A"] [data-badge-test]')).toBeNull();
-    // la pastille du menu (préavis en alerte) n'est pas concernée : elle n'entre pas les tests (inchangée)
+    // 🔴🔴 (Arno, 06/12/2026) la pastille du menu (préavis en alerte) compte le préavis de test comme le filtre « Alerte préavis »
     const { compterPreavisEnAlerte } = await import('../../../../lib/location/previsite');
-    expect(compterPreavisEnAlerte([{ previsite: { statut: 'alerte' }, test: true }])).toBe(0);
+    expect(compterPreavisEnAlerte([{ previsite: { statut: 'alerte' }, test: true }])).toBe(1);
   });
   it('« Préavis de test » : discret, réservé aux administrateurs ; l’explication, puis « Créer le préavis de test »', async () => {
     await rendre(false);

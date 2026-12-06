@@ -31,7 +31,8 @@ export const LIBELLE_STATUT_LIGNE: Record<StatutLigne, string> = {
 /** Ce qu'il faut savoir d'une ligne : le statut de sa pré-visite, son état des lieux planifié, sa sortie validée. */
 export interface FaitsLigne {
   /** 🔴 (28/11/2026) `rdv` : le rendez-vous de la pré-visite (sa date dépassée fait l'alerte « Compte rendu pré-visite à faire ») */
-  previsite?: { statut: 'alerte' | 'recu' | 'programmee' | 'effectuee' | 'refusee'; rdv?: { jour: string; heure: string | null } | null } | null;
+  previsite?: { statut: 'alerte' | 'recu' | 'programmee' | 'effectuee' | 'refusee'; rdv?: { jour: string; heure: string | null } | null;
+    /** 🔴 (10/11/2026) « Personne n'a accepté la pré-visite » : tous les collègues invités ont refusé */ tousRefusent?: boolean } | null;
   /** l'état des lieux de sortie PLANIFIÉ (tâche à faire) ; absent ou null : aucun */
   edls?: unknown;
   /** « Valider la sortie » confirmée avec son compte rendu */
@@ -71,12 +72,24 @@ function rdvsDesFaits(f: FaitsLigne): LigneRdv {
   return { previsite: f.previsite, edls };
 }
 /**
- * La ligne est-elle « Alerte préavis » ? « Aucune pré-visite fixée » (11e jour), et 🔴🔴 (Arno, 28/11/2026, 01h04) les deux alertes de rendez-vous
- * dépassé : « Compte rendu pré-visite à faire » et « Sortie à valider » (`alertesRdv`, la même source que les cartouches). Sans `maintenant` :
- * la seule règle du 11e jour, comme avant. PUR.
+ * La ligne est-elle « Alerte préavis » ? « Aucune pré-visite fixée » (11e jour), « Personne n'a accepté la pré-visite » (10/11/2026), et 🔴🔴
+ * (Arno, 28/11/2026, 01h04) les deux alertes de rendez-vous dépassé : « Compte rendu pré-visite à faire » et « Sortie à valider » (`alertesRdv`,
+ * la même source que les cartouches). Sans `maintenant` : sans les rendez-vous dépassés. PUR.
+ * 🔴🔴 Arno (06/12/2026) — UNE SEULE DÉFINITION de l'alerte : le filtre « Alerte préavis » ET la pastille « Préavis » du menu (avant, la pastille
+ * comptait en plus « Personne n'a accepté », que le filtre ne comptait pas : elle est désormais dans les deux).
  */
 export function ligneEnAlerte(f: FaitsLigne, maintenant?: string): boolean {
-  return f.previsite?.statut === 'alerte' || (maintenant !== undefined && alertesRdv({ ...rdvsDesFaits(f), sortieValidee: f.sortieValidee }, maintenant).length > 0);
+  return f.previsite?.statut === 'alerte' || (f.previsite?.statut === 'programmee' && f.previsite.tousRefusent === true)
+    || (maintenant !== undefined && alertesRdv({ ...rdvsDesFaits(f), sortieValidee: f.sortieValidee }, maintenant).length > 0);
+}
+
+/**
+ * 🔴🔴 Arno (06/12/2026) — LE nombre « Alerte préavis » : celui du filtre de la liste, de la pastille « Préavis » du menu de la Gestion et du
+ * repère rouge du bloc replié. Une ligne compte UNE fois, quel que soit le nombre de ses alertes ; les préavis de TEST de la personne connectée
+ * comptent comme les autres (un seul état du suivi, 05/12/2026 — remplace pour ce compteur la règle du 14/11). PUR.
+ */
+export function compterAlertesPreavis(lignes: readonly FaitsLigne[], maintenant?: string): number {
+  return lignes.filter((l) => ligneEnAlerte(l, maintenant)).length;
 }
 
 /** La ligne passe-t-elle le filtre (plusieurs valeurs : l'une OU l'autre ; vide : toutes) ? PUR. */
@@ -89,7 +102,7 @@ export function lignePasseFiltre(f: FaitsLigne, filtre: ReadonlySet<FiltreLigne>
  *  deux statuts compte dans les DEUX filtres (« Tous », le nombre des lignes, ne la compte qu'une fois). Une ligne à plusieurs alertes compte
  *  UNE fois dans « Alerte préavis ». PUR. */
 export function filtresLignes(lignes: readonly FaitsLigne[], maintenant?: string): { filtre: FiltreLigne; libelle: string; nombre: number }[] {
-  const alertes = lignes.filter((l) => ligneEnAlerte(l, maintenant)).length;
+  const alertes = compterAlertesPreavis(lignes, maintenant);
   return [
     ...STATUTS_LIGNE_ACTIFS.map((s) => ({ filtre: s as FiltreLigne, libelle: LIBELLE_STATUT_LIGNE[s], nombre: lignes.filter((l) => statutsLigne(l).includes(s)).length })),
     ...(alertes > 0 ? [{ filtre: 'alerte' as const, libelle: 'Alerte préavis', nombre: alertes }] : []),

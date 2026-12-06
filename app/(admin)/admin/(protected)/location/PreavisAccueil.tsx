@@ -212,7 +212,7 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
   // 🔴 Arno (10/11/2026) — le repère rouge du bloc replié : LA fonction de la pastille du menu, sur les mêmes lignes que l'intérieur.
   // 🔴🔴 (décision d'Arno, 28/11/2026) les rendez-vous dépassés aussi (`maintenant` : le même moment que la liste)
   const alertes = compterPreavisEnAlerte(lignes, maintenant);
-  // 🔴 Arno (14/11/2026, 473) — les préavis de TEST (les vôtres seulement) n'entrent dans aucun compteur ni pastille
+  // 🔴🔴 Arno (06/12/2026) — les préavis de TEST de la personne connectée comptent comme les autres (= le filtre « Alerte préavis »)
   const nombre = lignes.length; // 🔴 (15/11/2026) le nombre des lignes affichées, préavis de test compris (ils sont dans la liste)
   // 🔴 Arno (10/11/2026) — `?previsite=<occupation>` (lien des mails d'alerte et d'invitation au compte rendu) : la ligne s'ouvre, dépliée.
   const [cible, setCible] = useState<number | null>(null);
