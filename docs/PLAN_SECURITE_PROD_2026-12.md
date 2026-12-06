@@ -11,6 +11,9 @@ Règles communes à toutes les étapes :
 
 Ordre conseillé : 0 → 1 → 2, puis 3 à 8 selon les relevés. Les étapes 9 à 11 sont des lots de code ou des gestes hors serveur.
 
+**Mis à jour après le second lot du 06/12/2026** (28 corrections de code, non poussées) : l'étape 1 dit ce que la mise en production changera
+(une reconnexion de chacun), l'étape 6 suit la décision d'Arno sur le journal d'accès, l'étape 10 est faite.
+
 ---
 
 ## Étape 0 — Les sept relevés (lecture seule) — À FAIRE EN PREMIER
@@ -30,9 +33,11 @@ après lecture.
 
 ---
 
-## Étape 1 — Mettre en production les 18 corrections du code
+## Étape 1 — Mettre en production les 28 corrections du code
 
-Aucune migration. Aucune variable nouvelle obligatoire. Procédure habituelle (`deploy/maj/README.md`) :
+Aucune migration. Aucune variable nouvelle obligatoire. À faire **après** le relevé n° 1 (étape 0), qui dit la version de Node du serveur : la
+bibliothèque d'envoi de mails mise à jour exige Node 20 au minimum (Next 16, déjà en service, l'exige aussi). Procédure habituelle
+(`deploy/maj/README.md`) :
 
 ```
 cd /Users/macbookprom4arnaud/sansvisavis/app
@@ -43,21 +48,39 @@ npm run prod:mettre-a-jour -- --appliquer  2>&1 | tee .captures/maj/appliquer-se
 ```
 
 Ce que ce lot change en production :
-- **Personne n'est déconnecté** : toutes les sessions ouvertes par l'application portent déjà l'empreinte du mot de passe.
-- Les routes publiques ont un rythme maximum par adresse (`CADENCE_ENTETE_IP=x-forwarded-for` est déjà posé : la limite par adresse s'applique).
-- Tout le site reçoit `nosniff`, une consigne de `Referer` et HSTS (un an, sans les sous-domaines — la même valeur que l'administration envoie déjà).
-- `/api/sante` ne rend plus que `{"ok":true}` à un visiteur.
+- 🔴 **Chacun se reconnecte UNE fois.** Le cookie de session de l'administration prend le préfixe `__Host-` : les sessions ouvertes avant la
+  mise à jour ne sont plus lues. **Prévenir l'équipe**, et choisir une heure creuse. Rien d'autre ne change à la connexion.
+- Tout le site public reçoit `nosniff`, une consigne de `Referer`, HSTS (un an, sans les sous-domaines) et un **anti-encadrement** : seuls le
+  site lui-même, `sansvisavis.com`, `www.sansvisavis.com` et `authentification.sansvisavis.com` peuvent l'afficher dans un cadre.
+  ⚠️ Si une autre adresse encadre aujourd'hui une page publique de l'application, elle cessera de l'afficher : le dire avant.
+- Les routes publiques ont un rythme maximum par adresse (`CADENCE_ENTETE_IP=x-forwarded-for` est déjà posé : la limite s'applique).
+- `/api/sante` ne rend plus que `{"ok":true}` à un visiteur ; l'en-tête `X-Powered-By` n'est plus envoyé.
+- Le parcours public refuse ce que le formulaire ne peut pas envoyer (hauteur sous plafond hors de 2,40 – 4,50 m, étage négatif, type de bien
+  hors liste) et imprime une adresse de la liste du point.
+- La limite d'essais de connexion se **ferme** si ses compteurs tombent en panne : pendant une telle panne, personne ne peut se connecter (les
+  sessions ouvertes continuent). En cas de doute : `ssh svav-prod 'journalctl -u svav-next --since "10 min ago" | grep "limite-essais"'`
+  (une ligne par minute au plus, sans aucun identifiant). Une table de compteurs **absente** n'est pas une panne : dans ce cas la connexion
+  marche comme avant et le journal dit « table des compteurs ABSENTE » (migration à appliquer).
+  **À vérifier avant de mettre à jour** (le relevé n° 6 le fait) : les deux tables de compteurs existent —
+  `ssh -o BatchMode=yes svav-prod 'sudo -n -u postgres psql -X -d sansvisavis -c "\dt *login_echec"'` doit lister deux tables
+  (`login_echec` et `internaute_login_echec`).
+- Les mails partent par la version 10 de la bibliothèque d'envoi (contenu identique à l'octet près, vérifié).
+- Paramètres Location › Suivis : lectures réservées aux administrateurs (comme la page) ; alertes et aperçu de sortie réservés comme à l'écran.
 
 Contrôles après la mise à jour (lecture seule) :
 
 ```
-ssh -o BatchMode=yes svav-prod 'B=https://authentification.sansvisavis.com; cat /home/ubuntu/sansvisavis/current/REVISION; curl -s $B/api/sante; echo; for u in / /admin/login /verifier /tache/reponse; do echo "--- $u"; curl -s -D - -o /dev/null $B$u | tr -d "\r" | grep -i -E "^(HTTP/|strict-transport-security|x-content-type-options|referrer-policy|x-frame-options):"; done'
+ssh -o BatchMode=yes svav-prod 'B=https://authentification.sansvisavis.com; cat /home/ubuntu/sansvisavis/current/REVISION; curl -s $B/api/sante; echo; for u in / /admin/login /verifier /tache/reponse; do echo "--- $u"; curl -s -D - -o /dev/null $B$u | tr -d "\r" | grep -i -E "^(HTTP/|strict-transport-security|x-content-type-options|referrer-policy|x-frame-options|content-security-policy|x-powered-by):"; done'
 ```
 
-Attendu : `{"ok":true}` ; sur `/` : `nosniff`, `strict-origin-when-cross-origin`, HSTS ; sur `/tache/reponse` : `no-referrer` ; sur
-`/admin/login` : `SAMEORIGIN`, `same-origin`, HSTS. Puis se connecter à l'administration et ouvrir Location, Gestion et un mail en HTML.
+Attendu : `{"ok":true}` ; sur `/`, `/verifier` et `/tache/reponse` : `nosniff`, HSTS, `content-security-policy: frame-ancestors 'self'
+https://sansvisavis.com https://www.sansvisavis.com https://authentification.sansvisavis.com`, aucun `x-frame-options` ; sur `/tache/reponse` :
+`no-referrer` ; sur `/admin/login` : `SAMEORIGIN`, `same-origin`, HSTS, aucune `content-security-policy` ; nulle part `x-powered-by`.
+Puis se connecter à l'administration (le navigateur doit porter un cookie nommé `__Host-svv_admin_session`), ouvrir Location, Gestion, Mon
+espace, un mail en HTML, et envoyer un mail d'essai « _TEST » à a.jorel@sansvisavis.com depuis la Gestion.
 
-**Retour arrière** : `deploy/maj/README.md`, « Revenir en arrière à la main », vers la version `ba136e933d16…` (aucune migration à défaire).
+**Retour arrière** : `deploy/maj/README.md`, « Revenir en arrière à la main », vers la version `ba136e933d16…` (aucune migration à défaire ;
+chacun se reconnecte de nouveau une fois).
 
 ---
 
@@ -148,9 +171,10 @@ ssh -o BatchMode=yes svav-prod 'set -e; E=/home/ubuntu/sansvisavis/shared/.env; 
 
 ---
 
-## Étape 6 — Caddy : en-têtes au frontal, et décision sur le journal d'accès
+## Étape 6 — Caddy : en-têtes au frontal (facultatif)
 
-But : que les en-têtes essentiels soient posés même si l'application ne répond pas (page d'erreur de Caddy), et retirer `X-Powered-By`.
+But : que les en-têtes essentiels soient posés même si l'application ne répond pas (page d'erreur de Caddy). Depuis le second lot,
+l'application n'envoie plus `X-Powered-By` : cette étape n'est plus qu'un filet.
 
 Fichier `/etc/caddy/Caddyfile` (aujourd'hui : `encode zstd gzip` et `reverse_proxy 127.0.0.1:3000`). Proposition :
 
@@ -167,7 +191,7 @@ authentification.sansvisavis.com {
 ```
 
 ⚠️ Ne pas y poser `Referrer-Policy`, `X-Frame-Options` ni `Content-Security-Policy` : Caddy remplacerait ceux, plus stricts, que
-l'application pose sur ses routes (pièces jointes, page des compléments).
+l'application pose sur ses routes (pièces jointes, page des compléments, anti-encadrement).
 
 ```
 ssh -t svav-prod 'sudo cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.avant-entetes && sudoedit /etc/caddy/Caddyfile'
@@ -178,10 +202,11 @@ ssh -t svav-prod 'sudo systemctl reload caddy && sleep 3 && curl -s -D - -o /dev
 Ne recharger que si `caddy validate` répond « Valid configuration ». **Retour arrière** :
 `ssh -t svav-prod 'sudo cp -p /etc/caddy/Caddyfile.avant-entetes /etc/caddy/Caddyfile && sudo systemctl reload caddy'`.
 
-**Journal d'accès (décision D11 du rapport).** Sans lui, une attaque ne laisse aucune trace exploitable au frontal ; avec lui, les adresses
-à jeton (`/complement/<jeton>`, `?j=…`) et les adresses IP des visiteurs seraient écrites sur le disque. S'il est activé : le faire avec un
-masquage des jetons, des cookies et des adresses, une durée de conservation courte (90 jours), et **valider le bloc par `caddy validate` avant
-tout rechargement**. Le bloc exact sera écrit et éprouvé (sur un Caddy local) si Arno choisit de l'activer.
+**Journal d'accès : on reste SANS (décision d'Arno du 06/12/2026).** Aucune directive `log` n'est ajoutée au Caddyfile : ni les adresses à
+jeton (`/complement/<jeton>`, `?j=…`) ni les adresses des visiteurs ne sont écrites sur le disque du serveur. Ne pas en ajouter une « pour
+voir » lors d'un dépannage. Pour constater une attaque, on lit ce que l'application garde déjà : le journal nominatif des connexions (tuile
+Audit, « Dernières connexions »), les compteurs de tentatives, et `journalctl -u svav-next`. Le relevé n° 3 vérifie qu'aucune directive `log`
+n'existe et qu'aucune adresse à jeton n'est dans le journal de Caddy.
 
 ---
 
@@ -214,9 +239,10 @@ posent ; le relevé n° 4 le confirme unité par unité, MinIO compris).
 
 ---
 
-## Étape 9 — Double authentification de l'administration (lot de code, décision D1)
+## Étape 9 — Double authentification de l'administration (lot de code séparé, plus tard, sur accord d'Arno)
 
-Proposition, à valider avant tout code :
+Décision d'Arno du 06/12/2026 : **pas maintenant** (elle change l'écran de connexion). C'est le premier risque qui reste : un mot de passe volé
+suffit pour entrer. Proposition, à valider avant tout code :
 - application d'authentification (code à 6 chiffres, norme TOTP) ; aucun SMS ; secret chiffré en base avec la clé existante ;
 - activation **par chaque compte**, depuis « Changer mon mot de passe », avec 10 codes de secours à usage unique ; d'abord facultative, puis
   rendue obligatoire compte par compte par un administrateur, quand chacun l'a activée ;
@@ -229,18 +255,21 @@ En attendant : mots de passe uniques et longs (gestionnaire de mots de passe), e
 
 ---
 
-## Étape 10 — Dépendances (lot de code, recette arrêtée — décision D14)
+## Étape 10 — Dépendances : FAIT le 06/12/2026 (commit `abdb97e1`), sauf l'outil d'essai
+
+Fait, recette arrêtée 1 min 22 s puis relancée : `nodemailer` 10.6.4 (mails identiques à l'octet près, essai réel réussi) et `npm audit fix`
+sans `--force` (18 avis → 9). La mise en production (étape 1) installe ces versions d'elle-même, à partir du fichier de verrou.
+
+Reste, à part, quand tu veux (outil d'essai seulement, rien en production) :
 
 ```
-cd /Users/macbookprom4arnaud/sansvisavis/app     # recette et tunnel arrêtés
-npm install nodemailer@10.6.3
-npm audit fix
-npm test && npm run verif:build
+cd /Users/macbookprom4arnaud/sansvisavis/app
+npm install --save-dev --save-exact @playwright/test@1.65.2
+npx playwright install webkit
+npm test
 ```
 
-Puis lire les changements de `nodemailer` 10, envoyer en recette un mail d'essai vers a.jorel@sansvisavis.com par chaque voie (SMTP des
-permis, Gmail de gestion@), et seulement alors committer `package.json` et `package-lock.json`. `@playwright/test` 1.65.2 : à part
-(il faut retélécharger ses navigateurs).
+La chaîne d'`exceljs` (lecture des fichiers Excel importés) n'a pas de version corrigée compatible : rien à faire tant qu'il n'en sort pas.
 
 ---
 
@@ -250,3 +279,5 @@ permis, Gmail de gestion@), et seulement alors committer `package.json` et `pack
 - GitHub : dépôt `Moutchxp/app` privé, double authentification du compte, clés de déploiement en lecture seule.
 - OVH : double authentification de l'espace client ; un instantané avant l'étape 3.
 - Mac : `chmod 600 .env`, FileVault actif, tunnel arrêté hors des essais, retirer `ADMIN_PASSWORD` et `ADMIN_PASSWORD_ARGON2_B64` du `.env`.
+- Recette publiée : la lancer avec `RECETTE_URL_PUBLIQUE=https://<nom>.trycloudflare.com npm run recette` (le serveur de développement n'admet
+  plus que ce tunnel-là, par son nom exact).
