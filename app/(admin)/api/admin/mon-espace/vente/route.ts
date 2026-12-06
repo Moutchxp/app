@@ -1,5 +1,6 @@
 import { exigerMonEspace } from '../../../../../lib/mon-espace/garde';
 import { venteARejoindre } from '../../../../../lib/mon-espace/modificationRepo';
+import { aujourdhuiParis } from '../../../../../lib/location/suivi/suivi';
 
 /**
  * 🔴 MON ESPACE, LOT 6 — GET /api/admin/mon-espace/vente?id=3&numero=M-42 : pour « Rejoindre », l'affaire qui porte CE n° de mandat, telle que le
@@ -19,7 +20,8 @@ export async function GET(request: Request): Promise<Response> {
   const numero = url.searchParams.get('numero') ?? '';
   if (!Number.isInteger(id) || id <= 0 || numero.trim() === '') return json({ etat: 'refus', motif: 'Affaire ou n° de mandat manquant.' }, 422);
   try {
-    const v = await venteARejoindre(garde.auteurId, id, numero);
+    // 🔴 (06/12/2026, M12) seulement ce que l'écran ouvre : ma structure, la vente vivante qui porte ce n°, un côté libre (même réponse sinon).
+    const v = await venteARejoindre(garde.auteurId, id, numero, aujourdhuiParis());
     return v === null ? json({ etat: 'refus', motif: 'Ce n° de mandat ne correspond pas à cette affaire.' }, 404) : json({ etat: 'ok', data: v });
   } catch (e) {
     console.error('[mon-espace] vente à rejoindre', e);

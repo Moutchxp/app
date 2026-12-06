@@ -6,10 +6,11 @@ import { enregistrerDossier, lireJournal, lireVentes, type AuteurTx, type Entree
 import { normaliserMandat } from '../transaction/mandat';
 import type { Vente } from '../transaction/modele';
 import type { DossierSaisie } from '../transaction/saisie';
-import { estAdministrateur } from './creationRepo';
+import { venteDuMandat } from '../transaction/mandatRepo';
+import { estAdministrateur, refusStructure } from './creationRepo';
 import { estAMoi, mesCotes, sansCommissionsDesAutres, type VenteMonEspace } from './mesAffaires';
 import { moiDansLesVentes } from './mesAffairesRepo';
-import { commissionsConservees, estSurLaVente, journalPourLeTitulaire, refusModification } from './modification';
+import { commissionsConservees, estSurLaVente, journalPourLeTitulaire, refusModification, MOTIF_REJOINDRE_MANDAT } from './modification';
 
 /** La vente enregistrée (vue FUSION : chaque vente une fois, telle quelle) ; null : inconnue ou retirée. LECTURE SEULE. */
 async function venteEnregistree(id: number): Promise<Vente | null> {
@@ -22,13 +23,32 @@ async function titulaireSurLaVente(compteId: number, v: Vente): Promise<boolean>
 }
 
 /**
- * Pour « Rejoindre » : la vente qui porte ce n° de mandat, telle que le titulaire la recevrait (sans la commission des autres), avec sa version.
- * null : le n° ne correspond pas à cette affaire. LECTURE SEULE.
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat M12) — « REJOINDRE » : LE SERVEUR EXIGE CE QUE L'ÉCRAN SUPPOSE. L'écran n'arrive à une
+ * affaire à rejoindre que par « Vérifier et continuer » (`/mandat`) : dans une structure qui m'est permise, la vente VIVANTE (ni retirée ni
+ * annulée) qui porte ce n°. Les deux gestes suivants — lire l'affaire entière (`/vente`), puis s'y inscrire (`POST` avec `rejoindre`) — ne
+ * comparaient que le n° à celui de la vente demandée par son identifiant (les identifiants se suivent). On pouvait donc, sans passer par
+ * l'écran : lire et rejoindre une vente d'une AUTRE structure que la sienne (refusée par `/mandat`), ou un compromis ANNULÉ (que `/mandat`
+ * ne rend jamais). Désormais, les deux mêmes conditions que `/mandat`. Rend le motif du refus, ou null. LECTURE SEULE.
  */
-export async function venteARejoindre(compteId: number, id: number, numero: string): Promise<VenteMonEspace | null> {
+async function refusRejoindre(compteId: number, v: Vente, numero: string, aujourdhui: string): Promise<{ structure: string } | { mandat: true } | null> {
+  const autre = await refusStructure(compteId, v.societe, aujourdhui);
+  if (autre !== null) return { structure: autre };
+  return (await venteDuMandat(v.societe, numero))?.id === v.id ? null : { mandat: true };
+}
+
+/** Un côté au moins est-il LIBRE ? La définition de l'écran (étape « De quel côté rejoignez-vous ? » : un bouton par côté sans négociateur). PUR. */
+export const aUnCoteLibre = (v: Pick<Vente, 'dossier'>): boolean => (v.dossier?.entree ?? null) === null || (v.dossier?.sortie ?? null) === null;
+
+/**
+ * Pour « Rejoindre » : la vente qui porte ce n° de mandat, telle que le titulaire la recevrait (sans la commission des autres), avec sa version.
+ * null : le n° ne correspond pas à cette affaire — ou (06/12/2026) l'écran ne l'aurait pas ouverte : autre structure que la mienne, compromis
+ * annulé, ou aucun côté libre (l'écran n'appelle alors jamais ; il dit « demandez à un administrateur »). LECTURE SEULE.
+ */
+export async function venteARejoindre(compteId: number, id: number, numero: string, aujourdhui: string): Promise<VenteMonEspace | null> {
   const v = await venteEnregistree(id);
   const n = normaliserMandat(numero);
   if (v === null || n === null || n !== normaliserMandat(v.numeroMandat ?? null)) return null;
+  if ((await refusRejoindre(compteId, v, numero, aujourdhui)) !== null || !aUnCoteLibre(v)) return null;
   const moi = await moiDansLesVentes(compteId, [v]);
   const administrateur = await estAdministrateur(compteId);
   const reduite = administrateur ? v : sansCommissionsDesAutres(v, moi);
@@ -47,6 +67,11 @@ export async function modifierDepuisMonEspace(compteId: number, id: number, s: D
   const administrateur = await estAdministrateur(compteId);
   const refus = refusModification(enregistree, s, { compteId, administrateur, surLaVente: await titulaireSurLaVente(compteId, enregistree), rejoindre: o.rejoindre });
   if (refus !== null) return { ok: false, ...refus };
+  // 🔴 (06/12/2026, M12) rejoindre : la structure m'est permise et c'est la vente VIVANTE qui porte ce n° — ce que `/mandat` a vérifié à l'écran.
+  if (o.rejoindre !== null) {
+    const r = await refusRejoindre(compteId, enregistree, o.rejoindre.numero, aujourdhui);
+    if (r !== null) return { ok: false, statut: 403, motif: 'structure' in r ? r.structure : MOTIF_REJOINDRE_MANDAT };
+  }
   // La vue personnelle n'envoie aucune commission : celles qui sont enregistrées sont reprises (jamais écrasées par une valeur absente).
   const saisie: DossierSaisie = !administrateur && (await uniteCommissionDisponible()) ? { ...s, commissions: commissionsConservees(enregistree, s) } : s;
   const r = await enregistrerDossier(id, saisie, aujourdhui, auteur, o.version);
