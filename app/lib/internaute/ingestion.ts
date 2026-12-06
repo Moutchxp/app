@@ -10,6 +10,7 @@ import { FINALITE_SERVICE, texteExiste, type CleFinalite } from './textesConsent
 import { normaliserCasseNom } from './casseNom';
 import { hauteurVision } from '../svv/config';
 import { adresseAdmissible, emailAdmissible, nomAdmissible, payloadAdmissible, telephoneAdmissible } from './saisieSure';
+import { epoqueHorsFormulaire, etageHorsFormulaire, hauteurHorsFormulaire, typeBienHorsFormulaire } from './bornesFormulaire';
 
 /** Un choix de consentement ACCEPTÉ (le front n'envoie que les cases cochées). */
 export interface ChoixConsentement {
@@ -161,6 +162,12 @@ export function validerCorpsIngestion(
     if (typeof projetBrut.versionTunnel !== 'number') erreurs.push('versionTunnel requis');
     if (!estObjet(projetBrut.payload)) erreurs.push('payload doit être un objet');
     else if (!payloadAdmissible(projetBrut.payload)) erreurs.push('payload trop volumineux');
+    else {
+      // 🔴 AUDIT DE SÉCURITÉ (06/12/2026, E12) — le type de bien et l'époque sont IMPRIMÉS sur le certificat : seulement une valeur des boutons de
+      //    l'écran (`bornesFormulaire.ts`). Absents ou vides : admis comme avant.
+      if (typeBienHorsFormulaire(projetBrut.payload.typeBien)) erreurs.push('typeBien invalide');
+      if (epoqueHorsFormulaire(projetBrut.payload.epoque)) erreurs.push('epoque invalide');
+    }
     // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — l'adresse est un texte libre imprimé sur le certificat : une ligne, 300 caractères au plus.
     for (const cle of ['adresseSaisie', 'adresseNormalisee'] as const) {
       if (typeof projetBrut[cle] === 'string' && !adresseAdmissible(projetBrut[cle] as string)) erreurs.push(`${cle} invalide`);
@@ -168,14 +175,16 @@ export function validerCorpsIngestion(
     if (projetBrut.verdict != null && !(typeof projetBrut.verdict === 'string' && VERDICTS.has(projetBrut.verdict)))
       erreurs.push('verdict invalide');
     if (!nombreOuNull(projetBrut.score ?? null)) erreurs.push('score invalide');
-    if (!entierOuNull(projetBrut.etage ?? null)) erreurs.push('etage invalide');
+    // 🔴 AUDIT DE SÉCURITÉ (06/12/2026, E12) — l'étage et la hauteur sous plafond décident du verdict REJOUÉ à l'émission du certificat : seulement
+    //    ce que les boutons de l'écran peuvent envoyer (entier ≥ 0 ; une des 22 hauteurs de 2,40 à 4,50 m). `null` reste admis (rejoué à 0 et 2,50).
+    if (!entierOuNull(projetBrut.etage ?? null) || etageHorsFormulaire(projetBrut.etage)) erreurs.push('etage invalide');
     if (!booleenOuNull(projetBrut.dernierEtage ?? null)) erreurs.push('dernierEtage invalide');
     if (!booleenOuNull(projetBrut.residencePrincipale ?? null)) erreurs.push('residencePrincipale invalide');
     if (!communeOuNull(projetBrut.communeInsee ?? null)) erreurs.push('communeInsee invalide');
     if (!nombreOuNull(projetBrut.lat ?? null)) erreurs.push('lat invalide');
     if (!nombreOuNull(projetBrut.lon ?? null)) erreurs.push('lon invalide');
     if (!nombreOuNull(projetBrut.azimutDeg ?? null)) erreurs.push('azimutDeg invalide');
-    if (!nombreOuNull(projetBrut.hauteurSousPlafondM ?? null)) erreurs.push('hauteurSousPlafondM invalide');
+    if (!nombreOuNull(projetBrut.hauteurSousPlafondM ?? null) || hauteurHorsFormulaire(projetBrut.hauteurSousPlafondM)) erreurs.push('hauteurSousPlafondM invalide');
     if (!nombreOuNull(projetBrut.hauteurVisionM ?? null)) erreurs.push('hauteurVisionM invalide');
     if (erreurs.length === 0) {
       projet = {

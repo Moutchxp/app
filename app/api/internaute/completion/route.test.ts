@@ -27,6 +27,9 @@ vi.mock('../../../lib/internaute/ingestion', () => ({ validerCorpsIngestion, auM
 vi.mock('../../../lib/internaute/socle', () => ({ ingererProfil, ErreurAucunConsentement }));
 vi.mock('../../../lib/internaute/cycleVie', () => ({ completerParcours, ErreurEmailDuplique }));
 vi.mock('../../../lib/internaute/jetonRectification', () => ({ verifierJetonRectification, signerJetonEmission }));
+// (06/12/2026, E12) la liste des adresses du point, simulée : aucune base n'est lue par ces épreuves
+const { adressesProches } = vi.hoisted(() => ({ adressesProches: vi.fn() }));
+vi.mock('../../../lib/db/adressesProches', () => ({ adressesProches }));
 
 import { POST } from './route';
 
@@ -75,5 +78,38 @@ describe('POST /api/internaute/completion — émission à l’Écran B (CAS 2) 
     expect(body).toMatchObject({ ok: true, cree: false, complete: false });
     expect(body.jetonEmission).toBeUndefined();
     expect(body.projetId).toBeUndefined();
+  });
+});
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat E12) — le second chemin qui crée un projet (consentement donné à l'Écran B, sans jeton) applique
+ * la même règle que l'enregistrement : l'adresse du certificat est une adresse de la liste du point.
+ */
+describe('🔴 POST /api/internaute/completion (CAS 2) — l’adresse enregistrée est une adresse de la liste du point', () => {
+  const LISTE = [{ cle: 'ban-12', libelle: '12 Rue Victor Hugo, Asnières-sur-Seine' }, { cle: 'ban-14', libelle: '14 Rue Victor Hugo, Asnières-sur-Seine' }];
+  const avecPoint = (adresse: string) => ({ ...CORPS, projet: { versionTunnel: 1, payload: { cleAdresseBan: 'x' }, lat: 48.9, lon: 2.26, adresseNormalisee: adresse } });
+  beforeEach(() => {
+    auMoinsUnConsentement.mockReturnValue(true);
+    ingererProfil.mockResolvedValue({ internauteId: 'i', projetId: 78, creeInternaute: true });
+    signerJetonEmission.mockResolvedValue('jeton-emission-mock');
+    adressesProches.mockReset().mockResolvedValue(LISTE);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  it('ACCÈS BLOQUÉ : adresse hors de la liste → la première de la liste est enregistrée', async () => {
+    validerCorpsIngestion.mockReturnValue({ ok: true, corps: avecPoint('1 Avenue Foch, Paris 16e') });
+    expect((await POST(req({ ...CORPS }))).status).toBe(200);
+    const [enregistre, statut, depuisB] = ingererProfil.mock.calls[0] as [{ projet: Record<string, unknown> }, string, boolean];
+    expect(enregistre.projet.adresseNormalisee).toBe('12 Rue Victor Hugo, Asnières-sur-Seine');
+    expect(enregistre.projet.payload).toEqual({ cleAdresseBan: 'ban-12' });
+    expect([statut, depuisB]).toEqual(['complet', true]); // le reste de l'appel est inchangé
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : adresse de la liste → le projet reçu est enregistré tel quel', async () => {
+    const corps = avecPoint('14 Rue Victor Hugo, Asnières-sur-Seine');
+    validerCorpsIngestion.mockReturnValue({ ok: true, corps });
+    await POST(req({ ...CORPS }));
+    expect((ingererProfil.mock.calls[0][0] as { projet: unknown }).projet).toBe(corps.projet);
+    expect(ingererProfil.mock.calls[0][0]).toMatchObject({ identite: CORPS.identite, consentements: CORPS.consentements });
   });
 });

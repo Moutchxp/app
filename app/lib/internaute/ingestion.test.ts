@@ -8,7 +8,7 @@ function corpsValide(overrides: Record<string, unknown> = {}) {
     consentements: [{ finalite: 'recontact_interne', version: 1 }],
     projet: {
       versionTunnel: 1,
-      payload: { typeBien: 'appartement', surface: '75' },
+      payload: { typeBien: 'Appartement', surface: '75' }, // (06/12/2026) une valeur des boutons de l'écran, telle qu'il l'envoie
       verdict: 'SANS_VIS_A_VIS',
       score: 42.5,
       etage: 3,
@@ -193,6 +193,71 @@ describe('catalogue de textes de consentement', () => {
     for (const t of tous) {
       expect(`${t.libelleCase} ${t.contenu} ${t.titre ?? ''}`.toLowerCase()).not.toContain('juriste');
       expect(`${t.libelleCase} ${t.contenu} ${t.titre ?? ''}`.toLowerCase()).not.toContain('provisoire');
+    }
+  });
+});
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat E12, décision 3) — L'ENREGISTREMENT D'UN PROJET N'ACCEPTE QUE CE QUE LE FORMULAIRE PEUT ENVOYER.
+ * C'est le point unique de la chaîne du certificat : l'émission relit le projet et REJOUE le verdict avec son étage et sa hauteur sous plafond.
+ */
+describe('🔴 validerCorpsIngestion — exactement les bornes du formulaire (E12)', () => {
+  const avec = (projet: Record<string, unknown>) => validerCorpsIngestion(corpsValide({ projet: { ...corpsValide().projet, ...projet } }));
+  const erreurs = (projet: Record<string, unknown>): string[] => { const r = avec(projet); return r.ok ? [] : r.erreurs; };
+
+  it.each([60, 2.45, 2.39, 4.51, 4.6, 5, 100, 2.4000001, 2.5000000000000004, 1e9])(
+    'ACCÈS BLOQUÉ : une hauteur sous plafond de %s m (que les boutons ne peuvent pas produire) est refusée', (h) => {
+      expect(erreurs({ hauteurSousPlafondM: h })).toEqual(['hauteurSousPlafondM invalide']);
+    });
+
+  it.each([-1, -30, 2.5, 0.5])('ACCÈS BLOQUÉ : un étage de %s (négatif ou non entier) est refusé', (e) => {
+    expect(erreurs({ etage: e })).toEqual(['etage invalide']);
+  });
+
+  it.each([
+    ['typeBien', 'Château avec vue imprenable — https://exemple.org', 'typeBien invalide'],
+    ['typeBien', 'appartement', 'typeBien invalide'],
+    ['epoque', 'Bâti par un ami', 'epoque invalide'],
+    ['epoque', 'Après 2000', 'epoque invalide'],
+  ])('ACCÈS BLOQUÉ : « %s : %s » (imprimé sur le certificat, absent des boutons) est refusé', (cle, valeur, attendu) => {
+    expect(erreurs({ payload: { [cle]: valeur } })).toEqual([attendu]);
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : les 22 hauteurs des boutons (rejouées comme l’écran, depuis 2,5) et les étages 0 à 60 passent', () => {
+    const ajuster = (h: number, delta: number) => Math.min(4.5, Math.max(2.4, Math.round((h + delta) * 10) / 10)); // `ajusterHauteur` de app/page.tsx
+    const vues = new Set<number>([2.5]);
+    for (let h = 2.5, i = 0; i < 30; i++) { h = ajuster(h, 0.1); vues.add(h); }
+    for (let h = 2.5, i = 0; i < 30; i++) { h = ajuster(h, -0.1); vues.add(h); }
+    expect([...vues].sort((a, b) => a - b)).toHaveLength(22);
+    for (const h of vues) expect(erreurs({ hauteurSousPlafondM: h }), String(h)).toEqual([]);
+    for (let e = 0; e <= 60; e++) expect(erreurs({ etage: e }), String(e)).toEqual([]);
+  });
+
+  it('INCHANGÉ : chaque type de bien et chaque époque des boutons passe ; absents ou vides aussi', async () => {
+    const { TYPES_BIEN, EPOQUES } = await import('../tunnel/repriseCaracteristiques');
+    for (const t of TYPES_BIEN) expect(erreurs({ payload: { typeBien: t } }), t).toEqual([]);
+    for (const e of EPOQUES) expect(erreurs({ payload: { epoque: e } }), e).toEqual([]);
+    expect(erreurs({ payload: {} })).toEqual([]);
+    expect(erreurs({ payload: { typeBien: '', epoque: '' } })).toEqual([]);
+    expect(erreurs({ payload: { typeBien: null, epoque: null } })).toEqual([]);
+  });
+
+  it('INCHANGÉ : hauteur et étage absents ou nuls restent admis (rejoués à 2,50 m et au rez-de-chaussée) ; une hauteur ≤ 0 est ignorée comme avant', () => {
+    expect(erreurs({ hauteurSousPlafondM: null, etage: null })).toEqual([]);
+    const sans = validerCorpsIngestion(corpsValide({ projet: { versionTunnel: 1, payload: {} } }));
+    expect(sans.ok).toBe(true);
+    expect(erreurs({ hauteurSousPlafondM: 0 })).toEqual([]);
+    expect(erreurs({ hauteurSousPlafondM: -1 })).toEqual([]);
+  });
+
+  it('INCHANGÉ : le projet accepté est enregistré tel qu’envoyé (étage, hauteur, hauteur de vision recalculée par la formule)', () => {
+    const r = avec({ etage: 3, hauteurSousPlafondM: 3, payload: { typeBien: 'Duplex', epoque: 'De 1914 à 1947', surface: '82', nbPieces: 4 } });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.corps.projet.etage).toBe(3);
+      expect(r.corps.projet.hauteurSousPlafondM).toBe(3);
+      expect(r.corps.projet.hauteurVisionM).toBe(3 * (3 + 0.3) + 1.65);
+      expect(r.corps.projet.payload).toEqual({ typeBien: 'Duplex', epoque: 'De 1914 à 1947', surface: '82', nbPieces: 4 });
     }
   });
 });

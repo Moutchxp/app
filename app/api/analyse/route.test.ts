@@ -295,3 +295,50 @@ describe('/api/analyse — ZONE SANS LiDAR : dire pourquoi il n’y a pas de ver
     expect(journal).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat E12, décision 3) — L'ANALYSE N'ACCEPTE QUE CE QUE LES BOUTONS DE L'ÉCRAN PEUVENT ENVOYER :
+ * un étage entier ≥ 0, une des 22 hauteurs sous plafond de 2,40 à 4,50 m. Avant, une hauteur de 60 m ou un étage de 2,5 partaient au moteur.
+ */
+describe('🔴 /api/analyse — exactement les bornes du formulaire (E12)', () => {
+  it.each([
+    ['hauteur de 60 m', { hauteurSousPlafondM: 60 }],
+    ['hauteur de 2,45 m (hors du pas de 0,10)', { hauteurSousPlafondM: 2.45 }],
+    ['hauteur de 4,6 m', { hauteurSousPlafondM: 4.6 }],
+    ['hauteur de 2,3 m', { hauteurSousPlafondM: 2.3 }],
+    ['étage négatif', { etage: -1 }],
+    ['étage non entier', { etage: 2.5 }],
+  ])('ACCÈS BLOQUÉ : %s → 400, le moteur n’est pas appelé, aucune analyse n’est comptée', async (_nom, forge) => {
+    const res = await POST(requete({ ...CORPS_OK, ...forge }));
+    expect(res.status).toBe(400);
+    const corps = await res.json();
+    expect(corps.ok).toBe(false);
+    expect(corps.erreur).toBe('Entrées invalides : l’étage est un entier positif ou nul ; la hauteur sous plafond va de 2,40 m à 4,50 m, par pas de 0,10 m.');
+    expect(analyser).not.toHaveBeenCalled();
+    expect(verifierCadence).not.toHaveBeenCalled();
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : chaque hauteur des boutons part au moteur telle quelle, avec l’étage choisi', async () => {
+    analyser.mockResolvedValue({ statut: 'ANALYSE', resultat: RESULTAT_FAKE });
+    for (const h of [2.4, 2.5, 2.8, 3, 3.3, 4.5]) {
+      analyser.mockClear();
+      const res = await POST(requete({ ...CORPS_OK, etage: 7, hauteurSousPlafondM: h }));
+      expect(res.status, String(h)).toBe(200);
+      expect(analyser).toHaveBeenCalledWith(expect.objectContaining({ etage: 7, hauteurSousPlafondM: h, azimutPrincipalDeg: 90, dernierEtage: false }));
+    }
+  });
+
+  it('INCHANGÉ : hauteur absente, nulle ou ≤ 0 → le moteur applique son défaut de 2,50 m (CLAUDE.md § 4), comme avant', async () => {
+    analyser.mockResolvedValue({ statut: 'ANALYSE', resultat: RESULTAT_FAKE });
+    for (const corps of [CORPS_OK, { ...CORPS_OK, hauteurSousPlafondM: null }, { ...CORPS_OK, hauteurSousPlafondM: 0 }, { ...CORPS_OK, hauteurSousPlafondM: -3 }]) {
+      analyser.mockClear();
+      expect((await POST(requete(corps))).status).toBe(200);
+      expect(analyser).toHaveBeenCalledWith(expect.objectContaining({ etage: 2, hauteurSousPlafondM: undefined }));
+    }
+  });
+
+  it('INCHANGÉ : un rez-de-chaussée (étage 0) et un étage élevé passent — l’écran n’a aucun maximum, le serveur n’en ajoute pas', async () => {
+    analyser.mockResolvedValue({ statut: 'ANALYSE', resultat: RESULTAT_FAKE });
+    for (const etage of [0, 1, 11, 60]) expect((await POST(requete({ ...CORPS_OK, etage }))).status, String(etage)).toBe(200);
+  });
+});

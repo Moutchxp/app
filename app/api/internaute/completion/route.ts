@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { validerCorpsIngestion, auMoinsUnConsentement } from '../../../lib/internaute/ingestion';
 import { ingererProfil, ErreurAucunConsentement } from '../../../lib/internaute/socle';
 import { refusDeRythme } from '../../../lib/cadence/memoire';
+import { appliquerAdresseDuFormulaire } from '../../../lib/internaute/adresseDuFormulaire';
 import { completerParcours, ErreurEmailDuplique } from '../../../lib/internaute/cycleVie';
 import { verifierJetonRectification, signerJetonEmission } from '../../../lib/internaute/jetonRectification';
 import type { CleFinalite } from '../../../lib/internaute/textesConsentement';
@@ -75,7 +76,8 @@ export async function POST(request: Request): Promise<Response> {
       // d'ÉMISSION (`sub = projetCree`), EXACTEMENT comme /api/internaute le fait à l'Écran A → l'internaute qui consent en
       // B reçoit bien son certificat (trou d'émission FERMÉ ; la persistance du profil l'était déjà). `cree`/`complete`
       // suivent `creeInternaute` (e-mail neuf = true ; e-mail connu réutilisé sans preuve = false, réponse HONNÊTE).
-      const { projetId: projetCree, creeInternaute } = await ingererProfil(corps, 'complet', true);
+      // 🔴 AUDIT DE SÉCURITÉ (06/12/2026, E12) — même règle que l'enregistrement : l'adresse du certificat est une adresse de la liste du point
+      const { projetId: projetCree, creeInternaute } = await ingererProfil({ ...corps, projet: await appliquerAdresseDuFormulaire(corps.projet) }, 'complet', true);
       let jetonEmission: string | null = null;
       try {
         jetonEmission = await signerJetonEmission(projetCree);

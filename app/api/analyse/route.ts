@@ -13,6 +13,7 @@ import { scoreTranche } from "../../lib/analytics/contexte";
 import { mntSousLePoint } from "../../lib/db/couvertureLidar";
 import { motifSansResultat, dalleIgn, type MotifSansResultat } from "../../lib/tunnel/motifSansResultat";
 import { journaliserAnalyseSansLidar } from "../../lib/analytics/sansLidar";
+import { etageHorsFormulaire, hauteurHorsFormulaire, MESSAGE_HORS_FORMULAIRE } from "../../lib/internaute/bornesFormulaire";
 
 // `after()` (émission post-réponse) requiert le runtime Node (déjà le défaut ; rendu explicite).
 export const runtime = "nodejs";
@@ -46,6 +47,13 @@ export async function POST(req: Request) {
       },
       { status: 400 },
     );
+  }
+
+  // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; E12, décision 3) — exactement les bornes du formulaire (`bornesFormulaire.ts`) : un étage entier ≥ 0,
+  //    une des 22 hauteurs sous plafond de 2,40 à 4,50 m. L'écran ne peut rien envoyer d'autre ; hauteur absente ou ≤ 0 → 2,50 m, comme avant.
+  //    AVANT la cadence (une requête refusée ne consomme rien) et AVANT le calcul.
+  if (etageHorsFormulaire(etage) || hauteurHorsFormulaire(b.hauteurSousPlafondM)) {
+    return NextResponse.json({ ok: false, erreur: MESSAGE_HORS_FORMULAIRE }, { status: 400 });
   }
 
   // mode optionnel et défensif : tout ce qui n'est pas exactement "manuel" → "semi_auto".

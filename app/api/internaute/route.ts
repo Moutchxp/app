@@ -9,6 +9,7 @@ import { validerRectification } from '../../lib/internaute/rectification';
 import { rectifierInternaute, declarerResidence } from '../../lib/internaute/cycleVie';
 import { residenceDeclaree, type DeclarationProjet } from '../../lib/internaute/residenceCompte';
 import { refusDeRythme } from '../../lib/cadence/memoire';
+import { appliquerAdresseDuFormulaire } from '../../lib/internaute/adresseDuFormulaire';
 
 /**
  * Internaute CONNECTÉ dont le compte n'avait pas tout (lot COORDONNEES-CONNU, décision 3a d'Arno du 16/10/2026) : la page
@@ -74,9 +75,11 @@ export async function POST(request: Request): Promise<Response> {
   // consentant. Le CLASSEMENT commercial reste conditionné au consentement : la VUE `internaute_commercial` (Commit 1)
   // exclut PAR CONSTRUCTION tout internaute sans consentement actif. Conditionner l'émission au consentement = violation RGPD.
   try {
-    const { internauteId, projetId, creeInternaute } = await ingererProfil(validation.corps);
+    // 🔴 AUDIT DE SÉCURITÉ (06/12/2026, E12) — l'adresse du certificat est une adresse de la liste du point, comme à l'écran (`adresseDuFormulaire.ts`).
+    const corps = { ...validation.corps, projet: await appliquerAdresseDuFormulaire(validation.corps.projet) };
+    const { internauteId, projetId, creeInternaute } = await ingererProfil(corps);
     // Dossier réutilisé (e-mail déjà en base) : complétion des cases vides SEULEMENT si c'est le compte de la session.
-    if (!creeInternaute) await completerCompteConnecte(request, internauteId, validation.corps.identite, validation.corps.projet);
+    if (!creeInternaute) await completerCompteConnecte(request, internauteId, corps.identite, corps.projet);
     // Jeton-capacité de rectification publique : frappé UNIQUEMENT si un NOUVEAU dossier a été inséré dans cette
     // requête (creeInternaute). Email pré-existant (get-or-create réutilise) → PAS de jeton → l'internaute ne peut
     // corriger QUE le dossier qu'il vient de créer, jamais celui d'un tiers (fermeture collision email / IDOR).
