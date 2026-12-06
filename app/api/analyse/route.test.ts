@@ -147,11 +147,15 @@ describe('/api/analyse — plafond d’attente de la base', () => {
     expect(incr).not.toHaveBeenCalled();
   });
 
-  it('une erreur ORDINAIRE reste un 500 (chemin d’erreur historique inchangé)', async () => {
-    analyser.mockRejectedValueOnce(new Error('colonne inconnue'));
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — toujours un 500, mais le message brut de l'erreur ne sort plus du serveur (route publique).
+  it('une erreur ORDINAIRE reste un 500, sans le message brut de la base', async () => {
+    analyser.mockRejectedValueOnce(new Error('relation "bdtopo_batiment" does not exist — connexion ubuntu@127.0.0.1:5432'));
     const res = await POST(requete(CORPS_OK));
     expect(res.status).toBe(500);
-    expect((await res.json()).erreur).toBe('colonne inconnue');
+    const corps = await res.json();
+    expect(corps.ok).toBe(false);
+    expect(typeof corps.erreur).toBe('string');
+    for (const interdit of ['bdtopo_batiment', 'relation', 'ubuntu', '127.0.0.1', '5432']) expect(JSON.stringify(corps)).not.toContain(interdit);
   });
 
   it('le chemin NOMINAL passe par le plafond sans rien changer au résultat rendu', async () => {

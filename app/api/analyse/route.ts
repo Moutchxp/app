@@ -101,8 +101,10 @@ export async function POST(req: Request) {
       );
     }
     console.error("[/api/analyse] échec pipeline:", e);
+    // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — route PUBLIQUE : le message brut de l'erreur (il peut porter une requête SQL, un nom de table,
+    //    l'hôte ou l'utilisateur de la base) reste au journal du serveur ; le visiteur reçoit un message fixe, que l'écran affiche.
     return NextResponse.json(
-      { ok: false, erreur: e instanceof Error ? e.message : String(e) },
+      { ok: false, erreur: "Le service d'analyse a rencontré une erreur. Merci de relancer l'analyse dans un instant." },
       { status: 500 },
     );
   }
