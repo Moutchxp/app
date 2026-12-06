@@ -3,7 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { queryAnalytics } = vi.hoisted(() => ({ queryAnalytics: vi.fn() }));
 vi.mock('../analytics/pool', () => ({ queryAnalytics }));
 
-import { delaiPour, verifierThrottle, noterEchec, noterSucces, cleThrottleIp, lireConfigIp, verifierThrottleIp, noterEchecIp, DEFAUTS_IP } from './antiBruteforce';
+import { delaiPour, verifierThrottle, noterEchec, noterSucces, cleThrottleIp, lireConfigIp, verifierThrottleIp, noterEchecIp, DEFAUTS_IP,
+  cleThrottleMotDePasse, noterEchecMotDePasse } from './antiBruteforce';
+import { oublierPannes } from './pannesEssais';
 
 const CFG_ROWS = {
   rows: [
@@ -19,6 +21,8 @@ const CFG_ROWS = {
 // rappel déclencherait le throw du mock. Le corps de bloc renvoie `undefined` → aucun teardown parasite.
 beforeEach(() => {
   queryAnalytics.mockReset();
+  oublierPannes(); // (06/12/2026, M19) la mémoire des pannes est celle du serveur : remise à zéro entre deux épreuves
+  vi.spyOn(console, 'error').mockImplementation(() => undefined); // la ligne « compteurs indisponibles » du journal
 });
 
 describe('delaiPour — backoff exponentiel PLAFONNÉ (pur)', () => {
@@ -57,13 +61,82 @@ describe('verifierThrottle — lecture des échecs récents + calcul du délai',
     queryAnalytics.mockResolvedValueOnce(CFG_ROWS).mockResolvedValueOnce({ rows: [{ n: 7, dernier }] });
     expect(await verifierThrottle('id')).toEqual({ bloque: false, retryAfter: 0 });
   });
-  it('FAIL-SAFE : erreur DB → non bloqué (jamais de blocage d’un login légitime si l’état est indisponible)', async () => {
+  it('🔴 (06/12/2026, M19 — remplace le « fail-safe ») compteurs ILLISIBLES → essai REFUSÉ, à réessayer dans 30 s', async () => {
     // Échec SYNCHRONE de queryAnalytics (aucune promesse rejetée créée → pas de faux positif « unhandled »
     // du harnais ; le `try/catch` autour de `await` l'avale de la même façon qu'un rejet async). Cf. writer.test.
     queryAnalytics.mockImplementation(() => {
       throw new Error('DB down');
     });
+    expect(await verifierThrottle('id')).toEqual({ bloque: true, retryAfter: 30 });
+  });
+  it('réglages illisibles mais compteurs lisibles → les DÉFAUTS s’appliquent (la limite tient, personne n’est refusé à tort)', async () => {
+    queryAnalytics.mockRejectedValueOnce(new Error('config illisible')).mockResolvedValueOnce({ rows: [{ n: 3, dernier: new Date().toISOString() }] });
     expect(await verifierThrottle('id')).toEqual({ bloque: false, retryAfter: 0 });
+    queryAnalytics.mockRejectedValueOnce(new Error('config illisible')).mockResolvedValueOnce({ rows: [{ n: 9, dernier: new Date().toISOString() }] });
+    expect((await verifierThrottle('id')).bloque).toBe(true);
+  });
+});
+
+describe('🔴 M19 — un échec qui ne peut pas être ENREGISTRÉ n’est pas gratuit', () => {
+  const baseQuiNEcritPlus = () => queryAnalytics.mockImplementation(async (sql: string) => {
+    if (/^\s*INSERT INTO login_echec/.test(sql)) throw new Error('disque plein');
+    if (/FROM login_echec/.test(sql)) return { rows: [{ n: 0, dernier: null }] };
+    return { rows: [] }; // réglages : défauts
+  });
+
+  it('ACCÈS BLOQUÉ : après un échec non enregistré, la MÊME clé est refusée 30 s sans relire la base', async () => {
+    baseQuiNEcritPlus();
+    expect((await verifierThrottle('arno')).bloque).toBe(false); // la base se lit : 0 échec connu
+    await noterEchec('arno'); // … mais l'échec ne peut pas être écrit
+    const lectures = queryAnalytics.mock.calls.length;
+    const v = await verifierThrottle('arno');
+    expect(v.bloque).toBe(true);
+    expect(v.retryAfter).toBeGreaterThan(0);
+    expect(v.retryAfter).toBeLessThanOrEqual(30);
+    expect(queryAnalytics.mock.calls.length).toBe(lectures); // refus décidé en mémoire
+  });
+
+  it('un autre compte n’est pas fermé ; la clé se rouvre d’elle-même après 30 s', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-06T10:00:00Z'));
+      baseQuiNEcritPlus();
+      await noterEchec('arno');
+      expect((await verifierThrottle('lea')).bloque).toBe(false);
+      expect((await verifierThrottle('arno')).bloque).toBe(true);
+      vi.setSystemTime(new Date('2026-12-06T10:00:31Z'));
+      expect((await verifierThrottle('arno')).bloque).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('limite par adresse : même règle (échec non enregistré → adresse refusée) ; l’effacement des empreintes anciennes reste « au mieux »', async () => {
+    const CLE = `ip:${'b'.repeat(64)}`;
+    baseQuiNEcritPlus();
+    await noterEchecIp(CLE);
+    expect((await verifierThrottleIp(CLE)).bloque).toBe(true);
+    oublierPannes();
+    // l'INSERT passe, seul l'effacement échoue : l'échec EST compté, l'adresse n'est pas fermée en mémoire
+    queryAnalytics.mockReset().mockImplementation(async (sql: string) => {
+      if (/^\s*DELETE FROM login_echec/.test(sql)) throw new Error('verrou');
+      if (/FROM login_echec/.test(sql)) return { rows: [{ n: 1, dernier: new Date().toISOString() }] };
+      return { rows: [] };
+    });
+    await noterEchecIp(CLE);
+    expect((await verifierThrottleIp(CLE)).bloque).toBe(false);
+  });
+
+  it('changement de mot de passe (clé « mdp:<id> ») : même règle', async () => {
+    baseQuiNEcritPlus();
+    const cle = cleThrottleMotDePasse(12);
+    await noterEchecMotDePasse(cle);
+    expect((await verifierThrottle(cle)).bloque).toBe(true);
+    expect((await verifierThrottle(cleThrottleMotDePasse(13))).bloque).toBe(false);
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : base qui répond → aucun refus de panne, aucune mémoire', async () => {
+    queryAnalytics.mockResolvedValue({ rows: [{ n: 0, dernier: null }] });
+    await noterEchec('arno');
+    expect(await verifierThrottle('arno')).toEqual({ bloque: false, retryAfter: 0 });
   });
 });
 
@@ -170,9 +243,10 @@ describe('verifierThrottleIp / noterEchecIp', () => {
     expect(queryAnalytics.mock.calls[3][1]).toEqual([CLE, 900]); // lu dans la fenêtre PAR IP
   });
 
-  it('FAIL-SAFE : erreur base → non bloqué', async () => {
+  it('🔴 (06/12/2026, M19 — remplace le « fail-safe ») compteurs illisibles → adresse REFUSÉE, à réessayer dans 30 s', async () => {
+    // les réglages retombent sur les défauts (leur lecture a son propre repli) ; c'est la lecture des ÉCHECS qui échoue
     queryAnalytics.mockRejectedValue(new Error('down'));
-    expect(await verifierThrottleIp(CLE)).toEqual({ bloque: false, retryAfter: 0 });
+    expect(await verifierThrottleIp(CLE)).toEqual({ bloque: true, retryAfter: 30 });
   });
 
   it('noterEchecIp : enregistre l’empreinte, puis EFFACE les empreintes sorties de la fenêtre', async () => {

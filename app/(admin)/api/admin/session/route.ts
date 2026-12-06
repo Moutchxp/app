@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   const cleThrottle = identifiant.toLowerCase();
 
   // ANTI-FORCE-BRUTE (Lot 7) : throttle progressif AVANT toute vérification (n'appelle PAS password.ts si bloqué).
-  // Best-effort → si l'état de détection est indisponible, `bloque:false` (fail-safe : jamais de blocage légitime).
+  // 🔴 (06/12/2026, M19) FERMÉE en cas de panne : compteurs illisibles → `bloque:true` (à réessayer dans 30 s), cf. `pannesEssais.ts`.
   // AUDIT POINT 3 : limite par ADRESSE (empreinte HMAC, jamais en clair) en plus de la limite par compte. `null` si l'adresse
   // n'est pas établie de façon sûre → pas de limite par IP (jamais un compteur commun qui bloquerait Arno).
   const cleIp = cleThrottleIp(request);

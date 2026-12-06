@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { queryAnalytics } from '../analytics/pool';
 import { sujetVisiteur, SUJET_PARTAGE } from '../cadence/ip';
+import { attenteEchecNonEnregistre, retenirEchecNonEnregistre, signalerPanneEssais, verdictCompteursIllisibles } from './pannesEssais';
 
 /**
  * M2 — LOT 7. Détection de FORCE BRUTE par IDENTIFIANT (throttle progressif) + compteurs d'audit AGRÉGÉS.
@@ -23,8 +24,10 @@ import { sujetVisiteur, SUJET_PARTAGE } from '../cadence/ip';
  *    « compte inexistant ».
  *  - SANS IP, SANS PROFIL : l'état `login_echec` (identifiant, ts) est OPÉRATIONNEL et éphémère (purge cron).
  *    Il n'est JAMAIS lu par la vue d'audit (qui ne lit que les agrégats `analytics_admin_jour`).
- *  - FAIL-SAFE : toute erreur DB (état de détection indisponible) → on N'ALTÈRE PAS le login légitime :
- *    le throttle laisse passer (`bloque:false`), les notes best-effort sont avalées. Jamais de blocage accidentel.
+ *  - 🔴 FERMÉE EN CAS DE PANNE (décision d'Arno du 06/12/2026, constat M19 — elle REMPLACE le « fail-safe » du Lot 7, qui laissait
+ *    passer) : compteurs illisibles → l'essai est REFUSÉ (429, à réessayer dans 30 s) ; échec impossible à enregistrer → la clé est
+ *    refusée 30 s (`pannesEssais.ts`). Avant, qui mettait les compteurs en panne essayait des mots de passe sans limite. Les réglages
+ *    illisibles, eux, retombent toujours sur les défauts (la limite s'applique) ; les compteurs d'AUDIT restent « au mieux ».
  *  - ISOLATION : pool analytique dédié (`queryAnalytics`, timeouts courts) → une lecture/écriture de throttle
  *    ne peut jamais affamer le pool applicatif ni ralentir une certification.
  */
@@ -121,28 +124,40 @@ export function cleThrottleIp(requete: Request): string | null {
   return `ip:${createHmac('sha256', secret).update(`login-ip:${sujet}`).digest('hex')}`;
 }
 
-/** Comme `verifierThrottle`, pour une clé d'adresse (`cleThrottleIp`), avec la configuration par IP. FAIL-SAFE. */
+/** La clé d'une limite de l'administration dans la mémoire des pannes (`pannesEssais.ts`) : préfixe propre, jamais mêlée à l'espace client. */
+const clePanne = (cle: string): string => `adm:${cle}`;
+
+/** Comme `verifierThrottle`, pour une clé d'adresse (`cleThrottleIp`), avec la configuration par IP. 🔴 FERMÉE en cas de panne (M19). */
 export async function verifierThrottleIp(cle: string): Promise<VerdictThrottle> {
+  const attente = attenteEchecNonEnregistre(clePanne(cle));
+  if (attente > 0) return { bloque: true, retryAfter: attente };
   try {
     const cfg = await lireConfigIp();
     return await verdictDepuisEchecs(cle, cfg);
   } catch {
-    return { bloque: false, retryAfter: 0 };
+    signalerPanneEssais('lecture');
+    return verdictCompteursIllisibles();
   }
 }
 
 /** Après un échec venu d'une adresse établie : enregistre l'échec sous l'empreinte, puis EFFACE les échecs d'adresse sortis
- *  de la fenêtre (aucune empreinte gardée au-delà de la fenêtre de blocage). Best-effort, ne throw jamais. */
+ *  de la fenêtre (aucune empreinte gardée au-delà de la fenêtre de blocage). Ne throw jamais. 🔴 Si l'échec n'a pas pu être
+ *  ENREGISTRÉ, l'adresse est refusée 30 s (M19) ; l'effacement des empreintes anciennes, lui, reste « au mieux ». */
 export async function noterEchecIp(cle: string): Promise<void> {
+  let enregistre = false;
   try {
     const cfg = await lireConfigIp();
     await queryAnalytics(`INSERT INTO login_echec (identifiant, ts) VALUES ($1, now())`, [cle]);
+    enregistre = true;
     await queryAnalytics(
       `DELETE FROM login_echec WHERE identifiant LIKE 'ip:%' AND ts <= now() - ($1 || ' seconds')::interval`,
       [cfg.fenetreS],
     );
   } catch {
-    /* best-effort */
+    if (!enregistre) {
+      retenirEchecNonEnregistre(clePanne(cle));
+      signalerPanneEssais('écriture');
+    }
   }
 }
 
@@ -164,15 +179,19 @@ export interface VerdictThrottle {
 
 /**
  * Vérifie si l'identifiant (normalisé) est actuellement throttlé, d'après ses échecs récents dans la fenêtre.
- * Best-effort : toute erreur DB → `{ bloque:false }` (FAIL-SAFE : jamais de blocage d'un login légitime si
- * l'état de détection est indisponible). Ne révèle rien sur l'existence d'un compte.
+ * 🔴 FERMÉE en cas de panne (décision d'Arno du 06/12/2026, M19) : compteurs illisibles → `{ bloque: true }`, à réessayer dans 30 s ;
+ * un échec précédent de cette clé qui n'a pas pu être enregistré → refus pendant 30 s. Ne révèle rien sur l'existence d'un compte
+ * (la clé est la chaîne saisie, compte existant ou non). Sert aussi au changement de mot de passe (clé `mdp:<id>`).
  */
 export async function verifierThrottle(identifiant: string): Promise<VerdictThrottle> {
+  const attente = attenteEchecNonEnregistre(clePanne(identifiant));
+  if (attente > 0) return { bloque: true, retryAfter: attente };
   try {
     const cfg = await lireConfig();
     return await verdictDepuisEchecs(identifiant, cfg);
   } catch {
-    return { bloque: false, retryAfter: 0 }; // FAIL-SAFE
+    signalerPanneEssais('lecture');
+    return verdictCompteursIllisibles();
   }
 }
 
@@ -206,12 +225,14 @@ async function incrementerAudit(nom: 'admin_connexion' | 'admin_connexion_echec'
   }
 }
 
-/** Après un ÉCHEC de vérification : enregistre l'échec (état throttle) + incrémente l'audit agrégé. Best-effort. */
+/** Après un ÉCHEC de vérification : enregistre l'échec (état throttle) + incrémente l'audit agrégé. Ne throw jamais.
+ *  🔴 Si l'échec n'a pas pu être ENREGISTRÉ, la clé est refusée 30 s (M19) : un essai manqué n'est jamais gratuit. */
 export async function noterEchec(identifiant: string): Promise<void> {
   try {
     await queryAnalytics(`INSERT INTO login_echec (identifiant, ts) VALUES ($1, now())`, [identifiant]);
   } catch {
-    /* best-effort */
+    retenirEchecNonEnregistre(clePanne(identifiant));
+    signalerPanneEssais('écriture');
   }
   await incrementerAudit('admin_connexion_echec');
 }
@@ -235,12 +256,13 @@ export async function noterSucces(identifiant: string): Promise<void> {
  */
 export const cleThrottleMotDePasse = (compteId: number): string => `mdp:${compteId}`;
 
-/** Un mot de passe actuel faux au changement de mot de passe : noté. Best-effort, ne lève jamais. */
+/** Un mot de passe actuel faux au changement de mot de passe : noté. Ne lève jamais. 🔴 Non enregistré → clé refusée 30 s (M19). */
 export async function noterEchecMotDePasse(cle: string): Promise<void> {
   try {
     await queryAnalytics(`INSERT INTO login_echec (identifiant, ts) VALUES ($1, now())`, [cle]);
   } catch {
-    /* best-effort */
+    retenirEchecNonEnregistre(clePanne(cle));
+    signalerPanneEssais('écriture');
   }
 }
 

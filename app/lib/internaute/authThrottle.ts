@@ -1,12 +1,16 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { query } from '../db/client';
+import { attenteEchecNonEnregistre, retenirEchecNonEnregistre, signalerPanneEssais, verdictCompteursIllisibles } from '../auth/pannesEssais';
 
 /**
  * ANTI-FORCE-BRUTE de la connexion INTERNAUTE. SÉPARÉ de l'admin (`login_echec`/`antiBruteforce.ts`, pool analytique,
  * sans-PII) : ici POOL APPLICATIF + table `internaute_login_echec`, keyée par un HACHÉ de l'e-mail (SHA-256 hex de
  * lower(email)) — JAMAIS l'e-mail en clair (donnée personnelle). Throttle PROGRESSIF (backoff plafonné), JAMAIS un
- * lockout dur ; FAIL-SAFE (erreur DB → ne bloque pas un login légitime). Défauts alignés sur l'admin (021).
+ * lockout dur. Défauts alignés sur l'admin (021).
+ * 🔴 FERMÉE EN CAS DE PANNE (décision d'Arno du 06/12/2026, constat M19 — elle remplace le « fail-safe » d'origine, qui laissait passer) :
+ * compteurs illisibles → essai refusé (429, à réessayer dans 30 s) ; échec impossible à enregistrer → clé refusée 30 s
+ * (`auth/pannesEssais.ts`, même règle que l'administration, sous un préfixe de clé propre).
  */
 const SEUIL = 5;
 const FENETRE_S = 900;
@@ -41,8 +45,13 @@ export interface VerdictThrottle {
   retryAfter: number; // secondes à attendre ; 0 si non bloqué
 }
 
-/** Verdict de throttle pour une clé hachée, d'après ses échecs récents. FAIL-SAFE : toute erreur DB → `{ bloque:false }`. */
+/** La clé d'une limite de l'espace client dans la mémoire des pannes : préfixe propre, jamais mêlée à l'administration. */
+const clePanne = (cle: string): string => `int:${cle}`;
+
+/** Verdict de throttle pour une clé hachée, d'après ses échecs récents. 🔴 FERMÉE en cas de panne (M19) : erreur de la base → refus. */
 export async function verifierThrottle(cle: string): Promise<VerdictThrottle> {
+  const attente = attenteEchecNonEnregistre(clePanne(cle));
+  if (attente > 0) return { bloque: true, retryAfter: attente };
   try {
     const r = await query<{ n: number; dernier: string | null }>(
       `SELECT count(*)::int AS n, max(ts) AS dernier
@@ -58,16 +67,18 @@ export async function verifierThrottle(cle: string): Promise<VerdictThrottle> {
     if (ecouleS >= requis) return { bloque: false, retryAfter: 0 }; // délai écoulé depuis le dernier échec
     return { bloque: true, retryAfter: Math.ceil(requis - ecouleS) };
   } catch {
-    return { bloque: false, retryAfter: 0 }; // FAIL-SAFE : jamais de blocage d'un login légitime
+    signalerPanneEssais('lecture');
+    return verdictCompteursIllisibles();
   }
 }
 
-/** Après un ÉCHEC : enregistre l'échec (état throttle). Best-effort (ne throw jamais). */
+/** Après un ÉCHEC : enregistre l'échec (état throttle). Ne throw jamais. 🔴 Non enregistré → clé refusée 30 s (M19). */
 export async function noterEchec(cle: string): Promise<void> {
   try {
     await query(`INSERT INTO internaute_login_echec (cle_hachee, ts) VALUES ($1, now())`, [cle]);
   } catch {
-    /* best-effort */
+    retenirEchecNonEnregistre(clePanne(cle));
+    signalerPanneEssais('écriture');
   }
 }
 
