@@ -21,6 +21,16 @@ let syncAppels: number;
 /** 🔴🔴 (06/12/2026) « Relancer l'invitation » (migration 554) : installée ou non ; les empreintes des liens émis par des relances de LA demande. */
 let relancesInstallees = false;
 let jetonsRelance: Set<string> = new Set();
+/**
+ * 🔴🔴 (06/12/2026) LE PRÉAVIS DE TEST de la tâche 7, s'il y en a un (ce que rend `perimetreDuGeste`) ; `perimetreImpossible` : il ne peut pas
+ * être établi ; `perimetresDemandes` : ce que la route a demandé ; `deroule` : chaque effet de la réponse, et le test dans le périmètre duquel
+ * il s'est produit (`null` : hors de tout périmètre).
+ */
+let perimetreDuTest: { testId: number; createurEmail: string } | null = null;
+let perimetreImpossible: string | null = null;
+let perimetresDemandes: unknown[] = [];
+let deroule: { quoi: string; test: number | null }[] = [];
+let dansQuelTest: () => number | null = () => null;
 
 function reinitialiser(o: Partial<Demande> = {}) {
   demande = { id: 41, tache_id: 7, statut: 'en_attente', destinataire_id: 3, destinataire_libelle: 'Claire Essai',
@@ -39,12 +49,19 @@ const query = vi.fn(async (sql: string, params: unknown[] = []) => {
       jour: '2026-10-20', heure: '09:30', note: null, adresse: '7 avenue de l’Union', commune: 'ASNIERES',
       demandeur_libelle: 'Arnaud Jorel', cree_le: new Date(), repondu_le: demande.utilise_le }] };
   }
+  if (s.startsWith('SELECT d.tache_id::int AS tache_id FROM gestion_tache_demande d WHERE')) {
+    // 🔴🔴 (06/12/2026) `tacheDuLien` : la tâche que le lien désigne (lien de l'invitation ou, avec la 554, d'une relance) — sans aucun verdict
+    const parRelance = s.includes('FROM gestion_tache_relance r WHERE r.jeton_empreinte = $1') && jetonsRelance.has(String(params[0]));
+    return { rows: params[0] === demande.jeton_empreinte || parRelance ? [{ tache_id: demande.tache_id }] : [] };
+  }
   if (s.startsWith('UPDATE gestion_tache_demande SET statut = $2')) {
     Object.assign(demande, { statut: params[1], repondu_par_libelle: params[2], motif: params[3], utilise_le: new Date() });
+    deroule.push({ quoi: 'réponse écrite', test: dansQuelTest() });
     return { rows: [], rowCount: 1 };
   }
   if (s.startsWith('INSERT INTO gestion_tache_action')) {
     historique.push({ apres: JSON.parse(String(params[2])), auteur_id: params[3], auteur_libelle: params[4] });
+    deroule.push({ quoi: 'historique', test: dansQuelTest() });
     return { rows: [], rowCount: 1 };
   }
   return { rows: [], rowCount: 0 };
@@ -66,20 +83,41 @@ vi.mock('../../../lib/gestion/agendaSynchroRepo', () => ({
   marquerASynchroniser: async () => {},
   synchroniserApresGeste: async (tacheId: number) => {
     syncAppels += 1;
+    deroule.push({ quoi: 'agenda', test: dansQuelTest() });
     // Comme le vrai (idempotent) : une tâche acceptée a UN événement, jamais deux.
     if (demande.statut === 'acceptee') agenda.set(tacheId, 1);
     return ' Agenda Google à jour.';
   },
 }));
 
+/* 🔴🔴 (06/12/2026) LES DEUX MAILS D'UNE RÉPONSE (récapitulatif à l'invité, confirmation à gestion@ et au collègue qui a invité) : avec cette
+   base simulée ils ne faisaient déjà rien (aucun réglage lu) ; ils NOTENT ici dans quel périmètre la route les a demandés. Le reste du dépôt
+   (`repondreDemande`, `demandeDuJeton`, `tacheDuLien`) est le VRAI. Ce que le verrou des mails laisse partir : `perimetreTest.itest.ts`. */
+vi.mock('../../../lib/gestion/acceptationRepo', async (origine) => ({
+  ...(await origine<typeof import('../../../lib/gestion/acceptationRepo')>()),
+  envoyerRecapitulatif: async () => { deroule.push({ quoi: 'récapitulatif', test: dansQuelTest() }); return null; },
+  envoyerConfirmationAcceptation: async () => { deroule.push({ quoi: 'confirmation', test: dansQuelTest() }); return null; },
+}));
+vi.mock('../../../lib/location/perimetreDuGeste', () => ({
+  perimetreDuGeste: async (o: unknown) => {
+    perimetresDemandes.push(o);
+    return perimetreImpossible !== null ? { ok: false, motif: perimetreImpossible } : { ok: true, perimetre: perimetreDuTest };
+  },
+}));
+
 const { GET, POST } = await import('./route');
+const { perimetreCourant } = await import('../../../lib/location/perimetreTest');
+dansQuelTest = () => perimetreCourant()?.testId ?? null;
 
 const poster = (corps: unknown) => POST(new Request('http://local/api/tache/reponse', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps),
 }));
 const lire = (j: string) => GET(new Request(`http://local/api/tache/reponse?j=${encodeURIComponent(j)}`));
 
-beforeEach(() => { reinitialiser(); query.mockClear(); relancesInstallees = false; jetonsRelance = new Set(); });
+beforeEach(() => {
+  reinitialiser(); query.mockClear(); relancesInstallees = false; jetonsRelance = new Set();
+  perimetreDuTest = null; perimetreImpossible = null; perimetresDemandes = []; deroule = [];
+});
 
 describe('jeton', () => {
   it('valide → lecture : titre, date, et le lien peut répondre ; rien n’est écrit', async () => {
@@ -283,5 +321,99 @@ describe('🔴 le lien d’une relance (migration 554) : la même route, le mêm
     await lire(JETON);
     expect(query.mock.calls.some(([sql]) => String(sql).includes('gestion_tache_relance'))).toBe(false);
     expect(demande.statut).toBe('acceptee');
+  });
+});
+
+/* ══ 🔴🔴 Arno (06/12/2026) — LE RENDEZ-VOUS D'UN PRÉAVIS DE TEST : « applique le même périmètre « préavis de test » que le reste (aucun mail réel vers
+   gestion@ ni vers un collègue pour un préavis TEST, en recette comme en production) ; aucun autre comportement ne change ». Avant, cette route
+   s'exécutait hors de tout périmètre : la confirmation d'une réponse visait gestion@ et le collègue qui avait invité. ══ */
+describe('🔴 le rendez-vous d’un préavis de TEST : la réponse s’exécute dans le périmètre du test', () => {
+  const TEST = { testId: 22, createurEmail: 'createur@exemple.test' };
+  const ACCEPTER = ['réponse écrite', 'historique', 'agenda', 'récapitulatif', 'confirmation'];
+  const REFUSER = ['réponse écrite', 'historique', 'agenda', 'confirmation'];
+
+  it('accepter par le lien : la réponse, l’agenda, le récapitulatif et la confirmation — TOUT dans le périmètre du test', async () => {
+    perimetreDuTest = TEST;
+    const res = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(res.status).toBe(200);
+    expect((await res.json())).toMatchObject({ etat: 'ok', statut: 'acceptee', message: 'Tâche acceptée. Merci !' });
+    expect(perimetresDemandes).toEqual([{ tacheIds: [7] }]);
+    expect(deroule).toEqual(ACCEPTER.map((quoi) => ({ quoi, test: 22 })));
+    expect(dansQuelTest()).toBeNull(); // rien ne déborde après la réponse
+  });
+
+  it('refuser par le lien : pareil (la confirmation du refus ; pas de récapitulatif, comme avant)', async () => {
+    perimetreDuTest = TEST;
+    const res = await poster({ jeton: JETON, decision: 'refuser', motif: 'Pas disponible' });
+    expect(res.status).toBe(200);
+    expect(deroule).toEqual(REFUSER.map((quoi) => ({ quoi, test: 22 })));
+  });
+
+  it('une tâche ORDINAIRE : les mêmes effets, dans le même ordre, hors de tout périmètre — rien ne change', async () => {
+    const res = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(res.status).toBe(200);
+    expect(perimetresDemandes).toEqual([{ tacheIds: [7] }]);
+    expect(deroule).toEqual(ACCEPTER.map((quoi) => ({ quoi, test: null })));
+    reinitialiser(); deroule = [];
+    await poster({ jeton: JETON, decision: 'refuser', motif: 'Pas disponible' });
+    expect(deroule).toEqual(REFUSER.map((quoi) => ({ quoi, test: null })));
+  });
+
+  it('le périmètre vient de la tâche du LIEN, jamais du corps de la requête : une tâche, un bien, des occupations glissés dedans sont ignorés', async () => {
+    const res = await poster({ jeton: JETON, decision: 'accepter', tacheId: 999, lotId: 5, lotIds: [5, 6], occupationId: 3, occupationIds: [1, 2] });
+    expect(res.status).toBe(200);
+    expect(perimetresDemandes).toEqual([{ tacheIds: [7] }]);
+    expect(deroule).toEqual(ACCEPTER.map((quoi) => ({ quoi, test: null })));
+  });
+
+  it('par le lien d’une RELANCE (554) : la même tâche, donc le même périmètre', async () => {
+    const RAPPEL = 'JETON-de-relance-0123456789abcdefghijklmnopqrstuvwxyz';
+    relancesInstallees = true; jetonsRelance = new Set([empreinte(RAPPEL)]);
+    perimetreDuTest = TEST;
+    expect((await poster({ jeton: RAPPEL, decision: 'accepter' })).status).toBe(200);
+    expect(perimetresDemandes).toEqual([{ tacheIds: [7] }]);
+    expect(deroule).toEqual(ACCEPTER.map((quoi) => ({ quoi, test: 22 })));
+  });
+
+  it('lien inconnu : aucun périmètre n’est cherché ; le refus d’avant, rien n’est écrit ni envoyé', async () => {
+    perimetreDuTest = TEST;
+    const res = await poster({ jeton: 'JETON-inconnu-0123456789', decision: 'accepter' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).cause).toBe('inconnu');
+    expect(perimetresDemandes).toEqual([]);
+    expect(deroule).toEqual([]);
+  });
+
+  it('lien déjà servi sur un préavis de test : le refus d’avant, aucun envoi', async () => {
+    perimetreDuTest = TEST;
+    reinitialiser({ statut: 'acceptee', utilise_le: new Date(Date.now() - 60_000) });
+    const res = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).cause).toBe('deja_utilise');
+    expect(deroule).toEqual([]);
+  });
+
+  it('périmètre impossible à établir : 403 avec le motif ; rien n’est écrit, rien n’est envoyé', async () => {
+    perimetreImpossible = 'Deux préavis de test dans un même geste : refusé.';
+    const res = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).erreur).toBe('Deux préavis de test dans un même geste : refusé.');
+    expect(demande.statut).toBe('en_attente');
+    expect(deroule).toEqual([]);
+    expect(historique).toEqual([]);
+  });
+
+  it('une réponse incomplète (ni « accepter » ni « refuser », lien mal formé) : refusée AVANT toute lecture, comme avant', async () => {
+    expect((await poster({ jeton: JETON, decision: 'autre' })).status).toBe(400);
+    expect((await poster({ jeton: '', decision: 'accepter' })).status).toBe(409);
+    expect(perimetresDemandes).toEqual([]);
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('tache_id::int AS tache_id FROM gestion_tache_demande d WHERE'))).toBe(false);
+  });
+
+  it('la LECTURE de la page (GET) n’envoie rien : aucun périmètre n’est cherché', async () => {
+    perimetreDuTest = TEST;
+    expect((await (await lire(JETON)).json()).peutRepondre).toBe(true);
+    expect(perimetresDemandes).toEqual([]);
+    expect(deroule).toEqual([]);
   });
 });

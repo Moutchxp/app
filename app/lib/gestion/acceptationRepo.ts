@@ -352,6 +352,17 @@ const sqlDemandeDuLien = (avecRelances: boolean): string => (avecRelances
   : 'd.jeton_empreinte = $1');
 
 /**
+ * 🔴🔴 Arno (06/12/2026) — LA TÂCHE QU'UN LIEN DE RÉPONSE DÉSIGNE (le lien de l'invitation, ou celui d'une relance), ou `null` : lien inconnu.
+ * Lecture seule, aucun verdict (un lien expiré ou déjà servi désigne toujours sa tâche) : les routes de réponse s'en servent pour poser le
+ * PÉRIMÈTRE du préavis de test de cette tâche AVANT de traiter la réponse (`dansLePerimetreDeLaTache`, `location/perimetreTache.ts`).
+ */
+export async function tacheDuLien(jeton: string): Promise<number | null> {
+  const { rows } = await query<{ tache_id: number }>(
+    `SELECT d.tache_id::int AS tache_id FROM gestion_tache_demande d WHERE ${sqlDemandeDuLien(await relanceInvitationDisponible())}`, [empreinteJeton(jeton)]);
+  return rows[0] === undefined ? null : Number(rows[0].tache_id);
+}
+
+/**
  * RÉPONDRE à une demande — par le JETON du mail, ou (depuis « Mes tâches », sans jeton) par la tâche, pour son
  * destinataire connecté. Les mêmes refus dans les deux cas, sauf l'expiration, qui ne concerne que le lien.
  *
