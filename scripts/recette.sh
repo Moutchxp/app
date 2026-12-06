@@ -45,6 +45,11 @@ else
 fi
 export DATABASE_URL SVAV_RECETTE=1 NEXT_TURBO=0 RECETTE_ENVOI_REEL_VERS RECETTE_CLIENT_ESSAI
 [[ -n "$APPEL_URL_PUBLIQUE" ]] && export GESTION_URL_APPLICATION RECETTE_ORIGINES_DEV
+# 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — recette PUBLIÉE par un tunnel Cloudflare : l'adresse du visiteur n'existe que dans l'en-tête
+# `CF-Connecting-IP`, que Cloudflare écrit lui-même (il écrase celui du client). Sans le déclarer, AUCUNE limite par adresse ne s'appliquait à
+# la recette publiée (essais de connexion, routes publiques) : seule la limite par compte jouait. Posé seulement quand la recette est publiée,
+# et seulement si rien n'est déjà réglé. Sans tunnel : rien ne change (aucun en-tête n'est cru).
+[[ -n "$APPEL_URL_PUBLIQUE" && -z "${CADENCE_ENTETE_IP:-}" ]] && export CADENCE_ENTETE_IP=cf-connecting-ip
 # 🔴🔴 (05/12/2026, soir — audit de réactivité) TURBOPACK, le bundler par défaut de `next dev` en Next 16.4. Le passage à webpack du matin (boucle
 # « Chargement… » attribuée au journal écrit dans .captures/) coûtait cher : le serveur webpack montait à 14 Go de mémoire en une demi-heure (le Mac
 # entier en swap), recompilait les pages laissées inactives et imposait des rechargements complets (37 dans la journée). MESURÉ le 05/12/2026 sous
