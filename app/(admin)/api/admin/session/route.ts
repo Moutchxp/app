@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { verifier } from '../../../../lib/admin/motDePasse';
 import { trouverCompte, marquerConnexion } from '../../../../lib/admin/comptes';
 import { sessionPourCompte } from '../../../../lib/admin/ouvertureSession';
-import { NOM_COOKIE, optionsCookie, signerJeton, verifierJeton, sessionDepuisPayload, type SessionAdmin , cookieSecurise } from '../../../../lib/admin/session';
+import { NOM_COOKIE, NOM_COOKIE_HISTORIQUE, optionsCookie, optionsEffacementCookie, signerJeton, verifierJeton, sessionDepuisPayload, type SessionAdmin , cookieSecurise } from '../../../../lib/admin/session';
 import { verifierThrottle, noterEchec, noterSucces, cleThrottleIp, verifierThrottleIp, noterEchecIp } from '../../../../lib/auth/antiBruteforce';
 import { revoquerSessions } from '../../../../lib/admin/etatSession';
 import { journaliserConnexion, purgerJournalConnexions, type ResultatConnexion } from '../../../../lib/auth/journalConnexion';
@@ -101,7 +101,11 @@ export async function POST(request: Request) {
   await journal('succes', compte.id);
   await purgerJournalConnexions(); // conservation 12 mois (réglable) : les lignes plus anciennes sont effacées
   const jeton = await signerJeton(session);
-  (await cookies()).set(NOM_COOKIE, jeton, optionsCookie(cookieSecurise(request.headers)));
+  const magasin = await cookies();
+  magasin.set(NOM_COOKIE, jeton, optionsCookie(cookieSecurise(request.headers)));
+  // 🔴 (06/12/2026, constat F8) production : le cookie porte le préfixe `__Host-` ; l'ancien, sans préfixe, n'est plus lu par personne —
+  //    il est retiré du navigateur à la connexion. Développement et recette : un seul nom, rien de plus n'est posé.
+  if (NOM_COOKIE !== NOM_COOKIE_HISTORIQUE) magasin.set(NOM_COOKIE_HISTORIQUE, '', { path: '/', maxAge: 0, secure: true });
   return Response.json({ ok: true });
 }
 
@@ -116,6 +120,6 @@ export async function DELETE() {
   const payload = jeton ? await verifierJeton(jeton) : null;
   const sub = payload ? sessionDepuisPayload(payload).sub : null;
   if (sub !== null) await revoquerSessions(sub);
-  magasin.delete({ name: NOM_COOKIE, path: '/' });
+  magasin.delete({ name: NOM_COOKIE, ...optionsEffacementCookie() }); // production : `Secure` exigé pour effacer un cookie `__Host-`
   return Response.json({ ok: true });
 }

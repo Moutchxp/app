@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { cookieSecurise, droitsDifferents, NOM_COOKIE, optionsCookie, reemettreJeton, verifierJeton, sessionDepuisPayload, type Module } from './app/lib/admin/session';
+import { cookieSecurise, droitsDifferents, NOM_COOKIE, optionsCookie, optionsEffacementCookie, reemettreJeton, verifierJeton, sessionDepuisPayload, type Module } from './app/lib/admin/session';
 import { lireEtatCompte, verdictSession, type EtatCompte } from './app/lib/admin/etatSession';
 import { origineAutorisee } from './app/lib/admin/controleOrigine';
 import { ligneJournalEchec } from './app/lib/location/issueEnregistrement';
@@ -254,7 +254,7 @@ async function decider(request: NextRequest) {
     const refus = estApi
       ? new NextResponse(null, { status: 401 })
       : NextResponse.redirect(new URL(urlConnexion(request.nextUrl.pathname + request.nextUrl.search), request.url));
-    refus.cookies.set(NOM_COOKIE, '', { path: '/', maxAge: 0 });
+    refus.cookies.set(NOM_COOKIE, '', { ...optionsEffacementCookie(), maxAge: 0 }); // production : `Secure` exigé pour effacer un cookie `__Host-`
     return refus;
   }
   session = { ...session, role: verdict.role, perms: verdict.perms };

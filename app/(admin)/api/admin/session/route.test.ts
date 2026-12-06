@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Cookie store simulé (next/headers cookies() est async côté route).
 const cookieStore = { set: vi.fn(), delete: vi.fn(), get: vi.fn() };
@@ -320,5 +320,54 @@ describe('journal des connexions (point 8)', () => {
     verifier.mockResolvedValue(false);
     await POST(requete({ identifiant: 'arno@x.com', password: 'mot-de-passe-secret' }));
     expect(JSON.stringify(journaliserConnexion.mock.calls)).not.toContain('mot-de-passe-secret');
+  });
+});
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat F8) — en PRODUCTION le cookie de session porte le préfixe `__Host-` (un autre site du
+ * domaine ne peut plus en poser un du même nom). Les cas ci-dessus (hors production) restent tels quels : même nom, un seul cookie posé.
+ */
+describe('🔴 production : cookie de session « __Host- »', () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
+  async function routeEnProduction() {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.resetModules();
+    return import('./route');
+  }
+
+  it('connexion : cookie « __Host-svv_admin_session », Secure, chemin /, sans domaine ; l’ancien nom est retiré du navigateur', async () => {
+    const { POST: connecter } = await routeEnProduction();
+    trouverCompte.mockResolvedValue(compte());
+    verifier.mockResolvedValue(true);
+    const res = await connecter(requete({ identifiant: 'arno', password: 'bon' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true }); // la réponse vue par l'écran de connexion est la même
+    expect(cookieStore.set).toHaveBeenCalledTimes(2);
+    const [nom, jeton, options] = cookieStore.set.mock.calls[0] as [string, string, Record<string, unknown>];
+    expect(nom).toBe('__Host-svv_admin_session');
+    expect(jeton.split('.')).toHaveLength(3);
+    expect(options).toMatchObject({ secure: true, path: '/', httpOnly: true, sameSite: 'strict' });
+    expect(options).not.toHaveProperty('domain');
+    expect(cookieStore.set.mock.calls[1]).toEqual(['svv_admin_session', '', { path: '/', maxAge: 0, secure: true }]);
+  });
+
+  it('connexion refusée : aucun cookie posé, comme avant', async () => {
+    const { POST: connecter } = await routeEnProduction();
+    trouverCompte.mockResolvedValue(compte());
+    verifier.mockResolvedValue(false);
+    const res = await connecter(requete({ identifiant: 'arno', password: 'faux' }));
+    expect(res.status).toBe(401);
+    expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+
+  it('déconnexion : l’effacement vise le cookie « __Host- » et porte Secure (sans lui, le navigateur ignorerait l’effacement)', async () => {
+    const { DELETE: deconnecter } = await routeEnProduction();
+    const { signerJeton: signer, permsToutes: toutes } = await import('../../../../lib/admin/session');
+    const jeton = await signer({ sub: 5, identifiant: 'arno', role: 'administrateur', perms: toutes(), doitChanger: false, peutModifierPermis: true });
+    cookieStore.get.mockImplementation((nom: string) => (nom === '__Host-svv_admin_session' ? { value: jeton } : undefined));
+    const res = await deconnecter();
+    expect(res.status).toBe(200);
+    expect(revoquerSessions).toHaveBeenCalledWith(5);
+    expect(cookieStore.delete).toHaveBeenCalledWith({ name: '__Host-svv_admin_session', path: '/', secure: true });
   });
 });

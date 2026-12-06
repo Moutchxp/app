@@ -46,8 +46,24 @@ export function permsAucune(): Perms {
   return { pilotage: false, cartes_annee: false, statistiques: false, internautes: false, curation: false, banc_test: false, permis: false, gestion: false, location: false, transaction: false, mon_espace: false, audit: false, sources: false };
 }
 
-/** Nom du cookie de session admin. */
-export const NOM_COOKIE = 'svv_admin_session';
+/** Nom HISTORIQUE du cookie de session admin : le seul nom en développement et en recette ; en production, le nom d'avant le 06/12/2026. */
+export const NOM_COOKIE_HISTORIQUE = 'svv_admin_session';
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat F8) — EN PRODUCTION, LE COOKIE PORTE LE PRÉFIXE `__Host-`.
+ * Sans préfixe, un autre site du même domaine (le site vitrine `sansvisavis.com`, s'il était un jour compromis) pouvait poser dans le
+ * navigateur d'un collaborateur un cookie du MÊME nom, valable pour `.sansvisavis.com` : le navigateur l'aurait envoyé à l'application, qui
+ * aurait ouvert la session d'un autre compte que le sien. Un cookie `__Host-` n'est accepté par le navigateur que s'il est `Secure`, de
+ * chemin `/` et SANS domaine : seul NOTRE nom d'hôte, en https, peut le poser — et l'application ne lit plus que celui-là.
+ * Développement et recette : nom inchangé (un cookie `__Host-` posé en http local, sans `Secure`, serait refusé par le navigateur).
+ * Seule conséquence, acceptée par Arno : à la mise en production, chacun se reconnecte UNE fois. PUR.
+ */
+export function nomCookieSession(env: Record<string, string | undefined> = process.env): string {
+  return env.NODE_ENV === 'production' ? `__Host-${NOM_COOKIE_HISTORIQUE}` : NOM_COOKIE_HISTORIQUE;
+}
+
+/** Nom du cookie de session admin (lu au chargement du module : `NODE_ENV` ne change pas pendant la vie du serveur). */
+export const NOM_COOKIE = nomCookieSession();
 
 /** Durée de vie de la session : 8 heures (D2 / EX-18). */
 export const TTL_SECONDES = 8 * 3600;
@@ -75,6 +91,15 @@ export function optionsCookie(prod: boolean) {
     path: '/',
     maxAge: TTL_SECONDES,
   };
+}
+
+/**
+ * Options d'EFFACEMENT du cookie de session (déconnexion, refus du garde central).
+ * 🔴 Un cookie `__Host-` ne s'efface que par un `Set-Cookie` qui porte LUI AUSSI `Secure` et `Path=/` : sans cela le navigateur ignore
+ * l'effacement, et la déconnexion ne déconnecterait plus. Hors production : inchangé (`path` seul). PUR.
+ */
+export function optionsEffacementCookie(env: Record<string, string | undefined> = process.env): { path: '/'; secure?: true } {
+  return env.NODE_ENV === 'production' ? { path: '/', secure: true } : { path: '/' };
 }
 
 /**

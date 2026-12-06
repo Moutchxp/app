@@ -23,6 +23,8 @@ vi.mock('../../../../lib/admin/comptes', () => ({
 }));
 vi.mock('../../../../lib/admin/session', () => ({
   NOM_COOKIE: 'svv_admin_session',
+  NOM_COOKIE_HISTORIQUE: 'svv_admin_session', // (06/12/2026) hors production : un seul nom
+  optionsEffacementCookie: () => ({ path: '/' }),
   optionsCookie: () => ({}),
   cookieSecurise: () => false,
   signerJeton: vi.fn(async () => 'jeton'),
