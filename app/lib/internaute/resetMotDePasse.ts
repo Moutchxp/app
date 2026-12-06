@@ -60,10 +60,13 @@ export async function consommerJetonReset(secret: string): Promise<string | null
   if (typeof secret !== 'string' || secret.length === 0) return null; // entrée non conforme → rejet (aucune info divulguée)
   const hache = empreinte(secret);
   const r = await query<{ internaute_id: string }>(
-    `UPDATE internaute_reset_mot_de_passe
+    // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — jamais pour un dossier EFFACÉ : un lien demandé avant la suppression du compte (valable une
+    //    heure) recréait sinon un accès sur un dossier que la personne venait de faire effacer.
+    `UPDATE internaute_reset_mot_de_passe r
         SET consomme_a = now()
-      WHERE jeton_hache = $1 AND consomme_a IS NULL AND expire_a > now()
-      RETURNING internaute_id`,
+      WHERE r.jeton_hache = $1 AND r.consomme_a IS NULL AND r.expire_a > now()
+        AND EXISTS (SELECT 1 FROM internaute i WHERE i.id = r.internaute_id AND i.efface_a IS NULL)
+      RETURNING r.internaute_id`,
     [hache],
   );
   return r.rows[0]?.internaute_id ?? null;

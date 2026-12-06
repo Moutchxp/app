@@ -70,11 +70,16 @@ describe('resetMotDePasse — couche données du jeton de reset', () => {
       query.mockResolvedValue({ rows: [{ internaute_id: 'A' }] });
       const res = await consommerJetonReset('secret-xyz');
       expect(res).toBe('A');
-      const [sql, params] = query.mock.calls[0];
-      expect(sql).toMatch(/UPDATE internaute_reset_mot_de_passe/);
-      expect(sql).toMatch(/SET consomme_a = now\(\)/);
-      expect(sql).toMatch(/consomme_a IS NULL AND expire_a > now\(\)/);
-      expect(sql).toMatch(/RETURNING internaute_id/);
+      const [sqlBrut, params] = query.mock.calls[0];
+      // Fragments sémantiques sur une chaîne aux blancs normalisés (AGENTS.md : ne jamais figer la FORME d'un SQL émis).
+      const sql = String(sqlBrut).replace(/\s+/g, ' ');
+      expect(sql).toContain('UPDATE internaute_reset_mot_de_passe');
+      expect(sql).toContain('SET consomme_a = now()');
+      expect(sql).toContain('consomme_a IS NULL');
+      expect(sql).toContain('expire_a > now()');
+      // 🔴 Audit de sécurité (06/12/2026) — jamais pour un dossier effacé
+      expect(sql).toContain('efface_a IS NULL');
+      expect(sql).toContain('RETURNING');
       expect(params).toEqual([sha('secret-xyz')]); // empreinte, jamais le secret
     });
 
