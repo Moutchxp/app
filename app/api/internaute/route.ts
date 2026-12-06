@@ -8,6 +8,7 @@ import { champsVidesACompleter } from '../../lib/internaute/coordonneesConnues';
 import { validerRectification } from '../../lib/internaute/rectification';
 import { rectifierInternaute, declarerResidence } from '../../lib/internaute/cycleVie';
 import { residenceDeclaree, type DeclarationProjet } from '../../lib/internaute/residenceCompte';
+import { refusDeRythme } from '../../lib/cadence/memoire';
 
 /**
  * Internaute CONNECTÉ dont le compte n'avait pas tout (lot COORDONNEES-CONNU, décision 3a d'Arno du 16/10/2026) : la page
@@ -62,6 +63,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!validation.ok) {
     return NextResponse.json({ ok: false, erreurs: validation.erreurs }, { status: 422 });
   }
+
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — route publique qui écrit en base et ouvre droit à une émission : rythme borné (`cadence/memoire.ts`),
+  //    APRÈS la validation (une requête mal formée ne consomme rien), AVANT toute écriture.
+  const tropVite = refusDeRythme('ingestion', request);
+  if (tropVite) return tropVite;
 
   // NON-COUPLAGE (Commit 2) : le certificat/PDF est dû à TOUS. On n'exige AUCUN consentement pour ingérer — un internaute
   // qui ne coche rien obtient son profil+projet (base légale LIVRAISON) puis son jeton d'émission, exactement comme un

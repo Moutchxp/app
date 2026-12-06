@@ -8,6 +8,8 @@ import { ecritureRefuseeObservateur } from './app/lib/admin/observateur';
 import { MOTIF_LECTURE_SEULE } from './app/lib/admin/statut';
 // 🔴 Arno (13/11/2026) — la connexion ramène à la page demandée (lien ouvert depuis une autre application : le cookie Strict n'arrive pas)
 import { urlConnexion } from './app/lib/admin/retourConnexion';
+// 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — le rythme de la route publique d'analyse de la photo par l'IA (cf. `gardeAnalysePhoto`)
+import { CHEMIN_ANALYSE_PHOTO, gardeAnalysePhoto } from './app/lib/cadence/gardeAnalysePhoto';
 
 /**
  * Garde d'accès de l'interface admin (EX-11..EX-15) + contrôle des PERMISSIONS côté serveur (M3 Lot 2e).
@@ -17,7 +19,9 @@ import { urlConnexion } from './app/lib/admin/retourConnexion';
  * dans la barre d'adresse (ou appelle /api/admin/curation) DOIT être refusé ici, côté serveur.
  */
 export const config = {
-  matcher: ['/admin', '/admin/:path*', '/api/admin/:path*'],
+  // `/api/analyse-photo` (publique) : seulement pour y borner le rythme et la taille (premier geste de `proxy`, avant tout contrôle de
+  // session — la route reste publique). Le fichier de la route est tenu HORS staging : son garde vit donc ici.
+  matcher: ['/admin', '/admin/:path*', '/api/admin/:path*', '/api/analyse-photo'],
 };
 
 /**
@@ -144,6 +148,10 @@ const CHEMINS_AUTHENTIFIE_SEUL: ReadonlySet<string> = new Set([
  * serveur (`journalctl -u svav-next`), avec le compte s'il est lisible.
  */
 export async function proxy(request: NextRequest) {
+  // ═══ ROUTE PUBLIQUE D'ANALYSE DE LA PHOTO PAR L'IA (audit de sécurité du 06/12/2026) ═══
+  // Aucune session exigée (inchangé) : seulement un rythme maximum et une taille maximale, puis la route. Rien d'autre de ce garde ne
+  // s'applique à ce chemin.
+  if (request.nextUrl.pathname === CHEMIN_ANALYSE_PHOTO) return gardeAnalysePhoto(request) ?? NextResponse.next();
   const res = await decider(request);
   const chemin = request.nextUrl.pathname;
   if (request.method !== 'GET' && request.method !== 'HEAD' && (chemin === '/api/admin/location' || chemin.startsWith('/api/admin/location/'))

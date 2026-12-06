@@ -1,5 +1,6 @@
 import 'server-only';
 import { activerParLien, lireLien } from '../../../../lib/admin/invitationRepo';
+import { refusDeRythme } from '../../../../lib/cadence/memoire';
 
 /**
  * Activation d'un compte par le lien de son mail d'invitation (lot GESTION-INVITATION-ADMIN, 16/10/2026). PUBLIQUE
@@ -15,6 +16,9 @@ const jetonValable = (j: unknown): j is string => typeof j === 'string' && j.tri
 const LIEN_FAUX = 'Ce lien d’activation n’est pas valable. Vérifiez que vous l’avez copié en entier.';
 
 export async function GET(request: Request): Promise<Response> {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — route publique : rythme borné par adresse (`cadence/memoire.ts`).
+  const tropVite = refusDeRythme('lien_admin', request);
+  if (tropVite) return tropVite;
   const j = new URL(request.url).searchParams.get('j');
   if (!jetonValable(j)) return json({ ok: false, message: LIEN_FAUX });
   const r = await lireLien(j.trim());
@@ -22,6 +26,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const tropVite = refusDeRythme('lien_admin', request);
+  if (tropVite) return tropVite;
   const b = (await request.json().catch(() => ({}))) as { jeton?: unknown; motDePasse?: unknown; confirmation?: unknown };
   if (!jetonValable(b.jeton)) return json({ erreur: LIEN_FAUX }, 409);
   const r = await activerParLien(b.jeton.trim(), typeof b.motDePasse === 'string' ? b.motDePasse : '', typeof b.confirmation === 'string' ? b.confirmation : '');

@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 import { validerOrigine } from "../../lib/db/origine";
 import type { ModeOrigine } from "../../lib/svv/config";
+import { refusDeRythme } from "../../lib/cadence/memoire";
 
 type Statut = "VALIDE" | "HORS_BATIMENT" | "SANS_BATIMENT";
 
 export async function POST(req: Request) {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — route publique qui interroge la base à chaque déplacement du repère : rythme borné
+  //    (`cadence/memoire.ts`), très au-dessus de ce qu'une main fait sur une carte.
+  const tropVite = refusDeRythme("carte", req);
+  if (tropVite) return tropVite;
   let lat: unknown;
   let lon: unknown;
   let mode: ModeOrigine = "semi_auto";

@@ -3,6 +3,7 @@ import { verifierJetonEmission } from '../../../lib/internaute/jetonRectificatio
 import { query } from '../../../lib/db/client';
 import { deposer, stockageConfigure } from '../../../lib/stockage';
 import { decoderBase64, estImage, degraderPhoto, MAX_ENTREE_OCTETS } from '../../../lib/internaute/photoDepot';
+import { refusDeRythme } from '../../../lib/cadence/memoire';
 
 // Runtime Node explicite (driver `pg` + sharp natif, jamais l'edge). Comme /api/internaute/completion.
 export const runtime = 'nodejs';
@@ -30,6 +31,9 @@ export const runtime = 'nodejs';
  * sous `internautes/<internauteId>/photos/…`), puis `internaute_projet.photo_cle` est renseigné.
  */
 export async function POST(request: Request): Promise<Response> {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — AVANT de lire le corps (une photo pèse plusieurs méga-octets) : rythme borné (`cadence/memoire.ts`).
+  const tropVite = refusDeRythme('photo', request);
+  if (tropVite) return tropVite;
   let body: unknown;
   try {
     body = await request.json();

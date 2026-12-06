@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { validerCorpsIngestion, auMoinsUnConsentement } from '../../../lib/internaute/ingestion';
 import { ingererProfil, ErreurAucunConsentement } from '../../../lib/internaute/socle';
+import { refusDeRythme } from '../../../lib/cadence/memoire';
 import { completerParcours, ErreurEmailDuplique } from '../../../lib/internaute/cycleVie';
 import { verifierJetonRectification, signerJetonEmission } from '../../../lib/internaute/jetonRectification';
 import type { CleFinalite } from '../../../lib/internaute/textesConsentement';
@@ -38,6 +39,9 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ ok: false, erreurs: validation.erreurs }, { status: 422 });
   }
   const corps = validation.corps;
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — même rythme borné que l'enregistrement (`cadence/memoire.ts`).
+  const tropVite = refusDeRythme('ingestion', request);
+  if (tropVite) return tropVite;
 
   // Autorisation par jeton-capacité (facultatif : absent = pas de profil créé en A).
   const jetonFourni = typeof (body as { jeton?: unknown }).jeton === 'string' && (body as { jeton: string }).jeton.length > 0;

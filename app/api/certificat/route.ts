@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { verifierJetonEmission } from '../../lib/internaute/jetonRectification';
 import { emettreCertificat } from '../../lib/db/certificatEmission';
 import { publierEnvoiCertificat } from '../../lib/email/publierEnvoiCertificat';
+import { refusDeRythme } from '../../lib/cadence/memoire';
 
 // Runtime Node explicite (driver `pg` + pipeline LiDAR/raster, jamais l'edge). `after()` l'exige aussi.
 export const runtime = 'nodejs';
@@ -85,6 +86,11 @@ export async function POST(request: Request): Promise<Response> {
   if (projetId !== projetIdDuJeton) {
     return NextResponse.json({ ok: false, erreur: 'projet non autorisé' }, { status: 403 });
   }
+
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — une émission rejoue tout le calcul, fabrique un PDF, consomme un numéro de série et fait partir un
+  //    mail : rythme borné (`cadence/memoire.ts`), APRÈS le contrôle du jeton (un lien faux ne consomme rien), AVANT le calcul.
+  const tropVite = refusDeRythme('emission', request);
+  if (tropVite) return tropVite;
 
   const r = await emettreCertificat(projetId);
   switch (r.statut) {

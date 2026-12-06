@@ -4,6 +4,7 @@ import { cleThrottleReset, verifierThrottleReset, noterDemandeReset } from '../.
 import { creerJetonReset } from '../../../../../lib/internaute/resetMotDePasse';
 import { lireConfigEmail, obtenirTransporteur, envoyerReinitialisation } from '../../../../../lib/email';
 import { MESSAGE_REINITIALISATION } from './presentation';
+import { refusDeRythme } from '../../../../../lib/cadence/memoire';
 
 // Runtime Node explicite (driver pg + transport SMTP). Route PUBLIQUE : hors matcher admin (`/admin`, `/api/admin/*`).
 export const runtime = 'nodejs';
@@ -29,7 +30,7 @@ function reponseGenerique(): Response {
  * ORDRE (exigence de sécurité) :
  *  1. Parse + normalise l'e-mail (trim + minuscules). Corps invalide/vide → réponse générique (aucune erreur distinctive).
  *  2. THROTTLE D'ABORD, AVANT toute résolution de compte (sinon oracle de timing sur l'existence) : `verifierThrottleReset`
- *     puis `noterDemandeReset` (compte TOUTES les demandes). Si bloqué → réponse générique (le throttle n'est PAS révélé).
+ *     puis `noterDemandeReset` (compte les demandes ADMISES ; depuis le 06/12/2026 une demande bloquée n'est plus comptée). Si bloqué → réponse générique (le throttle n'est PAS révélé).
  *  3. Résout l'e-mail → internaute AVEC compte. Aucun compte → ni jeton, ni e-mail. Compte → `creerJetonReset` (secret en
  *     clair une seule fois) → lien absolu `${SITE_URL}/espace/reinitialiser?j=<secret>` → e-mail via le transport générique.
  *  4. Réponse GÉNÉRIQUE identique dans tous les cas.
@@ -39,6 +40,10 @@ function reponseGenerique(): Response {
  * (aucun `console.*`, et l'échec d'envoi est avalé sans journaliser son message — qui pourrait contenir l'adresse).
  */
 export async function POST(request: Request): Promise<Response> {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — limite PAR ADRESSE, en plus de la limite par e-mail (`cadence/memoire.ts`) : elle ne dit rien de
+  //    l'existence d'un compte (elle ne dépend que de la machine qui demande).
+  const tropVite = refusDeRythme('connexion_internaute', request);
+  if (tropVite) return tropVite;
   // 1. Corps + normalisation. Toute anomalie → réponse générique (jamais distinctive).
   let body: unknown;
   try {
@@ -50,11 +55,13 @@ export async function POST(request: Request): Promise<Response> {
   const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
   if (email === '') return reponseGenerique();
 
-  // 2. THROTTLE d'abord (avant de savoir si un compte existe). On compte la demande dans tous les cas.
+  // 2. THROTTLE d'abord (avant de savoir si un compte existe).
   const cle = cleThrottleReset(email);
   const verdict = await verifierThrottleReset(cle);
-  await noterDemandeReset(cle);
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — une demande BLOQUÉE n'est plus comptée : sinon un tiers qui répète la demande pour l'adresse d'un
+  //    client prolongeait le blocage sans fin, et le client ne recevait plus jamais son lien (en silence, la réponse étant générique).
   if (verdict.bloque) return reponseGenerique(); // ne révèle pas le throttle : même réponse que le nominal
+  await noterDemandeReset(cle);
 
   // 3. Résolution du compte. `.catch` → traité comme « aucun compte » (fail-safe, aucune fuite).
   const cred = await resoudreCredentialParEmail(email).catch(() => null);

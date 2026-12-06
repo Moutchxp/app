@@ -87,13 +87,15 @@ describe('POST reinitialiser/demander — réponse générique uniforme, throttl
     expect(b1).toEqual(b2); // corps STRICTEMENT identique
   });
 
-  it('THROTTLE bloqué → 200 générique, throttle NON révélé, résolution NON tentée (mais demande comptée)', async () => {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — une demande BLOQUÉE n'est plus comptée (l'ordre que documente `resetThrottle.ts`) : comptée, elle
+  //    repoussait le délai à chaque fois, et un tiers qui répétait la demande privait un client de son lien sans fin, en silence.
+  it('THROTTLE bloqué → 200 générique, throttle NON révélé, résolution NON tentée, et demande NON comptée (le blocage ne se prolonge pas)', async () => {
     verifierThrottleReset.mockResolvedValue({ bloque: true, retryAfter: 42 });
     const res = await POST(req({ email: 'jean@example.com' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ message: MESSAGE_REINITIALISATION });
     expect(res.headers.get('Retry-After')).toBeNull(); // aucun signal de rate-limit
-    expect(noterDemandeReset).toHaveBeenCalledTimes(1); // la demande est comptée même bloquée
+    expect(noterDemandeReset).not.toHaveBeenCalled(); // une demande bloquée ne prolonge pas le blocage
     expect(resoudreCredentialParEmail).not.toHaveBeenCalled(); // throttle AVANT la résolution
     expect(envoyerReinitialisation).not.toHaveBeenCalled();
   });
