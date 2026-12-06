@@ -12,6 +12,11 @@
  * CE QUE CELA COÛTE, ACCEPTÉ : pendant une panne des compteurs, personne ne peut se CONNECTER (les sessions déjà ouvertes continuent ; la
  * base étant la même que celle des comptes, une vraie panne empêchait déjà de se connecter). Rien ne change tant que la base répond.
  *
+ * 🔴 UNE TABLE ABSENTE N'EST PAS UNE PANNE (`estSchemaAbsent`). Si la table des compteurs n'existe pas sur une base (migration jamais
+ * appliquée), la limite n'y a JAMAIS fonctionné — et l'ancien « laisser passer » le cachait. La fermer là enfermerait tout le monde dehors
+ * pour toujours, sans qu'aucun attaquant y soit pour rien (personne ne peut supprimer une table de l'extérieur). Dans ce seul cas le
+ * comportement d'avant est gardé (l'essai passe), et le journal du serveur le dit en clair, pour que la migration soit appliquée.
+ *
  * Mémoire BORNÉE (les plus anciennes clés sortent d'abord). AUCUN import : utilisable par les deux limites (administration : pool
  * analytique ; espace client : pool applicatif), chacune sous son préfixe de clé.
  */
@@ -57,11 +62,36 @@ export function attenteEchecNonEnregistre(cle: string, maintenant: number = Date
   return Math.ceil((fin - maintenant) / 1000);
 }
 
+/**
+ * L'erreur dit-elle que la TABLE (ou une de ses colonnes) n'existe pas ? Codes PostgreSQL 42P01 (table inconnue) et 42703 (colonne inconnue) :
+ * une base où la migration des compteurs n'a jamais été appliquée — pas une panne. PUR.
+ */
+export function estSchemaAbsent(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === '42P01' || code === '42703';
+}
+
 /** Une ligne au journal du serveur, une fois par minute au plus, SANS aucun identifiant ni adresse (rien de personnel). */
-export function signalerPanneEssais(quoi: 'lecture' | 'écriture', maintenant: number = Date.now()): void {
+export function signalerPanneEssais(quoi: 'lecture' | 'écriture' | 'table absente', maintenant: number = Date.now()): void {
   if (maintenant - dernierSignal < 60_000) return;
   dernierSignal = maintenant;
-  console.error(`[limite-essais] compteurs indisponibles (${quoi}) : les essais sont refusés tant que la panne dure`);
+  console.error(quoi === 'table absente'
+    ? '[limite-essais] la table des compteurs est ABSENTE de cette base : la limite d’essais ne fonctionne pas (migration à appliquer) — les essais passent, comme avant'
+    : `[limite-essais] compteurs indisponibles (${quoi}) : les essais sont refusés tant que la panne dure`);
+}
+
+/** Le verdict d'une LECTURE des compteurs qui a échoué : fermée (panne), sauf table absente (la limite n'a jamais existé sur cette base). */
+export function verdictApresEchecDeLecture(e: unknown): VerdictEssais {
+  if (estSchemaAbsent(e)) { signalerPanneEssais('table absente'); return { bloque: false, retryAfter: 0 }; }
+  signalerPanneEssais('lecture');
+  return verdictCompteursIllisibles();
+}
+
+/** Après une ÉCRITURE d'échec impossible : la clé est retenue 30 s (panne), sauf table absente. */
+export function retenirApresEchecDEcriture(cle: string, e: unknown): void {
+  if (estSchemaAbsent(e)) { signalerPanneEssais('table absente'); return; }
+  retenirEchecNonEnregistre(cle);
+  signalerPanneEssais('écriture');
 }
 
 /** Nombre de clés retenues (épreuves). */

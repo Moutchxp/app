@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { query } from '../db/client';
-import { attenteEchecNonEnregistre, retenirEchecNonEnregistre, signalerPanneEssais, verdictCompteursIllisibles } from '../auth/pannesEssais';
+import { attenteEchecNonEnregistre, retenirApresEchecDEcriture, verdictApresEchecDeLecture } from '../auth/pannesEssais';
 
 /**
  * ANTI-FORCE-BRUTE de la connexion INTERNAUTE. SÉPARÉ de l'admin (`login_echec`/`antiBruteforce.ts`, pool analytique,
@@ -66,9 +66,8 @@ export async function verifierThrottle(cle: string): Promise<VerdictThrottle> {
     const ecouleS = (Date.now() - new Date(dernier).getTime()) / 1000;
     if (ecouleS >= requis) return { bloque: false, retryAfter: 0 }; // délai écoulé depuis le dernier échec
     return { bloque: true, retryAfter: Math.ceil(requis - ecouleS) };
-  } catch {
-    signalerPanneEssais('lecture');
-    return verdictCompteursIllisibles();
+  } catch (e) {
+    return verdictApresEchecDeLecture(e); // fermée en cas de panne ; table absente : comme avant (`pannesEssais.ts`)
   }
 }
 
@@ -76,9 +75,8 @@ export async function verifierThrottle(cle: string): Promise<VerdictThrottle> {
 export async function noterEchec(cle: string): Promise<void> {
   try {
     await query(`INSERT INTO internaute_login_echec (cle_hachee, ts) VALUES ($1, now())`, [cle]);
-  } catch {
-    retenirEchecNonEnregistre(clePanne(cle));
-    signalerPanneEssais('écriture');
+  } catch (e) {
+    retenirApresEchecDEcriture(clePanne(cle), e);
   }
 }
 

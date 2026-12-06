@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ATTENTE_PANNE_S, CLES_PANNE_MAX, attenteEchecNonEnregistre, nombreDeClesRetenues, oublierPannes, retenirEchecNonEnregistre, signalerPanneEssais,
-  verdictCompteursIllisibles } from './pannesEssais';
+import { ATTENTE_PANNE_S, CLES_PANNE_MAX, attenteEchecNonEnregistre, estSchemaAbsent, nombreDeClesRetenues, oublierPannes, retenirApresEchecDEcriture,
+  retenirEchecNonEnregistre, signalerPanneEssais, verdictApresEchecDeLecture, verdictCompteursIllisibles } from './pannesEssais';
 
 /** 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat M19) — la mémoire des pannes de la limite d'essais. PUR : le temps est passé en paramètre. */
 describe('pannesEssais — la limite d’essais se ferme quand ses compteurs sont en panne', () => {
@@ -59,5 +59,44 @@ describe('pannesEssais — la limite d’essais se ferme quand ses compteurs son
       expect(String(ligne)).not.toMatch(/@|adm:|int:|ip:/);
     }
     erreur.mockRestore();
+  });
+});
+
+/**
+ * 🔴 UNE TABLE ABSENTE N'EST PAS UNE PANNE. Sur une base où la migration des compteurs n'a jamais été appliquée, la limite n'a jamais fonctionné
+ * (l'ancien « laisser passer » le cachait). La fermer là enfermerait tout le monde dehors pour toujours — Arno compris — sans qu'aucun
+ * attaquant y soit pour rien : personne ne supprime une table de l'extérieur. Le comportement d'avant est gardé, et le journal le dit.
+ */
+describe('🔴 table des compteurs absente : jamais un enfermement dehors', () => {
+  const TABLE_ABSENTE = Object.assign(new Error('relation "login_echec" does not exist'), { code: '42P01' });
+  const COLONNE_ABSENTE = Object.assign(new Error('column "ts" does not exist'), { code: '42703' });
+  const PANNES = [new Error('timeout exceeded when trying to connect'), Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+    Object.assign(new Error('could not extend file: No space left on device'), { code: '53100' }), Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }),
+    Object.assign(new Error('deadlock detected'), { code: '40P01' }), 'erreur sans forme', null, undefined];
+  beforeEach(() => { oublierPannes(); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+
+  it('reconnaît une table ou une colonne inconnue, et rien d’autre', () => {
+    expect(estSchemaAbsent(TABLE_ABSENTE)).toBe(true);
+    expect(estSchemaAbsent(COLONNE_ABSENTE)).toBe(true);
+    for (const e of PANNES) expect(estSchemaAbsent(e), String((e as Error)?.message ?? e)).toBe(false);
+  });
+
+  it('lecture : table absente → l’essai passe, comme avant ; toute vraie panne → refus', () => {
+    expect(verdictApresEchecDeLecture(TABLE_ABSENTE)).toEqual({ bloque: false, retryAfter: 0 });
+    expect(verdictApresEchecDeLecture(COLONNE_ABSENTE)).toEqual({ bloque: false, retryAfter: 0 });
+    for (const e of PANNES) expect(verdictApresEchecDeLecture(e)).toEqual({ bloque: true, retryAfter: 30 });
+  });
+
+  it('écriture : table absente → la clé n’est pas retenue ; toute vraie panne → retenue 30 s', () => {
+    retenirApresEchecDEcriture('adm:arno', TABLE_ABSENTE);
+    expect(attenteEchecNonEnregistre('adm:arno')).toBe(0);
+    retenirApresEchecDEcriture('adm:arno', PANNES[2]);
+    expect(attenteEchecNonEnregistre('adm:arno')).toBeGreaterThan(0);
+  });
+
+  it('le journal dit en clair qu’une migration manque (sans identifiant)', () => {
+    const erreur = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    verdictApresEchecDeLecture(TABLE_ABSENTE);
+    expect(String(erreur.mock.calls[0][0])).toMatch(/table des compteurs est ABSENTE.*migration à appliquer/);
   });
 });

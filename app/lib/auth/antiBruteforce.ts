@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { queryAnalytics } from '../analytics/pool';
 import { sujetVisiteur, SUJET_PARTAGE } from '../cadence/ip';
-import { attenteEchecNonEnregistre, retenirEchecNonEnregistre, signalerPanneEssais, verdictCompteursIllisibles } from './pannesEssais';
+import { attenteEchecNonEnregistre, retenirApresEchecDEcriture, verdictApresEchecDeLecture } from './pannesEssais';
 
 /**
  * M2 — LOT 7. Détection de FORCE BRUTE par IDENTIFIANT (throttle progressif) + compteurs d'audit AGRÉGÉS.
@@ -134,9 +134,8 @@ export async function verifierThrottleIp(cle: string): Promise<VerdictThrottle> 
   try {
     const cfg = await lireConfigIp();
     return await verdictDepuisEchecs(cle, cfg);
-  } catch {
-    signalerPanneEssais('lecture');
-    return verdictCompteursIllisibles();
+  } catch (e) {
+    return verdictApresEchecDeLecture(e); // fermée en cas de panne ; table absente : comme avant (`pannesEssais.ts`)
   }
 }
 
@@ -153,11 +152,8 @@ export async function noterEchecIp(cle: string): Promise<void> {
       `DELETE FROM login_echec WHERE identifiant LIKE 'ip:%' AND ts <= now() - ($1 || ' seconds')::interval`,
       [cfg.fenetreS],
     );
-  } catch {
-    if (!enregistre) {
-      retenirEchecNonEnregistre(clePanne(cle));
-      signalerPanneEssais('écriture');
-    }
+  } catch (e) {
+    if (!enregistre) retenirApresEchecDEcriture(clePanne(cle), e);
   }
 }
 
@@ -189,9 +185,8 @@ export async function verifierThrottle(identifiant: string): Promise<VerdictThro
   try {
     const cfg = await lireConfig();
     return await verdictDepuisEchecs(identifiant, cfg);
-  } catch {
-    signalerPanneEssais('lecture');
-    return verdictCompteursIllisibles();
+  } catch (e) {
+    return verdictApresEchecDeLecture(e); // fermée en cas de panne ; table absente : comme avant (`pannesEssais.ts`)
   }
 }
 
@@ -230,9 +225,8 @@ async function incrementerAudit(nom: 'admin_connexion' | 'admin_connexion_echec'
 export async function noterEchec(identifiant: string): Promise<void> {
   try {
     await queryAnalytics(`INSERT INTO login_echec (identifiant, ts) VALUES ($1, now())`, [identifiant]);
-  } catch {
-    retenirEchecNonEnregistre(clePanne(identifiant));
-    signalerPanneEssais('écriture');
+  } catch (e) {
+    retenirApresEchecDEcriture(clePanne(identifiant), e);
   }
   await incrementerAudit('admin_connexion_echec');
 }
@@ -260,9 +254,8 @@ export const cleThrottleMotDePasse = (compteId: number): string => `mdp:${compte
 export async function noterEchecMotDePasse(cle: string): Promise<void> {
   try {
     await queryAnalytics(`INSERT INTO login_echec (identifiant, ts) VALUES ($1, now())`, [cle]);
-  } catch {
-    retenirEchecNonEnregistre(clePanne(cle));
-    signalerPanneEssais('écriture');
+  } catch (e) {
+    retenirApresEchecDEcriture(clePanne(cle), e);
   }
 }
 

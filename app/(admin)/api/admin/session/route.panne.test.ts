@@ -105,3 +105,24 @@ describe('connexion — base qui répond : rien ne change pour qui se connecte',
     expect(cookieStore.set).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * 🔴 TABLE DES COMPTEURS ABSENTE (base où sa migration n'a jamais été appliquée) : ce n'est pas une panne. La limite n'y a jamais fonctionné ;
+ * la fermer enfermerait tout le monde dehors pour toujours. La connexion marche comme avant, et le journal du serveur dit qu'une migration manque.
+ */
+describe('connexion — table des compteurs ABSENTE : personne n’est enfermé dehors', () => {
+  const tableAbsente = () => queryAnalytics.mockReset().mockImplementation(async (sql: string) => {
+    if (/login_echec/.test(sql)) throw Object.assign(new Error('relation "login_echec" does not exist'), { code: '42P01' });
+    return { rows: [] };
+  });
+
+  it('le bon mot de passe ouvre la session, le mauvais est refusé (401), et un second essai n’est pas retenu par la mémoire des pannes', async () => {
+    tableAbsente();
+    verifier.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect((await POST(req('arno', 'faux-1'))).status).toBe(401);
+    expect((await POST(req('arno', 'faux-2'))).status).toBe(401);
+    expect((await POST(req('arno', 'le-bon'))).status).toBe(200);
+    expect(verifier).toHaveBeenCalledTimes(3);
+    expect(cookieStore.set).toHaveBeenCalledTimes(1);
+  });
+});
