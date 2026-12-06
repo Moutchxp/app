@@ -14,6 +14,9 @@ import { creerApporteur, lireApporteurs, lireComptesInterface } from '../../../.
 import { lireLocationCa } from '../../../../lib/transaction/locationLue';
 import { masquerSalaires, type DonneesAvecSalaires } from '../../../../lib/transaction/confidentialiteSalaires';
 import type { CoutLigne } from '../../../../lib/transaction/coutsSaisis';
+// 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — la confidentialité des salaires vaut aussi dans le journal et pour « Annuler »
+import { CLES_SALAIRE, FAMILLE_DE_L_ENTITE, journalSansSalaires, moisDeSalairesMasque, refusAnnulationSansCouts } from '../../../../lib/transaction/journalConfidentiel';
+import { lireGesteDuJournal, lireMoisDeLaLigne } from '../../../../lib/transaction/repo';
 import { apporteurProfessionnel, aujourdhuiParis, estInterne, libelleApporteur, texteRechercheApporteur } from '../../../../lib/location/suivi/suivi';
 import { estDoublonMandat } from '../../../../lib/transaction/mandatRepo';
 import { MOTIF_DOUBLON_MANDAT } from '../../../../lib/transaction/mandat';
@@ -119,7 +122,16 @@ export async function GET(request: Request): Promise<Response> {
       const entite = url.searchParams.get('entite') ?? '';
       const id = Number(url.searchParams.get('id'));
       if (!ENTITES.includes(entite) || !Number.isInteger(id) || id <= 0) return json({ etat: 'refus', motif: 'Ligne inconnue.' }, 400);
-      return json({ etat: 'ok', data: disponible ? await lireJournal(entite, id) : [] });
+      const gestes = disponible ? await lireJournal(entite, id) : [];
+      // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — l'historique d'un mois de gestion ou des salaires de la Location rendait les salaires à un compte
+      //    SANS « Les coûts », alors que les vues les masquent depuis le 13/11/2026. Même règle ici : un mois dont les salaires ne comptent
+      //    pas au moins deux salariés (ou dont on ne sait pas combien) est rendu SANS ses clés de salaire. Un compte « Les coûts » : tout.
+      if (CLES_SALAIRE[entite] !== undefined && gestes.length > 0 && !(await voitCouts())) {
+        const m = await lireMoisDeLaLigne(entite as 'gestion_mois' | 'location_salaires_mois', id);
+        const lignes = (await lireCoutsLignes().catch(() => null)) ?? [];
+        if (m === null || moisDeSalairesMasque(lignes, FAMILLE_DE_L_ENTITE[entite], m.annee, m.mois)) return json({ etat: 'ok', data: journalSansSalaires(entite, gestes) });
+      }
+      return json({ etat: 'ok', data: gestes });
     }
     return json({ etat: 'refus', motif: 'Vue inconnue.' }, 400);
   } catch (e) {
@@ -235,6 +247,14 @@ export async function POST(request: Request): Promise<Response> {
       case 'annuler': {
         const j = Number(corps.journalId);
         if (!Number.isInteger(j) || j <= 0) return json({ etat: 'refus', motif: 'Geste inconnu.' }, 400);
+        // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — « Annuler » acceptait le numéro de n'importe quel geste : un compte SANS « Les coûts » pouvait
+        //    défaire à l'aveugle une ligne de coût, un salaire ou une rémunération d'associé qu'il ne peut pas voir. Le geste est lu d'abord ;
+        //    s'il porte sur des coûts ou change un salaire, il est réservé aux comptes « Les coûts » (relu en base). Le reste : inchangé.
+        if (garde.auteurId === null || !(await peutVoirCouts(garde.auteurId))) {
+          const geste = await lireGesteDuJournal(j);
+          const motif = geste === null || geste === undefined ? null : refusAnnulationSansCouts(geste); // inconnu : `annulerGeste` le dira
+          if (motif !== null) return json({ etat: 'refus', motif }, 403);
+        }
         return rendre(await annulerGeste(j, auteur));
       }
       default:

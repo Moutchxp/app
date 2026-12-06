@@ -464,6 +464,22 @@ export async function lireJournal(entite: string, id: number): Promise<EntreeJou
     le: r.le instanceof Date ? r.le.toISOString() : String(r.le), annuleJournalId: nOuNull(r.annule_journal_id), annulePar: nOuNull(r.annule_par) }));
 }
 
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — pour la confidentialité des salaires dans le journal (`journalConfidentiel.ts`) : l'année et le mois d'une
+ * ligne à salaires (un mois de gestion, les salaires de la Location d'un mois) ; `null` : ligne inconnue. Lecture seule.
+ */
+export async function lireMoisDeLaLigne(entite: 'gestion_mois' | 'location_salaires_mois', id: number): Promise<{ annee: number; mois: number } | null> {
+  const table = entite === 'gestion_mois' ? 'transaction_gestion_mois' : 'transaction_location_salaires_mois'; // liste fermée, jamais une saisie
+  const { rows } = await query<{ annee: number; mois: number }>(`SELECT annee::int AS annee, mois::int AS mois FROM ${table} WHERE id = $1`, [id]);
+  return rows[0] === undefined ? null : { annee: Number(rows[0].annee), mois: Number(rows[0].mois) };
+}
+
+/** 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — le geste d'un numéro de journal (son entité, son avant, son après), AVANT de décider s'il peut être annulé. */
+export async function lireGesteDuJournal(journalId: number): Promise<{ entite: string; avant: unknown; apres: unknown } | null> {
+  const { rows } = await query<{ entite: string; avant: unknown; apres: unknown }>(`SELECT entite, avant, apres FROM transaction_journal WHERE id = $1`, [journalId]);
+  return rows[0] === undefined ? null : { entite: String(rows[0].entite), avant: rows[0].avant, apres: rows[0].apres };
+}
+
 // ── Le journal ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type Entite = 'vente' | 'vente_ligne' | 'retrocession' | 'ca_a_rattacher' | 'gestion_mois' | 'personne' | 'location_salaires_mois' | 'cout_ligne' | 'cout_validation';
