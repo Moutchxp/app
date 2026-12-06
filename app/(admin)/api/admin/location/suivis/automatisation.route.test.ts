@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ premier: false, relances: false, poses: [] as unknown[][], cascades: [] as string[] }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../../../../lib/location/garde', () => ({ exigerLocation: async () => ({ ok: true }) }));
+// 🔴 (06/12/2026) les gestes de Paramètres sont réservés aux administrateurs : ces épreuves jouent un administrateur
+vi.mock('../../../../../lib/admin/garde', () => ({ exigerAdministrateur: async () => ({ auteurId: 5 }) }));
 vi.mock('../../../../../lib/gestion/auteur', () => ({ auteurDeLaRequete: async () => ({ id: 5, libelle: '_TEST Arno' }) }));
 vi.mock('../../../../../lib/suivis/passagesSuivisRepo', () => ({
   poserInterrupteurSuivi: async (c: string, sorte: string, actif: boolean) => { h.poses.push([c, sorte, actif]); if (sorte === 'rappel') h.premier = actif; return { etat: 'ok' }; },

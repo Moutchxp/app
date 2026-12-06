@@ -7,6 +7,8 @@ import { configDeDepart, couperCategorie } from '../../../../../lib/suivis/categ
  */
 vi.mock('server-only', () => ({}));
 vi.mock('../../../../../lib/location/garde', () => ({ exigerLocation: async () => ({ ok: true }) }));
+// 🔴 (06/12/2026) les gestes de Paramètres sont réservés aux administrateurs : ces épreuves jouent un administrateur
+vi.mock('../../../../../lib/admin/garde', () => ({ exigerAdministrateur: async () => ({ auteurId: 5 }) }));
 vi.mock('../../../../../lib/gestion/auteur', () => ({ auteurDeLaRequete: async () => ({ id: 5, libelle: '_TEST Arno' }) }));
 const ecrits: string[] = []; const journal: unknown[][] = [];
 let enBase: { coupures: number[]; temporelles: unknown; etats: unknown; redirections: unknown } | null = null;

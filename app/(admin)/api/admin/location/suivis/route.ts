@@ -1,5 +1,6 @@
 import 'server-only';
 import { exigerLocation } from '../../../../../lib/location/garde';
+import { exigerAdministrateur } from '../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 import { envoyerPrevenir, justificatifPiece, ligneDeLaCle, lirePrevenir, refusPrevenir } from '../../../../../lib/location/prevenirJustificatifRepo';
@@ -22,6 +23,15 @@ const ENTETES = { 'Cache-Control': 'private, no-store' } as const;
 const json = (x: unknown, status = 200): Response => Response.json(x, { status, headers: ENTETES });
 const anneeParis = (): number => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric' }).format(new Date()));
 const id = (brut: unknown): number | null => { const s = String(brut ?? ''); return /^[1-9]\d{0,15}$/.test(s) && Number.isSafeInteger(Number(s)) ? Number(s) : null; };
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — LES GESTES DE « PARAMÈTRES LOCATION › SUIVIS » SONT RÉSERVÉS AUX ADMINISTRATEURS, CÔTÉ SERVEUR AUSSI.
+ * La page Paramètres (et sa roue) n'existe que pour un administrateur, mais la route n'exigeait que le droit Location : un collaborateur pouvait,
+ * en appelant la route directement, réécrire les MODÈLES des mails envoyés automatiquement aux locataires et aux propriétaires, les RÉGLAGES d'un
+ * suivi (délais, relances, plafonds) et ses CATÉGORIES. Le rôle est relu en base (`exigerAdministrateur`). Les interrupteurs de l'écran du suivi
+ * (`interrupteur`, `relances-interrupteur`), posés aussi depuis l'écran de travail, ne sont PAS concernés (à décider par Arno).
+ */
+const ACTIONS_PARAMETRES = new Set(['modele-enregistrer', 'modele-dupliquer', 'modele-supprimer', 'modele-origine', 'categories', 'reglages']);
+const MOTIF_PARAMETRES = 'Paramètres Location : réservé aux administrateurs.';
 const noter = (c: CleSuiviAnnuel) => (o: { lotId: number; locataireId?: number; proprietaireId?: number; cleIdempotence: string }) => noterMailSuivi({ suivi: c, ...o, modele: null });
 
 export async function POST(request: Request): Promise<Response> {
@@ -57,6 +67,9 @@ export async function POST(request: Request): Promise<Response> {
       return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (typeof corps?.action === 'string' && ACTIONS_PARAMETRES.has(corps.action) && 'refus' in (await exigerAdministrateur(request))) {
+      return json({ etat: 'refus', motif: MOTIF_PARAMETRES }, 403);
+    }
     // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis : les réglages d'un suivi (les Entretiens compris) et l'interrupteur de ses relances ; chaque
     //    modification est journalisée (qui, quand, ancienne → nouvelle valeur). AUCUN interrupteur d'envoi du premier mail n'est touché ici.
     // 🔴🔴 (Arno, 03/12/2026) les modèles de mail d'un suivi : enregistrer (ajouter, modifier), dupliquer, supprimer (logiquement ; un modèle utilisé par un
