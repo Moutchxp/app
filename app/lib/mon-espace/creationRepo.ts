@@ -7,9 +7,9 @@ import { societeALaDate, societeDOffice } from '../transaction/societeNegociateu
 import { venteDuMandat } from '../transaction/mandatRepo';
 import { LIBELLE_SOCIETE, libellePersonne, type Societe } from '../transaction/modele';
 import type { DossierSaisie } from '../transaction/saisie';
-import { motifStructureImposee, refusCreation, type TransactionDuMandat } from './creation';
+import { MOTIF_CREATION_SANS_449, motifStructureImposee, refusCreation, type TransactionDuMandat } from './creation';
 
-import { estAdministrateur } from './compteRepo';
+import { estAdministrateur, estObservateur } from './compteRepo';
 import { lireMesApporteurs } from './apporteursRepo';
 import { MANQUE_TAUX, manquesCreateur, tauxManquants } from './compromisCommun';
 import { commissionnesDesComptes } from '../admin/commissionneCompte';
@@ -36,13 +36,48 @@ export async function refusStructure(compteId: number, societe: Societe, aujourd
  * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat E10) — CE QUE LE FORMULAIRE LIT D'UN NÉGOCIATEUR, ET RIEN D'AUTRE. La réponse portait l'objet
  * entier de chaque compte actif : en plus, l'HISTORIQUE DATÉ de ses rattachements à CRITERIMMO / MACJ (`periodes`), son STATUT (associé,
  * salarié, indépendant) et `actif` — qu'aucun écran de « Mon espace » ne lit (le type du formulaire, `NegociateurRef`, ne les porte pas).
- * Restent les cinq champs lus : `id`, `nom`, `societe` (la structure d'aujourd'hui), `commissionne` et `tauxCommission`.
- * ⚠️ Le TAUX d'un collègue reste envoyé : il est AFFICHÉ (décision d'Arno du 07/11/2026 — choisir un collègue sur l'autre côté pré-remplit
- * son champ « Taux de commission (%) », modifiable pour ce compromis). Le retirer viderait ce champ et bloquerait « Enregistrer ». PUR.
+ * Restent les champs lus : `id`, `nom`, `societe` (la structure d'aujourd'hui), `commissionne` — et `tauxCommission` pour MON SEUL COMPTE.
+ * 🔴 DÉCISION D'ARNO DU 06/12/2026 (décision 4) — LE TAUX D'UN COLLÈGUE N'EST PLUS DANS LA PAGE. Le pré-remplissage du 07/11/2026 est gardé à
+ * l'identique (choisir un collègue pré-remplit son champ « Taux de commission (%) »), mais la liste des taux de tous les collègues ne sort plus
+ * à l'ouverture : le serveur rend le taux du SEUL collègue choisi, au moment du choix (`tauxDuNegociateurChoisi`, ci-dessous). Mon propre taux
+ * reste ici : il pré-remplit mon côté dès l'ouverture du formulaire, et c'est le mien. Un compte NON COMMISSIONNÉ : l'écran affiche « Non
+ * commissionné », jamais son taux — il ne sort donc jamais, pas même le mien. PUR.
  */
-export function negociateurDuFormulaire(n: NegociateurCompte): Pick<NegociateurCompte, 'id' | 'nom' | 'societe' | 'commissionne' | 'tauxCommission'> {
+export function negociateurDuFormulaire(n: NegociateurCompte, titulaireId: number): Pick<NegociateurCompte, 'id' | 'nom' | 'societe' | 'commissionne' | 'tauxCommission'> {
   return { id: n.id, nom: n.nom, societe: n.societe, ...(n.commissionne !== undefined ? { commissionne: n.commissionne } : {}),
-    ...(n.tauxCommission !== undefined ? { tauxCommission: n.tauxCommission } : {}) };
+    ...(n.id === titulaireId && n.commissionne !== false && n.tauxCommission !== undefined ? { tauxCommission: n.tauxCommission } : {}) };
+}
+
+export const MOTIF_TAUX_MANDAT_OBLIGATOIRE = 'Le n° de mandat est obligatoire.';
+export const MOTIF_TAUX_MANDAT_PRIS = 'Ce n° de mandat est déjà pris dans cette structure : aucun compromis ne s’y crée.';
+export const MOTIF_TAUX_COLLEGUE_INCONNU = 'Collaborateur inconnu.';
+export const MOTIF_TAUX_LECTURE_SEULE = 'Lecture seule (observateur) : ce compte ne crée pas de compromis.';
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4, constat E10) — LE TAUX DE COMMISSION DU COLLÈGUE QUE JE VIENS DE CHOISIR, pour le compromis
+ * que je crée — et rien d'autre. Rendu SEULEMENT si le compte connecté a le droit de créer CE compromis : les conditions de la création, par
+ * les mêmes fonctions (`creerCompromisMonEspace`, et le garde central pour l'observateur) —
+ *   ① le n° de mandat existe (migration 449) et il est fourni (la route le lit par `lireNumeroMandat`) ;
+ *   ② le compte peut écrire : un OBSERVATEUR (lecture seule — le garde central lui refuse toute écriture, donc toute création) n'a aucun taux ;
+ *   ③ la structure est la mienne (`refusStructure` : un collaborateur rattaché à une seule structure ne crée que dans la sienne) ;
+ *   ④ le n° est LIBRE dans cette structure (`venteDuMandat` : sur un n° déjà pris, on ne crée pas, on « rejoint » — et là les commissions
+ *      ne se voient pas) ;
+ *   ⑤ le collègue est un de ceux que le formulaire propose (`lireNegociateurs` : compte actif, jamais un observateur).
+ * (Le droit « Mon espace » est exigé par la route, relu en base. « Être soi-même sur un côté » ne se vérifie qu'à l'enregistrement : rien
+ * n'est encore écrit au moment du choix.)
+ * Rend le taux du profil, ou null : non renseigné — ou compte NON COMMISSIONNÉ, dont l'écran n'affiche jamais le taux. LECTURE SEULE.
+ */
+export async function tauxDuNegociateurChoisi(compteId: number, o: { societe: Societe; numero: string; negociateurId: number }, aujourdhui: string):
+  Promise<{ ok: true; taux: number | null } | { ok: false; statut: 403 | 404 | 422; motif: string }> {
+  if (!(await mandatDisponible())) return { ok: false, statut: 422, motif: MOTIF_CREATION_SANS_449 };
+  // (les trois contrôles partent ensemble ; les comptes — et leurs taux — ne sont LUS en base qu'une fois le droit établi)
+  const [observateur, autre, prise] = await Promise.all([estObservateur(compteId), refusStructure(compteId, o.societe, aujourdhui), venteDuMandat(o.societe, o.numero)]);
+  if (observateur) return { ok: false, statut: 403, motif: MOTIF_TAUX_LECTURE_SEULE };
+  if (autre !== null) return { ok: false, statut: 403, motif: autre };
+  if (prise !== null) return { ok: false, statut: 422, motif: MOTIF_TAUX_MANDAT_PRIS };
+  const n = (await lireNegociateurs(aujourdhui)).find((x) => x.id === o.negociateurId && x.actif);
+  if (n === undefined) return { ok: false, statut: 404, motif: MOTIF_TAUX_COLLEGUE_INCONNU };
+  return { ok: true, taux: n.commissionne === false ? null : n.tauxCommission ?? null };
 }
 
 /**
@@ -54,7 +89,8 @@ export function negociateurDuFormulaire(n: NegociateurCompte): Pick<NegociateurC
 export async function referencesMonEspace(compteId: number, _administrateur: boolean, aujourdhui: string): Promise<Record<string, unknown>> {
   const [negociateurs, mes] = await Promise.all([lireNegociateurs(aujourdhui), lireMesApporteurs(compteId)]);
   return { lotD: await repartitionDisponible(), personneType: await personneTypeDisponible(), prixVente: await prixVenteDisponible(), mandat: await mandatDisponible(),
-    uniteCommission: await uniteCommissionDisponible(), negociateurs: negociateurs.filter((x) => x.actif).map(negociateurDuFormulaire),
+    // 🔴 (06/12/2026, décision 4) seul MON taux est dans la page ; celui d'un collègue est demandé au moment où je le choisis
+    uniteCommission: await uniteCommissionDisponible(), negociateurs: negociateurs.filter((x) => x.actif).map((n) => negociateurDuFormulaire(n, compteId)),
     // 🔴 D29 / D38 : `interne` = avec TVA (collaborateur ou Professionnel).
     apporteurs: mes.apporteurs.map((a) => ({ id: a.id, nom: a.fiche.nom, recherche: a.recherche, libelle: a.libelle, ...(a.interne || a.fiche.statutTva === 'professionnel' ? { interne: true } : {}) })),
     // 🔴 Arno (05/11/2026, production) — `collegues` et `personnes` avaient glissé DANS le commentaire ci-dessus (lots D29 puis D38) : la réponse

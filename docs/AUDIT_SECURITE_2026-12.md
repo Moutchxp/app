@@ -7,25 +7,29 @@ Aucun secret n'apparaît dans ce document. Aucune attaque n'a été lancée cont
 **Second lot du 06/12/2026** : après les décisions d'Arno sur les points « à décider », dix corrections de plus ont été faites (onze commits). La règle
 d'Arno : *aucune fonction ni aucun comportement de l'interface n'est modifié ; le serveur n'envoie, n'accepte et n'exécute que ce que
 l'écran montre ou permet à la personne connectée*. Ce qu'un écran montre ou permet aujourd'hui n'a pas été retiré : c'est noté en
-proposition (§ 11). Ce document est à jour de ce second lot.
+proposition (§ 11).
+
+**Complément du 06/12/2026 au soir** : Arno a tranché le point laissé ouvert sur la décision 4 (le taux de commission des collègues). Le
+pré-remplissage est gardé à l'identique ; le taux d'un collègue n'est plus dans la page, il est demandé au serveur au moment où on le choisit
+(§ 11.1). Ce document est à jour de ce complément.
 
 ## 1. Résumé
 
 1. **Aucune faille critique ouverte n'a été trouvée dans le code.** La faille critique du 13/11/2026 (Next.js) est corrigée dans le code ; sa présence en production reste à confirmer par le relevé n° 1 du serveur.
 2. **Un visiteur sans compte n'atteint aucune donnée de l'agence** : les 247 routes de l'administration sont derrière le garde central (refus par défaut, compte relu en base à chaque requête), et 337 points d'entrée sur 337 ont été vérifiés.
-3. **Vingt-huit corrections sont faites et éprouvées en recette**, en deux lots (18 puis 11 commits de code ; 30 790 tests verts). Rien de visible ne change pour qui utilise l'application.
+3. **Vingt-neuf corrections sont faites et éprouvées en recette**, en deux lots et un complément (18, 11 puis 1 commit de code ; 30 841 tests verts). Rien de visible ne change pour qui utilise l'application.
 4. **Le risque principal qui reste est la connexion elle-même : il n'y a pas de double authentification.** Décision d'Arno : un lot séparé, plus tard (elle change l'écran de connexion).
 5. **Les mails de l'agence peuvent toujours être usurpés** (DMARC en mode « ne rien faire » sur sansvisavis.com et criterimmo.fr) : à corriger par Arno dans le DNS (§ 10).
 6. **Les accès Google de l'application sont plus larges que nécessaire** (tout le Drive, boîte gestion@ en écriture, délégation sur tout le domaine) : inchangé depuis le 13/11 (§ 10).
 7. **Certificat** : le serveur applique désormais exactement les bornes du formulaire (étage, hauteur sous plafond, adresse de la liste, type de bien, époque). Une hauteur de 60 m ne donne plus un faux certificat. Reste en proposition : l'étage n'a aucun maximum, parce que l'écran n'en a pas.
-8. **Entre collaborateurs**, le serveur n'envoie plus ce que l'écran n'affiche pas (historique des structures, lignes de paye, fiche d'apporteur d'un collègue, pièces de mails) et exige les droits que l'écran réserve (Paramètres Location en lecture, alertes, aperçu d'une sortie, « Rejoindre une vente »). Ce que l'écran montre ou permet aujourd'hui à tout compte n'a pas été retiré (§ 11).
+8. **Entre collaborateurs**, le serveur n'envoie plus ce que l'écran n'affiche pas (historique des structures, lignes de paye, fiche d'apporteur d'un collègue, pièces de mails) et exige les droits que l'écran réserve (Paramètres Location en lecture, alertes, aperçu d'une sortie, « Rejoindre une vente »). Ce que l'écran montre ou permet aujourd'hui à tout compte n'a pas été retiré (§ 11). **Le taux de commission d'un collègue** n'est plus dans la page de « Mon espace » : le serveur rend celui du seul collègue choisi, au moment du choix, à qui a le droit de créer ce compromis ; l'écran est le même, au pixel près.
 9. **Le dossier Drive « Documents clients scannés »** : aucun geste d'écriture ne contourne le garde-fou ; il peut être désigné aussi par son identifiant (un réglage à poser en production).
 10. **Aucun secret dans git** (48 391 objets de l'historique relus). Une seule valeur à regarder : l'ancien mot de passe de secours du `.env` du Mac figure dans des fichiers de test (§ 8).
 11. **Site public** : seuls le site lui-même, le site vitrine et l'application peuvent l'afficher dans un cadre ; en production le cookie de session porte le préfixe `__Host-` (**une reconnexion de chacun à la mise en production**) ; la limite d'essais de connexion se ferme si ses compteurs tombent en panne.
 12. **Dépendances** : la bibliothèque d'envoi de mails est à jour (les mails fabriqués sont identiques à l'octet près) ; 18 avis de sécurité → 9, tous dans des outils ou sans correction compatible.
 13. **La recette publiée par un tunnel** expose une copie des données réelles derrière la seule connexion, par un serveur de développement : à n'ouvrir que le temps d'un essai (§ 7). Le joker qui admettait n'importe quel tunnel est retiré.
 14. **Serveur de production** : sept relevés en lecture seule attendent d'être lancés par Arno (§ 6). Ce qu'il faudra y faire est dans `docs/PLAN_SECURITE_PROD_2026-12.md`.
-15. Contrôles de fin : `npm test` vert (2 085 fichiers, 30 790 tests), `npm run verif:build` vert, recette vérifiée à l'écran après son redémarrage (19 captures, aucun écart).
+15. Contrôles de fin : `npm test` vert (2 088 fichiers, 30 841 tests), `npm run verif:build` vert, recette vérifiée à l'écran (19 captures après son redémarrage, puis 11 captures comparées avant / après pour le taux de commission : identiques au pixel près).
 
 ## 2. Méthode
 
@@ -55,7 +59,7 @@ Aucun constat critique ouvert dans le code. À confirmer sur le serveur : relev�
 | E7 | **Compte ouvert sur l'adresse mail d'autrui** (parcours public). Un tiers crée le compte de `victime@…` avant elle ; quand elle fait ensuite son analyse avec cette adresse, il lit dans « son » espace l'adresse du logement, l'étage, la photo et le certificat. | `app/api/internaute/auth/creer/route.ts`, `app/lib/internaute/authCompte.ts` (aucune preuve de possession de l'adresse), `app/lib/internaute/socle.ts` (l'analyse rejoint le dossier de l'adresse). | Créer le compte par un lien envoyé à l'adresse (comme le « mot de passe oublié »), ou ne rattacher une analyse à un compte existant que si la session le désigne. Les deux changent le parcours. | **en partie corrigé en recette** `01b99809` : ce que l'écran ne montre pas (identifiant du dossier, réponses de la complétion et de la rectification, délai du « mot de passe oublié ») ; le reste change le parcours → **proposition** (§ 11) |
 | E8 | **Accès Google trop larges.** Si l'application ou son serveur était compromis : tout le Drive et la boîte gestion@ seraient lisibles et modifiables, et le compte de service peut agir au nom de n'importe quel utilisateur du domaine. | `app/lib/gestion/google.ts:44-46` (`gmail.modify`, `gmail.settings.basic`, `drive`), `compteService.ts:27` (`drive`), `agendaDelegue.ts:18`. | Limiter la délégation aux seules portées utiles dans la console d'administration Google ; Drive partagé dédié ; voir § 10. | **à faire par Arno** (Google Workspace) puis lot de code |
 | E9 | **Salaires lisibles par un compte sans « Les coûts »** : l'historique d'un mois de gestion (affiché sous son formulaire) rendait le salaire et le « reste » ; celui des salaires de la Location aussi. | `app/(admin)/api/admin/transaction/route.ts` (vue `journal`). | Même règle que les vues (13/11) : un mois masqué est rendu sans ses clés de salaire. | **corrigé en recette** `9918d7fd` |
-| E10 | **« Mon espace » livre le taux de commission de tous les collègues.** Tout compte « Mon espace » reçoit le taux, le statut et « commissionné » de chaque compte actif. | `app/lib/mon-espace/creationRepo.ts:44`, `app/lib/transaction/repo.ts` (`lireNegociateurs` : `tauxCommission`). Sert au pré-remplissage du 07/11/2026. | Ne rendre que le nom et la société, et le taux pour son seul compte ; poser le taux du collègue côté serveur. | **en partie corrigé en recette** `826d488c` : l'historique des structures et le statut de chaque collègue ne sortent plus ; le **taux** reste envoyé parce qu'il est **affiché** (pré-remplissage décidé le 07/11) → **proposition** (§ 11) |
+| E10 | **« Mon espace » livre le taux de commission de tous les collègues.** Tout compte « Mon espace » reçoit le taux, le statut et « commissionné » de chaque compte actif. | `app/lib/mon-espace/creationRepo.ts:44`, `app/lib/transaction/repo.ts` (`lireNegociateurs` : `tauxCommission`). Sert au pré-remplissage du 07/11/2026. | Ne rendre que le nom et la société, et le taux pour son seul compte ; poser le taux du collègue côté serveur. | **corrigé en recette** : `826d488c` (l'historique des structures et le statut de chaque collègue ne sortent plus), puis le complément du 06/12 au soir (décision d'Arno) : la page ne porte plus que le taux du compte connecté ; celui d'un collègue est rendu **au moment où on le choisit**, à qui a le droit de créer ce compromis (`GET /api/admin/mon-espace/taux`). Écran identique (§ 11.1) |
 | E11 | **Les mails de l'agence peuvent être usurpés** (faux « nouveau RIB » envoyé à un locataire au nom de l'agence). | DNS du 06/12/2026 : `_dmarc.sansvisavis.com` → `p=none` sans adresse de rapport ; `_dmarc.criterimmo.fr` → `p=none` ; SPF en `~all` ; clé DKIM de 1 024 bits. Inchangé depuis le 13/11. | DMARC `quarantine` puis `reject`, DKIM 2 048 bits, SPF `-all` : § 10. | **à faire par Arno** (DNS, Google Workspace) |
 | E12 | **Certificat obtenu hors bornes.** Le serveur accepte n'importe quel étage et n'importe quelle hauteur sous plafond (la fourchette 2,40–4,50 m n'existe que dans l'écran), et l'adresse imprimée est un texte libre : on obtient un vrai certificat pour un logement avec vis-à-vis, ou portant une autre adresse. | `app/api/analyse/route.ts` (hauteur : « nombre > 0 »), `app/lib/internaute/ingestion.ts` (étage : tout entier), `app/lib/db/certificatEmission.ts`. | Refuser côté serveur hors de la fourchette, borner l'étage, recalculer l'adresse à partir du point. | **corrigé en recette** `1e2d4f8e` : exactement les bornes du formulaire (étage entier ≥ 0, 22 hauteurs de 2,40 à 4,50 m, adresse de la liste du point, type de bien, époque) ; **propositions** (§ 11) : maximum d'étage, adresse quand la liste est vide |
 
@@ -217,7 +221,7 @@ Autres comptes : double authentification sur OVH, GitHub (et vérifier que le d�
 | 1 | Double authentification : pas dans ce lot | rien ; plan, étape 9 |
 | 2 | Espace client : seulement ce qui est invisible | `01b99809` |
 | 3 | Certificat : exactement les bornes du formulaire | `1e2d4f8e` |
-| 4 | Mon espace : ce qui n'est pas affiché n'est plus envoyé ; « Rejoindre » vérifie ce que l'écran suppose | `826d488c`, `f8633bd0` — **sauf le taux des collègues, qui est affiché : à trancher, ci-dessous** |
+| 4 | Mon espace : ce qui n'est pas affiché n'est plus envoyé ; « Rejoindre » vérifie ce que l'écran suppose | `826d488c`, `f8633bd0` ; le taux des collègues : **tranché et fait** le 06/12 au soir, ci-dessous |
 | 5 | Location : le serveur exige les droits que l'écran réserve | `13a06801` |
 | 6 | Gestion (« lu / non lu », pièces d'un brouillon) : même principe, même limite | rien à corriger : l'écran le permet (propositions) |
 | 7 | Anti-encadrement, sur tout le site | `6678a485` |
@@ -225,12 +229,33 @@ Autres comptes : double authentification sur OVH, GitHub (et vérifier que le d�
 | 9 | Dépendances, `X-Powered-By`, anciens tunnels | `abdb97e1`, `cb0b3717` |
 | 10 | Cookie `__Host-`, limite fermée en panne, session de 30 jours inchangée, copie de tables de permis | `43622ec3`, `a7094cc5` ; copie : 0 ligne, laissée |
 
-**🔴 Un point à trancher sur la décision 4 : le taux de commission des collègues N'A PAS été retiré.** Tu as écrit « les taux de commission des
-collègues […] ne sont plus envoyés par le serveur ». Or l'écran les **affiche** : dans « + Nouveau compromis », choisir un collègue sur l'autre
-côté pré-remplit son champ « Taux de commission (%) » avec le taux de son profil (ta décision du 07/11/2026), et la ligne « nom — taux — montant »
-s'affiche. Si le serveur ne l'envoie plus, ce champ s'ouvre vide avec « Saisissez le taux de commission de … » et « Enregistrer » reste bloqué
-tant qu'on ne l'a pas tapé. C'est un changement visible : ta règle me l'interdit sans ton accord. Dis-moi lequel tu veux : garder le
-pré-remplissage (rien à faire), ou ne plus envoyer le taux et accepter que chacun le saisisse (proposition P8).
+**Décision 4, le taux de commission des collègues — tranché par Arno le 06/12/2026 au soir, et fait.** « On garde le pré-remplissage, à
+l'identique à l'écran. Mais le serveur n'envoie plus la liste des taux de tous les collègues à l'ouverture de la page : il renvoie seulement
+le taux du collègue choisi, au moment du choix, et uniquement si l'utilisateur connecté a le droit de créer ce compromis. »
+
+- **La page** (`/api/admin/mon-espace/references`) ne porte plus que le taux du compte connecté : il pré-remplit son côté dès l'ouverture.
+- **Au moment du choix** d'un collègue, l'écran demande son taux (`GET /api/admin/mon-espace/taux` : la structure, le n° de mandat vérifié, le
+  collègue). Le serveur le rend si le compte a le droit de créer CE compromis, par les contrôles de la création : la tuile « Mon espace »
+  (relue en base), un compte qui peut écrire (pas un observateur), sa structure, un n° de mandat libre, un collègue que le formulaire propose.
+  Sinon : refus, sans aucun taux. Une lecture ne rend jamais plus d'un compte.
+- **Le taux d'un compte non commissionné** ne sort jamais : l'écran affiche « Non commissionné » à sa place. (Avant, il partait dans la page
+  et repartait dans le dossier enregistré, sans s'afficher ; le serveur ne l'écrivait pas.)
+- **La tuile Suivi CA** envoyait la même liste de taux dans ses références, sans qu'aucun de ses écrans la lise : elle n'en sort plus non plus.
+- **L'écran** : le choix et son taux se posent ensemble, comme avant. Le même parcours joué par le chemin d'avant et par celui d'après donne le
+  même HTML à chaque étape (14 étapes : collègue avec taux, sans taux, non commissionné, retiré, soi-même) et le même dossier envoyé ; en
+  recette, 11 captures prises avant puis après la correction sont identiques au pixel près (§ 13).
+- **Le délai** : un aller-retour avec le serveur de plus, entre le clic sur le nom et l'affichage de sa commission. Mesuré en recette : de 9 à
+  23 ms avant, de 24 à 40 ms après (la lecture elle-même : 9 ms). Sur une connexion lente, pendant l'attente, seule la liste montre déjà le nom
+  choisi ; rien d'autre ne bouge (capture `taux-apres-12`). « Enregistrer » appuyé pendant cette attente part quand le taux est là.
+
+Trois choses à savoir, qui découlent de la règle :
+1. **Un compte « observateur » (lecture seule)** ne crée pas de compromis : le serveur lui refuse le taux. S'il ouvre quand même le
+   formulaire et choisit un collègue, le champ du taux reste vide.
+2. **Si le serveur ne répond pas au moment du choix** (deux essais), le champ s'ouvre vide avec « Saisissez le taux de commission de …
+   (entre 0 et 100 %) : son profil n'a pas pu être lu. » — une phrase nouvelle, pour ne pas dire à tort que le profil n'a pas de taux.
+   Rechoisir le collègue relance la lecture.
+3. **Un compte « Mon espace » peut toujours lire le taux d'un collègue en le choisissant** : c'est le pré-remplissage gardé. Ce qui est fermé,
+   c'est la liste entière reçue d'un coup, par tout compte, à l'ouverture de la page.
 
 **Un point à te signaler sur la décision 7.** La liste que tu as donnée (le site, le site vitrine, l'application) est posée sur tout le site
 public. Sur l'administration et sur la page du propriétaire, j'ai gardé la règle déjà en place, **plus stricte** (l'administration : elle-même
@@ -255,7 +280,7 @@ Chaque ligne changerait quelque chose de visible ou retirerait une possibilité 
 | P5 | Ne rattacher une analyse à un compte que si sa session le désigne ; aucun consentement sur un dossier réutilisé sans session (E7, M18) | un client de retour, non connecté, ne retrouverait plus son analyse dans son espace |
 | P6 | Écran « Validez vos coordonnées » identique que l'adresse soit connue ou non | aujourd'hui l'écran passe en lecture seule pour une adresse connue : qui remplit le formulaire avec une adresse sait donc si elle est cliente |
 | P7 | Fermer la rectification publique et la complétion sans jeton (aucun écran ne les appelle plus) | suppression d'une route existante |
-| P8 | Mon espace : ne plus envoyer le **taux de commission** d'un collègue (E10) | il est affiché : choisir un collègue pré-remplit son taux (décision du 07/11). Sans lui, le champ s'ouvre vide et « Enregistrer » se bloque |
+| P8 | ~~Mon espace : ne plus envoyer le **taux de commission** d'un collègue (E10)~~ | **fait le 06/12 au soir, sur décision d'Arno** : le pré-remplissage est gardé, le taux est demandé au moment du choix (§ 11.1) |
 | P9 | Mon espace : l'étape « ce mandat existe déjà » ne dirait plus que « pris » et le collègue à contacter (M12) | elle affiche aujourd'hui le bien, les vendeurs, les acquéreurs et les négociateurs |
 | P10 | Location : commission du collègue de rattachement d'un apporteur réservée (M13) | affichée à tout compte Location dans le Suivi du mois et dans l'annuaire ouvert depuis « Nouveau locataire » |
 | P11 | Location : corriger ou annuler une sortie réservé à la Gestion (M14) | l'écran le permet à tout compte Location (choix du 20/11/2026) |
@@ -279,6 +304,27 @@ Chaque ligne changerait quelque chose de visible ou retirerait une possibilité 
 6. Pousser les commits et lancer la mise en production quand il le décide (plan, étape 1). **Prévenir l'équipe : chacun devra se reconnecter une fois** (le cookie de session change de nom en production).
 
 ## 13. Contrôles de fin
+
+Complément du 06/12 au soir (décision 4, le taux de commission d'un collègue) :
+- `npm test` (types puis suite entière) : **2 088 fichiers, 30 841 tests verts, 21 ignorés**. Le golden du moteur : 11 sur 11, inchangé.
+- `npm run verif:build` : construction de production (Turbopack) **OK**, construction webpack **OK**, migrations rejouées **OK**. Aucune migration nouvelle.
+- Épreuves automatiques : la vraie route du taux (17 cas : accordé au compte qui peut créer ce compromis ; refusé sans la tuile, en lecture
+  seule, hors de sa structure, sur un n° déjà pris, sans n°, pour un compte hors de la liste) ; les références (aucun taux d'un autre compte) ;
+  le vrai écran (26 cas : HTML identique étape par étape, aucune lecture avant le choix, une seule par choix, attente, « Enregistrer »,
+  serveur muet) ; les références de la tuile Suivi CA.
+- Recette (`.captures/audit-securite/verif-taux-collegue-sortie.txt`) : **47 contrôles, 0 écart**. Onze écrans capturés avant la correction
+  (code du commit `bf1cc40b`) puis après : **identiques au pixel près** (`taux-avant-NN` et `taux-apres-NN` : le formulaire ouvert avec mon
+  taux, un collègue choisi, un collègue sans taux, un non commissionné, les parts saisies, le négociateur retiré, « Les deux côtés », le
+  téléphone, un administrateur « pour un collègue », la tuile Suivi CA et son « + Nouveau compromis »). Deux captures de plus après :
+  l'attente sur une connexion très lente (`taux-apres-12`), puis l'arrivée du taux (`taux-apres-13`, identique à la capture 02).
+- Accès rejoués sur la recette : le taux rendu au collaborateur pour son compromis (`200`) ; refusé sans session, à un compte sans la tuile
+  dont la session prétend l'avoir (`403`), pour une autre structure (`403`), sur un n° de mandat déjà pris (`422`), sans n° ou sans structure
+  (`422`), pour un compte désactivé ou inconnu (`404`).
+- Écritures faites en recette par la vérification : aucun compte de la recette n'a de taux dans son profil ; le script en a posé deux, d'essai
+  (comptes n° 5 et n° 8), et la tuile « Mon espace » au n° 5, le temps de chaque passage, puis a remis les valeurs d'origine (vérifié : aucun
+  compte avec un taux, aucune tuile cochée). Aucun compromis n'a été enregistré. La tâche d'essai 57 n'a pas été touchée.
+- Ce qui n'a pas pu être éprouvé : le refus fait à un compte « observateur » sur la recette (aucun compte de ce statut n'y existe : éprouvé
+  par les tests) ; le délai réel en production (un aller-retour vers le serveur).
 
 Second lot (état `7e7083c7`) :
 - `npm test` (types puis suite entière) : **2 085 fichiers, 30 790 tests verts, 21 ignorés**. Le golden du moteur (`pipeline.itest.ts`, seul fichier d'intégration lancé) : 11 sur 11, inchangé.
@@ -325,3 +371,5 @@ Premier lot (état `7e37bcb4`) : `npm test` 2 075 fichiers, 30 545 tests ; `npm 
 | `abdb97e1` | dépendances : `nodemailer` 10.6.4, `npm audit fix` |
 | `cb0b3717` | configuration : `X-Powered-By` retiré, tunnels |
 | `7e7083c7` | limite d'essais : une table de compteurs absente n'est pas une panne (suite de `a7094cc5`) |
+| `bf1cc40b` | rapport d'audit et plan pour la production (second lot) |
+| (le commit qui suit `bf1cc40b`) | Mon espace : le taux de commission d'un collègue, demandé au moment du choix ; rapport et plan mis à jour |

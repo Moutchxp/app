@@ -1,9 +1,9 @@
 'use client';
 
 import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ht, LIBELLE_SOCIETE, type Societe, type Vente } from '../../../../lib/transaction/modele';
-import { BlocRepartition, commissionsResolues, estDeuxCotes, motifTaux, texteDansUnite, texteTaux, etatSomme, motifSocieteVente, lignesDe, nombre, partiesPour, versModele, type ApporteurRef, type EtatRepartition, type NegociateurRef } from './Repartition';
+import { BlocRepartition, commissionsResolues, estDeuxCotes, motifTaux, texteDansUnite, texteTaux, etatSomme, motifSocieteVente, lignesDe, nombre, partiesPour, versModele, type ApporteurRef, type EtatRepartition, type LectureTaux, type NegociateurRef } from './Repartition';
 import { ESPACE, eur, grouperSaisie, MOT_UNITE, posterTransactionDonnee, SelecteurAffichage, useAffichage } from './commun';
 import { commissionDuCote, remunerationDuCote } from '../../../../lib/transaction/commissions';
 import { libelleTaux, TAUX_SANS_PRIX, tauxDuPrix } from '../../../../lib/transaction/compromisCarte';
@@ -158,11 +158,16 @@ export function corpsDossier(societe: Societe, statut: 'compromis' | 'vendue', c
 }
 
 export function FormulaireDossier({ societe, vente, references: referencesRecues, onFermer, onFait, ajouter = null, repartitionInitiale, message, personneVisee = null, envoyer, mandatFixe, commissionsMasquees = false, controleCreation, partageASaisir = false,
-  tauxDuProfil = false, motTaux, parCote = false }: {
+  tauxDuProfil = false, motTaux, parCote = false, lireTaux }: {
   /** 🔴 MON ESPACE (07/11/2026) — la présentation « par côté » du bloc de répartition (① CA, ② commission) ; absent (la tuile) : inchangée. */
   parCote?: boolean;
   /** 🔴 MON ESPACE (07/11/2026) — un négociateur choisi pré-remplit son taux de commission depuis son profil (462). Absent (la tuile) : rien ne change. */
   tauxDuProfil?: boolean;
+  /**
+   * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4) — avec `tauxDuProfil` : la lecture, au serveur, du taux du collègue que l'on vient de
+   * choisir (la page ne porte plus les taux des collègues). Absent : le taux se lit dans les références, comme avant.
+   */
+  lireTaux?: LectureTaux;
   /** 🔴 MON ESPACE (07/11/2026) — le mot du champ du taux (« Taux de commission (%) ») ; absent : inchangé. */
   motTaux?: string;
   /**
@@ -269,7 +274,13 @@ export function FormulaireDossier({ societe, vente, references: referencesRecues
   const manquesDe = (bloc: 'vendeurs' | 'acquereurs' | 'repartition') => (tente ? manquesCreation.filter((m) => m.bloc === bloc) : []);
   const messagesManques = (bloc: 'vendeurs' | 'acquereurs' | 'repartition') => manquesDe(bloc).map((m) => (
     <p key={m.message} className="trx-erreur" role="alert" data-manque-creation={bloc}>{m.message}</p>));
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026, décision 4) — le taux du collègue qu'on vient de choisir arrive du serveur (un aller-retour) : le choix
+  // et son taux se posent ensemble à l'écran. « Enregistrer » demandé PENDANT cet aller-retour n'enregistre pas l'état d'avant le choix : il
+  // part dès que le taux est là, sur ce que l'écran montre alors (mêmes contrôles, même envoi). Le bouton ne change pas d'allure.
+  const [tauxEnAttente, setTauxEnAttente] = useState(false);
+  const enregistrementDemande = useRef(false);
   const enregistrer = async (): Promise<void> => {
+    if (tauxEnAttente) { enregistrementDemande.current = true; return; }
     setTente(true);
     if (manquesCreation.length > 0) return; // 🔴 Arno (05/11/2026) — les obligations du créateur d'abord : rien ne part
     if (manqueTaux !== null) return; // 🔴 Mon espace (07/11/2026) — un taux hors de 0 à 100 % : rien ne part (même par la touche Entrée)
@@ -286,6 +297,12 @@ export function FormulaireDossier({ societe, vente, references: referencesRecues
   // 🔴 MON ESPACE, LOT 2 (Arno) — le n° de mandat (migration 449) : OBLIGATOIRE à la création d'un compromis, facultatif pour une fiche existante.
   const avecMandat = references.mandat === true;
   const mandatObligatoire = avecMandat && vente === null && statut === 'compromis';
+  // (le taux attendu est arrivé : l'enregistrement demandé entre-temps part maintenant, avec l'état de CE rendu)
+  useEffect(() => {
+    if (tauxEnAttente || !enregistrementDemande.current) return;
+    enregistrementDemande.current = false;
+    void enregistrer();
+  });
   const titre = vente === null ? `Nouveau compromis — ${LIBELLE_SOCIETE[societe]}` : `${statut === 'compromis' ? 'Compromis' : 'Vente'} — ${vente.libelle}`;
   // 🔴 D30 (Arno, 03/11/2026) — chaque personne dans sa carte numérotée (« Vendeur 1 »), le bloc lui-même titré et encadré
   const blocPersonnes = (role: PersonneEcran['role'], mot: string) => (
@@ -346,6 +363,7 @@ export function FormulaireDossier({ societe, vente, references: referencesRecues
             {bloc('libelle', 'Libellé', <label className="trx-plein">Libellé (facultatif : sinon « vendeurs / acquéreurs »)<input value={champs.libelle} onChange={champ('libelle')} data-champ="libelle" /></label>)}
             {bloc('repartition', 'Négociateurs, structures et apporteur', <BlocRepartition etat={repartition} onChange={changerRepartition} negociateurs={references.negociateurs} apporteurs={references.apporteurs} collegues={references.collegues} honorairesTtc={commission}
               commissionsMasquees={commissionsMasquees} tauxDuProfil={tauxDuProfil} {...(motTaux === undefined ? {} : { motTaux })} parCote={parCote}
+              {...(lireTaux === undefined ? {} : { lireTaux, onAttenteTaux: setTauxEnAttente })}
               societeVente={vente?.societe ?? societe}
               // 🔴 LOT BH (Arno) — une affaire déjà créée : le même composant que les Informations communes ; ici le geste change le formulaire,
               // « Enregistrer » l'écrit (journalisé).

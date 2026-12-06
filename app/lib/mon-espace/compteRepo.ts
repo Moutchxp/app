@@ -9,6 +9,15 @@ export async function estAdministrateur(compteId: number): Promise<boolean> {
   return rows[0]?.role === 'administrateur';
 }
 
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (06/12/2026, décision 4) — le compte est-il en LECTURE SEULE (statut « observateur », migration 439) ? Relu en base ; une
+ * panne de la base lève (jamais un « non » par défaut : cette lecture décide d'un refus). Sans la 439 : personne ne l'est.
+ */
+export async function estObservateur(compteId: number): Promise<boolean> {
+  const { rows } = await query<{ statut: string | null }>(`SELECT to_jsonb(u) ->> 'statut' AS statut FROM admin_utilisateur u WHERE u.id = $1`, [compteId]);
+  return rows[0]?.statut === 'observateur';
+}
+
 export interface Titulaire { id: number; prenom: string | null; administrateur: boolean;
   /** 🔴 « Les coûts » (décision C1, Arno, 03/11/2026) — le statut « Associé » du compte (statut existant, relu en base). */
   associe: boolean;

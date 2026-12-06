@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ListeChoix, type OptionChoix } from '../location/ListeChoix';
 import { NouvelApporteur } from './NouvelApporteur';
 import { bilanVente, commissionNetteHt, coutTtcApporteur, htApporteur, LIBELLE_PARTIE, tvaApporteur, societePorteuse, LIBELLE_SOCIETE, partsHt, SOCIETES, TVA, type Partie, type Societe, type Unite } from '../../../../lib/transaction/modele';
@@ -28,7 +29,9 @@ import { texteSaisie } from '../../../../lib/transaction/format';
 export interface NegociateurRef { id: number; nom: string; societe: SocieteCompte | null;
   /** LOT S (441) — commissionné aujourd'hui (absent : oui ; un collaborateur l'est toujours). */
   commissionne?: boolean;
-  /** 🔴 Mon espace (07/11/2026, 462) — le taux de commission de son profil (%) ; absent : non renseigné (à saisir dans « Mon espace »). */
+  /** 🔴 Mon espace (07/11/2026, 462) — le taux de commission de son profil (%) ; absent : non renseigné (à saisir dans « Mon espace »).
+   *  🔴 (06/12/2026, décision 4) dans « Mon espace », la page ne porte que MON taux : celui d'un collègue est demandé au serveur au moment où
+   *  je le choisis (`tauxADemander`, `LectureTaux`) — absent veut alors dire « pas dans la page », et non « non renseigné ». */
   tauxCommission?: number }
 export interface ApporteurRef { id: number; nom: string;
   /** 🔴 D29 — un collaborateur (sa commission porte la TVA) ; absent ou faux : un apporteur externe (sans TVA). */
@@ -57,7 +60,12 @@ export interface MontantEcran { texte: string; unite: Unite;
    * 🔴 Mon espace (Arno, 07/11/2026) — le taux DOIT être saisi (aucun 50 % par défaut) : vide, pas de montant proposé, et « Enregistrer » est
    * refusé avec un message. Absent (la tuile Suivi CA) : vide vaut 50 %, comme avant.
    */
-  tauxObligatoire?: boolean }
+  tauxObligatoire?: boolean;
+  /**
+   * 🔴 (06/12/2026, décision 4) — le taux du collègue choisi n'a pas pu être lu au serveur (pas de réponse, ou refus) : le champ est vide, à
+   * saisir, et le message le dit sans prétendre que son profil n'en a pas. Jamais enregistré.
+   */
+  tauxIllisible?: boolean }
 /**
  * `parties[0]` : la ligne « Entrée du mandat », `parties[1]` : « Sortie du mandat » (toujours là) ; ensuite les parties extérieures.
  * LOT I (437) — `retroUnite` : l'unité de la rétrocession ; `commissions` : les commissions versées aux négociateurs d'entrée et de sortie
@@ -221,12 +229,32 @@ export function etatSomme(etat: EtatRepartition, honorairesTtc: number, interne 
  * saisir (Arno, 07/11/2026 : aucun 50 % par défaut). Il reste modifiable pour ce compromis. Sans commissions à l'écran (avant la 437) : rien ne change. PUR.
  */
 export function avecTauxDuProfil(etat: EtatRepartition, cote: 'entree' | 'sortie', negos: readonly NegociateurRef[]): EtatRepartition {
-  if (etat.commissions == null) return etat;
   const id = cote === 'entree' ? etat.entreeId : etat.sortieId;
-  const t = id === null ? undefined : negos.find((n) => n.id === id)?.tauxCommission;
-  // 🔴 Arno (07/11/2026) — sans taux au profil : le champ est VIDE et doit être saisi (aucun 50 % par défaut).
-  return { ...etat, commissions: { ...etat.commissions, [cote]: { ...etat.commissions[cote], taux: t !== undefined ? texteTaux(t) : '', tauxObligatoire: true } } };
+  return avecTaux(etat, cote, id === null ? null : negos.find((n) => n.id === id)?.tauxCommission ?? null);
 }
+/**
+ * Le taux de commission d'un côté POSÉ tel qu'il vient du profil de son négociateur : `taux` s'il est renseigné, sinon VIDE, à saisir (Arno,
+ * 07/11/2026 : aucun 50 % par défaut). 🔴 (06/12/2026, décision 4) `illisible` : le serveur n'a pas pu le rendre — vide aussi, et le message le
+ * dit (`motifTauxCote`). Il reste modifiable pour ce compromis. Sans commissions à l'écran (avant la 437) : rien ne change. PUR.
+ */
+export function avecTaux(etat: EtatRepartition, cote: 'entree' | 'sortie', taux: number | null, illisible = false): EtatRepartition {
+  if (etat.commissions == null) return etat;
+  const c: MontantEcran = { ...etat.commissions[cote] };
+  delete c.tauxIllisible; // (la marque d'une lecture manquée ne survit pas à un nouveau choix)
+  return { ...etat, commissions: { ...etat.commissions, [cote]: { ...c, taux: taux !== null ? texteTaux(taux) : '', tauxObligatoire: true, ...(illisible ? { tauxIllisible: true } : {}) } } };
+}
+
+// ── 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4) : LE TAUX D'UN COLLÈGUE EST DEMANDÉ AU SERVEUR AU MOMENT DU CHOIX ─────────────────────────
+
+/** Ce que le serveur rend du taux du collègue choisi : son taux (null : non renseigné dans son profil), ou « illisible » (pas de réponse, ou refus). */
+export type TauxLu = { taux: number | null } | { illisible: true };
+/** La lecture du taux du collègue choisi, pour CE compromis. Ne rejette jamais : un échec est « illisible ». */
+export type LectureTaux = (negociateurId: number) => Promise<TauxLu>;
+/**
+ * Le taux de ce négociateur est-il À DEMANDER au serveur ? Oui s'il est commissionné (sinon l'écran n'affiche jamais de taux pour lui) et que
+ * son taux n'est pas dans la page — la page de « Mon espace » ne porte que le mien. PUR.
+ */
+export const tauxADemander = (n: NegociateurRef | undefined): n is NegociateurRef => n !== undefined && n.commissionne !== false && n.tauxCommission === undefined;
 
 /** Le motif d'un taux de commission hors bornes (0 à 100 %) d'un côté, ou null ; vide : le défaut (50 %), sauf taux obligatoire (Mon espace) : à saisir.
  *  Non commissionné : sans objet. PUR. */
@@ -235,6 +263,9 @@ export function motifTauxCote(etat: Pick<EtatRepartition, 'parties' | 'commissio
   const brut = c?.taux;
   const p = etat.parties[cote === 'entree' ? 0 : 1];
   if (p === undefined || p.compteId === null || nonCommissionne(p)) return null;
+  // 🔴 (06/12/2026) le taux n'a pas pu être lu au serveur au moment du choix : on ne dit pas que son profil n'en a pas
+  if ((brut === undefined || brut.trim() === '') && c?.tauxObligatoire === true && c.tauxIllisible === true)
+    return `Saisissez le taux de commission de ${p.negociateur ?? 'ce collaborateur'} (entre 0 et 100 %) : son profil n’a pas pu être lu.`;
   if ((brut === undefined || brut.trim() === '') && c?.tauxObligatoire === true)
     return `Saisissez le taux de commission de ${p.negociateur ?? 'ce collaborateur'} (entre 0 et 100 %) : aucun taux n’est renseigné dans son profil.`;
   if (brut === undefined || brut.trim() === '') return null;
@@ -261,7 +292,7 @@ export const libelleDeuxCotes = (p: Pick<PartieEcran, 'negociateur' | 'societe'>
   `Entrée et sortie du mandat — ${p.negociateur ?? 'collaborateur'} — ${p.societe === null ? 'structure à renseigner' : LIBELLE_SOCIETE[p.societe]} — 100 % des honoraires`;
 
 export function BlocRepartition({ etat, onChange, negociateurs, apporteurs, honorairesTtc, societeVente, desactive = false, seulementParts = false, collegues, apporteurEnLigne, commissionsMasquees = false,
-  tauxDuProfil = false, motTaux, parCote = false }: {
+  tauxDuProfil = false, motTaux, parCote = false, lireTaux, onAttenteTaux }: {
   /**
    * 🔴 MON ESPACE (Arno, 07/11/2026) — PRÉSENTATION « par côté » : un grand bloc par côté, coupé en ① « Répartition du chiffre d'affaires » et
    * ② « Commission du négociateur » ; le total coupé de même. Les MÊMES champs et contrôles, seule la disposition change. Absent (la tuile) : inchangé.
@@ -269,6 +300,13 @@ export function BlocRepartition({ etat, onChange, negociateurs, apporteurs, hono
   parCote?: boolean;
   /** 🔴 MON ESPACE (07/11/2026) — un négociateur choisi pré-remplit le taux de commission de son côté depuis son profil (462). Absent : rien ne change. */
   tauxDuProfil?: boolean;
+  /**
+   * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4) — avec `tauxDuProfil` : la lecture, au serveur, du taux du collègue que l'on vient de
+   * choisir (la page ne porte plus les taux des collègues). Absent : le taux se lit dans la liste, comme avant.
+   */
+  lireTaux?: LectureTaux;
+  /** 🔴 (06/12/2026) — l'hôte sait qu'un taux arrive (vrai) ou que plus rien n'est attendu (faux) : il n'enregistre pas entre le choix et son taux. */
+  onAttenteTaux?: (enAttente: boolean) => void;
   /** 🔴 MON ESPACE (07/11/2026) — le mot du champ du taux (« Taux de commission (%) ») ; absent : « Taux de rémunération (%) », inchangé. */
   motTaux?: string;
   /**
@@ -328,10 +366,44 @@ export function BlocRepartition({ etat, onChange, negociateurs, apporteurs, hono
   // LOT K — un collaborateur des deux sociétés : la société de SA partie se choisit pour cette vente (obligatoire).
   const deux = (p: PartieEcran): boolean => estDesDeux(p, negociateurs);
   const motifChoix = motifSocieteVente(etat, negociateurs);
+  // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4) — LE TAUX D'UN COLLÈGUE N'EST PLUS DANS LA PAGE : il est demandé au serveur AU MOMENT
+  // DU CHOIX (`lireTaux`). Le choix et son taux arrivent ENSEMBLE à l'écran, d'un seul geste, comme avant : pendant l'aller-retour, seule la
+  // liste montre déjà le nom choisi (`enAttente`), le reste du formulaire ne bouge pas — jamais de champ vide ni de « aucun taux n'est
+  // renseigné » qui passe. Un autre choix sur le même côté, ou la fermeture du formulaire, périme la lecture en cours (`jetons`) : sa réponse
+  // est ignorée. La réponse s'applique à l'état que l'écran montre À SON ARRIVÉE (`suivi`), pas à celui du moment du clic.
+  const [enAttente, setEnAttente] = useState<Partial<Record<'entree' | 'sortie', number>>>({});
+  const suivi = useRef({ jetons: { entree: 0, sortie: 0 }, enAttente: {} as Partial<Record<'entree' | 'sortie', number>>, etat, onChange, negociateurs, onAttenteTaux });
+  useLayoutEffect(() => { Object.assign(suivi.current, { etat, onChange, negociateurs, onAttenteTaux }); });
+  useEffect(() => { const s = suivi.current; return () => { s.jetons.entree += 1; s.jetons.sortie += 1; }; }, []);
+  const poserAttente = (cote: 'entree' | 'sortie', id: number | null): void => {
+    const s = suivi.current;
+    const a = { ...s.enAttente };
+    if (id === null) delete a[cote]; else a[cote] = id;
+    s.enAttente = a;
+    setEnAttente(a);
+    s.onAttenteTaux?.(a.entree !== undefined || a.sortie !== undefined);
+  };
   const choisirNego = (i: 0 | 1, v: string): void => {
     const cote = i === 0 ? 'entree' : 'sortie';
-    const suivant = changerNegociateur(etat, cote, v === '' ? null : Number(v), negociateurs);
-    onChange(tauxDuProfil ? avecTauxDuProfil(suivant, cote, negociateurs) : suivant);
+    const id = v === '' ? null : Number(v);
+    const s = suivi.current;
+    const jeton = ++s.jetons[cote];
+    const n = id === null ? undefined : negociateurs.find((x) => x.id === id);
+    if (!tauxDuProfil || lireTaux === undefined || !tauxADemander(n)) {
+      // le taux est dans la page (le mien), ou l'écran n'en affiche pas (aucun négociateur, non commissionné) : d'un seul geste, comme avant
+      if (s.enAttente[cote] !== undefined) poserAttente(cote, null);
+      const suivant = changerNegociateur(etat, cote, id, negociateurs);
+      onChange(tauxDuProfil ? avecTauxDuProfil(suivant, cote, negociateurs) : suivant);
+      return;
+    }
+    poserAttente(cote, n.id);
+    void lireTaux(n.id).then((lu) => lu, (): TauxLu => ({ illisible: true })).then((lu) => {
+      if (s.jetons[cote] !== jeton) return;
+      const suivant = avecTaux(changerNegociateur(s.etat, cote, n.id, s.negociateurs), cote, 'taux' in lu ? lu.taux : null, 'illisible' in lu);
+      s.etat = suivant;
+      // (d'un seul rendu, tout de suite : le négociateur, son taux, et la fin de l'attente)
+      flushSync(() => { s.onChange(suivant); poserAttente(cote, null); });
+    });
   };
   const changerPartie = (i: number, p: Partial<PartieEcran>): void => onChange({ ...etat, parties: etat.parties.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const changerPart = (i: number, mode: 'pct' | 'eur', texte: string): void => onChange({ ...etat, parties: saisirPart(etat.parties, i, mode, texte, net).map((p) => (p.saisieTtc === undefined ? p : { ...p, saisieTtc: undefined })) });
@@ -403,7 +475,7 @@ export function BlocRepartition({ etat, onChange, negociateurs, apporteurs, hono
               <div className="trx-part">
                 {interne && seulementParts ? <span className="trx-partie-nego" data-nego-partie={i}>{p.negociateur ?? 'négociateur à choisir'}</span> : interne ? (
                   <label>Négociateur
-                    <ListeChoix options={optionsNego} valeur={p.compteId === null ? '' : String(p.compteId)} vide="— à choisir —" libelle={LIBELLE_PARTIE[p.sorte]}
+                    <ListeChoix options={optionsNego} valeur={enAttente[cote] !== undefined ? String(enAttente[cote]) : p.compteId === null ? '' : String(p.compteId)} vide="— à choisir —" libelle={LIBELLE_PARTIE[p.sorte]}
                       onChange={(v) => choisirNego(i === 0 ? 0 : 1, v)} donnees={{ 'data-champ': i === 0 ? 'entree' : 'sortie' }} recherche={{ placeholder: 'Rechercher un négociateur' }} /></label>
                 ) : <>
                   <label>Nom (autre agence, confrère)<input value={p.nom ?? ''} onChange={(e) => changerPartie(i, { nom: e.target.value })} data-partie-nom /></label>

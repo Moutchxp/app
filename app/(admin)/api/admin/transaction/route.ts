@@ -59,7 +59,10 @@ async function references(aujourdhui: string): Promise<Record<string, unknown>> 
     lireComptesInterface().catch(() => []),
     lotD ? lirePersonnes() : Promise.resolve([]),
   ]);
-  return { lotD, personneType: await personneTypeDisponible(), prixVente: await prixVenteDisponible(), mandat: await mandatDisponible(), annulation: await annulationDisponible(), uniteCommission: await uniteCommissionDisponible(), interCabinet: await interCabinetDisponible(), negociateurs: negociateurs.filter((x) => x.actif), apporteurs: apporteurs.filter((a) => !a.archive).map((a) => ({ id: a.id, nom: a.nom,
+  // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4) — le taux de commission du PROFIL d'un compte ne sort pas d'ici : aucun écran de la tuile ne
+  // le lit (il ne sert qu'au « + Nouveau compromis » de « Mon espace », qui demande au serveur celui du collègue choisi, au moment du choix).
+  const comptes = negociateurs.filter((x) => x.actif).map((n) => { const c = { ...n }; delete c.tauxCommission; return c; });
+  return { lotD, personneType: await personneTypeDisponible(), prixVente: await prixVenteDisponible(), mandat: await mandatDisponible(), annulation: await annulationDisponible(), uniteCommission: await uniteCommissionDisponible(), interCabinet: await interCabinetDisponible(), negociateurs: comptes, apporteurs: apporteurs.filter((a) => !a.archive).map((a) => ({ id: a.id, nom: a.nom,
     // LOT AC — la recherche (nom, prénom, société, téléphones, e-mails) et le libellé de l'annuaire (homonymes).
     recherche: texteRechercheApporteur(a), libelle: libelleApporteur(a),
     // 🔴 D29 / D38 — `interne` : la commission porte la TVA (un collaborateur, ou un apporteur « Professionnel ») ; sinon un Particulier, sans TVA.

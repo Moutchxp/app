@@ -11,7 +11,7 @@ Règles communes à toutes les étapes :
 
 Ordre conseillé : 0 → 1 → 2, puis 3 à 8 selon les relevés. Les étapes 9 à 11 sont des lots de code ou des gestes hors serveur.
 
-**Mis à jour après le second lot du 06/12/2026** (28 corrections de code, non poussées) : l'étape 1 dit ce que la mise en production changera
+**Mis à jour après le second lot du 06/12/2026 et son complément du soir** (29 corrections de code, non poussées) : l'étape 1 dit ce que la mise en production changera
 (une reconnexion de chacun), l'étape 6 suit la décision d'Arno sur le journal d'accès, l'étape 10 est faite.
 
 ---
@@ -33,7 +33,7 @@ après lecture.
 
 ---
 
-## Étape 1 — Mettre en production les 28 corrections du code
+## Étape 1 — Mettre en production les 29 corrections du code
 
 Aucune migration. Aucune variable nouvelle obligatoire. À faire **après** le relevé n° 1 (étape 0), qui dit la version de Node du serveur : la
 bibliothèque d'envoi de mails mise à jour exige Node 20 au minimum (Next 16, déjà en service, l'exige aussi). Procédure habituelle
@@ -66,6 +66,10 @@ Ce que ce lot change en production :
   (`login_echec` et `internaute_login_echec`).
 - Les mails partent par la version 10 de la bibliothèque d'envoi (contenu identique à l'octet près, vérifié).
 - Paramètres Location › Suivis : lectures réservées aux administrateurs (comme la page) ; alertes et aperçu de sortie réservés comme à l'écran.
+- « Mon espace » › « + Nouveau compromis » : le taux de commission d'un collègue n'est plus dans la page ; il est demandé au serveur au moment
+  où on le choisit (un aller-retour de plus : le champ se remplit comme avant). ⚠️ Une page « Mon espace » restée ouverte depuis AVANT la mise à
+  jour garde l'ancien programme : le taux d'un collègue n'y arrive plus, son champ s'ouvre vide. La reconnexion ci-dessus recharge la page :
+  rien à faire de plus. Un compte « observateur » (lecture seule) ne reçoit plus ce taux.
 
 Contrôles après la mise à jour (lecture seule) :
 

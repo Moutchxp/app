@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FormulaireDossier, etatRepartitionDe, referencesSures, type References } from '../transaction/FormulaireDossier';
-import { avecTauxDuProfil, changerNegociateur, choisirSocietePartie, estDesDeux, repartitionDeuxCotes, type EtatRepartition, type NegociateurRef } from '../transaction/Repartition';
+import { avecTauxDuProfil, changerNegociateur, choisirSocietePartie, estDesDeux, repartitionDeuxCotes, type EtatRepartition, type NegociateurRef, type TauxLu } from '../transaction/Repartition';
 import { LIBELLE_SOCIETE, SOCIETES, type Societe } from '../../../../lib/transaction/modele';
 import { LONGUEUR_MAX_MANDAT } from '../../../../lib/transaction/mandat';
 import { manquesCreateur } from '../../../../lib/mon-espace/compromisCommun';
@@ -27,6 +27,29 @@ export const URL_MANDAT = '/api/admin/mon-espace/mandat';
 export const URL_COMPROMIS = '/api/admin/mon-espace/compromis';
 export const URL_VENTE = '/api/admin/mon-espace/vente';
 export const URL_JOURNAL = '/api/admin/mon-espace/journal';
+export const URL_TAUX = '/api/admin/mon-espace/taux';
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 4) — LE TAUX DU COLLÈGUE QUE JE VIENS DE CHOISIR, lu au serveur pour CE compromis (sa
+ * structure, son n° de mandat vérifié). La page ne porte plus les taux des collègues : celui-ci, un seul, est demandé au moment du choix, et
+ * le serveur ne le rend que si j'ai le droit de créer ce compromis. Rend le taux (null : non renseigné dans son profil), ou « illisible » :
+ * le serveur a refusé, ou n'a pas répondu (un second essai, puis on renonce — le champ reste alors à saisir). Ne rejette jamais.
+ */
+export async function lireTauxDuCollegue(societe: Societe, numero: string, negociateurId: number): Promise<TauxLu> {
+  const url = `${URL_TAUX}?societe=${societe}&numero=${encodeURIComponent(numero)}&negociateur=${negociateurId}`;
+  for (let essai = 0; essai < 2; essai++) {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      const j = (await r.json()) as { etat?: string; data?: { id?: unknown; tauxCommission?: unknown } };
+      // un refus du serveur (ou une réponse qui ne parle pas de ce collègue) : un nouvel essai n'y changerait rien
+      if (!r.ok || j.etat !== 'ok' || j.data === undefined || j.data.id !== negociateurId) return { illisible: true };
+      const t = j.data.tauxCommission;
+      // null : non renseigné dans son profil ; un nombre : son taux ; toute autre forme : on ne devine pas
+      return t === null ? { taux: null } : typeof t === 'number' && Number.isFinite(t) ? { taux: t } : { illisible: true };
+    } catch { /* le serveur n'a pas répondu : un second essai, puis « illisible » */ }
+  }
+  return { illisible: true };
+}
 
 type Refs = References & { titulaireId: number; administrateur: boolean; aujourdhui: string;
   /** 🔴 Décision 12 — la structure de mon profil (rattaché à une seule) ; null : les deux, ou aucun rattachement enregistré (la question reste). */
@@ -203,8 +226,9 @@ export function NouveauCompromis({ onFermer, onCree, modeAgence = false }: { onF
     // 🔴 Arno (05/11/2026) — les obligations du créateur (le serveur les revérifie) ; enregistré : la fenêtre « Compromis enregistré ».
     // 🔴 Arno (05/11/2026) — le partage est celui que le créateur SAISIT (parts vides au départ, jamais un 50/50 implicite).
     // 🔴 Arno (07/11/2026) — la répartition des honoraires et le TAUX DE COMMISSION, séparés : chaque négociateur choisi pré-remplit son taux depuis son profil.
+    // 🔴 Arno (06/12/2026, décision 4) — mon taux est dans la page ; celui d'un collègue est demandé au serveur au moment où je le choisis (`lireTaux`).
     return <FormulaireDossier societe={societe} vente={null} references={refs} repartitionInitiale={repartition} mandatFixe={verifie} envoyer={envoyerCreation} partageASaisir
-      tauxDuProfil motTaux={MOT_TAUX_COMMISSION} parCote
+      tauxDuProfil motTaux={MOT_TAUX_COMMISSION} parCote lireTaux={(id) => lireTauxDuCollegue(societe, verifie, id)}
       {...(messageForm === undefined ? {} : { message: messageForm })}
       controleCreation={({ personnes, repartition: rep, partageDefini }) => manquesCreateur({ entreeId: rep.entreeId, sortieId: rep.sortieId, partageDefini,
         personnes: personnes.map((p) => ({ role: p.role, type: p.type, nom: p.nom, prenom: p.prenom, telephone: p.telephone, email: p.email })) }, refs.titulaireId)}

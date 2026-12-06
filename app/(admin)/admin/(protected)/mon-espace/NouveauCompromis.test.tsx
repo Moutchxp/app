@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MesCompteurs } from './MesCompteurs';
-import { URL_COMPROMIS, URL_MANDAT, URL_REFERENCES, URL_VENTE } from './NouveauCompromis';
+import { URL_COMPROMIS, URL_MANDAT, URL_REFERENCES, URL_TAUX, URL_VENTE } from './NouveauCompromis';
 
 /**
  * 🔴 MON ESPACE, LOT 5 — le parcours « + Nouveau compromis » dans le VRAI écran de « Mon espace », routes simulées (rien n'est écrit) :
@@ -46,6 +46,8 @@ beforeEach(() => {
     if (init?.method === 'POST') { posts.push({ url: u, corps: JSON.parse(String(init.body)) }); cree = true; return ok(99); }
     if (u.startsWith(URL_REFERENCES)) return ok({ disponible: true, aujourdhui: '2026-11-02', titulaireId: 5, administrateur: admin, lotD: true, personneType: true, prixVente: true,
       mandat: true, uniteCommission: true, negociateurs: [LEA, MARC], apporteurs: [], personnes: [], structureImposee: imposee });
+    // 🔴 (06/12/2026, décision 4) le taux du collègue choisi est demandé au serveur au moment du choix ; ici, aucun profil n'en porte
+    if (u.startsWith(URL_TAUX)) return ok({ id: Number(new URL(u, 'http://local').searchParams.get('negociateur')), tauxCommission: null });
     if (u.startsWith(URL_MANDAT)) return ok(prise === null ? { libre: true, numero: 'M-42' } : { libre: false, numero: 'M-42', transaction: prise });
     if (u.startsWith(URL_VENTE)) return ok(aRejoindre);
     const ventes = cree ? [ancienne, venteCreee] : [ancienne];

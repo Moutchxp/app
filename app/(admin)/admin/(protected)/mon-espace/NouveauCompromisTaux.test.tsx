@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MesCompteurs } from './MesCompteurs';
-import { URL_MANDAT, URL_REFERENCES, URL_VENTE } from './NouveauCompromis';
+import { URL_MANDAT, URL_REFERENCES, URL_TAUX, URL_VENTE } from './NouveauCompromis';
 import { honorairesDuCote, partDuCote } from '../../../../lib/transaction/commissions';
 import type { Vente } from '../../../../lib/transaction/modele';
 
@@ -14,6 +14,9 @@ import type { Vente } from '../../../../lib/transaction/modele';
  *   · deux collaborateurs : parts liées (l'une ajuste l'autre), CA par structure, un taux propre à chacun (60 % + 60 % valide), 0 à 100 % ;
  *   · une partie extérieure : refus tant que le total ≠ 100 %, l'écart dit ; non commissionné : inchangé ;
  *   · un collaborateur des deux structures (lu dans les comptes, jamais un nom) : la structure d'abord, puis sa ligne la porte.
+ * 🔴 (06/12/2026, décision 4) — le serveur simulé est celui d'aujourd'hui : les références ne portent que MON taux, et le taux d'un collègue est
+ * rendu par la route « taux » au moment où je le choisis. AUCUNE attente de ces épreuves n'a été retouchée : le pré-remplissage, les montants,
+ * les messages et l'envoi sont ceux du 07/11/2026.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const LEA = { id: 5, nom: 'Léa MARTIN', societe: 'criterimmo' as const, tauxCommission: 60 };
@@ -21,6 +24,9 @@ const PAUL = { id: 6, nom: 'Paul BERNARD', societe: 'criterimmo' as const };
 const MARC = { id: 7, nom: 'Marc DURAND', societe: 'macj' as const, tauxCommission: 35 };
 const ZOE = { id: 8, nom: 'Zoé PETIT', societe: 'macj' as const, commissionne: false };
 const DEUX = { id: 9, nom: 'Camille DOUBLE', societe: 'les_deux' as const };
+/** Les profils, tels que la base les porte ; ce que la page en reçoit : le taux du SEUL titulaire. */
+const PROFILS: { id: number; nom: string; societe: string; tauxCommission?: number; commissionne?: boolean }[] = [LEA, PAUL, MARC, ZOE, DEUX];
+const pourLaPage = (moi: number) => PROFILS.map((n) => { const c = { ...n }; if (n.id !== moi) delete c.tauxCommission; return c; });
 const vide = { nb: 0, ids: [] as number[], ca: { htC: 0, ttcC: 0 } };
 let titulaire = 5;
 let posts: { url: string; corps: Record<string, unknown> }[];
@@ -37,7 +43,10 @@ beforeEach(() => {
     if (init?.method === 'POST') { posts.push({ url: u, corps: JSON.parse(String(init.body)) }); return ok(99); }
     // La structure imposée par le profil : une seule → imposée ; « les deux » → null (la question reste).
     if (u.startsWith(URL_REFERENCES)) return ok({ disponible: true, aujourdhui: '2026-11-07', titulaireId: titulaire, administrateur: false, lotD: true, personneType: true, prixVente: true,
-      mandat: true, uniteCommission: true, negociateurs: [LEA, PAUL, MARC, ZOE, DEUX], apporteurs: [], personnes: [], structureImposee: titulaire === DEUX.id ? null : 'criterimmo' });
+      mandat: true, uniteCommission: true, negociateurs: pourLaPage(titulaire), apporteurs: [], personnes: [], structureImposee: titulaire === DEUX.id ? null : 'criterimmo' });
+    // 🔴 (06/12/2026) le taux du collègue choisi, au moment du choix : null s'il n'est pas renseigné, ou si le compte n'est pas commissionné
+    if (u.startsWith(URL_TAUX)) { const id = Number(new URL(u, 'http://local').searchParams.get('negociateur')); const n = PROFILS.find((x) => x.id === id);
+      return ok({ id, tauxCommission: n?.commissionne === false ? null : n?.tauxCommission ?? null }); }
     if (u.startsWith(URL_MANDAT)) return ok({ libre: true, numero: 'M-42' });
     if (u.startsWith(URL_VENTE)) return ok(null);
     return ok({ disponible: true, aujourdhui: '2026-11-07', titulaire: { id: titulaire, prenom: 'X', administrateur: false }, ventes: [],
