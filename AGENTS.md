@@ -40,6 +40,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   l'identique. Précédent : 19 pages/routes exportaient des aides refusées par Next depuis le 11/07/2026 — invisible à `npm test`. Une page ou
   une route n'exporte que ses points d'entrée et sa configuration : la logique et ses aides vont dans `route-logique.ts` / `page-contenu.tsx`.
 
+- 🔴 **LE REJEU DES MIGRATIONS SUR UNE BASE VIDE JETABLE** (Arno, 06/12/2026) : `npm run verif:migrations` — lancé aussi par `npm run verif:build`
+  (étape ③). Il crée `svav_test_migrations_<horodatage>`, y pose le socle des imports (`db/socle-imports/` : structure des tables d'import, référentiel
+  public des communes), applique TOUTES les migrations dans le mode de la production, rejoue les 3 dernières (idempotence), puis efface la base.
+  Précédent : le 06/12/2026, la migration 553 a ÉCHOUÉ EN PRODUCTION (un UPDATE lisait une table créée plus loin dans la même migration) — invisible
+  en recette (table déjà là) et à l'essai à blanc (aucune migration appliquée). Les 5 migrations non rejouables sur une base vide (garde explicite)
+  sont listées avec leur raison dans `db/socle-imports/ecartees.txt` : n'y ajouter JAMAIS une migration qui échoue pour une autre raison.
+  Cas d'une production en retard : `npm run verif:migrations -- --ecarter=212,262 --jusqua=<dernière en prod> --rejouer=1`.
+
 - **Suite rouge par intermittence ?** Consulter `docs/FLAKES_CONNUS.md` (registre des flakes connus avec
   leur niveau de preuve) AVANT de diagnostiquer : un échec déjà instruit — et ses pistes déjà réfutées — y
   figure, avec la conduite à tenir (p. ex. le flake `certificatPdf.test.ts` dumpe ses buffers dans tmpdir).

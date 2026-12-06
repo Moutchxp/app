@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ══ 🔴🔴 VÉRIFICATION DE BUILD — contrôle final de chaque lot (Arno, 05/12/2026) ═══════════════════════════════════════════════════════════════════════
-# `npm test` ne prouve pas que l'application se CONSTRUIT. Ce script lance, à part (sans toucher au `.next` du serveur de recette), les deux constructions :
+# `npm test` ne prouve pas que l'application se CONSTRUIT. Ce script lance, à part (sans toucher au `.next` du serveur de recette), les deux constructions,
+# puis ③ le rejeu de TOUTES les migrations sur une base vide jetable (`npm run verif:migrations`, 06/12/2026) :
 #   ① `next build` — celle de la production (Turbopack, exactement ce que fait `npm run build` sur le serveur) ;
 #   ② `next build --webpack` — le bundler de la recette ; il contrôle en plus les EXPORTS de chaque page et route (une route qui exporte autre chose que ses
 #      points d'entrée et sa configuration fait échouer la construction — constaté le 05/12/2026 sur 19 fichiers).
@@ -43,4 +44,16 @@ for mode in turbopack webpack; do
   # la construction est un fichier de travail : effacée (dans .captures/ seulement)
   [[ -d "$sortie" ]] && rm -r "$sortie"
 done
+
+# ③ 🔴🔴 (Arno, 06/12/2026) LE REJEU DES MIGRATIONS sur une base vide jetable (`npm run verif:migrations`) : la 553 a échoué en PRODUCTION (un UPDATE
+#    lisait une table créée plus loin dans la même migration), invisible en recette (table déjà là) et à l'essai à blanc (aucune migration appliquée).
+debut=$(date +%s)
+journal="$DOSSIER/$JOUR-migrations.log"
+if (unset DATABASE_URL; node_modules/.bin/tsx scripts/verif-migrations.ts) > "$journal" 2>&1; then
+  echo "✅ migrations rejouées sur une base vide jetable : OK en $(( $(date +%s) - debut )) s — $journal"
+else
+  echo "⛔ migrations rejouées sur une base vide jetable : ÉCHEC — $journal"
+  grep -E "⛔|ERROR|LINE" "$journal" | head -10
+  echec=1
+fi
 exit $echec

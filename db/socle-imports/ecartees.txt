@@ -1,0 +1,8 @@
+# Migrations que `scripts/verif-migrations.ts` NE PEUT PAS rejouer sur une base vide jetable — chacune s'en protège elle-même par une garde
+# explicite (données importées exigées, correction de lignes mesurées, base nommée). Une ligne par migration : « NNN  raison ». (06/12/2026)
+# Ne jamais ajouter ici une migration qui échoue pour une autre raison : c'est précisément ce que le rejeu doit attraper.
+121  bascule BD TOPO : exige batiment_2026_06_15 importée (au moins 1 000 000 de lignes, import BDT-4a)
+200  exige la table d'import batiment_ajout_91_95 (LOT 117a, bdtopo:import)
+279  correction de 16 téléphones mesurés le 30/09/2026 : vérifie qu'elle met à jour exactement ces 16 lignes
+509  garde du 20/11/2026 : seulement les bases sansvisavis et svav_recette
+510  garde du 20/11/2026 : seulement les bases sansvisavis et svav_recette
