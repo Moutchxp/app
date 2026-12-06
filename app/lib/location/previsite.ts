@@ -17,6 +17,7 @@ import { heureFr, minutesDe, plageFr } from './edls';
 import { instantParis } from '../temps/paris';
 import { compterAlertesPreavis, type FaitsLigne } from './statutLignePreavis';
 import { paragraphesBoutonsRdv, partiesEdlsLocataires, partiesEdlsLocatairesModif, type LiensReponse } from './reponsesRdv';
+import type { RelanceAffichee } from '../gestion/relanceInvitation';
 
 // ══ LES STATUTS ═════════════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -109,7 +110,9 @@ export type ReponseCollegue = 'en_attente' | 'acceptee' | 'refusee';
 /** Un collègue invité au rendez-vous et sa réponse courante. */
 export interface ReponseDuCollegue { collaborateurId: number | null; libelle: string; email: string | null; statut: ReponseCollegue | null; motif: string | null;
   /** 🔴🔴 Arno (05/12/2026) — l'invité est le CRÉATEUR du rendez-vous (il s'est invité lui-même : « Confirmé ») ; absent : inconnu (non). */
-  createur?: boolean }
+  createur?: boolean;
+  /** 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : rendu SEULEMENT à qui peut modifier ce rendez-vous, pour un invité « En attente » ou « Refusé ». */
+  relance?: RelanceAffichee }
 
 /** Ce que la ligne du préavis montre de la pré-visite. */
 export interface PrevisiteAffiche {

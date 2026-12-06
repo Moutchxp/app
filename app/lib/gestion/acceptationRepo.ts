@@ -15,7 +15,8 @@ import { lireDomaines } from './googleCollaborateur';
 /* 🔴 LOT TACHES-AGENDA — accepter ou refuser change la place de la tâche dans l'agenda : on le marque dans la transaction. */
 import { marquerASynchroniser } from './agendaSynchroRepo';
 /* 🔴 LOT GESTION-INVITATIONS-TACHES — plusieurs invités par tâche (migration 365) : une demande courante PAR INVITÉ. */
-import { invitesTacheDisponible } from './schema';
+/* 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » (migration 554) : les liens émis par les relances désignent la MÊME demande. */
+import { invitesTacheDisponible, relanceInvitationDisponible } from './schema';
 /* 🔴 LOT GESTION-INVITATIONS-TACHES (lot 3) — le contenu du mail (invitation, récapitulatif), ses pièces jointes. */
 import { adresseDuDemandeur, destinatairesConfirmation, messageDeLaDemande, type LecteurPiecesTache } from './mailTacheRepo';
 import { journaliserMailTachePrevisite } from '../location/previsiteMailTache';
@@ -165,13 +166,32 @@ export async function envoyerDemande(
   lecteur?: LecteurPiecesTache,
   /** 🔴 LOT GESTION-DECALER-TACHE — relance après décalage : mail « Tâche déplacée » (ancienne date barrée). */
   ancienneDate?: AncienneDate,
-  /** 🔴 Arno (10/11/2026) — reçoit l'objet du mail tel qu'il part (la fenêtre de résultat l'affiche). */
-  sortie?: { objet?: string },
+  /** 🔴 Arno (10/11/2026) — reçoit l'objet du mail tel qu'il part (la fenêtre de résultat l'affiche) ; pour une relance, aussi pourquoi il n'est pas parti. */
+  sortie?: { objet?: string; erreur?: string },
   /** 🔴🔴 Arno (05/12/2026) — déplacement d'une mission déjà acceptée : le mail d'information (seul « Refuser »). */
   maintien?: boolean,
+  /**
+   * 🔴🔴 Arno (06/12/2026) — « RELANCER L'INVITATION » (`relanceInvitationRepo.ts`) : le MÊME mail d'invitation, renvoyé — même gabarit, date et heure
+   * actuelles du rendez-vous —, son objet préfixé « Rappel : », le `jeton` étant le lien de CETTE relance. L'état du mail est écrit sur la relance
+   * (`gestion_tache_relance`, migration 554), pas sur la demande : un rappel en échec ne fait jamais dire d'une invitation partie qu'elle ne l'est
+   * pas. `auteur` : la personne qui relance (journal des mails de la pré-visite).
+   */
+  relance?: { id: number; auteur: Auteur },
 ): Promise<EtatMail> {
   const reglage = await lireReglageTaches();
   const marquer = async (etat: EtatMail, erreur: string | null = null, gmailId: string | null = null) => {
+    if (relance !== undefined) {
+      await query(`UPDATE gestion_tache_relance SET mail_etat = $2, mail_le = now(), mail_erreur = $3, gmail_message_id = $4 WHERE id = $1`,
+        [relance.id, etat, erreur, gmailId]);
+      // Le rappel est parti : l'invitation a désormais atteint l'invité — la demande le dit si son premier mail n'était jamais parti (le
+      // récapitulatif d'une acceptation suit ce canal). Une invitation déjà « envoyée » garde sa date.
+      if (etat === 'envoye' || etat === 'factice') {
+        await query(`UPDATE gestion_tache_demande SET mail_etat = $2, mail_le = now(), mail_erreur = NULL, gmail_message_id = $3
+                      WHERE id = $1 AND mail_etat IN ('aucun', 'desactive', 'echec')`, [demandeId, etat, gmailId]);
+      }
+      if (sortie && erreur !== null) sortie.erreur = erreur;
+      return etat;
+    }
     await query(`UPDATE gestion_tache_demande SET mail_etat = $2, mail_le = now(), mail_erreur = $3, gmail_message_id = $4 WHERE id = $1`,
       [demandeId, etat, erreur, gmailId]);
     return etat;
@@ -186,11 +206,12 @@ export async function envoyerDemande(
   /* 🔴 LOT GESTION-DECALER-TACHE (Arno) — la boîte gestion@ ne reçoit jamais d'invitation : rien ne part vers elle. */
   const vers = (await query<{ e: string | null }>(`SELECT destinataire_email AS e FROM gestion_tache_demande WHERE id = $1`, [demandeId])).rows[0]?.e ?? '';
   if (vers.trim().toLowerCase() === config.adresseGestion.trim().toLowerCase()) return marquer('aucun');
-  const r0 = await messageDeLaDemande({ demandeId, sorte: 'invitation', jeton, de: config.adresseGestion, lecteur, maintenant, ancienneDate, ...(maintien ? { maintien } : {}) });
+  const r0 = await messageDeLaDemande({ demandeId, sorte: 'invitation', jeton, de: config.adresseGestion, lecteur, maintenant, ancienneDate, ...(maintien ? { maintien } : {}),
+    ...(relance !== undefined ? { rappel: true } : {}) });
   if (!r0.ok) return r0.motif === 'Demande introuvable.' ? 'aucun' : marquer('echec', r0.motif);
   if (sortie) sortie.objet = r0.m.message.objet;
   const r = await t.envoyer(r0.m.message);
-  await journaliserMailTachePrevisite(demandeId, 'previsite_invitation', r0.m.message, r); // 🔴 pré-visite seulement (sinon : rien)
+  await journaliserMailTachePrevisite(demandeId, 'previsite_invitation', r0.m.message, r, relance?.auteur); // 🔴 pré-visite seulement (sinon : rien)
   if (!r.ok) return marquer('echec', r.motif);
   return marquer(r.factice ? 'factice' : 'envoye', null, r.id);
 }
@@ -321,6 +342,16 @@ interface LigneDemande {
 }
 
 /**
+ * 🔴🔴 Arno (06/12/2026) — LA DEMANDE QU'UN LIEN DÉSIGNE (paramètre $1 : l'empreinte du jeton). Le lien de l'invitation porte son empreinte sur la
+ * demande ; le lien d'une RELANCE (« Relancer l'invitation », migration 554) porte la sienne sur la relance, qui désigne LA MÊME demande. Les deux
+ * arrivent donc à la même ligne, et tout ce qui suit (verdict, réponse, agenda, mails) est le même code : accepter par le rappel a exactement les
+ * effets de l'invitation d'origine, dont le lien reste valable. Sans la 554 : le lien de l'invitation seul, comme avant.
+ */
+const sqlDemandeDuLien = (avecRelances: boolean): string => (avecRelances
+  ? '(d.jeton_empreinte = $1 OR d.id = (SELECT r.demande_id FROM gestion_tache_relance r WHERE r.jeton_empreinte = $1))'
+  : 'd.jeton_empreinte = $1');
+
+/**
  * RÉPONDRE à une demande — par le JETON du mail, ou (depuis « Mes tâches », sans jeton) par la tâche, pour son
  * destinataire connecté. Les mêmes refus dans les deux cas, sauf l'expiration, qui ne concerne que le lien.
  *
@@ -338,6 +369,7 @@ export async function repondreDemande(o: {
     if (e !== null) return { ok: false, statut: 400, message: e };
   }
   const avecInvites = await invitesTacheDisponible();
+  const avecRelances = await relanceInvitationDisponible();
   return withTransaction(async (q) => {
     const parJeton = (o.jeton ?? '').trim() !== '';
     /* 🔴 LOT GESTION-INVITATIONS-TACHES — sans jeton (« Mes tâches »), une tâche peut avoir PLUSIEURS demandes courantes
@@ -348,7 +380,7 @@ export async function repondreDemande(o: {
               ${avecInvites ? '(i.retire_le IS NOT NULL)' : 'false'} AS invite_retire
          FROM gestion_tache_demande d JOIN gestion_tache t ON t.id = d.tache_id
          ${avecInvites ? 'LEFT JOIN gestion_tache_invite i ON i.id = d.invite_id' : ''}
-        WHERE ${parJeton ? 'd.jeton_empreinte = $1'
+        WHERE ${parJeton ? sqlDemandeDuLien(avecRelances)
           : `d.tache_id = $1 AND d.statut <> 'remplacee'${avecInvites ? ' AND d.destinataire_id IS NOT DISTINCT FROM $2::bigint' : ''}`}
         FOR UPDATE OF d`,
       parJeton ? [empreinteJeton(o.jeton ?? '')]
@@ -429,6 +461,7 @@ export async function mesTachesRecues(utilisateurId: number): Promise<TacheRecue
  */
 export async function demandeDuJeton(jeton: string, utilisateurId: number | null | 'destinataire'): Promise<{ tache: TacheRecue | null; verdict: VerdictLien; peutRefuser: boolean }> {
   const avecInvites = await invitesTacheDisponible();
+  const avecRelances = await relanceInvitationDisponible();
   const { rows } = await query<LigneRecue & { destinataire_id: number | null; expire_le: Date | null; utilise_le: Date | null; statut_brut: string; invite_retire: boolean | null; limite_refus: Date | null }>(
     `SELECT t.id::int AS tache_id, t.objet, to_char(t.jour, 'YYYY-MM-DD') AS jour, to_char(t.heure, 'HH24:MI') AS heure,
             t.etat, t.note, t.lot_id::int AS lot_id, l.adresse, l.commune, d.demandeur_libelle, d.statut, d.statut AS statut_brut, d.cree_le,
@@ -436,7 +469,7 @@ export async function demandeDuJeton(jeton: string, utilisateurId: number | null
             ${avecInvites ? '(i.retire_le IS NOT NULL)' : 'false'} AS invite_retire
        FROM gestion_tache_demande d JOIN gestion_tache t ON t.id = d.tache_id LEFT JOIN gestion_annuaire_lot l ON l.id = t.lot_id
        ${avecInvites ? 'LEFT JOIN gestion_tache_invite i ON i.id = d.invite_id' : ''}
-      WHERE d.jeton_empreinte = $1`, [empreinteJeton(jeton)]);
+      WHERE ${sqlDemandeDuLien(avecRelances)}`, [empreinteJeton(jeton)]);
   const r = rows[0];
   const verdict = verdictLien(r === undefined ? null : {
     statut: r.statut_brut, destinataireId: r.destinataire_id, expireLe: iso(r.expire_le), utiliseLe: iso(r.utilise_le), limite: r.limite_refus ? iso(r.limite_refus) : null,

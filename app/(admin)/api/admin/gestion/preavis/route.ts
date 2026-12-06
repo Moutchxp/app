@@ -1,7 +1,8 @@
 import 'server-only';
 import { depsNonLusCibles } from '../../../../../lib/gestion/lectureGmailReel';
 import { exigerCompteActif } from '../../../../../lib/admin/garde';
-import { lireSuiviPreavis } from '../../../../../lib/location/suiviPreavisRepo';
+import { lireSuiviPreavis, poserRelances } from '../../../../../lib/location/suiviPreavisRepo';
+import { peutModifierRdvPreavis } from '../../../../../lib/location/droitRdvPreavis';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { exigerAdministrateur } from '../../../../../lib/admin/garde';
 import { versionRdv } from '../../../../../lib/location/reponsesRdvRepo';
@@ -39,7 +40,11 @@ export async function GET(request: Request): Promise<Response> {
       // 🔴🔴 Arno (05/12/2026) — UN SEUL état du suivi des préavis : la MÊME lecture que la Location (`lireSuiviPreavis`). Avant, cette route lisait
       // `preavisEnCours` sans argument, donc SANS les préavis de TEST de la personne connectée (Gestion « Tous (4) » contre Location « Tous (9) » en recette).
       const moi = await auteurDeLaRequete(request);
-      return Response.json({ etat: 'ok', data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) }) }, { headers: ENTETES });
+      const suivi = { etat: 'ok', data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) }) };
+      // 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : de quoi relancer n'est rendu qu'à qui peut MODIFIER ces rendez-vous (le droit « Location »,
+      // relu en base ; jamais un compte en lecture seule). Un compte qui n'a que la Gestion reçoit les lignes exactement comme avant.
+      if (await peutModifierRdvPreavis(request)) await poserRelances(suivi.data.lignes);
+      return Response.json(suivi, { headers: ENTETES });
     }
     // 🔴 Arno (24/11/2026) — le MODE ESSAI de l'alerte du lundi (lecture seule : rien n'est envoyé ni écrit)
     if (p.get('alerteVingtEssai') !== null) return Response.json({ etat: 'ok', data: await passeAlerteVingt({ essai: true }) }, { headers: ENTETES });

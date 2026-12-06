@@ -4,6 +4,8 @@ import { avecPrevisites } from './previsiteRepo';
 import { avecReponsesRdv } from './reponsesRdvRepo';
 import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from './minutesRdvRepo';
 import { testDisponible } from './preavisTestRepo';
+import type { LignePreavisAccueil } from './preavis';
+import { cleRelance, relancesDesTaches } from '../gestion/relanceInvitationRepo';
 
 /**
  * ══ 🔴🔴 Arno (05/12/2026) — UN SEUL ÉTAT DU SUIVI DES PRÉAVIS, quel que soit l'endroit d'où on le consulte ═══════════════════════════════════════
@@ -21,4 +23,36 @@ export async function lireSuiviPreavis(o: { visiteurId: number | null; administr
     preavisTest: { administrateur: o.administrateur, disponible: o.administrateur && await testDisponible() },
     minutesRdv: await minutesRdvAutorisees(), plageRdv: await plageRdvAutorisee(), dureesRdv: await dureesRdvReglees(),
   };
+}
+
+/**
+ * ══ 🔴🔴 Arno (06/12/2026) — « RELANCER L'INVITATION » : CE QUE L'ENVELOPPE DEMANDE, POSÉ SUR LES LIGNES ════════════════════════════════════════════
+ * Pour chaque invité « En attente » ou « Refusé » d'un rendez-vous affiché (pré-visite, état des lieux de sortie) : la demande à relancer et la
+ * dernière relance. 🔴 À n'appeler QUE pour un compte qui peut modifier ces rendez-vous (`peutModifierRdvPreavis`, droit relu en base par la
+ * route) : sans cet appel, rien de cela n'est rendu, l'écran ne montre aucune enveloppe, et les lignes sont exactement celles d'avant — le suivi
+ * lui-même (`lireSuiviPreavis`) reste le même pour tous. Les deux routes (Location, Gestion) passent par ICI. Sans la migration 554 : rien.
+ */
+export async function poserRelances(lignes: LignePreavisAccueil[]): Promise<void> {
+  const aRelancer = (statut: string | null | undefined): boolean => statut === 'en_attente' || statut === 'refusee';
+  const taches = lignes.flatMap((l) => [
+    l.previsite?.rdv && l.previsite.collegues.some((c) => aRelancer(c.statut)) ? l.previsite.tacheId : null,
+    l.edls && aRelancer(l.edls.statut) ? l.edls.tacheId : null,
+  ]).filter((x): x is number => typeof x === 'number' && x > 0);
+  if (taches.length === 0) return;
+  const relances = await relancesDesTaches(taches);
+  if (relances.size === 0) return;
+  for (const l of lignes) {
+    const p = l.previsite;
+    if (p && p.rdv && p.tacheId !== null) {
+      for (const c of p.collegues) {
+        const r = c.collaborateurId !== null && aRelancer(c.statut) ? relances.get(cleRelance(p.tacheId, c.collaborateurId)) : undefined;
+        if (r !== undefined) c.relance = r;
+      }
+    }
+    const e = l.edls;
+    if (e && e.confieAId !== null && aRelancer(e.statut)) {
+      const r = relances.get(cleRelance(e.tacheId, e.confieAId));
+      if (r !== undefined) e.relance = r;
+    }
+  }
 }

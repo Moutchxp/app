@@ -105,6 +105,8 @@ export async function habillerMailTachePrevisite(o: {
 /** Le mail d'une tâche de pré-visite, parti ou en échec, rangé au journal des mails de la Location (historique du bien et des locataires). */
 export async function journaliserMailTachePrevisite(
   demandeId: number, sorte: 'previsite_invitation' | 'previsite_reponse', message: MessageAEnvoyer, r: IssueTransport,
+  /** 🔴🔴 Arno (06/12/2026) — une RELANCE de l'invitation (« Rappel : … ») : la personne qui relance, au lieu de celle qui avait invité. */
+  relancePar?: { id: number | null; libelle: string },
 ): Promise<void> {
   try {
     // Reconnue à son OBJET (posé par l'habillage ci-dessus) : aucune requête de plus pour les autres tâches.
@@ -116,7 +118,8 @@ export async function journaliserMailTachePrevisite(
     if (d === undefined) return;
     const suivi = await suiviDeLaTache(Number(d.tache_id));
     if (suivi === null) return;
-    const auteur = sorte === 'previsite_invitation' ? { id: d.demandeur_id === null ? null : Number(d.demandeur_id), libelle: d.demandeur_libelle || 'Pré-visite' }
+    const auteur = relancePar !== undefined && relancePar.libelle.trim() !== '' ? { id: relancePar.id, libelle: relancePar.libelle }
+      : sorte === 'previsite_invitation' ? { id: d.demandeur_id === null ? null : Number(d.demandeur_id), libelle: d.demandeur_libelle || 'Pré-visite' }
       : { id: null, libelle: d.destinataire_libelle || 'Pré-visite' };
     await journaliserAvis({ sorte, de: message.de, a: [...message.a], cc: [...message.cc], objet: message.objet, texte: message.corps, html: message.corpsHtml ?? '' },
       { lotId: suivi.lotId, occupationIds: suivi.occupationIds, auteur, statut: r.ok ? 'envoye' : 'echec', erreur: r.ok ? null : r.motif, messageId: r.ok ? message.messageId : null });

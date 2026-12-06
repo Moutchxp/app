@@ -18,8 +18,8 @@ export const estModeTriRdv = (x: unknown): x is ModeTriRdv => x === 'proches' ||
 
 /** Ce qu'il faut d'une ligne : le rendez-vous de sa pré-visite (s'il tient encore), son état des lieux planifié, sa fin de préavis. */
 export interface LigneRdv {
-  previsite?: { statut: string; rdv?: { jour: string; heure: string | null } | null; collegues?: readonly { libelle: string; statut: string | null; createur?: boolean }[] } | null;
-  edls?: { jour: string; heure: string | null; confieA?: string | null; statut?: string | null; createur?: boolean } | null;
+  previsite?: { statut: string; rdv?: { jour: string; heure: string | null } | null; collegues?: readonly { libelle: string; statut: string | null; createur?: boolean; relance?: RelanceLigne }[] } | null;
+  edls?: { jour: string; heure: string | null; confieA?: string | null; statut?: string | null; createur?: boolean; relance?: RelanceLigne } | null;
   /** la fin de préavis (AAAA-MM-JJ) : l'ordre des lignes SANS rendez-vous fixé */
   dateMax?: string | null;
 }
@@ -175,14 +175,25 @@ export type EtatInvite = 'confirme' | 'accepte' | 'attente' | 'refuse';
 export const LIBELLE_ETAT_INVITE: Record<EtatInvite, string> = { confirme: 'Confirmé', accepte: 'Accepté', attente: 'En attente', refuse: 'Refusé' };
 const etatInvite = (statut: string | null | undefined, createur: boolean | undefined): EtatInvite =>
   (statut === 'en_attente' ? 'attente' : statut === 'refusee' ? 'refuse' : statut === 'acceptee' && createur !== true ? 'accepte' : 'confirme');
+/**
+ * 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : ce que la ligne sait de la relance d'un invité (la demande à relancer, la dernière relance).
+ * Le serveur ne le rend qu'à qui peut modifier le rendez-vous ; l'écran n'en montre l'enveloppe que pour « En attente » et « Refusé ».
+ * (La même forme que `RelanceAffichee` de `gestion/relanceInvitation.ts` : ce module reste sans import.)
+ */
+export interface RelanceLigne { demandeId: number; dernierLe: string | null }
+/** Un invité de la ligne : son nom, son statut, et — pour « En attente » ou « Refusé », si le compte peut relancer — sa relance. */
+export interface InviteLigne { qui: string; etat: EtatInvite; relance?: RelanceLigne }
+/** L'enveloppe ne se montre JAMAIS pour « Confirmé » ou « Accepté » (règle 1), quoi que la ligne porte. */
+const avecRelance = (qui: string, etat: EtatInvite, relance: RelanceLigne | undefined): InviteLigne =>
+  (relance !== undefined && (etat === 'attente' || etat === 'refuse') ? { qui, etat, relance } : { qui, etat });
 /** Les invités du rendez-vous de cette sorte, dans l'ordre (la personne confiée d'abord), chacun avec son statut. PUR. */
-export function invitesDeLigne(l: LigneRdv, sorte: 'previsite' | 'edl'): { qui: string; etat: EtatInvite }[] {
+export function invitesDeLigne(l: LigneRdv, sorte: 'previsite' | 'edl'): InviteLigne[] {
   if (sorte === 'edl') {
     const e = l.edls;
     if (!e || !e.confieA || e.confieA.trim() === '') return [];
-    return [{ qui: prenomNom(e.confieA), etat: etatInvite(e.statut, e.createur) }];
+    return [avecRelance(prenomNom(e.confieA), etatInvite(e.statut, e.createur), e.relance)];
   }
-  return (l.previsite?.collegues ?? []).filter((c) => c.libelle.trim() !== '').map((c) => ({ qui: prenomNom(c.libelle), etat: etatInvite(c.statut, c.createur) }));
+  return (l.previsite?.collegues ?? []).filter((c) => c.libelle.trim() !== '').map((c) => avecRelance(prenomNom(c.libelle), etatInvite(c.statut, c.createur), c.relance));
 }
 /** La mission du rendez-vous de cette sorte (celui de la colonne « rendez-vous »), ou null. PUR. */
 export function missionDeLigne(l: LigneRdv, sorte: 'previsite' | 'edl'): { qui: string; etat: EtatMission } | null {

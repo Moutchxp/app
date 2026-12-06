@@ -849,6 +849,12 @@ export function phraseTrace(t: TraceTache): string {
       if (typeof a.contactAjoute === 'string') return `Contact ajouté ${qui} (${a.contactAjoute})`;
       if (typeof a.contactRetire === 'string') return `Contact retiré ${qui} (${a.contactRetire})`;
       if (typeof a.contactMisAJour === 'string') return `Coordonnées mises à jour ${qui} (${a.contactMisAJour})`;
+      /* 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » (l'enveloppe des lignes « confié à … ») : la même invitation renvoyée — l'invité,
+         l'auteur, la date ; un « Refusé » relancé repasse « En attente » ; un mail qui n'est pas parti le dit (rien n'a alors changé). */
+      if (typeof a.invitationRelancee === 'string') {
+        if (a.etat === 'echec') return `Relance de l’invitation à ${a.invitationRelancee} non envoyée ${qui}${typeof a.erreur === 'string' && a.erreur.trim() !== '' ? ` (${a.erreur.trim()})` : ''}`;
+        return `Invitation relancée à ${a.invitationRelancee} ${qui}${a.acceptation === 'en_attente' ? ' — son statut repasse de « Refusé » à « En attente »' : ''}`;
+      }
       /* 🔴 LOT TACHES-ACCEPTATION — la demande, la réponse, le mail. */
       if (typeof a.demandeAcceptation === 'string') return `Demande d’acceptation adressée à ${a.demandeAcceptation} ${qui}`;
       if (a.acceptation === 'acceptee') return a.automatique === true ? `Acceptée d’office ${qui}` : `Acceptée ${qui}`;

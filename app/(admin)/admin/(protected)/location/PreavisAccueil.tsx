@@ -45,6 +45,7 @@ import { MOTIF_CHOIX_LOCATAIRES, motCartoucheLocataires, motCourtLocataires, rep
 import { CSS_BLOC_REPLIE } from '../gestion/blocReplie';
 import { BandeauPreavisTest, CreerPreavisTest, CSS_PREAVIS_TEST } from './PreavisTest';
 import { BADGE_TEST } from '../../../../lib/location/preavisTest';
+import { CSS_RELANCE, EnveloppeRelance, useRelanceInvitation } from './RelanceInvitation';
 
 /**
  * ══ 🔴🔴 ACCUEIL LOCATION — LE BLOC « LOCATAIRES EN PRÉAVIS » (Arno, 18/10/2026) ═════════════════════════════════════════
@@ -132,6 +133,9 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
   useVeilleRdv(base, relire);
   /** Après un geste : relire ici, et le dire au reste de la page (l'autre bloc, la pastille du menu). */
   const apresGeste = (): void => { setVersion((v) => v + 1); signalerPreavis(); };
+  /* 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : UNE fenêtre pour tout le bloc. Après une relance, la liste se relit EN DOUCEUR (le signal
+     commun : ce bloc, l'autre bloc de la page et la pastille du menu), sans rien replier — le « Refusé » relancé y repasse « En attente ». */
+  const relance = useRelanceInvitation(signalerPreavis);
   const cleTri = plein ? CLE_TRI_PLEINE_PAGE : CLE_TRI;
   const [tri, setTri] = useState<TriPreavis>(TRI_DEFAUT);
   const [recherche, setRecherche] = useState('');
@@ -251,7 +255,8 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
     <ContextePreavis.Provider value={contexte}>
     <section className={`pva${deplie ? '' : ' blr-bloc'}`} aria-label="Locataires en préavis" data-bloc-preavis data-ecriture={ecriture ? 'oui' : 'non'}>
       {/* Les styles de la Location viennent AVEC le bloc : il s'affiche à l'identique sous les Tâches de la Gestion et en pleine page. */}
-      <style>{CSS_LOCATION_ECRANS + CSS_PREAVIS + CSS_PREAVIS_ACCUEIL + CSS_PREVISITE + CSS_PREAVIS_TEST + (repliable ? CSS_BLOC_REPLIE : '')}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_PREAVIS + CSS_PREAVIS_ACCUEIL + CSS_PREVISITE + CSS_PREAVIS_TEST + CSS_RELANCE + (repliable ? CSS_BLOC_REPLIE : '')}</style>
+      {relance.fenetre}
       <div className="pva-entete">
         <h2 className={`pva-titre${deplie ? '' : ' blr-titre'}`}>
           {repliable ? (
@@ -346,11 +351,32 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                 const missionDe = (r: typeof rdv) => (r.sorte === 'previsite' || r.sorte === 'edl' ? missionDeLigne(l, r.sorte) : null);
                 /* 🔴🔴 Arno (05/12/2026) — UNE LIGNE PAR INVITÉ du rendez-vous, sous lui (« confié à Prénom NOM » et SON statut : En attente, Accepté,
                    Refusé ; le créateur qui s'est invité lui-même : Confirmé). Avant : une seule mention par rendez-vous (le premier accepté, sinon…). */
-                const invitesHtml = (r: typeof rdv) => (r.sorte === 'previsite' || r.sorte === 'edl' ? invitesDeLigne(l, r.sorte) : []).map((x, j) => (
-                  <span key={`${x.qui}-${j}`} className="pva-invite" data-invite={x.qui} data-invite-etat={x.etat}>
-                    <span className="pva-confie" title={`confié à ${x.qui}`}>confié à {x.qui}</span>
-                    <span className={`pva-etat-mission pva-etat-mission--${x.etat}`} data-etat-mission={x.etat}>{LIBELLE_ETAT_INVITE[x.etat]}</span>
-                  </span>));
+                /* 🔴🔴 Arno (06/12/2026) — « RELANCER L'INVITATION » : pour un collègue « En attente » ou « Refusé », une petite enveloppe juste à droite de
+                   son cartouche, à sa hauteur (jamais pour « Locataires : … », « Confirmé », « Accepté »). Elle n'existe que si le serveur a rendu de
+                   quoi relancer (`x.relance` : le compte peut modifier ce rendez-vous) ; sans elle, la ligne est EXACTEMENT celle d'avant. */
+                // 🔴 (15/11/2026, accord d'Arno) la colonne C ne répète plus aucune date : seulement ce qui n'est pas déjà affiché
+                const details = !l.edls && l.etatDesLieuxLe ? `État des lieux le ${dateFrPreavis(l.etatDesLieuxLe)}` : '';
+                // (quand la colonne des détails écrit quelque chose, l'enveloppe prend sa place dans la ligne : elle ne recouvre jamais ce texte)
+                const detailsEcrits = details !== '';
+                const invitesHtml = (r: typeof rdv) => {
+                  const sorte = r.sorte === 'previsite' || r.sorte === 'edl' ? r.sorte : null;
+                  const rdvDe = sorte === 'previsite' ? l.previsite?.rdv ?? null : sorte === 'edl' && l.edls ? { jour: l.edls.jour, heure: l.edls.heure } : null;
+                  return (sorte === null ? [] : invitesDeLigne(l, sorte)).map((x, j) => {
+                    const cartouche = <span className={`pva-etat-mission pva-etat-mission--${x.etat}`} data-etat-mission={x.etat}>{LIBELLE_ETAT_INVITE[x.etat]}</span>;
+                    const relancable = x.relance !== undefined && sorte !== null && rdvDe !== null;
+                    return (
+                      <span key={`${x.qui}-${j}`} className={relancable ? 'pva-invite pva-invite--relance' : 'pva-invite'} data-invite={x.qui} data-invite-etat={x.etat}>
+                        <span className="pva-confie" title={`confié à ${x.qui}`}>confié à {x.qui}</span>
+                        {relancable && x.relance !== undefined && sorte !== null && rdvDe !== null ? (
+                          <span className={detailsEcrits ? 'pva-etat-relance pva-etat-relance--flux' : 'pva-etat-relance'} data-etat-relance={x.etat}>
+                            {cartouche}
+                            <EnveloppeRelance cible={{ demandeId: x.relance.demandeId, qui: x.qui, refuse: x.etat === 'refuse', sorte, occupationIds: l.occupationIds }}
+                              rdv={rdvDe} dernierLe={x.relance.dernierLe} local={relance.local(x.relance.demandeId)} onDemander={relance.demander} />
+                          </span>
+                        ) : cartouche}
+                      </span>);
+                  });
+                };
                 /* 🔴 Arno (18/11/2026) — le statut des LOCATAIRES du rendez-vous, dans SA colonne, à droite de celle du collègue (qui ne change pas) :
                    « Locataires : En attente / Confirmé / Refusé », aucun nom ; rien sans rendez-vous fixé. Même calcul que la frise. */
                 const locHtml = (sorte: string) => (sorte === 'previsite' || sorte === 'edl') && <CartoucheLocataires e={l.reponsesRdv?.[sorte]} court />;
@@ -381,8 +407,6 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                   <span className="pva-rdv-date">{r.texte}</span>
                   {/* 🔴 (16/11/2026) la date passée sans que l'étape soit faite : petite mention rouge, juste sous la date */}
                   {'depassee' in r && r.depassee !== null && <span className="pva-rdv-depassee" data-rdv-depassee={r.sorte}>{r.depassee}</span>}</>;
-                // 🔴 (15/11/2026, accord d'Arno) la colonne C ne répète plus aucune date : seulement ce qui n'est pas déjà affiché
-                const details = !l.edls && l.etatDesLieuxLe ? `État des lieux le ${dateFrPreavis(l.etatDesLieuxLe)}` : '';
                 // l'infobulle de la ligne garde le texte complet d'avant (rien n'est perdu)
                 const detail = [adresse, `Fin de préavis le ${dateFrPreavis(l.dateMax)}`,
                   l.edls ? mentionEdls(l.edls) : l.etatDesLieuxLe ? `État des lieux le ${dateFrPreavis(l.etatDesLieuxLe)}` : null, detailPrevisite(l.previsite)]

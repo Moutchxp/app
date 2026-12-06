@@ -393,6 +393,16 @@ export function invitesTacheDisponible(): Promise<boolean> {
 }
 
 /**
+ * 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : la migration 554 est-elle appliquée ? Elle porte les RELANCES d'une invitation (un lien
+ * par relance, qui désigne la même demande ; l'auteur, la date). Sans elle (ou sans les invités de la 365), aucune enveloppe ne s'affiche, aucun
+ * lien de relance n'existe, et tout se comporte exactement comme avant.
+ */
+export function relanceInvitationDisponible(): Promise<boolean> {
+  return memoiser('table.gestion_tache_relance', async () =>
+    (await tableExiste('gestion_tache_relance')) && (await tableExiste('gestion_tache_invite')) && (await colonneExiste('gestion_tache_demande', 'invite_id')));
+}
+
+/**
  * 🔴 LOT GESTION-TACHES-EVENEMENTS — la migration 366 est-elle appliquée ? Elle porte les rattachements d'une tâche à des
  * événements EN COURS (plusieurs), et le point rouge dans leur frise. Sans elle, rien de cela ne s'affiche.
  */

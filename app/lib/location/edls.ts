@@ -11,6 +11,7 @@
  */
 import { dateFrPreavis, verifierEtatDesLieux } from './preavis';
 import { telephoneLisible } from '../gestion/telephoneAffichage';
+import type { RelanceAffichee } from '../gestion/relanceInvitation';
 
 /** L'objet de la tâche : il est aussi la marque qui donne au mail son objet « EDL de sortie — … ». */
 export const OBJET_TACHE_EDLS = 'EDL de sortie';
@@ -88,6 +89,8 @@ export interface EdlsAffiche {
   motifRefus: string | null;
   /** 🔴 Arno (27/11/2026, 21h19) — le commentaire de la planification (« Modifier le RDV » rouvre la fenêtre préremplie) ; absent : inconnu. */
   commentaire?: string | null;
+  /** 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : rendu SEULEMENT à qui peut modifier ce rendez-vous, pour une personne « En attente » ou « Refusé ». */
+  relance?: RelanceAffichee;
 }
 
 /** « EDLS planifié » / « EDLS à réattribuer » : le mot de la pastille de la ligne. PUR. */

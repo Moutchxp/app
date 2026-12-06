@@ -72,13 +72,15 @@ import {
 } from '../../../../lib/location/previsiteRepo';
 import { apercuMailsPreavis, apercuMailsSortie, destinatairesPourInfo, envoyerMailsSortie, enregistrerPreavisAvecMails, envoyerMailSortieAdhoc, logementDe, partenairesDeSortie } from '../../../../lib/location/mailsPreavisSortieRepo';
 import { envoyerInvitationsCollegues, renvoyerInvitationsNonParties } from '../../../../lib/gestion/acceptationAutorisee';
+import { relancerInvitation } from '../../../../lib/gestion/relanceInvitationRepo';
+import { MOTIF_RELANCE_SANS_DROIT, peutModifierRdvPreavis } from '../../../../lib/location/droitRdvPreavis';
 import { enregistrerAnneeTf, historiqueTaxeFonciere, reglageAnneeTf, taxeFonciereDisponible } from '../../../../lib/location/taxeFonciereRepo';
 import { synchroniserApresGeste } from '../../../../lib/gestion/agendaSynchroRepo';
 import { avecPerimetreTest, perimetreCourant } from '../../../../lib/location/perimetreTest';
 import { creerPreavisTest, perimetreDuGeste, supprimerPreavisTest } from '../../../../lib/location/preavisTestRepo';
 import { planifierInvitationTest } from '../../../../lib/location/preavisTestInvitation';
 import { exigerAdministrateur } from '../../../../lib/admin/garde';
-import { lireSuiviPreavis } from '../../../../lib/location/suiviPreavisRepo';
+import { lireSuiviPreavis, poserRelances } from '../../../../lib/location/suiviPreavisRepo';
 import { ficheDuBienPourBail, refusSansRegroupement } from '../../../../lib/location/regroupementRepo';
 import { planifierBail } from '../../../../lib/location/regroupement';
 import { conditionsEntreeDisponible, schemaConditionsEntree } from '../../../../lib/location/conditionsEntreeRepo';
@@ -305,7 +307,10 @@ export async function GET(request: Request): Promise<Response> {
       // 🔴🔴 Arno (05/12/2026) — UN SEUL état du suivi des préavis : la MÊME lecture que la Gestion (`lireSuiviPreavis`) ; préavis de TEST de la personne
       // connectée compris, réponses des locataires (495), minutes / plage / durées des rendez-vous, le droit de créer un préavis de test.
       const moi = await auteurDeLaRequete(request);
-      return Response.json({ etat: 'ok', data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) }) }, { headers: ENTETES });
+      const suivi = { etat: 'ok', data: await lireSuiviPreavis({ visiteurId: moi.id, administrateur: !('refus' in (await exigerAdministrateur(request))) }) };
+      // 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : de quoi relancer n'est rendu qu'à qui peut MODIFIER ces rendez-vous (droit relu en base)
+      if (await peutModifierRdvPreavis(request)) await poserRelances(suivi.data.lignes);
+      return Response.json(suivi, { headers: ENTETES });
     }
     // 🔴🔴 Arno (04/12/2026, 552) — la taxe foncière d'un bien : son historique (une ligne par année) et les trois dates réglables — LECTURE SEULE.
     if (p('taxeFonciere') !== null) {
@@ -983,6 +988,26 @@ async function postLocation(request: Request): Promise<Response> {
         const occs = idsOccupations(corps.occupationIds);
         if (sorteRdv === null || tacheRdv === null || occs.length === 0) return incomplet();
         return repondre(await validerRdvALaMain({ sorte: sorteRdv, tacheId: tacheRdv, occupationIds: occs, annuler: action === 'annuler-validation-rdv-main' }, auteur));
+      }
+      /* ══ 🔴🔴 Arno (06/12/2026) — « RELANCER L'INVITATION » d'un collègue « En attente » ou « Refusé » (l'enveloppe des lignes « confié à … ») :
+         LA MÊME invitation renvoyée (même rendez-vous, même invité, même demande), mail « Rappel : … », nouveau lien — l'ancien reste valable.
+         🔒 Seul qui peut MODIFIER ce rendez-vous peut relancer : le droit « Location » (déjà exigé par cette route, relu en base) et jamais un compte
+         en lecture seule — la MÊME fonction que celle qui décide de rendre l'enveloppe à la liste. La demande doit être celle du rendez-vous de CE
+         préavis (`rdv`) ; rendez-vous annulé, effectué ou passé, invité qui a accepté, moins de 10 minutes depuis la dernière relance : refus, rien
+         n'est envoyé. Un préavis de TEST : dans son périmètre, comme tout geste de cette route (le mail ne part qu'à son créateur). */
+      case 'relancer-invitation': {
+        const sorteR = corps.sorte === 'edl' ? 'edl' as const : corps.sorte === 'previsite' ? 'previsite' as const : null;
+        const demandeR = identifiant(corps.demandeId);
+        const occsR = idsOccupations(corps.occupationIds);
+        if (sorteR === null || demandeR === null || occsR.length === 0) return incomplet();
+        if (!(await peutModifierRdvPreavis(request))) return Response.json({ etat: 'refus', motif: MOTIF_RELANCE_SANS_DROIT }, { status: 403, headers: ENTETES });
+        const r = await relancerInvitation({ demandeId: demandeR, auteur, rdv: { sorte: sorteR, occupationIds: occsR } });
+        if (!r.ok) {
+          return Response.json({ etat: 'refus', motif: r.motif, data: { cause: r.cause, ...(r.possibleLe !== undefined ? { possibleLe: r.possibleLe } : {}) } }, { status: r.statut, headers: ENTETES });
+        }
+        // Un « Refusé » repassé « En attente » : l'événement d'agenda des autres invités, qui cite le statut de chacun, suit — comme après une réponse.
+        const agenda = r.rouvert ? await synchroniserApresGeste(r.tacheId) : '';
+        return repondre({ etat: 'ok', data: { relanceLe: r.relanceLe, statutAvant: r.statutAvant, mail: r.mail, objet: r.objet, agenda: agenda.trim() } });
       }
       // ══ 🔴🔴 LA PRÉ-VISITE (Arno, 10/11/2026) — ouverte aux comptes Location. Aperçu (lecture : rien n'est écrit, rien ne part), puis le
       //    geste ; après l'écriture, les mails des collègues (module de tâches, droit d'envoi relu, mode RECETTE) et ceux des locataires.

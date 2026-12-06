@@ -16,6 +16,7 @@ import { invitesTacheDisponible } from './schema';
 import type { MessageAEnvoyer, PieceAEnvoyer } from './envoiGmail';
 import { objetMailEdls } from '../location/edls';
 import { habillerMailTachePrevisite } from '../location/previsiteMailTache';
+import { PREFIXE_OBJET_RAPPEL } from './relanceInvitation';
 
 /**
  * ══ 🔴🔴 LOT GESTION-INVITATIONS-TACHES (lot 3) — CE QUE LE MAIL D'UNE TÂCHE DIT, LU EN BASE ══════════════════════
@@ -225,6 +226,11 @@ export async function messageDeLaDemande(o: {
   ancienneDate?: { jour: string; heure: string | null; dureeMinutes: number | null };
   /** 🔴🔴 Arno (05/12/2026) — déplacement d'une mission déjà acceptée : participation maintenue, seul « Refuser ». */
   maintien?: boolean;
+  /**
+   * 🔴🔴 Arno (06/12/2026) — « Relancer l'invitation » : le MÊME mail d'invitation (gabarit commun, contenu du rendez-vous à sa date et son heure
+   * ACTUELLES, les deux boutons), son objet préfixé « Rappel : ». Rien d'autre ne change dans le mail.
+   */
+  rappel?: boolean;
 }): Promise<{ ok: true; m: MessageTache } | { ok: false; motif: string }> {
   const d = await lireDemande(o.demandeId);
   if (d === null) return { ok: false, motif: 'Demande introuvable.' };
@@ -296,18 +302,20 @@ export async function messageDeLaDemande(o: {
     messageId: messageIdDemande(o.de.split('@')[1] ?? '', randomBytes(12).toString('hex')),
     ...(jointes.length > 0 ? { pieces: jointes } : {}),
   };
+  /* 🔴 Arno (10/11/2026) — UNE TÂCHE DE PRÉ-VISITE (Location) : son objet, l'invitation d'agenda (.ics), « Mail envoyé par … » et la
+     signature Gmail. Toute autre tâche : le message tel quel. */
+  const habille = await habillerMailTachePrevisite({
+    tacheId: d.tache_id, objetTache: d.objet, sorte: o.sorte, adresse: adresseCourte, jour: d.jour, heure: d.heure,
+    dureeMinutes: d.duree_minutes === null ? null : Number(d.duree_minutes), deplace: o.ancienneDate !== undefined,
+    par: d.repondu_par_libelle ?? d.destinataire_libelle, refusee: d.statut === 'refusee', demandeurEmail: d.demandeur_email,
+  }, message, o.maintenant ? { maintenant: o.maintenant } : {});
   return {
     ok: true,
     m: {
       destinataire: d.destinataire_libelle,
       resumePieces: piecesMail.map((p) => `${p.nom} : ${p.jointe ? 'jointe' : p.lien !== null ? 'lien' : `non jointe (${p.motif ?? ''})`}`),
-      /* 🔴 Arno (10/11/2026) — UNE TÂCHE DE PRÉ-VISITE (Location) : son objet, l'invitation d'agenda (.ics), « Mail envoyé par … » et la
-         signature Gmail. Toute autre tâche : le message tel quel. */
-      message: await habillerMailTachePrevisite({
-        tacheId: d.tache_id, objetTache: d.objet, sorte: o.sorte, adresse: adresseCourte, jour: d.jour, heure: d.heure,
-        dureeMinutes: d.duree_minutes === null ? null : Number(d.duree_minutes), deplace: o.ancienneDate !== undefined,
-        par: d.repondu_par_libelle ?? d.destinataire_libelle, refusee: d.statut === 'refusee', demandeurEmail: d.demandeur_email,
-      }, message, o.maintenant ? { maintenant: o.maintenant } : {}),
+      // 🔴🔴 Arno (06/12/2026) — une RELANCE : l'objet de l'invitation tel qu'il vient d'être écrit (tâche, état des lieux, pré-visite), préfixé « Rappel : »
+      message: o.rappel === true && o.sorte === 'invitation' ? { ...habille, objet: `${PREFIXE_OBJET_RAPPEL}${habille.objet}` } : habille,
     },
   };
 }

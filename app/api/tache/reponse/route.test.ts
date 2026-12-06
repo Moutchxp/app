@@ -18,6 +18,9 @@ let tacheEtat: string;
 let historique: { apres: unknown; auteur_id: unknown; auteur_libelle: unknown }[];
 let agenda: Map<number, number>; // tâche → nombre d'événements posés dans l'agenda simulé
 let syncAppels: number;
+/** 🔴🔴 (06/12/2026) « Relancer l'invitation » (migration 554) : installée ou non ; les empreintes des liens émis par des relances de LA demande. */
+let relancesInstallees = false;
+let jetonsRelance: Set<string> = new Set();
 
 function reinitialiser(o: Partial<Demande> = {}) {
   demande = { id: 41, tache_id: 7, statut: 'en_attente', destinataire_id: 3, destinataire_libelle: 'Claire Essai',
@@ -29,7 +32,9 @@ function reinitialiser(o: Partial<Demande> = {}) {
 const query = vi.fn(async (sql: string, params: unknown[] = []) => {
   const s = sql.replace(/\s+/g, ' ');
   if (s.includes('FROM gestion_tache_demande d JOIN gestion_tache t') && s.includes('d.jeton_empreinte = $1')) {
-    if (params[0] !== demande.jeton_empreinte) return { rows: [] };
+    // le lien de l'invitation ; ou, avec la 554, le lien d'une relance, qui désigne la MÊME demande (sous-requête sur gestion_tache_relance)
+    const parRelance = s.includes('FROM gestion_tache_relance r WHERE r.jeton_empreinte = $1') && jetonsRelance.has(String(params[0]));
+    if (params[0] !== demande.jeton_empreinte && !parRelance) return { rows: [] };
     return { rows: [{ ...demande, tache_etat: tacheEtat, etat: tacheEtat, statut_brut: demande.statut, objet: 'Visite',
       jour: '2026-10-20', heure: '09:30', note: null, adresse: '7 avenue de l’Union', commune: 'ASNIERES',
       demandeur_libelle: 'Arnaud Jorel', cree_le: new Date(), repondu_le: demande.utilise_le }] };
@@ -54,7 +59,8 @@ vi.mock('../../../lib/db/client', () => ({
     return suite;
   },
 }));
-vi.mock('../../../lib/gestion/schema', () => ({ acceptationTacheDisponible: async () => true, invitesTacheDisponible: async () => false }));
+vi.mock('../../../lib/gestion/schema', () => ({ acceptationTacheDisponible: async () => true, invitesTacheDisponible: async () => false,
+  relanceInvitationDisponible: async () => relancesInstallees }));
 // Agenda SIMULÉ : le chemin existant est « marquer à synchroniser » dans la transaction, puis synchroniser après le geste.
 vi.mock('../../../lib/gestion/agendaSynchroRepo', () => ({
   marquerASynchroniser: async () => {},
@@ -73,7 +79,7 @@ const poster = (corps: unknown) => POST(new Request('http://local/api/tache/repo
 }));
 const lire = (j: string) => GET(new Request(`http://local/api/tache/reponse?j=${encodeURIComponent(j)}`));
 
-beforeEach(() => { reinitialiser(); query.mockClear(); });
+beforeEach(() => { reinitialiser(); query.mockClear(); relancesInstallees = false; jetonsRelance = new Set(); });
 
 describe('jeton', () => {
   it('valide → lecture : titre, date, et le lien peut répondre ; rien n’est écrit', async () => {
@@ -196,6 +202,86 @@ describe('réponses', () => {
     reinitialiser({ limite_refus: new Date(Date.now() + 3_600_000) });
     const res = await poster({ jeton: JETON, decision: 'accepter' });
     expect(res.status).toBe(200);
+    expect(demande.statut).toBe('acceptee');
+  });
+});
+
+/* ══ 🔴🔴 Arno (06/12/2026) — « RELANCER L'INVITATION » : le lien du mail « Rappel : … » désigne LA MÊME demande que le lien d'origine ; cette route —
+   la seule qui réponde à un lien — ne sait pas lequel des deux on lui présente : les effets sont donc exactement les mêmes (règle 4). ══ */
+describe('🔴 le lien d’une relance (migration 554) : la même route, le même code, les mêmes effets', () => {
+  const RAPPEL = 'JETON-de-relance-0123456789abcdefghijklmnopqrstuvwxyz';
+  const installer = () => { relancesInstallees = true; jetonsRelance = new Set([empreinte(RAPPEL)]); };
+  /** La MÊME expiration pour les deux jumeaux d'une comparaison (`reinitialiser` la recompte à la milliseconde : deux poses ne tombent pas toujours sur la même). */
+  const EXPIRE = new Date(Date.now() + 86_400_000);
+  /** Ce que laisse une réponse : la réponse rendue, la demande, l'historique, l'agenda. */
+  const effets = async (jeton: string, corps: Record<string, unknown>) => {
+    const res = await poster({ jeton, ...corps });
+    const d = await res.json();
+    return { statutHttp: res.status, statut: d.statut, message: d.message, agenda: d.agenda, tache: d.tache, peutRepondre: d.peutRepondre, peutRefuser: d.peutRefuser,
+      demande: { ...demande, utilise_le: demande.utilise_le !== null }, historique: [...historique], syncAppels, evenements: agenda.get(7) ?? 0 };
+  };
+
+  it('ACCEPTER par le lien de la relance = accepter par le lien d’origine : même réponse, même demande, même trace, même agenda', async () => {
+    reinitialiser({ expire_le: EXPIRE }); installer();
+    const parOrigine = await effets(JETON, { decision: 'accepter' });
+    reinitialiser({ expire_le: EXPIRE }); installer();
+    const parRelance = await effets(RAPPEL, { decision: 'accepter' });
+    expect(parRelance).toEqual(parOrigine);
+    expect(parRelance).toMatchObject({ statutHttp: 200, statut: 'acceptee', syncAppels: 1, evenements: 1,
+      demande: { id: 41, tache_id: 7, statut: 'acceptee', repondu_par_libelle: 'Claire Essai', utilise_le: true },
+      historique: [{ apres: { acceptation: 'acceptee', canal: 'lien du mail' }, auteur_id: 3, auteur_libelle: 'Claire Essai' }] });
+  });
+
+  it('REFUSER par le lien de la relance = un refus : motif obligatoire, « refusée », rien dans l’agenda', async () => {
+    reinitialiser({ expire_le: EXPIRE }); installer();
+    expect((await poster({ jeton: RAPPEL, decision: 'refuser' })).status).toBe(400);
+    const parOrigine = await effets(JETON, { decision: 'refuser', motif: 'Déjà pris ce jour-là' });
+    reinitialiser({ expire_le: EXPIRE }); installer();
+    const parRelance = await effets(RAPPEL, { decision: 'refuser', motif: 'Déjà pris ce jour-là' });
+    expect(parRelance).toEqual(parOrigine);
+    expect(parRelance).toMatchObject({ statut: 'refusee', evenements: 0, demande: { statut: 'refusee', motif: 'Déjà pris ce jour-là' } });
+  });
+
+  it('les DEUX liens restent valables jusqu’à la réponse ; une seule réponse : l’autre lien dit ensuite « déjà servi »', async () => {
+    installer();
+    expect((await (await lire(JETON)).json()).peutRepondre).toBe(true);
+    expect((await (await lire(RAPPEL)).json())).toMatchObject({ peutRepondre: true, tache: { objet: 'Visite', statut: 'en_attente' } });
+    expect((await poster({ jeton: RAPPEL, decision: 'accepter' })).status).toBe(200);
+    const autre = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(autre.status).toBe(409);
+    expect((await autre.json()).cause).toBe('deja_utilise');
+    expect(historique).toHaveLength(1);
+    expect(syncAppels).toBe(1);
+  });
+
+  it('les deux liens expirent à l’heure de début du rendez-vous', async () => {
+    reinitialiser({ expire_le: new Date(Date.now() + 5 * 86_400_000), limite_refus: new Date(Date.now() - 1000) });
+    installer();
+    for (const j of [JETON, RAPPEL]) {
+      const res = await poster({ jeton: j, decision: 'accepter' });
+      expect(res.status).toBe(409);
+      expect((await res.json()).cause).toBe('rdv_passe');
+    }
+    expect(demande.statut).toBe('en_attente');
+  });
+
+  it('un lien de relance inconnu, ou une base SANS la migration 554 : « pas valable », rien n’est modifié', async () => {
+    installer();
+    expect((await (await poster({ jeton: 'JETON-de-relance-inconnu', decision: 'accepter' })).json()).cause).toBe('inconnu');
+    relancesInstallees = false; // la requête ne nomme alors plus la table des relances : le lien d'une relance n'y est connu de personne
+    query.mockClear();
+    const res = await poster({ jeton: RAPPEL, decision: 'accepter' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).cause).toBe('inconnu');
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('gestion_tache_relance'))).toBe(false);
+    expect(demande.statut).toBe('en_attente');
+    expect(historique).toEqual([]);
+  });
+
+  it('sans la 554, aucune requête ne nomme la table des relances (une base plus ancienne que le code ne tombe pas)', async () => {
+    await poster({ jeton: JETON, decision: 'accepter' });
+    await lire(JETON);
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('gestion_tache_relance'))).toBe(false);
     expect(demande.statut).toBe('acceptee');
   });
 });

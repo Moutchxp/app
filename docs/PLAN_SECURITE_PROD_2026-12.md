@@ -39,6 +39,12 @@ Aucune migration. Aucune variable nouvelle obligatoire. À faire **après** le r
 bibliothèque d'envoi de mails mise à jour exige Node 20 au minimum (Next 16, déjà en service, l'exige aussi). Procédure habituelle
 (`deploy/maj/README.md`) :
 
+> 🔴 **Ajout du 06/12/2026 au soir** — le lot « Relancer l'invitation », commité après ce plan, part dans la même mise à jour et porte **une
+> migration** : `554_gestion_tache_relance.sql`. Elle n'ajoute qu'une table neuve (les liens émis par les relances d'une invitation) et ne modifie
+> rien d'existant ; la procédure habituelle l'applique avant de relancer le service, et `npm run verif:build` la rejoue sur une base vide. Sans
+> elle, l'enveloppe « Relancer l'invitation » n'apparaît pas et rien d'autre ne change. Les « aucune migration » de cette étape ne valent donc
+> que pour les 29 corrections de l'audit ; pour le retour arrière, rien à défaire non plus (une table de plus, inutilisée par l'ancien code).
+
 ```
 cd /Users/macbookprom4arnaud/sansvisavis/app
 mkdir -p .captures/maj
