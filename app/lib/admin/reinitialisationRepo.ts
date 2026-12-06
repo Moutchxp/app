@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { query, withTransaction } from '../db/client';
 import { hacher } from './motDePasse';
 import { changerMotDePasseSelf, trouverCompte } from './comptes';
-import { LONGUEUR_MIN_MOT_DE_PASSE } from './politiqueMdp';
+import { LONGUEUR_MAX_MOT_DE_PASSE, LONGUEUR_MIN_MOT_DE_PASSE } from './politiqueMdp';
 import { revoquerSessions } from './etatSession';
 import {
   adresseNormalisee, attenteApres, corpsReinitialisation, DUREE_LIEN_MINUTES, FENETRE_DEMANDES_S, lienReinitialisation,
@@ -151,6 +151,12 @@ export async function reinitialiserParLien(jeton: string, motDePasse: string, co
   if (motDePasse.length < LONGUEUR_MIN_MOT_DE_PASSE) {
     return { ok: false, statut: 400, message: `Le mot de passe doit contenir au moins ${LONGUEUR_MIN_MOT_DE_PASSE} caractères.` };
   }
+  if (motDePasse.length > LONGUEUR_MAX_MOT_DE_PASSE) {
+    return { ok: false, statut: 400, message: `Le mot de passe ne peut pas dépasser ${LONGUEUR_MAX_MOT_DE_PASSE} caractères.` };
+  }
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — LE LIEN EST LU AVANT LE CALCUL DU MOT DE PASSE (route publique : un lien inventé ne coûte plus un
+  //    calcul argon2 au serveur). La transaction ci-dessous le relit SOUS VERROU : c'est elle qui fait foi (usage unique).
+  if (!verdictDe((await query<LigneLien>(SQL_LIEN, [empreinte(jeton)])).rows[0], maintenant).ok) return { ok: false, statut: 409, message: MESSAGE_LIEN_INVALIDE };
   const h = await hacher(motDePasse);
   const r = await withTransaction(async (q): Promise<IssueReinitialisation> => {
     const l = (await q<LigneLien>(`${SQL_LIEN} FOR UPDATE OF r`, [empreinte(jeton)])).rows[0];

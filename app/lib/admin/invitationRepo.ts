@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { query, withTransaction } from '../db/client';
 import { hacher } from './motDePasse';
 import { changerMotDePasseSelf } from './comptes';
-import { LONGUEUR_MIN_MOT_DE_PASSE } from './politiqueMdp';
+import { LONGUEUR_MAX_MOT_DE_PASSE, LONGUEUR_MIN_MOT_DE_PASSE } from './politiqueMdp';
 import {
   DUREE_INVITATION_JOURS, corpsInvitation, lienActivation, messageIdInvitation, OBJET_INVITATION, refusRenvoi,
   verdictInvitation, compteActive, type EtatMailInvitation, type VerdictInvitation,
@@ -163,6 +163,15 @@ export async function activerParLien(jeton: string, motDePasse: string, confirma
   if (motDePasse.length < LONGUEUR_MIN_MOT_DE_PASSE) {
     return { ok: false, statut: 400, message: `Le mot de passe doit contenir au moins ${LONGUEUR_MIN_MOT_DE_PASSE} caractères.` };
   }
+  if (motDePasse.length > LONGUEUR_MAX_MOT_DE_PASSE) {
+    return { ok: false, statut: 400, message: `Le mot de passe ne peut pas dépasser ${LONGUEUR_MAX_MOT_DE_PASSE} caractères.` };
+  }
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — LE LIEN EST LU AVANT LE CALCUL DU MOT DE PASSE. Cette route est publique : avant, chaque requête
+  //    d'un inconnu, même avec un lien inventé, coûtait un calcul argon2 (64 Mo, des dizaines de millisecondes de processeur) — de quoi
+  //    occuper le serveur sans aucun droit. Un lien qui n'agit pas est refusé ici, sans rien calculer ; la transaction ci-dessous le
+  //    relit SOUS VERROU (c'est elle qui fait foi : usage unique).
+  const avant = verdictDe((await query<LigneLien>(SQL_LIEN, [empreinte(jeton)])).rows[0], maintenant);
+  if (!avant.ok) return { ok: false, statut: 409, message: avant.message };
   const h = await hacher(motDePasse);
   return withTransaction(async (q) => {
     const l = (await q<LigneLien>(`${SQL_LIEN} FOR UPDATE OF i`, [empreinte(jeton)])).rows[0];

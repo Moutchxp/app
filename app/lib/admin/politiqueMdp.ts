@@ -7,3 +7,6 @@
 // Politique sobre : longueur ≥ 12, sans règle de composition (la longueur prime, cf. NIST) ; le refus « identique
 // à l'ancien » est imposé côté route.
 export const LONGUEUR_MIN_MOT_DE_PASSE = 12;
+// 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — une longueur MAXIMALE, très au-dessus de toute phrase de passe : les routes publiques d'activation et de
+// « mot de passe oublié » hachaient (argon2, 64 Mo par calcul) un texte de taille quelconque envoyé par un inconnu.
+export const LONGUEUR_MAX_MOT_DE_PASSE = 256;
