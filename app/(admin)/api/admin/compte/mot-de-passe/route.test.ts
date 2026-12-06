@@ -28,6 +28,17 @@ vi.mock('../../../../../lib/admin/etatSession', async () => {
   return { ...vrai, lireEtatCompte: vi.fn(async () => ({ versionSession: 3 })) };
 });
 
+// 🔴 Audit de sécurité (06/12/2026) — la limite d'essais du mot de passe actuel, simulée (aucune base).
+const verifierThrottle = vi.fn(async () => ({ bloque: false, retryAfter: 0 }));
+const noterEchecMotDePasse = vi.fn(async () => undefined);
+const oublierEchecsMotDePasse = vi.fn(async () => undefined);
+vi.mock('../../../../../lib/auth/antiBruteforce', () => ({
+  cleThrottleMotDePasse: (id: number) => `mdp:${id}`,
+  verifierThrottle: (...a: unknown[]) => verifierThrottle(...(a as [])),
+  noterEchecMotDePasse: (...a: unknown[]) => noterEchecMotDePasse(...(a as [])),
+  oublierEchecsMotDePasse: (...a: unknown[]) => oublierEchecsMotDePasse(...(a as [])),
+}));
+
 import { POST } from './route';
 import { signerJeton, verifierJeton, permsToutes, permsAucune, type SessionAdmin } from '../../../../../lib/admin/session';
 import { empreinteMotDePasse } from '../../../../../lib/admin/etatSession';
@@ -42,6 +53,9 @@ beforeEach(() => {
   hacher.mockReset();
   trouverCompteParId.mockReset();
   changerMotDePasseSelf.mockReset();
+  verifierThrottle.mockReset().mockResolvedValue({ bloque: false, retryAfter: 0 });
+  noterEchecMotDePasse.mockClear();
+  oublierEchecsMotDePasse.mockClear();
 });
 
 /** Pose le cookie de session (jeton réellement signé) pour `session`. */
@@ -162,5 +176,50 @@ describe('changement de mot de passe et révocation (point 4, 15/10/2026)', () =
     expect(payload?.emp).toBe(empreinteMotDePasse('NOUVEAU_HASH'));
     expect(payload?.emp).not.toBe(empreinteMotDePasse('ANCIEN_HASH'));
     expect(payload?.ver).toBe(3);
+  });
+});
+
+// ══ 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — une session ouverte ne permet plus d'essayer le mot de passe actuel sans fin ══════════════════
+describe('changement de mot de passe — limite d’essais du mot de passe actuel', () => {
+  const CORPS = { ancien: 'essai', nouveau: 'nouveau-mot-de-passe-123', confirmation: 'nouveau-mot-de-passe-123' };
+
+  it('🔴 trop d’essais : 429 et Retry-After, SANS vérifier le mot de passe (aucun calcul argon2), aucun changement', async () => {
+    await connecte(sessionLea());
+    trouverCompteParId.mockResolvedValue(compteLea());
+    verifierThrottle.mockResolvedValue({ bloque: true, retryAfter: 37 });
+    const res = await POST(requete(CORPS));
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('37');
+    expect(verifierThrottle).toHaveBeenCalledWith('mdp:5'); // une clé propre au compte, jamais celle de la connexion
+    expect(verifier).not.toHaveBeenCalled();
+    expect(changerMotDePasseSelf).not.toHaveBeenCalled();
+    expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+
+  it('chaque mot de passe actuel faux est compté ; le bon efface le compteur', async () => {
+    await connecte(sessionLea());
+    trouverCompteParId.mockResolvedValue(compteLea());
+    verifier.mockResolvedValue(false);
+    for (let i = 0; i < 3; i++) expect((await POST(requete(CORPS))).status).toBe(400);
+    expect(noterEchecMotDePasse).toHaveBeenCalledTimes(3);
+    expect(noterEchecMotDePasse).toHaveBeenCalledWith('mdp:5');
+    expect(oublierEchecsMotDePasse).not.toHaveBeenCalled();
+
+    verifier.mockResolvedValue(true);
+    hacher.mockResolvedValue('HASH:nouveau');
+    changerMotDePasseSelf.mockResolvedValue({ id: 5, identifiant: 'lea@x.fr', role: 'collaborateur', actif: true });
+    expect((await POST(requete(CORPS))).status).toBe(200);
+    expect(oublierEchecsMotDePasse).toHaveBeenCalledWith('mdp:5');
+  });
+
+  it('un nouveau mot de passe démesuré est refusé (400) sans hachage', async () => {
+    await connecte(sessionLea());
+    trouverCompteParId.mockResolvedValue(compteLea());
+    verifier.mockResolvedValue(true);
+    const long = 'a'.repeat(100_000);
+    const res = await POST(requete({ ancien: 'ancien', nouveau: long, confirmation: long }));
+    expect(res.status).toBe(400);
+    expect(hacher).not.toHaveBeenCalled();
+    expect(changerMotDePasseSelf).not.toHaveBeenCalled();
   });
 });

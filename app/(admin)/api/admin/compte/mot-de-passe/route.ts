@@ -3,8 +3,9 @@ import { cookies } from 'next/headers';
 import { verifier, hacher } from '../../../../../lib/admin/motDePasse';
 import { trouverCompteParId, changerMotDePasseSelf, permsDuCompte, capaciteModifPermis } from '../../../../../lib/admin/comptes';
 import { NOM_COOKIE, optionsCookie, signerJeton, verifierJeton, sessionDepuisPayload, cookieSecurise } from '../../../../../lib/admin/session';
-import { LONGUEUR_MIN_MOT_DE_PASSE } from '../../../../../lib/admin/politiqueMdp';
+import { LONGUEUR_MAX_MOT_DE_PASSE, LONGUEUR_MIN_MOT_DE_PASSE } from '../../../../../lib/admin/politiqueMdp';
 import { empreinteMotDePasse, lireEtatCompte } from '../../../../../lib/admin/etatSession';
+import { cleThrottleMotDePasse, noterEchecMotDePasse, oublierEchecsMotDePasse, verifierThrottle } from '../../../../../lib/auth/antiBruteforce';
 
 /**
  * Changement de mot de passe SELF-SERVICE (M3-4 Lot B). NAMESPACE SINGULIER `/api/admin/compte/mot-de-passe`
@@ -49,11 +50,20 @@ export async function POST(request: Request) {
     return Response.json({ erreur: 'ACCES_REVOQUE' }, { status: 403 });
   }
 
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — même limite d'essais que la connexion, sous une clé propre au compte : une session ouverte ne
+  //    permet plus d'essayer le mot de passe actuel sans fin (cf. `antiBruteforce.ts`). Vérifiée AVANT le calcul argon2.
+  const cleEssais = cleThrottleMotDePasse(compte.id);
+  const frein = await verifierThrottle(cleEssais);
+  if (frein.bloque) {
+    return Response.json({ erreur: 'Trop de tentatives. Réessayez plus tard.' }, { status: 429, headers: { 'Retry-After': String(Math.max(1, frein.retryAfter)) } });
+  }
   // Authentifie l'acteur pour cette opération sensible (protège une session volée sans le mot de passe courant).
   const ancienOk = await verifier(ancien, compte.mot_de_passe);
   if (!ancienOk) {
+    await noterEchecMotDePasse(cleEssais);
     return Response.json({ erreur: 'Mot de passe actuel incorrect.' }, { status: 400 });
   }
+  await oublierEchecsMotDePasse(cleEssais);
   // Politique (sobre) : concordance, longueur minimale, différence avec l'ancien.
   if (nouveau !== confirmation) {
     return Response.json({ erreur: 'La confirmation ne correspond pas.' }, { status: 400 });
@@ -63,6 +73,9 @@ export async function POST(request: Request) {
       { erreur: `Le nouveau mot de passe doit contenir au moins ${LONGUEUR_MIN_MOT_DE_PASSE} caractères.` },
       { status: 400 },
     );
+  }
+  if (nouveau.length > LONGUEUR_MAX_MOT_DE_PASSE) {
+    return Response.json({ erreur: `Le nouveau mot de passe ne peut pas dépasser ${LONGUEUR_MAX_MOT_DE_PASSE} caractères.` }, { status: 400 });
   }
   if (nouveau === ancien) {
     return Response.json({ erreur: 'Le nouveau mot de passe doit être différent de l’ancien.' }, { status: 400 });

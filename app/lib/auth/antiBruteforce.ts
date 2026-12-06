@@ -225,3 +225,30 @@ export async function noterSucces(identifiant: string): Promise<void> {
   }
   await incrementerAudit('admin_connexion');
 }
+
+/**
+ * ══ 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat M7 du 13/11/2026) — LE CHANGEMENT DE MOT DE PASSE A LA MÊME LIMITE D'ESSAIS QUE LA CONNEXION ══
+ * `POST /api/admin/compte/mot-de-passe` vérifie le mot de passe ACTUEL sans compter les échecs : qui tenait une session ouverte (poste
+ * laissé sans surveillance, cookie volé) pouvait y essayer des mots de passe sans fin, alors que la connexion est freinée. Même état
+ * (`login_echec`), même règle (`verifierThrottle` : 5 essais libres puis délai croissant, plafonné), sous une clé PROPRE au compte
+ * (`mdp:<id>`) — jamais mêlée à la limite de connexion, et sans toucher aux compteurs d'audit des connexions.
+ */
+export const cleThrottleMotDePasse = (compteId: number): string => `mdp:${compteId}`;
+
+/** Un mot de passe actuel faux au changement de mot de passe : noté. Best-effort, ne lève jamais. */
+export async function noterEchecMotDePasse(cle: string): Promise<void> {
+  try {
+    await queryAnalytics(`INSERT INTO login_echec (identifiant, ts) VALUES ($1, now())`, [cle]);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** Le mot de passe actuel était le bon : ses échecs sont oubliés. Best-effort, ne lève jamais. */
+export async function oublierEchecsMotDePasse(cle: string): Promise<void> {
+  try {
+    await queryAnalytics(`DELETE FROM login_echec WHERE identifiant = $1`, [cle]);
+  } catch {
+    /* best-effort */
+  }
+}
