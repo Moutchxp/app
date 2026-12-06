@@ -5,10 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * que la Location (mêmes fonctions) ; AUCUNE écriture n'y est atteignable. Base et droits simulés.
  */
 let droitGestion = true;
+/** (06/12/2026) le rôle, relu en base par `exigerAdministrateur` (simulé) : administrateur par défaut, comme avant. */
+let administrateur = true;
 vi.mock('../../../../../lib/admin/garde', () => ({
   exigerCompteActif: async (_r: Request, module: string) => (module === 'gestion' && !droitGestion ? new Response(null, { status: 403 }) : null),
-  exigerAdministrateur: async () => ({ ok: true }),
+  exigerAdministrateur: async () => (administrateur ? { ok: true } : { refus: new Response(null, { status: 403 }) }),
 }));
+const apercuSuivi = vi.fn(async (c: string) => ({ suivi: c, partiraient: [{ a: ['proprietaire@exemple.fr'] }] }));
+vi.mock('../../../../../lib/suivis/passagesSuivisRepo', () => ({ apercuSuivi: (c: string) => apercuSuivi(c) }));
 // 🔴🔴 (Arno, 05/12/2026) un seul suivi : la personne connectée (ses préavis de TEST), comme la Location
 vi.mock('../../../../../lib/gestion/auteur', () => ({ auteurDeLaRequete: async () => ({ id: 2, libelle: 'Arnaud Jorel' }) }));
 vi.mock('../../../../../lib/location/preavisTestRepo', () => ({ testDisponible: async () => true }));
@@ -23,7 +27,31 @@ vi.mock('../../../../../lib/location/sortieLocatairesRepo', () => ({ encartDuBai
 import * as route from './route';
 
 const get = (q: string) => route.GET(new Request(`http://localhost/api/admin/gestion/preavis?${q}`));
-beforeEach(() => { droitGestion = true; preavisEnCours.mockClear(); avecPrevisites.mockClear(); encartDuBail.mockClear(); });
+beforeEach(() => { droitGestion = true; administrateur = true; preavisEnCours.mockClear(); avecPrevisites.mockClear(); encartDuBail.mockClear(); apercuSuivi.mockClear(); });
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — `apercuSuivi` est la lecture de Paramètres Location (réservé aux administrateurs) : les
+ * deux interrupteurs d'un suivi annuel, les mails qui partiraient au prochain passage, le journal. La porte commune des suivis annuels la
+ * servait aussi ici, au seul droit Gestion, sans qu'aucun écran ne la demande.
+ */
+describe('🔴 l’aperçu de Paramètres Location n’est plus servi côté Gestion à un collaborateur', () => {
+  it('ACCÈS BLOQUÉ : compte Gestion non administrateur → 403, rien n’est lu', async () => {
+    administrateur = false;
+    const r = await get('apercuSuivi=assurance_locataire');
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ etat: 'refus', motif: 'Paramètres Location : réservé aux administrateurs.' });
+    expect(apercuSuivi).not.toHaveBeenCalled();
+  });
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : un administrateur le lit comme avant', async () => {
+    const r = await get('apercuSuivi=assurance_locataire');
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ etat: 'ok', data: { suivi: 'assurance_locataire', partiraient: [{ a: ['proprietaire@exemple.fr'] }] } });
+  });
+  it('INCHANGÉ : les lectures de travail de la Gestion ne demandent pas le rôle (l’encart du logement, pour un collaborateur)', async () => {
+    administrateur = false;
+    expect(await (await get('encartBail=11')).json()).toEqual({ etat: 'ok', data: { lotId: 7 } });
+  });
+});
 
 describe('la lecture des préavis côté Gestion', () => {
   it('compte Gestion : la même donnée que la Location (`lireSuiviPreavis` : préavis de TEST de la personne connectée compris)', async () => {

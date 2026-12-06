@@ -1,5 +1,6 @@
 import 'server-only';
 import { exigerLocation } from '../../../../../lib/location/garde';
+import { exigerAdministrateur } from '../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { enregistrerFactureRecue } from '../../../../../lib/location/suiviEntretienRepo';
 import { poserInterrupteur } from '../../../../../lib/location/rappelEntretienRepo';
@@ -75,6 +76,12 @@ export async function POST(request: Request): Promise<Response> {
       return json(r, r.etat === 'ok' ? 200 : r.etat === 'sans_schema' ? 409 : 409);
     }
     // 🔴 (Arno, 01/12/2026, 18h04) « Alertes internes : date d'entretien à renseigner » (activé par défaut ; chaque bascule journalisée)
+    // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — les deux interrupteurs d'ALERTES ne se posent que dans Paramètres Location, réservé aux
+    //    administrateurs : rôle exigé ici aussi (relu en base). L'interrupteur du premier mail (`interrupteur`) reste au droit Location : il se pose
+    //    aussi depuis l'écran de travail du suivi (bouton de mode).
+    if ((corps?.action === 'interrupteur-date-a-renseigner' || corps?.action === 'interrupteur-alertes') && 'refus' in (await exigerAdministrateur(request))) {
+      return json({ etat: 'refus', motif: 'Paramètres Location : réservé aux administrateurs.' }, 403);
+    }
     if (corps?.action === 'interrupteur-date-a-renseigner') {
       if (typeof corps.actif !== 'boolean') return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
       const r = await poserInterrupteurDate(corps.actif, auteur);

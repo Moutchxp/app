@@ -48,7 +48,7 @@ const ORDRE: string[] = [];
 beforeEach(() => {
   enregistrerSortie.mockReset(); notifierSortie.mockReset(); droitGestion = true; ORDRE.length = 0;
   envoyerMailSortieAdhoc.mockReset().mockImplementation(async () => { ORDRE.push('adhoc'); return { etat: 'ok', envois: [] }; });
-  enregistrerPreavisAvecMails.mockReset(); apercuMailsPreavis.mockReset();
+  enregistrerPreavisAvecMails.mockReset(); apercuMailsPreavis.mockReset(); apercuMailsSortie.mockReset();
 });
 
 describe('POST sortie-locataires', () => {
@@ -172,6 +172,35 @@ describe('🔴 Arno (06/11/2026) — le parcours en une passe : « Enregistrer �
     expect(r).toEqual({ etat: 'ok', data: { enGestion: true, mails: [{ sorte: 'sortie_interne', objet: 'o', a: ['a@b.fr'], cc: [] }] } });
     expect(apercuMailsSortie).toHaveBeenCalledWith(11, { id: 3, libelle: 'arno@exemple.fr' }, { sortants: [], date: undefined, retouches: {} });
     expect(enregistrerSortie).not.toHaveBeenCalled();
+  });
+
+  /**
+   * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — l'aperçu rend les mails de sortie tels qu'ils partiraient (destinataires, objets, textes).
+   * L'écran ne le demande que derrière « Faire sortir », réservé aux comptes de la Gestion ; le serveur le servait au seul droit Location.
+   */
+  it('🔴 ACCÈS BLOQUÉ : `apercu-sortie` SANS le droit Gestion → 403 (le motif de la sortie), l’aperçu n’est même pas calculé', async () => {
+    droitGestion = false;
+    apercuMailsSortie.mockResolvedValue({ etat: 'ok', data: { enGestion: true, mails: [{ sorte: 'sortie_interne', objet: 'o', a: ['a@b.fr'], cc: [] }] } });
+    const res = await POST(demande({ action: 'apercu-sortie', occupationId: 11, sortants: [11], date: '2026-10-31' }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ etat: 'refus', motif: 'La sortie est validée par un utilisateur de la Gestion.' });
+    expect(apercuMailsSortie).not.toHaveBeenCalled();
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : avec le droit Gestion, le même aperçu, les mêmes arguments (sortants, date, retouches)', async () => {
+    apercuMailsSortie.mockResolvedValue({ etat: 'ok', data: { enGestion: false, mails: [] } });
+    const res = await POST(demande({ action: 'apercu-sortie', occupationId: 11, sortants: [11, '12'], date: '2026-10-31' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ etat: 'ok', data: { enGestion: false, mails: [] } });
+    expect(apercuMailsSortie).toHaveBeenCalledWith(11, { id: 3, libelle: 'arno@exemple.fr' }, { sortants: [11, 12], date: '2026-10-31', retouches: {} });
+  });
+
+  it('INCHANGÉ : l’aperçu d’un PRÉAVIS reste ouvert au seul droit Location (le préavis s’enregistre sans la Gestion)', async () => {
+    droitGestion = false;
+    apercuMailsPreavis.mockResolvedValue({ etat: 'ok', data: { mails: [] } });
+    const res = await POST(demande({ action: 'apercu-preavis', occupationIds: [11], recuLe: '2026-10-01', choix: 'trois_mois' }));
+    expect(res.status).toBe(200);
+    expect(apercuMailsPreavis).toHaveBeenCalledTimes(1);
   });
 });
 

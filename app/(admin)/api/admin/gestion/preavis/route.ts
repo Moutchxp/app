@@ -7,7 +7,7 @@ import { exigerAdministrateur } from '../../../../../lib/admin/garde';
 import { versionRdv } from '../../../../../lib/location/reponsesRdvRepo';
 import { encartDuBail } from '../../../../../lib/location/sortieLocatairesRepo';
 import { infosADemanderDeLaSortie, lireSuiviVingtPourcent, pastillesVingt } from '../../../../../lib/location/vingtPourcentRepo';
-import { lectureSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
+import { lectureSuiviAnnuel, pieceDeConversationVue, pieceProposeeVue } from '../../../../../lib/suivis/lectureSuivis';
 import { lireSuiviEntretiens, piecesDeLaConversation, piecesProposeesFacture, pastilleEntretiens } from '../../../../../lib/location/suiviEntretienRepo';
 import { passeAlerteVingt } from '../../../../../lib/location/alerteVingtRepo';
 
@@ -49,14 +49,20 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens », lus côté Gestion (LECTURE SEULE ; les écritures passent par la Location)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens » : le même calcul serveur que la Location
     // 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels de justificatif : la porte commune des deux routes (LECTURE SEULE côté Gestion)
+    // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — `apercuSuivi` est la lecture de Paramètres Location (réservé aux administrateurs) : la porte
+    //    commune la servait aussi ici au seul droit Gestion, sans qu'aucun écran ne la demande. Même règle que la route Location.
+    if (p.get('apercuSuivi') !== null && 'refus' in (await exigerAdministrateur(request))) {
+      return Response.json({ etat: 'refus', motif: 'Paramètres Location : réservé aux administrateurs.' }, { status: 403, headers: ENTETES });
+    }
     { const sa = await lectureSuiviAnnuel((k) => p.get(k), depsNonLusCibles); if (sa !== undefined) return Response.json({ etat: 'ok', data: sa.data }, { headers: ENTETES }); }
     if (p.get('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
     if (p.get('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens({ depsNonLus: depsNonLusCibles() }) }, { headers: ENTETES });
     // 🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : les pièces de TOUTE la conversation de la ligne (?piecesConversation=<bien>&ligne=<clé>)
     const lotConv = p.get('piecesConversation') ?? ''; const ligneConv = p.get('ligne') ?? '';
-    if (/^[1-9]\d{0,15}$/.test(lotConv) && /^\d+-p?\d+$/.test(ligneConv)) return Response.json({ etat: 'ok', data: await piecesDeLaConversation(Number(lotConv), ligneConv) }, { headers: ENTETES });
+    // 🔴 (06/12/2026, F5) seulement ce que la fenêtre affiche de chaque pièce — la même réduction que la route Location (même écran)
+    if (/^[1-9]\d{0,15}$/.test(lotConv) && /^\d+-p?\d+$/.test(ligneConv)) return Response.json({ etat: 'ok', data: (await piecesDeLaConversation(Number(lotConv), ligneConv)).map(pieceDeConversationVue) }, { headers: ENTETES });
     const lotPieces = p.get('piecesEntretien') ?? '';
-    if (/^[1-9]\d{0,15}$/.test(lotPieces)) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(Number(lotPieces)) }, { headers: ENTETES });
+    if (/^[1-9]\d{0,15}$/.test(lotPieces)) return Response.json({ etat: 'ok', data: (await piecesProposeesFacture(Number(lotPieces))).map(pieceProposeeVue) }, { headers: ENTETES });
     // 🔴 Arno (30/11/2026, 16h39) — l'aperçu d'un modèle : ce qui manque à la sortie, lu à l'instant (la même fonction qu'à l'envoi)
     const infos = p.get('vingtInfos') ?? '';
     if (/^[1-9]\d{0,15}$/.test(infos) && Number.isSafeInteger(Number(infos))) {

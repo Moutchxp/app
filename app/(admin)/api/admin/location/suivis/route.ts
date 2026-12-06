@@ -120,6 +120,10 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (corps?.action === 'interrupteur') {
       if (typeof corps.actif !== 'boolean' || !['rappel', 'alerte', 'alerte_date'].includes(String(corps.sorte))) return json({ etat: 'refus', motif: 'État de l’interrupteur illisible.' }, 400);
+      // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — les interrupteurs d'ALERTES (« Alertes au service gestion », « date à renseigner »)
+      //    ne se posent que dans Paramètres Location, réservé aux administrateurs : rôle exigé ici aussi. Le premier mail automatique
+      //    (« rappel ») reste au droit Location : il se pose aussi depuis l'écran de travail du suivi (bouton de mode).
+      if (corps.sorte !== 'rappel' && 'refus' in (await exigerAdministrateur(request))) return json({ etat: 'refus', motif: MOTIF_PARAMETRES }, 403);
       const r = await poserInterrupteurSuivi(c, corps.sorte as 'rappel' | 'alerte' | 'alerte_date', corps.actif, auteur);
       // 🔴🔴 (Arno, 04/12/2026) désactiver ① (« rappel ») désactive ② (jamais de relances automatiques sans le premier mail automatique)
       if (r.etat === 'ok' && corps.sorte === 'rappel' && !corps.actif) await (await import('../../../../../lib/suivis/modeAutomatisationRepo')).desactiverRelancesAvecPremier(c, auteur);

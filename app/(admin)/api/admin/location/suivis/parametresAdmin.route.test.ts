@@ -17,6 +17,10 @@ vi.mock('../../../../../lib/suivis/reglagesSuivisRepo', () => reglages);
 const categories = { validerCategories: vi.fn(async () => ({ etat: 'ok' })) };
 vi.mock('../../../../../lib/suivis/categoriesSuiviRepo', () => categories);
 vi.mock('../../../../../lib/suivis/positionsSuiviRepo', () => ({ positionsDesLignes: async () => ({ positions: [] }) }));
+const poserInterrupteurSuivi = vi.fn(async (..._a: unknown[]) => ({ etat: 'ok' }));
+vi.mock('../../../../../lib/suivis/passagesSuivisRepo', () => ({ poserInterrupteurSuivi: (...a: unknown[]) => poserInterrupteurSuivi(...a) }));
+const desactiverRelancesAvecPremier = vi.fn(async (..._a: unknown[]) => false);
+vi.mock('../../../../../lib/suivis/modeAutomatisationRepo', () => ({ desactiverRelancesAvecPremier: (...a: unknown[]) => desactiverRelancesAvecPremier(...a) }));
 
 const { POST } = await import('./route');
 const poster = (corps: unknown) => POST(new Request('http://x/api/admin/location/suivis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }));
@@ -55,5 +59,44 @@ describe('les interrupteurs de l’écran de travail ne sont pas concernés', ()
     expect((await poster({ action: 'relances-interrupteur', suivi: 'assurance_locataire', actif: false })).status).toBe(200);
     expect(exigerAdministrateur).not.toHaveBeenCalled();
     expect(reglages.poserRelancesActives).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — LES INTERRUPTEURS D'ALERTES. « Alertes au service gestion » et « date à renseigner » ne
+ * se posent que dans Paramètres Location (réservé aux administrateurs) ; le serveur les acceptait du seul droit Location. Le premier mail
+ * automatique (« rappel »), lui, se pose aussi depuis l'écran de travail du suivi (bouton de mode) : il reste au droit Location.
+ */
+describe('🔴 les interrupteurs d’alertes d’un suivi annuel sont réservés aux administrateurs', () => {
+  it.each(['alerte', 'alerte_date'])('ACCÈS BLOQUÉ : un collaborateur ne pose pas « %s » — 403, rien n’est écrit', async (sorte) => {
+    exigerAdministrateur.mockResolvedValue(REFUS);
+    const r = await poster({ action: 'interrupteur', suivi: 'assurance_locataire', sorte, actif: false });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ etat: 'refus', motif: 'Paramètres Location : réservé aux administrateurs.' });
+    expect(poserInterrupteurSuivi).not.toHaveBeenCalled();
+  });
+
+  it.each(['alerte', 'alerte_date'])('UTILISATEUR AUTORISÉ INCHANGÉ : un administrateur pose « %s », comme avant', async (sorte) => {
+    exigerAdministrateur.mockResolvedValue({ auteurId: 1 });
+    const r = await poster({ action: 'interrupteur', suivi: 'assurance_pno', sorte, actif: true });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ etat: 'ok' });
+    expect(poserInterrupteurSuivi).toHaveBeenCalledWith('assurance_pno', sorte, true, { id: 8, libelle: 'Collaborateur Location' });
+    expect(desactiverRelancesAvecPremier).not.toHaveBeenCalled();
+  });
+
+  it('INCHANGÉ : le premier mail automatique (« rappel ») se pose toujours avec le seul droit Location — le rôle n’est même pas demandé', async () => {
+    exigerAdministrateur.mockResolvedValue(REFUS);
+    const r = await poster({ action: 'interrupteur', suivi: 'taxe_fonciere', sorte: 'rappel', actif: false });
+    expect(r.status).toBe(200);
+    expect(exigerAdministrateur).not.toHaveBeenCalled();
+    expect(poserInterrupteurSuivi).toHaveBeenCalledWith('taxe_fonciere', 'rappel', false, { id: 8, libelle: 'Collaborateur Location' });
+    expect(desactiverRelancesAvecPremier).toHaveBeenCalledTimes(1); // désactiver ① désactive ② : inchangé
+  });
+
+  it('une sorte inconnue reste refusée avant tout (400), comme avant', async () => {
+    exigerAdministrateur.mockResolvedValue(REFUS);
+    expect((await poster({ action: 'interrupteur', suivi: 'assurance_locataire', sorte: 'autre', actif: true })).status).toBe(400);
+    expect(poserInterrupteurSuivi).not.toHaveBeenCalled();
   });
 });

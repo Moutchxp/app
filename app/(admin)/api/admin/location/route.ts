@@ -16,7 +16,7 @@ import { clientsEtBiens, lireFiltreStatut } from '../../../../lib/location/clien
 import { exigerLocation } from '../../../../lib/location/garde';
 import { exigerCompteActif } from '../../../../lib/admin/garde';
 import { lireSuiviVingtPourcent, pastillesVingt } from '../../../../lib/location/vingtPourcentRepo';
-import { lectureSuiviAnnuel } from '../../../../lib/suivis/lectureSuivis';
+import { lectureSuiviAnnuel, pieceDeConversationVue, pieceProposeeVue } from '../../../../lib/suivis/lectureSuivis';
 import { lireSuiviEntretiens, pastilleEntretiens, piecesDeLaConversation, piecesProposeesFacture } from '../../../../lib/location/suiviEntretienRepo';
 import { apercuRappels } from '../../../../lib/location/rappelEntretienRepo';
 import { apercuAlertes } from '../../../../lib/location/alerteEntretienRepo';
@@ -123,6 +123,19 @@ export const runtime = 'nodejs';
 
 /** Le refus d'une validation de sortie par un compte sans la tuile Gestion (décision d'Arno du 18/10/2026). */
 const MOTIF_SORTIE_GESTION = 'La sortie est validée par un utilisateur de la Gestion.';
+/**
+ * ══ 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — LES LECTURES DE « PARAMÈTRES LOCATION › SUIVIS » SONT RÉSERVÉES AUX ADMINISTRATEURS ═══
+ * Le pendant, en LECTURE, du commit `cb664101` (qui a réservé les gestes d'écriture) : la page Paramètres et sa roue n'existent que pour un
+ * administrateur, mais ces lectures étaient servies au seul droit Location. Un collaborateur pouvait donc, en appelant la route, lire ce que
+ * son écran ne lui montre jamais : les réglages complets d'un suivi, les mails qui partiraient au prochain passage (destinataires, textes),
+ * les journaux des envois et des réglages, les modèles et leurs versions, la configuration des catégories.
+ * Sept lectures : `reglagesSuivi` (SANS `leger`), `rappelsEntretien`, `alertesEntretien`, `alertesDateEntretien`, `modelesSuivi`,
+ * `categoriesSuivi`, `apercuSuivi`. RESTENT au droit Location, parce que des écrans de travail les lisent : `bibliothequeSuivi` (la fenêtre
+ * d'écriture d'un mail), `reglagesSuivi…&leger=1` (la périodicité proposée par le formulaire du bien), `alerteVingtEssai`. Rôle relu en base.
+ */
+const MOTIF_PARAMETRES = 'Paramètres Location : réservé aux administrateurs.';
+const refusParametres = async (request: Request): Promise<Response | null> =>
+  ('refus' in (await exigerAdministrateur(request)) ? Response.json({ etat: 'refus', motif: MOTIF_PARAMETRES }, { status: 403, headers: ENTETES }) : null);
 
 const ENTETES = { 'Cache-Control': 'private, no-store' } as const;
 
@@ -188,10 +201,14 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (01/12/2026, 11h34) — « Entretiens » : le suivi, et les pièces jointes proposables comme facture (LECTURE SEULE)
     // 🔴 (01/12/2026, 13h00) la pastille du bouton « Entretiens », calculée par le serveur (Date à renseigner + Dépassé + Alerte)
     // 🔴🔴 (Arno, 01/12/2026, 21h28) les suivis annuels de justificatif (assurance locataire, PNO, taxe foncière) : la porte commune des deux routes
+    // 🔴 (06/12/2026) l'aperçu de Paramètres (`apercuSuivi`) : administrateurs — les autres lectures de la porte commune restent au droit Location
+    if (p('apercuSuivi') !== null) { const r = await refusParametres(request); if (r !== null) return r; }
     { const sa = await lectureSuiviAnnuel(p, depsNonLusCibles); if (sa !== undefined) return Response.json({ etat: 'ok', data: sa.data }, { headers: ENTETES }); }
     if (p('pastilleEntretiens') !== null) return Response.json({ etat: 'ok', data: await pastilleEntretiens() }, { headers: ENTETES });
     if (p('suiviEntretiens') !== null) return Response.json({ etat: 'ok', data: await lireSuiviEntretiens({ depsNonLus: depsNonLusCibles() }) }, { headers: ENTETES });
     // 🔴 (lot E3) « Rappels d'entretien » (réglages) : l'interrupteur, les mails qui partiraient au prochain passage, le journal des passages (LECTURE SEULE)
+    // 🔴 (06/12/2026) les trois lectures de Paramètres qui suivent : administrateurs (cf. `refusParametres`)
+    if (p('rappelsEntretien') !== null || p('alertesEntretien') !== null || p('alertesDateEntretien') !== null) { const r = await refusParametres(request); if (r !== null) return r; }
     if (p('rappelsEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuRappels() }, { headers: ENTETES });
     // 🔴 (lot F1) « Alertes au service gestion » : l'interrupteur, les alertes qui partiraient au prochain passage, le journal (LECTURE SEULE)
     if (p('alertesEntretien') !== null) return Response.json({ etat: 'ok', data: await apercuAlertes() }, { headers: ENTETES });
@@ -200,6 +217,8 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴🔴 (Arno, 03/12/2026) les modèles de mail d'un suivi : la carte (badges, gabarits, aperçu sur un cas réel, versions) ; la bibliothèque seule (la fenêtre
     //    d'écriture des lignes : modèles modifiés, ajoutés, supprimés) — LECTURE SEULE
     if (p('modelesSuivi') !== null || p('bibliothequeSuivi') !== null) {
+      // 🔴 (06/12/2026) la CARTE des modèles (Paramètres) : administrateurs ; la bibliothèque seule (fenêtre d'écriture d'un mail) reste au droit Location
+      if (p('modelesSuivi') !== null) { const r = await refusParametres(request); if (r !== null) return r; }
       const { estSuiviReglable } = await import('../../../../lib/suivis/reglagesSuivis');
       const { lireBibliotheque, modelesDeLaCarte } = await import('../../../../lib/suivis/modelesMailRepo');
       const c = p('modelesSuivi') ?? p('bibliothequeSuivi');
@@ -209,6 +228,7 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴🔴 (Arno, 03/12/2026) Paramètres Location › Suivis › « Catégories et périodes » : la configuration en vigueur, celle d'origine, l'historique, et les
     //    positions des VRAIES lignes (l'aperçu chiffré du brouillon se calcule dessus, par la même fonction que le classement) — LECTURE SEULE
     if (p('categoriesSuivi') !== null) {
+      { const r = await refusParametres(request); if (r !== null) return r; } // 🔴 (06/12/2026) Paramètres : administrateurs
       const { SUIVIS_CATEGORIES, configDeDepart } = await import('../../../../lib/suivis/categoriesSuivi');
       const { lireCategories, versionsCategories } = await import('../../../../lib/suivis/categoriesSuiviRepo');
       const { positionsDesLignes } = await import('../../../../lib/suivis/positionsSuiviRepo');
@@ -230,6 +250,8 @@ export async function GET(request: Request): Promise<Response> {
       if (!estSuiviReglable(c)) return Response.json({ etat: 'refus', motif: 'Suivi inconnu.' }, { status: 400, headers: ENTETES });
       // la lecture LÉGÈRE (la périodicité proposée par le formulaire du bien) : les réglages seuls
       if (p('leger') !== null) return Response.json({ etat: 'ok', data: { reglages: await lireReglagesSuivi(c) } }, { headers: ENTETES });
+      // 🔴 (06/12/2026) la lecture COMPLÈTE (réglages, relances qui partiraient, derniers envois, journal) est celle de Paramètres : administrateurs
+      { const r = await refusParametres(request); if (r !== null) return r; }
       // 🔴 (03/12/2026) le menu VIVANT du suivi : ses modèles supprimés retirés, ses modèles ajoutés compris
       const biblio = await (await import('../../../../lib/suivis/modelesMailRepo')).lireBibliotheque(c);
       const { menuDuSuivi } = await import('../../../../lib/suivis/reglagesSuivis');
@@ -257,9 +279,10 @@ export async function GET(request: Request): Promise<Response> {
     }
     // 🔴 (Arno, 01/12/2026, 20h23) « Justificatif reçu » : les pièces de TOUTE la conversation de la ligne
     const lotConv = identifiant(p('piecesConversation')); const ligneConv = p('ligne') ?? '';
-    if (lotConv !== null && /^\d+-p?\d+$/.test(ligneConv)) return Response.json({ etat: 'ok', data: await piecesDeLaConversation(lotConv, ligneConv) }, { headers: ENTETES });
+    // 🔴 (06/12/2026, F5) seulement ce que la fenêtre affiche de chaque pièce (`pieceDeConversationVue`, `pieceProposeeVue`)
+    if (lotConv !== null && /^\d+-p?\d+$/.test(ligneConv)) return Response.json({ etat: 'ok', data: (await piecesDeLaConversation(lotConv, ligneConv)).map(pieceDeConversationVue) }, { headers: ENTETES });
     const lotPieces = identifiant(p('piecesEntretien'));
-    if (lotPieces !== null) return Response.json({ etat: 'ok', data: await piecesProposeesFacture(lotPieces) }, { headers: ENTETES });
+    if (lotPieces !== null) return Response.json({ etat: 'ok', data: (await piecesProposeesFacture(lotPieces)).map(pieceProposeeVue) }, { headers: ENTETES });
     // Sortie d'un ou plusieurs locataires (Arno, 19/10/2026) — LECTURE SEULE.
     // 🔴 Arno (20/11/2026, option B) — la page « Supprimer un/des locataire(s) » retrouve aussi les sorties déjà enregistrées.
     if (p('sortiesEnregistrees') !== null) {
@@ -847,6 +870,12 @@ async function postLocation(request: Request): Promise<Response> {
       }
       // 🔴 Arno (06/11/2026) — l'aperçu des mails d'une sortie (LECTURE : rien n'est écrit, rien ne part), pour le récapitulatif avant « Confirmer ».
       case 'apercu-sortie': {
+        // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 5) — l'aperçu rend les mails de sortie tels qu'ils partiraient (destinataires, objets,
+        //    textes). L'écran ne le demande que derrière « Faire sortir », réservé aux comptes de la Gestion : même droit, relu en base, que la
+        //    sortie elle-même (`sortie-locataires`). Avant, le seul droit Location suffisait à le lire en appelant la route.
+        if (await exigerCompteActif(request, 'gestion') !== null) {
+          return Response.json({ etat: 'refus', motif: MOTIF_SORTIE_GESTION }, { status: 403, headers: ENTETES });
+        }
         const occ = identifiant(corps.occupationId);
         if (occ === null) return incomplet();
         const sortants = Array.isArray(corps.sortants) ? (corps.sortants as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 20) : [];
