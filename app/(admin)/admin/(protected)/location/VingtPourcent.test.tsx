@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import type { SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
 import { nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences } from '../../../../lib/location/vingtPourcent';
+import { API_MODULES_SUIVI } from '../../../../lib/suivis/modulesSuivis';
 
 /* 🔴 (Arno, 05/12/2026, audit de la lenteur) les raccourcis lisent `?pastillesVingt=1` : les COMPTEURS calculés par le serveur sur la même lecture (`pastillesVingt`,
    sans les non-lus Gmail). Chaque simulation de ce fichier rend la lecture entière (`?vingtPourcent=1`) : la route légère y est traduite, avec les MÊMES fonctions
@@ -81,11 +82,21 @@ const RETARD = { ...LU.lignes[1], sortieId: 8, lotId: 8, locataires: ['RETARD R�
 const SANS_COPRO_MANQ = { cle: 'immeuble-c', coproprieteId: null, libelle: '9 rue C', immeuble: 'c', lotId: 9, manque: ['derniere_ago' as const, 'arrete' as const], locataires: ['SANS Copro'] };
 const SANS_COPRO = { ...LU.lignes[2], sortieId: 9, lotId: 9, locataires: ['SANS Copro'], logement: '9 rue C', copropriete: null, cleCopro: 'immeuble-c', immeuble: 'c' };
 let container: HTMLDivElement; let root: Root; let lectures: string[]; let donnees: SuiviVingtLu;
+/**
+ * 🔴🔴 (Arno, 06/12/2026) LES LECTURES DE L'ÉCRAN, SANS CELLE DE L'ÉTAT DES MODULES — chaque simulation de `fetch` note ses lectures par ICI.
+ * `InterrupteurModule.tsx` partage UNE lecture de `/api/admin/suivis/modules` entre tous les boutons d'une page et ne la refait que si elle a
+ * plus d'une seconde. Elle part donc, ou non, selon ce qui s'est joué AVANT : une épreuve jouée seule la voit toujours ; dans le fichier
+ * entier, seulement si la précédente date de plus d'une seconde. Six épreuves comptaient TOUTES les lectures (« la liste se relit » : 2) et
+ * dépendaient ainsi de l'ordre et de la vitesse de la machine — rouges à tous les coups jouées seules, rouges par intermittence en suite
+ * entière (constaté le 06/12/2026). L'état des modules se lit à part (il a ses propres épreuves) : il n'est jamais noté ici, et « 2 » veut
+ * dire, partout et toujours, deux lectures du suivi.
+ */
+const noter = (u: string | URL | Request): void => { const url = String(u); if (!url.startsWith(API_MODULES_SUIVI)) lectures.push(url); };
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); lectures = []; donnees = LU; fiche.mockClear();
   global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
     expect(init?.method ?? 'GET').toBe('GET'); // LECTURE SEULE
-    lectures.push(String(u));
+    noter(u);
     // 🔴 (Arno, 30/11/2026) « ce qui manque » à une sortie : la réponse du serveur, par LA fonction de l'écran (`infosADemander`) sur la ligne
     const infos = /vingtInfos=(\d+)/.exec(String(u));
     if (infos !== null) {
@@ -246,7 +257,7 @@ describe('🔴🔴 Arno (24/11/2026) — « Restitution faite » et « Restituti
       montantRestitue: 312.5, montantRetenuCharges: 40, commentaire: 'Virement _TEST', par: 'Arno Test', le: '2026-11-02 10:15' }] };
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
       if ((init?.method ?? 'GET') === 'POST') { posts.push(JSON.parse(String(init?.body)) as Record<string, unknown>); return { status: 200, json: async () => ({ etat: 'ok', data: { id: 1 } }) } as Response; }
-      lectures.push(String(u));
+      noter(u);
       return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
   });
@@ -300,7 +311,7 @@ describe('🔴 Arno (24/11/2026) — le mode essai de l’alerte par mail (🔴 
   it('« Voir le mail tel qu’il partirait » lit la route de l’écran (GET ?alerteVingtEssai=1) et montre l’objet et le texte ; aucun envoi', async () => {
     const methodes: string[] = [];
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
-      methodes.push(init?.method ?? 'GET'); lectures.push(String(u));
+      methodes.push(init?.method ?? 'GET'); noter(u);
       if (String(u).includes('alerteVingtEssai=1')) return { status: 200, json: async () => ({ etat: 'ok', data: { etat: 'essai', mail: { a: ['gestion@exemple.test'], objet: '[Urgent] 20 % à restituer — 1 locataire', texte: 'Bonjour,\n\n- LOC 1', nombre: 1 } } }) } as Response;
       return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
@@ -1242,7 +1253,7 @@ describe('🔴🔴 Arno (25/11/2026) — la confirmation avant d’enregistrer u
         await new Promise<void>((r) => { resoudre = r; }); // l'enregistrement « prend du temps » : un double clic tombe pendant l'envoi
         return { status: 200, json: async () => ({ etat: 'ok', data: { id: 1 } }) } as Response;
       }
-      lectures.push(String(u));
+      noter(u);
       return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
   });
@@ -1615,7 +1626,7 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
   const avecFils = (): void => {
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
       expect(init?.method ?? 'GET').toBe('GET'); // LECTURE SEULE
-      lectures.push(String(u));
+      noter(u);
       const f = /\/gestion\/fils\/(\d+)\/messages/.exec(String(u));
       if (f) return { ok: true, status: 200, json: async () => ({ messages: FILS[f[1]] ?? [] }) } as Response;
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
@@ -1666,7 +1677,7 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
   it('🔴 ouvert dans l’espace de la ligne : un REÇU déplié est marqué lu par la route de la messagerie générale (une fois), puis l’écran se relit — plus d’enveloppe ; un ENVOYÉ ne marque rien', async () => {
     const posts: string[] = [];
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
-      lectures.push(String(u));
+      noter(u);
       if ((init?.method ?? 'GET') === 'POST') {
         posts.push(`${String(u)} ${String(init!.body)}`);
         donnees = { ...LU, lignes: [{ ...LIGNE(), echanges: { ...LIGNE().echanges, nonLus: 0 } }] }; // la boîte de l'équipe : lu
@@ -1863,7 +1874,7 @@ describe('🔴🔴 Arno (25/11/2026, 22h06) — le montant des 20 % retenus', ()
     const posts: Record<string, unknown>[] = [];
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
       if ((init?.method ?? 'GET') === 'POST') { posts.push(JSON.parse(String(init!.body))); return { status: 200, json: async () => ({ etat: 'ok', data: {} }) } as Response; }
-      lectures.push(String(u));
+      noter(u);
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
     donnees = { ...LU, lignes: [{ ...LU.lignes[0], montantVingt: { montant: 400, origine: 'calcule', depot: 2000 } },
@@ -1941,7 +1952,7 @@ describe('🔴🔴 Arno (25/11/2026, 22h06) — « Faire restitution » : montan
       }
       // 🔴 (Arno, 27/11/2026, 22h17) le contexte d'écriture de la boîte Gestion, lu par la page de la Location (droit d'envoi simulé)
       if (url.includes('/api/admin/gestion/redaction')) return { ok: true, status: 200, json: async () => ({ ...(CONTEXTE_E as object), peutEnvoyer: droitEnvoi }) } as Response;
-      lectures.push(url);
+      noter(url);
       if (url.includes('partenairesRestitution=1')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { liste: [{ adresse: 'partenaire@exemple.test', libelle: 'ADHOC' }] } }) } as Response;
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
@@ -2151,7 +2162,7 @@ describe('🔴🔴 Arno (25/11/2026, 22h51) — les mails de la restitution dans
     donnees = { ...LU, restitutionDisponible: true, faites: [FAITE_R] };
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
       expect(init?.method ?? 'GET').toBe('GET'); // LECTURE SEULE
-      lectures.push(String(u));
+      noter(u);
       const f = /\/gestion\/fils\/(\d+)\/messages/.exec(String(u));
       if (f) return { ok: true, status: 200, json: async () => ({ messages: FILS_R[f[1]] ?? [] }) } as Response;
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
@@ -2260,7 +2271,7 @@ describe('🔴🔴 Arno (25/11/2026, 22h51) — « Restitutions faites » au for
     donnees = { ...LU, restitutionDisponible: true, faites: [FAITE_F] };
     global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
       if ((init?.method ?? 'GET') === 'POST') { posts.push(JSON.parse(String(init?.body)) as Record<string, unknown>); return { status: 200, json: async () => ({ etat: 'ok', data: { id: 1 } }) } as Response; }
-      lectures.push(String(u));
+      noter(u);
       if (/\/gestion\/fils\//.test(String(u))) return { ok: true, status: 200, json: async () => ({ messages: [] }) } as Response;
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
@@ -2385,7 +2396,7 @@ describe('🔴 Arno (25/11/2026, 23h42) — note interne et date de validation d
         if (url.includes('/gestion/envois')) { envois.push(b); return { ok: true, status: 200, json: async () => ({ ok: true, enFile: true }) } as Response; }
         gestes.push(b); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { id: 1 } }) } as Response;
       }
-      lectures.push(url);
+      noter(url);
       if (url.includes('partenairesRestitution=1')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { liste: [{ adresse: 'partenaire@exemple.test', libelle: 'ADHOC' }] } }) } as Response;
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
@@ -2621,7 +2632,7 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
         donnees = { ...donnees, lignes: donnees.lignes.map((x) => (x.sortieId === 6 ? { ...x, montantVingt: { montant: 412.5, origine: 'saisi' as const, depot: null } } : x)) };
         return { status: 200, json: async () => ({ etat: 'ok', data: {} }) } as Response;
       }
-      lectures.push(String(u));
+      noter(u);
       return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
     }) as unknown as typeof fetch;
     donnees = { ...LU, restitutionDisponible: true, lignes: [{ ...LU.lignes[2], montantVingt: null }] };
