@@ -43,8 +43,30 @@ async function compte(identifiant: string, prenom: string, nom: string): Promise
   return Number(rows[0].id);
 }
 
+/**
+ * 🔴🔴 (Arno, 06/12/2026) LE JOUR DES RENDEZ-VOUS DE CES ÉPREUVES : DANS TROIS JOURS, calculé à chaque passage (le jour de Paris).
+ * Depuis le 06/12/2026, un lien de réponse ne vaut plus après l'heure de début de son rendez-vous : avec la date fixe d'avant (21/10/2026),
+ * huit épreuves sur neuf rougissaient une fois ce jour passé. Les deux textes attendus qui citent la date sont recomposés par
+ * `dateEnLettres`, écrite ICI À LA MAIN (ses propres tables des jours et des mois, « 1er ») : elle ne passe par AUCUNE fonction de
+ * l'application (`jourMission`, `objetConfirmation`…), qu'elle sert justement à vérifier — et elle est elle-même tenue par des textes écrits
+ * en dur, dont celui de l'ancienne date (« mercredi 21 octobre 2026 »). Aucune vérification n'est assouplie.
+ */
+const AUJOURDHUI = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' }); // « AAAA-MM-JJ », le jour de Paris
+/** Trois jours de CALENDRIER plus tard (pas 72 heures : un changement d'heure ne décale jamais le jour). */
+const JOUR = ((): string => { const [a, m, j] = AUJOURDHUI.split('-').map(Number); return new Date(Date.UTC(a, m - 1, j + 3)).toISOString().slice(0, 10); })();
+const JOURS_FR = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOIS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** « mercredi 21 octobre 2026 » pour « 2026-10-21 » ; le premier du mois s'écrit « 1er ». */
+const dateEnLettres = (jour: string): string => {
+  const [a, m, j] = jour.split('-').map(Number);
+  return `${JOURS_FR[new Date(Date.UTC(a, m - 1, j)).getUTCDay()]} ${j === 1 ? '1er' : j} ${MOIS_FR[m - 1]} ${a}`;
+};
+/** La date des rendez-vous, telle que les mails doivent l'écrire : « Mercredi 21 octobre 2026 » (objet), « MERCREDI 21 OCTOBRE 2026 » (corps). */
+const DATE_OBJET = `${dateEnLettres(JOUR).charAt(0).toUpperCase()}${dateEnLettres(JOUR).slice(1)}`;
+const DATE_CORPS = dateEnLettres(JOUR).toUpperCase();
+
 const saisie = (o: Partial<SaisieTache> = {}): SaisieTache => ({
-  objet: '_TEST invités', jour: '2026-10-21', heure: '14:30', note: 'note', confieeA: CLAIRE, evenementId: null,
+  objet: '_TEST invités', jour: JOUR, heure: '14:30', note: 'note', confieeA: CLAIRE, evenementId: null,
   rappels: [{ sorte: 'avant', minutes: 60 }], ...o,
 });
 const jetonDe = (demandes: readonly DemandePosee[] | undefined, libelle: string): string => {
@@ -63,6 +85,24 @@ beforeAll(async () => {
 afterAll(async () => {
   await query(`UPDATE gestion_tache_reglage SET envoi_agenda = false WHERE id = 1`);
   await closePool();
+});
+
+describe('🔴 la date des rendez-vous de ces épreuves : calculée depuis aujourd’hui, écrite en lettres sans l’application', () => {
+  it('le jour est dans trois jours, donc à venir : les liens de réponse valent encore', () => {
+    expect(AUJOURDHUI).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(JOUR).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect((Date.parse(`${JOUR}T12:00:00Z`) - Date.parse(`${AUJOURDHUI}T12:00:00Z`)) / 86_400_000).toBe(3);
+    // le rendez-vous (14 h 30 à Paris, soit 12 h 30 ou 13 h 30 UTC) est toujours à plus de deux jours pleins de maintenant
+    expect(Date.parse(`${JOUR}T12:30:00Z`) - Date.now()).toBeGreaterThan(2 * 86_400_000);
+  });
+  it('la mise en lettres est tenue par des textes écrits en dur (dont l’ancienne date fixe de ces épreuves)', () => {
+    expect(dateEnLettres('2026-10-21')).toBe('mercredi 21 octobre 2026');
+    expect(dateEnLettres('2026-10-21').toUpperCase()).toBe('MERCREDI 21 OCTOBRE 2026');
+    expect(dateEnLettres('2027-01-01')).toBe('vendredi 1er janvier 2027');
+    expect(dateEnLettres('2028-02-29')).toBe('mardi 29 février 2028');
+    expect(dateEnLettres('2027-08-15').toUpperCase()).toBe('DIMANCHE 15 AOÛT 2027');
+    expect(dateEnLettres('2026-12-31')).toBe('jeudi 31 décembre 2026');
+  });
 });
 
 describe('🔴 trois invités, chacun son lien, sa réponse, son agenda', () => {
@@ -233,7 +273,7 @@ describe('🔴 LOT 3 — invitation et récapitulatif, même structure ; pièces
     expect(m.objet).toMatch(/^Tâche à accepter — /);
     expect(m.corps).toContain('Service Gestion — CRITERIMMO / Sans Vis-à-Vis');
     expect(m.corps).toContain('Invitation envoyée par Arno Jorel');
-    expect(m.corps).toContain('DATE DE LA MISSION : MERCREDI 21 OCTOBRE 2026 — 14 h 30 (1 h)');
+    expect(m.corps).toContain(`DATE DE LA MISSION : ${DATE_CORPS} — 14 h 30 (1 h)`);
     expect(m.corps).toContain('Apporter le plan');
     expect(m.corps).toContain('Vous êtes 3 invités : Claire Test, Emma Essai, Gaspard Essai.');
     expect(m.corps).toContain(`/tache/reponse?j=${encodeURIComponent(claire.jeton!)}&d=accepter`);
@@ -260,7 +300,7 @@ describe('🔴 LOT 3 — invitation et récapitulatif, même structure ; pièces
     expect(ENVOIS_FACTICES).toHaveLength(1);
     const conf = ENVOIS_FACTICES[0];
     expect(conf.a).toEqual([expect.stringMatching(/^gestion@/), 'a@sansvisavis.com']);
-    expect(conf.objet).toBe('Tâche acceptée par Claire Test — _TEST invités — Mercredi 21 octobre 2026 · 14 h 30');
+    expect(conf.objet).toBe(`Tâche acceptée par Claire Test — _TEST invités — ${DATE_OBJET} · 14 h 30`);
     expect(conf.messageId).toMatch(/^<tache-acceptation\./);
     expect(conf.corps.split('\n')[0]).toMatch(/^✓ ACCEPTÉE PAR CLAIRE TEST LE /);
     expect(conf.corps).toContain('Claire Test : ✓ Acceptée');
