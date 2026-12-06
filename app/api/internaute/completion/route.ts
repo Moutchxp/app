@@ -85,13 +85,19 @@ export async function POST(request: Request): Promise<Response> {
         // Secret manquant → émission indisponible pour ce parcours (le certificat reste re-émettable) ; ne bloque pas.
         console.error('[internaute] jeton d’émission indisponible', e);
       }
-      return NextResponse.json({ ok: true, cree: creeInternaute, complete: creeInternaute, projetId: projetCree, jetonEmission });
+      // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 2) — `cree` et `complete` ne disent plus si l'adresse mail était déjà cliente (ils
+      //    suivaient `creeInternaute`) : l'écran ne lit que `jetonEmission` et `projetId`. Même réponse dans les deux cas.
+      void creeInternaute;
+      return NextResponse.json({ ok: true, cree: true, complete: true, projetId: projetCree, jetonEmission });
     }
     // CAS 3 — aucun consentement : non-couplage. Certificat délivré, aucun profil.
     return NextResponse.json({ ok: true, cree: false, complete: false });
   } catch (e) {
     if (e instanceof ErreurEmailDuplique) {
-      return NextResponse.json({ ok: false, erreur: 'email déjà utilisé' }, { status: 409 });
+      // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 2) — la nouvelle adresse appartient à un AUTRE dossier : rien n'est écrit (inchangé), et la
+      //    réponse est celle d'une complétion réussie — elle disait « email déjà utilisé » (409), donc si une adresse est cliente, à qui tient un
+      //    jeton de 30 minutes. L'écran ne lit ni le statut ni ce corps (il ne lit que `jetonEmission` et `projetId`, absents ici comme avant).
+      return NextResponse.json({ ok: true, cree: false, complete: true });
     }
     if (e instanceof ErreurAucunConsentement) {
       return NextResponse.json({ ok: false, cree: false, erreur: 'au moins un consentement requis pour créer un profil' }, { status: 422 });

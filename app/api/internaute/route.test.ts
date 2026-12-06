@@ -103,7 +103,7 @@ describe('🔴 POST /api/internaute — exactement les bornes du formulaire (E12
       const envoye = corps({ adresseNormalisee: adresse, payload: { typeBien: 'Duplex', epoque: 'De 2001 à 2010', surface: '82', nbPieces: 4, cleAdresseBan: cle }, etage: 5, hauteurSousPlafondM: 3.2 });
       const res = await POST(requete(envoye));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true, cree: true, internauteId: 'uuid', projetId: 91, jetonRectification: 'JETON_RECT', jetonEmission: 'JETON_EMISSION' });
+      expect(await res.json()).toEqual({ ok: true, cree: true, projetId: 91, jetonRectification: 'JETON_RECT', jetonEmission: 'JETON_EMISSION' });
       expect(projetEnregistre()).toMatchObject({ adresseNormalisee: adresse, adresseSaisie: '12 Rue Victor Hugo 92600 Asnières-sur-Seine', etage: 5, hauteurSousPlafondM: 3.2,
         payload: { typeBien: 'Duplex', epoque: 'De 2001 à 2010', surface: '82', nbPieces: 4, cleAdresseBan: cle } });
     }
@@ -117,5 +117,36 @@ describe('🔴 POST /api/internaute — exactement les bornes du formulaire (E12
     adressesProches.mockRejectedValueOnce(new Error('timeout'));
     expect((await POST(requete(corps({ adresseNormalisee: 'adresse reçue' })))).status).toBe(200);
     expect(projetEnregistre().adresseNormalisee).toBe('adresse reçue');
+  });
+});
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 2) — l'identifiant interne du dossier ne sort plus. Pour une adresse mail déjà connue, c'était
+ * l'identifiant du dossier d'UN AUTRE qui partait vers qui avait tapé cette adresse. L'écran ne lit que les deux jetons et `projetId`.
+ */
+describe('🔴 POST /api/internaute — la réponse ne porte plus l’identifiant du dossier', () => {
+  const CORPS = { identite: { prenom: 'Ada', nom: 'Lovelace', email: 'ada@example.com', telephone: null }, consentements: [],
+    projet: { versionTunnel: 1, payload: {}, verdict: 'SANS_VIS_A_VIS', etage: 0, dernierEtage: false } };
+  beforeEach(() => {
+    signerJetonRectification.mockReset().mockResolvedValue('JETON_RECT');
+    signerJetonEmission.mockReset().mockResolvedValue('JETON_EMISSION');
+  });
+
+  it('ACCÈS BLOQUÉ : dossier NEUF comme dossier RÉUTILISÉ (adresse déjà cliente) → aucun `internauteId` dans le corps', async () => {
+    for (const creeInternaute of [true, false]) {
+      ingererProfil.mockReset().mockResolvedValue({ internauteId: 'uuid-du-dossier', projetId: 12, creeInternaute });
+      const corps = await (await POST(requete(CORPS))).json();
+      expect(corps).not.toHaveProperty('internauteId');
+      expect(JSON.stringify(corps)).not.toContain('uuid-du-dossier');
+    }
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : ce que l’écran lit (`lireIssueIngestion`) est le même qu’avant, dossier neuf ou réutilisé', async () => {
+    const { lireIssueIngestion } = await import('../../lib/tunnel/finTunnelConnecte');
+    ingererProfil.mockReset().mockResolvedValue({ internauteId: 'u', projetId: 12, creeInternaute: true });
+    expect(lireIssueIngestion(await (await POST(requete(CORPS))).json())).toEqual({ jetonRectification: 'JETON_RECT', jetonEmission: 'JETON_EMISSION', projetId: 12 });
+    ingererProfil.mockReset().mockResolvedValue({ internauteId: 'u', projetId: 13, creeInternaute: false });
+    // dossier réutilisé : pas de jeton de rectification (l'écran passe en lecture seule, comme avant), le jeton d'émission toujours
+    expect(lireIssueIngestion(await (await POST(requete(CORPS))).json())).toEqual({ jetonRectification: null, jetonEmission: 'JETON_EMISSION', projetId: 13 });
   });
 });

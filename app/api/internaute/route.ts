@@ -104,7 +104,9 @@ export async function POST(request: Request): Promise<Response> {
     }
     // `projetId` = id du projet créé à l'Écran A, exposé pour que la complétion de l'Écran B marque CETTE analyse
     // (`certificat_envoye`). Jamais dans l'URL ; l'IDOR est fermé côté complétion (WHERE id ET internaute_id du jeton).
-    return NextResponse.json({ ok: true, cree: true, internauteId, projetId, jetonRectification, jetonEmission });
+    // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 2) — l'identifiant interne du dossier ne sort plus : l'écran ne lit que les deux jetons et
+    //    `projetId` (`lireIssueIngestion`), et pour une adresse déjà connue c'était l'identifiant du dossier d'UN AUTRE qui partait.
+    return NextResponse.json({ ok: true, cree: true, projetId, jetonRectification, jetonEmission });
   } catch (e) {
     if (e instanceof ErreurAucunConsentement) {
       return NextResponse.json({ ok: false, cree: false, erreur: e.message }, { status: 422 });

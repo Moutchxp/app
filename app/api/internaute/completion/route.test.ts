@@ -113,3 +113,43 @@ describe('🔴 POST /api/internaute/completion (CAS 2) — l’adresse enregistr
     expect(ingererProfil.mock.calls[0][0]).toMatchObject({ identite: CORPS.identite, consentements: CORPS.consentements });
   });
 });
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 2) — la complétion ne dit plus si une adresse mail est déjà cliente : ni par `cree` /
+ * `complete` (sans jeton), ni par « email déjà utilisé » (avec jeton). L'écran ne lit que `jetonEmission` et `projetId`.
+ */
+describe('🔴 POST /api/internaute/completion — la réponse ne révèle plus qu’une adresse est cliente', () => {
+  it('ACCÈS BLOQUÉ (sans jeton) : adresse neuve ou déjà cliente → même corps, au jeton et au projet près', async () => {
+    auMoinsUnConsentement.mockReturnValue(true);
+    signerJetonEmission.mockResolvedValue('jeton-emission-mock');
+    const corps = async (creeInternaute: boolean) => {
+      ingererProfil.mockResolvedValue({ internauteId: 'i', projetId: 77, creeInternaute });
+      return (await POST(req({ ...CORPS }))).json();
+    };
+    const neuve = await corps(true);
+    const cliente = await corps(false);
+    expect(cliente).toEqual(neuve);
+    expect(neuve).toEqual({ ok: true, cree: true, complete: true, projetId: 77, jetonEmission: 'jeton-emission-mock' });
+  });
+
+  it('ACCÈS BLOQUÉ (avec jeton) : la nouvelle adresse est celle d’un AUTRE dossier → même réponse qu’une complétion réussie, rien de plus n’est écrit', async () => {
+    verifierJetonRectification.mockResolvedValue('internaute-a');
+    completerParcours.mockResolvedValue({ complete: true });
+    const reussie = await POST(req({ ...CORPS, jeton: 'JETON' }));
+    completerParcours.mockRejectedValue(new ErreurEmailDuplique());
+    const dejaPrise = await POST(req({ ...CORPS, jeton: 'JETON' }));
+    expect(dejaPrise.status).toBe(reussie.status);
+    expect(await dejaPrise.json()).toEqual(await reussie.json());
+    expect(ingererProfil).not.toHaveBeenCalled();
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : ce que l’écran lit d’une complétion (jeton d’émission, projet) est rendu comme avant ; les autres refus aussi', async () => {
+    verifierJetonRectification.mockResolvedValue('internaute-a');
+    completerParcours.mockResolvedValue({ complete: true });
+    expect(await (await POST(req({ ...CORPS, jeton: 'JETON' }))).json()).toEqual({ ok: true, cree: false, complete: true });
+    completerParcours.mockResolvedValue({ complete: false });
+    expect((await POST(req({ ...CORPS, jeton: 'JETON' }))).status).toBe(404); // dossier effacé : inchangé
+    verifierJetonRectification.mockResolvedValue(null);
+    expect((await POST(req({ ...CORPS, jeton: 'PÉRIMÉ' }))).status).toBe(401); // jeton invalide : inchangé
+  });
+});

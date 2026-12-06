@@ -2,6 +2,7 @@ import 'server-only';
 import { verifierJetonRectification } from '../../../lib/internaute/jetonRectification';
 import { validerRectification } from '../../../lib/internaute/rectification';
 import { rectifierInternaute, ErreurEmailDuplique } from '../../../lib/internaute/cycleVie';
+import { refusDeRythme } from '../../../lib/cadence/memoire';
 
 /**
  * PATCH /api/internaute/rectification — RECTIFICATION PUBLIQUE des coordonnées, fin de tunnel (module Internaute).
@@ -20,6 +21,11 @@ import { rectifierInternaute, ErreurEmailDuplique } from '../../../lib/internaut
 export const runtime = 'nodejs';
 
 export async function PATCH(request: Request): Promise<Response> {
+  // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; décision 2) — cette route n'avait AUCUNE limite : un seul jeton (valable 30 minutes) permettait d'y
+  //    essayer des adresses mail à la chaîne, la réponse « email déjà utilisé » disant lesquelles sont clientes. Même rythme borné que
+  //    l'enregistrement (`cadence/memoire.ts`). Aucun écran ne l'appelle depuis le 14/07/2026 : rien de visible ne change.
+  const tropVite = refusDeRythme('ingestion', request);
+  if (tropVite) return tropVite;
   let body: unknown;
   try {
     body = await request.json();
@@ -52,7 +58,8 @@ export async function PATCH(request: Request): Promise<Response> {
     return Response.json({ ok: true, rectifie: true });
   } catch (e) {
     if (e instanceof ErreurEmailDuplique) {
-      return Response.json({ ok: false, erreur: 'email déjà utilisé' }, { status: 409 });
+      // 🔴 (06/12/2026) l'adresse appartient à un autre dossier : rien n'est écrit (inchangé) ; la réponse ne le dit plus (celle d'une réussite)
+      return Response.json({ ok: true, rectifie: true });
     }
     console.error('[internaute] rectification publique échouée', e);
     return Response.json({ ok: false, erreur: 'rectification indisponible' }, { status: 503 });
