@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  assainirHtml, decoderEntites, echapperTexte, htmlVersTexte, htmlVide, styleSur, texteVersHtml, urlAcceptable,
+  assainirHtml, decoderEntites, echapperTexte, htmlVersTexte, htmlVide, styleSur, texteVersHtml, urlAcceptable, caractereDuCode, cheminImageSur,
 } from './htmlMail';
 
 /**
@@ -604,5 +604,62 @@ describe('🔒 un mail reçu n’apporte toujours NI code NI fuite', () => {
     for (const mauvais of ['javascript:x', 'vbscript:x', 'data:text/html;base64,PHN2Zz4=', 'file:///etc/passwd']) {
       expect(assainirHtml(`<a href="${mauvais}">x</a>`, 'reception')).not.toContain('href=');
     }
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — CE QU'UN MAIL REÇU DE N'IMPORTE QUI NE PEUT PLUS FAIRE
+   ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+describe('🔴 audit du 06/12/2026 — un mail piégé ne fait plus échouer l’assainissement', () => {
+  it.each([
+    ['<p>&#1114112;</p>', 'entité décimale au-delà d’Unicode'],
+    ['<p>&#x110000;</p>', 'entité hexadécimale au-delà d’Unicode'],
+    ['<p>&#99999999999999999999999999;</p>', 'nombre démesuré'],
+    ['<p>&#xFFFFFFFFFFFFFFFFFFFFFFFF;</p>', 'hexadécimal démesuré'],
+    ['<a href="&#1114112;https://exemple.fr">x</a>', 'dans une adresse de lien'],
+    ['<img src="&#x110000;cid:a@b">', 'dans une adresse d’image'],
+    ['<p style="color:&#1114112;red">x</p>', 'dans un style'],
+  ])('« %s » (%s) : aucun plantage, le reste du mail est rendu', (html) => {
+    expect(() => assainirHtml(`<p>avant</p>${html}<p>après</p>`)).not.toThrow();
+    const r = assainirHtml(`<p>avant</p>${html}<p>après</p>`);
+    expect(r).toContain('avant');
+    expect(r).toContain('après');
+  });
+
+  it('un code impossible devient « � », un code ordinaire reste ce qu’il était', () => {
+    expect(caractereDuCode(1114112)).toBe('�');
+    expect(caractereDuCode(Number.NaN)).toBe('�');
+    expect(caractereDuCode(Infinity)).toBe('�');
+    expect(caractereDuCode(-1)).toBe('�');
+    expect(caractereDuCode(233)).toBe('é');
+    expect(caractereDuCode(0x1f600)).toBe('😀');
+    expect(decoderEntites('caf&#233; &#x20AC; &#1114112;')).toBe('café € �');
+  });
+});
+
+describe('🔴 audit du 06/12/2026 — l’image d’un mail ne peut viser que la route de la signature, sous sa forme exacte', () => {
+  it.each([
+    '/api/admin/gestion/signature/image/../../messages/123/original',
+    '/api/admin/gestion/signature/image/../../../comptes',
+    '/api/admin/gestion/signature/image\\..\\..\\fils\\1\\lecture',
+    '/api/admin/gestion/signature/image/%2e%2e/%2e%2e/messages/1/archive',
+    '/api/admin/gestion/signature/imageAutre?rang=0',
+    '/api/admin/gestion/signature/image?rang=0&x=/../../',
+    '/api/admin/gestion/signature/image?rang=0#/../..',
+    '/api/admin/gestion/signature/image',
+    '/api/admin/gestion/signature/image?rang=-1',
+    '/api/admin/gestion/signature/image?rang=12345',
+    '/api/admin/gestion/signature/image/&#46;&#46;/&#46;&#46;/messages/1/original',
+  ])('refuse « %s » : l’image perd son adresse', (src) => {
+    expect(cheminImageSur(src)).toBe(false);
+    expect(assainirHtml(`<p>logo</p><img src="${src}" alt="logo">`)).not.toContain('src=');
+  });
+
+  it('garde l’image de la signature et les adresses ordinaires', () => {
+    expect(cheminImageSur('/api/admin/gestion/signature/image?rang=0')).toBe(true);
+    expect(cheminImageSur('/api/admin/gestion/signature/image?rang=12')).toBe(true);
+    expect(assainirHtml('<img src="/api/admin/gestion/signature/image?rang=2" alt="logo">')).toContain('src="/api/admin/gestion/signature/image?rang=2"');
+    expect(assainirHtml('<img src="https://exemple.fr/logo.png" alt="logo">')).toContain('src="https://exemple.fr/logo.png"');
+    expect(assainirHtml('<img src="cid:image001@exemple" alt="logo">')).toContain('src="cid:image001@exemple"');
   });
 });

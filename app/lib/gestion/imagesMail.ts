@@ -104,7 +104,10 @@ export function identifiantCid(src: string): string | null {
   const s = (src ?? '').trim();
   if (!/^cid:/i.test(s)) return null;
   const nu = s.slice(4).trim().replace(/^</, '').replace(/>$/, '').trim();
-  return nu === '' ? null : decodeURIComponent(nu);
+  if (nu === '') return null;
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — `decodeURIComponent` LÈVE sur un « % » mal formé (`cid:%`) : un mail piégé rendait l'échange
+  //    inouvrable. Un identifiant illisible est gardé tel quel (il ne désignera simplement aucune pièce).
+  try { return decodeURIComponent(nu); } catch { return nu; }
 }
 
 /** Une adresse DISTANTE, qu'il faudra relayer ? `data:` ne l'est pas (elle porte ses propres octets). */

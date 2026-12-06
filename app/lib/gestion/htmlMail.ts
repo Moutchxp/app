@@ -241,11 +241,20 @@ const PROTOCOLES_LIEN = ['http://', 'https://', 'mailto:', 'tel:'];
 export const CHEMIN_IMAGE_SIGNATURE = '/api/admin/gestion/signature/image';
 const PROTOCOLES_IMAGE = ['http://', 'https://', 'cid:', 'data:image/', CHEMIN_IMAGE_SIGNATURE];
 
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — LE CARACTÈRE D'UNE ENTITÉ NUMÉRIQUE, SANS JAMAIS LEVER. `String.fromCodePoint` LÈVE au-delà de
+ * U+10FFFF : un mail contenant `&#1114112;` (n'importe qui peut l'envoyer) faisait échouer l'assainissement — l'échange ne s'ouvrait plus
+ * (erreur 503) et le lot de propositions de rattachement où il était chargé échouait en entier. Un code impossible devient « � ». PUR.
+ */
+export function caractereDuCode(code: number): string {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\uFFFD';
+}
+
 /** Décode les entités qu'on doit comprendre pour juger une URL (et seulement celles-là). PUR. */
 function decoderPourJuger(v: string): string {
   return v
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => caractereDuCode(parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_, d: string) => caractereDuCode(Number(d)))
     .replace(/&colon;?/gi, ':')
     .replace(/&tab;?/gi, '\t')
     .replace(/&newline;?/gi, '\n')
@@ -266,6 +275,21 @@ export function urlAcceptable(brut: string, protocoles: readonly string[] = PROT
   const v = decoderPourJuger(brut).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
   if (v === '') return false;
   return protocoles.some((p) => v.startsWith(p));
+}
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — LE SEUL CHEMIN RELATIF D'IMAGE ADMIS L'EST SOUS SA FORME EXACTE. PUR.
+ *
+ * `urlAcceptable` compare un DÉBUT : `/api/admin/gestion/signature/image/../../messages/123/original` commence bien par le chemin de la
+ * signature, et le navigateur résout les « .. » — un mail reçu faisait ainsi appeler, à son ouverture et avec la session du lecteur, la
+ * route de l'admin de son choix (l'encadré de `CHEMIN_IMAGE_SIGNATURE` dit justement qu'on n'ouvre que ce chemin-là). Une adresse qui
+ * commence par « / » n'est donc admise que si elle est EXACTEMENT `…/signature/image?rang=<nombre>` ; les adresses absolues (http, https,
+ * cid, data) restent jugées par `urlAcceptable`.
+ */
+export function cheminImageSur(brut: string): boolean {
+  const v = decoderPourJuger(brut).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
+  if (!v.startsWith('/')) return true;
+  return /^\/api\/admin\/gestion\/signature\/image\?rang=\d{1,3}$/.test(v);
 }
 
 /**
@@ -331,7 +355,7 @@ function attributsSurs(balise: string, brut: string, profil: ProfilHtml = 'ecrit
     }
     if (!permis.includes(nom)) continue;
     if (nom === 'href' && !urlAcceptable(valeur)) continue;
-    if (nom === 'src' && !urlAcceptable(valeur, PROTOCOLES_IMAGE)) continue;
+    if (nom === 'src' && (!urlAcceptable(valeur, PROTOCOLES_IMAGE) || !cheminImageSur(valeur))) continue;
     /**
      * ══ 🔴 UNE DIMENSION PEUT S'ÉCRIRE AVEC DES DÉCIMALES — RÈGLE RÉÉCRITE LE 29/09/2026 ══════════════════════
      *
@@ -523,8 +547,8 @@ const ENTITES: Record<string, string> = {
 /** Décode les entités d'un TEXTE déjà extrait. PUR. */
 export function decoderEntites(v: string): string {
   return v
-    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => caractereDuCode(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => caractereDuCode(Number(d)))
     .replace(/&([a-z]+);/gi, (t, n: string) => ENTITES[n.toLowerCase()] ?? t);
 }
 

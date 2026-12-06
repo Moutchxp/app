@@ -197,3 +197,17 @@ describe('🔴🔴 le relais refuse tout ce qui n’est pas une image publique',
     expect(typeImageAcceptable(null)).toBe(false);
   });
 });
+
+describe('🔴 audit du 06/12/2026 — un identifiant d’image interne mal formé ne fait plus rien échouer', () => {
+  it.each(['cid:%', 'cid:%E0%A4%A', 'cid:<%zz@exemple>', 'cid:100%'])('« %s » : aucun plantage', async (src) => {
+    const { identifiantCid } = await import('./imagesMail');
+    expect(() => identifiantCid(src)).not.toThrow();
+    expect(typeof identifiantCid(src)).toBe('string');
+  });
+  it('un identifiant ordinaire est lu comme avant', async () => {
+    const { identifiantCid } = await import('./imagesMail');
+    expect(identifiantCid('cid:image001.png@01DB')).toBe('image001.png@01DB');
+    expect(identifiantCid('cid:<a%20b@x>')).toBe('a b@x');
+    expect(identifiantCid('https://exemple.fr/a.png')).toBeNull();
+  });
+});

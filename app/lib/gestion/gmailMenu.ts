@@ -1,3 +1,4 @@
+import { idPourRechercheGmail } from './idMessageGmail';
 /**
  * LOT 5-FIDÈLE — LE MENU « ⋮ » D'UN MESSAGE, À L'IDENTIQUE DE GMAIL. Module PUR : aucun import, aucune base, aucun
  * réseau. Il décide de l'ORDRE, des MOTS et de ce que chaque entrée fait réellement — rien d'autre.
@@ -128,8 +129,9 @@ export function lienGmail(
   if (auth === '') return null;
   const fil = (o.gmailThreadId ?? '').trim();
   if (fil !== '') return `${GMAIL}?authuser=${auth}#all/${encodeURIComponent(fil)}`;
-  const mid = (o.messageIdRfc ?? '').trim().replace(/^</, '').replace(/>$/, '');
-  if (mid === '') return null;
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — même règle que la recherche côté serveur : un identifiant qui élargirait la recherche n'est pas cherché
+  const mid = idPourRechercheGmail(o.messageIdRfc);
+  if (mid === null) return null;
   return `${GMAIL}?authuser=${auth}#search/${encodeURIComponent(`rfc822msgid:${mid}`)}`;
 }
 

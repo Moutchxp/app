@@ -94,7 +94,13 @@ export function cssDuMailFiltre(css: string | null | undefined): string {
     .replace(RE_URL_EXTERNE, 'none')
     .replace(RE_DANGER, '')
     // 🔴 AUCUNE SORTIE DE LA BALISE : ni `</style>`, ni une ouverture de balise quelconque.
-    .replace(/<\/?[a-zA-Z]/g, '')
+    // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — l'ancien filtre retirait « < suivi d'une lettre » EN UNE PASSE : `<</x/style>` redevenait
+    //    `</style>` une fois `</x` retiré, et le mail écrivait derrière notre balise le HTML de son choix (images vers nos propres routes
+    //    avec la session du lecteur, faux contenu) — sans script, le bac à sable et la CSP tenant. Désormais il ne reste AUCUN « < » dans
+    //    la feuille : les marques de commentaire HTML (`<!--`, `-->`, qu'Outlook met autour de ses styles et que CSS ignore) sont retirées,
+    //    puis tout « < » restant est écrit sous sa forme CSS échappée (`\3c `), qui ne peut ni ouvrir ni fermer une balise.
+    .replace(/<!--|-->/g, '')
+    .replace(/</g, '\\3c ')
     .trim();
 }
 

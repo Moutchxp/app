@@ -878,8 +878,13 @@ export async function lireMessagesDuFil(
    * c'est le MÊME chemin, appelé au même endroit de la chaîne. Le faire seulement à l'ouverture obligerait le
    * message déplié d'emblée à repasser par le réseau pour rien.
    */
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — un message dont le HTML ne se laisse pas assainir ne doit plus faire échouer TOUT l'échange : il est
+  //    rendu sans HTML (son texte s'affiche), et l'incident est écrit au journal du serveur (le numéro du message seulement).
   const htmlDernier = await Promise.all(rows.map(async (m) => [
-    m.message_id, m.corps_html === null ? null : await htmlPourLEcran(m.message_id, m.corps_html),
+    m.message_id, m.corps_html === null ? null : await htmlPourLEcran(m.message_id, m.corps_html).catch((e: unknown) => {
+      console.error('[gestion] HTML du message impossible à préparer', { messageId: m.message_id, erreur: (e as Error)?.name ?? 'Erreur' });
+      return null;
+    }),
   ] as const));
   const parHtml = new Map(htmlDernier);
 

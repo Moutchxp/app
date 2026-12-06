@@ -31,6 +31,7 @@
  */
 import { query } from '../db/client';
 import { normaliserMessageId, type Resultat } from './google';
+import { idPourRechercheGmail } from './idMessageGmail';
 
 /** Combien de messages non lus on accepte de rapprocher. Au-delà, on le DIT plutôt que de faire attendre. */
 export const PLAFOND_NON_LUS = 200;
@@ -326,7 +327,8 @@ export interface DepsNonLusCibles {
 const BASE_GMAIL = '/gmail/v1/users/me';
 
 export async function nonLusDesMessages(deps: DepsNonLusCibles, cibles: readonly MessageACiblerGmail[]): Promise<Set<number> | null> {
-  const avecCle = cibles.filter((c) => normaliserMessageId(c.messageIdRfc) !== null);
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — seuls les identifiants qui ne peuvent pas élargir une recherche Gmail sont cherchés (`idMessageGmail.ts`)
+  const avecCle = cibles.filter((c) => normaliserMessageId(c.messageIdRfc) !== null && ((c.threadId !== null && c.threadId !== '') || idPourRechercheGmail(c.messageIdRfc) !== null));
   if (avecCle.length === 0) return new Set();
   const jeton = await deps.jeton();
   if (jeton === null) return null;

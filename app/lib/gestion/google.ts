@@ -322,8 +322,12 @@ export const LIBELLE_RECEPTION = 'INBOX';
 export async function chercherParMessageId(
   accessToken: string, messageIdRfc: string, deps: DepsGoogle,
 ): Promise<Resultat<MessageGmail | null>> {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — un identifiant qui porterait un blanc, un guillemet, une parenthèse ou une accolade (l'en-tête est
+  //    écrit par l'expéditeur) élargirait la recherche à d'autres messages de la boîte : il n'est pas cherché (`idMessageGmail.ts`).
+  //    Ce fichier ne s'autorise qu'UN import (la garde des effets réels) : la règle est donc recopiée ici, et l'épreuve
+  //    `idMessageGmail.test.ts` vérifie que les deux écritures refusent et gardent les mêmes identifiants.
   const nu = messageIdRfc.trim().replace(/^</, '').replace(/>$/, '');
-  if (nu === '') return { ok: true, valeur: null };
+  if (nu === '' || nu.length > 998 || !/^[^\s"(){}<>\\]+$/.test(nu)) return { ok: true, valeur: null };
   /**
    * ══ 🔴 « in:anywhere » — CORRECTION DU 27/09/2026, MESURÉE ═══════════════════════════════════════════════════
    * La recherche Gmail EXCLUT LE SPAM ET LA CORBEILLE par défaut. Un avis de non-remise rangé par Gmail dans la

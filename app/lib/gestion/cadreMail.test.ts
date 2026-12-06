@@ -115,6 +115,44 @@ describe('🔴🔴 le CSS d’en-tête d’un mail, filtré', () => {
     expect(documentDuCadre({ corpsAssaini: '<p>x</p>', cssDuMail: s })).not.toContain('<script');
   });
 
+  /**
+   * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — LE CONTOURNEMENT CONSTATÉ. L'ancien filtre retirait « < suivi d'une lettre » en UNE passe :
+   * `<</x/style>` redevenait `</style>`, et le mail écrivait derrière notre balise le HTML de son choix — des images pointées sur nos
+   * propres routes (appelées avec la session du lecteur), un faux contenu. Plus AUCUN « < » ne sort du filtre, quelle que soit l'écriture.
+   */
+  it.each([
+    ['.a{}<</x/style><<ximg src="/api/admin/gestion/messages/1/original">', 'une lettre glissée après le premier chevron'],
+    ['.a{}<<//style><<//script>', 'chevrons doublés'],
+    ['.a{}<<<aa/style><<<aa/a/style>', 'plusieurs passes nécessaires à l’ancien filtre'],
+    ['.a{}</<astyle><<a/ostyle>', 'balise recomposée par suppression'],
+    ['.a{}< /style ><\n/style><\t/style>', 'espaces et retours à la ligne'],
+    ['.a{}<!--</style--><!</style>', 'par les marques de commentaire'],
+    ['.a{}</STYLE><Svg><A href="https://exemple.org">x</A></Svg>', 'majuscules, lien SVG'],
+    ['<</x/style><<ximg src=x><<xsvg><<xa href=https://exemple.org target=_self>cliquez', 'le scénario complet'],
+  ])('🔴🔴 « %s » (%s) : aucun chevron ouvrant ne reste, la balise <style> ne peut pas être refermée', (css) => {
+    const s = cssDuMailFiltre(css);
+    expect(s).not.toContain('<');
+    const doc = documentDuCadre({ corpsAssaini: '<p>le corps</p>', cssDuMail: s });
+    // le document garde EXACTEMENT ses deux blocs de style (le nôtre, celui du mail) et aucune balise venue du mail
+    expect(doc.match(/<\/style>/gi)).toHaveLength(2);
+    expect(doc.match(/<style>/gi)).toHaveLength(2);
+    for (const balise of ['<img', '<svg', '<a ', '<script', '<iframe', '<form', '<base', '<meta http-equiv="refresh"', '<link']) {
+      expect(doc.toLowerCase().split('</head>')[0].replace('<meta http-equiv="content-security-policy"', '').replace('<base target="_blank">', '')).not.toContain(balise);
+    }
+  });
+
+  it('les styles d’un mail Outlook (enveloppés dans un commentaire HTML) gardent toutes leurs règles', () => {
+    const s = cssDuMailFiltre('<!--\n/* Font Definitions */\n.MsoNormal{margin:0cm;font-size:11pt}\na:link{color:blue}\n-->');
+    expect(s).toContain('.MsoNormal{margin:0cm;font-size:11pt}');
+    expect(s).toContain('a:link{color:blue}');
+    expect(s).not.toContain('<!--');
+    expect(s).not.toContain('-->');
+  });
+
+  it('un « < » légitime dans une feuille (texte généré) reste lisible par CSS, sous sa forme échappée', () => {
+    expect(cssDuMailFiltre('.a::before{content:"a < b"}')).toBe('.a::before{content:"a \\3c  b"}');
+  });
+
   it('⚠️ un mail sans <style> rend une chaîne vide, jamais `null`', () => {
     expect(stylesDuMail('<p>bonjour</p>')).toBe('');
     expect(stylesDuMail(null)).toBe('');

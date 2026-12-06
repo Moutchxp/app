@@ -84,12 +84,15 @@ function chercherFinAnnuaire(o: Buffer): number {
 
 // ── ② LE XML, LU AU STRICT NÉCESSAIRE ─────────────────────────────────────────────────────────────────────────────
 
+/** Le caractère d'une entité numérique, sans jamais lever (un code au-delà d'U+10FFFF devient « � » : `String.fromCodePoint` lèverait). PUR. */
+const caractereDuCode = (code: number): string => (Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\uFFFD');
+
 /** Les cinq entités XML, plus les références numériques. Aucune entité personnalisée n'est résolue — une DTD
  *  externe ne doit JAMAIS être suivie (c'est par là qu'on fait lire /etc/passwd à un lecteur naïf). */
 function decoderEntites(s: string): string {
   return s
-    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => caractereDuCode(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => caractereDuCode(Number(d)))
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&');   // en DERNIER, sinon « &amp;lt; » se décode deux fois
