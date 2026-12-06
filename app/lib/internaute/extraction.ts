@@ -8,6 +8,7 @@
  */
 import type { CleFinalite } from './textesConsentement';
 import { FINALITES_SEED } from './consentement';
+import { formuleDeTableur } from './saisieSure';
 
 /** F1 (recontact interne) : le SEUL statut portant un opt-out dédié (`opposition_recontact`) + défaut du picker géo. */
 export const FINALITE_F1: CleFinalite = FINALITES_SEED.recontactInterne;
@@ -387,7 +388,10 @@ export const COLONNES_EXPORT: ReadonlyArray<{ entete: string; cle: keyof LignePr
 /** Échappe une valeur CSV (RFC 4180) : entoure de guillemets si nécessaire, double les guillemets internes. */
 function champCsv(v: unknown): string {
   if (v === null || v === undefined) return '';
-  const s = String(v);
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — une valeur saisie par un visiteur (prénom, nom, motif) qui commence comme une FORMULE serait
+  //    calculée par le tableur de qui ouvre l'export. Elle est précédée d'une apostrophe : affichée, jamais calculée (`saisieSure.ts`).
+  const brut = String(v);
+  const s = formuleDeTableur(brut) ? `'${brut}` : brut;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

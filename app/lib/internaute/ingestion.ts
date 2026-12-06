@@ -9,6 +9,7 @@
 import { FINALITE_SERVICE, texteExiste, type CleFinalite } from './textesConsentement';
 import { normaliserCasseNom } from './casseNom';
 import { hauteurVision } from '../svv/config';
+import { adresseAdmissible, emailAdmissible, nomAdmissible, payloadAdmissible, telephoneAdmissible } from './saisieSure';
 
 /** Un choix de consentement ACCEPTÉ (le front n'envoie que les cases cochées). */
 export interface ChoixConsentement {
@@ -118,6 +119,12 @@ export function validerCorpsIngestion(
       erreurs.push('email invalide');
     }
     if (identiteBrut.telephone != null && typeof identiteBrut.telephone !== 'string') erreurs.push('telephone invalide');
+    // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — route PUBLIQUE : ce qui est saisi part dans un mail de l'agence (« Bonjour <prénom>, »), dans
+    //    l'export des internautes et sur le certificat. Une seule ligne, une longueur bornée, aucun lien ni balise (`saisieSure.ts`).
+    if (chaineNonVide(identiteBrut.prenom) && !nomAdmissible(identiteBrut.prenom)) erreurs.push('prenom invalide');
+    if (chaineNonVide(identiteBrut.nom) && !nomAdmissible(identiteBrut.nom)) erreurs.push('nom invalide');
+    if (chaineNonVide(identiteBrut.email) && !emailAdmissible(identiteBrut.email) && !erreurs.includes('email invalide')) erreurs.push('email invalide');
+    if (chaineNonVide(identiteBrut.telephone) && !telephoneAdmissible(identiteBrut.telephone)) erreurs.push('telephone invalide');
     if (erreurs.length === 0) {
       identite.prenom = normaliserCasseNom((identiteBrut.prenom as string).trim());
       identite.nom = normaliserCasseNom((identiteBrut.nom as string).trim());
@@ -153,6 +160,11 @@ export function validerCorpsIngestion(
   } else {
     if (typeof projetBrut.versionTunnel !== 'number') erreurs.push('versionTunnel requis');
     if (!estObjet(projetBrut.payload)) erreurs.push('payload doit être un objet');
+    else if (!payloadAdmissible(projetBrut.payload)) erreurs.push('payload trop volumineux');
+    // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — l'adresse est un texte libre imprimé sur le certificat : une ligne, 300 caractères au plus.
+    for (const cle of ['adresseSaisie', 'adresseNormalisee'] as const) {
+      if (typeof projetBrut[cle] === 'string' && !adresseAdmissible(projetBrut[cle] as string)) erreurs.push(`${cle} invalide`);
+    }
     if (projetBrut.verdict != null && !(typeof projetBrut.verdict === 'string' && VERDICTS.has(projetBrut.verdict)))
       erreurs.push('verdict invalide');
     if (!nombreOuNull(projetBrut.score ?? null)) erreurs.push('score invalide');

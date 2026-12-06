@@ -5,6 +5,8 @@
  * ne touche QUE l'identité (A) : jamais les preuves de consentement (B, append-only), jamais le moteur.
  */
 import { normaliserCasseNom } from './casseNom';
+// 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — les mêmes règles qu'à l'enregistrement : une ligne, longueur bornée, aucun lien ni balise.
+import { emailAdmissible, nomAdmissible, telephoneAdmissible } from './saisieSure';
 
 /** Champs d'identité rectifiables. Seuls les champs FOURNIS sont mis à jour (patch partiel). `telephone: null` efface le numéro. */
 export interface ChampsRectification {
@@ -29,20 +31,20 @@ export function validerRectification(
   const champs: ChampsRectification = {};
 
   if ('prenom' in b) {
-    if (typeof b.prenom === 'string' && b.prenom.trim() !== '') champs.prenom = normaliserCasseNom(b.prenom.trim());
+    if (typeof b.prenom === 'string' && b.prenom.trim() !== '' && nomAdmissible(b.prenom)) champs.prenom = normaliserCasseNom(b.prenom.trim());
     else erreurs.push('prenom invalide');
   }
   if ('nom' in b) {
-    if (typeof b.nom === 'string' && b.nom.trim() !== '') champs.nom = normaliserCasseNom(b.nom.trim());
+    if (typeof b.nom === 'string' && b.nom.trim() !== '' && nomAdmissible(b.nom)) champs.nom = normaliserCasseNom(b.nom.trim());
     else erreurs.push('nom invalide');
   }
   if ('email' in b) {
-    if (typeof b.email === 'string' && EMAIL.test(b.email.trim())) champs.email = b.email.trim();
+    if (typeof b.email === 'string' && EMAIL.test(b.email.trim()) && emailAdmissible(b.email)) champs.email = b.email.trim();
     else erreurs.push('email invalide');
   }
   if ('telephone' in b) {
     if (b.telephone === null) champs.telephone = null;
-    else if (typeof b.telephone === 'string' && b.telephone.trim() !== '') champs.telephone = b.telephone.trim();
+    else if (typeof b.telephone === 'string' && b.telephone.trim() !== '' && telephoneAdmissible(b.telephone)) champs.telephone = b.telephone.trim();
     else erreurs.push('telephone invalide');
   }
 
