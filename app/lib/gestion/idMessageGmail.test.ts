@@ -47,14 +47,15 @@ describe('un identifiant de message qui élargirait une recherche Gmail n’est 
   });
 
   it('`chercherParMessageId` : un identifiant réel est cherché seul, tel quel', async () => {
-    const fetchGmail = vi.fn(async () => new Response(JSON.stringify({ messages: [{ id: 'm1', threadId: 't1' }] }), { status: 200 }));
+    const fetchGmail = vi.fn(async (_url: string, _init?: unknown) => new Response(JSON.stringify({ messages: [{ id: 'm1', threadId: 't1' }] }), { status: 200 }));
     const r = await chercherParMessageId('jeton', '<id.reel@exemple.fr>', { fetch: fetchGmail } as never);
     expect(r).toEqual({ ok: true, valeur: { id: 'm1', threadId: 't1', libelles: [] } });
     const url = new URL(String(fetchGmail.mock.calls[0][0]));
     expect(url.searchParams.get('q')).toBe('in:anywhere rfc822msgid:id.reel@exemple.fr');
   });
 
-  it('le lien « ouvrir dans Gmail » n’est pas proposé pour un identifiant piégé', () => {
+  it('le lien « ouvrir dans Gmail » n’est pas proposé pour un identifiant piégé (règle recopiée : mêmes décisions)', () => {
+    for (const id of PIEGES) expect(lienGmail('gestion@criterimmo.fr', { messageIdRfc: id })).toBeNull();
     expect(lienGmail('gestion@criterimmo.fr', { messageIdRfc: '<a@b> OR is:unread>' })).toBeNull();
     expect(lienGmail('gestion@criterimmo.fr', { messageIdRfc: '<id.reel@exemple.fr>' })).toContain('rfc822msgid%3Aid.reel%40exemple.fr');
   });
