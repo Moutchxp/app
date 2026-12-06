@@ -1,8 +1,6 @@
 import { chaineParents, chercherDossiers, nomDuDrive, NOM_GENERIQUE_RACINE_DRIVE } from './drive';
 import { racineRemontee, type SorteRacine } from './arriveeArbre';
-import {
-  DOSSIER_INTERDIT_LECTURE, indexerMaillons, peutCreerDossier, peutDeposer, peutJoindre, type Maillon,
-} from './driveLectureFichier';
+import { DOSSIER_INTERDIT_LECTURE, indexerMaillons, peutCreerDossier, peutDeposer, peutJoindre, type Maillon, idsInterditsDeclares } from './driveLectureFichier';
 // LOT APERCU-RAPIDE — la chaîne d'un DOSSIER est mémorisée 60 s : elle est la même pour tous ses fichiers.
 import { chaineDuDossierMemo, metadonneesMemo, nomDuDriveMemo } from './driveMemoire';
 
@@ -257,7 +255,11 @@ export async function idsProteges(
   const trouves = await chercherDossiers(jeton, DOSSIER_INTERDIT_LECTURE, { fetch }, 25);
   if (!trouves.ok) return null;
   // ⚠️ `name contains` ne sait pas faire d'égalité : on filtre nous-mêmes, sur le nom exact.
-  const exacts = trouves.valeur.filter((d) => d.nom.trim().toLowerCase() === DOSSIER_INTERDIT_LECTURE.toLowerCase());
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — PLUS les dossiers déclarés par leur IDENTIFIANT (`GESTION_DRIVE_IDS_INTERDITS`) : renommée dans Drive,
+  //    l'archive ne se trouve plus par son nom, mais elle reste protégée (déplacement et corbeille) par son identifiant.
+  const parNom = trouves.valeur.filter((d) => d.nom.trim().toLowerCase() === DOSSIER_INTERDIT_LECTURE.toLowerCase());
+  const declares = [...idsInterditsDeclares()].filter((id) => !parNom.some((d) => d.id === id)).map((id) => ({ id }));
+  const exacts: { id: string }[] = [...parNom, ...declares];
   if (exacts.length === 0) return null;   // on n'a pas trouvé l'archive : on ne sait pas, donc on refusera
 
   const proteges = new Set<string>();

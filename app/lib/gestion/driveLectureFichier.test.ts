@@ -150,3 +150,55 @@ describe('garanties STATIQUES', () => {
     expect(/force|bypass|ignorer|sauf si|override/i.test(src)).toBe(false);
   });
 });
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — LE DOSSIER RENOMMÉ. Le garde reconnaît l'archive à son NOM : renommée dans Drive, elle
+   ne serait plus reconnue. Déclarée aussi par son IDENTIFIANT (`GESTION_DRIVE_IDS_INTERDITS`), elle reste interdite quel que soit son nom.
+   ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+describe('🔴 audit du 06/12/2026 — l’archive renommée dans Drive reste interdite quand son identifiant est déclaré', async () => {
+  const { afterEach, vi } = await import('vitest');
+  const { idsInterditsDeclares, peutCreerDossier, peutDeposer, situer, VARIABLE_IDS_INTERDITS } = await import('./driveLectureFichier');
+  const ID_ARCHIVE = '1AbCdEfGhIjKlMnOpQrStUvWxYz_0123';
+  /** La même arborescence, l'archive RENOMMÉE (son identifiant, lui, n'a pas changé). */
+  const RENOMME = maillons(
+    { id: 'drive', nom: 'GESTION LOCATIVE', parentId: null },
+    { id: ID_ARCHIVE, nom: 'Archives clients 2015-2024', parentId: 'drive' },
+    { id: '2019', nom: '2019', parentId: ID_ARCHIVE },
+    { id: 'dupont', nom: 'Dupont', parentId: '2019' },
+    { id: 'base', nom: 'Base de données locative', parentId: 'drive' },
+    { id: 'bien', nom: '12 rue des Lilas', parentId: 'base' },
+  );
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('sans la variable : le garde ne tient qu’au nom (le constat de l’audit) — renommée, l’archive n’est plus reconnue', () => {
+    vi.stubEnv(VARIABLE_IDS_INTERDITS, '');
+    expect(situer('dupont', RENOMME)).toEqual({ ou: 'dehors' });
+  });
+
+  it('🔴 avec la variable : joindre, déposer et créer un dossier sont refusés dans l’archive renommée, à toute profondeur', () => {
+    vi.stubEnv(VARIABLE_IDS_INTERDITS, ID_ARCHIVE);
+    for (const depart of [ID_ARCHIVE, '2019', 'dupont']) {
+      expect(situer(depart, RENOMME)).toEqual({ ou: 'dedans' });
+      expect(peutJoindre(depart, RENOMME).joindre).toBe(false);
+      expect(JSON.stringify(peutDeposer(depart, RENOMME))).toContain('false');
+      expect(JSON.stringify(peutCreerDossier(depart, RENOMME))).toContain('false');
+    }
+  });
+
+  it('avec la variable : le reste du Drive n’est pas touché, et le nom continue de protéger', () => {
+    vi.stubEnv(VARIABLE_IDS_INTERDITS, ID_ARCHIVE);
+    expect(situer('bien', RENOMME)).toEqual({ ou: 'dehors' });
+    expect(peutJoindre('bien', RENOMME).joindre).toBe(true);
+    expect(situer('dupont', DRIVE)).toEqual({ ou: 'dedans' }); // l'arborescence d'origine : reconnue par le nom, comme avant
+  });
+
+  it('l’identifiant déclaré protège même si le maillon manque à l’index (chaîne trouée)', () => {
+    vi.stubEnv(VARIABLE_IDS_INTERDITS, ID_ARCHIVE);
+    expect(situer(ID_ARCHIVE, maillons())).toEqual({ ou: 'dedans' });
+  });
+
+  it('plusieurs identifiants, séparés par des virgules ; une valeur qui n’a pas la forme d’un identifiant est ignorée', () => {
+    expect([...idsInterditsDeclares({ [VARIABLE_IDS_INTERDITS]: ` ${ID_ARCHIVE} , 0AAbbCCddEEffGGhh_-9 ,, x, ../etc ` })]).toEqual([ID_ARCHIVE, '0AAbbCCddEEffGGhh_-9']);
+    expect(idsInterditsDeclares({}).size).toBe(0);
+  });
+});

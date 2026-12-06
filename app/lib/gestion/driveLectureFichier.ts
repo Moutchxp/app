@@ -41,6 +41,20 @@ function normaliser(nom: string): string {
 
 const INTERDIT_NORMALISE = normaliser(DOSSIER_INTERDIT_LECTURE);
 
+/**
+ * ══ 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — LE DOSSIER INTERDIT PEUT AUSSI ÊTRE DÉSIGNÉ PAR SON IDENTIFIANT ═══════════════════════════════════
+ *
+ * Le garde ci-dessous reconnaît « Documents clients scannés » à son NOM. Il tient tant que le dossier garde ce nom : renommé dans Drive (par
+ * quiconque en a le droit, exprès ou par mégarde), il ne serait plus reconnu, et créer, déposer ou joindre s'y rouvriraient SANS BRUIT.
+ * Un dossier renommé garde son IDENTIFIANT. `GESTION_DRIVE_IDS_INTERDITS` (dans le `.env` du serveur ; un ou plusieurs identifiants Drive
+ * séparés par des virgules — celui qu'on lit dans l'adresse du dossier, après `/folders/`) les déclare : un maillon qui porte l'un d'eux est
+ * « dedans », quel que soit son nom. La variable s'AJOUTE au nom, elle ne le remplace jamais ; absente, rien ne change.
+ */
+export const VARIABLE_IDS_INTERDITS = 'GESTION_DRIVE_IDS_INTERDITS';
+export function idsInterditsDeclares(env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env): ReadonlySet<string> {
+  return new Set((env[VARIABLE_IDS_INTERDITS] ?? '').split(',').map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{10,}$/.test(x)));
+}
+
 /** Un maillon de la chaîne des parents, tel que Drive le rend. */
 export interface Maillon {
   id: string;
@@ -85,10 +99,13 @@ export function situer(depart: string | null, index: ReadonlyMap<string, Maillon
 function remonterJusquEnHaut(depart: string | null, index: ReadonlyMap<string, Maillon>): Ascension {
   if (depart === null || depart === '') return { ou: 'inconnu', cause: 'depart' };
   const vus = new Set<string>();
+  const interdits = idsInterditsDeclares();
   let courant: string | null = depart;
   for (let i = 0; i < PROFONDEUR_MAX && courant !== null; i += 1) {
     if (vus.has(courant)) return { ou: 'inconnu', cause: 'cycle' };
     vus.add(courant);
+    // 🔴 (06/12/2026) l'identifiant déclaré est jugé AVANT tout : même si le maillon manque à l'index, même s'il a été renommé
+    if (interdits.has(courant)) return { ou: 'dedans' };
     const m: Maillon | undefined = index.get(courant);
     if (m === undefined) return { ou: 'inconnu', cause: 'trou' };
     if (normaliser(m.nom) === INTERDIT_NORMALISE) return { ou: 'dedans' };
