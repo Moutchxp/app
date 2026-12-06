@@ -12,8 +12,16 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['pdfkit', 'pdfjs-dist'],
   // 🔴 Arno (15/11/2026) — + les noms d'hôte de la recette publiée (tunnel), donnés par `RECETTE_ORIGINES_DEV` (posée par `npm run recette`
   //   quand `RECETTE_URL_PUBLIQUE` est fournie) : rien n'est écrit en dur pour un tunnel. Serveur de développement seulement.
-  allowedDevOrigins: ['*.trycloudflare.com', 'assembled-mitchell-construct-charms.trycloudflare.com', '192.168.1.164',
+  // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat F9) — PLUS DE JOKER `*.trycloudflare.com` NI D'ANCIEN NOM DE TUNNEL. N'importe qui peut
+  //   ouvrir un tunnel `…trycloudflare.com` : avec le joker, une page servie depuis un tel tunnel était admise à interroger l'outillage du
+  //   serveur de développement (qui sert le code source de l'application). Seul le tunnel de la recette EN COURS est admis, par son nom exact
+  //   (`RECETTE_ORIGINES_DEV`). Conséquence : une recette publiée se lance avec `RECETTE_URL_PUBLIQUE` (la façon de faire depuis le 15/11).
+  //   `192.168.1.164` : le Mac sur le réseau local (essais depuis le téléphone), inchangé.
+  allowedDevOrigins: ['192.168.1.164',
     ...(process.env.RECETTE_ORIGINES_DEV ?? '').split(',').map((x) => x.trim()).filter(Boolean)],
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026 ; constat F9) — l'en-tête `X-Powered-By: Next.js` n'est plus envoyé : il annonçait à tout visiteur le
+  //   logiciel du serveur, sans rien apporter à personne.
+  poweredByHeader: false,
   devIndicators: false,
   // 🔴 (05/12/2026) mesure en VERSION COMPILÉE à côté du serveur de recette (qui garde `.next`) : `SVAV_DIST_DIR=.next-mesure next build && next start -p …`.
   //    Absent : `.next`, comme toujours.

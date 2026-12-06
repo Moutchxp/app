@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { adresseApplication } from '../gestion/adresseApplication';
@@ -45,6 +45,37 @@ describe('le tunnel n’est admis que par une variable de recette', () => {
   it('next.config lit RECETTE_ORIGINES_DEV ; aucun nouveau nom de tunnel en dur', () => {
     const s = readFileSync('next.config.ts', 'utf8');
     expect(s).toContain("(process.env.RECETTE_ORIGINES_DEV ?? '').split(',')");
+  });
+
+  /**
+   * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat F9) — n'importe qui peut ouvrir un tunnel `…trycloudflare.com`. Avec le joker
+   * `*.trycloudflare.com`, une page servie depuis le tunnel d'un inconnu était admise à interroger l'outillage du serveur de développement
+   * (qui sert le code source) ; un ancien nom de tunnel, lui, peut être repris par un autre. Seul le tunnel de la recette en cours est admis.
+   */
+  it('🔴 ACCÈS BLOQUÉ : plus aucun joker ni nom de tunnel en dur dans les origines admises par le serveur de développement', () => {
+    const s = readFileSync('next.config.ts', 'utf8');
+    const code = s.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n'); // le code, sans ses commentaires
+    const liste = code.slice(code.indexOf('allowedDevOrigins:'), code.indexOf('poweredByHeader'));
+    expect(liste).toContain("'192.168.1.164'"); // le Mac sur le réseau local (essais depuis le téléphone) : inchangé
+    expect(liste).not.toMatch(/\*/);
+    expect(code).not.toMatch(/trycloudflare|ngrok|loca\.lt/);
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : le tunnel donné à `npm run recette` (RECETTE_URL_PUBLIQUE) est admis par son nom exact, et lui seul', async () => {
+    const lire = async (v: string | undefined) => {
+      if (v === undefined) vi.stubEnv('RECETTE_ORIGINES_DEV', ''); else vi.stubEnv('RECETTE_ORIGINES_DEV', v);
+      vi.resetModules();
+      return ((await import('../../../next.config')).default.allowedDevOrigins ?? []) as string[];
+    };
+    try {
+      expect(await lire('essai-iphone-xyz.trycloudflare.com')).toEqual(['192.168.1.164', 'essai-iphone-xyz.trycloudflare.com']);
+      expect(await lire(undefined)).toEqual(['192.168.1.164']); // sans recette publiée : aucun tunnel
+      expect(await lire(' a.trycloudflare.com , b.trycloudflare.com ')).toEqual(['192.168.1.164', 'a.trycloudflare.com', 'b.trycloudflare.com']);
+    } finally { vi.unstubAllEnvs(); vi.resetModules(); }
+  });
+
+  it('🔴 l’en-tête « X-Powered-By » n’est plus envoyé (il annonçait le logiciel du serveur à tout visiteur)', async () => {
+    expect((await import('../../../next.config')).default.poweredByHeader).toBe(false);
   });
   it('recette.sh : RECETTE_URL_PUBLIQUE autre qu’un https://…trycloudflare.com → rien n’est lancé', () => {
     const s = readFileSync('scripts/recette.sh', 'utf8');
