@@ -241,3 +241,46 @@ describe('🔴🔴 (Arno, 04/12/2026) la bibliothèque de la Taxe foncière : «
     expect([...container.querySelectorAll('[data-modele] [data-pastille-categorie]')].map((x) => x.textContent)).toEqual(['Avant date anniversaire', 'Après date anniversaire']);
   });
 });
+
+/* ══ 🔴 (Arno, 06/12/2026) — le défilement vers le nouveau modèle : minuteur annulé au démontage, élément vérifié (cause de l'erreur « scrollIntoView is not a
+   function » levée APRÈS la fin d'un test de ParametresSuivis.test.tsx). Comportement à l'écran inchangé. ══ */
+describe('🔴 « + Nouveau modèle de relance » : le défilement différé', () => {
+  it('composant monté : défile vers le formulaire « nouveau » après 50 ms', async () => {
+    const { EVENEMENT_NOUVEAU_MODELE } = await import('./ChainesRelances');
+    const defiler = vi.fn();
+    (Element.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = defiler;
+    try {
+      await monter();
+      vi.useFakeTimers();
+      await act(async () => { window.dispatchEvent(new CustomEvent(EVENEMENT_NOUVEAU_MODELE, { detail: { reserve: 'rappel', pour: 'locataire' } })); });
+      expect(container.querySelector('[data-modele-edition="nouveau"]')).not.toBeNull();
+      expect(defiler).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(50); });
+      expect(defiler).toHaveBeenCalledWith({ block: 'center' });
+    } finally { vi.useRealTimers(); delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView; }
+  });
+  it('démonté avant les 50 ms : le minuteur est annulé, aucune erreur, aucun défilement', async () => {
+    const { EVENEMENT_NOUVEAU_MODELE } = await import('./ChainesRelances');
+    const defiler = vi.fn();
+    (Element.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = defiler;
+    try {
+      await monter();
+      vi.useFakeTimers();
+      await act(async () => { window.dispatchEvent(new CustomEvent(EVENEMENT_NOUVEAU_MODELE, { detail: { reserve: 'rappel', pour: 'locataire' } })); });
+      act(() => { root.unmount(); });
+      root = createRoot(container); // l'afterEach démonte à nouveau
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(100);
+      expect(defiler).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView; }
+  });
+  it('sans scrollIntoView (environnement qui ne l’a pas) : aucune erreur', async () => {
+    const { EVENEMENT_NOUVEAU_MODELE } = await import('./ChainesRelances');
+    await monter();
+    vi.useFakeTimers();
+    try {
+      await act(async () => { window.dispatchEvent(new CustomEvent(EVENEMENT_NOUVEAU_MODELE, { detail: { reserve: 'rappel', pour: 'locataire' } })); });
+      expect(() => vi.advanceTimersByTime(50)).not.toThrow();
+    } finally { vi.useRealTimers(); }
+  });
+});

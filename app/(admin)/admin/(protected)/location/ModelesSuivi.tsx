@@ -85,15 +85,25 @@ export function CarteModelesSuivi({ cle, onModifie, envoi: envoiAuto, chaine }: 
   const [retour, setRetour] = useState<Modele | null>(null);
   // 🔴🔴 (Arno, 04/12/2026) « + Nouveau modèle de relance » de la chaîne (ou « créer » une version propriétaire) : la création ici, catégorie et destinataire posés
   useEffect(() => {
+    // 🔴 (Arno, 06/12/2026) le minuteur du défilement est annulé quand le composant se démonte, et l'élément est vérifié au moment d'y défiler
+    let minuteur: ReturnType<typeof setTimeout> | null = null;
     const ouvrirCreation = (ev: Event): void => {
       const x = (ev as CustomEvent<DemandeNouveauModele>).detail;
       const possibles = destinatairesDu(cle);
       setOuvert(null); setMotif(null);
       setEdition({ cle: null, nom: '', reserve: x.reserve, pour: possibles.includes(x.pour) ? x.pour : possibles.length === 1 ? possibles[0] : '', objet: '', corps: '', origine: 'perso' });
-      setTimeout(() => document.querySelector('[data-modele-edition="nouveau"]')?.scrollIntoView({ block: 'center' }), 50);
+      if (minuteur !== null) clearTimeout(minuteur);
+      minuteur = setTimeout(() => {
+        minuteur = null;
+        const el = document.querySelector('[data-modele-edition="nouveau"]');
+        if (el !== null && el.isConnected && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      }, 50);
     };
     window.addEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
-    return () => window.removeEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
+    return () => {
+      window.removeEventListener(EVENEMENT_NOUVEAU_MODELE, ouvrirCreation);
+      if (minuteur !== null) clearTimeout(minuteur);
+    };
   }, [cle]);
   // 🔴🔴 (04/12/2026) l'aperçu de la chaîne suit la catégorie choisie dans la fenêtre de modification (un modèle existant, catégorie changée), jusqu'à
   //    « Enregistrer » ou « Annuler »
