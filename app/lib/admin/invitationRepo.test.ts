@@ -179,3 +179,28 @@ describe('liste', () => {
     query.mockImplementation(avant);
   });
 });
+
+// ══ 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — l'invitation en attente cesse d'agir quand le mot de passe est choisi par un autre chemin ══════
+describe('fermerInvitationsEnAttente', () => {
+  it('🔴 le lien d’invitation resté dans la boîte ne pose plus de mot de passe une fois fermé ; il n’est pas effacé', async () => {
+    const { fermerInvitationsEnAttente } = await import('./invitationRepo');
+    await envoyer();
+    const j = jetonDu(envoyes[0].corps);
+    expect((await lireLien(j, horloge)).verdict.ok).toBe(true);
+    await fermerInvitationsEnAttente(9);
+    expect((await lireLien(j, horloge)).verdict.ok).toBe(false);
+    expect(await activerParLien(j, 'mot-de-passe-solide', 'mot-de-passe-solide', horloge)).toMatchObject({ ok: false, statut: 409 });
+    expect(invitations).toHaveLength(1); // marquée « remplacée », jamais effacée
+    expect(invitations[0].remplacee_le).not.toBeNull();
+  });
+  it('ne lève jamais (base en panne) et ne touche pas une invitation déjà utilisée', async () => {
+    const { fermerInvitationsEnAttente } = await import('./invitationRepo');
+    await envoyer();
+    const j = jetonDu(envoyes[0].corps);
+    await activerParLien(j, 'mot-de-passe-solide', 'mot-de-passe-solide', horloge);
+    await fermerInvitationsEnAttente(9);
+    expect(invitations[0].remplacee_le).toBeNull();
+    query.mockRejectedValueOnce(new Error('base injoignable'));
+    await expect(fermerInvitationsEnAttente(9)).resolves.toBeUndefined();
+  });
+});

@@ -39,6 +39,10 @@ vi.mock('../../../../../lib/auth/antiBruteforce', () => ({
   oublierEchecsMotDePasse: (...a: unknown[]) => oublierEchecsMotDePasse(...(a as [])),
 }));
 
+// 🔴 Audit de sécurité (06/12/2026) — l'invitation en attente du compte est fermée après un changement réussi (simulé : aucune base).
+const fermerInvitationsEnAttente = vi.fn(async () => undefined);
+vi.mock('../../../../../lib/admin/invitationRepo', () => ({ fermerInvitationsEnAttente: (...a: unknown[]) => fermerInvitationsEnAttente(...(a as [])) }));
+
 import { POST } from './route';
 import { signerJeton, verifierJeton, permsToutes, permsAucune, type SessionAdmin } from '../../../../../lib/admin/session';
 import { empreinteMotDePasse } from '../../../../../lib/admin/etatSession';
@@ -56,6 +60,7 @@ beforeEach(() => {
   verifierThrottle.mockReset().mockResolvedValue({ bloque: false, retryAfter: 0 });
   noterEchecMotDePasse.mockClear();
   oublierEchecsMotDePasse.mockClear();
+  fermerInvitationsEnAttente.mockClear();
 });
 
 /** Pose le cookie de session (jeton réellement signé) pour `session`. */
@@ -221,5 +226,20 @@ describe('changement de mot de passe — limite d’essais du mot de passe actue
     expect(res.status).toBe(400);
     expect(hacher).not.toHaveBeenCalled();
     expect(changerMotDePasseSelf).not.toHaveBeenCalled();
+  });
+});
+
+describe('🔴 audit du 06/12/2026 — l’invitation en attente cesse d’agir après un changement de mot de passe', () => {
+  it('changement réussi : les invitations en attente du compte sont fermées ; échec : elles ne sont pas touchées', async () => {
+    await connecte(sessionLea());
+    trouverCompteParId.mockResolvedValue(compteLea());
+    verifier.mockResolvedValue(false);
+    await POST(requete({ ancien: 'faux', nouveau: 'nouveau-mot-de-passe-123', confirmation: 'nouveau-mot-de-passe-123' }));
+    expect(fermerInvitationsEnAttente).not.toHaveBeenCalled();
+    verifier.mockResolvedValue(true);
+    hacher.mockResolvedValue('HASH:nouveau');
+    changerMotDePasseSelf.mockResolvedValue({ id: 5, identifiant: 'lea@x.fr', role: 'collaborateur', actif: true });
+    expect((await POST(requete({ ancien: 'ancien', nouveau: 'nouveau-mot-de-passe-123', confirmation: 'nouveau-mot-de-passe-123' }))).status).toBe(200);
+    expect(fermerInvitationsEnAttente).toHaveBeenCalledWith(5);
   });
 });

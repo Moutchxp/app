@@ -150,6 +150,21 @@ export async function lireLien(jeton: string, maintenant: Date = new Date()): Pr
   return { verdict, prenom: verdict.ok ? l!.prenom : null, identifiant: verdict.ok ? l!.identifiant : null };
 }
 
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — L'INVITATION EN ATTENTE CESSE D'AGIR QUAND LE MOT DE PASSE EST CHOISI PAR UN AUTRE CHEMIN.
+ * Un compte activé avec son mot de passe temporaire (ou par « mot de passe oublié ») gardait dans sa boîte un lien d'invitation valable sept
+ * jours : qui lisait ce mail ensuite posait un NOUVEAU mot de passe sans connaître l'actuel. Les invitations ni utilisées ni remplacées du
+ * compte sont marquées « remplacées » (jamais effacées). Best-effort : ne lève jamais, n'empêche jamais le geste qui l'appelle.
+ */
+export async function fermerInvitationsEnAttente(utilisateurId: number): Promise<void> {
+  try {
+    if (!(await invitationDisponible())) return;
+    await query(`UPDATE admin_invitation SET remplacee_le = now() WHERE utilisateur_id = $1 AND utilise_le IS NULL AND remplacee_le IS NULL`, [utilisateurId]);
+  } catch {
+    /* best-effort */
+  }
+}
+
 export type IssueActivation = { ok: true; identifiant: string } | { ok: false; statut: number; message: string };
 
 /**

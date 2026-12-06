@@ -6,6 +6,7 @@ import { NOM_COOKIE, optionsCookie, signerJeton, verifierJeton, sessionDepuisPay
 import { LONGUEUR_MAX_MOT_DE_PASSE, LONGUEUR_MIN_MOT_DE_PASSE } from '../../../../../lib/admin/politiqueMdp';
 import { empreinteMotDePasse, lireEtatCompte } from '../../../../../lib/admin/etatSession';
 import { cleThrottleMotDePasse, noterEchecMotDePasse, oublierEchecsMotDePasse, verifierThrottle } from '../../../../../lib/auth/antiBruteforce';
+import { fermerInvitationsEnAttente } from '../../../../../lib/admin/invitationRepo';
 
 /**
  * Changement de mot de passe SELF-SERVICE (M3-4 Lot B). NAMESPACE SINGULIER `/api/admin/compte/mot-de-passe`
@@ -83,6 +84,8 @@ export async function POST(request: Request) {
 
   const nouveauHash = await hacher(nouveau);
   await changerMotDePasseSelf(compte.id, nouveauHash);
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — le lien d'invitation encore en attente dans la boîte du compte ne doit plus pouvoir poser un mot de passe
+  await fermerInvitationsEnAttente(compte.id);
 
   // Jeton frais : doitChanger=false → l'utilisateur n'est plus redirigé. Perms/role relus du compte (frais).
   const jetonFrais = await signerJeton({
