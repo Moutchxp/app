@@ -81,5 +81,18 @@ export function refusModification(enregistree: Vente, s: DossierSaisie, o: { com
 
 /** Les entrées du journal qu'un collaborateur lit : toutes, SAUF les commissions (montants et taux des deux côtés). Un administrateur : toutes. PUR. */
 export const ACTIONS_JOURNAL_RESERVEES = ['commissions'];
-export const journalPourLeTitulaire = <J extends { action: string }>(js: readonly J[], administrateur: boolean): J[] =>
-  (administrateur ? [...js] : js.filter((j) => !ACTIONS_JOURNAL_RESERVEES.includes(j.action)));
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat F13) — LES LIGNES DE PAYE NE PARTENT PLUS DANS L'HISTORIQUE D'UN COLLABORATEUR. L'entrée
+ * de création d'une affaire porte, dans « après », les clés `parts` (créée par la tuile) ou `lignes` (créée par le dossier) : chaque
+ * négociateur avec sa paye. L'écran ne les a jamais affichées (`resume` écarte ces deux clés), mais le serveur les envoyait. Elles sont
+ * retirées de « avant » et de « après » ; tout le reste est rendu tel quel, donc le texte « Avant : … → après : … » est le même.
+ */
+export const CLES_JOURNAL_NON_AFFICHEES = ['parts', 'lignes'] as const;
+const sansClesNonAffichees = (x: unknown): unknown => {
+  if (x === null || typeof x !== 'object' || Array.isArray(x)) return x;
+  const o = x as Record<string, unknown>;
+  return CLES_JOURNAL_NON_AFFICHEES.some((k) => k in o) ? Object.fromEntries(Object.entries(o).filter(([k]) => !(CLES_JOURNAL_NON_AFFICHEES as readonly string[]).includes(k))) : x;
+};
+export const journalPourLeTitulaire = <J extends { action: string; avant?: unknown; apres?: unknown }>(js: readonly J[], administrateur: boolean): J[] =>
+  (administrateur ? [...js] : js.filter((j) => !ACTIONS_JOURNAL_RESERVEES.includes(j.action))
+    .map((j) => ('avant' in j || 'apres' in j ? { ...j, ...('avant' in j ? { avant: sansClesNonAffichees(j.avant) } : {}), ...('apres' in j ? { apres: sansClesNonAffichees(j.apres) } : {}) } : j)));

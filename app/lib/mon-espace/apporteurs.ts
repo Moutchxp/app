@@ -53,6 +53,18 @@ export const messageDoublon = (d: Doublon): string =>
 export const peutModifierApporteur = (a: Apporteur, compteId: number, administrateur: boolean, jour: string): boolean =>
   administrateur || a.compteId === compteId || collegueADate(a, jour)?.collegueId === compteId;
 
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat M13, volet « Mon espace ») — LA FICHE D'UN APPORTEUR QUE JE NE PEUX PAS MODIFIER.
+ * L'onglet recevait la fiche ENTIÈRE de chaque apporteur de ma liste — y compris ceux d'un autre collègue (sur mes ventes, ou que j'ai choisi
+ * d'« utiliser », ce qui s'obtient pour n'importe quel apporteur) : la rémunération datée de son collègue de rattachement, ses barèmes, ses
+ * notes, son adresse, ses autres téléphones et e-mails, l'identifiant de connexion d'un interne. Or l'écran n'ouvre la fiche que si elle est
+ * MODIFIABLE (« Modifier la fiche ») ; d'une fiche non modifiable il ne lit que le NOM (homonymes à la création) et le STATUT TVA (la
+ * pastille, « sans TVA »). Le serveur n'envoie donc plus que cela. La ligne de la liste (libellé, société, téléphone, e-mail, collègue,
+ * chiffres) est inchangée : elle vient des autres champs. Un administrateur, le collègue de rattachement et l'interne lui-même : fiche entière. PUR.
+ */
+export const ficheNonModifiable = (a: Apporteur): Apporteur => ({ id: a.id, nom: a.nom, type: a.type, baremes: [], archive: a.archive,
+  ...(a.statutTva !== undefined ? { statutTva: a.statutTva } : {}) });
+
 /** Mon apporteur, tel que l'onglet le montre : sa fiche, son collègue, ses chiffres sur MES ventes (`parApporteur`), puis-je le modifier. */
 export interface MonApporteur { id: number; libelle: string; interne: boolean; societe: string | null; telephone: string | null; email: string | null; collegue: string | null;
   recherche: string; modifiable: boolean; nbVentes: number; caApporteHt: number; retroHt: number; fiche: Apporteur;
@@ -71,9 +83,12 @@ export function mesApporteursAnnuaire(annuaire: readonly Apporteur[], o: { compt
     || o.idsSurMesVentes.has(a.id) || o.utilises.has(a.id) || nomsVentes.has(normApporteur(a.nom)) || nomsVentes.has(normApporteur(libelleApporteur(a))) || ligneDe(a) !== undefined)
     .map((a) => {
       const l = ligneDe(a);
+      const modifiable = peutModifierApporteur(a, o.compteId, o.administrateur, o.jour);
       return { id: a.id, libelle: libelleApporteur(a), interne: a.compteId != null, societe: a.societe ?? null, telephone: a.telephone ?? null, email: a.email ?? null,
         collegue: a.compteId != null ? null : collegueADate(a, o.jour)?.collegueLibelle ?? null, recherche: texteRechercheApporteur(a),
-        modifiable: peutModifierApporteur(a, o.compteId, o.administrateur, o.jour), ...(!o.administrateur && aRattacher(a) ? { peutSeRattacher: true } : {}), nbVentes: l?.ventesIds.length ?? 0, caApporteHt: l?.caApporteHt ?? 0, retroHt: l?.retroHt ?? 0, fiche: a };
+        modifiable, ...(!o.administrateur && aRattacher(a) ? { peutSeRattacher: true } : {}), nbVentes: l?.ventesIds.length ?? 0, caApporteHt: l?.caApporteHt ?? 0, retroHt: l?.retroHt ?? 0,
+        // 🔴 (06/12/2026) la fiche entière seulement si je peux l'ouvrir (« Modifier la fiche ») ; sinon son nom et son statut TVA, rien d'autre
+        fiche: modifiable ? a : ficheNonModifiable(a) };
     })
     .sort((x, y) => x.libelle.localeCompare(y.libelle, 'fr'));
 }

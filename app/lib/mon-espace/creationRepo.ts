@@ -2,7 +2,7 @@
 // `enregistrerDossier` de la tuile Suivi CA, telle quelle (aucune copie de logique) ; la recherche du n° est `venteDuMandat` (lot 2). Pas de
 // `import 'server-only'` (même convention que les dépôts de la Transaction, lus par les épreuves).
 import { mandatDisponible, personneTypeDisponible, prixVenteDisponible, repartitionDisponible, uniteCommissionDisponible } from '../admin/schemaDroits';
-import { enregistrerDossier, lireNegociateurs, lirePeriodesSociete, lireVentes, type AuteurTx, type Issue } from '../transaction/repo';
+import { enregistrerDossier, lireNegociateurs, lirePeriodesSociete, lireVentes, type AuteurTx, type Issue, type NegociateurCompte } from '../transaction/repo';
 import { societeALaDate, societeDOffice } from '../transaction/societeNegociateur';
 import { venteDuMandat } from '../transaction/mandatRepo';
 import { LIBELLE_SOCIETE, libellePersonne, type Societe } from '../transaction/modele';
@@ -33,6 +33,19 @@ export async function refusStructure(compteId: number, societe: Societe, aujourd
 }
 
 /**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat E10) — CE QUE LE FORMULAIRE LIT D'UN NÉGOCIATEUR, ET RIEN D'AUTRE. La réponse portait l'objet
+ * entier de chaque compte actif : en plus, l'HISTORIQUE DATÉ de ses rattachements à CRITERIMMO / MACJ (`periodes`), son STATUT (associé,
+ * salarié, indépendant) et `actif` — qu'aucun écran de « Mon espace » ne lit (le type du formulaire, `NegociateurRef`, ne les porte pas).
+ * Restent les cinq champs lus : `id`, `nom`, `societe` (la structure d'aujourd'hui), `commissionne` et `tauxCommission`.
+ * ⚠️ Le TAUX d'un collègue reste envoyé : il est AFFICHÉ (décision d'Arno du 07/11/2026 — choisir un collègue sur l'autre côté pré-remplit
+ * son champ « Taux de commission (%) », modifiable pour ce compromis). Le retirer viderait ce champ et bloquerait « Enregistrer ». PUR.
+ */
+export function negociateurDuFormulaire(n: NegociateurCompte): Pick<NegociateurCompte, 'id' | 'nom' | 'societe' | 'commissionne' | 'tauxCommission'> {
+  return { id: n.id, nom: n.nom, societe: n.societe, ...(n.commissionne !== undefined ? { commissionne: n.commissionne } : {}),
+    ...(n.tauxCommission !== undefined ? { tauxCommission: n.tauxCommission } : {}) };
+}
+
+/**
  * Ce que le formulaire de compromis propose depuis « Mon espace » : les négociateurs actifs (pour l'autre côté, décision 2), MES apporteurs (🔴 lot 9 :
  * ceux de l'onglet « Mes apporteurs », la même règle — rattachés à moi, sur mes ventes, que j'utilise ; un administrateur : tous) et les collègues
  * (« + Nouvel apporteur » : rattachement d'un externe), les migrations appliquées. Aucune fiche de vendeur / acquéreur de l'agence n'est proposée
@@ -41,7 +54,7 @@ export async function refusStructure(compteId: number, societe: Societe, aujourd
 export async function referencesMonEspace(compteId: number, _administrateur: boolean, aujourdhui: string): Promise<Record<string, unknown>> {
   const [negociateurs, mes] = await Promise.all([lireNegociateurs(aujourdhui), lireMesApporteurs(compteId)]);
   return { lotD: await repartitionDisponible(), personneType: await personneTypeDisponible(), prixVente: await prixVenteDisponible(), mandat: await mandatDisponible(),
-    uniteCommission: await uniteCommissionDisponible(), negociateurs: negociateurs.filter((x) => x.actif),
+    uniteCommission: await uniteCommissionDisponible(), negociateurs: negociateurs.filter((x) => x.actif).map(negociateurDuFormulaire),
     // 🔴 D29 / D38 : `interne` = avec TVA (collaborateur ou Professionnel).
     apporteurs: mes.apporteurs.map((a) => ({ id: a.id, nom: a.fiche.nom, recherche: a.recherche, libelle: a.libelle, ...(a.interne || a.fiche.statutTva === 'professionnel' ? { interne: true } : {}) })),
     // 🔴 Arno (05/11/2026, production) — `collegues` et `personnes` avaient glissé DANS le commentaire ci-dessus (lots D29 puis D38) : la réponse

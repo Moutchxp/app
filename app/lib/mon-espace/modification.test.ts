@@ -64,3 +64,45 @@ describe('l’historique lu par un collaborateur', () => {
     expect(journalPourLeTitulaire(js, true)).toHaveLength(4);
   });
 });
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat F13) — l'entrée de création d'une affaire porte, dans « après », les lignes de paye de
+ * chaque négociateur (`parts` : tuile ; `lignes` : dossier). L'écran ne les affiche pas (`resume` les écarte) ; le serveur les envoyait.
+ */
+describe('🔴 l’historique d’un collaborateur ne porte plus les lignes de paye', async () => {
+  const { resume } = await import('../../(admin)/admin/(protected)/transaction/FormulaireVente');
+  const PAYES = [{ negociateur: 'Marc DURAND', role: 'negociateur', montantTtc: 2999.99 }, { negociateur: 'Léa MARTIN', role: 'negociateur', montantTtc: 1800 }];
+  const ENTREES = [
+    { id: 4, action: 'saisie', avant: null, apres: { libelle: 'Rue X', honoraires_ttc: 12000, parts: PAYES }, commentaire: null, auteur: 'Marc', le: '2026-11-02T10:00:00Z', annuleJournalId: null, annulePar: null },
+    { id: 5, action: 'saisie', avant: null, apres: { libelle: 'Rue Y', statut: 'compromis', lignes: PAYES }, commentaire: null, auteur: 'Léa', le: '2026-11-03T10:00:00Z', annuleJournalId: null, annulePar: null },
+    { id: 6, action: 'modification', avant: { libelle: 'Rue X', lignes: PAYES }, apres: { libelle: 'Rue Z' }, commentaire: 'corrigé', auteur: 'Marc', le: '2026-11-04T10:00:00Z', annuleJournalId: null, annulePar: 9 },
+    { id: 7, action: 'personnes', avant: { ids: [1, 2] }, apres: { ids: [1, 2, 3] }, commentaire: null, auteur: 'Léa', le: '2026-11-05T10:00:00Z', annuleJournalId: null, annulePar: null },
+    { id: 8, action: 'acte_signe', avant: 'compromis', apres: ['vendue'], commentaire: null, auteur: 'Léa', le: '2026-11-06T10:00:00Z', annuleJournalId: 2, annulePar: null },
+  ];
+
+  it('ACCÈS BLOQUÉ : plus aucune clé « parts » ni « lignes », plus aucun montant de paye dans la réponse', () => {
+    const lu = journalPourLeTitulaire(ENTREES, false);
+    expect(lu).toHaveLength(5);
+    for (const j of lu) for (const cote of [j.avant, j.apres]) {
+      if (cote !== null && typeof cote === 'object' && !Array.isArray(cote)) { expect(cote).not.toHaveProperty('parts'); expect(cote).not.toHaveProperty('lignes'); }
+    }
+    expect(JSON.stringify(lu)).not.toMatch(/2999\.99|1800|Léa MARTIN/);
+  });
+
+  it('ÉCRAN INCHANGÉ : « Avant : … → après : … » est le même texte, entrée par entrée ; le reste de chaque entrée est rendu tel quel', () => {
+    const lu = journalPourLeTitulaire(ENTREES, false);
+    ENTREES.forEach((e, i) => {
+      expect(resume(lu[i].avant), `avant ${e.id}`).toBe(resume(e.avant));
+      expect(resume(lu[i].apres), `après ${e.id}`).toBe(resume(e.apres));
+      const { avant: _a, apres: _b, ...reste } = e;
+      expect(lu[i]).toMatchObject(reste);
+    });
+    expect(resume(lu[0].apres)).toBe('libelle : Rue X · honoraires_ttc : 12000');
+    expect(lu[3].avant).toEqual({ ids: [1, 2] }); // une entrée sans paye : l'objet d'origine, intact
+    expect(lu[4]).toEqual(ENTREES[4]);            // valeurs simples et tableaux : inchangés
+  });
+
+  it('un administrateur reçoit les entrées telles quelles', () => {
+    expect(journalPourLeTitulaire(ENTREES, true)).toEqual(ENTREES);
+  });
+});

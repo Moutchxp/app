@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Apporteur } from '../location/suivi/suivi';
 import type { LigneApporteur } from '../transaction/modele';
-import { chercherApporteur, doublonsApporteur, emailComparable, mesApporteursAnnuaire, messageDoublon, peutModifierApporteur, telephoneComparable } from './apporteurs';
+import { chercherApporteur, doublonsApporteur, emailComparable, ficheNonModifiable, mesApporteursAnnuaire, messageDoublon, peutModifierApporteur, telephoneComparable } from './apporteurs';
 
 /**
  * 🔴 MON ESPACE, LOT 9 — « Mes apporteurs » (pur) : zéro doublon (homonyme, même téléphone, même e-mail, fiche principale et autres), qui je vois,
@@ -87,5 +87,63 @@ describe('🔴 D32 (option B) — « Me rattacher cet apporteur » : un collabor
     expect(l.filter((a) => a.peutSeRattacher === true).map((a) => a.id)).toEqual([5]);
     expect(l.find((a) => a.id === 5)?.modifiable).toBe(false);
     expect(mesApporteursAnnuaire(ANNUAIRE, { compteId: 1, administrateur: true, jour: JOUR, ...vide }).some((a) => a.peutSeRattacher === true)).toBe(false);
+  });
+});
+
+/**
+ * 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026 ; constat M13, volet « Mon espace ») — la fiche ENTIÈRE d'un apporteur partait pour chaque ligne de
+ * l'onglet, y compris pour l'apporteur d'un autre collègue (sur mes ventes, ou que j'ai choisi d'« utiliser ») : la rémunération de son
+ * collègue de rattachement, ses barèmes, ses notes, son adresse. L'écran n'ouvre une fiche que si elle est modifiable.
+ */
+describe('🔴 la fiche d’un apporteur que je ne peux pas modifier : son nom et son statut TVA, rien d’autre', () => {
+  const vide = { idsSurMesVentes: new Set<number>(), nomsSurMesVentes: new Set<string>(), utilises: new Set<number>(), lignes: [] as LigneApporteur[] };
+  const DE_MARC = ap({ id: 1, nom: 'DURAND Paul', nomFamille: 'DURAND', prenom: 'Paul', societe: 'Cabinet DURAND', telephone: '06 12 34 56 78', email: 'paul@durand.fr',
+    collegues: rattache(7, 'Marc'), statutTva: 'professionnel', civilite: 'M.', adresse: '3 rue des Lilas', codePostal: '92600', commune: 'Asnières', notes: 'rappeler le soir',
+    telephonesAutres: ['01 40 00 00 00'], emailsAutres: ['paul.perso@exemple.fr'], version: '2026-11-01T10:00:00Z',
+    baremes: [{ depuis: '2026-01-01', taux: 12 }] as never, remunerations: [{ depuis: '2026-01-01', collegueId: 7, taux: 5, tauxGestion: 10, mode: 'recurrent' }] as never });
+  const A_LEA = ap({ id: 2, nom: 'MARTIN Lise', collegues: rattache(5, 'Léa'), statutTva: 'particulier', notes: 'cliente fidèle',
+    remunerations: [{ depuis: '2026-01-01', collegueId: 5, taux: 4 }] as never });
+  const INTERNE = ap({ id: 3, nom: 'Marc DURAND', compteId: 7, compteLibelle: 'Marc', compteIdentifiant: 'marc.durand' });
+  const lus = (o: { compteId: number; administrateur: boolean }) =>
+    mesApporteursAnnuaire([DE_MARC, A_LEA, INTERNE], { ...o, jour: JOUR, ...vide, idsSurMesVentes: new Set([1]), utilises: new Set([3]) });
+
+  it('ACCÈS BLOQUÉ : Léa voit l’apporteur de Marc (sur ses ventes) et l’interne qu’elle « utilise », sans leur fiche', () => {
+    const l = lus({ compteId: 5, administrateur: false });
+    const deMarc = l.find((a) => a.id === 1)!;
+    expect(deMarc.modifiable).toBe(false);
+    expect(deMarc.fiche).toEqual({ id: 1, nom: 'DURAND Paul', type: 'partenaire', baremes: [], archive: false, statutTva: 'professionnel' });
+    const interne = l.find((a) => a.id === 3)!;
+    expect(interne.modifiable).toBe(false);
+    expect(interne.fiche).toEqual({ id: 3, nom: 'Marc DURAND', type: 'partenaire', baremes: [], archive: false });
+    const envoye = JSON.stringify([deMarc.fiche, interne.fiche]);
+    for (const secret of ['remunerations', 'tauxGestion', 'rappeler le soir', '3 rue des Lilas', '01 40 00 00 00', 'paul.perso', 'marc.durand', 'collegues', 'version']) expect(envoye, secret).not.toContain(secret);
+  });
+
+  it('ÉCRAN INCHANGÉ : la ligne de la liste (libellé, société, téléphone, e-mail, collègue, chiffres, recherche, pastille TVA) est la même', () => {
+    const l = lus({ compteId: 5, administrateur: false });
+    const { fiche: _f, ...ligne } = l.find((a) => a.id === 1)!;
+    const { fiche: _g, ...ligneAdmin } = lus({ compteId: 99, administrateur: true }).find((a) => a.id === 1)!;
+    expect(ligne).toEqual({ ...ligneAdmin, modifiable: false });
+    expect(ligne).toMatchObject({ libelle: 'DURAND Paul', societe: 'Cabinet DURAND', telephone: '06 12 34 56 78', email: 'paul@durand.fr', collegue: 'Marc', interne: false });
+    // les deux seules lectures que l'écran fait d'une fiche non modifiable : le statut TVA (pastille, « sans TVA ») et le nom (homonymes à la création)
+    expect(l.find((a) => a.id === 1)!.fiche.statutTva).toBe(DE_MARC.statutTva);
+    expect(l.find((a) => a.id === 1)!.fiche.nom).toBe(DE_MARC.nom);
+    expect(chercherApporteur(l, '01 40 00').map((a) => a.id)).toEqual([1]); // la recherche (texte cherchable) n'est pas touchée
+  });
+
+  it('UTILISATEUR AUTORISÉ INCHANGÉ : la fiche que je peux ouvrir (mon apporteur, mon compte interne) arrive ENTIÈRE ; un administrateur : toutes', () => {
+    const lea = lus({ compteId: 5, administrateur: false });
+    expect(lea.find((a) => a.id === 2)!.modifiable).toBe(true);
+    expect(lea.find((a) => a.id === 2)!.fiche).toBe(A_LEA);
+    const marc = lus({ compteId: 7, administrateur: false });
+    expect(marc.find((a) => a.id === 1)!.fiche).toBe(DE_MARC);
+    expect(marc.find((a) => a.id === 3)!.fiche).toBe(INTERNE);
+    const admin = lus({ compteId: 99, administrateur: true });
+    expect(admin.map((a) => a.fiche)).toEqual(expect.arrayContaining([DE_MARC, A_LEA, INTERNE]));
+    expect(admin.every((a) => a.modifiable)).toBe(true);
+  });
+
+  it('une fiche réduite reste une fiche valide (les champs obligatoires du type) et ne porte aucun statut TVA inventé', () => {
+    expect(ficheNonModifiable(ap({ id: 9, nom: 'X', archive: true }))).toEqual({ id: 9, nom: 'X', type: 'partenaire', baremes: [], archive: true });
   });
 });
