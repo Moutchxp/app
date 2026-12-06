@@ -4,6 +4,7 @@ import { politiqueMotDePasse, poserMotDePasse } from '../../../../../lib/interna
 import { consommerJetonReset } from '../../../../../lib/internaute/resetMotDePasse';
 import { signerSession, optionsCookieClient, NOM_COOKIE_CLIENT } from '../../../../../lib/internaute/authSession';
 import { MSG_REQUETE_INVALIDE, MSG_CONFIRMATION_DIVERGE, MSG_LIEN_INVALIDE, MSG_ERREUR } from './presentation';
+import { origineAutorisee } from '../../../../../lib/admin/controleOrigine';
 
 // Runtime Node explicite (argon2 natif + driver pg). Route PUBLIQUE : hors matcher admin (`/admin`, `/api/admin/*`).
 export const runtime = 'nodejs';
@@ -31,6 +32,10 @@ function erreur(message: string, status: number): Response {
  * FERMETURE DES AUTRES SESSIONS : HORS PÉRIMÈTRE (commit final) — ici on n'ouvre que la session du navigateur courant.
  */
 export async function POST(request: Request): Promise<Response> {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — cette route OUVRE une session : elle n'accepte une requête que de NOTRE site (même règle que l'admin).
+  if (!origineAutorisee(request.method, request.headers)) {
+    return Response.json({ ok: false, erreur: 'origine refusée' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   // 1. Corps.
   let body: unknown;
   try {

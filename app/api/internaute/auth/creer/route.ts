@@ -5,6 +5,7 @@ import { creerCompteInternaute } from '../../../../lib/internaute/authCompte';
 import { signerSession, optionsCookieClient, NOM_COOKIE_CLIENT } from '../../../../lib/internaute/authSession';
 import { verifierCadence } from '../../../../lib/cadence/limiteur';
 import { sujetVisiteur } from '../../../../lib/cadence/ip';
+import { origineAutorisee } from '../../../../lib/admin/controleOrigine';
 
 // Runtime Node explicite (argon2 natif via poserMotDePasse + driver pg). Route PUBLIQUE : hors matcher admin.
 export const runtime = 'nodejs';
@@ -24,6 +25,12 @@ export const runtime = 'nodejs';
  * Aucun contact moteur (golden intact), aucun envoi e-mail.
  */
 export async function POST(request: Request): Promise<Response> {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — cette route OUVRE une session (elle pose le cookie) : elle n'accepte une requête que de NOTRE site.
+  //    Sans ce contrôle, une page tierce pouvait connecter le navigateur d'un visiteur au compte d'un attaquant (formulaire caché) : les
+  //    analyses et le certificat que le visiteur faisait ensuite arrivaient dans le compte de l'attaquant. Même règle que l'admin.
+  if (!origineAutorisee(request.method, request.headers)) {
+    return Response.json({ ok: false, erreur: 'origine refusée' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   let body: unknown;
   try {
     body = await request.json();
