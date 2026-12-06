@@ -5,7 +5,7 @@ import { lireCle } from './coffre';
 import { titreLogement } from './annuaireRecherche';
 import { coordonneesLisibles, estFamille, type ContactSource } from './contactsTache';
 import { echeanceLisible } from './taches';
-import { liensDemande, messageIdDemande, objetDemande, type StatutAcceptation } from './acceptationTache';
+import { liensDemande, messageIdDemande, objetDemande, SQL_EXPIRATION_LIEN, SQL_LIMITE_REFUS, type StatutAcceptation } from './acceptationTache';
 import { mailTache, objetConfirmation, planPieces, PREFIXE_OBJET_DEPLACEMENT, PREFIXE_OBJET_RECAPITULATIF, SEUIL_PIECES_OCTETS, type PieceMail, type SorteMailTache } from './mailTache';
 import { adresseApplication, MENTION_LIEN_LOCAL } from './adresseApplication';
 import { jetonPourSubject } from './driveDelegue';
@@ -134,7 +134,9 @@ export const lecteurPiecesDrive: LecteurPiecesTache = {
 
 interface LigneDemandeMail {
   id: number; tache_id: number; destinataire_id: number | null; destinataire_libelle: string; destinataire_email: string | null;
-  demandeur_libelle: string; demandeur_email: string | null; cree_le: Date; expire_le: Date | null; statut: string;
+  demandeur_libelle: string; demandeur_email: string | null; cree_le: Date;
+  /** 🔴🔴 Arno (06/12/2026) — l'expiration APPLIQUÉE (`SQL_EXPIRATION_LIEN` : le plus tôt entre la durée et l'heure du rendez-vous). */
+  expire_le: Date | null; limite_rdv?: Date | null; statut: string;
   repondu_le?: Date | null; repondu_par_libelle?: string | null; motif?: string | null;
   objet: string; note: string | null; jour: string; heure: string | null; duree_minutes: number | null;
   adresse: string | null; commune: string | null; lot_id?: number | null;
@@ -149,7 +151,7 @@ const iso = (d: Date | string | null | undefined): string | null => {
 async function lireDemande(demandeId: number): Promise<LigneDemandeMail | null> {
   const { rows } = await query<LigneDemandeMail>(
     `SELECT d.id::int AS id, d.tache_id::int AS tache_id, d.destinataire_id::int AS destinataire_id, d.destinataire_libelle,
-            d.destinataire_email, d.demandeur_libelle, u.identifiant AS demandeur_email, d.cree_le, d.expire_le, d.statut,
+            d.destinataire_email, d.demandeur_libelle, u.identifiant AS demandeur_email, d.cree_le, ${SQL_EXPIRATION_LIEN} AS expire_le, ${SQL_LIMITE_REFUS} AS limite_rdv, d.statut,
             d.repondu_le, d.repondu_par_libelle, d.motif,
             t.objet, t.note, to_char(t.jour, 'YYYY-MM-DD') AS jour, to_char(t.heure, 'HH24:MI') AS heure,
             t.duree_minutes, t.lot_id::int AS lot_id, l.adresse, l.commune
@@ -160,7 +162,7 @@ async function lireDemande(demandeId: number): Promise<LigneDemandeMail | null> 
       WHERE d.id = $1`, [demandeId]).catch(async () => query<LigneDemandeMail>(
     // Sans la migration 350 (pas de durée).
     `SELECT d.id::int AS id, d.tache_id::int AS tache_id, d.destinataire_id::int AS destinataire_id, d.destinataire_libelle,
-            d.destinataire_email, d.demandeur_libelle, u.identifiant AS demandeur_email, d.cree_le, d.expire_le, d.statut,
+            d.destinataire_email, d.demandeur_libelle, u.identifiant AS demandeur_email, d.cree_le, ${SQL_EXPIRATION_LIEN} AS expire_le, ${SQL_LIMITE_REFUS} AS limite_rdv, d.statut,
             d.repondu_le, d.repondu_par_libelle, d.motif,
             t.objet, t.note, to_char(t.jour, 'YYYY-MM-DD') AS jour, to_char(t.heure, 'HH24:MI') AS heure,
             NULL::int AS duree_minutes, t.lot_id::int AS lot_id, l.adresse, l.commune
@@ -258,7 +260,7 @@ export async function messageDeLaDemande(o: {
   }
 
   const liens = o.sorte === 'invitation' && o.jeton
-    ? { ...liensDemande(base, o.jeton), expireLe: iso(d.expire_le) ?? maintenant.toISOString() } : undefined;
+    ? { ...liensDemande(base, o.jeton), expireLe: iso(d.expire_le) ?? maintenant.toISOString(), rdvLe: iso(d.limite_rdv) } : undefined;
   const corps = mailTache({
     sorte: o.sorte, destinataire: d.destinataire_libelle, expediteur: d.demandeur_libelle, demandeLe: iso(d.cree_le) ?? '',
     jour: d.jour, heure: d.heure, dureeMinutes: d.duree_minutes === null ? null : Number(d.duree_minutes), titre: d.objet,

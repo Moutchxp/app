@@ -9,6 +9,7 @@
 import { descripteur, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
 import type { Famille } from '../bienComplet';
 import { echapper, salutation } from './style';
+import { boutonMailPleineLargeur } from '../../email/boutonMail';
 
 const ROUGE = '#a30402';
 const POLICE = 'font-family:Arial,Helvetica,sans-serif';
@@ -98,12 +99,7 @@ const para = (t: string): string => `<p style="margin:0 0 12px;${POLICE};font-si
  * messageries ignorent le CSS moderne) ; le fond en attribut ET en style (Gmail en mode sombre garde le rouge et le texte blanc). La copie : grisé.
  */
 export function boutonMail(lien: string | null, mot: string): string {
-  const fond = lien !== null ? ROUGE : '#9aa0a6';
-  const contenu = lien !== null
-    ? `<a href="${echapper(lien)}" target="_blank" style="display:block;padding:16px 18px;${POLICE};font-size:17px;line-height:22px;font-weight:bold;color:#ffffff;text-decoration:none;text-align:center;border-radius:10px;background-color:${fond}">${echapper(mot)}</a>`
-    : `<span style="display:block;padding:16px 18px;${POLICE};font-size:17px;line-height:22px;font-weight:bold;color:#ffffff;text-align:center" data-lien-desactive="">${echapper(mot)} (lien désactivé)</span>`;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:480px;margin:18px 0 20px;border-collapse:separate" data-bouton-mail="">`
-    + `<tr><td align="center" bgcolor="${fond}" style="background-color:${fond};border-radius:10px">${contenu}</td></tr></table>`;
+  return boutonMailPleineLargeur(lien, mot); // 🔴 (06/12/2026) le gabarit, déplacé dans `email/boutonMail.ts` pour servir aussi aux mails des tâches
 }
 
 export function htmlDemande(d: DonneesMailDemande, signatureHtml: string): string {

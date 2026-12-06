@@ -364,6 +364,8 @@ export async function repondreDemande(o: {
       d === null ? null : {
         statut: d.statut, destinataireId: d.destinataire_id,
         expireLe: parJeton ? iso(d.expire_le) : null, utiliseLe: iso(d.utilise_le), inviteRetire: d.invite_retire === true,
+        // 🔴🔴 Arno (06/12/2026) — par le lien : jamais après l'heure du rendez-vous (« Mes tâches », sans lien, n'est pas concerné)
+        limite: parJeton && d.limite_refus ? iso(d.limite_refus) : null,
       },
       d?.tache_etat ?? null, utilisateur.id, o.maintenant ?? new Date());
     /* 🔴🔴 Arno (05/12/2026) — refuser APRÈS avoir accepté, jusqu'à l'heure du rendez-vous : par le lien du mail (usage multiple pour ce seul geste)
@@ -437,7 +439,7 @@ export async function demandeDuJeton(jeton: string, utilisateurId: number | null
       WHERE d.jeton_empreinte = $1`, [empreinteJeton(jeton)]);
   const r = rows[0];
   const verdict = verdictLien(r === undefined ? null : {
-    statut: r.statut_brut, destinataireId: r.destinataire_id, expireLe: iso(r.expire_le), utiliseLe: iso(r.utilise_le),
+    statut: r.statut_brut, destinataireId: r.destinataire_id, expireLe: iso(r.expire_le), utiliseLe: iso(r.utilise_le), limite: r.limite_refus ? iso(r.limite_refus) : null,
     inviteRetire: r.invite_retire === true,
   }, r?.etat ?? null, utilisateurId === 'destinataire' ? (r?.destinataire_id ?? null) : utilisateurId, new Date());
   // Une autre personne — ou un ancien invité dont la place a été donnée — ne voit RIEN de la tâche : seulement le refus.

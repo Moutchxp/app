@@ -11,7 +11,8 @@ const empreinte = (j: string) => createHash('sha256').update(j).digest('hex');
 const JETON = 'JETON-valide-0123456789abcdefghijklmnopqrstuvwxyz';
 
 interface Demande { id: number; tache_id: number; statut: string; destinataire_id: number; destinataire_libelle: string;
-  jeton_empreinte: string; expire_le: Date; utilise_le: Date | null; motif: string | null; repondu_par_libelle: string | null }
+  jeton_empreinte: string; expire_le: Date; utilise_le: Date | null; motif: string | null; repondu_par_libelle: string | null;
+  /** 🔴🔴 (06/12/2026) l'heure de début du rendez-vous (SQL_LIMITE_REFUS) */ limite_refus?: Date | null }
 let demande: Demande;
 let tacheEtat: string;
 let historique: { apres: unknown; auteur_id: unknown; auteur_libelle: unknown }[];
@@ -166,5 +167,35 @@ describe('réponses', () => {
     const d = await (await poster({ jeton: JETON, decision: 'accepter' })).json();
     expect(d.cause).toBe('tache_terminee');
     expect(demande.statut).toBe('en_attente');
+  });
+
+  /* ══ 🔴🔴 Arno (06/12/2026) — un lien de réponse n'est JAMAIS valable après l'heure de début du rendez-vous ══ */
+  it('après l’heure du rendez-vous (même si la durée du réglage court encore) → « Ce rendez-vous est passé », rien n’est modifié', async () => {
+    reinitialiser({ expire_le: new Date(Date.now() + 5 * 86_400_000), limite_refus: new Date(Date.now() - 1000) });
+    const res = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(res.status).toBe(409);
+    const d = await res.json();
+    expect(d.cause).toBe('rdv_passe');
+    expect(d.erreur).toMatch(/rendez-vous est passée/);
+    expect(demande.statut).toBe('en_attente');
+    expect(historique).toEqual([]);
+    expect(agenda.size).toBe(0);
+    const page = await (await lire(JETON)).json();
+    expect(page.cause).toBe('rdv_passe');
+    expect(page.peutRepondre).toBe(false);
+    const { titreLienRefuse } = await import('../../../lib/gestion/acceptationTache');
+    expect(titreLienRefuse(page.cause)).toBe('Ce rendez-vous est passé');
+  });
+  it('acceptée puis heure du rendez-vous passée : « Refuser » ne passe plus non plus', async () => {
+    reinitialiser({ statut: 'acceptee', utilise_le: new Date(Date.now() - 86_400_000), limite_refus: new Date(Date.now() - 1000) });
+    const d = await (await poster({ jeton: JETON, decision: 'refuser', motif: 'Empêché' })).json();
+    expect(d.cause).toBe('rdv_passe');
+    expect(demande.statut).toBe('acceptee');
+  });
+  it('avant l’heure du rendez-vous : accepter fonctionne comme avant', async () => {
+    reinitialiser({ limite_refus: new Date(Date.now() + 3_600_000) });
+    const res = await poster({ jeton: JETON, decision: 'accepter' });
+    expect(res.status).toBe(200);
+    expect(demande.statut).toBe('acceptee');
   });
 });

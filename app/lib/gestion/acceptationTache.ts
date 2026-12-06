@@ -260,7 +260,7 @@ export function liensDemande(base: string, jeton: string): { accepter: string; r
 
 export type VerdictLien =
   | { ok: true }
-  | { ok: false; cause: 'inconnu' | 'expire' | 'deja_utilise' | 'remplace' | 'autre_personne' | 'tache_terminee' | 'plus_destinee'; message: string };
+  | { ok: false; cause: 'inconnu' | 'expire' | 'deja_utilise' | 'remplace' | 'autre_personne' | 'tache_terminee' | 'plus_destinee' | 'rdv_passe'; message: string };
 
 export const MESSAGES_LIEN: Record<Exclude<VerdictLien, { ok: true }>['cause'], string> = {
   inconnu: 'Ce lien n’est pas valable. Vérifiez que vous l’avez copié en entier.',
@@ -272,11 +272,14 @@ export const MESSAGES_LIEN: Record<Exclude<VerdictLien, { ok: true }>['cause'], 
   tache_terminee: 'Cette tâche est déjà faite ou annulée : il n’y a plus rien à accepter.',
   /* 🔴 LOT GESTION-INVITATIONS-TACHES — l'invité a été remplacé par un autre destinataire, ou retiré de la tâche. */
   plus_destinee: 'Cette invitation ne vous est plus destinée : la tâche a été confiée à quelqu’un d’autre.',
+  /* 🔴🔴 Arno (06/12/2026) — un lien de réponse n'est jamais valable après l'heure de début du rendez-vous. */
+  rdv_passe: 'L’heure de ce rendez-vous est passée : ce lien ne permet plus de répondre. Pour toute question, adressez-vous à la personne qui vous a invité.',
 };
 
 /** Le titre de la page publique quand le lien ne peut plus agir. PUR. */
 export function titreLienRefuse(cause: string | null): string {
   // 🔴 Arno (19/11/2026, règle I) — un lien d'un ancien créneau ou d'un ancien collaborateur : « Ce rendez-vous a été modifié »
+  if (cause === 'rdv_passe') return 'Ce rendez-vous est passé'; // 🔴🔴 Arno (06/12/2026)
   return cause === 'plus_destinee' || cause === 'remplace' ? 'Ce rendez-vous a été modifié' : 'Ce lien ne peut plus servir';
 }
 
@@ -285,13 +288,16 @@ export function titreLienRefuse(cause: string | null): string {
  * été retiré ou remplacé par un autre destinataire — le lien ne lui est plus destiné. PUR.
  */
 export function verdictLien(
-  d: { statut: string; destinataireId: number | null; expireLe: string | null; utiliseLe: string | null; inviteRetire?: boolean } | null,
+  d: { statut: string; destinataireId: number | null; expireLe: string | null; utiliseLe: string | null; inviteRetire?: boolean;
+    /** 🔴🔴 Arno (06/12/2026) — l'heure de début du rendez-vous (ISO ; `SQL_LIMITE_REFUS`) : au-delà, le lien ne répond plus (« Ce rendez-vous est passé »). */
+    limite?: string | null } | null,
   tacheEtat: string | null, utilisateurId: number | null, maintenant: Date,
 ): VerdictLien {
   const non = (cause: Exclude<VerdictLien, { ok: true }>['cause']): VerdictLien => ({ ok: false, cause, message: MESSAGES_LIEN[cause] });
   if (d === null) return non('inconnu');
   if (d.inviteRetire === true) return non('plus_destinee');
   if (d.statut === 'remplacee') return non('remplace');
+  if (d.limite != null && new Date(d.limite).getTime() <= maintenant.getTime()) return non('rdv_passe');
   if (d.utiliseLe !== null || d.statut !== 'en_attente') return non('deja_utilise');
   if (utilisateurId === null || d.destinataireId === null || Number(d.destinataireId) !== Number(utilisateurId)) return non('autre_personne');
   if (d.expireLe !== null && new Date(d.expireLe).getTime() <= maintenant.getTime()) return non('expire');
@@ -316,6 +322,20 @@ export function refusApresAcceptation(
 }
 /** La limite d'un refus après acceptation, en SQL : l'heure du rendez-vous à Paris (sans heure : la fin du jour). */
 export const SQL_LIMITE_REFUS = `((t.jour + coalesce(t.heure, time '23:59:59')) AT TIME ZONE 'Europe/Paris')`;
+
+/**
+ * ══ 🔴🔴 Arno (06/12/2026) — LA DURÉE DE VALIDITÉ D'UN LIEN DE RÉPONSE ═══════════════════════════════════════════════════════════════════════════
+ * « Un lien de réponse n'est jamais valable après l'heure de début du rendez-vous » : son expiration est le PLUS TÔT entre la durée du réglage (`expire_le`,
+ * posée à l'envoi) et l'heure du rendez-vous (`SQL_LIMITE_REFUS` : jour + heure à Paris ; sans heure, la fin du jour). Calculée à CHAQUE lecture, sur
+ * la date COURANTE de la tâche : un déplacement la fait suivre la nouvelle heure. Le mail affiche cette valeur-là, celle que le serveur applique.
+ */
+export const SQL_EXPIRATION_LIEN = `LEAST(d.expire_le, ${SQL_LIMITE_REFUS})`;
+/** La même règle, en TypeScript (épreuves, page). PUR. */
+export function expirationEffective(expireLe: string | null, limite: string | null): string | null {
+  if (expireLe === null) return limite;
+  if (limite === null) return expireLe;
+  return new Date(limite).getTime() < new Date(expireLe).getTime() ? limite : expireLe;
+}
 
 /** Le motif d'un refus : obligatoire, borné. `null` si valable, sinon le message. PUR. */
 export function erreurMotif(motif: string | null | undefined): string | null {

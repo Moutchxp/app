@@ -27,6 +27,7 @@ import { MOT_FAMILLE, type ContactSource } from './contactsTache';
 import { BADGE_ACCEPTATION, type StatutAcceptation } from './acceptationTache';
 import { FUSEAU_AFFICHAGE } from './ecran';
 import { telephoneLisible } from './telephoneAffichage';
+import { boutonMailPleineLargeur, type TeinteBoutonMail } from '../email/boutonMail';
 
 export const EN_TETE_SERVICE = 'Service Gestion — CRITERIMMO / Sans Vis-à-Vis';
 
@@ -74,7 +75,9 @@ export interface ContenuMailTache {
   invites: readonly { libelle: string; statut: StatutAcceptation | null; moi: boolean }[];
   pieces: readonly PieceMail[];
   /** Invitation : les deux liens publics et leur fin de validité (ISO). */
-  liens?: { accepter: string; refuser: string; expireLe: string };
+  liens?: { accepter: string; refuser: string;
+    /** 🔴🔴 Arno (06/12/2026) — l'expiration APPLIQUÉE par le serveur (le plus tôt entre la durée du réglage et l'heure du rendez-vous). */ expireLe: string;
+    /** 🔴🔴 Arno (06/12/2026) — l'heure de début du rendez-vous (ISO ; sans heure, la fin du jour) : « Refuser » reste possible jusque-là. */ rdvLe?: string | null };
   /** Confirmation : qui a répondu, et quand (ISO). */
   acceptation?: { par: string; le: string };
   /** 🔴 LOT GESTION-DECALER-TACHE — confirmation d'un REFUS : le motif (obligatoire au refus). */
@@ -126,6 +129,37 @@ export function horodatageMail(iso: string): string {
     timeZone: FUSEAU_AFFICHAGE, year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(d).map((x) => [x.type, x.value]));
   return `${Number(p.day)} ${MOIS[Number(p.month) - 1]} ${p.year} à ${Number(p.hour)} h ${p.minute}`;
+}
+
+/** « le jeudi 11 décembre 2026 à 14 h 00 » ; sans heure : « le jeudi 11 décembre 2026 (jusqu’à la fin de la journée) ». PUR. */
+export function momentRdv(jour: string, heure: string | null): string {
+  const j = jourMission(jour);
+  const d = `le ${j.charAt(0).toLowerCase()}${j.slice(1)}`;
+  if (heure === null) return `${d} (jusqu’à la fin de la journée)`;
+  const [h, m] = heure.split(':');
+  return `${d} à ${Number(h)} h ${m}`;
+}
+
+/** Un écart de moins d'une minute entre l'expiration et le rendez-vous : c'est le rendez-vous qui borne le lien. */
+const BORNE_PAR_LE_RDV_MS = 60_000;
+
+/**
+ * ══ 🔴🔴 Arno (06/12/2026) — LA NOTE SOUS LES BOUTONS, EXACTE ═══════════════════════════════════════════════════════════════════════════════════
+ * Avant : « Ces liens sont personnels et servent une seule fois » — faux depuis f07aced1 (« Refuser » reste utilisable jusqu'au rendez-vous, même après
+ * avoir accepté). Elle dit désormais, selon le cas réel : jusqu'à quand on peut répondre (l'expiration APPLIQUÉE par le serveur, jamais après le
+ * rendez-vous), et que le refus reste possible jusqu'au rendez-vous. PUR.
+ */
+export function noteLiens(c: Pick<ContenuMailTache, 'jour' | 'heure' | 'liens' | 'maintien'>): string {
+  const fin = 'Aucune connexion n’est demandée : votre ' + (c.maintien ? 'refus n’est enregistré' : 'réponse n’est enregistrée') + ' qu’après « Confirmer ».';
+  const rdv = momentRdv(c.jour, c.heure);
+  if (c.maintien) return `Ce lien est personnel. Vous pourrez refuser jusqu’au rendez-vous, ${rdv}. ${fin}`;
+  const l = c.liens;
+  if (l === undefined) return fin;
+  if (l.rdvLe == null) return `Ces liens sont personnels. Vous pouvez répondre jusqu’au ${horodatageMail(l.expireLe)}. ${fin}`;
+  const avantRdv = new Date(l.rdvLe).getTime() - new Date(l.expireLe).getTime() >= BORNE_PAR_LE_RDV_MS;
+  return avantRdv
+    ? `Ces liens sont personnels. Vous pouvez répondre jusqu’au ${horodatageMail(l.expireLe)} ; si vous acceptez, vous pourrez encore refuser jusqu’au rendez-vous, ${rdv}. ${fin}`
+    : `Ces liens sont personnels. Vous pouvez répondre jusqu’au rendez-vous, ${rdv} ; même après avoir accepté, vous pourrez encore refuser jusque-là. ${fin}`;
 }
 
 /** « 1,2 Mo », « 340 ko ». PUR. */
@@ -236,13 +270,12 @@ function texteMail(c: ContenuMailTache): string {
     section('Vous ne pouvez plus y participer ?');
     l.push(`Refuser : ${c.liens.refuser}`);
     if (c.mentionLiens) l.push(c.mentionLiens);
-    l.push('', 'Ce lien est personnel ; il reste valable jusqu’à l’heure du rendez-vous. Aucune connexion n’est demandée : votre refus n’est enregistré qu’après « Confirmer ».');
+    l.push('', noteLiens(c));
   } else if (c.sorte === 'invitation' && c.liens) {
     section('Votre réponse');
     l.push(`Accepter : ${c.liens.accepter}`, `Refuser : ${c.liens.refuser}`);
     if (c.mentionLiens) l.push(c.mentionLiens);
-    l.push('', `Ces liens sont personnels et servent une seule fois, jusqu’au ${horodatageMail(c.liens.expireLe)}. `
-      + 'Aucune connexion n’est demandée : votre réponse n’est enregistrée qu’après « Confirmer ».');
+    l.push('', noteLiens(c));
   } else if (c.sorte === 'recapitulatif') {
     section('Confirmation'); l.push(phraseConfirmation(c.agenda));
   }
@@ -266,11 +299,13 @@ const titreSection = (t: string) =>
 const bloc = (html: string) => `<tr><td style="padding:0 24px 4px;${POLICE};font-size:15px;line-height:1.5;color:${ENCRE}">${html}</td></tr>`;
 const multiligne = (s: string) => echapper(s).replace(/\r?\n/g, '<br>');
 
-function bouton(href: string, mot: string, fond: string): string {
-  return `<td style="padding:6px 8px 6px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
-    + `<td style="border-radius:8px;background:${fond}"><a href="${echapper(href)}" target="_blank" `
-    + `style="display:inline-block;padding:13px 26px;${POLICE};font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:8px">${mot}</a>`
-    + `</td></tr></table></td>`;
+/* 🔴🔴 Arno (06/12/2026) — LES BOUTONS D'ACTION : le gabarit commun des mails (`boutonMailPleineLargeur`, commit 6fe68381), chacun sur TOUTE la largeur
+   de la colonne du mail, l'un SOUS l'autre avec un petit espace : « Accepter » (vert) en haut, « Refuser » (rouge clair) en dessous. */
+const ESPACE_ENTRE_BOUTONS = '0 0 10px';
+function boutonsAction(boutons: readonly { lien: string; mot: string; teinte: TeinteBoutonMail }[]): string {
+  return `<tr><td style="padding:6px 24px 0" data-boutons-action="">`
+    + boutons.map((b, i) => boutonMailPleineLargeur(b.lien, b.mot, { teinte: b.teinte, largeurMax: '100%', marge: i < boutons.length - 1 ? ESPACE_ENTRE_BOUTONS : '0' })).join('')
+    + `</td></tr>`;
 }
 
 function htmlMail(c: ContenuMailTache): string {
@@ -345,18 +380,14 @@ function htmlMail(c: ContenuMailTache): string {
   // 9. Boutons, ou confirmation.
   if (c.sorte === 'invitation' && c.liens && c.maintien) {
     r.push(titreSection('Vous ne pouvez plus y participer ?'));
-    r.push(`<tr><td style="padding:2px 24px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
-      + bouton(c.liens.refuser, 'Refuser', ROUGE) + `</tr></table></td></tr>`);
+    r.push(boutonsAction([{ lien: c.liens.refuser, mot: 'Refuser', teinte: 'rouge_clair' }]));
     if (c.mentionLiens) r.push(bloc(`<div style="font-size:13px;color:${GRIS}">${echapper(c.mentionLiens)}</div>`));
-    r.push(bloc(`<div style="font-size:13px;color:${GRIS};margin-top:6px">Ce lien est personnel ; il reste valable jusqu’à l’heure du rendez-vous. `
-      + `Aucune connexion n’est demandée : votre refus n’est enregistré qu’après « Confirmer ».</div>`));
+    r.push(bloc(`<div style="font-size:13px;color:${GRIS};margin-top:10px" data-note-liens="">${echapper(noteLiens(c))}</div>`));
   } else if (c.sorte === 'invitation' && c.liens) {
     r.push(titreSection('Votre réponse'));
-    r.push(`<tr><td style="padding:2px 24px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
-      + bouton(c.liens.accepter, 'Accepter', VERT) + bouton(c.liens.refuser, 'Refuser', ROUGE) + `</tr></table></td></tr>`);
+    r.push(boutonsAction([{ lien: c.liens.accepter, mot: 'Accepter', teinte: 'vert' }, { lien: c.liens.refuser, mot: 'Refuser', teinte: 'rouge_clair' }]));
     if (c.mentionLiens) r.push(bloc(`<div style="font-size:13px;color:${GRIS}">${echapper(c.mentionLiens)}</div>`));
-    r.push(bloc(`<div style="font-size:13px;color:${GRIS};margin-top:6px">Ces liens sont personnels et servent une seule fois, jusqu’au `
-      + `${echapper(horodatageMail(c.liens.expireLe))}. Aucune connexion n’est demandée : votre réponse n’est enregistrée qu’après « Confirmer ».</div>`));
+    r.push(bloc(`<div style="font-size:13px;color:${GRIS};margin-top:10px" data-note-liens="">${echapper(noteLiens(c))}</div>`));
   } else if (c.sorte === 'recapitulatif') {
     r.push(`<tr><td style="padding:16px 24px 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`
       + `<td style="background:#e8f5e9;border-left:6px solid ${VERT};border-radius:8px;padding:12px 16px;${POLICE};font-size:16px;font-weight:bold;color:${ENCRE}">`

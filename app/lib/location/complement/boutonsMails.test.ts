@@ -25,7 +25,11 @@ describe('le bouton de chaque mail du module', () => {
   });
   it('aucun autre bouton n’est fabriqué ailleurs dans le module : un seul `<a … display:block` (celui du gabarit)', () => {
     const src = readFileSync(new URL('./mails.ts', import.meta.url), 'utf8');
-    expect(src.match(/display:block;padding/g)).toHaveLength(2); // le lien, et la copie désactivée — tous deux dans boutonMail
+    // 🔴 (06/12/2026) le gabarit vit dans `email/boutonMail.ts` (partagé avec les mails des tâches) : ici, plus aucun bouton fabriqué à la main
+    expect(src.match(/display:block;padding/g)).toBeNull();
+    expect(src).toContain('return boutonMailPleineLargeur(lien, mot);');
+    const gabarit = readFileSync(new URL('../../email/boutonMail.ts', import.meta.url), 'utf8');
+    expect(gabarit.slice(gabarit.indexOf('export function boutonMailPleineLargeur')).match(/display:block;padding/g)).toHaveLength(2); // le lien, et la copie désactivée
     expect(src).not.toMatch(/display:inline-block/);
   });
 });
