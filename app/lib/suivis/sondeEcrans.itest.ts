@@ -19,9 +19,12 @@ describe('🔴🔴 le serveur de recette répond sur chaque écran', () => {
     if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(serveur)) throw new Error('⛔ REFUS : la sonde n’interroge que le serveur local.');
     const { query } = await import('../db/client');
     const { NOM_COOKIE, signerJeton, permsToutes } = await import('../admin/session');
-    const { rows } = await query<{ id: string; role: 'administrateur' | 'collaborateur' }>('SELECT id::text, role FROM admin_utilisateur WHERE identifiant = $1 AND actif', [process.env.SONDE_COMPTE ?? '']);
+    const { empreinteMotDePasse, lireEtatCompte } = await import('../admin/etatSession');
+    const { rows } = await query<{ id: string; role: 'administrateur' | 'collaborateur'; mot_de_passe: string }>('SELECT id::text, role, mot_de_passe FROM admin_utilisateur WHERE identifiant = $1 AND actif', [process.env.SONDE_COMPTE ?? '']);
     if (rows[0] === undefined) throw new Error('⛔ Compte de recette introuvable (SONDE_COMPTE).');
-    const jeton = await signerJeton({ sub: Number(rows[0].id), identifiant: process.env.SONDE_COMPTE ?? null, role: rows[0].role, perms: permsToutes(), doitChanger: false, peutModifierPermis: false });
+    // 🔴 (06/12/2026) un jeton sans l'empreinte du mot de passe du compte n'est plus accepté : la sonde la lit en base, comme la connexion.
+    const jeton = await signerJeton({ sub: Number(rows[0].id), identifiant: process.env.SONDE_COMPTE ?? null, role: rows[0].role, perms: permsToutes(), doitChanger: false, peutModifierPermis: false,
+      empreinteMdp: empreinteMotDePasse(rows[0].mot_de_passe), versionSession: (await lireEtatCompte(Number(rows[0].id)))?.versionSession ?? undefined });
     const echecs: string[] = [];
     for (const l of lecturesDesEcrans()) {
       const t0 = performance.now();

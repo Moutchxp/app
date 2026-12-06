@@ -28,9 +28,15 @@ describe('verdictSession (pur)', () => {
     expect(verdictSession({}, collab(), etat({ actif: false }))).toEqual({ valide: false, motif: 'compte_inactif' });
   });
 
-  it('empreinte du jeton ≠ base (mot de passe changé) → refusé ; jeton SANS empreinte (avant ce lot) → contrôle sauté', () => {
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — un jeton SANS empreinte était accepté : le seul secret de signature suffisait à fabriquer une
+  //    session d'administrateur. Il est désormais refusé ; un jeton valide porte l'empreinte du mot de passe haché du compte.
+  it('empreinte du jeton ≠ base (mot de passe changé) → refusé ; 🔴 jeton SANS empreinte (fabriqué avec le seul secret) → refusé', () => {
     expect(verdictSession({ emp: 'E0' }, collab(), etat())).toEqual({ valide: false, motif: 'mot_de_passe_change' });
-    expect(verdictSession({}, collab(), etat()).valide).toBe(true);
+    expect(verdictSession({}, collab(), etat())).toEqual({ valide: false, motif: 'mot_de_passe_change' });
+    expect(verdictSession({ emp: '' }, collab(), etat())).toEqual({ valide: false, motif: 'mot_de_passe_change' });
+    expect(verdictSession({ emp: 42 }, collab(), etat())).toEqual({ valide: false, motif: 'mot_de_passe_change' });
+    expect(verdictSession({ role: 'administrateur', sub: '1' }, collab(), etat({ role: 'administrateur', perms: permsToutes() }))).toEqual({ valide: false, motif: 'mot_de_passe_change' });
+    expect(verdictSession({ emp: 'E1' }, collab(), etat()).valide).toBe(true);
   });
 
   it('version de session : comparée seulement quand la colonne existe ; jeton sans ver = 0', () => {
@@ -41,20 +47,20 @@ describe('verdictSession (pur)', () => {
   });
 
   it('🔴 Arno (21/10/2026) — droits et rôle EFFECTIFS = ceux de la BASE : un retrait ET un ajout valent tout de suite, sans reconnexion', () => {
-    const v = verdictSession({}, collab({ ...permsAucune(), curation: true, gestion: true }), etat({ perms: { ...permsAucune(), curation: true } }));
+    const v = verdictSession({ emp: 'E1' }, collab({ ...permsAucune(), curation: true, gestion: true }), etat({ perms: { ...permsAucune(), curation: true } }));
     expect(v.valide && v.perms).toEqual({ ...permsAucune(), curation: true }); // gestion retirée en base → retirée tout de suite
-    const ajout = verdictSession({}, collab(), etat({ perms: { ...permsAucune(), curation: true, location: true, gestion: true } }));
+    const ajout = verdictSession({ emp: 'E1' }, collab(), etat({ perms: { ...permsAucune(), curation: true, location: true, gestion: true } }));
     expect(ajout.valide && ajout.perms).toEqual({ ...permsAucune(), curation: true, location: true, gestion: true }); // ajout : tout de suite
     // Jeton administrateur, compte collaborateur en base → collaborateur (jamais plus que la base).
     const admin: SessionAdmin = { ...collab(permsToutes()), role: 'administrateur' };
-    expect(verdictSession({}, admin, etat())).toEqual({ valide: true, role: 'collaborateur', perms: { ...permsAucune(), curation: true } });
+    expect(verdictSession({ emp: 'E1' }, admin, etat())).toEqual({ valide: true, role: 'collaborateur', perms: { ...permsAucune(), curation: true } });
     // Administrateur en base : toutes permissions (promotion comprise) ; un administrateur n'est jamais affecté.
-    expect(verdictSession({}, admin, etat({ role: 'administrateur', perms: permsToutes() }))).toEqual({ valide: true, role: 'administrateur', perms: permsToutes() });
-    expect(verdictSession({}, collab(), etat({ role: 'administrateur', perms: permsAucune() }))).toEqual({ valide: true, role: 'administrateur', perms: permsToutes() });
+    expect(verdictSession({ emp: 'E1' }, admin, etat({ role: 'administrateur', perms: permsToutes() }))).toEqual({ valide: true, role: 'administrateur', perms: permsToutes() });
+    expect(verdictSession({ emp: 'E1' }, collab(), etat({ role: 'administrateur', perms: permsAucune() }))).toEqual({ valide: true, role: 'administrateur', perms: permsToutes() });
     // Les refus d'avant ne changent pas : inactif, mot de passe changé, session révoquée.
     expect(verdictSession({}, collab(), etat({ actif: false }))).toEqual({ valide: false, motif: 'compte_inactif' });
     expect(verdictSession({ emp: 'E0' }, collab(), etat())).toEqual({ valide: false, motif: 'mot_de_passe_change' });
-    expect(verdictSession({ ver: 1 }, collab(), etat({ versionSession: 2 }))).toEqual({ valide: false, motif: 'session_revoquee' });
+    expect(verdictSession({ emp: 'E1', ver: 1 }, collab(), etat({ versionSession: 2 }))).toEqual({ valide: false, motif: 'session_revoquee' });
   });
 });
 

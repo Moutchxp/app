@@ -22,7 +22,8 @@ import { permsAucune, permsToutes, MODULES, type Perms, type RoleAdmin, type Ses
  *    de suite, mais un AJOUT attendait la prochaine connexion, jusqu'à 8 h : la tuile cochée restait fermée.) Le proxy
  *    réémet alors le jeton avec ces droits (`reemettreJeton`), pour que le menu, les tuiles et les pages qui lisent le
  *    cookie voient les mêmes droits dès cette requête.
- * Un jeton émis avant ce lot (sans `emp`) reste accepté jusqu'à son expiration, mais subit les contrôles en base.
+ * 🔴 Audit de sécurité du 06/12/2026 : un jeton SANS `emp` n'est plus accepté (cf. `verdictSession`) — le secret de signature ne suffit
+ * plus, seul, à fabriquer une session.
  */
 
 /** Empreinte du HASH argon2 du mot de passe (pas du mot de passe) : 32 caractères hexadécimaux de SHA-256. PUR. */
@@ -76,13 +77,17 @@ export type VerdictSession = { valide: true; role: RoleAdmin; perms: Perms } | {
 
 /**
  * Une session (jeton vérifié + session résolue) est-elle encore valable face à l'état du compte ? PUR.
- * `payload.emp` / `payload.ver` : claims posées par `signerJeton`. Jeton sans `emp` (émis avant ce lot) → pas de contrôle
- * d'empreinte ; sans `ver` → version 0.
+ * `payload.emp` / `payload.ver` : claims posées par `signerJeton`. Jeton sans `emp` → REFUSÉ (06/12/2026) ; sans `ver` → version 0.
  */
 export function verdictSession(payload: Record<string, unknown>, session: SessionAdmin, etat: EtatCompte | null): VerdictSession {
   if (!etat) return { valide: false, motif: 'compte_absent' };
   if (!etat.actif) return { valide: false, motif: 'compte_inactif' };
-  if (typeof payload.emp === 'string' && payload.emp !== etat.empreinteMdp) return { valide: false, motif: 'mot_de_passe_change' };
+  // 🔴 AUDIT DE SÉCURITÉ (Arno, 06/12/2026) — L'EMPREINTE EST EXIGÉE. Un jeton SANS empreinte était accepté (« émis avant le 15/10/2026 » :
+  //    ces jetons ont expiré depuis longtemps, une session vit 8 h). Conséquence : qui connaissait le SEUL secret de signature pouvait se
+  //    fabriquer une session d'administrateur sans connaître aucun mot de passe. Désormais il faut le secret ET l'empreinte du mot de passe
+  //    haché du compte, qui ne se lit qu'en base. Tous les jetons émis par l'application la portent (`sessionPourCompte`).
+  if (typeof payload.emp !== 'string' || payload.emp === '') return { valide: false, motif: 'mot_de_passe_change' };
+  if (payload.emp !== etat.empreinteMdp) return { valide: false, motif: 'mot_de_passe_change' };
   if (etat.versionSession !== null) {
     const ver = typeof payload.ver === 'number' && Number.isFinite(payload.ver) ? payload.ver : 0;
     if (ver !== etat.versionSession) return { valide: false, motif: 'session_revoquee' };

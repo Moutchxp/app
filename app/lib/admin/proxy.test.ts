@@ -24,14 +24,16 @@ beforeEach(() => {
     ?? { actif: true, role: 'administrateur', perms: permsToutes(), empreinteMdp: 'emp-actuelle', versionSession: null });
 });
 
-async function requete(pathname: string, session: SessionAdmin | null): Promise<NextRequest> {
+async function requete(pathname: string, session: SessionAdmin | null, sansEmpreinte = false): Promise<NextRequest> {
   const headers = new Headers();
   if (session) {
     if (session.sub !== null) {
       miroir.set(session.sub, { actif: true, role: session.role, perms: session.role === 'administrateur' ? permsToutes() : session.perms,
         empreinteMdp: session.empreinteMdp ?? 'emp-actuelle', versionSession: null });
     }
-    const jeton = await signerJeton(session);
+    // 🔴 (06/12/2026) un jeton réel porte TOUJOURS l'empreinte du mot de passe du compte ; `sansEmpreinte` fabrique le jeton d'un
+    //    attaquant qui n'aurait que le secret de signature.
+    const jeton = await signerJeton(sansEmpreinte ? session : { ...session, empreinteMdp: session.empreinteMdp ?? 'emp-actuelle' });
     headers.set('cookie', `${NOM_COOKIE}=${jeton}`);
   }
   return new NextRequest(new URL(`http://local${pathname}`), { headers });
@@ -464,12 +466,28 @@ describe('proxy — la session vit aussi longtemps que le compte le permet (poin
     expect((await proxy(await requete('/api/admin/curation', collabCuration()))).status).toBe(503);
   });
 
-  it('USAGE NORMAL inchangé : compte actif, même empreinte, même version → passe ; un jeton d’avant ce lot (sans empreinte) passe aussi', async () => {
+  it('USAGE NORMAL inchangé : compte actif, même empreinte, même version → passe', async () => {
     lireEtatCompte.mockResolvedValue(etatCollab({ versionSession: 2 }));
     expect((await proxy(await requete('/api/admin/curation', collabCuration({ empreinteMdp: 'emp-actuelle', versionSession: 2 })))).status).not.toBe(401);
     lireEtatCompte.mockResolvedValue(etatCollab());
     const res = await proxy(await requete('/admin/curation', collabCuration()));
     expect(res.status).not.toBe(307);
+  });
+
+  // 🔴 AUDIT DE SÉCURITÉ (06/12/2026) — LE SECRET DE SIGNATURE NE SUFFIT PLUS. Avant, un jeton correctement signé mais SANS empreinte
+  //    passait (toléré pour les jetons d'avant le 15/10/2026, expirés depuis) : qui lisait le secret se faisait administrateur.
+  it('🔴 un jeton signé avec le BON secret mais sans empreinte du mot de passe est refusé, API et page, même « administrateur »', async () => {
+    lireEtatCompte.mockResolvedValue({ actif: true, role: 'administrateur', perms: permsToutes(), empreinteMdp: 'emp-actuelle', versionSession: 0 });
+    const api = await proxy(await requete('/api/admin/comptes', admin(), true));
+    expect(api.status).toBe(401);
+    const page = await proxy(await requete('/admin/gestion', admin(), true));
+    expect(page.status).toBe(307);
+    expect(page.headers.get('location')).toContain('/admin/login');
+    for (const chemin of ['/api/admin/gestion/biens', '/api/admin/location', '/api/admin/mon-espace/references', '/api/admin/transaction', '/api/admin/ping']) {
+      expect((await proxy(await requete(chemin, admin(), true))).status).toBe(401);
+    }
+    // et le même compte, avec un jeton émis par l'application, passe
+    expect((await proxy(await requete('/api/admin/ping', admin()))).status).not.toBe(401);
   });
 });
 
@@ -544,7 +562,7 @@ describe('proxy — permissions appliquées immédiatement, sans reconnexion (21
   });
 
   it('AJOUT : le jeton est RÉÉMIS (même compte, même session, même expiration) — transmis à la page ET au navigateur ; la tuile apparaît au prochain chargement', async () => {
-    const avant = await signerJeton(pjb);
+    const avant = await signerJeton({ ...pjb, empreinteMdp: 'emp-actuelle' }); // comme une vraie connexion : le jeton porte l'empreinte du compte
     const pAvant = (await verifierJeton(avant))!;
     lireEtatCompte.mockResolvedValue(base({ location: true, gestion: true }));
     const res = await proxy(new NextRequest(new URL('http://local/admin'), { headers: new Headers({ cookie: `${NOM_COOKIE}=${avant}` }) }));

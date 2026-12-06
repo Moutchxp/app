@@ -45,7 +45,7 @@ const urlDe = (fichier: string): string => `/${path.dirname(fichier).split(path.
 const INVENTAIRE = routes('app/(admin)').map((f) => ({ fichier: f, url: urlDe(f), methodes: methodesDe(readFileSync(f, 'utf8')) })).filter((r) => r.methodes.length > 0);
 
 async function requete(url: string, methode: string): Promise<NextRequest> {
-  const jeton = await signerJeton({ sub: 9, identifiant: 'obs', role: 'administrateur', perms: permsToutes(), doitChanger: false, peutModifierPermis: true });
+  const jeton = await signerJeton({ sub: 9, identifiant: 'obs', role: 'administrateur', perms: permsToutes(), doitChanger: false, peutModifierPermis: true, empreinteMdp: 'emp' });
   return new NextRequest(new URL(`http://local${url}`), { method: methode, headers: new Headers({ cookie: `${NOM_COOKIE}=${jeton}`, 'sec-fetch-site': 'same-origin' }),
     body: methode === 'DELETE' || methode === 'GET' ? undefined : '{}' });
 }
