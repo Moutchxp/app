@@ -12,6 +12,9 @@ import { noterErreur, nouvelEtat, surveiller, type ClientDossier } from './clien
 import { chargerConfigGestion } from './config';
 import { depsReellesCapture, finaliserRun, insererRun, journaliserReconnexion, verrouGestion } from './captureRepo';
 import { executerReleveGestion, type DepsReleveGestion, type IssueReleve } from './releve';
+import { ouvrirSessionImap, type ConnexionReleve, type SessionImap } from './sessionImap';
+import type { CompteImap } from '../email';
+import type { DelaisImap } from '../email/imap';
 
 /**
  * LOT R — RAPATRIEMENT D'HISTORIQUE. Réglages PONCTUELS d'une passe, portés par l'appel et jamais écrits en base.
@@ -41,6 +44,12 @@ export interface OptionsRattrapage {
    * `rythmeDossiersAnnexes`). Absent : les trois dossiers, comme avant (bouton, CLI).
    */
   sansDossiersAnnexes?: boolean;
+  /**
+   * 🔴🔴 (Arno, 07/12/2026) LA CONNEXION IMAP GARDÉE de la relève continue (`sessionImap.ts`) : la passe la REPREND au lieu d'ouvrir une
+   * session neuve — Gmail refusait les ouvertures (« Account exceeded command or bandwidth limits »). Absente : une connexion par passe,
+   * ouverte puis fermée, comme avant (bouton « Relever maintenant », CLI).
+   */
+  session?: SessionImap;
 }
 
 /**
@@ -59,6 +68,39 @@ export const ORIGINE_DOSSIER = new Date(Date.UTC(1990, 0, 1));
 export function declencheurDe(o: OptionsRattrapage): 'manuel' | 'planifie' | 'rattrapage' {
   if (o.depuisOrigine === true) return 'rattrapage';
   return o.automatique === true ? 'planifie' : 'manuel';
+}
+
+/**
+ * UNE CONNEXION NEUVE à la boîte, pas encore ouverte : son propre écouteur d'erreur, sa propre surveillance, et de quoi juger si elle peut
+ * encore servir (`saine`). C'est la SEULE fabrique des connexions de la relève : la passe ordinaire en prend une par passe, la relève
+ * continue en garde une (`ouvrirSessionReleve`).
+ */
+export async function connexionReleveDe(compte: CompteImap, delaisEpreuve?: Partial<DelaisImap>): Promise<ConnexionReleve> {
+  const { creerClientApprofondi, DELAIS_IMAP_RELEVE_GESTION } = await import('../email/imap');
+  const etat = nouvelEtat();
+  // 🔴🔴 (04/12/2026) des délais courts : un lien Gmail figé fait échouer la passe en 90 s au plus, au lieu de la retenir 5 min par opération
+  //   (`delaisEpreuve` ne sert qu'aux épreuves sur un faux serveur local : elles n'attendent pas 90 s un serveur muet)
+  const reel = delaisEpreuve === undefined
+    ? creerClientApprofondi(compte, noterErreur(etat), DELAIS_IMAP_RELEVE_GESTION)
+    : creerClientApprofondi(compte, noterErreur(etat), delaisEpreuve);
+  const brut = reel as unknown as ClientDossier;
+  // Saine = aucune erreur notée par l'écouteur ET un socket encore ouvert (une fermeture propre par le serveur n'émet pas « error »).
+  return { client: surveiller(brut, etat), saine: () => etat.erreur === null && reel.estUtilisable(), couper: () => reel.couper() };
+}
+
+/** La même, pour le compte PAR DÉFAUT — la boîte qui porte le libellé de gestion. `null` : profil inactif, rien à relever (pas une erreur). */
+export async function fabriquerConnexionReleve(): Promise<ConnexionReleve | null> {
+  const { lireCompteImap } = await import('../email');
+  const compte = lireCompteImap('');
+  return compte === null ? null : connexionReleveDe(compte);
+}
+
+/**
+ * 🔴🔴 (Arno, 07/12/2026) LA SESSION DE LA RELÈVE CONTINUE : une connexion gardée d'une passe à l'autre (cf. `sessionImap.ts`). Rien n'est
+ * ouvert ici. `journal` reçoit une ligne par ouverture de session réelle.
+ */
+export function ouvrirSessionReleve(journal?: (ligne: string) => void): SessionImap {
+  return ouvrirSessionImap(fabriquerConnexionReleve, journal);
 }
 
 /**
@@ -83,17 +125,12 @@ export function depsReellesReleve(journal?: (ligne: string) => void, options: Op
   let courant: ClientDossier | null = null;
   let runCourant: number | null = null;
 
-  /** Fabrique un client NEUF : nouvelle connexion, nouvel écouteur d'erreur, nouvelle surveillance. */
-  const fabriquer = async (): Promise<ClientDossier | null> => {
-    const { lireCompteImap } = await import('../email');
-    const compte = lireCompteImap(''); // compte PAR DÉFAUT = la boîte qui porte le libellé de gestion
-    if (compte === null) return null;  // profil inactif : rien à relever, ce n'est pas une erreur
-    const { creerClientApprofondi, DELAIS_IMAP_RELEVE_GESTION } = await import('../email/imap');
-    const etat = nouvelEtat();
-    // 🔴🔴 (04/12/2026) des délais courts : un lien Gmail figé fait échouer la passe en 90 s au plus, au lieu de la retenir 5 min par opération
-    const brut = creerClientApprofondi(compte, noterErreur(etat), DELAIS_IMAP_RELEVE_GESTION) as unknown as ClientDossier;
-    return surveiller(brut, etat);
-  };
+  /**
+   * Le client d'UNE lecture de dossier. Sans session : un client NEUF (nouvelle connexion, nouvel écouteur d'erreur, nouvelle surveillance).
+   * 🔴🔴 (07/12/2026) Avec la session de la relève continue : sa façade — `ouvrir()` y reprend la connexion gardée, `fermer()` la lui rend.
+   */
+  const fabriquer = async (): Promise<ClientDossier | null> =>
+    options.session !== undefined ? options.session.client() : ((await fabriquerConnexionReleve())?.client ?? null);
 
   return {
     maintenant: () => new Date(),
@@ -139,6 +176,11 @@ export function depsReellesReleve(journal?: (ligne: string) => void, options: Op
        *      available », avec un drapeau qui la croyait connectée.
        * La seule forme qui tienne est donc celle que la RECONNEXION utilisait déjà : un client NEUF, avec son propre
        * écouteur d'erreur et sa propre surveillance, et des dépendances neuves par-dessus.
+       *
+       * 🔴🔴 (Arno, 07/12/2026) ET LA RELÈVE CONTINUE, QUI GARDE UNE SEULE CONNEXION ? Les deux pièges ci-dessus n'existent plus
+       * pour elle : `fabriquer()` rend alors la FAÇADE de la session (`sessionImap.ts`), dont `ouvrir()` reprend la connexion gardée
+       * (jamais un second `connect()` sur la même instance) et dont `fermer()` la REND à la session au lieu de la fermer. Chaque lecture
+       * de dossier garde ses dépendances neuves ; seule l'ouverture de session n'a plus lieu à chaque fois — c'est elle que Gmail refusait.
        */
       const principal = await capturer(depsCapture(), appliquer, optionsCapture);
       // 🔴🔴 (04/12/2026) le spam et la corbeille : seulement quand la passe les demande (une passe sur dix en relève continue)
@@ -499,6 +541,8 @@ export async function relever(
   appliquer: boolean, journal?: (ligne: string) => void, options: OptionsRattrapage = {},
 ): Promise<IssueReleve> {
   const issue = await executerReleveGestion(depsReellesReleve(journal, options), appliquer);
+  // 🔴🔴 (07/12/2026) une passe EN ERREUR ne garde jamais sa connexion : la suivante en ouvrira une neuve (quelle que soit la cause de l'échec)
+  if (issue.resultat === 'erreur') await options.session?.abandonner();
   if (!appliquer || issue.resultat !== 'ok') return issue;
 
   const { consignerSuite, enchainerApresReleve } = await import('./suiteReleveReel');

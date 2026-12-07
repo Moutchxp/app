@@ -441,6 +441,8 @@ export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error)
   telechargerEntetes(uid: number): Promise<MessageLeger>;
   messageIdsDesUids(uids: number[]): Promise<Map<number, string>>;
   uidValidite(): string | null;
+  estUtilisable(): boolean;
+  couper(): void;
 } {
   const client = new ImapFlow({
     host: compte.host,
@@ -473,6 +475,22 @@ export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error)
     /** UIDVALIDITY du dossier ouvert, en décimal (les UID ne valent que sous elle). `null` tant qu'aucun dossier n'est ouvert. */
     uidValidite(): string | null {
       return uidValidity;
+    },
+    /**
+     * 🔴🔴 (Arno, 07/12/2026 — la relève Gestion garde UNE connexion d'une passe à l'autre, cf. `gestion/sessionImap.ts`) LA CONNEXION EST-ELLE
+     * ENCORE UTILISABLE ? imapflow tient ce drapeau à jour (`usable` : vrai une fois la session ouverte, faux dès que le socket est fermé — par nous,
+     * par le serveur, ou après une coupure). Une fermeture propre par le serveur n'émet PAS « error » (seulement « close ») : sans cette lecture, une
+     * connexion fermée entre deux passes passerait pour bonne. LECTURE LOCALE : aucune commande envoyée. Additif — le module Permis ne l'appelle pas.
+     */
+    estUtilisable(): boolean {
+      return client.usable === true;
+    },
+    /**
+     * (07/12/2026) COUPE le socket sans attendre le serveur (idempotent). Sert à BORNER la fermeture d'une connexion gardée : sur un lien
+     * figé, le LOGOUT de `fermer()` attendrait le délai d'inactivité. Aucune commande envoyée. Additif — le module Permis ne l'appelle pas.
+     */
+    couper(): void {
+      client.close();
     },
     /**
      * LOT 3-quinquies — Message-ID de plusieurs UID EN UN SEUL ALLER-RETOUR (fetch d'ENVELOPPE, jamais le corps). Sert à

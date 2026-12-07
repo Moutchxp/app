@@ -9,6 +9,11 @@
  *   · le premier tour après un démarrage les lit (rien n'est retardé par un redémarrage) ;
  *   · la réconciliation de la corbeille et des étoiles passe par l'API Gmail (pas d'IMAP) : elle reste à chaque passe.
  * Le bouton « Relever maintenant » et le CLI lisent toujours les trois dossiers.
+ *
+ * (07/12/2026) Ce rythme n'a PAS suffi : Gmail refusait toujours les ouvertures de session (« Account exceeded command or bandwidth limits »), à une
+ * par passe. La relève continue GARDE désormais une seule connexion (`sessionImap.ts`) ; le spam et la corbeille y passent aussi. Le rythme d'une passe
+ * sur dix est conservé tel quel (décision d'Arno du 04/12) ; le compte des connexions ci-dessous décrit une relève qui ouvre une session par dossier lu
+ * — le bouton et le CLI.
  */
 
 /** Le spam et la corbeille : relus une passe réussie sur N. */

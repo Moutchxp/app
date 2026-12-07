@@ -31,8 +31,11 @@ export function lireUnTour(argv: readonly string[]): boolean {
  * une épreuve vérifie que `suiteReleveReel` n'émet aucune ligne sans lui. Deux endroits, une seule vérité.
  */
 export const PREFIXE_SUITE = 'suite : ';
-/** 🔴 (04/12/2026) la ligne du journal quand le spam et la corbeille ont été relus (3 connexions IMAP ce tour-là, 1 sinon). */
-export const LIGNE_ANNEXES = 'spam et corbeille relus (3 connexions IMAP ce tour-ci ; 1 aux autres tours)';
+/**
+ * 🔴 (04/12/2026) la ligne du journal quand le spam et la corbeille ont été relus (une passe réussie sur dix).
+ * (07/12/2026) Ils passent désormais par la connexion GARDÉE de la boîte de gestion : aucune ouverture de session de plus.
+ */
+export const LIGNE_ANNEXES = 'spam et corbeille relus (sur la connexion IMAP gardée : aucune ouverture de session de plus)';
 
 export function enTete(unTour: boolean): string[] {
   return [
@@ -41,6 +44,7 @@ export function enTete(unTour: boolean): string[] {
     '  + file d’envoi : les mails en attente partent, et les pièces du Drive sont récupérées (lot ENVOI-ARRIERE-PLAN).',
     unTour ? '  mode : UN SEUL TOUR (--un-tour), puis sortie.' : '  mode : en continu. Ctrl-C pour arrêter proprement.',
     '  intervalle : lu dans gestion_config.releve_continue_secondes (60 s par défaut), relu à chaque tour.',
+    '  connexion IMAP : UNE seule, gardée d’une passe à l’autre ; rouverte seulement si elle tombe (une ligne « connexion IMAP ouverte » à chaque fois).',
     '',
   ];
 }
@@ -94,7 +98,7 @@ async function main(): Promise<void> {
   for (const m of (await import('../lib/config/verifierUrlsPubliques')).verifierUrlsPubliques(process.env)) console.warn(m);
 
   const { boucleContinue } = await import('../lib/gestion/releveContinue');
-  const { relever } = await import('../lib/gestion/releveReelle');
+  const { relever, ouvrirSessionReleve } = await import('../lib/gestion/releveReelle');
   const { chargerConfigGestion } = await import('../lib/gestion/config');
 
   /**
@@ -128,6 +132,19 @@ async function main(): Promise<void> {
   let vivant = true;
   let toursRestants = unTour ? 1 : Number.POSITIVE_INFINITY;
   const minuterie = creerMinuterie();
+  /**
+   * ══ 🔴🔴 (Arno, 07/12/2026) UNE SEULE CONNEXION IMAP, GARDÉE D'UNE PASSE À L'AUTRE ═════════════════════════════════════════════════
+   *
+   * MESURÉ sur svav-prod (`.captures/diagnostic-releve-2026-12-07/`) : à chaque trou de la relève, Gmail refusait l'OUVERTURE DE SESSION —
+   * « NO [ALERT] Account exceeded command or bandwidth limits » (204 échecs sur 205). La relève en ouvrait une NEUVE à chaque passe : une par
+   * minute, ~1 400 par jour, sur une boîte dont la limite est commune à tous les logiciels qui la lisent.
+   *
+   * Elle n'en ouvre plus qu'UNE, que chaque passe reprend (`sessionImap.ts`) ; une nouvelle n'est ouverte que si celle-ci est tombée, et la
+   * session l'écrit alors ici : « connexion IMAP ouverte (n° N …) ». Compter ces lignes sur le serveur dit si la relève se reconnecte.
+   *
+   * ⚠️ RIEN N'EST OUVERT ICI : la première passe ouvre la connexion. À l'arrêt (SIGTERM), elle est fermée proprement, après le dernier tour.
+   */
+  const session = ouvrirSessionReleve((l) => console.log(`  ${l}`));
   // 🔴🔴 (Arno, 04/12/2026) le spam et la corbeille : une passe réussie sur dix (`rythmeDossiersAnnexes`) ; la boîte de gestion : à chaque passe
   const { annexesDues, compteurApres } = await import('../lib/gestion/rythmeDossiersAnnexes');
   let compteurAnnexes: number | null = null;
@@ -141,7 +158,15 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => arreter('SIGINT'));
   process.on('SIGTERM', () => arreter('SIGTERM'));
 
-  const tours = await boucleContinue({
+  /**
+   * 🔴 LA CONNEXION GARDÉE EST FERMÉE QUOI QU'IL ARRIVE (`finally`). Un socket ouvert RETIENT Node : sans cette fermeture, une erreur dans
+   * la boucle laisserait un processus vivant qui ne relève plus rien — « actif » pour systemd, donc jamais relancé. Fermée, le processus
+   * sort, et systemd le relance (Restart=always). C'est le défaut du 25/09/2026 à l'envers : là, rien ne retenait Node ; ici, il ne faut
+   * pas que la connexion le retienne à tort.
+   */
+  let tours = 0;
+  try {
+  tours = await boucleContinue({
     relever: async () => {
       /**
        * ══ 🔴 LOT ENVOI-ARRIERE-PLAN — LA FILE D'ENVOI, AVANT LA RELÈVE ═══════════════════════════════════════
@@ -194,9 +219,9 @@ async function main(): Promise<void> {
        */
       const avecAnnexes = annexesDues(compteurAnnexes);
       const issue = await relever(
-        true, (l) => { if (l.startsWith(PREFIXE_SUITE)) console.log(`  ${l}`); }, { automatique: true, ...(avecAnnexes ? {} : { sansDossiersAnnexes: true }) });
+        true, (l) => { if (l.startsWith(PREFIXE_SUITE)) console.log(`  ${l}`); }, { automatique: true, session, ...(avecAnnexes ? {} : { sansDossiersAnnexes: true }) });
       compteurAnnexes = compteurApres(compteurAnnexes, issue.resultat, avecAnnexes);
-      // une ligne toutes les ~10 min (jamais à chaque tour) : c'est elle qui permet de compter les connexions IMAP par heure sur le serveur
+      // une ligne toutes les ~10 min (jamais à chaque tour) : elle dit que le spam et la corbeille ont bien été relus
       if (avecAnnexes && issue.resultat === 'ok') console.log(`  ${LIGNE_ANNEXES}`);
 
       /**
@@ -245,6 +270,10 @@ async function main(): Promise<void> {
     maintenant: () => new Date(),
   });
 
+  } finally {
+    // Rendue à Gmail proprement (LOGOUT, borné à quelques secondes), après le dernier tour — jamais au milieu d'une passe.
+    await session.fermer();
+  }
   console.log(`\n[gestion:relever-continu] arrêt après ${tours} tour(s).`);
 }
 

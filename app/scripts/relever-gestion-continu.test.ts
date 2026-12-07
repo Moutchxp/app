@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { creerMinuterie, enTete, lireUnTour, PREFIXE_SUITE } from './relever-gestion-continu';
+import { creerMinuterie, enTete, LIGNE_ANNEXES, lireUnTour, PREFIXE_SUITE } from './relever-gestion-continu';
 
 /**
  * LOT 5-DIRECT — L'ATTENTE ENTRE DEUX TOURS DE LA RELÈVE CONTINUE.
@@ -26,6 +26,16 @@ describe('les options du CLI', () => {
     expect(enTete(false).join('\n')).toContain('en continu');
     expect(enTete(true).join('\n')).toContain('UN SEUL TOUR');
     expect(enTete(false).join('\n')).toContain('releve_continue_secondes');
+  });
+
+  /**
+   * 🔴🔴 (Arno, 07/12/2026) La relève garde UNE connexion IMAP (Gmail refusait une ouverture de session par passe). L'en-tête le dit au
+   * démarrage : c'est à cette ligne que la vérification d'après mise en production reconnaît le nouveau programme
+   * (`.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh` cherche « connexion IMAP : UNE seule »).
+   */
+  it('l’en-tête annonce la connexion IMAP gardée, et la ligne des relectures du spam et de la corbeille ne parle plus de connexions en plus', () => {
+    expect(enTete(false).join('\n')).toContain('connexion IMAP : UNE seule, gardée d’une passe à l’autre');
+    expect(LIGNE_ANNEXES).toBe('spam et corbeille relus (sur la connexion IMAP gardée : aucune ouverture de session de plus)');
   });
 });
 

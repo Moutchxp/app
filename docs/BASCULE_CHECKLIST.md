@@ -329,6 +329,12 @@ surveillé par le contrôle toutes les 5 minutes ; pour l'alerte immédiate, ajo
   (délai 30 s par appel, attentes 5 s puis 15 s), écrit « source extérieure indisponible — … » dans `veille_run` et au
   journal, et sort en succès (`app/lib/sitadel/sourceExterieure.ts`). Le compte des 24 h part de la première passe faite
   avec ce code (les échecs plus anciens n'ont pas ce motif).
+- **« Relève Gestion : aucune passe réussie depuis N min »** → le mail part quand le retard, vu au-delà de 10 min, est encore
+  là 10 min plus tard (au moins 20 min sans passe réussie) ; « ✅ Résolu » quand la relève a tenu 30 min. Cause mesurée le
+  07/12/2026 : Gmail refusait l'ouverture de session de la relève (« Account exceeded command or bandwidth limits »), une
+  session étant ouverte à chaque passe. Correction du 07/12/2026 : la relève continue garde une seule connexion (mise en
+  production et vérification : `docs/PLAN_CORRECTION_RELEVE_2026-12.md`). Si l'alerte revient, lire la raison sur la ligne
+  « échec N » du journal de `svav-gestion-continu`, puis suivre ce plan (§ 5 et § 6).
 - **Récapitulatif quotidien** à 8 h (« tout va bien » ou la liste des problèmes en cours).
 - **Envoi raté** → écrit dans le journal (`journalctl -u svav-surveillance`), aucun nouvel essai pendant 30 min, jamais de
   mail sur l'échec d'un mail.
