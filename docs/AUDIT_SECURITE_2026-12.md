@@ -151,7 +151,8 @@ Aucun constat critique ouvert dans le code. À confirmer sur le serveur : relev�
 ## 6. Serveur de production (lecture seule)
 
 Sept relevés sont écrits dans `.captures/audit-securite/serveur-N-….sh`. Chacun est une seule commande `ssh -o BatchMode=yes svav-prod`, sans
-aucune écriture, sans secret affiché. **Ils attendent d'être lancés par Arno ; cette section sera complétée avec leurs résultats.**
+aucune écriture, sans secret affiché. **Lancés par Arno le 07/12/2026 entre 08 h 05 et 08 h 30**, avant la mise en production du second lot
+(copies identiques dans `.captures/mise-en-prod-2026-12-07/etape1-releveN-….sh`). Résultats ci-dessous, après le tableau.
 
 | N° | Relevé | Ce qu'il établit |
 |---|---|---|
@@ -166,6 +167,62 @@ aucune écriture, sans secret affiché. **Ils attendent d'être lancés par Arno
 Déjà établi (relevés des 13/11 et 06/12/2026) : pare-feu actif (22, 80, 443 seulement) ; ssh par clé, root interdit, fail2ban actif ;
 PostgreSQL et MinIO en écoute locale seulement ; Caddy 2.11.7 sans journal d'accès ; sauvegarde nocturne à 03 h 30 avec copie chiffrée
 vers l'espace OVH et rotation ; 49 paquets en attente au 13/11 ; `rpcbind` en écoute (bloqué par le pare-feu).
+
+### 6.1 Résultats des relevés du 07/12/2026
+
+**N° 1 — système et comptes.** Ubuntu 24.04.5 LTS, noyau 6.8.0-147, 53 jours sans redémarrage ; 🟠 **redémarrage demandé** par une mise à jour
+(libc6, linux-base, deux noyaux). Node 24.22.0, PostgreSQL 17.11 (client 18.6), Caddy 2.11.7, OpenSSL 3.0.13, OpenSSH 9.6 ; application en
+service `ba136e93`, Next.js 16.4.6, nodemailer 9.0.5 (10.6.4 arrive avec le second lot : Node ≥ 20 exigé, rempli). 58 paquets à mettre à jour,
+**0 de sécurité** ; mises à jour de sécurité automatiques **actives** (origines `-security` seulement, sans redémarrage automatique ; passage
+de 06 h 20 : rien à installer). Comptes à interpréteur : `root`, `ubuntu`, `postgres` ; seul `root` a l'uid 0 ; aucun compte avec un mot de passe
+utilisable. `ubuntu` : `sudo` sans mot de passe (`NOPASSWD:ALL`, plus une règle étroite pour les sauvegardes, redondante). Une seule clé ssh
+autorisée (`arno-ovh-svav`, ED25519), pour `ubuntu` et pour `root`. Connexions interactives : adresse habituelle d'Arno jusqu'au 02/12 ; celle
+du 27/11 à 20 h 37 depuis 80.215.39.16 (Bouygues Telecom mobile) **confirmée par Arno**. 2 638 échecs enregistrés (robots).
+
+**N° 2 — ssh, pare-feu, ports.** `PermitRootLogin no`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, clé seule ; 0 connexion
+par mot de passe en 24 h, 29 par clé (les commandes d'Arno). À durcir (proposition) : `X11Forwarding yes`, `AllowTcpForwarding yes`,
+`AllowAgentForwarding yes`, `MaxAuthTries 6`. ufw actif : entrant refusé par défaut, 22, 80, 443 seulement. Boucle locale seulement : Next
+(3000), PostgreSQL (5432), MinIO (9000, 9001), administration de Caddy (2019). Ouverts mais bloqués par le pare-feu : `rpcbind` (111),
+`rpc.statd` et quatre ports du noyau — **ils servent le montage NFS de l'espace de sauvegarde OVH** (relevé 7) : à garder. fail2ban actif
+(prison sshd : 80 bannissements au total, 1 en cours).
+
+**N° 3 — Caddy, TLS, en-têtes.** Caddyfile de 3 lignes (`encode`, `reverse_proxy 127.0.0.1:3000`), valide, **aucune directive `log`**, 0 lien
+à jeton dans son journal sur 7 jours. Certificat Let's Encrypt (YE1) jusqu'au 12/01/2027 ; TLS 1.0 et 1.1 refusés, 1.2 et 1.3 acceptés ;
+http → https (308). **État d'avant le second lot** : les pages publiques (`/`, `/verifier`, `/espace/connexion`, `/tache/reponse`, `/rdv/reponse`,
+`/desabonner`) n'ont ni `nosniff`, ni HSTS, ni anti-encadrement ; `x-powered-by: Next.js` partout ; l'administration a déjà HSTS, `nosniff`,
+`SAMEORIGIN`, `same-origin`. (Le filtre `^HTTP/…:` du relevé n'affiche pas la ligne d'état : sans conséquence.)
+
+**N° 4 — services.** Aucune unité en échec ; minuteries passées à l'heure ; **aucun tunnel** sur le serveur. Tous les services de l'application
+sous `ubuntu` ; `NoNewPrivileges=yes` sur Next, la relève, la veille, les empreintes Drive, la surveillance, l'analytics et l'archivage —
+**pas sur MinIO ni sur la sauvegarde**. Note d'exposition systemd : 8,5 (Next, relève, veille), 8,8 (Caddy), 9,2 (MinIO). Secrets de MinIO dans
+`/etc/svav/minio.env` (root seul).
+
+**N° 5 — fichiers et secrets.** Droits corrects : `/home/ubuntu` en 750, `shared/` et `.env` en 600, `~/.config/sansvisavis` en 700, sauvegardes
+en 700 ; aucun `.pgpass`. Deux fichiers lisibles par tous, protégés par `/home/ubuntu` en 750 : un export `CA_JBP_2026_octobre.xlsx` (passé en
+600 le 07/12, décision d'Arno) et un réglage de Next. Copies : seulement celles prévues (`.env.avant-2026-12-06`). 🔴 **Quatre secrets
+IDENTIQUES à ceux du Mac** : `ADMIN_SESSION_SECRET`, `INTERNAUTE_SESSION_SECRET`, `INTERNAUTE_TOKEN_SECRET`, `GESTION_JETON_CLE` (et la clé
+MinIO). 🔴 **MinIO aux identifiants d'origine** (ceux d'usine, publics), joignable en local seulement. `ADMIN_PASSWORD` en clair, lu par aucun code.
+Aucune variable de recette. Dépôt git du serveur sans identifiant dans l'adresse (clé de déploiement). 8 lignes de `~/.bash_history` qui
+ressemblent à des secrets (fichier en 600). Journal de l'application, 7 jours : 0 lien à jeton, 0 mot de passe, 0 jeton Google, 1 ligne avec
+une adresse e-mail. Décisions d'Arno du 07/12/2026 : `docs/PLAN_SECURITE_PROD_2026-12.md`, encadré du haut.
+
+**N° 6 — PostgreSQL.** 17.11, `listen_addresses = localhost`, `scram-sha-256`, `ssl = on` ; `log_connections` désactivé (proposition : l'activer).
+`pg_hba` : `svav_complement` limité à `sansvisavis` en local (règles 1 à 4), puis `peer` en local et `scram` sur la boucle locale. Rôles :
+`postgres` (aucun mot de passe, `peer`), `ubuntu` et `svav_complement` en scram, aucun super-utilisateur hors `postgres`, aucune appartenance.
+`PUBLIC` ne peut ni créer dans le schéma `public` ni lire une table. 5 fonctions `SECURITY DEFINER`, toutes des compléments, `search_path`
+figé, non exécutables par `PUBLIC` ; `svav_complement` : 0 table lisible, 0 modifiable, 4 fonctions. Administration : 2 administrateurs et 4
+collaborateurs actifs (2 désactivés), tous en argon2id, aucun mot de passe temporaire en attente, **1 compte actif sans connexion depuis plus
+de 90 jours** (à revoir). Migrations de sécurité de l'audit du 15/10 toutes présentes (356, 357, 355, 227). ✅ **`login_echec` et
+`internaute_login_echec` présentes et accessibles par l'application (`t | t`) : condition de la mise en production du second lot remplie.**
+Internautes : 35 dossiers, 16 comptes avec mot de passe, 58 projets.
+
+**N° 7 — sauvegardes et stockage.** Sauvegarde de nuit réussie (03 h 30 → 03 h 33, `TERMINEE`, 8,4 Go ; base au format répertoire relue :
+4 542 entrées), copie chiffrée `age` sur l'espace OVH monté en NFS (`/mnt/svav-ovh`, 34 archives, 14 jours gardés en entier), aucune archive
+chiffrée ailleurs sur le serveur. 🔴 **La clé PRIVÉE de déchiffrement était sur le serveur** (`/etc/svav/sauvegarde-ovh.cle`, root seul) **et
+nulle part ailleurs** : une perte du serveur rendait les 34 archives illisibles. **Copiée le 07/12/2026 dans le trousseau macOS d'Arno**
+(service `svav-sauvegarde-ovh-cle`, compte `svav`), vérifiée « COPIE CONFORME » sans être affichée ; son retrait du serveur est un lot séparé.
+MinIO : écoute locale seulement, lecture anonyme refusée (403 et 403), console en local (200). 34 fichiers « lisibles par tous » sous les
+sauvegardes (dont les témoins `TERMINEE`, en 644), tous sous des dossiers en 700 : inaccessibles aux autres comptes. Disque : 343 Go occupés sur 878 (42 %).
 
 ## 7. Recette et tunnel
 

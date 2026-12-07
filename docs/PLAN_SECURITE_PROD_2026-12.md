@@ -14,6 +14,41 @@ Ordre conseillé : 0 → 1 → 2, puis 3 à 8 selon les relevés. Les étapes 9 
 **Mis à jour après le second lot du 06/12/2026 et son complément du soir** (29 corrections de code, non poussées) : l'étape 1 dit ce que la mise en production changera
 (une reconnexion de chacun), l'étape 6 suit la décision d'Arno sur le journal d'accès, l'étape 10 est faite.
 
+> 🔴 **Mis à jour le 07/12/2026, après les sept relevés** (lancés par Arno, résultats dans `docs/AUDIT_SECURITE_2026-12.md` § 6, déroulé dans
+> `docs/MISE_EN_PROD_2026-12-07.md`). État de chaque étape et décisions d'Arno du 07/12/2026 :
+>
+> | Étape | État au 07/12/2026 |
+> |---|---|
+> | 0 — relevés | **FAIT** (07/12, 08 h 05 – 08 h 30) |
+> | 1 — mise en production du code | **FAIT le 07/12/2026** : `53e1db9d` en service depuis 09 h 07 (migration 554) ; condition remplie : `login_echec` et `internaute_login_echec` présentes (relevé 6) ; contrôles conformes (en-têtes, cookie `__Host-`, `/api/sante`, plus de `X-Powered-By`) |
+> | 2 — « Documents clients scannés » par identifiant | **FAIT le 07/12/2026** (`GESTION_DRIVE_IDS_INTERDITS`, posée avant la bascule) ; identifiant lu dans l'index de l'application, revérifié en production, jamais chez Google |
+> | 3 — mises à jour du système | **à faire, lot séparé** : 58 paquets, 0 de sécurité, **redémarrage demandé** (libc6, noyaux) ; jamais pendant une mise en production |
+> | 4 — ports | **rien à retirer** : `rpcbind` et `rpc.statd` servent le montage NFS de l'espace OVH (`/mnt/svav-ovh`) |
+> | 5 — secrets | décisions d'Arno ci-dessous |
+> | 6 — Caddy | inchangé (facultatif) |
+> | 7 — sauvegardes | 🔴 la clé privée age **était sur le serveur seulement** : **copiée le 07/12 dans le trousseau macOS d'Arno** (service `svav-sauvegarde-ovh-cle`, compte `svav`, « COPIE CONFORME » : sa clé publique est celle du serveur). Restent : son retrait du serveur (lot séparé, sur accord d'Arno ; la rotation n'en a pas besoin), l'essai de déchiffrement et de restauration sur le Mac |
+> | 8 — compte de l'application | `NoNewPrivileges=yes` sur les unités de l'application, **pas sur MinIO** ni la sauvegarde : à corriger avec le lot MinIO ; isolement systemd faible partout (8,5 à 9,2 / 10) |
+> | 9 à 11 | inchangées |
+>
+> Décisions d'Arno du 07/12/2026 sur le relevé 5 (étape 5) :
+> 1. **FAIT** — `ADMIN_SESSION_SECRET` et `INTERNAUTE_SESSION_SECRET` : valeurs neuves générées sur le serveur pendant la mise en production du 07/12
+>    (jamais affichées, copie `.env.avant-2026-12-07`), puisque chacun doit se reconnecter de toute façon. Vérifié dans le code : ils ne signent
+>    que les sessions (et la clé HMAC de la limite par adresse) — aucun lien envoyé par mail.
+> 2. `GESTION_JETON_CLE` et `INTERNAUTE_TOKEN_SECRET` : **pas changés le 07/12**. Lot de code séparé, juste après : vérification acceptant
+>    l'ancienne ET la nouvelle clé pendant la durée de vie maximale des liens déjà envoyés, puis retrait de l'ancienne ; aucun lien envoyé ne doit
+>    casser (et, pour `GESTION_JETON_CLE`, voir la précaution du tableau de l'étape 5 sur les connexions Google Drive).
+> 3. Recette du Mac : ses propres secrets neufs (les cinq identiques à la production), après la mise en production, sans toucher au tunnel ni
+>    à la tâche 57.
+> 4. **FAIT** — `ADMIN_PASSWORD` et `ADMIN_PASSWORD_ARGON2_B64` : retirés du `.env` de production pendant la mise en production du 07/12.
+> 5. **FAIT** — `chmod 600` sur `shared/import-location/CA_JBP_2026_octobre.xlsx` (644 → 600) pendant la mise en production du 07/12.
+> 6. **Lot séparé ultérieur** : identifiants d'origine de MinIO (ceux d'usine ; console en local), et les 8 lignes de `~/.bash_history` du
+>    serveur qui ressemblent à des secrets.
+>
+> Ajoutés au plan par les relevés (non décidés, à proposer) : durcir ssh (`X11Forwarding no`, `AllowTcpForwarding no`,
+> `AllowAgentForwarding no`, `MaxAuthTries 3`) ; `log_connections = on` dans PostgreSQL ; un compte d'administration actif sans connexion
+> depuis plus de 90 jours, à revoir ; la règle sudo redondante de `ubuntu` (sauvegardes) avec `NOPASSWD:ALL` ; HSTS sur `/complement/*`
+> (exclue des en-têtes du site parce qu'elle pose les siens, plus stricts — mais HSTS n'en fait pas partie : constaté le 07/12 ; lot de code).
+
 ---
 
 ## Étape 0 — Les sept relevés (lecture seule) — À FAIRE EN PREMIER
