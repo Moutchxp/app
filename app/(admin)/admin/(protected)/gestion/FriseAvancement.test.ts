@@ -1151,16 +1151,32 @@ describe('⑱ les événements clos restent repliés (Arno, point 3)', () => {
    * l'événement » (Arno). Ce qui est éprouvé ne change pas d'un cran : la frise est DANS le `{ouvert && …}`, donc
    * elle n'est pas montée tant que la carte est repliée.
    */
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) LE CORPS DÉPLIÉ A SON COMPOSANT (`CorpsEvenementEnCours`) : la ligne « URGENCE » y porte
+   * désormais les outils de l'événement, et il lui faut deux emplacements PAR événement. Ce qui est éprouvé ne change pas
+   * d'un cran : ce corps est DANS le `{ouvert && …}`, et c'est LUI — et lui seul, pour un événement en cours — qui monte
+   * le sélecteur d'urgence puis la frise. Replié, l'événement ne monte ni l'un ni l'autre.
+   */
   it('🔴 la frise d’un événement replié n’est pas montée', () => {
     expect(BLOC).toContain('{ouvert && (');
     const i = BLOC.indexOf('{ouvert && (');
-    const fin = BLOC.indexOf('</>)}', i);
+    const fin = BLOC.indexOf(')}', BLOC.indexOf('/>', BLOC.indexOf('<CorpsEvenementEnCours', i)));
     expect(fin).toBeGreaterThan(i);
-    expect(BLOC.slice(i, fin)).toContain('<FriseAvancement');
+    expect(BLOC.slice(i, fin)).toContain('<CorpsEvenementEnCours');
+    /* le corps n'est monté QUE là : une seule fois dans le fichier, sous la condition */
+    expect(BLOC.split('<CorpsEvenementEnCours')).toHaveLength(2);
+    const d = BLOC.indexOf('function CorpsEvenementEnCours(');
+    expect(d).toBeGreaterThan(-1);
+    const corps = BLOC.slice(d, BLOC.indexOf('\n}\n', d));
+    expect(corps).toContain('<FriseAvancement');
     /* 🔴 ET LE SÉLECTEUR D'URGENCE EST DEDANS AUSSI, AVANT ELLE : il ne coûte rien sur un événement replié. */
-    expect(BLOC.slice(i, fin)).toContain('<SelecteurUrgence ');
-    expect(BLOC.slice(i, fin).indexOf('<SelecteurUrgence '))
-      .toBeLessThan(BLOC.slice(i, fin).indexOf('<FriseAvancement'));
+    expect(corps).toContain('<SelecteurUrgence ');
+    expect(corps.indexOf('<SelecteurUrgence ')).toBeLessThan(corps.indexOf('<FriseAvancement'));
+    /* hors de ce corps, la seule autre frise est celle de l'Historique, en lecture seule, sous SON repli */
+    const ailleurs = BLOC.slice(0, d) + BLOC.slice(BLOC.indexOf('\n}\n', d));
+    expect(ailleurs.split('<FriseAvancement')).toHaveLength(2);
+    expect(ailleurs).toContain('<FriseAvancement evenementId={e.id} compact lectureSeule');
+    expect(ailleurs).not.toContain('<SelecteurUrgence ');
   });
 });
 
@@ -1968,7 +1984,11 @@ describe('㉕ l’écran partagé est minimaliste (lot EVENEMENT-MINIMALISTE, po
    */
   it('⚠️ ouvrir « Modifier » est le seul moment où le détail se lit', () => {
     expect(BLOC).toContain('const ouvrirModification = useCallback(async (id: number)');
-    expect(BLOC).toContain("onClick={() => void ouvrirModification(e.id)}");
+    /* 🔴🔴 (Arno, 10/12/2026) le bouton vit sur la ligne « URGENCE » (`CorpsEvenementEnCours`) : c'est son clic, formulaire
+       fermé, qui appelle `onModifier` — et `onModifier` est cette lecture, nulle part ailleurs. */
+    expect(BLOC).toContain('onModifier={() => void ouvrirModification(e.id)}');
+    expect(BLOC).toContain('onClick={() => { if (formulaireOuvert) onFermerModification(); else onModifier(); }}');
+    expect(BLOC.split('ouvrirModification(')).toHaveLength(2);
   });
 });
 

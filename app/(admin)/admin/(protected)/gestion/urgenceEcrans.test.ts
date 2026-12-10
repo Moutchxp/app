@@ -78,12 +78,25 @@ describe('🔴🔴 ② la fiche du bien porte le MÊME sélecteur, près de l’
    * seraient du HTML invalide et injouables au clavier. « Près de » est tenu à la lettre : première chose sous le
    * titre, AVANT la frise.
    */
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) LE CORPS DÉPLIÉ A SON COMPOSANT (`CorpsEvenementEnCours`), parce que la ligne du sélecteur
+   * porte désormais aussi les outils de l'événement, à droite. Le sélecteur n'a pas bougé : il est toujours la PREMIÈRE
+   * chose de ce corps — donc la première sous le titre —, et la frise vient après.
+   */
   it('🔴🔴 il est la première chose sous le titre, avant la frise', () => {
     const i = BLOC.indexOf('{ouvert && (');
     expect(i).toBeGreaterThan(-1);
-    const corps = BLOC.slice(i, BLOC.indexOf('</>)}', i));
-    expect(corps).toContain('<SelecteurUrgence ');
-    expect(corps.indexOf('<SelecteurUrgence ')).toBeLessThan(corps.indexOf('<FriseAvancement'));
+    /* sous le titre, déplié : le corps de l'événement, et rien avant lui */
+    expect(BLOC.slice(i, i + 80).replace(/\s+/g, ' ')).toContain('{ouvert && ( <CorpsEvenementEnCours');
+    const d = BLOC.indexOf('function CorpsEvenementEnCours(');
+    expect(d).toBeGreaterThan(-1);
+    const corps = BLOC.slice(d, BLOC.indexOf('\n}\n', d));
+    const rendu = corps.slice(corps.indexOf('return ('));
+    expect(rendu).toContain('<SelecteurUrgence ');
+    expect(rendu.indexOf('<SelecteurUrgence ')).toBeLessThan(rendu.indexOf('<FriseAvancement'));
+    /* aucun autre composant ni bouton avant lui dans le rendu : il ouvre la ligne */
+    const avant = rendu.slice(0, rendu.indexOf('<SelecteurUrgence ')).replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+    expect(avant).not.toMatch(/<button|<[A-Z]/);
   });
 
   /** 🔴 ET IL ÉCRIT PAR LA PORTE QUE CE BLOC EMPLOYAIT DÉJÀ : `ecrire` → `PATCH /evenements/[id]`. */

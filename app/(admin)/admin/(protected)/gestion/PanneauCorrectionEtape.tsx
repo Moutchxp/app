@@ -161,14 +161,23 @@ export function PanneauCorrection({
   );
 }
 
-/** Les éléments retirés de la frise, repliés, chacun avec « Remettre dans la frise » (Arno : retirer est réversible). */
-export function ListeRetires({ retires, disponible, occupe, onRemettre }: {
+/** « Retirés de la frise (N) » : le mot du repli, et du bouton de la ligne d'actions. PUR. */
+export function motRetires(n: number): string { return `Retirés de la frise (${n})`; }
+/** Le mot du repli des interventions, et du bouton de la ligne d'actions. */
+export const MOT_INTERVENTIONS_MONGA = 'Interventions Monga de cet événement';
+
+type ProprietesRetires = {
   retires: readonly EtapeAAfficher[]; disponible: boolean; occupe: boolean; onRemettre: (e: EtapeAAfficher) => void;
-}) {
-  if (retires.length === 0) return null;
+};
+
+/**
+ * LE CONTENU de « Retirés de la frise » : la liste, chaque élément avec « Remettre dans la frise ». Écrit UNE fois, rendu à
+ * deux endroits — dans le repli d'avant (`ListeRetires`) et dans le panneau de la ligne d'actions (`PanneauxOutilsFrise`) :
+ * « avec le même contenu et les mêmes gestes » (Arno, 10/12/2026).
+ */
+function ContenuRetires({ retires, disponible, occupe, onRemettre }: ProprietesRetires) {
   return (
-    <details className="pce-retires">
-      <summary>Retirés de la frise ({retires.length})</summary>
+    <>
       {!disponible && <p className="pce-indispo">{MOT_CORRECTION_INDISPONIBLE}</p>}
       <ul>
         {retires.map((e) => {
@@ -188,47 +197,146 @@ export function ListeRetires({ retires, disponible, occupe, onRemettre }: {
           );
         })}
       </ul>
+    </>
+  );
+}
+
+/** Les éléments retirés de la frise, repliés, chacun avec « Remettre dans la frise » (Arno : retirer est réversible). */
+export function ListeRetires({ retires, disponible, occupe, onRemettre }: ProprietesRetires) {
+  if (retires.length === 0) return null;
+  return (
+    <details className="pce-retires">
+      <summary>{motRetires(retires.length)}</summary>
+      <ContenuRetires retires={retires} disponible={disponible} occupe={occupe} onRemettre={onRemettre} />
     </details>
   );
 }
 
-/** « Délier MNG-… de cet événement » (confirmation qui dit ce qui va se passer), et « Relier à nouveau » des déliées. */
-export function OutilsInterventions({ references, deliees, evenementReference, occupe, onDelier, onRelier }: {
+type ProprietesInterventions = {
   references: readonly string[]; deliees: readonly string[]; evenementReference: string | null; occupe: boolean;
   onDelier: (reference: string) => void; onRelier: (reference: string) => void;
-}) {
+};
+
+/** LE CONTENU de « Interventions Monga de cet événement » : délier (avec sa confirmation) et relier à nouveau. Écrit UNE fois. */
+function ContenuInterventions({ references, deliees, evenementReference, occupe, onDelier, onRelier }: ProprietesInterventions) {
   const [aConfirmer, setAConfirmer] = useState<string | null>(null);
-  if (references.length === 0 && deliees.length === 0) return null;
+  return (
+    <ul>
+      {references.map((r) => (
+        <li key={r} className="pce-outil">
+          {aConfirmer === r ? (
+            <div className="pce-confirme" role="alertdialog" aria-label={`Délier ${r} ?`}>
+              <p>{phraseDelier(r, evenementReference)}</p>
+              <button type="button" className="pce-btn pce-btn--plein" disabled={occupe}
+                onClick={() => { setAConfirmer(null); onDelier(r); }}>Délier {r}</button>
+              <button type="button" className="pce-btn pce-btn--trait" onClick={() => setAConfirmer(null)}>Annuler</button>
+            </div>
+          ) : (
+            <button type="button" className="pce-btn pce-btn--trait" disabled={occupe} onClick={() => setAConfirmer(r)}>
+              Délier {r} de cet événement
+            </button>
+          )}
+        </li>
+      ))}
+      {deliees.map((r) => (
+        <li key={`d-${r}`} className="pce-outil">
+          <span className="pce-retire-trace">{r} — déliée de cet événement</span>
+          <button type="button" className="pce-btn pce-btn--trait" disabled={occupe} onClick={() => onRelier(r)}>
+            Relier {r} à nouveau
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** « Délier MNG-… de cet événement » (confirmation qui dit ce qui va se passer), et « Relier à nouveau » des déliées. */
+export function OutilsInterventions(p: ProprietesInterventions) {
+  if (p.references.length === 0 && p.deliees.length === 0) return null;
   return (
     <details className="pce-outils">
-      <summary>Interventions Monga de cet événement</summary>
-      <ul>
-        {references.map((r) => (
-          <li key={r} className="pce-outil">
-            {aConfirmer === r ? (
-              <div className="pce-confirme" role="alertdialog" aria-label={`Délier ${r} ?`}>
-                <p>{phraseDelier(r, evenementReference)}</p>
-                <button type="button" className="pce-btn pce-btn--plein" disabled={occupe}
-                  onClick={() => { setAConfirmer(null); onDelier(r); }}>Délier {r}</button>
-                <button type="button" className="pce-btn pce-btn--trait" onClick={() => setAConfirmer(null)}>Annuler</button>
-              </div>
-            ) : (
-              <button type="button" className="pce-btn pce-btn--trait" disabled={occupe} onClick={() => setAConfirmer(r)}>
-                Délier {r} de cet événement
-              </button>
-            )}
-          </li>
-        ))}
-        {deliees.map((r) => (
-          <li key={`d-${r}`} className="pce-outil">
-            <span className="pce-retire-trace">{r} — déliée de cet événement</span>
-            <button type="button" className="pce-btn pce-btn--trait" disabled={occupe} onClick={() => onRelier(r)}>
-              Relier {r} à nouveau
-            </button>
-          </li>
-        ))}
-      </ul>
+      <summary>{MOT_INTERVENTIONS_MONGA}</summary>
+      <ContenuInterventions {...p} />
     </details>
+  );
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) LES DEUX OUTILS DE LA FRISE, SUR LA LIGNE « URGENCE » DU BLOC D'UN ÉVÉNEMENT ══════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « Il faut que les fonctions du bloc 2 [Retirés de la frise, Interventions Monga de cet
+ * événement, Modifier les informations de l'événement] soient intégrées dans la ligne de la copie 3 [ligne URGENCE]. La
+ * fonction retirés de la frise ne doit être affichée que s'il y a eu des retraits, si aucun retrait ne pas afficher, pareil
+ * pour la fonction "interventions Monga…". […] L'objectif est de rendre le bloc frise d'un événement plus compact sur la
+ * hauteur. »
+ *
+ * Deux composants, que `FriseAvancement` pose dans les deux emplacements que la fiche du bien lui réserve :
+ *   · `BoutonsOutilsFrise`  — les deux boutons, sur la ligne (à gauche de « Modifier les informations de l'événement ») ;
+ *   · `PanneauxOutilsFrise` — le panneau de chacun, SOUS la ligne, avec le contenu et les gestes du repli d'avant.
+ *
+ * 🔴 CE QUI DÉCIDE DE LEUR PRÉSENCE N'A PAS CHANGÉ : « Retirés » s'il y a au moins un élément retiré ; « Interventions »
+ * s'il y a au moins une intervention reliée OU déliée — la déliée compte, sans quoi « Relier à nouveau » deviendrait
+ * inatteignable. C'étaient déjà les deux conditions des replis.
+ *
+ * ⚠️ LA CLASSE DU BOUTON EST DONNÉE PAR LA LIGNE QUI LES REÇOIT (`classe`) : les trois boutons de la ligne ont ainsi UNE
+ * seule définition — « même style discret qu'aujourd'hui » —, sans que deux feuilles se partagent un préfixe.
+ */
+export type OutilFrise = 'retires' | 'interventions';
+
+/** L'identifiant du panneau d'un outil : le bouton le nomme (`aria-controls`), le panneau le porte. PUR. */
+function idPanneauOutil(prefixe: string, outil: OutilFrise): string { return `${prefixe}-${outil}`; }
+
+export function BoutonsOutilsFrise({ nbRetires, avecInterventions, ouverts, onBasculer, classe, prefixeId }: {
+  nbRetires: number; avecInterventions: boolean; ouverts: Readonly<Record<OutilFrise, boolean>>;
+  onBasculer: (outil: OutilFrise) => void; classe: string;
+  /** Propre à l'événement : deux blocs sur la même fiche ne partagent pas un identifiant. */
+  prefixeId: string;
+}) {
+  return (
+    <>
+      {nbRetires > 0 && (
+        <button type="button" className={classe} aria-expanded={ouverts.retires} data-outil-frise="retires"
+          aria-controls={ouverts.retires ? idPanneauOutil(prefixeId, 'retires') : undefined}
+          onClick={() => onBasculer('retires')}>
+          {motRetires(nbRetires)}
+        </button>
+      )}
+      {avecInterventions && (
+        <button type="button" className={classe} aria-expanded={ouverts.interventions} data-outil-frise="interventions"
+          aria-controls={ouverts.interventions ? idPanneauOutil(prefixeId, 'interventions') : undefined}
+          onClick={() => onBasculer('interventions')}>
+          {MOT_INTERVENTIONS_MONGA}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function PanneauxOutilsFrise({ ouverts, retires, interventions, prefixeId }: {
+  ouverts: Readonly<Record<OutilFrise, boolean>>; retires: ProprietesRetires; interventions: ProprietesInterventions;
+  prefixeId: string;
+}) {
+  const montreRetires = ouverts.retires && retires.retires.length > 0;
+  const montreInterventions = ouverts.interventions && (interventions.references.length > 0 || interventions.deliees.length > 0);
+  if (!montreRetires && !montreInterventions) return null;
+  return (
+    <>
+      <style>{CSS_PANNEAU_CORRECTION}</style>
+      {montreRetires && (
+        <section className="pce-panneau" id={idPanneauOutil(prefixeId, 'retires')} aria-label={motRetires(retires.retires.length)}
+          data-panneau-outil="retires">
+          <p className="pce-panneau-titre">{motRetires(retires.retires.length)}</p>
+          <ContenuRetires {...retires} />
+        </section>
+      )}
+      {montreInterventions && (
+        <section className="pce-panneau" id={idPanneauOutil(prefixeId, 'interventions')} aria-label={MOT_INTERVENTIONS_MONGA}
+          data-panneau-outil="interventions">
+          <p className="pce-panneau-titre">{MOT_INTERVENTIONS_MONGA}</p>
+          <ContenuInterventions {...interventions} />
+        </section>
+      )}
+    </>
   );
 }
 
@@ -257,7 +365,11 @@ export const CSS_PANNEAU_CORRECTION = `
 .pce-confirme p{margin:0;flex:1 1 100%;font-size:.82rem}
 .pce-retires,.pce-outils{margin-top:10px;font-size:.82rem;color:var(--color-svv-ink)}
 .pce-retires summary,.pce-outils summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--color-svv-muted)}
-.pce-retires ul,.pce-outils ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.pce-retires ul,.pce-outils ul,.pce-panneau ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+/* (Arno, 10/12/2026) le panneau d un outil, ouvert SOUS la ligne d actions du bloc d un evenement : meme contenu que le repli d avant. */
+.pce-panneau{margin-top:8px;padding:8px 10px;border:1px solid var(--color-svv-line);border-radius:8px;background:var(--color-svv-bg);
+  font-size:.82rem;color:var(--color-svv-ink)}
+.pce-panneau-titre{margin:0;font-size:.78rem;font-weight:700;color:var(--color-svv-muted)}
 .pce-retire,.pce-outil{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px;border:1px solid var(--color-svv-line);border-radius:8px}
 .pce-retire-nom{font-weight:600;flex:1 1 220px}
 .pce-retire-trace{color:var(--color-svv-muted);flex:1 1 100%}

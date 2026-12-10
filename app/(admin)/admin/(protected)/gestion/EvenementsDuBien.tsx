@@ -510,75 +510,35 @@ export function EvenementsDuBien({
                   <span className="evb-rattache" data-rattache-depuis="">{motRattacheDepuis(e.ouvertLe, e.rattacheDepuis ?? null)}</span>
                 )}
               </button>
-              {ouvert && (<>
-                {/**
-                  * ══ 🔴🔴 LOT URGENCE-EVENEMENT, POINT 3b — LE SÉLECTEUR D'URGENCE, PRÈS DE L'EN-TÊTE ══════════
-                  *
-                  * ARNO : « Dans la fiche du bien quand un événement est en cours : le même sélecteur, AU MÊME
-                  * COMPOSANT, près de l'en-tête de l'événement. »
-                  *
-                  * 🔴 JUSTE SOUS L'EN-TÊTE, ET NON DEDANS : `evb-tete` EST un `<button>`, et trois boutons dans un
-                  * bouton seraient du HTML invalide et injouables au clavier. C'est l'arbitrage que ce module a
-                  * déjà pris trois fois (le menu d'un échange, la capsule de type) — on est VOISIN du repli, pas
-                  * dedans. « Près de » est donc tenu à la lettre : première chose sous le titre, avant la frise.
-                  *
-                  * 🔴 LA MÊME PORTE D'ÉCRITURE QUE LA VUE DE L'ÉVÉNEMENT : `ecrire` → `PATCH /evenements/[id]`,
-                  * c'est-à-dire `modifierEvenement`. Même garde, même journal, même réversibilité. Deux portes
-                  * auraient fini par écrire deux histoires dans le journal.
-                  *
-                  * ⚠️ `compact` : le bloc « Événements » vit dans une colonne de fiche, plus serrée que la vue de
-                  * l'événement. Le pas se réduit, JAMAIS la cible tactile (44 px, exigence transverse §15).
-                  */}
-                <SelecteurUrgence urgence={e.urgence} occupe={occupe} compact
+              {ouvert && (
+                <CorpsEvenementEnCours
+                  evenementId={e.id} urgence={e.urgence} occupe={occupe}
+                  /**
+                    * 🔴 LA MÊME PORTE D'ÉCRITURE QUE LA VUE DE L'ÉVÉNEMENT : `ecrire` → `PATCH /evenements/[id]`,
+                    * c'est-à-dire `modifierEvenement`. Même garde, même journal, même réversibilité. Deux portes
+                    * auraient fini par écrire deux histoires dans le journal.
+                    */
                   onUrgence={(u) => void ecrire(e.id, { urgence: u },
-                    `Événement ${e.reference} — urgence : ${motUrgence(u).toLowerCase()}.`)} />
-                <div className="evb-frise">
-                  {/**
-                    * ══ 🔴🔴 LOT CLOTURE-REOUVERTURE — `onProposerCloture` A ÉTÉ DÉBRANCHÉ ═══════════════════
-                    *
-                    * Il portait la ligne « Clôturer cet événement ? » de la frise, qui fermait le dossier EN UN
-                    * CLIC. ARNO (08/10/2026) : « Retire la ligne ou le bouton qui permettait de fermer un
-                    * événement en un seul clic (ailleurs que par la carte Clôture). »
-                    *
-                    * 🔴 LA FERMETURE N'EST PAS PERDUE, ELLE A CHANGÉ DE GESTE : on pose une carte « Clôture »
-                    * dans cette même frise, et c'est la route de la frise qui appelle `changerEtatEvenement` —
-                    * la MÊME fonction que cette ligne employait. Même journal, même réversibilité.
-                    */}
-                  <FriseAvancement
-                    evenementId={e.id} compact
-                    onGeste={onGeste} onOuvrirFil={onOuvrirFil}
-                    /* 🔴 LOT MARQUES-EVENEMENT-EN-COURS — clore ou rouvrir depuis la frise relit CE bloc (son
-                       en-tête dit « en cours » ou « clos ») ET prévient la fiche, qui porte la bande orange et
-                       les lignes de mail. Sans les deux, la moitié de l'écran mentirait jusqu'au rechargement. */
-                    onEtatEvenement={() => { void charger(); onEtatEvenement?.(); }}
-                  />
-                  {/**
-                    * 🔴 « MODIFIER » LES INFORMATIONS DE L'ÉVÉNEMENT (quoi / qui demande / adresse), rapatrié
-                    * ici avec l'accord d'Arno. C'est LE MÊME formulaire que la vue de l'événement — importé, pas
-                    * recopié : une copie aurait fini par proposer d'autres champs d'un côté que de l'autre.
-                    */}
-                  {modifie !== null && modifie.id === e.id
-                    ? <FormulaireCarte detail={modifie.detail} occupe={occupe}
-                      onValider={(champs) => {
-                        /* 🔴 LOT MARGES-MODALE-ET-LOCATAIRES-DE-L-EVENEMENT — le choix des personnes concernées part par
-                           son propre appel (`{ concernes }`), PAR LA MÊME PORTE `ecrire`, puis les champs, comme avant. */
-                        const { concernes, ...reste } = champs;
-                        void (async () => {
-                          if (concernes !== undefined) await ecrire(e.id, { concernes }, 'Personnes concernées mises à jour.');
-                          await ecrire(e.id, reste, `Événement ${e.reference} mis à jour.`);
-                        })();
-                      }}
-                      onAnnuler={() => setModifie(null)} />
-                    : (
-                      <p className="evb-gestes">
-                        <button type="button" className="evb-modifier" disabled={occupe}
-                          onClick={() => void ouvrirModification(e.id)}>
-                          Modifier les informations de l’événement
-                        </button>
-                      </p>
-                    )}
-                </div>
-              </>)}
+                    `Événement ${e.reference} — urgence : ${motUrgence(u).toLowerCase()}.`)}
+                  detailModifie={modifie !== null && modifie.id === e.id ? modifie.detail : null}
+                  onModifier={() => void ouvrirModification(e.id)}
+                  onFermerModification={() => setModifie(null)}
+                  onValider={(champs) => {
+                    /* 🔴 LOT MARGES-MODALE-ET-LOCATAIRES-DE-L-EVENEMENT — le choix des personnes concernées part par
+                       son propre appel (`{ concernes }`), PAR LA MÊME PORTE `ecrire`, puis les champs, comme avant. */
+                    const { concernes, ...reste } = champs;
+                    void (async () => {
+                      if (concernes !== undefined) await ecrire(e.id, { concernes }, 'Personnes concernées mises à jour.');
+                      await ecrire(e.id, reste, `Événement ${e.reference} mis à jour.`);
+                    })();
+                  }}
+                  onGeste={onGeste} onOuvrirFil={onOuvrirFil}
+                  /* 🔴 LOT MARQUES-EVENEMENT-EN-COURS — clore ou rouvrir depuis la frise relit CE bloc (son
+                     en-tête dit « en cours » ou « clos ») ET prévient la fiche, qui porte la bande orange et
+                     les lignes de mail. Sans les deux, la moitié de l'écran mentirait jusqu'au rechargement. */
+                  onEtatEvenement={() => { void charger(); onEtatEvenement?.(); }}
+                />
+              )}
             </li>
           );
         })}
@@ -655,6 +615,123 @@ export function EvenementsDuBien({
   );
 }
 
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) LE CORPS DÉPLIÉ D'UN ÉVÉNEMENT EN COURS : LA LIGNE « URGENCE » ET SES ACTIONS, PUIS LA FRISE ══════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « Il faut que les fonctions du bloc 2 [Retirés de la frise, Interventions Monga de cet
+ * événement, Modifier les informations de l'événement] soient intégrées dans la ligne de la copie 3 [ligne URGENCE]. La
+ * fonction retirés de la frise ne doit être affichée que s'il y a eu des retraits, si aucun retrait ne pas afficher, pareil
+ * pour la fonction "interventions Monga…". Si les 3 fonctions doivent être affichées, bien les séparer sur cette ligne.
+ * L'objectif est de rendre le bloc frise d'un événement plus compact sur la hauteur. »
+ *
+ * ═══ CE QUE LA LIGNE PORTE ═════════════════════════════════════════════════════════════════════════════════════════════
+ *   · à gauche, le sélecteur d'urgence — le même composant, à la même place sous l'en-tête (lot URGENCE-EVENEMENT, 3b) ;
+ *   · à droite, trois boutons distincts, dans cet ordre : « Retirés de la frise (N) » (seulement s'il y a eu des retraits),
+ *     « Interventions Monga de cet événement » (seulement si l'événement en a), « Modifier les informations de
+ *     l'événement » (toujours).
+ * Le panneau de chacun s'ouvre SOUS la ligne, avec le contenu et les gestes d'avant. Le bloc qui les portait sous la frise
+ * n'existe plus : la frise est la dernière chose du bloc.
+ *
+ * ═══ 🔴 DEUX EMPLACEMENTS, ET C'EST LA FRISE QUI LES REMPLIT ═════════════════════════════════════════════════════════════
+ * Les deux premiers boutons ne sont pas les miens : ce qu'ils montrent et ce qu'ils font appartient à la frise, qui a lu
+ * ses éléments retirés et ses interventions, et qui tient leurs gestes (remettre, délier, relier — et la modale de
+ * clôture). Ce composant ne fait donc que RÉSERVER deux emplacements — un sur la ligne, un dessous — que `FriseAvancement`
+ * remplit elle-même. Tant que la frise n'est pas lue, ou si elle ne répond pas, la ligne porte l'urgence et « Modifier » :
+ * ni l'un ni l'autre ne dépendent d'elle.
+ *
+ * ⚠️ UN COMPOSANT, ET NON TROIS LIGNES DE PLUS DANS LA BOUCLE : les emplacements sont des éléments du document, et il en
+ * faut une paire PAR événement. Les tenir dans un état local à chaque bloc évite une table d'éléments indexée par
+ * identifiant, qu'il aurait fallu purger à chaque repli.
+ *
+ * ⚠️ « MODIFIER » EST UNE BASCULE, COMME SES DEUX VOISINS : il ouvre le formulaire sous la ligne, il le referme. Avant ce
+ * lot le bouton laissait sa place au formulaire, qu'on ne refermait que par son « Annuler » — qui reste. Le formulaire est
+ * LE MÊME que celui de la vue de l'événement (importé, jamais recopié).
+ */
+function CorpsEvenementEnCours({
+  evenementId, urgence, occupe, onUrgence, detailModifie, onModifier, onFermerModification, onValider,
+  onGeste, onOuvrirFil, onEtatEvenement,
+}: {
+  evenementId: number;
+  urgence: string | null | undefined;
+  occupe: boolean;
+  onUrgence: Parameters<typeof SelecteurUrgence>[0]['onUrgence'];
+  /** Le détail chargé quand le formulaire « Modifier » est ouvert sur CET événement ; `null` : il est fermé. */
+  detailModifie: DetailEvenement | null;
+  onModifier: () => void;
+  onFermerModification: () => void;
+  onValider: Parameters<typeof FormulaireCarte>[0]['onValider'];
+  onGeste?: (message: string) => void;
+  onOuvrirFil?: (filId: number) => void;
+  onEtatEvenement: () => void;
+}) {
+  const [hoteBoutons, setHoteBoutons] = useState<HTMLElement | null>(null);
+  const [hotePanneaux, setHotePanneaux] = useState<HTMLElement | null>(null);
+  const formulaireOuvert = detailModifie !== null;
+  return (
+    <>
+      {/**
+        * ══ 🔴🔴 LOT URGENCE-EVENEMENT, POINT 3b — LE SÉLECTEUR D'URGENCE, PRÈS DE L'EN-TÊTE ══════════════════════
+        *
+        * ARNO : « Dans la fiche du bien quand un événement est en cours : le même sélecteur, AU MÊME COMPOSANT, près
+        * de l'en-tête de l'événement. »
+        *
+        * 🔴 JUSTE SOUS L'EN-TÊTE, ET NON DEDANS : `evb-tete` EST un `<button>`, et trois boutons dans un bouton
+        * seraient du HTML invalide et injouables au clavier. C'est l'arbitrage que ce module a déjà pris trois fois
+        * (le menu d'un échange, la capsule de type) — on est VOISIN du repli, pas dedans. « Près de » est donc tenu à
+        * la lettre : première chose sous le titre, avant la frise.
+        *
+        * ⚠️ `compact` : le bloc « Événements » vit dans une colonne de fiche, plus serrée que la vue de l'événement.
+        * Le pas se réduit, JAMAIS la cible tactile (44 px, exigence transverse §15).
+        */}
+      <div className="evb-ligne-actions" data-ligne-actions="">
+        <SelecteurUrgence urgence={urgence} occupe={occupe} compact onUrgence={onUrgence} />
+        <div className="evb-actions" role="group" aria-label="Outils de l’événement">
+          {/* L'emplacement des deux boutons de la frise. Vide, il ne prend aucune place (`display:contents`). */}
+          <span className="evb-outils" ref={setHoteBoutons} data-outils-frise="" />
+          <button type="button" className="evb-modifier" disabled={occupe} aria-expanded={formulaireOuvert}
+            data-modifier-evenement=""
+            onClick={() => { if (formulaireOuvert) onFermerModification(); else onModifier(); }}>
+            Modifier les informations de l’événement
+          </button>
+        </div>
+      </div>
+      {/* SOUS LA LIGNE : les panneaux ouverts, dans l'ordre des boutons. Rien d'ouvert ⇒ aucune hauteur. */}
+      <div className="evb-panneaux" data-panneaux-evenement="">
+        <div className="evb-panneaux-frise" ref={setHotePanneaux} />
+        {/**
+          * 🔴 « MODIFIER » LES INFORMATIONS DE L'ÉVÉNEMENT (quoi / qui demande / adresse), rapatrié ici avec l'accord
+          * d'Arno. C'est LE MÊME formulaire que la vue de l'événement — importé, pas recopié : une copie aurait fini
+          * par proposer d'autres champs d'un côté que de l'autre.
+          */}
+        {detailModifie !== null && (
+          <div className="evb-formulaire" data-formulaire-evenement="">
+            <FormulaireCarte detail={detailModifie} occupe={occupe} onValider={onValider} onAnnuler={onFermerModification} />
+          </div>
+        )}
+      </div>
+      <div className="evb-frise">
+        {/**
+          * ══ 🔴🔴 LOT CLOTURE-REOUVERTURE — `onProposerCloture` A ÉTÉ DÉBRANCHÉ ═══════════════════════════════════
+          *
+          * Il portait la ligne « Clôturer cet événement ? » de la frise, qui fermait le dossier EN UN CLIC. ARNO
+          * (08/10/2026) : « Retire la ligne ou le bouton qui permettait de fermer un événement en un seul clic
+          * (ailleurs que par la carte Clôture). »
+          *
+          * 🔴 LA FERMETURE N'EST PAS PERDUE, ELLE A CHANGÉ DE GESTE : on pose une carte « Clôture » dans cette même
+          * frise, et c'est la route de la frise qui appelle `changerEtatEvenement` — la MÊME fonction que cette ligne
+          * employait. Même journal, même réversibilité.
+          */}
+        <FriseAvancement
+          evenementId={evenementId} compact
+          onGeste={onGeste} onOuvrirFil={onOuvrirFil} onEtatEvenement={onEtatEvenement}
+          /* 🔴🔴 (Arno, 10/12/2026) la frise pose ses deux outils sur la ligne ci-dessus, et leurs panneaux dessous. */
+          outils={{ boutons: hoteBoutons, panneaux: hotePanneaux, classeBouton: 'evb-modifier' }}
+        />
+      </div>
+    </>
+  );
+}
+
 /** `2026-09-23T17:02:00+02:00` → `23/09/2026`. PUR, par découpage — jamais un `Date`. */
 export function jourFr(iso: string): string {
   const [a, m, j] = iso.slice(0, 10).split('-');
@@ -700,6 +777,25 @@ const CSS_EVENEMENTS_DU_BIEN = `
 .evb-ref{font-weight:700}
 .evb-etape{color:var(--color-svv-ink)}
 .evb-frise{margin-top:6px;padding-top:6px;border-top:1px solid var(--color-svv-line)}
+/* ══ (Arno, 10/12/2026) LA LIGNE « URGENCE » PORTE AUSSI LES OUTILS DE L EVENEMENT, ALIGNES A DROITE ═════════════════
+   « Il faut que les fonctions du bloc 2 […] soient integrees dans la ligne de la copie 3 [ligne URGENCE]. […] Si les 3
+   fonctions doivent etre affichees, bien les separer sur cette ligne. L objectif est de rendre le bloc frise d un
+   evenement plus compact sur la hauteur. »
+   L urgence a gauche ; le groupe des boutons pousse a droite (margin-left:auto). Les boutons sont DISTINCTS — chacun
+   sa bordure — et separes par un espace : jamais deux libelles ne se touchent.
+   TELEPHONE : la ligne se replie (flex-wrap). Le groupe passe SOUS l urgence, et ses boutons, s ils ne tiennent pas
+   cote a cote, passent a la ligne a leur tour ; un libelle plus large que l ecran revient a la ligne dans son bouton.
+   Aucun chevauchement n est possible, et il n y a aucun seuil de largeur a deviner.
+   L emplacement des boutons de la frise (.evb-outils) et celui de ses panneaux (.evb-panneaux-frise) n ont pas de boite
+   (display:contents) : vides, ils ne prennent ni place ni espace. */
+.evb-ligne-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:6px;min-width:0}
+.evb-ligne-actions > .gurg{margin:0}
+.evb-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 8px;margin-left:auto;min-width:0}
+.evb-outils,.evb-panneaux-frise{display:contents}
+.evb-actions .evb-modifier{max-width:100%;overflow-wrap:anywhere}
+.evb-modifier[aria-expanded="true"]{background:var(--color-svv-field);border-color:var(--color-svv-ink)}
+.evb-panneaux{min-width:0}
+.evb-formulaire{margin-top:8px}
 /* ══ 🔴🔴 LOT EVENEMENT-MINIMALISTE, POINT 1 — LA VIGNETTE « MONGA » ══════════════════════════════════════════
    Arno : « une vignette “MONGA” bien visible, fond vert, texte blanc, avec la reference au survol ».
    ⚠️ LE TEXTE EST BLANC SUR VERT, ET LE JETON DE FOND EST --color-svv-bg : en theme Sombre, « blanc » est le

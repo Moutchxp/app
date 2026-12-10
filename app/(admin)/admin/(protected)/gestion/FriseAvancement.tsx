@@ -45,8 +45,11 @@ import { BoutonTransformerEnPoint, GrilleCartes, PanneauTransformerEnEtape } fro
 import { CSS_ZONES_POINTS } from '../../../../lib/gestion/zonesPoints';
 /* 🔴 LOT FRISE-CORRECTION-MANUELLE — le panneau de correction, la liste des retirés, délier / relier. */
 import {
-  CSS_PANNEAU_CORRECTION, ListeRetires, OutilsInterventions, PanneauCorrection, type GesteCorrection,
+  BoutonsOutilsFrise, CSS_PANNEAU_CORRECTION, ListeRetires, OutilsInterventions, PanneauCorrection, PanneauxOutilsFrise,
+  type GesteCorrection, type OutilFrise,
 } from './PanneauCorrectionEtape';
+/* 🔴🔴 (Arno, 10/12/2026) les deux outils de la frise se posent sur la ligne « URGENCE » du bloc, hors d'elle dans le document. */
+import { createPortal } from 'react-dom';
 import { signalerFrise } from '../../../../lib/gestion/signalFrise';
 import {
   confirmationCarte,
@@ -180,9 +183,36 @@ function aujourdhuiLocal(): string {
  */
 const FriseLectureSeule = createContext(false);
 
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) OÙ SE POSENT LES DEUX OUTILS DE LA FRISE : SUR LA LIGNE « URGENCE » DU BLOC ═══════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « Il faut que les fonctions du bloc 2 [Retirés de la frise, Interventions Monga de cet
+ * événement, Modifier les informations de l'événement] soient intégrées dans la ligne de la copie 3 [ligne URGENCE]. […]
+ * L'objectif est de rendre le bloc frise d'un événement plus compact sur la hauteur. »
+ *
+ * La ligne « URGENCE » appartient à la fiche du bien (`EvenementsDuBien`), pas à la frise ; mais ce que ces deux outils
+ * montrent (les éléments retirés, les interventions) et ce qu'ils font (remettre, délier, relier — avec la modale de
+ * clôture) appartient à la frise. La fiche réserve donc DEUX EMPLACEMENTS, et la frise y pose elle-même ses boutons et
+ * ses panneaux : rien n'est lu deux fois, aucun geste n'est recopié.
+ */
+export interface EmplacementsOutilsFrise {
+  /** Sur la ligne d'actions, à gauche de « Modifier les informations de l'événement ». `null` : la ligne n'est pas encore montée. */
+  boutons: HTMLElement | null;
+  /** Sous la ligne : les panneaux ouverts s'y posent, avec le contenu et les gestes des replis d'avant. */
+  panneaux: HTMLElement | null;
+  /** La classe des boutons — celle de la ligne qui les reçoit : ses trois boutons ont ainsi une seule définition. */
+  classeBouton: string;
+}
+
 export function FriseAvancement({
-  evenementId, onGeste, onOuvrirFil, onEtatEvenement, compact = false, lectureSeule = false,
+  evenementId, onGeste, onOuvrirFil, onEtatEvenement, compact = false, lectureSeule = false, outils,
 }: {
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) les deux emplacements de la ligne d'actions du bloc (voir `EmplacementsOutilsFrise`).
+   * ⚠️ ABSENT ⇒ LA FRISE EST CELLE D'AVANT : « Retirés de la frise (N) » et « Interventions Monga de cet événement » sont
+   * deux replis, sous elle. C'est ce qui la garde entière partout où aucune ligne ne les reçoit.
+   */
+  outils?: EmplacementsOutilsFrise;
   /** L'historique des événements : la frise se lit, rien ne s'y écrit. */
   lectureSeule?: boolean;
   evenementId: number;
@@ -333,6 +363,12 @@ export function FriseAvancement({
   const [abandon, setAbandon] = useState(false);
   const [occupe, setOccupe] = useState(false);
   /**
+   * 🔴🔴 (Arno, 10/12/2026) LES DEUX OUTILS POSÉS SUR LA LIGNE D'ACTIONS : lequel a son panneau ouvert. Deux bascules
+   * indépendantes, comme les deux replis d'avant (on pouvait ouvrir l'un, l'autre, ou les deux). Ne sert que si la fiche a
+   * réservé des emplacements (`outils`) : sans eux, ce sont les replis, qui tiennent leur état eux-mêmes.
+   */
+  const [outilsOuverts, setOutilsOuverts] = useState<Record<OutilFrise, boolean>>({ retires: false, interventions: false });
+  /**
    * ══ 🔴🔴 LE DÉFILEMENT VIENT DU CROCHET PARTAGÉ, ET DE NULLE PART AILLEURS ═════════════════════════════════
    *
    * Arno, point B.3 : « Applique les MÊMES règles de défilement à la frise des mails (A) : même code, pas de
@@ -392,6 +428,14 @@ export function FriseAvancement({
       const d = (await res.json()) as Reponse;
       if (d.etat !== 'ok') { setVue({ v: 'erreur', m: d.erreur ?? 'Frise indisponible.' }); return; }
       setVue({ v: 'ok', d });
+      /* 🔴🔴 (Arno, 10/12/2026) UN OUTIL QUI N'A PLUS RIEN À MONTRER SE REFERME : son bouton quitte la ligne (« ne pas
+         afficher »), et s'il y revient plus tard — un élément de nouveau retiré — il revient FERMÉ. C'était déjà le cas du
+         repli d'avant, démonté dès que sa liste se vidait. */
+      setOutilsOuverts((o) => {
+        const retires = o.retires && (d.retirees ?? []).length > 0;
+        const interventions = o.interventions && (referencesDeLaFrise(d.etapes ?? []).length > 0 || (d.deliees ?? []).length > 0);
+        return retires === o.retires && interventions === o.interventions ? o : { retires, interventions };
+      });
     } catch {
       setVue({ v: 'erreur', m: 'La frise n’a pas répondu.' });
     }
@@ -459,6 +503,9 @@ export function FriseAvancement({
   const quelqueChoseEstOuvert = reservoir !== null || ajout || fixe !== null
     || bulle.cible !== null || bulleTexte.cible !== null;
   const moi = useRef<HTMLElement | null>(null);
+  /* 🔴🔴 (Arno, 10/12/2026) les deux emplacements de la ligne d'actions du bloc, quand la fiche les a réservés. */
+  const hoteBoutons = outils?.boutons ?? null;
+  const hotePanneaux = outils?.panneaux ?? null;
 
   useEffect(() => {
     if (!quelqueChoseEstOuvert) return undefined;
@@ -466,6 +513,11 @@ export function FriseAvancement({
     const surClicAilleurs = (e: PointerEvent): void => {
       const cible = e.target;
       if (cible instanceof Node && moi.current !== null && moi.current.contains(cible)) return;
+      /* 🔴🔴 (Arno, 10/12/2026) « Retirés de la frise » et « Interventions Monga » vivent désormais sur la ligne d'actions du
+         bloc — HORS de la frise dans le document, mais ce sont toujours SES outils : un clic sur leurs boutons ou dans leurs
+         panneaux n'est pas « à côté », exactement comme lorsqu'ils étaient sous elle. Sans cette ligne, ouvrir « Retirés »
+         aurait refermé un formulaire d'ajout en cours de saisie. */
+      if (cible instanceof Node && (hoteBoutons?.contains(cible) === true || hotePanneaux?.contains(cible) === true)) return;
       /* Arno (23/10/2026) — la modale de confirmation (Clôturer) est rendue HORS de la frise : un clic dedans n'est pas « à côté ». */
       if (cible instanceof Element && cible.closest('.mis-voile, [role="dialog"], [role="alertdialog"]') !== null) return;
       toutRefermer();
@@ -479,7 +531,7 @@ export function FriseAvancement({
       window.removeEventListener('keydown', surTouche);
       document.removeEventListener('pointerdown', surClicAilleurs);
     };
-  }, [quelqueChoseEstOuvert, toutRefermer]);
+  }, [quelqueChoseEstOuvert, toutRefermer, hoteBoutons, hotePanneaux]);
 
   /**
    * Ouvrir le réservoir à partir d'un « + » — gros (aujourd'hui) ou intercalaire (date entre les voisines).
@@ -1074,18 +1126,48 @@ export function FriseAvancement({
       )}
 
       {/* 🔴 LOT FRISE-CORRECTION-MANUELLE — les éléments retirés (repliés, réversibles) et les interventions Monga (délier /
-          relier à nouveau). Absents en lecture seule. */}
-      {!lectureSeule && ((vue.d.retirees ?? []).length > 0 || referencesDeLaFrise(etapes).length > 0 || (vue.d.deliees ?? []).length > 0) && (
-        <style>{CSS_PANNEAU_CORRECTION}</style>
+          relier à nouveau). Absents en lecture seule.
+
+          ══ 🔴🔴 (Arno, 10/12/2026) SUR LA FICHE DU BIEN, ILS QUITTENT LE DESSOUS DE LA FRISE POUR LA LIGNE « URGENCE » ══════
+          « Il faut que les fonctions du bloc 2 […] soient intégrées dans la ligne de la copie 3 [ligne URGENCE]. La fonction
+          retirés de la frise ne doit être affichée que s'il y a eu des retraits, si aucun retrait ne pas afficher, pareil pour
+          la fonction "interventions Monga…". » Quand la fiche a réservé ses deux emplacements (`outils`), la frise y pose
+          ses boutons (sur la ligne) et ses panneaux (sous la ligne) : même contenu, mêmes gestes, mêmes fonctions — et plus
+          rien sous elle.
+
+          🔴 CE QUI DÉCIDE DE LEUR PRÉSENCE N'A PAS BOUGÉ : au moins un élément retiré ; au moins une intervention reliée OU
+          déliée (la déliée compte : sans elle, « Relier à nouveau » deviendrait inatteignable). C'étaient déjà les conditions
+          des deux replis.
+
+          ⚠️ SANS EMPLACEMENTS : les deux replis d'avant, ici même. */}
+      {!lectureSeule && outils === undefined && (
+        <>
+          {((vue.d.retirees ?? []).length > 0 || referencesDeLaFrise(etapes).length > 0 || (vue.d.deliees ?? []).length > 0) && (
+            <style>{CSS_PANNEAU_CORRECTION}</style>
+          )}
+          <ListeRetires retires={vue.d.retirees ?? []} disponible={vue.d.correction === true} occupe={occupe} onRemettre={remettreCarte} />
+          <OutilsInterventions references={referencesDeLaFrise(etapes)} deliees={vue.d.deliees ?? []}
+            evenementReference={vue.d.evenementReference ?? null} occupe={occupe}
+            onDelier={delierIntervention} onRelier={relierIntervention} />
+        </>
       )}
-      {!lectureSeule && (
-        <ListeRetires retires={vue.d.retirees ?? []} disponible={vue.d.correction === true} occupe={occupe} onRemettre={remettreCarte} />
-      )}
-      {!lectureSeule && (
-        <OutilsInterventions references={referencesDeLaFrise(etapes)} deliees={vue.d.deliees ?? []}
-          evenementReference={vue.d.evenementReference ?? null} occupe={occupe}
-          onDelier={delierIntervention} onRelier={relierIntervention} />
-      )}
+      {!lectureSeule && outils !== undefined && hoteBoutons !== null && createPortal(
+        <BoutonsOutilsFrise
+          nbRetires={(vue.d.retirees ?? []).length}
+          avecInterventions={referencesDeLaFrise(etapes).length > 0 || (vue.d.deliees ?? []).length > 0}
+          ouverts={outilsOuverts} classe={outils.classeBouton} prefixeId={`outil-frise-${evenementId}`}
+          onBasculer={(o) => setOutilsOuverts((x) => ({ ...x, [o]: !x[o] }))} />,
+        hoteBoutons)}
+      {!lectureSeule && outils !== undefined && hotePanneaux !== null && createPortal(
+        <PanneauxOutilsFrise
+          ouverts={outilsOuverts} prefixeId={`outil-frise-${evenementId}`}
+          retires={{ retires: vue.d.retirees ?? [], disponible: vue.d.correction === true, occupe, onRemettre: remettreCarte }}
+          interventions={{
+            references: referencesDeLaFrise(etapes), deliees: vue.d.deliees ?? [],
+            evenementReference: vue.d.evenementReference ?? null, occupe,
+            onDelier: delierIntervention, onRelier: relierIntervention,
+          }} />,
+        hotePanneaux)}
     </section>
     </FriseLectureSeule.Provider>
   );
