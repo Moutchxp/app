@@ -1,7 +1,7 @@
 > Passation générée le 05/12/2026 à 09h18 — § 2 (migrations, contrôles, flakes), § 3, § 5.3, § 5.6 et § 6 mis à jour le 10/12/2026
-> (lot « Créer un événement depuis un bouton », Gestion). Entre le 05/12 et le 10/12, ce fichier n'a pas été tenu : ce qui s'est
-> passé est dans `docs/MISE_EN_PROD_2026-12.md`, `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et
-> `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
+> (lot « Créer un événement depuis un bouton », Gestion, et sa suite du soir : l'intitulé vierge et obligatoire). Entre le 05/12 et
+> le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
+> `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
 # PASSATION — Sans Vis-à-Vis® / CRITERIMMO
 
@@ -105,7 +105,7 @@ Repères techniques :
 
 - **`npm test` COMPLET vert = contrôle OBLIGATOIRE** (`vitest run`).
   - Mesuré le 04/12/2026 : **2 029 fichiers, 29 927 tests verts + 21 ignorés**, environ 2 min.
-  - Mesuré le 10/12/2026 : **2 104 fichiers, 31 090 tests verts + 21 ignorés**, environ 2 min 20 s (`tsc` compris).
+  - Mesuré le 10/12/2026 (19h19) : **2 106 fichiers, 31 121 tests verts + 21 ignorés**, environ 2 min 20 s (`tsc` compris).
   - Le « 173 fichiers » d'`AGENTS.md` est très périmé, mais le principe tient : **114 des 173 fichiers d'alors** vivaient hors
     des sous-ensembles filtrés (internaute / sitadel / permis). Ces suites filtrées sont des contrôles RAPIDES, **jamais**
     le contrôle de fin.
@@ -282,6 +282,42 @@ Contrôles du lot :
 6. Hors lot — pré-visite, photo gardée dans le téléphone : lu dans le code (non éprouvé), une photo reprise à la réouverture peut
    attendre la relance régulière (15 s) au lieu de repartir aussitôt ; rien ne se perd. C'est ce qui rend une épreuve instable
    (`docs/FLAKES_CONNUS.md`). Proposé : un petit lot à part sur `CompteRenduSaisie.tsx`.
+
+Ces six questions étaient toujours sans réponse quand le lot suivant est arrivé (ci-dessous).
+
+### Suite du même jour (10/12/2026, soir) — l'intitulé vierge et obligatoire de « Créer un événement »
+
+Demande d'Arno, mot pour mot : « il faut que le champ de l'intitulé soit vierge avec l'obligation de le compléter pour qualifier
+l'événement ». Un commit, **`829eb697`**, committé par l'agent, **NON poussé, NON en production. Aucune migration.**
+
+Périmètre : UNIQUEMENT la fenêtre du bouton « Créer un événement » de la fiche du bien (création sans mail).
+- Le champ « Titre » s'ouvre **vide** : il n'est plus prérempli par l'adresse du bien. Texte d'aide : « Ex. : Fuite salle de
+  bains, Remplacement chaudière… ».
+- Tant que l'intitulé est vide ou fait d'espaces, « Créer l'événement » est **inactif** et n'envoie rien. Y appuyer écrit sous le
+  champ « Donnez un intitulé à l'événement pour le qualifier. » et y pose le curseur.
+  - 🔴 Le bouton est alors `aria-disabled`, **pas** `disabled` : il doit recevoir le geste pour dire pourquoi (même patron que
+    « Sélectionner minimum un bien », `RattachementsDuFil`). Il a l'aspect du bouton désactivé (vérifié au navigateur, clair et
+    sombre). Les autres refus (date de début dans le futur, envoi en cours) le désactivent comme avant.
+- L'aperçu suit le titre saisi ; vide, il dit « (intitulé à saisir) », jamais l'adresse du bien.
+- Serveur : `creerEvenementSansMail` refuse un intitulé absent, vide ou fait d'espaces, avec la même phrase (une seule source :
+  `MOT_INTITULE_OBLIGATOIRE`, `evenementSansMail.ts`) ; un intitulé saisi est enregistré sans espaces de début ni de fin.
+- Le formulaire partagé `ChampsEvenement` reçoit une propriété facultative `intitule`. Sans elle — les trois écrans du mail —, il
+  rend ce qu'il rendait, à l'octet : ancien code et nouveau comparés sur 48 rendus et 14 scénarios d'écriture
+  (`.captures/creer-evenement-bouton/6-meme-chose-qu-avant-intitule.sortie.txt`).
+- **La création depuis un mail garde son titre prérempli** (fenêtre du mail, bloc de la conversation, fenêtre des biens), son
+  texte d'aide, son aperçu et ses refus. La règle Monga n'est pas touchée.
+
+Contrôles :
+- `npm test` vert au premier passage (10/12, 19h19) : 2 106 fichiers, 31 121 tests, 21 ignorés ; `npm run verif:build` vert ;
+- recette, bien d'essai n° 774, ordinateur et téléphone 390 px, sombre et clair (`5-verif-intitule.mjs`, captures 17 à 24) :
+  champ vide, exemple, aperçu, bouton inactif, phrase sous le champ après un vrai clic, curseur dans le champ ;
+- le serveur de la recette refuse lui-même les intitulés vide, fait d'espaces et absent (409), et l'absence de formulaire (400) ;
+- un événement d'essai créé par le bouton, intitulé saisi entouré d'espaces et enregistré sans : `GES-2026-000011`,
+  « _TEST INTITULE OBLIGATOIRE — fuite salle de bains (intitulé saisi à la main) », **en cours** sur le bien d'essai.
+
+À savoir : le champ garde son étiquette « Titre » (la demande ne la change pas) ; la phrase ne paraît qu'après une tentative, pas
+à l'ouverture ; un intitulé qui n'est qu'un préfixe de mail (« Re: ») passe l'écran et est refusé par le serveur, avec la même
+phrase, écrite au-dessus des boutons.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -486,7 +522,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Rattachement mail → bien ; historique inaltérable.
 - Événements `GES-…` : frise, état calculé, « ouvert par ».
   - 10/12 : création sans mail par le bouton « Créer un événement » de la fiche du bien ; « Créé par … » en tête de frise ;
-    un événement sans mail compte dans la bande orange, le compteur du bien et le choix « Un événement » (voir § 3).
+    un événement sans mail compte dans la bande orange, le compteur du bien et le choix « Un événement » ; dans la fenêtre du
+    bouton, l'intitulé s'ouvre vierge et il est obligatoire (voir § 3).
 - Annuaire : propriétaires, lots, locataires, syndics, copropriétés.
 - Mises à jour WIPPIMMO ; statut du bien (403) ; Drive (404).
 - Tâches et RDV d'agenda ; journal append-only en base.
@@ -593,9 +630,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (10/12/2026, 18h50)
+### Dépôt (10/12/2026, 19h30)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`d7ea48dc`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`829eb697`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -603,6 +640,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `68289461`, `269e29b5`, `2a3e3167`, `fa7c578e` (10/12) : le lot « Créer un événement depuis un bouton », points 1 à 4 (§ 3) ;
   - `c4650a3b` (10/12) : un mot d'un commentaire d'épreuve du lot (vocabulaire) ;
   - `d7ea48dc` (10/12) : `docs/FLAKES_CONNUS.md`, 2e occurrence du flake de `PreavisAccueil.test.tsx` ;
+  - `5a2158fc` (10/12) : `docs(passation)` du lot ci-dessus ;
+  - `829eb697` (10/12, soir) : l'intitulé vierge et obligatoire de « Créer un événement » (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
@@ -611,27 +650,28 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 - Dernière mise en production consignée dans le dépôt : **`53e1db9d`**, le 07/12/2026 (`docs/MISE_EN_PROD_2026-12-07.md`, avec la
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
-- Ne sont PAS en production : `9a42be69` (relève) et les commits du 10/12 (événements, commentaire, registre, passation). Aucun n'a
-  de migration.
+- Ne sont PAS en production : `9a42be69` (relève) et les commits du 10/12 (événements, commentaire, registre, intitulé
+  obligatoire, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
   ```
 
-### Contrôles du dernier lot (`68289461` → `d7ea48dc`)
+### Contrôles du dernier lot (`829eb697`, l'intitulé obligatoire)
 
-- `npm test`, dernier passage (10/12, 18h38) : **2 104 fichiers verts**, 31 090 tests, 21 ignorés ; `tsc` : 0 erreur.
-  Le passage précédent (18h27) était rouge sur une épreuve hors du lot, le flake connu de `PreavisAccueil.test.tsx` (§ 2, § 3).
+- `npm test` (10/12, 19h19) : **2 106 fichiers verts** au premier passage, 31 121 tests, 21 ignorés ; `tsc` : 0 erreur.
+  (Le flake connu de `PreavisAccueil.test.tsx` — § 2 — n'a pas rougi cette fois ; il l'avait fait une fois à 18h27.)
 - `npm run verif:build` : construction de production (Turbopack) OK, `next build --webpack` OK, migrations rejouées sur une base vide OK.
 - Preuve de construction en recette, faite par l'agent avec `node` : `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
 - Chrome sans fenêtre sur la recette, ordinateur et téléphone 390 px, sombre et clair : `.captures/creer-evenement-bouton/`
-  (captures 01 à 16, scripts de vérification, mesures).
+  (captures 01 à 16 : le lot du bouton ; 17 à 24 : l'intitulé ; scripts de vérification 1 à 6 et leurs sorties).
 
 ### Prochaine action immédiate
 
-Arno regarde en recette la fiche du bien d'essai (Gestion › Annuaire, `?ecran=annuaire&fiche=lot-774`), puis tranche les questions
-ouvertes du § 3 — d'abord la première : la « date de début » est-elle bien la date à partir de laquelle les mails du bien comptent
-dans l'événement, la date d'ouverture restant celle de la création ?
+Arno regarde en recette la fiche du bien d'essai (Gestion › Annuaire, `?ecran=annuaire&fiche=lot-774`) : la fenêtre « Créer un
+événement » et son intitulé à saisir. Puis il tranche les questions ouvertes du § 3 — d'abord la première : la « date de début »
+est-elle bien la date à partir de laquelle les mails du bien comptent dans l'événement, la date d'ouverture restant celle de la
+création ?
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
 
