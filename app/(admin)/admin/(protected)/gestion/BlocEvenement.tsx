@@ -347,8 +347,28 @@ export function ChampsEvenement({
   titre, onTitre, categorie, onCategorie, urgence, onUrgence, qualifieDisponible, libellesDesBiens,
   closLe, onClosLe, note, onNote, bienCles, concernes = null, onConcernes,
   enBlocs = false, proprietaires = [], jourReference = null, mentionPremierMail = false,
-  debutLe = '', onDebutLe, intitule,
+  debutLe = '', onDebutLe, intitule, obligatoires,
 }: {
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026, le soir) DATE DE DÉBUT, CATÉGORIE ET URGENCE OBLIGATOIRES — LA CRÉATION SANS MAIL SEULE ══
+   *
+   * « Les 4 champs [Titre, Date de début, Catégorie, Urgence] doivent obligatoirement être renseignés pour pouvoir
+   * valider l'événement. » Le titre a déjà sa propriété (`intitule`) ; celle-ci porte les trois autres. Passée
+   * UNIQUEMENT par la fenêtre du bouton « Créer un événement » de la fiche du bien (mise en page en blocs) :
+   *   · `refusCategorie`, `refusUrgence` — la phrase à écrire SOUS le champ (`null` : rien) ; « non précisée » reste dans
+   *     la liste, mais ce n'est pas une réponse : c'est l'appelant qui juge (`manquesEvenementSansMail`) ;
+   *   · `refDebut`, `refCategorie`, `refUrgence` — de quoi poser le curseur sur le premier champ qui manque.
+   * Les trois champs sont alors annoncés obligatoires (`aria-required`). Le refus de la DATE, lui, n'attend pas cette
+   * propriété : il vient du module pur (`debutEvenement`), comme le refus d'une date dans le futur, et s'écrit dès que
+   * le champ est vidé.
+   *
+   * 🔴 ABSENTE ⇒ LE FORMULAIRE D'AVANT, AU CARACTÈRE PRÈS : les écrans qui créent depuis un mail ne la passent pas, et
+   * leur catégorie comme leur urgence restent facultatives.
+   */
+  obligatoires?: {
+    refusCategorie: string | null; refusUrgence: string | null;
+    refDebut?: Ref<HTMLInputElement>; refCategorie?: Ref<HTMLSelectElement>; refUrgence?: Ref<HTMLSelectElement>;
+  };
   /**
    * ══ 🔴🔴 (Arno, 10/12/2026) L'INTITULÉ VIERGE ET OBLIGATOIRE — LA CRÉATION SANS MAIL SEULE ══════════════════════════
    *
@@ -431,16 +451,31 @@ export function ChampsEvenement({
   /* 🔴🔴 (Arno, 10/12/2026) LA DATE DE DÉBUT — rendue seulement pour la création sans mail (`onDebutLe`). Le navigateur
      borne le calendrier à aujourd'hui (`max`), le module pur dit le refus, et le serveur le rejuge de son côté. */
   const aujourdhui = jourParis(new Date());
+  /* 🔴🔴 (Arno, 10/12/2026, le soir) « il ne doit jamais être vide » : vidé, le champ est refusé par le même module, et la
+     phrase s'écrit dessous tout de suite — on vient de l'effacer, on voit pourquoi rien ne se créera. */
+  const refusDebut = onDebutLe === undefined ? null : debutEvenement(aujourdhui, debutLe).refus;
+  /* Ce que la propriété `obligatoires` porte, lu UNE fois : les deux phrases, et de quoi poser le curseur sur chaque champ. */
+  const requis = obligatoires !== undefined;
+  const refusCategorie = obligatoires?.refusCategorie ?? null;
+  const refusUrgence = obligatoires?.refusUrgence ?? null;
+  const refDebut = obligatoires?.refDebut;
+  const refCategorie = obligatoires?.refCategorie;
+  const refUrgence = obligatoires?.refUrgence;
   const champDebut = onDebutLe === undefined ? null : (
     <>
       <label className="bev-champ" data-debut-evenement="">
         <span className="bev-label">{MOT_DATE_DE_DEBUT}</span>
         <input className="bev-saisie" type="date" value={debutLe} max={aujourdhui}
+          ref={refDebut}
+          aria-required={requis ? true : undefined}
+          aria-invalid={requis && refusDebut !== null ? true : undefined}
+          aria-describedby={requis && refusDebut !== null ? 'bev-refus-debut' : undefined}
           onChange={(e) => onDebutLe(e.target.value)} />
         <span className="bev-note">{AIDE_DATE_DE_DEBUT}</span>
       </label>
-      {debutEvenement(aujourdhui, debutLe).refus !== null && (
-        <p className="bev-refus" role="alert">{debutEvenement(aujourdhui, debutLe).refus}</p>
+      {refusDebut !== null && (
+        <p className="bev-refus" role="alert" id={requis ? 'bev-refus-debut' : undefined}
+          data-refus-debut={requis ? '' : undefined}>{refusDebut}</p>
       )}
     </>
   );
@@ -500,6 +535,11 @@ export function ChampsEvenement({
           <p className="bev-bloc-titre" id="bev-bloc-qualif">Qualification</p>
           {qualifieDisponible ? (
             <>
+              {/* 🔴🔴 (Arno, 10/12/2026, le soir) SANS MAIL : catégorie et urgence OBLIGATOIRES. Chaque champ tient alors dans sa
+                  colonne avec, DESSOUS, la phrase de ce qui manque (« Choisissez une catégorie. ») — écrite, jamais la couleur
+                  seule. « non précisée » reste le premier choix de la liste : c'est l'état de départ, pas une réponse.
+                  Sans la propriété `obligatoires` (la fenêtre « Événement de ce mail ») : les deux champs d'avant, tels quels. */}
+              {!requis ? (
               <div className="bev-deux">
                 <label className="bev-champ">
                   <span className="bev-label">Catégorie</span>
@@ -516,6 +556,40 @@ export function ChampsEvenement({
                   </select>
                 </label>
               </div>
+              ) : (
+              <div className="bev-deux">
+                <div className="bev-requis" data-champ-obligatoire="categorie">
+                  <label className="bev-champ">
+                    <span className="bev-label">Catégorie</span>
+                    <select className="bev-saisie" value={categorie} onChange={(e) => onCategorie(e.target.value)}
+                      ref={refCategorie} aria-required
+                      aria-invalid={refusCategorie === null ? undefined : true}
+                      aria-describedby={refusCategorie === null ? undefined : 'bev-refus-categorie'}>
+                      <option value="">non précisée</option>
+                      {TYPES_EVENEMENT.map((t) => <option key={t.cle} value={t.cle}>{t.mot}</option>)}
+                    </select>
+                  </label>
+                  {refusCategorie !== null && (
+                    <p className="bev-refus" role="alert" id="bev-refus-categorie" data-refus-categorie="">{refusCategorie}</p>
+                  )}
+                </div>
+                <div className="bev-requis" data-champ-obligatoire="urgence">
+                  <label className="bev-champ">
+                    <span className="bev-label">Urgence</span>
+                    <select className="bev-saisie" value={urgence} onChange={(e) => onUrgence(e.target.value)}
+                      ref={refUrgence} aria-required
+                      aria-invalid={refusUrgence === null ? undefined : true}
+                      aria-describedby={refusUrgence === null ? undefined : 'bev-refus-urgence'}>
+                      <option value="">non précisée</option>
+                      {NIVEAUX_URGENCE.map((n) => <option key={n.cle} value={n.cle}>{n.mot}</option>)}
+                    </select>
+                  </label>
+                  {refusUrgence !== null && (
+                    <p className="bev-refus" role="alert" id="bev-refus-urgence" data-refus-urgence="">{refusUrgence}</p>
+                  )}
+                </div>
+              </div>
+              )}
               {/* L'aperçu, en direct : la capsule que l'événement portera (type + trame d'urgence, lot f47dcafb). */}
               {/* 🔴🔴 (Arno, 10/12/2026) sans mail : tant que l'intitulé est vide, l'aperçu le DIT (« (intitulé à saisir) ») —
                   jamais l'adresse du bien en guise de titre. Depuis un mail : « (sans titre) », comme avant. */}

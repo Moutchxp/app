@@ -345,16 +345,21 @@ export function bornesEvenement(ouvertLeBrut: unknown, closLeBrut: unknown): Bor
    c'est ce défaut que le bouton laisse corriger vers le passé. Elle dit à partir de quel jour les mails du bien
    portent « Événement en cours » ; ni la carte Ouverture ni les statistiques ne la lisent.
 
-   ⚠️ UN CHAMP VIDÉ VAUT « AUJOURD'HUI » (le défaut), comme une clôture vidée vaut « non renseignée ». Une valeur
-   présente mais illisible est REFUSÉE : la remplacer en silence par aujourd'hui daterait le début ailleurs que là où
-   la personne l'a écrit. */
+   🔴🔴 (Arno, 10/12/2026, le soir) UN CHAMP VIDÉ EST REFUSÉ. « Concernant la date, celle qui est déjà instruite par
+   défaut dans son champ est considérée comme validée par défaut, par contre ce champ peut être modifié, mais il ne doit
+   jamais être vide. » CE QU'IL VALAIT AVANT (le matin du même jour) : « un champ vidé vaut aujourd'hui (le défaut) » —
+   le serveur datait alors le début à la création, sans le dire. Le défaut n'a pas disparu : c'est l'ÉCRAN qui le pose,
+   dans le champ, où il se lit et se corrige ; effacé, il manque, et rien n'est créé.
+   ⚠️ Une valeur présente mais illisible est REFUSÉE elle aussi : la remplacer en silence par aujourd'hui daterait le
+   début ailleurs que là où la personne l'a écrit. */
 
-/** Les deux refus, en toutes lettres. */
+/** Les trois refus, en toutes lettres. */
+export const MOT_DEBUT_OBLIGATOIRE = 'Indiquez la date de début.';
 export const MOT_DEBUT_DANS_LE_FUTUR = 'La date de début ne peut pas être dans le futur.';
 export const MOT_DEBUT_ILLISIBLE = 'La date de début n’est pas une date lisible.';
 
 export interface DebutEvenement {
-  /** Le jour de début retenu (`AAAA-MM-JJ`), ou `null` = le jour de la création. */
+  /** Le jour de début retenu (`AAAA-MM-JJ`) ; `null` quand il n'y en a pas (champ vide ou illisible : `refus` le dit). */
   debutLe: string | null;
   /** Le même jour, SEULEMENT s'il précède la création : c'est lui qui s'écrit ; `null` = rien à écrire (la création). */
   avantLaCreation: string | null;
@@ -365,7 +370,7 @@ export interface DebutEvenement {
 /** La date de début d'un événement créé sans mail, jugée contre le jour de la création (`AAAA-MM-JJ`, heure de Paris). PUR. */
 export function debutEvenement(jourCreation: string, brut: unknown): DebutEvenement {
   const vide = brut === null || brut === undefined || (typeof brut === 'string' && brut.trim() === '');
-  if (vide) return { debutLe: null, avantLaCreation: null, refus: null };
+  if (vide) return { debutLe: null, avantLaCreation: null, refus: MOT_DEBUT_OBLIGATOIRE };
   const jour = jourCivil(brut);
   if (jour === null) return { debutLe: null, avantLaCreation: null, refus: MOT_DEBUT_ILLISIBLE };
   if (jour > jourCreation) return { debutLe: jour, avantLaCreation: null, refus: MOT_DEBUT_DANS_LE_FUTUR };

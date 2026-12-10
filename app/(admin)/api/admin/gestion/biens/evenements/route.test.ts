@@ -82,6 +82,23 @@ describe('🔴 POST — créer un événement sur le bien, sans mail', () => {
     expect(creer).not.toHaveBeenCalled();
   });
 
+  /**
+   * 🔴🔴 (Arno, 10/12/2026, le soir) « Les 4 champs [Titre, Date de début, Catégorie, Urgence] doivent obligatoirement être
+   * renseignés pour pouvoir valider l'événement. » La route ne juge rien elle-même : elle rend en 409 le refus de la porte,
+   * avec SA phrase — celle que l'écran écrit sous le champ. La porte est éprouvée dans `champsObligatoires.test.ts`.
+   */
+  it.each([
+    ['la date de début est vide', { ...NOUVEAU, urgence: 'haute', debutLe: '' }, 'Indiquez la date de début.'],
+    ['la catégorie est restée sur « non précisée »', { ...NOUVEAU, urgence: 'haute', categorie: null }, 'Choisissez une catégorie.'],
+    ['l’urgence est restée sur « non précisée »', { ...NOUVEAU, urgence: null }, 'Choisissez un niveau d’urgence.'],
+  ])('🔴🔴 %s → 409 avec la phrase du champ, et le formulaire transmis tel quel', async (_quoi, nouveau, phrase) => {
+    creer.mockResolvedValue({ ok: false, motif: phrase });
+    const res = await POST(poster({ bien: '900', nouveau }));
+    expect(res.status).toBe(409);
+    expect((await res.json() as { erreur: string }).erreur).toBe(phrase);
+    expect(creer.mock.calls[0][1]).toEqual(nouveau);
+  });
+
   it('un bien inconnu → 404', async () => {
     creer.mockResolvedValue({ ok: false, motif: 'Ce bien n’existe pas (ou plus) dans l’annuaire.' });
     expect((await POST(poster({ bien: '12345', nouveau: NOUVEAU }))).status).toBe(404);

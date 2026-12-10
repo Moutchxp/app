@@ -129,6 +129,7 @@ vi.mock('./mongaRepo', () => ({
 }));
 
 const gestes = await import('./gestes');
+const { jourParis } = await import('./historiqueBien');
 const monga = await import('./mongaClassement');
 const { renommageAFaire, motifClassementMonga, motRenommageMonga } = await import('./monga');
 
@@ -139,7 +140,8 @@ beforeEach(() => {
 
 /** Crée l'événement PAR LE BOUTON (sans mail), et rend son identifiant. */
 async function creerParLeBouton(objet = TITRE_BOUTON): Promise<number> {
-  const r = await gestes.creerEvenementSansMail({ objet, parties: LOT }, ARNO);
+  /* 🔴🔴 (Arno, 10/12/2026, le soir) par le bouton, la date de début, la catégorie et l'urgence sont obligatoires. */
+  const r = await gestes.creerEvenementSansMail({ objet, parties: LOT, debutLe: jourParis(new Date()), categorie: 'travaux', urgence: 'normale' }, ARNO);
   if (!r.ok || r.evenementId === undefined) throw new Error('création refusée');
   expect(base.affectations).toHaveLength(0);   // sans mail : aucune affectation à la naissance
   return r.evenementId;

@@ -9,6 +9,9 @@ import { readFileSync } from 'node:fs';
  *
  * CE QUI EST TENU ICI, base SIMULÉE (rien n'est écrit) :
  *   · les champs requis (titre, bien) et les refus (date de début dans le futur, illisible ; clôture avant la création) ;
+ *     🔴🔴 depuis le soir du 10/12/2026, la date de début, la catégorie et l'urgence sont OBLIGATOIRES elles aussi (Arno :
+ *     « Les 4 champs […] doivent obligatoirement être renseignés ») — tenu par `champsObligatoires.test.ts` ; les créations
+ *     de ce fichier portent donc toutes les quatre champs (`COMPLET`) ;
  *   · le créateur et l'instant viennent du SERVEUR — rien de ce que le navigateur envoie n'y entre ;
  *   · la carte naît par la fonction de création partagée, SANS affectation (il n'y a pas de mail) ;
  *   · la date de début devient la date de début de rattachement, jamais la date d'ouverture ;
@@ -52,13 +55,15 @@ vi.mock('./contactExterneRepo', () => ({ personnesDesBiens: (...a: [readonly str
 const gestes = await import('./gestes');
 const surLeBien = await import('./evenementSurLeBien');
 const {
-  debutEvenement, MOT_DEBUT_DANS_LE_FUTUR, MOT_DEBUT_ILLISIBLE, MOT_CLOTURE_AVANT_OUVERTURE,
+  debutEvenement, MOT_DEBUT_DANS_LE_FUTUR, MOT_DEBUT_ILLISIBLE, MOT_DEBUT_OBLIGATOIRE, MOT_CLOTURE_AVANT_OUVERTURE,
 } = await import('./evenementQualite');
 const { corpsCreationSansMail, motEvenementCree, MOT_CREER_UN_EVENEMENT } = await import('./evenementSansMail');
 
 const norm = (s: string) => s.replace(/\s+/g, ' ');
 const ARNO = { id: 7, libelle: 'a.jorel@sansvisavis.com' };
 const LOT = [{ sorte: 'lot' as const, cle: '900', libelle: '12 rue _TEST BOUTON, 75011 PARIS — lot 900' }];
+/** Les champs que la création sans mail EXIGE en plus du titre (Arno, 10/12/2026, le soir) : le bien, la date de début, la catégorie, l'urgence. */
+const COMPLET = { parties: LOT, debutLe: '2026-12-10', categorie: 'travaux', urgence: 'normale' };
 const creation = () => emis.find((e) => e.sql.includes('INSERT INTO gestion_evenement ('));
 const journal = () => emis.filter((e) => e.sql.includes('INSERT INTO gestion_journal'));
 const debut = () => emis.find((e) => e.sql.includes('SET rattache_depuis'));
@@ -73,8 +78,14 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('🔴 la date de début, jugée par le module PUR', () => {
-  it('vide ou absente → aujourd’hui (rien à écrire) ; aujourd’hui → rien à écrire non plus', () => {
-    for (const v of [undefined, null, '', '   ']) expect(debutEvenement('2026-12-10', v)).toEqual({ debutLe: null, avantLaCreation: null, refus: null });
+  /**
+   * 🔴🔴 (Arno, 10/12/2026, le soir) « ce champ peut être modifié, mais il ne doit jamais être vide ».
+   * CE QUE CE CAS EXIGEAIT LE MATIN DU MÊME JOUR : « vide ou absente → aujourd'hui (rien à écrire) » — `refus: null`. Le
+   * défaut « aujourd'hui » est désormais posé par l'ÉCRAN, dans le champ ; vide, la date manque et rien n'est créé.
+   */
+  it('🔴🔴 vide ou absente → REFUSÉE (« Indiquez la date de début. ») ; aujourd’hui → rien à écrire', () => {
+    for (const v of [undefined, null, '', '   ']) expect(debutEvenement('2026-12-10', v)).toEqual({ debutLe: null, avantLaCreation: null, refus: MOT_DEBUT_OBLIGATOIRE });
+    expect(MOT_DEBUT_OBLIGATOIRE).toBe('Indiquez la date de début.');
     expect(debutEvenement('2026-12-10', '2026-12-10')).toEqual({ debutLe: '2026-12-10', avantLaCreation: null, refus: null });
   });
   it('un jour passé est retenu : c’est lui qui s’écrira', () => {
@@ -111,7 +122,7 @@ describe('🔴🔴 créer sans mail : les champs requis et les refus — rien n�
     expect(await refuse({ objet: '_TEST fuite', parties: LOT, debutLe: 'hier' })).toEqual({ ok: false, motif: MOT_DEBUT_ILLISIBLE });
   });
   it('clôture avant le jour de la création : la règle de la création depuis un mail, rendue en refus', async () => {
-    expect(await refuse({ objet: '_TEST fuite', parties: LOT, closLe: '2026-12-01' })).toEqual({ ok: false, motif: MOT_CLOTURE_AVANT_OUVERTURE });
+    expect(await refuse({ objet: '_TEST fuite', ...COMPLET, closLe: '2026-12-01' })).toEqual({ ok: false, motif: MOT_CLOTURE_AVANT_OUVERTURE });
   });
   it('🔴 sans utilisateur connecté (session sans compte) : jamais un événement sans auteur', async () => {
     for (const a of [{ id: null, libelle: 'accès de secours' }, { id: 0, libelle: 'x' }]) {
@@ -120,13 +131,15 @@ describe('🔴🔴 créer sans mail : les champs requis et les refus — rien n�
   });
   it('sans la migration 268 (pas de table des parties) : refus qui le dit', async () => {
     migration268 = false;
-    expect(await refuse({ objet: '_TEST fuite', parties: LOT })).toEqual({ ok: false, motif: gestes.MOTIF_EVENEMENT_SANS_PARTIES });
+    expect(await refuse({ objet: '_TEST fuite', ...COMPLET })).toEqual({ ok: false, motif: gestes.MOTIF_EVENEMENT_SANS_PARTIES });
+    /* et c'est CETTE phrase qui est rendue, même sans catégorie ni urgence : sur une telle base elles n'ont nulle part où s'écrire */
+    expect(await refuse({ objet: '_TEST fuite', parties: LOT, debutLe: '2026-12-10' })).toEqual({ ok: false, motif: gestes.MOTIF_EVENEMENT_SANS_PARTIES });
   });
 });
 
 describe('🔴🔴 créer sans mail : la carte naît par la création partagée, sans affectation', () => {
   it('référence au compteur, parties, journal — et AUCUNE affectation', async () => {
-    const r = await gestes.creerEvenementSansMail({ objet: '_TEST fuite cuisine', parties: LOT, categorie: 'fuite_eau', urgence: 'haute', note: 'à suivre' }, ARNO);
+    const r = await gestes.creerEvenementSansMail({ objet: '_TEST fuite cuisine', ...COMPLET, categorie: 'fuite_eau', urgence: 'haute', note: 'à suivre' }, ARNO);
     expect(r).toEqual({ ok: true, evenementId: 31, reference: 'GES-2026-000031' });
     const ins = creation()!;
     expect(ins.params[0]).toBe('GES-2026-000031');
@@ -142,7 +155,7 @@ describe('🔴🔴 créer sans mail : la carte naît par la création partagée,
 
   it('🔴🔴 le créateur et l’instant sont posés par le serveur : l’auteur de la session, et now()', async () => {
     await gestes.creerEvenementSansMail({
-      objet: '_TEST fuite', parties: LOT, ouvertLe: '2020-01-01',
+      objet: '_TEST fuite', ...COMPLET, ouvertLe: '2020-01-01',
       /* ce qu'un navigateur malveillant pourrait ajouter : aucun de ces champs n'existe pour la création */
       ...({ ouvertPar: 42, ouvertParLibelle: 'quelqu’un d’autre', ouvert_par: 42, auteur: { id: 42 } } as object),
     } as never, ARNO);
@@ -163,13 +176,12 @@ describe('🔴🔴 créer sans mail : la carte naît par la création partagée,
   });
 
   it('🔴 la date de début devient le début de rattachement : aujourd’hui ⇒ la création ; un jour passé ⇒ le début de ce jour, à Paris', async () => {
-    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', parties: LOT }, ARNO);
+    /* 🔴🔴 (Arno, 10/12/2026, le soir) ce cas commençait par une création SANS date (« vide ⇒ la création ») : une date vide
+       est désormais refusée (voir `champsObligatoires.test.ts`). Restent les deux dates qu'on peut saisir. */
+    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', ...COMPLET, debutLe: '2026-12-10' }, ARNO);
     expect(debut()!.params).toEqual([31, null]);
     emis.length = 0;
-    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', parties: LOT, debutLe: '2026-12-10' }, ARNO);
-    expect(debut()!.params).toEqual([31, null]);
-    emis.length = 0;
-    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', parties: LOT, debutLe: '2026-12-07' }, ARNO);
+    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', ...COMPLET, debutLe: '2026-12-07' }, ARNO);
     const p = debut()!;
     expect(p.params).toEqual([31, '2026-12-07']);
     const sql = norm(p.sql);
@@ -182,12 +194,12 @@ describe('🔴🔴 créer sans mail : la carte naît par la création partagée,
 
   it('sans la migration 410 : la carte naît quand même, sans date de début écrite', async () => {
     colonne410 = false;
-    expect((await gestes.creerEvenementSansMail({ objet: '_TEST fuite', parties: LOT, debutLe: '2026-12-07' }, ARNO)).ok).toBe(true);
+    expect((await gestes.creerEvenementSansMail({ objet: '_TEST fuite', ...COMPLET, debutLe: '2026-12-07' }, ARNO)).ok).toBe(true);
     expect(debut()).toBeUndefined();
   });
 
   it('une clôture à la création ferme la carte, comme depuis un mail', async () => {
-    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', parties: LOT, closLe: '2026-12-10' }, ARNO);
+    await gestes.creerEvenementSansMail({ objet: '_TEST fuite', ...COMPLET, debutLe: '2026-12-08', closLe: '2026-12-10' }, ARNO);
     expect(creation()!.params).toContain('2026-12-10');
   });
 });
@@ -215,7 +227,8 @@ describe('🔴🔴 depuis la fiche du bien : le serveur lit le bien, son propri�
   });
   it('un choix MODIFIÉ des personnes concernées remplace les locataires en place (le propriétaire reste) — la règle de la création depuis un mail', async () => {
     await surLeBien.creerEvenementSurLeBien('900', {
-      objet: '_TEST', concernes: [{ sorte: 'libre', nom: '_TEST Voisin du dessous', email: null, telephone: null }],
+      objet: '_TEST', debutLe: '2026-12-10', categorie: 'travaux', urgence: 'normale',
+      concernes: [{ sorte: 'libre', nom: '_TEST Voisin du dessous', email: null, telephone: null }],
     }, ARNO);
     expect(parties()).toEqual(['lot:900', 'proprietaire:P-1']);
     const c = emis.filter((e) => e.sql.includes('INSERT INTO gestion_evenement_concerne'));

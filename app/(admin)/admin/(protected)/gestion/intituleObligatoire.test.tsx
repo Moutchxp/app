@@ -88,6 +88,14 @@ const saisir = async (el: Element | null, valeur: string) => {
 const etiquette = (libelle: string) => [...document.querySelectorAll('.bev-champ')].find((x) => x.querySelector('.bev-label')?.textContent?.trim() === libelle) ?? null;
 const champ = (libelle: string) => (etiquette(libelle)?.querySelector('input, select, textarea') as HTMLInputElement | null) ?? null;
 const apercu = () => document.querySelector('.bev-apercu .cev-objet')?.textContent ?? null;
+/* 🔴🔴 (Arno, 10/12/2026, le soir) la catégorie et l'urgence sont OBLIGATOIRES dans la fenêtre du bouton : les épreuves qui vont
+   jusqu'à la création les choisissent (leurs refus à elles sont tenus par `champsObligatoires.test.tsx`). */
+const choisir = async (el: Element | null, valeur: string) => {
+  if (!(el instanceof HTMLSelectElement)) throw new Error('liste absente');
+  const poser = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+  await act(async () => { poser.call(el, valeur); el.dispatchEvent(new Event('change', { bubbles: true })); });
+};
+const qualifier = async () => { await choisir(champ('Catégorie'), 'fuite_eau'); await choisir(champ('Urgence'), 'haute'); };
 const refusSousLeTitre = () => document.querySelector('[data-refus-intitule]');
 const posts = () => appels.filter((a) => a.init?.method === 'POST');
 const creer = () => bouton('Créer l’événement')!;
@@ -160,6 +168,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » de la fiche du bien :
 
   it('dès qu’un intitulé est saisi : la phrase s’efface et le bouton s’allume ; l’effacer la fait revenir', async () => {
     await monter();
+    await qualifier();   // les trois autres champs obligatoires sont remplis : seul l'intitulé manque
     await clic(creer());
     expect(refusSousLeTitre()).not.toBeNull();
     await saisir(champ('Titre'), '_TEST fuite');
@@ -176,6 +185,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » de la fiche du bien :
 
   it('🔴🔴 titre saisi → la création part, avec l’intitulé sans ses espaces de début ni de fin', async () => {
     const { onFait } = await monter();
+    await qualifier();
     await saisir(champ('Titre'), '   _TEST fuite salle de bains  ');
     expect(creer().getAttribute('aria-disabled')).toBeNull();
     await clic(creer());
@@ -190,6 +200,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » de la fiche du bien :
   it('si le serveur refuse l’intitulé malgré tout, sa phrase est écrite dans la fenêtre, qui reste ouverte', async () => {
     reponseCreation = { corps: { erreur: REFUS }, statut: 409 };
     const { onFait } = await monter();
+    await qualifier();
     await saisir(champ('Titre'), 'Re:');   // l'écran le laisse passer, le serveur n'y voit qu'un préfixe de mail
     await clic(creer());
     expect(posts()).toHaveLength(1);
@@ -199,6 +210,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » de la fiche du bien :
 
   it('les autres refus gardent le bouton DÉSACTIVÉ, comme avant : une date de début dans le futur, intitulé saisi', async () => {
     await monter();
+    await qualifier();
     await saisir(champ('Titre'), '_TEST fuite');
     await saisir(champ('Date de début'), '2026-12-11');
     expect(creer().disabled).toBe(true);

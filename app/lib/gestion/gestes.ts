@@ -35,7 +35,7 @@ import {
   debutEvenement,
 } from './evenementQualite';
 /* 🔴🔴 (Arno, 10/12/2026) l'intitulé obligatoire de la création SANS mail : la phrase du refus, dite une seule fois (module PUR). */
-import { MOT_INTITULE_OBLIGATOIRE } from './evenementSansMail';
+import { MOT_CATEGORIE_OBLIGATOIRE, MOT_INTITULE_OBLIGATOIRE, MOT_URGENCE_OBLIGATOIRE } from './evenementSansMail';
 import { anneeParis } from '../temps/paris';
 
 /**
@@ -448,6 +448,16 @@ export async function affecter(
  * que l'écran écrit sous le champ (`MOT_INTITULE_OBLIGATOIRE`) ; un titre saisi est enregistré sans espaces de début ni de
  * fin (`texte`, par la création partagée). Cette phrase ne vaut que pour cette porte : les deux créations depuis un mail
  * gardent leur propre refus, mot pour mot.
+ *
+ * 🔴🔴 (Arno, 10/12/2026, le soir) QUATRE CHAMPS SONT OBLIGATOIRES : « Les 4 champs [Titre, Date de début, Catégorie,
+ * Urgence] doivent obligatoirement être renseignés pour pouvoir valider l'événement. […] ce champ [la date] peut être
+ * modifié, mais il ne doit jamais être vide. » La porte refuse donc aussi, avec les phrases que l'écran écrit sous chaque
+ * champ (`evenementSansMail.ts`, `evenementQualite.ts`) :
+ *   · une date de début absente ou vide (`debutEvenement` — elle refusait déjà le futur et l'illisible) ;
+ *   · une catégorie absente, vide ou hors de la liste — « non précisée » n'est pas une réponse ;
+ *   · une urgence absente, vide ou hors de la liste — de même.
+ * 🔴 CES TROIS REFUS NE VALENT QUE POUR CETTE PORTE. La création partagée (`creerEvenementDansTransaction`) n'est pas
+ * touchée : depuis un mail, la catégorie et l'urgence restent facultatives, comme avant.
  */
 export const MOTIF_EVENEMENT_SANS_TITRE = MOT_INTITULE_OBLIGATOIRE;
 export const MOTIF_EVENEMENT_SANS_BIEN = 'Un événement créé sans mail doit être rattaché à un bien.';
@@ -469,6 +479,10 @@ export async function creerEvenementSansMail(nouveau: NouvelEvenement, auteur: A
   // Sondées HORS transaction, comme toutes les sondes de ce fichier.
   const qualifie = await evenementQualifieDisponible();
   if (!qualifie) return { ok: false, motif: MOTIF_EVENEMENT_SANS_PARTIES };
+  /* 🔴🔴 (Arno, 10/12/2026, le soir) catégorie et urgence OBLIGATOIRES, une vraie valeur de la liste. Jugées APRÈS la sonde :
+     sur une base sans la 268 elles n'ont nulle part où s'écrire, et c'est la phrase de la 268 qu'il faut alors rendre. */
+  if (categorieValide(nouveau.categorie) === null) return { ok: false, motif: MOT_CATEGORIE_OBLIGATOIRE };
+  if (urgenceValide(nouveau.urgence) === null) return { ok: false, motif: MOT_URGENCE_OBLIGATOIRE };
   const rattacheDispo = await rattacheDepuisDisponible();
   return withTransaction(async (q) => {
     const cree = await creerEvenementDansTransaction(q, nouveau, auteur, qualifie, {

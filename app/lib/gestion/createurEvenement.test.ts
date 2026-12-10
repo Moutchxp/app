@@ -37,6 +37,7 @@ vi.mock('./schema', async (orig) => ({
 }));
 
 const gestes = await import('./gestes');
+const { jourParis } = await import('./historiqueBien');
 const { momentDeCreation, ouvreurDe, texteCreePar, texteOuvertPar, MOT_CREATEUR_NON_ENREGISTRE } = await import('./ouvreurEvenement');
 const { tableauBordEvenements } = await import('./tableauBordEvenements');
 const { appliquerFiltres, choisirOuvreurs, LIGNE_PAR_DEFAUT } = await import('./ligneFiltresEvenements');
@@ -51,7 +52,10 @@ describe('🔴🔴 les trois portes de création enregistrent le collaborateur c
   const portes: [string, () => Promise<unknown>][] = [
     ['depuis un mail — toute la conversation', () => gestes.affecter(3, { nouveau: { objet: '_TEST', ...INTRUS } as never }, SESSION)],
     ['depuis un mail — ce mail seul', () => gestes.deplacerMessageVersNouveau(77, { objet: '_TEST', ...INTRUS } as never, SESSION)],
-    ['par le bouton — sans mail', () => gestes.creerEvenementSansMail({ objet: '_TEST', parties: LOT, ...INTRUS } as never, SESSION)],
+    /* 🔴🔴 (Arno, 10/12/2026, le soir) par le bouton, la date de début, la catégorie et l'urgence sont obligatoires : la porte
+       les reçoit. La date est celle du jour où l'épreuve tourne (une date de début n'est refusée que dans le futur). */
+    ['par le bouton — sans mail', () => gestes.creerEvenementSansMail({
+      objet: '_TEST', parties: LOT, debutLe: jourParis(new Date()), categorie: 'travaux', urgence: 'normale', ...INTRUS } as never, SESSION)],
   ];
   it.each(portes)('%s', async (_nom, creer) => {
     expect(await creer()).toMatchObject({ ok: true, evenementId: 41 });

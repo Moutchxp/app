@@ -71,6 +71,14 @@ const champ = (libelle: string): HTMLElement | null => {
   return (l?.querySelector('input, select, textarea') as HTMLElement | null) ?? null;
 };
 const posts = () => appels.filter((a) => a.init?.method === 'POST');
+/* 🔴🔴 (Arno, 10/12/2026, le soir) la catégorie et l'urgence sont OBLIGATOIRES dans la fenêtre du bouton : les épreuves qui vont
+   jusqu'à la création les choisissent (leurs refus à elles sont tenus par `champsObligatoires.test.tsx`). */
+const choisir = async (el: Element | null, valeur: string) => {
+  if (!(el instanceof HTMLSelectElement)) throw new Error('liste absente');
+  const poser = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+  await act(async () => { poser.call(el, valeur); el.dispatchEvent(new Event('change', { bubbles: true })); });
+};
+const qualifier = async () => { await choisir(champ('Catégorie'), 'fuite_eau'); await choisir(champ('Urgence'), 'haute'); };
 
 describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la création depuis un mail, sans mail', () => {
   const monter = async (onFait = vi.fn(), onFerme = vi.fn()) => {
@@ -99,6 +107,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
   it('🔴 date de début : aujourd’hui par défaut, bornée à aujourd’hui, modifiable', async () => {
     await monter();
     await saisir(champ('Titre'), '_TEST fuite');   // l'intitulé est obligatoire : sans lui le bouton reste inactif
+    await qualifier();                             // la catégorie et l'urgence aussi
     const d = champ('Date de début') as HTMLInputElement;
     expect(d.type).toBe('date');
     expect(d.value).toBe('2026-12-10');
@@ -107,11 +116,13 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
     expect((champ('Date de début') as HTMLInputElement).value).toBe('2026-12-07');
     expect(document.querySelector('.bev-refus')).toBeNull();
     expect((bouton('Créer l’événement') as HTMLButtonElement).disabled).toBe(false);
+    expect((bouton('Créer l’événement') as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('🔴 une date de début dans le futur est refusée : la phrase est écrite, et le bouton ne crée pas', async () => {
     await monter();
-    await saisir(champ('Titre'), '_TEST fuite');   // intitulé saisi : seul le refus de la date éteint le bouton
+    await saisir(champ('Titre'), '_TEST fuite');   // intitulé saisi, catégorie et urgence choisies : seul le refus de la date éteint le bouton
+    await qualifier();
     await saisir(champ('Date de début'), '2026-12-11');
     expect(document.querySelector('.bev-refus')?.textContent).toBe('La date de début ne peut pas être dans le futur.');
     expect((bouton('Créer l’événement') as HTMLButtonElement).disabled).toBe(true);
@@ -131,6 +142,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
     const { onFait } = await monter();
     await saisir(champ('Titre'), '_TEST fuite cuisine');
     await saisir(champ('Date de début'), '2026-12-07');
+    await qualifier();
     await saisir(champ('Note (facultative)'), '_TEST note');
     await clic(bouton('Créer l’événement'));
     expect(posts()).toHaveLength(1);
@@ -138,7 +150,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
     const corps = JSON.parse(String(posts()[0].init?.body)) as { bien: string; nouveau: Record<string, unknown> };
     expect(corps).toEqual({
       bien: '900',
-      nouveau: { objet: '_TEST fuite cuisine', categorie: null, urgence: null, closLe: null, note: '_TEST note', debutLe: '2026-12-07' },
+      nouveau: { objet: '_TEST fuite cuisine', categorie: 'fuite_eau', urgence: 'haute', closLe: null, note: '_TEST note', debutLe: '2026-12-07' },
     });
     expect(onFait).toHaveBeenCalledWith({ evenementId: 31, reference: 'GES-2026-000031' });
   });
@@ -147,6 +159,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
     reponseCreation = { corps: { erreur: 'La date de début ne peut pas être dans le futur.' }, statut: 409 };
     const { onFait } = await monter();
     await saisir(champ('Titre'), '_TEST fuite');
+    await qualifier();
     await clic(bouton('Créer l’événement'));
     expect(document.querySelector('[role="alert"]')?.textContent).toBe('La date de début ne peut pas être dans le futur.');
     expect(onFait).not.toHaveBeenCalled();
@@ -195,6 +208,7 @@ describe('🔴🔴 le bouton « Créer un événement » de la fiche du bien, su
     await clic(hote.querySelector('[data-creer-evenement]'));
     expect(document.querySelector('[data-fenetre-evenement-bien]')).not.toBeNull();
     await saisir(champ('Titre'), '_TEST fuite');   // l'intitulé est obligatoire (Arno, 10/12/2026)
+    await qualifier();                             // la catégorie et l'urgence aussi (le soir du même jour)
     await clic(bouton('Créer l’événement'));
     expect(onEvenementCree).toHaveBeenCalledWith(31);
     expect(document.querySelector('[data-fenetre-evenement-bien]')).toBeNull();
@@ -253,7 +267,12 @@ describe('🔴🔴 NON-RÉGRESSION — la création depuis un mail garde son for
     const src = readFileSync('app/(admin)/admin/(protected)/gestion/FenetreEvenementBien.tsx', 'utf8');
     expect(src).toContain("import { ChampsEvenement, CSS_BLOC_EVENEMENT } from './BlocEvenement';");
     expect(src).toContain('<ChampsEvenement enBlocs titre={titre} onTitre={setTitre}');
-    for (const mot of ['Date de clôture (facultative)', 'Note (facultative)', 'Catégorie', 'non précisée']) expect(src).not.toContain(mot);
+    for (const mot of ['Date de clôture (facultative)', 'Note (facultative)']) expect(src).not.toContain(mot);
+    /* 🔴🔴 (Arno, 10/12/2026, le soir) CE QUE CE CAS EXIGEAIT : que les MOTS « Catégorie » et « non précisée » n'y soient nulle
+       part. La demande d'Arno sur les quatre champs obligatoires les nomme (« [Titre, Date de début, Catégorie, Urgence] »), et
+       le commentaire de la fenêtre la cite. Ce qui est interdit n'a pas changé — recopier un CHAMP — et se juge désormais sur
+       le balisage : la fenêtre n'écrit elle-même ni étiquette, ni liste, ni case de saisie. */
+    expect(src).not.toMatch(/<label|<select|<option|<input|<textarea|className="bev-label"/);
   });
   it('la fiche du bien relie le bouton au bloc « Événements » : relecture, et la fiche se pose sur la frise neuve', () => {
     const ann = readFileSync('app/(admin)/admin/(protected)/gestion/Annuaire.tsx', 'utf8');

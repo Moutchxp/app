@@ -113,7 +113,10 @@ describe('🔴🔴 le SERVEUR refuse une création sans mail sans intitulé — 
 
 describe('🔴🔴 intitulé saisi → l’événement est créé, enregistré sans espaces de début ni de fin', () => {
   it('par ce que la route appelle : le titre est celui qu’on a saisi, débarrassé de ses espaces autour', async () => {
-    const r = await surLeBien.creerEvenementSurLeBien('900', { objet: '   _TEST fuite salle de bains \t ' }, ARNO);
+    /* 🔴🔴 (Arno, 10/12/2026, le soir) la date de début, la catégorie et l'urgence sont obligatoires elles aussi : le corps les
+       porte désormais (leurs refus sont tenus par `champsObligatoires.test.ts`). L'objet de ce cas reste l'intitulé. */
+    const r = await surLeBien.creerEvenementSurLeBien('900',
+      { objet: '   _TEST fuite salle de bains \t ', debutLe: '2026-12-10', categorie: 'fuite_eau', urgence: 'haute' }, ARNO);
     expect(r).toEqual({ ok: true, evenementId: 31, reference: 'GES-2026-000031' });
     expect(creation()!.params[1]).toBe('_TEST fuite salle de bains');
     /* l'adresse du bien ne s'y glisse pas : elle est sur la partie « lot », pas dans le titre */
@@ -122,7 +125,8 @@ describe('🔴🔴 intitulé saisi → l’événement est créé, enregistré s
     expect(emis.some((e) => e.sql.includes('gestion_affectation'))).toBe(false);   // toujours sans mail
   });
   it('le nettoyage est celui de toute création (`nettoyerObjet`) : rien autour, une seule espace entre deux mots, les mots intacts', async () => {
-    await gestes.creerEvenementSansMail({ objet: ' _TEST Remplacement \t chaudière — 3e étage ', parties: LOT } as never, ARNO);
+    await gestes.creerEvenementSansMail({ objet: ' _TEST Remplacement \t chaudière — 3e étage ', parties: LOT,
+      debutLe: '2026-12-10', categorie: 'travaux', urgence: 'normale' } as never, ARNO);
     expect(creation()!.params[1]).toBe('_TEST Remplacement chaudière — 3e étage');
   });
   it('l’écran envoie déjà l’intitulé sans ses espaces autour (corps de la requête)', () => {

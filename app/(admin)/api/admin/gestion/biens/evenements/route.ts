@@ -95,9 +95,12 @@ export async function GET(request: Request): Promise<Response> {
  * 🔴 L'AUTEUR VIENT DE LA SESSION (`auteurDeLaRequete`), L'INSTANT DE L'HORLOGE DU SERVEUR : rien, dans le corps, ne
  * peut dire qui crée ni quand. Les parties (bien, propriétaire, locataire) sont lues par le serveur sur la clé du bien.
  *
- * 🔴 UN REFUS EST UNE RÉPONSE 409 QUI DIT POURQUOI (intitulé absent, vide ou fait d'espaces — obligatoire depuis la
- * demande d'Arno du 10/12/2026 —, date de début dans le futur, clôture avant la création, session sans compte) et RIEN
- * n'est écrit ; un bien inconnu rend 404.
+ * 🔴 UN REFUS EST UNE RÉPONSE 409 QUI DIT POURQUOI et RIEN n'est écrit ; un bien inconnu rend 404. Les refus :
+ *   · l'un des QUATRE CHAMPS OBLIGATOIRES manque (Arno, 10/12/2026 : « Les 4 champs [Titre, Date de début, Catégorie,
+ *     Urgence] doivent obligatoirement être renseignés pour pouvoir valider l'événement ») — intitulé absent, vide ou fait
+ *     d'espaces ; date de début absente ou vide ; catégorie ou urgence absente, vide ou hors de la liste (« non
+ *     précisée » n'est pas une réponse) ;
+ *   · la date de début est dans le futur ou illisible, la clôture précède la création, la session est sans compte.
  *
  * 🔒 `exigerCompteActif` relit le compte en base ; le proxy refuse déjà ce verbe à un observateur (garde centrale).
  */

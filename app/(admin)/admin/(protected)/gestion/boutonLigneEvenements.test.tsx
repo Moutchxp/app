@@ -241,6 +241,14 @@ describe('🔴 il garde son libellé et ouvre la même fenêtre', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(titre, '_TEST fuite');
       titre.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    /* 🔴🔴 (Arno, 10/12/2026, le soir) la catégorie et l'urgence sont obligatoires : on les choisit */
+    for (const [liste, valeur] of [['categorie', 'travaux'], ['urgence', 'normale']] as const) {
+      const s = document.querySelector(`[data-fenetre-evenement-bien] [data-champ-obligatoire="${liste}"] select`) as HTMLSelectElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(s, valeur);
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
     await clic(document.querySelector('[data-creer-evenement-valider]'));
     expect(onEvenementCree).toHaveBeenCalledTimes(1);
     expect(onEvenementCree).toHaveBeenCalledWith(31);
