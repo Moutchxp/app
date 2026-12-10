@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type Ref } from 'react';
 import { LocatairesConcernes, type ChoixConcernes } from './LocatairesConcernes';
 import { CapsuleEvenement, CSS_CAPSULE_EVENEMENT } from './CapsuleEvenement';
 import { phraseRattachement } from '../../../../lib/gestion/locatairesEvenement';
@@ -347,8 +347,23 @@ export function ChampsEvenement({
   titre, onTitre, categorie, onCategorie, urgence, onUrgence, qualifieDisponible, libellesDesBiens,
   closLe, onClosLe, note, onNote, bienCles, concernes = null, onConcernes,
   enBlocs = false, proprietaires = [], jourReference = null, mentionPremierMail = false,
-  debutLe = '', onDebutLe,
+  debutLe = '', onDebutLe, intitule,
 }: {
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) L'INTITULÉ VIERGE ET OBLIGATOIRE — LA CRÉATION SANS MAIL SEULE ══════════════════════════
+   *
+   * « il faut que le champ de l'intitulé soit vierge avec l'obligation de le compléter pour qualifier l'événement ».
+   * Passé UNIQUEMENT par la fenêtre du bouton « Créer un événement » de la fiche du bien :
+   *   · `exemple`  — le texte d'aide grisé du champ « Titre » ;
+   *   · `motVide`  — ce que l'aperçu écrit à la place du titre tant qu'il n'est pas saisi ;
+   *   · `refus`    — la phrase à écrire SOUS le champ (`null` : rien) ;
+   *   · `refChamp` — de quoi y poser le curseur.
+   *
+   * 🔴 ABSENT ⇒ LE FORMULAIRE D'AVANT, AU CARACTÈRE PRÈS : « Ce dont il s’agit, en une ligne », « (sans titre) », aucune
+   * phrase sous le titre. Les trois écrans qui créent depuis un mail ne le passent pas, et leur titre reste prérempli
+   * par eux-mêmes, comme avant.
+   */
+  intitule?: { exemple: string; motVide: string; refus: string | null; refChamp?: Ref<HTMLInputElement> };
   /**
    * ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — LA DATE DE DÉBUT ═════════════════════════════════════
    *
@@ -435,17 +450,34 @@ export function ChampsEvenement({
   ) : (
     <p className="bev-note">{phraseRattachement(libellesDesBiens, null)}</p>
   );
+  /* 🔴🔴 (Arno, 10/12/2026) LE CHAMP « TITRE », ÉCRIT UNE SEULE FOIS POUR LES DEUX MISES EN PAGE. Sans `intitule` (les trois
+     écrans du mail), il rend ce qu'il rendait : le même champ, le même texte d'aide, rien dessous. Avec `intitule` (la
+     création sans mail), le texte d'aide devient l'exemple, le champ est annoncé obligatoire, et le refus s'écrit dessous. */
+  const refusTitre = intitule?.refus ?? null;
+  const champTitre = (
+    <>
+      <label className="bev-champ">
+        <span className="bev-label">Titre</span>
+        <input className="bev-saisie" value={titre} onChange={(e) => onTitre(e.target.value)}
+          placeholder={intitule?.exemple ?? 'Ce dont il s’agit, en une ligne'}
+          ref={intitule?.refChamp}
+          aria-required={intitule === undefined ? undefined : true}
+          aria-invalid={refusTitre === null ? undefined : true}
+          aria-describedby={refusTitre === null ? undefined : 'bev-refus-intitule'} />
+      </label>
+      {/* 🔴 LE REFUS EST ÉCRIT, sous le champ qu'il concerne — jamais la couleur seule (même règle que les deux dates). */}
+      {refusTitre !== null && (
+        <p className="bev-refus" role="alert" id="bev-refus-intitule" data-refus-intitule="">{refusTitre}</p>
+      )}
+    </>
+  );
   if (enBlocs) {
     return (
       <>
         <style>{CSS_CAPSULE_EVENEMENT}</style>
         <section className="bev-bloc" aria-labelledby="bev-bloc-evt">
           <p className="bev-bloc-titre" id="bev-bloc-evt">Événement</p>
-          <label className="bev-champ">
-            <span className="bev-label">Titre</span>
-            <input className="bev-saisie" value={titre} onChange={(e) => onTitre(e.target.value)}
-              placeholder="Ce dont il s’agit, en une ligne" />
-          </label>
+          {champTitre}
           {champDebut}
           <div className="bev-deux">
 <div className="bev-champ" data-ouverture-auto="">
@@ -485,9 +517,11 @@ export function ChampsEvenement({
                 </label>
               </div>
               {/* L'aperçu, en direct : la capsule que l'événement portera (type + trame d'urgence, lot f47dcafb). */}
+              {/* 🔴🔴 (Arno, 10/12/2026) sans mail : tant que l'intitulé est vide, l'aperçu le DIT (« (intitulé à saisir) ») —
+                  jamais l'adresse du bien en guise de titre. Depuis un mail : « (sans titre) », comme avant. */}
               <p className="bev-apercu">
                 <span className="bev-label">Aperçu</span>
-                <CapsuleEvenement e={{ reference: 'Nouvel événement', objet: titre.trim() || '(sans titre)', ouvert: true,
+                <CapsuleEvenement e={{ reference: 'Nouvel événement', objet: titre.trim() || (intitule?.motVide ?? '(sans titre)'), ouvert: true,
                   categorie: categorie === '' ? null : categorie, urgence: urgence === '' ? null : urgence }} />
               </p>
             </>
@@ -513,11 +547,7 @@ export function ChampsEvenement({
   }
   return (
     <>
-      <label className="bev-champ">
-        <span className="bev-label">Titre</span>
-        <input className="bev-saisie" value={titre} onChange={(e) => onTitre(e.target.value)}
-          placeholder="Ce dont il s’agit, en une ligne" />
-      </label>
+      {champTitre}
 
       {/* ══ 🔴🔴 LOT RATTACHEMENT-PONCTUEL, POINT 0 — LES DEUX DATES, CÔTE À CÔTE ════════════════════════════
           Elles se répondent : l'une ouvre, l'autre clôt. Les séparer aurait fait chercher la seconde.

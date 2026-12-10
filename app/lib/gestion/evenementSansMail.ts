@@ -28,6 +28,33 @@ export const AIDE_DATE_DE_DEBUT =
   'Aujourd’hui par défaut. Les mails du bien datés à partir de ce jour portent « Événement en cours ». '
   + 'La date d’ouverture reste celle de la création.';
 
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) L'INTITULÉ : VIERGE À L'OUVERTURE, ET OBLIGATOIRE ════════════════════════════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « il faut que le champ de l'intitulé soit vierge avec l'obligation de le compléter
+ * pour qualifier l'événement ».
+ *
+ * 🔴 CES MOTS NE VALENT QUE POUR LA FENÊTRE DU BOUTON « Créer un événement » DE LA FICHE DU BIEN (création sans mail).
+ * La création depuis un mail garde son titre prérempli, son texte d'aide (« Ce dont il s’agit, en une ligne ») et son
+ * aperçu (« (sans titre) ») : aucun de ses trois écrans ne lit ce qui suit.
+ */
+/** Le texte d'aide grisé du champ « Titre », tant que rien n'y est saisi. */
+export const EXEMPLE_INTITULE = 'Ex. : Fuite salle de bains, Remplacement chaudière…';
+/** Le refus : sous le champ à l'écran, et dans la réponse du serveur — la MÊME phrase des deux côtés. */
+export const MOT_INTITULE_OBLIGATOIRE = 'Donnez un intitulé à l’événement pour le qualifier.';
+/** Dans l'aperçu, à la place du titre tant qu'il n'est pas saisi — jamais l'adresse du bien en guise de titre. */
+export const MOT_INTITULE_A_SAISIR = '(intitulé à saisir)';
+
+/**
+ * L'INTITULÉ MANQUE-T-IL ? Absent, vide, ou fait d'espaces. PUR.
+ *
+ * C'est la règle de l'ÉCRAN (bouton inactif, phrase sous le champ). Le serveur rejuge de son côté, par la garde de la
+ * création partagée (`creerEvenementSansMail`) : un navigateur qui passerait outre est refusé avec la même phrase.
+ */
+export function intituleManquant(titre: unknown): boolean {
+  return typeof titre !== 'string' || titre.trim() === '';
+}
+
 /** L'adresse d'écriture et de lecture de la fenêtre. */
 export const ROUTE_EVENEMENTS_DU_BIEN = '/api/admin/gestion/biens/evenements';
 

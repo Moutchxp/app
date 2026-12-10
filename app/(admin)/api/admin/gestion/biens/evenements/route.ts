@@ -1,6 +1,7 @@
 import 'server-only';
 import { exigerCompteActif } from '../../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../../lib/gestion/auteur';
+import { MOT_INTITULE_OBLIGATOIRE } from '../../../../../../lib/gestion/evenementSansMail';
 import {
   contexteCreationSurLeBien, creerEvenementSurLeBien, MOTIF_BIEN_INCONNU,
 } from '../../../../../../lib/gestion/evenementSurLeBien';
@@ -94,8 +95,9 @@ export async function GET(request: Request): Promise<Response> {
  * 🔴 L'AUTEUR VIENT DE LA SESSION (`auteurDeLaRequete`), L'INSTANT DE L'HORLOGE DU SERVEUR : rien, dans le corps, ne
  * peut dire qui crée ni quand. Les parties (bien, propriétaire, locataire) sont lues par le serveur sur la clé du bien.
  *
- * 🔴 UN REFUS EST UNE RÉPONSE 409 QUI DIT POURQUOI (titre manquant, date de début dans le futur, clôture avant la
- * création, session sans compte) et RIEN n'est écrit ; un bien inconnu rend 404.
+ * 🔴 UN REFUS EST UNE RÉPONSE 409 QUI DIT POURQUOI (intitulé absent, vide ou fait d'espaces — obligatoire depuis la
+ * demande d'Arno du 10/12/2026 —, date de début dans le futur, clôture avant la création, session sans compte) et RIEN
+ * n'est écrit ; un bien inconnu rend 404.
  *
  * 🔒 `exigerCompteActif` relit le compte en base ; le proxy refuse déjà ce verbe à un observateur (garde centrale).
  */
@@ -108,7 +110,8 @@ export async function POST(request: Request): Promise<Response> {
   const cle = typeof corps.bien === 'string' ? corps.bien.trim().slice(0, 64) : '';
   if (cle === '') return Response.json({ erreur: 'Bien attendu.' }, { status: 400 });
   if (typeof corps.nouveau !== 'object' || corps.nouveau === null) {
-    return Response.json({ erreur: 'Donnez un titre à l’événement.' }, { status: 400 });
+    /* 🔴🔴 (Arno, 10/12/2026) sans formulaire, donc sans intitulé : la phrase de l'intitulé obligatoire (source unique). */
+    return Response.json({ erreur: MOT_INTITULE_OBLIGATOIRE }, { status: 400 });
   }
   try {
     const issue = await creerEvenementSurLeBien(cle, corps.nouveau, await auteurDeLaRequete(request));

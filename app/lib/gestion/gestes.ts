@@ -34,6 +34,8 @@ import {
   /* 🔴🔴 (Arno, 10/12/2026) « Créer un événement » sans mail — la date de début, jugée par le module PUR. */
   debutEvenement,
 } from './evenementQualite';
+/* 🔴🔴 (Arno, 10/12/2026) l'intitulé obligatoire de la création SANS mail : la phrase du refus, dite une seule fois (module PUR). */
+import { MOT_INTITULE_OBLIGATOIRE } from './evenementSansMail';
 import { anneeParis } from '../temps/paris';
 
 /**
@@ -440,8 +442,14 @@ export async function affecter(
  * un jour civil, jamais dans le futur ; elle devient la date de début de rattachement (`rattache_depuis`).
  *
  * ⚠️ LES REFUS SONT RENDUS AVANT LA TRANSACTION (lire, refuser, puis écrire) : rien n'est écrit par un refus.
+ *
+ * 🔴🔴 (Arno, 10/12/2026) L'INTITULÉ EST OBLIGATOIRE : « il faut que le champ de l'intitulé soit vierge avec l'obligation de
+ * le compléter pour qualifier l'événement ». Un titre absent, vide ou fait d'espaces est refusé ICI aussi, avec la phrase
+ * que l'écran écrit sous le champ (`MOT_INTITULE_OBLIGATOIRE`) ; un titre saisi est enregistré sans espaces de début ni de
+ * fin (`texte`, par la création partagée). Cette phrase ne vaut que pour cette porte : les deux créations depuis un mail
+ * gardent leur propre refus, mot pour mot.
  */
-export const MOTIF_EVENEMENT_SANS_TITRE = 'Donnez un titre à l’événement.';
+export const MOTIF_EVENEMENT_SANS_TITRE = MOT_INTITULE_OBLIGATOIRE;
 export const MOTIF_EVENEMENT_SANS_BIEN = 'Un événement créé sans mail doit être rattaché à un bien.';
 export const MOTIF_EVENEMENT_SANS_PARTIES =
   'La création d’un événement sans mail n’est pas encore installée sur cette base (mise à jour 268 à appliquer).';

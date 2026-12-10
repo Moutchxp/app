@@ -67,6 +67,21 @@ describe('🔴 POST — créer un événement sur le bien, sans mail', () => {
     expect((await res.json() as { erreur: string }).erreur).toBe('La date de début ne peut pas être dans le futur.');
   });
 
+  it('🔴🔴 (Arno, 10/12/2026) l’intitulé est obligatoire : le refus de la porte est rendu en 409, avec SA phrase ; sans formulaire, la même phrase en 400', async () => {
+    const PHRASE = 'Donnez un intitulé à l’événement pour le qualifier.';
+    creer.mockResolvedValue({ ok: false, motif: PHRASE });
+    const res = await POST(poster({ bien: '900', nouveau: { ...NOUVEAU, objet: '   ' } }));
+    expect(res.status).toBe(409);
+    expect((await res.json() as { erreur: string }).erreur).toBe(PHRASE);
+    /* le titre part tel qu'il a été envoyé : c'est la porte d'écriture qui le juge (et qui le débarrasse de ses espaces) */
+    expect((creer.mock.calls[0][1] as { objet: string }).objet).toBe('   ');
+    creer.mockClear();
+    const sansFormulaire = await POST(poster({ bien: '900' }));
+    expect(sansFormulaire.status).toBe(400);
+    expect((await sansFormulaire.json() as { erreur: string }).erreur).toBe(PHRASE);
+    expect(creer).not.toHaveBeenCalled();
+  });
+
   it('un bien inconnu → 404', async () => {
     creer.mockResolvedValue({ ok: false, motif: 'Ce bien n’existe pas (ou plus) dans l’annuaire.' });
     expect((await POST(poster({ bien: '12345', nouveau: NOUVEAU }))).status).toBe(404);

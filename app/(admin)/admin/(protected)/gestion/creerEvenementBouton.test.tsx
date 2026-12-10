@@ -90,12 +90,13 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
     /* la date d'ouverture reste l'instant de la création : une mention, pas un champ (décision d'Arno du 23/10/2026) */
     expect(fenetre.querySelector('[data-ouverture-auto]')?.textContent).toContain('à la création (automatique)');
     expect(fenetre.querySelector('[data-ouverture-auto] input')).toBeNull();
-    /* le titre part du bien, comme depuis un mail */
-    expect((champ('Titre') as HTMLInputElement).value).toBe(LIBELLE);
+    /* 🔴🔴 (Arno, 10/12/2026) l'intitulé s'ouvre VIERGE : il ne part plus du bien — détail dans intituleObligatoire.test.tsx */
+    expect((champ('Titre') as HTMLInputElement).value).toBe('');
   });
 
   it('🔴 date de début : aujourd’hui par défaut, bornée à aujourd’hui, modifiable', async () => {
     await monter();
+    await saisir(champ('Titre'), '_TEST fuite');   // l'intitulé est obligatoire : sans lui le bouton reste inactif
     const d = champ('Date de début') as HTMLInputElement;
     expect(d.type).toBe('date');
     expect(d.value).toBe('2026-12-10');
@@ -108,16 +109,20 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
 
   it('🔴 une date de début dans le futur est refusée : la phrase est écrite, et le bouton ne crée pas', async () => {
     await monter();
+    await saisir(champ('Titre'), '_TEST fuite');   // intitulé saisi : seul le refus de la date éteint le bouton
     await saisir(champ('Date de début'), '2026-12-11');
     expect(document.querySelector('.bev-refus')?.textContent).toBe('La date de début ne peut pas être dans le futur.');
     expect((bouton('Créer l’événement') as HTMLButtonElement).disabled).toBe(true);
     expect(posts()).toHaveLength(0);
   });
 
-  it('le titre est requis', async () => {
+  it('le titre est requis : fait d’espaces, le bouton reste inactif et n’envoie rien', async () => {
     await monter();
     await saisir(champ('Titre'), '   ');
-    expect((bouton('Créer l’événement') as HTMLButtonElement).disabled).toBe(true);
+    const b = bouton('Créer l’événement') as HTMLButtonElement;
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    await clic(b);
+    expect(posts()).toHaveLength(0);
   });
 
   it('🔴🔴 « Créer l’événement » envoie le formulaire et la date de début — ni auteur, ni heure, ni parties', async () => {
@@ -139,6 +144,7 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
   it('un refus du serveur est écrit dans la fenêtre, qui reste ouverte', async () => {
     reponseCreation = { corps: { erreur: 'La date de début ne peut pas être dans le futur.' }, statut: 409 };
     const { onFait } = await monter();
+    await saisir(champ('Titre'), '_TEST fuite');
     await clic(bouton('Créer l’événement'));
     expect(document.querySelector('[role="alert"]')?.textContent).toBe('La date de début ne peut pas être dans le futur.');
     expect(onFait).not.toHaveBeenCalled();
@@ -196,6 +202,7 @@ describe('🔴🔴 le bouton « Créer un événement », au-dessus du cadre « 
     expect(document.querySelector('[data-fenetre-evenement-bien]')).toBeNull();
     await clic(hote.querySelector('[data-creer-evenement]'));
     expect(document.querySelector('[data-fenetre-evenement-bien]')).not.toBeNull();
+    await saisir(champ('Titre'), '_TEST fuite');   // l'intitulé est obligatoire (Arno, 10/12/2026)
     await clic(bouton('Créer l’événement'));
     expect(onEvenementCree).toHaveBeenCalledWith(31);
     expect(document.querySelector('[data-fenetre-evenement-bien]')).toBeNull();

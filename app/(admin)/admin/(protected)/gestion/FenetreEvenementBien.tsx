@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChampsEvenement, CSS_BLOC_EVENEMENT } from './BlocEvenement';
 import { CSS_FENETRE_EVENEMENT_MAIL } from './FenetreEvenementMail';
 import type { ChoixConcernes } from './LocatairesConcernes';
@@ -8,7 +8,8 @@ import { CSS_MODIFIER_RATTACHEMENT } from './ModifierRattachement';
 /* 🔴 MODULES PURS UNIQUEMENT : ce composant vit dans le navigateur (incident du 24/09/2026, garde `clientBoundary`). */
 import { bornesEvenement, debutEvenement } from '../../../../lib/gestion/evenementQualite';
 import {
-  corpsCreationSansMail, MOT_CREER_UN_EVENEMENT, MOT_EVENEMENT_SANS_MAIL, ROUTE_EVENEMENTS_DU_BIEN,
+  corpsCreationSansMail, EXEMPLE_INTITULE, intituleManquant, MOT_CREER_UN_EVENEMENT, MOT_EVENEMENT_SANS_MAIL,
+  MOT_INTITULE_A_SAISIR, MOT_INTITULE_OBLIGATOIRE, ROUTE_EVENEMENTS_DU_BIEN,
 } from '../../../../lib/gestion/evenementSansMail';
 import { jourParis } from '../../../../lib/gestion/historiqueBien';
 
@@ -27,6 +28,18 @@ import { jourParis } from '../../../../lib/gestion/historiqueBien';
  *
  * 🔴 NI L'AUTEUR NI L'HEURE NE PARTENT D'ICI : le serveur prend l'auteur dans la session et l'instant à son horloge.
  *
+ * ══ 🔴🔴 (Arno, 10/12/2026) L'INTITULÉ S'OUVRE VIERGE, ET IL EST OBLIGATOIRE ════════════════════════════════════════
+ * DEMANDE D'ARNO, mot pour mot : « il faut que le champ de l'intitulé soit vierge avec l'obligation de le compléter pour
+ * qualifier l'événement ».
+ *   · Le champ « Titre » n'est plus prérempli par l'adresse du bien (le bien est déjà dit en tête de la fenêtre) ; son
+ *     texte d'aide donne un exemple, et l'aperçu écrit « (intitulé à saisir) » tant que rien n'est saisi.
+ *   · Tant que l'intitulé est vide ou fait d'espaces, « Créer l'événement » est INACTIF : il a l'aspect du bouton
+ *     désactivé et n'écrit rien. Il reçoit pourtant le geste (`aria-disabled`, pas `disabled`) : y appuyer écrit la
+ *     raison sous le champ et y pose le curseur — même patron que « Sélectionner minimum un bien » de la fenêtre des
+ *     biens (`RattachementsDuFil`). Un bouton `disabled` n'aurait rien dit, surtout au téléphone.
+ *   · Le serveur refuse de son côté une création sans intitulé, avec la même phrase (`creerEvenementSansMail`).
+ * 🔴 CELA NE VAUT QUE POUR CETTE FENÊTRE : la création depuis un mail garde son titre prérempli et ses mots.
+ *
  * ⚠️ RIEN N'EST ÉCRIT SANS UN CLIC SUR « Créer l'événement » ; fermer (bouton, croix, Échap, clic sur le voile) n'écrit
  * rien. La création depuis un mail n'est pas touchée : cette fenêtre est une porte de plus, pas un remplacement.
  */
@@ -43,7 +56,11 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   /* Le formulaire — les mêmes champs que partout (`ChampsEvenement`), plus la date de début. */
+  /* 🔴🔴 (Arno, 10/12/2026) l'intitulé s'ouvre VIERGE et le reste tant qu'on ne l'a pas saisi : rien ne le préremplit. */
   const [titre, setTitre] = useState('');
+  /** A-t-on tenté de créer sans intitulé ? Dès lors, la phrase reste sous le champ tant qu'il est vide. */
+  const [tentative, setTentative] = useState(false);
+  const refTitre = useRef<HTMLInputElement>(null);
   const [categorie, setCategorie] = useState('');
   const [urgence, setUrgence] = useState('');
   const [debutLe, setDebutLe] = useState(() => jourParis(new Date()));
@@ -63,8 +80,7 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
         if (!res.ok || d.etat !== 'ok') { setContexte({ v: 'erreur', m: d.erreur ?? 'Lecture impossible.' }); return; }
         const libelle = d.libelle ?? '';
         setContexte({ v: 'ok', libelle, proprietaires: Array.isArray(d.proprietaires) ? d.proprietaires : [], qualifie: d.qualifie === true });
-        /* Le titre part du bien, comme depuis un mail (« ce qu'on écrirait à la main neuf fois sur dix ») — une seule fois. */
-        setTitre((t) => (t === '' ? libelle : t));
+        /* 🔴🔴 (Arno, 10/12/2026) le libellé du bien ne devient PLUS le titre : l'intitulé est à saisir (voir l'encadré). */
       } catch {
         if (vivant) setContexte({ v: 'erreur', m: 'Lecture impossible : le serveur n’a pas répondu.' });
       }
@@ -76,11 +92,17 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
   const debut = debutEvenement(aujourdhui, debutLe);
   const bornes = bornesEvenement(aujourdhui, closLe);
   const pret = contexte.v === 'ok';
-  const creerPossible = pret && titre.trim() !== '' && debut.refus === null && bornes.refus === null && !occupe;
+  const sansIntitule = intituleManquant(titre);
+  const creerPossible = pret && !sansIntitule && debut.refus === null && bornes.refus === null && !occupe;
+  /* 🔴🔴 (Arno, 10/12/2026) INACTIF FAUTE D'INTITULÉ : le bouton ne crée rien, mais il reçoit le geste, pour dire pourquoi. */
+  const inactifSansIntitule = pret && sansIntitule && !occupe;
 
   const creer = async () => {
-    if (contexte.v !== 'ok') return;
-    if (!creerPossible) { setErreur(debut.refus ?? bornes.refus ?? 'Donnez un titre à l’événement.'); return; }
+    if (contexte.v !== 'ok' || occupe) return;
+    /* Sans intitulé : RIEN n'est envoyé. La phrase s'écrit sous le champ, et le curseur y va (le champ est en haut d'une
+       fenêtre qui défile, le bouton en bas : sans cela la phrase pourrait s'écrire hors de vue). */
+    if (sansIntitule) { setTentative(true); setErreur(null); refTitre.current?.focus(); return; }
+    if (!creerPossible) { setErreur(debut.refus ?? bornes.refus); return; }
     setOccupe(true);
     setErreur(null);
     try {
@@ -109,6 +131,7 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
       <style>{CSS_MODIFIER_RATTACHEMENT}</style>
       <style>{CSS_BLOC_EVENEMENT}</style>
       <style>{CSS_FENETRE_EVENEMENT_MAIL}</style>
+      <style>{CSS_FENETRE_EVENEMENT_BIEN}</style>
       <div className="mrt fem" role="dialog" aria-modal="true" aria-labelledby="feb-titre" data-fenetre-evenement-bien=""
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onFerme(); } }}>
         <button type="button" className="fem-croix" aria-label="Fermer sans rien créer"
@@ -123,6 +146,10 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
         {contexte.v === 'ok' && (
           <div className="fem-pan">
             <ChampsEvenement enBlocs titre={titre} onTitre={setTitre}
+              intitule={{
+                exemple: EXEMPLE_INTITULE, motVide: MOT_INTITULE_A_SAISIR,
+                refus: tentative && sansIntitule ? MOT_INTITULE_OBLIGATOIRE : null, refChamp: refTitre,
+              }}
               categorie={categorie} onCategorie={setCategorie}
               urgence={urgence} onUrgence={setUrgence}
               qualifieDisponible={contexte.qualifie}
@@ -142,7 +169,11 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
           <div className="fem-pied-boutons">
             <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={onFerme}>Fermer</button>
             <span className="fem-pied-droite">
-              <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={!creerPossible}
+              {/* 🔴🔴 (Arno, 10/12/2026) sans intitulé : INACTIF mais pas `disabled` — il n'écrit rien, il dit pourquoi (voir l'encadré).
+                  Pour toute autre raison (date refusée, envoi en cours, bien illisible) : désactivé, comme avant. */}
+              <button type="button" className={`svv-btn svv-btn-primary gst-btn${inactifSansIntitule ? ' feb-inactif' : ''}`}
+                disabled={!creerPossible && !inactifSansIntitule}
+                aria-disabled={inactifSansIntitule ? true : undefined}
                 data-creer-evenement-valider="" onClick={() => void creer()}>
                 {occupe ? 'Création…' : 'Créer l’événement'}
               </button>
@@ -153,3 +184,15 @@ export function FenetreEvenementBien({ lotCle, onFerme, onFait }: {
     </div>
   );
 }
+
+/* 🔴 Le commentaire écrit DANS le gabarit ci-dessous est sans accent ni accent grave : un accent grave fermerait le littéral
+   et la page rendrait une erreur 500 (piège déjà payé dans ce dépôt). */
+export const CSS_FENETRE_EVENEMENT_BIEN = `
+/* L aspect du bouton principal desactive de la feuille commune (fond field, texte muted, sans ombre), pose sur un bouton
+   qui recoit encore le geste : il n ecrit rien, il fait ecrire la raison sous le champ. Le survol ne le rallume pas. */
+.fem .svv-btn-primary.feb-inactif,.fem .svv-btn-primary.feb-inactif:hover{background:var(--color-svv-field);
+  color:var(--color-svv-muted);box-shadow:none;cursor:not-allowed}
+/* Au telephone, l exemple du champ Titre est plus long que le champ : il finit par des points de suspension au lieu d etre
+   coupe net. Borne a cette fenetre (le champ obligatoire) : les champs des ecrans du mail ne sont pas touches. */
+[data-fenetre-evenement-bien] .bev-saisie[aria-required="true"]{text-overflow:ellipsis}
+`;
