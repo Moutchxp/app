@@ -44,7 +44,7 @@ import { BoutonTransformerEnPoint, GrilleCartes, PanneauTransformerEnEtape } fro
 /* 🔴 Arno (26/10/2026) — les zones actives des points : centrées, sans chevauchement (module PUR, éprouvé). */
 import { CSS_ZONES_POINTS } from '../../../../lib/gestion/zonesPoints';
 /* 🔴🔴 (Arno, 10/12/2026) la fenêtre d'un point, posée SOUS le point qu'on survole : l'arithmétique (module PUR, éprouvé). */
-import { gaucheDeLaFenetre, hautDeLaFenetre } from '../../../../lib/gestion/fenetreSousLePoint';
+import { ECART_SOUS_LE_PICTO_PX, gaucheDeLaFenetre, hautDeLaFenetre } from '../../../../lib/gestion/fenetreSousLePoint';
 /* 🔴 LOT FRISE-CORRECTION-MANUELLE — le panneau de correction, la liste des retirés, délier / relier. */
 import {
   BoutonsOutilsFrise, CSS_PANNEAU_CORRECTION, ListeRetires, OutilsInterventions, PanneauCorrection, PanneauxOutilsFrise,
@@ -319,8 +319,18 @@ export function FriseAvancement({
    * qui dépasse (défaut mesuré au lot FRISE-HORIZONTALE : 132 px de texte tronqués) — et doit donc se replacer
    * sous le « i » qu'on survole. L'abscisse est lue au survol, dans le repère du cadre.
    */
-  const [commentaire, setCommentaire] = useState<
-    { id?: number; origine: string; texte: string | null; traduction?: TraductionEtape | null; x: number } | null>(null);
+  /**
+   * 🔴🔴 (Arno, 10/12/2026, le soir) ELLE RETIENT AUSSI UNE ORDONNÉE, ET LA LIGNE « AJOUTÉE LE … PAR … ».
+   * « Remonter la bulle d'information qui s'ouvre juste en dessous du picto (actuellement elle est trop basse, elle doit
+   * s'afficher juste en dessous du picto). » Elle se posait à `top:100%` du cadre — sous TOUTE la frise, 90 px sous le
+   * picto (mesuré en recette). `haut` est lu au survol, comme l'abscisse : le bas de la rangée des pictos, plus un peu d'air.
+   * `pose` est le texte de la petite bulle sombre du navigateur (l'attribut `title` de la carte) : il passe en tête de
+   * cette bulle-ci, qui n'est donc plus recouverte par elle (voir le « i », plus bas).
+   */
+  const [commentaire, setCommentaire] = useState<{
+    id?: number; origine: string; pose: string | null; texte: string | null; traduction?: TraductionEtape | null;
+    x: number; haut: number;
+  } | null>(null);
   /**
    * 🔴 LA BULLE DU « i » SUIT LA MÊME RÈGLE (Arno : « Même comportement pour la bulle du “i” des carrés »).
    * Deux crochets et non un seul : les deux bulles peuvent se succéder sous la souris, et un état partagé
@@ -919,11 +929,20 @@ export function FriseAvancement({
                 const cadre = moi.current?.querySelector('.fav-piste-cadre');
                 const r = ancre.getBoundingClientRect();
                 const rc = cadre?.getBoundingClientRect();
+                /* 🔴🔴 (Arno, 10/12/2026, le soir) L'ORDONNÉE : sous la RANGÉE des pictos — le plus bas d'entre eux, et pas
+                   seulement celui qu'on survole. Les carrés ont d'ordinaire la même hauteur, et la bulle tombe alors juste
+                   sous SON picto ; mais elle reçoit le curseur, et posée sous un carré plus court elle aurait recouvert les
+                   pictos d'un voisin plus haut. */
+                const basDesPictos = cadre === null || cadre === undefined || rc === undefined ? []
+                  : [...cadre.querySelectorAll('.fav-pictos')].map((p) => p.getBoundingClientRect().bottom - rc.top);
                 setCommentaire({
                   /* 🔴 LOT FRISE-EPURE-ET-BANDE-BIEN — l'origine de la carte, qu'un pictogramme disait au prix
                      d'une légende à connaître. Elle est calculée par le module pur, comme le reste. */
                   origine: motOrigineCarte(x),
+                  /* « ajoutée le JJ/MM à HHhMM par … » : le texte de l'infobulle native de la carte, désormais en en-tête ici. */
+                  pose: motAjout(x.creeLe, x.creeParLibelle),
                   id: x.id, texte: x.texte, traduction: x.traduction ?? null, x: Math.round(r.left + r.width / 2 - (rc?.left ?? 0)),
+                  haut: hautDeLaFenetre(basDesPictos, ECART_SOUS_LE_PICTO_PX),
                 });
                 bulleTexte.entrerCible(`i${x.id}`);
               }}
@@ -948,8 +967,25 @@ export function FriseAvancement({
           * la frise entière — elle ne recouvre aucun picto. En revanche, `pointer-events:none` empêchait de
           * l'atteindre, donc de lire un long commentaire qu'on voudrait suivre à la souris.
           */}
+        {/**
+          * ══ 🔴🔴 (Arno, 10/12/2026, le soir) ELLE S'OUVRE JUSTE SOUS LE PICTO ════════════════════════════════════
+          *
+          * « Remonter la bulle d'information qui s'ouvre juste en dessous du picto (actuellement elle est trop basse,
+          * elle doit s'afficher juste en dessous du picto). »
+          *
+          * 🔴 CE QU'ELLE VALAIT : `top:100%` du cadre et `transform:translateX(-50%)` — centrée sur le picto, mais sous
+          * toute la frise : 90 px sous lui (mesuré en recette le 10/12). Elle est désormais posée 6 px sous la rangée
+          * des pictos, centrée sur le « i », et RAMENÉE DANS LES BORDS du bloc quand le picto en est près (elle pouvait
+          * en dépasser). L'arithmétique est celle de la fenêtre des points (`fenetreSousLePoint`, module pur).
+          *
+          * 🔴 SON COMPORTEMENT N'A PAS CHANGÉ : elle paraît sans délai au survol et au focus, elle reçoit le curseur,
+          * la survoler annule sa fermeture (300 ms pour l'atteindre — 6 px à franchir au lieu de 90).
+          *
+          * 🔴 ELLE NE RECOUVRE AUCUN PICTO : son haut est sous la rangée entière. Ce qu'elle recouvre, tant qu'elle est
+          * ouverte, c'est la ligne « créée le … » sous les carrés — qui ne se clique pas.
+          */}
         {commentaire !== null && bulleTexte.cible !== null && (
-          <div className="fav-commentaire" style={{ left: `${commentaire.x}px` }} role="status"
+          <BulleDuPicto x={commentaire.x} haut={commentaire.haut}
             onMouseEnter={bulleTexte.entrerBulle} onMouseLeave={bulleTexte.quitterBulle}>
             {/**
               * 🔴 L'ORIGINE EN TÊTE, AVANT LE TEXTE (Arno, point 2). Elle remplace le pictogramme retiré du
@@ -958,11 +994,18 @@ export function FriseAvancement({
               * où elle est alors la seule chose que la bulle ait à dire, et c'en est une.
               */}
             <span className="fav-commentaire-origine">{commentaire.origine}</span>
+            {/**
+              * 🔴🔴 (Arno, 10/12/2026, le soir) « AJOUTÉE LE JJ/MM À HHhMM PAR … », EN EN-TÊTE AUSSI. C'était le texte
+              * de la petite bulle sombre du navigateur (l'attribut `title` de la carte), qui paraissait une seconde
+              * après le survol, PAR-DESSUS cette bulle. Le « i » ne la déclenche plus (voir son `title` vide) : son
+              * texte est écrit ici, et aucune information n'est perdue. `null` (date de pose inconnue) : rien.
+              */}
+            {commentaire.pose !== null && <span className="fav-commentaire-pose" data-pose="">{commentaire.pose}</span>}
             {(commentaire.texte ?? '').trim() === ''
               ? <span className="fav-commentaire-vide">Aucun commentaire</span>
               : <TexteTraduit key={commentaire.id} texte={commentaire.texte as string} traduction={commentaire.traduction}
                   classe="fav-commentaire-texte" balise="span" />}
-          </div>
+          </BulleDuPicto>
         )}
         {/**
           * ══ 🔴🔴 LA BULLE DE SURVOL, FLOTTANTE ═════════════════════════════════════════════════════════════
@@ -1771,6 +1814,15 @@ function Carre({
           ) : (
             <button type="button" className="fav-picto-b fav-picto-i"
               aria-label={`Commentaire de la carte ${c.mot}`}
+              /**
+                * 🔴🔴 (Arno, 10/12/2026, le soir) UN `title` VIDE, ET C'EST VOULU. La carte porte un `title` (« ajoutée le
+                * JJ/MM à HHhMM par … ») que le navigateur montre pour tout ce qu'elle contient, ce « i » compris : au
+                * bout d'une seconde de survol, sa petite bulle sombre venait recouvrir la bulle du commentaire. Un
+                * attribut vide dit au navigateur que CET élément n'a pas d'infobulle, sans toucher à celle de la carte.
+                * Rien n'est perdu : le même texte est désormais en en-tête de la bulle, et la carte le montre toujours
+                * partout ailleurs. Le « i » SANS commentaire, juste au-dessus, garde son infobulle : il n'ouvre aucune bulle.
+                */
+              title=""
               onMouseEnter={(ev) => onCommentaire?.(e, ev.currentTarget)}
               onMouseLeave={() => onCommentaire?.(null, null)}
               onFocus={(ev) => onCommentaire?.(e, ev.currentTarget)}
@@ -1908,13 +1960,7 @@ function ContenuBulle({ e, mot }: { e: EtapeAAfficher; mot: string }) {
  */
 function FenetreDuPoint({ e, mot, x, haut }: { e: EtapeAAfficher; mot: string; x: number; haut: number }) {
   const lecture = useContext(FriseLectureSeule);
-  const moi = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const el = moi.current;
-    const cadre = el?.parentElement ?? null;
-    if (el === null || cadre === null) return;
-    el.style.left = `${gaucheDeLaFenetre(x, el.offsetWidth, cadre.clientWidth)}px`;
-  });
+  const moi = usePlaceSousLAncre(x);
   return (
     <div ref={moi} className="fav-flottante" role="tooltip" id={idFenetreDuPoint(e.id)} data-fenetre-du-point={e.id}
       style={{ top: `${haut}px` }}>
@@ -1922,6 +1968,40 @@ function FenetreDuPoint({ e, mot, x, haut }: { e: EtapeAAfficher; mot: string; x
         <ContenuBulle e={e} mot={mot} />
         <p className="fav-bulle-indice" data-indice-epingler="">{lecture ? MOT_EPINGLER_LECTURE : MOT_EPINGLER}</p>
       </div>
+    </div>
+  );
+}
+
+/**
+ * LE BORD GAUCHE D'UNE BULLE POSÉE SOUS CE QU'ON SURVOLE — la fenêtre d'un point, la bulle du « i ». Centrée sur l'abscisse
+ * `x` (repère du cadre), ramenée dans les bords : le module pur décide, cet effet applique. Il n'a pas de liste de
+ * dépendances, et c'est voulu : d'une ancre à l'autre le texte change, donc la largeur, donc le bord gauche. Il ne fait que
+ * poser une propriété de style, avant que le navigateur ne peigne ; il n'écrit aucun état.
+ */
+function usePlaceSousLAncre(x: number) {
+  const moi = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = moi.current;
+    const cadre = el?.parentElement ?? null;
+    if (el === null || cadre === null) return;
+    el.style.left = `${gaucheDeLaFenetre(x, el.offsetWidth, cadre.clientWidth)}px`;
+  });
+  return moi;
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026, le soir) LA BULLE DU « i », JUSTE SOUS LE PICTO ══════════════════════════════════════════════
+ * Le cadre de la bulle : sa place (`haut` lu au survol, le bord gauche par `usePlaceSousLAncre`) et ses deux écoutes de
+ * survol, qui annulent sa fermeture. Son contenu — l'origine, « ajoutée le … », le texte — reste écrit par la frise.
+ */
+function BulleDuPicto({ x, haut, onMouseEnter, onMouseLeave, children }: {
+  x: number; haut: number; onMouseEnter: () => void; onMouseLeave: () => void; children: React.ReactNode;
+}) {
+  const moi = usePlaceSousLAncre(x);
+  return (
+    <div ref={moi} className="fav-commentaire" style={{ top: `${haut}px` }} role="status" data-bulle-du-picto=""
+      onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
+      {children}
     </div>
   );
 }
@@ -3210,8 +3290,18 @@ const CSS_FRISE_AVANCEMENT = `
    bulle est posee a top:100% du CADRE, donc SOUS la frise entiere, et ne recouvre aucun picto. Ce qu'elle
    faisait vraiment, c'etait empecher de l'atteindre, donc de suivre un long commentaire a la souris.
    ⚠️ AUCUN ACCENT GRAVE ICI : ce commentaire vit DANS un litteral gabarit. */
-.fav-commentaire{position:absolute;top:100%;z-index:8;transform:translateX(-50%);
-  max-width:22rem;padding:6px 9px;font-size:.76rem;line-height:1.3;white-space:pre-wrap;overflow-wrap:anywhere;
+/* ══ 🔴🔴 (Arno, 10/12/2026, le soir) ELLE EST POSEE JUSTE SOUS LE PICTO ══════════════════════════════════════════════
+   « Remonter la bulle d information qui s ouvre juste en dessous du picto (actuellement elle est trop basse, elle doit
+   s afficher juste en dessous du picto). »
+   CE QU ELLE VALAIT : top:100% (sous TOUTE la frise : 90 px sous le picto, mesure en recette) ; transform:translateX(-50%)
+   (centree sur le picto, mais sans retenue : pres d un bord elle sortait du bloc) ; max-width:22rem.
+   DESORMAIS top ET left SONT POSES EN STYLE PAR L ECRAN : top sous la rangee des pictos, a 6 px ; left centre sur le
+   picto puis ramene dans les bords du cadre (module pur fenetreSousLePoint). left:0 ci-dessous n est que le depart de
+   la mesure, et la largeur ne depend pas de la place (width:max-content, bornee par le cadre).
+   ELLE RECOIT TOUJOURS LE POINTEUR (aucun pointer-events:none) : on y entre pour suivre un long commentaire.
+   ⚠️ AUCUN ACCENT GRAVE ICI : ce commentaire vit DANS un litteral gabarit. */
+.fav-commentaire{position:absolute;left:0;z-index:8;width:max-content;
+  max-width:min(22rem,calc(100% - 4px));padding:6px 9px;font-size:.76rem;line-height:1.3;white-space:pre-wrap;overflow-wrap:anywhere;
   color:var(--color-svv-ink);background:var(--color-svv-bg);border:1px solid var(--color-svv-line);
   border-left:3px solid var(--color-svv-red);border-radius:8px;
   box-shadow:0 0 0 3px var(--color-svv-bg),0 0 0 4px var(--color-svv-line-strong)}
@@ -3219,6 +3309,8 @@ const CSS_FRISE_AVANCEMENT = `
    colonne, et non separees par un <br> : chacune garde sa couleur et sa taille. */
 .fav-commentaire{display:flex;flex-direction:column;gap:3px}
 .fav-commentaire-origine{font-size:.7rem;font-weight:700;color:var(--color-svv-muted)}
+/* « ajoutee le JJ/MM a HHhMM par … » : le texte de l infobulle native de la carte, en en-tete de la bulle (Arno, 10/12/2026). */
+.fav-commentaire-pose{font-size:.7rem;font-style:italic;color:var(--color-svv-muted)}
 .fav-commentaire-texte{white-space:pre-wrap}
 .fav-commentaire-vide{font-style:italic;color:var(--color-svv-muted)}
 /* ⚠️ LES DEUX BOUTONS « A CONFIRMER » REMONTENT D'UNE RANGEE : la rangee de pictos occupe desormais le bas du

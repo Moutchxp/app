@@ -123,8 +123,10 @@ describe('🔴🔴 ② le carré n’a plus qu’une rangée de pictos', () => {
     expect(motOrigineCarte(etape({ source: 'monga' }))).toBe('Importée de Monga');
     expect(motOrigineCarte(etape({ source: 'manuelle', creeParLibelle: 'Arnaud' })))
       .toBe('Ajoutée à la main par Arnaud');
+    /* (Arno, 10/12/2026, le soir) la bulle a son cadre, `BulleDuPicto` : c'est lui qui la referme dans le balisage. */
     const bulle = FRISE.slice(FRISE.indexOf('<span className="fav-commentaire-origine">'),
-      FRISE.indexOf('</div>\n        )}', FRISE.indexOf('<span className="fav-commentaire-origine">')));
+      FRISE.indexOf('</BulleDuPicto>', FRISE.indexOf('<span className="fav-commentaire-origine">')));
+    expect(bulle.length).toBeGreaterThan(200);
     expect(bulle).toContain('{commentaire.origine}');
     /* 🔴 L'ORIGINE EST POSÉE AVANT LE TEXTE, et avant l'aveu « Aucun commentaire ». */
     expect(bulle.indexOf('commentaire.origine')).toBeLessThan(bulle.indexOf('Aucun commentaire'));

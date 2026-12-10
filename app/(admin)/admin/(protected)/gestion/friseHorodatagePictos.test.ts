@@ -173,8 +173,14 @@ describe('🔴🔴 ③ le « i » : une bulle instantanée, et un aveu quand il 
     expect(FRISE).toContain('onMouseEnter={(ev) => onCommentaire?.(e, ev.currentTarget)}');
     expect(FRISE).toContain('onMouseLeave={() => onCommentaire?.(null, null)}');
     /* ⚠️ LA BALISE PORTE DEUX ATTRIBUTS DE PLUS DEPUIS LE LOT FRISE-BULLE-ET-ENREGISTRER (le survol de la
-       bulle elle-même) : on en exige donc l'ouverture, et non la ligne entière. */
-    expect(FRISE).toContain('<div className="fav-commentaire" style={{ left: `${commentaire.x}px` }} role="status"');
+       bulle elle-même) : on en exige donc l'ouverture, et non la ligne entière.
+       🔴🔴 (Arno, 10/12/2026, le soir) CE QUE CE CAS EXIGEAIT : `<div className="fav-commentaire" style={{ left:
+       `${commentaire.x}px` }} role="status"` — l'abscisse seule, posée en style, le reste (`top:100%`, le centrage) en
+       feuille. Arno : « Remonter la bulle d'information qui s'ouvre juste en dessous du picto (actuellement elle est trop
+       basse…) ». Elle a désormais son cadre (`BulleDuPicto`), qui reçoit l'abscisse ET l'ordonnée lues au survol ; c'est
+       toujours un élément à nous, rendu par l'écran, avec le même rôle. */
+    expect(FRISE).toContain('<BulleDuPicto x={commentaire.x} haut={commentaire.haut}');
+    expect(FRISE).toContain('<div ref={moi} className="fav-commentaire" style={{ top: `${haut}px` }} role="status"');
     /**
      * ⚠️ AUCUNE TEMPORISATION À L'OUVERTURE : un `setTimeout` ici serait précisément le délai qu'Arno refuse.
      *
@@ -234,10 +240,19 @@ describe('🔴🔴 ③ le « i » : une bulle instantanée, et un aveu quand il 
   it('🔴🔴 la bulle est hors de la piste qui coupe, et se laisse survoler', () => {
     const piste = FRISE.indexOf('<ol className="fav-piste"');
     const fermeture = FRISE.indexOf('</ol>', piste);
-    const bulle = FRISE.indexOf('<div className="fav-commentaire"');
+    const bulle = FRISE.indexOf('<BulleDuPicto x={commentaire.x}');
     expect(bulle).toBeGreaterThan(fermeture);
+    /* …et DANS le cadre positionné : avant le réservoir, qui suit le cadre */
+    expect(bulle).toBeLessThan(FRISE.indexOf('<div className="fav-reservoir"'));
     const regle = FEUILLE.slice(FEUILLE.indexOf('.fav-commentaire{'), FEUILLE.indexOf('.fav-commentaire-vide'));
-    expect(regle).toContain('position:absolute;top:100%;');
+    /**
+     * 🔴🔴 (Arno, 10/12/2026, le soir) CE QUE CE CAS EXIGEAIT : `position:absolute;top:100%;` — sous TOUTE la frise.
+     * « elle doit s'afficher juste en dessous du picto » : `top` n'est plus en feuille, l'écran le pose (sous la rangée
+     * des pictos, à 6 px). Ce que ce cas protège n'a pas bougé : hors de la piste qui coupe, et survolable.
+     */
+    expect(regle).toContain('position:absolute;left:0;z-index:8;width:max-content;');
+    expect(regle).not.toContain('top:100%');
+    expect(regle).not.toContain('translateX');
     expect(regle).not.toContain('pointer-events:none');
   });
 });

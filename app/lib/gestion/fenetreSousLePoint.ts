@@ -16,6 +16,13 @@
 export const ECART_SOUS_LE_POINT_PX = 8;
 /** L'air gardé entre la fenêtre et les bords du cadre, quand elle doit y être ramenée. */
 export const MARGE_BORD_PX = 2;
+/**
+ * 🔴🔴 (Arno, 10/12/2026, le soir) LA BULLE DU « i » D'UN CARRÉ D'ÉTAPE, ELLE AUSSI : « Remonter la bulle d'information qui
+ * s'ouvre juste en dessous du picto (actuellement elle est trop basse, elle doit s'afficher juste en dessous du picto). »
+ * Même arithmétique, même module : centrée sur le picto, ramenée dans les bords, et posée sous la RANGÉE des pictos (le
+ * plus bas d'entre eux) — elle reçoit le curseur, elle ne doit donc en recouvrir aucun. L'air laissé sous le picto :
+ */
+export const ECART_SOUS_LE_PICTO_PX = 6;
 
 /**
  * LE BORD GAUCHE DE LA FENÊTRE.
