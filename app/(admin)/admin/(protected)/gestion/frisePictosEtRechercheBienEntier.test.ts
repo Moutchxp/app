@@ -67,14 +67,18 @@ describe('🔴🔴 ① les pictos grandissent de 30 %, et le carré avec eux', (
 
 describe('🔴🔴 ② le crayon ouvre et referme', () => {
   /**
-   * 🔴🔴 UN SEUL GESTE, ÉCRIT UNE FOIS ET PARTAGÉ PAR LES TROIS CRAYONS (la rangée du carré, la bulle de
-   * survol, la bulle épinglée). Trois copies d'une bascule auraient fini par s'ouvrir d'un côté et se fermer
-   * de l'autre.
+   * 🔴🔴 UN SEUL GESTE, ÉCRIT UNE FOIS ET PARTAGÉ PAR LES CRAYONS (la rangée du carré, la bulle épinglée). Des
+   * copies d'une bascule auraient fini par s'ouvrir d'un côté et se fermer de l'autre.
+   *
+   * 🔴🔴 (Arno, 10/12/2026) ILS ÉTAIENT TROIS, ILS SONT DEUX : la bulle de SURVOL d'un point ne porte plus de gestes
+   * (« elle ne capte pas le curseur » — on balaie les points sans qu'elle arrête la souris). Son crayon n'est pas
+   * perdu : c'est celui de la bulle épinglée par un clic sur le point, la MÊME fonction. Ce cas en comptait deux
+   * dans les bulles (survol + épinglée) ; il en compte un.
    */
-  it('🔴🔴 les trois crayons appellent le même geste', () => {
+  it('🔴🔴 les crayons appellent le même geste', () => {
     expect(FRISE).toContain('const crayonDeLaCarte = useCallback((e: EtapeAAfficher): void => {');
     // Arno (23/10/2026) : la rangée ne passe le crayon qu'hors lecture seule (Historique des événements) ; même geste.
-    expect(FRISE.match(/onModifier=\{crayonDeLaCarte\}/g)).toHaveLength(2);
+    expect(FRISE.match(/onModifier=\{crayonDeLaCarte\}/g)).toHaveLength(1);
     expect(FRISE).toContain('onModifier={lectureSeule ? undefined : crayonDeLaCarte}');
     expect(FRISE).not.toContain('onModifier={(x) => { setModifie(x);');
   });

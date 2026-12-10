@@ -140,8 +140,14 @@ describe('🔴🔴 ③ une carte non datée n’affiche AUCUNE date', () => {
     expect(FAV).not.toMatch(/\{motDateEtape\(|\$\{motDateEtape\(/);
     expect(FAV).toContain('{dateAffichee(e) !== null && (');
     expect(FAV).toContain('{mot}{dateAffichee(e) !== null && <> · {dateAffichee(e)}</>} · {motSource(e)}');
-    /* 🔴 LOT FRISE-CORRECTION-MANUELLE — le point se nomme par son titre corrigé, sinon par le mot du type (`nomDuPoint`). */
-    expect(FAV).toContain('title={dateAffichee(m) === null ? nomDuPoint : ');
+    /* 🔴 LOT FRISE-CORRECTION-MANUELLE — le point se nomme par son titre corrigé, sinon par le mot du type (`nomDuPoint`).
+       🔴🔴 (Arno, 10/12/2026) CE QUE CE CAS EXIGEAIT AVANT : `title={dateAffichee(m) === null ? nomDuPoint : …}` — la petite
+       bulle noire du point. Arno : « La petite bulle noire actuelle “Note · JJ/MM/AAAA” devient le titre de cette fenêtre
+       (pas de doublon). » L'attribut est retiré ; la règle, elle, tient toujours, aux deux endroits qui nomment le point :
+       le texte lu par le lecteur d'écran, et le titre de la fenêtre (`ContenuBulle`, tenu deux lignes plus haut). */
+    expect(FAV).toContain('{dateAffichee(m) === null ? nomDuPoint : `${nomDuPoint} du ${dateAffichee(m)}`}');
+    const iPoint = FAV.indexOf('function Point({');
+    expect(FAV.slice(iPoint, FAV.indexOf('\n}\n', iPoint))).not.toMatch(/^\s*title=/m);
   });
 
   /** ⚠️ « La ligne verte “créée le …” reste inchangée » : elle ne dépend pas de la date de la carte. */

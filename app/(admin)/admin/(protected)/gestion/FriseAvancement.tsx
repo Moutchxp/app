@@ -2,7 +2,7 @@
 
 import { texteCreePar, texteOuvertureFrise, type OuvreurEvenement } from '../../../../lib/gestion/ouvreurEvenement';
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ModaleIssue } from '../location/ModaleIssue';
 /**
  * 🔴 DEPUIS LES MODULES **PURS**, JAMAIS DEPUIS LE DÉPÔT. Ce composant vit dans le navigateur : importer
@@ -43,6 +43,8 @@ import { familleDe as familleCorrection, peutRemettreEnPoint } from '../../../..
 import { BoutonTransformerEnPoint, GrilleCartes, PanneauTransformerEnEtape } from './GrilleCartes';
 /* 🔴 Arno (26/10/2026) — les zones actives des points : centrées, sans chevauchement (module PUR, éprouvé). */
 import { CSS_ZONES_POINTS } from '../../../../lib/gestion/zonesPoints';
+/* 🔴🔴 (Arno, 10/12/2026) la fenêtre d'un point, posée SOUS le point qu'on survole : l'arithmétique (module PUR, éprouvé). */
+import { gaucheDeLaFenetre, hautDeLaFenetre } from '../../../../lib/gestion/fenetreSousLePoint';
 /* 🔴 LOT FRISE-CORRECTION-MANUELLE — le panneau de correction, la liste des retirés, délier / relier. */
 import {
   BoutonsOutilsFrise, CSS_PANNEAU_CORRECTION, ListeRetires, OutilsInterventions, PanneauCorrection, PanneauxOutilsFrise,
@@ -292,6 +294,21 @@ export function FriseAvancement({
    */
   const bulle = useBulleSurvol();
   const apercu = bulle.cible;
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) LA FENÊTRE D'UN POINT S'OUVRE SOUS LE POINT QU'ON SURVOLE ═══════════════════════════════════
+   *
+   * DEMANDE D'ARNO, mot pour mot : « lorsque l'on survole un point d'information, que la fenêtre s'ouvre centrée depuis la
+   * position du point d'origine, mais juste en dessous, que l'on puisse avec le curseur balayer tous les points
+   * d'informations les uns après les autres sans que l'ouverture d'une fenêtre empêche de passer au point suivant ».
+   *
+   * 🔴 ELLE RETIENT OÙ EST LE POINT — son abscisse, et l'ordonnée sous la LIGNE des points —, lue AU SURVOL dans le repère
+   * du cadre, exactement comme la bulle du « i » juste en dessous : la fenêtre est rendue hors de la piste (qui coupe ce
+   * qui dépasse) et doit donc se replacer elle-même sous le point.
+   *
+   * ⚠️ CE QUI COMMANDE L'AFFICHAGE RESTE `bulle.cible` : cette charge-ci ne dit que OÙ. Une charge périmée derrière une
+   * fenêtre fermée ne se voit pas, et elle est remplacée au survol suivant.
+   */
+  const [sousLePoint, setSousLePoint] = useState<{ cle: string; x: number; haut: number } | null>(null);
   /**
    * ══ 🔴🔴 LOT FRISE-HORODATAGE-SECONDE-ET-PICTOS, POINT 7② — LA BULLE DU « i » ══════════════════════════════
    *
@@ -763,12 +780,20 @@ export function FriseAvancement({
   const etapeDe = (cle: string | null): EtapeAAfficher | null => (cle === null ? null
     : etapes.find((x) => `p${x.id}` === cle || `c${x.id}` === cle) ?? null);
   const detailFixe = etapeDe(fixe);
-  const detailApercu = detailFixe !== null ? null : etapeDe(apercu);
-  const detailAffiche = detailFixe ?? detailApercu;
-  const motDuDetail = detailAffiche === null ? ''
-    : (majeures.find((c) => c.etape?.id === detailAffiche.id)?.mot
-      /* 🔴 LOT FRISE-CORRECTION-MANUELLE — un point au titre corrigé se nomme par ce titre. */
-      ?? ((detailAffiche.titre ?? '').trim() !== '' ? (detailAffiche.titre as string).trim() : motEtape(detailAffiche.type)));
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) ÉPINGLER UN POINT N'EMPÊCHE PLUS DE BALAYER LES AUTRES. Avant ce jour, une bulle fixée faisait
+   * taire TOUT survol (`detailFixe !== null ? null : …`) : tant qu'un point restait épinglé, passer sur ses voisins ne
+   * montrait plus rien. Arno demande « que l'on puisse avec le curseur balayer tous les points d'informations les uns
+   * après les autres » : seul le survol du point ÉPINGLÉ LUI-MÊME est tu — son contenu est déjà à l'écran, déployé sous la
+   * frise, et l'afficher deux fois serait le doublon. La priorité d'avant tient donc toujours, là où elle avait un sens :
+   * quand on vient de cliquer, la souris n'a pas quitté le point, et c'est la fenêtre épinglée qui reste.
+   */
+  const detailApercu = apercu !== null && apercu !== fixe ? etapeDe(apercu) : null;
+  /* Le mot d'un élément (« Note », « Devis 2 », un titre corrigé) — pour la fenêtre épinglée ET pour celle du survol, qui
+     peuvent désormais montrer deux éléments différents en même temps. */
+  const motDe = (d: EtapeAAfficher): string => (majeures.find((c) => c.etape?.id === d.id)?.mot
+    /* 🔴 LOT FRISE-CORRECTION-MANUELLE — un point au titre corrigé se nomme par ce titre. */
+    ?? ((d.titre ?? '').trim() !== '' ? (d.titre as string).trim() : motEtape(d.type)));
 
   return (
     <FriseLectureSeule.Provider value={lectureSeule}>
@@ -857,13 +882,25 @@ export function FriseAvancement({
               ouvertureCreeeLe={vue.d.ouvertureCreeeLe ?? null} ouvreur={vue.d.ouvreur}
               cleOuverture={cleOuverture} calerSurUneFois={defilement.calerSurUneFois}
               ouvert={ouvert} epingle={fixe} onOuvrir={setOuvert}
+              /* 🔴🔴 (Arno, 10/12/2026) le point dont la fenêtre de SURVOL est affichée : il la désigne (`aria-describedby`).
+                 Ce n'est pas `ouvert`, qui vaut le point épinglé dès qu'il y en a un — on en survole alors un autre. */
+              fenetreSurvolee={detailApercu !== null ? apercu : null}
               /* 🔴 POINT 2 — « Le ✎ de la carte en cours d'édition reste visiblement “enfoncé” (état actif)
                  tant que le bloc est ouvert. » L'écran dit QUELLE carte ; le carré en tire son état. */
               enEdition={ajout && modifie !== null && !lectureSeule ? modifie.id : null}
-              /* 🔴 LOT FRISE-BULLE-ET-ENREGISTRER — `null` veut dire « la souris est sortie », et ce n'est
-                 plus « ferme » : c'est « demande la fermeture », que 300 ms et une entrée peuvent annuler.
-                 Le contrat du point ne change pas ; ce qu'on en fait, oui. */
-              onSurvol={(c) => { if (c === null) bulle.quitterCible(); else bulle.entrerCible(c); }}
+              /* 🔴 LOT FRISE-BULLE-ET-ENREGISTRER — `null` veut dire « la souris est sortie », et ce n'était
+                 plus « ferme » : c'était « demande la fermeture », que 300 ms et une entrée pouvaient annuler.
+
+                 🔴🔴 (Arno, 10/12/2026) C'EST DE NOUVEAU « FERME », ET TOUT DE SUITE. Les 300 ms laissaient le temps
+                 d'ATTEINDRE la bulle pour y cliquer ; la fenêtre d'un point ne se clique plus (« elle ne capte pas le
+                 curseur » : ses actions sont dans la fenêtre épinglée par un clic), il n'y a donc plus rien à atteindre.
+                 Et la garder 300 ms l'aurait laissée traîner sous la souris pendant qu'on balaie les points.
+                 À l'entrée, on lit où est le point : la fenêtre s'ouvre sous lui, et suit le suivant sans attendre. */
+              onSurvol={(c, point) => {
+                if (c === null) { bulle.fermer(); return; }
+                setSousLePoint({ cle: c, ...mesurerSousLePoint(point ?? null, moi.current) });
+                bulle.entrerCible(c);
+              }}
               onOuvrirFil={onOuvrirFil}
               onConfirmer={trancherCarte}
               onMontant={(id, cents) => void agir(`/api/admin/gestion/etapes/${id}`, 'PATCH', { geste: 'montant', montantCents: cents })}
@@ -928,44 +965,34 @@ export function FriseAvancement({
           </div>
         )}
         {/**
-          * ══ 🔴🔴 LA BULLE DE SURVOL, FLOTTANTE — ET ENFIN ATTEIGNABLE ══════════════════════════════════════
+          * ══ 🔴🔴 LA BULLE DE SURVOL, FLOTTANTE ═════════════════════════════════════════════════════════════
           *
           * Elle se pose PAR-DESSUS ce qui suit, et ne prend aucune place (lot FRISE-COMPACTE) : c'est ce qui
           * permet de supprimer les 92 px de vide qu'`.fav-zone` réservait en permanence sans faire sauter la
           * page à chaque survol. Elle est rendue dans `.fav-piste-cadre` (positionné) et non dans `.fav-piste`,
           * qui coupe ce qui dépasse — 132 px de texte tronqués, mesurés au lot FRISE-HORIZONTALE.
           *
-          * ══ 🔴🔴 LOT FRISE-BULLE-ET-ENREGISTRER — CE QUI CHANGE, ET CE QUE CELA RÉPARE ═══════════════════════
+          * ══ 🔴🔴 (Arno, 10/12/2026) ELLE S'OUVRE SOUS LE POINT, ET ELLE NE CAPTE PLUS LE CURSEUR ═══════════════
           *
-          * ARNO : « la bulle (texte + liens “Modifier”, “Retirer”, pièces) se ferme dès que la souris quitte le
-          * point → ON NE PEUT JAMAIS CLIQUER DANS LA BULLE. »
+          * « lorsque l'on survole un point d'information, que la fenêtre s'ouvre centrée depuis la position du point
+          * d'origine, mais juste en dessous, que l'on puisse avec le curseur balayer tous les points d'informations
+          * les uns après les autres sans que l'ouverture d'une fenêtre empêche de passer au point suivant ».
           *
-          * 🔴 ELLE ÉTAIT INERTE PAR CONSTRUCTION, et pas seulement fugace : `aria-hidden`, `occupe` forcé, et
-          * TROIS gestes remplacés par `() => undefined`. Le commentaire d'alors l'assumait — « elle se regarde,
-          * elle ne se clique pas — le clic, c'est la bulle déployée, qui porte les gestes ». C'était un choix
-          * tenable tant qu'on savait qu'il fallait CLIQUER le point pour agir ; personne ne le savait.
+          * 🔴 CE QU'ELLE ÉTAIT, ET CE QUI CHANGE. Depuis le lot FRISE-BULLE-ET-ENREGISTRER (08/10/2026) elle se posait
+          * au bord gauche, sous toute la frise, portait les gestes de la bulle épinglée (« Modifier », « Retirer »,
+          * le mail d'origine) et restait 300 ms après la sortie pour qu'on puisse l'atteindre. Arno la veut SOUS le
+          * point et inerte à la souris : elle se LIT. Ses gestes n'ont pas disparu — ils sont, inchangés, dans la
+          * fenêtre épinglée par un CLIC sur le point (« Modifier / Retirer / Fermer »), et la fenêtre de survol le
+          * dit en toutes lettres, pour qu'on n'ait pas à le deviner.
           *
-          * 🔴 ELLE PORTE DONC LES MÊMES GESTES QUE LA BULLE ÉPINGLÉE — exactement les mêmes fonctions, pas des
-          * copies : « Aucun lien ni action de la bulle n'est retiré » (Arno), et rien n'est ajouté non plus.
-          * Le survol et le clic mènent maintenant au même endroit ; le clic garde son intérêt, qui est de
-          * laisser la bulle ouverte sans tenir la souris.
+          * 🔴 ELLE NE RECOUVRE AUCUN POINT : son haut est sous la LIGNE des points (le plus bas d'entre eux), et
+          * `pointer-events:none` (en feuille) laisse passer le curseur vers le point suivant même quand elle est
+          * sous la souris. Sa place vient du module pur `fenetreSousLePoint` : centrée, ramenée dans les bords.
           *
-          * ⚠️ PLUS D'`aria-hidden` : une bulle qu'on peut atteindre à la souris doit l'être au lecteur d'écran.
-          * Elle n'est plus un doublon décoratif de la bulle épinglée — les deux ne s'affichent jamais ensemble
-          * (`detailApercu` est `null` dès qu'une bulle est fixée).
+          * ⚠️ UNE BULLE QUI SE LIT A UN RÔLE : `role="tooltip"`, et le point la nomme par `aria-describedby`.
           */}
-        {detailApercu !== null && (
-          <div className="fav-flottante"
-            onMouseEnter={bulle.entrerBulle} onMouseLeave={bulle.quitterBulle}>
-            <BulleDetail
-              e={detailApercu} occupe={occupe} mot={motDuDetail} onOuvrirFil={onOuvrirFil}
-              question={questionAvantRetrait(detailApercu.type, vue.d.ouvert !== false)}
-              onModifier={crayonDeLaCarte}
-              onMontant={(id, cents) => void agir(`/api/admin/gestion/etapes/${id}`, 'PATCH', { geste: 'montant', montantCents: cents })}
-              onRetirer={retirerCarte}
-              onFermer={() => { bulle.fermer(); }}
-            />
-          </div>
+        {detailApercu !== null && sousLePoint !== null && sousLePoint.cle === apercu && (
+          <FenetreDuPoint e={detailApercu} mot={motDe(detailApercu)} x={sousLePoint.x} haut={sousLePoint.haut} />
         )}
       </div>
 
@@ -1085,7 +1112,7 @@ export function FriseAvancement({
             transformation={lectureSeule ? null : {
               evenementOuvert: vue.d.ouvert !== false, disponible: vue.d.correction === true,
               onCorriger: (g) => corrigerCarte(detailFixe, g), onParcoursBorne: parcoursDeBorneDuPlus }}
-            mot={motDuDetail} />
+            mot={motDe(detailFixe)} />
           {/* 🔴 LOT FRISE-CORRECTION-MANUELLE — au toucher d'un point, ou par ✎ / « … » d'une carte, le panneau de correction
               s'ouvre SOUS le détail, qui reste entier (aucun geste existant n'est retiré). Une clé par élément : passer
               d'un élément à l'autre repart de ses valeurs. */}
@@ -1210,9 +1237,12 @@ function ElementDeLaFrise(p: {
    * `ouvert` dit ce qui est MONTRÉ (survol compris), `epingle` dit ce qui est RETENU par un clic.
    */
   epingle: string | null;
+  /** 🔴🔴 (Arno, 10/12/2026) la clé du point dont la fenêtre de survol est affichée, ou `null`. Les carrés ne la lisent pas. */
+  fenetreSurvolee?: string | null;
   /** 🔴 POINT 2 — l'identifiant de la carte dont le bloc « Modifier » est ouvert, ou `null`. */
   enEdition: number | null;
-  onSurvol: (cle: string | null) => void;
+  /** 🔴🔴 (Arno, 10/12/2026) `point` : le point qu'on survole (ou qui reçoit le focus) — la fenêtre s'ouvre SOUS lui. */
+  onSurvol: (cle: string | null, point?: HTMLElement) => void;
   onOuvrirFil?: (filId: number) => void;
   onConfirmer: (id: number, geste: 'confirmer' | 'ecarter') => void;
   onMontant: (id: number, cents: number | null) => void;
@@ -1297,6 +1327,8 @@ function ElementDeLaFrise(p: {
         <span className="fav-points">
           {messages.map((m) => (
             <Point key={m.id} m={m} actif={p.ouvert === `p${m.id}`}
+              /* 🔴🔴 (Arno, 10/12/2026) sa fenêtre de survol flotte sous lui : il la nomme. */
+              survole={p.fenetreSurvolee === `p${m.id}`}
               onSurvol={p.onSurvol}
               /* 🔴 LA BASCULE LIT `epingle`, ET NON `ouvert` : voir la raison au-dessus de la propriété. Un
                  deuxième clic sur un point déjà épinglé le défait, ce qui est le geste attendu ; un premier
@@ -1317,10 +1349,12 @@ function ElementDeLaFrise(p: {
 /* ── UN POINT : un message simplement informatif ───────────────────────────────────────────────────────────── */
 
 function Point({
-  m, actif, onSurvol, onOuvrir,
+  m, actif, survole = false, onSurvol, onOuvrir,
 }: {
   m: EtapeAAfficher; actif: boolean;
-  onSurvol: (cle: string | null) => void; onOuvrir: () => void;
+  /** Sa fenêtre de survol est affichée (il n'est pas épinglé) : il la désigne par `aria-describedby`. */
+  survole?: boolean;
+  onSurvol: (cle: string | null, point?: HTMLElement) => void; onOuvrir: () => void;
 }) {
   /**
    * ⚠️ UN `<button>`, PAS UNE ZONE DE SURVOL. Arno demande la bulle « au survol (et au clic au clavier) » : le
@@ -1338,10 +1372,18 @@ function Point({
          ne se saisit pas, et Arno ne le demande pas. */
       data-carte={m.id} data-fixe="oui"
       aria-expanded={actif} onClick={onOuvrir}
-      onMouseEnter={() => onSurvol(`p${m.id}`)} onMouseLeave={() => onSurvol(null)}
-      onFocus={() => onSurvol(`p${m.id}`)} onBlur={() => onSurvol(null)}
-      /* 🔴 LOT FRISE-DATE-VIDE-PAR-DEFAUT — un point sans date saisie se nomme, il ne se date pas. */
-      title={dateAffichee(m) === null ? nomDuPoint : `${nomDuPoint} · ${dateAffichee(m)}`}
+      aria-describedby={survole ? idFenetreDuPoint(m.id) : undefined}
+      /* 🔴🔴 (Arno, 10/12/2026) le point se passe LUI-MÊME : c'est sous lui que sa fenêtre s'ouvre. Le survol ET le focus
+         (« un point qui reçoit le focus ouvre sa fenêtre comme au survol »), par le même rappel. */
+      onMouseEnter={(ev) => onSurvol(`p${m.id}`, ev.currentTarget)} onMouseLeave={() => onSurvol(null)}
+      onFocus={(ev) => onSurvol(`p${m.id}`, ev.currentTarget)} onBlur={() => onSurvol(null)}
+      /**
+        * 🔴🔴 (Arno, 10/12/2026) PLUS D'ATTRIBUT `title` : « La petite bulle noire actuelle “Note · JJ/MM/AAAA” devient le
+        * titre de cette fenêtre (pas de doublon). » Elle disait le nom du point et sa date une seconde après le survol,
+        * PAR-DESSUS la fenêtre qui les dit déjà en titre — deux bulles pour un point. Le nom reste dit au lecteur d'écran
+        * (le texte masqué ci-dessous), et un point sans date saisie se nomme toujours sans se dater (lot
+        * FRISE-DATE-VIDE-PAR-DEFAUT) : c'est `ContenuBulle` qui l'écrit, par la même règle (`dateAffichee`).
+        */
     >
       <span className="fav-sr">
         {dateAffichee(m) === null ? nomDuPoint : `${nomDuPoint} du ${dateAffichee(m)}`}
@@ -1802,6 +1844,110 @@ function LigneCreation({ creation, deplacee = false }: {
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 10/12/2026) CE QUE LA BULLE RACONTE — ÉCRIT UNE FOIS, LU À DEUX ENDROITS ═════════════════════════════════
+ *
+ * Le titre (« Note · 10/12/2026 · ajoutée à la main · Arnaud »), l'expéditeur, « Ajoutée le … par … », le numéro, le
+ * texte et la phrase du mail perdu. La bulle ÉPINGLÉE (`BulleDetail`) le rend, puis ses gestes ; la fenêtre de SURVOL
+ * d'un point (`FenetreDuPoint`) le rend seul — « contenu complet de la note : titre “Note · JJ/MM/AAAA”, auteur, date,
+ * texte ». Deux écritures auraient fini par diverger sur la phrase « mail supprimé — étape conservée », exactement comme
+ * l'en-tête de `BulleDetail` le craignait déjà pour le point et le carré.
+ *
+ * 🔴 SON TITRE EST CE QUE DISAIT LA PETITE BULLE NOIRE DU POINT (l'attribut `title`, retiré le 10/12/2026) : le nom du
+ * point, puis sa date — « pas de doublon » (Arno).
+ */
+function ContenuBulle({ e, mot }: { e: EtapeAAfficher; mot: string }) {
+  /* 🔴 R2 — l'expéditeur réel du mail d'origine et l'auteur réel du message ; `null` : élément sans mail (bulle d'avant). */
+  const expediteur = lignesExpediteur(e);
+  return (
+    <>
+      <p className="fav-bulle-tete">
+        {/* 🔴 LOT FRISE-DATE-VIDE-PAR-DEFAUT — même règle que le carré : pas de date saisie, pas de date écrite. */}
+        {mot}{dateAffichee(e) !== null && <> · {dateAffichee(e)}</>} · {motSource(e)}
+        {/* 🔴 R2 — issu d'un mail : l'auteur passe sur la ligne « À l'origine », sous « Envoyé par » (jamais pris pour l'expéditeur). */}
+        {e.auteur !== null && expediteur === null && <> · {e.auteur}</>}
+      </p>
+      {expediteur !== null && <p className="fav-bulle-pose" data-envoye-par>Envoyé par : {expediteur.envoyePar}</p>}
+      {expediteur !== null && expediteur.aLOrigine !== null && <p className="fav-bulle-pose" data-a-l-origine>À l’origine : {expediteur.aLOrigine}</p>}
+      {/**
+        * 🔴 QUAND LA CARTE A ÉTÉ POSÉE, ET PAR QUI (Arno, point 3 : « ajoutée le 06/10 à 22:31 par Arnaud »).
+        *
+        * ⚠️ C'EST UNE AUTRE DATE QUE CELLE DE LA LIGNE DU DESSUS, et c'est tout l'intérêt : celle-là dit quand
+        * la chose a eu lieu, celle-ci quand quelqu'un l'a écrite. Elles diffèrent dès qu'on rattrape un oubli
+        * par un « + » intercalaire — c'est-à-dire exactement quand on a besoin de savoir qui a ajouté quoi.
+        */}
+      {motAjout(e.creeLe, e.creeParLibelle) !== null && (
+        <p className="fav-bulle-pose">{motAjout(e.creeLe, e.creeParLibelle)}</p>
+      )}
+      {e.numero !== null && <p className="fav-bulle-texte">N° {e.numero}</p>}
+      {e.texte !== null && <TexteTraduit key={e.id} texte={e.texte} traduction={e.traduction} classe="fav-bulle-texte" />}
+      {/* 🔴 LA PHRASE QUI JUSTIFIE TOUT LE LOT MONGA-2 : sans la table des étapes, il n'y aurait rien à garder. */}
+      {e.source === 'monga' && e.filId === null && <p className="fav-perdu">{motMailDOrigine(e)}</p>}
+    </>
+  );
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) LA FENÊTRE D'UN POINT D'INFORMATION, SOUS LE POINT QU'ON SURVOLE ═══════════════════════════════
+ *
+ * « Au SURVOL d'un point, sa fenêtre […] s'ouvre centrée horizontalement sur le point, juste EN DESSOUS de la ligne des
+ * points, sans jamais recouvrir un autre point. Elle ne capte pas le curseur : on peut balayer les points un par un, la
+ * fenêtre suit immédiatement le point survolé. Elle se recentre dans les bords du bloc si le point est près d'un bord. »
+ *
+ * 🔴 SA PLACE EST CALCULÉE PAR LE MODULE PUR (`fenetreSousLePoint`) : `haut` arrive déjà calculé — sous le plus bas des
+ * points, lu au survol —, et le bord gauche se pose ICI, parce qu'il dépend de la largeur de la fenêtre, qui n'existe
+ * qu'une fois le texte rendu. C'est fait AVANT que le navigateur ne peigne (`useLayoutEffect`) : on ne la voit jamais
+ * ailleurs qu'à sa place. Sa largeur ne dépend pas de sa position (`width:max-content`, bornée par le cadre) : la mesurer
+ * puis la déplacer ne la redimensionne pas.
+ *
+ * ⚠️ L'EFFET N'A PAS DE LISTE DE DÉPENDANCES, ET C'EST VOULU : d'un point à l'autre le texte change, donc la largeur, donc
+ * le bord gauche — à chaque rendu. Il ne fait que poser une propriété de style ; il n'écrit aucun état.
+ *
+ * ⚠️ ELLE SE LIT, ELLE NE SE CLIQUE PAS (`pointer-events:none`, en feuille) : aucun bouton ici. Sa dernière ligne dit où
+ * sont les actions — sans elle, il faudrait deviner que le clic épingle (le reproche du 08/10/2026 : « personne ne le
+ * savait »).
+ */
+function FenetreDuPoint({ e, mot, x, haut }: { e: EtapeAAfficher; mot: string; x: number; haut: number }) {
+  const lecture = useContext(FriseLectureSeule);
+  const moi = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = moi.current;
+    const cadre = el?.parentElement ?? null;
+    if (el === null || cadre === null) return;
+    el.style.left = `${gaucheDeLaFenetre(x, el.offsetWidth, cadre.clientWidth)}px`;
+  });
+  return (
+    <div ref={moi} className="fav-flottante" role="tooltip" id={idFenetreDuPoint(e.id)} data-fenetre-du-point={e.id}
+      style={{ top: `${haut}px` }}>
+      <div className="fav-bulle">
+        <ContenuBulle e={e} mot={mot} />
+        <p className="fav-bulle-indice" data-indice-epingler="">{lecture ? MOT_EPINGLER_LECTURE : MOT_EPINGLER}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Ce que la fenêtre de survol dit du clic. En lecture seule (l'Historique), le clic épingle mais n'offre aucun geste d'écriture. */
+export const MOT_EPINGLER = 'Cliquez sur le point pour garder cette fenêtre ouverte et agir dessus.';
+export const MOT_EPINGLER_LECTURE = 'Cliquez sur le point pour garder cette fenêtre ouverte.';
+
+/** L'identifiant de la fenêtre de survol d'un point : le point la désigne (`aria-describedby`). */
+function idFenetreDuPoint(id: number): string { return `fav-fenetre-point-${id}`; }
+
+/**
+ * OÙ EST LE POINT, dans le repère du cadre de la frise : l'abscisse de son centre, et l'ordonnée où poser la fenêtre —
+ * sous le PLUS BAS des points de la frise (ceux des messages comme ceux des tâches), pour n'en recouvrir aucun. Lu AU
+ * SURVOL : la piste défile sous le cadre, et une abscisse lue plus tôt serait fausse dès le premier défilement.
+ */
+function mesurerSousLePoint(point: HTMLElement | null, frise: HTMLElement | null): { x: number; haut: number } {
+  const cadre = frise?.querySelector('.fav-piste-cadre') ?? null;
+  if (point === null || cadre === null) return { x: 0, haut: hautDeLaFenetre([]) };
+  const rc = cadre.getBoundingClientRect();
+  const r = point.getBoundingClientRect();
+  const bas = [...cadre.querySelectorAll('.fav-point, .fav-point-tache')].map((p) => p.getBoundingClientRect().bottom - rc.top);
+  return { x: r.left + r.width / 2 - rc.left, haut: hautDeLaFenetre(bas) };
+}
+
+/**
  * ══ 🔴 LA BULLE : ce qu'un point ou un carré raconte, et ce qu'on peut en faire ═══════════════════════════════
  *
  * Elle sert aux DEUX : un message informatif (point) et une étape (carré). Le contenu est le même — date,
@@ -1857,33 +2003,10 @@ function BulleDetail({
   const demande = demandePour === e.id;
   /* 🔴 R3 — la liste des cartes s'ouvre pour CE point seulement (changer de point la referme, sans effet). */
   const [listePour, setListePour] = useState<number | null>(null);
-  /* 🔴 R2 — l'expéditeur réel du mail d'origine et l'auteur réel du message ; `null` : élément sans mail (bulle d'avant). */
-  const expediteur = lignesExpediteur(e);
   const estPoint = familleCorrection(e.type) === 'point';
   return (
     <div className="fav-bulle" role="status">
-      <p className="fav-bulle-tete">
-        {/* 🔴 LOT FRISE-DATE-VIDE-PAR-DEFAUT — même règle que le carré : pas de date saisie, pas de date écrite. */}
-        {mot}{dateAffichee(e) !== null && <> · {dateAffichee(e)}</>} · {motSource(e)}
-        {/* 🔴 R2 — issu d'un mail : l'auteur passe sur la ligne « À l'origine », sous « Envoyé par » (jamais pris pour l'expéditeur). */}
-        {e.auteur !== null && expediteur === null && <> · {e.auteur}</>}
-      </p>
-      {expediteur !== null && <p className="fav-bulle-pose" data-envoye-par>Envoyé par : {expediteur.envoyePar}</p>}
-      {expediteur !== null && expediteur.aLOrigine !== null && <p className="fav-bulle-pose" data-a-l-origine>À l’origine : {expediteur.aLOrigine}</p>}
-      {/**
-        * 🔴 QUAND LA CARTE A ÉTÉ POSÉE, ET PAR QUI (Arno, point 3 : « ajoutée le 06/10 à 22:31 par Arnaud »).
-        *
-        * ⚠️ C'EST UNE AUTRE DATE QUE CELLE DE LA LIGNE DU DESSUS, et c'est tout l'intérêt : celle-là dit quand
-        * la chose a eu lieu, celle-ci quand quelqu'un l'a écrite. Elles diffèrent dès qu'on rattrape un oubli
-        * par un « + » intercalaire — c'est-à-dire exactement quand on a besoin de savoir qui a ajouté quoi.
-        */}
-      {motAjout(e.creeLe, e.creeParLibelle) !== null && (
-        <p className="fav-bulle-pose">{motAjout(e.creeLe, e.creeParLibelle)}</p>
-      )}
-      {e.numero !== null && <p className="fav-bulle-texte">N° {e.numero}</p>}
-      {e.texte !== null && <TexteTraduit key={e.id} texte={e.texte} traduction={e.traduction} classe="fav-bulle-texte" />}
-      {/* 🔴 LA PHRASE QUI JUSTIFIE TOUT LE LOT MONGA-2 : sans la table des étapes, il n'y aurait rien à garder. */}
-      {e.source === 'monga' && e.filId === null && <p className="fav-perdu">{motMailDOrigine(e)}</p>}
+      <ContenuBulle e={e} mot={mot} />
       <p className="fav-bulle-gestes">
         {ouvrable && (
           <button type="button" className="fav-lien"
@@ -3146,8 +3269,29 @@ ${CSS_ZONES_POINTS}
    ⚠️ ELLE NE RECOUVRE RIEN QUI SE CLIQUE : posee a top:100% du cadre, elle tombe SOUS la frise, dans l'espace
    que le bloc occupe de toute facon. Et elle n'existe que tant qu'on la survole, elle ou son point.
    ⚠️ AUCUN ACCENT GRAVE ICI : ce commentaire vit DANS un litteral gabarit. */
-.fav-flottante{position:absolute;left:0;top:100%;z-index:7;max-width:40rem}
-.fav-flottante .fav-bulle{box-shadow:0 0 0 3px var(--color-svv-bg),0 0 0 4px var(--color-svv-line-strong)}
+/* ══ 🔴🔴 (Arno, 10/12/2026) LA FENETRE D UN POINT S OUVRE SOUS LE POINT, ET NE CAPTE PLUS LE CURSEUR ═════════════════
+   « que la fenetre s ouvre centree depuis la position du point d origine, mais juste en dessous, que l on puisse avec
+   le curseur balayer tous les points d informations les uns apres les autres sans que l ouverture d une fenetre empeche
+   de passer au point suivant ».
+   CE QU ELLE VALAIT AVANT : left:0 ; top:100% ; z-index:7 ; max-width:40rem — au bord gauche, sous toute la frise, et
+   cliquable (lot FRISE-BULLE-ET-ENREGISTRER). Arno revient dessus, et ce qu il demande change les deux :
+   · SA PLACE : top et left sont poses en style par l ecran — top sous la LIGNE des points (elle n en recouvre aucun),
+     left centre sur le point puis ramene dans les bords du cadre (module pur fenetreSousLePoint). left:0 ci-dessous
+     n est que le depart de la mesure.
+   · pointer-events:none : elle se LIT. Sous la souris, elle laisse passer le curseur vers le point suivant ; ses
+     gestes sont, inchanges, dans la fenetre epinglee par un clic sur le point.
+   SA LARGEUR NE DEPEND PAS DE SA PLACE (width:max-content, bornee par le cadre) : on la mesure, puis on la deplace,
+   sans qu elle se redimensionne. Au telephone elle prend au plus la largeur du cadre.
+   22rem AU PLUS, ET NON PLUS 40 — la largeur de la bulle du « i ». MESURE EN RECETTE a 40rem : la fenetre d une note
+   d une ligne faisait 420 a 540 px de large ; sous un point voisin de la carte Ouverture (190 px du bord), sa moitie
+   depassait le bord gauche et elle n etait JAMAIS centree sur le point — c est pourtant la demande. A 22rem (352 px),
+   elle l est ; un texte long passe a la ligne au lieu de s etaler par-dessus les cartes voisines.
+   Elle passe au-dessus des cartes voisines, des fleches et de la bulle du « i » (z-index).
+   ⚠️ AUCUN ACCENT GRAVE ICI : ce commentaire vit DANS un litteral gabarit. */
+.fav-flottante{position:absolute;left:0;z-index:9;width:max-content;max-width:min(22rem,calc(100% - 4px));pointer-events:none}
+.fav-flottante .fav-bulle{max-width:none;box-shadow:0 0 0 3px var(--color-svv-bg),0 0 0 4px var(--color-svv-line-strong)}
+/* Sa derniere ligne : ou sont les actions (le clic epingle). Discrete, separee du texte de la note par un filet. */
+.fav-bulle-indice{margin:4px 0 0;padding-top:4px;border-top:1px solid var(--color-svv-line);font-size:.68rem;color:var(--color-svv-muted)}
 
 /* ══ LES FLECHES ══ */
 .fav-fleche{position:absolute;top:50%;transform:translateY(-50%);z-index:6;width:28px;height:44px;

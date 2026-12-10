@@ -222,30 +222,57 @@ describe('🔴🔴 ④ la bulle de survol se laisse atteindre', () => {
    * `() => undefined` : même en restant ouverte, elle n'aurait rien fait. Elle porte maintenant exactement les
    * mêmes fonctions que la bulle épinglée — « aucun lien ni action de la bulle n'est retiré » (Arno).
    */
-  it('🔴🔴 la bulle flottante porte les vrais gestes, et plus des fonctions vides', () => {
-    const bloc = FRISE.slice(FRISE.indexOf('{detailApercu !== null && ('), FRISE.indexOf('{detailFixe !== null && ('));
-    expect(bloc).not.toContain('() => undefined');
-    expect(bloc).not.toContain('aria-hidden');
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) LES TROIS CAS QUI SUIVENT ONT CHANGÉ DE VERDICT POUR LA FENÊTRE D'UN POINT ══════════
+   *
+   * Le 08/10/2026, Arno : « la bulle […] se ferme dès que la souris quitte le point → on ne peut jamais cliquer dans
+   * la bulle ». Réponse d'alors : elle porte les vrais gestes, elle reçoit le pointeur, et la survoler annule sa
+   * fermeture (300 ms pour l'atteindre). Ces trois cas le tenaient.
+   *
+   * Le 10/12/2026, Arno : « que la fenêtre s'ouvre centrée depuis la position du point d'origine, mais juste en
+   * dessous, que l'on puisse avec le curseur balayer tous les points d'informations les uns après les autres sans que
+   * l'ouverture d'une fenêtre empêche de passer au point suivant ». Et : « Au CLIC sur un point : la fenêtre reste
+   * ouverte, épinglée, avec ses actions actuelles Modifier / Retirer / Fermer, inchangées. »
+   *
+   * 🔴 LA FENÊTRE DE SURVOL SE LIT, LA FENÊTRE ÉPINGLÉE AGIT. Le besoin du 08/10 (atteindre « Modifier » et
+   * « Retirer ») est tenu par le clic, et la fenêtre de survol le dit en toutes lettres. La bulle du « i », elle,
+   * n'a pas bougé : elle reçoit toujours le pointeur, et la survoler annule toujours sa fermeture.
+   */
+  it('🔴🔴 les vrais gestes sont dans la bulle ÉPINGLÉE ; la fenêtre de survol n’en porte aucun — ni vrai, ni vide', () => {
+    const survol = FRISE.slice(FRISE.indexOf('{detailApercu !== null && sousLePoint !== null'), FRISE.indexOf('{/**', FRISE.indexOf('<FenetreDuPoint e={detailApercu}')));
+    expect(survol).toContain('<FenetreDuPoint e={detailApercu} mot={motDe(detailApercu)} x={sousLePoint.x} haut={sousLePoint.haut} />');
+    expect(survol).not.toContain('() => undefined');
+    expect(survol).not.toMatch(/onModifier|onRetirer|onMontant|onOuvrirFil|onMouseEnter/);
+    const fenetre = FRISE.slice(FRISE.indexOf('function FenetreDuPoint('), FRISE.indexOf('export const MOT_EPINGLER'));
+    expect(fenetre).not.toMatch(/<button|onClick|aria-hidden/);
+    expect(fenetre).toContain('<ContenuBulle e={e} mot={mot} />');
+    expect(fenetre).toContain('role="tooltip"');
     /* ⚠️ LE GESTE A UN NOM DEPUIS LE LOT FRISE-PICTOS-PLUS-GRANDS… : `crayonDeLaCarte`, parce qu'il est devenu
-       une BASCULE (ouvrir, changer de carte, ou refermer en demandant). C'est le MÊME geste, écrit une fois au
-       lieu de trois — et la bulle flottante le partage avec les deux autres crayons, ce qui est le point ici. */
-    expect(bloc).toContain('onModifier={crayonDeLaCarte}');
+       une BASCULE (ouvrir, changer de carte, ou refermer en demandant). La bulle épinglée le partage avec le crayon
+       de la carte. */
+    const epinglee = FRISE.slice(FRISE.indexOf('{detailFixe !== null && ('), FRISE.indexOf('<PanneauCorrection key='));
+    expect(epinglee).toContain('onModifier={crayonDeLaCarte}');
     /* Arno (23/10/2026) — le retrait passe par `retirerCarte`, qui demande la modale de clôture si le retrait referme. */
-    expect(bloc).toContain('onRetirer={retirerCarte}');
-    expect(bloc).toContain('onOuvrirFil={onOuvrirFil}');
+    expect(epinglee).toContain('onRetirer={retirerCarte}');
+    expect(epinglee).toContain('onOuvrirFil={onOuvrirFil}');
+    expect(epinglee).toContain('onFermer={() => setFixe(null)}');
+    expect(epinglee).not.toContain('() => undefined');
   });
 
-  /** 🔴 ET ELLE REÇOIT LE POINTEUR : `pointer-events:none` la rendait inatteignable même ouverte. */
-  it('🔴🔴 les deux bulles reçoivent le pointeur', () => {
-    expect(FRISE).toContain('.fav-flottante{position:absolute;left:0;top:100%;z-index:7;max-width:40rem}');
+  /** 🔴 LA BULLE DU « i » REÇOIT TOUJOURS LE POINTEUR ; la fenêtre d'un point, plus (Arno, 10/12/2026 : « elle ne capte pas le curseur »). */
+  it('🔴🔴 la bulle du « i » reçoit le pointeur ; la fenêtre d’un point le laisse passer', () => {
+    expect(FRISE).toContain('.fav-flottante{position:absolute;left:0;z-index:9;width:max-content;max-width:min(22rem,calc(100% - 4px));pointer-events:none}');
     const commentaire = FRISE.slice(FRISE.indexOf('.fav-commentaire{'), FRISE.indexOf('.fav-commentaire-vide'));
     expect(commentaire).not.toContain('pointer-events:none');
   });
 
-  /** 🔴 LE SURVOL DE LA BULLE ANNULE SA FERMETURE — c'est le geste qui rend le trajet possible. */
-  it('🔴🔴 survoler la bulle annule la fermeture, pour les deux bulles', () => {
-    expect(FRISE).toContain('onMouseEnter={bulle.entrerBulle} onMouseLeave={bulle.quitterBulle}');
+  /** 🔴 LE SURVOL DE LA BULLE DU « i » ANNULE SA FERMETURE ; quitter un point referme sa fenêtre TOUT DE SUITE. */
+  it('🔴🔴 survoler la bulle du « i » annule sa fermeture ; un point quitté referme sa fenêtre sans délai', () => {
     expect(FRISE).toContain('onMouseEnter={bulleTexte.entrerBulle} onMouseLeave={bulleTexte.quitterBulle}');
+    expect(FRISE).not.toContain('onMouseEnter={bulle.entrerBulle}');
+    expect(FRISE).not.toContain('bulle.quitterCible()');
+    expect(FRISE).toContain('if (c === null) { bulle.fermer(); return; }');
+    expect(FRISE).toContain('bulleTexte.quitterCible(); return; }');
   });
 
   /**

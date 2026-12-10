@@ -260,8 +260,11 @@ describe('② la frise : ce qu’Arno a demandé, pièce par pièce', () => {
      * clic au clavier »). Les trois chemins passent par les mêmes rappels, et c'est l'état `apercu` / `fixe`
      * qui décide — plus un `:hover` CSS, depuis que la bulle vit hors du conteneur qui défile.
      */
-    expect(FRISE).toContain('onMouseEnter={() => onSurvol(`p${m.id}`)}');
-    expect(FRISE).toContain('onFocus={() => onSurvol(`p${m.id}`)}');
+    /* 🔴🔴 (Arno, 10/12/2026) le point se passe LUI-MÊME au rappel : sa fenêtre s'ouvre SOUS lui, et il faut donc savoir
+       où il est. Le survol et le focus passent toujours par le même rappel — « un point qui reçoit le focus ouvre sa
+       fenêtre comme au survol ». */
+    expect(FRISE).toContain('onMouseEnter={(ev) => onSurvol(`p${m.id}`, ev.currentTarget)} onMouseLeave={() => onSurvol(null)}');
+    expect(FRISE).toContain('onFocus={(ev) => onSurvol(`p${m.id}`, ev.currentTarget)} onBlur={() => onSurvol(null)}');
     expect(FRISE).toContain('const ouvert = fixe ?? apercu;');
   });
 
@@ -309,7 +312,7 @@ describe('② la frise : ce qu’Arno a demandé, pièce par pièce', () => {
    * 92 px tout ce qui est en dessous — l'historique du bien — à chaque fois qu'on l'effleure.
    */
   it('🔴🔴 la bulle de survol flotte, et ne prend aucune place', () => {
-    expect(FRISE).toContain('{detailApercu !== null && (');
+    expect(FRISE).toContain('{detailApercu !== null && sousLePoint !== null && sousLePoint.cle === apercu && (');
     expect(FRISE).toMatch(/\.fav-flottante\{position:absolute/);
     /**
      * ══ 🔴🔴 CE CAS EXIGEAIT L'INVERSE, ET LE VERDICT A CHANGÉ (lot FRISE-BULLE-ET-ENREGISTRER) ═══════════
@@ -325,11 +328,34 @@ describe('② la frise : ce qu’Arno a demandé, pièce par pièce', () => {
      * ⚠️ LA CRAINTE D'ALORS ÉTAIT MESURABLE, ET ELLE EST FAUSSE : la bulle est posée à `top:100%` du cadre,
      * donc SOUS la frise entière. Elle ne recouvre aucune carte — elle ne pouvait donc en masquer aucune.
      */
-    expect(FRISE).toMatch(/\.fav-flottante\{position:absolute;left:0;top:100%;z-index:7;max-width:40rem\}/);
+    /**
+     * ══ 🔴🔴 (Arno, 10/12/2026) LE VERDICT CHANGE UNE TROISIÈME FOIS, ET C'EST ARNO QUI LE DEMANDE ═════════════
+     *
+     * CE CAS EXIGEAIT : `.fav-flottante{position:absolute;left:0;top:100%;z-index:7;max-width:40rem}` — au bord
+     * gauche, sous TOUTE la frise, et cliquable. Arno : « que la fenêtre s'ouvre centrée depuis la position du point
+     * d'origine, mais juste en dessous, que l'on puisse avec le curseur balayer tous les points d'informations les
+     * uns après les autres sans que l'ouverture d'une fenêtre empêche de passer au point suivant ».
+     *
+     * 🔴 « JUSTE EN DESSOUS » DU POINT, C'EST PAR-DESSUS LES CARTES VOISINES : la crainte du lot FRISE-COMPACTE
+     * (« sous la souris, elle masquerait la carte suivante ») redevient donc VRAIE, et `pointer-events:none` revient
+     * avec elle — c'est ce qui laisse passer le curseur vers le point suivant. Ce que ce retour coûtait le 08/10
+     * (« on ne peut jamais cliquer dans la bulle ») est réglé autrement : ses actions sont dans la fenêtre épinglée
+     * par un clic, et la fenêtre de survol le dit en toutes lettres.
+     *
+     * 🔴 `top` ET `left` NE SONT PLUS EN FEUILLE : l'écran les pose, à partir du module pur `fenetreSousLePoint`.
+     */
+    expect(FRISE).toContain('.fav-flottante{position:absolute;left:0;z-index:9;width:max-content;max-width:min(22rem,calc(100% - 4px));pointer-events:none}');
+    expect(FRISE).not.toMatch(/\.fav-flottante\{[^}]*top:100%/);
+    expect(FRISE).toContain("el.style.left = `${gaucheDeLaFenetre(x, el.offsetWidth, cadre.clientWidth)}px`;");
+    expect(FRISE).toContain('style={{ top: `${haut}px` }}>');
     /* 🔴 DANS LE CADRE POSITIONNÉ, JAMAIS DANS LA PISTE, qui coupe ce qui dépasse. */
     const iPiste = FRISE.indexOf('<ol className="fav-piste"');
     const iFin = FRISE.indexOf('</ol>', iPiste);
-    expect(FRISE.indexOf('className="fav-flottante"')).toBeGreaterThan(iFin);
+    const iFenetre = FRISE.indexOf('<FenetreDuPoint e={detailApercu}');
+    expect(iFenetre).toBeGreaterThan(iFin);
+    /* …et avant la fin du cadre : le réservoir, qui suit le cadre, vient après elle */
+    expect(iFenetre).toBeLessThan(FRISE.indexOf('<div className="fav-reservoir"'));
+    expect(FRISE.split('<FenetreDuPoint ')).toHaveLength(2);
   });
 
   /**
@@ -1039,9 +1065,16 @@ describe('⑯ l’espace ne se déploie qu’à la demande, et se replie (Arno, 
   /**
    * 🔴 LE SURVOL NE DÉPLOIE PAS, ET LA PRIORITÉ EST ÉCRITE : quand on vient de cliquer, la souris n'a pas encore
    * quitté la carte, et c'est la bulle DÉPLOYÉE qui doit rester — pas la flottante par-dessus.
+   *
+   * 🔴🔴 (Arno, 10/12/2026) CE QUE CE CAS EXIGEAIT : `const detailApercu = detailFixe !== null ? null : etapeDe(apercu);`
+   * — une bulle fixée faisait taire TOUT survol, et tant qu'un point restait épinglé, passer sur ses voisins ne
+   * montrait plus rien. Arno demande « que l'on puisse avec le curseur balayer tous les points d'informations les uns
+   * après les autres ». La priorité tient toujours là où elle a un sens : pour LE point épinglé (`apercu !== fixe`),
+   * dont le contenu est déjà à l'écran. Les autres se balaient.
    */
-  it('🔴 la bulle fixée l’emporte sur la survolée', () => {
-    expect(FRISE).toContain('const detailApercu = detailFixe !== null ? null : etapeDe(apercu);');
+  it('🔴 la bulle fixée l’emporte sur la survolée — pour LE point épinglé, pas pour ses voisins', () => {
+    expect(FRISE).toContain('const detailApercu = apercu !== null && apercu !== fixe ? etapeDe(apercu) : null;');
+    expect(FRISE).not.toContain('const detailApercu = detailFixe !== null ? null');
   });
 });
 
