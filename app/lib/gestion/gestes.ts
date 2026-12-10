@@ -31,6 +31,8 @@ import { ORDRE_RATTACHES, sqlEvenementsRattaches } from './evenementRattache';
 import {
   /* 🔴🔴 LOT RATTACHEMENT-PONCTUEL, POINT 0 — les bornes et la note, décidées par le module PUR. */
   bornesEvenement, categorieValide, noteEvenement, urgenceValide, type EvenementDuMail,
+  /* 🔴🔴 (Arno, 10/12/2026) « Créer un événement » sans mail — la date de début, jugée par le module PUR. */
+  debutEvenement,
 } from './evenementQualite';
 import { anneeParis } from '../temps/paris';
 
@@ -153,6 +155,13 @@ export interface NouvelEvenement {
    * été modifié (relu par `concernesDepuisJson`). Absent : le comportement d'avant, à l'identique.
    */
   concernes?: unknown;
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — LA DATE DE DÉBUT, un jour civil `AAAA-MM-JJ` : aujourd'hui par
+   * défaut, jamais dans le futur (`debutEvenement`). C'est la date de début de RATTACHEMENT (`rattache_depuis`), pas l'ouverture,
+   * qui reste l'instant de la création. LUE UNIQUEMENT par `creerEvenementSansMail` : les deux créations depuis un mail
+   * l'ignorent — leur début est la date de leur mail.
+   */
+  debutLe?: string | null;
 }
 
 /**
@@ -192,7 +201,15 @@ export type { EvenementDuMail } from './evenementQualite';
 async function creerEvenementDansTransaction(
   q: RequeteTx, n: NouvelEvenement, auteur: Auteur, qualifie: boolean,
   /** 🔴 Arno (23/10/2026) — le mail d'origine et l'échange qu'il doit porter (`null` = tout mail), si la migration 410 est là. */
-  origine: { messageId: number | null; filId: number | null; disponible: boolean } = { messageId: null, filId: null, disponible: false },
+  origine: {
+    messageId: number | null; filId: number | null; disponible: boolean;
+    /**
+     * 🔴🔴 (Arno, 10/12/2026) PRÉSENT ⇒ L'ÉVÉNEMENT NAÎT SANS MAIL (bouton « Créer un événement » de la fiche du bien).
+     * `debutLe` : le jour de début choisi s'il PRÉCÈDE la création (`AAAA-MM-JJ`), sinon `null` = la création.
+     * ABSENT ⇒ les deux créations depuis un mail, mot pour mot celles d'avant.
+     */
+    sansMail?: { debutLe: string | null };
+  } = { messageId: null, filId: null, disponible: false },
 ): Promise<{ id: number; reference: string }> {
   const objet = texte(nettoyerObjet(texte(n.objet)));
   /**
@@ -253,13 +270,28 @@ async function creerEvenementDansTransaction(
       : [reference, objet, texte(n.demandeurNom), texte(n.demandeurEmail), texte(n.adresseLibre),
         auteur.id, auteur.libelle, null, bornes.closLe, noteEvenement(n.note)]);
   const id = rows[0].id;
-  await journaliser(q, 'evenement', id, 'ouverture', auteur, `carte ${reference} ouverte depuis un échange`);
+  /* 🔴🔴 (Arno, 10/12/2026) le journal dit D'OÙ la carte est née. ⚠️ Les deux phrases commencent par « carte <référence> ouverte » :
+     c'est à ce début que la reprise des ouvertures reconnaît la ligne de création (`repriseOuverturesRepo`, `SQL_CREATION`). */
+  await journaliser(q, 'evenement', id, 'ouverture', auteur, origine.sansMail === undefined
+    ? `carte ${reference} ouverte depuis un échange`
+    : `carte ${reference} ouverte depuis la fiche du bien, sans mail`);
   /**
    * 🔴🔴 Arno (23/10/2026) — LA DATE DE DÉBUT DE RATTACHEMENT : la date du mail d'origine (jamais dans le futur), sinon la date de
    * création. Distincte de l'ouverture (= la création) : elle ne sert qu'à dire quels mails du fil comptent dans l'événement
    * (`sqlDansUnePeriodeOuverte`), jamais aux statistiques. Écrite seulement si la migration 410 est appliquée.
    */
-  if (origine.disponible) {
+  if (origine.disponible && origine.sansMail !== undefined) {
+    /**
+     * 🔴🔴 (Arno, 10/12/2026) SANS MAIL : la date de début CHOISIE quand elle précède la création — le DÉBUT de ce jour, heure de
+     * Paris, pour que tous les mails du jour comptent (« à partir de cette date, incluse ») —, sinon la création, comme avant
+     * (« sans mail : la date de création »). `LEAST(…, ouvert_le)` : jamais après la création, quoi qu'on ait reçu.
+     */
+    await q(
+      `UPDATE gestion_evenement e
+          SET rattache_depuis = LEAST(coalesce(($2::date)::timestamp AT TIME ZONE 'Europe/Paris', e.ouvert_le), e.ouvert_le)
+        WHERE e.id = $1`,
+      [id, origine.sansMail.debutLe]);
+  } else if (origine.disponible) {
     await q(
       `UPDATE gestion_evenement e
           SET rattache_depuis = coalesce(
@@ -295,6 +327,7 @@ async function creerEvenementDansTransaction(
  * 🔴🔴 (Arno, 27/11/2026, 11h01) « si l'anonymat d'un événement n'est plus possible, le supprimer » : un événement ne s'ouvre JAMAIS sans
  * utilisateur. Les trois portes de création (échange, mail, Monga) passent par une session à compte (exigerCompteActif refuse toute session sans
  * compte depuis le 15/10/2026) ; ce refus est le verrou de dernier recours, côté serveur.
+ * 🔴🔴 (Arno, 10/12/2026) UNE QUATRIÈME PORTE, le bouton « Créer un événement » de la fiche du bien (`creerEvenementSansMail`) : même verrou.
  */
 export const MOTIF_OUVERTURE_SANS_AUTEUR = 'Un événement ne peut pas être ouvert sans utilisateur connecté : reconnectez-vous, puis recommencez. Rien n’est enregistré.';
 const sansAuteur = (auteur: Auteur): boolean => auteur.id === null || !Number.isSafeInteger(Number(auteur.id)) || Number(auteur.id) <= 0;
@@ -384,6 +417,56 @@ export async function affecter(
       motif: cible.evenementId === undefined ? MOTIF_LIEN_OUVERTURE : MOTIF_LIEN_RATTACHEMENT,
     });
     return { ok: true, evenementId, reference, monga };
+  });
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS PASSER PAR UN MAIL ═══════════════════════════════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « que l'on puisse créer un événement via un bouton “créer un événement” et que l'on
+ * ne soit pas obligé de passer par un mail pour le faire (… il faut conserver aussi cette technique actuelle) ».
+ *
+ * 🔴 LA CARTE NAÎT PAR LA MÊME FONCTION QUE LES DEUX CRÉATIONS DEPUIS UN MAIL (`creerEvenementDansTransaction`) : même
+ * référence au compteur, mêmes gardes (titre, type, urgence, clôture, note, utilisateur connecté), même ligne de
+ * journal, mêmes parties, mêmes personnes concernées. La seule différence est ce qui MANQUE : aucune affectation
+ * n'est écrite, puisqu'il n'y a pas de mail. Un mail pourra y être rattaché ensuite par les gestes existants
+ * (« Lier ce mail », l'encart Monga), sans rien de particulier.
+ *
+ * 🔴 UN ÉVÉNEMENT SANS MAIL TIENT À SON BIEN PAR SA PARTIE « LOT », ET PAR ELLE SEULE : sans elle il ne paraîtrait
+ * sur aucune fiche. Elle est donc EXIGÉE ici (et la migration 268, qui porte les parties, avec elle).
+ *
+ * 🔴 L'AUTEUR ET L'INSTANT SONT POSÉS PAR LE SERVEUR : `auteur` vient de la session (`auteurDeLaRequete`), l'ouverture
+ * est `now()` — rien de ce que le navigateur envoie n'y entre. La date de DÉBUT (`debutLe`) est la seule date saisie :
+ * un jour civil, jamais dans le futur ; elle devient la date de début de rattachement (`rattache_depuis`).
+ *
+ * ⚠️ LES REFUS SONT RENDUS AVANT LA TRANSACTION (lire, refuser, puis écrire) : rien n'est écrit par un refus.
+ */
+export const MOTIF_EVENEMENT_SANS_TITRE = 'Donnez un titre à l’événement.';
+export const MOTIF_EVENEMENT_SANS_BIEN = 'Un événement créé sans mail doit être rattaché à un bien.';
+export const MOTIF_EVENEMENT_SANS_PARTIES =
+  'La création d’un événement sans mail n’est pas encore installée sur cette base (mise à jour 268 à appliquer).';
+
+export async function creerEvenementSansMail(nouveau: NouvelEvenement, auteur: Auteur): Promise<Issue> {
+  if (sansAuteur(auteur)) return { ok: false, motif: MOTIF_OUVERTURE_SANS_AUTEUR };
+  if (texte(nettoyerObjet(texte(nouveau.objet))) === null) return { ok: false, motif: MOTIF_EVENEMENT_SANS_TITRE };
+  if (!(nouveau.parties ?? []).some((p) => p.sorte === 'lot' && texte(p.cle) !== null)) {
+    return { ok: false, motif: MOTIF_EVENEMENT_SANS_BIEN };
+  }
+  const jour = jourDeCreation();
+  const debut = debutEvenement(jour, nouveau.debutLe);
+  if (debut.refus !== null) return { ok: false, motif: debut.refus };
+  /* La même règle que la création elle-même (elle la rejouera) : ici elle REND son refus au lieu de le lever. */
+  const cloture = bornesEvenement(jour, nouveau.closLe);
+  if (cloture.refus !== null) return { ok: false, motif: cloture.refus };
+  // Sondées HORS transaction, comme toutes les sondes de ce fichier.
+  const qualifie = await evenementQualifieDisponible();
+  if (!qualifie) return { ok: false, motif: MOTIF_EVENEMENT_SANS_PARTIES };
+  const rattacheDispo = await rattacheDepuisDisponible();
+  return withTransaction(async (q) => {
+    const cree = await creerEvenementDansTransaction(q, nouveau, auteur, qualifie, {
+      messageId: null, filId: null, disponible: rattacheDispo, sansMail: { debutLe: debut.avantLaCreation },
+    });
+    return { ok: true, evenementId: cree.id, reference: cree.reference };
   });
 }
 

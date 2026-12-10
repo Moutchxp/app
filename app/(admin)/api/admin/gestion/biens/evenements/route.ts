@@ -1,5 +1,9 @@
 import 'server-only';
 import { exigerCompteActif } from '../../../../../../lib/admin/garde';
+import { auteurDeLaRequete } from '../../../../../../lib/gestion/auteur';
+import {
+  contexteCreationSurLeBien, creerEvenementSurLeBien, MOTIF_BIEN_INCONNU,
+} from '../../../../../../lib/gestion/evenementSurLeBien';
 import { evenementsDuBien, friseDeLEvenement } from '../../../../../../lib/gestion/mongaEtapeRepo';
 import { ouvreursDesEvenements } from '../../../../../../lib/gestion/ouvreurEvenementRepo';
 
@@ -26,9 +30,21 @@ export const runtime = 'nodejs';
 export async function GET(request: Request): Promise<Response> {
   const refus = await exigerCompteActif(request, 'gestion');
   if (refus) return refus;
-  const cle = (new URL(request.url).searchParams.get('bien') ?? '').trim();
+  const url = new URL(request.url);
+  const cle = (url.searchParams.get('bien') ?? '').trim();
   if (cle === '') return Response.json({ erreur: 'Bien attendu.' }, { status: 400 });
   try {
+    /**
+     * 🔴🔴 (Arno, 10/12/2026) `?creation=1` — CE QUE LA FENÊTRE « CRÉER UN ÉVÉNEMENT » DOIT SAVOIR AVANT D'ÉCRIRE : le libellé
+     * du bien, ses propriétaires en cours, et si le type et l'urgence sont installés (migration 268). LECTURE SEULE.
+     * Sans ce paramètre, la réponse est celle d'avant, au caractère près.
+     */
+    if (url.searchParams.get('creation') !== null) {
+      const contexte = await contexteCreationSurLeBien(cle);
+      return contexte === null
+        ? Response.json({ erreur: MOTIF_BIEN_INCONNU }, { status: 404 })
+        : Response.json({ etat: 'ok', ...contexte }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const evenements = await evenementsDuBien(cle);
     // 🔴🔴 (Arno, 27/11/2026, 09h48) qui a ouvert chaque événement (la règle commune)
     const ouvreurs = await ouvreursDesEvenements(evenements.map((e) => e.id));
@@ -65,5 +81,43 @@ export async function GET(request: Request): Promise<Response> {
   } catch (e) {
     console.error('[gestion/biens/evenements] lecture impossible', e);
     return Response.json({ erreur: 'Lecture impossible : erreur interne du serveur.' }, { status: 503 });
+  }
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) `POST` — « CRÉER UN ÉVÉNEMENT » DEPUIS LA FICHE DU BIEN, SANS MAIL ═══════════════════════
+ *
+ * Arno : « que l'on puisse créer un événement via un bouton “créer un événement” et que l'on ne soit pas obligé de
+ * passer par un mail pour le faire ». Corps : `{ bien: "<clé du lot>", nouveau: { objet, categorie, urgence, debutLe,
+ * closLe, note, concernes? } }` — les champs du formulaire partagé, plus la date de début.
+ *
+ * 🔴 L'AUTEUR VIENT DE LA SESSION (`auteurDeLaRequete`), L'INSTANT DE L'HORLOGE DU SERVEUR : rien, dans le corps, ne
+ * peut dire qui crée ni quand. Les parties (bien, propriétaire, locataire) sont lues par le serveur sur la clé du bien.
+ *
+ * 🔴 UN REFUS EST UNE RÉPONSE 409 QUI DIT POURQUOI (titre manquant, date de début dans le futur, clôture avant la
+ * création, session sans compte) et RIEN n'est écrit ; un bien inconnu rend 404.
+ *
+ * 🔒 `exigerCompteActif` relit le compte en base ; le proxy refuse déjà ce verbe à un observateur (garde centrale).
+ */
+export async function POST(request: Request): Promise<Response> {
+  const refus = await exigerCompteActif(request, 'gestion');
+  if (refus) return refus;
+  let corps: { bien?: unknown; nouveau?: unknown };
+  try { corps = (await request.json()) as typeof corps; }
+  catch { return Response.json({ erreur: 'Demande illisible.' }, { status: 422 }); }
+  const cle = typeof corps.bien === 'string' ? corps.bien.trim().slice(0, 64) : '';
+  if (cle === '') return Response.json({ erreur: 'Bien attendu.' }, { status: 400 });
+  if (typeof corps.nouveau !== 'object' || corps.nouveau === null) {
+    return Response.json({ erreur: 'Donnez un titre à l’événement.' }, { status: 400 });
+  }
+  try {
+    const issue = await creerEvenementSurLeBien(cle, corps.nouveau, await auteurDeLaRequete(request));
+    if (!issue.ok) {
+      return Response.json({ erreur: issue.motif }, { status: issue.motif === MOTIF_BIEN_INCONNU ? 404 : 409 });
+    }
+    return Response.json({ ok: true, evenementId: issue.evenementId, reference: issue.reference });
+  } catch (e) {
+    console.error('[gestion/biens/evenements] création impossible', e);
+    return Response.json({ erreur: 'Création impossible : erreur interne du serveur.' }, { status: 503 });
   }
 }

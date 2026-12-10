@@ -1649,6 +1649,14 @@ function VueLot({
    * puisque deux gestes de suite sur le MÊME événement doivent provoquer deux relectures.
    */
   const [signalEvenement, setSignalEvenement] = useState(0);
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — le bouton vit dans l'historique, la frise neuve dans le bloc
+   * « Événements » juste au-dessus : ces deux valeurs les relient. `creations` fait relire le bloc ; `evenementCree` est
+   * l'événement sur lequel la fiche se pose. Un compteur À PART de `signalEvenement` : celui-là part du bloc lui-même à
+   * chaque clôture ou réouverture, et s'en servir ferait relire deux fois sa liste à chaque geste sur une frise.
+   */
+  const [creations, setCreations] = useState(0);
+  const [evenementCree, setEvenementCree] = useState<number | null>(null);
   const ancreVie = useRef<HTMLDivElement | null>(null);
   // Arno (21/10/2026) — le bail en cours du bien : le bouton discret « Envoyer à ADHOC & MONGA » de l'en-tête.
   const bailEnCours = useBauxEnCoursDesBiens([Number(f.id)])[String(Number(f.id))];
@@ -1941,12 +1949,23 @@ function VueLot({
         * « Événements », lui, se relit tout seul — il est le plus proche du geste.
         */}
       <EvenementsDuBien lotCle={f.numero} onOuvrirFil={onOuvrirFil} evenementVise={evenementVise}
+        signalRelire={creations} evenementAMontrer={evenementCree}
         onEtatEvenement={() => { setSignalEvenement((n) => n + 1); onEtatEvenement?.(); }} />
 
       <div ref={ancreVie}>
         <HistoriqueDuBien
           key={filtreVie}
           signalRelire={signalEvenement}
+          /* 🔴🔴 (Arno, 10/12/2026) « Créer un événement » sans mail : le bloc « Événements » est relu (la frise neuve y paraît,
+             et la fiche s'y pose), l'historique redemande ses événements et ses lignes (le choix « Un événement », les
+             pastilles), et la fiche est relue (la bande orange) — les trois lectures qu'une clôture ou une réouverture
+             déclenche déjà. */
+          onEvenementCree={(id) => {
+            setEvenementCree(id);
+            setCreations((n) => n + 1);
+            setSignalEvenement((n) => n + 1);
+            onEtatEvenement?.();
+          }}
           lotCle={f.numero}
           /* 🔴 LOT SUGGESTIONS-DANS-TOUS-COMPOSEURS-DEPUIS-BIEN — les réponses de l'historique proposent les contacts du bien. */
           lotId={f.id}

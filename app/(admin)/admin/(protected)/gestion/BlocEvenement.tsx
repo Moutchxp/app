@@ -13,7 +13,10 @@ import { ChoisirEvenement } from './ChoisirEvenement';
 import {
   bornesEvenement, NOTE_EVENEMENT_MAX, TYPES_EVENEMENT, NIVEAUX_URGENCE,
   motCategorie, motUrgence, type EvenementDuMail,
+  /* 🔴🔴 (Arno, 10/12/2026) « Créer un événement » sans mail — la date de début, jugée par le module PUR. */
+  debutEvenement,
 } from '../../../../lib/gestion/evenementQualite';
+import { AIDE_DATE_DE_DEBUT, MOT_DATE_DE_DEBUT } from '../../../../lib/gestion/evenementSansMail';
 /* 🔴 LE JOUR D'AUJOURD'HUI À PARIS, par la fonction PURE qui le dit déjà dans ce dépôt — jamais `toISOString()`,
    qui rend le jour UTC et change de date une heure par nuit. */
 import { jourParis } from '../../../../lib/gestion/historiqueBien';
@@ -344,7 +347,21 @@ export function ChampsEvenement({
   titre, onTitre, categorie, onCategorie, urgence, onUrgence, qualifieDisponible, libellesDesBiens,
   closLe, onClosLe, note, onNote, bienCles, concernes = null, onConcernes,
   enBlocs = false, proprietaires = [], jourReference = null, mentionPremierMail = false,
+  debutLe = '', onDebutLe,
 }: {
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — LA DATE DE DÉBUT ═════════════════════════════════════
+   *
+   * « Date de début : aujourd'hui par défaut, modifiable, refusée si dans le futur. » Le champ n'est rendu QUE si
+   * `onDebutLe` est fourni, c'est-à-dire par la fenêtre du bouton « Créer un événement » de la fiche du bien. Les
+   * écrans qui créent depuis un mail ne le passent pas : pour eux le début est la date du mail, et ce formulaire est
+   * EXACTEMENT celui d'avant.
+   *
+   * ⚠️ CE N'EST PAS LA DATE D'OUVERTURE, qui reste l'instant de la création (Arno, 23/10/2026) : la ligne « Date
+   * d'ouverture — à la création (automatique) » est toujours là, juste en dessous.
+   */
+  debutLe?: string;
+  onDebutLe?: (v: string) => void;
   titre: string;
   onTitre: (v: string) => void;
   categorie: string;
@@ -396,6 +413,22 @@ export function ChampsEvenement({
   /* 🔴 LE REFUS EST DIT ICI, SOUS LES DEUX CHAMPS QU'IL CONCERNE — et c'est le module PUR qui le formule. */
   /* 🔴 Arno (23/10/2026, option A) — l'ouverture est l'instant de la création : la clôture se juge contre aujourd'hui. */
   const refus = bornesEvenement(jourParis(new Date()), closLe).refus;
+  /* 🔴🔴 (Arno, 10/12/2026) LA DATE DE DÉBUT — rendue seulement pour la création sans mail (`onDebutLe`). Le navigateur
+     borne le calendrier à aujourd'hui (`max`), le module pur dit le refus, et le serveur le rejuge de son côté. */
+  const aujourdhui = jourParis(new Date());
+  const champDebut = onDebutLe === undefined ? null : (
+    <>
+      <label className="bev-champ" data-debut-evenement="">
+        <span className="bev-label">{MOT_DATE_DE_DEBUT}</span>
+        <input className="bev-saisie" type="date" value={debutLe} max={aujourdhui}
+          onChange={(e) => onDebutLe(e.target.value)} />
+        <span className="bev-note">{AIDE_DATE_DE_DEBUT}</span>
+      </label>
+      {debutEvenement(aujourdhui, debutLe).refus !== null && (
+        <p className="bev-refus" role="alert">{debutEvenement(aujourdhui, debutLe).refus}</p>
+      )}
+    </>
+  );
   const parties = bienCles !== undefined && bienCles.length > 0 && onConcernes !== undefined ? (
     <LocatairesConcernes bienCles={bienCles} libellesDesBiens={libellesDesBiens} valeur={concernes} onChange={onConcernes}
       proprietaires={proprietaires} jour={jourReference} />
@@ -413,6 +446,7 @@ export function ChampsEvenement({
             <input className="bev-saisie" value={titre} onChange={(e) => onTitre(e.target.value)}
               placeholder="Ce dont il s’agit, en une ligne" />
           </label>
+          {champDebut}
           <div className="bev-deux">
 <div className="bev-champ" data-ouverture-auto="">
               <span className="bev-label">Date d’ouverture</span>
@@ -490,6 +524,7 @@ export function ChampsEvenement({
 
           ⚠️ LA CLÔTURE EST FACULTATIVE, ET SON ABSENCE EST DITE : sans ce mot, un champ de date vide se lit
           comme un champ qu'on a oublié de remplir. */}
+      {champDebut}
       <div className="bev-deux">
 <div className="bev-champ" data-ouverture-auto="">
             <span className="bev-label">Date d’ouverture</span>

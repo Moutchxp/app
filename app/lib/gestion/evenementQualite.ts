@@ -332,6 +332,46 @@ export function bornesEvenement(ouvertLeBrut: unknown, closLeBrut: unknown): Bor
   return { ouvertLe, closLe, refus: null };
 }
 
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — LA DATE DE DÉBUT. PUR.
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+   DEMANDE : « Date de début : aujourd'hui par défaut, modifiable, refusée si dans le futur (contrôle serveur aussi). »
+
+   🔴 CE N'EST PAS LA DATE D'OUVERTURE. Depuis la décision d'Arno du 23/10/2026 (option A), l'ouverture d'un événement
+   est l'instant de sa CRÉATION et ne se saisit plus (`ouvertureEvenement.ts`). La date de début est la SECONDE date
+   du même jour de décision : la « date de début de rattachement » (`gestion_evenement.rattache_depuis`, migration
+   410). Pour un événement créé depuis un mail, c'est la date du mail ; « sans mail : la date de création » — et
+   c'est ce défaut que le bouton laisse corriger vers le passé. Elle dit à partir de quel jour les mails du bien
+   portent « Événement en cours » ; ni la carte Ouverture ni les statistiques ne la lisent.
+
+   ⚠️ UN CHAMP VIDÉ VAUT « AUJOURD'HUI » (le défaut), comme une clôture vidée vaut « non renseignée ». Une valeur
+   présente mais illisible est REFUSÉE : la remplacer en silence par aujourd'hui daterait le début ailleurs que là où
+   la personne l'a écrit. */
+
+/** Les deux refus, en toutes lettres. */
+export const MOT_DEBUT_DANS_LE_FUTUR = 'La date de début ne peut pas être dans le futur.';
+export const MOT_DEBUT_ILLISIBLE = 'La date de début n’est pas une date lisible.';
+
+export interface DebutEvenement {
+  /** Le jour de début retenu (`AAAA-MM-JJ`), ou `null` = le jour de la création. */
+  debutLe: string | null;
+  /** Le même jour, SEULEMENT s'il précède la création : c'est lui qui s'écrit ; `null` = rien à écrire (la création). */
+  avantLaCreation: string | null;
+  /** `null` = rien à redire. Sinon, la phrase à afficher, et RIEN n'est écrit. */
+  refus: string | null;
+}
+
+/** La date de début d'un événement créé sans mail, jugée contre le jour de la création (`AAAA-MM-JJ`, heure de Paris). PUR. */
+export function debutEvenement(jourCreation: string, brut: unknown): DebutEvenement {
+  const vide = brut === null || brut === undefined || (typeof brut === 'string' && brut.trim() === '');
+  if (vide) return { debutLe: null, avantLaCreation: null, refus: null };
+  const jour = jourCivil(brut);
+  if (jour === null) return { debutLe: null, avantLaCreation: null, refus: MOT_DEBUT_ILLISIBLE };
+  if (jour > jourCreation) return { debutLe: jour, avantLaCreation: null, refus: MOT_DEBUT_DANS_LE_FUTUR };
+  return { debutLe: jour, avantLaCreation: jour < jourCreation ? jour : null, refus: null };
+}
+
 /**
  * La note retenue : tronquée au plafond, ou `null`. PUR.
  *

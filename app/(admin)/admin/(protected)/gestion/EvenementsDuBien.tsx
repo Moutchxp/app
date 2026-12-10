@@ -91,8 +91,22 @@ interface EvenementDuBien {
 }
 
 export function EvenementsDuBien({
-  lotCle, onGeste, onOuvrirFil, onEtatEvenement, evenementVise = null,
+  lotCle, onGeste, onOuvrirFil, onEtatEvenement, evenementVise = null, signalRelire = 0, evenementAMontrer = null,
 }: {
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — LA FRISE NEUVE PARAÎT TOUT DE SUITE ═════════════════
+   *
+   * Le bouton vit dans l'historique du bien, juste en dessous ; ce bloc ne peut pas savoir qu'un événement vient de
+   * naître. `signalRelire` est un compteur que la fiche fait avancer à chaque création : il fait RELIRE la liste, et
+   * l'événement neuf — en cours, donc déplié avec sa frise — entre en tête. `evenementAMontrer` est son identifiant :
+   * la fiche s'y pose UNE fois, pour qu'on le voie sans chercher (le bouton est plus bas que le bloc).
+   *
+   * ⚠️ UN COMPTEUR À PART, et non le signal « l'état d'un événement a changé » : celui-là part de CE bloc à chaque
+   * clôture ou réouverture, et s'en servir ici ferait relire deux fois la liste à chaque geste sur une frise.
+   * ⚠️ ABSENTS ⇒ ce bloc est exactement celui d'avant.
+   */
+  signalRelire?: number;
+  evenementAMontrer?: number | null;
   /** La clé WIPPIMMO du lot — la même identité que l'historique juste en dessous. */
   lotCle: string;
   onGeste?: (message: string) => void;
@@ -152,7 +166,8 @@ export function EvenementsDuBien({
     }
   }, [lotCle]);
 
-  useEffect(() => { void charger(); }, [charger]);
+  /* 🔴🔴 (Arno, 10/12/2026) `signalRelire` : un événement vient d'être créé par le bouton de la fiche — la liste est relue. */
+  useEffect(() => { void charger(); }, [charger, signalRelire]);
 
   /**
    * « Rouvrir » : la carte « Réouverture » par la route de la frise — le geste qui existait déjà (Réouverture, lot
@@ -303,6 +318,21 @@ export function EvenementsDuBien({
     pose.current = true;
     el.scrollIntoView({ block: 'start' });
   }, [evenementVise, evenements, deplies, historiqueDeplies]);
+
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) SE POSER SUR L'ÉVÉNEMENT QUI VIENT D'ÊTRE CRÉÉ — une fois par événement créé (le verrou est son
+   * identifiant, pas un booléen : on peut en créer deux de suite), et seulement quand sa frise est montée (il est déplié),
+   * pour la même raison que ci-dessus : la page cesse alors de bouger sous le défilement. Sans animation, comme ci-dessus.
+   */
+  const montre = useRef<number | null>(null);
+  useEffect(() => {
+    if (evenementAMontrer === null || montre.current === evenementAMontrer || evenements === null) return;
+    if (!deplies.has(evenementAMontrer)) return;
+    const el = ancres.current.get(evenementAMontrer);
+    if (el === null || el === undefined) return;
+    montre.current = evenementAMontrer;
+    el.scrollIntoView?.({ block: 'start' });
+  }, [evenementAMontrer, evenements, deplies]);
 
   /**
    * ══ 🔴🔴 LOT EVENEMENT-MINIMALISTE, POINT 1 — LES TROIS BOUTONS D'ÉTAT SONT RETIRÉS ═════════════════════════
