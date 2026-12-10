@@ -177,8 +177,23 @@ export function EvenementsDuBien({
    * au plus ancien : intitulé, type, périodes, nombre de réouvertures. Chaque événement s'ouvre pour afficher sa frise complète […]
    * en lecture seule. » Et « Rouvrir », avec confirmation : une NOUVELLE période, datée du jour.
    */
-  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
-  const [historiqueDeplies, setHistoriqueDeplies] = useState<ReadonlySet<number>>(new Set());
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) L'HISTORIQUE DES ÉVÉNEMENTS EST DÉPLIÉ À L'OUVERTURE DE LA FICHE ══════════════════════════════
+   * DEMANDE D'ARNO, mot pour mot : « Enfin, la ou les lignes d'événements dans un historique de bien doivent être déployées
+   * par défaut. » Et, à la question posée sur les événements clos : « on GARDE le repli « Historique des événements (N) »,
+   * mais il s'affiche DÉPLIÉ par défaut ».
+   *   · le repli est ouvert à l'arrivée ;
+   *   · chaque événement qu'il porte est déplié : ses périodes, sa frise complète en lecture seule, « Rouvrir » ;
+   *   · on les replie toujours à la main, et ce qu'on a replié le RESTE quand le bloc se relit (après un geste) ; un événement
+   *     qui entre dans l'Historique plus tard (on vient de le clore) y arrive déplié, comme les autres.
+   * D'où un ensemble des événements REPLIÉS À LA MAIN (vide au départ) — et non plus celui des événements dépliés.
+   * CE QUE C'ÉTAIT : le repli fermé, et chaque événement fermé, ouverts au clic (décision du 23/10/2026 : « Une ligne repliée
+   * “Historique des événements (N)” »).
+   * ⚠️ LA FICHE REMONTE CE BLOC À CHAQUE BIEN OUVERT (elle repasse par « Chargement… », `Annuaire.tsx`) : « à l'ouverture de
+   * la page » est donc l'état initial, sans effet à écrire.
+   */
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(true);
+  const [historiqueReplies, setHistoriqueReplies] = useState<ReadonlySet<number>>(new Set());
   const [aRouvrir, setARouvrir] = useState<EvenementDuBien | null>(null);
   const [refusRouvrir, setRefusRouvrir] = useState<string | null>(null);
   /** 🔴🔴 (Arno, 10/12/2026) la fenêtre « Créer un événement » (sans mail) est-elle ouverte, et le compte rendu de la dernière création. */
@@ -323,10 +338,12 @@ export function EvenementsDuBien({
     const ouverts = new Set(evenements.filter((e) => !e.clos).map((e) => e.id));
     if (evenementVise !== null && evenements.some((e) => e.id === evenementVise && !e.clos)) ouverts.add(evenementVise);
     setDeplies(ouverts);
-    /* Arno (23/10/2026) — un événement visé mais CLOS vit dans l'Historique : on l'y déplie. */
+    /* Arno (23/10/2026) — un événement visé mais CLOS vit dans l'Historique : on l'y déplie.
+       🔴🔴 (Arno, 10/12/2026) il l'est déjà par défaut ; s'il avait été replié à la main, on le rouvre — et lui seul : les
+       autres gardent l'état qu'on leur a donné. */
     if (evenementVise !== null && evenements.some((e) => e.id === evenementVise && e.clos)) {
       setHistoriqueOuvert(true);
-      setHistoriqueDeplies(new Set([evenementVise]));
+      setHistoriqueReplies((x) => { if (!x.has(evenementVise)) return x; const n = new Set(x); n.delete(evenementVise); return n; });
     }
   }, [evenements, evenementVise]);
 
@@ -351,12 +368,16 @@ export function EvenementsDuBien({
   useEffect(() => {
     /* ⚠️ ON ATTEND QUE L'ÉVÉNEMENT SOIT DÉPLIÉ : sa frise se monte alors, et la page cesse de bouger sous le
        défilement. Mesuré sans cette garde : on arrivait 30 px trop bas, le titre du bloc rogné. */
-    if (pose.current || evenementVise === null || evenements === null || !(deplies.has(evenementVise) || historiqueDeplies.has(evenementVise))) return;
+    if (pose.current || evenementVise === null || evenements === null) return;
+    /* (Arno, 10/12/2026) un événement de l'Historique est déplié tant qu'on ne l'a pas replié à la main, repli ouvert */
+    const deplieDansLHistorique = historiqueOuvert && !historiqueReplies.has(evenementVise)
+      && evenements.some((e) => e.id === evenementVise && e.clos);
+    if (!(deplies.has(evenementVise) || deplieDansLHistorique)) return;
     const el = ancres.current.get(evenementVise);
     if (el === null || el === undefined) return;
     pose.current = true;
     el.scrollIntoView({ block: 'start' });
-  }, [evenementVise, evenements, deplies, historiqueDeplies]);
+  }, [evenementVise, evenements, deplies, historiqueOuvert, historiqueReplies]);
 
   /**
    * 🔴🔴 (Arno, 10/12/2026) SE POSER SUR L'ÉVÉNEMENT QUI VIENT D'ÊTRE CRÉÉ — une fois par événement créé (le verrou est son
@@ -553,12 +574,13 @@ export function EvenementsDuBien({
             <ul className="evb-liste evb-liste--histo">
               {historique.map((e) => {
                 const periodes = e.periodes ?? [];
-                const deplie = historiqueDeplies.has(e.id);
+                /* 🔴🔴 (Arno, 10/12/2026) déplié par défaut : il ne l'est pas s'il a été replié à la main. */
+                const deplie = !historiqueReplies.has(e.id);
                 const derniere = periodes[periodes.length - 1];
                 return (
                   <li key={e.id} className="evb-item evb-item--clos" data-evenement-historique={e.id} ref={(el) => { ancres.current.set(e.id, el); }}>
                     <button type="button" className="evb-tete" aria-expanded={deplie}
-                      onClick={() => setHistoriqueDeplies((x) => { const n = new Set(x); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>
+                      onClick={() => setHistoriqueReplies((x) => { const n = new Set(x); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>
                       <span className="evb-objet">{e.objet}</span>
                       <span className="evb-bas">
                         <span className="evb-ref">{e.reference}</span>

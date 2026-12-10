@@ -413,9 +413,9 @@ describe('🔴 ce qui ne bouge pas', () => {
     evenements = [A, C];
     frises[12] = { etapes: [monga(700, 'MNG-24000')], retirees: [retiree(701, '_TEST')], deliees: ['MNG-24001'] };
     await monter();
-    await clic(hote.querySelector('.evb-histo-tete'));
-    await clic(hote.querySelector('[data-evenement-historique] .evb-tete'));
+    /* 🔴🔴 (Arno, 10/12/2026) l'Historique et ses événements sont dépliés dès l'arrivée : plus de clic pour les ouvrir. */
     const clos = hote.querySelector('[data-evenement-historique]') as HTMLElement;
+    expect(clos.querySelector('.evb-tete')?.getAttribute('aria-expanded')).toBe('true');
     expect(clos.querySelector('section.fav')?.getAttribute('data-lecture-seule')).toBe('oui');
     expect(clos.textContent).not.toContain('Retirés de la frise');
     expect(clos.textContent).not.toContain(INTERVENTIONS);

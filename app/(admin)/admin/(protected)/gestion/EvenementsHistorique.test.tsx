@@ -82,23 +82,25 @@ describe('🔴 la clôture : une modale, avec les mots d’Arno', () => {
 });
 
 describe('🔴 la fiche : un événement clos quitte la liste et vit dans l’Historique des événements', () => {
-  it('la liste ne garde que l’événement en cours (sa frise) ; le compteur dit les en cours ; l’Historique est replié', async () => {
+  /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : CE QUE CE CAS EXIGEAIT : « l'Historique est replié » — aucun événement clos visible à l'arrivée. */
+  it('la liste ne garde que l’événement en cours (sa frise) ; le compteur dit les en cours ; l’Historique est DÉPLIÉ', async () => {
     await rendreBloc();
     expect(q('#evb-titre')?.textContent).toBe('Événements 1');
     expect([...container.querySelectorAll('.evb-liste:not(.evb-liste--histo) > .evb-item .evb-ref')].map((e) => e.textContent)).toEqual(['GES-2026-000001']);
     expect(q('[data-historique-evenements] .evb-histo-tete')?.textContent).toBe('▶Historique des événements (1)');
-    expect(q('[data-evenement-historique]')).toBeNull();
+    expect(q('[data-historique-evenements] .evb-histo-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(q('[data-evenement-historique]')).not.toBeNull();
   });
 
   it('déplié : intitulé, type, périodes, réouvertures ; ouvert : qui a clos et quand, et la frise COMPLÈTE en lecture seule', async () => {
     await rendreBloc();
-    await clic(q('.evb-histo-tete'));
+    /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : le repli et la ligne ne s'ouvrent plus d'un clic : ils le sont. */
     const ligne = q('[data-evenement-historique="2"]')!;
     expect(ligne.querySelector('.evb-objet')?.textContent).toBe('Volet roulant bloqué');
     expect(ligne.querySelector('[data-type-evenement]')?.textContent).toBe('Travaux');
     expect(ligne.querySelector('[data-periodes]')?.textContent).toBe('du 01/03/2026 au 02/04/2026 · du 05/06/2026 au 01/07/2026');
     expect(ligne.querySelector('[data-reouvertures]')?.textContent).toBe('1 réouverture');
-    await clic(ligne.querySelector('.evb-tete'));
+    expect(ligne.querySelector('.evb-tete')?.getAttribute('aria-expanded')).toBe('true');
     expect([...ligne.querySelectorAll('[data-liste-periodes] li')].map((l) => l.textContent)).toEqual([
       'Période 1 — du 01/03/2026 au 02/04/2026 : ouvert le 01/03/2026 à 09:00 par arno@exemple.test, clos le 02/04/2026 à 17:24 par lea@exemple.test.',
       'Période 2 — du 05/06/2026 au 01/07/2026 : rouvert le 05/06/2026 à 08:10 par arno@exemple.test, clos le 01/07/2026 à 18:00 par arno@exemple.test.',
@@ -114,8 +116,7 @@ describe('🔴 la fiche : un événement clos quitte la liste et vit dans l’Hi
   it('« Rouvrir » → modale ; « Rouvrir » pose une carte Réouverture (datée du jour par la route) et la fiche se relit', async () => {
     const etat = vi.fn();
     await act(async () => { root.render(createElement(EvenementsDuBien, { lotCle: '219', onEtatEvenement: etat })); }); await attendre();
-    await clic(q('.evb-histo-tete'));
-    await clic(q('[data-evenement-historique="2"] .evb-tete'));
+    /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : « Rouvrir » est là sans clic. */
     await clic(q('[data-rouvrir="2"]'));
     expect(q('.mis-boite')?.textContent).toContain('Une nouvelle période commencera aujourd’hui.');
     const lectures = () => appels.filter((a) => a.url.startsWith('/api/admin/gestion/biens/evenements')).length;
@@ -140,7 +141,7 @@ describe('l’en-tête de l’événement : « ouvert par … »', () => {
     evenements = [{ ...OUVERT, ouvreur: { sorte: 'utilisateur', cle: 'u2', nom: 'Arnaud JOREL' } },
       { ...CLOS, ouvreur: { sorte: 'automatique', cle: 'auto' } }];
     await rendreBloc();
-    await clic(q('.evb-histo-tete')); // l'historique (événements clos) se déplie
+    /* l'historique (événements clos) est déplié dès l'arrivée (Arno, 10/12/2026) */
     const lus = [...document.querySelectorAll('[data-evb-ouvert-par]')].map((x) => x.textContent);
     expect(lus).toEqual(['ouvert par Arnaud JOREL', 'ouvert automatiquement']);
     expect(document.querySelector('[data-evb-ouvert-par]')!.parentElement!.textContent).toMatch(/GES-2026-000001 · en cours · ouvert le 23\/09\/2026 · ouvert par Arnaud JOREL/);

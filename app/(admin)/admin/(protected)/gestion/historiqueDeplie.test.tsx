@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
+import { EvenementsDuBien } from './EvenementsDuBien';
+
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) L'HISTORIQUE DES ÉVÉNEMENTS EST DÉPLIÉ À L'OUVERTURE DE LA FICHE — POINT 6 ══════════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « Enfin, la ou les lignes d'événements dans un historique de bien doivent être déployées par
+ * défaut. » Et, sur les événements clos : « on GARDE le repli « Historique des événements (N) », mais il s'affiche DÉPLIÉ par
+ * défaut ».
+ *
+ * Le VRAI bloc « Événements », routes simulées (rien n'est écrit, tout est « _TEST ») :
+ *   · à l'arrivée, le repli est ouvert, et chaque événement clos qu'il porte est déplié — ses périodes, sa frise complète en
+ *     lecture seule, « Rouvrir » ;
+ *   · on les replie toujours à la main, et ce qu'on a replié le reste quand le bloc se relit ; un événement qui entre dans
+ *     l'Historique plus tard y arrive déplié ;
+ *   · rien n'est retiré.
+ */
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const json = (corps: unknown) => ({ ok: true, status: 200, json: async () => corps }) as unknown as Response;
+
+const EVT = (id: number, objet: string, ouvertLe: string, closLe: string | null) => ({
+  id, reference: `GES-2026-0000${id}`, objet, etat: 'a_traiter', ouvertLe, traiteLe: null, closLe, clos: closLe !== null,
+  nbEtapes: 1, derniereEtapeType: null, derniereEtapeLe: null, mongaRefs: [], urgence: 'normale', categorie: 'travaux',
+  ouvreur: { sorte: 'utilisateur', cle: 'u2', nom: '_TEST Collaborateur' },
+  periodes: [{ du: ouvertLe, au: closLe, ouvertLe, ouvertPar: '_TEST Collaborateur', closLe, closPar: closLe === null ? null : '_TEST Collaborateur' }],
+});
+const EN_COURS = EVT(40, '_TEST en cours', '2026-12-10T17:56:37+01:00', null);
+const CLOS_1 = EVT(11, '_TEST clos 1 — volet', '2026-11-02T09:00:00+01:00', '2026-11-20T12:00:00+01:00');
+const CLOS_2 = EVT(12, '_TEST clos 2 — interphone', '2026-10-05T09:00:00+02:00', '2026-10-28T12:00:00+01:00');
+
+let hote: HTMLDivElement;
+let racine: Root;
+let evenements: unknown[];
+let frises: string[];
+
+beforeEach(() => {
+  hote = document.createElement('div'); document.body.appendChild(hote); racine = createRoot(hote);
+  Element.prototype.scrollIntoView = vi.fn();
+  evenements = [EN_COURS, CLOS_1, CLOS_2];
+  frises = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const u = String(url);
+    if (u.startsWith('/api/admin/gestion/biens/evenements')) return json({ etat: 'ok', evenements });
+    if ((init?.method ?? 'GET') !== 'GET') return json({ ok: true, etat: 'ok' });
+    const f = /\/evenements\/(\d+)\/frise/.exec(u);
+    if (f) { frises.push(f[1]); return json({ etat: 'ok', ouvert: f[1] === '40', ouvertLe: EN_COURS.ouvertLe, etapes: [] }); }
+    return json({ etat: 'ok' });
+  }));
+});
+afterEach(() => { act(() => racine.unmount()); hote.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+const attendre = async () => { await act(async () => { for (let i = 0; i < 25; i++) await Promise.resolve(); }); };
+const monter = async (props: Record<string, unknown> = {}) => {
+  await act(async () => { racine.render(createElement(EvenementsDuBien, { lotCle: '900', onEvenementCree: vi.fn(), ...props } as never)); });
+  await attendre();
+};
+const clic = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await attendre(); };
+const repli = () => hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
+const ligne = (id: number) => hote.querySelector(`[data-evenement-historique="${id}"]`) as HTMLElement | null;
+const tete = (id: number) => ligne(id)?.querySelector('.evb-tete') as HTMLButtonElement;
+
+describe('🔴🔴 à l’arrivée : le repli est ouvert, et chaque événement clos est déplié', () => {
+  it('le repli « Historique des événements (N) » est là, et OUVERT', async () => {
+    await monter();
+    expect(repli().textContent).toBe('▶Historique des événements (2)');
+    expect(repli().getAttribute('aria-expanded')).toBe('true');
+    expect(repli().querySelector('.evb-triangle')?.classList.contains('evb-triangle--ouvert')).toBe(true);
+    expect(hote.querySelectorAll('[data-evenement-historique]')).toHaveLength(2);
+  });
+
+  it('chaque événement clos est DÉPLIÉ : ses périodes, sa frise complète en lecture seule, « Rouvrir »', async () => {
+    await monter();
+    for (const e of [CLOS_1, CLOS_2]) {
+      expect(tete(e.id).getAttribute('aria-expanded'), e.objet).toBe('true');
+      const l = ligne(e.id)!;
+      expect(l.querySelectorAll('[data-liste-periodes] li'), e.objet).toHaveLength(1);
+      expect(l.querySelector('section.fav')?.getAttribute('data-lecture-seule'), e.objet).toBe('oui');
+      expect(l.querySelector(`[data-rouvrir="${e.id}"]`)?.textContent, e.objet).toBe('Rouvrir');
+    }
+    /* leur frise est lue dès l'arrivée */
+    expect(new Set(frises)).toEqual(new Set(['40', '11', '12']));
+  });
+
+  it('l’événement en cours reste déplié, avec sa frise, comme avant', async () => {
+    await monter();
+    const enCours = hote.querySelector('.evb > .evb-liste > .evb-item') as HTMLElement;
+    expect(enCours.querySelector('.evb-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(enCours.querySelector('section.fav')?.getAttribute('data-lecture-seule')).toBeNull();
+  });
+});
+
+describe('🔴🔴 on replie toujours à la main', () => {
+  it('le repli se referme d’un clic et se rouvre d’un autre', async () => {
+    await monter();
+    await clic(repli());
+    expect(repli().getAttribute('aria-expanded')).toBe('false');
+    expect(hote.querySelector('[data-evenement-historique]')).toBeNull();
+    await clic(repli());
+    expect(repli().getAttribute('aria-expanded')).toBe('true');
+    expect(hote.querySelectorAll('[data-evenement-historique]')).toHaveLength(2);
+  });
+
+  it('un événement se replie d’un clic sur sa ligne ; les autres gardent le leur', async () => {
+    await monter();
+    await clic(tete(CLOS_1.id));
+    expect(tete(CLOS_1.id).getAttribute('aria-expanded')).toBe('false');
+    expect(ligne(CLOS_1.id)!.querySelector('section.fav')).toBeNull();
+    expect(ligne(CLOS_1.id)!.querySelector('.evb-objet')?.textContent).toBe(CLOS_1.objet);   // la ligne reste, repliée
+    expect(tete(CLOS_2.id).getAttribute('aria-expanded')).toBe('true');
+    await clic(tete(CLOS_1.id));
+    expect(tete(CLOS_1.id).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('🔴 ce qu’on a replié le RESTE quand le bloc se relit (après un geste) ; un événement nouvellement clos arrive déplié', async () => {
+    await monter({ signalRelire: 0 });
+    await clic(tete(CLOS_1.id));
+    /* le bloc se relit : un événement de plus dans l'Historique (on vient de le clore) */
+    const CLOS_3 = EVT(13, '_TEST clos 3 — tout juste clos', '2026-12-01T09:00:00+01:00', '2026-12-10T19:00:00+01:00');
+    evenements = [EN_COURS, CLOS_1, CLOS_2, CLOS_3];
+    await monter({ signalRelire: 1 });
+    expect(repli().textContent).toBe('▶Historique des événements (3)');
+    expect(tete(CLOS_1.id).getAttribute('aria-expanded')).toBe('false');   // replié à la main : il le reste
+    expect(tete(CLOS_2.id).getAttribute('aria-expanded')).toBe('true');
+    expect(tete(CLOS_3.id).getAttribute('aria-expanded')).toBe('true');    // le nouveau arrive déplié
+  });
+
+  it('le repli refermé à la main le reste aussi quand le bloc se relit', async () => {
+    await monter({ signalRelire: 0 });
+    await clic(repli());
+    await monter({ signalRelire: 1 });
+    expect(repli().getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('🔴 l’événement visé (le gros bouton de l’écran partagé) : déplié et rejoint, même clos', () => {
+  it('visé et clos : le repli est ouvert, l’événement déplié, et la fiche s’y pose une fois', async () => {
+    await monter({ evenementVise: CLOS_2.id });
+    expect(repli().getAttribute('aria-expanded')).toBe('true');
+    expect(tete(CLOS_2.id).getAttribute('aria-expanded')).toBe('true');
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('🔴 rien n’est retiré, et le reste de la fiche n’est pas touché', () => {
+  it('sans événement clos, pas de repli — comme avant', async () => {
+    evenements = [EN_COURS];
+    await monter();
+    expect(hote.querySelector('[data-historique-evenements]')).toBeNull();
+  });
+
+  it('les autres replis de la fiche ne sont pas touchés : « Historique des locataires » et « Historique des tâches » restent repliés au départ', () => {
+    const annuaire = readFileSync('app/(admin)/admin/(protected)/gestion/Annuaire.tsx', 'utf8');
+    const taches = readFileSync('app/(admin)/admin/(protected)/gestion/HistoriqueTaches.tsx', 'utf8');
+    expect(taches).toContain('const [ouvert, setOuvert] = useState(false);');
+    expect(annuaire).toContain('Historique des locataires <span className="gst-compte">{passes.length}</span>');
+  });
+});

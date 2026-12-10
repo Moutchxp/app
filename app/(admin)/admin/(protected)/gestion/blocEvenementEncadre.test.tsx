@@ -91,8 +91,7 @@ describe('🔴🔴 chaque événement est une carte, et tout ce qui lui appartie
 
   it('un événement clos de l’Historique est une carte, lui aussi', async () => {
     await monter();
-    await act(async () => { (hote.querySelector('.evb-histo-tete') as HTMLButtonElement).click(); });
-    await attendre();
+    /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : plus de clic pour l'ouvrir. */
     const clos = hote.querySelector('[data-evenement-historique]') as HTMLElement;
     expect(clos.classList.contains('evb-item')).toBe(true);
     expect(clos.querySelector('.evb-objet')?.textContent).toBe(C.objet);
