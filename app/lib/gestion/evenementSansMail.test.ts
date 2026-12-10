@@ -148,7 +148,7 @@ describe('🔴🔴 créer sans mail : la carte naît par la création partagée,
     } as never, ARNO);
     const ins = creation()!;
     expect(ins.params[5]).toBe(7);                              // ouvert_par : le compte de la session
-    expect(ins.params[6]).toBe('a.jorel@sansvisavis.com');      // ouvert_par_libelle : son identifiant, figé en texte
+    expect(ins.params[6]).toBe('a.jorel@sansvisavis.com');      // ouvert_par_libelle : son identifiant, écrit en texte
     expect(ins.params[9]).toBeNull();                           // l'ouverture : NULL ⇒ coalesce(…, now()) — l'horloge du serveur
     expect(ins.params).not.toContain(42);
     expect(ins.params).not.toContain('quelqu’un d’autre');
