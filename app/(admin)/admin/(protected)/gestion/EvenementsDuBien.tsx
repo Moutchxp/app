@@ -672,11 +672,23 @@ const CSS_EVENEMENTS_DU_BIEN = `
 .evb-ligne-titre > .ann-bloc-titre{flex:9999 1 auto;min-width:0}
 .evb-ligne-titre > .evb-creer{flex:1 0 auto;white-space:nowrap}
 .evb-cree-mot{margin:0;min-width:0;overflow-wrap:anywhere;color:var(--color-svv-ink)}
-.evb-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.evb-item{border:1px solid var(--color-svv-line);border-radius:8px;padding:8px;
+/* ══ (Arno, 10/12/2026) CHAQUE EVENEMENT EST UN BLOC ENCADRE ══════════════════════════════════════════════════════
+   « Il faut egalement encapsuler tout le bloc d un evenement […] pour bien dissocier chaque bloc d evenement les uns
+   des autres. » Une carte : bordure marquee, fond de carte, coins arrondis, et de l air entre deux blocs. Tout ce
+   qui tient a l evenement vit dedans : son titre, sa ligne GES / etat / ouvert par, sa ligne URGENCE et ses
+   actions, « Cree par », sa frise et les panneaux qu on y ouvre.
+   AVANT : un filet (--color-svv-line), 8 px de rayon, 8 px de marge interieure, 8 px entre deux evenements, pas de
+   fond — deux evenements voisins se lisaient comme un seul bloc coupe d un trait.
+   JETONS SEULEMENT : le fond de carte et la bordure marquee suivent le theme (en Sombre la carte se detache du fond
+   de page ; en Clair, ou les deux sont blancs, ce sont la bordure et l espace qui la detachent). */
+.evb-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+.evb-item{border:1px solid var(--color-svv-line-strong);border-radius:12px;padding:12px 14px;
+  background:var(--color-svv-surface);
   /* ⚠️ DE L'AIR AU-DESSUS QUAND ON ATTERRIT DESSUS (lot VIGNETTE-EVENEMENT) : le gros bouton de l'ecran partage
      amene ici, et un evenement colle au bord haut se lit mal — le titre du bloc passerait sous l'en-tete. */
   scroll-margin-top:72px}
+/* Au telephone, la marge interieure se resserre : la frise garde sa largeur utile. */
+@media (max-width:600px){.evb-item{padding:10px}}
 .evb-item--clos{opacity:.85}
 .evb-tete{display:flex;flex-direction:column;gap:2px;width:100%;min-height:44px;padding:2px;
   font:inherit;text-align:left;background:none;border:0;cursor:pointer;color:var(--color-svv-ink)}
