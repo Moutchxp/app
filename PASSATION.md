@@ -1,6 +1,7 @@
-> Passation générée le 05/12/2026 à 09h18 — § 2 (migrations, contrôles, flakes), § 3, § 5.3, § 5.6 et § 6 mis à jour le 10/12/2026
-> (lot « Créer un événement depuis un bouton », Gestion, et ses suites du soir : l'intitulé vierge et obligatoire, puis le bouton
-> sur la ligne « ÉVÉNEMENTS N »). Entre le 05/12 et
+> Passation générée le 05/12/2026 à 09h18 — § 2 (migrations, contrôles, flakes), § 3, § 5.3, § 5.6, § 5.7 et § 6 mis à jour le
+> 10/12/2026 (lot « Créer un événement depuis un bouton », Gestion, et ses suites du soir : l'intitulé vierge et obligatoire, le
+> bouton sur la ligne « ÉVÉNEMENTS N », puis le bloc d'un événement — outils sur la ligne URGENCE, carte, survol des points, ordre).
+> Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -349,6 +350,93 @@ sombre et clair, sur le bien d'essai, le lot 315 (regardé seulement, « vus » 
 fictif sans événement (`8-verif-bouton-ligne.mjs`, captures 25 à 31) ; un événement d'essai créé par le bouton à sa nouvelle
 place : `GES-2026-000012`, « _TEST BOUTON LIGNE EVENEMENTS — créé depuis la ligne de titre », **en cours** sur le bien d'essai.
 
+### Suite du même jour (10/12/2026, 21h) — bloc d'un événement : compact, encadré, survol des points, ordre
+
+Demande d'Arno, mot pour mot : « Il faut que les fonctions du bloc 2 [Retirés de la frise, Interventions Monga de cet événement,
+Modifier les informations de l'événement] soient intégrées dans la ligne de la copie 3 [ligne URGENCE]. La fonction retirés de la
+frise ne doit être affichée que s'il y a eu des retraits, si aucun retrait ne pas afficher, pareil pour la fonction "interventions
+Monga…". Si les 3 fonctions doivent être affichées, bien les séparer sur cette ligne. L'objectif est de rendre le bloc frise d'un
+événement plus compact sur la hauteur. Il faut également encapsuler tout le bloc d'un événement […] pour bien dissocier chaque
+bloc d'événement les uns des autres. Copie 4, lorsque l'on survole un point d'information, que la fenêtre s'ouvre centrée depuis
+la position du point d'origine, mais juste en dessous, que l'on puisse avec le curseur balayer tous les points d'informations les
+uns après les autres sans que l'ouverture d'une fenêtre empêche de passer au point suivant. Lorsqu'il y a plusieurs événements,
+ils doivent s'afficher les uns en dessous des autres du plus récent en haut au plus ancien en bas. »
+
+Quatre commits, un par point, **committés par l'agent, NON poussés, NON en production. Aucune migration.** Tout se passe dans le
+bloc « Événements » de la fiche du bien (`EvenementsDuBien`, seul écran qui rend `FriseAvancement`).
+
+**Point 1 — `fd9b5b1a` : les trois fonctions sur la ligne « URGENCE ».**
+- Dans chaque événement en cours, la ligne de l'urgence porte à droite trois boutons distincts, dans cet ordre :
+  - « Retirés de la frise (N) » — seulement si N > 0 ;
+  - « Interventions Monga de cet événement » — seulement si l'événement en a ;
+  - « Modifier les informations de l'événement » — toujours.
+- Le panneau de chacun s'ouvre SOUS la ligne, au-dessus de la frise, avec le contenu et les gestes d'avant (mêmes routes) ; un
+  second clic le referme. Le bloc qui les portait sous la frise n'existe plus.
+- 🔴 Les deux premiers restent les outils de la FRISE. `EvenementsDuBien` (`CorpsEvenementEnCours`) réserve deux emplacements, un
+  sur la ligne et un dessous ; `FriseAvancement` y pose elle-même ses boutons et ses panneaux (`createPortal`, propriété `outils`).
+  Sans cette propriété, la frise rend ses deux replis d'avant, sous elle.
+- 🔴 « Interventions Monga » paraît aussi quand l'événement n'a que des interventions DÉLIÉES : c'était déjà la condition du repli,
+  et sans elle « Relier à nouveau » serait inatteignable.
+- Un clic sur ces boutons ou dans leurs panneaux n'est pas « un clic ailleurs » pour la frise : il ne referme pas un ajout en cours.
+- « Modifier » est devenu une bascule (un second clic referme le formulaire) ; avant, le bouton laissait sa place au formulaire.
+- Mesuré en recette, à l'ordinateur : lot 315, 508 px de haut → 368 ; bien d'essai, 400 → 368 et 476 → 390. Au téléphone (390 px)
+  les boutons passent sous l'urgence, l'un sous l'autre : la hauteur y est celle d'avant, à quelques pixels près.
+
+**Point 2 — `1397b3aa` : chaque événement est une carte.** Bordure marquée, fond de carte, coins de 12 px, 14 px entre deux cartes ;
+des jetons de couleur seulement. Seule la feuille change. Les événements clos de l'Historique ont la même carte.
+
+**Point 3 — `357b36ba` : la fenêtre d'un point d'information s'ouvre sous le point.**
+- Au survol (ou au focus clavier), la fenêtre du point — titre « Note · JJ/MM/AAAA », auteur, date, texte — s'ouvre centrée sous
+  lui, 8 px sous la ligne des points ; près d'un bord, elle est ramenée dans le bloc. Elle ne recouvre aucun point.
+- Elle ne capte pas le curseur (`pointer-events:none`) : on balaie les points, elle suit. Elle se referme dès qu'on les quitte
+  (plus de délai de 300 ms).
+- L'attribut `title` des points (la petite bulle noire) est retiré : son texte est le titre de la fenêtre.
+- Au clic, rien ne change : la fenêtre s'épingle sous la frise (`.fav-zone`), avec Modifier / Retirer / Transformer en étape /
+  Fermer et le panneau de correction ; Fermer, Échap ou un clic ailleurs la referment. Nouveau : un point épinglé n'empêche plus
+  de survoler les autres.
+- 🔴 La fenêtre de survol ne porte plus de liens (elle en portait depuis le lot du 08/10) : c'est la conséquence directe de « elle
+  ne capte pas le curseur ». Ses actions sont dans la fenêtre épinglée. Sa dernière ligne le dit — « Cliquez sur le point pour
+  garder cette fenêtre ouverte et agir dessus. » : **un ajout de l'agent, signalé à Arno, à retirer s'il n'en veut pas.**
+- 🔴 Elle fait 22 rem au plus (40 avant), comme la bulle du « i » : à 40 rem, la fenêtre d'une note d'une ligne n'était jamais
+  centrée sous un point voisin de la carte Ouverture (mesuré en recette).
+- Sa place est calculée par un module pur, `app/lib/gestion/fenetreSousLePoint.ts`. Huit gardes de source tenaient l'ancienne
+  bulle : chacune dit maintenant ce qu'elle exigeait, et la demande d'Arno qui change le verdict.
+
+**Point 4 — `006f872d` : l'ordre.** Les blocs des événements en cours s'empilent du plus récemment OUVERT au plus ancien ; c'est
+l'écran qui range (`ordreParOuverture`, `historiqueEvenements.ts`), il ne se fie plus à l'ordre de la réponse. La liste de
+l'Historique des événements suit la même date : l'ouverture, et non plus la clôture.
+
+🔴 **QUESTION POSÉE À ARNO, SANS RÉPONSE À CE JOUR — le point 4 et les événements clos.** Sa consigne dit : « du plus récent en
+haut au plus ancien en bas, selon la date d'ouverture, quel que soit l'état (en cours ou clos). Ceci remplace l'ordre "en cours
+d'abord" ». Or les événements CLOS ne sont pas dans la liste : depuis sa décision du 23/10/2026, ils vivent dans le repli
+« Historique des événements (N) », sous les blocs. Les remonter parmi les événements en cours retirerait ce repli : **NON FAIT sans
+son accord.** Deux issues, à lui de choisir :
+- (a) laisser les clos dans le repli — c'est l'état livré : les en cours du plus récent au plus ancien, puis le repli, lui aussi
+  rangé par date d'ouverture ;
+- (b) une seule liste, en cours et clos mêlés par date d'ouverture (un clos replié sur sa ligne, sa frise en lecture seule), et
+  le repli « Historique des événements (N) » retiré. Le compteur « ÉVÉNEMENTS N » serait à redéfinir (il compte les en cours).
+
+À lui dire aussi :
+- la liste du point 2 de sa consigne nomme « Créé par… » avant la ligne URGENCE : lue comme un contenu, pas comme un ordre —
+  « Créé par… » est resté en tête de la frise, sous la ligne URGENCE ;
+- au téléphone, le bloc n'est pas plus court qu'avant (trois boutons, trois lignes) ;
+- en lecture seule (Historique des événements), rien de nouveau : ni « Retirés », ni « Interventions », ni « Modifier », comme avant.
+
+Contrôles :
+- `npm test` vert au premier passage avant chacun des quatre commits (10/12 : 20h30, 20h34, 20h58, 21h41) ; au dernier :
+  2 112 fichiers, 31 209 tests, 21 ignorés, 0 erreur de types. Le flake de `PreavisAccueil.test.tsx` n'est pas revenu ;
+- `npm run verif:build` vert (Turbopack 50 s, webpack 74 s, migrations rejouées 10 s) ; `/admin/login` rend 200 ;
+- recette, Chrome sans fenêtre, de vrais mouvements de souris (`9-verif-bloc-compact.mjs`, modes `lecture` et `clair`) :
+  **182 constats tenus sur 182 en sombre, 182 sur 182 en clair**, à l'ordinateur, à 390 px et à 320 px, sur le bien d'essai et sur
+  le lot 315 (regardé seulement : « vus » bloqué, aucun geste qui écrit, aucun texte du bien dans les sorties) ;
+- « rien d'autre ne bouge » (`10-empreintes-bloc-compact.mjs`, avant / après) : sur le lot 315, les sept morceaux relevés sont
+  identiques à l'octet (historique, reste de la fiche, ligne de titre, en-têtes, urgence, « Créé par », frises). Sur le bien
+  d'essai, cinq sur sept ; les deux écarts sont l'en-tête et la frise de l'événement B, où une note d'essai a été posée entre
+  les deux relevés — les trois autres événements sont identiques (`10-empreintes-ecarts-expliques.sortie.txt`) ;
+- données d'essai ajoutées en recette, bien fictif n° 774 : sur l'événement A (`GES-2026-000008`), trois notes « _TEST BLOC
+  COMPACT — … » dont une retirée de la frise (étape n° 546) ; sur l'événement B (`GES-2026-000009`), une note longue « _TEST
+  SURVOL — … » (étape n° 547).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -554,7 +642,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - 10/12 : création sans mail par le bouton « Créer un événement » de la fiche du bien ; « Créé par … » en tête de frise ;
     un événement sans mail compte dans la bande orange, le compteur du bien et le choix « Un événement » ; dans la fenêtre du
     bouton, l'intitulé s'ouvre vierge et il est obligatoire ; le bouton est sur la ligne de titre du bloc « Événements », qui
-    s'affiche même à « ÉVÉNEMENTS 0 » (voir § 3).
+    s'affiche même à « ÉVÉNEMENTS 0 » ; chaque événement est une carte, ses outils (« Retirés de la frise », « Interventions
+    Monga », « Modifier les informations ») sont sur la ligne « URGENCE », la fenêtre d'un point s'ouvre sous le point survolé,
+    et les événements sont rangés par date d'ouverture, du plus récent au plus ancien (voir § 3).
 - Annuaire : propriétaires, lots, locataires, syndics, copropriétés.
 - Mises à jour WIPPIMMO ; statut du bien (403) ; Drive (404).
 - Tâches et RDV d'agenda ; journal append-only en base.
@@ -656,14 +746,18 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 11. **Coordonnées de capture ≠ DOM** (facteur ≈ 0,963 sur ce poste). Une modale qui défile entre la mesure et le clic : re-mesurer.
 12. **Fermer un onglet bloqué par « Leave site? »** : naviguer ailleurs avec force, puis fermer.
 13. **Une absence n'est pas toujours un retrait.** Lire le journal et les données avant de « rétablir » du code.
+14. **Une donnée d'essai posée ENTRE le relevé d'empreintes « avant » et le relevé « après »** fausse la comparaison. La poser
+    avant le premier relevé. (10/12 : une note d'essai ajoutée en cours de lot ; il a fallu comparer événement par événement.)
+15. **Vérifier un survol à l'écran** : une souris envoyée hors de l'écran ne survole rien, sans erreur — recentrer le bloc avant
+    de mesurer. Une capture au `clip` attend des coordonnées de document, pas d'écran (sinon l'image sort blanche).
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (10/12/2026, 20h20)
+### Dépôt (10/12/2026, 22h05)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`d53c4f2d`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`357b36ba`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -674,8 +768,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `5a2158fc` (10/12) : `docs(passation)` du lot ci-dessus ;
   - `829eb697` (10/12, soir) : l'intitulé vierge et obligatoire de « Créer un événement » (§ 3) ; `a5751bfd` : sa passation ;
   - `589157d2` (10/12, 20h) : le bouton « Créer un événement » sur la ligne « ÉVÉNEMENTS N », à droite, rouge (§ 3) ;
-  - `d53c4f2d` (10/12) : `docs/FLAKES_CONNUS.md`, 3e occurrence du même flake ;
+  - `d53c4f2d` (10/12) : `docs/FLAKES_CONNUS.md`, 3e occurrence du même flake ; `fe9b41fd` : la passation de ce lot ;
+  - `006f872d`, `1397b3aa`, `fd9b5b1a`, `357b36ba` (10/12, 21h) : le bloc d'un événement — l'ordre (point 4), la carte (point 2),
+    les outils sur la ligne « URGENCE » (point 1), la fenêtre sous le point survolé (point 3) (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
+- Soit **18 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -684,30 +781,32 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Dernière mise en production consignée dans le dépôt : **`53e1db9d`**, le 07/12/2026 (`docs/MISE_EN_PROD_2026-12-07.md`, avec la
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
 - Ne sont PAS en production : `9a42be69` (relève) et les commits du 10/12 (événements, commentaire, registre, intitulé
-  obligatoire, bouton sur la ligne de titre, passations). Aucun n'a de migration.
+  obligatoire, bouton sur la ligne de titre, bloc d'un événement, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
   ```
 
-### Contrôles du dernier lot (`589157d2`, le bouton sur la ligne de titre)
+### Contrôles du dernier lot (`006f872d`, `1397b3aa`, `fd9b5b1a`, `357b36ba` : le bloc d'un événement)
 
-- `npm test` (10/12, 20h08) : **2 107 fichiers verts**, 31 141 tests, 21 ignorés ; `tsc` : 0 erreur. Le passage de 20h05 était
-  rouge sur le seul flake connu de `PreavisAccueil.test.tsx` (§ 2) : fichier seul vert, suite relancée verte.
-- `npm run verif:build` : construction de production (Turbopack) OK, `next build --webpack` OK, migrations rejouées sur une base vide OK.
+- `npm test` (10/12, 21h41, dernier des quatre passages) : **2 112 fichiers verts**, 31 209 tests, 21 ignorés ; `tsc` : 0 erreur.
+  Les quatre passages du lot ont été verts du premier coup ; le flake de `PreavisAccueil.test.tsx` (§ 2) n'est pas revenu.
+- `npm run verif:build` (21h45) : construction de production (Turbopack) OK, `next build --webpack` OK, migrations rejouées sur
+  une base vide OK.
 - Preuve de construction en recette, faite par l'agent avec `node` : `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
-- Chrome sans fenêtre sur la recette, ordinateur, 390 px et 320 px, sombre et clair : `.captures/creer-evenement-bouton/`
-  (captures 01 à 16 : le premier lot ; 17 à 24 : l'intitulé ; 25 à 31 : le bouton sur la ligne ; scripts 1 à 8 et leurs sorties ;
-  `outillage.mjs` : la plomberie commune des scripts 7 et 8).
+- Chrome sans fenêtre sur la recette, ordinateur, 390 px et 320 px, sombre et clair : 182 constats tenus sur 182 dans chaque thème.
+  Tout est dans `.captures/creer-evenement-bouton/` (captures 01 à 16 : le premier lot ; 17 à 24 : l'intitulé ; 25 à 31 : le
+  bouton sur la ligne ; 32 : l'état d'avant le bloc compact ; 33 à 41 : le bloc d'un événement ; scripts 1 à 10 et leurs sorties ;
+  `outillage.mjs` : la plomberie commune des scripts 7 à 10).
 
 ### Prochaine action immédiate
 
-Lot suivant, demandé par Arno le 10/12 au soir et **en cours dans la même session** : bloc d'un événement plus compact (les trois
-fonctions sur la ligne URGENCE), bloc encadré, survol des points de la frise, ordre des événements du plus récent au plus ancien.
-Voir le compte rendu de ce lot quand il sera committé ; si la session s'est arrêtée avant, repartir du prompt d'Arno.
+**Attendre la réponse d'Arno à la question du point 4** (§ 3, « bloc d'un événement ») : les événements clos restent-ils dans le
+repli « Historique des événements (N) », ou les veut-il dans la même liste que les événements en cours, repli retiré ? Ne rien
+retirer sans cette réponse. Lui demander aussi s'il garde la dernière ligne de la fenêtre de survol (« Cliquez sur le point… »).
 
-Toujours ouvertes : les questions du § 3 — d'abord la première : la « date de début » est-elle bien la date à partir de laquelle
-les mails du bien comptent dans l'événement, la date d'ouverture restant celle de la création ?
+Toujours ouvertes : les six questions du premier lot du 10/12 (§ 3) — d'abord la première : la « date de début » est-elle bien la
+date à partir de laquelle les mails du bien comptent dans l'événement, la date d'ouverture restant celle de la création ?
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
 
