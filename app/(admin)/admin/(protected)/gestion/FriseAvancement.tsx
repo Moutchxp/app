@@ -3178,6 +3178,27 @@ const CSS_FRISE_AVANCEMENT = `
 .fav-picto-i--sans{cursor:default}
 .fav-picto-b--vide{cursor:default}
 .fav-picto-b--vide:hover{background:none}
+/* ══ 🔴🔴 (Arno, 10/12/2026) LE « i » D UNE ETAPE QUI PORTE UNE INFORMATION EST ROUGE ═════════════════════════════════
+   « Je souhaite lorsqu une information a ete ajoutee dans un carre d etape que le picto "i" soit en rouge et pas en
+   gris. »
+   CE QU IL VALAIT AVANT : la couleur des trois pictos (--color-svv-muted, le gris du texte secondaire) ; le « i » d une
+   etape SANS information n en differait que par sa paleur (opacite .4). Les deux se ressemblaient : il fallait survoler
+   pour savoir si quelque chose avait ete ecrit.
+   LA REGLE : une information = le texte de l etape. L ecran pose deja la classe fav-picto-i--sans quand il n y en a pas
+   (c est le critere qui ouvre ou non la bulle) : le rouge va donc au « i » qui ne la porte PAS. Rouge de la charte
+   (--color-svv-red, qui suit le theme), cercle et lettre ; au survol et au focus il reste rouge, plus soutenu, au lieu
+   de passer a l encre comme le crayon et le « … ». Sans information : rien ne change, gris pale.
+   SUR LA CARTE VERTE PLEINE (Cloture), un rouge pose sur le vert ne se lirait pas. La lettre rouge y est donc dans une
+   pastille de la couleur du FOND DE PAGE (blanche en Clair, sombre en Sombre) : le rouge reste, et le contraste aussi.
+   ⚠️ CES REGLES PASSENT APRES .fav-picto-b:hover ET APRES LA LISTE GROUPEE DE .fav-carre--close (plus haut) : a poids
+   egal c est la derniere ecrite qui l emporte, et c est voulu.
+   ⚠️ AUCUN ACCENT GRAVE ICI : ce commentaire vit DANS un litteral gabarit. */
+.fav-picto-i:not(.fav-picto-i--sans){color:var(--color-svv-red)}
+.fav-picto-i:not(.fav-picto-i--sans):hover,.fav-picto-i:not(.fav-picto-i--sans):focus-visible{color:var(--color-svv-red-dark)}
+.fav-carre--close .fav-picto-i:not(.fav-picto-i--sans),
+.fav-carre--close .fav-picto-i:not(.fav-picto-i--sans):hover,
+.fav-carre--close .fav-picto-i:not(.fav-picto-i--sans):focus-visible{color:var(--color-svv-red)}
+.fav-carre--close .fav-picto-i:not(.fav-picto-i--sans) .fav-i-cercle{background:var(--color-svv-bg);border-color:var(--color-svv-bg)}
 /* ⚠️ LA COULEUR DE CES PICTOS SUR LA CARTE VERTE PLEINE EST POSEE PLUS HAUT, dans la liste groupee de
    .fav-carre--close : une seule verite par propriete, et c'est la liste qu'un test tient a jour. */
 /* ══ 🔴🔴 LA BULLE DU « i » — INSTANTANEE, ET HORS DE LA PISTE QUI COUPE ══════════════════════════════════════
