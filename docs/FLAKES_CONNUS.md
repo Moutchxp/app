@@ -328,17 +328,50 @@ d'échec, le message porte : **longueurs**, **nombre d'octets divergents**, **5 
 - L'attente du test (`patienter`, défini dans ce bloc) **abandonne au bout de 3 000 ms** sans échouer, puis l'assertion suit :
   une durée de 3 066 ms veut dire que la photo n'était pas encore passée à « ok » au bout des 3 s — d'où 0 photo déposée.
 
+### 2e occurrence (10/12/2026, lot « Créer un événement depuis un bouton ») — ce qui a été mesuré
+
+- Suite complète de 18h27, sortie entière gardée (`.captures/creer-evenement-bouton/npm-test-final.log`) : même test, même ligne,
+  `expected +0 to be 1`, durée **3 070 ms**. L'assertion juste avant (la légende « Joint douche ») est passée : la photo ÉTAIT
+  revenue dans le formulaire ; elle n'était pas repartie.
+- Les fichiers de ce lot sont tous dans la Gestion (événements) : rien dans `location/`, rien dans la file d'attente locale.
+- Le même fichier, lancé **seul trois fois de suite** juste après, est **vert** (262 / 262) ; la suite complète relancée ensuite est
+  **verte** (2 104 fichiers, 31 090 tests), sans autre modification qu'un mot dans un commentaire d'une épreuve de la Gestion.
+- 🔴 **La charge seule n'explique pas cet échec.** Ce passage de la suite a duré **114,39 s**, comme les cinq autres du même jour
+  (113,53 à 115,13 s) ; le fichier lui-même y a pris 16,6 s, contre 17,4 s dans le passage vert qui a suivi. Et ce test, quand il
+  passe, dure **131 à 137 ms** (trois mesures, lancé seul). Il n'a pas été ralenti plus de vingt fois dans une suite qui n'était
+  pas plus lente : c'est l'envoi de la photo qui n'est pas parti dans les 3 s.
+
+### 🔎 LU DANS LE CODE le 10/12/2026 — plausible, NON ÉPROUVÉ
+
+- `CompteRenduSaisie.tsx`, reprise à l'ouverture (`listerAttente(groupe).then(…)`) : la photo gardée est remise dans le formulaire
+  (`onChange`), puis `setTimeout(() => relancer(), 0)`.
+- `relancer` parcourt `photosRef.current`. Or cette liste n'est mise à jour que par un effet
+  (`useEffect(() => { photosRef.current = photos; }, [photos])`), donc APRÈS que l'écran s'est redessiné.
+- Si la minuterie passe avant, la liste lue ne contient pas encore la photo : rien n'est envoyé. La tentative suivante est la
+  relance régulière, **toutes les 15 s** (`RELANCE_MS = 15_000`), ou le retour du réseau (`online`).
+- Cela colle au symptôme (photo présente dans le formulaire, aucun dépôt au bout de 3 s). **Ce n'est pas une preuve** : l'ordre
+  entre la minuterie et le redessin n'a été observé ni dans l'épreuve ni dans un navigateur.
+- Si c'est bien cela, **rien ne se perd** (la photo reste dans le téléphone et repart à la relance), mais elle peut attendre
+  jusqu'à 15 s au lieu de repartir aussitôt — à l'écran aussi, pas seulement dans l'épreuve.
+
 ### ❓ NON ÉTABLI
 
 - Pourquoi la reprise de la photo depuis la file d'attente locale (IndexedDB simulé) a dépassé 3 s ce jour-là : la charge de la
   suite complète est l'hypothèse **plausible mais NON MESURÉE** (charge CPU non relevée au moment de l'échec).
+- (10/12/2026) La charge peut rester le DÉCLENCHEUR (elle change l'ordre dans lequel les tâches passent), mais elle n'est plus une
+  explication suffisante du délai : voir la 2e occurrence. La lecture du code ci-dessus reste à éprouver.
 
 ### Conduite à tenir si rouge
 
 - Regarder la **durée** du test dans la sortie : **≈ 3 000 ms** → c'est ce flake (l'attente a expiré) ; relancer le fichier seul.
 - Si le test échoue **seul**, ou bien avant 3 s : ce n'est pas ce flake — la reprise de la photo après rechargement est à
   instruire (c'est la promesse d'Arno « rien ne se perd »).
-- S'il revient en suite complète : allonger l'attente de **ce test seul** (`patienter(…, 10_000)`), sans toucher aux assertions.
+- Conduite du 21/11/2026, **suspendue le 10/12/2026** : « s'il revient en suite complète : allonger l'attente de **ce test seul**
+  (`patienter(…, 10_000)`), sans toucher aux assertions ». Il est revenu, et l'attente n'a PAS été allongée :
+  - si la lecture du code est la bonne, 10 s ne suffiraient pas (la relance régulière est à 15 s) ;
+  - et une attente de plus de 15 s cacherait le défaut au lieu de le corriger.
+- **À décider par Arno** (proposé le 10/12/2026, rien n'est fait) : un lot à part sur `CompteRenduSaisie.tsx`, pour que la photo
+  reprise reparte sans dépendre de cet ordre, avec une épreuve qui le montre. En attendant : relancer le fichier seul, puis la suite.
 
 ---
 
