@@ -776,6 +776,33 @@ const CSS_EVENEMENTS_DU_BIEN = `
 .evb-rattache{display:block;margin-top:2px;font-size:.74rem;color:var(--color-svv-muted);font-style:italic;overflow-wrap:anywhere}
 .evb-ref{font-weight:700}
 .evb-etape{color:var(--color-svv-ink)}
+/* ══ (Arno, 10/12/2026) L EN-TETE DE CHAQUE EVENEMENT EN TRAME ROUGE, TEXTES BLANCS ═══════════════════════════════════
+   « [En-tete de l evenement : titre + ligne GES…] je veux que ce bloc soit en trame rouge (rouge plein, comme les
+   boutons) avec les textes en blanc. »
+   LE ROUGE EST CELUI DES BOUTONS PRINCIPAUX (--color-svv-red, qui suit le theme) ; le blanc, --color-svv-blanc (le meme
+   dans les deux themes — c est deja le blanc des boutons pleins du panneau de correction). TOUS les textes de l en-tete
+   passent au blanc : le titre, la reference GES, l etat, « ouvert le », « ouvert par », la derniere etape (qui etait a
+   l encre) et « Mails rattaches depuis le … » (qui etait gris). La vignette « MONGA » garde sa pastille verte et son
+   texte : c est une etiquette, avec son propre fond.
+   L EN-TETE VA D UN BORD A L AUTRE DE LA CARTE, EN HAUT : il rattrape la marge interieure de la carte (marges negatives)
+   et prend ses coins du haut (12 px de la carte, moins 1 px de bordure). Evenement REPLIE (rien dessous) : il remplit la
+   carte entiere, coins du bas compris.
+   Survol : le rouge plus soutenu du survol des boutons ; focus clavier : un contour blanc, a l interieur (un contour
+   rouge ne se verrait pas sur du rouge).
+   AVANT : aucun fond (le fond de la carte), titre a l encre, ligne GES en gris, 2 px de marge interieure.
+   Le reste du bloc ne change pas.
+   ⚠️ AUCUN ACCENT GRAVE ICI : cette feuille vit DANS un litteral gabarit. */
+.evb-item > .evb-tete{box-sizing:border-box;width:calc(100% + 28px);margin:-12px -14px 0;padding:10px 14px;
+  background:var(--color-svv-red);color:var(--color-svv-blanc);border-radius:11px 11px 0 0}
+.evb-item > .evb-tete[aria-expanded="false"]{margin-bottom:-12px;border-radius:11px}
+.evb-item > .evb-tete:hover{background:var(--color-svv-red-dark)}
+.evb-item > .evb-tete:focus-visible{outline:2px solid var(--color-svv-blanc);outline-offset:-4px}
+.evb-item > .evb-tete .evb-objet,.evb-item > .evb-tete .evb-bas,.evb-item > .evb-tete .evb-rattache,
+.evb-item > .evb-tete .evb-ref,.evb-item > .evb-tete .evb-etape{color:var(--color-svv-blanc)}
+@media (max-width:600px){
+  .evb-item > .evb-tete{width:calc(100% + 20px);margin:-10px -10px 0;padding:10px}
+  .evb-item > .evb-tete[aria-expanded="false"]{margin-bottom:-10px}
+}
 .evb-frise{margin-top:6px;padding-top:6px;border-top:1px solid var(--color-svv-line)}
 /* ══ (Arno, 10/12/2026) LA LIGNE « URGENCE » PORTE AUSSI LES OUTILS DE L EVENEMENT, ALIGNES A DROITE ═════════════════
    « Il faut que les fonctions du bloc 2 […] soient integrees dans la ligne de la copie 3 [ligne URGENCE]. […] Si les 3
