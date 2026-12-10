@@ -585,9 +585,14 @@ describe('③ le bloc « Événements » de la fiche du bien', () => {
    *
    * Le composant rend `null` — rien, pas même un conteneur vide — tant que la liste est vide OU en cours de
    * lecture. Un `<section>` vide, même sans texte, déplacerait ce qui suit d'une marge.
+   *
+   * 🔴🔴 (Arno, 10/12/2026) LA RÈGLE A UNE EXCEPTION, ET C'EST LUI QUI L'A POSÉE : sur la fiche du bien, le bouton « Créer un
+   * événement » vit sur la ligne de titre du bloc, et « la ligne “ÉVÉNEMENTS 0” s'affiche quand même, avec le bouton à
+   * droite, pour qu'il soit toujours accessible ». Le « rien du tout » vaut donc tant que la fiche ne passe pas
+   * `onEvenementCree` ; avec lui, la ligne de titre est toujours rendue (éprouvé dans `boutonLigneEvenements.test.tsx`).
    */
-  it('🔴🔴 rien du tout sur un bien sans événement, ni pendant la lecture', () => {
-    expect(BLOC).toContain('if (evenements === null || evenements.length === 0) return null;');
+  it('🔴🔴 rien du tout sur un bien sans événement, ni pendant la lecture — sauf la ligne de titre quand elle porte le bouton', () => {
+    expect(BLOC).toContain('if (onEvenementCree === undefined && (evenements === null || evenements.length === 0)) return null;');
   });
 
   /** 🔴 LES EN COURS DÉPLIÉS, LES CLOS REPLIÉS (Arno). */

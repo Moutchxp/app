@@ -39,10 +39,6 @@ import { CSS_FRISE_DU_BIEN, FriseDuBien } from './FriseDuBien';
 import { RattachementsDuFil } from './RattachementsDuFil';
 import { FenetreEvenementMail } from './FenetreEvenementMail';
 import { AIDE_EVENEMENT_DU_MAIL } from '../../../../lib/gestion/evenementDuMail';
-/* 🔴🔴 (Arno, 10/12/2026) « Créer un événement » sans passer par un mail : le bouton au-dessus du cadre Période, et sa fenêtre
-   (le MÊME formulaire que depuis un mail). Les mots viennent du module PUR. */
-import { FenetreEvenementBien } from './FenetreEvenementBien';
-import { AIDE_CREER_UN_EVENEMENT, MOT_CREER_UN_EVENEMENT, motEvenementCree } from '../../../../lib/gestion/evenementSansMail';
 /* 🔴🔴 LOT ACCOLADE-PARTOUT — l'accolade rouge de la vue conversation, posée dans l'historique quand un suivi récurrent
    fait entrer ou sortir CE bien. Le type vient du dépôt en `import type` : rien de `pg` n'entre dans le paquet client. */
 import { AccoladeSuivi, CSS_ACCOLADE_SUIVI } from './AccoladeSuivi';
@@ -384,21 +380,7 @@ export function HistoriqueDuBien({
   cartesLocataires = [],
   evenementOuvertInitial = false, onOuvrirFil, onEcranComplet, jeton = null, onPoserJeton,
   signalRelire = 0, redaction = null, onGesteMail, lotId = null, personne = null,
-  onEvenementCree,
 }: {
-  /**
-   * ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS PASSER PAR UN MAIL ═════════════════════════════════════════
-   *
-   * « que l'on puisse créer un événement via un bouton “créer un événement” et que l'on ne soit pas obligé de passer
-   * par un mail pour le faire (… il faut conserver aussi cette technique actuelle) ». Le bouton est posé au-dessus du
-   * cadre « Période ». Après la création, CE rappel prévient la fiche : c'est elle qui porte le bloc « Événements » (la
-   * frise neuve), la bande orange et le signal qui fait relire cet historique.
-   *
-   * ⚠️ ABSENT ⇒ PAS DE BOUTON, et ce bloc est exactement celui d'avant : créer un événement dont aucune frise ne
-   * paraîtrait sur l'écran serait un geste sans effet visible. Une fiche de personne ne l'a jamais (un événement
-   * porte sur un bien).
-   */
-  onEvenementCree?: (evenementId: number) => void;
   /**
    * ══ 🔴🔴 LOT HISTORIQUE-PERSONNE (Arno, 14/10/2026) — LE MÊME HISTORIQUE, POUR UNE FICHE PROPRIÉTAIRE OU LOCATAIRE ═══
    * « Présentation et comportement STRICTEMENT IDENTIQUES à la liste de mails de l'historique d'un bien […] un seul
@@ -622,9 +604,6 @@ export function HistoriqueDuBien({
   const [evtsParLocataire, setEvtsParLocataire] = useState<EvenementDuLocataire[]>([]);
   /** Les événements n'ont pas pu être lus. On le DIT : une liste vide se lirait « ce bien n'en a jamais eu ». */
   const [evenementsIllisibles, setEvenementsIllisibles] = useState(false);
-  /** 🔴🔴 (Arno, 10/12/2026) la fenêtre « Créer un événement » (sans mail) est-elle ouverte, et le compte rendu de la dernière création. */
-  const [creationEvenement, setCreationEvenement] = useState(false);
-  const [motCreation, setMotCreation] = useState<string | null>(null);
 
   /**
    * ⚠️ LE RÉSUMÉ DU HAUT EST **REPLIÉ**, CELUI DU BAS EST **OUVERT** (demande d'Arno). Celui du haut porte son
@@ -2681,33 +2660,10 @@ export function HistoriqueDuBien({
         </p>
       )}
 
-      {/* ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT », AU-DESSUS DU CADRE « PÉRIODE » ═══════════════════════════════
-          « que l'on puisse créer un événement via un bouton “créer un événement” et que l'on ne soit pas obligé de
-          passer par un mail pour le faire ». Il est TOUJOURS là sur la fiche d'un bien, qu'un ou plusieurs événements
-          soient déjà en cours ou non : un bien peut en porter plusieurs en même temps. Il ouvre le formulaire de la
-          création depuis un mail, sans mail ; la création depuis un mail reste où elle était, inchangée.
-
-          ⚠️ LE COMPTE RENDU EST ÉCRIT À CÔTÉ DU BOUTON (`role="status"`) : la frise neuve paraît plus haut, dans le
-          bloc « Événements », et la fiche s'y pose — mais un geste qui écrit doit aussi le DIRE là où on l'a fait. */}
-      {personne === null && onEvenementCree !== undefined && (
-        <div className="hdb-creer-evt" data-creer-evenement-zone="">
-          <button type="button" className="svv-btn svv-btn-outline gst-btn hdb-btn-creer-evt" data-creer-evenement=""
-            title={AIDE_CREER_UN_EVENEMENT}
-            onClick={() => { setMotCreation(null); setCreationEvenement(true); }}>
-            {MOT_CREER_UN_EVENEMENT}
-          </button>
-          {motCreation !== null && <span className="gst-note hdb-creer-evt-mot" role="status">{motCreation}</span>}
-        </div>
-      )}
-      {creationEvenement && (
-        <FenetreEvenementBien lotCle={lotCle}
-          onFerme={() => setCreationEvenement(false)}
-          onFait={(cree) => {
-            setCreationEvenement(false);
-            setMotCreation(motEvenementCree(cree.reference));
-            onEvenementCree?.(cree.evenementId);
-          }} />
-      )}
+      {/* 🔴🔴 (Arno, 10/12/2026) LE BOUTON « CRÉER UN ÉVÉNEMENT » N'EST PLUS ICI. Il a vécu quelques heures au-dessus du cadre
+          « Période » ; Arno l'a déplacé le jour même : « il faut placer le bouton "créer un événement" justifié à droite de
+          la ligne [ÉVÉNEMENTS 1] ». Il vit sur la ligne de titre du bloc « Événements » de la fiche (`EvenementsDuBien`),
+          avec sa fenêtre et son compte rendu — un seul bouton sur la fiche, pas de doublon ici. */}
 
       {/* ══ LE TABLEAU DE BORD ══ Rendu HORS du commutateur d'état : cocher une case ne démonte jamais la case,
           donc le focus et la position de défilement ne bougent pas. */}
@@ -5000,11 +4956,6 @@ ${CSS_PIECES}
 .hdb-evt-nom{font-size:.88rem;color:var(--color-svv-ink);overflow-wrap:anywhere;min-width:0}
 .hdb-evt-date{font-size:.76rem;color:var(--color-svv-muted)}
 .hdb-occupant{margin:0 0 .6rem;font-size:.85rem;color:var(--color-svv-ink);overflow-wrap:anywhere}
-/* (Arno, 10/12/2026) « Creer un evenement », au-dessus du cadre Periode : le bouton, et son compte rendu a cote.
-   Cible tactile de 44 px ; la ligne se replie sur un telephone, le compte rendu passe dessous. */
-.hdb-creer-evt{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem;margin:0 0 .6rem;min-width:0}
-.hdb-btn-creer-evt{flex:0 0 auto;min-height:44px}
-.hdb-creer-evt-mot{min-width:0;overflow-wrap:anywhere;color:var(--color-svv-ink)}
 
 /* ══ LE TABLEAU DE BORD — DES BANDES HORIZONTALES EMPILEES (lot HISTORIQUE-BIEN-2) ═══════════════════════════
    DEMANDE D'ARNO : « Arno n'aime pas la mise en page actuelle en colonne : refonte complete en blocs

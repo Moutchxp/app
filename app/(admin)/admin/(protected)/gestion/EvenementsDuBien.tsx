@@ -20,6 +20,10 @@ import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
   motCloture, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreHistorique, type PeriodeLue,
 } from '../../../../lib/gestion/historiqueEvenements';
+/* 🔴🔴 (Arno, 10/12/2026) le bouton « Créer un événement » vit sur la ligne de titre de ce bloc : sa fenêtre (le MÊME formulaire
+   que depuis un mail, sans mail), et ses mots, qui viennent du module PUR. */
+import { FenetreEvenementBien } from './FenetreEvenementBien';
+import { AIDE_CREER_UN_EVENEMENT, MOT_CREER_UN_EVENEMENT, motEvenementCree } from '../../../../lib/gestion/evenementSansMail';
 
 /**
  * ⚠️ LE TYPE DU DÉTAIL VIENT DU **COMPOSANT**, ET NON DU DÉPÔT — et c'est une garde du dépôt qui l'a imposé.
@@ -49,6 +53,18 @@ type DetailEvenement = Parameters<typeof FormulaireCarte>[0]['detail'];
  *
  * ⚠️ ET IL NE REND RIEN NON PLUS PENDANT LE CHARGEMENT : afficher « Lecture… » puis disparaître ferait sauter la
  * page à chaque ouverture de fiche, sur l'immense majorité des biens qui n'ont aucun événement.
+ *
+ * ═══ 🔴🔴 (Arno, 10/12/2026) SUR LA FICHE DU BIEN, LA LIGNE DE TITRE EST DÉSORMAIS TOUJOURS LÀ ═══════════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « il faut placer le bouton "créer un événement" justifié à droite de la ligne
+ * [ÉVÉNEMENTS 1] et le bouton doit être sous trame rouge avec écriture blanche ». Et, pour un bien sans aucun
+ * événement : « la ligne “ÉVÉNEMENTS 0” s'affiche quand même, avec le bouton à droite, pour qu'il soit toujours
+ * accessible ».
+ *
+ * C'EST SA DÉCISION, ET ELLE REMPLACE POUR LA FICHE DU BIEN LE « UNIQUEMENT SI » DU 06/10/2026 : dès que la fiche passe
+ * `onEvenementCree`, ce bloc rend sa ligne de titre — le titre et son compteur à gauche, le bouton à droite — qu'il y
+ * ait des événements ou non, et dès le montage (la ligne ne « saute » donc pas : elle est là avant la réponse, sans
+ * nombre tant qu'il n'est pas su). SANS ce rappel, tout ce qui est écrit ci-dessus vaut encore, à la lettre : rien.
  * ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
  */
 
@@ -92,14 +108,26 @@ interface EvenementDuBien {
 
 export function EvenementsDuBien({
   lotCle, onGeste, onOuvrirFil, onEtatEvenement, evenementVise = null, signalRelire = 0, evenementAMontrer = null,
+  onEvenementCree,
 }: {
+  /**
+   * ══ 🔴🔴 (Arno, 10/12/2026) LE BOUTON « CRÉER UN ÉVÉNEMENT », SUR LA LIGNE DE TITRE, JUSTIFIÉ À DROITE ══════════════
+   *
+   * « il faut placer le bouton "créer un événement" justifié à droite de la ligne [ÉVÉNEMENTS 1] et le bouton doit être
+   * sous trame rouge avec écriture blanche ». PRÉSENT ⇒ la ligne de titre porte le bouton (les classes du bouton
+   * « Nouveau message » : rien n'est repeint ici), il ouvre la fenêtre de création sans mail, et après une création CE
+   * rappel prévient la fiche, qui relit ce bloc, la bande orange et l'historique. La ligne s'affiche alors même sur un
+   * bien sans événement (« ÉVÉNEMENTS 0 »), pour que le bouton soit toujours accessible.
+   *
+   * ⚠️ ABSENT ⇒ PAS DE BOUTON, et ce bloc est exactement celui d'avant : rien du tout sur un bien sans événement.
+   */
+  onEvenementCree?: (evenementId: number) => void;
   /**
    * ══ 🔴🔴 (Arno, 10/12/2026) « CRÉER UN ÉVÉNEMENT » SANS MAIL — LA FRISE NEUVE PARAÎT TOUT DE SUITE ═════════════════
    *
-   * Le bouton vit dans l'historique du bien, juste en dessous ; ce bloc ne peut pas savoir qu'un événement vient de
-   * naître. `signalRelire` est un compteur que la fiche fait avancer à chaque création : il fait RELIRE la liste, et
+   * `signalRelire` est un compteur que la fiche fait avancer à chaque création : il fait RELIRE la liste, et
    * l'événement neuf — en cours, donc déplié avec sa frise — entre en tête. `evenementAMontrer` est son identifiant :
-   * la fiche s'y pose UNE fois, pour qu'on le voie sans chercher (le bouton est plus bas que le bloc).
+   * la fiche s'y pose UNE fois, pour qu'on le voie sans chercher.
    *
    * ⚠️ UN COMPTEUR À PART, et non le signal « l'état d'un événement a changé » : celui-là part de CE bloc à chaque
    * clôture ou réouverture, et s'en servir ici ferait relire deux fois la liste à chaque geste sur une frise.
@@ -152,16 +180,26 @@ export function EvenementsDuBien({
   const [historiqueDeplies, setHistoriqueDeplies] = useState<ReadonlySet<number>>(new Set());
   const [aRouvrir, setARouvrir] = useState<EvenementDuBien | null>(null);
   const [refusRouvrir, setRefusRouvrir] = useState<string | null>(null);
+  /** 🔴🔴 (Arno, 10/12/2026) la fenêtre « Créer un événement » (sans mail) est-elle ouverte, et le compte rendu de la dernière création. */
+  const [creationOuverte, setCreationOuverte] = useState(false);
+  const [motCreation, setMotCreation] = useState<string | null>(null);
+  /**
+   * La liste n'a pas pu être lue. Sans le bouton, cela ne change rien (le bloc ne rend rien, comme avant). Avec lui, la
+   * ligne de titre est là : elle ne dit alors AUCUN nombre — « ÉVÉNEMENTS 0 » affirmerait que le bien n'en a pas.
+   */
+  const [lectureRatee, setLectureRatee] = useState(false);
 
   const charger = useCallback(async () => {
     try {
       const res = await fetch(
         `/api/admin/gestion/biens/evenements?bien=${encodeURIComponent(lotCle)}`, { cache: 'no-store' });
       const d = (await res.json()) as { etat?: string; evenements?: EvenementDuBien[] };
+      setLectureRatee(d.etat !== 'ok');
       setEvenements(d.etat === 'ok' ? (d.evenements ?? []) : []);
     } catch {
       /* ⚠️ UN ÉCHEC SE TAIT ICI, et c'est délibéré : ce bloc est un PLUS sur la fiche d'un bien. Une bannière
          d'erreur en travers d'une fiche qu'on ouvrait pour autre chose ferait plus de mal que l'absence. */
+      setLectureRatee(true);
       setEvenements([]);
     }
   }, [lotCle]);
@@ -352,20 +390,57 @@ export function EvenementsDuBien({
    * passe par la même route. L'état ne devient donc pas immuable — il cesse d'être proposé ICI.
    */
 
-  /* 🔴 RIEN DU TOUT : ni pendant la lecture, ni sur un bien sans événement. Voir l'encadré. */
-  if (evenements === null || evenements.length === 0) return null;
+  /* 🔴 SANS LE BOUTON : RIEN DU TOUT, ni pendant la lecture, ni sur un bien sans événement. Voir l'encadré.
+     🔴🔴 (Arno, 10/12/2026) AVEC LE BOUTON (la fiche du bien) : la ligne de titre est toujours rendue — « ÉVÉNEMENTS 0 » compris. */
+  if (onEvenementCree === undefined && (evenements === null || evenements.length === 0)) return null;
+  const liste = evenements ?? [];
   /* Arno (23/10/2026) — un événement CLÔTURÉ quitte la liste (sa frise disparaît de la fiche) : il vit dans l'Historique. */
-  const enCours = evenements.filter((e) => !e.clos);
-  const historique = ordreHistorique(evenements);
+  const enCours = liste.filter((e) => !e.clos);
+  const historique = ordreHistorique(liste);
+  /* Le nombre n'est écrit que s'il est SU : ni pendant la lecture, ni après une lecture ratée (voir `lectureRatee`). */
+  const compteConnu = evenements !== null && !lectureRatee;
+  /* Le titre et son compteur : ceux d'avant, inchangés. Seul change ce qui les entoure quand le bouton est là. */
+  const titre = (
+    <h4 className="ann-bloc-titre" id="evb-titre">
+      Événements {compteConnu && <span className="gst-compte">{enCours.length}</span>}
+    </h4>
+  );
 
   return (
     <section className="ann-bloc evb" aria-labelledby="evb-titre">
       <style>{CSS_EVENEMENTS_DU_BIEN}</style>
-      <h4 className="ann-bloc-titre" id="evb-titre">
-        Événements <span className="gst-compte">{enCours.length}</span>
-      </h4>
-      {enCours.length === 0 && <p className="evb-aucun" data-aucun-evenement-en-cours>Aucun événement en cours.</p>}
-      <ul className="evb-liste">
+      {/* ══ 🔴🔴 (Arno, 10/12/2026) LA LIGNE DE TITRE : « ÉVÉNEMENTS N » À GAUCHE, « CRÉER UN ÉVÉNEMENT » À DROITE ═══════════
+          « il faut placer le bouton "créer un événement" justifié à droite de la ligne [ÉVÉNEMENTS 1] et le bouton doit
+          être sous trame rouge avec écriture blanche ». Le bouton porte les classes du bouton « Nouveau message » de la
+          colonne de gauche (`svv-btn svv-btn-primary gst-btn`) : le rouge et le blanc viennent d'elles, en clair comme en
+          sombre — rien n'est repeint ici. Il ouvre la fenêtre de création sans mail, la même qu'à son ancienne place
+          (au-dessus du cadre « Période » de l'historique), où il n'est plus : un seul bouton sur la fiche.
+          ⚠️ Sans `onEvenementCree`, la ligne est le seul titre, comme avant. */}
+      {onEvenementCree === undefined ? titre : (
+        <div className="evb-ligne-titre">
+          {titre}
+          <button type="button" className="svv-btn svv-btn-primary gst-btn evb-creer" data-creer-evenement=""
+            title={AIDE_CREER_UN_EVENEMENT}
+            onClick={() => { setMotCreation(null); setCreationOuverte(true); }}>
+            {MOT_CREER_UN_EVENEMENT}
+          </button>
+        </div>
+      )}
+      {/* ⚠️ LE COMPTE RENDU EST ÉCRIT LÀ OÙ L'ON A FAIT LE GESTE (`role="status"`), juste sous la ligne du bouton : un geste
+          qui écrit doit le DIRE. La frise neuve paraît juste en dessous, et la fiche s'y pose. */}
+      {motCreation !== null && <p className="gst-note evb-cree-mot" role="status" data-compte-rendu-creation="">{motCreation}</p>}
+      {creationOuverte && (
+        <FenetreEvenementBien lotCle={lotCle}
+          onFerme={() => setCreationOuverte(false)}
+          onFait={(cree) => {
+            setCreationOuverte(false);
+            setMotCreation(motEvenementCree(cree.reference));
+            onEvenementCree?.(cree.evenementId);
+          }} />
+      )}
+      {liste.length > 0 && enCours.length === 0 && <p className="evb-aucun" data-aucun-evenement-en-cours>Aucun événement en cours.</p>}
+      {/* Sur un bien sans AUCUN événement (la ligne « ÉVÉNEMENTS 0 »), rien d'autre que la ligne : ni liste, ni phrase. */}
+      {liste.length > 0 && <ul className="evb-liste">
         {enCours.map((e) => {
           const ouvert = deplies.has(e.id);
           return (
@@ -503,7 +578,7 @@ export function EvenementsDuBien({
             </li>
           );
         })}
-      </ul>
+      </ul>}
       {historique.length > 0 && (
         <div className="evb-histo" data-historique-evenements>
           <button type="button" className="evb-histo-tete" aria-expanded={historiqueOuvert} onClick={() => setHistoriqueOuvert((v) => !v)}>
@@ -584,6 +659,15 @@ export function jourFr(iso: string): string {
 
 /* ⚠️ JETONS `--color-svv-*` UNIQUEMENT, et aucun accent grave : cette feuille vit dans un litteral gabarit. */
 const CSS_EVENEMENTS_DU_BIEN = `
+/* (Arno, 10/12/2026) LA LIGNE DE TITRE « EVENEMENTS N » ET, JUSTIFIE A DROITE, LE BOUTON « CREER UN EVENEMENT ».
+   Le titre prend toute la place libre (9999) et pousse le bouton au bord droit, a sa largeur naturelle. Quand la ligne
+   est trop etroite (telephone), le bouton passe dessous : seul sur sa ligne, c est lui qui la remplit (1) — pleine
+   largeur, sans chevauchement, et sans seuil de largeur a deviner. Le rouge et le blanc viennent des classes du bouton
+   principal (celles de « Nouveau message ») : aucune couleur n est ecrite ici. Cible tactile : les 44 px de .gst-btn. */
+.evb-ligne-titre{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem;min-width:0}
+.evb-ligne-titre > .ann-bloc-titre{flex:9999 1 auto;min-width:0}
+.evb-ligne-titre > .evb-creer{flex:1 0 auto;white-space:nowrap}
+.evb-cree-mot{margin:0;min-width:0;overflow-wrap:anywhere;color:var(--color-svv-ink)}
 .evb-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .evb-item{border:1px solid var(--color-svv-line);border-radius:8px;padding:8px;
   /* ⚠️ DE L'AIR AU-DESSUS QUAND ON ATTERRIT DESSUS (lot VIGNETTE-EVENEMENT) : le gros bouton de l'ecran partage

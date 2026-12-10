@@ -4,7 +4,9 @@
  * DEMANDE D'ARNO, mot pour mot : « que l'on puisse créer un événement via un bouton “créer un événement” et que l'on
  * ne soit pas obligé de passer par un mail pour le faire (… il faut conserver aussi cette technique actuelle) ».
  *
- * Le bouton vit sur la fiche du bien, au-dessus du cadre « Période » de l'historique ; il ouvre le MÊME formulaire que
+ * Le bouton vit sur la fiche du bien, sur la ligne de titre du bloc « Événements », à droite (Arno, 10/12/2026 : « il
+ * faut placer le bouton "créer un événement" justifié à droite de la ligne [ÉVÉNEMENTS 1] » — il était au-dessus du cadre
+ * « Période » de l'historique) ; il ouvre le MÊME formulaire que
  * la création depuis un mail (`ChampsEvenement`), sans mail source. Ce module ne fait que des mots et le corps de la
  * requête : l'écran place, le serveur écrit (`evenementSurLeBien.ts`, puis `gestes.ts`).
  *

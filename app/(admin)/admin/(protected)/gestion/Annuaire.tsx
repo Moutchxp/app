@@ -1934,8 +1934,10 @@ function VueLot({
         * du cartouche « Événement en cours » : y glisser un second bloc ferait viser le défilement au-dessus du
         * moteur, et la promesse « on arrive sur l'historique » cesserait de tenir.
         *
-        * ⚠️ IL NE REND RIEN SUR UN BIEN SANS ÉVÉNEMENT — pas même un conteneur vide. C'est ce qui garde à la
-        * fiche son empreinte exacte d'avant ce lot, et c'est éprouvé (`EvenementsDuBien` rend `null`).
+        * ⚠️ IL NE RENDAIT RIEN SUR UN BIEN SANS ÉVÉNEMENT (06/10/2026). 🔴🔴 ARNO EN A DÉCIDÉ AUTREMENT LE 10/12/2026 : « il
+        * faut placer le bouton "créer un événement" justifié à droite de la ligne [ÉVÉNEMENTS 1] », et, sur un bien sans
+        * événement, « la ligne “ÉVÉNEMENTS 0” s'affiche quand même, avec le bouton à droite, pour qu'il soit toujours
+        * accessible ». Dès que cette fiche lui passe `onEvenementCree`, le bloc rend donc sa ligne de titre, toujours.
         */}
       {/**
         * 🔴🔴 LOT MARQUES-EVENEMENT-EN-COURS — CLORE OU ROUVRIR MET LA FICHE ENTIÈRE À JOUR ═══════════════════
@@ -1950,22 +1952,23 @@ function VueLot({
         */}
       <EvenementsDuBien lotCle={f.numero} onOuvrirFil={onOuvrirFil} evenementVise={evenementVise}
         signalRelire={creations} evenementAMontrer={evenementCree}
+        /* 🔴🔴 (Arno, 10/12/2026) LE BOUTON « CRÉER UN ÉVÉNEMENT » VIT SUR LA LIGNE DE TITRE DE CE BLOC, à droite (il était
+           au-dessus du cadre « Période » de l'historique). Après une création : ce bloc est relu (la frise neuve y paraît,
+           et la fiche s'y pose), l'historique redemande ses événements et ses lignes (le choix « Un événement », les
+           pastilles), et la fiche est relue (la bande orange) — les trois lectures qu'une clôture ou une réouverture
+           déclenche déjà. Ce qui se passe après la création n'a pas changé : seul l'endroit du bouton a changé. */
+        onEvenementCree={(id) => {
+          setEvenementCree(id);
+          setCreations((n) => n + 1);
+          setSignalEvenement((n) => n + 1);
+          onEtatEvenement?.();
+        }}
         onEtatEvenement={() => { setSignalEvenement((n) => n + 1); onEtatEvenement?.(); }} />
 
       <div ref={ancreVie}>
         <HistoriqueDuBien
           key={filtreVie}
           signalRelire={signalEvenement}
-          /* 🔴🔴 (Arno, 10/12/2026) « Créer un événement » sans mail : le bloc « Événements » est relu (la frise neuve y paraît,
-             et la fiche s'y pose), l'historique redemande ses événements et ses lignes (le choix « Un événement », les
-             pastilles), et la fiche est relue (la bande orange) — les trois lectures qu'une clôture ou une réouverture
-             déclenche déjà. */
-          onEvenementCree={(id) => {
-            setEvenementCree(id);
-            setCreations((n) => n + 1);
-            setSignalEvenement((n) => n + 1);
-            onEtatEvenement?.();
-          }}
           lotCle={f.numero}
           /* 🔴 LOT SUGGESTIONS-DANS-TOUS-COMPOSEURS-DEPUIS-BIEN — les réponses de l'historique proposent les contacts du bien. */
           lotId={f.id}

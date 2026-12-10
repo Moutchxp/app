@@ -150,13 +150,21 @@ describe('🔴🔴 deux événements en cours sur un même bien : deux frises, l
     const poses = (Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.contexts as Element[];
     expect(poses.filter((el) => el.classList?.contains('evb-item'))).toEqual([]);
   });
+
+  /* 🔴🔴 (Arno, 10/12/2026) le bouton a quitté l'historique pour la ligne de titre de CE bloc : c'est ici qu'il doit rester
+     disponible quand plusieurs événements sont en cours (son emplacement et son style : `boutonLigneEvenements.test.tsx`). */
+  it('le bouton « Créer un événement » reste disponible avec deux événements en cours', async () => {
+    await monter({ onEvenementCree: vi.fn() });
+    expect(enCours()).toHaveLength(2);
+    expect((hote.querySelector('.evb-ligne-titre [data-creer-evenement]') as HTMLButtonElement).disabled).toBe(false);
+  });
 });
 
 describe('🔴🔴 le cadre « Période » : choisir LEQUEL des événements', () => {
   const monter = async () => {
     await act(async () => {
       racine.render(createElement(HistoriqueDuBien, {
-        lotCle: '900', maintenant: new Date('2026-12-10T18:30:00Z'), occupations: [], categories: new Map(), onEvenementCree: vi.fn(),
+        lotCle: '900', maintenant: new Date('2026-12-10T18:30:00Z'), occupations: [], categories: new Map(),
       } as never));
     });
     await attendre();
@@ -206,8 +214,9 @@ describe('🔴🔴 le cadre « Période » : choisir LEQUEL des événements', (
     expect(hote.querySelector('.hdb-effective-valeur')?.textContent).toMatch(/02\/11\/2026.*20\/11\/2026/);
   });
 
-  it('le bouton « Créer un événement » reste disponible avec deux événements en cours', async () => {
+  it('🔴 (Arno, 10/12/2026) l’historique ne porte plus le bouton « Créer un événement » : il est sur la ligne du bloc « Événements »', async () => {
     await monter();
-    expect((hote.querySelector('[data-creer-evenement]') as HTMLButtonElement).disabled).toBe(false);
+    expect(hote.querySelector('[data-creer-evenement]')).toBeNull();
+    expect([...hote.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Créer un événement')).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { ChampsEvenement } from './BlocEvenement';
+import { EvenementsDuBien } from './EvenementsDuBien';
 import { FenetreEvenementBien } from './FenetreEvenementBien';
 import { HistoriqueDuBien } from './HistoriqueDuBien';
 
@@ -15,7 +16,8 @@ import { HistoriqueDuBien } from './HistoriqueDuBien';
  * ne soit pas obligé de passer par un mail pour le faire (… il faut conserver aussi cette technique actuelle) ».
  *
  * Avec les VRAIS composants et des routes simulées (rien n'est écrit, aucune donnée réelle : tout est « _TEST ») :
- *   · le bouton est sur la fiche d'un bien, AU-DESSUS du cadre « Période », et seulement là ;
+ *   · le bouton est sur la fiche d'un bien, et seulement là — d'abord au-dessus du cadre « Période », puis, le jour même,
+ *     sur la ligne de titre du bloc « Événements », à droite (Arno, 10/12/2026 ; détail : `boutonLigneEvenements.test.tsx`) ;
  *   · il ouvre le MÊME formulaire que la création depuis un mail (`ChampsEvenement`), plus la date de début ;
  *   · date de début : aujourd'hui par défaut, modifiable, refusée dans le futur ; titre requis ;
  *   · ce qui part au serveur ne nomme ni l'auteur, ni l'heure, ni les parties ;
@@ -158,8 +160,19 @@ describe('🔴🔴 la fenêtre « Créer un événement » : le formulaire de la
   });
 });
 
-describe('🔴🔴 le bouton « Créer un événement », au-dessus du cadre « Période » de la fiche du bien', () => {
-  const monter = async (props: Record<string, unknown> = {}) => {
+/**
+ * 🔴🔴 (Arno, 10/12/2026) LE BOUTON A CHANGÉ DE PLACE LE JOUR MÊME : « il faut placer le bouton "créer un événement" justifié
+ * à droite de la ligne [ÉVÉNEMENTS 1] et le bouton doit être sous trame rouge avec écriture blanche ». Il n'est plus
+ * au-dessus du cadre « Période » de l'historique ; il vit sur la ligne de titre du bloc « Événements » de la fiche du bien.
+ * Ce qui était éprouvé ici (il existe, il ouvre la fenêtre, la fiche est prévenue, le compte rendu est écrit) l'est toujours,
+ * à sa nouvelle place ; l'emplacement, le style et les cas 0 / 1 / plusieurs sont dans `boutonLigneEvenements.test.tsx`.
+ */
+describe('🔴🔴 le bouton « Créer un événement » de la fiche du bien, sur la ligne de titre du bloc « Événements »', () => {
+  const monterLeBloc = async (props: Record<string, unknown> = {}) => {
+    await act(async () => { racine.render(createElement(EvenementsDuBien, { lotCle: '900', ...props } as never)); });
+    await attendre();
+  };
+  const monterLHistorique = async (props: Record<string, unknown> = {}) => {
     await act(async () => {
       racine.render(createElement(HistoriqueDuBien, {
         lotCle: '900', maintenant: new Date('2026-12-10T09:00:00Z'), occupations: [], categories: new Map(), ...props,
@@ -167,38 +180,17 @@ describe('🔴🔴 le bouton « Créer un événement », au-dessus du cadre « 
     });
     await attendre();
   };
-  const cadrePeriode = () => [...hote.querySelectorAll('fieldset.hdb-pave')].find((f) => f.querySelector('legend')?.textContent === 'Période') ?? null;
 
-  it('il est là, avant le cadre « Période », et il s’appelle « Créer un événement »', async () => {
-    await monter({ onEvenementCree: vi.fn() });
-    const b = hote.querySelector('[data-creer-evenement]') as HTMLButtonElement;
+  it('il est là, sur la ligne de titre, et il s’appelle « Créer un événement »', async () => {
+    await monterLeBloc({ onEvenementCree: vi.fn() });
+    const b = hote.querySelector('.evb-ligne-titre [data-creer-evenement]') as HTMLButtonElement;
     expect(b.textContent?.trim()).toBe('Créer un événement');
     expect(b.disabled).toBe(false);
-    const cadre = cadrePeriode()!;
-    expect(b.compareDocumentPosition(cadre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    /* …et juste au-dessus : rien d'autre que sa propre ligne ne le sépare du tableau de bord qui porte le cadre */
-    expect(hote.querySelector('[data-creer-evenement-zone]')?.nextElementSibling).toBe(hote.querySelector('.hdb-bord'));
   });
 
-  it('🔴 il reste là quand un ou plusieurs événements sont déjà en cours sur le bien', async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
-      const u = String(url);
-      if (u.includes('/historique/evenements')) return json({ etat: 'ok', parLocataire: [], evenements: [
-        { id: 31, reference: 'GES-2026-000031', objet: '_TEST fuite', etat: 'a_traiter', ouvert: true, ouvertLe: '2026-12-10T09:00:00Z', closLe: null, nbMails: 0 },
-        { id: 30, reference: 'GES-2026-000030', objet: '_TEST volet', etat: 'a_traiter', ouvert: true, ouvertLe: '2026-12-09T09:00:00Z', closLe: null, nbMails: 2 },
-      ] });
-      if (u.includes('/historique/pieces')) return json({ etat: 'ok', messages: [], total: 0 });
-      if (u.includes('/historique/accolades')) return json({ etat: 'ok', accolades: [] });
-      if (u.includes('/pieces-drive')) return json({ etat: 'ok', depots: [], emplacements: [] });
-      return json({ etat: 'ok', data: { lignes: [], suite: false, entete: { nbMails: 0 }, selection: { nbMails: 0 }, interlocuteurs: [], interlocuteursTronques: false } });
-    });
-    await monter({ onEvenementCree: vi.fn() });
-    expect((hote.querySelector('[data-creer-evenement]') as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it('il ouvre la fenêtre ; après la création la fiche est prévenue et le compte rendu est écrit à côté du bouton', async () => {
+  it('il ouvre la fenêtre ; après la création la fiche est prévenue et le compte rendu est écrit sous la ligne du bouton', async () => {
     const onEvenementCree = vi.fn();
-    await monter({ onEvenementCree });
+    await monterLeBloc({ onEvenementCree });
     expect(document.querySelector('[data-fenetre-evenement-bien]')).toBeNull();
     await clic(hote.querySelector('[data-creer-evenement]'));
     expect(document.querySelector('[data-fenetre-evenement-bien]')).not.toBeNull();
@@ -206,19 +198,23 @@ describe('🔴🔴 le bouton « Créer un événement », au-dessus du cadre « 
     await clic(bouton('Créer l’événement'));
     expect(onEvenementCree).toHaveBeenCalledWith(31);
     expect(document.querySelector('[data-fenetre-evenement-bien]')).toBeNull();
-    expect(hote.querySelector('.hdb-creer-evt-mot')?.textContent)
+    expect(hote.querySelector('[data-compte-rendu-creation]')?.textContent)
       .toBe('Événement GES-2026-000031 créé : sa frise est dans le bloc « Événements » de cette fiche.');
   });
 
-  it('sans le rappel de la fiche, ou sur une fiche de personne : pas de bouton (un événement porte sur un bien)', async () => {
-    await monter();
+  it('sans le rappel de la fiche : pas de bouton', async () => {
+    await monterLeBloc();
+    expect(document.querySelector('[data-creer-evenement]')).toBeNull();
+  });
+
+  it('🔴 l’historique ne le porte plus : ni sur la fiche d’un bien, ni sur celle d’une personne (un événement porte sur un bien)', async () => {
+    await monterLHistorique();
+    expect(hote.querySelector('.hdb')).not.toBeNull();
     expect(hote.querySelector('[data-creer-evenement]')).toBeNull();
+    expect(hote.querySelector('[data-creer-evenement-zone]')).toBeNull();
     await act(async () => { racine.unmount(); });
     racine = createRoot(hote);
-    await monter({
-      onEvenementCree: vi.fn(),
-      personne: { sorte: 'proprietaire', cle: 'P-1', nom: '_TEST PROPRIETAIRE', adresses: [], interlocuteurs: [] },
-    });
+    await monterLHistorique({ personne: { sorte: 'proprietaire', cle: 'P-1', nom: '_TEST PROPRIETAIRE', adresses: [], interlocuteurs: [] } });
     expect(hote.querySelector('[data-creer-evenement]')).toBeNull();
   });
 });
@@ -263,7 +259,18 @@ describe('🔴🔴 NON-RÉGRESSION — la création depuis un mail garde son for
     const ann = readFileSync('app/(admin)/admin/(protected)/gestion/Annuaire.tsx', 'utf8');
     expect(ann).toContain('signalRelire={creations} evenementAMontrer={evenementCree}');
     expect(ann).toContain('onEvenementCree={(id) => {');
+    /* 🔴🔴 (Arno, 10/12/2026) le rappel est passé AU BLOC « Événements » — le bouton vit sur sa ligne de titre —, et plus à
+       l'historique : une seule fois dans la fiche, entre le montage du bloc et celui de l'historique. */
+    const iBloc = ann.indexOf('<EvenementsDuBien');
+    const iHistorique = ann.indexOf('<HistoriqueDuBien', iBloc);
+    const iRappel = ann.indexOf('onEvenementCree={(id) => {');
+    expect(ann.split('onEvenementCree={').length - 1).toBe(1);
+    expect(iBloc).toBeGreaterThan(0);
+    expect(iRappel).toBeGreaterThan(iBloc);
+    expect(iRappel).toBeLessThan(iHistorique);
     const hdb = readFileSync('app/(admin)/admin/(protected)/gestion/HistoriqueDuBien.tsx', 'utf8');
-    expect(hdb).toContain('{personne === null && onEvenementCree !== undefined && (');
+    expect(hdb).not.toContain('data-creer-evenement');
+    expect(hdb).not.toContain('<FenetreEvenementBien');
+    expect(hdb).not.toContain('onEvenementCree');
   });
 });
