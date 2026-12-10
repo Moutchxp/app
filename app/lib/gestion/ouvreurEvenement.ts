@@ -51,6 +51,36 @@ export function texteOuvertureFrise(o: OuvreurEvenement | null | undefined, jour
   return o.sorte === 'automatique' ? `${MOT_OUVERT_AUTOMATIQUEMENT}${le}` : `Ouvert par ${o.nom}${le}`;
 }
 
+/* ── « CRÉÉ PAR … LE … À … », EN TÊTE DE CHAQUE FRISE (Arno, 10/12/2026) ──────────────────────────────────────────────────────────────── */
+/**
+ * 🔴🔴 (Arno, 10/12/2026) « chaque événement est taggé avec le nom de son créateur et la date de création, cela permet de les filtrer après
+ * par le filtre “ouvert par” ». Affiché en tête de chaque frise : « Créé par Prénom NOM le JJ/MM/AAAA à HHhMM ».
+ *
+ * 🔴 AUCUNE DONNÉE NEUVE : le créateur EST celui qui a ouvert l'événement (`OuvreurEvenement`, la règle commune ci-dessus — la session, écrite
+ * par le serveur à la création), et l'instant est celui de la ligne de création du journal, que la route de la frise rend déjà à l'heure de
+ * Paris (`ouvertureCreeeLe`, « AAAA-MM-JJ HH:MM:SS »). Le filtre « Ouvert par » lit ce même créateur : il n'y a pas de second champ.
+ *
+ * 🔴 RIEN N'EST INVENTÉ NI REMPLI APRÈS COUP : un événement ancien sans auteur dit « créateur non enregistré » ; un instant absent du
+ * journal n'est pas remplacé par une autre date — la phrase s'arrête au nom.
+ */
+export const MOT_CREATEUR_NON_ENREGISTRE = 'créateur non enregistré';
+
+/** « 2026-12-10 17:56:37 » (heure de Paris, telle que la route la rend) → « 10/12/2026 à 17h56 ». `null` si absent ou illisible. PUR, par découpage. */
+export function momentDeCreation(creeLe: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec((creeLe ?? '').trim());
+  return m === null ? null : `${m[3]}/${m[2]}/${m[1]} à ${m[4]}h${m[5]}`;
+}
+
+/** L'en-tête d'une frise : qui a créé l'événement, et quand. PUR. */
+export function texteCreePar(o: OuvreurEvenement | null | undefined, creeLe: string | null | undefined): string {
+  const quand = momentDeCreation(creeLe);
+  const le = quand === null ? '' : ` le ${quand}`;
+  if (o === null || o === undefined || o.sorte === 'non_renseigne') {
+    return quand === null ? `Créateur non enregistré` : `Créé${le} — ${MOT_CREATEUR_NON_ENREGISTRE}`;
+  }
+  return o.sorte === 'automatique' ? `Créé automatiquement${le}` : `Créé par ${o.nom}${le}`;
+}
+
 /* ── Le filtre « OUVERT PAR » (Arno, 27/11/2026, point 3) ─────────────────────────────────────────────────────────────────────────────── */
 export const OUVREUR_TOUS = 'ouvert-tous';
 export const cleFiltreOuvreur = (o: Pick<OuvreurEvenement, 'cle'>): string => `ouvert:${o.cle}`;

@@ -1,6 +1,6 @@
 'use client';
 
-import { texteOuvertureFrise, type OuvreurEvenement } from '../../../../lib/gestion/ouvreurEvenement';
+import { texteCreePar, texteOuvertureFrise, type OuvreurEvenement } from '../../../../lib/gestion/ouvreurEvenement';
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ModaleIssue } from '../location/ModaleIssue';
@@ -749,6 +749,22 @@ export function FriseAvancement({
           reste sur la frise. `.fav-lien` sert encore ailleurs (le détail d'une carte) ; `.fav-proposition`, en
           revanche, n'avait que cet unique porteur et part avec lui — une règle orpheline finit toujours par
           être recâblée « parce qu'elle est encore là ». */}
+
+      {/* ══ 🔴🔴 (Arno, 10/12/2026) EN TÊTE DE CHAQUE FRISE : « Créé par Prénom NOM le JJ/MM/AAAA à HHhMM » ══════════════
+          « chaque événement est taggé avec le nom de son créateur et la date de création ». Le créateur est celui que
+          le serveur a écrit à la création (la session) ; l'heure, celle de la ligne de création du journal. Un
+          événement ancien sans auteur dit « créateur non enregistré » : rien n'est rempli après coup.
+
+          🔴 UNE LIGNE DE PLUS, RIEN DE RETIRÉ : « créée le … » et « Ouvert par … le … » restent sous la carte
+          Ouverture. Mais la frise s'ouvre calée sur sa DERNIÈRE étape, et sur un long dossier la carte Ouverture est
+          hors de l'écran, à gauche : en tête, le créateur se lit sans défiler.
+
+          ⚠️ `ouvreur` ABSENT (une réponse d'avant le 27/11/2026) ⇒ aucune ligne : la frise est celle d'avant. */}
+      {vue.d.ouvreur !== undefined && (
+        <p className="fav-cree-par" data-cree-par={vue.d.ouvreur?.sorte ?? 'non_renseigne'}>
+          {texteCreePar(vue.d.ouvreur, vue.d.ouvertureCreeeLe)}
+        </p>
+      )}
 
       <div className="fav-piste-cadre">
         {/* ⚠️ LES FLÈCHES N'APPARAISSENT QUE S'IL RESTE DU CONTENU CACHÉ (Arno). Une flèche qui ne mène nulle
@@ -2531,6 +2547,9 @@ function AjouterEtape({
 const CSS_FRISE_AVANCEMENT = `
 .fav-ouvert-par{margin:4px 0 0;max-width:150px;font-size:.72rem;line-height:1.35;font-weight:700;color:var(--color-svv-ink);text-align:center;overflow-wrap:anywhere}
 .fav{margin:0}
+/* (Arno, 10/12/2026) En tete de chaque frise : « Cree par Prenom NOM le JJ/MM/AAAA a HHhMM ». Discrete, sur une ligne
+   qui se replie ; elle ne defile pas avec la piste. */
+.fav-cree-par{margin:0 0 6px;font-size:.78rem;line-height:1.35;color:var(--color-svv-muted);overflow-wrap:anywhere}
 
 /* Le cadre porte les fleches ; la piste defile sous elles. */
 .fav-piste-cadre{position:relative}
