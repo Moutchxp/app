@@ -88,10 +88,29 @@ export function joursOuverts(periodes: readonly PeriodeLue[], jusqua: string): n
   return total / 86_400_000;
 }
 
-/** L'historique : les événements CLOS, du plus récemment clos au plus ancien. PUR. */
-export function ordreHistorique<T extends { clos: boolean; closLe: string | null; id: number }>(evenements: readonly T[]): T[] {
-  return evenements.filter((e) => e.clos)
-    .sort((a, b) => (Date.parse(b.closLe ?? '') || 0) - (Date.parse(a.closLe ?? '') || 0) || b.id - a.id);
+/**
+ * ══ 🔴🔴 (Arno, 10/12/2026) L'ORDRE DES ÉVÉNEMENTS D'UN BIEN : DU PLUS RÉCENT AU PLUS ANCIEN, SELON LA DATE D'OUVERTURE ══════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « Lorsqu'il y a plusieurs événements, ils doivent s'afficher les uns en dessous des autres
+ * du plus récent en haut au plus ancien en bas. » La date qui range est la date d'OUVERTURE, quel que soit l'état de
+ * l'événement ; à date égale, le dernier créé (le plus grand identifiant) passe devant. PUR.
+ *
+ * ⚠️ L'ÉCRAN NE SE FIE PLUS À L'ORDRE DE LA RÉPONSE : le serveur rend déjà cet ordre (`ORDER BY e.ouvert_le DESC`), mais une
+ * règle d'affichage qui tient à l'ordre d'une requête cesse de tenir le jour où la requête change. Elle est écrite ici.
+ */
+export function ordreParOuverture<T extends { ouvertLe: string; id: number }>(evenements: readonly T[]): T[] {
+  return [...evenements].sort((a, b) => (Date.parse(b.ouvertLe) || 0) - (Date.parse(a.ouvertLe) || 0) || b.id - a.id);
+}
+
+/**
+ * L'historique : les événements CLOS. PUR.
+ *
+ * 🔴🔴 (Arno, 10/12/2026) RANGÉS COMME LES AUTRES : du plus récemment OUVERT au plus ancien — « selon la date d'ouverture,
+ * quel que soit l'état (en cours ou clos) ». Avant ce jour : du plus récemment CLOS au plus ancien (lot du 23/10/2026).
+ * Les deux ordres ne diffèrent que si deux événements clos se chevauchent dans le temps.
+ */
+export function ordreHistorique<T extends { clos: boolean; ouvertLe: string; id: number }>(evenements: readonly T[]): T[] {
+  return ordreParOuverture(evenements.filter((e) => e.clos));
 }
 
 /**

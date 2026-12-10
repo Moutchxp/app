@@ -18,7 +18,8 @@ import { SelecteurUrgence } from './SelecteurUrgence';
 import { ModaleIssue } from '../location/ModaleIssue';
 import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
-  motCloture, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreHistorique, type PeriodeLue,
+  motCloture, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreHistorique, ordreParOuverture,
+  type PeriodeLue,
 } from '../../../../lib/gestion/historiqueEvenements';
 /* 🔴🔴 (Arno, 10/12/2026) le bouton « Créer un événement » vit sur la ligne de titre de ce bloc : sa fenêtre (le MÊME formulaire
    que depuis un mail, sans mail), et ses mots, qui viennent du module PUR. */
@@ -395,7 +396,10 @@ export function EvenementsDuBien({
   if (onEvenementCree === undefined && (evenements === null || evenements.length === 0)) return null;
   const liste = evenements ?? [];
   /* Arno (23/10/2026) — un événement CLÔTURÉ quitte la liste (sa frise disparaît de la fiche) : il vit dans l'Historique. */
-  const enCours = liste.filter((e) => !e.clos);
+  /* 🔴🔴 (Arno, 10/12/2026) L'ORDRE : « du plus récent en haut au plus ancien en bas », selon la date d'OUVERTURE — pour les blocs des
+     événements en cours comme pour la liste de l'Historique. L'écran le tient lui-même (`ordreParOuverture`), sans se fier à
+     l'ordre de la réponse. */
+  const enCours = ordreParOuverture(liste.filter((e) => !e.clos));
   const historique = ordreHistorique(liste);
   /* Le nombre n'est écrit que s'il est SU : ni pendant la lecture, ni après une lecture ratée (voir `lectureRatee`). */
   const compteConnu = evenements !== null && !lectureRatee;

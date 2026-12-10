@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   dateQuiCompte, heureDe, joursOuverts, motCloture, motOuverture, motPeriode, motReouvertures, nbReouvertures, ordreHistorique,
+  ordreParOuverture,
 } from './historiqueEvenements';
 import { tableauBordEvenements, tempsOuvertJusqua, type FaitsEvenement } from './tableauBordEvenements';
 import { sqlPeriodes } from './etatParLaFrise';
@@ -30,11 +31,37 @@ describe('🔴 les périodes, en mots', () => {
     expect(motReouvertures(0)).toBe('jamais rouvert');
     expect(motReouvertures(3)).toBe('3 réouvertures');
   });
-  it('l’Historique : les CLOS seulement, du plus récemment clos au plus ancien', () => {
+  /* 🔴🔴 (Arno, 10/12/2026) « du plus récent en haut au plus ancien en bas », selon la date d'OUVERTURE, quel que soit l'état :
+     l'Historique ne se range plus par date de clôture (lot du 23/10/2026), mais comme les blocs des événements en cours. */
+  it('l’Historique : les CLOS seulement, du plus récemment OUVERT au plus ancien', () => {
     const l = ordreHistorique([
-      { id: 1, clos: true, closLe: '2026-04-02T12:00:00+02:00' }, { id: 2, clos: false, closLe: null }, { id: 3, clos: true, closLe: '2026-07-01T12:00:00+02:00' },
+      { id: 1, clos: true, ouvertLe: '2026-03-01T09:00:00+01:00', closLe: '2026-04-02T12:00:00+02:00' },
+      { id: 2, clos: false, ouvertLe: '2026-08-01T09:00:00+02:00', closLe: null },
+      { id: 3, clos: true, ouvertLe: '2026-06-01T09:00:00+02:00', closLe: '2026-07-01T12:00:00+02:00' },
     ]);
     expect(l.map((e) => e.id)).toEqual([3, 1]);
+    /* deux événements clos qui se chevauchent : c'est l'OUVERTURE qui range, plus la clôture (4 ouvert après 5, mais clos avant lui) */
+    expect(ordreHistorique([
+      { id: 5, clos: true, ouvertLe: '2026-01-10T09:00:00+01:00', closLe: '2026-09-30T12:00:00+02:00' },
+      { id: 4, clos: true, ouvertLe: '2026-02-15T09:00:00+01:00', closLe: '2026-03-01T12:00:00+01:00' },
+    ]).map((e) => e.id)).toEqual([4, 5]);
+  });
+  it('🔴🔴 (Arno, 10/12/2026) l’ordre des événements d’un bien : du plus récemment ouvert au plus ancien, quel que soit l’état', () => {
+    const evenements = [
+      { id: 40, ouvertLe: '2026-12-10T17:56:37+01:00', clos: false },
+      { id: 12, ouvertLe: '2026-11-02T09:00:00+01:00', clos: true },
+      { id: 43, ouvertLe: '2026-12-10T19:17:44+01:00', clos: false },
+      { id: 41, ouvertLe: '2026-12-10T18:09:38+01:00', clos: false },
+    ];
+    expect(ordreParOuverture(evenements).map((e) => e.id)).toEqual([43, 41, 40, 12]);
+    /* l'entrée n'est pas réordonnée sur place, et un ordre déjà bon reste tel quel */
+    expect(evenements.map((e) => e.id)).toEqual([40, 12, 43, 41]);
+    expect(ordreParOuverture(ordreParOuverture(evenements)).map((e) => e.id)).toEqual([43, 41, 40, 12]);
+    /* à date d'ouverture égale : le dernier créé d'abord ; une date illisible passe en dernier, sans rien casser */
+    expect(ordreParOuverture([
+      { id: 1, ouvertLe: '2026-10-10T10:00:00+02:00' }, { id: 2, ouvertLe: '2026-10-10T10:00:00+02:00' }, { id: 9, ouvertLe: 'illisible' },
+    ]).map((e) => e.id)).toEqual([2, 1, 9]);
+    expect(ordreParOuverture([])).toEqual([]);
   });
 });
 
