@@ -341,6 +341,14 @@ d'échec, le message porte : **longueurs**, **nombre d'octets divergents**, **5 
   passe, dure **131 à 137 ms** (trois mesures, lancé seul). Il n'a pas été ralenti plus de vingt fois dans une suite qui n'était
   pas plus lente : c'est l'envoi de la photo qui n'est pas parti dans les 3 s.
 
+### 3e occurrence (10/12/2026, 20h05, lot « Bouton “Créer un événement” sur la ligne ÉVÉNEMENTS ») — ce qui a été mesuré
+
+- Suite complète de 20h05 (`.captures/creer-evenement-bouton/npm-test-bouton-ligne.log`) : même test, même ligne,
+  `expected +0 to be 1`, durée **3 087 ms**. Les fichiers du lot sont dans la Gestion ; rien dans `location/`.
+- Le fichier lancé seul juste après : vert (262 / 262). La suite relancée à 20h08 : **verte** (2 107 fichiers, 31 141 tests),
+  sans aucune modification entre les deux. Durée du passage rouge : 112,11 s ; du passage vert : 114,19 s.
+- **Fréquence du jour : 2 échecs sur 9 passages de la suite entière** (18h27 et 20h05). Le 21/11, c'était 1 fois ; il revient.
+
 ### 🔎 LU DANS LE CODE le 10/12/2026 — plausible, NON ÉPROUVÉ
 
 - `CompteRenduSaisie.tsx`, reprise à l'ouverture (`listerAttente(groupe).then(…)`) : la photo gardée est remise dans le formulaire
