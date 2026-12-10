@@ -1,5 +1,6 @@
 > Passation générée le 05/12/2026 à 09h18 — § 2 (migrations, contrôles, flakes), § 3, § 5.3, § 5.6 et § 6 mis à jour le 10/12/2026
-> (lot « Créer un événement depuis un bouton », Gestion, et sa suite du soir : l'intitulé vierge et obligatoire). Entre le 05/12 et
+> (lot « Créer un événement depuis un bouton », Gestion, et ses suites du soir : l'intitulé vierge et obligatoire, puis le bouton
+> sur la ligne « ÉVÉNEMENTS N »). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -105,7 +106,7 @@ Repères techniques :
 
 - **`npm test` COMPLET vert = contrôle OBLIGATOIRE** (`vitest run`).
   - Mesuré le 04/12/2026 : **2 029 fichiers, 29 927 tests verts + 21 ignorés**, environ 2 min.
-  - Mesuré le 10/12/2026 (19h19) : **2 106 fichiers, 31 121 tests verts + 21 ignorés**, environ 2 min 20 s (`tsc` compris).
+  - Mesuré le 10/12/2026 (20h08) : **2 107 fichiers, 31 141 tests verts + 21 ignorés**, environ 2 min 20 s (`tsc` compris).
   - Le « 173 fichiers » d'`AGENTS.md` est très périmé, mais le principe tient : **114 des 173 fichiers d'alors** vivaient hors
     des sous-ensembles filtrés (internaute / sitadel / permis). Ces suites filtrées sont des contrôles RAPIDES, **jamais**
     le contrôle de fin.
@@ -153,9 +154,10 @@ Repères techniques :
   - `certificatPdf.test.ts` : cause **NON ÉTABLIE**.
   - L'ancien diagnostic « comparaison d'octets non déterministe / timestamp » est **RÉFUTÉ** : le générateur est prouvé
     déterministe octet à octet. Ne pas le réimprimer.
-  - `PreavisAccueil.test.tsx`, « page rechargée pendant la coupure : la photo … repart » : rouge une 2e fois le 10/12/2026 en suite
-    entière (3 070 ms), vert seul. Conduite : relancer le fichier seul, puis la suite. **Ne pas allonger l'attente** : le registre
-    dit pourquoi (lecture du code, non éprouvée : la relance régulière est à 15 s) ; la correction est à décider par Arno.
+  - `PreavisAccueil.test.tsx`, « page rechargée pendant la coupure : la photo … repart » : rouge deux fois le 10/12/2026 en suite
+    entière (18h27 et 20h05, ≈ 3 070 ms), sur 9 passages ; vert seul. Conduite : relancer le fichier seul, puis la suite. **Ne pas
+    allonger l'attente** : le registre dit pourquoi (lecture du code, non éprouvée : la relance régulière est à 15 s) ; la correction
+    est à décider par Arno.
 - **Dossier `location/`** :
   - un test de garde refuse toute couleur hexadécimale et tout `var(--x, repli)` : jetons `--color-svv-*` seulement ;
   - pas de `<select>` natif ;
@@ -318,6 +320,34 @@ Contrôles :
 À savoir : le champ garde son étiquette « Titre » (la demande ne la change pas) ; la phrase ne paraît qu'après une tentative, pas
 à l'ouverture ; un intitulé qui n'est qu'un préfixe de mail (« Re: ») passe l'écran et est refusé par le serveur, avec la même
 phrase, écrite au-dessus des boutons.
+
+### Suite du même jour (10/12/2026, 20h) — le bouton sur la ligne « ÉVÉNEMENTS N », à droite, rouge à texte blanc
+
+Demande d'Arno, mot pour mot : « il faut placer le bouton "créer un événement" justifié à droite de la ligne [ÉVÉNEMENTS 1] et le
+bouton doit être sous trame rouge avec écriture blanche ». Un commit, **`589157d2`**, committé par l'agent, **NON poussé, NON en
+production. Aucune migration.** (Plus `d53c4f2d` : la 3e occurrence du flake au registre.)
+
+- Le bouton « Créer un événement » a quitté l'historique du bien (au-dessus du cadre « Période ») : il vit sur la **ligne de titre
+  du bloc « Événements »** de la fiche (`EvenementsDuBien`), à droite ; le titre et son compteur restent à gauche, inchangés.
+  Sa fenêtre et son compte rendu l'ont suivi ; `HistoriqueDuBien` ne porte plus rien de lui (un seul bouton sur la fiche).
+- Style : les classes du bouton « Nouveau message » de la colonne de gauche (`svv-btn svv-btn-primary gst-btn`) — vérifié au
+  navigateur, propriété par propriété, en clair et en sombre. Aucune couleur écrite.
+- 🔴 **Sur la fiche du bien, la ligne de titre est désormais TOUJOURS là**, même sans aucun événement (« ÉVÉNEMENTS 0 ») : c'est la
+  décision d'Arno du 10/12, qui remplace pour cette fiche le « uniquement si le bien a au moins un événement » du 06/10. Le bloc la
+  rend dès que la fiche lui passe `onEvenementCree` ; sans ce rappel, il rend toujours `null` sur un bien sans événement.
+  Pendant la lecture, ou si elle échoue, la ligne est là **sans nombre** (un « 0 » affirmerait qu'il n'y en a pas).
+- Téléphone : la ligne se replie d'elle-même. À 390 px le titre et le bouton tiennent sur la ligne ; à 320 px le bouton passe
+  dessous, en pleine largeur (mesuré).
+- « Rien d'autre ne bouge » : empreintes avant / après de trois fiches de la recette (`7-empreintes-fiche.mjs`). Bien d'essai et
+  bien sans événement : historique, reste du bloc et reste de la fiche identiques à l'octet. Lot 315 (vrai bien, empreintes seules) :
+  bloc et reste identiques ; son historique ne se compare pas à l'octet entre deux instants — la largeur de la bande orange de
+  l'événement en cours, sur la frise des mois, suit l'heure (c'était déjà le cas avant le lot) ; même longueur avant et après.
+
+Contrôles : `npm test` — rouge à 20h05 sur le seul flake connu de `PreavisAccueil.test.tsx`, fichier seul vert, suite relancée
+**verte** à 20h08 (2 107 fichiers, 31 141 tests, 21 ignorés) ; `npm run verif:build` vert ; recette, ordinateur, 390 px et 320 px,
+sombre et clair, sur le bien d'essai, le lot 315 (regardé seulement, « vus » bloqué, captures serrées sur la ligne) et un bien
+fictif sans événement (`8-verif-bouton-ligne.mjs`, captures 25 à 31) ; un événement d'essai créé par le bouton à sa nouvelle
+place : `GES-2026-000012`, « _TEST BOUTON LIGNE EVENEMENTS — créé depuis la ligne de titre », **en cours** sur le bien d'essai.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -523,7 +553,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Événements `GES-…` : frise, état calculé, « ouvert par ».
   - 10/12 : création sans mail par le bouton « Créer un événement » de la fiche du bien ; « Créé par … » en tête de frise ;
     un événement sans mail compte dans la bande orange, le compteur du bien et le choix « Un événement » ; dans la fenêtre du
-    bouton, l'intitulé s'ouvre vierge et il est obligatoire (voir § 3).
+    bouton, l'intitulé s'ouvre vierge et il est obligatoire ; le bouton est sur la ligne de titre du bloc « Événements », qui
+    s'affiche même à « ÉVÉNEMENTS 0 » (voir § 3).
 - Annuaire : propriétaires, lots, locataires, syndics, copropriétés.
 - Mises à jour WIPPIMMO ; statut du bien (403) ; Drive (404).
 - Tâches et RDV d'agenda ; journal append-only en base.
@@ -630,9 +661,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (10/12/2026, 19h30)
+### Dépôt (10/12/2026, 20h20)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`829eb697`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`d53c4f2d`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -641,7 +672,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `c4650a3b` (10/12) : un mot d'un commentaire d'épreuve du lot (vocabulaire) ;
   - `d7ea48dc` (10/12) : `docs/FLAKES_CONNUS.md`, 2e occurrence du flake de `PreavisAccueil.test.tsx` ;
   - `5a2158fc` (10/12) : `docs(passation)` du lot ci-dessus ;
-  - `829eb697` (10/12, soir) : l'intitulé vierge et obligatoire de « Créer un événement » (§ 3) ;
+  - `829eb697` (10/12, soir) : l'intitulé vierge et obligatoire de « Créer un événement » (§ 3) ; `a5751bfd` : sa passation ;
+  - `589157d2` (10/12, 20h) : le bouton « Créer un événement » sur la ligne « ÉVÉNEMENTS N », à droite, rouge (§ 3) ;
+  - `d53c4f2d` (10/12) : `docs/FLAKES_CONNUS.md`, 3e occurrence du même flake ;
   - le commit `docs(passation)` de ce fichier.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
@@ -651,27 +684,30 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Dernière mise en production consignée dans le dépôt : **`53e1db9d`**, le 07/12/2026 (`docs/MISE_EN_PROD_2026-12-07.md`, avec la
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
 - Ne sont PAS en production : `9a42be69` (relève) et les commits du 10/12 (événements, commentaire, registre, intitulé
-  obligatoire, passations). Aucun n'a de migration.
+  obligatoire, bouton sur la ligne de titre, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
   ```
 
-### Contrôles du dernier lot (`829eb697`, l'intitulé obligatoire)
+### Contrôles du dernier lot (`589157d2`, le bouton sur la ligne de titre)
 
-- `npm test` (10/12, 19h19) : **2 106 fichiers verts** au premier passage, 31 121 tests, 21 ignorés ; `tsc` : 0 erreur.
-  (Le flake connu de `PreavisAccueil.test.tsx` — § 2 — n'a pas rougi cette fois ; il l'avait fait une fois à 18h27.)
+- `npm test` (10/12, 20h08) : **2 107 fichiers verts**, 31 141 tests, 21 ignorés ; `tsc` : 0 erreur. Le passage de 20h05 était
+  rouge sur le seul flake connu de `PreavisAccueil.test.tsx` (§ 2) : fichier seul vert, suite relancée verte.
 - `npm run verif:build` : construction de production (Turbopack) OK, `next build --webpack` OK, migrations rejouées sur une base vide OK.
 - Preuve de construction en recette, faite par l'agent avec `node` : `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
-- Chrome sans fenêtre sur la recette, ordinateur et téléphone 390 px, sombre et clair : `.captures/creer-evenement-bouton/`
-  (captures 01 à 16 : le lot du bouton ; 17 à 24 : l'intitulé ; scripts de vérification 1 à 6 et leurs sorties).
+- Chrome sans fenêtre sur la recette, ordinateur, 390 px et 320 px, sombre et clair : `.captures/creer-evenement-bouton/`
+  (captures 01 à 16 : le premier lot ; 17 à 24 : l'intitulé ; 25 à 31 : le bouton sur la ligne ; scripts 1 à 8 et leurs sorties ;
+  `outillage.mjs` : la plomberie commune des scripts 7 et 8).
 
 ### Prochaine action immédiate
 
-Arno regarde en recette la fiche du bien d'essai (Gestion › Annuaire, `?ecran=annuaire&fiche=lot-774`) : la fenêtre « Créer un
-événement » et son intitulé à saisir. Puis il tranche les questions ouvertes du § 3 — d'abord la première : la « date de début »
-est-elle bien la date à partir de laquelle les mails du bien comptent dans l'événement, la date d'ouverture restant celle de la
-création ?
+Lot suivant, demandé par Arno le 10/12 au soir et **en cours dans la même session** : bloc d'un événement plus compact (les trois
+fonctions sur la ligne URGENCE), bloc encadré, survol des points de la frise, ordre des événements du plus récent au plus ancien.
+Voir le compte rendu de ce lot quand il sera committé ; si la session s'est arrêtée avant, repartir du prompt d'Arno.
+
+Toujours ouvertes : les questions du § 3 — d'abord la première : la « date de début » est-elle bien la date à partir de laquelle
+les mails du bien comptent dans l'événement, la date d'ouverture restant celle de la création ?
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
 
