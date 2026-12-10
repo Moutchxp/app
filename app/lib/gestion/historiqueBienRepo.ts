@@ -2,7 +2,9 @@ import 'server-only';
 /* 🔴🔴 LOT HISTORIQUE-BIEN-18, POINT 1 — LA règle « qu'est-ce qu'un mail rattaché à un bien », écrite une fois. */
 import { sqlLiensDuBien } from './rattachement';
 import { query } from '../db/client';
-import { rattachementsDisponibles } from './schema';
+import { evenementQualifieDisponible, rattachementsDisponibles } from './schema';
+/* 🔴🔴 (Arno, 10/12/2026) « les événements de ce bien » : par ses mails OU par sa partie « lot » — écrit une fois, lu aussi par le cartouche. */
+import { sqlEvenementsDuBien, sqlNbMailsDuBienDansLEvenement } from './evenementsDuBienSql';
 import { SQL_AUJOURDHUI_PARIS, sqlJourParis } from '../temps/paris';
 /* 🔴🔴 LOT ETAT-PAR-LA-FRISE — « ouvert » et « clos le » se DÉDUISENT des cartes de borne de la frise, jamais
    plus de `gestion_evenement.etat` / `traite_le`. C'est dans ce module que se voyait le constat d'Arno. */
@@ -28,6 +30,12 @@ import type { EvenementDeLigne } from './historique';
  * ⚠️ LA DIFFÉRENCE AVEC LE CARTOUCHE, ET ELLE EST VOULUE : ici on prend AUSSI les événements **traités**. Arno
  * demande de pouvoir choisir « un événement, en cours ou clos » — on relit l'histoire d'un sinistre réglé bien
  * plus souvent que celle d'un sinistre en cours.
+ *
+ * 🔴🔴 (Arno, 10/12/2026) LE PRÉDICAT A GAGNÉ UN SECOND AXE, ET IL EST ÉCRIT UNE SEULE FOIS POUR LES DEUX
+ * (`sqlEvenementsDuBien`, `evenementsDuBienSql.ts`) : un événement porte sur ce bien par ses MAILS — l'axe d'avant,
+ * mot pour mot — OU par sa PARTIE « lot ». Un événement créé par le bouton « Créer un événement » n'a aucun mail :
+ * sans ce second axe, « Un événement » ne l'aurait pas proposé alors que sa frise est dans la fiche. Le cartouche
+ * appelle la même fonction : les deux restent d'accord par construction.
  *
  * 🔒 LECTURE SEULE, UN SEUL SELECT. Aucun chemin d'écriture n'est ouvert ici.
  * ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -64,6 +72,8 @@ export async function evenementsDuBien(
   /* ⚠️ UNE SONDE VOYAGE AVEC SA DONNÉE (règle du module) : sans la migration 257, la table des rattachements
      n'est nommée nulle part, et la liste revient vide — l'écran n'offre alors simplement aucun événement. */
   if (lotCle.trim() === '' || !(await rattachementsDisponibles())) return { liste: [], tronque: false };
+  /* 🔴🔴 (Arno, 10/12/2026) la table des parties vient de la migration 268 : sans elle, seul l'axe des mails est lu (celui d'avant). */
+  const avecParties = await evenementQualifieDisponible();
 
   /**
    * 🔴🔴 LOT ETAT-PAR-LA-FRISE — « ouvert » ET « clos le » VIENNENT DE LA FRISE, PLUS DE LA COLONNE.
@@ -78,17 +88,16 @@ export async function evenementsDuBien(
     id: string; reference: string; objet: string; etat: string; ouvert: boolean;
     ouvert_le: string | null; clos_le: string | null; n: string;
   }>(
+    /* 🔴🔴 (Arno, 10/12/2026) LES ÉVÉNEMENTS DU BIEN PAR LEURS MAILS **OU** PAR LEUR PARTIE « LOT » (`sqlEvenementsDuBien`) :
+       un événement créé sans mail est proposé comme les autres. Le nombre de mails est celui d'avant, compté à part
+       (`sqlNbMailsDuBienDansLEvenement`) : 0 pour un événement sans mail. Même ordre qu'avant. */
     `SELECT e.id::text, e.reference, e.objet, e.etat,
             ${sqlEvenementOuvertParLaFrise('e')} AS ouvert,
             to_char(e.ouvert_le AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS ouvert_le,
             to_char(${sqlClosLeParLaFrise('e')} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS clos_le,
-            count(DISTINCT m2.id)::text AS n
+            ${sqlNbMailsDuBienDansLEvenement('e', '$1')}::text AS n
        FROM gestion_evenement e
-       JOIN gestion_affectation a ON a.evenement_id = e.id AND a.actif
-       JOIN gestion_message m2 ON m2.fil_id = a.fil_id
-       JOIN gestion_rattachement r2 ON r2.message_id = m2.id
-      WHERE r2.cible_sorte = 'lot' AND r2.cible_cle = $1 AND r2.statut = 'confirme' AND r2.piece_id IS NULL
-      GROUP BY e.id, e.reference, e.objet, e.etat, e.ouvert_le, e.traite_le
+      WHERE e.id IN (${sqlEvenementsDuBien('$1', { avecParties, sansLesPieces: true })})
       -- LES OUVERTS D'ABORD, puis du plus récemment ouvert au plus ancien : c'est l'ordre dans lequel on cherche.
       ORDER BY NOT ${sqlEvenementOuvertParLaFrise('e')}, e.ouvert_le DESC, e.id DESC
       LIMIT $2`,

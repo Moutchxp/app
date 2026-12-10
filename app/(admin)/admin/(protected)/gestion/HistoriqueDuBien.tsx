@@ -2045,6 +2045,13 @@ export function HistoriqueDuBien({
   ), [cartesLocataires, choixLocataire, evtsParLocataire, reglages.periode, maintenant]);
 
   const evenementOuvert = evenements.find((e) => e.ouvert) ?? null;
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) « un seul et même bien peut avoir plusieurs événements en simultané » : la ligne « Événement en
+   * cours » n'en nommait qu'UN — le premier. Les AUTRES événements en cours du bien sont nommés à la suite, une ligne chacun,
+   * dans l'ordre de la liste (le plus récemment ouvert d'abord). Un seul événement en cours : rien ne change.
+   */
+  const autresEvenementsOuverts = evenementOuvert === null ? []
+    : evenements.filter((e) => e.ouvert && e.id !== evenementOuvert.id);
 
   /** Cocher ou décocher une personne. Les cases restent montées : le focus ne quitte pas celle qu'on vient de cliquer. */
   /**
@@ -2640,6 +2647,16 @@ export function HistoriqueDuBien({
           </span>
         </p>
       )}
+      {/* 🔴🔴 (Arno, 10/12/2026) PLUSIEURS ÉVÉNEMENTS EN COURS SUR LE BIEN : les autres, à la suite, avec la même ligne. */}
+      {autresEvenementsOuverts.map((e) => (
+        <p className="hdb-evt" role="status" key={e.id} data-autre-evenement-en-cours="">
+          <span className="hdb-evt-capsule">Événement en cours</span>
+          <strong className="hdb-evt-nom">{e.reference} — {nettoyerObjet(e.objet)}</strong>
+          <span className="hdb-evt-date">
+            ouvert le {formaterDateIso((e.ouvertLe ?? '').slice(0, 10)) || 'date inconnue'}
+          </span>
+        </p>
+      ))}
 
       {/* ══ 🔴🔴 QUI OCCUPE — ET « EN PLACE » NE S'ÉCRIT JAMAIS SUR UN LOGEMENT VACANT ══════════════════════════
           La phrase vient ENTIÈREMENT du module pur (`motLocataireDeLaPeriode`), et c'est là qu'elle est éprouvée :

@@ -34,7 +34,12 @@ import { sqlPersonneVivante } from './personneVivanteSql';
 import {
   annuaireDisponible, annuaireModifiableDisponible, honorairesGestionDisponible, libelleSourceContactDisponible,
   rapprochementAnnuaireDisponible, suppressionPersonneDisponible,
+  /* 🔴🔴 (Arno, 10/12/2026) la table des parties d'un événement (migration 268) : sondée avant de la nommer. */
+  evenementQualifieDisponible,
 } from './schema';
+/* 🔴🔴 (Arno, 10/12/2026) « les événements de ce bien » : par ses mails OU par sa partie « lot » — écrit une fois, lu aussi par
+   la liste du cadre « Période » de l'historique (`historiqueBienRepo`). */
+import { sqlEvenementsDuBien } from './evenementsDuBienSql';
 /* 🔴 LOT L0 — une fiche créée ici puis retrouvée dans l'export est RAPPROCHÉE, jamais doublée. Règle PURE. */
 import {
   choisirFicheARapprocher, phraseRapprochementNonFait, type CandidateRapprochement,
@@ -1925,6 +1930,8 @@ async function biensDuProprietaire(proprietaireId: number, vue: VueAnnuaire = {}
      (`proprietaire_id`) et les liens EN COURS de `gestion_annuaire_lot_proprietaire` (sans fin, ou fin à venir). Sondé.
      La MENTION « en indivision avec » ne cite que les autres copropriétaires ACTIFS de CE bien (`indivision.ts`). */
   const avecIndivision = await colonneExisteMemo('gestion_annuaire_lot_proprietaire', 'jusqu_a');
+  /* 🔴🔴 (Arno, 10/12/2026) un événement porte sur un bien par ses mails OU par sa partie « lot » (table de la migration 268). */
+  const avecPartiesEvenement = await evenementQualifieDisponible();
   const { rows } = await query<{
     id: string; wippimmo_id: string; adresse: string | null; commune: string | null; code_postal: string | null;
     nature: string | null; type_bien: string | null; gestion_debut: string | null; gestion_fin: string | null;
@@ -1994,14 +2001,14 @@ async function biensDuProprietaire(proprietaireId: number, vue: VueAnnuaire = {}
           n'existe pas, et l'inventer ferait echouer toute la fiche.
           AUCUN ACCENT GRAVE DANS CE COMMENTAIRE : il vit DANS un litteral gabarit, qu'un seul accent grave
           terminerait — piege consigne NEUF fois dans ce depot, et neuf fois dans un commentaire. */
+       /* (Arno, 10/12/2026) ET, DESORMAIS, PAR SA PARTIE « lot » : un evenement cree par le bouton « Creer un evenement »
+          n'a aucun mail, et il compte comme les autres. Les deux axes sont ecrits une fois (sqlEvenementsDuBien) ;
+          l'axe des mails est celui d'avant, mot pour mot. */
        LEFT JOIN LATERAL (
-         SELECT count(DISTINCT e.id)::int AS n
+         SELECT count(*)::int AS n
            FROM gestion_evenement e
-           JOIN gestion_affectation a ON a.evenement_id = e.id AND a.actif
-           JOIN gestion_message m2 ON m2.fil_id = a.fil_id
-           JOIN gestion_rattachement r2 ON r2.message_id = m2.id
-          WHERE ${sqlEvenementOuvertParLaFrise('e')} AND r2.cible_sorte = 'lot' AND r2.cible_cle = lo.wippimmo_id
-            AND r2.statut = 'confirme'
+          WHERE ${sqlEvenementOuvertParLaFrise('e')}
+            AND e.id IN (${sqlEvenementsDuBien('lo.wippimmo_id', { avecParties: avecPartiesEvenement })})
        ) ev ON true
       WHERE (lo.proprietaire_id = $1${avecIndivision ? `
          OR EXISTS (SELECT 1 FROM gestion_annuaire_lot_proprietaire lp WHERE lp.lot_id = lo.id AND lp.proprietaire_id = $1
@@ -2120,14 +2127,15 @@ export async function ficheLot(id: number): Promise<IssueLecture<FicheLot>> {
    * 🔴 LES ÉVÉNEMENTS OUVERTS DE CE BIEN. Même lecture que la carte de la fiche propriétaire, au mot près : deux
    * comptages différents pour un même bien finiraient par se contredire d'un écran à l'autre.
    */
+  /* 🔴🔴 (Arno, 10/12/2026) UN ÉVÉNEMENT PORTE SUR CE BIEN PAR SES MAILS — l'axe d'avant, mot pour mot — OU PAR SA PARTIE « LOT » :
+     un événement créé par le bouton « Créer un événement » n'a aucun mail, et la bande orange doit s'allumer pour lui comme pour
+     les autres. Les deux axes sont écrits une fois (`sqlEvenementsDuBien`), pour cette bande, pour la carte du bien sur la fiche
+     du propriétaire, et pour la liste du cadre « Période » de l'historique. */
   const { rows: ev } = await query<{ n: number }>(
-    `SELECT count(DISTINCT e.id)::int AS n
+    `SELECT count(*)::int AS n
        FROM gestion_evenement e
-       JOIN gestion_affectation a ON a.evenement_id = e.id AND a.actif
-       JOIN gestion_message m2 ON m2.fil_id = a.fil_id
-       JOIN gestion_rattachement r2 ON r2.message_id = m2.id
-      WHERE ${sqlEvenementOuvertParLaFrise('e')} AND r2.cible_sorte = 'lot' AND r2.cible_cle = $1
-        AND r2.statut = 'confirme'`, [l.wippimmo_id]);
+      WHERE ${sqlEvenementOuvertParLaFrise('e')}
+        AND e.id IN (${sqlEvenementsDuBien('$1', { avecParties: await evenementQualifieDisponible() })})`, [l.wippimmo_id]);
 
   let idsProprietaires: number[] = l.proprietaire_id === null ? [] : [Number(l.proprietaire_id)];
   if (modifiable) {
