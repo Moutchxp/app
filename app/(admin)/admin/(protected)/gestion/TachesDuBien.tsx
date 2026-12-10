@@ -34,8 +34,17 @@ import { demanderDepliageBien, ecouterDepliageBien, ecouterTaches, lireContactsD
  *     déplié après une création (signal du bouton), une modification, « Faite » ou « Décaler » faits depuis la fiche
  *     (ces gestes se font DANS le bloc déplié, et rien ne le replie en se relisant) ;
  *   · le nombre vient de `compterEnAttenteBien`, la MÊME fonction pour le bouton et le bloc.
- * ⚠️ ROUGE FIXE #a30402 (pas le jeton, qui passe à #ff6b6b en Sombre) : le blanc dessus tient le contraste dans les
- * deux thèmes.
+ * ⚠️ CE QUI ÉTAIT ÉCRIT ICI : « ROUGE FIXE #a30402 (pas le jeton, qui passe à #ff6b6b en Sombre) : le blanc dessus tient le
+ *   contraste dans les deux thèmes. » Voir ci-dessous : le bouton est désormais TOUJOURS rouge, au style du bouton principal.
+ *
+ * ══ 🔴🔴 (Arno, 10/12/2026) « + RDV / TÂCHE » : TRAME ROUGE, ÉCRITURE BLANCHE, TOUJOURS ══════════════════════════════════
+ *   DEMANDE D'ARNO, mot pour mot : « [Bouton « + RDV / Tâche »] appliquer une trame rouge sur ce bouton avec écriture
+ *   blanche. » Le bouton porte les classes du bouton principal — celles de « Nouveau message » et de « Créer un
+ *   événement » (`svv-btn svv-btn-primary gst-btn`) — : le rouge et le blanc viennent d'elles, en clair comme en sombre,
+ *   et aucune couleur n'est écrite ici. Avant : bordé (`svv-btn-outline`), rouge seulement dès une tâche en attente.
+ *   🔴 CE QUI RESTE : le même libellé, la même fenêtre au clic, et, dès une tâche en attente, « 2 en attente » en petit
+ *   sous le libellé. Ce que le rouge disait à lui seul (« il y a des tâches en attente ») est dit par ce petit texte,
+ *   qui était déjà là. `tch-btn-attente` reste posé sur le bouton dans ce cas : il ne porte plus de couleur, il dit l'état.
  * ⚠️ AUCUN IMPORT QUI TIRE `pg`.
  */
 
@@ -75,7 +84,8 @@ export function BoutonTache({ lotId, lotCle, adresse, onEcrire }: {
   return (
     <>
       <style>{CSS_BOUTON}</style>
-      <button type="button" className={`svv-btn svv-btn-outline gst-btn${enAttente > 0 ? ' tch-btn-attente' : ''}`}
+      {/* 🔴🔴 (Arno, 10/12/2026) les classes du bouton principal : trame rouge, écriture blanche (voir l'en-tête du fichier). */}
+      <button type="button" className={`svv-btn svv-btn-primary gst-btn${enAttente > 0 ? ' tch-btn-attente' : ''}`}
         data-en-attente={enAttente} onClick={() => { setConfirmation(null); setOuvert(true); }}>
         {enAttente > 0
           // 🔴 Arno (11/11/2026, lot C) — « + RDV / Tâche ».
@@ -208,11 +218,12 @@ export function RecapTachesDuBien({ lotId, onEcrire }: { lotId: number; onEcrire
 }
 
 /* ⚠️ CSS DANS UN GABARIT : jamais d'accent grave dans un commentaire ci-dessous.
-   Rouge FIXE (#a30402) : le jeton passe a #ff6b6b en Sombre, ou le blanc ne tiendrait pas le contraste. */
-const CSS_BOUTON = `
-.svv-btn.tch-btn-attente,.svv-btn.tch-btn-attente:hover{background:#a30402;border-color:#a30402;color:#fff}
-.svv-btn.tch-btn-attente:hover{background:#850302;border-color:#850302}
-.svv-btn.tch-btn-attente:focus-visible{outline:2px solid #fff;outline-offset:-4px}
+   (Arno, 10/12/2026) LE ROUGE ET LE BLANC VIENNENT DES CLASSES DU BOUTON PRINCIPAL (svv-btn-primary), en clair comme en
+   sombre : aucune couleur n est ecrite ici. CE QUI ETAIT ICI : trois regles qui peignaient le bouton en ROUGE FIXE #a30402,
+   texte #fff, survol #850302, contour de focus #fff, des qu une tache etait en attente — le bouton etait alors borde et
+   blanc le reste du temps. Il est desormais toujours rouge : ces regles n ont plus d objet. Reste la mise en page du
+   libelle sur deux lignes, quand une tache est en attente. */
+export const CSS_BOUTON = `
 .tch-btn-attente-mots{display:inline-flex;flex-direction:column;align-items:center;line-height:1.1}
 .tch-btn-attente-nb{font-size:.72rem;font-weight:600;opacity:.95}
 `;

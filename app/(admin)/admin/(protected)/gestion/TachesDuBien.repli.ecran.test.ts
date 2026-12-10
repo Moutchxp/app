@@ -98,10 +98,15 @@ describe('🔴 le bouton « + Tâche »', () => {
     expect(boutonTache().querySelector('.tch-btn-attente-mots > span')?.textContent).toBe('+ RDV / Tâche'); // 🔴 lot C
     expect(boutonTache().querySelector('small')?.textContent).toBe('2 en attente');
   });
-  it('0 en attente : inchangé (classes et texte d’avant)', async () => {
+  /**
+   * 🔴🔴 (Arno, 10/12/2026) CE QUE CE CAS EXIGEAIT : `svv-btn svv-btn-outline gst-btn` — le bouton bordé, blanc, tant
+   * qu'aucune tâche n'attend. Arno : « [Bouton « + RDV / Tâche »] appliquer une trame rouge sur ce bouton avec écriture
+   * blanche. » Il porte désormais toujours les classes du bouton principal ; le texte, lui, est celui d'avant.
+   */
+  it('0 en attente : le bouton principal (trame rouge, écriture blanche), le texte d’avant', async () => {
     taches = [t({ id: 4, etat: 'faite', faiteLe: '2026-10-01T09:00:00Z' })];
     await monter();
-    expect(boutonTache().className).toBe('svv-btn svv-btn-outline gst-btn');
+    expect(boutonTache().className).toBe('svv-btn svv-btn-primary gst-btn');
     expect(boutonTache().textContent).toBe('+ RDV / Tâche'); // 🔴 lot C
     expect(repli()).toBeNull();
     expect(container.querySelector('#bloc')?.innerHTML).toBe('');
