@@ -2,7 +2,8 @@
 > 10/12/2026 (lot « Créer un événement depuis un bouton », Gestion, et ses suites du soir : l'intitulé vierge et obligatoire, le
 > bouton sur la ligne « ÉVÉNEMENTS N », puis le bloc d'un événement — outils sur la ligne URGENCE, carte, survol des points, ordre),
 > puis dans la nuit du 11/12 (quatre champs obligatoires, « i » rouge, bulle sous le « i », boutons et en-têtes rouges, historique
-> déplié), puis le matin du 11/12 (correction : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné). Entre le 05/12 et
+> déplié), puis le matin du 11/12 (correction : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné ; puis l'ouverture
+> ordinaire d'une fiche, comme avant 5799e663). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -577,10 +578,52 @@ bouton rouge « Ouvrir la fiche du bien sur cet événement → ».
   `npm run verif:build` vert (10h55 : Turbopack 51 s, webpack 75 s, migrations rejouées 11 s) ; `/admin/login` rend 200, ni
   « Module not found » ni « Build Error ».
 
-À dire à Arno :
-- l'ouverture ORDINAIRE d'une fiche (sans événement visé) fait toujours défiler la page jusqu'à une frise (depuis le 06/10) ; depuis
-  le point 6, sur un bien qui a des événements clos, jusqu'au bas de l'historique (bien d'essai : 3 785 px). Non touché, hors de sa
-  demande : veut-il que la fiche s'ouvre en haut ?
+Question posée à Arno, RÉPONDUE (suite ci-dessous) : l'ouverture ORDINAIRE d'une fiche (sans événement visé) faisait défiler la page
+jusqu'à une frise (depuis le 06/10) ; depuis le point 6, sur un bien qui a des événements clos, jusqu'au bas de l'historique (bien
+d'essai : 3 785 px).
+
+### Suite (11/12/2026, fin de matinée) — l'ouverture ordinaire d'une fiche, comme avant 5799e663
+
+Réponse d'Arno, mot pour mot : « la fiche ne doit PAS descendre jusqu'au bas de l'historique. On rétablit exactement le
+comportement en place depuis le 06/10 et avant le commit 5799e663 (historique déplié) : à l'ouverture ordinaire d'une fiche (sans
+événement visé), la page se place comme avant. L'historique reste déplié par défaut, mais le calage des frises des événements clos ne
+doit plus jamais faire défiler la page (calage horizontal seulement, comme ta correction 0d976cc1). »
+
+**Correction — `a356d3ec`** : les frises de l'Historique des événements reçoivent une référence TOUJOURS vraie
+(`CALAGE_TOUJOURS_HORIZONTAL`, `EvenementsDuBien.tsx`, par le contexte `CalageSansDefilerLaPage`) : elles se calent sur leur piste
+seule, en tout temps — à l'ouverture, à la réouverture d'un repli, après un geste. Les frises EN COURS gardent le calage d'avant (il
+fait descendre la page jusqu'à elles quand il le faut, comme depuis le 06/10). L'historique reste déplié ; l'arrivée sur un événement
+visé (`0d976cc1`) ne change pas.
+
+**Mesures** (recette, Chrome sans fenêtre, aucune écriture ; `19-ouverture-ordinaire.mjs`, deux passages par cas, stables) — la
+référence « avant 5799e663 » est reproduite dans la page en repliant l'historique dès qu'il paraît, avant qu'aucune frise close ne
+se monte (0 montée) :
+
+| Ouverture ordinaire | Avant la correction | Référence avant 5799e663 | Après |
+|---|---|---|---|
+| lot 315 (aucun clos), ordinateur | 1 727 px | 1 727 px | 1 726 / 1 727 px |
+| lot 487 (1 clos), ordinateur | 1 823 px (tirée par la frise close) | 1 808 px | 1 808 px |
+| bien d'essai (2 clos), ordinateur | 3 785 px (tirée par les frises closes) | 3 151 px | 3 151 px |
+| lot 315, 390 px | — | 3 143 / 3 142 px | 3 142 px |
+| lot 487, 390 px | — | 3 195 / 3 194 px | 3 195 / 3 194 px |
+| bien d'essai, 390 px | — | 5 003 px | 5 003 px |
+
+Après, la page est défilée par la MÊME frise en cours que dans la référence (lot 315 : GES-2026-000001 ; lot 487 :
+GES-2026-990001 ; bien d'essai : GES-2026-000008), jamais par l'historique. L'écart d'un pixel sur le lot 315 se voit aussi d'un
+passage à l'autre sur un même code (arrondi). Lot 487 = vrai bien : regardé seulement (« vus » et toute écriture arrêtés dans le
+navigateur, aucun texte du bien dans les sorties). Arrivée sur un événement visé, après la correction : 72 px dans les sept cas
+(lot 315 ×2, lot 487 en cours et clos, bien d'essai ×3).
+
+**Banc sur le vrai code d'avant 5799e663** (`.captures/creer-evenement-bouton/avant-5799e663/` : `git show 5799e663^:…` des trois
+fichiers, imports réécrits ; sortie `61-banc-avant-5799e663.sortie.txt`) : à l'ouverture ordinaire, le code d'avant et celui du jour
+demandent les MÊMES défilements de page (mêmes blocs, mêmes options, même ordre) dans quatre configurations, l'historique replié
+hier et déplié aujourd'hui. Sans la correction, le banc rougit dans les trois configurations qui ont des événements clos.
+
+**Contrôles** : `ouvrirFicheSurEvenement.test.tsx` (24) — ouverture ordinaire comme avant 5799e663, frise close repliée puis rouverte
+et historique replié puis rouvert (toujours sur la piste), premier geste ; le bloc de chaque calage est désormais relevé AU MOMENT DE
+L'APPEL (§ 5.7, piège 20). Deux défauts réintroduits, attrapés ; fichiers remis à l'identique ; lint inchangé. `npm test` vert au
+premier passage (11/12, 11h42 : 2 120 fichiers, 31 339 tests, 21 ignorés, 0 erreur de types) ; `npm run verif:build` vert (11h44 :
+Turbopack 56 s, webpack 80 s, migrations rejouées 12 s) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -906,14 +949,16 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     calage des frises tirait la fiche loin de l'événement visé.)
 19. **Le Mac se met en veille pendant une vérification lancée en arrière-plan** : elle se fige, et l'`alarm` de perl ne part pas.
     `pmset -g log` le montre ; arrêter le `node` figé et relancer ce qui manque. Une commande `a; b` enchaîne sur `b` quand on tue `a`.
+20. **Dans une épreuve jsdom, relever le contexte d'un appel AU MOMENT de l'appel** (bloc, ancêtres) : un élément démonté ensuite
+    (repli) n'a plus d'ancêtres, et un relevé fait à la fin le perd — un défilement de page fautif aurait pu passer inaperçu.
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (11/12/2026, 11h00)
+### Dépôt (11/12/2026, 11h50)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`0d976cc1`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`a356d3ec`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -930,9 +975,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `8e7a5359`, `964ab744`, `3f02d0ea`, `37e0dede`, `138e960f`, `5799e663` (nuit du 10 au 11/12) : quatre champs obligatoires
     (point 1), « i » rouge (point 2), bulle sous le « i » (point 4), « + RDV / Tâche » rouge (point 3), en-têtes rouges (point 5),
     historique déplié (point 6) (§ 3) ; `5024dfd7` : leur passation ;
-  - `0d976cc1` (11/12, matin) : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné, et y reste (§ 3) ;
+  - `0d976cc1` (11/12, matin) : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné, et y reste (§ 3) ; `e3450005` :
+    sa passation ;
+  - `a356d3ec` (11/12, fin de matinée) : l'ouverture ordinaire d'une fiche, comme avant 5799e663 (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **27 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **29 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -942,7 +989,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
 - Ne sont PAS en production : `9a42be69` (relève) et les commits du 10 et du 11/12 (événements, commentaire, registre, intitulé
   obligatoire, bouton sur la ligne de titre, bloc d'un événement, champs obligatoires et couleurs, arrivée sur l'événement
-  sélectionné, passations). Aucun n'a de migration.
+  sélectionné, ouverture ordinaire d'une fiche, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -972,13 +1019,22 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   sorties, captures 51 à 57 : `.captures/creer-evenement-bouton/`. La vérification à 390 px s'est figée pendant une veille du Mac
   (09h15 → 10h40) : arrêtée et relancée (§ 5.7, piège 19).
 
+### Contrôles de l'ouverture ordinaire (`a356d3ec` : comme avant 5799e663)
+
+- `npm test` (11/12, 11h42) : **2 120 fichiers verts**, 31 339 tests, 21 ignorés ; `tsc` : 0 erreur. Vert au premier passage.
+- `npm run verif:build` (11/12, 11h44) : Turbopack OK, `next build --webpack` OK, migrations rejouées sur une base vide OK ;
+  `/admin/login` rend 200 (preuve faite avec `node`).
+- Recette, ouverture ordinaire, ordinateur et 390 px, lot 315, lot 487 (regardés seulement) et bien d'essai : les positions de la
+  référence d'avant 5799e663, au pixel près (tableau du § 3) ; arrivée sur un événement visé : 72 px dans les sept cas. Banc sur le
+  vrai code d'avant 5799e663 : mêmes défilements de page. Scripts 18 et 19, sorties 59 à 61, banc `avant-5799e663/` :
+  `.captures/creer-evenement-bouton/`.
+
 ### Prochaine action immédiate
 
-Rien n'attend Arno, sauf trois points à lui soumettre (§ 3) :
+Rien n'attend Arno, sauf deux points à lui soumettre (§ 3) :
 - le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons principaux) : garder, ou un rouge plus foncé en sombre ;
-- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal ;
-- l'ouverture ORDINAIRE d'une fiche (sans événement visé) : la page descend d'elle-même jusqu'à une frise, et, sur un bien qui a des
-  événements clos, jusqu'au bas de l'historique — garder, ou ouvrir la fiche en haut (correction du 11/12, non touché).
+- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal.
+(La question de l'ouverture ordinaire d'une fiche est répondue et traitée : § 3, « Suite (11/12/2026, fin de matinée) ».)
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
 
