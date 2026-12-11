@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   bordsVisibles, clicAAvaler, COMPORTEMENT_CONTINU, COMPORTEMENT_SAUT, defilementMolette,
-  glisserCommence, pasDUnEcran,
+  gaucheQuiCentre, glisserCommence, pasDUnEcran,
 } from '../../../../lib/gestion/defilementFrise';
 
 /**
@@ -67,8 +67,11 @@ export interface DefilementFrise<T extends HTMLElement> {
   glisser: (sens: -1 | 1) => void;
   /** Caler la frise tout à droite (le plus récent), UNE SEULE FOIS dans la vie du composant. */
   calerAuBoutUneFois: () => void;
-  /** Caler la frise sur un élément précis, UNE SEULE FOIS dans la vie du composant. */
-  calerSurUneFois: (cible: HTMLElement | null) => void;
+  /**
+   * Caler la frise sur un élément précis, UNE SEULE FOIS dans la vie du composant. `horizontalSeul` (Arno, 11/12/2026) : la
+   * piste seule défile, jamais la page — voir `calerSurUneFois`. Absent ⇒ le calage d'avant.
+   */
+  calerSurUneFois: (cible: HTMLElement | null, horizontalSeul?: boolean) => void;
   /** Les gestes, à étaler tels quels sur le conteneur. */
   attaches: {
     tabIndex: number;
@@ -259,12 +262,28 @@ export function useDefilementFrise<T extends HTMLElement>(
    *
    * ⚠️ `block: 'nearest'` ET `inline: 'center'` : on cale HORIZONTALEMENT sans faire sauter la page
    * verticalement. Un `scrollIntoView` par défaut remonterait la fiche entière sur la frise.
+   *
+   * ══ 🔴🔴 (Arno, 11/12/2026) `block: 'nearest'` FAIT QUAND MÊME DÉFILER LA PAGE, QUAND LA FRISE N'EST PAS À L'ÉCRAN ══════
+   * Mesuré en recette : la fiche ouverte sur un événement (double-clic ou bouton rouge de l'écran Événements) était tirée
+   * jusqu'à 1 593 px plus bas par le calage des frises de l'Historique des événements, déplié par défaut depuis le
+   * 10/12/2026. `horizontalSeul` (passé par la frise pendant cette arrivée) pose la MÊME position que `inline: 'center'`
+   * sur la piste seule (`gaucheQuiCentre`, module pur) : la page ne bouge pas. Absent ⇒ exactement le calage d'avant.
    */
-  const calerSurUneFois = useCallback((cible: HTMLElement | null): void => {
+  const calerSurUneFois = useCallback((cible: HTMLElement | null, horizontalSeul = false): void => {
     if (cale.current || cible === null || ref.current === null) return;
     /* ⚠️ MÊME PRUDENCE : `scrollIntoView` manque elle aussi dans certains environnements de rendu. */
-    if (typeof cible.scrollIntoView !== 'function') return;
+    if (!horizontalSeul && typeof cible.scrollIntoView !== 'function') return;
     cale.current = true;
+    if (horizontalSeul) {
+      const piste = ref.current;
+      const rp = piste.getBoundingClientRect();
+      const rc = cible.getBoundingClientRect();
+      poser(piste, gaucheQuiCentre({
+        gauchePiste: rp.left, bordPiste: piste.clientLeft, largeurVisible: piste.clientWidth, largeurTotale: piste.scrollWidth,
+        defilement: piste.scrollLeft, gaucheCarte: rc.left, largeurCarte: rc.width,
+      }));
+      return;
+    }
     cible.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, []);
 

@@ -257,8 +257,11 @@ describe('🔴🔴 le comportement de défilement — la correction centrale du 
     expect(CROCHET).toContain("if (typeof el.scrollTo === 'function')");
     expect(CROCHET).toContain('el.scrollLeft = gauche;');
     /* 🔴 ET LES TROIS GESTES CONTINUS L'EMPRUNTENT : molette, glisser à la souris, calage d'ouverture.
-       (`(?<!function )` écarte la déclaration elle-même : on compte les APPELS.) */
-    expect(CROCHET.match(/(?<!function )\bposer\(/g)).toHaveLength(3);
+       (`(?<!function )` écarte la déclaration elle-même : on compte les APPELS.)
+       🔴🔴 (Arno, 11/12/2026) UN QUATRIÈME APPEL, PAR LA MÊME PORTE : le calage d'ouverture « à l'horizontale seulement »
+       (`calerSurUneFois(…, true)`), quand la fiche s'ouvre sur un événement visé — la piste défile, jamais la page. */
+    expect(CROCHET.match(/(?<!function )\bposer\(/g)).toHaveLength(4);
+    expect(CROCHET).toContain('poser(piste, gaucheQuiCentre({');
     expect(CROCHET).toContain('behavior: COMPORTEMENT_SAUT');
   });
 });
@@ -339,7 +342,8 @@ describe('🔴🔴 B.3 — « même code, pas de second chemin »', () => {
     expect(CROCHET).toContain('if (cale.current || el === null) return;');
     expect(CROCHET).toContain('if (cale.current || cible === null || ref.current === null) return;');
     expect(MAILS).toContain('calerAuBoutUneFois();');
-    expect(AVANCEMENT).toContain('calerSurUneFois(moi.current);');
+    /* 🔴🔴 (Arno, 11/12/2026) la frise passe aussi, au moment du calage, le drapeau « l'arrivée sur un événement visé » */
+    expect(AVANCEMENT).toContain('calerSurUneFois(moi.current, sansDefilerLaPage?.current === true);');
   });
 
   /** ⚠️ LE MODULE RESTE PUR : aucune importation de React ni du DOM, sinon il ne s'éprouverait plus ici. */

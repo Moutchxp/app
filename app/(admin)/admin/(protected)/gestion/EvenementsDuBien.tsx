@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motEtape, type TypeEtape } from '../../../../lib/gestion/mongaEtape';
 /* 🔴 LOT URGENCE-EVENEMENT, POINT 2 — le mot d'un niveau, depuis la SOURCE UNIQUE. Module PUR. */
 import { motUrgence } from '../../../../lib/gestion/evenementQualite';
-import { FriseAvancement } from './FriseAvancement';
+import { CalageSansDefilerLaPage, FriseAvancement } from './FriseAvancement';
+import { garderLeBlocEnPlace } from './garderLeBlocEnPlace';
 /* 🔴 LOT EVENEMENT-MINIMALISTE, POINT 3 — le MÊME formulaire que la vue de l'événement, jamais une copie. */
 import { FormulaireCarte } from './CarteVive';
 /**
@@ -365,10 +366,33 @@ export function EvenementsDuBien({
    */
   const pose = useRef(false);
   const ancres = useRef(new Map<number, HTMLLIElement | null>());
+  /**
+   * ══ 🔴🔴 (Arno, 11/12/2026) « REFAIRE FONCTIONNER CELA COMME AVANT » — L'ARRIVÉE SUR L'ÉVÉNEMENT VISÉ TIENT ═══════════════
+   *
+   * DEMANDE D'ARNO, mot pour mot : « lorsque je double-clique ou que je clique sur le bouton rouge pour me rendre dans la fiche
+   * historique d'un bien sur le détail de la frise de l'événement sélectionné, comme cela le faisait avant, ça ne marche
+   * plus ! »
+   *
+   * La pose ci-dessous se faisait bien, mais deux choses défaisaient l'arrivée APRÈS elle (mesuré en recette) :
+   *   · les frises qui se calent sur leur dernière étape faisaient défiler la PAGE quand elles n'étaient pas à l'écran — depuis
+   *     que l'Historique des événements est déplié (10/12/2026), les frises closes, tout en bas, tiraient la fiche jusqu'à
+   *     elles ⇒ `arrivee` : tant qu'elle dure, les frises de ce bloc se calent à l'horizontale seulement
+   *     (`CalageSansDefilerLaPage`) ;
+   *   · la frise d'un événement placé AU-DESSUS du bloc visé arrive après la pose et le repousse (205 px sur le lot 315) ⇒
+   *     `garde` : le bloc visé est reposé s'il a bougé, jusqu'au premier geste ou 20 s (`garderLeBlocEnPlace`).
+   * L'arrivée prend fin au premier geste, après la durée de garde, ou tout de suite si l'événement visé n'est pas sur ce bien.
+   * ⚠️ SANS ÉVÉNEMENT VISÉ, RIEN DE TOUT CELA : `arrivee` est faux dès le départ, aucune garde ne tourne, et la fiche s'ouvre
+   * exactement comme avant.
+   */
+  const arrivee = useRef(evenementVise !== null);
+  const garde = useRef<(() => void) | null>(null);
+  useEffect(() => () => { garde.current?.(); }, []);
   useEffect(() => {
     /* ⚠️ ON ATTEND QUE L'ÉVÉNEMENT SOIT DÉPLIÉ : sa frise se monte alors, et la page cesse de bouger sous le
        défilement. Mesuré sans cette garde : on arrivait 30 px trop bas, le titre du bloc rogné. */
     if (pose.current || evenementVise === null || evenements === null) return;
+    /* (Arno, 11/12/2026) l'événement visé n'est pas sur ce bien : il n'y a pas d'arrivée, les frises se calent comme avant */
+    if (!evenements.some((e) => e.id === evenementVise)) { arrivee.current = false; return; }
     /* (Arno, 10/12/2026) un événement de l'Historique est déplié tant qu'on ne l'a pas replié à la main, repli ouvert */
     const deplieDansLHistorique = historiqueOuvert && !historiqueReplies.has(evenementVise)
       && evenements.some((e) => e.id === evenementVise && e.clos);
@@ -377,6 +401,9 @@ export function EvenementsDuBien({
     if (el === null || el === undefined) return;
     pose.current = true;
     el.scrollIntoView({ block: 'start' });
+    garde.current = garderLeBlocEnPlace(() => ancres.current.get(evenementVise) ?? null, {
+      surArret: () => { arrivee.current = false; },
+    });
   }, [evenementVise, evenements, deplies, historiqueOuvert, historiqueReplies]);
 
   /**
@@ -432,6 +459,8 @@ export function EvenementsDuBien({
   );
 
   return (
+    /* 🔴🔴 (Arno, 11/12/2026) pendant l'arrivée sur un événement visé, les frises de ce bloc se calent sans faire défiler la page */
+    <CalageSansDefilerLaPage.Provider value={arrivee}>
     <section className="ann-bloc evb" aria-labelledby="evb-titre">
       <style>{CSS_EVENEMENTS_DU_BIEN}</style>
       {/* ══ 🔴🔴 (Arno, 10/12/2026) LA LIGNE DE TITRE : « ÉVÉNEMENTS N » À GAUCHE, « CRÉER UN ÉVÉNEMENT » À DROITE ═══════════
@@ -634,6 +663,7 @@ export function EvenementsDuBien({
           ]} />
       )}
     </section>
+    </CalageSansDefilerLaPage.Provider>
   );
 }
 

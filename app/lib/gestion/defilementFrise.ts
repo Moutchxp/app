@@ -152,3 +152,29 @@ export const COMPORTEMENT_SAUT: ScrollBehavior = 'smooth';
 export function bordsVisibles(e: EtatDefilement): { gauche: boolean; droite: boolean } {
   return { gauche: peutDefiler(e, -1), droite: peutDefiler(e, 1) };
 }
+
+/**
+ * ══ 🔴🔴 (Arno, 11/12/2026) CENTRER UNE CARTE DANS LA PISTE, À L'HORIZONTALE SEULEMENT ═══════════════════════════════
+ *
+ * Arno : « lorsque je double-clique ou que je clique sur le bouton rouge pour me rendre dans la fiche historique d'un bien
+ * sur le détail de la frise de l'événement sélectionné, comme cela le faisait avant, ça ne marche plus ! »
+ *
+ * Le calage d'ouverture d'une frise passait par `scrollIntoView({ block: 'nearest', inline: 'center' })`. `inline: 'center'`
+ * centre la carte dans la piste ; mais `block: 'nearest'` fait AUSSI défiler la PAGE dès que la frise n'est pas à l'écran.
+ * Depuis que l'Historique des événements est déplié à l'ouverture de la fiche (10/12/2026), chaque frise close, tout en
+ * bas, tirait la fiche vers elle — loin de l'événement qu'on venait d'ouvrir (mesuré en recette : jusqu'à 1 593 px).
+ *
+ * 🔴 CE CALCUL REND LA MÊME POSITION QUE `inline: 'center'`, POSÉE SUR LA PISTE SEULE : le centre de la carte au centre de la
+ * partie visible de la piste, borné à ce que la piste peut défiler. Des pixels d'écran entrent (`getBoundingClientRect`) :
+ * `gauchePiste` et `bordPiste` (son `clientLeft`), `largeurVisible` (`clientWidth`), `largeurTotale` (`scrollWidth`),
+ * `defilement` (`scrollLeft`) ; `gaucheCarte` et `largeurCarte` pour la carte.
+ */
+export function gaucheQuiCentre(p: {
+  gauchePiste: number; bordPiste: number; largeurVisible: number; largeurTotale: number; defilement: number;
+  gaucheCarte: number; largeurCarte: number;
+}): number {
+  const ouElleEst = p.gaucheCarte - (p.gauchePiste + p.bordPiste);
+  const ouElleDoitEtre = (p.largeurVisible - p.largeurCarte) / 2;
+  const voulu = p.defilement + ouElleEst - ouElleDoitEtre;
+  return Math.min(Math.max(0, voulu), Math.max(0, p.largeurTotale - p.largeurVisible));
+}

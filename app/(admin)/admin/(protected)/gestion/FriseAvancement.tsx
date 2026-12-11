@@ -186,6 +186,24 @@ function aujourdhuiLocal(): string {
 const FriseLectureSeule = createContext(false);
 
 /**
+ * ══ 🔴🔴 (Arno, 11/12/2026) LA FICHE S'OUVRE SUR UN ÉVÉNEMENT : LES FRISES SE CALENT SANS FAIRE DÉFILER LA PAGE ══════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « lorsque je double-clique ou que je clique sur le bouton rouge pour me rendre dans la fiche
+ * historique d'un bien sur le détail de la frise de l'événement sélectionné, comme cela le faisait avant, ça ne marche plus !
+ * Refaire fonctionner cela comme avant. »
+ *
+ * CE QUI LE CASSAIT (mesuré en recette) : chaque frise se cale UNE fois, à son ouverture, sur sa dernière étape
+ * (`calerSurUneFois`), et ce calage faisait AUSSI défiler la page quand la frise n'était pas à l'écran. Depuis que
+ * l'Historique des événements est déplié à l'ouverture de la fiche (10/12/2026), les frises closes, tout en bas, se calaient
+ * toutes à l'arrivée et tiraient la fiche loin de l'événement visé.
+ *
+ * `EvenementsDuBien` fournit ici une RÉFÉRENCE lue au moment du calage : vraie pendant l'arrivée sur un événement visé (jusqu'au
+ * premier geste), le calage reste alors horizontal — la piste seule. Absente, ou fausse ⇒ le calage d'avant, à l'identique :
+ * l'ouverture ordinaire d'une fiche ne change pas.
+ */
+export const CalageSansDefilerLaPage = createContext<{ readonly current: boolean } | null>(null);
+
+/**
  * ══ 🔴🔴 (Arno, 10/12/2026) OÙ SE POSENT LES DEUX OUTILS DE LA FRISE : SUR LA LIGNE « URGENCE » DU BLOC ═══════════════════
  *
  * DEMANDE D'ARNO, mot pour mot : « Il faut que les fonctions du bloc 2 [Retirés de la frise, Interventions Monga de cet
@@ -1266,7 +1284,7 @@ const CLASSE_COULEUR: Record<ReturnType<typeof couleurDeLaCarte>, string> = {
 
 function ElementDeLaFrise(p: {
   el: ElementFrise; avecReference: boolean; occupe: boolean; cleOuverture: string | null;
-  calerSurUneFois: (cible: HTMLElement | null) => void;
+  calerSurUneFois: (cible: HTMLElement | null, horizontalSeul?: boolean) => void;
   ouvert: string | null; onOuvrir: (c: string | null) => void;
   /**
    * ══ 🔴🔴 LOT FRISE-BULLE-ET-ENREGISTRER — LA BULLE ÉPINGLÉE, ET ELLE SEULE ═══════════════════════════════
@@ -1448,7 +1466,7 @@ function Carre({
   enEdition = null, ouvertureCreeeLe = null, ouvreur,
 }: {
   c: CaseFrise; avecReference: boolean; occupe: boolean; cleOuverture: string | null;
-  calerSurUneFois: (cible: HTMLElement | null) => void;
+  calerSurUneFois: (cible: HTMLElement | null, horizontalSeul?: boolean) => void;
   ouvert: string | null; onOuvrir: (c: string | null) => void;
   onOuvrirFil?: (filId: number) => void;
   onConfirmer: (id: number, geste: 'confirmer' | 'ecarter') => void;
@@ -1478,6 +1496,8 @@ function Carre({
   enEdition?: number | null;
 }) {
   const lectureCarre = useContext(FriseLectureSeule);
+  /* 🔴🔴 (Arno, 11/12/2026) la fiche s'ouvre sur un événement visé : le calage reste horizontal (voir `CalageSansDefilerLaPage`) */
+  const sansDefilerLaPage = useContext(CalageSansDefilerLaPage);
   const moi = useRef<HTMLLIElement | null>(null);
 
   /**
@@ -1487,11 +1507,14 @@ function Carre({
    * mails, et c'est `calerSurUneFois` qui le porte. Sans lui, chaque relecture (après un confirmer, un ajout, un
    * montant) ramènerait la frise à la dernière étape atteinte — et l'on perdrait l'endroit qu'on regardait,
    * juste après avoir agi dessus. Arno : « UNE SEULE FOIS à l'ouverture, puis plus jamais ».
+   *
+   * 🔴🔴 (Arno, 11/12/2026) LE DRAPEAU EST LU AU MOMENT DU CALAGE (une référence, jamais une valeur figée au rendu) : vrai
+   * pendant l'arrivée sur un événement visé, il se baisse au premier geste — les frises ouvertes ensuite se calent comme avant.
    */
   useEffect(() => {
     if (c.cle !== cleOuverture) return;
-    calerSurUneFois(moi.current);
-  }, [c.cle, cleOuverture, calerSurUneFois]);
+    calerSurUneFois(moi.current, sansDefilerLaPage?.current === true);
+  }, [c.cle, cleOuverture, calerSurUneFois, sansDefilerLaPage]);
 
   const e = c.etape;
 

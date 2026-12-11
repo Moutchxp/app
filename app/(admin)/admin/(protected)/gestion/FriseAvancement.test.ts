@@ -453,7 +453,9 @@ describe('② la frise : ce qu’Arno a demandé, pièce par pièce', () => {
    */
   it('🔴🔴 elle s’ouvre sur la dernière étape atteinte, une seule fois', () => {
     expect(FRISE).toContain('cleDOuverture');
-    expect(FRISE).toContain('calerSurUneFois(moi.current);');
+    /* 🔴🔴 (Arno, 11/12/2026) le calage reçoit aussi le drapeau de l'arrivée sur un événement visé (à l'horizontale seulement) ;
+       sans lui — l'ouverture ordinaire d'une fiche — le calage d'avant, vérifié juste dessous. */
+    expect(FRISE).toContain('calerSurUneFois(moi.current, sansDefilerLaPage?.current === true);');
     const i = SOURCE_CROCHET.indexOf('const calerSurUneFois');
     expect(SOURCE_CROCHET.slice(i, i + 400)).toContain('if (cale.current');
     expect(SOURCE_CROCHET).toContain("cible.scrollIntoView({ block: 'nearest', inline: 'center' })");
