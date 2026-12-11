@@ -1,7 +1,8 @@
 > Passation générée le 05/12/2026 à 09h18 — § 2 (migrations, contrôles, flakes), § 3, § 5.3, § 5.6, § 5.7 et § 6 mis à jour le
 > 10/12/2026 (lot « Créer un événement depuis un bouton », Gestion, et ses suites du soir : l'intitulé vierge et obligatoire, le
-> bouton sur la ligne « ÉVÉNEMENTS N », puis le bloc d'un événement — outils sur la ligne URGENCE, carte, survol des points, ordre).
-> Entre le 05/12 et
+> bouton sur la ligne « ÉVÉNEMENTS N », puis le bloc d'un événement — outils sur la ligne URGENCE, carte, survol des points, ordre),
+> puis dans la nuit du 11/12 (quatre champs obligatoires, « i » rouge, bulle sous le « i », boutons et en-têtes rouges, historique
+> déplié). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -406,7 +407,8 @@ des jetons de couleur seulement. Seule la feuille change. Les événements clos 
 l'écran qui range (`ordreParOuverture`, `historiqueEvenements.ts`), il ne se fie plus à l'ordre de la réponse. La liste de
 l'Historique des événements suit la même date : l'ouverture, et non plus la clôture.
 
-🔴 **QUESTION POSÉE À ARNO, SANS RÉPONSE À CE JOUR — le point 4 et les événements clos.** Sa consigne dit : « du plus récent en
+🔴 **QUESTION POSÉE À ARNO — le point 4 et les événements clos. RÉPONDUE dans la nuit du 11/12 : option (a), le repli reste,
+DÉPLIÉ par défaut (voir la suite ci-dessous).** Sa consigne dit : « du plus récent en
 haut au plus ancien en bas, selon la date d'ouverture, quel que soit l'état (en cours ou clos). Ceci remplace l'ordre "en cours
 d'abord" ». Or les événements CLOS ne sont pas dans la liste : depuis sa décision du 23/10/2026, ils vivent dans le repli
 « Historique des événements (N) », sous les blocs. Les remonter parmi les événements en cours retirerait ce repli : **NON FAIT sans
@@ -436,6 +438,94 @@ Contrôles :
 - données d'essai ajoutées en recette, bien fictif n° 774 : sur l'événement A (`GES-2026-000008`), trois notes « _TEST BLOC
   COMPACT — … » dont une retirée de la frise (étape n° 546) ; sur l'événement B (`GES-2026-000009`), une note longue « _TEST
   SURVOL — … » (étape n° 547).
+
+### Suite (nuit du 10 au 11/12/2026) — quatre champs obligatoires, « i » rouge, bulle sous le « i », rouge plein, historique déplié
+
+Demande d'Arno, mot pour mot : « Les 4 champs [Titre, Date de début, Catégorie, Urgence] doivent obligatoirement être renseignés
+pour pouvoir valider l'événement. Concernant la date, celle qui est déjà instruite par défaut dans son champ est considérée comme
+validée par défaut, par contre ce champ peut être modifié, mais il ne doit jamais être vide. Je souhaite lorsqu'une information a été
+ajoutée dans un carré d'étape que le picto "i" soit en rouge et pas en gris. [Bouton « + RDV / Tâche »] appliquer une trame rouge
+sur ce bouton avec écriture blanche. Remonter la bulle d'information qui s'ouvre juste en dessous du picto (actuellement elle est trop
+basse, elle doit s'afficher juste en dessous du picto). [En-tête de l'événement : titre + ligne GES…] je veux que ce bloc soit en
+trame rouge (rouge plein, comme les boutons) avec les textes en blanc. Enfin, la ou les lignes d'événements dans un historique de
+bien doivent être déployées par défaut. »
+
+Réponses d'Arno, dans le même message :
+- événements clos (point 4 du lot précédent) : option (a) — le repli « Historique des événements (N) » reste, DÉPLIÉ par défaut ;
+- la ligne « Cliquez sur le point pour garder cette fenêtre ouverte… » de la fenêtre de survol : GARDÉE ;
+- « Date de début » : la lecture retenue est confirmée (date de début de rattachement ; l'ouverture reste la création) ;
+- les autres questions du premier lot : « applique ta proposition par défaut, sauf si elle retire ou masque quelque chose — dans
+  ce cas, demande ». Les questions 2 à 5 se résolvent par le statu quo (rien à faire). La 6 (photo de la pré-visite) proposait
+  un petit lot à part sur `CompteRenduSaisie.tsx` : **pas fait ici** (hors des six points), à faire sur signal d'Arno.
+
+Six commits, un par point, **committés par l'agent, NON poussés, NON en production. Aucune migration.** Le travail s'est arrêté à
+23h09 faute de crédit, au milieu du point 4, et a repris le 11/12 après minuit, sans rien refaire de ce qui était committé.
+
+**Point 1 — `8e7a5359` : quatre champs obligatoires** (fenêtre du bouton « Créer un événement » seulement).
+- Titre, date de début, catégorie, urgence. « non précisée » n'est pas une réponse.
+- La date s'ouvre sur aujourd'hui : valide d'emblée. Vidée, elle est refusée aussitôt sous son champ (« Indiquez la date de
+  début. ») ; dans le futur, toujours refusée.
+- Tant qu'un champ manque : bouton inactif (`aria-disabled`, le patron de l'intitulé), rien d'envoyé. Au clic, la phrase sous
+  CHAQUE champ manquant (« Choisissez une catégorie. », « Choisissez un niveau d'urgence. ») et le curseur sur le premier.
+- Serveur : `creerEvenementSansMail` refuse les mêmes manques avec les mêmes phrases. Une seule règle :
+  `manquesEvenementSansMail` (`evenementSansMail.ts`).
+- 🔴 `debutEvenement` (`evenementQualite.ts`) refuse désormais une date vide (le matin même, vide valait « aujourd'hui »). Seule la
+  création sans mail l'appelle.
+- `ChampsEvenement` reçoit une propriété facultative `obligatoires` ; sans elle (les trois écrans du mail), le HTML d'avant à
+  l'octet. Ancien code contre nouveau : 14 scénarios, mêmes requêtes ; 48 rendus, même HTML
+  (`.captures/creer-evenement-bouton/13-meme-chose-qu-avant-obligatoires.sortie.txt`).
+
+**Point 2 — `964ab744` : le « i » rouge.** Le « i » d'une étape qui porte une information (un texte) est rouge, le rouge de la
+charte du thème ; sans information, gris pâle comme avant. Sur une carte Clôture verte pleine : la lettre rouge dans une pastille
+de la couleur du fond de page. Feuille seule.
+
+**Point 4 — `3f02d0ea` : la bulle du « i » juste sous le picto.**
+- Elle s'ouvre 6 px sous la rangée des pictos (avant : 90 px, sous toute la frise), centrée sur le « i », ramenée dans les bords.
+- Le texte de la petite bulle sombre du navigateur (« ajoutée le JJ/MM à HH:MM par … », l'attribut `title` de la carte) est en
+  en-tête de la bulle ; le « i » porte un `title` vide pour ne plus la déclencher. La carte garde son infobulle ailleurs.
+- Comportement inchangé : survol, focus, 300 ms pour l'atteindre, on peut y entrer ; Modifier / Retirer / Fermer restent dans le
+  détail de la carte. Placement par le module pur `fenetreSousLePoint`.
+- ⚠️ Une infobulle native ne se voit pas dans une capture : c'est l'attribut qui est vérifié.
+
+**Point 3 — `37e0dede` : « + RDV / Tâche » en rouge plein.** Les classes du bouton principal (`svv-btn svv-btn-primary gst-btn`),
+comme « Nouveau message » et « Créer un événement » ; identique dans Chrome, propriété par propriété. Le rouge fixe `#a30402` du cas
+« tâche en attente » est retiré : le bouton est toujours rouge, et « 2 en attente » reste sous le libellé.
+
+**Point 5 — `138e960f` : l'en-tête de chaque événement en rouge plein.**
+- En cours et clos : trame `--color-svv-red` (celle des boutons principaux), tous les textes en `--color-svv-blanc`, d'un bord à
+  l'autre de la carte, coins du haut ; replié, il remplit la carte. Survol : rouge plus soutenu ; focus : contour blanc.
+- La vignette « MONGA » garde sa pastille verte. Feuille seule.
+- 🔴 Contraste mesuré : 8,2:1 en clair, **2,8:1 en sombre** (le rouge du thème sombre, `#ff6b6b`, est clair) — le même que les
+  boutons principaux en sombre, sous le seuil recommandé de 4,5:1 pour du petit texte.
+
+**Point 6 — `5799e663` : l'Historique des événements déplié.**
+- À l'ouverture de la fiche, le repli est ouvert et chaque événement clos déplié (périodes, frise en lecture seule, « Rouvrir »).
+- On replie à la main ; ce qui est replié le reste quand le bloc se relit ; un événement qui vient d'être clos arrive déplié.
+- Dans « Historique du bien », les lignes « Événement en cours … » ne se replient pas : rien à y déplier. Les replis « Historique
+  des locataires » et « Historique des tâches » ne sont pas touchés.
+
+À dire à Arno :
+- le contraste en sombre (point 5), et une proposition : un rouge plus foncé en sombre, pour les en-têtes ET les boutons ;
+- « + RDV / Tâche » : ce que le rouge disait seul (« des tâches attendent ») est dit par « N en attente » ;
+- deux sujets de commit dépassent la limite de 50 caractères (`3f02d0ea` : 51 ; `37e0dede` : 53), l'historique n'a pas été réécrit ;
+- lot 315 : ses propres essais de la nuit (`GES-2026-000014` créé à 23h56, deux éléments retirés de la frise de
+  `GES-2026-000001`) rendent impossible la comparaison d'empreintes sur ce bien.
+
+Contrôles :
+- `npm test` vert au premier passage avant chacun des six commits (22h54, 23h04, 00h11, 00h28, 00h39, 00h55) ; au dernier :
+  2 119 fichiers, 31 315 tests, 21 ignorés, 0 erreur de types. Le flake de `PreavisAccueil.test.tsx` n'est pas revenu ;
+- `npm run verif:build` vert (11/12, 01h17 : Turbopack 51 s, webpack 75 s, migrations rejouées 10 s) ; `/admin/login` rend 200 ;
+- recette, Chrome sans fenêtre, ordinateur et 390 px, sombre et clair (`11-verif-champs-picto-entete.mjs`) : fenêtre « Créer un
+  événement » 46/46 dans chaque thème ; points 2 à 6, **112/112 dans chaque thème**, sur le bien d'essai et sur le lot 315
+  (regardé seulement : « vus » bloqué, la liste des tâches servie par le navigateur, aucun texte du bien dans les sorties) ;
+- empreintes (`12-empreintes-champs-picto-entete.mjs`) : bien d'essai, 8 morceaux sur 9 identiques à l'octet, le 9e ne diffère que
+  par la date que propose le « + » intercalaire (relevé pris après minuit) ; lot 315 non comparable (voir plus haut) ;
+- épreuves neuves : `champsObligatoires.test.ts` et `.tsx`, `pictoInfoRouge.test.tsx`, `bulleSousLePicto.test.tsx`,
+  `boutonRdvTacheRouge.test.tsx`, `enteteEvenementRouge.test.tsx`, `historiqueDeplie.test.tsx` ; chaque épreuve qui tenait l'ancien
+  comportement dit ce qu'elle exigeait ;
+- données d'essai en recette, bien fictif n° 774 : sur A (`GES-2026-000008`), une carte « Devis reçu » avec information et une
+  « Acceptation du devis » sans ; `GES-2026-000013` (« _TEST PICTO I ROUGE — … », clos par une Clôture avec information) ;
+  `GES-2026-000015` (« _TEST QUATRE CHAMPS OBLIGATOIRES — … », en cours, travaux / normale), créé par la fenêtre.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -644,7 +734,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     bouton, l'intitulé s'ouvre vierge et il est obligatoire ; le bouton est sur la ligne de titre du bloc « Événements », qui
     s'affiche même à « ÉVÉNEMENTS 0 » ; chaque événement est une carte, ses outils (« Retirés de la frise », « Interventions
     Monga », « Modifier les informations ») sont sur la ligne « URGENCE », la fenêtre d'un point s'ouvre sous le point survolé,
-    et les événements sont rangés par date d'ouverture, du plus récent au plus ancien (voir § 3).
+    et les événements sont rangés par date d'ouverture, du plus récent au plus ancien ; dans la nuit du 11/12 : quatre champs
+    obligatoires dans la fenêtre du bouton, « i » rouge quand l'étape porte une information et sa bulle juste sous lui,
+    « + RDV / Tâche » et l'en-tête de chaque événement en rouge plein, Historique des événements déplié par défaut (voir § 3).
 - Annuaire : propriétaires, lots, locataires, syndics, copropriétés.
 - Mises à jour WIPPIMMO ; statut du bien (403) ; Drive (404).
 - Tâches et RDV d'agenda ; journal append-only en base.
@@ -750,14 +842,18 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     avant le premier relevé. (10/12 : une note d'essai ajoutée en cours de lot ; il a fallu comparer événement par événement.)
 15. **Vérifier un survol à l'écran** : une souris envoyée hors de l'écran ne survole rien, sans erreur — recentrer le bloc avant
     de mesurer. Une capture au `clip` attend des coordonnées de document, pas d'écran (sinon l'image sort blanche).
+16. **La recette est vivante** : Arno y travaille aussi (10/12, 23h56 : un événement créé sur le lot 315). Une comparaison
+    d'empreintes sur un vrai bien peut être faussée par lui : la tenir sur un bien fictif ; vérifier un vrai bien par des mesures.
+17. **La liste des tâches ne se lit pas dans une vérification à l'écran** (sa lecture relance la reprise d'agenda) : la servir par
+    le navigateur lui-même (`Fetch.requestPaused`, liste simulée), sans jamais laisser partir la requête.
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (10/12/2026, 22h05)
+### Dépôt (11/12/2026, 01h25)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`357b36ba`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`5799e663`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -770,9 +866,12 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `589157d2` (10/12, 20h) : le bouton « Créer un événement » sur la ligne « ÉVÉNEMENTS N », à droite, rouge (§ 3) ;
   - `d53c4f2d` (10/12) : `docs/FLAKES_CONNUS.md`, 3e occurrence du même flake ; `fe9b41fd` : la passation de ce lot ;
   - `006f872d`, `1397b3aa`, `fd9b5b1a`, `357b36ba` (10/12, 21h) : le bloc d'un événement — l'ordre (point 4), la carte (point 2),
-    les outils sur la ligne « URGENCE » (point 1), la fenêtre sous le point survolé (point 3) (§ 3) ;
+    les outils sur la ligne « URGENCE » (point 1), la fenêtre sous le point survolé (point 3) (§ 3) ; `ae122cb5` : sa passation ;
+  - `8e7a5359`, `964ab744`, `3f02d0ea`, `37e0dede`, `138e960f`, `5799e663` (nuit du 10 au 11/12) : quatre champs obligatoires
+    (point 1), « i » rouge (point 2), bulle sous le « i » (point 4), « + RDV / Tâche » rouge (point 3), en-têtes rouges (point 5),
+    historique déplié (point 6) (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **18 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **25 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -780,33 +879,30 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 - Dernière mise en production consignée dans le dépôt : **`53e1db9d`**, le 07/12/2026 (`docs/MISE_EN_PROD_2026-12-07.md`, avec la
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
-- Ne sont PAS en production : `9a42be69` (relève) et les commits du 10/12 (événements, commentaire, registre, intitulé
-  obligatoire, bouton sur la ligne de titre, bloc d'un événement, passations). Aucun n'a de migration.
+- Ne sont PAS en production : `9a42be69` (relève) et les commits du 10 et du 11/12 (événements, commentaire, registre, intitulé
+  obligatoire, bouton sur la ligne de titre, bloc d'un événement, champs obligatoires et couleurs, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
   ```
 
-### Contrôles du dernier lot (`006f872d`, `1397b3aa`, `fd9b5b1a`, `357b36ba` : le bloc d'un événement)
+### Contrôles du dernier lot (`8e7a5359` à `5799e663` : champs obligatoires, « i » rouge, bulle, rouge plein, historique déplié)
 
-- `npm test` (10/12, 21h41, dernier des quatre passages) : **2 112 fichiers verts**, 31 209 tests, 21 ignorés ; `tsc` : 0 erreur.
-  Les quatre passages du lot ont été verts du premier coup ; le flake de `PreavisAccueil.test.tsx` (§ 2) n'est pas revenu.
-- `npm run verif:build` (21h45) : construction de production (Turbopack) OK, `next build --webpack` OK, migrations rejouées sur
-  une base vide OK.
+- `npm test` (11/12, 00h55, dernier des six passages) : **2 119 fichiers verts**, 31 315 tests, 21 ignorés ; `tsc` : 0 erreur.
+  Les six passages du lot ont été verts du premier coup ; le flake de `PreavisAccueil.test.tsx` (§ 2) n'est pas revenu.
+- `npm run verif:build` (11/12, 01h17) : construction de production (Turbopack) OK, `next build --webpack` OK, migrations
+  rejouées sur une base vide OK.
 - Preuve de construction en recette, faite par l'agent avec `node` : `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
-- Chrome sans fenêtre sur la recette, ordinateur, 390 px et 320 px, sombre et clair : 182 constats tenus sur 182 dans chaque thème.
-  Tout est dans `.captures/creer-evenement-bouton/` (captures 01 à 16 : le premier lot ; 17 à 24 : l'intitulé ; 25 à 31 : le
-  bouton sur la ligne ; 32 : l'état d'avant le bloc compact ; 33 à 41 : le bloc d'un événement ; scripts 1 à 10 et leurs sorties ;
-  `outillage.mjs` : la plomberie commune des scripts 7 à 10).
+- Chrome sans fenêtre sur la recette, ordinateur et 390 px, sombre et clair : 46/46 (fenêtre) et 112/112 (points 2 à 6) dans chaque
+  thème. Tout est dans `.captures/creer-evenement-bouton/` (captures 01 à 16 : le premier lot ; 17 à 24 : l'intitulé ; 25 à 31 :
+  le bouton sur la ligne ; 32 à 41 : le bloc d'un événement ; 42 à 50 : ce lot ; scripts 1 à 13 et leurs sorties ;
+  `outillage.mjs` : la plomberie commune des scripts 7 à 12, avec un écouteur d'événements du navigateur depuis ce lot).
 
 ### Prochaine action immédiate
 
-**Attendre la réponse d'Arno à la question du point 4** (§ 3, « bloc d'un événement ») : les événements clos restent-ils dans le
-repli « Historique des événements (N) », ou les veut-il dans la même liste que les événements en cours, repli retiré ? Ne rien
-retirer sans cette réponse. Lui demander aussi s'il garde la dernière ligne de la fenêtre de survol (« Cliquez sur le point… »).
-
-Toujours ouvertes : les six questions du premier lot du 10/12 (§ 3) — d'abord la première : la « date de début » est-elle bien la
-date à partir de laquelle les mails du bien comptent dans l'événement, la date d'ouverture restant celle de la création ?
+Sur ce lot, rien n'attend Arno, sauf deux points à lui soumettre (§ 3, « nuit du 10 au 11/12 ») :
+- le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons principaux) : garder, ou un rouge plus foncé en sombre ;
+- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal.
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
 
