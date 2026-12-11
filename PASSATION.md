@@ -2,7 +2,7 @@
 > 10/12/2026 (lot « Créer un événement depuis un bouton », Gestion, et ses suites du soir : l'intitulé vierge et obligatoire, le
 > bouton sur la ligne « ÉVÉNEMENTS N », puis le bloc d'un événement — outils sur la ligne URGENCE, carte, survol des points, ordre),
 > puis dans la nuit du 11/12 (quatre champs obligatoires, « i » rouge, bulle sous le « i », boutons et en-têtes rouges, historique
-> déplié). Entre le 05/12 et
+> déplié), puis le matin du 11/12 (correction : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -527,6 +527,61 @@ Contrôles :
   « Acceptation du devis » sans ; `GES-2026-000013` (« _TEST PICTO I ROUGE — … », clos par une Clôture avec information) ;
   `GES-2026-000015` (« _TEST QUATRE CHAMPS OBLIGATOIRES — … », en cours, travaux / normale), créé par la fenêtre.
 
+### Correction (11/12/2026, matin) — la fiche du bien s'ouvre de nouveau sur l'événement sélectionné
+
+Demande d'Arno, mot pour mot : « lorsque je double-clique ou que je clique sur le bouton rouge pour me rendre dans la fiche
+historique d'un bien sur le détail de la frise de l'événement sélectionné, comme cela le faisait avant, ça ne marche plus !
+Refaire fonctionner cela comme avant. » Écran : `admin/gestion?ecran=evenements` — double-clic sur une ligne d'événement, ou
+bouton rouge « Ouvrir la fiche du bien sur cet événement → ».
+
+**Diagnostic** (recette, Chrome sans fenêtre, aucune écriture : `.captures/creer-evenement-bouton/14-diag-ouvrir-fiche.mjs`,
+`15-diag-adresse.mjs`, `16-diag-donnees.mjs`) :
+- La navigation avait lieu : bonne fiche (`?ecran=annuaire&fiche=bien-<clé>&evenement=<n°>`), événement déplié, frise calée sur sa
+  dernière étape. C'est l'ARRIVÉE qui ne tenait pas, pour deux raisons :
+  - chaque frise se cale par `scrollIntoView({ block: 'nearest', inline: 'center' })` (`useDefilementFrise`, depuis le 06/10,
+    `a33f2360`), qui fait aussi défiler la PAGE quand la frise n'est pas à l'écran. **Commit en cause : `5799e663`** (historique
+    déplié, nuit du 10 au 11/12) : les frises closes se montent dès l'arrivée et tiraient la fiche jusqu'à elles. Bien d'essai :
+    GES-2026-000015 visé, son bloc finissait à −1 593 px ; GES-2026-000008, à −50 px ;
+  - la fiche se pose dès que la liste arrive ; la frise d'un événement placé AU-DESSUS arrive ensuite et repousse le bloc visé. Le
+    navigateur ne compense pas : avec les 72 px de `scroll-margin-top`, son repère est le bas du bloc précédent. Lot 315 :
+    GES-2026-000001, sous GES-2026-000014 (créé par Arno le 10/12 à 23h56), finissait à 277 px au lieu de 72, la frise de
+    GES-2026-000014 en haut de l'écran. Faiblesse du 06/10, révélée par ce deuxième événement en cours.
+- « fiche non adressable (clé non numérique) » : message du 06/10 (`538e733c`) pour une clé WIPPIMMO qui n'est pas un nombre. Le bien
+  d'essai avait été posé (script 1, 10/12) avec la clé « test-creer-evenement » : double-clic sans effet, bouton rouge ouvrant un
+  choix avec ce message. Pas une régression. 24 biens de la recette (hors essais) ont une clé non numérique : pour eux le message
+  reste, inchangé.
+
+**Correction — `0d976cc1`** (rien des lots récents n'est défait) :
+- pendant l'arrivée sur un événement visé, les frises du bloc se calent à l'horizontale seulement : contexte
+  `CalageSansDefilerLaPage` (une référence lue au moment du calage), `calerSurUneFois(cible, true)`, `gaucheQuiCentre` (module pur
+  `defilementFrise.ts`) — la même position que `inline: 'center'`, posée sur la piste ;
+- le bloc visé est reposé s'il bouge pendant que la fiche finit de se charger : `garderLeBlocEnPlace`
+  (`gestion/garderLeBlocEnPlace.ts`), à chaque image, jusqu'au premier geste (molette, toucher, clavier, clic) ou 20 s ;
+- sans événement visé (ouverture ordinaire d'une fiche), rien ne change : mesuré à l'identique avant et après ;
+- bien d'essai : clé « 9990774 » (script 17, une transaction : le bien, l'occupation du locataire fictif, la partie « lot » de ses
+  7 événements ; propriétaire et locataire fictifs gardent leurs clés ; le journal n'est pas touché).
+
+**Contrôles** :
+- épreuve neuve `ouvrirFicheSurEvenement.test.tsx` (23) : double-clic et bouton rouge mènent à la bonne fiche, sur le bon
+  événement ; l'adresse ; bien à un événement, à plusieurs (ordre « plus récent en haut »), événement clos dans l'historique déplié ;
+  frise arrivée tard ; premier geste ; sans événement visé ; la garde et le calage seuls. Cinq défauts réintroduits un à un, tous
+  attrapés, fichiers remis à l'identique ;
+- gardes reprises (elles lisent le code) : `defilementFrise.test.ts` (un 4e appel à `poser(`, le calage reçoit le drapeau) et
+  `FriseAvancement.test.ts` ; lint : mêmes signalements qu'avant, fichier par fichier ;
+- recette, double-clic et bouton rouge, ordinateur et 390 px : lot 315 (GES-2026-000001 et GES-2026-000014, regardé seulement) et
+  bien d'essai (GES-2026-000015, GES-2026-000008, et GES-2026-000013 clos, affiché par le bouton « Clôturés » : l'écran s'ouvre sur
+  « En cours », décision d'Arno) : **le bloc visé en haut
+  (72 px), sa frise à l'écran**, dans tous les cas ; par l'adresse directe aussi. Ouverture ordinaire inchangée (lot 315 : 1 726 px
+  puis 1 727 ; bien d'essai : 3 785 px les deux fois). Captures 51 à 57 ;
+- `npm test` vert au premier passage (11/12, 10h45 : 2 120 fichiers, 31 338 tests, 21 ignorés, 0 erreur de types) ;
+  `npm run verif:build` vert (10h55 : Turbopack 51 s, webpack 75 s, migrations rejouées 11 s) ; `/admin/login` rend 200, ni
+  « Module not found » ni « Build Error ».
+
+À dire à Arno :
+- l'ouverture ORDINAIRE d'une fiche (sans événement visé) fait toujours défiler la page jusqu'à une frise (depuis le 06/10) ; depuis
+  le point 6, sur un bien qui a des événements clos, jusqu'au bas de l'historique (bien d'essai : 3 785 px). Non touché, hors de sa
+  demande : veut-il que la fiche s'ouvre en haut ?
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -846,14 +901,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     d'empreintes sur un vrai bien peut être faussée par lui : la tenir sur un bien fictif ; vérifier un vrai bien par des mesures.
 17. **La liste des tâches ne se lit pas dans une vérification à l'écran** (sa lecture relance la reprise d'agenda) : la servir par
     le navigateur lui-même (`Fetch.requestPaused`, liste simulée), sans jamais laisser partir la requête.
+18. **`scrollIntoView({ block: 'nearest' })` fait défiler la PAGE** quand l'élément n'est pas à l'écran : il ne « cale à
+    l'horizontale » que si l'élément est déjà visible. Pour ne défiler qu'un conteneur, poser son `scrollLeft` soi-même. (11/12 : le
+    calage des frises tirait la fiche loin de l'événement visé.)
+19. **Le Mac se met en veille pendant une vérification lancée en arrière-plan** : elle se fige, et l'`alarm` de perl ne part pas.
+    `pmset -g log` le montre ; arrêter le `node` figé et relancer ce qui manque. Une commande `a; b` enchaîne sur `b` quand on tue `a`.
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (11/12/2026, 01h25)
+### Dépôt (11/12/2026, 11h00)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`5799e663`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`0d976cc1`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -869,9 +929,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     les outils sur la ligne « URGENCE » (point 1), la fenêtre sous le point survolé (point 3) (§ 3) ; `ae122cb5` : sa passation ;
   - `8e7a5359`, `964ab744`, `3f02d0ea`, `37e0dede`, `138e960f`, `5799e663` (nuit du 10 au 11/12) : quatre champs obligatoires
     (point 1), « i » rouge (point 2), bulle sous le « i » (point 4), « + RDV / Tâche » rouge (point 3), en-têtes rouges (point 5),
-    historique déplié (point 6) (§ 3) ;
+    historique déplié (point 6) (§ 3) ; `5024dfd7` : leur passation ;
+  - `0d976cc1` (11/12, matin) : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné, et y reste (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **25 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **27 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -880,7 +941,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Dernière mise en production consignée dans le dépôt : **`53e1db9d`**, le 07/12/2026 (`docs/MISE_EN_PROD_2026-12-07.md`, avec la
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
 - Ne sont PAS en production : `9a42be69` (relève) et les commits du 10 et du 11/12 (événements, commentaire, registre, intitulé
-  obligatoire, bouton sur la ligne de titre, bloc d'un événement, champs obligatoires et couleurs, passations). Aucun n'a de migration.
+  obligatoire, bouton sur la ligne de titre, bloc d'un événement, champs obligatoires et couleurs, arrivée sur l'événement
+  sélectionné, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -898,11 +960,25 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   le bouton sur la ligne ; 32 à 41 : le bloc d'un événement ; 42 à 50 : ce lot ; scripts 1 à 13 et leurs sorties ;
   `outillage.mjs` : la plomberie commune des scripts 7 à 12, avec un écouteur d'événements du navigateur depuis ce lot).
 
+### Contrôles de la correction du 11/12 (`0d976cc1` : la fiche s'ouvre sur l'événement sélectionné)
+
+- `npm test` (11/12, 10h45) : **2 120 fichiers verts**, 31 338 tests, 21 ignorés ; `tsc` : 0 erreur. Vert au premier passage ; le
+  flake de `PreavisAccueil.test.tsx` (§ 2) n'est pas revenu.
+- `npm run verif:build` (11/12, 10h55) : construction de production (Turbopack) OK, `next build --webpack` OK, migrations rejouées
+  sur une base vide OK. Preuve faite avec `node` : `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
+- Recette, Chrome sans fenêtre, ordinateur et 390 px, double-clic et bouton rouge, sur le lot 315 (regardé seulement : « vus » et
+  toute requête d'écriture arrêtés dans le navigateur, aucun texte du bien dans les sorties) et sur le bien d'essai : le bloc visé
+  en haut (72 px), sa frise à l'écran, dans tous les cas ; ouverture ordinaire d'une fiche inchangée. Scripts 14 à 17 et leurs
+  sorties, captures 51 à 57 : `.captures/creer-evenement-bouton/`. La vérification à 390 px s'est figée pendant une veille du Mac
+  (09h15 → 10h40) : arrêtée et relancée (§ 5.7, piège 19).
+
 ### Prochaine action immédiate
 
-Sur ce lot, rien n'attend Arno, sauf deux points à lui soumettre (§ 3, « nuit du 10 au 11/12 ») :
+Rien n'attend Arno, sauf trois points à lui soumettre (§ 3) :
 - le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons principaux) : garder, ou un rouge plus foncé en sombre ;
-- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal.
+- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal ;
+- l'ouverture ORDINAIRE d'une fiche (sans événement visé) : la page descend d'elle-même jusqu'à une frise, et, sur un bien qui a des
+  événements clos, jusqu'au bas de l'historique — garder, ou ouvrir la fiche en haut (correction du 11/12, non touché).
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
 
