@@ -200,6 +200,11 @@ const FriseLectureSeule = createContext(false);
  * `EvenementsDuBien` fournit ici une RÉFÉRENCE lue au moment du calage : vraie pendant l'arrivée sur un événement visé (jusqu'au
  * premier geste), le calage reste alors horizontal — la piste seule. Absente, ou fausse ⇒ le calage d'avant, à l'identique :
  * l'ouverture ordinaire d'une fiche ne change pas.
+ *
+ * 🔴🔴 (Arno, 11/12/2026, réponse à la question de l'ouverture ordinaire) : « le calage des frises des événements clos ne doit plus
+ * jamais faire défiler la page ». Les frises de l'Historique des événements reçoivent donc une référence TOUJOURS vraie
+ * (`CALAGE_TOUJOURS_HORIZONTAL`, `EvenementsDuBien`) : avant 5799e663 elles ne se montaient pas (historique replié), et la page se
+ * place de nouveau comme alors.
  */
 export const CalageSansDefilerLaPage = createContext<{ readonly current: boolean } | null>(null);
 

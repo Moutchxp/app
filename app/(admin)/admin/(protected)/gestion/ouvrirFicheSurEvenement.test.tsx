@@ -22,6 +22,10 @@ import { gaucheQuiCentre } from '../../../../lib/gestion/defilementFrise';
  *     l'Historique des événements est déplié à l'ouverture (10/12/2026), les frises closes tiraient la fiche jusqu'à elles ;
  *   · la frise d'un événement placé au-dessus du bloc visé arrivait après la pose et le repoussait (205 px sur le lot 315).
  *
+ * 🔴🔴 PUIS LA RÉPONSE D'ARNO SUR L'OUVERTURE ORDINAIRE (même jour) : « la fiche ne doit PAS descendre jusqu'au bas de
+ * l'historique […] le calage des frises des événements clos ne doit plus jamais faire défiler la page ». Sans événement visé, la
+ * page se place comme avant 5799e663 : seules les frises en cours la font défiler, les frises closes se calent sur leur piste (④).
+ *
  * Toute la chaîne, routes simulées (rien n'est écrit, tout est « _TEST ») : la carte de l'écran Événements (double-clic, bouton
  * rouge) → l'adresse (`fiche=bien-<clé>&evenement=<n°>`) → le bloc « Événements » de la fiche, qui se pose sur le bloc de CET
  * événement — bien à un seul événement, bien à plusieurs, événement clos — et l'y garde. jsdom ne fait ni mise en page ni
@@ -62,9 +66,18 @@ let racine: Root;
 let evenements: unknown[];
 /** Les frises dont la lecture est RETENUE : elles n'arrivent qu'à `liberer(id)` (une frise qui s'ouvre plus tard). */
 let retenues: Map<number, () => void>;
-/** Ce qui fait défiler : la page (`scrollIntoView`), ou la seule piste d'une frise (`scrollTo`). */
-let pages: { el: Element; o: unknown }[];
-let pistes: { el: Element; o: unknown }[];
+/**
+ * Ce qui fait défiler : la page (`scrollIntoView`), ou la seule piste d'une frise (`scrollTo`). ⚠️ LE BLOC EST RELEVÉ AU MOMENT DE
+ * L'APPEL : une frise démontée ensuite (repli) n'a plus d'ancêtre, et un relevé fait plus tard la perdrait — y compris un défilement
+ * de page qu'elle aurait demandé.
+ */
+type Appel = { el: Element; o: unknown; bloc: string | null; frise: boolean; historique: string | null };
+let pages: Appel[];
+let pistes: Appel[];
+const appel = (el: Element, o: unknown): Appel => ({
+  el, o, bloc: el.closest('li.evb-item')?.querySelector('.evb-ref')?.textContent ?? null, frise: el.closest('section.fav') !== null,
+  historique: el.closest('[data-evenement-historique]')?.getAttribute('data-evenement-historique') ?? null,
+});
 /** La position posée du haut de chaque bloc d'événement, par référence (0 par défaut). */
 let hauts: Record<string, number>;
 /** Les images du navigateur, déroulées à la main. */
@@ -76,8 +89,8 @@ const boite = (haut: number): DOMRect => ({ left: 0, top: haut, width: 100, heig
 beforeEach(() => {
   hote = document.createElement('div'); document.body.appendChild(hote); racine = createRoot(hote);
   pages = []; pistes = []; hauts = {}; retenues = new Map(); images = new Map(); numeroImage = 0;
-  Element.prototype.scrollIntoView = vi.fn(function (this: Element, o?: unknown) { pages.push({ el: this, o }); });
-  Element.prototype.scrollTo = vi.fn(function (this: Element, o?: unknown) { pistes.push({ el: this, o }); }) as unknown as Element['scrollTo'];
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element, o?: unknown) { pages.push(appel(this, o)); });
+  Element.prototype.scrollTo = vi.fn(function (this: Element, o?: unknown) { pistes.push(appel(this, o)); }) as unknown as Element['scrollTo'];
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (!this.matches('li.evb-item')) return boite(0);
     return boite(hauts[this.querySelector('.evb-ref')?.textContent ?? ''] ?? 0);
@@ -107,12 +120,12 @@ const monter = async (props: Record<string, unknown> = {}) => {
 };
 /** Une image du navigateur : ce qui attendait la prochaine image s'exécute (la garde du bloc visé). */
 const uneImage = async () => { const a = [...images.values()]; images.clear(); await act(async () => { for (const f of a) f(); }); };
-const blocDe = (el: Element) => el.closest('li.evb-item')?.querySelector('.evb-ref')?.textContent ?? null;
-/** Les défilements de la PAGE demandés, lus comme Arno les verrait : sur quel bloc, et comment. */
+/** Les défilements de la PAGE demandés, lus comme Arno les verrait : sur quel bloc, et comment (relevés au moment de l'appel). */
 const defilementsDeLaPage = () => pages.map((p) => ({
-  bloc: blocDe(p.el), frise: p.el.closest('section.fav') !== null, historique: p.el.closest('[data-evenement-historique]') !== null,
-  options: JSON.stringify(p.o ?? null),
+  bloc: p.bloc, frise: p.frise, historique: p.historique !== null, options: JSON.stringify(p.o ?? null),
 }));
+/** Les calages posés sur la piste d'une frise de l'Historique des événements (relevés au moment de l'appel). */
+const pistesDeLHistorique = () => pistes.filter((p) => p.historique !== null);
 const poses = () => defilementsDeLaPage().filter((d) => d.options === '{"block":"start"}');
 const tirees = () => defilementsDeLaPage().filter((d) => d.frise);
 
@@ -255,33 +268,72 @@ describe('🔴🔴 ③ le bloc visé reste à sa place pendant que la fiche fini
     expect(tirees()).toEqual([]);                                           // et la frise arrivée tard s'est calée sur sa piste
   });
 
-  it('au PREMIER GESTE (molette), la page est rendue : plus rien n’est reposé, et une frise qui s’ouvre ensuite se cale comme avant', async () => {
+  it('au PREMIER GESTE (molette), la page est rendue : plus rien n’est reposé ; une frise EN COURS qui s’ouvre ensuite se cale comme avant, une frise CLOSE sur sa piste', async () => {
     evenements = [PLUS_RECENT, PLUS_ANCIEN, CLOS_RECENT];
-    retenues.set(CLOS_RECENT.id, () => {});                                 // cette frise n'arrivera qu'après le geste
+    retenues.set(PLUS_RECENT.id, () => {});                                 // ces deux frises n'arriveront qu'après le geste
+    retenues.set(CLOS_RECENT.id, () => {});
     await monter({ evenementVise: PLUS_ANCIEN.id });
     expect(poses()).toHaveLength(1);
     await act(async () => { window.dispatchEvent(new Event('wheel')); });
     hauts[ref(PLUS_ANCIEN)] = 400;
     await uneImage(); await uneImage();
     expect(poses()).toHaveLength(1);                                        // la page est à la personne : rien n'est disputé
-    await act(async () => { retenues.get(CLOS_RECENT.id)!(); });
+    await act(async () => { retenues.get(PLUS_RECENT.id)!(); retenues.get(CLOS_RECENT.id)!(); });
     await attendre();
-    /* la frise ouverte après le geste se cale comme elle l'a toujours fait (`scrollIntoView` « nearest / center ») */
-    expect(tirees()).toEqual([{ bloc: ref(CLOS_RECENT), frise: true, historique: true, options: '{"block":"nearest","inline":"center"}' }]);
+    /* la frise EN COURS ouverte après le geste se cale comme elle l'a toujours fait (`scrollIntoView` « nearest / center ») ;
+       la frise CLOSE, elle, ne fait jamais défiler la page (Arno, 11/12/2026) : elle se cale sur sa piste */
+    expect(tirees()).toEqual([{ bloc: ref(PLUS_RECENT), frise: true, historique: false, options: '{"block":"nearest","inline":"center"}' }]);
+    expect(pistesDeLHistorique().map((p) => p.historique)).toContain(String(CLOS_RECENT.id));
   });
 });
 
 /* ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
    ④ SANS ÉVÉNEMENT VISÉ, LA FICHE S'OUVRE EXACTEMENT COMME AVANT
    ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
-describe('🔴 ④ sans événement visé, la fiche s’ouvre comme avant', () => {
-  it('aucune pose, aucune garde ; chaque frise se cale comme avant (`scrollIntoView` « nearest / center »)', async () => {
+describe('🔴🔴 ④ sans événement visé, la fiche s’ouvre comme avant 5799e663 (Arno, 11/12/2026)', () => {
+  /**
+   * RÉPONSE D'ARNO, mot pour mot : « la fiche ne doit PAS descendre jusqu'au bas de l'historique. On rétablit exactement le
+   * comportement en place depuis le 06/10 et avant le commit 5799e663 (historique déplié) […]. L'historique reste déplié par
+   * défaut, mais le calage des frises des événements clos ne doit plus jamais faire défiler la page. »
+   * Avant 5799e663, l'historique s'ouvrait replié : SEULES les frises en cours se calaient (et faisaient descendre la page jusqu'à
+   * elles, quand il le fallait). Mesuré en recette : bien d'essai 3 151 px, lot 487 1 808 px, lot 315 1 727 px — comme avant.
+   */
+  it('aucune pose, aucune garde ; seules les frises EN COURS font défiler la page, comme avant ; les frises CLOSES se calent sur leur piste', async () => {
     evenements = [PLUS_RECENT, PLUS_ANCIEN, CLOS_RECENT, CLOS_ANCIEN];
     await monter();
     expect(poses()).toEqual([]);
     expect(images.size).toBe(0);                                            // aucune garde ne tourne
-    expect(pistes).toEqual([]);
-    expect(tirees().map((t) => t.options)).toEqual(Array(4).fill('{"block":"nearest","inline":"center"}'));
+    /* les mêmes défilements de page qu'avant 5799e663 : ceux des frises en cours, et d'elles seules */
+    expect(tirees().map((t) => `${t.bloc} ${t.historique ? 'historique' : 'en cours'} ${t.options}`).sort()).toEqual([
+      `${ref(PLUS_ANCIEN)} en cours {"block":"nearest","inline":"center"}`,
+      `${ref(PLUS_RECENT)} en cours {"block":"nearest","inline":"center"}`,
+    ].sort());
+    /* l'historique reste déplié, et ses deux frises se sont calées — sur leur piste, sans toucher la page */
+    expect(hote.querySelector('[data-historique-evenements] .evb-histo-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(pistesDeLHistorique().filter((p) => p.el.classList.contains('fav-piste')).map((p) => p.historique).sort())
+      .toEqual([String(CLOS_RECENT.id), String(CLOS_ANCIEN.id)].sort());
+    expect(pistes.filter((p) => p.historique === null)).toHaveLength(0);   // les frises en cours, elles, n'ont pas changé de calage
+  });
+
+  it('un événement clos replié puis rouvert à la main, ou tout l’historique : ses frises se recalent sur leur piste, jamais sur la page', async () => {
+    evenements = [PLUS_RECENT, CLOS_RECENT, CLOS_ANCIEN];
+    await monter();
+    const avant = tirees().length;
+    const tete = () => hote.querySelector(`[data-evenement-historique="${CLOS_RECENT.id}"] .evb-tete`) as HTMLButtonElement;
+    await act(async () => { tete().click(); }); await attendre();             // replié
+    expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(1);
+    await act(async () => { tete().click(); }); await attendre();             // rouvert : sa frise se remonte et se recale
+    const repli = hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
+    await act(async () => { repli.click(); }); await attendre();              // tout l'historique replié…
+    expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(0);
+    await act(async () => { repli.click(); }); await attendre();              // … et rouvert
+    expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(2);
+    expect(tirees().length).toBe(avant);                                    // aucune de ces frises n'a fait défiler la page
+    expect(tirees().every((t) => !t.historique)).toBe(true);
+    /* 2 calages à l'arrivée, 1 au dépli de CLOS_RECENT, 2 à la réouverture de l'historique : tous sur une piste */
+    expect(pistesDeLHistorique().map((p) => p.historique)).toEqual([
+      String(CLOS_RECENT.id), String(CLOS_ANCIEN.id), String(CLOS_RECENT.id), String(CLOS_RECENT.id), String(CLOS_ANCIEN.id),
+    ]);
   });
 
   it('un événement visé qui n’est pas sur ce bien : aucune pose, et les frises se calent comme avant', async () => {

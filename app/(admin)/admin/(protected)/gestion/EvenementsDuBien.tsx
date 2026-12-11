@@ -28,6 +28,23 @@ import { FenetreEvenementBien } from './FenetreEvenementBien';
 import { AIDE_CREER_UN_EVENEMENT, MOT_CREER_UN_EVENEMENT, motEvenementCree } from '../../../../lib/gestion/evenementSansMail';
 
 /**
+ * ══ 🔴🔴 (Arno, 11/12/2026) LES FRISES DES ÉVÉNEMENTS CLOS NE FONT JAMAIS DÉFILER LA PAGE ══════════════════════════════════════
+ *
+ * RÉPONSE D'ARNO, mot pour mot : « la fiche ne doit PAS descendre jusqu'au bas de l'historique. On rétablit exactement le
+ * comportement en place depuis le 06/10 et avant le commit 5799e663 (historique déplié) : à l'ouverture ordinaire d'une fiche
+ * (sans événement visé), la page se place comme avant. L'historique reste déplié par défaut, mais le calage des frises des
+ * événements clos ne doit plus jamais faire défiler la page (calage horizontal seulement, comme ta correction 0d976cc1). »
+ *
+ * Avant 5799e663, l'historique s'ouvrait replié : aucune frise close ne se montait, et seules les frises EN COURS se calaient — en
+ * faisant descendre la page jusqu'à elles quand elles n'étaient pas à l'écran (comportement d'avant, inchangé). Déplié, chaque
+ * frise close se calait à son tour et tirait la page jusqu'au bas de l'historique (bien d'essai : 3 785 px au lieu de 3 151 ;
+ * lot 487 : 1 823 au lieu de 1 808 — mesuré en recette). La référence fournie aux frises de l'historique est donc TOUJOURS vraie :
+ * elles se calent sur leur piste seule (`calerSurUneFois(…, true)`), en tout temps — pas seulement pendant l'arrivée sur un
+ * événement visé. Les frises en cours, elles, gardent la référence `arrivee` du bloc : comme avant hors arrivée.
+ */
+const CALAGE_TOUJOURS_HORIZONTAL: { readonly current: boolean } = { current: true };
+
+/**
  * ⚠️ LE TYPE DU DÉTAIL VIENT DU **COMPOSANT**, ET NON DU DÉPÔT — et c'est une garde du dépôt qui l'a imposé.
  * Un premier jet écrivait `import type { CarteDetail } from '.../carteRepo'` : l'épreuve « aucun des deux
  * écrans n'importe un dépôt » l'a refusé. L'import de TYPE est pourtant effacé à la compilation et ne crée
@@ -634,8 +651,11 @@ export function EvenementsDuBien({
                             ))}
                           </ol>
                         )}
-                        {/* La frise COMPLÈTE, en lecture seule : étapes, dates, auteurs, commentaires, pièces — rien ne s'y écrit. */}
-                        <FriseAvancement evenementId={e.id} compact lectureSeule onGeste={onGeste} onOuvrirFil={onOuvrirFil} />
+                        {/* La frise COMPLÈTE, en lecture seule : étapes, dates, auteurs, commentaires, pièces — rien ne s'y écrit.
+                            🔴🔴 (Arno, 11/12/2026) elle se cale TOUJOURS à l'horizontale : voir `CALAGE_TOUJOURS_HORIZONTAL`. */}
+                        <CalageSansDefilerLaPage.Provider value={CALAGE_TOUJOURS_HORIZONTAL}>
+                          <FriseAvancement evenementId={e.id} compact lectureSeule onGeste={onGeste} onOuvrirFil={onOuvrirFil} />
+                        </CalageSansDefilerLaPage.Provider>
                         <p className="evb-gestes">
                           <button type="button" className="evb-modifier evb-rouvrir" disabled={occupe}
                             onClick={() => { setRefusRouvrir(null); setARouvrir(e); }} data-rouvrir={e.id}>Rouvrir</button>
