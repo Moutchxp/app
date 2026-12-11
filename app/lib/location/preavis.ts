@@ -185,6 +185,11 @@ export interface LignePreavisAccueil {
    * collègue, qui ne change pas) ; absente sans la 495. `null` : rien à montrer pour ce rendez-vous.
    */
   reponsesRdv?: { previsite: EtatLocataires | null; edl: EtatLocataires | null; disponible: boolean };
+  /**
+   * 🔴 Arno (11/12/2026) — le ou les propriétaires du bien, TELS QUE LA FICHE DU BIEN (Gestion) LES AFFICHE (`nomsProprietairesDesBiens`), dans
+   * son ordre : la ligne en gras au-dessus des locataires. `[]` : aucun (« propriétaire non renseigné ») ; absent : non lus (ligne d'avant).
+   */
+  proprietaires?: string[];
 }
 
 /** 🔴 Arno (10/11/2026) — + le statut de pré-visite (ordre d'Arno), la date du rendez-vous de pré-visite et la date de réception (pleine page). */

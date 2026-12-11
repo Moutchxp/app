@@ -18,3 +18,21 @@ export function nomLocataireAffiche(x: { nom: string; prenom?: string | null }):
 export function ligneDesLocataires(locataires: readonly { nom: string; prenom?: string | null }[]): string {
   return locataires.map(nomLocataireAffiche).join(SEPARATEUR_LOCATAIRES);
 }
+
+/**
+ * ══ 🔴🔴 Arno (11/12/2026) — LA LIGNE DU OU DES PROPRIÉTAIRES, AU-DESSUS DE CELLE DES LOCATAIRES ═══════════════════════════════════════════════
+ * « on va écrire à la place de la ligne destinée actuellement aux noms des locataires le nom du/des propriétaires (même police et même gras) et
+ * en dessous on affiche le nom des locataires en même police mais sans le gras. »
+ * Les noms arrivent TELS QUE LA FICHE DU BIEN (Gestion) LES AFFICHE, dans son ordre (`nomsProprietairesDesBiens`) ; plusieurs copropriétaires :
+ * sur la même ligne, séparés par « , ». Aucun : « propriétaire non renseigné » (`inconnu`, écrit en gris italique par l'écran).
+ * ⚠️ `undefined` = la réponse ne porte pas les propriétaires (une page restée ouverte pendant une mise à jour) ⇒ `null` : pas de ligne, et la
+ * ligne repliée reste celle d'avant. PUR.
+ */
+export const SEPARATEUR_PROPRIETAIRES = ', ';
+export const MOT_PROPRIETAIRE_NON_RENSEIGNE = 'propriétaire non renseigné';
+
+export function ligneDesProprietaires(proprietaires: readonly string[] | undefined): { texte: string; inconnu: boolean } | null {
+  if (proprietaires === undefined) return null;
+  const noms = proprietaires.map((n) => n.trim()).filter((n) => n !== '');
+  return noms.length === 0 ? { texte: MOT_PROPRIETAIRE_NON_RENSEIGNE, inconnu: true } : { texte: noms.join(SEPARATEUR_PROPRIETAIRES), inconnu: false };
+}

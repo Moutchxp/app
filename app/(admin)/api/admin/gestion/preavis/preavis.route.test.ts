@@ -33,6 +33,13 @@ vi.mock('../../../../../lib/gestion/relanceInvitationRepo', () => ({
   relancesDesTaches: (ids: readonly number[]) => relancesDesTaches(ids), cleRelance: (tacheId: number, compteId: number) => `${tacheId}:${compteId}`,
 }));
 
+/* 🔴🔴 (Arno, 11/12/2026) la ligne du ou des propriétaires : `lireSuiviPreavis` les lit (`nomsProprietairesDesBiens`) — simulé ici, jamais une
+   vraie base ; aucun propriétaire. Chaque ligne rendue porte donc `proprietaires: []`, et les attentes ci-dessous le disent (`avecProprietaires`). */
+vi.mock('../../../../../lib/gestion/annuaireRepo', async (original) => ({
+  ...(await original<typeof import('../../../../../lib/gestion/annuaireRepo')>()), nomsProprietairesDesBiens: async () => new Map<number, string[]>(),
+}));
+const avecProprietaires = <T extends object>(lignes: readonly T[]) => lignes.map((l) => ({ ...l, proprietaires: [] as string[] }));
+
 import * as route from './route';
 
 const get = (q: string) => route.GET(new Request(`http://localhost/api/admin/gestion/preavis?${q}`));
@@ -67,7 +74,7 @@ describe('la lecture des préavis côté Gestion', () => {
     const r = await get('preavisEnCours=1');
     expect(r.status).toBe(200);
     // 🔴 Arno (18/11/2026) — + les minutes autorisées des rendez-vous (sans la 498 : 00, 15, 30, 45)
-    expect(await r.json()).toEqual({ etat: 'ok', data: { ...LIGNES, previsite: true, preavisTest: { administrateur: true, disponible: true }, minutesRdv: [0, 15, 30, 45], plageRdv: { debutMin: '08:00', debutMax: '20:00', finMax: '21:00' }, dureesRdv: { durees: [15, 30, 45, 60], defaut: 30, defauts: { previsite: 30, edl: 60, rdvTache: 30, tache: 15 } } } });
+    expect(await r.json()).toEqual({ etat: 'ok', data: { ...LIGNES, lignes: avecProprietaires(LIGNES.lignes), previsite: true, preavisTest: { administrateur: true, disponible: true }, minutesRdv: [0, 15, 30, 45], plageRdv: { debutMin: '08:00', debutMax: '20:00', finMax: '21:00' }, dureesRdv: { durees: [15, 30, 45, 60], defaut: 30, defauts: { previsite: 30, edl: 60, rdvTache: 30, tache: 15 } } } });
     expect(preavisEnCours).toHaveBeenCalledTimes(1);
     expect(preavisEnCours).toHaveBeenCalledWith({ tests: { visiteur: 2 } }); // 🔴 05/12 : avant, `preavisEnCours()` — sans les préavis de TEST
     expect(avecPrevisites).toHaveBeenCalledWith(LIGNES);
@@ -119,7 +126,7 @@ describe('🔴 « Relancer l’invitation » — de quoi relancer n’est rendu 
     expect(texte).not.toContain('relance');
     expect(texte).not.toContain('demandeId');
     expect(relancesDesTaches).not.toHaveBeenCalled(); // rien n'est même lu
-    expect((JSON.parse(texte) as { data: { lignes: unknown[] } }).data.lignes).toEqual(lignesAvecInvites().lignes);
+    expect((JSON.parse(texte) as { data: { lignes: unknown[] } }).data.lignes).toEqual(avecProprietaires(lignesAvecInvites().lignes));
   });
 
   it('UTILISATEUR AUTORISÉ : la demande et la dernière relance de chaque invité « En attente » ou « Refusé » — jamais d’un « Accepté » ni d’un « Confirmé »', async () => {
@@ -134,16 +141,16 @@ describe('🔴 « Relancer l’invitation » — de quoi relancer n’est rendu 
     expect(lignes[1].edls!.relance).toBeUndefined();
     // le reste de chaque ligne est exactement ce que la lecture commune a rendu
     const sansRelance = JSON.parse(JSON.stringify(lignes, (k, v) => (k === 'relance' ? undefined : v)));
-    expect(sansRelance).toEqual(lignesAvecInvites().lignes);
+    expect(sansRelance).toEqual(avecProprietaires(lignesAvecInvites().lignes));
   });
 
   it('autorisé, mais aucun invité à relancer (ou la migration 554 absente : la lecture ne rend rien) : les lignes telles quelles', async () => {
     peutModifierRdv = true;
     relancesDesTaches.mockResolvedValue(new Map());
     preavisEnCours.mockResolvedValueOnce(lignesAvecInvites() as never);
-    expect(await lire()).toEqual(lignesAvecInvites().lignes);
+    expect(await lire()).toEqual(avecProprietaires(lignesAvecInvites().lignes));
     relancesDesTaches.mockClear();
-    expect((await (await get('preavisEnCours=1')).json()).data.lignes).toEqual([{ cle: 'A' }]); // aucune ligne avec invité : rien n'est lu
+    expect((await (await get('preavisEnCours=1')).json()).data.lignes).toEqual([{ cle: 'A', proprietaires: [] }]); // aucune ligne avec invité : rien n'est lu
     expect(relancesDesTaches).not.toHaveBeenCalled();
   });
 });

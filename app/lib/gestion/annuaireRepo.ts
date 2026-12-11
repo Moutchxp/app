@@ -1678,6 +1678,53 @@ async function personnesDe(
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 11/12/2026) LES NOMS DES PROPRIÉTAIRES DE PLUSIEURS BIENS, TELS QUE LA FICHE DU BIEN LES AFFICHE ══════════════════════════════
+ *
+ * DEMANDE D'ARNO (tableau de suivi des préavis) : « on va juste ajouter une ligne destinée à afficher le nom du propriétaire » ; source : « le(s)
+ * propriétaire(s) du bien tel(s) qu'affiché(s) sur la fiche du bien dans Gestion (même donnée, pas de nouvelle requête inventée si une existe
+ * déjà) ». Aucune lecture existante ne rendait ces noms pour une LISTE de biens ; celle-ci reprend, au mot près, la règle de la fiche
+ * (`ficheLot` + `personnesDe('proprietaire', …)`) :
+ *   · les mêmes personnes : le propriétaire de l'import (`proprietaire_id`), puis — migration 278 — les copropriétaires EN COURS
+ *     (`gestion_annuaire_lot_proprietaire`, `jusqu_a IS NULL`) ; une personne comptée une fois ; les personnes vivantes (`sqlPersonneVivante`) ;
+ *     et seulement les cartes que la fiche MONTRE : pas les archivées (`BlocCartes` ne les affiche qu'à la demande, « voir les archivées ») ;
+ *   · le même nom : `nom_complet`, le `nomAffiche` des cartes de la fiche ;
+ *   · le même ordre : le rang réglé à la main d'abord, puis Monsieur, Madame, les autres, puis le nom et l'identifiant.
+ * 🔒 Lecture seule ; UNE requête pour tous les biens (et aucune pour une liste vide). Rend, par bien, les noms dans l'ordre ; un bien sans
+ * propriétaire n'a pas d'entrée.
+ */
+export async function nomsProprietairesDesBiens(lotIds: readonly number[]): Promise<Map<number, string[]>> {
+  const ids = [...new Set(lotIds.filter((n) => Number.isSafeInteger(n) && n > 0))];
+  const parBien = new Map<number, string[]>();
+  if (ids.length === 0) return parBien;
+  const modifiable = await annuaireModifiableDisponible();
+  /* Le rang des personnes n'existe qu'avec la migration 278, comme dans personnesDe (0::int sinon : un entier nu serait lu comme une
+     position de colonne dans le ORDER BY). */
+  const rangTri = modifiable ? 'pe.rang' : '0::int';
+  const { rows } = await query<{ lot_id: string; nom: string | null }>(
+    `SELECT x.lot_id::text, pe.nom_complet AS nom
+       FROM (SELECT lo.id AS lot_id, lo.proprietaire_id FROM gestion_annuaire_lot lo
+              WHERE lo.id = ANY($1::bigint[]) AND lo.proprietaire_id IS NOT NULL
+             ${modifiable ? `UNION
+             SELECT lp.lot_id, lp.proprietaire_id FROM gestion_annuaire_lot_proprietaire lp
+              WHERE lp.lot_id = ANY($1::bigint[]) AND lp.jusqu_a IS NULL` : ''}) x
+       JOIN gestion_annuaire_proprietaire pe ON pe.id = x.proprietaire_id
+      WHERE ${await sqlPersonneVivante('pe')}${modifiable ? ' AND pe.archive_le IS NULL' : ''}
+      ORDER BY x.lot_id, (${rangTri} = 0), ${rangTri},
+               CASE WHEN pe.civilite ILIKE 'mme%' OR pe.civilite ILIKE 'mad%' THEN 1
+                    WHEN pe.civilite ILIKE 'm%' THEN 0
+                    ELSE 2 END,
+               pe.nom, pe.id`,
+    [ids]);
+  for (const r of rows) {
+    const nom = (r.nom ?? '').trim();
+    if (nom === '') continue;
+    const k = Number(r.lot_id);
+    parBien.set(k, [...(parBien.get(k) ?? []), nom]);
+  }
+  return parBien;
+}
+
+/**
  * ══ 🔴🔴 QUI EST LE DERNIER PROPRIÉTAIRE D'AU MOINS UN BIEN ═══════════════════════════════════════════════════════
  *
  * Rend les identifiants de ceux dont l'archivage laisserait un bien SANS aucun propriétaire actif.

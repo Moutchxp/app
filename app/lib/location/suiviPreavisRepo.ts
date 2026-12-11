@@ -6,6 +6,7 @@ import { dureesRdvReglees, minutesRdvAutorisees, plageRdvAutorisee } from './min
 import { testDisponible } from './preavisTestRepo';
 import type { LignePreavisAccueil } from './preavis';
 import { cleRelance, relancesDesTaches } from '../gestion/relanceInvitationRepo';
+import { nomsProprietairesDesBiens } from '../gestion/annuaireRepo';
 
 /**
  * ══ 🔴🔴 Arno (05/12/2026) — UN SEUL ÉTAT DU SUIVI DES PRÉAVIS, quel que soit l'endroit d'où on le consulte ═══════════════════════════════════════
@@ -17,7 +18,12 @@ import { cleRelance, relancesDesTaches } from '../gestion/relanceInvitationRepo'
  * Lecture seule ; aucun cache (chaque appel relit la base).
  */
 export async function lireSuiviPreavis(o: { visiteurId: number | null; administrateur: boolean }) {
-  const lignes = await avecReponsesRdv(await avecPrevisites(await preavisEnCours({ tests: { visiteur: o.visiteurId } })));
+  const suivi = await avecReponsesRdv(await avecPrevisites(await preavisEnCours({ tests: { visiteur: o.visiteurId } })));
+  /* 🔴🔴 Arno (11/12/2026) — « on va juste ajouter une ligne destinée à afficher le nom du propriétaire » : le ou les propriétaires de chaque
+     bien, tels que la fiche du bien (Gestion) les affiche, posés sur la ligne (une seule lecture pour toute la liste ; une COPIE de chaque ligne,
+     les lignes lues ne sont pas modifiées). Les deux routes passent par ICI : la même ligne dans la Location et dans la Gestion (un seul suivi). */
+  const proprietaires = await nomsProprietairesDesBiens(suivi.lignes.map((l) => l.lotId));
+  const lignes = { ...suivi, lignes: suivi.lignes.map((l) => ({ ...l, proprietaires: proprietaires.get(l.lotId) ?? [] })) };
   return {
     ...lignes,
     preavisTest: { administrateur: o.administrateur, disponible: o.administrateur && await testDisponible() },

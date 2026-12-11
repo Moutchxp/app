@@ -76,3 +76,28 @@ describe('preavisEnCours — sortie validée : la ligne quitte la liste', () => 
     expect(alertesRdv({ ...l, sortieValidee: true }, '2026-11-28 10:00')).toEqual([]);
   });
 });
+
+/* 🔴🔴 Arno (11/12/2026) — « on va écrire à la place de la ligne destinée actuellement aux noms des locataires le nom du/des propriétaires (même police
+   et même gras) et en dessous on affiche le nom des locataires en même police mais sans le gras ». La phrase de la ligne : PURE. */
+describe('ligneDesProprietaires — la ligne du ou des propriétaires', () => {
+  it('un propriétaire : son nom, tel que la fiche du bien l’affiche', async () => {
+    const { ligneDesProprietaires } = await import('./nomsPreavis');
+    expect(ligneDesProprietaires(['DUPONT Jean'])).toEqual({ texte: 'DUPONT Jean', inconnu: false });
+  });
+  it('plusieurs copropriétaires : sur la même ligne, dans l’ordre reçu, séparés par « , »', async () => {
+    const { ligneDesProprietaires, SEPARATEUR_PROPRIETAIRES } = await import('./nomsPreavis');
+    expect(SEPARATEUR_PROPRIETAIRES).toBe(', ');
+    expect(ligneDesProprietaires(['DUPONT Jean', 'MARTIN Claire', 'SCI DES TILLEULS'])).toEqual({ texte: 'DUPONT Jean, MARTIN Claire, SCI DES TILLEULS', inconnu: false });
+  });
+  it('aucun propriétaire (ou seulement des noms vides) : « propriétaire non renseigné », marqué inconnu', async () => {
+    const { ligneDesProprietaires, MOT_PROPRIETAIRE_NON_RENSEIGNE } = await import('./nomsPreavis');
+    expect(MOT_PROPRIETAIRE_NON_RENSEIGNE).toBe('propriétaire non renseigné');
+    expect(ligneDesProprietaires([])).toEqual({ texte: 'propriétaire non renseigné', inconnu: true });
+    expect(ligneDesProprietaires(['  ', ''])).toEqual({ texte: 'propriétaire non renseigné', inconnu: true });
+    expect(ligneDesProprietaires(['  DUPONT Jean ', ''])).toEqual({ texte: 'DUPONT Jean', inconnu: false });
+  });
+  it('⚠️ propriétaires non lus (une réponse d’avant) : AUCUNE ligne — la ligne repliée reste celle d’avant', async () => {
+    const { ligneDesProprietaires } = await import('./nomsPreavis');
+    expect(ligneDesProprietaires(undefined)).toBeNull();
+  });
+});

@@ -24,7 +24,7 @@ import {
 } from '../../../../lib/location/edls';
 import { statutPreavis } from '../../../../lib/location/preavis';
 import { compterPreavisEnAlerte, creneauFr } from '../../../../lib/location/previsite';
-import { ligneDesLocataires } from '../../../../lib/location/nomsPreavis';
+import { ligneDesLocataires, ligneDesProprietaires } from '../../../../lib/location/nomsPreavis';
 import { CLASSE_PILE_REDUITE, mesurerFormatPile } from '../../../../lib/location/formatPile';
 import { dateAlerteSansPrevisite, dateDuStatut, dateEchu, ordonnerReperes } from '../../../../lib/location/reperesLigne';
 import { estFiltreLigne, lignePasseFiltre, statutsLigne, type FiltreLigne, type StatutLigne } from '../../../../lib/location/statutLignePreavis';
@@ -337,6 +337,10 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                   {...(l.separateur === 'sans' ? { 'data-separateur-sans-rdv': '' } : { 'data-separateur-avec-rdv': '' })}>{TITRE_GROUPE_RDV[l.separateur]} ({l.nombre})</li>;
                 // 🔴🔴 (Arno, 28/11/2026, 09h56) « NOM Prénom » de chaque carte de locataire du préavis, dans l'ordre des cartes, séparés par « / »
                 const noms = ligneDesLocataires(l.locataires);
+                /* 🔴🔴 (Arno, 11/12/2026) « on va écrire à la place de la ligne destinée actuellement aux noms des locataires le nom du/des propriétaires
+                   (même police et même gras) et en dessous on affiche le nom des locataires en même police mais sans le gras. » `null` : la réponse ne
+                   porte pas les propriétaires — la ligne repliée d'avant, à l'identique. */
+                const proprios = ligneDesProprietaires(l.proprietaires);
                 /* 🔴🔴 Arno (15/11/2026) — DEUX LIGNES : 1) nom(s) + adresse ; 2) colonnes FIXES communes à tout le listing : A « Fin de préavis »,
                    B le rendez-vous fixé (mis en évidence, couleur de son type), C les détails existants. Aucune information retirée : le texte
                    complet d'avant reste en infobulle de la ligne. */
@@ -415,14 +419,19 @@ export function BlocPreavisAccueil({ gestion, plein = false, pleinePage, lecture
                 return (
                   <li key={l.cle} className="pva-item" data-ligne-preavis={l.cle}>
                     <div className={`pva-ligne${rdvs.length > 1 ? ' pva-ligne--deux-rdv' : ''}${alertes.length > 0 ? ' pva-ligne--pile' : ''}`}>
-                      <div className={`pva-textes${locs.length > 0 ? ' pva-textes--loc' : ''}`} title={`${noms} — ${detail}`}>
+                      <div className={`pva-textes${locs.length > 0 ? ' pva-textes--loc' : ''}${proprios !== null ? ' pva-textes--proprio' : ''}`} title={`${noms} — ${detail}`}>
                         {/* 🔴🔴 Arno (28/11/2026, 09h56) — « on réorganise juste la ligne actuelle (noms + adresse) en 2 lignes séparées » : 1/ l'adresse
                             (pastille TEST devant pour un préavis de test) ; 2/ les locataires, « Locataires : … » au bout de cette ligne (colonne « confié
                             à », mêmes bords) ; 3/ la ligne du préavis, inchangée. Rien n'est tronqué : un texte trop long passe à la ligne. */}
                         <span className="pva-l1" data-ligne-adresse>
                           {l.test && <span className="pvt-badge" data-badge-test>{BADGE_TEST}</span>}<span className="pva-adresse" title={adresse} data-adresse-ligne>{adresse}</span>
                         </span>
-                        <span className="pva-noms" title={noms} data-ligne-noms>{noms}</span>
+                        {/* 🔴🔴 (Arno, 11/12/2026) 2/ le ou les propriétaires (gras, la police des locataires d'avant) ; 3/ les locataires, sans gras */}
+                        {proprios !== null && (
+                          <span className={`pva-proprietaires${proprios.inconnu ? ' pva-proprietaires--inconnu' : ''}`} title={proprios.texte}
+                            data-ligne-proprietaires="" {...(proprios.inconnu ? { 'data-proprietaire-inconnu': '' } : {})}>{proprios.texte}</span>
+                        )}
+                        <span className={`pva-noms${proprios !== null ? ' pva-noms--sous-proprietaires' : ''}`} title={noms} data-ligne-noms>{noms}</span>
                         <span className="pva-l2">
                           <span className="pva-col-fin" data-col-fin>{fin}</span>
                           {rdvs.length > 1 ? (
@@ -1018,6 +1027,13 @@ export const CSS_PREAVIS_ACCUEIL = `
 .pva-detail{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* 🔴🔴 (Arno, 28/11/2026, 09h56) les noms et l'adresse : chacun sur sa ligne, même police qu'avant ; jamais tronqués, un retour à la ligne propre */
 .pva-noms{display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;font-weight:800;color:var(--color-svv-ink)}
+/* 🔴🔴 (Arno, 11/12/2026) « on va écrire à la place de la ligne destinée actuellement aux noms des locataires le nom du/des propriétaires (même police
+   et même gras) et en dessous on affiche le nom des locataires en même police mais sans le gras » : la ligne des propriétaires reprend EXACTEMENT les
+   déclarations de .pva-noms ci-dessus (police, taille, gras, couleur) ; les locataires gardent leur police et leur taille, sans le gras ; « propriétaire
+   non renseigné » en gris italique, le style des champs manquants de la fiche d'intervention du préavis (.fip-manque). */
+.pva-proprietaires{display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;font-weight:800;color:var(--color-svv-ink)}
+.pva-proprietaires--inconnu{font-weight:400;font-style:italic;color:var(--color-svv-muted)}
+.pva-noms--sous-proprietaires{font-weight:400}
 .pva-detail{font-size:.88rem;color:var(--color-svv-muted)}
 /* Arno (15/11/2026) : ligne 1 = nom(s) + adresse ; ligne 2 = colonnes FIXES communes a tout le listing (les dates de rendez-vous sont toutes
    dans la meme colonne verticale) : A fin de preavis, B rendez-vous fixe (couleur de son type), C details */
@@ -1126,6 +1142,15 @@ export const CSS_PREAVIS_ACCUEIL = `
   .pva-ligne > .pva-textes{flex:1 1 0;min-width:min-content}
   .pva-ligne > .pva-droite{flex:0 0 auto;display:flex;align-items:center;gap:10px;min-width:0}
   .pva-droite > .psl-cartouches,.pva-droite > .pva-ouvrir{flex:0 0 auto;width:auto}
+  /* 🔴🔴 (Arno, 11/12/2026) la ligne des propriétaires prend la rangée 2, toute la largeur ; les locataires passent en rangée 3 et « Locataires : … »
+     reste à leur niveau (la colonne « confié à » commence avec eux) ; chaque rangée de rendez-vous descend d'un cran. Sans la ligne (réponse
+     d'avant) : la grille d'avant, inchangée. Placé APRÈS les règles qu'il complète : à force égale, c'est lui qui l'emporte. */
+  .pva-textes--proprio{grid-template-rows:auto auto auto auto}
+  .pva-ligne--deux-rdv .pva-textes--proprio{grid-template-rows:auto auto auto auto auto}
+  .pva-textes--proprio > .pva-proprietaires{grid-column:1 / -1;grid-row:2}
+  .pva-textes--proprio > .pva-noms{grid-row:3}
+  .pva-textes--proprio > .pva-l2 > *{grid-row:4 / -1}
+  .pva-textes--proprio > .pva-l2 > .pva-colconf{grid-row:3 / -1}
 }
 /* la pile et « Ouvrir » : un seul bloc à l'ordinateur ; ailleurs, chacun reste une case de la ligne, comme avant */
 .pva-droite{display:contents}
