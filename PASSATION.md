@@ -3,7 +3,8 @@
 > bouton sur la ligne « ÉVÉNEMENTS N », puis le bloc d'un événement — outils sur la ligne URGENCE, carte, survol des points, ordre),
 > puis dans la nuit du 11/12 (quatre champs obligatoires, « i » rouge, bulle sous le « i », boutons et en-têtes rouges, historique
 > déplié), puis le matin du 11/12 (correction : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné ; puis l'ouverture
-> ordinaire d'une fiche, comme avant 5799e663). Entre le 05/12 et
+> ordinaire d'une fiche, comme avant 5799e663), puis l'après-midi du 11/12 (Location : la ligne du propriétaire dans le suivi des
+> préavis). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -625,6 +626,49 @@ L'APPEL (§ 5.7, piège 20). Deux défauts réintroduits, attrapés ; fichiers r
 premier passage (11/12, 11h42 : 2 120 fichiers, 31 339 tests, 21 ignorés, 0 erreur de types) ; `npm run verif:build` vert (11h44 :
 Turbopack 56 s, webpack 80 s, migrations rejouées 12 s) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
 
+### Lot du 11/12/2026 (après-midi) — tableau de suivi des préavis : la ligne du ou des propriétaires (Location)
+
+Demande d'Arno, mot pour mot : « on va juste ajouter une ligne destinée à afficher le nom du propriétaire. En fait on va écrire à la place
+de la ligne destinée actuellement aux noms des locataires le nom du/des propriétaires (même police et même gras) et en dessous on affiche
+le nom des locataires en même police mais sans le gras. Donc on ne touche aucun fonctionnement, juste on ajoute une ligne pour afficher le
+nom du/des propriétaires (ligne propriétaire en gras, et ligne locataire sans gras). » Écran : admin/location, tableau de suivi des préavis
+(sections « sans rendez-vous » et « AVEC RENDEZ-VOUS FIXÉ »).
+
+**`76915105`** — bloc de gauche de chaque ligne (`PreavisAccueil.tsx`) :
+1. l'adresse, inchangée ;
+2. NOUVELLE ligne : le ou les propriétaires (`.pva-proprietaires`, EXACTEMENT les déclarations qu'avait `.pva-noms` : gras 800, encre) ;
+   copropriétaires sur la même ligne, séparés par « , » ; aucun : « propriétaire non renseigné » en gris italique (`.pva-proprietaires--inconnu`,
+   le style de `.fip-manque`, champs manquants de la fiche d'intervention du préavis) ; texte : `ligneDesProprietaires` (`nomsPreavis.ts`, pur) ;
+3. les locataires : même texte, même police, même taille, SANS gras (`.pva-noms--sous-proprietaires`) ;
+4. la ligne « Fin de préavis … · Pré-visite … », inchangée.
+- À l'ordinateur (≥ 761 px), la grille du bloc gagne une rangée (`.pva-textes--proprio`) : les propriétaires en rangée 2, les locataires en 3
+  avec « Locataires : … » à leur niveau (la colonne « confié à » commence avec eux), les rendez-vous un cran plus bas. Au téléphone, la colonne
+  de textes : la ligne s'insère, rien à régler.
+- Source : `nomsProprietairesDesBiens` (`annuaireRepo.ts`) — la règle de la fiche du bien, en UNE requête pour toute la liste : propriétaire de
+  l'import, puis copropriétaires en cours (`jusqu_a IS NULL`, migration 278) ; personnes vivantes ET non archivées (la fiche ne montre les
+  archivées qu'à la demande) ; `nom_complet` ; l'ordre des cartes (rang, Monsieur, Madame, les autres, nom). Aucune lecture existante ne rendait
+  ces noms pour une liste (`sqlCoproprietairesActifs` sert les AUTRES copropriétaires d'une personne, triés par nom). Posée par
+  `lireSuiviPreavis` (les deux routes : Location ET Gestion — un seul suivi, décision d'Arno du 05/12 : la ligne paraît aussi dans la Gestion,
+  écran « Préavis » et bloc de l'écran partagé). Champ absent (réponse d'avant) : la ligne d'avant, à l'identique.
+- 🔴 **Effet à dire à Arno** : sur 3 lignes à trois pastilles (ordinateur), la pile passe de la taille réduite à la taille NORMALE — sa règle du
+  28/11 (« prioriser l'affichage à l'échelle normale des cartouches si l'espace du bloc locataire le permet ») joue sur la ligne plus haute ; le
+  bord gauche des pastilles passe de 1 123 à 1 094 px, « Ouvrir » ne bouge pas ; à 390 px, aucune pile ne change. Règle NON modifiée (« on ne
+  touche aucun fonctionnement ») ; la figer ainsi serait un petit lot (`3-format-des-piles.mjs` mesure les deux formats).
+
+**Contrôles** : épreuves `ligneProprietairePreavis.test.tsx` (7), `nomsProprietairesDesBiens.test.ts` (6, dont une garde : l'ordre recopié
+est celui de `personnesDe`), `nomsPreavis.test.ts` (+4) ; reprises (chaque ligne porte désormais ses propriétaires) : `suiviPreavisUnique.test.ts`
+et `preavis.route.test.ts` — 🔴 le PREMIER passage de la suite entière a rougi sur cette dernière (3 cas « Relancer l'invitation », pas le flake
+connu : mon changement) ; il a aussi montré que `lireSuiviPreavis` modifiait les lignes reçues (un cas passait par cet effet de bord) — les
+propriétaires sont désormais posés sur une COPIE de chaque ligne, et la lecture y est simulée ; six défauts réintroduits, tous attrapés ;
+banc sur le VRAI composant d'avant (`git show HEAD`, `.captures/location-proprietaire/avant-code/`) : chaque ligne, une fois la ligne ajoutée
+retirée, identique à l'octet ; recette (`2-verif-ligne-proprietaire.mjs`), ordinateur et 390 px, clair et sombre : 10 constats sur 10 dans
+chaque combinaison (place, police, gras, « propriétaire non renseigné », reste de la ligne au même HTML et aux mêmes positions, compteurs,
+filtres, séparateurs, aucun débordement) ; copropriétaires vus à l'écran en complétant la réponse DANS LE NAVIGATEUR (rien d'écrit) ; vue
+Gestion « Préavis » vérifiée ; lint inchangé. Recette : 10 biens à préavis en cours, 9 sans propriétaire (biens d'essai), 1 avec un ; aucun à
+plusieurs. `npm test` (second passage, 11/12, 13h48) : 2 122 fichiers verts, 31 357 tests, 21 ignorés, 0 erreur de types ; `npm run
+verif:build` vert (13h51 : Turbopack 50 s, webpack 74 s, migrations rejouées 11 s) ; `/admin/login` rend 200, ni « Module not found » ni
+« Build Error ».
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -956,9 +1000,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (11/12/2026, 11h50)
+### Dépôt (11/12/2026, 13h55)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`a356d3ec`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`76915105`**.
 - `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
 - **Commits NON POUSSÉS** :
   - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
@@ -977,9 +1021,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     historique déplié (point 6) (§ 3) ; `5024dfd7` : leur passation ;
   - `0d976cc1` (11/12, matin) : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné, et y reste (§ 3) ; `e3450005` :
     sa passation ;
-  - `a356d3ec` (11/12, fin de matinée) : l'ouverture ordinaire d'une fiche, comme avant 5799e663 (§ 3) ;
+  - `a356d3ec` (11/12, fin de matinée) : l'ouverture ordinaire d'une fiche, comme avant 5799e663 (§ 3) ; `2a58a4a9` : sa passation ;
+  - `76915105` (11/12, après-midi) : tableau de suivi des préavis, la ligne du ou des propriétaires (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **29 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **31 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -989,7 +1034,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
 - Ne sont PAS en production : `9a42be69` (relève) et les commits du 10 et du 11/12 (événements, commentaire, registre, intitulé
   obligatoire, bouton sur la ligne de titre, bloc d'un événement, champs obligatoires et couleurs, arrivée sur l'événement
-  sélectionné, ouverture ordinaire d'une fiche, passations). Aucun n'a de migration.
+  sélectionné, ouverture ordinaire d'une fiche, ligne du propriétaire dans le suivi des préavis, passations). Aucun n'a de migration.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1029,11 +1074,22 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   vrai code d'avant 5799e663 : mêmes défilements de page. Scripts 18 et 19, sorties 59 à 61, banc `avant-5799e663/` :
   `.captures/creer-evenement-bouton/`.
 
+### Contrôles du suivi des préavis (`76915105` : la ligne du ou des propriétaires)
+
+- `npm test` : premier passage ROUGE (3 cas de `preavis.route.test.ts`, causés par ce lot — pas le flake connu), corrigé ; second passage
+  (11/12, 13h48) : **2 122 fichiers verts**, 31 357 tests, 21 ignorés ; `tsc` : 0 erreur.
+- `npm run verif:build` (11/12, 13h51) : Turbopack OK, `next build --webpack` OK, migrations rejouées sur une base vide OK ; `/admin/login`
+  rend 200 (preuve faite avec `node`).
+- Recette, admin/location, ordinateur et 390 px, clair et sombre : 10 constats sur 10 dans chaque combinaison ; vue Gestion « Préavis » ;
+  copropriétaires vus en complétant la réponse dans le navigateur. Scripts, sorties, captures et banc : `.captures/location-proprietaire/`.
+
 ### Prochaine action immédiate
 
-Rien n'attend Arno, sauf deux points à lui soumettre (§ 3) :
+Rien n'attend Arno, sauf trois points à lui soumettre (§ 3) :
 - le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons principaux) : garder, ou un rouge plus foncé en sombre ;
-- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal.
+- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal ;
+- suivi des préavis : sur les lignes où la ligne des propriétaires donne la place, la pile de pastilles passe en taille normale (sa règle du
+  28/11) — garder, ou figer la taille d'avant.
 (La question de l'ouverture ordinaire d'une fiche est répondue et traitée : § 3, « Suite (11/12/2026, fin de matinée) ».)
 
 Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
