@@ -814,10 +814,10 @@ mentions tombent surtout sur des lignes reprises du fichier mensuel (date suppos
 les trouve de trop.
 
 **Données de production — préparées, AUCUNE lancée par l'agent** :
-- le taux 4,16 % HT : par l'écran, geste normal et journalisé — `/admin/location/bien/450` → « Location — annexes, caractéristiques, loyer et
-  portefeuille » → « Loyer de départ et taux de gestion » → « Modifier » → « Taux de gestion (% HT) » 4,16, « Base » charges comprises →
-  enregistrer ; à faire par Arno. La copie du taux de la ligne 865 (part gestion de l'apporteur) n'en est pas mise à jour : option `--copie-taux`
-  du script 13, seulement si Arno la décide ;
+- le taux 4,16 % HT : ⚠️ CORRIGÉ en fin de soirée (section suivante). Le geste indiqué ici (« Location — annexes, caractéristiques, loyer et
+  portefeuille » → « Loyer de départ et taux de gestion ») existe bien en production, mais Arno ne l'a pas trouvé : c'est un repli fermé, tout
+  en bas de la fiche, après l'historique entier, et absent pour un bien sans locataire. Le taux de ROFFI passe désormais par le script 13 (②),
+  avec la copie de la ligne 865 (`--copie-taux`, demandée par Arno) ;
 - l'indice T2 2026 — 148,37 : par l'écran — `/admin/location/outils/mois?annee=2026&mois=12&ligne=865` → « Dossier de location » → bloc 3
   « Conditions d’entrée et sommes dues » → « Indice des loyers » (« + Saisir un nouvel indice » s'il manque) → « Enregistrer les modifications »
   → « Confirmer » ; à faire par Arno ;
@@ -827,6 +827,45 @@ les trouve de trop.
   n'est pas celui relevé le 13/12 à 15h49. Éprouvé en local sur la recette (essai, application annulée, refus) ;
 - la liste des 24 logements sans loyer : `.captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh` → `.captures/maj/loyers-a-saisir-2026.md`
   (lecture seule ; liens « Fiche du bien » et « Dossier de location ») ; à lancer par Arno.
+
+### Suite du 13/12/2026 (fin de soirée) — le taux de gestion visible et modifiable sur chaque fiche de bien ; ROFFI par le script 13
+
+Arno, mot pour mot : « je ne vois pas où modifier ou saisir le taux de gestion. Il faut pouvoir le faire pour tous les biens que l'on rentre
+(chaque bien indépendamment, avec un taux par défaut à 4,5 % HT). »
+
+**Étape 0 (réponse donnée à Arno)** — le geste existait en production (`SectionsLocationFiche.tsx` inchangé depuis `a9031490`), mais : ① tout en
+bas de la fiche, après « Statut du bien », « Caractéristiques », « Logement · annexes », « Propriétaire », « Locataire en place », les événements et
+TOUT l'historique des échanges ; ② dans un repli fermé (« Location — annexes, caractéristiques, loyer et portefeuille ») ; ③ seulement si le bien a
+au moins un locataire (le taux est rangé avec le BAIL), et « Modifier » seulement avec le droit de modifier la fiche. Mon indication était juste
+sur le fond, inutilisable en pratique.
+
+**`849eefc8`** (recette) — **une seule source**, celle de tous les tableaux (Nouvelles gestions du mois, Portefeuille, tuile, mail
+« Valorisation ») : les CONDITIONS DU BAIL (`gestion_location_conditions`, ajout seul) ; un bien SANS locataire, nulle part où ranger son taux →
+**migration 555** (`gestion_lot_taux_gestion`, additive, ajout seul), proposé au bail suivant.
+- Fiche du bien (Location et Gestion, fiche commune), « Caractéristiques » → détail → « Mandat » : sous « Mandat de gestion », la ligne
+  « Taux de gestion » — « 4,16 % HT — sur charges comprises — soit 54,08 € HT / mois » ; un taux jamais fixé le dit en petit (« taux par défaut de
+  l'agence, jamais fixé pour ce bien ») ; une annexe rattachée : « sans objet — annexe comptée avec son logement » ; un bien non géré : pas de ligne
+  (rien d'autre ne change) ; un bien en gestion sans n° de mandat : le groupe paraît (« non renseigné »). Un petit « Modifier » mène au champ de
+  la page « Modifier » (`#taux-gestion`, le curseur dedans).
+- « Modifier le bien » : le champ dans le bloc « Statut du bien » (taux % HT, base dans la liste verte), le taux actuel rappelé avec son
+  montant ; la contre-validation « Taux de gestion : avant → après » ; illisible : refusé avant tout envoi ; caché si un changement de statut est
+  choisi. Écriture (`enregistrerTauxDuBien`) : bien loué → `enregistrerConditions` (la carte, telle quelle : une ligne ajoutée sur son bail,
+  loyer et provisions repris, l'ancienne gardée, son journal) ; sans locataire → une ligne de la 555 ; dans les deux cas la ligne de l'Historique
+  du bien « Mandat — Taux de gestion : avant → après » (qui, quand ; « Modifications de la fiche du bien »). Un bien ne touche que SON bail.
+- « Nouveau bien », « En gestion » : le taux dans la ligne du mandat de gestion, PRÉ-REMPLI au réglage de l'agence (4,5 % HT, charges comprises),
+  obligatoire ; écrit sur le bien dans la transaction de création (sans la 555 : pas de champ).
+- UNE règle de proposition (`propositionDuBien`) : le taux du bien s'il est plus récent que la location précédente, puis la location
+  précédente, WIPPIMMO, le réglage — lue par l'entrée du locataire (`ecrireLoyerDans`), le taux du Suivi (`tauxGestionDuBien`) et la carte
+  « Loyer de départ et taux de gestion ». Garde : seuls `tauxGestionBienSchema`, `tauxGestionBienRepo` et `ligneTauxGestionRepo` lisent la 555.
+- ⚠️ **Migration 555 appliquée sur `svav_recette` SEULEMENT** (après contrôle `current_database()`, hors registre comme les précédentes en
+  recette). **Répétition avant la mise en production** (Arno). Sans elle, le code se comporte comme avant pour un bien sans locataire.
+
+**ROFFI** — `.captures/maj/13-roffi.sh` fait désormais ① la date comptée (01/12/2026) ET ② le taux du bail 553 : 4,5 → 4,16 % HT, base charges
+comprises (58,50 → 54,08 € HT / mois) par le chemin du geste de l'écran (ligne de conditions ajoutée, la n° 21 gardée ; journal des conditions ;
+ligne « Mandat — Taux de gestion » de l'Historique du bien ; motif « mandat de gérance n°452, article 2 : 4,16 % HT des encaissements ») ; ③ avec
+`--copie-taux`, la copie de la ligne 865. Chaque correction contrôlée (refus si l'état a changé), passe si elle est déjà faite. `--appliquer`
+exige un essai du jour FAIT AVEC CETTE VERSION (l'essai de 16h45 ne suffit plus). Éprouvé en local sur la recette : essai, application annulée,
+copie réelle (ligne 838), refus ; rien n'est resté.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -1165,9 +1204,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 17h)
+### Dépôt (13/12/2026, 18h30)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`3f3f86cd`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`849eefc8`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1175,9 +1214,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `0fb40550`, `bde7e035`, `fc273471`, `5a6c2e48` (13/12, fin d'après-midi) : « Événement(s) en cours », doublon retiré, historique replié,
     réouverture en tête (§ 3) ; `ddf16eec`, leur passation ;
   - `a5e85b67` (13/12, soir) : la fiche se pose sur l'événement rouvert (§ 3) ;
-  - `9c36c3db`, `60d29602`, `3f3f86cd` (13/12, soir, dossier ROFFI) : annexes, champ « Gestion », mois de comptage (§ 3) ;
+  - `9c36c3db`, `60d29602`, `3f3f86cd` (13/12, soir, dossier ROFFI) : annexes, champ « Gestion », mois de comptage (§ 3) ; `cf20750b`, leur passation ;
+  - `849eefc8` (13/12, fin de soirée) : le taux de gestion visible et modifiable sur chaque fiche de bien — **avec la migration 555** (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **12 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **14 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1290,6 +1330,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   aucune annexe seule en recette en 2026 (le point a est couvert par les épreuves). L'API du Suivi rend `comptageGestion` (62 nouvelles gestions).
   Scripts et captures : `.captures/historique-evenements-lignes/` (pose), `.captures/roffi/` (ROFFI).
 
+### Contrôles du taux de gestion (`849eefc8`)
+
+- `npm test` vert avant le commit (18h12) : **2 130 fichiers, 31 455 tests, 21 ignorés** ; `tsc` : 0 erreur. 49 épreuves ajoutées (module pur ;
+  lecture et enregistrement sur une base en mémoire où tourne le vrai `enregistrerConditions` ; chaîne jusqu'au bail du premier locataire ;
+  carte ; fiche ; « Modifier » ; « Nouveau bien » ; garde de la source unique) ; registre des migrations mis à jour (555). Défauts réintroduits dans un arbre
+  jetable : 13 sur 13 attrapés (un 14e, sans effet sur le comportement, écarté). Lint : 17 remarques avant, 17 après, aucune ajoutée.
+- Recette, Chrome sans fenêtre, LECTURE SEULE (`.captures/taux-gestion/1-verif-taux.mjs`) : biens _TEST 546 (loué), 625 (sans locataire), 626
+  (annexe) — ordinateur et 390 px, clair et sombre : 45 constats sur 45 (ligne et montant, « sans objet », petit « Modifier » → champ et curseur,
+  contre-validation puis « Revenir à la saisie », jamais « Confirmer » ; « Nouveau bien » pré-rempli à 4,5) ; aucune requête d'écriture, aucune
+  erreur de console, base inchangée. 24 captures dans `.captures/taux-gestion/`.
+- `npm run verif:build` en fin de lot (construction de production, `--webpack`, rejeu de toutes les migrations sur une base vide, 555 comprise) ;
+  `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1308,10 +1361,12 @@ Après la mise en production du 13/12 :
   `.captures/maj/1-` à `6-` sont à réaligner sur le nouveau HEAD (ils attendent `a9031490`), et `5-verifier.sh` peut compter ses repères
   (`data-ligne-close`, `data-du-au`, le titre « Événement(s) en cours »).
 - Répondu le 13/12 au soir : après « Rouvrir », la fiche se pose sur l'événement rouvert, titre visible à 72 px (`a5e85b67`).
-- **Dossier ROFFI, par Arno (§ 3)** : ① le taux 4,16 % HT sur la carte « Loyer de départ et taux de gestion » de la fiche du bien 450 ; ② l'indice
-  T2 2026 — 148,37 dans le Dossier de location de la ligne 865 ; ③ `bash .captures/maj/13-roffi.sh --essai`, puis la sauvegarde du jour
-  (`1-sauvegarde.sh`), puis `--appliquer` (et `--copie-taux` seulement s'il le décide) ; ④ `bash .captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh`
+- **Dossier ROFFI, par Arno (§ 3)** : ① `bash .captures/maj/13-roffi.sh --essai` (NOUVELLE version : date ET taux — l'essai de 16h45 ne suffit
+  plus), puis la sauvegarde du jour (`bash .captures/maj/1-sauvegarde.sh`), puis `bash .captures/maj/13-roffi.sh --appliquer --copie-taux` ;
+  ② l'indice T2 2026 — 148,37 dans le Dossier de location de la ligne 865 ; ③ `bash .captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh`
   pour la liste des 24 logements à compléter. Les commits du soir (affichages a, b, c) partent avec la prochaine mise en production.
+- **`849eefc8` (taux de gestion sur la fiche) : migration 555 à RÉPÉTER avant la mise en production** (décision d'Arno) ; elle est additive et
+  le code s'en passe (sans elle : pas de taux pour un bien sans locataire, le reste fonctionne). Ordre : migration, puis le code.
 
 ---
 
