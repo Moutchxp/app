@@ -6,7 +6,8 @@
 > ordinaire d'une fiche, comme avant 5799e663), puis l'après-midi du 11/12 (Location : la ligne du propriétaire dans le suivi des
 > préavis), puis le 13/12 (mise en production de `a9031490` : § 5.6, § 5.7 et § 6 ; puis l'après-midi, Gestion : chaque événement
 > clôturé sur une ligne dans l'Historique des événements ; puis en fin d'après-midi, « Événement(s) en cours », doublon retiré,
-> historique replié, réouverture en tête, § 3 et § 6). Entre le 05/12 et
+> historique replié, réouverture en tête ; puis le soir, la pose après « Rouvrir » et le dossier ROFFI en Location — annexes, champ
+> « Gestion », mois de comptage, script de données 13 préparé, § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -781,6 +782,52 @@ Recette — données d'essai créées (aucun événement existant touché) : sur
 A », créé, clos, puis rouvert par « Rouvrir » : il est en tête des en cours) et **GES-2026-000017** (« _TEST REOUVERTURE EN TETE B », ouvert après A
 pour que l'essai prouve quelque chose, clos à la fin). Bien d'essai : 6 en cours, 3 clos ; lot 487 : 2 en cours, 1 clos (inchangé).
 
+### Suite du 13/12/2026 (soir) — la pose après « Rouvrir » (Gestion) ; dossier ROFFI : annexes, champ « Gestion », mois de comptage (Location)
+
+**`a5e85b67`** — réponse d'Arno à la question ci-dessus : « la fiche se pose sur l'événement rouvert avec son TITRE visible à 72 px, exactement comme
+après la création d'un événement ». Effet `poseRouvert` (`EvenementsDuBien.tsx`) : `block: start`, la marge de 72 px de `.evb-item`, une fois
+l'événement rouvert déplié en tête des en cours ; le verrou est un jeton (une pose par réouverture, même du même événement) ; la pose attend la
+relecture de la liste — jamais sur la ligne de l'Historique. Recette (`.captures/historique-evenements-lignes/6-verif-pose-reouverture.mjs`, écrit sur
+le bien d'essai seulement) : 12 constats sur 12, ordinateur sombre et 390 px clair (bloc à 72 px, titre visible, immobile 3 s après). Donnée d'essai :
+**GES-2026-000018** (« _TEST POSE APRES REOUVERTURE », rouvert deux fois, clos à la fin).
+
+**Dossier ROFFI** (18 Rue Sébastopol, COURBEVOIE — logement 450, cave 451 ; propriétaire 325 ; bail 553 du 01/12/2026, locataire en place ; ligne du
+Suivi 865). Diagnostic par une lecture de production (`.captures/maj/0-controle-roffi-lecture-seule.sh`, journal
+`.captures/maj/controle-roffi-ROFFI-2026-12-13-1549.txt`) : le loyer du Dossier était bien repris (1 215 + 85 €, taux 4,5 % = le taux par défaut) ;
+le logement est « rentré occupé », mandat du 05/10/2026 → compté en OCTOBRE (règle du 26/10) ; la ligne « à saisir » de décembre était la CAVE ; les
+« 4 sans loyer » de décembre = les 4 annexes des 3 nouvelles gestions ; les « 33 depuis le 1er janvier » = 9 annexes + 24 logements (janvier →
+septembre) sans loyer saisi. Décisions d'Arno (documents signés : mandat de gérance n° 452, bail meublé du 01/12/2026) : mandat du 05/10/2026
+CONFIRMÉ ; EXCEPTION pour ce seul dossier — compté en décembre (premier loyer encaissé en décembre, rien en novembre ; prime de décembre de
+J.-B. PONS), la règle générale ne change pas ; taux 4,16 % HT des encaissements (5 % TTC), base loyer + provisions (1 300 €) → 54,08 € HT / mois, pas
+de GLI ; indice IRL T2 2026 — 148,37 (le Dossier porte à tort « T3 2026 — 148,06 »), révision au 01/12/2027 correcte ; nature « Bail » : inchangée.
+
+**`9c36c3db`** (a) — une annexe rattachée affiche « annexe de [logement] — comptée avec lui » au lieu de « à saisir » / « — » (« Nouvelles gestions du
+mois » quand seule l'annexe a bougé ; liste « Depuis le 1er janvier ») et sort des trois mentions « sans loyer » — le mois, « Depuis le 1er janvier »,
+la tuile « Biens en gestion » (`sansLoyerDeDepart`, `annexeRattachee` ; la règle des annexes reçoit les liens `liensAnnexes`). Une annexe DÉTACHÉE
+(bien autonome) garde la mention si son loyer manque. Aucun montant ne change.
+**`60d29602`** (b) — le champ « Gestion » du détail d'une ligne : « avec — nouvelle gestion » (case « Nouvelle gestion »), « avec » (« Relocation »),
+« sans » (aucune) — `motGestionDeLaLigne` ; il ne lisait que « Relocation ».
+**`3f3f86cd`** (c) — une nouvelle gestion comptée un AUTRE mois au Portefeuille, ou par exception, le dit sous le nom du propriétaire :
+« comptée en octobre 2026 — mandat du 05/10/2026, bien rentré occupé » ; ROFFI après la correction : « comptée en décembre 2026 — exception (mandat
+du 05/10/2026) » (`motComptageGestion` ; le serveur lit la dernière entrée en gestion du bien, `comptage_gestion` de `lireActivites`). En recette, les
+mentions tombent surtout sur des lignes reprises du fichier mensuel (date supposée au 1er du mois) : la règle les couvre — à restreindre si Arno
+les trouve de trop.
+
+**Données de production — préparées, AUCUNE lancée par l'agent** :
+- le taux 4,16 % HT : par l'écran, geste normal et journalisé — `/admin/location/bien/450` → « Location — annexes, caractéristiques, loyer et
+  portefeuille » → « Loyer de départ et taux de gestion » → « Modifier » → « Taux de gestion (% HT) » 4,16, « Base » charges comprises →
+  enregistrer ; à faire par Arno. La copie du taux de la ligne 865 (part gestion de l'apporteur) n'en est pas mise à jour : option `--copie-taux`
+  du script 13, seulement si Arno la décide ;
+- l'indice T2 2026 — 148,37 : par l'écran — `/admin/location/outils/mois?annee=2026&mois=12&ligne=865` → « Dossier de location » → bloc 3
+  « Conditions d’entrée et sommes dues » → « Indice des loyers » (« + Saisir un nouvel indice » s'il manque) → « Enregistrer les modifications »
+  → « Confirmer » ; à faire par Arno ;
+- l'entrée en gestion comptée au 01/12/2026 : aucun écran → `.captures/maj/13-roffi.sh` (`--essai`, puis `--appliquer` après la sauvegarde du jour) ;
+  SQL `.captures/roffi/13-roffi-essai.sql` et `13-roffi-appliquer.sql` ; date d'effet corrigée de la transition 387 (le mécanisme de la 430 :
+  l'entrée d'origine reste, la table refuse toute suppression), motif d'Arno au journal (`location_entree_gestion_exception`) ; refus si l'état
+  n'est pas celui relevé le 13/12 à 15h49. Éprouvé en local sur la recette (essai, application annulée, refus) ;
+- la liste des 24 logements sans loyer : `.captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh` → `.captures/maj/loyers-a-saisir-2026.md`
+  (lecture seule ; liens « Fiche du bien » et « Dossier de location ») ; à lancer par Arno.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1118,17 +1165,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 15h30)
+### Dépôt (13/12/2026, 17h)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`5a6c2e48`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`3f3f86cd`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
   - `b0ff90ed` (13/12, après-midi) : Historique des événements, chaque événement clôturé sur une ligne, dépliable (§ 3) ; `baea24db`, sa passation ;
   - `0fb40550`, `bde7e035`, `fc273471`, `5a6c2e48` (13/12, fin d'après-midi) : « Événement(s) en cours », doublon retiré, historique replié,
-    réouverture en tête (§ 3) ;
+    réouverture en tête (§ 3) ; `ddf16eec`, leur passation ;
+  - `a5e85b67` (13/12, soir) : la fiche se pose sur l'événement rouvert (§ 3) ;
+  - `9c36c3db`, `60d29602`, `3f3f86cd` (13/12, soir, dossier ROFFI) : annexes, champ « Gestion », mois de comptage (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **7 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **12 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1158,8 +1207,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   La relève y tourne depuis `releases/a9031490…` avec le nouveau programme : 2 ouvertures de session IMAP depuis son démarrage de 10h50
   (1 à 11h40), aucun redémarrage.
 - **N'est PAS en production** : `b0ff90ed` (13/12, après-midi — Historique des événements, une ligne par événement clôturé), ni les quatre
-  commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête) ;
-  aucune migration. Ni les passations.
+  commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
+  ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration. Ni les
+  passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1229,6 +1279,17 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   d'essai seulement) 11/11 ; relevé final dans les quatre combinaisons. Scripts, sorties, relevés et captures :
   `.captures/historique-evenements-lignes/`.
 
+### Contrôles du soir (`a5e85b67` : la pose après « Rouvrir » ; `9c36c3db` à `3f3f86cd` : dossier ROFFI)
+
+- `npm test` vert avant chaque commit : 15h32 (`a5e85b67` : 2 124 fichiers, 31 387 tests), 16h18 (a : 31 395), 16h23 (b : 31 396), 16h32 (c :
+  **2 125 fichiers verts, 31 404 tests, 21 ignorés** ; `tsc` : 0 erreur). Défauts réintroduits dans un arbre jetable : 3 (pose), 4 (a), 1 (b),
+  4 (c), tous attrapés. Lint : aucune remarque ajoutée (comparé règle par règle à l'état d'avant).
+- `npm run verif:build` vert (15h35 après `a5e85b67`, puis en fin de lot) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
+- Recette, Chrome sans fenêtre : la pose (12/12, écrit sur le bien d'essai) ; le Suivi du mois en lecture seule, ordinateur clair et 390 px sombre —
+  mentions « comptée en … » (janvier, février, avril 2026), « Gestion : avec — nouvelle gestion », aucun débordement, aucune requête d'écriture ;
+  aucune annexe seule en recette en 2026 (le point a est couvert par les épreuves). L'API du Suivi rend `comptageGestion` (62 nouvelles gestions).
+  Scripts et captures : `.captures/historique-evenements-lignes/` (pose), `.captures/roffi/` (ROFFI).
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1246,8 +1307,11 @@ Après la mise en production du 13/12 :
   réouverture en tête) : push et mise en production quand Arno le décide — aucune migration ; à la prochaine mise en production, les scripts
   `.captures/maj/1-` à `6-` sont à réaligner sur le nouveau HEAD (ils attendent `a9031490`), et `5-verifier.sh` peut compter ses repères
   (`data-ligne-close`, `data-du-au`, le titre « Événement(s) en cours »).
-- **Question à Arno (lot de fin d'après-midi, § 3)** : après « Rouvrir », la page remonte jusqu'à la frise de l'événement rouvert, mais son
-  en-tête reste caché au-dessus de l'écran — garder, poser la fiche sur l'événement (titre visible, 72 px), ou ne plus défiler.
+- Répondu le 13/12 au soir : après « Rouvrir », la fiche se pose sur l'événement rouvert, titre visible à 72 px (`a5e85b67`).
+- **Dossier ROFFI, par Arno (§ 3)** : ① le taux 4,16 % HT sur la carte « Loyer de départ et taux de gestion » de la fiche du bien 450 ; ② l'indice
+  T2 2026 — 148,37 dans le Dossier de location de la ligne 865 ; ③ `bash .captures/maj/13-roffi.sh --essai`, puis la sauvegarde du jour
+  (`1-sauvegarde.sh`), puis `--appliquer` (et `--copie-taux` seulement s'il le décide) ; ④ `bash .captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh`
+  pour la liste des 24 logements à compléter. Les commits du soir (affichages a, b, c) partent avec la prochaine mise en production.
 
 ---
 
