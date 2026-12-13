@@ -19,7 +19,7 @@ import { SelecteurUrgence } from './SelecteurUrgence';
 import { ModaleIssue } from '../location/ModaleIssue';
 import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
-  motCloture, motDuAu, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreHistorique, ordreParOuverture,
+  motCloture, motDuAu, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreDesEnCours, ordreHistorique,
   type PeriodeLue,
 } from '../../../../lib/gestion/historiqueEvenements';
 /* 🔴🔴 (Arno, 10/12/2026) le bouton « Créer un événement » vit sur la ligne de titre de ce bloc : sa fenêtre (le MÊME formulaire
@@ -278,6 +278,10 @@ export function EvenementsDuBien({
       const d = (await res.json().catch(() => ({}))) as { etat?: string; erreur?: string };
       if (!res.ok || d.etat !== 'ok') { setRefusRouvrir(d.erreur ?? 'Réouverture impossible.'); return; }
       setARouvrir(null);
+      /* 🔴🔴 (Arno, 13/12/2026) rouvert, il QUITTE l'Historique — et il y oublie son état déplié : clos de nouveau un jour, il y
+         reviendra replié, comme tout événement qui entre dans l'Historique (règle du 13/12 au matin). Dans les en cours, il arrive
+         EN TÊTE (`ordreDesEnCours`), déplié avec sa frise (l'effet « les en cours sont dépliés », à la relecture qui suit). */
+      setHistoriqueDeplies((x) => { if (!x.has(e.id)) return x; const n = new Set(x); n.delete(e.id); return n; });
       onGeste?.(`Événement ${e.reference} rouvert : une nouvelle période commence aujourd’hui.`);
       await charger();
       onEtatEvenement?.();
@@ -484,9 +488,11 @@ export function EvenementsDuBien({
   const liste = evenements ?? [];
   /* Arno (23/10/2026) — un événement CLÔTURÉ quitte la liste (sa frise disparaît de la fiche) : il vit dans l'Historique. */
   /* 🔴🔴 (Arno, 10/12/2026) L'ORDRE : « du plus récent en haut au plus ancien en bas », selon la date d'OUVERTURE — pour les blocs des
-     événements en cours comme pour la liste de l'Historique. L'écran le tient lui-même (`ordreParOuverture`), sans se fier à
-     l'ordre de la réponse. */
-  const enCours = ordreParOuverture(liste.filter((e) => !e.clos));
+     événements en cours comme pour la liste de l'Historique. L'écran le tient lui-même, sans se fier à l'ordre de la réponse.
+     🔴🔴 (Arno, 13/12/2026) LES EN COURS : par leur DERNIÈRE ouverture OU RÉOUVERTURE (`ordreDesEnCours`) — un événement qu'on vient de
+     rouvrir « remonte dans la catégorie "Événement(s) en cours" en première position, puisqu'il s'agit du nouvel événement le plus
+     récent ». Jamais rouvert : sa date d'ouverture, l'ordre du 10/12 à l'identique. L'Historique (les clos) garde l'ordre d'ouverture. */
+  const enCours = ordreDesEnCours(liste.filter((e) => !e.clos));
   const historique = ordreHistorique(liste);
   /* Le nombre n'est écrit que s'il est SU : ni pendant la lecture, ni après une lecture ratée (voir `lectureRatee`). */
   const compteConnu = evenements !== null && !lectureRatee;

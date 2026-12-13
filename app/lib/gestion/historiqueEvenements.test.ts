@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dateQuiCompte, heureDe, joursOuverts, motCloture, motDuAu, motOuverture, motPeriode, motReouvertures, nbReouvertures, ordreHistorique,
-  ordreParOuverture,
+  dateDerniereOuverture, dateQuiCompte, heureDe, joursOuverts, motCloture, motDuAu, motOuverture, motPeriode, motReouvertures, nbReouvertures,
+  ordreDesEnCours, ordreHistorique, ordreParOuverture, type PeriodeLue,
 } from './historiqueEvenements';
 import { tableauBordEvenements, tempsOuvertJusqua, type FaitsEvenement } from './tableauBordEvenements';
 import { sqlPeriodes } from './etatParLaFrise';
@@ -74,6 +74,74 @@ describe('🔴 les périodes, en mots', () => {
       { id: 1, ouvertLe: '2026-10-10T10:00:00+02:00' }, { id: 2, ouvertLe: '2026-10-10T10:00:00+02:00' }, { id: 9, ouvertLe: 'illisible' },
     ]).map((e) => e.id)).toEqual([2, 1, 9]);
     expect(ordreParOuverture([])).toEqual([]);
+  });
+});
+
+/* ══ 🔴🔴 (Arno, 13/12/2026) « cette ligne remonte dans la catégorie "Événement(s) en cours" en première position, puisqu'il s'agit
+   du nouvel événement le plus récent » — les en cours se rangent par leur DERNIÈRE ouverture OU réouverture. ═══════════════════════ */
+describe('🔴🔴 les événements EN COURS : rangés par leur dernière ouverture ou réouverture (Arno, 13/12/2026)', () => {
+  /* une période telle que la route la rend : la carte (`du`, datée de midi) et l'instant du geste (`ouvertLe`) */
+  const periode = (du: string, au: string | null, ouvertLe: string | null = null): PeriodeLue => ({ du, au, ouvertLe });
+  const JAMAIS_1 = { id: 40, ouvertLe: '2026-12-10T17:56:37+01:00', periodes: [periode('2026-12-10T17:56:37+01:00', null, '2026-12-10T17:56:37+01:00')] };
+  const JAMAIS_2 = { id: 43, ouvertLe: '2026-12-11T01:17:53+01:00', periodes: [periode('2026-12-11T01:17:53+01:00', null, '2026-12-11T01:17:53+01:00')] };
+  /* ouvert en mars, clos en avril, ROUVERT le 13/12 à 15 h 42 : sa carte « Réouverture » est datée du 13/12 à midi */
+  const ROUVERT = { id: 12, ouvertLe: '2026-03-01T09:00:00+01:00', periodes: [
+    periode('2026-03-01T09:00:00+01:00', '2026-04-02T12:00:00+02:00', '2026-03-01T09:00:00+01:00'),
+    periode('2026-12-13T12:00:00+01:00', null, '2026-12-13T15:42:10.5+01:00')] };
+
+  it('jamais rouvert : sa date d’ouverture — exactement l’ordre du 10/12 (`ordreParOuverture`)', () => {
+    expect(dateDerniereOuverture(JAMAIS_1)).toBe(JAMAIS_1.ouvertLe);
+    expect(dateDerniereOuverture({ ouvertLe: '2026-10-10T10:00:00+02:00' })).toBe('2026-10-10T10:00:00+02:00');   // réponse d'avant, sans périodes
+    /* une première période dont la carte porte une autre date que l'ouverture ne change rien : jamais rouvert, c'est `ouvertLe` */
+    expect(dateDerniereOuverture({ ouvertLe: '2026-10-10T10:00:00+02:00', periodes: [periode('2026-10-01T12:00:00+02:00', null, '2026-10-12T08:00:00+02:00')] }))
+      .toBe('2026-10-10T10:00:00+02:00');
+    const sansReouverture = [
+      JAMAIS_1, JAMAIS_2,
+      { id: 41, ouvertLe: '2026-12-10T18:09:38+01:00' }, { id: 7, ouvertLe: '2026-10-10T10:00:00+02:00' },
+      { id: 8, ouvertLe: '2026-10-10T10:00:00+02:00' }, { id: 9, ouvertLe: 'illisible' },
+    ];
+    expect(ordreDesEnCours(sansReouverture).map((e) => e.id)).toEqual(ordreParOuverture(sansReouverture).map((e) => e.id));
+    expect(ordreDesEnCours(sansReouverture).map((e) => e.id)).toEqual([43, 41, 40, 8, 7, 9]);
+  });
+
+  it('rouvert : il passe EN TÊTE — la date de sa réouverture, et ce jour-là l’instant du geste', () => {
+    expect(dateDerniereOuverture(ROUVERT)).toBe('2026-12-13T15:42:10.5+01:00');
+    expect(ordreDesEnCours([JAMAIS_1, JAMAIS_2, ROUVERT]).map((e) => e.id)).toEqual([12, 43, 40]);
+    /* l'entrée n'est pas réordonnée sur place */
+    expect([JAMAIS_1, JAMAIS_2, ROUVERT].map((e) => e.id)).toEqual([40, 43, 12]);
+  });
+
+  it('🔴 le même jour : rouvert à 15 h 42, il passe devant un événement créé à 14 h 05 — et derrière un événement créé à 16 h', () => {
+    const CREE_14H05 = { id: 90, ouvertLe: '2026-12-13T14:05:00+01:00' };
+    const CREE_16H = { id: 91, ouvertLe: '2026-12-13T16:00:00+01:00' };
+    expect(ordreDesEnCours([CREE_14H05, ROUVERT]).map((e) => e.id)).toEqual([12, 90]);
+    expect(ordreDesEnCours([CREE_14H05, ROUVERT, CREE_16H]).map((e) => e.id)).toEqual([91, 12, 90]);
+    /* (la carte seule, datée de midi, l'aurait mis DERRIÈRE l'événement de 14 h 05 : c'est l'instant du geste qui tranche) */
+    expect(Date.parse(ROUVERT.periodes[1].du)).toBeLessThan(Date.parse(CREE_14H05.ouvertLe));
+  });
+
+  it('une réouverture dont le geste n’est pas du jour de sa carte (posée après coup) garde le jour de sa carte ; sans instant : sa carte', () => {
+    const APRES_COUP = { id: 13, ouvertLe: '2026-02-01T09:00:00+01:00', periodes: [
+      periode('2026-02-01T09:00:00+01:00', '2026-02-20T12:00:00+01:00', '2026-02-01T09:00:00+01:00'),
+      periode('2026-11-05T12:00:00+01:00', null, '2026-12-13T08:00:00+01:00')] };
+    expect(dateDerniereOuverture(APRES_COUP)).toBe('2026-11-05T12:00:00+01:00');
+    expect(ordreDesEnCours([APRES_COUP, JAMAIS_1]).map((e) => e.id)).toEqual([40, 13]);   // rouvert le 05/11, ouvert le 10/12 : 40 devant
+    const SANS_INSTANT = { id: 14, ouvertLe: '2026-01-01T09:00:00+01:00', periodes: [
+      periode('2026-01-01T09:00:00+01:00', '2026-01-02T12:00:00+01:00'), periode('2026-12-12T12:00:00+01:00', null)] };
+    expect(dateDerniereOuverture(SANS_INSTANT)).toBe('2026-12-12T12:00:00+01:00');
+    /* plusieurs réouvertures : la DERNIÈRE compte, quel que soit l'ordre des périodes reçues */
+    const DEUX_FOIS = { id: 15, ouvertLe: '2026-01-01T09:00:00+01:00', periodes: [
+      periode('2026-09-01T12:00:00+02:00', null, '2026-09-01T10:00:00+02:00'),
+      periode('2026-01-01T09:00:00+01:00', '2026-02-01T12:00:00+01:00', '2026-01-01T09:00:00+01:00'),
+      periode('2026-05-01T12:00:00+02:00', '2026-06-01T12:00:00+02:00', '2026-05-01T11:00:00+02:00')] };
+    expect(dateDerniereOuverture(DEUX_FOIS)).toBe('2026-09-01T10:00:00+02:00');
+  });
+
+  it('à date égale, le plus grand identifiant devant ; une liste vide reste vide', () => {
+    const A = { id: 3, ouvertLe: '2026-01-01T09:00:00+01:00', periodes: [periode('2026-01-01T09:00:00+01:00', '2026-01-02T12:00:00+01:00'), periode('2026-12-12T12:00:00+01:00', null)] };
+    const B = { id: 4, ouvertLe: '2026-12-12T12:00:00+01:00' };
+    expect(ordreDesEnCours([A, B]).map((e) => e.id)).toEqual([4, 3]);
+    expect(ordreDesEnCours([])).toEqual([]);
   });
 });
 

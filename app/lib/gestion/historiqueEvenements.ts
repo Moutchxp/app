@@ -125,6 +125,38 @@ export function ordreHistorique<T extends { clos: boolean; ouvertLe: string; id:
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 13/12/2026) LES ÉVÉNEMENTS EN COURS : RANGÉS PAR LEUR DERNIÈRE OUVERTURE OU RÉOUVERTURE ══════════════════════════
+ *
+ * DEMANDE D'ARNO, mot pour mot : « […] et rouvrir un événement si on le souhaite également. Dans ce dernier cas, cette ligne remonte
+ * dans la catégorie "Événement(s) en cours" en première position, puisqu'il s'agit du nouvel événement le plus récent. »
+ *
+ * LA DATE QUI RANGE UN ÉVÉNEMENT EN COURS : celle de sa DERNIÈRE ouverture ou réouverture.
+ *   · JAMAIS ROUVERT : sa date d'ouverture (`ouvertLe`) — l'ordre du 10/12 (`ordreParOuverture`), à l'identique ;
+ *   · ROUVERT : le jour de sa dernière réouverture — la carte « Réouverture », début de sa dernière période (`dateQuiCompte`) — et,
+ *     CE JOUR-LÀ, l'INSTANT du geste. ⚠️ La carte, elle, est datée de MIDI (« une borne n'a pas d'heure », route de la frise) alors que
+ *     `ouvert_le` est l'instant d'une création : sans l'instant, un événement rouvert à 15 h passerait derrière un événement créé à
+ *     14 h 05 le même jour. Une réouverture dont la carte porte un autre jour que son geste (une carte posée par Monga après coup)
+ *     garde le jour de sa carte.
+ * À date égale, le plus grand identifiant devant, comme partout. PUR.
+ *
+ * ⚠️ LA FICHE DU BIEN SEULEMENT. L'écran « Événements » trié par « Date d'ouverture » range avec SON code (`trierLigne`,
+ * `ligneFiltresEvenements.ts`, sur `ouvertLe`) : ce n'est pas celui-ci, et il n'est pas touché (consigne d'Arno du 13/12/2026).
+ */
+export function dateDerniereOuverture(e: { ouvertLe: string; periodes?: readonly PeriodeLue[] }): string {
+  const periodes = e.periodes ?? [];
+  if (nbReouvertures(periodes) === 0) return e.ouvertLe;
+  const derniere = [...periodes].sort((a, b) => Date.parse(a.du) - Date.parse(b.du))[periodes.length - 1];
+  const geste = derniere.ouvertLe ?? null;
+  return geste !== null && jourDe(geste) === jourDe(derniere.du) ? geste : derniere.du;
+}
+
+/** Les événements EN COURS, du plus récemment ouvert ou rouvert au plus ancien (voir `dateDerniereOuverture`). PUR. */
+export function ordreDesEnCours<T extends { ouvertLe: string; id: number; periodes?: readonly PeriodeLue[] }>(evenements: readonly T[]): T[] {
+  const quand = (e: T): number => Date.parse(dateDerniereOuverture(e)) || 0;
+  return [...evenements].sort((a, b) => quand(b) - quand(a) || b.id - a.id);
+}
+
+/**
  * 🔴 Arno (23/10/2026) — « Mails rattachés depuis le … », sous « Ouvert le … », QUAND LES DEUX DATES DIFFÈRENT (jour civil) : la date de
  * début de rattachement (le mail d'origine) peut précéder l'ouverture (la création). `null` sinon, ou si elle est inconnue. PUR.
  */
