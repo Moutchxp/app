@@ -1009,9 +1009,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (13/12/2026, 12h)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`a9031490`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (vérification finale de 12h12), qui suit **`5e30dc61`**.
 - `origin/main` = **`a9031490`** : Arno a poussé le 11/12 les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
-- **Seul commit NON POUSSÉ** : celui de ce fichier (mise en production du 13/12).
+- **Commits NON POUSSÉS** : `5e30dc61` (passation de la mise en production du 13/12) et le commit `docs(passation)` de ce fichier
+  (vérification finale de 12h12) — soit 2 commits en avance sur `origin/main`.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1036,8 +1037,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   (« connexion IMAP : UNE seule ») et n'a ouvert qu'une connexion IMAP en 50 minutes.
 - **`5-verifier.sh` corrigé le 13/12** : date convertie par `date -d`, erreur de lecture du journal affichée, dossier de la relève vérifié,
   toute la sortie gardée dans `.captures/maj/5-verifier-<date>.txt`. Version d'avant : `.captures/maj/avant-correction-2026-12-13/`. Éprouvé
-  sur un banc local à fausses commandes (relève saine, journal illisible, ancien dossier, ligne absente). Arno tient l'étape E pour réussie ;
-  aucun passage du script corrigé n'est consigné dans `.captures/maj/` au 13/12 à 12h (il y écrirait son journal complet).
+  sur un banc local à fausses commandes (relève saine, journal illisible, ancien dossier, ligne absente).
+- **Relancé par Arno à 12h12 : « ÉTAPE E RÉUSSIE », 85 OK, aucun KO** (journal complet : `.captures/maj/5-verifier-2026-12-13-1212.txt`).
+  La relève y tourne depuis `releases/a9031490…` avec le nouveau programme : 2 ouvertures de session IMAP depuis son démarrage de 10h50
+  (1 à 11h40), aucun redémarrage.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1090,7 +1093,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 Après la mise en production du 13/12 :
 - **Suivi de la relève**, en lecture seule, lancé par Arno : cet après-midi (13/12) puis demain matin (14/12) — les refus de Gmail tombaient
-  surtout la nuit. Commande : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`.
+  surtout la nuit. Il dira aussi pourquoi la relève a rouvert sa connexion une fois entre 11h40 et 12h12 (chaque ouverture porte sa raison). Commande : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`.
   Attendu (`docs/PLAN_CORRECTION_RELEVE_2026-12.md`, § 5) : une ligne « connexion IMAP : UNE seule » au démarrage, 48 à 50 passes par heure,
   quelques ouvertures de session par jour au plus, aucun trou de plus de 10 minutes, plus d'alerte « Relève Gestion : aucune passe réussie ».
 - **Script `12-rattacher-bail-542.sh` (bail 542 ↔ ligne 847 du Suivi) : jamais lancé** (aucun journal `rattachement-bail-542-*`). Il est sur
