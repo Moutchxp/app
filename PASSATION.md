@@ -4,7 +4,7 @@
 > puis dans la nuit du 11/12 (quatre champs obligatoires, « i » rouge, bulle sous le « i », boutons et en-têtes rouges, historique
 > déplié), puis le matin du 11/12 (correction : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné ; puis l'ouverture
 > ordinaire d'une fiche, comme avant 5799e663), puis l'après-midi du 11/12 (Location : la ligne du propriétaire dans le suivi des
-> préavis). Entre le 05/12 et
+> préavis), puis le 13/12 (mise en production de `a9031490` : § 5.6, § 5.7 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -654,6 +654,7 @@ nom du/des propriétaires (ligne propriétaire en gras, et ligne locataire sans 
   28/11 (« prioriser l'affichage à l'échelle normale des cartouches si l'espace du bloc locataire le permet ») joue sur la ligne plus haute ; le
   bord gauche des pastilles passe de 1 123 à 1 094 px, « Ouvrir » ne bouge pas ; à 390 px, aucune pile ne change. Règle NON modifiée (« on ne
   touche aucun fonctionnement ») ; la figer ainsi serait un petit lot (`3-format-des-piles.mjs` mesure les deux formats).
+  **Réponse d'Arno (11/12/2026) : on GARDE ce comportement (taille normale quand l'espace le permet) — rien à changer, question close.**
 
 **Contrôles** : épreuves `ligneProprietairePreavis.test.tsx` (7), `nomsProprietairesDesBiens.test.ts` (6, dont une garde : l'ordre recopié
 est celui de `personnesDe`), `nomsPreavis.test.ts` (+4) ; reprises (chaque ligne porte désormais ses propriétaires) : `suiviPreavisUnique.test.ts`
@@ -906,7 +907,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - « un mail par locataire ».
 - **Bail 542 ↔ ligne 847** :
   - le bloc 4 de la fiche locataire PROPOSE une ligne du Suivi qui semble correspondre au bail ;
-  - script `npm run location:bail-542:rattacher` (lanceur `.captures/maj/12-…`), à lancer par Arno.
+  - script `npm run location:bail-542:rattacher` (lanceur `.captures/maj/12-…`), à lancer par Arno — **jamais lancé** au 13/12 (aucun
+    journal `rattachement-bail-542-*`) ; voir § 6, « Prochaine action ».
 - **RDV de préavis** (04/12) :
   - `70a89876` : RDV d'agenda complets, sans doublon ;
   - `7c76a320` : les invitations entre collègues partent toujours ;
@@ -937,9 +939,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `926526ed` (526-538) ;
   - `7841682f` ;
   - **`bfd12083`** (539-540).
-- 06/12 : `ba136e93` (migrations jusqu'à 553 ; un premier passage, `2ed1ee66`, avait échoué à la 553 sans bascule) —
-  `docs/MISE_EN_PROD_2026-12.md`.
-- 07/12 : **`53e1db9d`** (migration 554) : dernière mise en production **consignée** — `docs/MISE_EN_PROD_2026-12-07.md`.
+- 04/12 : `0e5f49a7` (541-551) — `.captures/maj/appliquer-2026-12-04-2116.txt` (ligne ajoutée le 13/12 : elle manquait ici).
+- 06/12 : `ba136e93` (migrations jusqu'à 553 ; un premier passage, `2ed1ee66`, avait échoué à la 553 sans bascule, après avoir posé
+  la 552) — `docs/MISE_EN_PROD_2026-12.md`.
+- 07/12 : `53e1db9d` (migration 554) — `docs/MISE_EN_PROD_2026-12-07.md`.
+- 13/12 : **`a9031490`** (aucune migration) : **dernière mise en production** — § 6, « Production ».
 - Les lignes qui suivent datent du 05/12 et n'ont pas été relues depuis : ce qui en a été fait le 06/12 et le 07/12 se lit dans
   les deux documents ci-dessus.
 - Au 05/12, GitHub avait reçu jusqu'à `0e5f49a7`, avec les migrations 541-551.
@@ -952,7 +956,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Restaient à décider au 02/12 :
   - relecture des modèles de mails des quatre suivis AVANT d'allumer un interrupteur en production ;
   - saisie des dates PNO par l'équipe ;
-  - script 12 du bail 542 ;
+  - script 12 du bail 542 — **jamais lancé** (vérifié le 11/12 et le 13/12 : aucun journal) ;
   - `8-rattrapage-honoraires-suivi.sh --appliquer` ;
   - classement des mails Monga « À classer ».
 - 🔴 **À la prochaine mise en production (Arno, 05/12/2026)** : le contrôle des **surfaces mal enregistrées**, en **lecture seule**, sur la production.
@@ -995,46 +999,45 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     `pmset -g log` le montre ; arrêter le `node` figé et relancer ce qui manque. Une commande `a; b` enchaîne sur `b` quand on tue `a`.
 20. **Dans une épreuve jsdom, relever le contexte d'un appel AU MOMENT de l'appel** (bloc, ancêtres) : un élément démonté ensuite
     (repli) n'a plus d'ancêtres, et un relevé fait à la fin le perd — un défilement de page fautif aurait pu passer inaperçu.
+21. **`journalctl --since` refuse la date telle que `systemctl show` l'écrit**, sur svav-prod (« Sun 2026-12-13 10:50:40 CET » →
+    « Failed to parse timestamp ») : la convertir par `date -d "$T" "+%Y-%m-%d %H:%M:%S"`. Et ne jamais COMPTER la sortie d'une lecture
+    de journal sans regarder son code de sortie : l'erreur devient « 0 ligne ». (13/12 : faux « KO » de la relève dans `5-verifier.sh`.)
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (11/12/2026, 13h55)
+### Dépôt (13/12/2026, 12h)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` qui suit **`76915105`**.
-- `origin/main` = **`57ca2ccb`** d'après le dépôt local (GitHub n'a pas été interrogé).
-- **Commits NON POUSSÉS** :
-  - `9a42be69` (07/12) : relève de la Gestion, une seule connexion IMAP gardée — plan et mise en production dans
-    `docs/PLAN_CORRECTION_RELEVE_2026-12.md`, à lancer par Arno ;
-  - `68289461`, `269e29b5`, `2a3e3167`, `fa7c578e` (10/12) : le lot « Créer un événement depuis un bouton », points 1 à 4 (§ 3) ;
-  - `c4650a3b` (10/12) : un mot d'un commentaire d'épreuve du lot (vocabulaire) ;
-  - `d7ea48dc` (10/12) : `docs/FLAKES_CONNUS.md`, 2e occurrence du flake de `PreavisAccueil.test.tsx` ;
-  - `5a2158fc` (10/12) : `docs(passation)` du lot ci-dessus ;
-  - `829eb697` (10/12, soir) : l'intitulé vierge et obligatoire de « Créer un événement » (§ 3) ; `a5751bfd` : sa passation ;
-  - `589157d2` (10/12, 20h) : le bouton « Créer un événement » sur la ligne « ÉVÉNEMENTS N », à droite, rouge (§ 3) ;
-  - `d53c4f2d` (10/12) : `docs/FLAKES_CONNUS.md`, 3e occurrence du même flake ; `fe9b41fd` : la passation de ce lot ;
-  - `006f872d`, `1397b3aa`, `fd9b5b1a`, `357b36ba` (10/12, 21h) : le bloc d'un événement — l'ordre (point 4), la carte (point 2),
-    les outils sur la ligne « URGENCE » (point 1), la fenêtre sous le point survolé (point 3) (§ 3) ; `ae122cb5` : sa passation ;
-  - `8e7a5359`, `964ab744`, `3f02d0ea`, `37e0dede`, `138e960f`, `5799e663` (nuit du 10 au 11/12) : quatre champs obligatoires
-    (point 1), « i » rouge (point 2), bulle sous le « i » (point 4), « + RDV / Tâche » rouge (point 3), en-têtes rouges (point 5),
-    historique déplié (point 6) (§ 3) ; `5024dfd7` : leur passation ;
-  - `0d976cc1` (11/12, matin) : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné, et y reste (§ 3) ; `e3450005` :
-    sa passation ;
-  - `a356d3ec` (11/12, fin de matinée) : l'ouverture ordinaire d'une fiche, comme avant 5799e663 (§ 3) ; `2a58a4a9` : sa passation ;
-  - `76915105` (11/12, après-midi) : tableau de suivi des préavis, la ligne du ou des propriétaires (§ 3) ;
-  - le commit `docs(passation)` de ce fichier.
-- Soit **31 commits en avance** sur `origin/main`, ce fichier compris.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`a9031490`**.
+- `origin/main` = **`a9031490`** : Arno a poussé le 11/12 les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
+- **Seul commit NON POUSSÉ** : celui de ce fichier (mise en production du 13/12).
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
-### Production
+### Production (mise en production du 13/12/2026, lancée par Arno)
 
-- Dernière mise en production consignée dans le dépôt : **`53e1db9d`**, le 07/12/2026 (`docs/MISE_EN_PROD_2026-12-07.md`, avec la
-  migration 554). Elle contient `ba136e93`, la version mise en production le 06/12 (`docs/MISE_EN_PROD_2026-12.md`).
-- Ne sont PAS en production : `9a42be69` (relève) et les commits du 10 et du 11/12 (événements, commentaire, registre, intitulé
-  obligatoire, bouton sur la ligne de titre, bloc d'un événement, champs obligatoires et couleurs, arrivée sur l'événement
-  sélectionné, ouverture ordinaire d'une fiche, ligne du propriétaire dans le suivi des préavis, passations). Aucun n'a de migration.
+- **`a9031490` en service depuis le 13/12/2026 à 10h51** (bascule de `current` à 10h50:39). Version d'avant : `53e1db9d` (07/12).
+  Elle emporte les 32 commits depuis `53e1db9d`, dont la relève à connexion IMAP gardée (`9a42be69`), les lots « événements » du 10 et
+  du 11/12, et la ligne du propriétaire dans le suivi des préavis.
+- **Aucune migration** : la production est à la **554** (registre : 548 lignes dont 4 écartées). 541-551 posées le 04/12 (`0e5f49a7`),
+  552 le 06/12 (`2ed1ee66`, premier passage), 553 le 06/12 (`ba136e93`), 554 le 07/12 (`53e1db9d`).
+- **La 525 reste en attente** : c'est le fichier `db/migrations-en-attente/361_permis_emprise_numero_reveil.sql`, dossier que l'outil ne lit
+  pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière
+  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (555 ou plus).
+- Déroulé, avec les scripts `.captures/maj/1-` à `6-` réalignés le 11/12 sur `a9031490` (versions du 02/12 : `.captures/maj/avant-a9031490/`) :
+  1-sauvegarde (10h31, réussie) ; 2-push (rien à envoyer) ; 3-essai (10h40 : aucune migration nouvelle, `53e1db9d` en service, ESSAI
+  RÉUSSI) ; 4-appliquer (10h46 → 10h51 : MISE À JOUR RÉUSSIE, golden 11/11, pages en 200, surveillance : 19 contrôles OK) ; 5-verifier (11h02).
+- **5-verifier, 11h02 : un seul « KO », et il était FAUX.** Sa section 3 bis (la relève) lisait le journal avec une date que `journalctl`
+  refuse (§ 5.7, piège 21) et comptait l'erreur comme « 0 ligne ». Tous ses autres contrôles sont conformes (rejoués sur ses fichiers de
+  section) ; ceux qui ne s'affichent qu'à l'écran (pages, `/api/sante`, en-têtes) : aucun autre KO, d'après Arno.
+- **La relève est saine** : contrôle en lecture seule `.captures/maj/0-controle-releve-lecture-seule.sh`, lancé par Arno à 11h40 (sortie
+  `.captures/maj/0-controle-releve-2026-12-13-1140.txt`). Elle tourne depuis `releases/a9031490…`, a démarré avec le nouveau programme
+  (« connexion IMAP : UNE seule ») et n'a ouvert qu'une connexion IMAP en 50 minutes.
+- **`5-verifier.sh` corrigé le 13/12** : date convertie par `date -d`, erreur de lecture du journal affichée, dossier de la relève vérifié,
+  toute la sortie gardée dans `.captures/maj/5-verifier-<date>.txt`. Version d'avant : `.captures/maj/avant-correction-2026-12-13/`. Éprouvé
+  sur un banc local à fausses commandes (relève saine, journal illisible, ancien dossier, ligne absente). Arno tient l'étape E pour réussie ;
+  aucun passage du script corrigé n'est consigné dans `.captures/maj/` au 13/12 à 12h (il y écrirait son journal complet).
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1085,14 +1088,17 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Prochaine action immédiate
 
-Rien n'attend Arno, sauf trois points à lui soumettre (§ 3) :
-- le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons principaux) : garder, ou un rouge plus foncé en sombre ;
-- le petit lot de la photo de la pré-visite (question 6 du premier lot), à faire sur son signal ;
-- suivi des préavis : sur les lignes où la ligne des propriétaires donne la place, la pile de pastilles passe en taille normale (sa règle du
-  28/11) — garder, ou figer la taille d'avant.
-(La question de l'ouverture ordinaire d'une fiche est répondue et traitée : § 3, « Suite (11/12/2026, fin de matinée) ».)
-
-Ensuite : push des commits, et mise en production quand il le décide (aucune migration à emporter pour ces commits).
+Après la mise en production du 13/12 :
+- **Suivi de la relève**, en lecture seule, lancé par Arno : cet après-midi (13/12) puis demain matin (14/12) — les refus de Gmail tombaient
+  surtout la nuit. Commande : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`.
+  Attendu (`docs/PLAN_CORRECTION_RELEVE_2026-12.md`, § 5) : une ligne « connexion IMAP : UNE seule » au démarrage, 48 à 50 passes par heure,
+  quelques ouvertures de session par jour au plus, aucun trou de plus de 10 minutes, plus d'alerte « Relève Gestion : aucune passe réussie ».
+- **Script `12-rattacher-bail-542.sh` (bail 542 ↔ ligne 847 du Suivi) : jamais lancé** (aucun journal `rattachement-bail-542-*`). Il est sur
+  le serveur depuis le 02/12 ; à lancer par Arno s'il le décide (`--essai` d'abord, puis `--appliquer` le même jour, après une sauvegarde du
+  jour par `1-sauvegarde.sh`).
+- Deux points ouverts au 11/12, à soumettre à Arno (§ 3) : le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons
+  principaux) — garder, ou un rouge plus foncé en sombre ; le petit lot de la photo de la pré-visite (question 6 du premier lot).
+- Répondu le 11/12 : la pile de pastilles du suivi des préavis qui passe en taille normale quand la ligne le permet — **garder** (Arno).
 
 ---
 
