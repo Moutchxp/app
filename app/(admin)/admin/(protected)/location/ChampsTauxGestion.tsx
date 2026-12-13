@@ -1,0 +1,69 @@
+'use client';
+
+import { useEffect, useId, useRef } from 'react';
+import type { BaseHonoraires } from '../../../../lib/gestion/honorairesGestion';
+import { ANCRE_TAUX_GESTION, libelleTauxGestion, mentionOrigineTaux, type TauxDuBien } from '../../../../lib/location/tauxGestionBien';
+import { ChampNombre } from './ChampNombre';
+import { ListeChoix } from './ListeChoix';
+
+/** La base des honoraires : la liste verte de la Location (jamais un menu natif — Arno, 24/10/2026). */
+const BASES = [{ id: 'cc', libelle: 'Charges comprises' }, { id: 'hc', libelle: 'Hors charges' }] as const;
+
+/**
+ * ══ 🔴🔴 LES CHAMPS « TAUX DE GESTION » (Arno, 13/12/2026) ═════════════════════════════════════════════════════════════════════════
+ *
+ * « Il faut pouvoir le faire pour tous les biens que l'on rentre (chaque bien indépendamment, avec un taux par défaut à 4,5 % HT). »
+ * Le taux HT (« 4,5 » ou « 4,16 ») et sa base (charges comprises / hors charges) : dans la ligne du mandat de gestion de « Nouveau bien »
+ * (pré-rempli au réglage de l'agence) et dans le bloc « Statut du bien » de « Modifier » (pré-rempli au taux actuel, rappelé dessous avec
+ * son montant mensuel). La saisie se vérifie par `verifierTauxSaisi` (l'écran ET le serveur). Le petit « Modifier » de la ligne de la fiche
+ * mène ici (`#taux-gestion`) : le champ vient alors sous les yeux, le curseur dedans.
+ */
+export interface SaisieTauxGestion { tauxHt: string; base: BaseHonoraires }
+
+export function ChampsTauxGestion({ valeur, onChange, actuel = null, refus = null, classeChamp, ancre = false }: {
+  valeur: SaisieTauxGestion;
+  onChange: (v: SaisieTauxGestion) => void;
+  /** Le taux actuel du bien (« Modifier ») : rappelé sous les champs, avec son montant mensuel et son origine. */
+  actuel?: TauxDuBien | null;
+  /** La saisie refusée (`verifierTauxSaisi`), dite sous les champs. */
+  refus?: string | null;
+  /** La classe des étiquettes du formulaire qui l'accueille (« loc-champ », « sdb-champ »). */
+  classeChamp: string;
+  /** Porte l'ancre `#taux-gestion` (la page « Modifier ») ; arrivé par elle, le champ vient sous les yeux. */
+  ancre?: boolean;
+}) {
+  const etiquette = useRef<HTMLLabelElement>(null);
+  const idBase = useId();
+  useEffect(() => {
+    if (!ancre || typeof window === 'undefined' || window.location.hash !== `#${ANCRE_TAUX_GESTION}`) return;
+    const champ = etiquette.current?.querySelector('input') ?? null;
+    champ?.scrollIntoView?.({ block: 'center' });
+    champ?.focus({ preventScroll: true });
+  }, [ancre]);
+  const mention = actuel === null ? null : mentionOrigineTaux(actuel.origine);
+  return (
+    <>
+      <style>{CSS_CHAMPS_TAUX}</style>
+      <label ref={etiquette} className={`${classeChamp} ctg-champ`} id={ancre ? ANCRE_TAUX_GESTION : undefined}>Taux de gestion (% HT)
+        <ChampNombre decimales={4} value={valeur.tauxHt} placeholder="ex. 4,5" maxLength={12} data-taux-gestion-saisie
+          aria-invalid={refus !== null ? true : undefined} onChange={(e) => onChange({ ...valeur, tauxHt: e.target.value })} /></label>
+      <div className={`${classeChamp} ctg-champ`}>
+        <span id={idBase}>Base des honoraires</span>
+        <ListeChoix options={BASES} valeur={valeur.base} vide={null} libelle="Base des honoraires" donnees={{ 'data-taux-gestion-base': '', 'aria-labelledby': idBase }}
+          onChange={(v) => onChange({ ...valeur, base: v === 'hc' ? 'hc' : 'cc' })} />
+      </div>
+      {actuel !== null && (
+        <p className="ctg-actuel" data-taux-gestion-actuel>Actuellement : {libelleTauxGestion(actuel)}{mention !== null ? ` (${mention})` : ''}.</p>
+      )}
+      {refus !== null && <p className="loc-manque ctg-refus" role="alert" data-taux-gestion-refus>{refus}</p>}
+    </>
+  );
+}
+
+/** Le champ du taux et la liste de la base comme les champs voisins (44 px, jetons du thème) ; les phrases dessous sur toute la largeur. */
+export const CSS_CHAMPS_TAUX = `
+.ctg-champ input,.ctg-champ .lch-champ{font:inherit;font-weight:400;min-height:44px;box-sizing:border-box;width:100%;padding:8px 10px;border-radius:10px;
+  border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field);color:var(--color-svv-ink)}
+.ctg-actuel,.ctg-refus{grid-column:1/-1;margin:0}
+.ctg-actuel{color:var(--color-svv-muted);font-size:.9rem;overflow-wrap:anywhere}
+`;

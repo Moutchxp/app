@@ -1,6 +1,7 @@
 'use client';
 
 import { LIBELLE_MANDAT, type Mandat, type SorteMandat } from '../../../../lib/location/mandatBien';
+import { ChampsTauxGestion, type SaisieTauxGestion } from './ChampsTauxGestion';
 
 /**
  * ══ 🔴🔴 « BIEN EN GESTION ? » — LA LIGNE DU MANDAT (Arno, 21/10/2026, migration 397) ═════════════════════════════════════════
@@ -10,7 +11,12 @@ import { LIBELLE_MANDAT, type Mandat, type SorteMandat } from '../../../../lib/l
  * la ligne refermée est gardé tant qu'on reste sur l'écran (seul le mandat du choix final est envoyé, par l'écran hôte).
  * FACULTATIF : jamais dans « Reste à renseigner », jamais bloquant.
  */
-export function LignesMandat({ enGestion, mandats, onChange, notes }: {
+export function LignesMandat({ enGestion, mandats, onChange, notes, taux = null }: {
+  /**
+   * 🔴🔴 Arno (13/12/2026) — « chaque bien indépendamment, avec un taux par défaut à 4,5 % HT » : le TAUX DE GESTION, dans la ligne du mandat
+   * de gestion (pré-rempli au réglage de l'agence) ; `null` : pas de champ (sans la migration 555). Lui est OBLIGATOIRE (l'écran hôte le dit).
+   */
+  taux?: { valeur: SaisieTauxGestion; onChange: (v: SaisieTauxGestion) => void; refus: string | null } | null;
   enGestion: boolean | null;
   mandats: Record<SorteMandat, Mandat>;
   onChange: (sorte: SorteMandat, m: Mandat) => void;
@@ -30,6 +36,7 @@ export function LignesMandat({ enGestion, mandats, onChange, notes }: {
             <label className="loc-champ">Date de signature
               <input type="date" value={m.signeLe ?? ''} data-mandat-date={sorte}
                 onChange={(e) => onChange(sorte, { ...m, signeLe: e.target.value === '' ? null : e.target.value })} /></label>
+            {sorte === 'gestion' && taux !== null && <ChampsTauxGestion valeur={taux.valeur} onChange={taux.onChange} refus={taux.refus} classeChamp="loc-champ" />}
           </fieldset>
           {notes?.[sorte] && <p className="loc-muet lmd-note" data-mandat-note={sorte}>{notes[sorte]}</p>}
         </div>

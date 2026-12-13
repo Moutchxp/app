@@ -17,7 +17,8 @@
 
 export type BaseHonoraires = 'cc' | 'hc';
 export type OrigineConditions = 'saisie' | 'reprise';
-export type SourceTaux = 'precedente' | 'wippimmo' | 'reglage';
+/** 🔴 Arno (13/12/2026) — « bien » : le taux fixé sur la fiche du bien quand il n'avait pas de locataire (migration 555). */
+export type SourceTaux = 'bien' | 'precedente' | 'wippimmo' | 'reglage';
 
 /** Les conditions d'une location telles que la base les garde (la ligne la plus récente fait foi). */
 export interface ConditionsLocation {
@@ -56,6 +57,7 @@ export const LIBELLE_BASE: Record<BaseHonoraires, string> = {
 };
 
 export const LIBELLE_SOURCE_TAUX: Record<SourceTaux, string> = {
+  bien: 'taux fixé sur la fiche du bien',
   precedente: 'repris de la location précédente du lot',
   wippimmo: 'taux WIPPIMMO du lot',
   reglage: 'réglage agence',

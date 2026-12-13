@@ -19,6 +19,8 @@ import { loyerConnuDuBien, loyerDesOccupations } from './loyerEntreeRepo';
 import { baremeEnVigueur, zoneDuBien, type ZoneHonoraires } from './honorairesProprietaire';
 import { lireBaremes, reglesZones } from './honorairesProprietaireRepo';
 import type { LoyerMensuel } from './conditionsEntree';
+import { lireLigneTauxGestion } from './ligneTauxGestionRepo';
+import type { LigneTauxGestion } from './tauxGestionBien';
 
 /**
  * ══ 🔴🔴 FICHE BIEN (GESTION) — LE RÉSUMÉ COMPLET (Arno, 20/10/2026). LECTURE SEULE. ═══════════════════════════════════════
@@ -77,6 +79,11 @@ export interface ResumeBien {
    * gestion, Non → transaction locative), n° et date de signature ; une ligne par mandat distinct. `null` : rien de connu.
    */
   mandat?: { sorte: SorteMandat; lignes: string[] } | null;
+  /**
+   * 🔴🔴 Arno (13/12/2026) — la ligne « Taux de gestion » sous « Mandat de gestion » (`ligneTauxGestionRepo`) : un bien en gestion seulement ;
+   * une annexe rattachée, « sans objet ». Absent : la lecture a échoué ou la migration 370 manque (la ligne n'apparaît pas).
+   */
+  tauxGestion?: LigneTauxGestion | null;
   gestion: {
     /** « Bien en gestion ? » (migration 390) ; `null` sans elle. */
     enGestionBien: boolean | null;
@@ -142,6 +149,7 @@ export async function resumeDuBien(lotId: number): Promise<ResumeBien | null> {
   const lignesMandat = sorteMandat === null ? [] : ligneDuBien !== null ? [ligneDuBien] : [...new Set((await mandatsDesProprietaires(proprietaires.map((p) => p.id)))
     .map((p) => libelleMandat(sorteMandat, p[sorteMandat])).filter((x): x is string => x !== null))];
   const familleCle = famille;
+  const tauxGestion = await lireLigneTauxGestion(lotId).catch(() => null);
   return {
     caracteristiques: {
       famille: famille === null ? (bien.categorie ? LIBELLE_CATEGORIE[bien.categorie] : null) : LIBELLE_FAMILLE[famille],
@@ -182,6 +190,7 @@ export async function resumeDuBien(lotId: number): Promise<ResumeBien | null> {
     commentaire: c?.commentaire ?? null,
     proprietaires,
     mandat: sorteMandat === null || lignesMandat.length === 0 ? null : { sorte: sorteMandat, lignes: lignesMandat },
+    ...(tauxGestion === null ? {} : { tauxGestion }),
     gestion: {
       enGestionBien, zone,
       bareme: b === null ? null : { depuis: b.depuis, tarifZone: b[champ], tarifEdl: b.etatDesLieux },

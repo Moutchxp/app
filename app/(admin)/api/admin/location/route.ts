@@ -89,6 +89,7 @@ import { calculHonorairesDuBien } from '../../../../lib/location/honorairesPropr
 import { ligneJournalEchec } from '../../../../lib/location/issueEnregistrement';
 // 🔴 Arno (26/10/2026, 430) — le bien « rentré occupé » et le bail du locataire en place.
 import { bauxEnPlace, marquerBailEnPlace, rentreOccupeDisponible, rentreOccupeDuBien } from '../../../../lib/location/rentreOccupeRepo';
+import { tauxGestionParDefaut } from '../../../../lib/location/tauxGestionBienRepo';
 import { motifExclusiviteAdresse } from '../../../../lib/gestion/adresseCoproExclusivite';
 
 /**
@@ -355,6 +356,8 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 Arno (26/10/2026, 430) — la question « loué à la prise en gestion ? » est-elle enregistrable ; la réponse d'un bien ; les baux
     // des locataires en place d'un locataire ou d'un bien (mention de la fiche) — LECTURE SEULE.
     if (p('rentreOccupeDisponible') !== null) return Response.json({ etat: 'ok', data: await rentreOccupeDisponible() }, { headers: ENTETES });
+    // 🔴🔴 Arno (13/12/2026) — le taux de gestion pré-rempli de « Nouveau bien » (réglage de l'agence) ; `disponible` : la migration 555.
+    if (p('tauxGestionDefaut') !== null) return Response.json({ etat: 'ok', data: await tauxGestionParDefaut() }, { headers: ENTETES });
     const idOccupe = identifiant(p('rentreOccupe'));
     if (idOccupe !== null) return Response.json({ etat: 'ok', data: await rentreOccupeDuBien(idOccupe) }, { headers: ENTETES });
     const enPlaceLoc = identifiant(p('bauxEnPlaceLocataire'));
@@ -1161,6 +1164,8 @@ function saisieBienDuCorps(corps: Record<string, unknown>): Parameters<typeof cr
     ...(corps.confirmeMandat === true ? { confirmeMandat: true } : {}),
     // 🔴 Arno (26/10/2026, 430) — « Le bien est-il loué au moment de la prise en gestion ? » et la date du mandat (Oui).
     ...(corps.entreOccupe !== undefined ? { entreOccupe: corps.entreOccupe, dateMandat: corps.dateMandat } : {}),
+    // 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion (pré-rempli au réglage de l'agence, 4,5 % HT par défaut).
+    ...(corps.tauxGestion !== undefined ? { tauxGestion: corps.tauxGestion } : {}),
   };
 }
 

@@ -16,6 +16,7 @@ import { CSS_EDITION_ENCART, useRelectureBien, useVersionBien } from './EditionE
 import { adresseModifier } from '../../../../lib/gestion/ficheBienAdresses';
 import { avecRetour } from '../../../../lib/navigation/retour';
 import { retourDeLaPage } from '../_composants/NavigationRetour';
+import { ANCRE_TAUX_GESTION, mentionOrigineTaux, motTauxGestion, suiteTauxGestion, type LigneTauxGestion } from '../../../../lib/location/tauxGestionBien';
 
 /**
  * ══ 🔴🔴 FICHE BIEN — L'ENCART : UN RÉSUMÉ TOUJOURS VISIBLE, UN DÉTAIL DÉPLIABLE (Arno, 20/10/2026) ═══════════════════════════
@@ -48,6 +49,26 @@ function Groupe({ titre, cle, vide, children }: { titre: string; cle: string; vi
       {vide ? <p className="rb-vide" data-rb-vide={cle}>{rien()}</p> : <dl className="ann-champs">{children}</dl>}
     </section>
   );
+}
+
+/**
+ * 🔴🔴 Arno (13/12/2026) — LA LIGNE « TAUX DE GESTION » sous « Mandat de gestion » : « 4,16 % HT — sur charges comprises — soit 54,08 € HT /
+ * mois » (le taux du bail en cours, sinon la proposition de la Location, dite en petit) ; une annexe rattachée : « sans objet ». Le petit
+ * « Modifier » mène à la page « Modifier », sur le champ (le même geste que le « Modifier » de l'encart, avec son récapitulatif).
+ */
+function LigneTauxGestionFiche({ l, modifier }: { l: LigneTauxGestion; modifier: string | null }) {
+  if (l.annexeDe !== null) {
+    return (<><dt>Taux de gestion</dt>
+      <dd data-rb="taux-gestion" data-taux-sans-objet>sans objet <span className="rb-note">— annexe comptée avec son logement ({l.annexeDe.libelle})</span></dd></>);
+  }
+  if (l.taux === null) return null;
+  const mention = mentionOrigineTaux(l.taux.origine);
+  // Le texte et le « Modifier » côte à côte (le lien passe dessous s'il manque de place) ; le montant ne se coupe pas (« soit 54,08 € HT / mois »).
+  return (<><dt>Taux de gestion</dt>
+    <dd data-rb="taux-gestion" data-taux-origine={l.taux.origine} className="rb-taux">
+      <span className="rb-taux-texte">{motTauxGestion(l.taux)} — <span className="rb-insecable">{suiteTauxGestion(l.taux)}</span>
+        {mention !== null && <span className="rb-note" data-taux-mention> · {mention}</span>}</span>
+      {modifier !== null && <>{' '}<a className="rb-lien rb-modifier-taux" href={modifier} data-modifier-taux>Modifier</a></>}</dd></>);
 }
 
 // `ouvrir` reste dans la signature (appelants inchangés) : depuis le retrait de « Location en cours », l'encart n'ouvre plus de fiche.
@@ -199,11 +220,19 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
                 <dd data-rb="charges-copro">{co.chargesCopro === null ? rien() : PAYEES_PAR[co.chargesCopro]}</dd></>}
               {(lr.avecComplements || co?.agApplicable === true) && <><dt>Dernière AG</dt><dd data-rb="derniere-ag">{co?.derniereAg ? formaterDateIso(co.derniereAg) : rien('non renseignée')}</dd></>}
             </Groupe>
-            {/* Arno (21/10/2026, 397) — le mandat (gestion ou transaction locative, selon « Bien en gestion ? ») : seulement s'il est connu. */}
-            {r.mandat ? (
+            {/* Arno (21/10/2026, 397) — le mandat (gestion ou transaction locative, selon « Bien en gestion ? ») : seulement s'il est connu.
+                🔴🔴 Arno (13/12/2026) — et, pour un bien EN GESTION, la ligne « Taux de gestion » dessous : le groupe paraît alors même sans n° de
+                mandat connu (« non renseigné »). Un bien non géré : rien ne change. */}
+            {r.mandat || r.tauxGestion?.gere === true ? (
               <Groupe titre="Mandat" cle="mandat" vide={false}>
-                <dt>{r.mandat.sorte === 'gestion' ? 'Mandat de gestion' : 'Mandat de transaction locative'}</dt>
-                <dd data-rb="mandat" className="rb-liste">{r.mandat.lignes.map((l, i) => <span key={`${i}-${l}`}>{l.replace(/^Mandat de (gestion|transaction locative) ?/, '').replace(/^, /, '') || l}</span>)}</dd>
+                {r.mandat ? (<>
+                  <dt>{r.mandat.sorte === 'gestion' ? 'Mandat de gestion' : 'Mandat de transaction locative'}</dt>
+                  <dd data-rb="mandat" className="rb-liste">{r.mandat.lignes.map((l, i) => <span key={`${i}-${l}`}>{l.replace(/^Mandat de (gestion|transaction locative) ?/, '').replace(/^, /, '') || l}</span>)}</dd>
+                </>) : (<><dt>Mandat de gestion</dt><dd data-rb="mandat">{rien()}</dd></>)}
+                {r.tauxGestion?.gere === true && (
+                  <LigneTauxGestionFiche l={r.tauxGestion}
+                    modifier={modifiable && r.tauxGestion.modifiable ? `${avecRetour(adresseModifier(f.id, depuisLaLocation), retourDeLaPage())}#${ANCRE_TAUX_GESTION}` : null} />
+                )}
               </Groupe>
             ) : null}
             {!parking && (
@@ -254,4 +283,7 @@ export const CSS_RESUME_BIEN = `
 .rb-liste{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .rb-commentaire{white-space:pre-wrap;overflow-wrap:anywhere}
 .rb-lien{display:inline-flex;align-items:center;min-height:44px;font-weight:600;color:var(--color-svv-ink);text-decoration:underline;cursor:pointer}
+.rb-taux{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px}
+.rb-taux-texte{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}
+.rb-insecable{white-space:nowrap}
 `;

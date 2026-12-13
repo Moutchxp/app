@@ -3,11 +3,13 @@ import { annuaireModifiableDisponible, honorairesGestionDisponible } from './sch
 import { sqlPersonneVivante } from './personneVivanteSql';
 import type { Auteur } from './gestes';
 import {
-  proposerTaux, tvaEnVigueur, verifierConditions,
+  tvaEnVigueur, verifierConditions,
   type BaseHonoraires, type ConditionsLocation, type LocationAffichee, type LocationPourHonoraires,
 } from './honorairesGestion';
 import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
 import { bailDisponible, sqlConditionsDe } from '../location/bailRepo';
+import { choisirTauxPropose } from '../location/tauxGestionBien';
+import { sqlTauxPropreDuBien, tauxBienDisponible } from '../location/tauxGestionBienSchema';
 
 /**
  * ══ 🔴🔴 LOT L1 — LE DÉPÔT DES HONORAIRES DE GESTION. IMPUR (base). ════════════════════════════════════════════════
@@ -59,11 +61,14 @@ export async function locationsAffichees(occupationIds: readonly number[]): Prom
   const reglages = await lireReglages();
   // Arno (20/10/2026, 393) : le loyer de départ est celui du BAIL — lu par le bail, partagé par ses colocataires.
   const avecBail = await bailDisponible();
+  // 🔴 Arno (13/12/2026) — le taux fixé sur la fiche du bien quand il n'avait pas de locataire (migration 555) : proposé s'il est plus
+  // récent que la location précédente — la règle UNIQUE de la Location (`choisirTauxPropose`, comme `propositionDuBien`).
+  const avec555 = await tauxBienDisponible();
   const { rows } = await query<{
     occupation_id: string; loyer_hc: string | null; provisions: string | null; taux_gestion_ht: string | null;
     base: BaseHonoraires | null; origine: 'saisie' | 'reprise' | null; saisi_le: string | null;
     saisi_par_libelle: string | null; versions: number; taux_wippimmo: string | null; taux_precedent: string | null;
-    aujourdhui: string; partage: string[] | null;
+    aujourdhui: string; partage: string[] | null; bien_taux: string | null; bien_base: string | null; bien_plus_recent: boolean | null;
   }>(
     `SELECT o.id::text AS occupation_id, c.loyer_hc::text, c.provisions::text, c.taux_gestion_ht::text, c.base,
             c.origine, c.saisi_le::text, c.saisi_par_libelle,
@@ -73,6 +78,7 @@ export async function locationsAffichees(occupationIds: readonly number[]): Prom
                             WHERE o3.bail_id = o.bail_id AND o3.locataire_id <> o.locataire_id)` : 'NULL::text[]'} AS partage,
             lo.taux_honos_wippimmo::text AS taux_wippimmo,
             pr.taux_gestion_ht::text AS taux_precedent,
+            tb.bien_taux, tb.bien_base, (tb.bien_le IS NOT NULL AND (pr.saisi_le IS NULL OR tb.bien_le >= pr.saisi_le)) AS bien_plus_recent,
             (${SQL_AUJOURDHUI_PARIS})::text AS aujourdhui
        FROM gestion_annuaire_occupation o
        LEFT JOIN gestion_annuaire_lot lo ON lo.id = o.lot_id
@@ -80,10 +86,10 @@ export async function locationsAffichees(occupationIds: readonly number[]): Prom
          SELECT * FROM gestion_location_conditions x WHERE ${sqlConditionsDe('x', 'o', avecBail)} ORDER BY x.id DESC LIMIT 1
        ) c ON true
        LEFT JOIN LATERAL (
-         SELECT y.taux_gestion_ht
+         SELECT y.taux_gestion_ht, y.saisi_le
            FROM gestion_annuaire_occupation o2
            JOIN LATERAL (
-             SELECT z.taux_gestion_ht FROM gestion_location_conditions z
+             SELECT z.taux_gestion_ht, z.saisi_le FROM gestion_location_conditions z
               WHERE ${sqlConditionsDe('z', 'o2', avecBail)} ORDER BY z.id DESC LIMIT 1
            ) y ON true
           WHERE o2.lot_id = o.lot_id AND o2.id <> o.id${avecBail ? ' AND o2.bail_id IS DISTINCT FROM o.bail_id' : ''}
@@ -91,6 +97,7 @@ export async function locationsAffichees(occupationIds: readonly number[]): Prom
           ORDER BY o2.entree DESC NULLS LAST, o2.id DESC
           LIMIT 1
        ) pr ON o.lot_id IS NOT NULL
+       LEFT JOIN LATERAL (SELECT ${sqlTauxPropreDuBien('o.lot_id', avec555)}) tb ON true
       WHERE o.id = ANY($1::bigint[])`, [occupationIds]);
   for (const r of rows) {
     const conditions: ConditionsLocation | null = r.taux_gestion_ht === null || r.base === null || r.origine === null
@@ -99,14 +106,17 @@ export async function locationsAffichees(occupationIds: readonly number[]): Prom
         loyerHc: num(r.loyer_hc), provisions: num(r.provisions), tauxHt: Number(r.taux_gestion_ht), base: r.base,
         origine: r.origine, saisiLe: r.saisi_le ?? '', saisiPar: r.saisi_par_libelle ?? '',
       };
+    const bienTaux = num(r.bien_taux);
+    const propose = choisirTauxPropose({
+      bien: bienTaux === null ? null : { tauxHt: bienTaux, base: r.bien_base === 'hc' ? 'hc' : 'cc' }, bienPlusRecent: r.bien_plus_recent === true,
+      precedente: num(r.taux_precedent), wippimmo: num(r.taux_wippimmo), reglage: { tauxHt: reglages.tauxDefautHt, base: reglages.baseDefaut },
+    });
     out.set(Number(r.occupation_id), {
       occupationId: Number(r.occupation_id),
       conditions,
       versions: r.versions,
-      tauxPropose: proposerTaux({
-        precedent: num(r.taux_precedent), wippimmo: num(r.taux_wippimmo), reglage: reglages.tauxDefautHt,
-      }),
-      baseProposee: reglages.baseDefaut,
+      tauxPropose: { taux: propose.tauxHt, source: propose.origine },
+      baseProposee: propose.base,
       tvaPct: tvaEnVigueur(reglages.tva, r.aujourdhui),
       partageAvec: r.partage ?? [],
     });

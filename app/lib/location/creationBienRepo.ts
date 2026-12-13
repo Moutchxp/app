@@ -29,6 +29,8 @@ import { verifierMandat, sorteDuBien } from './mandatBien';
 import { enregistrerMandatDans } from './mandatBienRepo';
 // 🔴 Arno (26/10/2026, 430) — « Le bien est-il loué au moment de la prise en gestion ? » (module PUR).
 import { dateFr, verifierRentreOccupe } from './rentreOccupe';
+import { verifierTauxSaisi } from './tauxGestionBien';
+import { ecrireTauxALaCreation } from './tauxGestionBienRepo';
 import { adresseDuLot, digicodeImmeubleDisponible, enregistrerDigicodeDans, lireDigicodeAdresse, lireDigicodeDuLot } from './digicodeImmeubleRepo';
 import { digicodesUnifiesDisponibles, RefusDigicode } from '../gestion/digicodesRepo';
 import { ecrireDigicodesDuBien, rattacherAnnexeALaCopropriete, rattacherBienALaCoproprieteDeSonAdresse, realignerBatimentDuBien } from '../gestion/digicodesBienRepo';
@@ -301,6 +303,8 @@ async function insererLot(q: RequeteTx, proprietaires: { id: number; nom: string
 type SaisieBienComplete = SaisieBien & {
   contacts?: ContactSaisi[]; syndic?: SyndicDuBien | null; contactsExistants?: number[]; mandat?: unknown; confirmeDoublon?: boolean;
   entreOccupe?: unknown; dateMandat?: unknown; confirmeMandat?: boolean;
+  /** 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion ({ tauxHt, base }), pré-rempli au réglage de l'agence. */
+  tauxGestion?: unknown;
 };
 type IssueBien = Issue<{ logementId: number; annexes: number[]; contacts: number; contactsRefus: string | null; syndicRefus: string | null; agRefus: string | null; entretienRefus: string | null;
   mandatRefus?: string | null }>;
@@ -335,6 +339,8 @@ async function creerBienInterne(s: SaisieBien & {
   /** 🔴 Arno (26/10/2026, 430) — loué au moment de la prise en gestion (Oui / Non) et, si Oui, la date du mandat de gestion. */
   entreOccupe?: unknown;
   dateMandat?: unknown;
+  /** 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion ({ tauxHt, base }) ; absent : rien n'est écrit (la proposition de toujours). */
+  tauxGestion?: unknown;
 }, auteur: Auteur):
   Promise<Issue<{ logementId: number; annexes: number[]; contacts: number; contactsRefus: string | null; syndicRefus: string | null; agRefus: string | null; entretienRefus: string | null;
     mandatRefus?: string | null }> | IssueDoublon | IssueMandatAConfirmer> {
@@ -361,6 +367,10 @@ async function creerBienInterne(s: SaisieBien & {
   const vm = verifierMandat(s.mandat);
   if (!vm.ok) return { etat: 'refus', motif: vm.motif };
   const mandatChoisi = vm.mandat !== null && vm.mandat.sorte === sorteDuBien(typeof s.enGestion === 'boolean' ? s.enGestion : true) ? vm.mandat : null;
+  /* 🔴🔴 Arno (13/12/2026) — « chaque bien indépendamment, avec un taux par défaut à 4,5 % HT » : le TAUX DE GESTION d'un bien EN GESTION
+     (le champ pré-rempli au réglage de l'agence), vérifié avant toute écriture ; un bien en location seule n'en a pas (ignoré). */
+  const vt = v.enGestion && s.tauxGestion !== undefined && s.tauxGestion !== null ? verifierTauxSaisi(s.tauxGestion) : null;
+  if (vt !== null && !vt.ok) return { etat: 'refus', motif: vt.motif };
   /* 🔴 Arno (26/10/2026, 430) — RENTRÉ OCCUPÉ : vérifié avant toute écriture. Oui ⇒ la gestion entre dans le suivi à la DATE DU MANDAT
      (date d'effet de la transition de création, `statut_bien_depuis`) ; cette date est aussi celle du mandat de gestion des propriétaires
      (le champ existant, migration 397) quand elle n'y est pas déjà saisie. Non ⇒ rien ne change (la date de création de la fiche). */
@@ -504,6 +514,8 @@ async function creerBienInterne(s: SaisieBien & {
         if (parBien) await ecrireMandatDuBien(q, logementId, mandat, ids, confirmeMandat, auteur, 'à la création du bien (« Nouveau bien »)');
         else mandatRefus = await enregistrerMandatDans(q, ids, mandat, logementId, auteur);
       }
+      // 🔴🔴 (Arno, 13/12/2026) le taux de gestion, SUR LE BIEN (il n'a pas encore de bail), dans la même transaction, et sa ligne d'Historique
+      if (vt !== null && vt.ok) await ecrireTauxALaCreation(q, logementId, { tauxHt: vt.tauxHt, base: vt.base }, auteur);
       const annexes: number[] = [];
       for (const [i, a] of v.annexes.entries()) {
         // « Même adresse » (par défaut) : l'annexe hérite de l'adresse du logement / local. « Autre adresse » : la sienne.

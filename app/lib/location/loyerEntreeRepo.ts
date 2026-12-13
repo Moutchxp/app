@@ -1,10 +1,10 @@
 import { query, type RequeteTx } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
 import { honorairesGestionDisponible } from '../gestion/schema';
-import { enregistrerConditions, lireReglages } from '../gestion/honorairesGestionRepo';
-import { proposerTaux } from '../gestion/honorairesGestion';
+import { enregistrerConditions } from '../gestion/honorairesGestionRepo';
 import { enCentimes, eurosExacts, type LoyerMensuel } from './conditionsEntree';
 import { bailDisponible, sqlConditionsDe } from './bailRepo';
+import { propositionDuBien } from './tauxGestionBienRepo';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE LOYER MENSUEL À L'ENTRÉE (Arno, 20/10/2026). IMPUR (base). ════════════════════════════════════
@@ -15,8 +15,9 @@ import { bailDisponible, sqlConditionsDe } from './bailRepo';
  *
  * 🔴 UNE SEULE OCCUPATION PORTE LE LOYER (la règle de l'écran « Honoraires de gestion » : « le loyer se saisit sur UNE carte ;
  *    les autres occupations du même lot, à la même date d'entrée, sont COUVERTES ») : celle du logement, au premier locataire.
- *    Le taux de gestion et la base que la table exige sont ceux que la carte PROPOSE (location précédente du lot › taux
- *    WIPPIMMO › réglage agence ; base du réglage agence) — modifiables ensuite sur la carte.
+ *    Le taux de gestion et la base que la table exige sont ceux que la Location PROPOSE (`propositionDuBien` : le taux fixé sur la
+ *    fiche du bien s'il est plus récent › location précédente du lot › taux WIPPIMMO › réglage agence) — modifiables ensuite, sur la
+ *    carte ou sur la ligne « Taux de gestion » de la fiche (Arno, 13/12/2026).
  * 🔴 Sans la migration 370, rien n'est lu ni écrit : l'écran le dit.
  */
 
@@ -49,23 +50,21 @@ export async function loyerDesOccupations(occupationIds: readonly number[]): Pro
   return r === undefined ? null : { principal: enCentimes(r.loyer) ?? null, provisions: enCentimes(r.provisions) ?? null };
 }
 
-/** Le taux et la base que la carte « Location » proposerait pour ce lot (la même règle, `proposerTaux`). */
+/**
+ * Le taux et la base que la carte « Location » proposerait pour ce lot. 🔴 Arno (13/12/2026) : la règle UNIQUE `propositionDuBien` — le taux
+ * fixé sur la fiche du bien quand il n'avait pas de locataire (s'il est plus récent que la location précédente), puis la location précédente
+ * du lot, WIPPIMMO, le réglage de l'agence.
+ */
 async function tauxEtBaseProposes(q: RequeteTx, lotId: number, occupationId: number): Promise<{ taux: number; base: 'cc' | 'hc' }> {
-  const reglages = await lireReglages(q);
   const avecBail = await bailDisponible();
-  const { rows } = await q<{ precedent: string | null; wippimmo: string | null; actuel: string | null; base_actuelle: string | null }>(
-    `SELECT (SELECT y.taux_gestion_ht::text FROM gestion_annuaire_occupation o2
-               JOIN LATERAL (SELECT z.taux_gestion_ht FROM gestion_location_conditions z WHERE ${sqlConditionsDe('z', 'o2', avecBail)} ORDER BY z.id DESC LIMIT 1) y ON true
-              WHERE o2.lot_id = $1 AND o2.id <> $2${avecBail ? ' AND o2.bail_id IS DISTINCT FROM (SELECT bail_id FROM gestion_annuaire_occupation WHERE id = $2)' : ''}
-              ORDER BY o2.entree DESC NULLS LAST, o2.id DESC LIMIT 1) AS precedent,
-            (SELECT taux_honos_wippimmo::text FROM gestion_annuaire_lot WHERE id = $1) AS wippimmo,
-            (SELECT x.taux_gestion_ht::text FROM gestion_location_conditions x, gestion_annuaire_occupation o WHERE o.id = $2 AND ${sqlConditionsDe('x', 'o', avecBail)} ORDER BY x.id DESC LIMIT 1) AS actuel,
-            (SELECT x.base FROM gestion_location_conditions x, gestion_annuaire_occupation o WHERE o.id = $2 AND ${sqlConditionsDe('x', 'o', avecBail)} ORDER BY x.id DESC LIMIT 1) AS base_actuelle`, [lotId, occupationId]);
+  const { rows } = await q<{ actuel: string | null; base_actuelle: string | null }>(
+    `SELECT (SELECT x.taux_gestion_ht::text FROM gestion_location_conditions x, gestion_annuaire_occupation o WHERE o.id = $1 AND ${sqlConditionsDe('x', 'o', avecBail)} ORDER BY x.id DESC LIMIT 1) AS actuel,
+            (SELECT x.base FROM gestion_location_conditions x, gestion_annuaire_occupation o WHERE o.id = $1 AND ${sqlConditionsDe('x', 'o', avecBail)} ORDER BY x.id DESC LIMIT 1) AS base_actuelle`, [occupationId]);
   const r = rows[0];
-  // Une location qui a déjà ses conditions garde son taux et sa base ; sinon, ce que la carte propose.
+  // Une location qui a déjà ses conditions garde son taux et sa base ; sinon, ce que la Location propose.
   if (r?.actuel != null) return { taux: Number(r.actuel), base: r.base_actuelle === 'hc' ? 'hc' : 'cc' };
-  const t = proposerTaux({ precedent: r?.precedent == null ? null : Number(r.precedent), wippimmo: r?.wippimmo == null ? null : Number(r.wippimmo), reglage: reglages.tauxDefautHt });
-  return { taux: t.taux, base: reglages.baseDefaut };
+  const p = await propositionDuBien(q, lotId, occupationId);
+  return { taux: p.tauxHt, base: p.base };
 }
 
 /**

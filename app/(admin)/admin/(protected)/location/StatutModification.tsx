@@ -7,6 +7,8 @@ import { LIBELLE_MANDAT, type Mandat, type SorteMandat } from '../../../../lib/l
 import { aujourdhuiParis } from '../../../../lib/location/reglagesDpe';
 import type { StatutLu, TransitionSaisie } from '../../../../lib/location/ficheBienEntiere';
 import { CSS_PASTILLE_STATUT, CSS_STATUT_DU_BIEN, PastilleStatut } from '../gestion/StatutDuBien';
+import { ChampsTauxGestion, type SaisieTauxGestion } from './ChampsTauxGestion';
+import type { TauxDuBien } from '../../../../lib/location/tauxGestionBien';
 
 /**
  * ══ 🔴🔴 « STATUT DU BIEN » DANS « MODIFIER » LA FICHE ENTIÈRE (Arno, 23/10/2026) ═══════════════════════════════════════════════════
@@ -17,7 +19,7 @@ import { CSS_PASTILLE_STATUT, CSS_STATUT_DU_BIEN, PastilleStatut } from '../gest
  * futur), un motif facultatif, le mandat proposé facultatif. Ce qu'elle fera du dossier Drive est DIT (`LIBELLE_DESTINATION`) :
  * le mécanisme existant le déplace, rien d'autre. Une annexe rattachée suit son bien principal : aucun choix, la fiche le dit.
  */
-export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, mandatBien = null }: {
+export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, mandatBien = null, taux = null }: {
   numero: number;
   lu: StatutLu | null;
   mandat: { sorte: 'gestion' | 'transaction'; lignes: string[] } | null;
@@ -28,6 +30,11 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
    * son bien ») ; `null` : sans la 492, une annexe rattachée, ou un statut sans mandat (ancienne gestion : lecture seule).
    */
   mandatBien?: { sorte: SorteMandat; valeur: Mandat; lu: { gestion: Mandat; transaction: Mandat; signalements: string[] }; onChange: (m: Mandat) => void } | null;
+  /**
+   * 🔴🔴 Arno (13/12/2026) — le TAUX DE GESTION du bien, modifiable ici (un bien en gestion, hors annexe rattachée) ; le taux actuel rappelé
+   * dessous. `null` : pas de champ. Caché quand un changement de statut est choisi (le taux n'est alors pas envoyé).
+   */
+  taux?: { actuel: TauxDuBien; valeur: SaisieTauxGestion; onChange: (v: SaisieTauxGestion) => void; refus: string | null } | null;
 }) {
   const id = useId();
   if (lu === null) return null;
@@ -63,6 +70,15 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
             <input type="date" value={mandatBien.valeur.signeLe ?? ''} data-mandat-bien-date
               onChange={(e) => mandatBien.onChange({ ...mandatBien.valeur, signeLe: e.target.value === '' ? null : e.target.value })} /></label>
           <p className="sdb-rappel" style={{ margin: 0 }}>Un même n° ne couvre que les biens d’un même propriétaire (exactement les mêmes propriétaires).</p>
+        </fieldset>
+      )}
+      {taux !== null && valeur === null && (
+        <fieldset className="sdb-mandat" data-taux-gestion-bien>
+          <legend>Taux de gestion du bien</legend>
+          <ChampsTauxGestion valeur={taux.valeur} onChange={taux.onChange} actuel={taux.actuel} refus={taux.refus} classeChamp="sdb-champ" ancre />
+          <p className="sdb-rappel" style={{ margin: 0 }} data-taux-gestion-rappel>{taux.actuel.loue
+            ? 'Il s’applique au bail en cours (la carte « Loyer de départ et taux de gestion ») et à tous les tableaux ; l’ancien taux est gardé.'
+            : 'Bien sans locataire : ce taux sera proposé au bail suivant ; l’ancien est gardé.'}</p>
         </fieldset>
       )}
       {mandatBien !== null && mandatBien.lu.signalements.map((x) => <p key={x} role="status" data-mandat-signalement

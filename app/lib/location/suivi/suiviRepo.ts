@@ -31,8 +31,7 @@ import { passageInterneDisponible, passerEnInterne, type IssuePassage } from './
 /** 422 — « Passer en interne » peut-il s'enregistrer (date du passage, entité de journal) ? */
 export const passageDisponible = (): Promise<boolean> => passageInterneDisponible(query);
 import { honorairesGestionDisponible } from '../../gestion/schema';
-import { lireReglages } from '../../gestion/honorairesGestionRepo';
-import { proposerTaux } from '../../gestion/honorairesGestion';
+import { propositionDuBien } from '../tauxGestionBienRepo';
 import { bailDisponible } from '../bailRepo';
 import { origineDuBien } from '../origineProprietaireRepo';
 import { lireRegleAnnexes, principalDeLAnnexe } from './annexesGestionRepo';
@@ -90,7 +89,8 @@ export function commissionGestionDisponible(): Promise<boolean> {
 
 /**
  * 413 — LE TAUX DE GESTION HT DU BIEN (en %, ex. 4,5) : celui des conditions du bail s'il en a (écrites à l'entrée du locataire),
- * sinon ce que la carte « Location » propose — location précédente du lot › taux WIPPIMMO › réglage agence (`proposerTaux`).
+ * sinon ce que la Location propose — 🔴 Arno (13/12/2026) la règle UNIQUE `propositionDuBien` : le taux fixé sur la fiche du bien quand il
+ * n'avait pas de locataire (s'il est plus récent) › location précédente du lot › taux WIPPIMMO › réglage agence.
  * null : sans la migration 370 (rien n'est inventé).
  */
 export async function tauxGestionDuBien(q: typeof query, lotId: number, bailId: number | null): Promise<number | null> {
@@ -104,14 +104,7 @@ export async function tauxGestionDuBien(q: typeof query, lotId: number, bailId: 
     // 🔴 Arno (30/11/2026) — un bail dont les conditions ne portent PAS de taux (NULL) prend la proposition de la carte, jamais « 0 % ».
     if (rows[0] !== undefined && rows[0].t !== null) return Number(rows[0].t);
   }
-  const { rows } = await q<{ precedent: string | null; wippimmo: string | null }>(
-    `SELECT (SELECT x.taux_gestion_ht::text FROM gestion_annuaire_occupation o
-               JOIN gestion_location_conditions x ON ${avecBail ? '(x.bail_id = o.bail_id OR (o.bail_id IS NULL AND x.occupation_id = o.id))' : 'x.occupation_id = o.id'}
-              WHERE o.lot_id = $1 ORDER BY o.entree DESC NULLS LAST, x.id DESC LIMIT 1) AS precedent,
-            (SELECT taux_honos_wippimmo::text FROM gestion_annuaire_lot WHERE id = $1) AS wippimmo`, [lotId]);
-  const r = rows[0];
-  const reglages = await lireReglages(q);
-  return proposerTaux({ precedent: r?.precedent == null ? null : Number(r.precedent), wippimmo: r?.wippimmo == null ? null : Number(r.wippimmo), reglage: reglages.tauxDefautHt }).taux;
+  return (await propositionDuBien(q, lotId, null)).tauxHt;
 }
 
 /**

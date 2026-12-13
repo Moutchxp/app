@@ -12,6 +12,8 @@ import { detacherAnnexe } from './entretienAnnexeRepo';
 import { sortirDuPortefeuille } from './portefeuilleRepo';
 import { avecMail } from './mailPortefeuilleRepo';
 import { resumeDuBien } from './resumeBienRepo';
+import { enregistrerTauxDuBien, refusTauxDuBien } from './ligneTauxGestionRepo';
+import type { LigneTauxGestion } from './tauxGestionBien';
 import { GROUPES_FICHE, type ValeursEncart } from './encartBien';
 import { withTransaction } from '../db/client';
 import { digicodesUnifiesDisponibles, RefusDigicode } from '../gestion/digicodesRepo';
@@ -60,6 +62,11 @@ export interface LectureFiche {
    * annexe rattachée (elle porte le n° de son logement, sans champ propre).
    */
   mandatBien?: { gestion: Mandat; transaction: Mandat; signalements: string[] } | null;
+  /**
+   * 🔴🔴 Arno (13/12/2026) — le TAUX DE GESTION du bien, modifiable ici (« Modifier » de la carte) : la ligne de la fiche (`lireLigneTauxGestion`) ;
+   * `null` : la lecture a échoué ou la migration 370 manque (pas de champ).
+   */
+  tauxGestion?: LigneTauxGestion | null;
 }
 
 const t = (v: string | number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
@@ -101,7 +108,8 @@ export async function lireFicheEntiere(id: number): Promise<Issue<LectureFiche>>
   const annexeRattachee = l.data.publique.statut?.suitLot != null;
   const mb = annexeRattachee ? undefined : (await mandatsDesBiens([id]))[0];
   return { etat: 'ok', data: { ...l.data.publique, proprietaires: (r?.proprietaires ?? []).map((p) => p.nom), mandat: r?.mandat ?? null,
-    mandatBien: mb === undefined ? null : { gestion: mb.gestion, transaction: mb.transaction, signalements: mb.signalements } } };
+    mandatBien: mb === undefined ? null : { gestion: mb.gestion, transaction: mb.transaction, signalements: mb.signalements },
+    tauxGestion: r?.tauxGestion ?? null } };
 }
 
 /** La seule empreinte (la mise à jour automatique de la fiche ouverte la compare, toutes les quelques secondes). */
@@ -193,6 +201,13 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
     if (d.etat === 'refus') return { etat: 'refus', motif: d.motif };
     if (d.etat === 'a_confirmer') return { etat: 'mandat_a_confirmer', motif: d.motif };
   }
+  /* 🔴🔴 (Arno, 13/12/2026) LE TAUX DE GESTION DU BIEN (« Modifier » de la carte) : contrôlé AVANT toute écriture — un bien qui n'est pas en
+     gestion, une annexe rattachée, une saisie illisible : refus, rien n'est écrit. Absent de la saisie : le taux n'est pas touché. */
+  const tauxSaisi = brut.tauxGestion !== undefined && brut.tauxGestion !== null ? brut.tauxGestion : null;
+  if (tauxSaisi !== null) {
+    const r = await refusTauxDuBien(id, tauxSaisi);
+    if (r !== null) return { etat: 'refus', motif: r };
+  }
   // 🔴🔴 (« Digicodes unifiés », lot 4) le bâtiment choisi au menu et les premières valeurs des digicodes : par le chemin serveur unique, d'abord
   // (un refus — numérotation non confirmée, code déjà connu — arrête tout, rien d'autre n'est écrit)
   const digicodesBien = (await digicodesUnifiesDisponibles()) ? validerDigicodesBien(brut.digicodesBien) : null;
@@ -230,11 +245,23 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
     if (m instanceof MandatRefuse) return { etat: 'refus', motif: m.message };
     mandatFait = m;
   }
+  // 🔴🔴 (Arno, 13/12/2026) le taux de gestion : par son chemin unique (le bail en cours, ou la ligne du bien sans locataire), journalisé
+  let tauxFait = false;
+  if (tauxSaisi !== null) {
+    const r = await enregistrerTauxDuBien(id, tauxSaisi, auteur, 'à « Modifier le bien »');
+    if (r.etat !== 'ok') {
+      const motif = r.etat === 'refus' ? r.motif : 'Le taux de gestion n’a pas pu être enregistré.';
+      const deja = [...(digicodesFaits ? ['bâtiment et digicodes'] : []), ...(pvFaits > 0 ? ['PV d’AG'] : []), ...(mandatFait ? ['mandat du bien'] : [])];
+      return { etat: 'refus', motif: deja.length === 0 ? motif : `${motif} Ont été enregistrés : ${deja.join(', ')}.` };
+    }
+    tauxFait = r.data.change;
+  }
   const changements = changementsFiche(lu, s);
   const notesPv = [...(pvFaits > 0 ? [`${pvFaits === 1 ? 'PV d’AG enregistré' : `${pvFaits} PV d’AG enregistrés`} dans la copropriété.`] : []),
-    ...(mandatFait ? ['Mandat du bien enregistré.'] : [])];
+    ...(mandatFait ? ['Mandat du bien enregistré.'] : []), ...(tauxFait ? ['Taux de gestion enregistré.'] : [])];
   if (changements.length === 0) return { etat: 'ok', data: { changements, notes: [...(digicodesFaits ? ['Bâtiment et digicodes enregistrés.'] : []), ...notesPv] } };
-  const faits: string[] = [...(digicodesFaits ? ['bâtiment et digicodes'] : []), ...(pvFaits > 0 ? ['PV d’AG'] : []), ...(mandatFait ? ['mandat du bien'] : [])];
+  const faits: string[] = [...(digicodesFaits ? ['bâtiment et digicodes'] : []), ...(pvFaits > 0 ? ['PV d’AG'] : []), ...(mandatFait ? ['mandat du bien'] : []),
+    ...(tauxFait ? ['taux de gestion'] : [])];
   const notes: string[] = [...notesPv];
   const partiel = (motif: string): IssueFiche => ({ etat: 'refus', motif: faits.length === 0 ? motif : `${motif} Ont été enregistrés : ${faits.join(', ')}.` });
 
