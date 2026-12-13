@@ -101,7 +101,7 @@ describe('🔴🔴 le bouton est sur la ligne « ÉVÉNEMENTS N », après le ti
     const titre = l.children[0];
     expect(titre.id).toBe('evb-titre');
     expect(titre.className).toBe('ann-bloc-titre');
-    expect(titre.textContent).toBe(`Événements ${enCours}`);
+    expect(titre.textContent).toBe(`Événement(s) en cours ${enCours}`);
     expect(titre.querySelector('.gst-compte')?.textContent).toBe(String(enCours));
     const b = l.children[1] as HTMLButtonElement;
     expect(b).toBe(boutons()[0]);
@@ -119,7 +119,7 @@ describe('🔴🔴 le bouton est sur la ligne « ÉVÉNEMENTS N », après le ti
   it('🔴 bien sans AUCUN événement : la ligne « ÉVÉNEMENTS 0 » s’affiche quand même, avec le bouton — et rien d’autre', async () => {
     evenements = [];
     await monterLeBloc({ onEvenementCree: vi.fn() });
-    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événements 0');
+    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événement(s) en cours 0');
     expect(enfantsDuBloc()).toEqual(['evb-ligne-titre']);
     expect(hote.querySelector('.evb-liste')).toBeNull();
     expect(hote.querySelector('[data-aucun-evenement-en-cours]')).toBeNull();
@@ -131,7 +131,7 @@ describe('🔴🔴 le bouton est sur la ligne « ÉVÉNEMENTS N », après le ti
   it('bien dont tous les événements sont clos : « Événements 0 », « Aucun événement en cours. » et l’historique — comme avant —, plus le bouton', async () => {
     evenements = [C];
     await monterLeBloc({ onEvenementCree: vi.fn() });
-    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événements 0');
+    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événement(s) en cours 0');
     expect(hote.querySelector('[data-aucun-evenement-en-cours]')?.textContent).toBe('Aucun événement en cours.');
     expect(hote.querySelector('[data-historique-evenements]')?.textContent).toContain('Historique des événements (1)');
     expect(boutons()).toHaveLength(1);
@@ -142,20 +142,20 @@ describe('🔴🔴 le bouton est sur la ligne « ÉVÉNEMENTS N », après le ti
     lecture = { attendre: new Promise<void>((ok) => { liberer = ok; }) };
     evenements = [A];
     await monterLeBloc({ onEvenementCree: vi.fn() });
-    expect(hote.querySelector('#evb-titre')?.textContent?.trim()).toBe('Événements');
+    expect(hote.querySelector('#evb-titre')?.textContent?.trim()).toBe('Événement(s) en cours');
     expect(hote.querySelector('#evb-titre .gst-compte')).toBeNull();
     expect(boutons()).toHaveLength(1);
     expect(boutons()[0].disabled).toBe(false);
     await act(async () => { liberer(); });
     await attendre();
-    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événements 1');
+    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événement(s) en cours 1');
     expect(boutons()).toHaveLength(1);
   });
 
   it.each(['panne', 'refus'] as const)('lecture impossible (%s) : la ligne et le bouton restent, AUCUN nombre n’est affirmé', async (echec) => {
     lecture = { echec };
     await monterLeBloc({ onEvenementCree: vi.fn() });
-    expect(hote.querySelector('#evb-titre')?.textContent?.trim()).toBe('Événements');
+    expect(hote.querySelector('#evb-titre')?.textContent?.trim()).toBe('Événement(s) en cours');
     expect(hote.querySelector('#evb-titre .gst-compte')).toBeNull();
     expect(boutons()).toHaveLength(1);
     expect(enfantsDuBloc()).toEqual(['evb-ligne-titre']);

@@ -44,6 +44,9 @@ import { AIDE_CREER_UN_EVENEMENT, MOT_CREER_UN_EVENEMENT, motEvenementCree } fro
  */
 const CALAGE_TOUJOURS_HORIZONTAL: { readonly current: boolean } = { current: true };
 
+/** 🔴🔴 (Arno, 13/12/2026) le titre du bloc : « Événement(s) en cours » (« Événements » jusqu'au 13/12). */
+export const MOT_TITRE_EVENEMENTS = 'Événement(s) en cours';
+
 /**
  * ⚠️ LE TYPE DU DÉTAIL VIENT DU **COMPOSANT**, ET NON DU DÉPÔT — et c'est une garde du dépôt qui l'a imposé.
  * Un premier jet écrivait `import type { CarteDetail } from '.../carteRepo'` : l'épreuve « aucun des deux
@@ -478,10 +481,12 @@ export function EvenementsDuBien({
   const historique = ordreHistorique(liste);
   /* Le nombre n'est écrit que s'il est SU : ni pendant la lecture, ni après une lecture ratée (voir `lectureRatee`). */
   const compteConnu = evenements !== null && !lectureRatee;
-  /* Le titre et son compteur : ceux d'avant, inchangés. Seul change ce qui les entoure quand le bouton est là. */
+  /* Le titre et son compteur. Seul change ce qui les entoure quand le bouton est là.
+     🔴🔴 (Arno, 13/12/2026) « renommer "événement(s)" par "Événement(s) en cours" » : le mot seulement — même style (la casse vient de
+     .ann-bloc-titre : « ÉVÉNEMENT(S) EN COURS N »), même place, même nombre : celui des événements EN COURS, comme avant. */
   const titre = (
     <h4 className="ann-bloc-titre" id="evb-titre">
-      Événements {compteConnu && <span className="gst-compte">{enCours.length}</span>}
+      {MOT_TITRE_EVENEMENTS} {compteConnu && <span className="gst-compte">{enCours.length}</span>}
     </h4>
   );
 

@@ -81,7 +81,7 @@ describe('🔴🔴 deux événements en cours sur un même bien : deux frises, l
 
   it('en cours d’abord — le plus récent en haut —, puis le clos, dans « Historique des événements »', async () => {
     await monter();
-    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événements 2');
+    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événement(s) en cours 2');
     expect(enCours().map(titre)).toEqual(['_TEST B — interphone en panne', '_TEST A — dégât des eaux']);
     const histo = hote.querySelector('[data-historique-evenements]')!;
     expect(histo.textContent).toContain('Historique des événements (1)');

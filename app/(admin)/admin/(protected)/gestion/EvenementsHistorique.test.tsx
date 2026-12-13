@@ -85,7 +85,7 @@ describe('🔴 la fiche : un événement clos quitte la liste et vit dans l’Hi
   /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : CE QUE CE CAS EXIGEAIT : « l'Historique est replié » — aucun événement clos visible à l'arrivée. */
   it('la liste ne garde que l’événement en cours (sa frise) ; le compteur dit les en cours ; l’Historique est DÉPLIÉ', async () => {
     await rendreBloc();
-    expect(q('#evb-titre')?.textContent).toBe('Événements 1');
+    expect(q('#evb-titre')?.textContent).toBe('Événement(s) en cours 1');
     expect([...container.querySelectorAll('.evb-liste:not(.evb-liste--histo) > .evb-item .evb-ref')].map((e) => e.textContent)).toEqual(['GES-2026-000001']);
     expect(q('[data-historique-evenements] .evb-histo-tete')?.textContent).toBe('▶Historique des événements (1)');
     expect(q('[data-historique-evenements] .evb-histo-tete')?.getAttribute('aria-expanded')).toBe('true');
@@ -134,7 +134,7 @@ describe('🔴 la fiche : un événement clos quitte la liste et vit dans l’Hi
     expect(lectures()).toBe(avant + 1);
     expect(etat).toHaveBeenCalled();
     // Rouvert : il revient dans la liste des en cours, et l'Historique ne le porte plus.
-    expect(q('#evb-titre')?.textContent).toBe('Événements 2');
+    expect(q('#evb-titre')?.textContent).toBe('Événement(s) en cours 2');
     expect(q('[data-historique-evenements]')).toBeNull();
   });
 });

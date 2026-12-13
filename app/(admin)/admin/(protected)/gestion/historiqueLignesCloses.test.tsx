@@ -277,7 +277,7 @@ describe('⑥ rien d’autre ne bouge', () => {
     const repli = hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
     expect(repli.textContent).toBe('▶Historique des événements (3)');
     expect(repli.getAttribute('aria-expanded')).toBe('true');
-    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événements 1');
+    expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événement(s) en cours 1');
     expect(hote.querySelector('[data-creer-evenement]')?.textContent).toBe('Créer un événement');
   });
 });
