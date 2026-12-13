@@ -10,6 +10,8 @@ import { choisirAdresseBan } from './choisirAdresseEssai';
  * 🔴 Arno (21/10/2026, 397) — « Nouveau bien », bloc « Bien en gestion ? » : Oui ouvre « Mandat de gestion », Non ouvre « Mandat
  * de transaction locative » (n°, date de signature) ; bascule sans perte ; seul le mandat du choix final part ; pré-rempli depuis
  * la fiche du propriétaire ; facultatif. Les VRAIS composants, routes simulées : rien n'est écrit.
+ * 🔴🔴 (Arno, 13/12/2026) « [Mandat de gestion : N° de mandat et Date de signature] ces 2 champs doivent être obligatoires et pas facultatifs. » :
+ * le mandat de GESTION est désormais obligatoire ; celui de transaction locative (location seule) reste facultatif.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -59,10 +61,11 @@ describe('🔴 « Bien en gestion ? » → la ligne du mandat', () => {
     expect(ouvertes()).toEqual([]);
     await clic(bouton('En gestion'));
     expect(ouvertes()).toEqual(['gestion']);
-    expect(ligne('gestion').querySelector('legend')?.textContent).toBe('Mandat de gestion (facultatif)');
+    expect(ligne('gestion').querySelector('legend')?.textContent).toBe('Mandat de gestion');
     expect(ligne('gestion').compareDocumentPosition(bouton('En gestion')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    /* 🔴 (Arno, 13/12/2026) l'encart du mandat garde ses deux champs facultatifs ; la ligne « Taux de gestion » (obligatoire) le suit, juste dessous. */
-    expect([...ligne('gestion').querySelectorAll('fieldset.lmd-champs:not(.lmd-taux) label')].map((l) => l.firstChild?.textContent)).toEqual(['N° de mandat', 'Date de signature']);
+    /* 🔴🔴 (Arno, 13/12/2026) l'encart du mandat : ses deux champs, OBLIGATOIRES (astérisque rouge) ; la ligne « Taux de gestion » (obligatoire) le suit, juste dessous. */
+    expect([...ligne('gestion').querySelectorAll('fieldset.lmd-champs:not(.lmd-taux) label')].map((l) => (l.querySelector(':scope > span')?.firstChild ?? l.firstChild)?.textContent?.trim())).toEqual(['N° de mandat', 'Date de signature']);
+    expect([...ligne('gestion').querySelectorAll('fieldset.lmd-champs:not(.lmd-taux) label .loc-oblig')].map((x) => x.textContent)).toEqual(['*', '*']);
     expect(ligne('gestion').querySelector('[data-taux-gestion-ligne] legend')?.textContent).toBe('Taux de gestion *');
     await clic(bouton('Location seule'));
     expect(ouvertes()).toEqual(['transaction']);
@@ -96,11 +99,20 @@ describe('🔴 « Bien en gestion ? » → la ligne du mandat', () => {
     expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: false, mandat: { sorte: 'transaction', numero: 'MT-7', signeLe: '' } });
   });
 
-  it('FACULTATIF : jamais dans « Reste à renseigner », l’enregistrement part sans mandat (aucune clé « mandat »)', async () => {
+  it('🔴🔴 (Arno, 13/12/2026) EN GESTION, OBLIGATOIRE : le N° et la date dans « Reste à renseigner », rien n’est envoyé sans eux ; « Location seule » : facultatif (aucune clé « mandat »)', async () => {
     await rendre();
     await clic(bouton('En gestion'));
+    expect(barre()).toBe('Reste à renseigner (2) : Mandat de gestion : le N° de mandat est obligatoire · Mandat de gestion : la date de signature est obligatoire (JJ/MM/AAAA).');
+    await soumettre();
+    expect(posts).toHaveLength(0);
+    await saisir(champ('gestion', 'numero'), 'MG-41');
+    await saisir(champ('gestion', 'date'), '2026-10-15');
     expect(barre()).toBe('Tout l’obligatoire est renseigné.');
-    expect(barre()).not.toMatch(/mandat/i);
+    // « Location seule » (sur un formulaire neuf) : le mandat de transaction locative reste facultatif
+    act(() => { root.unmount(); }); root = createRoot(container); document.body.querySelectorAll('[data-modale-issue]').forEach((m) => m.closest('.mis-voile')?.remove());
+    await rendre();
+    await clic(bouton('Location seule'));
+    expect(barre()).toBe('Tout l’obligatoire est renseigné.');
     await soumettre();
     expect(posts).toHaveLength(1);
     expect(posts[0]).not.toHaveProperty('mandat');

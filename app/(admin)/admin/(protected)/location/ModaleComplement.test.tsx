@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
 import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
 import { choisirAdresseBan } from './choisirAdresseEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 
 /**
  * 🔴🔴 Arno (05/12/2026) — « Demande de compléments au propriétaire », lot 2 : la modale « Il manque des informations » à l'enregistrement.
@@ -59,6 +60,7 @@ const parkingSocle = async () => {
   await clic(container.querySelector('[data-famille="parking"]')!);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '3 rue du Port');
   await clic([...container.querySelectorAll('[data-question-gestion="bien"] button')].find((b) => b.textContent?.replace('✓ ', '') === 'En gestion')!);
+  await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire (N° et date)
   await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); });
   await calmer();
 };

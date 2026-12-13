@@ -58,7 +58,9 @@ import type { BaseHonoraires } from '../../../../lib/gestion/honorairesGestion';
 import { mentionOrigineTaux, motTauxGestion, TAUX_GESTION_REPLI, tauxChange, tauxPourSaisie, verifierTauxSaisi } from '../../../../lib/location/tauxGestionBien';
 // 🔴 Arno (26/10/2026, 430) — « Le bien est-il loué au moment de la prise en gestion ? » et l'enchaînement vers le locataire en place.
 import { CSS_RENTRE_OCCUPE, QuestionRentreOccupe } from './QuestionRentreOccupe';
-import { lienLocataireEnPlace, manquesRentreOccupe } from '../../../../lib/location/rentreOccupe';
+import { EXPLICATION_DATE_MANDAT_OCCUPE, lienLocataireEnPlace, manquesRentreOccupe } from '../../../../lib/location/rentreOccupe';
+// 🔴🔴 (Arno, 13/12/2026) le mandat de gestion d'un bien en gestion : son N° et sa date de signature, obligatoires (la seule date du mandat)
+import { manquesMandatGestion, refusMandatGestion } from '../../../../lib/location/mandatBien';
 import { LIBELLE_MANDAT, libelleMandat, type Mandat, type SorteMandat } from '../../../../lib/location/mandatBien';
 import { LIBELLE_OUI_NON, OUI_NON, Pilules, versOuiNon } from './Pilules';
 import { BlocStatutModification } from './StatutModification';
@@ -662,6 +664,11 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const tauxPassage: SaisieTauxGestion | null = passageEnGestion ? tauxPassageSaisi ?? tauxDefautSaisie : null;
   const tauxPassageVerifie = tauxPassage === null ? null : verifierTauxSaisi(tauxPassage);
   const refusTauxPassage = tauxPassageVerifie !== null && !tauxPassageVerifie.ok ? tauxPassageVerifie.motif : null;
+  /* 🔴🔴 (Arno, 13/12/2026) « Même règle dans « Modifier le bien » et lors d'un passage en gestion » : le mandat de gestion (N° et date de signature) est
+     OBLIGATOIRE au passage en gestion, et quand on modifie celui d'un bien en gestion ; un bien déjà en gestion sans N° ni date n'est jamais bloqué tant
+     qu'on ne touche ni à son statut ni à son mandat. Refusé avant tout envoi ; le serveur refait le contrôle. */
+  const refusMandatPassage = passageEnGestion ? refusMandatGestion(transition?.mandat ?? null, aujourdhuiParis()) : null;
+  const refusMandatBien = mandatBienChange && sorteMandatBien === 'gestion' ? refusMandatGestion(mandatBienSaisi, aujourdhuiParis()) : null;
   /** Les valeurs de l'import WIPPIMMO que l'encart affiche quand la Location est vide : DITES au-dessus des champs vides, jamais recopiées. */
   const importesModif: string[] = (() => {
     const imp = modification?.importe;
@@ -798,6 +805,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (modification === undefined || saisieModif === null || enCours.current || enregistre !== null) return;
     // 🔴🔴 (Arno, 13/12/2026) un taux de gestion illisible : refusé AVANT tout (rien n'est envoyé ; le champ dit pourquoi)
     if (refusTaux !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: `Taux de gestion : ${refusTaux}` }); return; }
+    if (refusMandatPassage !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: refusMandatPassage }); return; }
+    if (refusMandatBien !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: refusMandatBien }); return; }
     if (refusTauxPassage !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: `Taux de gestion : ${refusTauxPassage}` }); return; }
     /* 🔴🔴 (Arno, 05/12/2026) un bien existant incomplet ne BLOQUE plus sa modification (surface Carrez/Boutin, copropriété, paiement des charges, le
        04/12/2026) : la modale « Il manque des informations » le dit, le fait remplir sur place ou demander au propriétaire. */
@@ -910,15 +919,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   // n'a pas de famille à choisir. « Reste à renseigner » y est une INFORMATION, jamais un blocage.
   const questionOccupe = modification === undefined && enGestionSaisi === true;
   const dateMandatVue = mandats.gestion.signeLe ?? '';
-  const poserDateMandat = (d: string): void => {
-    mandatTouche.current.gestion = true;
-    setMandats((x) => ({ ...x, gestion: { ...x.gestion, signeLe: d === '' ? null : d } }));
-  };
-  const choisirOccupe = (oui: boolean): void => {
-    setEntreOccupe(oui);
-    // Pré-remplie au jour de la saisie (une date de mandat déjà connue est gardée) ; modifiable.
-    if (oui && dateMandatVue === '') poserDateMandat(aujourdhui);
-  };
+  /* 🔴🔴 (Arno, 13/12/2026) « Supprimer le bloc "Date du mandat de gestion" sous "Oui, loué" : il est en doublon […] Jamais de double saisie ! » La date
+     d'entrée dans le suivi est la date de signature du « Mandat de gestion », obligatoire : rien n'est plus pré-rempli au jour (une date se saisit). */
+  const choisirOccupe = (oui: boolean): void => { setEntreOccupe(oui); };
   const baseManque = ficheAnnexe ? {} : manquesDuBien({
     proprietaireIds: continuite !== undefined || modification !== undefined ? [1] : proprietaires.map((p) => p.id), adresse: b.adresse, famille, typeLogement: type, typeLocal, parkingType,
     dpeClasse: b.dpeClasse, dpeDate: b.dpeDate, entretienAPrevoir: entretien.aPrevoir, entretiens: versEnvoiEntretien(entretien).entretiens, aujourdhui,
@@ -949,8 +952,15 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     ...(obligations.copropriete !== undefined ? [['copropriete', obligations.copropriete]] : []),
     ...entreesBase.filter(([k]) => k === 'enGestion'),
     // 🔴🔴 (Arno, 13/12/2026) un bien en gestion : son taux de gestion lisible (pré-rempli à 4,5 % HT ; vidé ou illisible, il manque)
+    // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion d'un bien en gestion : son N° et sa date de signature (valide, jamais dans le futur), obligatoires
+    ...(modification === undefined && enGestionSaisi === true ? Object.entries(manquesMandatGestion(mandats.gestion, aujourdhui)) : []),
+    // « Modifier » : au passage en gestion, ou quand on modifie le mandat de gestion du bien (sinon un bien sans N° ni date n'est jamais bloqué)
+    ...(refusMandatPassage !== null ? Object.entries(manquesMandatGestion(transition?.mandat ?? null, aujourdhui)) : []),
+    ...(refusMandatBien !== null ? Object.entries(manquesMandatGestion(mandatBienSaisi, aujourdhui)) : []),
     ...(modification === undefined && enGestionSaisi === true && !tauxCreationVerifie.ok ? [['tauxGestion', tauxCreationVerifie.motif]] : []),
-    ...Object.entries(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {}),
+    // la date du mandat d'un bien loué est la date de signature du mandat de gestion (son manque est dit là, une seule fois)
+    ...Object.entries(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {})
+      .filter(([k]) => k !== 'dateMandat'),
   ]);
   /** ce que la modification exige aussi (les autres manques n'y sont qu'une information) */
   const obligationsManquantes = Object.values(obligations);
@@ -1767,10 +1777,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           libelles={{ oui: 'En gestion', non: 'Location seule' }}
           onChoix={setEnGestion}>{manqueDe('enGestion')}
           <LignesMandat enGestion={enGestionSaisi} mandats={mandats} notes={notesMandat}
+            /* 🔴🔴 (Arno, 13/12/2026) le N° et la date de signature du mandat de gestion, obligatoires ; sous la date, l'explication de l'ancien bloc
+               « Date du mandat de gestion » (bien loué à la prise en gestion) */
+            aujourdhui={aujourdhui} manques={{ numero: manqueDe('mandatNumero'), date: manqueDe('mandatDate') }}
+            apresDate={questionOccupe && occupeDisponible && entreOccupe === true ? <p className="loc-muet">{EXPLICATION_DATE_MANDAT_OCCUPE}</p> : null}
             onChange={(sorte, m) => { mandatTouche.current[sorte] = true; setMandats((x) => ({ ...x, [sorte]: m })); }}
             taux={{ valeur: tauxCreation, onChange: setTauxCreationSaisi, refus: signale('tauxGestion') ? manque.tauxGestion ?? null : null }} />
-          {questionOccupe && <QuestionRentreOccupe valeur={entreOccupe} onChoix={choisirOccupe} dateMandat={dateMandatVue} onDateMandat={poserDateMandat}
-            disponible={occupeDisponible} aujourdhui={aujourdhui} memeQueMandat manque={<>{manqueDe('entreOccupe')}{manqueDe('dateMandat')}</>} />}</QuestionEnGestion>
+          {questionOccupe && <QuestionRentreOccupe valeur={entreOccupe} onChoix={choisirOccupe} disponible={occupeDisponible} manque={manqueDe('entreOccupe')} />}</QuestionEnGestion>
       )}
       {modification === undefined && mailEchec !== null && (
         <div className="loc-alerte loc-alerte--orange" role="alert" data-mail-echec>

@@ -37,3 +37,31 @@ export function libelleMandat(sorte: SorteMandat, m: Mandat): string | null {
   if (m.numero === null && m.signeLe === null) return null;
   return [`${LIBELLE_MANDAT[sorte]}${m.numero ? ` n° ${m.numero}` : ''}`, m.signeLe ? `signé le ${dateFr(m.signeLe)}` : null].filter((x) => x !== null).join(', ');
 }
+
+/**
+ * ══ 🔴🔴 LE MANDAT DE GESTION D'UN BIEN EN GESTION : SON N° ET SA DATE DE SIGNATURE, OBLIGATOIRES (Arno, 13/12/2026) ═════════════════════════════
+ * « [Mandat de gestion : N° de mandat et Date de signature] ces 2 champs doivent être obligatoires et pas facultatifs. » — et la date de signature est
+ * la SEULE date du mandat (« Jamais de double saisie ! ») : elle fait entrer la gestion dans le suivi, comme le bloc « Date du mandat de gestion »
+ * retiré de « Oui, loué ». Le N° : non vide une fois les espaces retirés ; la date : valide (JJ/MM/AAAA), jamais dans le futur. L'écran (« Reste à
+ * renseigner ») et le serveur (refus, rien n'est écrit) lisent la même règle. « Location seule » : le mandat de transaction locative reste facultatif. PUR.
+ */
+export const MANQUE_NUMERO_MANDAT_GESTION = 'Mandat de gestion : le N° de mandat est obligatoire.';
+export const MANQUE_DATE_MANDAT_GESTION = 'Mandat de gestion : la date de signature est obligatoire (JJ/MM/AAAA).';
+export const MOTIF_DATE_MANDAT_GESTION_FUTURE = 'Mandat de gestion : la date de signature ne peut pas être dans le futur.';
+
+/** Ce qui manque au mandat de gestion (clés de « Reste à renseigner ») ; vide : il est complet. `aujourdhui` : AAAA-MM-JJ (Paris). PUR. */
+export function manquesMandatGestion(m: { numero?: unknown; signeLe?: unknown } | null | undefined, aujourdhui: string): { mandatNumero?: string; mandatDate?: string } {
+  const r: { mandatNumero?: string; mandatDate?: string } = {};
+  const numero = typeof m?.numero === 'string' ? m.numero.trim() : '';
+  if (numero === '') r.mandatNumero = MANQUE_NUMERO_MANDAT_GESTION;
+  const date = typeof m?.signeLe === 'string' ? m.signeLe.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) r.mandatDate = MANQUE_DATE_MANDAT_GESTION;
+  else if (date > aujourdhui) r.mandatDate = MOTIF_DATE_MANDAT_GESTION_FUTURE;
+  return r;
+}
+
+/** Le refus du serveur (les manques, d'une phrase) ; `null` : le mandat de gestion est complet. PUR. */
+export function refusMandatGestion(m: { numero?: unknown; signeLe?: unknown } | null | undefined, aujourdhui: string): string | null {
+  const l = Object.values(manquesMandatGestion(m, aujourdhui));
+  return l.length === 0 ? null : l.join(' ');
+}

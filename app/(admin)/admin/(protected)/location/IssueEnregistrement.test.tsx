@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { validerSansEnvoyer } from './modaleComplementEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
@@ -58,6 +59,7 @@ const parkingComplet = async () => {
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '27 rue Royer Bendélé');
   await clic([...container.querySelectorAll('[data-question-gestion="bien"] button')].find((b) => b.textContent?.replace('✓ ', '') === 'En gestion')!);  // 🔴 (Arno, 04/12/2026) « Copropriété » est obligatoire : « Non » (le paiement des charges n'est alors pas exigé)
+  await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire (N° et date)
   await clic([...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!);
 };
 

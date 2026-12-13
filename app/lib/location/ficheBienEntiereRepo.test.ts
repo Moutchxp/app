@@ -157,12 +157,34 @@ describe('🔴 chaque partie par le geste qui l’écrivait déjà', () => {
 });
 
 describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION : le taux et sa base, OBLIGATOIRES, écrits juste après la transition', () => {
-  const versGestion = async (tauxGestion: unknown) => {
+  /** 🔴🔴 (Arno, 13/12/2026) le mandat de gestion du passage, OBLIGATOIRE (N° et date de signature) : complet par défaut. */
+  const MANDAT = { sorte: 'gestion' as const, numero: 'MG-PASSAGE-1', signeLe: '2026-11-02' };
+  const versGestion = async (tauxGestion: unknown, mandat: { sorte: 'gestion'; numero: string | null; signeLe: string | null } | null = MANDAT) => {
     lireStatutBien.mockResolvedValue({ disponible: true, lotId: 7, statut: 'location_seule', depuis: '2024-01-01', suitLot: null, gestes: gestesPour('location_seule'), archiveLe: null });
     const l = await lue();
     return modifierFicheEntiere(7, { version: l.version, valeurs: { ...l.encart.valeurs }, annexes: [{ ...l.annexes[0] }],
-      statut: { vers: 'en_gestion', effetLe: '2026-12-13', motif: '', mandat: null }, ...(tauxGestion === undefined ? {} : { tauxGestion }) }, AUTEUR, 'Location');
+      statut: { vers: 'en_gestion', effetLe: '2026-12-13', motif: '', mandat }, ...(tauxGestion === undefined ? {} : { tauxGestion }) }, AUTEUR, 'Location');
   };
+
+  it('🔴🔴 (Arno, 13/12/2026) sans le mandat de gestion complet (N° et date de signature, jamais dans le futur) : refusé AVANT toute écriture', async () => {
+    expect(await versGestion({ tauxHt: '4,5', base: 'cc' }, null)).toEqual({ etat: 'refus',
+      motif: 'Mandat de gestion : le N° de mandat est obligatoire. Mandat de gestion : la date de signature est obligatoire (JJ/MM/AAAA).' });
+    expect(await versGestion({ tauxHt: '4,5', base: 'cc' }, { sorte: 'gestion', numero: 'MG 41', signeLe: '2999-01-01' })).toEqual({ etat: 'refus',
+      motif: 'Mandat de gestion : la date de signature ne peut pas être dans le futur.' });
+    expect(ecritures()).toBe(0);
+    expect(transition).not.toHaveBeenCalled();
+    expect(enregistrerTauxDuBien).not.toHaveBeenCalled();
+  });
+
+  it('🔴🔴 (Arno, 13/12/2026) le mandat de gestion d’un bien EN GESTION, modifié (envoyé) mais incomplet : refusé ; non modifié (rien d’envoyé) : jamais bloqué', async () => {
+    const l = await lue();
+    const base = { version: l.version, valeurs: { ...l.encart.valeurs }, annexes: [{ ...l.annexes[0] }], statut: null };
+    expect(await modifierFicheEntiere(7, { ...base, mandatBien: { sorte: 'gestion', numero: 'MG 9', signeLe: '' } } as never, AUTEUR, 'Location'))
+      .toEqual({ etat: 'refus', motif: 'Mandat de gestion : la date de signature est obligatoire (JJ/MM/AAAA).' });
+    expect(ecritures()).toBe(0);
+    const r = await modifierFicheEntiere(7, base, AUTEUR, 'Location');
+    expect(r.etat).toBe('ok');
+  });
 
   it('sans taux, ou à 0 : refusé AVANT toute écriture, la raison dite', async () => {
     expect(await versGestion(undefined)).toEqual({ etat: 'refus', motif: 'Taux de gestion : Le taux de gestion est obligatoire (ex. 4,5).' });

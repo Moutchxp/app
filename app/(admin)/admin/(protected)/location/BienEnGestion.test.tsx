@@ -8,6 +8,7 @@ import { CreationBien } from './CreationBien';
 import { CreationProprietaires } from './CreationProprietaires';
 import { EtiquetteHorsGestion } from '../gestion/Annuaire';
 import { choisirAdresseBan } from './choisirAdresseEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 
 /**
  * 🔴 Arno (20/10/2026) — écran « Nouveau bien » : « Bien en gestion ? », dernier bloc après « Commentaires ».
@@ -161,8 +162,10 @@ describe('🔴 « Bien en gestion ? » — le bloc de l’écran « Nouveau bien
     await clic(bouton('Location seule'));
     await clic(bouton('En gestion'));
     expect(bouton('Location seule').getAttribute('aria-pressed')).toBe('false');
+    // 🔴🔴 (Arno, 13/12/2026) un bien en gestion a son mandat de gestion complet (N° et date de signature, obligatoires)
+    await remplirMandatGestion(container);
     await soumettre();
-    expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: true });
+    expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: true, mandat: { sorte: 'gestion', numero: 'MG-ESSAI-1', signeLe: '2026-10-15' } });
   });
 
   // 🔴🔴 Arno (18/11/2026, « Mandat par bien ») — « Un propriétaire n'a PLUS de statut « en gestion » » : en continuité, « Bien en gestion ? » et son

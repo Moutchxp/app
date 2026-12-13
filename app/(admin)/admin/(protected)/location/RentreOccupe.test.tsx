@@ -7,6 +7,7 @@ import { CreationBien } from './CreationBien';
 import { CreationLocataire } from './CreationLocataire';
 import { aujourdhuiParis } from '../../../../lib/location/reglagesDpe';
 import { choisirAdresseBan } from './choisirAdresseEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 
 /**
  * 🔴 Arno (26/10/2026, 430) — « LE BIEN EST-IL LOUÉ AU MOMENT DE LA PRISE EN GESTION ? »
@@ -71,6 +72,8 @@ const bienEnGestion = async () => {
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '25 Rue Henri Barbusse');
   await clic(statut('En gestion'));
+  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion complet (N° et date de signature, obligatoires) — la date est celle d'un bien loué
+  await remplirMandatGestion(container, 'MG-ESSAI-1', '2026-10-15');
   // 🔴 (Arno, 04/12/2026) « Copropriété » est obligatoire : « Non » (le paiement des charges n'est alors pas exigé)
   await clic([...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!);
 };
@@ -120,25 +123,25 @@ describe('R2 — Non : rentré vide, rien ne change', () => {
 });
 
 describe('R3 — Oui : la date du mandat, puis le locataire en place', () => {
-  it('la date du mandat pré-remplie au jour, dans le champ du « Mandat de gestion » (une seule valeur) ; envoyée ; « Nouveau locataire » s’ouvre', async () => {
+  // 🔴🔴 (Arno, 13/12/2026) « Supprimer le bloc "Date du mandat de gestion" sous "Oui, loué" : il est en doublon […] Jamais de double saisie ! »
+  it('la date du mandat EST la date de signature du « Mandat de gestion » (plus de bloc sous « Oui, loué ») ; envoyée ; « Nouveau locataire » s’ouvre', async () => {
     await bienEnGestion();
     await clic(choix('oui'));
-    const date = container.querySelector('[data-date-mandat-occupe]') as HTMLInputElement;
-    expect(date.value).toBe(aujourdhuiParis());
-    expect((container.querySelector('[data-mandat-date="gestion"]') as HTMLInputElement).value).toBe(aujourdhuiParis());
-    await saisir(date, '2026-10-15');
+    expect(container.querySelector('[data-date-mandat-occupe]')).toBeNull();
+    expect(container.querySelector('[data-rentre-occupe-oui]')).toBeNull();
     expect((container.querySelector('[data-mandat-date="gestion"]') as HTMLInputElement).value).toBe('2026-10-15');
+    expect(aujourdhuiParis()).not.toBe('');
     expect(barre()).toBe('Tout l’obligatoire est renseigné.');
     await soumettre();
     expect(posts[0]).toMatchObject({ action: 'creer-bien', enGestion: true, entreOccupe: true, dateMandat: '2026-10-15',
       mandat: { sorte: 'gestion', signeLe: '2026-10-15' } });
     expect(assign).toHaveBeenCalledWith('/admin/location/nouveau-locataire?bien=64&enPlace=1');
   });
-  it('date du mandat vidée : « Reste à renseigner » la demande', async () => {
+  it('date de signature du mandat de gestion vidée : « Reste à renseigner » la demande, une seule fois', async () => {
     await bienEnGestion();
     await clic(choix('oui'));
-    await saisir(container.querySelector('[data-date-mandat-occupe]') as HTMLInputElement, '');
-    expect(barre()).toBe('Reste à renseigner (1) : Bien loué à la prise en gestion : la date du mandat de gestion (JJ/MM/AAAA).');
+    await saisir(container.querySelector('[data-mandat-date="gestion"]') as HTMLInputElement, '');
+    expect(barre()).toBe('Reste à renseigner (1) : Mandat de gestion : la date de signature est obligatoire (JJ/MM/AAAA).');
   });
 });
 

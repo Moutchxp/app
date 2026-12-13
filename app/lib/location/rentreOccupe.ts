@@ -16,6 +16,14 @@ export const MANQUE_RENTRE_OCCUPE = 'Le bien est-il loué au moment de la prise 
 export const MANQUE_DATE_MANDAT = 'Bien loué à la prise en gestion : la date du mandat de gestion (JJ/MM/AAAA).';
 export const MENTION_EN_PLACE = 'locataire en place à la prise en gestion';
 export const MENTION_SANS_430 = 'Disponible après la mise à jour de la base (migration 430) : le bien se crée comme aujourd’hui.';
+/**
+ * 🔴🔴 (Arno, 13/12/2026) « Supprimer le bloc "Date du mandat de gestion" sous "Oui, loué" : il est en doublon, on a déjà la date de signature du mandat de
+ * gestion juste au-dessus. Jamais de double saisie ! » Le texte d'explication de ce bloc passe SOUS la date de signature du « Mandat de gestion », pour un
+ * bien loué à la prise en gestion (c'est alors elle qui fait entrer la gestion dans le suivi).
+ */
+export const EXPLICATION_DATE_MANDAT_OCCUPE = 'La gestion entre dans le suivi (Nouvelles gestions, Biens en gestion, honoraires de gestion) à cette date. '
+  + 'Après l’enregistrement du bien, le formulaire « Nouveau locataire » s’ouvre pour saisir le locataire en place, avec la date réelle de son bail : '
+  + 'ce bail n’est pas un bail signé par l’agence (ni « Baux signés », ni honoraires de location).';
 
 const dateValide = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T12:00:00Z`))
   && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d;

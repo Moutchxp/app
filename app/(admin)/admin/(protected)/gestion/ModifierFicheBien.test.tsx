@@ -540,12 +540,38 @@ describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION dans « Modifier 
   const SEULE: LectureFiche = { ...LECTURE, mandat: null, tauxGestion: { gere: false, annexeDe: null, taux: null, modifiable: false },
     statut: { statut: 'location_seule', depuis: '2024-01-01', gestes: gestesPour('location_seule'), disponible: true, suitLot: null } };
   const contre = () => [...document.querySelectorAll('[data-contre-validation] li')].map((l) => l.textContent);
+  /** 🔴🔴 (Arno, 13/12/2026) au passage en gestion, le mandat de gestion proposé est OBLIGATOIRE (N° et date de signature) : rempli comme un collaborateur. */
+  const remplirMandatPropose = async (numero = 'MG-PASSAGE-1', date = '2026-11-02') => {
+    await saisir(q('[data-mandat-propose-numero]') as HTMLInputElement, numero);
+    await saisir(q('[data-mandat-propose-date]') as HTMLInputElement, date);
+  };
+
+  it('🔴🔴 (Arno, 13/12/2026) le mandat de gestion du passage : sans « (facultatif) », N° et date « * » ; vides ou date future : refusé AVANT tout envoi', async () => {
+    lecture = SEULE;
+    await ouvrir();
+    await clic('[data-statut-vers="en_gestion"]');
+    const f = q('[data-mandat-propose="gestion"]') as HTMLElement;
+    expect(f.querySelector('legend')?.textContent).toBe('Mandat de gestion');
+    expect([...f.querySelectorAll('label .loc-oblig')].map((x) => x.textContent)).toEqual(['*', '*']);
+    await clic('[data-valider-modification]');
+    expect(modale()?.textContent).toContain('Mandat de gestion : le N° de mandat est obligatoire. Mandat de gestion : la date de signature est obligatoire (JJ/MM/AAAA).');
+    expect(posts()).toHaveLength(0);
+    act(() => root.unmount()); document.body.innerHTML = ''; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    lecture = SEULE; appels = [];
+    await ouvrir();
+    await clic('[data-statut-vers="en_gestion"]');
+    await remplirMandatPropose('MG 41', '2999-01-01');
+    await clic('[data-valider-modification]');
+    expect(modale()?.textContent).toContain('Mandat de gestion : la date de signature ne peut pas être dans le futur.');
+    expect(posts()).toHaveLength(0);
+  });
 
   it('« En gestion » choisi : la ligne « Taux de gestion * », pré-remplie à 4,5 % HT, loyer charges comprises ; dans le récapitulatif ; envoyée avec la transition', async () => {
     lecture = SEULE;
     await ouvrir();
     expect(q('[data-taux-gestion-passage]')).toBeNull();
     await clic('[data-statut-vers="en_gestion"]');
+    await remplirMandatPropose();
     const f = q('[data-taux-gestion-passage]') as HTMLElement;
     expect(f.querySelector('legend')?.textContent).toBe('Taux de gestion *');
     expect((f.querySelector('[data-taux-gestion-saisie]') as HTMLInputElement).value).toBe('4,5');
@@ -556,7 +582,7 @@ describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION dans « Modifier 
     await clic('[data-confirmer-modification]');
     expect(posts()).toHaveLength(1);
     const corps = JSON.parse(String(posts()[0].init?.body));
-    expect(corps.saisie.statut).toMatchObject({ vers: 'en_gestion' });
+    expect(corps.saisie.statut).toMatchObject({ vers: 'en_gestion', mandat: { sorte: 'gestion', numero: 'MG-PASSAGE-1', signeLe: '2026-11-02' } });
     expect(corps.saisie.tauxGestion).toEqual({ tauxHt: 4.5, base: 'cc' });
   });
 
@@ -564,6 +590,7 @@ describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION dans « Modifier 
     lecture = SEULE;
     await ouvrir();
     await clic('[data-statut-vers="en_gestion"]');
+    await remplirMandatPropose();
     await saisir(q('[data-taux-gestion-passage] [data-taux-gestion-saisie]') as HTMLInputElement, '4,16');
     await clic('[data-taux-gestion-passage] [data-base-calcul="hc"]');
     await clic('[data-valider-modification]');
@@ -576,6 +603,7 @@ describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION dans « Modifier 
       lecture = SEULE; appels = [];
       await ouvrir();
       await clic('[data-statut-vers="en_gestion"]');
+      await remplirMandatPropose();
       await saisir(q('[data-taux-gestion-passage] [data-taux-gestion-saisie]') as HTMLInputElement, v);
       expect(q('[data-taux-gestion-passage] [data-taux-gestion-refus]')?.textContent).toBe(motif);
       await clic('[data-valider-modification]');

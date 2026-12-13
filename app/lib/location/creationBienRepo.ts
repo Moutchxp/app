@@ -28,7 +28,7 @@ import { agDisponible, enregistrerAg, immeubleAgDuLot, lireAg } from './immeuble
 import { immeubleDeLAg, verifierDateAg } from './immeubleAg';
 import { verifierEntretiens } from './entretien';
 import { enregistrerEntretiens, entretienDisponible, lireEntretiens } from './entretienAnnexeRepo';
-import { verifierMandat, sorteDuBien } from './mandatBien';
+import { refusMandatGestion, verifierMandat, sorteDuBien } from './mandatBien';
 import { enregistrerMandatDans } from './mandatBienRepo';
 // 🔴 Arno (26/10/2026, 430) — « Le bien est-il loué au moment de la prise en gestion ? » (module PUR).
 import { dateFr, verifierRentreOccupe } from './rentreOccupe';
@@ -264,7 +264,7 @@ export async function creerProprietairesEtBien(o: CartesProprietaires, s: Saisie
   if (!(await familleAUneCarteComplete('proprietaire', cartes, existants))) return { etat: 'refus', motif: MOTIF_PREMIERE_CARTE };
   const prepa = await verifierEtPreparerCartes(o, cartes);
   if (!prepa.ok) return { etat: 'refus', motif: prepa.motif };
-  const r = await creerBienInterne({ ...s, proprietaireIds: existants, nouveauxProprietaires: prepa.preparees }, auteur, { exigerTauxGestion: true });
+  const r = await creerBienInterne({ ...s, proprietaireIds: existants, nouveauxProprietaires: prepa.preparees }, auteur, { exigerTauxGestion: true, exigerMandat: true });
   if (r.etat === 'ok') for (const p of prepa.preparees) await apresCreationPersonne(p);
   return r;
 }
@@ -330,8 +330,8 @@ export async function creerBienVerifie(s: SaisieBienComplete, auteur: Auteur): P
   // 🔴🔴 (Arno, 13/12/2026) les copropriétaires non clients ajoutés sur place : contrôlés et préparés AVANT tout ; écrits avec le bien (tout ou rien)
   const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires, auteur);
   if (!nc.ok) return nc.doublon !== undefined ? { etat: 'doublon_proprietaire', motif: nc.motif, data: nc.doublon } : { etat: 'refus', motif: nc.motif };
-  if (nc.preparees.length === 0) return creerBienInterne(s, auteur, { exigerTauxGestion: true });
-  const r = await creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true });
+  if (nc.preparees.length === 0) return creerBienInterne(s, auteur, { exigerTauxGestion: true, exigerMandat: true });
+  const r = await creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true, exigerMandat: true });
   if (r.etat === 'ok') for (const p of nc.preparees) await apresCreationPersonne(p);
   return r;
 }
@@ -402,9 +402,9 @@ async function creerBienInterne(s: SaisieBien & {
   /** 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion ({ tauxHt, base }) ; OBLIGATOIRE depuis l'écran (`exigerTauxGestion`). */
   tauxGestion?: unknown;
 }, auteur: Auteur,
-  /** 🔴🔴 (Arno, 13/12/2026) les deux routes de l'écran (« Nouveau bien », « Nouveau propriétaire » + bien) EXIGENT le taux d'un bien en gestion ;
-      l'ancien contrat (`creerBienComplet`) le garde facultatif. */
-  options: { exigerTauxGestion?: boolean } = {}):
+  /** 🔴🔴 (Arno, 13/12/2026) les deux routes de l'écran (« Nouveau bien », « Nouveau propriétaire » + bien) EXIGENT le taux d'un bien en gestion, et
+      (`exigerMandat`) son mandat de gestion complet — N° et date de signature ; l'ancien contrat (`creerBienComplet`) les garde facultatifs. */
+  options: { exigerTauxGestion?: boolean; exigerMandat?: boolean } = {}):
   Promise<Issue<{ logementId: number; annexes: number[]; contacts: number; contactsRefus: string | null; syndicRefus: string | null; agRefus: string | null; entretienRefus: string | null;
     mandatRefus?: string | null }> | IssueDoublon | IssueMandatAConfirmer> {
   if (!(await bienCompletDisponible()) || !(await familleDisponible())) return { etat: 'sans_schema' };
@@ -430,6 +430,15 @@ async function creerBienInterne(s: SaisieBien & {
   const vm = verifierMandat(s.mandat);
   if (!vm.ok) return { etat: 'refus', motif: vm.motif };
   const mandatChoisi = vm.mandat !== null && vm.mandat.sorte === sorteDuBien(typeof s.enGestion === 'boolean' ? s.enGestion : true) ? vm.mandat : null;
+  /* 🔴🔴 (Arno, 13/12/2026) « [Mandat de gestion : N° de mandat et Date de signature] ces 2 champs doivent être obligatoires et pas facultatifs. » Depuis
+     l'écran, un bien EN GESTION a son mandat de gestion complet — le N° (non vide), la date de signature (valide, jamais dans le futur) ; sinon refus,
+     rien n'est écrit. Un bien en location seule : son mandat de transaction locative reste facultatif. */
+  const exigeMandat = options.exigerMandat === true;
+  const jourParis = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+  if (exigeMandat && v.enGestion) {
+    const rm = refusMandatGestion(mandatChoisi, jourParis);
+    if (rm !== null) return { etat: 'refus', motif: rm };
+  }
   /* 🔴🔴 Arno (13/12/2026) — « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec par défaut un taux à 4,5 %
      HT sur le loyer charges incluses. » Le TAUX DE GESTION et sa BASE d'un bien EN GESTION, vérifiés avant toute écriture : depuis l'écran,
      OBLIGATOIRES (absents, illisibles, nuls ou au-delà de 100 % : refus, rien n'est écrit) — et sans la migration 555, où ils s'écrivent, rien
@@ -442,7 +451,8 @@ async function creerBienInterne(s: SaisieBien & {
   /* 🔴 Arno (26/10/2026, 430) — RENTRÉ OCCUPÉ : vérifié avant toute écriture. Oui ⇒ la gestion entre dans le suivi à la DATE DU MANDAT
      (date d'effet de la transition de création, `statut_bien_depuis`) ; cette date est aussi celle du mandat de gestion des propriétaires
      (le champ existant, migration 397) quand elle n'y est pas déjà saisie. Non ⇒ rien ne change (la date de création de la fiche). */
-  const ro = verifierRentreOccupe({ entreOccupe: s.entreOccupe, dateMandat: s.dateMandat }, v.enGestion, new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }));
+  // 🔴🔴 (Arno, 13/12/2026) « Jamais de double saisie ! » : depuis l'écran, la date du mandat d'un bien loué EST la date de signature du mandat de gestion
+  const ro = verifierRentreOccupe({ entreOccupe: s.entreOccupe, dateMandat: exigeMandat ? mandatChoisi?.signeLe ?? null : s.dateMandat }, v.enGestion, jourParis);
   if (!ro.ok) return { etat: 'refus', motif: ro.motif };
   const avec430 = await colonneExisteMemo('gestion_annuaire_lot', 'entre_occupe');
   const avec403 = await colonneExisteMemo('gestion_annuaire_lot', 'statut_bien_depuis');

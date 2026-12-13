@@ -48,6 +48,8 @@ const rendre = async () => {
   const b = [...container.querySelectorAll('[data-question-gestion="bien"] .loc-oui-non button')].find((x) => x.textContent?.replace('✓ ', '') === 'En gestion')!;
   await clic(b);
   await saisir(container.querySelector('[data-mandat-numero="gestion"]') as HTMLInputElement, 'MG 41');
+  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion complet : sa date de signature aussi, obligatoire
+  await saisir(container.querySelector('[data-mandat-date="gestion"]') as HTMLInputElement, '2026-10-15');
 };
 const soumettre = async () => { await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer(); await calmer(); };
 
@@ -89,7 +91,9 @@ describe('🔴 « Modifier le bien » : le mandat porté par le bien, modifiable
       mandatBien: { sorte: 'gestion', valeur: { numero: 'MG 41', signeLe: null }, onChange: (m: unknown) => vus.push(m),
         lu: { gestion: { numero: 'MG 41', signeLe: null }, transaction: { numero: null, signeLe: null }, signalements: ['Mandat de gestion n° MG 41 : il est aussi celui de 4 rue _TEST MANDAT, dont les propriétaires ne sont plus exactement les mêmes — ce n° partagé ne couvre plus le même propriétaire.'] } } })); });
     const f = container.querySelector('[data-mandat-bien="gestion"]')!;
-    expect(f.querySelector('legend')?.textContent).toBe('Mandat de gestion du bien (facultatif)');
+    // 🔴🔴 (Arno, 13/12/2026) le mandat de GESTION du bien : obligatoire dès qu'on le modifie — plus de « (facultatif) », N° et date marqués « * »
+    expect(f.querySelector('legend')?.textContent).toBe('Mandat de gestion du bien');
+    expect([...f.querySelectorAll('label .loc-oblig')].map((x) => x.textContent)).toEqual(['*', '*']);
     expect((f.querySelector('[data-mandat-bien-numero]') as HTMLInputElement).value).toBe('MG 41');
     await saisir(f.querySelector('[data-mandat-bien-numero]') as HTMLInputElement, 'MG 42');
     expect(vus.at(-1)).toEqual({ numero: 'MG 42', signeLe: null });

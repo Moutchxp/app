@@ -8,6 +8,7 @@ import { CreationProprietaires } from './CreationProprietaires';
 import { CreationBien } from './CreationBien';
 import { CreationLocataire, LotsLoues } from './CreationLocataire';
 import { choisirAdresseBan } from './choisirAdresseEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 
 /**
  * 🔴 TUILE LOCATION — « Créer un nouveau propriétaire » et « Ajouter un nouveau bien » (Arno, 17/10/2026).
@@ -19,6 +20,8 @@ import { choisirAdresseBan } from './choisirAdresseEssai';
 const repondreEnGestion = async () => {
   const oui = document.querySelector('[data-question-gestion="bien"] button');
   if (oui !== null) await act(async () => { oui.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  // 🔴🔴 (Arno, 13/12/2026) un bien en gestion a son mandat de gestion complet (N° et date de signature, obligatoires) : rempli d'emblée, lui aussi
+  if (oui !== null) await remplirMandatGestion(document);
 };
 
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;

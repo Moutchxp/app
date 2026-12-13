@@ -7,6 +7,7 @@ import { CreationBien } from './CreationBien';
 import { CSS_DPE_PNO } from './BlocDpe';
 import { SectionLocationBien } from '../gestion/SectionsLocationFiche';
 import { choisirAdresseBan } from './choisirAdresseEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 
 /**
  * 🔴 Arno (21/10/2026, migration 400) — « Nouveau bien », bloc 6 : l'encadré « PAIEMENT DES CHARGES » (Propriétaire / Agence), même
@@ -55,6 +56,7 @@ const parkingComplet = async (copro: 'Oui' | 'Non' | null = 'Non') => {
   await clic(container.querySelectorAll('[aria-label="Type de parking"] button')[0]);
   await choisirAdresseBan(container.querySelector('.cab-enveloppe input') as HTMLInputElement, '3 rue du Port');
   await clic([...container.querySelectorAll('[data-question-gestion="bien"] button')].find((b) => b.textContent?.replace('✓ ', '') === 'En gestion')!);
+  await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire (N° et date)
   if (copro !== null) await clic(boutonCopro(copro));
 };
 

@@ -13,8 +13,9 @@ const ROUTE = readFileSync('app/(admin)/api/admin/location/route.ts', 'utf8');
 
 describe('🔴🔴 le taux de gestion exigé par les routes de l’écran, et par elles seules', () => {
   it('« Nouveau bien » (`creerBienVerifie`) et « Nouveau propriétaire » + bien (`creerProprietairesEtBien`) l’exigent', () => {
-    expect(REPO).toContain('return creerBienInterne(s, auteur, { exigerTauxGestion: true });');
-    expect(REPO).toContain('creerBienInterne({ ...s, proprietaireIds: existants, nouveauxProprietaires: prepa.preparees }, auteur, { exigerTauxGestion: true });');
+    // 🔴🔴 (Arno, 13/12/2026) les mêmes routes exigent aussi le mandat de gestion complet (`exigerMandat`)
+    expect(REPO).toContain('return creerBienInterne(s, auteur, { exigerTauxGestion: true, exigerMandat: true });');
+    expect(REPO).toContain('creerBienInterne({ ...s, proprietaireIds: existants, nouveauxProprietaires: prepa.preparees }, auteur, { exigerTauxGestion: true, exigerMandat: true });');
     expect(ROUTE).toContain('await creerBienVerifie(saisieBienDuCorps(corps), auteur)');
     expect(ROUTE.replace(/\s+/g, ' ')).toContain('const r = await creerProprietairesEtBien({');
   });

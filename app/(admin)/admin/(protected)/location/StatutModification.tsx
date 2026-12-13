@@ -16,7 +16,8 @@ import type { TauxDuBien } from '../../../../lib/location/tauxGestionBien';
  * Le dernier bloc du formulaire « Nouveau bien », en modification : le statut ACTUEL (pastille, depuis), le mandat connu (lecture
  * seule), et SEULEMENT les transitions permises pour ce bien (`gestesPour`, la règle du geste de la fiche) — « Ne pas changer »
  * par défaut. Une transition choisie demande, comme le geste de la fiche : la date d'effet (aujourd'hui par défaut, jamais dans le
- * futur), un motif facultatif, le mandat proposé facultatif. Ce qu'elle fera du dossier Drive est DIT (`LIBELLE_DESTINATION`) :
+ * futur), un motif facultatif, le mandat proposé (🔴🔴 Arno, 13/12/2026 : celui de GESTION, au passage en gestion, a son N° et sa date de signature
+ * OBLIGATOIRES ; celui de transaction locative reste facultatif). Ce qu'elle fera du dossier Drive est DIT (`LIBELLE_DESTINATION`) :
  * le mécanisme existant le déplace, rien d'autre. Une annexe rattachée suit son bien principal : aucun choix, la fiche le dit.
  */
 export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, mandatBien = null, taux = null, tauxPassage = null }: {
@@ -67,12 +68,14 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
       )}
       {mandatBien !== null && valeur === null && (
         <fieldset className="sdb-mandat" data-mandat-bien={mandatBien.sorte}>
-          <legend>{LIBELLE_MANDAT[mandatBien.sorte]} du bien <span className="sdb-facultatif">(facultatif)</span></legend>
-          <label className="sdb-champ">N° de mandat
+          {/* 🔴🔴 (Arno, 13/12/2026) le mandat de GESTION du bien : N° et date de signature obligatoires dès qu'on le modifie (un bien déjà en gestion sans
+              N° ni date n'est pas bloqué tant qu'on n'y touche pas) ; celui de transaction locative reste facultatif */}
+          <legend>{LIBELLE_MANDAT[mandatBien.sorte]} du bien{mandatBien.sorte === 'gestion' ? null : <> <span className="sdb-facultatif">(facultatif)</span></>}</legend>
+          <label className="sdb-champ">{mandatBien.sorte === 'gestion' ? <span>N° de mandat <span className="loc-oblig">*</span></span> : 'N° de mandat'}
             <input value={mandatBien.valeur.numero ?? ''} maxLength={80} placeholder={mandatBien.sorte === 'gestion' ? 'ex. MG 2026-041' : 'ex. MT 2026-041'} data-mandat-bien-numero
               onChange={(e) => mandatBien.onChange({ ...mandatBien.valeur, numero: e.target.value === '' ? null : e.target.value })} /></label>
-          <label className="sdb-champ">Date de signature
-            <input type="date" value={mandatBien.valeur.signeLe ?? ''} data-mandat-bien-date
+          <label className="sdb-champ">{mandatBien.sorte === 'gestion' ? <span>Date de signature <span className="loc-oblig">*</span></span> : 'Date de signature'}
+            <input type="date" value={mandatBien.valeur.signeLe ?? ''} data-mandat-bien-date max={mandatBien.sorte === 'gestion' ? aujourdhuiParis() : undefined}
               onChange={(e) => mandatBien.onChange({ ...mandatBien.valeur, signeLe: e.target.value === '' ? null : e.target.value })} /></label>
           <p className="sdb-rappel" style={{ margin: 0 }}>Un même n° ne couvre que les biens d’un même propriétaire (exactement les mêmes propriétaires).</p>
         </fieldset>
@@ -115,11 +118,14 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
                 <textarea value={valeur.motif} maxLength={500} rows={2} onChange={(e) => onChange({ ...valeur, motif: e.target.value })} data-motif-statut /></label>
               {sorteMandat !== null && (
                 <fieldset className="sdb-mandat" data-mandat-propose={sorteMandat}>
-                  <legend>{LIBELLE_MANDAT[sorteMandat]} <span className="sdb-facultatif">(facultatif)</span></legend>
-                  <label className="sdb-champ">N° de mandat
-                    <input value={m.numero ?? ''} maxLength={80} onChange={(e) => poserMandat({ numero: e.target.value === '' ? null : e.target.value })} /></label>
-                  <label className="sdb-champ">Date de signature
-                    <input type="date" value={m.signeLe ?? ''} onChange={(e) => poserMandat({ signeLe: e.target.value === '' ? null : e.target.value })} /></label>
+                  {/* 🔴🔴 (Arno, 13/12/2026) au passage en GESTION : le N° et la date de signature obligatoires (« même règle » que « Nouveau bien ») */}
+                  <legend>{LIBELLE_MANDAT[sorteMandat]}{sorteMandat === 'gestion' ? null : <> <span className="sdb-facultatif">(facultatif)</span></>}</legend>
+                  <label className="sdb-champ">{sorteMandat === 'gestion' ? <span>N° de mandat <span className="loc-oblig">*</span></span> : 'N° de mandat'}
+                    <input value={m.numero ?? ''} maxLength={80} data-mandat-propose-numero
+                      onChange={(e) => poserMandat({ numero: e.target.value === '' ? null : e.target.value })} /></label>
+                  <label className="sdb-champ">{sorteMandat === 'gestion' ? <span>Date de signature <span className="loc-oblig">*</span></span> : 'Date de signature'}
+                    <input type="date" value={m.signeLe ?? ''} data-mandat-propose-date max={sorteMandat === 'gestion' ? aujourdhuiParis() : undefined}
+                      onChange={(e) => poserMandat({ signeLe: e.target.value === '' ? null : e.target.value })} /></label>
                 </fieldset>
               )}
               {tauxPassage !== null && (

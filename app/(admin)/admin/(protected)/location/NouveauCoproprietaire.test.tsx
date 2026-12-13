@@ -186,7 +186,7 @@ describe('🔴🔴 le serveur : contrôlé avant tout, créé DANS la transactio
     expect(f).toContain('const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires, auteur);');
     // 🔴🔴 (Arno, 13/12/2026, point 2) un doublon signalé : l'issue « doublon_proprietaire » (le comparatif) ; tout autre refus : le refus
     expect(f).toContain("if (!nc.ok) return nc.doublon !== undefined ? { etat: 'doublon_proprietaire', motif: nc.motif, data: nc.doublon } : { etat: 'refus', motif: nc.motif };");
-    expect(f).toContain('creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true });');
+    expect(f).toContain('creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true, exigerMandat: true });');
     expect(f).toContain("if (r.etat === 'ok') for (const p of nc.preparees) await apresCreationPersonne(p);");
   });
   it('la carte exige le nom, un téléphone et un e-mail (la règle de l’écran), l’origine avec la 425, la préparation commune de l’annuaire', () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { LIBELLE_MANDAT, type Mandat, type SorteMandat } from '../../../../lib/location/mandatBien';
 import { ChampsTauxGestion, type SaisieTauxGestion } from './ChampsTauxGestion';
 
@@ -9,9 +10,18 @@ import { ChampsTauxGestion, type SaisieTauxGestion } from './ChampsTauxGestion';
  * signature), avec l'animation de dépliement des encarts (hauteur et opacité, 0,28 s ; aucune si l'on a demandé moins
  * d'animations). Les DEUX lignes restent montées : basculer Oui / Non referme l'une et ouvre l'autre, et ce qui a été saisi dans
  * la ligne refermée est gardé tant qu'on reste sur l'écran (seul le mandat du choix final est envoyé, par l'écran hôte).
- * FACULTATIF : jamais dans « Reste à renseigner », jamais bloquant. (Le TAUX DE GESTION, juste dessous, est obligatoire — voir `taux`.)
+ * 🔴🔴 (Arno, 13/12/2026) « [Mandat de gestion : N° de mandat et Date de signature] ces 2 champs doivent être obligatoires et pas facultatifs. »
+ * « Mandat de gestion » : le N° ET la date de signature OBLIGATOIRES (astérisque rouge, « Reste à renseigner », contrôle du serveur) ; la date de
+ * signature est la SEULE date du mandat (« Jamais de double saisie ! ») — jamais dans le futur. « Mandat de transaction locative » (location
+ * seule) : facultatif, inchangé. (Le TAUX DE GESTION, juste dessous, est obligatoire — voir `taux`.)
  */
-export function LignesMandat({ enGestion, mandats, onChange, notes, taux = null }: {
+export function LignesMandat({ enGestion, mandats, onChange, notes, taux = null, aujourdhui, manques, apresDate = null }: {
+  /** La date du jour (AAAA-MM-JJ, Paris) : la date de signature du mandat de gestion ne peut pas la dépasser. */
+  aujourdhui?: string;
+  /** Les manques du mandat de gestion, dits sous leur champ (« Reste à renseigner » de l'écran hôte). */
+  manques?: { numero?: ReactNode; date?: ReactNode };
+  /** 🔴 (Arno, 13/12/2026) sous la date de signature du mandat de gestion : l'explication de l'ancien bloc « Date du mandat de gestion » (bien loué). */
+  apresDate?: ReactNode;
   /**
    * 🔴🔴 Arno (13/12/2026) — « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec par défaut un taux à
    * 4,5 % HT sur le loyer charges incluses. » Le TAUX DE GESTION et sa BASE : une ligne à part, OBLIGATOIRE, JUSTE SOUS « Mandat de gestion »
@@ -30,13 +40,19 @@ export function LignesMandat({ enGestion, mandats, onChange, notes, taux = null 
       <div className={`lmd${ouverte ? ' lmd--ouverte' : ''}`} aria-hidden={!ouverte} inert={!ouverte} data-mandat-ligne={sorte} data-ouverte={ouverte ? 'oui' : 'non'}>
         <div className="lmd-dedans">
           <fieldset className="lmd-champs">
-            <legend>{LIBELLE_MANDAT[sorte]} <span className="loc-muet">(facultatif)</span></legend>
-            <label className="loc-champ">N° de mandat
+            {/* 🔴🔴 (Arno, 13/12/2026) le mandat de GESTION : obligatoire (plus de « (facultatif) ») ; celui de transaction locative reste facultatif */}
+            <legend>{LIBELLE_MANDAT[sorte]}{sorte === 'gestion' ? null : <> <span className="loc-muet">(facultatif)</span></>}</legend>
+            <label className="loc-champ">{sorte === 'gestion' ? <span>N° de mandat <span className="loc-oblig">*</span></span> : 'N° de mandat'}
               <input value={m.numero ?? ''} maxLength={80} placeholder={sorte === 'gestion' ? 'ex. MG 2026-041' : 'ex. MT 2026-041'} data-mandat-numero={sorte}
-                onChange={(e) => onChange(sorte, { ...m, numero: e.target.value === '' ? null : e.target.value })} /></label>
-            <label className="loc-champ">Date de signature
-              <input type="date" value={m.signeLe ?? ''} data-mandat-date={sorte}
-                onChange={(e) => onChange(sorte, { ...m, signeLe: e.target.value === '' ? null : e.target.value })} /></label>
+                aria-required={sorte === 'gestion' ? true : undefined}
+                onChange={(e) => onChange(sorte, { ...m, numero: e.target.value === '' ? null : e.target.value })} />
+              {sorte === 'gestion' && manques?.numero}</label>
+            <label className="loc-champ">{sorte === 'gestion' ? <span>Date de signature <span className="loc-oblig">*</span></span> : 'Date de signature'}
+              <input type="date" value={m.signeLe ?? ''} data-mandat-date={sorte} max={sorte === 'gestion' ? aujourdhui : undefined}
+                aria-required={sorte === 'gestion' ? true : undefined}
+                onChange={(e) => onChange(sorte, { ...m, signeLe: e.target.value === '' ? null : e.target.value })} />
+              {sorte === 'gestion' && manques?.date}</label>
+            {sorte === 'gestion' && apresDate !== null && <div className="lmd-apres-date" data-mandat-explication-date>{apresDate}</div>}
           </fieldset>
           {notes?.[sorte] && <p className="loc-muet lmd-note" data-mandat-note={sorte}>{notes[sorte]}</p>}
           {sorte === 'gestion' && taux !== null && (
@@ -68,6 +84,8 @@ export const CSS_LIGNES_MANDAT = `
 .lmd-champs legend{font-weight:800;padding:0 4px;color:var(--color-svv-ink)}
 .lmd-note{margin:6px 0 0}
 .lmd-taux{margin-top:12px}
+.lmd-apres-date{grid-column:1/-1;margin:0}
+.lmd-apres-date p{margin:0}
 @media (max-width:640px){ .lmd-champs{grid-template-columns:minmax(0,1fr)} }
 @media (prefers-reduced-motion: reduce){ .lmd{transition:none} }
 `;

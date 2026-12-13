@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CreationBien } from './CreationBien';
 import { choisirAdresseBan } from './choisirAdresseEssai';
+import { remplirMandatGestion } from './mandatGestionEssai';
 
 /**
  * 🔴🔴 Arno (13/12/2026) — « Il faut pouvoir le faire pour tous les biens que l'on rentre (chaque bien indépendamment, avec un taux par défaut à
@@ -60,12 +61,14 @@ const rendre = async () => {
 
 describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base, OBLIGATOIRES, 4,5 % HT sur le loyer charges incluses par défaut', () => {
   /** Arno (13/12/2026) : « lorsque j'ai cliqué sur Gestion, la ligne qui demande le taux de gestion et le statut charges incluses ou non ne s'est pas affichée. » */
-  it('dès « En gestion » : la ligne « Taux de gestion * », JUSTE SOUS « Mandat de gestion (facultatif) », pré-remplie à 4,5 % HT, « Loyer charges comprises »', async () => {
+  it('dès « En gestion » : la ligne « Taux de gestion * », JUSTE SOUS « Mandat de gestion », pré-remplie à 4,5 % HT, « Loyer charges comprises »', async () => {
     await rendre();
     await clic(bouton('En gestion'));
+    await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
     const encarts = [...ligne('gestion').querySelectorAll('fieldset.lmd-champs')];
-    expect(encarts.map((f) => f.querySelector('legend')?.textContent)).toEqual(['Mandat de gestion (facultatif)', 'Taux de gestion *']);
-    expect([...encarts[0].querySelectorAll('label')].map((l) => l.firstChild?.textContent)).toEqual(['N° de mandat', 'Date de signature']);
+    // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion est obligatoire : plus de « (facultatif) »
+    expect(encarts.map((f) => f.querySelector('legend')?.textContent)).toEqual(['Mandat de gestion', 'Taux de gestion *']);
+    expect([...encarts[0].querySelectorAll('label')].map((l) => (l.querySelector(':scope > span')?.firstChild ?? l.firstChild)?.textContent?.trim())).toEqual(['N° de mandat', 'Date de signature']);
     expect(ligneTaux()?.querySelector('label')?.firstChild?.textContent).toBe('Taux de gestion (% HT)');
     expect(document.getElementById(baseTaux().getAttribute('aria-labelledby')!)?.textContent).toBe('Base de calcul');
     expect([taux().value, baseTaux().getAttribute('data-valeur')]).toEqual(['4,5', 'cc']);
@@ -77,6 +80,7 @@ describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base
   it('visible quel que soit « Oui, loué / Non, vide »', async () => {
     await rendre();
     await clic(bouton('En gestion'));
+    await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
     for (const choix of ['oui', 'non']) {
       await clic(container.querySelector(`[data-rentre-occupe-choix="${choix}"]`)!);
       expect(ligneTaux()).not.toBeNull();
@@ -87,11 +91,13 @@ describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base
   it('envoyé avec le bien, tel quel ou modifié (« 4,16 », loyer hors charges)', async () => {
     await rendre();
     await clic(bouton('En gestion'));
+    await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
     await soumettre();
     expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: true, tauxGestion: { tauxHt: 4.5, base: 'cc' } });
     act(() => { root.unmount(); }); root = createRoot(container); document.body.querySelectorAll('[data-modale-issue]').forEach((m) => m.closest('.mis-voile')?.remove());
     await rendre();
     await clic(bouton('En gestion'));
+    await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
     await saisir(taux(), '4,16');
     await clic(baseBouton('hc'));
     expect([baseBouton('hc').textContent, baseTaux().getAttribute('data-valeur')]).toEqual(['✓ Loyer hors charges', 'hc']);
@@ -113,6 +119,7 @@ describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base
     for (const v of ['', 'quatre', '0']) {
       await rendre();
       await clic(bouton('En gestion'));
+      await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
       await saisir(taux(), v);
       expect(barre()).toMatch(v === '0' ? /supérieur à 0/ : /Le taux de gestion est obligatoire/);
       await soumettre();
@@ -126,6 +133,7 @@ describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base
       defaut = lu;
       await rendre();
       await clic(bouton('En gestion'));
+      await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
       expect([taux().value, baseTaux().getAttribute('data-valeur')]).toEqual(['4,5', 'cc']);
       await soumettre();
       expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: true, tauxGestion: { tauxHt: 4.5, base: 'cc' } });
@@ -138,6 +146,7 @@ describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base
     defaut = { disponible: true, tauxHt: 4.2, base: 'hc' };
     await rendre();
     await clic(bouton('En gestion'));
+    await remplirMandatGestion(container);  // 🔴🔴 (Arno, 13/12/2026) le mandat de gestion, obligatoire
     expect([taux().value, baseTaux().getAttribute('data-valeur')]).toEqual(['4,2', 'hc']);
   });
 });

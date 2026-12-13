@@ -29,7 +29,7 @@ import { titreAnnexeSaisie } from './ficheBienEntiere';
 import { metaPropre } from '../gestion/adresseSaisie';
 import { controlerAdresseBien, controlerAdresseBienExistant, type ControleAdresseBien } from './adresseBienRepo';
 import { query } from '../db/client';
-import { verifierMandat, type Mandat, type SaisieMandat } from './mandatBien';
+import { refusMandatGestion, verifierMandat, type Mandat, type SaisieMandat } from './mandatBien';
 import type { IssueMandatAConfirmer } from './mandatParBien';
 import { decisionAvantEcriture, ecrireMandatDuBien, ensembleDuBien, MandatAConfirmer, MandatRefuse, mandatParBienDisponible, mandatsDesBiens } from './mandatParBienRepo';
 
@@ -193,6 +193,20 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
   const confirmeMandat = brut.confirmeMandat === true;
   const vm = verifierMandat(brut.mandatBien);
   if (!vm.ok) return { etat: 'refus', motif: vm.motif };
+  /* 🔴🔴 (Arno, 13/12/2026) « Même règle dans « Modifier le bien » et lors d'un passage en gestion par « Statut du bien » » : le mandat de GESTION, N° et
+     date de signature (valide, jamais dans le futur), OBLIGATOIRE au passage en gestion (le mandat proposé de la transition) et quand on modifie celui
+     d'un bien en gestion (l'écran ne l'envoie que s'il a changé). Sinon refus, rien n'est écrit. Un bien déjà en gestion sans N° ni date n'est jamais
+     bloqué tant qu'on ne touche ni à son statut ni à son mandat ; aucune donnée existante n'est modifiée. */
+  const jourParis = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+  if (s.statut !== null && s.statut.vers === 'en_gestion') {
+    const rm = refusMandatGestion(s.statut.mandat, jourParis);
+    if (rm !== null) return { etat: 'refus', motif: rm };
+  }
+  const mandatBienEnvoye = brut.mandatBien !== null && typeof brut.mandatBien === 'object' ? brut.mandatBien as { sorte?: unknown; numero?: unknown; signeLe?: unknown } : null;
+  if (mandatBienEnvoye !== null && mandatBienEnvoye.sorte === 'gestion') {
+    const rm = refusMandatGestion(mandatBienEnvoye, jourParis);
+    if (rm !== null) return { etat: 'refus', motif: rm };
+  }
   const mandatBien: SaisieMandat | null = parBien ? vm.mandat : null;
   if (mandatBien !== null && lu.statut?.suitLot != null) return { etat: 'refus', motif: 'Une annexe rattachée porte le mandat de son logement : il se modifie sur le logement. Rien n’est enregistré.' };
   const ensemble = parBien ? await ensembleDuBien(query, id) : [];
