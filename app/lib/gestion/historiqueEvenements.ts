@@ -34,6 +34,17 @@ export function motPeriode(p: PeriodeLue): string {
   return p.au === null ? `depuis le ${jourDe(p.du)}` : `du ${jourDe(p.du)} au ${jourDe(p.au)}`;
 }
 
+/**
+ * 🔴🔴 (Arno, 13/12/2026) « du JJ/MM/AAAA au JJ/MM/AAAA » sur la LIGNE REPLIÉE d'un événement clôturé de l'Historique : de sa PREMIÈRE
+ * ouverture à sa DERNIÈRE clôture, toutes périodes comprises — le détail, période par période, reste dans le bloc déplié (« Période 1 — … »).
+ * Sans périodes lues (une réponse d'avant) : la date d'ouverture et celle de la dernière carte Clôture. Fin inconnue : « depuis le … ». PUR.
+ */
+export function motDuAu(periodes: readonly PeriodeLue[], ouvertLe: string, closLe: string | null): string {
+  const premiere = periodes[0];
+  const derniere = periodes[periodes.length - 1];
+  return motPeriode({ du: premiere?.du ?? ouvertLe, au: derniere === undefined ? closLe : derniere.au });
+}
+
 /** Qui a fait un geste : son auteur ; une carte posée par Monga : « Monga » ; inconnu : rien. PUR. */
 function par(nom: string | null | undefined, source: string | null | undefined): string {
   if (nom !== null && nom !== undefined && nom.trim() !== '') return ` par ${nom.trim()}`;

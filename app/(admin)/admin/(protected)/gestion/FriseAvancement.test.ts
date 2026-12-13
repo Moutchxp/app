@@ -1153,8 +1153,10 @@ describe('⑱ les événements clos restent repliés (Arno, point 3)', () => {
     expect(BLOC).toContain('if (evenementVise !== null && evenements.some((e) => e.id === evenementVise && e.clos)) {');
     /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : CE QUE CE CAS EXIGEAIT : `setHistoriqueDeplies(new Set([evenementVise]));` — le seul visé déplié, les autres
        repliés. Tous l'étant désormais par défaut, le visé est seulement retiré des événements repliés à la main, s'il en était. */
+    /* 🔴🔴 (Arno, 13/12/2026) chaque événement clos de l'Historique est de nouveau une ligne REPLIÉE par défaut : le visé est AJOUTÉ
+       aux dépliés — lui seul ; ceux qu'on a dépliés à la main le restent. */
     expect(BLOC).toContain('setHistoriqueOuvert(true);');
-    expect(BLOC).toContain('setHistoriqueReplies((x) => { if (!x.has(evenementVise)) return x; const n = new Set(x); n.delete(evenementVise); return n; });');
+    expect(BLOC).toContain('setHistoriqueDeplies((x) => { if (x.has(evenementVise)) return x; const n = new Set(x); n.add(evenementVise); return n; });');
   });
 
   /**
@@ -1359,8 +1361,9 @@ describe('⑳ le gros bouton « Ouvrir la fiche du bien sur cet événement »',
        défilement. Mesuré sans cette garde : on arrivait 30 px trop bas, le titre du bloc rogné. */
     /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : CE QUE CE CAS EXIGEAIT : la garde sur `historiqueDeplies.has(evenementVise)`. La garde est la même, dite
        autrement : on attend que l'événement visé soit déplié — en cours, ou dans l'Historique ouvert sans avoir été replié à la main. */
+    /* 🔴🔴 (Arno, 13/12/2026) dans l'Historique, « déplié » se lit de nouveau dans l'ensemble des DÉPLIÉS (le visé y est ajouté). */
     expect(BLOC).toContain('if (pose.current || evenementVise === null || evenements === null) return;');
-    expect(BLOC).toContain('const deplieDansLHistorique = historiqueOuvert && !historiqueReplies.has(evenementVise)');
+    expect(BLOC).toContain('const deplieDansLHistorique = historiqueOuvert && historiqueDeplies.has(evenementVise)');
     expect(BLOC).toContain('if (!(deplies.has(evenementVise) || deplieDansLHistorique)) return;');
     expect(BLOC).toContain('pose.current = true;');
     /* ⚠️ LU COMMENTAIRES RETIRÉS pour les deux interdits qui suivent : les encadrés qui expliquent POURQUOI on

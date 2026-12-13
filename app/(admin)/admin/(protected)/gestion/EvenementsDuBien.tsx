@@ -19,7 +19,7 @@ import { SelecteurUrgence } from './SelecteurUrgence';
 import { ModaleIssue } from '../location/ModaleIssue';
 import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
-  motCloture, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreHistorique, ordreParOuverture,
+  motCloture, motDuAu, motOuverture, motPeriode, motRattacheDepuis, motReouvertures, nbReouvertures, ordreHistorique, ordreParOuverture,
   type PeriodeLue,
 } from '../../../../lib/gestion/historiqueEvenements';
 /* 🔴🔴 (Arno, 10/12/2026) le bouton « Créer un événement » vit sur la ligne de titre de ce bloc : sa fenêtre (le MÊME formulaire
@@ -199,19 +199,29 @@ export function EvenementsDuBien({
    * ══ 🔴🔴 (Arno, 10/12/2026) L'HISTORIQUE DES ÉVÉNEMENTS EST DÉPLIÉ À L'OUVERTURE DE LA FICHE ══════════════════════════════
    * DEMANDE D'ARNO, mot pour mot : « Enfin, la ou les lignes d'événements dans un historique de bien doivent être déployées
    * par défaut. » Et, à la question posée sur les événements clos : « on GARDE le repli « Historique des événements (N) »,
-   * mais il s'affiche DÉPLIÉ par défaut ».
-   *   · le repli est ouvert à l'arrivée ;
-   *   · chaque événement qu'il porte est déplié : ses périodes, sa frise complète en lecture seule, « Rouvrir » ;
-   *   · on les replie toujours à la main, et ce qu'on a replié le RESTE quand le bloc se relit (après un geste) ; un événement
-   *     qui entre dans l'Historique plus tard (on vient de le clore) y arrive déplié, comme les autres.
-   * D'où un ensemble des événements REPLIÉS À LA MAIN (vide au départ) — et non plus celui des événements dépliés.
-   * CE QUE C'ÉTAIT : le repli fermé, et chaque événement fermé, ouverts au clic (décision du 23/10/2026 : « Une ligne repliée
-   * “Historique des événements (N)” »).
+   * mais il s'affiche DÉPLIÉ par défaut ». Le repli est donc OUVERT à l'arrivée — ce qui reste vrai.
+   *
+   * ══ 🔴🔴 (Arno, 13/12/2026) … MAIS CHAQUE ÉVÉNEMENT CLÔTURÉ Y EST UNE LIGNE, REPLIÉE PAR DÉFAUT ═════════════════════════════
+   * DEMANDE D'ARNO, mot pour mot : « lorsque l'on ouvre un historique de bien, la frise du ou des événements en cours sont ouvertes
+   * par défaut (ok c'est ce que je veux), par contre les événements qui sont clôturés doivent être affichés sur une seule ligne dans
+   * la catégorie historique et non ouverts comme c'est le cas actuellement. Donc mettre tous les événements clôturés sur une seule
+   * ligne et en cliquant dessus on peut ouvrir la frise construite à l'époque pour la visualiser, avec la possibilité de rouvrir
+   * l'événement si besoin, si jamais l'événement doit être réactivé. »
+   *   · le repli « Historique des événements (N) » reste visible et OUVERT à l'arrivée (décision du 10/12, inchangée) ;
+   *   · chaque événement clôturé y est UNE ligne repliée : flèche ▸, titre, référence GES, catégorie, « du … au … », « ouvert par … » ;
+   *   · un clic (ou Entrée / Espace : c'est un bouton) le déplie : le bloc d'aujourd'hui à l'identique — en-tête, périodes, frise
+   *     complète en lecture seule, « Rouvrir » (le geste qui existait déjà, avec sa confirmation) ; flèche ▾ ; un nouveau clic le
+   *     replie. Plusieurs peuvent être dépliés à la fois, et ce qu'on a déplié le RESTE quand le bloc se relit (après un geste) ;
+   *   · l'événement VISÉ (arrivée depuis l'écran Événements), s'il est clos, est déplié et posé en haut — comme avant.
+   * D'où, de nouveau, l'ensemble des événements DÉPLIÉS (vide au départ) — celui du 23/10, avant le 10/12 —, et non plus celui des
+   * événements repliés à la main. Seuls les événements CLÔTURÉS changent : les en cours restent dépliés, sans aucun changement.
+   * CE QUE C'ÉTAIT : du 10/12 (5799e663) au 13/12, chaque événement clos dépliait sa frise dès l'arrivée ; avant le 10/12, le repli
+   * lui-même était fermé (décision du 23/10/2026 : « Une ligne repliée “Historique des événements (N)” »).
    * ⚠️ LA FICHE REMONTE CE BLOC À CHAQUE BIEN OUVERT (elle repasse par « Chargement… », `Annuaire.tsx`) : « à l'ouverture de
    * la page » est donc l'état initial, sans effet à écrire.
    */
   const [historiqueOuvert, setHistoriqueOuvert] = useState(true);
-  const [historiqueReplies, setHistoriqueReplies] = useState<ReadonlySet<number>>(new Set());
+  const [historiqueDeplies, setHistoriqueDeplies] = useState<ReadonlySet<number>>(new Set());
   const [aRouvrir, setARouvrir] = useState<EvenementDuBien | null>(null);
   const [refusRouvrir, setRefusRouvrir] = useState<string | null>(null);
   /** 🔴🔴 (Arno, 10/12/2026) la fenêtre « Créer un événement » (sans mail) est-elle ouverte, et le compte rendu de la dernière création. */
@@ -357,11 +367,11 @@ export function EvenementsDuBien({
     if (evenementVise !== null && evenements.some((e) => e.id === evenementVise && !e.clos)) ouverts.add(evenementVise);
     setDeplies(ouverts);
     /* Arno (23/10/2026) — un événement visé mais CLOS vit dans l'Historique : on l'y déplie.
-       🔴🔴 (Arno, 10/12/2026) il l'est déjà par défaut ; s'il avait été replié à la main, on le rouvre — et lui seul : les
-       autres gardent l'état qu'on leur a donné. */
+       🔴🔴 (Arno, 13/12/2026) les clos y sont des lignes repliées : le visé est AJOUTÉ aux dépliés — lui seul ; les autres gardent
+       l'état qu'on leur a donné. */
     if (evenementVise !== null && evenements.some((e) => e.id === evenementVise && e.clos)) {
       setHistoriqueOuvert(true);
-      setHistoriqueReplies((x) => { if (!x.has(evenementVise)) return x; const n = new Set(x); n.delete(evenementVise); return n; });
+      setHistoriqueDeplies((x) => { if (x.has(evenementVise)) return x; const n = new Set(x); n.add(evenementVise); return n; });
     }
   }, [evenements, evenementVise]);
 
@@ -410,8 +420,8 @@ export function EvenementsDuBien({
     if (pose.current || evenementVise === null || evenements === null) return;
     /* (Arno, 11/12/2026) l'événement visé n'est pas sur ce bien : il n'y a pas d'arrivée, les frises se calent comme avant */
     if (!evenements.some((e) => e.id === evenementVise)) { arrivee.current = false; return; }
-    /* (Arno, 10/12/2026) un événement de l'Historique est déplié tant qu'on ne l'a pas replié à la main, repli ouvert */
-    const deplieDansLHistorique = historiqueOuvert && !historiqueReplies.has(evenementVise)
+    /* (Arno, 13/12/2026) un événement de l'Historique est déplié s'il est parmi les dépliés (le visé y est ajouté), repli ouvert */
+    const deplieDansLHistorique = historiqueOuvert && historiqueDeplies.has(evenementVise)
       && evenements.some((e) => e.id === evenementVise && e.clos);
     if (!(deplies.has(evenementVise) || deplieDansLHistorique)) return;
     const el = ancres.current.get(evenementVise);
@@ -421,7 +431,7 @@ export function EvenementsDuBien({
     garde.current = garderLeBlocEnPlace(() => ancres.current.get(evenementVise) ?? null, {
       surArret: () => { arrivee.current = false; },
     });
-  }, [evenementVise, evenements, deplies, historiqueOuvert, historiqueReplies]);
+  }, [evenementVise, evenements, deplies, historiqueOuvert, historiqueDeplies]);
 
   /**
    * 🔴🔴 (Arno, 10/12/2026) SE POSER SUR L'ÉVÉNEMENT QUI VIENT D'ÊTRE CRÉÉ — une fois par événement créé (le verrou est son
@@ -620,25 +630,51 @@ export function EvenementsDuBien({
             <ul className="evb-liste evb-liste--histo">
               {historique.map((e) => {
                 const periodes = e.periodes ?? [];
-                /* 🔴🔴 (Arno, 10/12/2026) déplié par défaut : il ne l'est pas s'il a été replié à la main. */
-                const deplie = !historiqueReplies.has(e.id);
+                /* 🔴🔴 (Arno, 13/12/2026) replié par défaut — une ligne ; déplié au clic, ou parce qu'il est l'événement visé. */
+                const deplie = historiqueDeplies.has(e.id);
                 const derniere = periodes[periodes.length - 1];
+                /* La ligne repliée, et son texte COMPLET pour le survol (la ligne est coupée par « … » quand elle est trop longue). */
+                const duAu = motDuAu(periodes, e.ouvertLe, e.closLe);
+                const texteComplet = [e.objet, e.reference, motCategorie(e.categorie ?? null), duAu,
+                  ...(e.ouvreur !== undefined ? [texteOuvertPar(e.ouvreur)] : [])].join(' · ');
                 return (
                   <li key={e.id} className="evb-item evb-item--clos" data-evenement-historique={e.id} ref={(el) => { ancres.current.set(e.id, el); }}>
-                    <button type="button" className="evb-tete" aria-expanded={deplie}
-                      onClick={() => setHistoriqueReplies((x) => { const n = new Set(x); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>
-                      <span className="evb-objet">{e.objet}</span>
-                      <span className="evb-bas">
-                        <span className="evb-ref">{e.reference}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span data-type-evenement>{motCategorie(e.categorie ?? null)}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span data-periodes>{periodes.length === 0 ? `ouvert le ${jourFr(e.ouvertLe)}${e.closLe ? ` · clos le ${jourFr(e.closLe)}` : ''}` : periodes.map(motPeriode).join(' · ')}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span data-reouvertures>{motReouvertures(nbReouvertures(periodes))}</span>
-                        {/* 🔴🔴 (Arno, 27/11/2026, 09h48) « ouvert par Prénom NOM » — aussi dans l'en-tête d'un événement clos */}
-                        {e.ouvreur !== undefined && <><span aria-hidden="true"> · </span><span data-evb-ouvert-par>{texteOuvertPar(e.ouvreur)}</span></>}
-                      </span>
+                    <button type="button" className="evb-tete evb-tete--clos" aria-expanded={deplie} {...(deplie ? {} : { title: texteComplet })}
+                      onClick={() => setHistoriqueDeplies((x) => { const n = new Set(x); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>
+                      <span className="evb-fleche" aria-hidden="true">{deplie ? '▾' : '▸'}</span>
+                      {deplie ? (
+                        /* DÉPLIÉ : l'en-tête d'avant le 13/12, à l'identique, à droite de la flèche. */
+                        <span className="evb-tete-texte">
+                          <span className="evb-objet">{e.objet}</span>
+                          <span className="evb-bas">
+                            <span className="evb-ref">{e.reference}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span data-type-evenement>{motCategorie(e.categorie ?? null)}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span data-periodes>{periodes.length === 0 ? `ouvert le ${jourFr(e.ouvertLe)}${e.closLe ? ` · clos le ${jourFr(e.closLe)}` : ''}` : periodes.map(motPeriode).join(' · ')}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span data-reouvertures>{motReouvertures(nbReouvertures(periodes))}</span>
+                            {/* 🔴🔴 (Arno, 27/11/2026, 09h48) « ouvert par Prénom NOM » — aussi dans l'en-tête d'un événement clos */}
+                            {e.ouvreur !== undefined && <><span aria-hidden="true"> · </span><span data-evb-ouvert-par>{texteOuvertPar(e.ouvreur)}</span></>}
+                          </span>
+                        </span>
+                      ) : (
+                        /* 🔴🔴 (Arno, 13/12/2026) REPLIÉ : UNE seule ligne — « titre de l'événement, référence GES, catégorie, “du JJ/MM/AAAA au
+                           JJ/MM/AAAA”, “ouvert par Prénom NOM” », coupée par « … » si elle est trop longue (texte complet au survol, et dans
+                           l'en-tête déplié). Mêmes classes que l'en-tête : son rouge et son blanc, rien n'est repeint. */
+                        <span className="evb-ligne-close" data-ligne-close="">
+                          <span className="evb-objet">{e.objet}</span>
+                          <span className="evb-bas">
+                            <span aria-hidden="true"> · </span>
+                            <span className="evb-ref">{e.reference}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span data-type-evenement>{motCategorie(e.categorie ?? null)}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span data-du-au>{duAu}</span>
+                            {e.ouvreur !== undefined && <><span aria-hidden="true"> · </span><span data-evb-ouvert-par>{texteOuvertPar(e.ouvreur)}</span></>}
+                          </span>
+                        </span>
+                      )}
                     </button>
                     {deplie && (
                       <div className="evb-frise">
@@ -916,6 +952,19 @@ const CSS_EVENEMENTS_DU_BIEN = `
 .evb-triangle--ouvert{transform:rotate(90deg)}
 @media (prefers-reduced-motion: reduce){ .evb-triangle{transition:none} }
 .evb-liste--histo{margin-top:6px}
+/* ══ (Arno, 13/12/2026) CHAQUE EVENEMENT CLOTURE SUR UNE LIGNE, DEPLIABLE ══════════════════════════════════════════════
+   « les evenements qui sont clotures doivent etre affiches sur une seule ligne dans la categorie historique et non ouverts ».
+   La fleche a gauche (▸ replie, ▾ deplie), le texte a cote. REPLIE : UNE seule ligne — titre, reference GES, categorie,
+   « du … au … », « ouvert par … » — coupee par « … » si elle est trop longue (le texte complet est dans le survol, et dans
+   l en-tete deplie), centree dans les 44 px de la cible tactile. DEPLIE : l en-tete d avant, a l identique, a droite de la
+   fleche (alignee sur la premiere ligne). Les couleurs — le rouge, le texte blanc, attenues par l opacite du bloc clos —
+   restent celles de .evb-item > .evb-tete : rien n est repeint ici. Au telephone, la ligne se coupe a la largeur du bloc :
+   aucun chevauchement, aucun defilement horizontal. */
+.evb-tete--clos{flex-direction:row;align-items:flex-start;gap:8px}
+.evb-tete--clos[aria-expanded="false"]{align-items:center}
+.evb-fleche{flex:none;width:1em;text-align:center;font-size:1rem;line-height:1.05}
+.evb-tete-texte{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.evb-ligne-close{display:block;min-width:0;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .evb-periodes{margin:0 0 8px;padding-left:1.2em;font-size:.8rem;color:var(--color-svv-ink);display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 .evb-modifier{font:inherit;font-size:.78rem;min-height:44px;padding:4px 10px;cursor:pointer;
   color:var(--color-svv-ink);background:var(--color-svv-bg);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dateQuiCompte, heureDe, joursOuverts, motCloture, motOuverture, motPeriode, motReouvertures, nbReouvertures, ordreHistorique,
+  dateQuiCompte, heureDe, joursOuverts, motCloture, motDuAu, motOuverture, motPeriode, motReouvertures, nbReouvertures, ordreHistorique,
   ordreParOuverture,
 } from './historiqueEvenements';
 import { tableauBordEvenements, tempsOuvertJusqua, type FaitsEvenement } from './tableauBordEvenements';
@@ -30,6 +30,18 @@ describe('🔴 les périodes, en mots', () => {
     expect(nbReouvertures([P1, P2])).toBe(1);
     expect(motReouvertures(0)).toBe('jamais rouvert');
     expect(motReouvertures(3)).toBe('3 réouvertures');
+  });
+  /* 🔴🔴 (Arno, 13/12/2026) la LIGNE repliée d'un événement clôturé dit « du JJ/MM/AAAA au JJ/MM/AAAA » : de la première ouverture à la
+     dernière clôture, toutes périodes comprises ; le détail période par période reste dans le bloc déplié. */
+  it('« du … au … » d’un événement clos : de sa première ouverture à sa dernière clôture', () => {
+    const fermee = { ...P2, au: '2026-07-01T18:00:00+02:00' };
+    expect(motDuAu([P1], '2026-03-01T09:00:00+01:00', '2026-04-02T17:24:00+02:00')).toBe('du 01/03/2026 au 02/04/2026');
+    expect(motDuAu([P1, fermee], '2026-03-01T09:00:00+01:00', '2026-07-01T18:00:00+02:00')).toBe('du 01/03/2026 au 01/07/2026');
+    /* sans périodes lues (une réponse d'avant) : l'ouverture et la date de la dernière clôture */
+    expect(motDuAu([], '2026-10-05T09:00:00+02:00', '2026-10-28T12:00:00+01:00')).toBe('du 05/10/2026 au 28/10/2026');
+    /* une fin inconnue ne s'invente pas : « depuis le … » */
+    expect(motDuAu([], '2026-10-05T09:00:00+02:00', null)).toBe('depuis le 05/10/2026');
+    expect(motDuAu([P1, P2], '2026-03-01T09:00:00+01:00', null)).toBe('depuis le 01/03/2026');
   });
   /* 🔴🔴 (Arno, 10/12/2026) « du plus récent en haut au plus ancien en bas », selon la date d'OUVERTURE, quel que soit l'état :
      l'Historique ne se range plus par date de clôture (lot du 23/10/2026), mais comme les blocs des événements en cours. */
