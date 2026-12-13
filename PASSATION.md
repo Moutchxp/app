@@ -7,7 +7,9 @@
 > préavis), puis le 13/12 (mise en production de `a9031490` : § 5.6, § 5.7 et § 6 ; puis l'après-midi, Gestion : chaque événement
 > clôturé sur une ligne dans l'Historique des événements ; puis en fin d'après-midi, « Événement(s) en cours », doublon retiré,
 > historique replié, réouverture en tête ; puis le soir, la pose après « Rouvrir » et le dossier ROFFI en Location — annexes, champ
-> « Gestion », mois de comptage, script de données 13 préparé, § 3 et § 6). Entre le 05/12 et
+> « Gestion », mois de comptage, script de données 13 préparé, § 3 et § 6 ; puis vers 18h, le taux de gestion sur la fiche du bien et
+> ROFFI appliqué en production ; puis à partir de 19h, Gestion : les modifications des collègues signalées au créateur d'un événement,
+> migration 556 — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -102,8 +104,8 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (10/12/2026) : **554**, `554_gestion_tache_relance.sql` ;
-  le prochain numéro libre est donc **555**.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (13/12/2026) : **556**, `556_gestion_nouveautes_collegues.sql`
+  (la 555, `555_gestion_taux_gestion_bien.sql`, le même jour) ; le prochain numéro libre est donc **557**.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -877,6 +879,41 @@ qui n'est plus au commit déployé (« HEAD = 2ae28905, attendu a9031490 ») —
 gardée) ; copie de la ligne 865 à **4,16** ; 4 lignes de journal (dont « Mandat — Taux de gestion », visible dans « Modifications de la fiche du
 bien » du bien 450).
 
+### Lot du 13/12/2026 (soirée) — événements gérés à plusieurs : les modifications des collègues signalées au créateur (Gestion)
+
+Arno, mot pour mot : « Lorsqu'un événement ouvert par un collègue est enrichi d'un commentaire ou d'un carré d'étape par un autre collègue, la
+ligne d'événement est cerclée de rouge et un message à l'intérieur, en rouge, indique qu'un ou plusieurs commentaires ont été ajoutés par
+d'autres collègues […]. Ce bouton a 3 statuts : celui-là, “Désactivé” et “Toutes les modifications tiers” ».
+
+Règles (prompt d'Arno) : une modification TIERS = une note ou un carré AJOUTÉ par un collaborateur autre que le créateur (`cree_par`), ou MODIFIÉ
+par lui (montant, modification, correction : table de la 556) ; ce que pose l'automatique (Monga, mail classé : `cree_par` vide) et ce que fait le
+créateur ne comptent pas. Le créateur = « ouvert par » (`sqlCreateur` : la colonne, sinon la ligne d'ouverture du journal, sinon l'identifiant).
+LUI SEUL reçoit les signaux. « Non vue » = postérieure à sa visite PRÉCÉDENTE de la fiche de l'événement, jamais d'avant la mise en service (date
+posée par la 556). Ouvrir la fiche enregistre la visite (personne, événement, date) ; rien n'est effacé, l'historique des visites est gardé.
+
+- **`80e0c5a6`** (point 1, avec la migration 556) — la ligne cerclée : écran Événements et écran partagé (`CarteVive` : contour rouge de 3 px,
+  distinct du cadre de sélection ; phrase rouge « 2 commentaires et 1 étape ajoutés par Prénom NOM », « … par 2 collègues » avec les noms au
+  survol) ; liste de la fiche du bien, lignes REPLIÉES (l'Historique ; un événement en cours arrive déplié, donc vu). Ouvrir la fiche l'éteint : la
+  frise montée enregistre la visite (`POST /api/admin/gestion/evenements/[id]/visite`, une fois par page ; dans la fiche du bien, chaque événement
+  en cours déplié a la sienne). Les routes qui modifient une étape notent qui modifie.
+- **`ca7d290e`** (point 2) — dans la frise : point ROUGE plein, sa fenêtre dit en tête « Ajouté par Prénom NOM le JJ/MM à HHhMM » (ou « Modifié
+  par … ») ; carré au cadre rouge de 4 px, « ajouté par Prénom NOM » dessous ; le « i » rouge inchangé. Pendant la visite, la date de la visite
+  PRÉCÉDENTE sert : les nouveautés restent rouges tant qu'on est sur la page.
+- **`c15286a7`** (point 3) — le bouton fin à 3 états : « Non vues (N) » (par défaut à chaque ouverture), « Toutes les modifications tiers (N) »,
+  « Désactivé » (aucun rouge) ; au créateur seul, s'il existe au moins une modification tiers ; groupe de boutons radio (Tab, flèches, Début,
+  Fin) ; le choix ne vaut que pour la consultation en cours et n'écrit rien.
+- ⚠️ **ÉCART À LA CONSIGNE, À FAIRE VALIDER PAR ARNO** : le prompt plaçait le bouton sur la ligne URGENCE + actions « (aucune hauteur
+  ajoutée) » ; il la faisait passer à la ligne dès 1 280 px (captures `.captures/nouveautes-collegues/premier-emplacement-ligne-urgence/`). Il est
+  au bout de la ligne « Créé par … le … », en tête de la frise (« en haut à droite de la frise », mot d'Arno) : sur ordinateur, ligne de 16,84 px
+  avec ou sans lui, ligne URGENCE inchangée (44 px) ; au téléphone, sous le texte. Sans bouton, la ligne « Créé par » est celle d'avant.
+- ⚠️ **Migration 556 appliquée sur `svav_recette` SEULEMENT** (13/12, 19h17, après contrôle `current_database()`) : `gestion_evenement_visite`,
+  `gestion_etape_modification`, `gestion_nouveautes_depart` (la date de mise en service), ajout seul (déclencheurs). Aucun remplissage
+  rétroactif : les MODIFICATIONS ne sont connues qu'à partir de la 556 ; les AJOUTS d'avant (auteur connu par `cree_par`) paraissent dans
+  « Toutes ». **Répétition avant la mise en production** ; le code s'en passe (sans elle : aucun signal, aucune visite enregistrée).
+- Données d'essai en recette : comptes 11 « Essai _TEST CRÉATEUR » et 12 « Essai _TEST COLLÈGUE » (collaborateurs, Gestion seule, mot de passe
+  inutilisable) ; événements 51 (en cours) et 52 (clos) du bien d'essai 9990774, notes et carré de la collègue, une note modifiée. L'écran partagé
+  s'ouvre par `?ecran=partage` (`/admin/gestion` seul ne le montre pas à ces comptes).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1209,14 +1246,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 21. **`journalctl --since` refuse la date telle que `systemctl show` l'écrit**, sur svav-prod (« Sun 2026-12-13 10:50:40 CET » →
     « Failed to parse timestamp ») : la convertir par `date -d "$T" "+%Y-%m-%d %H:%M:%S"`. Et ne jamais COMPTER la sortie d'une lecture
     de journal sans regarder son code de sortie : l'erreur devient « 0 ligne ». (13/12 : faux « KO » de la relève dans `5-verifier.sh`.)
+22. **`perl -pi -e 's|…|…|'` avec un « | » dans le motif** remplace autre chose, sans erreur (13/12 : deux fichiers corrompus, rétablis depuis
+    `git show HEAD:`). Pour du code : l'outil d'édition, ou un python qui fait `assert old in s` puis remplace la chaîne exacte.
+23. **Le compilateur React abandonne une mémorisation** (`react-hooks/preserve-manual-memoization`) quand une dépendance d'un `useMemo` est
+    passée à une fonction APRÈS lui : tout calculer DANS le `useMemo`. Seule la comparaison de lint règle par règle le voit, pas `npm test`.
+    Le lint de HEAD se lit sans arbre jetable : `git show HEAD:f | npx eslint --stdin --stdin-filename f`.
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 18h50)
+### Dépôt (13/12/2026, 20h30)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`2ae28905`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`c15286a7`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1226,9 +1268,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `a5e85b67` (13/12, soir) : la fiche se pose sur l'événement rouvert (§ 3) ;
   - `9c36c3db`, `60d29602`, `3f3f86cd` (13/12, soir, dossier ROFFI) : annexes, champ « Gestion », mois de comptage (§ 3) ; `cf20750b`, leur passation ;
   - `849eefc8` (13/12, fin de soirée) : le taux de gestion visible et modifiable sur chaque fiche de bien — **avec la migration 555** (§ 3) ;
-    `2ae28905`, sa passation ;
-  - le commit `docs(passation)` de ce fichier (ROFFI appliqué en production à 18h46).
-- Soit **15 commits en avance** sur `origin/main`, ce fichier compris.
+    `2ae28905`, sa passation ; `46c13c56`, la passation de ROFFI appliqué en production à 18h46 ;
+  - `80e0c5a6`, `ca7d290e`, `c15286a7` (13/12, soirée) : les modifications des collègues signalées au créateur — **avec la migration 556**
+    (§ 3) ;
+  - le commit `docs(passation)` de ce fichier.
+- Soit **19 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1241,8 +1285,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   552 le 06/12 (`2ed1ee66`, premier passage), 553 le 06/12 (`ba136e93`), 554 le 07/12 (`53e1db9d`).
 - **La 525 reste en attente** : c'est le fichier `db/migrations-en-attente/361_permis_emprise_numero_reveil.sql`, dossier que l'outil ne lit
   pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière
-  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (556 ou plus : la 555 est prise
-  par le taux de gestion du bien, `849eefc8`, recette seulement).
+  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (557 ou plus : la 555 et la 556
+  sont prises — taux de gestion du bien `849eefc8`, nouveautés des collègues `80e0c5a6` — recette seulement).
 - **Correction de données ROFFI appliquée par Arno le 13/12/2026 à 18h46** (`13-roffi.sh --appliquer --copie-taux`, après la sauvegarde de 18h29
   par `1b-sauvegarde-avant-correction.sh`) : entrée en gestion du bien 450 comptée au 01/12/2026 ; taux du bail 553 à 4,16 % HT (conditions
   n° 27) ; copie de la ligne 865 à 4,16 (§ 3).
@@ -1263,8 +1307,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   (1 à 11h40), aucun redémarrage.
 - **N'est PAS en production** : `b0ff90ed` (13/12, après-midi — Historique des événements, une ligne par événement clôturé), ni les quatre
   commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
-  ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration. Ni les
-  passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
+  ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration pour eux.
+  Ni `849eefc8` (taux de gestion sur la fiche — migration 555), ni `80e0c5a6`, `ca7d290e`, `c15286a7` (nouveautés des collègues — migration
+  556). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1358,6 +1403,21 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` en fin de lot (construction de production, `--webpack`, rejeu de toutes les migrations sur une base vide, 555 comprise) ;
   `/admin/login` rend 200, ni « Module not found » ni « Build Error ».
 
+### Contrôles des nouveautés des collègues (`80e0c5a6`, `ca7d290e`, `c15286a7`)
+
+- `npm test` vert avant chaque commit : 2 134 fichiers, 31 488 tests (point 1) ; 2 135, 31 495 (point 2) ; **2 136 fichiers verts, 31 506 tests,
+  21 ignorés** (point 3, 20h09) ; `tsc` : 0 erreur. 51 épreuves ajoutées (module pur, dépôt, route de visite, lignes, frise, bouton) ; deux
+  épreuves existantes ne comptent plus la visite parmi leurs écritures ; registre des migrations mis à jour (556). Lint : aucune remarque ajoutée
+  (comparé règle par règle à HEAD) ; au point 3, une remarque du compilateur React est apparue, corrigée avant le commit (§ 5.7, piège 23).
+- Recette, Chrome sans fenêtre, deux collaborateurs d'essai, ordinateur et 390 px, clair et sombre (`.captures/nouveautes-collegues/`) :
+  `2-verif-ecran.mjs` — 63 constats, et un « KO » qui était une attente fausse du script (les autres événements en cours du bien, dépliés, ont
+  aussi leur visite : la règle), relu juste sur la même liste — cartes cerclées et phrases, frise rouge, fenêtre « Ajouté par … », « Toutes »,
+  « Désactivé », ligne de l'Historique cerclée, carte éteinte après la fiche, la collègue ne voit rien, une modification → « Modifié par … » ;
+  `5-verif-emplacement.mjs` (emplacement définitif) et `6-verif-ecran-partage.mjs` (écran partagé) : tout OK. Écritures : seulement des
+  données « _TEST » par les routes de l'application, et les visites ; aucune autre requête d'écriture partie du navigateur.
+- `npm run verif:build` (13/12, 20h12) : Turbopack OK (50 s), `next build --webpack` OK (76 s), migrations rejouées sur une base vide OK (9 s ;
+  556 rejouée deux fois sans erreur) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error » (preuve faite avec `node`).
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1383,6 +1443,10 @@ Après la mise en production du 13/12 :
   `1-sauvegarde.sh` tant que des commits locaux non déployés existent (il refuse, et son journal est la référence du retour arrière).
 - **`849eefc8` (taux de gestion sur la fiche) : migration 555 à RÉPÉTER avant la mise en production** (décision d'Arno) ; elle est additive et
   le code s'en passe (sans elle : pas de taux pour un bien sans locataire, le reste fonctionne). Ordre : migration, puis le code.
+- **Nouveautés des collègues (`80e0c5a6` à `c15286a7`)** : ① **faire valider par Arno l'emplacement du bouton à 3 états** (écart à la consigne,
+  § 3 : au bout de la ligne « Créé par … », pas sur la ligne URGENCE) ; ② **migration 556 à RÉPÉTER avant la mise en production**, additive, le
+  code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le code ; ③ comptes d'essai 11 et 12 en recette : à garder pour les
+  essais ou à désactiver, au choix d'Arno.
 
 ---
 
