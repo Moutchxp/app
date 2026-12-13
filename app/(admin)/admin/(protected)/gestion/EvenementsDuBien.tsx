@@ -236,6 +236,9 @@ export function EvenementsDuBien({
   const [historiqueDeplies, setHistoriqueDeplies] = useState<ReadonlySet<number>>(new Set());
   const [aRouvrir, setARouvrir] = useState<EvenementDuBien | null>(null);
   const [refusRouvrir, setRefusRouvrir] = useState<string | null>(null);
+  /** 🔴🔴 (Arno, 13/12/2026) l'événement qu'on vient de rouvrir, où la fiche se pose (voir l'effet `poseRouvert`) ; `jeton` : une pose par
+      réouverture, même du même événement. */
+  const [rouvertAPoser, setRouvertAPoser] = useState<{ id: number; jeton: number } | null>(null);
   /** 🔴🔴 (Arno, 10/12/2026) la fenêtre « Créer un événement » (sans mail) est-elle ouverte, et le compte rendu de la dernière création. */
   const [creationOuverte, setCreationOuverte] = useState(false);
   const [motCreation, setMotCreation] = useState<string | null>(null);
@@ -282,6 +285,8 @@ export function EvenementsDuBien({
          reviendra replié, comme tout événement qui entre dans l'Historique (règle du 13/12 au matin). Dans les en cours, il arrive
          EN TÊTE (`ordreDesEnCours`), déplié avec sa frise (l'effet « les en cours sont dépliés », à la relecture qui suit). */
       setHistoriqueDeplies((x) => { if (!x.has(e.id)) return x; const n = new Set(x); n.delete(e.id); return n; });
+      /* … et la fiche s'y posera, titre visible à 72 px, dès qu'il sera déplié en tête (Arno, 13/12/2026 — l'effet `poseRouvert`) */
+      setRouvertAPoser((p) => ({ id: e.id, jeton: (p?.jeton ?? 0) + 1 }));
       onGeste?.(`Événement ${e.reference} rouvert : une nouvelle période commence aujourd’hui.`);
       await charger();
       onEtatEvenement?.();
@@ -463,6 +468,27 @@ export function EvenementsDuBien({
     montre.current = evenementAMontrer;
     el.scrollIntoView?.({ block: 'start' });
   }, [evenementAMontrer, evenements, deplies]);
+
+  /**
+   * ══ 🔴🔴 (Arno, 13/12/2026) … ET SUR L'ÉVÉNEMENT QU'ON VIENT DE ROUVRIR ═══════════════════════════════════════════════════════════
+   *
+   * RÉPONSE D'ARNO : « la fiche se pose sur l'événement rouvert avec son TITRE visible à 72 px, exactement comme après la création d'un
+   * événement ». C'est la pose ci-dessus, à l'identique : `block: 'start'`, sans animation, la marge de 72 px de `.evb-item`, une fois que
+   * le bloc rouvert est déplié EN TÊTE des en cours (sa frise montée). Une pose par réouverture : le verrou est un JETON, car on peut rouvrir
+   * deux fois le même événement (l'identifiant, verrou de la création, ne le permettrait pas).
+   * CE QUE C'ÉTAIT (mesuré en recette) : seul le calage de sa frise (`scrollIntoView` « nearest ») remontait la page — jusqu'à la frise,
+   * son titre caché au-dessus de l'écran (bloc de −158 à 214 px). Posé d'abord en haut, le bloc laisse sa frise à l'écran : son calage ne
+   * fait plus défiler la page.
+   */
+  const poseRouvert = useRef(0);
+  useEffect(() => {
+    if (rouvertAPoser === null || poseRouvert.current === rouvertAPoser.jeton || evenements === null) return;
+    if (!deplies.has(rouvertAPoser.id) || !evenements.some((e) => e.id === rouvertAPoser.id && !e.clos)) return;
+    const el = ancres.current.get(rouvertAPoser.id);
+    if (el === null || el === undefined) return;
+    poseRouvert.current = rouvertAPoser.jeton;
+    el.scrollIntoView?.({ block: 'start' });
+  }, [rouvertAPoser, evenements, deplies]);
 
   /**
    * ══ 🔴🔴 LOT EVENEMENT-MINIMALISTE, POINT 1 — LES TROIS BOUTONS D'ÉTAT SONT RETIRÉS ═════════════════════════

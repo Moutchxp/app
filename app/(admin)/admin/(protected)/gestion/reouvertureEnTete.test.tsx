@@ -40,10 +40,12 @@ let hote: HTMLDivElement;
 let racine: Root;
 let evenements: unknown[];
 let appels: { url: string; init?: RequestInit }[];
+/** Chaque `scrollIntoView` : l'élément et ses options (les poses de la FICHE sont celles faites sur un bloc `li.evb-item`). */
+let poses: { el: Element; o: unknown }[];
 beforeEach(() => {
   hote = document.createElement('div'); hote.className = 'svv-adm-root'; document.body.appendChild(hote); racine = createRoot(hote);
-  evenements = [E1, E2, E3, C1, C2]; appels = [];
-  Element.prototype.scrollIntoView = vi.fn();
+  evenements = [E1, E2, E3, C1, C2]; appels = []; poses = [];
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element, o?: unknown) { poses.push({ el: this, o }); }) as unknown as typeof Element.prototype.scrollIntoView;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const u = String(url);
     appels.push({ url: u, init });
@@ -66,6 +68,7 @@ const enCours = () => [...hote.querySelectorAll('section.evb > .evb-liste > li.e
 const refsEnCours = () => enCours().map((li) => li.querySelector('.evb-ref')?.textContent);
 const repli = () => q('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
 const lectures = () => appels.filter((a) => a.url.startsWith('/api/admin/gestion/biens/evenements')).length;
+const posesSurUnBloc = () => poses.filter((p) => p.el.matches('li.evb-item')).map((p) => [p.el, JSON.stringify(p.o)]);
 /** Le geste d'Arno : ouvrir le repli, déplier la ligne de C1, « Rouvrir », puis confirmer — la route rend alors C1 rouvert. */
 const rouvrirC1 = async () => {
   await clic(repli());
@@ -153,5 +156,75 @@ describe('🔴🔴 rouvert, il passe EN TÊTE des « Événement(s) en cours » 
     expect(q('#evb-titre')?.textContent).toBe('Événement(s) en cours 3');
     expect(repli().textContent).toBe('▶Historique des événements (2)');
     expect(q(`[data-evenement-historique="${C1.id}"] > .evb-tete`)?.getAttribute('aria-expanded')).toBe('true');
+    expect(posesSurUnBloc()).toEqual([]);                                     // et la fiche ne se pose nulle part
+  });
+});
+
+/* ══ 🔴🔴 (Arno, 13/12/2026, réponse sur le lot) « la fiche se pose sur l'événement rouvert avec son TITRE visible à 72 px, exactement
+   comme après la création d'un événement ». ═══════════════════════════════════════════════════════════════════════════════════════ */
+describe('🔴🔴 après « Rouvrir », la fiche se pose sur l’événement rouvert, titre visible à 72 px — comme après une création', () => {
+  it('UNE pose, sur le bloc rouvert, en tête des en cours : `block: start`, sans animation — la pose d’un événement créé', async () => {
+    await monter();
+    poses = [];
+    await rouvrirC1();
+    expect(enCours()[0].querySelector('.evb-ref')?.textContent).toBe(C1.reference);
+    expect(posesSurUnBloc()).toEqual([[enCours()[0], '{"block":"start"}']]);
+  });
+
+  it('les 72 px : la marge du bloc (`scroll-margin-top`), la même que pour un événement créé ou visé', async () => {
+    await monter();
+    const feuille = (hote.querySelector('.evb style')?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(feuille).toMatch(/\.evb-item\{[^}]*scroll-margin-top:72px\}/);
+  });
+
+  it('rouvert une SECONDE fois (clos entre-temps), la fiche s’y pose de nouveau — une pose par réouverture', async () => {
+    await monter({ signalRelire: 0 });
+    await rouvrirC1();
+    /* clos de nouveau (une carte « Clôture ») : le bloc se relit, C1 revient replié dans l'Historique, le repli resté ouvert */
+    const FERME = { ...REOUVERTURE, au: '2026-12-14T12:00:00+01:00' };
+    evenements = [E1, E2, E3, EVT(21, C1.objet, C1.ouvertLe, [PERIODE_C1, FERME]), C2];
+    await monter({ signalRelire: 1 });
+    expect(posesSurUnBloc()).toHaveLength(1);                                 // relire le bloc ne pose rien de plus
+    poses = [];
+    await clic(q(`[data-evenement-historique="${C1.id}"] > .evb-tete`));
+    await clic(q(`[data-rouvrir="${C1.id}"]`));
+    evenements = [E1, E2, E3, EVT(21, C1.objet, C1.ouvertLe, [PERIODE_C1, FERME, { du: '2026-12-15T12:00:00+01:00', au: null, ouvertLe: '2026-12-15T09:30:00+01:00' }]), C2];
+    await clic(q('[data-confirmer-rouvrir]'));
+    expect(refsEnCours()[0]).toBe(C1.reference);
+    expect(posesSurUnBloc()).toEqual([[enCours()[0], '{"block":"start"}']]);
+  });
+
+  it('🔴 la pose ATTEND la relecture : tant que la liste n’est pas relue, rien ne bouge — jamais sur la ligne de l’Historique', async () => {
+    /* comme dans le navigateur : la route de la frise répond, puis la relecture de la liste prend son temps */
+    const attente: { relire: ((r: Response) => void) | null; apresPost: boolean } = { relire: null, apresPost: false };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      appels.push({ url: u, init });
+      if (u.startsWith('/api/admin/gestion/biens/evenements')) {
+        if (!attente.apresPost) return json({ etat: 'ok', evenements });
+        return new Promise<Response>((r) => { attente.relire = r; });
+      }
+      if (u.endsWith('/frise') && init?.method === 'POST') { attente.apresPost = true; return json({ etat: 'ok', message: 'Carte posée.', etatEvenement: 'en_cours' }); }
+      if (u.includes('/frise')) return json({ etat: 'ok', ouvert: true, ouvertLe: '2026-10-01T09:00:00+02:00', etapes: [] });
+      return json({ etat: 'ok' });
+    }));
+    await monter();
+    await clic(repli());
+    await clic(q(`[data-evenement-historique="${C1.id}"] > .evb-tete`));
+    await clic(q(`[data-rouvrir="${C1.id}"]`));
+    poses = [];
+    await clic(q('[data-confirmer-rouvrir]'));
+    expect(attente.relire).not.toBeNull();                                     // la relecture est partie, pas encore revenue
+    expect(posesSurUnBloc()).toEqual([]);                                      // rien ne bouge — surtout pas la ligne de l'Historique
+    await act(async () => { attente.relire?.(json({ etat: 'ok', evenements: [E1, E2, E3, C1_ROUVERT, C2] })); });
+    await attendre();
+    expect(refsEnCours()[0]).toBe(C1.reference);
+    expect(posesSurUnBloc()).toEqual([[enCours()[0], '{"block":"start"}']]);
+  });
+
+  it('sans réouverture, la fiche ne se pose nulle part : ni à l’arrivée, ni quand le bloc se relit', async () => {
+    await monter({ signalRelire: 0 });
+    await monter({ signalRelire: 1 });
+    expect(posesSurUnBloc()).toEqual([]);
   });
 });
