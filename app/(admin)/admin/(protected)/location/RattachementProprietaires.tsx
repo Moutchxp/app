@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { EtatLecture, useLecture } from './commun';
-import { Ligne } from '../gestion/CartesPersonnes';
+import { Ligne, Rangee } from '../gestion/CartesPersonnes';
 import type { ChampsSaisis } from '../gestion/CartesPersonnes';
 import { BadgeCarte } from './SaisieCartes';
 import {
@@ -153,7 +153,10 @@ export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprie
       {proprietaires.length + nbNouveaux > 0 && (
         <div className="loc-cartes-groupe" data-proprietaires>
           <h4>Propriétaires ({proprietaires.length + nbNouveaux})</h4>
-          <div className="loc-cartes-lues">
+          {/* 🔴🔴 (Arno, 13/12/2026) « S'il y a beaucoup de copropriétaires, on doit pouvoir faire défiler les cartes de gauche à droite et de droite à gauche,
+              sans les superposer ; quand c'est possible, un repère (une flèche qui clignote) invite à défiler. » UNE ligne qui défile (doigt, molette, pavé),
+              la flèche ‹ › qui clignote du côté où il reste des cartes, un clic = une carte. */}
+          <Rangee nb={proprietaires.length + nbNouveaux + (suiteProprietaires === null ? 0 : 1)} classe="loc-cartes-lues loc-cartes-rangee" parCarte clignote>
             {proprietaires.map((p) => (
               <article key={p.id} className="cp-carte loc-carte-lue" data-carte-proprietaire={p.id}>
                 <header className="cp-tete">
@@ -173,13 +176,14 @@ export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprie
               </article>
             ))}
             {suiteProprietaires}
-          </div>
+          </Rangee>
         </div>
       )}
       {contacts.length + saisis.length > 0 && (
         <div className="loc-cartes-groupe" data-contacts-proprietaire>
           <h4>Contacts ({contacts.length + saisis.length})</h4>
-          <div className="loc-cartes-lues">
+          {/* 🔴🔴 (Arno, 13/12/2026) même règle pour la rangée « Contacts » : une ligne qui défile, la flèche qui clignote */}
+          <Rangee nb={contacts.length + saisis.length} classe="loc-cartes-lues loc-cartes-rangee" parCarte clignote>
             {contacts.map((c) => (
               <article key={c.id} className="cp-carte cp-carte--contact loc-carte-lue" data-carte-contact-existant={c.id}>
                 <header className="cp-tete">
@@ -213,7 +217,7 @@ export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprie
                 </article>
               );
             })}
-          </div>
+          </Rangee>
         </div>
       )}
     </div>
@@ -244,6 +248,12 @@ export const CSS_RATTACHEMENT = `
 .loc-cartes-bloc{display:flex;flex-direction:column;gap:14px}
 .loc-cartes-groupe h4{margin:0 0 8px;font-size:.98rem;color:var(--color-svv-ink)}
 .loc-cartes-lues{display:flex;flex-wrap:wrap;gap:12px}
+/* Arno (13/12/2026) : proprietaires et contacts sur UNE ligne qui defile (jamais de retour a la ligne, jamais de superposition) ; chaque carte garde sa
+   largeur, et la suivante depasse au bord pour dire qu'il y en a d'autres. Une carte ouverte (le formulaire du nouveau coproprietaire) n'etire pas les autres. */
+.cp-piste.loc-cartes-rangee{flex-wrap:nowrap;gap:12px}
+.cp-piste.loc-cartes-rangee>*{flex:0 0 auto;width:min(24rem,calc(100% - 2.5rem));max-width:none;box-sizing:border-box}
+.cp-piste.loc-cartes-rangee>.loc-copro-carte{width:min(30rem,calc(100% - 2.5rem))}
+.cp-piste.loc-cartes-rangee:has(.loc-copro-carte){align-items:flex-start}
 .loc-carte-lue{width:min(24rem,100%)}
 .loc-carte-lien{align-self:flex-start;margin:2px 0 0;font-size:.86rem;font-weight:700;color:var(--color-svv-ink)}
 `;

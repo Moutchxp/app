@@ -149,10 +149,18 @@ export interface ChampsSaisis {
  * ⚠️ `scrollend` N'EST PAS DISPONIBLE PARTOUT : on écoute `scroll`, qui l'est. Le calcul est une comparaison de
  * trois nombres, pas de quoi s'en priver.
  */
-export function Rangee({ children, nb, classe }: {
+export function Rangee({ children, nb, classe, parCarte = false, clignote = false }: {
   children: React.ReactNode; nb: number;
   /** 🔴 Arno (25/10/2026) — une classe de plus sur la piste (les cartes du bloc 1 de Location : leur largeur, leur écart). */
   classe?: string;
+  /**
+   * 🔴 (Arno, 13/12/2026, « Nouveau bien » — bloc « Propriétaire(s) ») « Un clic fait défiler d'une carte » : la flèche amène la carte suivante (ou
+   * précédente) au bord de la piste, sans animation si l'on a demandé moins d'animations ; les flèches suivent aussi une carte qui s'ouvre ou se
+   * referme (sa largeur change sans que leur nombre change). ABSENT ⇒ d'un peu moins qu'une largeur visible, comme avant.
+   */
+  parCarte?: boolean;
+  /** 🔴 (Arno, 13/12/2026) « une petite flèche ‹ ou › clignote doucement sur ce bord » ; rien si l'on a demandé moins d'animations. ABSENT ⇒ fixe. */
+  clignote?: boolean;
 }) {
   const piste = useRef<HTMLDivElement | null>(null);
   const [bords, setBords] = useState<{ gauche: boolean; droite: boolean }>({ gauche: false, droite: false });
@@ -182,6 +190,18 @@ export function Rangee({ children, nb, classe }: {
     return () => { el.removeEventListener('scroll', mesurer); window.removeEventListener('resize', mesurer); };
   }, [mesurer, nb]);
 
+  // 🔴 (13/12/2026, `parCarte`) une carte qui s'ouvre ou se referme change la largeur de la rangée sans en changer le nombre : on remesure.
+  useEffect(() => {
+    const el = piste.current;
+    if (!parCarte || el === null) return;
+    const taille = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => mesurer());
+    const suivre = (): void => { taille?.disconnect(); taille?.observe(el); for (const c of el.children) taille?.observe(c); mesurer(); };
+    suivre();
+    const contenu = typeof MutationObserver === 'undefined' ? null : new MutationObserver(suivre);
+    contenu?.observe(el, { childList: true });
+    return () => { taille?.disconnect(); contenu?.disconnect(); };
+  }, [mesurer, parCarte, nb]);
+
   /** Le glisser à la souris. Les positions vivent dans un ref : les écrire dans l'état relancerait un rendu par pixel. */
   const glisse = useRef<{ actif: boolean; depart: number; gauche: number; bouge: boolean }>(
     { actif: false, depart: 0, gauche: 0, bouge: false });
@@ -189,6 +209,15 @@ export function Rangee({ children, nb, classe }: {
   const pousser = (sens: -1 | 1): void => {
     const el = piste.current;
     if (el === null) return;
+    if (parCarte) {
+      // 🔴 (13/12/2026) D'UNE carte : la suivante (ou la précédente) vient au bord gauche de la piste.
+      const bord = el.getBoundingClientRect().left;
+      const gauches = [...el.children].map((c) => c.getBoundingClientRect().left - bord);
+      const cible = sens > 0 ? gauches.find((g) => g > 8) : [...gauches].reverse().find((g) => g < -8);
+      const reduit = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollBy({ left: cible ?? sens * el.clientWidth * 0.8, behavior: reduit ? 'auto' : 'smooth' });
+      return;
+    }
     // On avance d'un peu moins qu'une largeur visible : un chevauchement montre qu'on n'a rien sauté.
     el.scrollBy({ left: sens * Math.max(220, el.clientWidth * 0.8), behavior: 'smooth' });
   };
@@ -196,7 +225,7 @@ export function Rangee({ children, nb, classe }: {
   return (
     <div className="cp-rangee">
       {bords.gauche && (
-        <button type="button" className="cp-fleche cp-fleche--g" aria-label="Voir les cartes précédentes"
+        <button type="button" className={`cp-fleche cp-fleche--g${clignote ? ' cp-fleche--clignote' : ''}`} aria-label="Voir les cartes précédentes"
           onClick={() => pousser(-1)}>‹</button>
       )}
       <div ref={piste} className={`cp-piste${classe ? ` ${classe}` : ''}${bords.droite ? ' cp-piste--suite' : ''}`} data-piste-cartes
@@ -217,7 +246,7 @@ export function Rangee({ children, nb, classe }: {
         {children}
       </div>
       {bords.droite && (
-        <button type="button" className="cp-fleche cp-fleche--d" aria-label="Voir les cartes suivantes"
+        <button type="button" className={`cp-fleche cp-fleche--d${clignote ? ' cp-fleche--clignote' : ''}`} aria-label="Voir les cartes suivantes"
           onClick={() => pousser(1)}>›</button>
       )}
     </div>
@@ -2096,6 +2125,10 @@ export const CSS_CARTES = `
 .cp-fleche--g{left:-.35rem}
 .cp-fleche--d{right:-.35rem}
 .cp-fleche:hover{border-color:var(--color-svv-line-strong)}
+/* Arno (13/12/2026, Nouveau bien) : la fleche qui CLIGNOTE doucement (option de la rangee) invite a defiler ; aucune animation si l'on en a demande moins. */
+.cp-fleche--clignote{animation:cp-fleche-clignote 1.6s ease-in-out infinite}
+@keyframes cp-fleche-clignote{0%,100%{opacity:1}50%{opacity:.4}}
+@media (prefers-reduced-motion: reduce){ .cp-fleche--clignote{animation:none} }
 
 /* ══ UNE CARTE ═════════════════════════════════════════════════════════════════════════════════════════════════ */
 /* LARGEUR FIXE ET LISIBLE, demande d'Arno. Sur telephone, la carte prend la largeur disponible sans jamais
