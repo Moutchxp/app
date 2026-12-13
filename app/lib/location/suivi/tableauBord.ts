@@ -86,6 +86,12 @@ export interface ActiviteCalcul {
    */
   entreeGestionBien?: string | null;
   /**
+   * 🔴🔴 Arno (13/12/2026, dossier ROFFI) — POUR UNE NOUVELLE GESTION DU SUIVI : quand, et pourquoi, le Portefeuille compte son bien (la DERNIÈRE
+   * entrée en gestion du bien, sans borne de date — la règle de « Nouvelles gestions du mois »), lu par le serveur. Absent : pas de bien, ou
+   * pas une nouvelle gestion. La mention de la ligne : `motComptageGestion`.
+   */
+  comptageGestion?: ComptageGestion | null;
+  /**
    * 🔴 Arno (25/10/2026) — LE CALCUL MENSUEL DU BIEN APPORTÉ (`gestionMensuelle.ts`) : loyer CC du mois (indexé, ou réel), vacance, sortie de
    * gestion, prorata au jour ; posé par le serveur pour un dossier SAISI DANS L'OUTIL dont l'apporteur ou le collègue est « Récurrent »
    * sur la gestion. Ses commissions remplacent alors la règle d'avant (constante). Absent : la règle d'avant ; les dossiers repris du
@@ -491,6 +497,44 @@ export function natureBienLoue(a: ChampsNature & Pick<ActiviteCalcul, 'natureMan
     return { nature: m.nature, raison: `validé par ${m.par} le ${m.le.slice(0, 10).split('-').reverse().join('/')}`, manuelle: { par: m.par, le: m.le } };
   }
   return natureBienCalculee(a);
+}
+
+/** 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) l'entrée en gestion d'un bien telle que le Portefeuille la compte (« AAAA-MM-JJ »). */
+export interface ComptageGestion {
+  /** La date comptée ; null : pas encore comptée (bien rentré vide, en attente de son premier locataire). */
+  compteLe: string | null;
+  /** La date d'origine de l'entrée en gestion (posée à sa création ; jamais réécrite). */
+  origineLe: string;
+  /** La date d'effet CORRIGÉE vivante, s'il y en a une (430 : bien rentré occupé reconnu après coup, ou exception d'Arno). */
+  corrigeLe: string | null;
+  /** Le bien est-il « rentré occupé » (loué à la prise en gestion) ? */
+  occupe: boolean | null;
+  /** La date de signature du mandat de gestion (fiche du bien). */
+  mandatLe: string | null;
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) LA MENTION « COMPTÉE EN … » D'UNE NOUVELLE GESTION DU SUIVI ═══════════════════════════════════════
+ * « Quand une nouvelle gestion du Suivi est comptée un autre mois au Portefeuille, la ligne l'indique (ex. “comptée en octobre 2026 — mandat du
+ * 05/10/2026, bien rentré occupé”). Pour ROFFI, après correction : “comptée en décembre 2026 — exception (mandat du 05/10/2026)”. »
+ *   · une date CORRIGÉE autre que la date du mandat : une EXCEPTION — dite même quand le mois est celui de la ligne ;
+ *   · comptée à la date du mandat d'un bien rentré occupé (correction de la 430 comprise) : « mandat du …, bien rentré occupé » ;
+ *   · comptée à l'entrée de son premier locataire (bien rentré vide, depuis la bascule) : « entrée du premier locataire le … » ;
+ *   · sinon : « entrée en gestion du … » ; pas encore comptée : « pas encore comptée au Portefeuille — en attente de locataire ».
+ * null quand il n'y a rien à dire : comptée le mois de la ligne, sans exception (ou rien de lu). Affichage seul. PUR.
+ */
+export function motComptageGestion(c: ComptageGestion | null | undefined, dateSignature: string): string | null {
+  if (c === null || c === undefined) return null;
+  if (c.compteLe === null) return 'pas encore comptée au Portefeuille — en attente de locataire';
+  const jour = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  const mois = (d: string): string => `${NOMS_MOIS[Number(d.slice(5, 7)) - 1].toLowerCase()} ${d.slice(0, 4)}`;
+  const exception = c.corrigeLe !== null && c.mandatLe !== null && c.corrigeLe !== c.mandatLe;
+  if (!exception && c.compteLe.slice(0, 7) === dateSignature.slice(0, 7)) return null;
+  const quand = `comptée en ${mois(c.compteLe)}`;
+  if (exception) return `${quand} — exception (mandat du ${jour(c.mandatLe as string)})`;
+  if (c.corrigeLe !== null || (c.occupe === true && c.compteLe === c.origineLe)) return `${quand} — mandat du ${jour(c.mandatLe ?? c.compteLe)}, bien rentré occupé`;
+  if (c.compteLe !== c.origineLe) return `${quand} — entrée du premier locataire le ${jour(c.compteLe)}`;
+  return `${quand} — entrée en gestion du ${jour(c.compteLe)}`;
 }
 
 /**

@@ -4,7 +4,7 @@ import { query } from '../../db/client';
 import { colonneExisteMemo } from '../sondeLocation';
 import { familleDuLot } from '../bienComplet';
 import type { Origine, TypeActivite, CategoriePrime } from './suivi';
-import { aUnDuMensuel, champsResultatNet, historiqueAnnees, NATURES_BIEN, suiviDuNegociateur, variablesDuNegociateur, type EcartFichier, type ActiviteCalcul, type ActiviteLue, type FicheLot, type Assurance, type DonneesTableau, type LigneGestion, type NatureBien, type Transition, type CascadeNegociateur } from './tableauBord';
+import { aUnDuMensuel, champsResultatNet, historiqueAnnees, NATURES_BIEN, suiviDuNegociateur, variablesDuNegociateur, type EcartFichier, type ActiviteCalcul, type ActiviteLue, type ComptageGestion, type FicheLot, type Assurance, type DonneesTableau, type LigneGestion, type NatureBien, type Transition, type CascadeNegociateur } from './tableauBord';
 import { typeDeBienDesFiches } from './suivi';
 import { aujourdhuiParis, type ModeApporteur, type ModePrime, type OrigineContact } from './suivi';
 import { enrichirGestionMensuelle } from '../gestionMensuelleRepo';
@@ -79,6 +79,16 @@ const fichesLots = (v: unknown): FicheLot[] => (Array.isArray(v) ? v : [])
     categorie: texteOuNull(x.categorie), nature: texteOuNull(x.nature), typeBien: texteOuNull(x.typeBien), porte: texteOuNull(x.porte) }))
   .filter((x) => Number.isSafeInteger(x.id) && x.id > 0);
 
+/** 🔴🔴 Arno (13/12/2026, dossier ROFFI) — le comptage lu (JSON de `comptage_gestion`) ; null s'il manque ou s'il est illisible. PUR. */
+export function comptageGestionLu(v: unknown): ComptageGestion | null {
+  if (v === null || v === undefined || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const jour = (x: unknown): string | null => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 10) : null);
+  const origine = jour(o.origineLe);
+  if (origine === null) return null;
+  return { compteLe: jour(o.compteLe), origineLe: origine, corrigeLe: jour(o.corrigeLe), occupe: typeof o.occupe === 'boolean' ? o.occupe : null, mandatLe: jour(o.mandatLe) };
+}
+
 export async function lireActivites(annees: readonly number[]): Promise<ActiviteLue[]> {
   if (!(await suiviDisponible()) || annees.length === 0) return [];
   const avecAssurance = await colonneExisteMemo('gestion_location_conditions_entree', 'bail_id');
@@ -112,6 +122,23 @@ export async function lireActivites(annees: readonly number[]): Promise<Activite
        WHERE e.d <= (date_trunc('month', a.date_signature) + interval '1 month' - interval '1 day')::date)`;
     return `coalesce(${entree(' AND NOT EXISTS (SELECT 1 FROM gestion_lot_annexe ax WHERE ax.annexe_id = t.lot_id)')}, ${entree('')})`;
   })();
+  // 🔴🔴 Arno (13/12/2026, dossier ROFFI) — POUR UNE NOUVELLE GESTION (case « Nouvelle gestion », ou statut validé « Nouvelle gestion ») : la
+  // DERNIÈRE entrée en gestion de son bien, datée comme « Nouvelles gestions du mois » (`sqlEffet`), SANS borne de date, et ce qui explique la
+  // date comptée (origine, date corrigée, rentré occupé, mandat). La mention de la ligne : `motComptageGestion`. Sans statut du bien : NULL.
+  const comptageGestion = await (async (): Promise<string> => {
+    if (!avecStatut) return 'NULL::json';
+    const effet = await sqlEffet('t');
+    const corrige = (await colonneExisteMemo('gestion_bien_statut_effet_corrige', 'effet_le'))
+      ? '(SELECT c.effet_le FROM gestion_bien_statut_effet_corrige c WHERE c.transition_id = t.id AND c.retire_le IS NULL)' : 'NULL::date';
+    const occupe = (await colonneExisteMemo('gestion_annuaire_lot', 'entre_occupe')) ? 'lc.entre_occupe' : 'NULL::boolean';
+    const mandat = (await colonneExisteMemo('gestion_annuaire_lot', 'mandat_gestion_signe_le')) ? 'lc.mandat_gestion_signe_le' : 'NULL::date';
+    return `CASE WHEN a.mandat_gestion${avec424 ? " OR a.statut_bien_manuel = 'nouveau_gestion'" : ''} THEN (
+        SELECT json_build_object('compteLe', ${effet}, 'origineLe', t.effet_le, 'corrigeLe', ${corrige}, 'occupe', ${occupe}, 'mandatLe', ${mandat})
+          FROM gestion_bien_statut_transition t JOIN gestion_annuaire_lot lc ON lc.id = t.lot_id
+         WHERE t.lot_id = ${avecBailOcc ? 'coalesce(a.lot_id, (SELECT b.lot_id FROM gestion_bail b WHERE b.id = a.bail_id))' : 'a.lot_id'}
+           AND t.apres = 'en_gestion' AND t.avant IS DISTINCT FROM 'en_gestion'
+         ORDER BY t.survenu_le DESC, t.id DESC LIMIT 1) END`;
+  })();
   const { rows } = await query<Record<string, unknown>>(
     `SELECT a.id, a.type, a.date_signature, a.date_signature_supposee, a.libelle_proprietaire, a.libelle_locataire,
             a.hono_proprietaire_ht, a.hono_locataire_ht, a.prime_gestion_saisie, a.mandat_gestion, a.categorie_prime,
@@ -135,6 +162,7 @@ export async function lireActivites(annees: readonly number[]): Promise<Activite
             ${avecStatut ? `(SELECT min(t.effet_le) FROM gestion_bien_statut_transition t
                               WHERE t.lot_id = a.lot_id AND t.avant = 'en_gestion' AND t.apres <> 'en_gestion' AND t.effet_le >= a.date_signature)` : 'NULL::date'} AS fin_gestion,
             ${entreeGestionBien} AS entree_gestion_bien,
+            ${comptageGestion} AS comptage_gestion,
             ${avecAssurance ? `(SELECT ce.assurance_loyers FROM gestion_location_conditions_entree ce WHERE ce.bail_id = a.bail_id ORDER BY ce.id DESC LIMIT 1)` : 'NULL::text'} AS assurance,
             coalesce(${avecBailOcc ? `(SELECT json_agg(json_build_object('id', lo.id, 'libelle', ${nomLocataire}) ORDER BY lo.id)
                 FROM gestion_annuaire_locataire lo WHERE lo.id IN (SELECT oc.locataire_id FROM gestion_annuaire_occupation oc WHERE oc.bail_id = a.bail_id)), ` : ''}
@@ -180,6 +208,7 @@ export async function lireActivites(annees: readonly number[]): Promise<Activite
     apporteurTauxGestion: nOuNull(r.apporteur_taux_gestion), tauxGestionBien: nOuNull(r.taux_gestion_bien_ht),
     finGestion: r.fin_gestion === null || r.fin_gestion === undefined ? null : iso(r.fin_gestion),
     entreeGestionBien: r.entree_gestion_bien === null || r.entree_gestion_bien === undefined ? null : iso(r.entree_gestion_bien),
+    comptageGestion: comptageGestionLu(r.comptage_gestion),
     locataires: fiches(r.locataires), lots: fichesLots(r.lots),
     conversion: r.converti_le === null || r.converti_le === undefined ? null : {
       le: r.converti_le instanceof Date ? r.converti_le.toISOString() : String(r.converti_le), par: String(r.converti_par_libelle ?? ''),

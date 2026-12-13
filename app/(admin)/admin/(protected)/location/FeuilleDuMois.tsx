@@ -19,7 +19,7 @@ import { TVA as TVA_SUIVI } from '../../../../lib/transaction/modele';
 import { gliDepuisJanvier, margeFr, type GliPeriode } from '../../../../lib/location/suivi/margeGli';
 import {
   type ActiviteCalcul, type ActiviteLue, type GestionDepuisJanvier, totalDesIntermediaires, apporteurAffiche, apporteursEtColleguesDesMois, detailCollegue, type CascadeNegociateur, type LigneDetailCollegue,  LIBELLE_NATURE_BIEN, NATURES_BIEN, gestionDepuisJanvier, natureBienLoue, caLigne, collegueDeLigne, commissionApporteurDe, type ContexteCalcul, type DonneesTableau,
-  gestionDuMois, honorairesGestionMensuels, loyerChargesComprises, type LigneGestion, motGestionDeLaLigne, type MouvementGestion, NOMS_MOIS, primeDe, primeSaisieALaMain, STATUT_ARRIVEE, tauxAffichage,
+  gestionDuMois, honorairesGestionMensuels, loyerChargesComprises, type LigneGestion, motComptageGestion, motGestionDeLaLigne, type MouvementGestion, NOMS_MOIS, primeDe, primeSaisieALaMain, STATUT_ARRIVEE, tauxAffichage,
   commissionCollegueMensuelleDe, commissionCollegueSignatureDe, remunerationCollegueDe, dusParDossier,
 } from '../../../../lib/location/suivi/tableauBord';
 import {
@@ -198,6 +198,12 @@ export function FeuilleDuMois({ d, lignes, ctx, annee, mois, negociateur, onDeta
                         {a.lotId !== null ? <a href={`/admin/location/bien/${a.lotId}`} data-ouvrir-bail>{a.libelleProprietaire || '—'}</a> : <span>{a.libelleProprietaire || '—'}</span>}
                         {a.type !== 'bail' && <span className="loc-pastille">{a.type === 'avenant' ? 'Avenant' : 'Gestion seule'}</span>}
                         {a.rattachement !== 'rattache' && <span className="loc-pastille" title="Ligne reprise du suivi mensuel, sans bail de l’outil">{a.rattachement === 'douteux' ? 'à vérifier' : 'historique'}</span>}
+                        {/* 🔴🔴 Arno (13/12/2026, dossier ROFFI) — une nouvelle gestion comptée un AUTRE mois au Portefeuille (ou par exception) le dit,
+                            sous le nom : « comptée en octobre 2026 — mandat du 05/10/2026, bien rentré occupé ». Affichage seul. */}
+                        {nature.nature === 'nouveau_gestion' && (() => {
+                          const mot = motComptageGestion(a.comptageGestion, a.dateSignature);
+                          return mot === null ? null : <small className="fdm-comptage-gestion" data-comptage-gestion={id}>{mot}</small>;
+                        })()}
                       </th>
                       {/* 🔴 Arno (30/11/2026) — dans l'unité choisie (« Montants HT | TTC »), la règle du Suivi annuel : honoraires × 1,20 au centime
                           (le locataire = le TTC de la ligne − celui du propriétaire) ; prime et commission d'apporteur sans TVA. */}
@@ -1055,6 +1061,8 @@ export const CSS_FEUILLE_MOIS = `${CSS_BULLE_ANNEXES}${CSS_SUPPRIMER_LOCATION}
 .fdm-table th[scope=row] a{color:inherit;font-weight:800}
 .fdm-table td[data-mot*="HT"],.fdm-table td[data-mot^="Hono"],.fdm-table td[data-mot^="Prime"],.fdm-table td[data-mot^="CA "],.fdm-table td[data-mot*="/ "]{white-space:nowrap}
 .fdm-table .loc-pastille{margin-left:6px}
+/* Arno (13/12/2026, dossier ROFFI) : la mention « comptée en … » d une nouvelle gestion, sous le nom, discrète (jetons seulement). */
+.fdm-comptage-gestion{display:block;margin-top:2px;font-size:.78rem;font-weight:400;line-height:1.3;color:var(--color-svv-muted);white-space:normal}
 .fdm-historique th[scope=row]{color:var(--color-svv-muted)}
 .fdm-cache{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .fdm-modifier{min-height:44px;padding:0 12px;font-size:.82rem}

@@ -623,6 +623,27 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       expect(container.querySelector('[data-edition-ligne]')).toBeNull();
     });
 
+    /* 🔴🔴 Arno (13/12/2026, dossier ROFFI) — « Quand une nouvelle gestion du Suivi est comptée un autre mois au Portefeuille, la ligne l'indique
+       (ex. “comptée en octobre 2026 — mandat du 05/10/2026, bien rentré occupé”). Pour ROFFI, après correction : “comptée en décembre 2026 —
+       exception (mandat du 05/10/2026)”. » Sous le nom, sur la ligne ; seulement pour une ligne « Nouvelle gestion ». */
+    it('🔴🔴 une nouvelle gestion comptée un autre mois (ou par exception) le dit sous le nom ; comptée ce mois-ci, ou une relocation : rien', async () => {
+      const ids = sept.slice(0, 4).map((a) => String(a.id));
+      const comptage = (compteLe: string, origineLe: string, mandatLe: string, corrigeLe: string | null = null) => ({ compteLe, origineLe, corrigeLe, occupe: true, mandatLe });
+      donnees = { ...donnees, activites: donnees.activites.map((a) => {
+        const i = ids.indexOf(String(a.id));
+        const nouvelle = { origineContact: 'proprietaire_deja_client' as const, avecGestion: false, mandatGestion: true };
+        if (i === 0) return { ...a, ...nouvelle, comptageGestion: comptage('2026-08-05', '2026-08-05', '2026-08-05') };
+        if (i === 1) return { ...a, ...nouvelle, comptageGestion: comptage('2026-09-01', '2026-07-05', '2026-07-05', '2026-09-01') };
+        if (i === 2) return { ...a, ...nouvelle, comptageGestion: comptage('2026-09-10', '2026-09-10', '2026-09-10') };
+        if (i === 3) return { ...a, origineContact: 'relocation' as const, avecGestion: true, mandatGestion: false, comptageGestion: comptage('2026-08-05', '2026-08-05', '2026-08-05') };
+        return a;
+      }) };
+      await ouvrirSeptembre();
+      const mention = (id: string) => container.querySelector(`[data-ligne-feuille="${id}"] th [data-comptage-gestion="${id}"]`)?.textContent ?? null;
+      expect(ids.map(mention)).toEqual(['comptée en août 2026 — mandat du 05/08/2026, bien rentré occupé', 'comptée en septembre 2026 — exception (mandat du 05/07/2026)', null, null]);
+      expect(container.querySelector(`[data-ligne-feuille="${ids[0]}"] [data-mot="Bien"]`)?.textContent).toBe('Nouvelle gestion');
+    });
+
     /* 🔴🔴 Arno (13/12/2026, dossier ROFFI) — « Dans le détail d'une ligne, “Gestion” affiche “avec — nouvelle gestion” quand la case “Nouvelle
        gestion” est cochée (et reste juste pour les autres cas). » Il disait « sans » pour toute nouvelle gestion (il ne lisait que « Relocation »). */
     it('🔴🔴 « Gestion » du détail : « avec — nouvelle gestion » (case Nouvelle gestion), « avec » (case Relocation), « sans » (aucune)', async () => {
