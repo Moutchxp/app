@@ -38,7 +38,7 @@ export async function GET(request: Request): Promise<Response> {
     const brut = new URL(request.url).searchParams.get('filePage');
     const pageFile = brut !== null && /^\d+$/.test(brut) ? Math.min(Number(brut), 10_000) : 0;
     const auteur = await auteurDeLaRequete(request);
-    return Response.json(await lireEcran(PAGE_FILE, pageFile, cleCollaborateur(auteur)));
+    return Response.json(await lireEcran(PAGE_FILE, pageFile, cleCollaborateur(auteur), auteur));
   } catch (e) {
     // Pas de catch muet : on journalise le motif réel côté serveur, et on rend une erreur DISTINGUABLE côté client —
     //   l'écran doit pouvoir dire « la base n'a pas répondu », jamais afficher une file vide qui ferait croire au calme.

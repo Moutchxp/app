@@ -38,6 +38,9 @@ import type { SuiteVue } from './suiteReleve';
 import type { CopieVue } from './copieArretee';
 import { lireEtatCopie } from './copieArreteeRepo';
 import { sqlDerniereEtapeAValiderLe, sqlNbEtapesAValider } from './etapesAValider';
+import type { Auteur } from './gestes';
+import type { ResumeNouveautes } from './nouveautesCollegues';
+import { resumesNouveautes } from './nouveautesColleguesRepo';
 
 /** Une ligne de la FILE (colonne de gauche) : un FIL de discussion, jamais un message isolé. */
 export interface LigneFile {
@@ -124,6 +127,11 @@ export interface CarteEvenement {
   etapesAValider?: number;
   /** Quand MOI, le collaborateur qui lit, j'ai vu cet événement pour la dernière fois. `null` = jamais. */
   vuLe: string | null;
+  /**
+   * 🔴🔴 Arno (13/12/2026, migration 556) — CE QUE LES COLLÈGUES ONT AJOUTÉ OU MODIFIÉ et que MOI, le créateur, n'ai pas vu : la ligne est
+   * cerclée de rouge, la phrase dit quoi et par qui. Absent : je ne suis pas le créateur, rien de non vu, ou sans la 556.
+   */
+  nouveautesTiers?: ResumeNouveautes;
   /**
    * 🔴 LOT EVENEMENT-MINIMALISTE, POINT 1 — les références MNG reliées à cet événement. Vide = pas suivi par
    * Monga, et c'est le cas ordinaire. L'écran en fait une vignette « MONGA », la référence au survol.
@@ -937,7 +945,9 @@ async function constaterLesLecturesGmail(nonLus: readonly number[], plafond: num
 }
 
 /** L'état complet de l'écran, en une fois. LECTURE SEULE, hormis le constat des lectures Gmail (LOT NEW-EVENEMENT-PROPRE). */
-export async function lireEcran(limite = PAGE, pageFile = 0, compteCle: string | null = null): Promise<EtatEcran> {
+export async function lireEcran(limite = PAGE, pageFile = 0, compteCle: string | null = null,
+  /** 🔴🔴 Arno (13/12/2026) — la session, pour les nouveautés des collègues (le créateur seulement) ; absente : aucune ligne cerclée. */
+  moi: Auteur | null = null): Promise<EtatEcran> {
   // La fenêtre d'activité ET la liste des partenaires internes viennent de la BASE, jamais du code. Les deux sont lues
   //   d'abord : l'attente ne se calcule pas sans savoir qui est qui (lot 4d).
   const [config, partenaires, deplacements, spam, corbeille] = await Promise.all([
@@ -987,8 +997,21 @@ export async function lireEcran(limite = PAGE, pageFile = 0, compteCle: string |
     suite,
     copie,
     sansSuite: sansSuite.lignes, sansSuiteTotal: sansSuite.total,
-    evenements: evenements.cartes, evenementsTotal: evenements.total,
+    evenements: await avecNouveautesTiers(evenements.cartes, moi), evenementsTotal: evenements.total,
     evenementsOuverts: evenements.ouverts,
     ...reperes,
   };
+}
+
+/**
+ * 🔴🔴 Arno (13/12/2026, migration 556) — LES NOUVEAUTÉS DES COLLÈGUES sur les cartes : « si l'utilisateur connecté est le créateur et qu'il
+ * existe au moins une modification tiers NON VUE ». Une lecture qui échoue se tait : les cartes restent celles d'avant, sans cercle.
+ */
+async function avecNouveautesTiers(cartes: CarteEvenement[], moi: Auteur | null): Promise<CarteEvenement[]> {
+  if (moi === null || cartes.length === 0) return cartes;
+  const resumes = await resumesNouveautes(moi, cartes.map((c) => c.evenementId)).catch((e: unknown) => {
+    console.error('[gestion/ecran] nouveautés des collègues illisibles — aucune ligne cerclée', e);
+    return new Map<number, ResumeNouveautes>();
+  });
+  return resumes.size === 0 ? cartes : cartes.map((c) => (resumes.has(c.evenementId) ? { ...c, nouveautesTiers: resumes.get(c.evenementId)! } : c));
 }

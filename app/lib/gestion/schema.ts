@@ -1047,6 +1047,15 @@ export function evenementVuDisponible(): Promise<boolean> {
 }
 
 /**
+ * 🔴🔴 Arno (13/12/2026) — la migration 556 (les nouveautés des collègues : visites, modifications des éléments de la frise, mise en service)
+ * est-elle appliquée ? Sans elle : aucune ligne n'est cerclée, la frise est celle d'avant, aucune visite ni modification n'est écrite.
+ */
+export function nouveautesColleguesDisponibles(): Promise<boolean> {
+  return memoiser('table.gestion_nouveautes_collegues', async () =>
+    (await tableExiste('gestion_evenement_visite')) && (await tableExiste('gestion_etape_modification')) && (await tableExiste('gestion_nouveautes_depart')));
+}
+
+/**
  * 🔴 LOT NEW-EVENEMENT-PROPRE — la migration 456 est-elle appliquée ? Elle tient `gestion_evenement_nouveaute` :
  * jusqu'à quel mail reçu chaque événement a été VU (le « New » propre à l'événement). Tant qu'elle manque, le
  * « New » est celui d'avant (le non-lu Gmail), et aucune requête ne nomme la table absente.

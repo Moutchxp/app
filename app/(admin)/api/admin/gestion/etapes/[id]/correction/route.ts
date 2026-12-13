@@ -1,6 +1,7 @@
 import 'server-only';
 import { exigerCompteActif } from '../../../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../../../lib/gestion/auteur';
+import { noterModificationEtape } from '../../../../../../../lib/gestion/nouveautesColleguesRepo';
 import {
   changerPresenceEtape, corrigerEtape, revenirAuClassementAutomatique, type IssueCorrection,
 } from '../../../../../../../lib/gestion/etapeCorrectionRepo';
@@ -64,6 +65,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           jour: typeof corps.jour === 'string' ? corps.jour : null,
         },
       });
+      // 🔴🔴 (Arno, 13/12/2026, 556) la correction d'une étape, notée pour les nouveautés des collègues (un échec se tait)
+      if (issue.ok) await noterModificationEtape(etapeId, qui, 'correction').catch((e: unknown) => console.error('[gestion/etapes/correction] modification non notée', e));
       return reponse(issue, 'Correction enregistrée.');
     }
     if (geste === 'retirer') return reponse(await changerPresenceEtape(etapeId, 'retire', qui), 'Retiré de la frise.');

@@ -46,7 +46,8 @@ const attendre = async () => { await act(async () => { for (let i = 0; i < 15; i
 const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
 const clic = async (e: Element | null | undefined) => { if (!e) throw new Error('absent'); await act(async () => { (e as HTMLElement).click(); }); await attendre(); };
 const bouton = (texte: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === texte) ?? null;
-const ecritures = () => appels.filter((a) => a.init?.method === 'PATCH' || a.init?.method === 'DELETE' || a.init?.method === 'POST');
+/* 🔴🔴 (Arno, 13/12/2026, 556) la VISITE que la frise enregistre en s'affichant n'est pas une écriture de la frise : elle est comptée à part */
+const ecritures = () => appels.filter((a) => (a.init?.method === 'PATCH' || a.init?.method === 'DELETE' || a.init?.method === 'POST') && !a.url.endsWith('/visite'));
 const rendre = async () => { await act(async () => { root.render(createElement(FriseAvancement, { evenementId: 1 })); }); await attendre(); };
 const modaleDeCloture = () => {
   const m = q('.mis-boite');

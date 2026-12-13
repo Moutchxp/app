@@ -7,6 +7,8 @@ import {
 } from '../../../../../../lib/gestion/evenementSurLeBien';
 import { evenementsDuBien, friseDeLEvenement } from '../../../../../../lib/gestion/mongaEtapeRepo';
 import { ouvreursDesEvenements } from '../../../../../../lib/gestion/ouvreurEvenementRepo';
+import { resumesNouveautes } from '../../../../../../lib/gestion/nouveautesColleguesRepo';
+import type { ResumeNouveautes } from '../../../../../../lib/gestion/nouveautesCollegues';
 
 /**
  * ══ 🔴🔴 LOT MONGA-2, POINT 4 — LES ÉVÉNEMENTS D'UN BIEN, POUR LA FICHE ══════════════════════════════════════════
@@ -49,6 +51,12 @@ export async function GET(request: Request): Promise<Response> {
     const evenements = await evenementsDuBien(cle);
     // 🔴🔴 (Arno, 27/11/2026, 09h48) qui a ouvert chaque événement (la règle commune)
     const ouvreurs = await ouvreursDesEvenements(evenements.map((e) => e.id));
+    /* 🔴🔴 (Arno, 13/12/2026, migration 556) ce que les collègues ont ajouté ou modifié et que la session, CRÉATRICE de l'événement, n'a pas vu :
+       la ligne est cerclée de rouge. Une lecture qui échoue se tait (les lignes restent celles d'avant). */
+    const nouveautes = await resumesNouveautes(await auteurDeLaRequete(request), evenements.map((e) => e.id)).catch((err: unknown) => {
+      console.error('[gestion/biens/evenements] nouveautés des collègues illisibles — aucune ligne cerclée', err);
+      return new Map<number, ResumeNouveautes>();
+    });
     /**
      * ⚠️ UNE LECTURE DE FRISE PAR ÉVÉNEMENT, ET C'EST BORNÉ PAR LE RÉEL : un bien porte un ou deux événements,
      * pas cinquante (mesuré le 06/10/2026 : le seul bien qui en a en porte **un**). Une requête unique à
@@ -69,6 +77,7 @@ export async function GET(request: Request): Promise<Response> {
          */
         clos: !e.ouvert,
         ...(ouvreurs.has(e.id) ? { ouvreur: ouvreurs.get(e.id) } : {}),
+        ...(nouveautes.has(e.id) ? { nouveautesTiers: nouveautes.get(e.id) } : {}),
         nbEtapes: etapes.length,
         derniereEtapeType: derniere?.type ?? null,
         /* 🔴 LOT FRISE-DATE-VIDE-PAR-DEFAUT — une dernière carte validée SANS date n'en donne aucune : `null`, et

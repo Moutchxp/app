@@ -1,6 +1,7 @@
 import 'server-only';
 import { exigerCompteActif } from '../../../../../../lib/admin/garde';
 import { auteurDeLaRequete } from '../../../../../../lib/gestion/auteur';
+import { noterModificationEtape } from '../../../../../../lib/gestion/nouveautesColleguesRepo';
 import {
   completerMontant, dateDeLEtape, etapePourRetrait, modifierEtapeManuelle, retirerEtapeManuelle, trancherEtape,
 } from '../../../../../../lib/gestion/mongaEtapeRepo';
@@ -80,6 +81,8 @@ export async function PATCH(
       }
       const fait = await completerMontant(etapeId, montant, auteur.libelle);
       if (!fait) return Response.json({ erreur: 'Montant impossible sur cette étape.' }, { status: 409 });
+      // 🔴🔴 (Arno, 13/12/2026, 556) la modification, notée pour les nouveautés des collègues (un échec se tait : le montant est enregistré)
+      await noterModificationEtape(etapeId, auteur, 'montant').catch((e: unknown) => console.error('[gestion/etapes] modification non notée', e));
       return Response.json({ etat: 'ok', message: montant === null ? 'Montant retiré.' : 'Montant enregistré.' });
     }
 
@@ -149,6 +152,8 @@ export async function PATCH(
           { erreur: fait.motif === 'deja_clos' ? 'Cet événement est déjà clos.'
             : 'Modification impossible : une étape venue de Monga ne se modifie pas.' }, { status: 409 });
       }
+      // 🔴🔴 (Arno, 13/12/2026, 556) la modification, notée pour les nouveautés des collègues (un échec se tait : la carte est modifiée)
+      await noterModificationEtape(etapeId, auteur, 'modification').catch((e: unknown) => console.error('[gestion/etapes] modification non notée', e));
       const change = fait.ouvertAvant !== null && fait.ouvertApres !== null && fait.ouvertAvant !== fait.ouvertApres;
       return Response.json({
         etat: 'ok',

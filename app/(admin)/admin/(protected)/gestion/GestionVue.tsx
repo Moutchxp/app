@@ -2979,6 +2979,11 @@ ${CSS_BOUTON_PILULE}
    autres, et aria-current le dit au lecteur d'ecran.
    ⚠️ AUCUN ACCENT GRAVE ICI : ce commentaire vit DANS un litteral de gabarit. */
 .gst-item--vise{box-shadow:inset 0 0 0 2px var(--color-svv-red);scroll-margin:24px 0}
+/* 🔴🔴 (Arno, 13/12/2026) un événement enrichi par des collègues (créateur seulement) : un contour ROUGE EXTÉRIEUR de 3 px — la sélection et l'encadré
+   « étapes à valider » sont des traits INTÉRIEURS de 2 px : on ne les confond pas ; la phrase rouge sous le titre. */
+.gst-item--tiers{outline:3px solid var(--color-svv-red);outline-offset:2px}
+.gst-deux .gst-item--tiers{outline-offset:-3px}
+.gst-tiers{display:block;margin-top:4px;color:var(--color-svv-red);font-weight:700;font-size:.8rem;line-height:1.35;overflow-wrap:anywhere}
 .gst-item--fil{background:var(--color-svv-field)}
 .gst-fil{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 /* Un message : le sens est porté par un MOT (« reçu de » / « nous avons écrit »), la bordure ne fait que l'appuyer. */

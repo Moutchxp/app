@@ -16,6 +16,8 @@ import { FormulaireCarte } from './CarteVive';
  * que celle de `CarteVive` vit dans `GestionVue` et n'est pas injectée sur une fiche de bien.
  */
 import { SelecteurUrgence } from './SelecteurUrgence';
+import { ecouterVisites } from './visiteEvenement';
+import { nomsDesAuteurs, phraseNouveautes, resumeASignaler, type ResumeNouveautes } from '../../../../lib/gestion/nouveautesCollegues';
 import { ModaleIssue } from '../location/ModaleIssue';
 import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
@@ -98,6 +100,8 @@ interface EvenementDuBien {
   ouvertLe: string;
   /** 🔴🔴 (Arno, 27/11/2026, 09h48) qui a ouvert l'événement ; absent : réponse d'avant. */
   ouvreur?: OuvreurEvenement;
+  /** 🔴🔴 (Arno, 13/12/2026, migration 556) ce que les collègues ont ajouté ou modifié, non vu par moi, le créateur ; absent : rien à signaler. */
+  nouveautesTiers?: ResumeNouveautes;
   /** 🔴 Arno (23/10/2026) — la date de début de rattachement des mails (absente sans la migration 410). */
   rattacheDepuis?: string | null;
   traiteLe: string | null;
@@ -185,6 +189,11 @@ export function EvenementsDuBien({
 }) {
   const [evenements, setEvenements] = useState<EvenementDuBien[] | null>(null);
   const [deplies, setDeplies] = useState<ReadonlySet<number>>(new Set());
+  /* 🔴🔴 (Arno, 13/12/2026, migration 556) les événements dont la fiche a été ouverte dans cette page (leur frise a enregistré la visite) :
+     « une fois la fiche de l'événement ouverte, le cadre et le message disparaissent de la liste ». */
+  const [visites, setVisites] = useState<ReadonlySet<number>>(new Set());
+  useEffect(() => ecouterVisites((id) => setVisites((s) => (s.has(id) ? s : new Set([...s, id])))), []);
+  const nouveautesDe = (e: EvenementDuBien): ResumeNouveautes | null => (!visites.has(e.id) && resumeASignaler(e.nouveautesTiers) ? e.nouveautesTiers : null);
   /**
    * 🔴 LOT EVENEMENT-MINIMALISTE, POINT 3 — L'ÉVÉNEMENT DONT ON MODIFIE LES INFORMATIONS, et son détail chargé.
    * `null` = aucun. Le détail n'est lu qu'AU CLIC sur « Modifier » : une fiche de bien n'a pas à payer une
@@ -570,8 +579,10 @@ export function EvenementsDuBien({
       {liste.length > 0 && <ul className="evb-liste">
         {enCours.map((e) => {
           const ouvert = deplies.has(e.id);
+          /* 🔴🔴 (Arno, 13/12/2026) un bloc DÉPLIÉ est la fiche de l'événement ouverte (sa frise montre les nouveautés en rouge) : sa ligne n'est pas cerclée. */
+          const tiers = ouvert ? null : nouveautesDe(e);
           return (
-            <li key={e.id} className={`evb-item${e.clos ? ' evb-item--clos' : ''}`}
+            <li key={e.id} className={`evb-item${e.clos ? ' evb-item--clos' : ''}${tiers !== null ? ' evb-item--tiers' : ''}`}
               ref={(el) => { ancres.current.set(e.id, el); }}>
               <button
                 type="button" className="evb-tete" aria-expanded={ouvert}
@@ -633,6 +644,8 @@ export function EvenementsDuBien({
                   <span className="evb-rattache" data-rattache-depuis="">{motRattacheDepuis(e.ouvertLe, e.rattacheDepuis ?? null)}</span>
                 )}
               </button>
+              {/* 🔴🔴 (Arno, 13/12/2026) ce que les collègues ont ajouté ou modifié — sous l'en-tête rouge (illisible dedans), pour le créateur */}
+              {tiers !== null && <MessageNouveautes r={tiers} />}
               {ouvert && (
                 <CorpsEvenementEnCours
                   evenementId={e.id} urgence={e.urgence} occupe={occupe}
@@ -683,8 +696,10 @@ export function EvenementsDuBien({
                 const duAu = motDuAu(periodes, e.ouvertLe, e.closLe);
                 const texteComplet = [e.objet, e.reference, motCategorie(e.categorie ?? null), duAu,
                   ...(e.ouvreur !== undefined ? [texteOuvertPar(e.ouvreur)] : [])].join(' · ');
+                const tiersClos = deplie ? null : nouveautesDe(e);
                 return (
-                  <li key={e.id} className="evb-item evb-item--clos" data-evenement-historique={e.id} ref={(el) => { ancres.current.set(e.id, el); }}>
+                  <li key={e.id} className={`evb-item evb-item--clos${tiersClos !== null ? ' evb-item--tiers' : ''}`} data-evenement-historique={e.id}
+                    ref={(el) => { ancres.current.set(e.id, el); }}>
                     <button type="button" className="evb-tete evb-tete--clos" aria-expanded={deplie} {...(deplie ? {} : { title: texteComplet })}
                       onClick={() => setHistoriqueDeplies((x) => { const n = new Set(x); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>
                       <span className="evb-fleche" aria-hidden="true">{deplie ? '▾' : '▸'}</span>
@@ -722,6 +737,7 @@ export function EvenementsDuBien({
                         </span>
                       )}
                     </button>
+                    {tiersClos !== null && <MessageNouveautes r={tiersClos} />}
                     {deplie && (
                       <div className="evb-frise">
                         {periodes.length > 0 && (
@@ -801,6 +817,19 @@ export function EvenementsDuBien({
  * lot le bouton laissait sa place au formulaire, qu'on ne refermait que par son « Annuler » — qui reste. Le formulaire est
  * LE MÊME que celui de la vue de l'événement (importé, jamais recopié).
  */
+/**
+ * 🔴🔴 (Arno, 13/12/2026, migration 556) — LA PHRASE ROUGE d'une ligne : « 2 commentaires et 1 étape ajoutés par Alexandra DA SILVA » ; plusieurs
+ * auteurs : « … par 2 collègues », leurs noms au survol ET lus à voix haute (le survol n'est jamais le seul chemin).
+ */
+function MessageNouveautes({ r }: { r: ResumeNouveautes }) {
+  const plusieurs = new Set(r.auteurs).size > 1;
+  return (
+    <p className="evb-tiers" data-evb-tiers="" {...(plusieurs ? { title: nomsDesAuteurs(r) } : {})}>
+      {phraseNouveautes(r)}{plusieurs && <span className="evb-sr"> : {nomsDesAuteurs(r)}</span>}
+    </p>
+  );
+}
+
 function CorpsEvenementEnCours({
   evenementId, urgence, occupe, onUrgence, detailModifie, onModifier, onFermerModification, onValider,
   onGeste, onOuvrirFil, onEtatEvenement,
@@ -920,6 +949,10 @@ const CSS_EVENEMENTS_DU_BIEN = `
   scroll-margin-top:72px}
 /* Au telephone, la marge interieure se resserre : la frise garde sa largeur utile. */
 @media (max-width:600px){.evb-item{padding:10px}}
+/* 🔴🔴 (Arno, 13/12/2026) la ligne d'un événement enrichi par des collègues (créateur seulement) : un contour ROUGE extérieur de 3 px, distinct de
+   tout cadre intérieur ; la phrase rouge sous l'en-tête. */
+.evb-item--tiers{outline:3px solid var(--color-svv-red);outline-offset:2px}
+.evb-tiers{margin:6px 2px 0;color:var(--color-svv-red);font-weight:700;font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
 .evb-item--clos{opacity:.85}
 .evb-tete{display:flex;flex-direction:column;gap:2px;width:100%;min-height:44px;padding:2px;
   font:inherit;text-align:left;background:none;border:0;cursor:pointer;color:var(--color-svv-ink)}

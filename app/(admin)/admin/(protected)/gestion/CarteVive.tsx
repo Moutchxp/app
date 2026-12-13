@@ -9,6 +9,8 @@ import { LocatairesConcernes, PucesConcernes, type ChoixConcernes } from './Loca
 import type { Concerne } from '../../../../lib/gestion/locatairesEvenement';
 import { BlocRepliable } from '../permis/BlocRepliable';
 import type { Rapport } from './gestesMail';
+import { ecouterVisites } from './visiteEvenement';
+import { nomsDesAuteurs, phraseNouveautes, resumeASignaler } from '../../../../lib/gestion/nouveautesCollegues';
 import type { CarteDetail } from '../../../../lib/gestion/carteRepo';
 /* 🔴 LOT MONGA-1, POINT 4 — le type seul, effacé à la compilation : ce composant vit dans le navigateur. */
 import type { MongaDeLEvenement } from '../../../../lib/gestion/mongaRepo';
@@ -187,6 +189,13 @@ export function CarteVive({
    */
   const [nouveauteVue, setNouveauteVue] = useState<string | null>(null);
   const nouveau = estNouveau(carte) && carte.nouveauteLe !== nouveauteVue;
+  /* 🔴🔴 (Arno, 13/12/2026, migration 556) CE QUE LES COLLÈGUES ONT AJOUTÉ OU MODIFIÉ, non vu par moi, le créateur : la carte est cerclée de rouge et
+     la phrase dit quoi et par qui. La fiche de l'événement ouverte dans cette page (sa frise a enregistré la visite), le cercle s'éteint ; il
+     revient si une relecture apporte une nouveauté de plus. */
+  const cleTiers = carte.nouveautesTiers === undefined ? '' : JSON.stringify(carte.nouveautesTiers);
+  const [visiteeAvec, setVisiteeAvec] = useState<string | null>(null);
+  useEffect(() => ecouterVisites((id) => { if (id === carte.evenementId) setVisiteeAvec(cleTiers); }), [carte.evenementId, cleTiers]);
+  const tiers = resumeASignaler(carte.nouveautesTiers) && visiteeAvec !== cleTiers ? carte.nouveautesTiers : null;
   const auDepliage = (ouvert: boolean): void => {
     if (!ouvert || !nouveau) return;
     setNouveauteVue(carte.nouveauteLe);
@@ -361,7 +370,7 @@ export function CarteVive({
     <li ref={ancre}
       /* 🔴🔴 LOT GESTION-VALIDATION-MONGA (Arno, 10/11/2026, accord explicite) — l'encadré rouge dit « au moins une étape
          à valider », pour toute l'équipe ; il ne dit plus « Monga a écrit depuis ma dernière vue » (c'est le badge). */
-      className={`gst-item${aValider(carte) ? ' gst-item--monga' : ''}${vise ? ' gst-item--vise' : ''}`}
+      className={`gst-item${aValider(carte) ? ' gst-item--monga' : ''}${vise ? ' gst-item--vise' : ''}${tiers !== null ? ' gst-item--tiers' : ''}`}
       data-a-valider={aValider(carte) ? String(carte.etapesAValider) : undefined}
       /* ⚠️ LA COULEUR NE PORTE PAS L'INFORMATION SEULE : le liseré se voit, `aria-current` s'entend. */
       aria-current={vise ? true : undefined}
@@ -434,6 +443,14 @@ export function CarteVive({
                       ? ` — ${carte.nbRecusNonLus} nouveaux mails reçus`
                       : ' — un nouveau mail reçu'}
                   </span>
+                </span>
+              )}
+              {/* 🔴🔴 (Arno, 13/12/2026) « 2 commentaires et 1 étape ajoutés par Alexandra DA SILVA » — plusieurs auteurs : « par 2 collègues »,
+                  les noms au survol ET lus à voix haute. */}
+              {tiers !== null && (
+                <span className="gst-tiers" data-tiers="" {...(new Set(tiers.auteurs).size > 1 ? { title: nomsDesAuteurs(tiers) } : {})}>
+                  {phraseNouveautes(tiers)}
+                  {new Set(tiers.auteurs).size > 1 && <span className="gst-sr-only"> : {nomsDesAuteurs(tiers)}</span>}
                 </span>
               )}
               {/**

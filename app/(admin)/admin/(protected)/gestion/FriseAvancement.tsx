@@ -69,6 +69,7 @@ import { useDrapeauGeste, useGlisserCarte } from './useGlisserCarte';
 /* 🔴 LOT FRISE-BULLE-ET-ENREGISTRER — la tolérance de trajet des bulles : le minuteur ici, la règle dans
    `app/lib/gestion/survolBulle.ts`. */
 import { useBulleSurvol } from './useBulleSurvol';
+import { visiterUneFois } from './visiteEvenement';
 import { ChampNombre } from '../location/ChampNombre';
 /* 🔴 LOT GESTION-TRADUCTION — le texte d'une étape, traduit s'il y a lieu ; sans traduction, rendu identique à avant. */
 import { TexteTraduit } from './TexteTraduit';
@@ -492,6 +493,9 @@ export function FriseAvancement({
   }, [evenementId]);
 
   useEffect(() => { void charger(); }, [charger]);
+  /* 🔴🔴 Arno (13/12/2026, migration 556) — OUVRIR LA FICHE DE L'ÉVÉNEMENT ENREGISTRE LA VISITE : la frise qui s'affiche la fait, une fois par page
+     (`visiterUneFois`). C'est elle qui vaut « vu » pour les nouveautés des collègues ; la ligne de la liste du bien s'éteint. */
+  useEffect(() => { void visiterUneFois(evenementId); }, [evenementId]);
   /* 🔴 LOT GESTION-TACHES-EVENEMENTS — la tâche ouverte depuis son point ; tout geste sur une tâche relit la frise. */
   const [tacheOuverte, setTacheOuverte] = useState<number | null>(null);
   useEffect(() => ecouterTaches(() => { void charger(); }), [charger]);

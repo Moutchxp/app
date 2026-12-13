@@ -71,10 +71,11 @@ describe('🔴 la clôture : une modale, avec les mots d’Arno', () => {
     expect(modale?.textContent).toContain('Cet événement sera clôturé. Sa frise disparaîtra de la fiche, ainsi que son rappel / suivi dans le bloc « Événements » de la page partagée. Il restera consultable dans l’Historique des événements.');
     await clic(q('[data-annuler-carte-borne]'));
     expect(q('.mis-boite')).toBeNull();
-    expect(appels.filter((a) => a.init?.method === 'POST')).toHaveLength(0);
+    /* 🔴🔴 (Arno, 13/12/2026, 556) la visite de la frise affichée n'est pas une carte posée : comptée à part */
+    expect(appels.filter((a) => a.init?.method === 'POST' && !a.url.endsWith('/visite'))).toHaveLength(0);
     await clic(bouton('Valider'));
     await clic(q('[data-confirmer-carte-borne]'));
-    const posts = appels.filter((a) => a.init?.method === 'POST');
+    const posts = appels.filter((a) => a.init?.method === 'POST' && !a.url.endsWith('/visite'));
     expect(posts).toHaveLength(1);
     expect(posts[0].url).toBe('/api/admin/gestion/evenements/1/frise');
     expect(JSON.parse(String(posts[0].init?.body))).toMatchObject({ type: 'cloture' });
