@@ -8,7 +8,10 @@ import { jourFr } from './EvenementsDuBien';
  */
 import { motGroupeMessages } from '../../../../lib/gestion/frise';
 /* 🔴 LOT FRISE-CONSTRUCTIBLE — la liste du réservoir vient du module PUR, jamais recopiée dans une épreuve. */
-import { TYPES_RESERVOIR as RESERVOIR_TYPES } from '../../../../lib/gestion/mongaEtape';
+import { REPERES, TYPES_RESERVOIR as RESERVOIR_TYPES } from '../../../../lib/gestion/mongaEtape';
+import { TYPES_HORS_CARTE } from '../../../../lib/gestion/derniereEtapeSql';
+/** Les valeurs d'une liste SQL « 'a','b' », triées. */
+const listeSql = (l: string): string[] => l.split(',').map((x) => x.trim().replace(/^'|'$/g, '')).sort();
 /* 🔴 LOT ETAT-PAR-LA-FRISE — l'épreuve lit LA règle, là où le dépôt la lit : une condition recopiée ici serait
    une seconde vérité, et c'est précisément ce que le lot supprime. */
 import { sqlEvenementOuvertParLaFrise } from '../../../../lib/gestion/etatParLaFrise';
@@ -556,8 +559,9 @@ describe('②bis « Modifier » dans la bulle (lot ATTENTION-ET-MODIFIER)', () =
     /* 🔴 ET LE MÊME PANNEAU RESTE LE MÊME PANNEAU : la bascule « Étape / Simple information » y est. */
     /* ⚠️ LA FORME DE DÉPART PASSE PAR UNE CONDITION (lot FRISE-PLUS-INTERCALAIRE, point 3) : une carte NEUVE
        prend la forme présélectionnée par le « + » cliqué, une MODIFICATION garde celle de sa carte. C'est la
-       seconde moitié qui compte ici, et elle est intacte. */
-    expect(FRISE).toContain("modifie === null ? formeDefaut : depart.forme);");
+       seconde moitié qui compte ici, et elle est intacte. 🔴 (13/12/2026, « Échange téléphonique ») une carte neuve CHOISIE DANS LA
+       GRILLE naît dans sa forme (`depart.forme`) ; seule une carte neuve sans type imposé prend celle du « + ». */
+    expect(FRISE).toContain("modifie === null && typeImpose === null ? formeDefaut : depart.forme);");
   });
 
   /**
@@ -1500,7 +1504,8 @@ describe('㉑ la vignette d’un événement', () => {
     expect(readFileSync('app/lib/gestion/fileRepo.ts', 'utf8')).toContain("import { sqlDerniereEtape, sqlEtapeCouranteEstCloture } from './derniereEtapeSql';");
     const repo = readFileSync('app/lib/gestion/derniereEtapeSql.ts', 'utf8');
     expect(repo).toContain('OR x.reference IN (SELECT reference FROM gestion_monga_lien');
-    expect(repo).toContain(`const TYPES_HORS_CARTE = "'facture','rappel_devis','contact_injoignable','commentaire','note'";`);
+    /* 🔴 (13/12/2026, « Échange téléphonique ») plus la chaîne figée : la liste SQL est EXACTEMENT celle des repères du module. */
+    expect(listeSql(TYPES_HORS_CARTE)).toEqual([...REPERES].sort());
     expect(repo).toContain('x.type NOT IN (${TYPES_HORS_CARTE})');
     /* ⚠️ LA DERNIÈRE PAR DATE, puis par identifiant — exactement l'ordre de `construireFrise`. */
     expect(repo).toContain('ORDER BY x.survenu_le DESC, x.id DESC');

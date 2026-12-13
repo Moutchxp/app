@@ -83,6 +83,11 @@ export type TypeEtape =
   | 'facture'
   | 'rappel_devis'
   | 'contact_injoignable'
+  /**
+   * 🔴🔴 (Arno, 13/12/2026) « ajouter dans les choix affectables au point d'information que l'on peut ajouter à une frise d'événement le choix
+   * "Échange téléphonique" ». Un REPÈRE (un point), posé à la main comme la note — aucun mail Monga ne le porte. Migration 557.
+   */
+  | 'echange_telephonique'
   | 'commentaire'
   /**
    * 🔴 LOT FRISE-HORIZONTALE — la « simple information » posée à la main (Arno). Un REPÈRE, donc un POINT sur le
@@ -185,7 +190,7 @@ export const TYPES_HERITES: readonly TypeEtape[] = ['relance'];
 
 /** Les repères discrets : un petit point sur la frise, le contenu au survol. Jamais une étape. */
 export const REPERES: readonly TypeEtape[] =
-  ['facture', 'rappel_devis', 'contact_injoignable', 'commentaire', 'note'];
+  ['facture', 'rappel_devis', 'contact_injoignable', 'echange_telephonique', 'commentaire', 'note'];
 
 export function estRepere(t: TypeEtape): boolean {
   return REPERES.includes(t);
@@ -223,7 +228,9 @@ export const TYPES_AJOUTABLES: readonly TypeEtape[] = [
  * lit celle-ci. Le laisser ici aurait fait survivre le bouton derrière une bascule — c'est-à-dire ne pas l'avoir
  * retiré. Le TYPE, lui, reste valide (`TYPES_HERITES`) : les points « Relance » déjà posés sont intacts.
  */
-export const TYPES_INFORMATION: readonly TypeEtape[] = ['note', 'facture', 'contact_injoignable'];
+/* 🔴🔴 (Arno, 13/12/2026) « Échange téléphonique » JUSTE APRÈS « Contact injoignable » : la liste « Type » du formulaire et la rangée de
+   cases de la grille lisent toutes deux cette liste, dans cet ordre. */
+export const TYPES_INFORMATION: readonly TypeEtape[] = ['note', 'facture', 'contact_injoignable', 'echange_telephonique'];
 
 /**
  * Le rang d'affichage À DATE ÉGALE. Deux étapes du MÊME JOUR se rangent dans l'ordre du dossier, pas au hasard.
@@ -245,6 +252,8 @@ const RANG_ETAPE: Record<TypeEtape, number> = {
    * existantes pour une carte qui n'y est pas encore.
    */
   reouverture: 9.5,
+  /* 🔴 (Arno, 13/12/2026) juste après « Contact injoignable » (12), sans renuméroter personne — même règle que la réouverture. */
+  echange_telephonique: 12.5,
 };
 
 export function rangEtape(t: TypeEtape): number {
@@ -269,6 +278,7 @@ export function motEtape(t: TypeEtape): string {
     case 'facture': return 'Facture';
     case 'rappel_devis': return 'Rappel de devis';
     case 'contact_injoignable': return 'Contact injoignable';
+    case 'echange_telephonique': return 'Échange téléphonique';
     case 'commentaire': return 'Commentaire Monga';
     case 'assurance': return 'Passage de l’assurance';
     case 'expertise': return 'Expertise';

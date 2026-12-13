@@ -37,6 +37,14 @@ describe('🔴🔴 les lignes à cercler (le créateur seulement, non vues)', ()
     expect(m.get(9)).toEqual({ commentaires: 1, etapes: 0, auteurs: ['ancien.compte@exemple.test'], gestes: ['ajout'] });
   });
 
+  it('🔴 (Arno, 13/12/2026) un « Échange téléphonique » posé par un collègue compte comme un commentaire (un point), comme les autres types', async () => {
+    reponses.push([
+      { evenement: '8', etape: '40', type: 'echange_telephonique', geste: 'ajout', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'collegue@exemple.test' },
+    ]);
+    const m = await resumesNouveautes(ARNO, [8]);
+    expect(m.get(8)).toEqual({ commentaires: 1, etapes: 0, auteurs: ['Essai _TEST COLLÈGUE'], gestes: ['ajout'] });
+  });
+
   it('la comparaison au créateur et le seuil sont dans la requête : le n° de session est lié (personne d’autre ne voit rien)', async () => {
     reponses.push([]);
     expect((await resumesNouveautes({ id: 8, libelle: 'x' }, [7])).size).toBe(0);

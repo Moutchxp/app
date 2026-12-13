@@ -9,7 +9,8 @@
  * exclus, triées par date (lot FRISE-CONSTRUCTIBLE) ; `mongaSeulement` borne aux étapes venues de Monga.
  * L'alias de l'événement porteur est `e`.
  */
-const TYPES_HORS_CARTE = "'facture','rappel_devis','contact_injoignable','commentaire','note'";
+/* ⚠️ LES REPÈRES (`REPERES`, mongaEtape.ts), un par un — une épreuve compare les deux listes. 🔴 (Arno, 13/12/2026) « Échange téléphonique ». */
+export const TYPES_HORS_CARTE = "'facture','rappel_devis','contact_injoignable','echange_telephonique','commentaire','note'";
 
 export function sqlDerniereEtape(alias: string, mongaSeulement: boolean): string {
   return `

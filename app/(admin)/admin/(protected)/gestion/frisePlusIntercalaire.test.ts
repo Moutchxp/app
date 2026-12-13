@@ -141,7 +141,9 @@ describe('🔴🔴 ③ la forme présélectionnée', () => {
    * changer en point parce qu'un « + » a été cliqué avant. C'est la carte qui décide, pas le chemin.
    */
   it('🔴🔴 modifier une carte garde SA forme', () => {
-    expect(FRISE).toContain('modifie === null ? formeDefaut : depart.forme);');
+    /* 🔴 (13/12/2026, « Échange téléphonique ») et une carte neuve choisie dans la grille naît dans SA forme : seule une carte neuve sans type
+       imposé prend celle du « + » (voir echangeTelephonique.test.tsx, qui l'éprouve à l'écran simulé). */
+    expect(FRISE).toContain('modifie === null && typeImpose === null ? formeDefaut : depart.forme);');
   });
 
   /** ⚠️ ET LA BASCULE RESTE : « On peut toujours changer de forme à la main » (Arno). */

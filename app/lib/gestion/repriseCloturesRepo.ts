@@ -49,7 +49,8 @@ export interface ClotureOuverte {
   ouverturesRamenees: string[];
 }
 
-const HORS_CARTE = "'facture','rappel_devis','contact_injoignable','commentaire','note'";
+/* ⚠️ LES REPÈRES (`REPERES`, mongaEtape.ts), un par un — une épreuve compare les deux listes. 🔴 (Arno, 13/12/2026) « Échange téléphonique ». */
+const HORS_CARTE = "'facture','rappel_devis','contact_injoignable','echange_telephonique','commentaire','note'";
 const CARTES_DE_E = `x.statut = 'vif' AND x.type NOT IN (${HORS_CARTE})
        AND (x.evenement_id = e.id OR x.reference IN (SELECT reference FROM gestion_monga_lien
                                                       WHERE evenement_id = e.id AND retire_le IS NULL))`;

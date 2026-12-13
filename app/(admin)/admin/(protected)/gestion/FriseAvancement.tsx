@@ -2542,8 +2542,12 @@ function AjouterEtape({
    * ⚠️ UNE MODIFICATION GARDE LA FORME DE SA CARTE : `valeursDeLaCarte` la lit de l'étape elle-même, et un
    * carré rouvert pour correction ne doit pas se changer en point parce qu'on a cliqué un « + » auparavant.
    */
+  /* 🔴🔴 (Arno, 13/12/2026, « Échange téléphonique ») UNE CARTE CHOISIE DANS LA GRILLE NAÎT DANS SA FORME (`depart.forme`, la règle de
+     `estRepere`). Partir de la forme du « + » cliqué (« Étape » pour le gros « + » rouge) laissait l'effet « changer de forme change le type »
+     remplacer, au premier rendu, un point absent du réservoir par la première information : choisir « Contact injoignable » (ou « Échange
+     téléphonique ») après avoir basculé sur « Simple information » ouvrait « Ajouter — Note » — constaté en recette le 13/12/2026. */
   const [forme, setForme] = useState<'etape' | 'information'>(
-    modifie === null ? formeDefaut : depart.forme);
+    modifie === null && typeImpose === null ? formeDefaut : depart.forme);
   const [type, setType] = useState<TypeEtape>(depart.type);
   /* 🔴 « date (obligatoire, aujourd'hui par défaut) » — ou la date proposée par un « + » intercalaire (Arno). */
   const [jour, setJour] = useState(depart.jour);
