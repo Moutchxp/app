@@ -867,6 +867,16 @@ ligne « Mandat — Taux de gestion » de l'Historique du bien ; motif « mandat
 exige un essai du jour FAIT AVEC CETTE VERSION (l'essai de 16h45 ne suffit plus). Éprouvé en local sur la recette : essai, application annulée,
 copie réelle (ligne 838), refus ; rien n'est resté.
 
+**ROFFI : APPLIQUÉ EN PRODUCTION par Arno le 13/12/2026 à 18h46** (journal `.captures/maj/correction-roffi-appliquer-2026-12-13-1846.txt`,
+COMMIT). Essai de référence 18h23 (date et taux conformes ; barème de Michel Cohen : part sur la gestion 0 dans ses deux versions — la copie ne
+change aucun montant, elle aligne le chiffre). Sauvegarde 18h29 (`/home/ubuntu/sauvegardes/2026-12-13_1829`, copiée sur OVH, rotation : 0
+suppression) par **`.captures/maj/1b-sauvegarde-avant-correction.sh`** : `1-sauvegarde.sh` (l'étape A des mises en production) refuse un dépôt
+qui n'est plus au commit déployé (« HEAD = 2ae28905, attendu a9031490 ») — 1b fait la même sauvegarde, sans ce contrôle, journal
+`sauvegarde-avant-correction-*.txt` (jamais pris pour la référence d'un retour arrière). Relu : transition 387 comptée au **01/12/2026** (origine
+05/10 conservée) ; conditions **n° 27** du bail 553 : 1 215 + 85, **4,16 % HT**, charges comprises → **54,08 € HT / mois** (la n° 21 à 4,5 %
+gardée) ; copie de la ligne 865 à **4,16** ; 4 lignes de journal (dont « Mandat — Taux de gestion », visible dans « Modifications de la fiche du
+bien » du bien 450).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1204,9 +1214,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 18h30)
+### Dépôt (13/12/2026, 18h50)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`849eefc8`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`2ae28905`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1216,8 +1226,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `a5e85b67` (13/12, soir) : la fiche se pose sur l'événement rouvert (§ 3) ;
   - `9c36c3db`, `60d29602`, `3f3f86cd` (13/12, soir, dossier ROFFI) : annexes, champ « Gestion », mois de comptage (§ 3) ; `cf20750b`, leur passation ;
   - `849eefc8` (13/12, fin de soirée) : le taux de gestion visible et modifiable sur chaque fiche de bien — **avec la migration 555** (§ 3) ;
-  - le commit `docs(passation)` de ce fichier.
-- Soit **14 commits en avance** sur `origin/main`, ce fichier compris.
+    `2ae28905`, sa passation ;
+  - le commit `docs(passation)` de ce fichier (ROFFI appliqué en production à 18h46).
+- Soit **15 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1230,7 +1241,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   552 le 06/12 (`2ed1ee66`, premier passage), 553 le 06/12 (`ba136e93`), 554 le 07/12 (`53e1db9d`).
 - **La 525 reste en attente** : c'est le fichier `db/migrations-en-attente/361_permis_emprise_numero_reveil.sql`, dossier que l'outil ne lit
   pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière
-  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (555 ou plus).
+  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (556 ou plus : la 555 est prise
+  par le taux de gestion du bien, `849eefc8`, recette seulement).
+- **Correction de données ROFFI appliquée par Arno le 13/12/2026 à 18h46** (`13-roffi.sh --appliquer --copie-taux`, après la sauvegarde de 18h29
+  par `1b-sauvegarde-avant-correction.sh`) : entrée en gestion du bien 450 comptée au 01/12/2026 ; taux du bail 553 à 4,16 % HT (conditions
+  n° 27) ; copie de la ligne 865 à 4,16 (§ 3).
 - Déroulé, avec les scripts `.captures/maj/1-` à `6-` réalignés le 11/12 sur `a9031490` (versions du 02/12 : `.captures/maj/avant-a9031490/`) :
   1-sauvegarde (10h31, réussie) ; 2-push (rien à envoyer) ; 3-essai (10h40 : aucune migration nouvelle, `53e1db9d` en service, ESSAI
   RÉUSSI) ; 4-appliquer (10h46 → 10h51 : MISE À JOUR RÉUSSIE, golden 11/11, pages en 200, surveillance : 19 contrôles OK) ; 5-verifier (11h02).
@@ -1361,10 +1376,11 @@ Après la mise en production du 13/12 :
   `.captures/maj/1-` à `6-` sont à réaligner sur le nouveau HEAD (ils attendent `a9031490`), et `5-verifier.sh` peut compter ses repères
   (`data-ligne-close`, `data-du-au`, le titre « Événement(s) en cours »).
 - Répondu le 13/12 au soir : après « Rouvrir », la fiche se pose sur l'événement rouvert, titre visible à 72 px (`a5e85b67`).
-- **Dossier ROFFI, par Arno (§ 3)** : ① `bash .captures/maj/13-roffi.sh --essai` (NOUVELLE version : date ET taux — l'essai de 16h45 ne suffit
-  plus), puis la sauvegarde du jour (`bash .captures/maj/1-sauvegarde.sh`), puis `bash .captures/maj/13-roffi.sh --appliquer --copie-taux` ;
-  ② l'indice T2 2026 — 148,37 dans le Dossier de location de la ligne 865 ; ③ `bash .captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh`
-  pour la liste des 24 logements à compléter. Les commits du soir (affichages a, b, c) partent avec la prochaine mise en production.
+- **Dossier ROFFI** : la correction de données est FAITE (13/12, 18h46, § 3). Restent à Arno : ① l'indice T2 2026 — 148,37 dans le Dossier de
+  location de la ligne 865 (écran) ; ② `bash .captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh` pour la liste des 24 logements à compléter.
+  La mention « comptée en décembre 2026 — exception » (`3f3f86cd`) et les affichages a, b partent avec la prochaine mise en production.
+- **Une sauvegarde hors mise en production** (correction de données) : `bash .captures/maj/1b-sauvegarde-avant-correction.sh` — jamais
+  `1-sauvegarde.sh` tant que des commits locaux non déployés existent (il refuse, et son journal est la référence du retour arrière).
 - **`849eefc8` (taux de gestion sur la fiche) : migration 555 à RÉPÉTER avant la mise en production** (décision d'Arno) ; elle est additive et
   le code s'en passe (sans elle : pas de taux pour un bien sans locataire, le reste fonctionne). Ordre : migration, puis le code.
 
