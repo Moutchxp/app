@@ -4,7 +4,7 @@ import { texteCreePar, texteOuvertureFrise, type OuvreurEvenement } from '../../
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  actionAMontrer, enteteActionTiers, mentionActionTiers, MODE_PAR_DEFAUT, seuilNonVu,
+  actionAMontrer, enteteActionTiers, libelleMode, mentionActionTiers, MODE_PAR_DEFAUT, MODES_NOUVEAUTES, nombreDElementsTiers, seuilNonVu,
   type ActionTiers, type ModeNouveautes, type NouveautesFrise, type VisiteEvenement,
 } from '../../../../lib/gestion/nouveautesCollegues';
 import { ModaleIssue } from '../location/ModaleIssue';
@@ -515,14 +515,25 @@ export function FriseAvancement({
     return () => { vivant = false; };
   }, [evenementId]);
   /* 🔴🔴 (Arno, 13/12/2026) LE ROUGE : « les dernières modifications faites par un autre collègue sont en rouge » — par défaut les NON VUES
-     (après la visite PRÉCÉDENTE : elles restent rouges tant qu'on est sur la page), jamais avant la mise en service. */
-  const mode: ModeNouveautes = MODE_PAR_DEFAUT;
+     (après la visite PRÉCÉDENTE : elles restent rouges tant qu'on est sur la page), jamais avant la mise en service.
+     LE BOUTON À 3 ÉTATS (« Non vues », « Toutes les modifications tiers », « Désactivé ») : « Non vues » à CHAQUE ouverture de la fiche — le
+     choix ne vaut que pour la consultation en cours (aucune préférence enregistrée) et ne modifie aucune donnée. */
+  const [mode, setMode] = useState<ModeNouveautes>(MODE_PAR_DEFAUT);
   const nouveautes = vue.v === 'ok' ? vue.d.nouveautes ?? null : null;
-  const actionDe = useMemo(() => {
-    if (nouveautes === null || visite === null) return () => null;
+  /* Un seul calcul, enfermé dans sa mémorisation : passer `nouveautes` ou le seuil à une fonction APRÈS elle empêche le compilateur React
+     de la garder (react-hooks/preserve-manual-memoization). */
+  const { actionDe, nbNonVues, nbToutes } = useMemo<{ actionDe: (id: number) => ActionTiers | null; nbNonVues: number; nbToutes: number }>(() => {
+    if (nouveautes === null || visite === null) return { actionDe: () => null, nbNonVues: 0, nbToutes: 0 };
     const seuil = seuilNonVu(visite.precedente, nouveautes.depuis);
-    return (id: number): ActionTiers | null => actionAMontrer(nouveautes.actions[String(id)], mode, seuil);
+    return {
+      actionDe: (id: number): ActionTiers | null => actionAMontrer(nouveautes.actions[String(id)], mode, seuil),
+      nbNonVues: nombreDElementsTiers(nouveautes, 'non_vues', seuil),
+      nbToutes: nombreDElementsTiers(nouveautes, 'toutes', seuil),
+    };
   }, [nouveautes, visite, mode]);
+  /* visible pour le créateur (lui seul reçoit des nouveautés), et seulement s'il existe au moins une modification tiers sur l'événement */
+  const selecteurNouveautes = nbToutes > 0
+    ? <SelecteurNouveautes mode={mode} onMode={setMode} nonVues={nbNonVues} toutes={nbToutes} /> : null;
   /* 🔴 LOT GESTION-TACHES-EVENEMENTS — la tâche ouverte depuis son point ; tout geste sur une tâche relit la frise. */
   const [tacheOuverte, setTacheOuverte] = useState<number | null>(null);
   useEffect(() => ecouterTaches(() => { void charger(); }), [charger]);
@@ -902,10 +913,24 @@ export function FriseAvancement({
           hors de l'écran, à gauche : en tête, le créateur se lit sans défiler.
 
           ⚠️ `ouvreur` ABSENT (une réponse d'avant le 27/11/2026) ⇒ aucune ligne : la frise est celle d'avant. */}
-      {vue.d.ouvreur !== undefined && (
+      {/* 🔴🔴 (Arno, 13/12/2026) « Un petit bouton fin en haut à droite de la frise, qui ne prend pas de place en hauteur » : au bout de la ligne
+          « Créé par … le … », la ligne de tête de la frise — elle a la place, sur ordinateur, des trois libellés entiers (sur la ligne URGENCE +
+          actions, ils la faisaient passer à la ligne dès 1 280 px : une hauteur de plus). Au téléphone, il passe sous le texte, sans chevauchement.
+          Sans bouton (pas le créateur, rien de tiers), la ligne est celle d'avant, au caractère près. */}
+      {vue.d.ouvreur !== undefined && (selecteurNouveautes === null ? (
         <p className="fav-cree-par" data-cree-par={vue.d.ouvreur?.sorte ?? 'non_renseigne'}>
           {texteCreePar(vue.d.ouvreur, vue.d.ouvertureCreeeLe)}
         </p>
+      ) : (
+        <div className="fav-tete-frise" data-nouveautes-dans-la-frise="">
+          <p className="fav-cree-par" data-cree-par={vue.d.ouvreur?.sorte ?? 'non_renseigne'}>
+            {texteCreePar(vue.d.ouvreur, vue.d.ouvertureCreeeLe)}
+          </p>
+          {selecteurNouveautes}
+        </div>
+      ))}
+      {vue.d.ouvreur === undefined && selecteurNouveautes !== null && (
+        <div className="fav-tete-frise fav-tete-frise--seul" data-nouveautes-dans-la-frise="">{selecteurNouveautes}</div>
       )}
 
       <div className="fav-piste-cadre">
@@ -1492,6 +1517,42 @@ function Point({
         {tiers !== null && ` — ${enteteActionTiers(tiers)}`}
       </span>
     </button>
+  );
+}
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026) — LE BOUTON FIN À 3 ÉTATS : « Non vues (N) » (par défaut), « Toutes les modifications tiers (N) », « Désactivé ».
+ * « En “Désactivé”, toutes les couleurs sont normales, comme si toutes les modifications avaient été faites par le créateur de l'événement. »
+ * Un groupe de boutons radio : un clic choisit ; au clavier, Tab entre sur le choix, les flèches (et Début / Fin) en changent. Il ne modifie
+ * aucune donnée. Visible au créateur seul, et seulement s'il existe au moins une modification tiers sur l'événement (la frise en décide).
+ */
+function SelecteurNouveautes({ mode, onMode, nonVues, toutes }: {
+  mode: ModeNouveautes; onMode: (m: ModeNouveautes) => void; nonVues: number; toutes: number;
+}) {
+  const choisir = (m: ModeNouveautes, groupe: HTMLElement | null): void => {
+    onMode(m);
+    (groupe?.querySelector(`[data-mode-nouveautes="${m}"]`) as HTMLButtonElement | null)?.focus();
+  };
+  const auClavier = (ev: React.KeyboardEvent<HTMLButtonElement>, m: ModeNouveautes): void => {
+    const i = MODES_NOUVEAUTES.indexOf(m);
+    const n = MODES_NOUVEAUTES.length;
+    const vers = ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? MODES_NOUVEAUTES[(i + 1) % n]
+      : ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? MODES_NOUVEAUTES[(i - 1 + n) % n]
+        : ev.key === 'Home' ? MODES_NOUVEAUTES[0] : ev.key === 'End' ? MODES_NOUVEAUTES[n - 1] : null;
+    if (vers === null) return;
+    ev.preventDefault();
+    choisir(vers, ev.currentTarget.parentElement);
+  };
+  return (
+    <span className="fav-nouv" role="radiogroup" aria-label="Modifications faites par vos collègues" data-selecteur-nouveautes="">
+      {MODES_NOUVEAUTES.map((m) => (
+        <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={mode === m ? 0 : -1} data-mode-nouveautes={m}
+          className={`fav-nouv-btn${mode === m ? ' fav-nouv-btn--choisi' : ''}`}
+          onClick={(ev) => choisir(m, ev.currentTarget.parentElement)} onKeyDown={(ev) => auClavier(ev, m)}>
+          {libelleMode(m, m === 'non_vues' ? nonVues : toutes)}
+        </button>
+      ))}
+    </span>
   );
 }
 
@@ -3572,4 +3633,19 @@ ${CSS_ZONES_POINTS}
 .fav-carre.fav-carre--tiers,.fav-carre.fav-carre--tiers:hover,.fav-carre.fav-carre--tiers:focus-within{border:4px solid var(--color-svv-red)}
 .fav-bulle-tiers{margin:0 0 2px;font-size:.72rem;font-weight:800;color:var(--color-svv-red)}
 .fav-tiers-mention{display:block;margin:2px 0 0;font-size:.66rem;line-height:1.25;text-align:center;font-weight:600;color:var(--color-svv-red);overflow-wrap:anywhere}
+/* Le bouton fin a 3 etats, au bout de la ligne de tete de la frise ("Cree par ... le ...").
+   ORDINATEUR : 20 px visibles, et 2 px de marge negative en haut et en bas : la ligne garde sa hauteur, le bouton n'en ajoute aucune.
+   TELEPHONE : il passe sous le texte ; 28 px visibles, une cible de 44 px (le pseudo-element, 8 px de part et d'autre), 16 px entre deux
+   rangees de libelles et 8 px sous le texte : deux zones voisines se touchent sans se recouvrir (la regle des points, Arno, 26/10/2026). */
+.fav-tete-frise{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 6px}
+.fav-tete-frise .fav-cree-par{margin:0;flex:1 1 16rem;min-width:0}
+.fav-tete-frise--seul{justify-content:flex-end}
+.fav-nouv{display:inline-flex;flex-wrap:wrap;align-items:center;gap:16px 4px;max-width:100%;min-width:0}
+.fav-nouv-btn{position:relative;min-height:20px;padding:1px 8px;border-radius:999px;border:1px solid var(--color-svv-line-strong);
+  background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:.72rem;font-weight:600;line-height:1.2;cursor:pointer;white-space:nowrap}
+.fav-nouv-btn::before{content:'';position:absolute;left:0;right:0;top:-8px;bottom:-8px}
+.fav-nouv-btn--choisi{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-blanc)}
+.fav-nouv-btn:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
+@media (min-width:601px){ .fav-tete-frise .fav-nouv{margin-block:-2px} }
+@media (max-width:600px){ .fav-nouv-btn{min-height:28px;white-space:normal;text-align:left} }
 `;
