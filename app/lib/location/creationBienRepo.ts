@@ -16,6 +16,7 @@ import { analyserTermePortefeuille, type ResultatPortefeuille } from './recherch
 import { sqlBienDuPortefeuille, sqlDansPortefeuille } from './portefeuilleRepo';
 import type { Issue } from './locationRepo';
 import { manquesClientLocation } from './cartesLocation';
+import { manquesNouveauCopro } from './coproprietaireNouveau';
 import { MOTIF_PREMIERE_CARTE } from '../gestion/carteComplete';
 import { familleAUneCarteComplete } from '../gestion/familleCarteRepo';
 import { creerContactsDuBien, refusContacts, type ContactSaisi } from './contactsLocationRepo';
@@ -306,6 +307,8 @@ type SaisieBienComplete = SaisieBien & {
   entreOccupe?: unknown; dateMandat?: unknown; confirmeMandat?: boolean;
   /** 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion ({ tauxHt, base }), pré-rempli au réglage de l'agence. */
   tauxGestion?: unknown;
+  /** 🔴🔴 Arno (13/12/2026) — « Nouveau bien » : les copropriétaires NON CLIENTS ajoutés sur place (« + Ajouter »), créés avec le bien. */
+  nouveauxCoproprietaires?: unknown;
 };
 type IssueBien = Issue<{ logementId: number; annexes: number[]; contacts: number; contactsRefus: string | null; syndicRefus: string | null; agRefus: string | null; entretienRefus: string | null;
   mandatRefus?: string | null }>;
@@ -321,8 +324,48 @@ export async function creerBienComplet(s: SaisieBienComplete, auteur: Auteur): P
  * (normalisée), même étage, même n° de porte, rien n'est créé et l'issue `doublon` le dit (« Ce bien semble déjà exister ») ;
  * `confirmeDoublon` (« Créer quand même ») passe. La route de l'écran appelle CELLE-CI.
  */
-export function creerBienVerifie(s: SaisieBienComplete, auteur: Auteur): Promise<IssueBien | IssueDoublon | IssueMandatAConfirmer> {
-  return creerBienInterne(s, auteur, { exigerTauxGestion: true });
+export async function creerBienVerifie(s: SaisieBienComplete, auteur: Auteur): Promise<IssueBien | IssueDoublon | IssueMandatAConfirmer> {
+  // 🔴🔴 (Arno, 13/12/2026) les copropriétaires non clients ajoutés sur place : contrôlés et préparés AVANT tout ; écrits avec le bien (tout ou rien)
+  const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires);
+  if (!nc.ok) return { etat: 'refus', motif: nc.motif };
+  if (nc.preparees.length === 0) return creerBienInterne(s, auteur, { exigerTauxGestion: true });
+  const r = await creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true });
+  if (r.etat === 'ok') for (const p of nc.preparees) await apresCreationPersonne(p);
+  return r;
+}
+
+/** Un copropriétaire non client tel que l'écran l'envoie : les champs de sa carte et son origine du contact. */
+export interface CoproprietaireSaisi { champs?: unknown; origine?: unknown }
+
+/**
+ * ══ 🔴🔴 « NOUVEAU BIEN » : LES COPROPRIÉTAIRES NON CLIENTS AJOUTÉS SUR PLACE (Arno, 13/12/2026) ═════════════════════════════════════════════
+ * « il faut pouvoir ajouter manuellement un nouveau propriétaire dès cet écran […] On peut alors entrer un nouveau client propriétaire associé à ce
+ * nouveau bien. » Chaque carte validée est contrôlée comme une carte de « Nouveau propriétaire » — le nom, un téléphone ET un e-mail
+ * (`manquesNouveauCopro`), l'origine du contact (obligatoire avec la 425), la préparation commune de l'annuaire (coordonnées, adresse) — AVANT toute
+ * écriture : un refus n'a rien créé. Les fiches sont écrites dans la transaction du bien, APRÈS les propriétaires choisis (le titulaire reste le client).
+ */
+export async function preparerNouveauxCoproprietaires(brut: unknown): Promise<{ ok: true; preparees: PersonnePreparee[] } | { ok: false; motif: string }> {
+  const liste = Array.isArray(brut) ? brut.slice(0, 12) : [];
+  if (liste.length === 0) return { ok: true, preparees: [] };
+  const avec425 = await origineProprietaireDisponible();
+  const preparees: PersonnePreparee[] = [];
+  for (const [i, x] of liste.entries()) {
+    const item = (x !== null && typeof x === 'object' ? x : {}) as CoproprietaireSaisi;
+    const c = (item.champs !== null && typeof item.champs === 'object' ? item.champs : {}) as ChampsPersonne & { nom?: string | null };
+    const quoi = liste.length > 1 ? `Nouveau copropriétaire n° ${i + 1}` : 'Nouveau copropriétaire';
+    const manque = Object.values(manquesNouveauCopro({ nom: c.nom, coordonnees: c.coordonnees }));
+    if (manque.length > 0) return { ok: false, motif: `${quoi} : ${manque.join(' ')}` };
+    let origine: OrigineProprietaire | null = null;
+    if (avec425) {
+      const v = verifierOrigineProprietaire(item.origine);
+      if (!v.ok) return { ok: false, motif: `${quoi} : ${v.motif}` };
+      origine = v.valeur;
+    }
+    const p = await preparerPersonne('proprietaire', { ...c, nom: (c.nom ?? '').trim() }, { origine });
+    if (!p.ok) return { ok: false, motif: `${quoi} : ${p.refus.etat === 'refus' ? p.refus.motif : 'l’annuaire n’est pas modifiable'}` };
+    preparees.push(p);
+  }
+  return { ok: true, preparees };
 }
 
 async function creerBienInterne(s: SaisieBien & {
@@ -337,6 +380,8 @@ async function creerBienInterne(s: SaisieBien & {
   confirmeMandat?: boolean;
   /** 🔴🔴 Arno (18/11/2026, « Mandat par bien », 3) — les fiches propriétaires à créer DANS la transaction du bien (tout ou rien), déjà contrôlées. */
   nouveauxProprietaires?: PersonnePreparee[];
+  /** 🔴🔴 (Arno, 13/12/2026) « Nouveau bien » : les fiches créées viennent APRÈS les propriétaires choisis (les copropriétaires non clients). */
+  nouveauxEnDernier?: boolean;
   /** 🔴 Arno (26/10/2026, 430) — loué au moment de la prise en gestion (Oui / Non) et, si Oui, la date du mandat de gestion. */
   entreOccupe?: unknown;
   dateMandat?: unknown;
@@ -457,7 +502,9 @@ async function creerBienInterne(s: SaisieBien & {
       // 🔴🔴 (Arno, 18/11/2026) les fiches nouvelles, écrites ICI (même transaction que le bien) : en tête, dans l'ordre des cartes
       const crees: number[] = [];
       for (const p of nouveaux) crees.push(await creerPersonneDans(q, p, auteur));
-      ids = [...crees, ...v.proprietaireIds.filter((x) => x !== PLACE_NOUVEAUX)];
+      const choisis = v.proprietaireIds.filter((x) => x !== PLACE_NOUVEAUX);
+      // 🔴🔴 (Arno, 13/12/2026) « Nouveau bien » : le copropriétaire non client vient APRÈS les propriétaires choisis (le titulaire reste le client)
+      ids = s.nouveauxEnDernier === true ? [...choisis, ...crees] : [...crees, ...choisis];
       const { rows } = await q<{ id: string; nom: string }>(
         `SELECT p.id::text, p.nom_complet AS nom FROM gestion_annuaire_proprietaire p
           WHERE p.id = ANY($1::bigint[]) AND ${vivante}${portefeuille} FOR UPDATE`, [ids]);

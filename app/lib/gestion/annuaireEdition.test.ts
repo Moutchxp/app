@@ -781,7 +781,9 @@ describe('🔴 la carte d’ajout est la carte « Modifier », vide', () => {
   });
 
   it('🔴 « Enregistrer » est grisé tant qu’il manque quelque chose, et chaque manque est dit SOUS son champ', () => {
-    expect(src).toContain('disabled={envoi || incomplete || (recapitulatif && changementsTraces.length === 0)}');   // 417 : + rien à enregistrer (écran tracé seulement)
+    // 417 : + rien à enregistrer (écran tracé seulement) ; (13/12/2026) la même règle grise le bouton ET retient « Entrée » d'une carte imbriquée
+    expect(src).toContain('const boutonInactif = envoi || incomplete || (recapitulatif && changementsTraces.length === 0);');
+    expect(src).toContain('disabled={boutonInactif}');
     expect(src).toContain('manquesDeLaFiche({');
     expect(src).toContain('.cp-manque{display:block');
     // Les deux manques de coordonnées sont dits sous le bloc qui les porte.

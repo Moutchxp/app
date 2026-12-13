@@ -51,7 +51,7 @@ export interface EtatCartes {
   idsContacts?: (number | null)[];
 }
 
-function ficheDeChamps(c: ChampsSaisis): FicheAEditer {
+export function ficheDeChamps(c: ChampsSaisis): FicheAEditer {
   return {
     civilite: c.civilite ?? null, prenom: c.prenom ?? null, nom: c.nom ?? '', qualite: c.qualite ?? null,
     adresse: c.adresse ?? null, codePostal: c.codePostal ?? null, commune: c.commune ?? null, note: c.note ?? null,

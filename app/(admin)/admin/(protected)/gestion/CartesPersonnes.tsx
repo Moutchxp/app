@@ -699,7 +699,18 @@ export interface FicheAEditer {
   contacts: readonly { id: number; sorte: 'telephone' | 'email'; affichage: string; libelle: string | null }[];
 }
 
-export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, contact, onSaisie, exigence, qualiteEnAvant, qualitesProposees, qualiteApresPrenom = false, avertir, bloquer, coordonneesFacultatives = false }: {
+export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, contact, onSaisie, exigence, qualiteEnAvant, qualitesProposees, qualiteApresPrenom = false, avertir, bloquer, coordonneesFacultatives = false, motValider, imbrique = false }: {
+  /**
+   * 🔴 (13/12/2026, « Nouveau bien » — le copropriétaire non client) LA CARTE VIT DANS UN FORMULAIRE HÔTE : un <form> dans un <form> n'est pas du HTML
+   * (et l'envoi de la carte remontait jusqu'au formulaire du bien). Vrai ⇒ la carte est un groupe (<div role="group">), son bouton ne soumet rien
+   * d'autre qu'elle, et « Entrée » dans un de ses champs la valide ELLE (comme son propre formulaire) — jamais le formulaire hôte. ABSENT ⇒ <form>, comme avant.
+   */
+  imbrique?: boolean;
+  /**
+   * 🔴 (Arno, 13/12/2026, « Nouveau bien » — le copropriétaire non client) le mot du bouton quand il ne crée rien tout de suite (« Valider » : la fiche
+   * part avec le bien). ABSENT ⇒ « Enregistrer », comme partout ailleurs.
+   */
+  motValider?: string;
   /**
    * 🔴 LA CARTE COMPLÈTE (Arno, 18/10/2026) — une carte client SUIVANTE de la fiche commune : les autres obligatoires de la
    * Gestion restent (civilité, prénom, adresse…), mais le téléphone et l'e-mail passent par la fenêtre d'alerte.
@@ -1017,8 +1028,10 @@ export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, 
       )}
     </>
   );
-  return (
-    <form className="cp-form" onSubmit={(e) => { e.preventDefault(); soumettre(); }}>
+  /** « Enregistrer » (ou « Valider ») est-il inactif ? Le même état grise le bouton et, dans un formulaire hôte, retient « Entrée ». */
+  const boutonInactif = envoi || incomplete || (recapitulatif && changementsTraces.length === 0);
+  const enfants = (
+    <>
       {fenetre?.sorte === 'alerte' && (
         <FenetreCarte titre="Carte incomplète" lignes={fenetre.manques}
           texte="Cette carte n’est pas complète (nom, téléphone et e-mail) :"
@@ -1291,12 +1304,13 @@ export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, 
         </button>
         {/* 🔴 « ENREGISTRER » RESTE GRISÉ TANT QUE LA FICHE EST INCOMPLÈTE — et ce qui bloque est écrit sous
             chaque champ, juste au-dessus : un bouton grisé sans motif est une énigme. */}
-        <button type="submit" className="svv-btn gst-btn cp-bouton" disabled={envoi || incomplete || (recapitulatif && changementsTraces.length === 0)}
+        <button type={imbrique ? 'button' : 'submit'} className="svv-btn gst-btn cp-bouton" disabled={boutonInactif}
+          onClick={imbrique ? () => { if (!boutonInactif) soumettre(); } : undefined}
           data-enregistrer-carte
           title={empeche !== '' ? empeche
             : incomplete ? 'Il reste des champs à renseigner (voir les mentions en rouge).'
               : recapitulatif && changementsTraces.length === 0 ? 'Aucune modification à enregistrer.' : undefined}>
-          {envoi ? 'Enregistrement…' : 'Enregistrer'}
+          {envoi ? (motValider !== undefined ? 'Vérification…' : 'Enregistrement…') : (motValider ?? 'Enregistrer')}
         </button>
       </div>
       {/* ⚠️ CETTE PHRASE NE VAUT QUE POUR UN CLIENT, et c'est pour ça qu'elle est conditionnée : un contact
@@ -1307,6 +1321,22 @@ export function FormulaireCarte({ p, onEnregistrer, onAnnuler, refus, creation, 
           signale seulement la divergence dans son rapport.
         </p>
       )}
+    </>
+  );
+  return imbrique ? (
+    <div className="cp-form" role="group" aria-label={creation?.titre ?? contact?.titre ?? 'Carte'} data-carte-imbriquee=""
+      onKeyDown={(e) => {
+        // « Entrée » dans un champ valide LA CARTE (son propre formulaire l'aurait fait) — et jamais le formulaire hôte ; un champ qui s'en sert déjà
+        // (le choix d'une adresse dans la liste) l'a retenu avant.
+        if (e.key !== 'Enter' || e.defaultPrevented || !(e.target instanceof HTMLInputElement)) return;
+        e.preventDefault();
+        if (!boutonInactif) soumettre();
+      }}>
+      {enfants}
+    </div>
+  ) : (
+    <form className="cp-form" onSubmit={(e) => { e.preventDefault(); soumettre(); }}>
+      {enfants}
     </form>
   );
 }

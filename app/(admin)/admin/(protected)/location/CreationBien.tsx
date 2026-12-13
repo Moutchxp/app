@@ -27,6 +27,10 @@ import type { ResultatPortefeuille } from '../../../../lib/location/recherchePor
 import { CSS_CARTES, type ChampsSaisis } from '../gestion/CartesPersonnes';
 import { lireContactsEnAttente, oublierContactsEnAttente } from './contactsEnAttente';
 import { CartesDuBloc, CSS_RATTACHEMENT, PanneauQuiRattacher } from './RattachementProprietaires';
+// 🔴🔴 (Arno, 13/12/2026) « Nouveau bien » : le copropriétaire non client, ajouté sur place (« + Ajouter »), créé avec le bien
+import { CarteAjoutCopro, CarteCoproSaisi, CSS_NOUVEAU_COPRO, type NouveauCopro } from './CarteNouveauCoproprietaire';
+import { corpsOrigineProprietaire } from './ChoixOrigineProprietaire';
+import { MOTIF_COPRO_EN_COURS } from '../../../../lib/location/coproprietaireNouveau';
 import { LIBELLE_AG } from '../../../../lib/location/immeubleAg';
 import { ChampFleches, CSS_CHAMP_FLECHES } from './ChampFleches';
 import { useConfirmationsSaisie, type SaisieAConfirmer } from './ConfirmationSaisie';
@@ -255,6 +259,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const [contactsExistants, setContactsExistants] = useState<ContactProprietaire[]>([]);
   /** Le résultat de la recherche dont le panneau « Qui rattacher à ce bien ? » est ouvert. */
   const [enChoix, setEnChoix] = useState<number | null>(null);
+  /**
+   * 🔴🔴 (Arno, 13/12/2026) « Nouveau bien » — LES COPROPRIÉTAIRES NON CLIENTS ajoutés sur place : « il faut pouvoir ajouter manuellement un nouveau
+   * propriétaire dès cet écran ». Validés sur la page (rien n'est créé avant « Enregistrer ») ; la carte « + Ajouter » déployée, ou repliée.
+   */
+  const [nouveauxCopro, setNouveauxCopro] = useState<NouveauCopro[]>([]);
+  const [ajoutCopro, setAjoutCopro] = useState(false);
+  const cleCopro = useRef(0);
   const [texte, setTexte] = useState('');
   const [terme, setTerme] = useState('');
   const [b, setB] = useState(init?.b ?? VIDE);
@@ -908,8 +919,11 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const adresseAChoisir = !ficheAnnexe && b.adresse.trim() !== '' && refusAdresseBienEcran(avecConfirmation('bien', adrBien), adrBienTouchee) === MOTIF_ADRESSE_BIEN_A_CHOISIR;
   const entreesBase = Object.entries(adresseAChoisir
     ? { ...baseManque, adresse: `Choisissez l’adresse du ${famille === null ? 'bien' : NOM_FAMILLE[famille as Famille]} dans la liste proposée.` } : baseManque);
+  // 🔴🔴 (Arno, 13/12/2026) un copropriétaire non client encore ouvert (ajout ou modification) : à valider ou annuler avant d'enregistrer
+  const coproEnCours = continuite === undefined && modification === undefined && (ajoutCopro || nouveauxCopro.some((x) => x.ouverte));
   const manque: Record<string, string> = Object.fromEntries([
     ...entreesBase.filter(([k]) => SECTION_BIEN.includes(k)),
+    ...(coproEnCours ? [['coproEnCours', MOTIF_COPRO_EN_COURS]] : []),
     ...(obligations.surfaceCarrez !== undefined ? [['surfaceCarrez', obligations.surfaceCarrez]] : []),
     ...entreesBase.filter(([k]) => !SECTION_BIEN.includes(k) && k !== 'enGestion'),
     // 🔴 (Arno, 04/12/2026) un montant de taxe foncière saisi : l'année de l'avis doit être CONFIRMÉE (un clic dans la case, ou une année tapée)
@@ -1099,7 +1113,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // 🔴🔴 (Arno, 18/11/2026) continuité : les fiches ET le bien, en UN seul enregistrement (tout ou rien) ; ce que l'écran du dessus exige d'abord
     const r = await envoyer({
       ...(continuite !== undefined ? { action: 'creer-proprietaires-et-bien', proprietaires: continuite.proprietairesACreer }
-        : { action: 'creer-bien', proprietaireIds: proprietaires.map((p) => p.id) }),
+        : { action: 'creer-bien', proprietaireIds: proprietaires.map((p) => p.id),
+          // 🔴🔴 (Arno, 13/12/2026) les copropriétaires non clients ajoutés sur place : créés avec le bien, après les propriétaires choisis
+          ...(nouveauxCopro.length > 0 ? { nouveauxCoproprietaires: nouveauxCopro.map((x) => ({ champs: x.champs, origine: x.origine === null ? null : corpsOrigineProprietaire(x.origine) })) } : {}) }),
       contactsExistants: contactsExistants.map((c) => c.id), enGestion,
       // 🔴 Arno (26/10/2026, 430) — la réponse, et la date du mandat (Oui) : la date d'entrée de la gestion dans le suivi.
       ...(questionOccupe && occupeDisponible && entreOccupe !== null ? { entreOccupe, ...(entreOccupe ? { dateMandat: dateMandatVue } : {}) } : {}),
@@ -1216,7 +1232,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     // noValidate : les refus sont ceux de la règle (`bienComplet.ts`), dits sous chaque champ — jamais la bulle du navigateur
     // (la date du DPE porte `max` = aujourd'hui pour griser le futur dans le sélecteur).
     <form className="loc-page loc-ample" noValidate onSubmit={(e) => { e.preventDefault(); void enregistrer(); }}>
-      <style>{CSS_CHAMP_CODE_DIGICODE + CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_CARTES + CSS_RATTACHEMENT + CSS_CHAMP_ADRESSE + CSS_ADRESSE_BIEN + CSS_CHAMP_FLECHES + CSS_ENTRETIEN + CSS_TAXE_FONCIERE + CSS_ZONE_AUTO + CSS_ANNEXE_CARTE + CSS_DPE_PNO + CSS_FETE + CSS_RENTRE_OCCUPE}</style>
+      <style>{CSS_CHAMP_CODE_DIGICODE + CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_CARTES + CSS_RATTACHEMENT + CSS_NOUVEAU_COPRO + CSS_CHAMP_ADRESSE + CSS_ADRESSE_BIEN + CSS_CHAMP_FLECHES + CSS_ENTRETIEN + CSS_TAXE_FONCIERE + CSS_ZONE_AUTO + CSS_ANNEXE_CARTE + CSS_DPE_PNO + CSS_FETE + CSS_RENTRE_OCCUPE}</style>
       {modaleConfirmation}
       {modification !== undefined ? (
         <>
@@ -1277,8 +1293,30 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         <CartesDuBloc proprietaires={proprietaires} contacts={contactsExistants} saisis={contacts}
           onRetirerProprietaire={(id) => setProprietaires((l) => l.filter((x) => x.id !== id))}
           onRetirerContact={(id) => setContactsExistants((l) => l.filter((x) => x.id !== id))}
-          onRetirerSaisi={(i) => setContacts((l) => l.filter((_, j) => j !== i))} />
+          onRetirerSaisi={(i) => setContacts((l) => l.filter((_, j) => j !== i))}
+          /* 🔴🔴 (Arno, 13/12/2026) à droite des cartes propriétaires : les copropriétaires non clients validés, puis « + Ajouter » — qui n'apparaît
+             qu'après le premier propriétaire rattaché par la recherche */
+          nbNouveaux={nouveauxCopro.length}
+          suiteProprietaires={<>
+            {nouveauxCopro.map((x) => (
+              <CarteCoproSaisi key={x.cle} copro={x}
+                onModifier={() => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, ouverte: true } : y)))}
+                onRetirer={() => setNouveauxCopro((l) => l.filter((y) => y.cle !== x.cle))}
+                onAnnuler={() => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, ouverte: false } : y)))}
+                onValider={(champs, origine) => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, champs, origine, ouverte: false } : y)))} />
+            ))}
+            {proprietaires.length > 0 && (
+              <CarteAjoutCopro ouverte={ajoutCopro} onOuvrir={() => setAjoutCopro(true)} onAnnuler={() => setAjoutCopro(false)}
+                onValider={(champs, origine) => {
+                  cleCopro.current += 1;
+                  const cle = cleCopro.current;
+                  setNouveauxCopro((l) => [...l, { cle, champs, origine, ouverte: false }]);
+                  setAjoutCopro(false);
+                }} />
+            )}
+          </>} />
         {manqueDe('proprietaires')}
+        {manqueDe('coproEnCours')}
       </section>}
 
       <section className="loc-section" aria-labelledby="loc-b3" data-bloc-bien>

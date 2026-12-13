@@ -130,7 +130,7 @@ export function PanneauQuiRattacher({ proprietaireId, dejaProprietaires, dejaCon
 }
 
 /** Les cartes rattachées, en bas du bloc 1 : Propriétaires puis Contacts, en lecture seule. */
-export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprietaire, onRetirerContact, onRetirerSaisi }: {
+export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprietaire, onRetirerContact, onRetirerSaisi, suiteProprietaires = null, nbNouveaux = 0 }: {
   proprietaires: readonly PersonneProprietaire[];
   contacts: readonly ContactProprietaire[];
   /** Les contacts saisis à l'écran « Créer un nouveau propriétaire » : créés avec le bien. */
@@ -138,15 +138,21 @@ export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprie
   onRetirerProprietaire: (id: number) => void;
   onRetirerContact: (id: number) => void;
   onRetirerSaisi: (i: number) => void;
+  /**
+   * 🔴🔴 (Arno, 13/12/2026) À DROITE des cartes propriétaires, sur la même rangée : les copropriétaires non clients validés, puis la carte « + Ajouter »
+   * (« Nouveau bien » seulement — l'écran hôte la rend, dès le premier propriétaire rattaché). `nbNouveaux` : les copropriétaires validés, comptés.
+   */
+  suiteProprietaires?: React.ReactNode;
+  nbNouveaux?: number;
 }) {
   const croix = (mot: string, f: () => void) => (
     <div className="cp-tete-actions"><button type="button" className="cp-icone" aria-label={`Retirer ${mot} de ce bien`} title="Retirer de ce bien (la fiche n’est pas modifiée)" onClick={f}>✕</button></div>
   );
   return (
     <div className="loc-cartes-bloc" data-cartes-bloc>
-      {proprietaires.length > 0 && (
+      {proprietaires.length + nbNouveaux > 0 && (
         <div className="loc-cartes-groupe" data-proprietaires>
-          <h4>Propriétaires ({proprietaires.length})</h4>
+          <h4>Propriétaires ({proprietaires.length + nbNouveaux})</h4>
           <div className="loc-cartes-lues">
             {proprietaires.map((p) => (
               <article key={p.id} className="cp-carte loc-carte-lue" data-carte-proprietaire={p.id}>
@@ -166,6 +172,7 @@ export function CartesDuBloc({ proprietaires, contacts, saisis, onRetirerProprie
                 <a className="loc-carte-lien" href={`/admin/location/proprietaire/${p.id}`} target="_blank" rel="noopener noreferrer">Modifier dans la fiche ↗</a>
               </article>
             ))}
+            {suiteProprietaires}
           </div>
         </div>
       )}

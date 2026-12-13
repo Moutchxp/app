@@ -1166,6 +1166,8 @@ function saisieBienDuCorps(corps: Record<string, unknown>): Parameters<typeof cr
     ...(corps.entreOccupe !== undefined ? { entreOccupe: corps.entreOccupe, dateMandat: corps.dateMandat } : {}),
     // 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion (pré-rempli au réglage de l'agence, 4,5 % HT par défaut).
     ...(corps.tauxGestion !== undefined ? { tauxGestion: corps.tauxGestion } : {}),
+    // 🔴🔴 Arno (13/12/2026) — « Nouveau bien » : les copropriétaires non clients ajoutés sur place (« + Ajouter »), créés avec le bien.
+    ...(Array.isArray(corps.nouveauxCoproprietaires) ? { nouveauxCoproprietaires: (corps.nouveauxCoproprietaires as unknown[]).slice(0, 12) } : {}),
   };
 }
 

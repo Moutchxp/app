@@ -13,7 +13,9 @@ describe('🔴 le propriétaire et son bien, tout ou rien', () => {
   it('les fiches nouvelles sont écrites dans la transaction du bien, en tête (avant le verrou des propriétaires et le bien)', () => {
     expect(tx).toContain('for (const p of nouveaux) crees.push(await creerPersonneDans(q, p, auteur));');
     expect(tx.indexOf('creerPersonneDans(q, p, auteur)')).toBeLessThan(tx.indexOf('FOR UPDATE'));
-    expect(tx).toContain('ids = [...crees, ...v.proprietaireIds.filter((x) => x !== PLACE_NOUVEAUX)];');
+    // 🔴 (Arno, 13/12/2026) « Nouveau propriétaire » : les fiches créées EN TÊTE ; « Nouveau bien » (copropriétaire non client) : après les propriétaires choisis
+    expect(tx).toContain('const choisis = v.proprietaireIds.filter((x) => x !== PLACE_NOUVEAUX);');
+    expect(tx).toContain('ids = s.nouveauxEnDernier === true ? [...choisis, ...crees] : [...crees, ...choisis];');
   });
   it('les cartes sont contrôlées AVANT (carte complète, fiches retenues, origine, préparation commune de l’annuaire) ; les suites, après un succès seulement', () => {
     const f = src.slice(src.indexOf('export async function creerProprietairesEtBien('), src.indexOf('const PLACE_NOUVEAUX'));
