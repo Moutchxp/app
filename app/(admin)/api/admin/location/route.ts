@@ -43,6 +43,8 @@ import {
 import type { ContactSaisi } from '../../../../lib/location/contactsLocationRepo';
 import { ajouterContactSyndic, syndicsPourAdresse, type NouveauContactSyndic, type SyndicDuBien } from '../../../../lib/location/syndicLocationRepo';
 import { cartesDeProprietaires, personnesARattacher } from '../../../../lib/location/rattachementProprietairesRepo';
+// 🔴🔴 (Arno, 13/12/2026) le comparatif « Ce propriétaire existe peut-être déjà » (copropriétaire non client de « Nouveau bien »)
+import { fichesComparees } from '../../../../lib/location/doublonProprietaireRepo';
 import { lireAgPourAdresse } from '../../../../lib/location/immeubleAgRepo';
 import { nomAuteurAg, agDuBien, enregistrerPv } from '../../../../lib/location/agCoproprieteRepo';
 import { lireDigicodeAdresse } from '../../../../lib/location/digicodeImmeubleRepo';
@@ -105,7 +107,7 @@ import { motifExclusiviteAdresse } from '../../../../lib/gestion/adresseCoproExc
  *       `?clients=1&q=&statut=&page=` (« Clients et biens », 403) ·
  *       `?lot=N` · `?syndic=N` · `?biensPourLocataire=texte` · `?telephone=&email=` (dédoublonnage à la saisie ; plusieurs
  *       valeurs possibles) · `?proprietairesRecherche=texte` · `?proprietairesIds=1,2` · `?syndics=1` · `?personnesLiees=N` (« Qui
- *       rattacher à ce bien ? ») · `?cartesProprietaires=1,2` · `?agPourAdresse=texte` (dernière AG connue de l'immeuble) ·
+ *       rattacher à ce bien ? ») · `?cartesProprietaires=1,2` · `?comparatifProprietaires=1,2` (le comparatif d'un doublon, « Nouveau bien ») · `?agPourAdresse=texte` (dernière AG connue de l'immeuble) ·
  *       `?apercuArchivage=N&sujet=proprietaire|bien|locataire` (ce que l'archivage fera) · `?proprietairesArchivage=texte` (recherche
  *       limitée aux propriétaires, adresse de leurs biens comprise) · `?biensPourSortie=N` · `?apercuSortieBiens=N&lots=1,2`.
  * POST `{ action }` : modifier | archiver | restaurer | separer (une personne) · numero-mandat · modifier-bien ·
@@ -478,6 +480,11 @@ export async function GET(request: Request): Promise<Response> {
       const d = await personnesARattacher(idLiees);
       return Response.json(d === null ? { etat: 'inconnu' } : { etat: 'ok', data: d }, { headers: ENTETES });
     }
+    // 🔴🔴 (Arno, 13/12/2026) « Ce propriétaire existe peut-être déjà » : le comparatif des fiches trouvées (lecture seule, rien n'est fusionné).
+    if (p('comparatifProprietaires') !== null) {
+      const ids = (p('comparatifProprietaires') ?? '').split(',').map((x) => identifiant(x.trim())).filter((x): x is number => x !== null).slice(0, 10);
+      return Response.json({ etat: 'ok', data: await fichesComparees(ids) }, { headers: ENTETES });
+    }
     if (p('cartesProprietaires') !== null) {
       const ids = (p('cartesProprietaires') ?? '').split(',').map((x) => identifiant(x.trim())).filter((x): x is number => x !== null);
       return Response.json({ etat: 'ok', data: await cartesDeProprietaires(ids) }, { headers: ENTETES });
@@ -597,7 +604,7 @@ async function postLocation(request: Request): Promise<Response> {
     // Une création refusée (métier, base, inconnue) : une ligne au journal du serveur.
     const etat = x !== null && typeof x === 'object' ? (x as { etat?: unknown }).etat : undefined;
     if (estCreation(action) && etat !== 'ok' && etat !== 'mandat_a_confirmer') { // « à confirmer » n'est pas un échec : la fenêtre s'ouvre
-      journaliserEchec(auteur.libelle, action, corps.ecran, etat === 'sans_schema' ? 'base' : etat === 'doublon' ? 'doublon' : 'saisie', String((x as { motif?: unknown }).motif ?? etat ?? '—'));
+      journaliserEchec(auteur.libelle, action, corps.ecran, etat === 'sans_schema' ? 'base' : etat === 'doublon' || etat === 'doublon_proprietaire' ? 'doublon' : 'saisie', String((x as { motif?: unknown }).motif ?? etat ?? '—'));
     }
     return Response.json(x, { headers: ENTETES });
   };

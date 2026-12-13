@@ -7,7 +7,10 @@ import {
   manqueOrigineProprietaire, ORIGINE_PROPRIETAIRE_VIDE, OrigineALaCreation, type CibleOrigineCreation, type SaisieOrigineProprietaire,
 } from './ChoixOrigineProprietaire';
 import { LEGENDE_AJOUT_COPRO, manquesNouveauCopro, RAPPEL_CARTE_COPRO } from '../../../../lib/location/coproprietaireNouveau';
+import type { FicheComparee } from '../../../../lib/location/doublonProprietaire';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
+import { API } from './commun';
+import { ModaleDoublonProprietaire } from './ModaleDoublonProprietaire';
 
 /**
  * ══ 🔴🔴 « NOUVEAU BIEN » : LA CARTE « + AJOUTER » D'UN COPROPRIÉTAIRE NON CLIENT (Arno, 13/12/2026) ══════════════════════════════════════════
@@ -26,23 +29,65 @@ import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
  * · VALIDÉE : une carte au format des cartes propriétaires (téléphone, e-mail), « Nouveau copropriétaire : créé avec le bien », ✕ pour la retirer
  *   (rien n'est encore créé), « Modifier » pour la rouvrir.
  */
-export interface NouveauCopro { cle: number; champs: ChampsSaisis; origine: SaisieOrigineProprietaire | null; ouverte: boolean }
+export interface NouveauCopro {
+  cle: number; champs: ChampsSaisis; origine: SaisieOrigineProprietaire | null; ouverte: boolean;
+  /** 🔴🔴 (Arno, 13/12/2026) « Continuer la création » malgré « Ce propriétaire existe peut-être déjà » : le serveur crée la fiche et le journal le dit. */
+  doublonConfirme?: boolean;
+}
 
-/** Ce que « Valider » remet à l'écran : la carte et son origine (`null` : pas d'origine à donner, sans la 425). */
-export type ValidationCopro = (champs: ChampsSaisis, origine: SaisieOrigineProprietaire | null) => Promise<void> | void;
+/** Ce que « Valider » remet à l'écran : la carte, son origine (`null` : pas d'origine à donner, sans la 425), et un doublon vu puis confirmé. */
+export type ValidationCopro = (champs: ChampsSaisis, origine: SaisieOrigineProprietaire | null, doublonConfirme: boolean) => Promise<void> | void;
+/** « Rattacher le propriétaire existant » : la fiche est rattachée au bien (vrai), ou ne peut pas l'être d'ici (faux : la saisie reste). */
+export type RattachementFiche = (f: FicheComparee) => Promise<boolean>;
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026) LE CONTRÔLE ANTI-DOUBLON au « Valider » de la carte : les fiches PROPRIÉTAIRES qui portent déjà un de ses téléphones ou e-mails (le
+ * dédoublonnage à la saisie de toujours, `?telephone=&email=`), puis leur comparatif. Une lecture qui échoue ne bloque pas : le serveur refait le contrôle à
+ * l'enregistrement du bien.
+ */
+export async function chercherFichesEnDoublon(champs: ChampsSaisis): Promise<FicheComparee[]> {
+  const remplies = (champs.coordonnees ?? []).filter((k) => (k.sorte === 'telephone' || k.sorte === 'email') && k.valeur.trim() !== '');
+  if (remplies.length === 0) return [];
+  try {
+    const qs = remplies.map((k) => `${k.sorte}=${encodeURIComponent(k.valeur)}`).join('&');
+    const d = await (await fetch(`${API}?${qs}`, { cache: 'no-store' })).json() as { etat?: string; data?: { sujet?: string; id?: number }[] };
+    const ids = [...new Set((d.etat === 'ok' && Array.isArray(d.data) ? d.data : []).filter((x) => x.sujet === 'proprietaire' && Number.isInteger(x.id)).map((x) => Number(x.id)))];
+    return await lireFichesComparees(ids);
+  } catch { return []; }
+}
+
+/** Le comparatif des fiches désignées (lecture seule). */
+export async function lireFichesComparees(ids: readonly number[]): Promise<FicheComparee[]> {
+  if (ids.length === 0) return [];
+  try {
+    const c = await (await fetch(`${API}?comparatifProprietaires=${ids.join(',')}`, { cache: 'no-store' })).json() as { etat?: string; data?: FicheComparee[] };
+    return c.etat === 'ok' && Array.isArray(c.data) ? c.data : [];
+  } catch { return []; }
+}
 
 /** « Prénom NOM » comme les autres cartes de la Location (civilité, NOM, prénom). */
 export const nomDuCopro = (c: ChampsSaisis): string => [c.civilite, (c.nom ?? '').toUpperCase(), c.prenom].filter((x) => (x ?? '').trim() !== '').join(' ');
 
 /** La carte déployée : le formulaire de « Nouveau propriétaire », puis l'origine du contact. */
-function FormulaireCopro({ initial, origineInitiale, onValider, onAnnuler }: {
-  initial: ChampsSaisis | null; origineInitiale: SaisieOrigineProprietaire | null; onValider: ValidationCopro; onAnnuler: () => void;
+function FormulaireCopro({ initial, origineInitiale, onValider, onAnnuler, onRattacher }: {
+  initial: ChampsSaisis | null; origineInitiale: SaisieOrigineProprietaire | null; onValider: ValidationCopro; onAnnuler: () => void; onRattacher: RattachementFiche;
 }) {
   const origine = useRef<CibleOrigineCreation>({ saisie: origineInitiale ?? ORIGINE_PROPRIETAIRE_VIDE(), disponible: null });
   const poserOrigine = useCallback((c: CibleOrigineCreation) => { origine.current = c; }, []);
   const [refus, setRefus] = useState<string | null>(null);
+  /** 🔴🔴 (Arno, 13/12/2026) « Ce propriétaire existe peut-être déjà » : la saisie en attente et les fiches trouvées (le comparatif ouvert). */
+  const [doublon, setDoublon] = useState<{ champs: ChampsSaisis; origine: SaisieOrigineProprietaire | null; fiches: FicheComparee[] } | null>(null);
   return (
     <div className="cp-carte loc-copro-carte" data-copro-formulaire={initial === null ? 'ajout' : 'modification'}>
+      {doublon !== null && (
+        <ModaleDoublonProprietaire saisie={doublon.champs} fiches={doublon.fiches}
+          onContinuer={() => { const d = doublon; setDoublon(null); void onValider(d.champs, d.origine, true); }}
+          onRattacher={(f) => {
+            setDoublon(null);
+            void onRattacher(f).then((ok) => { if (!ok) setRefus(`${f.nomComplet} ne peut pas être rattaché d’ici : sa fiche n’est pas dans le portefeuille. Continuez la création, ou annulez.`); });
+          }}
+          onAnnuler={() => { setDoublon(null); onAnnuler(); }} />
+      )}
       <p className="loc-carte-badge"><BadgeCarte cote="proprietaire" sorte="client" /></p>
       <FormulaireCarte p={initial === null ? null : ficheDeChamps(initial)} refus={refus}
         creation={{ titre: initial === null ? 'Nouveau copropriétaire' : 'Modifier le copropriétaire', rappel: RAPPEL_CARTE_COPRO }}
@@ -54,7 +99,10 @@ function FormulaireCopro({ initial, origineInitiale, onValider, onAnnuler }: {
           const manque = o.disponible === true ? manqueOrigineProprietaire(o.saisie) : null;
           if (manque !== null) { setRefus(`Origine du contact : ${manque}`); return; }
           setRefus(null);
-          await onValider(champs, o.disponible === true ? o.saisie : null);
+          // 🔴🔴 (Arno, 13/12/2026) un téléphone ou un e-mail déjà porté par une fiche propriétaire : le comparatif, avant de valider quoi que ce soit
+          const fiches = await chercherFichesEnDoublon(champs);
+          if (fiches.length > 0) { setDoublon({ champs, origine: o.disponible === true ? o.saisie : null, fiches }); return; }
+          await onValider(champs, o.disponible === true ? o.saisie : null, false);
         }}
         onAnnuler={onAnnuler} />
       <OrigineALaCreation initiale={origineInitiale ?? ORIGINE_PROPRIETAIRE_VIDE()} onChange={poserOrigine} />
@@ -63,10 +111,10 @@ function FormulaireCopro({ initial, origineInitiale, onValider, onAnnuler }: {
 }
 
 /** La carte « + Ajouter » : repliée (la tuile et sa légende), ou déployée (le formulaire). */
-export function CarteAjoutCopro({ ouverte, onOuvrir, onAnnuler, onValider }: {
-  ouverte: boolean; onOuvrir: () => void; onAnnuler: () => void; onValider: ValidationCopro;
+export function CarteAjoutCopro({ ouverte, onOuvrir, onAnnuler, onValider, onRattacher }: {
+  ouverte: boolean; onOuvrir: () => void; onAnnuler: () => void; onValider: ValidationCopro; onRattacher: RattachementFiche;
 }) {
-  if (ouverte) return <FormulaireCopro initial={null} origineInitiale={null} onValider={onValider} onAnnuler={onAnnuler} />;
+  if (ouverte) return <FormulaireCopro initial={null} origineInitiale={null} onValider={onValider} onAnnuler={onAnnuler} onRattacher={onRattacher} />;
   return (
     <div className="loc-ajout-copro" data-ajout-copro>
       <button type="button" className="loc-ajouter-carte loc-ajout-copro-bouton" onClick={onOuvrir} data-ajout-copro-bouton>+ Ajouter</button>
@@ -76,10 +124,10 @@ export function CarteAjoutCopro({ ouverte, onOuvrir, onAnnuler, onValider }: {
 }
 
 /** Un copropriétaire validé (pas encore créé) : au format des cartes propriétaires ; « Modifier » le rouvre sur place. */
-export function CarteCoproSaisi({ copro, onModifier, onRetirer, onValider, onAnnuler }: {
-  copro: NouveauCopro; onModifier: () => void; onRetirer: () => void; onValider: ValidationCopro; onAnnuler: () => void;
+export function CarteCoproSaisi({ copro, onModifier, onRetirer, onValider, onAnnuler, onRattacher }: {
+  copro: NouveauCopro; onModifier: () => void; onRetirer: () => void; onValider: ValidationCopro; onAnnuler: () => void; onRattacher: RattachementFiche;
 }) {
-  if (copro.ouverte) return <FormulaireCopro initial={copro.champs} origineInitiale={copro.origine} onValider={onValider} onAnnuler={onAnnuler} />;
+  if (copro.ouverte) return <FormulaireCopro initial={copro.champs} origineInitiale={copro.origine} onValider={onValider} onAnnuler={onAnnuler} onRattacher={onRattacher} />;
   const nom = nomDuCopro(copro.champs);
   const tel = (copro.champs.coordonnees ?? []).find((k) => k.sorte === 'telephone' && k.valeur.trim() !== '')?.valeur ?? null;
   const mel = (copro.champs.coordonnees ?? []).find((k) => k.sorte === 'email' && k.valeur.trim() !== '')?.valeur ?? null;

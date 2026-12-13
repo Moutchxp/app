@@ -21,7 +21,7 @@ export type { ContactProprietaire, PersonneProprietaire, PersonnesARattacher } f
 const MAX = 20;
 
 /** Les biens du portefeuille (annexes exclues) d'une liste de propriétaires : id, clé de carte, adresse, propriétaires. */
-async function biensDe(ids: readonly number[]): Promise<{ id: number; cle: string; adresse: string; proprietaires: number[] }[]> {
+export async function biensDe(ids: readonly number[]): Promise<{ id: number; cle: string; adresse: string; proprietaires: number[] }[]> {
   if (ids.length === 0) return [];
   const { rows } = await query<{ id: string; cle: string; adresse: string | null; commune: string | null; proprietaires: string[] }>(
     `SELECT lo.id::text, lo.wippimmo_id AS cle, lo.adresse, lo.commune,

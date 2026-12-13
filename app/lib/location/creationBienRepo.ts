@@ -17,6 +17,8 @@ import { sqlBienDuPortefeuille, sqlDansPortefeuille } from './portefeuilleRepo';
 import type { Issue } from './locationRepo';
 import { manquesClientLocation } from './cartesLocation';
 import { manquesNouveauCopro } from './coproprietaireNouveau';
+import { noteDoublonConfirme, TITRE_DOUBLON_PROPRIETAIRE } from './doublonProprietaire';
+import { nomDeLAuteur, proprietairesEnDoublon } from './doublonProprietaireRepo';
 import { MOTIF_PREMIERE_CARTE } from '../gestion/carteComplete';
 import { familleAUneCarteComplete } from '../gestion/familleCarteRepo';
 import { creerContactsDuBien, refusContacts, type ContactSaisi } from './contactsLocationRepo';
@@ -324,18 +326,24 @@ export async function creerBienComplet(s: SaisieBienComplete, auteur: Auteur): P
  * (normalisée), même étage, même n° de porte, rien n'est créé et l'issue `doublon` le dit (« Ce bien semble déjà exister ») ;
  * `confirmeDoublon` (« Créer quand même ») passe. La route de l'écran appelle CELLE-CI.
  */
-export async function creerBienVerifie(s: SaisieBienComplete, auteur: Auteur): Promise<IssueBien | IssueDoublon | IssueMandatAConfirmer> {
+export async function creerBienVerifie(s: SaisieBienComplete, auteur: Auteur): Promise<IssueBien | IssueDoublon | IssueMandatAConfirmer | IssueDoublonProprietaire> {
   // 🔴🔴 (Arno, 13/12/2026) les copropriétaires non clients ajoutés sur place : contrôlés et préparés AVANT tout ; écrits avec le bien (tout ou rien)
-  const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires);
-  if (!nc.ok) return { etat: 'refus', motif: nc.motif };
+  const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires, auteur);
+  if (!nc.ok) return nc.doublon !== undefined ? { etat: 'doublon_proprietaire', motif: nc.motif, data: nc.doublon } : { etat: 'refus', motif: nc.motif };
   if (nc.preparees.length === 0) return creerBienInterne(s, auteur, { exigerTauxGestion: true });
   const r = await creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true });
   if (r.etat === 'ok') for (const p of nc.preparees) await apresCreationPersonne(p);
   return r;
 }
 
-/** Un copropriétaire non client tel que l'écran l'envoie : les champs de sa carte et son origine du contact. */
-export interface CoproprietaireSaisi { champs?: unknown; origine?: unknown }
+/** Un copropriétaire non client tel que l'écran l'envoie : les champs de sa carte, son origine du contact, et « Continuer la création » (un doublon vu). */
+export interface CoproprietaireSaisi { champs?: unknown; origine?: unknown; confirmeDoublon?: boolean }
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026) « Ce propriétaire existe peut-être déjà » : la carte n° `carte` (dans l'ordre de l'envoi) porte un téléphone ou un e-mail déjà
+ * porté par ces fiches propriétaires. RIEN N'EST CRÉÉ : l'écran ouvre le comparatif (« Continuer la création », « Rattacher », « Annuler »).
+ */
+export type IssueDoublonProprietaire = { etat: 'doublon_proprietaire'; motif: string; data: { carte: number; fiches: { id: number; nom: string }[] } };
 
 /**
  * ══ 🔴🔴 « NOUVEAU BIEN » : LES COPROPRIÉTAIRES NON CLIENTS AJOUTÉS SUR PLACE (Arno, 13/12/2026) ═════════════════════════════════════════════
@@ -344,7 +352,8 @@ export interface CoproprietaireSaisi { champs?: unknown; origine?: unknown }
  * (`manquesNouveauCopro`), l'origine du contact (obligatoire avec la 425), la préparation commune de l'annuaire (coordonnées, adresse) — AVANT toute
  * écriture : un refus n'a rien créé. Les fiches sont écrites dans la transaction du bien, APRÈS les propriétaires choisis (le titulaire reste le client).
  */
-export async function preparerNouveauxCoproprietaires(brut: unknown): Promise<{ ok: true; preparees: PersonnePreparee[] } | { ok: false; motif: string }> {
+export async function preparerNouveauxCoproprietaires(brut: unknown, auteur: Auteur):
+  Promise<{ ok: true; preparees: PersonnePreparee[] } | { ok: false; motif: string; doublon?: IssueDoublonProprietaire['data'] }> {
   const liste = Array.isArray(brut) ? brut.slice(0, 12) : [];
   if (liste.length === 0) return { ok: true, preparees: [] };
   const avec425 = await origineProprietaireDisponible();
@@ -361,7 +370,12 @@ export async function preparerNouveauxCoproprietaires(brut: unknown): Promise<{ 
       if (!v.ok) return { ok: false, motif: `${quoi} : ${v.motif}` };
       origine = v.valeur;
     }
-    const p = await preparerPersonne('proprietaire', { ...c, nom: (c.nom ?? '').trim() }, { origine });
+    /* 🔴🔴 (Arno, 13/12/2026) LE CONTRÔLE ANTI-DOUBLON, de nouveau ici : un téléphone ou un e-mail déjà porté par une fiche propriétaire — rien n'est créé
+       tant que l'écran n'a pas dit « Continuer la création » ; alors la fiche est créée et son journal le dit. Rien n'est jamais fusionné. */
+    const fiches = await proprietairesEnDoublon(c.coordonnees);
+    if (fiches.length > 0 && item.confirmeDoublon !== true) return { ok: false, motif: TITRE_DOUBLON_PROPRIETAIRE, doublon: { carte: i, fiches } };
+    const noteJournal = fiches.length > 0 ? noteDoublonConfirme(await nomDeLAuteur(auteur), fiches) : undefined;
+    const p = await preparerPersonne('proprietaire', { ...c, nom: (c.nom ?? '').trim() }, { origine, ...(noteJournal !== undefined ? { noteJournal } : {}) });
     if (!p.ok) return { ok: false, motif: `${quoi} : ${p.refus.etat === 'refus' ? p.refus.motif : 'l’annuaire n’est pas modifiable'}` };
     preparees.push(p);
   }

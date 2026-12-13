@@ -823,7 +823,7 @@ export async function creerPersonne(
   /** 🔴 Arno (25/10/2026, 425) — l'origine du contact d'un PROPRIÉTAIRE, VÉRIFIÉE par l'appelant, écrite dans la même transaction.
    *  🔴 (17/11/2026, « Adresses uniformisées », lot 2) `controleAdresse: false` : SEULE la page « Nouveau propriétaire + bien » (sans lien,
    *  en attente de la décision d'Arno — on n'y touche pas) garde la saisie d'avant. */
-  options: { origine?: OrigineProprietaire | null; controleAdresse?: boolean } = {},
+  options: { origine?: OrigineProprietaire | null; controleAdresse?: boolean; noteJournal?: string } = {},
 ): Promise<IssueEdition<{ id: number }>> {
   const prepa = await preparerPersonne(sujet, o, options);
   if (!prepa.ok) return prepa.refus;
@@ -838,10 +838,11 @@ export async function creerPersonne(
  * commencé) ; l'écriture, dans la transaction donnée ; les suites (le courrier rendu reconnaissable), après. `creerPersonne` les enchaîne, comme avant.
  */
 export type PersonnePreparee = { ok: true; sujet: Sujet; o: ChampsPersonne & { nom: string }; nom: string; retenues: Extract<ReturnType<typeof verifierCoordonnees>, { ok: true }>;
-  controle: ControleAdresse; options: { origine?: OrigineProprietaire | null; controleAdresse?: boolean } };
+  /** 🔴 (Arno, 13/12/2026) `noteJournal` : ce que le journal de la création ajoute (« doublon signalé, création confirmée par Prénom NOM »). */
+  controle: ControleAdresse; options: { origine?: OrigineProprietaire | null; controleAdresse?: boolean; noteJournal?: string } };
 
 export async function preparerPersonne(sujet: Sujet, o: ChampsPersonne & { nom: string },
-  options: { origine?: OrigineProprietaire | null; controleAdresse?: boolean } = {}): Promise<PersonnePreparee | { ok: false; refus: IssueEdition<{ id: number }> }> {
+  options: { origine?: OrigineProprietaire | null; controleAdresse?: boolean; noteJournal?: string } = {}): Promise<PersonnePreparee | { ok: false; refus: IssueEdition<{ id: number }> }> {
   const refus = (r: IssueEdition<{ id: number }>) => ({ ok: false as const, refus: r });
   if (!await annuaireModifiableDisponible()) return refus({ etat: 'sans_schema' });
   const nom = texteOuRien(o.nom, 200);
@@ -917,7 +918,7 @@ export async function creerPersonneDans(q: RequeteTx, prepa: PersonnePreparee, a
 
     await journaliser(q, {
       personneId: id, action: 'annuaire_creee', avant: null, apres: complet,
-      commentaire: `fiche créée à la main dans l’annuaire, avec ${retenues.retenues.length} coordonnée(s)`,
+      commentaire: `fiche créée à la main dans l’annuaire, avec ${retenues.retenues.length} coordonnée(s)${options.noteJournal ? ` — ${options.noteJournal}` : ''}`,
       auteur,
     });
     if (sujet === 'proprietaire' && options.origine && await origineProprietaireDisponible()) {

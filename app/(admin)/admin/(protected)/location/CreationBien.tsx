@@ -28,7 +28,9 @@ import { CSS_CARTES, type ChampsSaisis } from '../gestion/CartesPersonnes';
 import { lireContactsEnAttente, oublierContactsEnAttente } from './contactsEnAttente';
 import { CartesDuBloc, CSS_RATTACHEMENT, PanneauQuiRattacher } from './RattachementProprietaires';
 // 🔴🔴 (Arno, 13/12/2026) « Nouveau bien » : le copropriétaire non client, ajouté sur place (« + Ajouter »), créé avec le bien
-import { CarteAjoutCopro, CarteCoproSaisi, CSS_NOUVEAU_COPRO, type NouveauCopro } from './CarteNouveauCoproprietaire';
+import { CarteAjoutCopro, CarteCoproSaisi, CSS_NOUVEAU_COPRO, lireFichesComparees, type NouveauCopro } from './CarteNouveauCoproprietaire';
+import { ModaleDoublonProprietaire } from './ModaleDoublonProprietaire';
+import type { FicheComparee } from '../../../../lib/location/doublonProprietaire';
 import { corpsOrigineProprietaire } from './ChoixOrigineProprietaire';
 import { MOTIF_COPRO_EN_COURS } from '../../../../lib/location/coproprietaireNouveau';
 import { LIBELLE_AG } from '../../../../lib/location/immeubleAg';
@@ -266,6 +268,21 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const [nouveauxCopro, setNouveauxCopro] = useState<NouveauCopro[]>([]);
   const [ajoutCopro, setAjoutCopro] = useState(false);
   const cleCopro = useRef(0);
+  /** 🔴🔴 (Arno, 13/12/2026) « Ce propriétaire existe peut-être déjà », vu par le SERVEUR à l'enregistrement : le copropriétaire concerné et les fiches. */
+  const [doublonServeur, setDoublonServeur] = useState<{ cle: number; fiches: FicheComparee[] } | null>(null);
+  /**
+   * 🔴🔴 (Arno, 13/12/2026) « Rattacher le propriétaire existant » : la fiche trouvée devient une carte propriétaire comme une autre (la carte du moteur de
+   * recherche, `cartesProprietaires`) ; faux si elle ne peut pas l'être d'ici (hors portefeuille) — la saisie n'est alors pas abandonnée. Rien n'est fusionné.
+   */
+  const rattacherFicheExistante = async (f: FicheComparee): Promise<boolean> => {
+    try {
+      const d = await (await fetch(`${API}?cartesProprietaires=${f.id}`, { cache: 'no-store' })).json() as { etat?: string; data?: PersonneProprietaire[] };
+      const cartes = d.etat === 'ok' && Array.isArray(d.data) ? d.data : [];
+      if (cartes.length === 0) return false;
+      setProprietaires((l) => ajouterProprietaires(l, cartes));
+      return true;
+    } catch { return false; }
+  };
   const [texte, setTexte] = useState('');
   const [terme, setTerme] = useState('');
   const [b, setB] = useState(init?.b ?? VIDE);
@@ -1115,7 +1132,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       ...(continuite !== undefined ? { action: 'creer-proprietaires-et-bien', proprietaires: continuite.proprietairesACreer }
         : { action: 'creer-bien', proprietaireIds: proprietaires.map((p) => p.id),
           // 🔴🔴 (Arno, 13/12/2026) les copropriétaires non clients ajoutés sur place : créés avec le bien, après les propriétaires choisis
-          ...(nouveauxCopro.length > 0 ? { nouveauxCoproprietaires: nouveauxCopro.map((x) => ({ champs: x.champs, origine: x.origine === null ? null : corpsOrigineProprietaire(x.origine) })) } : {}) }),
+          ...(nouveauxCopro.length > 0 ? { nouveauxCoproprietaires: nouveauxCopro.map((x) => ({ champs: x.champs, origine: x.origine === null ? null : corpsOrigineProprietaire(x.origine),
+            // 🔴🔴 (Arno, 13/12/2026) « Continuer la création » malgré un doublon signalé : le serveur la crée, et son journal le dit
+            ...(x.doublonConfirme === true ? { confirmeDoublon: true } : {}) })) } : {}) }),
       contactsExistants: contactsExistants.map((c) => c.id), enGestion,
       // 🔴 Arno (26/10/2026, 430) — la réponse, et la date du mandat (Oui) : la date d'entrée de la gestion dans le suivi.
       ...(questionOccupe && occupeDisponible && entreOccupe !== null ? { entreOccupe, ...(entreOccupe ? { dateMandat: dateMandatVue } : {}) } : {}),
@@ -1167,6 +1186,16 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (r.etat === 'doublon') {
       const d = r.data as { lotId?: number } | undefined;
       setIssue({ sorte: 'doublon', motif: r.motif ?? 'Un bien pareil existe déjà pour ce propriétaire.', lotId: Number(d?.lotId) });
+      return;
+    }
+    // 🔴🔴 (Arno, 13/12/2026) un copropriétaire non client en doublon, vu par le serveur à l'enregistrement : rien n'est créé — le comparatif s'ouvre
+    if (r.etat === 'doublon_proprietaire') {
+      const d = r.data as { carte?: number; fiches?: { id?: number }[] } | undefined;
+      const x = nouveauxCopro[Number(d?.carte)];
+      const fiches = x === undefined ? [] : await lireFichesComparees((d?.fiches ?? []).map((f) => Number(f.id)).filter((n) => Number.isInteger(n)));
+      if (x !== undefined && fiches.length > 0) { setDoublonServeur({ cle: x.cle, fiches }); return; }
+      setMotif(r.motif ?? null);
+      setIssue({ sorte: 'erreur', cause: 'saisie', motif: r.motif ?? null });
       return;
     }
     if (r.motif !== null) {
@@ -1303,15 +1332,25 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                 onModifier={() => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, ouverte: true } : y)))}
                 onRetirer={() => setNouveauxCopro((l) => l.filter((y) => y.cle !== x.cle))}
                 onAnnuler={() => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, ouverte: false } : y)))}
-                onValider={(champs, origine) => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, champs, origine, ouverte: false } : y)))} />
+                onValider={(champs, origine, doublonConfirme) => setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, champs, origine, ouverte: false, doublonConfirme } : y)))}
+                onRattacher={async (f) => {
+                  const ok = await rattacherFicheExistante(f);
+                  if (ok) setNouveauxCopro((l) => l.filter((y) => y.cle !== x.cle));
+                  return ok;
+                }} />
             ))}
             {proprietaires.length > 0 && (
               <CarteAjoutCopro ouverte={ajoutCopro} onOuvrir={() => setAjoutCopro(true)} onAnnuler={() => setAjoutCopro(false)}
-                onValider={(champs, origine) => {
+                onValider={(champs, origine, doublonConfirme) => {
                   cleCopro.current += 1;
                   const cle = cleCopro.current;
-                  setNouveauxCopro((l) => [...l, { cle, champs, origine, ouverte: false }]);
+                  setNouveauxCopro((l) => [...l, { cle, champs, origine, ouverte: false, doublonConfirme }]);
                   setAjoutCopro(false);
+                }}
+                onRattacher={async (f) => {
+                  const ok = await rattacherFicheExistante(f);
+                  if (ok) setAjoutCopro(false);
+                  return ok;
                 }} />
             )}
           </>} />
@@ -1859,6 +1898,28 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           onFermer={() => setIssue(null)}
           actions={[{ libelle: issue.cause === 'champs' ? 'Compléter' : 'Fermer', onClick: () => setIssue(null), principal: true, repere: 'fermer-issue' }]} />
       ) : null)}
+      {/* 🔴🔴 (Arno, 13/12/2026) « Ce propriétaire existe peut-être déjà », vu par le serveur à l'enregistrement : les trois mêmes choix que sur la carte.
+          « Continuer la création » relance l'enregistrement ; « Rattacher » remplace le copropriétaire par la fiche existante ; « Annuler » le retire. */}
+      {doublonServeur !== null && (() => {
+        const x = nouveauxCopro.find((y) => y.cle === doublonServeur.cle);
+        if (x === undefined) return null;
+        return (
+          <ModaleDoublonProprietaire saisie={x.champs} fiches={doublonServeur.fiches}
+            onContinuer={() => {
+              setNouveauxCopro((l) => l.map((y) => (y.cle === x.cle ? { ...y, doublonConfirme: true } : y)));
+              setDoublonServeur(null);
+              setReprendreApresComplement((n) => n + 1);
+            }}
+            onRattacher={(f) => {
+              setDoublonServeur(null);
+              void rattacherFicheExistante(f).then((ok) => {
+                if (ok) { setNouveauxCopro((l) => l.filter((y) => y.cle !== x.cle)); return; }
+                setIssue({ sorte: 'erreur', cause: 'saisie', motif: `${f.nomComplet} ne peut pas être rattaché d’ici : sa fiche n’est pas dans le portefeuille. Rien n’est enregistré.` });
+              });
+            }}
+            onAnnuler={() => { setDoublonServeur(null); setNouveauxCopro((l) => l.filter((y) => y.cle !== x.cle)); }} />
+        );
+      })()}
       {complement !== null && (
         <ModaleComplement objet={modification !== undefined ? 'les modifications' : continuite !== undefined ? 'le propriétaire et le bien' : 'le bien'}
           famille={(famille as Famille | null) ?? null}

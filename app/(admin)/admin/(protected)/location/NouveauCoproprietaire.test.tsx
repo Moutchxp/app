@@ -183,8 +183,9 @@ describe('🔴🔴 le serveur : contrôlé avant tout, créé DANS la transactio
   const src = readFileSync('app/lib/location/creationBienRepo.ts', 'utf8').replace(/\s+/g, ' ');
   it('« Nouveau bien » prépare les copropriétaires avant toute écriture, et les suites après un succès seulement', () => {
     const f = src.slice(src.indexOf('export async function creerBienVerifie('), src.indexOf('export interface CoproprietaireSaisi'));
-    expect(f).toContain('const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires);');
-    expect(f).toContain("if (!nc.ok) return { etat: 'refus', motif: nc.motif };");
+    expect(f).toContain('const nc = await preparerNouveauxCoproprietaires(s.nouveauxCoproprietaires, auteur);');
+    // 🔴🔴 (Arno, 13/12/2026, point 2) un doublon signalé : l'issue « doublon_proprietaire » (le comparatif) ; tout autre refus : le refus
+    expect(f).toContain("if (!nc.ok) return nc.doublon !== undefined ? { etat: 'doublon_proprietaire', motif: nc.motif, data: nc.doublon } : { etat: 'refus', motif: nc.motif };");
     expect(f).toContain('creerBienInterne({ ...s, nouveauxProprietaires: nc.preparees, nouveauxEnDernier: true }, auteur, { exigerTauxGestion: true });');
     expect(f).toContain("if (r.etat === 'ok') for (const p of nc.preparees) await apresCreationPersonne(p);");
   });
@@ -192,7 +193,7 @@ describe('🔴🔴 le serveur : contrôlé avant tout, créé DANS la transactio
     const f = src.slice(src.indexOf('export async function preparerNouveauxCoproprietaires('), src.indexOf('async function creerBienInterne('));
     expect(f).toContain('manquesNouveauCopro({ nom: c.nom, coordonnees: c.coordonnees })');
     expect(f).toContain('verifierOrigineProprietaire(item.origine)');
-    expect(f).toContain("preparerPersonne('proprietaire', { ...c, nom: (c.nom ?? '').trim() }, { origine })");
+    expect(f).toContain("preparerPersonne('proprietaire', { ...c, nom: (c.nom ?? '').trim() }, { origine, ...(noteJournal !== undefined ? { noteJournal } : {}) })");
   });
   it('le titulaire reste le client : les fiches créées viennent après les propriétaires choisis', () => {
     expect(src).toContain('ids = s.nouveauxEnDernier === true ? [...choisis, ...crees] : [...crees, ...choisis];');
