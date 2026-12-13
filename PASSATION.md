@@ -9,8 +9,8 @@
 > historique replié, réouverture en tête ; puis le soir, la pose après « Rouvrir » et le dossier ROFFI en Location — annexes, champ
 > « Gestion », mois de comptage, script de données 13 préparé, § 3 et § 6 ; puis vers 18h, le taux de gestion sur la fiche du bien et
 > ROFFI appliqué en production ; puis à partir de 19h, Gestion : les modifications des collègues signalées au créateur d'un événement,
-> migration 556 ; puis vers 21h, les réponses d'Arno, son événement d'essai et le champ heure commun avec « Maintenant » — § 2, § 3,
-> § 5.7 et § 6). Entre le 05/12 et
+> migration 556 ; puis vers 21h, les réponses d'Arno, son événement d'essai et le champ heure commun avec « Maintenant » ; puis vers
+> 21h30, le point « Échange téléphonique » (migration 557) — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -105,8 +105,8 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (13/12/2026) : **556**, `556_gestion_nouveautes_collegues.sql`
-  (la 555, `555_gestion_taux_gestion_bien.sql`, le même jour) ; le prochain numéro libre est donc **557**.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (13/12/2026) : **557**, `557_gestion_etape_echange_telephonique.sql`
+  (la 555 et la 556 le même jour) ; le prochain numéro libre est donc **558**.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -947,6 +947,33 @@ l'admin : frise « Ajouter » (`#fav-heure`), fenêtre d'une tâche (`FenetreTac
 - Trois épreuves visaient `input[type="time"]` (`MinutesRdvTache.ecran`, `RdvTache.ecran`, `PreavisAccueil`) : elles visent `input.chm-saisie`,
   sens inchangé. Aucune migration.
 
+### Suite du 13/12/2026 (21h30) — le point d'information « Échange téléphonique » (Gestion)
+
+Arno, mot pour mot : « ajouter dans les choix affectables au point d'information que l'on peut ajouter à une frise d'événement le choix
+"Échange téléphonique". Ajouter aussi la case correspondante dans la ligne de choix [rangée de cases Note / Facture / Contact injoignable]. »
+
+**`467ba0bd`** (recette) — `echange_telephonique` est un REPÈRE (un point), posé à la main comme la note (`app/lib/gestion/mongaEtape.ts`) :
+- dans `TYPES_INFORMATION`, juste après « Contact injoignable » : la liste « Type » du formulaire ET la rangée de cases de la grille (une seule source),
+  ordre Note, Facture, Contact injoignable, Échange téléphonique ; même style de case (libellé sur deux lignes sur ordinateur, comme « Contact
+  injoignable » ; au téléphone, chaque case a la largeur de son libellé) ; mêmes champs que la note (date, heure avec « Maintenant », texte, pièce
+  jointe) ;
+- dans `REPERES` : affiché en point, fenêtre « Échange téléphonique · JJ/MM/AAAA », modifiable (lien « Modifier », panneau « Corriger ce point »),
+  compté parmi les COMMENTAIRES des collègues (signal rouge du lot des nouveautés) ; rang 12,5 à date égale (sans renuméroter) ; mot « Échange
+  téléphonique » ;
+- les deux listes SQL « hors carte » (`derniereEtapeSql.ts`, `repriseCloturesRepo.ts`) le portent : un point ne devient jamais la « dernière
+  étape » d'une carte. Une épreuve les compare désormais à `REPERES` (l'ancienne figeait la chaîne).
+- ⚠️ **CORRECTION NÉCESSAIRE, CONSTATÉE EN RECETTE** (`.captures/echange-telephonique/0-constat-avant.mjs`, capture A0) : depuis le gros « + »
+  rouge, après la bascule sur « Simple information », choisir « Contact injoignable » ouvrait « Ajouter — Note » (et posait une Note) — le
+  formulaire naissait dans la forme du « + » (« Étape »), et l'effet « changer de forme change le type » remplaçait tout point absent du réservoir
+  par la première information. La même cause arrêtait « Échange téléphonique ». Désormais une carte choisie dans la grille naît dans sa forme
+  (`depart.forme`) ; Note, Facture et les étapes s'ouvrent comme avant. Deux épreuves qui figeaient l'ancienne ligne suivent (une modification
+  garde toujours la forme de sa carte) : `FriseAvancement.test.ts` ②bis, `frisePlusIntercalaire.test.ts` ③.
+- ⚠️ **Migration 557 appliquée sur `svav_recette` SEULEMENT** (13/12, 21h25, après contrôle `current_database()`, deux passes, aucune ligne
+  touchée : `appliquer-557-recette.mjs`) : la contrainte `gestion_monga_etape_type_chk` rejouée, la liste de la 320 mot pour mot plus
+  `echange_telephonique`. **Répétition avant la mise en production** ; sans elle, le type est proposé mais la base refuse son enregistrement
+  (« Enregistrement impossible »), tout le reste fonctionne. Ordre : la migration, puis le code.
+- Données d'essai : sur l'événement 51 du bien d'essai, un point posé par l'écran (compte 11) et un par la collègue (compte 12).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1289,9 +1316,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 21h15)
+### Dépôt (13/12/2026, 21h45)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`083b3e21`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`467ba0bd`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1304,9 +1331,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     `2ae28905`, sa passation ; `46c13c56`, la passation de ROFFI appliqué en production à 18h46 ;
   - `80e0c5a6`, `ca7d290e`, `c15286a7` (13/12, soirée) : les modifications des collègues signalées au créateur — **avec la migration 556**
     (§ 3) ; `c584a9c9`, leur passation ;
-  - `083b3e21` (13/12, 21h) : le champ heure commun et son bouton « Maintenant » (§ 3) ;
+  - `083b3e21` (13/12, 21h) : le champ heure commun et son bouton « Maintenant » (§ 3) ; `805f1dce`, sa passation ;
+  - `467ba0bd` (13/12, 21h30) : le point « Échange téléphonique » — **avec la migration 557** (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **21 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **23 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1319,8 +1347,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   552 le 06/12 (`2ed1ee66`, premier passage), 553 le 06/12 (`ba136e93`), 554 le 07/12 (`53e1db9d`).
 - **La 525 reste en attente** : c'est le fichier `db/migrations-en-attente/361_permis_emprise_numero_reveil.sql`, dossier que l'outil ne lit
   pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière
-  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (557 ou plus : la 555 et la 556
-  sont prises — taux de gestion du bien `849eefc8`, nouveautés des collègues `80e0c5a6` — recette seulement).
+  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (558 ou plus : la 555, la 556 et
+  la 557 sont prises — taux de gestion du bien `849eefc8`, nouveautés des collègues `80e0c5a6`, « Échange téléphonique » `467ba0bd` — recette
+  seulement).
 - **Correction de données ROFFI appliquée par Arno le 13/12/2026 à 18h46** (`13-roffi.sh --appliquer --copie-taux`, après la sauvegarde de 18h29
   par `1b-sauvegarde-avant-correction.sh`) : entrée en gestion du bien 450 comptée au 01/12/2026 ; taux du bail 553 à 4,16 % HT (conditions
   n° 27) ; copie de la ligne 865 à 4,16 (§ 3).
@@ -1343,7 +1372,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
   ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration pour eux.
   Ni `849eefc8` (taux de gestion sur la fiche — migration 555), ni `80e0c5a6`, `ca7d290e`, `c15286a7` (nouveautés des collègues — migration
-  556), ni `083b3e21` (champ heure commun — aucune migration). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
+  556), ni `083b3e21` (champ heure commun — aucune migration), ni `467ba0bd` (« Échange téléphonique » — migration 557). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1467,6 +1496,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` (13/12, 21h06) : Turbopack OK (51 s), `next build --webpack` OK (77 s), migrations rejouées sur une base vide OK (10 s) ;
   `/admin/login` rend 200, ni « Module not found » ni « Build Error » (preuve faite avec `node`).
 
+### Contrôles du point « Échange téléphonique » (`467ba0bd`)
+
+- `npm test` (13/12, 21h35) : **2 139 fichiers verts, 31 562 tests, 21 ignorés** ; `tsc` : 0 erreur. Premier passage (21h32) ROUGE : deux épreuves
+  figeaient l'ancienne ligne de la forme du formulaire (corrigées, sens inchangé — voir § 3) ; aucun commit sur un rouge. 13 épreuves ajoutées
+  (`echangeTelephonique.test.tsx` : liste, rangée, formulaire, enregistrement, affichage, migration = module, listes hors carte ; un cas au dépôt
+  des nouveautés) ; registre des migrations mis à jour (557). Lint : aucune remarque ajoutée (8 fichiers comparés à HEAD ; le nouveau à 0).
+- Recette, Chrome sans fenêtre, bien d'essai 9990774, événement 51, ordinateur et 390 px, clair et sombre (`.captures/echange-telephonique/`) :
+  constat avant correction (`0-constat-avant.mjs`, lecture seule) ; `1-verif-ecran.mjs` 35 constats sur 35 (rangée de cases, formulaire et liste
+  « Type », enregistrement par « Valider » 0 → 1 en base, fenêtre au survol, « Modifier » rouvert puis abandonné, un point posé par la collègue
+  compté parmi les commentaires du créateur : 1 → 2) ; captures de la fenêtre refaites sans défilement (`2-captures-fenetre.mjs`, 4 sur 4).
+- `npm run verif:build` (13/12, 21h38) : Turbopack OK (51 s), `next build --webpack` OK (75 s), migrations rejouées sur une base vide OK (9 s ;
+  557 rejouée deux fois sans erreur) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error » (preuve faite avec `node`).
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1496,6 +1538,8 @@ Après la mise en production du 13/12 :
   **migration 556 à RÉPÉTER avant la mise en production**, additive, le code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le
   code. Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
 - **`083b3e21` (champ heure commun, « Maintenant »)** : push et mise en production quand Arno le décide ; aucune migration.
+- **`467ba0bd` (« Échange téléphonique »)** : **migration 557 à RÉPÉTER avant la mise en production** ; ordre : la migration, puis le code (sans elle,
+  le type est proposé mais refusé à l'enregistrement).
 
 ---
 
