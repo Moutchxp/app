@@ -63,14 +63,21 @@ export function ChampsTauxGestion({ valeur, onChange, actuel = null, refus = nul
   );
 }
 
-/** Le champ du taux comme les champs voisins (44 px, jetons du thème) ; les deux boutons de la base (choisi : le rouge de l'interface) ; les
-    phrases dessous sur toute la largeur. */
+/**
+ * Le champ du taux comme les champs voisins (jetons du thème) ; les deux boutons de la base (choisi : le rouge de l'interface) ; les phrases dessous sur
+ * toute la largeur. 🔴🔴 (Arno, 13/12/2026) « Pour les 2 boutons de base de calcul, même hauteur que le champ de saisie du taux à leur gauche. » : UNE seule
+ * hauteur pour le champ et les deux boutons (`--ctg-hauteur` : 44 px ; 58 px dans les champs amples de « Nouveau bien »), le texte des boutons sur une
+ * ligne — quand la place manque (téléphone), ils passent l'un sous l'autre, chacun à cette hauteur.
+ */
 export const CSS_CHAMPS_TAUX = `
-.ctg-champ input{font:inherit;font-weight:400;min-height:44px;box-sizing:border-box;width:100%;padding:8px 10px;border-radius:10px;
+.ctg-champ{--ctg-hauteur:44px}
+.loc-ample .loc-champ.ctg-champ{--ctg-hauteur:58px}
+.ctg-champ input{font:inherit;font-weight:400;min-height:44px;height:var(--ctg-hauteur);box-sizing:border-box;width:100%;padding:8px 10px;border-radius:10px;
   border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field);color:var(--color-svv-ink)}
+.loc-ample .loc-champ.ctg-champ input{height:var(--ctg-hauteur);min-height:var(--ctg-hauteur)}
 .ctg-base{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
-.ctg-base-btn{flex:1 1 11rem;min-height:44px;padding:6px 12px;border:1px solid var(--color-svv-line-strong);border-radius:10px;background:var(--color-svv-field);
-  color:var(--color-svv-ink);font:inherit;font-weight:600;text-align:center;cursor:pointer;overflow-wrap:anywhere}
+.ctg-base-btn{flex:1 1 auto;box-sizing:border-box;height:var(--ctg-hauteur);min-height:0;padding:0 12px;border:1px solid var(--color-svv-line-strong);border-radius:10px;
+  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-weight:600;text-align:center;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctg-base-btn[aria-pressed="true"]{border-color:var(--color-svv-red);background:var(--color-svv-red-soft);color:var(--color-svv-red);font-weight:800}
 .ctg-base-btn:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:1px}
 .ctg-actuel,.ctg-refus{grid-column:1/-1;margin:0}
