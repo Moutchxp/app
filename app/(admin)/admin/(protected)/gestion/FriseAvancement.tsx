@@ -2,7 +2,11 @@
 
 import { texteCreePar, texteOuvertureFrise, type OuvreurEvenement } from '../../../../lib/gestion/ouvreurEvenement';
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  actionAMontrer, enteteActionTiers, mentionActionTiers, MODE_PAR_DEFAUT, seuilNonVu,
+  type ActionTiers, type ModeNouveautes, type NouveautesFrise, type VisiteEvenement,
+} from '../../../../lib/gestion/nouveautesCollegues';
 import { ModaleIssue } from '../location/ModaleIssue';
 /**
  * 🔴 DEPUIS LES MODULES **PURS**, JAMAIS DEPUIS LE DÉPÔT. Ce composant vit dans le navigateur : importer
@@ -131,6 +135,8 @@ import type { TraductionEtape } from '../../../../lib/gestion/traductionCommenta
 interface Reponse {
   etat?: string;
   etapes?: EtapeAAfficher[];
+  /** 🔴🔴 (Arno, 13/12/2026, 556) pour le CRÉATEUR seulement : par élément, ce que les collègues ont ajouté ou modifié ; absent / null : rien. */
+  nouveautes?: NouveautesFrise | null;
   /** 🔴 LOT GESTION-TACHES-EVENEMENTS — les tâches rattachées (migration 366) ; absent = aucune. */
   taches?: TacheFrise[];
   /**
@@ -185,6 +191,13 @@ function aujourdhuiLocal(): string {
  * composants : chacun lit `lectureSeule` là où il rend un geste.
  */
 const FriseLectureSeule = createContext(false);
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026, migration 556) — « les points d'information ajoutés apparaissent en rouge, l'invitant à les survoler ; pareil pour
+ * les carrés d'étape ». L'action d'un collègue à montrer pour un élément (son id), selon le mode et la visite précédente — ou `null`. Le
+ * point, sa fenêtre et le carré la lisent ici ; hors du créateur (le serveur n'envoie rien), elle rend toujours `null` : rien ne change.
+ */
+const ContexteNouveautes = createContext<(id: number) => ActionTiers | null>(() => null);
 
 /**
  * ══ 🔴🔴 (Arno, 11/12/2026) LA FICHE S'OUVRE SUR UN ÉVÉNEMENT : LES FRISES SE CALENT SANS FAIRE DÉFILER LA PAGE ══════════
@@ -495,7 +508,21 @@ export function FriseAvancement({
   useEffect(() => { void charger(); }, [charger]);
   /* 🔴🔴 Arno (13/12/2026, migration 556) — OUVRIR LA FICHE DE L'ÉVÉNEMENT ENREGISTRE LA VISITE : la frise qui s'affiche la fait, une fois par page
      (`visiterUneFois`). C'est elle qui vaut « vu » pour les nouveautés des collègues ; la ligne de la liste du bien s'éteint. */
-  useEffect(() => { void visiterUneFois(evenementId); }, [evenementId]);
+  const [visite, setVisite] = useState<VisiteEvenement | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    void visiterUneFois(evenementId).then((v) => { if (vivant) setVisite(v); });
+    return () => { vivant = false; };
+  }, [evenementId]);
+  /* 🔴🔴 (Arno, 13/12/2026) LE ROUGE : « les dernières modifications faites par un autre collègue sont en rouge » — par défaut les NON VUES
+     (après la visite PRÉCÉDENTE : elles restent rouges tant qu'on est sur la page), jamais avant la mise en service. */
+  const mode: ModeNouveautes = MODE_PAR_DEFAUT;
+  const nouveautes = vue.v === 'ok' ? vue.d.nouveautes ?? null : null;
+  const actionDe = useMemo(() => {
+    if (nouveautes === null || visite === null) return () => null;
+    const seuil = seuilNonVu(visite.precedente, nouveautes.depuis);
+    return (id: number): ActionTiers | null => actionAMontrer(nouveautes.actions[String(id)], mode, seuil);
+  }, [nouveautes, visite, mode]);
   /* 🔴 LOT GESTION-TACHES-EVENEMENTS — la tâche ouverte depuis son point ; tout geste sur une tâche relit la frise. */
   const [tacheOuverte, setTacheOuverte] = useState<number | null>(null);
   useEffect(() => ecouterTaches(() => { void charger(); }), [charger]);
@@ -834,6 +861,7 @@ export function FriseAvancement({
 
   return (
     <FriseLectureSeule.Provider value={lectureSeule}>
+    <ContexteNouveautes.Provider value={actionDe}>
     <section ref={moi} className={`fav${compact ? ' fav--compact' : ''}${lectureSeule ? ' fav--lecture' : ''}`}
       aria-label={lectureSeule ? 'Avancement de l’événement (lecture seule)' : 'Avancement de l’événement'}
       data-lecture-seule={lectureSeule ? 'oui' : undefined}>
@@ -1266,6 +1294,7 @@ export function FriseAvancement({
           }} />,
         hotePanneaux)}
     </section>
+    </ContexteNouveautes.Provider>
     </FriseLectureSeule.Provider>
   );
 }
@@ -1433,9 +1462,12 @@ function Point({
    */
   /* 🔴 LOT FRISE-CORRECTION-MANUELLE — un titre corrigé à la main nomme le point. */
   const nomDuPoint = (m.titre ?? '').trim() !== '' ? (m.titre as string).trim() : motEtape(m.type);
+  /* 🔴🔴 (Arno, 13/12/2026) ajouté ou modifié par un collègue (non vu, ou selon le mode) : point ROUGE plein — redit au lecteur d'écran */
+  const tiers = useContext(ContexteNouveautes)(m.id);
   return (
     <button
-      type="button" className={`fav-point fav-point--${m.type}${actif ? ' fav-point--actif' : ''}`}
+      type="button" className={`fav-point fav-point--${m.type}${actif ? ' fav-point--actif' : ''}${tiers !== null ? ' fav-point--tiers' : ''}`}
+      data-point-tiers={tiers !== null ? tiers.geste : undefined}
       /* 🔴🔴 LOT FRISE-POIGNEE-DE-SAISIE — LE POINT PORTE SON IDENTIFIANT, ET SE DIT FIXE. L'ordre envoyé au
          serveur doit être COMPLET : sans les points, le dépôt le refuse en bloc et aucun déplacement
          n'aboutit (défaut mesuré le 08/10/2026). `data-fixe` dit qu'il ne se déplace pas : un point de 11 px
@@ -1457,6 +1489,7 @@ function Point({
     >
       <span className="fav-sr">
         {dateAffichee(m) === null ? nomDuPoint : `${nomDuPoint} du ${dateAffichee(m)}`}
+        {tiers !== null && ` — ${enteteActionTiers(tiers)}`}
       </span>
     </button>
   );
@@ -1526,6 +1559,9 @@ function Carre({
   }, [c.cle, cleOuverture, calerSurUneFois, sansDefilerLaPage]);
 
   const e = c.etape;
+  /* 🔴🔴 (Arno, 13/12/2026) ajouté ou modifié par un collègue : cadre ROUGE ÉPAIS et « ajouté par … » sous le carré. Lu ICI, avant toute sortie
+     anticipée (c'est un crochet) ; la carte « Ouverture » dérivée n'a pas d'action (elle n'est pas une ligne de la frise). */
+  const tiers = useContext(ContexteNouveautes)(e?.id ?? 0);
 
   /**
    * ── ① LA CARTE D'OUVERTURE DÉRIVÉE (Arno, point 1) ─────────────────────────────────────────────────────────
@@ -1676,7 +1712,8 @@ function Carre({
         * lue dans la bulle et au lecteur d'écran, et les deux boutons ✓ / ✕ restent là où ils étaient.
         */}
       <div className={`fav-carre fav-carre--dans${aConfirmer ? ' fav-carre--doute' : ''}`
-        + (aConfirmer && e.type === 'cloture' ? '' : CLASSE_COULEUR[couleurDeLEtape(e)])}
+        + (aConfirmer && e.type === 'cloture' ? '' : CLASSE_COULEUR[couleurDeLEtape(e)]) + (tiers !== null ? ' fav-carre--tiers' : '')}
+        data-carre-tiers={tiers !== null ? tiers.geste : undefined}
         title={pose ?? undefined}>
         {/**
           * ══ 🔴🔴 LOT FRISE-POIGNEE-DE-SAISIE — LA POIGNÉE, ET ELLE DÉMARRE LE GLISSER SUR-LE-CHAMP ════════
@@ -1892,6 +1929,8 @@ function Carre({
         * ⚠️ `connue === false` ⇒ ELLE L'AVOUE EN GRIS, et n'invente rien (Arno : « n'invente pas de date »).
         */}
       <LigneCreation creation={creation} deplacee={horsChronologie} />
+      {/* 🔴🔴 (Arno, 13/12/2026) la mention discrète sous le carré : « ajouté par Prénom NOM » (ou « modifié par … ») */}
+      {tiers !== null && <span className="fav-tiers-mention" data-mention-tiers={tiers.geste}>{mentionActionTiers(tiers)}</span>}
     </li>
   );
 }
@@ -1942,8 +1981,11 @@ function LigneCreation({ creation, deplacee = false }: {
 function ContenuBulle({ e, mot }: { e: EtapeAAfficher; mot: string }) {
   /* 🔴 R2 — l'expéditeur réel du mail d'origine et l'auteur réel du message ; `null` : élément sans mail (bulle d'avant). */
   const expediteur = lignesExpediteur(e);
+  /* 🔴🔴 (Arno, 13/12/2026) EN TÊTE de la fenêtre : « Ajouté par Prénom NOM le JJ/MM à HHhMM » (ou « Modifié par … ») — un collègue, pour le créateur */
+  const tiers = useContext(ContexteNouveautes)(e.id);
   return (
     <>
+      {tiers !== null && <p className="fav-bulle-tiers" data-bulle-tiers={tiers.geste}>{enteteActionTiers(tiers)}</p>}
       <p className="fav-bulle-tete">
         {/* 🔴 LOT FRISE-DATE-VIDE-PAR-DEFAUT — même règle que le carré : pas de date saisie, pas de date écrite. */}
         {mot}{dateAffichee(e) !== null && <> · {dateAffichee(e)}</>} · {motSource(e)}
@@ -3522,4 +3564,12 @@ ${CSS_ZONES_POINTS}
      a cote de celui de la frise — deux conteneurs qui defilent, exactement ce qu'Arno a fait reparer. */
   .fav-carre--reserve{width:100%}
 }
+/* 🔴🔴 (Arno, 13/12/2026, migration 556) CE QUE LES COLLEGUES ONT AJOUTE OU MODIFIE, pour le createur — en fin de feuille : ces regles l'emportent
+   sur les couleurs de type. Un point : ROUGE PLEIN, toujours (plus seulement au survol). Un carre : cadre ROUGE EPAIS de 4 px — distinct du contour
+   rouge de 2 px d'une etape a valider ; le "i" rouge (une information presente) ne change pas. La fenetre du point dit en tete qui et quand ;
+   sous le carre, une mention discrete. */
+.fav-point.fav-point--tiers{background:var(--color-svv-red);border-color:var(--color-svv-red)}
+.fav-carre.fav-carre--tiers,.fav-carre.fav-carre--tiers:hover,.fav-carre.fav-carre--tiers:focus-within{border:4px solid var(--color-svv-red)}
+.fav-bulle-tiers{margin:0 0 2px;font-size:.72rem;font-weight:800;color:var(--color-svv-red)}
+.fav-tiers-mention{display:block;margin:2px 0 0;font-size:.66rem;line-height:1.25;text-align:center;font-weight:600;color:var(--color-svv-red);overflow-wrap:anywhere}
 `;

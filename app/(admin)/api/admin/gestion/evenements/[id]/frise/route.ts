@@ -6,6 +6,7 @@ import {
   referencesSuiviesAilleurs, reordonnerCartes,
 } from '../../../../../../../lib/gestion/mongaEtapeRepo';
 import { ouvreursDesEvenements } from '../../../../../../../lib/gestion/ouvreurEvenementRepo';
+import { nouveautesDeLaFrise } from '../../../../../../../lib/gestion/nouveautesColleguesRepo';
 /* 🔴 LOT FRISE-CORRECTION-MANUELLE — la 429 est-elle là ? La réponse voyage avec la frise (règle du dépôt : une sonde de schéma
    voyage AVEC les données qu'elle conditionne). */
 import { correctionEtapeDisponible } from '../../../../../../../lib/gestion/schema';
@@ -126,9 +127,14 @@ export async function GET(
     const deliees = await referencesDeliees(evenementId)
       .catch((e) => { console.error('[gestion/frise] interventions déliées illisibles', e); return [] as string[]; });
     const correction = await correctionEtapeDisponible();
+    /* 🔴🔴 (Arno, 13/12/2026, migration 556) pour le CRÉATEUR seulement : par élément, ce que les collègues ont ajouté ou modifié (qui, quand) —
+       la frise les montre en rouge. Personne d'autre ne reçoit rien ; une lecture qui échoue se tait (la frise reste celle d'avant). */
+    const nouveautes = await nouveautesDeLaFrise(evenementId, await auteurDeLaRequete(request), etapes.map((e) => e.id))
+      .catch((e) => { console.error('[gestion/frise] nouveautés des collègues illisibles', e); return null; });
     return Response.json({
       etat: 'ok',
       etapes,
+      ...(nouveautes === null ? {} : { nouveautes }),
       taches,
       suiviesAilleurs,
       retirees,
