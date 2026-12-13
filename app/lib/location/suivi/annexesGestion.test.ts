@@ -99,3 +99,36 @@ describe('🔴 le script des liens : un seul lot principal (ou à la même adres
       [2, 'proposer', 1], [12, 'proposer', 10], [22, 'ambigu', null], [30, 'sans_principal', null]]);
   });
 });
+
+/* ══ 🔴🔴 Arno (13/12/2026, dossier ROFFI) — « Une annexe […] sort de la mention “sans loyer de départ” ». En production, décembre 2026 : 3 nouvelles
+   gestions, leurs logements chiffrés, et 4 annexes sans loyer à elles — les « 4 bien(s) sans loyer de départ saisi » n'étaient que ces annexes. ══ */
+describe('🔴🔴 une annexe RATTACHÉE n’est jamais « sans loyer de départ » (Arno, 13/12/2026)', () => {
+  it('la règle porte les annexes rattachées (les liens « une ligne par bien ») ; sans liens : aucune', async () => {
+    const { annexeRattachee } = await import('./annexesGestion');
+    const r = regleAnnexesDe({ basculeAnnexes: '2026-10-01', annexes: [2, 3, 9], liensAnnexes: [{ id: 2 }, { id: 3 }] });
+    expect([...(r.rattachees ?? [])].sort()).toEqual([2, 3]);
+    expect([annexeRattachee(2, r), annexeRattachee(9, r), annexeRattachee(1, r), annexeRattachee(null, r)]).toEqual([true, false, false, false]);
+    expect([...(regleAnnexesDe({ basculeAnnexes: '2026-10-01', annexes: [2] }).rattachees ?? [])]).toEqual([]);
+  });
+
+  it('sansLoyerDeDepart : un lot principal sans loyer OUI ; une annexe rattachée sans loyer NON ; une annexe détachée sans loyer OUI ; avec loyer : jamais', async () => {
+    const { sansLoyerDeDepart } = await import('./tableauBord');
+    const r = regleAnnexesDe({ basculeAnnexes: '2026-10-01', annexes: [2, 9], liensAnnexes: [{ id: 2 }] });
+    expect([sansLoyerDeDepart(ligne(1, '2026-12-01', true, null), r), sansLoyerDeDepart(ligne(2, '2026-12-01', true, null), r),
+      sansLoyerDeDepart(ligne(9, '2026-12-01', true, null), r), sansLoyerDeDepart(ligne(1, '2026-12-01'), r), sansLoyerDeDepart(ligne(2, '2026-12-01'), r)])
+      .toEqual([true, false, true, false, false]);
+  });
+
+  it('décembre comme en production : 3 logements chiffrés + 4 annexes rattachées sans loyer → plus aucun « sans loyer » ; les comptes et montants inchangés', () => {
+    const r = regleAnnexesDe({ basculeAnnexes: '2026-10-01', annexes: [11, 21, 31, 32], liensAnnexes: [{ id: 11 }, { id: 21 }, { id: 31 }, { id: 32 }] });
+    const sansLiens = regleAnnexesDe({ basculeAnnexes: '2026-10-01', annexes: [11, 21, 31, 32] });
+    const lignes = [ligne(10, '2026-12-01'), ligne(11, '2026-12-01', true, null), ligne(20, '2026-12-04'), ligne(21, '2026-12-05', true, null),
+      ligne(30, '2026-12-15'), ligne(31, '2026-12-15', true, null), ligne(32, '2026-12-15', true, null)];
+    const g = gestionDuMois(lignes, '2026-12', r);
+    const avant = gestionDuMois(lignes, '2026-12', sansLiens);
+    expect([g.sansLoyer, avant.sansLoyer]).toEqual([0, 4]);
+    expect([g.nbNouvelles, g.gagneMensuel]).toEqual([avant.nbNouvelles, avant.gagneMensuel]);
+    expect(gestionDepuisJanvier(lignes, '2026-12', r).sansLoyer).toBe(0);
+    expect(gestionDepuisJanvier(lignes, '2026-12', sansLiens).sansLoyer).toBe(4);
+  });
+});

@@ -11,12 +11,25 @@ export interface RegleAnnexes {
   bascule: string | null;
   /** Les lots qui sont des annexes (reliés à un lot principal). */
   annexes: ReadonlySet<number>;
+  /**
+   * 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) les annexes RATTACHÉES à un lot principal (non détachées — les liens `liensAnnexes`, la règle
+   * « une seule ligne par bien ») : leur loyer est celui du bail de leur lot principal. Une annexe n'a donc jamais « un loyer à saisir » :
+   * elle n'est ni « à saisir » ni comptée dans « … sans loyer de départ saisi » (voir `annexeRattachee`). Absent : aucune (comme avant).
+   */
+  rattachees?: ReadonlySet<number>;
 }
 export const SANS_REGLE_ANNEXES: RegleAnnexes = { bascule: null, annexes: new Set() };
 
-/** La règle telle que le serveur la transmet (date de bascule, identifiants des annexes). PUR. */
-export const regleAnnexesDe = (d: { basculeAnnexes?: string | null; annexes?: readonly number[] }): RegleAnnexes =>
-  ({ bascule: d.basculeAnnexes ?? null, annexes: new Set(d.annexes ?? []) });
+/** La règle telle que le serveur la transmet (date de bascule, identifiants des annexes, liens des annexes rattachées). PUR. */
+export const regleAnnexesDe = (d: { basculeAnnexes?: string | null; annexes?: readonly number[]; liensAnnexes?: readonly { id: number }[] }): RegleAnnexes =>
+  ({ bascule: d.basculeAnnexes ?? null, annexes: new Set(d.annexes ?? []), rattachees: new Set((d.liensAnnexes ?? []).map((l) => l.id)) });
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026) « Une annexe affiche “annexe de [logement] — comptée avec lui” au lieu de “à saisir” / “—”, et sort de la mention
+ * “sans loyer de départ”. » Ce lot est-il une annexe RATTACHÉE (son loyer est celui de son lot principal) ? Une annexe DÉTACHÉE est un bien
+ * autonome : elle garde son propre loyer, et la mention s'il manque. PUR.
+ */
+export const annexeRattachee = (lotId: number | null, r: RegleAnnexes): boolean => lotId !== null && (r.rattachees?.has(lotId) ?? false);
 
 /** Un lot est-il une annexe NON COMPTÉE à cette date (bascule passée) ? PUR. */
 export function annexeNonComptee(lotId: number | null, date: string, r: RegleAnnexes): boolean {

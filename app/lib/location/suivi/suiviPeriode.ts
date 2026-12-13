@@ -1,6 +1,6 @@
 import { compteCommeGestion, type RegleAnnexes } from './annexesGestion';
 import {
-  caLigne, entreeEnGestion, honorairesGestionMensuels, totaux, totauxPeriode, variation, type ActiviteCalcul, type AnneeHistorique, type ContexteCalcul,
+  caLigne, entreeEnGestion, honorairesGestionMensuels, sansLoyerDeDepart, totaux, totauxPeriode, variation, type ActiviteCalcul, type AnneeHistorique, type ContexteCalcul,
   type LigneGestion, type Totaux, type Transition,
 } from './tableauBord';
 import { anneesDeLaPeriode, moisDeLaPeriode, portionDeLAnnee, reculer, type PeriodeSuivi } from './periodeSuivi';
@@ -50,7 +50,8 @@ export function tuilesPeriode(activites: readonly ActiviteCalcul[], ctx: Context
     ecartCaNet: precedent === null ? null : courant.caNet - precedent.caNet, variationCaNet: precedent === null ? null : variation(courant.caNet, precedent.caNet),
     gestion: { nouvelles: nouvelles.filter((l) => compteCommeGestion(l.lotId, l.effetLe, regle)).length,
       perdues: perdues.filter((l) => compteCommeGestion(l.lotId, l.effetLe, regle)).length, gagneMensuel: somme(nouvelles), perduMensuel: somme(perdues),
-      sansLoyer: [...nouvelles, ...perdues].filter((l) => honorairesGestionMensuels(l) === null).length,
+      /* 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) la même règle que le mois et « Depuis le 1er janvier » : une annexe rattachée n'est pas « sans loyer ». */
+      sansLoyer: [...nouvelles, ...perdues].filter((l) => sansLoyerDeDepart(l, regle)).length,
       lotsEntres: nouvelles.map((l) => l.lotId).filter((x): x is number => x !== null), lotsSortis: perdues.map((l) => l.lotId).filter((x): x is number => x !== null),
       stockFin: stockALaDate(transitions, stockActuel, p.finDate, regle) },
   };

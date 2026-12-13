@@ -1,7 +1,7 @@
 import type { LigneMois } from './gestionMensuelle';
 import type { LigneGli, MargeGli } from './margeGli';
 import type { LienAnnexeAffiche } from './biensRegroupes';
-import { annexeNonComptee, compteCommeGestion, SANS_REGLE_ANNEXES, type AnnexeLouee, type RegleAnnexes } from './annexesGestion';
+import { annexeNonComptee, annexeRattachee, compteCommeGestion, SANS_REGLE_ANNEXES, type AnnexeLouee, type RegleAnnexes } from './annexesGestion';
 import { auCentime, montantPrime, baremeADate, type BaremeApporteur, type ModeApporteur, interneADate, remunerationADate, type RemunerationCollegue,
   type Apporteur, type CategoriePrime, collegueADate, libelleOrigineContact, type ModePrime, type Origine, type OrigineContact, type RegleCommission, type TypeActivite, versionADate,
 } from './suivi';
@@ -677,7 +677,7 @@ export function tuilesAnnee(activites: readonly ActiviteCalcul[], ctx: ContexteC
     // 🔴 426 — le NOMBRE de gestions : sans les annexes après la bascule (avant : comme avant) ; les montants inchangés.
     gestion: { nouvelles: nouvelles.filter((l) => compteCommeGestion(l.lotId, l.effetLe, regle)).length,
       perdues: perdues.filter((l) => compteCommeGestion(l.lotId, l.effetLe, regle)).length, gagneMensuel: somme(nouvelles), perduMensuel: somme(perdues),
-      sansLoyer: [...nouvelles, ...perdues].filter((l) => honorairesGestionMensuels(l) === null).length,
+      sansLoyer: [...nouvelles, ...perdues].filter((l) => sansLoyerDeDepart(l, regle)).length,
       lotsEntres: nouvelles.map((l) => l.lotId).filter((x): x is number => x !== null), lotsSortis: perdues.map((l) => l.lotId).filter((x): x is number => x !== null) },
   };
 }
@@ -1371,6 +1371,15 @@ export function honorairesGestionMensuels(l: Pick<LigneGestion, 'loyerHc' | 'pro
 }
 
 /**
+ * 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) UN BIEN « SANS LOYER DE DÉPART SAISI » : ses honoraires de gestion ne se calculent pas (loyer ou taux
+ * absent) ET ce n'est pas une annexe rattachée — le loyer d'une annexe est celui du bail de son lot principal : il n'y a rien à saisir pour
+ * elle (« sort de la mention “sans loyer de départ” »). La SEULE règle des trois mentions : le mois, « Depuis le 1er janvier », la tuile. PUR.
+ */
+export function sansLoyerDeDepart(l: Pick<LigneGestion, 'lotId' | 'loyerHc' | 'provisions' | 'base' | 'tauxHt'>, regle: RegleAnnexes): boolean {
+  return honorairesGestionMensuels(l) === null && !annexeRattachee(l.lotId, regle);
+}
+
+/**
  * 🔴 Arno (26/10/2026) — la colonne « Loyer (cc) » des nouvelles gestions : loyer + charges, une seule valeur ; null sans loyer connu (« à
  * saisir »). Affichage seul : les honoraires gardent leur calcul (`honorairesGestionMensuels`). AUCUN ARRONDI. PUR.
  */
@@ -1399,7 +1408,7 @@ export function gestionDuMois(lignes: readonly LigneGestion[], mois: string, reg
   const compte = (l: LigneGestion): boolean => compteCommeGestion(l.lotId, l.effetLe, regle);
   return { nouvelles, perdues, nbNouvelles: nouvelles.filter(compte).length, nbPerdues: perdues.filter(compte).length,
     gagneMensuel, perduMensuel, balanceMensuelle: gagneMensuel - perduMensuel, balanceAnnuelle: (gagneMensuel - perduMensuel) * 12,
-    sansLoyer: [...nouvelles, ...perdues].filter((l) => honorairesGestionMensuels(l) === null).length };
+    sansLoyer: [...nouvelles, ...perdues].filter((l) => sansLoyerDeDepart(l, regle)).length };
 }
 
 /**

@@ -599,7 +599,9 @@ export function ResumePeriode({ d, resume, unite, libelle, idp, moisCascade, cum
                         note={gr.principalAbsent ? 'Le lot principal n’a pas bougé ce mois-là : seule son annexe figure ici.' : null}
                         extra={(a) => <span className="anx-bulle-extra">{a.ligne.annexeNonComptee ? ' — annexe non comptée' : ''}{gr.principal !== null && a.ligne.mensuel !== null ? <> — {U.m(a.ligne.mensuel)} / mois (inclus)</> : ''}</span>} /></span>
                       <small>{NOMS_MOIS[Number(x.mois.slice(5, 7)) - 1]} {x.mois.slice(0, 4)}</small></span>
-                    <span>{mensuel === null ? <span className="loc-muet">sans loyer — non compté</span> : <>{U.m(mensuel)} / mois</>}</span>
+                    {/* 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) seule l'annexe a bougé ce mois-là : son loyer est celui de son lot principal — pas « sans loyer ». */}
+                    <span>{mensuel === null ? (gr.principalAbsent ? <span className="loc-muet" data-annexe-comptee-avec={gr.lotId ?? undefined}>annexe de {gr.libelle} — comptée avec lui</span>
+                      : <span className="loc-muet">sans loyer — non compté</span>) : <>{U.m(mensuel)} / mois</>}</span>
                   </li>);
                 })}
                 {(cumulOuvert === 'entrees' ? cumul.entrees.biens : cumul.sorties.biens).length === 0 && <li className="loc-muet">Aucun bien.</li>}
@@ -779,6 +781,10 @@ function TableGestion({ lignes, perdus, regle, liens }: { lignes: readonly Ligne
       <tbody>{groupes.map((gr) => {
         const l = gr.principal ?? gr.lignes[0];
         const m = sommeDuGroupe(gr, honorairesGestionMensuels);
+        /* 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) SEULE L'ANNEXE a bougé ce mois-ci, sans loyer à elle : son loyer est celui du bail de son lot
+           principal — il n'y a rien à saisir. « Une annexe affiche “annexe de [logement] — comptée avec lui” au lieu de “à saisir” / “—”. »
+           Une annexe qui a son propre loyer le montre comme avant ; un lot principal sans loyer reste « à saisir ». */
+        const annexeSeule = !perdus && gr.principalAbsent && loyerChargesComprises(l) === null;
         return (
           <tr key={gr.cle} data-ligne-gestion={gr.lotId ?? 'fichier'}>
             <th scope="row">{gr.lotId !== null ? <a href={`/admin/location/bien/${gr.lotId}`}>{gr.libelle}</a> : <span>{gr.libelle}</span>}
@@ -793,11 +799,12 @@ function TableGestion({ lignes, perdus, regle, liens }: { lignes: readonly Ligne
             <td data-mot="Propriétaire">{l.proprietaire || '—'}</td>
             {perdus ? <><td data-mot="Sortie le">{l.origine === 'fichier' ? `${dateFr(l.effetLe).slice(3)} (mois)` : dateFr(l.effetLe)}</td>
               <td data-mot="Statut d’arrivée">{STATUT_ARRIVEE[l.apres] ?? l.apres}</td></>
+              : annexeSeule ? <td data-mot="Loyer (cc)" colSpan={4} className="loc-muet" data-annexe-comptee-avec={gr.lotId ?? undefined}>annexe de {gr.libelle} — comptée avec lui</td>
               : <><td data-mot="Loyer (cc)">{(() => { const cc = loyerChargesComprises(l); return cc === null ? <span className="loc-muet">à saisir</span> : <span data-montant-hors-unite="loyer">{eur(cc)}</span>; })()}</td>
                 <td data-mot="Taux">{l.tauxHt === null ? '—' : `${String(l.tauxHt).replace('.', ',')} %`}</td></>}
-            <td data-mot={perdus ? 'Perdu / mois' : 'Honoraires / mois'} title={l.origine === 'fichier' && m !== null ? `Déduit : loyers ${eur(l.loyerHc ?? 0)} cc (fichier) × ${String(l.tauxHt).replace('.', ',')} % HT — ${l.tauxSource === 'conditions' ? 'taux des conditions du bail' : l.tauxSource === 'wippimmo' ? 'taux WIPPIMMO du bien' : 'taux par défaut de l’agence'}` : undefined}>
+            {!annexeSeule && <><td data-mot={perdus ? 'Perdu / mois' : 'Honoraires / mois'} title={l.origine === 'fichier' && m !== null ? `Déduit : loyers ${eur(l.loyerHc ?? 0)} cc (fichier) × ${String(l.tauxHt).replace('.', ',')} % HT — ${l.tauxSource === 'conditions' ? 'taux des conditions du bail' : l.tauxSource === 'wippimmo' ? 'taux WIPPIMMO du bien' : 'taux par défaut de l’agence'}` : undefined}>
               {m === null ? '—' : U.m(m)}{l.origine === 'fichier' && m !== null && <span className="fdm-deduit" aria-label="valeur déduite"> *</span>}</td>
-            <td data-mot={perdus ? 'Perdu / an' : 'Honoraires / an'}>{m === null ? '—' : U.m(m * 12)}</td>
+            <td data-mot={perdus ? 'Perdu / an' : 'Honoraires / an'}>{m === null ? '—' : U.m(m * 12)}</td></>}
           </tr>
         );
       })}</tbody>

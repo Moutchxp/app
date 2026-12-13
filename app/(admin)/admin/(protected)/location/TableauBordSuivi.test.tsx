@@ -2532,19 +2532,30 @@ describe('🔴 une seule ligne par bien (lot principal + annexes)', () => {
   });
 
   it('AUCUN montant ne change : honoraires, balance et portefeuille identiques avec ou sans le regroupement', async () => {
+    /* 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) SEULE la mention « … sans loyer de départ saisi » change avec les liens : une annexe RATTACHÉE (31, 61)
+       en sort — son loyer est celui de son lot principal. Les MONTANTS, eux, restent identiques : on les compare sans cette mention. */
+    const sansMention = (el: Element | null): string => {
+      if (el === null) return '';
+      const copie = el.cloneNode(true) as Element;
+      copie.querySelectorAll('.fdm-pf-note').forEach((x) => { if (/sans loyer de départ/.test(x.textContent ?? '')) x.remove(); });
+      return copie.textContent ?? '';
+    };
+    const mentions = () => [...container.querySelectorAll('[data-famille="portefeuille"] .fdm-pf-note')].map((x) => nbsp(x.textContent)).filter((t) => /sans loyer de départ/.test(t));
     const lire = () => ({
       balance: nbsp(container.querySelector('[data-total="balance"]')?.textContent), balanceAn: nbsp(container.querySelector('[data-total="balance-an"]')?.textContent),
-      portefeuille: nbsp(container.querySelector('[data-famille="portefeuille"]')?.textContent?.replace(/\+ \d annexes?/g, '')),
+      portefeuille: nbsp(sansMention(container.querySelector('[data-famille="portefeuille"]')).replace(/\+ \d annexes?/g, '')),
       honoraires: rangees('nouvelles-gestions').reduce((s, r) => s + Number(nbsp(r.querySelector('td[data-mot="Honoraires / mois"]')?.textContent).replace(/[^\d,]/g, '').replace(',', '.') || 0), 0),
     });
     await ouvrirOctobre(false);
     const sans = lire();
     expect(rangees('nouvelles-gestions')).toHaveLength(5);   // sans les liens : une ligne par lot, comme avant
+    expect(mentions()).toEqual(['2 bien(s) sans loyer de départ saisi : non comptés (rien n’est inventé).', '2 bien(s) sans loyer de départ saisi depuis le 1er janvier : non comptés.']);
     act(() => { root.unmount(); }); root = createRoot(container);
     await ouvrirOctobre(true);
     const avec = lire();
     expect(avec).toEqual(sans);
     expect(sans.balance).toBe('+90,00 €');   // (50 + 65 + 15) gagnés − 40 perdus
+    expect(mentions()).toEqual([]);           // avec les liens : les deux annexes rattachées sans loyer (31, 61) sortent de la mention
   });
 });
 
@@ -2993,5 +3004,87 @@ describe('🔴 Arno (30/11/2026, 23h05) — « Montants HT / TTC » sur le Suivi
     await act(async () => { root.render(createElement(CascadeHonoraires, { ca: 1000, apporteur: 100, collegue: null, nomApporteur: 'X' })); });
     expect(container.querySelectorAll('[data-montant-unite]')).toHaveLength(0);
     expect(container.querySelector('[data-cascade-ligne="ca"] dd')?.textContent).toBe('1\u202f000,00\u00a0€');
+  });
+});
+
+/**
+ * ══ 🔴🔴 Arno (13/12/2026, dossier ROFFI) — UNE ANNEXE N'A JAMAIS « UN LOYER À SAISIR » ══════════════════════════════════════════════════
+ * « Une annexe affiche “annexe de [logement] — comptée avec lui” au lieu de “à saisir” / “—”, et sort de la mention “sans loyer de départ”. »
+ * Constaté en production : la ligne « à saisir » de décembre était la CAVE de ROFFI (le logement, lui, avait son loyer), et les « 4 bien(s) sans
+ * loyer de départ saisi » de décembre étaient les 4 annexes des 3 nouvelles gestions. Le loyer d'une annexe RATTACHÉE est celui du bail de son lot
+ * principal ; une annexe DÉTACHÉE est un bien autonome : elle garde son loyer, et la mention s'il manque. Les montants ne changent pas.
+ */
+describe('🔴🔴 une annexe rattachée : « annexe de [logement] — comptée avec lui », hors de la mention « sans loyer de départ » (Arno, 13/12/2026)', () => {
+  const lien = (id: number, parentId: number, parentAdresse: string, x: { categorie: string; porte: string; adresse: string }) => ({
+    id, parentId, parentLibelle: `${parentAdresse}, Puteaux`, parentAdresse, parentCommune: 'Puteaux', etage: null, nature: null, typeBien: null, numLotCopro: null,
+    commune: 'Puteaux', ...x });
+  const entree = (lotId: number, libelle: string, effetLe: string, loyerHc: number | null) => ({
+    lotId, libelle, proprietaire: 'ROFFI Maud', effetLe, avant: 'location_seule', apres: 'en_gestion', loyerHc, provisions: 0, base: 'hc' as const,
+    tauxHt: loyerHc === null ? null : 5 });
+  /* octobre 2026 : un logement et sa cave (30 + 31), une cave SEULE (71, son logement 70 n'a pas bougé ce mois-ci), un logement SANS loyer (80),
+     une annexe DÉTACHÉE sans loyer (81 : dans les annexes, pas dans les liens — un bien autonome) */
+  const LIGNES = [
+    entree(30, '1 Rue Louis Pouey, Puteaux', '2026-10-05', 1000), entree(31, '1 Rue Louis Pouey, Puteaux', '2026-10-05', null),
+    entree(71, '5 Rue Seule, Puteaux', '2026-10-12', null), entree(80, '7 Rue SansLoyer, Puteaux', '2026-10-20', null),
+    entree(81, '9 Rue Détachée, Puteaux', '2026-10-21', null),
+  ];
+  const LIENS = [
+    lien(31, 30, '1 Rue Louis Pouey', { categorie: 'cave', porte: '56', adresse: '1 Rue Louis Pouey' }),
+    lien(71, 70, '5 Rue Seule', { categorie: 'cave', porte: '3', adresse: '5 Rue Seule' }),
+  ];
+  const ouvrirOctobre = async () => {
+    donnees = { ...donnees, gestionLignes: LIGNES, basculeAnnexes: '2026-01-01', annexes: [31, 71, 81], liensAnnexes: LIENS };
+    await monter('mois');
+    await act(async () => { (container.querySelector('[data-onglet-mois="10"]') as HTMLButtonElement).click(); });
+    await calmer();
+  };
+  const rangee = (id: number) => container.querySelector(`[data-bloc="nouvelles-gestions"] [data-ligne-gestion="${id}"]`) as HTMLElement;
+
+  it('la cave SEULE du mois : « annexe de 5 Rue Seule, Puteaux — comptée avec lui », ni « à saisir », ni « — »', async () => {
+    await ouvrirOctobre();
+    const r = rangee(70);
+    expect(nbsp(r.querySelector('[data-annexe-comptee-avec="70"]')?.textContent)).toBe('annexe de 5 Rue Seule, Puteaux — comptée avec lui');
+    expect(nbsp(r.textContent)).not.toContain('à saisir');
+    /* une seule cellule pour le loyer, le taux et les honoraires : rien de « — » ; le propriétaire reste à sa place */
+    expect([...r.querySelectorAll('td')].map((td) => nbsp(td.textContent))).toEqual(['ROFFI Maud', 'annexe de 5 Rue Seule, Puteaux — comptée avec lui']);
+    expect(r.querySelector('[data-annexe-comptee-avec]')?.getAttribute('colspan')).toBe('4');
+  });
+
+  it('rien d’autre ne change : le logement et sa cave (loyer, taux, honoraires) ; un logement sans loyer et une annexe détachée restent « à saisir »', async () => {
+    await ouvrirOctobre();
+    expect([...rangee(30).querySelectorAll('td')].map((td) => nbsp(td.textContent))).toEqual(['ROFFI Maud', '1 000,00 €', '5 %', '50,00 €', '600,00 €']);
+    for (const id of [80, 81]) {
+      expect([...rangee(id).querySelectorAll('td')].map((td) => nbsp(td.textContent)), String(id)).toEqual(['ROFFI Maud', 'à saisir', '—', '—', '—']);
+      expect(rangee(id).querySelector('[data-annexe-comptee-avec]'), String(id)).toBeNull();
+    }
+  });
+
+  it('la mention du mois et celle « depuis le 1er janvier » ne comptent plus les annexes rattachées : 2 (le logement sans loyer, l’annexe détachée)', async () => {
+    await ouvrirOctobre();
+    const pf = container.querySelector('[data-famille="portefeuille"]') as HTMLElement;
+    expect(pf.querySelector('[data-portefeuille-mois] .fdm-pf-note')?.textContent).toBe('2 bien(s) sans loyer de départ saisi : non comptés (rien n’est inventé).');
+    expect(pf.querySelector('[data-cumul-sans-loyer]')?.textContent).toBe('2 bien(s) sans loyer de départ saisi depuis le 1er janvier : non comptés.');
+    /* la liste des biens entrés : la cave seule dit « comptée avec lui », les deux autres « sans loyer — non compté » */
+    await act(async () => { (pf.querySelector('[data-cumul="entrees"] button') as HTMLButtonElement).click(); });
+    const items = [...pf.querySelectorAll('[data-cumul-biens="entrees"] li')].map((li) => nbsp(li.textContent));
+    expect(items.find((t) => t.startsWith('5 Rue Seule'))).toContain('annexe de 5 Rue Seule, Puteaux — comptée avec lui');
+    expect(items.filter((t) => t.endsWith('sans loyer — non compté'))).toHaveLength(2);
+    expect(pf.querySelectorAll('[data-cumul-biens="entrees"] [data-annexe-comptee-avec="70"]')).toHaveLength(1);
+  });
+
+  it('la tuile « Biens en gestion » : « (2 sans loyer saisi, non comptés) » — les annexes rattachées n’y sont plus', async () => {
+    donnees = { ...donnees, gestionLignes: LIGNES, basculeAnnexes: '2026-01-01', annexes: [31, 71, 81], liensAnnexes: LIENS };
+    await monter('annee');
+    expect(nbsp(container.querySelector('[data-tuile="gestion"] [data-tuile-recurrent]')?.textContent)).toContain('(2 sans loyer saisi, non comptés)');
+  });
+
+  it('sans les liens (avant la règle « une ligne par bien ») : comme avant — chaque lot sans loyer est compté', async () => {
+    donnees = { ...donnees, gestionLignes: LIGNES, basculeAnnexes: '2026-01-01', annexes: [31, 71, 81] };
+    await monter('mois');
+    await act(async () => { (container.querySelector('[data-onglet-mois="10"]') as HTMLButtonElement).click(); });
+    await calmer();
+    expect(container.querySelector('[data-famille="portefeuille"] [data-portefeuille-mois] .fdm-pf-note')?.textContent)
+      .toBe('4 bien(s) sans loyer de départ saisi : non comptés (rien n’est inventé).');
+    expect(container.querySelector('[data-annexe-comptee-avec]')).toBeNull();
   });
 });
