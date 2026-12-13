@@ -10,7 +10,8 @@
 > « Gestion », mois de comptage, script de données 13 préparé, § 3 et § 6 ; puis vers 18h, le taux de gestion sur la fiche du bien et
 > ROFFI appliqué en production ; puis à partir de 19h, Gestion : les modifications des collègues signalées au créateur d'un événement,
 > migration 556 ; puis vers 21h, les réponses d'Arno, son événement d'essai et le champ heure commun avec « Maintenant » ; puis vers
-> 21h30, le point « Échange téléphonique » (migration 557) — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
+> 21h30, le point « Échange téléphonique » (migration 557) ; puis la nuit, « Nouveau bien » : taux de gestion et base obligatoires dès « En
+> gestion » (Location) — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -974,6 +975,38 @@ Arno, mot pour mot : « ajouter dans les choix affectables au point d'informatio
   (« Enregistrement impossible »), tout le reste fonctionne. Ordre : la migration, puis le code.
 - Données d'essai : sur l'événement 51 du bien d'essai, un point posé par l'écran (compte 11) et un par la collègue (compte 12).
 
+### Suite du 13/12/2026 (nuit) — « Nouveau bien » : le taux de gestion et sa base, obligatoires dès « En gestion » (Location)
+
+Arno, mot pour mot : « je viens de créer un nouveau bien en recette et lorsque j'ai cliqué sur Gestion, la ligne qui demande le taux de gestion et
+le statut charges incluses ou non ne s'est pas affichée. Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec
+par défaut un taux à 4,5 % HT sur le loyer charges incluses. »
+
+**Étape 0 (réponse donnée à Arno)** — le code de `849eefc8` était là, mais le champ dépendait d'une lecture du serveur (`?tauxGestionDefaut`), et
+le SERVEUR DE RECETTE (`next dev`, sans redémarrage depuis le 06/12, 16h39) servait une ANCIENNE version de la route Location : à cette lecture il
+rendait la recherche générale du portefeuille, donc « pas disponible », donc pas de champ. Preuves : à 18h10 le champ s'affichait (captures
+`6-nouveau-bien-*`) ; le journal du serveur porte depuis 19h26 « nomsProprietairesDesBiens is not a function » (modules mêlés, anciens et neufs) ;
+le même code sur un serveur démarré à neuf (port 3100) rend `{"disponible":true,"tauxHt":4.5,"base":"cc"}` quand le 3000 rend la recherche.
+Toucher les fichiers ne l'a pas remis d'aplomb : **il faut redémarrer la recette** (ligne au § 6, « Prochaine action »).
+
+**`62fdeb93`** (recette) — sans migration :
+- « Nouveau bien », dès « En gestion » : une ligne à part **« Taux de gestion * » JUSTE SOUS « Mandat de gestion (facultatif) »** (`LignesMandat`) :
+  « Taux de gestion (% HT) » pré-rempli au réglage de l'agence — et, si cette lecture échoue (serveur périmé, sans la 555…), au repli
+  `TAUX_GESTION_REPLI` (4,5 % HT, charges comprises) : **le champ ne dépend plus de la lecture** ; « Base de calcul » : deux boutons, « Loyer charges
+  comprises » (par défaut) / « Loyer hors charges » (`ChampsTauxGestion`, partagé — les libellés « Base des honoraires / Charges comprises » de
+  `849eefc8` deviennent ceux d'Arno, aussi dans « Modifier »). Visible « Oui, loué » comme « Non, vide » ; absente en « Location seule ».
+- Obligatoire : à l'écran (« Reste à renseigner » s'il est vidé, illisible ou à 0) ET au serveur — `tauxALaCreation` (pur) : taux > 0 et ≤ 100
+  (`verifierTauxSaisi`, 0 refusé désormais), base cc / hc ; exigé par les deux routes de l'écran (« Nouveau bien », « Nouveau propriétaire » + bien,
+  option `exigerTauxGestion`), facultatif pour l'ancien contrat `creerBienComplet` (épreuves d'intégration) ; sans la 555, rien n'est créé
+  (`sans_schema`). Écrit dans la transaction de création, ligne de la 555 (bien sans bail à la création — proposé au bail du locataire en place).
+- « Modifier », passage en gestion (« Statut du bien » → « En gestion ») : la même ligne dans le formulaire de la transition (`tauxPassage`),
+  pré-remplie au réglage, obligatoire, dans le récapitulatif (« Taux de gestion (passage en gestion) : — → … »), refusée avant tout envoi si
+  illisible ; au serveur (`ficheBienEntiereRepo`) vérifiée avant toute écriture, écrite JUSTE APRÈS la transition par `enregistrerTauxDuBien`
+  (bail en cours → conditions ; sinon la 555). Hors passage : rien ne change.
+- Données d'essai en recette (propriétaire d'essai 486, adresses « hors liste ») : biens **775** « 1 rue _TEST TAUX VIDE » (en gestion, vide, 4,5 %
+  cc), **776** « 2 rue _TEST TAUX LOUE » (en gestion, loué, 4,16 % hc), **777** « 3 rue _TEST TAUX PASSAGE » (location seule, puis passé en gestion
+  par « Modifier », 4,5 % cc). Créés par les vrais écrans d'un SERVEUR JETABLE (port 3100, `SVAV_DIST_DIR`, sans `SVAV_RECETTE` : il refuse toute
+  écriture réelle extérieure — aucun mail, agenda ni Drive), arrêté et effacé ensuite ; `tsconfig.json` et `next-env.d.ts` remis à l'identique.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1311,14 +1344,22 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 23. **Le compilateur React abandonne une mémorisation** (`react-hooks/preserve-manual-memoization`) quand une dépendance d'un `useMemo` est
     passée à une fonction APRÈS lui : tout calculer DANS le `useMemo`. Seule la comparaison de lint règle par règle le voit, pas `npm test`.
     Le lint de HEAD se lit sans arbre jetable : `git show HEAD:f | npx eslint --stdin --stdin-filename f`.
+24. **Un serveur de recette `next dev` qui tourne depuis des jours peut servir une version PÉRIMÉE d'une route** (13/12 : sept jours sans
+    redémarrage ; la route Location ignorait une branche ajoutée le jour même par `849eefc8`, son journal disait « … is not a function »). Recompiler ne suffit pas :
+    il faut redémarrer. Pour vérifier un écran sans toucher au serveur d'Arno : un `next dev` JETABLE sur un autre port avec `SVAV_DIST_DIR`
+    (`next start` est exclu : la recette refuse NODE_ENV=production) ; il réécrit `tsconfig.json` et `next-env.d.ts` — les remettre à l'identique ;
+    sans `SVAV_RECETTE`, il refuse toute écriture réelle extérieure. Et une vérification qui quitte un formulaire modifié doit accepter la boîte
+    « Quitter la page ? » (`Page.javascriptDialogOpening`), sinon elle se fige (une heure perdue le 13/12 : « Modifier » pose
+    `useAvertissementSortie` dès qu'un changement est saisi ; la relecture `?versionBien=`, toutes les 5 s, s'était arrêtée net — page bloquée
+    par la boîte). Tout script lancé en arrière-plan porte sa propre limite de temps (Arno : jamais plus de 15 minutes par commande).
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 21h45)
+### Dépôt (13/12/2026, 23h40)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`467ba0bd`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`62fdeb93`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1332,9 +1373,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `80e0c5a6`, `ca7d290e`, `c15286a7` (13/12, soirée) : les modifications des collègues signalées au créateur — **avec la migration 556**
     (§ 3) ; `c584a9c9`, leur passation ;
   - `083b3e21` (13/12, 21h) : le champ heure commun et son bouton « Maintenant » (§ 3) ; `805f1dce`, sa passation ;
-  - `467ba0bd` (13/12, 21h30) : le point « Échange téléphonique » — **avec la migration 557** (§ 3) ;
+  - `467ba0bd` (13/12, 21h30) : le point « Échange téléphonique » — **avec la migration 557** (§ 3) ; `e83b6df7`, sa passation ;
+  - `62fdeb93` (13/12, nuit) : « Nouveau bien » — taux de gestion et base obligatoires dès « En gestion » (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **23 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **25 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1372,7 +1414,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
   ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration pour eux.
   Ni `849eefc8` (taux de gestion sur la fiche — migration 555), ni `80e0c5a6`, `ca7d290e`, `c15286a7` (nouveautés des collègues — migration
-  556), ni `083b3e21` (champ heure commun — aucune migration), ni `467ba0bd` (« Échange téléphonique » — migration 557). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
+  556), ni `083b3e21` (champ heure commun — aucune migration), ni `467ba0bd` (« Échange téléphonique » — migration 557), ni `62fdeb93` (taux obligatoire à la création — aucune migration). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1509,6 +1551,21 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` (13/12, 21h38) : Turbopack OK (51 s), `next build --webpack` OK (75 s), migrations rejouées sur une base vide OK (9 s ;
   557 rejouée deux fois sans erreur) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error » (preuve faite avec `node`).
 
+### Contrôles du taux obligatoire à la création (`62fdeb93`)
+
+- `npm test` : **VERTE** — 2 140 fichiers, 31 578 tests réussis, 21 ignorés (lancée à 23h25 sur le code final, `tsc` compris ;
+  `.captures/taux-gestion/npm-test-4.log`). Lint des 13 fichiers du lot : inchangé (10 erreurs `react-hooks` de `CreationBien.tsx` et 9
+  avertissements, tous déjà là avant le lot).
+- Recette, serveur JETABLE (port 3100 ; celui d'Arno est périmé), Chrome sans fenêtre, compte 2, ordinateur et 390 px, clair et sombre
+  (`.captures/taux-gestion/`, captures 1 à 7) : `2-verif-taux-obligatoire.mjs` — 49 constats (formulaire dans les quatre configurations, trois biens
+  créés par le vrai formulaire, refus du serveur sans taux et à 0, fiches et Suivi relus) ; il s'est figé à la partie ⑤ (boîte « Quitter la
+  page ? », § 5.7 piège 24) ; partie ⑤ refaite par `3-verif-passage.mjs` : 12 constats OK (passage en gestion dans les quatre
+  configurations), puis un KO DU SCRIPT — la fenêtre « Il manque des informations » s'intercale avant le récapitulatif et il ne la passait
+  pas — ; refait (`SEULEMENT_CONFIRMER=1`) : 5 constats OK (récapitulatif, envoi, base, fiche). Aucune requête vers l'extérieur (la Base Adresse Nationale servie « sans suggestion » par le navigateur).
+- `npm run verif:build` : **VERT** — `next build` (Turbopack) 51 s, `next build --webpack` 76 s, migrations rejouées sur une base vide
+  jetable 10 s (`.captures/verif-build/2026-12-13-2327-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur le
+  serveur jetable (code à jour, 23h22) ; 200 sur la recette (périmée), ni « Module not found » ni « Build Error ».
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1538,6 +1595,11 @@ Après la mise en production du 13/12 :
   **migration 556 à RÉPÉTER avant la mise en production**, additive, le code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le
   code. Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
 - **`083b3e21` (champ heure commun, « Maintenant »)** : push et mise en production quand Arno le décide ; aucune migration.
+- **REDÉMARRER LA RECETTE (localhost:3000)** — elle sert une ancienne version de la route Location (§ 3, étape 0 ; § 5.7, piège 24). La ligne
+  complète a été donnée à Arno le 13/12 (pas recopiée ici : elle porte l'adresse du tunnel et des adresses mail). Sa forme : `kill -TERM <pid du
+  « next dev »>`, attendre que le port 3000 soit libre, puis `RECETTE_URL_PUBLIQUE=… RECETTE_ENVOI_REEL_VERS=… RECETTE_CLIENT_ESSAI=… npm run recette`
+  — les trois réglages relevés sur le serveur en marche (`ps eww -p <pid> -o command= | tr ' ' '\n' | grep -E '^RECETTE_'`) ; ne jamais toucher le
+  tunnel `cloudflared`. Puis vérifier « RECETTE — … (auto-contrôle réussi) » dans la sortie et `/admin/login` en 200.
 - **`467ba0bd` (« Échange téléphonique »)** : **migration 557 à RÉPÉTER avant la mise en production** ; ordre : la migration, puis le code (sans elle,
   le type est proposé mais refusé à l'enregistrement).
 
