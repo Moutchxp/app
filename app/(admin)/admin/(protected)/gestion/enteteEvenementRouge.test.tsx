@@ -187,7 +187,9 @@ describe('🔴 ce qui ne change pas', () => {
 
   it('un événement clos de l’Historique a le même en-tête : c’est une carte d’événement, elle aussi', async () => {
     await monter();
-    /* l'Historique est déplié dès l'arrivée (point 6 du même lot) */
+    /* (Arno, 13/12/2026) le repli « Historique des événements (N) » est FERMÉ à l'arrivée : on l'ouvre d'un clic */
+    await act(async () => { (hote.querySelector('.evb-histo-tete') as HTMLButtonElement).click(); });
+    await attendre();
     const clos = hote.querySelector('[data-evenement-historique]') as HTMLElement;
     expect(clos.matches('.evb-item')).toBe(true);
     expect(clos.firstElementChild?.matches('.evb-tete')).toBe(true);

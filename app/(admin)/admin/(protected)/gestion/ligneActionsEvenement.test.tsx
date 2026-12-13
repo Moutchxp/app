@@ -413,8 +413,9 @@ describe('🔴 ce qui ne bouge pas', () => {
     evenements = [A, C];
     frises[12] = { etapes: [monga(700, 'MNG-24000')], retirees: [retiree(701, '_TEST')], deliees: ['MNG-24001'] };
     await monter();
-    /* 🔴🔴 (Arno, 10/12/2026) l'Historique est ouvert dès l'arrivée ; (Arno, 13/12/2026) chaque événement clos y est une ligne repliée,
-       dépliée d'un clic — c'est le bloc déplié qu'on éprouve ici. */
+    /* 🔴🔴 (Arno, 13/12/2026) le repli de l'Historique s'ouvre d'un clic, et chaque événement clos y est une ligne repliée, dépliée
+       d'un clic — c'est le bloc déplié qu'on éprouve ici. */
+    await clic(hote.querySelector('[data-historique-evenements] .evb-histo-tete'));
     const clos = hote.querySelector('[data-evenement-historique]') as HTMLElement;
     await clic(clos.querySelector('.evb-tete'));
     expect(clos.querySelector('.evb-tete')?.getAttribute('aria-expanded')).toBe('true');

@@ -223,7 +223,9 @@ describe('🔴🔴 ② la fiche se pose sur le bloc de CET événement, et aucun
     /* 🔴 les DEUX frises en cours se sont calées — sur leur piste. 🔴🔴 (Arno, 13/12/2026) les deux clos sont des lignes REPLIÉES :
        leur frise n'est pas montée (CE QUE C'ÉTAIT, du 10 au 13/12 : quatre frises, l'historique déplié). */
     expect(hote.querySelectorAll('section.fav')).toHaveLength(2);
-    expect([...hote.querySelectorAll('[data-evenement-historique] > .evb-tete')].map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+    /* (Arno, 13/12/2026, second lot) le repli de l'historique est même FERMÉ : aucune ligne de clos n'est rendue */
+    expect(hote.querySelector('[data-historique-evenements] .evb-histo-tete')?.getAttribute('aria-expanded')).toBe('false');
+    expect(hote.querySelectorAll('[data-evenement-historique]')).toHaveLength(0);
     expect(pistes.filter((p) => p.el.classList.contains('fav-piste'))).toHaveLength(2);
     expect(tirees()).toEqual([]);                                           // AUCUNE frise n'a fait défiler la page
     /* et le visé, lui seul, est le bloc rejoint, au même rang qu'il occupe à l'écran */
@@ -285,7 +287,10 @@ describe('🔴🔴 ③ le bloc visé reste à sa place pendant que la fiche fini
     hauts[ref(PLUS_ANCIEN)] = 400;
     await uneImage(); await uneImage();
     expect(poses()).toHaveLength(1);                                        // la page est à la personne : rien n'est disputé
-    /* 🔴🔴 (Arno, 13/12/2026) l'événement clos est une ligne repliée : c'est la personne qui le déplie, et sa frise se lit alors */
+    /* 🔴🔴 (Arno, 13/12/2026) l'événement clos est une ligne repliée, dans un repli fermé : c'est la personne qui ouvre le repli puis
+       déplie la ligne, et sa frise se lit alors */
+    await act(async () => { (hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement).click(); });
+    await attendre();
     await act(async () => { (hote.querySelector(`[data-evenement-historique="${CLOS_RECENT.id}"] .evb-tete`) as HTMLButtonElement).click(); });
     await attendre();
     await act(async () => { retenues.get(PLUS_RECENT.id)!(); retenues.get(CLOS_RECENT.id)!(); });
@@ -318,10 +323,10 @@ describe('🔴🔴 ④ sans événement visé, la fiche s’ouvre comme avant 57
       `${ref(PLUS_ANCIEN)} en cours {"block":"nearest","inline":"center"}`,
       `${ref(PLUS_RECENT)} en cours {"block":"nearest","inline":"center"}`,
     ].sort());
-    /* le repli de l'historique reste ouvert ; 🔴🔴 (Arno, 13/12/2026) ses événements clos sont des lignes REPLIÉES : aucune frise close
-       n'est montée à l'ouverture, aucune ne se cale (CE QUE C'ÉTAIT, du 10 au 13/12 : deux frises closes calées sur leur piste) */
-    expect(hote.querySelector('[data-historique-evenements] .evb-histo-tete')?.getAttribute('aria-expanded')).toBe('true');
-    expect([...hote.querySelectorAll('[data-evenement-historique] > .evb-tete')].map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+    /* 🔴🔴 (Arno, 13/12/2026, second lot) le repli de l'historique est FERMÉ à l'arrivée — aucune ligne de clos, aucune frise close montée,
+       aucune ne se cale (CE QUE C'ÉTAIT : du 10 au 13/12, deux frises closes calées sur leur piste ; le 13/12 matin, deux lignes repliées) */
+    expect(hote.querySelector('[data-historique-evenements] .evb-histo-tete')?.getAttribute('aria-expanded')).toBe('false');
+    expect(hote.querySelectorAll('[data-evenement-historique]')).toHaveLength(0);
     expect(pistesDeLHistorique()).toHaveLength(0);
     expect(pistes.filter((p) => p.historique === null)).toHaveLength(0);   // les frises en cours, elles, n'ont pas changé de calage
   });
@@ -331,13 +336,14 @@ describe('🔴🔴 ④ sans événement visé, la fiche s’ouvre comme avant 57
     await monter();
     const avant = tirees().length;
     const tete = () => hote.querySelector(`[data-evenement-historique="${CLOS_RECENT.id}"] .evb-tete`) as HTMLButtonElement;
+    const repli = hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
     expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(0);   // (Arno, 13/12/2026) replié à l'arrivée
+    await act(async () => { repli.click(); }); await attendre();              // (13/12, second lot) le repli fermé s'ouvre d'un clic
     await act(async () => { tete().click(); }); await attendre();             // déplié : sa frise se monte et se cale
     expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(1);
     await act(async () => { tete().click(); }); await attendre();             // replié
     expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(0);
     await act(async () => { tete().click(); }); await attendre();             // redéplié : sa frise se remonte et se recale
-    const repli = hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
     await act(async () => { repli.click(); }); await attendre();              // tout l'historique replié…
     expect(hote.querySelectorAll('[data-evenement-historique] section.fav')).toHaveLength(0);
     await act(async () => { repli.click(); }); await attendre();              // … et rouvert : ce qu'on avait déplié l'est resté

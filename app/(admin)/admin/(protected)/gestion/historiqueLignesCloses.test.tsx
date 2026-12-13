@@ -22,6 +22,8 @@ import { EvenementsDuBien } from './EvenementsDuBien';
  *   ④ arrivée par un événement visé clos : sa ligne dépliée et posée en haut, les autres repliées ;
  *   ⑤ déplier / replier ne fait jamais défiler la page ;
  *   ⑥ rien d'autre ne bouge : les en cours, le repli, la ligne « ÉVÉNEMENTS N ».
+ * 🔴🔴 (Arno, 13/12/2026, second lot) le repli « Historique des événements (N) » est FERMÉ à l'arrivée : chaque épreuve qui lit les lignes
+ * l'ouvre d'abord d'un clic (`ouvrirLeRepli`) ; l'arrivée sur un clos visé, elle, l'ouvre toute seule (④).
  * À l'écran (recette, ordinateur et 390 px, clair et sombre) : `.captures/historique-evenements-lignes/`.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -94,6 +96,8 @@ const monter = async (props: Record<string, unknown> = {}) => {
 };
 const clic = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await attendre(); };
 const ligne = (id: number) => hote.querySelector(`[data-evenement-historique="${id}"]`) as HTMLElement;
+/** 🔴🔴 (Arno, 13/12/2026, second lot) le repli « Historique des événements (N) » est FERMÉ à l'arrivée : on l'ouvre d'un clic, comme Arno. */
+const ouvrirLeRepli = async () => { await clic(hote.querySelector('[data-historique-evenements] .evb-histo-tete')); };
 const tete = (id: number) => ligne(id).querySelector(':scope > .evb-tete') as HTMLButtonElement;
 const feuille = () => hote.querySelector('section.evb > style')?.textContent ?? '';
 /** Les déclarations d'une règle de la feuille (sélecteur exact, en début de ligne). */
@@ -102,6 +106,7 @@ const regle = (sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[
 describe('① chaque événement clôturé est UNE ligne, repliée par défaut', () => {
   it('▸, titre, référence GES, catégorie, « du … au … », « ouvert par … » — dans cet ordre ; du plus récemment OUVERT au plus ancien', async () => {
     await monter();
+    await ouvrirLeRepli();
     expect([...hote.querySelectorAll('[data-evenement-historique]')].map((l) => l.getAttribute('data-evenement-historique'))).toEqual(['21', '22', '23']);
     const attendus: Record<number, [string, string, string]> = {
       21: ['Travaux', 'du 02/11/2026 au 20/11/2026', CLOS_RECENT.objet],
@@ -125,6 +130,7 @@ describe('① chaque événement clôturé est UNE ligne, repliée par défaut',
 
   it('repliée : rien de son corps n’est monté — ni périodes, ni frise (elle n’est pas lue), ni « Rouvrir », ni l’en-tête complet', async () => {
     await monter();
+    await ouvrirLeRepli();
     for (const id of [21, 22, 23]) {
       const l = ligne(id);
       expect(l.querySelector('[data-liste-periodes]'), String(id)).toBeNull();
@@ -137,6 +143,7 @@ describe('① chaque événement clôturé est UNE ligne, repliée par défaut',
 
   it('trop longue, elle se coupe par « … » (une seule ligne) ; le texte COMPLET est au survol', async () => {
     await monter();
+    await ouvrirLeRepli();
     for (const id of [21, 22, 23]) {
       expect(tete(id).getAttribute('title'), String(id)).toBe(ligne(id).querySelector('[data-ligne-close]')?.textContent);
     }
@@ -150,6 +157,7 @@ describe('① chaque événement clôturé est UNE ligne, repliée par défaut',
 
   it('aux couleurs des en-têtes clos d’aujourd’hui (rouge atténué, texte blanc) : les MÊMES classes, et rien n’est repeint', async () => {
     await monter();
+    await ouvrirLeRepli();
     expect(ligne(21).className).toBe('evb-item evb-item--clos');
     expect(tete(21).className).toBe('evb-tete evb-tete--clos');
     /* le rouge, le blanc et l'atténuation viennent des règles d'avant, intactes */
@@ -165,6 +173,7 @@ describe('① chaque événement clôturé est UNE ligne, repliée par défaut',
 describe('② un clic (ou Entrée / Espace) déplie la ligne : le bloc complet d’aujourd’hui', () => {
   it('▾ ; l’en-tête d’aujourd’hui (périodes, réouvertures) ; « Période 1, 2 » ; la frise de l’époque en lecture seule ; « Rouvrir » — puis un nouveau clic replie', async () => {
     await monter();
+    await ouvrirLeRepli();
     await clic(tete(22));
     const t = tete(22);
     expect(t.getAttribute('aria-expanded')).toBe('true');
@@ -188,6 +197,7 @@ describe('② un clic (ou Entrée / Espace) déplie la ligne : le bloc complet d
 
   it('au clavier : la ligne est un vrai bouton — il prend le focus, et Entrée / Espace le déclenchent sans code à part', async () => {
     await monter();
+    await ouvrirLeRepli();
     const t = tete(21);
     expect(t).toBeInstanceOf(HTMLButtonElement);
     expect(t.type).toBe('button');
@@ -198,6 +208,7 @@ describe('② un clic (ou Entrée / Espace) déplie la ligne : le bloc complet d
 
   it('plusieurs lignes dépliées en même temps ; les autres restent repliées', async () => {
     await monter();
+    await ouvrirLeRepli();
     await clic(tete(21));
     await clic(tete(23));
     expect([21, 22, 23].map((id) => tete(id).getAttribute('aria-expanded'))).toEqual(['true', 'false', 'true']);
@@ -209,6 +220,7 @@ describe('③ « Rouvrir » : le geste qui existait déjà, depuis le bloc dépl
   it('même confirmation, même carte « Réouverture » (datée du jour par la route), même relecture ; « Annuler » ne pose rien', async () => {
     const etat = vi.fn();
     await monter({ onEtatEvenement: etat });
+    await ouvrirLeRepli();
     await clic(tete(21));
     await clic(ligne(21).querySelector('[data-rouvrir="21"]'));
     /* la confirmation se monte au niveau de la PAGE (hors du bloc), comme aujourd’hui */
@@ -245,13 +257,18 @@ describe('④ l’arrivée par un événement visé clôturé (écran Événemen
 });
 
 describe('⑤ déplier, replier : la page ne défile JAMAIS', () => {
-  it('ni au dépliage (la frise de l’époque se cale sur sa seule piste), ni au repliage, ni sur plusieurs lignes', async () => {
+  it('ni à l’ouverture du repli, ni au dépliage (la frise de l’époque se cale sur sa seule piste), ni au repliage, ni sur plusieurs lignes', async () => {
     await monter();
     pages = []; fenetre = []; pistes = [];
+    /* (Arno, 13/12/2026, second lot) le repli s'ouvre d'un clic — compté lui aussi */
+    await ouvrirLeRepli();
     await clic(tete(23));
     await clic(tete(21));
     await clic(tete(23));
     await clic(tete(21));
+    /* et tout l'historique refermé puis rouvert (la ligne 21 dépliée y revient, sa frise se recale sur sa piste) */
+    await clic(tete(21));
+    await ouvrirLeRepli(); await ouvrirLeRepli();
     expect(pages).toEqual([]);     // aucun scrollIntoView
     expect(fenetre).toEqual([]);   // ni window.scrollTo, ni window.scrollBy
     expect(pistes.length).toBeGreaterThan(0);
@@ -272,11 +289,12 @@ describe('⑥ rien d’autre ne bouge', () => {
     expect(li.querySelector('section.fav')?.getAttribute('data-lecture-seule')).toBeNull();
   });
 
-  it('le repli « Historique des événements (N) » : là, ouvert, son ▶ ; la ligne « ÉVÉNEMENTS N » et « Créer un événement » : là', async () => {
+  it('le repli « Historique des événements (N) » : là, FERMÉ à l’arrivée (13/12, second lot), son ▶ ; la ligne du titre et « Créer un événement » : là', async () => {
     await monter();
     const repli = hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
     expect(repli.textContent).toBe('▶Historique des événements (3)');
-    expect(repli.getAttribute('aria-expanded')).toBe('true');
+    expect(repli.getAttribute('aria-expanded')).toBe('false');
+    expect(hote.querySelector('[data-evenement-historique]')).toBeNull();
     expect(hote.querySelector('#evb-titre')?.textContent).toBe('Événement(s) en cours 1');
     expect(hote.querySelector('[data-creer-evenement]')?.textContent).toBe('Créer un événement');
   });

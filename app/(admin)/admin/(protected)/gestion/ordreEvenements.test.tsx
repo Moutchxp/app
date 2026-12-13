@@ -89,7 +89,10 @@ describe('🔴🔴 plusieurs événements sur un bien : du plus récent en haut 
     await monter();
     const repli = hote.querySelector('[data-historique-evenements] .evb-histo-tete') as HTMLButtonElement;
     expect(repli.textContent).toContain('Historique des événements (2)');
-    /* 🔴🔴 (Arno, 10/12/2026) le repli « Historique des événements (N) » et ses événements sont DÉPLIÉS par défaut (« la ou les lignes d'événements dans un historique de bien doivent être déployées par défaut ») : plus de clic pour l'ouvrir. */
+    /* 🔴🔴 (Arno, 13/12/2026, second lot) le repli « Historique des événements (N) » est FERMÉ à l'arrivée : on l'ouvre d'un clic. */
+    expect(repli.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { repli.click(); });
+    await attendre();
     expect(repli.getAttribute('aria-expanded')).toBe('true');
     /* C2 (ouvert en février) passe devant C1 (ouvert en janvier), bien que C1 ait été clos APRÈS lui */
     expect([...hote.querySelectorAll('[data-evenement-historique] .evb-objet')].map((x) => x.textContent)).toEqual([C2.objet, C1.objet]);

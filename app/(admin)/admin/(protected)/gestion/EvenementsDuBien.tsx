@@ -222,8 +222,17 @@ export function EvenementsDuBien({
    * lui-même était fermé (décision du 23/10/2026 : « Une ligne repliée “Historique des événements (N)” »).
    * ⚠️ LA FICHE REMONTE CE BLOC À CHAQUE BIEN OUVERT (elle repasse par « Chargement… », `Annuaire.tsx`) : « à l'ouverture de
    * la page » est donc l'état initial, sans effet à écrire.
+   *
+   * ══ 🔴🔴 (Arno, 13/12/2026, second lot) … ET LE REPLI LUI-MÊME EST DE NOUVEAU FERMÉ À L'ARRIVÉE ══════════════════════════════════
+   * DEMANDE D'ARNO, mot pour mot : « La ligne d'historique doit avoir cette apparence par défaut [replié] avec le nombre de lignes que
+   * cette catégorie contient entre parenthèses, et quand on clique dessus on voit les lignes d'événements clos. Et ensuite on a tout le
+   * loisir de cliquer sur l'une de ces lignes pour la déployer si on le souhaite et rouvrir un événement si on le souhaite également. »
+   *   · à l'arrivée : la seule ligne « Historique des événements (N) », REPLIÉE (N = les événements clôturés) ;
+   *   · un clic (ou Entrée / Espace) l'ouvre : les lignes des clos, chacune repliée (règle ci-dessus, inchangée) ;
+   *   · l'événement VISÉ, s'il est clos, ouvre le repli ET sa ligne (l'effet plus bas : `setHistoriqueOuvert(true)` + `historiqueDeplies`).
+   * Ce qui change : la valeur de départ (vrai du 10 au 13/12). Arno demande LUI-MÊME ce repliage par défaut.
    */
-  const [historiqueOuvert, setHistoriqueOuvert] = useState(true);
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [historiqueDeplies, setHistoriqueDeplies] = useState<ReadonlySet<number>>(new Set());
   const [aRouvrir, setARouvrir] = useState<EvenementDuBien | null>(null);
   const [refusRouvrir, setRefusRouvrir] = useState<string | null>(null);
