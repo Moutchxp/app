@@ -2,6 +2,7 @@
 
 import { resumeChangementCollaborateur } from '../../../../lib/gestion/modificationRdv';
 import { ChoixHeure } from '../location/ChoixHeure';
+import { ChampHeure } from '../_composants/ChampHeure';
 import { DUREES_PAR_DEFAUT, DUREES_RDV_DEFAUT, MINUTES_RDV_DEFAUT, PLAGE_RDV_DEFAUT } from '../../../../lib/location/minutesRdv';
 
 
@@ -516,8 +517,10 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
                 {tache?.rdvPreavis === true
                   ? <ChoixHeure libelle="Heure de début" etiquetteId={`${idFenetre}-heure`} valeur={saisie.heure ?? ''} minutes={tache.minutesRdv ?? MINUTES_RDV_DEFAUT} plage={tache.plageRdv ?? PLAGE_RDV_DEFAUT} role="debut" garder={tache.heure ? [tache.heure] : []} donnees="data-champ-heure"
                     desactive={lectureSeule} onChange={(v) => changerHeure(v)} />
-                  : <input type="time" value={saisie.heure ?? ''} disabled={lectureSeule} aria-invalid={invalide('heure') || undefined}
-                    onChange={(e) => changerHeure(e.target.value)} data-champ-heure />}
+                  /* 🔴🔴 (Arno, 13/12/2026) le champ heure commun, avec « Maintenant » (l'heure de Paris, et la date du jour si « Date » est vide) */
+                  : <ChampHeure valeur={saisie.heure ?? ''} desactive={lectureSeule} invalide={invalide('heure')} etire
+                    onChange={(v) => changerHeure(v)} date={saisie.jour} onDate={(jour) => setSaisie((s) => ({ ...s, jour }))}
+                    donnees={{ 'data-champ-heure': '' }} />}
                 {/* 🔴 Arno (11/11/2026) — « Effacer l'heure » : toujours là pour une tâche, la vide en un clic. */}
                 {!estRdv && (
                   <button type="button" className="svv-btn svv-btn-outline gst-btn tchf-effacer-heure" disabled={lectureSeule || saisie.heure === null}

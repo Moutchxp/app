@@ -4701,7 +4701,7 @@ describe('🔴 Arno (18/11/2026) — minutes 00/15/30/45, « Locataires : Non so
     await ouvrirC();
     clic('[data-planifier-edls]'); await attendre();
     const f = document.querySelector('[data-formulaire-edls]')!;
-    expect(f.querySelectorAll('input[type="time"]')).toHaveLength(0);
+    expect(f.querySelectorAll('input[type="time"], input.chm-saisie')).toHaveLength(0);
     const ouvrirListe = (el: Element, sel: string): string[] => {
       const c = el.querySelector(sel) as HTMLElement;
       act(() => c.click());

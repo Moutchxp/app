@@ -64,7 +64,7 @@ describe('Rendez-vous', () => {
     await clic('[data-sorte="rdv"]');
     await saisir('.tchf-corps input[type="date"]', '2026-11-20');
     expect(objet()).toBe('Demande de rendez-vous le 20/11/2026 à HHhMM');
-    await saisir('.tchf-corps input[type="time"]', '10:30');
+    await saisir('.tchf-corps input.chm-saisie', '10:30');
     expect(objet()).toBe('Demande de rendez-vous le 20/11/2026 à 10h30');
     expect(container.querySelector('.tchf-corps')?.textContent).toContain('Heure de début *');
     // 🔴 Arno (19/11/2026, 503) — un rendez-vous qu'on crée : 30 min d'office (réglage ; plus de durée « à remplir »)
@@ -82,7 +82,7 @@ describe('Rendez-vous', () => {
     expect(container.querySelector('[data-heure-fin]')?.textContent).toBe('Fin : 11h15');
     // L'objet modifié à la main n'est plus remplacé.
     await saisir('[data-champ-objet]', 'Visite avec le plombier');
-    await saisir('.tchf-corps input[type="time"]', '11:00');
+    await saisir('.tchf-corps input.chm-saisie', '11:00');
     expect(objet()).toBe('Visite avec le plombier');
     await clic('[data-enregistrer-tache]');
     expect(posts.find((p) => p.url.includes('/taches/apercu'))?.corps).toMatchObject({ sorte: 'rdv', heure: '11:00', dureeMinutes: 45, objet: 'Visite avec le plombier' });
@@ -94,7 +94,7 @@ describe('Tâche', () => {
     await ouvrir();
     await clic('[data-sorte="tache"]');
     expect(container.querySelector('[data-duree-rdv]')).toBeNull();
-    await saisir('.tchf-corps input[type="time"]', '09:00');
+    await saisir('.tchf-corps input.chm-saisie', '09:00');
     expect(container.querySelector('[data-champ-duree]')).toBeNull();
     expect(container.querySelector('.tchf-corps')?.textContent).toContain('Heure (facultative)');
     await saisir('[data-champ-objet]', 'Relancer le syndic');

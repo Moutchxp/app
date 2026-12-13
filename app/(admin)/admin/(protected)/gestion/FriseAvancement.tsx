@@ -75,6 +75,7 @@ import { useDrapeauGeste, useGlisserCarte } from './useGlisserCarte';
 import { useBulleSurvol } from './useBulleSurvol';
 import { visiterUneFois } from './visiteEvenement';
 import { ChampNombre } from '../location/ChampNombre';
+import { ChampHeure } from '../_composants/ChampHeure';
 /* 🔴 LOT GESTION-TRADUCTION — le texte d'une étape, traduit s'il y a lieu ; sans traduction, rendu identique à avant. */
 import { TexteTraduit } from './TexteTraduit';
 import type { TraductionEtape } from '../../../../lib/gestion/traductionCommentaire';
@@ -2849,8 +2850,8 @@ function AjouterEtape({
             aria-describedby={dateManquante ? 'fav-jour-exige' : undefined}
             onChange={(e) => setJour(e.target.value)} />
           <label className="fav-label" htmlFor="fav-heure">Heure</label>
-          <input id="fav-heure" type="time" className="fav-champ" value={heure}
-            onChange={(e) => setHeure(e.target.value)} />
+          {/* 🔴🔴 (Arno, 13/12/2026) le champ heure commun, avec « Maintenant » (l'heure de Paris, et la date du jour si « Date » est vide) */}
+          <ChampHeure id="fav-heure" className="fav-champ" valeur={heure} onChange={setHeure} date={jour} onDate={setJour} />
           {dateManquante && (
             <span id="fav-jour-exige" className="fav-exige" role="note">{MENTION_DATE_RDV}</span>
           )}

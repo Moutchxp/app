@@ -1,6 +1,7 @@
 'use client';
 
 import { ChoixHeure } from '../location/ChoixHeure';
+import { ChampHeure } from '../_composants/ChampHeure';
 import { MINUTES_RDV_DEFAUT, PLAGE_RDV_DEFAUT } from '../../../../lib/location/minutesRdv';
 import { LegendeConfidentialite } from './LegendeConfidentialite';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
@@ -234,7 +235,8 @@ export function LigneTache({ tache, maintenant, avecAdresse = false, onOuvrirBie
         ) : (
         <label className="tch-champ-court">
           <span className="tch-etiquette">Heure (facultative)</span>
-          <input type="time" value={heure} onChange={(e) => setHeure(e.target.value)} />
+          {/* 🔴🔴 (Arno, 13/12/2026) le champ heure commun, avec « Maintenant » (l'heure de Paris, et la date du jour si « Date » est vide) */}
+          <ChampHeure valeur={heure} onChange={setHeure} date={jour} onDate={setJour} />
         </label>)}
         {/* 🔴 LOT DECALER-DUREE — « Durée », seulement pour un rendez-vous (une heure saisie), comme à la création. */}
         {heure !== '' && tache.dureeMinutes !== undefined && (

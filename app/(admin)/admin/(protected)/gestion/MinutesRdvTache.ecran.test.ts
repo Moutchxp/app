@@ -53,14 +53,14 @@ describe('🔴 le décalage', () => {
     await ligne({ ...base, rdvPreavis: true, minutesRdv: [0, 15, 30, 45] } as Tache);
     const h = container.querySelector('.tch-decaler [data-decaler-heure]')!;
     expect(h).not.toBeNull();
-    expect(container.querySelector('.tch-decaler input[type="time"]')).toBeNull();
+    expect(container.querySelector('.tch-decaler input.chm-saisie')).toBeNull();
     expect(minutesDe(h)).toEqual(['', '00', '15', '30', '45']);
     expect(h.querySelector('[data-heure]')?.getAttribute('data-valeur')).toBe('09');
     expect(h.getAttribute('data-valeur')).toBe('');
   });
   it('une autre tâche : le champ d’heure de toujours (libre)', async () => {
     await ligne({ ...base, objet: 'Appeler le syndic' });
-    expect(container.querySelector('.tch-decaler input[type="time"]')).not.toBeNull();
+    expect(container.querySelector('.tch-decaler input.chm-saisie')).not.toBeNull();
     expect(container.querySelector('.tch-decaler [data-choix-heure]')).toBeNull();
   });
 });
@@ -77,7 +77,7 @@ describe('🔴 la fenêtre de la tâche', () => {
   it('une autre tâche : le champ d’heure de toujours', async () => {
     detail = { ...base, objet: 'Appeler le syndic' };
     await act(async () => { root.render(createElement(FenetreTache, { mode: { sorte: 'detail', id: 41 }, onFermer: () => {} })); }); await calmer(); await calmer();
-    expect(container.querySelector('input[type="time"][data-champ-heure]')).not.toBeNull();
+    expect(container.querySelector('input.chm-saisie[data-champ-heure]')).not.toBeNull();
   });
 });
 

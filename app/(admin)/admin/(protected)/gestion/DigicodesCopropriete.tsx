@@ -3,6 +3,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { SaisieClavier } from '../_composants/SaisieClavier';
+import { ChampHeure } from '../_composants/ChampHeure';
 import { avertissementApresSaisie, avertissementApresSaisieDeLAdresse, avertissementsDeLAdresse, avertissementsDesBatiments, batimentDe, connusAutresAdresses, connusPourAdresse, LIBELLE_BATIMENT_CAGE, menuBatiments, nomenclatureEnPlace, type AvertissementBatiment, type BatimentConnu, type Nomenclature } from '../../../../lib/gestion/batimentsCopropriete';
 import { adresseImmeuble } from '../../../../lib/gestion/syndics';
 import { codeDigicodeTropLong, majusculesBatiment, majusculesDigicode, MAX_CODE_DIGICODE, TEXTE_LIMITE_CODE_DIGICODE } from '../../../../lib/location/digicodeImmeuble';
@@ -573,7 +574,11 @@ function FenetreModifier({ d, depart, onFermer, onValider, onApercu, onEnvoyer }
                   <label className="dcp-champ"><span>Date d’activation</span>
                     <input type="date" value={c.date} disabled={envoi} onChange={(e) => setCoches((x) => ({ ...x, [p.cle]: { ...c, date: e.target.value } }))} data-dcp-modifier-date /></label>
                   <label className="dcp-champ"><span>Heure (facultative)</span>
-                    <input type="time" value={c.heure} disabled={envoi} onChange={(e) => setCoches((x) => ({ ...x, [p.cle]: { ...c, heure: e.target.value } }))} data-dcp-modifier-heure /></label>
+                    {/* 🔴🔴 (Arno, 13/12/2026) le champ heure commun, avec « Maintenant » : l'heure et la date se posent dans le MÊME geste — chacune
+                        part de la saisie à jour (`x[p.cle]`), pas de celle du rendu, sinon la seconde effacerait la première */}
+                    <ChampHeure valeur={c.heure} desactive={envoi} date={c.date} donnees={{ 'data-dcp-modifier-heure': '' }}
+                      onChange={(heure) => setCoches((x) => ({ ...x, [p.cle]: { ...(x[p.cle] ?? c), heure } }))}
+                      onDate={(date) => setCoches((x) => ({ ...x, [p.cle]: { ...(x[p.cle] ?? c), date } }))} /></label>
                 </div>)}
             </li>);
         })}</ul>
