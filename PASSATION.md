@@ -11,7 +11,8 @@
 > ROFFI appliqué en production ; puis à partir de 19h, Gestion : les modifications des collègues signalées au créateur d'un événement,
 > migration 556 ; puis vers 21h, les réponses d'Arno, son événement d'essai et le champ heure commun avec « Maintenant » ; puis vers
 > 21h30, le point « Échange téléphonique » (migration 557) ; puis la nuit, « Nouveau bien » : taux de gestion et base obligatoires dès « En
-> gestion » (Location) — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
+> gestion » (Location) ; puis dans la nuit du 13 au 14/12, « Nouveau bien » : copropriétaire non client ajouté sur place, anti-doublon, défilement des
+> cartes, mandat de gestion obligatoire et une seule date, base de calcul alignée (Location) — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -1007,6 +1008,53 @@ Toucher les fichiers ne l'a pas remis d'aplomb : **il faut redémarrer la recett
   par « Modifier », 4,5 % cc). Créés par les vrais écrans d'un SERVEUR JETABLE (port 3100, `SVAV_DIST_DIR`, sans `SVAV_RECETTE` : il refuse toute
   écriture réelle extérieure — aucun mail, agenda ni Drive), arrêté et effacé ensuite ; `tsconfig.json` et `next-env.d.ts` remis à l'identique.
 
+### Lot de la nuit du 13 au 14/12/2026 — « Nouveau bien » : copropriétaire non client sur place, anti-doublon, défilement, mandat obligatoire (Location)
+
+Arno, mot pour mot (1/2) : « lorsque je crée un nouveau bien qui appartient déjà à un de mes clients, mais qu'il en est copropriétaire avec une
+personne qui ne fait pas déjà partie de nos clients, il faut pouvoir ajouter manuellement un nouveau propriétaire dès cet écran […] Il faut vérifier
+que le numéro de téléphone et/ou le mail ne font pas déjà partie de nos clients propriétaires […] S'il y a beaucoup de copropriétaires, on doit pouvoir
+faire défiler les cartes […] Pour les 2 boutons de base de calcul, même hauteur que le champ de saisie du taux à leur gauche. Supprimer le bloc "Date du
+mandat de gestion" sous "Oui, loué" : il est en doublon […] Jamais de double saisie ! » (2/2) : « [Mandat de gestion : N° de mandat et Date de
+signature] ces 2 champs doivent être obligatoires et pas facultatifs. » Retraits autorisés par Arno : ce bloc de date, et « (facultatif) » du mandat
+de gestion — rien d'autre. **Aucune migration.** Un commit par point :
+- **`9f849d0b` — point 1, la carte « + Ajouter »** : bloc « Propriétaire(s) », dès le premier propriétaire rattaché par la recherche, une carte en
+  pointillés à droite de la dernière carte, à sa taille, légende « (Ajout d'un nouveau copropriétaire non encore client) » (`CarteNouveauCoproprietaire`).
+  Déployée : le formulaire de carte de « Nouveau propriétaire » (`FormulaireCarte`, exigence `manquesNouveauCopro` : le nom, un téléphone ET un e-mail),
+  puis l'**origine du contact** (`OrigineALaCreation`, obligatoire avec la 425 comme pour toute fiche créée — le serveur l'exige), « Valider » / « Annuler ».
+  « Valider » ne crée rien : la fiche est créée à l'enregistrement du bien, dans sa transaction (`preparerNouveauxCoproprietaires`, `creerBienVerifie`),
+  **après les propriétaires choisis** (`nouveauxEnDernier` : le titulaire reste le client) ; ✕ la retire, « Modifier » la rouvre. **Piège** : la carte
+  vit DANS le `<form>` du bien — un `<form>` dans un `<form>` faisait remonter l'envoi de la carte jusqu'au bien (page rechargée, saisie perdue) ;
+  `FormulaireCarte` a reçu le mode facultatif `imbrique` (`<div role="group">`, bouton non soumettant, « Entrée » valide la carte seule) et le mot
+  `motValider` — sans eux, rien ne change ailleurs (§ 5.7, piège 25).
+- **`cabfbb96` — point 2, l'anti-doublon** : au « Valider » de la carte (`chercherFichesEnDoublon` : `?telephone=&email=`, puis le comparatif
+  `?comparatifProprietaires=`), puis de nouveau au serveur à l'enregistrement (`proprietairesEnDoublon`, forme canonique de l'annuaire : téléphone
+  international, e-mail sans majuscules ni espaces ; issue `doublon_proprietaire`, rien n'est créé). La modale `ModaleDoublonProprietaire` (« Ce
+  propriétaire existe peut-être déjà ») : comparatif côte à côte (empilé au téléphone), l'identique surligné ; « Continuer la création » (le journal de
+  la fiche : « doublon signalé, création confirmée par Prénom NOM (mêmes coordonnées que : …, fiche n° …) » — `noteJournal` de `preparerPersonne`,
+  nom du compte lu dans `admin_utilisateur`), « Rattacher le propriétaire existant » (une ligne « Rattacher » par fiche s'il y en a plusieurs ; une
+  fiche hors portefeuille ne se rattache pas d'ici, la saisie reste), « Annuler » (retour avant « + Ajouter »). **Jamais de fusion.**
+- **`e58a8eeb` — point 3, le défilement** : propriétaires (et « + Ajouter ») puis « Contacts » sur UNE ligne qui défile (`Rangee` de la Gestion,
+  options facultatives `parCarte` — un clic = une carte, les flèches suivent une carte qui s'ouvre — et `clignote` — la flèche ‹ › clignote doucement,
+  rien si « réduire les animations ») ; la carte suivante dépasse au bord. Les autres rangées (Nouveau propriétaire, dossier de location…) inchangées.
+- **`dfe42ea7` — point 4, le mandat de gestion obligatoire, une seule date** : le bloc « Date du mandat de gestion » sous « Oui, loué » est retiré
+  (`QuestionRentreOccupe`) ; la « Date de signature » du mandat de gestion est la seule date — pour un bien loué, elle est la date d'entrée dans le
+  suivi (le serveur la prend : `dateMandat = mandatChoisi.signeLe`, `exigerMandat`), son texte d'explication passe sous elle
+  (`EXPLICATION_DATE_MANDAT_OCCUPE`), et **plus rien n'est pré-rempli au jour** au clic sur « Oui, loué » (l'ancien pré-remplissage avait posé la date
+  du jour comme date de signature du bien 775 au lot précédent). « Mandat de gestion » : sans « (facultatif) », N° et date « * », « Reste à renseigner »,
+  serveur (`manquesMandatGestion` / `refusMandatGestion` : N° non vide, date valide, jamais dans le futur). Même règle dans « Modifier » : au passage en
+  gestion (le mandat proposé) et quand on modifie le mandat de gestion du bien (`ficheBienEntiereRepo`) ; un bien en gestion sans N° ni date n'est pas
+  bloqué tant qu'on n'y touche pas. « Location seule » : mandat de transaction inchangé, facultatif. Le bloc de date disparaît du formulaire « Nouveau
+  bien » partout où il s'affiche (la page « Nouveau bien », et le même formulaire ouvert depuis « Nouveau propriétaire ») — « Modifier » ne l'avait pas.
+  Une vingtaine d'épreuves d'écran remplissent désormais le mandat (`mandatGestionEssai.ts` : `remplirMandatGestion`).
+- **`fbe8fee3` — point 5** : les deux boutons de la base ont exactement la hauteur du champ du taux (`--ctg-hauteur` : 58 px dans « Nouveau bien »,
+  44 px dans « Modifier »), le texte sur une ligne (l'un sous l'autre au téléphone). Mesuré au pixel, clair et sombre, ordinateur et 390 px.
+- Données d'essai en recette : biens **778** « 4 rue _TEST COPRO NOUVEAU » (titulaire 323 + la fiche nouvelle **487** « _TEST COPRO NOUVEAU », mandat « MG _TEST COPRO 1 »
+  signé le 01/12/2026) et **779** « 5 rue _TEST COPRO DOUBLON » (titulaire 357 + la fiche **488** « _TEST COPRO DOUBLON », au téléphone de 487 : journal « doublon
+  signalé, création confirmée par Arnaud JOREL (mêmes coordonnées que : _TEST COPRO NOUVEAU, fiche n° 487) »). Créés par les vrais écrans d'un SERVEUR
+  JETABLE (port 3100, sans mode recette : aucun mail, agenda ni Drive réel), arrêté et effacé ensuite ; `tsconfig.json` et `next-env.d.ts` identiques.
+  Les autres vérifications à l'écran, en LECTURE SEULE sur la recette d'Arno (jamais d'envoi). Bien 775 : sa date de signature du 13/12 vient de
+  l'ancien pré-remplissage (lot précédent) — rien n'y a été touché.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1352,14 +1400,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     « Quitter la page ? » (`Page.javascriptDialogOpening`), sinon elle se fige (une heure perdue le 13/12 : « Modifier » pose
     `useAvertissementSortie` dès qu'un changement est saisi ; la relecture `?versionBien=`, toutes les 5 s, s'était arrêtée net — page bloquée
     par la boîte). Tout script lancé en arrière-plan porte sa propre limite de temps (Arno : jamais plus de 15 minutes par commande).
+25. **Un formulaire réutilisé DANS un autre formulaire = un `<form>` dans un `<form>`** (14/12 : la carte « + Ajouter » de « Nouveau bien » reprend
+    `FormulaireCarte`, qui rend un `<form>`, à l'intérieur du `<form>` de `CreationBien`). jsdom ne dit rien (les épreuves passaient) ; dans Chrome,
+    « Valider » faisait remonter l'envoi jusqu'au bien et vidait le bloc — la console disait « In HTML, <form> cannot be a descendant of <form> ».
+    Remède : le mode facultatif `imbrique` de `FormulaireCarte` (un groupe, bouton non soumettant, « Entrée » qui valide la carte seule). Toute
+    vérification à l'écran écoute aussi les erreurs de console (`Runtime.consoleAPICalled`).
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 23h40)
+### Dépôt (14/12/2026, 01h)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`62fdeb93`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`fbe8fee3`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1374,9 +1427,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     (§ 3) ; `c584a9c9`, leur passation ;
   - `083b3e21` (13/12, 21h) : le champ heure commun et son bouton « Maintenant » (§ 3) ; `805f1dce`, sa passation ;
   - `467ba0bd` (13/12, 21h30) : le point « Échange téléphonique » — **avec la migration 557** (§ 3) ; `e83b6df7`, sa passation ;
-  - `62fdeb93` (13/12, nuit) : « Nouveau bien » — taux de gestion et base obligatoires dès « En gestion » (§ 3) ;
+  - `62fdeb93` (13/12, nuit) : « Nouveau bien » — taux de gestion et base obligatoires dès « En gestion » (§ 3) ; `b2e9bb30`, sa passation ;
+  - `9f849d0b`, `cabfbb96`, `e58a8eeb`, `dfe42ea7`, `fbe8fee3` (nuit du 13 au 14/12) : « Nouveau bien » — copropriétaire non client sur place,
+    anti-doublon, défilement, mandat de gestion obligatoire et une seule date, base de calcul alignée (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **25 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **31 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1414,7 +1469,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
   ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration pour eux.
   Ni `849eefc8` (taux de gestion sur la fiche — migration 555), ni `80e0c5a6`, `ca7d290e`, `c15286a7` (nouveautés des collègues — migration
-  556), ni `083b3e21` (champ heure commun — aucune migration), ni `467ba0bd` (« Échange téléphonique » — migration 557), ni `62fdeb93` (taux obligatoire à la création — aucune migration). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
+  556), ni `083b3e21` (champ heure commun — aucune migration), ni `467ba0bd` (« Échange téléphonique » — migration 557), ni `62fdeb93` (taux obligatoire à la création — aucune migration), ni `9f849d0b` à `fbe8fee3` (copropriétaire non client, doublon, défilement,
+  mandat obligatoire, base de calcul — aucune migration). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1566,6 +1622,22 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   jetable 10 s (`.captures/verif-build/2026-12-13-2327-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur le
   serveur jetable (code à jour, 23h22) ; 200 sur la recette (périmée), ni « Module not found » ni « Build Error ».
 
+### Contrôles du lot copropriétaire non client (`9f849d0b` à `fbe8fee3`)
+
+- `npm test` avant chaque commit, VERT à chaque fois ; au dernier (`fbe8fee3`) : **2 145 fichiers, 31 621 tests réussis, 21 ignorés**
+  (`.captures/coproprietaire-nouveau-bien/npm-test-p5.log`). Nouvelles épreuves : `NouveauCoproprietaire`, `DoublonCoproprietaire`,
+  `DefilementCartesBien`, `MandatGestionObligatoire`, `HauteurBaseCalcul` ; une vingtaine d'épreuves d'écran remplissent désormais le mandat
+  (`remplirMandatGestion`) ; les gardes de structure suivent les nouveaux appels. Lint des fichiers touchés : inchangé.
+- À l'écran (`.captures/coproprietaire-nouveau-bien/`, scripts 0 à 7 et leurs sorties) : état « avant » ; la carte « + Ajouter » (à droite, même
+  taille, légende, refus sans origine, validée) ; le comparatif (une fiche puis « Rattacher » ; deux fiches à 390 px sombre puis « Annuler ») ; cinq
+  propriétaires sur une ligne, flèche qui clignote, un clic = une carte (396 px à l'ordinateur, 280 à 390 px), fin sans flèche ; le mandat (sans
+  « (facultatif) », « * », « Reste à renseigner », plus de bloc sous « Oui, loué », refus de « Modifier ») ; hauteurs égales au pixel (58/58/58,
+  44/44/44) — ordinateur et 390 px, clair et sombre ; en LECTURE SEULE sur la recette d'Arno, toute écriture arrêtée dans le navigateur. Puis les
+  créations réelles (biens 778, 779) sur un serveur jetable : `5-verif-creation.sortie.txt`, tout OK, aucune requête vers l'extérieur.
+- `npm run verif:build` : **VERT** — `next build` (Turbopack) 51 s, `next build --webpack` 76 s, migrations rejouées sur une base vide
+  jetable 9 s (`.captures/verif-build/2026-12-14-0051-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la recette
+  (redémarrée par Arno à 23h36), ni « Module not found » ni « Build Error ».
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1595,13 +1667,17 @@ Après la mise en production du 13/12 :
   **migration 556 à RÉPÉTER avant la mise en production**, additive, le code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le
   code. Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
 - **`083b3e21` (champ heure commun, « Maintenant »)** : push et mise en production quand Arno le décide ; aucune migration.
-- **REDÉMARRER LA RECETTE (localhost:3000)** — elle sert une ancienne version de la route Location (§ 3, étape 0 ; § 5.7, piège 24). La ligne
+- **Recette redémarrée par Arno le 13/12 à 23h36** (nouveau `next-server`) : elle sert le code à jour (vérifié : le taux par défaut s'affiche,
+  toutes les vérifications du lot copropriétaire y ont été faites en lecture). Pour mémoire, la procédure — elle servait une ancienne version de la route Location (§ 3, étape 0 ; § 5.7, piège 24). La ligne
   complète a été donnée à Arno le 13/12 (pas recopiée ici : elle porte l'adresse du tunnel et des adresses mail). Sa forme : `kill -TERM <pid du
   « next dev »>`, attendre que le port 3000 soit libre, puis `RECETTE_URL_PUBLIQUE=… RECETTE_ENVOI_REEL_VERS=… RECETTE_CLIENT_ESSAI=… npm run recette`
   — les trois réglages relevés sur le serveur en marche (`ps eww -p <pid> -o command= | tr ' ' '\n' | grep -E '^RECETTE_'`) ; ne jamais toucher le
   tunnel `cloudflared`. Puis vérifier « RECETTE — … (auto-contrôle réussi) » dans la sortie et `/admin/login` en 200.
 - **`467ba0bd` (« Échange téléphonique »)** : **migration 557 à RÉPÉTER avant la mise en production** ; ordre : la migration, puis le code (sans elle,
   le type est proposé mais refusé à l'enregistrement).
+- **Lot copropriétaire non client (`9f849d0b` à `fbe8fee3`)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir
+  avant : un bien créé « En gestion » exige désormais le N° et la date de signature de son mandat de gestion (et « Modifier » au passage en gestion) ;
+  le bloc de date sous « Oui, loué » a disparu (accord d'Arno) ; un copropriétaire ajouté sur place doit avoir son origine du contact.
 
 ---
 
