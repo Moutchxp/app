@@ -9,7 +9,8 @@
 > historique replié, réouverture en tête ; puis le soir, la pose après « Rouvrir » et le dossier ROFFI en Location — annexes, champ
 > « Gestion », mois de comptage, script de données 13 préparé, § 3 et § 6 ; puis vers 18h, le taux de gestion sur la fiche du bien et
 > ROFFI appliqué en production ; puis à partir de 19h, Gestion : les modifications des collègues signalées au créateur d'un événement,
-> migration 556 — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
+> migration 556 ; puis vers 21h, les réponses d'Arno, son événement d'essai et le champ heure commun avec « Maintenant » — § 2, § 3,
+> § 5.7 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -902,17 +903,49 @@ posée par la 556). Ouvrir la fiche enregistre la visite (personne, événement,
 - **`c15286a7`** (point 3) — le bouton fin à 3 états : « Non vues (N) » (par défaut à chaque ouverture), « Toutes les modifications tiers (N) »,
   « Désactivé » (aucun rouge) ; au créateur seul, s'il existe au moins une modification tiers ; groupe de boutons radio (Tab, flèches, Début,
   Fin) ; le choix ne vaut que pour la consultation en cours et n'écrit rien.
-- ⚠️ **ÉCART À LA CONSIGNE, À FAIRE VALIDER PAR ARNO** : le prompt plaçait le bouton sur la ligne URGENCE + actions « (aucune hauteur
-  ajoutée) » ; il la faisait passer à la ligne dès 1 280 px (captures `.captures/nouveautes-collegues/premier-emplacement-ligne-urgence/`). Il est
-  au bout de la ligne « Créé par … le … », en tête de la frise (« en haut à droite de la frise », mot d'Arno) : sur ordinateur, ligne de 16,84 px
-  avec ou sans lui, ligne URGENCE inchangée (44 px) ; au téléphone, sous le texte. Sans bouton, la ligne « Créé par » est celle d'avant.
+- **L'EMPLACEMENT DU BOUTON, GARDÉ PAR ARNO (13/12, 21h : « on GARDE ton choix »)** : le prompt le plaçait sur la ligne URGENCE + actions
+  « (aucune hauteur ajoutée) » ; il la faisait passer à la ligne dès 1 280 px (captures `.captures/nouveautes-collegues/premier-emplacement-ligne-urgence/`).
+  Il est au bout de la ligne « Créé par … le … », en tête de la frise (« en haut à droite de la frise », mot d'Arno) : sur ordinateur, ligne de
+  16,84 px avec ou sans lui, ligne URGENCE inchangée (44 px) ; au téléphone, sous le texte. Sans bouton, la ligne « Créé par » est celle d'avant.
 - ⚠️ **Migration 556 appliquée sur `svav_recette` SEULEMENT** (13/12, 19h17, après contrôle `current_database()`) : `gestion_evenement_visite`,
   `gestion_etape_modification`, `gestion_nouveautes_depart` (la date de mise en service), ajout seul (déclencheurs). Aucun remplissage
   rétroactif : les MODIFICATIONS ne sont connues qu'à partir de la 556 ; les AJOUTS d'avant (auteur connu par `cree_par`) paraissent dans
   « Toutes ». **Répétition avant la mise en production** ; le code s'en passe (sans elle : aucun signal, aucune visite enregistrée).
-- Données d'essai en recette : comptes 11 « Essai _TEST CRÉATEUR » et 12 « Essai _TEST COLLÈGUE » (collaborateurs, Gestion seule, mot de passe
-  inutilisable) ; événements 51 (en cours) et 52 (clos) du bien d'essai 9990774, notes et carré de la collègue, une note modifiée. L'écran partagé
-  s'ouvre par `?ecran=partage` (`/admin/gestion` seul ne le montre pas à ces comptes).
+- Données d'essai en recette, **GARDÉES pour les futurs essais (Arno, 13/12)** : comptes 11 « Essai _TEST CRÉATEUR » et 12 « Essai _TEST
+  COLLÈGUE » (collaborateurs, Gestion seule, mot de passe inutilisable) ; événements 51 (en cours) et 52 (clos) du bien d'essai 9990774, notes et
+  carré de la collègue, une note modifiée. L'écran partagé s'ouvre par `?ecran=partage` (`/admin/gestion` seul ne le montre pas à ces comptes).
+- **L'événement d'essai d'Arno (13/12, 20h21)** — Arno, connecté en Arnaud JOREL, ne voyait rien sur 51 (créé par le compte 11 : c'est voulu).
+  Créé par les routes, au nom du compte 2 : **événement 53 « _TEST NOUVEAUTES — ouvert par Arnaud » (GES-2026-000021)** du bien 9990774 ; le
+  compte 12 y a posé une note (566) et un carré « Devis reçu » (567) APRÈS la dernière visite d'Arnaud (aucune). Script :
+  `.captures/nouveautes-collegues/7-evenement-arnaud.mjs`. Contrôlé avec le compte 2 SANS consommer sa visite (la requête de visite servie par le
+  navigateur, jamais envoyée : `8-voir-comme-arnaud.mjs`, captures H1 à H3). Ce qu'il voit : écran Événements
+  (`http://localhost:3000/admin/gestion?ecran=evenements`), la carte cerclée de rouge, « 1 commentaire et 1 étape ajoutés par Essai _TEST
+  COLLÈGUE » ; puis la fiche (double-clic, ou `…?ecran=annuaire&fiche=bien-9990774`) : « Non vues (2) » choisi au bout de « Créé par Arnaud JOREL
+  le 13/12/2026 à 20h21 », la note en point rouge (« Ajouté par Essai _TEST COLLÈGUE le 13/12 à 20h21 » au survol), le devis au cadre rouge épais
+  avec « ajouté par Essai _TEST COLLÈGUE » ; revenu à l'écran Événements, la carte n'est plus cerclée. ⚠️ Ouvrir la fiche du bien vaut visite de
+  TOUS ses événements en cours : regarder la carte d'abord. « Toutes les modifications tiers » garde le rouge après.
+
+### Suite du 13/12/2026 (21h) — le champ heure commun et son bouton « Maintenant » (admin)
+
+Arno, mot pour mot : « pour saisir l'heure, je veux en bas de la fenêtre qui s'ouvre un bouton "Maintenant", et si la fenêtre s'ouvre en bas,
+afficher ce bouton "Maintenant" en haut. Le bouton "Maintenant" doit simplement être au plus près du champ de saisie. »
+
+**`083b3e21`** (recette) — le sélecteur natif (`<input type="time">`) ne s'enrichit pas : le composant commun **`ChampHeure`**
+(`app/(admin)/admin/(protected)/_composants/ChampHeure.tsx`, règles pures dans `app/lib/gestion/champHeure.ts`) remplace les QUATRE champs heure de
+l'admin : frise « Ajouter » (`#fav-heure`), fenêtre d'une tâche (`FenetreTache`, `data-champ-heure`), ligne d'une tâche (« Décaler »,
+`LigneTache`), digicodes (`data-dcp-modifier-heure`). `ChoixHeure` (rendez-vous de préavis, préfixe `chh`) ne change pas ; le nouveau a le préfixe `chm`.
+- Même champ « HH:MM » tapé au clavier : « 1430 » → 14:30 (un premier chiffre de 3 à 9 vaut 0X, comme le natif) ; ↑ ↓ avancent les heures ou les
+  minutes selon le curseur ; une saisie incomplète ne part pas et revient à la dernière valeur au départ du champ ; vide permis là où il l'était.
+  Même allure (les classes de l'écran passent au champ ; 85 px sur ordinateur, 85,77 avant ; 36 px de haut ; 280 px à 390, comme avant).
+- La fenêtre : deux colonnes (heures, minutes), alignées ; un clic pose, la fenêtre reste ouverte ; Entrée, Échap (qui ne ferme QU'ELLE — la
+  frise et la fenêtre d'une tâche écoutent Échap sur `window`), clic à côté ou départ du champ la ferment ; Alt + ↓ (ou F4) l'ouvre ; Tab mène à
+  « Maintenant ». Position fixe dans l'arbre de la page (le thème suit), au-dessus ou au-dessous selon la place (même règle que `ListeChoix`).
+  Au doigt, elle s'ouvre sans le clavier du téléphone (`inputMode="none"`, comme le sélecteur natif) ; un second toucher rend le clavier.
+- « Maintenant » TOUJOURS CÔTÉ CHAMP : fenêtre en dessous → bouton en haut ; au-dessus → bouton en bas (11 px du champ, mesuré). Il pose l'heure de
+  PARIS et, si la date associée est vide, la date du jour ; puis la fenêtre se ferme. Digicodes : heure et date se posent dans le MÊME geste — les
+  deux mises à jour partent de la saisie à jour (`x[p.cle]`), sinon la seconde effaçait la première.
+- Trois épreuves visaient `input[type="time"]` (`MinutesRdvTache.ecran`, `RdvTache.ecran`, `PreavisAccueil`) : elles visent `input.chm-saisie`,
+  sens inchangé. Aucune migration.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -1256,9 +1289,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 20h30)
+### Dépôt (13/12/2026, 21h15)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`c15286a7`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`083b3e21`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1270,9 +1303,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `849eefc8` (13/12, fin de soirée) : le taux de gestion visible et modifiable sur chaque fiche de bien — **avec la migration 555** (§ 3) ;
     `2ae28905`, sa passation ; `46c13c56`, la passation de ROFFI appliqué en production à 18h46 ;
   - `80e0c5a6`, `ca7d290e`, `c15286a7` (13/12, soirée) : les modifications des collègues signalées au créateur — **avec la migration 556**
-    (§ 3) ;
+    (§ 3) ; `c584a9c9`, leur passation ;
+  - `083b3e21` (13/12, 21h) : le champ heure commun et son bouton « Maintenant » (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **19 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **21 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1309,7 +1343,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
   ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration pour eux.
   Ni `849eefc8` (taux de gestion sur la fiche — migration 555), ni `80e0c5a6`, `ca7d290e`, `c15286a7` (nouveautés des collègues — migration
-  556). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
+  556), ni `083b3e21` (champ heure commun — aucune migration). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1418,6 +1452,21 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` (13/12, 20h12) : Turbopack OK (50 s), `next build --webpack` OK (76 s), migrations rejouées sur une base vide OK (9 s ;
   556 rejouée deux fois sans erreur) ; `/admin/login` rend 200, ni « Module not found » ni « Build Error » (preuve faite avec `node`).
 
+### Contrôles du champ heure commun (`083b3e21`)
+
+- `npm test` (13/12, 21h04) : **2 138 fichiers verts, 31 549 tests, 21 ignorés** ; `tsc` : 0 erreur. 43 épreuves ajoutées (27 règles pures,
+  16 composant : bouton présent, côté champ selon le sens, heure et date vide posées, frappe, flèches, Entrée, Échap, vide permis) ; 3 épreuves
+  existantes repointées sur `input.chm-saisie`. Lint : aucune remarque ajoutée (7 fichiers comparés à HEAD ; les 4 nouveaux à 0).
+- Recette, Chrome sans fenêtre, LECTURE SEULE (compte d'essai 11, bien d'essai 9990774 ; toute écriture arrêtée, visites comprises ; rien
+  enregistré) : avant / après du formulaire « Ajouter — Note » (`1-avant.mjs avant|apres` : champ 85,77 → 85 px, 36 px de haut, ligne de 36 px ;
+  à 390 px, identiques) ; `2-verif-ecran.mjs` 39 constats sur 39 (ordinateur et 390 px, clair et sombre, fenêtre vers le bas puis vers le haut,
+  « Maintenant » à 11 px du champ, colonnes alignées, heure de Paris et date du jour posées, Échap ne ferme que la fenêtre de l'heure, frappe et
+  flèches) ; `3-verif-tache.mjs` 5 sur 5 (fenêtre d'une tâche ; la liste des tâches servie par le navigateur, § 5.7 piège 17). Défaut vu et
+  corrigé avant le commit : à 390 px, colonnes décalées d'une demi-ligne (une minute en bout de liste ne peut pas être centrée). Captures :
+  `.captures/heure-maintenant/`.
+- `npm run verif:build` (13/12, 21h06) : Turbopack OK (51 s), `next build --webpack` OK (77 s), migrations rejouées sur une base vide OK (10 s) ;
+  `/admin/login` rend 200, ni « Module not found » ni « Build Error » (preuve faite avec `node`).
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1443,10 +1492,10 @@ Après la mise en production du 13/12 :
   `1-sauvegarde.sh` tant que des commits locaux non déployés existent (il refuse, et son journal est la référence du retour arrière).
 - **`849eefc8` (taux de gestion sur la fiche) : migration 555 à RÉPÉTER avant la mise en production** (décision d'Arno) ; elle est additive et
   le code s'en passe (sans elle : pas de taux pour un bien sans locataire, le reste fonctionne). Ordre : migration, puis le code.
-- **Nouveautés des collègues (`80e0c5a6` à `c15286a7`)** : ① **faire valider par Arno l'emplacement du bouton à 3 états** (écart à la consigne,
-  § 3 : au bout de la ligne « Créé par … », pas sur la ligne URGENCE) ; ② **migration 556 à RÉPÉTER avant la mise en production**, additive, le
-  code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le code ; ③ comptes d'essai 11 et 12 en recette : à garder pour les
-  essais ou à désactiver, au choix d'Arno.
+- **Nouveautés des collègues (`80e0c5a6` à `c15286a7`)** : emplacement du bouton GARDÉ, comptes d'essai 11 et 12 GARDÉS (Arno, 13/12, 21h) ;
+  **migration 556 à RÉPÉTER avant la mise en production**, additive, le code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le
+  code. Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
+- **`083b3e21` (champ heure commun, « Maintenant »)** : push et mise en production quand Arno le décide ; aucune migration.
 
 ---
 
