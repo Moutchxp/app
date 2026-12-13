@@ -84,10 +84,24 @@ export function verifierTauxSaisi(brut: unknown): { ok: true; tauxHt: number; ba
   const texte = typeof b.tauxHt === 'string' || typeof b.tauxHt === 'number' ? b.tauxHt : null;
   const taux = texte === null || String(texte).trim() === '' ? null : lireNombre(texte);
   if (taux === null) return { ok: false, motif: 'Le taux de gestion est obligatoire (ex. 4,5).' };
-  if (taux < 0 || taux > 100) return { ok: false, motif: 'Le taux de gestion doit être compris entre 0 et 100 %.' };
+  /* 🔴 (Arno, 13/12/2026, « Nouveau bien » en gestion) « taux > 0 et ≤ 100 » : un bien en gestion a un taux. */
+  if (taux <= 0 || taux > 100) return { ok: false, motif: 'Le taux de gestion doit être supérieur à 0 et au plus de 100 %.' };
   const base = b.base === 'hc' ? 'hc' : b.base === 'cc' ? 'cc' : null;
   if (base === null) return { ok: false, motif: 'La base doit être « charges comprises » ou « hors charges ».' };
   return { ok: true, tauxHt: taux, base };
+}
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026) LA RÈGLE DU TAUX À LA CRÉATION D'UN BIEN — « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont
+ * obligatoires ». Un bien en location seule : aucun taux (ignoré). En gestion, depuis l'écran (`exiger`) : obligatoire et lisible — sinon le refus,
+ * avec sa raison. L'ancien contrat (`exiger` faux) : facultatif, vérifié s'il est donné. PUR.
+ */
+export function tauxALaCreation(o: { enGestion: boolean; tauxGestion: unknown; exiger: boolean }):
+  { etat: 'aucun' } | { etat: 'ok'; tauxHt: number; base: BaseHonoraires } | { etat: 'refus'; motif: string } {
+  if (!o.enGestion) return { etat: 'aucun' };
+  if (!o.exiger && (o.tauxGestion === undefined || o.tauxGestion === null)) return { etat: 'aucun' };
+  const v = verifierTauxSaisi(o.tauxGestion ?? null);
+  return v.ok ? { etat: 'ok', tauxHt: v.tauxHt, base: v.base } : { etat: 'refus', motif: v.motif };
 }
 
 /** Même taux et même base : rien à écrire. */
@@ -115,6 +129,16 @@ export function choisirTauxPropose(o: {
 
 /** Le taux en champ de saisie : « 4,16 ». */
 export const tauxPourSaisie = (n: number): string => String(n).replace('.', ',');
+
+/**
+ * 🔴🔴 (Arno, 13/12/2026) « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec par défaut un taux à 4,5 % HT
+ * sur le loyer charges incluses. » Le pré-remplissage vient du réglage de l'agence (`taux_defaut_ht`) ; CE REPLI ne sert que si le réglage n'a pas
+ * pu être lu — le champ s'affiche toujours (même valeur que le repli serveur des réglages, `honorairesGestionRepo`).
+ */
+export const TAUX_GESTION_REPLI: { tauxHt: number; base: BaseHonoraires } = { tauxHt: 4.5, base: 'cc' };
+
+/** Les deux choix de la « Base de calcul », mot pour mot (Arno, 13/12/2026). */
+export const LIBELLE_BASE_CALCUL: Record<BaseHonoraires, string> = { cc: 'Loyer charges comprises', hc: 'Loyer hors charges' };
 
 /** L'ancre du champ « Taux de gestion » de la page « Modifier » (le petit « Modifier » de la ligne de la fiche y mène). */
 export const ANCRE_TAUX_GESTION = 'taux-gestion';

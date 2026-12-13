@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  choisirTauxPropose, honorairesMensuelsDuBien, libelleTauxGestion, mentionOrigineTaux, motTauxGestion, tauxChange, tauxPourSaisie, verifierTauxSaisi,
-  type TauxDuBien,
+  choisirTauxPropose, honorairesMensuelsDuBien, LIBELLE_BASE_CALCUL, libelleTauxGestion, mentionOrigineTaux, motTauxGestion, TAUX_GESTION_REPLI, tauxALaCreation,
+  tauxChange, tauxPourSaisie, verifierTauxSaisi, type TauxDuBien,
 } from './tauxGestionBien';
 
 /**
@@ -52,13 +52,16 @@ describe('🔴 la saisie du taux (l’écran ET le serveur)', () => {
   it('« 4,16 » ou « 4.16 », base cc / hc', () => {
     expect(verifierTauxSaisi({ tauxHt: '4,16', base: 'cc' })).toEqual({ ok: true, tauxHt: 4.16, base: 'cc' });
     expect(verifierTauxSaisi({ tauxHt: '4.5', base: 'hc' })).toEqual({ ok: true, tauxHt: 4.5, base: 'hc' });
-    expect(verifierTauxSaisi({ tauxHt: 0, base: 'cc' })).toEqual({ ok: true, tauxHt: 0, base: 'cc' });
+    expect(verifierTauxSaisi({ tauxHt: '100', base: 'cc' })).toEqual({ ok: true, tauxHt: 100, base: 'cc' });
   });
 
   it('vide, illisible, hors bornes, sans base : refusé, avec la raison', () => {
     expect(verifierTauxSaisi({ tauxHt: '', base: 'cc' })).toEqual({ ok: false, motif: 'Le taux de gestion est obligatoire (ex. 4,5).' });
     expect(verifierTauxSaisi({ tauxHt: '4,5 %', base: 'cc' }).ok).toBe(false);
-    expect(verifierTauxSaisi({ tauxHt: '101', base: 'cc' })).toEqual({ ok: false, motif: 'Le taux de gestion doit être compris entre 0 et 100 %.' });
+    /* 🔴 (Arno, 13/12/2026) « taux > 0 et ≤ 100 » : 0 est refusé, comme au-delà de 100. */
+    expect(verifierTauxSaisi({ tauxHt: '101', base: 'cc' })).toEqual({ ok: false, motif: 'Le taux de gestion doit être supérieur à 0 et au plus de 100 %.' });
+    expect(verifierTauxSaisi({ tauxHt: 0, base: 'cc' })).toEqual({ ok: false, motif: 'Le taux de gestion doit être supérieur à 0 et au plus de 100 %.' });
+    expect(verifierTauxSaisi({ tauxHt: '-1', base: 'cc' }).ok).toBe(false);
     expect(verifierTauxSaisi({ tauxHt: '4,5' })).toEqual({ ok: false, motif: 'La base doit être « charges comprises » ou « hors charges ».' });
     expect(verifierTauxSaisi(null).ok).toBe(false);
   });
@@ -89,5 +92,24 @@ describe('🔴 le taux PROPOSÉ quand rien n’est fixé : la dernière décisio
   });
   it('sans taux du bien ni location précédente : WIPPIMMO, puis le réglage', () => {
     expect(choisirTauxPropose({ bien: null, bienPlusRecent: false, precedente: null, wippimmo: 6, reglage })).toEqual({ tauxHt: 6, base: 'cc', origine: 'wippimmo' });
+  });
+});
+
+describe('🔴🔴 Arno (13/12/2026) — « Nouveau bien » en gestion : le taux et sa base, obligatoires, 4,5 % HT sur le loyer charges incluses par défaut', () => {
+  it('le repli (si le réglage de l’agence n’a pas pu être lu) : 4,5 % HT, charges comprises ; les deux choix de la « Base de calcul », mot pour mot', () => {
+    expect(TAUX_GESTION_REPLI).toEqual({ tauxHt: 4.5, base: 'cc' });
+    expect(LIBELLE_BASE_CALCUL).toEqual({ cc: 'Loyer charges comprises', hc: 'Loyer hors charges' });
+  });
+  it('la règle de la création : location seule → aucun ; en gestion depuis l’écran → obligatoire et lisible ; l’ancien contrat → facultatif', () => {
+    expect(tauxALaCreation({ enGestion: false, tauxGestion: { tauxHt: '4,5', base: 'cc' }, exiger: true })).toEqual({ etat: 'aucun' });
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: { tauxHt: '4,16', base: 'hc' }, exiger: true })).toEqual({ etat: 'ok', tauxHt: 4.16, base: 'hc' });
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: undefined, exiger: true })).toEqual({ etat: 'refus', motif: 'Le taux de gestion est obligatoire (ex. 4,5).' });
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: { tauxHt: '', base: 'cc' }, exiger: true }).etat).toBe('refus');
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: { tauxHt: '0', base: 'cc' }, exiger: true }))
+      .toEqual({ etat: 'refus', motif: 'Le taux de gestion doit être supérieur à 0 et au plus de 100 %.' });
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: { tauxHt: '4,5' }, exiger: true }))
+      .toEqual({ etat: 'refus', motif: 'La base doit être « charges comprises » ou « hors charges ».' });
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: undefined, exiger: false })).toEqual({ etat: 'aucun' });
+    expect(tauxALaCreation({ enGestion: true, tauxGestion: { tauxHt: '0', base: 'cc' }, exiger: false }).etat).toBe('refus');
   });
 });

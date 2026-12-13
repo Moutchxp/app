@@ -13,7 +13,8 @@ import { sortirDuPortefeuille } from './portefeuilleRepo';
 import { avecMail } from './mailPortefeuilleRepo';
 import { resumeDuBien } from './resumeBienRepo';
 import { enregistrerTauxDuBien, refusTauxDuBien } from './ligneTauxGestionRepo';
-import type { LigneTauxGestion } from './tauxGestionBien';
+import { verifierTauxSaisi, type LigneTauxGestion } from './tauxGestionBien';
+import { tauxBienDisponible } from './tauxGestionBienSchema';
 import { GROUPES_FICHE, type ValeursEncart } from './encartBien';
 import { withTransaction } from '../db/client';
 import { digicodesUnifiesDisponibles, RefusDigicode } from '../gestion/digicodesRepo';
@@ -204,7 +205,15 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
   /* 🔴🔴 (Arno, 13/12/2026) LE TAUX DE GESTION DU BIEN (« Modifier » de la carte) : contrôlé AVANT toute écriture — un bien qui n'est pas en
      gestion, une annexe rattachée, une saisie illisible : refus, rien n'est écrit. Absent de la saisie : le taux n'est pas touché. */
   const tauxSaisi = brut.tauxGestion !== undefined && brut.tauxGestion !== null ? brut.tauxGestion : null;
-  if (tauxSaisi !== null) {
+  /* 🔴🔴 (Arno, 13/12/2026) AU PASSAGE EN GESTION (« Statut du bien » → « En gestion ») : le taux et sa base sont OBLIGATOIRES — mêmes règles qu'à
+     la création. Vérifiés ici, avant toute écriture ; écrits JUSTE APRÈS la transition (④), par le même chemin que la ligne de la fiche (le bail en
+     cours, ou la ligne du bien sans locataire, 555) — le bien est alors en gestion. Sans la 555, rien n'est écrit (une saisie jamais perdue). */
+  const passageEnGestion = s.statut !== null && s.statut.vers === 'en_gestion';
+  if (passageEnGestion) {
+    const vp = verifierTauxSaisi(tauxSaisi);
+    if (!vp.ok) return { etat: 'refus', motif: `Taux de gestion : ${vp.motif}` };
+    if (!(await tauxBienDisponible())) return { etat: 'sans_schema' };
+  } else if (tauxSaisi !== null) {
     const r = await refusTauxDuBien(id, tauxSaisi);
     if (r !== null) return { etat: 'refus', motif: r };
   }
@@ -247,7 +256,7 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
   }
   // 🔴🔴 (Arno, 13/12/2026) le taux de gestion : par son chemin unique (le bail en cours, ou la ligne du bien sans locataire), journalisé
   let tauxFait = false;
-  if (tauxSaisi !== null) {
+  if (tauxSaisi !== null && !passageEnGestion) {
     const r = await enregistrerTauxDuBien(id, tauxSaisi, auteur, 'à « Modifier le bien »');
     if (r.etat !== 'ok') {
       const motif = r.etat === 'refus' ? r.motif : 'Le taux de gestion n’a pas pu être enregistré.';
@@ -336,6 +345,12 @@ export async function modifierFicheEntiere(id: number, brut: Record<string, unkn
     if (d.mail && !d.mail.ignore && !d.mail.envoye) notes.push(`Statut enregistré, mais le mail de portefeuille n’est pas parti : ${d.mail.motif ?? 'raison inconnue'}.`);
     if (d.drive) notes.push(d.drive.ok ? 'Le dossier Drive du bien a été déplacé dans l’arbre de son nouveau statut.'
       : `Statut enregistré, mais le dossier Drive n’a pas été déplacé : ${d.drive.motif ?? 'le Drive n’a pas répondu'}. « Déplacer maintenant » (sur la fiche) le rejoue.`);
+    // 🔴🔴 (Arno, 13/12/2026) le passage en gestion fait : son taux de gestion, par le chemin unique (journalisé)
+    if (passageEnGestion && tauxSaisi !== null) {
+      const t = await enregistrerTauxDuBien(id, tauxSaisi, auteur, 'au passage en gestion (« Modifier le bien »)');
+      if (t.etat !== 'ok') return partiel(`Le bien est passé en gestion, mais son taux de gestion n’a pas été enregistré : ${t.etat === 'refus' ? t.motif : 'la base n’a pas répondu'}.`);
+      notes.push('Taux de gestion enregistré.');
+    }
   }
   return { etat: 'ok', data: { changements, notes } };
 }

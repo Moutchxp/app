@@ -8,9 +8,10 @@ import { choisirAdresseBan } from './choisirAdresseEssai';
 
 /**
  * 🔴🔴 Arno (13/12/2026) — « Il faut pouvoir le faire pour tous les biens que l'on rentre (chaque bien indépendamment, avec un taux par défaut à
- * 4,5 % HT). » « Nouveau bien », « En gestion » : le TAUX DE GESTION dans la ligne du mandat de gestion, pré-rempli au réglage de l'agence
- * (4,5 % HT, charges comprises), modifiable ; envoyé avec le bien ; jamais pour un bien en location seule ; vidé : il manque. Les VRAIS
- * composants, routes simulées : rien n'est écrit.
+ * 4,5 % HT). » 🔴🔴 Puis (13/12/2026, soir) : « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec par
+ * défaut un taux à 4,5 % HT sur le loyer charges incluses. » « Nouveau bien », « En gestion » : la ligne « Taux de gestion * » JUSTE SOUS le mandat
+ * de gestion, pré-remplie au réglage de l'agence (repli 4,5 % HT, loyer charges comprises — même si la lecture du réglage échoue), modifiable ;
+ * envoyée avec le bien ; jamais pour un bien en location seule ; vidée ou à 0 : elle manque. Les VRAIS composants, routes simulées : rien n'est écrit.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ etat: 'ok', data }) }) as unknown as Response;
@@ -35,16 +36,14 @@ const clic = async (el: Element) => { await act(async () => { el.dispatchEvent(n
 const saisir = async (el: HTMLInputElement, v: string) => {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); });
 };
-/** La liste verte de la base : ouvrir, puis cliquer l'option. */
-const choisir = async (el: HTMLElement, v: string) => {
-  await clic(el);
-  await clic(el.closest('.lch')!.querySelector(`[data-option="${v}"]`)!);
-};
+/** 🔴 (13/12/2026) la « Base de calcul » : deux boutons. */
+const baseBouton = (b: 'cc' | 'hc') => ligne('gestion').querySelector(`[data-base-calcul="${b}"]`) as HTMLButtonElement;
 const bloc = () => container.querySelector('[data-question-gestion="bien"]') as HTMLElement;
 const bouton = (mot: 'En gestion' | 'Location seule') => [...bloc().querySelectorAll('.loc-oui-non button')].find((b) => b.textContent?.replace('✓ ', '') === mot) as HTMLButtonElement;
 const ligne = (s: 'gestion' | 'transaction') => bloc().querySelector(`[data-mandat-ligne="${s}"]`) as HTMLElement;
 const taux = () => ligne('gestion').querySelector('[data-taux-gestion-saisie]') as HTMLInputElement;
 const baseTaux = () => ligne('gestion').querySelector('[data-taux-gestion-base]') as HTMLElement;
+const ligneTaux = () => ligne('gestion').querySelector('[data-taux-gestion-ligne]') as HTMLElement | null;
 const barre = () => container.querySelector('[data-collant] .loc-manques')?.textContent ?? '';
 const soumettre = async () => {
   await act(async () => { (container.querySelector('[data-collant] button[type="submit"]') as HTMLButtonElement).click(); }); await validerSansEnvoyer();
@@ -59,19 +58,33 @@ const rendre = async () => {
   await clic([...container.querySelectorAll('[data-copropriete] button')].find((b) => b.textContent?.replace('✓ ', '') === 'Non')!);
 };
 
-describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion, 4,5 % HT par défaut', () => {
-  it('dans la ligne du mandat de gestion, sous le n° et la date : PRÉ-REMPLI à 4,5 % HT, charges comprises', async () => {
+describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion et sa base, OBLIGATOIRES, 4,5 % HT sur le loyer charges incluses par défaut', () => {
+  /** Arno (13/12/2026) : « lorsque j'ai cliqué sur Gestion, la ligne qui demande le taux de gestion et le statut charges incluses ou non ne s'est pas affichée. » */
+  it('dès « En gestion » : la ligne « Taux de gestion * », JUSTE SOUS « Mandat de gestion (facultatif) », pré-remplie à 4,5 % HT, « Loyer charges comprises »', async () => {
     await rendre();
     await clic(bouton('En gestion'));
-    expect([...ligne('gestion').querySelectorAll('label')].map((l) => l.firstChild?.textContent))
-      .toEqual(['N° de mandat', 'Date de signature', 'Taux de gestion (% HT)']);
-    expect(baseTaux().getAttribute('aria-labelledby')).not.toBeNull();
-    expect(document.getElementById(baseTaux().getAttribute('aria-labelledby')!)?.textContent).toBe('Base des honoraires');
-    expect([taux().value, baseTaux().getAttribute('data-valeur'), baseTaux().textContent]).toEqual(['4,5', 'cc', 'Charges comprises']);
+    const encarts = [...ligne('gestion').querySelectorAll('fieldset.lmd-champs')];
+    expect(encarts.map((f) => f.querySelector('legend')?.textContent)).toEqual(['Mandat de gestion (facultatif)', 'Taux de gestion *']);
+    expect([...encarts[0].querySelectorAll('label')].map((l) => l.firstChild?.textContent)).toEqual(['N° de mandat', 'Date de signature']);
+    expect(ligneTaux()?.querySelector('label')?.firstChild?.textContent).toBe('Taux de gestion (% HT)');
+    expect(document.getElementById(baseTaux().getAttribute('aria-labelledby')!)?.textContent).toBe('Base de calcul');
+    expect([taux().value, baseTaux().getAttribute('data-valeur')]).toEqual(['4,5', 'cc']);
+    expect([baseBouton('cc').textContent, baseBouton('hc').textContent]).toEqual(['✓ Loyer charges comprises', 'Loyer hors charges']);
+    expect([baseBouton('cc').getAttribute('aria-pressed'), baseBouton('hc').getAttribute('aria-pressed')]).toEqual(['true', 'false']);
     expect(barre()).toBe('Tout l’obligatoire est renseigné.');
   });
 
-  it('envoyé avec le bien, tel quel ou modifié (« 4,16 », hors charges)', async () => {
+  it('visible quel que soit « Oui, loué / Non, vide »', async () => {
+    await rendre();
+    await clic(bouton('En gestion'));
+    for (const choix of ['oui', 'non']) {
+      await clic(container.querySelector(`[data-rentre-occupe-choix="${choix}"]`)!);
+      expect(ligneTaux()).not.toBeNull();
+      expect(taux().value).toBe('4,5');
+    }
+  });
+
+  it('envoyé avec le bien, tel quel ou modifié (« 4,16 », loyer hors charges)', async () => {
     await rendre();
     await clic(bouton('En gestion'));
     await soumettre();
@@ -80,34 +93,51 @@ describe('🔴🔴 « Nouveau bien » en gestion : le taux de gestion, 4,5 % HT 
     await rendre();
     await clic(bouton('En gestion'));
     await saisir(taux(), '4,16');
-    await choisir(baseTaux(), 'hc');
+    await clic(baseBouton('hc'));
+    expect([baseBouton('hc').textContent, baseTaux().getAttribute('data-valeur')]).toEqual(['✓ Loyer hors charges', 'hc']);
     await soumettre();
     expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: true, tauxGestion: { tauxHt: 4.16, base: 'hc' } });
   });
 
-  it('un bien en LOCATION SEULE n’a pas de taux de gestion : rien n’est envoyé', async () => {
+  it('« Location seule » : pas de ligne (sans objet), rien d’envoyé', async () => {
     await rendre();
     await clic(bouton('Location seule'));
+    expect(ligne('gestion').getAttribute('data-ouverte')).toBe('non');
+    expect(ligne('transaction').querySelector('[data-taux-gestion-ligne]')).toBeNull();
     await soumettre();
     expect(posts).toHaveLength(1);
     expect(posts[0]).not.toHaveProperty('tauxGestion');
   });
 
-  it('vidé ou illisible : il MANQUE (« Reste à renseigner »), rien n’est envoyé', async () => {
-    await rendre();
-    await clic(bouton('En gestion'));
-    await saisir(taux(), '');
-    expect(barre()).toMatch(/Le taux de gestion est obligatoire/);
-    await soumettre();
-    expect(posts.filter((p) => p.action === 'creer-bien')).toEqual([]);
+  it('vidé, illisible ou à 0 : il MANQUE (« Reste à renseigner »), rien n’est envoyé', async () => {
+    for (const v of ['', 'quatre', '0']) {
+      await rendre();
+      await clic(bouton('En gestion'));
+      await saisir(taux(), v);
+      expect(barre()).toMatch(v === '0' ? /supérieur à 0/ : /Le taux de gestion est obligatoire/);
+      await soumettre();
+      expect(posts.filter((p) => p.action === 'creer-bien')).toEqual([]);
+      act(() => { root.unmount(); }); root = createRoot(container); document.body.querySelectorAll('[data-modale-issue]').forEach((m) => m.closest('.mis-voile')?.remove());
+    }
   });
 
-  it('sans la migration 555 (« disponible: false ») : pas de champ, rien d’envoyé — la proposition de toujours au premier bail', async () => {
-    defaut = { disponible: false, tauxHt: 0, base: 'cc' };
+  it('🔴 le réglage illisible (lecture refusée, réponse d’un serveur périmé, migration 555 absente) : la ligne est LÀ quand même, au repli 4,5 % HT, charges comprises', async () => {
+    for (const lu of [{ disponible: false, tauxHt: 0, base: 'cc' }, { proprietaires: [], locataires: [], biens: [], tronque: false }, null]) {
+      defaut = lu;
+      await rendre();
+      await clic(bouton('En gestion'));
+      expect([taux().value, baseTaux().getAttribute('data-valeur')]).toEqual(['4,5', 'cc']);
+      await soumettre();
+      expect(posts.at(-1)).toMatchObject({ action: 'creer-bien', enGestion: true, tauxGestion: { tauxHt: 4.5, base: 'cc' } });
+      act(() => { root.unmount(); }); root = createRoot(container); document.body.querySelectorAll('[data-modale-issue]').forEach((m) => m.closest('.mis-voile')?.remove());
+      posts = [];
+    }
+  });
+
+  it('un autre réglage de l’agence (4,2 % HT, hors charges) : pré-rempli à ce réglage', async () => {
+    defaut = { disponible: true, tauxHt: 4.2, base: 'hc' };
     await rendre();
     await clic(bouton('En gestion'));
-    expect(ligne('gestion').querySelector('[data-taux-gestion-saisie]')).toBeNull();
-    await soumettre();
-    expect(posts[0]).not.toHaveProperty('tauxGestion');
+    expect([taux().value, baseTaux().getAttribute('data-valeur')]).toEqual(['4,2', 'hc']);
   });
 });

@@ -29,8 +29,9 @@ import { verifierMandat, sorteDuBien } from './mandatBien';
 import { enregistrerMandatDans } from './mandatBienRepo';
 // 🔴 Arno (26/10/2026, 430) — « Le bien est-il loué au moment de la prise en gestion ? » (module PUR).
 import { dateFr, verifierRentreOccupe } from './rentreOccupe';
-import { verifierTauxSaisi } from './tauxGestionBien';
+import { tauxALaCreation } from './tauxGestionBien';
 import { ecrireTauxALaCreation } from './tauxGestionBienRepo';
+import { tauxBienDisponible } from './tauxGestionBienSchema';
 import { adresseDuLot, digicodeImmeubleDisponible, enregistrerDigicodeDans, lireDigicodeAdresse, lireDigicodeDuLot } from './digicodeImmeubleRepo';
 import { digicodesUnifiesDisponibles, RefusDigicode } from '../gestion/digicodesRepo';
 import { ecrireDigicodesDuBien, rattacherAnnexeALaCopropriete, rattacherBienALaCoproprieteDeSonAdresse, realignerBatimentDuBien } from '../gestion/digicodesBienRepo';
@@ -260,7 +261,7 @@ export async function creerProprietairesEtBien(o: CartesProprietaires, s: Saisie
   if (!(await familleAUneCarteComplete('proprietaire', cartes, existants))) return { etat: 'refus', motif: MOTIF_PREMIERE_CARTE };
   const prepa = await verifierEtPreparerCartes(o, cartes);
   if (!prepa.ok) return { etat: 'refus', motif: prepa.motif };
-  const r = await creerBienInterne({ ...s, proprietaireIds: existants, nouveauxProprietaires: prepa.preparees }, auteur);
+  const r = await creerBienInterne({ ...s, proprietaireIds: existants, nouveauxProprietaires: prepa.preparees }, auteur, { exigerTauxGestion: true });
   if (r.etat === 'ok') for (const p of prepa.preparees) await apresCreationPersonne(p);
   return r;
 }
@@ -321,7 +322,7 @@ export async function creerBienComplet(s: SaisieBienComplete, auteur: Auteur): P
  * `confirmeDoublon` (« Créer quand même ») passe. La route de l'écran appelle CELLE-CI.
  */
 export function creerBienVerifie(s: SaisieBienComplete, auteur: Auteur): Promise<IssueBien | IssueDoublon | IssueMandatAConfirmer> {
-  return creerBienInterne(s, auteur);
+  return creerBienInterne(s, auteur, { exigerTauxGestion: true });
 }
 
 async function creerBienInterne(s: SaisieBien & {
@@ -339,9 +340,12 @@ async function creerBienInterne(s: SaisieBien & {
   /** 🔴 Arno (26/10/2026, 430) — loué au moment de la prise en gestion (Oui / Non) et, si Oui, la date du mandat de gestion. */
   entreOccupe?: unknown;
   dateMandat?: unknown;
-  /** 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion ({ tauxHt, base }) ; absent : rien n'est écrit (la proposition de toujours). */
+  /** 🔴🔴 Arno (13/12/2026) — le taux de gestion d'un bien en gestion ({ tauxHt, base }) ; OBLIGATOIRE depuis l'écran (`exigerTauxGestion`). */
   tauxGestion?: unknown;
-}, auteur: Auteur):
+}, auteur: Auteur,
+  /** 🔴🔴 (Arno, 13/12/2026) les deux routes de l'écran (« Nouveau bien », « Nouveau propriétaire » + bien) EXIGENT le taux d'un bien en gestion ;
+      l'ancien contrat (`creerBienComplet`) le garde facultatif. */
+  options: { exigerTauxGestion?: boolean } = {}):
   Promise<Issue<{ logementId: number; annexes: number[]; contacts: number; contactsRefus: string | null; syndicRefus: string | null; agRefus: string | null; entretienRefus: string | null;
     mandatRefus?: string | null }> | IssueDoublon | IssueMandatAConfirmer> {
   if (!(await bienCompletDisponible()) || !(await familleDisponible())) return { etat: 'sans_schema' };
@@ -367,10 +371,15 @@ async function creerBienInterne(s: SaisieBien & {
   const vm = verifierMandat(s.mandat);
   if (!vm.ok) return { etat: 'refus', motif: vm.motif };
   const mandatChoisi = vm.mandat !== null && vm.mandat.sorte === sorteDuBien(typeof s.enGestion === 'boolean' ? s.enGestion : true) ? vm.mandat : null;
-  /* 🔴🔴 Arno (13/12/2026) — « chaque bien indépendamment, avec un taux par défaut à 4,5 % HT » : le TAUX DE GESTION d'un bien EN GESTION
-     (le champ pré-rempli au réglage de l'agence), vérifié avant toute écriture ; un bien en location seule n'en a pas (ignoré). */
-  const vt = v.enGestion && s.tauxGestion !== undefined && s.tauxGestion !== null ? verifierTauxSaisi(s.tauxGestion) : null;
-  if (vt !== null && !vt.ok) return { etat: 'refus', motif: vt.motif };
+  /* 🔴🔴 Arno (13/12/2026) — « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec par défaut un taux à 4,5 %
+     HT sur le loyer charges incluses. » Le TAUX DE GESTION et sa BASE d'un bien EN GESTION, vérifiés avant toute écriture : depuis l'écran,
+     OBLIGATOIRES (absents, illisibles, nuls ou au-delà de 100 % : refus, rien n'est écrit) — et sans la migration 555, où ils s'écrivent, rien
+     n'est créé (une saisie n'est jamais perdue en silence). Un bien en location seule n'en a pas (ignoré). */
+  const exigeTaux = options.exigerTauxGestion === true;
+  const tc = tauxALaCreation({ enGestion: v.enGestion, tauxGestion: s.tauxGestion, exiger: exigeTaux });
+  if (tc.etat === 'refus') return { etat: 'refus', motif: tc.motif };
+  if (tc.etat === 'ok' && exigeTaux && !(await tauxBienDisponible())) return { etat: 'sans_schema' };
+  const vt = tc.etat === 'ok' ? { ok: true as const, tauxHt: tc.tauxHt, base: tc.base } : null;
   /* 🔴 Arno (26/10/2026, 430) — RENTRÉ OCCUPÉ : vérifié avant toute écriture. Oui ⇒ la gestion entre dans le suivi à la DATE DU MANDAT
      (date d'effet de la transition de création, `statut_bien_depuis`) ; cette date est aussi celle du mandat de gestion des propriétaires
      (le champ existant, migration 397) quand elle n'y est pas déjà saisie. Non ⇒ rien ne change (la date de création de la fiche). */

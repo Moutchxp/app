@@ -28,6 +28,12 @@ const lireStatutBien = vi.fn();
 vi.mock('../gestion/statutBienRepo', () => ({ lireStatutBien: (...a: unknown[]) => lireStatutBien(...a) }));
 const transition = vi.fn(async (..._a: unknown[]) => ({ etat: 'ok', data: { lots: [7, 31], avertissement: null }, drive: { ok: true, motif: null } }) as unknown);
 vi.mock('../gestion/statutBienSuites', () => ({ transitionStatutAvecSuites: (...a: unknown[]) => transition(...a) }));
+/* 🔴🔴 (Arno, 13/12/2026) le taux de gestion : son chemin unique (simulé) et la sonde de la 555 */
+const enregistrerTauxDuBien = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({ etat: 'ok', data: { change: true, avant: '—', apres: '4,5 % HT — sur charges comprises' } }));
+const refusTauxDuBien = vi.fn<(...a: unknown[]) => Promise<string | null>>(async () => null);
+vi.mock('./ligneTauxGestionRepo', () => ({ enregistrerTauxDuBien: (...a: unknown[]) => enregistrerTauxDuBien(...a), refusTauxDuBien: (...a: unknown[]) => refusTauxDuBien(...a) }));
+const sonde555 = { oui: true };
+vi.mock('./tauxGestionBienSchema', () => ({ tauxBienDisponible: async () => sonde555.oui }));
 const { lireFicheEntiere, modifierFicheEntiere, versionDuBien } = await import('./ficheBienEntiereRepo');
 const { gestesPour } = await import('../gestion/statutBien');
 
@@ -41,7 +47,8 @@ const COMPLEMENTS = { typeLogement: 'appartement', meuble: false, nombrePieces: 
   entretiens: [], idFiscal: null, chargesCopro: null, agApplicable: true, assurancePno: null, pnoDateAnniversaire: null };
 
 beforeEach(() => {
-  for (const f of [modifierBien, modifierEncartBien, journaliser, ajouterAnnexesCompletes, detacherAnnexe, sortirDuPortefeuille, transition]) f.mockClear();
+  for (const f of [modifierBien, modifierEncartBien, journaliser, ajouterAnnexesCompletes, detacherAnnexe, sortirDuPortefeuille, transition, enregistrerTauxDuBien, refusTauxDuBien]) f.mockClear();
+  sonde555.oui = true;
   fiche.mockResolvedValue({ etat: 'ok', data: { bien: { ...BIEN }, complements: { ...COMPLEMENTS }, annexes: [{ ...CAVE }, { ...SORTIE }] } });
   lireStatutBien.mockResolvedValue({ disponible: true, lotId: 7, statut: 'en_gestion', depuis: '2019-03-01', suitLot: null, gestes: gestesPour('en_gestion'), archiveLe: null });
   modifierEncartBien.mockResolvedValue({ etat: 'ok', data: { changements: [] } });
@@ -146,5 +153,54 @@ describe('🔴 chaque partie par le geste qui l’écrivait déjà', () => {
     const l = await lue();
     await modifierFicheEntiere(7, { version: l.version, valeurs: l.encart.valeurs, annexes: [{ ...l.annexes[0] }, { ...l.annexes[0], id: 999, etage: '-3' }] }, AUTEUR, 'Gestion');
     expect(ecritures()).toBe(0);
+  });
+});
+
+describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION : le taux et sa base, OBLIGATOIRES, écrits juste après la transition', () => {
+  const versGestion = async (tauxGestion: unknown) => {
+    lireStatutBien.mockResolvedValue({ disponible: true, lotId: 7, statut: 'location_seule', depuis: '2024-01-01', suitLot: null, gestes: gestesPour('location_seule'), archiveLe: null });
+    const l = await lue();
+    return modifierFicheEntiere(7, { version: l.version, valeurs: { ...l.encart.valeurs }, annexes: [{ ...l.annexes[0] }],
+      statut: { vers: 'en_gestion', effetLe: '2026-12-13', motif: '', mandat: null }, ...(tauxGestion === undefined ? {} : { tauxGestion }) }, AUTEUR, 'Location');
+  };
+
+  it('sans taux, ou à 0 : refusé AVANT toute écriture, la raison dite', async () => {
+    expect(await versGestion(undefined)).toEqual({ etat: 'refus', motif: 'Taux de gestion : Le taux de gestion est obligatoire (ex. 4,5).' });
+    expect(await versGestion({ tauxHt: '0', base: 'cc' })).toEqual({ etat: 'refus', motif: 'Taux de gestion : Le taux de gestion doit être supérieur à 0 et au plus de 100 %.' });
+    expect(ecritures()).toBe(0);
+    expect(enregistrerTauxDuBien).not.toHaveBeenCalled();
+  });
+
+  it('sans la migration 555 (où il s’écrit) : rien n’est écrit (une saisie n’est jamais perdue en silence)', async () => {
+    sonde555.oui = false;
+    expect(await versGestion({ tauxHt: '4,5', base: 'cc' })).toEqual({ etat: 'sans_schema' });
+    expect(ecritures()).toBe(0);
+  });
+
+  it('avec le taux : la transition, PUIS le taux par son chemin unique (le bien est alors en gestion) ; la note le dit', async () => {
+    const r = await versGestion({ tauxHt: '4,16', base: 'hc' });
+    expect(r.etat).toBe('ok');
+    expect(transition).toHaveBeenCalledTimes(1);
+    expect(enregistrerTauxDuBien.mock.calls[0]).toEqual([7, { tauxHt: '4,16', base: 'hc' }, AUTEUR, 'au passage en gestion (« Modifier le bien »)']);
+    expect(transition.mock.invocationCallOrder[0]).toBeLessThan(enregistrerTauxDuBien.mock.invocationCallOrder[0]);
+    expect(refusTauxDuBien).not.toHaveBeenCalled();
+    if (r.etat !== 'ok') throw new Error();
+    expect(r.data.notes).toContain('Taux de gestion enregistré.');
+  });
+
+  it('la transition refusée : le taux n’est pas écrit', async () => {
+    transition.mockResolvedValueOnce({ etat: 'refus', motif: 'Le bien est déjà « En gestion ».' });
+    const r = await versGestion({ tauxHt: '4,5', base: 'cc' });
+    expect(r.etat).toBe('refus');
+    expect(enregistrerTauxDuBien).not.toHaveBeenCalled();
+  });
+
+  it('un taux modifié SANS passage en gestion : le chemin d’avant (contrôlé, puis écrit avant le statut)', async () => {
+    const l = await lue();
+    const r = await modifierFicheEntiere(7, { version: l.version, valeurs: { ...l.encart.valeurs }, annexes: [{ ...l.annexes[0] }], statut: null,
+      tauxGestion: { tauxHt: '4,16', base: 'cc' } }, AUTEUR, 'Location');
+    expect(r.etat).toBe('ok');
+    expect(refusTauxDuBien).toHaveBeenCalledTimes(1);
+    expect(enregistrerTauxDuBien.mock.calls[0]).toEqual([7, { tauxHt: '4,16', base: 'cc' }, AUTEUR, 'à « Modifier le bien »']);
   });
 });

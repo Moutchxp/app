@@ -49,7 +49,7 @@ import { QuestionEnGestion } from './QuestionEnGestion';
 import { LignesMandat } from './LignesMandat';
 import type { SaisieTauxGestion } from './ChampsTauxGestion';
 import type { BaseHonoraires } from '../../../../lib/gestion/honorairesGestion';
-import { mentionOrigineTaux, motTauxGestion, tauxChange, tauxPourSaisie, verifierTauxSaisi } from '../../../../lib/location/tauxGestionBien';
+import { mentionOrigineTaux, motTauxGestion, TAUX_GESTION_REPLI, tauxChange, tauxPourSaisie, verifierTauxSaisi } from '../../../../lib/location/tauxGestionBien';
 // 🔴 Arno (26/10/2026, 430) — « Le bien est-il loué au moment de la prise en gestion ? » et l'enchaînement vers le locataire en place.
 import { CSS_RENTRE_OCCUPE, QuestionRentreOccupe } from './QuestionRentreOccupe';
 import { lienLocataireEnPlace, manquesRentreOccupe } from '../../../../lib/location/rentreOccupe';
@@ -376,13 +376,16 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
      La date du mandat est le champ EXISTANT « Mandat de gestion — date de signature » (hors continuité, où ce champ n'existe pas). */
   const [entreOccupe, setEntreOccupe] = useState<boolean | null>(null);
   const schemaOccupe = useLecture<boolean>(modification === undefined ? 'rentreOccupeDisponible' : null);
-  /* 🔴🔴 Arno (13/12/2026) — « chaque bien indépendamment, avec un taux par défaut à 4,5 % HT » : à la création d'un bien EN GESTION, le taux de
-     gestion pré-rempli au réglage de l'agence (lu une fois) ; sans la migration 555, pas de champ (le bail suivant prendra la proposition). */
-  const lectureTauxDefaut = useLecture<{ disponible: boolean; tauxHt: number; base: BaseHonoraires }>(modification === undefined ? 'tauxGestionDefaut' : null);
-  const tauxDefaut = lectureTauxDefaut.etat.etat === 'ok' && lectureTauxDefaut.etat.data?.disponible === true ? lectureTauxDefaut.etat.data : null;
+  /* 🔴🔴 Arno (13/12/2026) — « Lorsque l'on rentre un nouveau bien en gestion, ces 2 informations sont obligatoires, avec par défaut un taux à 4,5 %
+     HT sur le loyer charges incluses. » Le TAUX ET SA BASE, montrés DÈS « En gestion » (création), et au PASSAGE en gestion (« Modifier ») :
+     pré-remplis au réglage de l'agence quand il est lu, au repli (4,5 % HT, charges comprises) sinon — le champ ne dépend plus de cette lecture
+     (le 13/12, un serveur de recette périmé ne la rendait pas : le champ manquait). */
+  const lectureTauxDefaut = useLecture<{ disponible: boolean; tauxHt: number; base: BaseHonoraires }>('tauxGestionDefaut');
+  const reglageTaux = lectureTauxDefaut.etat.etat === 'ok' && lectureTauxDefaut.etat.data?.disponible === true ? lectureTauxDefaut.etat.data : TAUX_GESTION_REPLI;
+  const tauxDefautSaisie: SaisieTauxGestion = { tauxHt: tauxPourSaisie(reglageTaux.tauxHt), base: reglageTaux.base };
   const [tauxCreationSaisi, setTauxCreationSaisi] = useState<SaisieTauxGestion | null>(null);
-  const tauxCreation: SaisieTauxGestion | null = tauxCreationSaisi ?? (tauxDefaut === null ? null : { tauxHt: tauxPourSaisie(tauxDefaut.tauxHt), base: tauxDefaut.base });
-  const tauxCreationVerifie = tauxCreation === null ? null : verifierTauxSaisi(tauxCreation);
+  const tauxCreation: SaisieTauxGestion = tauxCreationSaisi ?? tauxDefautSaisie;
+  const tauxCreationVerifie = verifierTauxSaisi(tauxCreation);
   const occupeDisponible = schemaOccupe.etat.etat === 'ok' && schemaOccupe.etat.data === true;
 
   // Les propriétaires arrivés de « Créer un nouveau propriétaire » : déjà rattachés, modifiables (retirables).
@@ -624,6 +627,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const tauxVerifie = tauxActuel === null || tauxSaisi === null || transition !== null ? null : verifierTauxSaisi(tauxSaisi);
   const refusTaux = tauxVerifie !== null && !tauxVerifie.ok ? tauxVerifie.motif : null;
   const tauxModifie = tauxActuel !== null && tauxVerifie !== null && tauxVerifie.ok && tauxChange(tauxActuel, tauxVerifie) ? tauxVerifie : null;
+  /* 🔴🔴 (Arno, 13/12/2026) LE PASSAGE EN GESTION (« Statut du bien » → « En gestion ») : les mêmes champs, les mêmes règles qu'à la création — le
+     taux et sa base, pré-remplis au réglage, OBLIGATOIRES ; envoyés avec la transition ; dans le récapitulatif ; illisibles : refusés avant tout envoi. */
+  const passageEnGestion = modification !== undefined && transition !== null && transition.vers === 'en_gestion';
+  const [tauxPassageSaisi, setTauxPassageSaisi] = useState<SaisieTauxGestion | null>(null);
+  const tauxPassage: SaisieTauxGestion | null = passageEnGestion ? tauxPassageSaisi ?? tauxDefautSaisie : null;
+  const tauxPassageVerifie = tauxPassage === null ? null : verifierTauxSaisi(tauxPassage);
+  const refusTauxPassage = tauxPassageVerifie !== null && !tauxPassageVerifie.ok ? tauxPassageVerifie.motif : null;
   /** Les valeurs de l'import WIPPIMMO que l'encart affiche quand la Location est vide : DITES au-dessus des champs vides, jamais recopiées. */
   const importesModif: string[] = (() => {
     const imp = modification?.importe;
@@ -673,8 +683,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       ...(etageConfirme('etage', b.etage) ? { etageConfirme: true } : {}), ...(digicodeConfirme() ? { digicodeConfirme: true } : {}),
       ...(mandatBienChange && sorteMandatBien !== null && mandatBienSaisi !== null
         ? { mandatBien: { sorte: sorteMandatBien, numero: (mandatBienSaisi.numero ?? '').trim(), signeLe: mandatBienSaisi.signeLe ?? '' } } : {}),
-      // 🔴🔴 (Arno, 13/12/2026) le taux de gestion du bien, seulement s'il change
+      // 🔴🔴 (Arno, 13/12/2026) le taux de gestion du bien, seulement s'il change ; au passage en gestion, toujours (obligatoire)
       ...(tauxModifie !== null ? { tauxGestion: { tauxHt: tauxModifie.tauxHt, base: tauxModifie.base } } : {}),
+      ...(tauxPassageVerifie !== null && tauxPassageVerifie.ok ? { tauxGestion: { tauxHt: tauxPassageVerifie.tauxHt, base: tauxPassageVerifie.base } } : {}),
       ...(pvEnAttente.length > 0 ? { pvAg: pvEnAttente } : {}),
       // 🔴 (« Adresses uniformisées », lot 3) ce que l'écran dit d'une adresse TOUCHÉE (une adresse non touchée part sans : jamais requalifiée)
       // (la confirmation « sans numéro » y est par l'état : la contre-validation sépare la fenêtre de l'envoi)
@@ -703,7 +714,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     cle: 'tauxGestion', champ: 'Taux de gestion',
     avant: `${motTauxGestion(tauxActuel)}${mentionOrigineTaux(tauxActuel.origine) === null ? '' : ` (${mentionOrigineTaux(tauxActuel.origine)})`}`,
     apres: motTauxGestion(tauxModifie) }];
-  const changementsModif = modification === undefined || saisieModif === null ? [] : [...changementsFiche(modification.lecture, saisieModif), ...changementsDigi, ...changementsPv, ...changementsMandat, ...changementsTaux, ...changementsTf];
+  const changementsTauxPassage: ChangementFiche[] = tauxPassageVerifie === null || !tauxPassageVerifie.ok ? [] : [{
+    cle: 'tauxGestion', champ: 'Taux de gestion (passage en gestion)', avant: '—', apres: motTauxGestion(tauxPassageVerifie) }];
+  const changementsModif = modification === undefined || saisieModif === null ? [] : [...changementsFiche(modification.lecture, saisieModif), ...changementsDigi, ...changementsPv, ...changementsMandat, ...changementsTaux, ...changementsTauxPassage, ...changementsTf];
   const conflit = modification !== undefined && enregistre === null && modification.versionDistante !== null && modification.versionDistante !== modification.lecture.version;
   useAvertissementSortie(modification !== undefined && enregistre === null && changementsModif.length > 0);
   const annulerModification = (): void => {
@@ -757,6 +770,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (modification === undefined || saisieModif === null || enCours.current || enregistre !== null) return;
     // 🔴🔴 (Arno, 13/12/2026) un taux de gestion illisible : refusé AVANT tout (rien n'est envoyé ; le champ dit pourquoi)
     if (refusTaux !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: `Taux de gestion : ${refusTaux}` }); return; }
+    if (refusTauxPassage !== null) { setIssue({ sorte: 'erreur', cause: 'champs', motif: `Taux de gestion : ${refusTauxPassage}` }); return; }
     /* 🔴🔴 (Arno, 05/12/2026) un bien existant incomplet ne BLOQUE plus sa modification (surface Carrez/Boutin, copropriété, paiement des charges, le
        04/12/2026) : la modale « Il manque des informations » le dit, le fait remplir sur place ou demander au propriétaire. */
     // La Gestion (sans `complement`) : l'écran d'avant, inchangé — « Aucune modification », puis les obligations du 04/12/2026 refusent l'enregistrement.
@@ -904,7 +918,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     ...(obligations.copropriete !== undefined ? [['copropriete', obligations.copropriete]] : []),
     ...entreesBase.filter(([k]) => k === 'enGestion'),
     // 🔴🔴 (Arno, 13/12/2026) un bien en gestion : son taux de gestion lisible (pré-rempli à 4,5 % HT ; vidé ou illisible, il manque)
-    ...(modification === undefined && enGestionSaisi === true && tauxCreationVerifie !== null && !tauxCreationVerifie.ok ? [['tauxGestion', tauxCreationVerifie.motif]] : []),
+    ...(modification === undefined && enGestionSaisi === true && !tauxCreationVerifie.ok ? [['tauxGestion', tauxCreationVerifie.motif]] : []),
     ...Object.entries(questionOccupe ? manquesRentreOccupe({ enGestion: enGestion ?? true, disponible: occupeDisponible, entreOccupe, dateMandat: dateMandatVue }) : {}),
   ]);
   /** ce que la modification exige aussi (les autres manques n'y sont qu'une information) */
@@ -1100,7 +1114,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         return (m.numero ?? '').trim() !== '' || m.signeLe !== null ? { mandat: { sorte, numero: (m.numero ?? '').trim(), signeLe: m.signeLe ?? '' } } : {};
       })() : {}),
       // 🔴🔴 (Arno, 13/12/2026) le taux de gestion d'un bien EN GESTION (pré-rempli au réglage de l'agence), sur la ligne du bien
-      ...(enGestionSaisi === true && tauxCreationVerifie !== null && tauxCreationVerifie.ok
+      ...(enGestionSaisi === true && tauxCreationVerifie.ok
         ? { tauxGestion: { tauxHt: tauxCreationVerifie.tauxHt, base: tauxCreationVerifie.base } } : {}),
       // 🔴 25/10/2026 — seuls les champs du chemin CHOISI partent (ceux des autres familles sont retirés de l'envoi).
       logement: restreindreAuChemin({ ...b, syndicId: syndic === null ? '' : String(syndic.id), famille, typeLogement: type, typeLocal, parkingSituation, parkingType, meuble, ascenseur, digicode,
@@ -1667,7 +1681,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           <BlocStatutModification numero={n('gestion')} lu={modification.lecture.statut} mandat={modification.lecture.mandat} valeur={transition} onChange={setTransition}
             mandatBien={sorteMandatBien === null || mandatBienLu === null || mandatBienSaisi === null ? null
               : { sorte: sorteMandatBien, valeur: mandatBienSaisi, lu: mandatBienLu, onChange: setMandatBienSaisi }}
-            taux={tauxActuel === null || tauxSaisi === null ? null : { actuel: tauxActuel, valeur: tauxSaisi, onChange: setTauxSaisi, refus: refusTaux }} />
+            taux={tauxActuel === null || tauxSaisi === null ? null : { actuel: tauxActuel, valeur: tauxSaisi, onChange: setTauxSaisi, refus: refusTaux }}
+            tauxPassage={tauxPassage === null ? null : { valeur: tauxPassage, onChange: setTauxPassageSaisi, refus: refusTauxPassage }} />
           {modification.blocApres?.(n('gestion') + 1)}
         </>
       ) : (
@@ -1676,7 +1691,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           onChoix={setEnGestion}>{manqueDe('enGestion')}
           <LignesMandat enGestion={enGestionSaisi} mandats={mandats} notes={notesMandat}
             onChange={(sorte, m) => { mandatTouche.current[sorte] = true; setMandats((x) => ({ ...x, [sorte]: m })); }}
-            taux={tauxCreation === null ? null : { valeur: tauxCreation, onChange: setTauxCreationSaisi, refus: signale('tauxGestion') ? manque.tauxGestion ?? null : null }} />
+            taux={{ valeur: tauxCreation, onChange: setTauxCreationSaisi, refus: signale('tauxGestion') ? manque.tauxGestion ?? null : null }} />
           {questionOccupe && <QuestionRentreOccupe valeur={entreOccupe} onChoix={choisirOccupe} dateMandat={dateMandatVue} onDateMandat={poserDateMandat}
             disponible={occupeDisponible} aujourdhui={aujourdhui} memeQueMandat manque={<>{manqueDe('entreOccupe')}{manqueDe('dateMandat')}</>} />}</QuestionEnGestion>
       )}

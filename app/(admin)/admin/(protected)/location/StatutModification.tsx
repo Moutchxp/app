@@ -19,7 +19,7 @@ import type { TauxDuBien } from '../../../../lib/location/tauxGestionBien';
  * futur), un motif facultatif, le mandat proposé facultatif. Ce qu'elle fera du dossier Drive est DIT (`LIBELLE_DESTINATION`) :
  * le mécanisme existant le déplace, rien d'autre. Une annexe rattachée suit son bien principal : aucun choix, la fiche le dit.
  */
-export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, mandatBien = null, taux = null }: {
+export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, mandatBien = null, taux = null, tauxPassage = null }: {
   numero: number;
   lu: StatutLu | null;
   mandat: { sorte: 'gestion' | 'transaction'; lignes: string[] } | null;
@@ -35,6 +35,11 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
    * dessous. `null` : pas de champ. Caché quand un changement de statut est choisi (le taux n'est alors pas envoyé).
    */
   taux?: { actuel: TauxDuBien; valeur: SaisieTauxGestion; onChange: (v: SaisieTauxGestion) => void; refus: string | null } | null;
+  /**
+   * 🔴🔴 (Arno, 13/12/2026) AU PASSAGE EN GESTION (la transition choisie mène à « En gestion ») : le taux de gestion et sa base, OBLIGATOIRES,
+   * pré-remplis au réglage de l'agence — les mêmes champs, les mêmes règles que « Nouveau bien ». `null` : pas de passage en gestion choisi.
+   */
+  tauxPassage?: { valeur: SaisieTauxGestion; onChange: (v: SaisieTauxGestion) => void; refus: string | null } | null;
 }) {
   const id = useId();
   if (lu === null) return null;
@@ -115,6 +120,12 @@ export function BlocStatutModification({ numero, lu, mandat, valeur, onChange, m
                     <input value={m.numero ?? ''} maxLength={80} onChange={(e) => poserMandat({ numero: e.target.value === '' ? null : e.target.value })} /></label>
                   <label className="sdb-champ">Date de signature
                     <input type="date" value={m.signeLe ?? ''} onChange={(e) => poserMandat({ signeLe: e.target.value === '' ? null : e.target.value })} /></label>
+                </fieldset>
+              )}
+              {tauxPassage !== null && (
+                <fieldset className="sdb-mandat" data-taux-gestion-passage="">
+                  <legend>Taux de gestion <span className="loc-oblig">*</span></legend>
+                  <ChampsTauxGestion valeur={tauxPassage.valeur} onChange={tauxPassage.onChange} refus={tauxPassage.refus} classeChamp="sdb-champ" />
                 </fieldset>
               )}
               <p className="sdb-rappel">Les mails du bien ne bougent pas : il les garde tous, quel que soit son statut.</p>

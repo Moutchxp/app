@@ -61,7 +61,9 @@ describe('🔴 « Bien en gestion ? » → la ligne du mandat', () => {
     expect(ouvertes()).toEqual(['gestion']);
     expect(ligne('gestion').querySelector('legend')?.textContent).toBe('Mandat de gestion (facultatif)');
     expect(ligne('gestion').compareDocumentPosition(bouton('En gestion')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    expect([...ligne('gestion').querySelectorAll('label')].map((l) => l.firstChild?.textContent)).toEqual(['N° de mandat', 'Date de signature']);
+    /* 🔴 (Arno, 13/12/2026) l'encart du mandat garde ses deux champs facultatifs ; la ligne « Taux de gestion » (obligatoire) le suit, juste dessous. */
+    expect([...ligne('gestion').querySelectorAll('fieldset.lmd-champs:not(.lmd-taux) label')].map((l) => l.firstChild?.textContent)).toEqual(['N° de mandat', 'Date de signature']);
+    expect(ligne('gestion').querySelector('[data-taux-gestion-ligne] legend')?.textContent).toBe('Taux de gestion *');
     await clic(bouton('Location seule'));
     expect(ouvertes()).toEqual(['transaction']);
     expect(ligne('transaction').querySelector('legend')?.textContent).toBe('Mandat de transaction locative (facultatif)');

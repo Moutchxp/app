@@ -535,3 +535,65 @@ describe('🔴🔴 Arno (13/12/2026) — le TAUX DE GESTION, modifiable dans « 
     expect(q('[data-taux-gestion-bien]')).toBeNull();
   });
 });
+
+describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION dans « Modifier » : le taux et sa base, mêmes champs, mêmes règles que « Nouveau bien »', () => {
+  const SEULE: LectureFiche = { ...LECTURE, mandat: null, tauxGestion: { gere: false, annexeDe: null, taux: null, modifiable: false },
+    statut: { statut: 'location_seule', depuis: '2024-01-01', gestes: gestesPour('location_seule'), disponible: true, suitLot: null } };
+  const contre = () => [...document.querySelectorAll('[data-contre-validation] li')].map((l) => l.textContent);
+
+  it('« En gestion » choisi : la ligne « Taux de gestion * », pré-remplie à 4,5 % HT, loyer charges comprises ; dans le récapitulatif ; envoyée avec la transition', async () => {
+    lecture = SEULE;
+    await ouvrir();
+    expect(q('[data-taux-gestion-passage]')).toBeNull();
+    await clic('[data-statut-vers="en_gestion"]');
+    const f = q('[data-taux-gestion-passage]') as HTMLElement;
+    expect(f.querySelector('legend')?.textContent).toBe('Taux de gestion *');
+    expect((f.querySelector('[data-taux-gestion-saisie]') as HTMLInputElement).value).toBe('4,5');
+    expect(f.querySelector('[data-taux-gestion-base]')?.getAttribute('data-valeur')).toBe('cc');
+    expect(f.querySelector('[data-base-calcul="cc"]')?.textContent).toBe('✓ Loyer charges comprises');
+    await clic('[data-valider-modification]');
+    expect(contre()).toContain('Taux de gestion (passage en gestion) : — → 4,5 % HT — sur charges comprises');
+    await clic('[data-confirmer-modification]');
+    expect(posts()).toHaveLength(1);
+    const corps = JSON.parse(String(posts()[0].init?.body));
+    expect(corps.saisie.statut).toMatchObject({ vers: 'en_gestion' });
+    expect(corps.saisie.tauxGestion).toEqual({ tauxHt: 4.5, base: 'cc' });
+  });
+
+  it('modifié (« 4,16 », loyer hors charges) : envoyé tel quel', async () => {
+    lecture = SEULE;
+    await ouvrir();
+    await clic('[data-statut-vers="en_gestion"]');
+    await saisir(q('[data-taux-gestion-passage] [data-taux-gestion-saisie]') as HTMLInputElement, '4,16');
+    await clic('[data-taux-gestion-passage] [data-base-calcul="hc"]');
+    await clic('[data-valider-modification]');
+    await clic('[data-confirmer-modification]');
+    expect(JSON.parse(String(posts()[0].init?.body)).saisie.tauxGestion).toEqual({ tauxHt: 4.16, base: 'hc' });
+  });
+
+  it('vidé ou à 0 : refusé AVANT tout envoi, la raison dite sous le champ et dans la fenêtre', async () => {
+    for (const [v, motif] of [['', 'Le taux de gestion est obligatoire (ex. 4,5).'], ['0', 'Le taux de gestion doit être supérieur à 0 et au plus de 100 %.']]) {
+      lecture = SEULE; appels = [];
+      await ouvrir();
+      await clic('[data-statut-vers="en_gestion"]');
+      await saisir(q('[data-taux-gestion-passage] [data-taux-gestion-saisie]') as HTMLInputElement, v);
+      expect(q('[data-taux-gestion-passage] [data-taux-gestion-refus]')?.textContent).toBe(motif);
+      await clic('[data-valider-modification]');
+      expect(modale()?.textContent).toContain(`Taux de gestion : ${motif}`);
+      expect(posts()).toHaveLength(0);
+      act(() => root.unmount()); document.body.innerHTML = ''; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    }
+  });
+
+  it('revenir à « Ne pas changer » : la ligne se retire, aucun taux n’est envoyé', async () => {
+    lecture = SEULE;
+    await ouvrir();
+    await clic('[data-statut-vers="en_gestion"]');
+    await clic('[data-statut-vers="inchange"]');
+    expect(q('[data-taux-gestion-passage]')).toBeNull();
+    await saisir(commentaire(), 'Après.');
+    await clic('[data-valider-modification]');
+    await clic('[data-confirmer-modification]');
+    expect(JSON.parse(String(posts()[0].init?.body)).saisie).not.toHaveProperty('tauxGestion');
+  });
+});
