@@ -4,7 +4,8 @@
 > puis dans la nuit du 11/12 (quatre champs obligatoires, « i » rouge, bulle sous le « i », boutons et en-têtes rouges, historique
 > déplié), puis le matin du 11/12 (correction : la fiche du bien s'ouvre de nouveau sur l'événement sélectionné ; puis l'ouverture
 > ordinaire d'une fiche, comme avant 5799e663), puis l'après-midi du 11/12 (Location : la ligne du propriétaire dans le suivi des
-> préavis), puis le 13/12 (mise en production de `a9031490` : § 5.6, § 5.7 et § 6). Entre le 05/12 et
+> préavis), puis le 13/12 (mise en production de `a9031490` : § 5.6, § 5.7 et § 6 ; puis l'après-midi, Gestion : chaque événement
+> clôturé sur une ligne dans l'Historique des événements, § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -503,6 +504,8 @@ comme « Nouveau message » et « Créer un événement » ; identique dans Chro
 **Point 6 — `5799e663` : l'Historique des événements déplié.**
 - À l'ouverture de la fiche, le repli est ouvert et chaque événement clos déplié (périodes, frise en lecture seule, « Rouvrir »).
 - On replie à la main ; ce qui est replié le reste quand le bloc se relit ; un événement qui vient d'être clos arrive déplié.
+- 🔴 **Remplacé le 13/12/2026 pour les événements CLÔTURÉS** (demande d'Arno) : chacun y est désormais une ligne repliée, dépliée au clic ;
+  le repli « Historique des événements (N) », lui, reste ouvert. Voir plus bas, « Lot du 13/12/2026 (après-midi) ».
 - Dans « Historique du bien », les lignes « Événement en cours … » ne se replient pas : rien à y déplier. Les replis « Historique
   des locataires » et « Historique des tâches » ne sont pas touchés.
 
@@ -669,6 +672,53 @@ Gestion « Préavis » vérifiée ; lint inchangé. Recette : 10 biens à préav
 plusieurs. `npm test` (second passage, 11/12, 13h48) : 2 122 fichiers verts, 31 357 tests, 21 ignorés, 0 erreur de types ; `npm run
 verif:build` vert (13h51 : Turbopack 50 s, webpack 74 s, migrations rejouées 11 s) ; `/admin/login` rend 200, ni « Module not found » ni
 « Build Error ».
+
+### Lot du 13/12/2026 (après-midi) — Historique des événements : chaque événement clôturé sur UNE ligne, dépliable (Gestion)
+
+Demande d'Arno, mot pour mot : « lorsque l'on ouvre un historique de bien, la frise du ou des événements en cours sont ouvertes par défaut (ok
+c'est ce que je veux), par contre les événements qui sont clôturés doivent être affichés sur une seule ligne dans la catégorie historique et non
+ouverts comme c'est le cas actuellement. Donc mettre tous les événements clôturés sur une seule ligne et en cliquant dessus on peut ouvrir la
+frise construite à l'époque pour la visualiser, avec la possibilité de rouvrir l'événement si besoin, si jamais l'événement doit être
+réactivé. » Cela remplace, pour les clos seuls, le dépliage par défaut de `5799e663` ; les événements en cours ne changent pas.
+
+**`b0ff90ed`** — fiche du bien, bloc « Historique des événements (N) » (`EvenementsDuBien.tsx`) :
+- le repli reste visible et OUVERT à l'arrivée (décision du 10/12, inchangée) ;
+- chaque événement clôturé y est une ligne REPLIÉE, du plus récemment ouvert au plus ancien (`ordreHistorique`, inchangé) : flèche ▸, titre,
+  référence GES, catégorie, « du … au … » (de la PREMIÈRE ouverture à la DERNIÈRE clôture, toutes périodes comprises : `motDuAu`,
+  `historiqueEvenements.ts`, pur), « ouvert par … » ; une seule ligne (`white-space:nowrap`), coupée par « … » si elle est trop longue, texte
+  complet au survol (`title`, seulement replié) ; aux couleurs d'aujourd'hui (`.evb-item > .evb-tete` rouge, texte blanc, `.evb-item--clos`
+  à 0,85) — les règles ajoutées ne portent aucune couleur ;
+- un clic, ou Entrée / Espace (c'est un bouton), la déplie : à droite d'une flèche ▾, EXACTEMENT le bloc d'avant — en-tête (périodes,
+  réouvertures, « ouvert par »), « Période 1 — … », la frise de l'époque (« Créé par … » compris) en lecture seule, « Rouvrir » et la dernière
+  clôture ; un nouveau clic la replie ; plusieurs lignes à la fois ; ce qu'on a déplié le reste quand le bloc se relit ; un événement tout
+  juste clos arrive replié ;
+- « Rouvrir » : le geste qui existait déjà (lot du 23/10/2026) — bouton du bloc déplié, confirmation « Rouvrir cet événement ? », carte
+  « Réouverture » datée du jour par la route de la frise, relecture du bloc et de la fiche. Aucun nouveau mécanisme : le point 4 du prompt
+  (« si aucun geste de réouverture n'est accessible… arrête-toi ») n'a pas eu à jouer ;
+- arrivée par un événement visé CLÔTURÉ (écran Événements, « Clôturés ») : sa ligne est ajoutée aux dépliées et la fiche s'y pose en haut
+  (72 px), comme avant ; les autres clos restent repliés ;
+- déplier ou replier ne fait jamais défiler la page : la frise d'un clos garde le calage horizontal seul (`CALAGE_TOUJOURS_HORIZONTAL`,
+  `a356d3ec`) ;
+- état : de nouveau l'ensemble des événements DÉPLIÉS (`historiqueDeplies`, vide au départ — celui du 23/10), à la place de celui des
+  événements repliés à la main (`historiqueReplies`, 10/12). Seule la fiche du bien rend ce bloc (`Annuaire.tsx`) ; les classes `evb-*` ne
+  servent nulle part ailleurs.
+
+**Contrôles** : épreuves `historiqueLignesCloses.test.tsx` (12 : la ligne et son contenu, dans l'ordre ; repliée sans corps, sa frise pas lue ;
+« … » et survol ; les couleurs d'aujourd'hui, aucune ajoutée ; le dépliage complet, ▾, le repli ; un vrai bouton (clavier) ; plusieurs lignes ;
+« Rouvrir » identique — confirmation, carte, relecture, « Annuler » ne pose rien ; l'arrivée sur un clos visé ; aucun défilement de page ; en
+cours, repli et ligne de titre inchangés) et `motDuAu` (+1) ; reprises parce qu'elles figeaient le dépliage du 10/12 : `historiqueDeplie` (3),
+`EvenementsHistorique` (2), `FriseAvancement.test.ts` (2, texte du code), `ligneActionsEvenement` (1), `ouvrirFicheSurEvenement` (5 : les
+comptes de frises montées ; une seule pose, aucune frise qui tire la page, calage horizontal des clos, garde rendue au premier geste —
+inchangés). Sept défauts réintroduits dans un arbre jetable hors du projet (`git worktree`, retiré ensuite), tous attrapés. Banc sur le VRAI
+composant d'avant (`git show HEAD`, `.captures/historique-evenements-lignes/avant-code/`) : blocs en cours, ligne « ÉVÉNEMENTS N », repli et
+reste du bloc identiques à l'octet ; le bloc déplié d'un clos (corps et texte de l'en-tête) identique à celui d'avant. Recette
+(`.captures/historique-evenements-lignes/1-verif-lignes.mjs`), bien d'essai et lot 487 (regardé seulement), ordinateur et 390 px, clair et
+sombre : 35 constats sur 35 dans chaque combinaison (lignes repliées, « … », survol, flèches, clic et clavier sans défilement de page, deux
+lignes, « Rouvrir » ouvert puis annulé, arrivée à 72 px) ; « avant » / « après » : position de la page à l'ouverture identique (3 151 et
+1 808 px à l'ordinateur, 4 946 et 3 138 à 390 px), les 7 blocs en cours identiques à l'octet, chaque clos passé de 401-560 px à une ligne de
+46 px ; aucune écriture partie, aucune erreur de console ; lint inchangé (3 remarques déjà là avant). `npm test` (13/12, 13h35) : 2 123
+fichiers verts, 31 371 tests, 21 ignorés, 0 erreur de types — vert au premier passage. `npm run verif:build` vert (13/12, 13h38 : Turbopack 52 s, webpack 74 s, migrations rejouées 11 s) ; `/admin/login` rend 200, ni « Module
+not found » ni « Build Error ». Recette : bien d'essai 9990774, 5 en cours et 2 clos ; lot 487, 2 en cours et 1 clos.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -1007,12 +1057,15 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (13/12/2026, 12h)
+### Dépôt (13/12/2026, 14h)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (vérification finale de 12h12), qui suit **`5e30dc61`**.
-- `origin/main` = **`a9031490`** : Arno a poussé le 11/12 les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
-- **Commits NON POUSSÉS** : `5e30dc61` (passation de la mise en production du 13/12) et le commit `docs(passation)` de ce fichier
-  (vérification finale de 12h12) — soit 2 commits en avance sur `origin/main`.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`b0ff90ed`**.
+- `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
+  le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
+- **Commits NON POUSSÉS** :
+  - `b0ff90ed` (13/12, après-midi) : Historique des événements, chaque événement clôturé sur une ligne, dépliable (§ 3) ;
+  - le commit `docs(passation)` de ce fichier.
+- Soit **2 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1041,6 +1094,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - **Relancé par Arno à 12h12 : « ÉTAPE E RÉUSSIE », 85 OK, aucun KO** (journal complet : `.captures/maj/5-verifier-2026-12-13-1212.txt`).
   La relève y tourne depuis `releases/a9031490…` avec le nouveau programme : 2 ouvertures de session IMAP depuis son démarrage de 10h50
   (1 à 11h40), aucun redémarrage.
+- **N'est PAS en production** : `b0ff90ed` (13/12, après-midi — Historique des événements, une ligne par événement clôturé ; aucune
+  migration), ni les passations.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -1089,6 +1144,15 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Recette, admin/location, ordinateur et 390 px, clair et sombre : 10 constats sur 10 dans chaque combinaison ; vue Gestion « Préavis » ;
   copropriétaires vus en complétant la réponse dans le navigateur. Scripts, sorties, captures et banc : `.captures/location-proprietaire/`.
 
+### Contrôles de l'Historique des événements (`b0ff90ed` : une ligne par événement clôturé)
+
+- `npm test` (13/12, 13h35) : **2 123 fichiers verts**, 31 371 tests, 21 ignorés ; `tsc` : 0 erreur. Vert au premier passage.
+- `npm run verif:build` (13/12, 13h38) : Turbopack OK, `next build --webpack` OK, migrations rejouées sur une base vide OK ; `/admin/login`
+  rend 200 (preuve faite avec `node`).
+- Recette, Chrome sans fenêtre, bien d'essai et lot 487 (regardé seulement : « vus » et toute requête d'écriture arrêtés dans le navigateur),
+  ordinateur et 390 px, clair et sombre : 35 constats sur 35 dans chaque combinaison ; « Rouvrir » ouvert puis ANNULÉ, jamais confirmé.
+  Scripts, sorties, relevés, captures et banc : `.captures/historique-evenements-lignes/`.
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1102,6 +1166,9 @@ Après la mise en production du 13/12 :
 - Deux points ouverts au 11/12, à soumettre à Arno (§ 3) : le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons
   principaux) — garder, ou un rouge plus foncé en sombre ; le petit lot de la photo de la pré-visite (question 6 du premier lot).
 - Répondu le 11/12 : la pile de pastilles du suivi des préavis qui passe en taille normale quand la ligne le permet — **garder** (Arno).
+- **`b0ff90ed`** (Historique des événements, une ligne par événement clôturé) : push et mise en production quand Arno le décide — aucune
+  migration ; à la prochaine mise en production, les scripts `.captures/maj/1-` à `6-` sont à réaligner sur le nouveau HEAD (ils attendent
+  `a9031490`), et `5-verifier.sh` peut compter ses repères (`data-ligne-close`, `data-du-au`).
 
 ---
 
