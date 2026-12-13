@@ -164,16 +164,21 @@ describe('🔴🔴 ② la ligne orange « Événement en cours », sous l’en-t
   });
 
   /**
-   * 🔴 LA LIGNE DU MOTEUR, ELLE AUSSI. Elle nomme l'événement en cours sous les réglages de l'historique, et elle
-   * suit la même condition — un événement OUVERT.
+   * 🔴🔴 LA LIGNE DU MOTEUR A ÉTÉ RETIRÉE — À LA DEMANDE D'ARNO (13/12/2026). Elle nommait l'événement en cours en tête de
+   * « Historique du bien ». Arno : « Il y a deux historiques, il faut supprimer celui du bas » — le bloc « Événement(s) en
+   * cours » de la fiche montre déjà chaque événement en cours, avec sa frise. ⚠️ C'EST UN RETRAIT VOULU, ET NON UNE ABSENCE À
+   * « RÉTABLIR » : l'épreuve le dit, pour que personne ne la remette. Le CARTOUCHE ci-dessus et les CAPSULES des mails restent.
    */
-  it('🔴 le moteur affiche sa ligne « Événement en cours » quand il y en a un', () => {
-    expect(HISTO).toContain('const evenementOuvert = evenements.find((e) => e.ouvert) ?? null;');
-    expect(HISTO).toContain('<span className="hdb-evt-capsule">Événement en cours</span>');
+  it('🔴🔴 le moteur n’affiche plus sa ligne « Événement en cours » (retrait demandé par Arno, 13/12/2026)', () => {
+    expect(HISTO).not.toContain('hdb-evt-capsule');
+    expect(HISTO).not.toContain('const evenementOuvert = evenements.find((e) => e.ouvert) ?? null;');
+    expect(HISTO).toContain('« Il y a deux historiques, il faut supprimer celui du bas »');
   });
 });
 
-describe('🔴🔴 ③ les trois marques sont ORANGE, et le restent dans les deux thèmes', () => {
+/* (Arno, 13/12/2026) trois marques jusqu'au 13/12 ; la ligne du moteur a été retirée à sa demande (voir ②) : restent le cartouche et la
+   capsule d'un mail. */
+describe('🔴🔴 ③ les marques sont ORANGE, et le restent dans les deux thèmes', () => {
   /**
    * 🔴 LA FAMILLE AMBRE DU DÉPÔT (`--color-svv-amber-soft` + `--color-svv-amber`), celle des avertissements.
    * Aucune couleur en dur, et les deux jetons existent en Clair comme en Sombre.
@@ -185,7 +190,6 @@ describe('🔴🔴 ③ les trois marques sont ORANGE, et le restent dans les deu
   it.each([
     ['le cartouche de la fiche', ANNUAIRE, /\.ann-cartouche\{([^}]*)\}/],
     ['la capsule d’un mail', VIE, /\.vdb-capsule--evt\{([^}]*)\}/],
-    ['la ligne du moteur', HISTO, /\.hdb-evt-capsule\{([^}]*)\}/],
   ])('🔴 %s tire la paire ambre, et rien en dur', (_nom, src, motif) => {
     const regle = (src as string).match(motif as RegExp);
     expect(regle).not.toBeNull();
@@ -242,6 +246,7 @@ describe('🔴🔴 ④ une seule règle « événement ouvert », pour les deux 
     /* 🔴 ET LE MOT DE LA CAPSULE VIENT DÉSORMAIS DU MODULE PUR, partagé par les QUATRE écrans du lot
        MARQUES-EVENEMENT-EN-COURS — il n'est plus écrit dans le composant. */
     expect(VIE).toContain('motEvenementEnCours(ouverts.length)');
-    expect(HISTO).toContain('const evenementOuvert = evenements.find((e) => e.ouvert) ?? null;');
+    /* (Arno, 13/12/2026) la ligne du MOTEUR, et son « ouvert », ont été retirées à sa demande (voir ②) : reste la ligne de mail. */
+    expect(HISTO).not.toContain('const evenementOuvert = evenements.find((e) => e.ouvert) ?? null;');
   });
 });

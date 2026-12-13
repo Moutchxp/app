@@ -255,10 +255,14 @@ const ID_EVT_CLOS = 4;
    ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 describe('① le haut du bloc', () => {
-  it('🔴 le titre de l’ÉVÉNEMENT EN COURS est écrit (demande d’Arno)', async () => {
+  /* 🔴🔴 (Arno, 13/12/2026) « Il y a deux historiques, il faut supprimer celui du bas » : la ligne « Événement en cours EV-… — titre »
+     n'ouvre plus cette section — le bloc « Événement(s) en cours » de la fiche montre déjà l'événement en cours, avec sa frise.
+     CE QUE C'ÉTAIT : « le titre de l'ÉVÉNEMENT EN COURS est écrit (demande d'Arno) ». Le haut du bloc garde son titre et qui occupe. */
+  it('🔴🔴 la ligne de l’ÉVÉNEMENT EN COURS n’ouvre plus la section (retrait demandé par Arno, 13/12/2026)', async () => {
     await monter();
-    expect(texte()).toContain('Événement en cours');
-    expect(texte()).toContain('EV-2026-007 — Dégât des eaux');
+    expect(texte()).not.toContain('EV-2026-007 — Dégât des eaux');
+    expect(hote.querySelector('.hdb-evt')).toBeNull();
+    expect(texte()).toMatch(/^Historique du bien/);
   });
 
   /** 🔴🔴 LE VERROU, VU À L'ÉCRAN : la phrase vient du module pur, et elle ne peut pas dire « en place ». */

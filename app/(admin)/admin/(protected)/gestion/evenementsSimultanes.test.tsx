@@ -171,12 +171,15 @@ describe('🔴🔴 le cadre « Période » : choisir LEQUEL des événements', (
   };
   const segment = (mot: string) => [...hote.querySelectorAll('.hdb-seg')].find((x) => x.textContent?.trim() === mot) as HTMLButtonElement | undefined;
 
-  it('la ligne « Événement en cours » nomme TOUS les événements en cours du bien, une ligne chacun', async () => {
+  /* 🔴🔴 (Arno, 13/12/2026) « Il y a deux historiques, il faut supprimer celui du bas » : les lignes « Événement en cours GES-… » ne sont
+     plus en tête de « Historique du bien » — le bloc « Événement(s) en cours » de la fiche montre déjà chaque événement en cours, avec sa
+     frise. CE QUE C'ÉTAIT (10/12/2026) : une ligne par événement en cours, ici. */
+  it('🔴 plus aucune ligne « Événement en cours » en tête de l’historique du bien, même avec plusieurs événements en cours (Arno, 13/12/2026)', async () => {
     await monter();
-    const lignes = [...hote.querySelectorAll('.hdb-evt')].map((p) => p.querySelector('.hdb-evt-nom')?.textContent);
-    expect(lignes).toEqual([`${B.reference} — ${B.objet}`, `${A.reference} — ${A.objet}`]);
-    expect(hote.querySelectorAll('[data-autre-evenement-en-cours]')).toHaveLength(1);
-    for (const p of hote.querySelectorAll('.hdb-evt')) expect(p.querySelector('.hdb-evt-capsule')?.textContent).toBe('Événement en cours');
+    expect(hote.querySelectorAll('.hdb-evt, .hdb-evt-capsule, [data-autre-evenement-en-cours]')).toHaveLength(0);
+    /* le reste de la section est là : son titre, et le choix « Un événement » (éprouvé juste en dessous) */
+    expect(hote.querySelector('#hdb-titre')?.textContent).toMatch(/^Historique du bien/);
+    expect(segment('Un événement')).toBeDefined();
   });
 
   it('« Un événement » est actif, et sa liste propose les trois : les deux en cours d’abord, puis le clos', async () => {

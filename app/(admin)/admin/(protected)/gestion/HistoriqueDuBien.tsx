@@ -55,7 +55,6 @@ import {
 } from '../../../../lib/gestion/pieceDansLeDrive';
 import type { PieceARanger } from '../../../../lib/gestion/rangementDrive';
 import { dateHeureComplete, dateHeureCourte } from '../../../../lib/gestion/ecran';
-import { formaterDateIso } from '../../../../lib/gestion/annuaireRecherche';
 import { nettoyerObjet } from '../../../../lib/gestion/objet';
 /* 🔴🔴 LOT HISTORIQUE-BIEN-12, POINT 1 — « Sortir du suivi » : les mots et la liste des biens qui restent. */
 import {
@@ -2023,15 +2022,6 @@ export function HistoriqueDuBien({
     cartesLocataires, choixLocataire, evtsParLocataire, reglages.periode, maintenant,
   ), [cartesLocataires, choixLocataire, evtsParLocataire, reglages.periode, maintenant]);
 
-  const evenementOuvert = evenements.find((e) => e.ouvert) ?? null;
-  /**
-   * 🔴🔴 (Arno, 10/12/2026) « un seul et même bien peut avoir plusieurs événements en simultané » : la ligne « Événement en
-   * cours » n'en nommait qu'UN — le premier. Les AUTRES événements en cours du bien sont nommés à la suite, une ligne chacun,
-   * dans l'ordre de la liste (le plus récemment ouvert d'abord). Un seul événement en cours : rien ne change.
-   */
-  const autresEvenementsOuverts = evenementOuvert === null ? []
-    : evenements.filter((e) => e.ouvert && e.id !== evenementOuvert.id);
-
   /** Cocher ou décocher une personne. Les cases restent montées : le focus ne quitte pas celle qu'on vient de cliquer. */
   /**
    * ══ 🔴🔴 LOT PARTIES-LOCATAIRES-EXCLUSIF — LA MENTION DISCRÈTE, ET POURQUOI ELLE PASSE PAR UNE RÉFÉRENCE ═══════
@@ -2614,28 +2604,13 @@ export function HistoriqueDuBien({
         {etat.v === 'ok' && <span className="gst-compte">{etat.total}</span>}
       </h4>
 
-      {/* ══ 🔴 L'ÉVÉNEMENT EN COURS, EN TÊTE ════════════════════════════════════════════════════════════════════
-          Demande d'Arno : « si un événement est EN COURS, son titre ». C'est le contexte dans lequel on ouvre
-          cet historique neuf fois sur dix — l'écrire évite de le chercher dans la liste des périodes. */}
-      {evenementOuvert !== null && (
-        <p className="hdb-evt" role="status">
-          <span className="hdb-evt-capsule">Événement en cours</span>
-          <strong className="hdb-evt-nom">{evenementOuvert.reference} — {nettoyerObjet(evenementOuvert.objet)}</strong>
-          <span className="hdb-evt-date">
-            ouvert le {formaterDateIso((evenementOuvert.ouvertLe ?? '').slice(0, 10)) || 'date inconnue'}
-          </span>
-        </p>
-      )}
-      {/* 🔴🔴 (Arno, 10/12/2026) PLUSIEURS ÉVÉNEMENTS EN COURS SUR LE BIEN : les autres, à la suite, avec la même ligne. */}
-      {autresEvenementsOuverts.map((e) => (
-        <p className="hdb-evt" role="status" key={e.id} data-autre-evenement-en-cours="">
-          <span className="hdb-evt-capsule">Événement en cours</span>
-          <strong className="hdb-evt-nom">{e.reference} — {nettoyerObjet(e.objet)}</strong>
-          <span className="hdb-evt-date">
-            ouvert le {formaterDateIso((e.ouvertLe ?? '').slice(0, 10)) || 'date inconnue'}
-          </span>
-        </p>
-      ))}
+      {/* ══ 🔴🔴 (Arno, 13/12/2026) LES LIGNES « ÉVÉNEMENT EN COURS GES-… » NE SONT PLUS ICI — RETRAIT DEMANDÉ PAR ARNO ══════════
+          DEMANDE D'ARNO, mot pour mot : « Il y a deux historiques, il faut supprimer celui du bas » — les lignes « Événement en cours
+          GES-AAAA-NNNNNN — titre · ouvert le … » qui ouvraient cette section (une par événement en cours, depuis le 10/12). Le bloc
+          « Événement(s) en cours », juste au-dessus sur la fiche, montre déjà chaque événement en cours avec sa frise. Elles ne
+          servaient qu'à l'affichage (ni lien, ni filtre, ni navigation : vérifié avant le retrait) et n'existaient que sur la fiche du
+          bien (sur une fiche de personne, la liste des événements est vide). RIEN D'AUTRE NE BOUGE ICI : compteur, « Locataire en
+          place », PÉRIODE (« Un événement » compris), PARTIES, mails. ⚠️ Une absence voulue : ne pas les « rétablir ». */}
 
       {/* ══ 🔴🔴 QUI OCCUPE — ET « EN PLACE » NE S'ÉCRIT JAMAIS SUR UN LOGEMENT VACANT ══════════════════════════
           La phrase vient ENTIÈREMENT du module pur (`motLocataireDeLaPeriode`), et c'est là qu'elle est éprouvée :
@@ -4949,12 +4924,8 @@ ${CSS_FRISE_DU_BIEN}
 ${CSS_VIE_DU_BIEN}
 ${CSS_PIECES}
 .hdb{min-width:0}
-/* ── L'EVENEMENT EN COURS ── Le mot porte l'information, la capsule l'appuie. */
-.hdb-evt{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:0 0 .5rem;min-width:0}
-.hdb-evt-capsule{font-size:.68rem;font-weight:700;border-radius:999px;padding:.1rem .5rem;flex:0 0 auto;
-  background:var(--color-svv-amber-soft);color:var(--color-svv-amber);border:1px solid var(--color-svv-amber-soft)}
-.hdb-evt-nom{font-size:.88rem;color:var(--color-svv-ink);overflow-wrap:anywhere;min-width:0}
-.hdb-evt-date{font-size:.76rem;color:var(--color-svv-muted)}
+/* (Arno, 13/12/2026) les regles .hdb-evt (les lignes « Evenement en cours » en tete de cette section) sont retirees avec ces lignes,
+   a sa demande : une regle orpheline finit toujours par etre recablee. */
 .hdb-occupant{margin:0 0 .6rem;font-size:.85rem;color:var(--color-svv-ink);overflow-wrap:anywhere}
 
 /* ══ LE TABLEAU DE BORD — DES BANDES HORIZONTALES EMPILEES (lot HISTORIQUE-BIEN-2) ═══════════════════════════
