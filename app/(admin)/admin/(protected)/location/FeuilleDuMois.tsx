@@ -19,7 +19,7 @@ import { TVA as TVA_SUIVI } from '../../../../lib/transaction/modele';
 import { gliDepuisJanvier, margeFr, type GliPeriode } from '../../../../lib/location/suivi/margeGli';
 import {
   type ActiviteCalcul, type ActiviteLue, type GestionDepuisJanvier, totalDesIntermediaires, apporteurAffiche, apporteursEtColleguesDesMois, detailCollegue, type CascadeNegociateur, type LigneDetailCollegue,  LIBELLE_NATURE_BIEN, NATURES_BIEN, gestionDepuisJanvier, natureBienLoue, caLigne, collegueDeLigne, commissionApporteurDe, type ContexteCalcul, type DonneesTableau,
-  gestionDuMois, honorairesGestionMensuels, loyerChargesComprises, type LigneGestion, type MouvementGestion, NOMS_MOIS, primeDe, primeSaisieALaMain, STATUT_ARRIVEE, tauxAffichage,
+  gestionDuMois, honorairesGestionMensuels, loyerChargesComprises, type LigneGestion, motGestionDeLaLigne, type MouvementGestion, NOMS_MOIS, primeDe, primeSaisieALaMain, STATUT_ARRIVEE, tauxAffichage,
   commissionCollegueMensuelleDe, commissionCollegueSignatureDe, remunerationCollegueDe, dusParDossier,
 } from '../../../../lib/location/suivi/tableauBord';
 import {
@@ -856,7 +856,8 @@ function DetailLigne({ a, ctx, statutManuel, onRelire }: { a: ActiviteLue; ctx: 
     ['Date de signature', `${dateFr(a.dateSignature)}${a.dateSupposee ? ' (supposée : le 1er du mois)' : ''}`],
     ['Nature', LIBELLE_TYPE_ACTIVITE[a.type] ?? a.type],
     ['Type de bien', categorie === null ? '—' : LIBELLE_CATEGORIE_PRIME[categorie]],
-    ['Gestion', a.avecGestion ? 'avec' : 'sans'],
+    // 🔴🔴 Arno (13/12/2026, dossier ROFFI) — « avec — nouvelle gestion » quand la case « Nouvelle gestion » est cochée (elle disait « sans »).
+    ['Gestion', motGestionDeLaLigne(a)],
     ['Origine du contact', a.origineContact ? libelleOrigineContact(a.origineContact, a.origineContactPrecision) : <span className="loc-muet">à renseigner</span>],
     ['Apporteur', a.apporteurNom ?? '—'],
     ['Collègue', col === null ? '—' : aRat ? <span className="fdm-orange">à rattacher</span> : (col as { libelle: string }).libelle],

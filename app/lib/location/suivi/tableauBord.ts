@@ -493,6 +493,14 @@ export function natureBienLoue(a: ChampsNature & Pick<ActiviteCalcul, 'natureMan
   return natureBienCalculee(a);
 }
 
+/**
+ * 🔴🔴 (Arno, 13/12/2026, dossier ROFFI) LE CHAMP « GESTION » DU DÉTAIL D'UNE LIGNE : « avec — nouvelle gestion » quand la case « Nouvelle gestion »
+ * (nouveau mandat de gestion signé) est cochée ; « avec » pour la case « Relocation » ; « sans » sinon. Il ne lisait que la case « Relocation » :
+ * toute nouvelle gestion y disait « sans », alors que son statut disait « Nouvelle gestion » (les deux cases s'excluent). Affichage seul. PUR.
+ */
+export const motGestionDeLaLigne = (a: Pick<ActiviteCalcul, 'avecGestion' | 'mandatGestion'>): string =>
+  a.mandatGestion ? 'avec — nouvelle gestion' : a.avecGestion ? 'avec' : 'sans';
+
 /** Le statut CALCULÉ (les règles ci-dessus) : celui que la modale propose. PUR. */
 export function natureBienCalculee(a: ChampsNature): { nature: NatureBien; raison: string } {
   // 🔴 Arno (25/10/2026, 426) — une annexe louée (après la bascule) : une relocation, selon la gestion de son lot principal à la signature.

@@ -623,6 +623,26 @@ describe('🔴 « Outils de suivi » — le tableau de bord', () => {
       expect(container.querySelector('[data-edition-ligne]')).toBeNull();
     });
 
+    /* 🔴🔴 Arno (13/12/2026, dossier ROFFI) — « Dans le détail d'une ligne, “Gestion” affiche “avec — nouvelle gestion” quand la case “Nouvelle
+       gestion” est cochée (et reste juste pour les autres cas). » Il disait « sans » pour toute nouvelle gestion (il ne lisait que « Relocation »). */
+    it('🔴🔴 « Gestion » du détail : « avec — nouvelle gestion » (case Nouvelle gestion), « avec » (case Relocation), « sans » (aucune)', async () => {
+      const ids = sept.slice(0, 3).map((a) => String(a.id));
+      donnees = { ...donnees, activites: donnees.activites.map((a) => {
+        const i = ids.indexOf(String(a.id));
+        if (i === 0) return { ...a, avecGestion: false, mandatGestion: true };
+        if (i === 1) return { ...a, avecGestion: true, mandatGestion: false };
+        if (i === 2) return { ...a, avecGestion: false, mandatGestion: false };
+        return a;
+      }) };
+      await ouvrirSeptembre();
+      const lu: string[] = [];
+      for (const id of ids) {
+        await deplier(id);
+        lu.push(container.querySelector(`[data-detail-ligne="${id}"] [data-champ="Gestion"]`)?.textContent ?? '?');
+      }
+      expect(lu).toEqual(['avec — nouvelle gestion', 'avec', 'sans']);
+    });
+
     it('🔴 la pastille « BIEN » en tête de ligne, la légende avec ses comptes, la raison dans le panneau', async () => {
       const ids = sept.map((a) => String(a.id));
       donnees = { ...donnees, activites: donnees.activites.map((a) => {
