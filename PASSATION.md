@@ -32,7 +32,8 @@
 > (migrations 555 à 560, lancée par Arno) — § 5.6 et § 6 ; puis dans la nuit du 14 au 15/12, le relevé de nuit de la boîte professionnelle
 > (lecture seule, écoute de Mail lancée jusqu'à 10h30) et la veille des permis à UNE connexion IMAP par passe (recette) — § 3 et § 6 ; puis, vers
 > 23h, (A) le complément propriétaire : la réponse n'est plus perdue en silence (migration 561) et (B) le rythme de nuit de la relève (migration 562),
-> en recette — § 3 et § 6.
+> en recette — § 3 et § 6 ; puis vers minuit, la CAUSE établie par le relevé d'Arno (la minuterie de la Location a clos la demande n° 1 avant la
+> réponse : le décompte, qui ne manque jamais sur la fiche, passait pour obtenu) et corrigée en recette — `4fc4412b`, `9d085023` (migration 563) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1515,7 +1516,8 @@ travail des relèves effectives toutes les minutes. »
 - **A1 — le diagnostic de production, en lecture seule** : `.captures/maj/0-controle-complement-lecture-seule.sh` (une commande ssh ; la demande 1, ses
   jetons, son JOURNAL PUBLIC — chaque ouverture, envoi et refus —, ses réponses/pièces/mails, les droits de `svav_complement`, la fonction de la 560, le
   registre 558-560, les journaux de `svav-next` et de Caddy de 22h00 à 22h45 (jetons masqués), le stockage `location/complements/entrantes/`) ; `bash -n`
-  et essai de bout en bout sur ce Mac avec un faux ssh (SQL réel sur la recette, en lecture seule). **Pas encore lancé par Arno au moment du commit.**
+  et essai de bout en bout sur ce Mac avec un faux ssh (SQL réel sur la recette, en lecture seule). **Lancé par Arno le 14/12 à 23h50** (sortie :
+  `.captures/maj/0-controle-complement-lecture-seule.2026-12-14-2350.sortie.txt`) — la cause au point suivant.
   Ce que le code établit déjà : la page publique renvoyait LA PAGE NEUTRE à TOUT incident (envoi illisible, origine, champ ou pièce inattendus, dépôt
   refusé ou en ERREUR — cette dernière avalée sans trace), et `complement_public_journaliser` refusait en silence tout résultat hors de sa liste. Le cas
   exact (décompte + PDF, rôle et fonction 560) PASSE en recette (`envoiProprietaire.itest.ts`) : la cause est propre à la production et se lira dans le
@@ -1530,9 +1532,30 @@ travail des relèves effectives toutes les minutes. »
   `location_complement_contact` (ajout seul) + `complement_public_contact` — réglées dans Location › Paramètres › « Complément propriétaire » (le
   TÉLÉPHONE de la gestion n'existait nulle part : sans lui, l'e-mail seul ; défaut : l'adresse de gestion). Le jeton n'est toujours consommé qu'avec la
   réponse et ses pièces, dans la même transaction (553, 560 inchangées). Captures 390 px clair/sombre et 1280 px : `.captures/complement-envoi-sur/`.
-- **A3 — la demande n° 1 en production** : rien n'y est touché. Si le relevé A1 montre son jeton NON fermé (le cas attendu : le dépôt est atomique), rien à
-  remettre en état : après la mise en production, le même lien resservira. Jeton fermé sans réponse : « Redemander » depuis l'écran Compléments (un
-  nouveau lien) — aucun script.
+- **LA CAUSE, établie par le relevé A1 (journal public de la demande 1)** : 22h09:25 création (le bloc décompte SEUL) ; 22h10:22 et 22h10:29 deux
+  ouvertures du lien (ok) ; **22h11:07 `completee_agence`** puis 22h11:08 `classer` automatique (« Toutes les informations reçues ont été validées ») ;
+  22h11:20 `lecture_envoi : invalide` → « Ce lien n'est plus valide ». 22h11:07 = la 5e passe de la minuterie de la Location (toutes les 5 minutes, serveur
+  démarré à 21h46:07) : `reclasserDemandesOuvertes` tenait pour OBTENUE toute rubrique qui ne MANQUE pas sur la fiche ; le décompte (hors fiche) et les AGO
+  (redemandées chaque année) n'y manquent jamais → les deux rubriques marquées « complétées par l'agence », le jeton fermé (`completee`), la demande
+  classée — 13 secondes avant l'envoi. Ni la pièce, ni le rôle `svav_complement`, ni la fonction 560, ni le stockage : l'envoi s'est arrêté à la lecture
+  du lien (0 réponse, 0 pièce, aucun fichier déposé). **La production a TOUJOURS ce défaut** : toute demande qui ne porte QUE le décompte et/ou les AGO
+  (déjà connues, ou la prochaine) est close dans les 5 minutes ; dans une demande mêlée, ces rubriques sont marquées « complétées par l'agence » dès la
+  première passe (plus relancées). Ne pas en envoyer avant la mise en production de `4fc4412b`.
+- **`4fc4412b`** — (la cause) `resteADemander.ts` : le décompte et les AGO restent à demander tant que le propriétaire ne les a pas donnés, que l'agence ne
+  les a pas complétés (« Compléter ») ou, pour une AGO, que la fiche n'en a pas enregistré une DEPUIS la demande ; la prochaine AGO reste facultative après
+  une réponse ; une règle pour la minuterie, les gestes du suivi, les relances et le classement d'une réponse. « Redemander » et « Modifier les
+  informations demandées » prennent le calcul de la création (`demandablesEnBase`) : le décompte et les AGO n'en sont plus retirés sans un mot. Épreuve
+  `reclassementSansReponse.itest.ts` : la séquence exacte (ouverture, passe de la minuterie, envoi du décompte + PDF), ROUGE sur l'ancien code
+  (`{ completees: 1, classees: 1 }`), verte sur le nouveau.
+- **`9d085023`** — (la règle d'Arno : « Ce lien n'est plus valide » seulement pour un lien expiré ou déjà utilisé) un lien fermé autrement que par la
+  réponse a sa page : « Cette demande est close » ou « Ce lien a été remplacé par un lien plus récent » (une relance), datée, avec les coordonnées ; un
+  ENVOI sur un tel lien ou sur un lien expiré : « Vos informations n'ont pas pu être transmises au service gestion », la raison, quoi faire ; journalisé
+  (`echec_close`, `echec_remplace`, `echec_expire`) et signalé à gestion@. Migration **563** (additive, appliquée en recette : l'état d'un lien distingue
+  close / remplacé / expiré ; le journal public admet ces trois échecs). Captures : `.captures/complement-lien-ferme/`.
+- **A3 — la demande n° 1 en production** : rien n'y est touché, et **rien à remettre en état** (aucun script) : rien n'a été reçu ni écrit sur la fiche,
+  dans le Drive ou en mail ; seuls ses libellés sont faux (« Classée définitivement », « Toutes les informations reçues ont été validées », ses deux
+  rubriques « complétées par l'agence ») — le journal, en ajout seul, garde la vraie séquence. « Redemander » ne s'applique pas (elle est classée) : APRÈS la
+  mise en production de `4fc4412b`, une NOUVELLE demande de complément (le décompte) depuis la fiche du bien (lot 27) ; son lien d'avant ne sert plus.
 - **`29f5f786`** — (B) le rythme de nuit (module pur `app/lib/gestion/rythmeNuit.ts`, heure de Paris, changement d'heure compris) : relève Gestion — la
   nuit, une relève par créneau (21h30, 22h00…), complète, connexion fermée entre deux (`session.reposer`), un échec attend le créneau ; à 7h00, relève
   complète aussitôt, puis chaque minute ; veille — une lecture de la boîte par intervalle la nuit (`veille_boite_lecture`), ses quatre étapes de lecture
@@ -1904,14 +1927,15 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (nuit du 14 au 15/12/2026)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`29f5f786`** (B, rythme de nuit), **`9613f468`** (A, complément),
-  `ddf0e626` (passation), **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`9d085023`** (le lien fermé se dit tel, 563), **`4fc4412b`** (la cause :
+  la demande n'est plus close sans réponse), `ec7fa648` (passation), **`29f5f786`** (B, rythme de nuit), **`9613f468`** (A, complément), `ddf0e626`
+  (passation), **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **6 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786` et ce fichier. **Rien n'est poussé ; rien
-  de tout cela n'est en production** — seule la recette l'a, migrations **561 et 562** comprises (la production est à la 560). `07ecca39` n'a rien à
-  mettre en production : ses scripts se lancent depuis le Mac.
+- Soit **9 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023` et ce
+  fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations **561, 562 et 563** comprises (la production
+  est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2247,15 +2271,26 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` **VERT** (Turbopack 52 s, webpack 78 s ; migrations sur base vide : 551 appliquées, **560, 561, 562 rejouées sans erreur** —
   `.captures/verif-build/2026-12-14-2332-*`) ; `/admin/login` **200**. Aucune écriture en production, aucune commande ssh.
 
+### Contrôles du 15/12, après le relevé (`4fc4412b` : la cause ; `9d085023` : le lien fermé)
+
+- `4fc4412b` : `npm test` vert : **2 193 fichiers, 32 032 réussis**, 21 ignorés ; 0 erreur de type. `resteADemander.test.ts` (11) ; intégration, seule :
+  `reclassementSansReponse.itest.ts` **4/4** (recette, transaction annulée, `db/client` redirigé : une transaction de l'application = un point de
+  sauvegarde, tout BEGIN/COMMIT refusé) — rouge sur l'ancien code. Les itests du complément qui écrivent en base n'ont pas été lancés : aucun n'utilise le
+  décompte ni les AGO (règle inchangée pour eux).
+- `9d085023` : `npm test` vert : ****2 193 fichiers, 32 036 réussis**, 21 ignorés** ; 0 erreur de type. `pagePublique.test.ts` (+3), `echecsEnvoi.test.ts` (+1) ; intégration, seules :
+  `reclassementSansReponse.itest.ts` + `envoiProprietaire.itest.ts` **11/11** (rôle `svav_complement`, fonctions 563). 563 appliquée en recette (garde
+  `current_database()`). Pages capturées (390 px clair/sombre, 1280 px) : aucun débordement.
+- `npm run verif:build` : ****VERT** (Turbopack 52 s, webpack 78 s ; migrations sur base vide : 552 appliquées, **561, 562, 563 rejouées sans erreur** — `.captures/verif-build/2026-12-15-0020-*`)** ; `/admin/login` ****200**, ni « Build Error » ni « Module not found »**. Aucune écriture en production, aucune commande ssh.
+
 ### Prochaine action immédiate
 
 Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
-- **(A1) Le diagnostic du complément, en lecture seule, à lancer par Arno** :
-  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-controle-complement-lecture-seule.sh` — la sortie dit la cause exacte (le journal public
-  de la demande 1) et si son jeton est fermé ; puis la décision sur la demande 1 (A3).
+- **⚠️ En production, d'ici là : aucune demande de complément qui ne porte QUE le décompte et/ou les AGO** — la minuterie la clôt dans les 5 minutes
+  (la cause, § 3) ; dans une demande mêlée, ces rubriques passent « complétées par l'agence » dès la première passe.
 - **Une mise en production à décider par Arno** : `668bf3cc` (veille à une connexion), `9613f468` (complément, migration **561**), `29f5f786` (rythme de
-  nuit, migration **562**) — migrations additives, aucun réglage serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres ›
-  « Complément propriétaire ») ; le propriétaire de la demande 1 (ou Arno) renvoie sa réponse avec le même lien.
+  nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**) — migrations additives, aucun réglage
+  serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
+  (le décompte) depuis la fiche du bien (lot 27) — rien à remettre en état (§ 3, A3).
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
   nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
   bandwidth limits », 9 « Connection not available », 8 trous de 16,8 à 46,8 min, 4 alertes de la surveillance, résolues).
