@@ -30,7 +30,9 @@
 > la date connue de la COPROPRIÉTÉ en tête du bloc — et la notification sans doublon pour une demande sans créateur (Location) ; enfin les notes
 > « sur la fiche : … » retirées des cases AGO du sélecteur (Location) — § 2, § 3 et § 6) ; puis à 21h46, la MISE EN PRODUCTION de `5f96cfc8`
 > (migrations 555 à 560, lancée par Arno) — § 5.6 et § 6 ; puis dans la nuit du 14 au 15/12, le relevé de nuit de la boîte professionnelle
-> (lecture seule, écoute de Mail lancée jusqu'à 10h30) et la veille des permis à UNE connexion IMAP par passe (recette) — § 3 et § 6.
+> (lecture seule, écoute de Mail lancée jusqu'à 10h30) et la veille des permis à UNE connexion IMAP par passe (recette) — § 3 et § 6 ; puis, vers
+> 23h, (A) le complément propriétaire : la réponse n'est plus perdue en silence (migration 561) et (B) le rythme de nuit de la relève (migration 562),
+> en recette — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1501,6 +1503,44 @@ permis à UNE seule connexion IMAP par passe, sans changer ce qu'elle relève. �
   - Le faux serveur local (`fauxServeurImap.fixture.ts`) accepte une liste de dossiers FACULTATIVE (dont « Sent ») ; sans elle, rien ne change.
 - Contrôles : voir § 6 (« Contrôles de la nuit du 14 au 15/12 »).
 
+### Nuit du 14 au 15/12/2026 (vers 23h) — (A) complément propriétaire : réponse perdue en production ; (B) rythme de nuit de la relève (recette)
+
+Arno, mot pour mot, (A) : « j'ai utilisé la nouvelle fonction Complément propriétaire et j'ai demandé le décompte de charges. Lorsque j'ai saisi les
+informations et joint un fichier, le propriétaire voit l'écran "Ce lien n'est plus valide. Contactez votre gestionnaire." une fois l'envoi validé. Il faut un
+message de validation d'envoi et non un message d'erreur, sauf s'il s'agit d'une vraie erreur […] J'ai tout rempli, validé, et côté interface rien ne s'est
+passé, aucun mail reçu, la ligne est restée En attente. » (production `5f96cfc8`, demande n° 1, 14/12 22h09, bloc décompte, un PDF). (B) : « limiter le soir
+à partir de 21h30 jusqu'à 7h00 le lendemain matin le nombre de relèves à une toutes les 30 minutes, pour ne pas dépasser le quota et avoir en heures de
+travail des relèves effectives toutes les minutes. »
+
+- **A1 — le diagnostic de production, en lecture seule** : `.captures/maj/0-controle-complement-lecture-seule.sh` (une commande ssh ; la demande 1, ses
+  jetons, son JOURNAL PUBLIC — chaque ouverture, envoi et refus —, ses réponses/pièces/mails, les droits de `svav_complement`, la fonction de la 560, le
+  registre 558-560, les journaux de `svav-next` et de Caddy de 22h00 à 22h45 (jetons masqués), le stockage `location/complements/entrantes/`) ; `bash -n`
+  et essai de bout en bout sur ce Mac avec un faux ssh (SQL réel sur la recette, en lecture seule). **Pas encore lancé par Arno au moment du commit.**
+  Ce que le code établit déjà : la page publique renvoyait LA PAGE NEUTRE à TOUT incident (envoi illisible, origine, champ ou pièce inattendus, dépôt
+  refusé ou en ERREUR — cette dernière avalée sans trace), et `complement_public_journaliser` refusait en silence tout résultat hors de sa liste. Le cas
+  exact (décompte + PDF, rôle et fonction 560) PASSE en recette (`envoiProprietaire.itest.ts`) : la cause est propre à la production et se lira dans le
+  journal public de la demande 1 (rien après `lecture_envoi` = une exception ; `refus_*` = le contrôle en cause).
+- **`9613f468`** — (A2) l'envoi du complément, fiable : lien valable et incident → le formulaire REVIENT avec les saisies, le message d'Arno (« Vos
+  informations n'ont pas pu être transmises au service gestion. Réessayez dans quelques minutes, ou contactez-nous : <téléphone — e-mail> ») ; l'échec est
+  journalisé (`envoi/echec_*`) et SIGNALÉ à gestion@ (`echecsEnvoiRepo.ts` : un mail par demande, une fois par échec, sous verrou ; repris par la minuterie
+  de la Location) ; RIEN n'est consommé, le même lien resservira. Lien qui a servi → la CONFIRMATION datée (« Merci, vos informations ont bien été
+  transmises au service gestion », au rechargement comme au lien rouvert) ; limite → « réessayez dans quelques minutes » ; la page neutre seulement pour
+  un lien expiré, inconnu ou fermé autrement (son aide ne dit plus « elles nous sont bien parvenues »). Un envoi sans taille annoncée est lu, borné.
+  Migration **561** (additive, appliquée en recette) : liste du journal public élargie aux échecs, `complement_public_statut`, table
+  `location_complement_contact` (ajout seul) + `complement_public_contact` — réglées dans Location › Paramètres › « Complément propriétaire » (le
+  TÉLÉPHONE de la gestion n'existait nulle part : sans lui, l'e-mail seul ; défaut : l'adresse de gestion). Le jeton n'est toujours consommé qu'avec la
+  réponse et ses pièces, dans la même transaction (553, 560 inchangées). Captures 390 px clair/sombre et 1280 px : `.captures/complement-envoi-sur/`.
+- **A3 — la demande n° 1 en production** : rien n'y est touché. Si le relevé A1 montre son jeton NON fermé (le cas attendu : le dépôt est atomique), rien à
+  remettre en état : après la mise en production, le même lien resservira. Jeton fermé sans réponse : « Redemander » depuis l'écran Compléments (un
+  nouveau lien) — aucun script.
+- **`29f5f786`** — (B) le rythme de nuit (module pur `app/lib/gestion/rythmeNuit.ts`, heure de Paris, changement d'heure compris) : relève Gestion — la
+  nuit, une relève par créneau (21h30, 22h00…), complète, connexion fermée entre deux (`session.reposer`), un échec attend le créneau ; à 7h00, relève
+  complète aussitôt, puis chaque minute ; veille — une lecture de la boîte par intervalle la nuit (`veille_boite_lecture`), ses quatre étapes de lecture
+  sautées sinon ; surveillance — la nuit, le rythme + un créneau manqué tolérés ; réglages Permis › Transverse — début, fin (champ heure commun, liste
+  complète) et intervalle, chaque changement journalisé (`releve_rythme_journal`). Migration **562** (additive, appliquée en recette). « Relever
+  maintenant » : à toute heure. Les lignes de tour gardent leur format (le relevé de nuit et le suivi les lisent).
+- Contrôles : § 6 (« Contrôles du 15/12 »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1864,13 +1904,14 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (nuit du 14 au 15/12/2026)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`668bf3cc`** (la veille à une connexion IMAP par passe) et
-  **`07ecca39`** (le relevé de nuit de la boîte).
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`29f5f786`** (B, rythme de nuit), **`9613f468`** (A, complément),
+  `ddf0e626` (passation), **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **3 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc` et ce fichier. **Rien n'est poussé ; `668bf3cc` (la veille à une connexion)
-  n'est PAS en production** — seule la recette l'a. `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+- Soit **6 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786` et ce fichier. **Rien n'est poussé ; rien
+  de tout cela n'est en production** — seule la recette l'a, migrations **561 et 562** comprises (la production est à la 560). `07ecca39` n'a rien à
+  mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2193,9 +2234,28 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` **VERT** (Turbopack 54 s, webpack 78 s, migrations 9 s : `.captures/verif-build/2026-12-14-2239-*`) ; `/admin/login`
   **200**, ni « Build Error » ni « Module not found ». Aucun itest lancé, aucune écriture en base, aucune commande ssh.
 
+### Contrôles du 15/12 (`9613f468` : complément ; `29f5f786` : rythme de nuit)
+
+- `9613f468` : `npm test` vert sur l'arbre du commit : **2 189 fichiers, 31 992 réussis**, 21 ignorés ; 0 erreur de type. Épreuves : `pagePublique.test.ts`
+  (+6 : confirmation, limite, neutre, échec avec coordonnées et saisies, sans coordonnées, double clic), `pagePubliquePieces.test.ts` (+2 : dépôt qui lève,
+  envoi sans taille), `echecsEnvoi.test.ts` (6), `contactGestionRepo.test.ts` (3), `ParametresContactComplement.test.tsx` (6) ; les épreuves qui
+  attendaient la page neutre pour un lien VALABLE suivent la règle d'Arno du 15/12. Intégration, seule : `envoiProprietaire.itest.ts` **5/5** (recette,
+  rôle `svav_complement`, fonctions 560/561, transaction annulée). Pages rendues et capturées (390 px clair/sombre, 1280 px), aucun débordement.
+- `29f5f786` : `npm test` vert : **2 192 fichiers, 32 021 réussis**, 21 ignorés ; 0 erreur de type. Épreuves : `rythmeNuit.test.ts` (11, dont les deux
+  nuits de changement d'heure), boucle continue (+4), session (+1), veille (+2), passe IMAP (+2), surveillance (+3), réglages (+2), journal de la route (3),
+  écran (1).
+- `npm run verif:build` **VERT** (Turbopack 52 s, webpack 78 s ; migrations sur base vide : 551 appliquées, **560, 561, 562 rejouées sans erreur** —
+  `.captures/verif-build/2026-12-14-2332-*`) ; `/admin/login` **200**. Aucune écriture en production, aucune commande ssh.
+
 ### Prochaine action immédiate
 
 Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
+- **(A1) Le diagnostic du complément, en lecture seule, à lancer par Arno** :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-controle-complement-lecture-seule.sh` — la sortie dit la cause exacte (le journal public
+  de la demande 1) et si son jeton est fermé ; puis la décision sur la demande 1 (A3).
+- **Une mise en production à décider par Arno** : `668bf3cc` (veille à une connexion), `9613f468` (complément, migration **561**), `29f5f786` (rythme de
+  nuit, migration **562**) — migrations additives, aucun réglage serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres ›
+  « Complément propriétaire ») ; le propriétaire de la demande 1 (ou Arno) renvoie sa réponse avec le même lien.
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
   nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
   bandwidth limits », 9 « Connection not available », 8 trous de 16,8 à 46,8 min, 4 alertes de la surveillance, résolues).
