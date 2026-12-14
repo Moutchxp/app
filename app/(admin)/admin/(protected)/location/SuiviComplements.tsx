@@ -5,7 +5,7 @@ import { aRecuUneReponse, maximumAtteint, MOTS_ETAT_RELANCES, phraseMaximum, rai
 import { AUTRE_MOTIF, BADGE_COMPLEMENTAIRE, BLOCS_BIEN_PRINCIPAL, descripteur, ICONE_COMPLEMENTAIRE, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, PieceSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
-import { libellePiece, rangeeALaValidation, TEXTE_DECOMPTE_GARDE } from '../../../../lib/location/complement/pieces';
+import { libellePiece } from '../../../../lib/location/complement/pieces';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
@@ -337,10 +337,8 @@ function PastilleRelances({ d, lieu = 'ligne' }: { d: DemandeSuivi; lieu?: 'lign
 const jour = (iso: string | null | undefined): string => (iso === null || iso === undefined ? '' : new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }));
 
 /** 🔴🔴 (Arno, 14/12/2026) l'état du rangement d'une pièce, en clair : à la validation ; rangée (dossier › nom) ; non rangée (la raison) ; refusée. PUR. */
-export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive' | 'motif'> & { cle?: string }): string {
+export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive' | 'motif'>): string {
   if (p.etat === 'rangee') return `Rangée dans le Drive : ${p.chemin ?? '—'} › ${p.nomDrive ?? '—'}`;
-  // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : gardé avec la demande, jamais rangé au « Valider » (son emplacement est à décider)
-  if (p.cle !== undefined && !rangeeALaValidation(p.cle) && p.etat !== 'refusee') return TEXTE_DECOMPTE_GARDE;
   if (p.etat === 'echec') return `Non rangée — ${p.motif ?? 'raison inconnue'}`;
   if (p.etat === 'refusee') return 'Refusée avec sa valeur : non rangée';
   return 'Rangée dans le Drive du bien à la validation';

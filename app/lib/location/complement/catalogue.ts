@@ -429,9 +429,11 @@ export function manquesBien(b: EtatBien): string[] {
  * chaque année ») : la dernière et la prochaine AGO, tant que la copropriété n'est pas « Non ». « Demander toutes les informations » ne les coche que si elles
  * manquent ; la création d'une demande les accepte toujours. PUR.
  */
-export function proposablesDuBien(b: Pick<EtatBien, 'copropriete'>): string[] {
+export function proposablesDuBien(b: Pick<EtatBien, 'copropriete'>, o: {
+  /** 🔴 (Arno, 14/12/2026, (A)) le décompte exige son DOCUMENT : proposé seulement quand les pièces jointes sont en service (la 559) */ decompte?: boolean } = {}): string[] {
   // 🔴🔴 (Arno, 14/12/2026) + le décompte de charges annuel (la copropriété le valide en AGO) : proposé, jamais coché d'office
-  return ouiNonDe(b.copropriete) === false ? [] : ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'];
+  if (ouiNonDe(b.copropriete) === false) return [];
+  return ['agoDerniere', 'agoProchaine', ...(o.decompte === false ? [] : ['decompteExercice', 'decompteAgo'])];
 }
 
 /** Les clés du PROPRIÉTAIRE qui manquent (prénom, adresse, téléphone, e-mail). PUR. */
@@ -655,6 +657,12 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
   // 🔴 (14/12/2026) le décompte : l'AGO qui valide un exercice se tient APRÈS sa clôture (son année, au plus tôt)
   if (typeof valeurs.decompteExercice === 'number' && typeof valeurs.decompteAgo === 'string' && Number(valeurs.decompteAgo.slice(0, 4)) < valeurs.decompteExercice) {
     erreurs.decompteAgo = 'L’AGO qui valide un exercice se tient après sa clôture : vérifiez l’exercice ou la date.';
+  }
+  // 🔴🔴 (Arno, 14/12/2026, (A)) le bloc du décompte : TOUT (exercice, date de l'AGO, et le document — contrôlé avec les fichiers) ou RIEN
+  if (demandees.includes('decompteExercice') && demandees.includes('decompteAgo') && erreurs.decompteExercice === undefined && erreurs.decompteAgo === undefined) {
+    const ex = valeurs.decompteExercice !== undefined; const ag = valeurs.decompteAgo !== undefined;
+    if (ex && !ag) erreurs.decompteAgo = 'Indiquez aussi la date de l’AGO qui a validé ce décompte — ou laissez tout le bloc vide.';
+    if (ag && !ex) erreurs.decompteExercice = 'Indiquez aussi l’exercice concerné — ou laissez tout le bloc vide.';
   }
   if (Object.keys(erreurs).length > 0) return { ok: false, raison: 'valeur', cles: Object.keys(erreurs), erreurs };
   return { ok: true, valeurs };

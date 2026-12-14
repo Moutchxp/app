@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
-import type { SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
+import type { DecompteRecu, SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
 import { nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences } from '../../../../lib/location/vingtPourcent';
 import { API_MODULES_SUIVI } from '../../../../lib/suivis/modulesSuivis';
 
@@ -2663,5 +2663,33 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
       expect(l.querySelector('[data-vgp-detail] [data-vgp-envoyer-mail]')?.textContent).toBe('Envoyer un mail');
       expect([...l.querySelectorAll('[data-vgp-encadre-sortie] dt')].map((x) => x.textContent).slice(-4)).toEqual(['Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']);
     }
+  });
+});
+
+/** 🔴🔴 (Arno, 14/12/2026, décision (A) ②) « capsule « Décompte reçu — prêt à restituer » (pas de catégorie à part), avec le lien du document, repris dans
+ *  « Faire restitution » ». */
+describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges reçu et validé, sur la ligne et dans « Faire restitution »', () => {
+  const ligneD = (sortieId: number, decompte: DecompteRecu | null) => ({
+    sortieId, lotId: sortieId, locataires: [`LOC ${sortieId}`], logement: `${sortieId} rue _TEST`, dateSortie: '2026-01-15', valideLe: '2026-01-20',
+    copropriete: { id: 50, libelle: 'Copro OK', aRattacher: false }, arrete: { jour: 31, mois: 12 }, cleCopro: 'copro-50',
+    suivi: { etat: 'ok' as const, exercice: '2025-12-31', ago: { date: '2026-11-10', statut: 'officielle' as const }, incertaine: false, limite: '2026-12-10', alerte: 'a_venir' as const,
+      joursRestants: 16 }, decompte });
+  const DECOMPTE = { demandeId: 305, lotId: 21, exercice: 2025, ago: '2026-06-12', valideLe: '2026-12-14T10:00:00',
+    document: { id: 2, nom: '_TEST décompte 2025.pdf', lien: 'https://drive.google.com/file/d/_TEST/view' } };
+  it('la capsule et le lien sur la ligne, qui reste dans SA catégorie ; une ligne sans décompte : rien ; repris dans la fenêtre « Faire restitution »', async () => {
+    donnees = { ...LU, restitutionDisponible: true, lignes: [...LU.lignes, ligneD(21, DECOMPTE), ligneD(22, null)] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    const l = container.querySelector('[data-vgp-sortie="21"]')!;
+    expect(l.closest('[data-vgp-categorie]')?.getAttribute('data-vgp-categorie')).toBe('ag_passee');
+    expect(l.querySelector('.vgp-decompte-capsule')?.textContent).toBe('Décompte reçu — prêt à restituer');
+    expect(l.querySelector('[data-vgp-decompte]')?.getAttribute('title')).toBe('Décompte de charges : exercice 2025, AGO du 12/06/2026');
+    const a = l.querySelector('[data-vgp-decompte-document]') as HTMLAnchorElement;
+    expect([a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel'), a.textContent]).toEqual(['https://drive.google.com/file/d/_TEST/view', '_blank', 'noopener noreferrer', 'Voir le décompte']);
+    expect(container.querySelector('[data-vgp-sortie="22"] [data-vgp-decompte]')).toBeNull();
+    await act(async () => { (l.querySelector('[data-vgp-restituer]') as HTMLElement).click(); });
+    await calmer();
+    const f = container.querySelector('[data-fenetre-restitution="21"] [data-restitution-decompte="305"]')!;
+    expect(f.querySelector('[data-vgp-decompte-texte]')?.textContent).toBe('Décompte de charges : exercice 2025, AGO du 12/06/2026');
+    expect(f.querySelector('[data-vgp-decompte-document]')?.getAttribute('href')).toBe('https://drive.google.com/file/d/_TEST/view');
   });
 });

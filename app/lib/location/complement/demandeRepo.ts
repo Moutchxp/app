@@ -325,7 +325,8 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   // les annexes d'un bien qu'on vient de créer sont désignées par leur rang dans le formulaire : elles prennent ici l'identifiant de leur fiche
   const demandees = lot === null ? s.champs : await traduireClesAnnexes(lot.id, s.champs.filter((c): c is string => typeof c === 'string'));
   // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO se demandent même quand la fiche les a (« pour pouvoir le redemander chaque année »)
-  const proposables = new Set(lot === null ? [] : proposablesDuBien(lot.etat));
+  // 🔴 (Arno, 14/12/2026, (A)) le décompte : seulement avec les pièces jointes en service (son document est obligatoire)
+  const proposables = new Set(lot === null ? [] : proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }));
   const champs = clesDemandables(demandees).filter((c) => (manquent.has(c) || proposables.has(c)) && (lot !== null || descripteur(c)?.cible === 'proprietaire'));
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations cochées sont déjà remplies (ou ne peuvent pas être demandées au propriétaire).' };
 

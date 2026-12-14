@@ -17,7 +17,7 @@ const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
 const EXE = new Uint8Array([0x4d, 0x5a, 0x90, 0]);
 
-function fausses(o: { pieces?: boolean; stockage?: 'ok' | 'panne'; depot?: 'ok' | 'refus' } = {}) {
+function fausses(o: { pieces?: boolean; stockage?: 'ok' | 'panne'; depot?: 'ok' | 'refus'; lecture?: LecturePublique } = {}) {
   const { jeton, empreinte } = genererJeton();
   const valide = new Set([empreinte.toString('hex')]);
   const stockes: { type: string; taille: number }[] = [];
@@ -26,7 +26,7 @@ function fausses(o: { pieces?: boolean; stockage?: 'ok' | 'panne'; depot?: 'ok' 
   const journal: string[] = [];
   let n = 0;
   const deps: DepsPage = {
-    lire: vi.fn(async (e: Buffer) => (valide.has(e.toString('hex')) ? LECTURE : null)),
+    lire: vi.fn(async (e: Buffer) => (valide.has(e.toString('hex')) ? (o.lecture ?? LECTURE) : null)),
     deposer: vi.fn(async (_e, _s, valeurs) => { depots.push({ valeurs, pieces: null }); return 'ok' as const; }),
     journaliser: vi.fn(async (_e, evenement, resultat) => { journal.push(`${evenement}:${resultat}`); }),
     apresDepot: vi.fn(async () => {}),
@@ -147,5 +147,34 @@ describe('🔴 l’envoi avec fichiers', () => {
     const r2 = await envoyer(await avecLongueur(envoi(`/complement/${refus.jeton}`, { csrf: csrf2, ...VALEURS }, [{ nom: 'piece_derniereAg', fichier: 'pv.pdf', octets: PDF }])), refus.jeton, refus.deps);
     expect(r2.status).toBe(404);
     expect(refus.effaces).toEqual(['location/complements/entrantes/00000000-0000-4000-8000-000000000001.pdf']);
+  });
+});
+
+describe('🔴🔴 (Arno, 14/12/2026, décision (A)) le décompte de charges : bloc rempli → son DOCUMENT est obligatoire ; bloc vide → retour partiel', () => {
+  const AVEC_DECOMPTE: LecturePublique = { ...LECTURE, champs: ['surfaceM2', 'decompteExercice', 'decompteAgo'] };
+  const poster = async (f: ReturnType<typeof fausses>, champs: Record<string, string>, fichiers: { nom: string; fichier: string; octets: Uint8Array }[]) =>
+    envoyer(await avecLongueur(envoi(`/complement/${f.jeton}`, { csrf: signerCsrf(f.empreinte, 1_800_000_000_000), ...champs }, fichiers)), f.jeton, f.deps);
+  it('l’exercice et la date SANS fichier (aucun fichier joint du tout) : le formulaire revient, la raison en rouge ; rien n’est stocké ni déposé', async () => {
+    const f = fausses({ lecture: AVEC_DECOMPTE });
+    const r = await poster(f, { decompteExercice: '2025', decompteAgo: '2026-06-12', surfaceM2: '40' }, []);
+    const html = await r.text();
+    expect(r.status).toBe(200);
+    expect(html).toContain('Le décompte de charges est obligatoire quand son bloc est rempli : joignez-le (en rouge), ou laissez tout le bloc vide, puis renvoyez.');
+    expect(html).toContain('Joignez le décompte de charges (PDF, JPG ou PNG) : il est obligatoire quand ce bloc est rempli — sinon, laissez tout le bloc vide.');
+    expect([f.stockes, f.depots]).toEqual([[], []]);
+    expect(f.journal).toContain('envoi:refus_valeur');
+  });
+  it('avec son document : accepté, le décompte stocké avec la date de l’AGO', async () => {
+    const f = fausses({ lecture: AVEC_DECOMPTE });
+    const r = await poster(f, { decompteExercice: '2025', decompteAgo: '2026-06-12' }, [{ nom: 'piece_decompteAgo', fichier: '_TEST décompte 2025.pdf', octets: PDF }]);
+    expect(await r.text()).toContain('vos informations ont bien été transmises');
+    expect(f.depots[0]!.valeurs).toEqual({ decompteExercice: 2025, decompteAgo: '2026-06-12' });
+    expect(f.depots[0]!.pieces!.map((p) => [p.cle, p.nom])).toEqual([['decompteAgo', '_TEST décompte 2025.pdf']]);
+  });
+  it('tout le bloc vide, une autre information donnée : accepté (retour partiel), aucun fichier exigé', async () => {
+    const f = fausses({ lecture: AVEC_DECOMPTE });
+    const r = await poster(f, { surfaceM2: '40' }, []);
+    expect(await r.text()).toContain('vos informations ont bien été transmises');
+    expect(f.depots[0]!.valeurs).toEqual({ surfaceM2: 40 });
   });
 });

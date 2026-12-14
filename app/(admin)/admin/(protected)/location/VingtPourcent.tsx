@@ -15,6 +15,7 @@ import {
   agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, nombreDeMailsEchanges, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
+import { CapsuleDecompte } from './CapsuleDecompte';
 
 /**
  * ══ 🔴🔴 « 20 % À RESTITUER » (Arno, 23/11/2026) ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -603,6 +604,8 @@ function LigneLocataire({ l, aujourdhui, onRestituer }: { l: LigneVingtPourcent;
             {/* 🔴🔴 (Arno, 25/11/2026) « avant même d'ouvrir le bloc locataire, sous le cartouche de statut de l'AGO, on doit voir si ce bloc a fait usage
                 de la boîte mail et combien de mails ont été échangés » (envoyés + reçus) ; rien s'il n'y en a aucun */}
             <PhraseEchanges e={l.echanges} />
+            {/* 🔴🔴 (Arno, 14/12/2026, décision (A) ②) le décompte de charges reçu et validé : la capsule (pas de catégorie à part) et le lien du document */}
+            {l.decompte != null && <CapsuleDecompte d={l.decompte} />}
           </span>
           <span className="vgp-ligne-actions">
           <span className="vgp-ligne-boutons">
@@ -887,6 +890,11 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-etiquette--rouge{background:var(--color-svv-red-soft);color:var(--color-svv-red-dark);border-color:var(--color-svv-red)}
 .vgp-etiquette--vert{background:var(--color-svv-green-soft);color:var(--color-svv-green-ink);border-color:var(--color-svv-green)}
 .vgp-ligne-ago .vgp-incertaine{font-size:.78rem;max-width:100%}
+/* 🔴🔴 (Arno, 14/12/2026, décision (A) ②) « Décompte reçu — prêt à restituer » : la teinte du bloc du décompte (vert feuille, « information complémentaire ») */
+.vgp-decompte{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:3px 8px;max-width:100%}
+.vgp-decompte-capsule{display:inline-block;padding:1px 9px;border-radius:999px;font-size:.75rem;font-weight:800;line-height:1.35;border:1px solid var(--color-svv-complementaire);background:var(--color-svv-complementaire-soft);color:var(--color-svv-complementaire)}
+.vgp-decompte-texte{font-size:.85rem;color:var(--color-svv-ink)}
+.vgp-decompte-lien{font-size:.8rem;font-weight:700;color:var(--color-svv-ink);text-decoration:underline;text-underline-offset:2px}
 .vgp-ligne-manque{font-weight:700;color:var(--color-svv-urgence-orange-texte)}
 .vgp-ligne-boutons{display:flex;gap:6px}
 .vgp-ligne-actions{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;flex:0 0 auto}

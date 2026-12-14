@@ -18,7 +18,7 @@ import { rapprocherNoms } from '../../gestion/doublonSyndic';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { syndicsConnus } from '../creationBienRepo';
-import { immeubleAgDuLot, enregistrerAg, enregistrerProchaineAg } from '../immeubleAgRepo';
+import { immeubleAgDuLot, enregistrerAg, enregistrerAgoDuDecompte, enregistrerProchaineAg } from '../immeubleAgRepo';
 import { rattacherSyndicAuBien } from '../syndicLocationRepo';
 import { enregistrerAnneeTf } from '../taxeFonciereRepo';
 import { ecrireAnnexe } from './annexesRepo';
@@ -78,9 +78,16 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
     if (r === null) await journal(null);
     return r;
   }
-  // 🔴🔴 (Arno, 14/12/2026) le DÉCOMPTE DE CHARGES ANNUEL : hors fiche du bien — rien n'y est écrit ; la valeur validée reste DANS LA DEMANDE (son rattachement
-  //    au suivi des 20 % attend la décision d'Arno), et l'historique du bien le dit
+  // 🔴🔴 (Arno, 14/12/2026) le DÉCOMPTE DE CHARGES ANNUEL : hors fiche du bien — rien n'y est écrit ; la valeur validée reste DANS LA DEMANDE, où le suivi
+  //    des 20 % la retrouve (même bien, même exercice) ; 🔴 (A) ③ la date de son AGO devient une AG TENUE OFFICIELLE de la copropriété (jamais en double)
   if (desc.bloc === 'decompte') {
+    if (cle === 'decompteAgo') {
+      const i = await immeubleAgDuLot(lotId).catch(() => null);
+      if (i !== null) {
+        const r = await enregistrerAgoDuDecompte(i, String(v), lotId, auteur);
+        if (!r.ok) return r.motif;
+      }
+    }
     await journal(null, 'Décompte de charges annuel, validé (information complémentaire, hors fiche du bien : gardé avec la demande)');
     return null;
   }

@@ -17,7 +17,7 @@ import { adresseDepuisBan } from '../../gestion/saisieFiche';
 import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
 import { deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, type LecturePublique, type PieceDeposee } from './publicRepo';
 import { entetesPublics, pageArret, pageArretFait, pageFormulaire, pageMerci, pageNeutre } from './rendu';
-import { controlerPieces, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
+import { controlerPieces, documentDecompteManquant, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
 /** La durée minimale de TOUTE réponse (formulaire, neutre, merci) : aucune cause ne se distingue par son temps. */
 export const DUREE_MINIMALE_MS = 450;
@@ -226,6 +226,12 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
       await deps.journaliser(empreinte, 'envoi', !v.ok && v.raison === 'taille' ? 'refus_taille' : !commentaire.ok ? 'refus_taille' : 'refus_valeur', ip, agent);
       return auPlusTot(debut, deps, renvoyer(v.ok ? {} : v.erreurs,
         !commentaire.ok ? 'Le commentaire est trop long (4 000 caractères au plus).' : 'Certaines informations ne sont pas valides : corrigez-les (en rouge), puis renvoyez.'));
+    }
+    // 🔴🔴 (Arno, 14/12/2026, (A)) le bloc du décompte rempli : son DOCUMENT est obligatoire (contrôlé même quand aucun fichier n'est joint)
+    const sansDocument = documentDecompteManquant(l.champs, v.valeurs, envoi.fichiers);
+    if (sansDocument !== null) {
+      await deps.journaliser(empreinte, 'envoi', 'refus_valeur', ip, agent);
+      return auPlusTot(debut, deps, renvoyer(sansDocument, 'Le décompte de charges est obligatoire quand son bloc est rempli : joignez-le (en rouge), ou laissez tout le bloc vide, puis renvoyez.'));
     }
     // 🔴🔴 (Arno, 14/12/2026) LES PIÈCES JOINTES : contrôlées avec leur information, AVANT tout dépôt ; un fichier pour une information non demandée (ou qui
     //    n'en accepte pas) : la page neutre, comme un champ inconnu ; un fichier refusé : le formulaire revient, la raison en rouge sous son champ

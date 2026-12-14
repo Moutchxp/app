@@ -5,7 +5,7 @@ import { contexteAgDuLot, entreesAg } from './agCoproprieteRepo';
 import { arretesDe } from './arreteComptesRepo';
 import type { ArreteComptes } from './arreteComptes';
 import { lireRestitutionsFaites, restitutionVingtDisponible, SQL_SANS_RESTITUTION_EN_COURS } from './restitutionVingtRepo';
-import { agosOfficielles, datesManquantes, echangesDeLaLigne, nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type SuiviVingtLu } from './vingtPourcent';
+import { agosOfficielles, datesManquantes, decompteDeLaLigne, echangesDeLaLigne, nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences, suiviVingtPourcent, type ContactsSortie, type CoproConcernee, type LigneVingtPourcent, type SuiviVingtLu } from './vingtPourcent';
 import { contactsDesGroupes } from './contactsGroupesRepo';
 import { messagesEnveloppeDesFils } from './mailVingtPourcentRepo';
 import { etatEnveloppe, type MessageEnveloppe } from './enveloppeConversation';
@@ -13,6 +13,7 @@ import { comptesDesFils, mailsEnvoyesDesSorties, recusDesFils, recusNonLusDesFil
 import { nonLusDesMessages } from '../gestion/lectureGmail';
 import { depsNonLusCibles } from '../gestion/lectureGmailReel';
 import { montantsDesSorties } from './montantVingtRepo';
+import { biensLies, decomptesValides } from './complement/decompteRepo';
 import { infosADemander, type InfosADemander } from './mailVingtPourcent';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
 
@@ -138,6 +139,13 @@ export async function lireSuiviVingtPourcent(o: {
     if (e !== null) f.echanges = avecNonLus(e);
     const env = enveloppeDe(f.mails ?? []);
     if (env !== null) f.enveloppe = env;
+  }
+  // 🔴🔴 (Arno, 14/12/2026, décision (A)) le DÉCOMPTE DE CHARGES reçu du propriétaire et validé : même bien (annexes comprises), même exercice — lu ici,
+  //    sans table ; jamais bloquant (lecture en échec : aucune capsule)
+  const lies = await biensLies([...new Set(lignes.map((l) => l.lotId))]).catch(() => null);
+  if (lies !== null) {
+    const decomptes = await decomptesValides([...new Set([...lies.values()].flatMap((x) => [...x]))]).catch(() => null);
+    if (decomptes !== null) for (const l of lignes) l.decompte = decompteDeLaLigne(l, lies.get(l.lotId) ?? new Set([l.lotId]), decomptes);
   }
   const manquantes = datesManquantes(lignes.flatMap((l) => {
     const p = parLot.get(l.lotId)!;

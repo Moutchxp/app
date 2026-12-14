@@ -87,6 +87,28 @@ export async function enregistrerProchaineAg(immeuble: { cle: string; libelle: s
   return { ok: true };
 }
 
+/**
+ * 🔴🔴 (Arno, 14/12/2026, (A) ③ : « Une AGO projetée dont la date est validée devient l'AGO officielle tenue : OUI ») LA DATE DE L'AGO D'UN DÉCOMPTE DE CHARGES
+ * VALIDÉ : une AG TENUE, OFFICIELLE, dans l'historique des AG de la copropriété — une de plus, jamais d'écrasement ; une AGO officielle à cette date déjà
+ * là : rien. Le suivi des 20 % ne projette plus cette AGO (elle est officielle). Sans l'historique des AG (475) : rien (jamais la date unique de l'immeuble,
+ * qu'une AG plus ancienne écraserait). Journalisé dans l'historique du bien.
+ */
+export async function enregistrerAgoDuDecompte(immeuble: { cle: string; libelle: string }, brut: unknown, lotId: number, auteur: Auteur):
+  Promise<{ ok: true; ecrit: boolean } | { ok: false; motif: string }> {
+  const v = verifierDateAg(brut);
+  if (!v.ok) return v;
+  if (v.date === null || !(await historiqueAgDisponible())) return { ok: true, ecrit: false };
+  const copro = await coproprieteDeCle(immeuble.cle);
+  const entrees = await entreesAg({ coproprieteId: copro?.id ?? null, cle: immeuble.cle, lotId: null });
+  if (entrees.some((e) => e.statut === 'officielle' && e.date === v.date)) return { ok: true, ecrit: false };
+  await ajouterEntreesAg(query, { coproprieteId: copro?.id ?? null, cle: immeuble.cle, lotId, sortieId: null },
+    [{ type: 'derniere', statut: 'officielle', date: v.date }], 'fiche_bien', auteur);
+  await query(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_derniere_ag', $2, $3, $4)`,
+    [lotId, `AGO du ${v.date} (décompte de charges validé) : AG tenue, officielle — ${copro === null ? `immeuble « ${immeuble.libelle} » (à rattacher à une copropriété)` : `copropriété « ${copro.libelle} »`}`,
+      auteur.id, auteur.libelle]);
+  return { ok: true, ecrit: true };
+}
+
 /** La date connue pour l'immeuble d'une ADRESSE saisie (formulaire du nouveau bien : son « Immeuble » sera son adresse). */
 export async function lireAgPourAdresse(adresse: string): Promise<string | null> {
   const i = immeubleDeLAg({ immeuble: adresse, parking: false });

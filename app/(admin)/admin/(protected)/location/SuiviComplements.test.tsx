@@ -417,10 +417,9 @@ describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges dans le suivi : ho
       .toEqual([['decompteExercice', 'a_valider'], ['decompteAgo', 'a_valider']]);
     expect(container.querySelectorAll('[data-cpls-badge-complementaire]').length).toBe(1);
   });
-  it('le document joint : « gardé avec la demande », jamais « rangé dans le Drive à la validation » (son emplacement est à décider)', () => {
-    const p = { etat: 'a_ranger', chemin: null, nomDrive: null, motif: null } as const;
-    expect(texteEtatPiece({ ...p, cle: 'decompteAgo' })).toBe('Gardé avec la demande : son rangement dans le Drive est à décider');
-    expect(texteEtatPiece({ ...p, cle: 'agoDerniere' })).toBe('Rangée dans le Drive du bien à la validation');
-    expect(texteEtatPiece({ ...p, etat: 'refusee', cle: 'decompteAgo' })).toBe('Refusée avec sa valeur : non rangée');
+  it('🔴 (Arno, 14/12/2026, décision (A) ④) le document joint : rangé à la validation, comme les autres pièces (« 4 Syndic › Décomptes de charges › {exercice} »)', () => {
+    expect(texteEtatPiece({ etat: 'a_ranger', chemin: null, nomDrive: null, motif: null })).toBe('Rangée dans le Drive du bien à la validation');
+    expect(texteEtatPiece({ etat: 'rangee', chemin: '4 Syndic › Décomptes de charges › 2025', nomDrive: 'Décompte de charges – 8 rue _TEST – 2025 – 12-06-2026.pdf', motif: null }))
+      .toBe('Rangée dans le Drive : 4 Syndic › Décomptes de charges › 2025 › Décompte de charges – 8 rue _TEST – 2025 – 12-06-2026.pdf');
   });
 });

@@ -9,6 +9,7 @@
 import { query } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
 import { familleDuLot } from '../bienComplet';
+import { colonneExisteMemo } from '../sondeLocation';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
 import { descripteur, proposablesDuBien } from './catalogue';
 import { identites, lireLot, manquesDuBienEnBase, manquesIdentite, MOTIF_INDISPONIBLE, proprietairesDuLot } from './demandeRepo';
@@ -79,7 +80,7 @@ export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<Sel
     })),
     manquesBien: await manquesDuBienEnBase(lot),
     // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO : proposées même quand la fiche les a ; ce qu'elle en dit, sous la case
-    proposees: proposablesDuBien(lot.etat),
+    proposees: proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }),
     notes: notesAgo(lot.etat.derniereAg, lot.etat.agoProchaine),
     demandesOuvertes: rows.map((r) => ({ id: Number(r.id), statut: r.statut, creeLe: r.cree_le instanceof Date ? r.cree_le.toISOString() : String(r.cree_le),
       destinataire: (r.nom ?? '').trim() })),

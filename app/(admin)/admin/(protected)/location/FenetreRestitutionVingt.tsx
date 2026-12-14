@@ -9,6 +9,7 @@ import { differenceRestitution, donneesRestitutionDeLaLigne, mailAdresseLibre, m
   verifierDifference, type ModeleAdresseLibre } from '../../../../lib/location/mailRestitutionVingt';
 import type { CleRestitutionVingt } from '../../../../lib/location/mailVingtPourcent';
 import { montantEuros, montantFr, origineDite, texteConfirmationRestitution, TITRE_CONFIRMER_RESTITUTION, TITRE_RESTITUTIONS_FAITES, verifierRestitution, type LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
+import { CapsuleDecompte } from './CapsuleDecompte';
 
 /**
  * ══ 🔴🔴 LA FENÊTRE « FAIRE RESTITUTION », RETRAVAILLÉE (Arno, 25/11/2026, 22h06) ═══════════════════════════════════════════════════════════════════
@@ -212,6 +213,9 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
               <ChampNombre value={restitueTexte} placeholder="ex. 370,00" onChange={(e) => { setRestitue(e.target.value); setRefus(null); }} disabled={envoi} data-restitution-montant /></label>
             <p className={`vgp-difference${diff !== null && diff !== 0 ? ' vgp-difference--non-nulle' : ''}`} data-restitution-difference>
               Différence : {diff === null ? '—' : montantFr(diff)}{diff === 0 ? ' — restitution totale' : ''}</p>
+            {/* 🔴🔴 (Arno, 14/12/2026, décision (A) ②) le décompte de charges reçu et validé, repris ici, à côté de la différence (ce qui est retenu au titre des
+                charges) : son exercice, son AGO, le lien du document */}
+            {l.decompte != null && <p className="vgp-decompte-fenetre" data-restitution-decompte={l.decompte.demandeId}><CapsuleDecompte d={l.decompte} avecTexte /></p>}
             {diff !== null && diff !== 0 && (
               <label className="vgp-champ"><span>Motif de la différence *</span>
                 <textarea value={motif} rows={2} placeholder="ex. régularisation de charges défavorable de 30,00 €" onChange={(e) => { setMotif(e.target.value); setRefus(null); }}

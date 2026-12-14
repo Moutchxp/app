@@ -8,12 +8,14 @@ import { describe, expect, it } from 'vitest';
  * télécharger le document et le joindre à sa réponse. Appeler ce bloc "Demande de décompte de charges annuelle". Faire une distinction graphique pour bien
  * dissocier ce bloc des autres : c'est la seule information qui ne fait pas partie du formulaire d'un bien, c'est une information complémentaire. »
  * Épreuves : en dernier, partout ; jamais un manque ; JAMAIS coché par « Demander toutes les informations » (à la main seulement) ; une seule case
- * (exercice, date de l'AGO, document) ; le document va avec la date ; jamais rangé dans le Drive au « Valider » (emplacement à décider) ; distinct (fond,
- * cadre, pastille, badge, icône) en clair et en sombre.
+ * (exercice, date de l'AGO, document) ; le document va avec la date, OBLIGATOIRE quand le bloc est rempli (décision d'Arno, (A)) ; rangé à la validation
+ * dans « 4 Syndic › Décomptes de charges › {exercice} » (A) ④ ; distinct (fond, cadre, pastille, badge, icône) en clair et en sombre.
  */
 import { BADGE_COMPLEMENTAIRE, BLOCS, descripteur, estComplementaire, groupesRubriques, libellePage, manquesBien, TITRE_BLOC_DECOMPTE, validerReponse } from './catalogue';
 import { basculerToutParDefaut, basculerUne, demandablesDe, groupesSelecteur, parDefautDe } from './selecteur';
-import { anneePiece, CLE_PIECE_DECOMPTE, clesAvecPiece, controlerPieces, libellePiece, nomRangement, rangeeALaValidation, sortePiece } from './pieces';
+import { anneePiece, cibleSousLeBien, CLE_PIECE_DECOMPTE, clesAvecPiece, controlerPieces, documentDecompteManquant, libellePiece, MOTIF_DECOMPTE_SANS_DOCUMENT, nomRangement,
+  sortePiece } from './pieces';
+import { proposablesDuBien } from './catalogue';
 import { pageFormulaire } from './rendu';
 import { lignesRubriques } from './mails';
 
@@ -75,7 +77,7 @@ describe('🔴🔴 le sélecteur : une case, TOUT EN BAS, jamais cochée d’off
   });
 });
 
-describe('🔴🔴 le document : avec la date de l’AGO, jamais rangé au « Valider »', () => {
+describe('🔴🔴 le document : avec la date de l’AGO, OBLIGATOIRE quand le bloc est rempli, rangé à la validation', () => {
   it('sa sorte, son intitulé, son année (l’exercice), son nom', () => {
     expect([CLE_PIECE_DECOMPTE, sortePiece('decompteAgo'), sortePiece('decompteExercice'), libellePiece('decompteAgo')]).toEqual(['decompteAgo', 'decompte_charges', null, 'Le décompte de charges']);
     expect(clesAvecPiece(['syndic', ...DECOMPTE])).toEqual(['decompteAgo']);
@@ -83,8 +85,30 @@ describe('🔴🔴 le document : avec la date de l’AGO, jamais rangé au « Va
     expect(nomRangement({ cle: 'decompteAgo', adresse: '8 rue _TEST', annee: 2025, dateInformation: '2026-06-12', recuLe: '2026-12-14T10:00:00Z', type: 'application/pdf' }))
       .toBe('Décompte de charges – 8 rue _TEST – 2025 – 12-06-2026.pdf');
   });
-  it('JAMAIS rangé dans le Drive au « Valider » (son emplacement est à décider) ; les autres pièces, si', () => {
-    expect(['decompteAgo', 'agoDerniere', 'agoProchaine', 'taxeFonciereMontant', 'pnoDateAnniversaire'].map(rangeeALaValidation)).toEqual([false, true, true, true, true]);
+  it('🔴 (A) ④ rangé à la validation : « 4 Syndic › Décomptes de charges › {exercice} », à côté des AG (le même « 4 Syndic »)', () => {
+    const c = cibleSousLeBien(781, 'decompte_charges', 2025);
+    expect(c.chemin).toBe('4 Syndic › Décomptes de charges › 2025');
+    expect(c.niveaux.map((n) => [n.cle, n.sorte, n.niveau, n.nom])).toEqual([['r:781:4', 'rubrique', 6, '4 Syndic'], ['dc:781', 'sous_rubrique', 7, 'Décomptes de charges'],
+      ['y:dc:781:2025', 'annee', 8, '2025']]);
+    expect(cibleSousLeBien(781, 'ag', 2025).niveaux[0]!.cle).toBe('r:781:4');
+  });
+  it('🔴🔴 (A) le bloc rempli SANS document : refusé, l’erreur sous le champ « fichier » ; tout le bloc vide : rien à redire (retour partiel)', () => {
+    expect(documentDecompteManquant(DECOMPTE, { decompteExercice: 2025, decompteAgo: '2026-06-12' }, [])).toEqual({ piece_decompteAgo: MOTIF_DECOMPTE_SANS_DOCUMENT });
+    expect(documentDecompteManquant(DECOMPTE, { decompteExercice: 2025, decompteAgo: '2026-06-12' }, [{ cle: 'decompteAgo' }])).toBeNull();
+    expect(documentDecompteManquant(DECOMPTE, { etage: 2 }, [])).toBeNull();
+    expect(documentDecompteManquant(['etage'], { decompteExercice: 2025 }, [])).toBeNull();
+    expect(MOTIF_DECOMPTE_SANS_DOCUMENT).toBe('Joignez le décompte de charges (PDF, JPG ou PNG) : il est obligatoire quand ce bloc est rempli — sinon, laissez tout le bloc vide.');
+  });
+  it('🔴🔴 (A) l’exercice sans la date (ou l’inverse) : refusé — tout le bloc, ou rien', () => {
+    expect(validerReponse(DECOMPTE, { decompteExercice: '2025' }, JOUR))
+      .toMatchObject({ ok: false, erreurs: { decompteAgo: 'Indiquez aussi la date de l’AGO qui a validé ce décompte — ou laissez tout le bloc vide.' } });
+    expect(validerReponse(DECOMPTE, { decompteAgo: '2026-06-12' }, JOUR))
+      .toMatchObject({ ok: false, erreurs: { decompteExercice: 'Indiquez aussi l’exercice concerné — ou laissez tout le bloc vide.' } });
+    expect(validerReponse(DECOMPTE, {}, JOUR)).toEqual({ ok: true, valeurs: {} });
+  });
+  it('🔴 (A) proposé seulement quand les pièces jointes sont en service (son document est obligatoire)', () => {
+    expect(proposablesDuBien({ copropriete: true }, { decompte: false })).toEqual(['agoDerniere', 'agoProchaine']);
+    expect(proposablesDuBien({ copropriete: true }, { decompte: true })).toEqual(['agoDerniere', 'agoProchaine', ...DECOMPTE]);
   });
   it('le fichier reçu : accepté avec l’exercice ET la date ; sans l’un d’eux, refusé en clair', () => {
     const f = [{ cle: 'decompteAgo', nom: 'decompte.pdf', taille: 5, octets: PDF }];

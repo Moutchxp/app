@@ -155,19 +155,22 @@ describe('🔴 pas de double saisie : le justificatif du suivi annuel, comme « 
   });
 });
 
-describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges : GARDÉ avec la demande, jamais rangé au « Valider »', () => {
-  it('validé avec un PV d’AG : seul le PV se range ; le décompte, ni Drive, ni rangement noté, ni issue (son emplacement est à décider)', async () => {
+describe('🔴🔴 (Arno, 14/12/2026, décision (A) ④) le décompte de charges : rangé À LA VALIDATION dans « 4 Syndic › Décomptes de charges › {exercice} »', () => {
+  it('validé avec un PV d’AG : chacun à sa place — le PV avec les AG (année de l’AG), le décompte avec les décomptes (année de l’EXERCICE), nommés clairement', async () => {
     base.pieces = [piece(1, 'agoDerniere', 'pv.pdf'), piece(2, 'decompteAgo', 'decompte 2025.pdf')];
     base.valeurs = [{ cle: 'agoDerniere', v: '2026-06-12' }, { cle: 'decompteExercice', v: 2025 }, { cle: 'decompteAgo', v: '2026-06-12' }];
     const issues = await rangerPiecesValidees(305, ['agoDerniere', 'decompteExercice', 'decompteAgo'], AUTEUR, deps());
-    expect(issues.map((i) => [i.cle, i.etat])).toEqual([['agoDerniere', 'rangee']]);
-    expect(drive.deposes.map((d) => d.nom)).toEqual(['PV AG – 8 rue _TEST COMPLEMENT, 92400 Courbevoie – 2026 – 12-06-2026.pdf']);
-    expect(base.rangements.map((p) => p[0])).toEqual([1]);
+    expect(issues.map((i) => [i.cle, i.etat, i.chemin])).toEqual([['agoDerniere', 'rangee', '4 Syndic › Assemblées générales › 2026'],
+      ['decompteAgo', 'rangee', '4 Syndic › Décomptes de charges › 2025']]);
+    expect(drive.niveaux.map((n) => n.cles)).toEqual([['r:781:4', 'ag:781', 'y:ag:781:2026'], ['r:781:4', 'dc:781', 'y:dc:781:2025']]);
+    expect(drive.deposes.map((d) => d.nom)).toEqual(['PV AG – 8 rue _TEST COMPLEMENT, 92400 Courbevoie – 2026 – 12-06-2026.pdf',
+      'Décompte de charges – 8 rue _TEST COMPLEMENT, 92400 Courbevoie – 2025 – 12-06-2026.pdf']);
+    expect(base.rangements.map((p) => [p[0], p[1]])).toEqual([[1, 'rangee'], [2, 'rangee']]);
   });
-  it('le décompte seul : rien du tout (aucune écriture de rangement, aucun journal de rangement)', async () => {
-    base.pieces = [piece(2, 'decompteAgo', 'decompte.pdf')];
+  it('🔴 jamais deux fois : une pièce déjà rangée ne se range pas de nouveau à une seconde validation', async () => {
+    base.pieces = [piece(2, 'decompteAgo', 'decompte.pdf', { etat: 'rangee' })];
     base.valeurs = [{ cle: 'decompteExercice', v: 2025 }, { cle: 'decompteAgo', v: '2026-06-12' }];
     expect(await rangerPiecesValidees(305, ['decompteExercice', 'decompteAgo'], AUTEUR, deps())).toEqual([]);
-    expect([drive.niveaux, drive.deposes, base.rangements, base.journal]).toEqual([[], [], [], []]);
+    expect([drive.niveaux, drive.deposes, base.rangements]).toEqual([[], [], []]);
   });
 });

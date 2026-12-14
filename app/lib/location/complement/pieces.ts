@@ -79,18 +79,14 @@ export const nomEntretien = (e: Pick<CleEntretien, 'sorte' | 'nom'>): string => 
 
 /**
  * 🔴 (Arno, 14/12/2026) `convocation_ag` : la convocation à la PROCHAINE AGO (bloc « Assemblée générale (AGO) »), rangée avec les PV ; `decompte_charges` :
- * le décompte de charges annuel (bloc « Demande de décompte de charges annuelle »), GARDÉ AVEC LA DEMANDE — son rangement dans le Drive attend la décision
- * d'Arno (jamais rangé au « Valider »).
+ * le décompte de charges annuel (bloc « Demande de décompte de charges annuelle »), rangé À LA VALIDATION dans « 4 Syndic › Décomptes de charges ›
+ * {exercice} » (décision d'Arno, 14/12/2026, (A) ④).
  */
 export type SortePiece = 'ag' | 'convocation_ag' | 'taxe_fonciere' | 'pno' | 'entretien' | 'decompte_charges';
 /** La taxe foncière se demande en PAIRE : sa pièce (l'avis) va avec la paire, portée par la clé du montant. */
 export const CLE_PIECE_TAXE = 'taxeFonciereMontant';
 /** 🔴 (Arno, 14/12/2026) le décompte de charges va avec la DATE DE L'AGO qui l'a validé (le dernier champ du bloc : exercice, date, document). */
 export const CLE_PIECE_DECOMPTE = 'decompteAgo';
-/** 🔴🔴 Le décompte reçu : gardé avec la demande ; son rangement dans le Drive est à décider (Arno) — dit dans le suivi, jamais « rangé ». */
-export const TEXTE_DECOMPTE_GARDE = 'Gardé avec la demande : son rangement dans le Drive est à décider';
-/** La pièce se range-t-elle dans le Drive au « Valider » ? Toutes, sauf le décompte de charges (en attente de décision). PUR. */
-export const rangeeALaValidation = (cle: string): boolean => sortePiece(cle) !== 'decompte_charges';
 // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » : le PV avec la DERNIÈRE AGO, la convocation avec la PROCHAINE (« derniereAg », celle du bloc (D),
 //    reste lisible pour les demandes d'avant)
 const SORTES_FIXES: Readonly<Record<string, SortePiece>> = { derniereAg: 'ag', agoDerniere: 'ag', agoProchaine: 'convocation_ag', [CLE_PIECE_TAXE]: 'taxe_fonciere',
@@ -120,6 +116,18 @@ export const MOTIF_PIECE_SANS_INFORMATION = (cle: string): string => cle === CLE
   ? 'Joignez l’avis avec le montant ET l’année de la taxe foncière.'
   : cle === CLE_PIECE_DECOMPTE ? 'Joignez le décompte avec l’exercice ET la date de l’AGO qui l’a validé.'
     : 'Joignez ce fichier avec la date qu’il concerne (renseignez-la au-dessus).';
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026, (A)) « si le propriétaire remplit le bloc décompte, le document est OBLIGATOIRE (il peut laisser tout le bloc vide → retour
+ * partiel) » : l'exercice ou la date donnés SANS fichier du décompte → l'erreur, sous le champ « fichier ». `null` : rien à redire. PUR.
+ */
+export const MOTIF_DECOMPTE_SANS_DOCUMENT = 'Joignez le décompte de charges (PDF, JPG ou PNG) : il est obligatoire quand ce bloc est rempli — sinon, laissez tout le bloc vide.';
+export function documentDecompteManquant(champs: readonly string[], valeurs: Readonly<Record<string, unknown>>, fichiers: readonly Pick<FichierRecu, 'cle'>[]): Record<string, string> | null {
+  if (!champs.includes(CLE_PIECE_DECOMPTE)) return null;
+  const rempli = ['decompteExercice', CLE_PIECE_DECOMPTE].some((k) => valeurs[k] !== undefined && valeurs[k] !== null && valeurs[k] !== '');
+  if (!rempli || fichiers.some((f) => f.cle === CLE_PIECE_DECOMPTE)) return null;
+  return { [`${PREFIXE_CHAMP_PIECE}${CLE_PIECE_DECOMPTE}`]: MOTIF_DECOMPTE_SANS_DOCUMENT };
+}
 
 export interface FichierRecu { cle: string; nom: string; taille: number; octets: Uint8Array }
 export interface PieceControlee { cle: string; nom: string; taille: number; type: TypePiece; octets: Uint8Array }
@@ -202,11 +210,14 @@ export interface NiveauPiece { cle: string; sorte: 'rubrique' | 'sous_rubrique' 
 export const NOM_RUBRIQUE_PROPRIETAIRE = '1 Propriétaire';
 export const NOM_RUBRIQUE_SYNDIC = '4 Syndic';
 export const NOM_ASSEMBLEES = 'Assemblées générales';
+/** 🔴 (Arno, 14/12/2026, (A) ④) le dossier des décomptes de charges, sous « 4 Syndic », à côté des AG */
+export const NOM_DECOMPTES = 'Décomptes de charges';
 export const NOM_ENTRETIEN_PROPRIETAIRE = 'Entretien';
 const sansAccents = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 /**
  * 🔴 LA CIBLE SOUS LE DOSSIER DU BIEN (N5 `b:<bien>`), dans l'arborescence validée — l'année de la pièce en dernier :
  *   · AG : « 4 Syndic › Assemblées générales › {année} » (① d'Arno) ;
+ *   · décompte de charges : « 4 Syndic › Décomptes de charges › {exercice} » (Arno, 14/12/2026) ;
  *   · taxe foncière, PNO : « 1 Propriétaire › Taxe foncière | PNO › {année} » (les mêmes clés que le suivi annuel) ;
  *   · entretien d'un bien VACANT : « 1 Propriétaire › Entretien › {entretien} › {année} » (③ d'Arno) — un bien loué passe par le dossier de son BAIL
  *     (« 6 Locataires › Bail … › 6 Entretien › {entretien} › {année} », `dossierEntretien`), pas par ici. PUR.
@@ -219,6 +230,12 @@ export function cibleSousLeBien(lotId: number, sorte: SortePiece, annee: number,
     const r4: NiveauPiece = { cle: `r:${lotId}:4`, sorte: 'rubrique', niveau: 6, nom: NOM_RUBRIQUE_SYNDIC, annee: null };
     const n7: NiveauPiece = { cle: `ag:${lotId}`, sorte: 'sous_rubrique', niveau: 7, nom: NOM_ASSEMBLEES, annee: null };
     return { chemin: `${NOM_RUBRIQUE_SYNDIC} › ${NOM_ASSEMBLEES} › ${annee}`, niveaux: [r4, n7, an(n7.cle, 8)] };
+  }
+  // 🔴🔴 (Arno, 14/12/2026, (A) ④) « Drive : "4 Syndic › Décomptes de charges › {exercice}" » — l'année : l'EXERCICE du décompte (`anneePiece`)
+  if (sorte === 'decompte_charges') {
+    const r4: NiveauPiece = { cle: `r:${lotId}:4`, sorte: 'rubrique', niveau: 6, nom: NOM_RUBRIQUE_SYNDIC, annee: null };
+    const n7: NiveauPiece = { cle: `dc:${lotId}`, sorte: 'sous_rubrique', niveau: 7, nom: NOM_DECOMPTES, annee: null };
+    return { chemin: `${NOM_RUBRIQUE_SYNDIC} › ${NOM_DECOMPTES} › ${annee}`, niveaux: [r4, n7, an(n7.cle, 8)] };
   }
   if (sorte === 'taxe_fonciere' || sorte === 'pno') {
     const n7: NiveauPiece = { cle: `pr:${lotId}:${sorte === 'pno' ? 0 : 1}`, sorte: 'sous_rubrique', niveau: 7, nom: sorte === 'pno' ? 'PNO' : 'Taxe foncière', annee: null };

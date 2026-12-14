@@ -149,6 +149,37 @@ export interface LigneVingtPourcent {
   montantVingt?: MontantVingt | null;
   /** 🔴 (Arno, 25/11/2026, 22h06, mail au partenaire) le syndic EN COURS de la copropriété (nom du cabinet) ; `null` : aucun ; absent : non lu */
   syndic?: string | null;
+  /**
+   * 🔴🔴 (Arno, 14/12/2026, décision (A)) le DÉCOMPTE DE CHARGES reçu du propriétaire et validé (même bien, annexes comprises, même exercice) : la capsule
+   * « Décompte reçu — prêt à restituer » et le lien du document, sur la ligne et dans « Faire restitution » ; `null` : aucun ; absent : non lu
+   */
+  decompte?: DecompteRecu | null;
+}
+/**
+ * 🔴🔴 (Arno, 14/12/2026, décision (A)) UN DÉCOMPTE DE CHARGES REÇU du propriétaire (« Complément propriétaire », bloc « Demande de décompte de charges
+ * annuelle ») et VALIDÉ : l'exercice (année de clôture), la date de l'AGO qui l'a validé, le document — son lien : le Drive s'il y est rangé, sinon la pièce
+ * reçue (`null` : aucun document lisible).
+ */
+export interface DecompteRecu {
+  demandeId: number; lotId: number; exercice: number; ago: string; valideLe: string;
+  document: { id: number; nom: string; lien: string } | null;
+}
+/** 🔴🔴 (Arno, 14/12/2026, (A) ②) la capsule de la ligne : « pas de catégorie à part ». */
+export const LIBELLE_DECOMPTE_RECU = 'Décompte reçu — prêt à restituer';
+/** « Décompte de charges : exercice 2025, AGO du 12/06/2026 ». PUR. */
+export const texteDecompte = (d: Pick<DecompteRecu, 'exercice' | 'ago'>): string =>
+  `Décompte de charges : exercice ${d.exercice}, AGO du ${d.ago.slice(8, 10)}/${d.ago.slice(5, 7)}/${d.ago.slice(0, 4)}`;
+/**
+ * 🔴🔴 (Arno, 14/12/2026, (A) ① : « Rattachement automatique par bien (annexes comprises) et exercice ») LE DÉCOMPTE D'UNE LIGNE : un décompte validé d'un
+ * des biens de la ligne (`biens` : le bien de la sortie, ses annexes, son bien principal s'il en est une), du MÊME EXERCICE (l'année de clôture de l'exercice
+ * de la ligne) ; sans exercice connu (arrêté des comptes manquant), celui dont l'AGO est l'AGO qui compte. Plusieurs : le plus récemment validé. `null` :
+ * aucun. PUR.
+ */
+export function decompteDeLaLigne(l: Pick<LigneVingtPourcent, 'suivi'>, biens: ReadonlySet<number>, decomptes: readonly DecompteRecu[]): DecompteRecu | null {
+  const exercice = l.suivi.exercice === null ? null : Number(l.suivi.exercice.slice(0, 4));
+  const ago = l.suivi.etat === 'ok' ? l.suivi.ago.date : null;
+  const c = decomptes.filter((d) => biens.has(d.lotId) && (exercice !== null ? d.exercice === exercice : ago !== null && d.ago === ago));
+  return [...c].sort((a, b) => b.valideLe.localeCompare(a.valideLe) || b.demandeId - a.demandeId)[0] ?? null;
 }
 /** Les échanges d'une ligne : ses fils (conversations de la boîte Gestion), le nombre de mails (envoyés + reçus), le dernier (AAAA-MM-JJTHH:MM, Paris). */
 export interface EchangesVingt { fils: number[]; nombre: number; dernierLe: string | null;
