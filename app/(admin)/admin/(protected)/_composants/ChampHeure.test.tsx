@@ -142,6 +142,20 @@ describe('🔴 la fenêtre : deux colonnes, heures et minutes', () => {
       expect(autour).toHaveBeenCalledTimes(1);
     } finally { window.removeEventListener('keydown', autour); }
   });
+  it('🔴🔴 (Arno, 14/12/2026 : « une fenêtre de champ grisé ne s’ouvre pas ») un champ grisé PAR SON BLOC (`<fieldset disabled>`) ne s’ouvre pas non plus', async () => {
+    const recus: string[] = [];
+    await act(async () => { racine.render(createElement('fieldset', { disabled: true }, createElement(ChampHeure, { valeur: '', onChange: (v: string) => recus.push(v),
+      donnees: { 'data-champ-heure': '' } }))); });
+    expect(champ().matches(':disabled')).toBe(true);
+    await appuyer();
+    await act(async () => { champ().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'touch' })); });
+    expect([fenetre(), recus]).toEqual([null, []]);
+    // le bloc redevient actif (« Tâche » choisi) : la fenêtre s'ouvre de nouveau
+    await act(async () => { racine.render(createElement('fieldset', { disabled: false }, createElement(ChampHeure, { valeur: '', onChange: (v: string) => recus.push(v),
+      donnees: { 'data-champ-heure': '' } }))); });
+    await appuyer();
+    expect(fenetre()).not.toBeNull();
+  });
   it('un champ inactif ne s’ouvre pas', async () => {
     await monter('10:00', '', true);
     await appuyer();

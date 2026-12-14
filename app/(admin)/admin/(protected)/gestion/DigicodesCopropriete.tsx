@@ -577,8 +577,8 @@ function FenetreModifier({ d, depart, onFermer, onValider, onApercu, onEnvoyer }
                     {/* 🔴🔴 (Arno, 13/12/2026) le champ heure commun, avec « Maintenant » : l'heure et la date se posent dans le MÊME geste — chacune
                         part de la saisie à jour (`x[p.cle]`), pas de celle du rendu, sinon la seconde effacerait la première */}
                     {/* 🔴 (14/12/2026) la liste COMPLÈTE (00 à 23, 00 à 59), comme avant : l'heure d'activation d'un code peut tomber la nuit
-                        (sans heure, il change à minuit) — consigne du lot : « Si un écran a besoin d'heures hors de 7–21 (ex. digicodes, horaires
-                        d'accès), dis-le-moi AVANT de le restreindre. » Restreinte seulement sur la réponse d'Arno. */}
+                        (sans heure, il change à minuit). Décision d'Arno du 14/12/2026 : « Digicodes : NE PAS restreindre ; leur liste garde 00–23 et
+                        toutes les minutes. » */}
                     <ChampHeure listeComplete valeur={c.heure} desactive={envoi} date={c.date} donnees={{ 'data-dcp-modifier-heure': '' }}
                       onChange={(heure) => setCoches((x) => ({ ...x, [p.cle]: { ...(x[p.cle] ?? c), heure } }))}
                       onDate={(date) => setCoches((x) => ({ ...x, [p.cle]: { ...(x[p.cle] ?? c), date } }))} /></label>

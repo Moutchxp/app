@@ -139,3 +139,29 @@ describe('🔴🔴 lisible au survol et en sombre : le style commun du bouton pr
     expect([...container.querySelectorAll(':scope > .svv-btn.svv-btn-primary')].map((b) => b.textContent)).toEqual(['+ RDV / Tâche']);
   });
 });
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) « Défaut de la fenêtre de tâche (champ heure grisé qui s'ouvre, Échap ferme toute la tâche) : OUI, corrige-le (une fenêtre de
+ * champ grisé ne s'ouvre pas). » Une NOUVELLE tâche : la date et l'heure sont grisées (`<fieldset disabled>`) tant que « Rendez-vous » ou « Tâche » n'est
+ * pas choisi — la fenêtre de l'heure ne s'ouvre pas ; le type choisi, elle s'ouvre, et Échap ne ferme qu'ELLE.
+ */
+describe('🔴🔴 la fenêtre d’une nouvelle tâche : le champ heure grisé ne s’ouvre pas', () => {
+  const heure = () => container.querySelector('.tchf input.chm-saisie') as HTMLInputElement;
+  const appuyerSur = async (e: HTMLElement) => { await act(async () => { e.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); }); await calmer(); };
+  it('avant le choix du type : grisé, aucune fenêtre ; « Tâche » choisi : la fenêtre s’ouvre ; Échap ne ferme qu’elle', async () => {
+    await monter();
+    await act(async () => { bouton().click(); });
+    await calmer();
+    expect(heure().matches(':disabled')).toBe(true);
+    await appuyerSur(heure());
+    expect([container.querySelector('.chm-fenetre'), container.querySelector('.tchf') !== null]).toEqual([null, true]);
+    await act(async () => { (container.querySelector('.tchf [data-sorte="tache"]') as HTMLButtonElement).click(); });
+    await calmer();
+    expect(heure().matches(':disabled')).toBe(false);
+    await appuyerSur(heure());
+    expect(container.querySelector('.chm-fenetre')).not.toBeNull();
+    await act(async () => { heure().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    await calmer();
+    expect([container.querySelector('.chm-fenetre'), container.querySelector('.tchf') !== null]).toEqual([null, true]);
+  });
+});

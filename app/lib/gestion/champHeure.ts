@@ -18,7 +18,7 @@ export const MINUTES: readonly string[] = Array.from({ length: 60 }, (_, i) => S
  * "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De cette façon il sera plus facile de sélectionner l'heure. »
  * SEULE LA LISTE EST RACCOURCIE : la frappe au clavier (« 18:40 », « 22:10 »), les flèches et « Maintenant » restent libres (00:00 à 23:59) ; une
  * valeur hors de la grille s'affiche telle quelle, jamais modifiée — la fenêtre se place sur le créneau le plus proche. Ce qu'il y avait : 00 à 23,
- * 00 à 59 (toujours proposé là où l'écran le demande, `listeComplete` de `ChampHeure`).
+ * 00 à 59 (toujours proposé là où l'écran le demande, `listeComplete` de `ChampHeure` : les digicodes — Arno : « NE PAS restreindre »).
  */
 export const HEURE_PROPOSEE_PREMIERE = 7;
 export const HEURE_PROPOSEE_DERNIERE = 21;

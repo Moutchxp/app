@@ -27,7 +27,7 @@ import {
  * 🔴🔴 (Arno, 14/12/2026) « limiter le choix des minutes entre "00", "15", "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De
  * cette façon il sera plus facile de sélectionner l'heure. » La fenêtre PROPOSE 07 à 21 et les quarts d'heure ; la frappe, les flèches et
  * « Maintenant » restent libres. Une valeur hors de la grille (14:57, 06:30) s'affiche telle quelle, n'est jamais modifiée, et la fenêtre s'ouvre
- * placée sur le créneau le plus proche. `listeComplete` garde la liste d'avant (00 à 23, 00 à 59) — les digicodes, en attente de la réponse d'Arno.
+ * placée sur le créneau le plus proche. `listeComplete` garde la liste d'avant (00 à 23, 00 à 59) — les digicodes (Arno : « NE PAS restreindre »).
  */
 const LARGEUR_FENETRE_PX = 176;
 const LIGNE_PX = 36;
@@ -89,7 +89,8 @@ export function ChampHeure({ valeur, onChange, date, onDate, id, className, desa
   donnees?: Record<string, string>;
   /**
    * 🔴 (14/12/2026) La fenêtre propose les 24 heures et les 60 minutes, comme avant — pour un écran qui peut avoir besoin d'heures hors de 7 à 21
-   * (les digicodes : l'heure d'activation d'un nouveau code). Absent : 07 à 21 et les quarts d'heure (la demande d'Arno).
+   * (les digicodes : l'heure d'activation d'un nouveau code ; décision d'Arno du 14/12/2026 : « NE PAS restreindre »). Absent : 07 à 21 et les quarts
+   * d'heure (la demande d'Arno).
    */
   listeComplete?: boolean;
 }) {
@@ -119,8 +120,14 @@ export function ChampHeure({ valeur, onChange, date, onDate, id, className, desa
 
   const emettre = (v: string): void => { setEmise(v); if (v !== valeur) onChange(v); };
   const poser = (v: string): void => { setTexte(v); emettre(v); };
+  /**
+   * 🔴🔴 (Arno, 14/12/2026 : « une fenêtre de champ grisé ne s'ouvre pas ») — grisé par sa prop OU par son bloc : une nouvelle tâche tient la date et l'heure
+   * dans un `<fieldset disabled>` tant que « Rendez-vous » ou « Tâche » n'est pas choisi. CE QU'IL Y AVAIT : la fenêtre s'ouvrait quand même au `pointerdown`
+   * (que Chrome envoie à un champ inactif, sans `mousedown` ni focus) ; on pouvait y choisir une heure, et Échap fermait toute la fenêtre de la tâche.
+   */
+  const inactif = (): boolean => desactive || saisie.current?.matches(':disabled') === true;
   const ouvrir = (): void => {
-    if (desactive) return;
+    if (inactif()) return;
     const p = placeDe(saisie.current);
     if (p === null) return;
     recentrer.current = true;
@@ -151,7 +158,7 @@ export function ChampHeure({ valeur, onChange, date, onDate, id, className, desa
   };
   /* Au doigt, la fenêtre s'ouvre sans le clavier du téléphone ; un second toucher sur le champ rend le clavier, pour taper. */
   const appui = (e: PointerEvent<HTMLInputElement>): void => {
-    if (desactive || e.button > 0) return;
+    if (inactif() || e.button > 0) return;
     const auDoigt = e.pointerType === 'touch' || e.pointerType === 'pen';
     if (ouvert) { if (auDoigt && doigt) setDoigt(false); return; }
     if (auDoigt) setDoigt(true);
