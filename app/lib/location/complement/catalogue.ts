@@ -245,16 +245,20 @@ export interface EtatProprietaire { prenom?: unknown; adresse?: unknown; telepho
 export const estVide = (v: unknown): boolean => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 const ouiNonDe = (v: unknown): boolean | null => (v === true || v === 'oui' ? true : v === false || v === 'non' ? false : null);
 
-/** Les clés du BIEN qui manquent, dans l'ordre du catalogue (envoyables ou non). PUR. */
+/**
+ * Les clés du BIEN qui manquent, dans l'ordre du catalogue (envoyables ou non). PUR.
+ * 🔴🔴 (Arno, 14/12/2026) CE QU'IL FAISAIT AVANT : une famille inconnue rendait AUCUN manque — un bien importé de WIPPIMMO (catégorie vide) passait
+ * « complet » alors que toute sa fiche était vide. Désormais, sans famille : les champs communs à tous les biens (ceux sans famille réservée) ; la famille
+ * vient aussi de l'import (`familleDuLotOuImport`, à la lecture).
+ */
 export function manquesBien(b: EtatBien): string[] {
-  if (b.famille === null) return [];
   const famille = b.famille;
   const copro = ouiNonDe(b.copropriete);
   const pno = ouiNonDe(b.assurancePno);
   const r: string[] = [];
   for (const d of CATALOGUE) {
     if (d.cible !== 'bien') continue;
-    if (d.familles !== undefined && !d.familles.includes(famille)) continue;
+    if (d.familles !== undefined && (famille === null || !d.familles.includes(famille))) continue;
     // Les champs conditionnels : demandés tant que la condition n'est pas fausse (le propriétaire peut répondre aux deux d'un coup).
     if ((d.cle === 'numLotCopro' || d.cle === 'syndic' || d.cle === 'chargesCopro') && copro === false) continue;
     if ((d.cle === 'syndic' || d.cle === 'chargesCopro' || d.cle === 'derniereAg' || d.cle === 'batiment' || d.cle === 'escalier') && copro !== true) continue;

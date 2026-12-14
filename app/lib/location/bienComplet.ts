@@ -101,6 +101,23 @@ export function estLotParking(l: { categorie?: string | null; type?: string | nu
 export function familleDuLot(l: { categorie?: string | null; nature?: string | null; typeBien?: string | null }): Famille | null {
   return familleDeCategorie(l.categorie) ?? (estLotParking(l) ? 'parking' : null);
 }
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) « il me dit systématiquement que les informations sont complètes alors qu'il s'agit d'anciens dossiers » — LA FAMILLE D'UN BIEN
+ * POUR LE COMPLÉMENT PROPRIÉTAIRE, quel que soit son mode de création : celle de `familleDuLot` (catégorie, ou parking reconnu), sinon celle que dit
+ * l'IMPORT WIPPIMMO (catégorie vide) par sa nature et son type : « Local commercial », « Bureaux »… → local ; « Appartement », « Appartement meublé »,
+ * « Maison », « Studio », « Type 3 »… → logement. Une autre catégorie posée (cave…) n'a pas de famille. PUR.
+ * ⚠️ RÉSERVÉE AU COMPLÉMENT : `familleDuLot` reste la règle du suivi commercial (prime, « Type de bien »), inchangée.
+ */
+export const MOTS_LOT_LOCAL = /local|commerc|bureau|boutique|atelier|entrepot/;
+export const MOTS_LOT_LOGEMENT = /appartement|maison|studio|duplex|loft|chambre|pavillon|\btype \d|\b[tf]\d\b/;
+export function familleDuLotOuImport(l: { categorie?: string | null; nature?: string | null; typeBien?: string | null }): Famille | null {
+  const f = familleDuLot(l);
+  if (f !== null) return f;
+  if ((l.categorie ?? '').trim() !== '') return null;
+  const t = sansAccents([l.nature, l.typeBien].filter((x) => (x ?? '').trim() !== '').join(' '));
+  return MOTS_LOT_LOCAL.test(t) ? 'local' : MOTS_LOT_LOGEMENT.test(t) ? 'logement' : null;
+}
 /**
  * La même règle en SQL (alias du lot `l`) : catégorie parking/box, ou catégorie vide et nature/type qui contient l'un des mots —
  * minuscules, accents retirés par `translate` (les mots cherchés n'en ont pas).

@@ -10,7 +10,7 @@ import { query, withTransaction } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
 import { adresseApplication } from '../../gestion/adresseApplication';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
-import { DPE_NON_SOUMIS, familleDuLot } from '../bienComplet';
+import { DPE_NON_SOUMIS, familleDuLotOuImport } from '../bienComplet';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
 import { clesDemandables, descripteur, manquesBien, manquesProprietaire, validerValeur, type AdresseSaisie, type EtatBien } from './catalogue';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
@@ -81,7 +81,8 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
     adresse: t('adresse') === null ? null : [t('adresse'), ligne2].filter((x) => x !== null && x !== '').join(', '),
     commentaire: t('commentaire'),
     etat: {
-      famille: familleDuLot({ categorie: t('categorie'), nature: t('nature'), typeBien: t('type_bien') }),
+      // 🔴 (Arno, 14/12/2026) un bien importé (catégorie vide) a la famille que dit sa nature : sans elle, rien ne lui était demandé (« complète » à tort)
+      famille: familleDuLotOuImport({ categorie: t('categorie'), nature: t('nature'), typeBien: t('type_bien') }),
       etage: t('etage'), porte: t('porte'), ascenseur: b('ascenseur'), typeLogement: t('type_logement'), typeLocal: t('type_local'), parkingType: t('parking_type'),
       parkingSituation: t('parking_situation'), meuble: b('meuble'), nombrePieces: r.nombre_pieces ?? null, surfaceHabitableM2: t('surface_habitable_m2'),
       surfaceCarrezM2: t('surface_carrez_m2'), surfaceM2: t('surface_m2'), copropriete: b('copropriete'), numLotCopro: t('num_lot_copro'), idFiscal: t('id_fiscal'),
