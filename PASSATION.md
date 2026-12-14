@@ -19,7 +19,8 @@
 > (migration 558), et les pièces jointes (AGO, taxe foncière, PNO, entretiens) arrêtées à l'étape 0 bis, en attente d'Arno ; puis l'après-midi, un seul
 > état des relances par ligne, et les pièces jointes du complément codées sur les réponses d'Arno (migration 559) — § 2, § 3 et § 6 ; puis vers 14h40, le
 > bouton « Faire une demande de complément propriétaire » sur la fiche du bien et sur « Modifier le bien » (Location) — § 3 et § 6 ; puis vers 15h, ce
-> bouton sur la ligne du titre de « Modifier le bien », et « + RDV / Tâche » lisible au survol et en sombre (Gestion) — § 3 et § 6). Entre le 05/12 et
+> bouton sur la ligne du titre de « Modifier le bien », et « + RDV / Tâche » lisible au survol et en sombre (Gestion) — § 3 et § 6 ; puis vers 15h45,
+> la fenêtre du champ heure commun limitée à 07–21 et aux quarts d'heure (admin), deux questions à Arno — § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -1237,6 +1238,28 @@ migration :
   rendu vérifié identique). Contrastes à l'écran : survol en clair **1,1 → 10,4** ; en sombre, repos **2,8 → 5,7**, survol rouge **7,0** (avant : un
   fond gris foncé). Les autres boutons d'en-tête (à contour) gardent leur survol gris.
 
+### 14/12/2026, 15h45 — le champ heure commun : la fenêtre propose 07 à 21 et les quarts d'heure (admin)
+
+Arno, mot pour mot : « pour toute l'interface qui utilise ce module de sélection d'horaires heures/minutes, il faut limiter le choix des minutes entre
+"00", "15", "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De cette façon il sera plus facile de sélectionner l'heure. » **`586d9006`** :
+- `ChampHeure` (`_composants/ChampHeure.tsx`, règles pures `app/lib/gestion/champHeure.ts`) : la fenêtre propose `HEURES_PROPOSEES` (07 à 21) et
+  `MINUTES_PROPOSEES` (00, 15, 30, 45) ; `data-grille="quarts"`. SEULE LA LISTE est raccourcie : la frappe (« 18:40 », « 22:10 »), les flèches (pas d'une
+  minute, 00 à 23) et « Maintenant » (heure exacte de Paris) restent libres ; validations, durée, Entrée, Échap, 390 px : inchangés.
+- Une valeur hors de la grille (14:57, 06:30) s'affiche telle quelle et n'est jamais modifiée ; à l'ouverture, la liste se place sur le créneau le plus
+  proche (`creneauLePlusProche` : 14:57 → 15:00, 06:30 → 07:00, 23:10 → 21:45) ; l'heure exacte reste marquée choisie si elle est dans la liste. Un clic
+  sur une heure garde les minutes tapées (14:57 → 16:57).
+- **Écrans concernés** : la frise « Ajouter » (événements de la fiche du bien, Gestion et Location) ; la fenêtre « RDV / Tâche » (« + RDV / Tâche » de la
+  fiche, écran « Tâches » et son panneau, historique des tâches du bien, tâche créée depuis la frise) ; la ligne d'une tâche, « Décaler » (écran
+  « Tâches », récapitulatif de la fiche). **Non restreints** : les DIGICODES (fenêtre « Modifier », heure d'activation d'un nouveau code — fiche du bien
+  Location, « Nouveau bien » / « Modifier le bien », fiche copropriété) gardent la liste complète (`listeComplete`), la question est posée à Arno (un
+  code peut changer la nuit ; sans heure, à minuit) ; les rendez-vous de préavis ont leur propre sélecteur (`ChoixHeure`, plage et minutes des réglages),
+  hors du sujet.
+- **Défaut d'avant ce lot, trouvé à la vérification, NON corrigé (« rien d'autre ne change »)** : dans une NOUVELLE tâche, la date et l'heure sont dans un
+  `<fieldset disabled>` tant que « Rendez-vous » ou « Tâche » n'est pas choisi ; `ChampHeure` ouvre pourtant sa fenêtre au `pointerdown` (il ne regarde
+  que sa prop `desactive`) — Chrome envoie le `pointerdown` à un champ désactivé, pas le `mousedown` ni le focus. On peut alors y choisir une heure, et
+  Échap ferme toute la fenêtre de la tâche (le champ n'a pas le focus). Correction proposée (une ligne : ne pas ouvrir si `:disabled`), en attente d'Arno.
+  Preuves : sondes `5-sonde-echap-tache`, `6-sonde-focus-frise`, `7-sonde-second-clic` (`.captures/heure-maintenant/`).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1597,9 +1620,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 15h10)
+### Dépôt (14/12/2026, 15h50)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`58f7b223`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`586d9006`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1628,8 +1651,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `127a853c` (14/12, 14h40) : « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (§ 3) ; `84ea5bb7`, sa
     passation ;
   - `3751dee4`, `58f7b223` (14/12, 15h) : le bouton sur la ligne du titre de « Modifier le bien » ; « + RDV / Tâche » lisible au survol et en sombre (§ 3) ;
+    `4429424c`, leur passation ;
+  - `586d9006` (14/12, 15h45) : le champ heure commun propose 07 à 21 et les quarts d'heure (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **52 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **54 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1879,6 +1904,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` : **VERT** — Turbopack 53 s, webpack 77 s, migrations rejouées 10 s, la 559 deux fois (`.captures/verif-build/2026-12-14-1323-*`).
   `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
 
+### Contrôles de 15h45 (`586d9006` : la grille du champ heure)
+
+- `npm test` (types puis épreuves) VERT avant le commit : **2 168 fichiers, 31 794 tests réussis, 21 ignorés**, 0 erreur de type
+  (`.captures/heure-maintenant/npm-test-grille.log`). Épreuves : `champHeure.test.ts` (la grille, `creneauLePlusProche`, la journée entière toujours
+  saisissable) ; `ChampHeure.test.tsx` (07–21 et quarts, frappe libre 18:40 / 22:10, « Maintenant » exact à 22:43, 14:57 gardé et la liste placée sur 15,
+  06:30 → 07, 23:10 → 21, un clic garde les minutes, `listeComplete` 24 / 60, les quatre écrans). Aucun itest lancé.
+- À l'écran, en LECTURE SEULE (compte d'essai 11, bien 9990774, événement 51 ; requêtes d'écriture arrêtées) : `4-grille.mjs` — 44 contrôles OK : la frise
+  dans les quatre configurations, 14:57 / 06:30 / 22:10 gardés et la fenêtre placée sur 15 / 07 / 21, « Maintenant » exact ; la fenêtre « RDV / Tâche »
+  (« Tâche » choisi d'abord) dans les quatre configurations, Échap ne ferme que la fenêtre de l'heure. Captures `4-frise-*`, `4-hors-grille-*`, `4-tache-*`.
+  Les digicodes : aucun bien _TEST n'a de digicode modifiable (`8-digicodes.mjs`, 25 biens parcourus) — prouvés par les épreuves seulement.
+- `npm run verif:build` : **VERT** — Turbopack 51 s, webpack 77 s, migrations rejouées 9 s (`.captures/verif-build/2026-12-14-1542-*`).
+  `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
+
 ### Contrôles de 15h (`3751dee4` : le bouton sur la ligne du titre ; `58f7b223` : « + RDV / Tâche » lisible)
 
 - `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 168 fichiers, 31 783 tests réussis, 21 ignorés**, 0 erreur de type
@@ -1973,6 +2011,9 @@ Après la mise en production du 13/12 :
   questions sur « + RDV / Tâche » sont RÉPONDUES (« OUI, corrige les deux ») et corrigées (`58f7b223`).
 - **`3751dee4`, `58f7b223` (15h)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir : `EnTeteLocation` accepte
   désormais `actionTitre` (une action sur la ligne du titre) ; en sombre, les boutons principaux de l'en-tête de la fiche ont l'encre foncée.
+- **`586d9006` (15h45, la grille du champ heure)** : push et mise en production quand Arno le décide ; **aucune migration**. DEUX QUESTIONS à Arno (§ 3) :
+  ① les digicodes — restreindre aussi leur liste à 07–21 et aux quarts (la frappe resterait libre), ou la garder complète ? ② le défaut d'une nouvelle
+  tâche (champ heure inactif qui ouvre quand même sa fenêtre ; Échap ferme alors la tâche) — le corriger (une ligne) ?
 - **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
   --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
   `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
