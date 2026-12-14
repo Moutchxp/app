@@ -12,7 +12,9 @@
 > migration 556 ; puis vers 21h, les réponses d'Arno, son événement d'essai et le champ heure commun avec « Maintenant » ; puis vers
 > 21h30, le point « Échange téléphonique » (migration 557) ; puis la nuit, « Nouveau bien » : taux de gestion et base obligatoires dès « En
 > gestion » (Location) ; puis dans la nuit du 13 au 14/12, « Nouveau bien » : copropriétaire non client ajouté sur place, anti-doublon, défilement des
-> cartes, mandat de gestion obligatoire et une seule date, base de calcul alignée (Location) — § 2, § 3, § 5.7 et § 6). Entre le 05/12 et
+> cartes, mandat de gestion obligatoire et une seule date, base de calcul alignée (Location) — § 2, § 3, § 5.7 et § 6 ; puis le matin du 14/12, les
+> contacts syndic : « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée, puce creuse pour la copropriété (Gestion) — § 3, § 5.7 et
+> § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -1055,6 +1057,36 @@ de gestion — rien d'autre. **Aucune migration.** Un commit par point :
   Les autres vérifications à l'écran, en LECTURE SEULE sur la recette d'Arno (jamais d'envoi). Bien 775 : sa date de signature du 13/12 vient de
   l'ancien pré-remplissage (lot précédent) — rien n'y a été touché.
 
+### Lot du 14/12/2026 (matin) — contacts syndic : « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée, puce creuse (Gestion)
+
+Arno, mot pour mot : « juste en dessous du choix "Gestionnaire de copropriété", ajouter un statut supplémentaire : le statut "Assistant
+gestionnaire". Renommer "Immeuble" en "Syndic/Immeuble" pour la liste des mails issus de l'annuaire du syndic des contacts rattachés à ce
+bien/copropriété et les habitants et gardiens. Afficher d'abord les contacts syndic, puis les contacts de la copropriété. Pour les contacts de la
+copropriété, utiliser la même puce, mais en creux, pour distinguer les contacts syndic et les contacts copropriété. » Le même matin, Arno a
+**validé tels quels les cinq choix** du lot copropriétaire (lot précédent). **Aucune migration.** Un commit par point :
+- **`01e9a931` — point 1, « Assistant gestionnaire »** : la liste unique des titres des contacts du syndic (`TITRES_CONTACT`, `syndics.ts`) le
+  reçoit en 2ᵉ place : —, Gestionnaire de copropriété, Assistant gestionnaire, Comptable, Responsable de copropriété, Service comptabilité,
+  Personnalisé… Le menu « Titre » de la fiche syndic la lit (création, modification, bloc « Ajouter un contact syndic à cette copropriété »), comme
+  la Location et « Nouveau bien » (même composant `ContactEnModification`). Le titre est un texte libre en base : il s'enregistre tel quel, et
+  s'affiche partout (carte du contact, sous-titre des destinataires « Syndic — Assistant gestionnaire · NOM DU SYNDIC »).
+- **`f839cc0b` — point 2, « Syndic / Immeuble »** : dans « Nouveau message » et toute fenêtre de rédaction qui propose les adresses d'un bien,
+  l'intertitre « IMMEUBLE » devient « SYNDIC / IMMEUBLE » (`TITRES_SUGGESTIONS`). Les lignes du syndic (ses contacts qui suivent la copropriété,
+  l'e-mail du cabinet) passent toujours avant celles de la copropriété (gardien, habitants) : règle écrite là où le groupe se forme
+  (`syndicPuisCopropriete` dans `rangerSuggestions`), tri stable. La lecture du bien (`ecrireDepuisLeBien`) les donnait déjà dans cet ordre : à
+  l'écran, seul l'intertitre change. Aucun contact ne disparaît, aucune autre rubrique ne change.
+- **`6b6b4207` — point 3, la puce creuse** : dans « Syndic / Immeuble », un contact du syndic garde sa puce pleine ; un contact de la copropriété a
+  la même puce (même rose, même taille), en creux — un anneau de 2 px, l'intérieur transparent (`red-sugg-pastille--creuse`), comme le contour
+  existant d'un e-mail rattaché ; 3 px essayé à l'écran : le creux n'y fait plus que 6 px et la puce paraît pleine. Libellé accessible
+  (`natureSyndicImmeuble`, `role="img"` + `aria-label`) : « contact syndic » / « contact de la copropriété ». Les puces des autres rubriques, et le
+  texte des lignes, ne changent pas. À savoir : le rose du syndic est clair en mode clair (jeton existant `--color-svv-syndic-bord`) ; l'anneau se
+  voit, plus discret qu'une puce pleine.
+- Données d'essai en recette (toutes neuves, « _TEST SYNDIC IMMEUBLE ») : syndic **60** (cabinet, « Gestionnaire de copropriété » et « Comptable »),
+  copropriété **539** « 7 rue _TEST SYNDIC IMMEUBLE » et son carnet (un gardien, un habitant) — par la route de la fiche syndic ; propriétaire **489**
+  et son bien **780** (parking en gestion) — par les vrais écrans « Nouveau propriétaire » et « Nouveau bien » ; contact **99** « Assistant
+  gestionnaire » — par le vrai écran de la fiche syndic ouverte depuis le bien (l'épreuve du point 1). Sur un SERVEUR JETABLE (port 3100, sans mode
+  recette : aucun mail, agenda ni Drive réel), arrêté et effacé ensuite ; `tsconfig.json` et `next-env.d.ts` remis à l'identique. Les relevés à
+  l'écran, en LECTURE SEULE sur la recette d'Arno (jamais d'envoi, aucun brouillon).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1405,14 +1437,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     « Valider » faisait remonter l'envoi jusqu'au bien et vidait le bloc — la console disait « In HTML, <form> cannot be a descendant of <form> ».
     Remède : le mode facultatif `imbrique` de `FormulaireCarte` (un groupe, bouton non soumettant, « Entrée » qui valide la carte seule). Toute
     vérification à l'écran écoute aussi les erreurs de console (`Runtime.consoleAPICalled`).
+26. **Un vrai clic de souris CDP peut se perdre sans rien dire** (14/12 : « En gestion » puis « Enregistrer le bien » de « Nouveau bien », sur le
+    serveur jetable — bouton survolé, jamais choisi, aucun envoi, deux passages ; le même enchaînement marchait la veille). Le script croyait avoir
+    choisi et tombait trois étapes plus loin (« élément absent »). Remède : pour un bouton d'état ou d'envoi, le clic du DOM (`.click()`), puis
+    VÉRIFIER l'état (`aria-pressed="true"`, envoi compté) avant de continuer ; et attendre la fin des lectures tardives de la page (la fiche du
+    propriétaire rattaché) avant de saisir.
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 01h)
+### Dépôt (14/12/2026, 09h30)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`fbe8fee3`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`6b6b4207`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1429,9 +1466,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `467ba0bd` (13/12, 21h30) : le point « Échange téléphonique » — **avec la migration 557** (§ 3) ; `e83b6df7`, sa passation ;
   - `62fdeb93` (13/12, nuit) : « Nouveau bien » — taux de gestion et base obligatoires dès « En gestion » (§ 3) ; `b2e9bb30`, sa passation ;
   - `9f849d0b`, `cabfbb96`, `e58a8eeb`, `dfe42ea7`, `fbe8fee3` (nuit du 13 au 14/12) : « Nouveau bien » — copropriétaire non client sur place,
-    anti-doublon, défilement, mandat de gestion obligatoire et une seule date, base de calcul alignée (§ 3) ;
+    anti-doublon, défilement, mandat de gestion obligatoire et une seule date, base de calcul alignée (§ 3) ; `c37dff66`, leur passation ;
+  - `01e9a931`, `f839cc0b`, `6b6b4207` (14/12, matin) : contacts syndic — « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée,
+    puce creuse pour la copropriété (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **31 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **35 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1638,6 +1677,22 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   jetable 9 s (`.captures/verif-build/2026-12-14-0051-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la recette
   (redémarrée par Arno à 23h36), ni « Module not found » ni « Build Error ».
 
+### Contrôles du lot contacts syndic (`01e9a931` à `6b6b4207`)
+
+- `npm test` avant chaque commit, VERT à chaque fois ; au dernier (`6b6b4207`) : **2 145 fichiers, 31 632 tests réussis, 21 ignorés**
+  (`.captures/contacts-syndic-immeuble/suite-p3.log`). Épreuves : `titresContact` (l'ordre, le retour sous son choix, le sous-titre des
+  destinataires), `FicheSyndic` (le menu « Titre », l'enregistrement par le PUT), `suggestionsBien` (l'intertitre, le syndic d'abord, la nature
+  d'une ligne), `Redaction.suggestionsBien` (l'ordre à l'écran, les puces pleine / creuse et leurs libellés, la feuille de style) ; les épreuves
+  qui lisaient l'intertitre « Immeuble » le lisent « Syndic / Immeuble ».
+- À l'écran (`.captures/contacts-syndic-immeuble/`, scripts et sorties) : ① le menu « Titre » et l'ajout de l'« Assistant gestionnaire » depuis le bien,
+  par le vrai écran (`2c-assistant-ecriture.sortie.txt`, enregistré : contact 99, suivi de la copropriété 539) ; ② les destinataires proposés de
+  « Écrire un mail » sur le bien 780, relevés « avant », après le point 2 puis après le point 3, ordinateur et 390 px, clair et sombre : mêmes lignes
+  dans le même ordre (aucune disparue), intertitre « SYNDIC / IMMEUBLE », puces du syndic pleines, de la copropriété creuses — même bord, 12 × 12,
+  intérieur transparent ; les autres rubriques identiques (`1-avant-releve.json`, `3-apres-p2-releve.json`, `5-apres-releve.json`).
+- `npm run verif:build` : **VERT** — `next build` (Turbopack) 51 s, `next build --webpack` 77 s, migrations rejouées sur une base vide
+  jetable 10 s (`.captures/verif-build/2026-12-14-0923-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la
+  recette (18 940 octets), ni « Module not found » ni « Build Error ».
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1677,7 +1732,10 @@ Après la mise en production du 13/12 :
   le type est proposé mais refusé à l'enregistrement).
 - **Lot copropriétaire non client (`9f849d0b` à `fbe8fee3`)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir
   avant : un bien créé « En gestion » exige désormais le N° et la date de signature de son mandat de gestion (et « Modifier » au passage en gestion) ;
-  le bloc de date sous « Oui, loué » a disparu (accord d'Arno) ; un copropriétaire ajouté sur place doit avoir son origine du contact.
+  le bloc de date sous « Oui, loué » a disparu (accord d'Arno) ; un copropriétaire ajouté sur place doit avoir son origine du contact. Les cinq
+  choix faits sans Arno (origine obligatoire dans la carte, bloc de date retiré aussi depuis « Nouveau propriétaire », « (facultatif) » retiré dans
+  « Modifier » pour la gestion, plus de date du jour préremplie, fiche hors portefeuille non rattachable) : **VALIDÉS tels quels** (Arno, 14/12).
+- **Lot contacts syndic (`01e9a931` à `6b6b4207`)** : push et mise en production quand Arno le décide ; **aucune migration**.
 
 ---
 
