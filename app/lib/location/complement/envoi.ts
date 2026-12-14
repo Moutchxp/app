@@ -15,7 +15,8 @@ import { etatRecette } from '../../recette/modeEtat';
 import { LISTE_BLANCHE_RECETTE } from '../../recette/garde';
 
 export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string }
-export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true } | { ok: false; motif: string };
+/** 🔴 (Arno, 14/12/2026) `de` : l'adresse d'expédition réellement employée, gardée avec le mail pour l'historique du bien (absente d'un envoi simulé). */
+export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true; de?: string } | { ok: false; motif: string };
 
 /** La ligne discrète ajoutée en bas d'un mail parti pour de vrai au client d'essai (recette). */
 export const PIED_RECETTE = 'Envoi de recette';
@@ -61,7 +62,7 @@ export async function envoyerMailComplement(m: MailComplement, deps: { transport
       corpsHtml: d.pied ? `${m.html}<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9aa0a6">${PIED_RECETTE}</p>` : m.html,
       messageId: fabriquerMessageId(domaine, randomBytes(12).toString('hex'), new Date()),
     });
-    return r.ok ? { ok: true, a: d.a, redirige: d.redirige } : { ok: false, motif: r.motif };
+    return r.ok ? { ok: true, a: d.a, redirige: d.redirige, de: expediteur } : { ok: false, motif: r.motif };
   } catch (e) {
     return { ok: false, motif: (e as Error)?.message || 'erreur inattendue' };
   }

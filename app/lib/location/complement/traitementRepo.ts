@@ -32,6 +32,7 @@ import { htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, 
 import { complementDisponible } from './publicRepo';
 import { colonneExisteMemo } from '../sondeLocation';
 import { motifRappelsRefuses } from './statutsSuivi';
+import { garderMailComplement, refMail } from './historiqueBienRepo';
 
 /** L'auteur des écritures faites par la réponse du propriétaire (journal de la fiche). */
 export const AUTEUR_PROPRIETAIRE: Auteur = { id: null, libelle: 'Propriétaire (formulaire sécurisé)' };
@@ -111,9 +112,12 @@ async function notifier(d: DemandeLue, n: Omit<DonneesNotification, 'proprietair
   const gestion = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
   const a = d.cree_par_email !== null && d.cree_par_email.includes('@') ? [d.cree_par_email] : [gestion];
   const m = mailNotification({ ...n, proprietaire: [d.public_prenom, d.public_nom].filter(Boolean).join(' '), adresse: d.public_adresse, lienSuivi: lienSuivi(d.id) });
-  const r = await (deps.envoyer ?? envoyerMailComplement)({ a, cc: a[0] === gestion ? [] : [gestion], objet: m.objet, texte: m.texte, html: m.html });
+  const mail: MailComplement = { a, cc: a[0] === gestion ? [] : [gestion], objet: m.objet, texte: m.texte, html: m.html };
+  const r = await (deps.envoyer ?? envoyerMailComplement)(mail);
+  // 🔴 (Arno, 14/12/2026) gardé pour l'historique du bien, cité par le journal
+  const garde = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'notification', auteur: null }, mail, r);
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_notification', resultat: r.ok ? 'envoye' : 'echec',
-    detail: r.ok ? { a: r.a, sorte: n.sorte } : { motif: r.motif.slice(0, 300), sorte: n.sorte } });
+    detail: r.ok ? { a: r.a, sorte: n.sorte, ...refMail(garde) } : { motif: r.motif.slice(0, 300), sorte: n.sorte, ...refMail(garde) } });
 }
 
 /** Les clés de la demande encore vides en base (dans l'ordre de la demande). */
@@ -240,8 +244,11 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   // 6. Accusé au propriétaire ; notification au collaborateur (copie gestion@).
   const sig = await (deps.signature ?? signatureGestion)();
   const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
-  const ra = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html });
-  await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec', detail: ra.ok ? { a: ra.a } : { motif: ra.motif.slice(0, 300) } });
+  const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
+  const ra = await (deps.envoyer ?? envoyerMailComplement)(mailA);
+  const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, ra);
+  await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec',
+    detail: ra.ok ? { a: ra.a, ...refMail(gardeA) } : { motif: ra.motif.slice(0, 300), ...refMail(gardeA) } });
   await notifier(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire }, deps);
   return true;
 }
@@ -264,9 +271,11 @@ export async function renvoyerMailsEnEchec(deps: DepsTraitement = {}): Promise<{
     if (r.evenement === 'mail_accuse') {
       const sig = await (deps.signature ?? signatureGestion)();
       const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
-      const x = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html });
+      const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
+      const x = await (deps.envoyer ?? envoyerMailComplement)(mailA);
+      const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, x);
       await journaliser((sq, pr) => query(sq, pr), { demandeId: d.id, evenement: 'mail_accuse', resultat: x.ok ? 'envoye' : 'echec',
-        detail: x.ok ? { a: x.a, renvoi: true } : { motif: x.motif.slice(0, 300), renvoi: true } });
+        detail: x.ok ? { a: x.a, renvoi: true, ...refMail(gardeA) } : { motif: x.motif.slice(0, 300), renvoi: true, ...refMail(gardeA) } });
       if (x.ok) renvoyes++;
     } else {
       const { rows: ch } = await query<{ cle: string; etat: string; origine: string | null }>('SELECT cle, etat, origine FROM location_complement_champ WHERE demande_id = $1', [d.id]);
@@ -329,7 +338,8 @@ export async function rappelsRefusesLe(demandeId: number): Promise<string | null
   return rows[0]?.le instanceof Date ? rows[0].le.toISOString() : null;
 }
 
-export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: DepsTraitement & { manuelle?: boolean } = {}): Promise<{ etat: 'ok' | 'completee' | 'echec' | 'refus'; motif?: string }> {
+/** 🔴 (Arno, 14/12/2026) `redemande` : la relance envoyée par « Redemander » — journalisée et gardée comme telle pour l'historique du bien. */
+export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: DepsTraitement & { manuelle?: boolean; redemande?: boolean } = {}): Promise<{ etat: 'ok' | 'completee' | 'echec' | 'refus'; motif?: string }> {
   // 🔴🔴 (Arno, 05/12/2026) le verrou de TOUTE relance (automatique comme manuelle) : l'arrêt confirmé par le propriétaire
   const refus = await rappelsRefusesLe(demandeId);
   if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
@@ -370,12 +380,15 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   }
   const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang, apresReponse,
     famille: d.public_famille };
-  const r = await (deps.envoyer ?? envoyerMailComplement)({ a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
+  const mail: MailComplement = { a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) };
+  const r = await (deps.envoyer ?? envoyerMailComplement)(mail);
+  const garde = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: deps.redemande === true ? 'redemande' : 'relance', auteur }, mail, r);
+  const redemande = deps.redemande === true ? { redemande: true } : {};
   if (!r.ok) {
     await withTransaction(async (q) => {
       await q(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'mail_en_erreur', relances_actives = false, prochaine_relance_le = NULL, clos_le = now() WHERE id = $1`, [d.id]);
       await fermerLiens(q, d.id, 'arretee');
-      await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'echec', auteur, detail: { rang, motif: r.motif.slice(0, 300) } });
+      await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'echec', auteur, detail: { rang, motif: r.motif.slice(0, 300), ...redemande, ...refMail(garde) } });
     });
     await notifier(d, { sorte: 'erreur_mail', recus: [], manquants: reste, proposes: [], commentaire: false, motif: r.motif }, deps);
     return { etat: 'echec', motif: r.motif };
@@ -385,7 +398,8 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     await q(`UPDATE location_complement_demande SET relances_faites = $2, dernier_mail_le = now(),
         prochaine_relance_le = CASE WHEN $3 THEN NULL ELSE now() + make_interval(days => rythme_jours) END, relances_actives = CASE WHEN $3 THEN false ELSE relances_actives END
       WHERE id = $1`, [d.id, rang, plafond]);
-    await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'envoye', auteur, detail: { rang, a: r.a, manuelle: deps.manuelle === true, champs: reste } });
+    await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'envoye', auteur,
+      detail: { rang, a: r.a, manuelle: deps.manuelle === true, champs: reste, ...redemande, ...refMail(garde) } });
   });
   return { etat: 'ok' };
 }

@@ -4,6 +4,7 @@
 import { HistoriqueTaches } from './HistoriqueTaches';
 import { BandeTiersDuBien } from './TiersDuBien';
 import { HistoriqueEnvoisLocation } from './HistoriqueEnvoisLocation';
+import { HistoriqueComplements } from './HistoriqueComplements';
 import { HistoriqueAnnexes } from './AnnexesDuBien';
 import { HistoriqueStatut } from './StatutDuBien';
 import { HistoriqueEncart } from './EditionEncart';
@@ -3014,6 +3015,8 @@ export function HistoriqueDuBien({
           {personne === null && lotId !== null && <HistoriqueTaches lotId={lotId} />}
           {/* Arno (21/10/2026) — les envois « Nouvelle location » (ADHOC & MONGA) de ce bien : une bande repliable, sous les tâches. */}
           {personne === null && lotId !== null && <HistoriqueEnvoisLocation lotId={lotId} />}
+          {/* 🔴 Arno (14/12/2026) — les mails du « Complément propriétaire » et les réponses du formulaire sécurisé de ce bien : une bande repliable. */}
+          {personne === null && lotId !== null && <HistoriqueComplements lotId={lotId} />}
           {/* Arno (21/10/2026) — les détachements / rattachements d'annexes de ce bien (journalisés sur les deux biens). */}
           {personne === null && lotId !== null && <HistoriqueAnnexes lotId={lotId} />}
           {personne === null && lotId !== null && <HistoriqueStatut lotId={lotId} />}

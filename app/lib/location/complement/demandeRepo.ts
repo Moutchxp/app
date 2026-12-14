@@ -19,6 +19,7 @@ import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from
 import { complementDisponible } from './publicRepo';
 import { CIVILITES_CHOIX, sorteCivilite } from './style';
 import { manquesAnnexesEnBase, traduireClesAnnexes } from './annexesRepo';
+import { garderMailComplement, refMail } from './historiqueBienRepo';
 import { immeubleAgDuLot, lireAg } from '../immeubleAgRepo';
 import { historiqueTaxeFonciere } from '../taxeFonciereRepo';
 import { derniereTf } from '../taxeFonciere';
@@ -307,24 +308,30 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const { lien, lienArret } = liensPublics(jeton);
   const donnees: DonneesMailDemande = { prenom: p!.prenom, nom: p!.nom, civilite: p!.civilite ?? null, adresse: lot?.adresse ?? null, cles: champs, lien, lienArret, messagePerso: message, relance: 0,
     famille: lot?.etat.famille ?? null };
-  const r = await envoyer({ a: [email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) });
+  const mailDemande: MailComplement = { a: [email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) };
+  const r = await envoyer(mailDemande);
+  // 🔴 (Arno, 14/12/2026) le mail est gardé TEL QU'IL EST PARTI pour l'historique du bien ; le journal cite la ligne (`detail.mail`)
+  const garde = await garderMailComplement({ demandeId, lotId: lot?.id ?? null, sorte: 'demande', auteur }, mailDemande, r);
   if (!r.ok) {
     await withTransaction(async (q) => {
       await q(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'mail_en_erreur', relances_actives = false, prochaine_relance_le = NULL, clos_le = now() WHERE id = $1`, [demandeId]);
       await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'arretee' WHERE id = $1 AND ferme_le IS NULL`, [jetonId]);
-      await journaliser(q, { demandeId, jetonId, evenement: 'mail_proprietaire', resultat: 'echec', auteur, detail: { motif: r.motif.slice(0, 300) } });
+      await journaliser(q, { demandeId, jetonId, evenement: 'mail_proprietaire', resultat: 'echec', auteur, detail: { motif: r.motif.slice(0, 300), ...refMail(garde) } });
     });
     return { etat: 'echec_mail', motif: r.motif, demandeId };
   }
-  await journaliser((sql, prm) => query(sql, prm), { demandeId, jetonId, evenement: 'mail_proprietaire', resultat: 'envoye', auteur, detail: { a: r.a, redirige: r.redirige } });
+  await journaliser((sql, prm) => query(sql, prm), { demandeId, jetonId, evenement: 'mail_proprietaire', resultat: 'envoye', auteur,
+    detail: { a: r.a, redirige: r.redirige, ...refMail(garde) } });
   const copieA = (await emailDeLAuteur(auteur)).email;
   let copie = false;
   if (copieA !== null) {
     const c = { ...donnees, lien: null, lienArret: null, copieControle: true };
-    const rc = await envoyer({ a: [copieA], objet: objetDemande(c), texte: texteDemande(c), html: htmlDemande(c, sig) });
+    const mailCopie: MailComplement = { a: [copieA], objet: objetDemande(c), texte: texteDemande(c), html: htmlDemande(c, sig) };
+    const rc = await envoyer(mailCopie);
     copie = rc.ok;
+    const gardeCopie = await garderMailComplement({ demandeId, lotId: lot?.id ?? null, sorte: 'copie', auteur }, mailCopie, rc);
     await journaliser((sql, prm) => query(sql, prm), { demandeId, evenement: 'mail_copie', resultat: rc.ok ? 'envoye' : 'echec', auteur,
-      detail: rc.ok ? { a: rc.a } : { motif: rc.motif.slice(0, 300) } });
+      detail: rc.ok ? { a: rc.a, ...refMail(gardeCopie) } : { motif: rc.motif.slice(0, 300), ...refMail(gardeCopie) } });
   }
   return { etat: 'ok', data: { demandeId, prenom: p!.prenom, nom: p!.nom, email, champs, copie, copieA, redirige: r.redirige } };
 }

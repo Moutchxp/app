@@ -447,7 +447,8 @@ export async function continuerDemande(demandeId: number, o: { champs: readonly 
     await q(`UPDATE location_complement_champ SET etat = 'retire' WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, champs]);
     await journaliser(q, { demandeId: d.id, evenement: 'continuer', resultat: 'ok', auteur, detail: { champs, rythme: r.rythme, max: r.max, message: message !== null } });
   });
-  const e = await envoyerRelance(d.id, auteur, { ...deps, manuelle: true });
+  // 🔴 (Arno, 14/12/2026) le mail de « Redemander » se dit tel dans l'historique du bien
+  const e = await envoyerRelance(d.id, auteur, { ...deps, manuelle: true, redemande: true });
   if (e.etat === 'ok') return { etat: 'ok' };
   if (e.etat === 'completee') return { etat: 'ok', data: { completee: true } };
   return { etat: 'refus', motif: e.motif ?? 'Le mail n’est pas parti.' };
