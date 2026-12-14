@@ -27,7 +27,7 @@ import { rangerSuggestions, tonDeLaFamille, type GroupeSuggestions, type Suggest
  * 🔴 RIEN N'EST RÉINVENTÉ : la fiche du bien (`ficheLot`) donne les clients et leurs e-mails propres ; les cartes de
  * contact et les catégories rangées (`lireCartesDuBien`, `lireCategoriesDuBien`) donnent les e-mails rattachés à
  * leur partie — ceux-là même que « Historique du bien » range sous chaque partie ; la fiche du syndic et le carnet
- * de l'immeuble donnent le groupe « Immeuble » ; les adresses relevées sur les mails du bien (`sqlLiensDuBien`) donnent
+ * de l'immeuble donnent le groupe « Syndic / Immeuble » ; les adresses relevées sur les mails du bien (`sqlLiensDuBien`) donnent
  * le reste.
  */
 
@@ -97,7 +97,8 @@ export async function ecrireDepuisLeBien(lotId: number): Promise<EcrireDepuisLeB
     clients.push(...rattachesDuCote('ancien_locataire', p.id, 'ancien_locataire'));
   }
 
-  // ── ② IMMEUBLE — contacts du syndic de la copropriété, son e-mail générique, puis le carnet ─────────────────────
+  // ── ② SYNDIC / IMMEUBLE (Arno, 14/12/2026 ; avant : « Immeuble ») — contacts du syndic de la copropriété, son e-mail générique,
+  //    PUIS le carnet de la copropriété (`rangerSuggestions` le garantit : `syndicPuisCopropriete`) ─────────────────────────────
   const immeuble: SuggestionAdresse[] = [];
   const cle = cleImmeuble(f.immeuble);
   if (cle !== '') {

@@ -113,7 +113,7 @@ describe('🔴 la liste s’ouvre au CLIC dans le champ, sans rien taper', () =>
     await monter();
     expect(liste('À')).toBeNull();
     await cliquerDans('À');
-    expect(titres('À')).toEqual(['Clients de l’agence', 'Immeuble', 'Autres adresses liées au bien']);
+    expect(titres('À')).toEqual(['Clients de l’agence', 'Syndic / Immeuble', 'Autres adresses liées au bien']); // (Arno, 14/12/2026) avant : « Immeuble »
   });
   it('propriétaires AVANT locataires ; l’adresse déjà en À (le gestionnaire) n’est plus proposée', async () => {
     await monter();
@@ -254,5 +254,23 @@ describe('LOT SUGGESTIONS-COULEUR-IMMEUBLE-ROSE — chaque partie sa couleur, le
         expect(b.querySelector('.red-sugg-role')?.textContent).toMatch(/propriétaire/i);
       }
     }
+  });
+});
+
+/* 🔴 Arno (14/12/2026) — « Renommer "Immeuble" en "Syndic/Immeuble" […] Afficher d'abord les contacts syndic, puis les contacts de la copropriété. » */
+describe('🔴 « Syndic / Immeuble » (Arno, 14/12/2026) — l’intertitre, et le syndic avant la copropriété, à l’écran', () => {
+  it('reçues mêlées : syndic d’abord (contacts, e-mail du cabinet), copropriété ensuite (gardien, habitant) ; aucune ne manque', async () => {
+    const g = rangerSuggestions({ immeuble: [
+      l('gardienne@x.fr', { nom: 'Rose Petit', role: 'Gardien', ton: 'immeuble' }),
+      l('assistant@cab.fr', { nom: 'Alix Aide', role: 'Syndic — Assistant gestionnaire', ton: 'syndic', cabinet: 'CABINET' }),
+      l('habitant@x.fr', { nom: 'Hugo Habitant', role: 'Habitant', ton: 'immeuble' }),
+      l('contact@cab.fr', { nom: 'CABINET', role: 'Syndic — CABINET', ton: 'syndic' }),
+    ] });
+    await monter({ ...DEPART, a: [], suggestionsBien: g, appel: null });
+    await cliquerDans('À');
+    expect(titres('À')).toEqual(['Syndic / Immeuble']);
+    expect(adresses('À')).toEqual(['assistant@cab.fr', 'contact@cab.fr', 'gardienne@x.fr', 'habitant@x.fr']);
+    const roles = [...(liste('À')?.querySelectorAll('.red-sugg-role') ?? [])].map((x) => x.textContent);
+    expect(roles).toEqual(['Syndic — Assistant gestionnaire · CABINET', 'Syndic — CABINET', 'Gardien', 'Habitant']);
   });
 });

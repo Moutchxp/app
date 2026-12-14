@@ -104,7 +104,7 @@ describe.each(COMPOSEURS)('depuis la fiche du bien — « %s »', (_nom, depart)
       if (champ !== 'À' && ligne(champ) === null) await cliquer(container.querySelector(`[data-bascule="${champ}"]`) as Element);
       await cliquer(saisie(champ));
       // Les groupes, DANS L'ORDRE ; un groupe dont toutes les adresses sont déjà dans les champs disparaît (règle d'avant).
-      const ordre = ['Clients de l’agence', 'Immeuble', 'Autres adresses liées au bien'];
+      const ordre = ['Clients de l’agence', 'Syndic / Immeuble', 'Autres adresses liées au bien']; // (Arno, 14/12/2026) avant : « Immeuble »
       const vus = titres(champ);
       expect(vus.length, champ).toBeGreaterThanOrEqual(2);
       expect(vus, champ).toEqual(ordre.filter((t) => vus.includes(t)));
@@ -167,7 +167,7 @@ describe('🔴 hors fiche bien (Réception, Envoyés…) : comportement inchang�
     await monter({ ...COMPOSEURS[3][1], depuisLeBien: true, suggestionsBien: GROUPES } as BrouillonEcran, 176);
     expect(appels.some((u) => u.includes('/biens/176/ecrire'))).toBe(false);
     await cliquer(saisie('À'));
-    expect(titres('À')).toEqual(['Clients de l’agence', 'Immeuble', 'Autres adresses liées au bien']);
+    expect(titres('À')).toEqual(['Clients de l’agence', 'Syndic / Immeuble', 'Autres adresses liées au bien']); // (Arno, 14/12/2026) avant : « Immeuble »
   });
 });
 

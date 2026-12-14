@@ -7,6 +7,9 @@
  *      l'e-mail propre du client, puis les e-mails rattachés à sa partie.
  *   ② IMMEUBLE : contacts du syndic de la copropriété (et e-mail générique du syndic), puis gardien et habitants.
  *   ③ AUTRES ADRESSES LIÉES AU BIEN : adresses vues dans les mails de ce bien sans aucune partie. »
+ * 🔴 ARNO (14/12/2026) : « Renommer "Immeuble" en "Syndic/Immeuble" […] Afficher d'abord les contacts syndic, puis les contacts de la
+ * copropriété » — le groupe ② s'intitule « Syndic / Immeuble », et ses lignes du syndic passent toujours avant celles de la copropriété
+ * (`syndicPuisCopropriete`). Aucune autre rubrique ne change.
  *
  * LE CODE COULEUR EST CELUI QUI EXISTE (`tonDuGroupe`, historiqueBien.ts) : propriétaire rouge, locataire vert,
  * ancien locataire violet ; le syndic garde son rose (jetons `--color-svv-syndic-*`), que le carnet de l'immeuble
@@ -72,11 +75,22 @@ export interface GroupeSuggestions { cle: CleGroupeSuggestions; titre: string; l
 
 export const TITRES_SUGGESTIONS: Readonly<Record<CleGroupeSuggestions, string>> = {
   clients: 'Clients de l’agence',
-  immeuble: 'Immeuble',
+  /* 🔴 Arno (14/12/2026) — CE QU'IL DISAIT AVANT : « Immeuble ». L'intertitre s'écrit en capitales à l'écran : « SYNDIC / IMMEUBLE ». */
+  immeuble: 'Syndic / Immeuble',
   autres: 'Autres adresses liées au bien',
 };
 
 const ORDRE: readonly CleGroupeSuggestions[] = ['clients', 'immeuble', 'autres'];
+
+/**
+ * 🔴 Arno (14/12/2026) — « Afficher d'abord les contacts syndic, puis les contacts de la copropriété ». Dans « Syndic / Immeuble » : D'ABORD les
+ * lignes du syndic (ses contacts qui suivent la copropriété — gestionnaire, assistant gestionnaire, comptable… — et l'e-mail du cabinet), PUIS
+ * celles de la copropriété (gardien, habitants…). L'ordre reçu est gardé dans chacun des deux (tri stable), et aucune ligne ne se perd. La lecture
+ * (`ecrireDepuisLeBien`) les donne déjà dans cet ordre : la règle est écrite ICI, là où le groupe se forme, pour qu'aucune source ne la défasse. PUR.
+ */
+export function syndicPuisCopropriete<T extends Pick<SuggestionAdresse, 'ton'>>(lignes: readonly T[]): T[] {
+  return [...lignes.filter((l) => l.ton === 'syndic'), ...lignes.filter((l) => l.ton !== 'syndic')];
+}
 
 /** Minuscules, sans accents, espaces resserrés : « Léa DURAND » et « lea durand » se valent. PUR. */
 export function sansAccents(t: string): string {
@@ -91,7 +105,7 @@ export function rangerSuggestions(parGroupe: Partial<Record<CleGroupeSuggestions
   const vues = new Set<string>();
   return ORDRE.map((cle) => ({
     cle, titre: TITRES_SUGGESTIONS[cle],
-    lignes: (parGroupe[cle] ?? []).filter((l) => {
+    lignes: (cle === 'immeuble' ? syndicPuisCopropriete(parGroupe[cle] ?? []) : (parGroupe[cle] ?? [])).filter((l) => {
       const a = l.adresse.trim().toLowerCase();
       if (a === '' || vues.has(a)) return false;
       vues.add(a);

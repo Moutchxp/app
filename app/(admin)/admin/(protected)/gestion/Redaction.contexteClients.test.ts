@@ -145,7 +145,7 @@ describe('a. client lié à UN SEUL bien (locataire)', () => {
     expect(cibles()).toEqual(['501']);
     expect(puce('un.bien@x.fr')?.className).toBe('red-pastille red-pastille--famille red-pastille--locataire');
     expect(container.querySelector('.red-rattacher-clients')).toBeNull();          // rien à choisir
-    expect(await titresListe()).toEqual(['Clients de l’agence', 'Immeuble']);
+    expect(await titresListe()).toEqual(['Clients de l’agence', 'Syndic / Immeuble']); // (Arno, 14/12/2026) avant : « Immeuble »
   });
   it('retirer l’adresse retire le bien qu’elle avait amené', async () => {
     await monter(NOUVEAU);
@@ -185,12 +185,12 @@ describe('b. client lié à PLUSIEURS biens (propriétaire)', () => {
     await basculerDansLaModale('602');
     expect(cibles()).toEqual(['602']);
     expect(puce('trois.biens@x.fr')?.className).toBe('red-pastille red-pastille--famille red-pastille--proprietaire');
-    expect(await titresListe()).toEqual(['Clients de l’agence', 'Immeuble']);
+    expect(await titresListe()).toEqual(['Clients de l’agence', 'Syndic / Immeuble']); // (Arno, 14/12/2026) avant : « Immeuble »
     await basculerDansLaModale('603');
     expect(cibles()).toEqual(['602', '603']);
     expect(await titresListe()).toEqual([
       'Clients de l’agence', '  602 rue des Tests, 75000 PARIS — lot 602', '  603 rue des Tests, 75000 PARIS — lot 603',
-      'Immeuble', '  602 rue des Tests, 75000 PARIS — lot 602', '  603 rue des Tests, 75000 PARIS — lot 603']);
+      'Syndic / Immeuble', '  602 rue des Tests, 75000 PARIS — lot 602', '  603 rue des Tests, 75000 PARIS — lot 603']); // (Arno, 14/12/2026) avant : « Immeuble »
   });
   it('décocher : le bien sort du contexte ; plus aucun coché ⇒ contour', async () => {
     await monter(NOUVEAU);

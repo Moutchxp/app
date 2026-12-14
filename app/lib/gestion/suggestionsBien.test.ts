@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  civilitesDesSuggestions, filtrerSuggestions, rangerSuggestions, roleAffiche, sansAccents, type SuggestionAdresse,
+  civilitesDesSuggestions, filtrerSuggestions, rangerSuggestions, roleAffiche, sansAccents, syndicPuisCopropriete, type SuggestionAdresse,
 } from './suggestionsBien';
 
 /**
@@ -13,10 +13,11 @@ const l = (adresse: string, o: Partial<SuggestionAdresse> = {}): SuggestionAdres
 });
 
 describe('les trois groupes', () => {
-  it('toujours dans l’ordre CLIENTS, IMMEUBLE, AUTRES, avec leurs intertitres — même vides', () => {
+  // 🔴 Arno (14/12/2026) — CE QU'IL DISAIT AVANT : « Immeuble ». « Renommer "Immeuble" en "Syndic/Immeuble" » ; les deux autres intertitres inchangés.
+  it('toujours dans l’ordre CLIENTS, SYNDIC / IMMEUBLE, AUTRES, avec leurs intertitres — même vides', () => {
     const g = rangerSuggestions({ autres: [l('z@x.fr')], clients: [l('a@x.fr')] });
     expect(g.map((x) => [x.cle, x.titre])).toEqual([
-      ['clients', 'Clients de l’agence'], ['immeuble', 'Immeuble'], ['autres', 'Autres adresses liées au bien']]);
+      ['clients', 'Clients de l’agence'], ['immeuble', 'Syndic / Immeuble'], ['autres', 'Autres adresses liées au bien']]);
     expect(g[1].lignes).toEqual([]);
   });
   it('une adresse n’apparaît qu’une fois : la première place gagne (un client n’est jamais redit en « autre »)', () => {
@@ -30,6 +31,34 @@ describe('les trois groupes', () => {
   it('l’ordre À L’INTÉRIEUR d’un groupe est celui reçu (propriétaires, puis locataires : la lecture le fixe)', () => {
     const g = rangerSuggestions({ clients: [l('p@x.fr', { ton: 'proprietaire' }), l('l@x.fr', { ton: 'locataire' })] });
     expect(g[0].lignes.map((x) => x.ton)).toEqual(['proprietaire', 'locataire']);
+  });
+});
+
+/* 🔴 Arno (14/12/2026) — « Afficher d'abord les contacts syndic, puis les contacts de la copropriété. » */
+describe('🔴 « Syndic / Immeuble » : le syndic d’abord, la copropriété ensuite', () => {
+  const gestionnaire = l('gestion@cab.fr', { nom: 'Léa GESTION', role: 'Syndic — Gestionnaire de copropriété', ton: 'syndic' });
+  const assistant = l('assistant@cab.fr', { nom: 'Alix AIDE', role: 'Syndic — Assistant gestionnaire', ton: 'syndic' });
+  const cabinet = l('contact@cab.fr', { nom: 'CABINET', role: 'Syndic — CABINET', ton: 'syndic' });
+  const gardien = l('gardien@x.fr', { nom: 'Rose PETIT', role: 'Gardien', ton: 'immeuble' });
+  const habitant = l('habitant@x.fr', { nom: 'Hugo HABITANT', role: 'Habitant', ton: 'immeuble' });
+  it('reçues mêlées : les lignes du syndic (contacts, e-mail du cabinet) passent devant, chaque groupe dans son ordre reçu', () => {
+    const g = rangerSuggestions({ immeuble: [gardien, gestionnaire, habitant, assistant, cabinet] });
+    expect(g[1].lignes.map((x) => x.adresse)).toEqual(['gestion@cab.fr', 'assistant@cab.fr', 'contact@cab.fr', 'gardien@x.fr', 'habitant@x.fr']);
+  });
+  it('déjà dans l’ordre (la lecture du bien) : inchangé ; aucune ligne ne se perd ni ne change', () => {
+    const recu = [gestionnaire, assistant, cabinet, gardien, habitant];
+    const g = rangerSuggestions({ immeuble: recu });
+    expect(g[1].lignes).toEqual(recu);
+    expect(syndicPuisCopropriete([habitant, cabinet])).toEqual([cabinet, habitant]);
+    expect(syndicPuisCopropriete([])).toEqual([]);
+  });
+  it('les autres rubriques gardent leur ordre reçu (aucune autre rubrique ne change)', () => {
+    const g = rangerSuggestions({
+      clients: [l('loc@x.fr', { ton: 'locataire' }), l('prop@x.fr', { ton: 'proprietaire' })],
+      autres: [l('vu@x.fr', { ton: 'neutre' }), l('syn@x.fr', { ton: 'syndic' })],
+    });
+    expect(g[0].lignes.map((x) => x.adresse)).toEqual(['loc@x.fr', 'prop@x.fr']);
+    expect(g[2].lignes.map((x) => x.adresse)).toEqual(['vu@x.fr', 'syn@x.fr']);
   });
 });
 
