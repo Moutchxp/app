@@ -38,10 +38,11 @@ describe('« Relances annulées par le propriétaire »', () => {
     expect(categorieDeDemande({ statut: 'arretee', motifArret: 'stoppee' })).toBe('classees');
     expect(mentionAnnulationAnterieure(REPONDU)).toBe('Le propriétaire avait annulé les rappels le 05/12/2026');
     expect(mentionAnnulationAnterieure(ANNULEE)).toBeNull();
-    expect(statutRelances({ ...ANNULEE, relancesActives: false })).toEqual({ actives: false, bulle: 'Annulées par le propriétaire le 05/12/2026' });
+    // 🔴 (Arno, 14/12/2026) l'un des quatre états, avec son libellé : « Annulées par le propriétaire »
+    expect(statutRelances({ ...ANNULEE, relancesActives: false })).toMatchObject({ actives: false, etat: 'annulees', mot: 'Annulées par le propriétaire', bulle: 'Annulées par le propriétaire le 05/12/2026' });
   });
 
-  it('la 5ᵉ bande, SOUS « Classées définitivement », après un séparateur titré ; sa teinte à elle ; la pastille rouge « Relances arrêtées » avec la raison', async () => {
+  it('la 5ᵉ bande, SOUS « Classées définitivement », après un séparateur titré ; sa teinte à elle ; la pastille rouge « Annulées par le propriétaire » avec la raison', async () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
     const bandes = [...container.querySelectorAll('[data-cpls-categorie]')] as HTMLElement[];
     expect(bandes.map((b) => [b.dataset.cplsCategorie, b.dataset.cplsNombre])).toEqual([['en_attente', '1'], ['retour_partiel', '1'], ['completee', '0'], ['classees', '1'], ['annulees', '1']]);
@@ -49,7 +50,8 @@ describe('« Relances annulées par le propriétaire »', () => {
     const sep = $('[data-cpls-separation]')!;
     expect([sep.getAttribute('role'), sep.textContent, sep.nextElementSibling === bandes[4]]).toEqual(['separator', 'Rappels arrêtés par le propriétaire', true]);
     const pastille = bandes[4]!.querySelector('[data-cpls-demande="4"] [data-cpls-badge-ligne^="relances_"]')!;
-    expect([pastille.textContent, pastille.getAttribute('title')]).toEqual(['Relances arrêtées', 'Annulées par le propriétaire le 05/12/2026']);
+    // 🔴 (Arno, 14/12/2026) un seul état par ligne, avec son libellé (CE QU'IL DISAIT AVANT : « Relances arrêtées », la raison au survol)
+    expect([pastille.textContent, pastille.getAttribute('title'), pastille.className]).toEqual(['Annulées par le propriétaire', 'Annulées par le propriétaire le 05/12/2026', 'cpls-relances cpls-relances--annulees']);
     // la ligne qui a répondu ensuite : dans « Retour partiel », avec la mention
     expect(bandes[1]!.querySelector('[data-cpls-annulation-anterieure]')!.textContent).toBe('Le propriétaire avait annulé les rappels le 05/12/2026');
   });

@@ -57,7 +57,7 @@ describe('le suivi « Compléments propriétaires »', () => {
     // 🔴 (Arno, 05/12/2026) UN SEUL badge « À valider · N » : sur la bande (demandes) ET sur la ligne (informations)
     expect([...bandes[0]!.querySelectorAll('[data-cpls-badge]')].map((x) => x.textContent)).toEqual(['À valider · 1']);
     // (05/12/2026) + le statut des relances, sur chaque ligne
-    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => x.textContent)).toEqual(['À valider · 2', 'Relances activées']);
+    expect([...container.querySelectorAll('[data-cpls-demande="1"] [data-cpls-badge-ligne]')].map((x) => x.textContent)).toEqual(['À valider · 2', 'Relances actives']);
     // « Classées définitivement » : arrêtées et classées à la main, le MOTIF sur chaque ligne
     expect([...bandes[3]!.querySelectorAll('[data-cpls-motif]')].map((x) => x.textContent))
       .toEqual(['Arrêtée — Envoi d’essai vers une adresse erronée', 'Classée définitivement — Vendu']);
@@ -304,12 +304,13 @@ describe('🔴🔴 (Arno, 05/12/2026) statuts : « Tout valider », « Demandé 
       demande(4, 'classee', { relancesActives: false, prochaineRelanceLe: null, classementMotif: 'Vendu', champs: [] })]);
     const p = (id: number) => $(`[data-cpls-demande="${id}"] [data-cpls-badge-ligne^="relances_"]`);
     expect([1, 2, 3, 4].map((id) => [p(id).textContent, p(id).getAttribute('title')])).toEqual([
-      ['Relances activées', 'Prochaine relance le 07/12/2026 à 11:00 (2 sur 5)'], ['Relances arrêtées', 'Relances arrêtées par Arnaud Jorel le 05/12/2026'],
-      ['Relances arrêtées', 'Nombre maximum atteint (5 sur 5)'], ['Relances arrêtées', 'Demande classée']]);
-    expect(p(1).className).toBe('cpls-relances-activees');
+      ['Relances actives', 'Prochaine relance le 07/12/2026 à 11:00 (2 sur 5)'], ['Relances arrêtées', 'Relances arrêtées par Arnaud Jorel le 05/12/2026'],
+      // 🔴 (Arno, 14/12/2026) le maximum atteint : « Relances terminées » (gris), plus « arrêtées »
+      ['Relances terminées', 'Nombre maximum atteint : 5 relances sur 5 déjà envoyées, plus aucune ne partira'], ['Relances arrêtées', 'Demande classée']]);
+    expect(p(1).className).toBe('cpls-relances cpls-relances--actives');
     expect(p(1).nextElementSibling?.matches('[data-cpls-statut]')).toBe(true); // à côté de la pastille d'état
     await deplier(1);
-    expect(p(1).textContent).toBe('Relances activées'); // dépliée : toujours là
+    expect(p(1).textContent).toBe('Relances actives'); // dépliée : toujours là
   });
   it('l’ordre des blocs : réponse reçue → ① Valider, les cartes, ② Suite EN DERNIER ; rien reçu → ① ② puis les cartes (inchangé)', async () => {
     const vide = [{ cle: 'surfaceM2', libelle: 'Surface (m²)', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null }];

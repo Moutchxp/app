@@ -126,7 +126,8 @@ export async function POST(request: Request): Promise<Response> {
       'pris-en-compte': () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
       // 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE : « Valider » (une valeur) / « Tout valider » (sans clé) ; « Refuser »
       valider: () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
-      reprendre: () => reprendreRelances(demandeId!, auteur),
+      // 🔴 (Arno, 14/12/2026) le maximum atteint : un nouveau cycle (rythme et nombre choisis dans la fenêtre)
+      reprendre: () => reprendreRelances(demandeId!, auteur, { nouveauCycle: corps.nouveauCycle, rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax }),
       vu: () => marquerVue(demandeId!, auteur),
       continuer: () => continuerDemande(demandeId!, { champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [], rythmeJours: corps.rythmeJours,
         relancesMax: corps.relancesMax, message: corps.message }, auteur),

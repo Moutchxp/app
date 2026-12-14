@@ -7,7 +7,7 @@
  * les relances, relancer maintenant, classer avec un motif obligatoire. Tout geste est journalisé avec son auteur ; RIEN ne s'efface.
  */
 import { query, withTransaction } from '../../db/client';
-import { aRecuUneReponse, arretManuel, motifRappelsRefuses, statutRelances, toutValideParBouton, type StatutRelances } from './statutsSuivi';
+import { aRecuUneReponse, arretManuel, maximumAtteint, motifRappelsRefuses, phraseMaximum, statutRelances, toutValideParBouton, type StatutRelances } from './statutsSuivi';
 import type { Auteur } from '../../gestion/gestes';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { journaliser as journaliserBien } from '../encartBienRepo';
@@ -234,11 +234,14 @@ async function reponseEnAttente(demandeId: number): Promise<boolean> {
 export type IssueGeste = { etat: 'ok'; data?: unknown } | { etat: 'refus'; motif: string };
 const OUVERTS = ['en_attente', 'retour_partiel'];
 
-async function lireDemande(id: number): Promise<{ id: number; lot_id: number | null; proprietaire_id: number; statut: string; champs: string[] } | null> {
-  const { rows } = await query<{ id: string; lot_id: string | null; proprietaire_id: string; statut: string; champs: string[] }>(
-    'SELECT id::text, lot_id::text, proprietaire_id::text, statut, champs FROM location_complement_demande WHERE id = $1', [id]);
+async function lireDemande(id: number): Promise<{ id: number; lot_id: number | null; proprietaire_id: number; statut: string; champs: string[];
+  /** 🔴 (Arno, 14/12/2026) le compte des relances du cycle et son maximum : « Reprendre » et « Rythme » ne rallument rien qui ne partirait pas */
+  relances_faites: number; relances_max: number | null } | null> {
+  const { rows } = await query<{ id: string; lot_id: string | null; proprietaire_id: string; statut: string; champs: string[]; relances_faites: number | null; relances_max: number | null }>(
+    'SELECT id::text, lot_id::text, proprietaire_id::text, statut, champs, relances_faites, relances_max FROM location_complement_demande WHERE id = $1', [id]);
   const r = rows[0];
-  return r === undefined ? null : { id: Number(r.id), lot_id: r.lot_id === null ? null : Number(r.lot_id), proprietaire_id: Number(r.proprietaire_id), statut: r.statut, champs: r.champs };
+  return r === undefined ? null : { id: Number(r.id), lot_id: r.lot_id === null ? null : Number(r.lot_id), proprietaire_id: Number(r.proprietaire_id), statut: r.statut, champs: r.champs,
+    relances_faites: Number(r.relances_faites ?? 0), relances_max: r.relances_max === null || r.relances_max === undefined ? null : Number(r.relances_max) };
 }
 
 const aujourdhui = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
@@ -375,6 +378,11 @@ export async function modifierRythme(demandeId: number, rythme: unknown, max: un
   // 🔴🔴 (Arno, 05/12/2026) l'arrêt confirmé par le propriétaire : les relances ne se rallument pas
   const refus = on ? await rappelsRefusesLe(d.id) : null;
   if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
+  // 🔴🔴 (Arno, 14/12/2026) « Plus jamais d'état "actif" affiché sans relance réellement programmée » : rallumer avec le maximum déjà atteint ne programmerait
+  //    rien (la passe ne prend plus la demande) — refusé, avec ce qu'il faut faire
+  if (on && maximumAtteint({ relancesFaites: d.relances_faites, relancesMax: r.max })) {
+    return { etat: 'refus', motif: `${phraseMaximum({ relancesFaites: d.relances_faites, relancesMax: r.max })} : augmentez le nombre de relances, ou démarrez un nouveau cycle par « Reprendre les relances ».` };
+  }
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET rythme_jours = $2, relances_max = $3, relances_actives = $4,
         prochaine_relance_le = CASE WHEN $4 THEN coalesce(dernier_mail_le, now()) + make_interval(days => $2) ELSE NULL END WHERE id = $1`, [d.id, r.rythme, r.max, on]);
@@ -399,13 +407,33 @@ export async function arreterDemande(demandeId: number, auteur: Auteur): Promise
   return { etat: 'ok' };
 }
 
-/** « Reprendre les relances » : au rythme de la demande, à partir de maintenant. */
-export async function reprendreRelances(demandeId: number, auteur: Auteur): Promise<IssueGeste> {
+/**
+ * « Reprendre les relances » : au rythme de la demande, à partir de maintenant.
+ * 🔴🔴 (Arno, 14/12/2026) LE MAXIMUM DÉJÀ ATTEINT (« 5 relances sur 5 déjà envoyées ») : CE QU'IL FAISAIT AVANT — il rallumait l'interrupteur et posait une
+ * date, et rien ne serait parti (la passe ne prend plus une demande au maximum), sous une pastille « Relances arrêtées ». Désormais il est refusé tel quel ;
+ * avec `nouveauCycle` (le rythme et le nombre de relances choisis dans la fenêtre — par défaut tous les 2 jours, 5 au plus), un NOUVEAU CYCLE démarre : le
+ * compteur repart à zéro, la première relance est programmée au rythme choisi ; le journal garde les relances passées (et le nombre de l'ancien cycle).
+ */
+export async function reprendreRelances(demandeId: number, auteur: Auteur,
+  o: { nouveauCycle?: unknown; rythmeJours?: unknown; relancesMax?: unknown } = {}): Promise<IssueGeste> {
   const d = await lireDemande(demandeId);
   if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
   const refus = await rappelsRefusesLe(d.id);
   if (refus !== null) return { etat: 'refus', motif: motifRappelsRefuses(refus) };
   if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close.' };
+  const etat = { relancesFaites: d.relances_faites, relancesMax: d.relances_max };
+  if (maximumAtteint(etat)) {
+    if (o.nouveauCycle !== true) return { etat: 'refus', motif: `${phraseMaximum(etat)} : démarrez un nouveau cycle de relances (rythme et nombre) pour reprendre.` };
+    const r = lireRythme(o.rythmeJours, o.relancesMax);
+    if (!r.ok) return { etat: 'refus', motif: r.motif };
+    await withTransaction(async (q) => {
+      await q(`UPDATE location_complement_demande SET relances_faites = 0, rythme_jours = $2, relances_max = $3, relances_actives = true,
+          prochaine_relance_le = now() + make_interval(days => $2) WHERE id = $1`, [d.id, r.rythme, r.max]);
+      await journaliser(q, { demandeId: d.id, evenement: 'reprendre', resultat: 'ok', auteur,
+        detail: { nouveauCycle: true, rythme: r.rythme, max: r.max, relancesPrecedentes: d.relances_faites } });
+    });
+    return { etat: 'ok' };
+  }
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET relances_actives = true, prochaine_relance_le = now() + make_interval(days => rythme_jours) WHERE id = $1`, [d.id]);
     await journaliser(q, { demandeId: d.id, evenement: 'reprendre', resultat: 'ok', auteur });

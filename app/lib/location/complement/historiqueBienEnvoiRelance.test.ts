@@ -17,8 +17,9 @@ vi.mock('../../db/client', () => {
     if (s.includes('information_schema.columns')) return { rows: [{ n: params[0] === 'location_complement_mail' ? 1 : 0 }] };
     if (s.includes('INSERT INTO location_complement_mail')) { base.mails.push(params); return { rows: [{ id: String(40 + base.mails.length) }] }; }
     if (s.includes('FROM location_complement_demande WHERE id = $1') && s.includes('public_famille')) return { rows: [base.demande] };
-    if (s.includes('SELECT id::text, lot_id::text, proprietaire_id::text, statut, champs FROM location_complement_demande')) {
-      return { rows: [{ id: '5', lot_id: '9', proprietaire_id: '1', statut: 'retour_partiel', champs: ['idFiscal'] }] };
+    // la lecture d'une demande par les gestes du suivi (reconnue par fragments, jamais par la forme exacte de son SQL)
+    if (s.includes('lot_id::text, proprietaire_id::text, statut, champs') && s.includes('FROM location_complement_demande WHERE id = $1')) {
+      return { rows: [{ id: '5', lot_id: '9', proprietaire_id: '1', statut: 'retour_partiel', champs: ['idFiscal'], relances_faites: 1, relances_max: 5 }] };
     }
     if (s.includes('traite_le IS NULL')) return { rows: [{ n: 0 }] };
     if (s.includes("sorte = 'reponse'")) return { rows: [{ n: 1 }] };

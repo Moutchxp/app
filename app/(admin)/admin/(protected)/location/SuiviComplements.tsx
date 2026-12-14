@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { aRecuUneReponse, raisonRappelsRefuses, statutRelances } from '../../../../lib/location/complement/statutsSuivi';
+import { aRecuUneReponse, maximumAtteint, MOTS_ETAT_RELANCES, phraseMaximum, raisonRappelsRefuses, statutRelances, type StatutRelances } from '../../../../lib/location/complement/statutsSuivi';
 import { AUTRE_MOTIF, BLOCS_BIEN_PRINCIPAL, descripteur, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
@@ -210,7 +210,7 @@ export function SuiviComplements() {
                       {nNouvelles > 0 && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge="nouvelle">Nouvelle réponse · {nNouvelles}</span>}
                       {nValider > 0 && <span className="vgp-capsule cpls-capsule-grise" data-cpls-badge="a_valider">À valider · {nValider}</span>}
                       {nOff > 0 && <span className="vgp-capsule cpls-capsule-relance-off" data-cpls-badge="relance_off"
-                        title={`${nOff} ligne${nOff > 1 ? 's' : ''} dont les relances sont arrêtées ou terminées`}>Relance Off · {nOff}</span>}
+                        title={`${nOff} ligne${nOff > 1 ? 's' : ''} sans relance programmée : ${detailRelanceOff(lignes)}`}>Relance Off · {nOff}</span>}
                     </span>
                   )}>
                   {lignes.length === 0 ? <p className="loc-muet" data-cpls-categorie-vide>Aucune demande.</p> : (
@@ -300,17 +300,34 @@ const rubriqueModifiable = (cle: string): boolean => cle !== 'syndic' && cle !==
 /** Le nombre de valeurs « À valider » d'une demande. PUR. */
 export const nombreAValider = (d: Pick<DemandeSuivi, 'champs'>): number => d.champs.filter((c) => etatAffiche(c) === 'a_valider').length;
 /** 🔴🔴 (Arno, 05/12/2026) le statut des relances, sur CHAQUE ligne (calculé par le serveur ; à défaut, ici avec la même règle) ; la raison au survol. */
-/** 🔴🔴 (Arno, 05/12/2026) LE statut des relances d'une ligne — UNE source pour sa pastille ET pour le cartouche « Relance Off » de sa catégorie. PUR. */
-export const relancesDeLaLigne = (d: DemandeSuivi): ReturnType<typeof statutRelances> => d.relances ?? statutRelances(d);
-/** 🔴🔴 (Arno, 05/12/2026) « Relance Off · N » : les lignes dont la pastille dit « Relances arrêtées » (arrêtées par l'agence, nombre maximum atteint…). PUR. */
+/**
+ * 🔴🔴 (Arno, 05/12/2026) LE statut des relances d'une ligne — UNE source pour sa pastille ET pour le cartouche « Relance Off » de sa catégorie.
+ * 🔴🔴 (Arno, 14/12/2026) « un seul statut par ligne de propriétaire » : la MÊME source pour le détail « Relances », la suite de la demande, le bouton
+ * « Arrêter » / « Reprendre » et la case « Relances automatiques » — plus rien ne lit l'interrupteur ni la date en base. Une lecture d'un serveur d'avant
+ * (forme courte, sans `etat`) : actives ou arrêtées, sa raison gardée. PUR.
+ */
+export const relancesDeLaLigne = (d: DemandeSuivi): StatutRelances => {
+  const r = d.relances as (Partial<StatutRelances> & { actives: boolean; bulle: string }) | undefined;
+  if (r === undefined) return statutRelances(d);
+  if (r.etat !== undefined && r.mot !== undefined) return r as StatutRelances;
+  const etat = r.actives ? 'actives' as const : 'arretees' as const;
+  return { actives: r.actives, bulle: r.bulle, etat, mot: MOTS_ETAT_RELANCES[etat], prochaine: r.actives ? d.prochaineRelanceLe : null, maxAtteint: maximumAtteint(d) };
+};
+/** 🔴🔴 (Arno, 05/12/2026) « Relance Off · N » : les lignes dont les relances ne sont PAS actives (arrêtées, terminées…). PUR. */
 export const nombreRelanceOff = (lignes: readonly DemandeSuivi[]): number => lignes.filter((d) => !relancesDeLaLigne(d).actives).length;
+/** 🔴 (Arno, 14/12/2026) la bulle du cartouche : le détail par état, avec les libellés des pastilles (« 2 Relances arrêtées, 1 Relances terminées »). PUR. */
+export function detailRelanceOff(lignes: readonly DemandeSuivi[]): string {
+  const n = new Map<string, number>();
+  for (const d of lignes) { const r = relancesDeLaLigne(d); if (!r.actives) n.set(r.mot, (n.get(r.mot) ?? 0) + 1); }
+  return [...n.entries()].map(([mot, k]) => `${k} « ${mot} »`).join(', ');
+}
 /** Les catégories qui portent le cartouche (dans les deux autres, toutes les relances sont arrêtées par nature : il répéterait le total). */
 export const CATEGORIES_RELANCE_OFF: readonly CategorieSuivi[] = ['en_attente', 'retour_partiel', 'completee'];
-function PastilleRelances({ d }: { d: DemandeSuivi }) {
+/** 🔴🔴 (Arno, 14/12/2026) LA pastille de l'état des relances : la même partout (en-tête de la ligne, détail « Relances », suite de la demande). */
+function PastilleRelances({ d, lieu = 'ligne' }: { d: DemandeSuivi; lieu?: 'ligne' | 'detail' | 'suite' }) {
   const r = relancesDeLaLigne(d);
-  const mot = r.actives ? 'Relances activées' : 'Relances arrêtées';
-  return <span className={r.actives ? 'cpls-relances-activees' : 'cpls-relances-arretees'} title={r.bulle} aria-label={`${mot} — ${r.bulle}`}
-    data-cpls-badge-ligne={r.actives ? 'relances_activees' : 'relances_arretees'}>{mot}</span>;
+  return <span className={`cpls-relances cpls-relances--${r.etat}`} title={r.bulle} aria-label={`${r.mot} — ${r.bulle}`} data-cpls-relances-etat={r.etat}
+    {...(lieu === 'ligne' ? { 'data-cpls-badge-ligne': `relances_${r.etat}` } : { 'data-cpls-relances-lieu': lieu })}>{r.mot}</span>;
 }
 const jour = (iso: string | null | undefined): string => (iso === null || iso === undefined ? '' : new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }));
 const Icone = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -321,7 +338,12 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   const [enCours, setEnCours] = useState(false);
   const [saisies, setSaisies] = useState<Record<string, Record<string, string>>>({});
   const [enSaisie, setEnSaisie] = useState<string | null>(null);
-  const [fenetre, setFenetre] = useState<'arreter' | 'classer' | 'tout_valider' | null>(null);
+  const [fenetre, setFenetre] = useState<'arreter' | 'classer' | 'tout_valider' | 'reprendre_cycle' | null>(null);
+  // 🔴🔴 (Arno, 14/12/2026) L'ÉTAT DES RELANCES, un seul : celui de la pastille de la ligne (jamais l'interrupteur ni la date en base)
+  const etatRelances = relancesDeLaLigne(d);
+  // « Reprendre » au maximum atteint : le nouveau cycle, son rythme et son nombre (par défaut tous les 2 jours, 5 au plus)
+  const [rythmeCycle, setRythmeCycle] = useState(String(RYTHME_DEFAUT));
+  const [plafondCycle, setPlafondCycle] = useState(PLAFOND_DEFAUT);
   // 🔴🔴 (Arno, 05/12/2026) « Modifier » une valeur donnée par le PROPRIÉTAIRE : l'avertissement d'abord (la clé en attente de la réponse)
   const [avertir, setAvertir] = useState<string | null>(null);
   const { demander, modale: modaleConfirmation } = useConfirmationsSaisie();
@@ -338,7 +360,8 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   const [motifAutre, setMotifAutre] = useState('');
   const [rythme, setRythme] = useState(String(d.rythmeJours));
   const [plafond, setPlafond] = useState(d.relancesMax === null ? 'sans_limite' : String(d.relancesMax));
-  const [actives, setActives] = useState(d.relancesActives);
+  // 🔴 (Arno, 14/12/2026) la case « Relances automatiques » : cochée seulement si des relances sont réellement programmées (le même état que la pastille)
+  const [actives, setActives] = useState(etatRelances.actives);
   const [demandes, setDemandes] = useState<string[]>(d.champsDemandes);
   const manquantes = d.aDemander ?? [];
   const [aRedemander, setARedemander] = useState<string[]>(manquantes);
@@ -363,7 +386,18 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   };
   const cles = [...new Set([...d.champs.map((c) => c.cle), ...d.champsDemandes])].filter((c) => estEnvoyable(c));
   const aValiderN = nombreAValider(d);
-  const basculer = (p: 'rubriques' | 'rythme' | 'historique' | 'continuer'): void => setPanneau((x) => (x === p ? null : p));
+  const basculer = (p: 'rubriques' | 'rythme' | 'historique' | 'continuer'): void => {
+    // 🔴 (Arno, 14/12/2026) le panneau « Rythme » s'ouvre sur l'état d'AUJOURD'HUI (après un geste, la ligne a été relue) — jamais sur celui de la 1re ouverture
+    if (p === 'rythme' && panneau !== 'rythme') {
+      setRythme(String(d.rythmeJours)); setPlafond(d.relancesMax === null ? 'sans_limite' : String(d.relancesMax)); setActives(etatRelances.actives);
+    }
+    setPanneau((x) => (x === p ? null : p));
+  };
+  /** « Reprendre les relances » : directement ; le maximum atteint, la fenêtre du nouveau cycle (rythme et nombre préremplis : 2 jours, 5). */
+  const reprendre = (): void => {
+    if (!etatRelances.maxAtteint) { void agir({ action: 'reprendre' }); return; }
+    setRythmeCycle(String(RYTHME_DEFAUT)); setPlafondCycle(PLAFOND_DEFAUT); setFenetre('reprendre_cycle');
+  };
   // ÉTAPE 2 : retour partiel ou complète avec des manques → classer, ou continuer ; en attente → les gestes des relances ; complète sans manque → rien
   // 🔴🔴 (Arno, 05/12/2026) le propriétaire a CONFIRMÉ l'arrêt des rappels : toute relance grisée, la raison écrite ; Compléter, Modifier, Valider, Classer restent
   const refusLe = d.rappelsRefusesLe ?? null;
@@ -424,14 +458,16 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           )}
           {suite === 'en_attente' && (
             <>
-              {!d.relancesActives && <p className="cpls-relances-arretees" data-cpls-relances-arretees>Relances arrêtées</p>}
+              {/* 🔴🔴 (Arno, 14/12/2026) la MÊME pastille que l'en-tête de la ligne, et sa raison (CE QU'IL Y AVAIT : « Relances arrêtées » lu sur l'interrupteur) */}
+              {!etatRelances.actives && <p className="cpls-relances-suite" data-cpls-relances-arretees><PastilleRelances d={d} lieu="suite" />
+                <span className="cpls-relances-raison">{etatRelances.bulle}</span></p>}
               <div className="cpls-barre" role="toolbar" aria-label="Relances de la demande" data-cpls-barre>
                 <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={() => void agir({ action: 'relancer' })} data-cpls-relancer>Relancer maintenant</button>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'rythme'} onClick={() => basculer('rythme')} data-cpls-ouvrir-rythme>Rythme</button>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" aria-pressed={panneau === 'rubriques'} onClick={() => basculer('rubriques')} data-cpls-ouvrir-rubriques>Rubriques demandées</button>
-                {d.relancesActives
+                {etatRelances.actives
                   ? <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('arreter')} data-cpls-arreter>Arrêter les relances</button>
-                  : <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'reprendre' })} data-cpls-reprendre>Reprendre les relances</button>}
+                  : <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={reprendre} data-cpls-reprendre>Reprendre les relances</button>}
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer définitivement</button>
               </div>
             </>
@@ -477,6 +513,9 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                   onChange={setPlafond} donnees={{ 'data-cpls-plafond': '' }} /></div>
             </div>
             <label className="cplm-demander"><input type="checkbox" checked={actives} onChange={(e) => setActives(e.target.checked)} data-cpls-actives /> Relances automatiques</label>
+            {/* 🔴 (Arno, 14/12/2026) le maximum atteint : le dire, et ce qui relance vraiment */}
+            {etatRelances.maxAtteint && <p className="cpls-etape-texte" data-cpls-rythme-maximum>{phraseMaximum(d)} : pour relancer, augmentez le nombre de relances, ou démarrez
+              un nouveau cycle par « Reprendre les relances ».</p>}
             <div className="vgp-ligne-boutons"><button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours}
               onClick={() => void agir({ action: 'rythme', rythmeJours: Number(rythme), relancesMax: plafond, actives })} data-cpls-enregistrer-rythme>Enregistrer le rythme</button></div>
           </div>
@@ -586,8 +625,10 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
         <div><dt>État</dt><dd>{LIBELLE_STATUT[d.statut]}{d.statut === 'arretee' && d.motifArret !== null ? ` (${LIBELLE_ARRET[d.motifArret] ?? d.motifArret})` : ''}
           {(d.statut === 'classee' || d.statut === 'arretee') && d.classementMotif !== null ? ` — ${d.classementMotif}` : ''}</dd></div>
         <div><dt>Demandée</dt><dd>le {quand(d.creeLe)} par {d.creePar}</dd></div>
-        <div><dt>Relances</dt><dd>{d.relancesFaites} envoyée{d.relancesFaites > 1 ? 's' : ''} / {d.relancesMax ?? 'sans limite'} · {RYTHMES_LIBELLES.find(([v]) => v === d.rythmeJours)?.[1].toLowerCase()}
-          {d.relancesActives && d.prochaineRelanceLe !== null ? ` · prochaine le ${quand(d.prochaineRelanceLe)}` : ' · relances automatiques arrêtées'}</dd></div>
+        {/* 🔴🔴 (Arno, 14/12/2026) la MÊME pastille que l'en-tête ; la date seulement si une relance est réellement programmée (CE QU'IL Y AVAIT : « prochaine
+            le … » lu sur l'interrupteur et la date en base, même au maximum atteint — rien ne serait parti) */}
+        <div><dt>Relances</dt><dd data-cpls-detail-relances>{d.relancesFaites} envoyée{d.relancesFaites > 1 ? 's' : ''} / {d.relancesMax ?? 'sans limite'} · {RYTHMES_LIBELLES.find(([v]) => v === d.rythmeJours)?.[1].toLowerCase()}
+          {' · '}<PastilleRelances d={d} lieu="detail" />{etatRelances.actives && etatRelances.prochaine !== null ? ` prochaine le ${quand(etatRelances.prochaine)}` : ''}</dd></div>
         {d.lotId !== null && <div><dt>Bien</dt><dd><a href={`/admin/location/bien/${d.lotId}`}>Ouvrir la fiche du bien</a></dd></div>}
       </dl>
 
@@ -647,6 +688,24 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
         <FenetreCarte titre="Tout valider" texte={`Valider les ${aValiderN} informations reçues ?`}
           onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
             { mot: 'Tout valider', principal: true, inactif: enCours, onClic: () => void agir({ action: 'valider' }) }]} />
+      )}
+      {/* 🔴🔴 (Arno, 14/12/2026) « Reprendre les relances » quand le maximum est atteint : le dire, et proposer un NOUVEAU CYCLE (rythme et nombre choisis) */}
+      {fenetre === 'reprendre_cycle' && (
+        <FenetreCarte titre="Reprendre les relances" onFermer={() => setFenetre(null)}
+          texte={`${phraseMaximum(d)}. Démarrer un nouveau cycle de relances : le compteur repart à zéro pour ce cycle, l’historique garde les relances déjà envoyées.`}
+          contenu={(
+            <div className="cpl-grille cpls-rythme" data-cpls-nouveau-cycle>
+              <div className="cpl-champ"><span>Rythme des relances</span>
+                <ListeChoix options={RYTHMES_LIBELLES.map(([v, l]) => ({ id: String(v), libelle: l }))} valeur={rythmeCycle} vide={null} libelle="Rythme des relances" classe="cpl-liste"
+                  onChange={setRythmeCycle} donnees={{ 'data-cpls-cycle-rythme': '' }} /></div>
+              <div className="cpl-champ"><span>Nombre de relances</span>
+                <ListeChoix options={PLAFONDS.map(([v, l]) => ({ id: v, libelle: l }))} valeur={plafondCycle} vide={null} libelle="Nombre de relances" classe="cpl-liste"
+                  onChange={setPlafondCycle} donnees={{ 'data-cpls-cycle-plafond': '' }} /></div>
+            </div>
+          )}
+          boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
+            { mot: 'Démarrer un nouveau cycle', principal: true, inactif: enCours,
+              onClic: () => void agir({ action: 'reprendre', nouveauCycle: true, rythmeJours: Number(rythmeCycle), relancesMax: plafondCycle }) }]} />
       )}
       {fenetre === 'arreter' && (
         <FenetreCarte titre="Arrêter les relances ?" texte="La demande reste « En attente » : les rappels automatiques sont suspendus, le lien du propriétaire reste valable. Vous pourrez les reprendre."
@@ -722,8 +781,13 @@ export const CSS_SUIVI_COMPLEMENTS = `
 @media (max-width:700px){.cpls-choix{grid-template-columns:minmax(0,1fr)}}
 .cpls-etape .cpls-choix-btn{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;white-space:normal;padding:12px 14px;width:100%}
 .cpls-choix-btn small{font-weight:500;font-size:.85rem}
-.cpls-relances-activees{margin:0;display:inline-block;align-self:flex-start;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.85rem;border:1px solid var(--color-svv-green-ink);color:var(--color-svv-green-ink);background:color-mix(in srgb,var(--color-svv-green-ink) 12%,transparent);cursor:help}
-.cpls-relances-arretees{margin:0;display:inline-block;align-self:flex-start;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.85rem;border:1px solid var(--color-svv-red);color:var(--color-svv-red)}
+/* 🔴🔴 (Arno, 14/12/2026) LA pastille de l'état des relances, un seul à la fois : actives (vert), arrêtées (rouge), terminées (gris), annulées par le propriétaire
+   (rouge, comme avant) — la même dans l'en-tête de la ligne, le détail « Relances » et la suite de la demande */
+.cpls-relances{margin:0;display:inline-block;align-self:flex-start;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.85rem;border:1px solid var(--color-svv-red);color:var(--color-svv-red);cursor:help}
+.cpls-relances--actives{border-color:var(--color-svv-green-ink);color:var(--color-svv-green-ink);background:color-mix(in srgb,var(--color-svv-green-ink) 12%,transparent)}
+.cpls-relances--terminees{border-color:var(--color-svv-line-strong);color:var(--color-svv-ink);background:var(--color-svv-field)}
+.cpls-relances-suite{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.cpls-relances-raison{color:var(--color-svv-muted);font-size:.9rem}
 .cpls-historique-lien{display:flex;justify-content:flex-end}
 /* 🔴🔴 (Arno, 05/12/2026) « Relances annulées par le propriétaire » : une teinte à elle (violet, lisible en Clair et en Sombre), séparée des quatre autres */
 .vgp-teinte--annulees{--vgp-fond:color-mix(in srgb,var(--color-svv-violet) 7%,var(--color-svv-surface));--vgp-accent:color-mix(in srgb,var(--color-svv-violet) 30%,var(--color-svv-surface))}
