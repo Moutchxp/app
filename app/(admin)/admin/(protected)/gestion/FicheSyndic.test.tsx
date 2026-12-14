@@ -4681,3 +4681,36 @@ describe('🔴🔴 Arno (30/11/2026, 22h53) — « + téléphone / + e-mail / + 
     expect(c).toContain('.fsy-epuree .fsy-copro-contacts .fsy-ligne-ajouts{grid-template-columns:repeat(2,minmax(0,1fr))}');
   });
 });
+
+/* 🔴 Arno (14/12/2026) — « juste en dessous du choix "Gestionnaire de copropriété", ajouter un statut supplémentaire : le statut "Assistant
+   gestionnaire" ». Le menu « Titre » d'un contact du syndic (le même composant sert la Location et « Nouveau bien »), puis l'enregistrement. */
+describe('🔴 « Assistant gestionnaire » (Arno, 14/12/2026) — le menu « Titre » et l’enregistrement', () => {
+  const optionsDe = (select: HTMLSelectElement): string[] => [...select.options].map((o) => o.textContent ?? '');
+  const menuTitre = (): HTMLSelectElement => [...document.querySelectorAll('.fsy-contact-edit label.fsy-champ')]
+    .find((l) => l.querySelector('span')?.textContent === 'Titre')?.querySelector('select') as HTMLSelectElement;
+  it('le menu « Titre » d’un nouveau contact : —, Gestionnaire de copropriété, Assistant gestionnaire, Comptable, Responsable de copropriété, Service comptabilité, Personnalisé…', async () => {
+    await ouvrir();
+    await cliquer(bouton('+ Ajouter un contact'));
+    expect(optionsDe(menuTitre())).toEqual(['—', 'Gestionnaire de copropriété', 'Assistant gestionnaire', 'Comptable', 'Responsable de copropriété',
+      'Service comptabilité', 'Personnalisé…']);
+  });
+  it('choisi pour un contact existant : enregistré tel quel (PUT), sans passer par « Personnalisé »', async () => {
+    await ouvrir();
+    await cliquer(document.querySelector('button.fsy-contact-replie') as Element);
+    await cliquer([...document.querySelectorAll('.fsy-contact-ouvert button')].find((b) => b.textContent === 'Modifier') as Element);
+    const select = menuTitre();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, 'Assistant gestionnaire');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await calmer();
+    expect(menuTitre().value).toBe('Assistant gestionnaire');
+    expect([...document.querySelectorAll('.fsy-contact-edit label.fsy-champ > span')].map((s) => s.textContent)).not.toContain('Titre personnalisé');
+    await cliquer(boutonDans(document.querySelector('.fsy-contact-edit'), 'Valider'));
+    // « Ce qui change » s'ouvre aussitôt au pied (une seule confirmation), puis le PUT
+    expect([...document.querySelectorAll('[data-fsy-recap-ligne]')].map((l) => l.textContent).join(' | ')).toContain('Assistant gestionnaire');
+    await confirmerPied();
+    const put = appels.find((a) => a.methode === 'PUT')?.corps as { contacts: Array<{ nom: string; titre: string }> } | undefined;
+    expect(put?.contacts.find((c) => c.nom === 'Durand')?.titre).toBe('Assistant gestionnaire');
+  });
+});

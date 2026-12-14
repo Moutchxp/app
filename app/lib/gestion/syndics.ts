@@ -22,8 +22,10 @@ export type SorteCoordonnee = 'email' | 'telephone';
 
 /** Les titres proposés ; « Personnalisé » ouvre un champ libre. */
 /** Arno, 18/10/2026 : « Gestionnaire de copropriété » et « Comptable » AJOUTÉS en tête — rien n'est retiré ni renommé. Un titre
- *  déjà saisi librement identique à l'un d'eux s'ouvre désormais sous ce choix (même texte, aucune donnée réécrite). */
-export const TITRES_CONTACT = ['Gestionnaire de copropriété', 'Comptable', 'Responsable de copropriété', 'Service comptabilité'] as const;
+ *  déjà saisi librement identique à l'un d'eux s'ouvre désormais sous ce choix (même texte, aucune donnée réécrite).
+ *  🔴 Arno, 14/12/2026 : « juste en dessous du choix "Gestionnaire de copropriété", ajouter un statut supplémentaire : le statut
+ *  "Assistant gestionnaire" » — inséré en 2ᵉ place, rien d'autre ne bouge. Le titre est un texte libre en base : aucune migration. */
+export const TITRES_CONTACT = ['Gestionnaire de copropriété', 'Assistant gestionnaire', 'Comptable', 'Responsable de copropriété', 'Service comptabilité'] as const;
 /** Les libellés proposés pour un TÉLÉPHONE ; « Personnalisé » ouvre un champ libre. */
 export const LIBELLES_COORDONNEE = ['Ligne directe', 'Portable', 'Standard'] as const;
 /**
