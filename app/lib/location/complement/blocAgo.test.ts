@@ -34,8 +34,10 @@ beforeEach(() => { base.historique = true; base.entrees = []; base.ajouts = []; 
 describe('🔴🔴 deux rubriques, un bloc à part', () => {
   it('« Dernière AGO » et « Prochaine AGO », dans le bloc « Assemblée générale (AGO) », la question du propriétaire', () => {
     expect([descripteur('agoDerniere')?.bloc, descripteur('agoProchaine')?.bloc]).toEqual(['ago', 'ago']);
+    // 🔴🔴 (Arno, 14/12/2026, soir) « ajouter cette remarque pour le propriétaire "si elle est connue" » — CE QU'IL Y AVAIT : « … ordinaire (AGO) » seul
     expect([libellePage(descripteur('agoDerniere')!), libellePage(descripteur('agoProchaine')!)]).toEqual([
-      'Date de la dernière assemblée générale ordinaire (AGO)', 'Date de la prochaine assemblée générale ordinaire (AGO)']);
+      'Date de la dernière assemblée générale ordinaire (AGO)', 'Date de la prochaine assemblée générale ordinaire (AGO), si elle est connue']);
+    expect(descripteur('agoProchaine')?.libelle).toBe('Prochaine AGO (si elle est connue)');
     const g = groupesRubriques(['agoProchaine', 'agoDerniere', 'etage'], { famille: 'logement' });
     expect(g.map((x) => x.titre)).toEqual(['Logement loué', 'Assemblée générale (AGO)']);
     expect(g[1]!.champs.map((d) => d.cle)).toEqual(['agoDerniere', 'agoProchaine']);
@@ -48,12 +50,13 @@ describe('🔴🔴 deux rubriques, un bloc à part', () => {
       .toMatchObject({ ok: false, erreurs: { agoProchaine: 'La prochaine AGO est une date à venir : une AGO passée se donne comme dernière AGO.' } });
     expect(validerReponse(['agoProchaine'], { agoProchaine: JOUR }, JOUR)).toMatchObject({ ok: true });
   });
-  it('un seul endroit : la « dernière AG » du bloc (D) n’est plus comptée ; la dernière AGO l’est (inconnue), la prochaine seulement quand on la lit', () => {
+  it('un seul endroit : la « dernière AG » du bloc (D) n’est plus comptée ; la dernière AGO l’est (inconnue) ; la prochaine, FACULTATIVE, jamais', () => {
     expect(manquesBien({ famille: 'logement', copropriete: true })).not.toContain('derniereAg');
     expect(manquesBien({ famille: 'logement', copropriete: true })).toContain('agoDerniere');
     expect(manquesBien({ famille: 'logement', copropriete: true, derniereAg: '2026-06-12' })).not.toContain('agoDerniere');
     expect(manquesBien({ famille: 'logement', copropriete: true })).not.toContain('agoProchaine');
-    expect(manquesBien({ famille: 'logement', copropriete: true, agoProchaine: null })).toContain('agoProchaine');
+    // 🔴🔴 (Arno, 14/12/2026, soir) « Une prochaine AGO laissée vide n'empêche pas un « Retour complet » » — CE QU'IL Y AVAIT : comptée, lue vide
+    expect(manquesBien({ famille: 'logement', copropriete: true, agoProchaine: null })).not.toContain('agoProchaine');
     expect(manquesBien({ famille: 'logement', copropriete: true, agoProchaine: '2027-06-10' })).not.toContain('agoProchaine');
     expect(manquesBien({ famille: 'logement', copropriete: false, agoProchaine: null })).not.toEqual(expect.arrayContaining(['agoDerniere']));
   });
@@ -65,16 +68,18 @@ describe('🔴🔴 proposées même quand la fiche a une date d’AG ; « tout d
     expect([proposablesDuBien({ copropriete: false }), proposablesDuBien({ copropriete: true }), proposablesDuBien({ copropriete: null })]).toEqual([[], tout, tout]);
   });
   it('les deux cases, indépendantes, avec ce que la fiche en dit ; « tout demander » coche la seule manquante ; une coche à la main est gardée', () => {
-    const g = groupesSelecteur({ manquesProprietaire: [], manquesBien: ['etage', 'agoProchaine'], famille: 'logement', nomProprietaire: 'P',
-      proposees: ['agoDerniere', 'agoProchaine'], notes: notesAgo('2026-06-12', null) });
+    // 🔴🔴 (Arno, 14/12/2026, soir) la prochaine AGO n'est plus jamais un manque : la dernière manque (cochée par « tout demander »), la prochaine se propose
+    const g = groupesSelecteur({ manquesProprietaire: [], manquesBien: ['etage', 'agoDerniere'], famille: 'logement', nomProprietaire: 'P',
+      proposees: ['agoDerniere', 'agoProchaine'], notes: notesAgo(null, '2027-06-10') });
     const ago = g.find((x) => x.groupe === 'ago')!;
     expect(ago.titre).toBe('Assemblée générale (AGO)');
-    expect(ago.sousGroupes[0]!.infos.map((i) => [i.cle, i.demandable, i.parDefaut, i.note ?? null])).toEqual([
-      ['agoDerniere', true, false, 'sur la fiche : 12/06/2026'], ['agoProchaine', true, true, null]]);
+    expect(ago.sousGroupes[0]!.infos.map((i) => [i.cle, i.libelle, i.demandable, i.parDefaut, i.note ?? null])).toEqual([
+      ['agoDerniere', 'Dernière AGO', true, true, null], ['agoProchaine', 'Prochaine AGO (si elle est connue)', true, false, 'annoncée sur la fiche : 10/06/2027']]);
     const tout = demandablesDe(g); const parDefaut = parDefautDe(g);
-    expect(parDefaut).toEqual(['etage', 'agoProchaine']);
-    expect(basculerToutParDefaut([], parDefaut, tout)).toEqual(['etage', 'agoProchaine']);
-    expect(basculerToutParDefaut(['agoDerniere'], parDefaut, tout)).toEqual(['etage', 'agoDerniere', 'agoProchaine']);
+    expect(parDefaut).toEqual(['etage', 'agoDerniere']);
+    expect(basculerToutParDefaut([], parDefaut, tout)).toEqual(['etage', 'agoDerniere']);
+    // les DEUX AGO cochées ensemble (la prochaine à la main) : gardées
+    expect(basculerToutParDefaut(['agoProchaine'], parDefaut, tout)).toEqual(['etage', 'agoDerniere', 'agoProchaine']);
     expect(basculerToutParDefaut(['etage', 'agoDerniere', 'agoProchaine'], parDefaut, tout)).toEqual([]);
   });
   it('les notes : la date de la dernière AGO, celle de la prochaine annoncée', () => {
@@ -98,6 +103,13 @@ describe('🔴 les pièces : le PV avec la dernière AGO, la convocation avec la
     for (const n of ['agoDerniere', 'agoProchaine', 'piece_agoDerniere', 'piece_agoProchaine']) expect(h, n).toContain(`name="${n}"`);
     expect(h).toContain('PV de l’assemblée générale (facultatif)');
     expect(h).toContain('Convocation à l’assemblée générale (facultatif)');
+    // 🔴🔴 (Arno, 14/12/2026, soir) « si elle est connue », et la phrase d'aide : une prochaine AGO inconnue se laisse vide (le texte lu, sans les balises
+    //    de mise en valeur des mots)
+    const texte = h.replace(/<[^>]+>/g, '');
+    expect(texte).toContain('Date de la prochaine assemblée générale ordinaire (AGO), si elle est connue');
+    expect(texte).toContain('Si la date de la prochaine assemblée n’est pas encore fixée ou que vous ne la connaissez pas, laissez ce champ vide.');
+    // jamais l'en-tête des AGO connues côté propriétaire (il est réservé à l'agence)
+    expect(h).not.toContain('AGO connue');
   });
 });
 

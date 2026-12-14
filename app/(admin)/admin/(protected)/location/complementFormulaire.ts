@@ -5,26 +5,35 @@
  * (seulement ce qui est vide), puis la demande part si elle a été choisie.
  */
 import { manquesProprietaire } from '../../../../lib/location/complement/catalogue';
+import type { AgoConnues } from '../../../../lib/location/complement/agoConnues';
 import type { ProprietaireModale, ResultatModale } from './ModaleComplement';
 import { useCallback, useEffect, useState } from 'react';
 
 export const API_COMPLEMENT = '/api/admin/location/complement';
 
-export interface InfoComplement { disponible: boolean; motifIndisponible: string | null; copieA: string | null; proprietaires: ProprietaireModale[] }
+export interface InfoComplement { disponible: boolean; motifIndisponible: string | null; copieA: string | null; proprietaires: ProprietaireModale[];
+  /** 🔴🔴 (Arno, 14/12/2026) les AGO connues de la COPROPRIÉTÉ (en tête du bloc AGO de la modale) ; absent / `null` : rien à dire */
+  ago?: AgoConnues | null }
 const INFO_VIDE: InfoComplement = { disponible: false, motifIndisponible: 'La lecture des propriétaires a échoué : la demande ne peut pas être envoyée.', copieA: null, proprietaires: [] };
 
 interface IdentiteLue { id: number; nom: string; prenom: string | null; civilite?: string | null; adresse: string | null; telephones: number; emails: string[] }
 const versModale = (p: IdentiteLue): ProprietaireModale => ({ cle: `id-${p.id}`, id: p.id, nom: p.nom, prenom: p.prenom, emails: p.emails, civilite: p.civilite ?? null,
   manques: manquesProprietaire({ prenom: p.prenom, adresse: p.adresse, telephones: p.telephones, emails: p.emails.length }) });
 
-/** L'identité des propriétaires EXISTANTS (par identifiants, ou ceux d'un bien). Jamais d'exception. */
-export async function chargerInfoComplement(o: { ids?: readonly number[]; lotId?: number }): Promise<InfoComplement> {
-  const q = o.lotId !== undefined ? `lot=${o.lotId}` : `proprietaires=${(o.ids ?? []).join(',')}`;
+/**
+ * L'identité des propriétaires EXISTANTS (par identifiants, ou ceux d'un bien) ; 🔴 (Arno, 14/12/2026) et les AGO connues de la copropriété (d'un bien
+ * existant, ou de l'ADRESSE d'un bien à créer). Jamais d'exception.
+ */
+export async function chargerInfoComplement(o: { ids?: readonly number[]; lotId?: number; adresse?: string }): Promise<InfoComplement> {
+  const q = o.lotId !== undefined ? `lot=${o.lotId}`
+    : `proprietaires=${(o.ids ?? []).join(',')}${o.adresse !== undefined && o.adresse.trim().length >= 5 ? `&adresse=${encodeURIComponent(o.adresse.trim())}` : ''}`;
   try {
     const r = await fetch(`${API_COMPLEMENT}?${q}`, { cache: 'no-store' });
-    const d = (await r.json()) as { etat?: string; data?: { disponible: boolean; motifIndisponible: string | null; copieA: string | null; proprietaires: IdentiteLue[] } };
+    const d = (await r.json()) as { etat?: string; data?: { disponible: boolean; motifIndisponible: string | null; copieA: string | null; proprietaires: IdentiteLue[];
+      ago?: AgoConnues | null } };
     if (d.etat !== 'ok' || d.data === undefined) return INFO_VIDE;
-    return { disponible: d.data.disponible, motifIndisponible: d.data.motifIndisponible, copieA: d.data.copieA, proprietaires: d.data.proprietaires.map(versModale) };
+    return { disponible: d.data.disponible, motifIndisponible: d.data.motifIndisponible, copieA: d.data.copieA, proprietaires: d.data.proprietaires.map(versModale),
+      ago: d.data.ago ?? null };
   } catch {
     return INFO_VIDE;
   }

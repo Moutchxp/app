@@ -81,8 +81,9 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     expect([...modale()!.querySelectorAll('[data-demander]')].map((c) => [(c as HTMLInputElement).dataset.demander, (c as HTMLInputElement).checked]))
       // (05/12/2026) + « Adresse et situation du bien loué » : le digicode et la précision d'accès sont désormais demandables
       // (05/12/2026) UNE case par bloc : l'encart du bien principal (situation, description, copropriété) et les caractéristiques
-      // 🔴🔴 (Arno, 14/12/2026) + le bloc « Assemblée générale (AGO) »
-      .toEqual([['bien-bien', true], ['bien-ago', true], ['bien-caracteristiques', true]]);
+      // 🔴🔴 (Arno, 14/12/2026) + le bloc « Assemblée générale (AGO) » — puis (Arno, 14/12/2026, soir : « On doit pouvoir cocher les deux ») UNE case par
+      //    AGO : la dernière (elle manque : cochée d'office), la prochaine si elle est connue (proposée : à cocher à la main). CE QU'IL Y AVAIT : ['bien-ago', true]
+      .toEqual([['bien-bien', true], ['ago-agoDerniere', true], ['ago-agoProchaine', false], ['bien-caracteristiques', true]]);
     expect(modale()!.querySelectorAll('[data-demander-champ]').length).toBe(0);
     // le destinataire unique (complet) et son adresse ; le rythme par défaut
     expect($m('[data-email-destinataire]')?.textContent).toBe('À : Paul DUPONT <paul.dupont@exemple.test>');

@@ -11,6 +11,7 @@ import { ICONE_COMPLEMENTAIRE } from '../../../../lib/location/complement/catalo
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { ListeChoix } from './ListeChoix';
 import { CSS_MODALE_COMPLEMENT, PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
+import { CSS_AGO_CONNUES, EnteteAgoConnues } from './EnteteAgoConnues';
 
 /**
  * ══ 🔴🔴 « COMPLÉMENT PROPRIÉTAIRE » À TOUT MOMENT — LA FENÊTRE ET SON SÉLECTEUR (Arno, 14/12/2026) ═════════════════════════════════════════════════
@@ -52,7 +53,7 @@ export function CadreComplement({ titre, sousTitre = null, onFermer, pied, child
   }, []);
   const contenu = (
     <div className="cplm-voile" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onFermer(); }}>
-      <style>{CSS_CHAMPS_COMPLEMENT + CSS_MODALE_COMPLEMENT + CSS_SELECTEUR_COMPLEMENT}</style>
+      <style>{CSS_CHAMPS_COMPLEMENT + CSS_MODALE_COMPLEMENT + CSS_SELECTEUR_COMPLEMENT + CSS_AGO_CONNUES}</style>
       <div className="cplm csel" role="dialog" aria-modal="true" aria-labelledby={idTitre} data-fenetre-complement={repere}>
         <h2 id={idTitre} className="cplm-titre">{titre}</h2>
         {sousTitre !== null && sousTitre !== '' && <p className="csel-sous-titre" data-csel-bien>{sousTitre}</p>}
@@ -213,6 +214,8 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>{g.badge}
                     </p>
                   )}
+                  {/* 🔴🔴 (Arno, 14/12/2026) le bloc AGO : en tête, les AGO connues de la COPROPRIÉTÉ (saisies sur n'importe lequel de ses biens) */}
+                  {g.groupe === 'ago' && data?.ago != null && <EnteteAgoConnues ago={data.ago} />}
                   {/* 🔴🔴 (Arno, 14/12/2026) le bloc de l'agence : sa phrase d'aide sous le titre ; chaque ligne dit pourquoi on ne la demande pas */}
                   {g.aide !== undefined && <p className="csel-aide-agence" data-csel-aide-agence>{g.aide}</p>}
                   {g.sousGroupes.map((s, k) => (

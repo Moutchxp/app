@@ -77,7 +77,7 @@ import { AgDuBien } from '../gestion/AgCopropriete';
 import { dateFr as dateFrAg, SIGLE_NATURE_AG, type SaisiePv } from '../../../../lib/location/agCopropriete';
 import { CHAMPS_DU_CHEMIN, champsRemplisDuChemin, messageEffacement, restreindreAuChemin, viderHorsChemin, type FamilleBien } from '../../../../lib/location/cheminsBien';
 // 🔴🔴 (Arno, 05/12/2026) « Demande de compléments au propriétaire » : la modale remplace « Il manque des informations »
-import { LIBELLE_PORTE, lireCleAnnexe, manquesAnnexe, manquesBien as manquesBienComplement, titreBienPrincipal } from '../../../../lib/location/complement/catalogue';
+import { LIBELLE_PORTE, lireCleAnnexe, manquesAnnexe, manquesBien as manquesBienComplement, proposablesDuBien, titreBienPrincipal } from '../../../../lib/location/complement/catalogue';
 import { ModaleComplement, type ProprietaireModale, type ResultatModale } from './ModaleComplement';
 import { Libelle } from './ChampsComplement';
 import { SaisieClavier } from '../_composants/SaisieClavier';
@@ -391,7 +391,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const { demander: demanderConfirmation, modale: modaleConfirmation } = useConfirmationsSaisie();
   /* 🔴🔴 (Arno, 05/12/2026) LA MODALE « IL MANQUE DES INFORMATIONS » (demande de compléments) : ce qui bloque (le socle), ce qui manque au bien, l'identité
      des propriétaires ; ce que le collaborateur a choisi (valeurs remplies, demande) attend l'enregistrement dans `suiteComplementRef`. */
-  const [complement, setComplement] = useState<{ bloquants: string[]; manquesBien: string[]; info: InfoComplement } | null>(null);
+  const [complement, setComplement] = useState<{ bloquants: string[]; manquesBien: string[]; proposees: string[]; info: InfoComplement } | null>(null);
   const suiteComplementRef = useRef<ResultatModale | null>(null);
   const proprietairesModale = useRef<ProprietaireModale[]>([]);
   const [reprendreApresComplement, setReprendreApresComplement] = useState(0);
@@ -1036,6 +1036,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     return repere === null ? [] : manquesAnnexe({ repere, categorie: a.categorie, autreAdresse: a.autreAdresse, adresse: a.adresse, etage: a.etage, porte: a.porte,
       numLotCopro: a.numLotCopro, parkingType: a.parkingType, parkingSituation: a.parkingSituation }, montre('avecCopropriete') ? copropriete : false);
   }));
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) « pour la demande d'AGO il faut pouvoir demander la dernière AGO et la prochaine AGO (si elle est connue) […] On doit pouvoir
+   * cocher les deux » : le bloc AGO de la modale propose ses DEUX cases même quand rien n'y manque — tant que la copropriété n'est pas « Non » et que
+   * la fiche la montre (jamais pour une annexe). Le décompte de charges reste au sélecteur (hors fiche du bien).
+   */
+  const proposablesComplementBien = (): string[] => (ficheAnnexe || famille === null || !montre('avecCopropriete') ? []
+    : proposablesDuBien({ copropriete }, { decompte: false }));
   /** Ouvre la modale s'il manque quelque chose (ou si le socle bloque) ; faux : rien ne manque, l'enregistrement continue. */
   const ouvrirComplement = async (bloquants: string[]): Promise<boolean> => {
     const mb = manquesComplementBien();
@@ -1043,13 +1050,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (modification !== undefined) info = await chargerInfoComplement({ lotId: modification.lotId });
     else if (continuite !== undefined) {
       const existants = (continuite.proprietairesACreer.existants ?? []).filter((x) => Number.isInteger(x));
-      const lu = await chargerInfoComplement({ ids: existants });
+      const lu = await chargerInfoComplement({ ids: existants, adresse: b.adresse });
       info = { ...lu, proprietaires: [...proprietairesDesCartes(continuite.proprietairesACreer.cartes ?? []), ...lu.proprietaires] };
-    } else info = await chargerInfoComplement({ ids: proprietaires.map((p) => p.id) });
+    } else info = await chargerInfoComplement({ ids: proprietaires.map((p) => p.id), adresse: b.adresse });
     if (bloquants.length === 0 && mb.length === 0 && !info.proprietaires.some((p) => p.manques.length > 0)) return false;
     proprietairesModale.current = info.proprietaires;
     suiteComplementRef.current = null;
-    setComplement({ bloquants, manquesBien: mb, info });
+    setComplement({ bloquants, manquesBien: mb, proposees: proposablesComplementBien(), info });
     return true;
   };
   /** Ce que le collaborateur a rempli dans la modale, posé dans le formulaire (il part avec l'enregistrement, comme une saisie du formulaire). */
@@ -1169,7 +1176,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         return;
       }
     } else if (bloquants.length > 0) {
-      setComplement({ bloquants, manquesBien: [], info: { disponible: false, motifIndisponible: null, copieA: null, proprietaires: [] } });
+      setComplement({ bloquants, manquesBien: [], proposees: [], info: { disponible: false, motifIndisponible: null, copieA: null, proprietaires: [] } });
       return;
     }
     if (!(await confirmerSaisies())) return;
@@ -2003,7 +2010,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       {complement !== null && (
         <ModaleComplement objet={modification !== undefined ? 'les modifications' : continuite !== undefined ? 'le propriétaire et le bien' : 'le bien'}
           famille={(famille as Famille | null) ?? null}
-          bloquants={complement.bloquants} manquesBien={complement.manquesBien} proprietaires={complement.info.proprietaires}
+          bloquants={complement.bloquants} manquesBien={complement.manquesBien} proposees={complement.proposees} ago={complement.info.ago ?? null}
+          proprietaires={complement.info.proprietaires}
           disponible={complement.info.disponible} motifIndisponible={complement.info.motifIndisponible} copieA={complement.info.copieA} enCours={envoi}
           onAnnuler={() => { const bloque = complement.bloquants.length > 0; suiteComplementRef.current = null; setComplement(null); if (bloque) defilerAuPremierManque(); }}
           onValider={(r) => { appliquerValeursBien(r.valeursBien); suiteComplementRef.current = r; setComplement(null); setReprendreApresComplement((n) => n + 1); }} />

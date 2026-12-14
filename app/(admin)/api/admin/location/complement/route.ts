@@ -5,6 +5,7 @@ import { validerReponse, type ValeurNormalisee } from '../../../../../lib/locati
 import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprietairesDuLot } from '../../../../../lib/location/complement/demandeRepo';
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
 import { biensDuProprietaire, selecteurDuLot } from '../../../../../lib/location/complement/selecteurRepo';
+import { agoConnuesDuLot, agoConnuesPourAdresse } from '../../../../../lib/location/complement/agoConnuesRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
   accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChamp, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
@@ -66,8 +67,12 @@ export async function GET(request: Request): Promise<Response> {
     const ids = lot !== null ? await proprietairesDuLot(lot)
       : (u.searchParams.get('proprietaires') ?? '').split(',').map(id).filter((x): x is number => x !== null).slice(0, 12);
     const auteur = await auteurDeLaRequete(request);
+    // 🔴🔴 (Arno, 14/12/2026) les AGO connues de la COPROPRIÉTÉ, en tête du bloc AGO de la modale « Il manque des informations » : un bien existant par
+    //    lui-même, un bien à créer par son adresse ; une lecture en échec : rien (la modale s'ouvre quand même)
+    const adresse = (u.searchParams.get('adresse') ?? '').trim().slice(0, 300);
+    const ago = lot !== null ? await agoConnuesDuLot(lot).catch(() => null) : adresse.length >= 5 ? await agoConnuesPourAdresse(adresse).catch(() => null) : null;
     return json({ etat: 'ok', data: { disponible: complementDisponible(), motifIndisponible: complementDisponible() ? null : MOTIF_INDISPONIBLE,
-      proprietaires: await identites(ids), copieA: (await emailDeLAuteur(auteur)).email } });
+      proprietaires: await identites(ids), copieA: (await emailDeLAuteur(auteur)).email, ago } });
   } catch (e) {
     console.error('[complement] lecture', (e as Error)?.message);
     return json({ etat: 'erreur', message: 'Lecture impossible.' }, 503);

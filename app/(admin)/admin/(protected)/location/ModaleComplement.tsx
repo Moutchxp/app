@@ -10,6 +10,8 @@ import { avecConfirmations, ChampComplement, champRempli, saisiesAConfirmerDe, v
 import { CSS_CONFIRMATION_SAISIE, useConfirmationsSaisie } from './ConfirmationSaisie';
 import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
+import { CSS_AGO_CONNUES, EnteteAgoConnues } from './EnteteAgoConnues';
+import type { AgoConnues } from '../../../../lib/location/complement/agoConnues';
 
 /**
  * ══ 🔴🔴 LA MODALE « COMPLÉTER LE DOSSIER » À L'ENREGISTREMENT (Arno, 05/12/2026 ; remplace « Il manque des informations ») ══════════════════════
@@ -52,7 +54,15 @@ const EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61
 /** 🔴 (05/12/2026) les données qui ont leur propre écriture dans le formulaire (syndic, digicode, taxe foncière, entretien) : demandables, remplies dans le formulaire. */
 const DANS_LE_FORMULAIRE = new Set(['syndic', 'entretien', 'digicode', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
 
-export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires, disponible, motifIndisponible, copieA, enCours, onAnnuler, onValider, famille = null }: {
+export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires, disponible, motifIndisponible, copieA, enCours, onAnnuler, onValider, famille = null,
+  proposees = [], ago = null }: {
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) ce qui se PROPOSE même quand rien n'y manque — les deux AGO (« On doit pouvoir cocher les deux ») : une case chacune, jamais
+   * cochée d'office (une AGO qui MANQUE, elle, l'est)
+   */
+  proposees?: readonly string[];
+  /** 🔴🔴 (Arno, 14/12/2026) les AGO connues de la COPROPRIÉTÉ, en tête du bloc AGO ; `null` : rien à dire */
+  ago?: AgoConnues | null;
   /** 🔴 (Arno, 05/12/2026) la famille choisie dans le formulaire : l'intitulé de l'encart du bien (« Logement loué », « Local loué », « Parking loué ») */
   famille?: Famille | null;
   /** ce qu'on enregistre : « le bien », « le propriétaire », « le propriétaire et le bien » */
@@ -102,11 +112,21 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   // Les manques du bien, par bloc, après la saisie de la modale.
   const champsBien = useMemo(() => manquesBien.map((c) => descripteur(c)).filter((d): d is DescripteurChamp => d !== undefined), [manquesBien]);
   const restantsBien = champsBien.filter((d) => !champRempli(d, valeurs));
+  /* 🔴🔴 (Arno, 14/12/2026) LE BLOC « ASSEMBLÉE GÉNÉRALE (AGO) » : DEUX cases indépendantes, cochables ensemble — « Dernière AGO » et « Prochaine AGO (si
+     elle est connue) ». Une AGO qui MANQUE est cochée d'office (et se remplit aussi ici) ; une AGO seulement proposée se coche à la main. */
+  const proposeesAgo = useMemo(() => proposees.filter((c) => descripteur(c)?.bloc === 'ago' && !manquesBien.includes(c)), [proposees, manquesBien]);
+  const caseAgo = (cle: string): string => `ago-${cle}`;
+  const cocheAgo = (cle: string): boolean => (manquesBien.includes(cle) ? demander[caseAgo(cle)] !== false : demander[caseAgo(cle)] === true);
   // 🔴 (Arno, 05/12/2026) chaque ANNEXE incomplète est un bloc à part (intitulé rouge « Annexe — Parking »…), sa case « À demander » cochée par défaut
   // 🔴🔴 (Arno, 05/12/2026) le bien principal : UN encart (« Logement loué »…), sous-groupes discrets ; UNE case « À demander » par bloc (plus de case par champ)
-  const blocsBien = useMemo(() => groupesRubriques(manquesBien, { famille }).filter((b) => b.bloc !== 'identite'), [manquesBien, famille]);
+  const blocsBien = useMemo(() => groupesRubriques([...manquesBien, ...proposeesAgo], { famille }).filter((b) => b.bloc !== 'identite'), [manquesBien, proposeesAgo, famille]);
+  // le résumé ne dit que ce qui MANQUE (une AGO seulement proposée n'y figure pas)
+  const blocsManques = useMemo(() => groupesRubriques(manquesBien, { famille }).filter((b) => b.bloc !== 'identite'), [manquesBien, famille]);
   const groupeDe = (d: DescripteurChamp): string => { const a = lireCleAnnexe(d.cle); return a !== null ? `annexe_${a.repere}` : BLOCS_BIEN_PRINCIPAL.includes(d.bloc) ? 'bien' : d.bloc; };
-  const envoyablesBien = restantsBien.filter((d) => d.envoyable && coche(`bien-${groupeDe(d)}`)).map((d) => d.cle);
+  const envoyablesBien = [
+    ...restantsBien.filter((d) => d.envoyable && (d.bloc === 'ago' ? cocheAgo(d.cle) : coche(`bien-${groupeDe(d)}`))).map((d) => d.cle),
+    ...proposeesAgo.filter((c) => descripteur(c)?.envoyable === true && cocheAgo(c)),
+  ];
   const identiteDest = dest === null ? [] : dest.manques.filter((c) => {
     const d = descripteur(c);
     return d !== undefined && d.envoyable && coche(`id-${dest.cle}`) && !champRempli(d, identite[dest.cle] ?? {})
@@ -122,7 +142,7 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
   ];
   const resume = [
     ...proprietaires.filter((p) => p.manques.length > 0).map((p) => `${TITRE_IDENTITE_INTERNE} ${[p.prenom, p.nom].filter(Boolean).join(' ')} : ${p.manques.map((c) => minus(descripteur(c)?.libelle ?? c)).join(', ')}`),
-    ...blocsBien.map((b) => `${b.titre} : ${b.champs.map((d) => minus(d.libelle)).join(', ')}`),
+    ...blocsManques.map((b) => `${b.titre} : ${b.champs.map((d) => minus(d.libelle)).join(', ')}`),
   ];
   const nbManques = champsBien.length + proprietaires.reduce((n, p) => n + p.manques.length, 0);
 
@@ -161,7 +181,7 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
 
   const contenu = (
     <div className="cplm-voile" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onAnnuler(); }}>
-      <style>{CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_MODALE_COMPLEMENT + CSS_CONFIRMATION_SAISIE}</style>
+      <style>{CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_MODALE_COMPLEMENT + CSS_CONFIRMATION_SAISIE + CSS_AGO_CONNUES}</style>
       {modaleConfirmation}
       <div className="cplm" role="dialog" aria-modal="true" aria-labelledby={idTitre} data-modale-complement>
         <h2 id={idTitre} className="cplm-titre">Il manque des informations</h2>
@@ -195,6 +215,27 @@ export function ModaleComplement({ objet, bloquants, manquesBien, proprietaires,
             );
           })}
           {blocsBien.map((b) => {
+            // 🔴🔴 (Arno, 14/12/2026) le bloc AGO : l'en-tête des AGO connues de la copropriété, puis UNE case par AGO
+            if (b.bloc === 'ago') return (
+              <section key={b.groupe} className="cpl-bloc" data-bloc-bien={b.groupe}>
+                <h3>{pastille()}{b.titre}</h3>
+                {ago !== null && <EnteteAgoConnues ago={ago} />}
+                <div className="cplm-ago-cases">
+                  {b.champs.map((d) => (
+                    <div key={d.cle} className="cplm-ago-case" data-ago-case={d.cle} data-ago-manque={manquesBien.includes(d.cle) ? '' : undefined}>
+                      <label className="cplm-demander"><input type="checkbox" checked={cocheAgo(d.cle)} data-demander={caseAgo(d.cle)}
+                        onChange={(e) => setDemander((x) => ({ ...x, [caseAgo(d.cle)]: e.target.checked }))} /> {d.libelle} — à demander au propriétaire</label>
+                      {/* une AGO qui manque se remplit aussi ici (la fiche l'enregistre avec la copropriété) */}
+                      {manquesBien.includes(d.cle) && (
+                        <div className="cpl-grille"><div className="cplm-champ">
+                          <ChampComplement d={d} valeurs={valeurs} onChange={(nom, v) => setValeurs((x) => ({ ...x, [nom]: v }))} />
+                        </div></div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
             const avecEnvoyable = b.champs.some((d) => d.envoyable);
             return (
               <section key={b.groupe} className="cpl-bloc" data-bloc-bien={b.groupe}>
@@ -339,6 +380,8 @@ export const CSS_MODALE_COMPLEMENT = `
 .cplm-note{margin:0;font-size:.95rem;color:var(--color-svv-muted)}
 .cplm-agence{font-size:.85rem;font-weight:700;color:var(--color-svv-muted)}
 .cplm-champ{display:flex;flex-direction:column;gap:4px;min-width:0}
+.cplm-ago-cases{display:flex;flex-direction:column;gap:8px}
+.cplm-ago-case{display:flex;flex-direction:column;gap:4px}
 .cplm-dest{margin:0;font-size:1.02rem}
 .cplm-oblig{font-weight:600;color:var(--color-svv-red);font-size:.9rem}
 .cpl-champ .lch-champ.cpl-liste{min-height:58px;font-size:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px}

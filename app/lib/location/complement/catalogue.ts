@@ -183,8 +183,11 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'agoDerniere', libelle: 'Dernière AGO', bloc: 'ago', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
     question: 'Date de la dernière assemblée générale ordinaire (AGO)', aide: 'Joignez le procès-verbal si vous l’avez (facultatif).',
     raison: 'Historique des AG de la copropriété : « Dernière AG tenue », officielle, à valider ; le PV rangé avec les AG.' },
-  { cle: 'agoProchaine', libelle: 'Prochaine AGO', bloc: 'ago', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
-    question: 'Date de la prochaine assemblée générale ordinaire (AGO)', aide: 'Joignez la convocation si vous l’avez reçue (facultatif).',
+  // 🔴🔴 (Arno, 14/12/2026) « la prochaine AGO (si elle est connue) — ajouter cette remarque pour le propriétaire "si elle est connue", pour qu'il
+  //    comprenne que cette information n'est pas forcément en sa possession si la date n'existe pas » : FACULTATIVE (jamais un manque, `manquesBien`)
+  { cle: 'agoProchaine', libelle: 'Prochaine AGO (si elle est connue)', bloc: 'ago', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
+    question: 'Date de la prochaine assemblée générale ordinaire (AGO), si elle est connue',
+    aide: 'Si la date de la prochaine assemblée n’est pas encore fixée ou que vous ne la connaissez pas, laissez ce champ vide. Joignez la convocation si vous l’avez reçue (facultatif).',
     raison: 'Historique des AG de la copropriété : « Prochaine AG », officielle, à valider ; la convocation rangée avec les AG.' },
   { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'liste',
     options: [{ valeur: 'proprietaire', libelle: 'Propriétaire' }, { valeur: 'agence', libelle: 'Agence' }], envoyable: false,
@@ -379,7 +382,7 @@ export interface EtatBien {
   /** 🔴 (14/12/2026) le n° de place d'un parking (la colonne « porte ») ; l'échéance du suivi annuel de la taxe foncière — ABSENTE (`undefined`) : non lue,
    *  rien n'en est compté (le formulaire « Nouveau bien » ne la porte pas) */
   numeroPlace?: unknown; tfEcheance?: unknown;
-  /** 🔴 (14/12/2026) la PROCHAINE AGO officielle à venir (l'historique des AG) — ABSENTE (`undefined`) : non lue, rien n'en est compté */
+  /** 🔴 (14/12/2026) la PROCHAINE AGO officielle à venir (l'historique des AG) — lue pour la note du sélecteur ; jamais un manque (facultative) */
   agoProchaine?: unknown;
 }
 /** Ce qu'on sait du propriétaire. */
@@ -416,8 +419,10 @@ export function manquesBien(b: EtatBien): string[] {
     if (d.cle === 'dpeDate' && b.dpeClasse === DPE_NON_SOUMIS) continue;
     // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » remplace la « dernière AG » du bloc (D) : un seul endroit, jamais de doublon
     if (d.cle === 'derniereAg') continue;
-    if ((d.cle === 'agoDerniere' || d.cle === 'agoProchaine') && copro === false) continue;
-    if (d.cle === 'agoProchaine' && b.agoProchaine === undefined) continue;
+    if (d.cle === 'agoDerniere' && copro === false) continue;
+    // 🔴🔴 (Arno, 14/12/2026) « la prochaine AGO (si elle est connue) » — « Une prochaine AGO laissée vide n'empêche pas un « Retour complet » » :
+    //    FACULTATIVE, jamais un manque (elle se propose et se coche à la main). CE QU'IL Y AVAIT : comptée manquante dès qu'elle était lue vide.
+    if (d.cle === 'agoProchaine') continue;
     const v = d.cle === 'agoDerniere' ? b.derniereAg : (b as unknown as Record<string, unknown>)[d.cle];
     if (estVide(v)) r.push(d.cle);
   }

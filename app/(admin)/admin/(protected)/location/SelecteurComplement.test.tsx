@@ -201,4 +201,24 @@ describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : propo
     expect(posts[0]?.champs).toEqual(expect.arrayContaining(['etage', 'agoDerniere', 'decompteExercice', 'decompteAgo']));
     expect(posts[0]?.champs).not.toContain('agoProchaine');
   });
+
+  /* 🔴🔴 (Arno, 14/12/2026, soir) « On doit pouvoir cocher les deux. Il faut aussi afficher dans ce bloc la dernière date d'AGO connue dans le système […]
+     cette date d'AGO appartient à la copropriété » */
+  it('en tête du bloc AGO : les AGO connues de la COPROPRIÉTÉ (et d’où vient la date) ; « Prochaine AGO (si elle est connue) » ; les deux cochées, les deux partent', async () => {
+    lecture = { status: 200, corps: { etat: 'ok', data: LU({ manquesBien: ['etage'], proposees: ['agoDerniere', 'agoProchaine'],
+      ago: { portee: 'copropriete', libelle: '10 rue _TEST AGO', derniere: { date: '2026-06-12', source: '10 rue _TEST AGO (bien 437)' }, prochaine: null } }) } };
+    await monter();
+    const ago = $('[data-csel-groupe="ago"]')!;
+    expect(ago.querySelector('[data-ago-derniere-connue]')?.textContent)
+      .toBe('Dernière AGO connue pour la copropriété : 12/06/2026 (saisie depuis : 10 rue _TEST AGO (bien 437))');
+    expect(ago.querySelector('[data-ago-prochaine-connue]')?.textContent).toBe('Prochaine AGO connue : aucune connue');
+    expect(ago.textContent).toContain('Prochaine AGO (si elle est connue)');
+    // jamais ailleurs que dans le bloc AGO
+    expect(document.querySelectorAll('[data-ago-connues]').length).toBe(1);
+    await cliquer($('[data-csel-info="agoDerniere"]'));
+    await cliquer($('[data-csel-info="agoProchaine"]'));
+    expect([($('[data-csel-info="agoDerniere"]') as HTMLInputElement).checked, ($('[data-csel-info="agoProchaine"]') as HTMLInputElement).checked]).toEqual([true, true]);
+    await cliquer(envoyer());
+    expect(posts[0]?.champs).toEqual(['agoDerniere', 'agoProchaine']);
+  });
 });

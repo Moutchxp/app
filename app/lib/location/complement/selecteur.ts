@@ -13,6 +13,7 @@
  */
 import type { Famille } from '../bienComplet';
 import { BADGE_COMPLEMENTAIRE, descripteur, estEnvoyable, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
+import type { AgoConnues } from './agoConnues';
 
 /* ── Ce que la lecture du sélecteur rend (`selecteurRepo.ts`, route `?selecteur=1&lot=`) : les types vivent ICI, client et serveur les partagent ── */
 export interface ProprietaireSelecteur {
@@ -41,6 +42,8 @@ export interface SelecteurDuLot {
   proposees?: string[];
   /** 🔴 (14/12/2026) ce que la fiche en dit déjà, sous la case (« sur la fiche : 12/06/2025 ») */
   notes?: Record<string, string>;
+  /** 🔴🔴 (Arno, 14/12/2026) les AGO connues de la COPROPRIÉTÉ, en tête du bloc AGO ; `null` / absent : rien à dire (aucun immeuble, lecture d'avant) */
+  ago?: AgoConnues | null;
   /** les demandes auxquelles le propriétaire peut encore répondre (en attente, retour partiel) */
   demandesOuvertes: DemandeOuverte[];
 }

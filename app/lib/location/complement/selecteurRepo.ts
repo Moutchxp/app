@@ -14,6 +14,7 @@ import { emailDeLAuteur } from '../mailPortefeuilleRepo';
 import { descripteur, proposablesDuBien } from './catalogue';
 import { identites, lireLot, manquesDuBienEnBase, manquesIdentite, MOTIF_INDISPONIBLE, proprietairesDuLot } from './demandeRepo';
 import { complementDisponible } from './publicRepo';
+import { agoConnuesDuLot } from './agoConnuesRepo';
 import type { BienDuProprietaire, SelecteurDuLot } from './selecteur';
 import { sorteCivilite } from './style';
 
@@ -82,6 +83,8 @@ export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<Sel
     // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO : proposées même quand la fiche les a ; ce qu'elle en dit, sous la case
     proposees: proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }),
     notes: notesAgo(lot.etat.derniereAg, lot.etat.agoProchaine),
+    // 🔴🔴 (Arno, 14/12/2026) en tête du bloc AGO : les AGO connues de la COPROPRIÉTÉ (saisies sur n'importe lequel de ses biens) ; une lecture en échec : rien
+    ago: await agoConnuesDuLot(lotId).catch(() => null),
     demandesOuvertes: rows.map((r) => ({ id: Number(r.id), statut: r.statut, creeLe: r.cree_le instanceof Date ? r.cree_le.toISOString() : String(r.cree_le),
       destinataire: (r.nom ?? '').trim() })),
   };
