@@ -101,11 +101,25 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
 export async function manquesEnBase(lot: LotLu | null, proprietaireId: number): Promise<Set<string>> {
   const [p] = await identites([proprietaireId]);
   return new Set([
-    ...(p === undefined ? [] : manquesProprietaire({ prenom: p.prenom, adresse: p.adresse, telephones: p.telephones, emails: p.emails.length })),
-    ...(lot === null ? [] : manquesBien(lot.etat)),
-    // 🔴 (Arno, 05/12/2026) les annexes du bien : tout ce qui leur manque se demande aussi
-    ...(lot === null ? [] : await manquesAnnexesEnBase(lot.id, typeof lot.etat.copropriete === 'boolean' ? lot.etat.copropriete : null)),
+    ...(p === undefined ? [] : manquesIdentite(p)),
+    ...(lot === null ? [] : await manquesDuBienEnBase(lot)),
   ]);
+}
+
+/** Les champs d'identité qui manquent à un propriétaire (prénom, adresse de résidence, téléphone, e-mail). PUR. */
+export const manquesIdentite = (p: IdentiteProprietaire): string[] =>
+  manquesProprietaire({ prenom: p.prenom, adresse: p.adresse, telephones: p.telephones, emails: p.emails.length });
+
+/**
+ * Les clés du BIEN qui manquent en base, annexes comprises (envoyables ou non). 🔴 (Arno, 14/12/2026) le MÊME calcul pour la création d'une demande et
+ * pour le sélecteur « Complément propriétaire » de la fiche du bien et de l'écran Compléments : un seul mécanisme.
+ */
+export async function manquesDuBienEnBase(lot: LotLu): Promise<string[]> {
+  return [
+    ...manquesBien(lot.etat),
+    // 🔴 (Arno, 05/12/2026) les annexes du bien : tout ce qui leur manque se demande aussi
+    ...await manquesAnnexesEnBase(lot.id, typeof lot.etat.copropriete === 'boolean' ? lot.etat.copropriete : null),
+  ];
 }
 
 /* ══ COMPLÉTER L'IDENTITÉ D'UN PROPRIÉTAIRE (seulement ce qui est VIDE ; une coordonnée s'AJOUTE) ══════════════════════════════════════════ */
@@ -161,7 +175,16 @@ export interface SaisieDemande {
   message: unknown;
   /** 🔴 (Arno, 05/12/2026) la civilité choisie dans la modale quand la fiche n'en a pas (« M. », « Mme », « Sté ») : enregistrée sur la fiche */
   civilite?: unknown;
+  /** 🔴 (Arno, 14/12/2026) d'où part la demande (absente : la fin d'une saisie — « Nouveau bien », « Nouveau propriétaire », « Modifier le bien ») ; notée au journal */
+  origine?: unknown;
 }
+
+/** 🔴 (Arno, 14/12/2026) « déclenchable à n'importe quel moment » : les trois portes d'un même mécanisme. */
+export const ORIGINES_DEMANDE = ['fin_de_saisie', 'fiche_bien', 'ecran_complements'] as const;
+export type OrigineDemande = (typeof ORIGINES_DEMANDE)[number];
+/** La provenance d'une demande (inconnue ou absente : la fin d'une saisie, comme avant). PUR. */
+export const origineDemande = (brut: unknown): OrigineDemande =>
+  (ORIGINES_DEMANDE as readonly unknown[]).includes(brut) ? brut as OrigineDemande : 'fin_de_saisie';
 
 /** 🔴 (Arno, 05/12/2026) la salutation exige la civilité : sans elle, la demande ne part pas (jamais « Bonjour, » seul vers un particulier). */
 export const MOTIF_CIVILITE_MANQUANTE = 'Choisissez la civilité du propriétaire (Monsieur, Madame ou Société) : le mail le salue par son nom.';
@@ -270,8 +293,10 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
     for (const c of champs) await q('INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2)', [id, c]);
     const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
       [id, empreinte, VALIDITE_JOURS]);
+    // 🔴 (Arno, 14/12/2026) la provenance : notée seulement pour les deux nouvelles portes (la fin d'une saisie garde son journal d'avant)
+    const origine = origineDemande(s.origine);
     await journaliser(q, { demandeId: id, jetonId: Number(j[0]!.id), evenement: 'creation', resultat: 'ok', auteur,
-      detail: { champs, rythme: rythme.rythme, max: rythme.max, message: message !== null } });
+      detail: { champs, rythme: rythme.rythme, max: rythme.max, message: message !== null, ...(origine !== 'fin_de_saisie' ? { origine } : {}) } });
     return { demandeId: id, jetonId: Number(j[0]!.id) };
   });
 

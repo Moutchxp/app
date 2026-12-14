@@ -4,6 +4,7 @@ import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { validerReponse, type ValeurNormalisee } from '../../../../../lib/location/complement/catalogue';
 import { completerIdentite, creerDemande, identites, MOTIF_INDISPONIBLE, proprietairesDuLot } from '../../../../../lib/location/complement/demandeRepo';
 import { complementDisponible } from '../../../../../lib/location/complement/publicRepo';
+import { selecteurDuLot } from '../../../../../lib/location/complement/selecteurRepo';
 import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo';
 import {
   accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChamp, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
@@ -16,6 +17,7 @@ import {
  *   · POST { action: 'creer', … }       → la demande (un seul destinataire, parmi les propriétaires du bien), le mail et sa copie ;
  *   · POST { action: 'identite', … }    → ce que le collaborateur a rempli dans la modale pour un propriétaire (seulement ce qui est vide).
  *   · GET  ?suivi=1&q=…                  → le suivi « Compléments propriétaires » (compteurs, demandes, champs, historique) ;
+ *   · GET  ?selecteur=1&lot=ID           → 🔴 (Arno, 14/12/2026) le sélecteur « Complément propriétaire » d'un bien (propriétaires, manques, demandes ouvertes) ;
  *   · POST { action: 'completer' | 'modifier' | 'accepter' | 'refuser' | 'champs' | 'rythme' | 'arreter' | 'relancer' | 'classer', demandeId, … } → les gestes du
  *     suivi, chacun journalisé avec son auteur (rien ne s'efface).
  */
@@ -34,6 +36,13 @@ export async function GET(request: Request): Promise<Response> {
     // 🔴 (Arno, 05/12/2026) la pastille du raccourci de l'accueil, et la fiche du bien (valeurs proposées, commentaires du propriétaire)
     // 🔴 (Arno, 05/12/2026) + les NOUVELLES réponses (la pastille rouge)
     if (u.searchParams.get('pastille') === '1') return json({ etat: 'ok', data: await pastilleComplements() });
+    // 🔴🔴 (Arno, 14/12/2026) « Complément propriétaire » à tout moment : ce que le sélecteur montre pour UN bien (ses propriétaires, ce qui manque)
+    if (u.searchParams.get('selecteur') === '1') {
+      const lotSel = id(u.searchParams.get('lot'));
+      if (lotSel === null) return json({ etat: 'refus', motif: 'Bien non désigné.' }, 400);
+      const s = await selecteurDuLot(lotSel, await auteurDeLaRequete(request));
+      return s === null ? json({ etat: 'refus', motif: 'Bien introuvable.' }, 404) : json({ etat: 'ok', data: s });
+    }
     const fiche = id(u.searchParams.get('fiche'));
     if (fiche !== null) return json({ etat: 'ok', data: await complementsDuLot(fiche) });
     const lot = id(u.searchParams.get('lot'));
@@ -64,6 +73,8 @@ export async function POST(request: Request): Promise<Response> {
         champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [],
         rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax, message: corps.message,
         civilite: typeof corps.civilite === 'string' ? corps.civilite.slice(0, 10) : null,
+        // 🔴 (Arno, 14/12/2026) d'où part la demande (fiche du bien, écran Compléments) : notée au journal ; absente, la fin d'une saisie
+        origine: corps.origine,
       }, auteur);
       return json(r, r.etat === 'ok' ? 200 : r.etat === 'echec_mail' ? 502 : 409);
     }

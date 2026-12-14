@@ -37,7 +37,7 @@ vi.mock('../mailPortefeuilleRepo', () => ({ emailDeLAuteur: vi.fn(async () => ({
 vi.mock('./publicRepo', () => ({ complementDisponible: () => true }));
 
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
-import { creerDemande, lireRythme, MOTIF_INDISPONIBLE, type SaisieDemande } from './demandeRepo';
+import { creerDemande, lireRythme, MOTIF_INDISPONIBLE, origineDemande, type SaisieDemande } from './demandeRepo';
 
 const AUTEUR = { id: 3, libelle: 'collegue@exemple.test' };
 const SAISIE: SaisieDemande = { lotId: 9, destinataire: { id: 1 }, email: null, champs: ['parkingType', 'adresseResidence'], rythmeJours: 2, relancesMax: 5, message: null };
@@ -138,5 +138,25 @@ describe('lireRythme', () => {
     expect(lireRythme(8, 5).ok).toBe(false);
     expect(lireRythme(2, 0).ok).toBe(false);
     expect(lireRythme('2', '3')).toEqual({ ok: true, rythme: 2, max: 3 });
+  });
+});
+
+/* 🔴 Arno (14/12/2026) — « déclenchable à n'importe quel moment » : la même création, depuis trois portes ; la provenance est notée au journal. */
+describe('🔴 la provenance d’une demande (fiche du bien, écran Compléments, fin d’une saisie)', () => {
+  const journalCreation = (): Record<string, unknown> | null => {
+    const e = base.ecritures.find((x) => x.sql.includes('INSERT INTO location_complement_journal') && x.params[2] === 'creation');
+    return e === undefined ? null : JSON.parse(String(e.params[6])) as Record<string, unknown>;
+  };
+  it('depuis la fiche du bien ou l’écran Compléments : notée ; la fin d’une saisie (sans provenance) : le journal d’avant, inchangé', async () => {
+    for (const [origine, attendu] of [['fiche_bien', 'fiche_bien'], ['ecran_complements', 'ecran_complements'], [undefined, undefined], ['autre chose', undefined]] as const) {
+      base.ecritures = [];
+      const m = mails();
+      const r = await creerDemande({ ...SAISIE, ...(origine !== undefined ? { origine } : {}) }, AUTEUR, { envoyer: m.envoyer, signature: async () => '' });
+      expect(r.etat, String(origine)).toBe('ok');
+      expect(journalCreation()?.origine, String(origine)).toBe(attendu);
+      expect(m.envoyes[0]!.a, String(origine)).toEqual(['paul.dupont@exemple.test']); // un seul destinataire
+    }
+    expect(origineDemande('fiche_bien')).toBe('fiche_bien');
+    expect(origineDemande(undefined)).toBe('fin_de_saisie');
   });
 });
