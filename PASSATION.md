@@ -22,7 +22,9 @@
 > bouton sur la ligne du titre de « Modifier le bien », et « + RDV / Tâche » lisible au survol et en sombre (Gestion) — § 3 et § 6 ; puis vers 15h45,
 > la fenêtre du champ heure commun limitée à 07–21 et aux quarts d'heure (admin), deux questions à Arno — § 3 et § 6 ; puis vers 17h, le complément
 > propriétaire : plus aucun manque ignoré (digicode par entrée, entretien), les blocs « Assemblée générale (AGO) » et « Demande de décompte de charges
-> annuelle », et les deux réponses d'Arno sur le champ heure (Location, admin) ; le rattachement du décompte au suivi des 20 % attend Arno — § 3 et § 6).
+> annuelle », et les deux réponses d'Arno sur le champ heure (Location, admin) ; puis le soir, ses décisions sur le décompte (rattachement aux 20 %, Drive,
+> AGO officielle, document obligatoire), le lien du mail au propriétaire (tunnel de recette mort, « Ouvrir en local »), le récapitulatif de chaque
+> réponse à la boîte générale, classé sur le bien, et le syndic de « Modifier » (Location, Gestion) ; migration 560 (recette) — § 2, § 3 et § 6).
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -118,8 +120,9 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026) : **559**, `559_location_complement_pieces.sql`
-  (la 558 le même jour ; la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **560**.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026, le soir) : **560**, `560_location_complement_pieces_ago_decompte.sql`
+  (la 558 et la 559 le même jour ; la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **561**. La garde `migrationsEnAttente.test.ts`
+  énumère les migrations à venir : l'étendre à chaque nouvelle.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -1311,6 +1314,60 @@ bloc "Demande de décompte de charges annuelle". Faire une distinction graphique
   `/admin/login` 200 ; à l'écran, en lecture seule, ordinateur et 390 px, clair et sombre : `16-*` (point 1), `18-*` (AGO, 25 contrôles), `20-*`
   (décompte, 40 contrôles ; le suivi nourri au vol d'une demande FICTIVE n° 999001, rien en base) — détail au § 6, « Contrôles de 17h ».
 
+### 14/12/2026, le soir — décisions sur le décompte, lien du mail, récapitulatif à la boîte générale, syndic de « Modifier » (Location, Gestion)
+
+Arno, mot pour mot : (B) « vérifier que le mail envoyé au propriétaire contient bien un lien valide pour qu'il puisse rentrer ses informations, car à
+chaque fois que je clique dessus j'arrive sur une page d'erreur. » ; (C) « lorsque le propriétaire répond et m'envoie des pièces jointes, les pièces
+jointes qui peuvent s'auto-classer se classent, par contre il faut tout de même que je reçoive le mail avec ses pièces jointes en boîte mail générale et
+classé dans l'historique du bien concerné. » ; (D) « lorsque je suis dans une fiche bien et que je clique sur "Modifier", une modale s'ouvre concernant le
+syndic déjà rattaché à ce bien et on me redemande de le rattacher. C'est incohérent. Supprimer cette modale lorsque j'ouvre la page Modifier. D'ailleurs
+le bloc syndic est vide dans la page détail alors que dans la page d'accueil du bien il y a bien un syndic rattaché. » ; (A) ses décisions sur l'étape 0
+bis (rattachement automatique par bien et exercice, sans migration ; capsule « Décompte reçu — prêt à restituer » avec le lien du document, reprise dans
+« Faire restitution » ; une AGO projetée dont la date est validée devient l'AGO officielle tenue ; Drive « 4 Syndic › Décomptes de charges › {exercice} » ;
+et « si le propriétaire remplit le bloc décompte, le document est OBLIGATOIRE »).
+
+- **(A) `6a19d2fb`** — `decompteRepo.ts` (lecture seule, sans table) : les décomptes VALIDÉS (exercice ET date d'AGO reçus et pris en compte) et leur
+  document (le Drive s'il est rangé, sinon la pièce reçue) ; `decompteDeLaLigne` (pur) les rattache aux lignes du suivi des 20 % du même bien (annexes
+  comprises) et du même exercice (sans arrêté : la même AGO) ; `CapsuleDecompte.tsx` sur la ligne et dans « Faire restitution ». Au « Valider », la date
+  de l'AGO du décompte devient une AG tenue OFFICIELLE (`enregistrerAgoDuDecompte`, jamais en double). Le document se range à la validation (« 4 Syndic ›
+  Décomptes de charges › {exercice} », clé `dc:<lot>`). Formulaire : bloc rempli → document obligatoire (`documentDecompteManquant`), exercice et date
+  ensemble ; le décompte n'est proposé qu'avec les pièces jointes en service.
+- **Migration 560 — `366f5125`** (trouvée au parcours de bout en bout) : la fonction de dépôt de la 559 gardait une liste FERMÉE des pièces admises ;
+  celles de l'AGO (`agoDerniere`, `agoProchaine`, nées à 17h) et du décompte (`decompteAgo`) étaient REFUSÉES par la base (« refus_piece »). La 560 rejoue
+  la même fonction, liste élargie (signature, contrôles, droits inchangés) ; garde `depotPiecesGarde.test.ts` (chaque rubrique à pièce du catalogue doit
+  être admise par la dernière définition). **svav_recette seulement** (`12-appliquer-560-recette.txt` : deux passes, aucune ligne touchée).
+- **(B) `565f7a97`** — ÉTAPE 0 : le lien = `GESTION_URL_APPLICATION` + `/complement/<jeton>` (32 octets aléatoires en base64url ; la base n'en garde que
+  l'empreinte ; valable 30 jours, `VALIDITE_JOURS` ; fermé dès la réponse). En production, `https://authentification.sansvisavis.com/complement/…`
+  (`docs/MISE_EN_PROD_2026-12.md`) ; relances et « Redemander » : le même constructeur (`liensPublics`, un nouveau jeton) ; l'accusé n'a pas de lien. En
+  recette, le lien suit `RECETTE_URL_PUBLIQUE` (le tunnel), sinon `http://localhost:3000` : **le tunnel du jour était MORT** (« readyConnections: 0 »,
+  nom introuvable) — d'où les pages d'erreur. Corrections : épreuve « production simulée » (le lien ouvert donne le formulaire, 200) ; boîte de test :
+  chaque mail de complément avec ses liens et « Ouvrir en local » (`liensComplementDuTexte`, canal `complement`) ; `adressePublique.ts` : l'adresse
+  sondée au lancement (`scripts/recette.sh`), au démarrage du serveur puis chaque minute (et au premier affichage du bandeau) — injoignable, le
+  terminal et le bandeau RECETTE le disent ; page « lien non valide » : la même phrase et pourquoi (`AIDE_NEUTRE`).
+- **(C) `5d4ca496`** — `recapitulatif.ts` (pur) + `recapitulatifRepo.ts` : après CHAQUE réponse (traitement, après la notification), UN mail à gestion@
+  (redirigé en recette), « Complément propriétaire reçu — NOM Prénom — adresse du bien », les pièces de la réponse jointes (17 Mo au plus, ≈ 23 Mo encodés
+  sous les 25 Mo de Gmail ; au-delà, lien sécurisé `/api/admin/location/complement?piece=<id>` ; un refus avec pièces → renvoi sans pièces) ; parti, il
+  entre dans la boîte Gestion par la CAPTURE IMMÉDIATE (`capturerEnvoiImmediat`, sans doublon à la relève) et il est rattaché au bien, confirmé,
+  automatique (« Classé »). En production il arrive aussi en « Réception » (adressé à gestion@) ; en recette, redirigé, il est dans « Envoyés ».
+- **(D) `75d97799`** — ÉTAPE 0 (`14-etape0-D-syndics.sortie.txt`) : la fiche montre le syndic de la COPROPRIÉTÉ de l'immeuble (`immeublesConnus`) ;
+  « Modifier » ne lisait que la colonne du bien (`gestion_annuaire_lot.syndic_id`, migration 374) : 538 biens actifs — 1 cohérent, **37 « fiche seule »**
+  (dont le 176), 0 « bien seul », **0 incohérent**, 500 sans syndic. « lot 219 » = la référence WIPPIMMO du 176 lui-même. Les AG : la même source des deux
+  côtés (copropriété n° 7 : aucune AG). Correction : `syndicDeLaCoproprieteDuLot` ; la lecture de « Modifier » (`syndicCopropriete`) ; le formulaire
+  affiche le syndic du bien, à défaut celui de la copropriété (`deLaCopropriete`, mention « comme sur la fiche du bien ») et ne l'écrit JAMAIS sans
+  choix ; `BlocSyndic ouvertureAuto={false}` dans « Modifier » (« Nouveau bien » inchangé) ; `ancienSyndicId` : la fenêtre ne repropose jamais le syndic
+  déjà là. Aucune donnée modifiée.
+- **Parcours de bout en bout (recette, bien d'essai 436, compte 2 — le compte 11 n'a pas la Location)** : demande n° 304 (taxe foncière + décompte) ;
+  le formulaire ouvert par « Ouvrir en local », 2 pièces jointes ; premier envoi REFUSÉ par la base (d'où la 560), puis accepté ; récapitulatif parti
+  (2 pièces), capturé (message n° 58586, 2 pièces ouvrables), « Classé » sur le bien. 5 vrais mails, tous redirigés vers l'adresse d'essai d'Arno
+  (demande, copie, accusé, notification, récapitulatif) ; la civilité « M. » posée sur le propriétaire d'essai « ESSAI ENCART PROPRIÉTAIRE » (exigée).
+- Contrôles : `npm test` vert avant chaque commit — (A) **2 172 fichiers, 31 855 réussis** ; (B) **2 174 / 31 873** ; la 560, (C) et (D) committés
+  ensemble sur l'arbre final, vert : **2 177 / 31 889** ; 21 ignorés, 0 erreur de type. `npm run verif:build` **VERT** (Turbopack 51 s, webpack 76 s,
+  migrations rejouées 9 s, la 560 comprise, base jetable effacée : `.captures/verif-build/2026-12-14-1822-*`) ; `/admin/login` 200. À l'écran
+  (`.captures/complement-decompte-mail-syndic/`) : (A) `1-*` 16 OK (le suivi des 20 % nourri au vol de lignes FICTIVES) ; (B) `4-*` 9 OK (le bandeau,
+  la page « lien non valide ») ; le parcours `7-*` (formulaire ouvert par « Ouvrir en local », 2 pièces) et `13-*` (pièces ouvrables ; boîte Gestion
+  « Classé » sur ordinateur — au téléphone, l'écran Gestion montre d'abord les boîtes : non vérifié automatiquement ; l'historique du bien, lui, dans
+  les quatre affichages) ; (D) `16-*` 13 OK (Location et Gestion). Aucun itest lancé.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1671,9 +1728,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, vers 17h30)
+### Dépôt (14/12/2026, le soir)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`cf88035d`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`75d97799`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1706,9 +1763,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `586d9006` (14/12, 15h45) : le champ heure commun propose 07 à 21 et les quarts d'heure (§ 3) ; `5b3c55e7`, sa passation ;
   - `f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (14/12, vers 17h) : la fenêtre d'un champ heure grisé ne s'ouvre plus ; chaque manque du complément
     demandable (digicode par entrée, entretien) ; le bloc « Assemblée générale (AGO) » ; le bloc « Demande de décompte de charges annuelle » (§ 3) — sans
-    migration ;
+    migration ; `05743a1a`, leur passation ;
+  - `6a19d2fb`, `565f7a97`, `366f5125`, `5d4ca496`, `75d97799` (14/12, le soir) : le décompte rattaché aux 20 % ; le lien du complément fiabilisé ; les pièces de
+    l'AGO et du décompte acceptées au dépôt — **avec la migration 560** ; le récapitulatif à la boîte générale ; le syndic de « Modifier » (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **59 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **65 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2080,10 +2139,14 @@ Après la mise en production du 13/12 :
   désormais `actionTitre` (une action sur la ligne du titre) ; en sombre, les boutons principaux de l'en-tête de la fiche ont l'encre foncée.
 - **`586d9006` (15h45, la grille du champ heure)** : push et mise en production quand Arno le décide ; **aucune migration**. Les DEUX QUESTIONS sont
   RÉPONDUES (Arno, 14/12) : ① digicodes NON restreints (liste complète gardée) ; ② le défaut de la nouvelle tâche, corrigé (`f2b12ad1`).
-- **`f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (vers 17h, le complément propriétaire)** : push et mise en production quand Arno le décide ; **aucune
-  migration**. **EN ATTENTE D'ARNO — l'ÉTAPE 0 bis (§ 3)** : le rattachement d'un décompte validé aux lignes du suivi des 20 % (même bien, même année de
-  clôture ; capsule « Décompte reçu », lien du document, la ligne qui passe à l'étape suivante) et son rangement Drive (proposé : « 4 Syndic › Décomptes
-  de charges › {exercice} ») — rien n'est codé de ces deux points ; d'ici là, un décompte validé reste dans la demande, son document hors du Drive.
+- **`f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (vers 17h, le complément propriétaire)** : push et mise en production quand Arno le décide. L'étape
+  0 bis est TRANCHÉE (décisions d'Arno du soir, codées : `6a19d2fb`). ⚠️ Les pièces de l'AGO et du décompte exigent la **560** (sans elle, la base les refuse).
+- **`6a19d2fb`, `565f7a97`, `366f5125`, `5d4ca496`, `75d97799` (le soir)** : push et mise en production quand Arno le décide. **Ordre de mise en production :
+  558, 559, 560, puis le code** (la 560 : la fonction de dépôt rejouée, liste élargie ; additive, idempotente). En production, le récapitulatif part de
+  gestion@ vers gestion@ (jeton Google de gestion@ requis pour sa capture : celui de l'envoi).
+- **⚠️ La recette en marche a un tunnel MORT** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les
+  liens des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse (lignes ci-dessous) ; le terminal
+  et le bandeau RECETTE le disent désormais. En attendant : « Ouvrir en local » dans la boîte de test.
 - **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
   --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
   `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
