@@ -100,3 +100,42 @@ describe('🔴🔴 aucune couleur écrite : le rouge et le blanc viennent du bou
     expect(annuaire.split('<BoutonTache ')).toHaveLength(2);
   });
 });
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026, le soir) — « au survol, le texte doit rester lisible (fond et texte au contraste suffisant, comme les autres boutons
+ * principaux) ; en sombre, même règle de couleurs que le bouton « Faire une demande de complément propriétaire » (contraste lisible). Réutilise le style
+ * commun des boutons principaux, pas de couleur codée en dur. » CE QU'IL Y AVAIT : au survol, le fond gris clair des boutons d'en-tête sous l'écriture
+ * blanche (contraste 1,1) ; en sombre, le blanc sur le rouge clair (2,8). La règle est celle de l'EN-TÊTE de la fiche (la feuille du bouton n'écrit
+ * toujours aucune couleur) ; les contrastes réellement affichés : `.captures/complement-a-tout-moment/12-ligne-titre-rdv.mjs`.
+ */
+describe('🔴🔴 lisible au survol et en sombre : le style commun du bouton principal, dans l’en-tête de la fiche', () => {
+  it('la règle de l’en-tête : survol = le rouge foncé du bouton principal, écriture de surface ; des jetons, aucune couleur écrite', () => {
+    const annuaire = readFileSync('app/(admin)/admin/(protected)/gestion/Annuaire.tsx', 'utf8');
+    const regles = ['.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled){color:var(--color-svv-surface)}',
+      '.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled):hover{background:var(--color-svv-red-dark);border-color:var(--color-svv-red-dark)}'];
+    for (const r of regles) {
+      expect(annuaire).toContain(r);
+      expect(r).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    }
+    // le survol des AUTRES boutons d'en-tête (à contour) ne change pas ; la feuille du bouton n'écrit toujours aucune couleur
+    expect(annuaire).toContain('.ann-carte-bouton:hover,.ann-tete-actions .svv-btn:hover{background:var(--color-svv-field);');
+    expect(CSS_BOUTON).not.toMatch(/background|(^|[;{])color:|border-color/);
+    // les jetons : le rouge foncé du survol et la surface existent en clair et en sombre
+    const globals = readFileSync('app/globals.css', 'utf8');
+    expect(globals).toContain('.svv-btn-primary:hover{background:var(--color-svv-red-dark)}');
+    for (const j of [/--color-svv-red-dark: #850302;/, /--color-svv-red-dark: #ff8a8a;/, /--color-svv-surface: #ffffff;/, /--color-svv-surface: #1b232f;/]) expect(globals).toMatch(j);
+  });
+
+  it('dans l’en-tête, « + RDV / Tâche » est un enfant DIRECT (la règle le touche) ; les boutons de sa fenêtre, ouverte DANS l’en-tête, non', async () => {
+    container.className = 'ann-tete-actions';
+    await monter();
+    expect([...container.querySelectorAll(':scope > .svv-btn.svv-btn-primary')].map((b) => b.textContent)).toEqual(['+ RDV / Tâche']);
+    await act(async () => { bouton().click(); });
+    await calmer();
+    // un type choisi dans la fenêtre devient un bouton PRINCIPAL — dans l'en-tête, mais pas enfant direct : la règle ne le touche pas
+    await act(async () => { (container.querySelector('.tchf .tchf-sorte-btn') as HTMLButtonElement).click(); });
+    await calmer();
+    expect(container.querySelector('.tchf')?.querySelectorAll('.svv-btn.svv-btn-primary').length).toBeGreaterThan(0);
+    expect([...container.querySelectorAll(':scope > .svv-btn.svv-btn-primary')].map((b) => b.textContent)).toEqual(['+ RDV / Tâche']);
+  });
+});

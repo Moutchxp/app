@@ -41,10 +41,17 @@ describe('🔴 le bouton « Faire une demande de complément propriétaire » de
     expect([ecran.textContent, ecran.className]).toEqual(['Faire une demande de complément propriétaire', 'svv-btn svv-btn-primary gst-btn']);
     // son survol reste celui du bouton principal (rouge foncé), la règle grise de l'en-tête ne le touche pas ; au téléphone : pleine largeur
     const { CSS_BOUTON_COMPLEMENT_FICHE } = await import('./BoutonComplementProprietaire');
-    // l'écriture de l'écran Compléments (`.loc-page .svv-btn-primary` : la couleur de surface — blanc en clair, encre foncée en sombre)
+    // l'écriture de l'écran Compléments (`.loc-page .svv-btn-primary` : la couleur de surface — blanc en clair, encre foncée en sombre) ; sur la fiche,
+    // elle et le survol rouge foncé viennent de la règle COMMUNE des boutons principaux de l'en-tête (le soir du 14/12/2026 : elle sert aussi
+    // « + RDV / Tâche ») — elle vise les enfants DIRECTS de l'en-tête, et ce bouton en est un
     expect(readFileSync('app/(admin)/admin/(protected)/location/commun.tsx', 'utf8')).toContain('.loc-page .svv-btn-primary{color:var(--color-svv-surface)}');
-    expect(CSS_BOUTON_COMPLEMENT_FICHE).toContain('.ann-tete-actions .svv-btn.ann-faire-demande{color:var(--color-svv-surface)}');
-    expect(CSS_BOUTON_COMPLEMENT_FICHE).toContain('.ann-tete-actions .svv-btn.ann-faire-demande:hover{background:var(--color-svv-red-dark);border-color:var(--color-svv-red-dark)}');
+    const annuaire = readFileSync('app/(admin)/admin/(protected)/gestion/Annuaire.tsx', 'utf8');
+    expect(annuaire).toContain('.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled){color:var(--color-svv-surface)}');
+    expect(annuaire).toContain('.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled):hover{background:var(--color-svv-red-dark);border-color:var(--color-svv-red-dark)}');
+    expect(CSS_BOUTON_COMPLEMENT_FICHE).not.toMatch(/color|background/);
+    act(() => { root.unmount(); }); root = createRoot(container); container.classList.add('ann-tete-actions');
+    await act(async () => { root.render(createElement(BoutonComplementProprietaire, { lotId: 780 })); });
+    expect(container.querySelector(':scope > .svv-btn.svv-btn-primary')?.getAttribute('data-complement-fiche')).toBe('780');
     expect(CSS_BOUTON_COMPLEMENT_FICHE).toContain('@media (max-width:640px){.ann-tete-actions .ann-faire-demande{flex:1 1 100%;width:100%;max-width:100%}}');
   });
   it('fermé : rien n’est lu ; un clic ouvre la fenêtre du sélecteur pour CE bien ; « Annuler » la ferme', async () => {

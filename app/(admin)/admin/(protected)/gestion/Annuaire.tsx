@@ -3078,6 +3078,17 @@ export const CSS_ANNUAIRE = `
   transform:translateY(-1px)}
 .ann-carte-bouton:focus-visible,.ann-tete-actions .svv-btn:focus-visible{outline:2px solid var(--color-svv-red);
   outline-offset:2px}
+/* 🔴🔴 LES BOUTONS PRINCIPAUX DE L EN-TETE (Arno, 14/12/2026, le soir) : « + RDV / Tache » et « Faire une demande de complement
+   proprietaire ». Arno : « au survol, le texte doit rester lisible (fond et texte au contraste suffisant, comme les autres boutons
+   principaux) ; en sombre, meme regle de couleurs que le bouton Faire une demande de complement proprietaire. Reutilise le style
+   commun des boutons principaux, pas de couleur codee en dur. »
+   CE QU IL Y AVAIT : au survol, le fond gris clair des autres boutons d en-tete sous l ecriture blanche (contraste 1,1 : le libelle
+   disparaissait) ; en sombre, l ecriture blanche sur le rouge clair (2,8). DESORMAIS : au survol, le rouge fonce du bouton principal
+   (l elevation et l ombre restent) ; l ecriture de surface, comme les boutons principaux des pages de la Location (blanche en clair,
+   encre foncee sur le rouge clair du sombre). ENFANTS DIRECTS seulement : la fenetre de tache s ouvre DANS l en-tete, ses boutons
+   ne sont pas touches. Jetons seulement. */
+.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled){color:var(--color-svv-surface)}
+.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled):hover{background:var(--color-svv-red-dark);border-color:var(--color-svv-red-dark)}
 @media (prefers-reduced-motion:reduce){
   .ann-carte-bouton,.ann-tete-actions .svv-btn{transition:none}
   .ann-carte-bouton:hover,.ann-tete-actions .svv-btn:hover{transform:none}

@@ -27,12 +27,9 @@ export function BoutonComplementProprietaire({ lotId }: { lotId: number }) {
   );
 }
 
-/* AUCUN ACCENT GRAVE DANS CE LITTERAL. Les couleurs de l ecran Complements, en clair ET en sombre : l ecriture y est la couleur de surface
-   (.loc-page .svv-btn-primary : blanc en clair, encre foncee sur le rouge clair du theme sombre) ; la fiche n est pas une page .loc-page, d ou
-   la regle ici. Le survol reste celui du bouton principal (rouge fonce) : la regle grise des actions d en-tete ne le touche pas.
-   Au telephone, pleine largeur (comme sur l ecran Complements). Jetons seulement. */
+/* AUCUN ACCENT GRAVE DANS CE LITTERAL. Les couleurs (celles de l ecran Complements, en clair ET en sombre : l ecriture de surface) et le
+   survol rouge fonce viennent de la regle COMMUNE des boutons principaux de l en-tete (Annuaire.tsx, depuis le soir du 14/12/2026 : elle
+   sert aussi « + RDV / Tache ») ; il ne reste ici que la pleine largeur au telephone (comme sur l ecran Complements). */
 export const CSS_BOUTON_COMPLEMENT_FICHE = `
-.ann-tete-actions .svv-btn.ann-faire-demande{color:var(--color-svv-surface)}
-.ann-tete-actions .svv-btn.ann-faire-demande:hover{background:var(--color-svv-red-dark);border-color:var(--color-svv-red-dark)}
 @media (max-width:640px){.ann-tete-actions .ann-faire-demande{flex:1 1 100%;width:100%;max-width:100%}}
 `;
