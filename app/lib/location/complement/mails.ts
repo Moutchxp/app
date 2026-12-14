@@ -4,7 +4,7 @@
  * Au propriétaire : l'adresse du bien, la LISTE DES RUBRIQUES à compléter (aucune valeur déjà connue, aucun commentaire interne), le
  * bouton vers la page sécurisée, le message personnel facultatif, « Ne plus recevoir ces rappels ». Ton professionnel et bienveillant.
  * La COPIE au collaborateur : rendu identique, lien DÉSACTIVÉ, bandeau « Copie pour contrôle — lien désactivé ».
- * L'accusé de réception au propriétaire ; la notification au collaborateur (copie gestion@).
+ * L'accusé de réception au propriétaire ; la notification au collaborateur (gestion@ en copie, sauf pour une réponse : `destinatairesNotification`).
  */
 import { descripteur, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
 import type { Famille } from '../bienComplet';
@@ -141,7 +141,7 @@ export function mailAccuse(d: { prenom: string | null; nom: string; civilite?: s
   };
 }
 
-/* ══ LA NOTIFICATION AU COLLABORATEUR (copie gestion@) ═════════════════════════════════════════════════════════════════════════════════════ */
+/* ══ LA NOTIFICATION AU COLLABORATEUR (gestion@ en copie, sauf pour une réponse) ════════════════════════════════════════════════════════════ */
 
 export interface DonneesNotification {
   sorte: 'complete' | 'partielle' | 'arret' | 'erreur_mail' | 'refusee';
@@ -154,6 +154,23 @@ export interface DonneesNotification {
   commentaire: boolean;
   lienSuivi: string;
   motif?: string | null;
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) « RETIRER la copie gestion@ de la notification envoyée au collaborateur ; la boîte générale ne reçoit plus que le
+ * récapitulatif. » — les notifications d'une RÉPONSE du propriétaire (complète, partielle) : la boîte générale en reçoit le récapitulatif
+ * (`recapitulatifRepo`), donc plus de copie. Les autres (rappels refusés, réponse non reprise, mail en erreur) n'ont pas de récapitulatif : leur
+ * copie à gestion@ reste.
+ */
+export const NOTIFICATIONS_AVEC_RECAPITULATIF: ReadonlySet<DonneesNotification['sorte']> = new Set<DonneesNotification['sorte']>(['complete', 'partielle']);
+
+/**
+ * Les destinataires d'une notification : le collaborateur qui a créé la demande (à défaut, gestion@) ; gestion@ en COPIE, sauf pour une réponse
+ * (le récapitulatif lui parvient) ou quand il est déjà le destinataire. PUR.
+ */
+export function destinatairesNotification(sorte: DonneesNotification['sorte'], creePar: string | null, gestion: string): { a: string[]; cc: string[] } {
+  const a = creePar !== null && creePar.includes('@') ? [creePar] : [gestion];
+  return { a, cc: NOTIFICATIONS_AVEC_RECAPITULATIF.has(sorte) || a[0] === gestion ? [] : [gestion] };
 }
 
 /** Le mot du bouton de la notification au collaborateur. */

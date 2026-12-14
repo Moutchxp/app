@@ -83,8 +83,9 @@ describe('parcours complet (base de recette, transaction annulée)', () => {
       { cle: 'surfaceM2', etat: 'propose', origine: null, valeur_proposee: 14 },
       { cle: 'telephone', etat: 'propose', origine: null, valeur_proposee: '06 98 76 54 32' },
     ]);
-    // l'accusé part à l'adresse de la demande (celle de la fiche quand elle en a une), la notification au collaborateur, copie gestion@
-    expect(mails.map((m) => [m.a, m.cc ?? []])).toEqual([[[r.data.email], []], [['collegue@exemple.test'], ['gestion@criterimmo.fr']]]);
+    // l'accusé part à l'adresse de la demande (celle de la fiche quand elle en a une), la notification au collaborateur — 🔴🔴 SANS copie à gestion@
+    // (Arno, 14/12/2026 : « la boîte générale ne reçoit plus que le récapitulatif »)
+    expect(mails.map((m) => [m.a, m.cc ?? []])).toEqual([[[r.data.email], []], [['collegue@exemple.test'], []]]);
     expect(mails[0]!.objet).toMatch(/informations bien reçues$/);
     expect(mails[1]!.objet).toMatch(/^Compléments reçus \(retour partiel\)/);
     expect(mails[1]!.texte).toContain('Encore manquant : le bien est-il en copropriété ?, identifiant fiscal du bien.');

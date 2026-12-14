@@ -9,7 +9,8 @@
  *   · le commentaire du propriétaire est rangé À PART (table des commentaires, auteur « propriétaire » posé par le code, date), jamais mêlé au
  *     commentaire interne du bien ;
  *   · réponse à tout ce qui était demandé (recopié ou proposé) → « Retour complet » ; sinon « Retour partiel », relances ARRÊTÉES par défaut ;
- *   · accusé de réception au propriétaire ; notification au collaborateur (copie gestion@) avec ce qui manque encore et le lien du suivi.
+ *   · accusé de réception au propriétaire ; notification au collaborateur avec ce qui manque encore et le lien du suivi — SANS copie à gestion@
+ *     (Arno, 14/12/2026 : la boîte générale en reçoit le récapitulatif) ; les autres notifications gardent gestion@ en copie.
  * « NE PLUS RECEVOIR CES RAPPELS » : arrêtée (refus des relances), collaborateur prévenu.
  * RELANCES : de 9 h à 19 h (Paris), jamais le dimanche, au rythme choisi, dans la limite du maximum ; chaque relance porte un NOUVEAU lien (le jeton
  * en clair n'est jamais gardé) et ne demande que ce qui manque encore ; une adresse rejetée arrête les relances et prévient le collaborateur.
@@ -28,7 +29,7 @@ import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, V
 import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
-import { htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesNotification } from './mails';
+import { destinatairesNotification, htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesNotification } from './mails';
 import { complementDisponible } from './publicRepo';
 import { colonneExisteMemo } from '../sondeLocation';
 import { motifRappelsRefuses } from './statutsSuivi';
@@ -118,12 +119,16 @@ export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<Issue
   /** 🔴 (Arno, 14/12/2026, (C)) le récapitulatif à la boîte générale (épreuves : un espion) ; absent : le vrai (`recapitulatifRepo`, chargé à l'appel) */
   recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null }) => Promise<unknown> }
 
-/** La notification au collaborateur qui a créé la demande, copie gestion@. */
+/**
+ * La notification au collaborateur qui a créé la demande (à défaut, à gestion@). 🔴🔴 (Arno, 14/12/2026) « RETIRER la copie gestion@ de la
+ * notification envoyée au collaborateur ; la boîte générale ne reçoit plus que le récapitulatif » : une RÉPONSE part sans copie ; les autres
+ * notifications gardent gestion@ en copie (`destinatairesNotification`).
+ */
 async function notifier(d: DemandeLue, n: Omit<DonneesNotification, 'proprietaire' | 'adresse' | 'lienSuivi'>, deps: DepsTraitement): Promise<void> {
   const gestion = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
-  const a = d.cree_par_email !== null && d.cree_par_email.includes('@') ? [d.cree_par_email] : [gestion];
+  const { a, cc } = destinatairesNotification(n.sorte, d.cree_par_email, gestion);
   const m = mailNotification({ ...n, proprietaire: [d.public_prenom, d.public_nom].filter(Boolean).join(' '), adresse: d.public_adresse, lienSuivi: lienSuivi(d.id) });
-  const mail: MailComplement = { a, cc: a[0] === gestion ? [] : [gestion], objet: m.objet, texte: m.texte, html: m.html };
+  const mail: MailComplement = { a, cc, objet: m.objet, texte: m.texte, html: m.html };
   const r = await (deps.envoyer ?? envoyerMailComplement)(mail);
   // 🔴 (Arno, 14/12/2026) gardé pour l'historique du bien, cité par le journal
   const garde = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'notification', auteur: null }, mail, r);
@@ -252,7 +257,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     await journaliser(q, { demandeId: d.id, evenement: 'reponse', resultat: complete ? 'completee' : 'retour_partiel', auteur: AUTEUR_PROPRIETAIRE,
       detail: { recus, proposes, manquants, commentaire: issue.commentaire } });
   });
-  // 6. Accusé au propriétaire ; notification au collaborateur (copie gestion@).
+  // 6. Accusé au propriétaire ; notification au collaborateur (sans copie à gestion@ : le récapitulatif lui parvient, étape 7).
   const sig = await (deps.signature ?? signatureGestion)();
   const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
   const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
