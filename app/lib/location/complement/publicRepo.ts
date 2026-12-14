@@ -66,6 +66,33 @@ export async function deposerPublic(empreinte: Buffer, sorte: 'reponse' | 'arret
   return r === 'ok' || r === 'refus' ? r : 'invalide';
 }
 
+/** 🔴🔴 (Arno, 14/12/2026) une pièce jointe déjà posée sur le stockage : ce que la base en garde (jamais le fichier). */
+export interface PieceDeposee { cle: string; nom: string; type: string; taille: number; empreinte: string; cle_stockage: string }
+/**
+ * 🔴🔴 (Arno, 14/12/2026) Les pièces jointes sont-elles en service (la 559 appliquée : sa fonction existe) ? Sans elle, le formulaire ne propose aucun
+ * fichier. Sondé par la connexion du rôle public (le catalogue des fonctions est lisible par tous), mémorisé quand c'est oui.
+ */
+let piecesOui = false;
+export async function piecesDisponibles(): Promise<boolean> {
+  if (piecesOui) return true;
+  const p = lePool();
+  if (p === null) return false;
+  const { rows } = await p.query<{ ok: boolean }>(`SELECT to_regprocedure('public.complement_public_deposer_pieces(bytea, jsonb, text, jsonb, text, text)') IS NOT NULL AS ok`)
+    .catch(() => ({ rows: [] as { ok: boolean }[] }));
+  piecesOui = rows[0]?.ok === true;
+  return piecesOui;
+}
+/** Déposer une réponse AVEC ses pièces (la 559) : la réponse et ses pièces entrent ensemble, ou rien. 'ok', 'invalide' ou 'refus'. */
+export async function deposerPublicAvecPieces(empreinte: Buffer, valeurs: Record<string, unknown>, commentaire: string | null, pieces: readonly PieceDeposee[],
+  ip: string | null, agent: string | null): Promise<'ok' | 'invalide' | 'refus'> {
+  const p = lePool();
+  if (p === null) return 'invalide';
+  const { rows } = await p.query<{ r: string }>('SELECT public.complement_public_deposer_pieces($1, $2::jsonb, $3, $4::jsonb, $5, $6) AS r',
+    [empreinte, JSON.stringify(valeurs), commentaire, JSON.stringify(pieces), ip, agent]);
+  const r = rows[0]?.r;
+  return r === 'ok' || r === 'refus' ? r : 'invalide';
+}
+
 /** La trace d'un refus décidé avant la base (CSRF, robot, forme, taille, champ, valeur). Jamais d'exception. */
 export async function journaliserPublic(empreinte: Buffer | null, evenement: 'ouverture' | 'envoi' | 'arret', resultat: string,
   ip: string | null, agent: string | null): Promise<void> {

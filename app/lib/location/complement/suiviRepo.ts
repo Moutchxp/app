@@ -20,6 +20,7 @@ import { classerDemandesTerminees, ecrireValeur, refuserValeur, validerValeurs }
 import { motifClassementValide } from './catalogue';
 import { colonneExisteMemo } from '../sondeLocation';
 import type { DepsTraitement } from './traitementRepo';
+import { piecesDesDemandes, type PieceLue } from './piecesRepo';
 
 export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
 export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null;
@@ -54,7 +55,11 @@ export interface DemandeSuivi {
   rappelsRefusesLe?: string | null;
   /** 🔴 (Arno, 05/12/2026) une NOUVELLE RÉPONSE (que personne n'a encore ouverte) : reçue le … ; sinon `null` */
   nouvelleReponseLe?: string | null;
+  /** 🔴🔴 (Arno, 14/12/2026) les pièces jointes du propriétaire (PV d'AG, avis de taxe foncière, attestations PNO et d'entretien) et leur rangement */
+  pieces?: PieceSuivi[];
 }
+/** Une pièce jointe telle que l'écran la montre (sa clé de stockage reste sur le serveur). */
+export type PieceSuivi = Omit<PieceLue, 'cleStockage'>;
 export interface Compteurs { total: number; en_attente: number; retour_partiel: number; completee: number; arretee: number; classee: number;
   /** 🔴🔴 (Arno, 05/12/2026) « Relances annulées par le propriétaire » (arrêt confirmé, ni complète ni classée) */ annulees?: number;
   /** les demandes qui ont au moins une valeur proposée par le propriétaire, à accepter ou refuser */ a_valider: number;
@@ -210,7 +215,10 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   const { rows: nv } = ids.length === 0 ? { rows: [] as { d: string; le: string }[] } : await query<{ d: string; le: string }>(
     `SELECT demande_id::text AS d, max(recu_le)::text AS le FROM location_complement_reponse WHERE demande_id = ANY($1::bigint[]) AND sorte = 'reponse' AND vue_le IS NULL GROUP BY demande_id`, [ids])
     .catch(() => ({ rows: [] as { d: string; le: string }[] }));
+  // 🔴🔴 (Arno, 14/12/2026) les pièces jointes du propriétaire et leur rangement (jamais leur clé de stockage : elle ne quitte pas le serveur)
+  const pieces = await piecesDesDemandes(ids).catch(() => []);
   for (const d of demandes) {
+    d.pieces = pieces.filter((p) => p.demandeId === d.id).map(({ cleStockage: _cle, ...p }) => p);
     d.nouvelleReponseLe = nv.find((x) => Number(x.d) === d.id)?.le ?? null;
     d.famille = familles.get(String(d.id)) ?? null;
     d.relances = statutRelances(d, arretManuel(jo.filter((x) => Number(x.d) === d.id).map((x) => ({ evenement: String(x.evenement), le: String(x.le),

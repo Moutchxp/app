@@ -17,7 +17,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMo
 
 const L = (o: Partial<LigneComplement>): LigneComplement => ({ cle: 'mail-1', demandeId: 301, quand: '2026-12-14T10:19:48.000Z', sens: 'envoye', sorte: 'demande', titre: 'T',
   de: 'Gestion', a: ['proprietaire@exemple.test'], cc: [], remisA: null, par: null, statut: 'envoye', erreur: null, objet: null, texte: null, informations: [], manquantes: [],
-  commentaire: null, message: null, ...o });
+  commentaire: null, message: null, pieces: [], ...o });
 const LIGNES: LigneComplement[] = [
   L({ cle: 'mail-2699', sorte: 'redemande', titre: 'Redemande au propriétaire (« Redemander »)', remisA: ['a.jorel@sansvisavis.com'], par: 'Arnaud Jorel',
     informations: [{ libelle: 'Identifiant fiscal du bien' }], message: 'Il manque encore les informations listées ci-dessus.' }),

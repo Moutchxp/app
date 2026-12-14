@@ -25,6 +25,8 @@ import { ecrireAnnexe } from './annexesRepo';
 import { descripteur, libelleComplet, lireCleAnnexe, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, journaliser, lireLot } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, reclasserDemandesOuvertes } from './traitementRepo';
+import { lireCleEntretien } from './pieces';
+import { ecrireEntretienValide, rangerPiecesValidees, refuserPieces } from './piecesRepo';
 
 export type IssueValidation = { etat: 'ok'; data: { valides: string[]; refus: { cle: string; motif: string }[] } } | { etat: 'refus'; motif: string };
 
@@ -69,6 +71,12 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
   const journal = async (avant: string | null, titre = titreJournal): Promise<void> => {
     await journaliserBien(lotId, { titre }, [{ champ: libelleComplet(cle), avant: avant ?? '—', apres: lisible(v) }], auteur).catch(() => undefined);
   };
+  // 🔴🔴 (Arno, 14/12/2026) le dernier ENTRETIEN : écrit par le module Entretiens, comme à la main (avec l'attestation : « Facture reçue »)
+  if (lireCleEntretien(cle) !== null) {
+    const r = await ecrireEntretienValide(d, cle, String(v), auteur);
+    if (r === null) await journal(null);
+    return r;
+  }
   // une ANNEXE de ce bien
   if (lireCleAnnexe(cle) !== null) {
     const r = await withTransaction((q) => ecrireAnnexe(q, lotId, cle, v, true));
@@ -170,6 +178,9 @@ export async function validerValeurs(id: number, cle: string | null, auteur: Aut
     }
   }
   if (valides.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'valider', resultat: 'ok', auteur, detail: { cles: valides, refus, tout: cle === null } }); // tout : par le bouton « Tout valider »
+  // 🔴🔴 (Arno, 14/12/2026) LES PIÈCES JOINTES des informations validées : rangées dans le Drive du bien À LA VALIDATION (jamais à la réception), à leur
+  //    place et à leur année ; jamais bloquant (une issue par pièce, gardée)
+  if (valides.length > 0) await rangerPiecesValidees(id, valides, auteur).catch((e: unknown) => console.error('[complement] rangement des pièces', (e as Error)?.message));
   await reclasserDemandesOuvertes({ demandeId: id }, auteur);
   await classerDemandesTerminees({ demandeId: id }, auteur);
   if (valides.length === 0) return { etat: 'refus', motif: refus.map((r) => r.motif).join(' ') };
@@ -213,6 +224,8 @@ export async function refuserValeur(id: number, cle: string, auteur: Auteur): Pr
     await q(`UPDATE location_complement_champ SET etat = 'refuse', refuse_le = now(), refuse_par = $3, rempli_par_libelle = $3 WHERE demande_id = $1 AND cle = $2`, [id, cle, auteur.libelle]);
     await journaliser(q, { demandeId: id, evenement: 'refuser', resultat: 'ok', auteur, detail: { cle, valeur: lisible(x.v), ...(note !== null ? { note } : {}) } });
   });
+  // 🔴 (Arno, 14/12/2026) les pièces jointes d'une valeur refusée : marquées « refusées », jamais rangées (la paire de la taxe foncière : l'avis va avec elle)
+  await refuserPieces(id, cle === 'taxeFonciereAnnee' ? 'taxeFonciereMontant' : cle, auteur).catch((e: unknown) => console.error('[complement] pièces refusées', (e as Error)?.message));
   // la rubrique manque de nouveau : une demande « complétée » repasse en « Retour partiel » (les deux choix de la suite s'y offrent)
   if (d.statut === 'completee' && (await aDemanderEncore(d)).length > 0) {
     await query(`UPDATE location_complement_demande SET statut = 'retour_partiel', clos_le = NULL WHERE id = $1 AND statut = 'completee'`, [id]);

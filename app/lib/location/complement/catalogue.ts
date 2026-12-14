@@ -14,6 +14,7 @@ import {
 } from '../bienComplet';
 import { aConfirmer, motifConfirmationPage, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { lireSurface } from '../../nombres/decimal';
+import { lireCleEntretien, nomEntretien } from './pieces';
 
 export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
 export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
@@ -148,7 +149,9 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     aide: 'Sauf « Non soumis ».', rangee: 'dpe', envoyable: true, raison: 'Date valide, jamais dans le futur.' },
   { cle: 'assurancePno', libelle: 'Assurance propriétaire non occupant (PNO)', bloc: 'caracteristiques', cible: 'bien', type: 'ouiNon', options: OUI_NON,
     rangee: 'pno', envoyable: true, raison: 'Oui / Non.' },
-  { cle: 'pnoDateAnniversaire', libelle: 'Assurance PNO : date anniversaire du contrat', bloc: 'caracteristiques', cible: 'bien', type: 'date',
+  // 🔴 (Arno, 14/12/2026) « on demande et on alimente la date anniversaire du contrat (champ existant de la fiche), libellée « Date anniversaire (échéance)
+  //    du contrat PNO » » — CE QU'IL DISAIT AVANT : « Assurance PNO : date anniversaire du contrat »
+  { cle: 'pnoDateAnniversaire', libelle: 'Date anniversaire (échéance) du contrat PNO', bloc: 'caracteristiques', cible: 'bien', type: 'date',
     aide: 'Seulement si vous avez une assurance PNO.', rangee: 'pno', envoyable: true, raison: 'Date valide.' },
   // 🔴 (Arno, 05/12/2026) la taxe foncière : le montant du dernier avis connu et son année, « À valider »
   { cle: 'taxeFonciereMontant', libelle: 'Taxe foncière : montant du dernier avis (€)', bloc: 'caracteristiques', cible: 'bien', type: 'montant', rangee: 'taxe',
@@ -204,6 +207,19 @@ function descripteurAnnexe(cle: string): DescripteurChamp | undefined {
   }
 }
 
+/**
+ * 🔴🔴 (Arno, 14/12/2026) « les attestations d'entretien diverses » — UNE information PAR entretien en cours du bien (le même que le module Entretiens) :
+ * la date du dernier entretien, et son attestation (facultative). La clé désigne l'entretien (`pieces.ts`) ; écrite au « Valider » par le module Entretiens
+ * (avec l'attestation : « Facture reçue » ; sans : le dernier entretien déclaré), jamais recopiée à la réception.
+ */
+function descripteurEntretien(cle: string): DescripteurChamp | undefined {
+  const e = lireCleEntretien(cle);
+  if (e === null) return undefined;
+  return { cle, libelle: `Entretien — ${nomEntretien(e)} : date du dernier entretien`, bloc: 'caracteristiques', cible: 'bien', type: 'date',
+    aide: 'La date de la dernière intervention (celle de l’attestation).', aValiderToujours: true, envoyable: true,
+    raison: 'Date passée ; l’attestation (facultative) range le justificatif dans le module Entretiens et le Drive.' };
+}
+
 export function intituleAdresse(cle: string): string {
   const d = PAR_CLE.get(cle) ?? descripteurAnnexe(cle);
   if (d?.intitule) return d.intitule;
@@ -213,7 +229,7 @@ export function intituleAdresse(cle: string): string {
   if (annexe !== null) return annexe[1] ? `Annexe — ${TYPES_ANNEXE_INTITULE[annexe[1].toLowerCase()] ?? annexe[1]}` : 'Annexe';
   return d?.libelle ?? 'Adresse';
 }
-export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle) ?? descripteurAnnexe(cle);
+export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle) ?? descripteurAnnexe(cle) ?? descripteurEntretien(cle);
 /** Les clés FIXES envoyables (une clé d'annexe l'est aussi : voir `estEnvoyable`). */
 export const CLES_ENVOYABLES: ReadonlySet<string> = new Set(CATALOGUE.filter((d) => d.envoyable).map((d) => d.cle));
 /** Le libellé d'une rubrique hors de son bloc (historique du bien, journal) : une rubrique d'annexe dit de quelle annexe il s'agit. PUR. */
@@ -222,7 +238,7 @@ export function libelleComplet(cle: string): string {
   const d = descripteur(cle);
   return a !== null && d !== undefined ? `${intituleAnnexe(a.categorie)} : ${d.libelle}` : d?.libelle ?? cle;
 }
-export const estEnvoyable = (cle: string): boolean => CLES_ENVOYABLES.has(cle) || descripteurAnnexe(cle) !== undefined;
+export const estEnvoyable = (cle: string): boolean => CLES_ENVOYABLES.has(cle) || descripteurAnnexe(cle) !== undefined || descripteurEntretien(cle) !== undefined;
 
 /** Les sous-champs d'une adresse (noms des champs du formulaire public : `<cle>_<partie>`). */
 export const PARTIES_ADRESSE = ['voie', 'codePostal', 'commune'] as const;
@@ -378,7 +394,8 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
     }
     case 'date': {
       if (!dateValide(t)) return { ok: false, motif: 'Une date valide.' };
-      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg') && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
+      // 🔴 (Arno, 14/12/2026) le dernier entretien : une intervention passée (le module Entretiens refuse une date à venir)
+      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg' || lireCleEntretien(d.cle) !== null) && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
       return { ok: true, valeur: t };
     }
     case 'email': {

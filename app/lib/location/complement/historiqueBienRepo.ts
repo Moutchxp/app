@@ -79,8 +79,15 @@ export async function historiqueComplementsDuLot(lotId: number): Promise<LigneCo
   }
   const { rows: rp } = await query<Record<string, unknown>>(`SELECT id::text AS id, demande_id::text AS demande_id, sorte, recu_le, valeurs, commentaire, traite_le, traite_resultat
     FROM location_complement_reponse WHERE demande_id = ANY($1::bigint[]) ORDER BY recu_le, id LIMIT 500`, [ids]);
+  // 🔴 (Arno, 14/12/2026) les fichiers joints à chaque réponse (la 559) : leur nom et leur taille (le fichier reste sur le stockage)
+  const piecesParReponse = new Map<number, { nom: string; taille: number }[]>();
+  if (await colonneExisteMemo('location_complement_piece', 'cle_stockage')) {
+    const { rows: pc } = await query<{ r: string; nom: string; taille: number }>(
+      'SELECT reponse_id::text AS r, nom, taille FROM location_complement_piece WHERE demande_id = ANY($1::bigint[]) ORDER BY id LIMIT 500', [ids]);
+    for (const p of pc) piecesParReponse.set(Number(p.r), [...(piecesParReponse.get(Number(p.r)) ?? []), { nom: String(p.nom), taille: Number(p.taille) }]);
+  }
   const reponses: ReponseLue[] = rp.map((r) => ({ id: Number(r.id), demandeId: Number(r.demande_id), sorte: r.sorte === 'arret' ? 'arret' as const : 'reponse' as const,
     recuLe: iso(r.recu_le), valeurs: objet(r.valeurs) ?? {}, commentaire: typeof r.commentaire === 'string' ? r.commentaire : null,
-    traiteLe: r.traite_le === null || r.traite_le === undefined ? null : iso(r.traite_le), traite: objet(r.traite_resultat) }));
+    traiteLe: r.traite_le === null || r.traite_le === undefined ? null : iso(r.traite_le), traite: objet(r.traite_resultat), pieces: piecesParReponse.get(Number(r.id)) ?? [] }));
   return lignesHistoriqueComplements({ demandes, journal, mails, reponses });
 }

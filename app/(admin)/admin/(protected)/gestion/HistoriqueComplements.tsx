@@ -52,6 +52,8 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
 }
 
 const ISSUE: Record<LigneComplement['statut'], string> = { envoye: '', recu: '', echec: ' — NON ENVOYÉ', simule: ' — simulé (recette, aucun envoi)', en_cours: '' };
+/** La taille d'un fichier joint, pour l'œil (affichage seul). */
+const taille = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
 
 function LigneDuComplement({ l }: { l: LigneComplement }) {
   const infos = l.informations.map((i) => (i.valeur !== undefined && i.valeur !== '' ? `${i.libelle} : ${i.valeur}` : i.libelle)).join(' ; ');
@@ -67,6 +69,7 @@ function LigneDuComplement({ l }: { l: LigneComplement }) {
       </span>
       {infos !== '' && <span className="hde-message" data-complement-informations>{l.sens === 'recu' ? 'Informations transmises' : 'Informations demandées'} : {infos}</span>}
       {l.manquantes.length > 0 && <span className="hde-message" data-complement-manquantes>Restées sans réponse : {l.manquantes.join(' ; ')}</span>}
+      {(l.pieces ?? []).length > 0 && <span className="hde-message" data-complement-pieces>Fichiers joints : {(l.pieces ?? []).map((p) => `${p.nom} (${taille(p.taille)})`).join(' ; ')}</span>}
       {l.commentaire !== null && <span className="hde-message" data-complement-commentaire>Commentaire du propriétaire : « {l.commentaire} »</span>}
       {l.message !== null && <span className="hde-message" data-complement-message>Message au propriétaire : « {l.message} »</span>}
       {l.erreur !== null && <span className="hde-message" data-complement-erreur>Motif : {l.erreur}</span>}

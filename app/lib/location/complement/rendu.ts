@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
+import { ACCEPT_PIECE, AIDE_PIECE, clesAvecPiece, libellePiece, PREFIXE_CHAMP_PIECE } from './pieces';
 import { avecBascule, clavierDuChamp, CSS_CLAVIERS, MOTS_PAVE, TOUCHES_PAVE, type Clavier } from '../claviers';
 import { ETAGE_MAX, ETAGE_MIN } from '../pasChamp';
 import { ETAGE_RDC, caseJeConfirme, motifConfirmationPage, MOTS_CONFIRMATION, questionConfirmation, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
@@ -164,7 +165,10 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-conf-bouton:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}
 @media (max-width:480px){.cpl-conf-actions{flex-direction:column-reverse}.cpl-conf-bouton{width:100%}}
 ${CSS_CHAMPS_COMPLEMENT}
-${CSS_CLAVIERS}`;
+${CSS_CLAVIERS}
+.cpl-grille > .cpl-piece{grid-column:1/-1}
+.cpl-piece input[type="file"]{min-height:58px;padding:14px 16px;line-height:1.4;background:var(--color-svv-field);border-style:dashed;cursor:pointer}
+.cpl-piece input[type="file"]::file-selector-button{margin-right:12px;min-height:40px;padding:6px 14px;border-radius:10px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-weight:600;cursor:pointer}`;
 
 /**
  * 🔴🔴 LE SEUL SCRIPT DE LA PAGE (Arno, 05/12/2026) : l'auto-complétion d'adresse. Écrit ici, en ligne, autorisé par SON empreinte (CSP) ; il n'appelle
@@ -310,13 +314,35 @@ export interface DonneesFormulaire {
   saisie?: Saisie; commentaire?: string;
   /** un message en tête (valeur refusée, page trop ancienne) */
   alerte?: string | null;
+  /** 🔴 (Arno, 14/12/2026) les pièces jointes sont en service (la 559) : un champ « fichier » sous chaque information qui en accepte une */
+  pieces?: boolean;
 }
 
 /** La page du propriétaire : accueil, blocs demandés VIDES, « Commentaires » toujours présent et vide, « Envoyer mes informations ». PUR. */
-/** Une grille de champs, en rangées (DPE, PNO, construction : chacune sur sa ligne). PUR. */
-function grilleHtml(champs: readonly DescripteurChamp[], champ: (c: DescripteurChamp) => string): string {
-  return '<div class="cpl-grille">' + rangees(champs).map((r) => (r.rangee === null ? r.champs.map(champ).join('')
-    : `<div class="cpl-rangee" data-rangee="${r.rangee}">${r.titre !== null ? `<p class="cpl-rangee-titre">${echapper(r.titre)}</p>` : ''}<div class="cpl-rangee-champs">${r.champs.map(champ).join('')}</div></div>`)).join('') + '</div>';
+/**
+ * Une grille de champs, en rangées (DPE, PNO, construction : chacune sur sa ligne). PUR.
+ * 🔴 (Arno, 14/12/2026) `apres` : ce qui suit un champ (le champ « fichier » de son information), sur toute la largeur — après la RANGÉE entière pour un
+ * champ en rangée (la paire de la taxe foncière garde son montant et son année côte à côte).
+ */
+function grilleHtml(champs: readonly DescripteurChamp[], champ: (c: DescripteurChamp) => string, apres: (c: DescripteurChamp) => string = () => ''): string {
+  return '<div class="cpl-grille">' + rangees(champs).map((r) => (r.rangee === null ? r.champs.map((c) => champ(c) + apres(c)).join('')
+    : `<div class="cpl-rangee" data-rangee="${r.rangee}">${r.titre !== null ? `<p class="cpl-rangee-titre">${echapper(r.titre)}</p>` : ''}<div class="cpl-rangee-champs">${r.champs.map(champ).join('')}</div></div>${r.champs.map(apres).join('')}`)).join('') + '</div>';
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) LE CHAMP « FICHIER » D'UNE INFORMATION (la dernière AGO, la taxe foncière, la PNO, un entretien) : facultatif, plusieurs fichiers,
+ * PDF / JPG / PNG, 20 Mo au plus chacun — dit sous le champ ; un refus dit en rouge, en clair. Rien d'autre que l'information demandée. PUR.
+ */
+export function pieceHtml(cle: string, s: Saisie = SAISIE_VIDE): string {
+  const libelle = libellePiece(cle);
+  if (libelle === null) return '';
+  const nom = `${PREFIXE_CHAMP_PIECE}${cle}`;
+  const erreur = s.erreurs[nom];
+  const id = `cpl-${nom}`;
+  return `<label class="cpl-champ cpl-piece${erreur !== undefined ? ' cpl-champ--erreur' : ''}" for="${id}" data-piece="${echapper(cle)}">`
+    + `<span class="cpl-libelle">${echapper(libelle)} (facultatif)</span>`
+    + `<input id="${id}" type="file" name="${nom}" accept="${ACCEPT_PIECE}" multiple><small class="cpl-aide">${echapper(AIDE_PIECE)}</small>`
+    + (erreur !== undefined ? `<p class="cpl-erreur" role="alert">${echapper(erreur)}</p>` : '') + '</label>';
 }
 
 /** 🔴🔴 (Arno, 05/12/2026) le texte de la page du propriétaire, exactement. */
@@ -331,12 +357,15 @@ export function pageFormulaire(d: DonneesFormulaire): string {
     // 🔴🔴 (Arno, 05/12/2026) le texte INCITATIF, exactement (les champs restent facultatifs techniquement : rien ne bloque l'envoi)
     + `<p>${echapper(TEXTE_INCITATIF)}</p></section>`;
   const champ = (c: DescripteurChamp): string => champHtml(c, d.saisie, { relais: `${d.action}/adresse` });
+  // 🔴 (Arno, 14/12/2026) le champ « fichier » de chaque information qui en accepte un — seulement quand les pièces sont en service (la 559)
+  const avecPieces = d.pieces === true && clesAvecPiece(d.champs).length > 0;
+  const apres = (c: DescripteurChamp): string => (avecPieces && d.champs.includes(c.cle) ? pieceHtml(c.cle, d.saisie) : '');
   // 🔴 (Arno, 05/12/2026) chaque ANNEXE est un bloc à part, titré par son intitulé ROUGE ; DPE, PNO, époque et chauffage chacun sur LEUR ligne (rangées)
   const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.groupe}">`
     + (b.intitule !== null ? `<h2>${numero(i)}<span class="cpl-intitule-bloc" data-intitule-annexe><span aria-hidden="true">◆ </span>${echapper(b.intitule)}</span></h2>` : `<h2>${numero(i)}${echapper(b.titre)}</h2>`)
     // 🔴 (Arno, 05/12/2026) l'encart unique du bien : ses sous-groupes discrets (situation, description et surfaces, copropriété)
     + (b.sousGroupes ?? [{ bloc: b.bloc, titre: '', champs: b.champs }]).map((g) => (b.sousGroupes !== undefined
-      ? `<div class="cpl-sous-groupe" data-sous-groupe="${g.bloc}"><p class="cpl-sous-groupe-titre">${echapper(g.titre)}</p>${grilleHtml(g.champs, champ)}</div>` : grilleHtml(g.champs, champ))).join('')
+      ? `<div class="cpl-sous-groupe" data-sous-groupe="${g.bloc}"><p class="cpl-sous-groupe-titre">${echapper(g.titre)}</p>${grilleHtml(g.champs, champ, apres)}</div>` : grilleHtml(g.champs, champ, apres))).join('')
     + '</section>').join('');
   const commentaire = `<section class="cpl-bloc" data-bloc="commentaires"><h2>${numero(blocs.length)}Commentaires</h2>`
     + `<label class="cpl-champ" for="cpl-commentaire">Un mot pour votre gestionnaire (facultatif)<textarea id="cpl-commentaire" name="commentaire" maxlength="${COMMENTAIRE_MAX}">${echapper(d.commentaire ?? '')}</textarea></label></section>`;
@@ -344,7 +373,7 @@ export function pageFormulaire(d: DonneesFormulaire): string {
   const alerte = d.alerte ? `<p class="cpl-alerte" role="alert">${echapper(d.alerte)}</p>` : '';
   const pied = `<footer class="cpl-pied"><form method="post" action="${echapper(d.actionArret)}"><input type="hidden" name="csrf" value="${echapper(d.csrf)}">`
     + '<button type="submit" class="cpl-lien-bouton">Ne plus recevoir ces rappels</button></form></footer>';
-  return page('Compléter votre dossier', `${alerte}${accueil}<form method="post" action="${echapper(d.action)}" novalidate>`
+  return page('Compléter votre dossier', `${alerte}${accueil}<form method="post" action="${echapper(d.action)}" novalidate${avecPieces ? ' enctype="multipart/form-data"' : ''}>`
     + `<input type="hidden" name="csrf" value="${echapper(d.csrf)}">${piege}${corpsBlocs}${commentaire}`
     + '<button type="submit" class="cpl-envoyer">Envoyer mes informations</button></form>' + pied);
 }

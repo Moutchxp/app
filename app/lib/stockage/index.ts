@@ -485,6 +485,17 @@ export async function deposerJustificatifSuivi(
   return deposerSousPrefixe(contenu, typeMime, `location/suivis/${opts.suivi}/${opts.lotId}`, opts.tailleMaxOctets);
 }
 
+/**
+ * 🔴🔴 Arno (14/12/2026) — DÉPOSE une pièce jointe du COMPLÉMENT PROPRIÉTAIRE (page publique, AVANT le dépôt de la réponse) :
+ * `location/complements/entrantes/<uuid>.<ext>` — une clé NON ÉNUMÉRABLE, sans le numéro de la demande (la page publique ne le connaît pas). Le type est celui
+ * reconnu au CONTENU (PDF, JPG ou PNG) ; le nom d'origine n'entre jamais dans la clé. Jamais dans le Drive à la réception : le rangement se fait à la validation.
+ */
+export async function deposerPieceComplement(
+  contenu: Buffer | Uint8Array, typeMime: 'application/pdf' | 'image/jpeg' | 'image/png', opts: { tailleMaxOctets: number },
+): Promise<ResultatDepotEntrant> {
+  return deposerSousPrefixe(contenu, typeMime, 'location/complements/entrantes', opts.tailleMaxOctets);
+}
+
 /** Le dépôt d'une pièce de la Location sous un préfixe : contrôle de taille, type normalisé, clé `<préfixe>/<uuid>.<ext>` (le nom d'origine reste en base). */
 async function deposerSousPrefixe(contenu: Buffer | Uint8Array, typeMime: string, prefixe: string, tailleMaxOctets: number): Promise<ResultatDepotEntrant> {
   const opts = { tailleMaxOctets };

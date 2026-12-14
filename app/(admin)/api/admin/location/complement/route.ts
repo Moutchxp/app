@@ -9,6 +9,8 @@ import { emailDeLAuteur } from '../../../../../lib/location/mailPortefeuilleRepo
 import {
   accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChamp, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
   relancerMaintenant, continuerDemande, reprendreRelances, marquerVue, pastilleComplements } from '../../../../../lib/location/complement/suiviRepo';
+import { lirePiece, rangerDeNouveau } from '../../../../../lib/location/complement/piecesRepo';
+import { dispositionPiece } from '../../../../../lib/location/plageOctets';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS AU PROPRIÉTAIRE — LA ROUTE INTERNE (Arno, 05/12/2026 ; docs/COMPLEMENT_PROPRIETAIRE.md) ═══════════════════════
@@ -34,6 +36,14 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const u = new URL(request.url);
     if (u.searchParams.get('suivi') === '1') return json({ etat: 'ok', data: await lireSuivi(u.searchParams.get('q')) });
+    // 🔴🔴 (Arno, 14/12/2026) une pièce jointe par le propriétaire : la regarder (PDF, JPG, PNG), au droit Location ; lue sur le stockage, jamais en base
+    if (u.searchParams.get('piece') !== null) {
+      const pieceId = id(u.searchParams.get('piece'));
+      const p = pieceId === null ? null : await lirePiece(pieceId);
+      if (p === null) return json({ etat: 'inconnu' }, 404);
+      return new Response(new Uint8Array(p.octets), { headers: { ...ENTETES, 'Content-Type': p.type, 'Content-Disposition': dispositionPiece(p.type, p.nom), 'Content-Length': String(p.octets.byteLength),
+        'X-Content-Type-Options': 'nosniff' } });
+    }
     // 🔴 (Arno, 05/12/2026) la pastille du raccourci de l'accueil, et la fiche du bien (valeurs proposées, commentaires du propriétaire)
     // 🔴 (Arno, 05/12/2026) + les NOUVELLES réponses (la pastille rouge)
     if (u.searchParams.get('pastille') === '1') return json({ etat: 'ok', data: await pastilleComplements() });
@@ -109,7 +119,8 @@ export async function POST(request: Request): Promise<Response> {
       return json({ etat: 'ok', data: r });
     }
     const demandeId = id(corps.demandeId);
-    const cle = typeof corps.cle === 'string' ? corps.cle.slice(0, 40) : '';
+    // 🔴 (14/12/2026) 64 caractères : la limite des clés en base (CE QU'IL Y AVAIT : 40 — une clé d'entretien au nom long se coupait)
+    const cle = typeof corps.cle === 'string' ? corps.cle.slice(0, 64) : '';
     const gestes: Record<string, () => Promise<{ etat: 'ok'; data?: unknown } | { etat: 'refus'; motif: string }>> = {
       completer: () => completerChamp(demandeId!, cle, Object.fromEntries(Object.entries((corps.valeurs ?? {}) as Record<string, unknown>)
         .filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 60), (v as string).slice(0, 300)])), auteur),
@@ -129,6 +140,8 @@ export async function POST(request: Request): Promise<Response> {
       // 🔴 (Arno, 14/12/2026) le maximum atteint : un nouveau cycle (rythme et nombre choisis dans la fenêtre)
       reprendre: () => reprendreRelances(demandeId!, auteur, { nouveauCycle: corps.nouveauCycle, rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax }),
       vu: () => marquerVue(demandeId!, auteur),
+      // 🔴 (Arno, 14/12/2026) « Ranger de nouveau » : les pièces des informations déjà validées dont le rangement a échoué (ou n'a pas eu lieu)
+      ranger: () => rangerDeNouveau(demandeId!, auteur),
       continuer: () => continuerDemande(demandeId!, { champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [], rythmeJours: corps.rythmeJours,
         relancesMax: corps.relancesMax, message: corps.message }, auteur),
     };

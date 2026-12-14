@@ -20,6 +20,10 @@ import { complementDisponible } from './publicRepo';
 import { CIVILITES_CHOIX, sorteCivilite } from './style';
 import { manquesAnnexesEnBase, traduireClesAnnexes } from './annexesRepo';
 import { garderMailComplement, refMail } from './historiqueBienRepo';
+import { cleEntretien } from './pieces';
+import { colonneExisteMemo } from '../sondeLocation';
+import { JOURS_ALERTE_ENTRETIEN } from '../suiviEntretien';
+import type { SorteEntretien } from '../entretien';
 import { immeubleAgDuLot, lireAg } from '../immeubleAgRepo';
 import { historiqueTaxeFonciere } from '../taxeFonciereRepo';
 import { derniereTf } from '../taxeFonciere';
@@ -121,7 +125,23 @@ export async function manquesDuBienEnBase(lot: LotLu): Promise<string[]> {
     ...manquesBien(lot.etat),
     // 🔴 (Arno, 05/12/2026) les annexes du bien : tout ce qui leur manque se demande aussi
     ...await manquesAnnexesEnBase(lot.id, typeof lot.etat.copropriete === 'boolean' ? lot.etat.copropriete : null),
+    // 🔴 (Arno, 14/12/2026) les entretiens du bien dont la date manque ou arrive (le même seuil que le module Entretiens) : leur attestation se demande
+    ...await manquesEntretiensEnBase(lot.id),
   ];
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) « les attestations d'entretien diverses » : les entretiens EN COURS du bien (le module Entretiens) dont la date anniversaire est à
+ * renseigner, dépassée ou dans la fenêtre d'alerte (45 jours) — une information chacun (`pieces.cleEntretien`) : la date du dernier entretien et son
+ * attestation. Sans le module en base : rien. LECTURE SEULE.
+ */
+export async function manquesEntretiensEnBase(lotId: number): Promise<string[]> {
+  if (!(await colonneExisteMemo('gestion_lot_entretien', 'retire_le'))) return [];
+  const { rows } = await query<{ id: string; sorte: SorteEntretien; nom: string | null }>(
+    `SELECT id::text, sorte, nom FROM gestion_lot_entretien WHERE lot_id = $1 AND retire_le IS NULL
+        AND (date_anniversaire IS NULL OR date_anniversaire <= (now() AT TIME ZONE 'Europe/Paris')::date + $2::int) ORDER BY id`, [lotId, JOURS_ALERTE_ENTRETIEN])
+    .catch(() => ({ rows: [] as { id: string; sorte: SorteEntretien; nom: string | null }[] }));
+  return rows.filter((r) => r.sorte === 'chaudiere' || r.sorte === 'ramonage' || r.sorte === 'autre').map((r) => cleEntretien({ id: Number(r.id), sorte: r.sorte, nom: r.nom }));
 }
 
 /* ══ COMPLÉTER L'IDENTITÉ D'UN PROPRIÉTAIRE (seulement ce qui est VIDE ; une coordonnée s'AJOUTE) ══════════════════════════════════════════ */

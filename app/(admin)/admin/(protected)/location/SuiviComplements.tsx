@@ -4,7 +4,8 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { aRecuUneReponse, maximumAtteint, MOTS_ETAT_RELANCES, phraseMaximum, raisonRappelsRefuses, statutRelances, type StatutRelances } from '../../../../lib/location/complement/statutsSuivi';
 import { AUTRE_MOTIF, BLOCS_BIEN_PRINCIPAL, descripteur, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
-import type { Compteurs, DemandeSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
+import type { Compteurs, DemandeSuivi, PieceSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
+import { libellePiece } from '../../../../lib/location/complement/pieces';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
@@ -330,6 +331,36 @@ function PastilleRelances({ d, lieu = 'ligne' }: { d: DemandeSuivi; lieu?: 'lign
     {...(lieu === 'ligne' ? { 'data-cpls-badge-ligne': `relances_${r.etat}` } : { 'data-cpls-relances-lieu': lieu })}>{r.mot}</span>;
 }
 const jour = (iso: string | null | undefined): string => (iso === null || iso === undefined ? '' : new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }));
+
+/** 🔴🔴 (Arno, 14/12/2026) l'état du rangement d'une pièce, en clair : à la validation ; rangée (dossier › nom) ; non rangée (la raison) ; refusée. PUR. */
+export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive' | 'motif'>): string {
+  if (p.etat === 'rangee') return `Rangée dans le Drive : ${p.chemin ?? '—'} › ${p.nomDrive ?? '—'}`;
+  if (p.etat === 'echec') return `Non rangée — ${p.motif ?? 'raison inconnue'}`;
+  if (p.etat === 'refusee') return 'Refusée avec sa valeur : non rangée';
+  return 'Rangée dans le Drive du bien à la validation';
+}
+/** La taille d'une pièce, pour l'œil (affichage seul). PUR. */
+const taillePiece = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
+/** 🔴🔴 (Arno, 14/12/2026) les fichiers joints à une information : les regarder (lien), leur rangement ; « Ranger de nouveau » après un échec. */
+function PiecesDeLInformation({ cle, pieces, enCours, onRanger }: { cle: string; pieces: readonly PieceSuivi[]; enCours: boolean; onRanger: () => void }) {
+  return (
+    <div className="cpls-pieces">
+      <p className="cpls-pieces-titre"><span aria-hidden="true">📎 </span>{libellePiece(cle) ?? 'Pièce jointe'} — {pieces.length === 1 ? '1 fichier joint' : `${pieces.length} fichiers joints`} par le propriétaire</p>
+      <ul className="cpls-pieces-liste">
+        {pieces.map((p) => (
+          <li key={p.id} data-cpls-piece={p.id} data-cpls-piece-etat={p.etat}>
+            <a href={`${API_COMPLEMENT}?piece=${p.id}`} target="_blank" rel="noopener noreferrer" data-cpls-piece-voir={p.id}>{p.nom}</a> <span className="cpls-piece-taille">({taillePiece(p.taille)})</span>
+            <span className={`cpls-piece-etat cpls-piece-etat--${p.etat}`} data-cpls-piece-texte>{texteEtatPiece(p)}</span>
+            {p.etat === 'rangee' && p.lien !== null && <a href={p.lien} target="_blank" rel="noopener noreferrer" className="cpls-piece-drive" data-cpls-piece-drive={p.id}>Ouvrir dans le Drive ↗</a>}
+          </li>
+        ))}
+      </ul>
+      {pieces.some((p) => p.etat === 'echec') && (
+        <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={onRanger} data-cpls-ranger>Ranger de nouveau</button>
+      )}
+    </div>
+  );
+}
 const Icone = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
@@ -602,6 +633,12 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                             )}
                           </td>
                         </tr>
+                        {/* 🔴🔴 (Arno, 14/12/2026) les fichiers joints par le propriétaire à CETTE information, et leur rangement dans le Drive (à la validation) */}
+                        {(d.pieces ?? []).some((p) => p.cle === c.cle) && (
+                          <tr className="cpls-ligne-pieces" data-cpls-pieces={c.cle}><td colSpan={3}>
+                            <PiecesDeLInformation cle={c.cle} pieces={(d.pieces ?? []).filter((p) => p.cle === c.cle)} enCours={enCours} onRanger={() => void agir({ action: 'ranger' })} />
+                          </td></tr>
+                        )}
                         </Fragment>
                       );
                     })}
@@ -787,6 +824,18 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-relances--actives{border-color:var(--color-svv-green-ink);color:var(--color-svv-green-ink);background:color-mix(in srgb,var(--color-svv-green-ink) 12%,transparent)}
 .cpls-relances--terminees{border-color:var(--color-svv-line-strong);color:var(--color-svv-ink);background:var(--color-svv-field)}
 .cpls-relances-suite{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+/* 🔴🔴 (Arno, 14/12/2026) les fichiers joints par le propriétaire, sous leur information ; le lien se lit, l'état du rangement dessous (pleine largeur au téléphone) */
+.cpls-ligne-pieces td{padding-top:0}
+.cpls-pieces{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;border:1px dashed var(--color-svv-line-strong);background:var(--color-svv-field)}
+.cpls-pieces-titre{margin:0;font-weight:700;font-size:.9rem;color:var(--color-svv-ink)}
+.cpls-pieces-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cpls-pieces-liste li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;overflow-wrap:anywhere}
+.cpls-pieces-liste a{color:var(--color-svv-ink);font-weight:600;min-height:32px;display:inline-flex;align-items:center}
+.cpls-piece-taille{color:var(--color-svv-muted);font-size:.85rem}
+.cpls-piece-etat{flex:1 1 100%;font-size:.85rem;color:var(--color-svv-muted)}
+.cpls-piece-etat--rangee{color:var(--color-svv-green-ink)}
+.cpls-piece-etat--echec{color:var(--color-svv-red)}
+.cpls-pieces .svv-btn{width:auto;align-self:flex-start;min-height:44px;margin:0}
 .cpls-relances-raison{color:var(--color-svv-muted);font-size:.9rem}
 .cpls-historique-lien{display:flex;justify-content:flex-end}
 /* 🔴🔴 (Arno, 05/12/2026) « Relances annulées par le propriétaire » : une teinte à elle (violet, lisible en Clair et en Sombre), séparée des quatre autres */

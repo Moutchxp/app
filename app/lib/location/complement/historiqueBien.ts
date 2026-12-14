@@ -39,6 +39,8 @@ export interface MailGarde {
 export interface ReponseLue {
   id: number; demandeId: number; sorte: 'reponse' | 'arret'; recuLe: string; valeurs: Record<string, unknown>; commentaire: string | null;
   traiteLe: string | null; traite: Record<string, unknown> | null;
+  /** 🔴 (Arno, 14/12/2026) les fichiers joints à cette réponse (la 559) : leur nom et leur taille */
+  pieces?: { nom: string; taille: number }[];
 }
 
 export interface InfoLigne { libelle: string; valeur?: string }
@@ -51,6 +53,8 @@ export interface LigneComplement {
   /** null : non conservé (mail parti avant la 558) */ objet: string | null; texte: string | null;
   /** demandées (mail) ou transmises (réponse) */ informations: InfoLigne[]; manquantes: string[];
   commentaire: string | null; message: string | null;
+  /** 🔴 (Arno, 14/12/2026) les fichiers joints par le propriétaire (réponse seulement) */
+  pieces: { nom: string; taille: number }[];
 }
 
 export const EXPEDITEUR_GESTION = 'Gestion';
@@ -121,7 +125,7 @@ function ligneDuMailGarde(m: MailGarde, cle: string): LigneComplement {
     de: m.expediteur !== null ? `${EXPEDITEUR_GESTION} <${m.expediteur}>` : EXPEDITEUR_GESTION, a: m.destinataires, cc: m.copies,
     remisA: m.effectifs.length > 0 && !memes(m.effectifs, [...m.destinataires, ...m.copies]) ? m.effectifs : null, par: m.auteur,
     statut: m.statut === 'echec' ? 'echec' : m.simule ? 'simule' : 'envoye', erreur: m.erreur, objet: m.objet, texte: m.texte,
-    informations: [], manquantes: [], commentaire: null, message: null,
+    informations: [], manquantes: [], commentaire: null, message: null, pieces: [],
   };
 }
 
@@ -175,7 +179,7 @@ export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]
         statut: j.resultat === 'echec' ? 'echec' : simule ? 'simule' : 'envoye',
         erreur: j.resultat === 'echec' ? (typeof det.motif === 'string' && det.motif !== '' ? det.motif : garde?.erreur ?? null) : null,
         objet: garde?.objet ?? null, texte: garde?.texte ?? null,
-        informations: demandees.map((c) => ({ libelle: libelleComplet(c) })), manquantes: [], commentaire: null, message,
+        informations: demandees.map((c) => ({ libelle: libelleComplet(c) })), manquantes: [], commentaire: null, message, pieces: [],
       });
     });
   }
@@ -212,7 +216,7 @@ export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]
         par: null, statut: r.traiteLe === null ? 'en_cours' : 'recu', erreur: null, objet: null, texte: null,
         informations: r.sorte === 'arret' ? [] : Object.entries(r.valeurs).map(([cle, v]) => ({ libelle: libelleComplet(cle), valeur: valeurInformation(cle, v) })),
         manquantes: textes(evenement?.detail?.manquants).map((c) => libelleComplet(c)),
-        commentaire: com.ok ? com.texte : null, message: null,
+        commentaire: com.ok ? com.texte : null, message: null, pieces: r.pieces ?? [],
       });
     }
   }
