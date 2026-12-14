@@ -17,7 +17,8 @@
 > § 6 ; puis en fin de matinée, « Complément propriétaire » à tout moment : fiche du bien, écran Compléments, « Redemander » (Location) — § 3 et
 > § 6 ; puis à midi, sa suite : les biens importés n'étaient plus « complets » à tort, les mails et réponses du complément dans l'historique du bien
 > (migration 558), et les pièces jointes (AGO, taxe foncière, PNO, entretiens) arrêtées à l'étape 0 bis, en attente d'Arno ; puis l'après-midi, un seul
-> état des relances par ligne, et les pièces jointes du complément codées sur les réponses d'Arno (migration 559) — § 2, § 3 et § 6). Entre le 05/12 et
+> état des relances par ligne, et les pièces jointes du complément codées sur les réponses d'Arno (migration 559) — § 2, § 3 et § 6 ; puis vers 14h40, le
+> bouton « Faire une demande de complément propriétaire » sur la fiche du bien et sur « Modifier le bien » (Location) — § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -1189,6 +1190,33 @@ doivent être classées d'office dans le cloud, à leur place respective et à l
   annuel. Recette : le chemin et le nom dans la boîte /admin/recette. Données d'essai : demande **303** (bien _TEST 781, auteur « Essai _TEST (Claude
   Code, recette) », mails simulés sauf l'accusé et la notification de recette), pièces 1 et 2, validée et classée (PNO 2027-03-15, taxe foncière 2025).
 
+### Fin d'après-midi du 14/12/2026 — « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (Location)
+
+Arno, mot pour mot : « Il faut que tu m'intègres le bouton [« Faire une demande de complément propriétaire », celui de l'écran Compléments
+propriétaires] dans les écrans [fiche du bien et Modifier le bien] pour que l'on puisse faire la demande depuis la fiche bien. » **`127a853c`**, aucune
+migration :
+- **Avant (point 1)** : « Complément propriétaire », bouton à contour blanc, dans les actions d'en-tête de la fiche du bien (`Annuaire.tsx`, commune à
+  la Gestion et à la Location), en dernier, après « Dossier Drive ↗ » (en recette : « Base de données locative (aucun dossier attitré) », le bien
+  _TEST n'a pas de dossier Drive) et « + RDV / Tâche ». Captures `9-avant-bouton-fiche-{gestion,location}-{ordinateur,390}.png`.
+- **Un composant partagé, `BoutonFaireDemande.tsx`** : le libellé, les classes `svv-btn svv-btn-primary gst-btn`, `aria-haspopup="dialog"`. L'écran
+  Compléments le rend à l'identique (même sortie, `data-cpls-faire-demande`), la fiche (`ann-faire-demande`, `data-complement-fiche`) et « Modifier le
+  bien » (`data-complement-modifier-bouton`) aussi.
+- **Fiche du bien** : l'ancien bouton DEVIENT celui-ci (un seul), à la même place. Hors des pages `.loc-page`, deux règles le rendent identique à
+  l'écran Compléments : l'écriture `--color-svv-surface` (blanche en clair, encre foncée sur le rouge clair du sombre), et le survol rouge foncé (la
+  règle grise `.ann-tete-actions .svv-btn:hover` ne le touche plus). Sa hauteur reste celle des boutons de l'en-tête (44 px). Pleine largeur à 640 px
+  et moins. Il ouvre le sélecteur de CE bien (`origine` `fiche_bien`) ; à plusieurs propriétaires, le choix du destinataire (vu sur le bien _TEST 779).
+- **« Modifier le bien »** (la PAGE, Gestion et Location ; PAS la modale « Caractéristiques du bien loué » de « Nouveau locataire ») : le bouton sous
+  le titre, avant le premier bloc, 48 px comme sur l'écran Compléments (`.loc-ample .mfb-faire-demande .svv-btn` : la règle `.loc-ample .svv-btn` de
+  52 px est posée après). La fenêtre est tenue par `ModifierFicheBien` (elle survit au rechargement du formulaire). Sans modification : la fenêtre
+  s'ouvre. Avec des modifications non enregistrées : « Modifications non enregistrées » — **Enregistrer** (contre-validation, enregistrement, puis
+  « Faire une demande de complément propriétaire » relit la fiche et ouvre la fenêtre : le formulaire n'est pas laissé figé), **Abandonner** (la fiche
+  enregistrée relue, puis la fenêtre), **Annuler** (rien). Une demande retirée en route (« Revenir à la saisie ») ne s'attache pas à l'enregistrement
+  suivant. Échap dans la fenêtre ne ferme qu'elle (son écouteur en capture coupe la propagation).
+- **Deux constats laissés tels quels (« rien d'autre ne bouge »), à soumettre à Arno** : ① au survol, « + RDV / Tâche » de la fiche prend le fond gris
+  clair des boutons d'en-tête (#f3f4f6) avec son écriture blanche : le libellé disparaît presque (capture `11-observation-survol-rdv-tache.png`) —
+  défaut d'avant ce lot ; ② en sombre, « + RDV / Tâche » garde l'écriture blanche sur le rouge clair (2,8:1), alors que le nouveau bouton a l'encre
+  foncée de l'écran Compléments. Correction possible des deux, une ligne chacune, si Arno le veut.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1549,9 +1577,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 13h35)
+### Dépôt (14/12/2026, 14h40)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`3d361d88`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`127a853c`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1575,9 +1603,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     bouton de la fiche, écran Compléments, provenance et paire de la taxe foncière, « Redemander » (§ 3) ; `687f99f0`, leur passation ;
   - `31b66802`, `ca8096c4` (14/12, midi) : les biens importés ne sont plus « complets » à tort ; les mails et réponses du complément dans
     l'historique du bien, migration 558 (§ 3) ; `c91a0278`, leur passation ;
-  - `52c1cd8a`, `3d361d88` (14/12, après-midi) : un seul état des relances ; les pièces jointes du complément, migration 559 (§ 3) ;
+  - `52c1cd8a`, `3d361d88` (14/12, après-midi) : un seul état des relances ; les pièces jointes du complément, migration 559 (§ 3) ; `a325c83d`, leur
+    passation ;
+  - `127a853c` (14/12, fin d'après-midi) : « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **47 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **49 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1827,6 +1857,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` : **VERT** — Turbopack 53 s, webpack 77 s, migrations rejouées 10 s, la 559 deux fois (`.captures/verif-build/2026-12-14-1323-*`).
   `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
 
+### Contrôles du bouton de la fiche et de « Modifier le bien » (`127a853c`)
+
+- `npm test` (types puis épreuves) VERT avant le commit : **2 167 fichiers, 31 779 tests réussis, 21 ignorés**, 0 erreur de type
+  (`.captures/complement-a-tout-moment/npm-test-bouton.log`). Épreuves : `BoutonComplementProprietaire` (libellé, classes, couleurs, survol, pleine
+  largeur, comparé au bouton de l'écran Compléments), `ModifierFicheBien` (un bouton, sa place, les trois choix, l'enregistrement puis la fiche relue,
+  « Revenir à la saisie », Échap, aucun bouton dans la modale de « Nouveau locataire »). Aucun itest lancé (aucun n'était nommé).
+- À l'écran, en LECTURE SEULE sur la recette d'Arno (toute requête autre que GET arrêtée — aucune ne l'a été ; « Enregistrer » jamais cliqué ; aucune
+  boîte « Quitter la page ? ») : `11-apres-bouton.mjs` en trois passes (`fiche`, `modifier`, `gestes` ; sorties `11-apres-bouton-*.sortie.txt`) —
+  biens _TEST 781 et 779, ordinateur et 390 px, clair et sombre : un bouton, l'ancien libellé absent, couleurs identiques à l'écran Compléments, aucun
+  chevauchement ni défilement horizontal, pleine largeur au téléphone ; la question puis « Annuler » et « Abandonner » (captures `11-apres-*`).
+- `npm run verif:build` : **VERT** — Turbopack 53 s, webpack 78 s, migrations rejouées 10 s (`.captures/verif-build/2026-12-14-1437-*`) ;
+  `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
+
 ### Contrôles de la suite de midi (`31b66802`, `ca8096c4`)
 
 - `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 158 fichiers, 31 712 tests réussis, 21 ignorés**, 0 erreur de type
@@ -1892,6 +1935,8 @@ Après la mise en production du 13/12 :
   sur la nouvelle fonction par la migration elle-même. À savoir : en production, le rangement écrit vraiment dans le Drive (à la validation) ; un bien
   sans dossier Drive dans l'arborescence le dit (« rangement prévu : … ») et « Ranger de nouveau » le reprend. Les cinq questions du midi sont
   RÉPONDUES (Arno, 14/12) et codées (§ 3).
+- **`127a853c` (le bouton sur la fiche et « Modifier le bien »)** : push et mise en production quand Arno le décide ; **aucune migration**. Deux
+  questions à Arno sur « + RDV / Tâche » (§ 3 : son survol gris qui efface le libellé ; son écriture blanche en sombre) — rien n'est changé sans lui.
 - **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
   --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
   `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
