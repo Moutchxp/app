@@ -34,7 +34,8 @@ describe('🔴 le calcul liste tout champ demandable vide, selon le type du bien
       'assurancePno', 'taxeFonciereMontant', 'taxeFonciereAnnee']) expect(m, c).toContain(c);
     expect(m).not.toContain('parkingType');
     const g = groupesSelecteur({ manquesProprietaire: [], manquesBien: m, famille: 'logement', nomProprietaire: 'JULLIEN - GARRIDO' });
-    expect(casesCochees(g, demandablesDe(g))).toBe(21);
+    // 🔴🔴 (Arno, 14/12/2026) 25 (avant : 21) : bâtiment, syndic et dernière AG (copropriété non renseignée), et « Entretien à prévoir » (demandable)
+    expect(casesCochees(g, demandablesDe(g))).toBe(25);
   });
   it('une famille inconnue (cave, nature vide) : les champs communs à tous les biens — jamais plus « aucun manque »', () => {
     const m = manquesBien(VIDE);

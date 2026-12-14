@@ -12,7 +12,7 @@
  * La modale de fin de « Nouveau bien » (une case par bloc, cochée par défaut, saisie sur place) ne change pas.
  */
 import type { Famille } from '../bienComplet';
-import { estEnvoyable, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
+import { descripteur, estEnvoyable, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
 
 /* ── Ce que la lecture du sélecteur rend (`selecteurRepo.ts`, route `?selecteur=1&lot=`) : les types vivent ICI, client et serveur les partagent ── */
 export interface ProprietaireSelecteur {
@@ -44,6 +44,8 @@ export interface InfoSelecteur {
   /** 🔴 les clés que cette case demande : une seule, ou une PAIRE indissociable (la taxe foncière : montant et année, écrits ensemble au « Valider ») */
   cles: string[];
   libelle: string; demandable: boolean;
+  /** 🔴🔴 (Arno, 14/12/2026 : « chaque ligne indique pourquoi on ne la demande pas ») une ligne du bloc « À compléter par l'agence » : pourquoi */
+  pourquoi?: string;
 }
 
 /**
@@ -60,7 +62,19 @@ export interface GroupeSelecteur {
   /** l'intitulé ROUGE d'une annexe (« Annexe — Parking ») */
   intitule: string | null;
   sousGroupes: { titre: string | null; infos: InfoSelecteur[] }[];
+  /** 🔴 (14/12/2026) le bloc « À compléter par l'agence » : jamais de case, une phrase d'aide sous son titre */
+  agence?: true;
+  aide?: string;
 }
+
+/**
+ * ══ 🔴🔴 LE BLOC « À COMPLÉTER PAR L'AGENCE » (Arno, 14/12/2026 : « À quoi sert ce bloc ? […] ne garde que les informations vraiment internes ; chaque
+ * ligne indique pourquoi on ne la demande pas ; le bloc n'apparaît pas s'il est vide ») — CE QU'IL Y AVAIT : chaque information interne restait dans son
+ * groupe, sans case, marquée « À compléter par l'agence » (« Entretien à prévoir » y était : il se demande désormais). DÉSORMAIS : un bloc à part, en
+ * dernier, sa phrase d'aide, et pour chaque ligne la raison.
+ */
+export const TITRE_BLOC_AGENCE = 'À compléter par l’agence';
+export const AIDE_BLOC_AGENCE = 'Informations que l’agence renseigne elle-même ; elles ne sont pas envoyées au propriétaire.';
 
 /** Le premier choix du rythme et du plafond (Arno : « par défaut une relance tous les 2 jours et 5 relances au maximum »). */
 export const RYTHME_DEFAUT = 2;
@@ -83,14 +97,26 @@ export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; ma
     }
     return r;
   };
-  return groupesRubriques([...o.manquesProprietaire, ...o.manquesBien], { famille: o.famille }).map((g) => ({
+  const agence: InfoSelecteur[] = [];
+  const groupes: GroupeSelecteur[] = groupesRubriques([...o.manquesProprietaire, ...o.manquesBien], { famille: o.famille }).map((g) => ({
     groupe: g.groupe,
     titre: g.bloc === 'identite' ? `${TITRE_IDENTITE_INTERNE} — ${o.nomProprietaire}` : g.titre,
     intitule: g.intitule,
-    sousGroupes: g.sousGroupes !== undefined
+    sousGroupes: (g.sousGroupes !== undefined
       ? g.sousGroupes.map((s) => ({ titre: s.titre, infos: infos(s.champs) }))
-      : [{ titre: null, infos: infos(g.champs) }],
-  }));
+      : [{ titre: null, infos: infos(g.champs) }])
+      // une information interne quitte son groupe pour le bloc de l'agence (avec sa raison)
+      .map((s) => {
+        for (const i of s.infos.filter((x) => !x.demandable)) {
+          const d = descripteur(i.cle);
+          agence.push({ ...i, pourquoi: d?.pourquoiAgence ?? d?.raison ?? 'Une information interne à l’agence.' });
+        }
+        return { ...s, infos: s.infos.filter((x) => x.demandable) };
+      })
+      .filter((s) => s.infos.length > 0),
+  })).filter((g) => g.sousGroupes.length > 0);
+  return agence.length === 0 ? groupes
+    : [...groupes, { groupe: 'agence', titre: TITRE_BLOC_AGENCE, intitule: null, agence: true, aide: AIDE_BLOC_AGENCE, sousGroupes: [{ titre: null, infos: agence }] }];
 }
 
 /** Les clés qui se demandent (celles des cases), dans l'ordre de la liste. PUR. */

@@ -72,7 +72,11 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     expect(posts).toEqual([]);
     expect($m('h2')?.textContent).toBe('Il manque des informations');
     // (05/12/2026) le bien principal : UN encart, « Parking loué » (situation, description et surfaces, copropriété)
-    expect($m('[data-resume-manques]')?.textContent).toContain('Parking loué : code d’accès de l’immeuble (digicode), précision d’accès, type de parking, situation du parking, surface (m²)');
+    // 🔴🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être ignoré ») un parking : son étage, son n° de place, le bâtiment, l'ascenseur ; la copropriété non
+    //    renseignée : le syndic et la dernière AGO aussi — CE QU'IL Y AVAIT : « code d'accès…, précision d'accès, type de parking, situation du parking, surface »
+    expect($m('[data-resume-manques]')?.textContent).toContain('Parking loué : étage, N° de place, bâtiment, code d’accès de l’immeuble (digicode), précision d’accès, ascenseur, '
+      + 'type de parking, situation du parking, surface (m²), le bien est-il en copropriété ?, N° de lot de copropriété, identifiant fiscal du bien, syndic (nom du cabinet), '
+      + 'dernière assemblée générale ordinaire');
     expect([...modale()!.querySelectorAll('[data-demander]')].map((c) => [(c as HTMLInputElement).dataset.demander, (c as HTMLInputElement).checked]))
       // (05/12/2026) + « Adresse et situation du bien loué » : le digicode et la précision d'accès sont désormais demandables
       // (05/12/2026) UNE case par bloc : l'encart du bien principal (situation, description, copropriété) et les caractéristiques
@@ -90,6 +94,8 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
   it('« Enregistrer et envoyer » : le bien PUIS la demande (champs envoyables encore vides seulement ; rempli dans la modale = enregistré, plus demandé) ; confirmation', async () => {
     await parkingSocle();
     await saisir($m('[data-champ="surfaceM2"] input') as HTMLInputElement, '12,5');
+    // 🔴 (Arno, 14/12/2026) le « N° de place » rempli dans la modale part avec le bien, dans sa PORTE (il n'est plus demandé)
+    await saisir($m('[data-champ="numeroPlace"] input') as HTMLInputElement, 'B12');
     // un bloc décoché : ses champs ne sont pas demandés
     await clic($m('[data-demander="bien-caracteristiques"]')!);
     await saisir($m('[data-message]') as HTMLTextAreaElement, 'Merci de votre aide.');
@@ -97,10 +103,13 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     await calmer();
     expect(posts.map((p) => [p.url, p.corps.action])).toEqual([['/api/admin/location', 'creer-bien'], ['/api/admin/location/complement', 'creer']]);
     expect((posts[0]!.corps.logement as Record<string, unknown>).surfaceM2).toBe('12,5');
+    expect((posts[0]!.corps.logement as Record<string, unknown>).porte).toBe('B12');
     expect(posts[1]!.corps).toMatchObject({ lotId: 9, destinataire: { id: 1 }, email: 'paul.dupont@exemple.test', rythmeJours: 2, relancesMax: 5, message: 'Merci de votre aide.' });
     // (05/12/2026) le digicode est demandable ; la précision d'accès ne part pas (« À demander » décochée par défaut)
     // (05/12/2026) UNE case par bloc : la précision d'accès part avec les autres
-    expect(posts[1]!.corps.champs).toEqual(['digicode', 'precisionAcces', 'parkingType', 'parkingSituation', 'copropriete', 'numLotCopro', 'idFiscal']);
+    // 🔴🔴 (Arno, 14/12/2026) + l'étage, le n° de place, le bâtiment, l'ascenseur, le syndic et la dernière AGO (voir le résumé)
+    expect(posts[1]!.corps.champs).toEqual(['etage', 'batiment', 'digicode', 'precisionAcces', 'ascenseur', 'parkingType', 'parkingSituation', 'copropriete',
+      'numLotCopro', 'idFiscal', 'syndic', 'derniereAg']);
     const succes = document.querySelector('[data-modale-issue="succes"]') as HTMLElement;
     expect(succes.querySelector('h2')?.textContent).toBe('✓ Bien enregistré — demande envoyée');
     expect(succes.textContent).toContain('Le bien est enregistré. La demande de compléments a été envoyée à Paul DUPONT <paul.dupont@exemple.test>.');

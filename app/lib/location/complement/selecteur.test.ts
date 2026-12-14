@@ -15,8 +15,9 @@ const GROUPES = groupesSelecteur({ manquesProprietaire: ['telephone'], manquesBi
 
 describe('🔴 la liste : tout ce qui manque, regroupé comme la fiche, une case par information', () => {
   it('le destinataire d’abord (« Le propriétaire — Prénom NOM »), puis l’encart du bien (« Logement loué »), puis les caractéristiques', () => {
-    expect(GROUPES.map((g) => g.titre)).toEqual(['Le propriétaire — Paul DUPONT', 'Logement loué', 'Caractéristiques complémentaires']);
-    expect(GROUPES[1]!.sousGroupes.map((s) => s.titre)).toEqual(['Situation', 'Copropriété']);
+    // 🔴🔴 (Arno, 14/12/2026) le bloc « À compléter par l'agence » en DERNIER (les charges y vont : le sous-groupe « Copropriété », vide, disparaît)
+    expect(GROUPES.map((g) => g.titre)).toEqual(['Le propriétaire — Paul DUPONT', 'Logement loué', 'Caractéristiques complémentaires', 'À compléter par l’agence']);
+    expect(GROUPES[1]!.sousGroupes.map((s) => s.titre)).toEqual(['Situation']);
   });
   it('chaque information porte sa case si elle se demande ; « paiement des charges » (organisation interne) reste listé, sans case', () => {
     const toutes = GROUPES.flatMap((g) => g.sousGroupes.flatMap((s) => s.infos));
@@ -24,6 +25,18 @@ describe('🔴 la liste : tout ce qui manque, regroupé comme la fiche, une case
     expect(toutes.find((i) => i.cle === 'chargesCopro')).toMatchObject({ demandable: false, libelle: descripteur('chargesCopro')!.libelle });
     for (const i of toutes) expect(i.demandable, i.cle).toBe(estEnvoyable(i.cle));
     expect(demandablesDe(GROUPES)).toEqual(['telephone', 'etage', 'ascenseur', 'dpeClasse']);
+  });
+  it('🔴🔴 (Arno, 14/12/2026) le bloc de l’agence : à part, sa phrase d’aide, chaque ligne dit POURQUOI ; aucun bloc s’il est vide', () => {
+    const agence = GROUPES.at(-1)!;
+    expect(agence).toMatchObject({ groupe: 'agence', agence: true, aide: 'Informations que l’agence renseigne elle-même ; elles ne sont pas envoyées au propriétaire.' });
+    expect(agence.sousGroupes[0]!.infos.map((i) => [i.cle, i.demandable, i.pourquoi])).toEqual([['chargesCopro', false, descripteur('chargesCopro')!.pourquoiAgence]]);
+    // aucune ligne de l'agence ailleurs ; sans information interne, pas de bloc
+    expect(GROUPES.slice(0, -1).flatMap((g) => g.sousGroupes.flatMap((s) => s.infos)).every((i) => i.demandable)).toBe(true);
+    expect(groupesSelecteur({ manquesProprietaire: [], manquesBien: ['etage'], famille: 'logement', nomProprietaire: 'P' }).some((g) => g.agence === true)).toBe(false);
+    // « Entretien à prévoir » : une CASE désormais (CE QU'IL Y AVAIT : une ligne « À compléter par l'agence »)
+    const e = groupesSelecteur({ manquesProprietaire: [], manquesBien: ['entretien', 'tfEcheance'], famille: 'logement', nomProprietaire: 'P' });
+    expect(demandablesDe(e)).toEqual(['entretien']);
+    expect(e.at(-1)!.sousGroupes[0]!.infos.map((i) => i.cle)).toEqual(['tfEcheance']);
   });
 });
 

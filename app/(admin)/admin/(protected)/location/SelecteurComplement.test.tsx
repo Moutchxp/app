@@ -57,10 +57,15 @@ describe('🔴 la liste : tout ce qui manque, rien de coché', () => {
     await monter();
     expect(lectures).toEqual(['/api/admin/location/complement?selecteur=1&lot=9']);
     expect($('[data-csel-bien]')?.textContent).toBe('3 rue du Port, 92400 COURBEVOIE');
-    expect([...document.querySelectorAll('[data-csel-groupe] h3')].map((h) => h.textContent)).toEqual(['Le propriétaire — Paul DUPONT', 'Logement loué', 'Caractéristiques complémentaires']);
+    // 🔴🔴 (Arno, 14/12/2026) le bloc « À compléter par l'agence », à part, en dernier
+    expect([...document.querySelectorAll('[data-csel-groupe] h3')].map((h) => h.textContent)).toEqual(['Le propriétaire — Paul DUPONT', 'Logement loué', 'Caractéristiques complémentaires',
+      'À compléter par l’agence']);
     expect(cases().map((c) => c.dataset.cselInfo)).toEqual(['telephone', 'etage', 'ascenseur', 'dpeClasse']);
     expect(cases().every((c) => !c.checked)).toBe(true);
-    expect($('[data-csel-agence="chargesCopro"]')?.textContent).toContain('À compléter par l’agence');
+    // 🔴🔴 (Arno, 14/12/2026) le bloc de l'agence : sa phrase d'aide sous le titre ; chaque ligne dit POURQUOI on ne la demande pas ; aucune case
+    expect($('[data-csel-groupe="agence"] [data-csel-aide-agence]')?.textContent).toBe('Informations que l’agence renseigne elle-même ; elles ne sont pas envoyées au propriétaire.');
+    expect($('[data-csel-groupe="agence"] [data-csel-agence="chargesCopro"] [data-csel-pourquoi-agence]')?.textContent)
+      .toBe('Qui paie les charges, l’agence ou le propriétaire : une organisation convenue avec l’agence.');
     expect($('[data-csel-agence="chargesCopro"] input')).toBeNull();
     expect($('[data-csel-compteur]')?.textContent).toBe('Aucune information demandée');
     expect(envoyer().disabled).toBe(true);

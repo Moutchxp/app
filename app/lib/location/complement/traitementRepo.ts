@@ -22,7 +22,7 @@ import { chargerConfigGestion } from '../../gestion/config';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { momentParis } from '../alerteVingt';
-import { descripteur, libelleComplet, lireCleAnnexe, validerCommentaire, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { descripteur, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
 import { ecrireAnnexe } from './annexesRepo';
@@ -48,6 +48,8 @@ export const COLONNES_BIEN: Record<string, { colonne: string; sorte: 'texte' | '
   numLotCopro: { colonne: 'num_lot_copro', sorte: 'texte' }, idFiscal: { colonne: 'id_fiscal', sorte: 'texte' }, epoqueConstruction: { colonne: 'epoque_construction', sorte: 'texte' },
   chauffage: { colonne: 'chauffage', sorte: 'texte' }, dpeClasse: { colonne: 'dpe_classe', sorte: 'texte' }, dpeDate: { colonne: 'dpe_date', sorte: 'date' },
   assurancePno: { colonne: 'assurance_pno', sorte: 'bool' }, pnoDateAnniversaire: { colonne: 'pno_date_anniversaire', sorte: 'date' },
+  // 🔴 (Arno, 14/12/2026) le n° de place d'un parking : sa « porte »
+  numeroPlace: { colonne: 'porte', sorte: 'texte' },
 };
 
 /** Une valeur normalisée, revenue en texte de formulaire (pour la revalider avec les mêmes règles). PUR. */
@@ -60,6 +62,13 @@ export function confirmesAuDepot(demandees: readonly string[], champs: Record<st
 export function versChamps(valeurs: Record<string, unknown>): Record<string, string> {
   const r: Record<string, string> = {};
   for (const [k, v] of Object.entries(valeurs)) {
+    // 🔴🔴 (14/12/2026) « Pas de digicode » d'une entrée (jamais « non » : ce serait lu comme le code NON) ; les équipements : leurs cases, ou « Aucun »
+    const type = descripteur(k)?.type;
+    if (type === 'digicode' && v === false) { r[`${k}${SUFFIXE_AUCUN}`] = '1'; continue; }
+    if (type === 'equipements' && typeof v === 'string') {
+      if (v === VALEUR_AUCUN) r[`${k}${SUFFIXE_AUCUN}`] = '1'; else for (const x of v.split(',').filter(Boolean)) r[`${k}_${x}`] = '1';
+      continue;
+    }
     if (typeof v === 'boolean') r[k] = v ? 'oui' : 'non';
     else if (typeof v === 'number' || typeof v === 'string') r[k] = String(v);
     else if (v !== null && typeof v === 'object') {

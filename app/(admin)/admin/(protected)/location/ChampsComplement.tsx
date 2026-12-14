@@ -1,6 +1,7 @@
 'use client';
 
-import { intituleAdresse, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, type DescripteurChamp } from '../../../../lib/location/complement/catalogue';
+import { intituleAdresse, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, SUFFIXE_AUCUN, type DescripteurChamp }
+  from '../../../../lib/location/complement/catalogue';
 import { ChampAdresseBan } from '../gestion/ChampAdresseBan';
 import { ListeChoix } from './ListeChoix';
 import { SaisieClavier } from '../_composants/SaisieClavier';
@@ -41,6 +42,25 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
           {aide}
         </div>
       );
+    case 'equipements': {
+      // 🔴🔴 (Arno, 14/12/2026) les équipements à entretenir : une case chacun, et « Aucun » (les mêmes pilules que la page du propriétaire)
+      const aucun = `${d.cle}${SUFFIXE_AUCUN}`;
+      return (
+        <div className="cpl-champ cpl-champ--equipements" role="group" aria-labelledby={`${id}-libelle`} data-champ={d.cle}>
+          {libelle}
+          <div className="cpl-pilules cpl-cases">
+            {(d.options ?? []).map((o) => (
+              <label key={o.valeur}><input type="checkbox" checked={val(`${d.cle}_${o.valeur}`) === '1'}
+                onChange={(e) => { onChange(`${d.cle}_${o.valeur}`, e.target.checked ? '1' : ''); if (e.target.checked) onChange(aucun, ''); }} /><span>{o.libelle}</span></label>
+            ))}
+            <label className="cpl-cases-aucun"><input type="checkbox" checked={val(aucun) === '1'}
+              onChange={(e) => { onChange(aucun, e.target.checked ? '1' : ''); if (e.target.checked) for (const o of d.options ?? []) onChange(`${d.cle}_${o.valeur}`, ''); }} />
+              <span>{LIBELLE_AUCUN_EQUIPEMENT}</span></label>
+          </div>
+          {aide}
+        </div>
+      );
+    }
     case 'liste':
       // la liste VERTE de la tuile Location (jamais de <select> natif ici) ; la page du propriétaire, sans script, garde la liste du navigateur
       return (
@@ -73,7 +93,7 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
       const extra = d.type === 'entier' ? { inputMode: 'numeric' as const, maxLength: 2 } : d.type === 'nombre' ? { inputMode: 'decimal' as const, maxLength: 12 }
         : d.type === 'email' ? { maxLength: 254 } : d.type === 'telephone' ? { maxLength: 20 } : { maxLength: d.max ?? 100 };
-      return (
+      const champ = (
         <label className="cpl-champ" htmlFor={id} data-champ={d.cle}>{libelle}
           {/* 🔴 (Arno, 05/12/2026) le clavier adapté : chiffres (+ « ABC »), téléphone, ou notre pavé « 0-9 + A-F » (digicode, porte, place) */}
           {sorteConfirmation(d.cle) === 'etage' ? (
@@ -86,6 +106,16 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
           {aide}
         </label>
       );
+      if (d.type !== 'digicode') return champ;
+      // 🔴🔴 (Arno, 14/12/2026) le digicode d'UNE entrée : le code, OU « Pas de digicode » (la case hors du libellé du champ)
+      const aucun = `${d.cle}${SUFFIXE_AUCUN}`;
+      return (
+        <div className="cpl-digicode-entree" data-digicode-entree={d.cle}>
+          {champ}
+          <label className="cpl-aucun"><input type="checkbox" checked={val(aucun) === '1'}
+            onChange={(e) => { onChange(aucun, e.target.checked ? '1' : ''); if (e.target.checked) onChange(d.cle, ''); }} /> <span>{LIBELLE_PAS_DE_DIGICODE}</span></label>
+        </div>
+      );
     }
   }
 }
@@ -93,6 +123,9 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
 /** Une valeur saisie pour ce champ (une adresse : CHOISIE dans la liste, ses trois parties posées) ? PUR. */
 export function champRempli(d: DescripteurChamp, valeurs: Readonly<Record<string, string>>): boolean {
   if (d.type === 'adresse') return valeurs[`${d.cle}_choisie`] === '1' && PARTIES_ADRESSE.every((p) => (valeurs[`${d.cle}_${p}`] ?? '').trim() !== '');
+  // 🔴 (14/12/2026) « Pas de digicode » / « Aucun » comptent pour une réponse ; les équipements : au moins une case
+  if (valeurs[`${d.cle}${SUFFIXE_AUCUN}`] === '1') return true;
+  if (d.type === 'equipements') return (d.options ?? []).some((o) => valeurs[`${d.cle}_${o.valeur}`] === '1');
   return (valeurs[d.cle] ?? '').trim() !== '';
 }
 

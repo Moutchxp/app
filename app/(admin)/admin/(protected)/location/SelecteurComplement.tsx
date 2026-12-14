@@ -197,8 +197,10 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                 <span className="csel-compteur" aria-live="polite" data-csel-compteur>{libelleCompteur(casesCochees(groupes, cochees))}</span>
               </div>
               {groupes.map((g) => (
-                <section key={g.groupe} className="cpl-bloc csel-bloc" data-csel-groupe={g.groupe}>
+                <section key={g.groupe} className={`cpl-bloc csel-bloc${g.agence === true ? ' csel-bloc--agence' : ''}`} data-csel-groupe={g.groupe}>
                   <h3>{g.intitule !== null ? <span className="cpl-intitule-bloc"><span aria-hidden="true">◆ </span>{g.intitule}</span> : g.titre}</h3>
+                  {/* 🔴🔴 (Arno, 14/12/2026) le bloc de l'agence : sa phrase d'aide sous le titre ; chaque ligne dit pourquoi on ne la demande pas */}
+                  {g.aide !== undefined && <p className="csel-aide-agence" data-csel-aide-agence>{g.aide}</p>}
                   {g.sousGroupes.map((s, k) => (
                     <div key={`${g.groupe}-${k}`} className={s.titre !== null ? 'cpl-sous-groupe' : undefined}>
                       {s.titre !== null && <p className="cpl-sous-groupe-titre">{s.titre}</p>}
@@ -211,7 +213,8 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                                 <span>{morceauxInfo(i).map((m, n) => (m.rouge ? <span key={n} className="csel-rouge">{m.texte}</span> : <span key={n}>{m.texte}</span>))}</span>
                               </label>
                             ) : (
-                              <span className="csel-info csel-info--agence" data-csel-agence={i.cle}><span>{i.libelle}</span><small>À compléter par l’agence</small></span>
+                              <span className="csel-info csel-info--agence" data-csel-agence={i.cle}><span>{i.libelle}</span>
+                                <small data-csel-pourquoi-agence>{i.pourquoi ?? 'À compléter par l’agence'}</small></span>
                             )}
                           </li>
                         ))}
@@ -276,8 +279,10 @@ export const CSS_SELECTEUR_COMPLEMENT = `
 .csel-infos{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:4px 16px}
 .csel-info{display:flex;align-items:center;gap:10px;min-height:44px;line-height:1.3;cursor:pointer;color:var(--color-svv-ink)}
 .csel-info input{flex:0 0 auto;width:22px;height:22px;margin:0;accent-color:var(--color-svv-red)}
-.csel-info--agence{cursor:default;flex-wrap:wrap;gap:2px 10px;color:var(--color-svv-muted)}
-.csel-info--agence small{font-weight:700}
+.csel-info--agence{cursor:default;flex-direction:column;align-items:flex-start;gap:2px;color:var(--color-svv-ink)}
+.csel-info--agence small{font-weight:400;color:var(--color-svv-muted);line-height:1.35}
+.csel-bloc--agence{border-style:dashed}
+.csel-aide-agence{margin:0 0 6px;color:var(--color-svv-muted);font-size:.92rem;line-height:1.4}
 .csel-rouge{color:var(--color-svv-red);font-weight:700}
 .csel-ouvertes,.csel-envoyee{border-radius:14px;padding:12px 16px;border:1px solid var(--color-svv-line);background:var(--color-svv-surface)}
 .csel-ouvertes p,.csel-envoyee p{margin:0 0 6px}

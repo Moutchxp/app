@@ -10,7 +10,8 @@
  * d'adresse, claviers), autorisés par leur empreinte (CSP).
  */
 import { createHash } from 'node:crypto';
-import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, type DescripteurChamp } from './catalogue';
+import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees,
+  rubriquesParBloc, SUFFIXE_AUCUN, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
 import { ACCEPT_PIECE, AIDE_PIECE, clesAvecPiece, libellePiece, PREFIXE_CHAMP_PIECE } from './pieces';
 import { avecBascule, clavierDuChamp, CSS_CLAVIERS, MOTS_PAVE, TOUCHES_PAVE, type Clavier } from '../claviers';
@@ -48,6 +49,14 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}<select id="${id}" name="${d.cle}"><option value="">— Choisir —</option>`
         + (d.options ?? []).map((o) => `<option value="${echapper(o.valeur)}"${val(d.cle) === o.valeur ? ' selected' : ''}>${echapper(o.libelle)}</option>`).join('')
         + `</select>${aide}${msg}</label>`;
+    case 'equipements': {
+      // 🔴🔴 (Arno, 14/12/2026) « Le logement comporte-t-il des équipements à entretenir […] ? », avec cases et « Aucun » (une case = un nom à elle)
+      const nomAucun = `${d.cle}${SUFFIXE_AUCUN}`;
+      return `<div class="${classe} cpl-champ--equipements" role="group" aria-labelledby="${id}-libelle" data-champ="${d.cle}">${libelle}<div class="cpl-pilules cpl-cases">`
+        + (d.options ?? []).map((o) => `<label><input type="checkbox" name="${d.cle}_${echapper(o.valeur)}" value="1"${val(`${d.cle}_${o.valeur}`) === '1' ? ' checked' : ''}><span>${echapper(o.libelle)}</span></label>`).join('')
+        + `<label class="cpl-cases-aucun"><input type="checkbox" name="${nomAucun}" value="1"${val(nomAucun) === '1' ? ' checked' : ''}><span>${echapper(LIBELLE_AUCUN_EQUIPEMENT)}</span></label>`
+        + `</div>${aide}${msg}</div>`;
+    }
     case 'adresse': {
       // 🔴🔴 (Arno, 05/12/2026) l'AUTO-COMPLÉTION obligatoire : on cherche, on CHOISIT une suggestion de la Base Adresse Nationale (par notre relais) ;
       // les trois parties et la signature du choix partent en champs cachés ; une saisie libre ne part pas. L'intitulé ROUGE dit de quelle adresse il s'agit.
@@ -67,7 +76,7 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
       const extra = d.type === 'entier' ? ' maxlength="2"' : d.type === 'nombre' ? ' maxlength="12"'
         : d.type === 'email' ? ' maxlength="254" autocomplete="email"' : d.type === 'telephone' ? ' maxlength="20" autocomplete="tel"'
-        : d.type === 'texte' ? ` maxlength="${d.max ?? 100}"` : '';
+        : d.type === 'texte' || d.type === 'digicode' ? ` maxlength="${d.max ?? 100}"` : '';
       // 🔴🔴 (Arno, 05/12/2026) l'étage et le digicode : une valeur inhabituelle se CONFIRME (modale du script ; sans script, la case « Je confirme »)
       const sorte = sorteConfirmation(d.cle);
       const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}${sorte !== null ? ` data-confirmer="${sorte}"` : ''}`);
@@ -79,7 +88,12 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       // la case est HORS du libellé du champ (un clic sur elle ne doit pas donner le focus au champ)
       // 🔴 (Arno, 05/12/2026) l'étage : le bouton rapide « RDC », à côté du champ (sans passer par le clavier)
       const ligne = sorte === 'etage' ? `<span class="cpl-etage-ligne">${saisie}<button type="button" class="cpl-rdc" data-rdc-pour="${id}" aria-label="Rez-de-chaussée">${ETAGE_RDC}</button></span>` : saisie;
-      return `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}${ligne}${aide}${msg}</label>${confirmation}`;
+      const champ = `<label class="${classe}" for="${id}" data-champ="${d.cle}">${libelle}${ligne}${aide}${msg}</label>${confirmation}`;
+      // 🔴🔴 (Arno, 14/12/2026) le digicode d'UNE entrée : le code, OU la case « Pas de digicode » (hors du libellé du champ)
+      if (d.type !== 'digicode') return champ;
+      const nomAucun = `${d.cle}${SUFFIXE_AUCUN}`;
+      return `<div class="cpl-digicode-entree" data-digicode-entree="${d.cle}">${champ}<label class="cpl-aucun"><input type="checkbox" name="${nomAucun}" value="1"`
+        + `${val(nomAucun) === '1' ? ' checked' : ''}> <span>${echapper(LIBELLE_PAS_DE_DIGICODE)}</span></label></div>`;
     }
   }
 }

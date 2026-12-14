@@ -12,11 +12,12 @@ import {
   CHAUFFAGES, CLASSES_DPE, DPE_NON_SOUMIS, EPOQUES_CONSTRUCTION, LIBELLE_DPE_NON_SOUMIS, LIBELLE_SITUATION_PARKING, LIBELLE_TYPE_LOCAL,
   LIBELLE_TYPE_LOGEMENT, LIBELLE_TYPE_PARKING, SITUATIONS_PARKING, TYPES_LOCAL, TYPES_LOGEMENT, TYPES_PARKING, type Famille,
 } from '../bienComplet';
-import { aConfirmer, motifConfirmationPage, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
+import { aConfirmer, estCleDigicodeEntree, motifConfirmationPage, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { lireSurface } from '../../nombres/decimal';
 import { lireCleEntretien, nomEntretien } from './pieces';
 
-export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse';
+/** 🔴 (Arno, 14/12/2026) `digicode` : le code d'UNE entrée, ou « Pas de digicode » ; `equipements` : des cases (chaudière, ramonage…) et « Aucun ». */
+export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse' | 'digicode' | 'equipements';
 export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
 export type CibleChamp = 'bien' | 'proprietaire' | 'annexe';
 
@@ -52,6 +53,10 @@ export interface DescripteurChamp {
   /** Le champ peut-il être demandé au propriétaire ? (`raison` dit pourquoi, dans le tableau du § 2) */
   envoyable: boolean;
   raison: string;
+  /** 🔴 (Arno, 14/12/2026) la question telle que la page du PROPRIÉTAIRE la pose (absente : l'intitulé) */
+  question?: string;
+  /** 🔴🔴 (Arno, 14/12/2026 : « chaque ligne indique pourquoi on ne la demande pas ») le bloc « À compléter par l'agence » : la phrase de cette ligne */
+  pourquoiAgence?: string;
 }
 
 /** Le titre des blocs, dans l'ordre du formulaire (l'identité du propriétaire d'abord). */
@@ -84,7 +89,21 @@ export function morceauxLibelle(libelle: string): { texte: string; rouge: boolea
   return libelle.split(/(ordinaire)/).filter((x) => x !== '').map((x) => ({ texte: x, rouge: x === 'ordinaire' }));
 }
 /** L'intitulé sur la page du propriétaire (« (si concerné) » pour les champs qui ne concernent pas tous les biens). PUR. */
-export const libellePage = (d: Pick<DescripteurChamp, 'libelle' | 'siConcerne'>): string => (d.siConcerne === true ? `${d.libelle} (si concerné)` : d.libelle);
+export const libellePage = (d: Pick<DescripteurChamp, 'libelle' | 'siConcerne' | 'question'>): string =>
+  (d.question !== undefined ? d.question : d.siConcerne === true ? `${d.libelle} (si concerné)` : d.libelle);
+
+/**
+ * ══ 🔴🔴 (Arno, 14/12/2026) « Entretien à prévoir devient demandable, formulé pour le propriétaire » — les ÉQUIPEMENTS proposés en cases (et « Aucun »).
+ * Écrits au « Valider » par le module Entretiens : une ligne par équipement (chaudière, ramonage, ou un entretien NOMMÉ), sa date demandée ensuite. ══ */
+export const EQUIPEMENTS: readonly Option[] = [
+  { valeur: 'chaudiere', libelle: 'Chaudière' }, { valeur: 'ramonage', libelle: 'Ramonage (cheminée, conduit)' },
+  { valeur: 'climatisation', libelle: 'Climatisation' }, { valeur: 'vmc', libelle: 'VMC' },
+];
+export const VALEUR_AUCUN = 'aucun';
+export const LIBELLE_AUCUN_EQUIPEMENT = 'Aucun équipement à entretenir';
+export const LIBELLE_PAS_DE_DIGICODE = 'Pas de digicode à cette entrée';
+/** Le suffixe du champ « Pas de digicode » / « Aucun » d'une rubrique (`<clé>_aucun` = « 1 »). */
+export const SUFFIXE_AUCUN = '_aucun';
 
 export const CATALOGUE: readonly DescripteurChamp[] = [
   // ── Le propriétaire ──
@@ -95,9 +114,12 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
   { cle: 'telephone', libelle: 'Téléphone', bloc: 'identite', cible: 'proprietaire', type: 'telephone', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’un numéro.' },
   { cle: 'email', libelle: 'E-mail', bloc: 'identite', cible: 'proprietaire', type: 'email', envoyable: true, raison: 'Ajouté à la fiche, jamais à la place d’une adresse.' },
   // ── Adresse et situation du bien loué ──
-  { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 10, aide: 'Un nombre (par exemple 3 ou -1), ou RDC.', envoyable: true, raison: 'Texte court.' },
+  // 🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être ignoré ») l'étage, l'ascenseur et le n° de place d'un PARKING aussi (la fiche les montre)
+  { cle: 'etage', libelle: 'Étage', bloc: 'situation', cible: 'bien', type: 'texte', max: 10, aide: 'Un nombre (par exemple 3 ou -1), ou RDC.', envoyable: true, raison: 'Texte court.' },
   // 🔴 (Arno, 05/12/2026 : « tout ce qui manque doit pouvoir être demandé ») le n° de porte du logement / local
   { cle: 'porte', libelle: LIBELLE_PORTE, bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', max: 20, aide: 'Par exemple : 12, B, gauche.', envoyable: true, raison: 'Texte court.' },
+  { cle: 'numeroPlace', libelle: 'N° de place', bloc: 'situation', cible: 'bien', familles: ['parking'], type: 'texte', max: 20, aide: 'Par exemple : 12, B3.', envoyable: true,
+    raison: 'Texte court (le « N° de porte » de la fiche d’un parking).' },
   // 🔴 (Arno, 05/12/2026) données de l'IMMEUBLE : demandables, jamais recopiées (« À valider », écrites au « Valider »)
   { cle: 'batiment', libelle: 'Bâtiment', bloc: 'situation', cible: 'bien', type: 'texte', max: 40, aide: 'Par exemple : A, B, Bâtiment 2.', aValiderToujours: true,
     envoyable: true, raison: 'Registre de l’immeuble : à valider (relié au bâtiment de la copropriété).' },
@@ -108,7 +130,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     envoyable: true, raison: 'Registre des digicodes de l’immeuble : à valider (jamais à la place d’un code connu).' },
   { cle: 'precisionAcces', libelle: 'Précision d’accès', bloc: 'situation', cible: 'bien', type: 'texte', max: 200, aide: 'Par exemple : porte au fond de la cour.',
     siConcerne: true, envoyable: true, raison: 'Texte de 200 car. ; « (si concerné) » sur la page du propriétaire.' },
-  { cle: 'ascenseur', libelle: 'Ascenseur', bloc: 'situation', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
+  { cle: 'ascenseur', libelle: 'Ascenseur', bloc: 'situation', cible: 'bien', type: 'ouiNon', options: OUI_NON, envoyable: true, raison: 'Oui / Non.' },
   // ── Le bien ──
   { cle: 'typeLogement', libelle: 'Type de logement', bloc: 'bien', cible: 'bien', familles: ['logement'], type: 'liste',
     options: opts(TYPES_LOGEMENT, LIBELLE_TYPE_LOGEMENT), envoyable: true, raison: 'Liste fermée.' },
@@ -137,7 +159,7 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     raison: 'Commune à l’immeuble : à valider.' },
   { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'liste',
     options: [{ valeur: 'proprietaire', libelle: 'Propriétaire' }, { valeur: 'agence', libelle: 'Agence' }], envoyable: false,
-    raison: 'Organisation interne (agence / propriétaire).' },
+    raison: 'Organisation interne (agence / propriétaire).', pourquoiAgence: 'Qui paie les charges, l’agence ou le propriétaire : une organisation convenue avec l’agence.' },
   // ── Caractéristiques complémentaires ──
   { cle: 'epoqueConstruction', libelle: 'Époque de construction', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'liste',
     options: opts(EPOQUES_CONSTRUCTION), rangee: 'construction', envoyable: true, raison: 'Liste fermée.' },
@@ -158,8 +180,16 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     aValiderToujours: true, envoyable: true, raison: 'Montant en euros : à valider avec son année.' },
   { cle: 'taxeFonciereAnnee', libelle: 'Taxe foncière : année de l’avis', bloc: 'caracteristiques', cible: 'bien', type: 'annee', rangee: 'taxe',
     aValiderToujours: true, envoyable: true, raison: 'Année de l’avis : à valider avec le montant.' },
-  { cle: 'entretien', libelle: 'Entretien à prévoir', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'texte', envoyable: false,
-    raison: 'PLUS TARD (Arno, 05/12/2026) : liste structurée (chaudière, ramonage, dates, périodicités), à compléter par l’agence.' },
+  // 🔴 (Arno, 14/12/2026) l'échéance du suivi annuel de la taxe foncière (« date anniversaire » de la fiche) : jamais demandée, dite dans le bloc de l'agence
+  { cle: 'tfEcheance', libelle: 'Taxe foncière : échéance du suivi annuel', bloc: 'caracteristiques', cible: 'bien', type: 'date', envoyable: false,
+    raison: 'Rappel annuel de l’agence (date anniversaire et périodicité de la fiche).',
+    pourquoiAgence: 'La date du rappel annuel de l’agence : elle se règle d’après l’avis de taxe foncière, sans le propriétaire.' },
+  // 🔴🔴 (Arno, 14/12/2026) « « Entretien à prévoir » devient demandable, formulé pour le propriétaire » — CE QU'IL Y AVAIT : jamais demandé (« À compléter par
+  //    l'agence »). Des cases et « Aucun » ; écrit au « Valider » par le module Entretiens (une ligne par équipement, sa date demandée ensuite).
+  { cle: 'entretien', libelle: 'Entretien à prévoir (équipements à entretenir)', bloc: 'caracteristiques', cible: 'bien', familles: LOGEMENT_LOCAL, type: 'equipements',
+    options: EQUIPEMENTS, question: 'Le logement comporte-t-il des équipements à entretenir (chaudière, ramonage, climatisation, VMC…) ?',
+    aide: 'Cochez chaque équipement, ou « Aucun ».', aValiderToujours: true, envoyable: true,
+    raison: 'Cases et « Aucun » : écrit au « Valider » par le module Entretiens (une ligne par équipement ; sa date se demande ensuite).' },
 ];
 
 const PAR_CLE = new Map(CATALOGUE.map((d) => [d.cle, d]));
@@ -220,6 +250,56 @@ function descripteurEntretien(cle: string): DescripteurChamp | undefined {
     raison: 'Date passée ; l’attestation (facultative) range le justificatif dans le module Entretiens et le Drive.' };
 }
 
+/* ══ 🔴🔴 LE DIGICODE DE CHAQUE ENTRÉE (Arno, 14/12/2026 : « le digicode devient demandable (un code par entrée affichée sur la fiche, ou « pas de
+   digicode ») ») ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   CE QU'IL Y AVAIT : UN champ « digicode » (un code pour tout l'immeuble, « pas de code » dans les commentaires), compté connu dès qu'un code de
+   l'immeuble l'était — une autre entrée sans code n'était jamais demandée. DÉSORMAIS : une rubrique par entrée sans code sur la fiche (la porte de
+   l'adresse, chaque bâtiment), un code OU « Pas de digicode » ; jamais à la place d'un code connu (écrit au « Valider », première valeur). */
+/** La clé d'une entrée : `null` = la porte de l'adresse (`digicode_commun`) ; sinon la clé du bâtiment (`cleBatiment`), réduite à `[a-z0-9_]`. PUR. */
+export function cleDigicodeEntree(batimentCle: string | null): string {
+  if (batimentCle === null) return 'digicode_commun';
+  const slug = batimentCle.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '').slice(0, 50);
+  return slug === '' ? 'digicode_commun' : `digicode_b_${slug}`;
+}
+/** Une clé d'entrée lue : `{ batiment: null }` la porte de l'adresse ; `{ batiment: <slug> }` un bâtiment ; sinon `null`. PUR. */
+export function lireCleDigicodeEntree(cle: string): { batiment: string | null } | null {
+  if (!estCleDigicodeEntree(cle)) return null;
+  return cle === 'digicode_commun' ? { batiment: null } : { batiment: cle.slice('digicode_b_'.length) };
+}
+/** Ce que la fiche sait d'une entrée (la porte de l'adresse, un bâtiment) : sa valeur EN VIGUEUR, les valeurs à arbitrer, un changement prévu. */
+export interface EntreeDigicodeLue {
+  digicode: boolean | null; code: string | null;
+  etat?: { valeur: { digicode: boolean | null; code: string | null } | null; aArbitrer?: readonly unknown[]; aVenir?: readonly unknown[] };
+}
+/**
+ * 🔴🔴 (Arno, 14/12/2026) LES ENTRÉES SANS CODE de la fiche du bien (la porte de l'adresse, puis chaque bâtiment qu'elle montre — ceux du registre de
+ * l'adresse aussi) → leurs clés. Connue : un code, ou « pas de digicode ». Jamais demandée : une entrée À ARBITRER (des valeurs divergentes : l'agence
+ * tranche) ou dont un changement est déjà prévu. PUR.
+ */
+export function clesDigicodesManquants(o: { commun: EntreeDigicodeLue; batiments: readonly (EntreeDigicodeLue & { cle: string })[]; connus?: readonly { cle: string }[] }): string[] {
+  const inconnue = (x: EntreeDigicodeLue): boolean => {
+    if ((x.etat?.aArbitrer?.length ?? 0) > 0 || (x.etat?.aVenir?.length ?? 0) > 0) return false;
+    const v = x.etat !== undefined ? x.etat.valeur : { digicode: x.digicode, code: x.code };
+    return v === null || (v.digicode !== false && (v.code ?? '').trim() === '');
+  };
+  const r: string[] = [];
+  if (inconnue(o.commun)) r.push(cleDigicodeEntree(null));
+  const vus = new Set<string>();
+  for (const b of o.batiments) { vus.add(b.cle); if (inconnue(b)) r.push(cleDigicodeEntree(b.cle)); }
+  for (const c of o.connus ?? []) if (!vus.has(c.cle)) { vus.add(c.cle); r.push(cleDigicodeEntree(c.cle)); }
+  return [...new Set(r)];
+}
+/** L'intitulé d'un bâtiment d'après sa clé réduite (« a » → « A », « tour_nord » → « TOUR NORD »). PUR. */
+export const libelleBatimentDeCle = (slug: string): string => slug.replace(/_/g, ' ').toLocaleUpperCase('fr-FR');
+function descripteurDigicodeEntree(cle: string): DescripteurChamp | undefined {
+  const e = lireCleDigicodeEntree(cle);
+  if (e === null) return undefined;
+  return { cle, libelle: e.batiment === null ? 'Digicode — porte d’entrée de l’immeuble' : `Digicode — bâtiment ${libelleBatimentDeCle(e.batiment)}`,
+    bloc: 'situation', cible: 'bien', type: 'digicode', max: 15, aValiderToujours: true, envoyable: true,
+    aide: 'Le code de cette porte ; s’il n’y en a pas, cochez « Pas de digicode ».',
+    raison: 'Registre des digicodes de l’immeuble : à valider, première valeur de cette entrée (jamais à la place d’un code connu).' };
+}
+
 export function intituleAdresse(cle: string): string {
   const d = PAR_CLE.get(cle) ?? descripteurAnnexe(cle);
   if (d?.intitule) return d.intitule;
@@ -229,7 +309,7 @@ export function intituleAdresse(cle: string): string {
   if (annexe !== null) return annexe[1] ? `Annexe — ${TYPES_ANNEXE_INTITULE[annexe[1].toLowerCase()] ?? annexe[1]}` : 'Annexe';
   return d?.libelle ?? 'Adresse';
 }
-export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle) ?? descripteurAnnexe(cle) ?? descripteurEntretien(cle);
+export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle) ?? descripteurAnnexe(cle) ?? descripteurEntretien(cle) ?? descripteurDigicodeEntree(cle);
 /** Les clés FIXES envoyables (une clé d'annexe l'est aussi : voir `estEnvoyable`). */
 export const CLES_ENVOYABLES: ReadonlySet<string> = new Set(CATALOGUE.filter((d) => d.envoyable).map((d) => d.cle));
 /** Le libellé d'une rubrique hors de son bloc (historique du bien, journal) : une rubrique d'annexe dit de quelle annexe il s'agit. PUR. */
@@ -238,7 +318,8 @@ export function libelleComplet(cle: string): string {
   const d = descripteur(cle);
   return a !== null && d !== undefined ? `${intituleAnnexe(a.categorie)} : ${d.libelle}` : d?.libelle ?? cle;
 }
-export const estEnvoyable = (cle: string): boolean => CLES_ENVOYABLES.has(cle) || descripteurAnnexe(cle) !== undefined || descripteurEntretien(cle) !== undefined;
+export const estEnvoyable = (cle: string): boolean => CLES_ENVOYABLES.has(cle) || descripteurAnnexe(cle) !== undefined || descripteurEntretien(cle) !== undefined
+  || descripteurDigicodeEntree(cle) !== undefined;
 
 /** Les sous-champs d'une adresse (noms des champs du formulaire public : `<cle>_<partie>`). */
 export const PARTIES_ADRESSE = ['voie', 'codePostal', 'commune'] as const;
@@ -254,6 +335,9 @@ export interface EtatBien {
   idFiscal?: unknown; syndic?: unknown; chargesCopro?: unknown; batiment?: unknown; escalier?: unknown; digicode?: unknown; precisionAcces?: unknown;
   surfaceExterieureM2?: unknown; derniereAg?: unknown; taxeFonciereMontant?: unknown; taxeFonciereAnnee?: unknown; epoqueConstruction?: unknown; chauffage?: unknown; dpeClasse?: unknown; dpeDate?: unknown;
   assurancePno?: unknown; pnoDateAnniversaire?: unknown; entretien?: unknown;
+  /** 🔴 (14/12/2026) le n° de place d'un parking (la colonne « porte ») ; l'échéance du suivi annuel de la taxe foncière — ABSENTE (`undefined`) : non lue,
+   *  rien n'en est compté (le formulaire « Nouveau bien » ne la porte pas) */
+  numeroPlace?: unknown; tfEcheance?: unknown;
 }
 /** Ce qu'on sait du propriétaire. */
 export interface EtatProprietaire { prenom?: unknown; adresse?: unknown; telephones: number; emails: number }
@@ -276,8 +360,13 @@ export function manquesBien(b: EtatBien): string[] {
     if (d.cible !== 'bien') continue;
     if (d.familles !== undefined && (famille === null || !d.familles.includes(famille))) continue;
     // Les champs conditionnels : demandés tant que la condition n'est pas fausse (le propriétaire peut répondre aux deux d'un coup).
-    if ((d.cle === 'numLotCopro' || d.cle === 'syndic' || d.cle === 'chargesCopro') && copro === false) continue;
-    if ((d.cle === 'syndic' || d.cle === 'chargesCopro' || d.cle === 'derniereAg' || d.cle === 'batiment' || d.cle === 'escalier') && copro !== true) continue;
+    // 🔴🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être ignoré ») CE QU'IL Y AVAIT : syndic, dernière AG et bâtiment n'étaient comptés qu'en
+    //    copropriété CONFIRMÉE — une copropriété non renseignée les taisait. Désormais : tant que la copropriété n'est pas « Non ».
+    if ((d.cle === 'numLotCopro' || d.cle === 'syndic' || d.cle === 'chargesCopro' || d.cle === 'derniereAg' || d.cle === 'batiment') && copro === false) continue;
+    // « Paiement des charges » : la fiche le montre quelle que soit la copropriété (sa portée, `avecCharges`) — compté tant qu'elle n'est pas « Non » (une ligne
+    //    de l'agence, jamais demandée) ; « Escalier » : retiré du formulaire depuis la 478, compté en copropriété confirmée seulement (comme avant)
+    if (d.cle === 'escalier' && copro !== true) continue;
+    if (d.cle === 'tfEcheance' && b.tfEcheance === undefined) continue;
     if (d.cle === 'pnoDateAnniversaire' && pno === false) continue;
     if (d.cle === 'dpeDate' && b.dpeClasse === DPE_NON_SOUMIS) continue;
     const v = (b as unknown as Record<string, unknown>)[d.cle];
@@ -310,6 +399,11 @@ export function ordonner(cles: readonly string[]): string[] {
       const caract = CATALOGUE.findIndex((d) => d.bloc === 'caracteristiques');
       return [caract - 0.5, a.repere.padStart(16, '0'), CHAMPS_ANNEXE.indexOf(a.champ)];
     }
+    // 🔴 (14/12/2026) le digicode d'une entrée : à la place du champ « digicode » (la porte de l'adresse, puis les bâtiments) ; la date d'un entretien : après
+    //    « Entretien à prévoir » — CE QU'IL Y AVAIT : hors du catalogue, rangés en TÊTE de leur bloc
+    const e = lireCleDigicodeEntree(c);
+    if (e !== null) return [CATALOGUE.findIndex((d) => d.cle === 'digicode'), e.batiment ?? '', e.batiment === null ? 0 : 1];
+    if (lireCleEntretien(c) !== null) return [CATALOGUE.findIndex((d) => d.cle === 'entretien') + 0.5, c, 0];
     return [CATALOGUE.findIndex((d) => d.cle === c), '', 0];
   };
   return [...new Set(cles)].sort((x, y) => {
@@ -406,6 +500,19 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
       if (!/^[+0-9 ().-]{8,20}$/.test(t) || (t.match(/\d/g) ?? []).length < 8) return { ok: false, motif: 'Un numéro de téléphone valide.' };
       return { ok: true, valeur: t };
     }
+    case 'digicode': {
+      // 🔴 (14/12/2026) le code d'UNE entrée (« Pas de digicode » arrive par `<clé>_aucun`, lu par `validerReponse`)
+      const code = t.replace(/\s+/g, '');
+      if (!/^[A-Za-z0-9#*]{1,15}$/.test(code)) return { ok: false, motif: 'Le code : chiffres, lettres, # ou * (15 au plus).' };
+      return { ok: true, valeur: code.toLocaleUpperCase('fr-FR') };
+    }
+    case 'equipements': {
+      // « aucun », ou des équipements de la liste, séparés par des virgules (dans l'ordre de la liste, sans doublon)
+      if (t === VALEUR_AUCUN) return { ok: true, valeur: VALEUR_AUCUN };
+      const voulus = t.split(',').map((x) => x.trim()).filter((x) => x !== '');
+      if (voulus.length === 0 || voulus.some((x) => !(d.options ?? []).some((o) => o.valeur === x))) return { ok: false, motif: 'Cochez des équipements de la liste, ou « Aucun ».' };
+      return { ok: true, valeur: (d.options ?? []).filter((o) => voulus.includes(o.valeur)).map((o) => o.valeur).join(',') };
+    }
     case 'texte': {
       if (t.length > (d.max ?? 100)) return { ok: false, motif: `${d.max ?? 100} caractères au plus.` };
       if (d.cle === 'digicode' && !/^[A-Za-z0-9#*]{1,15}$/.test(t.replace(/\s+/g, ''))) return { ok: false, motif: 'Le code : chiffres, lettres, # ou *.' };
@@ -430,6 +537,9 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
     if (d === undefined || !d.envoyable) continue;
     // une adresse : ses trois parties et la SIGNATURE de la suggestion choisie (vérifiée par la page publique avant le dépôt)
     if (d.type === 'adresse') { for (const p of PARTIES_ADRESSE) permis.add(`${c}_${p}`); permis.add(`${c}_signature`); }
+    // 🔴 (14/12/2026) le digicode d'une entrée : le code, et la case « Pas de digicode » ; les équipements : une case chacun, et « Aucun »
+    else if (d.type === 'digicode') { permis.add(c); permis.add(`${c}${SUFFIXE_AUCUN}`); }
+    else if (d.type === 'equipements') { for (const o of d.options ?? []) permis.add(`${c}_${o.valeur}`); permis.add(`${c}${SUFFIXE_AUCUN}`); }
     else permis.add(c);
     // 🔴 (Arno, 05/12/2026) la confirmation d'un étage ou d'un digicode inhabituel
     if (sorteConfirmation(c) !== null) permis.add(`${c}${SUFFIXE_CONFIRME}`);
@@ -454,6 +564,24 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
       if (voie.length > 200 || commune.length > 100) { erreurs[c] = 'Adresse trop longue.'; continue; }
       if (!/^\d{5}$/.test(cp)) { erreurs[c] = 'Le code postal compte 5 chiffres.'; continue; }
       valeurs[c] = { voie, codePostal: cp, commune };
+      continue;
+    }
+    if (d.type === 'digicode') {
+      const aucun = champs[`${c}${SUFFIXE_AUCUN}`] === '1';
+      const code = (champs[c] ?? '').trim();
+      if (aucun && code !== '') { erreurs[c] = 'Indiquez le code, OU cochez « Pas de digicode » (pas les deux).'; continue; }
+      if (aucun) { valeurs[c] = false; continue; }
+      if (code === '') continue;
+      const v = validerValeur(d, code, aujourdhui, champs[`${c}${SUFFIXE_CONFIRME}`] === '1');
+      if (v.ok) valeurs[c] = v.valeur; else erreurs[c] = v.motif;
+      continue;
+    }
+    if (d.type === 'equipements') {
+      const aucun = champs[`${c}${SUFFIXE_AUCUN}`] === '1';
+      const coches = (d.options ?? []).filter((o) => champs[`${c}_${o.valeur}`] === '1').map((o) => o.valeur);
+      if (aucun && coches.length > 0) { erreurs[c] = 'Cochez des équipements, OU « Aucun » (pas les deux).'; continue; }
+      if (!aucun && coches.length === 0) continue;
+      valeurs[c] = aucun ? VALEUR_AUCUN : coches.join(',');
       continue;
     }
     const brut = champs[c];

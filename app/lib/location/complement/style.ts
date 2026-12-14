@@ -86,5 +86,12 @@ export const CSS_CHAMPS_COMPLEMENT = `
   .cplm-champ:not(:has(.cpl-champ--adresse)) > .cpl-champ{display:contents}
 }
 @media (min-width:640px){ .cpl-adresse{grid-template-columns:2fr 1fr 1.4fr} }
+/* 🔴🔴 (Arno, 14/12/2026) le digicode d'UNE entrée (le code, ou la case « Pas de digicode ») ; les équipements à entretenir (des cases en pilules, et
+   « Aucun »), sur toute la largeur du bloc */
+.cpl-digicode-entree{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cpl-aucun{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin:0;font-weight:600;color:var(--color-svv-ink);cursor:pointer}
+.cpl-aucun input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--color-svv-red)}
+.cpl-grille > .cpl-champ--equipements,.cpl-grille > * > .cpl-champ--equipements{grid-column:1/-1}
+.cpl-cases .cpl-cases-aucun span{border-style:dashed}
 `;
 

@@ -6,8 +6,12 @@ const JOUR = '2026-12-05';
 
 describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
   it('organisation interne : statut, mandat, paiement des charges, entretien (plus tard), commentaire, propriétaires — jamais envoyables', () => {
-    // 🔴 (Arno, 05/12/2026) le syndic est désormais demandable (« À valider ») ; l'entretien reste « plus tard »
-    for (const cle of ['chargesCopro', 'entretien']) expect(CLES_ENVOYABLES.has(cle)).toBe(false);
+    // 🔴 (Arno, 05/12/2026) le syndic est désormais demandable (« À valider ») ; 🔴🔴 (Arno, 14/12/2026) l'entretien AUSSI (« « Entretien à prévoir » devient
+    //    demandable, formulé pour le propriétaire ») — CE QU'IL Y AVAIT : jamais envoyable. Restent internes : les charges, l'échéance du suivi de la taxe foncière
+    for (const cle of ['chargesCopro', 'tfEcheance']) expect(CLES_ENVOYABLES.has(cle)).toBe(false);
+    expect(descripteur('entretien')).toMatchObject({ envoyable: true, type: 'equipements', aValiderToujours: true,
+      question: 'Le logement comporte-t-il des équipements à entretenir (chaudière, ramonage, climatisation, VMC…) ?' });
+    for (const cle of ['chargesCopro', 'tfEcheance']) expect(descripteur(cle)?.pourquoiAgence ?? '', cle).not.toBe('');
     // les données communes à l'immeuble : demandables, jamais recopiées (« À valider »)
     for (const cle of ['syndic', 'digicode', 'batiment', 'escalier', 'derniereAg', 'taxeFonciereMontant', 'taxeFonciereAnnee']) {
       expect(CLES_ENVOYABLES.has(cle)).toBe(true);
@@ -28,13 +32,28 @@ describe('catalogue — ce qui n’est JAMAIS envoyable', () => {
 
 describe('complétude', () => {
   it('logement vide : tout ce qui compte manque, dans l’ordre du catalogue ; parking : ses seuls champs', () => {
-    // 🔴 (Arno, 05/12/2026) + digicode, précision d'accès, surface extérieure, taxe foncière (bâtiment, escalier, syndic, AG : seulement en copropriété)
-    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'porte', 'digicode', 'precisionAcces', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces', 'surfaceHabitableM2',
-      'surfaceCarrezM2', 'surfaceExterieureM2', 'copropriete', 'numLotCopro', 'idFiscal', 'epoqueConstruction', 'chauffage', 'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire',
-      'taxeFonciereMontant', 'taxeFonciereAnnee', 'entretien']);
-    expect(manquesBien({ famille: 'parking' })).toEqual(['digicode', 'precisionAcces', 'parkingType', 'parkingSituation', 'surfaceM2', 'copropriete', 'numLotCopro', 'idFiscal',
-      'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
+    // 🔴 (Arno, 05/12/2026) + digicode, précision d'accès, surface extérieure, taxe foncière ; 🔴🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être
+    //    ignoré ») bâtiment, syndic et dernière AG tant que la copropriété n'est pas « Non » (escalier et charges : en copropriété confirmée) ; un PARKING : son
+    //    étage, son n° de place, l'ascenseur (la fiche les montre)
+    expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'porte', 'batiment', 'digicode', 'precisionAcces', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces',
+      'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceExterieureM2', 'copropriete', 'numLotCopro', 'idFiscal', 'syndic', 'derniereAg', 'chargesCopro', 'epoqueConstruction', 'chauffage',
+      'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee', 'entretien']);
+    expect(manquesBien({ famille: 'parking' })).toEqual(['etage', 'numeroPlace', 'batiment', 'digicode', 'precisionAcces', 'ascenseur', 'parkingType', 'parkingSituation', 'surfaceM2',
+      'copropriete', 'numLotCopro', 'idFiscal', 'syndic', 'derniereAg', 'chargesCopro', 'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
     expect(manquesBien({ famille: 'logement', copropriete: true })).toEqual(expect.arrayContaining(['batiment', 'escalier', 'syndic', 'derniereAg']));
+  });
+  it('🔴🔴 (Arno, 14/12/2026) copropriété NON RENSEIGNÉE : bâtiment, syndic, dernière AG demandés (plus jamais tus) ; « Non » : rien de la copropriété', () => {
+    // « Paiement des charges » aussi : la fiche le montre ; il reste une ligne de l'agence (jamais demandé)
+    expect(manquesBien({ famille: 'logement', copropriete: null })).toEqual(expect.arrayContaining(['batiment', 'syndic', 'derniereAg', 'numLotCopro', 'chargesCopro']));
+    expect(manquesBien({ famille: 'logement', copropriete: null })).not.toContain('escalier');
+    const non = manquesBien({ famille: 'logement', copropriete: false });
+    for (const c of ['batiment', 'syndic', 'derniereAg', 'numLotCopro', 'chargesCopro', 'escalier']) expect(non, c).not.toContain(c);
+  });
+  it('🔴 (14/12/2026) l’échéance du suivi de la taxe foncière : comptée seulement quand la lecture la donne (vide : une ligne de l’agence)', () => {
+    expect(manquesBien({ famille: 'logement' })).not.toContain('tfEcheance');
+    expect(manquesBien({ famille: 'logement', tfEcheance: null })).toContain('tfEcheance');
+    expect(manquesBien({ famille: 'parking', tfEcheance: '2026-10-15' })).not.toContain('tfEcheance');
+    expect(manquesBien({ famille: 'parking', numeroPlace: '12', etage: '-1', ascenseur: false })).not.toEqual(expect.arrayContaining(['numeroPlace']));
   });
   it('les conditions : copropriété Non → ni lot ni syndic ; Oui → syndic et charges ; PNO Non → pas de date ; DPE non soumis → pas de date', () => {
     const m = manquesBien({ famille: 'parking', copropriete: false, assurancePno: 'non' });

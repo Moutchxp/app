@@ -12,7 +12,8 @@ import { adresseApplication } from '../../gestion/adresseApplication';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { DPE_NON_SOUMIS, familleDuLotOuImport } from '../bienComplet';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
-import { clesDemandables, descripteur, manquesBien, manquesProprietaire, validerValeur, type AdresseSaisie, type EtatBien } from './catalogue';
+import { clesDemandables, clesDigicodesManquants, descripteur, manquesBien, manquesProprietaire, validerValeur, type AdresseSaisie, type EtatBien } from './catalogue';
+import { digicodesPourBien } from '../../gestion/digicodesBienRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
 import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from './mails';
@@ -72,6 +73,7 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
       type_local, parking_type, parking_situation, meuble, nombre_pieces, surface_habitable_m2::text, surface_carrez_m2::text, surface_m2::text, copropriete,
       num_lot_copro, id_fiscal, syndic_id::text, charges_copro, epoque_construction, chauffage, dpe_classe, dpe_date::text, dpe_non_soumis, assurance_pno,
       pno_date_anniversaire::text, entretien_a_prevoir, commentaire, batiment, escalier, precision_acces, surface_exterieure_m2::text, immeuble,
+      ${(await colonneExisteMemo('gestion_annuaire_lot', 'tf_date_anniversaire')) ? 'tf_date_anniversaire::text' : 'NULL::text'} AS tf_date_anniversaire,
       -- 🔴 (05/12/2026) le digicode est CONNU s'il est au registre de l'immeuble (478) ou sur l'ancienne colonne du bien
       (digicode_code IS NOT NULL AND btrim(digicode_code) <> '') OR digicode IS FALSE
         OR (to_regclass('public.gestion_digicode') IS NOT NULL AND EXISTS (SELECT 1 FROM gestion_digicode g WHERE g.annule_le IS NULL AND (g.lot_id = gestion_annuaire_lot.id OR g.adresse_cle = gestion_annuaire_lot.immeuble))) AS digicode_connu
@@ -95,6 +97,8 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
       dpeClasse: r.dpe_non_soumis === true ? DPE_NON_SOUMIS : t('dpe_classe'), dpeDate: t('dpe_date'), assurancePno: b('assurance_pno'),
       pnoDateAnniversaire: t('pno_date_anniversaire'), entretien: b('entretien_a_prevoir'),
       batiment: t('batiment'), escalier: t('escalier'), precisionAcces: t('precision_acces'), surfaceExterieureM2: t('surface_exterieure_m2'),
+      // 🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être ignoré ») le n° de place d'un parking (sa « porte ») ; l'échéance du suivi de la taxe foncière
+      numeroPlace: t('porte'), tfEcheance: t('tf_date_anniversaire'),
       digicode: r.digicode_connu === true ? 'connu' : null,
       derniereAg: await (async () => { const i = await immeubleAgDuLot(lotId).catch(() => null); return i === null ? null : await lireAg(i.cle).catch(() => null); })(),
       ...(await (async () => { const tf = derniereTf(await historiqueTaxeFonciere(lotId).catch(() => []));
@@ -121,13 +125,27 @@ export const manquesIdentite = (p: IdentiteProprietaire): string[] =>
  * pour le sélecteur « Complément propriétaire » de la fiche du bien et de l'écran Compléments : un seul mécanisme.
  */
 export async function manquesDuBienEnBase(lot: LotLu): Promise<string[]> {
+  // 🔴🔴 (Arno, 14/12/2026) le digicode : une rubrique par ENTRÉE sans code de la fiche (la base unique des digicodes) ; sans elle, le champ d'avant
+  const entrees = await manquesDigicodesEnBase(lot.id);
   return [
-    ...manquesBien(lot.etat),
+    ...manquesBien(lot.etat).filter((c) => entrees === null || c !== 'digicode'),
+    ...(entrees ?? []),
     // 🔴 (Arno, 05/12/2026) les annexes du bien : tout ce qui leur manque se demande aussi
     ...await manquesAnnexesEnBase(lot.id, typeof lot.etat.copropriete === 'boolean' ? lot.etat.copropriete : null),
     // 🔴 (Arno, 14/12/2026) les entretiens du bien dont la date manque ou arrive (le même seuil que le module Entretiens) : leur attestation se demande
     ...await manquesEntretiensEnBase(lot.id),
   ];
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026 : « le digicode devient demandable (un code par entrée affichée sur la fiche, ou « pas de digicode ») ») — les entrées SANS CODE
+ * de la fiche (`digicodesPourBien`, ce que montre la fiche du bien) ; `null` sans la base unique des digicodes (478) : le champ « digicode » d'avant.
+ * LECTURE SEULE.
+ */
+export async function manquesDigicodesEnBase(lotId: number): Promise<string[] | null> {
+  const d = await digicodesPourBien({ lotId }).catch(() => null);
+  if (d === null) return null;
+  return clesDigicodesManquants({ commun: d.adresse.commun, batiments: d.adresse.batiments, connus: d.connus });
 }
 
 /**

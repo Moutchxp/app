@@ -75,10 +75,12 @@ describe('creerDemande', () => {
     const r = await creerDemande({ ...SAISIE, champs: ['parkingType', 'parkingSituation', 'syndic', 'chargesCopro', 'telephone', 'prenom', 'adresseResidence', 'etage', 'statut'] },
       AUTEUR, { envoyer: m.envoyer, signature: async () => '' });
     expect(r.etat).toBe('ok');
-    // parkingSituation déjà rempli ; téléphone et prénom déjà là ; étage hors famille ; syndic / charges / statut jamais envoyables
-    if (r.etat === 'ok') expect(r.data.champs).toEqual(['adresseResidence', 'parkingType']);
+    // parkingSituation déjà rempli ; téléphone et prénom déjà là ; charges / statut jamais envoyables ; 🔴🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit
+    //    être ignoré ») l'ÉTAGE d'un parking se demande (la fiche le montre), le SYNDIC aussi tant que la copropriété n'est pas « Non »
+    const attendus = ['adresseResidence', 'etage', 'parkingType', 'syndic'];
+    if (r.etat === 'ok') expect(r.data.champs).toEqual(attendus);
     const insert = base.ecritures.find((e) => e.sql.includes('INSERT INTO location_complement_demande'))!;
-    expect(insert.params.slice(0, 7)).toEqual([9, 1, 'paul.dupont@exemple.test', '3 rue du Port, 92400 COURBEVOIE', 'Paul', 'DUPONT', ['adresseResidence', 'parkingType']]);
+    expect(insert.params.slice(0, 7)).toEqual([9, 1, 'paul.dupont@exemple.test', '3 rue du Port, 92400 COURBEVOIE', 'Paul', 'DUPONT', attendus]);
   });
 
   it('🔴 le jeton n’est gardé qu’en EMPREINTE ; le lien n’est que dans le mail ; la copie au collaborateur n’a AUCUN lien ; aucun commentaire interne', async () => {

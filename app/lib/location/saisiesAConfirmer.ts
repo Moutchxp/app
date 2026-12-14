@@ -30,9 +30,17 @@ export function digicodeToutEnLettres(v: unknown): boolean {
 
 export type SorteConfirmation = 'etage' | 'digicode';
 
-/** La sorte d'une rubrique à confirmer, d'après sa clé (une annexe : `annexe_<repère>_<catégorie>_etage`). PUR. */
+/**
+ * 🔴🔴 (Arno, 14/12/2026 : « le digicode devient demandable (un code par entrée affichée sur la fiche, ou « pas de digicode ») ») — la clé d'une ENTRÉE :
+ * `digicode_commun` (la porte de l'adresse) ou `digicode_b_<bâtiment>` (la clé du bâtiment, `cleBatiment`, réduite à `[a-z0-9_]`). Elle se saisit et se
+ * confirme comme le digicode. PUR.
+ */
+export const FORME_CLE_DIGICODE_ENTREE = /^digicode_(commun|b_[a-z0-9_]{1,50})$/;
+export const estCleDigicodeEntree = (cle: string): boolean => FORME_CLE_DIGICODE_ENTREE.test(cle);
+
+/** La sorte d'une rubrique à confirmer, d'après sa clé (une annexe : `annexe_<repère>_<catégorie>_etage` ; une entrée : `digicode_…`). PUR. */
 export function sorteConfirmation(cle: string): SorteConfirmation | null {
-  const base = /^annexe_[A-Za-z0-9]+_[a-z]+_([A-Za-z]+)$/.exec(cle)?.[1] ?? cle;
+  const base = estCleDigicodeEntree(cle) ? 'digicode' : /^annexe_[A-Za-z0-9]+_[a-z]+_([A-Za-z]+)$/.exec(cle)?.[1] ?? cle;
   return base === 'etage' ? 'etage' : base === 'digicode' ? 'digicode' : null;
 }
 

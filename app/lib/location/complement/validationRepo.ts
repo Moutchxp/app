@@ -22,7 +22,8 @@ import { immeubleAgDuLot, enregistrerAg } from '../immeubleAgRepo';
 import { rattacherSyndicAuBien } from '../syndicLocationRepo';
 import { enregistrerAnneeTf } from '../taxeFonciereRepo';
 import { ecrireAnnexe } from './annexesRepo';
-import { descripteur, libelleComplet, lireCleAnnexe, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { descripteur, libelleComplet, lireCleAnnexe, lireCleDigicodeEntree, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { ecrireDigicodeEntree, ecrireEquipements } from './ecritureReponseRepo';
 import { completerIdentite, journaliser, lireLot } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, reclasserDemandesOuvertes } from './traitementRepo';
 import { lireCleEntretien } from './pieces';
@@ -77,6 +78,10 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
     if (r === null) await journal(null);
     return r;
   }
+  // 🔴🔴 (Arno, 14/12/2026) le digicode d'UNE ENTRÉE : le registre des digicodes, en première valeur (jamais à la place d'un code connu)
+  if (lireCleDigicodeEntree(cle) !== null) return ecrireDigicodeEntree(lotId, cle, v, auteur);
+  // 🔴🔴 (Arno, 14/12/2026) « Entretien à prévoir » (les équipements à entretenir) : le module Entretiens, comme à la main
+  if (cle === 'entretien') return ecrireEquipements(lotId, v, auteur);
   // une ANNEXE de ce bien
   if (lireCleAnnexe(cle) !== null) {
     const r = await withTransaction((q) => ecrireAnnexe(q, lotId, cle, v, true));

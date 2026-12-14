@@ -132,10 +132,12 @@ describe('🔴 « Ajouter un nouveau bien » : DPE et entretien obligatoires (lo
     const modale = document.querySelector('[data-modale-complement]') as HTMLElement;
     expect(modale).not.toBeNull();
     expect(modale.querySelector('[data-bloquants]')).toBeNull();
-    // le DPE (classe et date) : demandable au propriétaire, dans son bloc ; l'entretien : à compléter par l'agence, dans le formulaire
+    // le DPE (classe et date) : demandable au propriétaire, dans son bloc ; 🔴🔴 (Arno, 14/12/2026) l'entretien AUSSI (« « Entretien à prévoir » devient
+    //    demandable ») — il se remplit dans le formulaire (son composant dédié), ou se demande. CE QU'IL Y AVAIT : « à compléter par l'agence, dans le formulaire »
     expect(modale.querySelector('[data-bloc-bien="caracteristiques"] [data-champ="dpeClasse"]')).not.toBeNull();
     expect(modale.querySelector('[data-bloc-bien="caracteristiques"] [data-champ="dpeDate"]')).not.toBeNull();
-    expect(modale.textContent).toContain('Entretien à prévoir : à compléter par l’agence, dans le formulaire.');
+    expect(modale.textContent).toContain('Entretien à prévoir (équipements à entretenir) : se remplit dans le formulaire, ou se demande au propriétaire (réponse « À valider »).');
+    expect(modale.textContent).not.toContain('Entretien à prévoir : à compléter par l’agence');
     await validerSansEnvoyer();
     expect(posts).toHaveLength(1);
     expect(posts[0].logement).not.toHaveProperty('dpeClasse', 'C');

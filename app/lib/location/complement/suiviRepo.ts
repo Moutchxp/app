@@ -12,7 +12,8 @@ import type { Auteur } from '../../gestion/gestes';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
-import { clesDemandables, descripteur, libelleComplet, lireCleAnnexe, validerReponse, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { clesDemandables, descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerReponse, VALEUR_AUCUN,
+  type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, identites, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes } from './traitementRepo';
 import { ecrireAnnexe } from './annexesRepo';
@@ -111,6 +112,10 @@ const lisible = (v: unknown): string | null => {
  *  une adresse : son texte (à CHOISIR de nouveau dans la liste). PUR. */
 export function saisieDe(cle: string, v: unknown): Record<string, string> {
   if (v === null || v === undefined || v === '') return {};
+  // 🔴 (14/12/2026) « Pas de digicode » d'une entrée ; les équipements (leurs cases, ou « Aucun »)
+  const t0 = descripteur(cle)?.type;
+  if (t0 === 'digicode' && v === false) return { [`${cle}${SUFFIXE_AUCUN}`]: '1' };
+  if (t0 === 'equipements') return String(v) === VALEUR_AUCUN ? { [`${cle}${SUFFIXE_AUCUN}`]: '1' } : Object.fromEntries(String(v).split(',').filter(Boolean).map((x) => [`${cle}_${x}`, '1']));
   if (typeof v === 'boolean') return { [cle]: v ? 'oui' : 'non' };
   if (typeof v === 'number') return { [cle]: String(v).replace('.', ',') };
   if (typeof v === 'object') {
@@ -126,6 +131,14 @@ export function saisieDe(cle: string, v: unknown): Record<string, string> {
 /** La valeur d'une rubrique, lisible (listes fermées : leur libellé ; oui / non ; nombres à la française). PUR. */
 export function valeurLisible(cle: string, v: unknown): string | null {
   if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  // 🔴 (14/12/2026) le digicode d'une entrée : « Pas de digicode » ; les équipements : leurs noms, ou « Aucun équipement à entretenir »
+  const type = descripteur(cle)?.type;
+  if (type === 'digicode' && v === false) return LIBELLE_PAS_DE_DIGICODE;
+  if (type === 'equipements') {
+    const s = String(v);
+    if (s === VALEUR_AUCUN) return LIBELLE_AUCUN_EQUIPEMENT;
+    return s.split(',').map((x) => descripteur(cle)?.options?.find((o) => o.valeur === x)?.libelle ?? x).join(', ');
+  }
   if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
   const s = String(v);
   const o = descripteur(cle)?.options?.find((x) => x.valeur === s);

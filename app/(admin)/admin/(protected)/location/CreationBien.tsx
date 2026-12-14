@@ -998,7 +998,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
      peut manquer : la modale le dit, le fait remplir sur place, ou le fait demander au propriétaire (docs/COMPLEMENT_PROPRIETAIRE.md). */
   const manquesComplementBien = (): string[] => {
     if (ficheAnnexe || famille === null) return [];
-    const m = manquesBienComplement({ famille, etage: b.etage, porte: b.porte, ascenseur, typeLogement: type, typeLocal, parkingType, parkingSituation, meuble, nombrePieces: b.nombrePieces,
+    // 🔴 (Arno, 14/12/2026) le « N° de place » d'un parking est sa porte (le complément le demande sous ce nom)
+    const m = manquesBienComplement({ famille, etage: b.etage, porte: b.porte, numeroPlace: b.porte, ascenseur, typeLogement: type, typeLocal, parkingType, parkingSituation, meuble, nombrePieces: b.nombrePieces,
       surfaceHabitableM2: b.surfaceHabitableM2, surfaceCarrezM2: b.surfaceCarrezM2, surfaceM2: b.surfaceM2, copropriete, numLotCopro: b.numLotCopro, idFiscal: b.idFiscal,
       syndic: syndic?.id ?? null, chargesCopro, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage, dpeClasse: b.dpeClasse, dpeDate: b.dpeDate,
       assurancePno, pnoDateAnniversaire: b.pnoDateAnniversaire, entretien: entretien.aPrevoir,
@@ -1045,6 +1046,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       'dpeClasse', 'dpeDate', 'pnoDateAnniversaire'];
     const textes = Object.entries(v).filter(([k]) => TEXTES.includes(k));
     if (textes.length > 0) setB((x) => ({ ...x, ...Object.fromEntries(textes) }));
+    // 🔴 (Arno, 14/12/2026) le « N° de place » d'un parking, rempli dans la modale : c'est sa porte (sinon la saisie se perdrait)
+    if ((v.numeroPlace ?? '').trim() !== '') setB((x) => ({ ...x, porte: v.numeroPlace! }));
     // 🔴 (Arno, 05/12/2026) un étage inhabituel confirmé dans la modale : il ne se redemande pas à l'enregistrement
     if (v[`etage${SUFFIXE_CONFIRME}`] === '1' && (v.etage ?? '').trim() !== '') confirmes.current.add(`etage|${v.etage!.trim()}`);
     const ouiNon = (k: string): boolean | null => (v[k] === 'oui' ? true : v[k] === 'non' ? false : null);

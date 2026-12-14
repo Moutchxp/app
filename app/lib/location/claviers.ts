@@ -11,8 +11,10 @@
 
 export type Clavier = 'numeric' | 'decimal' | 'tel' | 'pave';
 
-/** Les champs dont on ouvre NOTRE pavé « chiffres + A à F ». */
-const CHAMPS_PAVE = new Set(['digicode', 'porte']);
+/** Les champs dont on ouvre NOTRE pavé « chiffres + A à F » (🔴 14/12/2026 : le n° de place d'un parking, et le digicode de CHAQUE entrée). */
+const CHAMPS_PAVE = new Set(['digicode', 'porte', 'numeroPlace']);
+/** 🔴 (14/12/2026) la clé d'une entrée (`digicode_commun`, `digicode_b_<bâtiment>`) : un digicode (la forme vit dans `saisiesAConfirmer.ts`) */
+const ENTREE_DIGICODE = /^digicode_(commun|b_[a-z0-9_]{1,50})$/;
 /** Les champs « en chiffres » sans type numérique au catalogue (du texte, contrôlé comme du texte : « RDC », « 3e », un n° de lot à lettre). */
 const CHAMPS_CHIFFRES = new Set(['etage', 'idFiscal', 'numLotCopro', 'codePostal']);
 
@@ -21,7 +23,7 @@ const CHAMPS_CHIFFRES = new Set(['etage', 'idFiscal', 'numLotCopro', 'codePostal
  * le clavier normal. PUR.
  */
 export function clavierDuChamp(cle: string, type?: string): Clavier | null {
-  const base = /^annexe_[A-Za-z0-9]+_[a-z]+_([A-Za-z]+)$/.exec(cle)?.[1] ?? cle;
+  const base = ENTREE_DIGICODE.test(cle) ? 'digicode' : /^annexe_[A-Za-z0-9]+_[a-z]+_([A-Za-z]+)$/.exec(cle)?.[1] ?? cle;
   if (CHAMPS_PAVE.has(base)) return 'pave';
   if (type === 'telephone') return 'tel';
   if (type === 'nombre' || type === 'montant') return 'decimal';
