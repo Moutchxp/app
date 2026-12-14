@@ -8,13 +8,50 @@
  */
 import { query } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
+import { familleDuLot } from '../bienComplet';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
+import { descripteur } from './catalogue';
 import { identites, lireLot, manquesDuBienEnBase, manquesIdentite, MOTIF_INDISPONIBLE, proprietairesDuLot } from './demandeRepo';
 import { complementDisponible } from './publicRepo';
-import type { SelecteurDuLot } from './selecteur';
+import type { BienDuProprietaire, SelecteurDuLot } from './selecteur';
 import { sorteCivilite } from './style';
 
-export type { DemandeOuverte, ProprietaireSelecteur, SelecteurDuLot } from './selecteur';
+export type { BienDuProprietaire, DemandeOuverte, ProprietaireSelecteur, SelecteurDuLot } from './selecteur';
+
+/** « Logement — Appartement », « Parking — Place simple » ; sans type précis, celui de l'import (« Appartement · Type 2 »). PUR. */
+export function typeDuBien(r: { categorie: string | null; nature: string | null; typeBien: string | null; typeLogement: string | null; typeLocal: string | null;
+  parkingType: string | null }): string {
+  const famille = familleDuLot({ categorie: r.categorie, nature: r.nature, typeBien: r.typeBien });
+  const option = (cle: string, v: string | null): string | null => (v === null || v.trim() === '' ? null
+    : descripteur(cle)?.options?.find((o) => o.valeur === v)?.libelle ?? v);
+  const precis = famille === 'logement' ? option('typeLogement', r.typeLogement) : famille === 'local' ? option('typeLocal', r.typeLocal)
+    : famille === 'parking' ? option('parkingType', r.parkingType) : null;
+  const mot = famille === 'logement' ? 'Logement' : famille === 'local' ? 'Local' : famille === 'parking' ? 'Parking' : null;
+  if (mot !== null && precis !== null) return `${mot} — ${precis}`;
+  const importe = [r.nature, r.typeBien].filter((x) => (x ?? '').trim() !== '').join(' · ');
+  return importe !== '' ? importe : mot ?? 'Bien';
+}
+
+/**
+ * 🔴 (Arno, 14/12/2026) écran Compléments : « s'il a plusieurs biens, on sélectionne le bien » — les biens ACTUELS du propriétaire (titulaire ou
+ * copropriétaire en cours), dans le portefeuille ; une annexe rattachée n'en est pas un (elle se complète avec son bien). LECTURE SEULE.
+ */
+export async function biensDuProprietaire(proprietaireId: number): Promise<BienDuProprietaire[]> {
+  const { rows } = await query<{ id: string; adresse: string | null; code_postal: string | null; commune: string | null; categorie: string | null; nature: string | null;
+    type_bien: string | null; type_logement: string | null; type_local: string | null; parking_type: string | null }>(
+    `SELECT lo.id::text, lo.adresse, lo.code_postal, lo.commune, lo.categorie, lo.nature, lo.type_bien, lo.type_logement, lo.type_local, lo.parking_type
+       FROM gestion_annuaire_lot lo
+      WHERE (lo.proprietaire_id = $1
+             OR EXISTS (SELECT 1 FROM gestion_annuaire_lot_proprietaire lp WHERE lp.lot_id = lo.id AND lp.proprietaire_id = $1 AND lp.jusqu_a IS NULL))
+        AND lo.absent_le IS NULL AND lo.sorti_portefeuille_le IS NULL AND lo.statut_archive_le IS NULL
+        AND NOT (lo.annexe_detachee_le IS NULL AND EXISTS (SELECT 1 FROM gestion_lot_annexe a WHERE a.annexe_id = lo.id))
+      ORDER BY lo.adresse NULLS LAST, lo.id LIMIT 200`, [proprietaireId]);
+  return rows.map((r) => ({
+    id: Number(r.id),
+    adresse: [r.adresse, [r.code_postal, r.commune].filter((x) => (x ?? '').trim() !== '').join(' ')].filter((x) => (x ?? '').trim() !== '').join(', ') || null,
+    type: typeDuBien({ categorie: r.categorie, nature: r.nature, typeBien: r.type_bien, typeLogement: r.type_logement, typeLocal: r.type_local, parkingType: r.parking_type }),
+  }));
+}
 
 /** Ce que le sélecteur montre pour le bien `lotId` ; `null` : bien introuvable. LECTURE SEULE. */
 export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<SelecteurDuLot | null> {

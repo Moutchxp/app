@@ -25,6 +25,8 @@ export interface ProprietaireSelecteur {
   manques: string[];
 }
 export interface DemandeOuverte { id: number; statut: string; creeLe: string; destinataire: string }
+/** 🔴 (écran Compléments) un bien du propriétaire choisi : son adresse et son type (« Logement — Appartement ») */
+export interface BienDuProprietaire { id: number; adresse: string | null; type: string }
 export interface SelecteurDuLot {
   disponible: boolean; motifIndisponible: string | null; copieA: string | null;
   lot: { id: number; adresse: string | null; famille: Famille | null };

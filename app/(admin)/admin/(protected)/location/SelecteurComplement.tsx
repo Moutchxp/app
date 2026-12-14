@@ -285,6 +285,7 @@ export const CSS_SELECTEUR_COMPLEMENT = `
 .csel-ouvertes a{color:var(--color-svv-red);font-weight:700}
 .csel-complete{margin:0;border-radius:14px;padding:14px 16px;border:2px solid var(--color-svv-green);font-weight:700;color:var(--color-svv-ink);background:var(--color-svv-surface)}
 .csel-dest legend{font-weight:700}
+.csel-choisi{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;overflow-wrap:anywhere}
 @media (max-width:640px){
   .csel-sous-titre{padding:0 14px 8px}
   .csel-barre .svv-btn{flex:1 1 100%}

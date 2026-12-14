@@ -34,7 +34,7 @@ vi.mock('../mailPortefeuilleRepo', () => ({ emailDeLAuteur: vi.fn(async () => ({
 const dispo = vi.hoisted(() => ({ ok: true }));
 vi.mock('./publicRepo', () => ({ complementDisponible: () => dispo.ok }));
 
-import { selecteurDuLot } from './selecteurRepo';
+import { biensDuProprietaire, selecteurDuLot, typeDuBien } from './selecteurRepo';
 import { MOTIF_INDISPONIBLE } from './demandeRepo';
 
 const AUTEUR = { id: 3, libelle: 'collegue@exemple.test' };
@@ -75,5 +75,31 @@ describe('🔴 la lecture du sélecteur d’un bien', () => {
     dispo.ok = false;
     const s = await selecteurDuLot(9, AUTEUR);
     expect([s!.disponible, s!.motifIndisponible]).toEqual([false, MOTIF_INDISPONIBLE]);
+  });
+});
+
+/* 🔴 Arno (14/12/2026) — écran Compléments : « s'il a plusieurs biens, on sélectionne le bien ». */
+describe('🔴 les biens d’un propriétaire (écran Compléments)', () => {
+  it('les biens actuels : adresse et type ; le propriétaire désigné est le paramètre lié ; une annexe rattachée, un bien sorti : écartés par la requête', async () => {
+    const { query } = await import('../../db/client');
+    vi.mocked(query).mockImplementationOnce((async (sql: string, params: unknown[]) => {
+      const s = sql.replace(/\s+/g, ' ');
+      expect(params).toEqual([7]);
+      for (const f of ['lo.proprietaire_id = $1', 'lp.jusqu_a IS NULL', 'lo.sorti_portefeuille_le IS NULL', 'lo.absent_le IS NULL', 'FROM gestion_lot_annexe a WHERE a.annexe_id = lo.id']) expect(s).toContain(f);
+      return { rows: [
+        { id: '12', adresse: '7 rue A', code_postal: '92400', commune: 'COURBEVOIE', categorie: 'logement', nature: null, type_bien: null, type_logement: 'appartement', type_local: null, parking_type: null },
+        { id: '13', adresse: '9 rue B', code_postal: null, commune: null, categorie: null, nature: 'Appartement', type_bien: 'Type 2', type_logement: null, type_local: null, parking_type: null },
+      ] };
+    }) as never);
+    expect(await biensDuProprietaire(7)).toEqual([
+      { id: 12, adresse: '7 rue A, 92400 COURBEVOIE', type: 'Logement — Appartement' },
+      { id: 13, adresse: '9 rue B', type: 'Appartement · Type 2' }, // sans type précis : celui de l'import
+    ]);
+  });
+  it('le type : précis s’il est connu, sinon celui de l’import', () => {
+    const r = { categorie: null, nature: null, typeBien: null, typeLogement: null, typeLocal: null, parkingType: null };
+    expect(typeDuBien({ ...r, categorie: 'parking', parkingType: 'box_simple' })).toMatch(/^Parking — /);
+    expect(typeDuBien({ ...r, nature: 'Maison', typeBien: 'T4' })).toBe('Maison · T4');
+    expect(typeDuBien(r)).toBe('Bien');
   });
 });

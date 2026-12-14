@@ -15,6 +15,7 @@ import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 import { ListeChoix } from './ListeChoix';
 import { PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
 import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
+import { BoutonDemandeComplement } from './DemandeComplementSuivi';
 import { CSS_VINGT_POURCENT } from './VingtPourcent';
 
 /**
@@ -156,6 +157,9 @@ export function SuiviComplements() {
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
       {/* le total, sous le titre de la page */}
       {suivi !== null && suivi.disponible && <p className="cpls-total" data-cpls-compteur="total">Sollicités au total : <strong>{suivi.compteurs.total}</strong></p>}
+      {/* 🔴🔴 Arno (14/12/2026) — « Faire une demande de complément propriétaire », en haut de l'écran : le propriétaire (recherche), le bien, puis
+          les informations manquantes ; une fois envoyée, la liste se relit (« Sollicités au total », la ligne « En attente »). */}
+      {suivi !== null && suivi.disponible && <p className="cpls-faire-demande"><BoutonDemandeComplement onEnvoye={rafraichir} /></p>}
       {etat.etat === 'charge' && <p className="vgp-aide">Chargement…</p>}
       {etat.etat === 'erreur' && (
         <div className="cpls-erreur" role="alert" data-cpls-erreur={etat.session ? 'session' : 'lecture'}>
@@ -658,6 +662,9 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
 export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-compteurs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .cpls-total{margin:0 0 12px;font-size:1.02rem;color:var(--color-svv-ink)}
+.cpls-faire-demande{margin:0 0 14px}
+.cpls-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}
+@media (max-width:640px){.cpls-faire-demande .svv-btn{width:100%}}
 .cpls-categories{display:flex;flex-direction:column;gap:14px;margin-top:14px}
 .cpls-motif{display:block;margin-top:2px;font-size:.88rem;font-weight:700;color:var(--color-svv-muted)}
 .cpls-badges-ligne{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
