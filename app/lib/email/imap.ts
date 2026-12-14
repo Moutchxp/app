@@ -101,10 +101,13 @@ export const DELAIS_IMAP: Readonly<DelaisImap> = { connexionMs: 90_000, accueilM
  */
 export const DELAIS_IMAP_RELEVE_GESTION: Readonly<DelaisImap> = { connexionMs: 30_000, accueilMs: 16_000, socketMs: 90_000 };
 
-/** Options des clients de relève et d'envoyés. `delais` sert aux épreuves ; `surErreur` remplace l'écouteur par défaut. */
+/** Options des clients de relève et d'envoyés. `delais` sert aux épreuves ; `surErreur` remplace l'écouteur par défaut.
+ *  `passe` (Arno, 14/12/2026) : la connexion de la passe de veille (`creerPasseImap`) — le client l'EMPRUNTE au lieu d'ouvrir la sienne ;
+ *  `delais` et `surErreur` sont alors ceux de la passe. */
 export interface OptionsClientImap {
   surErreur?: (e: Error) => void;
   delais?: Partial<DelaisImap>;
+  passe?: PasseImap;
 }
 
 /** L'instance ImapFlow d'un compte, avec ses délais explicites. Aucun écouteur ici : chaque fabrique décide (cf. approfondie). */
@@ -171,15 +174,132 @@ async function fermerProprement(client: ImapFlow, s: Surveillance): Promise<void
   finally { client.close(); } // idempotent : sans effet si le LOGOUT a déjà fermé la connexion
 }
 
+/**
+ * ══ 🔴🔴 UNE SEULE CONNEXION IMAP PAR PASSE DE VEILLE (Arno, 14/12/2026 — docs/PLAN_CORRECTION_RELEVE_2026-12.md, § 6) ═══════════════════
+ *
+ * POURQUOI. La veille (Permis) ouvrait, à chaque quart d'heure, une session IMAP par étape qui lit la boîte : la relève automatique (INBOX),
+ * le pré-cochage « répondu » et la capture des envoyés (dossier envoyés) — jusqu'à trois sessions par passe, 288 par jour — et une de plus par
+ * demande le jour d'une relève approfondie. Or la limite de Gmail est celle de la BOÎTE entière, tous logiciels confondus : la nuit, elle
+ * refuse d'ouvrir la session de la relève Gestion.
+ *
+ * D'OÙ : la passe de veille crée une `PasseImap`, et chacun de ses clients EMPRUNTE la connexion de la passe au lieu d'ouvrir la sienne. Elle
+ * s'ouvre au premier besoin — aucune étape ne lit la boîte, aucune connexion, comme avant —, sert les étapes l'une après l'autre, et la passe
+ * la ferme (LOGOUT tenté, socket fermé) après la dernière étape qui lit la boîte, et au plus tard à la fin.
+ *
+ * CE QUI NE CHANGE PAS : ce que chaque étape lit. Mêmes dossiers ouverts en EXAMINE (lecture seule), mêmes recherches, mêmes téléchargements,
+ * dans le même ordre (épreuve sur la vraie bibliothèque et le faux serveur local : `imapPasseReelle.test.ts`). Seules l'ouverture de session
+ * (CAPABILITY, AUTHENTICATE…) et le LOGOUT n'ont plus lieu qu'une fois par passe au lieu d'une fois par étape.
+ *
+ * UN REFUS NE SE RETENTE PAS DANS LA PASSE : si Gmail refuse d'ouvrir la session, ou si la connexion tombe, les étapes suivantes de la passe
+ * échouent aussitôt, avec la même erreur, sans redemander de session (chacune le journalise comme avant) ; la passe suivante, un quart d'heure
+ * plus tard, réessaie. Ses lectures n'avancent leur curseur qu'en cas de succès : rien n'est perdu, seulement remis à la passe suivante.
+ *
+ * La relève Gestion, les boutons « Relever maintenant » et les scripts ne passent pas de `passe` : une connexion chacun, comme avant.
+ */
+export interface PasseImap {
+  /** Sessions IMAP demandées par la passe : 0 tant qu'aucune étape n'a eu besoin de la boîte, puis 1 (par boîte). Pour le journal et les épreuves. */
+  sessions(): number;
+  /** Fin de passe : LOGOUT tenté, socket fermé. Idempotent ; rien à fermer si aucune étape n'a ouvert la boîte. */
+  fermer(): Promise<void>;
+}
+
+/** Ce qu'un client reçoit de la passe : l'instance partagée, son ouverture (unique) et sa surveillance. */
+interface Emprunt {
+  client: ImapFlow;
+  /** Ouvre la session au premier appel ; ensuite, rend la même — un refus est rendu tel quel, sans nouvelle tentative. Lève si elle est perdue. */
+  connecter(): Promise<void>;
+  verifier(): void;
+}
+
+/** Les passes créées ici, et de quoi leur emprunter une connexion (privé : une passe ne se fabrique que par `creerPasseImap`). */
+const EMPRUNTS = new WeakMap<PasseImap, (compte: CompteImap) => Emprunt>();
+
+/**
+ * Une passe de veille : RIEN n'est ouvert ici. `journal` reçoit une ligne par session ouverte, non ouverte (avec la raison) ou fermée — c'est elle que le relevé
+ * de nuit compte (`app/lib/ops/releveNuitBoite.ts`). `motif` met en mots l'erreur d'une ouverture manquée (par défaut, son message).
+ */
+export function creerPasseImap(opts: { journal?: (ligne: string) => void; motif?: (e: unknown) => string } = {}): PasseImap {
+  const journal = opts.journal ?? ((ligne: string) => console.log(ligne));
+  const motif = opts.motif ?? ((e: unknown) => (e instanceof Error ? e.message : String(e)));
+  // une connexion par boîte (en pratique UNE : toutes les étapes lisent la boîte du profil de relève)
+  const connexions = new Map<string, { client: ImapFlow; surveillance: Surveillance; ouverture: Promise<void> | null; ouverte: boolean }>();
+  let sessions = 0;
+  const passe: PasseImap = {
+    sessions: () => sessions,
+    async fermer(): Promise<void> {
+      const tentees = [...connexions.values()].filter((c) => c.ouverture !== null);
+      connexions.clear(); // idempotent : un 2e appel ne trouve plus rien
+      for (const c of tentees) await fermerProprement(c.client, c.surveillance); // socket fermé, même après un refus (idempotent)
+      if (tentees.some((c) => c.ouverte)) journal('[veille] session IMAP de la passe fermée');
+    },
+  };
+  EMPRUNTS.set(passe, (compte) => {
+    const cle = `${compte.user}@${compte.host}:${compte.port}`;
+    let c = connexions.get(cle);
+    if (c === undefined) {
+      const client = nouvelleInstance(compte);
+      c = { client, surveillance: surveiller(client, 'connexion de la passe de veille'), ouverture: null, ouverte: false };
+      connexions.set(cle, c);
+    }
+    const cx = c;
+    return {
+      client: cx.client,
+      async connecter(): Promise<void> {
+        if (cx.ouverture === null) {
+          sessions += 1;
+          cx.ouverture = cx.client.connect().then(
+            () => { cx.ouverte = true; journal('[veille] session IMAP ouverte — une seule pour toute la passe (relève, approfondie, envoyés)'); },
+            (e: unknown) => {
+              journal(`[veille] session IMAP non ouverte — aucune nouvelle tentative avant la passe suivante : ${motif(e)}`);
+              throw e;
+            },
+          );
+        }
+        await cx.ouverture;           // un refus se rejoue ici, tel quel, pour chaque étape qui suit
+        cx.surveillance.verifier();   // perdue depuis l'ouverture : ErreurConnexionImap, jamais un résultat vide
+      },
+      verifier: () => cx.surveillance.verifier(),
+    };
+  });
+  return passe;
+}
+
+/** L'emprunt d'une connexion à une passe (une passe qui n'a pas été créée par `creerPasseImap` est refusée, jamais devinée). */
+function emprunter(passe: PasseImap, compte: CompteImap): Emprunt {
+  const preter = EMPRUNTS.get(passe);
+  if (preter === undefined) throw new Error('passe IMAP inconnue : une passe se crée par creerPasseImap()');
+  return preter(compte);
+}
+
+/** Ce qu'un client utilise de sa connexion : la sienne, comme avant (ouverte et fermée par lui), ou celle de la passe de veille (rendue à la passe). */
+interface Porteur {
+  client: ImapFlow;
+  connecter(): Promise<void>;
+  verifier(): void;
+  liberer(): Promise<void>;
+}
+function porteur(compte: CompteImap, chemin: string, opts: OptionsClientImap): Porteur {
+  if (opts.passe !== undefined) {
+    const e = emprunter(opts.passe, compte);
+    return { client: e.client, connecter: e.connecter, verifier: e.verifier, liberer: async () => { /* la passe ferme la connexion, à la fin */ } };
+  }
+  const client = nouvelleInstance(compte, opts.delais);
+  const surveillance = surveiller(client, chemin, opts.surErreur);
+  return {
+    client,
+    connecter: () => client.connect(),
+    verifier: () => surveillance.verifier(),
+    liberer: () => fermerProprement(client, surveillance), // LOGOUT best-effort, puis socket fermé quoi qu'il arrive
+  };
+}
+
 /** Construit un ClientBoite réel sur INBOX en lecture seule. Ne relève que ; n'écrit jamais dans la boîte. */
 export function creerClientBoite(compte: CompteImap, opts: OptionsClientImap = {}): ClientBoite {
-  const client = nouvelleInstance(compte, opts.delais);
-  const surveillance = surveiller(client, 'relève automatique', opts.surErreur);
-  const v = (): void => surveillance.verifier();
+  const { client, connecter, verifier: v, liberer } = porteur(compte, 'relève automatique', opts);
 
   return {
     async ouvrir(): Promise<void> {
-      await client.connect();
+      await connecter();
       await client.mailboxOpen('INBOX', { readOnly: true }); // EXAMINE : aucune modification de la boîte
       v();
     },
@@ -229,7 +349,7 @@ export function creerClientBoite(compte: CompteImap, opts: OptionsClientImap = {
       return versMessageBoite(parsed, uid);
     },
     async fermer(): Promise<void> {
-      await fermerProprement(client, surveillance); // LOGOUT best-effort, puis socket fermé quoi qu'il arrive
+      await liberer(); // sa connexion : LOGOUT best-effort, puis socket fermé quoi qu'il arrive ; celle de la passe : la passe la fermera
     },
   };
 }
@@ -279,15 +399,13 @@ function extraireReferences(entetesBrut: string): string[] {
 }
 
 export function creerClientEnvoyes(compte: CompteImap, opts: OptionsClientImap = {}): ClientEnvoyes {
-  const client = nouvelleInstance(compte, opts.delais);
-  const surveillance = surveiller(client, 'dossier envoyés', opts.surErreur);
-  const v = (): void => surveillance.verifier();
+  const { client, connecter, verifier: v, liberer } = porteur(compte, 'dossier envoyés', opts);
   let cheminEnvoyes: string | null = null;
   const TAILLE_LOT = 5; // chaque Message-ID → 2 termes OR (In-Reply-To + References) : lot de 5 = 10 termes (OU peu profond)
 
   return {
     async ouvrir(): Promise<void> {
-      await client.connect();
+      await connecter();
       // SPECIAL-USE : imapflow renseigne `specialUse='\\Sent'` via l'extension serveur OU par nom localisé (Sent, Messages
       //   envoyés, [Gmail]/Sent Mail…). On ne code AUCUN nom en dur. Aucune boîte \Sent → cheminEnvoyes reste null (repli sûr).
       const boites = await client.list();
@@ -374,7 +492,7 @@ export function creerClientEnvoyes(compte: CompteImap, opts: OptionsClientImap =
       return sortants;
     },
     async fermer(): Promise<void> {
-      await fermerProprement(client, surveillance); // LOGOUT best-effort, puis socket fermé quoi qu'il arrive
+      await liberer(); // sa connexion : LOGOUT best-effort, puis socket fermé quoi qu'il arrive ; celle de la passe : la passe la fermera
     },
   };
 }
@@ -437,14 +555,21 @@ export function piecesDeStructure(noeud: unknown): PieceLegere[] {
   }];
 }
 
-export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error) => void, delais?: Partial<DelaisImap>): ClientApprofondi & {
+/**
+ * `passe` (Arno, 14/12/2026 — la relève approfondie de la VEILLE) : le client emprunte la connexion de la passe de veille (`creerPasseImap`) ; son
+ * `ouvrir()` reprend la session de la passe (ouverte une seule fois) et son `fermer()` la lui rend — la passe la fermera. Tout le reste est
+ * identique, mot pour mot. Sans `passe` (relève Gestion, scripts) : une connexion à soi, comme avant. Avec une `passe`, ne pas donner
+ * `surErreur` : la passe écoute déjà sa connexion.
+ */
+export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error) => void, delais?: Partial<DelaisImap>, passe?: PasseImap): ClientApprofondi & {
   telechargerEntetes(uid: number): Promise<MessageLeger>;
   messageIdsDesUids(uids: number[]): Promise<Map<number, string>>;
   uidValidite(): string | null;
   estUtilisable(): boolean;
   couper(): void;
 } {
-  const client = new ImapFlow({
+  const emprunt = passe !== undefined ? emprunter(passe, compte) : null;
+  const client = emprunt?.client ?? new ImapFlow({
     host: compte.host,
     port: compte.port,
     secure: compte.tls,
@@ -457,7 +582,7 @@ export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error)
   if (surErreur) client.on('error', surErreur); // opt-in : sans cet argument, rien n'est attaché (cf. en-tête)
   let uidValidity: string | null = null; // renseignée à l'ouverture d'un dossier (cf. ouvrirBoite)
 
-  return {
+  const approfondi = {
     async ouvrir(): Promise<void> {
       await client.connect(); // connexion seule : chaque boîte est ouverte ensuite par ouvrirBoite()
     },
@@ -545,4 +670,6 @@ export function creerClientApprofondi(compte: CompteImap, surErreur?: (e: Error)
       finally { client.close(); }
     },
   };
+  // la connexion de la passe de veille : on reprend SA session (ouverte une fois) et on la lui rend ; elle ne se ferme qu'avec la passe
+  return emprunt === null ? approfondi : { ...approfondi, ouvrir: emprunt.connecter, fermer: async (): Promise<void> => { /* la passe la fermera */ } };
 }

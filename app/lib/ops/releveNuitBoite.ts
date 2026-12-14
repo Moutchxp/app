@@ -125,12 +125,21 @@ export function lireReleveServeur(texte: string): ReleveServeur {
     maintenant: null, depuis: null, revision: '', evenements: [], toursGestion: [], passesVeille: [], alertesSurveillance: [],
     collectesImpossibles: [], lignesIllisibles: 0,
   };
-  // la veille, passe par passe : « probable » ne vaut que pour une passe d'AVANT la connexion unique (aucune ligne « session IMAP ouverte »)
-  let probablesDeLaPasse: Evenement[] = [];
-  let passeAvecSession = false;
-  const finDePasse = (): void => {
-    if (!passeAvecSession) r.evenements.push(...probablesDeLaPasse);
-    probablesDeLaPasse = []; passeAvecSession = false;
+  // LA VEILLE, PASSE PAR PASSE. Avant la connexion unique (lot du 14/12/2026), chaque étape ouvrait sa session : on compte ses traces (releve_run,
+  //   captures, échecs écrits, et le pré-cochage « probable »). Après, la passe écrit elle-même SA session (« ouverte », « non ouverte ») : c'est
+  //   elle qu'on compte, une fois ; les traces des étapes de cette passe ne sont plus des sessions (elles empruntent la même) et sont écartées.
+  let debutDeLaPasse: Date | null = null;
+  let differesDeLaPasse: Evenement[] = [];   // probables et échecs d'étape : comptés seulement pour une passe d'AVANT
+  let pertesDeLaPasse: Evenement[] = [];     // la connexion de la passe perdue : comptée seulement si elle avait été ouverte
+  let passeOuverte = false;
+  let passeRefusee = false;
+  const passesUniques: { debut: Date; fin: Date }[] = [];
+  const finDePasse = (fin: Date | null): void => {
+    const nouvelle = passeOuverte || passeRefusee;
+    if (!nouvelle) r.evenements.push(...differesDeLaPasse);
+    if (passeOuverte && !passeRefusee) r.evenements.push(...pertesDeLaPasse.slice(0, 1));
+    if (nouvelle && debutDeLaPasse !== null && fin !== null) passesUniques.push({ debut: debutDeLaPasse, fin });
+    debutDeLaPasse = null; differesDeLaPasse = []; pertesDeLaPasse = []; passeOuverte = false; passeRefusee = false;
   };
   for (const brute of texte.split('\n')) {
     const ligne = brute.replace(/\r$/, '');
@@ -160,16 +169,20 @@ export function lireReleveServeur(texte: string): ReleveServeur {
             r.evenements.push({ quand, source: 'gestion', nature: natureErreur(e[1] ?? '') });
           }
         } else if (unite === 'veille') {
-          if (/^\[veille\] passe complète/.test(msg)) { r.passesVeille.push(quand); finDePasse(); break; }
-          if (/^\[veille\] session IMAP ouverte/.test(msg)) { r.evenements.push({ quand, source: 'veille', nature: 'session' }); passeAvecSession = true; break; }
+          if (/^\[veille\] passe complète/.test(msg)) { r.passesVeille.push(quand); finDePasse(quand); break; }
+          debutDeLaPasse = debutDeLaPasse ?? quand;
+          if (/^\[veille\] session IMAP ouverte/.test(msg)) { r.evenements.push({ quand, source: 'veille', nature: 'session' }); passeOuverte = true; break; }
+          const refus = /^\[veille\] session IMAP non ouverte[^:]*: (.*)$/.exec(msg);
+          if (refus !== null) { r.evenements.push({ quand, source: 'veille', nature: natureErreur(refus[1]) }); passeRefusee = true; break; }
+          if (/^\[imap\] connexion de la passe de veille — connexion IMAP perdue/.test(msg)) { pertesDeLaPasse.push({ quand, source: 'veille', nature: 'perte' }); break; }
           const m = /(pré-cochage « répondu »|capture des envoyés) — échec IMAP, passe abandonnée : (.*)$/.exec(msg);
           if (m !== null) {
-            r.evenements.push({ quand, source: m[1].startsWith('pré') ? 'veille-precochage' : 'veille-capture', nature: natureErreur(m[2]) });
+            differesDeLaPasse.push({ quand, source: m[1].startsWith('pré') ? 'veille-precochage' : 'veille-capture', nature: natureErreur(m[2]) });
             break;
           }
           const s = ETAPE_VEILLE.exec(msg);
           if (s !== null && s[1] === 'preCochageRepondu' && !/en erreur/.test(s[3]) && Number(s[2]) >= SEUIL_ETAPE_CONNECTEE_S) {
-            probablesDeLaPasse.push({ quand, source: 'veille-precochage', nature: 'probable' });
+            differesDeLaPasse.push({ quand, source: 'veille-precochage', nature: 'probable' });
           }
         } else if (unite === 'web') {
           r.evenements.push({ quand, source: 'web', nature: natureErreur(msg) });
@@ -198,7 +211,11 @@ export function lireReleveServeur(texte: string): ReleveServeur {
       default: r.lignesIllisibles += 1;
     }
   }
-  finDePasse();
+  finDePasse(null);
+  // les traces d'étapes (releve_run, captures) d'une passe à connexion unique : ce ne sont pas des sessions — la passe a compté la sienne
+  const dansPasseUnique = (d: Date): boolean => passesUniques.some((p) => d.getTime() >= p.debut.getTime() && d.getTime() <= p.fin.getTime());
+  const SOURCES_DE_LA_PASSE: Source[] = ['veille-releve', 'veille-approfondie', 'veille-capture'];
+  r.evenements = r.evenements.filter((e) => !(SOURCES_DE_LA_PASSE.includes(e.source) && dansPasseUnique(e.quand)));
   r.evenements.sort((a, b) => a.quand.getTime() - b.quand.getTime());
   return r;
 }
@@ -474,9 +491,10 @@ export function composerRapport(e: EntreeRapport): string {
   L.push('', '== 7. Ce que ce relevé ne voit pas');
   L.push('  · les autres appareils et logiciels branchés sur la boîte (téléphone, tablette, autre ordinateur) : Gmail, en bas à droite de la');
   L.push('    liste des messages, « Détails » (activité du compte) donne le type d\'accès (IMAP…), l\'adresse et l\'heure des derniers accès ;');
-  L.push(`  · le pré-cochage de la veille n'écrit rien quand il réussit : « probable » = une étape d'au moins ${String(SEUIL_ETAPE_CONNECTEE_S).replace('.', ',')} s (sans IMAP, elle dure 0,0 à 0,2 s) ;`);
+  L.push('  · la veille écrit sa session (« ouverte », « non ouverte » et sa raison) depuis la connexion unique (lot du 14/12/2026) ; AVANT, chaque étape avait la sienne,');
+  L.push(`    et le pré-cochage n'écrivait rien quand il réussissait : « probable » = une étape d'au moins ${String(SEUIL_ETAPE_CONNECTEE_S).replace('.', ',')} s (sans IMAP : 0,0 à 0,2 s) ;`);
   L.push('    la capture des envoyés n\'inscrit que ses passes réussies ; la relève automatique et l\'approfondie, toutes leurs tentatives (releve_run) ;');
-  L.push('  · la veille n\'écrit, pour une erreur IMAP, que « Command failed » sans la réponse de Gmail : un refus y est compté en « échecs » ;');
+  L.push('    avant la connexion unique, la veille n\'écrivait d\'une erreur IMAP que « Command failed » : un refus y est compté en « échecs » ;');
   L.push('  · Mail ne dit pas QUEL compte il interroge (tous ses comptes Google sont comptés ensemble) ; Mac en veille, l\'écoute dort aussi.');
   return `${L.join('\n')}\n`;
 }

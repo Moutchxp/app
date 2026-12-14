@@ -766,3 +766,38 @@ describe('LENTEUR DE LA VEILLE — instrumentation des durées (sans changer le 
     expect(r.statut).toBeDefined();
   });
 });
+
+describe('🔴🔴 (Arno, 14/12/2026) UNE SEULE CONNEXION IMAP PAR PASSE — fermée après la dernière étape qui lit la boîte, et au plus tard en fin de passe', () => {
+  it('ordre : relève, approfondie, pré-cochage, capture, PUIS la fermeture — avant les envois ; et encore une fois en fin de passe (idempotente)', async () => {
+    const ordre: string[] = [];
+    const deps = makeDeps({
+      releveAuto: vi.fn(async () => { ordre.push('releve'); }),
+      echeanceApprofondie: vi.fn(async () => { ordre.push('approfondie'); }),
+      preCochageRepondu: vi.fn(async () => { ordre.push('precochage'); }),
+      captureSortants: vi.fn(async () => { ordre.push('capture'); }),
+      fermerConnexionImap: vi.fn(async () => { ordre.push('fermer'); }),
+      envoiAuto: vi.fn(async () => { ordre.push('envoi'); }),
+      journal: (l: string) => { if (l.startsWith('[veille] passe complète')) ordre.push('fin'); },
+    });
+    await executerVeille({ declencheur: 'planifie' }, deps);
+    expect(ordre).toEqual(['releve', 'approfondie', 'precochage', 'capture', 'fermer', 'envoi', 'fermer', 'fin']);
+  });
+
+  it('une étape qui échoue n’empêche pas la fermeture ; une fermeture qui échoue ne change rien à l’issue de la passe', async () => {
+    const fermerConnexionImap = vi.fn(async () => { throw new Error('LOGOUT impossible'); });
+    const deps = makeDeps({ captureSortants: vi.fn(async () => { throw new Error('IMAP KO'); }), fermerConnexionImap });
+    const r = await executerVeille({ declencheur: 'manuel' }, deps);
+    expect(r.statut).toBe('succes'); // comme sans connexion IMAP du tout (cf. R7 : une relève qui échoue n'empêche pas « succes »)
+    expect(fermerConnexionImap).toHaveBeenCalledTimes(2);
+  });
+
+  it('famille « données » (aucune étape ne lit la boîte) ou verrou déjà pris : seule la fin de passe l’appelle — et il n’y a rien à fermer', async () => {
+    const f1 = vi.fn(async () => undefined);
+    await executerVeille({ declencheur: 'manuel', famille: 'donnees' }, makeDeps({ fermerConnexionImap: f1 }));
+    expect(f1).toHaveBeenCalledTimes(1);
+    const f2 = vi.fn(async () => undefined);
+    const r = await executerVeille({ declencheur: 'planifie' }, makeDeps({ acquerirVerrou: vi.fn(async () => false), fermerConnexionImap: f2 }));
+    expect(r.statut).toBe('rien_a_faire');
+    expect(f2).toHaveBeenCalledTimes(1);
+  });
+});

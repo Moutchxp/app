@@ -20,6 +20,7 @@ import type { ProfilBoite } from './demandeReponseRepo';
 import { releverBoite, type ClientBoite, type RapportReleve } from './releveReponses';
 import { autoConfirmerAccusesTeleservice } from './autoConfirmationTeleservice'; // téléservice : bascule auto d'un accusé citant un num_dau en attente (aucun envoi)
 import { CLE_VERROU_VEILLE } from './verrouVeille';
+import type { PasseImap } from '../email/imap'; // TYPE SEUL : imapflow reste hors du graphe statique (import dynamique plus bas)
 
 /**
  * ══ 🔴🔴 LOT EVENEMENTS-CARTES-PLEINES, POINT 3 — UN MOTIF D'ÉCHEC N'EST JAMAIS VIDE ══════════════════════════════
@@ -194,7 +195,9 @@ export async function executerReleveDemandee(deps: DepsReleveDemandee): Promise<
 /** Infixe des variables d'environnement par profil (même convention que la CLI `demandes:relever` et `demandes:envoyer`). */
 const INFIXE: Record<ProfilBoite, string> = { entreprise: '', personne: 'PERSONNE_' };
 
-export function depsReellesReleveAuto(): DepsReleveAuto {
+/** `passe` (Arno, 14/12/2026) : la connexion IMAP de la passe de veille, partagée par ses étapes (cf. `creerPasseImap`). Sans elle — bouton
+ *  « Relever la boîte maintenant », CLI —, une connexion à soi, comme avant. */
+export function depsReellesReleveAuto(passe?: PasseImap): DepsReleveAuto {
   return {
     maintenant: () => new Date(),
     lireConfig: async () => {
@@ -213,7 +216,7 @@ export function depsReellesReleveAuto(): DepsReleveAuto {
       const compte = lireCompteImap(INFIXE[profil]);
       if (compte === null) return null;
       const { creerClientBoite } = await import('../email/imap');
-      return creerClientBoite(compte);
+      return creerClientBoite(compte, { passe }); // la connexion de la passe de veille si elle est donnée ; sinon la sienne
     },
     relever: async (client, profil) => { // appliquer=true : écriture réelle (R7). N1-A : branche le versement auto en GED.
       const { brancheDepotManuel } = await import('../sitadel/depotManuel');

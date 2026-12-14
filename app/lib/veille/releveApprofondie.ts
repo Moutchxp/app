@@ -20,6 +20,7 @@ import { construireLigne, type CritereRecherche, type LigneReleve, type MessageB
 import type { BrancheDepot } from '../sitadel/depotManuel'; // N1-A : type SEUL (runtime injecté via opts.depot)
 import { etatEcheance, type ReglagesEcheance } from './echeance';
 import { SQL_MINUIT_PARIS } from '../temps/paris';
+import type { PasseImap } from '../email/imap'; // TYPE SEUL : imapflow reste hors du graphe statique (import dynamique plus bas)
 
 /**
  * Accès MULTI-BOÎTES à la boîte de réponse, implémenté par imap.ts (`creerClientApprofondi`), faussé dans les tests. Chaque
@@ -267,7 +268,9 @@ export async function executerApprofondieAuto(deps: DepsApprofondie): Promise<Bi
 // ── Implémentations RÉELLES (production) ──────────────────────────────────────
 const INFIXE: Record<ProfilBoite, string> = { entreprise: '', personne: 'PERSONNE_' };
 
-export function depsReellesApprofondie(): DepsApprofondie {
+/** `passe` (Arno, 14/12/2026) : la connexion IMAP de la passe de veille, partagée par ses étapes (cf. `creerPasseImap`) — une demande
+ *  approfondie ne rouvre plus de session. Sans elle, une connexion par demande, comme avant. */
+export function depsReellesApprofondie(passe?: PasseImap): DepsApprofondie {
   return {
     maintenant: () => new Date(),
     lireReglages: async () => {
@@ -331,7 +334,9 @@ export function depsReellesApprofondie(): DepsApprofondie {
       //   journal launchd, 115 morts « Unhandled 'error' event » ; reproduit sur faux serveur local). Avec lui, la coupure est
       //   journalisée, l'appel IMAP suivant rejette, et le `catch` de executerApprofondie marque le run « erreur ».
       const surErreur = (e: Error): void => { console.error(`[veille] relève approfondie — connexion IMAP perdue : ${e.message}`); };
-      return releverApprofondie({ client: creerClientApprofondi(compte, surErreur), cible, appliquer: true, depot: await brancheDepotManuel(cible.profil) });
+      //   (14/12/2026) Avec la connexion de la passe de veille, c'est la passe qui écoute (et journalise) la connexion : pas d'écouteur en plus.
+      const client = passe === undefined ? creerClientApprofondi(compte, surErreur) : creerClientApprofondi(compte, undefined, undefined, passe);
+      return releverApprofondie({ client, cible, appliquer: true, depot: await brancheDepotManuel(cible.profil) });
     },
     insererRun: async (profil, demandeId) => {
       const { rows } = await query<{ id: number }>(

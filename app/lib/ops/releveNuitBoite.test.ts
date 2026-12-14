@@ -139,6 +139,47 @@ describe('le relevé du SERVEUR', () => {
   });
 });
 
+describe('la veille APRÈS la connexion unique (14/12/2026) : la session de la passe compte une fois ; les traces de ses étapes, non', () => {
+  const r = lireReleveServeur([
+    // passe A : Gmail refuse la session de la passe ; les étapes suivantes échouent avec la même erreur, sans nouvelle tentative
+    'J\t2026-12-16T02:00:00+01:00\tveille\t[veille] étape releveAuto : début',
+    'J\t2026-12-16T02:00:01+01:00\tveille\t[veille] session IMAP non ouverte — aucune nouvelle tentative avant la passe suivante : Command failed (réponse du serveur : NO [ALERT] Account exceeded command or bandwidth limits. (Failure) ; code ALERT ; commande AUTHENTICATE)',
+    'J\t2026-12-16T02:00:01+01:00\tveille\t[imap] connexion de la passe de veille — connexion IMAP perdue (NoConnection) : connexion fermée par le serveur',
+    'J\t2026-12-16T02:00:09+01:00\tveille\t[veille] pré-cochage « répondu » — échec IMAP, passe abandonnée : Command failed',
+    'J\t2026-12-16T02:00:10+01:00\tveille\t[veille] capture des envoyés — échec IMAP, passe abandonnée : Command failed',
+    'J\t2026-12-16T02:00:30+01:00\tveille\t[veille] passe complète : 30.0 s',
+    // passe B : la session s'ouvre, puis la connexion tombe en cours de passe (une perte, une fois)
+    'J\t2026-12-16T02:15:00+01:00\tveille\t[veille] étape releveAuto : début',
+    'J\t2026-12-16T02:15:01+01:00\tveille\t[veille] session IMAP ouverte — une seule pour toute la passe (relève, approfondie, envoyés)',
+    'J\t2026-12-16T02:15:20+01:00\tveille\t[imap] connexion de la passe de veille — connexion IMAP perdue (ECONNRESET) : read ECONNRESET',
+    'J\t2026-12-16T02:15:21+01:00\tveille\t[veille] étape preCochageRepondu : 1.2 s',
+    'J\t2026-12-16T02:15:30+01:00\tveille\t[veille] session IMAP de la passe fermée',
+    'J\t2026-12-16T02:15:31+01:00\tveille\t[veille] passe complète : 31.0 s',
+    // releve_run et captures : DANS une passe à connexion unique → écartés ; HORS passe (bouton) → gardés
+    'R\t2026-12-16T01:00:02Z\t2026-12-16T01:00:03Z\tplanifie\terreur\tCommand failed',
+    'R\t2026-12-16T01:15:05Z\t2026-12-16T01:15:15Z\tplanifie\tok\t',
+    'C\t2026-12-16T01:15:25Z\tok',
+    'R\t2026-12-16T01:40:00Z\t2026-12-16T01:40:05Z\tmanuel\tok\t',
+  ].join('\n'));
+  const compte = (source: string, nature: string) => r.evenements.filter((e) => e.source === source && e.nature === nature).length;
+
+  it('le refus de la passe : UN refus (sa réponse de Gmail), et ni la perte qui le suit, ni les échecs des étapes qui suivent', () => {
+    expect(compte('veille', 'refus')).toBe(1);
+    expect(compte('veille-precochage', 'echec')).toBe(0);
+    expect(compte('veille-capture', 'echec')).toBe(0);
+  });
+  it('la session ouverte puis perdue : une session, une perte ; le pré-cochage n’est plus « probable »', () => {
+    expect(compte('veille', 'session')).toBe(1);
+    expect(compte('veille', 'perte')).toBe(1);
+    expect(compte('veille-precochage', 'probable')).toBe(0);
+  });
+  it('releve_run et captures d’une passe à connexion unique ne sont pas des sessions ; la relève à la main, si', () => {
+    expect(compte('veille-releve', 'echec') + compte('veille-releve', 'session')).toBe(0);
+    expect(compte('veille-capture', 'session')).toBe(0);
+    expect(compte('web', 'session')).toBe(1);
+  });
+});
+
 describe('le relevé de CE MAC — l’état à chaque instant, d’après pmset', () => {
   const mac = lireReleveMac(MAC);
   it('pmset : Wake = éveillé, DarkWake = maintenance, « Entering DarkWake » = maintenance, Sleep = veille, le reste ignoré', () => {

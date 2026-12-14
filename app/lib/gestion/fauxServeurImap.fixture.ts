@@ -9,6 +9,8 @@
  *   · FERMER les connexions ouvertes (fermeture propre côté serveur, pendant l'attente entre deux passes) ;
  *   · se TAIRE (ne plus répondre à rien), comme un lien figé.
  * Il COMPTE ce qu'il reçoit : ouvertures de session demandées, acceptées, refusées, et les commandes de chaque connexion.
+ * `dossiers` (14/12/2026, épreuve de la connexion unique de la veille, `app/lib/email/imapPasseReelle.test.ts`) : OPTIONNEL — une liste de
+ * dossiers rendue à un LIST « * » (un dossier « Sent » sert de dossier envoyés). Absent : chaque LIST rend le nom demandé, comme avant.
  */
 import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -35,7 +37,10 @@ export interface FauxServeurImap {
   arreter(): Promise<void>;
 }
 
-export async function demarrerFauxServeurImap(messagesAuDepart = 3): Promise<FauxServeurImap> {
+export async function demarrerFauxServeurImap(
+  messagesAuDepart = 3,
+  options: { dossiers?: { nom: string; attributs?: string[] }[] } = {},
+): Promise<FauxServeurImap> {
   let refuser = false;
   let messages = messagesAuDepart;
   const journal: string[][] = [];
@@ -87,7 +92,15 @@ export async function demarrerFauxServeurImap(messagesAuDepart = 3): Promise<Fau
         case 'ID': dire('* ID ("name" "FauxGImap")'); dire(`${etiquette} OK Success`); break;
         case 'AUTHENTICATE': c.sessionsDemandees += 1; authEnAttente = etiquette; dire('+ '); break;
         case 'NAMESPACE': dire('* NAMESPACE (("" "/")) NIL NIL'); dire(`${etiquette} OK Success`); break;
-        case 'LIST': case 'LSUB': dire(`* ${nom} (\\HasNoChildren) "/" "${dossier}"`); dire(`${etiquette} OK Success`); break;
+        case 'LIST': case 'LSUB':
+          if (options.dossiers !== undefined && /[*%]/.test(dossier)) {
+            for (const d of options.dossiers) dire(`* ${nom} (${['\\HasNoChildren', ...(d.attributs ?? [])].join(' ')}) "/" "${d.nom}"`);
+          } else {
+            const connu = options.dossiers?.find((d) => d.nom === dossier);
+            dire(`* ${nom} (${['\\HasNoChildren', ...(connu?.attributs ?? [])].join(' ')}) "/" "${dossier}"`);
+          }
+          dire(`${etiquette} OK Success`);
+          break;
         case 'EXAMINE': case 'SELECT':
           dire('* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)');
           dire('* OK [PERMANENTFLAGS ()] Flags permitted.');

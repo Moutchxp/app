@@ -21,6 +21,7 @@ import { query } from '../db/client';
 import { chargerConfigVeille } from '../sitadel/veilleConfig';
 import { apparierSortant, type FilCible, type SortantComplet } from './captureSortants';
 import type { ProfilBoite } from './demandeReponseRepo';
+import type { PasseImap } from '../email/imap'; // TYPE SEUL : imapflow reste hors du graphe statique (import dynamique plus bas)
 
 /** I/O de la capture, injectables pour les tests. */
 export interface DepsCaptureSortants {
@@ -100,7 +101,8 @@ const INFIXE: Record<ProfilBoite, string> = { entreprise: '', personne: 'PERSONN
 
 const REPLI_FENETRE_MS = 366 * 24 * 3600 * 1000; // ~1 an : borne basse si aucune date d'envoi connue (fenêtre SINCE de repli)
 
-export function depsReellesCaptureSortants(): DepsCaptureSortants {
+/** `passe` (Arno, 14/12/2026) : la connexion IMAP de la passe de veille, partagée par ses étapes (cf. `creerPasseImap`). */
+export function depsReellesCaptureSortants(passe?: PasseImap): DepsCaptureSortants {
   return {
     lireConfig: async () => {
       const c = await chargerConfigVeille();
@@ -144,7 +146,7 @@ export function depsReellesCaptureSortants(): DepsCaptureSortants {
       const compte = lireCompteImap(INFIXE[profil]);
       if (compte === null) return [];
       const { creerClientEnvoyes } = await import('../email/imap');
-      const client = creerClientEnvoyes(compte);
+      const client = creerClientEnvoyes(compte, { passe }); // la connexion de la passe de veille si elle est donnée ; sinon la sienne
       try {
         await client.ouvrir();                                 // connecte + repère & ouvre \Sent (readOnly) ; pas de \Sent → aBoiteEnvoyes() faux
         if (!client.aBoiteEnvoyes()) return [];                // repli sûr : jamais de scan à l'aveugle

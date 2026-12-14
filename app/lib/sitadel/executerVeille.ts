@@ -24,6 +24,8 @@ import type { PoolClient } from 'pg';
 import { pool, query, withTransaction } from '../db/client';
 import { chargerConfigVeille } from './veilleConfig';
 import { executerReleveAuto, depsReellesReleveAuto } from '../veille/releveAuto';
+import type { PasseImap } from '../email/imap'; // TYPE SEUL : la passe se crée par import dynamique (imapflow hors du graphe statique)
+import { motifErreurImap } from '../gestion/clientSurveille'; // le motif COMPLET d'un refus de Gmail (module pur, sans aucune dépendance)
 import { executerApprofondieAuto, depsReellesApprofondie } from '../veille/releveApprofondie';
 import { executerRelanceAuto, depsReellesRelance } from '../veille/relanceAuto';
 import { executerDiagnosticsVague, depsReellesDiagnosticsVague } from '../veille/diagnosticsVague';
@@ -165,6 +167,10 @@ export interface DepsVeille {
   //   T7-C ; dérogation « en-têtes seuls » bornée aux sortants appariés ; stocke dans demande_sortant_hors_outil (dédié). Repli
   //   propre si migration 176 absente. N'écrit jamais demande.statut ni dans demande_reponse.
   captureSortants?(): Promise<unknown>;
+  // 🔴🔴 (Arno, 14/12/2026) FIN DE LA CONNEXION IMAP DE LA PASSE — la relève, l'approfondie, le pré-cochage et la capture partagent UNE connexion
+  //   (ouverte au premier besoin, cf. `creerPasseImap`) : fermée après la dernière étape qui lit la boîte, et au plus tard en fin de passe.
+  //   OPTIONNELLE et idempotente ; ne lève jamais.
+  fermerConnexionImap?(): Promise<void>;
   // RELANCE lot 6 — ENVOI AUTOMATIQUE aux mairies / à la CADA (après le pré-cochage, §1decies). OPTIONNEL et ISOLÉ. ⚠️ SEUL
   //   point où l'ordonnanceur écrit à un TIERS, et UNIQUEMENT sous interrupteur explicite (relance_auto_active /
   //   saisine_cada_auto_active, défauts false). Désactivés → rien ne part à un tiers. APPELLE envoyerRelances/envoyerSaisinesCada
@@ -257,6 +263,8 @@ export async function executerVeille(opts: OptionsVeille, deps: DepsVeille = dep
   try {
     return await executerVeilleChronometree(opts, deps);
   } finally {
+    // (14/12/2026) la connexion IMAP de la passe, au plus tard ici, quoi qu'il soit arrivé : un socket resté ouvert retiendrait le processus
+    try { await deps.fermerConnexionImap?.(); } catch { /* ne lève jamais : la fermeture ne doit pas changer l'issue de la passe */ }
     deps.journal?.(`[veille] passe complète : ${duree(debutPasse)}`);
   }
 }
@@ -391,6 +399,13 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
     //   rien. Migration 176 absente OU aucun fil → aucune connexion IMAP (repli propre).
     if (faitMairies && deps.captureSortants) {
       await etapeIsolee(deps, 'captureSortants', async () => deps.captureSortants?.()); /* capture isolée : n'impacte jamais la veille Sitadel */
+    }
+
+    // 1nonies-ter) FIN DE LA CONNEXION IMAP DE LA PASSE (Arno, 14/12/2026) — la capture était la DERNIÈRE étape qui lit la boîte : la connexion
+    //   partagée par la relève, l'approfondie, le pré-cochage et la capture se ferme ici (LOGOUT tenté, socket fermé), pour ne pas rester
+    //   ouverte pendant les envois et l'ingestion. Aucune étape n'a lu la boîte → rien à fermer. MÊME ISOLATION : n'impacte jamais la veille.
+    if (faitMairies && deps.fermerConnexionImap) {
+      await etapeIsolee(deps, 'fermerConnexionImap', async () => deps.fermerConnexionImap?.()); /* fermeture isolée : n'impacte jamais la veille Sitadel */
     }
 
     // 1decies) ENVOI AUTOMATIQUE aux mairies / à la CADA (RELANCE lot 6) — DERNIÈRE étape auto, APRÈS que la cascade a préparé
@@ -565,6 +580,17 @@ function depsReelles(): DepsVeille {
   //   Créé PARESSEUSEMENT au 1er émetteur (une seule lecture config), donc PER-RUN : `depsReelles()` est évalué une fois par run
   //   (défaut du paramètre `deps` d'executerVeille). C'est le « point d'étranglement unique », sans exclusion croisée entre exécuteurs.
   let budgetEnvoi: BudgetEnvoiRun | null = null;
+  // 🔴🔴 (Arno, 14/12/2026) UNE SEULE CONNEXION IMAP PAR PASSE — la passe IMAP est créée ICI, une fois par run (comme le budget d'envoi), au
+  //   premier besoin (import dynamique : imapflow reste hors du graphe statique) ; RIEN n'est ouvert avant qu'une étape lise la boîte. Elle
+  //   est prêtée à la relève, à l'approfondie, au pré-cochage et à la capture ; `fermerConnexionImap` la ferme.
+  let passeImap: PasseImap | null = null;
+  const obtenirPasseImap = async (): Promise<PasseImap> => {
+    if (passeImap === null) {
+      const { creerPasseImap } = await import('../email/imap');
+      passeImap = creerPasseImap({ journal: (ligne) => console.log(ligne), motif: motifErreurImap });
+    }
+    return passeImap;
+  };
   const obtenirBudgetEnvoi = async (): Promise<BudgetEnvoiRun> => {
     if (budgetEnvoi === null) budgetEnvoi = creerBudgetRun((await chargerConfigVeille()).envoisAutoMaxParDemandeRun);
     return budgetEnvoi;
@@ -637,9 +663,9 @@ function depsReelles(): DepsVeille {
     },
     // R7 — relève réelle : orchestrateur pur + ses I/O de production (base + IMAP en lecture stricte). Son propre journal
     //   (releve_run) et son isolation sont dans releveAuto.ts ; ici on se contente de la brancher dans le corps de veille.
-    releveAuto: () => executerReleveAuto(depsReellesReleveAuto()),
+    releveAuto: async () => executerReleveAuto(depsReellesReleveAuto(await obtenirPasseImap())),
     // R6 — relève approfondie réelle : sélection par échéance + garde 1/jour + journal, dans releveApprofondie.ts.
-    echeanceApprofondie: () => executerApprofondieAuto(depsReellesApprofondie()),
+    echeanceApprofondie: async () => executerApprofondieAuto(depsReellesApprofondie(await obtenirPasseImap())),
     // PART-C — diagnostics de vague réels (relève AUTO) : dossiers partiels à GED changée + vague close → 1 diagnostic, dans diagnosticsVague.ts.
     diagnosticVague: () => executerDiagnosticsVague('auto', depsReellesDiagnosticsVague()),
     // PART-E — boucle réelle : relance auto « réponse partielle » (mode auto), gardes calme/fenêtre/cap/régime + PLAFOND ANTI-CUMUL (budget partagé).
@@ -660,9 +686,11 @@ function depsReelles(): DepsVeille {
     // T7-B — alertes « ce message appelle une réponse » réelles (cas ③) : candidats `autre` ancrés + forward SMTP + idempotence, dans alerteActionAuto.ts.
     alerteAction: () => executerAlerteActionAuto(depsReellesAlerteAction()),
     // T7-C — pré-cochage « répondu » réel : dossier envoyés (en-têtes seuls) + match fil/destinataire + ancre repondu_auto_le, dans preCochageReponduAuto.ts.
-    preCochageRepondu: () => executerPreCochageAuto(depsReellesPreCochage()),
+    preCochageRepondu: async () => executerPreCochageAuto(depsReellesPreCochage(await obtenirPasseImap())),
     // FIL-C — capture des réponses hors outil : dossier envoyés (CORPS des sortants appariés) → demande_sortant_hors_outil, dans captureSortantsAuto.ts.
-    captureSortants: () => executerCaptureSortantsAuto(depsReellesCaptureSortants()),
+    captureSortants: async () => executerCaptureSortantsAuto(depsReellesCaptureSortants(await obtenirPasseImap())),
+    // (14/12/2026) la connexion IMAP de la passe : fermée après la capture, et au plus tard en fin de passe (idempotent ; rien si jamais ouverte)
+    fermerConnexionImap: async () => { await passeImap?.fermer(); },
     // RELANCE lot 6 — envoi automatique réel : DEUX interrupteurs + plafond auto + PLAFOND ANTI-CUMUL (budget partagé) + appels envoyerRelances/envoyerSaisinesCada (gardes intactes) + compte rendu interne, dans envoiAuto.ts.
     envoiAuto: async () => executerEnvoiAuto(depsReellesEnvoiAuto(await obtenirBudgetEnvoi())),
     envoiInitialAuto: async () => executerEnvoiInitialAuto(depsReellesEnvoiInitialAuto()), // 224 — envoi auto de la 1re demande (gaté par son flag, capé via envoyerDemandes)

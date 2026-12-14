@@ -16,6 +16,7 @@ import { chargerConfigVeille } from '../sitadel/veilleConfig';
 import { marquerReponduAuto } from './demandeReponseRepo';
 import { estReponse, type CandidatRepondu, type SortantEntete } from './preCochageRepondu';
 import type { ProfilBoite } from './demandeReponseRepo';
+import type { PasseImap } from '../email/imap'; // TYPE SEUL : imapflow reste hors du graphe statique (import dynamique plus bas)
 
 /** I/O du pré-cochage, injectables pour les tests. */
 export interface DepsPreCochage {
@@ -59,7 +60,8 @@ export async function executerPreCochageAuto(deps: DepsPreCochage): Promise<Bila
 /** Infixe des variables d'environnement par profil (même convention que la relève R7). */
 const INFIXE: Record<ProfilBoite, string> = { entreprise: '', personne: 'PERSONNE_' };
 
-export function depsReellesPreCochage(): DepsPreCochage {
+/** `passe` (Arno, 14/12/2026) : la connexion IMAP de la passe de veille, partagée par ses étapes (cf. `creerPasseImap`). */
+export function depsReellesPreCochage(passe?: PasseImap): DepsPreCochage {
   return {
     lireConfig: async () => {
       const c = await chargerConfigVeille();
@@ -85,7 +87,7 @@ export function depsReellesPreCochage(): DepsPreCochage {
       const compte = lireCompteImap(INFIXE[profil]);
       if (compte === null) return [];
       const { creerClientEnvoyes } = await import('../email/imap');
-      const client = creerClientEnvoyes(compte);
+      const client = creerClientEnvoyes(compte, { passe }); // la connexion de la passe de veille si elle est donnée ; sinon la sienne
       try {
         await client.ouvrir();                          // connecte + repère & ouvre \Sent (readOnly) ; pas de \Sent → aBoiteEnvoyes() faux
         if (!client.aBoiteEnvoyes()) return [];         // repli sûr : jamais de scan à l'aveugle
