@@ -96,7 +96,7 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
   const dest: ProprietaireSelecteur | null = data === null ? null
     : data.proprietaires.length === 1 ? data.proprietaires[0]! : data.proprietaires.find((p) => p.id === choixDest) ?? null;
   const groupes = useMemo(() => (data === null || dest === null ? [] : groupesSelecteur({ manquesProprietaire: dest.manques, manquesBien: data.manquesBien,
-    famille: data.lot.famille, nomProprietaire: nomDe(dest), proposees: data.proposees ?? [], notes: data.notes ?? {} })), [data, dest]);
+    famille: data.lot.famille, nomProprietaire: nomDe(dest), proposees: data.proposees ?? [] })), [data, dest]);
   const demandables = useMemo(() => demandablesDe(groupes), [groupes]);
   // 🔴🔴 (Arno, 14/12/2026) ce que « Demander toutes les informations » coche : ce qui MANQUE (jamais une AGO seulement proposée)
   const parDefaut = useMemo(() => parDefautDe(groupes), [groupes]);
@@ -227,9 +227,8 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                             {i.demandable ? (
                               <label className="csel-info">
                                 <input type="checkbox" checked={caseCochee(i, cochees)} onChange={() => setCochees((x) => basculerUne(x, i.cles, demandables))} data-csel-info={i.cle} />
-                                <span>{morceauxInfo(i).map((m, n) => (m.rouge ? <span key={n} className="csel-rouge">{m.texte}</span> : <span key={n}>{m.texte}</span>))}
-                                  {/* 🔴 (14/12/2026) ce que la fiche en dit déjà (« sur la fiche : 12/06/2025 ») */}
-                                  {i.note !== undefined && <small className="csel-note" data-csel-note={i.cle}>{i.note}</small>}</span>
+                                {/* 🔴 (Arno, 14/12/2026, nuit) la note « sur la fiche : … » sous la case est RETIRÉE : la date figure dans l'en-tête du bloc AGO */}
+                                <span>{morceauxInfo(i).map((m, n) => (m.rouge ? <span key={n} className="csel-rouge">{m.texte}</span> : <span key={n}>{m.texte}</span>))}</span>
                               </label>
                             ) : (
                               <span className="csel-info csel-info--agence" data-csel-agence={i.cle}><span>{i.libelle}</span>
@@ -303,7 +302,6 @@ export const CSS_SELECTEUR_COMPLEMENT = `
 .csel-bloc--agence{border-style:dashed}
 .csel-bloc.cpl-bloc--complementaire{background:var(--color-svv-complementaire-soft);border:2px solid var(--color-svv-complementaire)}
 .csel-aide-agence{margin:0 0 6px;color:var(--color-svv-muted);font-size:.92rem;line-height:1.4}
-.csel-note{display:block;color:var(--color-svv-muted);font-size:.85rem;font-weight:400}
 .csel-rouge{color:var(--color-svv-red);font-weight:700}
 .csel-ouvertes,.csel-envoyee{border-radius:14px;padding:12px 16px;border:1px solid var(--color-svv-line);background:var(--color-svv-surface)}
 .csel-ouvertes p,.csel-envoyee p{margin:0 0 6px}

@@ -180,7 +180,7 @@ describe('🔴 la taxe foncière : une case, les deux informations', () => {
 describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : proposés, jamais cochés d’office', () => {
   it('le bloc AGO, puis l’agence, puis — TOUT EN BAS — le décompte, distinct (sa classe, son badge, son icône) ; « tout demander » ne coche que ce qui manque', async () => {
     lecture = { status: 200, corps: { etat: 'ok', data: LU({ manquesBien: ['etage', 'chargesCopro', 'agoDerniere'],
-      proposees: ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'], notes: { agoProchaine: 'annoncée sur la fiche : 10/06/2027' } }) } };
+      proposees: ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'] }) } };
     await monter();
     const groupes = [...document.querySelectorAll('[data-csel-groupe]')].map((g) => (g as HTMLElement).dataset.cselGroupe);
     expect(groupes).toEqual(['identite', 'bien', 'ago', 'agence', 'decompte']);
@@ -190,7 +190,8 @@ describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : propo
     expect(d.querySelector('h3')?.textContent).toBe('Demande de décompte de charges annuelle');
     expect(d.querySelector('[data-csel-badge-complementaire]')?.textContent).toBe('Information complémentaire — hors fiche du bien');
     expect(d.querySelector('[data-csel-badge-complementaire] svg')).not.toBeNull();
-    expect($('[data-csel-note="agoProchaine"]')?.textContent).toBe('annoncée sur la fiche : 10/06/2027');
+    // 🔴 (Arno, 14/12/2026, nuit) plus aucune note sous les cases (« sur la fiche : … ») — CE QU'IL Y AVAIT : « annoncée sur la fiche : 10/06/2027 »
+    expect(document.querySelectorAll('[data-csel-note], .csel-note').length).toBe(0);
     await cliquer($('[data-csel-tout]'));
     const coche = Object.fromEntries(cases().map((c) => [c.dataset.cselInfo, c.checked]));
     expect(coche).toMatchObject({ etage: true, agoDerniere: true, agoProchaine: false, decompteExercice: false });
@@ -213,6 +214,9 @@ describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : propo
       .toBe('Dernière AGO connue pour la copropriété : 12/06/2026 (saisie depuis : 10 rue _TEST AGO (bien 437))');
     expect(ago.querySelector('[data-ago-prochaine-connue]')?.textContent).toBe('Prochaine AGO connue : aucune connue');
     expect(ago.textContent).toContain('Prochaine AGO (si elle est connue)');
+    // 🔴 (Arno, 14/12/2026, nuit) la date n'est plus répétée sous la case (« sur la fiche : 12/06/2026 ») : seulement dans l'en-tête
+    expect(ago.textContent?.match(/12\/06\/2026/g)).toHaveLength(1);
+    expect(ago.textContent).not.toContain('sur la fiche');
     // jamais ailleurs que dans le bloc AGO
     expect(document.querySelectorAll('[data-ago-connues]').length).toBe(1);
     await cliquer($('[data-csel-info="agoDerniere"]'));

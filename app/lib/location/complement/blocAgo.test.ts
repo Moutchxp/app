@@ -25,7 +25,6 @@ import { descripteur, groupesRubriques, libellePage, manquesBien, proposablesDuB
 import { basculerToutParDefaut, demandablesDe, groupesSelecteur, parDefautDe } from './selecteur';
 import { cibleSousLeBien, libellePiece, nomRangement, sortePiece } from './pieces';
 import { pageFormulaire } from './rendu';
-import { notesAgo } from './selecteurRepo';
 import { enregistrerProchaineAg } from '../immeubleAgRepo';
 
 const JOUR = '2026-12-14';
@@ -67,24 +66,22 @@ describe('🔴🔴 proposées même quand la fiche a une date d’AG ; « tout d
     const tout = ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'];
     expect([proposablesDuBien({ copropriete: false }), proposablesDuBien({ copropriete: true }), proposablesDuBien({ copropriete: null })]).toEqual([[], tout, tout]);
   });
-  it('les deux cases, indépendantes, avec ce que la fiche en dit ; « tout demander » coche la seule manquante ; une coche à la main est gardée', () => {
+  it('les deux cases, indépendantes ; « tout demander » coche la seule manquante ; une coche à la main est gardée', () => {
     // 🔴🔴 (Arno, 14/12/2026, soir) la prochaine AGO n'est plus jamais un manque : la dernière manque (cochée par « tout demander »), la prochaine se propose
     const g = groupesSelecteur({ manquesProprietaire: [], manquesBien: ['etage', 'agoDerniere'], famille: 'logement', nomProprietaire: 'P',
-      proposees: ['agoDerniere', 'agoProchaine'], notes: notesAgo(null, '2027-06-10') });
+      proposees: ['agoDerniere', 'agoProchaine'] });
     const ago = g.find((x) => x.groupe === 'ago')!;
     expect(ago.titre).toBe('Assemblée générale (AGO)');
-    expect(ago.sousGroupes[0]!.infos.map((i) => [i.cle, i.libelle, i.demandable, i.parDefaut, i.note ?? null])).toEqual([
-      ['agoDerniere', 'Dernière AGO', true, true, null], ['agoProchaine', 'Prochaine AGO (si elle est connue)', true, false, 'annoncée sur la fiche : 10/06/2027']]);
+    // 🔴 (Arno, 14/12/2026, nuit) plus de note sous les cases (« sur la fiche : … ») : la date est dans l'en-tête du bloc — CE QU'IL Y AVAIT : une 5e colonne
+    expect(ago.sousGroupes[0]!.infos).toEqual([
+      { cle: 'agoDerniere', cles: ['agoDerniere'], libelle: 'Dernière AGO', demandable: true, parDefaut: true },
+      { cle: 'agoProchaine', cles: ['agoProchaine'], libelle: 'Prochaine AGO (si elle est connue)', demandable: true, parDefaut: false }]);
     const tout = demandablesDe(g); const parDefaut = parDefautDe(g);
     expect(parDefaut).toEqual(['etage', 'agoDerniere']);
     expect(basculerToutParDefaut([], parDefaut, tout)).toEqual(['etage', 'agoDerniere']);
     // les DEUX AGO cochées ensemble (la prochaine à la main) : gardées
     expect(basculerToutParDefaut(['agoProchaine'], parDefaut, tout)).toEqual(['etage', 'agoDerniere', 'agoProchaine']);
     expect(basculerToutParDefaut(['etage', 'agoDerniere', 'agoProchaine'], parDefaut, tout)).toEqual([]);
-  });
-  it('les notes : la date de la dernière AGO, celle de la prochaine annoncée', () => {
-    expect(notesAgo('2026-06-12', '2027-06-10')).toEqual({ agoDerniere: 'sur la fiche : 12/06/2026', agoProchaine: 'annoncée sur la fiche : 10/06/2027' });
-    expect(notesAgo(null, undefined)).toEqual({});
   });
 });
 

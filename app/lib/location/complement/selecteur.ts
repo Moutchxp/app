@@ -40,9 +40,10 @@ export interface SelecteurDuLot {
    * case, jamais cochée par « Demander toutes les informations » ; absent : rien (une lecture d'avant)
    */
   proposees?: string[];
-  /** 🔴 (14/12/2026) ce que la fiche en dit déjà, sous la case (« sur la fiche : 12/06/2025 ») */
-  notes?: Record<string, string>;
-  /** 🔴🔴 (Arno, 14/12/2026) les AGO connues de la COPROPRIÉTÉ, en tête du bloc AGO ; `null` / absent : rien à dire (aucun immeuble, lecture d'avant) */
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) les AGO connues de la COPROPRIÉTÉ, en tête du bloc AGO ; `null` / absent : rien à dire (aucun immeuble, lecture d'avant).
+   * Elles remplacent les notes « sur la fiche : … » sous les cases (retirées : « la date figure déjà dans l'en-tête du bloc », Arno, nuit du 14/12)
+   */
   ago?: AgoConnues | null;
   /** les demandes auxquelles le propriétaire peut encore répondre (en attente, retour partiel) */
   demandesOuvertes: DemandeOuverte[];
@@ -58,8 +59,6 @@ export interface InfoSelecteur {
   pourquoi?: string;
   /** 🔴 (14/12/2026) cochée par « Demander toutes les informations » (elle MANQUE) ; faux : proposée seulement (la fiche l'a déjà) */
   parDefaut: boolean;
-  /** 🔴 (14/12/2026) ce que la fiche en dit déjà (« sur la fiche : 12/06/2025 ») */
-  note?: string;
 }
 
 /**
@@ -104,12 +103,11 @@ export const MOT_TOUT_DECOCHER = 'Tout décocher';
 
 /** Les informations manquantes du destinataire (ses champs d'identité) et du bien, regroupées comme la fiche. PUR. */
 export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; manquesBien: readonly string[]; famille: Famille | null; nomProprietaire: string;
-  /** 🔴 (14/12/2026) proposées même quand la fiche les a (jamais cochées par « tout demander ») ; et ce que la fiche en dit déjà */
-  proposees?: readonly string[]; notes?: Readonly<Record<string, string>> }): GroupeSelecteur[] {
+  /** 🔴 (14/12/2026) proposées même quand la fiche les a (jamais cochées par « tout demander ») */
+  proposees?: readonly string[] }): GroupeSelecteur[] {
   const manquent = new Set([...o.manquesProprietaire, ...o.manquesBien]);
   const proposees = (o.proposees ?? []).filter((c) => !manquent.has(c));
-  const plus = (i: Omit<InfoSelecteur, 'parDefaut' | 'note'>): InfoSelecteur => ({ ...i, parDefaut: i.cles.every((c) => manquent.has(c)),
-    ...(o.notes?.[i.cle] !== undefined ? { note: o.notes[i.cle] } : {}) });
+  const plus = (i: Omit<InfoSelecteur, 'parDefaut'>): InfoSelecteur => ({ ...i, parDefaut: i.cles.every((c) => manquent.has(c)) });
   const infos = (champs: readonly DescripteurChamp[]): InfoSelecteur[] => {
     const r: InfoSelecteur[] = [];
     for (const d of champs) {

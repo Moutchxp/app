@@ -55,12 +55,6 @@ export async function biensDuProprietaire(proprietaireId: number): Promise<BienD
   }));
 }
 
-/** 🔴 (14/12/2026) ce que la fiche dit déjà des AGO (« sur la fiche : 12/06/2025 » ; la prochaine : « annoncée sur la fiche : … »). PUR. */
-export function notesAgo(derniere: unknown, prochaine: unknown): Record<string, string> {
-  const fr = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : null);
-  const d = fr(derniere); const p = fr(prochaine);
-  return { ...(d !== null ? { agoDerniere: `sur la fiche : ${d}` } : {}), ...(p !== null ? { agoProchaine: `annoncée sur la fiche : ${p}` } : {}) };
-}
 
 /** Ce que le sélecteur montre pour le bien `lotId` ; `null` : bien introuvable. LECTURE SEULE. */
 export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<SelecteurDuLot | null> {
@@ -80,10 +74,11 @@ export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<Sel
       emails: p.emails, manques: manquesIdentite(p),
     })),
     manquesBien: await manquesDuBienEnBase(lot),
-    // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO : proposées même quand la fiche les a ; ce qu'elle en dit, sous la case
+    // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO : proposées même quand la fiche les a
     proposees: proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }),
-    notes: notesAgo(lot.etat.derniereAg, lot.etat.agoProchaine),
-    // 🔴🔴 (Arno, 14/12/2026) en tête du bloc AGO : les AGO connues de la COPROPRIÉTÉ (saisies sur n'importe lequel de ses biens) ; une lecture en échec : rien
+    // 🔴🔴 (Arno, 14/12/2026) en tête du bloc AGO : les AGO connues de la COPROPRIÉTÉ (saisies sur n'importe lequel de ses biens) ; une lecture en échec : rien.
+    //    🔴 (Arno, 14/12/2026, nuit) « RETIRER les notes « sur la fiche : … » sous les cases du bloc AGO du sélecteur, puisque la date figure déjà dans
+    //    l'en-tête du bloc » — CE QU'IL Y AVAIT : `notes` (« sur la fiche : 15/06/2026 », « annoncée sur la fiche : … ») sous chaque case
     ago: await agoConnuesDuLot(lotId).catch(() => null),
     demandesOuvertes: rows.map((r) => ({ id: Number(r.id), statut: r.statut, creeLe: r.cree_le instanceof Date ? r.cree_le.toISOString() : String(r.cree_le),
       destinataire: (r.nom ?? '').trim() })),
