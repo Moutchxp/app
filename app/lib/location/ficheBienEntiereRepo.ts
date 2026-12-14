@@ -12,6 +12,7 @@ import { detacherAnnexe } from './entretienAnnexeRepo';
 import { sortirDuPortefeuille } from './portefeuilleRepo';
 import { avecMail } from './mailPortefeuilleRepo';
 import { resumeDuBien } from './resumeBienRepo';
+import { syndicDeLaCoproprieteDuLot } from './syndicLocationRepo';
 import { enregistrerTauxDuBien, refusTauxDuBien } from './ligneTauxGestionRepo';
 import { verifierTauxSaisi, type LigneTauxGestion } from './tauxGestionBien';
 import { tauxBienDisponible } from './tauxGestionBienSchema';
@@ -68,6 +69,11 @@ export interface LectureFiche {
    * `null` : la lecture a échoué ou la migration 370 manque (pas de champ).
    */
   tauxGestion?: LigneTauxGestion | null;
+  /**
+   * 🔴🔴 (Arno, 14/12/2026, (D)) LE SYNDIC DE LA COPROPRIÉTÉ du bien — celui que montre la fiche : « Modifier » l'affiche quand le bien ne porte pas de syndic
+   * lui-même, et ne l'écrit jamais sans un choix ; `null` : aucun ; absent : non lu. Hors de l'empreinte de version (une donnée de la copropriété).
+   */
+  syndicCopropriete?: { id: number; nom: string; ville: string | null } | null;
 }
 
 const t = (v: string | number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
@@ -108,9 +114,11 @@ export async function lireFicheEntiere(id: number): Promise<Issue<LectureFiche>>
   const r = await resumeDuBien(id).catch(() => null);
   const annexeRattachee = l.data.publique.statut?.suitLot != null;
   const mb = annexeRattachee ? undefined : (await mandatsDesBiens([id]))[0];
+  // 🔴🔴 (Arno, 14/12/2026, (D)) le syndic de la copropriété : le même que la fiche (une lecture en échec : non lu)
+  const syndicCopro = await syndicDeLaCoproprieteDuLot(id).catch(() => undefined);
   return { etat: 'ok', data: { ...l.data.publique, proprietaires: (r?.proprietaires ?? []).map((p) => p.nom), mandat: r?.mandat ?? null,
     mandatBien: mb === undefined ? null : { gestion: mb.gestion, transaction: mb.transaction, signalements: mb.signalements },
-    tauxGestion: r?.tauxGestion ?? null } };
+    tauxGestion: r?.tauxGestion ?? null, ...(syndicCopro === undefined ? {} : { syndicCopropriete: syndicCopro }) } };
 }
 
 /** La seule empreinte (la mise à jour automatique de la fiche ouverte la compare, toutes les quelques secondes). */

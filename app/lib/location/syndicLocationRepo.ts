@@ -9,6 +9,22 @@ import type { NouveauContactSyndic, SyndicDuBien, SyndicSuggere } from './syndic
 export type { NouveauContactSyndic, SyndicDuBien, SyndicSuggere } from './syndicLocation';
 
 /**
+ * 🔴🔴 (Arno, 14/12/2026, (D)) LE SYNDIC DE LA COPROPRIÉTÉ DU BIEN — celui que montre la fiche du bien (le bouton « Syndic » de la Gestion) : la
+ * copropriété de l'immeuble du bien (son « Immeuble », sinon son adresse ; une adresse secondaire comprise), puis son syndic EN COURS. `null` : pas de
+ * copropriété, ou pas de syndic. LECTURE SEULE. « Modifier le bien » l'affiche quand le bien ne porte pas de syndic lui-même (une seule source avec la
+ * fiche) ; il ne l'écrit JAMAIS sur le bien sans un choix de l'utilisateur.
+ */
+export async function syndicDeLaCoproprieteDuLot(lotId: number): Promise<{ id: number; nom: string; ville: string | null } | null> {
+  const { contexteAgDuLot } = await import('./agCoproprieteRepo');
+  const c = await contexteAgDuLot(lotId).catch(() => null);
+  if (c === null || c.copropriete === null) return null;
+  const { rows } = await query<{ id: string; nom: string; ville: string | null }>(
+    `SELECT s.id::text, s.nom, nullif(btrim(s.ville), '') AS ville FROM gestion_copropriete_syndic cs JOIN gestion_syndic s ON s.id = cs.syndic_id
+      WHERE cs.copropriete_id = $1 AND cs.fin IS NULL ORDER BY cs.id DESC LIMIT 1`, [c.copropriete.id]);
+  return rows[0] === undefined ? null : { id: Number(rows[0].id), nom: rows[0].nom, ville: rows[0].ville };
+}
+
+/**
  * ══ 🔴🔴 TUILE LOCATION — LE SYNDIC DU BIEN, PAR LES FONCTIONS DE LA GESTION (Arno, 17/10/2026). IMPUR (base). ═════════
  *
  * « Réutilise les composants et fonctions syndic de la Gestion ; aucune nouvelle notion si elle existe déjà. » (Arno)

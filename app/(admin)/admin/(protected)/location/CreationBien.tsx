@@ -246,7 +246,10 @@ function etatDepuisLecture(l: LectureFiche) {
     b, famille: l.encart.famille, type: (v.typeLogement || null) as TypeLogement | null, typeLocal: (v.typeLocal || null) as TypeLocal | null,
     parkingSituation: (v.parkingSituation || null) as SituationParking | null, parkingType: (v.parkingType || null) as TypeParking | null,
     meuble: ouiNonDe(v.meuble), ascenseur: ouiNonDe(v.ascenseur), digicode: ouiNonDe(v.digicode),
-    syndic: v.syndicId === '' ? null : { id: Number(v.syndicId), nom: v.syndicNom, ville: null, contactsIds: [], nouveauxContacts: [] } as SyndicChoisi,
+    // 🔴🔴 (Arno, 14/12/2026, (D)) « une seule source » : le syndic du bien ; à défaut, celui de sa COPROPRIÉTÉ (celui que montre la fiche), repris sans écriture
+    syndic: v.syndicId !== '' ? { id: Number(v.syndicId), nom: v.syndicNom, ville: null, contactsIds: [], nouveauxContacts: [] } as SyndicChoisi
+      : l.syndicCopropriete ? { id: l.syndicCopropriete.id, nom: l.syndicCopropriete.nom, ville: l.syndicCopropriete.ville, contactsIds: [], nouveauxContacts: [],
+        deLaCopropriete: true } as SyndicChoisi : null,
     assurancePno: ouiNonDe(v.assurancePno), chargesCopro: (v.chargesCopro || null) as ChargesCopro | null, copropriete: ouiNonDe(v.copropriete),
     entretien: versSaisieEntretien(ouiNonDe(v.entretienAPrevoir), entretiens),
     annexes: l.annexes.map((a): Annexe => ({
@@ -714,8 +717,12 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       typeLogement: type ?? '', typeLocal: typeLocal ?? '', parkingSituation: parkingSituation ?? '', parkingType: parkingType ?? '', meuble: enOuiNon(meuble),
       nombrePieces: b.nombrePieces, surfaceHabitableM2: b.surfaceHabitableM2, surfaceM2: b.surfaceM2, epoqueConstruction: b.epoqueConstruction, chauffage: b.chauffage,
       batiment: b.batiment, escalier: b.escalier, precisionAcces: b.precisionAcces, ascenseur: enOuiNon(ascenseur), digicode: enOuiNon(digicode), digicodeCode: b.digicodeCode,
-      syndicId: syndic === null ? '' : String(syndic.id), syndicNom: syndic?.nom ?? '',
-      syndicContacts: syndic === null ? '' : contactsSyndicEnTexte({ contactsIds: syndic.contactsIds, nouveauxContacts: syndic.nouveauxContacts }),
+      // 🔴🔴 (Arno, 14/12/2026, (D)) « Enregistrer sans toucher au syndic ne crée ni ne modifie aucun rattachement » : le syndic de la copropriété, repris de la
+      //    fiche et laissé tel quel (aucun contact désigné), repart VIDE — la valeur lue du bien : aucun changement, rien d'écrit
+      ...(syndic !== null && syndic.deLaCopropriete === true && syndic.contactsIds.length === 0 && syndic.nouveauxContacts.length === 0
+        ? { syndicId: '', syndicNom: '', syndicContacts: '' }
+        : { syndicId: syndic === null ? '' : String(syndic.id), syndicNom: syndic?.nom ?? '',
+          syndicContacts: syndic === null ? '' : contactsSyndicEnTexte({ contactsIds: syndic.contactsIds, nouveauxContacts: syndic.nouveauxContacts }) }),
       chargesCopro: chargesCopro ?? '', copropriete: enOuiNon(copropriete), idFiscal: b.idFiscal, derniereAg: b.derniereAg, dpeClasse: b.dpeClasse, dpeDate: b.dpeDate,
       entretienAPrevoir: enOuiNon(e.entretienAPrevoir), entretiens: entretiensEnTexte(e.entretiens), commentaire: b.commentaire,
     };
@@ -1595,8 +1602,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
             <small className="loc-aide loc-aide--long" id="loc-id-fiscal-aide">Sur l’avis de taxe foncière</small>
             {idFiscalInhabituel(b.idFiscal) && <small className="loc-aide loc-aide--long loc-aide--avert" role="status" data-id-fiscal-avert>{AVERTISSEMENT_ID_FISCAL}</small>}
           </label>}
+          {/* 🔴🔴 (Arno, 14/12/2026, (D)) « Modifier » : la fenêtre du syndic ne s'ouvre jamais d'elle-même (« Nouveau bien » : inchangé) */}
           <BlocSyndic adresse={{ libelle: b.adresse, codePostal: b.codePostal, commune: b.commune }} choisi={syndic} onChoisi={setSyndic}
-            peutModifierSyndic={peutModifierSyndic || modification !== undefined} />
+            peutModifierSyndic={peutModifierSyndic || modification !== undefined} ouvertureAuto={modification === undefined} />
         </div>
         {/* 🔴 (Arno, 17/11/2026) le module PV d'AG de la copropriété (le même que la fiche Copropriété) ; bien « hors copropriété » : pas de bloc */}
         {copropriete !== false && !ficheAnnexe && (

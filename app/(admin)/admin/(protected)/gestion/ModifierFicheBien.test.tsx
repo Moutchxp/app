@@ -739,3 +739,54 @@ describe('🔴 « Faire une demande de complément propriétaire » sur « Modif
     expect(q('[data-complement-modifier]')).toBeNull();
   });
 });
+
+/** 🔴🔴 (Arno, 14/12/2026, (D)) « lorsque je suis dans une fiche bien et que je clique sur "Modifier", une modale s'ouvre concernant le syndic déjà rattaché
+ *  à ce bien et on me redemande de le rattacher. C'est incohérent. Supprimer cette modale lorsque j'ouvre la page Modifier. D'ailleurs le bloc syndic est
+ *  vide dans la page détail alors que dans la page d'accueil du bien il y a bien un syndic rattaché. » */
+describe('🔴🔴 le syndic de la copropriété : le même que la fiche, aucune fenêtre d’elle-même, rien d’écrit sans choix', () => {
+  const SANS_SYNDIC_SUR_LE_BIEN: LectureFiche = { ...LECTURE, encart: { ...LECTURE.encart, valeurs: { ...VALEURS, syndicId: '', syndicNom: '' } },
+    syndicCopropriete: { id: 2, nom: 'TEST ARNAUD', ville: 'Asnieres Sur Seine' } };
+  beforeEach(() => {
+    lecture = SANS_SYNDIC_SUR_LE_BIEN;
+    const avant = global.fetch;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      // l'adresse a un syndic CONNU (celui de sa copropriété) : avant, la fenêtre « Un syndic est déjà connu… » s'ouvrait d'elle-même
+      if (String(url).includes('syndicPourAdresse=')) { appels.push({ url: String(url), init }); return ok([{ id: 2, nom: 'TEST ARNAUD', ville: 'Asnieres Sur Seine', origine: 'bien', numero: '373' }]); }
+      return (avant as unknown as (u: string, i?: RequestInit) => Promise<Response>)(url, init);
+    }) as unknown as typeof fetch;
+  });
+  it('« Modifier » montre le syndic de la copropriété (comme la fiche), dit d’où il vient ; la fenêtre ne s’ouvre PAS d’elle-même', async () => {
+    await ouvrir();
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); }); await attendre();
+    expect(appels.some((a) => a.url.includes('syndicPourAdresse='))).toBe(true);
+    expect(q('[data-syndic-choisi]')?.textContent).toContain('TEST ARNAUD');
+    expect(q('[data-syndic-de-la-copropriete]')?.textContent).toBe('Le syndic de la copropriété de l’immeuble, comme sur la fiche du bien.');
+    expect(q('[data-choisir-syndic]')?.textContent).toBe('Changer de syndic');
+    expect(document.querySelector('[data-syndic-connu]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Un syndic est déjà connu');
+  });
+  it('enregistrer SANS toucher au syndic : le syndic repart vide (la valeur du bien) — aucun rattachement créé ni modifié', async () => {
+    await ouvrir();
+    await saisir(commentaire(), 'Après.');
+    await clic('[data-valider-modification]');
+    expect([...document.querySelectorAll('[data-contre-validation] li')].map((l) => l.textContent)).toEqual(['Commentaire libre : Avant. → Après.']);
+    await clic('[data-confirmer-modification]');
+    const corps = JSON.parse(String(posts()[0]!.init?.body));
+    expect(corps.saisie.valeurs).toMatchObject({ syndicId: '', syndicNom: '', syndicContacts: '', commentaire: 'Après.' });
+    expect(corps.saisie.valeurs).toEqual({ ...SANS_SYNDIC_SUR_LE_BIEN.encart.valeurs, commentaire: 'Après.' });
+  });
+  it('un bien qui PORTE son syndic : inchangé (le sien, sans mention) ; sans syndic nulle part : le bouton « Choisir / créer le syndic »', async () => {
+    lecture = { ...LECTURE, syndicCopropriete: { id: 2, nom: 'TEST ARNAUD', ville: null } };
+    await ouvrir();
+    expect(q('[data-syndic-choisi]')?.textContent).toContain('CABINET ESSAI');
+    expect(q('[data-syndic-de-la-copropriete]')).toBeNull();
+    act(() => root.unmount()); root = createRoot(container);
+    lecture = { ...SANS_SYNDIC_SUR_LE_BIEN, syndicCopropriete: null };
+    await ouvrir();
+    expect(q('[data-syndic-choisi]')).toBeNull();
+    expect(q('[data-choisir-syndic]')?.textContent).toBe('Choisir / créer le syndic');
+    // un syndic connu pour l'adresse (proposé) : la fenêtre n'apparaît qu'au CLIC, jamais d'elle-même
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); }); await attendre();
+    expect(document.body.textContent).not.toContain('Un syndic est déjà connu');
+  });
+});

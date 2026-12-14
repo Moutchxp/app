@@ -39,15 +39,25 @@ export interface SyndicChoisi {
   nouveauxContacts: NouveauContactSyndic[];
   /** 🔴 (Arno, 29/11/2026, 18h20) créés dans le formulaire unique, pas encore validés (« Valider la sélection ») : écran seulement, jamais envoyés */
   enAttente?: NouveauContactSyndic[];
+  /**
+   * 🔴🔴 (Arno, 14/12/2026, (D)) le syndic de la COPROPRIÉTÉ du bien, repris de la fiche (le bien n'en porte pas lui-même) : affiché, JAMAIS écrit sur le
+   * bien tant que personne ne le change ni ne désigne de contact
+   */
+  deLaCopropriete?: true;
 }
 
 
-export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = false }: {
+export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = false, ouvertureAuto = true }: {
   adresse: { libelle: string; codePostal: string; commune: string };
   choisi: SyndicChoisi | null;
   onChoisi: (s: SyndicChoisi | null) => void;
   /** 🔴 (Arno, 29/11/2026, 16h49, point 3) la fiche du syndic, ouverte en fenêtre, propose « Modifier » */
   peutModifierSyndic?: boolean;
+  /**
+   * 🔴🔴 (Arno, 14/12/2026, (D)) « Supprimer cette modale lorsque j'ouvre la page Modifier » : faux → la fenêtre ne s'ouvre JAMAIS d'elle-même (seulement
+   * au clic de « Choisir / créer le syndic ») ; vrai (« Nouveau bien », le défaut) : comme avant, une fois quand l'adresse saisie a un syndic connu
+   */
+  ouvertureAuto?: boolean;
 }) {
   /** 🔴 (16h49, point 3) le nom du syndic cliqué : sa fiche en fenêtre, au centre, la saisie du bien intacte dessous */
   const [ficheOuverte, setFicheOuverte] = useState(false);
@@ -79,7 +89,7 @@ export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = fal
   // l'adresse correspond à un immeuble qui a déjà un syndic. Le rattachement, lui, attend toujours un clic dans la modale.
   useEffect(() => {
     const cle = `${adresse.libelle.trim().toLowerCase()}|${adresse.codePostal}|${adresse.commune.trim().toLowerCase()}`;
-    if (suggestions.length === 0 || choisi !== null || modale !== null || dejaOuverte.current.has(cle)) return;
+    if (!ouvertureAuto || suggestions.length === 0 || choisi !== null || modale !== null || dejaOuverte.current.has(cle)) return;
     dejaOuverte.current.add(cle);
     setModale('recherche');
   }, [suggestions]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -153,6 +163,8 @@ export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = fal
                 syndic », avec une fenêtre de confirmation (« Retirer le syndic de ce bien ? Le syndic reste dans l'annuaire. »). Le bouton du haut garde
                 « Changer de syndic » (ouvre la recherche). ») */}
             <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setRetrait(true)} data-retirer-syndic>Retirer le syndic</button></p>
+          {/* 🔴 (Arno, 14/12/2026, (D)) d'où vient ce syndic : celui de la copropriété de l'immeuble, comme sur la fiche du bien */}
+          {choisi.deLaCopropriete === true && <p className="loc-muet" data-syndic-de-la-copropriete>Le syndic de la copropriété de l’immeuble, comme sur la fiche du bien.</p>}
           <p className="loc-muet" style={{ margin: 0 }}>Rattaché au bien à l’enregistrement (par son immeuble, comme dans la Gestion).</p>
           {/* 🔴🔴 (Arno, 29/11/2026, 16h16, point 1) « à quoi sert la case devant le nom du contact ? » — elle AFFECTAIT le contact à la COPROPRIÉTÉ (jamais au
               bien ; aucun lien contact ↔ bien n'est enregistré ni lu ailleurs). CE QU'IL Y AVAIT : la liste à cases de TOUT l'annuaire du syndic, rien de
@@ -193,7 +205,8 @@ export function BlocSyndic({ adresse, choisi, onChoisi, peutModifierSyndic = fal
       )}
 
       {modale !== null && typeof document !== 'undefined' && createPortal(
-        <FicheSyndic syndicId={null} variante="location"
+        // 🔴 (Arno, 14/12/2026, (D)) le syndic déjà affiché n'est jamais REPROPOSÉ (« Un syndic est déjà connu… Le rattacher ») : seulement sans syndic
+        <FicheSyndic syndicId={null} variante="location" ancienSyndicId={choisi?.id ?? null}
           onChoisi={(x) => onChoisi({ id: x.id, nom: x.nom, ville: x.ville, contactsIds: [], nouveauxContacts: [] })}
           immeubleDepart={{ libelle: adresse.libelle.trim(), codePostal: adresse.codePostal, commune: adresse.commune }}
           onFerme={fermer} />,
