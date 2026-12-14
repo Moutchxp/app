@@ -21,6 +21,11 @@ export { CSS_CHAMPS_COMPLEMENT, echapper };
 
 /** Le message de la page neutre — le même pour un jeton inconnu, expiré, fermé, modifié, ou une limite atteinte. */
 export const MESSAGE_NEUTRE = 'Ce lien n’est plus valide. Contactez votre gestionnaire.';
+/**
+ * 🔴 (Arno, 14/12/2026, (B)) « lien expiré ou déjà utilisé : page claire en français (« Ce lien n'est plus valide… contactez votre gestionnaire »), jamais
+ * une erreur technique » — la même page pour tous les cas (rien n'est révélé du jeton), avec ce qu'il faut savoir.
+ */
+export const AIDE_NEUTRE = 'Il a expiré, ou il a déjà servi : si vous avez déjà envoyé vos informations, elles nous sont bien parvenues. Pour en transmettre d’autres, votre gestionnaire peut vous envoyer un nouveau lien.';
 
 /** Les valeurs déjà tapées par le propriétaire (renvoyées après un refus) et les messages par champ. */
 export interface Saisie { valeurs: Readonly<Record<string, string>>; erreurs: Readonly<Record<string, string>> }
@@ -151,6 +156,7 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-pied form{display:inline}
 .cpl-lien-bouton{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 .cpl-neutre{font-size:1.15rem;font-weight:700;margin:24px 0}
+.cpl-neutre-aide{margin:0 0 24px;color:var(--color-svv-muted);line-height:1.5}
 .cpl-manquants{margin:0 0 12px;padding-left:1.3em;font-weight:700}
 .cpl-manquants li{margin:2px 0}
 .cpl-arret-actions{display:flex;flex-direction:column;gap:12px}
@@ -315,7 +321,7 @@ function page(titre: string, corps: string): string {
 }
 
 export function pageNeutre(): string {
-  return page('Lien non valide', `<p class="cpl-neutre">${echapper(MESSAGE_NEUTRE)}</p>`);
+  return page('Lien non valide', `<p class="cpl-neutre">${echapper(MESSAGE_NEUTRE)}</p><p class="cpl-neutre-aide">${echapper(AIDE_NEUTRE)}</p>`);
 }
 
 export interface DonneesFormulaire {

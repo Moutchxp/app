@@ -13,6 +13,19 @@ import { transportParDefaut, type TransportDemande } from '../../gestion/envoiDe
 import { fabriquerMessageId } from '../../gestion/envoiGmail';
 import { etatRecette } from '../../recette/modeEtat';
 import { LISTE_BLANCHE_RECETTE } from '../../recette/garde';
+import { deposerDansBoite, liensComplementDuTexte } from '../../recette/boite';
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026, (B)) EN RECETTE, chaque mail de complément est noté dans la boîte de test AVEC SES LIENS (l'original et « Ouvrir en local ») :
+ * simulé ou parti vers l'adresse d'essai, le formulaire s'ouvre sur ce Mac même quand le tunnel est arrêté. Jamais d'exception.
+ */
+function noterEnRecette(m: MailComplement, d: { a: string[]; redirige: boolean }, issue: 'simule' | 'envoye_reel' | 'refuse', motif: string | null = null): void {
+  try {
+    const vers = d.a.length === 0 ? 'Simulé : aucune adresse d’essai (RECETTE_ENVOI_REEL_VERS), rien n’est parti.'
+      : `${issue === 'refuse' ? 'NON PARTI' : 'Parti'} vers ${d.a.join(', ')}${d.redirige ? ' (redirigé)' : ''}${motif !== null ? ` — ${motif}` : ''}.`;
+    deposerDansBoite({ canal: 'complement', issue, a: [...m.a, ...(m.cc ?? [])].join(', '), objet: m.objet, apercu: vers, liens: liensComplementDuTexte(m.texte) });
+  } catch { /* la boîte ne bloque jamais un envoi */ }
+}
 
 export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string }
 /** 🔴 (Arno, 14/12/2026) `de` : l'adresse d'expédition réellement employée, gardée avec le mail pour l'historique du bien (absente d'un envoi simulé). */
@@ -50,8 +63,9 @@ export async function envoyerMailComplement(m: MailComplement, deps: { transport
   try {
     const env = deps.env ?? process.env;
     const d = destinatairesEffectifs(m, env, hostname());
+    const recette = etatRecette(env, hostname()).actif;
     if (d.a.length === 0) {
-      if (etatRecette(env, hostname()).actif) return { ok: true, a: [], redirige: false, simule: true };
+      if (recette) { noterEnRecette(m, d, 'simule'); return { ok: true, a: [], redirige: false, simule: true }; }
       return { ok: false, motif: 'aucun destinataire' };
     }
     const expediteur = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
@@ -62,6 +76,7 @@ export async function envoyerMailComplement(m: MailComplement, deps: { transport
       corpsHtml: d.pied ? `${m.html}<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9aa0a6">${PIED_RECETTE}</p>` : m.html,
       messageId: fabriquerMessageId(domaine, randomBytes(12).toString('hex'), new Date()),
     });
+    if (recette) noterEnRecette(m, d, r.ok ? 'envoye_reel' : 'refuse', r.ok ? null : r.motif);
     return r.ok ? { ok: true, a: d.a, redirige: d.redirige, de: expediteur } : { ok: false, motif: r.motif };
   } catch (e) {
     return { ok: false, motif: (e as Error)?.message || 'erreur inattendue' };

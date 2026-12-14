@@ -29,6 +29,15 @@ if [[ -n "$APPEL_URL_PUBLIQUE" ]]; then
   GESTION_URL_APPLICATION="${APPEL_URL_PUBLIQUE%/}"
   RECETTE_ORIGINES_DEV="$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$APPEL_URL_PUBLIQUE")"
   echo "▶ RECETTE publiée : ${GESTION_URL_APPLICATION} (liens des mails de recette)"
+  # 🔴🔴 (Arno, 14/12/2026, (B)) LE TUNNEL RÉPOND-IL ? Injoignable (nom inconnu, refus, délai, 530 de Cloudflare) : les liens des mails mèneront à une
+  #    page d'erreur hors de ce Mac — dit ici, et dans le bandeau RECETTE (le serveur le sonde ensuite chaque minute). Un 502 est normal ICI : le site
+  #    ne tourne pas encore derrière le tunnel.
+  CODE_TUNNEL=$(curl -s -o /dev/null -m 8 -w '%{http_code}' "${GESTION_URL_APPLICATION}/logo-rond.png" 2>/dev/null || true)
+  if [[ -z "$CODE_TUNNEL" || "$CODE_TUNNEL" == "000" || "$CODE_TUNNEL" == "530" ]]; then
+    echo "⚠️  Adresse publique injoignable : les liens des mails ne s'ouvriront pas hors de ce Mac (${GESTION_URL_APPLICATION} ne répond pas : relancez le tunnel, puis la recette avec sa nouvelle adresse)."
+  fi
+else
+  echo "ℹ︎  Aucune adresse publique : les liens des mails ne s'ouvrent que sur ce Mac (http://localhost:3000)."
 fi
 if [[ -n "$BASE" ]]; then
   DATABASE_URL=$(BASE="$BASE" node -e 'const u = new URL(process.env.DATABASE_URL); u.pathname = "/" + process.env.BASE; console.log(u.toString())')

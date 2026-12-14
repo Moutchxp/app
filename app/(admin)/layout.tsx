@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { THEME_DEFAUT } from '../lib/admin/theme';
 import { modeRecette, modeReelLocal, TEXTE_MODE_REEL } from '../lib/recette/mode';
 import { etatEnvoiReel } from '../lib/recette/gardeSortie';
+import { etatAdressePubliqueCourant, MOT_ADRESSE_INJOIGNABLE, MOT_SANS_ADRESSE_PUBLIQUE } from '../lib/recette/adressePublique';
 import { hostname } from 'node:os';
 
 /** L'interface admin ne doit jamais être indexée (EX-1, isolation du public). */
@@ -31,6 +32,8 @@ export default function AdminGroupLayout({ children }: { children: React.ReactNo
       {modeRecette() && (() => {
         // 🔴 Arno (15/11/2026) — l'exception d'envoi réel (`RECETTE_ENVOI_REEL_VERS`) : le bandeau passe au ROUGE et nomme l'adresse permise.
         const reel = etatEnvoiReel(process.env, hostname());
+        // 🔴🔴 (Arno, 14/12/2026, (B)) les liens des mails s'ouvriront-ils hors de ce Mac ? (le dernier état de la sonde, sans attendre le réseau)
+        const publique = etatAdressePubliqueCourant(process.env, { demarrer: true });
         return (
         <div
           id="bandeau-recette"
@@ -45,6 +48,14 @@ export default function AdminGroupLayout({ children }: { children: React.ReactNo
             {reel.clientEssai ? <> et <span className="svv-adresse-css" data-adresse={reel.clientEssai} role="img" aria-label={reel.clientEssai} /> (client d’essai)</> : null}</> : 'RECETTE — aucun envoi réel'}
           <span style={{ fontWeight: 400 }}>{reel.actif ? ' · tout autre mail, l’agenda et le Drive interceptés · ' : ' · mails, agenda et Drive interceptés · '}</span>
           <a href="/admin/recette" style={{ color: '#fff', textDecoration: 'underline' }}>boîte de test</a>
+          {publique.etat === 'injoignable' && (
+            <div role="alert" data-recette-adresse-publique="injoignable" style={{ marginTop: '.3rem', fontWeight: 900 }}>
+              ⚠ {MOT_ADRESSE_INJOIGNABLE}<span style={{ fontWeight: 400 }}> · relancez le tunnel, puis la recette avec sa nouvelle adresse</span>
+            </div>
+          )}
+          {publique.etat === 'absente' && (
+            <div data-recette-adresse-publique="absente" style={{ marginTop: '.2rem', fontWeight: 400 }}>{MOT_SANS_ADRESSE_PUBLIQUE}</div>
+          )}
         </div>
         );
       })()}

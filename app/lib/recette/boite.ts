@@ -9,9 +9,13 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+/** 🔴🔴 (Arno, 14/12/2026, (B)) un lien d'un mail de complément : celui du mail, et son pendant sur CE Mac (« Ouvrir en local »). */
+export interface LienBoite { original: string; local: string; sorte: 'formulaire' | 'arret' }
+
 export interface EntreeBoite {
   quand: string;
-  canal: 'smtp' | 'gmail_envoi' | 'gmail_ecriture' | 'agenda' | 'drive' | 'google_lot';
+  /** 🔴 (Arno, 14/12/2026, (B)) `complement` : un mail de complément propriétaire, noté avec ses LIENS (simulé ou parti vers l'adresse d'essai) */
+  canal: 'smtp' | 'gmail_envoi' | 'gmail_ecriture' | 'agenda' | 'drive' | 'google_lot' | 'complement';
   /** 🔴 `envoye_reel` (15/11/2026) : parti pour de vrai au titre de l'exception `RECETTE_ENVOI_REEL_VERS` (tous les destinataires = l'adresse permise). */
   issue: 'intercepte' | 'simule' | 'refuse' | 'envoye_reel';
   a?: string | null;
@@ -25,6 +29,26 @@ export interface EntreeBoite {
    * c'est le message RFC 822 lui-même, pas la requête.
    */
   eml?: string | null;
+  /**
+   * 🔴🔴 (Arno, 14/12/2026, (B)) « en recette, la boîte de test /admin/recette affiche pour chaque mail de complément, à côté du lien original, un lien
+   * « Ouvrir en local » (http://localhost:3000/complement/…) » — ces liens portent le jeton du formulaire : la boîte est locale (hors git), recette seule.
+   */
+  liens?: LienBoite[];
+}
+
+/** Les liens du formulaire de complément d'un texte de mail (et de l'arrêt des rappels), avec leur pendant sur CE Mac. PUR. */
+export function liensComplementDuTexte(texte: string, local = 'http://localhost:3000'): LienBoite[] {
+  const vus = new Set<string>();
+  const r: LienBoite[] = [];
+  for (const m of texte.matchAll(/https?:\/\/[^\s"'<>()]+?\/complement\/[A-Za-z0-9_-]+(?:\/arret)?(?![A-Za-z0-9_\/-])/g)) {
+    const original = m[0];
+    if (vus.has(original)) continue;
+    vus.add(original);
+    let chemin: string;
+    try { chemin = new URL(original).pathname; } catch { continue; }
+    r.push({ original, local: `${local}${chemin}`, sorte: chemin.endsWith('/arret') ? 'arret' : 'formulaire' });
+  }
+  return r;
 }
 
 export function dossierBoite(): string {

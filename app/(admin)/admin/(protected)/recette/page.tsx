@@ -15,6 +15,7 @@ const LIBELLE: Record<EntreeBoite['canal'], string> = {
   agenda: 'Agenda Google',
   drive: 'Drive',
   google_lot: 'Lot Google',
+  complement: 'Mail de complément propriétaire (ses liens)',
 };
 const ISSUE: Record<EntreeBoite['issue'], string> = {
   intercepte: 'intercepté, rien n’est parti',
@@ -65,6 +66,17 @@ export default async function PageRecette({ searchParams }: { searchParams: Prom
               {e.objet && <div style={{ wordBreak: 'break-word' }}>Objet : {e.objet}</div>}
               {e.pieces && e.pieces.length > 0 && <div style={{ fontSize: '.85rem' }}>Pièces : {e.pieces.join(', ')}</div>}
               {e.requete && <div style={{ fontSize: '.8rem', color: 'var(--color-svv-muted)', wordBreak: 'break-all' }}>{e.requete}</div>}
+              {/* 🔴🔴 (Arno, 14/12/2026, (B)) un mail de complément : chaque lien du mail, et « Ouvrir en local » (ce Mac, même tunnel arrêté) */}
+              {e.liens !== undefined && e.liens.length > 0 && (
+                <div data-boite-liens style={{ marginTop: '.35rem', display: 'flex', flexDirection: 'column', gap: '.25rem', fontSize: '.85rem' }}>
+                  {e.liens.map((l) => (
+                    <div key={l.original} data-boite-lien={l.sorte} style={{ wordBreak: 'break-all' }}>
+                      {l.sorte === 'arret' ? 'Arrêt des rappels' : 'Formulaire'} : <a href={l.original} target="_blank" rel="noopener noreferrer" data-boite-lien-original>{l.original}</a>
+                      {' · '}<a href={l.local} target="_blank" rel="noopener noreferrer" data-boite-ouvrir-local style={{ fontWeight: 800 }}>Ouvrir en local</a>
+                    </div>
+                  ))}
+                </div>
+              )}
               {e.apercu && (
                 <pre style={{ marginTop: '.4rem', whiteSpace: 'pre-wrap', fontSize: '.8rem', maxHeight: 200, overflow: 'auto' }}>{e.apercu}</pre>
               )}

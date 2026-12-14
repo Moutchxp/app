@@ -20,6 +20,8 @@ export interface DependancesDemarrage {
   minuterie?: (d: { env: Record<string, string | undefined> }) => boolean;
   /** 🔴 Arno (15/11/2026) — l'auto-contrôle de la recette (épreuves : un faux) ; absent : le vrai. */
   autoControle?: (env: Record<string, string | undefined>, nomMachine: string) => Promise<{ ok: true } | { ok: false; motif: string }>;
+  /** 🔴 (Arno, 14/12/2026, (B)) la sonde de l'adresse publique des liens des mails (épreuves : un espion) ; absente : la vraie. */
+  adressePublique?: (env: Record<string, string | undefined>) => void;
 }
 
 const PROCESSUS: DependancesDemarrage = { env: process.env, nomMachine: hostname, sortir: (code) => process.exit(code) };
@@ -52,6 +54,12 @@ export async function demarrerServeurNode(deps: DependancesDemarrage = PROCESSUS
       const reel = etatEnvoiReel(env, deps.nomMachine());
       if (reel.actif) console.warn(`\x1b[41m\x1b[37m RECETTE — ENVOIS RÉELS AUTORISÉS \x1b[0m vers ${reel.adresse}${reel.clientEssai ? ` et ${reel.clientEssai} (client d’essai)` : ''} SEULEMENT, et l’agenda Google de ${AGENDA_REEL_RECETTE} SEULEMENT (tout autre mail, tout autre agenda et le Drive restent interceptés)`);
       else if (reel.demande) console.error(`\x1b[41m\x1b[37m ENVOI RÉEL REFUSÉ \x1b[0m RECETTE_ENVOI_REEL_VERS ignorée (${reel.refus}) : tout reste intercepté.`);
+      // 🔴🔴 (Arno, 14/12/2026, (B)) l'adresse publique des liens des mails (le tunnel) : sondée au démarrage puis chaque minute ; injoignable : dit ici
+      //    (le terminal) et dans le bandeau RECETTE
+      try {
+        if (deps.adressePublique !== undefined) deps.adressePublique(env);
+        else { const { suivreAdressePublique } = await import('./adressePublique'); suivreAdressePublique(env); }
+      } catch { /* une sonde ne bloque jamais le démarrage */ }
     } else if (politique === 'refus') {
       // 🔴 Arno (15/11/2026) — ni la production, ni la recette (un Mac en `npm run dev`, une base de recette sans le mode) : AUCUNE écriture
       // réelle (Gmail, agenda, Drive, SMTP) — refusée et journalisée. Jamais l'inverse.
