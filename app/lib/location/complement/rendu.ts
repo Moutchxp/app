@@ -39,6 +39,15 @@ export const MESSAGE_SAISIES_CONSERVEES = 'Vos saisies sont conservées ci-desso
 export const MESSAGE_FICHIERS_A_REJOINDRE = 'Joignez de nouveau vos fichiers avant de renvoyer (un navigateur ne les garde pas).';
 export const MESSAGE_LIMITE = 'Trop de tentatives sur ce lien en peu de temps : réessayez dans quelques minutes.';
 export const MESSAGE_LIEN_DEJA_SERVI = 'Ce lien a déjà servi : il n’est plus valide pour un nouvel envoi.';
+/**
+ * 🔴🔴 (Arno, 15/12/2026) UN LIEN FERMÉ AUTREMENT QUE PAR LA RÉPONSE DU PROPRIÉTAIRE n'est ni expiré ni « déjà utilisé » : il a SA page, qui dit pourquoi —
+ * la demande close par le service gestion, ou un lien plus récent envoyé (une relance). Le 14/12 à 22h11:20, un envoi sur un lien que la minuterie venait de
+ * fermer a reçu « Ce lien n'est plus valide », et personne n'a été prévenu.
+ */
+export const MESSAGE_DEMANDE_CLOSE = 'Cette demande est close : il n’y a plus d’informations à transmettre avec ce lien.';
+export const MESSAGE_LIEN_REMPLACE = 'Ce lien a été remplacé par un lien plus récent : utilisez celui de notre dernier message.';
+/** 🔴🔴 (Arno, 15/12/2026) « indiquer que les informations n'ont pas pu être transmises au service gestion » — un envoi sur un lien fermé. */
+export const MESSAGE_NON_TRANSMISES = 'Vos informations n’ont pas pu être transmises au service gestion';
 
 /** Les valeurs déjà tapées par le propriétaire (renvoyées après un refus) et les messages par champ. */
 export interface Saisie { valeurs: Readonly<Record<string, string>>; erreurs: Readonly<Record<string, string>> }
@@ -458,6 +467,35 @@ export function pageDejaRecu(recuLe: Date | null, contact: { telephone: string |
 export function pageLimite(contact: { telephone: string | null; email: string | null } | null): string {
   return page('Réessayez dans quelques minutes', `<section class="cpl-accueil" data-limite><p class="cpl-neutre">${echapper(MESSAGE_LIMITE)}</p>`
     + `<p>Si cela continue, contactez ${contactHtml(contact)}.</p></section>`);
+}
+
+const depuis = (le: Date | null): string => (le === null ? '' : ` ${dateReception(le)}`);
+
+/** 🔴🔴 (Arno, 15/12/2026) la demande a été close (arrêtée, classée ou complétée par le service gestion) : le lien ne reçoit plus rien. PUR. */
+export function pageDemandeClose(le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Demande close', `<section class="cpl-accueil" data-lien-ferme="close"><p class="cpl-neutre">${echapper(MESSAGE_DEMANDE_CLOSE)}</p>`
+    + `<p>Elle a été close${echapper(depuis(le))}. Pour nous transmettre des informations, contactez ${contactHtml(contact)} : un nouveau lien vous sera envoyé si besoin.</p></section>`);
+}
+
+/** 🔴🔴 (Arno, 15/12/2026) un lien plus récent a été envoyé (une relance) : c'est lui qui sert. PUR. */
+export function pageLienRemplace(le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Lien remplacé', `<section class="cpl-accueil" data-lien-ferme="remplace"><p class="cpl-neutre">${echapper(MESSAGE_LIEN_REMPLACE)}</p>`
+    + `<p>Un nouveau lien vous a été envoyé${echapper(depuis(le))}. Si vous ne le retrouvez pas, contactez ${contactHtml(contact)}.</p></section>`);
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) UN ENVOI SUR UN LIEN FERMÉ — la demande close, le lien remplacé ou expiré : la réponse N'EST PAS enregistrée. Le dire clairement,
+ * avec la raison et quoi faire (« nous contacter ou demander un nouveau lien ») ; un lien expiré garde ses mots (« Ce lien n'est plus valide »). L'échec est
+ * journalisé et signalé à gestion@ (`pagePublique`). PUR.
+ */
+export function pageNonTransmise(cause: 'close' | 'remplace' | 'expire', le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
+  const raison = cause === 'close' ? `cette demande a été close${depuis(le)}, avant votre envoi`
+    : cause === 'remplace' ? `ce lien a été remplacé${depuis(le)} par un lien plus récent`
+    : `ce lien n’est plus valide, il a expiré${depuis(le)}`;
+  const suite = cause === 'remplace' ? `Renvoyez-les avec le lien de notre dernier message, ou contactez ${contactHtml(contact)}.`
+    : `Contactez ${contactHtml(contact)}, ou demandez un nouveau lien.`;
+  return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="${cause}"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : ${raison}.`)}</p>`
+    + `<p>${suite}</p></div>`);
 }
 
 /** Le bloc d'un VRAI échec d'envoi, en tête du formulaire rendu avec les saisies (ou seul, quand le formulaire ne peut pas être rendu). PUR. */

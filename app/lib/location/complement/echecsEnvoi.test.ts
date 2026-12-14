@@ -45,6 +45,19 @@ describe('le mail à gestion@ (pur)', () => {
     expect(m.texte).toContain('— le 14/12/2026 à 22h16 : une cause non répertoriée');
     expect(m.html).not.toContain('<a ');
   });
+  it('🔴🔴 (563) un envoi sur un lien FERMÉ (la demande close, le cas du 14/12) : la cause, ce qu’il a lu, « ce lien ne resservira pas » — jamais « son lien reste valable »', () => {
+    const m = mailEchecEnvoi({ demandeId: 1, adresse: '7 avenue _TEST', proprietaire: 'Camille _TEST', lienSuivi: null, echecs: [{ journalId: 11, le: LE, raison: 'echec_close' }] });
+    expect(m.texte).toContain(`mais elle n’a pas pu être enregistrée : ${LIBELLE_ECHEC.echec_close}.`);
+    expect(m.texte).toContain('Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande a été close, avant votre envoi »');
+    expect(m.texte).toContain('Rien n’a été enregistré, et ce lien ne resservira pas.');
+    expect(m.texte).toContain('Contactez-le, ou envoyez-lui un nouveau lien (une nouvelle demande de complément). Le détail est dans le journal de la demande n° 1.');
+    expect(m.texte).not.toContain('son lien reste valable');
+    // un lien REMPLACÉ : il a le lien de la relance — l'invitation à s'en servir, le suivi habituel
+    const r = mailEchecEnvoi({ demandeId: 2, adresse: null, proprietaire: null, lienSuivi: null, echecs: [{ journalId: 12, le: LE, raison: 'echec_remplace' }] });
+    expect(r.texte).toContain('l’invitation à les renvoyer avec le lien de notre dernier message');
+    expect(r.texte).toContain('Si sa réponse n’arrive pas dans l’heure, contactez-le.');
+    expect(r.texte).not.toContain('son lien reste valable');
+  });
   it('les mots du propriétaire et l’adresse sont ÉCHAPPÉS dans le HTML', () => {
     const m = mailEchecEnvoi({ demandeId: 3, adresse: '<b>x</b>', proprietaire: '<script>', lienSuivi: null, echecs: [{ journalId: 1, le: LE, raison: 'echec_forme' }] });
     expect(m.html).not.toContain('<script>');

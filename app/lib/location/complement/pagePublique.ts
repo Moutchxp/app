@@ -17,7 +17,8 @@ import { adresseDepuisBan } from '../../gestion/saisieFiche';
 import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
 import { contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, type ContactGestion,
   type LecturePublique, type PieceDeposee } from './publicRepo';
-import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageEchec, pageFormulaire, pageLimite, pageMerci, pageNeutre } from './rendu';
+import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeClose, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
+  pageNonTransmise } from './rendu';
 import { controlerPieces, documentDecompteManquant, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
 /** La durée minimale de TOUTE réponse (formulaire, neutre, merci) : aucune cause ne se distingue par son temps. */
@@ -77,20 +78,36 @@ export const DEPS_PAR_DEFAUT: DepsPage = {
 };
 
 /**
- * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI N'OUVRE PLUS LE FORMULAIRE : « Ce lien n'est plus valide » SEULEMENT pour un lien réellement expiré (ou inconnu,
- * fermé autrement) ; un lien qui a servi (la réponse est en base) : la CONFIRMATION, avec sa date — même au rechargement, même rouvert depuis le mail ;
- * trop de tentatives en peu de temps : « réessayez dans quelques minutes ». Sans la 561 : la page neutre, comme avant.
+ * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI N'OUVRE PLUS LE FORMULAIRE : « Ce lien n'est plus valide » SEULEMENT pour un lien réellement expiré (ou inconnu) ;
+ * un lien qui a servi (la réponse est en base) : la CONFIRMATION, avec sa date — même au rechargement, même rouvert depuis le mail ; trop de tentatives en
+ * peu de temps : « réessayez dans quelques minutes » ; (563) la demande close par le service gestion, ou un lien remplacé par une relance : leur page.
+ * `envoi` : l'appel vient d'un ENVOI (le propriétaire a validé ses informations) — sur un lien fermé autrement que par sa réponse (close, remplacé,
+ * expiré), rien n'est enregistré : il le lit clairement (« Vos informations n'ont pas pu être transmises au service gestion »), l'échec est journalisé et
+ * signalé à gestion@. Sans la 561 / la 563 : la page neutre, comme avant.
  */
-async function pageLienFerme(deps: DepsPage, empreinte: Buffer, ip: string): Promise<Response> {
+async function pageLienFerme(deps: DepsPage, empreinte: Buffer, ip: string, envoi?: { agent: string | null }): Promise<Response> {
   const s = deps.statut === undefined ? { etat: 'invalide' as const, recuLe: null } : await deps.statut(empreinte, ip).catch(() => ({ etat: 'invalide' as const, recuLe: null }));
   if (s.etat === 'deja_recu') return html(pageDejaRecu(s.recuLe, await contactDe(deps)), 200);
   if (s.etat === 'limite') return html(pageLimite(await contactDe(deps)), 429);
+  if (envoi !== undefined && (s.etat === 'close' || s.etat === 'remplace' || s.etat === 'expire')) {
+    const raison: EchecEnvoi = s.etat === 'close' ? 'echec_close' : s.etat === 'remplace' ? 'echec_remplace' : 'echec_expire';
+    console.error(`[complement] envoi sur un lien fermé (${raison}) : la réponse n’est pas enregistrée`);
+    await deps.journaliser(empreinte, 'envoi', raison, ip, envoi.agent).catch(() => undefined);
+    void deps.apresEchec?.().catch(() => undefined);
+    return html(pageNonTransmise(s.etat, s.recuLe, await contactDe(deps)), 410);
+  }
+  if (s.etat === 'close') return html(pageDemandeClose(s.recuLe, await contactDe(deps)), 410);
+  if (s.etat === 'remplace') return html(pageLienRemplace(s.recuLe, await contactDe(deps)), 410);
   return neutre();
 }
 const contactDe = async (deps: DepsPage): Promise<ContactGestion | null> => (deps.contact === undefined ? null : await deps.contact().catch(() => null));
 
-/** 🔴🔴 (Arno, 15/12/2026) les ÉCHECS d'un envoi (résultats admis par le journal public, 561) — chacun signalé à gestion@. */
-export type EchecEnvoi = 'echec_forme' | 'echec_origine' | 'echec_champ' | 'echec_piece' | 'echec_stockage' | 'echec_depot' | 'echec_inattendu';
+/**
+ * 🔴🔴 (Arno, 15/12/2026) les ÉCHECS d'un envoi (résultats admis par le journal public, 561) — chacun signalé à gestion@ ; (563) les envois sur un lien fermé
+ * autrement que par la réponse : la demande close, le lien remplacé, le lien expiré.
+ */
+export type EchecEnvoi = 'echec_forme' | 'echec_origine' | 'echec_champ' | 'echec_piece' | 'echec_stockage' | 'echec_depot' | 'echec_inattendu'
+  | 'echec_close' | 'echec_remplace' | 'echec_expire';
 
 function html(corps: string, status: number): Response {
   return new Response(corps, { status, headers: entetesPublics() });
@@ -276,7 +293,7 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
       fichiers = envoi.fichiers.length > 0;
     }
     l = await deps.lire(empreinte, 'lecture_envoi', ip, agent);
-    if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip));
+    if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip, { agent }));
     if (!origineAdmise(req)) return await echec('echec_origine', 'origine de l’envoi refusée (Origin / Sec-Fetch-Site)');
     if (envoi === null) return await echec('echec_forme', `envoi illisible (${(req.headers.get('content-type') ?? 'sans type').split(';')[0]}, longueur ${req.headers.get('content-length') ?? 'non annoncée'})`);
     // 🔴 (Arno, 14/12/2026) des fichiers trop lourds pour l'envoi entier : rien n'est lu, le formulaire revient avec la raison (les saisies sont à refaire)
@@ -360,7 +377,7 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
       if (r !== 'ok') await effacer();
     }
     if (r === 'refus') return await echec('echec_depot', 'la base a refusé le dépôt (voir le journal de la demande : refus_forme, refus_champ ou refus_piece)');
-    if (r === 'invalide') return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip));
+    if (r === 'invalide') return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip, { agent }));
     void deps.apresDepot();
     return auPlusTot(debut, deps, html(pageMerci(), 200));
   } catch (e) {

@@ -48,7 +48,14 @@ export interface PieceDeposee { cle: string; nom: string; type: string; taille: 
  * 🔴🔴 (Arno, 15/12/2026) L'ÉTAT D'UN LIEN QUI N'OUVRE PLUS LE FORMULAIRE (migration 561) : 'deja_recu' — une réponse l'a fermé (la page de confirmation,
  * avec la date de réception) ; 'limite' — trop de tentatives en peu de temps ; 'invalide' — inconnu, expiré, fermé autrement (la page neutre).
  */
-export interface StatutLien { etat: 'deja_recu' | 'limite' | 'invalide'; recuLe: Date | null }
+/**
+ * L'état d'un lien qui n'ouvre plus le formulaire (561 ; 🔴🔴 563, Arno 15/12/2026 : un lien fermé AUTREMENT que par la réponse se dit tel) — 'deja_recu' (une
+ * réponse l'a fermé), 'remplace' (un lien plus récent : une relance), 'close' (la demande close par le service gestion), 'expire', 'limite', 'invalide'
+ * (inconnu). `recuLe` : la date de l'état — réception, fermeture ou échéance (le nom vient de la 561).
+ */
+export type EtatLien = 'deja_recu' | 'limite' | 'invalide' | 'close' | 'remplace' | 'expire';
+export interface StatutLien { etat: EtatLien; recuLe: Date | null }
+const ETATS_LIEN: ReadonlySet<string> = new Set<EtatLien>(['deja_recu', 'limite', 'close', 'remplace', 'expire']);
 /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire en cas d'incident (migration 561 ; Location › Paramètres). */
 export interface ContactGestion { telephone: string | null; email: string | null }
 
@@ -106,7 +113,7 @@ export function fonctionsPubliques(connexion: () => RequetePublique | null) {
     try {
       const { rows } = await q('SELECT etat, recu_le FROM public.complement_public_statut($1, $2)', [empreinte, ip]);
       const r = rows[0] as { etat?: string; recu_le?: Date | string | null } | undefined;
-      const etat = r?.etat === 'deja_recu' || r?.etat === 'limite' ? r.etat : 'invalide';
+      const etat: EtatLien = typeof r?.etat === 'string' && ETATS_LIEN.has(r.etat) ? r.etat as EtatLien : 'invalide';
       const recuLe = r?.recu_le === null || r?.recu_le === undefined ? null : new Date(r.recu_le);
       return { etat, recuLe: recuLe !== null && !Number.isNaN(recuLe.getTime()) ? recuLe : null };
     } catch {

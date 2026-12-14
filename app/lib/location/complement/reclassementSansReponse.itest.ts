@@ -49,9 +49,10 @@ const { Client } = await import('pg');
 const { genererJeton, signerCsrf } = await import('./jeton');
 const { afficher, envoyer } = await import('./pagePublique');
 const { fonctionsPubliques } = await import('./publicRepo');
-const { MESSAGE_MERCI, MESSAGE_NEUTRE } = await import('./rendu');
+const { MESSAGE_DEMANDE_CLOSE, MESSAGE_LIEN_REMPLACE, MESSAGE_MERCI, MESSAGE_NEUTRE, MESSAGE_NON_TRANSMISES } = await import('./rendu');
 const { reclasserDemandesOuvertes, aDemanderEncore } = await import('./traitementRepo');
 const { classerDemandesTerminees } = await import('./validationRepo');
+const { classerDemande } = await import('./suiviRepo');
 const { ajouterEntreesAg, contexteAgDuLot } = await import('../agCoproprieteRepo');
 type DepsPage = import('./pagePublique').DepsPage;
 
@@ -125,7 +126,8 @@ beforeAll(async () => {
   await c.connect();
   const { rows } = await c.query<{ ok: boolean; base: string }>(`SELECT current_database() AS base, EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'svav_complement')
       AND coalesce((SELECT prosrc LIKE '%''decompteAgo''%' FROM pg_proc WHERE oid = to_regprocedure('complement_public_deposer_pieces(bytea, jsonb, text, jsonb, text, text)')), false)
-      AND to_regclass('public.gestion_copropriete_ag') IS NOT NULL AS ok`);
+      AND to_regclass('public.gestion_copropriete_ag') IS NOT NULL
+      AND coalesce((SELECT prosrc LIKE '%''remplace''%' FROM pg_proc WHERE oid = to_regprocedure('complement_public_statut(bytea, text)')), false) AS ok`);
   pret = rows[0]?.ok === true;
   if (!pret) return;
   await c.query('BEGIN');
@@ -144,7 +146,7 @@ afterAll(async () => {
 
 describe('🔴🔴 la minuterie ne clôt plus une demande dont le propriétaire n’a rien envoyé', () => {
   it('la base de recette porte les migrations et le rôle', () => {
-    if (!pret) console.warn(`[reclassementSansReponse.itest] ${URL_BASE} : migration 560, historique des AG ou rôle absent — épreuve non jouée.`);
+    if (!pret) console.warn(`[reclassementSansReponse.itest] ${URL_BASE} : migration 560 ou 563, historique des AG ou rôle absent — épreuve non jouée.`);
     expect(pret).toBe(true);
   });
 
@@ -175,6 +177,32 @@ describe('🔴🔴 la minuterie ne clôt plus une demande dont le propriétaire 
     const { demande, jetonId } = await nouvelleDemande(['agoDerniere', 'agoProchaine'], "now() + interval '1 minute'");
     expect(await passeDeLaMinuterie(demande)).toEqual({ completees: 0, classees: 0 });
     expect(await etat(demande, jetonId)).toEqual({ statut: 'en_attente', champs: ['agoDerniere:demande', 'agoProchaine:demande'], ferme: null, reponses: 0, pieces: 0 });
+  });
+
+  it('🔴🔴 (563) l’agence CLASSE la demande pendant que le propriétaire remplit : sa page le dit ; à l’envoi, « non transmises », rien d’enregistré, l’envoi perdu journalisé', async () => {
+    const { jeton, empreinte, demande, jetonId } = await nouvelleDemande(['decompteExercice', 'decompteAgo']);
+    await c.query('RESET ROLE');
+    expect(await classerDemande(demande, 'Autre motif : épreuve _TEST du lien fermé', AUTEUR)).toEqual({ etat: 'ok' });
+    await c.query('SET LOCAL ROLE svav_complement');
+    const g = await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, depsReelles());
+    const hg = await g.text();
+    expect([g.status, hg.includes(MESSAGE_DEMANDE_CLOSE), hg.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
+    const r = await envoyer(await envoiDecompte(jeton, empreinte), jeton, depsReelles());
+    const h = await r.text();
+    expect([r.status, h.includes(`${MESSAGE_NON_TRANSMISES} : cette demande a été close le `), h.includes(MESSAGE_MERCI), h.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false, false]);
+    expect(await etat(demande, jetonId)).toMatchObject({ statut: 'classee', ferme: 'classee', reponses: 0, pieces: 0 });
+    const journal = (await c.query<{ e: string }>(`SELECT evenement || ':' || coalesce(resultat, '') AS e FROM location_complement_journal WHERE demande_id = $1 ORDER BY id`, [demande])).rows.map((x) => x.e);
+    expect(journal).toEqual(['classer:ok', 'ouverture:invalide', 'lecture_envoi:invalide', 'envoi:echec_close']);
+  });
+
+  it('🔴🔴 (563) un lien REMPLACÉ par une relance : sa page (« utilisez celui de notre dernier message »), jamais « Ce lien n’est plus valide »', async () => {
+    const { jeton, jetonId } = await nouvelleDemande(['decompteExercice', 'decompteAgo']);
+    await c.query('RESET ROLE');
+    await c.query(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE id = $1`, [jetonId]);
+    await c.query('SET LOCAL ROLE svav_complement');
+    const g = await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, depsReelles());
+    const hg = await g.text();
+    expect([g.status, hg.includes(MESSAGE_LIEN_REMPLACE), hg.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
   });
 
   it('CE QUI NE CHANGE PAS : l’agence enregistre l’AGO APRÈS la demande — la rubrique « complétée par l’agence », la demande complète', async () => {
