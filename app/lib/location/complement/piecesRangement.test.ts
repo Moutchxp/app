@@ -154,3 +154,20 @@ describe('🔴 pas de double saisie : le justificatif du suivi annuel, comme « 
     expect(suivi.justificatifs.map((a) => a[0])).toEqual(['taxe_fonciere']);
   });
 });
+
+describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges : GARDÉ avec la demande, jamais rangé au « Valider »', () => {
+  it('validé avec un PV d’AG : seul le PV se range ; le décompte, ni Drive, ni rangement noté, ni issue (son emplacement est à décider)', async () => {
+    base.pieces = [piece(1, 'agoDerniere', 'pv.pdf'), piece(2, 'decompteAgo', 'decompte 2025.pdf')];
+    base.valeurs = [{ cle: 'agoDerniere', v: '2026-06-12' }, { cle: 'decompteExercice', v: 2025 }, { cle: 'decompteAgo', v: '2026-06-12' }];
+    const issues = await rangerPiecesValidees(305, ['agoDerniere', 'decompteExercice', 'decompteAgo'], AUTEUR, deps());
+    expect(issues.map((i) => [i.cle, i.etat])).toEqual([['agoDerniere', 'rangee']]);
+    expect(drive.deposes.map((d) => d.nom)).toEqual(['PV AG – 8 rue _TEST COMPLEMENT, 92400 Courbevoie – 2026 – 12-06-2026.pdf']);
+    expect(base.rangements.map((p) => p[0])).toEqual([1]);
+  });
+  it('le décompte seul : rien du tout (aucune écriture de rangement, aucun journal de rangement)', async () => {
+    base.pieces = [piece(2, 'decompteAgo', 'decompte.pdf')];
+    base.valeurs = [{ cle: 'decompteExercice', v: 2025 }, { cle: 'decompteAgo', v: '2026-06-12' }];
+    expect(await rangerPiecesValidees(305, ['decompteExercice', 'decompteAgo'], AUTEUR, deps())).toEqual([]);
+    expect([drive.niveaux, drive.deposes, base.rangements, base.journal]).toEqual([[], [], [], []]);
+  });
+});

@@ -51,3 +51,14 @@ describe('🔴 les pièces se rangent À LA VALIDATION', () => {
     expect(pieces.ranger).toEqual([]);
   });
 });
+
+describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges : validé, il reste DANS LA DEMANDE', () => {
+  it('« Valider » l’exercice et la date : rien n’est écrit sur la fiche du bien ; l’historique du bien le dit ; le rangement est appelé (il écarte lui-même le décompte)', async () => {
+    // « À valider toujours » : jamais recopiées à la réception (état « proposé ») — c'est le « Valider » qui écrirait… et n'écrit rien sur la fiche
+    base.aValider = [{ cle: 'decompteExercice', etat: 'propose', v: 2025 }, { cle: 'decompteAgo', etat: 'propose', v: '2026-06-12' }];
+    expect(await validerValeurs(305, null, AUTEUR)).toEqual({ etat: 'ok', data: { valides: ['decompteExercice', 'decompteAgo'], refus: [] } });
+    expect(base.ecritures.filter((s) => s.includes('gestion_annuaire_lot'))).toEqual([]);
+    expect(base.ecritures.filter((s) => s.startsWith('INSERT INTO gestion_journal')).length).toBe(2);
+    expect(pieces.ranger).toEqual([[305, ['decompteExercice', 'decompteAgo'], AUTEUR]]);
+  });
+});

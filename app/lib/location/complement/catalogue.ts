@@ -18,8 +18,11 @@ import { lireCleEntretien, nomEntretien } from './pieces';
 
 /** 🔴 (Arno, 14/12/2026) `digicode` : le code d'UNE entrée, ou « Pas de digicode » ; `equipements` : des cases (chaudière, ramonage…) et « Aucun ». */
 export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse' | 'digicode' | 'equipements';
-/** 🔴 (Arno, 14/12/2026) `ago` : le bloc « Assemblée générale (AGO) » (dernière et prochaine AGO, chacune avec sa pièce facultative). */
-export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'ago' | 'annexe' | 'caracteristiques';
+/**
+ * 🔴 (Arno, 14/12/2026) `ago` : le bloc « Assemblée générale (AGO) » (dernière et prochaine AGO, chacune avec sa pièce facultative) ; `decompte` : le bloc
+ * « Demande de décompte de charges annuelle », la seule information HORS FICHE DU BIEN (une information complémentaire), toujours en dernier.
+ */
+export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'ago' | 'annexe' | 'caracteristiques' | 'decompte';
 export type CibleChamp = 'bien' | 'proprietaire' | 'annexe';
 
 export interface Option { valeur: string; libelle: string }
@@ -71,7 +74,19 @@ export const BLOCS: readonly { bloc: BlocComplement; titre: string }[] = [
   // 🔴 (Arno, 05/12/2026) chaque annexe est un bloc À PART, titré par son intitulé rouge (« Annexe — Parking »…) : ce titre-ci n'est que celui de la famille
   { bloc: 'annexe', titre: 'Annexes' },
   { bloc: 'caracteristiques', titre: 'Caractéristiques complémentaires' },
+  // 🔴🔴 (Arno, 14/12/2026) « Appeler ce bloc "Demande de décompte de charges annuelle" » : EN DERNIER, distinct de tous les autres
+  { bloc: 'decompte', titre: 'Demande de décompte de charges annuelle' },
 ];
+/**
+ * 🔴🔴 (Arno, 14/12/2026) LE BLOC DU DÉCOMPTE DE CHARGES : « c'est la seule information qui ne fait pas partie du formulaire d'un bien, c'est une information
+ * complémentaire. On doit pouvoir facilement l'identifier comme étant différente. » — son titre, son badge (sélecteur, page du propriétaire, suivi).
+ */
+export const TITRE_BLOC_DECOMPTE = 'Demande de décompte de charges annuelle';
+export const BADGE_COMPLEMENTAIRE = 'Information complémentaire — hors fiche du bien';
+/** L'icône du bloc (un document « + », 20 × 20, trait) : la même partout. */
+export const ICONE_COMPLEMENTAIRE = 'M5 3h7l3 3v11H5Z M12 3v3h3 M10 9v5 M7.5 11.5h5';
+/** L'information est-elle HORS FICHE DU BIEN (le bloc du décompte) ? Jamais comptée comme manquante, jamais cochée d'office. PUR. */
+export const estComplementaire = (cle: string): boolean => descripteur(cle)?.bloc === 'decompte';
 /** Le titre d'une rangée (aucun pour « construction » : époque et chauffage sur leur ligne, sans titre). */
 export const TITRES_RANGEES: Record<NonNullable<DescripteurChamp['rangee']>, string | null> = {
   construction: null, dpe: 'DPE', pno: 'Assurance propriétaire non occupant (PNO)', taxe: 'Taxe foncière (dernier avis)',
@@ -204,6 +219,18 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     options: EQUIPEMENTS, question: 'Le logement comporte-t-il des équipements à entretenir (chaudière, ramonage, climatisation, VMC…) ?',
     aide: 'Cochez chaque équipement, ou « Aucun ».', aValiderToujours: true, envoyable: true,
     raison: 'Cases et « Aucun » : écrit au « Valider » par le module Entretiens (une ligne par équipement ; sa date se demande ensuite).' },
+  /* 🔴🔴 LE BLOC « DEMANDE DE DÉCOMPTE DE CHARGES ANNUELLE » (Arno, 14/12/2026 : « une information qu'on ne demande que lorsqu'on doit restituer les 20 % de
+     caution d'un locataire après sa sortie et après la validation des comptes du syndic : le "décompte de charges" validé en dernière Assemblée générale
+     ordinaire, avec un espace pour télécharger le document et le joindre à sa réponse ») — HORS FICHE DU BIEN : jamais compté comme manquant, jamais coché
+     par « Demander toutes les informations » (il se coche à la main) ; validé, il reste DANS LA DEMANDE (rien n'est écrit sur la fiche) ; son rattachement
+     au suivi des 20 % et son rangement dans le Drive attendent la décision d'Arno. L'exercice : l'année de CLÔTURE (celle du suivi des 20 %, « Exercice clos
+     le … ») ; le document va avec la date de l'AGO. */
+  { cle: 'decompteExercice', libelle: 'Décompte : exercice concerné', bloc: 'decompte', cible: 'bien', type: 'annee', aValiderToujours: true, envoyable: true,
+    question: 'Exercice concerné (année de clôture des comptes)', aide: 'Par exemple 2025 pour un exercice clos le 31/12/2025.',
+    raison: 'Information complémentaire, hors fiche du bien : gardée dans la demande.' },
+  { cle: 'decompteAgo', libelle: 'Décompte : date de l’AGO qui l’a validé', bloc: 'decompte', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
+    question: 'Date de l’assemblée générale (AGO) qui a validé ce décompte',
+    raison: 'Information complémentaire, hors fiche du bien : gardée dans la demande, avec le décompte joint.' },
 ];
 
 const PAR_CLE = new Map(CATALOGUE.map((d) => [d.cle, d]));
@@ -383,6 +410,8 @@ export function manquesBien(b: EtatBien): string[] {
     //    de l'agence, jamais demandée) ; « Escalier » : retiré du formulaire depuis la 478, compté en copropriété confirmée seulement (comme avant)
     if (d.cle === 'escalier' && copro !== true) continue;
     if (d.cle === 'tfEcheance' && b.tfEcheance === undefined) continue;
+    // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : HORS FICHE DU BIEN — jamais un manque (il se demande à la main, quand une caution est à restituer)
+    if (d.bloc === 'decompte') continue;
     if (d.cle === 'pnoDateAnniversaire' && pno === false) continue;
     if (d.cle === 'dpeDate' && b.dpeClasse === DPE_NON_SOUMIS) continue;
     // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » remplace la « dernière AG » du bloc (D) : un seul endroit, jamais de doublon
@@ -401,7 +430,8 @@ export function manquesBien(b: EtatBien): string[] {
  * manquent ; la création d'une demande les accepte toujours. PUR.
  */
 export function proposablesDuBien(b: Pick<EtatBien, 'copropriete'>): string[] {
-  return ouiNonDe(b.copropriete) === false ? [] : ['agoDerniere', 'agoProchaine'];
+  // 🔴🔴 (Arno, 14/12/2026) + le décompte de charges annuel (la copropriété le valide en AGO) : proposé, jamais coché d'office
+  return ouiNonDe(b.copropriete) === false ? [] : ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'];
 }
 
 /** Les clés du PROPRIÉTAIRE qui manquent (prénom, adresse, téléphone, e-mail). PUR. */
@@ -513,12 +543,14 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
     case 'annee': {
       if (!/^\d{4}$/.test(t)) return { ok: false, motif: 'Une année sur 4 chiffres.' };
       const n = Number(t); const an = Number(aujourdhui.slice(0, 4));
+      // 🔴 (14/12/2026) un décompte validé en AGO : un exercice déjà clos (l'année en cours au plus)
+      if (d.cle === 'decompteExercice') return n >= 1990 && n <= an ? { ok: true, valeur: n } : { ok: false, motif: `Un exercice déjà clos : une année de 1990 à ${an}.` };
       return n >= 1990 && n <= an + 1 ? { ok: true, valeur: n } : { ok: false, motif: `Une année de 1990 à ${an + 1}.` };
     }
     case 'date': {
       if (!dateValide(t)) return { ok: false, motif: 'Une date valide.' };
       // 🔴 (Arno, 14/12/2026) le dernier entretien : une intervention passée (le module Entretiens refuse une date à venir)
-      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg' || d.cle === 'agoDerniere' || lireCleEntretien(d.cle) !== null) && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
+      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg' || d.cle === 'agoDerniere' || d.cle === 'decompteAgo' || lireCleEntretien(d.cle) !== null) && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
       // 🔴 (14/12/2026) la prochaine AGO : une date à venir (aujourd'hui compris)
       if (d.cle === 'agoProchaine' && t < aujourdhui) return { ok: false, motif: 'La prochaine AGO est une date à venir : une AGO passée se donne comme dernière AGO.' };
       return { ok: true, valeur: t };
@@ -619,6 +651,10 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
     if (brut === undefined || brut.trim() === '') continue;
     const v = validerValeur(d, brut, aujourdhui, champs[`${c}${SUFFIXE_CONFIRME}`] === '1');
     if (v.ok) valeurs[c] = v.valeur; else erreurs[c] = v.motif;
+  }
+  // 🔴 (14/12/2026) le décompte : l'AGO qui valide un exercice se tient APRÈS sa clôture (son année, au plus tôt)
+  if (typeof valeurs.decompteExercice === 'number' && typeof valeurs.decompteAgo === 'string' && Number(valeurs.decompteAgo.slice(0, 4)) < valeurs.decompteExercice) {
+    erreurs.decompteAgo = 'L’AGO qui valide un exercice se tient après sa clôture : vérifiez l’exercice ou la date.';
   }
   if (Object.keys(erreurs).length > 0) return { ok: false, raison: 'valeur', cles: Object.keys(erreurs), erreurs };
   return { ok: true, valeurs };

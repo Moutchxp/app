@@ -2,10 +2,10 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { aRecuUneReponse, maximumAtteint, MOTS_ETAT_RELANCES, phraseMaximum, raisonRappelsRefuses, statutRelances, type StatutRelances } from '../../../../lib/location/complement/statutsSuivi';
-import { AUTRE_MOTIF, BLOCS_BIEN_PRINCIPAL, descripteur, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
+import { AUTRE_MOTIF, BADGE_COMPLEMENTAIRE, BLOCS_BIEN_PRINCIPAL, descripteur, ICONE_COMPLEMENTAIRE, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import type { Compteurs, DemandeSuivi, PieceSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
-import { libellePiece } from '../../../../lib/location/complement/pieces';
+import { libellePiece, rangeeALaValidation, TEXTE_DECOMPTE_GARDE } from '../../../../lib/location/complement/pieces';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
@@ -260,6 +260,8 @@ export const NATURES: readonly { cle: string; titre: string; blocs: readonly str
   { cle: 'ago', titre: 'Assemblée générale (AGO)', blocs: ['ago'], icone: 'M5 4h10v12H5Z M8 8h4 M8 11h4 M8 14h2' },
   { cle: 'annexes', titre: 'Annexes', blocs: ['annexe'], icone: 'M4 8h12v9H4Z M7 8V5h6v3' },
   { cle: 'caracteristiques', titre: 'Caractéristiques', blocs: ['caracteristiques'], icone: 'M5 5h10 M5 10h10 M5 15h6' },
+  // 🔴🔴 (Arno, 14/12/2026) « Demande de décompte de charges annuelle » : HORS FICHE DU BIEN — en dernier, sa teinte, son icône, son badge
+  { cle: 'decompte', titre: 'Demande de décompte de charges annuelle', blocs: ['decompte'], icone: ICONE_COMPLEMENTAIRE },
 ];
 /** Le sous-titre d'une rubrique dans sa carte : son annexe, ou sa rangée (DPE, PNO) ; sinon rien. PUR. */
 export function sousTitre(cle: string, intitules: ReadonlyMap<string, string> = new Map()): { texte: string; annexe: boolean; groupe: string } | null {
@@ -335,8 +337,10 @@ function PastilleRelances({ d, lieu = 'ligne' }: { d: DemandeSuivi; lieu?: 'lign
 const jour = (iso: string | null | undefined): string => (iso === null || iso === undefined ? '' : new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }));
 
 /** 🔴🔴 (Arno, 14/12/2026) l'état du rangement d'une pièce, en clair : à la validation ; rangée (dossier › nom) ; non rangée (la raison) ; refusée. PUR. */
-export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive' | 'motif'>): string {
+export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive' | 'motif'> & { cle?: string }): string {
   if (p.etat === 'rangee') return `Rangée dans le Drive : ${p.chemin ?? '—'} › ${p.nomDrive ?? '—'}`;
+  // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : gardé avec la demande, jamais rangé au « Valider » (son emplacement est à décider)
+  if (p.cle !== undefined && !rangeeALaValidation(p.cle) && p.etat !== 'refusee') return TEXTE_DECOMPTE_GARDE;
   if (p.etat === 'echec') return `Non rangée — ${p.motif ?? 'raison inconnue'}`;
   if (p.etat === 'refusee') return 'Refusée avec sa valeur : non rangée';
   return 'Rangée dans le Drive du bien à la validation';
@@ -564,6 +568,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
             return (
               <section key={n.cle} className={`cpls-nature cpls-nature--${n.cle}`} data-cpls-nature={n.cle}>
                 <h4 className="cpls-nature-titre"><span className="cpls-nature-icone"><Icone d={n.icone} /></span>{n.cle === 'bien' ? titreBienPrincipal(d.famille ?? null) : n.titre}</h4>
+                {n.cle === 'decompte' && <p className="cpl-badge-complementaire cpls-badge-complementaire" data-cpls-badge-complementaire><Icone d={ICONE_COMPLEMENTAIRE} />{BADGE_COMPLEMENTAIRE}</p>}
                 <table className="cpls-table">
                   <thead><tr><th scope="col">Rubrique</th><th scope="col">État</th><th scope="col">Valeur</th></tr></thead>
                   <tbody>
@@ -878,6 +883,8 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-nature--bien{--cpls-teinte:var(--color-svv-sarcelle-soft);--cpls-accent:var(--color-svv-sarcelle)}
 .cpls-nature--copropriete{--cpls-teinte:var(--color-svv-violet-soft);--cpls-accent:var(--color-svv-violet)}
 .cpls-nature--ago{--cpls-teinte:var(--color-svv-violet-soft);--cpls-accent:var(--color-svv-violet)}
+.cpls-nature--decompte{--cpls-teinte:var(--color-svv-complementaire-soft);--cpls-accent:var(--color-svv-complementaire)}
+.cpls-badge-complementaire{margin:0 0 10px}
 .cpls-nature--caracteristiques{--cpls-teinte:var(--color-svv-amber-soft);--cpls-accent:var(--color-svv-amber)}
 .cpls-nature-titre{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:1.05rem;font-weight:800;color:var(--color-svv-ink)}
 .cpls-nature-icone{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:999px;background:var(--color-svv-surface);color:var(--cpls-accent);border:2px solid var(--cpls-accent)}

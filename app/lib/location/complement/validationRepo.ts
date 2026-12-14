@@ -78,6 +78,12 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
     if (r === null) await journal(null);
     return r;
   }
+  // 🔴🔴 (Arno, 14/12/2026) le DÉCOMPTE DE CHARGES ANNUEL : hors fiche du bien — rien n'y est écrit ; la valeur validée reste DANS LA DEMANDE (son rattachement
+  //    au suivi des 20 % attend la décision d'Arno), et l'historique du bien le dit
+  if (desc.bloc === 'decompte') {
+    await journal(null, 'Décompte de charges annuel, validé (information complémentaire, hors fiche du bien : gardé avec la demande)');
+    return null;
+  }
   // 🔴🔴 (Arno, 14/12/2026) le digicode d'UNE ENTRÉE : le registre des digicodes, en première valeur (jamais à la place d'un code connu)
   if (lireCleDigicodeEntree(cle) !== null) return ecrireDigicodeEntree(lotId, cle, v, auteur);
   // 🔴🔴 (Arno, 14/12/2026) « Entretien à prévoir » (les équipements à entretenir) : le module Entretiens, comme à la main

@@ -7,6 +7,7 @@ import {
   MOT_TOUT_DEMANDER, MOTIF_SANS_EMAIL, parDefautDe, PLAFOND_DEFAUT, raisonPasEnvoi, RYTHME_DEFAUT, toutCoche, type ProprietaireSelecteur, type SelecteurDuLot,
 } from '../../../../lib/location/complement/selecteur';
 import { CIVILITES_CHOIX, CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
+import { ICONE_COMPLEMENTAIRE } from '../../../../lib/location/complement/catalogue';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { ListeChoix } from './ListeChoix';
 import { CSS_MODALE_COMPLEMENT, PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
@@ -200,10 +201,18 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                   onClick={() => setCochees((x) => basculerToutParDefaut(x, parDefaut, demandables))} data-csel-tout>{tout ? MOT_TOUT_DECOCHER : MOT_TOUT_DEMANDER}</button>
                 <span className="csel-compteur" aria-live="polite" data-csel-compteur>{libelleCompteur(casesCochees(groupes, cochees))}</span>
               </div>
-              {rienNeManque && <p className="csel-complete" role="status" data-csel-rien-ne-manque>{MOT_FICHE_COMPLETE} ; ce qui suit se demande chaque année, si besoin.</p>}
+              {rienNeManque && <p className="csel-complete" role="status" data-csel-rien-ne-manque>{MOT_FICHE_COMPLETE} ; ce qui suit se demande à part, quand il le faut.</p>}
               {groupes.map((g) => (
-                <section key={g.groupe} className={`cpl-bloc csel-bloc${g.agence === true ? ' csel-bloc--agence' : ''}`} data-csel-groupe={g.groupe}>
+                <section key={g.groupe} className={`cpl-bloc csel-bloc${g.agence === true ? ' csel-bloc--agence' : ''}${g.complementaire === true ? ' cpl-bloc--complementaire' : ''}`}
+                  data-csel-groupe={g.groupe}>
                   <h3>{g.intitule !== null ? <span className="cpl-intitule-bloc"><span aria-hidden="true">◆ </span>{g.intitule}</span> : g.titre}</h3>
+                  {/* 🔴🔴 (Arno, 14/12/2026) le décompte de charges : HORS FICHE DU BIEN — son badge, son icône (et son fond, son cadre) */}
+                  {g.badge !== undefined && (
+                    <p className="cpl-badge-complementaire" data-csel-badge-complementaire>
+                      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d={ICONE_COMPLEMENTAIRE} fill="none" stroke="currentColor"
+                        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>{g.badge}
+                    </p>
+                  )}
                   {/* 🔴🔴 (Arno, 14/12/2026) le bloc de l'agence : sa phrase d'aide sous le titre ; chaque ligne dit pourquoi on ne la demande pas */}
                   {g.aide !== undefined && <p className="csel-aide-agence" data-csel-aide-agence>{g.aide}</p>}
                   {g.sousGroupes.map((s, k) => (
@@ -289,6 +298,7 @@ export const CSS_SELECTEUR_COMPLEMENT = `
 .csel-info--agence{cursor:default;flex-direction:column;align-items:flex-start;gap:2px;color:var(--color-svv-ink)}
 .csel-info--agence small{font-weight:400;color:var(--color-svv-muted);line-height:1.35}
 .csel-bloc--agence{border-style:dashed}
+.csel-bloc.cpl-bloc--complementaire{background:var(--color-svv-complementaire-soft);border:2px solid var(--color-svv-complementaire)}
 .csel-aide-agence{margin:0 0 6px;color:var(--color-svv-muted);font-size:.92rem;line-height:1.4}
 .csel-note{display:block;color:var(--color-svv-muted);font-size:.85rem;font-weight:400}
 .csel-rouge{color:var(--color-svv-red);font-weight:700}

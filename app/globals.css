@@ -118,6 +118,10 @@
   --color-svv-violet: #7d3ac1;               /* « à confirmer » : texte + bordure (le MOT porte l'info, le violet n'est qu'un appui) */
   --color-svv-violet-soft: #f3e8ff;          /* fond de la pastille « à confirmer » (texte = --color-svv-violet) */
   --color-svv-violet-faint: #faf5ff;         /* fond de la carte d'édition du sommet « à confirmer » (texte = ink/red) */
+  /* 🔴🔴 (Arno, 14/12/2026) « INFORMATION COMPLÉMENTAIRE — HORS FICHE DU BIEN » : le bloc « Demande de décompte de charges annuelle », distinct de
+     tous les autres (sélecteur, page du propriétaire, suivi). Vert feuille, une teinte qu'aucun autre bloc ne prend : 5,6:1 sur son fond. */
+  --color-svv-complementaire: #2f6f1f;
+  --color-svv-complementaire-soft: #eef7e6;
   /* ══ LOT ANCIENS-LOCATAIRES-VIOLET — LE VIOLET « ANCIEN LOCATAIRE » ═════════════════════════════════════════════
      La PAIRE tamisée existait déjà (lot 84) et sert telle quelle : --color-svv-violet-soft en fond,
      --color-svv-violet en texte et en liseré plein. Contrastes MESURÉS le 07/10/2026 : 5,48:1 en Clair
@@ -386,6 +390,9 @@
   --color-svv-violet: #c9a9f0;
   --color-svv-violet-soft: #2b1d3d;
   --color-svv-violet-faint: #241a33;
+  /* 🔴🔴 (Arno, 14/12/2026) « Information complémentaire — hors fiche du bien », en SOMBRE : 8,9:1 sur son fond */
+  --color-svv-complementaire: #9fd67a;
+  --color-svv-complementaire-soft: #1d2a12;
   /* LOT ANCIENS-LOCATAIRES-VIOLET — le voile en SOMBRE : plus clair et un peu plus dense, parce qu'un violet
      foncé sur une surface foncée ne se verrait pas. Mesuré à l'écran sur la fiche lot-176. */
   --color-svv-violet-voile: rgba(201, 169, 240, .10);
@@ -460,6 +467,9 @@
     --color-svv-violet: #c9a9f0;
     --color-svv-violet-soft: #2b1d3d;
     --color-svv-violet-faint: #241a33;
+    /* 🔴🔴 (Arno, 14/12/2026) « Information complémentaire », identique au bloc [data-theme='dark']. */
+    --color-svv-complementaire: #9fd67a;
+    --color-svv-complementaire-soft: #1d2a12;
     /* LOT ANCIENS-LOCATAIRES-VIOLET — identique au bloc [data-theme='dark']. */
     --color-svv-violet-voile: rgba(201, 169, 240, .10);
     --color-svv-lien-source: #7db0ff;

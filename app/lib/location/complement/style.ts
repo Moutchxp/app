@@ -42,6 +42,12 @@ export const echapper = (s: string): string =>
 export const CSS_CHAMPS_COMPLEMENT = `
 .cpl-bloc{border:1px solid var(--color-svv-line);border-radius:26px;padding:24px 26px;background:var(--color-svv-surface);display:flex;flex-direction:column;gap:18px;margin:0 0 18px}
 .cpl-bloc > h2,.cpl-bloc > h3{margin:0;font-size:1.3rem;font-weight:800;display:flex;align-items:center;gap:12px;color:var(--color-svv-ink)}
+/* 🔴🔴 (Arno, 14/12/2026) le bloc « Demande de décompte de charges annuelle » : « On doit pouvoir facilement l'identifier comme étant différente » — son fond,
+   son cadre, sa pastille, son badge (icône + « Information complémentaire — hors fiche du bien ») ; clair et sombre par les jetons « complementaire » */
+.cpl-bloc--complementaire{background:var(--color-svv-complementaire-soft);border:2px solid var(--color-svv-complementaire)}
+.cpl-bloc--complementaire .cpl-pastille{background:var(--color-svv-complementaire);color:var(--color-svv-surface)}
+.cpl-badge-complementaire{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;margin:0;padding:6px 14px;border-radius:999px;background:var(--color-svv-complementaire);color:var(--color-svv-surface);font-size:.92rem;font-weight:800;line-height:1.3}
+.cpl-badge-complementaire svg{flex:none}
 .cpl-pastille{flex:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:1.6em;height:1.6em;padding:0 .3em;border-radius:999px;background:var(--color-svv-ink);color:var(--color-svv-surface);font-size:.95em;font-weight:800;line-height:1}
 .cpl-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:18px 22px}
 .cpl-champ{display:flex;flex-direction:column;gap:8px;font-size:1rem;font-weight:600;color:var(--color-svv-ink);min-width:0;border:0;margin:0;padding:0}

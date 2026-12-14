@@ -77,20 +77,30 @@ export function cleEntretien(e: { id: number; sorte: SorteEntretien; nom: string
 /** Le nom d'un entretien tel que l'écran Entretiens le dit (« Chaudière », « Ramonage », son nom). PUR. */
 export const nomEntretien = (e: Pick<CleEntretien, 'sorte' | 'nom'>): string => nomDossierEntretien(e);
 
-/** 🔴 (Arno, 14/12/2026) `convocation_ag` : la convocation à la PROCHAINE AGO (bloc « Assemblée générale (AGO) »), rangée avec les PV. */
-export type SortePiece = 'ag' | 'convocation_ag' | 'taxe_fonciere' | 'pno' | 'entretien';
+/**
+ * 🔴 (Arno, 14/12/2026) `convocation_ag` : la convocation à la PROCHAINE AGO (bloc « Assemblée générale (AGO) »), rangée avec les PV ; `decompte_charges` :
+ * le décompte de charges annuel (bloc « Demande de décompte de charges annuelle »), GARDÉ AVEC LA DEMANDE — son rangement dans le Drive attend la décision
+ * d'Arno (jamais rangé au « Valider »).
+ */
+export type SortePiece = 'ag' | 'convocation_ag' | 'taxe_fonciere' | 'pno' | 'entretien' | 'decompte_charges';
 /** La taxe foncière se demande en PAIRE : sa pièce (l'avis) va avec la paire, portée par la clé du montant. */
 export const CLE_PIECE_TAXE = 'taxeFonciereMontant';
+/** 🔴 (Arno, 14/12/2026) le décompte de charges va avec la DATE DE L'AGO qui l'a validé (le dernier champ du bloc : exercice, date, document). */
+export const CLE_PIECE_DECOMPTE = 'decompteAgo';
+/** 🔴🔴 Le décompte reçu : gardé avec la demande ; son rangement dans le Drive est à décider (Arno) — dit dans le suivi, jamais « rangé ». */
+export const TEXTE_DECOMPTE_GARDE = 'Gardé avec la demande : son rangement dans le Drive est à décider';
+/** La pièce se range-t-elle dans le Drive au « Valider » ? Toutes, sauf le décompte de charges (en attente de décision). PUR. */
+export const rangeeALaValidation = (cle: string): boolean => sortePiece(cle) !== 'decompte_charges';
 // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » : le PV avec la DERNIÈRE AGO, la convocation avec la PROCHAINE (« derniereAg », celle du bloc (D),
 //    reste lisible pour les demandes d'avant)
 const SORTES_FIXES: Readonly<Record<string, SortePiece>> = { derniereAg: 'ag', agoDerniere: 'ag', agoProchaine: 'convocation_ag', [CLE_PIECE_TAXE]: 'taxe_fonciere',
-  pnoDateAnniversaire: 'pno' };
+  pnoDateAnniversaire: 'pno', [CLE_PIECE_DECOMPTE]: 'decompte_charges' };
 export function sortePiece(cle: string): SortePiece | null {
   return SORTES_FIXES[cle] ?? (lireCleEntretien(cle) !== null ? 'entretien' : null);
 }
 export const LIBELLES_PIECE: Readonly<Record<SortePiece, string>> = {
   ag: 'PV de l’assemblée générale', convocation_ag: 'Convocation à l’assemblée générale', taxe_fonciere: 'Avis de taxe foncière', pno: 'Attestation d’assurance PNO',
-  entretien: 'Attestation d’entretien',
+  entretien: 'Attestation d’entretien', decompte_charges: 'Le décompte de charges',
 };
 /** L'intitulé du champ « fichier » d'une information (ou `null` : elle n'en accepte pas). PUR. */
 export function libellePiece(cle: string): string | null {
@@ -103,10 +113,13 @@ export const clesAvecPiece = (champs: readonly string[]): string[] => champs.fil
 /** L'information est-elle donnée (une pièce va avec elle) ? La taxe foncière : le montant ET l'année. PUR. */
 export function informationDonnee(cle: string, valeurs: Readonly<Record<string, unknown>>): boolean {
   const donne = (k: string): boolean => valeurs[k] !== undefined && valeurs[k] !== null && valeurs[k] !== '';
+  if (cle === CLE_PIECE_DECOMPTE) return donne('decompteExercice') && donne('decompteAgo');
   return cle === CLE_PIECE_TAXE ? donne('taxeFonciereMontant') && donne('taxeFonciereAnnee') : donne(cle);
 }
 export const MOTIF_PIECE_SANS_INFORMATION = (cle: string): string => cle === CLE_PIECE_TAXE
-  ? 'Joignez l’avis avec le montant ET l’année de la taxe foncière.' : 'Joignez ce fichier avec la date qu’il concerne (renseignez-la au-dessus).';
+  ? 'Joignez l’avis avec le montant ET l’année de la taxe foncière.'
+  : cle === CLE_PIECE_DECOMPTE ? 'Joignez le décompte avec l’exercice ET la date de l’AGO qui l’a validé.'
+    : 'Joignez ce fichier avec la date qu’il concerne (renseignez-la au-dessus).';
 
 export interface FichierRecu { cle: string; nom: string; taille: number; octets: Uint8Array }
 export interface PieceControlee { cle: string; nom: string; taille: number; type: TypePiece; octets: Uint8Array }
@@ -141,6 +154,11 @@ export function controlerPieces(champs: readonly string[], fichiers: readonly Fi
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** 🔴 (Arno, ② ) L'ANNÉE DE LA PIÈCE : celle de l'AG, de l'avis, de l'échéance PNO, de l'entretien ; `null` si l'information ne la dit pas. PUR. */
 export function anneePiece(cle: string, valeurs: Readonly<Record<string, unknown>>): number | null {
+  // 🔴 (14/12/2026) le décompte : l'année de l'EXERCICE (jamais celle de l'AGO)
+  if (cle === CLE_PIECE_DECOMPTE) {
+    const a = Number(valeurs.decompteExercice);
+    return Number.isInteger(a) && a >= 1900 && a <= 2200 ? a : null;
+  }
   if (cle === CLE_PIECE_TAXE) {
     const a = Number(valeurs.taxeFonciereAnnee);
     return Number.isInteger(a) && a >= 1900 && a <= 2200 ? a : null;
@@ -161,6 +179,7 @@ export function nomRangement(o: { cle: string; adresse: string | null; annee: nu
   const s = sortePiece(o.cle);
   const e = lireCleEntretien(o.cle);
   const type = s === 'ag' ? 'PV AG' : s === 'convocation_ag' ? 'Convocation AG' : s === 'taxe_fonciere' ? 'Avis de taxe foncière' : s === 'pno' ? 'Attestation PNO'
+    : s === 'decompte_charges' ? 'Décompte de charges'
     : `Attestation entretien ${e !== null ? nomEntretien(e) : ''}`.trim();
   const date = o.dateInformation !== null && ISO.test(o.dateInformation) ? fr(o.dateInformation) : fr(o.recuLe.slice(0, 10));
   const morceaux = [type, propre(o.adresse ?? '') || 'adresse inconnue', String(o.annee), date].map(propre).filter((x) => x !== '');

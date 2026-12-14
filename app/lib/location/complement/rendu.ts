@@ -10,10 +10,10 @@
  * d'adresse, claviers), autorisés par leur empreinte (CSP).
  */
 import { createHash } from 'node:crypto';
-import { BLOCS, COMMENTAIRE_MAX, intituleAdresse, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libellePage, lireCleAnnexe, morceauxLibelle, PARTIES_ADRESSE, rangees,
-  rubriquesParBloc, SUFFIXE_AUCUN, type DescripteurChamp } from './catalogue';
+import { BADGE_COMPLEMENTAIRE, BLOCS, COMMENTAIRE_MAX, ICONE_COMPLEMENTAIRE, intituleAdresse, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libellePage, lireCleAnnexe,
+  morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, SUFFIXE_AUCUN, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
-import { ACCEPT_PIECE, AIDE_PIECE, clesAvecPiece, libellePiece, PREFIXE_CHAMP_PIECE } from './pieces';
+import { ACCEPT_PIECE, AIDE_PIECE, CLE_PIECE_DECOMPTE, clesAvecPiece, libellePiece, PREFIXE_CHAMP_PIECE } from './pieces';
 import { avecBascule, clavierDuChamp, CSS_CLAVIERS, MOTS_PAVE, TOUCHES_PAVE, type Clavier } from '../claviers';
 import { ETAGE_MAX, ETAGE_MIN } from '../pasChamp';
 import { ETAGE_RDC, caseJeConfirme, motifConfirmationPage, MOTS_CONFIRMATION, questionConfirmation, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
@@ -132,8 +132,8 @@ export function paveHtml(): string {
 }
 
 const CSS_PAGE = `
-:root{--color-svv-red:#a30402;--color-svv-red-soft:#fbeceb;--color-svv-ink:#16202c;--color-svv-muted:#5c6573;--color-svv-line:#e6e8ec;--color-svv-line-strong:#d7dbe1;--color-svv-field:#f3f4f6;--color-svv-surface:#ffffff;--color-svv-bg:#f6f7f9}
-@media (prefers-color-scheme:dark){:root{--color-svv-red:#ff6b6b;--color-svv-red-soft:#3a1e21;--color-svv-ink:#e8ebef;--color-svv-muted:#9aa5b3;--color-svv-line:#313c4c;--color-svv-line-strong:#384454;--color-svv-field:#242e3c;--color-svv-surface:#1b232f;--color-svv-bg:#10151c}}
+:root{--color-svv-red:#a30402;--color-svv-red-soft:#fbeceb;--color-svv-ink:#16202c;--color-svv-muted:#5c6573;--color-svv-line:#e6e8ec;--color-svv-line-strong:#d7dbe1;--color-svv-field:#f3f4f6;--color-svv-surface:#ffffff;--color-svv-bg:#f6f7f9;--color-svv-complementaire:#2f6f1f;--color-svv-complementaire-soft:#eef7e6}
+@media (prefers-color-scheme:dark){:root{--color-svv-red:#ff6b6b;--color-svv-red-soft:#3a1e21;--color-svv-ink:#e8ebef;--color-svv-muted:#9aa5b3;--color-svv-line:#313c4c;--color-svv-line-strong:#384454;--color-svv-field:#242e3c;--color-svv-surface:#1b232f;--color-svv-bg:#10151c;--color-svv-complementaire:#9fd67a;--color-svv-complementaire-soft:#1d2a12}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.5}
 .cpl-page{max-width:820px;margin:0 auto;padding:20px 16px 48px}
@@ -354,10 +354,16 @@ export function pieceHtml(cle: string, s: Saisie = SAISIE_VIDE): string {
   const erreur = s.erreurs[nom];
   const id = `cpl-${nom}`;
   return `<label class="cpl-champ cpl-piece${erreur !== undefined ? ' cpl-champ--erreur' : ''}" for="${id}" data-piece="${echapper(cle)}">`
-    + `<span class="cpl-libelle">${echapper(libelle)} (facultatif)</span>`
+    // 🔴 (Arno, 14/12/2026) le décompte de charges : le document EST la demande (« un espace pour télécharger le document ») — jamais dit « facultatif »
+    + `<span class="cpl-libelle">${echapper(libelle)}${cle === CLE_PIECE_DECOMPTE ? '' : ' (facultatif)'}</span>`
     + `<input id="${id}" type="file" name="${nom}" accept="${ACCEPT_PIECE}" multiple><small class="cpl-aide">${echapper(AIDE_PIECE)}</small>`
     + (erreur !== undefined ? `<p class="cpl-erreur" role="alert">${echapper(erreur)}</p>` : '') + '</label>';
 }
+
+/** 🔴🔴 (Arno, 14/12/2026) le badge du bloc du décompte : son icône et « Information complémentaire — hors fiche du bien ». PUR. */
+export const badgeComplementaireHtml = (): string => `<p class="cpl-badge-complementaire" data-badge-complementaire>`
+  + `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="${ICONE_COMPLEMENTAIRE}" fill="none" stroke="currentColor" stroke-width="1.8" `
+  + `stroke-linecap="round" stroke-linejoin="round"/></svg>${echapper(BADGE_COMPLEMENTAIRE)}</p>`;
 
 /** 🔴🔴 (Arno, 05/12/2026) le texte de la page du propriétaire, exactement. */
 export const TEXTE_INCITATIF = 'Un dossier complet nous permet de gérer votre bien plus vite et plus sereinement : moins d’échanges, et des démarches traitées sans délai (assurances, copropriété, diagnostics, mise en location). Merci de renseigner chacune des rubriques ci-dessous. Si une information vous manque, précisez-le simplement dans le champ « Commentaires ». Nous restons à votre disposition pour toute question.';
@@ -375,8 +381,10 @@ export function pageFormulaire(d: DonneesFormulaire): string {
   const avecPieces = d.pieces === true && clesAvecPiece(d.champs).length > 0;
   const apres = (c: DescripteurChamp): string => (avecPieces && d.champs.includes(c.cle) ? pieceHtml(c.cle, d.saisie) : '');
   // 🔴 (Arno, 05/12/2026) chaque ANNEXE est un bloc à part, titré par son intitulé ROUGE ; DPE, PNO, époque et chauffage chacun sur LEUR ligne (rangées)
-  const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc" data-bloc="${b.groupe}">`
+  // 🔴🔴 (Arno, 14/12/2026) le bloc « Demande de décompte de charges annuelle » : DISTINCT de tous les autres (son fond, son cadre, son icône, son badge)
+  const corpsBlocs = blocs.map((b, i) => `<section class="cpl-bloc${b.bloc === 'decompte' ? ' cpl-bloc--complementaire' : ''}" data-bloc="${b.groupe}">`
     + (b.intitule !== null ? `<h2>${numero(i)}<span class="cpl-intitule-bloc" data-intitule-annexe><span aria-hidden="true">◆ </span>${echapper(b.intitule)}</span></h2>` : `<h2>${numero(i)}${echapper(b.titre)}</h2>`)
+    + (b.bloc === 'decompte' ? badgeComplementaireHtml() : '')
     // 🔴 (Arno, 05/12/2026) l'encart unique du bien : ses sous-groupes discrets (situation, description et surfaces, copropriété)
     + (b.sousGroupes ?? [{ bloc: b.bloc, titre: '', champs: b.champs }]).map((g) => (b.sousGroupes !== undefined
       ? `<div class="cpl-sous-groupe" data-sous-groupe="${g.bloc}"><p class="cpl-sous-groupe-titre">${echapper(g.titre)}</p>${grilleHtml(g.champs, champ, apres)}</div>` : grilleHtml(g.champs, champ, apres))).join('')

@@ -12,7 +12,7 @@
  * La modale de fin de « Nouveau bien » (une case par bloc, cochée par défaut, saisie sur place) ne change pas.
  */
 import type { Famille } from '../bienComplet';
-import { descripteur, estEnvoyable, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
+import { BADGE_COMPLEMENTAIRE, descripteur, estEnvoyable, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
 
 /* ── Ce que la lecture du sélecteur rend (`selecteurRepo.ts`, route `?selecteur=1&lot=`) : les types vivent ICI, client et serveur les partagent ── */
 export interface ProprietaireSelecteur {
@@ -65,6 +65,8 @@ export interface InfoSelecteur {
  */
 export const PAIRES_INDISSOCIABLES: readonly { cles: readonly [string, string]; libelle: string }[] = [
   { cles: ['taxeFonciereMontant', 'taxeFonciereAnnee'], libelle: 'Taxe foncière : montant et année du dernier avis' },
+  // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : l'exercice, la date de l'AGO qui l'a validé et le document vont ensemble — une seule case
+  { cles: ['decompteExercice', 'decompteAgo'], libelle: 'Décompte de charges annuel : exercice, date de l’AGO qui l’a validé, document' },
 ];
 export interface GroupeSelecteur {
   /** unique : le bloc, ou « annexe_<repère> » */
@@ -76,6 +78,9 @@ export interface GroupeSelecteur {
   /** 🔴 (14/12/2026) le bloc « À compléter par l'agence » : jamais de case, une phrase d'aide sous son titre */
   agence?: true;
   aide?: string;
+  /** 🔴🔴 (Arno, 14/12/2026) le bloc « Demande de décompte de charges annuelle » : HORS FICHE DU BIEN — distinct, en dernier, son badge */
+  complementaire?: true;
+  badge?: string;
 }
 
 /**
@@ -116,6 +121,7 @@ export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; ma
   };
   const agence: InfoSelecteur[] = [];
   const groupes: GroupeSelecteur[] = groupesRubriques([...o.manquesProprietaire, ...o.manquesBien, ...proposees], { famille: o.famille }).map((g) => ({
+    ...(g.bloc === 'decompte' ? { complementaire: true as const, badge: BADGE_COMPLEMENTAIRE } : {}),
     groupe: g.groupe,
     titre: g.bloc === 'identite' ? `${TITRE_IDENTITE_INTERNE} — ${o.nomProprietaire}` : g.titre,
     intitule: g.intitule,
@@ -132,8 +138,12 @@ export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; ma
       })
       .filter((s) => s.infos.length > 0),
   })).filter((g) => g.sousGroupes.length > 0);
-  return agence.length === 0 ? groupes
-    : [...groupes, { groupe: 'agence', titre: TITRE_BLOC_AGENCE, intitule: null, agence: true, aide: AIDE_BLOC_AGENCE, sousGroupes: [{ titre: null, infos: agence }] }];
+  // 🔴🔴 (Arno, 14/12/2026) l'ordre : les blocs de la fiche, celui de l'agence, puis — TOUT EN BAS — le décompte (hors fiche du bien)
+  const fiche = groupes.filter((g) => g.complementaire !== true);
+  const horsFiche = groupes.filter((g) => g.complementaire === true);
+  return [...fiche,
+    ...(agence.length === 0 ? [] : [{ groupe: 'agence', titre: TITRE_BLOC_AGENCE, intitule: null, agence: true as const, aide: AIDE_BLOC_AGENCE, sousGroupes: [{ titre: null, infos: agence }] }]),
+    ...horsFiche];
 }
 
 /** Les clés qui se demandent (celles des cases), dans l'ordre de la liste. PUR. */

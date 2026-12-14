@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { SuiviComplements } from './SuiviComplements';
+import { SuiviComplements, texteEtatPiece } from './SuiviComplements';
 
 /** 🔴🔴 Arno (05/12/2026) — le suivi « Compléments propriétaires » : compteurs, recherche, ligne dépliée (champs, historique), gestes. */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -390,5 +390,37 @@ describe('🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » 
     expect(carte.querySelector('.cpls-nature-titre')?.textContent).toBe('Assemblée générale (AGO)');
     expect([...carte.querySelectorAll('[data-cpls-champ]')].map((x) => [(x as HTMLElement).dataset.cplsChamp, (x as HTMLElement).dataset.cplsEtatAffiche]))
       .toEqual([['agoDerniere', 'a_valider'], ['agoProchaine', 'a_valider']]);
+  });
+});
+
+describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges dans le suivi : hors fiche du bien, distinct, en dernier', () => {
+  it('sa carte, la DERNIÈRE, sa teinte, son badge ; l’exercice et la date « À valider »', async () => {
+    const recu = (cle: string, libelle: string, propose: string) => ({ cle, libelle, etat: 'recu', origine: 'proprietaire', rempli_le: '2026-12-14T09:00:00Z', rempli_par: 'Propriétaire',
+      propose, valeur: propose, prisEnCompte: false, prisLe: null, prisPar: null });
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 0, completee: 1, arretee: 0, classee: 0, a_valider: 3, a_traiter: 3 },
+        demandes: [demande(1, 'completee', { champsDemandes: ['decompteExercice', 'decompteAgo', 'agoProchaine', 'dpeClasse'], champs: [
+          recu('decompteAgo', 'Décompte : date de l’AGO qui l’a validé', '2026-06-12'), recu('decompteExercice', 'Décompte : exercice concerné', '2025'),
+          { cle: 'dpeClasse', libelle: 'DPE : classe énergie', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null },
+          recu('agoProchaine', 'Prochaine AGO', '2027-06-10')] })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
+    expect([...container.querySelectorAll('[data-cpls-detail="1"] [data-cpls-nature]')].map((n) => (n as HTMLElement).dataset.cplsNature)).toEqual(['ago', 'caracteristiques', 'decompte']);
+    const carte = $('[data-cpls-detail="1"] [data-cpls-nature="decompte"]');
+    expect(carte.classList.contains('cpls-nature--decompte')).toBe(true);
+    expect(carte.querySelector('.cpls-nature-titre')?.textContent).toBe('Demande de décompte de charges annuelle');
+    expect(carte.querySelector('[data-cpls-badge-complementaire]')?.textContent).toBe('Information complémentaire — hors fiche du bien');
+    expect([...carte.querySelectorAll('[data-cpls-champ]')].map((x) => [(x as HTMLElement).dataset.cplsChamp, (x as HTMLElement).dataset.cplsEtatAffiche]))
+      .toEqual([['decompteExercice', 'a_valider'], ['decompteAgo', 'a_valider']]);
+    expect(container.querySelectorAll('[data-cpls-badge-complementaire]').length).toBe(1);
+  });
+  it('le document joint : « gardé avec la demande », jamais « rangé dans le Drive à la validation » (son emplacement est à décider)', () => {
+    const p = { etat: 'a_ranger', chemin: null, nomDrive: null, motif: null } as const;
+    expect(texteEtatPiece({ ...p, cle: 'decompteAgo' })).toBe('Gardé avec la demande : son rangement dans le Drive est à décider');
+    expect(texteEtatPiece({ ...p, cle: 'agoDerniere' })).toBe('Rangée dans le Drive du bien à la validation');
+    expect(texteEtatPiece({ ...p, etat: 'refusee', cle: 'decompteAgo' })).toBe('Refusée avec sa valeur : non rangée');
   });
 });

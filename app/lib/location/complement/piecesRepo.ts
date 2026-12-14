@@ -25,7 +25,7 @@ import { DEPS_PAR_DEFAUT, jetonOk, type DepsBrancheBail } from '../brancheBailDr
 import { deposerCopieDansDossier, dossierEntretien, niveauxSousDossier, teteDrive, type IssueDossier } from '../driveEntretienRepo';
 import { PIECE_MAX_OCTETS as PIECE_MAX_MODULE } from '../validationSortie';
 import { PERIODICITE_DEFAUT, type SorteEntretien } from '../entretien';
-import { anneePiece, CLE_PIECE_TAXE, cibleSousLeBien, lireCleEntretien, nomEntretien, nomLibre, nomRangement, sortePiece, type TypePiece } from './pieces';
+import { anneePiece, CLE_PIECE_TAXE, cibleSousLeBien, lireCleEntretien, nomEntretien, nomLibre, nomRangement, rangeeALaValidation, sortePiece, type TypePiece } from './pieces';
 import { journaliser } from './demandeRepo';
 
 export type EtatPiece = 'a_ranger' | 'rangee' | 'echec' | 'refusee';
@@ -189,7 +189,8 @@ async function cheminPrevu(lotId: number, cle: string, annee: number): Promise<s
  */
 export async function rangerPiecesValidees(demandeId: number, cles: readonly string[], auteur: Auteur, deps: DepsRangement = DEPS_RANGEMENT): Promise<IssueRangement[]> {
   if (!(await piecesEnBase())) return [];
-  const pieces = (await piecesDesDemandes([demandeId])).filter((p) => cles.includes(p.cle) && (p.etat === 'a_ranger' || p.etat === 'echec'));
+  // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : GARDÉ avec la demande, jamais rangé au « Valider » (son emplacement dans le Drive est à décider)
+  const pieces = (await piecesDesDemandes([demandeId])).filter((p) => cles.includes(p.cle) && (p.etat === 'a_ranger' || p.etat === 'echec') && rangeeALaValidation(p.cle));
   if (pieces.length === 0) return [];
   const { rows: dm } = await query<{ lot: string | null; adresse: string | null }>('SELECT lot_id::text AS lot, public_adresse AS adresse FROM location_complement_demande WHERE id = $1', [demandeId]);
   const lotId = dm[0]?.lot === null || dm[0]?.lot === undefined ? null : Number(dm[0].lot);

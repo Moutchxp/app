@@ -176,3 +176,29 @@ describe('🔴 la taxe foncière : une case, les deux informations', () => {
     expect(posts[0]).toMatchObject({ champs: ['taxeFonciereMontant', 'taxeFonciereAnnee'] });
   });
 });
+
+describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : proposés, jamais cochés d’office', () => {
+  it('le bloc AGO, puis l’agence, puis — TOUT EN BAS — le décompte, distinct (sa classe, son badge, son icône) ; « tout demander » ne coche que ce qui manque', async () => {
+    lecture = { status: 200, corps: { etat: 'ok', data: LU({ manquesBien: ['etage', 'chargesCopro', 'agoDerniere'],
+      proposees: ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'], notes: { agoProchaine: 'annoncée sur la fiche : 10/06/2027' } }) } };
+    await monter();
+    const groupes = [...document.querySelectorAll('[data-csel-groupe]')].map((g) => (g as HTMLElement).dataset.cselGroupe);
+    expect(groupes).toEqual(['identite', 'bien', 'ago', 'agence', 'decompte']);
+    const d = $('[data-csel-groupe="decompte"]')!;
+    expect(d.classList.contains('cpl-bloc--complementaire')).toBe(true);
+    expect([...document.querySelectorAll('.cpl-bloc--complementaire')].length).toBe(1);
+    expect(d.querySelector('h3')?.textContent).toBe('Demande de décompte de charges annuelle');
+    expect(d.querySelector('[data-csel-badge-complementaire]')?.textContent).toBe('Information complémentaire — hors fiche du bien');
+    expect(d.querySelector('[data-csel-badge-complementaire] svg')).not.toBeNull();
+    expect($('[data-csel-note="agoProchaine"]')?.textContent).toBe('annoncée sur la fiche : 10/06/2027');
+    await cliquer($('[data-csel-tout]'));
+    const coche = Object.fromEntries(cases().map((c) => [c.dataset.cselInfo, c.checked]));
+    expect(coche).toMatchObject({ etage: true, agoDerniere: true, agoProchaine: false, decompteExercice: false });
+    // à la main : la case du décompte prend l'exercice ET la date ; l'envoi les porte
+    await cliquer($('[data-csel-info="decompteExercice"]'));
+    expect(($('[data-csel-info="decompteExercice"]') as HTMLInputElement).checked).toBe(true);
+    await cliquer(envoyer());
+    expect(posts[0]?.champs).toEqual(expect.arrayContaining(['etage', 'agoDerniere', 'decompteExercice', 'decompteAgo']));
+    expect(posts[0]?.champs).not.toContain('agoProchaine');
+  });
+});

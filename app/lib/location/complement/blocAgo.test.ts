@@ -60,9 +60,9 @@ describe('🔴🔴 deux rubriques, un bloc à part', () => {
 });
 
 describe('🔴🔴 proposées même quand la fiche a une date d’AG ; « tout demander » ne coche que ce qui manque', () => {
-  it('copropriété « Non » : rien ; sinon les deux', () => {
-    expect([proposablesDuBien({ copropriete: false }), proposablesDuBien({ copropriete: true }), proposablesDuBien({ copropriete: null })])
-      .toEqual([[], ['agoDerniere', 'agoProchaine'], ['agoDerniere', 'agoProchaine']]);
+  it('copropriété « Non » : rien ; sinon les deux AGO (et le décompte de charges, hors fiche)', () => {
+    const tout = ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'];
+    expect([proposablesDuBien({ copropriete: false }), proposablesDuBien({ copropriete: true }), proposablesDuBien({ copropriete: null })]).toEqual([[], tout, tout]);
   });
   it('les deux cases, indépendantes, avec ce que la fiche en dit ; « tout demander » coche la seule manquante ; une coche à la main est gardée', () => {
     const g = groupesSelecteur({ manquesProprietaire: [], manquesBien: ['etage', 'agoProchaine'], famille: 'logement', nomProprietaire: 'P',

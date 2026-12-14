@@ -18,8 +18,12 @@ export const BANDEAU_COPIE = 'Copie pour contrôle — lien désactivé';
 /** Les rubriques d'une demande, lisibles (« Vos coordonnées : téléphone, adresse de résidence principale »). PUR. */
 export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos coordonnées', famille: Famille | null = null): string[] {
   // 🔴 (Arno, 05/12/2026) chaque annexe est une ligne à part (« Annexe — Parking : étage, n° de place ») ; le bien principal : UNE ligne, « Logement loué »…
-  return groupesRubriques(cles, { famille }).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.champs.map((d) => minuscule(d.libelle)).join(', ')}`);
+  // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : SA ligne, qui nomme le DOCUMENT à joindre (« un espace pour télécharger le document »)
+  return groupesRubriques(cles, { famille }).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.bloc === 'decompte' ? LIGNE_MAIL_DECOMPTE
+    : g.champs.map((d) => minuscule(d.libelle)).join(', ')}`);
 }
+/** 🔴🔴 (Arno, 14/12/2026) la ligne du mail pour le bloc « Demande de décompte de charges annuelle » (le document d'abord). */
+export const LIGNE_MAIL_DECOMPTE = 'le décompte de charges validé en assemblée générale (le document, à joindre), l’exercice concerné et la date de cette AGO';
 /** Une rubrique dans le mail en TEXTE : « ORDINAIRE » en majuscules, faute de couleur. PUR. */
 const rubriqueTexte = (r: string): string => r.replace(/ordinaire/g, 'ORDINAIRE');
 /** Une rubrique dans le mail HTML : « ordinaire » en ROUGE. PUR. */
