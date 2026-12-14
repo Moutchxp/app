@@ -218,7 +218,7 @@ const EMPRUNTS = new WeakMap<PasseImap, (compte: CompteImap) => Emprunt>();
  * Une passe de veille : RIEN n'est ouvert ici. `journal` reçoit une ligne par session ouverte, non ouverte (avec la raison) ou fermée — c'est elle que le relevé
  * de nuit compte (`app/lib/ops/releveNuitBoite.ts`). `motif` met en mots l'erreur d'une ouverture manquée (par défaut, son message).
  */
-export function creerPasseImap(opts: { journal?: (ligne: string) => void; motif?: (e: unknown) => string } = {}): PasseImap {
+export function creerPasseImap(opts: { journal?: (ligne: string) => void; motif?: (e: unknown) => string; avantOuverture?: () => Promise<void> } = {}): PasseImap {
   const journal = opts.journal ?? ((ligne: string) => console.log(ligne));
   const motif = opts.motif ?? ((e: unknown) => (e instanceof Error ? e.message : String(e)));
   // une connexion par boîte (en pratique UNE : toutes les étapes lisent la boîte du profil de relève)
@@ -247,7 +247,9 @@ export function creerPasseImap(opts: { journal?: (ligne: string) => void; motif?
       async connecter(): Promise<void> {
         if (cx.ouverture === null) {
           sessions += 1;
-          cx.ouverture = cx.client.connect().then(
+          // (15/12/2026) le rythme de nuit : la veille note ICI l'heure de sa lecture de la boîte (jamais bloquant : une note manquée ne retient pas la passe)
+          const noter = opts.avantOuverture?.().catch(() => undefined) ?? Promise.resolve();
+          cx.ouverture = noter.then(() => cx.client.connect()).then(
             () => { cx.ouverte = true; journal('[veille] session IMAP ouverte — une seule pour toute la passe (relève, approfondie, envoyés)'); },
             (e: unknown) => {
               journal(`[veille] session IMAP non ouverte — aucune nouvelle tentative avant la passe suivante : ${motif(e)}`);

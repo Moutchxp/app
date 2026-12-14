@@ -37,6 +37,12 @@ export interface ReglagesContinu {
   backoffMaxS: number;
   /** Attente quand une autre passe tient le verrou : courte, on veut reprendre dès qu'il se libère. */
   attenteVerrouS: number;
+  /**
+   * 🔴🔴 (Arno, 15/12/2026) LE RYTHME DE NUIT : la prochaine relève de nuit (créneau suivant, ou la fin de la nuit), calculée APRÈS la passe. Présent :
+   * l'attente va jusqu'à elle — après un succès comme après un échec (la nuit, on ne réessaie pas avant le créneau : la boîte est à sa limite) ;
+   * absent (le jour) : comme avant. Une autre passe qui tient le verrou : comme avant (on repasse vite).
+   */
+  nuit?: { attendreS: number; a: string } | null;
 }
 
 export const REGLAGES_CONTINU_DEFAUT: Omit<ReglagesContinu, 'intervalleS'> = {
@@ -72,24 +78,26 @@ export interface Suite {
  * PUR.
  */
 export function suiteDuTour(issue: IssuePasse, etat: EtatContinu, r: ReglagesContinu): Suite {
+  const nuit = r.nuit ?? null;
   if (issue.resultat === 'erreur') {
     const echecs = etat.echecsConsecutifs + 1;
-    const attendreS = Math.min(r.backoffBaseS * 2 ** Math.max(0, echecs - 1), r.backoffMaxS);
+    // (15/12/2026) la nuit : jusqu'au créneau suivant — le format de la ligne ne change pas (« échec N — nouvelle tentative dans S s — raison »)
+    const attendreS = nuit !== null ? nuit.attendreS : Math.min(r.backoffBaseS * 2 ** Math.max(0, echecs - 1), r.backoffMaxS);
     const raison = (issue.raison ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
     return { attendreS, motif: `échec ${echecs} — nouvelle tentative dans ${attendreS} s${raison !== '' ? ` — ${raison}` : ''}` };
   }
   if (issue.resultat === 'occupe') {
     return { attendreS: r.attenteVerrouS, motif: `une autre passe tient le verrou — on repasse dans ${r.attenteVerrouS} s` };
   }
+  const attendreS = nuit !== null ? nuit.attendreS : r.intervalleS;
   if (issue.resultat === 'inactif') {
-    return { attendreS: r.intervalleS, motif: `aucun compte IMAP configuré — on repasse dans ${r.intervalleS} s` };
+    return { attendreS, motif: `aucun compte IMAP configuré — on repasse dans ${attendreS} s` };
   }
   const n = issue.captures ?? 0;
+  const quand = nuit !== null ? `prochaine relève à ${nuit.a} (rythme de nuit)` : `prochaine relève dans ${r.intervalleS} s`;
   return {
-    attendreS: r.intervalleS,
-    motif: n === 0
-      ? `rien de nouveau — prochaine relève dans ${r.intervalleS} s`
-      : `${n} message(s) capturé(s) — prochaine relève dans ${r.intervalleS} s`,
+    attendreS,
+    motif: n === 0 ? `rien de nouveau — ${quand}` : `${n} message(s) capturé(s) — ${quand}`,
   };
 }
 
@@ -109,6 +117,8 @@ export interface DepsContinu {
   /** Rend `false` pour arrêter la boucle. Sert à l'arrêt propre (SIGTERM) et aux tests. */
   continuer(): boolean;
   maintenant(): Date;
+  /** 🔴🔴 (Arno, 15/12/2026) la prochaine relève de nuit, demandée APRÈS chaque passe ; `null` (le jour) ou absent : le rythme d'avant. Ne bloque jamais. */
+  rythme?(): Promise<{ attendreS: number; a: string } | null>;
 }
 
 /**
@@ -127,7 +137,8 @@ export async function boucleContinue(deps: DepsContinu, reglages = REGLAGES_CONT
     const issue = await deps.relever();
     tours += 1;
 
-    const suite = suiteDuTour(issue, etat, { ...reglages, intervalleS });
+    const nuit = deps.rythme === undefined ? null : await deps.rythme().catch(() => null);
+    const suite = suiteDuTour(issue, etat, { ...reglages, intervalleS, nuit });
     etat = etatApres(issue, etat);
     // Une ligne par tour, horodatée : c'est ce qui permet de dire « elle tourne et ne trouve rien » plutôt que de
     //   devoir deviner entre « elle tourne » et « elle est morte ».

@@ -47,6 +47,11 @@ export interface SessionImap {
   abandonner(): Promise<void>;
   /** Arrêt du service : même geste. */
   fermer(): Promise<void>;
+  /**
+   * 🔴🔴 (Arno, 15/12/2026) LE RYTHME DE NUIT : la connexion est fermée entre deux relèves de nuit (LOGOUT, socket fermé) ; la relève suivante en ouvrira
+   * une, et le journal dira pourquoi (« rythme de nuit : fermée entre deux relèves »).
+   */
+  reposer?(): Promise<void>;
   /** Pour le journal et les épreuves : sessions ouvertes depuis le démarrage, dossiers ouverts sur la connexion en cours. */
   compteurs(): { connexions: number; dossiersSurLaConnexion: number };
 }
@@ -172,6 +177,7 @@ export function ouvrirSessionImap(
     },
     abandonner: () => fermerVraiment('la passe précédente a échoué'),
     fermer: () => fermerVraiment('la session avait été fermée'),
+    reposer: () => fermerVraiment('rythme de nuit : fermée entre deux relèves'),
     compteurs: () => ({ connexions, dossiersSurLaConnexion: dossiers }),
   };
 }

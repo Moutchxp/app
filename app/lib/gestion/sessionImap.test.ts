@@ -126,6 +126,18 @@ describe('🔴 la connexion est GARDÉE : une ouverture de session, pas une par 
     for (let i = 0; i < 25; i++) await passe(session);
     expect(lignes).toEqual(['connexion IMAP ouverte (n° 1 depuis le démarrage — démarrage)']);
   });
+
+  it('🔴🔴 (Arno, 15/12/2026) le rythme de nuit : « reposer » ferme la connexion entre deux relèves ; la suivante en rouvre une, et le journal dit pourquoi', async () => {
+    const boite = fausseBoite();
+    const lignes: string[] = [];
+    const session = ouvrirSessionImap(boite.fabriquer, (l) => lignes.push(l));
+    await passe(session);
+    await session.reposer?.();
+    expect(session.compteurs().connexions).toBe(1);
+    await passe(session);
+    expect(lignes).toEqual(['connexion IMAP ouverte (n° 1 depuis le démarrage — démarrage)',
+      'connexion IMAP ouverte (n° 2 depuis le démarrage — rythme de nuit : fermée entre deux relèves)']);
+  });
 });
 
 describe('🔴 la connexion tombe PENDANT L’ATTENTE : aucune passe perdue', () => {

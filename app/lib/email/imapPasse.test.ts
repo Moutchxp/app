@@ -164,6 +164,31 @@ describe('une passe de veille : UNE connexion, ouverte une fois, fermée à la f
   });
 });
 
+describe('🔴🔴 (Arno, 15/12/2026) le rythme de nuit : la veille note l’heure de chaque ouverture de session (même refusée), une fois par passe', () => {
+  it('« avantOuverture » : appelé UNE fois, avant la connexion ; jamais pour une passe qui ne lit pas la boîte ; refusée : noté quand même', async () => {
+    const notes: string[] = [];
+    const passe = creerPasseImap({ journal: () => undefined, avantOuverture: async () => { notes.push(instances()[0]?.appels.join(',') ?? 'aucune'); } });
+    await passeDeVeille(passe);
+    await passe.fermer();
+    expect(notes).toEqual(['']); // noté AVANT la connexion (aucun appel encore), une seule fois pour toute la passe
+    const vide = creerPasseImap({ journal: () => undefined, avantOuverture: async () => { notes.push('ne doit pas'); } });
+    await vide.fermer();
+    expect(notes).toHaveLength(1);
+    F.etat.refuser = true;
+    const refusee = creerPasseImap({ journal: () => undefined, avantOuverture: async () => { notes.push('refusee'); } });
+    await creerClientBoite(COMPTE, { passe: refusee }).ouvrir().catch(() => undefined);
+    await creerClientEnvoyes(COMPTE, { passe: refusee }).ouvrir().catch(() => undefined);
+    expect(notes).toEqual(['', 'refusee']);
+  });
+  it('une note qui échoue ne retient pas la passe', async () => {
+    const passe = creerPasseImap({ journal: () => undefined, avantOuverture: async () => { throw new Error('base muette'); } });
+    const c = creerClientBoite(COMPTE, { passe });
+    await c.ouvrir();
+    expect(await c.chercher({ depuis: DEPUIS })).toEqual([1, 2]);
+    await passe.fermer();
+  });
+});
+
 describe('un refus ou une perte ne se retente pas dans la passe : les étapes suivantes échouent aussitôt, la passe suivante réessaie', () => {
   it('Gmail refuse la session : UNE tentative, la même erreur pour chaque étape, et la raison COMPLÈTE au journal', async () => {
     F.etat.refuser = true;

@@ -49,6 +49,10 @@ export interface ConfigVeille {
   releveActive: boolean;            // R7 : relève automatique des réponses activée ? (opt-in, défaut false)
   releveIntervalleMinutes: number;  // R7 : intervalle minimum entre deux relèves automatiques (minutes)
   releveProfil: string;             // R7 : profil de boîte relevé automatiquement ('entreprise' | 'personne')
+  /** 🔴🔴 (Arno, 15/12/2026, migration 562) le RYTHME DE NUIT de la boîte : début et fin (« HH:MM », Paris), intervalle (minutes) — relève Gestion et veille */
+  releveNuitDebut: string;
+  releveNuitFin: string;
+  releveNuitMinutes: number;
   depotReleveDelaiSecondes: number; // LOT 34 : délai (s) avant la relève DÉCLENCHÉE par le clic « copier » d'un dépôt téléservice (5..3600, défaut 60)
   echeanceAlerteJours: number;      // R6 : jours avant l'échéance d'un mois à partir desquels elle est « proche »
   releveFraicheurHeures: number;    // R6 : au-delà, la dernière relève est trop vieille → état d'échéance « indéterminé »
@@ -147,6 +151,7 @@ export const CONFIG_VEILLE_DEFAUT: ConfigVeille = {
   mentionDelaiActive: false, mentionDelaiTexte: '',     // = DEFAULT de la migration 072 (désactivée, vide)
   mentionSourcesActive: false, mentionSourcesTexte: MENTION_SOURCES_TEXTE_DEFAUT, // = DEFAULT de la migration 359 (désactivé, texte pré-rédigé de 148)
   releveActive: false, releveIntervalleMinutes: 60, releveProfil: 'entreprise', // = DEFAULT de la migration 074 (opt-in)
+  releveNuitDebut: '21:30', releveNuitFin: '07:00', releveNuitMinutes: 30, // = DEFAULT de la migration 562 (Arno, 15/12/2026)
   depotReleveDelaiSecondes: 60, // = DEFAULT de la migration 187 (LOT 34 : relève déclenchée par le clic « copier », alignée sur echeance_detection_le)
   echeanceAlerteJours: 7, releveFraicheurHeures: 48, // = DEFAULT de la migration 075
   alerteActive: false, alerteEmail: '', alerteHeureLocale: 8, // = DEFAULT de la migration 078 (opt-in)
@@ -341,6 +346,21 @@ async function lireReleve(): Promise<Pick<ConfigVeille, 'releveActive' | 'releve
     if (!r) return def;
     return { releveActive: r.releve_active, releveIntervalleMinutes: r.releve_intervalle_minutes, releveProfil: r.releve_profil };
   } catch { return def; } // 074 pas encore appliquée → défauts
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) Lecture BEST-EFFORT du RYTHME DE NUIT de la boîte (migration 562), ISOLÉE : colonnes absentes, base muette → le défaut
+ * (21:30, 07:00, 30 min), sans dégrader le reste. Exportée : la relève Gestion la relit à chaque tour, la veille et la surveillance aussi.
+ */
+export async function lireRythmeNuit(): Promise<Pick<ConfigVeille, 'releveNuitDebut' | 'releveNuitFin' | 'releveNuitMinutes'>> {
+  const def = { releveNuitDebut: '21:30', releveNuitFin: '07:00', releveNuitMinutes: 30 };
+  try {
+    const { rows } = await query<{ releve_nuit_debut: string; releve_nuit_fin: string; releve_nuit_minutes: number }>(
+      `SELECT releve_nuit_debut, releve_nuit_fin, releve_nuit_minutes FROM config_veille WHERE id = 1`);
+    const r = rows[0];
+    if (!r) return def;
+    return { releveNuitDebut: r.releve_nuit_debut, releveNuitFin: r.releve_nuit_fin, releveNuitMinutes: r.releve_nuit_minutes };
+  } catch { return def; } // 562 pas encore appliquée → défauts
 }
 
 /**
@@ -824,6 +844,7 @@ export async function chargerConfigVeille(): Promise<ConfigVeille> {
       adresseReponse: await lireAdresseReponse(), // S38 : lecture isolée (résiliente à l'ordre d'application de la 071)
       ...(await lireMentions()),                   // S40 : mentions de courrier, lecture isolée (résiliente à la 072)
       ...(await lireReleve()),                      // R7 : relève automatique, lecture isolée (résiliente à la 074)
+      ...(await lireRythmeNuit()),                  // 🔴🔴 (15/12/2026) rythme de nuit de la boîte, lecture isolée (résiliente à la 562)
       ...(await lireDepotReleveDelai()),            // LOT 34 : délai de relève déclenchée (dépôt téléservice), lecture isolée (résiliente à la 187)
       ...(await lireEcheance()),                     // R6 : échéance/fraîcheur, lecture isolée (résiliente à la 075)
       ...(await lireAlerte()),                        // R8 : alertes e-mail, lecture isolée (résiliente à la 078)

@@ -56,6 +56,7 @@ const DEFS_BASE = [
   'CHECK (((envois_auto_max_par_demande_run >= 1) AND (envois_auto_max_par_demande_run <= 10)))',
   // R7 — relève automatique (migration 074) : Postgres rend `BETWEEN 15 AND 1440` sous cette forme `>= AND <=`
   'CHECK (((releve_intervalle_minutes >= 15) AND (releve_intervalle_minutes <= 1440)))',
+  'CHECK (((releve_nuit_minutes >= 5) AND (releve_nuit_minutes <= 120)))', // 🔴🔴 (15/12/2026) 562 — l'intervalle du rythme de nuit
   'CHECK (((depot_releve_delai_secondes >= 5) AND (depot_releve_delai_secondes <= 3600)))',
   // R6 — échéance + fraîcheur (migration 075)
   'CHECK (((echeance_alerte_jours >= 1) AND (echeance_alerte_jours <= 30)))',
@@ -496,5 +497,22 @@ describe('224 — interrupteur d’ENVOI AUTO de la 1re demande e-mail : SÉPARA
   it('le flag est surfacé dans le thème « Envoi & relances » (éditable en Réglages, même vérité que le bloc)', () => {
     expect(COLONNES_THEME_ENVOI).toContain('email_envoi_initial_auto_active'); // rendu dans « Envoi & relances » (rail e-mail)
     expect(PARAMS_VEILLE.map((p) => p.colonne)).toContain('email_envoi_initial_auto_active'); // et dans l'allowlist du PATCH /reglages
+  });
+});
+
+describe('🔴🔴 (Arno, 15/12/2026, migration 562) le rythme de nuit de la boîte : début et fin « HH:MM », intervalle borné par la base', () => {
+  it('heures valides (00:00 à 23:59) acceptées et rognées ; tout le reste refusé avec le libellé', () => {
+    const ok = validerReglages({ veille: { releve_nuit_debut: ' 22:00 ', releve_nuit_fin: '06:30', releve_nuit_minutes: 45 } }, BORNES);
+    expect(ok).toEqual({ ok: true, demandeur: {}, veille: { releve_nuit_debut: '22:00', releve_nuit_fin: '06:30', releve_nuit_minutes: 45 } });
+    for (const v of ['24:00', '7:00', '21h30', '', 2130, null]) {
+      const r = validerReglages({ veille: { releve_nuit_debut: v as never } }, BORNES);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.erreurs[0]?.message).toBe('Rythme de nuit de la boîte : début : une heure HH:MM attendue (00:00 à 23:59)');
+    }
+  });
+  it('l’intervalle : de 5 à 120 minutes, lus dans la contrainte de la base (jamais recopiés)', () => {
+    expect(validerReglages({ veille: { releve_nuit_minutes: 4 } }, BORNES).ok).toBe(false);
+    expect(validerReglages({ veille: { releve_nuit_minutes: 121 } }, BORNES).ok).toBe(false);
+    expect(validerReglages({ veille: { releve_nuit_minutes: 5 } }, BORNES).ok).toBe(true);
   });
 });

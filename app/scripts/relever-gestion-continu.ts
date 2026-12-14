@@ -148,6 +148,20 @@ async function main(): Promise<void> {
   // 🔴🔴 (Arno, 04/12/2026) le spam et la corbeille : une passe réussie sur dix (`rythmeDossiersAnnexes`) ; la boîte de gestion : à chaque passe
   const { annexesDues, compteurApres } = await import('../lib/gestion/rythmeDossiersAnnexes');
   let compteurAnnexes: number | null = null;
+  /**
+   * ══ 🔴🔴 (Arno, 15/12/2026) LE RYTHME DE NUIT ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+   * « limiter le soir à partir de 21h30 jusqu'à 7h00 le lendemain matin le nombre de relèves à une toutes les 30 minutes, pour ne pas dépasser le quota et avoir
+   * en heures de travail des relèves effectives toutes les minutes. » Réglages relus à CHAQUE tour (Permis › Réglages, migration 562 ; sans elle : 21:30, 07:00,
+   * 30 min). La nuit : une relève par créneau, connexion fermée entre deux, chacune COMPLÈTE (spam et corbeille : elles sont rares) ; à la fin de la nuit, une
+   * relève complète aussitôt, puis chaque minute. Ce qui est relevé, classé, rattaché ne change pas — seulement quand. « Relever maintenant » : à toute heure.
+   */
+  const { estDeNuit, heureLisible, prochaineReleveDeNuit, reglageValide } = await import('../lib/gestion/rythmeNuit');
+  const { lireRythmeNuit } = await import('../lib/sitadel/veilleConfig');
+  const reglageNuit = async () => {
+    const r = await lireRythmeNuit().catch(() => null);
+    return reglageValide(r === null ? null : { debut: r.releveNuitDebut, fin: r.releveNuitFin, minutes: r.releveNuitMinutes });
+  };
+  let etaitNuit = false;
   const arreter = (signal: string) => {
     if (!vivant) return;
     vivant = false;
@@ -217,10 +231,15 @@ async function main(): Promise<void> {
        * ⚠️ ZÉRO LIGNE DE PLUS SUR UN TOUR CALME : la suite sort tout de suite (« rien de nouveau à rattacher »)
        * et chacune de ses étapes ne parle que lorsqu'elle a fait quelque chose.
        */
-      const avecAnnexes = annexesDues(compteurAnnexes);
+      // (15/12/2026) la nuit, et la première relève du matin : COMPLÈTES (spam et corbeille) ; le jour : une passe réussie sur dix, comme avant
+      const nuit = estDeNuit(new Date(), await reglageNuit());
+      const avecAnnexes = annexesDues(compteurAnnexes) || nuit || etaitNuit;
       const issue = await relever(
         true, (l) => { if (l.startsWith(PREFIXE_SUITE)) console.log(`  ${l}`); }, { automatique: true, session, ...(avecAnnexes ? {} : { sansDossiersAnnexes: true }) });
       compteurAnnexes = compteurApres(compteurAnnexes, issue.resultat, avecAnnexes);
+      // la nuit : la connexion n'attend pas le créneau suivant (Gmail la couperait, et la rouvrir au matin coûte une session de toute façon)
+      if (nuit) await session.reposer?.().catch(() => undefined);
+      etaitNuit = nuit;
       // une ligne toutes les ~10 min (jamais à chaque tour) : elle dit que le spam et la corbeille ont bien été relus
       if (avecAnnexes && issue.resultat === 'ok') console.log(`  ${LIGNE_ANNEXES}`);
 
@@ -268,6 +287,11 @@ async function main(): Promise<void> {
     journal: (l) => console.log(`  ${l}`),
     continuer: () => vivant && toursRestants > 0,
     maintenant: () => new Date(),
+    // (15/12/2026) après chaque passe : la prochaine relève de nuit (créneau suivant, ou la fin de la nuit), ou `null` le jour
+    rythme: async () => {
+      const p = prochaineReleveDeNuit(new Date(), await reglageNuit());
+      return p === null ? null : { attendreS: p.attendreS, a: `${heureLisible(p.a)}${p.complete ? ', relève complète' : ''}` };
+    },
   });
 
   } finally {

@@ -22,7 +22,8 @@
 import { readdir, stat } from 'node:fs/promises';
 import type { PoolClient } from 'pg';
 import { pool, query, withTransaction } from '../db/client';
-import { chargerConfigVeille } from './veilleConfig';
+import { chargerConfigVeille, lireRythmeNuit } from './veilleConfig';
+import { estDeNuit, reglageValide } from '../gestion/rythmeNuit'; // 🔴🔴 (15/12/2026) le rythme de nuit de la boîte (module pur)
 import { executerReleveAuto, depsReellesReleveAuto } from '../veille/releveAuto';
 import type { PasseImap } from '../email/imap'; // TYPE SEUL : la passe se crée par import dynamique (imapflow hors du graphe statique)
 import { motifErreurImap } from '../gestion/clientSurveille'; // le motif COMPLET d'un refus de Gmail (module pur, sans aucune dépendance)
@@ -171,6 +172,9 @@ export interface DepsVeille {
   //   (ouverte au premier besoin, cf. `creerPasseImap`) : fermée après la dernière étape qui lit la boîte, et au plus tard en fin de passe.
   //   OPTIONNELLE et idempotente ; ne lève jamais.
   fermerConnexionImap?(): Promise<void>;
+  // 🔴🔴 (Arno, 15/12/2026) LE RYTHME DE NUIT DE LA BOÎTE : `null` — la boîte peut être lue à cette passe ; un texte — elle est AU REPOS (la nuit, une lecture
+  //   par intervalle : la dernière est trop récente), et ce texte dit pourquoi. OPTIONNEL ; une erreur : la boîte est lue (comme avant).
+  boiteAuRepos?(): Promise<string | null>;
   // RELANCE lot 6 — ENVOI AUTOMATIQUE aux mairies / à la CADA (après le pré-cochage, §1decies). OPTIONNEL et ISOLÉ. ⚠️ SEUL
   //   point où l'ordonnanceur écrit à un TIERS, et UNIQUEMENT sous interrupteur explicite (relance_auto_active /
   //   saisine_cada_auto_active, défauts false). Désactivés → rien ne part à un tiers. APPELLE envoyerRelances/envoyerSaisinesCada
@@ -290,7 +294,12 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
     //   faire ». ISOLÉE À DOUBLE FILET : un échec de relève ne DOIT JAMAIS faire échouer la veille → try/catch qui avale
     //   ici (executerReleveAuto journalise déjà son propre « erreur » sans relancer). N'affecte ni le verrou, ni le run
     //   Sitadel, ni son statut ; la séquence Sitadel continue exactement comme si de rien n'était.
-    if (faitMairies && deps.releveAuto) {
+    // 🔴🔴 (Arno, 15/12/2026) LE RYTHME DE NUIT : « appliquer le même rythme de nuit à la veille » (elle lit la même boîte). Au repos : les QUATRE étapes qui
+    //   lisent la boîte (relève, approfondie, pré-cochage, capture) attendent la passe suivante ; tout le reste de la veille tourne comme avant.
+    const repos = faitMairies && deps.boiteAuRepos ? await deps.boiteAuRepos().catch(() => null) : null;
+    if (repos !== null) deps.journal?.(`[veille] rythme de nuit : la boîte n’est pas lue à cette passe — ${repos}`);
+    const boite = repos === null;
+    if (faitMairies && boite && deps.releveAuto) {
       await etapeIsolee(deps, 'releveAuto', async () => deps.releveAuto?.()); /* relève isolée : n'impacte jamais la veille Sitadel */
     }
 
@@ -298,7 +307,7 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
     //   pour les demandes dont l'échéance d'un mois est proche/dépassée, on regarde dans TOUS les dossiers (indésirables
     //   compris) « pour être sûr de ne pas avoir loupé le mail ». Garde 1/jour/demande à l'intérieur. MÊME ISOLATION à
     //   double filet que §1bis : un échec n'impacte jamais la veille Sitadel.
-    if (faitMairies && deps.echeanceApprofondie) {
+    if (faitMairies && boite && deps.echeanceApprofondie) {
       await etapeIsolee(deps, 'echeanceApprofondie', async () => deps.echeanceApprofondie?.()); /* approfondie isolée : n'impacte jamais la veille Sitadel */
     }
 
@@ -389,7 +398,7 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
     // 1nonies) PRÉ-COCHAGE automatique de « répondu » (T7-C) — APRÈS l'alerte action : on lit le dossier ENVOYÉS (en-têtes seuls,
     //   lecture stricte) pour cocher les messages `autre` auxquels le fondateur a déjà répondu. Ancre anti-résurrection
     //   (repondu_auto_le). MÊME ISOLATION : un échec n'impacte rien. Ne remplace jamais le bouton manuel ; jamais demande.statut.
-    if (faitMairies && deps.preCochageRepondu) {
+    if (faitMairies && boite && deps.preCochageRepondu) {
       await etapeIsolee(deps, 'preCochageRepondu', async () => deps.preCochageRepondu?.()); /* pré-cochage isolé : n'impacte jamais la veille Sitadel */
     }
 
@@ -397,7 +406,7 @@ async function executerVeilleChronometree(opts: OptionsVeille, deps: DepsVeille)
     //   ENVOYÉS (⚠️ dérogation assumée : CORPS des sortants APPARIÉS à un fil suivi) et stocke les réponses d'Arno dans la table
     //   DÉDIÉE demande_sortant_hors_outil, pour compléter le fil. NE MODIFIE PAS le pré-cochage. MÊME ISOLATION : un échec n'impacte
     //   rien. Migration 176 absente OU aucun fil → aucune connexion IMAP (repli propre).
-    if (faitMairies && deps.captureSortants) {
+    if (faitMairies && boite && deps.captureSortants) {
       await etapeIsolee(deps, 'captureSortants', async () => deps.captureSortants?.()); /* capture isolée : n'impacte jamais la veille Sitadel */
     }
 
@@ -587,7 +596,10 @@ function depsReelles(): DepsVeille {
   const obtenirPasseImap = async (): Promise<PasseImap> => {
     if (passeImap === null) {
       const { creerPasseImap } = await import('../email/imap');
-      passeImap = creerPasseImap({ journal: (ligne) => console.log(ligne), motif: motifErreurImap });
+      passeImap = creerPasseImap({ journal: (ligne) => console.log(ligne), motif: motifErreurImap,
+        // (15/12/2026) l'heure de chaque lecture de la boîte, pour le rythme de nuit (562 ; sans elle, rien n'est noté et la boîte est lue comme avant)
+        avantOuverture: async () => { await query(`INSERT INTO veille_boite_lecture (id, derniere_session_le) VALUES (1, now())
+          ON CONFLICT (id) DO UPDATE SET derniere_session_le = excluded.derniere_session_le`).catch(() => undefined); } });
     }
     return passeImap;
   };
@@ -691,6 +703,19 @@ function depsReelles(): DepsVeille {
     captureSortants: async () => executerCaptureSortantsAuto(depsReellesCaptureSortants(await obtenirPasseImap())),
     // (14/12/2026) la connexion IMAP de la passe : fermée après la capture, et au plus tard en fin de passe (idempotent ; rien si jamais ouverte)
     fermerConnexionImap: async () => { await passeImap?.fermer(); },
+    // 🔴🔴 (Arno, 15/12/2026) le rythme de nuit : la nuit, une lecture de la boîte par intervalle (à une minute près : la minuterie de 15 min dérive)
+    boiteAuRepos: async () => {
+      const r = await lireRythmeNuit();
+      const reglage = reglageValide({ debut: r.releveNuitDebut, fin: r.releveNuitFin, minutes: r.releveNuitMinutes });
+      const maintenant = new Date();
+      if (!estDeNuit(maintenant, reglage)) return null;
+      const { rows } = await query<{ le: Date }>(`SELECT derniere_session_le AS le FROM veille_boite_lecture WHERE id = 1`);
+      const derniere = rows[0]?.le;
+      if (derniere === undefined) return null;
+      const ecouleMin = (maintenant.getTime() - new Date(derniere).getTime()) / 60_000;
+      if (ecouleMin >= reglage.minutes - 1) return null;
+      return `dernière lecture il y a ${Math.floor(ecouleMin)} min (une lecture toutes les ${reglage.minutes} min, de ${reglage.debut} à ${reglage.fin})`;
+    },
     // RELANCE lot 6 — envoi automatique réel : DEUX interrupteurs + plafond auto + PLAFOND ANTI-CUMUL (budget partagé) + appels envoyerRelances/envoyerSaisinesCada (gardes intactes) + compte rendu interne, dans envoiAuto.ts.
     envoiAuto: async () => executerEnvoiAuto(depsReellesEnvoiAuto(await obtenirBudgetEnvoi())),
     envoiInitialAuto: async () => executerEnvoiInitialAuto(depsReellesEnvoiInitialAuto()), // 224 — envoi auto de la 1re demande (gaté par son flag, capé via envoyerDemandes)

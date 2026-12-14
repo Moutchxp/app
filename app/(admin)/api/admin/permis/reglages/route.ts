@@ -4,6 +4,11 @@ import { exigerAdministrateur } from '../../../../../lib/admin/garde';
 import { chargerConfigVeille } from '../../../../../lib/sitadel/veilleConfig';
 import { problemesIdentite, profilValide, type ConfigDemandeur, type ProfilDemandeur } from '../../../../../lib/sitadel/demande';
 import { parserBornesCheck, validerReglages, type BornesParColonne } from '../../../../../lib/sitadel/reglagesVeille';
+import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
+
+/** 🔴🔴 (Arno, 15/12/2026, migration 562) le rythme de nuit de la boîte : chaque changement est journalisé (avant, après, qui, quand), dans la même transaction. */
+const COLONNES_RYTHME_NUIT = ['releve_nuit_debut', 'releve_nuit_fin', 'releve_nuit_minutes'] as const;
+const SQL_RYTHME_NUIT = `SELECT releve_nuit_debut AS debut, releve_nuit_fin AS fin, releve_nuit_minutes AS minutes FROM config_veille WHERE id = 1`;
 
 /**
  * /api/admin/permis/reglages (chantier S7d / S7e) — RÉGLAGES de la veille permis. Édite les DEUX identités de demandeur
@@ -93,9 +98,19 @@ export async function PATCH(request: Request): Promise<Response> {
         await q(`UPDATE config_demandeur SET ${set} WHERE profil = $${dem.length + 1}`, [...dem.map(([, v]) => v), profil]);
       }
       const vei = Object.entries(validation.veille);
+      const rythme = vei.some(([col]) => (COLONNES_RYTHME_NUIT as readonly string[]).includes(col));
+      const avant = rythme ? (await q(`${SQL_RYTHME_NUIT} FOR UPDATE`)).rows[0] : undefined;
       if (vei.length > 0) {
         const set = vei.map(([col], i) => `"${col}" = $${i + 1}`).join(', ');
         await q(`UPDATE config_veille SET ${set} WHERE id = 1`, vei.map(([, v]) => v));
+      }
+      if (rythme) {
+        const apres = (await q(SQL_RYTHME_NUIT)).rows[0];
+        if (JSON.stringify(apres) !== JSON.stringify(avant)) {
+          const auteur = await auteurDeLaRequete(request);
+          await q(`INSERT INTO releve_rythme_journal (avant, apres, auteur_id, auteur_libelle) VALUES ($1::jsonb, $2::jsonb, $3, $4)`,
+            [JSON.stringify(avant ?? {}), JSON.stringify(apres ?? {}), auteur.id, (auteur.libelle ?? '').trim() || 'administrateur']);
+        }
       }
     });
   } catch {

@@ -217,3 +217,37 @@ describe('🔴 (Arno, 04/12/2026 — svav-prod) la ligne « échec N » dit POUR
     expect(suiteDuTour({ resultat: 'erreur', captures: null }, { echecsConsecutifs: 6 }, r).motif).toBe('échec 7 — nouvelle tentative dans 900 s');
   });
 });
+
+describe('🔴🔴 (Arno, 15/12/2026) le RYTHME DE NUIT : une relève par créneau, la nuit ; le jour, comme avant', () => {
+  const nuit = { attendreS: 1792, a: '22h00' };
+  it('après un succès : jusqu’au créneau suivant — la ligne dit l’heure, et commence toujours par « rien de nouveau » / « N message(s) capturé(s) »', () => {
+    expect(suiteDuTour(issue(), neuf, { ...reglages, nuit })).toEqual({ attendreS: 1792, motif: 'rien de nouveau — prochaine relève à 22h00 (rythme de nuit)' });
+    expect(suiteDuTour(issue({ captures: 2 }), neuf, { ...reglages, nuit }).motif).toBe('2 message(s) capturé(s) — prochaine relève à 22h00 (rythme de nuit)');
+  });
+  it('après un échec : PAS de nouvelle tentative avant le créneau (la boîte est à sa limite) ; la ligne garde son format, raison comprise', () => {
+    const s = suiteDuTour(issue({ resultat: 'erreur', raison: 'Command failed (NO Account exceeded…)' }), { echecsConsecutifs: 3 }, { ...reglages, nuit });
+    expect(s).toEqual({ attendreS: 1792, motif: 'échec 4 — nouvelle tentative dans 1792 s — Command failed (NO Account exceeded…)' });
+    expect(/^.chec \d+ . nouvelle tentative dans \d+ s(?: . (.*))?$/.test(s.motif)).toBe(true); // le relevé de nuit et le suivi la lisent ainsi
+  });
+  it('une autre passe tient le verrou : on repasse vite, comme avant (c’est « Relever maintenant », à toute heure) ; le jour : rien ne change', () => {
+    expect(suiteDuTour(issue({ resultat: 'occupe', captures: null }), neuf, { ...reglages, nuit }).attendreS).toBe(REGLAGES_CONTINU_DEFAUT.attenteVerrouS);
+    expect(suiteDuTour(issue(), neuf, { ...reglages, nuit: null })).toEqual(suiteDuTour(issue(), neuf, reglages));
+  });
+  it('la boucle demande le rythme APRÈS la passe (aucune dérive) et attend jusqu’au créneau ; un rythme en panne : le rythme du jour', async () => {
+    const ordre: string[] = [];
+    const attentes: number[] = [];
+    let n = 0;
+    const deps: DepsContinu = {
+      relever: async () => { ordre.push('passe'); n += 1; return issue(); },
+      intervalle: async () => 60,
+      attendre: async (s) => { attentes.push(s); },
+      journal: () => {},
+      continuer: () => n < 3,
+      maintenant: () => new Date('2026-12-14T21:00:00Z'),
+      rythme: async () => { ordre.push('rythme'); if (n === 2) throw new Error('base muette'); return n === 1 ? nuit : null; },
+    };
+    await boucleContinue(deps);
+    expect(ordre).toEqual(['passe', 'rythme', 'passe', 'rythme', 'passe', 'rythme']);
+    expect(attentes).toEqual([1792, 60]);
+  });
+});

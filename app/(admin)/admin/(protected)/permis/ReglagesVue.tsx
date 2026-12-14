@@ -8,6 +8,7 @@ import {
   PARAMS_SOURCES, PARAMS_MENTIONS, espaceReglage, type ParamVeille, type BornesParColonne, type ErreurReglage,
 } from '../../../../lib/sitadel/reglagesVeille';
 import { BandeauIdentite, PlageParam, CarteParamVestigial, CarteSection, TITRE_THEME_PREPARATION, TITRE_THEME_REPONSES, TITRE_THEME_ALERTES, TITRE_THEME_CADA, TITRE_THEME_RATTACHEMENT, TITRE_PARAMS_SOURCES, AIDE_PARAMS_SOURCES, TITRE_PARAMS_MENTIONS, AIDE_PARAMS_MENTIONS } from './ReglagesRendu';
+import { ChampHeure } from '../_composants/ChampHeure';
 import { useReleveBoite } from './useReleveBoite'; // R1 — logique de relève PARTAGÉE avec l'onglet Réponses (une seule implémentation)
 
 // D4-ter (R2) — l'onglet Réglages est découpé en TROIS espaces (onglets internes) : les deux RAILS (envoi e-mail / téléservice,
@@ -107,10 +108,10 @@ export function ReglagesVue() {
     setVeErreurs((m) => ({ ...m, [colonne]: e?.message ?? 'écriture refusée' }));
   }
 
-  async function enregistrerParam(colonne: string, type: 'entier' | 'texte' | 'enum' | 'url' | 'email' | 'booleen' | 'texte_libre') {
+  async function enregistrerParam(colonne: string, type: ParamVeille['type']) {
     setVeMsg((m) => ({ ...m, [colonne]: '' })); setVeErreurs((m) => ({ ...m, [colonne]: '' }));
     const brut = veDraft[colonne] ?? '';
-    if ((type === 'entier' || type === 'url') && brut.trim() === '') { setVeErreurs((m) => ({ ...m, [colonne]: 'Valeur requise.' })); return; }
+    if ((type === 'entier' || type === 'url' || type === 'heure') && brut.trim() === '') { setVeErreurs((m) => ({ ...m, [colonne]: 'Valeur requise.' })); return; }
     await patchVeille(colonne, type === 'entier' ? Number(brut) : brut, 'Enregistré.');
   }
 
@@ -178,6 +179,10 @@ export function ReglagesVue() {
                       onChange={(e) => setVeDraft((d) => ({ ...d, [p.colonne]: e.target.value }))} style={styleInput} aria-label={p.libelle} />
                   : p.type === 'texte_libre'
                     ? <textarea value={veDraft[p.colonne] ?? ''} rows={2} onChange={(e) => setVeDraft((d) => ({ ...d, [p.colonne]: e.target.value }))} style={styleInput} aria-label={p.libelle} />
+                  // 🔴🔴 (15/12/2026) le champ heure commun (jamais <input type="time">), liste COMPLÈTE : la nuit peut commencer à 22h00 ou finir à 6h00
+                  : p.type === 'heure'
+                    ? <ChampHeure listeComplete valeur={veDraft[p.colonne] ?? ''} onChange={(h) => setVeDraft((d) => ({ ...d, [p.colonne]: h }))} libelle={p.libelle}
+                        donnees={{ 'data-reglage-heure': p.colonne }} />
                     : <input value={veDraft[p.colonne] ?? ''} onChange={(e) => setVeDraft((d) => ({ ...d, [p.colonne]: e.target.value }))} style={styleInput} aria-label={p.libelle} />}
           <PlageParam param={p} bornes={b} />
         </label>

@@ -28,6 +28,7 @@
  */
 
 import { MARQUE_SOURCE_INDISPONIBLE } from '../sitadel/sourceExterieure';
+import { estDeNuit, type ReglageNuit } from '../gestion/rythmeNuit';
 
 // ── Réglages et seuils ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -166,8 +167,11 @@ export interface Sondes {
   derniereSauvegardeOvh(point: string): Promise<Date | null>;
   /** Fraction occupée (0..1), comme `df`. */
   occupation(chemin: string): Promise<number>;
-  /** Ping de la base (lecture seule) ; avec `releve`, la fin de la dernière passe de relève réussie. */
-  base(releve: boolean): Promise<{ derniereReleveOk: Date | null }>;
+  /**
+   * Ping de la base (lecture seule) ; avec `releve`, la fin de la dernière passe de relève réussie — et 🔴🔴 (15/12/2026) le RYTHME DE NUIT de la boîte
+   * (Permis › Réglages, migration 562 ; absent : aucune tolérance de nuit, comme avant).
+   */
+  base(releve: boolean): Promise<{ derniereReleveOk: Date | null; rythmeNuit?: ReglageNuit | null }>;
   /** (05/12/2026) Indisponibilité de DiDo lue dans `veille_run` (lecture seule). Absente : contrôle non fait. */
   sourceDido?(): Promise<HistoriqueDido>;
 }
@@ -362,9 +366,12 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
 
   // 5. Base et relève.
   let releve: Date | null = null;
+  let rythme: ReglageNuit | null = null;
   let baseOk = false;
   try {
-    releve = (await sondes.base(releveActive)).derniereReleveOk;
+    const b = await sondes.base(releveActive);
+    releve = b.derniereReleveOk;
+    rythme = b.rythmeNuit ?? null;
     baseOk = true;
     ok('PostgreSQL', 'répond');
   } catch (e) {
@@ -376,8 +383,13 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
     resolutionMinutes: SEUILS.releveResolutionMinutes });
   else {
     const minutes = Math.floor((maintenant.getTime() - releve.getTime()) / 60_000);
-    if (minutes < SEUILS.releveMinutesMax) ok('Relève Gestion (fraîcheur)', `dernière passe réussie il y a ${minutes} min`);
-    else ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: `Relève Gestion : aucune passe réussie depuis ${minutes} min`, detail: `dernière passe réussie le ${dateLisible(releve)}`,
+    // 🔴🔴 (Arno, 15/12/2026) « La surveillance tient compte du rythme de nuit (pas de fausse alerte) » : la nuit (ou au matin, quand la dernière passe réussie
+    //   est de la nuit), une relève toutes les N minutes — tolérées : N de plus, et UN créneau manqué (un refus de Gmail se réessaie au créneau suivant).
+    const deNuit = rythme !== null && (estDeNuit(maintenant, rythme) || estDeNuit(releve, rythme));
+    const seuil = SEUILS.releveMinutesMax + (deNuit && rythme !== null ? 2 * rythme.minutes : 0);
+    const note = deNuit && rythme !== null ? ` (rythme de nuit : une relève toutes les ${rythme.minutes} min, de ${rythme.debut} à ${rythme.fin})` : '';
+    if (minutes < seuil) ok('Relève Gestion (fraîcheur)', `dernière passe réussie il y a ${minutes} min${note}`);
+    else ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: `Relève Gestion : aucune passe réussie depuis ${minutes} min`, detail: `dernière passe réussie le ${dateLisible(releve)}${note}`,
       confirmerMinutes: SEUILS.releveConfirmationMinutes, resolutionMinutes: SEUILS.releveResolutionMinutes });
   }
 

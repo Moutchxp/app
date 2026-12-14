@@ -93,6 +93,9 @@ export function PlageParam({ param, bornes }: { param: ParamVeille; bornes?: Bor
   if (param.type === 'texte_libre') {
     return <span style={style}>Texte libre. Vide = rien n’est ajouté au courrier.</span>;
   }
+  if (param.type === 'heure') { // 🔴🔴 (15/12/2026) le rythme de nuit de la boîte (migration 562)
+    return <span style={style}>Format : une heure HH:MM, heure de Paris (00:00 à 23:59).</span>;
+  }
   if (!bornes) {
     return <span style={{ ...style, color: 'var(--color-svv-red)' }}>Plage indisponible : contrainte introuvable en base.</span>;
   }

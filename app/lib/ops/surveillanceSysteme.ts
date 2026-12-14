@@ -10,6 +10,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { Client } from 'pg';
 import { MOTIF_SQL_SOURCE_INDISPONIBLE, type EtatUnite, type HistoriqueDido, type Sondes } from './surveillance';
+import { reglageValide } from '../gestion/rythmeNuit';
 
 const DELAI_COMMANDE_MS = 20_000;
 /** Un montage réseau qui ne répond plus ne doit pas figer la passe. */
@@ -136,7 +137,10 @@ export function sondesSysteme(databaseUrl: string | undefined): Sondes {
         if (!releve) return { derniereReleveOk: null };
         const { rows } = await client.query<{ fin: Date | null }>(
           `SELECT max(termine_le) AS fin FROM gestion_releve_run WHERE resultat = 'ok'`);
-        return { derniereReleveOk: rows[0]?.fin ?? null };
+        // 🔴🔴 (15/12/2026) le rythme de nuit de la boîte (562) ; illisible (migration absente) : ses défauts — ceux que la relève applique alors elle-même
+        const n = await client.query<{ debut: string; fin: string; minutes: number }>(
+          `SELECT releve_nuit_debut AS debut, releve_nuit_fin AS fin, releve_nuit_minutes AS minutes FROM config_veille WHERE id = 1`).catch(() => null);
+        return { derniereReleveOk: rows[0]?.fin ?? null, rythmeNuit: reglageValide(n?.rows[0] ?? null) };
       } finally {
         await client.end().catch(() => undefined);
       }

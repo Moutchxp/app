@@ -395,3 +395,32 @@ describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalé
     expect([SEUILS.releveConfirmationMinutes, SEUILS.releveResolutionMinutes]).toEqual([10, 30]);
   });
 });
+
+describe('🔴🔴 (Arno, 15/12/2026) « La surveillance tient compte du rythme de nuit (pas de fausse alerte) »', () => {
+  const NUIT = { debut: '21:30', fin: '07:00', minutes: 30 };
+  const ligne = async (t: Date, ageMin: number, rythmeNuit: typeof NUIT | null = NUIT) => {
+    const c = await controler(sondesSaines(t, { base: async () => ({ derniereReleveOk: plus(t, -ageMin), rythmeNuit }) }, { 'svav-gestion-continu.service': ACTIF }), SANS_RECAP, t);
+    return { ligne: c.lignes.find((l) => l.quoi === 'Relève Gestion (fraîcheur)'), cles: cles(c) };
+  };
+  const NUIT_T = new Date('2026-12-14T22:45:00Z'); // 23h45 à Paris (hiver)
+  it('la nuit : une relève toutes les 30 min — 35 min sans passe réussie, ni même un créneau manqué (65 min) : pas d’alerte ; la ligne dit le rythme', async () => {
+    for (const age of [35, 65]) {
+      const r = await ligne(NUIT_T, age);
+      expect(r.ligne?.ok).toBe(true);
+      expect(r.ligne?.detail).toContain('(rythme de nuit : une relève toutes les 30 min, de 21:30 à 07:00)');
+      expect(r.cles).not.toContain('releve');
+    }
+  });
+  it('la nuit : deux créneaux manqués (75 min) — l’alerte, comme avant, avec le rythme dans son détail', async () => {
+    const r = await ligne(NUIT_T, 75);
+    expect(r.ligne?.ok).toBe(false);
+    expect(r.cles).toContain('releve');
+  });
+  it('au matin (7h20), la dernière passe réussie est de la nuit (6h30) : pas d’alerte ; le jour, la règle d’avant (10 min) ; sans réglage : comme avant', async () => {
+    const matin = new Date('2026-12-15T06:20:00Z'); // 7h20 à Paris
+    expect((await ligne(matin, 50)).ligne?.ok).toBe(true);
+    const jour = new Date('2026-12-15T13:00:00Z');   // 14h00
+    expect((await ligne(jour, 12)).ligne?.ok).toBe(false);
+    expect((await ligne(NUIT_T, 12, null)).ligne?.ok).toBe(false);
+  });
+});

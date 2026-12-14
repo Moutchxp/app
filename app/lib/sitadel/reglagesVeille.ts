@@ -146,7 +146,7 @@ export interface ParamVeille {
   cle: keyof ConfigVeille;
   libelle: string;
   unite: string;
-  type: 'entier' | 'texte' | 'enum' | 'url' | 'email' | 'booleen' | 'texte_libre';
+  type: 'entier' | 'texte' | 'enum' | 'url' | 'email' | 'booleen' | 'texte_libre' | 'heure'; // 'heure' (15/12/2026) : « HH:MM », heure de Paris
   aide: string;
   optionsEnum?: string[]; // pour type 'enum' : liste fermée des valeurs admises
   optionsEnumLabels?: Record<string, string>; // libellés d'affichage FR des options 'enum' (repli = la valeur brute)
@@ -167,6 +167,8 @@ export interface ParamVeille {
   rail?: 'email' | 'teleservice';
 }
 
+/** 🔴🔴 (15/12/2026) une heure « HH:MM » (00:00 à 23:59) — MIROIR APPLICATIF des CHECK `config_veille_releve_nuit_debut/fin_check` (migration 562). */
+export const FORME_HEURE_REGLAGE = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Forme minimale d'une URL http(s) — MIROIR APPLICATIF du CHECK `config_veille_dila_url_check` (migration 069). */
 export const FORME_URL = /^https?:\/\/\S+$/i;
 /** Forme minimale d'une adresse e-mail — MIROIR APPLICATIF du CHECK `config_veille_adresse_reponse_check` (migration 071). */
@@ -282,6 +284,14 @@ export const PARAMS_VEILLE: ParamVeille[] = [
   { colonne: 'releve_intervalle_minutes', cle: 'releveIntervalleMinutes', libelle: 'Intervalle de relève', unite: 'minutes', type: 'entier',
     aide: 'Durée minimale entre deux relèves automatiques : une relève n’est tentée que si la précédente réussie est plus ancienne que cette durée. Plus court = réponses vues plus vite ; plus long = moins de connexions à la boîte.' },
   // LOT 34 — délai avant la relève DÉCLENCHÉE par le clic « copier » d'un dépôt téléservice (lecture seule, aucun envoi). Transverse (une seule boîte).
+  // 🔴🔴 (Arno, 15/12/2026, migration 562) LE RYTHME DE NUIT DE LA BOÎTE — « limiter le soir à partir de 21h30 jusqu'à 7h00 le lendemain matin le nombre de relèves
+  //    à une toutes les 30 minutes » : vaut pour la relève Gestion ET la veille des permis (la même boîte). Transverse (une seule boîte).
+  { colonne: 'releve_nuit_debut', cle: 'releveNuitDebut', libelle: 'Rythme de nuit de la boîte : début', unite: '', type: 'heure',
+    aide: 'À partir de cette heure (heure de Paris), la boîte professionnelle n’est plus relevée qu’une fois par intervalle de nuit — la relève Gestion comme la veille des permis —, la connexion fermée entre deux, pour rester sous la limite de Gmail. « Relever maintenant » reste possible à toute heure. Début égal à la fin : pas de rythme de nuit.' },
+  { colonne: 'releve_nuit_fin', cle: 'releveNuitFin', libelle: 'Rythme de nuit de la boîte : fin', unite: '', type: 'heure',
+    aide: 'À cette heure, une relève complète part aussitôt (spam et corbeille compris), puis la relève reprend son rythme du jour : chaque minute.' },
+  { colonne: 'releve_nuit_minutes', cle: 'releveNuitMinutes', libelle: 'Rythme de nuit de la boîte : intervalle', unite: 'minutes', type: 'entier',
+    aide: 'La nuit, une relève toutes les N minutes, à heures fixes depuis le début de la nuit (21h30, 22h00, 22h30…). La surveillance en tient compte : aucune alerte tant que la relève suit ce rythme. Chaque changement de ces trois réglages est journalisé (avant, après, qui, quand).' },
   { colonne: 'depot_releve_delai_secondes', cle: 'depotReleveDelaiSecondes', libelle: 'Délai avant relève après un dépôt téléservice', unite: 'secondes', type: 'entier',
     aide: 'Quand vous cliquez « copier » sur une carte de dépôt téléservice, la boîte est relevée après ce délai (le temps que l’accusé de réception de la mairie arrive), sans attendre la relève ordinaire. Cette relève ne fait que LIRE la boîte : elle n’envoie jamais rien. Défaut 60 s.' },
   { colonne: 'releve_profil', cle: 'releveProfil', libelle: 'Boîte relevée automatiquement', unite: '', type: 'enum', optionsEnum: ['entreprise', 'personne'],
@@ -472,7 +482,9 @@ export const COLONNES_THEME_ENVOI: readonly string[] = [
   'relance_multi_adresse_active', 'relance_multi_adresse_nb_dernieres',
 ];
 export const COLONNES_THEME_REPONSES: readonly string[] = [
-  'releve_active', 'releve_profil', 'releve_intervalle_minutes', 'depot_releve_delai_secondes', 'releve_fraicheur_heures',
+  'releve_active', 'releve_profil', 'releve_intervalle_minutes',
+  'releve_nuit_debut', 'releve_nuit_fin', 'releve_nuit_minutes', // 🔴🔴 (Arno, 15/12/2026, migration 562) le rythme de nuit de la boîte
+  'depot_releve_delai_secondes', 'releve_fraicheur_heures',
   'vague_calme_minutes', // PART-C — calme d'une vague de pièces avant le diagnostic de complétude (migration 180, bornes = CHECK live)
   'lien_validite_presumee_jours', 'lien_alerte_avant_jours', // PART-D — péremption présumée des liens + délai d'alerte (migration 181, bornes = CHECK live)
   'recherche_references_max', 'piece_taille_max_mo', 'echeance_alerte_jours',
@@ -632,6 +644,11 @@ export function validerReglages(
         const codes = valeur.split(',').map((s) => s.trim()).filter((s) => s !== '');
         if (codes.length === 0) { erreurs.push({ colonne: cle, message: `${param.libelle} : au moins un code de pièce requis` }); continue; }
         veille[cle] = codes.join(',');
+        continue;
+      }
+      if (param.type === 'heure') { // 🔴🔴 (15/12/2026) « HH:MM », heure de Paris — miroir du CHECK de la 562
+        if (typeof valeur !== 'string' || !FORME_HEURE_REGLAGE.test(valeur.trim())) { erreurs.push({ colonne: cle, message: `${param.libelle} : une heure HH:MM attendue (00:00 à 23:59)` }); continue; }
+        veille[cle] = valeur.trim();
         continue;
       }
       if (param.type === 'url') {

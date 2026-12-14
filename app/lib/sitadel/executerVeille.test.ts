@@ -801,3 +801,26 @@ describe('🔴🔴 (Arno, 14/12/2026) UNE SEULE CONNEXION IMAP PAR PASSE — fer
     expect(f2).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('🔴🔴 (Arno, 15/12/2026) le RYTHME DE NUIT de la boîte : « appliquer le même rythme de nuit à la veille si elle lit la même boîte »', () => {
+  const etapes = () => {
+    const ordre: string[] = [];
+    const f = (nom: string) => vi.fn(async () => { ordre.push(nom); });
+    return { ordre, deps: { releveAuto: f('releve'), echeanceApprofondie: f('approfondie'), preCochageRepondu: f('precochage'), captureSortants: f('capture'),
+      relanceEcheance: f('relance'), alerteQuotidienne: f('alerte') } };
+  };
+  it('au repos (la dernière lecture est trop récente) : les QUATRE étapes qui lisent la boîte attendent ; le reste tourne ; le journal dit pourquoi', async () => {
+    const { ordre, deps } = etapes();
+    const lignes: string[] = [];
+    await executerVeille({ declencheur: 'planifie' }, makeDeps({ ...deps, boiteAuRepos: vi.fn(async () => 'dernière lecture il y a 14 min'), journal: (l: string) => { lignes.push(l); } }));
+    expect(ordre).toEqual(['relance', 'alerte']);
+    expect(lignes).toContain('[veille] rythme de nuit : la boîte n’est pas lue à cette passe — dernière lecture il y a 14 min');
+  });
+  it('le jour, ou la lecture due : tout tourne, comme avant ; une erreur du réglage : la boîte est lue (jamais un silence imposé par une panne)', async () => {
+    for (const boiteAuRepos of [vi.fn(async () => null), vi.fn(async () => { throw new Error('base muette'); })]) {
+      const { ordre, deps } = etapes();
+      await executerVeille({ declencheur: 'planifie' }, makeDeps({ ...deps, boiteAuRepos }));
+      expect(ordre).toEqual(['releve', 'approfondie', 'relance', 'alerte', 'precochage', 'capture']);
+    }
+  });
+});
