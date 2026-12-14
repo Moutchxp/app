@@ -461,6 +461,8 @@ export async function passeRelancesComplement(deps: DepsTraitement = {}): Promis
   await query(`DELETE FROM location_complement_journal WHERE demande_id IS NULL AND le < now() - interval '90 days'`).catch(() => undefined);
   const { traitees } = await traiterReponsesEnAttente(deps);
   await renvoyerMailsEnEchec(deps).catch((e: unknown) => console.error('[complement] renvoi des mails en échec', (e as Error)?.message));
+  // 🔴🔴 (Arno, 15/12/2026) un envoi du propriétaire en ÉCHEC est signalé à gestion@ (une fois) ; ici, la reprise d'un signalement qui n'est pas parti
+  await (await import('./echecsEnvoiRepo')).signalerEchecsEnvoi().catch((e: unknown) => console.error('[complement] signalement des échecs d’envoi', (e as Error)?.message));
   const completees = await reclasserDemandesOuvertes();
   // 🔴 (05/12/2026) complète et plus rien à valider : « Classées définitivement » (import dynamique : validationRepo dépend de ce module)
   await (await import('./validationRepo')).classerDemandesTerminees().catch((e: unknown) => console.error('[complement] classement automatique', (e as Error)?.message));

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { genererJeton, signerCsrf } from './jeton';
 import { afficher, afficherArret, arreter, DUREE_MINIMALE_MS, envoyer, type DepsPage } from './pagePublique';
 import type { LecturePublique } from './publicRepo';
-import { MESSAGE_NEUTRE, PHRASE_DOSSIER_COMPLET } from './rendu';
+import { MESSAGE_ECHEC_ENVOI, MESSAGE_LIEN_DEJA_SERVI, MESSAGE_LIMITE, MESSAGE_MERCI, MESSAGE_NEUTRE, PHRASE_DOSSIER_COMPLET } from './rendu';
 
 /**
  * 🔴🔴 Arno (05/12/2026) — « strictement impossible de donner accès à nos données à des personnes extérieures ». La page publique : neutre
@@ -110,7 +110,7 @@ describe('l’envoi — contrôles stricts', () => {
     const { jeton, f, csrf } = pret();
     const r = await envoyer(post(`/complement/${jeton}`, { csrf, site_web: '', prenom: 'Camille', telephone: '06 11 22 33 44', dpeClasse: 'C', copropriete: 'non', commentaire: 'Merci' }), jeton, f.deps);
     expect(r.status).toBe(200);
-    expect(await r.text()).toContain('Merci, vos informations ont bien été transmises.');
+    expect(await r.text()).toContain(MESSAGE_MERCI); // 🔴🔴 (Arno, 15/12/2026) « Merci, vos informations ont bien été transmises au service gestion »
     expect(f.depots).toEqual([{ sorte: 'reponse', valeurs: { prenom: 'Camille', telephone: '06 11 22 33 44', dpeClasse: 'C', copropriete: false }, commentaire: 'Merci' }]);
     expect(f.deps.apresDepot).toHaveBeenCalledTimes(1);
     const rejeu = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Autre' }), jeton, f.deps);
@@ -118,13 +118,25 @@ describe('l’envoi — contrôles stricts', () => {
     expect(await rejeu.text()).toContain(MESSAGE_NEUTRE);
     expect(f.depots).toHaveLength(1);
   });
-  it('🔴 champ non demandé injecté (ou d’un autre bien / propriétaire) → rien de déposé, page neutre, refus journalisé', async () => {
+  /**
+   * 🔴🔴 (Arno, 15/12/2026) « Ce lien n'est plus valide » SEULEMENT pour un lien expiré ou déjà utilisé : un champ que la demande ne porte pas, pour un lien
+   * VALABLE, est un vrai échec (notre formulaire et la demande ne s'accordent pas) — dit, journalisé, signalé ; rien n'est déposé ; les saisies (des seules
+   * rubriques de la demande) reviennent ; l'intrus, jamais.
+   */
+  it('🔴 champ non demandé injecté (ou d’un autre bien / propriétaire) → rien de déposé ; le message d’échec, les saisies de la demande rendues ; échec journalisé et signalé', async () => {
     for (const intrus of ['email', 'syndic', 'commentaireInterne', 'lot_id', 'proprietaire_7_telephone']) {
       const { jeton, f, csrf } = pret();
-      const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille', [intrus]: 'x' }), jeton, f.deps);
-      expect(r.status).toBe(404);
+      const apresEchec = vi.fn(async () => {});
+      const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille', [intrus]: 'x-intrus' }), jeton, { ...f.deps, apresEchec });
+      const h = await r.text();
+      expect(r.status).toBe(200);
+      expect(h).toContain('data-echec-envoi');
+      expect(h).toContain(MESSAGE_ECHEC_ENVOI);
+      expect(h).toContain('value="Camille"');
+      expect(h).not.toContain('x-intrus');
       expect(f.depots).toEqual([]);
-      expect(f.journal).toContain('envoi:refus_champ');
+      expect(f.journal).toContain('envoi:echec_champ');
+      expect(apresEchec).toHaveBeenCalledTimes(1);
     }
   });
   it('script dans un champ ou texte trop long → rien de déposé, le formulaire revient avec le message, la saisie ÉCHAPPÉE', async () => {
@@ -150,17 +162,25 @@ describe('l’envoi — contrôles stricts', () => {
     await envoyer(post(`/complement/${jeton}`, { csrf: `${csrf.slice(0, -1)}${csrf.endsWith('0') ? '1' : '0'}`, prenom: 'A' }), jeton, f.deps);
     expect(f.depots).toEqual([]);
     expect(f.journal.filter((x) => x === 'envoi:refus_csrf')).toHaveLength(2);
+    // 🔴🔴 (Arno, 15/12/2026) le lien est VALABLE : une autre origine, un envoi illisible (fichiers sans la 559, trop gros, nom répété) sont de vrais échecs —
+    //    dits (jamais « Ce lien n'est plus valide »), journalisés ; rien n'est déposé
     const ailleurs = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }, { origin: 'https://pirate.exemple' }), jeton, f.deps);
-    expect(ailleurs.status).toBe(404);
+    expect([ailleurs.status, (await ailleurs.text()).includes(MESSAGE_ECHEC_ENVOI)]).toEqual([200, true]);
     const siteTiers = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }, { 'sec-fetch-site': 'cross-site' }), jeton, f.deps);
-    expect(siteTiers.status).toBe(404);
+    expect([siteTiers.status, (await siteTiers.text()).includes(MESSAGE_ECHEC_ENVOI)]).toEqual([200, true]);
+    expect(f.journal.filter((x) => x === 'envoi:echec_origine')).toHaveLength(2);
     const fichier = await envoyer(post(`/complement/${jeton}`, '--x\r\nContent-Disposition: form-data; name="prenom"\r\n\r\nA\r\n--x--', { 'content-type': 'multipart/form-data; boundary=x' }), jeton, f.deps);
-    expect(fichier.status).toBe(404);
+    expect(fichier.status).toBe(200);
     const gros = await envoyer(post(`/complement/${jeton}`, `csrf=${csrf}&prenom=${'a'.repeat(40_000)}`), jeton, f.deps);
-    expect(gros.status).toBe(404);
+    expect(gros.status).toBe(200);
     const doublon = await envoyer(post(`/complement/${jeton}`, `csrf=${csrf}&prenom=A&prenom=B`), jeton, f.deps);
-    expect(doublon.status).toBe(404);
+    expect([doublon.status, (await doublon.text()).includes(MESSAGE_ECHEC_ENVOI)]).toEqual([200, true]);
+    expect(f.journal.filter((x) => x === 'envoi:echec_forme')).toHaveLength(3);
     expect(f.depots).toEqual([]);
+    // un lien INCONNU, d'une autre origine : la page neutre (rien n'est dit d'un lien qu'on ne reconnaît pas)
+    const inconnu = genererJeton().jeton;
+    const r = await envoyer(post(`/complement/${inconnu}`, { csrf, prenom: 'A' }, { origin: 'https://pirate.exemple' }), inconnu, f.deps);
+    expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
   });
   it('champ piège rempli (robot) → rien de déposé, remerciement affiché, refus journalisé', async () => {
     const { jeton, f, csrf } = pret();
@@ -232,5 +252,73 @@ describe('« Ne plus recevoir ces rappels »', () => {
     const r = await arreter(post(`/complement/${jeton}/arret`, { csrf: signerCsrf(empreinte, f.maintenant()), relances: 'non' }), jeton, f.deps);
     expect(r.status).toBe(404);
     expect(f.depots).toEqual([]);
+  });
+});
+
+describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai échec se DIT ; « Ce lien n’est plus valide » : seulement un lien expiré ou déjà utilisé', () => {
+  const RECU = new Date('2026-12-14T21:15:00Z');
+  function pret(o: { statut?: 'deja_recu' | 'limite' | 'invalide' } = {}) {
+    const { jeton, empreinte } = genererJeton();
+    const f = fausses({ valide: new Set([empreinte.toString('hex')]) });
+    const statut = vi.fn(async () => ({ etat: o.statut ?? 'invalide' as const, recuLe: o.statut === 'deja_recu' ? RECU : null }));
+    const contact = vi.fn(async () => ({ telephone: '01 23 45 67 89', email: 'gestion@exemple.test' }));
+    const apresEchec = vi.fn(async () => {});
+    return { jeton, empreinte, f, csrf: signerCsrf(empreinte, f.maintenant()), deps: { ...f.deps, statut, contact, apresEchec }, statut, apresEchec };
+  }
+  it('le lien a servi : la CONFIRMATION (avec la date de réception), au rechargement comme au lien rouvert depuis le mail ; jamais la page neutre', async () => {
+    const { jeton, csrf, deps, f } = pret({ statut: 'deja_recu' });
+    const ok = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, deps);
+    expect(await ok.text()).toContain(MESSAGE_MERCI);
+    // le jeton est fermé : rechargement (même envoi), puis le lien du mail (GET)
+    for (const r of [await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, deps), await afficher(get(`/complement/${jeton}`), jeton, deps)]) {
+      const h = await r.text();
+      expect(r.status).toBe(200);
+      expect(h).toContain(MESSAGE_MERCI);
+      expect(h).toContain('Elles nous sont parvenues le 14/12/2026 à 22h15.');
+      expect(h).toContain(MESSAGE_LIEN_DEJA_SERVI);
+      expect(h).not.toContain(MESSAGE_NEUTRE);
+    }
+    expect(f.depots).toHaveLength(1); // rien n'est déposé deux fois
+  });
+  it('trop de tentatives en peu de temps : « réessayez dans quelques minutes » (429), jamais « Ce lien n’est plus valide »', async () => {
+    const { jeton, deps } = pret({ statut: 'limite' });
+    const inconnuPourLaBase = { ...deps, lire: vi.fn(async () => null) };
+    const r = await afficher(get(`/complement/${jeton}`), jeton, inconnuPourLaBase);
+    const h = await r.text();
+    expect([r.status, h.includes(MESSAGE_LIMITE), h.includes(MESSAGE_NEUTRE)]).toEqual([429, true, false]);
+  });
+  it('lien expiré, inconnu ou fermé autrement : la page neutre, comme avant', async () => {
+    const { jeton, deps } = pret({ statut: 'invalide' });
+    const r = await afficher(get(`/complement/${jeton}`), jeton, { ...deps, lire: vi.fn(async () => null) });
+    expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
+  });
+  it('un vrai échec (le dépôt lève une erreur) : le message, les coordonnées de la gestion cliquables, les saisies ; journalisé et signalé ; le même lien resservira', async () => {
+    const { jeton, csrf, deps, f, apresEchec } = pret();
+    const enPanne = { ...deps, deposer: vi.fn(async () => { throw new Error('connexion perdue'); }) };
+    const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille', telephone: '06 11 22 33 44', commentaire: 'mon mot' }), jeton, enPanne);
+    const h = await r.text();
+    expect(r.status).toBe(200);
+    expect(h).toContain(`${MESSAGE_ECHEC_ENVOI} : <a href="tel:0123456789" data-contact-telephone>01 23 45 67 89</a> — <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.`);
+    expect(h).toContain('Vos saisies sont conservées ci-dessous.');
+    expect(h).toContain('value="Camille"');
+    expect(h).toContain('mon mot');
+    expect(h).not.toContain(MESSAGE_NEUTRE);
+    expect(f.journal).toContain('envoi:echec_depot');
+    expect(apresEchec).toHaveBeenCalledTimes(1);
+    // rien n'a été consommé : le même lien, réessayé, passe
+    const reessai = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, deps);
+    expect(await reessai.text()).toContain(MESSAGE_MERCI);
+    expect(f.depots).toHaveLength(1);
+  });
+  it('sans coordonnées en base : « contactez-nous : votre gestionnaire » (jamais de numéro inventé)', async () => {
+    const { jeton, csrf, deps } = pret();
+    const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille', lot_id: 'x' }), jeton, { ...deps, contact: vi.fn(async () => null) });
+    expect(await r.text()).toContain(`${MESSAGE_ECHEC_ENVOI} : votre gestionnaire.`);
+  });
+  it('double clic : le second envoi trouve le lien fermé par le premier — la confirmation, rien de déposé deux fois', async () => {
+    const { jeton, csrf, deps, f } = pret({ statut: 'deja_recu' });
+    const [a, b] = await Promise.all([envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }), jeton, deps), envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }), jeton, deps)]);
+    expect([(await a.text()).includes(MESSAGE_MERCI), (await b.text()).includes(MESSAGE_MERCI)]).toEqual([true, true]);
+    expect(f.depots).toHaveLength(1);
   });
 });

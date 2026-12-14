@@ -92,7 +92,7 @@ describe('🔴 l’envoi : une adresse n’est acceptée que CHOISIE dans les su
   it('suggestion choisie (signature du relais) : acceptée et déposée', async () => {
     champsFn = (e) => ({ adresseResidence_voie: P.voie, adresseResidence_codePostal: P.codePostal, adresseResidence_commune: P.commune, adresseResidence_signature: signerAdresse(e, P) });
     const { r, depots } = await envoi();
-    expect(await r.text()).toContain('Merci, vos informations ont bien été transmises.');
+    expect(await r.text()).toContain('Merci, vos informations ont bien été transmises au service gestion.'); // 🔴🔴 (Arno, 15/12/2026) ses mots
     expect(depots).toEqual([{ adresseResidence: { voie: P.voie, codePostal: P.codePostal, commune: P.commune } }]);
   });
   it('saisie libre (sans signature), retouchée après le choix, ou signée pour un AUTRE jeton : refusée, rien de déposé', async () => {

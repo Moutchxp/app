@@ -15,8 +15,9 @@ import { descripteur, libelleComplet, validerCommentaire, validerReponse } from 
 import { adressesDepuisReponse, urlRechercheAdresse, type AdresseOfficielle } from '../../../components/adresse/adresseOfficielle';
 import { adresseDepuisBan } from '../../gestion/saisieFiche';
 import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
-import { deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, type LecturePublique, type PieceDeposee } from './publicRepo';
-import { entetesPublics, pageArret, pageArretFait, pageFormulaire, pageMerci, pageNeutre } from './rendu';
+import { contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, type ContactGestion,
+  type LecturePublique, type PieceDeposee } from './publicRepo';
+import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageEchec, pageFormulaire, pageLimite, pageMerci, pageNeutre } from './rendu';
 import { controlerPieces, documentDecompteManquant, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
 /** La durée minimale de TOUTE réponse (formulaire, neutre, merci) : aucune cause ne se distingue par son temps. */
@@ -43,6 +44,12 @@ export interface DepsPage {
   stocker?: (octets: Uint8Array, type: TypePiece) => Promise<{ depose: true; cle: string; taille: number; empreinte: string } | { depose: false; motif: string }>;
   effacer?: (cle: string) => Promise<void>;
   deposerAvecPieces?: typeof deposerPublicAvecPieces;
+  /** 🔴🔴 (Arno, 15/12/2026) l'état d'un lien qui n'ouvre plus le formulaire (561) : déjà reçu (confirmation), limite (réessayer), invalide (page neutre). */
+  statut?: typeof statutPublic;
+  /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion, montrées au propriétaire en cas d'incident (561). */
+  contact?: typeof contactPublic;
+  /** 🔴🔴 (Arno, 15/12/2026) après un VRAI échec d'envoi : le code INTERNE le signale à gestion@ (jamais bloquant pour la page). */
+  apresEchec?: () => Promise<void>;
 }
 
 const aujourdhuiParis = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
@@ -60,7 +67,30 @@ export const DEPS_PAR_DEFAUT: DepsPage = {
   stocker: async (octets, type) => (await import('../../stockage')).deposerPieceComplement(octets, type, { tailleMaxOctets: PIECE_MAX_OCTETS }),
   effacer: async (cle) => { await (await import('../../stockage')).supprimer(cle); },
   deposerAvecPieces: deposerPublicAvecPieces,
+  statut: statutPublic,
+  contact: contactPublic,
+  // Le signalement INTERNE (connexion normale, mail de gestion@ à gestion@) — un échec est repris par la passe suivante de la minuterie.
+  apresEchec: async () => {
+    const m = await import('./echecsEnvoiRepo').catch(() => null);
+    await m?.signalerEchecsEnvoi().catch((e: unknown) => console.error('[complement] signalement d’un échec d’envoi', (e as Error)?.message));
+  },
 };
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI N'OUVRE PLUS LE FORMULAIRE : « Ce lien n'est plus valide » SEULEMENT pour un lien réellement expiré (ou inconnu,
+ * fermé autrement) ; un lien qui a servi (la réponse est en base) : la CONFIRMATION, avec sa date — même au rechargement, même rouvert depuis le mail ;
+ * trop de tentatives en peu de temps : « réessayez dans quelques minutes ». Sans la 561 : la page neutre, comme avant.
+ */
+async function pageLienFerme(deps: DepsPage, empreinte: Buffer, ip: string): Promise<Response> {
+  const s = deps.statut === undefined ? { etat: 'invalide' as const, recuLe: null } : await deps.statut(empreinte, ip).catch(() => ({ etat: 'invalide' as const, recuLe: null }));
+  if (s.etat === 'deja_recu') return html(pageDejaRecu(s.recuLe, await contactDe(deps)), 200);
+  if (s.etat === 'limite') return html(pageLimite(await contactDe(deps)), 429);
+  return neutre();
+}
+const contactDe = async (deps: DepsPage): Promise<ContactGestion | null> => (deps.contact === undefined ? null : await deps.contact().catch(() => null));
+
+/** 🔴🔴 (Arno, 15/12/2026) les ÉCHECS d'un envoi (résultats admis par le journal public, 561) — chacun signalé à gestion@. */
+export type EchecEnvoi = 'echec_forme' | 'echec_origine' | 'echec_champ' | 'echec_piece' | 'echec_stockage' | 'echec_depot' | 'echec_inattendu';
 
 function html(corps: string, status: number): Response {
   return new Response(corps, { status, headers: entetesPublics() });
@@ -114,6 +144,23 @@ export async function lireFormulaire(req: Request): Promise<Record<string, strin
   return out;
 }
 
+/** Le corps d'une requête, lu jusqu'à `max` octets : au-delà, `trop_gros` (la lecture s'arrête) ; aucun corps : `null`. */
+async function lireCorpsBorne(req: Request, max: number): Promise<ArrayBuffer | 'trop_gros' | null> {
+  const lecteur = req.body?.getReader();
+  if (lecteur === undefined) return null;
+  const morceaux: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) { await lecteur.cancel().catch(() => undefined); return 'trop_gros'; }
+    morceaux.push(value);
+  }
+  const tout = Buffer.concat(morceaux);
+  return tout.buffer.slice(tout.byteOffset, tout.byteOffset + tout.byteLength) as ArrayBuffer;
+}
+
 /**
  * 🔴🔴 (Arno, 14/12/2026) L'ENVOI DU FORMULAIRE, avec ses fichiers : le formulaire ordinaire (comme avant), ou le formulaire avec fichiers (`multipart`) —
  * sa taille DÉCLARÉE lue d'abord (100 Mo au plus pour l'envoi : au-delà, `trop_gros`, rien n'est lu) ; les champs de texte bornés comme avant ; un fichier
@@ -128,10 +175,18 @@ export async function lireEnvoi(req: Request, o: { fichiers: boolean }): Promise
   // les pièces jointes hors service (sans la 559) : un envoi avec fichiers est refusé comme avant (page neutre)
   if (type !== 'multipart/form-data' || !o.fichiers) return null;
   const longueur = Number(req.headers.get('content-length') ?? 'NaN');
-  if (!Number.isFinite(longueur) || longueur <= 0) return null;
-  if (longueur > ENVOI_MAX_OCTETS + CORPS_MAX) return 'trop_gros';
+  if (Number.isFinite(longueur) && longueur > ENVOI_MAX_OCTETS + CORPS_MAX) return 'trop_gros';
   let donnees: FormData;
-  try { donnees = await req.formData(); } catch { return null; }
+  if (Number.isFinite(longueur) && longueur > 0) {
+    try { donnees = await req.formData(); } catch { return null; }
+  } else {
+    // 🔴🔴 (Arno, 15/12/2026) taille NON annoncée (un relais qui transmet l'envoi « par morceaux ») : lu jusqu'à la borne, puis analysé — jamais refusé
+    //    pour cette seule raison (c'était la page neutre)
+    const corps = await lireCorpsBorne(req, ENVOI_MAX_OCTETS + CORPS_MAX);
+    if (corps === 'trop_gros') return 'trop_gros';
+    if (corps === null || corps.byteLength === 0) return null;
+    try { donnees = await new Response(corps, { headers: { 'content-type': req.headers.get('content-type') ?? '' } }).formData(); } catch { return null; }
+  }
   const champs: Record<string, string> = {};
   const fichiers: FichierRecu[] = [];
   let texte = 0;
@@ -155,7 +210,7 @@ export async function lireEnvoi(req: Request, o: { fichiers: boolean }): Promise
 const chemin = (jeton: string, arret = false): string => `/complement/${jeton}${arret ? '/arret' : ''}`;
 
 function formulaire(jeton: string, l: LecturePublique, csrf: string, extra: { saisie?: { valeurs: Record<string, string>; erreurs: Record<string, string> }; commentaire?: string; alerte?: string;
-  pieces?: boolean } = {}): Response {
+  pieces?: boolean; echec?: { contact: ContactGestion | null; fichiers: boolean } } = {}): Response {
   return html(pageFormulaire({ ...l, champs: l.champs, action: chemin(jeton), actionArret: chemin(jeton, true), csrf, ...extra }), 200);
 }
 /** Les pièces jointes sont-elles en service ? (jamais d'exception : sinon, la page d'avant) */
@@ -167,7 +222,7 @@ export async function afficher(req: Request, jeton: string, deps: DepsPage = DEP
     const empreinte = empreinteDe(jeton);
     if (empreinte === null) { await deps.journaliser(null, 'ouverture', 'invalide', ipDe(req), agentDe(req)); return auPlusTot(debut, deps, neutre()); }
     const l = await deps.lire(empreinte, 'ouverture', ipDe(req), agentDe(req));
-    if (l === null) return auPlusTot(debut, deps, neutre());
+    if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ipDe(req)));
     return auPlusTot(debut, deps, formulaire(jeton, l, signerCsrf(empreinte, deps.maintenant()), { pieces: await avecPieces(deps) }));
   } catch (e) {
     console.error('[complement] page publique (affichage)', (e as Error)?.message);
@@ -175,19 +230,55 @@ export async function afficher(req: Request, jeton: string, deps: DepsPage = DEP
   }
 }
 
+/**
+ * ══ 🔴🔴 (Arno, 15/12/2026) L'ENVOI DU PROPRIÉTAIRE — PLUS JAMAIS « CE LIEN N'EST PLUS VALIDE » POUR UNE RÉPONSE QUI N'EST PAS PASSÉE ═════════════════════════
+ * « Il faut un message de validation d'envoi et non un message d'erreur, sauf s'il s'agit d'une vraie erreur ; dans ce cas il faut le dire clairement,
+ * indiquer que les informations n'ont pas pu être transmises au service gestion et de nous contacter ou demander un nouveau lien. » (production, demande n° 1,
+ * 14/12 22h09 : rien d'enregistré, la page neutre, aucun mail).
+ *   · le lien est relu d'ABORD : inconnu, expiré, fermé autrement → la page neutre ; déjà utilisé → la confirmation (avec sa date) ; limite → « réessayez » ;
+ *   · un lien valable et un incident (envoi illisible, origine, champ ou pièce inattendus, stockage, dépôt refusé ou en erreur, exception) → le formulaire
+ *     REVIENT avec les saisies, sous le message d'échec et les coordonnées de la gestion ; l'échec est JOURNALISÉ et SIGNALÉ à gestion@ ; rien n'est
+ *     consommé : le même lien resservira ;
+ *   · une valeur à corriger, une page trop ancienne, des fichiers trop lourds : le formulaire revient avec la raison en rouge, comme avant ;
+ *   · le jeton n'est consommé QU'AVEC la réponse et ses pièces, dans la même transaction (553, 560) ; après, la confirmation.
+ */
 export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS_PAR_DEFAUT): Promise<Response> {
   const debut = deps.maintenant();
   const ip = ipDe(req);
   const agent = agentDe(req);
+  const empreinte = empreinteDe(jeton);
+  let l: LecturePublique | null = null;
+  let pieces = false;
+  let saisies: { valeurs: Record<string, string>; commentaire: string } | null = null;
+  let fichiers = false;
+  /** UN VRAI ÉCHEC : dit, journalisé, signalé ; les saisies rendues (dans les champs connus de la demande) ; jamais la page neutre pour un lien valable. */
+  const echec = async (raison: EchecEnvoi, detail: string): Promise<Response> => {
+    console.error(`[complement] envoi en échec (${raison}) : ${detail}`);
+    if (empreinte !== null) await deps.journaliser(empreinte, 'envoi', raison, ip, agent).catch(() => undefined);
+    void deps.apresEchec?.().catch(() => undefined);
+    const contact = await contactDe(deps);
+    if (l === null || empreinte === null) return auPlusTot(debut, deps, html(pageEchec(contact), 503));
+    const connus = new Set(l.champs);
+    const valeurs = Object.fromEntries(Object.entries(saisies?.valeurs ?? {})
+      .filter(([k]) => connus.has(k) || connus.has(k.replace(/_(voie|codePostal|commune|signature|confirme)$/, '')))
+      .map(([k, x]) => [k, x.slice(0, 300)]));
+    return auPlusTot(debut, deps, formulaire(jeton, l, signerCsrf(empreinte, deps.maintenant()), { pieces, saisie: { valeurs, erreurs: {} },
+      commentaire: saisies?.commentaire ?? '', echec: { contact, fichiers } }));
+  };
   try {
-    const empreinte = empreinteDe(jeton);
     if (empreinte === null) { await deps.journaliser(null, 'envoi', 'invalide', ip, agent); return auPlusTot(debut, deps, neutre()); }
-    if (!origineAdmise(req)) { await deps.journaliser(empreinte, 'envoi', 'refus_csrf', ip, agent); return auPlusTot(debut, deps, neutre()); }
-    const pieces = await avecPieces(deps);
-    const envoi = await lireEnvoi(req, { fichiers: pieces });
-    if (envoi === null) { await deps.journaliser(empreinte, 'envoi', 'refus_forme', ip, agent); return auPlusTot(debut, deps, neutre()); }
-    const l = await deps.lire(empreinte, 'lecture_envoi', ip, agent);
-    if (l === null) return auPlusTot(debut, deps, neutre());
+    pieces = await avecPieces(deps);
+    const envoi = await lireEnvoi(req, { fichiers: pieces }).catch(() => null);
+    if (envoi !== null && envoi !== 'trop_gros') {
+      const ch = Object.fromEntries(Object.entries(envoi.champs).filter(([k]) => k !== 'csrf' && k !== 'site_web' && k !== 'commentaire'));
+      const com = envoi.champs.commentaire;
+      saisies = { valeurs: ch, commentaire: typeof com === 'string' ? com.slice(0, 4000) : '' };
+      fichiers = envoi.fichiers.length > 0;
+    }
+    l = await deps.lire(empreinte, 'lecture_envoi', ip, agent);
+    if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip));
+    if (!origineAdmise(req)) return await echec('echec_origine', 'origine de l’envoi refusée (Origin / Sec-Fetch-Site)');
+    if (envoi === null) return await echec('echec_forme', `envoi illisible (${(req.headers.get('content-type') ?? 'sans type').split(';')[0]}, longueur ${req.headers.get('content-length') ?? 'non annoncée'})`);
     // 🔴 (Arno, 14/12/2026) des fichiers trop lourds pour l'envoi entier : rien n'est lu, le formulaire revient avec la raison (les saisies sont à refaire)
     if (envoi === 'trop_gros') {
       await deps.journaliser(empreinte, 'envoi', 'refus_taille', ip, agent);
@@ -197,15 +288,16 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
     const { csrf, site_web: piege, commentaire: commentaireBrut, ...champs } = envoi.champs;
     const commentaire = validerCommentaire(commentaireBrut);
     const nouveauCsrf = signerCsrf(empreinte, deps.maintenant());
+    const lu = l;
     if (!verifierCsrf(empreinte, csrf, deps.maintenant())) {
       await deps.journaliser(empreinte, 'envoi', 'refus_csrf', ip, agent);
-      return auPlusTot(debut, deps, formulaire(jeton, l, nouveauCsrf, { saisie: { valeurs: champs, erreurs: {} }, commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '',
+      return auPlusTot(debut, deps, formulaire(jeton, lu, nouveauCsrf, { saisie: { valeurs: champs, erreurs: {} }, commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '',
         pieces, alerte: 'Cette page était ouverte depuis trop longtemps. Vérifiez vos informations, puis cliquez à nouveau sur « Envoyer mes informations ».' }));
     }
     if ((piege ?? '') !== '') { await deps.journaliser(empreinte, 'envoi', 'refus_robot', ip, agent); return auPlusTot(debut, deps, html(pageMerci(), 200)); }
     // 🔴🔴 (Arno, 05/12/2026) une adresse n'est acceptée que CHOISIE dans les suggestions : sa signature (posée par le relais) doit être la nôtre
     const erreursAdresse: Record<string, string> = {};
-    for (const c of l.champs) {
+    for (const c of lu.champs) {
       if (descripteur(c)?.type !== 'adresse') continue;
       const a = { voie: champs[`${c}_voie`] ?? '', codePostal: champs[`${c}_codePostal`] ?? '', commune: champs[`${c}_commune`] ?? '' };
       if (a.voie.trim() === '' && a.codePostal.trim() === '' && a.commune.trim() === '') continue;
@@ -214,12 +306,13 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
     if (Object.keys(erreursAdresse).length > 0) {
       await deps.journaliser(empreinte, 'envoi', 'refus_valeur', ip, agent);
       const valeurs = Object.fromEntries(Object.entries(champs).filter(([k]) => !/_(voie|codePostal|commune|signature)$/.test(k)).map(([k, x]) => [k, x.slice(0, 300)]));
-      return auPlusTot(debut, deps, formulaire(jeton, l, nouveauCsrf, { saisie: { valeurs, erreurs: erreursAdresse }, commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '',
+      return auPlusTot(debut, deps, formulaire(jeton, lu, nouveauCsrf, { saisie: { valeurs, erreurs: erreursAdresse }, commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '',
         pieces, alerte: 'Certaines informations ne sont pas valides : corrigez-les (en rouge), puis renvoyez.' }));
     }
-    const v = validerReponse(l.champs, champs, deps.aujourdhui());
-    if (!v.ok && v.raison === 'champ') { await deps.journaliser(empreinte, 'envoi', 'refus_champ', ip, agent); return auPlusTot(debut, deps, neutre()); }
-    const renvoyer = (erreurs: Record<string, string>, alerte: string): Response => formulaire(jeton, l, nouveauCsrf, {
+    const v = validerReponse(lu.champs, champs, deps.aujourdhui());
+    // un champ que la demande ne porte pas : notre formulaire et la demande ne s'accordent pas — un vrai échec (jamais la page neutre pour ce lien valable)
+    if (!v.ok && v.raison === 'champ') return await echec('echec_champ', `champ non demandé : ${Object.keys(champs).filter((k) => !lu.champs.includes(k)).slice(0, 5).join(', ')}`);
+    const renvoyer = (erreurs: Record<string, string>, alerte: string): Response => formulaire(jeton, lu, nouveauCsrf, {
       saisie: { valeurs: Object.fromEntries(Object.entries(champs).map(([k, x]) => [k, x.slice(0, 300)])), erreurs },
       commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '', pieces, alerte });
     if (!v.ok || !commentaire.ok) {
@@ -228,52 +321,50 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
         !commentaire.ok ? 'Le commentaire est trop long (4 000 caractères au plus).' : 'Certaines informations ne sont pas valides : corrigez-les (en rouge), puis renvoyez.'));
     }
     // 🔴🔴 (Arno, 14/12/2026, (A)) le bloc du décompte rempli : son DOCUMENT est obligatoire (contrôlé même quand aucun fichier n'est joint)
-    const sansDocument = documentDecompteManquant(l.champs, v.valeurs, envoi.fichiers);
+    const sansDocument = documentDecompteManquant(lu.champs, v.valeurs, envoi.fichiers);
     if (sansDocument !== null) {
       await deps.journaliser(empreinte, 'envoi', 'refus_valeur', ip, agent);
       return auPlusTot(debut, deps, renvoyer(sansDocument, 'Le décompte de charges est obligatoire quand son bloc est rempli : joignez-le (en rouge), ou laissez tout le bloc vide, puis renvoyez.'));
     }
-    // 🔴🔴 (Arno, 14/12/2026) LES PIÈCES JOINTES : contrôlées avec leur information, AVANT tout dépôt ; un fichier pour une information non demandée (ou qui
-    //    n'en accepte pas) : la page neutre, comme un champ inconnu ; un fichier refusé : le formulaire revient, la raison en rouge sous son champ
+    // 🔴🔴 (Arno, 14/12/2026) LES PIÈCES JOINTES : contrôlées avec leur information, AVANT tout dépôt ; un fichier refusé : le formulaire revient, la raison en
+    //    rouge sous son champ ; (15/12) un fichier pour une information que la demande ne porte pas : un vrai échec (le formulaire et la demande ne s'accordent pas)
     let controlees: PieceControlee[] = [];
     if (envoi.fichiers.length > 0) {
       if (!pieces || deps.stocker === undefined || deps.deposerAvecPieces === undefined) {
         await deps.journaliser(empreinte, 'envoi', 'refus_forme', ip, agent);
         return auPlusTot(debut, deps, renvoyer({}, 'Les fichiers ne peuvent pas être reçus pour le moment : renvoyez vos informations sans fichier.'));
       }
-      const c = controlerPieces(l.champs, envoi.fichiers, v.valeurs);
-      if (!c.ok && c.intrus) { await deps.journaliser(empreinte, 'envoi', 'refus_champ', ip, agent); return auPlusTot(debut, deps, neutre()); }
+      const c = controlerPieces(lu.champs, envoi.fichiers, v.valeurs);
+      if (!c.ok && c.intrus) return await echec('echec_piece', `fichier pour une information non demandée : ${envoi.fichiers.map((f) => f.cle).slice(0, 5).join(', ')}`);
       if (!c.ok) { await deps.journaliser(empreinte, 'envoi', 'refus_valeur', ip, agent); return auPlusTot(debut, deps, renvoyer(c.erreurs, c.alerte)); }
       controlees = c.pieces;
     }
     if (Object.keys(v.valeurs).length === 0 && commentaire.texte === null) {
-      return auPlusTot(debut, deps, formulaire(jeton, l, nouveauCsrf, { pieces, alerte: 'Aucune information n’a été saisie : remplissez au moins une rubrique, puis renvoyez.' }));
+      return auPlusTot(debut, deps, formulaire(jeton, lu, nouveauCsrf, { pieces, alerte: 'Aucune information n’a été saisie : remplissez au moins une rubrique, puis renvoyez.' }));
     }
+    // LE DÉPÔT : 'ok' → la confirmation ; 'invalide' → le lien s'est fermé entre-temps (un double envoi) : son état dit lequel ; 'refus' ou erreur → un vrai échec
+    let r: 'ok' | 'invalide' | 'refus';
     if (controlees.length === 0) {
-      const r = await deps.deposer(empreinte, 'reponse', v.valeurs, commentaire.texte, ip, agent);
-      if (r !== 'ok') return auPlusTot(debut, deps, neutre());
+      try { r = await deps.deposer(empreinte, 'reponse', v.valeurs, commentaire.texte, ip, agent); } catch (e) { return await echec('echec_depot', (e as Error)?.message ?? 'erreur'); }
     } else {
       // les fichiers sur le STOCKAGE d'abord (jamais en base, jamais dans le Drive à la réception), puis la réponse et leurs références ENSEMBLE ; un échec
       // efface ce qui a été posé (rien d'orphelin)
       const deposees: PieceDeposee[] = [];
       const effacer = async (): Promise<void> => { for (const x of deposees) await deps.effacer?.(x.cle_stockage).catch(() => undefined); };
       for (const p of controlees) {
-        const s = await deps.stocker!(p.octets, p.type).catch((e: unknown) => ({ depose: false as const, motif: (e as Error)?.message ?? 'stockage indisponible' }));
-        if (!s.depose) {
-          await effacer();
-          console.error('[complement] dépôt d’une pièce sur le stockage', s.motif);
-          return auPlusTot(debut, deps, renvoyer({}, 'Vos fichiers n’ont pas pu être reçus (incident de notre côté) : rien n’a été envoyé. Réessayez dans un instant, ou renvoyez sans fichier.'));
-        }
-        deposees.push({ cle: p.cle, nom: p.nom, type: p.type, taille: p.taille, empreinte: s.empreinte, cle_stockage: s.cle });
+        const st = await deps.stocker!(p.octets, p.type).catch((e: unknown) => ({ depose: false as const, motif: (e as Error)?.message ?? 'stockage indisponible' }));
+        if (!st.depose) { await effacer(); return await echec('echec_stockage', st.motif); }
+        deposees.push({ cle: p.cle, nom: p.nom, type: p.type, taille: p.taille, empreinte: st.empreinte, cle_stockage: st.cle });
       }
-      const r = await deps.deposerAvecPieces!(empreinte, v.valeurs, commentaire.texte, deposees, ip, agent).catch(() => 'invalide' as const);
-      if (r !== 'ok') { await effacer(); return auPlusTot(debut, deps, neutre()); }
+      try { r = await deps.deposerAvecPieces!(empreinte, v.valeurs, commentaire.texte, deposees, ip, agent); } catch (e) { await effacer(); return await echec('echec_depot', (e as Error)?.message ?? 'erreur'); }
+      if (r !== 'ok') await effacer();
     }
+    if (r === 'refus') return await echec('echec_depot', 'la base a refusé le dépôt (voir le journal de la demande : refus_forme, refus_champ ou refus_piece)');
+    if (r === 'invalide') return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip));
     void deps.apresDepot();
     return auPlusTot(debut, deps, html(pageMerci(), 200));
   } catch (e) {
-    console.error('[complement] page publique (envoi)', (e as Error)?.message);
-    return auPlusTot(debut, deps, neutre());
+    return echec('echec_inattendu', (e as Error)?.message ?? 'erreur');
   }
 }
 
@@ -283,7 +374,7 @@ export async function afficherArret(req: Request, jeton: string, deps: DepsPage 
     const empreinte = empreinteDe(jeton);
     if (empreinte === null) { await deps.journaliser(null, 'arret', 'invalide', ipDe(req), agentDe(req)); return auPlusTot(debut, deps, neutre()); }
     const l = await deps.lire(empreinte, 'lecture_arret', ipDe(req), agentDe(req));
-    if (l === null) return auPlusTot(debut, deps, neutre());
+    if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ipDe(req)));
     // 🔴🔴 (Arno, 05/12/2026) ce qui manque ENCORE (les intitulés seulement) ; l'adresse du bien et la salutation, rien d'autre de notre base
     const cles = deps.manquants === undefined ? [] : (await deps.manquants(empreinte).catch(() => null)) ?? [];
     return auPlusTot(debut, deps, html(pageArret({ action: chemin(jeton, true), csrf: signerCsrf(empreinte, deps.maintenant()), lienSaisie: chemin(jeton),

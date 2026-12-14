@@ -9,7 +9,7 @@ import { listeDe, ONGLETS_PARAMETRES as ONGLETS, PARAM_MODALE, PARAM_PAGE, PARAM
  * rechargement de la page (quelle qu'en soit la cause) la rouvre exactement au même endroit. L'adresse est réécrite SUR PLACE
  * (`history.replaceState`) : ni navigation, ni remontage de la page.
  */
-export type OngletModale = 'destinataires' | 'baremes' | 'archivage' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
+export type OngletModale = 'destinataires' | 'baremes' | 'archivage' | 'complement' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
 export { OUTILS_SUIVI, PAGE_PARAMETRES, PARAM_LISTE, PARAM_MODALE, PARAM_PAGE, PARAM_SUIVI } from './parametresAdresse';
 export function lireEtatModale(recherche: string, cle: typeof PARAM_MODALE | typeof PARAM_PAGE = PARAM_MODALE): { onglet: OngletModale | null; liste: ListeDestinataires | null; apporteur: number | null; panneau: string | null;
   /** 🔴 (03/12/2026) le sous-onglet de « Suivis » tel qu'écrit dans l'adresse (`&suivi=`) */ suivi: string | null } {

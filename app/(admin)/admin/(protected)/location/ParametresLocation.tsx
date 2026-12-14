@@ -7,6 +7,7 @@ import { ecrireEtatModale, lireEtatModale, OUTILS_SUIVI, PARAM_LISTE, PARAM_MODA
 import { adresseSuivis, type AdresseSuivi } from './parametresAdresse';
 import type { ListeDestinataires } from './parametresAdresse';
 import { DELAI_MAX_MOIS, DELAI_MIN_MOIS, dureeMois, verifierDelai } from '../../../../lib/gestion/finGestion';
+import { verifierContactGestion } from '../../../../lib/location/complement/contactGestion';
 import { usePathname } from 'next/navigation';
 import { verifierDestinataires, type Destinataire } from '../../../../lib/location/mailNouvelleLocation';
 import { refusVersionBareme, type VersionBareme } from '../../../../lib/location/honorairesProprietaire';
@@ -40,8 +41,10 @@ interface Parametres {
   /** 🔴 Arno (05/11/2026, 460) — les trois listes ; `parSorte` : la 460 est appliquée. */
   listes?: Record<SorteListe, { liste: Destinataire[]; saisis: { le: string; par: string } | null }>;
   parSorte?: boolean;
+  /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément ; 561) */
+  contactGestion?: { telephone: string | null; email: string | null; emailParDefaut: string | null; saisi: { le: string; par: string } | null; disponible: boolean };
 }
-export type Onglet = 'destinataires' | 'baremes' | 'archivage' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
+export type Onglet = 'destinataires' | 'baremes' | 'archivage' | 'complement' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
 type SorteListe = 'nouvelle_location' | 'preavis' | 'sortie' | 'restitution_vingt';
 /**
  * 🔴 Arno (05/11/2026) — les trois SOUS-ONGLETS de « Destinataires mails » : leur liste, leur libellé court, leur aide, et leur valeur
@@ -151,6 +154,8 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
   const [piedSuivis, setPiedSuivis] = useState<EtatPiedSuivis | null>(null);
   /** Arno (21/10/2026, 405) — le délai d'archivage saisi (mois). */
   const [delai, setDelai] = useState('24');
+  /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément). */
+  const [contact, setContact] = useState({ telephone: '', email: '' });
   const fermerRef = useRef<HTMLButtonElement | null>(null);
 
   const depuisVersion = (v: VersionBareme | undefined, jour: string): SaisieBareme => ({
@@ -164,6 +169,7 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
       if (d.etat !== 'ok' || d.data === undefined) { setLecture(d.message ?? 'Lecture impossible.'); return; }
       setLu(d.data);
       if (d.data.archivage) setDelai(String(d.data.archivage.mois));
+      setContact({ telephone: d.data.contactGestion?.telephone ?? '', email: d.data.contactGestion?.email ?? '' });
       const ld = ldDe(onglet, sous);
       setListe((ld === null || d.data.listes === undefined ? d.data.destinataires : (d.data.listes[ld.sorte]?.liste ?? [])).map((x) => ({ ...x, cle: ++compteur })));
       // Pré-rempli avec les valeurs de la version EN VIGUEUR aujourd'hui (la plus récente qui a commencé), à la date du jour.
@@ -213,6 +219,12 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
     }
   };
   const enregistrer = async (): Promise<void> => {
+    if (onglet === 'complement') {
+      const v = verifierContactGestion(contact);
+      if (!v.ok) { setMotif(v.motif); return; }
+      await poster({ action: 'complement-contact', telephone: v.telephone ?? '', email: v.email ?? '' }, 'Coordonnées enregistrées : la page du propriétaire les montre dès maintenant.');
+      return;
+    }
     if (onglet === 'archivage') {
       const v = verifierDelai(delai);
       if (!v.ok) { setMotif(v.motif); return; }
@@ -255,6 +267,8 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
         <div className="plo-onglets" role="tablist" aria-label="Paramètres">
           {/* 🔴 Arno (05/11/2026) — UN onglet « Destinataires mails » (ses trois listes en sous-onglets, dans le corps) : la ligne tient sur une ligne. */}
           {([['destinataires', 'Destinataires mails'], ['baremes', 'Barèmes d’honoraires'], ['archivage', 'Archivage des fins de gestion'],
+            // 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (page du complément)
+            ['complement', 'Complément propriétaire'],
             ['apporteurs', 'Apporteurs'], ['commissions', 'Commissions'], ['indices', 'Indices'],
             // 🔴🔴 (Arno, 03/12/2026) « Fusionner « Rappels d'entretien » et « Suivis annuels » en UN SEUL onglet « Suivis » » : un sous-onglet par suivi, sa page
             //    (lots E3, F1, 21h28 : les interrupteurs, l'aperçu et les journaux d'avant y sont tous)
@@ -270,7 +284,26 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
             <>
               {lu.manquantes.length > 0 && <p className="plo-alerte" role="status" data-parametres-sans-migration>Mise à jour de la base à appliquer (migration {lu.manquantes.join(', ')}) :
                 la configuration se lit, mais rien ne s’enregistre tant qu’elle n’est pas appliquée.</p>}
-              {onglet === 'archivage' ? (
+              {onglet === 'complement' ? (
+                <section data-onglet-complement>
+                  <p className="plo-note">Les coordonnées montrées au propriétaire sur la page de sa demande de complément quand un envoi n’a pas pu aboutir
+                    (« Vos informations n’ont pas pu être transmises au service gestion. Réessayez dans quelques minutes, ou contactez-nous : … ») et sur la page
+                    d’un lien qui a déjà servi.</p>
+                  <div className="plo-grille">
+                    <label className="plo-champ" data-champ-contact="telephone">Téléphone de la gestion
+                      <input type="tel" inputMode="tel" autoComplete="off" maxLength={40} value={contact.telephone}
+                        onChange={(e) => { const v = e.target.value; setContact((c) => ({ ...c, telephone: v })); setMotif(null); setInfo(null); }} /></label>
+                    <label className="plo-champ" data-champ-contact="email">E-mail de la gestion
+                      <input type="email" inputMode="email" autoComplete="off" maxLength={254} value={contact.email} placeholder={lu.contactGestion?.emailParDefaut ?? ''}
+                        onChange={(e) => { const v = e.target.value; setContact((c) => ({ ...c, email: v })); setMotif(null); setInfo(null); }} /></label>
+                  </div>
+                  <p className="plo-muet plo-petit-texte" data-contact-defaut>{`Sans e-mail : l’adresse de la gestion${lu.contactGestion?.emailParDefaut ? ` (${lu.contactGestion.emailParDefaut})` : ''}. Sans téléphone : l’e-mail seul. Chaque enregistrement est gardé (date, auteur) ; le dernier vaut.`}</p>
+                  <p className="plo-muet plo-petit-texte" data-contact-saisi>{lu.contactGestion?.saisi
+                    ? `Dernier enregistrement le ${dateFr(lu.contactGestion.saisi.le.slice(0, 10))} par ${lu.contactGestion.saisi.par}.`
+                    : 'Jamais enregistré : la page montre l’e-mail de la gestion seulement.'}</p>
+                  {lu.contactGestion?.disponible === false && <p className="plo-alerte" role="status">Mise à jour de la base à appliquer (migration 561) : les coordonnées ne s’enregistrent pas encore.</p>}
+                </section>
+              ) : onglet === 'archivage' ? (
                 <section data-onglet-archivage>
                   <label className="plo-champ" data-champ-archivage>Archivage des fins de gestion (mois après la date de fin)
                     <input type="number" min={DELAI_MIN_MOIS} max={DELAI_MAX_MOIS} step={1} inputMode="numeric" value={delai}
@@ -385,7 +418,7 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
             {/* Apporteurs / Commissions : chaque ligne enregistre par son propre bouton — pas de « Enregistrer » global (il ne ferait rien). */}
             {!ONGLETS_SUIVI.includes(onglet) && (
               <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => { void enregistrer(); }}
-                disabled={envoi || lu === null || (onglet === 'archivage' ? lu.archivage?.disponible !== true : lu.manquantes.length > 0) || (onglet === 'baremes' && refusBareme !== null)} data-enregistrer-parametres>
+                disabled={envoi || lu === null || (onglet === 'complement' ? lu.contactGestion?.disponible !== true : onglet === 'archivage' ? lu.archivage?.disponible !== true : lu.manquantes.length > 0) || (onglet === 'baremes' && refusBareme !== null)} data-enregistrer-parametres>
                 {envoi ? 'Enregistrement…' : 'Enregistrer'}</button>
             )}
             {onglet === 'suivis' && piedSuivis !== null && (

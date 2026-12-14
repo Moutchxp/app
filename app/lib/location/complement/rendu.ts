@@ -25,7 +25,20 @@ export const MESSAGE_NEUTRE = 'Ce lien n’est plus valide. Contactez votre gest
  * 🔴 (Arno, 14/12/2026, (B)) « lien expiré ou déjà utilisé : page claire en français (« Ce lien n'est plus valide… contactez votre gestionnaire »), jamais
  * une erreur technique » — la même page pour tous les cas (rien n'est révélé du jeton), avec ce qu'il faut savoir.
  */
-export const AIDE_NEUTRE = 'Il a expiré, ou il a déjà servi : si vous avez déjà envoyé vos informations, elles nous sont bien parvenues. Pour en transmettre d’autres, votre gestionnaire peut vous envoyer un nouveau lien.';
+export const AIDE_NEUTRE = 'Il a expiré, ou il a déjà servi. Pour transmettre des informations, votre gestionnaire peut vous envoyer un nouveau lien.';
+/**
+ * 🔴🔴 (Arno, 15/12/2026) « Il faut un message de validation d'envoi et non un message d'erreur, sauf s'il s'agit d'une vraie erreur ; dans ce cas il faut le
+ * dire clairement, indiquer que les informations n'ont pas pu être transmises au service gestion et de nous contacter ou demander un nouveau lien. »
+ * L'aide de la page neutre ne dit plus « si vous avez déjà envoyé vos informations, elles nous sont bien parvenues » : le 14/12, elle l'a dit à un
+ * propriétaire dont la réponse n'avait PAS été enregistrée. Un lien qui a servi a désormais SA page (`pageDejaRecu`), avec la date de réception.
+ */
+export const MESSAGE_MERCI = 'Merci, vos informations ont bien été transmises au service gestion.';
+/** 🔴🔴 (Arno, 15/12/2026) le message d'un VRAI échec, mot pour mot (suivi des coordonnées de la gestion). */
+export const MESSAGE_ECHEC_ENVOI = 'Vos informations n’ont pas pu être transmises au service gestion. Réessayez dans quelques minutes, ou contactez-nous';
+export const MESSAGE_SAISIES_CONSERVEES = 'Vos saisies sont conservées ci-dessous.';
+export const MESSAGE_FICHIERS_A_REJOINDRE = 'Joignez de nouveau vos fichiers avant de renvoyer (un navigateur ne les garde pas).';
+export const MESSAGE_LIMITE = 'Trop de tentatives sur ce lien en peu de temps : réessayez dans quelques minutes.';
+export const MESSAGE_LIEN_DEJA_SERVI = 'Ce lien a déjà servi : il n’est plus valide pour un nouvel envoi.';
 
 /** Les valeurs déjà tapées par le propriétaire (renvoyées après un refus) et les messages par champ. */
 export interface Saisie { valeurs: Readonly<Record<string, string>>; erreurs: Readonly<Record<string, string>> }
@@ -152,6 +165,7 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-envoyer:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:3px}
 .cpl-piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .cpl-alerte{border:2px solid var(--color-svv-red);background:var(--color-svv-red-soft);border-radius:14px;padding:12px 16px;font-weight:700;margin:0 0 18px}
+.cpl-alerte p{margin:0}.cpl-alerte p+p{margin-top:8px;font-weight:600}.cpl-alerte a,.cpl-accueil a{color:inherit;text-decoration:underline;overflow-wrap:anywhere}
 .cpl-pied{margin-top:28px;font-size:.9rem;color:var(--color-svv-muted)}
 .cpl-pied form{display:inline}
 .cpl-lien-bouton{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
@@ -336,6 +350,8 @@ export interface DonneesFormulaire {
   alerte?: string | null;
   /** 🔴 (Arno, 14/12/2026) les pièces jointes sont en service (la 559) : un champ « fichier » sous chaque information qui en accepte une */
   pieces?: boolean;
+  /** 🔴🔴 (Arno, 15/12/2026) un VRAI échec d'envoi : le message et les coordonnées de la gestion, en tête ; les saisies sont rendues dans les champs */
+  echec?: { contact: { telephone: string | null; email: string | null } | null; fichiers: boolean } | null;
 }
 
 /** La page du propriétaire : accueil, blocs demandés VIDES, « Commentaires » toujours présent et vide, « Envoyer mes informations ». PUR. */
@@ -398,7 +414,8 @@ export function pageFormulaire(d: DonneesFormulaire): string {
   const commentaire = `<section class="cpl-bloc" data-bloc="commentaires"><h2>${numero(blocs.length)}Commentaires</h2>`
     + `<label class="cpl-champ" for="cpl-commentaire">Un mot pour votre gestionnaire (facultatif)<textarea id="cpl-commentaire" name="commentaire" maxlength="${COMMENTAIRE_MAX}">${echapper(d.commentaire ?? '')}</textarea></label></section>`;
   const piege = '<div class="cpl-piege" aria-hidden="true"><label>Site web<input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></div>';
-  const alerte = d.alerte ? `<p class="cpl-alerte" role="alert">${echapper(d.alerte)}</p>` : '';
+  const alerte = d.echec ? alerteEchecHtml(d.echec.contact, { saisiesConservees: true, fichiers: d.echec.fichiers })
+    : d.alerte ? `<p class="cpl-alerte" role="alert">${echapper(d.alerte)}</p>` : '';
   const pied = `<footer class="cpl-pied"><form method="post" action="${echapper(d.actionArret)}"><input type="hidden" name="csrf" value="${echapper(d.csrf)}">`
     + '<button type="submit" class="cpl-lien-bouton">Ne plus recevoir ces rappels</button></form></footer>';
   return page('Compléter votre dossier', `${alerte}${accueil}<form method="post" action="${echapper(d.action)}" novalidate${avecPieces ? ' enctype="multipart/form-data"' : ''}>`
@@ -407,8 +424,51 @@ export function pageFormulaire(d: DonneesFormulaire): string {
 }
 
 export function pageMerci(): string {
-  return page('Merci', '<section class="cpl-accueil"><p class="cpl-neutre">Merci, vos informations ont bien été transmises.</p>'
+  return page('Merci', `<section class="cpl-accueil" data-envoi-recu><p class="cpl-neutre">${echapper(MESSAGE_MERCI)}</p>`
     + '<p>Votre gestionnaire les reprend dans votre dossier. Un accusé de réception vous est envoyé par e-mail. Nous restons à votre disposition pour toute question.</p></section>');
+}
+
+/** La date d'une réception, à Paris : « le 14/12/2026 à 22h15 ». PUR. */
+export function dateReception(d: Date): string {
+  const p: Record<string, string> = {};
+  for (const x of new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d)) p[x.type] = x.value;
+  return `le ${p.day}/${p.month}/${p.year} à ${p.hour}h${p.minute}`;
+}
+
+/** Les coordonnées de la gestion, cliquables (téléphone, e-mail) ; aucune : « votre gestionnaire ». PUR. */
+export function contactHtml(c: { telephone: string | null; email: string | null } | null): string {
+  const morceaux: string[] = [];
+  if (c?.telephone) morceaux.push(`<a href="tel:${echapper(c.telephone.replace(/[^\d+]/g, ''))}" data-contact-telephone>${echapper(c.telephone)}</a>`);
+  if (c?.email) morceaux.push(`<a href="mailto:${echapper(c.email)}" data-contact-email>${echapper(c.email)}</a>`);
+  return morceaux.length === 0 ? 'votre gestionnaire' : morceaux.join(' — ');
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI A DÉJÀ SERVI — la confirmation, même quand le propriétaire recharge la page ou rouvre le lien du mail : la réponse est
+ * en base (le jeton ne se ferme qu'avec elle), et sa date. Le lien n'est plus valide pour un nouvel envoi. PUR.
+ */
+export function pageDejaRecu(recuLe: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Merci', `<section class="cpl-accueil" data-deja-recu><p class="cpl-neutre">${echapper(MESSAGE_MERCI)}</p>`
+    + (recuLe !== null ? `<p>Elles nous sont parvenues ${echapper(dateReception(recuLe))}.</p>` : '')
+    + `<p>${echapper(MESSAGE_LIEN_DEJA_SERVI)} Pour transmettre d’autres informations, contactez ${contactHtml(contact)}.</p></section>`);
+}
+
+/** 🔴🔴 (Arno, 15/12/2026) trop de tentatives en peu de temps : ce n'est ni une erreur du lien, ni un lien expiré — réessayer. PUR. */
+export function pageLimite(contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Réessayez dans quelques minutes', `<section class="cpl-accueil" data-limite><p class="cpl-neutre">${echapper(MESSAGE_LIMITE)}</p>`
+    + `<p>Si cela continue, contactez ${contactHtml(contact)}.</p></section>`);
+}
+
+/** Le bloc d'un VRAI échec d'envoi, en tête du formulaire rendu avec les saisies (ou seul, quand le formulaire ne peut pas être rendu). PUR. */
+export function alerteEchecHtml(contact: { telephone: string | null; email: string | null } | null, o: { saisiesConservees: boolean; fichiers: boolean }): string {
+  return `<div class="cpl-alerte" role="alert" data-echec-envoi><p>${echapper(MESSAGE_ECHEC_ENVOI)} : ${contactHtml(contact)}.</p>`
+    + (o.saisiesConservees ? `<p>${echapper(MESSAGE_SAISIES_CONSERVEES)}${o.fichiers ? ` ${echapper(MESSAGE_FICHIERS_A_REJOINDRE)}` : ''}</p>` : '') + '</div>';
+}
+
+/** 🔴🔴 (Arno, 15/12/2026) un échec quand le formulaire ne peut pas être rendu (le lien n'a pas pu être relu) : le message, seul. PUR. */
+export function pageEchec(contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Envoi impossible', alerteEchecHtml(contact, { saisiesConservees: false, fichiers: false }));
 }
 
 /**

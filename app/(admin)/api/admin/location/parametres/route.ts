@@ -5,6 +5,7 @@ import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import {
   ajouterVersionBareme, corrigerVersionBareme, enregistrerDestinataires, lireParametresLocation,
 } from '../../../../../lib/location/parametresLocationRepo';
+import { enregistrerContactGestion } from '../../../../../lib/location/complement/contactGestionRepo';
 
 /**
  * /api/admin/location/parametres — L'ESPACE « PARAMÈTRES LOCATION » (roue crantée de l'accueil) (Arno, 21/10/2026).
@@ -13,7 +14,8 @@ import {
  *         baux qui les utilisent), la date du jour à Paris, ce qui manque en base.
  *   POST `{ action: 'destinataires', liste }` : une NOUVELLE version de la liste (la précédente reste en base) ;
  *        `{ action: 'bareme', depuis, tresTendue, tendue, autre, etatDesLieux, source? }` : une NOUVELLE version du barème ;
- *        `{ action: 'corriger-bareme', id, … }` : corrige une version FUTURE jamais utilisée (sinon refus — aussi en base).
+ *        `{ action: 'corriger-bareme', id, … }` : corrige une version FUTURE jamais utilisée (sinon refus — aussi en base) ;
+ *        `{ action: 'complement-contact', telephone, email }` : 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (561, ajout seul).
  */
 export const runtime = 'nodejs';
 
@@ -50,6 +52,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(await enregistrerDestinataires(corps.liste, auteur, sorte), { headers: ENTETES });
     }
     if (corps.action === 'bareme') return Response.json(await ajouterVersionBareme(corps, auteur), { headers: ENTETES });
+    if (corps.action === 'complement-contact') return Response.json(await enregistrerContactGestion(corps, auteur), { headers: ENTETES });
     if (corps.action === 'corriger-bareme') {
       const id = typeof corps.id === 'number' && Number.isSafeInteger(corps.id) && corps.id > 0 ? corps.id : null;
       if (id === null) return Response.json({ etat: 'refus', motif: 'Demande incomplète : la version manque.' }, { status: 400, headers: ENTETES });

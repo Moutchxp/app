@@ -3,6 +3,7 @@ import { genererJeton, signerCsrf } from './jeton';
 import { afficher, envoyer, type DepsPage } from './pagePublique';
 import type { LecturePublique, PieceDeposee } from './publicRepo';
 import { PIECE_MAX_OCTETS } from './pieces';
+import { MESSAGE_ECHEC_ENVOI, MESSAGE_FICHIERS_A_REJOINDRE, MESSAGE_NEUTRE } from './rendu';
 
 /**
  * 🔴🔴 Arno (14/12/2026) — « pouvoir, s'il le souhaite, joindre le fichier AGO via le formulaire ; il faut faire la même chose pour les taxes foncières, la
@@ -74,15 +75,18 @@ describe('🔴 le formulaire : un champ « fichier » sous chaque information qu
     // le libellé PNO d'Arno
     expect(html).toContain('Date anniversaire (échéance) du contrat PNO');
   });
-  it('sans la 559 : aucun champ « fichier », le formulaire d’avant (urlencoded) ; un envoi avec fichiers : la page neutre, comme avant', async () => {
+  // 🔴🔴 (Arno, 15/12/2026) un envoi avec fichiers sans la 559, pour un lien VALABLE : un vrai échec, dit (jamais « Ce lien n'est plus valide ») ; rien de déposé
+  it('sans la 559 : aucun champ « fichier », le formulaire d’avant (urlencoded) ; un envoi avec fichiers : le message d’échec, rien de déposé', async () => {
     const f = fausses({ pieces: false });
     const html = await (await afficher(get(`/complement/${f.jeton}`), f.jeton, f.deps)).text();
     expect(html).not.toContain('name="piece_');
     expect(html).not.toContain('enctype="multipart/form-data"');
     const csrf = signerCsrf(f.empreinte, 1_800_000_000_000);
     const r = await envoyer(await avecLongueur(envoi(`/complement/${f.jeton}`, { csrf, ...VALEURS }, [])), f.jeton, f.deps);
-    expect(r.status).toBe(404);
+    const h = await r.text();
+    expect([r.status, h.includes(MESSAGE_ECHEC_ENVOI), h.includes(MESSAGE_NEUTRE)]).toEqual([200, true, false]);
     expect(f.depots).toEqual([]);
+    expect(f.journal).toContain('envoi:echec_forme');
   });
 });
 
@@ -121,13 +125,16 @@ describe('🔴 l’envoi avec fichiers', () => {
     expect([f.stockes, f.depots]).toEqual([[], []]);
     expect(f.journal).toContain('envoi:refus_valeur');
   });
-  it('un fichier pour une information NON demandée : la page neutre, rien n’est gardé', async () => {
+  // 🔴🔴 (Arno, 15/12/2026) un fichier pour une information que la demande ne porte pas, lien VALABLE : un vrai échec (formulaire et demande en désaccord)
+  it('un fichier pour une information NON demandée : le message d’échec, rien n’est gardé, l’échec journalisé', async () => {
     const f = fausses();
     const csrf = signerCsrf(f.empreinte, 1_800_000_000_000);
     const r = await envoyer(await avecLongueur(envoi(`/complement/${f.jeton}`, { csrf, surfaceM2: '19' }, [{ nom: 'piece_surfaceM2', fichier: 'plan.pdf', octets: PDF }])), f.jeton, f.deps);
-    expect(r.status).toBe(404);
+    const h = await r.text();
+    expect([r.status, h.includes(MESSAGE_ECHEC_ENVOI), h.includes(MESSAGE_FICHIERS_A_REJOINDRE)]).toEqual([200, true, true]);
+    expect(h).toContain('value="19"');
     expect([f.stockes, f.depots]).toEqual([[], []]);
-    expect(f.journal).toContain('envoi:refus_champ');
+    expect(f.journal).toContain('envoi:echec_piece');
   });
   it('trop lourd pour un seul envoi (plus de 100 Mo déclarés) : rien n’est lu, le formulaire revient avec la raison', async () => {
     const f = fausses();
@@ -140,13 +147,37 @@ describe('🔴 l’envoi avec fichiers', () => {
     const panne = fausses({ stockage: 'panne' });
     const csrf = signerCsrf(panne.empreinte, 1_800_000_000_000);
     const r = await envoyer(await avecLongueur(envoi(`/complement/${panne.jeton}`, { csrf, ...VALEURS }, [{ nom: 'piece_derniereAg', fichier: 'pv.pdf', octets: PDF }])), panne.jeton, panne.deps);
-    expect(await r.text()).toContain('Vos fichiers n’ont pas pu être reçus (incident de notre côté) : rien n’a été envoyé.');
+    // 🔴🔴 (Arno, 15/12/2026) le message d'un vrai échec, les saisies rendues, les fichiers à rejoindre ; l'échec journalisé
+    const h = await r.text();
+    expect([h.includes(MESSAGE_ECHEC_ENVOI), h.includes(MESSAGE_FICHIERS_A_REJOINDRE), h.includes('value="1234"')]).toEqual([true, true, true]);
+    expect(panne.journal).toContain('envoi:echec_stockage');
     expect(panne.depots).toEqual([]);
     const refus = fausses({ depot: 'refus' });
     const csrf2 = signerCsrf(refus.empreinte, 1_800_000_000_000);
     const r2 = await envoyer(await avecLongueur(envoi(`/complement/${refus.jeton}`, { csrf: csrf2, ...VALEURS }, [{ nom: 'piece_derniereAg', fichier: 'pv.pdf', octets: PDF }])), refus.jeton, refus.deps);
-    expect(r2.status).toBe(404);
+    expect([r2.status, (await r2.text()).includes(MESSAGE_ECHEC_ENVOI)]).toEqual([200, true]);
+    expect(refus.journal).toContain('envoi:echec_depot');
     expect(refus.effaces).toEqual(['location/complements/entrantes/00000000-0000-4000-8000-000000000001.pdf']);
+  });
+  it('🔴🔴 (Arno, 15/12/2026) le dépôt LÈVE une erreur (base injoignable, délai dépassé) : les fichiers posés sont effacés, le message d’échec, jamais la page neutre', async () => {
+    const f = fausses();
+    const enPanne = { ...f.deps, deposerAvecPieces: vi.fn(async () => { throw new Error('canceling statement due to statement timeout'); }) };
+    const r = await envoyer(await avecLongueur(envoi(`/complement/${f.jeton}`, { csrf: signerCsrf(f.empreinte, 1_800_000_000_000), ...VALEURS },
+      [{ nom: 'piece_derniereAg', fichier: 'pv.pdf', octets: PDF }])), f.jeton, enPanne);
+    const h = await r.text();
+    expect([r.status, h.includes(MESSAGE_ECHEC_ENVOI), h.includes(MESSAGE_NEUTRE)]).toEqual([200, true, false]);
+    expect(f.effaces).toHaveLength(1);
+    expect(f.journal).toContain('envoi:echec_depot');
+  });
+  it('🔴🔴 (Arno, 15/12/2026) un envoi avec fichiers SANS taille annoncée (un relais qui le transmet par morceaux) : lu, borné, accepté — plus jamais refusé pour cela', async () => {
+    const f = fausses();
+    const brut = envoi(`/complement/${f.jeton}`, { csrf: signerCsrf(f.empreinte, 1_800_000_000_000), ...VALEURS }, [{ nom: 'piece_derniereAg', fichier: 'pv.pdf', octets: PDF }]);
+    const corps = new Uint8Array(await brut.arrayBuffer());
+    const sansLongueur = new Request(brut.url, { method: 'POST', body: corps, headers: { host: HOTE, origin: `https://${HOTE}`, 'content-type': brut.headers.get('content-type')! } });
+    expect(sansLongueur.headers.get('content-length')).toBeNull();
+    const r = await envoyer(sansLongueur, f.jeton, f.deps);
+    expect([r.status, (await r.text()).includes('vos informations ont bien été transmises')]).toEqual([200, true]);
+    expect(f.depots).toHaveLength(1);
   });
 });
 

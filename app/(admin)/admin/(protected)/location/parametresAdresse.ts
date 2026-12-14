@@ -9,7 +9,7 @@ export const PARAM_PAGE = 'onglet';
 export const OUTILS_SUIVI = '/admin/location/outils';
 export const PAGE_PARAMETRES = '/admin/location/outils/parametres';
 // 🔴🔴 (Arno, 03/12/2026) « entretiens » (l'ancien onglet « Rappels d'entretien ») reste LU pour que l'ancienne adresse marche : il redirige vers « Suivis »
-export const ONGLETS_PARAMETRES = ['destinataires', 'baremes', 'archivage', 'apporteurs', 'commissions', 'indices', 'entretiens', 'suivis'] as const;
+export const ONGLETS_PARAMETRES = ['destinataires', 'baremes', 'archivage', 'complement', 'apporteurs', 'commissions', 'indices', 'entretiens', 'suivis'] as const;
 export type OngletParametres = (typeof ONGLETS_PARAMETRES)[number];
 
 /**
