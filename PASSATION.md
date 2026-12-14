@@ -18,7 +18,8 @@
 > § 6 ; puis à midi, sa suite : les biens importés n'étaient plus « complets » à tort, les mails et réponses du complément dans l'historique du bien
 > (migration 558), et les pièces jointes (AGO, taxe foncière, PNO, entretiens) arrêtées à l'étape 0 bis, en attente d'Arno ; puis l'après-midi, un seul
 > état des relances par ligne, et les pièces jointes du complément codées sur les réponses d'Arno (migration 559) — § 2, § 3 et § 6 ; puis vers 14h40, le
-> bouton « Faire une demande de complément propriétaire » sur la fiche du bien et sur « Modifier le bien » (Location) — § 3 et § 6). Entre le 05/12 et
+> bouton « Faire une demande de complément propriétaire » sur la fiche du bien et sur « Modifier le bien » (Location) — § 3 et § 6 ; puis vers 15h, ce
+> bouton sur la ligne du titre de « Modifier le bien », et « + RDV / Tâche » lisible au survol et en sombre (Gestion) — § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -1190,7 +1191,7 @@ doivent être classées d'office dans le cloud, à leur place respective et à l
   annuel. Recette : le chemin et le nom dans la boîte /admin/recette. Données d'essai : demande **303** (bien _TEST 781, auteur « Essai _TEST (Claude
   Code, recette) », mails simulés sauf l'accusé et la notification de recette), pièces 1 et 2, validée et classée (PNO 2027-03-15, taxe foncière 2025).
 
-### Fin d'après-midi du 14/12/2026 — « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (Location)
+### 14/12/2026, 14h40 — « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (Location)
 
 Arno, mot pour mot : « Il faut que tu m'intègres le bouton [« Faire une demande de complément propriétaire », celui de l'écran Compléments
 propriétaires] dans les écrans [fiche du bien et Modifier le bien] pour que l'on puisse faire la demande depuis la fiche bien. » **`127a853c`**, aucune
@@ -1215,7 +1216,26 @@ migration :
 - **Deux constats laissés tels quels (« rien d'autre ne bouge »), à soumettre à Arno** : ① au survol, « + RDV / Tâche » de la fiche prend le fond gris
   clair des boutons d'en-tête (#f3f4f6) avec son écriture blanche : le libellé disparaît presque (capture `11-observation-survol-rdv-tache.png`) —
   défaut d'avant ce lot ; ② en sombre, « + RDV / Tâche » garde l'écriture blanche sur le rouge clair (2,8:1), alors que le nouveau bouton a l'encre
-  foncée de l'écran Compléments. Correction possible des deux, une ligne chacune, si Arno le veut.
+  foncée de l'écran Compléments. Correction possible des deux, une ligne chacune, si Arno le veut. → **Arno : « OUI, corrige les deux »** ; fait à
+  15h (`58f7b223`, ci-dessous).
+
+### 14/12/2026, 15h — le bouton sur la ligne du titre de « Modifier le bien » ; « + RDV / Tâche » lisible (Location, Gestion)
+
+- **`3751dee4` — le bouton à droite du titre.** Arno, mot pour mot : « déplacer le bouton [« Faire une demande de complément propriétaire »] justifié à
+  droite de la ligne de titre "Modifier le bien". On va gagner de l'espace en hauteur. » L'en-tête commun des pages de la Location (`EnTeteLocation`,
+  `commun.tsx`, cinq écrans) gagne une action FACULTATIVE sur la ligne du titre (`actionTitre`) : `.loc-titre-ligne` (titre puis action, `margin-left:auto`),
+  le sous-titre dessous sur toute la largeur ; à 640 px et moins, l'action passe sous le titre en pleine largeur (10 px avant le sous-titre). ≠ `actions`
+  (à droite du bloc titre + sous-titre : avec le long sous-titre de « Modifier le bien », le bouton serait retombé dessous). Sans `actionTitre`, le rendu
+  est identique à l'octet (épreuve `EnTeteLocationActionTitre`). « Modifier le bien » (page Gestion et Location) y met son bouton ; sa ligne à part
+  disparaît. Hauteur de l'en-tête jusqu'au premier bloc (bien _TEST 781) : **238 → 157 px** sur ordinateur, **287 → 261 px** à 390 px.
+- **`58f7b223` — « + RDV / Tâche » lisible.** Arno, à mes deux questions : « OUI, corrige les deux (sans rien changer d'autre) » — au survol, texte
+  lisible comme les autres boutons principaux ; en sombre, la règle de couleurs de « Faire une demande de complément propriétaire » ; le style commun des
+  boutons principaux, aucune couleur en dur. Une règle de l'en-tête de la fiche (`Annuaire.tsx`), pour ses boutons PRINCIPAUX enfants DIRECTS
+  (`.ann-tete-actions > .svv-btn.svv-btn-primary:not(:disabled)`) : écriture `--color-svv-surface`, survol `--color-svv-red-dark`. Enfants directs, parce
+  que la fenêtre de tâche (`FenetreTache`) s'ouvre DANS l'en-tête, sans portail : ses boutons ne sont pas touchés (épreuve). La feuille du bouton
+  (`CSS_BOUTON`) n'écrit toujours aucune couleur (règle du 10/12). « Faire une demande… » passe par cette même règle (ses deux règles à lui retirées,
+  rendu vérifié identique). Contrastes à l'écran : survol en clair **1,1 → 10,4** ; en sombre, repos **2,8 → 5,7**, survol rouge **7,0** (avant : un
+  fond gris foncé). Les autres boutons d'en-tête (à contour) gardent leur survol gris.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -1577,9 +1597,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 14h40)
+### Dépôt (14/12/2026, 15h10)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`127a853c`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`58f7b223`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1605,9 +1625,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     l'historique du bien, migration 558 (§ 3) ; `c91a0278`, leur passation ;
   - `52c1cd8a`, `3d361d88` (14/12, après-midi) : un seul état des relances ; les pièces jointes du complément, migration 559 (§ 3) ; `a325c83d`, leur
     passation ;
-  - `127a853c` (14/12, fin d'après-midi) : « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (§ 3) ;
+  - `127a853c` (14/12, 14h40) : « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (§ 3) ; `84ea5bb7`, sa
+    passation ;
+  - `3751dee4`, `58f7b223` (14/12, 15h) : le bouton sur la ligne du titre de « Modifier le bien » ; « + RDV / Tâche » lisible au survol et en sombre (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **49 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **52 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1857,6 +1879,18 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` : **VERT** — Turbopack 53 s, webpack 77 s, migrations rejouées 10 s, la 559 deux fois (`.captures/verif-build/2026-12-14-1323-*`).
   `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
 
+### Contrôles de 15h (`3751dee4` : le bouton sur la ligne du titre ; `58f7b223` : « + RDV / Tâche » lisible)
+
+- `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 168 fichiers, 31 783 tests réussis, 21 ignorés**, 0 erreur de type
+  (`.captures/complement-a-tout-moment/npm-test-ligne-titre.log`, `npm-test-rdv.log`). Épreuves : `EnTeteLocationActionTitre` (rendu d'avant à
+  l'identique sans `actionTitre`), `ModifierFicheBien` (le bouton dans la ligne du titre, le sous-titre après, plus de ligne à lui), `boutonRdvTacheRouge`
+  (la règle, des jetons, enfant direct, la fenêtre de tâche épargnée), `BoutonComplementProprietaire`. Aucun itest lancé.
+- À l'écran, en LECTURE SEULE (aucune requête autre que GET) : `12-ligne-titre-rdv.mjs avant | apres-titre | apres` (sorties `12-*.sortie.txt`,
+  captures `12-avant-*` et `12-apres-*` : « Modifier le bien » Gestion et Location, et « + RDV / Tâche » au repos et au survol, ordinateur et 390 px,
+  clair et sombre, contrastes calculés) ; puis `11-apres-bouton.mjs fiche` rejoué : « Faire une demande… » de la fiche inchangé.
+- `npm run verif:build` : **VERT** — Turbopack 52 s, webpack 76 s, migrations rejouées 10 s (`.captures/verif-build/2026-12-14-1507-*`).
+  `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
+
 ### Contrôles du bouton de la fiche et de « Modifier le bien » (`127a853c`)
 
 - `npm test` (types puis épreuves) VERT avant le commit : **2 167 fichiers, 31 779 tests réussis, 21 ignorés**, 0 erreur de type
@@ -1935,8 +1969,10 @@ Après la mise en production du 13/12 :
   sur la nouvelle fonction par la migration elle-même. À savoir : en production, le rangement écrit vraiment dans le Drive (à la validation) ; un bien
   sans dossier Drive dans l'arborescence le dit (« rangement prévu : … ») et « Ranger de nouveau » le reprend. Les cinq questions du midi sont
   RÉPONDUES (Arno, 14/12) et codées (§ 3).
-- **`127a853c` (le bouton sur la fiche et « Modifier le bien »)** : push et mise en production quand Arno le décide ; **aucune migration**. Deux
-  questions à Arno sur « + RDV / Tâche » (§ 3 : son survol gris qui efface le libellé ; son écriture blanche en sombre) — rien n'est changé sans lui.
+- **`127a853c` (le bouton sur la fiche et « Modifier le bien »)** : push et mise en production quand Arno le décide ; **aucune migration**. Les deux
+  questions sur « + RDV / Tâche » sont RÉPONDUES (« OUI, corrige les deux ») et corrigées (`58f7b223`).
+- **`3751dee4`, `58f7b223` (15h)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir : `EnTeteLocation` accepte
+  désormais `actionTitre` (une action sur la ligne du titre) ; en sombre, les boutons principaux de l'en-tête de la fiche ont l'encre foncée.
 - **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
   --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
   `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
