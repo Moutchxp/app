@@ -28,7 +28,8 @@
 > la ligne « Copropriété › Syndic » du résumé de la fiche alignée sur le syndic de la copropriété (Gestion), et la copie gestion@ retirée de la
 > notification d'une réponse du propriétaire (Location) ; puis dans la nuit, le bloc AGO — la dernière et la prochaine AGO (si elle est connue),
 > la date connue de la COPROPRIÉTÉ en tête du bloc — et la notification sans doublon pour une demande sans créateur (Location) ; enfin les notes
-> « sur la fiche : … » retirées des cases AGO du sélecteur (Location) — § 2, § 3 et § 6).
+> « sur la fiche : … » retirées des cases AGO du sélecteur (Location) — § 2, § 3 et § 6) ; puis à 21h46, la MISE EN PRODUCTION de `5f96cfc8`
+> (migrations 555 à 560, lancée par Arno) — § 5.6 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -127,6 +128,7 @@ Repères techniques :
 - Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026, le soir) : **560**, `560_location_complement_pieces_ago_decompte.sql`
   (la 558 et la 559 le même jour ; la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **561**. La garde `migrationsEnAttente.test.ts`
   énumère les migrations à venir : l'étendre à chaque nouvelle.
+- **En production : jusqu'à la 560**, depuis le 14/12/2026 à 21h45 (`5f96cfc8`, § 6) ; la 525 (fichier `361_…` de `db/migrations-en-attente`) reste en attente.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -1726,7 +1728,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - 06/12 : `ba136e93` (migrations jusqu'à 553 ; un premier passage, `2ed1ee66`, avait échoué à la 553 sans bascule, après avoir posé
   la 552) — `docs/MISE_EN_PROD_2026-12.md`.
 - 07/12 : `53e1db9d` (migration 554) — `docs/MISE_EN_PROD_2026-12-07.md`.
-- 13/12 : **`a9031490`** (aucune migration) : **dernière mise en production** — § 6, « Production ».
+- 13/12 : `a9031490` (aucune migration).
+- 14/12 : **`5f96cfc8`** (migrations 555 à 560, les 76 commits depuis `a9031490`) : **dernière mise en production** — § 6, « Production ».
 - Les lignes qui suivent datent du 05/12 et n'ont pas été relues depuis : ce qui en a été fait le 06/12 et le 07/12 se lit dans
   les deux documents ci-dessus.
 - Au 05/12, GitHub avait reçu jusqu'à `0e5f49a7`, avec les migrations 541-551.
@@ -1739,7 +1742,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - Restaient à décider au 02/12 :
   - relecture des modèles de mails des quatre suivis AVANT d'allumer un interrupteur en production ;
   - saisie des dates PNO par l'équipe ;
-  - script 12 du bail 542 — **jamais lancé** (vérifié le 11/12 et le 13/12 : aucun journal) ;
+  - script 12 du bail 542 — **jamais lancé** (vérifié le 11/12, le 13/12 et le 14/12 : aucun journal) ;
   - `8-rattrapage-honoraires-suivi.sh --appliquer` ;
   - classement des mails Monga « À classer ».
 - 🔴 **À la prochaine mise en production (Arno, 05/12/2026)** : le contrôle des **surfaces mal enregistrées**, en **lecture seule**, sur la production.
@@ -1813,93 +1816,44 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, fin de soirée)
+### Dépôt (14/12/2026, après la mise en production de 21h46)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`951b7596`**.
-- `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
-  le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
-- **Commits NON POUSSÉS** :
-  - `b0ff90ed` (13/12, après-midi) : Historique des événements, chaque événement clôturé sur une ligne, dépliable (§ 3) ; `baea24db`, sa passation ;
-  - `0fb40550`, `bde7e035`, `fc273471`, `5a6c2e48` (13/12, fin d'après-midi) : « Événement(s) en cours », doublon retiré, historique replié,
-    réouverture en tête (§ 3) ; `ddf16eec`, leur passation ;
-  - `a5e85b67` (13/12, soir) : la fiche se pose sur l'événement rouvert (§ 3) ;
-  - `9c36c3db`, `60d29602`, `3f3f86cd` (13/12, soir, dossier ROFFI) : annexes, champ « Gestion », mois de comptage (§ 3) ; `cf20750b`, leur passation ;
-  - `849eefc8` (13/12, fin de soirée) : le taux de gestion visible et modifiable sur chaque fiche de bien — **avec la migration 555** (§ 3) ;
-    `2ae28905`, sa passation ; `46c13c56`, la passation de ROFFI appliqué en production à 18h46 ;
-  - `80e0c5a6`, `ca7d290e`, `c15286a7` (13/12, soirée) : les modifications des collègues signalées au créateur — **avec la migration 556**
-    (§ 3) ; `c584a9c9`, leur passation ;
-  - `083b3e21` (13/12, 21h) : le champ heure commun et son bouton « Maintenant » (§ 3) ; `805f1dce`, sa passation ;
-  - `467ba0bd` (13/12, 21h30) : le point « Échange téléphonique » — **avec la migration 557** (§ 3) ; `e83b6df7`, sa passation ;
-  - `62fdeb93` (13/12, nuit) : « Nouveau bien » — taux de gestion et base obligatoires dès « En gestion » (§ 3) ; `b2e9bb30`, sa passation ;
-  - `9f849d0b`, `cabfbb96`, `e58a8eeb`, `dfe42ea7`, `fbe8fee3` (nuit du 13 au 14/12) : « Nouveau bien » — copropriétaire non client sur place,
-    anti-doublon, défilement, mandat de gestion obligatoire et une seule date, base de calcul alignée (§ 3) ; `c37dff66`, leur passation ;
-  - `01e9a931`, `f839cc0b`, `6b6b4207` (14/12, matin) : contacts syndic — « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée,
-    puce creuse pour la copropriété (§ 3) ; `e6a76e3f`, leur passation ;
-  - `e58c9d16`, `d623101c`, `47fae99c`, `e944b667`, `1bb0a2e7` (14/12, fin de matinée) : « Complément propriétaire » à tout moment — sélecteur,
-    bouton de la fiche, écran Compléments, provenance et paire de la taxe foncière, « Redemander » (§ 3) ; `687f99f0`, leur passation ;
-  - `31b66802`, `ca8096c4` (14/12, midi) : les biens importés ne sont plus « complets » à tort ; les mails et réponses du complément dans
-    l'historique du bien, migration 558 (§ 3) ; `c91a0278`, leur passation ;
-  - `52c1cd8a`, `3d361d88` (14/12, après-midi) : un seul état des relances ; les pièces jointes du complément, migration 559 (§ 3) ; `a325c83d`, leur
-    passation ;
-  - `127a853c` (14/12, 14h40) : « Faire une demande de complément propriétaire » sur la fiche du bien et « Modifier le bien » (§ 3) ; `84ea5bb7`, sa
-    passation ;
-  - `3751dee4`, `58f7b223` (14/12, 15h) : le bouton sur la ligne du titre de « Modifier le bien » ; « + RDV / Tâche » lisible au survol et en sombre (§ 3) ;
-    `4429424c`, leur passation ;
-  - `586d9006` (14/12, 15h45) : le champ heure commun propose 07 à 21 et les quarts d'heure (§ 3) ; `5b3c55e7`, sa passation ;
-  - `f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (14/12, vers 17h) : la fenêtre d'un champ heure grisé ne s'ouvre plus ; chaque manque du complément
-    demandable (digicode par entrée, entretien) ; le bloc « Assemblée générale (AGO) » ; le bloc « Demande de décompte de charges annuelle » (§ 3) — sans
-    migration ; `05743a1a`, leur passation ;
-  - `6a19d2fb`, `565f7a97`, `366f5125`, `5d4ca496`, `75d97799` (14/12, le soir) : le décompte rattaché aux 20 % ; le lien du complément fiabilisé ; les pièces de
-    l'AGO et du décompte acceptées au dépôt — **avec la migration 560** ; le récapitulatif à la boîte générale ; le syndic de « Modifier » (§ 3) ;
-    `ee7e708b`, leur passation ;
-  - `b334a855` (14/12, fin de soirée) : « Copropriété › Syndic » du résumé de la fiche = le syndic de la copropriété (§ 3) — sans migration ;
-    `e956df59`, sa passation ;
-  - `61486c07` (14/12, fin de soirée) : la notification d'une réponse du propriétaire part sans copie à gestion@ (§ 3) — sans migration ;
-    `4fe7a78a`, sa passation ;
-  - `57200029`, `27e391cf` (nuit du 14/12) : le bloc AGO (deux cases, date connue de la copropriété) ; la notification sans doublon (§ 3) — sans migration ;
-    `cec1da8f`, leur passation ;
-  - `951b7596` (nuit du 14/12) : les notes « sur la fiche : … » retirées des cases AGO du sélecteur (§ 3) — sans migration ;
-  - le commit `docs(passation)` de ce fichier.
-- Soit **74 commits en avance** sur `origin/main`, ce fichier compris.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`5f96cfc8`**.
+- `origin/main` = **`5f96cfc8`** : Arno a poussé le 14/12 les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés
+  au § 3), puis les a mis en production le même soir (§ 6, « Production »). Plus rien n'attend de mise en production.
+- Soit **1 commit en avance** sur `origin/main` : ce fichier.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
-### Production (mise en production du 13/12/2026, lancée par Arno)
+### Production (mise en production du 14/12/2026, lancée par Arno)
 
-- **`a9031490` en service depuis le 13/12/2026 à 10h51** (bascule de `current` à 10h50:39). Version d'avant : `53e1db9d` (07/12).
-  Elle emporte les 32 commits depuis `53e1db9d`, dont la relève à connexion IMAP gardée (`9a42be69`), les lots « événements » du 10 et
-  du 11/12, et la ligne du propriétaire dans le suivi des préavis.
-- **Aucune migration** : la production est à la **554** (registre : 548 lignes dont 4 écartées). 541-551 posées le 04/12 (`0e5f49a7`),
-  552 le 06/12 (`2ed1ee66`, premier passage), 553 le 06/12 (`ba136e93`), 554 le 07/12 (`53e1db9d`).
+- **`5f96cfc8` en service depuis le 14/12/2026 à 21h46** (bascule à 21h46:07, « MISE À JOUR RÉUSSIE » à 21h46:38). Version d'avant : `a9031490`
+  (13/12, 10h51). Elle emporte les 76 commits depuis `a9031490` : Historique des événements et « Événement(s) en cours », dossier ROFFI (affichages),
+  taux de gestion sur la fiche et à la création, nouveautés des collègues, « Échange téléphonique », champ heure commun, « Nouveau bien »
+  (copropriétaire non client, mandat obligatoire), contacts « Syndic / Immeuble », le complément propriétaire « à tout moment » (pièces jointes, blocs
+  AGO et décompte, récapitulatif à gestion@ classé sur le bien), le syndic de la copropriété dans le résumé et « Modifier » (§ 3).
+- **Migrations 555 à 560 appliquées dans l'ordre à 21h45:26** (34 à 46 ms chacune), inscrites par `5f96cfc8` : la production est à la **560**
+  (registre : **554 lignes dont 4 écartées**). 541-551 le 04/12 (`0e5f49a7`), 552 et 553 le 06/12, 554 le 07/12 (`53e1db9d`).
 - **La 525 reste en attente** : c'est le fichier `db/migrations-en-attente/361_permis_emprise_numero_reveil.sql`, dossier que l'outil ne lit
-  pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière
-  appliquée (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (558 ou plus : la 555, la 556 et
-  la 557 sont prises — taux de gestion du bien `849eefc8`, nouveautés des collègues `80e0c5a6`, « Échange téléphonique » `467ba0bd` — recette
-  seulement).
-- **Correction de données ROFFI appliquée par Arno le 13/12/2026 à 18h46** (`13-roffi.sh --appliquer --copie-taux`, après la sauvegarde de 18h29
-  par `1b-sauvegarde-avant-correction.sh`) : entrée en gestion du bien 450 comptée au 01/12/2026 ; taux du bail 553 à 4,16 % HT (conditions
-  n° 27) ; copie de la ligne 865 à 4,16 (§ 3).
-- Déroulé, avec les scripts `.captures/maj/1-` à `6-` réalignés le 11/12 sur `a9031490` (versions du 02/12 : `.captures/maj/avant-a9031490/`) :
-  1-sauvegarde (10h31, réussie) ; 2-push (rien à envoyer) ; 3-essai (10h40 : aucune migration nouvelle, `53e1db9d` en service, ESSAI
-  RÉUSSI) ; 4-appliquer (10h46 → 10h51 : MISE À JOUR RÉUSSIE, golden 11/11, pages en 200, surveillance : 19 contrôles OK) ; 5-verifier (11h02).
-- **5-verifier, 11h02 : un seul « KO », et il était FAUX.** Sa section 3 bis (la relève) lisait le journal avec une date que `journalctl`
-  refuse (§ 5.7, piège 21) et comptait l'erreur comme « 0 ligne ». Tous ses autres contrôles sont conformes (rejoués sur ses fichiers de
-  section) ; ceux qui ne s'affichent qu'à l'écran (pages, `/api/sante`, en-têtes) : aucun autre KO, d'après Arno.
-- **La relève est saine** : contrôle en lecture seule `.captures/maj/0-controle-releve-lecture-seule.sh`, lancé par Arno à 11h40 (sortie
-  `.captures/maj/0-controle-releve-2026-12-13-1140.txt`). Elle tourne depuis `releases/a9031490…`, a démarré avec le nouveau programme
-  (« connexion IMAP : UNE seule ») et n'a ouvert qu'une connexion IMAP en 50 minutes.
-- **`5-verifier.sh` corrigé le 13/12** : date convertie par `date -d`, erreur de lecture du journal affichée, dossier de la relève vérifié,
-  toute la sortie gardée dans `.captures/maj/5-verifier-<date>.txt`. Version d'avant : `.captures/maj/avant-correction-2026-12-13/`. Éprouvé
-  sur un banc local à fausses commandes (relève saine, journal illisible, ancien dossier, ligne absente).
-- **Relancé par Arno à 12h12 : « ÉTAPE E RÉUSSIE », 85 OK, aucun KO** (journal complet : `.captures/maj/5-verifier-2026-12-13-1212.txt`).
-  La relève y tourne depuis `releases/a9031490…` avec le nouveau programme : 2 ouvertures de session IMAP depuis son démarrage de 10h50
-  (1 à 11h40), aucun redémarrage.
-- **N'est PAS en production** : `b0ff90ed` (13/12, après-midi — Historique des événements, une ligne par événement clôturé), ni les quatre
-  commits de fin d'après-midi (`0fb40550` à `5a6c2e48` — « Événement(s) en cours », doublon retiré, historique replié, réouverture en tête),
-  ni ceux du soir (`a5e85b67` — la pose après « Rouvrir » ; `9c36c3db`, `60d29602`, `3f3f86cd` — dossier ROFFI) ; aucune migration pour eux.
-  Ni `849eefc8` (taux de gestion sur la fiche — migration 555), ni `80e0c5a6`, `ca7d290e`, `c15286a7` (nouveautés des collègues — migration
-  556), ni `083b3e21` (champ heure commun — aucune migration), ni `467ba0bd` (« Échange téléphonique » — migration 557), ni `62fdeb93` (taux obligatoire à la création — aucune migration), ni `9f849d0b` à `fbe8fee3` (copropriétaire non client, doublon, défilement,
-  mandat obligatoire, base de calcul — aucune migration). Ni les passations. Les corrections de DONNÉES de ROFFI (§ 3) ne dépendent pas de ces commits : le comptage par date corrigée existe déjà en production.
+  pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière appliquée
+  (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (**561** ou plus).
+- **Déroulé** (scripts `.captures/maj/1-` à `6-` réalignés le 14/12 sur `5f96cfc8` ; versions d'avant : `.captures/maj/avant-5f96cfc8/`) :
+  - répétition sur une copie de la production (`.captures/migrations-555-560/`) : copie de 11 Go, 0 erreur de restauration, à l'état 554 ;
+    épreuve à 21h26 **RÉUSSIE** (372 tables d'avant inchangées, 7 tables neuves en ajout seul, contrainte de la 557 élargie (20 + 1), fonction de
+    dépôt de la 560 exécutable par `svav_complement`, 2e passe sans casse, écrans clés relus) ; copie effacée ;
+  - 1-sauvegarde (21h30, réussie : `/home/ubuntu/sauvegardes/2026-12-14_2130`, base lisible 4 577 objets, `minio.tar` 133 341 fichiers,
+    `reglages.tgz` 47) — la sauvegarde de référence de `6-retour-arriere.sh` ;
+  - 2-push (rien à envoyer) ;
+  - 3-essai (21h35 → 21h40, ESSAI RÉUSSI : 555 à 560 annoncées dans l'ordre, `a9031490` en service, golden 11/11) ;
+  - 4-appliquer (21h41 → 21h46, MISE À JOUR RÉUSSIE : sauvegarde de l'outil `/home/ubuntu/sauvegardes-maj/20261214-214153_5f96cfc8/` (5,1 Go,
+    4 555 entrées), surveillance avant la bascule : 19 contrôles OK, migrations, golden 11/11, bascule) ;
+  - 5-verifier (21h47) : **« ÉTAPE E RÉUSSIE », 114 OK, aucun KO** (`.captures/maj/5-verifier-2026-12-14-2147.txt`).
+- **La relève** tourne depuis `releases/5f96cfc8…`, a démarré avec le nouveau programme (« connexion IMAP : UNE seule ») : 2 ouvertures de session
+  IMAP depuis son démarrage, aucun redémarrage du service. Son suivi est à faire (§ 6, « Prochaine action immédiate »).
+- **Aucun réglage nouveau** : aucune variable d'environnement, aucun rôle (`svav_complement` existe depuis le 06/12, étape 3a ; la 559 et la
+  560 lui ont donné le droit d'exécuter la fonction de dépôt), Caddy inchangé (aucune limite de taille : les pièces jusqu'à 20 Mo passent).
+- **Correction de données ROFFI** appliquée par Arno le 13/12/2026 à 18h46 (§ 3) ; ses affichages (« comptée en décembre 2026 — exception »,
+  `3f3f86cd`) sont en production depuis le 14/12.
 - La version réellement en service se lit en lecture seule, par Arno :
   ```
   ssh svav-prod "cat /home/ubuntu/sansvisavis/current/REVISION"
@@ -2175,81 +2129,36 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Prochaine action immédiate
 
-Après la mise en production du 13/12 :
-- **Suivi de la relève**, en lecture seule, lancé par Arno : cet après-midi (13/12) puis demain matin (14/12) — les refus de Gmail tombaient
-  surtout la nuit. Il dira aussi pourquoi la relève a rouvert sa connexion une fois entre 11h40 et 12h12 (chaque ouverture porte sa raison). Commande : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`.
+Après la mise en production du 14/12 (21h46) :
+- **Suivi de la relève**, en lecture seule, lancé par Arno : **ce soir (14/12), puis demain matin (15/12)** — les refus de Gmail tombaient
+  surtout la nuit. Commande : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`.
   Attendu (`docs/PLAN_CORRECTION_RELEVE_2026-12.md`, § 5) : une ligne « connexion IMAP : UNE seule » au démarrage, 48 à 50 passes par heure,
   quelques ouvertures de session par jour au plus, aucun trou de plus de 10 minutes, plus d'alerte « Relève Gestion : aucune passe réussie ».
-- **Script `12-rattacher-bail-542.sh` (bail 542 ↔ ligne 847 du Suivi) : jamais lancé** (aucun journal `rattachement-bail-542-*`). Il est sur
-  le serveur depuis le 02/12 ; à lancer par Arno s'il le décide (`--essai` d'abord, puis `--appliquer` le même jour, après une sauvegarde du
-  jour par `1-sauvegarde.sh`).
+- **⚠️ Tunnel de recette à relancer** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les liens
+  des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse : dans un terminal,
+  `pkill -f 'cloudflared tunnel --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000`
+  (laisser ouvert, relever l'adresse `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord),
+  `RECETTE_URL_PUBLIQUE=<nouvelle adresse> RECETTE_ENVOI_REEL_VERS=… RECETTE_CLIENT_ESSAI=… npm run recette` (les deux adresses inchangées,
+  relevées sur le serveur en marche : `ps eww -p <pid> -o command= | tr ' ' '\n' | grep -E '^RECETTE_'`). Le terminal et le bandeau RECETTE le
+  disent ; en attendant : « Ouvrir en local » dans la boîte de test. Ne jamais relancer soi-même le tunnel ni la recette (processus d'Arno).
+- **Script `12-rattacher-bail-542.sh` (bail 542 ↔ ligne 847 du Suivi) : jamais lancé** (aucun journal `rattachement-bail-542-*`, vérifié le
+  14/12). Il est sur le serveur depuis le 02/12 ; à lancer par Arno s'il le décide (`--essai` d'abord, puis `--appliquer` le même jour, après une
+  sauvegarde du jour par `1b-sauvegarde-avant-correction.sh`).
 - Deux points ouverts au 11/12, à soumettre à Arno (§ 3) : le contraste en sombre des en-têtes rouges (2,8:1, comme les boutons
   principaux) — garder, ou un rouge plus foncé en sombre ; le petit lot de la photo de la pré-visite (question 6 du premier lot).
-- Répondu le 11/12 : la pile de pastilles du suivi des préavis qui passe en taille normale quand la ligne le permet — **garder** (Arno).
-- **`b0ff90ed`, puis `0fb40550` à `5a6c2e48`** (Historique des événements ; « Événement(s) en cours », doublon retiré, historique replié,
-  réouverture en tête) : push et mise en production quand Arno le décide — aucune migration ; à la prochaine mise en production, les scripts
-  `.captures/maj/1-` à `6-` sont à réaligner sur le nouveau HEAD (ils attendent `a9031490`), et `5-verifier.sh` peut compter ses repères
-  (`data-ligne-close`, `data-du-au`, le titre « Événement(s) en cours »).
-- Répondu le 13/12 au soir : après « Rouvrir », la fiche se pose sur l'événement rouvert, titre visible à 72 px (`a5e85b67`).
 - **Dossier ROFFI** : la correction de données est FAITE (13/12, 18h46, § 3). Restent à Arno : ① l'indice T2 2026 — 148,37 dans le Dossier de
   location de la ligne 865 (écran) ; ② `bash .captures/maj/0-liste-loyers-a-saisir-lecture-seule.sh` pour la liste des 24 logements à compléter.
-  La mention « comptée en décembre 2026 — exception » (`3f3f86cd`) et les affichages a, b partent avec la prochaine mise en production.
+- **Nouveautés des collègues** : Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
 - **Une sauvegarde hors mise en production** (correction de données) : `bash .captures/maj/1b-sauvegarde-avant-correction.sh` — jamais
   `1-sauvegarde.sh` tant que des commits locaux non déployés existent (il refuse, et son journal est la référence du retour arrière).
-- **`849eefc8` (taux de gestion sur la fiche) : migration 555 à RÉPÉTER avant la mise en production** (décision d'Arno) ; elle est additive et
-  le code s'en passe (sans elle : pas de taux pour un bien sans locataire, le reste fonctionne). Ordre : migration, puis le code.
-- **Nouveautés des collègues (`80e0c5a6` à `c15286a7`)** : emplacement du bouton GARDÉ, comptes d'essai 11 et 12 GARDÉS (Arno, 13/12, 21h) ;
-  **migration 556 à RÉPÉTER avant la mise en production**, additive, le code s'en passe (sans elle : aucun signal) ; ordre : migration, puis le
-  code. Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
-- **`083b3e21` (champ heure commun, « Maintenant »)** : push et mise en production quand Arno le décide ; aucune migration.
-- **Recette redémarrée par Arno le 13/12 à 23h36** (nouveau `next-server`) : elle sert le code à jour (vérifié : le taux par défaut s'affiche,
-  toutes les vérifications du lot copropriétaire y ont été faites en lecture). Pour mémoire, la procédure — elle servait une ancienne version de la route Location (§ 3, étape 0 ; § 5.7, piège 24). La ligne
-  complète a été donnée à Arno le 13/12 (pas recopiée ici : elle porte l'adresse du tunnel et des adresses mail). Sa forme : `kill -TERM <pid du
-  « next dev »>`, attendre que le port 3000 soit libre, puis `RECETTE_URL_PUBLIQUE=… RECETTE_ENVOI_REEL_VERS=… RECETTE_CLIENT_ESSAI=… npm run recette`
-  — les trois réglages relevés sur le serveur en marche (`ps eww -p <pid> -o command= | tr ' ' '\n' | grep -E '^RECETTE_'`) ; ne jamais toucher le
-  tunnel `cloudflared`. Puis vérifier « RECETTE — … (auto-contrôle réussi) » dans la sortie et `/admin/login` en 200.
-- **`467ba0bd` (« Échange téléphonique »)** : **migration 557 à RÉPÉTER avant la mise en production** ; ordre : la migration, puis le code (sans elle,
-  le type est proposé mais refusé à l'enregistrement).
-- **Lot copropriétaire non client (`9f849d0b` à `fbe8fee3`)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir
-  avant : un bien créé « En gestion » exige désormais le N° et la date de signature de son mandat de gestion (et « Modifier » au passage en gestion) ;
-  le bloc de date sous « Oui, loué » a disparu (accord d'Arno) ; un copropriétaire ajouté sur place doit avoir son origine du contact. Les cinq
-  choix faits sans Arno (origine obligatoire dans la carte, bloc de date retiré aussi depuis « Nouveau propriétaire », « (facultatif) » retiré dans
-  « Modifier » pour la gestion, plus de date du jour préremplie, fiche hors portefeuille non rattachable) : **VALIDÉS tels quels** (Arno, 14/12).
-- **Lot contacts syndic (`01e9a931` à `6b6b4207`)** : push et mise en production quand Arno le décide ; **aucune migration**.
-- **Lot « complément à tout moment » (`e58c9d16` à `1bb0a2e7`)** : push et mise en production quand Arno le décide ; **aucune migration**. La
-  vérification de la réponse du propriétaire est FAITE (Arno, demande 301, 14/12 à 11h17-11h19). À savoir : le bouton du suivi « Continuer à demander
-  les informations manquantes » s'appelle désormais « Redemander ».
-- **Suite de midi (`31b66802`, `ca8096c4`)** : push et mise en production quand Arno le décide ; **migration 558 à RÉPÉTER avant la mise en
-  production**, additive ; le code s'en passe (sans elle : les lignes viennent du seul journal, sans objet ni texte). Ordre : migration, puis le code.
-- **Après-midi (`52c1cd8a`, `3d361d88`)** : push et mise en production quand Arno le décide ; **migration 559 à RÉPÉTER avant la mise en production**
-  (après la 558), additive ; le code s'en passe (sans elle : aucun champ « fichier », le formulaire d'avant). Le rôle `svav_complement` reçoit EXECUTE
-  sur la nouvelle fonction par la migration elle-même. À savoir : en production, le rangement écrit vraiment dans le Drive (à la validation) ; un bien
-  sans dossier Drive dans l'arborescence le dit (« rangement prévu : … ») et « Ranger de nouveau » le reprend. Les cinq questions du midi sont
-  RÉPONDUES (Arno, 14/12) et codées (§ 3).
-- **`127a853c` (le bouton sur la fiche et « Modifier le bien »)** : push et mise en production quand Arno le décide ; **aucune migration**. Les deux
-  questions sur « + RDV / Tâche » sont RÉPONDUES (« OUI, corrige les deux ») et corrigées (`58f7b223`).
-- **`3751dee4`, `58f7b223` (15h)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir : `EnTeteLocation` accepte
-  désormais `actionTitre` (une action sur la ligne du titre) ; en sombre, les boutons principaux de l'en-tête de la fiche ont l'encre foncée.
-- **`586d9006` (15h45, la grille du champ heure)** : push et mise en production quand Arno le décide ; **aucune migration**. Les DEUX QUESTIONS sont
-  RÉPONDUES (Arno, 14/12) : ① digicodes NON restreints (liste complète gardée) ; ② le défaut de la nouvelle tâche, corrigé (`f2b12ad1`).
-- **`f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (vers 17h, le complément propriétaire)** : push et mise en production quand Arno le décide. L'étape
-  0 bis est TRANCHÉE (décisions d'Arno du soir, codées : `6a19d2fb`). ⚠️ Les pièces de l'AGO et du décompte exigent la **560** (sans elle, la base les refuse).
-- **`6a19d2fb`, `565f7a97`, `366f5125`, `5d4ca496`, `75d97799` (le soir)** : push et mise en production quand Arno le décide. **Ordre de mise en production :
-  558, 559, 560, puis le code** (la 560 : la fonction de dépôt rejouée, liste élargie ; additive, idempotente). En production, le récapitulatif part de
-  gestion@ vers gestion@ (jeton Google de gestion@ requis pour sa capture : celui de l'envoi).
-- **`b334a855`, `61486c07` (fin de soirée : le syndic du résumé de la fiche ; la notification sans copie)** : push et mise en production quand Arno le
-  décide ; **aucune migration**. Les deux questions du soir sont RÉPONDUES et codées ; les deux choix qui en restaient sont TRANCHÉS (Arno, nuit) :
-  copie gardée sans récapitulatif ; sans créateur, le récapitulatif remplace la notification (`27e391cf`).
-- **`57200029`, `27e391cf`, `951b7596` (nuit, le bloc AGO ; la notification sans doublon ; les notes retirées)** : push et mise en production quand Arno le
-  décide ; **aucune migration**.
-  À savoir : « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
-- **⚠️ La recette en marche a un tunnel MORT** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les
-  liens des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse (lignes ci-dessous) ; le terminal
-  et le bandeau RECETTE le disent désormais. En attendant : « Ouvrir en local » dans la boîte de test.
-- **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
-  --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
-  `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
-  RECETTE_ENVOI_REEL_VERS=… RECETTE_CLIENT_ESSAI=… npm run recette` (les deux adresses inchangées, relevées sur le serveur en marche).
+- **À la prochaine mise en production** : réaligner `.captures/maj/1-` à `6-` sur le nouveau HEAD (ils attendent `5f96cfc8` ; les versions d'avant
+  vont dans `.captures/maj/avant-<commit>/`), les éprouver sur le banc sans ssh `.captures/maj/banc/monter.sh` (à effacer après usage), et
+  vérifier les marques de `5-verifier.sh` sur une construction de production (`.captures/maj/marques-build-5f96cfc8.sh`, à adapter).
+- **À savoir, en production depuis le 14/12** : un bien créé « En gestion » exige le N° et la date de signature de son mandat de gestion ; le bouton
+  du suivi des compléments s'appelle « Redemander » ; les pièces du propriétaire se rangent dans le Drive à la VALIDATION (un bien sans dossier
+  Drive le dit, « Ranger de nouveau » le reprend) ; après chaque réponse, le récapitulatif part de gestion@ vers gestion@ (jeton Google de gestion@
+  requis pour sa capture) ; « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
+- Répondus : la pile de pastilles du suivi des préavis — **garder** (11/12) ; après « Rouvrir », la fiche se pose sur l'événement rouvert (`a5e85b67`).
 
 ---
 
