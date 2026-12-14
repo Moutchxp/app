@@ -27,7 +27,8 @@
 > réponse à la boîte générale, classé sur le bien, et le syndic de « Modifier » (Location, Gestion) ; migration 560 (recette) ; puis en fin de soirée,
 > la ligne « Copropriété › Syndic » du résumé de la fiche alignée sur le syndic de la copropriété (Gestion), et la copie gestion@ retirée de la
 > notification d'une réponse du propriétaire (Location) ; puis dans la nuit, le bloc AGO — la dernière et la prochaine AGO (si elle est connue),
-> la date connue de la COPROPRIÉTÉ en tête du bloc — et la notification sans doublon pour une demande sans créateur (Location) — § 2, § 3 et § 6).
+> la date connue de la COPROPRIÉTÉ en tête du bloc — et la notification sans doublon pour une demande sans créateur (Location) ; enfin les notes
+> « sur la fiche : … » retirées des cases AGO du sélecteur (Location) — § 2, § 3 et § 6).
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1429,10 +1430,18 @@ biens de la même copropriété. » Constat : la modale de fin de « Modifier »
   « Prochaine AGO (si elle est connue) » : libellé, question (« …, si elle est connue ») et aide du propriétaire (« Si la date de la prochaine assemblée
   n'est pas encore fixée ou que vous ne la connaissez pas, laissez ce champ vide. ») ; FACULTATIVE : `manquesBien` ne la compte plus (CE QU'IL Y AVAIT :
   manquante dès qu'elle était lue vide) — laissée vide, elle n'empêche plus un « Retour complet », et « Demander toutes les informations » ne la coche plus
-  (elle se coche à la main). Les notes « sur la fiche : … » sous les cases du sélecteur sont GARDÉES (l'en-tête s'y ajoute). Aucune donnée modifiée.
+  (elle se coche à la main). Les notes « sur la fiche : … » sous les cases du sélecteur, d'abord gardées (l'en-tête s'y ajoutait), sont RETIRÉES à la
+  demande d'Arno (`951b7596`, ci-dessous). Aucune donnée modifiée.
 - **`27e391cf`** — règle 2 d'Arno : `notifierLaReponse` (`traitementRepo.ts`) — une réponse dont la notification irait à gestion@ elle-même (demande sans
   créateur, ou créée par gestion@) : le récapitulatif d'abord ; parti (`envoye` / `simule`), plus de notification ; pas parti, la notification part à
   gestion@ comme avant (jamais de silence). Créateur connu : la notification (sans copie) puis le récapitulatif, comme avant. Règle 1 : inchangée.
+- **`951b7596`** — Arno : « RETIRER les notes « sur la fiche : … » sous les cases du bloc AGO du sélecteur, puisque la date figure déjà dans l'en-tête du
+  bloc. Rien d'autre ne change. » — `notesAgo` retirée (`selecteurRepo.ts`), plus de `notes` / `note` (`selecteur.ts`), ni rendu ni style `.csel-note`
+  (`SelecteurComplement.tsx`). Le sélecteur est le même composant dans ses trois écrans (fiche du bien, « Modifier le bien », écran Compléments) : la date
+  est dans l'en-tête du bloc partout. Contrôles : `npm test` vert (**2 182 fichiers, 31 920 réussis** — une épreuve de moins, celle de `notesAgo`, retirée avec
+  elle), 21 ignorés, 0 erreur de type ; `npm run verif:build` **VERT** (`.captures/verif-build/2026-12-14-2042-*`) ; `/admin/login` 200. À l'écran, LECTURE
+  SEULE (`5-*`, 5 OK) : le sélecteur du 436 depuis la FICHE (ordinateur et 390 px, clair et sombre) et depuis « MODIFIER » — la date dans l'en-tête, plus
+  aucune note, les deux cases cochées ensemble, tous les blocs d'avant, « Demander toutes les informations » et l'envoi toujours là.
 - Contrôles : `npm test` vert sur l'arbre final, avant les deux commits : **2 182 fichiers, 31 921 réussis**, 21 ignorés, 0 erreur de type. Épreuves :
   `agoConnues.test.ts` (l'en-tête ; 436 et 437 de la même copropriété : la même date, d'où elle vient ; le calcul des manques lit la même date ; la
   prochaine jamais manquante), `ModaleComplementAgo.test.tsx` (deux cases cochables ensemble, l'en-tête, le résumé), `blocAgo.test.ts` (libellé, question,
@@ -1806,7 +1815,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (14/12/2026, fin de soirée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`27e391cf`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`951b7596`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1848,8 +1857,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `61486c07` (14/12, fin de soirée) : la notification d'une réponse du propriétaire part sans copie à gestion@ (§ 3) — sans migration ;
     `4fe7a78a`, sa passation ;
   - `57200029`, `27e391cf` (nuit du 14/12) : le bloc AGO (deux cases, date connue de la copropriété) ; la notification sans doublon (§ 3) — sans migration ;
+    `cec1da8f`, leur passation ;
+  - `951b7596` (nuit du 14/12) : les notes « sur la fiche : … » retirées des cases AGO du sélecteur (§ 3) — sans migration ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **72 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **74 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2229,7 +2240,8 @@ Après la mise en production du 13/12 :
 - **`b334a855`, `61486c07` (fin de soirée : le syndic du résumé de la fiche ; la notification sans copie)** : push et mise en production quand Arno le
   décide ; **aucune migration**. Les deux questions du soir sont RÉPONDUES et codées ; les deux choix qui en restaient sont TRANCHÉS (Arno, nuit) :
   copie gardée sans récapitulatif ; sans créateur, le récapitulatif remplace la notification (`27e391cf`).
-- **`57200029`, `27e391cf` (nuit, le bloc AGO ; la notification sans doublon)** : push et mise en production quand Arno le décide ; **aucune migration**.
+- **`57200029`, `27e391cf`, `951b7596` (nuit, le bloc AGO ; la notification sans doublon ; les notes retirées)** : push et mise en production quand Arno le
+  décide ; **aucune migration**.
   À savoir : « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
 - **⚠️ La recette en marche a un tunnel MORT** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les
   liens des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse (lignes ci-dessous) ; le terminal
