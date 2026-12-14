@@ -15,7 +15,8 @@
 > cartes, mandat de gestion obligatoire et une seule date, base de calcul alignée (Location) — § 2, § 3, § 5.7 et § 6 ; puis le matin du 14/12, les
 > contacts syndic : « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée, puce creuse pour la copropriété (Gestion) — § 3, § 5.7 et
 > § 6 ; puis en fin de matinée, « Complément propriétaire » à tout moment : fiche du bien, écran Compléments, « Redemander » (Location) — § 3 et
-> § 6). Entre le 05/12 et
+> § 6 ; puis à midi, sa suite : les biens importés n'étaient plus « complets » à tort, les mails et réponses du complément dans l'historique du bien
+> (migration 558), et les pièces jointes (AGO, taxe foncière, PNO, entretiens) arrêtées à l'étape 0 bis, en attente d'Arno — § 2, § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -110,8 +111,8 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (13/12/2026) : **557**, `557_gestion_etape_echange_telephonique.sql`
-  (la 555 et la 556 le même jour) ; le prochain numéro libre est donc **558**.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026) : **558**, `558_location_complement_mail.sql`
+  (la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **559**.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -1125,6 +1126,43 @@ d'une saisie (inchangée), la fiche du bien, l'écran Compléments. **Aucune mig
   « Compléter mon dossier » du mail _TEST reçu sur a.jorel@ : la session ne pouvait pas lire Gmail (permission refusée). En attendant, ces gestes sont
   prouvés par les épreuves automatiques (dont `SuiviComplements` : « Redemander » sur un retour partiel et un retour complet).
 
+### Suite du 14/12/2026 (midi) — complément propriétaire : essai 301, « complète » à tort, historique du bien, pièces jointes (Location)
+
+Arno, mot pour mot : « Tout a l'air de bien fonctionner, par contre quand je sélectionne un propriétaire et son bien, il me dit systématiquement que les
+informations sont complètes alors qu'il s'agit d'anciens dossiers non saisis via notre nouvelle interface/outil. […] tous les mails envoyés via la fonction
+"Complément propriétaire" sont forcément rattachés à un bien, et l'ensemble des mails envoyés et reçus depuis cette fonction doivent être stockés aussi dans
+l'historique mail du bien concerné. Il faut aussi pouvoir demander depuis ce service la date de la dernière AGO et pouvoir, s'il le souhaite, joindre le
+fichier AGO via le formulaire ; il faut faire la même chose pour les taxes foncières, la PNO et les attestations d'entretien diverses. Ces pièces jointes
+doivent être classées d'office dans le cloud, à leur place respective et à leur année respective. » Choix du lot précédent validés tels quels.
+- **(A) essai 301** — rien à refaire : la réponse d'Arno (surface 19, identifiant fiscal vide, « BLA BLA ») a été reprise à 11h17 (« Retour partiel »,
+  surface recopiée et journalisée sur la fiche, accusé et notification partis) ; Arno a lui-même, à 11h19, validé la surface et fait « Redemander » pour
+  l'identifiant fiscal (texte prérempli « Il manque encore… », relance n° 1 partie). Captures `7-a-ligne-301-*` (quatre configurations).
+- **(B) `31b66802` — « complète » à tort.** Étape 0 (31 rue Camille Pelletan, Levallois, et deux autres biens de JULLIEN - GARRIDO) : fiche toute vide,
+  catégorie VIDE (import WIPPIMMO), nature « Appartement » → `familleDuLot` = inconnue → `manquesBien` rendait AUCUN manque → « La fiche de ce bien est
+  complète ». Correction, pour le complément seulement : `familleDuLotOuImport` (bienComplet.ts) lit la famille de l'import (nature, type) ; une famille
+  encore inconnue donne les champs communs à tous les biens. `familleDuLot` (suivi commercial, prime) ne change pas. En recette, **283 biens sur 533**
+  passent de « complète » à « N informations manquantes » : 255 logements (21), 2 locaux (20), 26 biens de famille inconnue — nature vide ou cave —
+  (24 à 8, 2 à 10). ⚠️ Le message du commit dit à tort « 8 pour 24 parkings » : ce sont ces biens de famille inconnue (recompté,
+  `.captures/complement-a-tout-moment/0-b-comptage-par-famille.txt`).
+- **(C) `ca8096c4` — l'historique du bien, migration 558** (`location_complement_mail`, ajout seul, appliquée sur `svav_recette` seulement, deux passes,
+  `appliquer-558-recette.txt`). Une bande repliable « Complément propriétaire — mails et réponses (N) » (`HistoriqueComplements.tsx`, sous les mails
+  Location du bien ; route `/api/admin/gestion/historique/complements?lot=`, droit Gestion) : une ligne par mail (demande, copie, relance, redemande,
+  accusé, notification) et par réponse du formulaire, datée, Envoyé / Reçu, De / À, « recette : remis à … », l'auteur, les informations demandées ou
+  transmises, le commentaire du propriétaire ; le texte se déplie. Chaque mail est désormais gardé tel qu'il est parti (`garderMailComplement`) et le
+  journal cite sa ligne (`detail.mail`) ; « Redemander » se dit tel (`detail.redemande`). Les demandes d'avant (dont 301 et 302 : 8 lignes sur le
+  bien 781) viennent de leurs seules traces (journal, réponses) : sans objet ni texte, « Texte du mail non conservé (envoyé avant le 14/12/2026) », le
+  message montré seulement là où il est certain (seuls la création et « Redemander » l'écrivent). Rien dans les tables verrouillées (339-340) : un
+  formulaire n'est pas un mail ; la liste des mails de l'historique n'est pas touchée.
+- **(D) ARRÊTÉ à l'étape 0 bis, en attente d'Arno — rien n'est codé.** Emplacements existants (dossier du bien) : taxe foncière « 1 Propriétaire › Taxe
+  foncière › {année} » et PNO « 1 Propriétaire › PNO › {année} » (`app/lib/suivis/suiviAnnuelDriveRepo.ts:32-41`) ; entretiens « 6 Locataires › Bail … ›
+  6 Entretien › {Chaudière | Ramonage | autre} › {année} » (`app/lib/location/driveEntretien.ts`, il faut le bail en cours : impossible sur un bien
+  vacant). Les dépôts manuels rangent dans l'année du DÉPÔT (`anneeParis()`), pas celle de la pièce. **PV d'AGO : aucun emplacement** (la rubrique
+  « 4 Syndic » existe, rien n'y est rangé). Proposé : « 4 Syndic › Assemblées générales › {année de l'AG} ». Questions posées (voir § 6). À savoir pour la
+  suite : le formulaire public n'accepte aujourd'hui aucun fichier (urlencoded, 32 Kio, rôle `svav_complement` sans droit sur les tables) ; la limite
+  interne actuelle est 10 Mio (`validationSortie.ts:333`), Arno veut 20 Mo ; la PNO n'a pas de date de validité en base (date anniversaire + périodicité).
+- **Le tunnel de recette** : l'adresse `publicly-respectively-atlanta-anticipated` ne résout plus (DNS) ; le processus cloudflared du 05/12 tourne
+  encore et l'annonce toujours. Lignes données à Arno (§ 6) ; rien lancé sur sa recette.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1485,9 +1523,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 11h15)
+### Dépôt (14/12/2026, 12h45)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`1bb0a2e7`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`ca8096c4`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1508,9 +1546,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `01e9a931`, `f839cc0b`, `6b6b4207` (14/12, matin) : contacts syndic — « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée,
     puce creuse pour la copropriété (§ 3) ; `e6a76e3f`, leur passation ;
   - `e58c9d16`, `d623101c`, `47fae99c`, `e944b667`, `1bb0a2e7` (14/12, fin de matinée) : « Complément propriétaire » à tout moment — sélecteur,
-    bouton de la fiche, écran Compléments, provenance et paire de la taxe foncière, « Redemander » (§ 3) ;
+    bouton de la fiche, écran Compléments, provenance et paire de la taxe foncière, « Redemander » (§ 3) ; `687f99f0`, leur passation ;
+  - `31b66802`, `ca8096c4` (14/12, midi) : les biens importés ne sont plus « complets » à tort ; les mails et réponses du complément dans
+    l'historique du bien, migration 558 (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **41 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **44 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1747,6 +1787,18 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   (`.captures/verif-build/2026-12-14-1105-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la recette (18 940 octets), ni
   « Module not found » ni « Build Error ».
 
+### Contrôles de la suite de midi (`31b66802`, `ca8096c4`)
+
+- `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 158 fichiers, 31 712 tests réussis, 21 ignorés**, 0 erreur de type
+  (`.captures/complement-a-tout-moment/suite-c.log`). Épreuves : `ancienDossier` (B) ; `historiqueBien`, `historiqueBienRepo`,
+  `historiqueBienEnvoiDemande`, `historiqueBienEnvoiRelance`, `HistoriqueComplements`, la route `complements` (C) ; `migrationsEnAttente` compte la 558.
+  Aucun itest lancé (aucun n'était nommé).
+- À l'écran, en LECTURE SEULE sur la recette d'Arno (toute requête autre que GET arrêtée — aucune ne l'a été) : la bande du bien _TEST 781, repliée puis
+  dépliée, quatre configurations (`8-c-bande-*`, `8-c-historique-781.sortie.txt`) : 8 lignes, aucune qui déborde à 390 px, aucune erreur de console.
+- `npm run verif:build` : **VERT** — Turbopack 52 s, webpack 79 s, migrations rejouées sur une base vide jetable 10 s, la 558 rejouée deux fois
+  (`.captures/verif-build/2026-12-14-1222-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 (18 894 octets), ni « Module not
+  found » ni « Build Error ».
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1790,10 +1842,20 @@ Après la mise en production du 13/12 :
   choix faits sans Arno (origine obligatoire dans la carte, bloc de date retiré aussi depuis « Nouveau propriétaire », « (facultatif) » retiré dans
   « Modifier » pour la gestion, plus de date du jour préremplie, fiche hors portefeuille non rattachable) : **VALIDÉS tels quels** (Arno, 14/12).
 - **Lot contacts syndic (`01e9a931` à `6b6b4207`)** : push et mise en production quand Arno le décide ; **aucune migration**.
-- **Lot « complément à tout moment » (`e58c9d16` à `1bb0a2e7`)** : push et mise en production quand Arno le décide ; **aucune migration**. À finir
-  d'abord : la vérification à l'écran de la réponse du propriétaire sur la demande 301 (le lien « Compléter mon dossier » du mail _TEST reçu sur a.jorel@,
-  ou la réponse faite par Arno — la surface seule —, puis « Valider » et « Redemander »). À savoir : le bouton du suivi « Continuer à demander les
-  informations manquantes » s'appelle désormais « Redemander ».
+- **Lot « complément à tout moment » (`e58c9d16` à `1bb0a2e7`)** : push et mise en production quand Arno le décide ; **aucune migration**. La
+  vérification de la réponse du propriétaire est FAITE (Arno, demande 301, 14/12 à 11h17-11h19). À savoir : le bouton du suivi « Continuer à demander
+  les informations manquantes » s'appelle désormais « Redemander ».
+- **Suite de midi (`31b66802`, `ca8096c4`)** : push et mise en production quand Arno le décide ; **migration 558 à RÉPÉTER avant la mise en
+  production**, additive ; le code s'en passe (sans elle : les lignes viennent du seul journal, sans objet ni texte). Ordre : migration, puis le code.
+- **(D) pièces jointes du complément : EN ATTENTE des réponses d'Arno**, rien n'est codé (§ 3). Questions posées le 14/12 : ① le PV d'AGO dans
+  « 4 Syndic › Assemblées générales › {année de l'AG} » ? ② l'année de la PIÈCE (AG, avis, échéance, entretien) pour le complément, les dépôts manuels
+  restant à l'année du dépôt ? ③ une attestation d'entretien d'un bien VACANT (pas de bail, donc pas de « 6 Entretien ») : refusée au rangement comme
+  aujourd'hui, ou « 0 En attente » ? ④ la PNO : la date donnée par le propriétaire = la date d'échéance (`pno_date_anniversaire`) ? ⑤ le PV d'une AG
+  de copropriété : rangé dans le seul bien de la demande, ou dans chaque bien géré de la copropriété ?
+- **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
+  --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
+  `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
+  RECETTE_ENVOI_REEL_VERS=… RECETTE_CLIENT_ESSAI=… npm run recette` (les deux adresses inchangées, relevées sur le serveur en marche).
 
 ---
 
