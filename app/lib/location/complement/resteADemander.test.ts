@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander, sansTemoinSurLaFiche } from './resteADemander';
+
+/**
+ * 🔴🔴 (15/12/2026) LA PRODUCTION, demande n° 1 : le bloc « Demande de décompte de charges annuelle » seul, classé « complété par l'agence » par la minuterie
+ * (14/12 à 22h11:07) avant la réponse du propriétaire. Une rubrique que la fiche ne peut pas attester n'est obtenue que par la DEMANDE.
+ */
+const DECOMPTE = ['decompteExercice', 'decompteAgo'];
+const rien = new Set<string>();
+
+describe('les rubriques que la fiche ne peut pas attester', () => {
+  it('le décompte et les deux AGO ; jamais une rubrique de la fiche', () => {
+    expect(['decompteExercice', 'decompteAgo', 'agoDerniere', 'agoProchaine'].every(sansTemoinSurLaFiche)).toBe(true);
+    expect(['digicode', 'dpeDate', 'derniereAg', 'telephone'].some(sansTemoinSurLaFiche)).toBe(false);
+  });
+});
+
+describe('🔴🔴 LE CAS EXACT : le décompte seul, sans réponse du propriétaire', () => {
+  it('la fiche ne le règle jamais : il reste à demander (CE QU’IL Y AVAIT : rien à demander → « Retour complet », lien fermé)', () => {
+    const r = restantsDeLaDemande(DECOMPTE, rien, AUCUNE_AGO_REGLEE);
+    expect(r).toEqual(DECOMPTE);
+    expect(resteADemander(r, rien, false)).toEqual(DECOMPTE);
+  });
+  it('même si la fiche n’a plus aucun manque, même avec les AGO réglées', () => {
+    expect(restantsDeLaDemande(DECOMPTE, new Set(['digicode']), { derniere: true, prochaine: true })).toEqual(DECOMPTE);
+  });
+  it('reçu (proposé à valider) : obtenu ; complété par l’agence (« Compléter ») : obtenu ; refusé : redemandé', () => {
+    const r = restantsDeLaDemande(DECOMPTE, rien, AUCUNE_AGO_REGLEE);
+    expect(resteADemander(r, new Set(DECOMPTE), false)).toEqual([]);
+    expect(resteADemander(r, new Set(['decompteExercice']), false)).toEqual(['decompteAgo']);
+  });
+  it('une réponse qui laisse le bloc vide : le décompte reste à demander (« Retour partiel », jamais « Retour complet »)', () => {
+    expect(resteADemander(restantsDeLaDemande(DECOMPTE, rien, AUCUNE_AGO_REGLEE), rien, true)).toEqual(DECOMPTE);
+  });
+});
+
+describe('🔴🔴 la dernière et la prochaine AGO, redemandées « chaque année »', () => {
+  const AGO = ['agoDerniere', 'agoProchaine'];
+  it('la fiche les a d’AVANT la demande : à demander (CE QU’IL Y AVAIT : réglées par la fiche, la demande close aussitôt)', () => {
+    expect(resteADemander(restantsDeLaDemande(AGO, rien, AUCUNE_AGO_REGLEE), rien, false)).toEqual(AGO);
+  });
+  it('enregistrées sur la fiche DEPUIS la demande (l’agence les a obtenues) : réglées — inchangé', () => {
+    expect(restantsDeLaDemande(AGO, rien, { derniere: true, prochaine: false })).toEqual(['agoProchaine']);
+    expect(restantsDeLaDemande(AGO, rien, { derniere: true, prochaine: true })).toEqual([]);
+  });
+  it('la prochaine, FACULTATIVE : laissée vide dans une réponse, elle ne se demande plus ; avant toute réponse, elle se demande', () => {
+    const r = restantsDeLaDemande(['agoProchaine'], rien, AUCUNE_AGO_REGLEE);
+    expect(resteADemander(r, rien, false)).toEqual(['agoProchaine']);
+    expect(resteADemander(r, rien, true)).toEqual([]);
+  });
+  it('la dernière n’est pas facultative : laissée vide, elle reste à demander', () => {
+    expect(resteADemander(restantsDeLaDemande(['agoDerniere'], rien, AUCUNE_AGO_REGLEE), rien, true)).toEqual(['agoDerniere']);
+  });
+});
+
+describe('CE QUI NE CHANGE PAS : les rubriques de la fiche', () => {
+  it('à demander tant qu’elles manquent ; remplies par l’agence sur la fiche : réglées ; reçues : obtenues', () => {
+    const champs = ['digicode', 'dpeDate', 'telephone'];
+    const r = restantsDeLaDemande(champs, new Set(['digicode', 'telephone']), AUCUNE_AGO_REGLEE);
+    expect(r).toEqual(['digicode', 'telephone']);
+    expect(resteADemander(r, new Set(['telephone']), false)).toEqual(['digicode']);
+  });
+  it('une demande mêlée : les manques remplis par l’agence ne règlent pas le décompte', () => {
+    const r = restantsDeLaDemande(['digicode', ...DECOMPTE], rien, AUCUNE_AGO_REGLEE);
+    expect(resteADemander(r, rien, false)).toEqual(DECOMPTE);
+  });
+});

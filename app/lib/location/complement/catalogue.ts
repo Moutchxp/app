@@ -390,6 +390,8 @@ export interface EtatProprietaire { prenom?: unknown; adresse?: unknown; telepho
 
 export const estVide = (v: unknown): boolean => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 const ouiNonDe = (v: unknown): boolean | null => (v === true || v === 'oui' ? true : v === false || v === 'non' ? false : null);
+/** 🔴 (15/12/2026) la copropriété du bien est « Non » : la dernière et la prochaine AGO sont sans objet (ni manque, ni proposable). PUR. */
+export const coproprieteNon = (b: Pick<EtatBien, 'copropriete'>): boolean => ouiNonDe(b.copropriete) === false;
 
 /**
  * Les clés du BIEN qui manquent, dans l'ordre du catalogue (envoyables ou non). PUR.

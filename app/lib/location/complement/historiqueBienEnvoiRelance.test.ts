@@ -34,6 +34,8 @@ vi.mock('./demandeRepo', () => ({
   liensPublics: () => ({ lien: 'https://recette.test/complement/jeton', lienArret: 'https://recette.test/complement/jeton/arret' }),
   lireLot: vi.fn(async () => ({ id: 9, adresse: '3 rue du Port', etat: { famille: 'logement' } })),
   manquesEnBase: vi.fn(async () => new Set(['idFiscal'])),
+  // 🔴 (15/12/2026) « Redemander » prend le calcul de la création (manques ET proposables) : ici, le seul manque
+  demandablesEnBase: vi.fn(async () => new Set(['idFiscal'])),
   lireRythme: () => ({ ok: true, rythme: 2, max: 5 }),
   completerIdentite: vi.fn(), identites: vi.fn(async () => []), VALIDITE_JOURS: 30,
 }));

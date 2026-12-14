@@ -1,0 +1,52 @@
+/**
+ * ══ 🔴🔴 CE QUI SE DEMANDE ENCORE (Arno, 05/12/2026, point 4 — corrigé le 15/12/2026) — module PUR ══════════════════════════════════════════════════════
+ *
+ * L'INCIDENT (production, demande n° 1, journal public) : le 14/12/2026 à 22h09:25, une demande portant le SEUL bloc « Demande de décompte de charges
+ * annuelle » ; à 22h11:07, la minuterie de la Location (toutes les 5 minutes) l'a dite « complétée par l'agence » (ses deux rubriques marquées
+ * « remplies par l'agence », son lien fermé), puis classée « Toutes les informations reçues ont été validées » — 13 secondes avant que le propriétaire
+ * ne valide son envoi, refusé alors (« Ce lien n'est plus valide »). Rien n'avait été reçu.
+ *
+ * LA CAUSE : la règle tenait pour OBTENUE toute rubrique qui ne MANQUE pas sur la fiche du bien. Or trois rubriques ne manquent jamais sur la fiche quand on
+ * les demande : le décompte (HORS FICHE : rien ne s'y écrit, « jamais compté comme manquant »), la dernière et la prochaine AGO (proposées même quand la
+ * fiche les a, « pour pouvoir le redemander chaque année »). Pour elles, la fiche ne dit RIEN de la réponse : seule la demande le dit.
+ *
+ * LA RÈGLE (une seule, pour la minuterie, les gestes du suivi, les relances, le classement d'une réponse) — une rubrique demandée est OBTENUE quand :
+ *   · le propriétaire l'a donnée (reçue, ou proposée à valider) ou l'agence l'a complétée (« Compléter ») — l'état de la rubrique dans la demande ;
+ *   · rubrique de la fiche : elle n'y manque plus (l'agence l'a remplie) — inchangé ;
+ *   · AGO : la fiche en a enregistré une DEPUIS la création de la demande (l'agence l'a obtenue entre-temps), ou elle est sans objet (copropriété « Non ») ;
+ *   · décompte : jamais par la fiche.
+ * Une valeur REFUSÉE se redemande (inchangé). La prochaine AGO reste FACULTATIVE (Arno, 14/12 : « Une prochaine AGO laissée vide n'empêche pas un « Retour
+ * complet » ») : laissée vide dans une réponse du propriétaire, elle ne se demande plus ; AVANT toute réponse, elle se demande.
+ */
+import { descripteur } from './catalogue';
+
+/** La dernière et la prochaine AGO réglées par la FICHE (enregistrées depuis la demande, ou sans objet). */
+export interface AgoReglees { derniere: boolean; prochaine: boolean }
+export const AUCUNE_AGO_REGLEE: Readonly<AgoReglees> = { derniere: false, prochaine: false };
+
+/** Une rubrique dont la fiche du bien ne dit pas si le propriétaire a répondu : le décompte (hors fiche), la dernière et la prochaine AGO. PUR. */
+export function sansTemoinSurLaFiche(cle: string): boolean {
+  return cle === 'agoDerniere' || cle === 'agoProchaine' || descripteur(cle)?.bloc === 'decompte';
+}
+
+/**
+ * Les rubriques demandées que la FICHE ne règle pas : les manques (inchangé) ; le décompte, toujours ; une AGO, tant que la fiche n'en a pas enregistré une
+ * depuis la demande. L'état des rubriques dans la demande (reçue, proposée, complétée) est le second filtre (`resteADemander`). PUR.
+ */
+export function restantsDeLaDemande(champs: readonly string[], manques: ReadonlySet<string>, ago: AgoReglees): string[] {
+  return champs.filter((c) => {
+    if (c === 'agoDerniere') return !ago.derniere;
+    if (c === 'agoProchaine') return !ago.prochaine;
+    if (sansTemoinSurLaFiche(c)) return true;
+    return manques.has(c);
+  });
+}
+
+/**
+ * Ce qui se demande ENCORE : les restants sans réponse du propriétaire (reçue, proposée) ni complément de l'agence — `obtenues`, les rubriques dans l'un de
+ * ces états ; une valeur refusée n'y est pas : elle se redemande. `prochaineLaisseeVide` : la prochaine AGO, toujours « demandée », alors qu'une réponse du
+ * propriétaire est arrivée — facultative, elle ne se demande plus. PUR.
+ */
+export function resteADemander(restants: readonly string[], obtenues: ReadonlySet<string>, prochaineLaisseeVide: boolean): string[] {
+  return restants.filter((c) => !obtenues.has(c) && !(c === 'agoProchaine' && prochaineLaisseeVide));
+}

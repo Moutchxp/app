@@ -23,7 +23,7 @@ import { chargerConfigGestion } from '../../gestion/config';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { momentParis } from '../alerteVingt';
-import { descripteur, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { coproprieteNon, descripteur, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
 import { ecrireAnnexe } from './annexesRepo';
@@ -35,6 +35,8 @@ import { complementDisponible } from './publicRepo';
 import { colonneExisteMemo } from '../sondeLocation';
 import { motifRappelsRefuses } from './statutsSuivi';
 import { garderMailComplement, refMail } from './historiqueBienRepo';
+import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander } from './resteADemander';
+import { agoEnregistreesDepuis } from './agoConnuesRepo';
 
 /** L'auteur des écritures faites par la réponse du propriétaire (journal de la fiche). */
 export const AUTEUR_PROPRIETAIRE: Auteur = { id: null, libelle: 'Propriétaire (formulaire sécurisé)' };
@@ -165,21 +167,37 @@ export async function notifierLaReponse(d: DemandeLue, n: Omit<DonneesNotificati
 }
 
 /** Les clés de la demande encore vides en base (dans l'ordre de la demande). */
+/**
+ * Les rubriques demandées que la FICHE ne règle pas (`resteADemander.ts`). 🔴🔴 (15/12/2026) CE QU'IL Y AVAIT : les seuls manques de la fiche — le décompte
+ * et les AGO, qui n'y manquent jamais, passaient pour obtenus ; la minuterie a ainsi clos la demande n° 1 (production, 14/12 à 22h11:07) avant la réponse.
+ */
 async function restants(d: DemandeLue): Promise<string[]> {
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
   const m = await manquesEnBase(lot, d.proprietaire_id);
-  return d.champs.filter((c) => m.has(c));
+  const avecAgo = d.champs.includes('agoDerniere') || d.champs.includes('agoProchaine');
+  const ago = !avecAgo || d.lot_id === null ? AUCUNE_AGO_REGLEE
+    // la copropriété « Non » : l'AGO est sans objet (elle n'est ni un manque, ni proposée) — réglée
+    : lot !== null && coproprieteNon(lot.etat) ? { derniere: true, prochaine: true }
+    : await agoEnregistreesDepuis(d.lot_id, d.id);
+  return restantsDeLaDemande(d.champs, m, ago);
 }
 
 /**
  * 🔴🔴 (Arno, 05/12/2026, point 4 — RÈGLE COMMUNE) ce qui se DEMANDE ENCORE, recalculé au moment de l'envoi : les rubriques demandées encore vides,
  * jamais celles reçues du propriétaire (même pas encore validées), ni celles complétées par l'agence. Une valeur REFUSÉE se redemande (elle manque).
+ * 🔴🔴 (15/12/2026) « encore vides » : pour le décompte et les AGO, vides DANS LA DEMANDE (la fiche n'en dit rien) — `resteADemander.ts`.
  */
 export async function aDemanderEncore(d: Pick<DemandeLue, 'id' | 'lot_id' | 'proprietaire_id' | 'champs'>): Promise<string[]> {
   const reste = await restants(d as DemandeLue);
   const { rows } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat IN ('recu', 'propose', 'rempli_agence')`, [d.id]);
   const deja = new Set(rows.map((r) => r.cle));
-  return reste.filter((c) => !deja.has(c));
+  // la prochaine AGO, facultative : laissée vide dans une réponse du propriétaire (toujours « demandée », jamais refusée), elle ne se demande plus
+  const laisseeVide = reste.includes('agoProchaine') && !deja.has('agoProchaine') ? (await query<{ ok: boolean }>(`SELECT
+      EXISTS (SELECT 1 FROM location_complement_reponse r WHERE r.demande_id = $1 AND r.sorte = 'reponse' AND r.traite_le IS NOT NULL
+        AND NOT (coalesce(r.traite_resultat, '{}'::jsonb) ? 'refus'))
+      AND EXISTS (SELECT 1 FROM location_complement_champ c WHERE c.demande_id = $1 AND c.cle = 'agoProchaine' AND c.etat = 'demande') AS ok`, [d.id])).rows[0]?.ok === true
+    : false;
+  return resteADemander(reste, deja, laisseeVide);
 }
 
 /** Ferme les liens encore ouverts d'une demande. */

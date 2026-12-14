@@ -122,6 +122,23 @@ export async function manquesEnBase(lot: LotLu | null, proprietaireId: number): 
   ]);
 }
 
+/**
+ * 🔴🔴 (Arno, 14/12/2026) LES PROPOSABLES du bien : la dernière et la prochaine AGO (même quand la fiche les a, « pour pouvoir le redemander chaque année »),
+ * le décompte de charges (seulement avec les pièces jointes en service : son document est obligatoire). Aucun sans bien.
+ */
+export async function proposablesEnBase(lot: LotLu | null): Promise<Set<string>> {
+  return new Set(lot === null ? [] : proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }));
+}
+
+/**
+ * 🔴🔴 (15/12/2026) LES RUBRIQUES QUI SE DEMANDENT : les manques de la fiche ET les proposables — le MÊME calcul à la création (étape 3), à « Redemander » et
+ * à « Modifier les informations demandées ». CE QU'IL Y AVAIT : ces deux gestes ne gardaient que les manques — le décompte et les AGO d'une demande en étaient
+ * retirés sans un mot (« Modifier »), ou ne pouvaient pas être redemandés (« Plus rien à demander »).
+ */
+export async function demandablesEnBase(lot: LotLu | null, proprietaireId: number): Promise<Set<string>> {
+  return new Set([...await manquesEnBase(lot, proprietaireId), ...await proposablesEnBase(lot)]);
+}
+
 /** Les champs d'identité qui manquent à un propriétaire (prénom, adresse de résidence, téléphone, e-mail). PUR. */
 export const manquesIdentite = (p: IdentiteProprietaire): string[] =>
   manquesProprietaire({ prenom: p.prenom, adresse: p.adresse, telephones: p.telephones, emails: p.emails.length });
@@ -326,7 +343,7 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const demandees = lot === null ? s.champs : await traduireClesAnnexes(lot.id, s.champs.filter((c): c is string => typeof c === 'string'));
   // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO se demandent même quand la fiche les a (« pour pouvoir le redemander chaque année »)
   // 🔴 (Arno, 14/12/2026, (A)) le décompte : seulement avec les pièces jointes en service (son document est obligatoire)
-  const proposables = new Set(lot === null ? [] : proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }));
+  const proposables = await proposablesEnBase(lot);
   const champs = clesDemandables(demandees).filter((c) => (manquent.has(c) || proposables.has(c)) && (lot !== null || descripteur(c)?.cible === 'proprietaire'));
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations cochées sont déjà remplies (ou ne peuvent pas être demandées au propriétaire).' };
 

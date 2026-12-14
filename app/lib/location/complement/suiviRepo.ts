@@ -14,7 +14,7 @@ import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { clesDemandables, descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerReponse, VALEUR_AUCUN,
   type AdresseSaisie, type ValeurNormalisee } from './catalogue';
-import { completerIdentite, identites, journaliser, lireLot, lireRythme, manquesEnBase } from './demandeRepo';
+import { completerIdentite, demandablesEnBase, identites, journaliser, lireLot, lireRythme } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes } from './traitementRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { classerDemandesTerminees, ecrireValeur, refuserValeur, validerValeurs } from './validationRepo';
@@ -373,8 +373,9 @@ export async function modifierChampsDemandes(demandeId: number, brut: readonly u
   if (!OUVERTS.includes(d.statut)) return { etat: 'refus', motif: 'Cette demande est close.' };
   if (await reponseEnAttente(d.id)) return { etat: 'refus', motif: REPONSE_EN_ATTENTE };
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
-  const manquent = await manquesEnBase(lot, d.proprietaire_id);
-  const champs = clesDemandables(brut).filter((c) => manquent.has(c));
+  // 🔴🔴 (15/12/2026) les manques ET les proposables (le décompte, les AGO) : le calcul de la création — ils n'étaient plus retirés sans un mot
+  const demandables = await demandablesEnBase(lot, d.proprietaire_id);
+  const champs = clesDemandables(brut).filter((c) => demandables.has(c));
   if (champs.length === 0) return { etat: 'refus', motif: 'Aucune information à demander : celles cochées sont déjà remplies (ou ne se demandent pas au propriétaire).' };
   await withTransaction(async (q) => {
     await q('UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1', [d.id, champs]);
@@ -481,10 +482,11 @@ export async function continuerDemande(demandeId: number, o: { champs: readonly 
   const message = typeof o.message === 'string' && o.message.trim() !== '' ? o.message.replace(/\r\n?/g, '\n').trim() : null;
   if (message !== null && message.length > 2000) return { etat: 'refus', motif: 'Le message personnel fait 2 000 caractères au plus.' };
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
-  const manquent = await manquesEnBase(lot, d.proprietaire_id);
+  // 🔴🔴 (15/12/2026) les manques ET les proposables (le décompte, les AGO) : le calcul de la création — le décompte se redemande
+  const demandables = await demandablesEnBase(lot, d.proprietaire_id);
   const { rows: recus } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat IN ('recu', 'propose', 'rempli_agence')`, [d.id]);
   const deja = new Set(recus.map((x) => x.cle));
-  const champs = clesDemandables(o.champs).filter((c) => manquent.has(c) && !deja.has(c));
+  const champs = clesDemandables(o.champs).filter((c) => demandables.has(c) && !deja.has(c));
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations choisies sont déjà reçues ou remplies.' };
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET champs = $2::text[], statut = 'en_attente', relances_actives = true, rythme_jours = $3, relances_max = $4,

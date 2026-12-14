@@ -18,6 +18,25 @@ export async function agoConnuesDuLot(lotId: number): Promise<AgoConnues | null>
   return c === null || c.immeuble === null ? null : agoConnues(c.copropriete, c.immeuble, lotId);
 }
 
+/**
+ * 🔴🔴 (15/12/2026) LA FICHE A-T-ELLE OBTENU L'AGO DEPUIS LA DEMANDE ? — la dernière et la prochaine AGO de la fiche (la même lecture que ci-dessus),
+ * chacune ENREGISTRÉE STRICTEMENT APRÈS la création de la demande (l'agence l'a obtenue entre-temps : la rubrique est réglée). Une AGO connue AVANT la
+ * demande ne la règle pas : elle est redemandée « chaque année » (`resteADemander`). Sans historique des AG ou sans immeuble : rien n'est réglé. LECTURE SEULE.
+ */
+export async function agoEnregistreesDepuis(lotId: number, demandeId: number): Promise<{ derniere: boolean; prochaine: boolean }> {
+  const non = { derniere: false, prochaine: false };
+  if (!(await historiqueAgDisponible())) return non;
+  const c = await contexteAgDuLot(lotId);
+  if (c === null || c.immeuble === null) return non;
+  const r = resumeAgCopropriete(await entreesAg({ coproprieteId: c.copropriete?.id ?? null, cle: c.immeuble.cle, lotId: null }), jourParis(new Date()));
+  const ids = [r.derniere, r.prochaine].flatMap((e) => (e !== null && e.date !== null ? [e.id] : []));
+  if (ids.length === 0) return non;
+  const { rows } = await query<{ id: string }>(`SELECT h.id::text FROM gestion_copropriete_ag h JOIN location_complement_demande d ON d.id = $2
+    WHERE h.id = ANY($1::bigint[]) AND h.saisie_le > d.cree_le`, [ids, demandeId]);
+  const apres = new Set(rows.map((x) => Number(x.id)));
+  return { derniere: r.derniere !== null && apres.has(r.derniere.id), prochaine: r.prochaine !== null && apres.has(r.prochaine.id) };
+}
+
 /** 🔴 (Arno, 14/12/2026) les mêmes pour l'ADRESSE d'un bien à créer (son « Immeuble » sera son adresse). LECTURE SEULE. */
 export async function agoConnuesPourAdresse(adresse: string): Promise<AgoConnues | null> {
   if (!(await historiqueAgDisponible())) return null;
