@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HEURES, MINUTES, heureValide, maintenantParis, masquerHeure, morceauxHeure, pasHeure, placerFenetreHeure, segmentDuCurseur,
+  HEURES, HEURES_PROPOSEES, MINUTES, MINUTES_PROPOSEES, creneauLePlusProche, heureValide, maintenantParis, masquerHeure, morceauxHeure, pasHeure,
+  placerFenetreHeure, segmentDuCurseur,
 } from './champHeure';
 
 /** 🔴🔴 Arno (13/12/2026) — la saisie d'une heure sans le sélecteur natif : les règles pures du composant commun `ChampHeure`. */
@@ -8,6 +9,38 @@ describe('les deux colonnes', () => {
   it('24 heures et 60 minutes, sur deux chiffres', () => {
     expect(HEURES).toHaveLength(24); expect(HEURES[0]).toBe('00'); expect(HEURES[23]).toBe('23');
     expect(MINUTES).toHaveLength(60); expect(MINUTES[5]).toBe('05'); expect(MINUTES[59]).toBe('59');
+  });
+});
+
+/**
+ * 🔴🔴 Arno (14/12/2026) — « limiter le choix des minutes entre "00", "15", "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De
+ * cette façon il sera plus facile de sélectionner l'heure. » Seule la LISTE proposée est raccourcie ; la journée entière reste saisissable.
+ */
+describe('🔴🔴 la grille proposée : 07 à 21, les quarts d’heure', () => {
+  it('les heures 07 à 21 (15), les minutes 00, 15, 30, 45 — la journée entière reste là (24 heures, 60 minutes)', () => {
+    expect(HEURES_PROPOSEES).toEqual(['07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21']);
+    expect(MINUTES_PROPOSEES).toEqual(['00', '15', '30', '45']);
+    expect([HEURES.length, MINUTES.length]).toEqual([24, 60]);
+  });
+
+  it('le créneau le plus proche, où la fenêtre se place : une valeur de la grille se rend elle-même ; une autre, le créneau voisin', () => {
+    const cas: [string, string][] = [
+      ['14:30', '14:30'], ['07:00', '07:00'], ['21:45', '21:45'],
+      ['14:57', '15:00'], ['14:52', '14:45'], ['14:53', '15:00'], ['14:07', '14:00'], ['14:08', '14:15'],
+      ['06:30', '07:00'], ['00:00', '07:00'], ['23:10', '21:45'], ['21:50', '21:45'], ['22:10', '21:45'],
+      ['14:', '14:00'], ['', '07:00'],
+    ];
+    for (const [t, attendu] of cas) expect([t, creneauLePlusProche(t)]).toEqual([t, attendu]);
+  });
+
+  it('avec la liste complète (24 heures, 60 minutes), toute heure complète est elle-même son créneau', () => {
+    for (const t of ['00:00', '06:30', '14:57', '22:10', '23:59']) expect(creneauLePlusProche(t, HEURES, MINUTES)).toBe(t);
+  });
+
+  it('la frappe, la validité et les flèches couvrent toujours la journée entière (rien n’est retiré)', () => {
+    expect([heureValide('22:10'), heureValide('06:05'), heureValide('18:40'), heureValide('23:59')]).toEqual([true, true, true, true]);
+    expect([masquerHeure('2210'), masquerHeure('1840'), masquerHeure('0605')]).toEqual(['22:10', '18:40', '06:05']);
+    expect([pasHeure('21:00', 'heures', 1), pasHeure('07:00', 'heures', -1), pasHeure('10:15', 'minutes', 1)]).toEqual(['22:00', '06:00', '10:16']);
   });
 });
 

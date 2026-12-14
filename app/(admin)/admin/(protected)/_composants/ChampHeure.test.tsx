@@ -25,19 +25,19 @@ beforeEach(() => {
 afterEach(() => { act(() => racine.unmount()); hote.remove(); document.body.innerHTML = ''; vi.useRealTimers(); vi.restoreAllMocks(); });
 
 /** Un écran d'essai : une date et une heure tenues par le « parent », comme dans les formulaires de l'admin. */
-function Banc({ depart, jour, desactive }: { depart: string; jour: string; desactive?: boolean }) {
+function Banc({ depart, jour, desactive, complete }: { depart: string; jour: string; desactive?: boolean; complete?: boolean }) {
   const [h, setH] = useState(depart);
   const [d, setD] = useState(jour);
   return createElement('div', null,
     createElement('label', null, 'Heure ', createElement(ChampHeure, {
-      valeur: h, date: d, desactive, className: 'fav-champ', id: 'essai-heure', donnees: { 'data-champ-heure': '' },
+      valeur: h, date: d, desactive, className: 'fav-champ', id: 'essai-heure', donnees: { 'data-champ-heure': '' }, ...(complete ? { listeComplete: true } : {}),
       onChange: (v: string) => { heures.push(v); setH(v); }, onDate: (j: string) => { dates.push(j); setD(j); },
     })),
     createElement('button', { type: 'button', 'data-effacer': '', onClick: () => setH('') }, 'Effacer'),
     createElement('output', { 'data-date': '' }, d));
 }
-const monter = async (depart = '', jour = '', desactive = false) => {
-  await act(async () => { racine.render(createElement(Banc, { depart, jour, desactive })); });
+const monter = async (depart = '', jour = '', desactive = false, complete = false) => {
+  await act(async () => { racine.render(createElement(Banc, { depart, jour, desactive, complete })); });
 };
 const champ = () => hote.querySelector('input[data-champ-heure]') as HTMLInputElement;
 const fenetre = () => hote.querySelector('[data-fenetre-heure]') as HTMLElement | null;
@@ -101,12 +101,14 @@ describe('🔴🔴 le bouton « Maintenant », toujours du côté du champ', () 
 });
 
 describe('🔴 la fenêtre : deux colonnes, heures et minutes', () => {
-  it('24 heures, 60 minutes ; la valeur du champ y est choisie', async () => {
+  it('🔴🔴 (Arno, 14/12/2026) les heures 07 à 21, les minutes 00 / 15 / 30 / 45 ; la valeur du champ y est choisie', async () => {
     await monter('14:30');
     await appuyer();
     const h = fenetre()!.querySelector('[data-colonne-heures]')!; const m = fenetre()!.querySelector('[data-colonne-minutes]')!;
-    expect(h.querySelectorAll('[role="option"]')).toHaveLength(24);
-    expect(m.querySelectorAll('[role="option"]')).toHaveLength(60);
+    expect([...h.querySelectorAll('[role="option"]')].map((x) => x.textContent))
+      .toEqual(['07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21']);
+    expect([...m.querySelectorAll('[role="option"]')].map((x) => x.textContent)).toEqual(['00', '15', '30', '45']);
+    expect(fenetre()!.getAttribute('data-grille')).toBe('quarts');
     expect(h.querySelector('[aria-selected="true"]')?.textContent).toBe('14');
     expect(m.querySelector('[aria-selected="true"]')?.textContent).toBe('30');
     expect(champ().getAttribute('aria-expanded')).toBe('true');
@@ -195,6 +197,125 @@ describe('🔴 la saisie au clavier ne change pas', () => {
     expect(champ().closest('label')?.textContent).toContain('Heure');
     expect(champ().getAttribute('placeholder')).toBe('--:--');
     expect(champ().type).toBe('text');
+  });
+});
+
+/** La mise en page que jsdom n'a pas : des lignes de 36 px, des colonnes de 6 lignes ; le défilement posé est retenu. Rend de quoi tout remettre. */
+const avecMiseEnPage = (): (() => void) => {
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+  const cles = ['offsetHeight', 'offsetTop', 'clientHeight', 'scrollHeight', 'scrollTop'];
+  const avant = cles.map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
+  const defile = new WeakMap<Element, number>();
+  const ligne = (e: HTMLElement) => e.tagName === 'LI' && e.parentElement?.classList.contains('chm-colonne') === true;
+  const colonne = (e: HTMLElement) => e.tagName === 'UL' && e.classList.contains('chm-colonne');
+  Object.defineProperty(proto, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return ligne(this) ? 36 : 0; } });
+  Object.defineProperty(proto, 'offsetTop', { configurable: true, get(this: HTMLElement) { return ligne(this) ? [...this.parentElement!.children].indexOf(this) * 36 : 0; } });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return colonne(this) ? 216 : 0; } });
+  Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return colonne(this) ? this.children.length * 36 : 0; } });
+  Object.defineProperty(proto, 'scrollTop', { configurable: true, get(this: HTMLElement) { return defile.get(this) ?? 0; }, set(this: HTMLElement, v: number) { defile.set(this, v); } });
+  return () => { for (const [k, d] of avant) { if (d !== undefined) Object.defineProperty(proto, k, d); else delete proto[k]; } };
+};
+/** La ligne au milieu d'une colonne (6 lignes visibles, la 3e en partant du haut : celle sur laquelle la colonne s'est placée). */
+const auMilieu = (sel: string): string | null => {
+  const col = fenetre()!.querySelector(sel) as HTMLUListElement;
+  const premiere = Math.round(col.scrollTop / 36);
+  const lignes = [...col.children].map((x) => x.textContent);
+  return lignes[Math.min(lignes.length - 1, premiere + 2)] ?? null;
+};
+
+/**
+ * 🔴🔴 Arno (14/12/2026) — « limiter le choix des minutes entre "00", "15", "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De
+ * cette façon il sera plus facile de sélectionner l'heure. » Seule la LISTE est raccourcie : la frappe reste libre, « Maintenant » pose l'heure
+ * exacte, une valeur hors de la grille s'affiche telle quelle et n'est jamais modifiée — la fenêtre se place sur le créneau le plus proche.
+ */
+describe('🔴🔴 la grille 07–21 / quarts d’heure : seule la liste est raccourcie', () => {
+  it('la saisie au clavier reste libre : « 18:40 » et « 22:10 » partent tels quels', async () => {
+    await monter();
+    await taper('18:40');
+    await taper('22:10');
+    expect(heures).toEqual(['18:40', '22:10']);
+    expect(champ().value).toBe('22:10');
+  });
+
+  it('« Maintenant » pose l’heure EXACTE de Paris, même hors de la grille (22:43)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T21:43:20Z'));
+    await monter('', '2026-12-14');
+    await appuyer();
+    await act(async () => { (fenetre()!.querySelector('[data-maintenant]') as HTMLButtonElement).click(); });
+    expect(heures).toEqual(['22:43']);
+    expect([champ().value, fenetre()]).toEqual(['22:43', null]);
+  });
+
+  it('une valeur hors de la grille (14:57) : affichée telle quelle, jamais modifiée ; la fenêtre se place sur 15:00', async () => {
+    const remettre = avecMiseEnPage();
+    try {
+      await monter('14:57');
+      placerLeChamp(120);
+      await appuyer();
+      expect([champ().value, heures]).toEqual(['14:57', []]);
+      expect(fenetre()!.querySelector('[data-colonne-heures] [aria-selected="true"]')?.textContent).toBe('14');
+      expect(fenetre()!.querySelector('[data-colonne-minutes] [aria-selected="true"]')).toBeNull();
+      expect(auMilieu('[data-colonne-heures]')).toBe('15');
+      await touche('Escape');
+      expect([champ().value, heures]).toEqual(['14:57', []]);
+    } finally { remettre(); }
+  });
+
+  it('06:30 : la fenêtre s’ouvre en haut de la liste (07) ; 23:10 : en bas (21) ; la valeur ne bouge pas', async () => {
+    const remettre = avecMiseEnPage();
+    try {
+      await monter('06:30');
+      placerLeChamp(120);
+      await appuyer();
+      const h = fenetre()!.querySelector('[data-colonne-heures]') as HTMLUListElement;
+      expect([h.scrollTop, h.querySelector('[aria-selected="true"]'), champ().value]).toEqual([0, null, '06:30']);
+      expect(fenetre()!.querySelector('[data-colonne-minutes] [aria-selected="true"]')?.textContent).toBe('30');
+      await touche('Escape');
+      act(() => racine.unmount()); racine = createRoot(hote);
+      await monter('23:10');
+      placerLeChamp(120);
+      await appuyer();
+      const h2 = fenetre()!.querySelector('[data-colonne-heures]') as HTMLUListElement;
+      expect([h2.scrollTop, h2.scrollHeight - h2.clientHeight, champ().value]).toEqual([324, 324, '23:10']);
+      expect(heures).toEqual([]);
+    } finally { remettre(); }
+  });
+
+  it('un clic sur une heure garde les minutes tapées (14:57 → 16:57) : rien n’est « recalé » sur la grille sans le geste', async () => {
+    await monter('14:57');
+    await appuyer();
+    await act(async () => { (fenetre()!.querySelector('[data-colonne-heures] [data-valeur="16"]') as HTMLElement).click(); });
+    expect(heures).toEqual(['16:57']);
+    await act(async () => { (fenetre()!.querySelector('[data-colonne-minutes] [data-valeur="30"]') as HTMLElement).click(); });
+    expect(heures).toEqual(['16:57', '16:30']);
+  });
+
+  it('`listeComplete` (les digicodes) : la liste d’avant, 24 heures et 60 minutes, placée sur la valeur elle-même', async () => {
+    const remettre = avecMiseEnPage();
+    try {
+      await monter('22:57', '', false, true);
+      placerLeChamp(120);
+      await appuyer();
+      expect(fenetre()!.getAttribute('data-grille')).toBe('complete');
+      expect(fenetre()!.querySelectorAll('[data-colonne-heures] [role="option"]')).toHaveLength(24);
+      expect(fenetre()!.querySelectorAll('[data-colonne-minutes] [role="option"]')).toHaveLength(60);
+      // placée sur la valeur même (22, 57) — en bout de liste, la colonne s'arrête à sa fin : la valeur est visible, choisie, sans être au milieu
+      const h = fenetre()!.querySelector('[data-colonne-heures]') as HTMLUListElement; const m = fenetre()!.querySelector('[data-colonne-minutes]') as HTMLUListElement;
+      expect([h.scrollTop, m.scrollTop]).toEqual([(24 - 6) * 36, (60 - 6) * 36]);
+      expect([h.querySelector('[aria-selected="true"]')?.textContent, m.querySelector('[aria-selected="true"]')?.textContent]).toEqual(['22', '57']);
+      expect([champ().value, heures]).toEqual(['22:57', []]);
+    } finally { remettre(); }
+  });
+
+  it('les écrans : la frise, la fenêtre et la ligne d’une tâche prennent la grille ; les digicodes gardent la liste complète', () => {
+    const lire = (f: string) => readFileSync(`app/(admin)/admin/(protected)/gestion/${f}`, 'utf8');
+    const appels = (src: string) => src.match(/<ChampHeure\b[^>]*/g) ?? [];
+    for (const f of ['FriseAvancement.tsx', 'FenetreTache.tsx', 'LigneTache.tsx']) {
+      expect(appels(lire(f)).length).toBeGreaterThan(0);
+      for (const a of appels(lire(f))) expect(a).not.toContain('listeComplete');
+    }
+    expect(appels(lire('DigicodesCopropriete.tsx')).map((a) => a.includes('listeComplete'))).toEqual([true]);
   });
 });
 

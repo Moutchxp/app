@@ -8,9 +8,42 @@
  * dépendance : il sert au navigateur comme aux épreuves) — le masque de frappe, les flèches, l'heure de Paris, la place de la fenêtre.
  */
 
-/** Les 24 heures et les 60 minutes des deux colonnes. */
+/** Les 24 heures et les 60 minutes d'une journée (la frappe, les flèches et « Maintenant » les couvrent toutes). */
 export const HEURES: readonly string[] = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 export const MINUTES: readonly string[] = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+/**
+ * ══ 🔴🔴 LA GRILLE PROPOSÉE PAR LA FENÊTRE (Arno, 14/12/2026) ═══════════════════════════════════════════════════════════════════════════════════
+ * « pour toute l'interface qui utilise ce module de sélection d'horaires heures/minutes, il faut limiter le choix des minutes entre "00", "15",
+ * "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De cette façon il sera plus facile de sélectionner l'heure. »
+ * SEULE LA LISTE EST RACCOURCIE : la frappe au clavier (« 18:40 », « 22:10 »), les flèches et « Maintenant » restent libres (00:00 à 23:59) ; une
+ * valeur hors de la grille s'affiche telle quelle, jamais modifiée — la fenêtre se place sur le créneau le plus proche. Ce qu'il y avait : 00 à 23,
+ * 00 à 59 (toujours proposé là où l'écran le demande, `listeComplete` de `ChampHeure`).
+ */
+export const HEURE_PROPOSEE_PREMIERE = 7;
+export const HEURE_PROPOSEE_DERNIERE = 21;
+export const PAS_MINUTES_PROPOSEES = 15;
+export const HEURES_PROPOSEES: readonly string[] = HEURES.filter((h) => Number(h) >= HEURE_PROPOSEE_PREMIERE && Number(h) <= HEURE_PROPOSEE_DERNIERE);
+export const MINUTES_PROPOSEES: readonly string[] = MINUTES.filter((m) => Number(m) % PAS_MINUTES_PROPOSEES === 0);
+
+/**
+ * Le créneau de la grille (une heure de `heures` et des minutes de `minutes`) le plus proche d'une heure « HH:MM » — là où la fenêtre se place à
+ * l'ouverture quand la valeur n'est pas dans la grille : 14:57 → 15:00 ; 06:30 → 07:00 ; 23:10 → 21:45. À égalité, le plus tôt. Une valeur de la
+ * grille se rend elle-même (avec la liste complète, toute heure complète). Un morceau absent compte pour 00. RIEN n'est modifié : c'est une place.
+ */
+export function creneauLePlusProche(t: string, heures: readonly string[] = HEURES_PROPOSEES, minutes: readonly string[] = MINUTES_PROPOSEES): string {
+  const { h, m } = morceauxHeure(t);
+  const cible = (h === null ? 0 : Number(h)) * 60 + (m === null ? 0 : Number(m));
+  let meilleur = `${heures[0] ?? '00'}:${minutes[0] ?? '00'}`;
+  let ecart = Infinity;
+  for (const hh of heures) {
+    for (const mm of minutes) {
+      const d = Math.abs(Number(hh) * 60 + Number(mm) - cible);
+      if (d < ecart) { ecart = d; meilleur = `${hh}:${mm}`; }
+    }
+  }
+  return meilleur;
+}
 
 const deux = (n: number): string => String(n).padStart(2, '0');
 

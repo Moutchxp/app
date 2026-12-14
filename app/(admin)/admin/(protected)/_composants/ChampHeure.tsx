@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  HEURES, MINUTES, heureValide, maintenantParis, masquerHeure, morceauxHeure, pasHeure, placerFenetreHeure, segmentDuCurseur, type PlaceFenetreHeure,
+  HEURES, HEURES_PROPOSEES, MINUTES, MINUTES_PROPOSEES, creneauLePlusProche, heureValide, maintenantParis, masquerHeure, morceauxHeure, pasHeure,
+  placerFenetreHeure, segmentDuCurseur, type PlaceFenetreHeure,
 } from '../../../../lib/gestion/champHeure';
 
 /**
@@ -22,6 +23,11 @@ import {
  * - « MAINTENANT » TOUJOURS CÔTÉ CHAMP : fenêtre en dessous → bouton EN HAUT ; fenêtre au-dessus → bouton EN BAS. Un clic pose l'heure de Paris
  *   et, si le champ « Date » associé est vide (`date`, `onDate`), la date du jour ; puis la fenêtre se ferme.
  * La fenêtre reste dans l'arbre de la page, en position fixe (comme la liste de choix) : elle garde le thème clair / sombre de l'écran.
+ *
+ * 🔴🔴 (Arno, 14/12/2026) « limiter le choix des minutes entre "00", "15", "30" ou "45", et pour les heures limiter le choix entre 7 et 21. De
+ * cette façon il sera plus facile de sélectionner l'heure. » La fenêtre PROPOSE 07 à 21 et les quarts d'heure ; la frappe, les flèches et
+ * « Maintenant » restent libres. Une valeur hors de la grille (14:57, 06:30) s'affiche telle quelle, n'est jamais modifiée, et la fenêtre s'ouvre
+ * placée sur le créneau le plus proche. `listeComplete` garde la liste d'avant (00 à 23, 00 à 59) — les digicodes, en attente de la réponse d'Arno.
  */
 const LARGEUR_FENETRE_PX = 176;
 const LIGNE_PX = 36;
@@ -61,7 +67,8 @@ function centrer(colonne: HTMLUListElement | null, valeur: string): void {
   colonne.scrollTop = Math.max(0, Math.min(fin, (rang - Math.floor((visibles - 1) / 2)) * pas));
 }
 
-export function ChampHeure({ valeur, onChange, date, onDate, id, className, desactive = false, invalide = false, libelle, etire = false, donnees }: {
+export function ChampHeure({ valeur, onChange, date, onDate, id, className, desactive = false, invalide = false, libelle, etire = false, donnees,
+  listeComplete = false }: {
   /** L'heure « HH:MM », ou '' (aucune). */
   valeur: string;
   /** Reçoit « HH:MM » complète et valide, ou '' quand le champ est vidé — jamais une saisie incomplète. */
@@ -80,7 +87,14 @@ export function ChampHeure({ valeur, onChange, date, onDate, id, className, desa
   etire?: boolean;
   /** Les attributs `data-…` du champ (les repères des épreuves et des écrans). */
   donnees?: Record<string, string>;
+  /**
+   * 🔴 (14/12/2026) La fenêtre propose les 24 heures et les 60 minutes, comme avant — pour un écran qui peut avoir besoin d'heures hors de 7 à 21
+   * (les digicodes : l'heure d'activation d'un nouveau code). Absent : 07 à 21 et les quarts d'heure (la demande d'Arno).
+   */
+  listeComplete?: boolean;
 }) {
+  const heuresProposees = listeComplete ? HEURES : HEURES_PROPOSEES;
+  const minutesProposees = listeComplete ? MINUTES : MINUTES_PROPOSEES;
   const idFenetre = useId();
   const racine = useRef<HTMLSpanElement | null>(null);
   const saisie = useRef<HTMLInputElement | null>(null);
@@ -173,9 +187,12 @@ export function ChampHeure({ valeur, onChange, date, onDate, id, className, desa
     recentrer.current = false;
     const { h, m } = morceauxHeure(texte);
     const repli = h === null || m === null ? maintenantParis().heure : null;
-    centrer(colonneH.current, h ?? repli?.slice(0, 2) ?? '00');
-    centrer(colonneM.current, m ?? repli?.slice(3, 5) ?? '00');
-  }, [ouvert, place, texte]);
+    // 🔴 (14/12/2026) la place : le créneau proposé le plus proche (14:57 → 15:00, 06:30 → 07:00) — la valeur elle-même n'est jamais touchée
+    const cible = `${h ?? repli?.slice(0, 2) ?? '00'}:${m ?? repli?.slice(3, 5) ?? '00'}`;
+    const creneau = creneauLePlusProche(cible, heuresProposees, minutesProposees);
+    centrer(colonneH.current, creneau.slice(0, 2));
+    centrer(colonneM.current, creneau.slice(3, 5));
+  }, [ouvert, place, texte, heuresProposees, minutesProposees]);
   useEffect(() => {
     if (!ouvert) return;
     const placer = (): void => { const p = placeDe(saisie.current); if (p !== null) setPlace((a) => (a !== null && memePlace(a, p) ? a : p)); };
@@ -216,18 +233,18 @@ export function ChampHeure({ valeur, onChange, date, onDate, id, className, desa
       </svg>
       {ouvert && place !== null && (
         <div className={`chm-fenetre chm-fenetre--${place.sens}`} id={idFenetre} role="dialog" aria-label="Choisir l’heure" style={style}
-          data-fenetre-heure={place.sens}
+          data-fenetre-heure={place.sens} data-grille={listeComplete ? 'complete' : 'quarts'}
           onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.preventDefault()}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); saisie.current?.focus(); } }}>
           {place.sens === 'bas' && bouton}
           <div className="chm-colonnes">
             <ul className="chm-colonne" role="listbox" aria-label="Heures" ref={colonneH} style={{ maxHeight: place.colonnes }} data-colonne-heures="">
-              {HEURES.map((x) => (
+              {heuresProposees.map((x) => (
                 <li key={x} role="option" aria-selected={x === hChoisie} data-valeur={x} onClick={() => choisir('h', x)}>{x}</li>
               ))}
             </ul>
             <ul className="chm-colonne" role="listbox" aria-label="Minutes" ref={colonneM} style={{ maxHeight: place.colonnes }} data-colonne-minutes="">
-              {MINUTES.map((x) => (
+              {minutesProposees.map((x) => (
                 <li key={x} role="option" aria-selected={x === mChoisie} data-valeur={x} onClick={() => choisir('m', x)}>{x}</li>
               ))}
             </ul>
