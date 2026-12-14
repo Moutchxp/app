@@ -25,7 +25,8 @@
 > annuelle », et les deux réponses d'Arno sur le champ heure (Location, admin) ; puis le soir, ses décisions sur le décompte (rattachement aux 20 %, Drive,
 > AGO officielle, document obligatoire), le lien du mail au propriétaire (tunnel de recette mort, « Ouvrir en local »), le récapitulatif de chaque
 > réponse à la boîte générale, classé sur le bien, et le syndic de « Modifier » (Location, Gestion) ; migration 560 (recette) ; puis en fin de soirée,
-> la ligne « Copropriété › Syndic » du résumé de la fiche alignée sur le syndic de la copropriété (Gestion) — § 2, § 3 et § 6).
+> la ligne « Copropriété › Syndic » du résumé de la fiche alignée sur le syndic de la copropriété (Gestion), et la copie gestion@ retirée de la
+> notification d'une réponse du propriétaire (Location) — § 2, § 3 et § 6).
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1381,8 +1382,19 @@ copropriété (même source que le bouton Syndic et que « Modifier »). Aucune 
   Lecture seule ; une lecture de la copropriété en échec laisse « non renseigné », comme avant. Le bien 176 montre le syndic du bouton « Syndic ».
   Conséquence visible : un bien dont le groupe « Copropriété » était entièrement vide (un seul « non renseigné ») et dont l'immeuble a un syndic
   montre désormais le groupe détaillé (N° de lot, ID fiscal, Syndic, Charges, Dernière AG) — un ajout, rien ne disparaît.
-- **Question 2 restée sans réponse** : la notification au collaborateur garde gestion@ en copie (la boîte générale reçoit la notification ET le
-  récapitulatif) ; le texte d'Arno portait encore « [RÉPONSE] » — rien n'a été changé, la question reste ouverte.
+- **Question 2, d'abord restée sans réponse** (le texte d'Arno portait encore « [RÉPONSE] » : rien n'a été changé), **puis répondue** : « RETIRER
+  la copie gestion@ de la notification envoyée au collaborateur ; la boîte générale ne reçoit plus que le récapitulatif. » → **`61486c07`** :
+  `destinatairesNotification` (pur, `mails.ts`) — la notification d'une RÉPONSE (retour complet ou partiel, `NOTIFICATIONS_AVEC_RECAPITULATIF`) part
+  au seul collaborateur qui a créé la demande ; la boîte générale en reçoit le récapitulatif. Choix faits, à confirmer par Arno : les notifications
+  SANS récapitulatif (rappels refusés, réponse non reprise, mail en erreur) GARDENT gestion@ en copie — sinon la boîte générale n'en saurait plus
+  rien ; une demande sans adresse de créateur (2 sur 18 en recette) notifie toujours gestion@ DIRECTEMENT, et la boîte générale reçoit alors la
+  notification ET le récapitulatif. Le renvoi d'une notification restée en échec suit la même règle (sa sorte est déduite du statut de la demande,
+  comme avant : une réponse non reprise dont la notification a échoué repart en « retour partiel », donc sans copie — cas d'école).
+- Contrôles de `61486c07` : `npm test` vert : **2 180 fichiers, 31 903 réussis**, 21 ignorés, 0 erreur de type. Épreuves :
+  `notificationSansCopie.test.ts` (la règle ; le vrai chemin de `notifier` par le renvoi d'une notification en échec : réponse sans copie, rappels
+  refusés avec copie) ; `historiqueBienEnvoiRelance.test.ts` (mail en erreur : copie gardée, inchangé) ; l'attente de
+  `traitementComplement.itest.ts` corrigée (notification sans copie) — itest NON lancé (règle des itests). `npm run verif:build` **VERT** (Turbopack
+  51 s, webpack 76 s, migrations 9 s : `.captures/verif-build/2026-12-14-1949-*`) ; `/admin/login` 200. Aucun mail envoyé, aucune donnée écrite.
 - Contrôles : `npm test` vert sur l'arbre final : **2 179 fichiers, 31 897 réussis**, 21 ignorés, 0 erreur de type (une première passe, lancée avant
   la dernière retouche de `CreationBien.tsx`, a été arrêtée et relancée sur le code final). Épreuves : `syndicDuBienAffiche.test.ts` (la règle) ;
   `resumeBienSyndic.test.ts` (le raccord dans `resumeDuBien` : la copropriété lue seulement sans syndic propre ; une lecture en échec → « non
@@ -1752,7 +1764,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (14/12/2026, fin de soirée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`b334a855`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`61486c07`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1790,8 +1802,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     l'AGO et du décompte acceptées au dépôt — **avec la migration 560** ; le récapitulatif à la boîte générale ; le syndic de « Modifier » (§ 3) ;
     `ee7e708b`, leur passation ;
   - `b334a855` (14/12, fin de soirée) : « Copropriété › Syndic » du résumé de la fiche = le syndic de la copropriété (§ 3) — sans migration ;
+    `e956df59`, sa passation ;
+  - `61486c07` (14/12, fin de soirée) : la notification d'une réponse du propriétaire part sans copie à gestion@ (§ 3) — sans migration ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **67 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **69 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2168,9 +2182,9 @@ Après la mise en production du 13/12 :
 - **`6a19d2fb`, `565f7a97`, `366f5125`, `5d4ca496`, `75d97799` (le soir)** : push et mise en production quand Arno le décide. **Ordre de mise en production :
   558, 559, 560, puis le code** (la 560 : la fonction de dépôt rejouée, liste élargie ; additive, idempotente). En production, le récapitulatif part de
   gestion@ vers gestion@ (jeton Google de gestion@ requis pour sa capture : celui de l'envoi).
-- **`b334a855` (fin de soirée, le syndic du résumé de la fiche)** : push et mise en production quand Arno le décide ; **aucune migration**. La question 1
-  du soir est RÉPONDUE (« OUI, aligne ») et codée. **La question 2 reste OUVERTE** : la notification au collaborateur garde gestion@ en copie, la boîte
-  générale reçoit donc la notification ET le récapitulatif — garder les deux, ou retirer la copie ? (la réponse d'Arno portait encore « [RÉPONSE] »).
+- **`b334a855`, `61486c07` (fin de soirée : le syndic du résumé de la fiche ; la notification sans copie)** : push et mise en production quand Arno le
+  décide ; **aucune migration**. Les deux questions du soir sont RÉPONDUES et codées. À confirmer par Arno (§ 3) : les notifications sans
+  récapitulatif gardent gestion@ en copie ; une demande sans adresse de créateur notifie gestion@ directement (notification ET récapitulatif).
 - **⚠️ La recette en marche a un tunnel MORT** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les
   liens des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse (lignes ci-dessous) ; le terminal
   et le bandeau RECETTE le disent désormais. En attendant : « Ouvrir en local » dans la boîte de test.
