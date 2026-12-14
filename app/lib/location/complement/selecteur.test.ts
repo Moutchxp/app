@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { descripteur, estEnvoyable } from './catalogue';
 import {
-  basculerTout, basculerUne, demandablesDe, groupesSelecteur, libelleCompteur, MOT_TOUT_DECOCHER, MOT_TOUT_DEMANDER, MOTIF_CIVILITE, MOTIF_DESTINATAIRE,
-  MOTIF_RIEN_COCHE, MOTIF_RIEN_DEMANDABLE, MOTIF_SANS_EMAIL, PLAFOND_DEFAUT, raisonPasEnvoi, RYTHME_DEFAUT, toutCoche,
+  basculerTout, basculerUne, caseCochee, casesCochees, demandablesDe, groupesSelecteur, libelleCompteur, MOT_TOUT_DECOCHER, MOT_TOUT_DEMANDER, MOTIF_CIVILITE,
+  MOTIF_DESTINATAIRE, MOTIF_RIEN_COCHE, MOTIF_RIEN_DEMANDABLE, MOTIF_SANS_EMAIL, PLAFOND_DEFAUT, provenanceDemande, raisonPasEnvoi, RYTHME_DEFAUT, toutCoche,
 } from './selecteur';
 
 /**
@@ -59,5 +59,33 @@ describe('🔴 l’envoi inactif, et sa raison écrite', () => {
     expect(raisonPasEnvoi({ ...base, destinataire: { ...dest, civiliteConnue: false }, civiliteChoisie: 'Mme' })).toBeNull();
     expect(raisonPasEnvoi({ ...base, nbDemandables: 0, cochees: [] })).toBe(MOTIF_RIEN_DEMANDABLE);
     expect(raisonPasEnvoi({ ...base, disponible: false, motifIndisponible: 'Page en panne.' })).toBe('Page en panne.');
+  });
+});
+
+/* 🔴 (14/12/2026) une demande ciblée doit pouvoir se VALIDER : la taxe foncière (montant et année, écrits ensemble) se demande en paire. */
+describe('🔴 les paires indissociables : une case, les deux clés', () => {
+  const g = groupesSelecteur({ manquesProprietaire: [], manquesBien: ['taxeFonciereMontant', 'taxeFonciereAnnee', 'dpeClasse'], famille: 'logement', nomProprietaire: 'P' });
+  const infos = g.flatMap((x) => x.sousGroupes.flatMap((s) => s.infos));
+  it('la taxe foncière : UNE case (montant et année) ; les deux clés partent ; comptée UNE fois', () => {
+    expect(infos.map((i) => [i.cle, i.cles, i.libelle])).toEqual([
+      ['dpeClasse', ['dpeClasse'], descripteur('dpeClasse')!.libelle],
+      ['taxeFonciereMontant', ['taxeFonciereMontant', 'taxeFonciereAnnee'], 'Taxe foncière : montant et année du dernier avis'],
+    ]);
+    const tout = demandablesDe(g);
+    expect(tout).toEqual(['dpeClasse', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
+    const coche = basculerUne([], ['taxeFonciereMontant', 'taxeFonciereAnnee'], tout);
+    expect(coche).toEqual(['taxeFonciereMontant', 'taxeFonciereAnnee']);
+    expect(casesCochees(g, coche)).toBe(1);
+    expect(caseCochee(infos[1]!, coche)).toBe(true);
+    expect(basculerUne(coche, ['taxeFonciereMontant', 'taxeFonciereAnnee'], tout)).toEqual([]);
+    expect(casesCochees(g, basculerTout([], tout))).toBe(2);
+  });
+});
+
+describe('🔴 la provenance d’une demande, dans l’historique de sa ligne', () => {
+  it('fiche du bien, écran Compléments ; rien pour la fin d’une saisie (comme avant)', () => {
+    expect(provenanceDemande({ origine: 'fiche_bien' })).toBe('depuis la fiche du bien');
+    expect(provenanceDemande({ origine: 'ecran_complements' })).toBe('depuis l’écran Compléments propriétaires');
+    expect([provenanceDemande({ champs: [] }), provenanceDemande(null), provenanceDemande({ origine: 'inconnue' })]).toEqual([null, null, null]);
   });
 });

@@ -38,7 +38,21 @@ export interface SelecteurDuLot {
   demandesOuvertes: DemandeOuverte[];
 }
 
-export interface InfoSelecteur { cle: string; libelle: string; demandable: boolean }
+export interface InfoSelecteur {
+  /** la première clé (repère de la case) */
+  cle: string;
+  /** 🔴 les clés que cette case demande : une seule, ou une PAIRE indissociable (la taxe foncière : montant et année, écrits ensemble au « Valider ») */
+  cles: string[];
+  libelle: string; demandable: boolean;
+}
+
+/**
+ * 🔴 (14/12/2026) LES PAIRES : deux informations qui ne se valident qu'ensemble ne se demandent qu'ensemble — sinon la réponse arriverait sans sa moitié
+ * et « Valider » la refuserait (« La taxe foncière se valide avec son année »). Une case, un libellé. Elles manquent toujours ensemble (un même avis).
+ */
+export const PAIRES_INDISSOCIABLES: readonly { cles: readonly [string, string]; libelle: string }[] = [
+  { cles: ['taxeFonciereMontant', 'taxeFonciereAnnee'], libelle: 'Taxe foncière : montant et année du dernier avis' },
+];
 export interface GroupeSelecteur {
   /** unique : le bloc, ou « annexe_<repère> » */
   groupe: string;
@@ -57,20 +71,38 @@ export const MOT_TOUT_DECOCHER = 'Tout décocher';
 
 /** Les informations manquantes du destinataire (ses champs d'identité) et du bien, regroupées comme la fiche. PUR. */
 export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; manquesBien: readonly string[]; famille: Famille | null; nomProprietaire: string }): GroupeSelecteur[] {
-  const info = (d: DescripteurChamp): InfoSelecteur => ({ cle: d.cle, libelle: d.libelle, demandable: estEnvoyable(d.cle) });
+  const infos = (champs: readonly DescripteurChamp[]): InfoSelecteur[] => {
+    const r: InfoSelecteur[] = [];
+    for (const d of champs) {
+      const paire = PAIRES_INDISSOCIABLES.find((p) => p.cles.includes(d.cle));
+      if (paire !== undefined && paire.cles.every((c) => champs.some((x) => x.cle === c))) {
+        if (paire.cles[0] === d.cle) r.push({ cle: d.cle, cles: [...paire.cles], libelle: paire.libelle, demandable: paire.cles.every(estEnvoyable) });
+        continue;
+      }
+      r.push({ cle: d.cle, cles: [d.cle], libelle: d.libelle, demandable: estEnvoyable(d.cle) });
+    }
+    return r;
+  };
   return groupesRubriques([...o.manquesProprietaire, ...o.manquesBien], { famille: o.famille }).map((g) => ({
     groupe: g.groupe,
     titre: g.bloc === 'identite' ? `${TITRE_IDENTITE_INTERNE} — ${o.nomProprietaire}` : g.titre,
     intitule: g.intitule,
     sousGroupes: g.sousGroupes !== undefined
-      ? g.sousGroupes.map((s) => ({ titre: s.titre, infos: s.champs.map(info) }))
-      : [{ titre: null, infos: g.champs.map(info) }],
+      ? g.sousGroupes.map((s) => ({ titre: s.titre, infos: infos(s.champs) }))
+      : [{ titre: null, infos: infos(g.champs) }],
   }));
 }
 
-/** Les clés qui se demandent (les cases), dans l'ordre de la liste. PUR. */
+/** Les clés qui se demandent (celles des cases), dans l'ordre de la liste. PUR. */
 export const demandablesDe = (groupes: readonly GroupeSelecteur[]): string[] =>
-  groupes.flatMap((g) => g.sousGroupes.flatMap((s) => s.infos.filter((i) => i.demandable).map((i) => i.cle)));
+  groupes.flatMap((g) => g.sousGroupes.flatMap((s) => s.infos.filter((i) => i.demandable).flatMap((i) => i.cles)));
+
+/** Les cases cochées (une paire compte pour UNE information) : le nombre que dit le compteur. PUR. */
+export const casesCochees = (groupes: readonly GroupeSelecteur[], cochees: readonly string[]): number =>
+  groupes.flatMap((g) => g.sousGroupes.flatMap((s) => s.infos)).filter((i) => i.demandable && i.cles.every((c) => cochees.includes(c))).length;
+
+/** Une case cochée ? (toutes ses clés) PUR. */
+export const caseCochee = (i: Pick<InfoSelecteur, 'cles'>, cochees: readonly string[]): boolean => i.cles.every((c) => cochees.includes(c));
 
 /** Le compteur : « Aucune information demandée », « 1 information demandée », « N informations demandées ». PUR. */
 export const libelleCompteur = (n: number): string => (n === 0 ? 'Aucune information demandée' : n === 1 ? '1 information demandée' : `${n} informations demandées`);
@@ -82,9 +114,18 @@ export const toutCoche = (cochees: readonly string[], demandables: readonly stri
 /** « Demander toutes les informations » : tout cocher ; déjà tout coché, « Tout décocher ». Rend la nouvelle liste, dans l'ordre de la liste. PUR. */
 export const basculerTout = (cochees: readonly string[], demandables: readonly string[]): string[] => (toutCoche(cochees, demandables) ? [] : [...demandables]);
 
-/** Une case : cochée ↔ décochée ; l'ordre de la liste est gardé. PUR. */
-export const basculerUne = (cochees: readonly string[], cle: string, demandables: readonly string[]): string[] =>
-  cochees.includes(cle) ? cochees.filter((c) => c !== cle) : demandables.filter((c) => c === cle || cochees.includes(c));
+/** Une case (une clé, ou les deux d'une paire) : cochée ↔ décochée ; l'ordre de la liste est gardé. PUR. */
+export const basculerUne = (cochees: readonly string[], cles: string | readonly string[], demandables: readonly string[]): string[] => {
+  const ks = typeof cles === 'string' ? [cles] : cles;
+  return ks.every((k) => cochees.includes(k)) ? cochees.filter((c) => !ks.includes(c)) : demandables.filter((c) => ks.includes(c) || cochees.includes(c));
+};
+
+/** 🔴 (14/12/2026) la provenance d'une demande, dite dans l'historique de sa ligne (« Demande créée · … · depuis la fiche du bien »). PUR. */
+export const PROVENANCES_DEMANDE: Readonly<Record<string, string>> = {
+  fiche_bien: 'depuis la fiche du bien', ecran_complements: 'depuis l’écran Compléments propriétaires',
+};
+export const provenanceDemande = (detail: Readonly<Record<string, unknown>> | null | undefined): string | null =>
+  typeof detail?.origine === 'string' ? PROVENANCES_DEMANDE[detail.origine] ?? null : null;
 
 /** L'intitulé en morceaux (« ordinaire » en rouge, comme partout ailleurs). PUR. */
 export const morceauxInfo = (i: Pick<InfoSelecteur, 'libelle'>) => morceauxLibelle(i.libelle);

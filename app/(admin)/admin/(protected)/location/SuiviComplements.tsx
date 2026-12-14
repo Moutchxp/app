@@ -16,6 +16,7 @@ import { ListeChoix } from './ListeChoix';
 import { PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
 import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import { BoutonDemandeComplement } from './DemandeComplementSuivi';
+import { provenanceDemande } from '../../../../lib/location/complement/selecteur';
 import { CSS_VINGT_POURCENT } from './VingtPourcent';
 
 /**
@@ -609,6 +610,8 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
           {d.historique.map((h, i) => (
             <li key={`${h.le}-${i}`}><span className="cpls-quand">{quand(h.le)}</span> — {EVENEMENTS[h.evenement] ?? h.evenement}
               {h.resultat !== null && h.resultat !== 'ok' ? ` (${RESULTATS[h.resultat] ?? h.resultat})` : ''}{h.auteur !== null ? ` · ${h.auteur}` : ''}
+              {/* 🔴 (Arno, 14/12/2026) d'où la demande est partie : la fiche du bien, l'écran Compléments (rien : la fin d'une saisie, comme avant) */}
+              {h.evenement === 'creation' && provenanceDemande(h.detail) !== null ? ` · ${provenanceDemande(h.detail)}` : ''}
               {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}
               {/* 🔴 (Arno, 05/12/2026) « Modifier » : la rubrique, la nouvelle valeur et, pour une valeur du propriétaire, sa valeur d'origine */}
               {h.evenement === 'modifier_agence' && typeof h.detail?.cle === 'string'

@@ -157,3 +157,17 @@ describe('🔴 l’envoi : la création existante, un seul destinataire', () => 
     expect(cases()).toEqual([]);
   });
 });
+
+/* 🔴 (14/12/2026) une demande ciblée doit pouvoir se valider : la taxe foncière (montant et année) se demande en paire, d'une seule case. */
+describe('🔴 la taxe foncière : une case, les deux informations', () => {
+  it('une case « montant et année » ; cochée : « 1 information demandée », et les deux clés partent', async () => {
+    lecture.corps = { etat: 'ok', data: LU({ manquesBien: ['taxeFonciereMontant', 'taxeFonciereAnnee'], proprietaires: [{ ...PAUL, manques: [] }] }) };
+    await monter();
+    expect(cases().map((c) => c.dataset.cselInfo)).toEqual(['taxeFonciereMontant']);
+    expect(document.querySelector('[data-csel-info="taxeFonciereMontant"]')?.closest('label')?.textContent).toBe('Taxe foncière : montant et année du dernier avis');
+    await cliquer($('[data-csel-info="taxeFonciereMontant"]'));
+    expect($('[data-csel-compteur]')?.textContent).toBe('1 information demandée');
+    await cliquer(envoyer());
+    expect(posts[0]).toMatchObject({ champs: ['taxeFonciereMontant', 'taxeFonciereAnnee'] });
+  });
+});

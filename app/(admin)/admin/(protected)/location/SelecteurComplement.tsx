@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  basculerTout, basculerUne, demandablesDe, groupesSelecteur, libelleCompteur, morceauxInfo, MOT_FICHE_COMPLETE, MOT_TOUT_DECOCHER, MOT_TOUT_DEMANDER,
+  basculerTout, basculerUne, caseCochee, casesCochees, demandablesDe, groupesSelecteur, libelleCompteur, morceauxInfo, MOT_FICHE_COMPLETE, MOT_TOUT_DECOCHER, MOT_TOUT_DEMANDER,
   MOTIF_SANS_EMAIL, PLAFOND_DEFAUT, raisonPasEnvoi, RYTHME_DEFAUT, toutCoche, type ProprietaireSelecteur, type SelecteurDuLot,
 } from '../../../../lib/location/complement/selecteur';
 import { CIVILITES_CHOIX, CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
@@ -141,7 +141,7 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
           <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={onFermer} data-csel-fermer>Fermer</button>
         </>}>
         <section className="csel-envoyee" role="status" data-csel-envoyee={envoyee.demandeId}>
-          <p>Le mail est parti à <strong>{envoyee.email}</strong>, avec le bouton qui ouvre le formulaire : {libelleCompteur(envoyee.champs.length)}.</p>
+          <p>Le mail est parti à <strong>{envoyee.email}</strong>, avec le bouton qui ouvre le formulaire : {libelleCompteur(casesCochees(groupes, envoyee.champs))}.</p>
           <p>La demande est dans le suivi « Compléments propriétaires », catégorie « En attente ».</p>
           {envoyee.copie && envoyee.copieA !== null && <p className="cplm-note">Une copie (lien désactivé) vous a été envoyée ({envoyee.copieA}).</p>}
         </section>
@@ -194,7 +194,7 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
               <div className="csel-barre" data-csel-barre>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={demandables.length === 0} aria-pressed={tout}
                   onClick={() => setCochees((x) => basculerTout(x, demandables))} data-csel-tout>{tout ? MOT_TOUT_DECOCHER : MOT_TOUT_DEMANDER}</button>
-                <span className="csel-compteur" aria-live="polite" data-csel-compteur>{libelleCompteur(cochees.length)}</span>
+                <span className="csel-compteur" aria-live="polite" data-csel-compteur>{libelleCompteur(casesCochees(groupes, cochees))}</span>
               </div>
               {groupes.map((g) => (
                 <section key={g.groupe} className="cpl-bloc csel-bloc" data-csel-groupe={g.groupe}>
@@ -207,7 +207,7 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                           <li key={i.cle}>
                             {i.demandable ? (
                               <label className="csel-info">
-                                <input type="checkbox" checked={cochees.includes(i.cle)} onChange={() => setCochees((x) => basculerUne(x, i.cle, demandables))} data-csel-info={i.cle} />
+                                <input type="checkbox" checked={caseCochee(i, cochees)} onChange={() => setCochees((x) => basculerUne(x, i.cles, demandables))} data-csel-info={i.cle} />
                                 <span>{morceauxInfo(i).map((m, n) => (m.rouge ? <span key={n} className="csel-rouge">{m.texte}</span> : <span key={n}>{m.texte}</span>))}</span>
                               </label>
                             ) : (

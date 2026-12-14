@@ -136,3 +136,25 @@ describe('🔴 sa place : en haut de l’écran Compléments ; une demande envoy
     expect(lecturesSuivi()).toBeGreaterThan(avant);
   });
 });
+
+/* 🔴 (14/12/2026) l'historique de la ligne dit d'où la demande est partie. */
+describe('🔴 la provenance, dans l’historique de la ligne', () => {
+  it('« Demande créée · … · depuis la fiche du bien »', async () => {
+    const d = { id: 31, statut: 'en_attente', motifArret: null, classementMotif: null, lotId: 12, proprietaireId: 5, proprietaire: 'Paul DUPONT', email: 'paul@exemple.test',
+      adresse: '7 rue A, 92400 COURBEVOIE', creeLe: '2026-12-14T09:00:00Z', creePar: 'collegue', dernierMailLe: '2026-12-14T09:00:00Z', relancesFaites: 0, relancesMax: 5, rythmeJours: 2,
+      relancesActives: true, prochaineRelanceLe: '2026-12-16T09:00:00Z', champsDemandes: ['etage'],
+      champs: [{ cle: 'etage', libelle: 'Étage', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null }],
+      historique: [{ le: '2026-12-14T09:00:00Z', evenement: 'creation', resultat: 'ok', auteur: 'collegue', ip: null, detail: { champs: ['etage'], origine: 'fiche_bien' } }],
+      commentaires: [] };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      gets.push(url);
+      return rep({ disponible: true, compteurs: { total: 1, en_attente: 1, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 1 }, demandes: [d] });
+    }));
+    window.history.pushState({}, '', '/admin/location/complements?demande=31');
+    try {
+      await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer(10); await calmer(10);
+      await cliquer(document.querySelector('[data-cpls-demande="31"] [data-cpls-ouvrir-historique]'));
+      expect(document.querySelector('[data-cpls-demande="31"] [data-cpls-historique] li')?.textContent).toMatch(/— Demande créée · collegue · depuis la fiche du bien$/);
+    } finally { window.history.pushState({}, '', '/'); }
+  });
+});
