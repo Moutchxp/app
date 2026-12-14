@@ -36,8 +36,8 @@ vi.mock('./publicRepo', () => ({ complementDisponible: () => true }));
 vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));
 
 import { oublierSchemaLocation } from '../sondeLocation';
-import { destinatairesNotification, NOTIFICATIONS_AVEC_RECAPITULATIF } from './mails';
-import { renvoyerMailsEnEchec } from './traitementRepo';
+import { destinatairesNotification, NOTIFICATIONS_AVEC_RECAPITULATIF, notificationRemplaceeParRecapitulatif } from './mails';
+import { notifierLaReponse, recapitulatifParti, renvoyerMailsEnEchec } from './traitementRepo';
 
 const GESTION = 'gestion@criterimmo.fr';
 const COLLEGUE = 'collegue@exemple.test';
@@ -85,5 +85,64 @@ describe('🔴🔴 le vrai chemin de `notifier` : une notification restée en é
     base.demande = { ...base.demande, statut: 'arretee' };
     await renvoyerMailsEnEchec({ envoyer, signature: async () => '' });
     expect(envoyer.mock.calls.map(([m]) => [m.a, m.cc ?? []])).toEqual([[[COLLEGUE], [GESTION]]]);
+  });
+});
+
+/* 🔴🔴 (Arno, 14/12/2026, réponses aux deux questions) « 1. Les notifications sans récapitulatif (refus des rappels, réponse non reprise, adresse en
+   erreur) GARDENT gestion@ en copie [éprouvé ci-dessus]. 2. Demande sans créateur connu : quand un récapitulatif part à gestion@, NE PAS envoyer en plus la
+   notification à gestion@ (pas de doublon). Sans récapitulatif, la notification part à gestion@ comme aujourd'hui. » */
+describe('🔴🔴 règle 2 : sans créateur connu, le récapitulatif remplace la notification à gestion@', () => {
+  const N = { sorte: 'complete' as const, recus: ['etage'], manquants: [], proposes: [], commentaire: false };
+  const R = { reponseId: 240, valeurs: { etage: '2' }, commentaire: 'Merci' };
+  const DEMANDE = { id: 5, lot_id: 9, proprietaire_id: 1, destinataire_email: 'paul.dupont@exemple.test', public_adresse: '3 rue du Port', public_prenom: 'Paul',
+    public_nom: 'DUPONT', champs: ['etage'], message_perso: null, rythme_jours: 2, relances_max: 5, relances_faites: 0, statut: 'completee',
+    cree_par_email: COLLEGUE as string | null, public_civilite: 'M.', public_famille: 'logement' };
+  let ordre: string[] = [];
+  const envoyer = vi.fn(async (m: { a: string[]; cc?: string[] }) => { ordre.push(`notification → ${m.a.join(',')}${(m.cc ?? []).length > 0 ? ` (cc ${m.cc!.join(',')})` : ''}`);
+    return { ok: true as const, a: m.a, redirige: false, de: GESTION }; });
+  const recap = (issue: unknown) => vi.fn(async (_o: unknown) => { ordre.push('récapitulatif'); if (issue instanceof Error) throw issue; return issue; });
+  beforeEach(() => { oublierSchemaLocation(); ordre = []; envoyer.mockClear(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it('la règle (PURE) : une RÉPONSE qui irait à gestion@ elle-même ; jamais un arrêt, une réponse non reprise, un mail en erreur', () => {
+    expect(notificationRemplaceeParRecapitulatif('complete', null, GESTION)).toBe(true);
+    expect(notificationRemplaceeParRecapitulatif('partielle', 'sans-arobase', GESTION)).toBe(true);
+    expect(notificationRemplaceeParRecapitulatif('partielle', GESTION, GESTION)).toBe(true);
+    expect(notificationRemplaceeParRecapitulatif('complete', COLLEGUE, GESTION)).toBe(false);
+    for (const s of ['arret', 'refusee', 'erreur_mail'] as const) expect(notificationRemplaceeParRecapitulatif(s, null, GESTION)).toBe(false);
+    expect([recapitulatifParti({ etat: 'envoye' }), recapitulatifParti({ etat: 'simule' }), recapitulatifParti({ etat: 'echec', motif: 'x' }), recapitulatifParti(null)])
+      .toEqual([true, true, false, false]);
+  });
+
+  it('un créateur connu : la notification (à lui seul, sans copie), PUIS le récapitulatif, avec les valeurs et le commentaire de la réponse', async () => {
+    const r = recap({ etat: 'envoye' });
+    await notifierLaReponse(DEMANDE as never, N, R, { envoyer, signature: async () => '', recapitulatif: r });
+    expect(ordre).toEqual([`notification → ${COLLEGUE}`, 'récapitulatif']);
+    expect(r).toHaveBeenCalledWith(expect.objectContaining({ reponseId: 240, valeurs: { etage: '2' }, commentaire: 'Merci' }));
+  });
+
+  it('sans créateur connu, le récapitulatif PART : aucune notification à gestion@ (pas de doublon)', async () => {
+    await notifierLaReponse({ ...DEMANDE, cree_par_email: null } as never, N, R, { envoyer, signature: async () => '', recapitulatif: recap({ etat: 'envoye' }) });
+    expect(ordre).toEqual(['récapitulatif']);
+    expect(envoyer).not.toHaveBeenCalled();
+  });
+
+  it('sans créateur connu, le récapitulatif NE PART PAS (refusé, ou une erreur) : la notification part à gestion@, comme avant — jamais de silence', async () => {
+    await notifierLaReponse({ ...DEMANDE, cree_par_email: null } as never, N, R, { envoyer, signature: async () => '', recapitulatif: recap({ etat: 'echec', motif: 'quota' }) });
+    expect(ordre).toEqual(['récapitulatif', `notification → ${GESTION}`]);
+    ordre = [];
+    await notifierLaReponse({ ...DEMANDE, cree_par_email: null } as never, N, R, { envoyer, signature: async () => '', recapitulatif: recap(new Error('base indisponible')) });
+    expect(ordre).toEqual(['récapitulatif', `notification → ${GESTION}`]);
+  });
+
+  it('sans récapitulatif (rappels refusés), une demande sans créateur : la notification part à gestion@, comme aujourd’hui', async () => {
+    base.echecs = [{ demande_id: '5', evenement: 'mail_notification', echecs: 1 }];
+    base.demande = { ...DEMANDE, cree_par_email: null, statut: 'arretee' };
+    await renvoyerMailsEnEchec({ envoyer, signature: async () => '' });
+    expect(ordre).toEqual([`notification → ${GESTION}`]);
+  });
+
+  it('jamais bloquant : un récapitulatif en erreur après la notification ne lève rien', async () => {
+    await expect(notifierLaReponse(DEMANDE as never, N, R, { envoyer, signature: async () => '', recapitulatif: recap(new Error('x')) })).resolves.toBeUndefined();
+    expect(ordre).toEqual([`notification → ${COLLEGUE}`, 'récapitulatif']);
   });
 });

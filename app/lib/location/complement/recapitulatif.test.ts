@@ -118,14 +118,13 @@ describe('🔴🔴 l’envoi : un mail, la boîte générale ; puis la boîte Ge
 });
 
 describe('🔴 le branchement : après CHAQUE réponse (jamais pour un arrêt ou une réponse refusée), jamais bloquant', () => {
-  it('le traitement appelle le récapitulatif APRÈS la notification d’une réponse, avec ses valeurs et son commentaire', () => {
+  // 🔴 (Arno, 14/12/2026, soir) la notification et le récapitulatif passent par `notifierLaReponse` (ordre, « jamais bloquant », sans créateur connu :
+  //    `notificationSansCopie.test.ts`). CE QU'IL Y AVAIT : les deux appels, ici même, l'un après l'autre.
+  it('le traitement d’une réponse passe par `notifierLaReponse`, avec ses valeurs et son commentaire ; les arrêts et les réponses refusées s’arrêtent avant', () => {
     const src = readFileSync('app/lib/location/complement/traitementRepo.ts', 'utf8');
-    const notif = src.lastIndexOf("await notifier(d, { sorte: complete ? 'complete' : 'partielle'");
-    const recap = src.indexOf('await recap({ reponseId, demande: d, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null })');
-    expect(notif).toBeGreaterThan(0);
-    expect(recap).toBeGreaterThan(notif);
-    expect(src.slice(recap, recap + 220)).toContain(".catch((e: unknown) => console.error('[complement] récapitulatif'");
-    // les arrêts et les réponses refusées s'arrêtent AVANT (« return true » avant le récapitulatif)
-    expect(src.indexOf("if (issue.sorte === 'arret_deja') return true;")).toBeLessThan(recap);
+    const appel = src.indexOf("await notifierLaReponse(d, { sorte: complete ? 'complete' : 'partielle'");
+    expect(appel).toBeGreaterThan(0);
+    expect(src.slice(appel, appel + 300)).toContain('{ reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null }');
+    expect(src.indexOf("if (issue.sorte === 'arret_deja') return true;")).toBeLessThan(appel);
   });
 });

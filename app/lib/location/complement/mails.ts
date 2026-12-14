@@ -173,6 +173,15 @@ export function destinatairesNotification(sorte: DonneesNotification['sorte'], c
   return { a, cc: NOTIFICATIONS_AVEC_RECAPITULATIF.has(sorte) || a[0] === gestion ? [] : [gestion] };
 }
 
+/**
+ * 🔴🔴 (Arno, 14/12/2026) « Demande sans créateur connu : quand un récapitulatif part à gestion@, NE PAS envoyer en plus la notification à gestion@ (pas
+ * de doublon). Sans récapitulatif, la notification part à gestion@ comme aujourd'hui. » — vrai pour la notification d'une RÉPONSE qui irait à gestion@
+ * elle-même : le récapitulatif la remplace, s'il part. PUR.
+ */
+export function notificationRemplaceeParRecapitulatif(sorte: DonneesNotification['sorte'], creePar: string | null, gestion: string): boolean {
+  return NOTIFICATIONS_AVEC_RECAPITULATIF.has(sorte) && destinatairesNotification(sorte, creePar, gestion).a[0] === gestion;
+}
+
 /** Le mot du bouton de la notification au collaborateur. */
 export const MOT_BOUTON_SUIVI = 'Voir la demande dans le suivi';
 

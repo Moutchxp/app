@@ -29,7 +29,8 @@ import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, V
 import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
-import { destinatairesNotification, htmlDemande, mailAccuse, mailNotification, objetDemande, texteDemande, type DonneesNotification } from './mails';
+import { destinatairesNotification, htmlDemande, mailAccuse, mailNotification, notificationRemplaceeParRecapitulatif, objetDemande, texteDemande,
+  type DonneesNotification } from './mails';
 import { complementDisponible } from './publicRepo';
 import { colonneExisteMemo } from '../sondeLocation';
 import { motifRappelsRefuses } from './statutsSuivi';
@@ -125,8 +126,7 @@ export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<Issue
  * notifications gardent gestion@ en copie (`destinatairesNotification`).
  */
 async function notifier(d: DemandeLue, n: Omit<DonneesNotification, 'proprietaire' | 'adresse' | 'lienSuivi'>, deps: DepsTraitement): Promise<void> {
-  const gestion = (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
-  const { a, cc } = destinatairesNotification(n.sorte, d.cree_par_email, gestion);
+  const { a, cc } = destinatairesNotification(n.sorte, d.cree_par_email, await adresseGestion());
   const m = mailNotification({ ...n, proprietaire: [d.public_prenom, d.public_nom].filter(Boolean).join(' '), adresse: d.public_adresse, lienSuivi: lienSuivi(d.id) });
   const mail: MailComplement = { a, cc, objet: m.objet, texte: m.texte, html: m.html };
   const r = await (deps.envoyer ?? envoyerMailComplement)(mail);
@@ -134,6 +134,34 @@ async function notifier(d: DemandeLue, n: Omit<DonneesNotification, 'proprietair
   const garde = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'notification', auteur: null }, mail, r);
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_notification', resultat: r.ok ? 'envoye' : 'echec',
     detail: r.ok ? { a: r.a, sorte: n.sorte, ...refMail(garde) } : { motif: r.motif.slice(0, 300), sorte: n.sorte, ...refMail(garde) } });
+}
+
+/** La boîte générale (gestion@) : celle de la configuration du service, à défaut l'adresse connue. */
+async function adresseGestion(): Promise<string> {
+  return (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr';
+}
+
+/** 🔴 (Arno, 14/12/2026) le récapitulatif est-il parti (envoyé, ou simulé comme tout mail de recette sans adresse d'essai) ? PUR. */
+export const recapitulatifParti = (r: unknown): boolean =>
+  typeof r === 'object' && r !== null && ((r as { etat?: unknown }).etat === 'envoye' || (r as { etat?: unknown }).etat === 'simule');
+
+/**
+ * 🔴🔴 LA NOTIFICATION ET LE RÉCAPITULATIF D'UNE RÉPONSE (Arno, 14/12/2026). La notification au collaborateur, puis le récapitulatif à la boîte générale
+ * (pièces jointes, classé sur le bien) — jamais bloquant. Une demande SANS créateur connu (la notification irait à gestion@ elle-même) : « quand un
+ * récapitulatif part à gestion@, NE PAS envoyer en plus la notification à gestion@ (pas de doublon) » — le récapitulatif d'abord ; parti, rien de plus ;
+ * pas parti, la notification part à gestion@ comme avant (jamais de silence).
+ */
+export async function notifierLaReponse(d: DemandeLue, n: Omit<DonneesNotification, 'proprietaire' | 'adresse' | 'lienSuivi'>,
+  r: { reponseId: number; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null }, deps: DepsTraitement): Promise<void> {
+  const envoyer = deps.recapitulatif ?? (async (o: Parameters<NonNullable<DepsTraitement['recapitulatif']>>[0]) => (await import('./recapitulatifRepo')).envoyerRecapitulatif(o));
+  const recapitulatif = async (): Promise<unknown> => envoyer({ reponseId: r.reponseId, demande: d, valeurs: r.valeurs, commentaire: r.commentaire })
+    .catch((e: unknown) => { console.error('[complement] récapitulatif', (e as Error)?.message); return null; });
+  if (notificationRemplaceeParRecapitulatif(n.sorte, d.cree_par_email, await adresseGestion())) {
+    if (!recapitulatifParti(await recapitulatif())) await notifier(d, n, deps);
+    return;
+  }
+  await notifier(d, n, deps);
+  await recapitulatif();
 }
 
 /** Les clés de la demande encore vides en base (dans l'ordre de la demande). */
@@ -257,7 +285,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     await journaliser(q, { demandeId: d.id, evenement: 'reponse', resultat: complete ? 'completee' : 'retour_partiel', auteur: AUTEUR_PROPRIETAIRE,
       detail: { recus, proposes, manquants, commentaire: issue.commentaire } });
   });
-  // 6. Accusé au propriétaire ; notification au collaborateur (sans copie à gestion@ : le récapitulatif lui parvient, étape 7).
+  // 6. Accusé au propriétaire.
   const sig = await (deps.signature ?? signatureGestion)();
   const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
   const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
@@ -265,12 +293,11 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, ra);
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec',
     detail: ra.ok ? { a: ra.a, ...refMail(gardeA) } : { motif: ra.motif.slice(0, 300), ...refMail(gardeA) } });
-  await notifier(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire }, deps);
-  // 7. 🔴🔴 (Arno, 14/12/2026, (C)) « il faut tout de même que je reçoive le mail avec ses pièces jointes en boîte mail générale et classé dans
-  //    l'historique du bien concerné » : LE RÉCAPITULATIF (pièces jointes), entré dans la boîte Gestion et classé sur le bien — jamais bloquant
-  const recap = deps.recapitulatif ?? (async (o: Parameters<NonNullable<DepsTraitement['recapitulatif']>>[0]) => (await import('./recapitulatifRepo')).envoyerRecapitulatif(o));
-  await recap({ reponseId, demande: d, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null })
-    .catch((e: unknown) => console.error('[complement] récapitulatif', (e as Error)?.message));
+  // 7. La notification au collaborateur (sans copie à gestion@) ; 🔴🔴 (Arno, 14/12/2026, (C)) « il faut tout de même que je reçoive le mail avec ses
+  //    pièces jointes en boîte mail générale et classé dans l'historique du bien concerné » : LE RÉCAPITULATIF, entré dans la boîte Gestion et classé sur
+  //    le bien — jamais bloquant ; sans créateur connu, il remplace la notification à gestion@ (`notifierLaReponse`)
+  await notifierLaReponse(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire },
+    { reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null }, deps);
   return true;
 }
 
