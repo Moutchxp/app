@@ -20,7 +20,10 @@
 > état des relances par ligne, et les pièces jointes du complément codées sur les réponses d'Arno (migration 559) — § 2, § 3 et § 6 ; puis vers 14h40, le
 > bouton « Faire une demande de complément propriétaire » sur la fiche du bien et sur « Modifier le bien » (Location) — § 3 et § 6 ; puis vers 15h, ce
 > bouton sur la ligne du titre de « Modifier le bien », et « + RDV / Tâche » lisible au survol et en sombre (Gestion) — § 3 et § 6 ; puis vers 15h45,
-> la fenêtre du champ heure commun limitée à 07–21 et aux quarts d'heure (admin), deux questions à Arno — § 3 et § 6). Entre le 05/12 et
+> la fenêtre du champ heure commun limitée à 07–21 et aux quarts d'heure (admin), deux questions à Arno — § 3 et § 6 ; puis vers 17h, le complément
+> propriétaire : plus aucun manque ignoré (digicode par entrée, entretien), les blocs « Assemblée générale (AGO) » et « Demande de décompte de charges
+> annuelle », et les deux réponses d'Arno sur le champ heure (Location, admin) ; le rattachement du décompte au suivi des 20 % attend Arno — § 3 et § 6).
+> Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -1251,14 +1254,62 @@ Arno, mot pour mot : « pour toute l'interface qui utilise ce module de sélecti
 - **Écrans concernés** : la frise « Ajouter » (événements de la fiche du bien, Gestion et Location) ; la fenêtre « RDV / Tâche » (« + RDV / Tâche » de la
   fiche, écran « Tâches » et son panneau, historique des tâches du bien, tâche créée depuis la frise) ; la ligne d'une tâche, « Décaler » (écran
   « Tâches », récapitulatif de la fiche). **Non restreints** : les DIGICODES (fenêtre « Modifier », heure d'activation d'un nouveau code — fiche du bien
-  Location, « Nouveau bien » / « Modifier le bien », fiche copropriété) gardent la liste complète (`listeComplete`), la question est posée à Arno (un
-  code peut changer la nuit ; sans heure, à minuit) ; les rendez-vous de préavis ont leur propre sélecteur (`ChoixHeure`, plage et minutes des réglages),
-  hors du sujet.
-- **Défaut d'avant ce lot, trouvé à la vérification, NON corrigé (« rien d'autre ne change »)** : dans une NOUVELLE tâche, la date et l'heure sont dans un
-  `<fieldset disabled>` tant que « Rendez-vous » ou « Tâche » n'est pas choisi ; `ChampHeure` ouvre pourtant sa fenêtre au `pointerdown` (il ne regarde
-  que sa prop `desactive`) — Chrome envoie le `pointerdown` à un champ désactivé, pas le `mousedown` ni le focus. On peut alors y choisir une heure, et
-  Échap ferme toute la fenêtre de la tâche (le champ n'a pas le focus). Correction proposée (une ligne : ne pas ouvrir si `:disabled`), en attente d'Arno.
-  Preuves : sondes `5-sonde-echap-tache`, `6-sonde-focus-frise`, `7-sonde-second-clic` (`.captures/heure-maintenant/`).
+  Location, « Nouveau bien » / « Modifier le bien », fiche copropriété) gardent la liste complète (`listeComplete`) — **Arno a répondu le 14/12 :
+  « Digicodes : NE PAS restreindre ; leur liste garde 00–23 et toutes les minutes. »** (`f2b12ad1` le date en commentaire) ; les rendez-vous de préavis ont
+  leur propre sélecteur (`ChoixHeure`, plage et minutes des réglages), hors du sujet.
+- **Défaut d'avant ce lot, trouvé à la vérification, CORRIGÉ ENSUITE par `f2b12ad1` (Arno : « OUI, corrige-le »)** : dans une NOUVELLE tâche, la date et
+  l'heure sont dans un `<fieldset disabled>` tant que « Rendez-vous » ou « Tâche » n'est pas choisi ; `ChampHeure` ouvrait pourtant sa fenêtre au
+  `pointerdown` (il ne regardait que sa prop `desactive`) — Chrome envoie le `pointerdown` à un champ désactivé, pas le `mousedown` ni le focus. On pouvait
+  alors y choisir une heure, et Échap fermait toute la fenêtre de la tâche. Désormais la fenêtre ne s'ouvre pas quand le champ est `:disabled` (à l'appui
+  comme à l'ouverture). Preuves d'avant : sondes `5-sonde-echap-tache`, `6-sonde-focus-frise`, `7-sonde-second-clic` (`.captures/heure-maintenant/`).
+
+### 14/12/2026, vers 17h — Complément propriétaire : plus aucun manque ignoré, blocs « Assemblée générale (AGO) » et « Demande de décompte de charges annuelle » (Location)
+
+Arno, mot pour mot : « il y a des informations en attente dans la fiche bien qu'il n'est pas possible de demander au propriétaire, je pense notamment au
+digicode. À quoi sert ce bloc [« À compléter par l'agence (jamais demandé au propriétaire) : Entretien à prévoir »] ? Il faut ajouter un bloc qui demande
+spécifiquement la date de la dernière ou prochaine AGO et permettre d'ajouter une pièce jointe. […] Il faut aussi un bloc spécifique pour une information
+qu'on ne demande que lorsqu'on doit restituer les 20 % de caution d'un locataire après sa sortie et après la validation des comptes du syndic : le
+"décompte de charges" validé en dernière Assemblée générale ordinaire, avec un espace pour télécharger le document et le joindre à sa réponse. Appeler ce
+bloc "Demande de décompte de charges annuelle". Faire une distinction graphique pour bien dissocier ce bloc des autres […] » **Sans migration.**
+
+- **(4) `f2b12ad1`** — les deux réponses d'Arno sur le champ heure (section précédente) : digicodes NON restreints ; la fenêtre d'un champ grisé ne
+  s'ouvre plus.
+- **(1) `6380b710`** — ÉTAPE 0 (lecture seule, `.captures/complement-a-tout-moment/0-c-etape0-champs-vides-AVANT|APRES.sortie.txt`) : AVANT, sur la fiche
+  176 (25 rue Edith Cavell), 5 champs vides n'étaient ni demandés ni « à l'agence » (bâtiment, syndic, charges, dernière AG, échéance de la taxe foncière),
+  et le digicode n'était qu'UN champ pour tout l'immeuble ; un parking (fiche 1) : 7 (étage, N° de place, bâtiment, ascenseur, syndic, charges, dernière
+  AG) ; le 43 av. Marceau (fiche 12) : ses 3 entrées avaient un code, le digicode était demandé quand même. APRÈS : 0 oubli. Le digicode se demande PAR
+  ENTRÉE affichée sur la fiche, seulement celles sans code (`digicode_commun`, `digicode_b_<bâtiment>`, case « Pas de digicode à cette entrée ») ; écrit au
+  « Valider » par le registre unique (`ecrireDigicode`, première valeur, jamais à la place d'un code connu — `ecritureReponseRepo.ts`). « Entretien à
+  prévoir » se demande (« Le logement comporte-t-il des équipements à entretenir (chaudière, ramonage, climatisation, VMC…) ? », cases et « Aucun ») et
+  s'écrit par le module Entretiens (une ligne par équipement, sans date ; « Aucun » ne retire rien). Nouveau : le « N° de place » d'un parking (sa porte).
+  Le bloc « À compléter par l'agence » ne garde que l'interne (paiement des charges, échéance du suivi de la taxe foncière), chaque ligne avec sa raison,
+  sa phrase d'aide sous le titre, absent s'il est vide. Garde : `toutChampDemandable.test.ts`.
+- **(2) `cd29e36f`** — le bloc « Assemblée générale (AGO) » (sélecteur, page du propriétaire, suivi) : deux cases indépendantes, cochables ensemble —
+  « Dernière AGO » (date passée, PV facultatif), « Prochaine AGO » (date à venir, convocation facultative). Il REMPLACE la « dernière AG » du bloc
+  copropriété (la clé `derniereAg` reste lisible pour les demandes d'avant). Proposé même quand la fiche a une date d'AG, avec ce qu'elle en dit sous la
+  case (`proposablesDuBien`, `notesAgo`) ; « Demander toutes les informations » ne coche que ce qui MANQUE (`parDefautDe`, `basculerToutParDefaut`). Au
+  « Valider » : la dernière AGO comme avant (`enregistrerAg`) ; la prochaine, une entrée « Prochaine AG » OFFICIELLE de l'historique des AG
+  (`enregistrerProchaineAg`, jamais en double, journalisée), que lisent l'écran des AG et le suivi des 20 % ; PV et convocation rangés dans « 4 Syndic ›
+  Assemblées générales › {année de l'AG} » (sorte `convocation_ag`).
+- **(3) `cf88035d`** — le bloc « Demande de décompte de charges annuelle », TOUJOURS EN DERNIER (sélecteur : après le bloc de l'agence ; page : avant les
+  commentaires ; suivi : la dernière carte) : l'exercice (année de CLÔTURE, comme le suivi des 20 %), la date de l'AGO qui l'a validé, le document (PDF, JPG
+  ou PNG, 20 Mo ; il va avec la date, jamais dit « facultatif »). Distinct partout, en clair et en sombre : fond et cadre vert feuille (nouveaux jetons
+  `--color-svv-complementaire` et `-soft`, aussi sur la page du propriétaire), icône « document + », badge « Information complémentaire — hors fiche du
+  bien ». Hors fiche : jamais compté comme manquant, jamais coché d'office (une seule case, à la main). Validé, il reste DANS LA DEMANDE : rien n'est écrit
+  sur la fiche (l'historique du bien le dit) et le document N'EST PAS RANGÉ dans le Drive (`rangeeALaValidation`) — le suivi dit « Gardé avec la demande :
+  son rangement dans le Drive est à décider ». Le mail au propriétaire nomme le document à joindre.
+- **ÉTAPE 0 bis — EN ATTENTE D'ARNO, rien n'est codé du rattachement** : le suivi « 20 % à restituer » est l'écran Location `/admin/location/vingt-pourcent`
+  (`VingtPourcent.tsx`, lu par `lireSuiviVingtPourcent` dans `vingtPourcentRepo.ts`, calcul pur `vingtPourcent.ts` : l'exercice = premier arrêté après la
+  sortie, l'AGO qui compte, la limite = AGO + 1 mois, les catégories ; « Faire restitution », migration 513). Propositions rendues : ① rattacher un décompte
+  VALIDÉ aux lignes du MÊME bien (et de ses annexes) dont l'exercice clos a la même année — sans arrêté connu, celle dont l'AGO qui compte est l'AGO du
+  décompte —, calculé à la lecture, sans table (une migration seulement pour un rattachement à la main) ; ② sur la ligne : « Décompte reçu — exercice 2025,
+  AGO du 12/06/2026 », le lien du document, repris dans « Faire restitution » à côté du montant retenu au titre des charges ; la ligne passe à l'étape
+  suivante (une capsule « Décompte reçu — prêt à restituer », ou une catégorie à elle, en tête) ; ③ la date de l'AGO validée, quand l'historique n'a qu'une
+  projection : la poser en AG tenue officielle ; ④ Drive : « 4 Syndic › Décomptes de charges › {exercice} », nom « Décompte de charges – {adresse} –
+  {exercice} – {date de l'AGO}.pdf », rangé au « Valider » comme les autres pièces (ceux déjà gardés : par « Ranger de nouveau »).
+- Contrôles : `npm test` vert avant chaque commit (2 168 → 2 171 fichiers ; 31 838 épreuves au dernier, 0 erreur de type) ; `verif:build` VERT ;
+  `/admin/login` 200 ; à l'écran, en lecture seule, ordinateur et 390 px, clair et sombre : `16-*` (point 1), `18-*` (AGO, 25 contrôles), `20-*`
+  (décompte, 40 contrôles ; le suivi nourri au vol d'une demande FICTIVE n° 999001, rien en base) — détail au § 6, « Contrôles de 17h ».
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -1620,9 +1671,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 15h50)
+### Dépôt (14/12/2026, vers 17h30)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`586d9006`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`cf88035d`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1652,9 +1703,12 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     passation ;
   - `3751dee4`, `58f7b223` (14/12, 15h) : le bouton sur la ligne du titre de « Modifier le bien » ; « + RDV / Tâche » lisible au survol et en sombre (§ 3) ;
     `4429424c`, leur passation ;
-  - `586d9006` (14/12, 15h45) : le champ heure commun propose 07 à 21 et les quarts d'heure (§ 3) ;
+  - `586d9006` (14/12, 15h45) : le champ heure commun propose 07 à 21 et les quarts d'heure (§ 3) ; `5b3c55e7`, sa passation ;
+  - `f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (14/12, vers 17h) : la fenêtre d'un champ heure grisé ne s'ouvre plus ; chaque manque du complément
+    demandable (digicode par entrée, entretien) ; le bloc « Assemblée générale (AGO) » ; le bloc « Demande de décompte de charges annuelle » (§ 3) — sans
+    migration ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **54 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **59 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1917,6 +1971,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` : **VERT** — Turbopack 51 s, webpack 77 s, migrations rejouées 9 s (`.captures/verif-build/2026-12-14-1542-*`).
   `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
 
+### Contrôles de 17h (`f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` : le complément propriétaire)
+
+- `npm test` (types puis épreuves) VERT avant CHAQUE commit (`.captures/complement-a-tout-moment/`) : point (4) **2 168 fichiers, 31 796 réussis** ;
+  point (1) **2 169 / 31 808** ; point (2) **2 170 / 31 819** ; point (3) **2 171 / 31 838** — 21 ignorés, 0 erreur de type à chaque fois. Épreuves
+  nouvelles : `toutChampDemandable.test.ts`, `blocAgo.test.ts`, `blocDecompte.test.ts` ; complétées : sélecteur, suivi, rangement, validation. Aucun itest.
+- À l'écran, en LECTURE SEULE (ordinateur et 390 px, clair et sombre ; requêtes d'écriture arrêtées, aucune ne l'a été) : `16-ecran-point1.mjs` (16 OK :
+  sélecteur de la fiche 176, pages du propriétaire logement et parking) ; `18-ecran-point2.mjs` (25 OK : AGO proposée sur la fiche 436 qui a une date,
+  « tout demander » ne la coche pas, les deux ensemble ; la page) ; `20-ecran-point3.mjs` (40 OK : la page, le vrai sélecteur de la fiche 436 — le décompte
+  tout en bas, fond rgb(238,247,230) / cadre rgb(47,111,31) en clair, rgb(29,42,18) / rgb(159,214,122) en sombre, distincts de tous les autres blocs —,
+  la vraie page du suivi nourrie au vol d'une demande FICTIVE n° 999001 : 2 lectures remplacées, rien en base). Captures `16-*`, `18-*`, `20-*`.
+- `npm run verif:build` : **VERT** — Turbopack 51 s, webpack 78 s, migrations rejouées 10 s (`.captures/verif-build/2026-12-14-1650-*`), base jetable
+  effacée. `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
+
 ### Contrôles de 15h (`3751dee4` : le bouton sur la ligne du titre ; `58f7b223` : « + RDV / Tâche » lisible)
 
 - `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 168 fichiers, 31 783 tests réussis, 21 ignorés**, 0 erreur de type
@@ -2011,9 +2078,12 @@ Après la mise en production du 13/12 :
   questions sur « + RDV / Tâche » sont RÉPONDUES (« OUI, corrige les deux ») et corrigées (`58f7b223`).
 - **`3751dee4`, `58f7b223` (15h)** : push et mise en production quand Arno le décide ; **aucune migration**. À savoir : `EnTeteLocation` accepte
   désormais `actionTitre` (une action sur la ligne du titre) ; en sombre, les boutons principaux de l'en-tête de la fiche ont l'encre foncée.
-- **`586d9006` (15h45, la grille du champ heure)** : push et mise en production quand Arno le décide ; **aucune migration**. DEUX QUESTIONS à Arno (§ 3) :
-  ① les digicodes — restreindre aussi leur liste à 07–21 et aux quarts (la frappe resterait libre), ou la garder complète ? ② le défaut d'une nouvelle
-  tâche (champ heure inactif qui ouvre quand même sa fenêtre ; Échap ferme alors la tâche) — le corriger (une ligne) ?
+- **`586d9006` (15h45, la grille du champ heure)** : push et mise en production quand Arno le décide ; **aucune migration**. Les DEUX QUESTIONS sont
+  RÉPONDUES (Arno, 14/12) : ① digicodes NON restreints (liste complète gardée) ; ② le défaut de la nouvelle tâche, corrigé (`f2b12ad1`).
+- **`f2b12ad1`, `6380b710`, `cd29e36f`, `cf88035d` (vers 17h, le complément propriétaire)** : push et mise en production quand Arno le décide ; **aucune
+  migration**. **EN ATTENTE D'ARNO — l'ÉTAPE 0 bis (§ 3)** : le rattachement d'un décompte validé aux lignes du suivi des 20 % (même bien, même année de
+  clôture ; capsule « Décompte reçu », lien du document, la ligne qui passe à l'étape suivante) et son rangement Drive (proposé : « 4 Syndic › Décomptes
+  de charges › {exercice} ») — rien n'est codé de ces deux points ; d'ici là, un décompte validé reste dans la demande, son document hors du Drive.
 - **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
   --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
   `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
