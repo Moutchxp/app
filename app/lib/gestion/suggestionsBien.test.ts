@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  civilitesDesSuggestions, filtrerSuggestions, rangerSuggestions, roleAffiche, sansAccents, syndicPuisCopropriete, type SuggestionAdresse,
+  civilitesDesSuggestions, filtrerSuggestions, LIBELLES_NATURE_SYNDIC_IMMEUBLE, natureSyndicImmeuble, rangerSuggestions, roleAffiche, sansAccents,
+  syndicPuisCopropriete, type SuggestionAdresse,
 } from './suggestionsBien';
 
 /**
@@ -121,5 +122,16 @@ describe('les civilités pour la formule d’appel', () => {
     });
     expect(civilitesDesSuggestions(G)).toEqual({
       'p@x.fr': { civilite: 'M.', nom: 'DUPONT' }, 'c@x.fr': { civilite: 'Mme', nom: 'Durand' } });
+  });
+});
+
+/* 🔴 Arno (14/12/2026) — « Pour les contacts de la copropriété, utiliser la même puce, mais en creux, pour distinguer les contacts syndic et les
+   contacts copropriété. » Qui est qui dans « Syndic / Immeuble ». */
+describe('🔴 la nature d’une ligne de « Syndic / Immeuble » (puce pleine ou creuse)', () => {
+  it('syndic (contacts, e-mail du cabinet) ⇒ « contact syndic » ; carnet de la copropriété ⇒ « contact de la copropriété » ; autres tons : rien', () => {
+    expect(natureSyndicImmeuble({ ton: 'syndic' })).toBe('syndic');
+    expect(natureSyndicImmeuble({ ton: 'immeuble' })).toBe('copropriete');
+    for (const ton of ['proprietaire', 'locataire', 'ancien_locataire', 'independant', 'neutre'] as const) expect(natureSyndicImmeuble({ ton }), ton).toBeNull();
+    expect(LIBELLES_NATURE_SYNDIC_IMMEUBLE).toEqual({ syndic: 'contact syndic', copropriete: 'contact de la copropriété' });
   });
 });

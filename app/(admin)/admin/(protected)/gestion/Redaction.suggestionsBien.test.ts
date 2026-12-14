@@ -238,16 +238,19 @@ describe('LOT SUGGESTIONS-COULEUR-IMMEUBLE-ROSE — chaque partie sa couleur, le
     expect(regles.filter((r) => r.includes('syndic'))).toEqual(['.red-sugg-pastille--syndic,.red-sugg-pastille--immeuble{--red-sugg-ton:var(--color-svv-syndic-bord)}']);
     expect(css).not.toMatch(/red-sugg[^{]*\{[^}]*--color-svv-syndic-texte/);
   });
-  it('à l’écran : toutes les lignes du groupe IMMEUBLE sont roses (pleines), et seules les lignes de propriétaire sont rouges', async () => {
-    await monter();
+  // 🔴 Arno (14/12/2026) — CE QU'IL DISAIT AVANT : « toutes les lignes du groupe IMMEUBLE sont roses (pleines) ». Toujours toutes roses ; pleines
+  //    pour le syndic, CREUSES pour la copropriété (« la même puce, mais en creux »).
+  it('à l’écran : toutes les lignes de « Syndic / Immeuble » sont roses (pleines pour le syndic, creuses pour la copropriété), et seules les lignes de propriétaire sont rouges', async () => {
+    await monter({ ...DEPART, a: [] });
     await cliquerDans('À');
     const lignes = [...(liste('À')?.querySelectorAll('.red-suggestion') ?? [])] as HTMLElement[];
     const immeuble = lignes.filter((b) => b.dataset.groupe === 'immeuble');
-    expect(immeuble.length).toBeGreaterThan(0);
+    expect(immeuble.length).toBe(2);
     for (const b of immeuble) {
       const c = b.querySelector('.red-sugg-pastille')?.className ?? '';
       expect(c).toMatch(/red-sugg-pastille--(syndic|immeuble)/);
       expect(c).not.toContain('--contour');
+      expect(c.includes('red-sugg-pastille--creuse')).toBe(c.includes('red-sugg-pastille--immeuble'));
     }
     for (const b of lignes) {
       if ((b.querySelector('.red-sugg-pastille')?.className ?? '').includes('--proprietaire')) {
@@ -272,5 +275,37 @@ describe('🔴 « Syndic / Immeuble » (Arno, 14/12/2026) — l’intertitre, et
     expect(adresses('À')).toEqual(['assistant@cab.fr', 'contact@cab.fr', 'gardienne@x.fr', 'habitant@x.fr']);
     const roles = [...(liste('À')?.querySelectorAll('.red-sugg-role') ?? [])].map((x) => x.textContent);
     expect(roles).toEqual(['Syndic — Assistant gestionnaire · CABINET', 'Syndic — CABINET', 'Gardien', 'Habitant']);
+  });
+});
+
+/* 🔴 Arno (14/12/2026) — « Pour les contacts de la copropriété, utiliser la même puce, mais en creux, pour distinguer les contacts syndic et les
+   contacts copropriété. » */
+describe('🔴 la puce creuse de la copropriété dans « Syndic / Immeuble » (Arno, 14/12/2026)', () => {
+  const css = readFileSync(join(__dirname, 'Redaction.tsx'), 'utf8');
+  const pastille = (a: string): HTMLElement => ([...(liste('À')?.querySelectorAll('.red-suggestion') ?? [])]
+    .find((x) => x.textContent?.includes(a)) as HTMLElement).querySelector('.red-sugg-pastille') as HTMLElement;
+  const aria = (p: HTMLElement) => [p.getAttribute('role'), p.getAttribute('aria-label'), p.getAttribute('aria-hidden')];
+  it('syndic : puce PLEINE, « contact syndic » ; copropriété : la même, CREUSE, « contact de la copropriété » ; les autres rubriques inchangées', async () => {
+    await monter({ ...DEPART, a: [] });
+    await cliquerDans('À');
+    const syndic = pastille('m.bercier@criterimmo.fr');
+    expect(syndic.className).toBe('red-sugg-pastille red-sugg-pastille--syndic');
+    expect(aria(syndic)).toEqual(['img', 'contact syndic', null]);
+    const gardienne = pastille('gardienne@x.fr');
+    expect(gardienne.className).toBe('red-sugg-pastille red-sugg-pastille--immeuble red-sugg-pastille--creuse');
+    expect(aria(gardienne)).toEqual(['img', 'contact de la copropriété', null]);
+    // les autres rubriques : la puce d'avant (pleine ou contour), muette pour le lecteur d'écran
+    for (const a of ['jean@x.fr', 'garant@x.fr', 'inconnu@y.fr']) {
+      expect(pastille(a).className, a).not.toContain('--creuse');
+      expect(aria(pastille(a)), a).toEqual([null, null, 'true']);
+    }
+    // le texte des lignes ne change pas (le libellé n'est pas du texte affiché)
+    expect(pastille('gardienne@x.fr').textContent).toBe('');
+  });
+  it('la feuille de style : creuse = intérieur transparent, déclarée APRÈS la puce ; même couleur que le syndic ; même taille (rien d’autre)', () => {
+    expect(css).toContain('.red-sugg-pastille--creuse{background:transparent}');
+    expect(css.indexOf('.red-sugg-pastille--creuse{')).toBeGreaterThan(css.indexOf('.red-sugg-pastille{'));
+    expect(css).toContain('.red-sugg-pastille--syndic,.red-sugg-pastille--immeuble{--red-sugg-ton:var(--color-svv-syndic-bord)}');
+    expect(css.match(/\.red-sugg-pastille--creuse[^{]*\{[^}]*\}/g)).toEqual(['.red-sugg-pastille--creuse{background:transparent}']);
   });
 });

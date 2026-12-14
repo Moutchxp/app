@@ -92,6 +92,23 @@ export function syndicPuisCopropriete<T extends Pick<SuggestionAdresse, 'ton'>>(
   return [...lignes.filter((l) => l.ton === 'syndic'), ...lignes.filter((l) => l.ton !== 'syndic')];
 }
 
+/**
+ * 🔴 Arno (14/12/2026) — « Pour les contacts de la copropriété, utiliser la même puce, mais en creux, pour distinguer les contacts syndic et les
+ * contacts copropriété. » Dans « Syndic / Immeuble », QUI est chaque ligne : un contact du SYNDIC (ses contacts, l'e-mail du cabinet) garde sa puce
+ * pleine ; un contact de la COPROPRIÉTÉ (gardien, habitants…) a la même couleur et la même taille, en puce CREUSE. Le libellé accessible le dit
+ * aussi, pour qui ne voit pas la puce. `null` : pas une ligne de cette rubrique (sa puce ne change pas). PUR.
+ */
+export type NatureSyndicImmeuble = 'syndic' | 'copropriete';
+export const LIBELLES_NATURE_SYNDIC_IMMEUBLE: Readonly<Record<NatureSyndicImmeuble, string>> = {
+  syndic: 'contact syndic',
+  copropriete: 'contact de la copropriété',
+};
+export function natureSyndicImmeuble(l: Pick<SuggestionAdresse, 'ton'>): NatureSyndicImmeuble | null {
+  if (l.ton === 'syndic') return 'syndic';
+  if (l.ton === 'immeuble') return 'copropriete';
+  return null;
+}
+
 /** Minuscules, sans accents, espaces resserrés : « Léa DURAND » et « lea durand » se valent. PUR. */
 export function sansAccents(t: string): string {
   return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();

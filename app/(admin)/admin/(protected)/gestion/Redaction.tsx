@@ -20,7 +20,9 @@ import { PARENT_PIECES_CONVERSATION } from '../../../../lib/gestion/piecesConver
 import { CSS_EDITEUR_RICHE, EditeurRiche, type ApiEditeur } from './EditeurRiche';
 import { htmlVersTexte, texteVersHtml } from '../../../../lib/gestion/htmlMail';
 import { formulePour, suivreSurlignage, type AppelAuto } from '../../../../lib/gestion/mailSyndic';
-import { filtrerSuggestions, roleAffiche, type GroupeSuggestions, type SuggestionAdresse } from '../../../../lib/gestion/suggestionsBien';
+import {
+  filtrerSuggestions, LIBELLES_NATURE_SYNDIC_IMMEUBLE, natureSyndicImmeuble, roleAffiche, type GroupeSuggestions, type SuggestionAdresse,
+} from '../../../../lib/gestion/suggestionsBien';
 import {
   classesPuce, cleAdresse, famillesDesSuggestions, infobullePuce, type FamillesConnues,
 } from '../../../../lib/gestion/familleAdresse';
@@ -489,6 +491,10 @@ export function ChampDestinataires({
                    gris par bien, dans chaque groupe, au premier de ses lignes. */
                 const sousTitre = plusieursBiens && l.bien !== undefined && (k === 0 || g.lignes[k - 1].bien !== l.bien)
                   ? l.bien : null;
+                /* 🔴 Arno (14/12/2026) — dans « Syndic / Immeuble », la puce dit QUI : pleine pour un contact du syndic, CREUSE (même couleur,
+                   même taille) pour un contact de la copropriété, et un libellé accessible le dit (« contact syndic » / « contact de la
+                   copropriété »). Les autres rubriques : leur puce ne change pas (toujours muette pour le lecteur d'écran). */
+                const nature = g.cle === 'immeuble' ? natureSyndicImmeuble(l) : null;
                 return (
                   <Fragment key={`${g.cle}-${l.adresse}`}>
                   {sousTitre !== null && <li role="presentation" className="red-sugg-sous-titre">{sousTitre}</li>}
@@ -498,8 +504,8 @@ export function ChampDestinataires({
                       data-groupe={g.cle}
                       onMouseDown={(e) => { e.preventDefault(); ajouter(l.adresse, l.nom); }}
                       onClick={() => ajouter(l.adresse, l.nom)}>
-                      <span className={`red-sugg-pastille red-sugg-pastille--${l.ton}${l.propre ? '' : ' red-sugg-pastille--contour'}`}
-                        aria-hidden="true" />
+                      <span className={`red-sugg-pastille red-sugg-pastille--${l.ton}${l.propre ? '' : ' red-sugg-pastille--contour'}${nature === 'copropriete' ? ' red-sugg-pastille--creuse' : ''}`}
+                        {...(nature === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': LIBELLES_NATURE_SYNDIC_IMMEUBLE[nature] })} />
                       <span className="red-sugg-texte">
                         <span className="red-sugg-nom">{l.nom ?? l.adresse}</span>
                         <span className="red-sugg-role">
@@ -3331,6 +3337,9 @@ ${cssPleinEcranComposeur('.red.red--plein')}
 .red-sugg-pastille{flex:0 0 auto;width:12px;height:12px;border-radius:50%;box-sizing:border-box;
   border:2px solid var(--red-sugg-ton);background:var(--red-sugg-ton)}
 .red-sugg-pastille--contour{background:transparent}
+/* 🔴 Arno (14/12/2026) — « la même puce, mais en creux » : un contact de la copropriété dans « Syndic / Immeuble ». Même couleur (le rose du
+   syndic, ci-dessous), même taille, le même anneau de 2 px que le contour : essayé à l'écran contre 3 px, où le creux ne fait plus que 6 px. */
+.red-sugg-pastille--creuse{background:transparent}
 /* LOT PROFIL-GESTION-ET-ROUGE-PROPRIETAIRE — le rouge propriétaire PUR (0°, sans jaune), le même que la puce. */
 .red-sugg-pastille--proprietaire{--red-sugg-ton:var(--color-svv-proprio)}
 .red-sugg-pastille--locataire{--red-sugg-ton:var(--color-svv-green)}
