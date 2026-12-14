@@ -84,7 +84,8 @@ describe('🔴 RECETTE : tout mail part vers l’adresse d’essai SEULE', () =>
     const envoyer = vi.fn(async (_m: unknown) => ({ ok: true as const, id: "x", factice: true }));
     const r = await envoyerMailComplement({ a: ['vrai@exemple.fr'], objet: 'O', texte: 't', html: 'h' }, { transport: { envoyer }, env: RECETTE });
     // 🔴 (Arno, 14/12/2026) l'issue dit aussi l'adresse d'expédition employée (gardée avec le mail pour l'historique du bien)
-    expect(r).toEqual({ ok: true, a: ['a.jorel@sansvisavis.com'], redirige: true, de: expect.any(String) });
+    // 🔴 (Arno, 14/12/2026, (C)) et l'identifiant Gmail du message parti (sa capture dans la boîte Gestion)
+    expect(r).toEqual({ ok: true, a: ['a.jorel@sansvisavis.com'], redirige: true, de: expect.any(String), gmailId: 'x' });
     expect(envoyer.mock.calls[0]![0]).toMatchObject({ a: ['a.jorel@sansvisavis.com'], cc: [], cci: [], deNom: 'Gestion' });
     expect(r.ok && r.de).toBe((envoyer.mock.calls[0]![0] as { de: string }).de);
     const ko = await envoyerMailComplement({ a: ['v@x.fr'], objet: 'O', texte: 't', html: 'h' }, { transport: { envoyer: async () => ({ ok: false as const, motif: 'adresse rejetée' }) }, env: {} });

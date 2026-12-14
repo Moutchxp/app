@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { chargerConfigGestion } from '../../gestion/config';
 import { transportParDefaut, type TransportDemande } from '../../gestion/envoiDemandeTache';
-import { fabriquerMessageId } from '../../gestion/envoiGmail';
+import { fabriquerMessageId, type PieceAEnvoyer } from '../../gestion/envoiGmail';
 import { etatRecette } from '../../recette/modeEtat';
 import { LISTE_BLANCHE_RECETTE } from '../../recette/garde';
 import { deposerDansBoite, liensComplementDuTexte } from '../../recette/boite';
@@ -23,13 +23,18 @@ function noterEnRecette(m: MailComplement, d: { a: string[]; redirige: boolean }
   try {
     const vers = d.a.length === 0 ? 'Simulé : aucune adresse d’essai (RECETTE_ENVOI_REEL_VERS), rien n’est parti.'
       : `${issue === 'refuse' ? 'NON PARTI' : 'Parti'} vers ${d.a.join(', ')}${d.redirige ? ' (redirigé)' : ''}${motif !== null ? ` — ${motif}` : ''}.`;
-    deposerDansBoite({ canal: 'complement', issue, a: [...m.a, ...(m.cc ?? [])].join(', '), objet: m.objet, apercu: vers, liens: liensComplementDuTexte(m.texte) });
+    deposerDansBoite({ canal: 'complement', issue, a: [...m.a, ...(m.cc ?? [])].join(', '), objet: m.objet, apercu: vers, liens: liensComplementDuTexte(m.texte),
+      ...(m.pieces !== undefined && m.pieces.length > 0 ? { pieces: m.pieces.map((x) => x.nom) } : {}) });
   } catch { /* la boîte ne bloque jamais un envoi */ }
 }
 
-export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string }
-/** 🔴 (Arno, 14/12/2026) `de` : l'adresse d'expédition réellement employée, gardée avec le mail pour l'historique du bien (absente d'un envoi simulé). */
-export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true; de?: string } | { ok: false; motif: string };
+/** 🔴 (Arno, 14/12/2026, (C)) `pieces` : les fichiers joints (le récapitulatif d'une réponse à la boîte générale). */
+export interface MailComplement { a: string[]; cc?: string[]; objet: string; texte: string; html: string; pieces?: PieceAEnvoyer[] }
+/**
+ * 🔴 (Arno, 14/12/2026) `de` : l'adresse d'expédition réellement employée, gardée avec le mail pour l'historique du bien (absente d'un envoi simulé) ;
+ * `gmailId` (C) : l'identifiant Gmail du message parti (sa capture dans la boîte Gestion) — `null` : aucun (factice, intercepté).
+ */
+export type IssueMail = { ok: true; a: string[]; redirige: boolean; simule?: true; de?: string; gmailId?: string | null } | { ok: false; motif: string };
 
 /** La ligne discrète ajoutée en bas d'un mail parti pour de vrai au client d'essai (recette). */
 export const PIED_RECETTE = 'Envoi de recette';
@@ -75,9 +80,11 @@ export async function envoyerMailComplement(m: MailComplement, deps: { transport
       corps: d.pied ? `${m.texte}\n\n${PIED_RECETTE}` : m.texte,
       corpsHtml: d.pied ? `${m.html}<p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#9aa0a6">${PIED_RECETTE}</p>` : m.html,
       messageId: fabriquerMessageId(domaine, randomBytes(12).toString('hex'), new Date()),
+      ...(m.pieces !== undefined && m.pieces.length > 0 ? { pieces: m.pieces } : {}),
     });
     if (recette) noterEnRecette(m, d, r.ok ? 'envoye_reel' : 'refuse', r.ok ? null : r.motif);
-    return r.ok ? { ok: true, a: d.a, redirige: d.redirige, de: expediteur } : { ok: false, motif: r.motif };
+    // 🔴 (C) l'identifiant Gmail : seulement un VRAI (un envoi intercepté de recette rend « recette-… », un faux transport rien)
+    return r.ok ? { ok: true, a: d.a, redirige: d.redirige, de: expediteur, gmailId: r.id !== null && !r.id.startsWith('recette-') ? r.id : null } : { ok: false, motif: r.motif };
   } catch (e) {
     return { ok: false, motif: (e as Error)?.message || 'erreur inattendue' };
   }

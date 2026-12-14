@@ -114,7 +114,9 @@ export function lienSuivi(demandeId: number, env: Record<string, string | undefi
   return `${adresseApplication(env).base}/admin/location/complements?demande=${demandeId}`;
 }
 
-export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; maintenant?: () => Date }
+export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; maintenant?: () => Date;
+  /** 🔴 (Arno, 14/12/2026, (C)) le récapitulatif à la boîte générale (épreuves : un espion) ; absent : le vrai (`recapitulatifRepo`, chargé à l'appel) */
+  recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null }) => Promise<unknown> }
 
 /** La notification au collaborateur qui a créé la demande, copie gestion@. */
 async function notifier(d: DemandeLue, n: Omit<DonneesNotification, 'proprietaire' | 'adresse' | 'lienSuivi'>, deps: DepsTraitement): Promise<void> {
@@ -219,7 +221,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
         [d.id, d.lot_id, d.proprietaire_id, com.texte, maintenant]);
     }
     await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ recus, proposes, commentaire: com.texte !== null })]);
-    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien };
+    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien, valeurs: v.valeurs, texteCommentaire: com.texte };
   });
   if (issue === null) return false;
   const d = issue.d;
@@ -259,6 +261,11 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec',
     detail: ra.ok ? { a: ra.a, ...refMail(gardeA) } : { motif: ra.motif.slice(0, 300), ...refMail(gardeA) } });
   await notifier(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire }, deps);
+  // 7. 🔴🔴 (Arno, 14/12/2026, (C)) « il faut tout de même que je reçoive le mail avec ses pièces jointes en boîte mail générale et classé dans
+  //    l'historique du bien concerné » : LE RÉCAPITULATIF (pièces jointes), entré dans la boîte Gestion et classé sur le bien — jamais bloquant
+  const recap = deps.recapitulatif ?? (async (o: Parameters<NonNullable<DepsTraitement['recapitulatif']>>[0]) => (await import('./recapitulatifRepo')).envoyerRecapitulatif(o));
+  await recap({ reponseId, demande: d, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null })
+    .catch((e: unknown) => console.error('[complement] récapitulatif', (e as Error)?.message));
   return true;
 }
 

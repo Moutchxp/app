@@ -1,0 +1,100 @@
+/**
+ * ══ 🔴🔴 LE RÉCAPITULATIF D'UNE RÉPONSE DU PROPRIÉTAIRE, À LA BOÎTE GÉNÉRALE (Arno, 14/12/2026, (C)). PUR. ═══════════════════════════════════════════
+ *
+ * ARNO : « lorsque le propriétaire répond et m'envoie des pièces jointes, les pièces jointes qui peuvent s'auto-classer se classent, par contre il faut
+ * tout de même que je reçoive le mail avec ses pièces jointes en boîte mail générale et classé dans l'historique du bien concerné. »
+ *
+ * À chaque réponse au formulaire : UN mail à la boîte générale de gestion (un seul destinataire), « Complément propriétaire reçu — NOM Prénom — adresse
+ * du bien » : le propriétaire, le bien, les informations transmises, le commentaire, et TOUTES les pièces en pièces jointes du mail, dans la limite
+ * d'envoi (`RECAP_PIECES_MAX_OCTETS`) ; au-delà, un lien sécurisé vers chaque pièce (la route du complément, réservée à l'administration). Ce module
+ * compose ; l'envoi, la capture dans la boîte Gestion et le classement sur le bien sont dans `recapitulatifRepo.ts`.
+ */
+import { echapper } from './style';
+
+/**
+ * 🔴 LA LIMITE DES PIÈCES JOINTES DU RÉCAPITULATIF : 17 Mo de fichiers. Une pièce jointe est encodée en base64 (+ 33 %) : 17 Mo de fichiers font ≈ 23 Mo
+ * de message, sous les 25 Mo que Gmail accepte, en-têtes et corps compris. Au-delà (le propriétaire peut envoyer 10 fichiers de 20 Mo), les pièces qui
+ * ne tiennent plus passent en LIEN SÉCURISÉ — l'ordre de l'envoi est gardé, aucune n'est perdue.
+ */
+export const RECAP_PIECES_MAX_OCTETS = 17 * 1024 * 1024;
+
+export interface PieceRecap { id: number; nom: string; type: string; taille: number }
+export interface InformationRecap { libelle: string; valeur: string }
+export interface DonneesRecap {
+  nom: string | null; prenom: string | null; email: string | null;
+  adresse: string | null; reference: string | null;
+  informations: InformationRecap[];
+  commentaire: string | null;
+  pieces: PieceRecap[];
+  /** les pièces jointes au mail ; les autres sont en lien */
+  jointes: readonly number[];
+  lienSuivi: string;
+  lienPiece: (id: number) => string;
+}
+
+/** « NOM Prénom » (le nom en capitales) ; à défaut, « le propriétaire ». PUR. */
+export function nomPrenom(nom: string | null, prenom: string | null): string {
+  const t = [(nom ?? '').trim().toLocaleUpperCase('fr-FR'), (prenom ?? '').trim()].filter((x) => x !== '').join(' ');
+  return t === '' ? 'le propriétaire' : t;
+}
+
+/** L'objet : « Complément propriétaire reçu — NOM Prénom — adresse du bien ». PUR. */
+export function objetRecap(d: Pick<DonneesRecap, 'nom' | 'prenom' | 'adresse'>): string {
+  return `Complément propriétaire reçu — ${nomPrenom(d.nom, d.prenom)} — ${(d.adresse ?? '').trim() || 'adresse du bien inconnue'}`;
+}
+
+/** Quelles pièces joindre : dans l'ordre de l'envoi, tant que le total tient dans la limite ; une pièce qui ne tient plus passe en lien. PUR. */
+export function repartirPieces(pieces: readonly PieceRecap[], max = RECAP_PIECES_MAX_OCTETS): { jointes: PieceRecap[]; liens: PieceRecap[] } {
+  const jointes: PieceRecap[] = []; const liens: PieceRecap[] = [];
+  let total = 0;
+  for (const p of pieces) {
+    if (total + p.taille <= max) { jointes.push(p); total += p.taille; } else liens.push(p);
+  }
+  return { jointes, liens };
+}
+
+/** « 412 Ko », « 3,2 Mo ». PUR. */
+export const taillePiece = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko`
+  : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
+
+const NOTE_DRIVE = 'Les pièces se rangent dans le Drive du bien à la validation des informations, comme d’habitude : aucune n’est rangée deux fois.';
+
+/** Le texte du récapitulatif. PUR. */
+export function texteRecap(d: DonneesRecap): string {
+  const jointe = new Set(d.jointes);
+  const l: string[] = [
+    `Le propriétaire a répondu à la demande de complément.`, '',
+    `Propriétaire : ${nomPrenom(d.nom, d.prenom)}${d.email ? ` (${d.email})` : ''}`,
+    `Bien : ${d.adresse ?? 'adresse inconnue'}${d.reference ? ` — réf. ${d.reference}` : ''}`, '',
+    'Informations transmises :',
+    ...(d.informations.length === 0 ? ['  (aucune)'] : d.informations.map((i) => `  • ${i.libelle} : ${i.valeur}`)), '',
+    `Commentaire du propriétaire : ${d.commentaire ?? '(aucun)'}`, '',
+    `Pièces jointes : ${d.pieces.length === 0 ? '(aucune)' : ''}`,
+    ...d.pieces.map((p) => (jointe.has(p.id) ? `  • ${p.nom} (${taillePiece(p.taille)}) — jointe à ce mail`
+      : `  • ${p.nom} (${taillePiece(p.taille)}) — trop lourde pour ce mail : ${d.lienPiece(p.id)}`)),
+  ];
+  if (d.pieces.length > 0) l.push('', NOTE_DRIVE);
+  l.push('', `Voir la demande dans le suivi : ${d.lienSuivi}`);
+  return l.join('\n');
+}
+
+/** Le HTML du récapitulatif (sobre, lisible dans toutes les messageries). PUR. */
+export function htmlRecap(d: DonneesRecap): string {
+  const jointe = new Set(d.jointes);
+  const p = (s: string): string => `<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#16202c">${s}</p>`;
+  const liste = (items: string[]): string => `<ul style="margin:0 0 14px;padding-left:20px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#16202c">${items.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+  const infos = d.informations.length === 0 ? p('(aucune)') : liste(d.informations.map((i) => `<strong>${echapper(i.libelle)}</strong> : ${echapper(i.valeur)}`));
+  const pieces = d.pieces.length === 0 ? p('(aucune)') : liste(d.pieces.map((x) => (jointe.has(x.id)
+    ? `${echapper(x.nom)} (${echapper(taillePiece(x.taille))}) — jointe à ce mail`
+    : `${echapper(x.nom)} (${echapper(taillePiece(x.taille))}) — trop lourde pour ce mail : <a href="${echapper(d.lienPiece(x.id))}">lien sécurisé</a>`)));
+  return [
+    p('Le propriétaire a répondu à la demande de complément.'),
+    p(`<strong>Propriétaire</strong> : ${echapper(nomPrenom(d.nom, d.prenom))}${d.email ? ` (${echapper(d.email)})` : ''}`),
+    p(`<strong>Bien</strong> : ${echapper(d.adresse ?? 'adresse inconnue')}${d.reference ? ` — réf. ${echapper(d.reference)}` : ''}`),
+    p('<strong>Informations transmises</strong>'), infos,
+    p(`<strong>Commentaire du propriétaire</strong> : ${d.commentaire ? echapper(d.commentaire).replace(/\n/g, '<br>') : '(aucun)'}`),
+    p('<strong>Pièces jointes</strong>'), pieces,
+    ...(d.pieces.length > 0 ? [p(echapper(NOTE_DRIVE))] : []),
+    p(`<a href="${echapper(d.lienSuivi)}">Voir la demande dans le suivi</a>`),
+  ].join('');
+}

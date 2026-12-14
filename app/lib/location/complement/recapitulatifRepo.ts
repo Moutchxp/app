@@ -1,0 +1,136 @@
+/**
+ * ══ 🔴🔴 LE RÉCAPITULATIF D'UNE RÉPONSE DU PROPRIÉTAIRE : ENVOYÉ, ENTRÉ DANS LA BOÎTE GESTION, CLASSÉ SUR LE BIEN (Arno, 14/12/2026, (C)) ═══════════════
+ *
+ * ARNO : « lorsque le propriétaire répond et m'envoie des pièces jointes, les pièces jointes qui peuvent s'auto-classer se classent, par contre il faut
+ * tout de même que je reçoive le mail avec ses pièces jointes en boîte mail générale et classé dans l'historique du bien concerné. »
+ *
+ *   ① UN mail à la boîte générale (gestion@, un seul destinataire ; en recette, redirigé comme d'habitude), composé par `recapitulatif.ts`, avec les
+ *     pièces de CETTE réponse jointes dans la limite d'envoi (au-delà : un lien sécurisé par pièce) ; un refus de la messagerie avec pièces → un second
+ *     envoi, toutes les pièces en lien ;
+ *   ② parti, il ENTRE AUSSITÔT dans la boîte Gestion par la CAPTURE IMMÉDIATE des envois (l'original relu chez Gmail, écrit par le chemin de la relève :
+ *     mêmes pièces, même fil — la relève, ensuite, le reconnaît et ne le double pas) ;
+ *   ③ il est RATTACHÉ au bien, confirmé et posé automatiquement (« Classé » dans la boîte, dans l'historique mail du bien, pièces ouvrables).
+ * Le rangement des pièces dans le Drive reste celui de la VALIDATION (`piecesRepo`) : ce mail n'en range aucune. Jamais d'exception, jamais bloquant :
+ * l'issue est rendue et journalisée (`mail_recapitulatif`).
+ */
+import 'server-only';
+import { query } from '../../db/client';
+import type { Auteur } from '../../gestion/gestes';
+import { adresseApplication } from '../../gestion/adresseApplication';
+import { chargerConfigGestion } from '../../gestion/config';
+import { libelleComplet } from './catalogue';
+import { journaliser } from './demandeRepo';
+import { envoyerMailComplement, type IssueMail, type MailComplement } from './envoi';
+import { htmlRecap, objetRecap, repartirPieces, texteRecap, type DonneesRecap, type PieceRecap } from './recapitulatif';
+import { piecesEnBase } from './piecesRepo';
+
+/** L'auteur du classement : le système, au nom du complément (le statut dit qui l'a posé). */
+export const AUTEUR_RECAP: Auteur = { id: null, libelle: 'Complément propriétaire (envoi automatique)' };
+export const MOTIF_CLASSEMENT_RECAP = 'Récapitulatif d’une réponse du propriétaire (complément), classé d’office sur le bien';
+
+export interface DemandeRecap {
+  id: number; lot_id: number | null; public_nom: string | null; public_prenom: string | null; public_adresse: string | null; destinataire_email: string | null;
+}
+export type IssueRecap =
+  | { etat: 'envoye' | 'simule'; jointes: number; liens: number; messageId: number | null; classe: boolean; motif: string | null }
+  | { etat: 'echec'; motif: string };
+
+export interface DepsRecap {
+  envoyer: (m: MailComplement) => Promise<IssueMail>;
+  octets: (cleStockage: string) => Promise<Uint8Array | null>;
+  /** la capture immédiate du message parti : l'identifiant de sa ligne dans la boîte Gestion */
+  capturer: (gmailId: string) => Promise<{ messageId: number } | { motif: string }>;
+  rattacher: (messageId: number, lotCle: string) => Promise<{ ok: true } | { ok: false; motif: string }>;
+  adresseGestion: () => Promise<string>;
+  base: () => string;
+}
+
+/** Le lien sécurisé d'une pièce (la route du complément, réservée à l'administration, session exigée). */
+export const lienPieceSecurise = (base: string, id: number): string => `${base}/api/admin/location/complement?piece=${id}`;
+
+const DEPS_RECAP: DepsRecap = {
+  envoyer: (m) => envoyerMailComplement(m),
+  octets: async (cle) => (await import('./piecesRepo')).octetsPiece(cle),
+  capturer: async (gmailId) => {
+    const { capturerEnvoiImmediat } = await import('../../gestion/captureImmediate');
+    const { depsCaptureImmediateReelle } = await import('../../gestion/captureImmediateReelle');
+    const { jetonAccesGestion } = await import('../../gestion/jetonAcces');
+    const issue = await capturerEnvoiImmediat(gmailId, depsCaptureImmediateReelle(async () => {
+      const j = await jetonAccesGestion();
+      return j.etat === 'ok' ? j.jeton : null;
+    }));
+    if (issue.etat === 'capture') return { messageId: issue.messageId };
+    if (issue.etat === 'deja') {
+      const { rows } = await query<{ id: string }>('SELECT id::text FROM gestion_message WHERE gmail_message_id = $1 ORDER BY id LIMIT 1', [gmailId]);
+      return rows[0] !== undefined ? { messageId: Number(rows[0].id) } : { motif: 'déjà relevé par la boîte : il sera classé par la relève' };
+    }
+    return { motif: issue.motif };
+  },
+  rattacher: async (messageId, lotCle) => {
+    const { rattacher } = await import('../../gestion/rattachementRepo');
+    const r = await rattacher({ messageId, cible: { sorte: 'lot', cle: lotCle, id: null }, auteur: AUTEUR_RECAP, motif: MOTIF_CLASSEMENT_RECAP, origine: 'automatique' });
+    return r.ok ? { ok: true } : { ok: false, motif: 'motif' in r ? String(r.motif) : 'refusé' };
+  },
+  adresseGestion: async () => (await chargerConfigGestion().catch(() => null))?.adresseGestion ?? 'gestion@criterimmo.fr',
+  base: () => adresseApplication().base,
+};
+
+/** ENVOYER LE RÉCAPITULATIF d'une réponse, puis le capturer et le classer sur le bien. Jamais d'exception. */
+export async function envoyerRecapitulatif(o: { reponseId: number; demande: DemandeRecap; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null },
+  deps: DepsRecap = DEPS_RECAP): Promise<IssueRecap> {
+  const d = o.demande;
+  try {
+    // les pièces de CETTE réponse (la 559) ; la référence du bien (sa clé WIPPIMMO : la cible du classement)
+    const pieces: (PieceRecap & { cle: string })[] = !(await piecesEnBase()) ? [] : (await query<{ id: string; nom: string; type_mime: string; taille: string; cle_stockage: string }>(
+      'SELECT id::text, nom, type_mime, taille::text, cle_stockage FROM location_complement_piece WHERE reponse_id = $1 ORDER BY id', [o.reponseId])).rows
+      .map((x) => ({ id: Number(x.id), nom: x.nom, type: x.type_mime, taille: Number(x.taille), cle: x.cle_stockage }));
+    const lotCle = d.lot_id === null ? null
+      : (await query<{ cle: string | null }>('SELECT wippimmo_id::text AS cle FROM gestion_annuaire_lot WHERE id = $1', [d.lot_id])).rows[0]?.cle ?? null;
+    // la valeur lisible du suivi (chargée à l'appel : le suivi importe le traitement, qui appelle ce module)
+    const { valeurLisible } = await import('./suiviRepo');
+    const informations = Object.entries(o.valeurs).map(([cle, v]) => ({ libelle: libelleComplet(cle), valeur: valeurLisible(cle, v) ?? String(v) }));
+    const base = deps.base();
+    // ① les pièces jointes, dans la limite ; une pièce illisible sur le stockage passe en lien
+    const { jointes } = repartirPieces(pieces);
+    const fichiers: { id: number; nom: string; typeMime: string; octets: Buffer }[] = [];
+    for (const p of jointes) {
+      const octets = await deps.octets(pieces.find((x) => x.id === p.id)!.cle);
+      if (octets !== null) fichiers.push({ id: p.id, nom: p.nom, typeMime: p.type, octets: Buffer.from(octets) });
+    }
+    const donnees = (ids: number[]): DonneesRecap => ({ nom: d.public_nom, prenom: d.public_prenom, email: d.destinataire_email, adresse: d.public_adresse, reference: lotCle,
+      informations, commentaire: o.commentaire, pieces, jointes: ids, lienSuivi: `${base}/admin/location/complements?demande=${d.id}`, lienPiece: (id) => lienPieceSecurise(base, id) });
+    const a = [await deps.adresseGestion()];
+    const mail = (ids: number[]): MailComplement => {
+      const x = donnees(ids);
+      return { a, objet: objetRecap(x), texte: texteRecap(x), html: htmlRecap(x), pieces: fichiers.filter((f) => ids.includes(f.id)).map((f) => ({ nom: f.nom, typeMime: f.typeMime, octets: f.octets })) };
+    };
+    let ids = fichiers.map((f) => f.id);
+    let r = await deps.envoyer(mail(ids));
+    // un refus avec des pièces jointes (taille, type) : un second envoi, toutes les pièces en lien — le mail arrive quand même
+    let motifPieces: string | null = null;
+    if (!r.ok && ids.length > 0) { motifPieces = r.motif; ids = []; r = await deps.envoyer(mail(ids)); }
+    if (!r.ok) {
+      await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_recapitulatif', resultat: 'echec', detail: { reponse: o.reponseId, motif: r.motif.slice(0, 300) } });
+      return { etat: 'echec', motif: r.motif };
+    }
+    // ② ③ la boîte Gestion, puis le bien : seulement un message réellement parti (un identifiant Gmail) et un bien connu
+    let messageId: number | null = null; let classe = false; let motif: string | null = motifPieces === null ? null : `pièces passées en lien (${motifPieces.slice(0, 120)})`;
+    if (r.gmailId != null) {
+      const c = await deps.capturer(r.gmailId).catch((e: unknown) => ({ motif: (e as Error)?.message ?? 'capture impossible' }));
+      if ('messageId' in c) {
+        messageId = c.messageId;
+        if (lotCle !== null) {
+          const k = await deps.rattacher(c.messageId, lotCle).catch((e: unknown) => ({ ok: false as const, motif: (e as Error)?.message ?? 'classement impossible' }));
+          classe = k.ok;
+          if (!k.ok) motif = `classement : ${k.motif}`;
+        } else motif = 'aucun bien : le mail reste à classer';
+      } else motif = `boîte Gestion : ${c.motif}`;
+    }
+    const etat = r.simule === true ? 'simule' as const : 'envoye' as const;
+    await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_recapitulatif', resultat: etat,
+      detail: { reponse: o.reponseId, a: r.a, jointes: ids.length, liens: pieces.length - ids.length, messageId, classe, ...(motif !== null ? { motif } : {}) } });
+    return { etat, jointes: ids.length, liens: pieces.length - ids.length, messageId, classe, motif };
+  } catch (e) {
+    return { etat: 'echec', motif: (e as Error)?.message || 'erreur inattendue' };
+  }
+}
