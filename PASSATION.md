@@ -26,7 +26,8 @@
 > AGO officielle, document obligatoire), le lien du mail au propriétaire (tunnel de recette mort, « Ouvrir en local »), le récapitulatif de chaque
 > réponse à la boîte générale, classé sur le bien, et le syndic de « Modifier » (Location, Gestion) ; migration 560 (recette) ; puis en fin de soirée,
 > la ligne « Copropriété › Syndic » du résumé de la fiche alignée sur le syndic de la copropriété (Gestion), et la copie gestion@ retirée de la
-> notification d'une réponse du propriétaire (Location) — § 2, § 3 et § 6).
+> notification d'une réponse du propriétaire (Location) ; puis dans la nuit, le bloc AGO — la dernière et la prochaine AGO (si elle est connue),
+> la date connue de la COPROPRIÉTÉ en tête du bloc — et la notification sans doublon pour une demande sans créateur (Location) — § 2, § 3 et § 6).
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1390,6 +1391,8 @@ copropriété (même source que le bouton Syndic et que « Modifier »). Aucune 
   rien ; une demande sans adresse de créateur (2 sur 18 en recette) notifie toujours gestion@ DIRECTEMENT, et la boîte générale reçoit alors la
   notification ET le récapitulatif. Le renvoi d'une notification restée en échec suit la même règle (sa sorte est déduite du statut de la demande,
   comme avant : une réponse non reprise dont la notification a échoué repart en « retour partiel », donc sans copie — cas d'école).
+  → **Tranché par Arno (nuit du 14/12)** : ① les notifications sans récapitulatif GARDENT gestion@ en copie ; ② une demande sans créateur : le
+  récapitulatif parti, pas de notification en plus (`27e391cf`, § 3 ci-dessous).
 - Contrôles de `61486c07` : `npm test` vert : **2 180 fichiers, 31 903 réussis**, 21 ignorés, 0 erreur de type. Épreuves :
   `notificationSansCopie.test.ts` (la règle ; le vrai chemin de `notifier` par le renvoi d'une notification en échec : réponse sans copie, rappels
   refusés avec copie) ; `historiqueBienEnvoiRelance.test.ts` (mail en erreur : copie gardée, inchangé) ; l'attente de
@@ -1401,6 +1404,45 @@ copropriété (même source que le bouton Syndic et que « Modifier »). Aucune 
   renseigné » ; que des SELECT) ; `ModifierFicheBien.test.tsx` (la ligne du résumé : source, lien, bulle). `npm run verif:build` **VERT** (Turbopack
   51 s, webpack 77 s, migrations 9 s : `.captures/verif-build/2026-12-14-1857-*`) ; `/admin/login` 200. À l'écran (`20-*`, bien 176, lecture seule,
   aucune requête d'écriture) : 4 OK — ordinateur et 390 px, clair et sombre. Aucun itest lancé.
+
+### Nuit du 14/12/2026 — bloc AGO : dernière et prochaine AGO, date connue de la COPROPRIÉTÉ ; notification sans doublon (Location)
+
+Arno, mot pour mot : « pour la demande d'AGO il faut pouvoir demander la dernière AGO et la prochaine AGO (si elle est connue) — ajouter cette remarque
+pour le propriétaire "si elle est connue" […] On doit pouvoir cocher les deux. Il faut aussi afficher dans ce bloc la dernière date d'AGO connue dans le
+système […] Important : cette date d'AGO appartient à la copropriété ; elle a pu être saisie sur un autre bien […] et a ruisselé vers tous les autres
+biens de la même copropriété. » Constat : la modale de fin de « Modifier » (bien 176) ne montrait que « Dernière AGO ».
+
+- **ÉTAPE 0 (lecture seule, `.captures/complement-a-tout-moment/0-etape0-ago.*`)** : TOUT lit déjà la COPROPRIÉTÉ — l'historique des AG
+  (`gestion_copropriete_ag`, 475) se lit par la copropriété de l'immeuble du bien (ses entrées, et celles saisies sous l'une de ses adresses), sinon par
+  la clé de l'immeuble : la fiche (résumé) et « Modifier » par `lireAg` (`creationBienRepo`), le calcul des manques et le sélecteur par `lireAg` /
+  `lireProchaineAg` (`demandeRepo.lireLot`), le suivi des 20 % par `entreesAg` ; la page du propriétaire ne montre aucune date. **Aucun écran ne lit au
+  niveau du bien.** Le défaut : la modale de fin de « Modifier » ne reçoit que les MANQUES du formulaire, qui ne porte pas la prochaine AGO — d'où la seule
+  « Dernière AGO ». Données : **56 dates d'AGO en recette, toutes rangées sur une copropriété, aucune sur un bien** ; la seule date de l'ancienne table
+  (377) est dans l'historique — rien à remonter, aucun arrêt. 538 biens actifs, 196 rattachés à une copropriété (59) ; le 176 est seul dans la sienne
+  (n° 7, aucune AG : « Dernière AGO » y manque à juste titre).
+- **`57200029`** — `agoConnues.ts` (pur) + `agoConnuesRepo.ts` : en tête du bloc (côté agence) « Dernière AGO connue pour la copropriété : JJ/MM/AAAA
+  (saisie depuis : adresse du bien (ce bien / bien N) | fiche copropriété | reprise de l'ancienne date de l'immeuble) » et « Prochaine AGO connue : … »,
+  ou « aucune connue » (sans copropriété : « pour l'immeuble (aucune copropriété rattachée) ») ; la même lecture que `lireAg`. `EnteteAgoConnues.tsx`
+  dans le sélecteur (`SelecteurDuLot.ago`) et dans la modale (`InfoComplement.ago`, route `?lot=` ou `&adresse=` pour un bien à créer). Modale : le bloc
+  AGO a DEUX cases (`ago-agoDerniere`, `ago-agoProchaine`) — une AGO qui manque cochée d'office et à remplir sur place, une proposée à cocher à la main ;
+  proposées tant que la copropriété n'est pas « Non » (jamais pour une annexe, comme les autres blocs du bien) ; le résumé ne dit que ce qui manque.
+  « Prochaine AGO (si elle est connue) » : libellé, question (« …, si elle est connue ») et aide du propriétaire (« Si la date de la prochaine assemblée
+  n'est pas encore fixée ou que vous ne la connaissez pas, laissez ce champ vide. ») ; FACULTATIVE : `manquesBien` ne la compte plus (CE QU'IL Y AVAIT :
+  manquante dès qu'elle était lue vide) — laissée vide, elle n'empêche plus un « Retour complet », et « Demander toutes les informations » ne la coche plus
+  (elle se coche à la main). Les notes « sur la fiche : … » sous les cases du sélecteur sont GARDÉES (l'en-tête s'y ajoute). Aucune donnée modifiée.
+- **`27e391cf`** — règle 2 d'Arno : `notifierLaReponse` (`traitementRepo.ts`) — une réponse dont la notification irait à gestion@ elle-même (demande sans
+  créateur, ou créée par gestion@) : le récapitulatif d'abord ; parti (`envoye` / `simule`), plus de notification ; pas parti, la notification part à
+  gestion@ comme avant (jamais de silence). Créateur connu : la notification (sans copie) puis le récapitulatif, comme avant. Règle 1 : inchangée.
+- Contrôles : `npm test` vert sur l'arbre final, avant les deux commits : **2 182 fichiers, 31 921 réussis**, 21 ignorés, 0 erreur de type. Épreuves :
+  `agoConnues.test.ts` (l'en-tête ; 436 et 437 de la même copropriété : la même date, d'où elle vient ; le calcul des manques lit la même date ; la
+  prochaine jamais manquante), `ModaleComplementAgo.test.tsx` (deux cases cochables ensemble, l'en-tête, le résumé), `blocAgo.test.ts` (libellé, question,
+  aide du propriétaire), `SelecteurComplement.test.tsx` (l'en-tête, les deux cases), `notificationSansCopie.test.ts` (règles 1 et 2). `npm run verif:build`
+  **VERT** (Turbopack 51 s, webpack 76 s, migrations 9 s : `.captures/verif-build/2026-12-14-2031-*`) ; `/admin/login` 200. À l'écran, LECTURE SEULE (aucune
+  requête autre que GET), ordinateur et 390 px, clair et sombre (`.captures/complement-a-tout-moment/`) : `1-*` 13 OK — le sélecteur des biens 436 et 437
+  (même copropriété n° 236) : la même « Dernière AGO connue pour la copropriété : 15/06/2026 (saisie depuis : reprise de l'ancienne date de l'immeuble) »,
+  les deux cases cochées ensemble ; le 449 (n° 241, sans AG) : « aucune connue » ; `2-*` 26 OK — la modale de fin de « Modifier » des biens 449 et 450 (même
+  copropriété n° 241 : le même en-tête, la dernière cochée d'office et à remplir) et 436 (date connue : rien de coché), « Annuler ». Aucune AG écrite (l'historique
+  est en ajout seul). Aucun itest lancé.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -1764,7 +1806,7 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (14/12/2026, fin de soirée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`61486c07`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`27e391cf`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1804,8 +1846,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `b334a855` (14/12, fin de soirée) : « Copropriété › Syndic » du résumé de la fiche = le syndic de la copropriété (§ 3) — sans migration ;
     `e956df59`, sa passation ;
   - `61486c07` (14/12, fin de soirée) : la notification d'une réponse du propriétaire part sans copie à gestion@ (§ 3) — sans migration ;
+    `4fe7a78a`, sa passation ;
+  - `57200029`, `27e391cf` (nuit du 14/12) : le bloc AGO (deux cases, date connue de la copropriété) ; la notification sans doublon (§ 3) — sans migration ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **69 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **72 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2183,8 +2227,10 @@ Après la mise en production du 13/12 :
   558, 559, 560, puis le code** (la 560 : la fonction de dépôt rejouée, liste élargie ; additive, idempotente). En production, le récapitulatif part de
   gestion@ vers gestion@ (jeton Google de gestion@ requis pour sa capture : celui de l'envoi).
 - **`b334a855`, `61486c07` (fin de soirée : le syndic du résumé de la fiche ; la notification sans copie)** : push et mise en production quand Arno le
-  décide ; **aucune migration**. Les deux questions du soir sont RÉPONDUES et codées. À confirmer par Arno (§ 3) : les notifications sans
-  récapitulatif gardent gestion@ en copie ; une demande sans adresse de créateur notifie gestion@ directement (notification ET récapitulatif).
+  décide ; **aucune migration**. Les deux questions du soir sont RÉPONDUES et codées ; les deux choix qui en restaient sont TRANCHÉS (Arno, nuit) :
+  copie gardée sans récapitulatif ; sans créateur, le récapitulatif remplace la notification (`27e391cf`).
+- **`57200029`, `27e391cf` (nuit, le bloc AGO ; la notification sans doublon)** : push et mise en production quand Arno le décide ; **aucune migration**.
+  À savoir : « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
 - **⚠️ La recette en marche a un tunnel MORT** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les
   liens des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse (lignes ci-dessous) ; le terminal
   et le bandeau RECETTE le disent désormais. En attendant : « Ouvrir en local » dans la boîte de test.
