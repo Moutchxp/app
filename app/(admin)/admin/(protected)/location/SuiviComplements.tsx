@@ -16,7 +16,8 @@ import { ListeChoix } from './ListeChoix';
 import { PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
 import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import { BoutonDemandeComplement } from './DemandeComplementSuivi';
-import { provenanceDemande } from '../../../../lib/location/complement/selecteur';
+import { PLAFOND_DEFAUT, provenanceDemande, RYTHME_DEFAUT } from '../../../../lib/location/complement/selecteur';
+import { AIDE_REDEMANDER, MOT_REDEMANDER, propositionRedemande } from '../../../../lib/location/complement/redemande';
 import { CSS_VINGT_POURCENT } from './VingtPourcent';
 
 /**
@@ -342,6 +343,15 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   const manquantes = d.aDemander ?? [];
   const [aRedemander, setARedemander] = useState<string[]>(manquantes);
   const [message, setMessage] = useState('');
+  // 🔴 (Arno, 14/12/2026) « Redemander » : son propre rythme, prérempli à l'ouverture (tous les 2 jours, 5 relances), comme au premier envoi
+  const [rythmeRedemande, setRythmeRedemande] = useState(String(RYTHME_DEFAUT));
+  const [plafondRedemande, setPlafondRedemande] = useState(PLAFOND_DEFAUT);
+  /** Ouvrir « Redemander » : cochées, les informations refusées ou encore manquantes ; le message selon le cas ; le rythme de départ. Tout se modifie. */
+  const ouvrirRedemande = (): void => {
+    const p = propositionRedemande(d.champs, manquantes);
+    setARedemander(p.cochees); setMessage(p.message); setRythmeRedemande(p.rythme); setPlafondRedemande(p.plafond);
+    basculer('continuer');
+  };
   const agir = async (corps: Record<string, unknown>): Promise<void> => {
     setEnCours(true);
     const m = await geste({ demandeId: d.id, ...corps });
@@ -374,35 +384,38 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
               <div className="cpls-choix" data-cpls-choix>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-choix-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>
                   <strong>Classer définitivement</strong><small>Plus aucune relance ; le lien du propriétaire se ferme.</small></button>
+                {/* 🔴 (Arno, 14/12/2026) CE QU'IL DISAIT AVANT : « Continuer à demander les informations manquantes » — le même geste, à la même place ; il
+                    s'ouvre désormais avec les informations refusées ou manquantes cochées, le message selon le cas et le rythme de départ */}
                 <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-choix-btn" aria-pressed={panneau === 'continuer'} disabled={enCours || raisonRefus !== null}
-                  title={raisonRefus ?? undefined} onClick={() => { setARedemander(manquantes); basculer('continuer'); }} data-cpls-continuer>
-                  <strong>Continuer à demander les informations manquantes</strong><small>{raisonRefus ?? 'Un nouveau lien, un mail qui ne demande que ce qui manque.'}</small></button>
+                  title={raisonRefus ?? undefined} onClick={() => { if (panneau === 'continuer') basculer('continuer'); else ouvrirRedemande(); }} data-cpls-continuer>
+                  <strong>{MOT_REDEMANDER}</strong><small>{raisonRefus ?? AIDE_REDEMANDER}</small></button>
               </div>
               {raisonRefus !== null && <p className="cpls-raison-refus" data-cpls-raison-refus>{raisonRefus} : aucune relance ne peut lui être envoyée.</p>}
               {panneau === 'continuer' && (
                 <div className="cpls-panneau" data-cpls-panneau-continuer>
                   <div className="cpl-grille cpls-rythme">
                     <div className="cpl-champ"><span>Rythme des relances</span>
-                      <ListeChoix options={RYTHMES_LIBELLES.map(([v, l]) => ({ id: String(v), libelle: l }))} valeur={rythme} vide={null} libelle="Rythme des relances" classe="cpl-liste"
-                        onChange={setRythme} donnees={{ 'data-cpls-continuer-rythme': '' }} /></div>
+                      <ListeChoix options={RYTHMES_LIBELLES.map(([v, l]) => ({ id: String(v), libelle: l }))} valeur={rythmeRedemande} vide={null} libelle="Rythme des relances" classe="cpl-liste"
+                        onChange={setRythmeRedemande} donnees={{ 'data-cpls-continuer-rythme': '' }} /></div>
                     <div className="cpl-champ"><span>Nombre de relances</span>
-                      <ListeChoix options={PLAFONDS.map(([v, l]) => ({ id: v, libelle: l }))} valeur={plafond} vide={null} libelle="Nombre de relances" classe="cpl-liste"
-                        onChange={setPlafond} donnees={{ 'data-cpls-continuer-plafond': '' }} /></div>
+                      <ListeChoix options={PLAFONDS.map(([v, l]) => ({ id: v, libelle: l }))} valeur={plafondRedemande} vide={null} libelle="Nombre de relances" classe="cpl-liste"
+                        onChange={setPlafondRedemande} donnees={{ 'data-cpls-continuer-plafond': '' }} /></div>
                   </div>
                   <fieldset className="cpls-cases" data-cpls-continuer-rubriques>
-                    <legend>Rubriques demandées (seules les informations encore manquantes sont cochées)</legend>
+                    <legend>Informations redemandées (cochées : celles refusées ou encore manquantes)</legend>
                     {[...new Set([...manquantes, ...cles.filter((c) => d.champs.find((x) => x.cle === c)?.etat === 'refuse')])].map((c) => (
                       <label key={c}><input type="checkbox" checked={aRedemander.includes(c)} onChange={(e) => setARedemander((x) => (e.target.checked ? [...x, c] : x.filter((y) => y !== c)))} />
                         {' '}{libelleComplet(c)}</label>
                     ))}
                   </fieldset>
-                  <label className="cpl-champ">Message personnel (facultatif, ajouté au mail)
+                  {/* 🔴 (Arno, 14/12/2026) « pour expliquer pourquoi on redemande l'information : erronée, ou manquante » — prérempli selon le cas, modifiable */}
+                  <label className="cpl-champ">Message au propriétaire (prérempli selon le cas, modifiable ; ajouté au mail)
                     <textarea maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} data-cpls-continuer-message /></label>
                   {/* 🔴 (Arno, 05/12/2026) une vraie marge sous le message ; le bouton À DROITE, comme les boutons de validation de l'interface */}
                   <div className="cpls-actions-droite">
                     {aRedemander.length === 0 && <span className="cpls-etape-texte">Cochez au moins une rubrique.</span>}
                     <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || aRedemander.length === 0}
-                      onClick={() => void agir({ action: 'continuer', champs: aRedemander, rythmeJours: Number(rythme), relancesMax: plafond, message })} data-cpls-relancer-proprietaire>
+                      onClick={() => void agir({ action: 'continuer', champs: aRedemander, rythmeJours: Number(rythmeRedemande), relancesMax: plafondRedemande, message })} data-cpls-relancer-proprietaire>
                       Relancer le propriétaire</button>
                   </div>
                 </div>

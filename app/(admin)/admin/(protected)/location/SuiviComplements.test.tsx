@@ -154,7 +154,8 @@ describe('le suivi « Compléments propriétaires »', () => {
     await clic($('[data-cpls-demande="2"] [data-vgp-deplier]'));
     const e2 = $('[data-cpls-detail="2"] [data-cpls-etape="2"]');
     expect(e2.textContent).toContain('Il manque encore 1 information : Surface (m²).');
-    expect([...e2.querySelectorAll('[data-cpls-choix] strong')].map((x) => x.textContent)).toEqual(['Classer définitivement', 'Continuer à demander les informations manquantes']);
+    // 🔴 (Arno, 14/12/2026) CE QU'IL DISAIT AVANT : « Continuer à demander les informations manquantes » — le même geste, nommé « Redemander »
+    expect([...e2.querySelectorAll('[data-cpls-choix] strong')].map((x) => x.textContent)).toEqual(['Classer définitivement', 'Redemander']);
     // ② continuer : seules les informations encore manquantes, pré-cochées ; « Relancer le propriétaire »
     await clic(e2.querySelector('[data-cpls-continuer]')!);
     // la rubrique manquante pré-cochée ; une valeur REFUSÉE (le prénom) peut se redemander, décochée
@@ -320,5 +321,50 @@ describe('🔴🔴 (Arno, 05/12/2026) statuts : « Tout valider », « Demandé 
     expect([...$('[data-cpls-detail="1"]').querySelectorAll('.cpls-etape-numero')].map((x) => x.textContent)).toEqual(['1', '2']);
     await deplier(2);
     expect([$('[data-cpls-detail="2"]').dataset.cplsOrdre, ordre(2)]).toEqual(['sans_reponse', ['etape1', 'etape2', 'cartes']]);
+  });
+});
+
+/* 🔴🔴 Arno (14/12/2026) — « Redemander » : « Si une information n'est pas validée (erreur suspectée), il doit être possible de relancer une nouvelle demande
+   (retour en "En attente") avec l'envoi d'un nouveau mail uniquement pour les informations redemandées […] ajouter du texte […] erronée, ou manquante […]
+   par défaut une relance tous les 2 jours et 5 relances au maximum. » */
+describe('🔴 « Redemander » (Arno, 14/12/2026)', () => {
+  const monter = async (d: ReturnType<typeof demande>): Promise<HTMLElement> => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 1 }, demandes: [d] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($(`[data-cpls-demande="${d.id}"] [data-vgp-deplier]`));
+    return $(`[data-cpls-detail="${d.id}"] [data-cpls-etape="2"]`);
+  };
+  it('une valeur REFUSÉE (erreur suspectée) : cochée, le message « erronées », le rythme de départ (2 jours, 5) même si la demande en avait un autre ; l’envoi', async () => {
+    const d = demande(6, 'retour_partiel', { relancesActives: false, rythmeJours: 7, relancesMax: 10, aDemander: ['surfaceM2'],
+      champs: [{ cle: 'surfaceM2', libelle: 'Surface (m²)', etat: 'refuse', origine: null, rempli_le: '2026-12-05T11:00:00Z', rempli_par: null, propose: '12', valeur: null,
+        prisEnCompte: false, prisLe: null, prisPar: null }] });
+    const e2 = await monter(d);
+    await clic(e2.querySelector('[data-cpls-continuer]')!);
+    expect([...e2.querySelectorAll('[data-cpls-continuer-rubriques] label')].map((l) => [l.textContent?.trim(), (l.querySelector('input') as HTMLInputElement).checked]))
+      .toEqual([['Surface (m²)', true]]);
+    expect((e2.querySelector('[data-cpls-continuer-message]') as HTMLTextAreaElement).value)
+      .toBe('Certaines informations que vous nous avez transmises semblent erronées : merci de les vérifier et de nous renvoyer celles listées ci-dessus.');
+    expect(e2.querySelector('[data-cpls-continuer-rubriques] legend')?.textContent).toBe('Informations redemandées (cochées : celles refusées ou encore manquantes)');
+    await clic(e2.querySelector('[data-cpls-relancer-proprietaire]')!);
+    expect(posts.at(-1)).toEqual({ demandeId: 6, action: 'continuer', champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5',
+      message: 'Certaines informations que vous nous avez transmises semblent erronées : merci de les vérifier et de nous renvoyer celles listées ci-dessus.' });
+  });
+  it('un retour incomplet (rien de refusé) : le message « manquantes » ; il se modifie avant l’envoi', async () => {
+    const e2 = await monter(demande(7, 'retour_partiel', { relancesActives: false, aDemander: ['surfaceM2'] }));
+    await clic(e2.querySelector('[data-cpls-continuer]')!);
+    const t = e2.querySelector('[data-cpls-continuer-message]') as HTMLTextAreaElement;
+    expect(t.value).toBe('Il manque encore les informations listées ci-dessus : merci de les renseigner pour compléter le dossier de votre bien.');
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(t, 'Il manque la surface du parking.'); t.dispatchEvent(new Event('input', { bubbles: true })); });
+    await clic(e2.querySelector('[data-cpls-relancer-proprietaire]')!);
+    expect(posts.at(-1)).toMatchObject({ action: 'continuer', message: 'Il manque la surface du parking.' });
+  });
+  it('sur une ligne « Retour complet » à laquelle il manque une information refusée : « Redemander » est là', async () => {
+    const e2 = await monter(demande(8, 'completee', { relancesActives: false, aDemander: ['surfaceM2'],
+      champs: [{ cle: 'surfaceM2', libelle: 'Surface (m²)', etat: 'refuse', origine: null, rempli_le: null, rempli_par: null, propose: '12', valeur: null, prisEnCompte: false, prisLe: null, prisPar: null }] }));
+    expect([...e2.querySelectorAll('[data-cpls-choix] strong')].map((x) => x.textContent)).toEqual(['Classer définitivement', 'Redemander']);
   });
 });
