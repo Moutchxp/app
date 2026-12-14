@@ -16,7 +16,8 @@
 > contacts syndic : « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée, puce creuse pour la copropriété (Gestion) — § 3, § 5.7 et
 > § 6 ; puis en fin de matinée, « Complément propriétaire » à tout moment : fiche du bien, écran Compléments, « Redemander » (Location) — § 3 et
 > § 6 ; puis à midi, sa suite : les biens importés n'étaient plus « complets » à tort, les mails et réponses du complément dans l'historique du bien
-> (migration 558), et les pièces jointes (AGO, taxe foncière, PNO, entretiens) arrêtées à l'étape 0 bis, en attente d'Arno — § 2, § 3 et § 6). Entre le 05/12 et
+> (migration 558), et les pièces jointes (AGO, taxe foncière, PNO, entretiens) arrêtées à l'étape 0 bis, en attente d'Arno ; puis l'après-midi, un seul
+> état des relances par ligne, et les pièces jointes du complément codées sur les réponses d'Arno (migration 559) — § 2, § 3 et § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
 
@@ -111,8 +112,8 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026) : **558**, `558_location_complement_mail.sql`
-  (la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **559**.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026) : **559**, `559_location_complement_pieces.sql`
+  (la 558 le même jour ; la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **560**.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -1163,6 +1164,31 @@ doivent être classées d'office dans le cloud, à leur place respective et à l
 - **Le tunnel de recette** : l'adresse `publicly-respectively-atlanta-anticipated` ne résout plus (DNS) ; le processus cloudflared du 05/12 tourne
   encore et l'annonce toujours. Lignes données à Arno (§ 6) ; rien lancé sur sa recette.
 
+### Après-midi du 14/12/2026 — un seul état des relances ; les pièces jointes du complément (Location)
+
+- **(1) `52c1cd8a` — un seul état des relances par ligne.** Arno, mot pour mot : « j'ai demandé de relancer les relances en cliquant sur "Reprendre les
+  relances", mais le cartouche rouge "Relances arrêtées" est resté en l'état […] Cette situation doit être impossible : un seul statut par ligne de
+  propriétaire, pour que l'on comprenne la situation d'un seul coup d'œil. » ÉTAPE 0 (ligne _TEST CLAVIERS = demande 192, bien 699) : l'en-tête et le
+  cartouche « Relance Off » lisaient `statutRelances` (une relance réellement programmée, maximum non atteint) ; le détail « Relances » (« prochaine le … »),
+  la case « Relances automatiques », la mention et le bouton Arrêter/Reprendre lisaient l'interrupteur et la date en base. 5 relances sur 5 étaient parties
+  (la 5e coupe l'interrupteur) ; « Reprendre » (11h39) a remis l'interrupteur et une date (16/12 11h39) sans regarder le maximum — et AUCUNE relance ne
+  serait partie : la passe exclut une demande au maximum. Arno l'a ensuite arrêtée (11h42). CORRECTION : une seule fonction (`statutRelances`, quatre
+  états : « Relances actives » avec la date, « Relances arrêtées », « Relances terminées » — maximum atteint ou retour complet —, « Annulées par le
+  propriétaire »), la même pastille partout (`PastilleRelances`, `relancesDeLaLigne`) ; « Reprendre » au maximum ouvre une fenêtre (« 5 relances sur 5
+  déjà envoyées ») et démarre un NOUVEAU CYCLE (rythme et nombre choisis, 2 jours / 5 par défaut ; compteur à zéro ; journal `reprendre` avec
+  `relancesPrecedentes`) ; « Rythme » refuse de rallumer au maximum. Choix : le retour complet est « Relances terminées » (gris), plus « arrêtées ».
+- **(D) `3d361d88` — les pièces jointes, migration 559.** Réponses d'Arno : PV d'AGO « 4 Syndic › Assemblées générales › {année de l'AG} » ; l'année de
+  la PIÈCE (dépôts manuels inchangés) ; bien vacant « 1 Propriétaire › Entretien › {entretien} › {année} » ; PNO = la date anniversaire (échéance),
+  libellée « Date anniversaire (échéance) du contrat PNO » ; le seul bien de la demande ; 20 Mo. Module pur `pieces.ts` (types reconnus au contenu,
+  10 fichiers et 100 Mo par envoi, nom « type – adresse – année – date », suffixe, cibles et clés `r:/ag:/pr:/pe:/y:`) ; une information PAR entretien en
+  cours du bien dû ou à dater (`entretien_<id>_chaudiere|ramonage|a_<nom>`). Page publique en `multipart` seulement si la 559 est là
+  (`piecesDisponibles`), fichiers sur le stockage (`location/complements/entrantes/<uuid>`) puis `complement_public_deposer_pieces` (réponse + pièces
+  ensemble ; effacés si refus). Rangement À LA VALIDATION (`piecesRepo.rangerPiecesValidees`, moteur commun `niveauxSousDossier` /
+  `deposerCopieDansDossier` et leurs deux garde-fous), journal en ajout seul `location_complement_piece_rangement` ; « Ranger de nouveau » ; entretien
+  validé : « Facture reçue » (attestation ≤ 10 Mo) ou date déclarée ; PNO / taxe foncière de l'année de l'échéance : « Justificatif reçu » du suivi
+  annuel. Recette : le chemin et le nom dans la boîte /admin/recette. Données d'essai : demande **303** (bien _TEST 781, auteur « Essai _TEST (Claude
+  Code, recette) », mails simulés sauf l'accusé et la notification de recette), pièces 1 et 2, validée et classée (PNO 2027-03-15, taxe foncière 2025).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1523,9 +1549,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 12h45)
+### Dépôt (14/12/2026, 13h35)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`ca8096c4`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`3d361d88`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1548,9 +1574,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `e58c9d16`, `d623101c`, `47fae99c`, `e944b667`, `1bb0a2e7` (14/12, fin de matinée) : « Complément propriétaire » à tout moment — sélecteur,
     bouton de la fiche, écran Compléments, provenance et paire de la taxe foncière, « Redemander » (§ 3) ; `687f99f0`, leur passation ;
   - `31b66802`, `ca8096c4` (14/12, midi) : les biens importés ne sont plus « complets » à tort ; les mails et réponses du complément dans
-    l'historique du bien, migration 558 (§ 3) ;
+    l'historique du bien, migration 558 (§ 3) ; `c91a0278`, leur passation ;
+  - `52c1cd8a`, `3d361d88` (14/12, après-midi) : un seul état des relances ; les pièces jointes du complément, migration 559 (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **44 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **47 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1787,6 +1814,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   (`.captures/verif-build/2026-12-14-1105-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la recette (18 940 octets), ni
   « Module not found » ni « Build Error ».
 
+### Contrôles de l'après-midi (`52c1cd8a`, `3d361d88`)
+
+- `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 167 fichiers, 31 769 tests réussis, 21 ignorés**, 0 erreur de type
+  (`.captures/relances-etat-unique/suite-d.log`). Épreuves : `statutsSuivi` (aucune combinaison contradictoire), `SuiviRelancesEtatUnique`,
+  `relancesCycle` (1) ; `pieces`, `pagePubliquePieces`, `piecesRangement`, `piecesGardeScannes` (vrais modules Drive : aucune écriture sous « Documents
+  clients scannés »), `entretienValide`, `validationPieces`, `SuiviPieces` (D) ; `migrationsEnAttente` compte la 559. Aucun itest lancé.
+- À l'écran (`.captures/relances-etat-unique/`) : (1) en LECTURE SEULE, les lignes _TEST CLAVIERS 190 / 191 / 192, quatre configurations, la fenêtre du
+  nouveau cycle ouverte puis refermée (`1-*`, `2-*`, `3-*`) ; (D) avec écritures _TEST permises une à une : le formulaire du propriétaire avec ses champs
+  « fichier », un faux PDF refusé en rouge, l'envoi accepté (`3-a/b/c-*`), le suivi avant / après « Valider », la boîte de recette, l'historique du bien
+  (`4-a/b/c/d-*`). Migration 559 sur `svav_recette` seulement (`appliquer-559-recette.txt`).
+- `npm run verif:build` : **VERT** — Turbopack 53 s, webpack 77 s, migrations rejouées 10 s, la 559 deux fois (`.captures/verif-build/2026-12-14-1323-*`).
+  `/admin/login` : 200 (18 895 octets), ni « Module not found » ni « Build Error ».
+
 ### Contrôles de la suite de midi (`31b66802`, `ca8096c4`)
 
 - `npm test` (types puis épreuves) VERT avant chaque commit : au dernier, **2 158 fichiers, 31 712 tests réussis, 21 ignorés**, 0 erreur de type
@@ -1847,11 +1887,11 @@ Après la mise en production du 13/12 :
   les informations manquantes » s'appelle désormais « Redemander ».
 - **Suite de midi (`31b66802`, `ca8096c4`)** : push et mise en production quand Arno le décide ; **migration 558 à RÉPÉTER avant la mise en
   production**, additive ; le code s'en passe (sans elle : les lignes viennent du seul journal, sans objet ni texte). Ordre : migration, puis le code.
-- **(D) pièces jointes du complément : EN ATTENTE des réponses d'Arno**, rien n'est codé (§ 3). Questions posées le 14/12 : ① le PV d'AGO dans
-  « 4 Syndic › Assemblées générales › {année de l'AG} » ? ② l'année de la PIÈCE (AG, avis, échéance, entretien) pour le complément, les dépôts manuels
-  restant à l'année du dépôt ? ③ une attestation d'entretien d'un bien VACANT (pas de bail, donc pas de « 6 Entretien ») : refusée au rangement comme
-  aujourd'hui, ou « 0 En attente » ? ④ la PNO : la date donnée par le propriétaire = la date d'échéance (`pno_date_anniversaire`) ? ⑤ le PV d'une AG
-  de copropriété : rangé dans le seul bien de la demande, ou dans chaque bien géré de la copropriété ?
+- **Après-midi (`52c1cd8a`, `3d361d88`)** : push et mise en production quand Arno le décide ; **migration 559 à RÉPÉTER avant la mise en production**
+  (après la 558), additive ; le code s'en passe (sans elle : aucun champ « fichier », le formulaire d'avant). Le rôle `svav_complement` reçoit EXECUTE
+  sur la nouvelle fonction par la migration elle-même. À savoir : en production, le rangement écrit vraiment dans le Drive (à la validation) ; un bien
+  sans dossier Drive dans l'arborescence le dit (« rangement prévu : … ») et « Ranger de nouveau » le reprend. Les cinq questions du midi sont
+  RÉPONDUES (Arno, 14/12) et codées (§ 3).
 - **Tunnel de recette** : l'adresse du 05/12 est morte. Lignes données à Arno le 14/12 : dans un terminal, `pkill -f 'cloudflared tunnel
   --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000` (laisser ouvert, relever l'adresse
   `https://….trycloudflare.com`) ; puis, dans le terminal de la recette (Ctrl+C d'abord), `RECETTE_URL_PUBLIQUE=<nouvelle adresse>
