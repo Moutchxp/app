@@ -77,15 +77,20 @@ export function cleEntretien(e: { id: number; sorte: SorteEntretien; nom: string
 /** Le nom d'un entretien tel que l'écran Entretiens le dit (« Chaudière », « Ramonage », son nom). PUR. */
 export const nomEntretien = (e: Pick<CleEntretien, 'sorte' | 'nom'>): string => nomDossierEntretien(e);
 
-export type SortePiece = 'ag' | 'taxe_fonciere' | 'pno' | 'entretien';
+/** 🔴 (Arno, 14/12/2026) `convocation_ag` : la convocation à la PROCHAINE AGO (bloc « Assemblée générale (AGO) »), rangée avec les PV. */
+export type SortePiece = 'ag' | 'convocation_ag' | 'taxe_fonciere' | 'pno' | 'entretien';
 /** La taxe foncière se demande en PAIRE : sa pièce (l'avis) va avec la paire, portée par la clé du montant. */
 export const CLE_PIECE_TAXE = 'taxeFonciereMontant';
-const SORTES_FIXES: Readonly<Record<string, SortePiece>> = { derniereAg: 'ag', [CLE_PIECE_TAXE]: 'taxe_fonciere', pnoDateAnniversaire: 'pno' };
+// 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » : le PV avec la DERNIÈRE AGO, la convocation avec la PROCHAINE (« derniereAg », celle du bloc (D),
+//    reste lisible pour les demandes d'avant)
+const SORTES_FIXES: Readonly<Record<string, SortePiece>> = { derniereAg: 'ag', agoDerniere: 'ag', agoProchaine: 'convocation_ag', [CLE_PIECE_TAXE]: 'taxe_fonciere',
+  pnoDateAnniversaire: 'pno' };
 export function sortePiece(cle: string): SortePiece | null {
   return SORTES_FIXES[cle] ?? (lireCleEntretien(cle) !== null ? 'entretien' : null);
 }
 export const LIBELLES_PIECE: Readonly<Record<SortePiece, string>> = {
-  ag: 'PV de l’assemblée générale', taxe_fonciere: 'Avis de taxe foncière', pno: 'Attestation d’assurance PNO', entretien: 'Attestation d’entretien',
+  ag: 'PV de l’assemblée générale', convocation_ag: 'Convocation à l’assemblée générale', taxe_fonciere: 'Avis de taxe foncière', pno: 'Attestation d’assurance PNO',
+  entretien: 'Attestation d’entretien',
 };
 /** L'intitulé du champ « fichier » d'une information (ou `null` : elle n'en accepte pas). PUR. */
 export function libellePiece(cle: string): string | null {
@@ -155,7 +160,7 @@ const propre = (s: string): string => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '
 export function nomRangement(o: { cle: string; adresse: string | null; annee: number; dateInformation: string | null; recuLe: string; type: TypePiece }): string {
   const s = sortePiece(o.cle);
   const e = lireCleEntretien(o.cle);
-  const type = s === 'ag' ? 'PV AG' : s === 'taxe_fonciere' ? 'Avis de taxe foncière' : s === 'pno' ? 'Attestation PNO'
+  const type = s === 'ag' ? 'PV AG' : s === 'convocation_ag' ? 'Convocation AG' : s === 'taxe_fonciere' ? 'Avis de taxe foncière' : s === 'pno' ? 'Attestation PNO'
     : `Attestation entretien ${e !== null ? nomEntretien(e) : ''}`.trim();
   const date = o.dateInformation !== null && ISO.test(o.dateInformation) ? fr(o.dateInformation) : fr(o.recuLe.slice(0, 10));
   const morceaux = [type, propre(o.adresse ?? '') || 'adresse inconnue', String(o.annee), date].map(propre).filter((x) => x !== '');
@@ -190,7 +195,8 @@ const sansAccents = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g
 export function cibleSousLeBien(lotId: number, sorte: SortePiece, annee: number, entretien: { sorte: SorteEntretien; nom: string | null } | null = null): { chemin: string; niveaux: NiveauPiece[] } {
   const r1: NiveauPiece = { cle: `r:${lotId}:1`, sorte: 'rubrique', niveau: 6, nom: NOM_RUBRIQUE_PROPRIETAIRE, annee: null };
   const an = (parent: string, niveau: number): NiveauPiece => ({ cle: `y:${parent}:${annee}`, sorte: 'annee', niveau, nom: String(annee), annee });
-  if (sorte === 'ag') {
+  // 🔴 (Arno, 14/12/2026) la convocation à la prochaine AGO : au même endroit que les PV (« convocation au même endroit »), l'année de cette AGO
+  if (sorte === 'ag' || sorte === 'convocation_ag') {
     const r4: NiveauPiece = { cle: `r:${lotId}:4`, sorte: 'rubrique', niveau: 6, nom: NOM_RUBRIQUE_SYNDIC, annee: null };
     const n7: NiveauPiece = { cle: `ag:${lotId}`, sorte: 'sous_rubrique', niveau: 7, nom: NOM_ASSEMBLEES, annee: null };
     return { chemin: `${NOM_RUBRIQUE_SYNDIC} › ${NOM_ASSEMBLEES} › ${annee}`, niveaux: [r4, n7, an(n7.cle, 8)] };

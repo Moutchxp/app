@@ -369,3 +369,26 @@ describe('🔴 « Redemander » (Arno, 14/12/2026)', () => {
     expect([...e2.querySelectorAll('[data-cpls-choix] strong')].map((x) => x.textContent)).toEqual(['Classer définitivement', 'Redemander']);
   });
 });
+
+describe('🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » dans le suivi', () => {
+  it('sa carte à part, entre le bien et les caractéristiques : la dernière et la prochaine AGO, chacune son état', async () => {
+    const ago = (cle: string, libelle: string, propose: string) => ({ cle, libelle, etat: 'recu', origine: 'proprietaire', rempli_le: '2026-12-14T09:00:00Z', rempli_par: 'Propriétaire',
+      propose, valeur: propose, prisEnCompte: false, prisLe: null, prisPar: null });
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 0, completee: 1, arretee: 0, classee: 0, a_valider: 2, a_traiter: 2 },
+        demandes: [demande(1, 'completee', { champsDemandes: ['surfaceM2', 'agoDerniere', 'agoProchaine'], champs: [
+          { cle: 'surfaceM2', libelle: 'Surface (m²)', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null },
+          ago('agoProchaine', 'Prochaine AGO', '2027-06-10'), ago('agoDerniere', 'Dernière AGO', '2026-06-12'),
+          { cle: 'dpeClasse', libelle: 'DPE : classe énergie', etat: 'demande', origine: null, rempli_le: null, rempli_par: null, propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null }] })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($('[data-cpls-demande="1"] [data-vgp-deplier]'));
+    expect([...container.querySelectorAll('[data-cpls-detail="1"] [data-cpls-nature]')].map((n) => (n as HTMLElement).dataset.cplsNature)).toEqual(['bien', 'ago', 'caracteristiques']);
+    const carte = $('[data-cpls-detail="1"] [data-cpls-nature="ago"]');
+    expect(carte.querySelector('.cpls-nature-titre')?.textContent).toBe('Assemblée générale (AGO)');
+    expect([...carte.querySelectorAll('[data-cpls-champ]')].map((x) => [(x as HTMLElement).dataset.cplsChamp, (x as HTMLElement).dataset.cplsEtatAffiche]))
+      .toEqual([['agoDerniere', 'a_valider'], ['agoProchaine', 'a_valider']]);
+  });
+});

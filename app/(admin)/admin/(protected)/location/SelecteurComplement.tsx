@@ -3,8 +3,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  basculerTout, basculerUne, caseCochee, casesCochees, demandablesDe, groupesSelecteur, libelleCompteur, morceauxInfo, MOT_FICHE_COMPLETE, MOT_TOUT_DECOCHER, MOT_TOUT_DEMANDER,
-  MOTIF_SANS_EMAIL, PLAFOND_DEFAUT, raisonPasEnvoi, RYTHME_DEFAUT, toutCoche, type ProprietaireSelecteur, type SelecteurDuLot,
+  basculerToutParDefaut, basculerUne, caseCochee, casesCochees, demandablesDe, groupesSelecteur, libelleCompteur, morceauxInfo, MOT_FICHE_COMPLETE, MOT_TOUT_DECOCHER,
+  MOT_TOUT_DEMANDER, MOTIF_SANS_EMAIL, parDefautDe, PLAFOND_DEFAUT, raisonPasEnvoi, RYTHME_DEFAUT, toutCoche, type ProprietaireSelecteur, type SelecteurDuLot,
 } from '../../../../lib/location/complement/selecteur';
 import { CIVILITES_CHOIX, CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
@@ -94,8 +94,10 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
   const dest: ProprietaireSelecteur | null = data === null ? null
     : data.proprietaires.length === 1 ? data.proprietaires[0]! : data.proprietaires.find((p) => p.id === choixDest) ?? null;
   const groupes = useMemo(() => (data === null || dest === null ? [] : groupesSelecteur({ manquesProprietaire: dest.manques, manquesBien: data.manquesBien,
-    famille: data.lot.famille, nomProprietaire: nomDe(dest) })), [data, dest]);
+    famille: data.lot.famille, nomProprietaire: nomDe(dest), proposees: data.proposees ?? [], notes: data.notes ?? {} })), [data, dest]);
   const demandables = useMemo(() => demandablesDe(groupes), [groupes]);
+  // 🔴🔴 (Arno, 14/12/2026) ce que « Demander toutes les informations » coche : ce qui MANQUE (jamais une AGO seulement proposée)
+  const parDefaut = useMemo(() => parDefautDe(groupes), [groupes]);
   const [cochees, setCochees] = useState<string[]>([]);
   const [emailChoisi, setEmailChoisi] = useState<string | null>(null);
   const [civilite, setCivilite] = useState<string | null>(null);
@@ -109,7 +111,9 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
   const complete = dest !== null && groupes.length === 0;
   const raison = data === null ? null : raisonPasEnvoi({ disponible: data.disponible, motifIndisponible: data.motifIndisponible, destinataire: dest,
     civiliteChoisie: civilite, cochees, nbDemandables: demandables.length });
-  const tout = toutCoche(cochees, demandables);
+  const tout = toutCoche(cochees, parDefaut);
+  // 🔴 (14/12/2026) plus rien ne manque, mais une information se propose (l'AGO) : la fiche est complète, et le dit
+  const rienNeManque = dest !== null && parDefaut.length === 0 && demandables.length > 0;
 
   /** un autre destinataire : SES champs d'identité ; rien n'est coché, son adresse principale, sa civilité à choisir s'il le faut */
   const choisirDest = (id: number): void => { setChoixDest(id); setCochees([]); setEmailChoisi(null); setCivilite(null); setRefus(null); };
@@ -192,10 +196,11 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
           {dest !== null && !complete && (
             <>
               <div className="csel-barre" data-csel-barre>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={demandables.length === 0} aria-pressed={tout}
-                  onClick={() => setCochees((x) => basculerTout(x, demandables))} data-csel-tout>{tout ? MOT_TOUT_DECOCHER : MOT_TOUT_DEMANDER}</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={parDefaut.length === 0} aria-pressed={tout}
+                  onClick={() => setCochees((x) => basculerToutParDefaut(x, parDefaut, demandables))} data-csel-tout>{tout ? MOT_TOUT_DECOCHER : MOT_TOUT_DEMANDER}</button>
                 <span className="csel-compteur" aria-live="polite" data-csel-compteur>{libelleCompteur(casesCochees(groupes, cochees))}</span>
               </div>
+              {rienNeManque && <p className="csel-complete" role="status" data-csel-rien-ne-manque>{MOT_FICHE_COMPLETE} ; ce qui suit se demande chaque année, si besoin.</p>}
               {groupes.map((g) => (
                 <section key={g.groupe} className={`cpl-bloc csel-bloc${g.agence === true ? ' csel-bloc--agence' : ''}`} data-csel-groupe={g.groupe}>
                   <h3>{g.intitule !== null ? <span className="cpl-intitule-bloc"><span aria-hidden="true">◆ </span>{g.intitule}</span> : g.titre}</h3>
@@ -210,7 +215,9 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
                             {i.demandable ? (
                               <label className="csel-info">
                                 <input type="checkbox" checked={caseCochee(i, cochees)} onChange={() => setCochees((x) => basculerUne(x, i.cles, demandables))} data-csel-info={i.cle} />
-                                <span>{morceauxInfo(i).map((m, n) => (m.rouge ? <span key={n} className="csel-rouge">{m.texte}</span> : <span key={n}>{m.texte}</span>))}</span>
+                                <span>{morceauxInfo(i).map((m, n) => (m.rouge ? <span key={n} className="csel-rouge">{m.texte}</span> : <span key={n}>{m.texte}</span>))}
+                                  {/* 🔴 (14/12/2026) ce que la fiche en dit déjà (« sur la fiche : 12/06/2025 ») */}
+                                  {i.note !== undefined && <small className="csel-note" data-csel-note={i.cle}>{i.note}</small>}</span>
                               </label>
                             ) : (
                               <span className="csel-info csel-info--agence" data-csel-agence={i.cle}><span>{i.libelle}</span>
@@ -283,6 +290,7 @@ export const CSS_SELECTEUR_COMPLEMENT = `
 .csel-info--agence small{font-weight:400;color:var(--color-svv-muted);line-height:1.35}
 .csel-bloc--agence{border-style:dashed}
 .csel-aide-agence{margin:0 0 6px;color:var(--color-svv-muted);font-size:.92rem;line-height:1.4}
+.csel-note{display:block;color:var(--color-svv-muted);font-size:.85rem;font-weight:400}
 .csel-rouge{color:var(--color-svv-red);font-weight:700}
 .csel-ouvertes,.csel-envoyee{border-radius:14px;padding:12px 16px;border:1px solid var(--color-svv-line);background:var(--color-svv-surface)}
 .csel-ouvertes p,.csel-envoyee p{margin:0 0 6px}

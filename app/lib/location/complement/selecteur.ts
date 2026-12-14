@@ -34,6 +34,13 @@ export interface SelecteurDuLot {
   proprietaires: ProprietaireSelecteur[];
   /** ce qui manque au bien, annexes comprises (envoyable ou non) */
   manquesBien: string[];
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) ce qui se PROPOSE même quand la fiche l'a (la dernière et la prochaine AGO : « pour pouvoir le redemander chaque année ») : une
+   * case, jamais cochée par « Demander toutes les informations » ; absent : rien (une lecture d'avant)
+   */
+  proposees?: string[];
+  /** 🔴 (14/12/2026) ce que la fiche en dit déjà, sous la case (« sur la fiche : 12/06/2025 ») */
+  notes?: Record<string, string>;
   /** les demandes auxquelles le propriétaire peut encore répondre (en attente, retour partiel) */
   demandesOuvertes: DemandeOuverte[];
 }
@@ -46,6 +53,10 @@ export interface InfoSelecteur {
   libelle: string; demandable: boolean;
   /** 🔴🔴 (Arno, 14/12/2026 : « chaque ligne indique pourquoi on ne la demande pas ») une ligne du bloc « À compléter par l'agence » : pourquoi */
   pourquoi?: string;
+  /** 🔴 (14/12/2026) cochée par « Demander toutes les informations » (elle MANQUE) ; faux : proposée seulement (la fiche l'a déjà) */
+  parDefaut: boolean;
+  /** 🔴 (14/12/2026) ce que la fiche en dit déjà (« sur la fiche : 12/06/2025 ») */
+  note?: string;
 }
 
 /**
@@ -84,21 +95,27 @@ export const MOT_TOUT_DEMANDER = 'Demander toutes les informations';
 export const MOT_TOUT_DECOCHER = 'Tout décocher';
 
 /** Les informations manquantes du destinataire (ses champs d'identité) et du bien, regroupées comme la fiche. PUR. */
-export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; manquesBien: readonly string[]; famille: Famille | null; nomProprietaire: string }): GroupeSelecteur[] {
+export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; manquesBien: readonly string[]; famille: Famille | null; nomProprietaire: string;
+  /** 🔴 (14/12/2026) proposées même quand la fiche les a (jamais cochées par « tout demander ») ; et ce que la fiche en dit déjà */
+  proposees?: readonly string[]; notes?: Readonly<Record<string, string>> }): GroupeSelecteur[] {
+  const manquent = new Set([...o.manquesProprietaire, ...o.manquesBien]);
+  const proposees = (o.proposees ?? []).filter((c) => !manquent.has(c));
+  const plus = (i: Omit<InfoSelecteur, 'parDefaut' | 'note'>): InfoSelecteur => ({ ...i, parDefaut: i.cles.every((c) => manquent.has(c)),
+    ...(o.notes?.[i.cle] !== undefined ? { note: o.notes[i.cle] } : {}) });
   const infos = (champs: readonly DescripteurChamp[]): InfoSelecteur[] => {
     const r: InfoSelecteur[] = [];
     for (const d of champs) {
       const paire = PAIRES_INDISSOCIABLES.find((p) => p.cles.includes(d.cle));
       if (paire !== undefined && paire.cles.every((c) => champs.some((x) => x.cle === c))) {
-        if (paire.cles[0] === d.cle) r.push({ cle: d.cle, cles: [...paire.cles], libelle: paire.libelle, demandable: paire.cles.every(estEnvoyable) });
+        if (paire.cles[0] === d.cle) r.push(plus({ cle: d.cle, cles: [...paire.cles], libelle: paire.libelle, demandable: paire.cles.every(estEnvoyable) }));
         continue;
       }
-      r.push({ cle: d.cle, cles: [d.cle], libelle: d.libelle, demandable: estEnvoyable(d.cle) });
+      r.push(plus({ cle: d.cle, cles: [d.cle], libelle: d.libelle, demandable: estEnvoyable(d.cle) }));
     }
     return r;
   };
   const agence: InfoSelecteur[] = [];
-  const groupes: GroupeSelecteur[] = groupesRubriques([...o.manquesProprietaire, ...o.manquesBien], { famille: o.famille }).map((g) => ({
+  const groupes: GroupeSelecteur[] = groupesRubriques([...o.manquesProprietaire, ...o.manquesBien, ...proposees], { famille: o.famille }).map((g) => ({
     groupe: g.groupe,
     titre: g.bloc === 'identite' ? `${TITRE_IDENTITE_INTERNE} — ${o.nomProprietaire}` : g.titre,
     intitule: g.intitule,
@@ -122,6 +139,15 @@ export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; ma
 /** Les clés qui se demandent (celles des cases), dans l'ordre de la liste. PUR. */
 export const demandablesDe = (groupes: readonly GroupeSelecteur[]): string[] =>
   groupes.flatMap((g) => g.sousGroupes.flatMap((s) => s.infos.filter((i) => i.demandable).flatMap((i) => i.cles)));
+/** 🔴 (14/12/2026) Les clés que « Demander toutes les informations » coche : celles qui MANQUENT (jamais une information seulement proposée). PUR. */
+export const parDefautDe = (groupes: readonly GroupeSelecteur[]): string[] =>
+  groupes.flatMap((g) => g.sousGroupes.flatMap((s) => s.infos.filter((i) => i.demandable && i.parDefaut).flatMap((i) => i.cles)));
+/**
+ * 🔴 (14/12/2026) « Demander toutes les informations » : coche tout ce qui manque, en GARDANT ce qui a été coché à la main (une information proposée) ; tout
+ * coché, « Tout décocher » vide la liste. Dans l'ordre de la liste. PUR.
+ */
+export const basculerToutParDefaut = (cochees: readonly string[], parDefaut: readonly string[], demandables: readonly string[]): string[] =>
+  (toutCoche(cochees, parDefaut) ? [] : demandables.filter((c) => parDefaut.includes(c) || cochees.includes(c)));
 
 /** Les cases cochées (une paire compte pour UNE information) : le nombre que dit le compteur. PUR. */
 export const casesCochees = (groupes: readonly GroupeSelecteur[], cochees: readonly string[]): number =>

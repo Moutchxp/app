@@ -35,19 +35,21 @@ describe('complétude', () => {
     // 🔴 (Arno, 05/12/2026) + digicode, précision d'accès, surface extérieure, taxe foncière ; 🔴🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être
     //    ignoré ») bâtiment, syndic et dernière AG tant que la copropriété n'est pas « Non » (escalier et charges : en copropriété confirmée) ; un PARKING : son
     //    étage, son n° de place, l'ascenseur (la fiche les montre)
+    //    🔴🔴 la dernière AG : le bloc « Assemblée générale (AGO) » (`agoDerniere`), jamais plus « derniereAg » (un seul endroit, pas de doublon)
     expect(manquesBien({ famille: 'logement' })).toEqual(['etage', 'porte', 'batiment', 'digicode', 'precisionAcces', 'ascenseur', 'typeLogement', 'meuble', 'nombrePieces',
-      'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceExterieureM2', 'copropriete', 'numLotCopro', 'idFiscal', 'syndic', 'derniereAg', 'chargesCopro', 'epoqueConstruction', 'chauffage',
+      'surfaceHabitableM2', 'surfaceCarrezM2', 'surfaceExterieureM2', 'copropriete', 'numLotCopro', 'idFiscal', 'syndic', 'agoDerniere', 'chargesCopro', 'epoqueConstruction', 'chauffage',
       'dpeClasse', 'dpeDate', 'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee', 'entretien']);
     expect(manquesBien({ famille: 'parking' })).toEqual(['etage', 'numeroPlace', 'batiment', 'digicode', 'precisionAcces', 'ascenseur', 'parkingType', 'parkingSituation', 'surfaceM2',
-      'copropriete', 'numLotCopro', 'idFiscal', 'syndic', 'derniereAg', 'chargesCopro', 'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
-    expect(manquesBien({ famille: 'logement', copropriete: true })).toEqual(expect.arrayContaining(['batiment', 'escalier', 'syndic', 'derniereAg']));
+      'copropriete', 'numLotCopro', 'idFiscal', 'syndic', 'agoDerniere', 'chargesCopro', 'assurancePno', 'pnoDateAnniversaire', 'taxeFonciereMontant', 'taxeFonciereAnnee']);
+    expect(manquesBien({ famille: 'logement', copropriete: true })).toEqual(expect.arrayContaining(['batiment', 'escalier', 'syndic', 'agoDerniere']));
+    expect(manquesBien({ famille: 'logement', copropriete: true })).not.toContain('derniereAg');
   });
   it('🔴🔴 (Arno, 14/12/2026) copropriété NON RENSEIGNÉE : bâtiment, syndic, dernière AG demandés (plus jamais tus) ; « Non » : rien de la copropriété', () => {
     // « Paiement des charges » aussi : la fiche le montre ; il reste une ligne de l'agence (jamais demandé)
-    expect(manquesBien({ famille: 'logement', copropriete: null })).toEqual(expect.arrayContaining(['batiment', 'syndic', 'derniereAg', 'numLotCopro', 'chargesCopro']));
+    expect(manquesBien({ famille: 'logement', copropriete: null })).toEqual(expect.arrayContaining(['batiment', 'syndic', 'agoDerniere', 'numLotCopro', 'chargesCopro']));
     expect(manquesBien({ famille: 'logement', copropriete: null })).not.toContain('escalier');
     const non = manquesBien({ famille: 'logement', copropriete: false });
-    for (const c of ['batiment', 'syndic', 'derniereAg', 'numLotCopro', 'chargesCopro', 'escalier']) expect(non, c).not.toContain(c);
+    for (const c of ['batiment', 'syndic', 'agoDerniere', 'agoProchaine', 'numLotCopro', 'chargesCopro', 'escalier']) expect(non, c).not.toContain(c);
   });
   it('🔴 (14/12/2026) l’échéance du suivi de la taxe foncière : comptée seulement quand la lecture la donne (vide : une ligne de l’agence)', () => {
     expect(manquesBien({ famille: 'logement' })).not.toContain('tfEcheance');

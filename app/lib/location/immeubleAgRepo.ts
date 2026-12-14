@@ -4,7 +4,7 @@ import { colonneExisteMemo } from './sondeLocation';
 import { immeubleDeLAg, verifierDateAg } from './immeubleAg';
 import { familleDeCategorie } from './bienComplet';
 import { ajouterEntreesAg, coproprieteDeCle, entreesAg, historiqueAgDisponible } from './agCoproprieteRepo';
-import { derniereAgTenue, resumeAgCopropriete, type OrigineAg } from './agCopropriete';
+import { derniereAgTenue, prochaineAgOfficielle, resumeAgCopropriete, type OrigineAg } from './agCopropriete';
 import { jourParis } from '../temps/paris';
 
 /**
@@ -53,6 +53,38 @@ export async function lireAg(cle: string): Promise<string | null> {
   if (!(await agDisponible())) return null;
   const { rows } = await query<{ d: string | null }>('SELECT derniere_ag::text AS d FROM gestion_immeuble_ag WHERE cle_immeuble = $1', [await clePrincipale(cle)]);
   return rows[0]?.d ?? null;
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026, bloc « Assemblée générale (AGO) ») LA PROCHAINE AGO OFFICIELLE À VENIR d'un immeuble (par sa clé), ou `null` ; `undefined` sans
+ * l'historique des AG (475) : non lue. LECTURE SEULE.
+ */
+export async function lireProchaineAg(cle: string): Promise<string | null | undefined> {
+  if (!(await historiqueAgDisponible())) return undefined;
+  const copro = await coproprieteDeCle(cle);
+  return prochaineAgOfficielle(await entreesAg({ coproprieteId: copro?.id ?? null, cle, lotId: null }), jourParis(new Date()))?.date ?? null;
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) LA PROCHAINE AGO, écrite au « Valider » d'une réponse du propriétaire : une entrée « Prochaine AG », OFFICIELLE (une convocation, une
+ * date annoncée), dans l'historique des AG de la copropriété — une de plus, jamais d'écrasement ; la même date déjà là : rien. Sans l'historique (475) :
+ * refusée, en le disant. Journalisée dans l'historique du bien.
+ */
+export async function enregistrerProchaineAg(immeuble: { cle: string; libelle: string }, brut: unknown, lotId: number, auteur: Auteur): Promise<{ ok: true } | { ok: false; motif: string }> {
+  const v = verifierDateAg(brut);
+  if (!v.ok) return v;
+  if (v.date === null) return { ok: false, motif: 'La date de la prochaine AGO est vide.' };
+  if (!(await historiqueAgDisponible())) return { ok: false, motif: 'La prochaine AGO s’enregistre dans l’historique des AG de la copropriété (migration 475), absent ici : rien n’est écrit.' };
+  const copro = await coproprieteDeCle(immeuble.cle);
+  const entrees = await entreesAg({ coproprieteId: copro?.id ?? null, cle: immeuble.cle, lotId: null });
+  if (entrees.some((e) => e.type === 'prochaine' && e.statut === 'officielle' && e.date === v.date)) return { ok: true };
+  const avant = prochaineAgOfficielle(entrees, jourParis(new Date()))?.date ?? null;
+  await ajouterEntreesAg(query, { coproprieteId: copro?.id ?? null, cle: immeuble.cle, lotId, sortieId: null },
+    [{ type: 'prochaine', statut: 'officielle', date: v.date }], 'fiche_bien', auteur);
+  await query(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_prochaine_ag', $2, $3, $4)`,
+    [lotId, `prochaine AGO ${copro === null ? `de l’immeuble « ${immeuble.libelle} » (à rattacher à une copropriété)` : `de la copropriété « ${copro.libelle} »`} : ${avant ?? 'non renseignée'} → ${v.date} (officielle)`,
+      auteur.id, auteur.libelle]);
+  return { ok: true };
 }
 
 /** La date connue pour l'immeuble d'une ADRESSE saisie (formulaire du nouveau bien : son « Immeuble » sera son adresse). */

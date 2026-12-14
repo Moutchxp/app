@@ -18,7 +18,8 @@ import { lireCleEntretien, nomEntretien } from './pieces';
 
 /** 🔴 (Arno, 14/12/2026) `digicode` : le code d'UNE entrée, ou « Pas de digicode » ; `equipements` : des cases (chaudière, ramonage…) et « Aucun ». */
 export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse' | 'digicode' | 'equipements';
-export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'annexe' | 'caracteristiques';
+/** 🔴 (Arno, 14/12/2026) `ago` : le bloc « Assemblée générale (AGO) » (dernière et prochaine AGO, chacune avec sa pièce facultative). */
+export type BlocComplement = 'identite' | 'situation' | 'bien' | 'copropriete' | 'ago' | 'annexe' | 'caracteristiques';
 export type CibleChamp = 'bien' | 'proprietaire' | 'annexe';
 
 export interface Option { valeur: string; libelle: string }
@@ -65,6 +66,8 @@ export const BLOCS: readonly { bloc: BlocComplement; titre: string }[] = [
   { bloc: 'situation', titre: 'Adresse et situation du bien loué' },
   { bloc: 'bien', titre: 'Le bien' },
   { bloc: 'copropriete', titre: 'Copropriété' },
+  // 🔴🔴 (Arno, 14/12/2026) « Un bloc spécifique uniquement pour cette demande » : la dernière et la prochaine AGO, chacune avec sa pièce
+  { bloc: 'ago', titre: 'Assemblée générale (AGO)' },
   // 🔴 (Arno, 05/12/2026) chaque annexe est un bloc À PART, titré par son intitulé rouge (« Annexe — Parking »…) : ce titre-ci n'est que celui de la famille
   { bloc: 'annexe', titre: 'Annexes' },
   { bloc: 'caracteristiques', titre: 'Caractéristiques complémentaires' },
@@ -155,8 +158,19 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
     aide: 'Il figure sur l’avis de taxe foncière (12 chiffres en général).', envoyable: true, raison: 'Texte de 40 caractères au plus.' },
   { cle: 'syndic', libelle: 'Syndic (nom du cabinet)', bloc: 'copropriete', cible: 'bien', type: 'texte', max: 120, aValiderToujours: true, envoyable: true,
     raison: 'Commun à l’immeuble : à valider ; rattaché au syndic de notre annuaire qui porte ce nom.' },
+  // ⚠️ (14/12/2026) REMPLACÉE par le bloc « Assemblée générale (AGO) » (`agoDerniere`) : plus jamais comptée ni proposée ; gardée pour les demandes d'avant
   { cle: 'derniereAg', libelle: LIBELLE_DERNIERE_AG, bloc: 'copropriete', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
     raison: 'Commune à l’immeuble : à valider.' },
+  /* 🔴🔴 LE BLOC « ASSEMBLÉE GÉNÉRALE (AGO) » (Arno, 14/12/2026 : « Il faut ajouter un bloc qui demande spécifiquement la date de la dernière ou prochaine AGO
+     et permettre d'ajouter une pièce jointe […] on doit pouvoir demander la dernière AGO et/ou la prochaine (les deux en même temps possible) ») — deux cases
+     indépendantes ; proposées même quand la fiche a déjà une date d'AG (« pour pouvoir le redemander chaque année ») ; écrites au « Valider » dans
+     l'historique des AG de la copropriété ; le PV et la convocation rangés dans « 4 Syndic › Assemblées générales › {année de l'AG} ». */
+  { cle: 'agoDerniere', libelle: 'Dernière AGO', bloc: 'ago', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
+    question: 'Date de la dernière assemblée générale ordinaire (AGO)', aide: 'Joignez le procès-verbal si vous l’avez (facultatif).',
+    raison: 'Historique des AG de la copropriété : « Dernière AG tenue », officielle, à valider ; le PV rangé avec les AG.' },
+  { cle: 'agoProchaine', libelle: 'Prochaine AGO', bloc: 'ago', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
+    question: 'Date de la prochaine assemblée générale ordinaire (AGO)', aide: 'Joignez la convocation si vous l’avez reçue (facultatif).',
+    raison: 'Historique des AG de la copropriété : « Prochaine AG », officielle, à valider ; la convocation rangée avec les AG.' },
   { cle: 'chargesCopro', libelle: 'Paiement des charges de copropriété', bloc: 'copropriete', cible: 'bien', type: 'liste',
     options: [{ valeur: 'proprietaire', libelle: 'Propriétaire' }, { valeur: 'agence', libelle: 'Agence' }], envoyable: false,
     raison: 'Organisation interne (agence / propriétaire).', pourquoiAgence: 'Qui paie les charges, l’agence ou le propriétaire : une organisation convenue avec l’agence.' },
@@ -338,6 +352,8 @@ export interface EtatBien {
   /** 🔴 (14/12/2026) le n° de place d'un parking (la colonne « porte ») ; l'échéance du suivi annuel de la taxe foncière — ABSENTE (`undefined`) : non lue,
    *  rien n'en est compté (le formulaire « Nouveau bien » ne la porte pas) */
   numeroPlace?: unknown; tfEcheance?: unknown;
+  /** 🔴 (14/12/2026) la PROCHAINE AGO officielle à venir (l'historique des AG) — ABSENTE (`undefined`) : non lue, rien n'en est compté */
+  agoProchaine?: unknown;
 }
 /** Ce qu'on sait du propriétaire. */
 export interface EtatProprietaire { prenom?: unknown; adresse?: unknown; telephones: number; emails: number }
@@ -369,10 +385,23 @@ export function manquesBien(b: EtatBien): string[] {
     if (d.cle === 'tfEcheance' && b.tfEcheance === undefined) continue;
     if (d.cle === 'pnoDateAnniversaire' && pno === false) continue;
     if (d.cle === 'dpeDate' && b.dpeClasse === DPE_NON_SOUMIS) continue;
-    const v = (b as unknown as Record<string, unknown>)[d.cle];
+    // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » remplace la « dernière AG » du bloc (D) : un seul endroit, jamais de doublon
+    if (d.cle === 'derniereAg') continue;
+    if ((d.cle === 'agoDerniere' || d.cle === 'agoProchaine') && copro === false) continue;
+    if (d.cle === 'agoProchaine' && b.agoProchaine === undefined) continue;
+    const v = d.cle === 'agoDerniere' ? b.derniereAg : (b as unknown as Record<string, unknown>)[d.cle];
     if (estVide(v)) r.push(d.cle);
   }
   return r;
+}
+
+/**
+ * 🔴🔴 (Arno, 14/12/2026) LES INFORMATIONS PROPOSÉES MÊME QUAND LA FICHE LES A (« proposé même si la fiche a déjà une date d'AG, pour pouvoir le redemander
+ * chaque année ») : la dernière et la prochaine AGO, tant que la copropriété n'est pas « Non ». « Demander toutes les informations » ne les coche que si elles
+ * manquent ; la création d'une demande les accepte toujours. PUR.
+ */
+export function proposablesDuBien(b: Pick<EtatBien, 'copropriete'>): string[] {
+  return ouiNonDe(b.copropriete) === false ? [] : ['agoDerniere', 'agoProchaine'];
 }
 
 /** Les clés du PROPRIÉTAIRE qui manquent (prénom, adresse, téléphone, e-mail). PUR. */
@@ -489,7 +518,9 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
     case 'date': {
       if (!dateValide(t)) return { ok: false, motif: 'Une date valide.' };
       // 🔴 (Arno, 14/12/2026) le dernier entretien : une intervention passée (le module Entretiens refuse une date à venir)
-      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg' || lireCleEntretien(d.cle) !== null) && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
+      if ((d.cle === 'dpeDate' || d.cle === 'derniereAg' || d.cle === 'agoDerniere' || lireCleEntretien(d.cle) !== null) && t > aujourdhui) return { ok: false, motif: 'La date ne peut pas être dans le futur.' };
+      // 🔴 (14/12/2026) la prochaine AGO : une date à venir (aujourd'hui compris)
+      if (d.cle === 'agoProchaine' && t < aujourdhui) return { ok: false, motif: 'La prochaine AGO est une date à venir : une AGO passée se donne comme dernière AGO.' };
       return { ok: true, valeur: t };
     }
     case 'email': {

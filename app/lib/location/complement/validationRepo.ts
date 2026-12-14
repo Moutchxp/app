@@ -18,7 +18,7 @@ import { rapprocherNoms } from '../../gestion/doublonSyndic';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { syndicsConnus } from '../creationBienRepo';
-import { immeubleAgDuLot, enregistrerAg } from '../immeubleAgRepo';
+import { immeubleAgDuLot, enregistrerAg, enregistrerProchaineAg } from '../immeubleAgRepo';
 import { rattacherSyndicAuBien } from '../syndicLocationRepo';
 import { enregistrerAnneeTf } from '../taxeFonciereRepo';
 import { ecrireAnnexe } from './annexesRepo';
@@ -110,10 +110,19 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
         return e instanceof RefusDigicode ? e.message : `Le digicode n’a pas pu être enregistré : ${(e as Error).message}`;
       }
     }
-    case 'derniereAg': {
+    // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » : la DERNIÈRE AGO comme avant (« derniereAg », celle des demandes d'avant), la PROCHAINE
+    //    dans l'historique des AG (officielle)
+    case 'derniereAg':
+    case 'agoDerniere': {
       const i = await immeubleAgDuLot(lotId);
       if (i === null) return 'Ce bien n’a pas d’immeuble (parking nu) : la date d’AG ne s’y range pas.';
       const r = await enregistrerAg(i, String(v), lotId, auteur, 'fiche_bien');
+      return r.ok ? null : r.motif;
+    }
+    case 'agoProchaine': {
+      const i = await immeubleAgDuLot(lotId);
+      if (i === null) return 'Ce bien n’a pas d’immeuble (parking nu) : la date d’AG ne s’y range pas.';
+      const r = await enregistrerProchaineAg(i, String(v), lotId, auteur);
       return r.ok ? null : r.motif;
     }
     case 'syndic': {

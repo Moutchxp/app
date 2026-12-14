@@ -10,7 +10,7 @@ import { query } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
 import { familleDuLot } from '../bienComplet';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
-import { descripteur } from './catalogue';
+import { descripteur, proposablesDuBien } from './catalogue';
 import { identites, lireLot, manquesDuBienEnBase, manquesIdentite, MOTIF_INDISPONIBLE, proprietairesDuLot } from './demandeRepo';
 import { complementDisponible } from './publicRepo';
 import type { BienDuProprietaire, SelecteurDuLot } from './selecteur';
@@ -53,6 +53,13 @@ export async function biensDuProprietaire(proprietaireId: number): Promise<BienD
   }));
 }
 
+/** 🔴 (14/12/2026) ce que la fiche dit déjà des AGO (« sur la fiche : 12/06/2025 » ; la prochaine : « annoncée sur la fiche : … »). PUR. */
+export function notesAgo(derniere: unknown, prochaine: unknown): Record<string, string> {
+  const fr = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : null);
+  const d = fr(derniere); const p = fr(prochaine);
+  return { ...(d !== null ? { agoDerniere: `sur la fiche : ${d}` } : {}), ...(p !== null ? { agoProchaine: `annoncée sur la fiche : ${p}` } : {}) };
+}
+
 /** Ce que le sélecteur montre pour le bien `lotId` ; `null` : bien introuvable. LECTURE SEULE. */
 export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<SelecteurDuLot | null> {
   const lot = await lireLot(lotId);
@@ -71,6 +78,9 @@ export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<Sel
       emails: p.emails, manques: manquesIdentite(p),
     })),
     manquesBien: await manquesDuBienEnBase(lot),
+    // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO : proposées même quand la fiche les a ; ce qu'elle en dit, sous la case
+    proposees: proposablesDuBien(lot.etat),
+    notes: notesAgo(lot.etat.derniereAg, lot.etat.agoProchaine),
     demandesOuvertes: rows.map((r) => ({ id: Number(r.id), statut: r.statut, creeLe: r.cree_le instanceof Date ? r.cree_le.toISOString() : String(r.cree_le),
       destinataire: (r.nom ?? '').trim() })),
   };

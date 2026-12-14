@@ -1048,6 +1048,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     if (textes.length > 0) setB((x) => ({ ...x, ...Object.fromEntries(textes) }));
     // 🔴 (Arno, 14/12/2026) le « N° de place » d'un parking, rempli dans la modale : c'est sa porte (sinon la saisie se perdrait)
     if ((v.numeroPlace ?? '').trim() !== '') setB((x) => ({ ...x, porte: v.numeroPlace! }));
+    // 🔴 (Arno, 14/12/2026) la « Dernière AGO » du bloc « Assemblée générale (AGO) », remplie dans la modale : la date de dernière AG du formulaire
+    if ((v.agoDerniere ?? '').trim() !== '') setB((x) => ({ ...x, derniereAg: v.agoDerniere! }));
     // 🔴 (Arno, 05/12/2026) un étage inhabituel confirmé dans la modale : il ne se redemande pas à l'enregistrement
     if (v[`etage${SUFFIXE_CONFIRME}`] === '1' && (v.etage ?? '').trim() !== '') confirmes.current.add(`etage|${v.etage!.trim()}`);
     const ouiNon = (k: string): boolean | null => (v[k] === 'oui' ? true : v[k] === 'non' ? false : null);

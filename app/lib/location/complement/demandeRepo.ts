@@ -12,7 +12,7 @@ import { adresseApplication } from '../../gestion/adresseApplication';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
 import { DPE_NON_SOUMIS, familleDuLotOuImport } from '../bienComplet';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
-import { clesDemandables, clesDigicodesManquants, descripteur, manquesBien, manquesProprietaire, validerValeur, type AdresseSaisie, type EtatBien } from './catalogue';
+import { clesDemandables, clesDigicodesManquants, descripteur, manquesBien, manquesProprietaire, proposablesDuBien, validerValeur, type AdresseSaisie, type EtatBien } from './catalogue';
 import { digicodesPourBien } from '../../gestion/digicodesBienRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
@@ -25,7 +25,7 @@ import { cleEntretien } from './pieces';
 import { colonneExisteMemo } from '../sondeLocation';
 import { JOURS_ALERTE_ENTRETIEN } from '../suiviEntretien';
 import type { SorteEntretien } from '../entretien';
-import { immeubleAgDuLot, lireAg } from '../immeubleAgRepo';
+import { immeubleAgDuLot, lireAg, lireProchaineAg } from '../immeubleAgRepo';
 import { historiqueTaxeFonciere } from '../taxeFonciereRepo';
 import { derniereTf } from '../taxeFonciere';
 
@@ -101,6 +101,12 @@ export async function lireLot(lotId: number): Promise<LotLu | null> {
       numeroPlace: t('porte'), tfEcheance: t('tf_date_anniversaire'),
       digicode: r.digicode_connu === true ? 'connu' : null,
       derniereAg: await (async () => { const i = await immeubleAgDuLot(lotId).catch(() => null); return i === null ? null : await lireAg(i.cle).catch(() => null); })(),
+      // 🔴 (Arno, 14/12/2026, bloc « Assemblée générale (AGO) ») la prochaine AGO officielle à venir ; sans l'historique des AG : non lue (`undefined`)
+      ...(await (async () => {
+        const i = await immeubleAgDuLot(lotId).catch(() => null);
+        const p = i === null ? null : await lireProchaineAg(i.cle).catch(() => undefined);
+        return p === undefined ? {} : { agoProchaine: p };
+      })()),
       ...(await (async () => { const tf = derniereTf(await historiqueTaxeFonciere(lotId).catch(() => []));
         return tf === null ? { taxeFonciereMontant: null, taxeFonciereAnnee: null } : { taxeFonciereMontant: tf.montant, taxeFonciereAnnee: tf.annee }; })()),
     },
@@ -318,7 +324,9 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const manquent = await manquesEnBase(lot, proprietaireId);
   // les annexes d'un bien qu'on vient de créer sont désignées par leur rang dans le formulaire : elles prennent ici l'identifiant de leur fiche
   const demandees = lot === null ? s.champs : await traduireClesAnnexes(lot.id, s.champs.filter((c): c is string => typeof c === 'string'));
-  const champs = clesDemandables(demandees).filter((c) => manquent.has(c) && (lot !== null || descripteur(c)?.cible === 'proprietaire'));
+  // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO se demandent même quand la fiche les a (« pour pouvoir le redemander chaque année »)
+  const proposables = new Set(lot === null ? [] : proposablesDuBien(lot.etat));
+  const champs = clesDemandables(demandees).filter((c) => (manquent.has(c) || proposables.has(c)) && (lot !== null || descripteur(c)?.cible === 'proprietaire'));
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations cochées sont déjà remplies (ou ne peuvent pas être demandées au propriétaire).' };
 
   // 4. La demande, ses champs, son jeton (empreinte seule) — dans une transaction.

@@ -256,6 +256,8 @@ export const NATURES: readonly { cle: string; titre: string; blocs: readonly str
   // 🔴🔴 (Arno, 05/12/2026) UNE carte pour le bien principal (situation, description et surfaces, copropriété), titrée selon la famille (« Logement loué »…)
   { cle: 'bien', titre: 'Le bien loué', blocs: ['situation', 'bien', 'copropriete'], icone: 'M3 9.5 10 4l7 5.5V17H3Z M8 17v-4h4v4' },
   // 🔴 (Arno, 05/12/2026) les annexes : chacune sous son intitulé rouge (« Annexe — Parking »…)
+  // 🔴🔴 (Arno, 14/12/2026) le bloc « Assemblée générale (AGO) » : la dernière et la prochaine AGO, leurs pièces (PV, convocation)
+  { cle: 'ago', titre: 'Assemblée générale (AGO)', blocs: ['ago'], icone: 'M5 4h10v12H5Z M8 8h4 M8 11h4 M8 14h2' },
   { cle: 'annexes', titre: 'Annexes', blocs: ['annexe'], icone: 'M4 8h12v9H4Z M7 8V5h6v3' },
   { cle: 'caracteristiques', titre: 'Caractéristiques', blocs: ['caracteristiques'], icone: 'M5 5h10 M5 10h10 M5 15h6' },
 ];
@@ -875,6 +877,7 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-nature--coordonnees{--cpls-teinte:var(--color-svv-blue-soft);--cpls-accent:var(--color-svv-blue)}
 .cpls-nature--bien{--cpls-teinte:var(--color-svv-sarcelle-soft);--cpls-accent:var(--color-svv-sarcelle)}
 .cpls-nature--copropriete{--cpls-teinte:var(--color-svv-violet-soft);--cpls-accent:var(--color-svv-violet)}
+.cpls-nature--ago{--cpls-teinte:var(--color-svv-violet-soft);--cpls-accent:var(--color-svv-violet)}
 .cpls-nature--caracteristiques{--cpls-teinte:var(--color-svv-amber-soft);--cpls-accent:var(--color-svv-amber)}
 .cpls-nature-titre{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:1.05rem;font-weight:800;color:var(--color-svv-ink)}
 .cpls-nature-icone{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:999px;background:var(--color-svv-surface);color:var(--cpls-accent);border:2px solid var(--cpls-accent)}

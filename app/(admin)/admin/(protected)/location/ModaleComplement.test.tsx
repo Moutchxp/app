@@ -74,13 +74,15 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     // (05/12/2026) le bien principal : UN encart, « Parking loué » (situation, description et surfaces, copropriété)
     // 🔴🔴 (Arno, 14/12/2026 : « AUCUN champ vide ne doit être ignoré ») un parking : son étage, son n° de place, le bâtiment, l'ascenseur ; la copropriété non
     //    renseignée : le syndic et la dernière AGO aussi — CE QU'IL Y AVAIT : « code d'accès…, précision d'accès, type de parking, situation du parking, surface »
+    //    🔴🔴 (Arno, 14/12/2026) la dernière AG : le bloc « Assemblée générale (AGO) », à part (« un seul endroit ») ; les charges, une ligne de l'agence
     expect($m('[data-resume-manques]')?.textContent).toContain('Parking loué : étage, N° de place, bâtiment, code d’accès de l’immeuble (digicode), précision d’accès, ascenseur, '
       + 'type de parking, situation du parking, surface (m²), le bien est-il en copropriété ?, N° de lot de copropriété, identifiant fiscal du bien, syndic (nom du cabinet), '
-      + 'dernière assemblée générale ordinaire');
+      + 'paiement des charges de copropriétéAssemblée générale (AGO) : dernière AGO');
     expect([...modale()!.querySelectorAll('[data-demander]')].map((c) => [(c as HTMLInputElement).dataset.demander, (c as HTMLInputElement).checked]))
       // (05/12/2026) + « Adresse et situation du bien loué » : le digicode et la précision d'accès sont désormais demandables
       // (05/12/2026) UNE case par bloc : l'encart du bien principal (situation, description, copropriété) et les caractéristiques
-      .toEqual([['bien-bien', true], ['bien-caracteristiques', true]]);
+      // 🔴🔴 (Arno, 14/12/2026) + le bloc « Assemblée générale (AGO) »
+      .toEqual([['bien-bien', true], ['bien-ago', true], ['bien-caracteristiques', true]]);
     expect(modale()!.querySelectorAll('[data-demander-champ]').length).toBe(0);
     // le destinataire unique (complet) et son adresse ; le rythme par défaut
     expect($m('[data-email-destinataire]')?.textContent).toBe('À : Paul DUPONT <paul.dupont@exemple.test>');
@@ -109,7 +111,7 @@ describe('« Nouveau bien » incomplet : la modale « Il manque des informations
     // (05/12/2026) UNE case par bloc : la précision d'accès part avec les autres
     // 🔴🔴 (Arno, 14/12/2026) + l'étage, le n° de place, le bâtiment, l'ascenseur, le syndic et la dernière AGO (voir le résumé)
     expect(posts[1]!.corps.champs).toEqual(['etage', 'batiment', 'digicode', 'precisionAcces', 'ascenseur', 'parkingType', 'parkingSituation', 'copropriete',
-      'numLotCopro', 'idFiscal', 'syndic', 'derniereAg']);
+      'numLotCopro', 'idFiscal', 'syndic', 'agoDerniere']);
     const succes = document.querySelector('[data-modale-issue="succes"]') as HTMLElement;
     expect(succes.querySelector('h2')?.textContent).toBe('✓ Bien enregistré — demande envoyée');
     expect(succes.textContent).toContain('Le bien est enregistré. La demande de compléments a été envoyée à Paul DUPONT <paul.dupont@exemple.test>.');
