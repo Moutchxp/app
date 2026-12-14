@@ -1,6 +1,7 @@
 'use client';
 
 import { FiltreOrigineACompleter } from '../location/FiltreOrigineACompleter';
+import { BoutonComplementProprietaire } from '../location/BoutonComplementProprietaire';
 import { BlocOrigineProprietaire } from '../location/BlocOrigineProprietaire';
 import { corpsOrigineProprietaire, manqueOrigineProprietaire, ORIGINE_PROPRIETAIRE_VIDE, OrigineALaCreation, type CibleOrigineCreation } from '../location/ChoixOrigineProprietaire';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -1711,6 +1712,9 @@ function VueLot({
           <BoutonTache lotId={Number(f.id)} lotCle={f.numero} adresse={titreLogement(f.adresse, f.commune)}
             onEcrire={onEcrire === undefined ? undefined : (email) => onEcrire(email, { lotId: f.id })} />
           )}
+          {/* 🔴🔴 Arno (14/12/2026) — « chaque fiche bien doit avoir un bouton "Complément propriétaire" » : après « Dossier Drive ↗ » et « + Tâche »
+              (rien ne bouge) ; la fiche est commune à la Gestion et à la Location. */}
+          <BoutonComplementProprietaire lotId={Number(f.id)} />
         </div>
       </header>
       {/* 🔴 LOT FICHES-RETOUCHES-2 — LE MÊME CARTOUCHE EN TÊTE DE LA FICHE DU BIEN, comme demandé. Un clic pose
