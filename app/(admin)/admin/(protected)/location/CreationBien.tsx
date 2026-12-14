@@ -1302,13 +1302,14 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           {/* Arno (23/10/2026) : la page « Ajouter un nouveau bien », à l'identique, sans le bloc « Propriétaire(s) » (le bien y est
               déjà rattaché) ; tout est pré-rempli. */}
           <EnTeteLocation titre="Modifier le bien" retourVers={modification.dansModale === true ? { ...modification.retour, surClic: annulerModification } : modification.retour}
-            sous={<>Toutes les informations du bien, pré-remplies. « Enregistrer les modifications » montre d’abord ce qui change (ancienne valeur → nouvelle valeur), puis enregistre.</>} />
-          {/* 🔴🔴 (Arno, 14/12/2026) LE bouton de l'écran Compléments, sous le titre (la page seulement, jamais la modale) */}
-          {modification.demandeComplement !== undefined && (
-            <p className="mfb-faire-demande" data-complement-modifier>
-              <BoutonFaireDemande ouvert={modification.demandeComplement.ouvert} onClick={demanderComplement} donnees={{ 'data-complement-modifier-bouton': modification.lotId }} />
-            </p>
-          )}
+            sous={<>Toutes les informations du bien, pré-remplies. « Enregistrer les modifications » montre d’abord ce qui change (ancienne valeur → nouvelle valeur), puis enregistre.</>}
+            /* 🔴🔴 (Arno, 14/12/2026) LE bouton de l'écran Compléments (la page seulement, jamais la modale) — le soir : « justifié à droite de la ligne de
+               titre "Modifier le bien". On va gagner de l'espace en hauteur. » Sa ligne sous le titre a disparu ; au téléphone, sous le titre. */
+            {...(modification.demandeComplement !== undefined ? { actionTitre: (
+              <div className="mfb-faire-demande" data-complement-modifier>
+                <BoutonFaireDemande ouvert={modification.demandeComplement.ouvert} onClick={demanderComplement} donnees={{ 'data-complement-modifier-bouton': modification.lotId }} />
+              </div>
+            ) } : {})} />
           {conflit && (
             <div className="mfb-conflit" role="alert" data-conflit-version>
               <span>{modification.detailConflit ?? 'Ce bien a été modifié par ailleurs — recharger ?'}</span>

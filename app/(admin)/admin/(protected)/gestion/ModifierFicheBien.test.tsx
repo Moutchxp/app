@@ -637,15 +637,28 @@ describe('🔴 « Faire une demande de complément propriétaire » sur « Modif
   const lecturesSelecteur = () => appels.filter((a) => a.url === '/api/admin/location/complement?selecteur=1&lot=7').length;
   beforeEach(() => { container.className = 'svv-adm-root'; });
 
-  it('UN bouton, sous le titre, avant le premier bloc ; le même que l’écran Compléments ; sans modification : la fenêtre de CE bien s’ouvre', async () => {
+  it('🔴 (Arno, 14/12/2026, le soir) UN bouton, SUR LA LIGNE DU TITRE « Modifier le bien », à droite ; le sous-titre dessous ; plus de ligne à lui ; sans modification : la fenêtre de CE bien s’ouvre', async () => {
     await ouvrir();
     expect(document.querySelectorAll('[data-complement-modifier-bouton]')).toHaveLength(1);
     expect([bouton().textContent, bouton().className, bouton().getAttribute('data-complement-modifier-bouton')])
       .toEqual(['Faire une demande de complément propriétaire', 'svv-btn svv-btn-primary gst-btn', '7']);
-    expect(q('.loc-titre')!.compareDocumentPosition(bouton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // la ligne du titre : le titre, puis l'action (à droite) — dans l'en-tête ; le sous-titre APRÈS cette ligne ; le premier bloc ensuite
+    const ligne = bouton().closest('.loc-titre-ligne') as HTMLElement;
+    expect([ligne.firstElementChild?.tagName, ligne.firstElementChild?.className, ligne.firstElementChild?.textContent]).toEqual(['H2', 'loc-titre', 'Modifier le bien']);
+    expect(bouton().closest('.loc-titre-action')?.parentElement).toBe(ligne);
+    expect(bouton().closest('header.loc-tete')).not.toBeNull();
+    expect(ligne.compareDocumentPosition(q('.loc-sous')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(q('form.loc-page section.loc-section')!.compareDocumentPosition(bouton()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    // CE QU'IL Y AVAIT : une ligne à lui, sous le sous-titre (`<p class="mfb-faire-demande">` hors de l'en-tête) — disparue
+    expect(document.querySelectorAll('[data-complement-modifier]')).toHaveLength(1);
+    expect(q('header.loc-tete + .mfb-faire-demande')).toBeNull();
     const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
+    // à droite sur la ligne du titre ; au téléphone, sous le titre, en pleine largeur
+    expect(css).toContain('.loc-titre-ligne{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}');
+    expect(css).toContain('.loc-titre-action{margin-left:auto}');
+    expect(css).toContain('@media (max-width:640px){.loc-titre-action{flex:1 1 100%;margin-left:0}.loc-titre-ligne + .loc-sous{margin-top:10px}}');
     // les mesures de l'écran Compléments (48 px), plus fortes que celle du formulaire (`.loc-ample .svv-btn`, 52 px), posée après ; pleine largeur au téléphone
+    expect(css).toContain('.mfb-faire-demande{margin:0}');
     expect(css).toContain('.loc-ample .mfb-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}');
     expect(css).toContain('@media (max-width:640px){.loc-ample .mfb-faire-demande .svv-btn{width:100%}}');
     await clic(bouton());

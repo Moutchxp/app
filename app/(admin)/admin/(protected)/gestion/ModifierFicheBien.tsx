@@ -126,9 +126,10 @@ export const CSS_MODIFIER_FICHE_BIEN = `
 .mfb-sortie .loc-annexe-titre{text-decoration:line-through}
 .mfb-note{margin:0;color:var(--color-svv-muted);font-size:.9rem;overflow-wrap:anywhere}
 .mfb-fige input:disabled{opacity:1;color:var(--color-svv-muted)}
-.mfb-faire-demande{margin:0 0 14px}
+.mfb-faire-demande{margin:0}
 .loc-ample .mfb-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}
 @media (max-width:640px){.loc-ample .mfb-faire-demande .svv-btn{width:100%}}
 `;
 /* Le bouton « Faire une demande de complement proprietaire » : les mesures de l ecran Complements (48 px). La regle du formulaire
-   (.loc-ample .svv-btn, 52 px) est posee APRES cette feuille : d ou le .loc-ample en tete, qui la passe quel que soit l ordre. */
+   (.loc-ample .svv-btn, 52 px) est posee APRES cette feuille : d ou le .loc-ample en tete, qui la passe quel que soit l ordre.
+   Depuis le soir du 14/12/2026, il est sur la LIGNE DU TITRE (EnTeteLocation, actionTitre) : plus de marge sous lui. */

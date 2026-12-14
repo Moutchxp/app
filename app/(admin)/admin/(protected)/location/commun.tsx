@@ -155,19 +155,27 @@ export function gestesLocation(modifiable: boolean, apres: () => void): GestesCa
   };
 }
 
-export function EnTeteLocation({ titre, sous, actions, retour = true, retourVers }: {
+export function EnTeteLocation({ titre, sous, actions, retour = true, retourVers, actionTitre }: {
   titre: string; sous?: React.ReactNode; actions?: React.ReactNode; retour?: boolean;
   /** Arno (23/10/2026) — « Modifier » la fiche du bien : le lien de retour mène à la fiche (Gestion ou Location). Absent : la Location. */
   retourVers?: { href: string; mot: string; surClic?: () => void };
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) « déplacer le bouton [« Faire une demande de complément propriétaire »] justifié à droite de la ligne de titre "Modifier le
+   * bien". On va gagner de l'espace en hauteur. » — une action sur la LIGNE DU TITRE, alignée à droite (le sous-titre reste dessous, sur toute la
+   * largeur) ; au téléphone (640 px et moins), sous le titre. ≠ `actions`, posées à droite du bloc titre + sous-titre. Absente : l'en-tête d'avant, à
+   * l'identique (mêmes éléments, mêmes classes).
+   */
+  actionTitre?: React.ReactNode;
 }) {
+  const h2 = <h2 className="loc-titre">{titre}</h2>;
   return (
     <header className="loc-tete">
       {/* Arno (24/10/2026) — `surClic` : le lien referme une modale au lieu de quitter la page (« Caractéristiques du bien loué »). */}
       {/* 🔴 Arno (11/11/2026) — LE lien « ← Retour » commun : venu d'une autre page, il y ramène (dans son état) ; sinon, comme avant. */}
       {retour && <p className="loc-retour"><LienRetour href={retourVers?.href ?? '/admin/location'} mot={retourVers?.mot ?? 'Location'} surClic={retourVers?.surClic} /></p>}
       <div className="loc-tete-ligne">
-        <div>
-          <h2 className="loc-titre">{titre}</h2>
+        <div className={actionTitre !== undefined ? 'loc-tete-bloc' : undefined}>
+          {actionTitre === undefined ? h2 : <div className="loc-titre-ligne">{h2}<div className="loc-titre-action">{actionTitre}</div></div>}
           {sous !== undefined && <p className="loc-sous">{sous}</p>}
         </div>
         {actions !== undefined && <div className="loc-actions">{actions}</div>}
@@ -188,6 +196,10 @@ export const CSS_LOCATION_ECRANS = `
 .loc-tete-ligne{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start}
 .loc-titre{margin:0;font-size:1.3rem;font-weight:800}
 .loc-sous{margin:4px 0 0;color:var(--color-svv-muted)}
+.loc-tete-bloc{flex:1 1 100%;min-width:0}
+.loc-titre-ligne{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.loc-titre-action{margin-left:auto}
+@media (max-width:640px){.loc-titre-action{flex:1 1 100%;margin-left:0}.loc-titre-ligne + .loc-sous{margin-top:10px}}
 .loc-actions{display:flex;flex-wrap:wrap;gap:8px}
 .loc-bloc{border:1px solid var(--color-svv-line);border-radius:14px;padding:14px 16px;background:var(--color-svv-surface)}
 .loc-bloc h3{margin:0 0 10px;font-size:1rem}
