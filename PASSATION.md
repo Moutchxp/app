@@ -14,6 +14,7 @@
 > gestion » (Location) ; puis dans la nuit du 13 au 14/12, « Nouveau bien » : copropriétaire non client ajouté sur place, anti-doublon, défilement des
 > cartes, mandat de gestion obligatoire et une seule date, base de calcul alignée (Location) — § 2, § 3, § 5.7 et § 6 ; puis le matin du 14/12, les
 > contacts syndic : « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée, puce creuse pour la copropriété (Gestion) — § 3, § 5.7 et
+> § 6 ; puis en fin de matinée, « Complément propriétaire » à tout moment : fiche du bien, écran Compléments, « Redemander » (Location) — § 3 et
 > § 6). Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1087,6 +1088,43 @@ copropriété, utiliser la même puce, mais en creux, pour distinguer les contac
   recette : aucun mail, agenda ni Drive réel), arrêté et effacé ensuite ; `tsconfig.json` et `next-env.d.ts` remis à l'identique. Les relevés à
   l'écran, en LECTURE SEULE sur la recette d'Arno (jamais d'envoi, aucun brouillon).
 
+### Lot du 14/12/2026 (fin de matinée) — « Complément propriétaire » à tout moment : fiche du bien, écran Compléments, « Redemander » (Location)
+
+Arno, mot pour mot (extraits) : « je voudrais que cette fonctionnalité soit déclenchable à n'importe quel moment. Il faut ajouter un bouton
+"Complément propriétaire" dans les fiches bien […] afficher l'ensemble des informations manquantes de la fiche bien et pouvoir les sélectionner
+indépendamment les unes des autres […] Par défaut aucune information n'est cochée […] un bouton en haut du formulaire "Demander toutes les
+informations" […] depuis l'écran Compléments propriétaires, avec un bouton "Faire une demande de complément propriétaire" […] Si une information n'est
+pas validée (erreur suspectée), il doit être possible de relancer une nouvelle demande […] ajouter du texte au mail de relance […] par défaut une
+relance tous les 2 jours et 5 relances au maximum. » **Un seul mécanisme** : la création existante (`creerDemande`), appelée de trois portes — la fin
+d'une saisie (inchangée), la fiche du bien, l'écran Compléments. **Aucune migration.** Un commit par point :
+- **`e58c9d16` — point 1, le sélecteur** (`SelecteurComplement.tsx`, `selecteur.ts`, `selecteurRepo.ts`, route `?selecteur=1&lot=`) : tout ce qui
+  manque au bien et au destinataire, par le même calcul que la création (`manquesDuBienEnBase`), regroupé comme la fiche ; une case par information,
+  rien de coché ; « Demander toutes les informations » / « Tout décocher » ; « N informations demandées » ; l'envoi inactif, sa raison écrite ;
+  « À compléter par l'agence » sans case ; un seul destinataire (plusieurs propriétaires : choisi d'abord ; plusieurs e-mails : le principal
+  présélectionné ; aucun : dit, envoi impossible ; civilité à choisir s'il le faut) ; rythme 2 jours / 5 relances ; message facultatif ; « La fiche de
+  ce bien est complète » ; une demande déjà en cours signalée, non bloquante. La provenance (`origine` : `fiche_bien`, `ecran_complements`) est notée au
+  journal de la création ; la fin d'une saisie garde son journal d'avant. La modale de fin de « Nouveau bien » ne change pas.
+- **`d623101c` — point 2** : « Complément propriétaire » dans les actions d'en-tête de LA fiche du bien (commune à la Gestion et à la Location,
+  `Annuaire.tsx`), après « Dossier Drive ↗ » et « + Tâche » ; rien n'est lu tant que la fenêtre est fermée.
+- **`47fae99c` — point 3** : en haut de l'écran Compléments, sous « Sollicités au total », « Faire une demande de complément propriétaire » : ① la
+  recherche de la Location (celle de « Nouveau bien », `?proprietairesRecherche=`, filtrée à chaque caractère dès le deuxième) ; ② ses biens actuels
+  (`?biensProprietaire=`, annexes rattachées et biens sortis écartés), choisi d'office s'il n'y en a qu'un ; ③ le sélecteur, ce propriétaire
+  présélectionné. Une demande envoyée relit la liste.
+- **`e944b667` — point 4** : l'envoi, la ligne « En attente », le formulaire, les retours, la validation (écrite dans la fiche, avant → après,
+  journalisée) et le classement automatique sont ceux de l'outil. Ajoutés : la provenance dans l'historique de la ligne (« Demande créée · … · depuis la
+  fiche du bien ») ; la taxe foncière demandée en PAIRE (une case « montant et année », comptée une fois) — sinon une demande ciblée sur l'un des deux
+  ne pouvait pas se valider (« La taxe foncière se valide avec son année »).
+- **`1bb0a2e7` — point 5, « Redemander »** : « Continuer à demander les informations manquantes » s'appelle « Redemander » (même geste, même place) ;
+  il s'ouvre avec les informations refusées ou encore manquantes cochées (une valeur refusée manque), le « Message au propriétaire » prérempli selon
+  le cas (« semblent erronées » s'il y a une valeur refusée, sinon « il manque encore »), le rythme 2 jours / 5 ; l'envoi reste `continuerDemande`
+  (nouveau lien, « Rappel — … », « En attente »). « Relances annulées par le propriétaire » : inchangé.
+- Données d'essai en recette : propriétaire **490** et bien **781** « 8 rue _TEST COMPLEMENT A TOUT MOMENT » (créés par les vrais écrans d'un serveur
+  jetable, effacé ensuite) ; demandes RÉELLES **301** (depuis la fiche : surface, identifiant fiscal) et **302** (depuis l'écran Compléments : assurance
+  PNO), « En attente », mails partis vers a.jorel@ (garde de recette) avec leur copie ; civilité « M. » posée sur la fiche du propriétaire par l'outil.
+- **Reste à vérifier à l'écran** : la réponse du propriétaire par le formulaire, la validation et « Redemander » sur la demande 301. Il faut le lien
+  « Compléter mon dossier » du mail _TEST reçu sur a.jorel@ : la session ne pouvait pas lire Gmail (permission refusée). En attendant, ces gestes sont
+  prouvés par les épreuves automatiques (dont `SuiviComplements` : « Redemander » sur un retour partiel et un retour complet).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1447,9 +1485,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, 09h30)
+### Dépôt (14/12/2026, 11h15)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`6b6b4207`**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`1bb0a2e7`**.
 - `origin/main` = **`f9fc891d`** : Arno a poussé le 13/12 à 12h14 les deux passations de la mise en production (`5e30dc61`, `f9fc891d`) ;
   le 11/12, les 31 commits du 07 au 11/12 (de `9a42be69` à `a9031490`), détaillés au § 3.
 - **Commits NON POUSSÉS** :
@@ -1468,9 +1506,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   - `9f849d0b`, `cabfbb96`, `e58a8eeb`, `dfe42ea7`, `fbe8fee3` (nuit du 13 au 14/12) : « Nouveau bien » — copropriétaire non client sur place,
     anti-doublon, défilement, mandat de gestion obligatoire et une seule date, base de calcul alignée (§ 3) ; `c37dff66`, leur passation ;
   - `01e9a931`, `f839cc0b`, `6b6b4207` (14/12, matin) : contacts syndic — « Assistant gestionnaire », rubrique « Syndic / Immeuble » ordonnée,
-    puce creuse pour la copropriété (§ 3) ;
+    puce creuse pour la copropriété (§ 3) ; `e6a76e3f`, leur passation ;
+  - `e58c9d16`, `d623101c`, `47fae99c`, `e944b667`, `1bb0a2e7` (14/12, fin de matinée) : « Complément propriétaire » à tout moment — sélecteur,
+    bouton de la fiche, écran Compléments, provenance et paire de la taxe foncière, « Redemander » (§ 3) ;
   - le commit `docs(passation)` de ce fichier.
-- Soit **35 commits en avance** sur `origin/main`, ce fichier compris.
+- Soit **41 commits en avance** sur `origin/main`, ce fichier compris.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -1693,6 +1733,20 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   jetable 10 s (`.captures/verif-build/2026-12-14-0923-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la
   recette (18 940 octets), ni « Module not found » ni « Build Error ».
 
+### Contrôles du lot « complément à tout moment » (`e58c9d16` à `1bb0a2e7`)
+
+- `npm test` avant chaque commit, VERT à chaque fois ; au dernier (`1bb0a2e7`) : **2 151 fichiers, 31 675 tests réussis, 21 ignorés**
+  (`.captures/complement-a-tout-moment/suite-p5.log`). Épreuves : `selecteur`, `selecteurRepo`, `SelecteurComplement`, `BoutonComplementProprietaire`,
+  `DemandeComplementSuivi`, `redemande`, `SuiviComplements` (« Redemander »), `demandeRepo` (provenance). Le flake connu de `PreavisAccueil`
+  (`docs/FLAKES_CONNUS.md`) est apparu une fois dans un sous-ensemble ; vert seul et dans chaque suite entière. Aucun itest lancé (aucun n'était nommé).
+- À l'écran (`.captures/complement-a-tout-moment/`, scripts et sorties) : l'« avant » de l'écran Compléments (`1-avant`) ; en lecture seule, quatre
+  configurations (`3-captures-lecture`) : le bouton de la fiche, le sélecteur vide puis tout coché, l'écran Compléments, la recherche, le sélecteur
+  ouvert depuis l'écran ; les deux envois réels (`4-envois-ecriture` : 301 et 302, total 14 → 16, provenance, mails partis) ; les lignes et leur
+  historique (`5-suivi-lignes`) ; le panneau « Redemander » (`6-apres` : mêmes informations et mêmes coches qu'avant, message prérempli, 2 jours / 5).
+- `npm run verif:build` : **VERT** — `next build` (Turbopack) 52 s, `next build --webpack` 78 s, migrations rejouées sur une base vide jetable 9 s
+  (`.captures/verif-build/2026-12-14-1105-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 sur la recette (18 940 octets), ni
+  « Module not found » ni « Build Error ».
+
 ### Prochaine action immédiate
 
 Après la mise en production du 13/12 :
@@ -1736,6 +1790,10 @@ Après la mise en production du 13/12 :
   choix faits sans Arno (origine obligatoire dans la carte, bloc de date retiré aussi depuis « Nouveau propriétaire », « (facultatif) » retiré dans
   « Modifier » pour la gestion, plus de date du jour préremplie, fiche hors portefeuille non rattachable) : **VALIDÉS tels quels** (Arno, 14/12).
 - **Lot contacts syndic (`01e9a931` à `6b6b4207`)** : push et mise en production quand Arno le décide ; **aucune migration**.
+- **Lot « complément à tout moment » (`e58c9d16` à `1bb0a2e7`)** : push et mise en production quand Arno le décide ; **aucune migration**. À finir
+  d'abord : la vérification à l'écran de la réponse du propriétaire sur la demande 301 (le lien « Compléter mon dossier » du mail _TEST reçu sur a.jorel@,
+  ou la réponse faite par Arno — la surface seule —, puis « Valider » et « Redemander »). À savoir : le bouton du suivi « Continuer à demander les
+  informations manquantes » s'appelle désormais « Redemander ».
 
 ---
 
