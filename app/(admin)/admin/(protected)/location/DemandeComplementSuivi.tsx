@@ -5,6 +5,7 @@ import type { ResultatPortefeuille } from '../../../../lib/location/recherchePor
 import type { BienDuProprietaire } from '../../../../lib/location/complement/selecteur';
 import { EtatLecture, useLecture } from './commun';
 import { CadreComplement, SelecteurComplement } from './SelecteurComplement';
+import { BoutonFaireDemande } from './BoutonFaireDemande';
 
 /**
  * ══ 🔴🔴 « FAIRE UNE DEMANDE DE COMPLÉMENT PROPRIÉTAIRE » DEPUIS L'ÉCRAN COMPLÉMENTS (Arno, 14/12/2026) ═══════════════════════════════════════════════
@@ -25,8 +26,8 @@ export function BoutonDemandeComplement({ onEnvoye }: { onEnvoye: () => void }) 
   const [ouvert, setOuvert] = useState(false);
   return (
     <>
-      <button type="button" className="svv-btn svv-btn-primary gst-btn" aria-haspopup="dialog" aria-expanded={ouvert} onClick={() => setOuvert(true)}
-        data-cpls-faire-demande>Faire une demande de complément propriétaire</button>
+      {/* 🔴 (Arno, 14/12/2026) le MÊME bouton que la fiche du bien et « Modifier le bien » (un composant, une classe) */}
+      <BoutonFaireDemande ouvert={ouvert} onClick={() => setOuvert(true)} donnees={{ 'data-cpls-faire-demande': '' }} />
       {ouvert && <FenetreDemandeComplement onFermer={() => setOuvert(false)} onEnvoye={onEnvoye} />}
     </>
   );

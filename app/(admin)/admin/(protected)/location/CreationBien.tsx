@@ -7,6 +7,7 @@ import type { IssueEnvoi } from '../../../../lib/gestion/digicodesEnvoi';
 import { ListeChoix } from './ListeChoix';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ModaleIssue } from './ModaleIssue';
+import { BoutonFaireDemande, MOT_FAIRE_DEMANDE_COMPLEMENT } from './BoutonFaireDemande';
 import { causeDeLaReponse, explicationEchec, explicationEchecDe, type CauseEchec } from '../../../../lib/location/issueEnregistrement';
 import { API, CSS_ANNEXE_CARTE, CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS, EnTeteLocation, EtatLecture, envoyer, journaliserEchecPage, liste, phraseMail, useLecture } from './commun';
 import { LigneManques } from './LigneManques';
@@ -219,6 +220,11 @@ export interface ModificationBien {
   /** 🔴🔴 (Arno, 05/12/2026) ouvert depuis la tuile LOCATION : la modale « Il manque des informations » (demande de compléments au propriétaire)
    *  remplace le refus des obligations. Absent (la Gestion) : l'écran d'avant, inchangé. */
   complement?: boolean;
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) « Faire une demande de complément propriétaire » sous le titre « Modifier le bien » : l'hôte (la PAGE, jamais la modale) tient
+   * la fenêtre du sélecteur — elle survit au rechargement du formulaire. Absent : aucun bouton (l'écran d'avant).
+   */
+  demandeComplement?: { ouvrir: () => void; ouvert: boolean };
 }
 
 const ouiNonDe = (v: string): boolean | null => (v === 'oui' ? true : v === 'non' ? false : null);
@@ -355,8 +361,12 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const [issue, setIssue] = useState<{ sorte: 'succes'; cible: string; notes: string[]; suite?: string; envoiPhrase?: string } | { sorte: 'erreur'; cause: CauseEchec; motif: string | null }
     | { sorte: 'selection' } | { sorte: 'doublon'; motif: string; lotId: number }
     // « Modifier » la fiche (Arno, 23/10/2026) : contre-validation, succès, version dépassée, abandon de la saisie.
-    | { sorte: 'contre'; changements: ChangementFiche[]; notes: string[]; confirmeOccupation: boolean } | { sorte: 'succes-modif'; changements: ChangementFiche[]; notes: string[] }
+    | { sorte: 'contre'; changements: ChangementFiche[]; notes: string[]; confirmeOccupation: boolean }
+    // `puisDemande` (14/12/2026) : l'enregistrement demandé avant « Faire une demande de complément propriétaire » — la fenêtre mène à la demande
+    | { sorte: 'succes-modif'; changements: ChangementFiche[]; notes: string[]; puisDemande?: true }
     | { sorte: 'conflit' } | { sorte: 'abandon' } | { sorte: 'aucune' }
+    // 🔴🔴 (Arno, 14/12/2026) « Faire une demande de complément propriétaire » avec des modifications non enregistrées : Enregistrer / Abandonner / Annuler
+    | { sorte: 'avant-complement' }
     // 🔴🔴 Arno (18/11/2026, « Mandat par bien ») — « Le mandat n° X est déjà utilisé pour … de ce propriétaire. L'utiliser aussi pour ce bien ? » (Confirmer / Corriger)
     | { sorte: 'mandat'; motif: string; options: { confirmeDoublon?: boolean } } | { sorte: 'mandat-modif'; motif: string; confirmeOccupation: boolean } | null>(null);
   /* Arno (21/10/2026) — GARDE-FOU « SÉLECTION EN ATTENTE » : le panneau « Qui rattacher à ce bien ? » confie ici son geste
@@ -761,6 +771,17 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   };
   const annulerRef = useRef(annulerModification);
   useEffect(() => { annulerRef.current = annulerModification; });
+  /**
+   * 🔴🔴 (Arno, 14/12/2026) « Faire une demande de complément propriétaire » sous le titre : sans modification en cours, la fenêtre de CE bien s'ouvre ;
+   * avec des modifications non enregistrées, la question d'abord (Enregistrer / Abandonner / Annuler) — « pour que la demande parte sur la fiche à jour ».
+   * `complementApres` : l'enregistrement a été demandé par ce bouton — son succès mène à la demande (lu et remis à zéro hors du rendu).
+   */
+  const complementApres = useRef(false);
+  const demanderComplement = (): void => {
+    if (modification?.demandeComplement === undefined) return;
+    if (changementsModif.length > 0 && enregistre === null) { setIssue({ sorte: 'avant-complement' }); return; }
+    modification.demandeComplement.ouvrir();
+  };
   // Échap referme le formulaire (avec la question si la saisie a changé) — jamais quand une modale est ouverte par-dessus.
   useEffect(() => {
     if (modification === undefined) return;
@@ -902,7 +923,10 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           + (sc.demande.copie ? ` Une copie, avec le lien désactivé, vous a été envoyée${sc.demande.copieA !== null ? ` (${sc.demande.copieA})` : ''}.` : '')] : []), ...sc.notes, ...notes];
       }
       setEnregistre('modifie');
-      setIssue({ sorte: 'succes-modif', changements: faits, notes });
+      // 🔴 (Arno, 14/12/2026) enregistré avant « Faire une demande de complément propriétaire » : la fenêtre du succès mène à la demande
+      const puisDemande = complementApres.current;
+      complementApres.current = false;
+      setIssue({ sorte: 'succes-modif', changements: faits, notes, ...(puisDemande ? { puisDemande: true as const } : {}) });
       annoncerBienModifie(modification.lotId);
     } catch {
       setIssue({ sorte: 'erreur', cause: 'technique', motif: null });
@@ -1270,7 +1294,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   return (
     // noValidate : les refus sont ceux de la règle (`bienComplet.ts`), dits sous chaque champ — jamais la bulle du navigateur
     // (la date du DPE porte `max` = aujourd'hui pour griser le futur dans le sélecteur).
-    <form className="loc-page loc-ample" noValidate onSubmit={(e) => { e.preventDefault(); void enregistrer(); }}>
+    <form className="loc-page loc-ample" noValidate onSubmit={(e) => { e.preventDefault(); complementApres.current = false; void enregistrer(); }}>
       <style>{CSS_CHAMP_CODE_DIGICODE + CSS_LOCATION_ECRANS + CSS_LOCATION_CREATION + CSS_CARTES + CSS_RATTACHEMENT + CSS_NOUVEAU_COPRO + CSS_CHAMP_ADRESSE + CSS_ADRESSE_BIEN + CSS_CHAMP_FLECHES + CSS_ENTRETIEN + CSS_TAXE_FONCIERE + CSS_ZONE_AUTO + CSS_ANNEXE_CARTE + CSS_DPE_PNO + CSS_FETE + CSS_RENTRE_OCCUPE}</style>
       {modaleConfirmation}
       {modification !== undefined ? (
@@ -1279,6 +1303,12 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
               déjà rattaché) ; tout est pré-rempli. */}
           <EnTeteLocation titre="Modifier le bien" retourVers={modification.dansModale === true ? { ...modification.retour, surClic: annulerModification } : modification.retour}
             sous={<>Toutes les informations du bien, pré-remplies. « Enregistrer les modifications » montre d’abord ce qui change (ancienne valeur → nouvelle valeur), puis enregistre.</>} />
+          {/* 🔴🔴 (Arno, 14/12/2026) LE bouton de l'écran Compléments, sous le titre (la page seulement, jamais la modale) */}
+          {modification.demandeComplement !== undefined && (
+            <p className="mfb-faire-demande" data-complement-modifier>
+              <BoutonFaireDemande ouvert={modification.demandeComplement.ouvert} onClick={demanderComplement} donnees={{ 'data-complement-modifier-bouton': modification.lotId }} />
+            </p>
+          )}
           {conflit && (
             <div className="mfb-conflit" role="alert" data-conflit-version>
               <span>{modification.detailConflit ?? 'Ce bien a été modifié par ailleurs — recharger ?'}</span>
@@ -1838,15 +1868,33 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           actions={[{ libelle: 'Revenir', onClick: () => setConfirmerSansDigicode(false), repere: 'digicode-non-revenir' },
             { libelle: 'Confirmer « Non »', onClick: () => { setDigiChoix(false); setConfirmerSansDigicode(false); }, principal: true, repere: 'digicode-non-confirmer' }]} />)}
       {modification !== undefined && issue !== null && (issue.sorte === 'contre' ? (
-        <ModaleIssue sorte="attention" titre="Valider les modifications ?" onFermer={() => setIssue(null)} notes={issue.notes}
-          actions={[{ libelle: 'Revenir à la saisie', onClick: () => setIssue(null), repere: 'revenir-saisie' },
+        <ModaleIssue sorte="attention" titre="Valider les modifications ?" onFermer={() => { complementApres.current = false; setIssue(null); }} notes={issue.notes}
+          actions={[{ libelle: 'Revenir à la saisie', onClick: () => { complementApres.current = false; setIssue(null); }, repere: 'revenir-saisie' },
             { libelle: envoi ? 'Enregistrement…' : 'Confirmer', onClick: () => { void confirmerModification(issue.confirmeOccupation); }, principal: true, repere: 'confirmer-modification' }]}>
           <ul className="eden-liste" data-contre-validation>{issue.changements.map((c) => <li key={c.cle} data-changement={c.cle}>{`${c.champ} : ${c.avant} → ${c.apres}`}</li>)}</ul>
         </ModaleIssue>
+      ) : issue.sorte === 'succes-modif' && issue.puisDemande === true && modification.demandeComplement !== undefined ? (
+        // 🔴 (Arno, 14/12/2026) enregistré pour que la demande parte sur la fiche à jour : la fenêtre mène à la demande ; la page reste, la fiche
+        //    enregistrée relue (le formulaire n'est pas laissé figé sur « ✓ Modifications enregistrées. »)
+        <ModaleIssue sorte="succes" titre="Modifications enregistrées" onFermer={() => { setIssue(null); modification.onRecharger(); modification.demandeComplement?.ouvrir(); }}
+          notes={issue.notes} lignes={issue.changements.map((c) => [c.champ, `${c.avant} → ${c.apres}`] as [string, string])}
+          actions={[{ libelle: MOT_FAIRE_DEMANDE_COMPLEMENT, principal: true, repere: 'continuer-demande-complement',
+            onClick: () => { setIssue(null); modification.onRecharger(); modification.demandeComplement?.ouvrir(); } }]} />
       ) : issue.sorte === 'succes-modif' ? (
         <ModaleIssue sorte="succes" titre="Modifications enregistrées" onFermer={modification.onEnregistre} notes={issue.notes}
           lignes={issue.changements.map((c) => [c.champ, `${c.avant} → ${c.apres}`] as [string, string])}
           actions={[{ libelle: 'Fermer', onClick: modification.onEnregistre, principal: true, repere: 'fermer-succes-modification' }]} />
+      ) : issue.sorte === 'avant-complement' ? (
+        // 🔴🔴 (Arno, 14/12/2026) « S'il y a des modifications non enregistrées, il demande d'abord « Enregistrer / Abandonner / Annuler » avant d'ouvrir la
+        //    fenêtre, pour que la demande parte sur la fiche à jour. »
+        <ModaleIssue sorte="attention" titre="Modifications non enregistrées" onFermer={() => setIssue(null)}
+          notes={[changementsModif.length > 1
+            ? `${changementsModif.length} modifications non enregistrées. Pour que la demande parte sur la fiche à jour, enregistrez-les d’abord.`
+            : '1 modification non enregistrée. Pour que la demande parte sur la fiche à jour, enregistrez-la d’abord.',
+            '« Abandonner » reprend la fiche enregistrée (votre saisie est perdue), puis ouvre la demande.']}
+          actions={[{ libelle: 'Enregistrer', principal: true, repere: 'enregistrer-avant-complement', onClick: () => { setIssue(null); complementApres.current = true; void enregistrer(); } },
+            { libelle: 'Abandonner', repere: 'abandonner-avant-complement', onClick: () => { setIssue(null); modification.onRecharger(); modification.demandeComplement?.ouvrir(); } },
+            { libelle: 'Annuler', repere: 'annuler-avant-complement', onClick: () => setIssue(null) }]} />
       ) : issue.sorte === 'conflit' ? (
         <ModaleIssue sorte="attention" titre="Ce bien a été modifié par ailleurs — recharger ?" onFermer={() => setIssue(null)}
           notes={[modification.detailConflit ?? 'Rien n’a été enregistré : la fiche a changé depuis l’ouverture du formulaire.', '« Recharger » reprend les valeurs enregistrées (votre saisie est abandonnée).']}

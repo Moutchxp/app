@@ -10,6 +10,7 @@ import { lignesResume } from '../../../../lib/location/resumeBienLignes';
 import { annoncerBienModifie, useVersionBien, type ImportBien } from './EditionEncart';
 import { BlocTraceFiche, CSS_TRACE_FICHE, useTraceFiche } from '../location/TraceFiche';
 import { motifConflitFiche, type EcranTrace } from '../../../../lib/gestion/traceFiche';
+import { SelecteurComplement } from '../location/SelecteurComplement';
 
 /**
  * ══ 🔴🔴 « MODIFIER » LA FICHE DU BIEN : LA PAGE « AJOUTER UN NOUVEAU BIEN », À L'IDENTIQUE (Arno, 23/10/2026) ═════════════════════
@@ -74,6 +75,9 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, com
   }, [lotId]);
   const fermerModale = modale?.onFermer;
   const revenir = useCallback((): void => { if (fermerModale !== undefined) fermerModale(); else router.push(retour.href); }, [router, retour.href, fermerModale]);
+  // 🔴🔴 (Arno, 14/12/2026) « Faire une demande de complément propriétaire » sous le titre : la fenêtre de CE bien est tenue ICI (elle survit au
+  //    rechargement du formulaire, « Abandonner ») ; la PAGE seulement — la modale de « Nouveau locataire » reste comme avant
+  const [complementOuvert, setComplementOuvert] = useState(false);
   if (lecture === null) {
     return refus === null ? <p className="loc-muet" role="status">Lecture de la fiche du bien…</p> : (
       <ModaleIssue sorte="erreur" titre="Modification impossible" onFermer={revenir}
@@ -89,6 +93,7 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, com
         modification={{
           lotId, lecture, versionDistante, importe, retour, ...(modale !== undefined ? { dansModale: true } : {}), ...(blocApres !== undefined ? { blocApres } : {}),
           ...(complement ? { complement: true } : {}),
+          ...(modale === undefined ? { demandeComplement: { ouvrir: () => setComplementOuvert(true), ouvert: complementOuvert } } : {}),
           onFermer: revenir,
           onEnregistre: () => { annoncerBienModifie(lotId); if (modale !== undefined) modale.onEnregistre(); else revenir(); },
           onRecharger: () => { void lire(); if (trace !== undefined) relireTrace(); },
@@ -108,6 +113,7 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, com
             return Array.isArray(d.data?.occupees) ? d.data.occupees.length : 0;
           },
         }} />
+      {complementOuvert && <SelecteurComplement lotId={lotId} origine="fiche_bien" onFermer={() => setComplementOuvert(false)} />}
     </>
   );
 }
@@ -120,4 +126,9 @@ export const CSS_MODIFIER_FICHE_BIEN = `
 .mfb-sortie .loc-annexe-titre{text-decoration:line-through}
 .mfb-note{margin:0;color:var(--color-svv-muted);font-size:.9rem;overflow-wrap:anywhere}
 .mfb-fige input:disabled{opacity:1;color:var(--color-svv-muted)}
+.mfb-faire-demande{margin:0 0 14px}
+.loc-ample .mfb-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}
+@media (max-width:640px){.loc-ample .mfb-faire-demande .svv-btn{width:100%}}
 `;
+/* Le bouton « Faire une demande de complement proprietaire » : les mesures de l ecran Complements (48 px). La regle du formulaire
+   (.loc-ample .svv-btn, 52 px) est posee APRES cette feuille : d ou le .loc-ample en tete, qui la passe quel que soit l ordre. */

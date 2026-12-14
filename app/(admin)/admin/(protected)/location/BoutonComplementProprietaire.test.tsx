@@ -28,11 +28,29 @@ beforeEach(() => {
 afterEach(() => { act(() => { root.unmount(); }); container.remove(); vi.unstubAllGlobals(); });
 const calmer = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); }); };
 
-describe('🔴 le bouton « Complément propriétaire » de la fiche du bien', () => {
+describe('🔴 le bouton « Faire une demande de complément propriétaire » de la fiche du bien', () => {
+  it('🔴 (Arno, 14/12/2026, après-midi) LE bouton de l’écran Compléments : même libellé, même classe (rouge plein, texte blanc) ; CE QU’IL DISAIT : « Complément propriétaire »', async () => {
+    await act(async () => { root.render(createElement(BoutonComplementProprietaire, { lotId: 780 })); });
+    const fiche = document.querySelector('[data-complement-fiche="780"]') as HTMLButtonElement;
+    expect([fiche.textContent, fiche.className]).toEqual(['Faire une demande de complément propriétaire', 'svv-btn svv-btn-primary gst-btn ann-faire-demande']);
+    // le bouton de l'écran Compléments : le même composant, la même classe, le même libellé
+    act(() => { root.unmount(); }); root = createRoot(container);
+    const { BoutonDemandeComplement } = await import('./DemandeComplementSuivi');
+    await act(async () => { root.render(createElement(BoutonDemandeComplement, { onEnvoye: () => {} })); });
+    const ecran = document.querySelector('[data-cpls-faire-demande]') as HTMLButtonElement;
+    expect([ecran.textContent, ecran.className]).toEqual(['Faire une demande de complément propriétaire', 'svv-btn svv-btn-primary gst-btn']);
+    // son survol reste celui du bouton principal (rouge foncé), la règle grise de l'en-tête ne le touche pas ; au téléphone : pleine largeur
+    const { CSS_BOUTON_COMPLEMENT_FICHE } = await import('./BoutonComplementProprietaire');
+    // l'écriture de l'écran Compléments (`.loc-page .svv-btn-primary` : la couleur de surface — blanc en clair, encre foncée en sombre)
+    expect(readFileSync('app/(admin)/admin/(protected)/location/commun.tsx', 'utf8')).toContain('.loc-page .svv-btn-primary{color:var(--color-svv-surface)}');
+    expect(CSS_BOUTON_COMPLEMENT_FICHE).toContain('.ann-tete-actions .svv-btn.ann-faire-demande{color:var(--color-svv-surface)}');
+    expect(CSS_BOUTON_COMPLEMENT_FICHE).toContain('.ann-tete-actions .svv-btn.ann-faire-demande:hover{background:var(--color-svv-red-dark);border-color:var(--color-svv-red-dark)}');
+    expect(CSS_BOUTON_COMPLEMENT_FICHE).toContain('@media (max-width:640px){.ann-tete-actions .ann-faire-demande{flex:1 1 100%;width:100%;max-width:100%}}');
+  });
   it('fermé : rien n’est lu ; un clic ouvre la fenêtre du sélecteur pour CE bien ; « Annuler » la ferme', async () => {
     await act(async () => { root.render(createElement(BoutonComplementProprietaire, { lotId: 780 })); });
     const bouton = document.querySelector('[data-complement-fiche="780"]') as HTMLButtonElement;
-    expect(bouton.textContent).toBe('Complément propriétaire');
+    expect(bouton.textContent).toBe('Faire une demande de complément propriétaire');
     expect(bouton.getAttribute('aria-expanded')).toBe('false');
     expect(lectures).toEqual([]);
     await act(async () => { bouton.click(); }); await calmer();

@@ -1713,7 +1713,8 @@ function VueLot({
             onEcrire={onEcrire === undefined ? undefined : (email) => onEcrire(email, { lotId: f.id })} />
           )}
           {/* 🔴🔴 Arno (14/12/2026) — « chaque fiche bien doit avoir un bouton "Complément propriétaire" » : après « Dossier Drive ↗ » et « + Tâche »
-              (rien ne bouge) ; la fiche est commune à la Gestion et à la Location. */}
+              (rien ne bouge) ; la fiche est commune à la Gestion et à la Location. L'après-midi : LE bouton de l'écran Compléments, « Faire une demande
+              de complément propriétaire » (rouge plein), un seul, à cette même place. */}
           <BoutonComplementProprietaire lotId={Number(f.id)} />
         </div>
       </header>

@@ -625,3 +625,104 @@ describe('🔴🔴 Arno (13/12/2026) — le PASSAGE EN GESTION dans « Modifier 
     expect(JSON.parse(String(posts()[0].init?.body)).saisie).not.toHaveProperty('tauxGestion');
   });
 });
+
+/**
+ * 🔴🔴 Arno (14/12/2026) — « Il faut que tu m'intègres le bouton [« Faire une demande de complément propriétaire », celui de l'écran Compléments
+ * propriétaires] dans les écrans [fiche du bien et Modifier le bien] » : sous le titre « Modifier le bien », LE même bouton ; « s'il y a des modifications
+ * non enregistrées, il demande d'abord « Enregistrer / Abandonner / Annuler » avant d'ouvrir la fenêtre, pour que la demande parte sur la fiche à jour ».
+ */
+describe('🔴 « Faire une demande de complément propriétaire » sur « Modifier le bien »', () => {
+  const bouton = () => q('[data-complement-modifier-bouton]') as HTMLButtonElement;
+  const selecteurOuvert = () => q('[data-fenetre-complement="selecteur"]') !== null;
+  const lecturesSelecteur = () => appels.filter((a) => a.url === '/api/admin/location/complement?selecteur=1&lot=7').length;
+  beforeEach(() => { container.className = 'svv-adm-root'; });
+
+  it('UN bouton, sous le titre, avant le premier bloc ; le même que l’écran Compléments ; sans modification : la fenêtre de CE bien s’ouvre', async () => {
+    await ouvrir();
+    expect(document.querySelectorAll('[data-complement-modifier-bouton]')).toHaveLength(1);
+    expect([bouton().textContent, bouton().className, bouton().getAttribute('data-complement-modifier-bouton')])
+      .toEqual(['Faire une demande de complément propriétaire', 'svv-btn svv-btn-primary gst-btn', '7']);
+    expect(q('.loc-titre')!.compareDocumentPosition(bouton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q('form.loc-page section.loc-section')!.compareDocumentPosition(bouton()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
+    // les mesures de l'écran Compléments (48 px), plus fortes que celle du formulaire (`.loc-ample .svv-btn`, 52 px), posée après ; pleine largeur au téléphone
+    expect(css).toContain('.loc-ample .mfb-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}');
+    expect(css).toContain('@media (max-width:640px){.loc-ample .mfb-faire-demande .svv-btn{width:100%}}');
+    await clic(bouton());
+    expect([lecturesSelecteur(), selecteurOuvert(), bouton().getAttribute('aria-expanded')]).toEqual([1, true, 'true']);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('des modifications non enregistrées : la question d’abord (Enregistrer / Abandonner / Annuler) ; « Annuler » ne touche à rien', async () => {
+    await ouvrir();
+    await saisir(commentaire(), 'Après.');
+    await clic(bouton());
+    expect(modale()?.textContent).toContain('Modifications non enregistrées');
+    expect(modale()?.textContent).toContain('1 modification non enregistrée. Pour que la demande parte sur la fiche à jour, enregistrez-la d’abord.');
+    expect([...modale()!.querySelectorAll('button')].map((b) => b.textContent).filter((t) => ['Enregistrer', 'Abandonner', 'Annuler'].includes(t ?? '')))
+      .toEqual(['Enregistrer', 'Abandonner', 'Annuler']);
+    expect(selecteurOuvert()).toBe(false);
+    await clic('[data-annuler-avant-complement]');
+    expect([modale(), selecteurOuvert(), lecturesSelecteur(), commentaire().value, posts().length]).toEqual([null, false, 0, 'Après.', 0]);
+  });
+
+  it('« Abandonner » : la fiche enregistrée est relue (la saisie est perdue), puis la fenêtre s’ouvre ; rien n’est écrit', async () => {
+    await ouvrir();
+    await saisir(commentaire(), 'Après.');
+    const lues = appels.filter((a) => a.url.includes('?ficheEntiere=')).length;
+    await clic(bouton());
+    await clic('[data-abandonner-avant-complement]');
+    expect(appels.filter((a) => a.url.includes('?ficheEntiere=')).length).toBe(lues + 1);
+    expect([selecteurOuvert(), commentaire().value, posts().length]).toEqual([true, 'Avant.', 0]);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('« Enregistrer » : la contre-validation, l’enregistrement, puis « Faire une demande… » relit la fiche et ouvre la fenêtre — la page reste, non figée', async () => {
+    await ouvrir();
+    await saisir(commentaire(), 'Après.');
+    await clic(bouton());
+    await clic('[data-enregistrer-avant-complement]');
+    expect(modale()?.textContent).toContain('Valider les modifications ?');
+    expect(selecteurOuvert()).toBe(false);
+    await clic('[data-confirmer-modification]');
+    expect(posts()).toHaveLength(1);
+    expect(modale()?.textContent).toContain('Modifications enregistrées');
+    expect(q('[data-continuer-demande-complement]')?.textContent).toBe('Faire une demande de complément propriétaire');
+    const lues = appels.filter((a) => a.url.includes('?ficheEntiere=')).length;
+    lecture = { ...LECTURE, version: 'v2', encart: { ...LECTURE.encart, valeurs: { ...LECTURE.encart.valeurs, commentaire: 'Après.' } } };
+    await clic('[data-continuer-demande-complement]');
+    expect([selecteurOuvert(), lecturesSelecteur(), appels.filter((a) => a.url.includes('?ficheEntiere=')).length]).toEqual([true, 1, lues + 1]);
+    // la fiche enregistrée, relue : le formulaire se modifie de nouveau (rien de figé)
+    expect(commentaire().value).toBe('Après.');
+    expect((q('form.loc-page button[type="submit"]') as HTMLButtonElement | null)?.disabled ?? false).toBe(false);
+    expect(document.body.textContent).not.toContain('✓ Modifications enregistrées.');
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('une demande retirée (« Revenir à la saisie ») ne s’attache pas à l’enregistrement suivant : il revient à la fiche, comme avant', async () => {
+    await ouvrir();
+    await saisir(commentaire(), 'Après.');
+    await clic(bouton());
+    await clic('[data-enregistrer-avant-complement]');
+    await clic('[data-revenir-saisie]');
+    await clic('[data-valider-modification]');
+    await clic('[data-confirmer-modification]');
+    await clic('[data-fermer-succes-modification]');
+    expect(nav.push).toHaveBeenCalledWith(RETOUR.href);
+    expect(selecteurOuvert()).toBe(false);
+  });
+
+  it('Échap dans la fenêtre ne ferme QUE la fenêtre : le formulaire (qui se referme sur Échap) reste, la page ne bouge pas', async () => {
+    await ouvrir();
+    await clic(bouton());
+    expect(selecteurOuvert()).toBe(true);
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }); await attendre();
+    expect([selecteurOuvert(), q('.loc-titre')?.textContent, nav.push.mock.calls.length]).toEqual([false, 'Modifier le bien', 0]);
+  });
+
+  it('la modale de « Nouveau locataire » (le même formulaire) : aucun bouton — la PAGE seulement', async () => {
+    await act(async () => { root.render(createElement(ModifierFicheBien, { lotId: 7, retour: RETOUR, modale: { onFermer: () => {}, onEnregistre: () => {} } })); }); await attendre();
+    expect(q('.loc-titre')?.textContent).toBe('Modifier le bien');
+    expect(q('[data-complement-modifier]')).toBeNull();
+  });
+});
