@@ -214,7 +214,10 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
               {/* Arno (21/10/2026, 401) — l'ID fiscal du bien, à côté du N° de lot (jamais pour une annexe : la ligne n'est alors pas fournie). */}
               {c?.idFiscal !== undefined && <><dt>ID fiscal</dt><dd data-rb="id-fiscal">{c.idFiscal ?? rien()}</dd></>}
               <dt>Syndic</dt>
-              <dd data-rb="syndic">{co?.syndic == null ? rien() : <a className="rb-lien" href={`/admin/location/syndic/${co.syndic.id}`}>{co.syndic.nom}</a>}</dd>
+              {/* 🔴🔴 (Arno, 14/12/2026) le syndic du bien, à défaut celui de sa copropriété : le même que le bouton « Syndic » et que « Modifier » */}
+              <dd data-rb="syndic" data-rb-syndic-source={co?.syndic == null ? undefined : co.syndic.deLaCopropriete === true ? 'copropriete' : 'bien'}>
+                {co?.syndic == null ? rien() : <a className="rb-lien" href={`/admin/location/syndic/${co.syndic.id}`}
+                  title={co.syndic.deLaCopropriete === true ? 'Le syndic de la copropriété de l’immeuble' : undefined}>{co.syndic.nom}</a>}</dd>
               {/* Arno (21/10/2026, 400) — « Paiement des charges » : qui règle les charges de copropriété au syndic (sous le syndic). */}
               {co?.chargesCopro !== undefined && <><dt>Charges de copropriété</dt>
                 <dd data-rb="charges-copro">{co.chargesCopro === null ? rien() : PAYEES_PAR[co.chargesCopro]}</dd></>}

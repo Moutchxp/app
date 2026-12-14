@@ -15,6 +15,17 @@ export interface NouveauContactSyndic {
 
 export interface SyndicDuBien { id: number; contactsIds?: number[]; nouveauxContacts?: NouveauContactSyndic[] }
 
+/**
+ * 🔴🔴 LE SYNDIC D'UN BIEN, UNE SEULE RÈGLE (Arno, 14/12/2026 : « Modifier » (D), puis « aligne la ligne « Copropriété › Syndic » du résumé de la fiche
+ * sur le syndic de la copropriété (même source que le bouton Syndic et que « Modifier »). Aucune donnée modifiée. ») : celui que le bien porte lui-même ;
+ * à défaut, celui de sa COPROPRIÉTÉ — celui du bouton « Syndic » de la fiche. `deLaCopropriete` : repris de la copropriété, jamais écrit sur le bien sans
+ * un choix. PUR.
+ */
+export function syndicDuBienAffiche<S extends { id: number; nom: string }>(duBien: S | null, deLaCopropriete: S | null): (S & { deLaCopropriete?: true }) | null {
+  if (duBien !== null) return duBien;
+  return deLaCopropriete === null ? null : { ...deLaCopropriete, deLaCopropriete: true as const };
+}
+
 // ── LE DÉTAIL DU SYNDIC : LES BIENS GÉRÉS, PAR ADRESSE D'IMMEUBLE (Arno, 17/10/2026) ───────────────────────────────────
 
 export interface LotDuDetail {

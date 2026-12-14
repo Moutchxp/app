@@ -20,6 +20,8 @@ import { baremeEnVigueur, zoneDuBien, type ZoneHonoraires } from './honorairesPr
 import { lireBaremes, reglesZones } from './honorairesProprietaireRepo';
 import type { LoyerMensuel } from './conditionsEntree';
 import { lireLigneTauxGestion } from './ligneTauxGestionRepo';
+import { syndicDuBienAffiche } from './syndicLocation';
+import { syndicDeLaCoproprieteDuLot } from './syndicLocationRepo';
 import type { LigneTauxGestion } from './tauxGestionBien';
 
 /**
@@ -64,7 +66,8 @@ export interface ResumeBien {
   };
   /** Copropriété : n° de lot, syndic (lien vers sa fiche), dernière AG de l'immeuble (sans objet sans immeuble). */
   copropriete?: {
-    numLotCopro: string | null; syndic: { id: number; nom: string } | null; derniereAg: string | null; agApplicable: boolean;
+    /** 🔴 (Arno, 14/12/2026) le syndic du bien, à défaut celui de sa copropriété (`deLaCopropriete`) : la même règle que le bouton « Syndic » et « Modifier » */
+    numLotCopro: string | null; syndic: { id: number; nom: string; deLaCopropriete?: true } | null; derniereAg: string | null; agApplicable: boolean;
     /** Arno (21/10/2026, migration 400) — qui règle les charges au syndic ; absent sans la migration, `null` = non renseigné. */
     chargesCopro?: 'proprietaire' | 'agence' | null;
   };
@@ -150,6 +153,12 @@ export async function resumeDuBien(lotId: number): Promise<ResumeBien | null> {
     .map((p) => libelleMandat(sorteMandat, p[sorteMandat])).filter((x): x is string => x !== null))];
   const familleCle = famille;
   const tauxGestion = await lireLigneTauxGestion(lotId).catch(() => null);
+  // 🔴🔴 (Arno, 14/12/2026) « aligne la ligne « Copropriété › Syndic » du résumé de la fiche sur le syndic de la copropriété (même source que le bouton
+  //    Syndic et que « Modifier »). Aucune donnée modifiée. » — le syndic du bien ; à défaut, celui de sa copropriété (lu seulement alors ; une lecture
+  //    en échec : rien, comme avant)
+  const syndicPorte = c?.syndicId != null ? { id: c.syndicId, nom: c.syndicNom ?? `Syndic ${c.syndicId}` } : null;
+  const syndicCopro = syndicPorte !== null ? null
+    : await syndicDeLaCoproprieteDuLot(lotId).then((s) => (s === null ? null : { id: s.id, nom: s.nom })).catch(() => null);
   return {
     caracteristiques: {
       famille: famille === null ? (bien.categorie ? LIBELLE_CATEGORIE[bien.categorie] : null) : LIBELLE_FAMILLE[famille],
@@ -179,7 +188,7 @@ export async function resumeDuBien(lotId: number): Promise<ResumeBien | null> {
     },
     copropriete: {
       numLotCopro: bien.numLotCopro,
-      syndic: c?.syndicId != null ? { id: c.syndicId, nom: c.syndicNom ?? `Syndic ${c.syndicId}` } : null,
+      syndic: syndicDuBienAffiche(syndicPorte, syndicCopro),
       derniereAg: c?.derniereAg ?? null, agApplicable: c?.agApplicable === true,
       ...(c?.chargesCopro === undefined ? {} : { chargesCopro: c.chargesCopro }),
     },

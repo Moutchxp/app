@@ -51,6 +51,7 @@ import { resumeAnnexe } from '../../../../lib/location/annexeLocation';
 import { BadgeCarte } from './SaisieCartes';
 import { ajouterContacts, ajouterProprietaires, type ContactProprietaire, type PersonneProprietaire } from '../../../../lib/location/rattachementProprietaires';
 import { BlocSyndic, type SyndicChoisi } from './BlocSyndicBien';
+import { syndicDuBienAffiche } from '../../../../lib/location/syndicLocation';
 import { CSS_FETE } from './FeteOui';
 import { QuestionEnGestion } from './QuestionEnGestion';
 import { LignesMandat } from './LignesMandat';
@@ -231,6 +232,11 @@ const ouiNonDe = (v: string): boolean | null => (v === 'oui' ? true : v === 'non
 const enOuiNon = (v: boolean | null): string => (v === true ? 'oui' : v === false ? 'non' : '');
 
 /** L'état du formulaire, rempli depuis la fiche lue (une seule source). */
+/** Le syndic affiché d'un bien (`syndicDuBienAffiche`), sous la forme du bloc « Syndic » de « Modifier » : aucun contact désigné, rien à ajouter. */
+function syndicChoisiDe(s: { id: number; nom: string; ville: string | null; deLaCopropriete?: true } | null): SyndicChoisi | null {
+  return s === null ? null : { id: s.id, nom: s.nom, ville: s.ville, contactsIds: [], nouveauxContacts: [], ...(s.deLaCopropriete === true ? { deLaCopropriete: true } : {}) };
+}
+
 function etatDepuisLecture(l: LectureFiche) {
   const v = l.encart.valeurs;
   const b: typeof VIDE = {
@@ -247,9 +253,8 @@ function etatDepuisLecture(l: LectureFiche) {
     parkingSituation: (v.parkingSituation || null) as SituationParking | null, parkingType: (v.parkingType || null) as TypeParking | null,
     meuble: ouiNonDe(v.meuble), ascenseur: ouiNonDe(v.ascenseur), digicode: ouiNonDe(v.digicode),
     // 🔴🔴 (Arno, 14/12/2026, (D)) « une seule source » : le syndic du bien ; à défaut, celui de sa COPROPRIÉTÉ (celui que montre la fiche), repris sans écriture
-    syndic: v.syndicId !== '' ? { id: Number(v.syndicId), nom: v.syndicNom, ville: null, contactsIds: [], nouveauxContacts: [] } as SyndicChoisi
-      : l.syndicCopropriete ? { id: l.syndicCopropriete.id, nom: l.syndicCopropriete.nom, ville: l.syndicCopropriete.ville, contactsIds: [], nouveauxContacts: [],
-        deLaCopropriete: true } as SyndicChoisi : null,
+    //    — LA règle commune (`syndicDuBienAffiche`), la même que le résumé de la fiche
+    syndic: syndicChoisiDe(syndicDuBienAffiche(v.syndicId !== '' ? { id: Number(v.syndicId), nom: v.syndicNom, ville: null } : null, l.syndicCopropriete ?? null)),
     assurancePno: ouiNonDe(v.assurancePno), chargesCopro: (v.chargesCopro || null) as ChargesCopro | null, copropriete: ouiNonDe(v.copropriete),
     entretien: versSaisieEntretien(ouiNonDe(v.entretienAPrevoir), entretiens),
     annexes: l.annexes.map((a): Annexe => ({

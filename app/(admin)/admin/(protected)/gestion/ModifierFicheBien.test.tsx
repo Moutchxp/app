@@ -790,3 +790,32 @@ describe('🔴🔴 le syndic de la copropriété : le même que la fiche, aucune
     expect(document.body.textContent).not.toContain('Un syndic est déjà connu');
   });
 });
+
+/** 🔴🔴 (Arno, 14/12/2026) « aligne la ligne « Copropriété › Syndic » du résumé de la fiche sur le syndic de la copropriété (même source que le bouton
+ *  Syndic et que « Modifier »). Aucune donnée modifiée. » */
+describe('🔴🔴 le résumé de la fiche : « Copropriété › Syndic », la même règle que « Modifier »', () => {
+  const avecSyndic = (syndic: unknown) => {
+    const avant = global.fetch;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => (String(url).includes('?resume=')
+      ? ok({ ...RESUME, copropriete: { ...RESUME.copropriete, syndic } })
+      : (avant as unknown as (u: string, i?: RequestInit) => Promise<Response>)(url, init))) as unknown as typeof fetch;
+  };
+  it('le bien ne porte pas de syndic : celui de sa COPROPRIÉTÉ (lien vers sa fiche), marqué comme tel', async () => {
+    avecSyndic({ id: 2, nom: 'TEST ARNAUD', deLaCopropriete: true });
+    await rendre();
+    const dd = q('[data-rb="syndic"]')!;
+    expect(dd.getAttribute('data-rb-syndic-source')).toBe('copropriete');
+    const a = dd.querySelector('a')!;
+    expect([a.textContent, a.getAttribute('href'), a.getAttribute('title')]).toEqual(['TEST ARNAUD', '/admin/location/syndic/2', 'Le syndic de la copropriété de l’immeuble']);
+  });
+  it('le bien porte son syndic : le sien, sans mention ; aucun syndic nulle part : rien', async () => {
+    avecSyndic({ id: 31, nom: 'CABINET ESSAI' });
+    await rendre();
+    expect(q('[data-rb="syndic"]')?.getAttribute('data-rb-syndic-source')).toBe('bien');
+    expect(q('[data-rb="syndic"] a')?.getAttribute('title')).toBeNull();
+    act(() => root.unmount()); root = createRoot(container);
+    avecSyndic(null);
+    await rendre();
+    expect(q('[data-rb="syndic"]')?.hasAttribute('data-rb-syndic-source') ?? false).toBe(false);
+  });
+});
