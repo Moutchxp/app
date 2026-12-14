@@ -29,7 +29,8 @@
 > notification d'une réponse du propriétaire (Location) ; puis dans la nuit, le bloc AGO — la dernière et la prochaine AGO (si elle est connue),
 > la date connue de la COPROPRIÉTÉ en tête du bloc — et la notification sans doublon pour une demande sans créateur (Location) ; enfin les notes
 > « sur la fiche : … » retirées des cases AGO du sélecteur (Location) — § 2, § 3 et § 6) ; puis à 21h46, la MISE EN PRODUCTION de `5f96cfc8`
-> (migrations 555 à 560, lancée par Arno) — § 5.6 et § 6.
+> (migrations 555 à 560, lancée par Arno) — § 5.6 et § 6 ; puis dans la nuit du 14 au 15/12, le relevé de nuit de la boîte professionnelle
+> (lecture seule, écoute de Mail lancée jusqu'à 10h30) et la veille des permis à UNE connexion IMAP par passe (recette) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1455,6 +1456,51 @@ biens de la même copropriété. » Constat : la modale de fin de « Modifier »
   copropriété n° 241 : le même en-tête, la dernière cochée d'office et à remplir) et 436 (date connue : rien de coché), « Annuler ». Aucune AG écrite (l'historique
   est en ajout seul). Aucun itest lancé.
 
+### Nuit du 14 au 15/12/2026 — relevé de nuit de la boîte ; la veille des permis à UNE connexion IMAP par passe (recette)
+
+Accord d'Arno (14/12, après le suivi de la relève de 21h57 : la nuit, la connexion gardée de la relève Gestion tombe toutes les 20 à 30 min et
+Gmail refuse de la rouvrir — 49 « Account exceeded command or bandwidth limits », 9 « Connection not available », 8 trous de 16,8 à 46,8 min),
+mot pour mot : « (1) prépare le relevé en lecture seule de ce qui interroge la boîte a.jorel@ la nuit ; (2) en RECETTE, réduis la veille des
+permis à UNE seule connexion IMAP par passe, sans changer ce qu'elle relève. »
+
+- **`07ecca39`** — le RELEVÉ DE NUIT, en lecture seule partout :
+  - `scripts/releve-nuit-mail.sh` écoute le journal de Mail sur le Mac (catégorie IMAPConnection) jusqu'à 10h30 : par minute, les commandes IMAP
+    envoyées, les connexions, les connexions nouvelles, les LOGOUT, les refus (NO/BAD), les BYE, les alertes et les NOMS des commandes ; et, toutes
+    les 5 min, les connexions IMAP (993) de chaque programme. Rien d'autre n'est gardé ; la mise en veille du Mac n'est pas empêchée ; `--etat`,
+    `--arreter`. Pourquoi l'écouter la nuit : le journal du système ne garde que quelques MINUTES des lignes de Mail (mesuré le 14/12).
+  - `scripts/releve-nuit-boite.sh` (à lancer par ARNO, le matin) : UNE commande ssh non interactive — journaux de `svav-gestion-continu`,
+    `svav-veille` (filtré), `svav-next` (lignes « imap »), `svav-surveillance` (mails) ; `releve_run` et `capture_sortants_passe` en session
+    lecture seule ; adresses masquées SUR le serveur ; aucun fichier de réglages lu —, puis ce Mac (pmset, launchctl, lsof), puis le bilan
+    (`scripts/releve-nuit-boite.ts` → `.captures/releve-nuit-boite/rapport-*.txt`).
+  - `app/lib/ops/releveNuitBoite.ts` (pur) : nuit par nuit (22h → 10h30, heure de Paris, changement d'heure compris) et heure par heure, les
+    sessions, refus, pertes, échecs et « probables » de chaque logiciel (relève Gestion ; veille : relève, approfondie, pré-cochage, capture ;
+    serveur web), l'écoute de Mail, l'état du Mac (éveillé, réveil de maintenance, en veille) et l'état du Mac à CHAQUE refus. Garde : les deux
+    scripts restent en lecture seule (une seule commande ssh, base en lecture seule, aucun redémarrage, rien sur le Bureau, sommeil du Mac intact).
+  - Éprouvé de bout en bout sur ce Mac avec un FAUX ssh et un faux sudo (journal imité ; les deux lectures SQL exécutées sur la RECETTE en lecture
+    seule) : adresses masquées, bruit filtré, bilan complet ; fichiers d'essai effacés.
+  - Constats locaux du 14/12 (lecture seule) : les agents launchd de l'application (`com.sansvisavis.gestion-continu`, `.veille`,
+    `.drive-empreintes`) sont DÉSACTIVÉS (journaux arrêtés le 15/10) ; Mail est ouvert, 2 connexions IMAP vers Google ; la nuit du 13 au 14/12,
+    le Mac n'a PAS dormi (aucune mise en veille entre le 13/12 10h29 et le 14/12 9h31).
+  - **L'écoute de Mail tourne depuis le 14/12 à 22h18, jusqu'au 15/12 à 10h30** (lancée par l'agent ; `.captures/releve-nuit-boite/mail-2026-12-14-2218.tsv`
+    et `connexions-993-2026-12-14-2218.tsv`). Ses 15 premières minutes : jusqu'à **2 453 commandes STATUS en une minute** (22h27 ; 1 853 à 22h32),
+    et de nouvelles sessions (AUTHENTICATE) plusieurs fois en 10 min. Mail ne dit pas QUEL compte il interroge : à rapprocher des comptes Google
+    de Mail (Mail › Réglages › Comptes). Une mesure, pas une conclusion.
+- **`668bf3cc`** — la VEILLE à UNE connexion IMAP par passe (recette ; aucune migration) :
+  - `creerPasseImap` (`app/lib/email/imap.ts`) : la passe de veille crée sa `PasseImap` (dans `depsReelles`, une par run, comme le budget
+    d'envoi ; import dynamique : imapflow reste hors du graphe statique) ; la relève automatique, l'approfondie, le pré-cochage et la capture
+    EMPRUNTENT sa connexion (`creerClientBoite` / `creerClientEnvoyes` : option `passe` ; `creerClientApprofondi` : 4e paramètre). Elle s'ouvre
+    au premier besoin (aucune étape ne lit la boîte : aucune connexion, comme avant), se ferme après la capture (étape `fermerConnexionImap`, avant
+    les envois et l'ingestion) et au plus tard en fin de passe (`finally` d'`executerVeille` : un socket ouvert retiendrait le processus).
+  - Un REFUS (ou une perte) ne se retente pas dans la passe : les étapes suivantes échouent aussitôt avec la même erreur (chacune le journalise
+    comme avant) ; la passe suivante, 15 min plus tard, réessaie ; les curseurs n'avancent qu'en cas de succès. Ce qui change donc, en cas
+    d'échec : les étapes restantes de CETTE passe attendent la suivante au lieu d'ouvrir chacune sa session.
+  - Le journal de la veille écrit « [veille] session IMAP ouverte — une seule pour toute la passe… », « … non ouverte — aucune nouvelle
+    tentative avant la passe suivante : <réponse complète de Gmail> » et « … de la passe fermée » ; le relevé de nuit les compte (une session par
+    passe) et écarte alors les traces des étapes de cette passe (releve_run, captures), qui ne sont plus des sessions.
+  - Sans `passe` — relève Gestion, bouton « Relever la boîte maintenant », CLI, scripts — : une connexion chacun, comme avant (épreuve).
+  - Le faux serveur local (`fauxServeurImap.fixture.ts`) accepte une liste de dossiers FACULTATIVE (dont « Sent ») ; sans elle, rien ne change.
+- Contrôles : voir § 6 (« Contrôles de la nuit du 14 au 15/12 »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1816,12 +1862,15 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (14/12/2026, après la mise en production de 21h46)
+### Dépôt (nuit du 14 au 15/12/2026)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`5f96cfc8`**.
-- `origin/main` = **`5f96cfc8`** : Arno a poussé le 14/12 les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés
-  au § 3), puis les a mis en production le même soir (§ 6, « Production »). Plus rien n'attend de mise en production.
-- Soit **1 commit en avance** sur `origin/main` : ce fichier.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`668bf3cc`** (la veille à une connexion IMAP par passe) et
+  **`07ecca39`** (le relevé de nuit de la boîte).
+- `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
+  le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
+  le soir (§ 6, « Production » : `5f96cfc8` en service).
+- Soit **3 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc` et ce fichier. **Rien n'est poussé ; `668bf3cc` (la veille à une connexion)
+  n'est PAS en production** — seule la recette l'a. `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2127,13 +2176,42 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   (`.captures/verif-build/2026-12-14-1222-*`) ; `tsconfig.json` et `next-env.d.ts` inchangés. `/admin/login` : 200 (18 894 octets), ni « Module not
   found » ni « Build Error ».
 
+### Contrôles de la nuit du 14 au 15/12 (`07ecca39` : le relevé de nuit ; `668bf3cc` : la veille à une connexion)
+
+- `07ecca39` : `npm test` vert sur l'arbre du commit : **2 183 fichiers, 31 943 réussis**, 21 ignorés ; 0 erreur de type. Épreuves :
+  `releveNuitBoite.test.ts` (23 : heures de Paris, passage à l'heure d'été compris, nuit 22h → 10h30 ; lecture des trois relevés ; état du Mac
+  d'après pmset ; bilan ; GARDE de lecture seule des deux scripts). Le script du serveur éprouvé de bout en bout avec un faux ssh et un faux sudo
+  (journal imité ; les deux lectures SQL sur la recette, en lecture seule) ; l'écoute de Mail éprouvée 2 min (arrêt seul à l'heure, 2e lancement
+  refusé). Fichiers d'essai effacés.
+- `668bf3cc` : `npm test` vert sur l'arbre final : **2 186 fichiers, 31 969 réussis**, 21 ignorés ; 0 erreur de type. Épreuves : `imapPasse.test.ts`
+  (10, faux imapflow : une instance, une ouverture, le LOGOUT à la fin ; les mêmes lectures dans le même ordre ; un refus jamais retenté ; une
+  perte → échec sans reconnexion ; aucune fuite d'écouteurs ; sans passe, comme avant), `imapPasseReelle.test.ts` (3, VRAIE imapflow face au faux
+  serveur local : 5 sessions → 1, les mêmes commandes de lecture vues du serveur, aucune connexion orpheline ; un refus demandé une seule fois),
+  `passeImapVeille.test.ts` (le branchement des quatre étapes ; sans passe, comme avant), `executerVeille.test.ts` (+3 : fermeture après la capture,
+  avant les envois, et en fin de passe ; échecs isolés), `releveNuitBoite.test.ts` (+3 : les nouvelles lignes du journal). Les gardes existantes
+  de `imap.ts` (relève Gestion : écouteurs, approfondie sans `surveiller`, socket toujours fermé) passent sans changement.
+- `npm run verif:build` **VERT** (Turbopack 54 s, webpack 78 s, migrations 9 s : `.captures/verif-build/2026-12-14-2239-*`) ; `/admin/login`
+  **200**, ni « Build Error » ni « Module not found ». Aucun itest lancé, aucune écriture en base, aucune commande ssh.
+
 ### Prochaine action immédiate
 
-Après la mise en production du 14/12 (21h46) :
-- **Suivi de la relève**, en lecture seule, lancé par Arno : **ce soir (14/12), puis demain matin (15/12)** — les refus de Gmail tombaient
-  surtout la nuit. Commande : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`.
-  Attendu (`docs/PLAN_CORRECTION_RELEVE_2026-12.md`, § 5) : une ligne « connexion IMAP : UNE seule » au démarrage, 48 à 50 passes par heure,
-  quelques ouvertures de session par jour au plus, aucun trou de plus de 10 minutes, plus d'alerte « Relève Gestion : aucune passe réussie ».
+Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
+- **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
+  nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
+  bandwidth limits », 9 « Connection not available », 8 trous de 16,8 à 46,8 min, 4 alertes de la surveillance, résolues).
+  **Demain matin (15/12), après 10h30**, en lecture seule, lancés par Arno :
+  ① `bash /Users/macbookprom4arnaud/sansvisavis/app/scripts/releve-nuit-boite.sh` — le relevé de nuit (`07ecca39`, une commande ssh) : qui a
+  interrogé la boîte cette nuit, heure par heure, et l'état du Mac à chaque refus ; il lit aussi l'écoute de Mail de la nuit ;
+  ② `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh` — le suivi de la relève.
+  Attendu de ② (`docs/PLAN_CORRECTION_RELEVE_2026-12.md`, § 5) : 48 à 50 passes par heure, quelques ouvertures de session par jour au plus,
+  aucun trou de plus de 10 minutes.
+- **L'écoute de Mail** (`scripts/releve-nuit-mail.sh`, lancée par l'agent) tourne depuis le 14/12 à 22h18 et s'arrête SEULE le 15/12 à 10h30 :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/scripts/releve-nuit-mail.sh --etat` pour la voir, `--arreter` pour l'arrêter avant. Ses 15
+  premières minutes (§ 3) : jusqu'à 2 453 commandes STATUS en une minute. À faire par Arno, sans outil : la liste des comptes Google de Mail
+  (Mail › Réglages › Comptes) et, dans Gmail, « Détails » en bas à droite (types d'accès — IMAP —, adresses et heures des derniers accès).
+- **La veille à UNE connexion IMAP par passe (`668bf3cc`) : en recette seulement.** Aucune migration, aucun réglage ; à mettre en production
+  quand Arno le décidera (de préférence de jour). Ensuite, le journal de `svav-veille` écrira « [veille] session IMAP ouverte », « … non
+  ouverte … : <réponse de Gmail> » et « … de la passe fermée », une fois par passe au plus, et le relevé de nuit les comptera.
 - **⚠️ Tunnel de recette à relancer** (le 14/12 au soir : `cloudflared` tourne, « readyConnections: 0 », le nom ne se résout plus) : tous les liens
   des mails de recette mènent à une erreur. À Arno de relancer le tunnel, puis la recette avec la nouvelle adresse : dans un terminal,
   `pkill -f 'cloudflared tunnel --no-autoupdate --url http://localhost:3000'; cloudflared tunnel --no-autoupdate --url http://localhost:3000`
