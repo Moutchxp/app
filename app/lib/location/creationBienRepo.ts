@@ -3,7 +3,7 @@ import { colonneExisteMemo } from './sondeLocation';
 import { sqlPersonneVivante } from '../gestion/personneVivanteSql';
 import { conditionCoordonneeVivante } from '../gestion/coordonneeVivante';
 import { normaliserTexte } from '../gestion/annuaire';
-import { estDoublon, phraseDoublon, type BienComparable } from './doublonBien';
+import { natureDoublon, phraseDoublon, type BienComparable, type NatureDoublon } from './doublonBien';
 import { verifierCoordonnees, type CoordonneeSaisie } from '../gestion/annuaireEdition';
 import { apresCreationPersonne, creerPersonne, creerPersonneDans, preparerPersonne, type ChampsPersonne, type PersonnePreparee } from '../gestion/annuaireEditionRepo';
 import type { Auteur } from '../gestion/gestes';
@@ -11,7 +11,7 @@ import { verifierAnnexesSaisies, verifierBienComplet, verifierComplements, type 
 import { verifierOrigineProprietaire, type OrigineProprietaire } from './origineProprietaire';
 
 export type { ComplementsFiche } from './bienComplet';
-import type { ChampsBien, Categorie } from './locationBien';
+import { categorieDuBien, type ChampsBien, type Categorie } from './locationBien';
 import { analyserTermePortefeuille, type ResultatPortefeuille } from './recherchePortefeuille';
 import { sqlBienDuPortefeuille, sqlDansPortefeuille } from './portefeuilleRepo';
 import type { Issue } from './locationRepo';
@@ -102,20 +102,32 @@ export function familleDisponible(): Promise<boolean> {
 class Refus extends Error {}
 
 /** Arno (21/10/2026) — « Ce bien semble déjà exister » : l'avertissement anti-doublon (jamais bloquant : « Créer quand même »). */
-export type IssueDoublon = { etat: 'doublon'; motif: string; data: { lotId: number; adresse: string | null; commune: string | null; etage: string | null; porte: string | null } };
-class DoublonTrouve extends Error { constructor(readonly bien: BienComparable & { id: number }) { super('doublon'); } }
+export type IssueDoublon = { etat: 'doublon'; motif: string; data: { lotId: number; adresse: string | null; commune: string | null; etage: string | null; porte: string | null;
+  /** 🔴🔴 (Arno, 15/12/2026) CERTAIN : refusé, sans « Créer quand même » ; sinon POSSIBLE (l'avertissement) */ certain: boolean; numLotCopro: string | null } };
+class DoublonTrouve extends Error { constructor(readonly bien: BienComparable & { id: number; nature: NatureDoublon }) { super('doublon'); } }
 
-/** Un bien EN PORTEFEUILLE d'un de ces propriétaires (titulaire, ou lien de copropriété en cours) qui serait le même (`estDoublon`). */
-export async function bienExistantPareil(q: RequeteTx, proprietaireIds: number[], nouveau: BienComparable): Promise<(BienComparable & { id: number }) | null> {
+/**
+ * Un bien EN PORTEFEUILLE d'un de ces propriétaires (titulaire, ou lien de copropriété en cours) qui serait le même (`natureDoublon`) : un doublon CERTAIN
+ * d'abord, sinon le premier POSSIBLE. La famille d'un bien importé sans catégorie : celle que dit sa nature WIPPIMMO (rien de connu : comparée à tout).
+ */
+export async function bienExistantPareil(q: RequeteTx, proprietaireIds: number[], nouveau: BienComparable)
+  : Promise<(BienComparable & { id: number; nature: NatureDoublon }) | null> {
   const sortie = (await colonneExisteMemo('gestion_annuaire_lot', 'sorti_portefeuille_le')) ? ' AND lo.sorti_portefeuille_le IS NULL' : '';
-  const { rows } = await q<{ id: string; adresse: string | null; commune: string | null; etage: string | null; porte: string | null; categorie: string | null }>(
-    `SELECT lo.id::text, lo.adresse, lo.commune, lo.etage, lo.porte, lo.categorie FROM gestion_annuaire_lot lo
+  const { rows } = await q<{ id: string; adresse: string | null; commune: string | null; etage: string | null; porte: string | null; categorie: string | null;
+    nature: string | null; type_bien: string | null; num_lot_copro: string | null }>(
+    `SELECT lo.id::text, lo.adresse, lo.commune, lo.etage, lo.porte, lo.categorie, lo.nature, lo.type_bien, lo.num_lot_copro::text AS num_lot_copro FROM gestion_annuaire_lot lo
       WHERE (lo.proprietaire_id = ANY($1::bigint[])
              OR lo.id IN (SELECT lp.lot_id FROM gestion_annuaire_lot_proprietaire lp WHERE lp.proprietaire_id = ANY($1::bigint[]) AND lp.jusqu_a IS NULL))
         AND lo.gestion_fin IS NULL${sortie}
       ORDER BY lo.id`, [proprietaireIds]);
-  const r = rows.find((x) => estDoublon(nouveau, x));
-  return r === undefined ? null : { ...r, id: Number(r.id) };
+  const biens = rows.map((x) => {
+    const importee = [x.nature, x.type_bien].some((t) => (t ?? '').trim() !== '');
+    const categorie = (x.categorie ?? '').trim() !== '' ? x.categorie : importee ? categorieDuBien({ categorie: null, nature: x.nature, typeBien: x.type_bien }) : null;
+    const b: BienComparable & { id: number } = { id: Number(x.id), adresse: x.adresse, commune: x.commune, etage: x.etage, porte: x.porte, categorie, numLotCopro: x.num_lot_copro };
+    return { ...b, nature: natureDoublon(nouveau, b) };
+  });
+  const r = biens.find((b) => b.nature === 'certain') ?? biens.find((b) => b.nature === 'possible');
+  return r === undefined || r.nature === null ? null : { ...r, nature: r.nature };
 }
 
 async function journaliser(q: RequeteTx, entite: 'annuaire' | 'annuaire_lot', id: number, action: string, commentaire: string, auteur: Auteur): Promise<void> {
@@ -520,6 +532,8 @@ async function creerBienInterne(s: SaisieBien & {
   const vivante = await sqlPersonneVivante('p');
   const portefeuille = await sqlDansPortefeuille('p');
   let cree: { logementId: number; annexes: number[] };
+  /** un doublon POSSIBLE passé par « Créer quand même » (journalisé sur le nouveau bien) */
+  let doublonConfirme: (BienComparable & { id: number; nature: NatureDoublon }) | null = null;
   let ids: number[] = v.proprietaireIds;
   try {
     cree = await withTransaction(async (q) => {
@@ -538,11 +552,12 @@ async function creerBienInterne(s: SaisieBien & {
         throw new Refus('Un propriétaire choisi n’existe plus, est archivé ou est sorti du portefeuille : retirez-le ou réactivez-le.');
       }
       /* 🔴 ANTI-DOUBLON (Arno, 21/10/2026) — APRÈS le verrou des propriétaires (FOR UPDATE ci-dessus) : deux envois simultanés pour
-         le même propriétaire passent l'un après l'autre, et le second voit le bien du premier. « Créer quand même » le saute. */
-      if (s.confirmeDoublon !== true) {
-        const existant = await bienExistantPareil(q, ids, { adresse: l.adresse, commune: l.commune, etage: l.etage, porte: l.porte, categorie: v.famille });
-        if (existant !== null) throw new DoublonTrouve(existant);
-      }
+         le même propriétaire passent l'un après l'autre, et le second voit le bien du premier. « Créer quand même » passe un doublon POSSIBLE ;
+         🔴🔴 (Arno, 15/12/2026, 14h10) « un contrôle qui EMPÊCHE d'en créer un nouveau (même propriétaire, même adresse normalisée, même lot/étage) » :
+         un doublon CERTAIN est refusé, même confirmé. */
+      const existant = await bienExistantPareil(q, ids, { adresse: l.adresse, commune: l.commune, etage: l.etage, porte: l.porte, categorie: v.famille, numLotCopro: l.numLotCopro });
+      if (existant !== null && (existant.nature === 'certain' || s.confirmeDoublon !== true)) throw new DoublonTrouve(existant);
+      doublonConfirme = existant;
       if (l.syndicId !== null) {
         const { rows: sy } = await q('SELECT 1 FROM gestion_syndic WHERE id = $1 AND supprime_le IS NULL', [l.syndicId]);
         if (sy.length === 0) throw new Refus('Ce syndic n’est pas (ou plus) un syndic connu de la Gestion.');
@@ -615,6 +630,11 @@ async function creerBienInterne(s: SaisieBien & {
         annexes.push(id);
         await rattacherAnnexeALaCopropriete(q, id, logementId, auteur); // 🔴 (28/11/2026) la copropriété de SON adresse (celle du logement, ou une autre)
       }
+      // 🔴🔴 (Arno, 15/12/2026) créé malgré l'avertissement « Ce bien semble déjà exister » : le journal du bien le dit, et nomme le bien existant
+      if (doublonConfirme !== null) {
+        await journaliser(q, 'annuaire_lot', logementId, 'location_bien_doublon_confirme',
+          `créé par « Créer quand même » malgré l'avertissement « Ce bien semble déjà exister » : bien ${doublonConfirme.id} (${phraseDoublon(doublonConfirme, doublonConfirme.nature)})`, auteur);
+      }
       await journaliser(q, 'annuaire_lot', logementId, 'location_bien_cree',
         `bien créé dans la Location (formulaire complet) : ${v.famille} + ${annexes.length} annexe(s), propriétaire(s) ${proprietaires.map((p) => p.id).join(', ')}`
         + `${avec390 ? `, bien en gestion : ${v.enGestion ? 'oui' : 'non'}` : ''}`
@@ -627,7 +647,8 @@ async function creerBienInterne(s: SaisieBien & {
     if (e instanceof MandatRefuse) return { etat: 'refus', motif: e.message };
     if (e instanceof Refus || e instanceof RefusDigicode) return { etat: 'refus', motif: e.message };
     if (e instanceof DoublonTrouve) {
-      return { etat: 'doublon', motif: phraseDoublon(e.bien), data: { lotId: e.bien.id, adresse: e.bien.adresse, commune: e.bien.commune, etage: e.bien.etage, porte: e.bien.porte } };
+      return { etat: 'doublon', motif: phraseDoublon(e.bien, e.bien.nature), data: { lotId: e.bien.id, adresse: e.bien.adresse, commune: e.bien.commune, etage: e.bien.etage,
+        porte: e.bien.porte, certain: e.bien.nature === 'certain', numLotCopro: e.bien.numLotCopro ?? null } };
     }
     throw e;
   }

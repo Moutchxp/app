@@ -122,4 +122,21 @@ describe('② anti-doublon', () => {
     expect(posts[1]).toMatchObject({ action: 'creer-bien', confirmeDoublon: true });
     expect(modale()?.getAttribute('data-modale-issue')).toBe('succes');
   });
+  /* 🔴🔴 (Arno, 15/12/2026, 14h10) « un contrôle qui empêche d'en créer un nouveau (même propriétaire, même adresse normalisée, même lot/étage) avec
+     avertissement à l'écran » */
+  it('🔴🔴 un doublon CERTAIN : « Ce bien existe déjà », rien n’est créé, et AUCUN « Créer quand même »', async () => {
+    reponseCreation = () => ({ ok: true, status: 200, json: async () => ({ etat: 'doublon', motif: 'Ce propriétaire a déjà ce bien : 25 Rue Henri Barbusse, GENNEVILLIERS (lot n° 7, étage 4, porte C43).',
+      data: { lotId: 436, adresse: '25 Rue Henri Barbusse', commune: 'GENNEVILLIERS', etage: '4', porte: 'C43', numLotCopro: '7', certain: true } }) }) as unknown as Response;
+    await act(async () => { root.render(createElement(CreationBien, { proprietairesInitiaux: [49] })); });
+    await calmer();
+    await parkingComplet();
+    await soumettre();
+    expect(modale()?.getAttribute('data-modale-issue')).toBe('attention');
+    expect(modale()?.querySelector('h2')?.textContent).toBe('⚠ Ce bien existe déjà');
+    expect(modale()?.textContent).toContain('Ce propriétaire a déjà ce bien : 25 Rue Henri Barbusse, GENNEVILLIERS (lot n° 7, étage 4, porte C43).');
+    expect(modale()?.textContent).toContain('Rien n’a été créé : un bien ne s’enregistre pas deux fois');
+    expect(modale()?.querySelector('[data-voir-bien-existant]')?.getAttribute('href')).toBe('/admin/location/bien/436');
+    expect(modale()?.querySelector('[data-creer-quand-meme]')).toBeNull();
+    expect(posts).toHaveLength(1);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { estDoublon, phraseDoublon } from './doublonBien';
+import { estDoublon, natureDoublon, phraseDoublon } from './doublonBien';
 import { etageDeLaSaisie, pastillesBien } from '../gestion/pastillesBien';
 
 vi.mock('server-only', () => ({}));
@@ -25,6 +25,49 @@ describe('estDoublon', () => {
     expect(phraseDoublon({ ...B, id: 436 })).toBe('Un bien de ce propriétaire existe déjà au 25 Rue Henri Barbusse, GENNEVILLIERS (étage 4, porte C43).');
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, 14h10) « quand je tape mon nom, j'ai maintenant 2 biens pour la même adresse alors que je n'ai qu'un seul bien à cette adresse […] ajoute
+   un contrôle qui empêche d'en créer un nouveau (même propriétaire, même adresse normalisée, même lot/étage) avec avertissement à l'écran ». LA CAUSE : un étage
+   inconnu sur le bien importé (lot 27) comptait comme une différence avec l'étage saisi (2) du bien créé le 05/12/2026 (lot 673). */
+describe('🔴🔴 (Arno, 15/12/2026) natureDoublon : CERTAIN (refusé), POSSIBLE (l’avertissement), ou un autre bien', () => {
+  const IMPORTE = { adresse: '7 avenue de l\'Union', commune: 'ASNIERES SUR SEINE', etage: null, porte: null, categorie: 'logement', numLotCopro: null };
+  const CREE = { adresse: '7 Avenue de l’Union', commune: 'ASNIÈRES-SUR-SEINE', etage: '2', porte: null, categorie: 'logement', numLotCopro: null };
+  const B = { adresse: '25 Rue Henri Barbusse', commune: 'GENNEVILLIERS', etage: '4', porte: 'C43', categorie: 'logement' };
+  it('LE CAS D’ARNO : le bien importé sans étage, le nouveau au 2e — doublon POSSIBLE (avant : rien n’était dit)', () => {
+    expect(natureDoublon(CREE, IMPORTE)).toBe('possible');
+    expect(estDoublon(CREE, IMPORTE)).toBe(true);
+    expect(phraseDoublon({ ...IMPORTE, id: 27 })).toBe('Un bien de ce propriétaire existe déjà au 7 avenue de l\'Union, ASNIERES SUR SEINE (ni étage, ni porte, ni lot connus).');
+  });
+  it('CERTAIN : le même n° de lot (connu des deux côtés), ou le même étage ET la même porte ; sa phrase', () => {
+    expect(natureDoublon({ ...CREE, numLotCopro: '12' }, { ...IMPORTE, numLotCopro: 'lot n° 12' })).toBe('certain');
+    expect(natureDoublon(B, { ...B, adresse: '25 rue Henri-Barbusse' })).toBe('certain');
+    expect(phraseDoublon({ ...B, numLotCopro: '7', id: 436 }, 'certain')).toBe('Ce propriétaire a déjà ce bien : 25 Rue Henri Barbusse, GENNEVILLIERS (lot n° 7, étage 4, porte C43).');
+  });
+  it('un AUTRE bien du même immeuble : un autre lot, un autre étage, une autre porte (connus des deux côtés) ; une autre famille ; un box est un parking', () => {
+    expect(natureDoublon({ ...CREE, numLotCopro: '12' }, { ...IMPORTE, numLotCopro: '13', etage: '2' })).toBeNull();
+    expect(natureDoublon(CREE, { ...IMPORTE, etage: '3' })).toBeNull();
+    expect(natureDoublon({ ...CREE, porte: 'A' }, { ...IMPORTE, porte: 'B' })).toBeNull();
+    expect(natureDoublon(CREE, { ...IMPORTE, categorie: 'parking' })).toBeNull();
+    expect(natureDoublon({ ...CREE, categorie: 'parking' }, { ...IMPORTE, categorie: 'box' })).toBe('possible');
+    expect(natureDoublon(CREE, { ...IMPORTE, categorie: null })).toBe('possible');
+  });
+});
+
+describe('🔴🔴 (Arno, 15/12/2026) bienExistantPareil : un CERTAIN d’abord ; la famille d’un bien importé, par sa nature', () => {
+  it('le certain l’emporte sur un possible ; un parking importé (« Garage ») n’est pas comparé à un logement', async () => {
+    vi.doMock('./sondeLocation', () => ({ colonneExisteMemo: async () => true }));
+    const { bienExistantPareil } = await import('./creationBienRepo');
+    const q = vi.fn(async () => ({ rows: [
+      { id: '20', adresse: '7 avenue de l\'Union', commune: 'ASNIERES SUR SEINE', etage: null, porte: null, categorie: null, nature: 'Parking', type_bien: 'Garage', num_lot_copro: null },
+      { id: '27', adresse: '7 avenue de l\'Union', commune: 'ASNIERES SUR SEINE', etage: null, porte: null, categorie: null, nature: 'Appartement', type_bien: 'Type 2', num_lot_copro: null },
+      { id: '30', adresse: '7 avenue de l\'Union', commune: 'ASNIERES SUR SEINE', etage: '2', porte: 'B', categorie: 'logement', nature: null, type_bien: null, num_lot_copro: null }], rowCount: 3 }));
+    const nouveau = { adresse: '7 Avenue de l’Union', commune: 'ASNIÈRES-SUR-SEINE', etage: '2', porte: 'B', categorie: 'logement' };
+    expect(await bienExistantPareil(q as never, [144], nouveau)).toMatchObject({ id: 30, nature: 'certain' });
+    expect(await bienExistantPareil(q as never, [144], { ...nouveau, porte: null })).toMatchObject({ id: 27, nature: 'possible' });
+    expect(await bienExistantPareil(q as never, [144], { ...nouveau, categorie: 'parking', etage: null, porte: null })).toMatchObject({ id: 20, nature: 'possible' });
+  });
+});
+
 
 describe('pastilles d’un bien créé dans la Location (sans nature ni type WIPPIMMO)', () => {
   it('le logement : « Logement · 1 pièce · 4e étage » ; sa cave : « Cave · Étage -2 » — plus jamais deux cartes muettes', () => {

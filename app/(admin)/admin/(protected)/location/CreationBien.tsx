@@ -367,7 +367,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
      gestes suivants ; échec : quoi, pourquoi, quoi faire). `enCours` interdit le double clic (avant même le rendu suivant) ;
      `enregistre` : le bien est créé — le bouton ne le recrée jamais. */
   const [issue, setIssue] = useState<{ sorte: 'succes'; cible: string; notes: string[]; suite?: string; envoiPhrase?: string } | { sorte: 'erreur'; cause: CauseEchec; motif: string | null }
-    | { sorte: 'selection' } | { sorte: 'doublon'; motif: string; lotId: number }
+    | { sorte: 'selection' } | { sorte: 'doublon'; motif: string; lotId: number; certain: boolean }
     // « Modifier » la fiche (Arno, 23/10/2026) : contre-validation, succès, version dépassée, abandon de la saisie.
     | { sorte: 'contre'; changements: ChangementFiche[]; notes: string[]; confirmeOccupation: boolean }
     // `puisDemande` (14/12/2026) : l'enregistrement demandé avant « Faire une demande de complément propriétaire » — la fenêtre mène à la demande
@@ -1242,8 +1242,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       return;
     }
     if (r.etat === 'doublon') {
-      const d = r.data as { lotId?: number } | undefined;
-      setIssue({ sorte: 'doublon', motif: r.motif ?? 'Un bien pareil existe déjà pour ce propriétaire.', lotId: Number(d?.lotId) });
+      // 🔴🔴 (Arno, 15/12/2026, 14h10) CERTAIN (même lot, ou même étage et même porte) : refusé, sans « Créer quand même » ; POSSIBLE : l'avertissement
+      const d = r.data as { lotId?: number; certain?: boolean } | undefined;
+      setIssue({ sorte: 'doublon', motif: r.motif ?? 'Un bien pareil existe déjà pour ce propriétaire.', lotId: Number(d?.lotId), certain: d?.certain === true });
       return;
     }
     // 🔴🔴 (Arno, 13/12/2026) un copropriétaire non client en doublon, vu par le serveur à l'enregistrement : rien n'est créé — le comparatif s'ouvre
@@ -1971,6 +1972,15 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       ) : issue.sorte === 'mandat' ? (
         <FenetreMandatPartage motif={issue.motif} onCorriger={() => { setIssue(null); focusMandat(); }}
           onConfirmer={() => { const o = issue.options; setIssue(null); void enregistrer({ ...o, confirmeMandat: true }); }} />
+      ) : issue.sorte === 'doublon' && issue.certain ? (
+        /* 🔴🔴 (Arno, 15/12/2026, 14h10) « un contrôle qui empêche d'en créer un nouveau (même propriétaire, même adresse normalisée, même lot/étage) avec
+            avertissement à l'écran » : rien n'est créé, et rien ne permet de le créer quand même */
+        <ModaleIssue sorte="attention" titre="Ce bien existe déjà" onFermer={() => setIssue(null)}
+          notes={[issue.motif, 'Rien n’a été créé : un bien ne s’enregistre pas deux fois (même propriétaire, même adresse, même lot ou même étage et porte). Ouvrez le bien existant pour le compléter.']}
+          actions={[
+            { libelle: 'Voir le bien existant', href: `/admin/location/bien/${issue.lotId}`, principal: true, repere: 'voir-bien-existant' },
+            { libelle: 'Fermer', onClick: () => setIssue(null), repere: 'fermer-issue' },
+          ]} />
       ) : issue.sorte === 'doublon' ? (
         <ModaleIssue sorte="attention" titre="Ce bien semble déjà exister" onFermer={() => setIssue(null)}
           notes={[issue.motif, 'Rien n’a été créé. Vérifiez le bien existant, ou créez-le quand même s’il s’agit bien d’un autre bien.']}
