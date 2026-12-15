@@ -17,7 +17,7 @@ import { clesDemandables, descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_
   type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, demandablesEnBase, identites, journaliser, lireLot, lireRythme } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes, restants, SQL_CLES_OBTENUES } from './traitementRepo';
-import { etatRempliAgence, EVENEMENTS_SAISIE_AGENCE, type EtatRempliAgence } from './resteADemander';
+import { artefactDeRubriqueRetiree, etatRempliAgence, EVENEMENTS_SAISIE_AGENCE, type EtatRempliAgence } from './resteADemander';
 import { ecrireAnnexe, viderAnnexe } from './annexesRepo';
 import { raisonNonVidable, saisieVide } from './vider';
 import { realignerBatimentDuBien } from '../../gestion/digicodesBienRepo';
@@ -250,10 +250,15 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   // 🔴🔴 (Arno, 15/12/2026, après-midi) « Complété par l'agence » : seulement une VRAIE saisie de l'agence (journalisée), ou une rubrique que la fiche règle ;
   //    sinon « Demandé » / « Non demandé » (l'état gardé en base n'est pas modifié : il est relu)
   await Promise.all(demandes.map(async (d) => {
-    const suspects = d.champs.filter((c) => c.etat === 'rempli_agence' && (c.valeurProprietaire ?? null) === null);
-    if (suspects.length === 0) return;
+    const suspects0 = d.champs.filter((c) => c.etat === 'rempli_agence' && (c.valeurProprietaire ?? null) === null);
+    if (suspects0.length === 0) return;
     const saisies = new Set(jo.filter((x) => Number(x.d) === d.id && (EVENEMENTS_SAISIE_AGENCE as readonly string[]).includes(String(x.evenement)))
       .map((x) => String((x.detail as Record<string, unknown> | null)?.cle ?? '')));
+    // 🔴🔴 (Arno, 15/12/2026, 23h52) une rubrique RETIRÉE posée « remplie par l'agence » par la minuterie, sans saisie : elle ne se montre pas (jamais un faux
+    //    « Complété par l'agence ») — une valeur reçue, ou une vraie saisie de l'agence, reste lisible
+    d.champs = d.champs.filter((c) => !artefactDeRubriqueRetiree({ retiree: estRetiree(c.cle), etat: c.etat, valeurProprietaire: c.valeurProprietaire, saisieParLAgence: saisies.has(c.cle) }));
+    const suspects = suspects0.filter((c) => d.champs.includes(c));
+    if (suspects.length === 0) return;
     const aVerifier = suspects.filter((c) => !saisies.has(c.cle)).map((c) => c.cle);
     const reste = aVerifier.length === 0 ? new Set<string>()
       : new Set(await restants({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: aVerifier }).catch(() => [] as string[]));

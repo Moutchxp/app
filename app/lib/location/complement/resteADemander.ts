@@ -68,5 +68,13 @@ export function etatRempliAgence(o: { saisieParLAgence: boolean; restante: boole
   if (o.saisieParLAgence || !o.restante) return 'agence';
   return o.demandee ? 'demande' : 'non_demande';
 }
+/**
+ * 🔴🔴 (Arno, 15/12/2026, 23h52 — demande n° 2 de la production : « Décompte : exercice concerné », « Complété par l'agence », « — ») une rubrique RETIRÉE que
+ * la minuterie a posée « remplie par l'agence » SANS aucune saisie (ni valeur du propriétaire, ni « Compléter » / « Modifier » journalisé) : rien n'a été
+ * reçu ni saisi — elle ne se montre pas, comme une rubrique retirée encore « demandée ». L'état gardé en base n'est pas modifié : il est relu. PUR.
+ */
+export function artefactDeRubriqueRetiree(o: { retiree: boolean; etat: string; valeurProprietaire?: string | null; saisieParLAgence: boolean }): boolean {
+  return o.retiree && o.etat === 'rempli_agence' && (o.valeurProprietaire ?? null) === null && !o.saisieParLAgence;
+}
 /** Les événements du journal d'une VRAIE saisie de l'agence (leur `detail.cle` est la rubrique). */
 export const EVENEMENTS_SAISIE_AGENCE = ['completer_agence', 'modifier_agence'] as const;

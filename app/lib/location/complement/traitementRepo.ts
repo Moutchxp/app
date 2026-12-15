@@ -23,7 +23,7 @@ import { chargerConfigGestion } from '../../gestion/config';
 import { journaliser as journaliserBien } from '../encartBienRepo';
 import { DPE_NON_SOUMIS } from '../bienComplet';
 import { momentParis } from '../alerteVingt';
-import { coproprieteNon, descripteur, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
+import { coproprieteNon, descripteur, estRetiree, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
 import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
@@ -435,8 +435,10 @@ export async function reclasserDemandesOuvertes(filtre: { lotId?: number; demand
   for (const d of rows) {
     const reste = await restants(d);
     // les champs remplis par l'agence (hors réponse du propriétaire) gardent leur origine
+    // 🔴🔴 (Arno, 15/12/2026, 23h52 — demande n° 2 de la production) une rubrique RETIRÉE (l'« exercice concerné ») n'est jamais « restante » : elle n'est pas
+    //    pour autant remplie par l'agence — CE QU'IL Y AVAIT : la minuterie la posait « rempli_agence », et le suivi la disait « Complété par l'agence », « — »
     await query(`UPDATE location_complement_champ SET etat = 'rempli_agence', origine = 'agence', rempli_le = now(), rempli_par_libelle = $3
-      WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, reste, auteur.libelle]);
+      WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, [...reste, ...d.champs.filter((c) => estRetiree(c))], auteur.libelle]);
     // 🔴 (05/12/2026, point 4) plus rien à DEMANDER (les valeurs « À valider » restent à valider, badge à l'appui) → « Retour complet »
     if ((await aDemanderEncore(d)).length > 0) continue;
     // 🔴🔴 (Arno, 15/12/2026) un écart de date d'AGO à trancher : la demande attend la décision de l'agence (jamais « Retour complet » avant)
