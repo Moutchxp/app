@@ -19,6 +19,7 @@ import { envoyerMailComplement, signatureGestion, type IssueMail, type MailCompl
 import { genererJeton } from './jeton';
 import { noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
 import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
+import { identificationDuBien, noterBienPublic } from './identificationBienRepo';
 import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from './mails';
 import { complementDisponible } from './publicRepo';
 import { CIVILITES_CHOIX, sorteCivilite } from './style';
@@ -361,6 +362,8 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   // 4. La demande, ses champs, son jeton (empreinte seule) — dans une transaction.
   // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO CONNUES de la copropriété, pré-remplies sur la page du propriétaire (aucune connue : champs vides)
   const preRempli = await preRemplissageAgo(lot?.id ?? null, champs).catch(() => null);
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié (type, étage, lot, porte, annexes, locataire en place) : au mail, et gardé pour la page
+  const bien = lot === null ? null : await identificationDuBien(lot.id).catch(() => null);
   const { jeton, empreinte } = genererJeton();
   const { demandeId, jetonId } = await withTransaction(async (q) => {
     const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_demande (lot_id, proprietaire_id, destinataire_email, public_adresse, public_prenom, public_nom,
@@ -371,6 +374,7 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
     const id = Number(rows[0]!.id);
     for (const c of champs) await q('INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2)', [id, c]);
     await noterPreRemplissage(q, id, preRempli);
+    await noterBienPublic(q, id, bien);
     const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
       [id, empreinte, VALIDITE_JOURS]);
     // 🔴 (Arno, 14/12/2026) la provenance : notée seulement pour les deux nouvelles portes (la fin d'une saisie garde son journal d'avant)
@@ -385,7 +389,7 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   const envoyer = deps.envoyer ?? ((m: MailComplement) => envoyerMailComplement(m));
   const { lien, lienArret } = liensPublics(jeton);
   const donnees: DonneesMailDemande = { prenom: p!.prenom, nom: p!.nom, civilite: p!.civilite ?? null, adresse: lot?.adresse ?? null, cles: champs, lien, lienArret, messagePerso: message, relance: 0,
-    famille: lot?.etat.famille ?? null };
+    famille: lot?.etat.famille ?? null, bien };
   const mailDemande: MailComplement = { a: [email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) };
   const r = await envoyer(mailDemande);
   // 🔴 (Arno, 14/12/2026) le mail est gardé TEL QU'IL EST PARTI pour l'historique du bien ; le journal cite la ligne (`detail.mail`)

@@ -15,7 +15,7 @@ import { descripteur, libelleComplet, validerCommentaire, validerReponse } from 
 import { adressesDepuisReponse, urlRechercheAdresse, type AdresseOfficielle } from '../../../components/adresse/adresseOfficielle';
 import { adresseDepuisBan } from '../../gestion/saisieFiche';
 import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
-import { contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, valeursPublic, type ContactGestion,
+import { bienPublic, contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, valeursPublic, type ContactGestion,
   type LecturePublique, type PieceDeposee } from './publicRepo';
 import { decompteLaisseTelQuel } from './ecartAgo';
 import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeClose, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
@@ -54,6 +54,8 @@ export interface DepsPage {
   apresEchec?: () => Promise<void>;
   /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO CONNUES de la copropriété, pré-remplies dans leurs champs (565) ; absente : aucun pré-remplissage. */
   valeurs?: typeof valeursPublic;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié, après l'adresse (567) ; absent : l'adresse seule. */
+  bien?: typeof bienPublic;
 }
 
 const aujourdhuiParis = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
@@ -74,6 +76,7 @@ export const DEPS_PAR_DEFAUT: DepsPage = {
   statut: statutPublic,
   contact: contactPublic,
   valeurs: valeursPublic,
+  bien: bienPublic,
   // Le signalement INTERNE (connexion normale, mail de gestion@ à gestion@) — un échec est repris par la passe suivante de la minuterie.
   apresEchec: async () => {
     const m = await import('./echecsEnvoiRepo').catch(() => null);
@@ -239,7 +242,9 @@ const avecPieces = async (deps: DepsPage): Promise<boolean> => (deps.piecesDispo
 /** 🔴🔴 (Arno, 15/12/2026) la lecture du lien, avec les dates d'AGO connues à pré-remplir (jamais d'exception : sans elles, les champs restent vides). */
 async function avecPreRemplies(deps: DepsPage, empreinte: Buffer, l: LecturePublique): Promise<LecturePublique> {
   const pre = deps.valeurs === undefined ? null : await deps.valeurs(empreinte).catch(() => null);
-  return pre === null ? l : { ...l, preRemplies: pre };
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié (seulement ce qui est connu)
+  const bien = deps.bien === undefined ? null : await deps.bien(empreinte).catch(() => null);
+  return { ...l, ...(pre === null ? {} : { preRemplies: pre }), ...(bien === null ? {} : { bien }) };
 }
 
 export async function afficher(req: Request, jeton: string, deps: DepsPage = DEPS_PAR_DEFAUT): Promise<Response> {
@@ -403,9 +408,11 @@ export async function afficherArret(req: Request, jeton: string, deps: DepsPage 
     if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ipDe(req)));
     // 🔴🔴 (Arno, 05/12/2026) ce qui manque ENCORE (les intitulés seulement) ; l'adresse du bien et la salutation, rien d'autre de notre base
     const cles = deps.manquants === undefined ? [] : (await deps.manquants(empreinte).catch(() => null)) ?? [];
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié, après l'adresse (seulement ce qui est connu)
+    const bien = deps.bien === undefined ? null : await deps.bien(empreinte).catch(() => null);
     return auPlusTot(debut, deps, html(pageArret({ action: chemin(jeton, true), csrf: signerCsrf(empreinte, deps.maintenant()), lienSaisie: chemin(jeton),
       manquants: cles.filter((c) => descripteur(c) !== undefined).map((c) => libelleComplet(c)), salutation: { prenom: l.prenom, nom: l.nom, civilite: l.civilite ?? null },
-      adresse: l.adresse }), 200));
+      adresse: l.adresse, bien }), 200));
   } catch (e) {
     console.error('[complement] page publique (arrêt)', (e as Error)?.message);
     return auPlusTot(debut, deps, neutre());

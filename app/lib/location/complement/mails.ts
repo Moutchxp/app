@@ -6,6 +6,7 @@
  * La COPIE au collaborateur : rendu identique, lien DÉSACTIVÉ, bandeau « Copie pour contrôle — lien désactivé ».
  * L'accusé de réception au propriétaire ; la notification au collaborateur (gestion@ en copie, sauf pour une réponse : `destinatairesNotification`).
  */
+import { adresseEtBien } from './identificationBien';
 import { descripteur, estRetiree, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
 import type { Famille } from '../bienComplet';
 import { echapper, salutation } from './style';
@@ -51,6 +52,8 @@ export interface DonneesMailDemande {
   /** 🔴 (Arno, 05/12/2026) la famille du bien : l'intitulé de son encart (« Logement loué », « Local loué », « Parking loué ») */
   famille?: Famille | null;
   copieControle?: boolean;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié (type, étage, lot, porte, annexes, locataire en place — seulement ce qui est connu) */
+  bien?: string | null;
 }
 
 export function objetDemande(d: Pick<DonneesMailDemande, 'adresse' | 'relance' | 'copieControle'>): string {
@@ -69,7 +72,7 @@ export function paragraphesDemande(d: DonneesMailDemande): { avant: string[]; ru
     salutation(d),
     ...(d.relance > 0 ? [PHRASE_RAPPEL_SANS_REPONSE] : []),
     d.adresse !== null
-      ? `Afin de disposer d’un dossier complet et de gérer au mieux le bien situé ${d.adresse} que vous nous avez confié, nous aurions besoin de quelques informations complémentaires :`
+      ? `Afin de disposer d’un dossier complet et de gérer au mieux le bien situé ${adresseEtBien(d.adresse, d.bien)} que vous nous avez confié, nous aurions besoin de quelques informations complémentaires :`
       : 'Afin de disposer d’un dossier complet et de vous accompagner au mieux, nous aurions besoin de quelques informations complémentaires :',
   ];
   return { avant, rubriques: lignesRubriques(d.cles, undefined, d.famille ?? null), apres: apresDemande(d) };
@@ -132,10 +135,10 @@ export function htmlDemande(d: DonneesMailDemande, signatureHtml: string): strin
 
 /* ══ L'ACCUSÉ DE RÉCEPTION (au propriétaire) — sans aucune valeur ══════════════════════════════════════════════════════════════════════════ */
 
-export function mailAccuse(d: { prenom: string | null; nom: string; civilite?: string | null; adresse: string | null }, signatureHtml: string): { objet: string; texte: string; html: string } {
+export function mailAccuse(d: { prenom: string | null; nom: string; civilite?: string | null; adresse: string | null; bien?: string | null }, signatureHtml: string): { objet: string; texte: string; html: string } {
   const lignes = [
     salutation(d),
-    d.adresse !== null ? `Nous avons bien reçu les informations que vous nous avez transmises pour le bien situé ${d.adresse}. Merci pour votre retour.`
+    d.adresse !== null ? `Nous avons bien reçu les informations que vous nous avez transmises pour le bien situé ${adresseEtBien(d.adresse, d.bien)}. Merci pour votre retour.`
       : 'Nous avons bien reçu les informations que vous nous avez transmises. Merci pour votre retour.',
     'Votre gestionnaire les reprend dans votre dossier et reviendra vers vous si besoin.',
     'Nous restons à votre disposition pour toute question.',

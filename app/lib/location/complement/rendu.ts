@@ -406,6 +406,8 @@ export interface DonneesFormulaire {
   saisie?: Saisie; commentaire?: string;
   /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues de la copropriété, pré-remplies (une saisie du propriétaire, même vidée, l'emporte) */
   preRemplies?: Readonly<Record<string, string>> | null;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié (type, étage, lot, porte, annexes, locataire en place), après l'adresse */
+  bien?: string | null;
   /** un message en tête (valeur refusée, page trop ancienne) */
   alerte?: string | null;
   /** 🔴 (Arno, 14/12/2026) les pièces jointes sont en service (la 559) : un champ « fichier » sous chaque information qui en accepte une */
@@ -453,7 +455,7 @@ export function pageFormulaire(d: DonneesFormulaire): string {
   const blocs = rubriquesParBloc(d.champs, d.famille ?? null);
   const numero = (i: number): string => `<span class="cpl-pastille" aria-hidden="true">${i + 1}</span>`;
   const accueil = `<section class="cpl-accueil"><p>${echapper(salutation(d))}</p>`
-    + (d.adresse !== null ? `<p>Pour tenir à jour le dossier du bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>`
+    + (d.adresse !== null ? `<p>Pour tenir à jour le dossier du bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>${d.bien ? ` <span class="cpl-bien-detail" data-bien-detail>(${echapper(d.bien)})</span>` : ''}, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>`
       : '<p>Pour tenir à jour votre dossier, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>')
     // 🔴🔴 (Arno, 05/12/2026) le texte INCITATIF, exactement (les champs restent facultatifs techniquement : rien ne bloque l'envoi)
     + `<p>${echapper(TEXTE_INCITATIF)}</p></section>`;
@@ -572,11 +574,11 @@ export const PHRASE_DOSSIER_COMPLET = 'Un dossier complet nous permet de gérer 
 export const MOT_CONFIRMER_ARRET = 'Confirmer l’arrêt des rappels';
 export const MOT_COMPLETER_DOSSIER = 'Compléter mon dossier maintenant';
 export function pageArret(d: { action: string; csrf: string; lienSaisie?: string | null; manquants?: readonly string[];
-  salutation?: { prenom: string | null; nom: string; civilite?: string | null } | null; adresse?: string | null }): string {
+  salutation?: { prenom: string | null; nom: string; civilite?: string | null } | null; adresse?: string | null; bien?: string | null }): string {
   const manquants = d.manquants ?? [];
   const accueil = '<section class="cpl-accueil">'
     + (d.salutation ? `<p>${echapper(salutation(d.salutation))}</p>` : '')
-    + `<p>Vous ne souhaitez plus recevoir de rappel pour ${d.adresse ? `le bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>` : 'cette demande'} ?</p>`
+    + `<p>Vous ne souhaitez plus recevoir de rappel pour ${d.adresse ? `le bien situé <span class="cpl-bien">${echapper(d.adresse)}</span>${d.bien ? ` <span class="cpl-bien-detail" data-bien-detail>(${echapper(d.bien)})</span>` : ''}` : 'cette demande'} ?</p>`
     + (manquants.length > 0 ? `<p>Il nous manque encore les informations suivantes :</p><ul class="cpl-manquants" data-manquants>${manquants.map((m) => `<li>${echapper(m)}</li>`).join('')}</ul>`
       + `<p>${echapper(PHRASE_DOSSIER_COMPLET)}</p>` : '')
     + '<p>Votre gestionnaire sera prévenu de votre choix.</p></section>';

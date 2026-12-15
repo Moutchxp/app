@@ -61,7 +61,7 @@ export async function locatairesEnAttenteDeRestitution(lotId: number): Promise<L
   if (!(await colonneExisteMemo('gestion_location_sortie_validee', 'retenue_20'))) return [];
   const avec513 = await restitutionVingtDisponible();
   const { rows } = await query<{ date_sortie: string; noms: string[] | null }>(`SELECT s.date_sortie::text AS date_sortie,
-      (SELECT array_agg(l.nom ORDER BY l.nom_normalise) FROM gestion_annuaire_occupation o JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
+      (SELECT array_agg(concat_ws(' ', nullif(btrim(l.nom), ''), nullif(btrim(l.prenom), '')) ORDER BY l.nom_normalise) FROM gestion_annuaire_occupation o JOIN gestion_annuaire_locataire l ON l.id = o.locataire_id
         WHERE o.id = ANY(s.occupation_ids)) AS noms
       FROM gestion_location_sortie_validee s
      WHERE s.lot_id = $1 AND s.retenue_20
@@ -86,6 +86,8 @@ export const DEPS_ADDOC: DepsAddoc = {
   adresse: adresseAddoc,
   signature: () => signatureGestion(),
   classer: async (o) => (await import('./boiteGestionRepo')).classerSurLeBien(o),
+  // 🔴🔴 (Arno, 15/12/2026, après-midi, point 8) le bien identifié : type, étage, lot, porte, annexes, locataire en place — seulement ce qui est connu
+  detail: async (lotId) => (await import('./identificationBienRepo')).identificationDuBien(lotId),
 };
 
 export type IssueAddoc = { etat: 'envoye'; fichiers: number; mails: number } | { etat: 'echec'; motif: string } | { etat: 'rien'; motif: string };

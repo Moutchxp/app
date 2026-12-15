@@ -44,7 +44,9 @@ export const complementDisponible = (): boolean => lePool() !== null;
 
 export interface LecturePublique { adresse: string | null; prenom: string | null; nom: string; champs: string[]; civilite?: string | null; famille?: 'logement' | 'local' | 'parking' | null;
   /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues de la copropriété, pré-remplies dans leurs champs (565) */
-  preRemplies?: Readonly<Record<string, string>> | null }
+  preRemplies?: Readonly<Record<string, string>> | null;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié (type, étage, lot, porte, annexes, locataire en place), après l'adresse (567) */
+  bien?: string | null }
 /** 🔴🔴 (Arno, 14/12/2026) une pièce jointe déjà posée sur le stockage : ce que la base en garde (jamais le fichier). */
 export interface PieceDeposee { cle: string; nom: string; type: string; taille: number; empreinte: string; cle_stockage: string }
 /**
@@ -169,7 +171,22 @@ export function fonctionsPubliques(connexion: () => RequetePublique | null) {
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
     return rows[0]?.ok === true;
   };
-  return { lire, deposer, deposerAvecPieces, journaliser, statut, contact, manquants, pieces, valeurs };
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié, gardé sur la demande quand le lien part (567) — pour un lien VALABLE seulement. Sans la 567, ou en cas
+   * de doute : rien (la page dit l'adresse seule, comme avant).
+   */
+  const bien = async (empreinte: Buffer): Promise<string | null> => {
+    const q = connexion();
+    if (q === null) return null;
+    try {
+      const { rows } = await q('SELECT public.complement_public_bien($1) AS b', [empreinte]);
+      const b = rows[0]?.b;
+      return typeof b === 'string' && b.trim() !== '' ? b.trim().slice(0, 1000) : null;
+    } catch {
+      return null;
+    }
+  };
+  return { lire, deposer, deposerAvecPieces, journaliser, statut, contact, manquants, pieces, valeurs, bien };
 }
 
 const parDefaut = fonctionsPubliques(parLePool);
@@ -181,6 +198,7 @@ export const statutPublic = parDefaut.statut;
 export const contactPublic = parDefaut.contact;
 export const manquantsPublic = parDefaut.manquants;
 export const valeursPublic = parDefaut.valeurs;
+export const bienPublic = parDefaut.bien;
 /** Mémorisé quand c'est oui (la 559 ne se retire pas). */
 let piecesOui = false;
 export async function piecesDisponibles(): Promise<boolean> {

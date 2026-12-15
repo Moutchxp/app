@@ -27,6 +27,7 @@ import { coproprieteNon, descripteur, libelleComplet, lireCleAnnexe, SUFFIXE_AUC
 import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
 import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
+import { identificationDuBien, noterBienPublic } from './identificationBienRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
@@ -360,7 +361,9 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   });
   // 6. Accusé au propriétaire.
   const sig = await (deps.signature ?? signatureGestion)();
-  const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) le bien identifié (seulement ce qui est connu)
+  const bienA = d.lot_id === null ? null : await identificationDuBien(d.lot_id).catch(() => null);
+  const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, bien: bienA }, sig);
   const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
   const ra = await (deps.envoyer ?? envoyerMailComplement)(mailA);
   const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, ra);
@@ -396,7 +399,8 @@ export async function renvoyerMailsEnEchec(deps: DepsTraitement = {}): Promise<{
     if (d === undefined) continue;
     if (r.evenement === 'mail_accuse') {
       const sig = await (deps.signature ?? signatureGestion)();
-      const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse }, sig);
+      const bienA = d.lot_id === null ? null : await identificationDuBien(d.lot_id).catch(() => null);
+      const a = mailAccuse({ prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, bien: bienA }, sig);
       const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
       const x = await (deps.envoyer ?? envoyerMailComplement)(mailA);
       const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, x);
@@ -486,8 +490,9 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     if (await ecartEnAttente(d.id)) return { etat: 'refus', motif: 'Rien à redemander : une date d’AGO modifiée par le propriétaire reste à trancher dans le suivi (« Confirmer la nouvelle date » ou « Ignorer »).' };
     await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' };
   }
-  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues À CE JOUR, pré-remplies sur la page du nouveau lien
+  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues À CE JOUR, pré-remplies sur la page du nouveau lien ; (après-midi) le bien identifié à ce jour
   const preRempli = await preRemplissageAgo(d.lot_id, reste).catch(() => null);
+  const bien = d.lot_id === null ? null : await identificationDuBien(d.lot_id).catch(() => null);
   const { jeton, empreinte } = genererJeton();
   const rang = d.relances_faites + 1;
   const jetonId = await withTransaction(async (q) => {
@@ -498,6 +503,7 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     // la page ne montre plus que ce qui manque encore
     await q(`UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1`, [d.id, reste]);
     await noterPreRemplissage(q, d.id, preRempli);
+    await noterBienPublic(q, d.id, bien);
     return Number(rows[0]!.id);
   });
   const { lien, lienArret } = liensPublics(jeton);
@@ -515,7 +521,7 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     if (f !== null) { d.public_famille = f; await query('UPDATE location_complement_demande SET public_famille = $2 WHERE id = $1 AND public_famille IS NULL', [d.id, f]); }
   }
   const donnees = { prenom: d.public_prenom, nom: d.public_nom, civilite: d.public_civilite, adresse: d.public_adresse, cles: reste, lien, lienArret, messagePerso: d.message_perso, relance: rang, apresReponse,
-    famille: d.public_famille };
+    famille: d.public_famille, bien };
   const mail: MailComplement = { a: [d.destinataire_email], objet: objetDemande(donnees), texte: texteDemande(donnees), html: htmlDemande(donnees, sig) };
   const r = await (deps.envoyer ?? envoyerMailComplement)(mail);
   const garde = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: deps.redemande === true ? 'redemande' : 'relance', auteur }, mail, r);
