@@ -1646,6 +1646,62 @@ peut donc de notre côté ignorer cette date si besoin, ou la confirmer et écra
   0 demande, 0 AG, 0 ligne de journal laissée). À l'écran, serveur JETABLE (3100, écritures réelles refusées, effacé ensuite ; lectures du suivi et de
   l'historique remplacées au vol par des demandes FICTIVES 999301/999302, aucune requête d'écriture) : `3-ecran-point2.sortie.txt` **25 OK** ; rendu
   réel de la page et du récapitulatif : `p2-*`.
+- **Les quatre questions ci-dessus sont RÉPONDUES par Arno** (15/12, 12h00) et appliquées par `a00377ad` (section suivante, point 0).
+
+### 15/12/2026, après-midi — Compléments propriétaires : compteur, recherche, états, pièces manquantes, mails classés et pièces jointes, envoi à Addoc, bien identifié (Location, recette)
+
+Arno (15/12, 12h00), mot pour mot (extraits) : « je voudrais que "Sollicités au total" soit renommé "Sollicité en cours" » ; « j'ai l'impression que le
+moteur de recherche ne fonctionne pas » ; « Pourquoi j'ai des champs qui sont indiqués comme "remplis par l'agence" en cartouche vert alors qu'il n'y a
+aucune information en base et rien n'a été saisi ? » ; « Supprimer le cartouche vert […], c'est une note interne » ; « L'ensemble des échanges/relances
+doivent se retrouver dans les historiques mails du bien concerné » ; « il faut envoyer immédiatement ce document à Addoc gestion » ; « Lorsque l'on
+indique l'adresse du bien, ajouter le type de bien, l'étage, le numéro de lot et de porte (du logement principal), les annexes, le nom du locataire
+actuellement en place s'il y en a un (uniquement les informations dont nous disposons, ne pas inventer). »
+
+- **Étape 0 (lecture seule, recette ; `.captures/complements-dec15/0-etape0-lecture-seule.sortie.txt`)** : (a) le faux « Complété par l'agence » :
+  l'état `rempli_agence` était posé aussi par les passes automatiques (« Relances automatiques », reclassement d'une rubrique qui ne « restait » plus à
+  demander) et à la reprise d'une réponse — sans aucune saisie de l'agence (ni `completer_agence` ni `modifier_agence` pour la rubrique) ; la demande
+  n° 2 n'existe pas en recette (c'est la production) ; (b) la recherche relisait le serveur à chaque touche (`q=`) et la liste repassait par
+  « chargement » : le champ perdait le focus ; (c) des mails d'une demande, seul le récapitulatif était classé sur le bien (demande, copie, accusé,
+  notification : 0 en recette) ; (d) la case « 20 % retenus » est `gestion_location_sortie_validee.retenue_20` (40 sorties sur 40 en recette) ; la
+  restitution réglée existe (513 : `gestion_location_restitution_vingt`, `faite` 5, `annulee` 3).
+- **`a00377ad`** — (point 0, réponses d'Arno aux questions du midi) « Valider » retiré des lignes en écart (restent « Confirmer la nouvelle date » et
+  « Ignorer » ; « Refuser » et « Modifier » gardés) ; « Tout valider » inchangé ; une date IDENTIQUE à l'enregistrée est validée d'office (journal
+  `valider_auto` : « identique, validée automatiquement ») ; la capsule seulement tant que l'écart attend (inchangé).
+- **`ea6c36d6`** — (point 1) « Sollicité en cours : N » = En attente + Retour partiel + Retour complet.
+- **`c6d726ec`** — (point 2) la recherche filtre sur place (propriétaire, bien, adresse, e-mail ; accents et capitales ignorés ; tous les mots), dans
+  toutes les rubriques et leurs compteurs ; le focus reste ; la croix vide ; aucune lecture du serveur pendant la frappe.
+- **`78cc199f`** — (point 3) « Complété par l'agence » seulement si l'agence a réellement saisi (journal `completer_agence` / `modifier_agence` de la
+  rubrique) ; sinon « Demandé » (encore demandée) ou « Non demandé ». Aucune donnée modifiée ; la minuterie compte par la même règle (`SQL_CLES_OBTENUES`).
+- **`64d1ab4f`** — (point 4) la fenêtre « Pièces jointes manquantes » de la page du propriétaire (une date saisie sans son document : « Revenir
+  compléter » / « Envoyer sans ces pièces ») ; aucune fenêtre si rien ne manque ; le serveur accepte l'envoi sans ces pièces ; le récapitulatif dit
+  « ⚠ Envoyé sans : … ».
+- **`df8ff572`** — (point 5) le cartouche « Information complémentaire — hors fiche du bien » retiré de la page du propriétaire (les mails au
+  propriétaire ne l'ont jamais porté) ; gardé sur l'écran Compléments.
+- **`9035d63b`** — (point 6) chaque mail d'une demande (demande et copie, relances, redemande, accusé, récapitulatif, Addoc) est classé dans
+  l'historique mails du bien (`boiteGestionRepo.classerSurLeBien`, journalisé, jamais d'exception) ; le récapitulatif porte les VRAIES pièces jointes,
+  en mails numérotés « (1/2) » au-delà de **17 Mo** de pièces par mail (pas 20 : la limite de 25 Mo de Gmail s'entend après encodage, +33 %) ; un mail
+  = un destinataire.
+- **`b3597df9`** — (point 7, **migration 566**, additive, **appliquée en recette** après contrôle de `current_database()`) à la réception d'un décompte,
+  un mail à Addoc SEUL (adresse réglable dans Location › Paramètres « Complément propriétaire », vide = gestion.criterimmo@gmail.com) : objet
+  « Décompte de charges annuelle — <adresse> — <propriétaire> » ; le bien, le propriétaire, la date de l'AGO si connue, les locataires en attente des
+  20 % (noms, date de sortie) ou « Aucun locataire en attente de restitution des 20 % n'est enregistré pour ce bien. » ; signé Service Gestion ;
+  journalisé (`mail_addoc`), classé sur le bien ; à l'écran « Envoyé à Addoc le … », en échec la capsule de la ligne, le motif en rouge et « Renvoyer
+  à Addoc », jamais envoyé « Envoyer à Addoc ». Un seul envoi automatique par fichier, garanti en base (index unique partiel). Pas dans
+  `location_complement_mail` (sa liste fermée de sortes) : journal + `location_complement_piece_addoc`.
+- **`475698a5`** + **`81c3a45b`** — (point 8, **migration 567**, additive, appliquée en recette) le bien identifié après l'adresse : type (saisi, sinon la
+  nature WIPPIMMO telle quelle), étage, lot, porte, annexes rattachées et non détachées (type + lot), locataires en place AUJOURD'HUI (« NOM Prénom »,
+  préavis en cours compris) — seulement ce qui est connu. Mail de demande et sa copie, relances, accusé, page du lien, page « Ne plus recevoir ces
+  rappels », mail à Addoc (où le locataire en attente est désormais nommé en entier) ; l'objet des mails garde l'adresse seule. La page lit le détail
+  relevé quand le lien part (`public_bien`, `complement_public_bien`) : une demande d'avant montre l'adresse seule. `81c3a45b` : espaces insécables
+  (après « n° » et « porte », avant « ; » et « : »), vus à l'écran à 390 px.
+- **À soumettre à Arno (rien n'est changé sans son accord)** : ① « Refuser » et « Modifier » restent sur une ligne en écart — les retirer aussi ?
+  ② le découpage du récapitulatif à 17 Mo par mail (et non 20) ; ③ l'objet des mails garde l'adresse seule (le détail est dans le corps) ; ④ dans la
+  fenêtre des pièces manquantes, le bouton plein (rouge) est « Envoyer sans ces pièces » (le style de la confirmation existante ; le focus est sur
+  « Revenir compléter ») — l'inverse ?
+- Épreuves en base, seules : `ecartAgo`, `rempliAgence`, `addoc`, `identificationBien` (`.itest.ts`) **18/18** (recette, transaction annulée). À l'écran
+  (`.captures/complements-dec15/`) : `2-modale.sortie.txt` **7 OK** (vrai Chrome, page réelle) ; `3-ecran-agence.sortie.txt` **28 OK** et
+  `4-ecran-parametres.sortie.txt` **4 OK** (serveur JETABLE 3100, effacé ensuite ; lectures du suivi remplacées par les demandes FICTIVES 999501 à
+  999503 ; aucune requête d'écriture, aucune erreur de console) ; rendu réel des pages et des mails : `p8-*`, `m6-*`, `m7-*`, `m8-*`.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -2008,9 +2064,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (15/12/2026, midi)
+### Dépôt (15/12/2026, après-midi)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`e76ec770`** (les dates d'AGO pré-remplies, l'écart signalé, 565),
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`81c3a45b`** (la typographie du bien identifié), **`475698a5`**
+  (le bien identifié après l'adresse, 567), **`b3597df9`** (le décompte reçu envoyé à Addoc, 566), **`9035d63b`** (chaque mail du complément classé
+  sur le bien, pièces jointes réelles), **`df8ff572`** (le cartouche retiré de la page du propriétaire), **`64d1ab4f`** (les pièces non jointes),
+  **`78cc199f`** (le vrai « Complété par l'agence »), **`c6d726ec`** (la recherche sur place), **`ea6c36d6`** (« Sollicité en cours »), **`a00377ad`**
+  (l'AGO tranchée sans « Valider »), `085f755c` (passation), **`e76ec770`** (les dates d'AGO pré-remplies, l'écart signalé, 565),
   **`b430960e`** (« Exercice concerné » remplacé par la date de clôture des comptes), `a219510f` (passation), **`c49bfc52`** (la ventilation des
   honoraires par compte), **`f38da083`** (les deux comptes obligatoires, 564), `9a49c1f2` (passation), **`9d085023`** (le lien fermé se dit tel, 563),
   **`4fc4412b`** (la cause : la demande n'est plus close sans réponse), `ec7fa648` (passation), **`29f5f786`** (B, rythme de nuit), **`9613f468`**
@@ -2018,9 +2078,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **15 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
-  `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production**
-  — seule la recette l'a, migrations **561, 562, 563, 564 et 565** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+- Soit **26 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+  `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770`, `085f755c`, `a00377ad`, `ea6c36d6`, `c6d726ec`, `78cc199f`, `64d1ab4f`,
+  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la
+  recette l'a, migrations **561 à 567** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2399,6 +2460,20 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   `.captures/verif-build/2026-12-15-1155-*`) ; `/admin/login` **200**, ni « Build Error » ni « Module not found ». Aucune écriture en production, aucune
   commande ssh.
 
+### Contrôles du 15/12, après-midi (`a00377ad` → `81c3a45b` : compléments, Addoc 566, bien identifié 567)
+
+- `npm test` vert aux points 0, 3, 4, 5, 6, 7 et 8 (journaux `.captures/complements-dec15/suite-point*.log` ; les points 1 et 2, retouches de
+  l'écran committées entre-temps, sont couverts par la suite du point 3) ; la dernière, après `81c3a45b` : **2 200 fichiers, 32 150 réussis**, 21 ignorés. Épreuves nouvelles ou réécrites : `ecartAgo` (date identique validée d'office), `SuiviComplements` (« Valider » absent
+  d'une ligne en écart, compteur, recherche avec focus, états, Addoc), `piecesManquantes.test.ts` (8, jsdom : fenêtre avec et sans manque),
+  `recapitulatif` (pièces réelles, découpage au-delà de 17 Mo), `boiteGestion`, historique du bien (demande, relance, accusé classés), `addoc.test.ts`
+  (0, 1 et 2 locataires en attente ; pas de double envoi), `ParametresContactComplement` (adresse d'Addoc), `identificationBien.test.ts` (rien
+  d'inventé, typographie), migrations en attente (566 et 567 inscrites).
+- Intégration, seule (jamais la suite entière) : `pipeline.itest.ts` (golden) + `ecartAgo`, `rempliAgence`, `addoc`, `identificationBien` :
+  **5 fichiers, 29 réussis** (recette, transactions annulées).
+- `npm run verif:build` **VERT** (Turbopack 53 s, webpack 76 s ; migrations sur base vide : 556 appliquées, **565, 566, 567 rejouées sans erreur** —
+  `.captures/verif-build/2026-12-15-1322-*`) ; `/admin/login` **200** sur la recette (3000) et sur le serveur jetable (3100), ni « Build Error » ni
+  « Module not found ». `tsconfig.json` et `next-env.d.ts` identiques à HEAD. Aucune écriture en production, aucune commande ssh, aucun mail réel.
+
 ### Prochaine action immédiate
 
 Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
@@ -2407,7 +2482,9 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
 - **Une mise en production à décider par Arno** : `668bf3cc` (veille à une connexion), `9613f468` (complément, migration **561**), `29f5f786` (rythme de
   nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**), `f38da083` (les deux comptes
   obligatoires, migration **564**), `c49bfc52` (la ventilation, sans migration), `b430960e` (la date de clôture au lieu de l'exercice, sans
-  migration), `e76ec770` (les dates d'AGO pré-remplies et l'écart, migration **565**) — migrations additives, aucun réglage serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
+  migration), `e76ec770` (les dates d'AGO pré-remplies et l'écart, migration **565**), `a00377ad` à `81c3a45b` (les compléments du 15/12 après-midi,
+  migrations **566** — Addoc — et **567** — le bien identifié) — migrations additives, aucun réglage serveur ; après elle, l'adresse d'Addoc se règle
+  dans Location › Paramètres « Complément propriétaire » (vide : gestion.criterimmo@gmail.com). Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
   (le décompte) depuis la fiche du bien (lot 27) — rien à remettre en état (§ 3, A3).
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
   nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
@@ -2449,9 +2526,9 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
   du suivi des compléments s'appelle « Redemander » ; les pièces du propriétaire se rangent dans le Drive à la VALIDATION (un bien sans dossier
   Drive le dit, « Ranger de nouveau » le reprend) ; après chaque réponse, le récapitulatif part de gestion@ vers gestion@ (jeton Google de gestion@
   requis pour sa capture) ; « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
-- **Écart d'AGO (`e76ec770`) — quatre questions à soumettre à Arno** (§ 3, « 15/12/2026, midi ») : « Valider » sur une ligne en écart (il vaut
-  « Confirmer la nouvelle date ») ; « Tout valider » qui ne tranche pas ; une date identique qui reste « À valider » ; la capsule de la ligne seulement
-  tant que l'écart attend.
+- **Compléments du 15/12 après-midi — quatre questions à soumettre à Arno** (§ 3, « 15/12/2026, après-midi ») : « Refuser » et « Modifier » sur une
+  ligne en écart ; le découpage du récapitulatif à 17 Mo par mail ; l'objet des mails sans le détail du bien ; le bouton plein de la fenêtre des pièces
+  manquantes (« Envoyer sans ces pièces »). Les quatre questions du midi (écart d'AGO) sont répondues et appliquées (`a00377ad`).
 - Répondus : la pile de pastilles du suivi des préavis — **garder** (11/12) ; après « Rouvrir », la fiche se pose sur l'événement rouvert (`a5e85b67`).
 
 ---
