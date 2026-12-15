@@ -27,6 +27,7 @@ import { ecrireDigicodeEntree, ecrireEquipements } from './ecritureReponseRepo';
 import { completerIdentite, journaliser, lireLot } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, reclasserDemandesOuvertes } from './traitementRepo';
 import { lireCleEntretien } from './pieces';
+import { enregistrerClotureDuProprietaire } from './clotureComptesRepo';
 import { ecrireEntretienValide, rangerPiecesValidees, refuserPieces } from './piecesRepo';
 
 export type IssueValidation = { etat: 'ok'; data: { valides: string[]; refus: { cle: string; motif: string }[] } } | { etat: 'refus'; motif: string };
@@ -81,6 +82,15 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
   // 🔴🔴 (Arno, 14/12/2026) le DÉCOMPTE DE CHARGES ANNUEL : hors fiche du bien — rien n'y est écrit ; la valeur validée reste DANS LA DEMANDE, où le suivi
   //    des 20 % la retrouve (même bien, même exercice) ; 🔴 (A) ③ la date de son AGO devient une AG TENUE OFFICIELLE de la copropriété (jamais en double)
   if (desc.bloc === 'decompte') {
+    // 🔴🔴 (Arno, 15/12/2026) « à la validation : si la copropriété n'avait pas de date de clôture, celle du propriétaire est enregistrée (journalisée,
+    //    auteur, date) » — par le geste de la fiche copropriété ; une date saisie depuis est gardée
+    if (cle === 'decompteCloture') {
+      const r = await enregistrerClotureDuProprietaire(lotId, v, auteur);
+      if (r.motif !== null) return r.motif;
+      await journal(null, r.ecrite ? 'Date de clôture des comptes de la copropriété, donnée par le propriétaire : enregistrée sur la copropriété'
+        : 'Date de clôture des comptes donnée par le propriétaire : la copropriété en avait déjà une (gardée)');
+      return null;
+    }
     if (cle === 'decompteAgo') {
       const i = await immeubleAgDuLot(lotId).catch(() => null);
       if (i !== null) {

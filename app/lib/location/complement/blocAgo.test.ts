@@ -63,8 +63,10 @@ describe('🔴🔴 deux rubriques, un bloc à part', () => {
 
 describe('🔴🔴 proposées même quand la fiche a une date d’AG ; « tout demander » ne coche que ce qui manque', () => {
   it('copropriété « Non » : rien ; sinon les deux AGO (et le décompte de charges, hors fiche)', () => {
-    const tout = ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'];
+    // 🔴🔴 (Arno, 15/12/2026) plus d'« exercice concerné » : la date de clôture des comptes, SEULEMENT si la copropriété ne l'a pas
+    const tout = ['agoDerniere', 'agoProchaine', 'decompteCloture', 'decompteAgo'];
     expect([proposablesDuBien({ copropriete: false }), proposablesDuBien({ copropriete: true }), proposablesDuBien({ copropriete: null })]).toEqual([[], tout, tout]);
+    expect(proposablesDuBien({ copropriete: true }, { clotureConnue: true })).toEqual(['agoDerniere', 'agoProchaine', 'decompteAgo']);
   });
   it('les deux cases, indépendantes ; « tout demander » coche la seule manquante ; une coche à la main est gardée', () => {
     // 🔴🔴 (Arno, 14/12/2026, soir) la prochaine AGO n'est plus jamais un manque : la dernière manque (cochée par « tout demander »), la prochaine se propose

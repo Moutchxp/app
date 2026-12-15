@@ -7,6 +7,7 @@
  * désactivé. Sans le rôle public en service, aucune demande n'est créée.
  */
 import { query, withTransaction } from '../../db/client';
+import { clotureConnueDuLot } from './clotureComptesRepo';
 import type { Auteur } from '../../gestion/gestes';
 import { adresseApplication } from '../../gestion/adresseApplication';
 import { modifierPersonne } from '../../gestion/annuaireEditionRepo';
@@ -127,7 +128,10 @@ export async function manquesEnBase(lot: LotLu | null, proprietaireId: number): 
  * le décompte de charges (seulement avec les pièces jointes en service : son document est obligatoire). Aucun sans bien.
  */
 export async function proposablesEnBase(lot: LotLu | null): Promise<Set<string>> {
-  return new Set(lot === null ? [] : proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }));
+  if (lot === null) return new Set();
+  const decompte = await colonneExisteMemo('location_complement_piece', 'cle_stockage');
+  // 🔴🔴 (Arno, 15/12/2026) la date de clôture des comptes : demandée SEULEMENT si la copropriété ne l'a pas
+  return new Set(proposablesDuBien(lot.etat, { decompte, clotureConnue: decompte ? await clotureConnueDuLot(lot.id) : true }));
 }
 
 /**

@@ -18,7 +18,7 @@
  * Une valeur REFUSÉE se redemande (inchangé). La prochaine AGO reste FACULTATIVE (Arno, 14/12 : « Une prochaine AGO laissée vide n'empêche pas un « Retour
  * complet » ») : laissée vide dans une réponse du propriétaire, elle ne se demande plus ; AVANT toute réponse, elle se demande.
  */
-import { descripteur } from './catalogue';
+import { descripteur, estRetiree } from './catalogue';
 
 /** La dernière et la prochaine AGO réglées par la FICHE (enregistrées depuis la demande, ou sans objet). */
 export interface AgoReglees { derniere: boolean; prochaine: boolean }
@@ -35,6 +35,8 @@ export function sansTemoinSurLaFiche(cle: string): boolean {
  */
 export function restantsDeLaDemande(champs: readonly string[], manques: ReadonlySet<string>, ago: AgoReglees): string[] {
   return champs.filter((c) => {
+    // 🔴🔴 (Arno, 15/12/2026) une rubrique RETIRÉE (l'« exercice concerné ») ne se demande plus, même à une demande d'avant qui la porte
+    if (estRetiree(c)) return false;
     if (c === 'agoDerniere') return !ago.derniere;
     if (c === 'agoProchaine') return !ago.prochaine;
     if (sansTemoinSurLaFiche(c)) return true;

@@ -25,7 +25,8 @@ import { DEPS_PAR_DEFAUT, jetonOk, type DepsBrancheBail } from '../brancheBailDr
 import { deposerCopieDansDossier, dossierEntretien, niveauxSousDossier, teteDrive, type IssueDossier } from '../driveEntretienRepo';
 import { PIECE_MAX_OCTETS as PIECE_MAX_MODULE } from '../validationSortie';
 import { PERIODICITE_DEFAUT, type SorteEntretien } from '../entretien';
-import { anneePiece, CLE_PIECE_TAXE, cibleSousLeBien, lireCleEntretien, nomEntretien, nomLibre, nomRangement, sortePiece, type TypePiece } from './pieces';
+import { anneePiece, CLE_PIECE_DECOMPTE, CLE_PIECE_TAXE, cibleSousLeBien, lireCleEntretien, nomEntretien, nomLibre, nomRangement, sortePiece, type TypePiece } from './pieces';
+import { arreteDuLot } from './clotureComptesRepo';
 import { journaliser } from './demandeRepo';
 
 export type EtatPiece = 'a_ranger' | 'rangee' | 'echec' | 'refusee';
@@ -200,10 +201,12 @@ export async function rangerPiecesValidees(demandeId: number, cles: readonly str
   };
   if (lotId === null) { for (const p of pieces) await echec(p, 'Cette demande ne vise aucun bien : la pièce ne se range pas.', null, null); return issues; }
   const valeurs = await valeursDe(demandeId);
+  // 🔴🔴 (Arno, 15/12/2026) l'année du DÉCOMPTE (son exercice) se déduit de la date de l'AGO et de la date de clôture des comptes de la COPROPRIÉTÉ
+  const arrete = pieces.some((p) => p.cle === CLE_PIECE_DECOMPTE) ? await arreteDuLot(lotId).catch(() => null) : null;
   const pris = new Map<string, Set<string>>();
   for (const p of pieces) {
     try {
-      const annee = anneePiece(p.cle, valeurs);
+      const annee = anneePiece(p.cle, valeurs, { arrete });
       if (annee === null) { await echec(p, 'L’année de la pièce est inconnue (l’information n’a pas de date) : rien n’est rangé.', null, null); continue; }
       const nom = nomRangement({ cle: p.cle, adresse: dm[0]?.adresse ?? null, annee, dateInformation: p.cle === CLE_PIECE_TAXE ? null : (typeof valeurs[p.cle] === 'string' ? valeurs[p.cle] as string : null),
         recuLe: p.recuLe, type: p.type });

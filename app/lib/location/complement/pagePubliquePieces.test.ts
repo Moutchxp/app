@@ -182,12 +182,13 @@ describe('🔴 l’envoi avec fichiers', () => {
 });
 
 describe('🔴🔴 (Arno, 14/12/2026, décision (A)) le décompte de charges : bloc rempli → son DOCUMENT est obligatoire ; bloc vide → retour partiel', () => {
-  const AVEC_DECOMPTE: LecturePublique = { ...LECTURE, champs: ['surfaceM2', 'decompteExercice', 'decompteAgo'] };
+  // 🔴🔴 (Arno, 15/12/2026) plus d'« exercice concerné » : la date de clôture des comptes (la copropriété ne l'a pas) et la date de l'AGO
+  const AVEC_DECOMPTE: LecturePublique = { ...LECTURE, champs: ['surfaceM2', 'decompteCloture', 'decompteAgo'] };
   const poster = async (f: ReturnType<typeof fausses>, champs: Record<string, string>, fichiers: { nom: string; fichier: string; octets: Uint8Array }[]) =>
     envoyer(await avecLongueur(envoi(`/complement/${f.jeton}`, { csrf: signerCsrf(f.empreinte, 1_800_000_000_000), ...champs }, fichiers)), f.jeton, f.deps);
-  it('l’exercice et la date SANS fichier (aucun fichier joint du tout) : le formulaire revient, la raison en rouge ; rien n’est stocké ni déposé', async () => {
+  it('la clôture et la date SANS fichier (aucun fichier joint du tout) : le formulaire revient, la raison en rouge ; rien n’est stocké ni déposé', async () => {
     const f = fausses({ lecture: AVEC_DECOMPTE });
-    const r = await poster(f, { decompteExercice: '2025', decompteAgo: '2026-06-12', surfaceM2: '40' }, []);
+    const r = await poster(f, { decompteCloture: '31/12', decompteAgo: '2026-06-12', surfaceM2: '40' }, []);
     const html = await r.text();
     expect(r.status).toBe(200);
     expect(html).toContain('Le décompte de charges est obligatoire quand son bloc est rempli : joignez-le (en rouge), ou laissez tout le bloc vide, puis renvoyez.');
@@ -197,9 +198,9 @@ describe('🔴🔴 (Arno, 14/12/2026, décision (A)) le décompte de charges : b
   });
   it('avec son document : accepté, le décompte stocké avec la date de l’AGO', async () => {
     const f = fausses({ lecture: AVEC_DECOMPTE });
-    const r = await poster(f, { decompteExercice: '2025', decompteAgo: '2026-06-12' }, [{ nom: 'piece_decompteAgo', fichier: '_TEST décompte 2025.pdf', octets: PDF }]);
+    const r = await poster(f, { decompteCloture: '31/12', decompteAgo: '2026-06-12' }, [{ nom: 'piece_decompteAgo', fichier: '_TEST décompte 2025.pdf', octets: PDF }]);
     expect(await r.text()).toContain('vos informations ont bien été transmises');
-    expect(f.depots[0]!.valeurs).toEqual({ decompteExercice: 2025, decompteAgo: '2026-06-12' });
+    expect(f.depots[0]!.valeurs).toEqual({ decompteCloture: '31/12', decompteAgo: '2026-06-12' });
     expect(f.depots[0]!.pieces!.map((p) => [p.cle, p.nom])).toEqual([['decompteAgo', '_TEST décompte 2025.pdf']]);
   });
   it('tout le bloc vide, une autre information donnée : accepté (retour partiel), aucun fichier exigé', async () => {

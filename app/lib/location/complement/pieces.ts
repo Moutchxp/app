@@ -19,6 +19,8 @@
  */
 import { nomDossierEntretien, repereNom } from '../driveEntretien';
 import type { SorteEntretien } from '../entretien';
+import type { ArreteComptes } from '../arreteComptes';
+import { arreteDeJourMois, exerciceDuDecompte } from './clotureComptes';
 
 /** 🔴 (Arno, 14/12/2026) 20 Mo par fichier. */
 export const PIECE_MAX_OCTETS = 20 * 1024 * 1024;
@@ -109,12 +111,13 @@ export const clesAvecPiece = (champs: readonly string[]): string[] => champs.fil
 /** L'information est-elle donnée (une pièce va avec elle) ? La taxe foncière : le montant ET l'année. PUR. */
 export function informationDonnee(cle: string, valeurs: Readonly<Record<string, unknown>>): boolean {
   const donne = (k: string): boolean => valeurs[k] !== undefined && valeurs[k] !== null && valeurs[k] !== '';
-  if (cle === CLE_PIECE_DECOMPTE) return donne('decompteExercice') && donne('decompteAgo');
+  // 🔴🔴 (Arno, 15/12/2026) plus d'« exercice concerné » : le décompte va avec la date de l'AGO qui l'a validé
+  if (cle === CLE_PIECE_DECOMPTE) return donne('decompteAgo');
   return cle === CLE_PIECE_TAXE ? donne('taxeFonciereMontant') && donne('taxeFonciereAnnee') : donne(cle);
 }
 export const MOTIF_PIECE_SANS_INFORMATION = (cle: string): string => cle === CLE_PIECE_TAXE
   ? 'Joignez l’avis avec le montant ET l’année de la taxe foncière.'
-  : cle === CLE_PIECE_DECOMPTE ? 'Joignez le décompte avec l’exercice ET la date de l’AGO qui l’a validé.'
+  : cle === CLE_PIECE_DECOMPTE ? 'Joignez le décompte avec la date de l’AGO qui l’a validé.'
     : 'Joignez ce fichier avec la date qu’il concerne (renseignez-la au-dessus).';
 
 /**
@@ -124,7 +127,8 @@ export const MOTIF_PIECE_SANS_INFORMATION = (cle: string): string => cle === CLE
 export const MOTIF_DECOMPTE_SANS_DOCUMENT = 'Joignez le décompte de charges (PDF, JPG ou PNG) : il est obligatoire quand ce bloc est rempli — sinon, laissez tout le bloc vide.';
 export function documentDecompteManquant(champs: readonly string[], valeurs: Readonly<Record<string, unknown>>, fichiers: readonly Pick<FichierRecu, 'cle'>[]): Record<string, string> | null {
   if (!champs.includes(CLE_PIECE_DECOMPTE)) return null;
-  const rempli = ['decompteExercice', CLE_PIECE_DECOMPTE].some((k) => valeurs[k] !== undefined && valeurs[k] !== null && valeurs[k] !== '');
+  // 🔴🔴 (Arno, 15/12/2026) le bloc rempli : la date de clôture des comptes (quand elle est demandée) ou la date de l'AGO (l'exercice n'est plus demandé)
+  const rempli = ['decompteCloture', CLE_PIECE_DECOMPTE].some((k) => valeurs[k] !== undefined && valeurs[k] !== null && valeurs[k] !== '');
   if (!rempli || fichiers.some((f) => f.cle === CLE_PIECE_DECOMPTE)) return null;
   return { [`${PREFIXE_CHAMP_PIECE}${CLE_PIECE_DECOMPTE}`]: MOTIF_DECOMPTE_SANS_DOCUMENT };
 }
@@ -161,11 +165,14 @@ export function controlerPieces(champs: readonly string[], fichiers: readonly Fi
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** 🔴 (Arno, ② ) L'ANNÉE DE LA PIÈCE : celle de l'AG, de l'avis, de l'échéance PNO, de l'entretien ; `null` si l'information ne la dit pas. PUR. */
-export function anneePiece(cle: string, valeurs: Readonly<Record<string, unknown>>): number | null {
-  // 🔴 (14/12/2026) le décompte : l'année de l'EXERCICE (jamais celle de l'AGO)
+export function anneePiece(cle: string, valeurs: Readonly<Record<string, unknown>>,
+  /** 🔴🔴 (Arno, 15/12/2026) la date d'arrêté des comptes de la COPROPRIÉTÉ (512), quand la réponse ne la donne pas */ o: { arrete?: ArreteComptes | null } = {}): number | null {
+  // 🔴 (14/12/2026) le décompte : l'année de l'EXERCICE (jamais celle de l'AGO) — 🔴🔴 (15/12/2026) l'exercice n'est plus demandé : DÉDUIT de la date de
+  //    l'AGO et de la date de clôture des comptes (celle de la réponse, sinon celle de la copropriété) ; celui d'une demande d'avant reste le sien
   if (cle === CLE_PIECE_DECOMPTE) {
     const a = Number(valeurs.decompteExercice);
-    return Number.isInteger(a) && a >= 1900 && a <= 2200 ? a : null;
+    if (Number.isInteger(a) && a >= 1900 && a <= 2200) return a;
+    return exerciceDuDecompte(valeurs.decompteAgo, arreteDeJourMois(valeurs.decompteCloture) ?? o.arrete ?? null);
   }
   if (cle === CLE_PIECE_TAXE) {
     const a = Number(valeurs.taxeFonciereAnnee);

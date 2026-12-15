@@ -18,7 +18,7 @@ import { completerIdentite, demandablesEnBase, identites, journaliser, lireLot, 
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes } from './traitementRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { classerDemandesTerminees, ecrireValeur, refuserValeur, validerValeurs } from './validationRepo';
-import { motifClassementValide } from './catalogue';
+import { estRetiree, motifClassementValide } from './catalogue';
 import { colonneExisteMemo } from '../sondeLocation';
 import type { DepsTraitement } from './traitementRepo';
 import { piecesDesDemandes, type PieceLue } from './piecesRepo';
@@ -209,8 +209,10 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     lotId: r.lot_id === null ? null : Number(r.lot_id), proprietaireId: Number(r.proprietaire_id), proprietaire: String(r.proprietaire ?? ''), email: String(r.email),
     adresse: (r.adresse as string | null) ?? null, creeLe: String(r.cree_le), creePar: String(r.cree_par_libelle ?? ''), dernierMailLe: (r.dernier_mail_le as string | null) ?? null,
     relancesFaites: Number(r.relances_faites), relancesMax: r.relances_max === null ? null : Number(r.relances_max), rythmeJours: Number(r.rythme_jours),
-    relancesActives: r.relances_actives === true, prochaineRelanceLe: (r.prochaine as string | null) ?? null, champsDemandes: (r.champs as string[]) ?? [],
-    champs: ch.filter((x) => x.d === r.id).map((x) => ({ cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), etat: String(x.etat),
+    relancesActives: r.relances_actives === true, prochaineRelanceLe: (r.prochaine as string | null) ?? null,
+    // 🔴🔴 (Arno, 15/12/2026) une rubrique RETIRÉE (l'« exercice concerné ») n'est plus montrée comme demandée ; une valeur déjà reçue reste lisible
+    champsDemandes: ((r.champs as string[]) ?? []).filter((c) => !estRetiree(c)),
+    champs: ch.filter((x) => x.d === r.id && !(estRetiree(String(x.cle)) && x.etat === 'demande')).map((x) => ({ cle: String(x.cle), libelle: descripteur(String(x.cle))?.libelle ?? String(x.cle), etat: String(x.etat),
       origine: (x.origine as string | null) ?? null, rempli_le: (x.rempli_le as string | null) ?? null, rempli_par: (x.rempli_par_libelle as string | null) ?? null,
       propose: lisible(x.valeur_proposee), valeur: valeurLisible(String(x.cle), actuelles.get(String(r.id))?.[String(x.cle)]),
       prisEnCompte: x.pris_le !== null && x.pris_le !== undefined, prisLe: (x.pris_le as string | null) ?? null, prisPar: (x.pris_en_compte_par as string | null) ?? null,

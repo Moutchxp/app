@@ -92,7 +92,9 @@ export function ChampComplement({ d, valeurs, onChange, prefixe = 'cplm' }: {
     default: {
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
       const extra = d.type === 'entier' ? { inputMode: 'numeric' as const, maxLength: 2 } : d.type === 'nombre' ? { inputMode: 'decimal' as const, maxLength: 12 }
-        : d.type === 'email' ? { maxLength: 254 } : d.type === 'telephone' ? { maxLength: 20 } : { maxLength: d.max ?? 100 };
+        : d.type === 'email' ? { maxLength: 254 } : d.type === 'telephone' ? { maxLength: 20 }
+          // 🔴🔴 (Arno, 15/12/2026) la date de clôture des comptes : « JJ/MM »
+          : d.type === 'jourMois' ? { maxLength: 5, placeholder: 'ex. 31/12' } : { maxLength: d.max ?? 100 };
       const champ = (
         <label className="cpl-champ" htmlFor={id} data-champ={d.cle}>{libelle}
           {/* 🔴 (Arno, 05/12/2026) le clavier adapté : chiffres (+ « ABC »), téléphone, ou notre pavé « 0-9 + A-F » (digicode, porte, place) */}

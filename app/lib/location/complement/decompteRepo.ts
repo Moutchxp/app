@@ -14,6 +14,9 @@ import { colonneExisteMemo } from '../sondeLocation';
 import type { DecompteRecu } from '../vingtPourcent';
 import { CLE_PIECE_DECOMPTE } from './pieces';
 import { piecesDesDemandes, piecesEnBase } from './piecesRepo';
+import type { ArreteComptes } from '../arreteComptes';
+import { arreteDeJourMois, exerciceDuDecompte } from './clotureComptes';
+import { arreteDuLot } from './clotureComptesRepo';
 
 /** Le lien d'une pièce reçue, lisible par l'agence (la route du complément, réservée à l'administration). PUR. */
 export const lienPieceRecue = (id: number): string => `/api/admin/location/complement?piece=${id}`;
@@ -38,23 +41,36 @@ export async function biensLies(lotIds: readonly number[]): Promise<Map<number, 
   return r;
 }
 
-/** Les décomptes VALIDÉS de ces biens (l'exercice ET la date de l'AGO validés), avec leur document. Sans le complément (553) : aucun. */
+/**
+ * Les décomptes VALIDÉS de ces biens (la date de l'AGO validée), avec leur exercice et leur document. Sans le complément (553) : aucun.
+ * 🔴🔴 (Arno, 15/12/2026) l'« exercice concerné » n'est plus demandé : celui d'une demande d'avant reste le sien ; sinon il se DÉDUIT de la date de l'AGO
+ * et de la date de clôture des comptes (celle que la réponse a donnée, sinon celle de la copropriété — `exerciceDuDecompte`). Inconnu : pas rattaché.
+ */
 export async function decomptesValides(lotIds: readonly number[]): Promise<DecompteRecu[]> {
   if (lotIds.length === 0 || !(await colonneExisteMemo('location_complement_champ', 'pris_en_compte_le'))) return [];
-  const { rows } = await query<{ demande: string; lot: string; exercice: string | null; ago: string | null; valide_le: string }>(
+  const { rows } = await query<{ demande: string; lot: string; exercice: string | null; ago: string | null; cloture: string | null; valide_le: string }>(
     `SELECT d.id::text AS demande, d.lot_id::text AS lot,
             max(c.valeur_proposee #>> '{}') FILTER (WHERE c.cle = 'decompteExercice') AS exercice,
             max(c.valeur_proposee #>> '{}') FILTER (WHERE c.cle = 'decompteAgo') AS ago,
+            max(c.valeur_proposee #>> '{}') FILTER (WHERE c.cle = 'decompteCloture') AS cloture,
             to_char(max(c.pris_en_compte_le) AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI:SS') AS valide_le
        FROM location_complement_demande d JOIN location_complement_champ c ON c.demande_id = d.id
-      WHERE d.lot_id = ANY($1::bigint[]) AND c.cle IN ('decompteExercice', 'decompteAgo') AND c.etat = 'recu' AND c.pris_en_compte_le IS NOT NULL
+      WHERE d.lot_id = ANY($1::bigint[]) AND c.cle IN ('decompteExercice', 'decompteAgo', 'decompteCloture') AND c.etat = 'recu' AND c.pris_en_compte_le IS NOT NULL
       GROUP BY d.id, d.lot_id
-     HAVING count(DISTINCT c.cle) = 2`, [[...lotIds]]);
-  const lus: DecompteRecu[] = rows.flatMap((x) => {
-    const exercice = Number(x.exercice);
-    return Number.isInteger(exercice) && x.ago !== null && /^\d{4}-\d{2}-\d{2}$/.test(x.ago)
-      ? [{ demandeId: Number(x.demande), lotId: Number(x.lot), exercice, ago: x.ago, valideLe: x.valide_le, document: null }] : [];
-  });
+     HAVING bool_or(c.cle = 'decompteAgo')`, [[...lotIds]]);
+  const arretes = new Map<number, ArreteComptes | null>();
+  const arreteDe = async (lotId: number): Promise<ArreteComptes | null> => {
+    if (!arretes.has(lotId)) arretes.set(lotId, await arreteDuLot(lotId).catch(() => null));
+    return arretes.get(lotId) ?? null;
+  };
+  const lus: DecompteRecu[] = [];
+  for (const x of rows) {
+    if (x.ago === null || !/^\d{4}-\d{2}-\d{2}$/.test(x.ago)) continue;
+    const garde = Number(x.exercice);
+    const exercice = Number.isInteger(garde) && x.exercice !== null ? garde : exerciceDuDecompte(x.ago, arreteDeJourMois(x.cloture) ?? await arreteDe(Number(x.lot)));
+    if (exercice === null) continue;
+    lus.push({ demandeId: Number(x.demande), lotId: Number(x.lot), exercice, ago: x.ago, valideLe: x.valide_le, document: null });
+  }
   if (lus.length === 0 || !(await piecesEnBase())) return lus;
   const pieces = (await piecesDesDemandes(lus.map((x) => x.demandeId))).filter((p) => p.cle === CLE_PIECE_DECOMPTE && p.etat !== 'refusee');
   return lus.map((x) => {

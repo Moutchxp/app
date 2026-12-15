@@ -9,10 +9,9 @@
 import { query } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
 import { familleDuLot } from '../bienComplet';
-import { colonneExisteMemo } from '../sondeLocation';
 import { emailDeLAuteur } from '../mailPortefeuilleRepo';
-import { descripteur, proposablesDuBien } from './catalogue';
-import { identites, lireLot, manquesDuBienEnBase, manquesIdentite, MOTIF_INDISPONIBLE, proprietairesDuLot } from './demandeRepo';
+import { descripteur } from './catalogue';
+import { identites, lireLot, manquesDuBienEnBase, manquesIdentite, MOTIF_INDISPONIBLE, proposablesEnBase, proprietairesDuLot } from './demandeRepo';
 import { complementDisponible } from './publicRepo';
 import { agoConnuesDuLot } from './agoConnuesRepo';
 import type { BienDuProprietaire, SelecteurDuLot } from './selecteur';
@@ -75,7 +74,8 @@ export async function selecteurDuLot(lotId: number, auteur: Auteur): Promise<Sel
     })),
     manquesBien: await manquesDuBienEnBase(lot),
     // 🔴🔴 (Arno, 14/12/2026) la dernière et la prochaine AGO : proposées même quand la fiche les a
-    proposees: proposablesDuBien(lot.etat, { decompte: await colonneExisteMemo('location_complement_piece', 'cle_stockage') }),
+    // 🔴🔴 (Arno, 15/12/2026) la date de clôture des comptes : seulement si la copropriété ne l'a pas (le même calcul que la création)
+    proposees: [...await proposablesEnBase(lot)],
     // 🔴🔴 (Arno, 14/12/2026) en tête du bloc AGO : les AGO connues de la COPROPRIÉTÉ (saisies sur n'importe lequel de ses biens) ; une lecture en échec : rien.
     //    🔴 (Arno, 14/12/2026, nuit) « RETIRER les notes « sur la fiche : … » sous les cases du bloc AGO du sélecteur, puisque la date figure déjà dans
     //    l'en-tête du bloc » — CE QU'IL Y AVAIT : `notes` (« sur la fiche : 15/06/2026 », « annoncée sur la fiche : … ») sous chaque case

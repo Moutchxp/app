@@ -180,7 +180,7 @@ describe('🔴 la taxe foncière : une case, les deux informations', () => {
 describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : proposés, jamais cochés d’office', () => {
   it('le bloc AGO, puis l’agence, puis — TOUT EN BAS — le décompte, distinct (sa classe, son badge, son icône) ; « tout demander » ne coche que ce qui manque', async () => {
     lecture = { status: 200, corps: { etat: 'ok', data: LU({ manquesBien: ['etage', 'chargesCopro', 'agoDerniere'],
-      proposees: ['agoDerniere', 'agoProchaine', 'decompteExercice', 'decompteAgo'] }) } };
+      proposees: ['agoDerniere', 'agoProchaine', 'decompteCloture', 'decompteAgo'] }) } };
     await monter();
     const groupes = [...document.querySelectorAll('[data-csel-groupe]')].map((g) => (g as HTMLElement).dataset.cselGroupe);
     expect(groupes).toEqual(['identite', 'bien', 'ago', 'agence', 'decompte']);
@@ -194,12 +194,13 @@ describe('🔴🔴 (Arno, 14/12/2026) l’AGO et le décompte de charges : propo
     expect(document.querySelectorAll('[data-csel-note], .csel-note').length).toBe(0);
     await cliquer($('[data-csel-tout]'));
     const coche = Object.fromEntries(cases().map((c) => [c.dataset.cselInfo, c.checked]));
-    expect(coche).toMatchObject({ etage: true, agoDerniere: true, agoProchaine: false, decompteExercice: false });
-    // à la main : la case du décompte prend l'exercice ET la date ; l'envoi les porte
-    await cliquer($('[data-csel-info="decompteExercice"]'));
-    expect(($('[data-csel-info="decompteExercice"]') as HTMLInputElement).checked).toBe(true);
+    expect(coche).toMatchObject({ etage: true, agoDerniere: true, agoProchaine: false, decompteCloture: false });
+    // à la main : la case du décompte prend la date de clôture (la copropriété ne l'a pas) ET la date de l'AGO ; l'envoi les porte (🔴🔴 15/12/2026 : plus d'exercice)
+    await cliquer($('[data-csel-info="decompteCloture"]'));
+    expect(($('[data-csel-info="decompteCloture"]') as HTMLInputElement).checked).toBe(true);
     await cliquer(envoyer());
-    expect(posts[0]?.champs).toEqual(expect.arrayContaining(['etage', 'agoDerniere', 'decompteExercice', 'decompteAgo']));
+    expect(posts[0]?.champs).toEqual(expect.arrayContaining(['etage', 'agoDerniere', 'decompteCloture', 'decompteAgo']));
+    expect(posts[0]?.champs).not.toContain('decompteExercice');
     expect(posts[0]?.champs).not.toContain('agoProchaine');
   });
 

@@ -5,12 +5,13 @@ import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander, sansTemoinSurLa
  * 🔴🔴 (15/12/2026) LA PRODUCTION, demande n° 1 : le bloc « Demande de décompte de charges annuelle » seul, classé « complété par l'agence » par la minuterie
  * (14/12 à 22h11:07) avant la réponse du propriétaire. Une rubrique que la fiche ne peut pas attester n'est obtenue que par la DEMANDE.
  */
-const DECOMPTE = ['decompteExercice', 'decompteAgo'];
+// 🔴🔴 (Arno, 15/12/2026) plus d'« exercice concerné » : la date de clôture des comptes (quand la copropriété ne l'a pas) et la date de l'AGO
+const DECOMPTE = ['decompteCloture', 'decompteAgo'];
 const rien = new Set<string>();
 
 describe('les rubriques que la fiche ne peut pas attester', () => {
   it('le décompte et les deux AGO ; jamais une rubrique de la fiche', () => {
-    expect(['decompteExercice', 'decompteAgo', 'agoDerniere', 'agoProchaine'].every(sansTemoinSurLaFiche)).toBe(true);
+    expect(['decompteCloture', 'decompteAgo', 'agoDerniere', 'agoProchaine'].every(sansTemoinSurLaFiche)).toBe(true);
     expect(['digicode', 'dpeDate', 'derniereAg', 'telephone'].some(sansTemoinSurLaFiche)).toBe(false);
   });
 });
@@ -27,7 +28,7 @@ describe('🔴🔴 LE CAS EXACT : le décompte seul, sans réponse du propriéta
   it('reçu (proposé à valider) : obtenu ; complété par l’agence (« Compléter ») : obtenu ; refusé : redemandé', () => {
     const r = restantsDeLaDemande(DECOMPTE, rien, AUCUNE_AGO_REGLEE);
     expect(resteADemander(r, new Set(DECOMPTE), false)).toEqual([]);
-    expect(resteADemander(r, new Set(['decompteExercice']), false)).toEqual(['decompteAgo']);
+    expect(resteADemander(r, new Set(['decompteCloture']), false)).toEqual(['decompteAgo']);
   });
   it('une réponse qui laisse le bloc vide : le décompte reste à demander (« Retour partiel », jamais « Retour complet »)', () => {
     expect(resteADemander(restantsDeLaDemande(DECOMPTE, rien, AUCUNE_AGO_REGLEE), rien, true)).toEqual(DECOMPTE);
@@ -63,5 +64,12 @@ describe('CE QUI NE CHANGE PAS : les rubriques de la fiche', () => {
   it('une demande mêlée : les manques remplis par l’agence ne règlent pas le décompte', () => {
     const r = restantsDeLaDemande(['digicode', ...DECOMPTE], rien, AUCUNE_AGO_REGLEE);
     expect(resteADemander(r, rien, false)).toEqual(DECOMPTE);
+  });
+});
+
+describe('🔴🔴 (Arno, 15/12/2026) l’« exercice concerné » est RETIRÉ', () => {
+  it('une demande d’avant qui le porte ne le demande plus : seule la date de l’AGO reste à demander', () => {
+    expect(restantsDeLaDemande(['decompteExercice', 'decompteAgo'], rien, AUCUNE_AGO_REGLEE)).toEqual(['decompteAgo']);
+    expect(resteADemander(restantsDeLaDemande(['decompteExercice', 'decompteAgo'], rien, AUCUNE_AGO_REGLEE), new Set(['decompteAgo']), false)).toEqual([]);
   });
 });

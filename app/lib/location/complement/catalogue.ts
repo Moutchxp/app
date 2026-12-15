@@ -15,9 +15,12 @@ import {
 import { aConfirmer, estCleDigicodeEntree, motifConfirmationPage, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { lireSurface } from '../../nombres/decimal';
 import { lireCleEntretien, nomEntretien } from './pieces';
+import { lireJourMois } from './clotureComptes';
 
 /** 🔴 (Arno, 14/12/2026) `digicode` : le code d'UNE entrée, ou « Pas de digicode » ; `equipements` : des cases (chaudière, ramonage…) et « Aucun ». */
-export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse' | 'digicode' | 'equipements';
+export type TypeChamp = 'liste' | 'ouiNon' | 'entier' | 'nombre' | 'montant' | 'annee' | 'date' | 'texte' | 'email' | 'telephone' | 'adresse' | 'digicode' | 'equipements'
+  /** 🔴🔴 (Arno, 15/12/2026) un jour et un mois annuels (« 31/12 ») : la date de clôture des comptes de la copropriété */
+  | 'jourMois';
 /**
  * 🔴 (Arno, 14/12/2026) `ago` : le bloc « Assemblée générale (AGO) » (dernière et prochaine AGO, chacune avec sa pièce facultative) ; `decompte` : le bloc
  * « Demande de décompte de charges annuelle », la seule information HORS FICHE DU BIEN (une information complémentaire), toujours en dernier.
@@ -61,6 +64,11 @@ export interface DescripteurChamp {
   question?: string;
   /** 🔴🔴 (Arno, 14/12/2026 : « chaque ligne indique pourquoi on ne la demande pas ») le bloc « À compléter par l'agence » : la phrase de cette ligne */
   pourquoiAgence?: string;
+  /**
+   * 🔴🔴 (Arno, 15/12/2026) une rubrique RETIRÉE : plus jamais demandée, montrée ni exigée (une demande d'avant qui la porte ne la pose plus) ; ses
+   * valeurs déjà reçues restent en base et dans l'historique, rien n'est effacé.
+   */
+  retiree?: true;
 }
 
 /** Le titre des blocs, dans l'ordre du formulaire (l'identité du propriétaire d'abord). */
@@ -228,9 +236,18 @@ export const CATALOGUE: readonly DescripteurChamp[] = [
      par « Demander toutes les informations » (il se coche à la main) ; validé, il reste DANS LA DEMANDE (rien n'est écrit sur la fiche) ; son rattachement
      au suivi des 20 % et son rangement dans le Drive attendent la décision d'Arno. L'exercice : l'année de CLÔTURE (celle du suivi des 20 %, « Exercice clos
      le … ») ; le document va avec la date de l'AGO. */
+  /* 🔴🔴 (Arno, 15/12/2026) « quel est l'intérêt de demander une confirmation de l'année de "l'exercice concerné", cela n'a aucune importance pour nous à
+     partir du moment où on a la date de l'AGO qui concerne le décompte demandé. À la limite on peut remplacer ce champ pour demander la date de clôture
+     annuelle des comptes de la copropriété si on ne l'a pas déjà ; si on l'a déjà on ne lui demande pas. » — la date d'ARRÊTÉ DES COMPTES de la
+     COPROPRIÉTÉ (512, partagée par tous ses biens) : demandée seulement si elle manque ; validée, écrite sur la copropriété si elle n'en a toujours pas.
+     L'exercice du décompte se DÉDUIT de la date de l'AGO et de cet arrêté (`exerciceDuDecompte`). */
+  { cle: 'decompteCloture', libelle: 'Date de clôture annuelle des comptes de la copropriété', bloc: 'decompte', cible: 'bien', type: 'jourMois',
+    aValiderToujours: true, envoyable: true, question: 'Date de clôture annuelle des comptes de la copropriété', aide: 'Le jour et le mois, par exemple 31/12.',
+    raison: 'La copropriété ne l’a pas encore : validée, elle est enregistrée sur la fiche copropriété.' },
+  // 🔴🔴 (Arno, 15/12/2026) RETIRÉE (remplacée par la date de clôture ci-dessus) : gardée pour les demandes d'avant (leurs valeurs reçues restent lisibles)
   { cle: 'decompteExercice', libelle: 'Décompte : exercice concerné', bloc: 'decompte', cible: 'bien', type: 'annee', aValiderToujours: true, envoyable: true,
-    question: 'Exercice concerné (année de clôture des comptes)', aide: 'Par exemple 2025 pour un exercice clos le 31/12/2025.',
-    raison: 'Information complémentaire, hors fiche du bien : gardée dans la demande.' },
+    retiree: true, question: 'Exercice concerné (année de clôture des comptes)', aide: 'Par exemple 2025 pour un exercice clos le 31/12/2025.',
+    raison: 'Retirée le 15/12/2026 : l’exercice se déduit de la date de l’AGO et de la date de clôture des comptes.' },
   { cle: 'decompteAgo', libelle: 'Décompte : date de l’AGO qui l’a validé', bloc: 'decompte', cible: 'bien', type: 'date', aValiderToujours: true, envoyable: true,
     question: 'Date de l’assemblée générale (AGO) qui a validé ce décompte',
     raison: 'Information complémentaire, hors fiche du bien : gardée dans la demande, avec le décompte joint.' },
@@ -355,7 +372,10 @@ export function intituleAdresse(cle: string): string {
 }
 export const descripteur = (cle: string): DescripteurChamp | undefined => PAR_CLE.get(cle) ?? descripteurAnnexe(cle) ?? descripteurEntretien(cle) ?? descripteurDigicodeEntree(cle);
 /** Les clés FIXES envoyables (une clé d'annexe l'est aussi : voir `estEnvoyable`). */
-export const CLES_ENVOYABLES: ReadonlySet<string> = new Set(CATALOGUE.filter((d) => d.envoyable).map((d) => d.cle));
+// 🔴🔴 (Arno, 15/12/2026) une rubrique RETIRÉE ne se demande plus (aucune nouvelle demande ne la porte)
+export const CLES_ENVOYABLES: ReadonlySet<string> = new Set(CATALOGUE.filter((d) => d.envoyable && d.retiree !== true).map((d) => d.cle));
+/** 🔴🔴 (Arno, 15/12/2026) les rubriques RETIRÉES : jamais montrées ni exigées, même par une demande d'avant qui les porte. PUR. */
+export const estRetiree = (cle: string): boolean => PAR_CLE.get(cle)?.retiree === true;
 /** Le libellé d'une rubrique hors de son bloc (historique du bien, journal) : une rubrique d'annexe dit de quelle annexe il s'agit. PUR. */
 export function libelleComplet(cle: string): string {
   const a = lireCleAnnexe(cle);
@@ -437,10 +457,12 @@ export function manquesBien(b: EtatBien): string[] {
  * manquent ; la création d'une demande les accepte toujours. PUR.
  */
 export function proposablesDuBien(b: Pick<EtatBien, 'copropriete'>, o: {
-  /** 🔴 (Arno, 14/12/2026, (A)) le décompte exige son DOCUMENT : proposé seulement quand les pièces jointes sont en service (la 559) */ decompte?: boolean } = {}): string[] {
+  /** 🔴 (Arno, 14/12/2026, (A)) le décompte exige son DOCUMENT : proposé seulement quand les pièces jointes sont en service (la 559) */ decompte?: boolean;
+  /** 🔴🔴 (Arno, 15/12/2026) la copropriété a déjà sa date de clôture des comptes (512) : elle ne se demande pas */ clotureConnue?: boolean } = {}): string[] {
   // 🔴🔴 (Arno, 14/12/2026) + le décompte de charges annuel (la copropriété le valide en AGO) : proposé, jamais coché d'office
   if (ouiNonDe(b.copropriete) === false) return [];
-  return ['agoDerniere', 'agoProchaine', ...(o.decompte === false ? [] : ['decompteExercice', 'decompteAgo'])];
+  // 🔴🔴 (Arno, 15/12/2026) plus d'« exercice concerné » : la date de clôture des comptes, SEULEMENT si la copropriété ne l'a pas
+  return ['agoDerniere', 'agoProchaine', ...(o.decompte === false ? [] : [...(o.clotureConnue === true ? [] : ['decompteCloture']), 'decompteAgo'])];
 }
 
 /** Les clés du PROPRIÉTAIRE qui manquent (prénom, adresse, téléphone, e-mail). PUR. */
@@ -548,6 +570,11 @@ export function validerValeur(d: DescripteurChamp, brut: string, aujourdhui: str
       if (!/^\d{1,8}(\.\d{1,2})?$/.test(s)) return { ok: false, motif: 'Un montant en euros, par exemple 1 250,50.' };
       const n = Number(s);
       return n <= 10_000_000 ? { ok: true, valeur: n } : { ok: false, motif: 'Un montant de 10 000 000 € au plus.' };
+    }
+    case 'jourMois': {
+      // 🔴🔴 (Arno, 15/12/2026) « 31/12 » (aussi 31.12, 31-12, 31 12 ou 3112) : un jour qui existe CHAQUE année dans ce mois (le 29/02 refusé, la règle de la 512)
+      const a = lireJourMois(t);
+      return a.ok ? { ok: true, valeur: a.valeur } : { ok: false, motif: a.motif };
     }
     case 'annee': {
       if (!/^\d{4}$/.test(t)) return { ok: false, motif: 'Une année sur 4 chiffres.' };
@@ -661,15 +688,15 @@ export function validerReponse(demandees: readonly string[], champs: Readonly<Re
     const v = validerValeur(d, brut, aujourdhui, champs[`${c}${SUFFIXE_CONFIRME}`] === '1');
     if (v.ok) valeurs[c] = v.valeur; else erreurs[c] = v.motif;
   }
-  // 🔴 (14/12/2026) le décompte : l'AGO qui valide un exercice se tient APRÈS sa clôture (son année, au plus tôt)
-  if (typeof valeurs.decompteExercice === 'number' && typeof valeurs.decompteAgo === 'string' && Number(valeurs.decompteAgo.slice(0, 4)) < valeurs.decompteExercice) {
-    erreurs.decompteAgo = 'L’AGO qui valide un exercice se tient après sa clôture : vérifiez l’exercice ou la date.';
-  }
-  // 🔴🔴 (Arno, 14/12/2026, (A)) le bloc du décompte : TOUT (exercice, date de l'AGO, et le document — contrôlé avec les fichiers) ou RIEN
-  if (demandees.includes('decompteExercice') && demandees.includes('decompteAgo') && erreurs.decompteExercice === undefined && erreurs.decompteAgo === undefined) {
-    const ex = valeurs.decompteExercice !== undefined; const ag = valeurs.decompteAgo !== undefined;
-    if (ex && !ag) erreurs.decompteAgo = 'Indiquez aussi la date de l’AGO qui a validé ce décompte — ou laissez tout le bloc vide.';
-    if (ag && !ex) erreurs.decompteExercice = 'Indiquez aussi l’exercice concerné — ou laissez tout le bloc vide.';
+  // 🔴🔴 (Arno, 15/12/2026) l'« exercice concerné » est RETIRÉ : plus jamais exigé, ni contrôlé contre l'AGO (une ancienne page qui l'envoie encore : ignoré)
+  delete valeurs.decompteExercice;
+  delete erreurs.decompteExercice;
+  // 🔴🔴 (Arno, 14/12/2026, (A)) le bloc du décompte : TOUT (la date de l'AGO, la date de clôture des comptes quand elle est demandée, et le document —
+  //    contrôlé avec les fichiers) ou RIEN
+  if (demandees.includes('decompteCloture') && demandees.includes('decompteAgo') && erreurs.decompteCloture === undefined && erreurs.decompteAgo === undefined) {
+    const cl = valeurs.decompteCloture !== undefined; const ag = valeurs.decompteAgo !== undefined;
+    if (cl && !ag) erreurs.decompteAgo = 'Indiquez aussi la date de l’AGO qui a validé ce décompte — ou laissez tout le bloc vide.';
+    if (ag && !cl) erreurs.decompteCloture = 'Indiquez aussi la date de clôture des comptes de la copropriété — ou laissez tout le bloc vide.';
   }
   if (Object.keys(erreurs).length > 0) return { ok: false, raison: 'valeur', cles: Object.keys(erreurs), erreurs };
   return { ok: true, valeurs };
@@ -743,7 +770,8 @@ export function groupesRubriques(cles: readonly string[], o: { envoyablesSeuleme
 }
 /** Les rubriques ENVOYABLES d'une demande, par bloc (le mail, la page). PUR. */
 export function rubriquesParBloc(cles: readonly string[], famille?: Famille | null): GroupeRubriques[] {
-  return groupesRubriques(cles, { envoyablesSeulement: true, famille });
+  // 🔴🔴 (Arno, 15/12/2026) une rubrique RETIRÉE (l'« exercice concerné ») n'est plus posée, même par une demande d'avant qui la porte
+  return groupesRubriques(cles.filter((c) => !estRetiree(c)), { envoyablesSeulement: true, famille });
 }
 
 /** Les champs d'un bloc en RANGÉES (Arno, 05/12/2026) : les champs d'une même rangée ensemble, sur leur ligne ; les autres, un par un. PUR. */

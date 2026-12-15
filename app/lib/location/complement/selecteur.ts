@@ -12,7 +12,7 @@
  * La modale de fin de « Nouveau bien » (une case par bloc, cochée par défaut, saisie sur place) ne change pas.
  */
 import type { Famille } from '../bienComplet';
-import { BADGE_COMPLEMENTAIRE, descripteur, estEnvoyable, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
+import { BADGE_COMPLEMENTAIRE, descripteur, estEnvoyable, estRetiree, groupesRubriques, morceauxLibelle, TITRE_IDENTITE_INTERNE, type DescripteurChamp } from './catalogue';
 import type { AgoConnues } from './agoConnues';
 
 /* ── Ce que la lecture du sélecteur rend (`selecteurRepo.ts`, route `?selecteur=1&lot=`) : les types vivent ICI, client et serveur les partagent ── */
@@ -67,9 +67,13 @@ export interface InfoSelecteur {
  */
 export const PAIRES_INDISSOCIABLES: readonly { cles: readonly [string, string]; libelle: string }[] = [
   { cles: ['taxeFonciereMontant', 'taxeFonciereAnnee'], libelle: 'Taxe foncière : montant et année du dernier avis' },
-  // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : l'exercice, la date de l'AGO qui l'a validé et le document vont ensemble — une seule case
-  { cles: ['decompteExercice', 'decompteAgo'], libelle: 'Décompte de charges annuel : exercice, date de l’AGO qui l’a validé, document' },
 ];
+/**
+ * 🔴🔴 (Arno, 14/12/2026) le décompte de charges : ses rubriques (la date de l'AGO qui l'a validé, le document) vont ensemble — UNE seule case. 🔴🔴 (Arno,
+ * 15/12/2026) plus d'« exercice concerné » : la date de clôture des comptes s'y ajoute SEULEMENT quand la copropriété ne l'a pas. PUR.
+ */
+export const libelleCaseDecompte = (cles: readonly string[]): string => `Décompte de charges annuel : ${cles.includes('decompteCloture')
+  ? 'date de clôture des comptes, ' : ''}date de l’AGO qui l’a validé, document`;
 export interface GroupeSelecteur {
   /** unique : le bloc, ou « annexe_<repère> » */
   groupe: string;
@@ -111,6 +115,12 @@ export function groupesSelecteur(o: { manquesProprietaire: readonly string[]; ma
   const infos = (champs: readonly DescripteurChamp[]): InfoSelecteur[] => {
     const r: InfoSelecteur[] = [];
     for (const d of champs) {
+      // 🔴🔴 (Arno, 14-15/12/2026) le décompte de charges : UNE case pour toutes ses rubriques (jamais une rubrique retirée)
+      if (d.bloc === 'decompte') {
+        const cles = champs.filter((x) => x.bloc === 'decompte' && !estRetiree(x.cle)).map((x) => x.cle);
+        if (cles[0] === d.cle) r.push(plus({ cle: d.cle, cles, libelle: libelleCaseDecompte(cles), demandable: cles.every(estEnvoyable) }));
+        continue;
+      }
       const paire = PAIRES_INDISSOCIABLES.find((p) => p.cles.includes(d.cle));
       if (paire !== undefined && paire.cles.every((c) => champs.some((x) => x.cle === c))) {
         if (paire.cles[0] === d.cle) r.push(plus({ cle: d.cle, cles: [...paire.cles], libelle: paire.libelle, demandable: paire.cles.every(estEnvoyable) }));

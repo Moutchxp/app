@@ -103,7 +103,9 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
       const type = d.type === 'date' ? 'date' : d.type === 'email' ? 'email' : d.type === 'telephone' ? 'tel' : 'text';
       const extra = d.type === 'entier' ? ' maxlength="2"' : d.type === 'nombre' ? ' maxlength="12"'
         : d.type === 'email' ? ' maxlength="254" autocomplete="email"' : d.type === 'telephone' ? ' maxlength="20" autocomplete="tel"'
-        : d.type === 'texte' || d.type === 'digicode' ? ` maxlength="${d.max ?? 100}"` : '';
+        : d.type === 'texte' || d.type === 'digicode' ? ` maxlength="${d.max ?? 100}"`
+          // 🔴🔴 (Arno, 15/12/2026) la date de clôture des comptes : « JJ/MM »
+          : d.type === 'jourMois' ? ' maxlength="5" placeholder="ex. 31/12" autocomplete="off"' : '';
       // 🔴🔴 (Arno, 05/12/2026) l'étage et le digicode : une valeur inhabituelle se CONFIRME (modale du script ; sans script, la case « Je confirme »)
       const sorte = sorteConfirmation(d.cle);
       const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}${sorte !== null ? ` data-confirmer="${sorte}"` : ''}`);

@@ -6,7 +6,7 @@
  * La COPIE au collaborateur : rendu identique, lien DÉSACTIVÉ, bandeau « Copie pour contrôle — lien désactivé ».
  * L'accusé de réception au propriétaire ; la notification au collaborateur (gestion@ en copie, sauf pour une réponse : `destinatairesNotification`).
  */
-import { descripteur, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
+import { descripteur, estRetiree, groupesRubriques, TITRE_IDENTITE_INTERNE } from './catalogue';
 import type { Famille } from '../bienComplet';
 import { echapper, salutation } from './style';
 import { boutonMailPleineLargeur } from '../../email/boutonMail';
@@ -19,11 +19,18 @@ export const BANDEAU_COPIE = 'Copie pour contrôle — lien désactivé';
 export function lignesRubriques(cles: readonly string[], titreIdentite = 'Vos coordonnées', famille: Famille | null = null): string[] {
   // 🔴 (Arno, 05/12/2026) chaque annexe est une ligne à part (« Annexe — Parking : étage, n° de place ») ; le bien principal : UNE ligne, « Logement loué »…
   // 🔴🔴 (Arno, 14/12/2026) le décompte de charges : SA ligne, qui nomme le DOCUMENT à joindre (« un espace pour télécharger le document »)
-  return groupesRubriques(cles, { famille }).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.bloc === 'decompte' ? LIGNE_MAIL_DECOMPTE
+  // 🔴🔴 (Arno, 15/12/2026) plus d'« exercice concerné » (rubrique retirée, même pour une demande d'avant) ; la date de clôture, seulement si elle est demandée
+  return groupesRubriques(cles.filter((c) => !estRetiree(c)), { famille }).map((g) => `${g.bloc === 'identite' ? titreIdentite : g.titre} : ${g.bloc === 'decompte'
+    ? ligneMailDecompte(g.champs.some((d) => d.cle === 'decompteCloture'))
     : g.champs.map((d) => minuscule(d.libelle)).join(', ')}`);
 }
-/** 🔴🔴 (Arno, 14/12/2026) la ligne du mail pour le bloc « Demande de décompte de charges annuelle » (le document d'abord). */
-export const LIGNE_MAIL_DECOMPTE = 'le décompte de charges validé en assemblée générale (le document, à joindre), l’exercice concerné et la date de cette AGO';
+/**
+ * 🔴🔴 (Arno, 14/12/2026) la ligne du mail pour le bloc « Demande de décompte de charges annuelle » (le document d'abord). 🔴🔴 (Arno, 15/12/2026) « remplacer
+ * "l'exercice concerné" par "la date de clôture des comptes de la copropriété" seulement si on ne l'a pas ». PUR.
+ */
+export const ligneMailDecompte = (avecCloture: boolean): string => `le décompte de charges validé en assemblée générale (le document, à joindre)${avecCloture
+  ? ', la date de clôture des comptes de la copropriété' : ''} et la date de cette AGO`;
+export const LIGNE_MAIL_DECOMPTE = ligneMailDecompte(true);
 /** Une rubrique dans le mail en TEXTE : « ORDINAIRE » en majuscules, faute de couleur. PUR. */
 const rubriqueTexte = (r: string): string => r.replace(/ordinaire/g, 'ORDINAIRE');
 /** Une rubrique dans le mail HTML : « ordinaire » en ROUGE. PUR. */

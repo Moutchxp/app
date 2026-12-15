@@ -26,6 +26,8 @@ vi.mock('../../db/client', () => ({
 }));
 vi.mock('../sondeLocation', () => ({ colonneExisteMemo: vi.fn(async () => true), oublierSchemaLocation: vi.fn() }));
 vi.mock('./piecesRepo', () => ({ piecesEnBase: vi.fn(async () => true), piecesDesDemandes: vi.fn(async () => base.pieces) }));
+// 🔴🔴 (Arno, 15/12/2026) la date de clôture des comptes de la copropriété du bien (512) : le bien 10 l'a (30/06), les autres non
+vi.mock('./clotureComptesRepo', () => ({ arreteDuLot: vi.fn(async (lotId: number) => (lotId === 10 ? { jour: 30, mois: 6 } : null)) }));
 vi.mock('../agCoproprieteRepo', () => ({
   historiqueAgDisponible: vi.fn(async () => base.historique),
   coproprieteDeCle: vi.fn(async () => ({ id: 12, libelle: 'COPRO _TEST' })),
@@ -72,10 +74,14 @@ describe('🔴🔴 la lecture : les décomptes VALIDÉS, leur document ; les bie
     expect(s).toContain('JOIN gestion_annuaire_lot af ON af.id = ax.annexe_id AND af.annexe_detachee_le IS NULL');
     expect(s).toContain('WHERE ax.parent_id = ANY($1::bigint[]) OR ax.annexe_id = ANY($1::bigint[])');
   });
-  it('seulement l’exercice ET la date VALIDÉS ; le document : le Drive s’il y est rangé, sinon la pièce reçue — jamais une pièce refusée', async () => {
-    base.decomptes = [{ demande: '305', lot: '9', exercice: '2025', ago: '2026-06-12', valide_le: '2026-12-14T10:00:00' },
-      { demande: '306', lot: '10', exercice: '2024', ago: '2025-06-20', valide_le: '2026-12-13T10:00:00' },
-      { demande: '307', lot: '9', exercice: 'n’importe', ago: '2026-06-12', valide_le: '2026-12-14T10:00:00' }];
+  it('la date VALIDÉE ; l’exercice : celui d’une demande d’avant, sinon DÉDUIT (clôture de la réponse, sinon de la copropriété) ; le document : le Drive s’il y est rangé, sinon la pièce reçue — jamais une pièce refusée', async () => {
+    base.decomptes = [{ demande: '305', lot: '9', exercice: '2025', ago: '2026-06-12', cloture: null, valide_le: '2026-12-14T10:00:00' },
+      { demande: '306', lot: '10', exercice: '2024', ago: '2025-06-20', cloture: null, valide_le: '2026-12-13T10:00:00' },
+      // illisible, sans clôture ni date d'arrêté pour le bien 9 : l'exercice reste inconnu — pas rattaché
+      { demande: '307', lot: '9', exercice: 'n’importe', ago: '2026-06-12', cloture: null, valide_le: '2026-12-14T10:00:00' },
+      // 🔴🔴 (15/12/2026) sans exercice : la clôture donnée par le propriétaire (31/12) → 2025 ; celle de la copropriété du bien 10 (30/06) → 2026
+      { demande: '308', lot: '9', exercice: null, ago: '2026-06-12', cloture: '31/12', valide_le: '2026-12-15T10:00:00' },
+      { demande: '309', lot: '10', exercice: null, ago: '2026-11-15', cloture: null, valide_le: '2026-12-15T11:00:00' }];
     base.pieces = [
       { id: 2, demandeId: 305, cle: 'decompteAgo', nom: 'decompte.pdf', etat: 'rangee', lien: 'https://drive.google.com/file/d/_TEST/view', recuLe: '2026-12-14T09:00:00Z' },
       { id: 3, demandeId: 305, cle: 'agoDerniere', nom: 'pv.pdf', etat: 'rangee', lien: 'https://drive/pv', recuLe: '2026-12-14T09:30:00Z' },
@@ -83,9 +89,11 @@ describe('🔴🔴 la lecture : les décomptes VALIDÉS, leur document ; les bie
       { id: 5, demandeId: 306, cle: 'decompteAgo', nom: 'recu.pdf', etat: 'a_ranger', lien: null, recuLe: '2026-12-13T09:00:00Z' }];
     expect(await decomptesValides([9, 10])).toEqual([
       { demandeId: 305, lotId: 9, exercice: 2025, ago: '2026-06-12', valideLe: '2026-12-14T10:00:00', document: { id: 2, nom: 'decompte.pdf', lien: 'https://drive.google.com/file/d/_TEST/view' } },
-      { demandeId: 306, lotId: 10, exercice: 2024, ago: '2025-06-20', valideLe: '2026-12-13T10:00:00', document: { id: 5, nom: 'recu.pdf', lien: '/api/admin/location/complement?piece=5' } }]);
+      { demandeId: 306, lotId: 10, exercice: 2024, ago: '2025-06-20', valideLe: '2026-12-13T10:00:00', document: { id: 5, nom: 'recu.pdf', lien: '/api/admin/location/complement?piece=5' } },
+      { demandeId: 308, lotId: 9, exercice: 2025, ago: '2026-06-12', valideLe: '2026-12-15T10:00:00', document: null },
+      { demandeId: 309, lotId: 10, exercice: 2026, ago: '2026-11-15', valideLe: '2026-12-15T11:00:00', document: null }]);
     const s = base.sql.find((x) => x.includes('FROM location_complement_demande d JOIN location_complement_champ c'))!;
-    for (const f of ["c.cle IN ('decompteExercice', 'decompteAgo')", "c.etat = 'recu' AND c.pris_en_compte_le IS NOT NULL", 'HAVING count(DISTINCT c.cle) = 2', 'd.lot_id = ANY($1::bigint[])']) {
+    for (const f of ["c.cle IN ('decompteExercice', 'decompteAgo', 'decompteCloture')", "c.etat = 'recu' AND c.pris_en_compte_le IS NOT NULL", "HAVING bool_or(c.cle = 'decompteAgo')", 'd.lot_id = ANY($1::bigint[])']) {
       expect(s, f).toContain(f);
     }
     expect(lienPieceRecue(7)).toBe('/api/admin/location/complement?piece=7');
