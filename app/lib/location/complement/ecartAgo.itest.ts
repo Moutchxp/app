@@ -68,7 +68,10 @@ const AUTEUR = { id: null, libelle: 'itest écart AGO' };
 const recaps: { ecarts?: readonly { cle: string; enregistree: string; saisie: string }[] }[] = [];
 // 🔴🔴 (Arno, 15/12/2026, après-midi) chaque mail parti (ici : l'accusé) est classé sur le bien — l'espion le note
 const classements: { gmailId: string | null | undefined; lotId: number | null; sorte: string }[] = [];
+// 🔴🔴 (Arno, 15/12/2026, après-midi) le décompte reçu part aussitôt à Addoc — l'espion note l'appel (le vrai envoi : `addoc.itest.ts`)
+const addocs: { demandeId: number; reponseId: number; automatique: true }[] = [];
 const DEPS_TRAITEMENT = {
+  addoc: async (o: { demandeId: number; reponseId: number; automatique: true }) => { addocs.push(o); return null; },
   envoyer: async () => ({ ok: true as const, a: ['test.ecart.ago@example.invalid'], redirige: false, gmailId: 'g-itest-accuse' }),
   classer: async (o: { gmailId: string | null | undefined; lotId: number | null; sorte: 'demande' | 'relance' | 'redemande' | 'accuse' | 'recapitulatif' | 'addoc' }) => {
     classements.push(o); return { messageId: null, classe: false, motif: 'itest' }; },
@@ -126,7 +129,7 @@ const autreJourMemeAnnee = (d: string): string => `${d.slice(0, 8)}${d.slice(8, 
 async function isole(fn: () => Promise<void>): Promise<void> {
   await c.query('RESET ROLE');
   await c.query('SAVEPOINT cas');
-  recaps.length = 0; classements.length = 0;
+  recaps.length = 0; classements.length = 0; addocs.length = 0;
   try { await fn(); } finally { await c.query('ROLLBACK TO SAVEPOINT cas'); }
 }
 
@@ -248,8 +251,9 @@ describe('🔴🔴 les dates d’AGO pré-remplies, l’écart signalé et tranc
     expect(recaps).toEqual([{ ecarts: undefined }]);
     expect(await statut(r.demande)).toBe('completee');
     expect(await journal(r.demande)).toEqual(['valider_auto:identique', 'reponse:completee']);
-    // 🔴🔴 l'accusé au propriétaire, parti : classé sur le bien
+    // 🔴🔴 l'accusé au propriétaire, parti : classé sur le bien ; le décompte éventuel de la réponse : à Addoc, aussitôt (une fois par réponse)
     expect(classements).toEqual([{ gmailId: 'g-itest-accuse', lotId: Number(lot!.id), sorte: 'accuse' }]);
+    expect(addocs).toEqual([{ demandeId: r.demande, reponseId: expect.any(Number), automatique: true }]);
     expect((await c.query<{ d: unknown }>(`SELECT detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'valider_auto'`, [r.demande])).rows[0]!.d)
       .toEqual({ cles: ['agoDerniere'], motif: 'identique, validée automatiquement' });
     // rien n'est écrit sur la copropriété (la date y est déjà)

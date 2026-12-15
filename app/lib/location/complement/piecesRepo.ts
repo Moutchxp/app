@@ -35,6 +35,8 @@ export interface PieceLue {
   id: number; demandeId: number; reponseId: number; cle: string; nom: string; type: TypePiece; taille: number; cleStockage: string; recuLe: string;
   /** le dernier état de son rangement (« à ranger » : aucun encore) */ etat: EtatPiece;
   chemin: string | null; nomDrive: string | null; lien: string | null; motif: string | null; le: string | null;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le décompte : son DERNIER envoi à Addoc (566) ; `null` : jamais envoyé */
+  addoc?: { etat: 'envoye' | 'echec'; le: string; motif: string | null; automatique: boolean } | null;
 }
 export interface IssueRangement { pieceId: number; cle: string; etat: 'rangee' | 'echec'; chemin: string | null; nomDrive: string | null; lien: string | null; motif: string | null }
 
@@ -50,10 +52,22 @@ export async function piecesDesDemandes(ids: readonly number[]): Promise<PieceLu
     FROM location_complement_piece p
     LEFT JOIN LATERAL (SELECT etat, chemin, nom_drive, lien, motif, le FROM location_complement_piece_rangement x WHERE x.piece_id = p.id ORDER BY x.le DESC, x.id DESC LIMIT 1) r ON true
     WHERE p.demande_id = ANY($1::bigint[]) ORDER BY p.id LIMIT 500`, [ids]);
-  return rows.map((r) => ({ id: Number(r.id), demandeId: Number(r.demande_id), reponseId: Number(r.reponse_id), cle: String(r.cle), nom: String(r.nom), type: r.type_mime as TypePiece,
+  const pieces: PieceLue[] = rows.map((r) => ({ id: Number(r.id), demandeId: Number(r.demande_id), reponseId: Number(r.reponse_id), cle: String(r.cle), nom: String(r.nom), type: r.type_mime as TypePiece,
     taille: Number(r.taille), cleStockage: String(r.cle_stockage), recuLe: iso(r.recu_le), etat: (r.etat as EtatPiece | null) ?? 'a_ranger',
     chemin: (r.chemin as string | null) ?? null, nomDrive: (r.nom_drive as string | null) ?? null, lien: (r.lien as string | null) ?? null, motif: (r.motif as string | null) ?? null,
     le: r.le === null || r.le === undefined ? null : iso(r.le) }));
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) « Envoyé à Addoc le … » — le dernier envoi de chaque fichier du décompte (566)
+  const decomptes = pieces.filter((x) => x.cle === CLE_PIECE_DECOMPTE).map((x) => x.id);
+  if (decomptes.length > 0 && await colonneExisteMemo('location_complement_piece_addoc', 'piece_id').catch(() => false)) {
+    const { rows: ad } = await query<{ piece_id: string; etat: string; le: unknown; motif: string | null; automatique: boolean }>(`SELECT DISTINCT ON (piece_id) piece_id::text AS piece_id,
+        etat, le, motif, automatique FROM location_complement_piece_addoc WHERE piece_id = ANY($1::bigint[]) ORDER BY piece_id, le DESC, id DESC`, [decomptes]);
+    for (const x of pieces) {
+      if (x.cle !== CLE_PIECE_DECOMPTE) continue;
+      const a = (ad ?? []).find((y) => Number(y.piece_id) === x.id);
+      x.addoc = a === undefined ? null : { etat: a.etat === 'envoye' ? 'envoye' : 'echec', le: iso(a.le), motif: a.motif ?? null, automatique: a.automatique === true };
+    }
+  }
+  return pieces;
 }
 
 /** Les octets d'une pièce (pour la regarder, la verser au module, la ranger) — `null` : inconnue, ou le stockage ne répond pas. */

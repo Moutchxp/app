@@ -84,3 +84,39 @@ describe('le contrôle des coordonnées (pur, mêmes règles que la base)', () =
     for (const e of ['gestion', 'gestion@', 'a b@c.fr', '@exemple.fr']) expect(verifierContactGestion({ email: e })).toEqual({ ok: false, motif: MOTIF_EMAIL });
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « un mail à Addoc, adresse réglable dans Location › Paramètres « Complément propriétaire » (valeur par défaut
+   gestion.criterimmo@gmail.com) » */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) l’adresse d’Addoc, dans le même onglet', () => {
+  const avecAddoc = (addoc: Record<string, unknown>) => {
+    global.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return json({ etat: 'ok' }); }
+      return json({ etat: 'ok', data: { destinataires: [], destinatairesSaisis: null, versions: [], aujourdhui: '2026-12-15', manquantes: [], archivage: { mois: 24, disponible: true },
+        contactGestion, addoc } });
+    }) as unknown as typeof fetch;
+  };
+  it('le champ, l’adresse par défaut, « jamais enregistrée » ; modifiée : enregistrée avec les coordonnées', async () => {
+    avecAddoc({ adresse: null, parDefaut: 'gestion.criterimmo@gmail.com', saisi: null, disponible: true });
+    await ouvrirOnglet();
+    const s = container.querySelector('[data-onglet-complement]')!;
+    expect(s.querySelector('[data-addoc-titre]')?.textContent).toBe('Addoc (comptabilité)');
+    expect((s.querySelector('[data-champ-addoc] input') as HTMLInputElement).placeholder).toBe('gestion.criterimmo@gmail.com');
+    expect(s.querySelector('[data-addoc-saisi]')?.textContent).toBe('Sans adresse : gestion.criterimmo@gmail.com. Jamais enregistrée : l’adresse par défaut vaut.');
+    await saisir(s.querySelector('[data-champ-addoc] input'), 'Compta@Exemple.test');
+    await clic(container.querySelector('[data-enregistrer-parametres]'));
+    expect(posts).toEqual([{ action: 'complement-contact', telephone: '', email: '', addoc: 'compta@exemple.test' }]);
+    expect(container.querySelector('[data-info-parametres]')?.textContent).toBe('Coordonnées et adresse d’Addoc enregistrées.');
+  });
+  it('inchangée : rien de plus n’est envoyé ; fausse : le motif, rien n’est envoyé', async () => {
+    avecAddoc({ adresse: 'compta@exemple.test', parDefaut: 'gestion.criterimmo@gmail.com', saisi: { le: '2026-12-15 15:00:00+01', par: 'Arnaud Jorel' }, disponible: true });
+    await ouvrirOnglet();
+    expect(container.querySelector('[data-addoc-saisi]')?.textContent).toBe('Sans adresse : gestion.criterimmo@gmail.com. Dernier enregistrement le 15/12/2026 par Arnaud Jorel.');
+    await clic(container.querySelector('[data-enregistrer-parametres]'));
+    expect(posts).toEqual([{ action: 'complement-contact', telephone: '', email: '' }]);
+    posts = [];
+    await saisir(container.querySelector('[data-champ-addoc] input'), 'pas une adresse');
+    await clic(container.querySelector('[data-enregistrer-parametres]'));
+    expect(posts).toEqual([]);
+    expect(container.querySelector('[data-motif-parametres]')?.textContent).toBe('L’adresse d’Addoc n’est pas une adresse e-mail valable.');
+  });
+});

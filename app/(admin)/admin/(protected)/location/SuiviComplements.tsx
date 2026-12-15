@@ -241,6 +241,8 @@ export function SuiviComplements() {
                               {/* 🔴🔴 (Arno, 15/12/2026) une date d'AGO modifiée par le propriétaire, à trancher (contour rouge : le rouge plein reste « Nouvelle réponse ») */}
                               {nombreEcartsEnAttente(d) > 0 && <span className="vgp-capsule cpls-capsule-ecart" data-cpls-badge-ligne="ecart_ago">
                                 {MOT_ECART_AGO}{nombreEcartsEnAttente(d) > 1 ? ` · ${nombreEcartsEnAttente(d)}` : ''}</span>}
+                              {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « En cas d'échec : alerte » — le décompte n'a pas pu partir à Addoc */}
+                              {addocEnEchec(d) && <span className="vgp-capsule cpls-capsule-ecart" data-cpls-badge-ligne="addoc_echec">Addoc : envoi en échec</span>}
                               <PastilleRelances d={d} />
                               <span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span></span>}
                             detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
@@ -378,7 +380,19 @@ export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive
 /** La taille d'une pièce, pour l'œil (affichage seul). PUR. */
 const taillePiece = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
 /** 🔴🔴 (Arno, 14/12/2026) les fichiers joints à une information : les regarder (lien), leur rangement ; « Ranger de nouveau » après un échec. */
-function PiecesDeLInformation({ cle, pieces, enCours, onRanger }: { cle: string; pieces: readonly PieceSuivi[]; enCours: boolean; onRanger: () => void }) {
+/** 🔴🔴 (Arno, 15/12/2026, après-midi) l'état de l'envoi à Addoc d'un fichier du décompte : « Envoyé à Addoc le … », l'échec et son motif. PUR. */
+export function texteAddocPiece(a: NonNullable<PieceSuivi['addoc']>): string {
+  return a.etat === 'envoye' ? `Envoyé à Addoc le ${quandAddoc(a.le)}${a.automatique ? '' : ' (renvoyé)'}`
+    : `Envoi à Addoc en échec le ${quandAddoc(a.le)}${a.motif ? ` : ${a.motif}` : ''}`;
+}
+const quandAddoc = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : `${d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })} à ${d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).replace(':', 'h')}`;
+};
+/** Une demande dont un fichier du décompte n'a pas pu partir à Addoc (l'alerte de la ligne). PUR. */
+export const addocEnEchec = (d: Pick<DemandeSuivi, 'pieces'>): boolean => (d.pieces ?? []).some((p) => p.addoc?.etat === 'echec');
+
+function PiecesDeLInformation({ cle, pieces, enCours, onRanger, onAddoc }: { cle: string; pieces: readonly PieceSuivi[]; enCours: boolean; onRanger: () => void; onAddoc?: () => void }) {
   return (
     <div className="cpls-pieces">
       <p className="cpls-pieces-titre"><span aria-hidden="true">📎 </span>{libellePiece(cle) ?? 'Pièce jointe'} — {pieces.length === 1 ? '1 fichier joint' : `${pieces.length} fichiers joints`} par le propriétaire</p>
@@ -388,12 +402,20 @@ function PiecesDeLInformation({ cle, pieces, enCours, onRanger }: { cle: string;
             <a href={`${API_COMPLEMENT}?piece=${p.id}`} target="_blank" rel="noopener noreferrer" data-cpls-piece-voir={p.id}>{p.nom}</a> <span className="cpls-piece-taille">({taillePiece(p.taille)})</span>
             <span className={`cpls-piece-etat cpls-piece-etat--${p.etat}`} data-cpls-piece-texte>{texteEtatPiece(p)}</span>
             {p.etat === 'rangee' && p.lien !== null && <a href={p.lien} target="_blank" rel="noopener noreferrer" className="cpls-piece-drive" data-cpls-piece-drive={p.id}>Ouvrir dans le Drive ↗</a>}
+            {/* 🔴🔴 (Arno, 15/12/2026, après-midi) le décompte : son envoi à Addoc (« Envoyé à Addoc le … » ; un échec, en rouge) */}
+            {p.addoc !== undefined && p.addoc !== null && (
+              <span className={`cpls-piece-addoc cpls-piece-addoc--${p.addoc.etat}`} data-cpls-piece-addoc={p.addoc.etat}>{texteAddocPiece(p.addoc)}</span>)}
           </li>
         ))}
       </ul>
       {pieces.some((p) => p.etat === 'echec') && (
         <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={onRanger} data-cpls-ranger>Ranger de nouveau</button>
       )}
+      {/* « Renvoyer à Addoc » : un envoi en échec ; « Envoyer à Addoc » : un décompte jamais transmis (reçu avant l'envoi automatique) */}
+      {onAddoc !== undefined && pieces.some((p) => p.addoc?.etat === 'echec') && (
+        <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={onAddoc} data-cpls-addoc="renvoyer">Renvoyer à Addoc</button>)}
+      {onAddoc !== undefined && !pieces.some((p) => p.addoc?.etat === 'echec') && pieces.some((p) => p.addoc === null) && (
+        <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={onAddoc} data-cpls-addoc="envoyer">Envoyer à Addoc</button>)}
     </div>
   );
 }
@@ -696,7 +718,8 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                         {/* 🔴🔴 (Arno, 14/12/2026) les fichiers joints par le propriétaire à CETTE information, et leur rangement dans le Drive (à la validation) */}
                         {(d.pieces ?? []).some((p) => p.cle === c.cle) && (
                           <tr className="cpls-ligne-pieces" data-cpls-pieces={c.cle}><td colSpan={3}>
-                            <PiecesDeLInformation cle={c.cle} pieces={(d.pieces ?? []).filter((p) => p.cle === c.cle)} enCours={enCours} onRanger={() => void agir({ action: 'ranger' })} />
+                            <PiecesDeLInformation cle={c.cle} pieces={(d.pieces ?? []).filter((p) => p.cle === c.cle)} enCours={enCours} onRanger={() => void agir({ action: 'ranger' })}
+                              {...(c.cle === 'decompteAgo' ? { onAddoc: () => void agir({ action: 'addoc' }) } : {})} />
                           </td></tr>
                         )}
                         </Fragment>
@@ -965,6 +988,8 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-valeur-proprio{display:flex;flex-direction:column;gap:2px;padding-left:10px;border-left:4px double var(--color-svv-red)}
 .cpls-valeur-texte{color:var(--color-svv-red);font-weight:800}
 .cpls-capsule-ecart{background:var(--color-svv-surface);border:1px solid var(--color-svv-red);color:var(--color-svv-red);font-weight:700}
+.cpls-piece-addoc{display:block;font-size:.8rem;font-weight:600;color:var(--color-svv-muted)}
+.cpls-piece-addoc--echec{color:var(--color-svv-red);font-weight:700}
 .cpls-ecart{display:flex;flex-direction:column;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field)}
 .cpls-ecart--attente{border:2px solid var(--color-svv-red);background:var(--color-svv-surface)}
 .cpls-ecart-texte{font-size:.9rem;font-weight:700;color:var(--color-svv-ink)}

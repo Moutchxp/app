@@ -565,3 +565,40 @@ describe('🔴🔴 (Arno, 15/12/2026, après-midi) « Complété par l’agence 
     expect($('[data-cpls-detail="2"] [data-cpls-ouvrir-completer="agoProchaine"]')).toBeNull();
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « visible sur l'écran Compléments (« Envoyé à Addoc le … »). En cas d'échec : alerte et bouton « Renvoyer à Addoc ». » */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) le décompte envoyé à Addoc, sur l’écran Compléments', () => {
+  const piece = (id: number, addoc: unknown) => ({ id, demandeId: 7, reponseId: 70, cle: 'decompteAgo', nom: `_TEST décompte ${id}.pdf`, type: 'application/pdf', taille: 412000,
+    recuLe: '2026-12-15T09:00:00.000Z', etat: 'a_ranger', chemin: null, nomDrive: null, lien: null, motif: null, le: null, addoc });
+  const decompte = { cle: 'decompteAgo', libelle: 'Décompte : date de l’AGO qui l’a validé', etat: 'propose', origine: null, rempli_le: '2026-12-15T09:00:00Z', rempli_par: null,
+    propose: '12/06/2026', valeur: null, prisEnCompte: false, prisLe: null, prisPar: null };
+  const rendre = async (pieces: unknown[]) => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 1, a_traiter: 1 },
+        demandes: [demande(7, 'retour_partiel', { champsDemandes: ['decompteAgo'], aDemander: [], champs: [decompte], pieces })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+  };
+  it('envoyé : « Envoyé à Addoc le … » ; aucune alerte, aucun bouton', async () => {
+    await rendre([piece(1, { etat: 'envoye', le: '2026-12-15T09:01:00.000Z', motif: null, automatique: true })]);
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="addoc_echec"]')).toBeNull();
+    await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
+    expect($('[data-cpls-detail="7"] [data-cpls-piece-addoc]').textContent).toBe('Envoyé à Addoc le 15/12/2026 à 10h01');
+    expect($('[data-cpls-detail="7"] [data-cpls-addoc]')).toBeNull();
+  });
+  it('en échec : l’alerte sur la ligne, le motif en rouge, « Renvoyer à Addoc » (son geste)', async () => {
+    await rendre([piece(1, { etat: 'echec', le: '2026-12-15T09:01:00.000Z', motif: 'adresse refusée', automatique: true })]);
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="addoc_echec"]').textContent).toBe('Addoc : envoi en échec');
+    await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
+    expect($('[data-cpls-detail="7"] [data-cpls-piece-addoc="echec"]').textContent).toBe('Envoi à Addoc en échec le 15/12/2026 à 10h01 : adresse refusée');
+    await clic($('[data-cpls-detail="7"] [data-cpls-addoc="renvoyer"]'));
+    expect(posts).toEqual([{ demandeId: 7, action: 'addoc' }]);
+  });
+  it('jamais envoyé (reçu avant l’envoi automatique) : « Envoyer à Addoc »', async () => {
+    await rendre([piece(1, null)]);
+    await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
+    expect($('[data-cpls-detail="7"] [data-cpls-addoc="envoyer"]').textContent).toBe('Envoyer à Addoc');
+  });
+});

@@ -127,7 +127,14 @@ export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<Issue
   /** 🔴 (Arno, 14/12/2026, (C)) le récapitulatif à la boîte générale (épreuves : un espion) ; absent : le vrai (`recapitulatifRepo`, chargé à l'appel) */
   recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null; ecarts?: readonly EcartRecu[] }) => Promise<unknown>;
   /** 🔴🔴 (Arno, 15/12/2026, après-midi) un mail parti, capturé dans la boîte Gestion et classé sur le bien (épreuves : un espion) ; absent : le vrai */
-  classer?: (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }) => Promise<IssueClassement> }
+  classer?: (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }) => Promise<IssueClassement>;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le décompte reçu, envoyé AUSSITÔT à Addoc (épreuves : un espion) ; absent : le vrai (`addocRepo`) */
+  addoc?: (o: { demandeId: number; reponseId: number; automatique: true }) => Promise<unknown> }
+/** L'envoi réel à Addoc (chargé à l'appel), au nom de l'envoi automatique. */
+const addocParDefaut = async (o: { demandeId: number; reponseId: number; automatique: true }): Promise<unknown> => {
+  const m = await import('./addocRepo');
+  return m.envoyerDecompteAAddoc({ ...o, auteur: m.AUTEUR_ADDOC });
+};
 /** Le classement réel (chargé à l'appel : la boîte Gestion et Google ne se chargent qu'au premier mail parti). */
 const classerParDefaut = async (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }): Promise<IssueClassement> =>
   (await import('./boiteGestionRepo')).classerSurLeBien(o);
@@ -365,6 +372,10 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   //    le bien — jamais bloquant ; sans créateur connu, il remplace la notification à gestion@ (`notifierLaReponse`)
   await notifierLaReponse(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire },
     { reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null, ecarts }, deps);
+  // 8. 🔴🔴 (Arno, 15/12/2026, après-midi) « il faut envoyer immédiatement ce document à Addoc gestion […] car notre comptable attend ce document pour clôturer
+  //    le remboursement ou non des 20 % » : le décompte de CETTE réponse part aussitôt, sans attendre la validation — une seule fois par fichier ; jamais bloquant
+  await (deps.addoc ?? addocParDefaut)({ demandeId: d.id, reponseId, automatique: true })
+    .catch((e: unknown) => console.error('[complement] envoi du décompte à Addoc', (e as Error)?.message));
   return true;
 }
 

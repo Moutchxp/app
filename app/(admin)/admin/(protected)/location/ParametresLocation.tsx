@@ -8,6 +8,7 @@ import { adresseSuivis, type AdresseSuivi } from './parametresAdresse';
 import type { ListeDestinataires } from './parametresAdresse';
 import { DELAI_MAX_MOIS, DELAI_MIN_MOIS, dureeMois, verifierDelai } from '../../../../lib/gestion/finGestion';
 import { verifierContactGestion } from '../../../../lib/location/complement/contactGestion';
+import { verifierAdresseAddoc } from '../../../../lib/location/complement/addoc';
 import { usePathname } from 'next/navigation';
 import { verifierDestinataires, type Destinataire } from '../../../../lib/location/mailNouvelleLocation';
 import { refusVersionBareme, type VersionBareme } from '../../../../lib/location/honorairesProprietaire';
@@ -43,6 +44,8 @@ interface Parametres {
   parSorte?: boolean;
   /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément ; 561) */
   contactGestion?: { telephone: string | null; email: string | null; emailParDefaut: string | null; saisi: { le: string; par: string } | null; disponible: boolean };
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc, qui reçoit le décompte de charges reçu d'un propriétaire (566) */
+  addoc?: { adresse: string | null; parDefaut: string; saisi: { le: string; par: string } | null; disponible: boolean };
 }
 export type Onglet = 'destinataires' | 'baremes' | 'archivage' | 'complement' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
 type SorteListe = 'nouvelle_location' | 'preavis' | 'sortie' | 'restitution_vingt';
@@ -156,6 +159,7 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
   const [delai, setDelai] = useState('24');
   /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément). */
   const [contact, setContact] = useState({ telephone: '', email: '' });
+  const [addoc, setAddoc] = useState('');
   const fermerRef = useRef<HTMLButtonElement | null>(null);
 
   const depuisVersion = (v: VersionBareme | undefined, jour: string): SaisieBareme => ({
@@ -170,6 +174,7 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
       setLu(d.data);
       if (d.data.archivage) setDelai(String(d.data.archivage.mois));
       setContact({ telephone: d.data.contactGestion?.telephone ?? '', email: d.data.contactGestion?.email ?? '' });
+      setAddoc(d.data.addoc?.adresse ?? '');
       const ld = ldDe(onglet, sous);
       setListe((ld === null || d.data.listes === undefined ? d.data.destinataires : (d.data.listes[ld.sorte]?.liste ?? [])).map((x) => ({ ...x, cle: ++compteur })));
       // Pré-rempli avec les valeurs de la version EN VIGUEUR aujourd'hui (la plus récente qui a commencé), à la date du jour.
@@ -222,7 +227,12 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
     if (onglet === 'complement') {
       const v = verifierContactGestion(contact);
       if (!v.ok) { setMotif(v.motif); return; }
-      await poster({ action: 'complement-contact', telephone: v.telephone ?? '', email: v.email ?? '' }, 'Coordonnées enregistrées : la page du propriétaire les montre dès maintenant.');
+      // 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc : envoyée seulement si elle a changé (vide : l'adresse par défaut)
+      const a = verifierAdresseAddoc(addoc);
+      if (!a.ok) { setMotif(a.motif); return; }
+      const addocChange = lu !== null && lu.addoc?.disponible === true && (a.adresse ?? '') !== (lu.addoc.adresse ?? '');
+      await poster({ action: 'complement-contact', telephone: v.telephone ?? '', email: v.email ?? '', ...(addocChange ? { addoc: a.adresse ?? '' } : {}) },
+        addocChange ? 'Coordonnées et adresse d’Addoc enregistrées.' : 'Coordonnées enregistrées : la page du propriétaire les montre dès maintenant.');
       return;
     }
     if (onglet === 'archivage') {
@@ -302,6 +312,19 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
                     ? `Dernier enregistrement le ${dateFr(lu.contactGestion.saisi.le.slice(0, 10))} par ${lu.contactGestion.saisi.par}.`
                     : 'Jamais enregistré : la page montre l’e-mail de la gestion seulement.'}</p>
                   {lu.contactGestion?.disponible === false && <p className="plo-alerte" role="status">Mise à jour de la base à appliquer (migration 561) : les coordonnées ne s’enregistrent pas encore.</p>}
+                  {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « envoyer immédiatement ce document à Addoc gestion […] adresse réglable dans Location › Paramètres
+                      « Complément propriétaire » (valeur par défaut gestion.criterimmo@gmail.com) » */}
+                  <h3 className="plo-h3" data-addoc-titre>Addoc (comptabilité)</h3>
+                  <p className="plo-note">Le décompte de charges annuel reçu d’un propriétaire part aussitôt à cette adresse (restitution des 20 %), avec le nom des
+                    locataires en attente de restitution.</p>
+                  <div className="plo-grille">
+                    <label className="plo-champ" data-champ-addoc>Adresse d’Addoc
+                      <input type="email" inputMode="email" autoComplete="off" maxLength={254} value={addoc} placeholder={lu.addoc?.parDefaut ?? ''}
+                        onChange={(e) => { const v = e.target.value; setAddoc(v); setMotif(null); setInfo(null); }} /></label>
+                  </div>
+                  <p className="plo-muet plo-petit-texte" data-addoc-saisi>{`Sans adresse : ${lu.addoc?.parDefaut ?? 'l’adresse par défaut'}. `}{lu.addoc?.saisi
+                    ? `Dernier enregistrement le ${dateFr(lu.addoc.saisi.le.slice(0, 10))} par ${lu.addoc.saisi.par}.` : 'Jamais enregistrée : l’adresse par défaut vaut.'}</p>
+                  {lu.addoc?.disponible === false && <p className="plo-alerte" role="status">Mise à jour de la base à appliquer (migration 566) : l’adresse d’Addoc ne s’enregistre pas encore.</p>}
                 </section>
               ) : onglet === 'archivage' ? (
                 <section data-onglet-archivage>

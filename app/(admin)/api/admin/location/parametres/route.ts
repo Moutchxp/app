@@ -6,6 +6,7 @@ import {
   ajouterVersionBareme, corrigerVersionBareme, enregistrerDestinataires, lireParametresLocation,
 } from '../../../../../lib/location/parametresLocationRepo';
 import { enregistrerContactGestion } from '../../../../../lib/location/complement/contactGestionRepo';
+import { enregistrerAdresseAddoc } from '../../../../../lib/location/complement/addocRepo';
 
 /**
  * /api/admin/location/parametres — L'ESPACE « PARAMÈTRES LOCATION » (roue crantée de l'accueil) (Arno, 21/10/2026).
@@ -52,7 +53,15 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(await enregistrerDestinataires(corps.liste, auteur, sorte), { headers: ENTETES });
     }
     if (corps.action === 'bareme') return Response.json(await ajouterVersionBareme(corps, auteur), { headers: ENTETES });
-    if (corps.action === 'complement-contact') return Response.json(await enregistrerContactGestion(corps, auteur), { headers: ENTETES });
+    if (corps.action === 'complement-contact') {
+      const r = await enregistrerContactGestion(corps, auteur);
+      // 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc, dans le même onglet (« Complément propriétaire ») — enregistrée seulement si elle a changé
+      if (r.etat === 'ok' && Object.hasOwn(corps, 'addoc')) {
+        const a = await enregistrerAdresseAddoc(corps.addoc, auteur);
+        if (a.etat !== 'ok') return Response.json(a.etat === 'sans_schema' ? { etat: 'refus', motif: 'Coordonnées enregistrées ; l’adresse d’Addoc attend la mise à jour de la base (migration 566).' } : a, { headers: ENTETES });
+      }
+      return Response.json(r, { headers: ENTETES });
+    }
     if (corps.action === 'corriger-bareme') {
       const id = typeof corps.id === 'number' && Number.isSafeInteger(corps.id) && corps.id > 0 ? corps.id : null;
       if (id === null) return Response.json({ etat: 'refus', motif: 'Demande incomplète : la version manque.' }, { status: 400, headers: ENTETES });

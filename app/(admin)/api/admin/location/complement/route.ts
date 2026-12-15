@@ -11,6 +11,7 @@ import {
   accepterPropose, arreterDemande, classerDemande, complementsDuLot, completerChamp, lireSuivi, modifierChamp, modifierChampsDemandes, modifierRythme, prendreEnCompte, refuserPropose,
   relancerMaintenant, continuerDemande, reprendreRelances, marquerVue, pastilleComplements, trancherEcart } from '../../../../../lib/location/complement/suiviRepo';
 import { lirePiece, rangerDeNouveau } from '../../../../../lib/location/complement/piecesRepo';
+import { renvoyerAAddoc } from '../../../../../lib/location/complement/addocRepo';
 import { dispositionPiece } from '../../../../../lib/location/plageOctets';
 
 /**
@@ -144,6 +145,8 @@ export async function POST(request: Request): Promise<Response> {
       valider: () => prendreEnCompte(demandeId!, cle === '' ? null : cle, auteur),
       // 🔴🔴 (Arno, 15/12/2026) une date d'AGO modifiée par le propriétaire : « Confirmer la nouvelle date » ou « Ignorer »
       ecart: () => trancherEcart(demandeId!, cle, corps.decision, auteur),
+      // 🔴🔴 (Arno, 15/12/2026, après-midi) « Renvoyer à Addoc » : le décompte en échec (ou jamais envoyé)
+      addoc: () => renvoyerAAddoc(demandeId!, auteur),
       // 🔴 (Arno, 14/12/2026) le maximum atteint : un nouveau cycle (rythme et nombre choisis dans la fenêtre)
       reprendre: () => reprendreRelances(demandeId!, auteur, { nouveauCycle: corps.nouveauCycle, rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax }),
       vu: () => marquerVue(demandeId!, auteur),

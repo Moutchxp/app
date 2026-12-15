@@ -1,4 +1,5 @@
 import { lireContactGestion, type ContactGestionLu } from './complement/contactGestionRepo';
+import { lireAdresseAddoc, type AdresseAddocLue } from './complement/addocRepo';
 import { delaiArchivageMois } from '../gestion/finGestionRepo';
 import { query, withTransaction } from '../db/client';
 import type { Auteur } from '../gestion/gestes';
@@ -34,6 +35,8 @@ export function versionsBaremesDisponibles(): Promise<boolean> {
 export interface ParametresLocation {
   /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément ; migration 561) */
   contactGestion?: ContactGestionLu;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc, qui reçoit le décompte de charges reçu d'un propriétaire (566) */
+  addoc?: AdresseAddocLue;
   /** Arno (21/10/2026, 405) — « Archivage des fins de gestion » : le délai en mois (défaut 24) ; `disponible` : la 405 est là. */
   archivage: { mois: number; disponible: boolean };
   destinataires: Destinataire[];
@@ -91,6 +94,7 @@ export async function lireParametresLocation(): Promise<ParametresLocation> {
     aujourdhui: j[0]?.jour ?? new Date().toISOString().slice(0, 10), manquantes: avec395 ? [] : ['395'],
     basculeAnnexes: await lireBasculeAnnexes(), listes, parSorte,
     contactGestion: await lireContactGestion().catch(() => undefined),
+    addoc: await lireAdresseAddoc().catch(() => undefined),
   };
 }
 
