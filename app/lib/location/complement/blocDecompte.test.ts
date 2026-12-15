@@ -144,10 +144,14 @@ describe('🔴🔴 le document : avec la date de l’AGO, OBLIGATOIRE quand le b
 describe('🔴🔴 la page du propriétaire : le bloc DISTINCT, en dernier (avant les commentaires)', () => {
   const h = pageFormulaire({ adresse: '8 rue _TEST', prenom: '_TEST', nom: 'P', action: '#', actionArret: '#', csrf: 'x', pieces: true, famille: 'logement',
     champs: ['syndic', 'agoDerniere', ...DECOMPTE] });
-  it('sa section (fond, cadre), son badge et son icône ; la clôture, la date, le document (jamais dit « facultatif ») ; puis les commentaires', () => {
+  it('sa section (fond, cadre) ; la clôture, la date, le document (jamais dit « facultatif ») ; puis les commentaires', () => {
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) « Supprimer le cartouche vert, c'est une note interne » — CE QU'IL Y AVAIT : le badge « Information complémentaire —
+    //    hors fiche du bien » et son icône sous le titre du bloc
     expect(h).toContain('<section class="cpl-bloc cpl-bloc--complementaire" data-bloc="decompte"><h2><span class="cpl-pastille" aria-hidden="true">3</span>Demande de décompte de charges annuelle</h2>'
-      + '<p class="cpl-badge-complementaire" data-badge-complementaire><svg viewBox="0 0 20 20"');
-    expect(h).toContain('Information complémentaire — hors fiche du bien</p>');
+      + '<div class="cpl-grille">');
+    const affiche = h.replace(/<style>[\s\S]*?<\/style>/g, '');
+    expect(affiche).not.toContain('Information complémentaire — hors fiche du bien');
+    expect(affiche).not.toContain('data-badge-complementaire');
     const blocs = [...h.matchAll(/data-bloc="([a-z_]+)"/g)].map((m) => m[1]);
     expect(blocs).toEqual(['bien', 'ago', 'decompte', 'commentaires']);
     const decompte = h.slice(h.indexOf('data-bloc="decompte"'), h.indexOf('data-bloc="commentaires"'));
