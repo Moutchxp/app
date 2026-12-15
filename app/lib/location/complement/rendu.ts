@@ -158,6 +158,9 @@ export function confirmationHtml(): string {
  * 🔴🔴 (Arno, 15/12/2026, après-midi) LA FENÊTRE DES PIÈCES MANQUANTES, une fois par page, cachée : « une modale s'affiche avec un message d'alerte qui lui indique
  * les pièces jointes manquantes (uniquement celles dont il vient de saisir une date et dont il n'a pas joint la pièce jointe) ; dans cette modale il peut soit
  * revenir en arrière pour corriger les oublis ou valider l'envoi sans les pièces jointes manquantes ». Le script y écrit la liste (textContent). PUR.
+ * 🔴🔴 (Arno, 15/12/2026, soir) « Revenir compléter » est le bouton PRINCIPAL (rouge plein, focus d'office), « Envoyer sans ces pièces » le secondaire
+ * (contour) ; libellés et gestes inchangés. L'ordre des boutons dans la page ne change pas (le script et le clavier non plus) : la classe
+ * `cpl-conf-actions--principal-d-abord` pose le premier à la place du principal de la confirmation existante (à droite ; en tête sous 480 px).
  */
 export const MOTS_PIECES_MANQUANTES = { titre: 'Pièces jointes manquantes', texte: 'Vous avez indiqué une information sans joindre le document qui va avec :',
   revenir: 'Revenir compléter', envoyer: 'Envoyer sans ces pièces' } as const;
@@ -165,8 +168,8 @@ export function piecesManquantesHtml(): string {
   return '<div class="cpl-conf-voile" data-pieces-manquantes hidden><div class="cpl-conf" role="alertdialog" aria-modal="true" aria-labelledby="cpl-pm-titre" aria-describedby="cpl-pm-texte">'
     + `<h2 id="cpl-pm-titre" class="cpl-conf-titre">${echapper(MOTS_PIECES_MANQUANTES.titre)}</h2><p id="cpl-pm-texte" class="cpl-conf-texte">${echapper(MOTS_PIECES_MANQUANTES.texte)}</p>`
     + '<ul class="cpl-manquants" data-pm-liste></ul>'
-    + `<div class="cpl-conf-actions"><button type="button" class="cpl-conf-bouton" data-pm-revenir>${echapper(MOTS_PIECES_MANQUANTES.revenir)}</button>`
-    + `<button type="button" class="cpl-conf-bouton cpl-conf-bouton--confirmer" data-pm-envoyer>${echapper(MOTS_PIECES_MANQUANTES.envoyer)}</button></div></div></div>`;
+    + `<div class="cpl-conf-actions cpl-conf-actions--principal-d-abord"><button type="button" class="cpl-conf-bouton cpl-conf-bouton--principal" data-pm-revenir>${echapper(MOTS_PIECES_MANQUANTES.revenir)}</button>`
+    + `<button type="button" class="cpl-conf-bouton" data-pm-envoyer>${echapper(MOTS_PIECES_MANQUANTES.envoyer)}</button></div></div></div>`;
 }
 
 /** NOTRE pavé « 0-9 + A-F », une fois par page, caché tant qu'aucun champ ne l'ouvre (écran tactile). PUR. */
@@ -227,9 +230,11 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-conf-texte{margin:0 0 18px;font-size:1.05rem;line-height:1.45;overflow-wrap:anywhere}
 .cpl-conf-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
 .cpl-conf-bouton{min-height:48px;padding:10px 18px;border-radius:12px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-weight:800;cursor:pointer}
-.cpl-conf-bouton--confirmer{background:var(--color-svv-red);border-color:var(--color-svv-red);color:#fff}
+.cpl-conf-bouton--confirmer,.cpl-conf-bouton--principal{background:var(--color-svv-red);border-color:var(--color-svv-red);color:#fff}
 .cpl-conf-bouton:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}
 @media (max-width:480px){.cpl-conf-actions{flex-direction:column-reverse}.cpl-conf-bouton{width:100%}}
+.cpl-conf-actions.cpl-conf-actions--principal-d-abord{flex-direction:row-reverse;justify-content:flex-start}
+@media (max-width:480px){.cpl-conf-actions.cpl-conf-actions--principal-d-abord{flex-direction:column}}
 ${CSS_CHAMPS_COMPLEMENT}
 ${CSS_CLAVIERS}
 .cpl-grille > .cpl-piece{grid-column:1/-1}

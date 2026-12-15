@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { CSP_PUBLIQUE, MOTS_PIECES_MANQUANTES, pageFormulaire, SCRIPT_PIECES } from './rendu';
+import { confirmationHtml, CSP_PUBLIQUE, MOTS_PIECES_MANQUANTES, pageFormulaire, SCRIPT_PIECES } from './rendu';
 import { piecesNonJointes } from './pieces';
 import { htmlRecap, ROUGE_ECART, texteRecap, type DonneesRecap } from './recapitulatif';
 import { createHash } from 'node:crypto';
@@ -69,6 +69,27 @@ describe('🔴🔴 à l’envoi : seulement les pièces dont l’information vie
     expect(p.liste()).toEqual(['PV de l’assemblée générale', 'Attestation d’assurance PNO']);
     (p.voile.querySelector('[data-pm-envoyer]') as HTMLButtonElement).click();
     expect([p.voile.hidden, p.envois]).toEqual([true, [true, false]]);
+  });
+  /* 🔴🔴 (Arno, 15/12/2026, soir) « INVERSER les styles. « Revenir compléter » = bouton principal (rouge plein) et focus par défaut ; « Envoyer sans ces
+     pièces » = bouton secondaire (contour). Libellés et comportement inchangés. » */
+  it('« Revenir compléter » = le bouton principal (rouge plein, à la place du principal, focus d’office) ; « Envoyer sans ces pièces » = le secondaire (contour)', () => {
+    const p = monter();
+    const revenir = p.voile.querySelector('[data-pm-revenir]') as HTMLButtonElement;
+    const sans = p.voile.querySelector('[data-pm-envoyer]') as HTMLButtonElement;
+    // les libellés et leur ordre dans la page : inchangés (le script et le clavier aussi)
+    expect([...p.voile.querySelectorAll('.cpl-conf-actions button')].map((b) => b.textContent)).toEqual([MOTS_PIECES_MANQUANTES.revenir, MOTS_PIECES_MANQUANTES.envoyer]);
+    expect([revenir.className, sans.className]).toEqual(['cpl-conf-bouton cpl-conf-bouton--principal', 'cpl-conf-bouton']);
+    // le rouge plein du principal ; le principal à sa place (à droite ; en tête sous 480 px), comme dans la confirmation existante
+    expect(p.html).toContain('.cpl-conf-bouton--confirmer,.cpl-conf-bouton--principal{background:var(--color-svv-red);border-color:var(--color-svv-red);color:#fff}');
+    expect(p.voile.querySelector('.cpl-conf-actions')?.className).toBe('cpl-conf-actions cpl-conf-actions--principal-d-abord');
+    expect(p.html).toContain('.cpl-conf-actions.cpl-conf-actions--principal-d-abord{flex-direction:row-reverse;justify-content:flex-start}');
+    expect(p.html).toContain('@media (max-width:480px){.cpl-conf-actions.cpl-conf-actions--principal-d-abord{flex-direction:column}}');
+    // le focus d'office, à l'ouverture : « Revenir compléter »
+    p.remplir('agoDerniere', '2026-06-15'); p.envoyer();
+    expect([p.voile.hidden, document.activeElement === revenir]).toEqual([false, true]);
+    // la confirmation existante, inchangée : son principal reste « Confirmer », dernier, sans la classe de la fenêtre
+    expect(confirmationHtml()).toContain('<div class="cpl-conf-actions"><button type="button" class="cpl-conf-bouton" data-conf-modifier>');
+    expect(confirmationHtml()).toContain('class="cpl-conf-bouton cpl-conf-bouton--confirmer" data-conf-confirmer>');
   });
   it('rien ne manque (pièce jointe, ou aucune date saisie) : pas de fenêtre, le formulaire part', () => {
     const p = monter();
