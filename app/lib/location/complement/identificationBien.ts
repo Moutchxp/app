@@ -27,6 +27,11 @@ export interface BienAIdentifier {
 }
 
 const minuscule = (s: string): string => s.charAt(0).toLocaleLowerCase('fr') + s.slice(1);
+/**
+ * L'ESPACE INSÉCABLE de la typographie française — après « n° » et « porte », avant « ; » et « : » : à 390 px, une ligne ne coupe plus « lot n° » de son
+ * numéro et ne commence plus par « ; » (constaté sur la page du propriétaire le 15/12/2026).
+ */
+export const INSECABLE = '\u00a0';
 const connu = (s: string | null | undefined): s is string => typeof s === 'string' && s.trim() !== '';
 const libelle = (table: Readonly<Record<string, string>>, cle: string | null | undefined): string | null =>
   connu(cle) && table[cle] !== undefined && table[cle] !== 'Autre' ? minuscule(table[cle]!) : null;
@@ -53,7 +58,7 @@ function typeDuBien(b: BienAIdentifier): string | null {
 function annexe(a: AnnexeAIdentifier): string | null {
   const parking = a.categorie === null || a.categorie === 'parking' || a.categorie === 'box';
   const type = (parking ? libelle(LIBELLE_TYPE_PARKING, a.parkingType) : null) ?? libelle(LIBELLE_CATEGORIE, a.categorie) ?? typeImporte(a.nature, a.typeBien);
-  const lot = connu(a.numLotCopro) ? `lot n° ${a.numLotCopro.trim()}` : null;
+  const lot = connu(a.numLotCopro) ? `lot n°${INSECABLE}${a.numLotCopro.trim()}` : null;
   if (type === null && lot === null) return null;
   return lot === null ? type : `${type ?? 'annexe'} (${lot})`;
 }
@@ -63,17 +68,17 @@ export function identificationBien(b: BienAIdentifier): string | null {
   const principal = [
     typeDuBien(b),
     connu(b.etage) ? libelleEtage(b.etage.trim()) : null,
-    connu(b.numLotCopro) ? `lot n° ${b.numLotCopro.trim()}` : null,
-    connu(b.porte) ? `${b.famille === 'parking' ? 'place n°' : 'porte'} ${b.porte.trim()}` : null,
+    connu(b.numLotCopro) ? `lot n°${INSECABLE}${b.numLotCopro.trim()}` : null,
+    connu(b.porte) ? `${b.famille === 'parking' ? 'place n°' : 'porte'}${INSECABLE}${b.porte.trim()}` : null,
   ].filter((x): x is string => x !== null);
   const annexes = b.annexes.map(annexe).filter((x): x is string => x !== null);
   const locataires = [...new Set(b.locataires.filter(connu).map((x) => x.trim()))];
   const groupes = [
     principal.join(', '),
-    annexes.length === 0 ? '' : `${annexes.length === 1 ? 'annexe' : 'annexes'} : ${annexes.join(', ')}`,
-    locataires.length === 0 ? '' : `${locataires.length === 1 ? 'locataire en place' : 'locataires en place'} : ${locataires.join(', ')}`,
+    annexes.length === 0 ? '' : `${annexes.length === 1 ? 'annexe' : 'annexes'}${INSECABLE}: ${annexes.join(', ')}`,
+    locataires.length === 0 ? '' : `${locataires.length === 1 ? 'locataire en place' : 'locataires en place'}${INSECABLE}: ${locataires.join(', ')}`,
   ].filter((x) => x !== '');
-  return groupes.length === 0 ? null : groupes.join(' ; ');
+  return groupes.length === 0 ? null : groupes.join(`${INSECABLE}; `);
 }
 
 /** « 8 rue X, 92400 Courbevoie (appartement, 3e étage…) » : l'adresse, puis le détail s'il est connu. PUR. */

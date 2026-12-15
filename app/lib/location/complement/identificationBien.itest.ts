@@ -50,6 +50,8 @@ const depsPage = (): DepsPage => ({
   aujourdhui: () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }),
 });
 const jour = (decalage: number): string => new Date(Date.now() + decalage * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+/** Le texte, ses espaces insécables (la typographie, éprouvée à part) lus comme des espaces. */
+const lisible = (t: string | null): string | null => t?.replace(/\u00a0/g, ' ') ?? null;
 const id = async (sql: string, p: unknown[]): Promise<number> => Number((await c.query<{ id: string }>(sql, p)).rows[0]!.id);
 
 /** Un bien d'essai : seulement les colonnes données (le reste vide). */
@@ -111,20 +113,21 @@ describe('🔴🔴 le bien identifié, en base de recette — rien n’est gard�
     await occupe(lot, 'futur', '_TEST FUTUR', 'Zoé', jour(30), null);
     const retire = await occupe(lot, 'retire', '_TEST RETIRE', 'Max', '2020-01-01', null);
     await c.query('UPDATE gestion_annuaire_occupation SET absent_le = now() WHERE id = $1', [retire]);
-    expect(await identificationDuBien(lot)).toBe('appartement, 3e étage, lot n° 12, porte 31 ; annexes : cave (lot n° 45), garage (lot n° 102) ; '
+    expect(lisible(await identificationDuBien(lot))).toBe('appartement, 3e étage, lot n° 12, porte 31 ; annexes : cave (lot n° 45), garage (lot n° 102) ; '
       + 'locataires en place : _TEST EN PLACE Léa, _TEST PARTANT');
   }));
 
   it('un bien importé : sa nature WIPPIMMO telle quelle ; un bien dont on ne sait rien, ou inconnu : RIEN (ni « — », ni « non renseigné »)', () => isole(async () => {
-    expect(await identificationDuBien(await bien('importe', { nature: 'Appartement meublé', type_bien: 'Type 2' }))).toBe('appartement meublé type 2');
-    expect(await identificationDuBien(await bien('vide'))).toBeNull();
-    expect(await identificationDuBien(-1)).toBeNull();
+    expect(lisible(await identificationDuBien(await bien('importe', { nature: 'Appartement meublé', type_bien: 'Type 2' })))).toBe('appartement meublé type 2');
+    expect(lisible(await identificationDuBien(await bien('vide')))).toBeNull();
+    expect(lisible(await identificationDuBien(-1))).toBeNull();
   }));
 
   it('gardé sur la demande quand le lien part ; la page du propriétaire (rôle public, vraie fonction) le montre après l’adresse, et la page d’arrêt aussi ; un lien fermé : rien', () => isole(async () => {
     const lot = await bien('page', { categorie: 'logement', type_logement: 'studio', etage: '0', porte: 'B' });
     const texte = await identificationDuBien(lot);
-    expect(texte).toBe('studio, rez-de-chaussée, porte B');
+    expect(lisible(texte)).toBe('studio, rez-de-chaussée, porte B');
+    expect(texte).toContain('porte\u00a0B'); // la typographie (espace insécable), gardée telle quelle
     const demande = await id(`INSERT INTO location_complement_demande (lot_id, proprietaire_id, destinataire_email, public_adresse, public_prenom, public_nom, champs, cree_par_libelle)
        VALUES ($1, $2, 'test.identification@example.invalid', '8 rue _TEST IDENTIFICATION, 92400 Courbevoie', 'Camille', '_TEST IDENTIFICATION', ARRAY['etage'], 'itest')
        RETURNING id::text`, [lot, proprio]);
@@ -133,11 +136,11 @@ describe('🔴🔴 le bien identifié, en base de recette — rien n’est gard�
     const { jeton, empreinte } = genererJeton();
     await c.query(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + interval '30 days')`, [demande, empreinte]);
     await c.query('SET LOCAL ROLE svav_complement');
-    expect(await publiques.bien(empreinte)).toBe('studio, rez-de-chaussée, porte B');
+    expect(await publiques.bien(empreinte)).toBe(texte);
     const page = await (await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, depsPage())).text();
-    expect(page).toContain('<span class="cpl-bien">8 rue _TEST IDENTIFICATION, 92400 Courbevoie</span> <span class="cpl-bien-detail" data-bien-detail>(studio, rez-de-chaussée, porte B)</span>');
+    expect(lisible(page)).toContain('<span class="cpl-bien">8 rue _TEST IDENTIFICATION, 92400 Courbevoie</span> <span class="cpl-bien-detail" data-bien-detail>(studio, rez-de-chaussée, porte B)</span>');
     const arret = await (await afficherArret(new Request(`https://${HOTE}/complement/${jeton}/arret`, { headers: { host: HOTE } }), jeton, depsPage())).text();
-    expect(arret).toContain('data-bien-detail>(studio, rez-de-chaussée, porte B)</span> ?</p>');
+    expect(lisible(arret)).toContain('data-bien-detail>(studio, rez-de-chaussée, porte B)</span> ?</p>');
     expect(await publiques.bien(Buffer.alloc(32))).toBeNull();
     await c.query('RESET ROLE');
     await c.query(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE demande_id = $1`, [demande]);

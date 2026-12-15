@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adresseEtBien, identificationBien, type BienAIdentifier } from './identificationBien';
+import { adresseEtBien, identificationBien as identifier, INSECABLE, type BienAIdentifier } from './identificationBien';
 import { mailAccuse, paragraphesDemande } from './mails';
 import { pageArret, pageFormulaire } from './rendu';
 
@@ -9,6 +9,8 @@ import { pageArret, pageFormulaire } from './rendu';
  * locataire actuellement en place s'il y en a un (uniquement les informations dont nous disposons, ne pas inventer). » — PUR ; la lecture en base :
  * `identificationBien.itest.ts`.
  */
+/** Le texte, ses espaces insécables lus comme des espaces (l'épreuve « typographie » les exige à leur place). */
+const identificationBien = (b: BienAIdentifier): string | null => identifier(b)?.replace(/\u00a0/g, ' ') ?? null;
 const VIDE: BienAIdentifier = { famille: null, typeLogement: null, typeLocal: null, parkingType: null, etage: null, numLotCopro: null, porte: null, annexes: [], locataires: [] };
 const COMPLET: BienAIdentifier = { famille: 'logement', typeLogement: 'appartement', typeLocal: null, parkingType: null, etage: '3', numLotCopro: '12', porte: '31',
   annexes: [{ categorie: 'cave', parkingType: null, numLotCopro: '45' }, { categorie: 'parking', parkingType: 'box_simple', numLotCopro: '102' }], locataires: ['DUPONT Jean'] };
@@ -16,6 +18,11 @@ const COMPLET: BienAIdentifier = { famille: 'logement', typeLogement: 'apparteme
 describe('🔴🔴 le bien identifié : tout ce qui est connu, RIEN d’autre', () => {
   it('complet : le type, l’étage, le lot, la porte ; les annexes (type et lot) ; le locataire en place', () => {
     expect(identificationBien(COMPLET)).toBe('appartement, 3e étage, lot n° 12, porte 31 ; annexes : cave (lot n° 45), box simple (lot n° 102) ; locataire en place : DUPONT Jean');
+  });
+  it('la typographie : espace insécable après « n° » et « porte », avant « ; » et « : » (aucune ligne ne commence par « ; » ni ne coupe un numéro)', () => {
+    expect(INSECABLE).toBe('\u00a0');
+    expect(identifier(COMPLET)).toBe('appartement, 3e étage, lot n°\u00a012, porte\u00a031\u00a0; annexes\u00a0: cave (lot n°\u00a045), box simple (lot n°\u00a0102)'
+      + '\u00a0; locataire en place\u00a0: DUPONT Jean');
   });
   it('une information absente n’apparaît pas — ni « — », ni « non renseigné »', () => {
     const t = identificationBien({ ...COMPLET, etage: null, porte: '  ', annexes: [{ categorie: 'cave', parkingType: null, numLotCopro: null }], locataires: [] })!;
