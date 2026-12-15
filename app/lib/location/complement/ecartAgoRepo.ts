@@ -13,7 +13,7 @@ import { jourParis } from '../../temps/paris';
 import { natureDe, resumeAgCopropriete } from '../agCopropriete';
 import { contexteAgDuLot, entreesAg, historiqueAgDisponible, nomAuteurAg, pvAgDisponible } from '../agCoproprieteRepo';
 import { colonneExisteMemo } from '../sondeLocation';
-import { ecartsDeLaReponse, estCleDateAgo, valeursPreRemplies, type CleDateAgo, type DatesAgoEnregistrees, type EcartAgo } from './ecartAgo';
+import { ecartsDeLaReponse, estCleDateAgo, identiquesDeLaReponse, valeursPreRemplies, type CleDateAgo, type DatesAgoEnregistrees, type EcartAgo } from './ecartAgo';
 
 type Q = RequeteTx | typeof query;
 
@@ -46,18 +46,21 @@ export async function noterPreRemplissage(q: Q, demandeId: number, pre: Readonly
 /**
  * À LA RÉCEPTION d'une réponse (dans sa transaction) : chaque date d'AGO reçue est comparée à la date ENREGISTRÉE à ce moment ; l'écart est noté sur sa
  * rubrique (la date enregistrée) — rien n'est écrit sur la copropriété ; identique, ou aucune date enregistrée : aucune trace d'écart. Rend les écarts de
- * cette réponse (le récapitulatif à gestion@ les dit).
+ * cette réponse (le récapitulatif à gestion@ les dit) et 🔴🔴 (Arno, 15/12/2026, après-midi) les rubriques dont la date est IDENTIQUE (validées d'office).
  */
 export async function noterEcartsALaReception(q: Q, demandeId: number, lotId: number | null, valeurs: Readonly<Record<string, unknown>>):
-  Promise<{ cle: CleDateAgo; enregistree: string; saisie: string }[]> {
+  Promise<{ ecarts: { cle: CleDateAgo; enregistree: string; saisie: string }[]; identiques: CleDateAgo[] }> {
   const recues = Object.keys(valeurs).filter(estCleDateAgo);
-  if (lotId === null || recues.length === 0 || !(await ecartsEnBase())) return [];
-  const ecarts = ecartsDeLaReponse(valeurs, await datesAgoEnregistrees(lotId, q));
+  if (lotId === null || recues.length === 0) return { ecarts: [], identiques: [] };
+  const connues = await datesAgoEnregistrees(lotId, q);
+  const identiques = identiquesDeLaReponse(valeurs, connues);
+  if (!(await ecartsEnBase())) return { ecarts: [], identiques };
+  const ecarts = ecartsDeLaReponse(valeurs, connues);
   for (const cle of recues) {
     await q(`UPDATE location_complement_champ SET ecart_enregistree = $3::date, ecart_decision = NULL, ecart_decide_le = NULL, ecart_decide_par = NULL
       WHERE demande_id = $1 AND cle = $2`, [demandeId, cle, ecarts.find((e) => e.cle === cle)?.enregistree ?? null]);
   }
-  return ecarts;
+  return { ecarts, identiques };
 }
 
 /** Une demande a-t-elle un écart de date d'AGO qui attend la décision de l'agence ? (Une valeur refusée ne l'est plus.) LECTURE SEULE. */

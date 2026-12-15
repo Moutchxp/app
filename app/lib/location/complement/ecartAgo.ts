@@ -67,6 +67,17 @@ export function ecartsDeLaReponse(valeurs: Readonly<Record<string, unknown>>, co
   });
 }
 
+/**
+ * 🔴🔴 (Arno, 15/12/2026, après-midi) « Une date identique à l'enregistrée est validée d'office (journalisé « identique, validée automatiquement ») » : les
+ * rubriques de date d'AGO dont la date reçue est la date ENREGISTRÉE. Aucune date enregistrée : rien (reprise à la validation). PUR.
+ */
+export function identiquesDeLaReponse(valeurs: Readonly<Record<string, unknown>>, connues: DatesAgoEnregistrees): CleDateAgo[] {
+  return CLES_DATE_AGO.filter((cle) => estDateIso(valeurs[cle]) && dateEnregistreePour(cle, connues) === valeurs[cle]);
+}
+export const MOTIF_IDENTIQUE = 'identique, validée automatiquement';
+/** Qui a validé une date identique (le suivi : « Validé le … par … »). */
+export const AUTEUR_VALIDATION_IDENTIQUE = 'Validation automatique (date identique à l’enregistrée)';
+
 /** Les deux dates sont-elles de la même année ? (« écraser la date de l'AGO de l'année déjà enregistrée ») PUR. */
 export const memeAnnee = (a: string, b: string): boolean => estDateIso(a) && estDateIso(b) && a.slice(0, 4) === b.slice(0, 4);
 

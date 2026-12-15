@@ -376,7 +376,7 @@ export async function classerDemandesTerminees(filtre: { demandeId?: number } = 
     // l'auteur : celui du geste ; à défaut (recalcul à la lecture), celui de la dernière décision journalisée
     const qui: Auteur = auteur ?? await (async () => {
       const { rows: j } = await query<{ id: string | null; libelle: string | null }>(`SELECT auteur_id::text AS id, auteur_libelle AS libelle FROM location_complement_journal
-        WHERE demande_id = $1 AND evenement IN ('valider', 'refuser', 'completer_agence', 'pris_en_compte', 'accepter_propose', 'refuser_propose', 'ecart_ago') AND auteur_libelle IS NOT NULL
+        WHERE demande_id = $1 AND evenement IN ('valider', 'refuser', 'completer_agence', 'pris_en_compte', 'accepter_propose', 'refuser_propose', 'ecart_ago', 'valider_auto') AND auteur_libelle IS NOT NULL
         ORDER BY id DESC LIMIT 1`, [d.id]);
       return j[0] !== undefined ? { id: j[0].id === null ? null : Number(j[0].id), libelle: j[0].libelle! } : { id: null, libelle: 'Classement automatique' };
     })();

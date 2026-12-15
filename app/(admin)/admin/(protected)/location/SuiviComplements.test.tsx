@@ -451,14 +451,15 @@ describe('🔴🔴 (Arno, 15/12/2026) une date d’AGO modifiée par le proprié
     expect(css).toContain('.cpls-capsule-ecart{background:var(--color-svv-surface);border:1px solid var(--color-svv-red);color:var(--color-svv-red);font-weight:700}');
   });
 
-  it('le détail : la mention en rouge, « Confirmer la nouvelle date » et « Ignorer » (chacun son geste) ; « Valider » et « Refuser » restent ; l’étape 1 prévient', async () => {
+  it('le détail : la mention en rouge, « Confirmer la nouvelle date » et « Ignorer » (chacun son geste) ; plus de « Valider » sur la ligne (Arno), « Refuser » reste ; l’étape 1 prévient', async () => {
     await rendre([demande(1, 'retour_partiel', { champs: [attente], champsDemandes: ['agoDerniere'], aDemander: [] })]);
     await deplier(1);
     const e = $('[data-cpls-detail="1"] [data-cpls-ecart="agoDerniere"]');
     expect(e.className).toBe('cpls-ecart cpls-ecart--attente');
     expect(e.querySelector('.cpls-ecart-texte')?.textContent).toBe('⚠ Date d’AGO modifiée par le propriétaire : enregistrée 12/06/2026, saisie 15/06/2026');
     expect([...e.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Confirmer la nouvelle date', 'Ignorer']);
-    expect($('[data-cpls-detail="1"] [data-cpls-valider="agoDerniere"]')).not.toBeNull();
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) « Retirer « Valider » des lignes en écart » — CE QU'IL Y AVAIT : « Valider » à côté de « Confirmer la nouvelle date »
+    expect($('[data-cpls-detail="1"] [data-cpls-valider="agoDerniere"]')).toBeNull();
     expect($('[data-cpls-detail="1"] [data-cpls-refuser="agoDerniere"]')).not.toBeNull();
     expect($('[data-cpls-detail="1"] [data-cpls-ecarts-rappel]').textContent)
       .toBe(' Une date d’AGO modifiée par le propriétaire est à trancher sur sa ligne (« Confirmer la nouvelle date » ou « Ignorer ») : « Tout valider » ne la tranche pas.');

@@ -38,6 +38,7 @@ import { garderMailComplement, refMail } from './historiqueBienRepo';
 import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander } from './resteADemander';
 import { agoEnregistreesDepuis } from './agoConnuesRepo';
 import { ecartEnAttente, noterEcartsALaReception, noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
+import { AUTEUR_VALIDATION_IDENTIQUE, MOTIF_IDENTIQUE } from './ecartAgo';
 
 /** L'auteur des écritures faites par la réponse du propriétaire (journal de la fiche). */
 export const AUTEUR_PROPRIETAIRE: Auteur = { id: null, libelle: 'Propriétaire (formulaire sécurisé)' };
@@ -270,7 +271,19 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     }
     // 🔴🔴 (Arno, 15/12/2026) les DATES D'AGO reçues, comparées à la date ENREGISTRÉE pour la copropriété : une autre date → l'ÉCART, noté sur sa rubrique
     //    (les deux dates gardées ; rien n'est écrit sur la copropriété) ; identique → rien ; aucune date enregistrée → reprise à la validation, comme avant
-    const ecarts = await noterEcartsALaReception(q, d.id, d.lot_id, v.valeurs);
+    const { ecarts, identiques } = await noterEcartsALaReception(q, d.id, d.lot_id, v.valeurs);
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) « Une date identique à l'enregistrée est validée d'office (journalisé « identique, validée automatiquement ») » :
+    //    rien n'est écrit (la date y est déjà) ; la rubrique passe « Validé », au nom de la validation automatique
+    const valideesAuto: string[] = [];
+    for (const cle of identiques) {
+      const { rows: u } = await q<{ cle: string }>(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', pris_en_compte_le = now(), pris_en_compte_par = $3
+        WHERE demande_id = $1 AND cle = $2 AND (etat = 'propose' OR (etat = 'recu' AND pris_en_compte_le IS NULL)) RETURNING cle`, [d.id, cle, AUTEUR_VALIDATION_IDENTIQUE]);
+      if (u.length > 0) valideesAuto.push(cle);
+    }
+    if (valideesAuto.length > 0) {
+      await journaliser(q, { demandeId: d.id, evenement: 'valider_auto', resultat: 'identique', auteur: { id: null, libelle: AUTEUR_VALIDATION_IDENTIQUE },
+        detail: { cles: valideesAuto, motif: MOTIF_IDENTIQUE } });
+    }
     // 3. Le COMMENTAIRE (🔴🔴 Arno, 05/12/2026) : rangé À PART, auteur « propriétaire » posé par le code, avec sa date — jamais mêlé au commentaire
     //    interne du bien ; l'écran le montre avec un badge « Propriétaire » produit par le code, jamais déduit du texte (qui peut imiter l'agence).
     if (com.texte !== null) {
@@ -278,7 +291,8 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
         [d.id, d.lot_id, d.proprietaire_id, com.texte, maintenant]);
     }
     await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ recus, proposes, commentaire: com.texte !== null })]);
-    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien, valeurs: v.valeurs, texteCommentaire: com.texte, ecarts };
+    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien, valeurs: v.valeurs, texteCommentaire: com.texte, ecarts,
+      valideesAuto };
   });
   if (issue === null) return false;
   const d = issue.d;
@@ -300,6 +314,11 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   // 5. Le CLASSEMENT : le propriétaire a répondu à TOUT ce qui était demandé (recopié, ou proposé à valider) → complétée ; sinon retour
   //    partiel, relances ARRÊTÉES par défaut. Les valeurs proposées restent « à valider » (compteur du suivi, raccourci) jusqu'à la décision.
   //    🔴🔴 (Arno, 15/12/2026) « La demande ne passe pas en Retour complet ni Classées définitivement tant qu'un écart n'est pas tranché » : retour partiel.
+  // les pièces des dates validées d'office se rangent comme à la validation (jamais bloquant)
+  if ((issue.valideesAuto ?? []).length > 0) {
+    await (await import('./piecesRepo')).rangerPiecesValidees(d.id, issue.valideesAuto!, { id: null, libelle: AUTEUR_VALIDATION_IDENTIQUE })
+      .catch((e: unknown) => console.error('[complement] rangement des pièces', (e as Error)?.message));
+  }
   const manquants = await aDemanderEncore(d);
   const ecarts = issue.ecarts ?? [];
   const complete = manquants.length === 0 && !(await ecartEnAttente(d.id));

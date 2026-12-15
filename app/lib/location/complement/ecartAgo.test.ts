@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { aidePreRemplie, decompteLaisseTelQuel, ecartDe, ecartsDeLaReponse, memeAnnee, MOTIF_ECART_A_TRANCHER, phraseDecision, phraseEcart, preRemplissageLisible,
-  quandFr, valeursPreRemplies } from './ecartAgo';
+import { aidePreRemplie, decompteLaisseTelQuel, ecartDe, ecartsDeLaReponse, identiquesDeLaReponse, memeAnnee, MOTIF_ECART_A_TRANCHER, MOTIF_IDENTIQUE, phraseDecision, phraseEcart,
+  preRemplissageLisible, quandFr, valeursPreRemplies } from './ecartAgo';
 import { genererJeton, signerCsrf } from './jeton';
 import { afficher, envoyer, type DepsPage } from './pagePublique';
 import type { LecturePublique, PieceDeposee } from './publicRepo';
@@ -50,6 +50,11 @@ describe('🔴🔴 l’ÉCART : une date différente de la date enregistrée ; i
     expect(ecartsDeLaReponse({ agoDerniere: '2026-06-15', agoProchaine: '2027-06-10', decompteAgo: '2026-06-15', etage: '2' }, CONNUES)).toEqual([
       { cle: 'agoDerniere', enregistree: '2026-06-12', saisie: '2026-06-15' }, { cle: 'decompteAgo', enregistree: '2026-06-12', saisie: '2026-06-15' }]);
     expect(ecartsDeLaReponse({ agoDerniere: '2026-06-12' }, CONNUES)).toEqual([]);
+  });
+  it('🔴🔴 (Arno, 15/12/2026, après-midi) une date IDENTIQUE à l’enregistrée : validée d’office (« identique, validée automatiquement ») ; inconnue : non', () => {
+    expect(identiquesDeLaReponse({ agoDerniere: '2026-06-12', agoProchaine: '2027-06-17', decompteAgo: '2026-06-12', etage: '2' }, CONNUES)).toEqual(['agoDerniere', 'decompteAgo']);
+    expect(identiquesDeLaReponse({ agoDerniere: '2026-06-12' }, AUCUNE)).toEqual([]);
+    expect(MOTIF_IDENTIQUE).toBe('identique, validée automatiquement');
   });
   it('« écraser la date de l’AGO de l’année déjà enregistrée » : la même année se corrige ; une autre année s’ajoute', () => {
     expect([memeAnnee('2026-06-15', '2026-06-12'), memeAnnee('2025-06-20', '2026-06-12'), memeAnnee('x', '2026-06-12')]).toEqual([true, false, false]);

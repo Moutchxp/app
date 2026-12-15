@@ -48,8 +48,11 @@ const EVENEMENTS: Record<string, string> = {
   modifier_champs: 'Informations demandées modifiées', modifier_rythme: 'Rythme des relances modifié', arreter: 'Relances arrêtées', classer: 'Classée définitivement',
   pris_en_compte: 'Valeurs du propriétaire prises en compte', lecture_adresse: 'Recherche d’adresse sur la page', valider: 'Informations validées',
   refuser: 'Information refusée', reprendre: 'Relances reprises', reponse_ouverte: 'Réponse ouverte (plus « nouvelle »)', continuer: 'Demande relancée (informations manquantes)',
+  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO : l'écart tranché, la date identique validée d'office
+  ecart_ago: 'Date d’AGO modifiée par le propriétaire : écart tranché', valider_auto: 'Validée automatiquement',
 };
-const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', retour_partiel: 'retour partiel', completee: 'retour complet', invalide: 'lien non valide',
+const RESULTATS: Record<string, string> = { envoye: 'envoyé', echec: 'échec', confirmee: 'nouvelle date confirmée', ignoree: 'écart ignoré, date enregistrée gardée',
+  identique: 'identique, validée automatiquement', retour_partiel: 'retour partiel', completee: 'retour complet', invalide: 'lien non valide',
   limite: 'limite atteinte', refus_csrf: 'refusé : page expirée ou autre origine', refus_robot: 'refusé : robot', refus_forme: 'refusé : envoi mal formé',
   refus_taille: 'refusé : trop long', refus_champ: 'refusé : champ non demandé', refus_valeur: 'refusé : valeur non valide', commentaire: 'commentaire refusé', champ: 'champ refusé' };
 const ETATS: Record<string, string> = { demande: 'Demandé', recu: 'Reçu du propriétaire', rempli_agence: 'Rempli par l’agence', propose: 'Valeur proposée par le propriétaire',
@@ -643,7 +646,10 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                             {(e === 'demande' || e === 'retire') && enSaisie !== c.cle && <span className="cpls-vide">—</span>}
                             <span className="cpls-gestes">
                               {e === 'a_valider' && <>
-                                <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => void agir({ action: 'valider', cle: c.cle })} data-cpls-valider={c.cle}>Valider</button>
+                                {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Retirer « Valider » des lignes en écart » : une date d'AGO modifiée se tranche par
+                                    « Confirmer la nouvelle date » ou « Ignorer » */}
+                                {!(c.ecart !== null && c.ecart !== undefined && c.ecart.decision === null) && (
+                                  <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => void agir({ action: 'valider', cle: c.cle })} data-cpls-valider={c.cle}>Valider</button>)}
                                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'refuser', cle: c.cle })} data-cpls-refuser={c.cle}>Refuser</button></>}
                               {e === 'demande' && enSaisie !== c.cle && desc !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn"
                                 onClick={() => ouvrirSaisie(c.cle)} data-cpls-ouvrir-completer={c.cle}>Compléter</button>}

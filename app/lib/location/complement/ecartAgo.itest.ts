@@ -114,7 +114,7 @@ async function champ(demande: number, cle: string) {
 }
 const statut = async (demande: number): Promise<string> => (await c.query<{ s: string }>('SELECT statut AS s FROM location_complement_demande WHERE id = $1', [demande])).rows[0]!.s;
 const journal = async (demande: number): Promise<string[]> => (await c.query<{ e: string }>(`SELECT evenement || ':' || coalesce(resultat, '') AS e FROM location_complement_journal
-  WHERE demande_id = $1 AND evenement IN ('reponse', 'valider', 'ecart_ago') ORDER BY id`, [demande])).rows.map((x) => x.e);
+  WHERE demande_id = $1 AND evenement IN ('reponse', 'valider', 'ecart_ago', 'valider_auto') ORDER BY id`, [demande])).rows.map((x) => x.e);
 const nbAg = async (): Promise<number> => Number((await c.query<{ n: string }>('SELECT count(*)::text AS n FROM gestion_copropriete_ag')).rows[0]!.n);
 /** Un autre jour de la MÊME année que la date enregistrée, jamais dans le futur. */
 const autreJourMemeAnnee = (d: string): string => `${d.slice(0, 8)}${d.slice(8, 10) === '01' ? '02' : '01'}`;
@@ -184,15 +184,15 @@ describe('🔴🔴 les dates d’AGO pré-remplies, l’écart signalé et tranc
     const r = await nouvelleDemande(['agoDerniere', 'agoProchaine']);
     await repondre(r, { agoDerniere: saisie, agoProchaine: connues.prochaine });
     expect(await champ(r.demande, 'agoDerniere')).toMatchObject({ etat: 'propose', ecart: connues.derniere, decision: null, pris: false });
-    // la prochaine, identique : rien
-    expect(await champ(r.demande, 'agoProchaine')).toMatchObject({ etat: 'propose', ecart: null });
+    // la prochaine, identique : aucun écart — 🔴🔴 (Arno, 15/12/2026, après-midi) validée d'office
+    expect(await champ(r.demande, 'agoProchaine')).toMatchObject({ etat: 'recu', ecart: null, pris: true });
     expect(recaps).toEqual([{ ecarts: [{ cle: 'agoDerniere', enregistree: connues.derniere, saisie }] }]);
     // tout est répondu, mais l'écart attend : jamais « Retour complet »
     expect(await statut(r.demande)).toBe('retour_partiel');
     expect(await nbAg()).toBe(avant);
-    // « Tout valider » ne le tranche pas (il le dit) ; la prochaine AGO, elle, est validée
+    // « Tout valider » ne le tranche pas (il le dit) — il n'y a rien d'autre à valider
     const t = await validerValeurs(r.demande, null, AUTEUR);
-    expect(t).toEqual({ etat: 'ok', data: { valides: ['agoProchaine'], refus: [{ cle: 'agoDerniere', motif: MOTIF_ECART_A_TRANCHER }] } });
+    expect(t).toEqual({ etat: 'refus', motif: MOTIF_ECART_A_TRANCHER });
     expect(await champ(r.demande, 'agoDerniere')).toMatchObject({ etat: 'propose', decision: null });
     expect(await statut(r.demande)).toBe('retour_partiel');
   }));
@@ -234,12 +234,19 @@ describe('🔴🔴 les dates d’AGO pré-remplies, l’écart signalé et tranc
     expect(g).toContain(`corrigée : ${connues.derniere} → ${saisie} (date donnée par le propriétaire, confirmée ; l’ancienne date reste dans l’historique des AG)`);
   }));
 
-  it('une date IDENTIQUE à la date enregistrée : rien (aucun écart) — la demande passe en « Retour complet » comme avant', () => isole(async () => {
+  it('🔴🔴 (Arno, 15/12/2026, après-midi) une date IDENTIQUE à la date enregistrée : aucun écart, VALIDÉE D’OFFICE (journalisé « identique, validée automatiquement »)', () => isole(async () => {
+    const avant = await nbAg();
     const r = await nouvelleDemande(['agoDerniere']);
     await repondre(r, { agoDerniere: connues.derniere });
-    expect(await champ(r.demande, 'agoDerniere')).toMatchObject({ etat: 'propose', ecart: null, decision: null });
+    expect(await champ(r.demande, 'agoDerniere')).toEqual({ etat: 'recu', ecart: null, decision: null, par: null, pris: true });
+    expect((await c.query<{ par: string }>(`SELECT pris_en_compte_par AS par FROM location_complement_champ WHERE demande_id = $1 AND cle = 'agoDerniere'`, [r.demande])).rows[0]!.par)
+      .toBe('Validation automatique (date identique à l’enregistrée)');
     expect(recaps).toEqual([{ ecarts: undefined }]);
     expect(await statut(r.demande)).toBe('completee');
-    expect(await journal(r.demande)).toEqual(['reponse:completee']);
+    expect(await journal(r.demande)).toEqual(['valider_auto:identique', 'reponse:completee']);
+    expect((await c.query<{ d: unknown }>(`SELECT detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'valider_auto'`, [r.demande])).rows[0]!.d)
+      .toEqual({ cles: ['agoDerniere'], motif: 'identique, validée automatiquement' });
+    // rien n'est écrit sur la copropriété (la date y est déjà)
+    expect(await nbAg()).toBe(avant);
   }));
 });
