@@ -22,7 +22,7 @@ vi.mock('../../db/client', () => ({
 }));
 vi.mock('./piecesRepo', () => ({ piecesEnBase: vi.fn(async () => true), octetsPiece: vi.fn() }));
 vi.mock('./suiviRepo', () => ({ valeurLisible: (cle: string, v: unknown) => (cle === 'dpeDate' ? '12/06/2025' : String(v)) }));
-import { htmlRecap, objetRecap, RECAP_PIECES_MAX_OCTETS, repartirPieces, texteRecap, type DonneesRecap } from './recapitulatif';
+import { htmlRecap, objetRecap, RECAP_PIECES_MAX_OCTETS, repartirEnEnvois, repartirPieces, texteRecap, type DonneesRecap } from './recapitulatif';
 import { AUTEUR_RECAP, envoyerRecapitulatif, lienPieceSecurise, MOTIF_CLASSEMENT_RECAP, type DepsRecap } from './recapitulatifRepo';
 
 const MO = 1024 * 1024;
@@ -127,5 +127,42 @@ describe('🔴 le branchement : après CHAQUE réponse (jamais pour un arrêt ou
     // 🔴🔴 (Arno, 15/12/2026) avec les écarts de dates d'AGO de la réponse (le récapitulatif les dit en rouge)
     expect(src.slice(appel, appel + 300)).toContain('{ reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null, ecarts }');
     expect(src.indexOf("if (issue.sorte === 'arret_deja') return true;")).toBeLessThan(appel);
+  });
+});
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « le récapitulatif envoyé à gestion@criterimmo.fr porte les fichiers reçus en VRAIES pièces jointes (pas seulement un
+   lien), et la même copie est classée dans l'historique du bien. Si le total dépasse 20 Mo : plusieurs mails numérotés « (1/2) », « (2/2) ». Un mail = un
+   destinataire. » — 17 Mo de fichiers par mail (≈ 23 Mo encodés : sous les 25 Mo de Gmail, que 20 Mo de fichiers dépasseraient) */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) toutes les pièces JOINTES, en plusieurs mails numérotés au besoin', () => {
+  const p = (id: number, mo: number) => ({ id, nom: `p${id}.pdf`, type: 'application/pdf', taille: mo * MO });
+  it('la répartition (PURE) : dans l’ordre, 17 Mo par mail ; une pièce plus lourde part seule ; sans pièce, un seul mail', () => {
+    expect(repartirEnEnvois([p(1, 8), p(2, 8), p(3, 8)]).map((g) => g.map((x) => x.id))).toEqual([[1, 2], [3]]);
+    expect(repartirEnEnvois([p(1, 10), p(2, 10), p(3, 10)]).map((g) => g.map((x) => x.id))).toEqual([[1], [2], [3]]);
+    expect(repartirEnEnvois([p(1, 19), p(2, 2)]).map((g) => g.map((x) => x.id))).toEqual([[1], [2]]);
+    expect(repartirEnEnvois([])).toEqual([[]]);
+    expect(objetRecap({ nom: 'Dupont', prenom: 'Paul', adresse: '8 rue _TEST', partie: { index: 2, total: 3 } })).toBe('Complément propriétaire reçu — DUPONT Paul — 8 rue _TEST (2/3)');
+  });
+  it('trois pièces de 8 Mo : DEUX mails « (1/2) » « (2/2) », chacun à la seule boîte générale, toutes les pièces JOINTES ; chacun capturé et classé, journalisé', async () => {
+    base.pieces = [1, 2, 3].map((i) => ({ id: String(20 + i), nom: `_TEST piece ${i}.pdf`, type_mime: 'application/pdf', taille: String(8 * MO), cle_stockage: `k${i}` }));
+    const envois: Parameters<DepsRecap['envoyer']>[0][] = []; const ranges: [number, string][] = [];
+    let n = 0;
+    const deps: DepsRecap = {
+      envoyer: async (m) => { envois.push(m); n += 1; return { ok: true, a: m.a, redirige: false, gmailId: `g-${n}` }; },
+      octets: async (cle) => new TextEncoder().encode(cle), capturer: vi.fn(async (g: string) => ({ messageId: 9000 + Number(g.slice(2)) })),
+      rattacher: vi.fn(async (id: number, cle: string) => { ranges.push([id, cle]); return { ok: true as const }; }),
+      adresseGestion: async () => 'gestion@criterimmo.fr', base: () => 'https://authentification.sansvisavis.com',
+    };
+    const r = await envoyerRecapitulatif({ reponseId: 250, demande: DEMANDE, valeurs: { decompteAgo: '2026-06-12' }, commentaire: null }, deps);
+    expect(r).toEqual({ etat: 'envoye', jointes: 3, liens: 0, messageId: 9001, classe: true, motif: null, mails: 2 });
+    expect(envois.map((m) => [m.a, m.cc, m.objet, (m.pieces ?? []).map((x) => x.nom)])).toEqual([
+      [['gestion@criterimmo.fr'], undefined, 'Complément propriétaire reçu — DUPONT Paul — 8 rue _TEST COMPLEMENT, 92400 Courbevoie (1/2)', ['_TEST piece 1.pdf', '_TEST piece 2.pdf']],
+      [['gestion@criterimmo.fr'], undefined, 'Complément propriétaire reçu — DUPONT Paul — 8 rue _TEST COMPLEMENT, 92400 Courbevoie (2/2)', ['_TEST piece 3.pdf']]]);
+    expect(envois[0]!.texte).toContain('Ce récapitulatif part en 2 mails, pour que toutes les pièces soient jointes : celui-ci est le mail 1/2.');
+    expect(envois[0]!.texte).toContain('  • _TEST piece 3.pdf (8 Mo) — jointe au mail 2/2');
+    expect(envois[1]!.texte).toContain('  • _TEST piece 1.pdf (8 Mo) — jointe au mail 1/2');
+    expect(envois[1]!.texte).toContain('  • _TEST piece 3.pdf (8 Mo) — jointe à ce mail');
+    expect(envois.every((m) => !m.texte.includes('trop lourde'))).toBe(true);
+    expect(ranges).toEqual([[9001, 'app-TEST-781'], [9002, 'app-TEST-781']]);
+    expect(base.journal.map((j) => JSON.parse(String(j[6])) as Record<string, unknown>).map((d) => [d.partie, d.jointes, d.classe])).toEqual([['1/2', 2, true], ['2/2', 1, true]]);
   });
 });

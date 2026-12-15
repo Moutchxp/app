@@ -146,3 +146,15 @@ describe('🔴🔴 règle 2 : sans créateur connu, le récapitulatif remplace l
     expect(ordre).toEqual([`notification → ${COLLEGUE}`, 'récapitulatif']);
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) l'accusé au propriétaire, lui aussi, dans l'historique mails du bien (ici : l'accusé RENVOYÉ après un échec ; le
+   premier envoi passe par le même chemin, `classerLeMail` — éprouvé en base dans `ecartAgo.itest.ts`) */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) l’accusé au propriétaire : capturé et CLASSÉ sur le bien', () => {
+  it('renvoyé après un échec : classé, motif « accusé »', async () => {
+    base.echecs = [{ demande_id: '5', evenement: 'mail_accuse', echecs: 1 }];
+    const classer = vi.fn(async () => ({ messageId: 9301, classe: true, motif: null }));
+    const envoyer = vi.fn(async (m: { a: string[] }) => ({ ok: true as const, a: m.a, redirige: false, de: 'gestion@criterimmo.fr', gmailId: 'g-accuse' }));
+    await renvoyerMailsEnEchec({ envoyer, signature: async () => '', classer });
+    expect(classer.mock.calls).toEqual([[{ gmailId: 'g-accuse', lotId: base.demande.lot_id, sorte: 'accuse' }]]);
+  });
+});

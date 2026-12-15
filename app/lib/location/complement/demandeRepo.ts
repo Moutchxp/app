@@ -18,6 +18,7 @@ import { digicodesPourBien } from '../../gestion/digicodesBienRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
 import { noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
+import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
 import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from './mails';
 import { complementDisponible } from './publicRepo';
 import { CIVILITES_CHOIX, sorteCivilite } from './style';
@@ -275,7 +276,12 @@ export function lireRythme(rythme: unknown, max: unknown): { ok: true; rythme: n
   return { ok: true, rythme: r, max: m };
 }
 
-export interface DepsDemande { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; disponible?: () => boolean }
+export interface DepsDemande { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; disponible?: () => boolean;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le mail parti, capturé dans la boîte Gestion et classé sur le bien (épreuves : un espion) ; absent : le vrai */
+  classer?: (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }) => Promise<IssueClassement> }
+/** Le classement réel (chargé à l'appel : la boîte Gestion et Google ne se chargent qu'au premier mail parti). */
+export const classerParDefaut = async (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }): Promise<IssueClassement> =>
+  (await import('./boiteGestionRepo')).classerSurLeBien(o);
 
 /** Le lien public d'un jeton (et celui de l'arrêt des rappels). */
 export function liensPublics(jeton: string, env: Record<string, string | undefined> = process.env): { lien: string; lienArret: string } {
@@ -392,8 +398,10 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
     });
     return { etat: 'echec_mail', motif: r.motif, demandeId };
   }
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) « L'ensemble des échanges/relances doivent se retrouver dans les historiques mails du bien concerné »
+  const boite = r.gmailId ? await (deps.classer ?? classerParDefaut)({ gmailId: r.gmailId, lotId: lot?.id ?? null, sorte: 'demande' }).catch(() => null) : null;
   await journaliser((sql, prm) => query(sql, prm), { demandeId, jetonId, evenement: 'mail_proprietaire', resultat: 'envoye', auteur,
-    detail: { a: r.a, redirige: r.redirige, ...refMail(garde) } });
+    detail: { a: r.a, redirige: r.redirige, ...refMail(garde), ...(boite !== null ? { boite } : {}) } });
   const copieA = (await emailDeLAuteur(auteur)).email;
   let copie = false;
   if (copieA !== null) {

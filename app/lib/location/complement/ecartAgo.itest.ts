@@ -66,8 +66,12 @@ let connues: { derniere: string; prochaine: string } = { derniere: '', prochaine
 const publiques = fonctionsPubliques(() => async (sql, params) => ({ rows: (await c.query(sql, params as unknown[] | undefined)).rows as Record<string, unknown>[] }));
 const AUTEUR = { id: null, libelle: 'itest écart AGO' };
 const recaps: { ecarts?: readonly { cle: string; enregistree: string; saisie: string }[] }[] = [];
+// 🔴🔴 (Arno, 15/12/2026, après-midi) chaque mail parti (ici : l'accusé) est classé sur le bien — l'espion le note
+const classements: { gmailId: string | null | undefined; lotId: number | null; sorte: string }[] = [];
 const DEPS_TRAITEMENT = {
-  envoyer: async () => ({ ok: true as const, a: ['test.ecart.ago@example.invalid'], redirige: false, simule: true as const }),
+  envoyer: async () => ({ ok: true as const, a: ['test.ecart.ago@example.invalid'], redirige: false, gmailId: 'g-itest-accuse' }),
+  classer: async (o: { gmailId: string | null | undefined; lotId: number | null; sorte: 'demande' | 'relance' | 'redemande' | 'accuse' | 'recapitulatif' | 'addoc' }) => {
+    classements.push(o); return { messageId: null, classe: false, motif: 'itest' }; },
   signature: async () => 'Gestion _TEST',
   recapitulatif: async (o: { ecarts?: readonly { cle: string; enregistree: string; saisie: string }[] }) => { recaps.push({ ecarts: o.ecarts }); return { etat: 'simule' }; },
 };
@@ -122,7 +126,7 @@ const autreJourMemeAnnee = (d: string): string => `${d.slice(0, 8)}${d.slice(8, 
 async function isole(fn: () => Promise<void>): Promise<void> {
   await c.query('RESET ROLE');
   await c.query('SAVEPOINT cas');
-  recaps.length = 0;
+  recaps.length = 0; classements.length = 0;
   try { await fn(); } finally { await c.query('ROLLBACK TO SAVEPOINT cas'); }
 }
 
@@ -244,6 +248,8 @@ describe('🔴🔴 les dates d’AGO pré-remplies, l’écart signalé et tranc
     expect(recaps).toEqual([{ ecarts: undefined }]);
     expect(await statut(r.demande)).toBe('completee');
     expect(await journal(r.demande)).toEqual(['valider_auto:identique', 'reponse:completee']);
+    // 🔴🔴 l'accusé au propriétaire, parti : classé sur le bien
+    expect(classements).toEqual([{ gmailId: 'g-itest-accuse', lotId: Number(lot!.id), sorte: 'accuse' }]);
     expect((await c.query<{ d: unknown }>(`SELECT detail AS d FROM location_complement_journal WHERE demande_id = $1 AND evenement = 'valider_auto'`, [r.demande])).rows[0]!.d)
       .toEqual({ cles: ['agoDerniere'], motif: 'identique, validée automatiquement' });
     // rien n'est écrit sur la copropriété (la date y est déjà)

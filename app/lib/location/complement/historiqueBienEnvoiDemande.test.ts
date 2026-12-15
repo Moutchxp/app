@@ -79,3 +79,20 @@ describe('🔴 la demande et sa copie entrent dans l’historique du bien', () =
     expect(journal('mail_proprietaire')).toEqual([{ motif: 'adresse rejetée', mail: 41 }]);
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « L'ensemble des échanges/relances doivent se retrouver dans les historiques mails du bien concerné » */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) la demande partie : capturée dans la boîte Gestion et CLASSÉE sur le bien', () => {
+  it('un vrai envoi (identifiant Gmail) : classé sur le bien, motif « demande » ; le journal le dit ; la copie au collaborateur, interne, ne l’est pas', async () => {
+    const classer = vi.fn(async () => ({ messageId: 9101, classe: true, motif: null }));
+    const envoyer = vi.fn(async (m: { a: string[] }) => ({ ok: true as const, a: m.a, redirige: false, de: 'gestion@criterimmo.fr', gmailId: m.a[0] === 'paul.dupont@exemple.test' ? 'g-demande' : 'g-copie' }));
+    expect((await creerDemande(SAISIE, AUTEUR, { envoyer, signature: async () => '', classer })).etat).toBe('ok');
+    expect(classer.mock.calls).toEqual([[{ gmailId: 'g-demande', lotId: 9, sorte: 'demande' }]]);
+    expect(journal('mail_proprietaire')).toEqual([{ a: ['paul.dupont@exemple.test'], redirige: false, mail: 41, boite: { messageId: 9101, classe: true, motif: null } }]);
+  });
+  it('un mail simulé (aucun identifiant Gmail) : rien à capturer, rien de classé', async () => {
+    const classer = vi.fn();
+    const envoyer = vi.fn(async (m: { a: string[] }) => ({ ok: true as const, a: m.a, redirige: false }));
+    expect((await creerDemande(SAISIE, AUTEUR, { envoyer, signature: async () => '', classer })).etat).toBe('ok');
+    expect(classer).not.toHaveBeenCalled();
+  });
+});

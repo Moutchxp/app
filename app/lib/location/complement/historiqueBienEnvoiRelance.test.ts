@@ -89,3 +89,20 @@ describe('🔴 les relances et « Redemander » entrent dans l’historique du b
     expect(base.journal.map((x) => [x.evenement, x.resultat, x.detail?.mail])).toEqual([['relance', 'echec', 41], ['mail_notification', 'envoye', 42]]);
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « L'ensemble des échanges/relances doivent se retrouver dans les historiques mails du bien concerné » */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) chaque relance partie : capturée et CLASSÉE sur le bien', () => {
+  const classer = vi.fn(async () => ({ messageId: 9201, classe: true, motif: null }));
+  const envoyerG = vi.fn(async (m: { a: string[] }) => ({ ok: true as const, a: m.a, redirige: false, de: 'gestion@criterimmo.fr', gmailId: 'g-relance' }));
+  beforeEach(() => { classer.mockClear(); });
+  it('une relance : classée, motif « relance » ; le journal le dit', async () => {
+    expect(await envoyerRelance(5, { id: null, libelle: 'Relances automatiques' }, { envoyer: envoyerG, signature: async () => '', classer })).toEqual({ etat: 'ok' });
+    expect(classer.mock.calls).toEqual([[{ gmailId: 'g-relance', lotId: 9, sorte: 'relance' }]]);
+    expect(base.journal.find((x) => x.evenement === 'relance')?.detail).toMatchObject({ boite: { messageId: 9201, classe: true } });
+  });
+  it('« Redemander » : classée, motif « redemande »', async () => {
+    expect(await continuerDemande(5, { champs: ['idFiscal'], rythmeJours: 2, relancesMax: 5, message: 'Il manque encore l’identifiant fiscal.' }, AUTEUR,
+      { envoyer: envoyerG, signature: async () => '', classer })).toEqual({ etat: 'ok' });
+    expect(classer.mock.calls).toEqual([[{ gmailId: 'g-relance', lotId: 9, sorte: 'redemande' }]]);
+  });
+});

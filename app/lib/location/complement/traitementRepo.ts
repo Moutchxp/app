@@ -26,6 +26,7 @@ import { momentParis } from '../alerteVingt';
 import { coproprieteNon, descripteur, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
+import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
@@ -124,7 +125,18 @@ export function lienSuivi(demandeId: number, env: Record<string, string | undefi
 export interface EcartRecu { cle: string; enregistree: string; saisie: string }
 export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; maintenant?: () => Date;
   /** 🔴 (Arno, 14/12/2026, (C)) le récapitulatif à la boîte générale (épreuves : un espion) ; absent : le vrai (`recapitulatifRepo`, chargé à l'appel) */
-  recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null; ecarts?: readonly EcartRecu[] }) => Promise<unknown> }
+  recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null; ecarts?: readonly EcartRecu[] }) => Promise<unknown>;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) un mail parti, capturé dans la boîte Gestion et classé sur le bien (épreuves : un espion) ; absent : le vrai */
+  classer?: (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }) => Promise<IssueClassement> }
+/** Le classement réel (chargé à l'appel : la boîte Gestion et Google ne se chargent qu'au premier mail parti). */
+const classerParDefaut = async (o: { gmailId: string | null | undefined; lotId: number | null; sorte: SorteClassement }): Promise<IssueClassement> =>
+  (await import('./boiteGestionRepo')).classerSurLeBien(o);
+/** 🔴🔴 (Arno, 15/12/2026, après-midi) le mail parti pour de vrai (un identifiant Gmail), classé sur le bien ; sinon rien. Jamais d'exception. */
+async function classerLeMail(deps: DepsTraitement, r: IssueMail, lotId: number | null, sorte: SorteClassement): Promise<{ boite?: IssueClassement }> {
+  if (!r.ok || !r.gmailId) return {};
+  const b = await (deps.classer ?? classerParDefaut)({ gmailId: r.gmailId, lotId, sorte }).catch(() => null);
+  return b === null ? {} : { boite: b };
+}
 
 /**
  * La notification au collaborateur qui a créé la demande (à défaut, à gestion@). 🔴🔴 (Arno, 14/12/2026) « RETIRER la copie gestion@ de la
@@ -345,8 +357,9 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
   const ra = await (deps.envoyer ?? envoyerMailComplement)(mailA);
   const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, ra);
+  const boiteA = await classerLeMail(deps, ra, d.lot_id, 'accuse');
   await journaliser((s, p) => query(s, p), { demandeId: d.id, evenement: 'mail_accuse', resultat: ra.ok ? 'envoye' : 'echec',
-    detail: ra.ok ? { a: ra.a, ...refMail(gardeA) } : { motif: ra.motif.slice(0, 300), ...refMail(gardeA) } });
+    detail: ra.ok ? { a: ra.a, ...refMail(gardeA), ...boiteA } : { motif: ra.motif.slice(0, 300), ...refMail(gardeA) } });
   // 7. La notification au collaborateur (sans copie à gestion@) ; 🔴🔴 (Arno, 14/12/2026, (C)) « il faut tout de même que je reçoive le mail avec ses
   //    pièces jointes en boîte mail générale et classé dans l'historique du bien concerné » : LE RÉCAPITULATIF, entré dans la boîte Gestion et classé sur
   //    le bien — jamais bloquant ; sans créateur connu, il remplace la notification à gestion@ (`notifierLaReponse`)
@@ -376,8 +389,9 @@ export async function renvoyerMailsEnEchec(deps: DepsTraitement = {}): Promise<{
       const mailA: MailComplement = { a: [d.destinataire_email], objet: a.objet, texte: a.texte, html: a.html };
       const x = await (deps.envoyer ?? envoyerMailComplement)(mailA);
       const gardeA = await garderMailComplement({ demandeId: d.id, lotId: d.lot_id, sorte: 'accuse', auteur: null }, mailA, x);
+      const boiteA = await classerLeMail(deps, x, d.lot_id, 'accuse');
       await journaliser((sq, pr) => query(sq, pr), { demandeId: d.id, evenement: 'mail_accuse', resultat: x.ok ? 'envoye' : 'echec',
-        detail: x.ok ? { a: x.a, renvoi: true, ...refMail(gardeA) } : { motif: x.motif.slice(0, 300), renvoi: true, ...refMail(gardeA) } });
+        detail: x.ok ? { a: x.a, renvoi: true, ...refMail(gardeA), ...boiteA } : { motif: x.motif.slice(0, 300), renvoi: true, ...refMail(gardeA) } });
       if (x.ok) renvoyes++;
     } else {
       const { rows: ch } = await query<{ cle: string; etat: string; origine: string | null }>('SELECT cle, etat, origine FROM location_complement_champ WHERE demande_id = $1', [d.id]);
@@ -505,12 +519,13 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
     return { etat: 'echec', motif: r.motif };
   }
   const plafond = d.relances_max !== null && rang >= d.relances_max;
+  const boite = await classerLeMail(deps, r, d.lot_id, deps.redemande === true ? 'redemande' : 'relance');
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET relances_faites = $2, dernier_mail_le = now(),
         prochaine_relance_le = CASE WHEN $3 THEN NULL ELSE now() + make_interval(days => rythme_jours) END, relances_actives = CASE WHEN $3 THEN false ELSE relances_actives END
       WHERE id = $1`, [d.id, rang, plafond]);
     await journaliser(q, { demandeId: d.id, jetonId, evenement: 'relance', resultat: 'envoye', auteur,
-      detail: { rang, a: r.a, manuelle: deps.manuelle === true, champs: reste, ...redemande, ...refMail(garde) } });
+      detail: { rang, a: r.a, manuelle: deps.manuelle === true, champs: reste, ...redemande, ...refMail(garde), ...boite } });
   });
   return { etat: 'ok' };
 }
