@@ -1704,6 +1704,45 @@ actuellement en place s'il y en a un (uniquement les informations dont nous disp
   `4-ecran-parametres.sortie.txt` **4 OK** (serveur JETABLE 3100, effacé ensuite ; lectures du suivi remplacées par les demandes FICTIVES 999501 à
   999503 ; aucune requête d'écriture, aucune erreur de console) ; rendu réel des pages et des mails : `p8-*`, `m6-*`, `m7-*`, `m8-*`.
 
+### 15/12/2026, 14h10 — Compléments : envoi du décompte à des destinataires réglables ; recherche dans toutes les catégories ; le bien en double (Location, recette)
+
+Arno, mot pour mot (extraits) : « le bloc [Addoc (comptabilité) dans Paramètres › Complément propriétaire] doit être destiné spécifiquement à la gestion de
+l'envoi automatique ou non (mettre une option automatique ou non pour l'envoi automatique aux destinataires notifiés, saisis en dessous). Ne pas écrire Addoc en
+dur. Pour chaque destinataire mettre 2 champs de saisie l'un à côté de l'autre […] On peut mettre autant de contacts que l'on veut. » ; « lorsque l'on efface
+toutes les lettres, il faut que toutes les lignes de catégorie en dessous reprennent leur statut en une seule ligne (non déployées) […] il faut rechercher dans
+toutes les catégories du dessous » ; « quand je tape mon nom, j'ai maintenant 2 biens pour la même adresse alors que je n'ai qu'un seul bien à cette adresse,
+d'où vient ce doublon ? »
+
+- **Étape 0 (lecture seule, recette ; `.captures/complements-dec15b/0-etape0-bilan.txt`)** : (a) DEUX ENREGISTREMENTS RÉELS, pas une double lecture : le
+  **lot 27** (clé WIPPIMMO « 26 », importé le 25/09/2026, sans étage, porte ni lot — le bien vécu : 2 baux, le locataire en place, Drive, 12 tâches, 212 mails)
+  et le **lot 673** (créé le 05/12/2026 à 16h41 par a.jorel@ avec le formulaire complet « Nouveau bien » pour le propriétaire existant 144, au 2e étage,
+  avec deux annexes 674 cave et 675 parking ; il porte la taxe foncière 2026, un entretien chaudière, la demande n° 156 arrêtée, 4 mails) ; même adresse
+  normalisée. La cause : le contrôle « Ce bien semble déjà exister » (21/10) comptait un étage INCONNU (l'import) comme une différence avec « 2 ».
+  (b) En recette : 71 paires du même type chez 21 propriétaires, dont 70 « import + import » (des immeubles où le propriétaire a vraiment plusieurs lots) et
+  UNE « import + application » (27 / 673). (c) La recherche filtrait bien toutes les catégories ; mais le navigateur annonce (« toggle ») aussi les ouvertures
+  qu'elle provoque, et l'écran les figeait comme des gestes : une catégorie ouverte par une lettre restait ouverte, une figée fermée ne se dépliait plus.
+- **`835dfd03`** — (point 1, **migration 568**, additive, **appliquée en recette** après contrôle de `current_database()`) Location › Paramètres
+  « Complément propriétaire » : « Envoi automatique du décompte de charges annuel », Automatique / Manuel, une ligne par destinataire (Nom, Adresse e-mail —
+  côte à côte ; empilés sous 481 px), « + Ajouter un destinataire » sans limite, « × » par ligne ; chaque enregistrement est une ligne de plus (date,
+  auteur, réglage d'avant). REPRISE : le réglage de la 566 devient le premier destinataire (« Addoc », gestion.criterimmo@gmail.com), automatique. Un mail
+  PAR destinataire, à son nom, le même contenu ; suivi par fichier et par destinataire (« Envoyé à <nom> le … », « Renvoyer à <nom> ») ; jamais deux envois
+  automatiques du même fichier au même destinataire (index unique). Manuel : rien à la réception ; « Envoyer le décompte aux destinataires » sur l'écran
+  Compléments et dans la bande de l'historique du bien. Aucun destinataire : rien ne part, alerte en tête de l'écran Compléments. Plus aucun nom de
+  destinataire dans le code, les libellés, les mails ni les épreuves (garde `destinataireEnDur.guard.test.ts`) — restent la 566 (historique, intacte) et la
+  reprise de la 568 (une donnée). Les tables de la 566 restent, vides, inutilisées.
+- **`16ba3284`** — (point 2) chaque changement de la recherche rend aux catégories leur état de recherche (dépliées si résultat, repliées sinon, dans toutes
+  les catégories) ; vidée (lettre à lettre ou croix) : toutes repliées sur une ligne ; seul un vrai geste de l'utilisateur est retenu. Preuve : les nouvelles
+  épreuves échouent contre l'écran d'avant (`.captures/complements-dec15b/avant/`) et passent avec le nouveau.
+- **`e2910d72`** — (point 3) le contrôle de « Nouveau bien » : doublon CERTAIN (même n° de lot, ou même étage ET même porte, connus des deux côtés) →
+  « Ce bien existe déjà », rien n'est créé, SANS « Créer quand même » ; doublon POSSIBLE (rien ne distingue les biens, comme 27 / 673) → « Ce bien semble déjà
+  exister », « Créer quand même » passe, et le journal du nouveau bien le dit (`location_bien_doublon_confirme`) ; la famille d'un bien importé sans
+  catégorie : celle de sa nature. AUCUNE DONNÉE MODIFIÉE : 27 et 673 restent.
+- **À APPROUVER PAR ARNO avant tout geste** : la fiche des deux biens et la PROPOSITION DE FUSION (`.captures/complements-dec15b/3-doublon-27-673-fiches-et-proposition.txt`) :
+  garder le 27 ; y reporter les saisies du 673 qu'il n'a pas (sans rien écraser), recréer la cave et le parking sous lui (le lien d'annexe est verrouillé),
+  ressaisir la taxe foncière 2026 et l'entretien, rattacher AUSSI les 4 mails au 27 ; puis sortir du portefeuille 673, 674, 675 (motif « doublon du lot 27 ») —
+  rien de supprimé, chaque geste journalisé. Et le comptage en PRODUCTION, en lecture seule, À LANCER PAR ARNO :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-doublons-biens-lecture-seule.sh` (une commande ssh ; SQL éprouvé tel quel sur la recette).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2065,10 +2104,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (15/12/2026, après-midi)
+### Dépôt (15/12/2026, fin de journée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`bca5d530`** (« Revenir compléter » en avant), `5dc7b5df`
-  (passation), **`81c3a45b`** (la typographie du bien identifié), **`475698a5`**
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`e2910d72`** (le bien en double arrêté à la création),
+  **`16ba3284`** (la recherche dans toutes les catégories), **`835dfd03`** (les destinataires du décompte réglables, 568), `851514c5` (passation),
+  **`bca5d530`** (« Revenir compléter » en avant), `5dc7b5df` (passation), **`81c3a45b`** (la typographie du bien identifié), **`475698a5`**
   (le bien identifié après l'adresse, 567), **`b3597df9`** (le décompte reçu envoyé à Addoc, 566), **`9035d63b`** (chaque mail du complément classé
   sur le bien, pièces jointes réelles), **`df8ff572`** (le cartouche retiré de la page du propriétaire), **`64d1ab4f`** (les pièces non jointes),
   **`78cc199f`** (le vrai « Complété par l'agence »), **`c6d726ec`** (la recherche sur place), **`ea6c36d6`** (« Sollicité en cours »), **`a00377ad`**
@@ -2080,10 +2120,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **28 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+- Soit **32 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
   `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770`, `085f755c`, `a00377ad`, `ea6c36d6`, `c6d726ec`, `78cc199f`, `64d1ab4f`,
-  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b`, `5dc7b5df`, `bca5d530` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la
-  recette l'a, migrations **561 à 567** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b`, `5dc7b5df`, `bca5d530`, `851514c5`, `835dfd03`, `16ba3284`, `e2910d72` et ce fichier.
+  **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations **561 à 568** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2484,6 +2524,24 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `npm run verif:build` **VERT** (Turbopack 53 s, webpack 78 s ; migrations sur base vide en 10 s — `.captures/verif-build/2026-12-15-1336-*`) ;
   `/admin/login` **200**, ni « Build Error » ni « Module not found ». `tsconfig.json` et `next-env.d.ts` identiques à HEAD. Aucune migration.
 
+### Contrôles du 15/12, 14h10 (`835dfd03` : destinataires du décompte, 568 ; `16ba3284` : la recherche ; `e2910d72` : le doublon)
+
+- `npm test` vert après chaque point (`.captures/complements-dec15b/suite-point1.log`, `-point2`, `-point3-relance`) ; le dernier : **2 201 fichiers,
+  32 168 réussis**, 21 ignorés. Au point 3, un passage rouge : le flake connu de `PreavisAccueil.test.tsx` (3 078 ms ; fichier seul vert, suite relancée
+  verte — 4e occurrence inscrite dans `docs/FLAKES_CONNUS.md`).
+- Épreuves : `envoiDecompte.test.ts` (12 : réglage, mail au nom du destinataire, un mail par destinataire, jamais deux automatiques, manuel, aucun
+  destinataire, échec, à la main), écran Compléments (+4 décompte, +2 recherche), Paramètres (3), historique du bien (+2), `doublonBien.test.ts` (certain /
+  possible / autre bien ; le cas d'Arno), `GardeFousNouveauBien` (« Ce bien existe déjà » sans « Créer quand même »), garde `destinataireEnDur.guard.test.ts`.
+  La recherche : les nouvelles épreuves ÉCHOUENT contre l'écran d'avant (`.captures/complements-dec15b/avant/`, 2 échecs) et passent avec le nouveau.
+- Intégration, seule : `pipeline.itest.ts` (golden) + `envoiDecompte`, `ecartAgo`, `doublonBien` (lecture seule, sur les lots 27 / 673) : **4 fichiers,
+  25 réussis**.
+- À l'écran (serveur JETABLE 3100, effacé ensuite ; 1 280 et 390 px, clair et sombre) : `5-ecran-lot.sortie.txt` **34 OK**, `7-parametres-390.sortie.txt`
+  (3 OK) — Paramètres lus de la recette (rien enregistré), Compléments et historique sur lectures FICTIVES, recherche sans rien forcer, « Nouveau bien »
+  rempli pour de vrai (owner 144) avec l'enregistrement SERVI AU VOL (jamais transmis) ; aucune requête d'écriture, aucune erreur de console.
+- `npm run verif:build` **VERT** (Turbopack 52 s, webpack 78 s ; migrations sur base vide : 557 appliquées, **566, 567, 568 rejouées sans erreur** —
+  `.captures/verif-build/2026-12-15-1516-*`) ; `/admin/login` **200** (3000 et 3100), ni « Build Error » ni « Module not found ». Aucune commande ssh, aucun
+  mail réel, aucune donnée existante modifiée (hors la reprise du réglage de la 568).
+
 ### Prochaine action immédiate
 
 Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
@@ -2493,8 +2551,9 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
   nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**), `f38da083` (les deux comptes
   obligatoires, migration **564**), `c49bfc52` (la ventilation, sans migration), `b430960e` (la date de clôture au lieu de l'exercice, sans
   migration), `e76ec770` (les dates d'AGO pré-remplies et l'écart, migration **565**), `a00377ad` à `bca5d530` (les compléments du 15/12 après-midi
-  et soir, migrations **566** — Addoc — et **567** — le bien identifié) — migrations additives, aucun réglage serveur ; après elle, l'adresse d'Addoc se règle
-  dans Location › Paramètres « Complément propriétaire » (vide : gestion.criterimmo@gmail.com). Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
+  et soir, migrations **566** et **567** — le bien identifié), `835dfd03` à `e2910d72` (les destinataires du décompte, migration **568** ; la recherche ; le
+  doublon à la création) — migrations additives, aucun réglage serveur ; la 568 reprend d'office le premier destinataire (gestion.criterimmo@gmail.com, en
+  automatique), modifiable ensuite dans Location › Paramètres « Complément propriétaire ». Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
   (le décompte) depuis la fiche du bien (lot 27) — rien à remettre en état (§ 3, A3).
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
   nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
@@ -2537,7 +2596,10 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
   Drive le dit, « Ranger de nouveau » le reprend) ; après chaque réponse, le récapitulatif part de gestion@ vers gestion@ (jeton Google de gestion@
   requis pour sa capture) ; « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
 - **Compléments du 15/12** : les quatre questions de l'après-midi sont RÉPONDUES par Arno (15/12, soir ; § 3, « 15/12/2026, après-midi ») — seule la
-  ④ changeait le code (`bca5d530`, « Revenir compléter » en avant) ; celles du midi aussi (écart d'AGO, `a00377ad`). Rien n'attend Arno sur ce lot.
+  ④ changeait le code (`bca5d530`, « Revenir compléter » en avant) ; celles du midi aussi (écart d'AGO, `a00377ad`).
+- **Le bien en double (lot 27 / lot 673 de JOREL Arnaud) — à décider par Arno** (§ 3, « 15/12/2026, 14h10 ») : approuver ou corriger la proposition de
+  fusion (`.captures/complements-dec15b/3-doublon-27-673-fiches-et-proposition.txt`) — rien n'est fusionné ni modifié d'ici là ; et lancer le comptage en
+  production, en lecture seule : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-doublons-biens-lecture-seule.sh`.
 - Répondus : la pile de pastilles du suivi des préavis — **garder** (11/12) ; après « Rouvrir », la fiche se pose sur l'événement rouvert (`a5e85b67`).
 
 ---

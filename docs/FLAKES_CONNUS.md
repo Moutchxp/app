@@ -349,6 +349,14 @@ d'échec, le message porte : **longueurs**, **nombre d'octets divergents**, **5 
   sans aucune modification entre les deux. Durée du passage rouge : 112,11 s ; du passage vert : 114,19 s.
 - **Fréquence du jour : 2 échecs sur 9 passages de la suite entière** (18h27 et 20h05). Le 21/11, c'était 1 fois ; il revient.
 
+### 4e occurrence (15/12/2026, lot « Compléments : destinataires du décompte, recherche, bien en double ») — ce qui a été mesuré
+
+- Suite complète après le point 3 (`.captures/complements-dec15b/suite-point3.log`) : même test, même ligne (2839),
+  `expected +0 to be 1`, durée **3 078 ms**. Les fichiers du lot : le complément propriétaire, « Nouveau bien », la règle anti-doublon ; ni la
+  pré-visite, ni son compte rendu, ni la file d'attente locale.
+- Le fichier lancé seul juste après : vert (262 / 262). La suite relancée aussitôt : **verte** (2 201 fichiers, 32 168 tests), sans aucune
+  modification entre les deux (`suite-point3-relance.log`). Dans ce lot : 1 échec sur 4 passages de la suite entière.
+
 ### 🔎 LU DANS LE CODE le 10/12/2026 — plausible, NON ÉPROUVÉ
 
 - `CompteRenduSaisie.tsx`, reprise à l'ouverture (`listerAttente(groupe).then(…)`) : la photo gardée est remise dans le formulaire
