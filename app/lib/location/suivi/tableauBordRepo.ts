@@ -3,6 +3,7 @@ import 'server-only';
 import { query } from '../../db/client';
 import { colonneExisteMemo } from '../sondeLocation';
 import { familleDuLot } from '../bienComplet';
+import { COMPTES, type Compte } from '../conditionsEntree';
 import type { Origine, TypeActivite, CategoriePrime } from './suivi';
 import { aUnDuMensuel, champsResultatNet, historiqueAnnees, NATURES_BIEN, suiviDuNegociateur, variablesDuNegociateur, type EcartFichier, type ActiviteCalcul, type ActiviteLue, type ComptageGestion, type FicheLot, type Assurance, type DonneesTableau, type LigneGestion, type NatureBien, type Transition, type CascadeNegociateur } from './tableauBord';
 import { typeDeBienDesFiches } from './suivi';
@@ -89,6 +90,19 @@ export function comptageGestionLu(v: unknown): ComptageGestion | null {
   return { compteLe: jour(o.compteLe), origineLe: origine, corrigeLe: jour(o.corrigeLe), occupe: typeof o.occupe === 'boolean' ? o.occupe : null, mandatLe: jour(o.mandatLe) };
 }
 
+/**
+ * 🔴🔴 (Arno, 15/12/2026) — les deux comptes des honoraires d'une ligne : ceux des conditions d'entrée de son bail (la source, la dernière version),
+ * sinon — dossier sans conditions — ceux de la ligne (564) ; une valeur inconnue n'est jamais un compte. PUR.
+ */
+export function comptesHonorairesLus(conditions: unknown, ligneLocataire: unknown, ligneProprietaire: unknown): NonNullable<ActiviteLue['comptesHonoraires']> {
+  const compte = (v: unknown): Compte | null => ((COMPTES as readonly unknown[]).includes(v) ? v as Compte : null);
+  const c = conditions !== null && typeof conditions === 'object' ? conditions as { l?: unknown; p?: unknown } : null;
+  if (c !== null) return { locataire: compte(c.l), proprietaire: compte(c.p), source: 'conditions' };
+  const l = compte(ligneLocataire);
+  const p = compte(ligneProprietaire);
+  return { locataire: l, proprietaire: p, source: l === null && p === null ? null : 'ligne' };
+}
+
 export async function lireActivites(annees: readonly number[]): Promise<ActiviteLue[]> {
   if (!(await suiviDisponible()) || annees.length === 0) return [];
   const avecAssurance = await colonneExisteMemo('gestion_location_conditions_entree', 'bail_id');
@@ -99,6 +113,8 @@ export async function lireActivites(annees: readonly number[]): Promise<Activite
   const avecBailOcc = await colonneExisteMemo('gestion_annuaire_occupation', 'bail_id');
   const avec424 = await statutBienManuelDisponible();
   const avec431 = await colonneExisteMemo('gestion_location_activite', 'converti_le');
+  // 🔴🔴 (Arno, 15/12/2026) les deux comptes des honoraires : ceux des conditions d'entrée du bail ; sans elles, ceux de la ligne (564).
+  const avec564 = await colonneExisteMemo('gestion_location_activite', 'compte_honoraires_locataire');
   // 🔴 LOT LS3 — les annexes (« bien principal » d'une annexe, 379 pour le détachement) et ce qui les nomme ; chaque colonne sondée.
   const avecAnnexes = await colonneExisteMemo('gestion_lot_annexe', 'parent_id');
   const avecDetache = await colonneExisteMemo('gestion_annuaire_lot', 'annexe_detachee_le');
@@ -164,6 +180,9 @@ export async function lireActivites(annees: readonly number[]): Promise<Activite
             ${entreeGestionBien} AS entree_gestion_bien,
             ${comptageGestion} AS comptage_gestion,
             ${avecAssurance ? `(SELECT ce.assurance_loyers FROM gestion_location_conditions_entree ce WHERE ce.bail_id = a.bail_id ORDER BY ce.id DESC LIMIT 1)` : 'NULL::text'} AS assurance,
+            ${avecAssurance ? `(SELECT json_build_object('l', ce.honoraires_locataire, 'p', ce.honoraires_proprietaire) FROM gestion_location_conditions_entree ce
+                                WHERE ce.bail_id = a.bail_id ORDER BY ce.id DESC LIMIT 1)` : 'NULL::json'} AS comptes_conditions,
+            ${avec564 ? 'a.compte_honoraires_locataire, a.compte_honoraires_proprietaire' : 'NULL::text AS compte_honoraires_locataire, NULL::text AS compte_honoraires_proprietaire'},
             coalesce(${avecBailOcc ? `(SELECT json_agg(json_build_object('id', lo.id, 'libelle', ${nomLocataire}) ORDER BY lo.id)
                 FROM gestion_annuaire_locataire lo WHERE lo.id IN (SELECT oc.locataire_id FROM gestion_annuaire_occupation oc WHERE oc.bail_id = a.bail_id)), ` : ''}
               (SELECT json_agg(json_build_object('id', lo.id, 'libelle', ${nomLocataire})) FROM gestion_annuaire_locataire lo WHERE lo.id = a.locataire_id)) AS locataires,
@@ -210,6 +229,7 @@ export async function lireActivites(annees: readonly number[]): Promise<Activite
     entreeGestionBien: r.entree_gestion_bien === null || r.entree_gestion_bien === undefined ? null : iso(r.entree_gestion_bien),
     comptageGestion: comptageGestionLu(r.comptage_gestion),
     locataires: fiches(r.locataires), lots: fichesLots(r.lots),
+    comptesHonoraires: comptesHonorairesLus(r.comptes_conditions, r.compte_honoraires_locataire, r.compte_honoraires_proprietaire),
     conversion: r.converti_le === null || r.converti_le === undefined ? null : {
       le: r.converti_le instanceof Date ? r.converti_le.toISOString() : String(r.converti_le), par: String(r.converti_par_libelle ?? ''),
       typeOrigine: String(r.type_origine ?? 'bail'), dateOrigine: iso(r.date_signature_origine) },

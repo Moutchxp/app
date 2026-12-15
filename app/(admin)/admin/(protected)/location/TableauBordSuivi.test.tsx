@@ -1689,13 +1689,14 @@ describe('🔴 Arno (25/10/2026) — « Résumé du mois » : le bas de feuille 
   const septembre = async () => { await monter('mois'); await act(async () => { (container.querySelector('[data-onglet-mois="9"]') as HTMLButtonElement).click(); }); };
   const bas = () => container.querySelector('[data-bloc="bas-de-feuille"]') as HTMLElement;
 
-  it('5 encadrés titrés, dans l’ordre : Résultat, CA par statut, avec / sans gestion, portefeuille, négociateur', async () => {
+  it('6 encadrés titrés, dans l’ordre : Résultat, CA par statut, Ventilation versement honoraires, avec / sans gestion, portefeuille, négociateur', async () => {
     await septembre();
     expect(bas().querySelector('h3')?.textContent).toBe('Résumé du mois — Septembre 2026');
     // 🔴 Arno (25/10/2026, répartition « A ») — deux colonnes indépendantes : à gauche Résultat puis CA par statut, à droite Portefeuille
     // puis Honoraires ; les négociateurs dessous, sur toute la largeur (hors des colonnes).
     const col = (c: string) => [...bas().querySelectorAll(`[data-colonne="${c}"] > [data-famille]`)].map((f) => [f.getAttribute('data-famille'), f.querySelector('h4')?.textContent]);
-    expect(col('gauche')).toEqual([['resultat', 'Résultat du mois'], ['statuts', 'CA par statut du bien']]);
+    // 🔴🔴 (Arno, 15/12/2026) « Ventilation versement honoraires » juste sous « CA par statut du bien » (il y restait de la place).
+    expect(col('gauche')).toEqual([['resultat', 'Résultat du mois'], ['statuts', 'CA par statut du bien'], ['ventilation-honoraires', 'Ventilation versement honoraires']]);
     expect(col('droite')).toEqual([['portefeuille', 'Portefeuille de gestion — septembre 2026 (honoraires de gestion HT)'], ['gestion', 'Honoraires avec / sans gestion']]);
     const negos = bas().querySelector('[data-famille="negociateurs"]')!;
     expect(negos.parentElement?.classList.contains('fdm-familles')).toBe(true);
@@ -1713,7 +1714,11 @@ describe('🔴 Arno (25/10/2026) — « Résumé du mois » : le bas de feuille 
     const bureau = css.slice(css.indexOf('@media (min-width:900px){'), css.indexOf('.fdm-famille--large{grid-column:1 / -1}'));
     expect(bureau).toContain('.fdm-familles > .fdm-colonne{align-self:stretch}');
     expect(bureau).toContain('.fdm-colonne > .fdm-famille:last-child{flex:1 1 auto;justify-content:flex-start}');
-    expect([...bas().querySelectorAll('.fdm-colonne > .fdm-famille:last-child')].map((f) => f.getAttribute('data-famille'))).toEqual(['statuts', 'gestion']);
+    // 🔴🔴 (Arno, 15/12/2026) le dernier bloc de gauche est désormais « Ventilation versement honoraires » (sous « CA par statut du bien ») : c'est lui
+    // qui comble l'écart ; au téléphone, il suit « CA par statut du bien » (même ordre CSS, l'ordre du document départage).
+    expect([...bas().querySelectorAll('.fdm-colonne > .fdm-famille:last-child')].map((f) => f.getAttribute('data-famille'))).toEqual(['ventilation-honoraires', 'gestion']);
+    expect(readFileSync(path.join(process.cwd(), 'app/(admin)/admin/(protected)/location/VentilationHonoraires.tsx'), 'utf8'))
+      .toContain('.fdm-familles [data-famille="ventilation-honoraires"]{order:2}');
     expect([...bas().querySelectorAll('[data-famille="resultat"] dt')].map((x) => x.textContent))
       .toEqual(['CA HT global', '− Commissions apporteurs externes (sans TVA)', '− Commissions apporteurs internes (sans TVA)', '− Rémunération des collègues sur leurs apporteurs (sans TVA)', '= CA HT net']); // 🔴 LOT LO14 / LO15
     expect([...bas().querySelectorAll('[data-statut-ca] .fdm-nature')].map((x) => x.textContent))

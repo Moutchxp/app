@@ -1,4 +1,5 @@
 import type { LigneMois } from './gestionMensuelle';
+import type { Compte } from '../conditionsEntree';
 import type { LigneGli, MargeGli } from './margeGli';
 import type { LienAnnexeAffiche } from './biensRegroupes';
 import { annexeNonComptee, annexeRattachee, compteCommeGestion, SANS_REGLE_ANNEXES, type AnnexeLouee, type RegleAnnexes } from './annexesGestion';
@@ -965,6 +966,12 @@ export interface ActiviteLue extends ActiviteCalcul {
   libelleOrigine?: { proprietaire: string; locataire: string };
   /** 🔴 Arno (26/10/2026, 431) — ligne « Bail » convertie en « Mandat de gestion seul » : quand, par qui, et sa nature et sa date d'origine. */
   conversion?: { le: string; par: string; typeOrigine: string; dateOrigine: string } | null;
+  /**
+   * 🔴🔴 (Arno, 15/12/2026) — « par quel compte les honoraires de location arrivent dans notre société » : celui des honoraires du locataire et celui
+   * des honoraires du propriétaire. Source : les conditions d'entrée du bail (`conditions`) ; un dossier qui n'en a pas : sa ligne (`ligne`, 564) ;
+   * rien : `null` (« Compte non renseigné » dans la « Ventilation versement honoraires »). Absent : lecture d'avant ce lot (non renseigné).
+   */
+  comptesHonoraires?: { locataire: Compte | null; proprietaire: Compte | null; source: 'conditions' | 'ligne' | null };
 }
 
 /** Ce que `/api/admin/location/suivi?vue=tableau` rend (l'année demandée et la précédente). */

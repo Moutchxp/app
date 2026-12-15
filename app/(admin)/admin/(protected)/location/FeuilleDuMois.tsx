@@ -37,6 +37,8 @@ import { regrouperParBien, sommeDuGroupe, type LienAnnexeAffiche } from '../../.
 import { sansTvaSuivi, useMontantSuivi } from './MontantsSuivi';
 import { caTtcC, ttcCentimes } from '../../../../lib/transaction/locationCa';
 import { FAMILLE_GESTION } from '../../../../lib/location/suivi/tableauBord';
+import { VentilationHonoraires } from './VentilationHonoraires';
+import type { DossierVentile } from '../../../../lib/location/suivi/ventilationHonoraires';
 
 /**
  * ══ 🔴 LOCATION — « SUIVI DU MOIS » : LA FEUILLE D'UN MOIS (Arno, 23/10/2026) ═════════════════════════════════════════════════
@@ -139,6 +141,15 @@ export function FeuilleDuMois({ d, lignes, ctx, annee, mois, negociateur, onDeta
     const t = setTimeout(() => document.querySelector(`[data-ligne-feuille="${CSS.escape(vise ?? '')}"]`)?.scrollIntoView?.({ block: 'start' }), 0);
     return () => clearTimeout(t);
   }, [cleVise]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🔴🔴 (Arno, 15/12/2026) « Ventilation versement honoraires » — le lien vers le dossier : son Dossier de location (bail rattaché) ; une ligne reprise
+     sans bail : sa ligne dans « Locations du mois », dépliée et montrée (« Dossier non rattaché » y est dit). */
+  const ouvrirDossierVentile = (v: DossierVentile): void => {
+    const a = duMois.find((x) => String(x.id) === String(v.id));
+    if (a !== undefined && a.bailId !== null) { setFiche({ sorte: 'dossier', id: Number(a.id), libelle: a.libelleLocataire }); return; }
+    setListeOuverte(true);
+    setDeplies((s) => new Set(s).add(String(v.id)));
+    setTimeout(() => document.querySelector(`[data-ligne-feuille="${CSS.escape(String(v.id))}"]`)?.scrollIntoView?.({ block: 'start' }), 0);
+  };
 
   return (
     <div className="fdm" data-feuille-mois={cle}>
@@ -320,7 +331,7 @@ export function FeuilleDuMois({ d, lignes, ctx, annee, mois, negociateur, onDeta
       {/* 🔴 Arno (25/10/2026) — « RÉSUMÉ DU MOIS » : le bas de feuille rangé par FAMILLES (le composant `ResumePeriode`, partagé avec le
           « Résumé de l'année » du Suivi annuel). */}
       <ResumePeriode d={d} resume={resumeDuMoisComplet(d, lignes, ctx, cle, negociateur)} unite="mois" libelle={nom} idp="fdm" moisCascade={cle} onRelire={onRelire}
-        cumul={cumul} cumulTitre={`Depuis le 1er janvier ${annee}`} gliCumul={gliC} onDetail={onDetail} />
+        cumul={cumul} cumulTitre={`Depuis le 1er janvier ${annee}`} gliCumul={gliC} onDetail={onDetail} versements={{ onOuvrir: ouvrirDossierVentile }} />
 
       {/* 🔴 Arno (27/10/2026) — « Apporteurs du mois » : le module partagé avec le Suivi annuel (`ModuleApporteurs`), seule la période change. */}
       <ModuleApporteurs lignes={duMois} ctx={ctx} mois={[cle]} aujourdhui={ctx.aujourdhui ?? d.aujourdhui} titre="Apporteurs du mois" idp="fdm" bloc="apporteurs-mois"
@@ -478,11 +489,13 @@ function biensParMois(biens: readonly MouvementGestion[], liens: readonly LienAn
   return mois.flatMap((m) => regrouperParBien(biens.filter((b) => b.mois === m), liens).map((g) => ({ ...g, cle: `${m}-${g.cle}` })));
 }
 
-export function ResumePeriode({ d, resume, unite, libelle, idp, moisCascade, cumul, cumulTitre, gliCumul, onDetail, mention, onRelire }: {
+export function ResumePeriode({ d, resume, unite, libelle, idp, moisCascade, cumul, cumulTitre, gliCumul, onDetail, mention, onRelire, versements }: {
   d: DonneesTableau; resume: ResumeCalcule; unite: 'mois' | 'periode'; libelle: string; idp: string; moisCascade: string;
   cumul: GestionDepuisJanvier; cumulTitre: string; gliCumul: GliPeriode; onDetail: (titre: string, ids: (number | string)[]) => void; mention?: ReactNode;
   /** 🔴 Arno (26/10/2026) — relire la page après un rattachement de négociateur (absent : le bloc « à rapprocher » n'est pas montré). */
   onRelire?: () => void;
+  /** 🔴🔴 (Arno, 15/12/2026) « Ventilation versement honoraires » (Suivi du mois seulement) : ouvrir un dossier depuis son détail. */
+  versements?: { onOuvrir: (d: DossierVentile) => void };
 }) {
   const { r, ventilation } = resume;
   // 🔴 LOT LO2 — dans l'unité du Suivi annuel (au Suivi du mois, sans unité : comme avant). Le CA = la somme TTC de ses lignes ; les autres montants
@@ -546,6 +559,11 @@ export function ResumePeriode({ d, resume, unite, libelle, idp, moisCascade, cum
                 <td data-mot={U.mot('CA HT')}>{U.m(caT)}</td><td data-mot="Part">{r.resultat.ca === 0 ? '—' : '100 %'}</td></tr></tfoot>
             </table>
           </section>
+
+          {/* 🔴🔴 (Arno, 15/12/2026) « Ventilation versement honoraires » : juste sous « CA par statut du bien » (il y reste de la place), au Suivi du mois
+              seulement — les dossiers de « Locations du mois », compte par compte (transaction, gestion, non renseigné). */}
+          {/* (repliée à l'arrivée et à chaque autre mois, comme « Locations du mois ») */}
+          {unite === 'mois' && <VentilationHonoraires key={moisCascade} dossiers={resume.dossiers} idp={idp} onOuvrir={versements?.onOuvrir} />}
 
           </div>
           <div className="fdm-colonne" data-colonne="droite">

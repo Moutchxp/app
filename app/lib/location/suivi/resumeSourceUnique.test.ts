@@ -17,11 +17,13 @@ const base = vi.hoisted(() => ({
   /** Les fiches des lots (la base simulée) : « Type de bien » écrit par le geste de la fiche, relu par le résumé. */
   fiches: [] as { id: number; categorie: string | null; nature: string | null; type_bien: string | null }[],
   gestesFiche: [] as { lotId: number; groupe: unknown; champs: Record<string, unknown>; ecran: string | null }[],
+  /** 🔴🔴 (Arno, 15/12/2026) la requête des lignes, telle qu'émise (fragments éprouvés). */
+  sqlActivites: '',
 }));
 const repondre = (sqlBrut: string, params: unknown[] = []): { rows: unknown[]; rowCount: number } => {
   const s = sqlBrut.replace(/\s+/g, ' ').trim();
   if (/^(INSERT|UPDATE)/.test(s)) base.ecrits.push({ sql: s, params });
-  if (s.includes('AS lots_fiche') && s.includes('FROM gestion_location_activite a')) return { rows: [{ ...base.ligne, lots_fiche: base.fiches.length > 0 ? base.fiches : base.ligne.lots_fiche }], rowCount: 1 };
+  if (s.includes('AS lots_fiche') && s.includes('FROM gestion_location_activite a')) { base.sqlActivites = s; return { rows: [{ ...base.ligne, lots_fiche: base.fiches.length > 0 ? base.fiches : base.ligne.lots_fiche }], rowCount: 1 }; }
   if (s.startsWith('SELECT lot_id, bail_id FROM gestion_location_activite WHERE id = $1')) return { rows: [{ lot_id: '364', bail_id: '520' }], rowCount: 1 };
   if (s.startsWith('SELECT id::text, categorie, nature, type_bien FROM gestion_annuaire_lot')) return { rows: base.fiches.map((f) => ({ ...f, id: String(f.id) })), rowCount: base.fiches.length };
   if (s.startsWith('SELECT apporteur_id, lot_id FROM gestion_location_activite')) return { rows: [{ apporteur_id: null, lot_id: '364' }], rowCount: 1 };
@@ -46,7 +48,7 @@ vi.mock('../encartBienRepo', async () => {
   }) };
 });
 
-const { lireActivites, typeDeBienLu, natureManuelleLue, nomDuCompte } = await import('./tableauBordRepo');
+const { lireActivites, typeDeBienLu, natureManuelleLue, nomDuCompte, comptesHonorairesLus } = await import('./tableauBordRepo');
 const { modifierActivite, validerStatutBien, typeDeBienVersFiche, MOT_FAMILLES_DIFFERENTES } = await import('./suiviRepo');
 const { typeDeBienDesFiches } = await import('./suivi');
 const { natureBienLoue, natureBienCalculee, primeDe } = await import('./tableauBord');
@@ -213,3 +215,22 @@ describe('🔴 Arno (25/10/2026, réponse (a)) — « Type de bien » choisi dan
     expect(readFileSync('app/lib/location/dossierLocationRepo.ts', 'utf8')).toContain('data: { changements, ...(note === null ? {} : { note }) }');
   });
 });
+
+describe('🔴🔴 (Arno, 15/12/2026) les deux comptes des honoraires de chaque ligne : les conditions d’entrée d’abord, sinon la ligne (564)', () => {
+  it('le bail a ses conditions : leurs deux choix, même si la ligne en porte d’autres (les conditions font foi)', async () => {
+    base.ligne = { ...structuredClone(LIGNE), comptes_conditions: { l: 'agence', p: 'gestion' }, compte_honoraires_locataire: 'gestion', compte_honoraires_proprietaire: 'gestion' };
+    const [a] = await lireActivites([2026]);
+    expect(a.comptesHonoraires).toEqual({ locataire: 'agence', proprietaire: 'gestion', source: 'conditions' });
+    // la requête telle qu'émise : la DERNIÈRE version des conditions du bail, et les colonnes de la ligne
+    expect(base.sqlActivites).toContain("json_build_object('l', ce.honoraires_locataire, 'p', ce.honoraires_proprietaire) FROM gestion_location_conditions_entree ce WHERE ce.bail_id = a.bail_id ORDER BY ce.id DESC LIMIT 1");
+    expect(base.sqlActivites).toContain('a.compte_honoraires_locataire, a.compte_honoraires_proprietaire');
+  });
+  it('sans conditions : ceux de la ligne ; rien : non renseigné ; une valeur inconnue n’est pas un compte', async () => {
+    base.ligne = { ...structuredClone(LIGNE), comptes_conditions: null, compte_honoraires_locataire: 'gestion', compte_honoraires_proprietaire: null };
+    expect((await lireActivites([2026]))[0].comptesHonoraires).toEqual({ locataire: 'gestion', proprietaire: null, source: 'ligne' });
+    base.ligne = { ...structuredClone(LIGNE), comptes_conditions: null, compte_honoraires_locataire: null, compte_honoraires_proprietaire: null };
+    expect((await lireActivites([2026]))[0].comptesHonoraires).toEqual({ locataire: null, proprietaire: null, source: null });
+    expect(comptesHonorairesLus({ l: 'caisse', p: 'gestion' }, null, null)).toEqual({ locataire: null, proprietaire: 'gestion', source: 'conditions' });
+  });
+});
+
