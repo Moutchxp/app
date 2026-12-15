@@ -1,7 +1,7 @@
 'use client';
 
 import { descripteur, intituleAdresse } from '../../../../lib/location/complement/catalogue';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useId, useState } from 'react';
 import type { CommentaireProprietaire, ProposeFiche } from '../../../../lib/location/complement/suiviRepo';
 import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
 
@@ -44,10 +44,14 @@ type Lu = { proposes: ProposeFiche[]; commentaires: (CommentaireProprietaire & {
 type ActionFiche = 'valider' | 'refuser';
 const ContexteValeurs = createContext<{ lu: Lu | null; agir: (action: ActionFiche, demandeId: number, cle: string | null) => Promise<void>; enCours: boolean } | null>(null);
 
-/** La lecture partagée par le bloc du haut et les champs de la fiche (UNE lecture ; un geste relit tout). Sans le droit Location : rien. */
-export function ValeursProprietaireFiche({ lotId, children }: { lotId: number; children?: React.ReactNode }) {
+/**
+ * La lecture partagée par le bloc « Caractéristiques » (lignes vertes, cartouche, dernière ligne) et les champs de la fiche (UNE lecture ; un geste relit tout).
+ * Sans le droit Location : rien. 🔴🔴 (Arno, 15/12/2026, 22h41 : la fiche de la Gestion est la même) `lotId` nul : aucune lecture, aucun ajout — la Gestion
+ * l'entoure toujours son annuaire (le même arbre d'un écran à l'autre) et ne désigne un bien qu'à un compte qui a le droit Location.
+ */
+export function ValeursProprietaireFiche({ lotId, children }: { lotId: number | null; children?: React.ReactNode }) {
   // 🔴 (Arno, 05/12/2026) une lecture toujours FINIE ; en erreur, une ligne discrète avec « Réessayer » (la fiche, elle, s'affiche toujours)
-  const { etat, rafraichir, reessayer } = useLectureComplement<Lu>(`fiche=${lotId}`);
+  const { etat, rafraichir, reessayer } = useLectureComplement<Lu>(lotId === null ? null : `fiche=${lotId}`);
   const lu = etat.etat === 'ok' ? etat.data : null;
   const [enCours, setEnCours] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
@@ -122,17 +126,38 @@ export function MarqueProprietaire({ libelle }: { libelle: string }) {
   return <span className="cpc-marques">{v.map((p) => <ValeurFiche key={`${p.demandeId}-${p.cle}`} p={p} c={c} />)}</span>;
 }
 
-/** Le bloc en haut de la fiche : les valeurs du propriétaire (à valider, validées, refusées), « Tout valider » (avec confirmation), et ses commentaires. */
-export function ComplementsProprietaireFiche() {
+/** Les valeurs et commentaires du propriétaire lus pour ce bien ; `null` hors de la lecture (autre écran, sans le droit Location) ou tant qu'elle n'est pas arrivée. */
+export function useComplementsDuBien(): Lu | null {
+  return useContext(ContexteValeurs)?.lu ?? null;
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026, 22h41) « Il faut retirer l'encart [« ✉ Compléments envoyés par le propriétaire », en tête de la fiche du bien] […] En dernière ligne du
+ * bloc Caractéristiques, tu peux ajouter une ligne "✉ Compléments envoyés par le propriétaire" qui ouvre sur le tableau récapitulatif que tu as déjà
+ * construit. » — LA DERNIÈRE LIGNE DU BLOC « CARACTÉRISTIQUES » (`gestion/ResumeBien.tsx`), repliée par défaut (▸ / ▾). Dépliée : le contenu de l'ancien
+ * encart, À L'IDENTIQUE — les valeurs du propriétaire (à valider, validées, refusées) avec « Valider » / « Refuser », « Tout valider » (avec confirmation),
+ * ses commentaires et le lien du suivi. Présente seulement s'il existe au moins une réponse du propriétaire pour ce bien (une valeur ou un commentaire).
+ * Repliée, elle dit combien de valeurs attendent encore « Valider » : rien n'attend sans que la ligne le dise.
+ */
+export function LigneComplementsProprietaire() {
   const c = useContext(ContexteValeurs);
+  const [ouvert, setOuvert] = useState(false);
   const [confirmer, setConfirmer] = useState<number | null>(null);
+  const idRecap = useId();
   const lu = c?.lu ?? null;
   if (c === null || lu === null || (lu.proposes.length === 0 && lu.commentaires.length === 0)) return null;
   const parDemande = [...new Set(lu.proposes.filter((p) => etatFiche(p) === 'a_valider').map((p) => p.demandeId))];
   const nombre = (id: number): number => lu.proposes.filter((p) => p.demandeId === id && etatFiche(p) === 'a_valider').length;
+  const aValider = lu.proposes.filter((p) => etatFiche(p) === 'a_valider').length;
   return (
-    <section className="svv-card cpc-fiche" data-complements-fiche>
-      <h3 className="cpc-titre"><span aria-hidden="true">✉</span> Compléments envoyés par le propriétaire</h3>
+    <div className="cpc-ligne" data-complements-fiche data-rb-sans-bascule data-ouvert={ouvert ? 'oui' : 'non'}>
+      <button type="button" className="cpc-bascule" aria-expanded={ouvert} aria-controls={idRecap} onClick={() => setOuvert((v) => !v)} data-complements-bascule>
+        <span className="cpc-fleche" aria-hidden="true">{ouvert ? '▾' : '▸'}</span>
+        {/* le libellé et le nombre à valider coulent comme un texte (au téléphone, ils passent à la ligne ensemble, la flèche reste à gauche) */}
+        <span className="cpc-libelle"><span className="cpc-libelle-texte"><span aria-hidden="true">✉ </span>Compléments envoyés par le propriétaire</span>
+          {aValider > 0 && <span className="cpc-a-valider" data-complements-a-valider={aValider}> · {aValider} à valider</span>}</span>
+      </button>
+      <div className="cpc-recap" id={idRecap} hidden={!ouvert} data-complements-recap>
       {lu.proposes.length > 0 && (
         <ul className="cpc-proposes">
           {lu.proposes.map((p) => (
@@ -160,7 +185,8 @@ export function ComplementsProprietaireFiche() {
       )}
       {lu.commentaires.length > 0 && <div className="cpc-encadre"><CommentairesProprietaire commentaires={lu.commentaires} /></div>}
       <p className="cpc-lien"><a href="/admin/location/complements">Voir le suivi « Compléments propriétaires »</a></p>
-    </section>
+      </div>
+    </div>
   );
 }
 
@@ -174,8 +200,16 @@ export const CSS_COMMENTAIRES_PROPRIETAIRE = `
 .cpc-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--color-svv-green-soft);color:var(--color-svv-green-ink);font-size:.75rem;font-weight:800;border:1px solid var(--color-svv-green-ink)}
 .cpc-quand{font-size:.85rem;color:var(--color-svv-muted)}
 .cpc-texte{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.cpc-fiche{display:flex;flex-direction:column;gap:12px;margin:0 0 14px;border:2px solid var(--color-svv-red);box-shadow:0 6px 18px -10px color-mix(in srgb, var(--color-svv-ink) 45%, transparent)}
-.cpc-titre{margin:0;font-size:1.05rem;font-weight:800;color:var(--color-svv-ink)}
+/* 🔴🔴 (Arno, 15/12/2026, 22h41) la DERNIERE LIGNE du bloc Caracteristiques (avant : un encart en tete de la fiche) : repliee par defaut, elle deplie le recapitulatif */
+.cpc-ligne{display:flex;flex-direction:column;gap:6px;margin:0;padding-top:4px;border-top:1px solid var(--color-svv-line);cursor:auto}
+.cpc-bascule{appearance:none;display:inline-flex;align-items:center;gap:8px;align-self:flex-start;max-width:100%;min-height:44px;margin:0;padding:0 4px;border:0;background:none;font:inherit;font-weight:700;color:var(--color-svv-ink);text-align:left;cursor:pointer}
+.cpc-bascule:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
+.cpc-fleche{flex:0 0 auto;min-width:1em;text-align:center}
+.cpc-libelle{min-width:0}
+.cpc-libelle-texte{text-decoration:underline;text-underline-offset:3px}
+.cpc-a-valider{color:var(--color-svv-red);font-weight:800}
+.cpc-recap{display:flex;flex-direction:column;gap:12px;padding:2px 0 6px}
+.cpc-recap[hidden]{display:none}
 .cpc-proposes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .cpc-proposes li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:10px;align-items:center;border:1px solid var(--color-svv-line-strong);border-radius:10px;padding:8px 12px;background:var(--color-svv-surface)}
 @media (max-width:640px){ .cpc-proposes li{grid-template-columns:1fr} }

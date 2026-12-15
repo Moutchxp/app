@@ -1,7 +1,7 @@
 'use client';
 
 import { majusculesDigicode } from '../../../../lib/location/digicodeImmeuble';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { formaterDateIso, titreLogement } from '../../../../lib/gestion/annuaireRecherche';
 import type { FicheLot } from '../../../../lib/gestion/annuaireRepo';
@@ -17,6 +17,8 @@ import { adresseModifier } from '../../../../lib/gestion/ficheBienAdresses';
 import { avecRetour } from '../../../../lib/navigation/retour';
 import { retourDeLaPage } from '../_composants/NavigationRetour';
 import { ANCRE_TAUX_GESTION, mentionOrigineTaux, motTauxGestion, suiteTauxGestion, type LigneTauxGestion } from '../../../../lib/location/tauxGestionBien';
+import { lignesVertes, partiesDuBloc, TEXTE_CARTOUCHE_COMPLEMENT, valeursValidees } from '../../../../lib/location/complement/valeursVertes';
+import { LigneComplementsProprietaire, useComplementsDuBien } from '../location/ComplementsProprietaireFiche';
 
 /**
  * ══ 🔴🔴 FICHE BIEN — L'ENCART : UN RÉSUMÉ TOUJOURS VISIBLE, UN DÉTAIL DÉPLIABLE (Arno, 20/10/2026) ═══════════════════════════
@@ -71,6 +73,55 @@ function LigneTauxGestionFiche({ l, modifier }: { l: LigneTauxGestion; modifier:
       {modifier !== null && <>{' '}<a className="rb-lien rb-modifier-taux" href={modifier} data-modifier-taux>Modifier</a></>}</dd></>);
 }
 
+/**
+ * 🔴🔴 Arno (15/12/2026, 22h41) — « ajouter dans le bloc Caractéristiques, en première ligne juste à gauche du bouton "Modifier", un cartouche vert
+ * "Complément propriétaire" qui indique que certaines caractéristiques de ce bien ont été fournies directement depuis le formulaire envoyé au propriétaire ».
+ * Présent seulement quand au moins une ligne du bloc est verte. Sa bulle s'ouvre au survol, au toucher (un appui l'ouvre, un autre la ferme) et au clavier
+ * (Entrée) ; Échap ou un appui ailleurs la referme. Le survol n'est jamais le seul chemin.
+ */
+function CartoucheComplement() {
+  const [clic, setClic] = useState(false);
+  const [survol, setSurvol] = useState(false);
+  const ouvert = clic || survol;
+  const zone = useRef<HTMLSpanElement>(null);
+  const idBulle = useId();
+  const fermer = (): void => { setClic(false); setSurvol(false); };
+  /**
+   * La bulle, calée sous le cartouche par la droite, ne sort JAMAIS de l'écran (au téléphone, le cartouche n'est pas au bord : mesuré le 15/12/2026, elle
+   * débordait de 36 px à gauche à 390 px) — le décalage se calcule AVANT l'ouverture, depuis la place du cartouche et la plus grande largeur de la bulle.
+   */
+  const [decalage, setDecalage] = useState(0);
+  const placer = (): void => {
+    if (zone.current === null || typeof document === 'undefined') return;
+    const ecran = document.documentElement.clientWidth || window.innerWidth;
+    const droite = zone.current.getBoundingClientRect().right;
+    const largeur = Math.min(280, ecran - 40);
+    let d = droite - largeur < 8 ? 8 - (droite - largeur) : 0;
+    if (droite + d > ecran - 8) d = ecran - 8 - droite;
+    setDecalage(d);
+  };
+  useEffect(() => {
+    if (!ouvert) return;
+    const hors = (e: Event): void => { if (zone.current !== null && !zone.current.contains(e.target as Node)) fermer(); };
+    const echap = (e: KeyboardEvent): void => { if (e.key === 'Escape') fermer(); };
+    document.addEventListener('mousedown', hors);
+    document.addEventListener('touchstart', hors);
+    document.addEventListener('keydown', echap);
+    return () => { document.removeEventListener('mousedown', hors); document.removeEventListener('touchstart', hors); document.removeEventListener('keydown', echap); };
+  }, [ouvert]);
+  return (
+    <span className="rb-cartouche" ref={zone} onMouseEnter={() => { placer(); setSurvol(true); }} onMouseLeave={() => setSurvol(false)}>
+      {/* le toucher « survole » d'abord : l'appui qui suit garde la bulle ouverte ; un second appui la ferme */}
+      <button type="button" className="rb-cartouche-btn" aria-expanded={ouvert} aria-describedby={ouvert ? idBulle : undefined} data-cartouche-complement
+        onClick={() => { if (clic) fermer(); else { placer(); setClic(true); } }}>
+        <span className="rb-cartouche-pastille">Complément propriétaire</span>
+      </button>
+      {ouvert && <span className="rb-cartouche-bulle" role="tooltip" id={idBulle} data-cartouche-bulle
+        style={decalage === 0 ? undefined : { right: `${-decalage}px` }}>{TEXTE_CARTOUCHE_COMPLEMENT}</span>}
+    </span>
+  );
+}
+
 // `ouvrir` reste dans la signature (appelants inchangés) : depuis le retrait de « Location en cours », l'encart n'ouvre plus de fiche.
 export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir: (s: FicheUrl['sorte'], id: number) => void;
   /** Arno (21/10/2026) — l'encart modifiable sur place (le droit d'écrire la fiche). */
@@ -83,6 +134,8 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
   useRelectureBien(f.id, () => setRelu((x) => x + 1));
   // La page « Modifier » de la tuile d'où l'on vient (la fiche est commune à la Gestion et à la Location).
   const depuisLaLocation = (usePathname() ?? '').startsWith('/admin/location');
+  // 🔴🔴 (Arno, 15/12/2026, 22h41) les réponses du propriétaire, lues par la fiche (droit Location) : lignes vertes, cartouche, dernière ligne ; sinon `null`
+  const complements = useComplementsDuBien();
   useEffect(() => {
     let vivant = true;
     if (relu === 0) setR(null);
@@ -110,11 +163,24 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
   const parking = lr.famille === 'parking';
   const etage = libelleEtage(s?.etage ?? c?.etage ?? null);
   const annexes = c?.annexesDetail ?? [];
+  /**
+   * 🔴🔴 Arno (15/12/2026, 22h41) — « écrire en vert toutes les informations qui sont arrivées depuis le formulaire propriétaire et enregistrées dans le
+   * résumé des caractéristiques » : une ligne est verte quand ce qu'elle AFFICHE est égal à la valeur VALIDÉE du formulaire (`valeursVertes.ts`) ;
+   * modifiée depuis par l'agence, elle redevient normale. En plus du vert, un souligné pointillé (la couleur n'est jamais seule) et, pour un lecteur
+   * d'écran, « (fourni par le propriétaire) ». Aucune ligne verte : le bloc est exactement celui d'avant.
+   */
+  const validees = valeursValidees(complements?.proposes ?? []);
+  const vertes = r === null ? new Set<string>() : lignesVertes(validees, partiesDuBloc(r, lr, validees.keys()));
+  const vert = (k: string): { className?: string; 'data-rb-proprietaire'?: '' } => (vertes.has(k) ? { className: 'rb-proprietaire', 'data-rb-proprietaire': '' } : {});
+  const ditVert = (k: string): ReactNode => (vertes.has(k) ? <span className="sr-only"> (fourni par le propriétaire)</span> : null);
+  const modifier = modifiable && r !== null
+    ? <a className="eden-bouton" href={avecRetour(adresseModifier(f.id, depuisLaLocation), retourDeLaPage())} data-modifier-fiche>Modifier</a> : null;
   /** Un clic sur l'encart déplie ou replie — sauf sur un lien ou un bouton (qui gardent leur geste) ou une sélection de texte. */
   const surClic = (e: React.MouseEvent<HTMLDivElement>): void => {
     if (r === null) return;
     // Arno (21/10/2026) : un clic DANS le formulaire de modification ou dans une de ses modales garde son geste, comme un champ.
-    if ((e.target as HTMLElement).closest('[data-modifier-fiche-bien], [role="dialog"], [role="alertdialog"]') !== null) return;
+    // 🔴 (15/12/2026) ni dans le cartouche « Complément propriétaire » et sa bulle, ni dans la dernière ligne « Compléments envoyés par le propriétaire »
+    if ((e.target as HTMLElement).closest('[data-modifier-fiche-bien], [role="dialog"], [role="alertdialog"], [data-rb-sans-bascule]') !== null) return;
     if ((e.target as HTMLElement).closest('a, button, input, select, textarea') !== null) return;
     if (typeof window.getSelection === 'function' && (window.getSelection()?.toString() ?? '') !== '') return;
     setDeplie((v) => !v);
@@ -133,7 +199,8 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
       <style>{CSS_RESUME_BIEN + CSS_EDITION_ENCART}</style>
       <section className="rb-groupe rb-resume" data-groupe="caracteristiques">
         <div className="eden-tete"><h4 className="rb-titre">Caractéristiques</h4>
-          {modifiable && r !== null && <a className="eden-bouton" href={avecRetour(adresseModifier(f.id, depuisLaLocation), retourDeLaPage())} data-modifier-fiche>Modifier</a>}</div>
+          {/* 🔴🔴 (Arno, 15/12/2026, 22h41) le cartouche vert « Complément propriétaire », juste à gauche de « Modifier » — sans ligne verte, rien ne change */}
+          {vertes.size > 0 ? <span className="rb-tete-actions" data-rb-sans-bascule><CartoucheComplement />{modifier}</span> : modifier}</div>
         <>
         {/* Arno (20/10/2026) : deux colonnes côte à côte à partir de 768 px — « Le bien » à gauche, « Surfaces et bâti » à droite
             (sans sous-titre visible) ; au téléphone, une seule colonne, la gauche puis la droite. */}
@@ -145,13 +212,13 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
               {f.adresseOfficielle && <span className="ann-ecriture-origine" style={{ display: 'block' }} data-ecriture-origine>écriture d’origine : {titreLogement(f.adresse, [f.codePostal, f.commune].filter((x) => x).join(' '))}</span>}</dd>
             {f.immeuble && <><dt>Immeuble</dt><dd data-rb="immeuble">{f.immeuble}</dd></>}
             <dt>Type</dt>
-            <dd data-rb="type">{lr.type ?? rien()}</dd>
-            {lr.meuble !== undefined && <><dt>Meublé</dt><dd data-rb="meuble">{ouiNon(lr.meuble)}</dd></>}
-            {lr.pieces !== undefined && <><dt>{lr.famille === 'local' ? 'Bureaux / pièces' : 'Pièces'}</dt><dd data-rb="pieces">{lr.pieces ?? rien('non renseignées')}</dd></>}
+            <dd data-rb="type" {...vert('type')}>{lr.type ?? rien()}{ditVert('type')}</dd>
+            {lr.meuble !== undefined && <><dt>Meublé</dt><dd data-rb="meuble" {...vert('meuble')}>{ouiNon(lr.meuble)}{ditVert('meuble')}</dd></>}
+            {lr.pieces !== undefined && <><dt>{lr.famille === 'local' ? 'Bureaux / pièces' : 'Pièces'}</dt><dd data-rb="pieces" {...vert('pieces')}>{lr.pieces ?? rien('non renseignées')}{ditVert('pieces')}</dd></>}
             <dt>Étage</dt>
-            <dd data-rb="etage">{etage ?? rien()}</dd>
+            <dd data-rb="etage" {...vert('etage')}>{etage ?? rien()}{ditVert('etage')}</dd>
             {/* Parking : le n° de place dans le résumé (Arno, 20/10/2026) — il quitte alors le détail (une seule ligne par information). */}
-            {parking && <><dt>N° de place</dt><dd data-rb="porte">{s?.porte ?? rien()}</dd></>}
+            {parking && <><dt>N° de place</dt><dd data-rb="porte" {...vert('porte')}>{s?.porte ?? rien()}{ditVert('porte')}</dd></>}
             {f.proprietaireId === null && (
               <>
                 <dt>Propriétaire</dt>
@@ -161,7 +228,7 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
           </dl>
           <dl className="ann-champs rb-colonne" data-colonne="surfaces" aria-label="Surfaces et bâti">
             {lr.surfaces.map((x) => (
-              <span key={x.cle} style={{ display: 'contents' }}><dt>{x.mot}</dt><dd data-rb={x.cle}>{x.m2 === null ? rien('non renseignée') : m2(x.m2)}</dd></span>
+              <span key={x.cle} style={{ display: 'contents' }}><dt>{x.mot}</dt><dd data-rb={x.cle} {...vert(x.cle)}>{x.m2 === null ? rien('non renseignée') : m2(x.m2)}{ditVert(x.cle)}</dd></span>
             ))}
             {!parking && c !== undefined && (
               <>
@@ -180,8 +247,8 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
             )}
             {lr.avecComplements && c !== undefined && (
               <>
-                <dt>Époque de construction</dt><dd data-rb="epoque">{c.epoqueConstruction ?? rien()}</dd>
-                <dt>Chauffage</dt><dd data-rb="chauffage">{c.chauffage ?? rien()}</dd>
+                <dt>Époque de construction</dt><dd data-rb="epoque" {...vert('epoque')}>{c.epoqueConstruction ?? rien()}{ditVert('epoque')}</dd>
+                <dt>Chauffage</dt><dd data-rb="chauffage" {...vert('chauffage')}>{c.chauffage ?? rien()}{ditVert('chauffage')}</dd>
               </>
             )}
           </dl>
@@ -199,29 +266,29 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
             <Groupe titre="Situation et accès" cle="situation" vide={situationVide}>
               {/* 🔴 (Arno, 17/11/2026 : « « Bâtiment / cage » et « Escalier » traitent la même information ») une seule ligne : le bâtiment / cage du
                   bien, avec repli sur l'ancien escalier */}
-              <dt>{LIBELLE_BATIMENT_CAGE}</dt><dd data-rb="batiment">{(s === undefined ? null : batimentOuCage(s)) ?? rien()}</dd>
-              {!parking && <><dt>N° de porte</dt><dd data-rb="porte">{s?.porte ?? rien()}</dd></>}
-              <dt>Précision</dt><dd data-rb="precision">{s?.precisionAcces ?? rien('non renseignée')}</dd>
-              <dt>Ascenseur</dt><dd data-rb="ascenseur">{ouiNon(s?.ascenseur)}</dd>
+              <dt>{LIBELLE_BATIMENT_CAGE}</dt><dd data-rb="batiment" {...vert('batiment')}>{(s === undefined ? null : batimentOuCage(s)) ?? rien()}{ditVert('batiment')}</dd>
+              {!parking && <><dt>N° de porte</dt><dd data-rb="porte" {...vert('porte')}>{s?.porte ?? rien()}{ditVert('porte')}</dd></>}
+              <dt>Précision</dt><dd data-rb="precision" {...vert('precision')}>{s?.precisionAcces ?? rien('non renseignée')}{ditVert('precision')}</dd>
+              <dt>Ascenseur</dt><dd data-rb="ascenseur" {...vert('ascenseur')}>{ouiNon(s?.ascenseur)}{ditVert('ascenseur')}</dd>
               <dt>Digicode</dt>
               {/* Le code en clair : outil interne (Arno, 20/10/2026). */}
-              <dd data-rb="digicode">{s?.digicode === true ? <>oui — code {s.digicodeCode ? <strong>{majusculesDigicode(s.digicodeCode)}</strong> : rien()}</> : ouiNon(s?.digicode)}
+              <dd data-rb="digicode" {...vert('digicode')}>{s?.digicode === true ? <>oui — code {s.digicodeCode ? <strong>{majusculesDigicode(s.digicodeCode)}</strong> : rien()}</> : ouiNon(s?.digicode)}
                 {/* Arno (21/10/2026, 396) : le digicode est celui de l'IMMEUBLE — la mention le dit. */}
-                {s?.digicodeMention ? <span className="rb-note" data-rb="digicode-immeuble"> · {s.digicodeMention}{s.digicodeSource === 'bien' ? ' — ancien code de ce bien, l’immeuble n’en a pas encore' : ''}</span> : null}</dd>
+                {s?.digicodeMention ? <span className="rb-note" data-rb="digicode-immeuble"> · {s.digicodeMention}{s.digicodeSource === 'bien' ? ' — ancien code de ce bien, l’immeuble n’en a pas encore' : ''}</span> : null}{ditVert('digicode')}</dd>
             </Groupe>
             <Groupe titre="Copropriété" cle="copropriete" vide={coproVide}>
-              <dt>N° de lot</dt><dd data-rb="lot-copro">{co?.numLotCopro ?? rien()}</dd>
+              <dt>N° de lot</dt><dd data-rb="lot-copro" {...vert('lot-copro')}>{co?.numLotCopro ?? rien()}{ditVert('lot-copro')}</dd>
               {/* Arno (21/10/2026, 401) — l'ID fiscal du bien, à côté du N° de lot (jamais pour une annexe : la ligne n'est alors pas fournie). */}
-              {c?.idFiscal !== undefined && <><dt>ID fiscal</dt><dd data-rb="id-fiscal">{c.idFiscal ?? rien()}</dd></>}
+              {c?.idFiscal !== undefined && <><dt>ID fiscal</dt><dd data-rb="id-fiscal" {...vert('id-fiscal')}>{c.idFiscal ?? rien()}{ditVert('id-fiscal')}</dd></>}
               <dt>Syndic</dt>
               {/* 🔴🔴 (Arno, 14/12/2026) le syndic du bien, à défaut celui de sa copropriété : le même que le bouton « Syndic » et que « Modifier » */}
-              <dd data-rb="syndic" data-rb-syndic-source={co?.syndic == null ? undefined : co.syndic.deLaCopropriete === true ? 'copropriete' : 'bien'}>
+              <dd data-rb="syndic" data-rb-syndic-source={co?.syndic == null ? undefined : co.syndic.deLaCopropriete === true ? 'copropriete' : 'bien'} {...vert('syndic')}>
                 {co?.syndic == null ? rien() : <a className="rb-lien" href={`/admin/location/syndic/${co.syndic.id}`}
-                  title={co.syndic.deLaCopropriete === true ? 'Le syndic de la copropriété de l’immeuble' : undefined}>{co.syndic.nom}</a>}</dd>
+                  title={co.syndic.deLaCopropriete === true ? 'Le syndic de la copropriété de l’immeuble' : undefined}>{co.syndic.nom}</a>}{ditVert('syndic')}</dd>
               {/* Arno (21/10/2026, 400) — « Paiement des charges » : qui règle les charges de copropriété au syndic (sous le syndic). */}
               {co?.chargesCopro !== undefined && <><dt>Charges de copropriété</dt>
                 <dd data-rb="charges-copro">{co.chargesCopro === null ? rien() : PAYEES_PAR[co.chargesCopro]}</dd></>}
-              {(lr.avecComplements || co?.agApplicable === true) && <><dt>Dernière AG</dt><dd data-rb="derniere-ag">{co?.derniereAg ? formaterDateIso(co.derniereAg) : rien('non renseignée')}</dd></>}
+              {(lr.avecComplements || co?.agApplicable === true) && <><dt>Dernière AG</dt><dd data-rb="derniere-ag" {...vert('derniere-ag')}>{co?.derniereAg ? formaterDateIso(co.derniereAg) : rien('non renseignée')}{ditVert('derniere-ag')}</dd></>}
             </Groupe>
             {/* Arno (21/10/2026, 397) — le mandat (gestion ou transaction locative, selon « Bien en gestion ? ») : seulement s'il est connu.
                 🔴🔴 Arno (13/12/2026) — et, pour un bien EN GESTION, la ligne « Taux de gestion » dessous : le groupe paraît alors même sans n° de
@@ -241,8 +308,8 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
             {!parking && (
               <Groupe titre="DPE et entretiens" cle="dpe" vide={dpeVide}>
                 <dt>DPE</dt>
-                <dd data-rb="dpe">{d !== undefined && (d.nonSoumis || d.classe === DPE_NON_SOUMIS) ? LIBELLE_DPE_NON_SOUMIS : d?.classe
-                  ? <>classe <strong>{d.classe}</strong>{d.date ? ` — du ${formaterDateIso(d.date)}` : <> — {rien('date non renseignée')}</>}</> : rien()}</dd>
+                <dd data-rb="dpe" {...vert('dpe')}>{d !== undefined && (d.nonSoumis || d.classe === DPE_NON_SOUMIS) ? LIBELLE_DPE_NON_SOUMIS : d?.classe
+                  ? <>classe <strong>{d.classe}</strong>{d.date ? ` — du ${formaterDateIso(d.date)}` : <> — {rien('date non renseignée')}</>}</> : rien()}{ditVert('dpe')}</dd>
                 <dt>Entretiens à prévoir</dt>
                 <dd data-rb="entretiens">{entretiens ?? rien()}</dd>
               </Groupe>
@@ -255,6 +322,9 @@ export function ResumeBienFiche({ f, modifiable = false }: { f: FicheLot; ouvrir
           </div>
         </div>
       )}
+      {/* 🔴🔴 (Arno, 15/12/2026, 22h41) la DERNIÈRE LIGNE du bloc : « ✉ Compléments envoyés par le propriétaire », repliée par défaut — le récapitulatif
+          qui était l'encart du haut de la fiche ; seulement s'il existe au moins une réponse du propriétaire (sinon, rien) */}
+      <LigneComplementsProprietaire />
     </div>
   );
 }
@@ -289,4 +359,19 @@ export const CSS_RESUME_BIEN = `
 .rb-taux{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px}
 .rb-taux-texte{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}
 .rb-insecable{white-space:nowrap}
+/* (Arno, 15/12/2026, 22h41) une valeur venue du formulaire du proprietaire, encore egale a la valeur validee : en VERT de la charte, et un souligne pointille
+   (la couleur n'est jamais seule) ; le lien du syndic prend le meme vert */
+.rb .ann-champs dd.rb-proprietaire{color:var(--color-svv-green-ink);font-weight:600;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px}
+.rb-proprietaire .rb-lien{color:inherit}
+/* le cartouche vert « Complement proprietaire », juste a gauche de « Modifier » ; sa bulle sous lui, calee a droite (jamais hors de l'ecran) */
+.rb-tete-actions{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:8px;margin-left:auto;cursor:auto}
+.rb-cartouche{position:relative;display:inline-flex}
+.rb-cartouche-btn{appearance:none;display:inline-flex;align-items:center;min-height:44px;margin:0;padding:0;border:0;background:none;font:inherit;cursor:pointer}
+.rb-cartouche-pastille{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--color-svv-green-ink);background:var(--color-svv-green-soft);color:var(--color-svv-green-ink);font-size:.8rem;font-weight:800;line-height:1.3;white-space:nowrap}
+.rb-cartouche-btn:hover .rb-cartouche-pastille,.rb-cartouche-btn[aria-expanded="true"] .rb-cartouche-pastille{box-shadow:0 0 0 1px var(--color-svv-green-ink)}
+.rb-cartouche-btn:focus-visible{outline:none}
+.rb-cartouche-btn:focus-visible .rb-cartouche-pastille{outline:2px solid var(--color-svv-green-ink);outline-offset:2px}
+.rb-cartouche-bulle{position:absolute;top:calc(100% + 2px);right:0;z-index:20;width:max-content;max-width:min(280px,calc(100vw - 40px));padding:.55rem .65rem;
+  background:var(--color-svv-tip-bg);color:var(--color-svv-blanc);border-radius:.5rem;box-shadow:0 6px 20px color-mix(in srgb, var(--color-svv-ink) 30%, transparent);
+  font-size:.8rem;line-height:1.4;font-weight:400;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:auto}
 `;

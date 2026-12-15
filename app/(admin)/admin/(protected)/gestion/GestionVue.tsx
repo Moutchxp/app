@@ -38,6 +38,7 @@ import { EcranVingtPourcent } from '../location/VingtPourcent';
 import { mailVingtDuContexte } from '../location/MailVingtPourcent';
 import { API_PREAVIS_GESTION, usePreavisEnAlerte } from '../location/preavisSynchro';
 import { usePastillesVingt } from '../location/BoutonVingtPourcent';
+import { ValeursProprietaireFiche } from '../location/ComplementsProprietaireFiche';
 import { EcranEntretiens, useBoutonEntretiens } from '../location/Entretiens';
 import { CONFIG_ASSURANCE_LOCATAIRE, CONFIG_ASSURANCE_PNO, CONFIG_TAXE_FONCIERE, configDuSuivi } from '../../../../lib/suivis/configSuivis';
 /* 🔴 LOT GESTION-TACHES-PAGE — la pastille du raccourci « Tâches » : les tâches d'aujourd'hui, ni faites ni annulées. */
@@ -1729,6 +1730,11 @@ export function GestionVue({ intro, location = false }: {
           onOuvrirFil={(id, messageId) => aller({ ecran: 'boite', etiquette: ETIQUETTE_RECEPTION, filOuvert: id, messageOuvert: messageId ?? null })}
           onGeste={(m) => surGeste(m)} />
       ) : ecran === 'annuaire' ? (
+        /* 🔴🔴 (Arno, 15/12/2026, 22h41 : « Fiche du bien, Location ET Gestion, c'est la même fiche ») les réponses du propriétaire lues pour la fiche d'un
+           BIEN ouverte ici, comme depuis la Location — lignes vertes, cartouche « Complément propriétaire », dernière ligne « ✉ Compléments envoyés par le
+           propriétaire » ; seulement pour un compte qui a le droit Location (la lecture est réservée à ce droit). Toujours posée (aucun bien : aucune
+           lecture), pour que l'annuaire garde le même arbre d'une fiche à l'autre. */
+        <ValeursProprietaireFiche lotId={location && etatUrl.fiche?.sorte === 'lot' ? etatUrl.fiche.id : null}>
         <Annuaire
           /* 🔴🔴 LOT REPONDRE-DEPUIS-HISTORIQUE-DU-BIEN — le contexte d'écriture, lu une seule fois pour tout
              l'écran (`/api/admin/gestion/redaction`, au montage), descend jusqu'au bloc « Historique du bien ».
@@ -1781,6 +1787,7 @@ export function GestionVue({ intro, location = false }: {
               aller({ ecran: 'boite', etiquette: ETIQUETTE_RECEPTION, filOuvert: null });
             }
             : undefined} />
+        </ValeursProprietaireFiche>
       ) : ecran === 'boite' ? (
                 boiteAvec()
       ) : ecran === 'evenements' ? (

@@ -583,7 +583,9 @@ export async function relancerMaintenant(demandeId: number, auteur: Auteur): Pro
 
 export interface ProposeFiche { demandeId: number; cle: string; libelle: string; valeur: string | null; proprietaire: string; recuLe: string | null;
   /** 'propose' : à accepter ou refuser ; 'recu' : intégrée à la fiche ; 'refuse' (05/12/2026) : refusée */ etat: 'propose' | 'recu' | 'refuse'; prisEnCompte: boolean;
-  /** 🔴 (05/12/2026) validée (ou refusée) le … par … */ decideLe?: string | null; decidePar?: string | null }
+  /** 🔴 (05/12/2026) validée (ou refusée) le … par … */ decideLe?: string | null; decidePar?: string | null;
+  /** 🔴🔴 (Arno, 15/12/2026, 22h41) la valeur telle qu'enregistrée (texte, nombre, oui / non) : le bloc « Caractéristiques » écrit en vert une ligne égale
+   *  à la valeur VALIDÉE (`valeursVertes.ts`) — la même lecture, au même droit Location */ brute?: unknown }
 /** Sur la fiche du bien : toutes les valeurs du propriétaire (proposées, ou reçues et intégrées) et ses commentaires. */
 export async function complementsDuLot(lotId: number): Promise<{ proposes: ProposeFiche[]; commentaires: (CommentaireProprietaire & { proprietaire: string })[] }> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_commentaire') IS NOT NULL AS ok`)).rows[0]?.ok === true;
@@ -599,7 +601,7 @@ export async function complementsDuLot(lotId: number): Promise<{ proposes: Propo
   return {
     proposes: p.map((x) => ({ demandeId: Number(x.d), cle: String(x.cle), libelle: libelleComplet(String(x.cle)), valeur: lisible(x.v),
       proprietaire: String(x.qui ?? ''), recuLe: (x.le as string | null) ?? null, etat: x.etat === 'propose' ? 'propose' as const : x.etat === 'refuse' ? 'refuse' as const : 'recu' as const,
-      prisEnCompte: x.pris === true, decideLe: (x.decide_le as string | null) ?? null, decidePar: (x.decide_par as string | null) ?? null })),
+      prisEnCompte: x.pris === true, decideLe: (x.decide_le as string | null) ?? null, decidePar: (x.decide_par as string | null) ?? null, brute: x.v ?? null })),
     commentaires: m.map((x) => ({ auteur: 'proprietaire' as const, texte: String(x.texte), recuLe: String(x.le), proprietaire: String(x.qui ?? '') })),
   };
 }

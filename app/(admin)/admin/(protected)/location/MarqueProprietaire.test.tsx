@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ComplementsProprietaireFiche, MarqueProprietaire, ValeursProprietaireFiche } from './ComplementsProprietaireFiche';
+import { LigneComplementsProprietaire, MarqueProprietaire, ValeursProprietaireFiche } from './ComplementsProprietaireFiche';
 
 /** 🔴🔴 Arno (05/12/2026) — sur la fiche du bien : la valeur du propriétaire en ROUGE (icône, date) jusqu'au « Pris en compte », puis la mention discrète. */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,10 +23,12 @@ const calmer = async () => { for (let i = 0; i < 3; i++) await act(async () => {
 
 describe('la fiche du bien', () => {
   it('🔴 (Arno, 05/12/2026) « À valider » en rouge (Valider / Refuser) — recopiée ou proposée, le même geste ; validée : VERT net (« Validé le … par … ») ; « Tout valider » confirmé', async () => {
+    // 🔴🔴 (Arno, 15/12/2026, 22h41) le récapitulatif n'est plus l'encart du haut : c'est la dernière ligne du bloc « Caractéristiques », repliée — on la déplie
     await act(async () => { root.render(createElement(ValeursProprietaireFiche, { lotId: 9 },
-      createElement(ComplementsProprietaireFiche), createElement('dl', null, createElement('dd', { id: 'carrez' }, '41,8 m²', createElement(MarqueProprietaire, { libelle: 'Surface Carrez/Boutin m²' })),
+      createElement(LigneComplementsProprietaire), createElement('dl', null, createElement('dd', { id: 'carrez' }, '41,8 m²', createElement(MarqueProprietaire, { libelle: 'Surface Carrez/Boutin m²' })),
         createElement('dd', { id: 'copro' }, 'Non', createElement(MarqueProprietaire, { libelle: 'Copropriété' }))))); });
     await calmer();
+    await act(async () => { (container.querySelector('[data-complements-bascule]') as HTMLButtonElement).click(); }); await calmer();
     const carrez = () => container.querySelector('#carrez') as HTMLElement;
     expect(carrez().querySelector('[data-etat="a_valider"]')?.textContent).toContain('À valider · reçu du propriétaire le 05/12/2026');
     expect(carrez().querySelector('.cpc-valeur-texte')?.textContent).toBe('✉ 41,8');
