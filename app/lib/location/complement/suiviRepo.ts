@@ -6,6 +6,7 @@
  * champ (au téléphone avec le propriétaire), accepter / refuser une valeur proposée, modifier les informations demandées ou le rythme, arrêter
  * les relances, relancer maintenant, classer avec un motif obligatoire. Tout geste est journalisé avec son auteur ; RIEN ne s'efface.
  */
+import type { ReglageEnvoiDecompteLu } from './envoiDecompteRepo';
 import { query, withTransaction } from '../../db/client';
 import { aRecuUneReponse, arretManuel, maximumAtteint, motifRappelsRefuses, phraseMaximum, statutRelances, toutValideParBouton, type StatutRelances } from './statutsSuivi';
 import type { Auteur } from '../../gestion/gestes';
@@ -156,7 +157,9 @@ export function valeurLisible(cle: string, v: unknown): string | null {
 }
 
 /** La liste du suivi (la plus récente d'abord), filtrée par la recherche, et les compteurs (de tout, sans filtre). */
-export async function lireSuivi(recherche: string | null): Promise<{ disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }> {
+export async function lireSuivi(recherche: string | null): Promise<{ disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[];
+  /** 🔴🔴 (Arno, 15/12/2026) le réglage de l'envoi du décompte (568) : automatique ou manuel, les destinataires — l'écran dit à qui il est parti */
+  envoiDecompte?: ReglageEnvoiDecompteLu }> {
   const ok = (await query<{ ok: boolean }>(`SELECT to_regclass('public.location_complement_demande') IS NOT NULL AS ok`)).rows[0]?.ok === true;
   const vide: Compteurs = { total: 0, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0, annulees: 0 };
   if (!ok) return { disponible: false, compteurs: vide, demandes: [] };
@@ -268,7 +271,8 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   // ce qui se demande encore : les demandes ouvertes, en parallèle (plus une à une)
   await Promise.all(demandes.filter((d) => d.statut === 'en_attente' || d.statut === 'retour_partiel' || d.statut === 'completee' || (d.statut === 'arretee' && d.rappelsRefusesLe))
     .map(async (d) => { d.aDemander = await aDemanderEncore({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: d.champsDemandes }).catch(() => []); }));
-  return { disponible: true, compteurs, demandes };
+  const envoiDecompte = await (await import('./envoiDecompteRepo')).lireReglageEnvoiDecompte().catch(() => null);
+  return { disponible: true, compteurs, demandes, ...(envoiDecompte === null ? {} : { envoiDecompte }) };
 }
 
 /* ══ LES GESTES ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */

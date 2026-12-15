@@ -8,7 +8,7 @@ import { adresseSuivis, type AdresseSuivi } from './parametresAdresse';
 import type { ListeDestinataires } from './parametresAdresse';
 import { DELAI_MAX_MOIS, DELAI_MIN_MOIS, dureeMois, verifierDelai } from '../../../../lib/gestion/finGestion';
 import { verifierContactGestion } from '../../../../lib/location/complement/contactGestion';
-import { verifierAdresseAddoc } from '../../../../lib/location/complement/addoc';
+import { memeReglage, TITRE_ENVOI_DECOMPTE, verifierReglageEnvoiDecompte } from '../../../../lib/location/complement/envoiDecompte';
 import { usePathname } from 'next/navigation';
 import { verifierDestinataires, type Destinataire } from '../../../../lib/location/mailNouvelleLocation';
 import { refusVersionBareme, type VersionBareme } from '../../../../lib/location/honorairesProprietaire';
@@ -44,8 +44,8 @@ interface Parametres {
   parSorte?: boolean;
   /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément ; 561) */
   contactGestion?: { telephone: string | null; email: string | null; emailParDefaut: string | null; saisi: { le: string; par: string } | null; disponible: boolean };
-  /** 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc, qui reçoit le décompte de charges reçu d'un propriétaire (566) */
-  addoc?: { adresse: string | null; parDefaut: string; saisi: { le: string; par: string } | null; disponible: boolean };
+  /** 🔴🔴 (Arno, 15/12/2026) l'envoi du décompte de charges reçu d'un propriétaire : automatique ou manuel, et ses destinataires (568) */
+  envoiDecompte?: { disponible: boolean; automatique: boolean; destinataires: { nom: string; email: string }[]; saisi: { le: string; par: string } | null };
 }
 export type Onglet = 'destinataires' | 'baremes' | 'archivage' | 'complement' | 'apporteurs' | 'commissions' | 'indices' | 'entretiens' | 'suivis';
 type SorteListe = 'nouvelle_location' | 'preavis' | 'sortie' | 'restitution_vingt';
@@ -159,7 +159,11 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
   const [delai, setDelai] = useState('24');
   /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire (complément). */
   const [contact, setContact] = useState({ telephone: '', email: '' });
-  const [addoc, setAddoc] = useState('');
+  /** 🔴🔴 (Arno, 15/12/2026, 14h10) l'envoi du décompte : automatique ou manuel, et ses destinataires (une ligne : le nom, l'adresse ; autant qu'on veut). */
+  const [envoiDecompte, setEnvoiDecompte] = useState<{ automatique: boolean; lignes: { cle: number; nom: string; email: string }[] }>({ automatique: true, lignes: [] });
+  const changerEnvoiDecompte = (f: (e: { automatique: boolean; lignes: { cle: number; nom: string; email: string }[] }) => typeof e): void => {
+    setEnvoiDecompte(f); setMotif(null); setInfo(null);
+  };
   const fermerRef = useRef<HTMLButtonElement | null>(null);
 
   const depuisVersion = (v: VersionBareme | undefined, jour: string): SaisieBareme => ({
@@ -174,7 +178,8 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
       setLu(d.data);
       if (d.data.archivage) setDelai(String(d.data.archivage.mois));
       setContact({ telephone: d.data.contactGestion?.telephone ?? '', email: d.data.contactGestion?.email ?? '' });
-      setAddoc(d.data.addoc?.adresse ?? '');
+      setEnvoiDecompte({ automatique: d.data.envoiDecompte?.automatique ?? true,
+        lignes: (d.data.envoiDecompte?.destinataires ?? []).map((x) => ({ cle: ++compteur, nom: x.nom, email: x.email })) });
       const ld = ldDe(onglet, sous);
       setListe((ld === null || d.data.listes === undefined ? d.data.destinataires : (d.data.listes[ld.sorte]?.liste ?? [])).map((x) => ({ ...x, cle: ++compteur })));
       // Pré-rempli avec les valeurs de la version EN VIGUEUR aujourd'hui (la plus récente qui a commencé), à la date du jour.
@@ -227,12 +232,13 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
     if (onglet === 'complement') {
       const v = verifierContactGestion(contact);
       if (!v.ok) { setMotif(v.motif); return; }
-      // 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc : envoyée seulement si elle a changé (vide : l'adresse par défaut)
-      const a = verifierAdresseAddoc(addoc);
-      if (!a.ok) { setMotif(a.motif); return; }
-      const addocChange = lu !== null && lu.addoc?.disponible === true && (a.adresse ?? '') !== (lu.addoc.adresse ?? '');
-      await poster({ action: 'complement-contact', telephone: v.telephone ?? '', email: v.email ?? '', ...(addocChange ? { addoc: a.adresse ?? '' } : {}) },
-        addocChange ? 'Coordonnées et adresse d’Addoc enregistrées.' : 'Coordonnées enregistrées : la page du propriétaire les montre dès maintenant.');
+      // 🔴🔴 (Arno, 15/12/2026, 14h10) l'envoi du décompte (automatique ou manuel, les destinataires) : envoyé seulement s'il a changé
+      const r = verifierReglageEnvoiDecompte({ automatique: envoiDecompte.automatique, destinataires: envoiDecompte.lignes.map(({ nom, email }) => ({ nom, email })) });
+      if (!r.ok) { setMotif(r.motif); return; }
+      const avant = lu?.envoiDecompte;
+      const change = avant !== undefined && avant.disponible && !memeReglage(r.reglage, { automatique: avant.automatique, destinataires: avant.destinataires });
+      await poster({ action: 'complement-contact', telephone: v.telephone ?? '', email: v.email ?? '', ...(change ? { envoiDecompte: r.reglage } : {}) },
+        change ? 'Coordonnées et envoi du décompte enregistrés.' : 'Coordonnées enregistrées : la page du propriétaire les montre dès maintenant.');
       return;
     }
     if (onglet === 'archivage') {
@@ -312,19 +318,45 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
                     ? `Dernier enregistrement le ${dateFr(lu.contactGestion.saisi.le.slice(0, 10))} par ${lu.contactGestion.saisi.par}.`
                     : 'Jamais enregistré : la page montre l’e-mail de la gestion seulement.'}</p>
                   {lu.contactGestion?.disponible === false && <p className="plo-alerte" role="status">Mise à jour de la base à appliquer (migration 561) : les coordonnées ne s’enregistrent pas encore.</p>}
-                  {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « envoyer immédiatement ce document à Addoc gestion […] adresse réglable dans Location › Paramètres
-                      « Complément propriétaire » (valeur par défaut gestion.criterimmo@gmail.com) » */}
-                  <h3 className="plo-h3" data-addoc-titre>Addoc (comptabilité)</h3>
-                  <p className="plo-note">Le décompte de charges annuel reçu d’un propriétaire part aussitôt à cette adresse (restitution des 20 %), avec le nom des
-                    locataires en attente de restitution.</p>
-                  <div className="plo-grille">
-                    <label className="plo-champ" data-champ-addoc>Adresse d’Addoc
-                      <input type="email" inputMode="email" autoComplete="off" maxLength={254} value={addoc} placeholder={lu.addoc?.parDefaut ?? ''}
-                        onChange={(e) => { const v = e.target.value; setAddoc(v); setMotif(null); setInfo(null); }} /></label>
-                  </div>
-                  <p className="plo-muet plo-petit-texte" data-addoc-saisi>{`Sans adresse : ${lu.addoc?.parDefaut ?? 'l’adresse par défaut'}. `}{lu.addoc?.saisi
-                    ? `Dernier enregistrement le ${dateFr(lu.addoc.saisi.le.slice(0, 10))} par ${lu.addoc.saisi.par}.` : 'Jamais enregistrée : l’adresse par défaut vaut.'}</p>
-                  {lu.addoc?.disponible === false && <p className="plo-alerte" role="status">Mise à jour de la base à appliquer (migration 566) : l’adresse d’Addoc ne s’enregistre pas encore.</p>}
+                  {/* 🔴🔴 (Arno, 15/12/2026, 14h10) « le bloc […] doit être destiné spécifiquement à la gestion de l'envoi automatique ou non (mettre une option
+                      automatique ou non pour l'envoi automatique aux destinataires notifiés, saisis en dessous). […] Pour chaque destinataire mettre 2 champs de
+                      saisie l'un à côté de l'autre, le premier pour le nom du destinataire et le second pour l'adresse mail. On peut mettre autant de contacts que
+                      l'on veut. » Aucun destinataire n'est écrit dans le code : la liste vient du réglage (568). */}
+                  <h3 className="plo-h3" data-envoi-decompte-titre>{TITRE_ENVOI_DECOMPTE}</h3>
+                  <p className="plo-note">Le décompte de charges annuel reçu d’un propriétaire part à chaque destinataire ci-dessous — un mail par destinataire, à son
+                    nom —, avec le nom des locataires en attente de restitution des 20 %.</p>
+                  <fieldset className="plo-modes" data-envoi-decompte-mode={envoiDecompte.automatique ? 'automatique' : 'manuel'}>
+                    <legend className="plo-legende">Envoi</legend>
+                    <label className="plo-mode"><input type="radio" name="envoi-decompte-mode" checked={envoiDecompte.automatique}
+                      onChange={() => changerEnvoiDecompte((e) => ({ ...e, automatique: true }))} data-envoi-decompte-choix="automatique" />
+                      <span>Automatique<small>Dès la réception du décompte envoyé par le propriétaire.</small></span></label>
+                    <label className="plo-mode"><input type="radio" name="envoi-decompte-mode" checked={!envoiDecompte.automatique}
+                      onChange={() => changerEnvoiDecompte((e) => ({ ...e, automatique: false }))} data-envoi-decompte-choix="manuel" />
+                      <span>Manuel<small>Rien ne part à la réception : bouton « Envoyer le décompte aux destinataires » sur l’écran Compléments et dans l’historique du bien.</small></span></label>
+                  </fieldset>
+                  <ul className="plo-liste plo-liste--decompte" data-envoi-decompte-destinataires>
+                    {envoiDecompte.lignes.map((l, i) => (
+                      <li key={l.cle} data-destinataire-decompte={i}>
+                        <label className="plo-champ"><span>Nom</span>
+                          <input type="text" autoComplete="off" maxLength={200} value={l.nom} data-destinataire-nom
+                            onChange={(e) => { const v = e.target.value; changerEnvoiDecompte((x) => ({ ...x, lignes: x.lignes.map((y) => (y.cle === l.cle ? { ...y, nom: v } : y)) })); }} /></label>
+                        <label className="plo-champ"><span>Adresse e-mail</span>
+                          <input type="email" inputMode="email" autoComplete="off" maxLength={254} value={l.email} data-destinataire-email
+                            onChange={(e) => { const v = e.target.value; changerEnvoiDecompte((x) => ({ ...x, lignes: x.lignes.map((y) => (y.cle === l.cle ? { ...y, email: v } : y)) })); }} /></label>
+                        <span className="plo-gestes">
+                          <button type="button" className="plo-petit" aria-label={`Retirer ${l.nom.trim() || 'ce destinataire'}`} title="Retirer ce destinataire"
+                            onClick={() => changerEnvoiDecompte((x) => ({ ...x, lignes: x.lignes.filter((y) => y.cle !== l.cle) }))} data-retirer-destinataire>×</button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <button type="button" className="svv-btn svv-btn-outline gst-btn plo-ajout"
+                    onClick={() => changerEnvoiDecompte((x) => ({ ...x, lignes: [...x.lignes, { cle: ++compteur, nom: '', email: '' }] }))} data-ajouter-destinataire>+ Ajouter un destinataire</button>
+                  {envoiDecompte.lignes.length === 0 && <p className="plo-alerte" role="status" data-envoi-decompte-aucun>Aucun destinataire : le décompte ne partira à personne.</p>}
+                  <p className="plo-muet plo-petit-texte" data-envoi-decompte-saisi>{lu.envoiDecompte?.saisi
+                    ? `Dernier enregistrement le ${dateFr(lu.envoiDecompte.saisi.le.slice(0, 10))} par ${lu.envoiDecompte.saisi.par}.` : 'Jamais enregistré.'}
+                    {' '}Chaque enregistrement est gardé (date, auteur, réglage d’avant) ; le dernier vaut.</p>
+                  {lu.envoiDecompte?.disponible === false && <p className="plo-alerte" role="status">Mise à jour de la base à appliquer (migration 568) : l’envoi du décompte ne s’enregistre pas encore.</p>}
                 </section>
               ) : onglet === 'archivage' ? (
                 <section data-onglet-archivage>
@@ -540,4 +572,11 @@ export const CSS_PARAMETRES = `
   .plo-liste li{grid-template-columns:minmax(0,1fr)}
   .plo-grille{grid-template-columns:minmax(0,1fr)}
 }
+/* 🔴🔴 (Arno, 15/12/2026, 14h10) l'envoi du décompte : le choix du mode ; chaque destinataire, le nom et l'adresse l'un à côté de l'autre (empilés sous 481 px) */
+.plo-modes{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:0;border:0;min-width:0}
+.plo-legende{padding:0;margin:0 0 4px;font-size:.8rem;font-weight:700;color:var(--color-svv-muted)}
+.plo-mode{display:flex;align-items:flex-start;gap:10px;min-height:44px;font-weight:700;cursor:pointer}
+.plo-mode input{width:20px;height:20px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--color-svv-red)}
+.plo-mode small{display:block;font-weight:400;font-size:.85rem;color:var(--color-svv-muted)}
+@media (min-width:481px){.plo-liste--decompte li{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}}
 `;

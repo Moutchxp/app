@@ -4,8 +4,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { aRecuUneReponse, maximumAtteint, MOTS_ETAT_RELANCES, phraseMaximum, raisonRappelsRefuses, statutRelances, type StatutRelances } from '../../../../lib/location/complement/statutsSuivi';
 import { AUTRE_MOTIF, BADGE_COMPLEMENTAIRE, BLOCS_BIEN_PRINCIPAL, descripteur, ICONE_COMPLEMENTAIRE, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
+import { BOUTON_ENVOYER_DECOMPTE, MOT_AUCUN_DESTINATAIRE, suiviParDestinataire, texteSuiviDestinataire, type Destinataire, type SuiviDestinataire } from '../../../../lib/location/complement/envoiDecompte';
 import type { Compteurs, DemandeSuivi, PieceSuivi, StatutDemande } from '../../../../lib/location/complement/suiviRepo';
-import { libellePiece } from '../../../../lib/location/complement/pieces';
+import { CLE_PIECE_DECOMPTE, libellePiece } from '../../../../lib/location/complement/pieces';
 import { FenetreCarte } from '../gestion/CartesPersonnes';
 import { CommentairesProprietaire, CSS_COMMENTAIRES_PROPRIETAIRE } from './ComplementsProprietaireFiche';
 import { CSS_LOCATION_ECRANS, EnTeteLocation } from './commun';
@@ -33,7 +34,9 @@ import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
  *     accepter / refuser une valeur proposée, informations demandées, rythme, arrêter, relancer maintenant, classer avec un motif obligatoire).
  * Tout geste est journalisé côté serveur avec son auteur ; aucune demande ne s'efface.
  */
-interface Suivi { disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[] }
+/** 🔴🔴 (Arno, 15/12/2026) le réglage de l'envoi du décompte (568), lu avec la liste : automatique ou manuel, et les destinataires */
+interface ReglageEnvoiAffiche { disponible: boolean; automatique: boolean; destinataires: readonly Destinataire[] }
+interface Suivi { disponible: boolean; compteurs: Compteurs; demandes: DemandeSuivi[]; envoiDecompte?: ReglageEnvoiAffiche }
 
 export const LIBELLE_STATUT: Record<StatutDemande, string> = {
   en_attente: 'En attente', retour_partiel: 'Retour partiel', completee: 'Retour complet', arretee: 'Arrêtée', classee: 'Classée définitivement',
@@ -173,6 +176,9 @@ export function SuiviComplements() {
       {/* 🔴🔴 Arno (14/12/2026) — « Faire une demande de complément propriétaire », en haut de l'écran : le propriétaire (recherche), le bien, puis
           les informations manquantes ; une fois envoyée, la liste se relit (« Sollicité en cours », la ligne « En attente »). */}
       {suivi !== null && suivi.disponible && <p className="cpls-faire-demande"><BoutonDemandeComplement onEnvoye={rafraichir} /></p>}
+      {/* 🔴🔴 (Arno, 15/12/2026) « Aucun destinataire → rien ne part, alerte sur l'écran Compléments » */}
+      {suivi !== null && suivi.disponible && suivi.envoiDecompte?.disponible === true && suivi.envoiDecompte.destinataires.length === 0 && (
+        <p className="cpls-alerte-envoi" role="status" data-cpls-envoi-aucun-destinataire>{MOT_AUCUN_DESTINATAIRE}</p>)}
       {etat.etat === 'charge' && <p className="vgp-aide">Chargement…</p>}
       {etat.etat === 'erreur' && (
         <div className="cpls-erreur" role="alert" data-cpls-erreur={etat.session ? 'session' : 'lecture'}>
@@ -241,11 +247,14 @@ export function SuiviComplements() {
                               {/* 🔴🔴 (Arno, 15/12/2026) une date d'AGO modifiée par le propriétaire, à trancher (contour rouge : le rouge plein reste « Nouvelle réponse ») */}
                               {nombreEcartsEnAttente(d) > 0 && <span className="vgp-capsule cpls-capsule-ecart" data-cpls-badge-ligne="ecart_ago">
                                 {MOT_ECART_AGO}{nombreEcartsEnAttente(d) > 1 ? ` · ${nombreEcartsEnAttente(d)}` : ''}</span>}
-                              {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « En cas d'échec : alerte » — le décompte n'a pas pu partir à Addoc */}
-                              {addocEnEchec(d) && <span className="vgp-capsule cpls-capsule-ecart" data-cpls-badge-ligne="addoc_echec">Addoc : envoi en échec</span>}
+                              {/* 🔴🔴 (Arno, 15/12/2026) « En cas d'échec : alerte » — le décompte n'a pas pu partir à un destinataire ; et, tant qu'un destinataire réglé
+                                  ne l'a pas reçu (envoi manuel, destinataire ajouté ensuite), « Décompte à envoyer » */}
+                              {envoiEnEchec(d, suivi.envoiDecompte ?? null) && <span className="vgp-capsule cpls-capsule-ecart" data-cpls-badge-ligne="envoi_echec">Décompte : envoi en échec</span>}
+                              {!envoiEnEchec(d, suivi.envoiDecompte ?? null) && decompteAEnvoyer(d, suivi.envoiDecompte ?? null) && (
+                                <span className="vgp-capsule" data-cpls-badge-ligne="envoi_a_faire">Décompte à envoyer</span>)}
                               <PastilleRelances d={d} />
                               <span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span></span>}
-                            detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
+                            detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} reglage={suivi.envoiDecompte ?? null} /> : null} />
                         );
                       })}
                     </ul>
@@ -380,19 +389,23 @@ export function texteEtatPiece(p: Pick<PieceSuivi, 'etat' | 'chemin' | 'nomDrive
 /** La taille d'une pièce, pour l'œil (affichage seul). PUR. */
 const taillePiece = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
 /** 🔴🔴 (Arno, 14/12/2026) les fichiers joints à une information : les regarder (lien), leur rangement ; « Ranger de nouveau » après un échec. */
-/** 🔴🔴 (Arno, 15/12/2026, après-midi) l'état de l'envoi à Addoc d'un fichier du décompte : « Envoyé à Addoc le … », l'échec et son motif. PUR. */
-export function texteAddocPiece(a: NonNullable<PieceSuivi['addoc']>): string {
-  return a.etat === 'envoye' ? `Envoyé à Addoc le ${quandAddoc(a.le)}${a.automatique ? '' : ' (renvoyé)'}`
-    : `Envoi à Addoc en échec le ${quandAddoc(a.le)}${a.motif ? ` : ${a.motif}` : ''}`;
-}
-const quandAddoc = (iso: string): string => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : `${d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })} à ${d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).replace(':', 'h')}`;
-};
-/** Une demande dont un fichier du décompte n'a pas pu partir à Addoc (l'alerte de la ligne). PUR. */
-export const addocEnEchec = (d: Pick<DemandeSuivi, 'pieces'>): boolean => (d.pieces ?? []).some((p) => p.addoc?.etat === 'echec');
+/** 🔴🔴 (Arno, 15/12/2026) le suivi d'un fichier du décompte, destinataire par destinataire (les réglés, puis ceux qui l'ont reçu sans l'être). PUR. */
+const suiviDuFichier = (p: PieceSuivi, r: ReglageEnvoiAffiche | null): SuiviDestinataire[] => suiviParDestinataire(p.envois ?? [], r?.destinataires ?? []);
+const decomptes = (d: Pick<DemandeSuivi, 'pieces'>): PieceSuivi[] => (d.pieces ?? []).filter((p) => p.cle === CLE_PIECE_DECOMPTE);
+/** Une demande dont un fichier du décompte n'a pas pu partir à un destinataire réglé (l'alerte de la ligne). PUR. */
+export const envoiEnEchec = (d: Pick<DemandeSuivi, 'pieces'>, r: ReglageEnvoiAffiche | null): boolean =>
+  decomptes(d).some((p) => suiviDuFichier(p, r).some((x) => x.regle && x.dernier?.etat === 'echec'));
+/** Un fichier du décompte qu'un destinataire réglé n'a jamais reçu ni tenté (envoi manuel, destinataire ajouté ensuite). PUR. */
+export const decompteAEnvoyer = (d: Pick<DemandeSuivi, 'pieces'>, r: ReglageEnvoiAffiche | null): boolean =>
+  r !== null && r.disponible && decomptes(d).some((p) => suiviDuFichier(p, r).some((x) => x.regle && x.dernier === null));
 
-function PiecesDeLInformation({ cle, pieces, enCours, onRanger, onAddoc }: { cle: string; pieces: readonly PieceSuivi[]; enCours: boolean; onRanger: () => void; onAddoc?: () => void }) {
+function PiecesDeLInformation({ cle, pieces, enCours, onRanger, envoi }: { cle: string; pieces: readonly PieceSuivi[]; enCours: boolean; onRanger: () => void;
+  /** 🔴🔴 (Arno, 15/12/2026) le décompte : son envoi aux destinataires réglés (« Envoyer le décompte aux destinataires », « Renvoyer à <nom> ») */
+  envoi?: { reglage: ReglageEnvoiAffiche | null; onEnvoyer: (email: string | null) => void } }) {
+  const reglage = envoi?.reglage ?? null;
+  const suivis = envoi === undefined ? [] : pieces.map((p) => suiviDuFichier(p, reglage));
+  const enEchec = [...new Map(suivis.flat().filter((x) => x.regle && x.dernier?.etat === 'echec').map((x) => [x.email, x])).values()];
+  const aEnvoyer = envoi !== undefined && reglage !== null && reglage.disponible && suivis.some((l) => l.some((x) => x.regle && x.dernier === null));
   return (
     <div className="cpls-pieces">
       <p className="cpls-pieces-titre"><span aria-hidden="true">📎 </span>{libellePiece(cle) ?? 'Pièce jointe'} — {pieces.length === 1 ? '1 fichier joint' : `${pieces.length} fichiers joints`} par le propriétaire</p>
@@ -402,26 +415,34 @@ function PiecesDeLInformation({ cle, pieces, enCours, onRanger, onAddoc }: { cle
             <a href={`${API_COMPLEMENT}?piece=${p.id}`} target="_blank" rel="noopener noreferrer" data-cpls-piece-voir={p.id}>{p.nom}</a> <span className="cpls-piece-taille">({taillePiece(p.taille)})</span>
             <span className={`cpls-piece-etat cpls-piece-etat--${p.etat}`} data-cpls-piece-texte>{texteEtatPiece(p)}</span>
             {p.etat === 'rangee' && p.lien !== null && <a href={p.lien} target="_blank" rel="noopener noreferrer" className="cpls-piece-drive" data-cpls-piece-drive={p.id}>Ouvrir dans le Drive ↗</a>}
-            {/* 🔴🔴 (Arno, 15/12/2026, après-midi) le décompte : son envoi à Addoc (« Envoyé à Addoc le … » ; un échec, en rouge) */}
-            {p.addoc !== undefined && p.addoc !== null && (
-              <span className={`cpls-piece-addoc cpls-piece-addoc--${p.addoc.etat}`} data-cpls-piece-addoc={p.addoc.etat}>{texteAddocPiece(p.addoc)}</span>)}
+            {/* 🔴🔴 (Arno, 15/12/2026) le décompte : son envoi à chaque destinataire (« Envoyé à <nom> le … » ; un échec, en rouge ; « Pas encore envoyé à <nom> ») */}
+            {envoi !== undefined && suiviDuFichier(p, reglage).map((x) => (
+              <span key={x.email} className={`cpls-piece-envoi cpls-piece-envoi--${x.dernier?.etat ?? 'attente'}`} data-cpls-piece-envoi={x.dernier?.etat ?? 'attente'}
+                data-cpls-destinataire={x.email}>{texteSuiviDestinataire(x)}</span>))}
           </li>
         ))}
       </ul>
       {pieces.some((p) => p.etat === 'echec') && (
         <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={onRanger} data-cpls-ranger>Ranger de nouveau</button>
       )}
-      {/* « Renvoyer à Addoc » : un envoi en échec ; « Envoyer à Addoc » : un décompte jamais transmis (reçu avant l'envoi automatique) */}
-      {onAddoc !== undefined && pieces.some((p) => p.addoc?.etat === 'echec') && (
-        <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={onAddoc} data-cpls-addoc="renvoyer">Renvoyer à Addoc</button>)}
-      {onAddoc !== undefined && !pieces.some((p) => p.addoc?.etat === 'echec') && pieces.some((p) => p.addoc === null) && (
-        <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={onAddoc} data-cpls-addoc="envoyer">Envoyer à Addoc</button>)}
+      {/* 🔴🔴 (Arno, 15/12/2026) aucun destinataire réglé : rien n'est parti ; « Renvoyer à <nom> » : un envoi en échec ; « Envoyer le décompte aux destinataires » :
+          chaque destinataire réglé qui ne l'a jamais reçu (envoi manuel, destinataire ajouté ensuite) */}
+      {envoi !== undefined && reglage !== null && reglage.disponible && reglage.destinataires.length === 0 && (
+        <p className="cpls-piece-envoi cpls-piece-envoi--echec" data-cpls-envoi-aucun>Aucun destinataire n’est réglé : le décompte n’est parti à personne.</p>)}
+      {envoi !== undefined && (enEchec.length > 0 || aEnvoyer) && (
+        <div className="cpls-envoi-gestes">
+          {enEchec.map((x) => (
+            <button key={x.email} type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={() => envoi.onEnvoyer(x.email)}
+              data-cpls-renvoyer={x.email}>Renvoyer à {x.nom}</button>))}
+          {aEnvoyer && <button type="button" className={`svv-btn ${enEchec.length > 0 ? 'svv-btn-outline' : 'svv-btn-primary'} gst-btn`} disabled={enCours}
+            onClick={() => envoi.onEnvoyer(null)} data-cpls-envoi-decompte="envoyer">{BOUTON_ENVOYER_DECOMPTE}</button>}
+        </div>)}
     </div>
   );
 }
 const Icone = ({ d }: { d: string }) => <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
+function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: () => void; reglage?: ReglageEnvoiAffiche | null }) {
   const enAttente = d.statut === 'en_attente';
   const [motif, setMotif] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
@@ -719,7 +740,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                         {(d.pieces ?? []).some((p) => p.cle === c.cle) && (
                           <tr className="cpls-ligne-pieces" data-cpls-pieces={c.cle}><td colSpan={3}>
                             <PiecesDeLInformation cle={c.cle} pieces={(d.pieces ?? []).filter((p) => p.cle === c.cle)} enCours={enCours} onRanger={() => void agir({ action: 'ranger' })}
-                              {...(c.cle === 'decompteAgo' ? { onAddoc: () => void agir({ action: 'addoc' }) } : {})} />
+                              {...(c.cle === CLE_PIECE_DECOMPTE ? { envoi: { reglage, onEnvoyer: (email: string | null) => void agir({ action: 'envoi_decompte', ...(email === null ? {} : { email }) }) } } : {})} />
                           </td></tr>
                         )}
                         </Fragment>
@@ -988,8 +1009,11 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-valeur-proprio{display:flex;flex-direction:column;gap:2px;padding-left:10px;border-left:4px double var(--color-svv-red)}
 .cpls-valeur-texte{color:var(--color-svv-red);font-weight:800}
 .cpls-capsule-ecart{background:var(--color-svv-surface);border:1px solid var(--color-svv-red);color:var(--color-svv-red);font-weight:700}
-.cpls-piece-addoc{display:block;font-size:.8rem;font-weight:600;color:var(--color-svv-muted)}
-.cpls-piece-addoc--echec{color:var(--color-svv-red);font-weight:700}
+.cpls-piece-envoi{display:block;font-size:.8rem;font-weight:600;color:var(--color-svv-muted)}
+.cpls-piece-envoi--echec{color:var(--color-svv-red);font-weight:700}
+.cpls-piece-envoi--attente{color:var(--color-svv-ink)}
+.cpls-envoi-gestes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.cpls-alerte-envoi{margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--color-svv-red);color:var(--color-svv-red);background:var(--color-svv-surface);font-weight:700}
 .cpls-ecart{display:flex;flex-direction:column;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field)}
 .cpls-ecart--attente{border:2px solid var(--color-svv-red);background:var(--color-svv-surface)}
 .cpls-ecart-texte{font-size:.9rem;font-weight:700;color:var(--color-svv-ink)}

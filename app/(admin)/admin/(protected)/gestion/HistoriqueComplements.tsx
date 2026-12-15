@@ -5,6 +5,7 @@ import { dateHeureEnvoi } from '../../../../lib/location/mailNouvelleLocation';
 import { MOT_TEXTE_NON_GARDE, TITRE_BANDE_COMPLEMENTS, type LigneComplement } from '../../../../lib/location/complement/historiqueBien';
 import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
 import { API_COMPLEMENT } from '../location/complementFormulaire';
+import { BOUTON_ENVOYER_DECOMPTE } from '../../../../lib/location/complement/envoiDecompte';
 import { CSS_HISTORIQUE_ENVOIS } from './HistoriqueEnvoisLocation';
 
 /**
@@ -36,10 +37,10 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
       .catch(() => { if (vivant) setLignes([]); });
     return () => { vivant = false; };
   }, [lotId, version]);
-  const trancher = async (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer'): Promise<void> => {
+  const poster = async (corps: Record<string, unknown>): Promise<void> => {
     setEnCours(true);
     try {
-      const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ecart', demandeId, cle, decision }) });
+      const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
       const d = (await r.json()) as { etat?: string; motif?: string; message?: string };
       setMotif(d.etat === 'ok' ? null : (d.motif ?? d.message ?? 'Refusé.'));
     } catch {
@@ -48,6 +49,9 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
     setEnCours(false);
     setVersion((v) => v + 1);
   };
+  const trancher = (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer'): Promise<void> => poster({ action: 'ecart', demandeId, cle, decision });
+  // 🔴🔴 (Arno, 15/12/2026) « dans l'historique du bien, bouton « Envoyer le décompte aux destinataires » » — le geste de l'écran Compléments
+  const envoyerDecompte = (demandeId: number): Promise<void> => poster({ action: 'envoi_decompte', demandeId });
 
   if (lignes === null || lignes.length === 0) return null;
   const enAttente = lignes.reduce((n, l) => n + (l.ecarts ?? []).filter((x) => x.decision === null).length, 0);
@@ -67,7 +71,8 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
         <>
           {motif !== null && <p className="cp-refus" role="alert" data-complement-refus>{motif}</p>}
           <ul className="hde-liste">
-            {lignes.map((l) => <LigneDuComplement key={l.cle} l={l} enCours={enCours} onTrancher={(demandeId, cle, decision) => void trancher(demandeId, cle, decision)} />)}
+            {lignes.map((l) => <LigneDuComplement key={l.cle} l={l} enCours={enCours} onTrancher={(demandeId, cle, decision) => void trancher(demandeId, cle, decision)}
+              onEnvoyerDecompte={(demandeId) => void envoyerDecompte(demandeId)} />)}
           </ul>
         </>
       )}
@@ -79,8 +84,8 @@ const ISSUE: Record<LigneComplement['statut'], string> = { envoye: '', recu: '',
 /** La taille d'un fichier joint, pour l'œil (affichage seul). */
 const taille = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
 
-function LigneDuComplement({ l, enCours = false, onTrancher }: { l: LigneComplement; enCours?: boolean;
-  onTrancher?: (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer') => void }) {
+function LigneDuComplement({ l, enCours = false, onTrancher, onEnvoyerDecompte }: { l: LigneComplement; enCours?: boolean;
+  onTrancher?: (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer') => void; onEnvoyerDecompte?: (demandeId: number) => void }) {
   const infos = l.informations.map((i) => (i.valeur !== undefined && i.valeur !== '' ? `${i.libelle} : ${i.valeur}` : i.libelle)).join(' ; ');
   return (
     <li className={`hde-ligne${l.sens === 'recu' ? ' hdc-ligne--recue' : ''}`} data-complement-ligne={l.cle} data-sorte={l.sorte} data-demande={l.demandeId}>
@@ -109,6 +114,10 @@ function LigneDuComplement({ l, enCours = false, onTrancher }: { l: LigneComplem
       ))}
       {l.manquantes.length > 0 && <span className="hde-message" data-complement-manquantes>Restées sans réponse : {l.manquantes.join(' ; ')}</span>}
       {(l.pieces ?? []).length > 0 && <span className="hde-message" data-complement-pieces>Fichiers joints : {(l.pieces ?? []).map((p) => `${p.nom} (${taille(p.taille)})`).join(' ; ')}</span>}
+      {/* 🔴🔴 (Arno, 15/12/2026) le décompte de cette réponse n'est pas encore parvenu à un destinataire réglé (envoi manuel, destinataire ajouté ensuite) */}
+      {l.decompteAEnvoyer === true && onEnvoyerDecompte !== undefined && (
+        <span className="hde-message hdc-envoi-decompte"><button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours}
+          onClick={() => onEnvoyerDecompte(l.demandeId)} data-complement-envoyer-decompte={l.demandeId}>{BOUTON_ENVOYER_DECOMPTE}</button></span>)}
       {l.commentaire !== null && <span className="hde-message" data-complement-commentaire>Commentaire du propriétaire : « {l.commentaire} »</span>}
       {l.message !== null && <span className="hde-message" data-complement-message>Message au propriétaire : « {l.message} »</span>}
       {l.erreur !== null && <span className="hde-message" data-complement-erreur>Motif : {l.erreur}</span>}

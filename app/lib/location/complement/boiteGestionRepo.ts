@@ -5,7 +5,7 @@
  * entrait dans la boîte Gestion et se classait sur le bien ; la demande, les relances et l'accusé n'étaient gardés que dans la bande « Complément
  * propriétaire » (558), jamais dans l'historique mails du bien.
  *
- * Désormais chaque mail d'une demande — la demande, chaque relance, l'accusé au propriétaire, le récapitulatif, le décompte transmis à Addoc — parti de
+ * Désormais chaque mail d'une demande — la demande, chaque relance, l'accusé au propriétaire, le récapitulatif, le décompte transmis aux destinataires réglés — parti de
  * gestion@ (un vrai identifiant Gmail) entre AUSSITÔT dans la boîte Gestion par la CAPTURE IMMÉDIATE des envois (l'original relu chez Gmail, écrit par le
  * chemin de la relève, qui ne le double pas ensuite), puis se CLASSE sur le bien (rattachement automatique, confirmé, avec son motif). Jamais d'exception,
  * jamais bloquant : l'issue est rendue (le journal de la demande la garde). Un mail simulé (recette sans envoi réel) n'a rien à capturer.
@@ -24,7 +24,7 @@ export const MOTIFS_CLASSEMENT = {
   redemande: 'Redemande au propriétaire (complément), classée d’office sur le bien',
   accuse: 'Accusé de réception au propriétaire (complément), classé d’office sur le bien',
   recapitulatif: 'Récapitulatif d’une réponse du propriétaire (complément), classé d’office sur le bien',
-  addoc: 'Décompte de charges transmis à Addoc (complément), classé d’office sur le bien',
+  decompte: 'Décompte de charges transmis à un destinataire réglé (complément), classé d’office sur le bien',
 } as const;
 export type SorteClassement = keyof typeof MOTIFS_CLASSEMENT;
 

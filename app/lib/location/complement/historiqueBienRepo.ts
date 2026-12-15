@@ -92,5 +92,7 @@ export async function historiqueComplementsDuLot(lotId: number): Promise<LigneCo
     traiteLe: r.traite_le === null || r.traite_le === undefined ? null : iso(r.traite_le), traite: objet(r.traite_resultat), pieces: piecesParReponse.get(Number(r.id)) ?? [] }));
   // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO modifiées par le propriétaire (565) : l'écart et la décision, sur la ligne de la réponse
   const ecarts = await ecartsDesDemandes(ids).catch(() => []);
-  return lignesHistoriqueComplements({ demandes, journal, mails, reponses, ecarts });
+  // 🔴🔴 (Arno, 15/12/2026) le bouton « Envoyer le décompte aux destinataires » : les réponses dont le décompte n'est pas encore parvenu à un destinataire réglé
+  const decomptesAEnvoyer = await (await import('./envoiDecompteRepo')).reponsesAvecDecompteAEnvoyer(ids).catch(() => new Set<number>());
+  return lignesHistoriqueComplements({ demandes, journal, mails, reponses, ecarts, decomptesAEnvoyer });
 }

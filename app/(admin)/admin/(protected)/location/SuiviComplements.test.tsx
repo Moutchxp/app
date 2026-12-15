@@ -566,39 +566,60 @@ describe('🔴🔴 (Arno, 15/12/2026, après-midi) « Complété par l’agence 
   });
 });
 
-/* 🔴🔴 (Arno, 15/12/2026, après-midi) « visible sur l'écran Compléments (« Envoyé à Addoc le … »). En cas d'échec : alerte et bouton « Renvoyer à Addoc ». » */
-describe('🔴🔴 (Arno, 15/12/2026, après-midi) le décompte envoyé à Addoc, sur l’écran Compléments', () => {
-  const piece = (id: number, addoc: unknown) => ({ id, demandeId: 7, reponseId: 70, cle: 'decompteAgo', nom: `_TEST décompte ${id}.pdf`, type: 'application/pdf', taille: 412000,
-    recuLe: '2026-12-15T09:00:00.000Z', etat: 'a_ranger', chemin: null, nomDrive: null, lien: null, motif: null, le: null, addoc });
+/* 🔴🔴 (Arno, 15/12/2026) « Suivi par destinataire : « Envoyé à <nom> le … » ; « Renvoyer à <nom> » en cas d'échec » ; « Mode Manuel : rien ne part à la
+   réception ; sur l'écran Compléments […] bouton « Envoyer le décompte aux destinataires » » ; « Aucun destinataire → rien ne part, alerte sur l'écran Compléments ». */
+describe('🔴🔴 (Arno, 15/12/2026) le décompte envoyé aux destinataires réglés, sur l’écran Compléments', () => {
+  const COMPTABLE = { nom: '_TEST COMPTABLE', email: 'comptable.essai@exemple.test' };
+  const SYNDIC = { nom: '_TEST SYNDIC', email: 'syndic.essai@exemple.test' };
+  const envoi = (d: { nom: string; email: string }, etat: 'envoye' | 'echec', motif: string | null = null) => ({ ...d, etat, le: '2026-12-15T09:01:00.000Z', motif, automatique: true });
+  const piece = (id: number, envois: unknown[]) => ({ id, demandeId: 7, reponseId: 70, cle: 'decompteAgo', nom: `_TEST décompte ${id}.pdf`, type: 'application/pdf', taille: 412000,
+    recuLe: '2026-12-15T09:00:00.000Z', etat: 'a_ranger', chemin: null, nomDrive: null, lien: null, motif: null, le: null, envois });
   const decompte = { cle: 'decompteAgo', libelle: 'Décompte : date de l’AGO qui l’a validé', etat: 'propose', origine: null, rempli_le: '2026-12-15T09:00:00Z', rempli_par: null,
     propose: '12/06/2026', valeur: null, prisEnCompte: false, prisLe: null, prisPar: null };
-  const rendre = async (pieces: unknown[]) => {
+  const rendre = async (pieces: unknown[], reglage: { automatique: boolean; destinataires: { nom: string; email: string }[] }) => {
     global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
       gets.push(String(url));
       return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 1, a_traiter: 1 },
-        demandes: [demande(7, 'retour_partiel', { champsDemandes: ['decompteAgo'], aDemander: [], champs: [decompte], pieces })] });
+        demandes: [demande(7, 'retour_partiel', { champsDemandes: ['decompteAgo'], aDemander: [], champs: [decompte], pieces })],
+        envoiDecompte: { disponible: true, saisi: null, ...reglage } });
     }) as unknown as typeof fetch;
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
   };
-  it('envoyé : « Envoyé à Addoc le … » ; aucune alerte, aucun bouton', async () => {
-    await rendre([piece(1, { etat: 'envoye', le: '2026-12-15T09:01:00.000Z', motif: null, automatique: true })]);
-    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="addoc_echec"]')).toBeNull();
+  const textes = (sel: string) => [...document.querySelectorAll(sel)].map((e) => e.textContent);
+  it('envoyé à chacun : « Envoyé à <nom> le … » par destinataire ; ni alerte, ni bouton', async () => {
+    await rendre([piece(1, [envoi(COMPTABLE, 'envoye'), envoi(SYNDIC, 'envoye')])], { automatique: true, destinataires: [COMPTABLE, SYNDIC] });
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="envoi_echec"]')).toBeNull();
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="envoi_a_faire"]')).toBeNull();
     await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
-    expect($('[data-cpls-detail="7"] [data-cpls-piece-addoc]').textContent).toBe('Envoyé à Addoc le 15/12/2026 à 10h01');
-    expect($('[data-cpls-detail="7"] [data-cpls-addoc]')).toBeNull();
+    expect(textes('[data-cpls-detail="7"] [data-cpls-piece-envoi]')).toEqual(['Envoyé à _TEST COMPTABLE le 15/12/2026 à 10h01', 'Envoyé à _TEST SYNDIC le 15/12/2026 à 10h01']);
+    expect([$('[data-cpls-detail="7"] [data-cpls-renvoyer]'), $('[data-cpls-detail="7"] [data-cpls-envoi-decompte]')]).toEqual([null, null]);
+    expect($('[data-cpls-envoi-aucun-destinataire]')).toBeNull();
   });
-  it('en échec : l’alerte sur la ligne, le motif en rouge, « Renvoyer à Addoc » (son geste)', async () => {
-    await rendre([piece(1, { etat: 'echec', le: '2026-12-15T09:01:00.000Z', motif: 'adresse refusée', automatique: true })]);
-    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="addoc_echec"]').textContent).toBe('Addoc : envoi en échec');
+  it('en échec pour l’un : l’alerte sur la ligne, son motif en rouge, « Renvoyer à <nom> » — à lui seul', async () => {
+    await rendre([piece(1, [envoi(COMPTABLE, 'envoye'), envoi(SYNDIC, 'echec', 'adresse refusée')])], { automatique: true, destinataires: [COMPTABLE, SYNDIC] });
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="envoi_echec"]').textContent).toBe('Décompte : envoi en échec');
     await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
-    expect($('[data-cpls-detail="7"] [data-cpls-piece-addoc="echec"]').textContent).toBe('Envoi à Addoc en échec le 15/12/2026 à 10h01 : adresse refusée');
-    await clic($('[data-cpls-detail="7"] [data-cpls-addoc="renvoyer"]'));
-    expect(posts).toEqual([{ demandeId: 7, action: 'addoc' }]);
+    expect($(`[data-cpls-detail="7"] [data-cpls-piece-envoi="echec"][data-cpls-destinataire="${SYNDIC.email}"]`).textContent)
+      .toBe('Envoi à _TEST SYNDIC en échec le 15/12/2026 à 10h01 : adresse refusée');
+    expect(textes('[data-cpls-detail="7"] [data-cpls-renvoyer]')).toEqual(['Renvoyer à _TEST SYNDIC']);
+    await clic($(`[data-cpls-detail="7"] [data-cpls-renvoyer="${SYNDIC.email}"]`));
+    expect(posts).toEqual([{ demandeId: 7, action: 'envoi_decompte', email: SYNDIC.email }]);
   });
-  it('jamais envoyé (reçu avant l’envoi automatique) : « Envoyer à Addoc »', async () => {
-    await rendre([piece(1, null)]);
+  it('MANUEL, rien encore : « Pas encore envoyé à <nom> », « Décompte à envoyer » sur la ligne, et « Envoyer le décompte aux destinataires » (son geste)', async () => {
+    await rendre([piece(1, [])], { automatique: false, destinataires: [COMPTABLE, SYNDIC] });
+    expect($('[data-cpls-demande="7"] [data-cpls-badge-ligne="envoi_a_faire"]').textContent).toBe('Décompte à envoyer');
     await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
-    expect($('[data-cpls-detail="7"] [data-cpls-addoc="envoyer"]').textContent).toBe('Envoyer à Addoc');
+    expect(textes('[data-cpls-detail="7"] [data-cpls-piece-envoi="attente"]')).toEqual(['Pas encore envoyé à _TEST COMPTABLE', 'Pas encore envoyé à _TEST SYNDIC']);
+    expect($('[data-cpls-detail="7"] [data-cpls-envoi-decompte="envoyer"]').textContent).toBe('Envoyer le décompte aux destinataires');
+    await clic($('[data-cpls-detail="7"] [data-cpls-envoi-decompte="envoyer"]'));
+    expect(posts).toEqual([{ demandeId: 7, action: 'envoi_decompte' }]);
+  });
+  it('AUCUN destinataire réglé : l’alerte en tête de l’écran ; sur le décompte, « parti à personne », aucun bouton', async () => {
+    await rendre([piece(1, [])], { automatique: true, destinataires: [] });
+    expect($('[data-cpls-envoi-aucun-destinataire]').textContent).toBe('Aucun destinataire n’est réglé pour l’envoi du décompte de charges : rien ne part (Location › Paramètres › Complément propriétaire).');
+    await clic($('[data-cpls-demande="7"] [data-vgp-deplier]'));
+    expect($('[data-cpls-detail="7"] [data-cpls-envoi-aucun]').textContent).toBe('Aucun destinataire n’est réglé : le décompte n’est parti à personne.');
+    expect($('[data-cpls-detail="7"] [data-cpls-envoi-decompte]')).toBeNull();
   });
 });

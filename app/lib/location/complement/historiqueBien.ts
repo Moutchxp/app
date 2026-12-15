@@ -58,6 +58,8 @@ export interface LigneComplement {
   pieces: { nom: string; taille: number }[];
   /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO MODIFIÉES par le propriétaire dans cette réponse : l'écart, et la décision de l'agence (réponse seulement) */
   ecarts?: (EcartAgo & { libelle: string })[];
+  /** 🔴🔴 (Arno, 15/12/2026) un fichier du décompte de cette réponse n'est pas encore parvenu à un destinataire réglé : « Envoyer le décompte aux destinataires » */
+  decompteAEnvoyer?: boolean;
 }
 
 export const EXPEDITEUR_GESTION = 'Gestion';
@@ -139,7 +141,9 @@ function ligneDuMailGarde(m: MailGarde, cle: string): LigneComplement {
 export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]; journal: readonly JournalLu[]; mails: readonly MailGarde[];
   reponses: readonly ReponseLue[];
   /** 🔴🔴 (Arno, 15/12/2026) les écarts des dates d'AGO (565) : chacun sur la DERNIÈRE réponse reprise de sa demande qui porte cette date */
-  ecarts?: readonly (EcartAgo & { demandeId: number })[] }): LigneComplement[] {
+  ecarts?: readonly (EcartAgo & { demandeId: number })[];
+  /** 🔴🔴 (Arno, 15/12/2026) les réponses dont un fichier du décompte n'est pas encore parvenu à un destinataire réglé (568) */
+  decomptesAEnvoyer?: ReadonlySet<number> }): LigneComplement[] {
   const demandes = new Map(e.demandes.map((d) => [d.id, d]));
   const mails = new Map(e.mails.map((m) => [m.id, m]));
   const parDemande = new Map<number, JournalLu[]>();
@@ -231,6 +235,7 @@ export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]
         manquantes: textes(evenement?.detail?.manquants).map((c) => libelleComplet(c)),
         commentaire: com.ok ? com.texte : null, message: null, pieces: r.pieces ?? [],
         ...(ecartsParReponse.has(r.id) ? { ecarts: ecartsParReponse.get(r.id) } : {}),
+        ...(e.decomptesAEnvoyer?.has(r.id) === true ? { decompteAEnvoyer: true } : {}),
       });
     }
   }

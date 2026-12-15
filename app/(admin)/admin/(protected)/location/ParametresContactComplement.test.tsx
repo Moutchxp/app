@@ -85,38 +85,60 @@ describe('le contrôle des coordonnées (pur, mêmes règles que la base)', () =
   });
 });
 
-/* 🔴🔴 (Arno, 15/12/2026, après-midi) « un mail à Addoc, adresse réglable dans Location › Paramètres « Complément propriétaire » (valeur par défaut
-   gestion.criterimmo@gmail.com) » */
-describe('🔴🔴 (Arno, 15/12/2026, après-midi) l’adresse d’Addoc, dans le même onglet', () => {
-  const avecAddoc = (addoc: Record<string, unknown>) => {
+/* 🔴🔴 (Arno, 15/12/2026, 14h10) « le bloc […] doit être destiné spécifiquement à la gestion de l'envoi automatique ou non (mettre une option automatique ou non
+   pour l'envoi automatique aux destinataires notifiés, saisis en dessous). […] Pour chaque destinataire mettre 2 champs de saisie l'un à côté de l'autre, le premier
+   pour le nom du destinataire et le second pour l'adresse mail. On peut mettre autant de contacts que l'on veut. » */
+describe('🔴🔴 (Arno, 15/12/2026, 14h10) « Envoi automatique du décompte de charges annuel », dans le même onglet', () => {
+  const COMPTABLE = { nom: '_TEST COMPTABLE', email: 'comptable.essai@exemple.test' };
+  const avecReglage = (envoiDecompte: Record<string, unknown>) => {
     global.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return json({ etat: 'ok' }); }
       return json({ etat: 'ok', data: { destinataires: [], destinatairesSaisis: null, versions: [], aujourdhui: '2026-12-15', manquantes: [], archivage: { mois: 24, disponible: true },
-        contactGestion, addoc } });
+        contactGestion, envoiDecompte } });
     }) as unknown as typeof fetch;
   };
-  it('le champ, l’adresse par défaut, « jamais enregistrée » ; modifiée : enregistrée avec les coordonnées', async () => {
-    avecAddoc({ adresse: null, parDefaut: 'gestion.criterimmo@gmail.com', saisi: null, disponible: true });
+  const lignes = () => [...container.querySelectorAll('[data-destinataire-decompte]')].map((l) => [
+    (l.querySelector('[data-destinataire-nom]') as HTMLInputElement).value, (l.querySelector('[data-destinataire-email]') as HTMLInputElement).value]);
+  it('le titre, le mode (Automatique coché), chaque destinataire : son nom et son adresse, l’un à côté de l’autre ; « Dernier enregistrement »', async () => {
+    avecReglage({ disponible: true, automatique: true, destinataires: [COMPTABLE], saisi: { le: '2026-12-15 15:00:00+01', par: 'Arnaud Jorel' } });
     await ouvrirOnglet();
     const s = container.querySelector('[data-onglet-complement]')!;
-    expect(s.querySelector('[data-addoc-titre]')?.textContent).toBe('Addoc (comptabilité)');
-    expect((s.querySelector('[data-champ-addoc] input') as HTMLInputElement).placeholder).toBe('gestion.criterimmo@gmail.com');
-    expect(s.querySelector('[data-addoc-saisi]')?.textContent).toBe('Sans adresse : gestion.criterimmo@gmail.com. Jamais enregistrée : l’adresse par défaut vaut.');
-    await saisir(s.querySelector('[data-champ-addoc] input'), 'Compta@Exemple.test');
-    await clic(container.querySelector('[data-enregistrer-parametres]'));
-    expect(posts).toEqual([{ action: 'complement-contact', telephone: '', email: '', addoc: 'compta@exemple.test' }]);
-    expect(container.querySelector('[data-info-parametres]')?.textContent).toBe('Coordonnées et adresse d’Addoc enregistrées.');
-  });
-  it('inchangée : rien de plus n’est envoyé ; fausse : le motif, rien n’est envoyé', async () => {
-    avecAddoc({ adresse: 'compta@exemple.test', parDefaut: 'gestion.criterimmo@gmail.com', saisi: { le: '2026-12-15 15:00:00+01', par: 'Arnaud Jorel' }, disponible: true });
-    await ouvrirOnglet();
-    expect(container.querySelector('[data-addoc-saisi]')?.textContent).toBe('Sans adresse : gestion.criterimmo@gmail.com. Dernier enregistrement le 15/12/2026 par Arnaud Jorel.');
+    expect(s.querySelector('[data-envoi-decompte-titre]')?.textContent).toBe('Envoi automatique du décompte de charges annuel');
+    expect((s.querySelector('[data-envoi-decompte-choix="automatique"]') as HTMLInputElement).checked).toBe(true);
+    expect((s.querySelector('[data-envoi-decompte-choix="manuel"]') as HTMLInputElement).checked).toBe(false);
+    expect(lignes()).toEqual([[COMPTABLE.nom, COMPTABLE.email]]);
+    const l = s.querySelector('[data-destinataire-decompte="0"]')!;
+    expect([...l.querySelectorAll('label > span')].map((x) => x.textContent)).toEqual(['Nom', 'Adresse e-mail']);
+    expect(s.querySelector('[data-envoi-decompte-saisi]')?.textContent).toBe('Dernier enregistrement le 15/12/2026 par Arnaud Jorel. Chaque enregistrement est gardé (date, auteur, réglage d’avant) ; le dernier vaut.');
+    expect(s.querySelector('[data-envoi-decompte-aucun]')).toBeNull();
+    // rien n'a changé : seules les coordonnées partent
     await clic(container.querySelector('[data-enregistrer-parametres]'));
     expect(posts).toEqual([{ action: 'complement-contact', telephone: '', email: '' }]);
-    posts = [];
-    await saisir(container.querySelector('[data-champ-addoc] input'), 'pas une adresse');
+  });
+  it('« + Ajouter un destinataire » (autant qu’on veut), « Manuel », retirer une ligne : le réglage part avec les coordonnées', async () => {
+    avecReglage({ disponible: true, automatique: true, destinataires: [COMPTABLE], saisi: null });
+    await ouvrirOnglet();
+    for (let i = 0; i < 3; i++) await clic(container.querySelector('[data-ajouter-destinataire]'));
+    expect(lignes()).toHaveLength(4);
+    await saisir(container.querySelector('[data-destinataire-decompte="1"] [data-destinataire-nom]'), '_TEST SYNDIC');
+    await saisir(container.querySelector('[data-destinataire-decompte="1"] [data-destinataire-email]'), 'Syndic.Essai@Exemple.test');
+    await clic(container.querySelector('[data-destinataire-decompte="2"] [data-retirer-destinataire]'));
+    expect(lignes()).toEqual([[COMPTABLE.nom, COMPTABLE.email], ['_TEST SYNDIC', 'Syndic.Essai@Exemple.test'], ['', '']]);
+    await clic(container.querySelector('[data-envoi-decompte-choix="manuel"]'));
+    await clic(container.querySelector('[data-enregistrer-parametres]'));
+    // la ligne restée vide est ignorée ; l'adresse en minuscules
+    expect(posts).toEqual([{ action: 'complement-contact', telephone: '', email: '', envoiDecompte: { automatique: false,
+      destinataires: [COMPTABLE, { nom: '_TEST SYNDIC', email: 'syndic.essai@exemple.test' }] } }]);
+    expect(container.querySelector('[data-info-parametres]')?.textContent).toBe('Coordonnées et envoi du décompte enregistrés.');
+  });
+  it('une ligne fausse : le motif, rien n’est envoyé ; aucun destinataire : l’alerte « ne partira à personne »', async () => {
+    avecReglage({ disponible: true, automatique: true, destinataires: [COMPTABLE], saisi: null });
+    await ouvrirOnglet();
+    await saisir(container.querySelector('[data-destinataire-decompte="0"] [data-destinataire-email]'), 'pas une adresse');
     await clic(container.querySelector('[data-enregistrer-parametres]'));
     expect(posts).toEqual([]);
-    expect(container.querySelector('[data-motif-parametres]')?.textContent).toBe('L’adresse d’Addoc n’est pas une adresse e-mail valable.');
+    expect(container.querySelector('[data-motif-parametres]')?.textContent).toBe('L’adresse e-mail de _TEST COMPTABLE n’est pas une adresse valable.');
+    await clic(container.querySelector('[data-destinataire-decompte="0"] [data-retirer-destinataire]'));
+    expect(container.querySelector('[data-envoi-decompte-aucun]')?.textContent).toBe('Aucun destinataire : le décompte ne partira à personne.');
   });
 });

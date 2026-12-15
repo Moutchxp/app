@@ -122,3 +122,31 @@ describe('🔴🔴 (Arno, 15/12/2026) une date d’AGO modifiée par le proprié
     expect(container.querySelector('[data-complement-refus]')?.textContent).toBe('Aucune date d’AGO à trancher pour cette information (déjà tranchée ?) : rechargez la page.');
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026) « Mode Manuel : rien ne part à la réception ; sur l'écran Compléments et dans l'historique du bien, bouton « Envoyer le décompte aux
+   destinataires ». » */
+describe('🔴🔴 (Arno, 15/12/2026) le décompte à envoyer, dans l’historique du bien', () => {
+  const REPONSE = L({ cle: 'reponse-401', sens: 'recu', sorte: 'reponse', demandeId: 78, titre: 'Réponse du propriétaire (formulaire sécurisé) — retour complet', statut: 'recu',
+    informations: [{ libelle: 'Décompte : date de l’AGO qui l’a validé', valeur: '12/06/2026' }], pieces: [{ nom: '_TEST décompte 2025.pdf', taille: 412000 }] });
+  const ouvrir = async () => { await act(async () => { (container.querySelector('[data-historique-complements] button') as HTMLElement).click(); }); };
+  it('un décompte pas encore parvenu à un destinataire : « Envoyer le décompte aux destinataires » sur la réponse, son geste, puis la bande se relit', async () => {
+    const posts: unknown[] = [];
+    await rendre({ etat: 'ok', lignes: [{ ...REPONSE, decompteAEnvoyer: true }] });
+    await ouvrir();
+    const b = container.querySelector('[data-complement-ligne="reponse-401"] [data-complement-envoyer-decompte]') as HTMLButtonElement;
+    expect(b.textContent).toBe('Envoyer le décompte aux destinataires');
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push([String(url), JSON.parse(String(init.body))]); return { json: async () => ({ etat: 'ok' }) } as unknown as Response; }
+      return { json: async () => ({ etat: 'ok', lignes: [REPONSE] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    await act(async () => { b.click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(posts).toEqual([['/api/admin/location/complement', { action: 'envoi_decompte', demandeId: 78 }]]);
+    expect(container.querySelector('[data-complement-envoyer-decompte]')).toBeNull();
+  });
+  it('déjà parvenu à chacun (ou pas de décompte) : aucun bouton', async () => {
+    await rendre({ etat: 'ok', lignes: [REPONSE] });
+    await ouvrir();
+    expect(container.querySelector('[data-complement-envoyer-decompte]')).toBeNull();
+  });
+});

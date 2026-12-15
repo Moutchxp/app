@@ -6,7 +6,7 @@ import {
   ajouterVersionBareme, corrigerVersionBareme, enregistrerDestinataires, lireParametresLocation,
 } from '../../../../../lib/location/parametresLocationRepo';
 import { enregistrerContactGestion } from '../../../../../lib/location/complement/contactGestionRepo';
-import { enregistrerAdresseAddoc } from '../../../../../lib/location/complement/addocRepo';
+import { enregistrerReglageEnvoiDecompte } from '../../../../../lib/location/complement/envoiDecompteRepo';
 
 /**
  * /api/admin/location/parametres — L'ESPACE « PARAMÈTRES LOCATION » (roue crantée de l'accueil) (Arno, 21/10/2026).
@@ -55,10 +55,11 @@ export async function POST(request: Request): Promise<Response> {
     if (corps.action === 'bareme') return Response.json(await ajouterVersionBareme(corps, auteur), { headers: ENTETES });
     if (corps.action === 'complement-contact') {
       const r = await enregistrerContactGestion(corps, auteur);
-      // 🔴🔴 (Arno, 15/12/2026, après-midi) l'adresse d'Addoc, dans le même onglet (« Complément propriétaire ») — enregistrée seulement si elle a changé
-      if (r.etat === 'ok' && Object.hasOwn(corps, 'addoc')) {
-        const a = await enregistrerAdresseAddoc(corps.addoc, auteur);
-        if (a.etat !== 'ok') return Response.json(a.etat === 'sans_schema' ? { etat: 'refus', motif: 'Coordonnées enregistrées ; l’adresse d’Addoc attend la mise à jour de la base (migration 566).' } : a, { headers: ENTETES });
+      // 🔴🔴 (Arno, 15/12/2026) « Envoi automatique du décompte de charges annuel », dans le même onglet (« Complément propriétaire ») : automatique ou
+      //    manuel, et les destinataires — enregistré seulement s'il a changé ; chaque enregistrement est une ligne de plus (date, auteur, l'ancien gardé)
+      if (r.etat === 'ok' && Object.hasOwn(corps, 'envoiDecompte')) {
+        const a = await enregistrerReglageEnvoiDecompte(corps.envoiDecompte, auteur);
+        if (a.etat !== 'ok') return Response.json(a.etat === 'sans_schema' ? { etat: 'refus', motif: 'Coordonnées enregistrées ; l’envoi du décompte attend la mise à jour de la base (migration 568).' } : { etat: 'refus', motif: `Coordonnées enregistrées ; l’envoi du décompte n’est pas enregistré : ${a.motif}` }, { headers: ENTETES });
       }
       return Response.json(r, { headers: ENTETES });
     }

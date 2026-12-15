@@ -29,14 +29,15 @@ import { anneePiece, CLE_PIECE_DECOMPTE, CLE_PIECE_TAXE, cibleSousLeBien, lireCl
 import { arreteDuLot } from './clotureComptesRepo';
 import { ecartsEnBase } from './ecartAgoRepo';
 import { journaliser } from './demandeRepo';
+import type { EnvoiLu } from './envoiDecompte';
 
 export type EtatPiece = 'a_ranger' | 'rangee' | 'echec' | 'refusee';
 export interface PieceLue {
   id: number; demandeId: number; reponseId: number; cle: string; nom: string; type: TypePiece; taille: number; cleStockage: string; recuLe: string;
   /** le dernier état de son rangement (« à ranger » : aucun encore) */ etat: EtatPiece;
   chemin: string | null; nomDrive: string | null; lien: string | null; motif: string | null; le: string | null;
-  /** 🔴🔴 (Arno, 15/12/2026, après-midi) le décompte : son DERNIER envoi à Addoc (566) ; `null` : jamais envoyé */
-  addoc?: { etat: 'envoye' | 'echec'; le: string; motif: string | null; automatique: boolean } | null;
+  /** 🔴🔴 (Arno, 15/12/2026) le décompte : son DERNIER envoi à chaque destinataire (568) ; vide : envoyé à personne encore */
+  envois?: EnvoiLu[];
 }
 export interface IssueRangement { pieceId: number; cle: string; etat: 'rangee' | 'echec'; chemin: string | null; nomDrive: string | null; lien: string | null; motif: string | null }
 
@@ -56,16 +57,11 @@ export async function piecesDesDemandes(ids: readonly number[]): Promise<PieceLu
     taille: Number(r.taille), cleStockage: String(r.cle_stockage), recuLe: iso(r.recu_le), etat: (r.etat as EtatPiece | null) ?? 'a_ranger',
     chemin: (r.chemin as string | null) ?? null, nomDrive: (r.nom_drive as string | null) ?? null, lien: (r.lien as string | null) ?? null, motif: (r.motif as string | null) ?? null,
     le: r.le === null || r.le === undefined ? null : iso(r.le) }));
-  // 🔴🔴 (Arno, 15/12/2026, après-midi) « Envoyé à Addoc le … » — le dernier envoi de chaque fichier du décompte (566)
+  // 🔴🔴 (Arno, 15/12/2026) « Envoyé à <nom> le … » — le dernier envoi de chaque fichier du décompte, à chaque destinataire (568)
   const decomptes = pieces.filter((x) => x.cle === CLE_PIECE_DECOMPTE).map((x) => x.id);
-  if (decomptes.length > 0 && await colonneExisteMemo('location_complement_piece_addoc', 'piece_id').catch(() => false)) {
-    const { rows: ad } = await query<{ piece_id: string; etat: string; le: unknown; motif: string | null; automatique: boolean }>(`SELECT DISTINCT ON (piece_id) piece_id::text AS piece_id,
-        etat, le, motif, automatique FROM location_complement_piece_addoc WHERE piece_id = ANY($1::bigint[]) ORDER BY piece_id, le DESC, id DESC`, [decomptes]);
-    for (const x of pieces) {
-      if (x.cle !== CLE_PIECE_DECOMPTE) continue;
-      const a = (ad ?? []).find((y) => Number(y.piece_id) === x.id);
-      x.addoc = a === undefined ? null : { etat: a.etat === 'envoye' ? 'envoye' : 'echec', le: iso(a.le), motif: a.motif ?? null, automatique: a.automatique === true };
-    }
+  if (decomptes.length > 0) {
+    const envois = await (await import('./envoiDecompteRepo')).envoisDesPieces(decomptes).catch(() => new Map<number, EnvoiLu[]>());
+    for (const x of pieces) if (x.cle === CLE_PIECE_DECOMPTE) x.envois = envois.get(x.id) ?? [];
   }
   return pieces;
 }

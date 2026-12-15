@@ -169,3 +169,15 @@ describe('les valeurs transmises, lisibles et SANS ARRONDI', () => {
     expect(valeurInformation('etage', null)).toBe('');
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026) le bouton « Envoyer le décompte aux destinataires » de l'historique du bien : la marque sur la ligne de la réponse */
+describe('🔴🔴 (Arno, 15/12/2026) la réponse dont le décompte n’est pas encore parvenu à un destinataire réglé', () => {
+  it('marquée sur sa ligne seulement ; les autres réponses, non', async () => {
+    const { lignesHistoriqueComplements } = await import('./historiqueBien');
+    const demandes = [{ id: 7, destinataire: 'p@exemple.test', proprietaire: '_TEST', creePar: null, messagePerso: null }];
+    const reponse = (id: number) => ({ id, demandeId: 7, sorte: 'reponse' as const, recuLe: `2026-12-15T0${id - 90}:00:00.000Z`, valeurs: {}, commentaire: null,
+      traiteLe: '2026-12-15T10:00:00.000Z', traite: {}, pieces: [] });
+    const l = lignesHistoriqueComplements({ demandes, journal: [], mails: [], reponses: [reponse(91), reponse(92)], decomptesAEnvoyer: new Set([92]) });
+    expect(l.filter((x) => x.sorte === 'reponse').map((x) => [x.cle, x.decompteAEnvoyer ?? false])).toEqual([['reponse-92', true], ['reponse-91', false]]);
+  });
+});

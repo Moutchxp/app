@@ -18,12 +18,12 @@ const fausses = (o: Partial<DepsBoite> = {}) => {
 
 describe('🔴🔴 un mail du complément, classé sur le bien', () => {
   it('capturé, puis classé avec le motif de sa sorte', async () => {
-    for (const sorte of ['demande', 'relance', 'redemande', 'accuse', 'recapitulatif', 'addoc'] as const) {
+    for (const sorte of ['demande', 'relance', 'redemande', 'accuse', 'recapitulatif', 'decompte'] as const) {
       const f = fausses();
       expect(await classerSurLeBien({ gmailId: 'g-1', lotId: 9, sorte }, f.deps)).toEqual({ messageId: 77, classe: true, motif: null });
       expect(f.ranges).toEqual([[77, 'app-TEST-9', MOTIFS_CLASSEMENT[sorte]]]);
     }
-    expect(MOTIFS_CLASSEMENT.addoc).toBe('Décompte de charges transmis à Addoc (complément), classé d’office sur le bien');
+    expect(MOTIFS_CLASSEMENT.decompte).toBe('Décompte de charges transmis à un destinataire réglé (complément), classé d’office sur le bien');
   });
   it('sans envoi réel : rien ; capture refusée, bien inconnu, classement refusé, exception : dit, jamais levé', async () => {
     const f = fausses();
