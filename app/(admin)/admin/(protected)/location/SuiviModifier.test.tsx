@@ -107,6 +107,9 @@ describe('« Modifier » une information renseignée (suivi « Compléments prop
     expect($('[data-cpls-valider="idFiscal"]')).not.toBeNull(); // Valider / Refuser toujours là
     await saisir(ch, '210987654321');
     await clic($('[data-cpls-completer="idFiscal"]'));
+    // 🔴🔴 (Arno, 15/12/2026, 23h52) une information du propriétaire : « Valider cette information ? » d'abord (rien ne part avant « Valider »)
+    expect(posts).toEqual([]);
+    await clic(boutonFenetre('Valider'));
     expect(posts).toEqual([{ demandeId: 7, action: 'modifier', cle: 'idFiscal', valeurs: { idFiscal: '210987654321' } }]);
   });
 

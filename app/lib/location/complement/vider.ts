@@ -8,7 +8,7 @@
  * bâtiment et la cage d'escalier, et les champs d'une annexe (sauf son adresse). Les autres vivent dans un registre ou une autre fiche, où elles se
  * corrigent : la raison est dite, rien n'est vidé.
  */
-import { descripteur, lireCleAnnexe, lireCleDigicodeEntree, SUFFIXE_AUCUN } from './catalogue';
+import { descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, lireCleAnnexe, lireCleDigicodeEntree, SUFFIXE_AUCUN } from './catalogue';
 import { lireCleEntretien } from './pieces';
 import { SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 
@@ -40,4 +40,23 @@ export function raisonNonVidable(cle: string): string | null {
 export function saisieVide(cle: string, champs: Readonly<Record<string, string>>): boolean {
   return Object.entries(champs).filter(([k]) => k === cle || k.startsWith(`${cle}_`))
     .every(([k, v]) => k.endsWith(SUFFIXE_CONFIRME) || (k !== `${cle}${SUFFIXE_AUCUN}` && v.trim() === '') || (k === `${cle}${SUFFIXE_AUCUN}` && v !== '1'));
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026, 23h52) la NOUVELLE valeur, telle que la fenêtre « Valider cette information ? » la dit (« Oui », le libellé d'une liste, une date
+ * jj/mm/aaaa, une adresse en clair) ; `null` : vide.
+ */
+export function texteSaisie(cle: string, champs: Readonly<Record<string, string>>): string | null {
+  if (saisieVide(cle, champs)) return null;
+  const d = descripteur(cle);
+  if (champs[`${cle}${SUFFIXE_AUCUN}`] === '1') return d?.type === 'equipements' ? LIBELLE_AUCUN_EQUIPEMENT : LIBELLE_PAS_DE_DIGICODE;
+  const brut = (champs[cle] ?? '').trim();
+  switch (d?.type) {
+    case 'ouiNon': return brut === 'oui' ? 'Oui' : brut === 'non' ? 'Non' : brut;
+    case 'liste': return d.options?.find((o) => o.valeur === brut)?.libelle ?? brut;
+    case 'date': return /^\d{4}-\d{2}-\d{2}$/.test(brut) ? `${brut.slice(8, 10)}/${brut.slice(5, 7)}/${brut.slice(0, 4)}` : brut;
+    case 'adresse': return [champs[`${cle}_voie`], [champs[`${cle}_codePostal`], champs[`${cle}_commune`]].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    case 'equipements': return (d.options ?? []).filter((o) => champs[`${cle}_${o.valeur}`] === '1').map((o) => o.libelle).join(', ');
+    default: return brut;
+  }
 }

@@ -24,7 +24,7 @@ import { CSS_VINGT_POURCENT } from './VingtPourcent';
 import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
 import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
 import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre } from './RetourEnregistre';
-import { raisonNonVidable } from '../../../../lib/location/complement/vider';
+import { raisonNonVidable, texteSaisie } from '../../../../lib/location/complement/vider';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
@@ -480,11 +480,32 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
   const { demander, modale: modaleConfirmation } = useConfirmationsSaisie();
   /** Rouvre le champ sur place, avec la valeur actuelle (« Modifier ») ou vide (« Compléter »). */
   const ouvrirSaisie = (cle: string, valeurs: Record<string, string> = {}): void => { setSaisies((x) => ({ ...x, [cle]: valeurs })); setEnSaisie(cle); };
-  /** « Enregistrer » : l'étage / le digicode inhabituel se confirme d'abord (modale) ; l'indicateur part avec la valeur. */
-  const enregistrerSaisie = async (action: 'completer' | 'modifier', cle: string, saisie: Record<string, string>): Promise<void> => {
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, 23h52) « Lorsque l'on valide une modification d'un propriétaire et que l'on clique sur le bouton "Enregistrer", une modale doit
+   * s'afficher pour demander la confirmation de validation d'une information apportée directement par le propriétaire, ou le bouton Revenir pour revenir en
+   * arrière et modifier si besoin la saisie du champ » — « Valider cette information ? » : la valeur envoyée par le propriétaire et la nouvelle (ou « vide ») ;
+   * « Valider » enregistre (« ✓ Enregistré » près de la ligne, aucune autre fenêtre) ; « Revenir » rend le champ, saisie conservée.
+   */
+  const [modifAValider, setModifAValider] = useState<{ cle: string; libelle: string; envoyee: string; nouvelle: string | null; saisie: Record<string, string> } | null>(null);
+  /** « Enregistrer » : une information du propriétaire se confirme d'abord ; l'étage / le digicode inhabituel aussi (modale) ; l'indicateur part avec la valeur. */
+  const enregistrerSaisie = async (action: 'completer' | 'modifier', cle: string, saisie: Record<string, string>, confirme = false): Promise<void> => {
+    const c = d.champs.find((x) => x.cle === cle);
+    const e = c === undefined ? null : etatAffiche(c);
+    const duProprietaire = action === 'modifier' && c !== undefined && (e === 'valide' || e === 'a_valider' || e === 'modifie');
     const v = valeursAEnvoyer(saisie);
+    const nouvelle = texteSaisie(cle, v);
+    if (duProprietaire && !confirme) {
+      setModifAValider({ cle, libelle: c.libelle, envoyee: (e === 'modifie' ? c.valeurProprietaire : c.propose ?? c.valeur) ?? '—', nouvelle, saisie });
+      return;
+    }
     if (!(await demander(saisiesAConfirmerDe(v, `cpls-${d.id}`)))) return;
-    await agir({ action, cle, valeurs: avecConfirmations(v) });
+    await agir({ action, cle, valeurs: avecConfirmations(v) },
+      duProprietaire ? { cle, phrase: `Enregistré : « ${c.libelle} » ${nouvelle === null ? 'vidé' : 'modifié'}.` } : undefined);
+  };
+  /** « Revenir » : la fenêtre se ferme, le champ garde la saisie et reprend le focus. */
+  const revenirAuChamp = (cle: string): void => {
+    setModifAValider(null);
+    requestAnimationFrame(() => (document.querySelector(`[data-cpls-saisie="${cle}"] input, [data-cpls-saisie="${cle}"] button`) as HTMLElement | null)?.focus());
   };
   const [panneau, setPanneau] = useState<'rubriques' | 'rythme' | 'historique' | 'continuer' | null>(null);
   const [motifChoisi, setMotifChoisi] = useState<string | null>(null);
@@ -862,6 +883,20 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
       {modaleConfirmation}
       {/* 🔴 (15/12/2026, 23h52) l'annonce de « ✓ Enregistré » aux lecteurs d'écran (zone toujours présente) */}
       <AnnonceEnregistre texte={annonce} />
+      {modifAValider !== null && (
+        <FenetreCarte titre="Valider cette information ?" texte={`${modifAValider.libelle} — information envoyée par le propriétaire (${d.proprietaire.trim() || 'propriétaire'}).`}
+          contenu={(
+            <dl className="cpls-avant-apres" data-cpls-valider-modif={modifAValider.cle}>
+              <div><dt>Valeur envoyée par le propriétaire</dt><dd data-cpls-valeur-envoyee>« {modifAValider.envoyee} »</dd></div>
+              <div><dt>Nouvelle valeur</dt><dd data-cpls-valeur-nouvelle>{modifAValider.nouvelle === null
+                ? <>vide <small>(la fiche du bien redeviendra « non renseigné »)</small></> : `« ${modifAValider.nouvelle} »`}</dd></div>
+            </dl>
+          )}
+          onFermer={() => revenirAuChamp(modifAValider.cle)}
+          /* « Revenir » EN PREMIER : il reçoit le focus à l'ouverture (la fenêtre commune met le focus sur son premier bouton) */
+          boutons={[{ mot: 'Revenir', onClic: () => revenirAuChamp(modifAValider.cle) },
+            { mot: 'Valider', principal: true, inactif: enCours, onClic: () => { const x = modifAValider; setModifAValider(null); void enregistrerSaisie('modifier', x.cle, x.saisie, true); } }]} />
+      )}
       {avertir !== null && (() => {
         const c = d.champs.find((x) => x.cle === avertir);
         if (c === undefined) return null;
@@ -924,6 +959,10 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
 export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-compteurs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .cpls-vide-raison{display:block;margin:4px 0 0;font-size:.85rem;color:var(--color-svv-muted)}
+.cpls-avant-apres{display:grid;gap:8px;margin:0}
+.cpls-avant-apres dt{font-size:.85rem;font-weight:700;color:var(--color-svv-muted)}
+.cpls-avant-apres dd{margin:2px 0 0;font-weight:800;color:var(--color-svv-ink);overflow-wrap:anywhere}
+.cpls-avant-apres dd small{font-weight:600;color:var(--color-svv-muted)}
 .cpls-total{margin:0 0 12px;font-size:1.02rem;color:var(--color-svv-ink)}
 .cpls-faire-demande{margin:0 0 14px}
 .cpls-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}
