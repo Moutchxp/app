@@ -1518,11 +1518,14 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
   };
   const modules = () => [...container.querySelectorAll('[data-stub-redaction]')].map((x) => x.getAttribute('data-stub-redaction'));
   const derniers = (n: number) => redaction.mock.calls.slice(-n).map((c) => c[0] as { brouillon: { a: string[]; cc: string[]; objet: string; corps: string; vingtPourcent: unknown } });
-  it('le sélecteur : « Message libre » puis les quatre modèles, dans cet ordre', async () => {
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) les trois modèles « dernière AGO », après les trois « prochaine AGO » (l'arrêté de cette ligne est connu : pas de clôture)
+  it('le sélecteur : « Message libre » puis les sept modèles, dans cet ordre', async () => {
     await ouvrir();
     await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
     expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre',
-      'Syndic — date de la prochaine AGO', 'Propriétaire — date de la prochaine AGO', 'Syndic, propriétaire(s) en copie — date de la prochaine AGO', 'Locataire — restitution du solde effectuée']);
+      'Syndic — date de la prochaine AGO', 'Propriétaire — date de la prochaine AGO', 'Syndic, propriétaire(s) en copie — date de la prochaine AGO',
+      'Syndic — date de la dernière AGO', 'Propriétaire — date de la dernière AGO', 'Syndic, propriétaire(s) en copie — date de la dernière AGO',
+      'Locataire — restitution du solde effectuée']);
   });
   it('a. le syndic en « À » ; b. le propriétaire ; c. le syndic, le propriétaire EN COPIE ; texte et objet du modèle, signature dessous', async () => {
     await ouvrir();
@@ -1549,7 +1552,9 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     await calmer();
     expect(container.querySelector('[data-vgp-rien-a-demander]')?.textContent).toBe('Les deux informations sont déjà connues : rien à demander');
     await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
-    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre', 'Locataire — restitution du solde effectuée']);
+    // 🔴🔴 (Arno, 15/12/2026, 15h29) les modèles « dernière AGO » restent proposés : « laisser le choix à l'utilisateur »
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre', 'Syndic — date de la dernière AGO',
+      'Propriétaire — date de la dernière AGO', 'Syndic, propriétaire(s) en copie — date de la dernière AGO', 'Locataire — restitution du solde effectuée']);
     expect(container.querySelector('[data-vgp-envoyer-mail="5"]')).not.toBeNull();
   });
   it('🔴 rien connu : les libellés et le mail demandent les deux ; une date d’arrêté SAISIE entre l’ouverture et le choix n’est pas redemandée', async () => {
@@ -1846,7 +1851,7 @@ describe('🔴🔴 Arno (25/11/2026) — les échanges de la ligne', () => {
   });
   it('le modèle choisi part avec la marque (et y reste quand on modifie le message)', () => {
     const src = readFileSync('app/(admin)/admin/(protected)/location/MailVingtPourcent.tsx', 'utf8');
-    expect(src).toContain('vingtPourcent: { sortieId: l.sortieId, modele: cle, ...(deDemande ? { demande: listeDemande(demander) } : {}) } };');
+    expect(src).toContain('vingtPourcent: { sortieId: l.sortieId, modele: cle, ...(deDemande ? { demande: demandeDuModele(cle, demander) } : {}) } };');
     expect(src).toContain('vingtPourcent: x.vingtPourcent ?? { sortieId: l.sortieId }');
   });
 });

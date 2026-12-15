@@ -83,13 +83,23 @@ export async function lireSuiviVingtPourcent(o: {
     const { rows: n } = await query<{ id: string; nom: string | null }>(`SELECT id::text, nullif(btrim(nom), '') AS nom FROM gestion_copropriete WHERE id = ANY($1::bigint[])`, [ids]);
     for (const x of n) if (x.nom !== null) nomsCopro.set(Number(x.id), x.nom);
   }
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « reprendre l'adresse de la copropriété » : son libellé (la voie), son code postal et sa commune — rien d'inventé
+  const adressesCopro = new Map<number, string>();
+  if (ids.length > 0) {
+    const avecCommune = await colonneExisteMemo('gestion_copropriete', 'commune');
+    const { rows: a } = await query<{ id: string; adresse: string | null }>(`SELECT id::text, nullif(concat_ws(', ', nullif(btrim(libelle), ''),
+        ${avecCommune ? `nullif(concat_ws(' ', nullif(btrim(code_postal), ''), nullif(btrim(commune), '')), '')` : 'NULL'}), '') AS adresse
+      FROM gestion_copropriete WHERE id = ANY($1::bigint[])`, [ids]);
+    for (const x of a) if (x.adresse !== null) adressesCopro.set(Number(x.id), x.adresse);
+  }
   const enLigne = (r: RangSortie): LigneVingtPourcent => {
     const p = parLot.get(Number(r.lot_id))!;
     const arrete = p.copro?.coproprieteId != null ? arretes.get(p.copro.coproprieteId) ?? null : null;
     return {
       sortieId: Number(r.id), lotId: Number(r.lot_id), lotCle: r.lot_cle, numLots: [...new Set([r.num_lot, ...(r.num_annexes ?? [])].filter((x): x is string => x !== null))],
       batiment: r.batiment, etage: r.etage, locataires: r.noms ?? [], logement: r.logement, dateSortie: r.date_sortie, valideLe: r.valide_le,
-      copropriete: p.copro.coproprieteId === null ? null : { id: p.copro.coproprieteId, libelle: p.copro.libelle, aRattacher: false, nom: nomsCopro.get(p.copro.coproprieteId) ?? null },
+      copropriete: p.copro.coproprieteId === null ? null : { id: p.copro.coproprieteId, libelle: p.copro.libelle, aRattacher: false, nom: nomsCopro.get(p.copro.coproprieteId) ?? null,
+        adresse: adressesCopro.get(p.copro.coproprieteId) ?? null },
       arrete, suivi: suiviVingtPourcent({ dateSortie: r.date_sortie, valideLe: r.valide_le, arrete, officielles: p.officielles, aujourdhui }),
       cleCopro: p.copro.cle, immeuble: p.copro.immeuble,
       derniereAgo: [...p.officielles].filter((d) => d <= aujourdhui).pop() ?? null,

@@ -8,8 +8,8 @@ import type { MessageDeFil } from '../../../../lib/gestion/carteRepo';
 import { dateHeureComplete } from '../../../../lib/gestion/ecran';
 import { brouillonNouveauDepuisLeBien } from '../../../../lib/gestion/nouveauMessageBien';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
-import { destinatairesModeleVingt, infosADemander, listeDemande, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, reponseDuBrouillon, suggestionsDeLaSortie, texteModeleVingt,
-  type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
+import { demandeDuModele, destinatairesModeleVingt, infosADemander, MODELES_DE_DEMANDE, MODELES_PROCHAINE_AGO, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, reponseDuBrouillon,
+  suggestionsDeLaSortie, texteModeleVingt, type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
 import type { LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
 
 /**
@@ -127,6 +127,8 @@ export function brouillonsDuModele(base: BrouillonEcran, l: LigneVingtPourcent, 
   const { objet, texte } = texteModeleVingt(cle, {
     // 🔴 (Arno, 25/11/2026) l'adresse du bien (une seule fois), le nom de la copropriété (cité s'il diffère), les lots, bâtiment et étage de la fiche
     logement: l.logement ?? `Bien ${l.lotId}`, coproNom: l.copropriete?.nom ?? null, numLots: l.numLots ?? [], batiment: l.batiment ?? null, etage: l.etage ?? null,
+    // 🔴🔴 (Arno, 15/12/2026) l'adresse de la copropriété (les modèles « dernière AGO » la reprennent ; sans copropriété : celle du bien)
+    coproAdresse: l.copropriete?.adresse ?? null,
     exercice: l.suivi.exercice, ago: l.suivi.etat === 'ok' ? l.suivi.ago : null, dateSortie: l.dateSortie,
     locataires: noms(l.contacts?.locataires, l.locataires),
     // 🔴 (Arno, 25/11/2026) les propriétaires « civilité Prénom NOM » (fiche)
@@ -138,7 +140,7 @@ export function brouillonsDuModele(base: BrouillonEcran, l: LigneVingtPourcent, 
     const formule = formulePour(d.a, civilites);
     const c = brouillonMailSyndic({ objet, surlignage: null, corps: `${formule}\n\n${texte}\n\n\n` }, signature);
     return { ...base, id: null, a: d.a, cc: d.cc, cci: [], objet: c.objet, corps: c.corps, corpsHtml: c.corpsHtml, surlignageObjet: null,
-      appel: { formule, civilites }, vingtPourcent: { sortieId: l.sortieId, modele: cle, ...(deDemande ? { demande: listeDemande(demander) } : {}) } };
+      appel: { formule, civilites }, vingtPourcent: { sortieId: l.sortieId, modele: cle, ...(deDemande ? { demande: demandeDuModele(cle, demander) } : {}) } };
   });
 }
 
@@ -171,7 +173,7 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
       choisirModele={async (cle, base) => {
         const i = MODELES_DE_DEMANDE.includes(cle as CleModeleVingt) ? await infosDuServeur(l).then((x) => { setInfos(x); return x; }) : infos;
         // une date enregistrée depuis l'ouverture : rien à demander → le modèle de demande n'est plus proposé (message libre)
-        const garde = MODELES_DE_DEMANDE.includes(cle as CleModeleVingt) && !i.ago && !i.cloture ? '' : cle;
+        const garde = MODELES_PROCHAINE_AGO.includes(cle as CleModeleVingt) && !i.ago && !i.cloture ? '' : cle;
         return { modele: garde, brouillons: garde === '' ? [base] : brouillonsDuModele(base, l, garde as CleModeleVingt, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i) };
       }}
       aide={(modele, n) => <>

@@ -55,8 +55,10 @@ describe('🔴🔴 les quatre modèles', () => {
   const D = { logement: '3 rue A, 75011 Paris', exercice: '2026-06-30', ago: { date: '2026-12-10', statut: 'projetee' as const },
     dateSortie: '2026-03-01', locataires: ['Alice DUPONT'], proprietaires: ['Jean DURAND'] };
   it('les libellés, dans l’ordre', () => {
+    // 🔴🔴 (Arno, 15/12/2026, 15h29) les trois modèles « dernière AGO » se rangent après les trois « prochaine AGO », avant la restitution au locataire
     expect(MODELES_VINGT.map((m) => m.libelle)).toEqual(['Syndic — date de la prochaine AGO', 'Propriétaire — date de la prochaine AGO',
-      'Syndic, propriétaire(s) en copie — date de la prochaine AGO', 'Locataire — restitution du solde effectuée']);
+      'Syndic, propriétaire(s) en copie — date de la prochaine AGO', 'Syndic — date de la dernière AGO', 'Propriétaire — date de la dernière AGO',
+      'Syndic, propriétaire(s) en copie — date de la dernière AGO', 'Locataire — restitution du solde effectuée']);
   });
   // 🔴🔴 (Arno, 25/11/2026) — l'adresse UNE fois ; « connaître » ; lots, bâtiment et étage de la fiche ; nom de copropriété seulement s'il diffère
   const QUESTION = 'Pourriez-vous nous indiquer la date retenue, ou nous transmettre la convocation dès qu’elle sera disponible ?';

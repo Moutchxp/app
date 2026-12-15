@@ -71,10 +71,11 @@ describe('🔴 l’objet, la demande et la question suivent ce qui manque (sans 
 
 describe('🔴 tout connu : le modèle de demande n’est pas proposé ; le message libre et la restitution restent', () => {
   it('modelesProposes et la note', () => {
-    expect(modelesProposes({ ago: false, cloture: false }).map((m) => m.cle)).toEqual(['locataire']);
-    expect(modelesProposes(TOUT).map((m) => m.cle)).toEqual(['syndic', 'proprietaire', 'syndic_copie', 'locataire']);
+    // 🔴🔴 (Arno, 15/12/2026, 15h29) « pour les demandes de dernière AGO […] laisser le choix à l'utilisateur » : les modèles « dernière AGO » restent proposés
+    expect(modelesProposes({ ago: false, cloture: false }).map((m) => m.cle)).toEqual(['syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere', 'locataire']);
+    expect(modelesProposes(TOUT).map((m) => m.cle)).toEqual(['syndic', 'proprietaire', 'syndic_copie', 'syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere', 'locataire']);
     expect(NOTE_RIEN_A_DEMANDER).toBe('Les deux informations sont déjà connues : rien à demander');
-    expect(MODELES_DE_DEMANDE).toEqual(['syndic', 'proprietaire', 'syndic_copie']);
+    expect(MODELES_DE_DEMANDE).toEqual(['syndic', 'proprietaire', 'syndic_copie', 'syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere']);
   });
 });
 

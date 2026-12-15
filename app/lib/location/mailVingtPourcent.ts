@@ -103,22 +103,34 @@ export function infosADemander(l: { arrete: unknown; suivi: { etat: string; ago?
   return { ago: !agoOfficielle, cloture: l.arrete === null || l.arrete === undefined };
 }
 export const listeDemande = (i: InfosADemander): InfoVingt[] => [...(i.ago ? ['ago' as const] : []), ...(i.cloture ? ['cloture' as const] : [])];
-/** Les modèles qui DEMANDENT ces informations (a, b, c) ; d (restitution au locataire) et les mails de « Faire restitution » ne demandent rien. */
-export const MODELES_DE_DEMANDE: readonly CleModeleVingt[] = ['syndic', 'proprietaire', 'syndic_copie'];
+/** Les modèles « date de la prochaine AGO » (a, b, c). */
+export const MODELES_PROCHAINE_AGO: readonly CleModeleVingt[] = ['syndic', 'proprietaire', 'syndic_copie'];
+/** 🔴🔴 (Arno, 15/12/2026, 15h29) les modèles « date de la dernière AGO » (mêmes destinataires que a, b, c). */
+export const MODELES_DERNIERE_AGO: readonly CleModeleVingt[] = ['syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere'];
+/** Les modèles qui DEMANDENT des informations (les six) ; d (restitution au locataire) et les mails de « Faire restitution » ne demandent rien. */
+export const MODELES_DE_DEMANDE: readonly CleModeleVingt[] = [...MODELES_PROCHAINE_AGO, ...MODELES_DERNIERE_AGO];
 export const NOTE_RIEN_A_DEMANDER = 'Les deux informations sont déjà connues : rien à demander';
 /** Les modèles proposés dans le module : sans rien à demander, les modèles de demande ne sont pas proposés (le message libre et d restent). PUR. */
 export function modelesProposes(i: InfosADemander): { cle: CleModeleVingt; libelle: string }[] {
   const rien = !i.ago && !i.cloture;
-  return MODELES_VINGT.filter((m) => !(rien && MODELES_DE_DEMANDE.includes(m.cle))).map((m) => ({ ...m, libelle: libelleModele(m.cle, i) }));
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « pour les demandes de dernière AGO […] laisser le choix à l'utilisateur » : les modèles « dernière AGO » sont toujours proposés
+  return MODELES_VINGT.filter((m) => !(rien && MODELES_PROCHAINE_AGO.includes(m.cle))).map((m) => ({ ...m, libelle: libelleModele(m.cle, i) }));
 }
 const MOTS_INFO: Record<InfoVingt, string> = { ago: 'date de la prochaine AGO', cloture: 'date de clôture des comptes' };
 /** Le libellé d'un modèle selon ce qu'il demande (« Syndic — date de la prochaine AGO et date de clôture des comptes »). PUR. */
 export function libelleModele(cle: CleModeleVingt, i: InfosADemander): string {
   const base = MODELES_VINGT.find((m) => m.cle === cle)!.libelle;
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « dernière AGO » : « … et date de clôture des comptes » seulement si la copropriété ne l'a pas
+  if (MODELES_DERNIERE_AGO.includes(cle)) return i.cloture ? `${base} et date de clôture des comptes` : base;
   if (!MODELES_DE_DEMANDE.includes(cle)) return base;
   const quoi = listeDemande(i);
   if (quoi.length === 0) return base;
   return base.replace(/ — date de la prochaine AGO$/, ` — ${quoi.map((q) => MOTS_INFO[q]).join(' et ')}`);
+}
+/** Ce que DEMANDE le mail d'un modèle (la marque relue par le serveur à l'envoi) : « dernière AGO » — la clôture seulement si elle manque. PUR. */
+export function demandeDuModele(cle: CleModeleVingt, i: InfosADemander): InfoVingt[] {
+  if (MODELES_DERNIERE_AGO.includes(cle)) return i.cloture ? ['cloture'] : [];
+  return MODELES_PROCHAINE_AGO.includes(cle) ? listeDemande(i) : [];
 }
 /**
  * À L'ENVOI (serveur) : le mail d'un modèle de demande ne redemande JAMAIS une date saisie depuis l'aperçu — ce qu'il demande (la marque) est comparé
@@ -139,11 +151,15 @@ export function refusDemandeDepassee(demande: readonly InfoVingt[] | undefined, 
  * par locataire). Choisir un modèle sélectionne d'office les destinataires correspondants (modifiables). La formule d'appel et la signature sont
  * celles de nos autres mails (posées par le module). 🔴 (Arno, 25/11/2026) plus aucune phrase d'estimation de l'AGO ; a et c présentent le cabinet et le lot.
  */
-export type CleModeleVingt = 'syndic' | 'proprietaire' | 'syndic_copie' | 'locataire';
+export type CleModeleVingt = 'syndic' | 'proprietaire' | 'syndic_copie' | 'syndic_derniere' | 'proprietaire_derniere' | 'syndic_copie_derniere' | 'locataire';
 export const MODELES_VINGT: readonly { cle: CleModeleVingt; libelle: string }[] = [
   { cle: 'syndic', libelle: 'Syndic — date de la prochaine AGO' },
   { cle: 'proprietaire', libelle: 'Propriétaire — date de la prochaine AGO' },
   { cle: 'syndic_copie', libelle: 'Syndic, propriétaire(s) en copie — date de la prochaine AGO' },
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « 3 nouveaux modèles qui demandent uniquement la date de la dernière AGO […] qui s'est tenue pour cette copropriété »
+  { cle: 'syndic_derniere', libelle: 'Syndic — date de la dernière AGO' },
+  { cle: 'proprietaire_derniere', libelle: 'Propriétaire — date de la dernière AGO' },
+  { cle: 'syndic_copie_derniere', libelle: 'Syndic, propriétaire(s) en copie — date de la dernière AGO' },
   { cle: 'locataire', libelle: 'Locataire — restitution du solde effectuée' },
 ];
 /** 🔴 (Arno, 25/11/2026, 22h06, 518) les mails partis de la fenêtre « Faire restitution » (pas des modèles au choix du module : la fenêtre les écrit) */
@@ -168,6 +184,7 @@ export interface DonneesModeleVingt {
   /** « M. Prénom NOM » de chaque propriétaire du bien (civilité de la fiche) */ proprietaires: readonly string[];
   /** la restitution ENREGISTRÉE (sinon les champs sont « [à compléter] ») */ restitution?: { date: string; montantRestitue: number; montantRetenuCharges: number | null } | null;
   /** 🔴 (Arno, 30/11/2026) ce que les modèles de demande demandent (absent : la date de la prochaine AGO, comme avant) */ demander?: InfosADemander;
+  /** 🔴🔴 (Arno, 15/12/2026) l'adresse de la copropriété (libellé, code postal, commune) ; absente : celle du bien (`logement`) */ coproAdresse?: string | null;
 }
 
 const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -208,6 +225,7 @@ function lotEtAdresse(d: DonneesModeleVingt): string {
  * copropriété nommée selon la même règle. L'objet des trois : « Date de la prochaine AGO — [adresse du bien] ».
  */
 export function texteModeleVingt(cle: CleModeleVingt, d: DonneesModeleVingt): { objet: string; texte: string } {
+  if (MODELES_DERNIERE_AGO.includes(cle)) return texteDerniereAgo(cle, d);
   const p = d.proprietaires;
   const plusieurs = p.length > 1;
   const clients = p.length === 0 ? 'de notre client' : plusieurs ? `de nos clients ${liste(p)}` : `de notre client ${p[0]}`;
@@ -271,15 +289,69 @@ export function texteModeleVingt(cle: CleModeleVingt, d: DonneesModeleVingt): { 
   };
 }
 
+/** « du lot n° 12 (bâtiment A, 3e étage) » / « des lots n° 12 et 45 » / « d'un lot » : le bien, sans son adresse. PUR. */
+function lotsDits(d: DonneesModeleVingt): string {
+  const lots = [...new Set((d.numLots ?? []).map((x) => x.trim()).filter((x) => x !== ''))];
+  const precisions = [d.batiment != null && d.batiment.trim() !== '' ? `bâtiment ${d.batiment.trim()}` : null,
+    d.etage != null && d.etage.trim() !== '' ? libelleEtage(d.etage.trim()) : null].filter((x): x is string => x !== null);
+  const parenthese = precisions.length > 0 ? ` (${precisions.join(', ')})` : '';
+  if (lots.length === 0) return `d’un lot${parenthese}`;
+  return lots.length === 1 ? `du lot n° ${lots[0]}${parenthese}` : `des lots n° ${liste(lots)}${parenthese}`;
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 15/12/2026, 15h29) LES TROIS MODÈLES « DERNIÈRE AGO » ═════════════════════════════════════════════════════════════════════════════════════════
+ * « 3 nouveaux modèles qui demandent uniquement la date de la dernière AGO (assemblée générale ordinaire) qui s'est tenue pour cette copropriété (reprendre
+ * l'adresse de la copropriété et son identité si elle a été saisie, ainsi que le nom du ou des propriétaires au nom duquel on fait cette demande) ; on peut
+ * aussi demander s'ils ont connaissance de la prochaine AGO et aussi la date anniversaire de clôture des comptes (… ne demander que si cette information
+ * n'est pas déjà connue dans notre système) ». L'adresse : celle de la copropriété, sinon celle du bien ; son nom, seulement s'il est saisi et distinct de
+ * l'adresse ; les copropriétaires du bien, au nom desquels on écrit ; rien d'inventé. L'objet : « Date de la dernière AGO [et date de clôture des comptes] —
+ * [adresse] ». PUR.
+ */
+function texteDerniereAgo(cle: CleModeleVingt, d: DonneesModeleVingt): { objet: string; texte: string } {
+  const p = d.proprietaires;
+  const plusieurs = p.length > 1;
+  const clients = p.length === 0 ? 'de notre client' : plusieurs ? `de nos clients ${liste(p)}` : `de notre client ${p[0]}`;
+  const adresse = (d.coproAdresse ?? '').trim() || d.logement;
+  const residence = nomDeResidence(d.coproNom, adresse);
+  const cloture = d.demander?.cloture === true;
+  const copro = residence === null ? `de la copropriété située ${adresse}` : `de la résidence ${residence}, située ${adresse}`;
+  const clotureDite = 'la date de clôture des comptes (date d’arrêté de l’exercice) de la copropriété';
+  const objet = `Date de la dernière AGO${cloture ? ' et date de clôture des comptes' : ''} — ${adresse}`;
+  const derniere = `la date de la dernière assemblée générale ordinaire qui s’est tenue pour cette copropriété${cloture ? `, ainsi que ${clotureDite}` : ''}`;
+  if (cle === 'proprietaire_derniere') {
+    const coloc = d.locataires.length > 1;
+    const qui = d.locataires.length === 0 ? 'votre locataire' : `${coloc ? 'vos locataires' : 'votre locataire'} ${liste(d.locataires)}`;
+    return {
+      objet,
+      texte: [
+        `Suite au départ de ${qui} le ${dateFr(d.dateSortie)}, nous avons conservé 20 % de ${coloc ? 'leur' : 'son'} dépôt de garantie, dans l’attente de l’approbation des comptes par l’assemblée générale ${copro}.`,
+        `Pourriez-vous nous communiquer ${derniere} ? Si vous avez connaissance de la date de la prochaine assemblée générale ordinaire, merci de nous l’indiquer également.`,
+        'Cela nous permettra de procéder à la régularisation et à la restitution du solde dans les délais.',
+        'Merci par avance.',
+      ].join('\n\n'),
+    };
+  }
+  const demandeSyndic = [
+    `Nous sommes le cabinet CRITERIMMO, gestionnaire ${lotsDits(d)}, pour le compte ${clients}, ${plusieurs ? 'copropriétaires' : 'copropriétaire'} ${copro}, dont vous êtes le syndic.`,
+    `Afin de finaliser la restitution du solde du dépôt de garantie de ${plusieurs ? 'leur' : 'son'} ancien locataire, nous avons besoin de connaître ${derniere}.`,
+    'Avez-vous par ailleurs connaissance de la date de la prochaine assemblée générale ordinaire ? Si oui, pourriez-vous nous l’indiquer ?',
+  ];
+  const copie = cle === 'syndic_copie_derniere' && p.length > 0
+    ? [plusieurs ? `${liste(p)}, propriétaires, sont en copie de ce mail.` : `${p[0]}, propriétaire, est en copie de ce mail.`] : [];
+  return { objet, texte: [...demandeSyndic, ...copie, 'Nous vous remercions par avance et restons à votre disposition.'].join('\n\n') };
+}
+
 /**
  * Les destinataires sélectionnés d'office par un modèle — UN ENVOI PAR ÉLÉMENT : a. le syndic ; b. le ou les propriétaires ; c. le syndic, le ou les
  * propriétaires en copie ; d. chaque locataire seul (un mail par locataire, même en colocation ; un locataire sans adresse : un module à compléter). PUR.
  */
 export function destinatairesModeleVingt(cle: CleModeleVingt, s: { syndics: readonly string[]; proprietaires: readonly string[]; locataires: readonly (readonly string[])[] }):
   { a: string[]; cc: string[]; locataire: number | null }[] {
-  if (cle === 'syndic') return [{ a: [...s.syndics], cc: [], locataire: null }];
-  if (cle === 'proprietaire') return [{ a: [...s.proprietaires], cc: [], locataire: null }];
-  if (cle === 'syndic_copie') return [{ a: [...s.syndics], cc: [...s.proprietaires], locataire: null }];
+  // 🔴🔴 (Arno, 15/12/2026) les modèles « dernière AGO » : les mêmes destinataires que leurs pendants « prochaine AGO »
+  if (cle === 'syndic' || cle === 'syndic_derniere') return [{ a: [...s.syndics], cc: [], locataire: null }];
+  if (cle === 'proprietaire' || cle === 'proprietaire_derniere') return [{ a: [...s.proprietaires], cc: [], locataire: null }];
+  if (cle === 'syndic_copie' || cle === 'syndic_copie_derniere') return [{ a: [...s.syndics], cc: [...s.proprietaires], locataire: null }];
   const locs = s.locataires.length === 0 ? [[]] : s.locataires;
   return locs.map((ad, i) => ({ a: ad.length > 0 ? [ad[0]] : [], cc: [], locataire: s.locataires.length === 0 ? null : i }));
 }

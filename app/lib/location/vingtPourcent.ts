@@ -127,7 +127,9 @@ export interface LigneVingtPourcent {
   dateSortie: string;
   valideLe: string;
   /** `nom` (🔴 25/11/2026) : le nom de la copropriété (fiche), distinct de `libelle` (l'immeuble) ; absent : non lu */
-  copropriete: { id: number | null; libelle: string; aRattacher: boolean; nom?: string | null } | null;
+  copropriete: { id: number | null; libelle: string; aRattacher: boolean; nom?: string | null;
+    /** 🔴🔴 (Arno, 15/12/2026, 15h29) l'adresse de la copropriété (son libellé, son code postal, sa commune) : les modèles « dernière AGO » la reprennent */
+    adresse?: string | null } | null;
   arrete: ArreteComptes | null;
   suivi: SuiviVingt;
   /** 🔴 (24/11/2026) la clé de sa copropriété (ou de son immeuble, ou du bien) — la même que celle de « Dates / copropriétés manquantes » ; absente : déduite */
