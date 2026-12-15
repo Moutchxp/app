@@ -1564,6 +1564,44 @@ travail des relèves effectives toutes les minutes. »
   maintenant » : à toute heure. Les lignes de tour gardent leur format (le relevé de nuit et le suivi les lisent).
 - Contrôles : § 6 (« Contrôles du 15/12 »).
 
+### 15/12/2026, matin — « Honoraires d'agence » : les deux comptes obligatoires ; « Ventilation versement honoraires » au Suivi du mois (Location, recette)
+
+Arno, mot pour mot : « dans l'écran [Nouveau locataire › Conditions d'entrée › Honoraires d'agence], on détermine par quel compte les honoraires de
+location arrivent dans notre société. J'aimerais que tu vérifies que la sélection soit obligatoire pour les 2 questions, et ensuite de faire un résumé du
+mois catégorie par catégorie : la distinction entre "Compte bancaire transaction" et "Compte bancaire gestion", pas entre locataire et propriétaire. Une
+ligne de chaque catégorie avec le cumul du mois en cours, que l'on peut déployer pour avoir le détail du cumul. Intègre ce nouveau tableau en dessous du
+tableau "Location du mois" de la page Suivi du mois (il reste de la place). Ce bloc s'intitule "Ventilation versement honoraires". »
+
+- **Étape 0 (lecture seule, recette ; `.captures/ventilation-honoraires/0-etape0-lecture-seule.sortie.txt`)** : les deux choix vivent dans les conditions
+  d'entrée du bail (`gestion_location_conditions_entree.honoraires_locataire` / `_proprietaire`, **NOT NULL + CHECK depuis la 391**) ; « Nouveau
+  locataire » les exige à l'écran (« Reste à renseigner », Enregistrer inactif) et au serveur (`verifierConditions`), le Dossier de location aussi (un
+  dossier AVEC conditions ne peut pas les vider). **0 jeu de conditions sans l'un des deux.** Ce qui en manque : les dossiers SANS conditions d'entrée du
+  tout — **835 lignes du Suivi sur 843 en recette** (415 de baux sans conditions, 420 reprises du fichier sans bail ; seules les 8 lignes saisies de
+  novembre 2026 ont leurs deux choix). Les chemins qui laissaient naître une ligne sans eux : le suivi commercial d'un bail sans conditions (fiche du
+  locataire) ; l'import de l'historique (le fichier ne les porte pas). Chiffres de la RECETTE (sa dernière ligne date du 30/11) : la production n'a pas
+  été lue (lot « recette uniquement »).
+- **`f38da083`** — (point 1) ① une NOUVELLE ligne « Bail » / « Avenant » ne naît plus d'un bail sans conditions d'entrée : refus du serveur
+  (`enregistrerActiviteBail`, lu avant toute écriture), « Reste à renseigner » dans la fiche du locataire (Location) ; sauf quand les conditions
+  s'enregistrent dans le même geste (`conditionsEnCreation`, fiche du locataire : le suivi passe avant elles) ; ni le « Mandat de gestion seul », ni
+  une mise à jour, ni une ligne importée reliée. ② Dossier de location d'un dossier SANS conditions : ses deux comptes se renseignent SEULS au bloc 3
+  (mêmes pilules que « Nouveau locataire », aucun défaut), exigés à l'enregistrement d'une modification (écran : « Reste à renseigner » dans la barre du
+  bas ; serveur : refus) ; rien n'est exigé ni signalé à l'ouverture ; la « Fiche locataire » ne les exige pas (ses conditions, à créer, les portent).
+  ③ **Migration 564** (additive, **appliquée en recette** après contrôle de `current_database()`) : `gestion_location_activite.compte_honoraires_locataire`
+  / `_proprietaire`, facultatives, pour ces seuls dossiers — les conditions restent la source. ④ « Reste à renseigner » dit « compte bancaire transaction
+  ou compte bancaire gestion » (avant : « compte agence »). Épreuve de bout en bout, seule : `comptesHonorairesDossier.itest.ts` **7/7** (recette,
+  transaction annulée, aucune trace : 0 ligne de journal, 0 compte écrit). Captures : `.captures/ventilation-honoraires/2-*`.
+- **`c49bfc52`** — (point 2) le bloc « Ventilation versement honoraires » du Résumé du mois : **colonne de gauche, sous « CA par statut du bien »** (là
+  où il restait de la place ; « Locations du mois » est une liste pleine largeur), même carte et même tableau ; Compte · Dossiers · CA HT (TTC) · Part ;
+  « Compte bancaire transaction », « Compte bancaire gestion », « Compte non renseigné » seulement s'il a des montants, Total. Les honoraires du locataire
+  vont sur son compte, ceux du propriétaire sur le sien (un dossier mixte compte dans les deux lignes ; une part à 0 € sur aucune). Mêmes dossiers et
+  montants que « Locations du mois » : le Total est le sien, en HT et en TTC (TTC : propriétaire × 1,20 au centime, locataire = TTC de la ligne − celui du
+  propriétaire). Chaque ligne se déplie (▸ / ▾) : bien, locataire, propriétaire, la ou les parts, le montant, « Dossier de location » (ou « Voir la
+  ligne » pour une ligne sans bail). Unité HT/TTC de la page ; replié à chaque mois ; absent du Suivi annuel. Module pur `ventilationHonoraires.ts`,
+  comptes lus par `lireActivites` (`comptesHonoraires` : conditions, sinon ligne 564). Captures (dont une SIMULATION d'un dossier mixte par lecture
+  remplacée au vol — aucun dossier mixte en recette) : `.captures/ventilation-honoraires/3-*`, `3b-*`.
+- **À savoir** : en recette, toute l'activité d'avant novembre 2026 tombe en « Compte non renseigné » (pas de conditions d'entrée) ; elle se renseigne
+  dossier par dossier quand on enregistre son Dossier de location. Les lignes reprises sans bail n'ont pas de Dossier de location : elles y restent.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1925,17 +1963,18 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (nuit du 14 au 15/12/2026)
+### Dépôt (15/12/2026, fin de matinée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`9d085023`** (le lien fermé se dit tel, 563), **`4fc4412b`** (la cause :
-  la demande n'est plus close sans réponse), `ec7fa648` (passation), **`29f5f786`** (B, rythme de nuit), **`9613f468`** (A, complément), `ddf0e626`
-  (passation), **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`c49bfc52`** (la ventilation des honoraires par compte), **`f38da083`**
+  (les deux comptes obligatoires, 564), `9a49c1f2` (passation), **`9d085023`** (le lien fermé se dit tel, 563), **`4fc4412b`** (la cause : la demande
+  n'est plus close sans réponse), `ec7fa648` (passation), **`29f5f786`** (B, rythme de nuit), **`9613f468`** (A, complément), `ddf0e626` (passation),
+  **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **9 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023` et ce
-  fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations **561, 562 et 563** comprises (la production
-  est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+- Soit **12 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+  `9a49c1f2`, `f38da083`, `c49bfc52` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations
+  **561, 562, 563 et 564** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2277,10 +2316,28 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   `reclassementSansReponse.itest.ts` **4/4** (recette, transaction annulée, `db/client` redirigé : une transaction de l'application = un point de
   sauvegarde, tout BEGIN/COMMIT refusé) — rouge sur l'ancien code. Les itests du complément qui écrivent en base n'ont pas été lancés : aucun n'utilise le
   décompte ni les AGO (règle inchangée pour eux).
-- `9d085023` : `npm test` vert : ****2 193 fichiers, 32 036 réussis**, 21 ignorés** ; 0 erreur de type. `pagePublique.test.ts` (+3), `echecsEnvoi.test.ts` (+1) ; intégration, seules :
+- `9d085023` : `npm test` vert : **2 193 fichiers, 32 036 réussis**, 21 ignorés ; 0 erreur de type. `pagePublique.test.ts` (+3), `echecsEnvoi.test.ts` (+1) ; intégration, seules :
   `reclassementSansReponse.itest.ts` + `envoiProprietaire.itest.ts` **11/11** (rôle `svav_complement`, fonctions 563). 563 appliquée en recette (garde
   `current_database()`). Pages capturées (390 px clair/sombre, 1280 px) : aucun débordement.
-- `npm run verif:build` : ****VERT** (Turbopack 52 s, webpack 78 s ; migrations sur base vide : 552 appliquées, **561, 562, 563 rejouées sans erreur** — `.captures/verif-build/2026-12-15-0020-*`)** ; `/admin/login` ****200**, ni « Build Error » ni « Module not found »**. Aucune écriture en production, aucune commande ssh.
+- `npm run verif:build` : **VERT** (Turbopack 52 s, webpack 78 s ; migrations sur base vide : 552 appliquées, **561, 562, 563 rejouées sans erreur** —
+  `.captures/verif-build/2026-12-15-0020-*`) ; `/admin/login` **200**, ni « Build Error » ni « Module not found ». Aucune écriture en production, aucune
+  commande ssh.
+
+### Contrôles du 15/12, matin (`f38da083` : les deux comptes ; `c49bfc52` : la ventilation)
+
+- `f38da083` : `npm test` vert (typage compris) : **2 193 fichiers, 32 054 réussis**, 21 ignorés. Épreuves : écran de « Nouveau locataire » (chaque compte
+  manque seul, rien ne part), Dossier de location (+5 : dossier sans conditions, deux choix sans défaut, « Reste à renseigner », refus, envoi des deux
+  comptes ; dossier avec conditions inchangé ; mandat de gestion seul ; base sans 564), fiche du locataire (+2), règle pure (+5), serveur simulé (+3 :
+  ligne refusée sans conditions, acceptée avec `conditionsEnCreation`, mandat de gestion seul) ; intégration, seule : `comptesHonorairesDossier.itest.ts`
+  **7/7** (recette, transaction annulée, aucune trace). À l'écran (lecture seule, aucune requête d'écriture) : `2-point1-dossier.sortie.txt`, 12 OK.
+- `c49bfc52` : `npm test` vert (typage compris) : **2 195 fichiers, 32 075 réussis**, 21 ignorés. Épreuves : `ventilationHonoraires.test.ts` (8),
+  `VentilationHonoraires.test.tsx` (9, sur la vraie feuille du mois : place, Total = « Locations du mois » en HT et TTC, dépliage, lien, unité, repli à
+  chaque mois, absent du Suivi annuel), lecture des comptes (+2), colonne de gauche (épreuve du Résumé mise à jour : un 6e encadré, décision d'Arno).
+  À l'écran (recette, lecture seule) : `3-ventilation-ecran.sortie.txt` (32 OK : novembre, septembre « non renseigné », HT puis TTC, 1280 et 390 px,
+  clair et sombre, aucun débordement) et `3b-simulation-dossier-mixte.sortie.txt` (8 OK).
+- `npm run verif:build` **VERT** (Turbopack 53 s, webpack 78 s ; migrations sur base vide : 553 appliquées, **562, 563, 564 rejouées sans erreur** —
+  `.captures/verif-build/2026-12-15-1034-*`) ; `/admin/login` **200**, ni « Build Error » ni « Module not found ». Aucune écriture en production, aucune
+  commande ssh.
 
 ### Prochaine action immédiate
 
@@ -2288,8 +2345,8 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
 - **⚠️ En production, d'ici là : aucune demande de complément qui ne porte QUE le décompte et/ou les AGO** — la minuterie la clôt dans les 5 minutes
   (la cause, § 3) ; dans une demande mêlée, ces rubriques passent « complétées par l'agence » dès la première passe.
 - **Une mise en production à décider par Arno** : `668bf3cc` (veille à une connexion), `9613f468` (complément, migration **561**), `29f5f786` (rythme de
-  nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**) — migrations additives, aucun réglage
-  serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
+  nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**), `f38da083` (les deux comptes
+  obligatoires, migration **564**), `c49bfc52` (la ventilation, sans migration) — migrations additives, aucun réglage serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
   (le décompte) depuis la fiche du bien (lot 27) — rien à remettre en état (§ 3, A3).
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
   nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
