@@ -39,6 +39,7 @@ import { mailVingtDuContexte } from '../location/MailVingtPourcent';
 import { API_PREAVIS_GESTION, usePreavisEnAlerte } from '../location/preavisSynchro';
 import { usePastillesVingt } from '../location/BoutonVingtPourcent';
 import { ValeursProprietaireFiche } from '../location/ComplementsProprietaireFiche';
+import { ContexteDroitLocation } from '../location/EnvoiAdhocMonga';
 import { EcranEntretiens, useBoutonEntretiens } from '../location/Entretiens';
 import { CONFIG_ASSURANCE_LOCATAIRE, CONFIG_ASSURANCE_PNO, CONFIG_TAXE_FONCIERE, configDuSuivi } from '../../../../lib/suivis/configSuivis';
 /* 🔴 LOT GESTION-TACHES-PAGE — la pastille du raccourci « Tâches » : les tâches d'aujourd'hui, ni faites ni annulées. */
@@ -1735,6 +1736,8 @@ export function GestionVue({ intro, location = false }: {
            propriétaire » ; seulement pour un compte qui a le droit Location (la lecture est réservée à ce droit). Toujours posée (aucun bien : aucune
            lecture), pour que l'annuaire garde le même arbre d'une fiche à l'autre. */
         <ValeursProprietaireFiche lotId={location && etatUrl.fiche?.sorte === 'lot' ? etatUrl.fiche.id : null}>
+        {/* 🔴🔴 (Arno, 15/12/2026, 23h52) le droit Location du compte : sans lui, la lecture des baux en cours (le lien ADHOC & MONGA) n'est pas faite */}
+        <ContexteDroitLocation.Provider value={location}>
         <Annuaire
           /* 🔴🔴 LOT REPONDRE-DEPUIS-HISTORIQUE-DU-BIEN — le contexte d'écriture, lu une seule fois pour tout
              l'écran (`/api/admin/gestion/redaction`, au montage), descend jusqu'au bloc « Historique du bien ».
@@ -1787,6 +1790,7 @@ export function GestionVue({ intro, location = false }: {
               aller({ ecran: 'boite', etiquette: ETIQUETTE_RECEPTION, filOuvert: null });
             }
             : undefined} />
+        </ContexteDroitLocation.Provider>
         </ValeursProprietaireFiche>
       ) : ecran === 'boite' ? (
                 boiteAvec()

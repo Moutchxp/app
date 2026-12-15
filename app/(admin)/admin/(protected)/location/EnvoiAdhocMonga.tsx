@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ModaleEnvois } from './ConfirmationEnvois';
 import { PastilleBloc } from '../_composants/PastilleBloc';
@@ -309,8 +309,16 @@ export interface BailEnCoursDuBien { bailId: number; entree: string | null; dern
  * propriétaire de la Gestion) et la fiche du bien n'affichent le bouton discret que s'il y en a un. Une lecture refusée (compte
  * sans le droit « Location ») ou en échec : aucun bouton, rien d'autre ne change.
  */
+/**
+ * 🔴🔴 (Arno, 15/12/2026, 23h52) LE DROIT LOCATION DU COMPTE, là où l'annuaire est montré : la Gestion le pose (`GestionVue`, le droit de la session) ;
+ * ailleurs (les pages de la Location, gardées par ce droit) il vaut « oui », comme avant. Sans lui, la lecture des baux en cours n'est pas faite (elle était
+ * refusée : deux 403 à chaque fiche de bien ouverte par un compte Gestion sans Location) ; le lien « Envoyer à ADHOC & MONGA » ne s'y affichait déjà pas.
+ */
+export const ContexteDroitLocation = createContext<boolean>(true);
+
 export function useBauxEnCoursDesBiens(lotIds: readonly number[]): Record<string, BailEnCoursDuBien> {
-  const cle = [...new Set(lotIds.filter((x) => Number.isSafeInteger(x) && x > 0))].sort((a, b) => a - b).join(',');
+  const droitLocation = useContext(ContexteDroitLocation);
+  const cle = !droitLocation ? '' : [...new Set(lotIds.filter((x) => Number.isSafeInteger(x) && x > 0))].sort((a, b) => a - b).join(',');
   const [baux, setBaux] = useState<Record<string, BailEnCoursDuBien>>({});
   useEffect(() => {
     if (cle === '') { setBaux({}); return; }
