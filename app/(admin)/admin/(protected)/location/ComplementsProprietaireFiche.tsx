@@ -238,6 +238,7 @@ export const CSS_COMMENTAIRES_PROPRIETAIRE = `
 .cpc-lien{margin:0;font-size:.9rem}
 .cpc-valeur-validee{display:inline-flex;flex-direction:column;gap:2px;padding-left:8px;border-left:4px solid var(--color-svv-green-ink)}
 .cpc-pastille-validee{align-self:flex-start;padding:1px 8px;border-radius:999px;background:var(--color-svv-green-ink);color:var(--color-svv-bg);font-size:.75rem;font-weight:800}
+.cpc-valeur-validee .rte-badge,.cpc-valeur-refusee .rte-badge{align-self:flex-start}
 .cpc-valeur-validee-texte{color:var(--color-svv-green-ink);font-weight:800}
 .cpc-valeur-validee small{color:var(--color-svv-green-ink);font-size:.78rem;font-weight:600}
 .cpc-valeur-refusee{display:inline-flex;flex-direction:column;gap:2px;color:var(--color-svv-muted)}

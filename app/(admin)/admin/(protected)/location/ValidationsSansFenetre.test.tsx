@@ -118,6 +118,10 @@ describe('la ligne dépliée de la fiche du bien', () => {
     expect(fenetreHote()).toBeNull();
     expect($('[data-propose-fiche="surfaceCarrezM2"] [data-retour-enregistre="surfaceCarrezM2"]')?.textContent).toBe(MOT_ENREGISTRE);
     expect($('[data-annonce-enregistre]')!.textContent).toBe('Enregistré : « Surface Carrez/Boutin (m²) » validé.');
+    // vu à l'écran (16/12/2026) : dans la colonne de la valeur (une colonne flex), le badge s'étirait sur toute la largeur — il garde sa taille de pastille
+    const badge = $('[data-retour-enregistre="surfaceCarrezM2"]')!;
+    expect(badge.closest('.cpc-valeur-validee')).not.toBeNull();
+    expect(getComputedStyle(badge).alignSelf).toBe('flex-start');
   });
 });
 
