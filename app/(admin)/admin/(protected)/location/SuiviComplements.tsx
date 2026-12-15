@@ -124,6 +124,19 @@ export function SuiviComplements() {
   // les catégories : repliées par défaut ; la ligne du lien du mail ouvre la sienne ; une recherche ouvre celles qui ont un résultat
   const [categoriesOuvertes, setCategoriesOuvertes] = useState<Partial<Record<CategorieSuivi, boolean>>>({});
   const [demandeDuLien, setDemandeDuLien] = useState<number | null>(null);
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, 14h10) « lorsque l'on efface toutes les lettres, il faut que toutes les lignes de catégorie en dessous reprennent leur statut en une
+   * seule ligne (non déployées). […] il faut rechercher dans toutes les catégories du dessous, pas seulement dans la catégorie En attente » : chaque changement
+   * de la recherche rend aux catégories leur état DE RECHERCHE — dépliées si elles ont un résultat, repliées sinon (un geste fait pendant une recherche ne vaut
+   * que jusqu'à la lettre suivante) ; vidée, lettre à lettre ou par la croix : toutes repliées sur une ligne.
+   */
+  const changerTexte = (v: string): void => {
+    setTexte(v);
+    const f = normaliserRecherche(v);
+    if (f === filtre) return;
+    setCategoriesOuvertes({});
+    if (f === '') setDemandeDuLien(null);
+  };
   const [versNouvelle, setVersNouvelle] = useState(false);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -192,9 +205,9 @@ export function SuiviComplements() {
       {suivi !== null && suivi.disponible && (
         <>
           <div className="vgp-recherche" role="search">
-            <input value={texte} onChange={(e) => setTexte(e.target.value)} placeholder="Chercher un propriétaire, un bien, une adresse, un e-mail" aria-label="Rechercher"
+            <input value={texte} onChange={(e) => changerTexte(e.target.value)} placeholder="Chercher un propriétaire, un bien, une adresse, un e-mail" aria-label="Rechercher"
               autoComplete="off" data-cpls-recherche />
-            {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setTexte('')} aria-label="Effacer la recherche">×</button>}
+            {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => changerTexte('')} aria-label="Effacer la recherche">×</button>}
           </div>
           {filtre !== '' && suivi.demandes.length === 0 && <p className="vgp-aucun-resultat" data-cpls-aucun-resultat>Aucune demande pour cette recherche.</p>}
           {nouvelles.length > 1 && (
@@ -219,7 +232,12 @@ export function SuiviComplements() {
                 {c.cle === 'annulees' && <div className="cpls-separation" role="separator" aria-label="Rappels arrêtés par le propriétaire" data-cpls-separation><span>Rappels arrêtés par le propriétaire</span></div>}
                 <BlocCategorieSuivi key={c.cle} classes={`cpls-cat cpls-cat--${c.cle} vgp-teinte vgp-teinte--${c.teinte}`} titre={c.titre} compteur={lignes.length}
                   ton={nNouvelles > 0 ? 'rouge' : null} ouvert={estOuverte(c.cle, lignes)}
-                  onBasculer={(o) => setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }))}
+                  onBasculer={(o) => {
+                    // 🔴🔴 (Arno, 15/12/2026, 14h10) le navigateur annonce AUSSI les ouvertures et fermetures que la recherche provoque : seul un geste de
+                    //    l'utilisateur (un état autre que celui que l'écran vient de poser) est retenu — sinon la recherche suivante ne déplierait plus rien
+                    if (o === estOuverte(c.cle, lignes)) return;
+                    setCategoriesOuvertes((x) => (x[c.cle] === o ? x : { ...x, [c.cle]: o }));
+                  }}
                   donnees={{ 'data-cpls-categorie': c.cle, 'data-cpls-nombre': lignes.length }}
                   enTete={(nValider > 0 || nNouvelles > 0 || nOff > 0) && (
                     <span className="vgp-capsules" data-cpls-badges>

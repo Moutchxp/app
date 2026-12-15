@@ -623,3 +623,59 @@ describe('🔴🔴 (Arno, 15/12/2026) le décompte envoyé aux destinataires ré
     expect($('[data-cpls-detail="7"] [data-cpls-envoi-decompte]')).toBeNull();
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, 14h10) « lorsque l'on efface toutes les lettres, il faut que toutes les lignes de catégorie en dessous reprennent leur statut en une seule
+   ligne (non déployées). Et je rappelle que lorsque l'on fait une recherche via ce moteur, il faut rechercher dans toutes les catégories du dessous, pas seulement
+   dans la catégorie En attente comme aujourd'hui. » LA CAUSE : le navigateur annonce (« toggle ») aussi les ouvertures que la recherche provoque ; l'écran les
+   prenait pour des gestes et les figeait. Ici le navigateur simulé les annonce comme le vrai (`annoncer`). */
+describe('🔴🔴 (Arno, 15/12/2026, 14h10) les catégories suivent la recherche : dépliées où il y a un résultat, toutes repliées quand elle est vidée', () => {
+  const taper = async (i: HTMLInputElement, valeur: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, valeur); i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await calmer();
+  };
+  const details = () => [...container.querySelectorAll('[data-cpls-categorie] details')] as HTMLDetailsElement[];
+  const etat = () => Object.fromEntries([...container.querySelectorAll('[data-cpls-categorie]')].map((b) => [(b as HTMLElement).dataset.cplsCategorie, (b.querySelector('details') as HTMLDetailsElement).open]));
+  /** Ce que fait le vrai navigateur après chaque ouverture ou fermeture d'un repli : il l'annonce, que la cause soit un geste ou la recherche. */
+  const annoncer = async () => { await act(async () => { for (const d of details()) d.dispatchEvent(new Event('toggle')); }); await calmer(); };
+  const TOUTES_REPLIEES = { en_attente: false, retour_partiel: false, completee: false, classees: false, annulees: false };
+  beforeEach(() => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 4, en_attente: 1, retour_partiel: 1, completee: 0, arretee: 0, classee: 1, a_valider: 0, a_traiter: 2 },
+        demandes: [demande(1, 'en_attente', { proprietaire: 'Hélène MARTIN', email: 'helene.martin@exemple.test', adresse: '12 rue de l’Église, 92400 COURBEVOIE', lotId: 436 }),
+          demande(3, 'retour_partiel', { proprietaire: 'Zoé LÉGER', email: 'zoe@exemple.test', adresse: '8 avenue Foch, 75016 PARIS', lotId: 77 }),
+          demande(4, 'classee', { proprietaire: 'Hélène DURAND', email: 'h.durand@exemple.test', adresse: '5 rue Haute, 92400 COURBEVOIE', lotId: 78, classementMotif: 'Vendu' })] });
+    }) as unknown as typeof fetch;
+  });
+
+  it('TOUTES les catégories : « Classées définitivement » aussi se déplie ; le focus reste ; effacé lettre à lettre : toutes repliées sur une ligne', async () => {
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    expect(etat()).toEqual(TOUTES_REPLIEES);
+    const i = $('[data-cpls-recherche]') as HTMLInputElement;
+    await act(async () => { i.focus(); });
+    for (const v of ['h', 'he', 'hel', 'hele', 'helen', 'helene']) { await taper(i, v); await annoncer(); expect(document.activeElement, v).toBe(i); }
+    expect(etat()).toEqual({ en_attente: true, retour_partiel: false, completee: false, classees: true, annulees: false });
+    for (const v of ['helen', 'hele', 'hel', 'he', 'h', '']) { await taper(i, v); await annoncer(); expect(document.activeElement, v).toBe(i); }
+    expect(etat()).toEqual(TOUTES_REPLIEES);
+    // une nouvelle recherche : les catégories qui ont un résultat se déplient de nouveau (rien n'a été figé)
+    await taper(i, 'zoe'); await annoncer();
+    expect(etat()).toEqual({ ...TOUTES_REPLIEES, retour_partiel: true });
+  });
+
+  it('la croix : toutes repliées ; un geste fait pendant la recherche ne vaut que jusqu’à la lettre suivante', async () => {
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    const i = $('[data-cpls-recherche]') as HTMLInputElement;
+    await taper(i, 'courbevoie'); await annoncer();
+    expect(etat()).toEqual({ ...TOUTES_REPLIEES, en_attente: true, classees: true });
+    // l'utilisateur ouvre « Retour partiel » (sans résultat) : elle reste ouverte…
+    const rp = container.querySelector('[data-cpls-categorie="retour_partiel"] details') as HTMLDetailsElement;
+    await act(async () => { rp.open = true; rp.dispatchEvent(new Event('toggle')); }); await calmer();
+    expect(etat().retour_partiel).toBe(true);
+    // … jusqu'à la lettre suivante
+    await taper(i, 'courbevoi'); await annoncer();
+    expect(etat()).toEqual({ ...TOUTES_REPLIEES, en_attente: true, classees: true });
+    await clic($('.vgp-recherche-effacer')); await annoncer();
+    expect([i.value, etat()]).toEqual(['', TOUTES_REPLIEES]);
+  });
+});
