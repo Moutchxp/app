@@ -45,7 +45,8 @@ describe('la fiche du bien', () => {
     await act(async () => { (carrez().querySelector('[data-valider-fiche]') as HTMLButtonElement).click(); });
     await calmer();
     expect(posts.at(-1)).toEqual({ action: 'valider', demandeId: 7, cle: 'surfaceCarrezM2' });
-    expect(carrez().querySelector('[data-etat="valide"]')?.textContent).toBe('✓ Validé✓ 41,8Validé le 05/12/2026 par Arno Jorel');
+    // 🔴🔴 (Arno, 15/12/2026, 23h52) juste après « Valider » : « ✓ Enregistré » près de la valeur (plus de fenêtre « Modification enregistrée »)
+    expect(carrez().querySelector('[data-etat="valide"]')?.textContent).toBe('✓ Validé✓ 41,8Validé le 05/12/2026 par Arno Jorel✓ Enregistré');
   });
   it('hors de la fiche de la Location (sans la lecture) : aucun marquage', async () => {
     await act(async () => { root.render(createElement('dd', null, 'x', createElement(MarqueProprietaire, { libelle: 'Copropriété' }))); });

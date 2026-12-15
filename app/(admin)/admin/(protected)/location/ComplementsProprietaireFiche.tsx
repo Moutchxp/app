@@ -1,9 +1,10 @@
 'use client';
 
-import { descripteur, intituleAdresse } from '../../../../lib/location/complement/catalogue';
+import { descripteur, intituleAdresse, libelleComplet } from '../../../../lib/location/complement/catalogue';
 import { createContext, useContext, useId, useState } from 'react';
 import type { CommentaireProprietaire, ProposeFiche } from '../../../../lib/location/complement/suiviRepo';
 import { API_COMPLEMENT, useLectureComplement } from './complementFormulaire';
+import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre, type RetourEnregistre } from './RetourEnregistre';
 
 /**
  * ══ 🔴🔴 LES VALEURS ET LES COMMENTAIRES DU PROPRIÉTAIRE SUR LA FICHE DU BIEN (Arno, 05/12/2026) ═════════════════════════════════════════════════
@@ -42,7 +43,9 @@ export const LIBELLE_SUR_FICHE: Record<string, string> = {
 
 type Lu = { proposes: ProposeFiche[]; commentaires: (CommentaireProprietaire & { proprietaire: string })[] };
 type ActionFiche = 'valider' | 'refuser';
-const ContexteValeurs = createContext<{ lu: Lu | null; agir: (action: ActionFiche, demandeId: number, cle: string | null) => Promise<void>; enCours: boolean } | null>(null);
+const ContexteValeurs = createContext<{ lu: Lu | null; agir: (action: ActionFiche, demandeId: number, cle: string | null) => Promise<void>; enCours: boolean;
+  /** 🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » après « Valider » / « Refuser » / « Tout valider » : la rubrique (ou « tout »), le temps qu'il s'efface */
+  retour?: RetourEnregistre | null } | null>(null);
 
 /**
  * La lecture partagée par le bloc « Caractéristiques » (lignes vertes, cartouche, dernière ligne) et les champs de la fiche (UNE lecture ; un geste relit tout).
@@ -55,28 +58,33 @@ export function ValeursProprietaireFiche({ lotId, children }: { lotId: number | 
   const lu = etat.etat === 'ok' ? etat.data : null;
   const [enCours, setEnCours] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
+  // 🔴🔴 (Arno, 15/12/2026, 23h52) plus de fenêtre « Modification enregistrée » : « ✓ Enregistré » près de la valeur, qui disparaît seul, et son annonce
+  const { retour, annonce, signaler } = useRetourEnregistre();
   const agir = async (action: ActionFiche, demandeId: number, cle: string | null): Promise<void> => {
     setEnCours(true); setMotif(null);
     try {
-      const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, demandeId, cle: cle ?? '' }) });
+      const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { ...ENTETES_CONFIRMATION_PROPRE }, body: JSON.stringify({ action, demandeId, cle: cle ?? '' }) });
       const d = (await r.json()) as { etat?: string; motif?: string; data?: { refus?: { cle: string; motif: string }[] } };
       if (d.etat !== 'ok') setMotif(d.motif ?? 'Refusé.');
       else {
         // 🔴 (05/12/2026) une valeur que la fiche refuse reste « À valider » : le motif est dit
         if ((d.data?.refus ?? []).length > 0) setMotif((d.data?.refus ?? []).map((x) => x.motif).join(' · '));
+        const libelle = cle === null ? null : lu?.proposes.find((p) => p.cle === cle)?.libelle ?? libelleComplet(cle);
+        signaler(cle ?? 'tout', libelle === null ? 'Enregistré : les informations reçues sont validées.' : `Enregistré : « ${libelle} » ${action === 'refuser' ? 'refusé' : 'validé'}.`);
         rafraichir();
       }
     } catch { setMotif('Le serveur n’a pas répondu : rien n’a été modifié.'); } finally { setEnCours(false); }
   };
   return (
-    <ContexteValeurs.Provider value={{ lu, agir, enCours }}>
+    <ContexteValeurs.Provider value={{ lu, agir, enCours, retour }}>
       {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
       {etat.etat === 'erreur' && (
         <p className="cpc-erreur" role="status" data-complements-fiche-erreur={etat.session ? 'session' : 'lecture'}>Compléments du propriétaire : {etat.message}{' '}
           {etat.session ? <a href="/admin/login">Se reconnecter</a> : <button type="button" className="cpc-reessayer" onClick={reessayer}>Réessayer</button>}</p>
       )}
       {children}
-      <style>{CSS_COMMENTAIRES_PROPRIETAIRE}</style>
+      <AnnonceEnregistre texte={annonce} />
+      <style>{CSS_COMMENTAIRES_PROPRIETAIRE + CSS_RETOUR_ENREGISTRE}</style>
     </ContexteValeurs.Provider>
   );
 }
@@ -88,12 +96,15 @@ export function ValeursProprietaireFiche({ lotId, children }: { lotId: number | 
 const etatFiche = (p: ProposeFiche): 'a_valider' | 'valide' | 'refuse' => (p.etat === 'refuse' ? 'refuse' : p.etat === 'recu' && p.prisEnCompte ? 'valide' : 'a_valider');
 function ValeurFiche({ p, c }: { p: ProposeFiche; c: NonNullable<React.ContextType<typeof ContexteValeurs>> }) {
   const e = etatFiche(p);
+  // 🔴🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » près de la valeur qui vient d'être validée ou refusée (il disparaît seul)
+  const badge = c.retour?.cle === p.cle ? <BadgeEnregistre cle={p.cle} /> : null;
   if (e === 'valide') {
     return (
       <span className="cpc-valeur-validee" data-valeur-proprietaire={p.cle} data-etat="valide">
         <span className="cpc-pastille-validee">✓ Validé</span>
         <span className="cpc-valeur-validee-texte"><span aria-hidden="true">✓ </span>{p.valeur ?? '—'}</span>
         <small>Validé le {jour(p.decideLe ?? null)}{p.decidePar ? ` par ${p.decidePar}` : ''}</small>
+        {badge}
       </span>
     );
   }
@@ -102,6 +113,7 @@ function ValeurFiche({ p, c }: { p: ProposeFiche; c: NonNullable<React.ContextTy
       <span className="cpc-valeur-refusee" data-valeur-proprietaire={p.cle} data-etat="refuse">
         <span className="cpc-barre">{p.valeur ?? '—'}</span>
         <small>Refusé le {jour(p.decideLe ?? null)}{p.decidePar ? ` par ${p.decidePar}` : ''}</small>
+        {badge}
       </span>
     );
   }
@@ -173,6 +185,8 @@ export function LigneComplementsProprietaire() {
           <button key={id} type="button" className="svv-btn svv-btn-primary gst-btn cpc-btn-valider" disabled={c.enCours} onClick={() => setConfirmer(id)}
             data-tout-valider-fiche={id}>Tout valider ({nombre(id)})</button>))}</p>
       )}
+      {/* 🔴 (15/12/2026, 23h52) « Tout valider » fait : « ✓ Enregistré » à sa place (le bouton est parti avec les valeurs à valider) */}
+      {c.retour?.cle === 'tout' && <p className="cpc-boutons"><BadgeEnregistre cle="tout" /></p>}
       {confirmer !== null && (
         <div className="cpc-confirmer" role="alertdialog" aria-label="Tout valider" data-confirmer-tout-valider>
           <p>Valider les {nombre(confirmer)} informations reçues ?</p>

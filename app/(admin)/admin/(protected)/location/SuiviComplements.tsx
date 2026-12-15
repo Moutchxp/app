@@ -23,6 +23,7 @@ import { AIDE_REDEMANDER, MOT_REDEMANDER, propositionRedemande } from '../../../
 import { CSS_VINGT_POURCENT } from './VingtPourcent';
 import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
 import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
+import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre } from './RetourEnregistre';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
@@ -100,9 +101,10 @@ export const aValider = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.s
 export const motifClassement = (d: Pick<DemandeSuivi, 'statut' | 'motifArret' | 'classementMotif'>): string | null =>
   d.statut === 'classee' ? (d.classementMotif ?? 'classée manuellement') : d.statut === 'arretee' ? (d.classementMotif ?? (d.motifArret !== null ? LIBELLE_ARRET[d.motifArret] ?? d.motifArret : 'arrêtée')) : null;
 
-async function geste(corps: Record<string, unknown>): Promise<string | null> {
+/** Un geste du suivi. `propre` (🔴 Arno, 15/12/2026, 23h52) : l'écran confirme lui-même (« ✓ Enregistré » près de la ligne) — aucune fenêtre de l'hôte. */
+async function geste(corps: Record<string, unknown>, propre = false): Promise<string | null> {
   try {
-    const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: propre ? { ...ENTETES_CONFIRMATION_PROPRE } : { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
     const d = (await r.json()) as { etat?: string; motif?: string; message?: string; data?: { valides?: string[]; refus?: { cle: string; motif: string }[] } };
     // 🔴 (05/12/2026) « Tout valider » partiel : ce que la fiche a refusé est DIT (la valeur reste « À valider »), jamais tu
     if (d.etat === 'ok' && (d.data?.refus ?? []).length > 0) {
@@ -180,7 +182,7 @@ export function SuiviComplements() {
     ?? ((filtre !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE + CSS_RETOUR_ENREGISTRE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
       {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : les demandes EN COURS seulement (En attente, Retour partiel, Retour complet) — ni les
@@ -503,14 +505,17 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
     setARedemander(p.cochees); setMessage(p.message); setRythmeRedemande(p.rythme); setPlafondRedemande(p.plafond);
     basculer('continuer');
   };
-  const agir = async (corps: Record<string, unknown>): Promise<void> => {
+  // 🔴🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » près de la ligne après « Valider », « Refuser », « Tout valider » (plus de fenêtre « Modification enregistrée »)
+  const { retour, annonce, signaler } = useRetourEnregistre();
+  /** Un geste ; `discret` : sans fenêtre de l'hôte, « ✓ Enregistré » sur `cle` (une rubrique, ou « tout ») et l'annonce `phrase`. */
+  const agir = async (corps: Record<string, unknown>, discret?: { cle: string; phrase: string }): Promise<void> => {
     setEnCours(true);
-    const m = await geste({ demandeId: d.id, ...corps });
+    const m = await geste({ demandeId: d.id, ...corps }, discret !== undefined);
     setEnCours(false);
     setMotif(m);
-    if (m === null) { setFenetre(null); setEnSaisie(null); setPanneau(null); onChange(); }
+    if (m === null) { setFenetre(null); setEnSaisie(null); setPanneau(null); onChange(); if (discret !== undefined) signaler(discret.cle, discret.phrase); }
     // un geste en partie fait (« Tout valider » : une valeur refusée par la fiche) : la liste se relit aussi, le motif reste affiché
-    else if (m.startsWith('Validé : ')) { setFenetre(null); onChange(); }
+    else if (m.startsWith('Validé : ')) { setFenetre(null); onChange(); if (discret !== undefined) signaler(discret.cle, discret.phrase); }
   };
   const cles = [...new Set([...d.champs.map((c) => c.cle), ...d.champsDemandes])].filter((c) => estEnvoyable(c));
   const aValiderN = nombreAValider(d);
@@ -717,10 +722,13 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
                                 <span className="cpls-ecart-texte"><span aria-hidden="true">⚠ </span>{phraseEcart(c.ecart)}</span>
                                 {c.ecart.decision === null && e === 'a_valider' ? (
                                   <span className="cpls-gestes cpls-ecart-gestes">
+                                    {/* 🔴 (15/12/2026, 23h52) la validation d'une date d'AGO modifiée : le même retour discret que « Valider » */}
                                     <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours}
-                                      onClick={() => void agir({ action: 'ecart', cle: c.cle, decision: 'confirmer' })} data-cpls-ecart-confirmer={c.cle}>{BOUTON_CONFIRMER_ECART}</button>
+                                      onClick={() => void agir({ action: 'ecart', cle: c.cle, decision: 'confirmer' }, { cle: c.cle, phrase: `Enregistré : « ${c.libelle} », nouvelle date confirmée.` })}
+                                      data-cpls-ecart-confirmer={c.cle}>{BOUTON_CONFIRMER_ECART}</button>
                                     <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours}
-                                      onClick={() => void agir({ action: 'ecart', cle: c.cle, decision: 'ignorer' })} data-cpls-ecart-ignorer={c.cle}>{BOUTON_IGNORER_ECART}</button>
+                                      onClick={() => void agir({ action: 'ecart', cle: c.cle, decision: 'ignorer' }, { cle: c.cle, phrase: `Enregistré : « ${c.libelle} », date enregistrée gardée.` })}
+                                      data-cpls-ecart-ignorer={c.cle}>{BOUTON_IGNORER_ECART}</button>
                                   </span>
                                 ) : <small className="cpls-ecart-decision" data-cpls-ecart-tranche>{phraseDecision(c.ecart)}</small>}
                               </span>
@@ -731,8 +739,10 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
                                 {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Retirer « Valider » des lignes en écart » : une date d'AGO modifiée se tranche par
                                     « Confirmer la nouvelle date » ou « Ignorer » */}
                                 {!(c.ecart !== null && c.ecart !== undefined && c.ecart.decision === null) && (
-                                  <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours} onClick={() => void agir({ action: 'valider', cle: c.cle })} data-cpls-valider={c.cle}>Valider</button>)}
-                                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => void agir({ action: 'refuser', cle: c.cle })} data-cpls-refuser={c.cle}>Refuser</button></>}
+                                  <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-btn-valider" disabled={enCours}
+                                    onClick={() => void agir({ action: 'valider', cle: c.cle }, { cle: c.cle, phrase: `Enregistré : « ${c.libelle} » validé.` })} data-cpls-valider={c.cle}>Valider</button>)}
+                                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours}
+                                  onClick={() => void agir({ action: 'refuser', cle: c.cle }, { cle: c.cle, phrase: `Enregistré : « ${c.libelle} » refusé.` })} data-cpls-refuser={c.cle}>Refuser</button></>}
                               {e === 'demande' && enSaisie !== c.cle && desc !== undefined && <button type="button" className="svv-btn svv-btn-outline gst-btn"
                                 onClick={() => ouvrirSaisie(c.cle)} data-cpls-ouvrir-completer={c.cle}>Compléter</button>}
                               {/* 🔴🔴 (Arno, 05/12/2026) « Modifier », tout à DROITE de la ligne : la valeur de l'agence se rouvre sur place ; celle du propriétaire,
@@ -741,6 +751,8 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
                                 <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-btn-modifier" disabled={enCours}
                                   onClick={() => (e === 'valide' || e === 'a_valider' ? setAvertir(c.cle) : ouvrirSaisie(c.cle, c.saisie ?? {}))} data-cpls-modifier={c.cle}>Modifier</button>
                               )}
+                              {/* 🔴🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » près de la ligne, qui disparaît seul */}
+                              {retour?.cle === c.cle && <BadgeEnregistre cle={c.cle} />}
                             </span>
                             {enSaisie === c.cle && desc !== undefined && (
                               <div className="cpls-completer" data-cpls-saisie={c.cle} data-cpls-saisie-sorte={e === 'demande' ? 'completer' : 'modifier'}>
@@ -802,6 +814,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
               {nEcarts > 0 && <span className="cpls-ecart-rappel" data-cpls-ecarts-rappel>{' '}{nEcarts === 1 ? 'Une date d’AGO modifiée par le propriétaire est' : `${nEcarts} dates d’AGO modifiées par le propriétaire sont`} à trancher sur sa ligne (« {BOUTON_CONFIRMER_ECART} » ou « {BOUTON_IGNORER_ECART} ») : « Tout valider » ne {nEcarts === 1 ? 'la' : 'les'} tranche pas.</span>}</p>
             <button type="button" className={`svv-btn gst-btn cpls-btn-tout-valider${fenetre === 'tout_valider' ? ' cpls-btn-tout-valider--clique' : ''}`} disabled={enCours} onClick={() => setFenetre('tout_valider')} data-cpls-tout-valider>
               Tout valider ({aValiderN})</button>
+            {retour?.cle === 'tout' && <BadgeEnregistre cle="tout" />}
           </div>
         ) : d.champs.some((c) => etatAffiche(c) === 'valide') ? (
           <div className="cpls-etape-ligne">
@@ -809,6 +822,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
             {/* 🔴 (Arno, 05/12/2026) par le bouton : vert plein ; ligne par ligne (le bouton n'a pas servi) : contour vert sur fond blanc */}
             <button type="button" className={`svv-btn gst-btn cpls-btn-tout-valider cpls-btn-tout-valider--fait${d.toutValideParBouton === true ? '' : ' cpls-btn-tout-valider--lignes'}`} disabled aria-disabled="true"
               data-cpls-tout-valide={d.toutValideParBouton === true ? 'bouton' : 'lignes'}>✓ Tout validé</button>
+            {retour?.cle === 'tout' && <BadgeEnregistre cle="tout" />}
           </div>
         ) : <p className="cpls-etape-texte" data-cpls-rien-a-valider>Aucune information à valider.</p>}
       </section>
@@ -836,6 +850,8 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
       )}
 
       {modaleConfirmation}
+      {/* 🔴 (15/12/2026, 23h52) l'annonce de « ✓ Enregistré » aux lecteurs d'écran (zone toujours présente) */}
+      <AnnonceEnregistre texte={annonce} />
       {avertir !== null && (() => {
         const c = d.champs.find((x) => x.cle === avertir);
         if (c === undefined) return null;
@@ -848,7 +864,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
       {fenetre === 'tout_valider' && (
         <FenetreCarte titre="Tout valider" texte={`Valider les ${aValiderN} informations reçues ?${nEcarts > 0 ? ` ${nEcarts === 1 ? 'La date d’AGO modifiée par le propriétaire reste' : `Les ${nEcarts} dates d’AGO modifiées par le propriétaire restent`} à trancher sur sa ligne.` : ''}`}
           onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
-            { mot: 'Tout valider', principal: true, inactif: enCours, onClic: () => void agir({ action: 'valider' }) }]} />
+            { mot: 'Tout valider', principal: true, inactif: enCours, onClic: () => void agir({ action: 'valider' }, { cle: 'tout', phrase: 'Enregistré : les informations reçues sont validées.' }) }]} />
       )}
       {/* 🔴🔴 (Arno, 14/12/2026) « Reprendre les relances » quand le maximum est atteint : le dire, et proposer un NOUVEAU CYCLE (rythme et nombre choisis) */}
       {fenetre === 'reprendre_cycle' && (
