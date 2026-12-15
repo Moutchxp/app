@@ -1602,6 +1602,51 @@ tableau "Location du mois" de la page Suivi du mois (il reste de la place). Ce b
 - **À savoir** : en recette, toute l'activité d'avant novembre 2026 tombe en « Compte non renseigné » (pas de conditions d'entrée) ; elle se renseigne
   dossier par dossier quand on enregistre son Dossier de location. Les lignes reprises sans bail n'ont pas de Dossier de location : elles y restent.
 
+### 15/12/2026, midi — Complément propriétaire : « Exercice concerné » remplacé par la date de clôture des comptes ; dates d'AGO pré-remplies, écart signalé (Location, recette)
+
+Arno, mot pour mot : « quel est l'intérêt de demander une confirmation de l'année de "l'exercice concerné", cela n'a aucune importance pour nous à partir
+du moment où on a la date de l'AGO qui concerne le décompte demandé. À la limite on peut remplacer ce champ pour demander la date de clôture annuelle des
+comptes de la copropriété si on ne l'a pas déjà ; si on l'a déjà on ne lui demande pas. Par contre si on a déjà la date de la dernière AGO, on peut la
+laisser afficher pour rappeler au propriétaire de quelle AGO on parle (par contre si on n'a pas cette date, il faut laisser le champ sans date saisie pour
+l'inviter à saisir la date). Par contre si le propriétaire modifie la date déjà enregistrée, il faut l'indiquer dans le compte rendu/mail retourné par le
+propriétaire et cela doit aussi être indiqué dans l'écran de suivi, et indiquer qu'il a saisi une date d'AGO différente de celle déjà enregistrée ; on
+peut donc de notre côté ignorer cette date si besoin, ou la confirmer et écraser la date de l'AGO de l'année déjà enregistrée dans le système. »
+
+- **Étape 0 (lecture seule, recette ; `.captures/complement-ago-cloture/0-etape0-lecture-seule.sortie.txt`)** : la dernière et la prochaine AGO vivent
+  dans l'historique des AG de la COPROPRIÉTÉ (`gestion_copropriete_ag`, 475, ajout seul ; 56 entrées pour 36 copropriétés ; « dernière » = la dernière
+  AGO tenue, « prochaine » = la prochaine AGO officielle, la lecture de l'en-tête « AGO connues ») ; l'exercice du décompte n'existait que DANS la
+  demande (rubrique `decompteExercice`, 18 demandes en recette, 1 avec l'exercice, 0 ouverte ; 1 valeur reçue, gardée) ; la date de clôture des comptes
+  existe déjà : c'est l'**arrêté des comptes de la copropriété** (512 : jour et mois, saisi sur la fiche Copropriété — 34 copropriétés sur 62 l'ont) ;
+  les blocs 2 et 3 de la page du propriétaire n'étaient PAS pré-remplis (« blocs demandés vides »).
+- **`b430960e`** — (point 1, sans migration) « Exercice concerné » retiré (page, mail de demande, sélecteur, écran Compléments, contrôle du serveur) ; une
+  demande d'avant ne le pose plus, sa valeur reçue reste lisible. À sa place, « Date de clôture annuelle des comptes de la copropriété » (JJ/MM, « ex.
+  31/12 » ; 29/02 refusé), demandée SEULEMENT si la copropriété n'a pas son arrêté des comptes ; le mail ne la cite qu'alors ; à la validation, écrite sur
+  la copropriété si elle n'en a toujours pas (même geste que la fiche Copropriété : journal, qui, quand), sinon gardée. L'exercice se DÉDUIT (le dernier
+  arrêté avant la date de l'AGO) : le décompte se rattache toujours aux 20 % et son dossier Drive garde son année. Captures :
+  `.captures/complement-ago-cloture/p1-*`.
+- **`e76ec770`** — (point 2, **migration 565**, additive, **appliquée en recette** après contrôle de `current_database()`) ① la page du propriétaire montre
+  les dates d'AGO CONNUES (dernière AGO et AGO du décompte : la dernière AGO tenue ; prochaine : la prochaine officielle), relevées quand le lien part
+  (création, relance, « Rubriques demandées ») et lues par la fonction publique `complement_public_valeurs` ; inconnues : champs vides ; une aide en
+  italique sous le champ tant qu'il montre la date connue ; le bloc du décompte laissé TEL QUEL (date inchangée, ni clôture ni document) reste un bloc
+  vide (sans quoi le document serait exigé). ② À la réception, une date DIFFÉRENTE de la date enregistrée → l'écart est noté sur sa rubrique
+  (`ecart_enregistree`), rien n'est écrit sur la copropriété ; identique : rien ; inconnue : reprise à la validation comme avant. ③ La ligne rouge
+  « Date d'AGO modifiée par le propriétaire : enregistrée JJ/MM/AAAA, saisie JJ/MM/AAAA » : dans le récapitulatif à gestion@ (sous l'information ; c'est
+  le mail classé sur le bien), sur l'écran Compléments (capsule à contour rouge sur la ligne tant qu'un écart attend ; dans le détail, la mention et
+  « Confirmer la nouvelle date » / « Ignorer ») et dans la bande « Complément propriétaire » de l'historique du bien (mêmes boutons ; repliée, elle le dit
+  déjà). Tranché : la mention reste, avec la décision, qui, quand. ④ « Confirmer » : la même année, l'AGO enregistrée est CORRIGÉE (une ligne de plus
+  dans l'historique des AG, `corrige_id`, l'ancienne gardée intacte ; journal du bien) ; une autre année, l'AGO s'ajoute (l'écriture d'un « Valider ») ;
+  la date enregistrée changée depuis la réponse : refus qui le dit. « Ignorer » : la date enregistrée est gardée (le décompte la prend pour son AGO :
+  20 %, année du Drive). Journal de la demande : `ecart_ago` (confirmee / ignoree). ⑤ Tant qu'un écart attend : ni « Retour complet » (la réponse
+  complète reste en « Retour partiel »), ni classement, ni relance (« Rien à redemander : … reste à trancher »).
+- **À trancher par Arno (rien n'est changé sans son accord)** : ① « Valider » sur la ligne d'un écart vaut « Confirmer la nouvelle date » (même écriture,
+  même journal) — les deux boutons se côtoient ; retirer « Valider » de ces lignes ? ② « Tout valider » ne tranche jamais un écart (il le dit) ;
+  ③ une date IDENTIQUE à la date enregistrée reste « À valider » comme toute réponse (sa validation n'écrit rien) — la valider d'office ? ④ la capsule
+  de la ligne ne paraît que tant que l'écart attend ; tranché, la décision se lit dans le détail et l'historique.
+- Épreuve de bout en bout, seule : `ecartAgo.itest.ts` **6/6** (recette, transaction annulée, chaque cas dans son point de sauvegarde ; vérifié après :
+  0 demande, 0 AG, 0 ligne de journal laissée). À l'écran, serveur JETABLE (3100, écritures réelles refusées, effacé ensuite ; lectures du suivi et de
+  l'historique remplacées au vol par des demandes FICTIVES 999301/999302, aucune requête d'écriture) : `3-ecran-point2.sortie.txt` **25 OK** ; rendu
+  réel de la page et du récapitulatif : `p2-*`.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -1963,18 +2008,19 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (15/12/2026, fin de matinée)
+### Dépôt (15/12/2026, midi)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`c49bfc52`** (la ventilation des honoraires par compte), **`f38da083`**
-  (les deux comptes obligatoires, 564), `9a49c1f2` (passation), **`9d085023`** (le lien fermé se dit tel, 563), **`4fc4412b`** (la cause : la demande
-  n'est plus close sans réponse), `ec7fa648` (passation), **`29f5f786`** (B, rythme de nuit), **`9613f468`** (A, complément), `ddf0e626` (passation),
-  **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`e76ec770`** (les dates d'AGO pré-remplies, l'écart signalé, 565),
+  **`b430960e`** (« Exercice concerné » remplacé par la date de clôture des comptes), `a219510f` (passation), **`c49bfc52`** (la ventilation des
+  honoraires par compte), **`f38da083`** (les deux comptes obligatoires, 564), `9a49c1f2` (passation), **`9d085023`** (le lien fermé se dit tel, 563),
+  **`4fc4412b`** (la cause : la demande n'est plus close sans réponse), `ec7fa648` (passation), **`29f5f786`** (B, rythme de nuit), **`9613f468`**
+  (A, complément), `ddf0e626` (passation), **`668bf3cc`** (la veille à une connexion IMAP par passe) et **`07ecca39`** (le relevé de nuit de la boîte).
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **12 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
-  `9a49c1f2`, `f38da083`, `c49bfc52` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations
-  **561, 562, 563 et 564** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+- Soit **15 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+  `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production**
+  — seule la recette l'a, migrations **561, 562, 563, 564 et 565** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2339,6 +2385,20 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   `.captures/verif-build/2026-12-15-1034-*`) ; `/admin/login` **200**, ni « Build Error » ni « Module not found ». Aucune écriture en production, aucune
   commande ssh.
 
+### Contrôles du 15/12, midi (`b430960e` : la date de clôture ; `e76ec770` : l'écart d'AGO)
+
+- `b430960e` : `npm test` vert (typage compris ; la 565 mise de côté le temps de la suite) : **2 195 fichiers, 32 078 réussis**, 21 ignorés. Épreuves
+  réécrites à la règle du 15/12 : `blocDecompte.test.ts` (clôture JJ/MM, 29/02 refusé, exercice plus exigé ni posé, exercice déduit), `decompteVingt`
+  (exercice déduit de la clôture de la réponse ou de la copropriété), `pagePubliquePieces`, `blocAgo`, `resteADemander`, le sélecteur (une case :
+  clôture, date, document). À l'écran : la page réelle du propriétaire (`p1-*`, 1280 et 390 px, clair et sombre).
+- `e76ec770` : `npm test` vert (typage compris, la 565 en place) : **2 196 fichiers, 32 102 réussis**, 21 ignorés. Épreuves : `ecartAgo.test.ts` (19 :
+  règle, page réelle avec et sans dates connues, bloc du décompte laissé tel quel, récapitulatif en rouge, historique du bien), écran Compléments (+3),
+  historique du bien (+2), migrations en attente (565 inscrite) ; intégration, seule : `ecartAgo.itest.ts` **6/6** (recette, transaction annulée,
+  aucune trace). À l'écran : `3-ecran-point2.sortie.txt` (25 OK, serveur jetable effacé ensuite, aucune requête d'écriture, aucune erreur de console).
+- `npm run verif:build` **VERT** (Turbopack 51 s, webpack 78 s ; migrations sur base vide : 554 appliquées, **563, 564, 565 rejouées sans erreur** —
+  `.captures/verif-build/2026-12-15-1155-*`) ; `/admin/login` **200**, ni « Build Error » ni « Module not found ». Aucune écriture en production, aucune
+  commande ssh.
+
 ### Prochaine action immédiate
 
 Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
@@ -2346,7 +2406,8 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
   (la cause, § 3) ; dans une demande mêlée, ces rubriques passent « complétées par l'agence » dès la première passe.
 - **Une mise en production à décider par Arno** : `668bf3cc` (veille à une connexion), `9613f468` (complément, migration **561**), `29f5f786` (rythme de
   nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**), `f38da083` (les deux comptes
-  obligatoires, migration **564**), `c49bfc52` (la ventilation, sans migration) — migrations additives, aucun réglage serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
+  obligatoires, migration **564**), `c49bfc52` (la ventilation, sans migration), `b430960e` (la date de clôture au lieu de l'exercice, sans
+  migration), `e76ec770` (les dates d'AGO pré-remplies et l'écart, migration **565**) — migrations additives, aucun réglage serveur. Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
   (le décompte) depuis la fiche du bien (lot 27) — rien à remettre en état (§ 3, A3).
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
   nuit (22h → 10h30), la connexion gardée tombe toutes les 20 à 30 min et Gmail refuse de la rouvrir (49 refus « Account exceeded command or
@@ -2388,6 +2449,9 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
   du suivi des compléments s'appelle « Redemander » ; les pièces du propriétaire se rangent dans le Drive à la VALIDATION (un bien sans dossier
   Drive le dit, « Ranger de nouveau » le reprend) ; après chaque réponse, le récapitulatif part de gestion@ vers gestion@ (jeton Google de gestion@
   requis pour sa capture) ; « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
+- **Écart d'AGO (`e76ec770`) — quatre questions à soumettre à Arno** (§ 3, « 15/12/2026, midi ») : « Valider » sur une ligne en écart (il vaut
+  « Confirmer la nouvelle date ») ; « Tout valider » qui ne tranche pas ; une date identique qui reste « À valider » ; la capsule de la ligne seulement
+  tant que l'écart attend.
 - Répondus : la pile de pastilles du suivi des préavis — **garder** (11/12) ; après « Rouvrir », la fiche se pose sur l'événement rouvert (`a5e85b67`).
 
 ---
