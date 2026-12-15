@@ -1743,6 +1743,37 @@ d'où vient ce doublon ? »
   rien de supprimé, chaque geste journalisé. Et le comptage en PRODUCTION, en lecture seule, À LANCER PAR ARNO :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-doublons-biens-lecture-seule.sh` (une commande ssh ; SQL éprouvé tel quel sur la recette).
 
+### 15/12/2026, 15h29 — 20 % à restituer : « Envoyer un mail » en rouge ; trois modèles « dernière AGO » ; la clôture demandée seulement si elle manque (Gestion, recette)
+
+Arno, mot pour mot (extraits) : « le bouton "Envoyer un mail" doit être en trame rouge avec l'écriture blanche. Je voudrais que tu rajoutes dans la
+bibliothèque des e-mails pré-remplis 3 nouveaux modèles qui demandent uniquement la date de la dernière AGO […] (reprendre l'adresse de la copropriété et
+son identité si elle a été saisie, ainsi que le nom du ou des propriétaires au nom duquel on fait cette demande) ; on peut aussi demander s'ils ont
+connaissance de la prochaine AGO et aussi la date anniversaire de clôture des comptes […] ne demander que si cette information n'est pas déjà connue […] ;
+faire la même chose pour les messages pré-remplis déjà existants). […] Cette fonction ne concerne que l'information sur la date anniversaire de clôture des
+comptes ; pour les demandes de dernière AGO et d'AGO à venir, laisser le choix à l'utilisateur. »
+
+- **`aacbb397`** — (point 1, sans migration) le bouton « Envoyer un mail » des cartes du 20 % (Gestion et Location) prend le style PARTAGÉ des boutons
+  principaux (`svv-btn-primary`, celui des Entretiens depuis le 01/12) ; un contour de focus clavier net (`.vgp-envoyer-mail:focus-visible`, 3 px, encre du
+  thème) sur ce bouton dans les deux écrans qui le portent (20 % et Entretiens). Mesuré au navigateur : clair, fond #a30402 et texte blanc (8,15:1), survol
+  #850302 ; sombre, fond #ff6b6b et texte FONCÉ (5,7:1 — règle `.loc-page .svv-btn-primary` de la tuile Location), survol #ff8a8a.
+- **`918c1cea`** — (point 2, **migration 569**, additive, **appliquée en recette** après contrôle de `current_database()`) trois modèles : « Syndic »,
+  « Propriétaire » et « Syndic, propriétaire(s) en copie — date de la dernière AGO » (+ « et date de clôture des comptes » si elle manque), mêmes
+  destinataires que les « prochaine AGO ». Le mail demande la dernière AGO tenue, puis si la prochaine est connue (et sa date), et la clôture seulement si
+  elle manque ; il reprend l'adresse de la copropriété (libellé, code postal, commune ; sinon celle du bien), son nom s'il est saisi et distinct de
+  l'adresse, et le ou les copropriétaires du bien. La 569 élargit la liste des modèles admis par la marque du mail (`gestion_location_mail_vingt.modele`) ;
+  sans elle, le mail part mais son lien avec la ligne n'est pas noté (`noterMailVingt` ne lève jamais) : la migration passe AVANT le code.
+- **`422465cf`** — (point 3, sans migration) les six modèles de demande ne s'adaptent plus qu'à la CLÔTURE (connue : nulle part ; inconnue : demandée comme
+  avant) ; ce qu'on sait de l'AGO ne change plus rien (la décision du 15/12 remplace, pour l'AGO, celle du 30/11) : plus aucun modèle retiré de la liste
+  (le 30/11, les trois « prochaine AGO » l'étaient quand l'AGO officielle et la clôture étaient connues) ; plus de variante « date de clôture des comptes »
+  seule (le modèle « prochaine AGO » demande toujours la prochaine AGO) ; à l'envoi, seule la clôture est revérifiée. Comparaison ancien / nouveau des
+  trois anciens modèles dans les quatre situations : `.captures/vingt-pourcent-modeles/anciens-modeles-avant-apres.txt`.
+- **À l'écran** (serveur jetable 3100, lignes d'essai « _TEST » 23, 16 et 15, et une ligne des Entretiens ; 1 280 et 390 px, clair et sombre ; aucune
+  écriture, aucune erreur de console) : `.captures/vingt-pourcent-modeles/` (journaux `2-ecran-20-*.txt`, `3-ecran-*.txt`).
+- **Deux questions à Arno** : ① le texte BLANC en sombre — aujourd'hui foncé sur rouge clair, comme tous les boutons rouges pleins de la tuile Location ;
+  le blanc demande un rouge plus foncé en sombre (#a30402 : 8,2:1) — c'est le point ouvert du 11/12 (« garder, ou un rouge plus foncé en sombre », § 6) ;
+  ② la note « Les deux informations sont déjà connues : rien à demander » (AGO officielle et clôture connues) reste affichée telle quelle, alors que les
+  modèles ne sont plus retirés : la garder, la reformuler, ou la retirer ?
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2106,7 +2137,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (15/12/2026, fin de journée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`e2910d72`** (le bien en double arrêté à la création),
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`422465cf`** (la clôture seule pilote les modèles du 20 %),
+  **`918c1cea`** (les trois modèles « dernière AGO », 569), **`aacbb397`** (« Envoyer un mail » en rouge), `810210a5` (passation),
+  **`e2910d72`** (le bien en double arrêté à la création),
   **`16ba3284`** (la recherche dans toutes les catégories), **`835dfd03`** (les destinataires du décompte réglables, 568), `851514c5` (passation),
   **`bca5d530`** (« Revenir compléter » en avant), `5dc7b5df` (passation), **`81c3a45b`** (la typographie du bien identifié), **`475698a5`**
   (le bien identifié après l'adresse, 567), **`b3597df9`** (le décompte reçu envoyé à Addoc, 566), **`9035d63b`** (chaque mail du complément classé
@@ -2120,10 +2153,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **32 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+- Soit **36 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
   `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770`, `085f755c`, `a00377ad`, `ea6c36d6`, `c6d726ec`, `78cc199f`, `64d1ab4f`,
-  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b`, `5dc7b5df`, `bca5d530`, `851514c5`, `835dfd03`, `16ba3284`, `e2910d72` et ce fichier.
-  **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations **561 à 568** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b`, `5dc7b5df`, `bca5d530`, `851514c5`, `835dfd03`, `16ba3284`, `e2910d72`, `810210a5`,
+  `aacbb397`, `918c1cea`, `422465cf` et ce fichier.
+  **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations **561 à 569** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
 
@@ -2600,6 +2634,9 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
 - **Le bien en double (lot 27 / lot 673 de JOREL Arnaud) — à décider par Arno** (§ 3, « 15/12/2026, 14h10 ») : approuver ou corriger la proposition de
   fusion (`.captures/complements-dec15b/3-doublon-27-673-fiches-et-proposition.txt`) — rien n'est fusionné ni modifié d'ici là ; et lancer le comptage en
   production, en lecture seule : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-doublons-biens-lecture-seule.sh`.
+- **20 % à restituer (15/12, 15h29) — deux questions à Arno** (§ 3) : ① le texte blanc du bouton « Envoyer un mail » en SOMBRE (aujourd'hui foncé sur
+  rouge clair ; le blanc demande un rouge plus foncé — même question que le point ouvert du 11/12 ci-dessus) ; ② garder, reformuler ou retirer la note
+  « Les deux informations sont déjà connues : rien à demander », qui ne masque plus aucun modèle. Recette seulement : `aacbb397`, `918c1cea` (569), `422465cf`.
 - Répondus : la pile de pastilles du suivi des préavis — **garder** (11/12) ; après « Rouvrir », la fiche se pose sur l'événement rouvert (`a5e85b67`).
 
 ---
