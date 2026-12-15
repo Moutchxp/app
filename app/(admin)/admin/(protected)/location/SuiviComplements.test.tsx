@@ -163,6 +163,9 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect([...e2.querySelectorAll('[data-cpls-choix] strong')].map((x) => x.textContent)).toEqual(['Classer définitivement', 'Redemander']);
     // ② continuer : seules les informations encore manquantes, pré-cochées ; « Relancer le propriétaire »
     await clic(e2.querySelector('[data-cpls-continuer]')!);
+    // 🔴🔴 (Arno, 15/12/2026, 23h52) des informations du propriétaire restent à valider : la vérification d'abord (« Confirmer » poursuit)
+    expect(document.querySelector('[data-fenetre-carte] #cpf-titre')?.textContent).toBe('Redemander ?');
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Confirmer')!);
     // la rubrique manquante pré-cochée ; une valeur REFUSÉE (le prénom) peut se redemander, décochée
     expect([...e2.querySelectorAll('[data-cpls-continuer-rubriques] label')].map((l) => [l.textContent?.trim(), (l.querySelector('input') as HTMLInputElement).checked]))
       .toEqual([['Surface (m²)', true], ['Prénom', false]]);
@@ -171,6 +174,9 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect(posts.at(-1)).toEqual({ demandeId: 2, action: 'continuer', champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5', message: 'Merci !' });
     // ① classer : la liste des motifs, dans l'ordre ; « Classer » grisé tant qu'aucun motif ; « Autre motif » exige son texte
     await clic(e2.querySelector('[data-cpls-classer]')!);
+    // 🔴🔴 (Arno, 15/12/2026, 23h52) la vérification d'abord (des informations restent à valider) ; « Confirmer » mène au motif
+    expect(document.querySelector('[data-fenetre-carte] #cpf-titre')?.textContent).toBe('Classer définitivement ?');
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Confirmer')!);
     expect([...document.querySelectorAll('[data-cpls-motif-choix]')].map((x) => (x as HTMLInputElement).dataset.cplsMotifChoix)).toEqual([
       'Informations déjà saisies dans la fiche du bien', 'Informations reçues par téléphone', 'Informations reçues par texto', 'Informations reçues par e-mail',
       'Le propriétaire ne souhaite pas répondre', 'Le bien n’est plus en gestion', 'Autre motif']);
@@ -362,6 +368,8 @@ describe('🔴 « Redemander » (Arno, 14/12/2026)', () => {
   it('un retour incomplet (rien de refusé) : le message « manquantes » ; il se modifie avant l’envoi', async () => {
     const e2 = await monter(demande(7, 'retour_partiel', { relancesActives: false, aDemander: ['surfaceM2'] }));
     await clic(e2.querySelector('[data-cpls-continuer]')!);
+    // 🔴🔴 (Arno, 15/12/2026, 23h52) des informations du propriétaire restent à valider : la vérification d'abord (« Confirmer » ouvre le panneau)
+    await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Confirmer')!);
     const t = e2.querySelector('[data-cpls-continuer-message]') as HTMLTextAreaElement;
     expect(t.value).toBe('Il manque encore les informations listées ci-dessus : merci de les renseigner pour compléter le dossier de votre bien.');
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(t, 'Il manque la surface du parking.'); t.dispatchEvent(new Event('input', { bubbles: true })); });

@@ -469,7 +469,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
   const [enCours, setEnCours] = useState(false);
   const [saisies, setSaisies] = useState<Record<string, Record<string, string>>>({});
   const [enSaisie, setEnSaisie] = useState<string | null>(null);
-  const [fenetre, setFenetre] = useState<'arreter' | 'classer' | 'tout_valider' | 'reprendre_cycle' | null>(null);
+  const [fenetre, setFenetre] = useState<'arreter' | 'classer' | 'tout_valider' | 'reprendre_cycle' | 'verifier_classer' | 'verifier_redemander' | null>(null);
   // 🔴🔴 (Arno, 14/12/2026) L'ÉTAT DES RELANCES, un seul : celui de la pastille de la ligne (jamais l'interrupteur ni la date en base)
   const etatRelances = relancesDeLaLigne(d);
   // « Reprendre » au maximum atteint : le nouveau cycle, son rythme et son nombre (par défaut tous les 2 jours, 5 au plus)
@@ -527,6 +527,27 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
     setARedemander(p.cochees); setMessage(p.message); setRythmeRedemande(p.rythme); setPlafondRedemande(p.plafond);
     basculer('continuer');
   };
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, 23h52) « Ne conserve la modale que pour la validation finale, lorsque l'on choisit l'une des 2 options [Classer définitivement /
+   * Redemander], à condition qu'au moins une des informations envoyées par le propriétaire n'ait pas été validée (permettre de confirmer ou de revenir pour
+   * vérifier) » — une vérification SEULEMENT s'il reste des informations « À valider » : elle les liste ; « Confirmer » poursuit le geste d'avant (le motif du
+   * classement, le panneau « Redemander ») ; « Revenir vérifier » ramène à la première d'entre elles. Tout validé : le geste d'avant, directement.
+   */
+  // dans l'ordre de l'écran (celui des cartes : `ordonner`), pour que la première listée soit la première affichée
+  const nonValidees = ((): DemandeSuivi['champs'] => {
+    const a = d.champs.filter((c) => etatAffiche(c) === 'a_valider');
+    return ordonner(a.map((c) => c.cle)).map((k) => a.find((c) => c.cle === k)!);
+  })();
+  const demanderClasser = (): void => setFenetre(nonValidees.length > 0 ? 'verifier_classer' : 'classer');
+  const demanderRedemande = (): void => { if (nonValidees.length > 0) setFenetre('verifier_redemander'); else ouvrirRedemande(); };
+  const revenirVerifier = (): void => {
+    setFenetre(null);
+    requestAnimationFrame(() => {
+      const ligne = document.querySelector(`[data-cpls-detail="${d.id}"] [data-cpls-etat-affiche="a_valider"]`) as HTMLElement | null;
+      ligne?.scrollIntoView?.({ block: 'center' });
+      (ligne?.querySelector('.cpls-gestes button') as HTMLElement | null)?.focus();
+    });
+  };
   // 🔴🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » près de la ligne après « Valider », « Refuser », « Tout valider » (plus de fenêtre « Modification enregistrée »)
   const { retour, annonce, signaler } = useRetourEnregistre();
   /** Un geste ; `discret` : sans fenêtre de l'hôte, « ✓ Enregistré » sur `cle` (une rubrique, ou « tout ») et l'annonce `phrase`. */
@@ -572,12 +593,12 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
             <>
               <p className="cpls-etape-texte">{manquantes.length === 1 ? 'Il manque encore 1 information' : `Il manque encore ${manquantes.length} informations`} : {manquantes.map((c) => libelleComplet(c)).join(', ')}.</p>
               <div className="cpls-choix" data-cpls-choix>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-choix-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn cpls-choix-btn" disabled={enCours} onClick={demanderClasser} data-cpls-classer>
                   <strong>Classer définitivement</strong><small>Plus aucune relance ; le lien du propriétaire se ferme.</small></button>
                 {/* 🔴 (Arno, 14/12/2026) CE QU'IL DISAIT AVANT : « Continuer à demander les informations manquantes » — le même geste, à la même place ; il
                     s'ouvre désormais avec les informations refusées ou manquantes cochées, le message selon le cas et le rythme de départ */}
                 <button type="button" className="svv-btn svv-btn-primary gst-btn cpls-choix-btn" aria-pressed={panneau === 'continuer'} disabled={enCours || raisonRefus !== null}
-                  title={raisonRefus ?? undefined} onClick={() => { if (panneau === 'continuer') basculer('continuer'); else ouvrirRedemande(); }} data-cpls-continuer>
+                  title={raisonRefus ?? undefined} onClick={() => { if (panneau === 'continuer') basculer('continuer'); else demanderRedemande(); }} data-cpls-continuer>
                   <strong>{MOT_REDEMANDER}</strong><small>{raisonRefus ?? AIDE_REDEMANDER}</small></button>
               </div>
               {raisonRefus !== null && <p className="cpls-raison-refus" data-cpls-raison-refus>{raisonRefus} : aucune relance ne peut lui être envoyée.</p>}
@@ -624,7 +645,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
                 {etatRelances.actives
                   ? <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('arreter')} data-cpls-arreter>Arrêter les relances</button>
                   : <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={reprendre} data-cpls-reprendre>Reprendre les relances</button>}
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer définitivement</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={demanderClasser} data-cpls-classer>Classer définitivement</button>
               </div>
             </>
           )}
@@ -635,7 +656,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
               <div className="cpls-barre cpls-barre--grisee" role="toolbar" aria-label="Relances de la demande" data-cpls-barre>
                 <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled title={raisonRefus ?? undefined} data-cpls-relancer>Relancer maintenant</button>
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled title={raisonRefus ?? undefined} data-cpls-reprendre>Reprendre les relances</button>
-                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => setFenetre('classer')} data-cpls-classer>Classer définitivement</button>
+                <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={demanderClasser} data-cpls-classer>Classer définitivement</button>
               </div>
             </>
           )}
@@ -933,6 +954,16 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
         <FenetreCarte titre="Arrêter les relances ?" texte="La demande reste « En attente » : les rappels automatiques sont suspendus, le lien du propriétaire reste valable. Vous pourrez les reprendre."
           onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
             { mot: 'Arrêter les relances', principal: true, inactif: enCours, onClic: () => void agir({ action: 'arreter' }) }]} />
+      )}
+      {/* 🔴🔴 (Arno, 15/12/2026, 23h52) la vérification avant « Classer définitivement » / « Redemander » : seulement s'il reste des informations à valider */}
+      {(fenetre === 'verifier_classer' || fenetre === 'verifier_redemander') && (
+        <FenetreCarte titre={fenetre === 'verifier_classer' ? 'Classer définitivement ?' : `${MOT_REDEMANDER} ?`}
+          texte={`${nonValidees.length === 1 ? 'Une information envoyée par le propriétaire n’est pas encore validée' : `${nonValidees.length} informations envoyées par le propriétaire ne sont pas encore validées`}. Confirmer quand même, ou revenir ${nonValidees.length === 1 ? 'la' : 'les'} vérifier ?`}
+          lignes={nonValidees.map((c) => `${c.libelle} : « ${c.propose ?? c.valeur ?? '—'} »`)}
+          onFermer={revenirVerifier}
+          /* « Revenir vérifier » EN PREMIER : il reçoit le focus à l'ouverture */
+          boutons={[{ mot: 'Revenir vérifier', onClic: revenirVerifier },
+            { mot: 'Confirmer', principal: true, onClic: () => { if (fenetre === 'verifier_classer') setFenetre('classer'); else { setFenetre(null); ouvrirRedemande(); } } }]} />
       )}
       {fenetre === 'classer' && (
         <FenetreCarte titre="Classer définitivement" texte="Choisissez le motif. Plus aucune relance ne part et le lien du propriétaire se ferme ; rien n’est effacé."
