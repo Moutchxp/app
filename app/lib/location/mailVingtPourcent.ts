@@ -98,7 +98,7 @@ export function marqueVingtPourcent(x: unknown): { sortieId: number; modele: Cle
  * 🔴🔴 (Arno, 15/12/2026, 15h29) « Cette fonction ne concerne que l'information sur la date anniversaire de clôture des comptes ; pour les demandes de
  * dernière AGO et d'AGO à venir, laisser le choix à l'utilisateur. » Les modèles ne s'adaptent plus qu'à la CLÔTURE : un modèle « prochaine AGO » demande
  * toujours la date de la prochaine AGO (plus de variante « clôture seule »), aucun modèle n'est retiré de la liste, et seule la clôture est revérifiée à
- * l'envoi. Ce qu'on sait de l'AGO ne sert plus qu'à la note « rien à demander » (gardée telle quelle).
+ * l'envoi. La note du module dit seulement que la clôture connue ne sera pas demandée (réponse d'Arno du 15/12 : `NOTE_CLOTURE_CONNUE`).
  */
 export type InfoVingt = 'ago' | 'cloture';
 export interface InfosADemander { ago: boolean; cloture: boolean }
@@ -113,7 +113,9 @@ export const MODELES_PROCHAINE_AGO: readonly CleModeleVingt[] = ['syndic', 'prop
 export const MODELES_DERNIERE_AGO: readonly CleModeleVingt[] = ['syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere'];
 /** Les modèles qui DEMANDENT des informations (les six) ; d (restitution au locataire) et les mails de « Faire restitution » ne demandent rien. */
 export const MODELES_DE_DEMANDE: readonly CleModeleVingt[] = [...MODELES_PROCHAINE_AGO, ...MODELES_DERNIERE_AGO];
-export const NOTE_RIEN_A_DEMANDER = 'Les deux informations sont déjà connues : rien à demander';
+/** 🔴🔴 (réponse d'Arno, 15/12/2026) la note du module, reformulée pour dire vrai : « Quand la clôture est connue : « Date de clôture des comptes déjà
+ *  connue : elle ne sera pas demandée. » Quand elle est inconnue : pas de note. » (elle disait « Les deux informations sont déjà connues : rien à demander »). */
+export const NOTE_CLOTURE_CONNUE = 'Date de clôture des comptes déjà connue : elle ne sera pas demandée.';
 /**
  * Les modèles proposés dans le module : TOUS, toujours. 🔴🔴 (Arno, 15/12/2026, 15h29) « les modèles existants restent, seul leur texte s'adapte » ; « pour
  * les demandes de dernière AGO et d'AGO à venir, laisser le choix à l'utilisateur » — le 30/11, les trois « prochaine AGO » étaient retirés de la liste

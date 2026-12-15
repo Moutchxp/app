@@ -24,6 +24,13 @@
 @theme {
   --color-svv-red: #a30402; /* échantillonné sur le bandeau/bouton rouge du firmware */
   --color-svv-red-dark: #850302; /* ~15 % plus sombre pour le hover */
+  /* 🔴🔴 (Arno, 15/12/2026) « en thème sombre aussi, fond rouge foncé de la charte et texte BLANC » : le rouge de la CHARTE, IDENTIQUE en clair et en
+     sombre (aucun bloc sombre ne le redéfinit), pour le seul bouton « Envoyer un mail » des suivis (20 % à restituer, Entretiens…) — blanc 8,2:1, survol
+     10,4:1. Les autres boutons rouges gardent --color-svv-red, que le thème sombre éclaircit. Le texte : un jeton aussi (la tuile Location n'écrit
+     aucune couleur en dur, garde `couleursTheme.test.ts`). */
+  --color-svv-red-charte: #a30402;
+  --color-svv-red-charte-dark: #850302;
+  --color-svv-red-charte-texte: #fff;
   --color-svv-red-soft: #fbeceb; /* pendant ROUGE de green-soft : fond de pastille « vis-à-vis » (texte = red-dark) */
   /* LOT PROFIL-GESTION-ET-ROUGE-PROPRIETAIRE — le rouge PROPRIÉTAIRE des puces et pastilles d'adresses (rédaction).
      Arno : la trame tirait vers le saumon (le rouge de marque dilué dans le blanc). Teinte rouge PURE (0°), sans jaune ;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  infosADemander, libelleModele, listeDemande, marqueVingtPourcent, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusDemandeDepassee, texteModeleVingt,
+  infosADemander, libelleModele, listeDemande, marqueVingtPourcent, MODELES_DE_DEMANDE, modelesProposes, NOTE_CLOTURE_CONNUE, refusDemandeDepassee, texteModeleVingt,
   type CleModeleVingt, type DonneesModeleVingt, type InfosADemander,
 } from './mailVingtPourcent';
 
@@ -77,14 +77,15 @@ describe('🔴 l’objet, la demande et la question suivent ce qui manque (sans 
 
 // 🔴🔴 (Arno, 15/12/2026, 15h29) « les modèles existants restent, seul leur texte s'adapte » ; « pour les demandes de dernière AGO et d'AGO à venir, laisser
 //    le choix à l'utilisateur » : tout connu, AUCUN modèle n'est plus retiré (le 30/11, les trois « prochaine AGO » l'étaient) ; la note reste
-describe('🔴 tout connu : tous les modèles restent proposés (sans la clôture) ; la note reste', () => {
+describe('🔴 tout connu : tous les modèles restent proposés (sans la clôture) ; la note dit que la clôture ne sera pas demandée', () => {
   it('modelesProposes et la note', () => {
     const tous = ['syndic', 'proprietaire', 'syndic_copie', 'syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere', 'locataire'];
     for (const i of [{ ago: false, cloture: false }, TOUT, AGO, CLOTURE]) expect(modelesProposes(i).map((m) => m.cle)).toEqual(tous);
     expect(modelesProposes({ ago: false, cloture: false }).map((m) => m.libelle)).toEqual(['Syndic — date de la prochaine AGO', 'Propriétaire — date de la prochaine AGO',
       'Syndic, propriétaire(s) en copie — date de la prochaine AGO', 'Syndic — date de la dernière AGO', 'Propriétaire — date de la dernière AGO',
       'Syndic, propriétaire(s) en copie — date de la dernière AGO', 'Locataire — restitution du solde effectuée']);
-    expect(NOTE_RIEN_A_DEMANDER).toBe('Les deux informations sont déjà connues : rien à demander');
+    // 🔴🔴 (réponse d'Arno, 15/12/2026) la note reformulée pour dire vrai (elle disait « Les deux informations sont déjà connues : rien à demander »)
+    expect(NOTE_CLOTURE_CONNUE).toBe('Date de clôture des comptes déjà connue : elle ne sera pas demandée.');
     expect(MODELES_DE_DEMANDE).toEqual(['syndic', 'proprietaire', 'syndic_copie', 'syndic_derniere', 'proprietaire_derniere', 'syndic_copie_derniere']);
   });
 });

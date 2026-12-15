@@ -8,7 +8,7 @@ import type { MessageDeFil } from '../../../../lib/gestion/carteRepo';
 import { dateHeureComplete } from '../../../../lib/gestion/ecran';
 import { brouillonNouveauDepuisLeBien } from '../../../../lib/gestion/nouveauMessageBien';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
-import { demandeDuModele, destinatairesModeleVingt, infosADemander, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, reponseDuBrouillon,
+import { demandeDuModele, destinatairesModeleVingt, infosADemander, MODELES_DE_DEMANDE, modelesProposes, NOTE_CLOTURE_CONNUE, refusUnLocataireParMail, reponseDuBrouillon,
   suggestionsDeLaSortie, texteModeleVingt, type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
 import type { LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
 
@@ -163,7 +163,8 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
     void infosDuServeur(l).then((i) => { if (vivant) setInfos(i); });
     return () => { vivant = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const rienADemander = !infos.ago && !infos.cloture;
+  // 🔴🔴 (réponse d'Arno, 15/12/2026) la note dit vrai : la clôture connue ne sera pas demandée ; inconnue, pas de note
+  const clotureConnue = !infos.cloture;
   const locataires = adressesDesLocataires(l);
   // 🔴 (01/12/2026) le module est PARTAGÉ avec le suivi des entretiens (`ModuleMailSuivi`) : le 20 % y apporte ses modèles, sa marque et son contrôle
   return (
@@ -177,7 +178,7 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
         return { modele: cle, brouillons: cle === '' ? [base] : brouillonsDuModele(base, l, cle as CleModeleVingt, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i) };
       }}
       aide={(modele, n) => <>
-        {rienADemander && <span className="loc-muet vgp-aide" data-vgp-rien-a-demander>{NOTE_RIEN_A_DEMANDER}</span>}
+        {clotureConnue && <span className="loc-muet vgp-aide" data-vgp-cloture-connue>{NOTE_CLOTURE_CONNUE}</span>}
         <span className="loc-muet vgp-aide">Le modèle remplace le message en cours ; destinataires et texte restent modifiables.{modele === 'locataire' && n > 1 ? ' Un mail par locataire : un module chacun.' : ''}</span>
       </>}
       refus={(b) => refusUnLocataireParMail(locataires, [...b.a, ...b.cc, ...b.cci], reponseDuBrouillon(b))}

@@ -338,7 +338,8 @@ function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
   const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
   const [maintenant] = useState(() => new Date());
   // 🔴🔴 (Arno, 15/12/2026, 15h29) « le bouton "Envoyer un mail" doit être en trame rouge avec l'écriture blanche » : le style PARTAGÉ des boutons principaux
-  //    (.svv-btn-primary, celui des Entretiens depuis le 01/12/2026) ; le focus, net (`.vgp-envoyer-mail:focus-visible`)
+  //    (.svv-btn-primary, celui des Entretiens depuis le 01/12/2026) ; le focus, net (`.vgp-envoyer-mail:focus-visible`) ; 🔴🔴 (réponse d'Arno, 15/12)
+  //    en SOMBRE aussi, le rouge foncé de la charte et le texte blanc (`.vgp-envoyer-mail.svv-btn-primary`, CSS_VINGT_POURCENT)
   const bouton = mail === undefined
     ? <a className="svv-btn svv-btn-primary gst-btn vgp-envoyer-mail" href={lienMailGestion(l.sortieId)} data-vgp-envoyer-mail={l.sortieId}
       title="Ouvre cette ligne sur l’écran Gestion › « 20 % à restituer », module d’envoi déplié">Envoyer un mail</a>
@@ -922,6 +923,11 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-envoyer-mail{flex:0 0 auto;margin:0;width:auto;min-height:44px;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center}
 /* 🔴🔴 (Arno, 15/12/2026) le bouton rouge « Envoyer un mail » (20 % et Entretiens) : un focus clavier bien visible, clair et sombre */
 .vgp-envoyer-mail:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}
+/* 🔴🔴 (Arno, 15/12/2026) « en thème sombre aussi, fond rouge foncé de la charte et texte BLANC » — « Les autres boutons rouges de la tuile Location ne
+   changent pas » : le rouge de la charte et le blanc dans les DEUX thèmes (jetons --color-svv-red-charte, jamais redéfinis en sombre), survol plus foncé ;
+   désactivé, le gris du bouton principal reste */
+.vgp-envoyer-mail.svv-btn-primary:not(:disabled){background:var(--color-svv-red-charte);color:var(--color-svv-red-charte-texte)}
+.vgp-envoyer-mail.svv-btn-primary:not(:disabled):hover{background:var(--color-svv-red-charte-dark)}
 .vgp-mail{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-surface);min-width:0}
 .vgp-mail-modele{display:flex;flex-direction:column;gap:3px;font-size:.88rem;font-weight:700;min-width:0}
 .vgp-mail-modele > :nth-child(2){max-width:520px;font-weight:400}

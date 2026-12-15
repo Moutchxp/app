@@ -1421,6 +1421,15 @@ describe('🔴🔴 Arno (25/11/2026) — « Envoyer un mail » dans la ligne dé
     // 🔴🔴 (Arno, 15/12/2026, 15h29) « en trame rouge avec l'écriture blanche » : le style partagé des boutons principaux, et son focus
     expect([...rangee.children].map((c) => c.className)).toEqual(['vgp-coords', 'svv-btn svv-btn-primary gst-btn vgp-envoyer-mail']);
     expect(CSS_VINGT_POURCENT).toContain('.vgp-envoyer-mail:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}');
+    // 🔴🔴 (réponse d'Arno, 15/12/2026) « en thème sombre aussi, fond rouge foncé de la charte et texte BLANC » : des jetons que AUCUN bloc sombre ne
+    //    redéfinit ; les autres boutons rouges gardent --color-svv-red (la règle ne vise que .vgp-envoyer-mail)
+    expect(CSS_VINGT_POURCENT).toContain('.vgp-envoyer-mail.svv-btn-primary:not(:disabled){background:var(--color-svv-red-charte);color:var(--color-svv-red-charte-texte)}');
+    expect(CSS_VINGT_POURCENT).toContain('.vgp-envoyer-mail.svv-btn-primary:not(:disabled):hover{background:var(--color-svv-red-charte-dark)}');
+    const globals = readFileSync('app/globals.css', 'utf8');
+    expect(globals).toContain('--color-svv-red-charte: #a30402;');
+    expect(globals).toContain('--color-svv-red-charte-dark: #850302;');
+    expect(globals).toContain('--color-svv-red-charte-texte: #fff;');
+    expect(globals.match(/--color-svv-red-charte(-dark|-texte)?:/g)).toHaveLength(3); // déclarés une fois (@theme), jamais redéfinis par un thème
     expect(rangee.querySelector('[data-vgp-envoyer-mail]')?.textContent).toBe('Envoyer un mail');
   });
   it('Gestion : un clic ouvre LE module existant (Redaction) dans la ligne, le bien pré-coché, la sortie marquée ; un nouveau clic le referme par sa porte', async () => {
@@ -1547,12 +1556,13 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
   });
   // 🔴🔴 (Arno, 30/11/2026, 16h39) « demander uniquement les informations qui nous manquent »
   // 🔴🔴 (Arno, 15/12/2026, 15h29) « les modèles existants restent, seul leur texte s'adapte » ; « pour les demandes de dernière AGO et d'AGO à venir, laisser
-  //    le choix à l'utilisateur » : plus aucun modèle retiré (le 30/11, les trois « prochaine AGO » l'étaient) ; la note reste, telle quelle
-  it('🔴 les deux dates connues (AGO officielle, arrêté) : tous les modèles restent proposés, sans la clôture ; la note reste ; choisi, le modèle s’applique', async () => {
+  //    le choix à l'utilisateur » : plus aucun modèle retiré (le 30/11, les trois « prochaine AGO » l'étaient) ; la note, reformulée (réponse d'Arno)
+  it('🔴 les deux dates connues (AGO officielle, arrêté) : tous les modèles restent proposés, sans la clôture ; la note ; choisi, le modèle s’applique', async () => {
     donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], arrete: { jour: 31, mois: 12 }, suivi: { ...(donnees.lignes[0].suivi as object), ago: { date: '2027-03-25', statut: 'officielle' } } as never }] };
     await ouvrir();
     await calmer();
-    expect(container.querySelector('[data-vgp-rien-a-demander]')?.textContent).toBe('Les deux informations sont déjà connues : rien à demander');
+    expect(container.querySelector('[data-vgp-cloture-connue]')?.textContent).toBe('Date de clôture des comptes déjà connue : elle ne sera pas demandée.');
+    expect(container.querySelector('[data-vgp-rien-a-demander]')).toBeNull();
     await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
     expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre',
       'Syndic — date de la prochaine AGO', 'Propriétaire — date de la prochaine AGO', 'Syndic, propriétaire(s) en copie — date de la prochaine AGO',
@@ -1581,6 +1591,20 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     expect(b.corps).not.toContain('date de clôture des comptes');
     expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic', demande: ['ago'] });
     expect(lectures.filter((u) => u.includes('vingtInfos=5')).length).toBeGreaterThanOrEqual(2); // à l'ouverture ET au choix
+  });
+  // 🔴🔴 (réponse d'Arno, 15/12/2026) « Quand la clôture est connue : « Date de clôture des comptes déjà connue : elle ne sera pas demandée. » Quand elle
+  //    est inconnue : pas de note. » — l'AGO n'y change rien (ici : projetée, donc inconnue)
+  it('la note : clôture connue (AGO projetée) → affichée ; clôture inconnue → aucune note', async () => {
+    await ouvrir();
+    await calmer();
+    expect(container.querySelector('[data-vgp-cloture-connue]')?.textContent).toBe('Date de clôture des comptes déjà connue : elle ne sera pas demandée.');
+    act(() => { root.unmount(); }); root = createRoot(container);
+    donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], arrete: null }] };
+    await ouvrir();
+    await calmer();
+    expect(container.querySelector('[data-vgp-mail]')).not.toBeNull();
+    expect(container.querySelector('[data-vgp-cloture-connue]')).toBeNull();
+    expect(container.querySelector('[data-vgp-mail]')?.textContent).not.toContain('déjà connue');
   });
   // 🔴🔴 (Arno, 15/12/2026, 15h29) « reprendre l'adresse de la copropriété et son identité si elle a été saisie » : l'adresse et le nom lus par le serveur
   //    arrivent au mail ; sans copropriété, l'adresse du bien ; la clôture seulement si elle manque
