@@ -337,10 +337,12 @@ function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
   // 🔴🔴 (Arno, 25/11/2026) « Répondre » sur un mail des échanges : le module s'ouvre en réponse (même fil) ; `n` remonte l'éditeur à chaque réponse
   const [reponse, setReponse] = useState<{ b: BrouillonEcran; n: number } | null>(null);
   const [maintenant] = useState(() => new Date());
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « le bouton "Envoyer un mail" doit être en trame rouge avec l'écriture blanche » : le style PARTAGÉ des boutons principaux
+  //    (.svv-btn-primary, celui des Entretiens depuis le 01/12/2026) ; le focus, net (`.vgp-envoyer-mail:focus-visible`)
   const bouton = mail === undefined
-    ? <a className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" href={lienMailGestion(l.sortieId)} data-vgp-envoyer-mail={l.sortieId}
+    ? <a className="svv-btn svv-btn-primary gst-btn vgp-envoyer-mail" href={lienMailGestion(l.sortieId)} data-vgp-envoyer-mail={l.sortieId}
       title="Ouvre cette ligne sur l’écran Gestion › « 20 % à restituer », module d’envoi déplié">Envoyer un mail</a>
-    : <button type="button" className="svv-btn svv-btn-outline gst-btn vgp-envoyer-mail" data-vgp-envoyer-mail={l.sortieId} aria-expanded={mailOuvert}
+    : <button type="button" className="svv-btn svv-btn-primary gst-btn vgp-envoyer-mail" data-vgp-envoyer-mail={l.sortieId} aria-expanded={mailOuvert}
       disabled={mail === null} title={mail === null ? `${MENTION_ENVOI_NON_AUTORISE} (ou mise à jour de la base manquante).` : undefined}
       onClick={() => { if (mailOuvert) setFermetureMail((n) => n + 1); else { setReponse(null); setMailOuvert(true); } }}>Envoyer un mail</button>;
   /** Sous les coordonnées : les échanges (ligne dépliée), puis le module quand il est ouvert. */
@@ -918,6 +920,8 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-coords-ligne{display:flex;align-items:flex-start;gap:10px 16px;min-width:0}
 .vgp-coords-ligne > .vgp-coords{flex:1 1 auto}
 .vgp-envoyer-mail{flex:0 0 auto;margin:0;width:auto;min-height:44px;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center}
+/* 🔴🔴 (Arno, 15/12/2026) le bouton rouge « Envoyer un mail » (20 % et Entretiens) : un focus clavier bien visible, clair et sombre */
+.vgp-envoyer-mail:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}
 .vgp-mail{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--color-svv-line-strong);border-radius:12px;background:var(--color-svv-surface);min-width:0}
 .vgp-mail-modele{display:flex;flex-direction:column;gap:3px;font-size:.88rem;font-weight:700;min-width:0}
 .vgp-mail-modele > :nth-child(2){max-width:520px;font-weight:400}

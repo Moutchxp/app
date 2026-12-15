@@ -55,7 +55,7 @@ vi.mock('../../../../lib/gestion/nouveauMessageBien', () => ({
         { cle: 'immeuble', titre: 'Immeuble', lignes: [{ adresse: 'syndic@exemple.test', nom: 'Cabinet X', role: 'Syndic', ton: 'syndic', propre: true, civilite: null, nomFamille: null }] }] };
   },
 }));
-const { EcranVingtPourcent } = await import('./VingtPourcent');
+const { CSS_VINGT_POURCENT, EcranVingtPourcent } = await import('./VingtPourcent');
 const { texteConfirmationRestitution } = await import('../../../../lib/location/vingtPourcent');
 const { BoutonVingtPourcent } = await import('./BoutonVingtPourcent');
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1418,7 +1418,9 @@ describe('🔴🔴 Arno (25/11/2026) — « Envoyer un mail » dans la ligne dé
   it('le bouton est à droite de la ligne « Locataire / Propriétaire » du détail', async () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis', mail: { contexte: CONTEXTE } }));
     const rangee = ligne().querySelector('[data-vgp-detail] .vgp-coords-ligne')!;
-    expect([...rangee.children].map((c) => c.className)).toEqual(['vgp-coords', 'svv-btn svv-btn-outline gst-btn vgp-envoyer-mail']);
+    // 🔴🔴 (Arno, 15/12/2026, 15h29) « en trame rouge avec l'écriture blanche » : le style partagé des boutons principaux, et son focus
+    expect([...rangee.children].map((c) => c.className)).toEqual(['vgp-coords', 'svv-btn svv-btn-primary gst-btn vgp-envoyer-mail']);
+    expect(CSS_VINGT_POURCENT).toContain('.vgp-envoyer-mail:focus-visible{outline:3px solid var(--color-svv-ink);outline-offset:2px}');
     expect(rangee.querySelector('[data-vgp-envoyer-mail]')?.textContent).toBe('Envoyer un mail');
   });
   it('Gestion : un clic ouvre LE module existant (Redaction) dans la ligne, le bien pré-coché, la sortie marquée ; un nouveau clic le referme par sa porte', async () => {
