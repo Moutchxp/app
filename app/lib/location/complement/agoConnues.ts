@@ -3,7 +3,9 @@
  *
  * Arno : « Il faut aussi afficher dans ce bloc la dernière date d'AGO connue dans le système, pour savoir si on demande ou non cette date. Important :
  * cette date d'AGO appartient à la copropriété ; elle a pu être saisie sur un autre bien, elle est remontée dans la base des dates d'AGO de la
- * copropriété et a ruisselé vers tous les autres biens de la même copropriété. » — CÔTÉ AGENCE SEULEMENT (jamais sur la page du propriétaire).
+ * copropriété et a ruisselé vers tous les autres biens de la même copropriété. » — CET EN-TÊTE (la date et d'où elle vient) est CÔTÉ AGENCE SEULEMENT.
+ * 🔴🔴 (Arno, 15/12/2026) les DATES elles-mêmes sont désormais PRÉ-REMPLIES dans les champs de la page du propriétaire (sans leur provenance), et une date
+ * qu'il modifie est signalée comme un écart à trancher (`ecartAgo.ts`).
  * Lu au niveau de la COPROPRIÉTÉ (`agoConnuesRepo.ts`) : la même date pour tous ses biens.
  */
 export interface AgoConnues {

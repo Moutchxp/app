@@ -17,7 +17,9 @@ import { clesDemandables, descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_
 import { completerIdentite, demandablesEnBase, identites, journaliser, lireLot, lireRythme } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes } from './traitementRepo';
 import { ecrireAnnexe } from './annexesRepo';
-import { classerDemandesTerminees, ecrireValeur, refuserValeur, validerValeurs } from './validationRepo';
+import { classerDemandesTerminees, confirmerEcartAgo, ecrireValeur, ignorerEcartAgo, refuserValeur, validerValeurs } from './validationRepo';
+import { ecartsDesDemandes, noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
+import type { EcartAgo } from './ecartAgo';
 import { estRetiree, motifClassementValide } from './catalogue';
 import { colonneExisteMemo } from '../sondeLocation';
 import type { DepsTraitement } from './traitementRepo';
@@ -32,7 +34,9 @@ export interface ChampSuivi { cle: string; libelle: string; etat: string; origin
   /** 🔴 (05/12/2026) refusée : quand et par qui (la valeur refusée reste dans `propose`) */ refuseLe?: string | null; refusePar?: string | null;
   /** 🔴🔴 (Arno, 05/12/2026) « Modifier » : quand et par qui ; une valeur du PROPRIÉTAIRE modifiée par l'agence garde sa valeur d'origine et sa date */
   modifieLe?: string | null; modifiePar?: string | null; valeurProprietaire?: string | null; proprietaireLe?: string | null;
-  /** 🔴 (05/12/2026) la valeur actuelle, telle qu'un champ de saisie la reçoit (le champ rouvert par « Modifier » en part) */ saisie?: Record<string, string> }
+  /** 🔴 (05/12/2026) la valeur actuelle, telle qu'un champ de saisie la reçoit (le champ rouvert par « Modifier » en part) */ saisie?: Record<string, string>;
+  /** 🔴🔴 (Arno, 15/12/2026) une date d'AGO que le propriétaire a MODIFIÉE (565) : la date enregistrée, la sienne, et la décision de l'agence (qui, quand) */
+  ecart?: EcartAgo | null }
 /** Un commentaire du PROPRIÉTAIRE : l'auteur est posé par le code (jamais lu dans le texte). */
 export interface CommentaireProprietaire { auteur: 'proprietaire'; texte: string; recuLe: string }
 export interface EvenementSuivi { le: string; evenement: string; resultat: string | null; auteur: string | null; ip: string | null; detail: Record<string, unknown> | null }
@@ -232,6 +236,9 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
     .catch(() => ({ rows: [] as { d: string; le: string }[] }));
   // 🔴🔴 (Arno, 14/12/2026) les pièces jointes du propriétaire et leur rangement (jamais leur clé de stockage : elle ne quitte pas le serveur)
   const pieces = await piecesDesDemandes(ids).catch(() => []);
+  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO MODIFIÉES par le propriétaire (565) : l'écart et la décision, sur leur rubrique
+  const ecarts = await ecartsDesDemandes(ids).catch(() => []);
+  for (const d of demandes) for (const c of d.champs) c.ecart = ecarts.find((e) => e.demandeId === d.id && e.cle === c.cle) ?? null;
   for (const d of demandes) {
     d.pieces = pieces.filter((p) => p.demandeId === d.id).map(({ cleStockage: _cle, ...p }) => p);
     d.nouvelleReponseLe = nv.find((x) => Number(x.d) === d.id)?.le ?? null;
@@ -379,6 +386,7 @@ export async function modifierChampsDemandes(demandeId: number, brut: readonly u
   const demandables = await demandablesEnBase(lot, d.proprietaire_id);
   const champs = clesDemandables(brut).filter((c) => demandables.has(c));
   if (champs.length === 0) return { etat: 'refus', motif: 'Aucune information à demander : celles cochées sont déjà remplies (ou ne se demandent pas au propriétaire).' };
+  const preRempli = await preRemplissageAgo(d.lot_id, champs).catch(() => null);
   await withTransaction(async (q) => {
     await q('UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1', [d.id, champs]);
     for (const c of champs) {
@@ -386,9 +394,21 @@ export async function modifierChampsDemandes(demandeId: number, brut: readonly u
         WHERE location_complement_champ.etat = 'retire'`, [d.id, c]);
     }
     await q(`UPDATE location_complement_champ SET etat = 'retire' WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, champs]);
+    // 🔴🔴 (Arno, 15/12/2026) la page du lien en cours montre ces rubriques : les dates d'AGO connues à ce jour, pré-remplies
+    await noterPreRemplissage(q, d.id, preRempli);
     await journaliser(q, { demandeId: d.id, evenement: 'modifier_champs', resultat: 'ok', auteur, detail: { avant: d.champs, apres: champs } });
   });
   return { etat: 'ok' };
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) TRANCHER l'écart d'une date d'AGO modifiée par le propriétaire : « Confirmer la nouvelle date » (elle remplace celle de la
+ * copropriété ; l'ancienne reste dans l'historique des AG) ou « Ignorer » (la date enregistrée est gardée). Journalisé (qui, quand) — `validationRepo`.
+ */
+export async function trancherEcart(demandeId: number, cle: string, decision: unknown, auteur: Auteur): Promise<IssueGeste> {
+  if (decision !== 'confirmer' && decision !== 'ignorer') return { etat: 'refus', motif: 'Décision inconnue : « Confirmer la nouvelle date » ou « Ignorer ».' };
+  const r = decision === 'confirmer' ? await confirmerEcartAgo(demandeId, cle, auteur) : await ignorerEcartAgo(demandeId, cle, auteur);
+  return r.etat === 'ok' ? (r.data.refus.length > 0 ? { etat: 'refus', motif: r.data.refus.map((x) => x.motif).join(' ') } : { etat: 'ok' }) : r;
 }
 
 /** Le rythme, le plafond et la marche des relances automatiques. */

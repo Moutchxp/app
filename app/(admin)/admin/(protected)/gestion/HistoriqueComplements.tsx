@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { dateHeureEnvoi } from '../../../../lib/location/mailNouvelleLocation';
 import { MOT_TEXTE_NON_GARDE, TITRE_BANDE_COMPLEMENTS, type LigneComplement } from '../../../../lib/location/complement/historiqueBien';
+import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
+import { API_COMPLEMENT } from '../location/complementFormulaire';
 import { CSS_HISTORIQUE_ENVOIS } from './HistoriqueEnvoisLocation';
 
 /**
@@ -22,6 +24,10 @@ import { CSS_HISTORIQUE_ENVOIS } from './HistoriqueEnvoisLocation';
 export function HistoriqueComplements({ lotId }: { lotId: number }) {
   const [lignes, setLignes] = useState<LigneComplement[] | null>(null);
   const [ouvert, setOuvert] = useState(false);
+  // 🔴🔴 (Arno, 15/12/2026) un écart de date d'AGO se tranche ici aussi : la bande se relit après la décision, le refus éventuel est dit
+  const [version, setVersion] = useState(0);
+  const [enCours, setEnCours] = useState(false);
+  const [motif, setMotif] = useState<string | null>(null);
   useEffect(() => {
     let vivant = true;
     fetch(`/api/admin/gestion/historique/complements?lot=${lotId}`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
@@ -29,9 +35,22 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
       .then((d: { etat?: string; lignes?: unknown }) => { if (vivant) setLignes(d.etat === 'ok' && Array.isArray(d.lignes) ? d.lignes as LigneComplement[] : []); })
       .catch(() => { if (vivant) setLignes([]); });
     return () => { vivant = false; };
-  }, [lotId]);
+  }, [lotId, version]);
+  const trancher = async (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer'): Promise<void> => {
+    setEnCours(true);
+    try {
+      const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ecart', demandeId, cle, decision }) });
+      const d = (await r.json()) as { etat?: string; motif?: string; message?: string };
+      setMotif(d.etat === 'ok' ? null : (d.motif ?? d.message ?? 'Refusé.'));
+    } catch {
+      setMotif('Le serveur n’a pas répondu : rien n’a été modifié.');
+    }
+    setEnCours(false);
+    setVersion((v) => v + 1);
+  };
 
   if (lignes === null || lignes.length === 0) return null;
+  const enAttente = lignes.reduce((n, l) => n + (l.ecarts ?? []).filter((x) => x.decision === null).length, 0);
   return (
     <section className="hdb-groupe hdb-groupe--bande hdb-groupe--envois" data-historique-complements>
       <style>{CSS_HISTORIQUE_ENVOIS}{CSS_HISTORIQUE_COMPLEMENTS}</style>
@@ -40,12 +59,17 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
           <span aria-hidden="true" className={`hdb-triangle${ouvert ? ' hdb-triangle--ouvert' : ''}`}>▶</span>
           {TITRE_BANDE_COMPLEMENTS}
           <span className="gst-compte">{lignes.length}</span>
+          {/* 🔴🔴 (Arno, 15/12/2026) visible même repliée : une date d'AGO modifiée par le propriétaire attend sa décision */}
+          {enAttente > 0 && <span className="hdc-capsule-ecart" data-complement-ecarts-attente={enAttente}>{MOT_ECART_AGO}{enAttente > 1 ? ` · ${enAttente}` : ''}</span>}
         </button>
       </div>
       {ouvert && (
-        <ul className="hde-liste">
-          {lignes.map((l) => <LigneDuComplement key={l.cle} l={l} />)}
-        </ul>
+        <>
+          {motif !== null && <p className="cp-refus" role="alert" data-complement-refus>{motif}</p>}
+          <ul className="hde-liste">
+            {lignes.map((l) => <LigneDuComplement key={l.cle} l={l} enCours={enCours} onTrancher={(demandeId, cle, decision) => void trancher(demandeId, cle, decision)} />)}
+          </ul>
+        </>
       )}
     </section>
   );
@@ -55,7 +79,8 @@ const ISSUE: Record<LigneComplement['statut'], string> = { envoye: '', recu: '',
 /** La taille d'un fichier joint, pour l'œil (affichage seul). */
 const taille = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
 
-function LigneDuComplement({ l }: { l: LigneComplement }) {
+function LigneDuComplement({ l, enCours = false, onTrancher }: { l: LigneComplement; enCours?: boolean;
+  onTrancher?: (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer') => void }) {
   const infos = l.informations.map((i) => (i.valeur !== undefined && i.valeur !== '' ? `${i.libelle} : ${i.valeur}` : i.libelle)).join(' ; ');
   return (
     <li className={`hde-ligne${l.sens === 'recu' ? ' hdc-ligne--recue' : ''}`} data-complement-ligne={l.cle} data-sorte={l.sorte} data-demande={l.demandeId}>
@@ -68,6 +93,20 @@ function LigneDuComplement({ l }: { l: LigneComplement }) {
         {l.remisA !== null ? ` · recette : remis à ${l.remisA.join(', ')}` : ''}{l.par !== null ? ` · par ${l.par}` : ''}
       </span>
       {infos !== '' && <span className="hde-message" data-complement-informations>{l.sens === 'recu' ? 'Informations transmises' : 'Informations demandées'} : {infos}</span>}
+      {/* 🔴🔴 (Arno, 15/12/2026) une date d'AGO MODIFIÉE par le propriétaire : la mention (rouge tant qu'elle attend), ses deux décisions ; tranchée, qui, quand */}
+      {(l.ecarts ?? []).map((x) => (
+        <span key={x.cle} className={`hde-message hdc-ecart${x.decision === null ? ' hdc-ecart--attente' : ''}`} data-complement-ecart={x.cle} data-complement-ecart-decision={x.decision ?? 'attente'}>
+          <span className="hdc-ecart-texte"><span aria-hidden="true">⚠ </span>{x.libelle} — {phraseEcart(x)}</span>
+          {x.decision === null ? (onTrancher !== undefined && (
+            <span className="hdc-ecart-gestes">
+              <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours} onClick={() => onTrancher(l.demandeId, x.cle, 'confirmer')}
+                data-complement-ecart-confirmer={x.cle}>{BOUTON_CONFIRMER_ECART}</button>
+              <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours} onClick={() => onTrancher(l.demandeId, x.cle, 'ignorer')}
+                data-complement-ecart-ignorer={x.cle}>{BOUTON_IGNORER_ECART}</button>
+            </span>
+          )) : <small className="hdc-ecart-decision" data-complement-ecart-tranche>{phraseDecision(x)}</small>}
+        </span>
+      ))}
       {l.manquantes.length > 0 && <span className="hde-message" data-complement-manquantes>Restées sans réponse : {l.manquantes.join(' ; ')}</span>}
       {(l.pieces ?? []).length > 0 && <span className="hde-message" data-complement-pieces>Fichiers joints : {(l.pieces ?? []).map((p) => `${p.nom} (${taille(p.taille)})`).join(' ; ')}</span>}
       {l.commentaire !== null && <span className="hde-message" data-complement-commentaire>Commentaire du propriétaire : « {l.commentaire} »</span>}
@@ -85,4 +124,13 @@ export const CSS_HISTORIQUE_COMPLEMENTS = `
 .hdc-sens{display:inline-block;margin-right:.35rem;padding:0 .4rem;border-radius:999px;font-size:.74rem;font-weight:700;
   color:var(--color-svv-ink);background:var(--color-svv-surface-raised);border:1px solid var(--color-svv-line-strong)}
 .hdc-non-garde{font-style:italic}
+.hdc-capsule-ecart{display:inline-block;margin-left:.5rem;padding:0 .5rem;border-radius:999px;border:1px solid var(--color-svv-red);color:var(--color-svv-red);
+  background:var(--color-svv-surface);font-size:.74rem;font-weight:700}
+.hdc-ecart{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:6px 10px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field)}
+.hdc-ecart--attente{border:2px solid var(--color-svv-red);background:var(--color-svv-surface)}
+.hdc-ecart-texte{font-weight:700;color:var(--color-svv-ink)}
+.hdc-ecart--attente .hdc-ecart-texte{color:var(--color-svv-red)}
+.hdc-ecart-gestes{display:flex;flex-wrap:wrap;gap:6px}
+.hdc-ecart-gestes .svv-btn{width:auto;min-height:40px;margin:0;padding:0 12px}
+.hdc-ecart-decision{font-size:.8rem;font-weight:600;color:var(--color-svv-muted)}
 `;

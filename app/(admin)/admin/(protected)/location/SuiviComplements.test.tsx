@@ -423,3 +423,59 @@ describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges dans le suivi : ho
       .toBe('Rangée dans le Drive : 4 Syndic › Décomptes de charges › 2025 › Décompte de charges – 8 rue _TEST – 2025 – 12-06-2026.pdf');
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026) « si le propriétaire modifie la date déjà enregistrée, il faut l'indiquer […] dans l'écran de suivi, et indiquer qu'il a saisi une date
+   d'AGO différente de celle déjà enregistrée ; on peut donc de notre côté ignorer cette date si besoin, ou la confirmer » */
+describe('🔴🔴 (Arno, 15/12/2026) une date d’AGO modifiée par le propriétaire : signalée sur la ligne et dans le détail, tranchée par deux boutons', () => {
+  const rendre = async (demandes: ReturnType<typeof demande>[]) => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      return ok({ disponible: true, compteurs: { total: demandes.length, en_attente: 0, retour_partiel: 0, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 0 }, demandes });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+  };
+  const deplier = async (id: number) => clic($(`[data-cpls-demande="${id}"] [data-vgp-deplier]`));
+  const attente = { cle: 'agoDerniere', libelle: 'Dernière AGO', etat: 'propose', origine: null, rempli_le: '2026-12-15T10:00:00Z', rempli_par: null, propose: '15/06/2026', valeur: null,
+    prisEnCompte: false, prisLe: null, prisPar: null, ecart: { cle: 'agoDerniere', enregistree: '2026-06-12', saisie: '2026-06-15', decision: null, decideLe: null, decidePar: null } };
+  const ignore = { cle: 'decompteAgo', libelle: 'Décompte : date de l’AGO qui l’a validé', etat: 'recu', origine: 'proprietaire', rempli_le: '2026-12-15T10:00:00Z', rempli_par: 'Propriétaire',
+    propose: '15/06/2026', valeur: null, prisEnCompte: true, prisLe: '2026-12-15T11:00:00Z', prisPar: 'Arnaud Jorel',
+    ecart: { cle: 'decompteAgo', enregistree: '2026-06-12', saisie: '2026-06-15', decision: 'ignoree', decideLe: '2026-12-15T10:00:00.000Z', decidePar: 'Arnaud Jorel' } };
+
+  it('la ligne de la demande : « Date d’AGO modifiée par le propriétaire » (contour rouge) tant qu’un écart attend ; plus rien une fois tranché', async () => {
+    await rendre([demande(1, 'retour_partiel', { champs: [attente], champsDemandes: ['agoDerniere'], aDemander: [] }),
+      demande(2, 'retour_partiel', { champs: [ignore], champsDemandes: ['decompteAgo'], aDemander: [] })]);
+    expect($('[data-cpls-demande="1"] [data-cpls-badge-ligne="ecart_ago"]').textContent).toBe('Date d’AGO modifiée par le propriétaire');
+    expect($('[data-cpls-demande="1"] [data-cpls-badge-ligne="ecart_ago"]').className).toContain('cpls-capsule-ecart');
+    expect($('[data-cpls-demande="2"] [data-cpls-badge-ligne="ecart_ago"]')).toBeNull();
+    const css = [...container.querySelectorAll('style')].map((x) => x.textContent ?? '').join('');
+    expect(css).toContain('.cpls-capsule-ecart{background:var(--color-svv-surface);border:1px solid var(--color-svv-red);color:var(--color-svv-red);font-weight:700}');
+  });
+
+  it('le détail : la mention en rouge, « Confirmer la nouvelle date » et « Ignorer » (chacun son geste) ; « Valider » et « Refuser » restent ; l’étape 1 prévient', async () => {
+    await rendre([demande(1, 'retour_partiel', { champs: [attente], champsDemandes: ['agoDerniere'], aDemander: [] })]);
+    await deplier(1);
+    const e = $('[data-cpls-detail="1"] [data-cpls-ecart="agoDerniere"]');
+    expect(e.className).toBe('cpls-ecart cpls-ecart--attente');
+    expect(e.querySelector('.cpls-ecart-texte')?.textContent).toBe('⚠ Date d’AGO modifiée par le propriétaire : enregistrée 12/06/2026, saisie 15/06/2026');
+    expect([...e.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Confirmer la nouvelle date', 'Ignorer']);
+    expect($('[data-cpls-detail="1"] [data-cpls-valider="agoDerniere"]')).not.toBeNull();
+    expect($('[data-cpls-detail="1"] [data-cpls-refuser="agoDerniere"]')).not.toBeNull();
+    expect($('[data-cpls-detail="1"] [data-cpls-ecarts-rappel]').textContent)
+      .toBe(' Une date d’AGO modifiée par le propriétaire est à trancher sur sa ligne (« Confirmer la nouvelle date » ou « Ignorer ») : « Tout valider » ne la tranche pas.');
+    // rien ne manque, mais l'écart attend : la demande n'est pas « Retour complet » — dit à l'étape 2
+    expect($('[data-cpls-detail="1"] [data-cpls-suite-rien]').textContent)
+      .toBe('Rien ne manque ; une date d’AGO modifiée par le propriétaire reste à trancher (étape 1) : la demande passera ensuite en « Retour complet ».');
+    await clic($('[data-cpls-detail="1"] [data-cpls-ecart-confirmer="agoDerniere"]'));
+    await clic($('[data-cpls-detail="1"] [data-cpls-ecart-ignorer="agoDerniere"]'));
+    expect(posts).toEqual([{ demandeId: 1, action: 'ecart', cle: 'agoDerniere', decision: 'confirmer' }, { demandeId: 1, action: 'ecart', cle: 'agoDerniere', decision: 'ignorer' }]);
+  });
+
+  it('tranché : la mention reste (neutre), avec la décision, qui, quand ; un écart IGNORÉ montre la date gardée (l’enregistrée)', async () => {
+    await rendre([demande(2, 'classee', { champs: [ignore], champsDemandes: ['decompteAgo'] })]);
+    await deplier(2);
+    const e = $('[data-cpls-detail="2"] [data-cpls-ecart="decompteAgo"]');
+    expect([e.className, e.dataset.cplsEcartDecision, e.querySelectorAll('button').length]).toEqual(['cpls-ecart', 'ignoree', 0]);
+    expect(e.querySelector('[data-cpls-ecart-tranche]')?.textContent).toBe('Écart ignoré le 15/12/2026 à 11h00 par Arnaud Jorel : la date enregistrée (12/06/2026) est gardée');
+    expect($('[data-cpls-detail="2"] [data-cpls-champ="decompteAgo"] .cpls-valeur-valide-texte').textContent).toBe('✓ 12/06/2026');
+  });
+});

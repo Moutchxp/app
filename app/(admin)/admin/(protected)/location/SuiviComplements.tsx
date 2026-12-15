@@ -20,6 +20,8 @@ import { BoutonDemandeComplement } from './DemandeComplementSuivi';
 import { PLAFOND_DEFAUT, provenanceDemande, RYTHME_DEFAUT } from '../../../../lib/location/complement/selecteur';
 import { AIDE_REDEMANDER, MOT_REDEMANDER, propositionRedemande } from '../../../../lib/location/complement/redemande';
 import { CSS_VINGT_POURCENT } from './VingtPourcent';
+import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
+import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
@@ -228,6 +230,9 @@ export function SuiviComplements() {
                             droite={<span className="cpls-badges-ligne">
                               {d.nouvelleReponseLe && <span className="vgp-capsule vgp-capsule--rouge" data-cpls-badge-ligne="nouvelle">Nouvelle réponse — reçue le {jourHeure(d.nouvelleReponseLe)}</span>}
                               {aValider(d) && <span className="vgp-capsule cpls-capsule-grise" data-cpls-badge-ligne="a_valider">À valider · {nombreAValider(d)}</span>}
+                              {/* 🔴🔴 (Arno, 15/12/2026) une date d'AGO modifiée par le propriétaire, à trancher (contour rouge : le rouge plein reste « Nouvelle réponse ») */}
+                              {nombreEcartsEnAttente(d) > 0 && <span className="vgp-capsule cpls-capsule-ecart" data-cpls-badge-ligne="ecart_ago">
+                                {MOT_ECART_AGO}{nombreEcartsEnAttente(d) > 1 ? ` · ${nombreEcartsEnAttente(d)}` : ''}</span>}
                               <PastilleRelances d={d} />
                               <span className={`cpls-statut cpls-statut--${d.statut}`} data-cpls-statut>{LIBELLE_STATUT[d.statut]}</span></span>}
                             detail={ouverte === d.id ? <Detail d={d} onChange={rafraichir} /> : null} />
@@ -304,6 +309,9 @@ export const isoDuJournal = (t: string): string => t.replace(' ', 'T').replace(/
 const rubriqueModifiable = (cle: string): boolean => cle !== 'syndic' && cle !== 'taxeFonciereMontant' && cle !== 'taxeFonciereAnnee';
 /** Le nombre de valeurs « À valider » d'une demande. PUR. */
 export const nombreAValider = (d: Pick<DemandeSuivi, 'champs'>): number => d.champs.filter((c) => etatAffiche(c) === 'a_valider').length;
+/** 🔴🔴 (Arno, 15/12/2026) le nombre de dates d'AGO MODIFIÉES par le propriétaire qui attendent la décision de l'agence. PUR. */
+export const nombreEcartsEnAttente = (d: Pick<DemandeSuivi, 'champs'>): number =>
+  d.champs.filter((c) => c.ecart !== null && c.ecart !== undefined && c.ecart.decision === null && etatAffiche(c) === 'a_valider').length;
 /** 🔴🔴 (Arno, 05/12/2026) le statut des relances, sur CHAQUE ligne (calculé par le serveur ; à défaut, ici avec la même règle) ; la raison au survol. */
 /**
  * 🔴🔴 (Arno, 05/12/2026) LE statut des relances d'une ligne — UNE source pour sa pastille ET pour le cartouche « Relance Off » de sa catégorie.
@@ -421,6 +429,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
   };
   const cles = [...new Set([...d.champs.map((c) => c.cle), ...d.champsDemandes])].filter((c) => estEnvoyable(c));
   const aValiderN = nombreAValider(d);
+  const nEcarts = nombreEcartsEnAttente(d);
   const basculer = (p: 'rubriques' | 'rythme' | 'historique' | 'continuer'): void => {
     // 🔴 (Arno, 14/12/2026) le panneau « Rythme » s'ouvre sur l'état d'AUJOURD'HUI (après un geste, la ligne a été relue) — jamais sur celui de la 1re ouverture
     if (p === 'rythme' && panneau !== 'rythme') {
@@ -519,7 +528,10 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
             </>
           )}
           {suite === null && <p className="cpls-etape-texte" data-cpls-suite-rien>{d.statut === 'completee' ? 'Rien ne manque : retour complet.'
-            : d.statut === 'classee' ? `Classée définitivement${d.classementMotif !== null ? ` — ${d.classementMotif}` : ''}.` : 'La demande est close.'}</p>}
+            : d.statut === 'classee' ? `Classée définitivement${d.classementMotif !== null ? ` — ${d.classementMotif}` : ''}.`
+            // 🔴🔴 (Arno, 15/12/2026) rien ne manque, mais une date d'AGO modifiée attend sa décision : la demande n'est pas encore « Retour complet »
+            : nEcarts > 0 && (d.statut === 'retour_partiel' || d.statut === 'en_attente') ? `Rien ne manque ; ${nEcarts === 1 ? 'une date d’AGO modifiée par le propriétaire reste' : `${nEcarts} dates d’AGO modifiées par le propriétaire restent`} à trancher (étape 1) : la demande passera ensuite en « Retour complet ».`
+            : 'La demande est close.'}</p>}
         </section>
   </>);
   const refus = (<>
@@ -594,7 +606,8 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                             )}
                             {e === 'valide' && (
                               <span className="cpls-valeur-valide" data-cpls-valeur-valide>
-                                <span className="cpls-valeur-valide-texte"><span aria-hidden="true">✓ </span>{c.propose ?? c.valeur ?? '—'}</span>
+                                {/* 🔴🔴 (Arno, 15/12/2026) un écart IGNORÉ : la date gardée est la date enregistrée (celle du propriétaire reste dite dessous) */}
+                                <span className="cpls-valeur-valide-texte"><span aria-hidden="true">✓ </span>{c.ecart?.decision === 'ignoree' ? dateAgoFr(c.ecart.enregistree) : (c.propose ?? c.valeur ?? '—')}</span>
                                 <small>Validé le {jour(c.prisLe)}{c.prisPar !== null ? ` par ${c.prisPar}` : ''}</small>
                               </span>
                             )}
@@ -610,6 +623,21 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                               <span className="cpls-valeur-refusee" data-cpls-valeur-refusee>
                                 <span className="cpls-barre-texte">{c.propose ?? '—'}</span>
                                 <small>Refusé{c.refuseLe ? ` le ${jour(c.refuseLe)}` : ''}{c.refusePar ? ` par ${c.refusePar}` : c.rempli_par ? ` par ${c.rempli_par}` : ''}</small>
+                              </span>
+                            )}
+                            {/* 🔴🔴 (Arno, 15/12/2026) une date d'AGO MODIFIÉE par le propriétaire : la mention (rouge tant qu'elle attend), ses deux décisions ; tranchée,
+                                la décision, qui, quand */}
+                            {c.ecart !== null && c.ecart !== undefined && (e === 'a_valider' || e === 'valide') && (
+                              <span className={`cpls-ecart${c.ecart.decision === null ? ' cpls-ecart--attente' : ''}`} data-cpls-ecart={c.cle} data-cpls-ecart-decision={c.ecart.decision ?? 'attente'}>
+                                <span className="cpls-ecart-texte"><span aria-hidden="true">⚠ </span>{phraseEcart(c.ecart)}</span>
+                                {c.ecart.decision === null && e === 'a_valider' ? (
+                                  <span className="cpls-gestes cpls-ecart-gestes">
+                                    <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours}
+                                      onClick={() => void agir({ action: 'ecart', cle: c.cle, decision: 'confirmer' })} data-cpls-ecart-confirmer={c.cle}>{BOUTON_CONFIRMER_ECART}</button>
+                                    <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={enCours}
+                                      onClick={() => void agir({ action: 'ecart', cle: c.cle, decision: 'ignorer' })} data-cpls-ecart-ignorer={c.cle}>{BOUTON_IGNORER_ECART}</button>
+                                  </span>
+                                ) : <small className="cpls-ecart-decision" data-cpls-ecart-tranche>{phraseDecision(c.ecart)}</small>}
                               </span>
                             )}
                             {(e === 'demande' || e === 'retire') && enSaisie !== c.cle && <span className="cpls-vide">—</span>}
@@ -680,7 +708,9 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
         {/* 🔴 (Arno, 05/12/2026) le texte à gauche, le bouton à DROITE ; trois états : contour vert (à faire), plein au survol, « ✓ Tout validé » (fait) */}
         {aValiderN > 0 ? (
           <div className="cpls-etape-ligne">
-            <p className="cpls-etape-texte">{aValiderN === 1 ? '1 information à valider' : `${aValiderN} informations à valider`}. Chaque ligne a aussi ses propres boutons « Valider » et « Refuser ».</p>
+            <p className="cpls-etape-texte">{aValiderN === 1 ? '1 information à valider' : `${aValiderN} informations à valider`}. Chaque ligne a aussi ses propres boutons « Valider » et « Refuser ».
+              {/* 🔴🔴 (Arno, 15/12/2026) les dates d'AGO modifiées : jamais tranchées en masse */}
+              {nEcarts > 0 && <span className="cpls-ecart-rappel" data-cpls-ecarts-rappel>{' '}{nEcarts === 1 ? 'Une date d’AGO modifiée par le propriétaire est' : `${nEcarts} dates d’AGO modifiées par le propriétaire sont`} à trancher sur sa ligne (« {BOUTON_CONFIRMER_ECART} » ou « {BOUTON_IGNORER_ECART} ») : « Tout valider » ne {nEcarts === 1 ? 'la' : 'les'} tranche pas.</span>}</p>
             <button type="button" className={`svv-btn gst-btn cpls-btn-tout-valider${fenetre === 'tout_valider' ? ' cpls-btn-tout-valider--clique' : ''}`} disabled={enCours} onClick={() => setFenetre('tout_valider')} data-cpls-tout-valider>
               Tout valider ({aValiderN})</button>
           </div>
@@ -727,7 +757,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
         );
       })()}
       {fenetre === 'tout_valider' && (
-        <FenetreCarte titre="Tout valider" texte={`Valider les ${aValiderN} informations reçues ?`}
+        <FenetreCarte titre="Tout valider" texte={`Valider les ${aValiderN} informations reçues ?${nEcarts > 0 ? ` ${nEcarts === 1 ? 'La date d’AGO modifiée par le propriétaire reste' : `Les ${nEcarts} dates d’AGO modifiées par le propriétaire restent`} à trancher sur sa ligne.` : ''}`}
           onFermer={() => setFenetre(null)} boutons={[{ mot: 'Revenir', onClic: () => setFenetre(null) },
             { mot: 'Tout valider', principal: true, inactif: enCours, onClic: () => void agir({ action: 'valider' }) }]} />
       )}
@@ -907,6 +937,13 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-valeur{display:flex;flex-direction:column;gap:6px}
 .cpls-valeur-proprio{display:flex;flex-direction:column;gap:2px;padding-left:10px;border-left:4px double var(--color-svv-red)}
 .cpls-valeur-texte{color:var(--color-svv-red);font-weight:800}
+.cpls-capsule-ecart{background:var(--color-svv-surface);border:1px solid var(--color-svv-red);color:var(--color-svv-red);font-weight:700}
+.cpls-ecart{display:flex;flex-direction:column;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field)}
+.cpls-ecart--attente{border:2px solid var(--color-svv-red);background:var(--color-svv-surface)}
+.cpls-ecart-texte{font-size:.9rem;font-weight:700;color:var(--color-svv-ink)}
+.cpls-ecart--attente .cpls-ecart-texte{color:var(--color-svv-red)}
+.cpls-ecart-decision{font-size:.8rem;font-weight:600;color:var(--color-svv-muted)}
+.cpls-ecart-rappel{color:var(--color-svv-red);font-weight:700}
 .cpls-fourni{color:var(--color-svv-red);font-size:.8rem;font-weight:600}
 .cpls-mention-proprio{font-size:.72rem;font-weight:700;color:var(--color-svv-muted);border:1px solid var(--color-svv-line-strong);border-radius:999px;padding:0 6px;margin-left:4px}
 .cpls-barre-texte{text-decoration:line-through;color:var(--color-svv-muted)}

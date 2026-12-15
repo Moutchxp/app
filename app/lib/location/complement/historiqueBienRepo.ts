@@ -17,6 +17,7 @@ import { query } from '../../db/client';
 import type { Auteur } from '../../gestion/gestes';
 import { colonneExisteMemo } from '../sondeLocation';
 import type { IssueMail, MailComplement } from './envoi';
+import { ecartsDesDemandes } from './ecartAgoRepo';
 import {
   AUTEUR_AUTOMATIQUE, lignesHistoriqueComplements, SORTES_MAIL_COMPLEMENT,
   type DemandeLue, type JournalLu, type LigneComplement, type MailGarde, type ReponseLue, type SorteMailComplement,
@@ -89,5 +90,7 @@ export async function historiqueComplementsDuLot(lotId: number): Promise<LigneCo
   const reponses: ReponseLue[] = rp.map((r) => ({ id: Number(r.id), demandeId: Number(r.demande_id), sorte: r.sorte === 'arret' ? 'arret' as const : 'reponse' as const,
     recuLe: iso(r.recu_le), valeurs: objet(r.valeurs) ?? {}, commentaire: typeof r.commentaire === 'string' ? r.commentaire : null,
     traiteLe: r.traite_le === null || r.traite_le === undefined ? null : iso(r.traite_le), traite: objet(r.traite_resultat), pieces: piecesParReponse.get(Number(r.id)) ?? [] }));
-  return lignesHistoriqueComplements({ demandes, journal, mails, reponses });
+  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO modifiées par le propriétaire (565) : l'écart et la décision, sur la ligne de la réponse
+  const ecarts = await ecartsDesDemandes(ids).catch(() => []);
+  return lignesHistoriqueComplements({ demandes, journal, mails, reponses, ecarts });
 }

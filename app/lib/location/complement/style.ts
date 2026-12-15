@@ -56,6 +56,7 @@ export const CSS_CHAMPS_COMPLEMENT = `
 .cpl-champ textarea{padding:14px 16px;min-height:9rem;resize:vertical;line-height:1.5}
 .cpl-champ input:focus,.cpl-champ select:focus,.cpl-champ textarea:focus{border-color:var(--color-svv-ink);outline:none}
 .cpl-aide{font-size:.9rem;font-weight:500;color:var(--color-svv-muted)}
+.cpl-aide--connue{font-style:italic}
 .cpl-erreur{color:var(--color-svv-red);font-size:.95rem;font-weight:700;margin:0}
 .cpl-champ--erreur input,.cpl-champ--erreur select{border-color:var(--color-svv-red)}
 .cpl-pilules{display:flex;flex-wrap:wrap;gap:10px}

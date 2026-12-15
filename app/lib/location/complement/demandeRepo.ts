@@ -17,6 +17,7 @@ import { clesDemandables, clesDigicodesManquants, descripteur, manquesBien, manq
 import { digicodesPourBien } from '../../gestion/digicodesBienRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
 import { genererJeton } from './jeton';
+import { noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
 import { htmlDemande, objetDemande, texteDemande, type DonneesMailDemande } from './mails';
 import { complementDisponible } from './publicRepo';
 import { CIVILITES_CHOIX, sorteCivilite } from './style';
@@ -352,6 +353,8 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations cochées sont déjà remplies (ou ne peuvent pas être demandées au propriétaire).' };
 
   // 4. La demande, ses champs, son jeton (empreinte seule) — dans une transaction.
+  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO CONNUES de la copropriété, pré-remplies sur la page du propriétaire (aucune connue : champs vides)
+  const preRempli = await preRemplissageAgo(lot?.id ?? null, champs).catch(() => null);
   const { jeton, empreinte } = genererJeton();
   const { demandeId, jetonId } = await withTransaction(async (q) => {
     const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_demande (lot_id, proprietaire_id, destinataire_email, public_adresse, public_prenom, public_nom,
@@ -361,6 +364,7 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
         rythme.rythme, rythme.max, auteur.id, auteur.libelle, (await emailDeLAuteur(auteur)).email, p!.civilite?.slice(0, 40) ?? null, lot?.etat.famille ?? null]);
     const id = Number(rows[0]!.id);
     for (const c of champs) await q('INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2)', [id, c]);
+    await noterPreRemplissage(q, id, preRempli);
     const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
       [id, empreinte, VALIDITE_JOURS]);
     // 🔴 (Arno, 14/12/2026) la provenance : notée seulement pour les deux nouvelles portes (la fin d'une saisie garde son journal d'avant)

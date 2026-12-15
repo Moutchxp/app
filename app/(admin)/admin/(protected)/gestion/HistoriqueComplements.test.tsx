@@ -81,3 +81,44 @@ describe('🔴 l’historique du bien : les mails et réponses du complément pr
     expect(container.querySelector('[data-historique-complements]')).toBeNull();
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026) « Date d'AGO modifiée par le propriétaire » : dans l'historique du bien aussi, la même mention et les deux boutons ; tranchée, qui, quand */
+describe('🔴🔴 (Arno, 15/12/2026) une date d’AGO modifiée par le propriétaire, dans l’historique du bien', () => {
+  const ECART = { cle: 'agoDerniere', libelle: 'Dernière AGO', enregistree: '2026-06-12', saisie: '2026-06-15', decision: null, decideLe: null, decidePar: null };
+  const REPONSE = L({ cle: 'reponse-400', sens: 'recu', sorte: 'reponse', demandeId: 77, titre: 'Réponse du propriétaire (formulaire sécurisé) — retour partiel', statut: 'recu',
+    informations: [{ libelle: 'Dernière AGO', valeur: '15/06/2026' }], ecarts: [ECART] });
+  const ouvrir = async () => { await act(async () => { (container.querySelector('[data-historique-complements] button') as HTMLElement).click(); }); };
+
+  it('repliée, la bande le dit déjà ; dépliée : la mention en rouge sur la réponse, et ses deux boutons qui tranchent (puis la bande se relit)', async () => {
+    const posts: unknown[] = [];
+    await rendre({ etat: 'ok', lignes: [REPONSE] });
+    expect(container.querySelector('[data-complement-ecarts-attente]')?.textContent).toBe('Date d’AGO modifiée par le propriétaire');
+    await ouvrir();
+    const e = container.querySelector('[data-complement-ecart="agoDerniere"]') as HTMLElement;
+    expect(e.className).toBe('hde-message hdc-ecart hdc-ecart--attente');
+    expect(e.querySelector('.hdc-ecart-texte')?.textContent).toBe('⚠ Dernière AGO — Date d’AGO modifiée par le propriétaire : enregistrée 12/06/2026, saisie 15/06/2026');
+    expect([...e.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Confirmer la nouvelle date', 'Ignorer']);
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push([String(url), JSON.parse(String(init.body))]); return { json: async () => ({ etat: 'ok' }) } as unknown as Response; }
+      return { json: async () => ({ etat: 'ok', lignes: [{ ...REPONSE, ecarts: [{ ...ECART, decision: 'confirmee', decideLe: '2026-12-15T10:00:00.000Z', decidePar: 'Arnaud Jorel' }] }] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    await act(async () => { (e.querySelector('[data-complement-ecart-confirmer="agoDerniere"]') as HTMLElement).click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(posts).toEqual([['/api/admin/location/complement', { action: 'ecart', demandeId: 77, cle: 'agoDerniere', decision: 'confirmer' }]]);
+    const apres = container.querySelector('[data-complement-ecart="agoDerniere"]') as HTMLElement;
+    expect([apres.dataset.complementEcartDecision, apres.querySelectorAll('button').length]).toEqual(['confirmee', 0]);
+    expect(apres.querySelector('[data-complement-ecart-tranche]')?.textContent)
+      .toBe('Nouvelle date confirmée le 15/12/2026 à 11h00 par Arnaud Jorel : le 15/06/2026 remplace le 12/06/2026 (l’ancienne date reste dans l’historique des AG)');
+    expect(container.querySelector('[data-complement-ecarts-attente]')).toBeNull();
+  });
+
+  it('un refus du serveur est DIT (rien n’est modifié)', async () => {
+    await rendre({ etat: 'ok', lignes: [REPONSE] });
+    await ouvrir();
+    global.fetch = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => ({ json: async () => (init?.method === 'POST'
+      ? { etat: 'refus', motif: 'Aucune date d’AGO à trancher pour cette information (déjà tranchée ?) : rechargez la page.' } : { etat: 'ok', lignes: [REPONSE] }) }) as unknown as Response) as unknown as typeof fetch;
+    await act(async () => { (container.querySelector('[data-complement-ecart-ignorer="agoDerniere"]') as HTMLElement).click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(container.querySelector('[data-complement-refus]')?.textContent).toBe('Aucune date d’AGO à trancher pour cette information (déjà tranchée ?) : rechargez la page.');
+  });
+});

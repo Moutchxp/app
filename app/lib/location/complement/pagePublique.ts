@@ -15,11 +15,12 @@ import { descripteur, libelleComplet, validerCommentaire, validerReponse } from 
 import { adressesDepuisReponse, urlRechercheAdresse, type AdresseOfficielle } from '../../../components/adresse/adresseOfficielle';
 import { adresseDepuisBan } from '../../gestion/saisieFiche';
 import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf } from './jeton';
-import { contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, type ContactGestion,
+import { contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, valeursPublic, type ContactGestion,
   type LecturePublique, type PieceDeposee } from './publicRepo';
+import { decompteLaisseTelQuel } from './ecartAgo';
 import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeClose, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
   pageNonTransmise } from './rendu';
-import { controlerPieces, documentDecompteManquant, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
+import { CLE_PIECE_DECOMPTE, controlerPieces, documentDecompteManquant, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
 /** La durée minimale de TOUTE réponse (formulaire, neutre, merci) : aucune cause ne se distingue par son temps. */
 export const DUREE_MINIMALE_MS = 450;
@@ -51,6 +52,8 @@ export interface DepsPage {
   contact?: typeof contactPublic;
   /** 🔴🔴 (Arno, 15/12/2026) après un VRAI échec d'envoi : le code INTERNE le signale à gestion@ (jamais bloquant pour la page). */
   apresEchec?: () => Promise<void>;
+  /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO CONNUES de la copropriété, pré-remplies dans leurs champs (565) ; absente : aucun pré-remplissage. */
+  valeurs?: typeof valeursPublic;
 }
 
 const aujourdhuiParis = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
@@ -70,6 +73,7 @@ export const DEPS_PAR_DEFAUT: DepsPage = {
   deposerAvecPieces: deposerPublicAvecPieces,
   statut: statutPublic,
   contact: contactPublic,
+  valeurs: valeursPublic,
   // Le signalement INTERNE (connexion normale, mail de gestion@ à gestion@) — un échec est repris par la passe suivante de la minuterie.
   apresEchec: async () => {
     const m = await import('./echecsEnvoiRepo').catch(() => null);
@@ -232,6 +236,11 @@ function formulaire(jeton: string, l: LecturePublique, csrf: string, extra: { sa
 }
 /** Les pièces jointes sont-elles en service ? (jamais d'exception : sinon, la page d'avant) */
 const avecPieces = async (deps: DepsPage): Promise<boolean> => (deps.piecesDisponibles === undefined ? false : await deps.piecesDisponibles().catch(() => false));
+/** 🔴🔴 (Arno, 15/12/2026) la lecture du lien, avec les dates d'AGO connues à pré-remplir (jamais d'exception : sans elles, les champs restent vides). */
+async function avecPreRemplies(deps: DepsPage, empreinte: Buffer, l: LecturePublique): Promise<LecturePublique> {
+  const pre = deps.valeurs === undefined ? null : await deps.valeurs(empreinte).catch(() => null);
+  return pre === null ? l : { ...l, preRemplies: pre };
+}
 
 export async function afficher(req: Request, jeton: string, deps: DepsPage = DEPS_PAR_DEFAUT): Promise<Response> {
   const debut = deps.maintenant();
@@ -240,7 +249,7 @@ export async function afficher(req: Request, jeton: string, deps: DepsPage = DEP
     if (empreinte === null) { await deps.journaliser(null, 'ouverture', 'invalide', ipDe(req), agentDe(req)); return auPlusTot(debut, deps, neutre()); }
     const l = await deps.lire(empreinte, 'ouverture', ipDe(req), agentDe(req));
     if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ipDe(req)));
-    return auPlusTot(debut, deps, formulaire(jeton, l, signerCsrf(empreinte, deps.maintenant()), { pieces: await avecPieces(deps) }));
+    return auPlusTot(debut, deps, formulaire(jeton, await avecPreRemplies(deps, empreinte, l), signerCsrf(empreinte, deps.maintenant()), { pieces: await avecPieces(deps) }));
   } catch (e) {
     console.error('[complement] page publique (affichage)', (e as Error)?.message);
     return auPlusTot(debut, deps, neutre());
@@ -294,6 +303,7 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
     }
     l = await deps.lire(empreinte, 'lecture_envoi', ip, agent);
     if (l === null) return auPlusTot(debut, deps, await pageLienFerme(deps, empreinte, ip, { agent }));
+    l = await avecPreRemplies(deps, empreinte, l);
     if (!origineAdmise(req)) return await echec('echec_origine', 'origine de l’envoi refusée (Origin / Sec-Fetch-Site)');
     if (envoi === null) return await echec('echec_forme', `envoi illisible (${(req.headers.get('content-type') ?? 'sans type').split(';')[0]}, longueur ${req.headers.get('content-length') ?? 'non annoncée'})`);
     // 🔴 (Arno, 14/12/2026) des fichiers trop lourds pour l'envoi entier : rien n'est lu, le formulaire revient avec la raison (les saisies sont à refaire)
@@ -326,6 +336,9 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
       return auPlusTot(debut, deps, formulaire(jeton, lu, nouveauCsrf, { saisie: { valeurs, erreurs: erreursAdresse }, commentaire: typeof commentaireBrut === 'string' ? commentaireBrut.slice(0, 4000) : '',
         pieces, alerte: 'Certaines informations ne sont pas valides : corrigez-les (en rouge), puis renvoyez.' }));
     }
+    // 🔴🔴 (Arno, 15/12/2026) le bloc du décompte LAISSÉ TEL QUEL (la date de l'AGO pré-remplie inchangée, ni date de clôture ni document) : un bloc vide —
+    //    la date montrée n'est pas une réponse (sans cela, « tout le bloc, ou rien » exigerait le document d'un bloc auquel il n'a pas touché)
+    if (decompteLaisseTelQuel(champs, lu.preRemplies ?? null, envoi.fichiers.some((f) => f.cle === CLE_PIECE_DECOMPTE))) delete champs.decompteAgo;
     const v = validerReponse(lu.champs, champs, deps.aujourdhui());
     // un champ que la demande ne porte pas : notre formulaire et la demande ne s'accordent pas — un vrai échec (jamais la page neutre pour ce lien valable)
     if (!v.ok && v.raison === 'champ') return await echec('echec_champ', `champ non demandé : ${Object.keys(champs).filter((k) => !lu.champs.includes(k)).slice(0, 5).join(', ')}`);

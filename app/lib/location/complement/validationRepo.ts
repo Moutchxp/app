@@ -29,6 +29,9 @@ import { aDemanderEncore, COLONNES_BIEN, reclasserDemandesOuvertes } from './tra
 import { lireCleEntretien } from './pieces';
 import { enregistrerClotureDuProprietaire } from './clotureComptesRepo';
 import { ecrireEntretienValide, rangerPiecesValidees, refuserPieces } from './piecesRepo';
+import { corrigerDateAgo, datesAgoEnregistrees, ecartsEnBase } from './ecartAgoRepo';
+import { dateEnregistreePour, estCleDateAgo, memeAnnee, MOTIF_ECART_A_TRANCHER, type CleDateAgo } from './ecartAgo';
+import { dateAgoFr } from './agoConnues';
 
 export type IssueValidation = { etat: 'ok'; data: { valides: string[]; refus: { cle: string; motif: string }[] } } | { etat: 'refus'; motif: string };
 
@@ -42,12 +45,17 @@ async function lireDemandeV(id: number): Promise<DemandeV | null> {
 const lisible = (v: unknown): string => (v === null || v === undefined ? '—' : typeof v === 'boolean' ? (v ? 'Oui' : 'Non')
   : typeof v === 'object' ? `${(v as AdresseSaisie).voie}, ${(v as AdresseSaisie).codePostal} ${(v as AdresseSaisie).commune}` : String(v));
 
-/** Les valeurs « À valider » d'une demande (toutes, ou une clé). */
-async function aValider(id: number, cle: string | null): Promise<{ cle: string; etat: 'recu' | 'propose'; v: ValeurNormalisee }[]> {
+/**
+ * Les valeurs « À valider » d'une demande (toutes, ou une clé). 🔴🔴 (Arno, 15/12/2026) `ecart` : la date d'AGO ENREGISTRÉE quand le propriétaire en a donné
+ * une autre et que l'agence n'a pas encore tranché (565) ; sinon `null`.
+ */
+async function aValider(id: number, cle: string | null): Promise<{ cle: string; etat: 'recu' | 'propose'; v: ValeurNormalisee; ecart: string | null }[]> {
   const { rows } = await query<{ cle: string; etat: 'recu' | 'propose'; v: ValeurNormalisee }>(`SELECT cle, etat, valeur_proposee AS v FROM location_complement_champ
     WHERE demande_id = $1 AND ($2::text IS NULL OR cle = $2)
       AND (etat = 'propose' OR (etat = 'recu' AND origine = 'proprietaire' AND pris_en_compte_le IS NULL)) ORDER BY id`, [id, cle]);
-  return rows;
+  const ecarts = rows.length > 0 && (await ecartsEnBase()) ? new Map((await query<{ cle: string; e: string }>(`SELECT cle, ecart_enregistree::text AS e FROM location_complement_champ
+    WHERE demande_id = $1 AND ecart_enregistree IS NOT NULL AND ecart_decision IS NULL`, [id])).rows.map((x) => [x.cle, x.e])) : new Map<string, string>();
+  return rows.map((r) => ({ ...r, ecart: ecarts.get(r.cle) ?? null }));
 }
 
 /**
@@ -189,8 +197,38 @@ export async function ecrireValeur(d: DemandeV, cle: string, v: ValeurNormalisee
 }
 
 /**
+ * 🔴🔴 (Arno, 15/12/2026) « CONFIRMER LA NOUVELLE DATE » d'un écart : « la confirmer et écraser la date de l'AGO de l'année déjà enregistrée dans le système ».
+ * La même année : l'AGO enregistrée est CORRIGÉE (`corrigerDateAgo` : une ligne de plus, l'ancienne reste dans l'historique des AG) ; une autre année :
+ * l'AGO s'ajoute, par l'écriture de la rubrique (comme un « Valider »). La date enregistrée a changé depuis la réponse (plus aucune AGO à cette date) : la
+ * date du propriétaire y est déjà → rien à écrire ; une autre → refusé, en le disant (jamais d'écrasement à l'aveugle). Rend `null` ou le motif du refus.
+ */
+async function confirmerDateAgo(d: DemandeV, cle: CleDateAgo, saisie: string, enregistree: string, auteur: Auteur, toutes: ReadonlyMap<string, ValeurNormalisee>): Promise<string | null> {
+  if (d.lot_id === null) return 'Cette demande ne vise aucun bien.';
+  const lotId = d.lot_id;
+  if (!memeAnnee(saisie, enregistree)) return ecrireValeur(d, cle, saisie, auteur, toutes);
+  const r = await corrigerDateAgo(lotId, cle, enregistree, saisie, auteur);
+  if (r.etat === 'refus') return r.motif;
+  if (r.etat === 'indisponible') return ecrireValeur(d, cle, saisie, auteur, toutes);
+  if (r.etat === 'absente') {
+    const maintenant = dateEnregistreePour(cle, await datesAgoEnregistrees(lotId));
+    if (maintenant === null) return ecrireValeur(d, cle, saisie, auteur, toutes);
+    if (maintenant !== saisie) {
+      return `La date d’AGO enregistrée pour la copropriété a changé depuis la réponse (aujourd’hui : ${dateAgoFr(maintenant)}) : vérifiez-la sur la fiche copropriété, puis tranchez.`;
+    }
+  }
+  // le décompte : sa date validée reste DANS LA DEMANDE (le suivi des 20 % la retrouve) — sa ligne d'historique du bien, comme un « Valider »
+  if (cle === 'decompteAgo') {
+    await journaliserBien(lotId, { titre: 'Décompte de charges annuel, validé (information complémentaire, hors fiche du bien : gardé avec la demande)' },
+      [{ champ: libelleComplet(cle), avant: '—', apres: lisible(saisie) }], auteur).catch(() => undefined);
+  }
+  return null;
+}
+
+/**
  * « Valider » une valeur (ou, `cle` nulle, « Tout valider ») : chacune passe en VERT ; une valeur jamais recopiée est écrite dans la fiche à ce moment-là.
  * Une valeur que la fiche refuse reste « À valider », avec le motif (les autres sont validées). Le classement de la demande est revu ensuite.
+ * 🔴🔴 (Arno, 15/12/2026) une date d'AGO en ÉCART n'est jamais validée en masse : « Tout valider » la laisse à trancher (et le dit) ; sur sa ligne,
+ * « Valider » vaut « Confirmer la nouvelle date » (la décision est gardée et journalisée).
  */
 export async function validerValeurs(id: number, cle: string | null, auteur: Auteur): Promise<IssueValidation> {
   const d = await lireDemandeV(id);
@@ -199,10 +237,14 @@ export async function validerValeurs(id: number, cle: string | null, auteur: Aut
   if (liste.length === 0) return { etat: 'refus', motif: cle === null ? 'Aucune information à valider.' : 'Cette information n’est pas à valider.' };
   const toutes = new Map((await aValider(id, null)).map((x) => [x.cle, x.v]));
   const valides: string[] = []; const refus: { cle: string; motif: string }[] = [];
+  const confirmees: { cle: string; enregistree: string; saisie: string }[] = [];
   const deja = new Set<string>();
   for (const x of liste) {
     if (deja.has(x.cle)) continue;
-    const motif = x.etat === 'recu' ? null : await ecrireValeur(d, x.cle, x.v, auteur, toutes).catch((e: unknown) => `Erreur : ${(e as Error).message}`);
+    const ecart = x.ecart !== null && estCleDateAgo(x.cle) && typeof x.v === 'string' ? { cle: x.cle, enregistree: x.ecart, saisie: x.v } : null;
+    if (ecart !== null && cle === null) { refus.push({ cle: x.cle, motif: MOTIF_ECART_A_TRANCHER }); continue; }
+    const motif = ecart !== null ? await confirmerDateAgo(d, ecart.cle, ecart.saisie, ecart.enregistree, auteur, toutes).catch((e: unknown) => `Erreur : ${(e as Error).message}`)
+      : x.etat === 'recu' ? null : await ecrireValeur(d, x.cle, x.v, auteur, toutes).catch((e: unknown) => `Erreur : ${(e as Error).message}`);
     // la taxe foncière s'écrit EN PAIRE : son autre moitié est validée avec elle
     const paire = x.etat === 'propose' && (x.cle === 'taxeFonciereMontant' || x.cle === 'taxeFonciereAnnee') && motif === null
       ? [x.cle, x.cle === 'taxeFonciereMontant' ? 'taxeFonciereAnnee' : 'taxeFonciereMontant'] : [x.cle];
@@ -213,15 +255,56 @@ export async function validerValeurs(id: number, cle: string | null, auteur: Aut
         WHERE demande_id = $1 AND cle = $2 AND (etat = 'propose' OR (etat = 'recu' AND pris_en_compte_le IS NULL))`, [id, k, auteur.libelle]);
       valides.push(k);
     }
+    // 🔴🔴 (Arno, 15/12/2026) l'écart tranché : « confirmée », qui, quand (la date d'avant reste lisible : sur la rubrique, et dans l'historique des AG)
+    if (ecart !== null) {
+      await query(`UPDATE location_complement_champ SET ecart_decision = 'confirmee', ecart_decide_le = now(), ecart_decide_par = $3
+        WHERE demande_id = $1 AND cle = $2 AND ecart_enregistree IS NOT NULL AND ecart_decision IS NULL`, [id, x.cle, auteur.libelle]);
+      confirmees.push(ecart);
+    }
   }
   if (valides.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'valider', resultat: 'ok', auteur, detail: { cles: valides, refus, tout: cle === null } }); // tout : par le bouton « Tout valider »
+  if (confirmees.length > 0) await journaliser((s, p) => query(s, p), { demandeId: id, evenement: 'ecart_ago', resultat: 'confirmee', auteur, detail: { ecarts: confirmees } });
   // 🔴🔴 (Arno, 14/12/2026) LES PIÈCES JOINTES des informations validées : rangées dans le Drive du bien À LA VALIDATION (jamais à la réception), à leur
   //    place et à leur année ; jamais bloquant (une issue par pièce, gardée)
   if (valides.length > 0) await rangerPiecesValidees(id, valides, auteur).catch((e: unknown) => console.error('[complement] rangement des pièces', (e as Error)?.message));
   await reclasserDemandesOuvertes({ demandeId: id }, auteur);
   await classerDemandesTerminees({ demandeId: id }, auteur);
-  if (valides.length === 0) return { etat: 'refus', motif: refus.map((r) => r.motif).join(' ') };
+  if (valides.length === 0) return { etat: 'refus', motif: [...new Set(refus.map((r) => r.motif))].join(' ') };
   return { etat: 'ok', data: { valides, refus } };
+}
+
+/** 🔴🔴 (Arno, 15/12/2026) « Confirmer la nouvelle date » : la valeur du propriétaire, validée — seulement une date d'AGO en écart, encore à trancher. */
+export async function confirmerEcartAgo(id: number, cle: string, auteur: Auteur): Promise<IssueValidation> {
+  const [x] = (await aValider(id, cle)).filter((y) => y.ecart !== null);
+  if (x === undefined) return { etat: 'refus', motif: 'Aucune date d’AGO à trancher pour cette information (déjà tranchée ?) : rechargez la page.' };
+  return validerValeurs(id, cle, auteur);
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) « IGNORER » un écart : « garde l'enregistrée ; décision journalisée ». Rien n'est écrit sur la copropriété ; l'information du
+ * propriétaire est close (prise en compte : décision « ignorée », qui, quand) et sa date reste lisible sur la rubrique ; le décompte garde la date ENREGISTRÉE
+ * comme date de son AGO (le suivi des 20 %, l'année de son dossier Drive). Le classement de la demande est revu ensuite.
+ */
+export async function ignorerEcartAgo(id: number, cle: string, auteur: Auteur): Promise<IssueValidation> {
+  const d = await lireDemandeV(id);
+  if (d === null) return { etat: 'refus', motif: 'Demande introuvable.' };
+  const [x] = (await aValider(id, cle)).filter((y) => y.ecart !== null);
+  if (x === undefined) return { etat: 'refus', motif: 'Aucune date d’AGO à trancher pour cette information (déjà tranchée ?) : rechargez la page.' };
+  const fait = await withTransaction(async (q) => {
+    const { rows } = await q<{ id: string }>(`UPDATE location_complement_champ SET etat = 'recu', origine = 'proprietaire', pris_en_compte_le = now(), pris_en_compte_par = $3,
+        ecart_decision = 'ignoree', ecart_decide_le = now(), ecart_decide_par = $3
+      WHERE demande_id = $1 AND cle = $2 AND ecart_enregistree IS NOT NULL AND ecart_decision IS NULL
+        AND (etat = 'propose' OR (etat = 'recu' AND pris_en_compte_le IS NULL)) RETURNING id::text`, [id, cle, auteur.libelle]);
+    if (rows.length === 0) return false;
+    await journaliser(q, { demandeId: id, evenement: 'ecart_ago', resultat: 'ignoree', auteur, detail: { cle, enregistree: x.ecart, saisie: lisible(x.v) } });
+    return true;
+  });
+  if (!fait) return { etat: 'refus', motif: 'Aucune date d’AGO à trancher pour cette information (déjà tranchée ?) : rechargez la page.' };
+  // le document du décompte se range comme à la validation (à l'année de la date ENREGISTRÉE)
+  if (cle === 'decompteAgo') await rangerPiecesValidees(id, [cle], auteur).catch((e: unknown) => console.error('[complement] rangement des pièces', (e as Error)?.message));
+  await reclasserDemandesOuvertes({ demandeId: id }, auteur);
+  await classerDemandesTerminees({ demandeId: id }, auteur);
+  return { etat: 'ok', data: { valides: [cle], refus: [] } };
 }
 
 /**
@@ -293,7 +376,7 @@ export async function classerDemandesTerminees(filtre: { demandeId?: number } = 
     // l'auteur : celui du geste ; à défaut (recalcul à la lecture), celui de la dernière décision journalisée
     const qui: Auteur = auteur ?? await (async () => {
       const { rows: j } = await query<{ id: string | null; libelle: string | null }>(`SELECT auteur_id::text AS id, auteur_libelle AS libelle FROM location_complement_journal
-        WHERE demande_id = $1 AND evenement IN ('valider', 'refuser', 'completer_agence', 'pris_en_compte', 'accepter_propose', 'refuser_propose') AND auteur_libelle IS NOT NULL
+        WHERE demande_id = $1 AND evenement IN ('valider', 'refuser', 'completer_agence', 'pris_en_compte', 'accepter_propose', 'refuser_propose', 'ecart_ago') AND auteur_libelle IS NOT NULL
         ORDER BY id DESC LIMIT 1`, [d.id]);
       return j[0] !== undefined ? { id: j[0].id === null ? null : Number(j[0].id), libelle: j[0].libelle! } : { id: null, libelle: 'Classement automatique' };
     })();

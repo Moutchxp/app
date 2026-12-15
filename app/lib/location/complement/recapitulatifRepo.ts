@@ -23,6 +23,7 @@ import { journaliser } from './demandeRepo';
 import { envoyerMailComplement, type IssueMail, type MailComplement } from './envoi';
 import { htmlRecap, objetRecap, repartirPieces, texteRecap, type DonneesRecap, type PieceRecap } from './recapitulatif';
 import { piecesEnBase } from './piecesRepo';
+import { phraseEcart } from './ecartAgo';
 
 /** L'auteur du classement : le système, au nom du complément (le statut dit qui l'a posé). */
 export const AUTEUR_RECAP: Auteur = { id: null, libelle: 'Complément propriétaire (envoi automatique)' };
@@ -76,7 +77,8 @@ const DEPS_RECAP: DepsRecap = {
 };
 
 /** ENVOYER LE RÉCAPITULATIF d'une réponse, puis le capturer et le classer sur le bien. Jamais d'exception. */
-export async function envoyerRecapitulatif(o: { reponseId: number; demande: DemandeRecap; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null },
+export async function envoyerRecapitulatif(o: { reponseId: number; demande: DemandeRecap; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null;
+  /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO de cette réponse qui diffèrent de la date enregistrée (dites en rouge) */ ecarts?: readonly { cle: string; enregistree: string; saisie: string }[] },
   deps: DepsRecap = DEPS_RECAP): Promise<IssueRecap> {
   const d = o.demande;
   try {
@@ -88,7 +90,10 @@ export async function envoyerRecapitulatif(o: { reponseId: number; demande: Dema
       : (await query<{ cle: string | null }>('SELECT wippimmo_id::text AS cle FROM gestion_annuaire_lot WHERE id = $1', [d.lot_id])).rows[0]?.cle ?? null;
     // la valeur lisible du suivi (chargée à l'appel : le suivi importe le traitement, qui appelle ce module)
     const { valeurLisible } = await import('./suiviRepo');
-    const informations = Object.entries(o.valeurs).map(([cle, v]) => ({ libelle: libelleComplet(cle), valeur: valeurLisible(cle, v) ?? String(v) }));
+    const informations = Object.entries(o.valeurs).map(([cle, v]) => {
+      const e = (o.ecarts ?? []).find((x) => x.cle === cle);
+      return { libelle: libelleComplet(cle), valeur: valeurLisible(cle, v) ?? String(v), ...(e !== undefined ? { ecart: phraseEcart(e) } : {}) };
+    });
     const base = deps.base();
     // ① les pièces jointes, dans la limite ; une pièce illisible sur le stockage passe en lien
     const { jointes } = repartirPieces(pieces);

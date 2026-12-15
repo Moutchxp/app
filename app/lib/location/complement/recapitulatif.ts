@@ -19,7 +19,8 @@ import { echapper } from './style';
 export const RECAP_PIECES_MAX_OCTETS = 17 * 1024 * 1024;
 
 export interface PieceRecap { id: number; nom: string; type: string; taille: number }
-export interface InformationRecap { libelle: string; valeur: string }
+/** 🔴🔴 (Arno, 15/12/2026) `ecart` : « Date d'AGO modifiée par le propriétaire : enregistrée …, saisie … » — dite en ROUGE sous l'information */
+export interface InformationRecap { libelle: string; valeur: string; ecart?: string }
 export interface DonneesRecap {
   nom: string | null; prenom: string | null; email: string | null;
   adresse: string | null; reference: string | null;
@@ -57,6 +58,9 @@ export function repartirPieces(pieces: readonly PieceRecap[], max = RECAP_PIECES
 export const taillePiece = (o: number): string => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko`
   : `${(o / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`);
 
+/** Le rouge de la charte (lisible sur fond blanc dans toutes les messageries). */
+export const ROUGE_ECART = '#a30402';
+
 const NOTE_DRIVE = 'Les pièces se rangent dans le Drive du bien à la validation des informations, comme d’habitude : aucune n’est rangée deux fois.';
 
 /** Le texte du récapitulatif. PUR. */
@@ -67,7 +71,7 @@ export function texteRecap(d: DonneesRecap): string {
     `Propriétaire : ${nomPrenom(d.nom, d.prenom)}${d.email ? ` (${d.email})` : ''}`,
     `Bien : ${d.adresse ?? 'adresse inconnue'}${d.reference ? ` — réf. ${d.reference}` : ''}`, '',
     'Informations transmises :',
-    ...(d.informations.length === 0 ? ['  (aucune)'] : d.informations.map((i) => `  • ${i.libelle} : ${i.valeur}`)), '',
+    ...(d.informations.length === 0 ? ['  (aucune)'] : d.informations.flatMap((i) => [`  • ${i.libelle} : ${i.valeur}`, ...(i.ecart ? [`    ⚠ ${i.ecart}`] : [])])), '',
     `Commentaire du propriétaire : ${d.commentaire ?? '(aucun)'}`, '',
     `Pièces jointes : ${d.pieces.length === 0 ? '(aucune)' : ''}`,
     ...d.pieces.map((p) => (jointe.has(p.id) ? `  • ${p.nom} (${taillePiece(p.taille)}) — jointe à ce mail`
@@ -83,7 +87,9 @@ export function htmlRecap(d: DonneesRecap): string {
   const jointe = new Set(d.jointes);
   const p = (s: string): string => `<p style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#16202c">${s}</p>`;
   const liste = (items: string[]): string => `<ul style="margin:0 0 14px;padding-left:20px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#16202c">${items.map((x) => `<li>${x}</li>`).join('')}</ul>`;
-  const infos = d.informations.length === 0 ? p('(aucune)') : liste(d.informations.map((i) => `<strong>${echapper(i.libelle)}</strong> : ${echapper(i.valeur)}`));
+  // 🔴🔴 (Arno, 15/12/2026) une date d'AGO modifiée par le propriétaire : la ligne de l'écart, visible, en ROUGE, sous son information
+  const infos = d.informations.length === 0 ? p('(aucune)') : liste(d.informations.map((i) => `<strong>${echapper(i.libelle)}</strong> : ${echapper(i.valeur)}`
+    + (i.ecart ? `<br><span style="color:${ROUGE_ECART};font-weight:700" data-ecart-ago>⚠ ${echapper(i.ecart)}</span>` : '')));
   const pieces = d.pieces.length === 0 ? p('(aucune)') : liste(d.pieces.map((x) => (jointe.has(x.id)
     ? `${echapper(x.nom)} (${echapper(taillePiece(x.taille))}) — jointe à ce mail`
     : `${echapper(x.nom)} (${echapper(taillePiece(x.taille))}) — trop lourde pour ce mail : <a href="${echapper(d.lienPiece(x.id))}">lien sécurisé</a>`)));

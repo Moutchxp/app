@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { BADGE_COMPLEMENTAIRE, BLOCS, COMMENTAIRE_MAX, ICONE_COMPLEMENTAIRE, intituleAdresse, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libellePage, lireCleAnnexe,
   morceauxLibelle, PARTIES_ADRESSE, rangees, rubriquesParBloc, SUFFIXE_AUCUN, type DescripteurChamp } from './catalogue';
 import { CSS_CHAMPS_COMPLEMENT, echapper, salutation } from './style';
+import { aidePreRemplie } from './ecartAgo';
 import { ACCEPT_PIECE, AIDE_PIECE, CLE_PIECE_DECOMPTE, clesAvecPiece, libellePiece, PREFIXE_CHAMP_PIECE } from './pieces';
 import { avecBascule, clavierDuChamp, CSS_CLAVIERS, MOTS_PAVE, TOUCHES_PAVE, type Clavier } from '../claviers';
 import { ETAGE_MAX, ETAGE_MIN } from '../pasChamp';
@@ -57,11 +58,14 @@ const SAISIE_VIDE: Saisie = { valeurs: {}, erreurs: {} };
 /** Un intitulé en HTML, « ordinaire » en ROUGE. PUR. */
 export const libelleHtml = (libelle: string): string => morceauxLibelle(libelle).map((m) => (m.rouge ? `<span class="cpl-ordinaire">${echapper(m.texte)}</span>` : echapper(m.texte))).join('');
 
-export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { relais?: string } = {}): string {
+export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { relais?: string; preRemplie?: string } = {}): string {
   const val = (nom: string): string => s.valeurs[nom] ?? '';
   const erreur = s.erreurs[d.cle];
   const classe = `cpl-champ${erreur !== undefined ? ' cpl-champ--erreur' : ''}`;
-  const aide = d.aide !== undefined ? `<small class="cpl-aide">${echapper(d.aide)}</small>` : '';
+  // 🔴🔴 (Arno, 15/12/2026) une date d'AGO PRÉ-REMPLIE (la date enregistrée), tant que le champ la montre encore : le dire sous le champ
+  const connue = o.preRemplie !== undefined && val(d.cle) === o.preRemplie ? aidePreRemplie(d.cle) : null;
+  const aide = (d.aide !== undefined ? `<small class="cpl-aide">${echapper(d.aide)}</small>` : '')
+    + (connue !== null ? `<small class="cpl-aide cpl-aide--connue" data-pre-remplie="${d.cle}">${echapper(connue)}</small>` : '');
   const msg = erreur !== undefined ? `<p class="cpl-erreur" role="alert">${echapper(erreur)}</p>` : '';
   const id = `cpl-${d.cle}`;
   // 🔴 (Arno, 05/12/2026) l'intitulé dans SON élément (alignement des champs côte à côte), « ordinaire » en ROUGE, « (si concerné) » sur la page
@@ -357,6 +361,8 @@ export interface DonneesFormulaire {
   action: string; actionArret: string;
   csrf: string;
   saisie?: Saisie; commentaire?: string;
+  /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues de la copropriété, pré-remplies (une saisie du propriétaire, même vidée, l'emporte) */
+  preRemplies?: Readonly<Record<string, string>> | null;
   /** un message en tête (valeur refusée, page trop ancienne) */
   alerte?: string | null;
   /** 🔴 (Arno, 14/12/2026) les pièces jointes sont en service (la 559) : un champ « fichier » sous chaque information qui en accepte une */
@@ -365,7 +371,10 @@ export interface DonneesFormulaire {
   echec?: { contact: { telephone: string | null; email: string | null } | null; fichiers: boolean } | null;
 }
 
-/** La page du propriétaire : accueil, blocs demandés VIDES, « Commentaires » toujours présent et vide, « Envoyer mes informations ». PUR. */
+/**
+ * La page du propriétaire : accueil, blocs demandés VIDES (🔴🔴 15/12/2026 : sauf les dates d'AGO CONNUES de la copropriété, pré-remplies), « Commentaires »
+ * toujours présent et vide, « Envoyer mes informations ». PUR.
+ */
 /**
  * Une grille de champs, en rangées (DPE, PNO, construction : chacune sur sa ligne). PUR.
  * 🔴 (Arno, 14/12/2026) `apres` : ce qui suit un champ (le champ « fichier » de son information), sur toute la largeur — après la RANGÉE entière pour un
@@ -409,7 +418,10 @@ export function pageFormulaire(d: DonneesFormulaire): string {
       : '<p>Pour tenir à jour votre dossier, nous vous remercions de bien vouloir compléter les informations ci-dessous.</p>')
     // 🔴🔴 (Arno, 05/12/2026) le texte INCITATIF, exactement (les champs restent facultatifs techniquement : rien ne bloque l'envoi)
     + `<p>${echapper(TEXTE_INCITATIF)}</p></section>`;
-  const champ = (c: DescripteurChamp): string => champHtml(c, d.saisie, { relais: `${d.action}/adresse` });
+  // 🔴🔴 (Arno, 15/12/2026) « si on a déjà la date de la dernière AGO, on peut la laisser afficher pour rappeler au propriétaire de quelle AGO on parle (par
+  //    contre si on n'a pas cette date, il faut laisser le champ sans date saisie » : les dates CONNUES pré-remplies ; ce que le propriétaire a saisi l'emporte
+  const saisie: Saisie | undefined = d.preRemplies ? { valeurs: { ...d.preRemplies, ...(d.saisie?.valeurs ?? {}) }, erreurs: d.saisie?.erreurs ?? {} } : d.saisie;
+  const champ = (c: DescripteurChamp): string => champHtml(c, saisie, { relais: `${d.action}/adresse`, ...(d.preRemplies?.[c.cle] !== undefined ? { preRemplie: d.preRemplies[c.cle] } : {}) });
   // 🔴 (Arno, 14/12/2026) le champ « fichier » de chaque information qui en accepte un — seulement quand les pièces sont en service (la 559)
   const avecPieces = d.pieces === true && clesAvecPiece(d.champs).length > 0;
   const apres = (c: DescripteurChamp): string => (avecPieces && d.champs.includes(c.cle) ? pieceHtml(c.cle, d.saisie) : '');

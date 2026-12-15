@@ -27,6 +27,7 @@ import { PIECE_MAX_OCTETS as PIECE_MAX_MODULE } from '../validationSortie';
 import { PERIODICITE_DEFAUT, type SorteEntretien } from '../entretien';
 import { anneePiece, CLE_PIECE_DECOMPTE, CLE_PIECE_TAXE, cibleSousLeBien, lireCleEntretien, nomEntretien, nomLibre, nomRangement, sortePiece, type TypePiece } from './pieces';
 import { arreteDuLot } from './clotureComptesRepo';
+import { ecartsEnBase } from './ecartAgoRepo';
 import { journaliser } from './demandeRepo';
 
 export type EtatPiece = 'a_ranger' | 'rangee' | 'echec' | 'refusee';
@@ -146,7 +147,14 @@ const DEPS_RANGEMENT: DepsRangement = {
 /** Les valeurs reçues d'une demande, normalisées (la date d'une information, le montant et l'année de l'avis). */
 async function valeursDe(demandeId: number): Promise<Record<string, unknown>> {
   const { rows } = await query<{ cle: string; v: unknown }>('SELECT cle, valeur_proposee AS v FROM location_complement_champ WHERE demande_id = $1', [demandeId]);
-  return Object.fromEntries(rows.map((r) => [r.cle, r.v]));
+  const valeurs: Record<string, unknown> = Object.fromEntries(rows.map((r) => [r.cle, r.v]));
+  // 🔴🔴 (Arno, 15/12/2026) un écart de date d'AGO IGNORÉ (565) : la date ENREGISTRÉE est celle de l'information (son année, son nom de fichier)
+  if (await ecartsEnBase().catch(() => false)) {
+    const { rows: ig } = await query<{ cle: string; e: string }>(`SELECT cle, ecart_enregistree::text AS e FROM location_complement_champ
+      WHERE demande_id = $1 AND ecart_decision = 'ignoree' AND ecart_enregistree IS NOT NULL`, [demandeId]);
+    for (const x of ig ?? []) valeurs[x.cle] = x.e;
+  }
+  return valeurs;
 }
 
 /** Le dossier cible d'une pièce : sous le dossier du bien, ou (un entretien d'un bien loué) sous le dossier du bail en cours. */

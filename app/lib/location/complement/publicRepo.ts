@@ -9,6 +9,7 @@
 import { Pool } from 'pg';
 import { hostname } from 'node:os';
 import { etatRecette } from '../../recette/modeEtat';
+import { preRemplissageLisible } from './ecartAgo';
 
 /** L'adresse de connexion du rôle public, ou `null` (fonction désactivée). PUR. */
 export function urlComplement(env: Record<string, string | undefined>, machine = ''): string | null {
@@ -41,7 +42,9 @@ function lePool(): Pool | null {
 /** La fonction est-elle en service (connexion du rôle public possible) ? */
 export const complementDisponible = (): boolean => lePool() !== null;
 
-export interface LecturePublique { adresse: string | null; prenom: string | null; nom: string; champs: string[]; civilite?: string | null; famille?: 'logement' | 'local' | 'parking' | null }
+export interface LecturePublique { adresse: string | null; prenom: string | null; nom: string; champs: string[]; civilite?: string | null; famille?: 'logement' | 'local' | 'parking' | null;
+  /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues de la copropriété, pré-remplies dans leurs champs (565) */
+  preRemplies?: Readonly<Record<string, string>> | null }
 /** 🔴🔴 (Arno, 14/12/2026) une pièce jointe déjà posée sur le stockage : ce que la base en garde (jamais le fichier). */
 export interface PieceDeposee { cle: string; nom: string; type: string; taille: number; empreinte: string; cle_stockage: string }
 /**
@@ -142,6 +145,20 @@ export function fonctionsPubliques(connexion: () => RequetePublique | null) {
     return (rows[0]?.r as string[] | null | undefined) ?? null;
   };
   /**
+   * 🔴🔴 (Arno, 15/12/2026) les dates d'AGO CONNUES de la copropriété, pré-remplies dans les champs de la page (565) — pour un lien VALABLE seulement (la base
+   * revérifie le jeton). Sans la 565, ou en cas de doute : rien (les champs restent vides, comme avant). Seules des dates d'AGO bien formées passent.
+   */
+  const valeurs = async (empreinte: Buffer): Promise<Record<string, string> | null> => {
+    const q = connexion();
+    if (q === null) return null;
+    try {
+      const { rows } = await q('SELECT public.complement_public_valeurs($1) AS v', [empreinte]);
+      return preRemplissageLisible(rows[0]?.v);
+    } catch {
+      return null;
+    }
+  };
+  /**
    * 🔴🔴 (Arno, 14/12/2026) Les pièces jointes sont-elles en service (la 559 appliquée : sa fonction existe) ? Sans elle, le formulaire ne propose aucun
    * fichier. Sondé par la connexion du rôle public (le catalogue des fonctions est lisible par tous).
    */
@@ -152,7 +169,7 @@ export function fonctionsPubliques(connexion: () => RequetePublique | null) {
       .catch(() => ({ rows: [] as Record<string, unknown>[] }));
     return rows[0]?.ok === true;
   };
-  return { lire, deposer, deposerAvecPieces, journaliser, statut, contact, manquants, pieces };
+  return { lire, deposer, deposerAvecPieces, journaliser, statut, contact, manquants, pieces, valeurs };
 }
 
 const parDefaut = fonctionsPubliques(parLePool);
@@ -163,6 +180,7 @@ export const journaliserPublic = parDefaut.journaliser;
 export const statutPublic = parDefaut.statut;
 export const contactPublic = parDefaut.contact;
 export const manquantsPublic = parDefaut.manquants;
+export const valeursPublic = parDefaut.valeurs;
 /** Mémorisé quand c'est oui (la 559 ne se retire pas). */
 let piecesOui = false;
 export async function piecesDisponibles(): Promise<boolean> {

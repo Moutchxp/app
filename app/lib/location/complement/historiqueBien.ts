@@ -18,6 +18,7 @@
  * PUR : aucune base, aucun réseau (le dépôt `historiqueBienRepo.ts` lit, ce module assemble).
  */
 import { descripteur, libelleComplet, validerCommentaire } from './catalogue';
+import type { EcartAgo } from './ecartAgo';
 
 export const SORTES_MAIL_COMPLEMENT = ['demande', 'copie', 'relance', 'redemande', 'accuse', 'notification'] as const;
 export type SorteMailComplement = (typeof SORTES_MAIL_COMPLEMENT)[number];
@@ -55,6 +56,8 @@ export interface LigneComplement {
   commentaire: string | null; message: string | null;
   /** 🔴 (Arno, 14/12/2026) les fichiers joints par le propriétaire (réponse seulement) */
   pieces: { nom: string; taille: number }[];
+  /** 🔴🔴 (Arno, 15/12/2026) les dates d'AGO MODIFIÉES par le propriétaire dans cette réponse : l'écart, et la décision de l'agence (réponse seulement) */
+  ecarts?: (EcartAgo & { libelle: string })[];
 }
 
 export const EXPEDITEUR_GESTION = 'Gestion';
@@ -134,7 +137,9 @@ function ligneDuMailGarde(m: MailGarde, cle: string): LigneComplement {
  * à la plus ancienne. PUR.
  */
 export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]; journal: readonly JournalLu[]; mails: readonly MailGarde[];
-  reponses: readonly ReponseLue[] }): LigneComplement[] {
+  reponses: readonly ReponseLue[];
+  /** 🔴🔴 (Arno, 15/12/2026) les écarts des dates d'AGO (565) : chacun sur la DERNIÈRE réponse reprise de sa demande qui porte cette date */
+  ecarts?: readonly (EcartAgo & { demandeId: number })[] }): LigneComplement[] {
   const demandes = new Map(e.demandes.map((d) => [d.id, d]));
   const mails = new Map(e.mails.map((m) => [m.id, m]));
   const parDemande = new Map<number, JournalLu[]>();
@@ -193,6 +198,14 @@ export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]
     l.push(r);
     parDemandeReponses.set(r.demandeId, l);
   }
+  // 🔴🔴 (Arno, 15/12/2026) l'écart d'une date d'AGO : sur la dernière réponse reprise (non refusée) de sa demande qui porte la date du propriétaire
+  const ecartsParReponse = new Map<number, (EcartAgo & { libelle: string })[]>();
+  for (const x of e.ecarts ?? []) {
+    const r = (parDemandeReponses.get(x.demandeId) ?? []).filter((y) => y.sorte === 'reponse' && y.traite?.refus === undefined && y.valeurs[x.cle] === x.saisie).pop();
+    if (r === undefined) continue;
+    const { demandeId: _d, ...ecart } = x;
+    ecartsParReponse.set(r.id, [...(ecartsParReponse.get(r.id) ?? []), { ...ecart, libelle: libelleComplet(x.cle) }]);
+  }
   for (const [demandeId, reponses] of parDemandeReponses) {
     const d = demandes.get(demandeId);
     if (d === undefined) continue;
@@ -217,6 +230,7 @@ export function lignesHistoriqueComplements(e: { demandes: readonly DemandeLue[]
         informations: r.sorte === 'arret' ? [] : Object.entries(r.valeurs).map(([cle, v]) => ({ libelle: libelleComplet(cle), valeur: valeurInformation(cle, v) })),
         manquantes: textes(evenement?.detail?.manquants).map((c) => libelleComplet(c)),
         commentaire: com.ok ? com.texte : null, message: null, pieces: r.pieces ?? [],
+        ...(ecartsParReponse.has(r.id) ? { ecarts: ecartsParReponse.get(r.id) } : {}),
       });
     }
   }

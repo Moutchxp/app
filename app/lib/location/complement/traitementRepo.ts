@@ -37,6 +37,7 @@ import { motifRappelsRefuses } from './statutsSuivi';
 import { garderMailComplement, refMail } from './historiqueBienRepo';
 import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander } from './resteADemander';
 import { agoEnregistreesDepuis } from './agoConnuesRepo';
+import { ecartEnAttente, noterEcartsALaReception, noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
 
 /** L'auteur des écritures faites par la réponse du propriétaire (journal de la fiche). */
 export const AUTEUR_PROPRIETAIRE: Auteur = { id: null, libelle: 'Propriétaire (formulaire sécurisé)' };
@@ -118,9 +119,11 @@ export function lienSuivi(demandeId: number, env: Record<string, string | undefi
   return `${adresseApplication(env).base}/admin/location/complements?demande=${demandeId}`;
 }
 
+/** 🔴🔴 (Arno, 15/12/2026) une date d'AGO reçue qui diffère de la date enregistrée (l'écart, dit par le récapitulatif) */
+export interface EcartRecu { cle: string; enregistree: string; saisie: string }
 export interface DepsTraitement { envoyer?: (m: MailComplement) => Promise<IssueMail>; signature?: () => Promise<string>; maintenant?: () => Date;
   /** 🔴 (Arno, 14/12/2026, (C)) le récapitulatif à la boîte générale (épreuves : un espion) ; absent : le vrai (`recapitulatifRepo`, chargé à l'appel) */
-  recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null }) => Promise<unknown> }
+  recapitulatif?: (o: { reponseId: number; demande: DemandeLue; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null; ecarts?: readonly EcartRecu[] }) => Promise<unknown> }
 
 /**
  * La notification au collaborateur qui a créé la demande (à défaut, à gestion@). 🔴🔴 (Arno, 14/12/2026) « RETIRER la copie gestion@ de la
@@ -154,9 +157,9 @@ export const recapitulatifParti = (r: unknown): boolean =>
  * pas parti, la notification part à gestion@ comme avant (jamais de silence).
  */
 export async function notifierLaReponse(d: DemandeLue, n: Omit<DonneesNotification, 'proprietaire' | 'adresse' | 'lienSuivi'>,
-  r: { reponseId: number; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null }, deps: DepsTraitement): Promise<void> {
+  r: { reponseId: number; valeurs: Readonly<Record<string, unknown>>; commentaire: string | null; ecarts?: readonly EcartRecu[] }, deps: DepsTraitement): Promise<void> {
   const envoyer = deps.recapitulatif ?? (async (o: Parameters<NonNullable<DepsTraitement['recapitulatif']>>[0]) => (await import('./recapitulatifRepo')).envoyerRecapitulatif(o));
-  const recapitulatif = async (): Promise<unknown> => envoyer({ reponseId: r.reponseId, demande: d, valeurs: r.valeurs, commentaire: r.commentaire })
+  const recapitulatif = async (): Promise<unknown> => envoyer({ reponseId: r.reponseId, demande: d, valeurs: r.valeurs, commentaire: r.commentaire, ...(r.ecarts !== undefined && r.ecarts.length > 0 ? { ecarts: r.ecarts } : {}) })
     .catch((e: unknown) => { console.error('[complement] récapitulatif', (e as Error)?.message); return null; });
   if (notificationRemplaceeParRecapitulatif(n.sorte, d.cree_par_email, await adresseGestion())) {
     if (!recapitulatifParti(await recapitulatif())) await notifier(d, n, deps);
@@ -265,6 +268,9 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
       await q(`UPDATE location_complement_champ SET etat = 'propose', valeur_proposee = $3::jsonb, rempli_le = now() WHERE demande_id = $1 AND cle = $2`,
         [d.id, cle, JSON.stringify(v.valeurs[cle])]);
     }
+    // 🔴🔴 (Arno, 15/12/2026) les DATES D'AGO reçues, comparées à la date ENREGISTRÉE pour la copropriété : une autre date → l'ÉCART, noté sur sa rubrique
+    //    (les deux dates gardées ; rien n'est écrit sur la copropriété) ; identique → rien ; aucune date enregistrée → reprise à la validation, comme avant
+    const ecarts = await noterEcartsALaReception(q, d.id, d.lot_id, v.valeurs);
     // 3. Le COMMENTAIRE (🔴🔴 Arno, 05/12/2026) : rangé À PART, auteur « propriétaire » posé par le code, avec sa date — jamais mêlé au commentaire
     //    interne du bien ; l'écran le montre avec un badge « Propriétaire » produit par le code, jamais déduit du texte (qui peut imiter l'agence).
     if (com.texte !== null) {
@@ -272,7 +278,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
         [d.id, d.lot_id, d.proprietaire_id, com.texte, maintenant]);
     }
     await q(`UPDATE location_complement_reponse SET traite_le = now(), traite_resultat = $2::jsonb WHERE id = $1`, [reponseId, JSON.stringify({ recus, proposes, commentaire: com.texte !== null })]);
-    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien, valeurs: v.valeurs, texteCommentaire: com.texte };
+    return { d, sorte: 'reponse' as const, recus, proposes, commentaire: com.texte !== null, identite, changementsBien, valeurs: v.valeurs, texteCommentaire: com.texte, ecarts };
   });
   if (issue === null) return false;
   const d = issue.d;
@@ -293,15 +299,17 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   }
   // 5. Le CLASSEMENT : le propriétaire a répondu à TOUT ce qui était demandé (recopié, ou proposé à valider) → complétée ; sinon retour
   //    partiel, relances ARRÊTÉES par défaut. Les valeurs proposées restent « à valider » (compteur du suivi, raccourci) jusqu'à la décision.
+  //    🔴🔴 (Arno, 15/12/2026) « La demande ne passe pas en Retour complet ni Classées définitivement tant qu'un écart n'est pas tranché » : retour partiel.
   const manquants = await aDemanderEncore(d);
-  const complete = manquants.length === 0;
+  const ecarts = issue.ecarts ?? [];
+  const complete = manquants.length === 0 && !(await ecartEnAttente(d.id));
   await withTransaction(async (q) => {
     await q(`UPDATE location_complement_demande SET statut = $2, relances_actives = false, prochaine_relance_le = NULL, clos_le = CASE WHEN $2 = 'completee' THEN now() ELSE clos_le END
       WHERE id = $1 AND (statut IN ('en_attente', 'retour_partiel') OR (statut = 'arretee' AND motif_arret = 'refus_relances'))`, [d.id, complete ? 'completee' : 'retour_partiel']);
     // 🔴 (Arno, 05/12/2026) une réponse APRÈS l'arrêt des rappels : la demande rejoint « Retour partiel » ou « Retour complet » (l'arrêt reste daté : aucune relance)
     if (complete) await fermerLiens(q, d.id, 'completee');
     await journaliser(q, { demandeId: d.id, evenement: 'reponse', resultat: complete ? 'completee' : 'retour_partiel', auteur: AUTEUR_PROPRIETAIRE,
-      detail: { recus, proposes, manquants, commentaire: issue.commentaire } });
+      detail: { recus, proposes, manquants, commentaire: issue.commentaire, ...(ecarts.length > 0 ? { ecarts } : {}) } });
   });
   // 6. Accusé au propriétaire.
   const sig = await (deps.signature ?? signatureGestion)();
@@ -315,7 +323,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
   //    pièces jointes en boîte mail générale et classé dans l'historique du bien concerné » : LE RÉCAPITULATIF, entré dans la boîte Gestion et classé sur
   //    le bien — jamais bloquant ; sans créateur connu, il remplace la notification à gestion@ (`notifierLaReponse`)
   await notifierLaReponse(d, { sorte: complete ? 'complete' : 'partielle', recus, manquants, proposes, commentaire: issue.commentaire },
-    { reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null }, deps);
+    { reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null, ecarts }, deps);
   return true;
 }
 
@@ -374,6 +382,8 @@ export async function reclasserDemandesOuvertes(filtre: { lotId?: number; demand
       WHERE demande_id = $1 AND etat = 'demande' AND NOT (cle = ANY($2::text[]))`, [d.id, reste, auteur.libelle]);
     // 🔴 (05/12/2026, point 4) plus rien à DEMANDER (les valeurs « À valider » restent à valider, badge à l'appui) → « Retour complet »
     if ((await aDemanderEncore(d)).length > 0) continue;
+    // 🔴🔴 (Arno, 15/12/2026) un écart de date d'AGO à trancher : la demande attend la décision de l'agence (jamais « Retour complet » avant)
+    if (await ecartEnAttente(d.id)) continue;
     await withTransaction(async (q) => {
       await q(`UPDATE location_complement_demande SET statut = 'completee', relances_actives = false, prochaine_relance_le = NULL, clos_le = now()
         WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel')`, [d.id]);
@@ -418,7 +428,13 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   if (!complementDisponible()) return { etat: 'refus', motif: 'La page sécurisée n’est pas en service : aucune relance ne peut partir.' };
   // 🔴 (05/12/2026, point 4) recalculé à l'envoi : seulement ce qui se demande encore ; rien → aucune relance, « Retour complet »
   const reste = await aDemanderEncore(d);
-  if (reste.length === 0) { await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' }; }
+  if (reste.length === 0) {
+    // 🔴🔴 (Arno, 15/12/2026) rien à redemander, mais un écart de date d'AGO attend : le dire (la demande n'est pas « Retour complet »)
+    if (await ecartEnAttente(d.id)) return { etat: 'refus', motif: 'Rien à redemander : une date d’AGO modifiée par le propriétaire reste à trancher dans le suivi (« Confirmer la nouvelle date » ou « Ignorer »).' };
+    await reclasserDemandesOuvertes({ demandeId }, auteur); return { etat: 'completee' };
+  }
+  // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO connues À CE JOUR, pré-remplies sur la page du nouveau lien
+  const preRempli = await preRemplissageAgo(d.lot_id, reste).catch(() => null);
   const { jeton, empreinte } = genererJeton();
   const rang = d.relances_faites + 1;
   const jetonId = await withTransaction(async (q) => {
@@ -428,6 +444,7 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
       [d.id, empreinte, VALIDITE_JOURS]);
     // la page ne montre plus que ce qui manque encore
     await q(`UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1`, [d.id, reste]);
+    await noterPreRemplissage(q, d.id, preRempli);
     return Number(rows[0]!.id);
   });
   const { lien, lienArret } = liensPublics(jeton);

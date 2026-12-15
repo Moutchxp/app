@@ -17,6 +17,7 @@ import { piecesDesDemandes, piecesEnBase } from './piecesRepo';
 import type { ArreteComptes } from '../arreteComptes';
 import { arreteDeJourMois, exerciceDuDecompte } from './clotureComptes';
 import { arreteDuLot } from './clotureComptesRepo';
+import { ecartsEnBase } from './ecartAgoRepo';
 
 /** Le lien d'une pièce reçue, lisible par l'agence (la route du complément, réservée à l'administration). PUR. */
 export const lienPieceRecue = (id: number): string => `/api/admin/location/complement?piece=${id}`;
@@ -48,10 +49,12 @@ export async function biensLies(lotIds: readonly number[]): Promise<Map<number, 
  */
 export async function decomptesValides(lotIds: readonly number[]): Promise<DecompteRecu[]> {
   if (lotIds.length === 0 || !(await colonneExisteMemo('location_complement_champ', 'pris_en_compte_le'))) return [];
+  // 🔴🔴 (Arno, 15/12/2026) un écart IGNORÉ (565) : la date de l'AGO du décompte est la date ENREGISTRÉE pour la copropriété (celle du propriétaire est gardée à part)
+  const avec565 = await ecartsEnBase();
   const { rows } = await query<{ demande: string; lot: string; exercice: string | null; ago: string | null; cloture: string | null; valide_le: string }>(
     `SELECT d.id::text AS demande, d.lot_id::text AS lot,
             max(c.valeur_proposee #>> '{}') FILTER (WHERE c.cle = 'decompteExercice') AS exercice,
-            max(c.valeur_proposee #>> '{}') FILTER (WHERE c.cle = 'decompteAgo') AS ago,
+            max(${avec565 ? `CASE WHEN c.ecart_decision = 'ignoree' THEN c.ecart_enregistree::text ELSE c.valeur_proposee #>> '{}' END` : `c.valeur_proposee #>> '{}'`}) FILTER (WHERE c.cle = 'decompteAgo') AS ago,
             max(c.valeur_proposee #>> '{}') FILTER (WHERE c.cle = 'decompteCloture') AS cloture,
             to_char(max(c.pris_en_compte_le) AT TIME ZONE 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI:SS') AS valide_le
        FROM location_complement_demande d JOIN location_complement_champ c ON c.demande_id = d.id

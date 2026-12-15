@@ -124,7 +124,8 @@ describe('🔴 le branchement : après CHAQUE réponse (jamais pour un arrêt ou
     const src = readFileSync('app/lib/location/complement/traitementRepo.ts', 'utf8');
     const appel = src.indexOf("await notifierLaReponse(d, { sorte: complete ? 'complete' : 'partielle'");
     expect(appel).toBeGreaterThan(0);
-    expect(src.slice(appel, appel + 300)).toContain('{ reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null }');
+    // 🔴🔴 (Arno, 15/12/2026) avec les écarts de dates d'AGO de la réponse (le récapitulatif les dit en rouge)
+    expect(src.slice(appel, appel + 300)).toContain('{ reponseId, valeurs: issue.valeurs ?? {}, commentaire: issue.texteCommentaire ?? null, ecarts }');
     expect(src.indexOf("if (issue.sorte === 'arret_deja') return true;")).toBeLessThan(appel);
   });
 });
