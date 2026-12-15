@@ -1818,6 +1818,50 @@ Caractéristiques, tu peux ajouter une ligne "✉ Compléments envoyés par le p
 - Biens de recette de la vérification : 613 (surface Carrez et DPE verts), 625 (étage vert, 1 à valider), 781 (parking : surface verte), 436 (4 à valider,
   aucun vert), 546 (aucune réponse : fiche inchangée). Contrôles : § 6 (« Contrôles du 15/12, 22h41 »).
 
+### 15/12/2026, 23h52 — Compléments : validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » (Location, recette)
+
+Réponses d'Arno aux trois questions du lot de 22h41 : « (1) garder « · N à valider » sur la ligne repliée ; (2) OK pour les marques visibles aussi depuis
+la Gestion (même fiche) ; (3) OK : le cartouche n'apparaît que s'il y a au moins une ligne verte. » Rien à coder : c'est l'état de `be097956`.
+
+Arno, mot pour mot (extraits) : « À chaque fois que je valide une information dans les infos envoyées par un propriétaire, je vois apparaître une modale de
+validation, c'est pénible. Ne conserve la modale que pour la validation finale, lorsque l'on choisit l'une des 2 options [Classer définitivement /
+Redemander], à condition qu'au moins une des informations envoyées par le propriétaire n'ait pas été validée […]. Lorsque l'on utilise le bouton Modifier,
+on doit pouvoir modifier l'info envoyée par le propriétaire et effacer l'information […]. » Sept commits, aucune migration, recette seulement :
+
+- **`7028e914`** (point 1) — écran Compléments et ligne dépliée de la fiche du bien : après « Valider », « Refuser », « Tout valider » (et une date d'AGO
+  tranchée), plus de fenêtre « ✓ Modification enregistrée / Fermer ». La requête porte `x-svav-confirmation: propre` (l'hôte `ConfirmationsEnregistrement`
+  ne l'annonce pas) ; « ✓ Enregistré » près de la ligne (`location/RetourEnregistre.tsx`), qui disparaît seul en 4 s et s'annonce aux lecteurs d'écran
+  (`role="status"`). La question d'avant de « Tout valider » (Revenir / Tout valider), un refus (dit en rouge) et les autres gestes : inchangés.
+- **`278e7bc2`** (point 2) — « Modifier » d'une information du propriétaire (à valider, validée, ou déjà modifiée par l'agence) : « Enregistrer » reste actif
+  champ vide. Le vide enregistré remet la fiche du bien à « non renseigné » (`viderValeur`, `suiviRepo.ts` : colonne du bien, bâtiment, cage d'escalier,
+  champ d'une annexe — jamais son adresse) ; l'Historique du bien garde la valeur d'avant, le journal du suivi la valeur du propriétaire (`detail.vide`,
+  « vidée ») ; la ligne n'est plus verte. Ce qui vit ailleurs (coordonnées du propriétaire, digicode, AG, entretiens, décompte) ne se vide pas ici :
+  « Enregistrer » grisé, la raison sous le champ (`raisonNonVidable`, `app/lib/location/complement/vider.ts`). Une valeur de l'AGENCE vide reste refusée.
+- **`510f86f9`** (point 3) — « Enregistrer » d'une modification d'une information du propriétaire : « Valider cette information ? », la valeur envoyée et la
+  nouvelle (ou « vide (la fiche du bien redeviendra « non renseigné ») ») ; « Revenir » a le focus et rend le champ avec la saisie ; « Valider »
+  enregistre, puis « ✓ Enregistré », sans autre fenêtre (choix de l'agent : jamais deux fenêtres à la suite). Une valeur de l'agence part comme avant.
+- **`82b63e53`** (point 4) — « Classer définitivement » (ses trois boutons) et « Redemander » : s'il reste au moins une information du propriétaire « À
+  valider », une vérification les liste (ordre de l'écran) ; « Revenir vérifier » a le focus et ramène au « Valider » de la première ; « Confirmer » mène
+  au geste d'avant. Tout validé : pas de vérification. ⚠️ Lecture de l'agent, à confirmer par Arno : la fenêtre du MOTIF du classement (« Choisissez le
+  motif ») et le panneau « Redemander » (rythme, rubriques, message) RESTENT, parce qu'ils portent un choix ; seule la vérification est conditionnelle.
+- **`2fa84917`** (point 5) — la demande n° 2 de la production (« Décompte : exercice concerné », « Complété par l'agence », « — »). CAUSE, lue dans le code
+  (à confirmer sur la production par le script ci-dessous) : la rubrique retirée le 15/12 n'est jamais « restante » ; la minuterie de la Location
+  (`reclasserDemandesOuvertes`) la posait donc « rempli_agence », par « Relances automatiques », sur une demande ouverte qui la portait encore
+  « demandée », et le suivi la disait « Complété par l'agence » (`etatRempliAgence` : plus rien à demander → « agence »). CORRIGÉ : la minuterie n'y touche
+  plus ; une ligne déjà posée ainsi (rubrique retirée, « rempli_agence », ni valeur du propriétaire ni « Compléter » / « Modifier » journalisé) ne se
+  montre plus (`artefactDeRubriqueRetiree`, `resteADemander.ts`) ; une valeur reçue ou une vraie saisie de l'agence restent lisibles. Aucune donnée
+  modifiée : la ligne reste en base, elle est relue autrement. Contrôle en LECTURE SEULE, À LANCER PAR ARNO dans le Terminal de macOS (une commande
+  ssh) : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-2-lecture-seule.sh` — la demande n° 2, ses rubriques
+  (état, origine, qui les a remplies et quand), son journal, les autres demandes qui portent la rubrique retirée ; ni nom ni adresse e-mail. SQL
+  éprouvé tel quel sur la recette (seule la 304 y porte la rubrique : reçue, « 2025 », lisible). Si la cause est la bonne : `decompteExercice` en
+  « rempli_agence » par « Relances automatiques », sans `completer_agence` ni `modifier_agence` à son nom dans le journal.
+- **`07286686`** (point 6) — un compte Gestion sans le droit Location ne lit plus `/api/admin/location/nouvelle-location?lots=` (les deux 403 de la fiche
+  d'un bien) : `GestionVue` pose `ContexteDroitLocation` (le droit de la session) autour de l'annuaire ; ailleurs (pages de la Location), il vaut « oui » :
+  le lien « Envoyer à ADHOC & MONGA » et sa lecture restent, comme avant.
+- **`57ba539b`** (suite du point 1, trouvé à l'écran) — dans la ligne dépliée de la fiche du bien, « ✓ Enregistré » s'étirait sur toute la largeur de la
+  colonne de la valeur ; il garde sa taille de pastille, comme « ✓ Validé ».
+- Contrôles : § 6 (« Contrôles du 16/12, nuit »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2180,14 +2224,17 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (15/12/2026, fin de soirée)
+### Dépôt (16/12/2026, nuit)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 22h41 consigné), qui suit **`be097956`** (la fiche du bien : les
-  compléments du propriétaire dans le bloc « Caractéristiques », recette seulement) et `5ddaf29b` (la mise en production du 15/12 consignée), après
-  **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 23h52 consigné), qui suit **`7028e914` à `57ba539b`** (les compléments :
+  validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » / « Redemander », faux « Complété » d'une rubrique
+  retirée, baux lus sans le droit Location — recette seulement), `544150b9` (le lot de 22h41 consigné), **`be097956`** (la fiche du bien : les compléments
+  du propriétaire dans le bloc « Caractéristiques », recette seulement) et `5ddaf29b` (la mise en production du 15/12 consignée), après **`1811a7c0`**
+  (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **2 commits en avance**, **non poussés** : `be097956` et ce fichier ; `be097956` n'est PAS en production (aucune migration).
+  mis en production. Soit **10 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  `07286686`, `57ba539b` et ce fichier ; aucun n'est en production, aucune migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -2643,13 +2690,35 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   rien de nouveau ; bien 546 (aucune réponse) **identique à l'octet** avant / après, Location et Gestion, replié et déplié (`3-comparer.sortie.txt`).
   Captures : `.captures/fiche-complement-caracteristiques/` (`avant-*` sur l'ancien code ; `apres-*-bloc|bloc-deplie|recap|bulle.png`).
 
+### Contrôles du 16/12, nuit (`7028e914` à `57ba539b` : validations sans fenêtre, champ vide, vérifications)
+
+- `npm test` (`tsc` compris), VERT du premier coup aux deux passages (après le point 6, puis sur l'état final, après `57ba539b`) : **2 212 fichiers,
+  32 262 réussis**, 21 ignorés (`.captures/complements-fenetres/suite-entiere-finale.sortie.txt`).
+- Épreuves neuves : `ValidationsSansFenetre.test.tsx`, `vider.test.ts`, `ViderInformation.test.tsx`, `ValiderModification.test.tsx`,
+  `VerifierAvantClasser.test.tsx`, `rubriqueRetiree.test.ts`, `DroitLocationAnnuaire.test.tsx` ; suivies : `MarqueProprietaire.test.tsx`,
+  `SuiviModifier.test.tsx`, `SuiviComplements.test.tsx` (le pas « Confirmer » ajouté à deux cas). Sur la base de recette, en transaction ANNULÉE,
+  seulement ces deux-là : `viderComplement.itest.ts` et `rubriqueRetiree.itest.ts`, verts ; aucun reste « _TEST VIDER » / « _TEST RETIREE », relu ensuite.
+  Le golden sur base, `pipeline.itest.ts` (aucune écriture), seul : **11/11**.
+- `npm run verif:build` VERT deux fois (le final : Turbopack 54 s, webpack 78 s, migrations sur base vide 11 s — `.captures/verif-build/2026-12-16-0041-*`) ;
+  `/admin/login` 200, ni « Build Error » ni « Module not found » (recette 3000 et serveur jetable 3100) ; `tsconfig.json` identique à HEAD.
+- À l'écran (serveur JETABLE 3100 sur la base de recette, effacé ensuite ; les POST des compléments reçoivent une FAUSSE réponse « ok » dans le navigateur,
+  rien n'atteint le serveur ; la relecture qui suit est servie avec la valeur validée ; tout autre envoi arrêté ; 1 280 et 390 px, clair et sombre) :
+  demande 78 (bien 625, « N° de porte » à valider), demande 304 (bien 436 : le décompte ne se vide pas), ligne dépliée de la fiche du 625 — tout OK,
+  aucune erreur de console ; compte 2 : les baux lus (200) ; compte 11 (Gestion SANS Location) : aucune lecture. Sorties `2-ecran-*.sortie.txt`,
+  captures `A-*` (1 Valider, 2 Tout valider, 3 Valider cette information ?, 4 champ vide, 5 vérification avant Classer), `B-*`, `C-*` :
+  `.captures/complements-fenetres/`.
+- Trouvé en fin de lot : `next-env.d.ts` (non suivi, réécrit par `next dev`) pointait encore vers le dossier du serveur jetable du lot de 22h41, effacé ;
+  remis à la forme que la recette écrit (`.next/dev/types/…`).
+
 ### Prochaine action immédiate
 
-- **Fiche du bien, compléments du propriétaire (22h41, `be097956`) : en recette seulement**, aucune migration ; à mettre en production quand Arno le
-  décidera. À lui de confirmer ou corriger : ① le « · N à valider » ajouté sur la ligne repliée ; ② les marques de la section « Location » désormais aussi
-  depuis la Gestion (même fiche) ; ③ les rubriques que le bloc n'affiche pas (PNO, taxe foncière…) ne colorent rien. Vu en passant (existant, pas de ce
-  lot, rien de corrigé) : un compte Gestion SANS Location reçoit deux refus 403 de `/api/admin/location/nouvelle-location?lots=<id>` en ouvrant la fiche
-  d'un bien (`EnvoiAdhocMonga`, rendu par l'annuaire).
+- **Les compléments (nuit du 15 au 16/12, `7028e914` à `57ba539b`) et la fiche du bien (22h41, `be097956`) : en recette seulement**, aucune migration ;
+  à mettre en production quand Arno le décidera. Les trois questions du lot de 22h41 sont tranchées (§ 3, « 23h52 »). À Arno de confirmer deux lectures
+  de l'agent (§ 3, « 23h52 ») : au point 4, la fenêtre du motif du classement et le panneau « Redemander » restent après « Confirmer » ; au point 3,
+  aucune fenêtre après « Valider ». Les deux 403 de `EnvoiAdhocMonga` relevés à 22h41 sont corrigés (`07286686`).
+- **Le contrôle de la demande n° 2 en production** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-2-lecture-seule.sh` (§ 3, « 23h52 », point 5) ; la sortie se
+  range à côté du script. La correction (`2fa84917`) ne vaut en production qu'après sa mise en production ; d'ici là, la ligne y reste affichée.
 
 Après la mise en production du 15/12 (20h39), restent (Arno, 15/12 au soir) :
 - ① **Le contrôle des doublons de biens en production** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh ; jamais
