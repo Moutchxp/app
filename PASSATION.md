@@ -2146,8 +2146,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (15/12/2026, fin de journée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`383620cc`** (les réponses d'Arno : « Envoyer un mail » rouge de la
-  charte et blanc dans les deux thèmes, la note reformulée), `8f9486fc` (passation), **`422465cf`** (la clôture seule pilote les modèles du 20 %),
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (« mise en production en cours », le HEAD FINAL de la mise en production
+  préparée le 15/12 au soir : plus aucun commit avant la fin de l'étape E), qui suit `13ad1bad` (passation), **`383620cc`** (les réponses d'Arno :
+  « Envoyer un mail » rouge de la charte et blanc dans les deux thèmes, la note reformulée), `8f9486fc` (passation), **`422465cf`** (la clôture seule pilote les modèles du 20 %),
   **`918c1cea`** (les trois modèles « dernière AGO », 569), **`aacbb397`** (« Envoyer un mail » en rouge), `810210a5` (passation),
   **`e2910d72`** (le bien en double arrêté à la création),
   **`16ba3284`** (la recherche dans toutes les catégories), **`835dfd03`** (les destinataires du décompte réglables, 568), `851514c5` (passation),
@@ -2163,13 +2164,48 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **38 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+- Soit **39 commits en avance** sur `origin/main` (avant l'étape B de la mise en production) : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
   `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770`, `085f755c`, `a00377ad`, `ea6c36d6`, `c6d726ec`, `78cc199f`, `64d1ab4f`,
   `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b`, `5dc7b5df`, `bca5d530`, `851514c5`, `835dfd03`, `16ba3284`, `e2910d72`, `810210a5`,
-  `aacbb397`, `918c1cea`, `422465cf`, `8f9486fc`, `383620cc` et ce fichier.
-  **Rien n'est poussé ; rien de tout cela n'est en production** — seule la recette l'a, migrations **561 à 569** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
+  `aacbb397`, `918c1cea`, `422465cf`, `8f9486fc`, `383620cc`, `13ad1bad` et ce fichier.
+  **Rien n'est poussé ; rien de tout cela n'est en production** (mise en production EN COURS, ci-dessous) — seule la recette l'a, migrations
+  **561 à 569** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
+
+### Mise en production EN COURS — préparée le 15/12/2026 (Arno, 19h28 : « on pousse les commits et en production »)
+
+- **Version à mettre en production : ce commit** (`docs(passation)` « mise en production en cours », le HEAD final : plus AUCUN commit avant la fin
+  de l'étape E — 2-push et l'outil exigent HEAD = ce commit = origin/main). Il emporte les commits depuis `90b35fcc` (en service : `5f96cfc8`) — la relève
+  de la boîte au rythme de nuit, la veille à une session IMAP par passe, le relevé de nuit ; le complément propriétaire (envoi fiabilisé, lien fermé qui se
+  dit tel, dates d'AGO pré-remplies et écart signalé, bien identifié, chaque mail classé, pièces non jointes signalées, recherche dans toutes les
+  catégories, l'envoi du décompte à des destinataires réglables) ; les comptes d'honoraires par ligne et leur ventilation ; le bien en double arrêté à la
+  création ; le 20 % (« Envoyer un mail » rouge de la charte et blanc, trois modèles « dernière AGO », la clôture seule pilote les modèles) (§ 3).
+- **Migrations 561 → 569 (9), additives**, appliquées par l'outil AVANT le nouveau code : `deploy/maj/serveur.sh` les passe à l'étape 6 (chacune dans
+  sa transaction, inscrite au registre), relance le golden à l'étape 7, ne bascule le code qu'à l'étape 8 et ne redémarre `svav-next` et
+  `svav-gestion-continu` qu'à l'étape 9 — vérifié le 15/12, rien à corriger (la 569 incluse). Elles n'écrivent que dans leurs tables neuves (une ligne :
+  la reprise du réglage d'envoi de la 568) ; l'ancien code (`5f96cfc8`) les ignore : un retour arrière reste sans casse. **La 525 reste HORS du lot**.
+- **Répétition** sur une copie de la production : `.captures/migrations-561-569/` — `copier-prod.sh`, `epreuve.sh` (plan 561 à 569 ; chaque table
+  d'avant identique ; exactement les 11 colonnes et 7 contraintes annoncées ; la contrainte du 20 % élargie aux 3 modèles ; 8 fonctions posées et une
+  remplacée, aucune autre ; droits de `svav_complement` ; reprise « Addoc » ; 2e passe ; golden sans base et moteur inchangé depuis `5f96cfc8` ;
+  écrans touchés relus par `lire-ecrans.ts` ; finit par « ÉPREUVE RÉUSSIE » ou « ÉPREUVE ÉCHOUÉE »), `effacer-copie-prod.sh`. Requêtes de l'épreuve
+  et de `5-verifier.sh` éprouvées en lecture seule sur la recette (561 à 569 appliquées).
+- **Scripts `.captures/maj/1-` à `6-` réalignés sur ce commit** (versions d'avant : `.captures/maj/avant-<ce commit>/` + `EMPREINTES.txt`) :
+  `3-essai.sh` exige l'épreuve RÉUSSIE de ce commit et 561 à 569 annoncées dans l'ordre, `5f96cfc8` en service ; `5-verifier.sh` : registre 563
+  lignes dont 4 écartées, 561 à 569 inscrites par ce commit, 555 à 560 par `5f96cfc8`, section « 4 octies » (`lecture-apres-561-569.sql`) et
+  82 marques des fichiers servis — dont la note « Date de clôture des comptes déjà connue : elle ne sera pas demandée. » à la place de « Les deux
+  informations sont déjà connues : rien à demander », retirée — toutes présentes dans une construction de production (`marques-build-561-569.sh`).
+- **Ordre, À LANCER PAR ARNO** (depuis `/Users/macbookprom4arnaud/sansvisavis/app`, Terminal de macOS sauf mention) : ① `bash
+  .captures/migrations-561-569/copier-prod.sh` ; ② `bash .captures/migrations-561-569/epreuve.sh 2>&1 | tee
+  .captures/migrations-561-569/epreuve-copie-prod.log` (« ÉPREUVE RÉUSSIE ») ; ③ `bash .captures/migrations-561-569/effacer-copie-prod.sh` (Terminal
+  ou onglet de l'agent avec « ! ») ; ④ `bash .captures/maj/1-sauvegarde.sh` ; ⑤ `bash .captures/maj/2-push.sh` ; ⑥ `bash .captures/maj/3-essai.sh` ;
+  ⑦ `bash .captures/maj/4-appliquer.sh` (le même jour que l'essai) ; ⑧ `bash .captures/maj/5-verifier.sh` ; et seulement si le site ne répond plus,
+  `bash .captures/maj/6-retour-arriere.sh`. Chaque étape doit finir par « RÉUSSIE » avant la suivante.
+- **Ce qui change pour les envois** : UN envoi automatique nouveau — le décompte de charges annuel reçu d'un propriétaire part aussitôt au destinataire
+  du réglage (reprise de la 568 : « Addoc », l'adresse que la 566 prenait par défaut ; réglable dans Location › Paramètres « Complément propriétaire »,
+  automatique ou manuel) ; un envoi perdu de la page du propriétaire est signalé à gestion@. La relève passe au rythme de nuit (de 21h30 à 7h00, une relève
+  toutes les 30 min). Aucun autre envoi planifié nouveau ; aucun réglage serveur, aucun secret, aucun rôle nouveau.
+- La passation de la mise en production sera committée APRÈS l'étape E (comme le 14/12).
 
 ### Production (mise en production du 14/12/2026, lancée par Arno)
 
