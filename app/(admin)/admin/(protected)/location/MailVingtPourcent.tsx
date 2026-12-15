@@ -8,7 +8,7 @@ import type { MessageDeFil } from '../../../../lib/gestion/carteRepo';
 import { dateHeureComplete } from '../../../../lib/gestion/ecran';
 import { brouillonNouveauDepuisLeBien } from '../../../../lib/gestion/nouveauMessageBien';
 import { brouillonMailSyndic, formulePour } from '../../../../lib/gestion/mailSyndic';
-import { demandeDuModele, destinatairesModeleVingt, infosADemander, MODELES_DE_DEMANDE, MODELES_PROCHAINE_AGO, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, reponseDuBrouillon,
+import { demandeDuModele, destinatairesModeleVingt, infosADemander, MODELES_DE_DEMANDE, modelesProposes, NOTE_RIEN_A_DEMANDER, refusUnLocataireParMail, reponseDuBrouillon,
   suggestionsDeLaSortie, texteModeleVingt, type CleModeleVingt, type InfosADemander } from '../../../../lib/location/mailVingtPourcent';
 import type { LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
 
@@ -172,9 +172,9 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
       options={modelesProposes(infos).map((m) => ({ id: m.cle, libelle: m.libelle }))}
       choisirModele={async (cle, base) => {
         const i = MODELES_DE_DEMANDE.includes(cle as CleModeleVingt) ? await infosDuServeur(l).then((x) => { setInfos(x); return x; }) : infos;
-        // une date enregistrée depuis l'ouverture : rien à demander → le modèle de demande n'est plus proposé (message libre)
-        const garde = MODELES_PROCHAINE_AGO.includes(cle as CleModeleVingt) && !i.ago && !i.cloture ? '' : cle;
-        return { modele: garde, brouillons: garde === '' ? [base] : brouillonsDuModele(base, l, garde as CleModeleVingt, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i) };
+        // 🔴🔴 (Arno, 15/12/2026, 15h29) « les modèles existants restent, seul leur texte s'adapte » : le modèle choisi s'applique toujours ; ce qui manque,
+        //    relu à l'instant, règle la seule clôture (une clôture enregistrée depuis l'ouverture n'est pas demandée)
+        return { modele: cle, brouillons: cle === '' ? [base] : brouillonsDuModele(base, l, cle as CleModeleVingt, { texte: mail.contexte.signature, html: mail.contexte.signatureHtml }, i) };
       }}
       aide={(modele, n) => <>
         {rienADemander && <span className="loc-muet vgp-aide" data-vgp-rien-a-demander>{NOTE_RIEN_A_DEMANDER}</span>}

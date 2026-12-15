@@ -95,6 +95,10 @@ export function marqueVingtPourcent(x: unknown): { sortieId: number; modele: Cle
  * « Déjà connue » = une date OFFICIELLE de la fiche de la copropriété : l'AGO qui compte est officielle (une AGO projetée, ou « à confirmer », MANQUE) ;
  * la date d'arrêté des comptes est renseignée (aucun exercice n'est déduit par défaut). UNE fonction pour tous les modèles de demande de l'écran,
  * appelée par le serveur à l'aperçu ET à l'envoi. PUR.
+ * 🔴🔴 (Arno, 15/12/2026, 15h29) « Cette fonction ne concerne que l'information sur la date anniversaire de clôture des comptes ; pour les demandes de
+ * dernière AGO et d'AGO à venir, laisser le choix à l'utilisateur. » Les modèles ne s'adaptent plus qu'à la CLÔTURE : un modèle « prochaine AGO » demande
+ * toujours la date de la prochaine AGO (plus de variante « clôture seule »), aucun modèle n'est retiré de la liste, et seule la clôture est revérifiée à
+ * l'envoi. Ce qu'on sait de l'AGO ne sert plus qu'à la note « rien à demander » (gardée telle quelle).
  */
 export type InfoVingt = 'ago' | 'cloture';
 export interface InfosADemander { ago: boolean; cloture: boolean }
@@ -110,38 +114,41 @@ export const MODELES_DERNIERE_AGO: readonly CleModeleVingt[] = ['syndic_derniere
 /** Les modèles qui DEMANDENT des informations (les six) ; d (restitution au locataire) et les mails de « Faire restitution » ne demandent rien. */
 export const MODELES_DE_DEMANDE: readonly CleModeleVingt[] = [...MODELES_PROCHAINE_AGO, ...MODELES_DERNIERE_AGO];
 export const NOTE_RIEN_A_DEMANDER = 'Les deux informations sont déjà connues : rien à demander';
-/** Les modèles proposés dans le module : sans rien à demander, les modèles de demande ne sont pas proposés (le message libre et d restent). PUR. */
+/**
+ * Les modèles proposés dans le module : TOUS, toujours. 🔴🔴 (Arno, 15/12/2026, 15h29) « les modèles existants restent, seul leur texte s'adapte » ; « pour
+ * les demandes de dernière AGO et d'AGO à venir, laisser le choix à l'utilisateur » — le 30/11, les trois « prochaine AGO » étaient retirés de la liste
+ * quand l'AGO officielle et la clôture étaient connues. Le libellé dit ce que chaque modèle demandera. PUR.
+ */
 export function modelesProposes(i: InfosADemander): { cle: CleModeleVingt; libelle: string }[] {
-  const rien = !i.ago && !i.cloture;
-  // 🔴🔴 (Arno, 15/12/2026, 15h29) « pour les demandes de dernière AGO […] laisser le choix à l'utilisateur » : les modèles « dernière AGO » sont toujours proposés
-  return MODELES_VINGT.filter((m) => !(rien && MODELES_PROCHAINE_AGO.includes(m.cle))).map((m) => ({ ...m, libelle: libelleModele(m.cle, i) }));
-}
-const MOTS_INFO: Record<InfoVingt, string> = { ago: 'date de la prochaine AGO', cloture: 'date de clôture des comptes' };
-/** Le libellé d'un modèle selon ce qu'il demande (« Syndic — date de la prochaine AGO et date de clôture des comptes »). PUR. */
-export function libelleModele(cle: CleModeleVingt, i: InfosADemander): string {
-  const base = MODELES_VINGT.find((m) => m.cle === cle)!.libelle;
-  // 🔴🔴 (Arno, 15/12/2026, 15h29) « dernière AGO » : « … et date de clôture des comptes » seulement si la copropriété ne l'a pas
-  if (MODELES_DERNIERE_AGO.includes(cle)) return i.cloture ? `${base} et date de clôture des comptes` : base;
-  if (!MODELES_DE_DEMANDE.includes(cle)) return base;
-  const quoi = listeDemande(i);
-  if (quoi.length === 0) return base;
-  return base.replace(/ — date de la prochaine AGO$/, ` — ${quoi.map((q) => MOTS_INFO[q]).join(' et ')}`);
-}
-/** Ce que DEMANDE le mail d'un modèle (la marque relue par le serveur à l'envoi) : « dernière AGO » — la clôture seulement si elle manque. PUR. */
-export function demandeDuModele(cle: CleModeleVingt, i: InfosADemander): InfoVingt[] {
-  if (MODELES_DERNIERE_AGO.includes(cle)) return i.cloture ? ['cloture'] : [];
-  return MODELES_PROCHAINE_AGO.includes(cle) ? listeDemande(i) : [];
+  return MODELES_VINGT.map((m) => ({ ...m, libelle: libelleModele(m.cle, i) }));
 }
 /**
- * À L'ENVOI (serveur) : le mail d'un modèle de demande ne redemande JAMAIS une date saisie depuis l'aperçu — ce qu'il demande (la marque) est comparé
- * à ce qui manque MAINTENANT ; une information désormais connue → refus (rien n'est envoyé), avec le motif. `null` : conforme. PUR.
+ * Le libellé d'un modèle selon ce qu'il demande (« Syndic — date de la prochaine AGO et date de clôture des comptes »). 🔴🔴 (Arno, 15/12/2026, 15h29)
+ * les six modèles de demande : « … et date de clôture des comptes » seulement si la copropriété ne l'a pas ; l'AGO (dernière ou prochaine) est le choix
+ * de l'utilisateur : le libellé ne dépend plus de ce qu'on sait d'elle. PUR.
+ */
+export function libelleModele(cle: CleModeleVingt, i: InfosADemander): string {
+  const base = MODELES_VINGT.find((m) => m.cle === cle)!.libelle;
+  if (!MODELES_DE_DEMANDE.includes(cle)) return base;
+  return i.cloture ? `${base} et date de clôture des comptes` : base;
+}
+/**
+ * Ce que DEMANDE le mail d'un modèle (la marque relue par le serveur à l'envoi). 🔴🔴 (Arno, 15/12/2026) « prochaine AGO » : l'AGO toujours (le choix de
+ * l'utilisateur) et la clôture si elle manque ; « dernière AGO » : la clôture si elle manque ; les autres : rien. PUR.
+ */
+export function demandeDuModele(cle: CleModeleVingt, i: InfosADemander): InfoVingt[] {
+  if (!MODELES_DE_DEMANDE.includes(cle)) return [];
+  return [...(MODELES_PROCHAINE_AGO.includes(cle) ? ['ago' as const] : []), ...(i.cloture ? ['cloture' as const] : [])];
+}
+/**
+ * À L'ENVOI (serveur) : le mail d'un modèle de demande ne redemande JAMAIS une date de clôture saisie depuis l'aperçu — ce qu'il demande (la marque) est
+ * comparé à ce qui manque MAINTENANT ; une clôture désormais connue → refus (rien n'est envoyé), avec le motif. `null` : conforme. PUR.
+ * 🔴🔴 (Arno, 15/12/2026, 15h29) « Cette fonction ne concerne que l'information sur la date anniversaire de clôture des comptes » : une AGO enregistrée
+ * depuis l'aperçu ne refuse plus l'envoi (demander l'AGO est le choix de l'utilisateur).
  */
 export function refusDemandeDepassee(demande: readonly InfoVingt[] | undefined, maintenant: InfosADemander): string | null {
-  if (demande === undefined) return null;
-  const connues = demande.filter((q) => !maintenant[q]);
-  if (connues.length === 0) return null;
-  const quoi = connues.map((q) => MOTS_INFO[q]);
-  return `${quoi.length > 1 ? `La ${quoi[0]} et la ${quoi[1]} ont été enregistrées` : `La ${quoi[0]} a été enregistrée`} depuis l’ouverture du modèle : ce mail la redemanderait. Rechoisissez le modèle (il ne demandera que ce qui manque) ; rien n’a été envoyé.`;
+  if (demande === undefined || !demande.includes('cloture') || maintenant.cloture) return null;
+  return 'La date de clôture des comptes a été enregistrée depuis l’ouverture du modèle : ce mail la redemanderait. Rechoisissez le modèle (il ne demandera que ce qui manque) ; rien n’a été envoyé.';
 }
 
 // ══ 🔴🔴 Arno (25/11/2026) — LES QUATRE MODÈLES (textes validés par Arno le 25/11/2026), au choix dans le module, modifiables avant envoi ══════════════
@@ -230,20 +237,18 @@ export function texteModeleVingt(cle: CleModeleVingt, d: DonneesModeleVingt): { 
   const plusieurs = p.length > 1;
   const clients = p.length === 0 ? 'de notre client' : plusieurs ? `de nos clients ${liste(p)}` : `de notre client ${p[0]}`;
   const residence = nomDeResidence(d.coproNom, d.logement);
-  /* 🔴🔴 Arno (30/11/2026, 16h39) — « en fonction des informations déjà détenues on demande soit les deux informations, soit uniquement celle qui manque » :
-     l'objet, la demande et la question suivent `demander` (absent : la date de la prochaine AGO, le texte d'avant). */
-  const q = d.demander ?? { ago: true, cloture: false };
-  const deux = q.ago && q.cloture;
-  const objet = `${deux ? 'Date de la prochaine AGO et date de clôture des comptes' : q.cloture && !q.ago ? 'Date de clôture des comptes' : 'Date de la prochaine AGO'} — ${d.logement}`;
+  /* 🔴🔴 Arno (30/11/2026, 16h39) — « en fonction des informations déjà détenues on demande soit les deux informations, soit uniquement celle qui manque » ;
+     🔴🔴 (Arno, 15/12/2026, 15h29) « Cette fonction ne concerne que l'information sur la date anniversaire de clôture des comptes ; pour les demandes de
+     dernière AGO et d'AGO à venir, laisser le choix à l'utilisateur » : le modèle « prochaine AGO » demande TOUJOURS la date de la prochaine AGO, et la date
+     de clôture seulement si elle manque (`demander.cloture` ; absent : la date de la prochaine AGO seule, le texte d'avant). */
+  const deux = d.demander?.cloture === true;
+  const objet = `${deux ? 'Date de la prochaine AGO et date de clôture des comptes' : 'Date de la prochaine AGO'} — ${d.logement}`;
   const clotureDite = 'la date de clôture des comptes (date d’arrêté de l’exercice) de la copropriété';
   const besoinSyndic = deux
     ? `nous avons besoin de connaître la date de la prochaine assemblée générale ordinaire, ainsi que ${clotureDite}.`
-    : q.cloture && !q.ago
-      ? `nous avons besoin de connaître ${clotureDite}, afin d’identifier l’exercice dont les comptes seront approuvés lors de la prochaine assemblée générale ordinaire.`
-      : `nous avons besoin de connaître la date de la prochaine assemblée générale ordinaire, au cours de laquelle seront approuvés les comptes de l’exercice ${exerciceDit(d.exercice)}.`;
+    : `nous avons besoin de connaître la date de la prochaine assemblée générale ordinaire, au cours de laquelle seront approuvés les comptes de l’exercice ${exerciceDit(d.exercice)}.`;
   const questionSyndic = deux ? 'Pourriez-vous nous indiquer ces deux dates, ou nous transmettre la convocation dès qu’elle sera disponible ?'
-    : q.cloture && !q.ago ? 'Pourriez-vous nous l’indiquer ?'
-      : 'Pourriez-vous nous indiquer la date retenue, ou nous transmettre la convocation dès qu’elle sera disponible ?';
+    : 'Pourriez-vous nous indiquer la date retenue, ou nous transmettre la convocation dès qu’elle sera disponible ?';
   const demandeSyndic = [
     `Nous sommes le cabinet CRITERIMMO, gestionnaire ${lotEtAdresse(d)}, pour le compte ${clients}, ${plusieurs ? 'copropriétaires' : 'copropriétaire'} ${residence === null ? 'dans cet immeuble' : `dans la résidence ${residence}`}, dont vous êtes le syndic.`,
     `Afin de finaliser la restitution du solde du dépôt de garantie de ${plusieurs ? 'leur' : 'son'} ancien locataire, ${besoinSyndic}`,
@@ -263,12 +268,10 @@ export function texteModeleVingt(cle: CleModeleVingt, d: DonneesModeleVingt): { 
       objet,
       texte: [
         `Suite au départ de ${qui} le ${dateFr(d.dateSortie)}, nous avons conservé 20 % de ${coloc ? 'leur' : 'son'} dépôt de garantie, dans l’attente de l’approbation des comptes de l’exercice ${exerciceDit(d.exercice)} par l’assemblée générale de la copropriété${residence === null ? '' : ` ${residence}`}.`,
-        // 🔴 (Arno, 25/11/2026) le 2e paragraphe réécrit ; 🔴 (30/11/2026) il ne demande que ce qui manque
+        // 🔴 (Arno, 25/11/2026) le 2e paragraphe réécrit ; 🔴 (15/12/2026) la clôture n'y est demandée que si elle manque
         deux
           ? `Si vous avez reçu la convocation, ou si vous connaissez la date de la prochaine assemblée générale ordinaire, pourriez-vous nous la communiquer, ainsi que ${clotureDite} ? Cela nous permettra de procéder à la régularisation et à la restitution du solde dans les délais.`
-          : q.cloture && !q.ago
-            ? `Si vous connaissez ${clotureDite}, pourriez-vous nous la communiquer ? Cela nous permettra de procéder à la régularisation et à la restitution du solde dans les délais.`
-            : 'Si vous avez reçu la convocation, ou si vous connaissez la date de la prochaine assemblée générale ordinaire, pourriez-vous nous la communiquer ? Cela nous permettra de procéder à la régularisation et à la restitution du solde dans les délais.',
+          : 'Si vous avez reçu la convocation, ou si vous connaissez la date de la prochaine assemblée générale ordinaire, pourriez-vous nous la communiquer ? Cela nous permettra de procéder à la régularisation et à la restitution du solde dans les délais.',
         'Merci par avance.',
       ].join('\n\n'),
     };

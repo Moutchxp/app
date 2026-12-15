@@ -1546,15 +1546,24 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     expect(b.corps).toContain('M. Jean DURAND, propriétaire, est en copie de ce mail.');
   });
   // 🔴🔴 (Arno, 30/11/2026, 16h39) « demander uniquement les informations qui nous manquent »
-  it('🔴 les deux dates connues (AGO officielle, arrêté) : les modèles de demande ne sont pas proposés, la note le dit ; le message libre reste', async () => {
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « les modèles existants restent, seul leur texte s'adapte » ; « pour les demandes de dernière AGO et d'AGO à venir, laisser
+  //    le choix à l'utilisateur » : plus aucun modèle retiré (le 30/11, les trois « prochaine AGO » l'étaient) ; la note reste, telle quelle
+  it('🔴 les deux dates connues (AGO officielle, arrêté) : tous les modèles restent proposés, sans la clôture ; la note reste ; choisi, le modèle s’applique', async () => {
     donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], arrete: { jour: 31, mois: 12 }, suivi: { ...(donnees.lignes[0].suivi as object), ago: { date: '2027-03-25', statut: 'officielle' } } as never }] };
     await ouvrir();
     await calmer();
     expect(container.querySelector('[data-vgp-rien-a-demander]')?.textContent).toBe('Les deux informations sont déjà connues : rien à demander');
     await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
-    // 🔴🔴 (Arno, 15/12/2026, 15h29) les modèles « dernière AGO » restent proposés : « laisser le choix à l'utilisateur »
-    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre', 'Syndic — date de la dernière AGO',
-      'Propriétaire — date de la dernière AGO', 'Syndic, propriétaire(s) en copie — date de la dernière AGO', 'Locataire — restitution du solde effectuée']);
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.replace('✓', ''))).toEqual(['Message libre',
+      'Syndic — date de la prochaine AGO', 'Propriétaire — date de la prochaine AGO', 'Syndic, propriétaire(s) en copie — date de la prochaine AGO',
+      'Syndic — date de la dernière AGO', 'Propriétaire — date de la dernière AGO', 'Syndic, propriétaire(s) en copie — date de la dernière AGO',
+      'Locataire — restitution du solde effectuée']);
+    await act(async () => { (container.querySelector('[data-vgp-mail-modele]') as HTMLButtonElement).click(); });
+    await choisir('syndic');
+    const b = derniers(1)[0].brouillon;
+    expect(b.objet).toBe('Date de la prochaine AGO — 1 rue A, 92800 Puteaux');
+    expect(b.corps).not.toContain('date de clôture des comptes');
+    expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic', demande: ['ago'] });
     expect(container.querySelector('[data-vgp-envoyer-mail="5"]')).not.toBeNull();
   });
   it('🔴 rien connu : les libellés et le mail demandent les deux ; une date d’arrêté SAISIE entre l’ouverture et le choix n’est pas redemandée', async () => {
@@ -1572,6 +1581,30 @@ describe('🔴🔴 Arno (25/11/2026) — les modèles du module « Envoyer un ma
     expect(b.corps).not.toContain('date de clôture des comptes');
     expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic', demande: ['ago'] });
     expect(lectures.filter((u) => u.includes('vingtInfos=5')).length).toBeGreaterThanOrEqual(2); // à l'ouverture ET au choix
+  });
+  // 🔴🔴 (Arno, 15/12/2026, 15h29) « reprendre l'adresse de la copropriété et son identité si elle a été saisie » : l'adresse et le nom lus par le serveur
+  //    arrivent au mail ; sans copropriété, l'adresse du bien ; la clôture seulement si elle manque
+  it('« dernière AGO » : l’adresse et le nom de la copropriété ; sans copropriété, l’adresse du bien ; la clôture seulement si elle manque', async () => {
+    donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], copropriete: { id: 10, libelle: 'Copro A', aRattacher: false, nom: 'Les Tilleuls', adresse: '5 rue des Tilleuls, 92800 Puteaux' } }] };
+    await ouvrir();
+    await choisir('syndic_derniere');
+    expect(modules()).toEqual(['syndic@exemple.test']);
+    const b = derniers(1)[0].brouillon;
+    expect(b.objet).toBe('Date de la dernière AGO — 5 rue des Tilleuls, 92800 Puteaux');
+    expect(b.corps).toContain('pour le compte de notre client M. Jean DURAND, copropriétaire de la résidence Les Tilleuls, située 5 rue des Tilleuls, 92800 Puteaux, dont vous êtes le syndic.');
+    expect(b.corps).not.toContain('clôture');
+    expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'syndic_derniere', demande: [] });
+  });
+  it('« dernière AGO », bien sans copropriété (clôture inconnue) : l’adresse du bien, et la clôture demandée', async () => {
+    donnees = { ...donnees, lignes: [{ ...donnees.lignes[0], copropriete: null, arrete: null }] };
+    await ouvrir();
+    await choisir('proprietaire_derniere');
+    expect(modules()).toEqual(['jean@exemple.test']);
+    const b = derniers(1)[0].brouillon;
+    expect(b.objet).toBe('Date de la dernière AGO et date de clôture des comptes — 1 rue A, 92800 Puteaux');
+    expect(b.corps).toContain('par l’assemblée générale de la copropriété située 1 rue A, 92800 Puteaux.');
+    expect(b.corps).toContain('ainsi que la date de clôture des comptes (date d’arrêté de l’exercice) de la copropriété ?');
+    expect(b.vingtPourcent).toEqual({ sortieId: 5, modele: 'proprietaire_derniere', demande: ['cloture'] });
   });
   it('d. un module PAR LOCATAIRE (colocation) : chacun adressé à son seul locataire ; aucun refus « un mail par locataire »', async () => {
     await ouvrir();
