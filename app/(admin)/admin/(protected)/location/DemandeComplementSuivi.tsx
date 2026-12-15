@@ -21,7 +21,7 @@ import { BoutonFaireDemande } from './BoutonFaireDemande';
 type Choisi = Pick<ResultatPortefeuille, 'id' | 'titre' | 'detail'>;
 type LectureBiens = { etat: 'charge' } | { etat: 'erreur'; message: string } | { etat: 'ok'; data: BienDuProprietaire[] };
 
-/** Le bouton du haut de l'écran Compléments ; `onEnvoye` : la liste du suivi se relit (« Sollicités au total », « En attente »). */
+/** Le bouton du haut de l'écran Compléments ; `onEnvoye` : la liste du suivi se relit (« Sollicité en cours », « En attente »). */
 export function BoutonDemandeComplement({ onEnvoye }: { onEnvoye: () => void }) {
   const [ouvert, setOuvert] = useState(false);
   return (

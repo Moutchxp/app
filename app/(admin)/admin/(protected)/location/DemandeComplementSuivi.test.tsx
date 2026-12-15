@@ -116,11 +116,11 @@ describe('🔴 « Faire une demande de complément propriétaire » : ① le pro
 });
 
 describe('🔴 sa place : en haut de l’écran Compléments ; une demande envoyée relit la liste', () => {
-  it('le bouton sous le total ; après l’envoi, le suivi se relit (« Sollicités au total », la ligne « En attente »)', async () => {
+  it('le bouton sous le compteur ; après l’envoi, le suivi se relit (« Sollicité en cours », la ligne « En attente »)', async () => {
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer(10); await calmer(10);
-    const total = $('[data-cpls-compteur="total"]') as HTMLElement;
+    const total = $('[data-cpls-compteur="en_cours"]') as HTMLElement;
     const bouton = $('[data-cpls-faire-demande]') as HTMLElement;
-    expect(total.textContent).toBe('Sollicités au total : 2');
+    expect(total.textContent).toBe('Sollicité en cours : 2');
     expect(bouton.textContent).toBe('Faire une demande de complément propriétaire');
     expect(total.compareDocumentPosition(bouton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const lecturesSuivi = (): number => gets.filter((g) => g.includes('suivi=1')).length;

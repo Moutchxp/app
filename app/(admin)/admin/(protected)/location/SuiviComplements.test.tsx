@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { SuiviComplements, texteEtatPiece } from './SuiviComplements';
+import { nombreEnCours, SuiviComplements, texteEtatPiece } from './SuiviComplements';
 
 /** 🔴🔴 Arno (05/12/2026) — le suivi « Compléments propriétaires » : compteurs, recherche, ligne dépliée (champs, historique), gestes. */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,7 +45,9 @@ describe('le suivi « Compléments propriétaires »', () => {
           demande(5, 'classee', { classementMotif: 'Vendu', champs: [] })] });
     }) as unknown as typeof fetch;
     await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
-    expect($('[data-cpls-compteur="total"]').textContent).toBe('Sollicités au total : 5');
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : 1 en attente + 1 retour partiel + 1 retour complet — ni l'arrêtée ni la classée
+    expect($('[data-cpls-compteur="en_cours"]').textContent).toBe('Sollicité en cours : 3');
+    expect(container.textContent).not.toContain('Sollicités au total');
     // plus de rangée de pastilles-filtres : quatre bandes, de haut en bas, chacune son nombre de lignes et sa teinte
     const bandes = [...container.querySelectorAll('[data-cpls-categorie]')] as HTMLElement[];
     expect(bandes.map((b) => [b.dataset.cplsCategorie, b.querySelector('summary')?.firstChild?.textContent?.trim(), b.querySelector('[data-vgp-compteur]')?.textContent]))
@@ -478,5 +480,13 @@ describe('🔴🔴 (Arno, 15/12/2026) une date d’AGO modifiée par le proprié
     expect([e.className, e.dataset.cplsEcartDecision, e.querySelectorAll('button').length]).toEqual(['cpls-ecart', 'ignoree', 0]);
     expect(e.querySelector('[data-cpls-ecart-tranche]')?.textContent).toBe('Écart ignoré le 15/12/2026 à 11h00 par Arnaud Jorel : la date enregistrée (12/06/2026) est gardée');
     expect($('[data-cpls-detail="2"] [data-cpls-champ="decompteAgo"] .cpls-valeur-valide-texte').textContent).toBe('✓ 12/06/2026');
+  });
+});
+
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : ce qui est EN COURS seulement', () => {
+  it('En attente + Retour partiel + Retour complet ; jamais les classées définitivement ni les relances annulées par le propriétaire', () => {
+    expect(nombreEnCours({ en_attente: 2, retour_partiel: 1, completee: 1 })).toBe(4);
+    const compteurs = { total: 11, en_attente: 2, retour_partiel: 1, completee: 1, arretee: 4, classee: 3, annulees: 2, a_valider: 0, a_traiter: 0 };
+    expect(nombreEnCours(compteurs)).toBe(4);
   });
 });

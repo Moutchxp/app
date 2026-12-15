@@ -163,10 +163,11 @@ export function SuiviComplements() {
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
-      {/* le total, sous le titre de la page */}
-      {suivi !== null && suivi.disponible && <p className="cpls-total" data-cpls-compteur="total">Sollicités au total : <strong>{suivi.compteurs.total}</strong></p>}
+      {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : les demandes EN COURS seulement (En attente, Retour partiel, Retour complet) — ni les
+          classées définitivement, ni les relances annulées par le propriétaire. CE QU'IL Y AVAIT : « Sollicités au total », toutes les demandes. */}
+      {suivi !== null && suivi.disponible && <p className="cpls-total" data-cpls-compteur="en_cours">Sollicité en cours : <strong>{nombreEnCours(suivi.compteurs)}</strong></p>}
       {/* 🔴🔴 Arno (14/12/2026) — « Faire une demande de complément propriétaire », en haut de l'écran : le propriétaire (recherche), le bien, puis
-          les informations manquantes ; une fois envoyée, la liste se relit (« Sollicités au total », la ligne « En attente »). */}
+          les informations manquantes ; une fois envoyée, la liste se relit (« Sollicité en cours », la ligne « En attente »). */}
       {suivi !== null && suivi.disponible && <p className="cpls-faire-demande"><BoutonDemandeComplement onEnvoye={rafraichir} /></p>}
       {etat.etat === 'charge' && <p className="vgp-aide">Chargement…</p>}
       {etat.etat === 'erreur' && (
@@ -310,6 +311,8 @@ export function avertissementModifier(proprietaire: string, c: Pick<DemandeSuivi
 export const isoDuJournal = (t: string): string => t.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
 /** Les rubriques qui ne se modifient pas ici (leur propre écran : la taxe foncière, le syndic). PUR. */
 const rubriqueModifiable = (cle: string): boolean => cle !== 'syndic' && cle !== 'taxeFonciereMontant' && cle !== 'taxeFonciereAnnee';
+/** 🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : En attente + Retour partiel + Retour complet (ni classées, ni relances annulées). PUR. */
+export const nombreEnCours = (c: Pick<Compteurs, 'en_attente' | 'retour_partiel' | 'completee'>): number => c.en_attente + c.retour_partiel + c.completee;
 /** Le nombre de valeurs « À valider » d'une demande. PUR. */
 export const nombreAValider = (d: Pick<DemandeSuivi, 'champs'>): number => d.champs.filter((c) => etatAffiche(c) === 'a_valider').length;
 /** 🔴🔴 (Arno, 15/12/2026) le nombre de dates d'AGO MODIFIÉES par le propriétaire qui attendent la décision de l'agence. PUR. */
