@@ -35,7 +35,8 @@
 > en recette — § 3 et § 6 ; puis vers minuit, la CAUSE établie par le relevé d'Arno (la minuterie de la Location a clos la demande n° 1 avant la
 > réponse : le décompte, qui ne manque jamais sur la fiche, passait pour obtenu) et corrigée en recette — `4fc4412b`, `9d085023` (migration 563) — § 3 et § 6 ;
 > puis le 15/12, les lots de la journée en recette (§ 3), et à 20h39 la MISE EN PRODUCTION de `1811a7c0` (migrations 561 à 569, lancée par Arno) —
-> § 5.6 et § 6.
+> § 5.6 et § 6 ; puis à 22h41, la fiche du bien : les compléments du propriétaire dans le bloc « Caractéristiques » (Location et Gestion, recette) —
+> § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -1785,6 +1786,38 @@ comptes ; pour les demandes de dernière AGO et d'AGO à venir, laisser le choix
   À l'écran : `.captures/vingt-pourcent-modeles/r*.png` et journaux `4-ecran-reponses-*.txt` (les deux « KO » de la partie A mesuraient un « Envoyer »
   DÉSACTIVÉ, faute de destinataire : la partie E refait le contrôle sur un « Envoyer » actif, conforme).
 
+### 15/12/2026, 22h41 — Fiche du bien : les compléments du propriétaire dans le bloc « Caractéristiques » (Location et Gestion, recette)
+
+Arno, mot pour mot (extraits) : « l'outil "complément propriétaire" fonctionne super bien ; par contre il faut déplacer le résumé des informations complétées
+et envoyées par le propriétaire. Il faut retirer l'encart [« ✉ Compléments envoyés par le propriétaire » en tête de la fiche du bien] et juste ajouter dans le
+bloc Caractéristiques, en première ligne juste à gauche du bouton "Modifier", un cartouche vert "Complément propriétaire" […] et écrire en vert toutes les
+informations qui sont arrivées depuis le formulaire propriétaire et enregistrées dans le résumé des caractéristiques. […] En dernière ligne du bloc
+Caractéristiques, tu peux ajouter une ligne "✉ Compléments envoyés par le propriétaire" qui ouvre sur le tableau récapitulatif que tu as déjà construit. »
+
+- **`be097956`** — (un commit, sans migration) la fiche du bien, la MÊME depuis la Location (`/admin/location/bien/<id>`) et depuis la Gestion
+  (`/admin/gestion?ecran=annuaire&fiche=lot-<id>`) :
+  - ① l'encart du haut est RETIRÉ (accord d'Arno pour CET encart) ; rien n'est perdu : son contenu, à l'identique (valeurs à valider, validées, refusées ;
+    « Valider » / « Refuser » ; « Tout valider » confirmé ; commentaires du propriétaire ; lien du suivi), est la DERNIÈRE LIGNE du bloc « Caractéristiques »
+    (`LigneComplementsProprietaire`, `location/ComplementsProprietaireFiche.tsx`) : « ▸ ✉ Compléments envoyés par le propriétaire », repliée par défaut,
+    ▾ dépliée ; présente seulement s'il existe au moins une réponse (une valeur ou un commentaire). Repliée, elle dit « · N à valider » (en rouge) quand des
+    valeurs attendent encore « Valider » — ajout de l'agent, pour ne rien cacher sans le dire : à confirmer par Arno ;
+  - ② le cartouche vert « Complément propriétaire » (jetons `--color-svv-green-soft` / `--color-svv-green-ink`, le style du badge « Propriétaire »), juste à
+    gauche de « Modifier », seulement quand au moins une ligne du bloc est verte. Sa bulle : « Certaines caractéristiques de ce bien ont été fournies par le
+    propriétaire via le formulaire de complément. Elles sont écrites en vert. », au survol, au toucher (un appui ouvre, un second ferme) et au clavier ; Échap
+    ou un appui ailleurs la referme ; jamais hors de l'écran (recalée à l'ouverture — à 390 px elle débordait de 36 px, trouvé à l'écran) ;
+  - ③ LA RÈGLE DU VERT (`app/lib/location/complement/valeursVertes.ts`, pur) : une ligne, dans le résumé ET dans le détail, est verte quand ce qu'elle AFFICHE
+    est égal à la valeur VALIDÉE venue du formulaire (la validation la plus récente de sa rubrique ; la valeur brute est ajoutée à la lecture `?fiche=`, au
+    même droit Location) ; modifiée depuis par l'agence → normale ; une ligne de plusieurs parties (type d'un parking, DPE classe + date) n'est verte que si
+    TOUTES ses parties affichées le sont ; une ligne lue dans l'import WIPPIMMO ne l'est jamais. Lignes possibles : type, meublé, pièces, étage, n° de place /
+    de porte, surfaces, époque, chauffage, bâtiment / cage, précision, ascenseur, digicode, n° de lot, ID fiscal, syndic, dernière AG, DPE. Les rubriques que
+    le bloc n'affiche pas (PNO, taxe foncière, coordonnées, copropriété oui / non, entretiens, annexes, décompte) ne colorent rien. Vert de la charte
+    (5,4:1 en clair), un souligné POINTILLÉ (la couleur n'est jamais seule) et « (fourni par le propriétaire) » pour un lecteur d'écran ;
+  - la GESTION entoure son annuaire de la même lecture (`ValeursProprietaireFiche`, `GestionVue.tsx`), pour un compte qui a le droit Location et la fiche d'un
+    BIEN seulement (sinon : aucune lecture, rien de nouveau). Conséquence : dans la section « Location » repliée en bas de la fiche, les marques des valeurs
+    du propriétaire (`MarqueProprietaire`) paraissent aussi depuis la Gestion, comme depuis la Location (la même fiche).
+- Biens de recette de la vérification : 613 (surface Carrez et DPE verts), 625 (étage vert, 1 à valider), 781 (parking : surface verte), 436 (4 à valider,
+  aucun vert), 546 (aucune réponse : fiche inchangée). Contrôles : § 6 (« Contrôles du 15/12, 22h41 »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2147,12 +2180,14 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (15/12/2026, après la mise en production de 20h39)
+### Dépôt (15/12/2026, fin de soirée)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (la mise en production du 15/12 consignée), qui suit **`1811a7c0`**
-  (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
-- `origin/main` = **`1811a7c0`** : Arno a poussé le 15/12 au soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au
-  15/12 → 15/12 au soir, détaillés au § 3), puis les a mis en production. Soit **1 commit en avance** : ce fichier (documentation seule), **non poussé**.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 22h41 consigné), qui suit **`be097956`** (la fiche du bien : les
+  compléments du propriétaire dans le bloc « Caractéristiques », recette seulement) et `5ddaf29b` (la mise en production du 15/12 consignée), après
+  **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
+- `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
+  même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
+  mis en production. Soit **2 commits en avance**, **non poussés** : `be097956` et ce fichier ; `be097956` n'est PAS en production (aucune migration).
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -2592,7 +2627,29 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   `.captures/verif-build/2026-12-15-1516-*`) ; `/admin/login` **200** (3000 et 3100), ni « Build Error » ni « Module not found ». Aucune commande ssh, aucun
   mail réel, aucune donnée existante modifiée (hors la reprise du réglage de la 568).
 
+### Contrôles du 15/12, 22h41 (`be097956` : les compléments du propriétaire dans le bloc « Caractéristiques »)
+
+- `npm test` (`tsc` compris) **VERT du premier coup** : **2 205 fichiers, 32 224 réussis**, 21 ignorés
+  (`.captures/fiche-complement-caracteristiques/suite-entiere.sortie.txt`).
+- Épreuves neuves : `valeursVertes.test.ts` (15 : valeurs validées, la plus récente ; égalité selon le type ; ligne de plusieurs parties ; modifiée par
+  l'agence → normale ; import jamais vert ; parking ; « Non soumis ») et `ResumeBienComplements.test.tsx` (10 : cartouche présent / absent ; bulle au survol,
+  au toucher, Échap ; verte puis normale après une modification de l'agence ; dernière ligne repliée / dépliée, « · 1 à valider », un clic dedans ne déplie
+  pas le détail ; fiche sans réponse : bloc identique au chemin d'avant ; même bloc depuis la Location et la Gestion ; câblage des deux pages) ;
+  `MarqueProprietaire.test.tsx` suit le récapitulatif dans sa nouvelle place.
+- `npm run verif:build` **VERT** (Turbopack 54 s, webpack 79 s, migrations sur base vide 10 s — `.captures/verif-build/2026-12-15-2345-*`) ; `/admin/login`
+  de la recette **200**, ni « Build Error » ni « Module not found » ; `tsconfig.json` et `next-env.d.ts` identiques à HEAD.
+- À l'écran (serveur JETABLE 3100 sur la base de recette, effacé ensuite ; toute requête autre que GET arrêtée ; 1 280 et 390 px, clair et sombre) : depuis la
+  Location **190 OK**, depuis la Gestion **190 OK** (`2-verif-apres-*.sortie.txt`), aucune erreur de console ; compte 11 (Gestion SANS Location) **40 OK** :
+  rien de nouveau ; bien 546 (aucune réponse) **identique à l'octet** avant / après, Location et Gestion, replié et déplié (`3-comparer.sortie.txt`).
+  Captures : `.captures/fiche-complement-caracteristiques/` (`avant-*` sur l'ancien code ; `apres-*-bloc|bloc-deplie|recap|bulle.png`).
+
 ### Prochaine action immédiate
+
+- **Fiche du bien, compléments du propriétaire (22h41, `be097956`) : en recette seulement**, aucune migration ; à mettre en production quand Arno le
+  décidera. À lui de confirmer ou corriger : ① le « · N à valider » ajouté sur la ligne repliée ; ② les marques de la section « Location » désormais aussi
+  depuis la Gestion (même fiche) ; ③ les rubriques que le bloc n'affiche pas (PNO, taxe foncière…) ne colorent rien. Vu en passant (existant, pas de ce
+  lot, rien de corrigé) : un compte Gestion SANS Location reçoit deux refus 403 de `/api/admin/location/nouvelle-location?lots=<id>` en ouvrant la fiche
+  d'un bien (`EnvoiAdhocMonga`, rendu par l'annuaire).
 
 Après la mise en production du 15/12 (20h39), restent (Arno, 15/12 au soir) :
 - ① **Le contrôle des doublons de biens en production** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh ; jamais
