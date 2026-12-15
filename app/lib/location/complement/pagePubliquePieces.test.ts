@@ -186,15 +186,17 @@ describe('🔴🔴 (Arno, 14/12/2026, décision (A)) le décompte de charges : b
   const AVEC_DECOMPTE: LecturePublique = { ...LECTURE, champs: ['surfaceM2', 'decompteCloture', 'decompteAgo'] };
   const poster = async (f: ReturnType<typeof fausses>, champs: Record<string, string>, fichiers: { nom: string; fichier: string; octets: Uint8Array }[]) =>
     envoyer(await avecLongueur(envoi(`/complement/${f.jeton}`, { csrf: signerCsrf(f.empreinte, 1_800_000_000_000), ...champs }, fichiers)), f.jeton, f.deps);
-  it('la clôture et la date SANS fichier (aucun fichier joint du tout) : le formulaire revient, la raison en rouge ; rien n’est stocké ni déposé', async () => {
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) « valider l'envoi sans les pièces jointes manquantes » — CE QU'IL Y AVAIT : refusé, « Le décompte de charges est
+  //    obligatoire quand son bloc est rempli » (décision (A) du 14/12). La fenêtre de la page prévient ; le serveur accepte ; le récapitulatif dit « Envoyé sans ».
+  it('la clôture et la date SANS fichier : ACCEPTÉ (la page a prévenu le propriétaire) ; rien n’est stocké, la réponse est déposée', async () => {
     const f = fausses({ lecture: AVEC_DECOMPTE });
     const r = await poster(f, { decompteCloture: '31/12', decompteAgo: '2026-06-12', surfaceM2: '40' }, []);
     const html = await r.text();
     expect(r.status).toBe(200);
-    expect(html).toContain('Le décompte de charges est obligatoire quand son bloc est rempli : joignez-le (en rouge), ou laissez tout le bloc vide, puis renvoyez.');
-    expect(html).toContain('Joignez le décompte de charges (PDF, JPG ou PNG) : il est obligatoire quand ce bloc est rempli — sinon, laissez tout le bloc vide.');
-    expect([f.stockes, f.depots]).toEqual([[], []]);
-    expect(f.journal).toContain('envoi:refus_valeur');
+    expect(html).toContain('vos informations ont bien été transmises');
+    expect(html).not.toContain('Le décompte de charges est obligatoire');
+    expect(f.stockes).toEqual([]);
+    expect(f.depots.map((x) => x.valeurs)).toEqual([{ decompteCloture: '31/12', decompteAgo: '2026-06-12', surfaceM2: 40 }]);
   });
   it('avec son document : accepté, le décompte stocké avec la date de l’AGO', async () => {
     const f = fausses({ lecture: AVEC_DECOMPTE });

@@ -29,6 +29,8 @@ export interface DonneesRecap {
   pieces: PieceRecap[];
   /** les pièces jointes au mail ; les autres sont en lien */
   jointes: readonly number[];
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) les pièces que le propriétaire a choisi d'envoyer SANS (« Envoyer sans ces pièces ») : leurs noms */
+  sans?: readonly string[];
   lienSuivi: string;
   lienPiece: (id: number) => string;
 }
@@ -77,6 +79,7 @@ export function texteRecap(d: DonneesRecap): string {
     ...d.pieces.map((p) => (jointe.has(p.id) ? `  • ${p.nom} (${taillePiece(p.taille)}) — jointe à ce mail`
       : `  • ${p.nom} (${taillePiece(p.taille)}) — trop lourde pour ce mail : ${d.lienPiece(p.id)}`)),
   ];
+  if ((d.sans ?? []).length > 0) l.push('', `⚠ Envoyé sans : ${(d.sans ?? []).join(', ')}`);
   if (d.pieces.length > 0) l.push('', NOTE_DRIVE);
   l.push('', `Voir la demande dans le suivi : ${d.lienSuivi}`);
   return l.join('\n');
@@ -100,6 +103,7 @@ export function htmlRecap(d: DonneesRecap): string {
     p('<strong>Informations transmises</strong>'), infos,
     p(`<strong>Commentaire du propriétaire</strong> : ${d.commentaire ? echapper(d.commentaire).replace(/\n/g, '<br>') : '(aucun)'}`),
     p('<strong>Pièces jointes</strong>'), pieces,
+    ...((d.sans ?? []).length > 0 ? [p(`<span style="color:${ROUGE_ECART};font-weight:700" data-envoye-sans>⚠ Envoyé sans : ${echapper((d.sans ?? []).join(', '))}</span>`)] : []),
     ...(d.pieces.length > 0 ? [p(echapper(NOTE_DRIVE))] : []),
     p(`<a href="${echapper(d.lienSuivi)}">Voir la demande dans le suivi</a>`),
   ].join('');

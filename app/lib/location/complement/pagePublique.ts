@@ -20,7 +20,7 @@ import { contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPubli
 import { decompteLaisseTelQuel } from './ecartAgo';
 import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeClose, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
   pageNonTransmise } from './rendu';
-import { CLE_PIECE_DECOMPTE, controlerPieces, documentDecompteManquant, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
+import { CLE_PIECE_DECOMPTE, controlerPieces, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
 /** La durée minimale de TOUTE réponse (formulaire, neutre, merci) : aucune cause ne se distingue par son temps. */
 export const DUREE_MINIMALE_MS = 450;
@@ -350,12 +350,8 @@ export async function envoyer(req: Request, jeton: string, deps: DepsPage = DEPS
       return auPlusTot(debut, deps, renvoyer(v.ok ? {} : v.erreurs,
         !commentaire.ok ? 'Le commentaire est trop long (4 000 caractères au plus).' : 'Certaines informations ne sont pas valides : corrigez-les (en rouge), puis renvoyez.'));
     }
-    // 🔴🔴 (Arno, 14/12/2026, (A)) le bloc du décompte rempli : son DOCUMENT est obligatoire (contrôlé même quand aucun fichier n'est joint)
-    const sansDocument = documentDecompteManquant(lu.champs, v.valeurs, envoi.fichiers);
-    if (sansDocument !== null) {
-      await deps.journaliser(empreinte, 'envoi', 'refus_valeur', ip, agent);
-      return auPlusTot(debut, deps, renvoyer(sansDocument, 'Le décompte de charges est obligatoire quand son bloc est rempli : joignez-le (en rouge), ou laissez tout le bloc vide, puis renvoyez.'));
-    }
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) « valider l'envoi sans les pièces jointes manquantes » : le document du décompte n'est plus exigé (CE QU'IL Y AVAIT :
+    //    refusé sans lui, décision (A) du 14/12) — la fenêtre de la page a prévenu le propriétaire ; le récapitulatif dit « Envoyé sans : … »
     // 🔴🔴 (Arno, 14/12/2026) LES PIÈCES JOINTES : contrôlées avec leur information, AVANT tout dépôt ; un fichier refusé : le formulaire revient, la raison en
     //    rouge sous son champ ; (15/12) un fichier pour une information que la demande ne porte pas : un vrai échec (le formulaire et la demande ne s'accordent pas)
     let controlees: PieceControlee[] = [];

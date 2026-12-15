@@ -112,7 +112,9 @@ export function champHtml(d: DescripteurChamp, s: Saisie = SAISIE_VIDE, o: { rel
           : d.type === 'jourMois' ? ' maxlength="5" placeholder="ex. 31/12" autocomplete="off"' : '';
       // 🔴🔴 (Arno, 05/12/2026) l'étage et le digicode : une valeur inhabituelle se CONFIRME (modale du script ; sans script, la case « Je confirme »)
       const sorte = sorteConfirmation(d.cle);
-      const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}${sorte !== null ? ` data-confirmer="${sorte}"` : ''}`);
+      // 🔴🔴 (Arno, 15/12/2026) une date pré-remplie porte sa valeur connue : la fenêtre des pièces manquantes ne compte pas une date que le propriétaire n'a pas saisie
+      const connueAttr = o.preRemplie !== undefined ? ` data-pre-remplie-valeur="${echapper(o.preRemplie)}"` : '';
+      const saisie = saisieClavierHtml(clavierDuChamp(d.cle, d.type), `<input id="${id}" type="${type}" name="${d.cle}" value="${echapper(val(d.cle))}"${extra}${connueAttr}${sorte !== null ? ` data-confirmer="${sorte}"` : ''}`);
       const nomConf = `${d.cle}${SUFFIXE_CONFIRME}`;
       const confirmation = sorte === null ? ''
         : erreur !== undefined && erreur === motifConfirmationPage(sorte, val(d.cle))
@@ -150,6 +152,21 @@ export function confirmationHtml(): string {
     + '<h2 id="cpl-conf-titre" class="cpl-conf-titre">Vérifiez cette information</h2><p id="cpl-conf-texte" class="cpl-conf-texte" data-conf-texte></p>'
     + `<div class="cpl-conf-actions"><button type="button" class="cpl-conf-bouton" data-conf-modifier>${MOTS_CONFIRMATION.modifier}</button>`
     + `<button type="button" class="cpl-conf-bouton cpl-conf-bouton--confirmer" data-conf-confirmer>${MOTS_CONFIRMATION.confirmer}</button></div></div></div>`;
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026, après-midi) LA FENÊTRE DES PIÈCES MANQUANTES, une fois par page, cachée : « une modale s'affiche avec un message d'alerte qui lui indique
+ * les pièces jointes manquantes (uniquement celles dont il vient de saisir une date et dont il n'a pas joint la pièce jointe) ; dans cette modale il peut soit
+ * revenir en arrière pour corriger les oublis ou valider l'envoi sans les pièces jointes manquantes ». Le script y écrit la liste (textContent). PUR.
+ */
+export const MOTS_PIECES_MANQUANTES = { titre: 'Pièces jointes manquantes', texte: 'Vous avez indiqué une information sans joindre le document qui va avec :',
+  revenir: 'Revenir compléter', envoyer: 'Envoyer sans ces pièces' } as const;
+export function piecesManquantesHtml(): string {
+  return '<div class="cpl-conf-voile" data-pieces-manquantes hidden><div class="cpl-conf" role="alertdialog" aria-modal="true" aria-labelledby="cpl-pm-titre" aria-describedby="cpl-pm-texte">'
+    + `<h2 id="cpl-pm-titre" class="cpl-conf-titre">${echapper(MOTS_PIECES_MANQUANTES.titre)}</h2><p id="cpl-pm-texte" class="cpl-conf-texte">${echapper(MOTS_PIECES_MANQUANTES.texte)}</p>`
+    + '<ul class="cpl-manquants" data-pm-liste></ul>'
+    + `<div class="cpl-conf-actions"><button type="button" class="cpl-conf-bouton" data-pm-revenir>${echapper(MOTS_PIECES_MANQUANTES.revenir)}</button>`
+    + `<button type="button" class="cpl-conf-bouton cpl-conf-bouton--confirmer" data-pm-envoyer>${echapper(MOTS_PIECES_MANQUANTES.envoyer)}</button></div></div></div>`;
 }
 
 /** NOTRE pavé « 0-9 + A-F », une fois par page, caché tant qu'aucun champ ne l'ouvre (écran tactile). PUR. */
@@ -314,13 +331,39 @@ voile.addEventListener('keydown',function(e){if(e.key==='Escape'){var x=fermer()
 if(e.key==='Tab'){var a=document.activeElement;if(e.shiftKey&&a===bModifier){e.preventDefault();bConfirmer.focus();}else if(!e.shiftKey&&a===bConfirmer){e.preventDefault();bModifier.focus();}}});
 })();`;
 
+/**
+ * 🔴🔴 LE SCRIPT DES PIÈCES MANQUANTES (Arno, 15/12/2026, après-midi) : à l'envoi (après celui des confirmations : s'il a arrêté l'envoi, rien), chaque champ
+ * « fichier » resté vide dont l'information a été SAISIE — une valeur, qui n'est pas la date connue pré-remplie laissée telle quelle (sauf le décompte dont la
+ * date de clôture est remplie) — ouvre la fenêtre avec la liste de ces pièces seulement. « Revenir compléter » rend la main (rien n'est perdu) ; « Envoyer sans
+ * ces pièces » renvoie le formulaire. Le serveur accepte l'envoi sans elles. Écrit ici, autorisé par SON empreinte (CSP) ; textContent seulement.
+ */
+export const SCRIPT_PIECES = `(function(){
+var voile=document.querySelector('[data-pieces-manquantes]');if(!voile)return;
+var liste=voile.querySelector('[data-pm-liste]');var bRevenir=voile.querySelector('[data-pm-revenir]');var bEnvoyer=voile.querySelector('[data-pm-envoyer]');
+var encours=null;var accepte=false;
+function val(f,n){var el=f.querySelector('[name="'+n+'"]');return el?el.value.replace(/^\s+|\s+$/g,''):'';}
+function saisie(f,cle){var el=f.querySelector('[name="'+cle+'"]');if(!el)return false;var v=el.value.replace(/^\s+|\s+$/g,'');if(v==='')return false;
+var connue=el.getAttribute('data-pre-remplie-valeur');if(connue===null||v!==connue)return true;return cle==='decompteAgo'&&val(f,'decompteCloture')!=='';}
+function manquantes(f){var r=[];Array.prototype.forEach.call(f.querySelectorAll('[data-piece]'),function(l){var i=l.querySelector('input[type="file"]');
+if(!i||(i.files&&i.files.length>0))return;if(saisie(f,l.getAttribute('data-piece')))r.push({nom:l.getAttribute('data-piece-nom')||'',champ:i});});return r;}
+function fermer(){voile.hidden=true;var e=encours;encours=null;return e;}
+Array.prototype.forEach.call(document.querySelectorAll('form'),function(f){f.addEventListener('submit',function(e){
+if(e.defaultPrevented||accepte)return;var m=manquantes(f);if(m.length===0)return;e.preventDefault();encours={form:f,premier:m[0].champ};liste.textContent='';
+m.forEach(function(x){var li=document.createElement('li');li.textContent=x.nom;liste.appendChild(li);});voile.hidden=false;bRevenir.focus();});});
+bRevenir.addEventListener('click',function(){var e=fermer();if(e&&e.premier)e.premier.focus();});
+bEnvoyer.addEventListener('click',function(){var e=fermer();if(!e)return;accepte=true;if(e.form.requestSubmit)e.form.requestSubmit();else e.form.submit();});
+voile.addEventListener('keydown',function(e){if(e.key==='Escape'){var x=fermer();if(x&&x.premier)x.premier.focus();}
+if(e.key==='Tab'){var a=document.activeElement;if(e.shiftKey&&a===bRevenir){e.preventDefault();bEnvoyer.focus();}else if(!e.shiftKey&&a===bEnvoyer){e.preventDefault();bRevenir.focus();}}});
+})();`;
+
 /** Les empreintes du seul bloc de style et du seul script : la CSP n'autorise qu'eux (aucun autre style, aucun autre script, aucun domaine tiers). */
 const HASH_CSS = createHash('sha256').update(CSS_PAGE, 'utf8').digest('base64');
 const HASH_SCRIPT = createHash('sha256').update(SCRIPT_ADRESSE, 'utf8').digest('base64');
 const HASH_SCRIPT_CLAVIERS = createHash('sha256').update(SCRIPT_CLAVIERS, 'utf8').digest('base64');
 const HASH_SCRIPT_CONFIRMATIONS = createHash('sha256').update(SCRIPT_CONFIRMATIONS, 'utf8').digest('base64');
+const HASH_SCRIPT_PIECES = createHash('sha256').update(SCRIPT_PIECES, 'utf8').digest('base64');
 // 🔴 (05/12/2026) les mêmes directives qu'avant ; seule l'empreinte de NOTRE script des claviers s'ajoute (aucun script tiers, rien d'« unsafe »)
-export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}' 'sha256-${HASH_SCRIPT_CLAVIERS}' 'sha256-${HASH_SCRIPT_CONFIRMATIONS}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+export const CSP_PUBLIQUE = `default-src 'none'; style-src 'sha256-${HASH_CSS}'; img-src 'none'; script-src 'sha256-${HASH_SCRIPT}' 'sha256-${HASH_SCRIPT_CLAVIERS}' 'sha256-${HASH_SCRIPT_CONFIRMATIONS}' 'sha256-${HASH_SCRIPT_PIECES}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 /** Les en-têtes de toute réponse de la page publique (formulaire, merci, page neutre). */
 export function entetesPublics(): Record<string, string> {
@@ -344,9 +387,9 @@ function page(titre: string, corps: string): string {
     + `<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${echapper(titre)}</title>`
     + `<style>${CSS_PAGE}</style></head><body><main class="cpl-page"><header class="cpl-entete"><span class="cpl-marque">CRITERIMMO</span>`
     + `<span class="cpl-service">Service Gestion</span></header>${corps}</main>${corps.includes('data-clavier="pave"') ? paveHtml() : ''}`
-    + `${corps.includes('data-confirmer=') ? confirmationHtml() : ''}`
+    + `${corps.includes('data-confirmer=') ? confirmationHtml() : ''}${corps.includes('data-piece=') ? piecesManquantesHtml() : ''}`
     + `${corps.includes('data-adresse-auto') ? `<script>${SCRIPT_ADRESSE}</script>` : ''}${corps.includes('data-bascule=') ? `<script>${SCRIPT_CLAVIERS}</script>` : ''}`
-    + `${corps.includes('data-confirmer=') ? `<script>${SCRIPT_CONFIRMATIONS}</script>` : ''}</body></html>`;
+    + `${corps.includes('data-confirmer=') ? `<script>${SCRIPT_CONFIRMATIONS}</script>` : ''}${corps.includes('data-piece=') ? `<script>${SCRIPT_PIECES}</script>` : ''}</body></html>`;
 }
 
 export function pageNeutre(): string {
@@ -395,7 +438,7 @@ export function pieceHtml(cle: string, s: Saisie = SAISIE_VIDE): string {
   const nom = `${PREFIXE_CHAMP_PIECE}${cle}`;
   const erreur = s.erreurs[nom];
   const id = `cpl-${nom}`;
-  return `<label class="cpl-champ cpl-piece${erreur !== undefined ? ' cpl-champ--erreur' : ''}" for="${id}" data-piece="${echapper(cle)}">`
+  return `<label class="cpl-champ cpl-piece${erreur !== undefined ? ' cpl-champ--erreur' : ''}" for="${id}" data-piece="${echapper(cle)}" data-piece-nom="${echapper(libelle)}">`
     // 🔴 (Arno, 14/12/2026) le décompte de charges : le document EST la demande (« un espace pour télécharger le document ») — jamais dit « facultatif »
     + `<span class="cpl-libelle">${echapper(libelle)}${cle === CLE_PIECE_DECOMPTE ? '' : ' (facultatif)'}</span>`
     + `<input id="${id}" type="file" name="${nom}" accept="${ACCEPT_PIECE}" multiple><small class="cpl-aide">${echapper(AIDE_PIECE)}</small>`

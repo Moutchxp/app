@@ -61,9 +61,10 @@ describe('② la page du propriétaire (HTML + NOTRE script, CSP stricte)', () =
     expect(h.match(/data-pave hidden/g)).toHaveLength(1);
     expect(h).toContain(`<script>${SCRIPT_CLAVIERS}</script>`);
   });
-  it('CSP : les mêmes directives ; seules les empreintes de NOS trois scripts ; ni domaine tiers, ni « unsafe », ni style en ligne', () => {
-    // 🔴 (05/12/2026) le troisième : les confirmations (étage, digicode) et le bouton « RDC »
-    expect(CSP_PUBLIQUE).toMatch(/^default-src 'none'; style-src 'sha256-[A-Za-z0-9+/=]+'; img-src 'none'; script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'$/);
+  it('CSP : les mêmes directives ; seules les empreintes de NOS quatre scripts ; ni domaine tiers, ni « unsafe », ni style en ligne', () => {
+    // 🔴 (05/12/2026) le troisième : les confirmations (étage, digicode) et le bouton « RDC » ; 🔴🔴 (Arno, 15/12/2026, après-midi) le quatrième : la fenêtre des
+    //    pièces manquantes (seulement sur une page qui a des champs « fichier »)
+    expect(CSP_PUBLIQUE).toMatch(/^default-src 'none'; style-src 'sha256-[A-Za-z0-9+/=]+'; img-src 'none'; script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'$/);
     expect(CSP_PUBLIQUE).not.toMatch(/https?:|\*|unsafe/);
     expect(SCRIPT_CLAVIERS).not.toMatch(/https?:\/\/|innerHTML|eval\(|\.style\b|setAttribute\('style'/);
     const h = pageFormulaire({ ...PAGE, champs: ['digicode', 'surfaceCarrezM2'] });

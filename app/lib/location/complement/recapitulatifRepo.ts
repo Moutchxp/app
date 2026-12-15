@@ -23,7 +23,9 @@ import { journaliser } from './demandeRepo';
 import { envoyerMailComplement, type IssueMail, type MailComplement } from './envoi';
 import { htmlRecap, objetRecap, repartirPieces, texteRecap, type DonneesRecap, type PieceRecap } from './recapitulatif';
 import { piecesEnBase } from './piecesRepo';
-import { phraseEcart } from './ecartAgo';
+import { phraseEcart, preRemplissageLisible } from './ecartAgo';
+import { piecesNonJointes } from './pieces';
+import { preRemplissageEnBase } from './ecartAgoRepo';
 
 /** L'auteur du classement : le système, au nom du complément (le statut dit qui l'a posé). */
 export const AUTEUR_RECAP: Auteur = { id: null, libelle: 'Complément propriétaire (envoi automatique)' };
@@ -102,8 +104,13 @@ export async function envoyerRecapitulatif(o: { reponseId: number; demande: Dema
       const octets = await deps.octets(pieces.find((x) => x.id === p.id)!.cle);
       if (octets !== null) fichiers.push({ id: p.id, nom: p.nom, typeMime: p.type, octets: Buffer.from(octets) });
     }
+    // 🔴🔴 (Arno, 15/12/2026, après-midi) « Envoyer sans ces pièces » : celles dont l'information a été SAISIE sans le document (jamais une date connue laissée telle quelle)
+    const pre = (await preRemplissageEnBase().catch(() => false))
+      ? preRemplissageLisible((await query<{ v: unknown }>('SELECT public_valeurs AS v FROM location_complement_demande WHERE id = $1', [d.id])).rows[0]?.v) : null;
+    const sans = piecesNonJointes(o.valeurs, pieces.map((p) => p.cle), pre);
     const donnees = (ids: number[]): DonneesRecap => ({ nom: d.public_nom, prenom: d.public_prenom, email: d.destinataire_email, adresse: d.public_adresse, reference: lotCle,
-      informations, commentaire: o.commentaire, pieces, jointes: ids, lienSuivi: `${base}/admin/location/complements?demande=${d.id}`, lienPiece: (id) => lienPieceSecurise(base, id) });
+      informations, commentaire: o.commentaire, pieces, jointes: ids, lienSuivi: `${base}/admin/location/complements?demande=${d.id}`, lienPiece: (id) => lienPieceSecurise(base, id),
+      ...(sans.length > 0 ? { sans } : {}) });
     const a = [await deps.adresseGestion()];
     const mail = (ids: number[]): MailComplement => {
       const x = donnees(ids);

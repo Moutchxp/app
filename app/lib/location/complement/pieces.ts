@@ -254,3 +254,17 @@ export function cibleSousLeBien(lotId: number, sorte: SortePiece, annee: number,
     sorte: 'sous_rubrique', niveau: 8, nom: nomDossierEntretien(e), annee: null };
   return { chemin: `${NOM_RUBRIQUE_PROPRIETAIRE} › ${NOM_ENTRETIEN_PROPRIETAIRE} › ${n8.nom} › ${annee}`, niveaux: [r1, n7, n8, an(n8.cle, 9)] };
 }
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026, après-midi) « valider l'envoi sans les pièces jointes manquantes » — les pièces que le propriétaire n'a PAS jointes alors qu'il a
+ * SAISI leur information (une valeur, qui n'est pas la date connue pré-remplie laissée telle quelle ; le décompte compte dès que sa date de clôture est donnée) :
+ * leurs noms, pour le récapitulatif (« Envoyé sans : … »). La même règle que la fenêtre de la page. PUR.
+ */
+export function piecesNonJointes(valeurs: Readonly<Record<string, unknown>>, jointes: readonly string[], preRemplies: Readonly<Record<string, string>> | null): string[] {
+  return clesAvecPiece(Object.keys(valeurs)).filter((cle) => {
+    const v = valeurs[cle];
+    if (jointes.includes(cle) || v === null || v === undefined || v === '') return false;
+    const laisseeTelleQuelle = preRemplies?.[cle] !== undefined && preRemplies[cle] === v && !(cle === CLE_PIECE_DECOMPTE && valeurs.decompteCloture !== undefined);
+    return !laisseeTelleQuelle;
+  }).flatMap((cle) => { const l = libellePiece(cle); return l === null ? [] : [l]; });
+}

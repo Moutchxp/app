@@ -91,7 +91,7 @@ describe('🔴🔴 la page du propriétaire : les dates connues dans leurs champ
     const html = pageFormulaire({ ...base, preRemplies: { agoDerniere: '2026-06-12', decompteAgo: '2026-06-12' },
       saisie: { valeurs: { agoDerniere: '2026-06-15', decompteAgo: '' }, erreurs: {} } });
     expect([valeur(html, 'agoDerniere'), valeur(html, 'decompteAgo')]).toEqual(['2026-06-15', '']);
-    expect(html).not.toContain('data-pre-remplie');
+    expect(html).not.toMatch(/data-pre-remplie="/);
   });
 });
 
@@ -153,12 +153,11 @@ describe('🔴🔴 la page réelle : les dates connues pré-remplies ; envoyée 
     expect(await r.text()).toContain('vos informations ont bien été transmises');
     expect(f.depots).toEqual([{ valeurs: { agoDerniere: '2026-06-12', agoProchaine: '2027-06-10' }, pieces: null }]);
   });
-  it('la date du décompte MODIFIÉE sans son document : le bloc est rempli — le document est réclamé, rien n’est déposé', async () => {
+  it('la date du décompte MODIFIÉE sans son document : le bloc est rempli — 🔴🔴 (Arno, 15/12/2026, après-midi) accepté sans le document (la page a prévenu)', async () => {
     const f = fausses(PRE);
     const r = await poster(f, { agoDerniere: '2026-06-12', decompteCloture: '31/12', decompteAgo: '2026-06-15' });
-    const html = await r.text();
-    expect(html).toContain('Le décompte de charges est obligatoire quand son bloc est rempli');
-    expect(f.depots).toEqual([]);
+    expect(await r.text()).toContain('vos informations ont bien été transmises');
+    expect(f.depots.map((x) => x.valeurs)).toEqual([{ agoDerniere: '2026-06-12', decompteCloture: '31/12', decompteAgo: '2026-06-15' }]);
   });
   it('la date du décompte gardée AVEC son document : accepté, la date part avec lui', async () => {
     const f = fausses(PRE);
