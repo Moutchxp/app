@@ -16,6 +16,8 @@ let bloc3: Record<string, unknown>;
 let bloc4: Record<string, unknown>;
 const lire3 = vi.fn(async () => undefined);
 const lire4 = vi.fn(async () => undefined);
+/** 🔴🔴 (Arno, 15/12/2026) les options passées au bloc 4 (les conditions saisies dans le même enregistrement ?). */
+const argsSuivi: unknown[][] = [];
 vi.mock('./BlocConditionsBail', () => ({
   CSS_CONDITIONS_BAIL: '',
   useConditionsBail: () => bloc3,
@@ -23,7 +25,7 @@ vi.mock('./BlocConditionsBail', () => ({
 }));
 vi.mock('./SuiviCommercialLocataire', () => ({
   CSS_SUIVI_LOCATAIRE: '',
-  useSuiviLocataire: () => bloc4,
+  useSuiviLocataire: (...a: unknown[]) => { argsSuivi.push(a); return bloc4; },
   ContenuSuiviLocataire: () => createElement('div', { 'data-stub': 'bloc4' }),
   RecapSuivi: () => createElement('div', { 'data-stub': 'recap4' }),
   // 🔴 (Arno, 30/11/2026) — le bloc 4 suit les honoraires du bloc 3 ; la fenêtre dit les écarts avec la ligne.
@@ -130,6 +132,18 @@ describe('les blocs 3 et 4 sur la fiche du locataire', () => {
     expect(container.querySelector('[data-conditions-suivi-enregistres]')?.textContent).toBe('✓ Modifications enregistrées.');
     expect(lire3).toHaveBeenCalled();
     expect(lire4).toHaveBeenCalled();
+  });
+
+  it('🔴🔴 (Arno, 15/12/2026) le bloc 4 sait si les conditions (les deux comptes d’honoraires) sont saisies dans le même enregistrement : bloc 3 en création ET touché', async () => {
+    argsSuivi.length = 0;
+    rendre();
+    expect(argsSuivi.at(-1)).toEqual([541, { bailId: 551, conditionsEnCours: false }]);
+    bloc3 = etat3({ creation: true, touche: false });
+    rendre();
+    expect(argsSuivi.at(-1)).toEqual([541, { bailId: 551, conditionsEnCours: false }]);
+    bloc3 = etat3({ creation: true, touche: true });
+    rendre();
+    expect(argsSuivi.at(-1)).toEqual([541, { bailId: 551, conditionsEnCours: true }]);
   });
 
   it('ENREGISTRER, bloc 3 en création incomplet : les obligations de « Nouveau locataire », rien ne part', async () => {

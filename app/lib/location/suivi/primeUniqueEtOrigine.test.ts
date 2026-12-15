@@ -16,6 +16,8 @@ let primeExistante: { date_signature: string; bail: string } | null = null;
 let colonnes411 = true;
 let entree: string | null = '2026-09-01';
 let dejaLoue = false;
+// 🔴🔴 (Arno, 15/12/2026) le bail a-t-il ses conditions d'entrée (les deux comptes d'honoraires) ?
+let conditionsBail = true;
 const query = vi.fn(async (sql: string, params: unknown[] = []) => {
   const s = sql.replace(/\s+/g, ' ');
   appels.push({ sql: s, params });
@@ -25,13 +27,14 @@ const query = vi.fn(async (sql: string, params: unknown[] = []) => {
   if (s.includes("apres = 'en_gestion' AND effet_le <= $2")) return { rows: entree === null ? [] : [{ effet_le: entree }] };
   if (s.includes('AS deja')) return { rows: [{ deja: dejaLoue }] };
   if (s.includes('FROM gestion_bail b JOIN gestion_annuaire_lot l')) return { rows: [{ lot_id: '7', proprietaire_id: null, proprio: 'P', categorie: 'logement' }] };
+  if (s.includes('FROM gestion_location_conditions_entree WHERE bail_id = $1 LIMIT 1')) return { rows: conditionsBail ? [{ un: 1 }] : [] };
   if (s.includes('INSERT INTO gestion_location_activite')) return { rows: [{ id: '40' }] };
   return { rows: [] };
 });
 vi.mock('../../db/client', () => ({ query, withTransaction: async (f: (q: typeof query) => unknown) => f(query) }));
 vi.mock('../sondeLocation', () => ({ colonneExisteMemo: async (_t: string, c: string) => (c === 'origine_contact_precision' ? colonnes411 : true) }));
 const repo = await import('./suiviRepo');
-beforeEach(() => { appels.length = 0; primeExistante = null; colonnes411 = true; entree = '2026-09-01'; dejaLoue = false; });
+beforeEach(() => { appels.length = 0; primeExistante = null; colonnes411 = true; entree = '2026-09-01'; dejaLoue = false; conditionsBail = true; });
 const AUTEUR = { id: 5, libelle: 'Jean-Baptiste PONS' };
 
 describe('🔴 la situation du bien, et ce qu’elle pré-remplit (pur)', () => {
@@ -87,6 +90,27 @@ describe('🔴 UNE seule prime de nouvelle gestion par bien — le serveur refus
     primeExistante = { date_signature: '2025-03-12', bail: 'DUPONT' };
     const r = await repo.modifierActivite(12, { origineContact: 'internet', primeMode: 'regle' }, AUTEUR);
     expect(r).toMatchObject({ etat: 'refus' });
+  });
+});
+
+describe('🔴🔴 (Arno, 15/12/2026) « la sélection obligatoire pour les 2 questions » : une NOUVELLE ligne naît avec les deux comptes d’honoraires', () => {
+  const activite = { dateSignature: '2026-10-24', origineContact: 'internet', mandatGestion: true, primeMode: 'regle', honoProprietaireHt: '', honoLocataireHt: '', apporteurTaux: '' };
+  it('un bail SANS conditions d’entrée (ni compte du locataire, ni compte du propriétaire) : refus, RIEN n’est écrit', async () => {
+    conditionsBail = false;
+    const r = await repo.enregistrerActiviteBail(99, activite, AUTEUR);
+    expect(r).toEqual({ etat: 'refus', motif: 'Honoraires d’agence : renseignez d’abord les conditions d’entrée du bail (le compte du locataire et celui du propriétaire) : rien n’a été enregistré.' });
+    expect(appels.some((a) => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(a.sql))).toBe(false);
+    // la lecture porte sur LE bail de la ligne
+    expect(appels.find((a) => a.sql.includes('FROM gestion_location_conditions_entree WHERE bail_id = $1'))!.params).toEqual([99]);
+  });
+  it('ses conditions s’enregistrent dans le même geste (fiche du locataire, déjà contrôlées) : la ligne naît', async () => {
+    conditionsBail = false;
+    expect(await repo.enregistrerActiviteBail(99, activite, AUTEUR, { conditionsEnCreation: true })).toEqual({ etat: 'ok', data: { id: 40 } });
+  });
+  it('un « Mandat de gestion seul » (aucun honoraire de location) : non concerné, la ligne naît', async () => {
+    conditionsBail = false;
+    const r = await repo.enregistrerActiviteBail(99, { ...activite, type: 'gestion_seule', mandatGestion: false, avecGestion: true, primeMode: 'aucune' }, AUTEUR);
+    expect(r.etat).toBe('ok');
   });
 });
 

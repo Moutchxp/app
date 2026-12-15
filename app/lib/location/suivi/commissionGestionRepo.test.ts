@@ -49,6 +49,8 @@ describe('🔴 Arno (24/10/2026) — « Type de bien » Parking : le serveur ref
       appels.push({ sql: sql.replace(/\s+/g, ' '), params });
       if (sql.includes('FROM gestion_bail b JOIN gestion_annuaire_lot l')) return { rows: [{ lot_id: '7', proprietaire_id: null, proprio: 'P', categorie: 'parking' }], rowCount: 1 };
       if (sql.includes('bool_and(')) return { rows: [{ tous }], rowCount: 1 };
+      // 🔴🔴 (Arno, 15/12/2026) le bail a ses conditions d'entrée (les deux comptes d'honoraires) : la ligne peut naître.
+      if (sql.includes('FROM gestion_location_conditions_entree WHERE bail_id = $1 LIMIT 1')) return { rows: [{ un: 1 }], rowCount: 1 };
       if (sql.includes('INSERT INTO gestion_location_activite')) return { rows: [{ id: '1' }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     }) as never);

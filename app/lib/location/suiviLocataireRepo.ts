@@ -114,12 +114,15 @@ export async function lireSuiviLocataire(locataireId: number, o: { bailId?: numb
       ? { dateMandat: (await bauxEnPlace({ locataireId })).find((x) => x.bailId === bailCourant)?.dateMandat ?? null } : null;
     // 🔴🔴 (Arno, 02/12/2026, 15h10) une ligne importée qui SEMBLE être celle de ce bail : le bloc la propose (jamais pour un locataire en place)
     const correspondances = enPlace !== null ? [] : await lignesCorrespondantesDuBail(bailCourant).catch(() => []);
-    courant = { sorte: 'sans_ligne', bailId: bailCourant, lotId: b?.lotId ?? 0, titre: titreBail(b?.titre ?? '', b?.entree ?? null), locataireIds: locs, enPlace,
-      ...(correspondances.length > 0 ? { correspondances } : {}) };
     // 🔴 Arno (30/11/2026) — le bail n'a pas de ligne : le bloc vide montre quand même les honoraires de son formulaire (la ligne les prendra).
     const bail = bailCourant;
-    const f = await conditionsEntreeDisponible() ? await honorairesDuBail(query, bail) : null;
+    const avec391 = await conditionsEntreeDisponible();
+    const f = avec391 ? await honorairesDuBail(query, bail) : null;
     formulaire = f === null ? null : ttcDuFormulaireLu(f);
+    courant = { sorte: 'sans_ligne', bailId: bailCourant, lotId: b?.lotId ?? 0, titre: titreBail(b?.titre ?? '', b?.entree ?? null), locataireIds: locs, enPlace,
+      ...(correspondances.length > 0 ? { correspondances } : {}),
+      // 🔴🔴 (Arno, 15/12/2026) un bail SANS conditions d'entrée : la ligne ne naîtra pas sans elles (les deux comptes d'honoraires) — l'écran le dit.
+      ...(avec391 && f === null ? { sansConditions: true } : {}) };
   } else {
     courant = { sorte: 'sans_bail' };
   }
@@ -142,7 +145,9 @@ export type IssueSuiviLocataire = Issue<{ changements: ChangementDossier[]; acti
  * Enregistre le bloc 4 de la fiche locataire. `activiteId` : la ligne lue à l'ouverture (mise à jour) ; `null` : le bail n'en avait pas
  * (création, rattachée au bail). Le bail doit être l'un de ceux du locataire, la ligne celle de ce bail.
  */
-export async function enregistrerSuiviLocataire(locataireId: number, brut: unknown, auteur: Auteur): Promise<IssueSuiviLocataire> {
+export async function enregistrerSuiviLocataire(locataireId: number, brut: unknown, auteur: Auteur,
+  /** 🔴🔴 (Arno, 15/12/2026) les conditions d'entrée du bail s'enregistrent dans le même geste (déjà contrôlées) : voir `enregistrerActiviteBail`. */
+  o: { conditionsEnCreation?: boolean } = {}): Promise<IssueSuiviLocataire> {
   const b = (brut ?? {}) as Record<string, unknown>;
   const bailId = entier(b.bailId);
   const activiteId = b.activiteId === null || b.activiteId === undefined ? null : entier(b.activiteId);
@@ -165,7 +170,7 @@ export async function enregistrerSuiviLocataire(locataireId: number, brut: unkno
   // 🔴 Jamais de doublon : une ligne apparue depuis l'ouverture (« Nouveau locataire », Suivi du mois) fait refuser, rien n'est écrit.
   const deja = (await query('SELECT 1 FROM gestion_location_activite WHERE bail_id = $1 AND type IN ($2, $3) AND annule_le IS NULL LIMIT 1', [bailId, 'bail', 'gestion_seule'])).rows.length > 0;
   if (deja) return { etat: 'conflit', motif: 'Une ligne de suivi a été enregistrée pour ce bail depuis l’ouverture de la fiche : rechargez-la. Rien n’a été enregistré.' };
-  const r = await enregistrerActiviteBail(bailId, suivi, auteur);
+  const r = await enregistrerActiviteBail(bailId, suivi, auteur, o);
   if (r.etat === 'indisponible') return { etat: 'sans_schema' };
   if (r.etat !== 'ok' || r.data === undefined) return { etat: 'refus', motif: r.etat === 'refus' ? r.motif : 'Le suivi commercial n’a pas pu être enregistré.' };
   const id = r.data.id;

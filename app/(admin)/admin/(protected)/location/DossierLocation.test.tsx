@@ -265,3 +265,86 @@ describe('🔴 Arno (25/10/2026) — « Honoraires agence » au barème dans le 
     expect(document.querySelector('[data-agence-ttc]')?.textContent).toBe('soit 322,27 € TTC');
   });
 });
+
+describe('🔴🔴 (Arno, 15/12/2026) un dossier SANS conditions d’entrée : ses deux comptes d’honoraires, exigés seulement quand on le modifie', () => {
+  /* « Les dossiers existants sans choix ne sont pas modifiés ni bloqués à l'affichage ; ils doivent le renseigner seulement quand on les modifie. »
+     Les deux comptes se renseignent seuls (pas le reste des conditions) et s'enregistrent sur la ligne du Suivi (migration 564). */
+  const sans: LectureDossier = { ...lecture, conditions: null, comptesLigne: { locataire: null, proprietaire: null } };
+  const servir = (l: LectureDossier): void => {
+    global.fetch = vi.fn(async (u: unknown, init?: RequestInit) => {
+      const url = String(u);
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body))); return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: { changements: [] } }) } as unknown as Response; }
+      if (url.includes('dossierLocation=100')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: l }) } as unknown as Response;
+      if (url.startsWith('/api/admin/location/suivi') && !url.includes('vue=')) return { ok: true, status: 200, json: async () => ({ etat: 'ok', data: parametres }) } as unknown as Response;
+      return { ok: true, status: 200, json: async () => ({ etat: 'inconnu' }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+  };
+  const pilule = (groupe: string, mot: string) => [...document.querySelectorAll(`[data-comptes-honoraires] [role="group"][aria-label="${groupe}"] button`)]
+    .find((b) => b.textContent === mot) as HTMLButtonElement;
+  const MANQUE_L = 'Honoraires du locataire : compte bancaire transaction ou compte bancaire gestion ?';
+  const MANQUE_P = 'Honoraires du propriétaire : compte bancaire transaction ou compte bancaire gestion ?';
+
+  it('il s’ouvre sans blocage : la phrase, les deux choix (aucun par défaut) ; modifié sans eux : « Reste à renseigner », l’enregistrement est refusé, rien ne part', async () => {
+    servir(sans);
+    await monter();
+    expect(document.querySelector('[data-sans-conditions]')?.textContent).toBe('Aucune condition d’entrée n’est enregistrée pour ce bail : seuls les comptes des honoraires d’agence se renseignent ici.');
+    expect([...document.querySelectorAll('[data-comptes-honoraires] [role="group"]')].map((g) => g.getAttribute('aria-label'))).toEqual(['Honoraires du locataire', 'Honoraires du propriétaire']);
+    expect([...document.querySelectorAll('[data-comptes-honoraires] [role="group"][aria-label="Honoraires du locataire"] button')].map((b) => b.textContent))
+      .toEqual(['Compte bancaire transaction', 'Compte bancaire gestion']);
+    expect(document.querySelectorAll('[data-comptes-honoraires] button[aria-pressed="true"]')).toHaveLength(0);
+    // ouvert, rien n'est exigé, signalé ni écrit
+    expect(enregistrer().disabled).toBe(true);
+    expect(document.querySelector('[data-etat-dossier]')?.textContent).toBe('Aucune modification.');
+    expect(document.querySelectorAll('[data-manque-compte]')).toHaveLength(0);
+    // une modification (bloc 4) sans les deux comptes
+    await choisirNegociateur('Arnaud Jorel');
+    expect(document.querySelector('[data-reste-comptes]')?.textContent).toBe(` Reste à renseigner : ${MANQUE_L} · ${MANQUE_P}`);
+    expect([...document.querySelectorAll('[data-manque-compte]')].map((e) => e.getAttribute('data-manque-compte'))).toEqual(['locataire', 'proprietaire']);
+    await act(async () => { enregistrer().click(); });
+    await calmer();
+    expect(document.body.textContent).toContain(`Honoraires d’agence — reste à renseigner : ${MANQUE_L} · ${MANQUE_P}`);
+    expect(document.querySelector('[data-recap-dossier]')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it('les deux choisis : plus rien ne manque ; le récapitulatif (bloc 3, « (vide) → … ») ; « Confirmer » envoie les deux comptes', async () => {
+    servir(sans);
+    await monter();
+    await act(async () => { pilule('Honoraires du locataire', 'Compte bancaire transaction').click(); });
+    expect(document.querySelector('[data-reste-comptes]')?.textContent).toBe(` Reste à renseigner : ${MANQUE_P}`);
+    await act(async () => { pilule('Honoraires du propriétaire', 'Compte bancaire gestion').click(); });
+    expect(document.querySelector('[data-reste-comptes]')).toBeNull();
+    expect(document.querySelector('[data-etat-dossier]')?.textContent).toBe('2 modifications à enregistrer.');
+    await act(async () => { enregistrer().click(); });
+    expect([...document.querySelectorAll('[data-recap-bloc="3"] [data-recap-champ]')].map((l) => l.textContent))
+      .toEqual(['Honoraires du locataire : (vide) → Compte bancaire transaction', 'Honoraires du propriétaire : (vide) → Compte bancaire gestion']);
+    expect(posts).toEqual([]);
+    await act(async () => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Confirmer')!.click(); });
+    await calmer();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ action: 'modifier-dossier-location', id: 100, saisie: { version: 'v1', comptes: { locataire: 'agence', proprietaire: 'gestion' } } });
+  });
+
+  it('un dossier AVEC conditions d’entrée : aucun bloc à part — ses deux choix sont ceux des conditions (obligatoires, déjà là)', async () => {
+    await monter();
+    expect(document.querySelector('[data-comptes-honoraires]')).toBeNull();
+    expect(document.querySelector('[data-sans-conditions]')).toBeNull();
+    expect(document.querySelector('[data-bloc-dossier="3"] [aria-label="Honoraires du locataire"] button[aria-pressed="true"]')?.textContent).toBe('Compte bancaire transaction');
+    expect(document.querySelector('[data-bloc-dossier="3"] [aria-label="Honoraires du propriétaire"] button[aria-pressed="true"]')?.textContent).toBe('Compte bancaire gestion');
+  });
+
+  it('un « Mandat de gestion seul » sans conditions (aucun honoraire de location) : ni bloc, ni exigence', async () => {
+    servir({ ...sans, suivi: { ...lecture.suivi, type: 'gestion_seule', honoProprietaireHt: '0', honoLocataireHt: '0' } });
+    await monter();
+    expect(document.querySelector('[data-comptes-honoraires]')).toBeNull();
+    await choisirNegociateur('Arnaud Jorel');
+    expect(document.querySelector('[data-reste-comptes]')).toBeNull();
+  });
+
+  it('une base sans la migration 564 : la phrase d’avant, rien n’est demandé', async () => {
+    servir({ ...lecture, conditions: null });
+    await monter();
+    expect(document.querySelector('[data-sans-conditions]')?.textContent).toBe('Aucune condition d’entrée n’est enregistrée pour ce bail : il n’y a rien à modifier ici.');
+    expect(document.querySelector('[data-comptes-honoraires]')).toBeNull();
+  });
+});

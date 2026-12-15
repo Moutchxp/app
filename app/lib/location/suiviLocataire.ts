@@ -37,7 +37,12 @@ export type CourantSuivi =
   /** Un bail sans ligne de suivi : le bloc est vide ; enregistrer CRÉE la ligne, rattachée à ce bail. */
   | { sorte: 'sans_ligne'; bailId: number; lotId: number; titre: string; locataireIds: number[]; enPlace: { dateMandat: string | null } | null;
     /** 🔴🔴 (Arno, 02/12/2026, 15h10) les lignes du Suivi (importées, sans bail) qui SEMBLENT être celle de ce bail : le bloc ne se dit pas vide */
-    correspondances?: LigneCorrespondante[] }
+    correspondances?: LigneCorrespondante[];
+    /**
+     * 🔴🔴 (Arno, 15/12/2026) le bail n'a pas de conditions d'entrée : ni le compte du locataire ni celui du propriétaire — la ligne ne naîtra pas
+     * sans elles (« Reste à renseigner », refus du serveur), sauf si elles s'enregistrent dans le même geste.
+     */
+    sansConditions?: boolean }
   /** La ligne du Suivi n'a pas de bail (reprise du fichier, « non rattachée ») : rien n'est lu ni écrit ici. */
   | { sorte: 'non_rattache' }
   /** Le locataire n'a aucun bail : rien à suivre. */

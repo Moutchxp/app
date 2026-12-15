@@ -27,10 +27,14 @@ import { empreinte } from './ficheBienEntiere';
 import { annuaireDisponible, mettreAJourActivite } from './suivi/suiviRepo';
 import { MODES_PRIME, typeDeBienDesFiches, type CategoriePrime, type ModeApporteur, type ModePrime, type Origine, type OrigineContact } from './suivi/suivi';
 import {
-  changementsDossier, loyerDeLaSaisieDossier, refusDossier, titreDossier, TITRE_BLOC, type CarteLocataireDossier, type ChangementDossier, type LectureDossier,
-  type NomsDossier, type SaisieDossier, type SuiviDossier,
+  changementsDossier, CHAMPS_COMPTES, loyerDeLaSaisieDossier, refusDossier, titreDossier, TITRE_BLOC, type CarteLocataireDossier, type ChangementDossier,
+  type ComptesHonoraires, type LectureDossier, type NomsDossier, type SaisieDossier, type SuiviDossier,
 } from './dossierLocation';
-import { CONDITIONS_VIDES, versSaisieConditions, type SaisieConditions } from './conditionsEntree';
+import { COMPTES, CONDITIONS_VIDES, versSaisieConditions, type Compte, type SaisieConditions } from './conditionsEntree';
+
+/** 🔴🔴 (Arno, 15/12/2026) la base a-t-elle la 564 (les deux comptes d'honoraires d'un dossier sans conditions d'entrée, sur sa ligne) ? */
+export const comptesLigneDisponibles = (): Promise<boolean> => colonneExisteMemo('gestion_location_activite', 'compte_honoraires_locataire');
+const compteLu = (v: unknown): Compte | null => ((COMPTES as readonly unknown[]).includes(v) ? v as Compte : null);
 import { suiviVide } from './suiviLocataire';
 
 /**
@@ -60,12 +64,15 @@ export async function lireDossierLocation(activiteId: number): Promise<IssueDoss
   if (!(await annuaireDisponible())) return { etat: 'sans_schema' };
   const avec411 = await colonneExisteMemo('gestion_location_activite', 'origine_contact_precision');
   const avec413 = await colonneExisteMemo('gestion_location_activite', 'apporteur_mode');
+  const avec564 = await comptesLigneDisponibles();
   const a = (await query<Record<string, unknown>>(
     `SELECT a.id, a.bail_id, a.type, a.date_signature::text AS date_signature, a.hono_proprietaire_ht, a.hono_locataire_ht, a.negociateur_id,
             a.apporteur_id, a.apporteur_taux, a.apporteur_commission_saisie, a.mandat_gestion, a.avec_gestion, a.categorie_prime,
             a.origine_proprietaire_saisie, a.origine_locataire_saisie, a.origine_contact, a.collegue_id, a.prime_mode, a.prime_gestion_saisie,
             ${avec411 ? 'a.origine_contact_precision' : 'NULL::text AS origine_contact_precision'},
             ${avec413 ? 'a.apporteur_mode, a.apporteur_taux_gestion' : 'NULL::text AS apporteur_mode, NULL::numeric AS apporteur_taux_gestion'},
+            ${avec564 ? 'a.compte_honoraires_locataire, a.compte_honoraires_proprietaire, true AS avec_564'
+              : 'NULL::text AS compte_honoraires_locataire, NULL::text AS compte_honoraires_proprietaire, false AS avec_564'},
             a.modifie_le::text AS modifie_le
        FROM gestion_location_activite a WHERE a.id = $1 AND a.annule_le IS NULL`, [activiteId])).rows[0];
   if (a === undefined) return { etat: 'inconnu' };
@@ -146,6 +153,9 @@ async function lectureDuBail(bailId: number, a: Record<string, unknown> | null, 
     bien: { id: lotId, titre: adresse || `Bien n° ${lotId}`, famille }, lots: lotsCharges, entree: b.entree, locataires, contacts, conditions, entretien, suivi,
     // 🔴 Arno (27/10/2026) — sans conditions : le loyer de départ du bail, pour pré-remplir le formulaire vide de la « Fiche locataire ».
     ...(conditions === null ? { loyerSansConditions: await loyerDesOccupations(occ.map((o) => n(o.id))) } : {}),
+    // 🔴🔴 (Arno, 15/12/2026, 564) sans conditions, avec sa ligne : les deux comptes d'honoraires enregistrés sur la ligne (les conditions, sinon, font foi).
+    ...(conditions === null && a !== null && a.avec_564 === true
+      ? { comptesLigne: { locataire: compteLu(a.compte_honoraires_locataire), proprietaire: compteLu(a.compte_honoraires_proprietaire) } } : {}),
   };
   return { etat: 'ok', data: { ...lecture, version: empreinte({ ...lecture, modifie: a === null ? null : a.modifie_le }) } };
 }
@@ -205,7 +215,12 @@ export function lireSaisieDossier(brut: Record<string, unknown>, lu: LectureDoss
     ...(charges === undefined ? {} : { chargesCopro: charges }) };
   const e = brut.entretien !== null && typeof brut.entretien === 'object' ? brut.entretien as SaisieDossier['entretien'] : null;
   const suivi = brut.suivi !== null && typeof brut.suivi === 'object' ? { ...lu.suivi, ...(brut.suivi as Partial<SuiviDossier>) } : lu.suivi;
-  return { version: ch(brut.version, 64), locataires, conditions, entretien: lu.entretien === null ? null : e, suivi };
+  // 🔴🔴 (Arno, 15/12/2026, 564) les deux comptes d'un dossier sans conditions : absents de la saisie, ils gardent la valeur LUE ; inconnus, refusés.
+  const cb = brut.comptes !== null && typeof brut.comptes === 'object' ? brut.comptes as Record<string, unknown> : null;
+  const compte = (v: unknown, lue: Compte | null): Compte | null => (v === undefined ? lue : compteLu(v));
+  const comptes: ComptesHonoraires | undefined = lu.comptesLigne === undefined ? undefined : cb === null ? { ...lu.comptesLigne }
+    : { locataire: compte(cb.locataire, lu.comptesLigne.locataire), proprietaire: compte(cb.proprietaire, lu.comptesLigne.proprietaire) };
+  return { version: ch(brut.version, 64), locataires, conditions, entretien: lu.entretien === null ? null : e, suivi, ...(comptes === undefined ? {} : { comptes }) };
 }
 
 // ── LES NOMS (journal et récapitulatif) ────────────────────────────────────────────────────────────────────────────
@@ -276,7 +291,9 @@ export async function preparerDossier(cible: number | { bailId: number }, brutRe
   if (s.version !== lu.version) return { etat: 'conflit', motif: motifConflitFiche(await derniereModification(lu)) };
   const creation = lu.conditions === null && s.conditions !== null;
   const charges = creation ? lu.lots.some((x) => x.chargesCopro !== undefined) : lu.conditions?.valeurs.chargesCopro !== undefined;
-  const refus = refusDossier(lu, s, { indice: await indiceDuBailDisponible(), charges, ...(o.ficheLocataire === true && !avecSuivi ? { suivi: false } : {}) });
+  // 🔴🔴 (Arno, 15/12/2026) le DOSSIER DE LOCATION exige les deux comptes d'honoraires d'un dossier sans conditions (la « Fiche locataire » : ses conditions).
+  const refus = refusDossier(lu, s, { indice: await indiceDuBailDisponible(), charges, ...(o.ficheLocataire === true && !avecSuivi ? { suivi: false } : {}),
+    comptes: o.ficheLocataire !== true });
   if (refus !== null) return { etat: 'refus', motif: refus };
   /* 🔴 Arno (27/10/2026) — CRÉATION des conditions d'un bail qui n'en a pas : les HONORAIRES PROPRIÉTAIRE comme « Nouveau locataire »
      (calculés au barème de la date d'entrée, ou saisis à la main ; le montant est obligatoire, 0 accepté) — jugés ICI, avant toute écriture. */
@@ -361,6 +378,17 @@ export async function modifierDossierLocation(cible: number | { bailId: number }
     }
     await journaliserChamps({ entite: 'location_bail', id: lu.bailId, lotId: lu.lotId, action: 'location_dossier_conditions', changements: cond, auteur });
     faits.push(...cond.map((c) => c.champ));
+  }
+  /* 🔴🔴 (Arno, 15/12/2026, 564) — un dossier SANS conditions d'entrée : ses deux comptes d'honoraires, écrits sur SA ligne du Suivi (jamais sur des
+     conditions, qui n'existent pas), journalisés champ par champ sur la ligne. */
+  const comptes = changements.filter((c) => c.bloc === 3 && CHAMPS_COMPTES.has(c.champ));
+  if (comptes.length > 0 && lu.conditions === null && s.conditions === null && s.comptes !== undefined && activiteId !== null) {
+    const r = await query(
+      `UPDATE gestion_location_activite SET compte_honoraires_locataire = $2, compte_honoraires_proprietaire = $3, modifie_le = now(), modifie_par_libelle = $4
+        WHERE id = $1 AND annule_le IS NULL`, [activiteId, s.comptes.locataire, s.comptes.proprietaire, auteur.libelle]);
+    if ((r.rowCount ?? 0) === 0) return partiel('Les honoraires d’agence n’ont pas été enregistrés : cette ligne du suivi n’existe plus.');
+    await journaliserChamps({ entite: 'location_activite', id: activiteId, lotId: lu.lotId, action: 'location_dossier_comptes_honoraires', changements: comptes, auteur });
+    faits.push(...comptes.map((c) => c.champ));
   }
   // 🔴 Arno (25/10/2026) — le paiement des charges : sur le BIEN (sa colonne, son Historique), et au journal du bail comme le reste.
   const ch3 = changements.filter((c) => c.bloc === 3 && c.champ === LIBELLE_CHARGES_COPRO_LIGNE); // 🔴 (27/11/2026) le libellé de la ligne, partagé

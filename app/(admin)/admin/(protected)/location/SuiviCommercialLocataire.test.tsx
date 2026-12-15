@@ -216,6 +216,21 @@ describe('🔴 la fiche du locataire dans la Location : le bloc 4 et son propre 
     expect(document.querySelector('[data-suivi-enregistre]')?.textContent).toBe('✓ Suivi commercial enregistré.');
   });
 
+  it('🔴🔴 (Arno, 15/12/2026) UN BAIL SANS CONDITIONS D’ENTRÉE : la nouvelle ligne n’aurait ni le compte du locataire ni celui du propriétaire — « Reste à renseigner » le dit, rien ne part', async () => {
+    suivi = { locataireId: 230, courant: { sorte: 'sans_ligne', bailId: 70, lotId: 51, titre: '7 rue des Essais, Courbevoie — bail du 12/09/2026', locataireIds: [230], enPlace: null, sansConditions: true }, autres: [] };
+    await page();
+    await saisir(q<HTMLInputElement>('[data-date-signature]'), '2026-09-01');
+    await choisir('data-origine-contact', 'Internet');
+    await saisir(q<HTMLInputElement>('[data-hono-proprietaire-ht]'), '500');
+    await saisir(q<HTMLInputElement>('[data-hono-locataire-ht]'), '0');
+    expect(document.querySelector('[data-manques-suivi]')?.textContent)
+      .toContain('Reste à renseigner (1) : Honoraires d’agence : renseignez d’abord les conditions d’entrée du bail (le compte du locataire et celui du propriétaire)');
+    const btn = document.querySelector('[data-enregistrer-suivi-locataire]') as HTMLButtonElement;
+    if (!btn.disabled) await clic(btn);
+    expect(document.querySelector('[data-recap-bloc="4"]')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
   it('UNE LIGNE VALIDÉE : pré-remplie ; modifiée → la MÊME ligne (son identifiant, sa version) ; un conflit est dit, « Recharger » proposé', async () => {
     reponse = { status: 409, corps: { etat: 'conflit', motif: 'Cette fiche a été modifiée par Jean-Baptiste Pons depuis son ouverture : rechargez-la. Rien n’a été enregistré.' } };
     await page();

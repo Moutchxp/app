@@ -51,7 +51,8 @@ export function ligneRepliee(o: { conditionsVides: boolean; suiviVide: boolean; 
 }
 
 function Blocs({ locataireId, bloc3, bailId }: { locataireId: number; bloc3: ReturnType<typeof useConditionsBail>; bailId: number }) {
-  const bloc4 = useSuiviLocataire(locataireId, { bailId });
+  // 🔴🔴 (Arno, 15/12/2026) un bail sans conditions qui les reçoit ici (bloc 3 touché) : la nouvelle ligne du bloc 4 a ses deux comptes par elles.
+  const bloc4 = useSuiviLocataire(locataireId, { bailId, conditionsEnCours: bloc3.creation && bloc3.touche });
   // 🔴 Arno (30/11/2026, 14h55) — le bloc 4 reprend les honoraires du bloc 3 (aucune double saisie).
   useSuivreBloc3(bloc4, bloc3.honorairesTtc);
   const [ouvert, setOuvert] = useState(false);

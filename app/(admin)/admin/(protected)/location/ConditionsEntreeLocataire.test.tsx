@@ -157,6 +157,28 @@ describe('🔴 « Nouveau locataire » — bloc 3 « Conditions d’entrée »',
     expect(barre()).toBe('1 locataire, prêt à enregistrer.');
   });
 
+  it('🔴🔴 (Arno, 15/12/2026) « la sélection obligatoire pour les 2 questions » : chaque compte des honoraires d’agence manque seul, avec les mots de l’écran ; rien ne part', async () => {
+    await preparer();
+    await toutRepondre();
+    expect(barre()).toBe('1 locataire, prêt à enregistrer.');
+    // un second clic désélectionne : le compte du LOCATAIRE manque, seul
+    await clic(pilule('Honoraires du locataire', 'Compte bancaire transaction'));
+    // (la ligne du bas retire la ponctuation finale de chaque manque ; le message sous le champ la garde)
+    expect(barre()).toBe('Reste à renseigner (1) : Honoraires du locataire : compte bancaire transaction ou compte bancaire gestion.');
+    await soumettre();
+    expect(posts).toEqual([]);
+    expect(container.querySelector('[data-cond="honoraires"] .loc-manque')?.textContent).toBe('Honoraires du locataire : compte bancaire transaction ou compte bancaire gestion ?');
+    // les deux manquent
+    await clic(pilule('Honoraires du propriétaire', 'Compte bancaire gestion'));
+    expect(barre()).toBe('Reste à renseigner (2) : Honoraires du locataire : compte bancaire transaction ou compte bancaire gestion · Honoraires du propriétaire : compte bancaire transaction ou compte bancaire gestion.');
+    await soumettre();
+    expect(posts).toEqual([]);
+    // les deux choisis : prêt, et ils partent avec le bail
+    await clic(pilule('Honoraires du locataire', 'Compte bancaire gestion'));
+    await clic(pilule('Honoraires du propriétaire', 'Compte bancaire transaction'));
+    expect(barre()).toBe('1 locataire, prêt à enregistrer.');
+  });
+
   it('🔴 BIEN OBLIGATOIRE (Arno, 20/10/2026) : sans bien choisi, « Enregistrer » est inactif et « Reste à choisir » le dit', async () => {
     await act(async () => { root.render(createElement(CreationLocataire)); });
     await calmer();

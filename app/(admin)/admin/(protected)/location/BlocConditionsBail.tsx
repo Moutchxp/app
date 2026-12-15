@@ -6,11 +6,15 @@ import { LoyersRevises } from './IndicesLoyers';
 import { useLecture } from './commun';
 import { montantHonorairesSaisi, MOTIF_MONTANT_SAISI, type CalculHonoraires } from '../../../../lib/location/honorairesProprietaire';
 import { BlocEntretien, versEnvoiEntretien, versSaisieEntretien, type SaisieEntretien } from './EntretienBien';
-import { CONDITIONS_VIDES, enCentimes, manquesConditions, montantSaisi, versEnvoiConditions, versSaisieConditions, type SaisieConditions } from '../../../../lib/location/conditionsEntree';
+import {
+  COMPTES, CONDITIONS_VIDES, enCentimes, LIBELLE_COMPTE, LIBELLE_HONORAIRES_BLOC, MANQUE_HONORAIRES_LOCATAIRE, MANQUE_HONORAIRES_PROPRIETAIRE, manquesConditions, montantSaisi,
+  MOT_HONORAIRES_LOCATAIRE, MOT_HONORAIRES_PROPRIETAIRE, versEnvoiConditions, versSaisieConditions, type SaisieConditions,
+} from '../../../../lib/location/conditionsEntree';
 import type { HonorairesTtcFormulaire } from '../../../../lib/location/suivi/formulaireVersSuivi';
 import { chargesDesLots, signalCharges } from '../../../../lib/location/chargesDesLots';
 import { manquesEntretien } from '../../../../lib/location/bienComplet';
-import { changementsDossier, type ChangementDossier, type LectureDossier, type NomsDossier, type SaisieDossier } from '../../../../lib/location/dossierLocation';
+import { changementsDossier, type ChangementDossier, type ComptesHonoraires, type LectureDossier, type NomsDossier, type SaisieDossier } from '../../../../lib/location/dossierLocation';
+import { Pilules } from './Pilules';
 
 const API = '/api/admin/gestion/annuaire/location';
 
@@ -36,7 +40,12 @@ export function ContenuBienLoue({ l, onCaracteristiques, repere }: { l: LectureD
  * « Nouveau locataire » (`BlocConditionsEntree`, dossier complet), l'entretien du bien, le paiement des charges présélectionné depuis le
  * bien, les loyers révisés réels, les lignes d'honoraires propriétaire.
  */
-export function ContenuConditionsBail({ l, conditions, onConditions, entretien, onEntretien, creation }: {
+export function ContenuConditionsBail({ l, conditions, onConditions, entretien, onEntretien, creation, comptes }: {
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, 564) — le DOSSIER DE LOCATION d'un dossier SANS conditions d'entrée : ses deux comptes d'honoraires (la saisie, ce qui
+   * manque) ; absent : rien ne change (la « Fiche locataire » a ses conditions à créer, qui les portent).
+   */
+  comptes?: { valeur: ComptesHonoraires; onChange: (c: ComptesHonoraires) => void; manques: readonly string[] };
   l: LectureDossier; conditions: SaisieConditions | null; onConditions: (c: SaisieConditions) => void;
   entretien: SaisieEntretien | null; onEntretien: (e: SaisieEntretien) => void;
   /**
@@ -64,7 +73,13 @@ export function ContenuConditionsBail({ l, conditions, onConditions, entretien, 
   return (
     <>
       {conditions === null ? (
-        <p className="loc-muet" data-sans-conditions>Aucune condition d’entrée n’est enregistrée pour ce bail : il n’y a rien à modifier ici.</p>
+        comptes === undefined ? <p className="loc-muet" data-sans-conditions>Aucune condition d’entrée n’est enregistrée pour ce bail : il n’y a rien à modifier ici.</p> : (
+          <>
+            {/* 🔴🔴 (Arno, 15/12/2026) « ils doivent le renseigner seulement quand on les modifie » : les deux comptes, seuls (pas le reste des conditions). */}
+            <p className="loc-muet" data-sans-conditions>Aucune condition d’entrée n’est enregistrée pour ce bail : seuls les comptes des honoraires d’agence se renseignent ici.</p>
+            <ComptesSansConditions {...comptes} />
+          </>
+        )
       ) : creation === undefined ? formulaire(conditions) : (
         /* 🔴 27/10/2026 — en création, le premier geste (clic, frappe) est relevé AVANT d'être appliqué : les pré-remplissages
            automatiques (proratas, indice, honoraires au barème) ne comptent jamais comme une saisie. Le Dossier n'a pas cette enveloppe. */
@@ -79,6 +94,31 @@ export function ContenuConditionsBail({ l, conditions, onConditions, entretien, 
         <dl className="mdl-honoraires" data-honoraires-dossier>{l.conditions.lignesHonoraires.map((x) => <div key={x.mot}><dt>{x.mot}</dt><dd>{x.valeur}</dd></div>)}</dl>
       )}
     </>
+  );
+}
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026, 564) — LES DEUX COMPTES DES HONORAIRES D'UN DOSSIER SANS CONDITIONS D'ENTRÉE (Dossier de location) : les MÊMES pilules que
+ * le bloc « Honoraires d'agence » de « Nouveau locataire » (aucun choix par défaut ; un second clic désélectionne) ; obligatoires pour enregistrer
+ * une modification du dossier (« Mandat de gestion seul » : le bloc n'est pas montré).
+ */
+function ComptesSansConditions({ valeur, onChange, manques }: { valeur: ComptesHonoraires; onChange: (c: ComptesHonoraires) => void; manques: readonly string[] }) {
+  return (
+    <div className="loc-cond-bloc mdl-comptes" data-comptes-honoraires>
+      <h4>{LIBELLE_HONORAIRES_BLOC} <span className="loc-oblig">*</span></h4>
+      <div className="loc-cond-sous">
+        <span className="loc-cond-mot">Locataire</span>
+        <Pilules etiquette={MOT_HONORAIRES_LOCATAIRE} options={COMPTES} libelle={LIBELLE_COMPTE} valeur={valeur.locataire}
+          onChoix={(v) => onChange({ ...valeur, locataire: v })} />
+      </div>
+      {manques.includes(MANQUE_HONORAIRES_LOCATAIRE) && <p className="mdl-comptes-manque" data-manque-compte="locataire">À renseigner pour enregistrer une modification de ce dossier.</p>}
+      <div className="loc-cond-sous">
+        <span className="loc-cond-mot">Propriétaire</span>
+        <Pilules etiquette={MOT_HONORAIRES_PROPRIETAIRE} options={COMPTES} libelle={LIBELLE_COMPTE} valeur={valeur.proprietaire}
+          onChoix={(v) => onChange({ ...valeur, proprietaire: v })} />
+      </div>
+      {manques.includes(MANQUE_HONORAIRES_PROPRIETAIRE) && <p className="mdl-comptes-manque" data-manque-compte="proprietaire">À renseigner pour enregistrer une modification de ce dossier.</p>}
+    </div>
   );
 }
 
@@ -211,4 +251,6 @@ export const CSS_CONDITIONS_BAIL = `
 .mdl-honoraires dd{margin:0;text-align:right}
 .mdl-lots{margin:0;padding-left:18px}
 .mdl-bien{margin:0 0 6px}
+.mdl-comptes{margin:10px 0 0}
+.mdl-comptes-manque{margin:2px 0 6px;font-size:.88rem;color:var(--color-svv-red);font-weight:600}
 `;

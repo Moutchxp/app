@@ -54,15 +54,19 @@ export async function enregistrerConditionsFicheLocataire(locataireId: number, c
     ...(corps.confirmerHonorairesSuivi === true ? { confirmerHonorairesSuivi: true } : {}),
   };
   // ① le bloc 3 contrôlé AVANT toute écriture
+  let creationConditions = false;
   if (bloc3 !== null) {
     const p = await preparerDossier({ bailId }, bloc3, { ficheLocataire: true });
     if (p.etat !== 'pret' && p.etat !== 'ok') return p;
+    // 🔴🔴 (Arno, 15/12/2026) un bail SANS conditions qui les reçoit ici (contrôlées en ①, les deux comptes d'honoraires compris) : sa nouvelle ligne
+    // de suivi (②) n'attend pas qu'elles soient écrites (③).
+    creationConditions = p.etat === 'pret' && p.lu.conditions === null && p.s.conditions !== null;
   }
   const changements: ChangementDossier[] = [];
   let note: string | undefined;
   // ② le bloc 4
   if (suivi !== null) {
-    const r = await enregistrerSuiviLocataire(locataireId, { ...suivi, bailId }, auteur);
+    const r = await enregistrerSuiviLocataire(locataireId, { ...suivi, bailId }, auteur, { conditionsEnCreation: creationConditions });
     if (r.etat !== 'ok') return r as IssueConditionsFiche;
     changements.push(...r.data.changements);
     if (typeof r.data.note === 'string') note = r.data.note;

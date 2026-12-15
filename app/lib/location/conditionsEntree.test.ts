@@ -50,6 +50,22 @@ describe('🔴 conditions d’entrée — choix obligatoires', () => {
     expect(verifierConditions({})).toEqual({ ok: false, motif: expect.stringContaining('Dépôt de garantie') });
     expect(verifierConditions({ ...versEnvoiConditions(COMPLET), depot: 'ailleurs' }).ok).toBe(false);
   });
+
+  it('🔴🔴 (Arno, 15/12/2026) « la sélection obligatoire pour les 2 questions » : chaque compte des honoraires d’agence, écran ET serveur, avec les mots de l’écran', () => {
+    const ML = 'Honoraires du locataire : compte bancaire transaction ou compte bancaire gestion ?';
+    const MP = 'Honoraires du propriétaire : compte bancaire transaction ou compte bancaire gestion ?';
+    expect(manquesConditions(versEnvoiConditions({ ...COMPLET, honorairesLocataire: null }))).toEqual({ honorairesLocataire: ML });
+    expect(manquesConditions(versEnvoiConditions({ ...COMPLET, honorairesProprietaire: null }))).toEqual({ honorairesProprietaire: MP });
+    expect(verifierConditions(versEnvoiConditions({ ...COMPLET, honorairesLocataire: null }))).toEqual({ ok: false, motif: ML });
+    expect(verifierConditions(versEnvoiConditions({ ...COMPLET, honorairesProprietaire: null }))).toEqual({ ok: false, motif: MP });
+    // une valeur inconnue n'est pas un compte : refusée (jamais enregistrée)
+    expect(verifierConditions({ ...versEnvoiConditions(COMPLET), honorairesLocataire: 'caisse' })).toEqual({ ok: false, motif: ML });
+    // les deux choisis : enregistrés tels quels (« agence » = Compte bancaire transaction)
+    const v = verifierConditions(versEnvoiConditions(COMPLET));
+    expect(v.ok && [v.valeurs.honorairesLocataire, v.valeurs.honorairesProprietaire]).toEqual(['agence', 'gestion']);
+    expect(lignesConditions(v.ok ? v.valeurs : (null as never)).filter((l) => l.mot.startsWith('Honoraires du')))
+      .toEqual([{ mot: 'Honoraires du locataire', valeur: 'Compte bancaire transaction' }, { mot: 'Honoraires du propriétaire', valeur: 'Compte bancaire gestion' }]);
+  });
 });
 
 describe('🔴 « GLI : laquelle ? » — Garantme ou Personnaliser (Arno, 25/10/2026)', () => {

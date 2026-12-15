@@ -1,6 +1,9 @@
 import { changementsCarte, type CarteApres } from '../gestion/traceFiche';
 import type { HonorairesTtcFormulaire } from './suivi/formulaireVersSuivi';
-import { enCentimes, lignesConditions, verifierConditions, versEnvoiConditions, type ConditionsEntree, type LoyerMensuel, type SaisieConditions } from './conditionsEntree';
+import {
+  COMPTES, enCentimes, LIBELLE_COMPTE, LIBELLE_HONORAIRES_BLOC, lignesConditions, MANQUE_HONORAIRES_LOCATAIRE, MANQUE_HONORAIRES_PROPRIETAIRE, MOT_HONORAIRES_LOCATAIRE,
+  MOT_HONORAIRES_PROPRIETAIRE, verifierConditions, versEnvoiConditions, type Compte, type ConditionsEntree, type LoyerMensuel, type SaisieConditions,
+} from './conditionsEntree';
 import { entretiensEnTexte } from './encartBien';
 import {
   LIBELLE_CATEGORIE_PRIME, LIBELLE_MODE_APPORTEUR, LIBELLE_ORIGINE_CONTACT, LIBELLE_TYPE_ACTIVITE, verifierActivite,
@@ -31,6 +34,17 @@ export interface CarteLocataireDossier {
 /** La saisie du bloc 4, au format de l'écran (`SaisieSuivi` : les montants en texte, les taux en %). */
 export type SuiviDossier = SaisieActivite & { categoriePrime: CategoriePrime | null };
 
+/**
+ * 🔴🔴 (Arno, 15/12/2026, migration 564) — LES DEUX COMPTES DES HONORAIRES D'UN DOSSIER SANS CONDITIONS D'ENTRÉE : « les dossiers existants sans
+ * choix ne sont pas modifiés ni bloqués à l'affichage ; ils doivent le renseigner seulement quand on les modifie ». Les conditions d'entrée restent
+ * la source (un dossier qui en a ne lit jamais ceux-ci) ; `null` : non renseigné.
+ */
+export interface ComptesHonoraires { locataire: Compte | null; proprietaire: Compte | null }
+const COTES_COMPTES = [[MOT_HONORAIRES_LOCATAIRE, 'locataire'], [MOT_HONORAIRES_PROPRIETAIRE, 'proprietaire']] as const;
+/** Les intitulés des deux comptes, dans le récapitulatif et le journal (les mêmes que ceux de l'encart des conditions d'entrée). */
+export const CHAMPS_COMPTES: ReadonlySet<string> = new Set([MOT_HONORAIRES_LOCATAIRE, MOT_HONORAIRES_PROPRIETAIRE]);
+const compteValide = (v: unknown): v is Compte => (COMPTES as readonly unknown[]).includes(v);
+
 export interface LectureDossier {
   /** La ligne de suivi lue ; 🔴 (20/11/2026) `null` : le bail en cours lu depuis la fiche du locataire n'a pas encore de ligne (bloc 4 vide). */
   activiteId: number | null; bailId: number; lotId: number;
@@ -53,6 +67,12 @@ export interface LectureDossier {
    * PRÉ-REMPLIR le formulaire vide de la « Fiche locataire » ; absent ou `null` : aucun.
    */
   loyerSansConditions?: LoyerMensuel | null;
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, migration 564) — un dossier SANS conditions d'entrée (`conditions` null) qui a sa ligne de suivi : les deux comptes des
+   * honoraires enregistrés sur cette ligne (`null` : non renseigné). Absent : le dossier a ses conditions (elles font foi), n'a pas de ligne, ou la
+   * base n'a pas la 564.
+   */
+  comptesLigne?: ComptesHonoraires;
   /** L'entretien à prévoir du BIEN (logement, local) ; `null` : sans objet (parking, cave) ou base d'avant la 379. */
   entretien: { aPrevoir: boolean | null; entretiens: { sorte: string; nom?: string | null; dateAnniversaire?: string | null; periodiciteMois?: number }[] } | null;
   suivi: SuiviDossier;
@@ -70,6 +90,8 @@ export interface SaisieDossier {
   honorairesSaisis?: string;
   entretien: { aPrevoir: boolean | null; entretiens: { sorte: string; nom?: string; dateAnniversaire: string; periodiciteMois?: number }[] } | null;
   suivi: SuiviDossier;
+  /** 🔴🔴 (Arno, 15/12/2026, 564) — les deux comptes d'un dossier SANS conditions d'entrée (`LectureDossier.comptesLigne`) ; absent : inchangés. */
+  comptes?: ComptesHonoraires;
 }
 
 export interface ChangementDossier { bloc: 1 | 3 | 4; champ: string; avant: string; apres: string }
@@ -135,6 +157,14 @@ export function changementsDossier(lu: LectureDossier, s: SaisieDossier, noms: N
       }
     }
   }
+  // 🔴🔴 (Arno, 15/12/2026, 564) un dossier SANS conditions d'entrée : ses deux comptes d'honoraires (sur sa ligne du Suivi), « (vide) » s'il n'en a pas.
+  if (lu.conditions === null && s.conditions === null && lu.comptesLigne !== undefined && s.comptes !== undefined) {
+    for (const [champ, cote] of COTES_COMPTES) {
+      const a = lu.comptesLigne[cote];
+      const b = compteValide(s.comptes[cote]) ? s.comptes[cote] : null;
+      if (a !== b) sortie.push({ bloc: 3, champ, avant: a === null ? '(vide)' : LIBELLE_COMPTE[a], apres: b === null ? '(vide)' : LIBELLE_COMPTE[b] });
+    }
+  }
   if (lu.entretien !== null && s.entretien !== null) {
     const a = lu.entretien.aPrevoir;
     const b = s.entretien.aPrevoir;
@@ -193,9 +223,24 @@ export function changementsSuivi(avant: SuiviDossier | null, apres: SuiviDossier
 }
 
 /** Le motif d'une saisie que le serveur refuserait (vérifiée AVANT tout envoi, et au serveur avant toute écriture). PUR. */
+/**
+ * 🔴🔴 (Arno, 15/12/2026) « Les dossiers existants sans choix ne sont pas modifiés ni bloqués à l'affichage ; ils doivent le renseigner seulement
+ * quand on les modifie » : ce qui manque des deux comptes d'honoraires d'un dossier SANS conditions d'entrée, au moment d'enregistrer son Dossier de
+ * location (la saisie, sinon la valeur lue). Rien pour un dossier qui a ses conditions (elles portent les deux choix, obligatoires), ni pour un
+ * « Mandat de gestion seul » (aucun honoraire de location, règle 430), ni sans la 564. Vide : rien ne manque. PUR.
+ */
+export function manquesComptesDossier(lu: LectureDossier, s: SaisieDossier): string[] {
+  if (lu.conditions !== null || s.conditions !== null || lu.comptesLigne === undefined || s.suivi.type === 'gestion_seule') return [];
+  const c = s.comptes ?? lu.comptesLigne;
+  return [...(compteValide(c.locataire) ? [] : [MANQUE_HONORAIRES_LOCATAIRE]), ...(compteValide(c.proprietaire) ? [] : [MANQUE_HONORAIRES_PROPRIETAIRE])];
+}
+
 export function refusDossier(lu: LectureDossier, s: SaisieDossier,
-  /** Le serveur : l'indice (423) et le paiement des charges (400) exigés quand la base les a, même si la saisie ne les porte pas. */
-  exiger: { indice?: boolean; charges?: boolean; suivi?: boolean } = {}): string | null {
+  /**
+   * Le serveur : l'indice (423) et le paiement des charges (400) exigés quand la base les a, même si la saisie ne les porte pas. 🔴🔴 (Arno,
+   * 15/12/2026) `comptes` : le DOSSIER DE LOCATION exige les deux comptes d'honoraires d'un dossier sans conditions d'entrée (`manquesComptesDossier`).
+   */
+  exiger: { indice?: boolean; charges?: boolean; suivi?: boolean; comptes?: boolean } = {}): string | null {
   // 🔴 Arno (27/10/2026) — et à la CRÉATION des conditions d'un bail qui n'en a pas (« Fiche locataire ») : les mêmes exigences.
   if (s.conditions !== null) {
     // 🔴 Arno (25/10/2026) — à l'ENREGISTREMENT, le dossier complet (loyer, dépôt, honoraires agence, indice, paiement des charges) ; un
@@ -203,6 +248,10 @@ export function refusDossier(lu: LectureDossier, s: SaisieDossier,
     const v = verifierConditions(versEnvoiConditions(s.conditions), { complet: true, indice: exiger.indice, charges: exiger.charges });
     if (!v.ok) return v.motif;
     if (loyerDeLaSaisieDossier(s.conditions.loyer) === undefined) return 'Loyer mensuel : un montant en euros, au centime (ex. 1 180,50).';
+  }
+  if (exiger.comptes === true) {
+    const m = manquesComptesDossier(lu, s);
+    if (m.length > 0) return `${LIBELLE_HONORAIRES_BLOC} — reste à renseigner : ${m.join(' · ')}`;
   }
   // 🔴 Arno (25/10/2026) — « Fiche locataire » : le bloc 4 n'y est pas (`suivi: false`) — il n'est ni écrit ni exigé depuis cet écran.
   if (exiger.suivi === false) return null;

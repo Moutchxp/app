@@ -18,8 +18,8 @@ import { RecapEcartsSuivi } from './SuiviCommercialLocataire';
 import { ficheFormatee } from '../../../../lib/gestion/saisieFiche';
 import { changementsCarte, saisieDesChangements, type CarteApres } from '../../../../lib/gestion/traceFiche';
 import {
-  changementsDossier, ECRAN_DOSSIER, refusDossier, TITRE_BLOC, type CarteLocataireDossier, type ChangementDossier, type LectureDossier,
-  type NomsDossier, type SaisieDossier, type SuiviDossier,
+  changementsDossier, ECRAN_DOSSIER, manquesComptesDossier, refusDossier, TITRE_BLOC, type CarteLocataireDossier, type ChangementDossier, type ComptesHonoraires,
+  type LectureDossier, type NomsDossier, type SaisieDossier, type SuiviDossier,
 } from '../../../../lib/location/dossierLocation';
 import { telephoneLisible } from '../../../../lib/gestion/telephoneAffichage';
 
@@ -62,6 +62,8 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
   const [conditions, setConditions] = useState<SaisieConditions | null>(null);
   const [entretien, setEntretien] = useState<SaisieEntretien | null>(null);
   const [suivi, setSuivi] = useState<SuiviDossier | null>(null);
+  /** 🔴🔴 (Arno, 15/12/2026, 564) — un dossier SANS conditions d'entrée : ses deux comptes d'honoraires (sur sa ligne) ; `null` : sans objet. */
+  const [comptes, setComptes] = useState<ComptesHonoraires | null>(null);
   const [ttc, setTtc] = useState<{ proprietaire: string; locataire: string }>({ proprietaire: '', locataire: '' });
   /** 🔴 Arno (30/11/2026) — les honoraires d'agence du bloc 3 tels que vus : un changement dans le bloc 3 est suivi par le bloc 4. */
   const agenceVue = useRef<string | null>(null);
@@ -94,6 +96,7 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
       setConditions(l.conditions === null ? null : versSaisieConditions(l.conditions.valeurs, l.conditions.loyer));
       setEntretien(l.entretien === null ? null : versSaisieEntretien(l.entretien.aPrevoir, l.entretien.entretiens as Parameters<typeof versSaisieEntretien>[1]));
       setSuivi(l.suivi);
+      setComptes(l.comptesLigne === undefined ? null : { ...l.comptesLigne });
       // Les TTC du bloc 4 : déduits des HT ENREGISTRÉS sur la ligne (le HT qu'ils redonnent est exactement celui-là : aucun écart
       // inventé à l'ouverture) ; modifier le TTC locataire modifie aussi les honoraires agence des sommes dues (la règle du formulaire).
       const ttcHt = (ht: string): string => ttcDepuisHt(ht) ?? '';
@@ -134,7 +137,10 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
     conditions,
     entretien: entretien === null ? null : (() => { const e = versEnvoiEntretien(entretien); return { aPrevoir: e.entretienAPrevoir, entretiens: e.entretiens }; })(),
     suivi,
+    ...(comptes !== null && lecture.comptesLigne !== undefined ? { comptes } : {}),
   };
+  // 🔴🔴 (Arno, 15/12/2026) « ils doivent le renseigner seulement quand on les modifie » : ce qui manque des deux comptes, dit avant d'enregistrer.
+  const manquesComptes = lecture === null || saisie === null ? [] : manquesComptesDossier(lecture, saisie);
   const noms: NomsDossier = useMemo(() => {
     const lu = parametres.lu;
     const n = (l: readonly { id: number; libelle?: string; nom?: string }[] | undefined, id: number): string => {
@@ -178,7 +184,7 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
 
   const enregistrer = (): void => {
     if (lecture === null || saisie === null || changements.length === 0) return;
-    const refus = refusDossier(lecture, saisie);
+    const refus = refusDossier(lecture, saisie, { comptes: true });
     if (refus !== null) { setIssue({ sorte: 'erreur', motif: refus }); return; }
     setIssue({ sorte: 'recap' });
   };
@@ -264,7 +270,10 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
             <section className="loc-section" aria-labelledby="mdl-3" data-bloc-dossier="3">
               <h3 id="mdl-3"><PastilleBloc n={3} />Conditions d’entrée et sommes dues</h3>
               {/* 🔴 Arno (25/10/2026) — le contenu du bloc 3, partagé avec la « Fiche locataire » du Suivi du mois (aucune copie). */}
-              <ContenuConditionsBail l={l} conditions={conditions} onConditions={setConditions} entretien={entretien} onEntretien={setEntretien} />
+              <ContenuConditionsBail l={l} conditions={conditions} onConditions={setConditions} entretien={entretien} onEntretien={setEntretien}
+                {...(comptes !== null && l.comptesLigne !== undefined && suivi.type !== 'gestion_seule'
+                  // « ils doivent le renseigner seulement quand on les modifie » : rien n'est signalé à l'ouverture, seulement une modification en cours
+                  ? { comptes: { valeur: comptes, onChange: setComptes, manques: changements.length > 0 ? manquesComptes : [] } } : {})} />
             </section>
 
             <section className="loc-section" aria-labelledby="mdl-4" data-bloc-dossier="4" data-suivi-commercial>
@@ -282,7 +291,8 @@ export function ModaleDossierLocation({ activiteId, onFermer, onEnregistre, onRe
 
             <div className="loc-collant mdl-collant" data-collant>
               <p className="loc-manques" role="status" data-etat-dossier>
-                {changements.length === 0 ? 'Aucune modification.' : `${changements.length} modification${changements.length > 1 ? 's' : ''} à enregistrer.`}</p>
+                {changements.length === 0 ? 'Aucune modification.' : `${changements.length} modification${changements.length > 1 ? 's' : ''} à enregistrer.`}
+                {changements.length > 0 && manquesComptes.length > 0 && <span className="mdl-reste" data-reste-comptes> Reste à renseigner : {manquesComptes.join(' · ')}</span>}</p>
               <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={fermer} data-annuler-dossier>Annuler</button>
               <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={enregistrer} disabled={changements.length === 0 || envoi || enEdition !== null}
                 data-enregistrer-dossier title={changements.length === 0 ? 'Aucune modification à enregistrer.' : enEdition !== null ? 'Une carte est encore ouverte.' : undefined}>
@@ -360,4 +370,5 @@ const CSS_DOSSIER = `
 .mdl-bien{margin:0 0 6px}
 .mdl-recap-bloc{margin:0 0 8px}
 .mdl-recap-titre{margin:0 0 4px;font-weight:800}
+.mdl-reste{color:var(--color-svv-red);font-weight:700}
 `;

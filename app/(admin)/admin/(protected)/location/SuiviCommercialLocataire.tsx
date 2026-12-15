@@ -12,6 +12,7 @@ import { CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS } from './commun';
 import type { EcranOrigine } from './OrigineActivite';
 import { champsSuivi, changementsSuivi, type ChangementDossier, type NomsDossier, type SuiviDossier } from '../../../../lib/location/dossierLocation';
 import { LIBELLE_TYPE_ACTIVITE } from '../../../../lib/location/suivi/suivi';
+import { MANQUE_COMPTES_CONDITIONS } from '../../../../lib/location/conditionsEntree';
 import {
   ECRAN_FICHE_LOCATAIRE_LOCATION, manquesSuiviCommercial, suiviDeDepart, suiviTouche, type BailDuLocataire, type CourantSuivi, type LectureSuiviLocataire,
 } from '../../../../lib/location/suiviLocataire';
@@ -40,7 +41,9 @@ const ttcDe = (ht: string): string => ttcDepuisHt(ht) ?? '';
 export type EtatSuiviLocataire = { sorte: 'lecture' } | { sorte: 'erreur'; motif: string } | { sorte: 'ok'; l: LectureSuiviLocataire };
 
 /** L'état du bloc 4 d'un locataire : la lecture, l'état de départ, la saisie, ce qui a changé, ce qui manque, ce qui part au serveur. */
-export function useSuiviLocataire(locataireId: number, o: { bailId?: number | null; activiteId?: number | null; nonRattache?: boolean } = {}) {
+export function useSuiviLocataire(locataireId: number, o: { bailId?: number | null; activiteId?: number | null; nonRattache?: boolean;
+  /** 🔴🔴 (Arno, 15/12/2026) les conditions d'entrée du bail sont saisies dans le même enregistrement (bloc 3 en création, touché) : elles portent les deux comptes. */
+  conditionsEnCours?: boolean } = {}) {
   const bailId = o.bailId ?? null;
   const activiteId = o.activiteId ?? null;
   const parametres = useParametresSuivi();
@@ -125,7 +128,11 @@ export function useSuiviLocataire(locataireId: number, o: { bailId?: number | nu
   const noms = useMemo(() => nomsDepuis(parametres.lu), [parametres.lu]);
   const enPlace = courant !== null && (courant.sorte === 'ligne' || courant.sorte === 'sans_ligne') && courant.enPlace !== null;
   const manques = saisie === null || courant === null || (courant.sorte !== 'ligne' && courant.sorte !== 'sans_ligne') ? []
-    : manquesSuiviCommercial(saisie, { annuaire: parametres.lu?.annuaire === true, enPlace });
+    : [...manquesSuiviCommercial(saisie, { annuaire: parametres.lu?.annuaire === true, enPlace }),
+      // 🔴🔴 (Arno, 15/12/2026) « la sélection obligatoire pour les 2 questions » : une NOUVELLE ligne d'un bail sans conditions d'entrée n'a ni le
+      // compte du locataire ni celui du propriétaire — dit ici, refusé au serveur ; sauf conditions saisies dans le même enregistrement.
+      ...(courant.sorte === 'sans_ligne' && courant.sansConditions === true && !enPlace && saisie.type !== 'gestion_seule' && o.conditionsEnCours !== true
+        ? [MANQUE_COMPTES_CONDITIONS] : [])];
   // Les changements : par rapport à la LIGNE telle qu'elle est en base (le récapitulatif dit ce qui sera réellement écrit).
   const brut: ChangementDossier[] = saisie === null || courant === null ? []
     : courant.sorte === 'ligne' ? changementsSuivi(courant.suivi, saisie, noms) : courant.sorte === 'sans_ligne' ? changementsSuivi(null, saisie, noms) : [];

@@ -43,6 +43,7 @@ import { honorairesDuBail } from './honorairesSuiviRepo';
 import { lignesImporteesCandidates } from './lignesImporteesRepo';
 import { honorairesDuFormulaire } from './formulaireVersSuivi';
 import { conditionsEntreeDisponible } from '../conditionsEntreeRepo';
+import { MANQUE_COMPTES_CONDITIONS } from '../conditionsEntree';
 
 /**
  * ══ LOCATION — « OUTILS DE SUIVI » : ACCÈS À LA BASE (Arno, 22/10/2026, migration 406) ════════════════════════════════════
@@ -1064,9 +1065,14 @@ async function journaliserChoixLigneImportee(q: RequeteTx, o: { activiteId: numb
     [o.activiteId, o.action, o.action === 'ligne_importee_reliee' ? 'sans bail' : null, `bail ${o.bailId}`, commentaire, o.auteur.id, o.auteur.libelle, ...t.valeurs]);
 }
 
-export async function enregistrerActiviteBail(bailId: unknown, brut: unknown, auteur: Auteur): Promise<Reponse<{ id: number; note?: string }>> {
+export async function enregistrerActiviteBail(bailId: unknown, brut: unknown, auteur: Auteur,
+  /**
+   * 🔴🔴 (Arno, 15/12/2026) `conditionsEnCreation` : l'appelant enregistre les conditions d'entrée de ce bail DANS LE MÊME GESTE, déjà contrôlées
+   * (fiche du locataire : le suivi commercial s'écrit avant elles) — la nouvelle ligne n'attend pas qu'elles existent.
+   */
+  o: { conditionsEnCreation?: boolean } = {}): Promise<Reponse<{ id: number; note?: string }>> {
   try {
-    const r = await enregistrerActiviteBailTx(bailId, brut, auteur);
+    const r = await enregistrerActiviteBailTx(bailId, brut, auteur, o);
     if (r.etat !== 'ok' || r.data === undefined) return r;
     // 🔴 Arno (25/10/2026) — le « Type de bien » choisi : sur la fiche du bien (la source unique).
     const note = await typeDeBienVersFiche(r.data.id, categorieChoisie(brut), auteur);
@@ -1077,7 +1083,7 @@ export async function enregistrerActiviteBail(bailId: unknown, brut: unknown, au
   }
 }
 
-async function enregistrerActiviteBailTx(bailId: unknown, brut: unknown, auteur: Auteur): Promise<Reponse<{ id: number }>> {
+async function enregistrerActiviteBailTx(bailId: unknown, brut: unknown, auteur: Auteur, o: { conditionsEnCreation?: boolean } = {}): Promise<Reponse<{ id: number }>> {
   if (!(await suiviDisponible())) return INDISPONIBLE;
   const id = typeof bailId === 'number' && Number.isInteger(bailId) && bailId > 0 ? bailId : null;
   if (id === null) return { etat: 'refus', motif: 'Bail inconnu.' };
@@ -1159,6 +1165,15 @@ async function enregistrerActiviteBailTx(bailId: unknown, brut: unknown, auteur:
       if ((r.rowCount ?? 0) === 0) throw new RefusSuivi('Cette ligne importée vient d’être modifiée : rien n’a été enregistré.');
       await journaliserChoixLigneImportee(q, { activiteId: cible.id, action: 'ligne_importee_reliee', bailId: id, lignes: [cible], auteur });
       return { etat: 'ok', data: { id: cible.id } } as const;
+    }
+    /* 🔴🔴 Arno (15/12/2026) — « la sélection obligatoire pour les 2 questions » (Honoraires d'agence : le compte du locataire, celui du
+       propriétaire) : une NOUVELLE ligne « Bail » ou « Avenant » ne naît pas sans eux. Ils sont dans les conditions d'entrée du bail (la source) :
+       un bail qui n'en a pas ne reçoit pas de ligne — sauf si l'appelant les enregistre dans le même geste (`conditionsEnCreation`). Ni le
+       « Mandat de gestion seul » (sans honoraire de location, règle 430), ni une ligne existante (mise à jour), ni une ligne importée reliée
+       (ci-dessus) ne sont concernés. Lu AVANT toute écriture (un refus après une écriture serait validé : piège withTransaction). */
+    if (!seule && !dejaLigne && o.conditionsEnCreation !== true && await conditionsEntreeDisponible()
+      && (await q('SELECT 1 FROM gestion_location_conditions_entree WHERE bail_id = $1 LIMIT 1', [id])).rows.length === 0) {
+      return { etat: 'refus', motif: `${MANQUE_COMPTES_CONDITIONS} : rien n’a été enregistré.` } as const;
     }
     /* 🔴🔴 Arno (02/12/2026, 15h10) — UNE LIGNE DU SUIVI QUI SEMBLE ÊTRE CELLE DE CE BAIL (même bien ou adresse, même propriétaire, même locataire, mois
        de l'entrée ± 1, même total HT à 0,01 € près : `ligneCorrespondante.ts`) : la nouvelle ligne est REFUSÉE tant qu'elle n'est pas écartée (« Ce n'est

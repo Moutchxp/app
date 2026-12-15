@@ -320,6 +320,17 @@ export const LIBELLE_PRELEVEMENT = 'Prélèvement du loyer';
 export const LIBELLE_HONORAIRES_BLOC = 'Honoraires d’agence';
 export const LIBELLE_CHARGES_COPRO_LIGNE = 'Paiement des charges de copropriété';
 export const MOT_CHARGES_COPRO = `${LIBELLE_CHARGES_COPRO_LIGNE} : payées par l’agence ou par le propriétaire ?`;
+/**
+ * 🔴🔴 (Arno, 15/12/2026) « on détermine par quel compte les honoraires de location arrivent dans notre société […] la sélection obligatoire pour
+ * les 2 questions » : les deux intitulés (encart, récapitulatif, journal) et ce que « Reste à renseigner » en dit — avec les MOTS de l'écran
+ * (« Compte bancaire transaction », Arno 21/10/2026 ; auparavant « compte agence »).
+ */
+export const MOT_HONORAIRES_LOCATAIRE = 'Honoraires du locataire';
+export const MOT_HONORAIRES_PROPRIETAIRE = 'Honoraires du propriétaire';
+export const MANQUE_HONORAIRES_LOCATAIRE = `${MOT_HONORAIRES_LOCATAIRE} : compte bancaire transaction ou compte bancaire gestion ?`;
+export const MANQUE_HONORAIRES_PROPRIETAIRE = `${MOT_HONORAIRES_PROPRIETAIRE} : compte bancaire transaction ou compte bancaire gestion ?`;
+/** 🔴🔴 (Arno, 15/12/2026) une ligne « Bail » / « Avenant » ne naît pas d'un bail sans conditions d'entrée : ses deux comptes y manquent. */
+export const MANQUE_COMPTES_CONDITIONS = `${LIBELLE_HONORAIRES_BLOC} : renseignez d’abord les conditions d’entrée du bail (le compte du locataire et celui du propriétaire)`;
 
 export function manquesConditions(b: Record<string, unknown>, o: ExigencesConditions = {}): Record<string, string> {
   const m: Record<string, string> = {};
@@ -338,8 +349,8 @@ export function manquesConditions(b: Record<string, unknown>, o: ExigencesCondit
     m.assurancePrecision = assurance === 'autre' ? 'Autre assurance : précisez laquelle.'
       : b.gliChoix === 'personnaliser' ? 'GLI personnalisée : précisez l’assureur ou le contrat.' : 'GLI : Garantme, ou Personnaliser avec le nom de l’assureur ou du contrat.';
   }
-  if (dans(COMPTES, b.honorairesLocataire) === null) m.honorairesLocataire = 'Honoraires du locataire : compte agence ou compte gestion ?';
-  if (dans(COMPTES, b.honorairesProprietaire) === null) m.honorairesProprietaire = 'Honoraires du propriétaire : compte agence ou compte gestion ?';
+  if (dans(COMPTES, b.honorairesLocataire) === null) m.honorairesLocataire = MANQUE_HONORAIRES_LOCATAIRE;
+  if (dans(COMPTES, b.honorairesProprietaire) === null) m.honorairesProprietaire = MANQUE_HONORAIRES_PROPRIETAIRE;
   // Le loyer mensuel : facultatif, mais jamais mal écrit (ni arrondi, ni ignoré). Avant les sommes dues, comme à l'écran.
   const loyer = (b.loyer !== null && typeof b.loyer === 'object' ? b.loyer : {}) as Record<string, unknown>;
   if (enCentimes(loyer.principal) === undefined) m['loyer-principal'] = 'Loyer principal : un montant en euros, au centime (ex. 1 180,50).';
@@ -399,8 +410,8 @@ export function lignesConditions(c: ConditionsEntree, honoraires: CalculHonorair
     { mot: 'Garant personne physique', valeur: c.garant ? 'Oui' : 'Non' },
     { mot: 'Assurance loyers impayés', valeur: `${LIBELLE_ASSURANCE[c.assurance]}${c.assurancePrecision
       ? ` — ${c.assurance === 'gli' && estGarantme(c.assurancePrecision) ? GLI_GARANTME : c.assurancePrecision}` : ''}` },
-    { mot: 'Honoraires du locataire', valeur: LIBELLE_COMPTE[c.honorairesLocataire] },
-    { mot: 'Honoraires du propriétaire', valeur: LIBELLE_COMPTE[c.honorairesProprietaire] },
+    { mot: MOT_HONORAIRES_LOCATAIRE, valeur: LIBELLE_COMPTE[c.honorairesLocataire] },
+    { mot: MOT_HONORAIRES_PROPRIETAIRE, valeur: LIBELLE_COMPTE[c.honorairesProprietaire] },
     ...(loyer === null ? [] : [
       ...(loyer.principal === null ? [] : [{ mot: 'Loyer principal', valeur: formaterCentimes(loyer.principal) }]),
       ...(loyer.provisions === null ? [] : [{ mot: 'Provision pour charges', valeur: formaterCentimes(loyer.provisions) }]),

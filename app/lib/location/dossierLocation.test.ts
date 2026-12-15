@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONDITIONS_VIDES, versSaisieConditions, type ConditionsEntree } from './conditionsEntree';
-import { changementsDossier, refusDossier, titreDossier, type LectureDossier, type SaisieDossier } from './dossierLocation';
+import { changementsDossier, manquesComptesDossier, refusDossier, titreDossier, type LectureDossier, type SaisieDossier } from './dossierLocation';
 
 /**
  * 🔴 Arno (24/10/2026) — « DOSSIER DE LOCATION » : le formulaire « Nouveau locataire » rouvert en MODIFICATION depuis « Locations du
@@ -236,5 +236,43 @@ describe('🔴 création des conditions d’un bail qui n’en a pas (27/10/2026
   it('saisie incomplète : refusée avec le motif de « Nouveau locataire » (rien n’est créé à moitié)', () => {
     expect(refusDossier(sans, saisie({ conditions: { ...CONDITIONS_VIDES, depot: 'agence' } }), { suivi: false })).toContain('Prélèvement');
     expect(changementsDossier(sans, saisie({ conditions: { ...CONDITIONS_VIDES, depot: 'agence' } }), noms).filter((c) => c.bloc === 3 && c.champ === 'Dépôt de garantie')).toEqual([]);
+  });
+});
+
+/**
+ * 🔴🔴 (Arno, 15/12/2026) « Les dossiers existants sans choix ne sont pas modifiés ni bloqués à l'affichage ; ils doivent le renseigner seulement quand
+ * on les modifie » — la règle PURE (la même à l'écran et au serveur) : un dossier SANS conditions d'entrée et avec sa ligne (`comptesLigne`, 564).
+ */
+describe('🔴🔴 les deux comptes d’honoraires d’un dossier sans conditions d’entrée (564)', () => {
+  const sans: LectureDossier = { ...lecture, conditions: null, comptesLigne: { locataire: null, proprietaire: null } };
+  const ML = 'Honoraires du locataire : compte bancaire transaction ou compte bancaire gestion ?';
+  const MP = 'Honoraires du propriétaire : compte bancaire transaction ou compte bancaire gestion ?';
+  it('ouvert, rien ne bouge : aucun changement ; mais à l’enregistrement du Dossier de location, les deux manquent (motif « Reste à renseigner »)', () => {
+    expect(changementsDossier(sans, saisie({ conditions: null, comptes: { locataire: null, proprietaire: null } }), noms).filter((c) => c.bloc === 3 && c.champ.startsWith('Honoraires'))).toEqual([]);
+    expect(manquesComptesDossier(sans, saisie({ conditions: null }))).toEqual([ML, MP]);
+    expect(refusDossier(sans, saisie({ conditions: null }), { comptes: true })).toBe(`Honoraires d’agence — reste à renseigner : ${ML} · ${MP}`);
+    // la « Fiche locataire » (sans `comptes`) n'en dit rien : ses conditions, à créer, les portent
+    expect(refusDossier(sans, saisie({ conditions: null }))).toBeNull();
+  });
+  it('un seul renseigné : l’autre manque ; les deux : rien ne manque, deux changements « (vide) → … » au bloc 3', () => {
+    expect(refusDossier(sans, saisie({ conditions: null, comptes: { locataire: 'gestion', proprietaire: null } }), { comptes: true })).toBe(`Honoraires d’agence — reste à renseigner : ${MP}`);
+    const s = saisie({ conditions: null, comptes: { locataire: 'agence', proprietaire: 'gestion' } });
+    expect(refusDossier(sans, s, { comptes: true })).toBeNull();
+    expect(changementsDossier(sans, s, noms).filter((c) => c.bloc === 3 && c.champ.startsWith('Honoraires'))).toEqual([
+      { bloc: 3, champ: 'Honoraires du locataire', avant: '(vide)', apres: 'Compte bancaire transaction' },
+      { bloc: 3, champ: 'Honoraires du propriétaire', avant: '(vide)', apres: 'Compte bancaire gestion' },
+    ]);
+  });
+  it('déjà renseignés : relus tels quels, aucun changement ; une valeur inconnue n’est jamais un compte (elle manque)', () => {
+    const deja: LectureDossier = { ...sans, comptesLigne: { locataire: 'gestion', proprietaire: 'agence' } };
+    expect(manquesComptesDossier(deja, saisie({ conditions: null }))).toEqual([]);
+    expect(changementsDossier(deja, saisie({ conditions: null, comptes: { locataire: 'gestion', proprietaire: 'agence' } }), noms).filter((c) => c.bloc === 3 && c.champ.startsWith('Honoraires'))).toEqual([]);
+    expect(manquesComptesDossier(deja, saisie({ conditions: null, comptes: { locataire: 'caisse' as never, proprietaire: 'agence' } }))).toEqual([ML]);
+  });
+  it('un dossier AVEC conditions (elles portent les deux choix, obligatoires) ; un « Mandat de gestion seul » ; une base sans la 564 : rien n’est exigé ici', () => {
+    expect(manquesComptesDossier(lecture, saisie())).toEqual([]);
+    expect(refusDossier(lecture, saisie(), { comptes: true })).toBeNull();
+    expect(manquesComptesDossier(sans, saisie({ conditions: null, suivi: { ...suivi, type: 'gestion_seule' } }))).toEqual([]);
+    expect(manquesComptesDossier({ ...lecture, conditions: null }, saisie({ conditions: null }))).toEqual([]);
   });
 });
