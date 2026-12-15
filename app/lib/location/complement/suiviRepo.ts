@@ -18,7 +18,9 @@ import { clesDemandables, descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_
 import { completerIdentite, demandablesEnBase, identites, journaliser, lireLot, lireRythme } from './demandeRepo';
 import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes, restants, SQL_CLES_OBTENUES } from './traitementRepo';
 import { etatRempliAgence, EVENEMENTS_SAISIE_AGENCE, type EtatRempliAgence } from './resteADemander';
-import { ecrireAnnexe } from './annexesRepo';
+import { ecrireAnnexe, viderAnnexe } from './annexesRepo';
+import { raisonNonVidable, saisieVide } from './vider';
+import { realignerBatimentDuBien } from '../../gestion/digicodesBienRepo';
 import { classerDemandesTerminees, confirmerEcartAgo, ecrireValeur, ignorerEcartAgo, refuserValeur, validerValeurs } from './validationRepo';
 import { ecartsDesDemandes, noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
 import type { EcartAgo } from './ecartAgo';
@@ -355,20 +357,43 @@ export async function modifierChamp(demandeId: number, cle: string, champs: Reco
   if (await reponseEnAttente(d.id)) return { etat: 'refus', motif: REPONSE_EN_ATTENTE };
   const desc = descripteur(cle);
   if (desc === undefined || !desc.envoyable) return { etat: 'refus', motif: 'Champ inconnu.' };
-  const { rows } = await query<{ etat: string; origine: string | null; valeur_proposee: ValeurNormalisee | null; rempli_le: Date | null; valeur_proprietaire: unknown }>(
-    `SELECT etat, origine, valeur_proposee, rempli_le, valeur_proprietaire FROM location_complement_champ WHERE demande_id = $1 AND cle = $2`, [d.id, cle]);
+  const { rows } = await query<{ etat: string; origine: string | null; valeur_proposee: ValeurNormalisee | null; rempli_le: Date | null; valeur_proprietaire: unknown;
+    proprietaire_le: Date | string | null }>(
+    `SELECT etat, origine, valeur_proposee, rempli_le, valeur_proprietaire, proprietaire_le FROM location_complement_champ WHERE demande_id = $1 AND cle = $2`, [d.id, cle]);
   const ch = rows[0];
   const duProprietaire = ch !== undefined && (ch.etat === 'propose' || (ch.etat === 'recu' && ch.origine === 'proprietaire'));
   const deLAgence = ch !== undefined && (ch.etat === 'rempli_agence' || (ch.etat === 'recu' && ch.origine === 'agence'));
   if (!duProprietaire && !deLAgence) return { etat: 'refus', motif: 'Cette information n’est pas renseignée : utilisez « Compléter ».' };
   if (cle === 'taxeFonciereMontant' || cle === 'taxeFonciereAnnee') return { etat: 'refus', motif: 'La taxe foncière se modifie dans la fiche du bien (montant ET année de l’avis).' };
   if (cle === 'syndic') return { etat: 'refus', motif: 'Le syndic se change depuis la fiche du bien (bloc Syndic) : rien n’est modifié ici.' };
-  const v = valeurSaisie(cle, champs);
-  if (!v.ok) return { etat: 'refus', motif: v.motif };
-  const refus = await ecrireValeur({ ...d }, cle, v.v, auteur, new Map(), 'Modifié par l’agence (suivi « Compléments propriétaires »)')
-    .catch((e: unknown) => `Erreur : ${(e as Error).message}`);
-  if (refus !== null) return { etat: 'refus', motif: refus };
-  const avant = duProprietaire ? lisible(ch.valeur_proposee) : null;
+  /**
+   * 🔴🔴 (Arno, 15/12/2026, 23h52) « pouvoir sauvegarder une info du propriétaire en enregistrant un champ vide » — une information donnée par le PROPRIÉTAIRE
+   * (à valider, validée, ou déjà modifiée par l'agence), enregistrée VIDE : la fiche du bien redevient « non renseigné » ; la valeur d'avant (historique du
+   * bien) et celle du propriétaire (journal du suivi, `valeur_proprietaire`) restent. Une rubrique qui vit ailleurs (registre, autre fiche) : la raison.
+   * Une valeur de l'AGENCE vide : refusée comme avant.
+   */
+  const duProprietaireALOrigine = duProprietaire || (ch.valeur_proprietaire !== null && ch.valeur_proprietaire !== undefined);
+  const vide = saisieVide(cle, champs);
+  let apres: string | null;
+  if (vide) {
+    if (!duProprietaireALOrigine) return { etat: 'refus', motif: 'Valeur vide.' };
+    const raison = raisonNonVidable(cle);
+    if (raison !== null) return { etat: 'refus', motif: raison };
+    if (d.lot_id === null) return { etat: 'refus', motif: 'Cette demande ne vise aucun bien.' };
+    const refus = await viderValeur(d.lot_id, cle, auteur).catch((e: unknown) => `Erreur : ${(e as Error).message}`);
+    if (refus !== null) return { etat: 'refus', motif: refus };
+    apres = null;
+  } else {
+    const v = valeurSaisie(cle, champs);
+    if (!v.ok) return { etat: 'refus', motif: v.motif };
+    const refus = await ecrireValeur({ ...d }, cle, v.v, auteur, new Map(), 'Modifié par l’agence (suivi « Compléments propriétaires »)')
+      .catch((e: unknown) => `Erreur : ${(e as Error).message}`);
+    if (refus !== null) return { etat: 'refus', motif: refus };
+    apres = lisible(v.v);
+  }
+  // la valeur du propriétaire dite au journal : celle qu'il a donnée (une valeur déjà modifiée par l'agence : sa valeur d'origine, pour un champ vidé)
+  const avant = duProprietaire ? lisible(ch.valeur_proposee) : vide ? lisible(ch.valeur_proprietaire as ValeurNormalisee | null) : null;
+  const recueLe = duProprietaire ? ch.rempli_le : ch.proprietaire_le;
   await withTransaction(async (q) => {
     // la valeur d'origine du propriétaire : posée à la PREMIÈRE modification, jamais réécrite ensuite (ni effacée)
     await q(`UPDATE location_complement_champ SET etat = 'rempli_agence', origine = 'agence', modifie_le = now(), modifie_par = $3,
@@ -377,11 +402,36 @@ export async function modifierChamp(demandeId: number, cle: string, champs: Reco
         rempli_le = CASE WHEN $4 THEN rempli_le ELSE now() END, rempli_par_libelle = CASE WHEN $4 THEN rempli_par_libelle ELSE $3 END
       WHERE demande_id = $1 AND cle = $2`, [d.id, cle, auteur.libelle, duProprietaire]);
     await journaliser(q, { demandeId: d.id, evenement: 'modifier_agence', resultat: 'ok', auteur, detail: {
-      cle, origine: duProprietaire ? 'proprietaire' : 'agence', apres: lisible(v.v), ...(avant !== null ? { valeurProprietaire: avant, recueLe: ch.rempli_le instanceof Date ? ch.rempli_le.toISOString() : ch.rempli_le } : {}) } });
+      cle, origine: duProprietaire ? 'proprietaire' : 'agence', apres, ...(vide ? { vide: true } : {}),
+      ...(avant !== null ? { valeurProprietaire: avant, recueLe: recueLe instanceof Date ? recueLe.toISOString() : recueLe } : {}) } });
   });
   await reclasserDemandesOuvertes({ demandeId: d.id }, auteur);
   await classerDemandesTerminees({ demandeId: d.id }, auteur);
   return { etat: 'ok' };
+}
+
+/** Une valeur brute de la fiche, dite au journal (oui / non en toutes lettres). */
+const brutLisible = (v: string | null): string | null => (v === 'true' ? 'Oui' : v === 'false' ? 'Non' : v);
+/**
+ * 🔴🔴 (Arno, 15/12/2026, 23h52) VIDER une information du bien (colonne de sa fiche, bâtiment — relié de nouveau à aucun bâtiment —, cage d'escalier, champ
+ * d'une annexe) ; l'Historique du bien garde la valeur d'avant. Rend `null` (vidée) ou le motif (rien n'est vidé).
+ */
+async function viderValeur(lotId: number, cle: string, auteur: Auteur): Promise<string | null> {
+  const fait = await withTransaction(async (q): Promise<{ avant: string | null } | null> => {
+    if (lireCleAnnexe(cle) !== null) { const a = await viderAnnexe(q, lotId, cle); return a.vide ? { avant: a.avant } : null; }
+    const col = cle === 'batiment' || cle === 'escalier' ? cle : COLONNES_BIEN[cle]?.colonne;
+    if (col === undefined) return null;
+    const { rows } = await q<{ v: string | null; ns?: boolean | null }>(`SELECT ${col}::text AS v${cle === 'dpeClasse' ? ', dpe_non_soumis AS ns' : ''} FROM gestion_annuaire_lot WHERE id = $1`, [lotId]);
+    if (rows[0] === undefined) return null;
+    // le DPE « Non soumis » tient lieu de classe : vider la classe le retire aussi
+    await q(`UPDATE gestion_annuaire_lot SET ${col} = NULL${cle === 'dpeClasse' ? ', dpe_non_soumis = NULL' : ''} WHERE id = $1`, [lotId]);
+    if (cle === 'batiment') await realignerBatimentDuBien(q, lotId, null, auteur);
+    return { avant: cle === 'dpeClasse' && rows[0].v === null && rows[0].ns === true ? DPE_NON_SOUMIS : brutLisible(rows[0].v) };
+  });
+  if (fait === null) return 'Cette information n’a pas pu être vidée (annexe détachée ?) : rien n’a été modifié.';
+  await journaliserBien(lotId, { titre: 'Modifié par l’agence (suivi « Compléments propriétaires ») : information vidée' },
+    [{ champ: libelleComplet(cle), avant: fait.avant ?? '—', apres: '—' }], auteur).catch(() => undefined);
+  return null;
 }
 
 /** 🔴 (Arno, 05/12/2026) « Accepter » d'avant = « Valider » : la valeur est écrite dans la fiche et passe en vert (`validationRepo`). */

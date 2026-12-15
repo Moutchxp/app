@@ -24,6 +24,7 @@ import { CSS_VINGT_POURCENT } from './VingtPourcent';
 import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
 import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
 import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre } from './RetourEnregistre';
+import { raisonNonVidable } from '../../../../lib/location/complement/vider';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
@@ -754,16 +755,24 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
                               {/* 🔴🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » près de la ligne, qui disparaît seul */}
                               {retour?.cle === c.cle && <BadgeEnregistre cle={c.cle} />}
                             </span>
-                            {enSaisie === c.cle && desc !== undefined && (
-                              <div className="cpls-completer" data-cpls-saisie={c.cle} data-cpls-saisie-sorte={e === 'demande' ? 'completer' : 'modifier'}>
-                                <ChampComplement d={desc} prefixe={`cpls-${d.id}`} valeurs={saisie} onChange={(nom, v) => setSaisies((x) => ({ ...x, [c.cle]: { ...(x[c.cle] ?? {}), [nom]: v } }))} />
-                                <span className="cpls-gestes">
-                                  <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || !champRempli(desc, saisie)}
-                                    onClick={() => void enregistrerSaisie(e === 'demande' ? 'completer' : 'modifier', c.cle, saisie)} data-cpls-completer={c.cle}>Enregistrer</button>
-                                  <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEnSaisie(null)} data-cpls-annuler-completer={c.cle}>Annuler</button>
-                                </span>
-                              </div>
-                            )}
+                            {enSaisie === c.cle && desc !== undefined && (() => {
+                              // 🔴🔴 (Arno, 15/12/2026, 23h52) une information du PROPRIÉTAIRE se vide : « Enregistrer » reste actif champ vide (la fiche redevient
+                              //    « non renseigné ») ; une rubrique qui vit ailleurs (registre, autre fiche) le dit sous le champ
+                              const duProprietaire = e === 'valide' || e === 'a_valider' || e === 'modifie';
+                              const raisonVide = duProprietaire ? raisonNonVidable(c.cle) : null;
+                              const rempli = champRempli(desc, saisie);
+                              return (
+                                <div className="cpls-completer" data-cpls-saisie={c.cle} data-cpls-saisie-sorte={e === 'demande' ? 'completer' : 'modifier'}>
+                                  <ChampComplement d={desc} prefixe={`cpls-${d.id}`} valeurs={saisie} onChange={(nom, v) => setSaisies((x) => ({ ...x, [c.cle]: { ...(x[c.cle] ?? {}), [nom]: v } }))} />
+                                  {!rempli && duProprietaire && raisonVide !== null && <small className="cpls-vide-raison" data-cpls-vide-raison={c.cle}>{raisonVide}</small>}
+                                  <span className="cpls-gestes">
+                                    <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={enCours || (!rempli && !(duProprietaire && raisonVide === null))}
+                                      onClick={() => void enregistrerSaisie(e === 'demande' ? 'completer' : 'modifier', c.cle, saisie)} data-cpls-completer={c.cle}>Enregistrer</button>
+                                    <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setEnSaisie(null)} data-cpls-annuler-completer={c.cle}>Annuler</button>
+                                  </span>
+                                </div>
+                              );
+                            })()}
                           </td>
                         </tr>
                         {/* 🔴🔴 (Arno, 14/12/2026) les fichiers joints par le propriétaire à CETTE information, et leur rangement dans le Drive (à la validation) */}
@@ -843,8 +852,9 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
               {h.evenement === 'creation' && provenanceDemande(h.detail) !== null ? ` · ${provenanceDemande(h.detail)}` : ''}
               {typeof h.detail?.rang === 'number' ? ` · n° ${h.detail.rang}` : ''}{typeof h.detail?.motif === 'string' ? ` · ${h.detail.motif}` : ''}
               {/* 🔴 (Arno, 05/12/2026) « Modifier » : la rubrique, la nouvelle valeur et, pour une valeur du propriétaire, sa valeur d'origine */}
+              {/* 🔴 (15/12/2026, 23h52) une information VIDÉE : « vidée » (la valeur du propriétaire reste dite) */}
               {h.evenement === 'modifier_agence' && typeof h.detail?.cle === 'string'
-                ? ` · ${libelleComplet(h.detail.cle)} : « ${String(h.detail.apres ?? '—')} »${typeof h.detail.valeurProprietaire === 'string' ? ` (valeur du propriétaire : « ${h.detail.valeurProprietaire} »${typeof h.detail.recueLe === 'string' ? ` reçue le ${jour(isoDuJournal(h.detail.recueLe))}` : ''})` : ''}` : ''}</li>
+                ? ` · ${libelleComplet(h.detail.cle)} : ${h.detail.vide === true ? 'vidée' : `« ${String(h.detail.apres ?? '—')} »`}${typeof h.detail.valeurProprietaire === 'string' ? ` (valeur du propriétaire : « ${h.detail.valeurProprietaire} »${typeof h.detail.recueLe === 'string' ? ` reçue le ${jour(isoDuJournal(h.detail.recueLe))}` : ''})` : ''}` : ''}</li>
           ))}
         </ul>
       )}
@@ -913,6 +923,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
 /** AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons du theme seulement. */
 export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-compteurs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.cpls-vide-raison{display:block;margin:4px 0 0;font-size:.85rem;color:var(--color-svv-muted)}
 .cpls-total{margin:0 0 12px;font-size:1.02rem;color:var(--color-svv-ink)}
 .cpls-faire-demande{margin:0 0 14px}
 .cpls-faire-demande .svv-btn{width:auto;min-height:48px;margin:0}

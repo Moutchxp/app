@@ -63,6 +63,19 @@ async function annexeDuBien(q: RequeteTx | Requete, lotId: number, cle: string):
 }
 
 /**
+ * 🔴🔴 (Arno, 15/12/2026, 23h52) VIDER une rubrique d'annexe (« Modifier » enregistré vide, sur une information donnée par le propriétaire) — jamais son
+ * adresse. Rend la valeur d'avant (pour l'historique) et si quelque chose a été vidé.
+ */
+export async function viderAnnexe(q: RequeteTx, lotId: number, cle: string): Promise<{ vide: boolean; avant: string | null }> {
+  const a = await annexeDuBien(q, lotId, cle);
+  if (a === null || a.champ === 'adresse') return { vide: false, avant: null };
+  const col = COLONNE[a.champ];
+  const { rows: av } = await q<{ v: string | null }>(`SELECT ${col}::text AS v FROM gestion_annuaire_lot WHERE id = $1`, [a.id]);
+  const { rows } = await q<{ id: string }>(`UPDATE gestion_annuaire_lot SET ${col} = NULL WHERE id = $1 RETURNING id::text`, [a.id]);
+  return { vide: rows.length > 0, avant: av[0]?.v ?? null };
+}
+
+/**
  * Écrire UNE rubrique d'annexe. `remplacer` faux : seulement si le champ est encore VIDE (la réponse du propriétaire, la saisie de l'agence) ; vrai :
  * l'acceptation d'une valeur proposée. Rend la valeur d'avant (pour l'historique) et si quelque chose a été écrit.
  */
