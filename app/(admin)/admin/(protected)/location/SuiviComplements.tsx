@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { aRecuUneReponse, maximumAtteint, MOTS_ETAT_RELANCES, phraseMaximum, raisonRappelsRefuses, statutRelances, type StatutRelances } from '../../../../lib/location/complement/statutsSuivi';
 import { AUTRE_MOTIF, BADGE_COMPLEMENTAIRE, BLOCS_BIEN_PRINCIPAL, descripteur, ICONE_COMPLEMENTAIRE, estEnvoyable, groupesRubriques, SOUS_TITRES_BIEN, titreBienPrincipal, libelleComplet, MOTIFS_CLASSEMENT, intituleAdresse, intituleAnnexe, lireCleAnnexe, ordonner, TITRES_RANGEES } from '../../../../lib/location/complement/catalogue';
 import { CSS_CHAMPS_COMPLEMENT } from '../../../../lib/location/complement/style';
@@ -110,11 +110,13 @@ async function geste(corps: Record<string, unknown>): Promise<string | null> {
 }
 
 export function SuiviComplements() {
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) « dès que je tape une lettre, je dois recliquer dans le champ de saisie et aucun filtre ne s'applique » — CE QU'IL Y
+  //    AVAIT : chaque lettre relisait la liste au serveur ; pendant la lecture, la liste ET le champ disparaissaient (le focus perdu). Désormais la liste est
+  //    lue UNE fois et filtrée sur place, à chaque lettre : le champ ne quitte jamais l'écran.
   const [texte, setTexte] = useState('');
-  const [terme, setTerme] = useState('');
-  useEffect(() => { const t = setTimeout(() => setTerme(texte.trim()), 250); return () => clearTimeout(t); }, [texte]);
+  const filtre = normaliserRecherche(texte);
   // 🔴 (Arno, 05/12/2026) une lecture toujours FINIE : délai maximal, erreur dite avec « Réessayer », session expirée appelée par son nom
-  const { etat, rafraichir, reessayer } = useLectureComplement<Suivi>(`suivi=1&q=${encodeURIComponent(terme)}`);
+  const { etat, rafraichir, reessayer } = useLectureComplement<Suivi>('suivi=1&q=');
   const [ouverte, setOuverte] = useState<number | null>(null);
   // les catégories : repliées par défaut ; la ligne du lien du mail ouvre la sienne ; une recherche ouvre celles qui ont un résultat
   const [categoriesOuvertes, setCategoriesOuvertes] = useState<Partial<Record<CategorieSuivi, boolean>>>({});
@@ -128,7 +130,9 @@ export function SuiviComplements() {
     // 🔴 (Arno, 05/12/2026) la pastille ROUGE du raccourci : droit sur la première nouvelle réponse
     else if (q.get('nouvelle') === '1') setVersNouvelle(true);
   }, []);
-  const suivi = etat.etat === 'ok' ? etat.data : null;
+  const lu = etat.etat === 'ok' ? etat.data : null;
+  // la liste vue : filtrée par la recherche (toutes les catégories, leurs compteurs suivent)
+  const suivi = useMemo(() => (lu === null ? null : { ...lu, demandes: lu.demandes.filter((d) => correspondRecherche(d, filtre)) }), [lu, filtre]);
   // 🔴🔴 (Arno, 05/12/2026) LES NOUVELLES RÉPONSES : en tête de leur catégorie ; la première, ouverte d'office quand on arrive par la pastille rouge
   const ordreAffiche = (l: readonly DemandeSuivi[]): DemandeSuivi[] => [...l].sort((a, b) => (b.nouvelleReponseLe ? 1 : 0) - (a.nouvelleReponseLe ? 1 : 0)
     || (b.nouvelleReponseLe ?? '').localeCompare(a.nouvelleReponseLe ?? ''));
@@ -157,7 +161,7 @@ export function SuiviComplements() {
   }, [ouverte, suivi]);
   const categorieDe = (d: DemandeSuivi): CategorieSuivi => categorieDeDemande(d);
   const estOuverte = (c: CategorieSuivi, lignes: readonly DemandeSuivi[]): boolean => categoriesOuvertes[c]
-    ?? ((terme !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
+    ?? ((filtre !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE}</style>
@@ -186,7 +190,7 @@ export function SuiviComplements() {
               autoComplete="off" data-cpls-recherche />
             {texte !== '' && <button type="button" className="vgp-recherche-effacer" onClick={() => setTexte('')} aria-label="Effacer la recherche">×</button>}
           </div>
-          {terme !== '' && suivi.demandes.length === 0 && <p className="vgp-aucun-resultat">Aucune demande pour cette recherche.</p>}
+          {filtre !== '' && suivi.demandes.length === 0 && <p className="vgp-aucun-resultat" data-cpls-aucun-resultat>Aucune demande pour cette recherche.</p>}
           {nouvelles.length > 1 && (
             <nav className="cpls-bandeau-nouvelles" aria-label="Nouvelles réponses" data-cpls-bandeau-nouvelles>
               <strong>{nouvelles.length} nouvelles réponses</strong>
@@ -311,6 +315,17 @@ export function avertissementModifier(proprietaire: string, c: Pick<DemandeSuivi
 export const isoDuJournal = (t: string): string => t.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
 /** Les rubriques qui ne se modifient pas ici (leur propre écran : la taxe foncière, le syndic). PUR. */
 const rubriqueModifiable = (cle: string): boolean => cle !== 'syndic' && cle !== 'taxeFonciereMontant' && cle !== 'taxeFonciereAnnee';
+/** 🔴🔴 (Arno, 15/12/2026, après-midi) la recherche, sans accents ni casse : « Hélène » se trouve par « helene », « HELENE », « Hélène ». PUR. */
+export const normaliserRecherche = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/**
+ * Une demande répond-elle à la recherche ? Le propriétaire, le bien (son adresse, son numéro), l'e-mail ; chaque mot doit s'y trouver (« dupont courbevoie »).
+ * Recherche vide : toutes. PUR.
+ */
+export function correspondRecherche(d: Pick<DemandeSuivi, 'proprietaire' | 'adresse' | 'email' | 'lotId'>, filtre: string): boolean {
+  if (filtre === '') return true;
+  const texte = normaliserRecherche([d.proprietaire, d.adresse ?? '', d.email, d.lotId === null ? '' : `bien ${d.lotId}`].join(' '));
+  return filtre.split(' ').every((mot) => texte.includes(mot));
+}
 /** 🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : En attente + Retour partiel + Retour complet (ni classées, ni relances annulées). PUR. */
 export const nombreEnCours = (c: Pick<Compteurs, 'en_attente' | 'retour_partiel' | 'completee'>): number => c.en_attente + c.retour_partiel + c.completee;
 /** Le nombre de valeurs « À valider » d'une demande. PUR. */

@@ -63,10 +63,13 @@ describe('le suivi « Compléments propriétaires »', () => {
     // « Classées définitivement » : arrêtées et classées à la main, le MOTIF sur chaque ligne
     expect([...bandes[3]!.querySelectorAll('[data-cpls-motif]')].map((x) => x.textContent))
       .toEqual(['Arrêtée — Envoi d’essai vers une adresse erronée', 'Classée définitivement — Vendu']);
-    // la recherche : envoyée au serveur ; les catégories qui contiennent un résultat se déplient d'elles-mêmes
+    // la recherche : 🔴🔴 (Arno, 15/12/2026, après-midi) filtrée SUR PLACE (plus de lecture du serveur par lettre) ; les catégories qui contiennent un résultat
+    //    se déplient d'elles-mêmes
+    const lectures = gets.length;
     await act(async () => { const i = $('[data-cpls-recherche]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, 'DUPONT'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 300)); }); await calmer();
-    expect(gets.at(-1)).toContain('suivi=1&q=DUPONT');
+    expect(gets.length).toBe(lectures);
+    expect(gets.every((g) => g.includes('suivi=1&q=') && !/q=[^&]/.test(g))).toBe(true);
     expect(([...container.querySelectorAll('[data-cpls-categorie] details')] as HTMLDetailsElement[]).map((d) => d.open)).toEqual([true, true, true, true, false]); // la 5ᵉ, sans résultat : repliée
   });
   it('🔴 (Arno, 05/12/2026) ligne dépliée : un seul état « À valider » (Valider / Refuser), « Validé » en vert, « Refusé » barré ; saisie sur place ; commentaire du propriétaire', async () => {
@@ -488,5 +491,54 @@ describe('🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : c
     expect(nombreEnCours({ en_attente: 2, retour_partiel: 1, completee: 1 })).toBe(4);
     const compteurs = { total: 11, en_attente: 2, retour_partiel: 1, completee: 1, arretee: 4, classee: 3, annulees: 2, a_valider: 0, a_traiter: 0 };
     expect(nombreEnCours(compteurs)).toBe(4);
+  });
+});
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « j'ai l'impression que le moteur de recherche ne fonctionne pas : dès que je tape une lettre, je dois recliquer dans le
+   champ de saisie et aucun filtre ne s'applique » */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) la recherche : le champ garde le focus, le filtre s’applique en direct', () => {
+  const lignesVues = (): string[] => [...container.querySelectorAll('[data-cpls-demande]')].map((x) => (x as HTMLElement).dataset.cplsDemande!);
+  const compteurs = (): string[] => [...container.querySelectorAll('[data-cpls-categorie]')].map((b) => `${(b as HTMLElement).dataset.cplsCategorie}:${b.querySelector('[data-vgp-compteur]')?.textContent}`);
+  const taper = async (i: HTMLInputElement, valeur: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(i, valeur); i.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  beforeEach(() => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 3, en_attente: 2, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 3 },
+        demandes: [demande(1, 'en_attente', { proprietaire: 'Hélène MARTIN', email: 'helene.martin@exemple.test', adresse: '12 rue de l’Église, 92400 COURBEVOIE', lotId: 436 }),
+          demande(2, 'en_attente', { proprietaire: 'Paul DUPONT', email: 'p.dupont@exemple.test', adresse: '3 rue du Port, 92600 ASNIÈRES-SUR-SEINE', lotId: 9 }),
+          demande(3, 'retour_partiel', { proprietaire: 'Zoé LÉGER', email: 'zoe@exemple.test', adresse: '8 avenue Foch, 75016 PARIS', lotId: 77 })] });
+    }) as unknown as typeof fetch;
+  });
+
+  it('lettre après lettre : le MÊME champ, toujours sous le curseur ; aucune lecture du serveur ; le filtre et les compteurs suivent', async () => {
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    const i = $('[data-cpls-recherche]') as HTMLInputElement;
+    await act(async () => { i.focus(); });
+    const lectures = gets.length;
+    for (const v of ['h', 'he', 'hel', 'hele', 'helen', 'helene']) {
+      await taper(i, v);
+      await calmer();
+      expect($('[data-cpls-recherche]'), v).toBe(i);
+      expect(document.activeElement, v).toBe(i);
+    }
+    expect(gets.length).toBe(lectures);
+    expect(lignesVues()).toEqual(['1']);
+    expect(compteurs()).toEqual(['en_attente:1', 'retour_partiel:0', 'completee:0', 'classees:0', 'annulees:0']);
+  });
+
+  it('sans accents ni casse ; par propriétaire, adresse, e-mail ou bien ; plusieurs mots ; la croix vide et tout revient', async () => {
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    const i = $('[data-cpls-recherche]') as HTMLInputElement;
+    const cas: [string, string[]][] = [['HÉLÈNE', ['1']], ['leger', ['3']], ['asnieres', ['2']], ['eglise', ['1']], ['P.DUPONT@', ['2']], ['bien 77', ['3']],
+      ['rue courbevoie', ['1']], ['rue paris', []]];
+    for (const [v, attendu] of cas) { await taper(i, v); await calmer(); expect(lignesVues(), v).toEqual(attendu); }
+    expect($('[data-cpls-aucun-resultat]').textContent).toBe('Aucune demande pour cette recherche.');
+    await clic($('.vgp-recherche-effacer'));
+    expect((($('[data-cpls-recherche]') as HTMLInputElement).value)).toBe('');
+    expect(lignesVues()).toEqual(['1', '2', '3']);
+    expect(compteurs()).toEqual(['en_attente:2', 'retour_partiel:1', 'completee:0', 'classees:0', 'annulees:0']);
   });
 });
