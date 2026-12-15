@@ -292,10 +292,12 @@ export function sousTitre(cle: string, intitules: ReadonlyMap<string, string> = 
  * 🔴🔴 (Arno, 05/12/2026) UN SEUL GESTE : toute valeur reçue du propriétaire est « À valider » (rouge, Valider / Refuser) — plus de « Proposé » ni de « Pris en
  * compte ». Validée : VERT net (pastille « Validé », valeur cochée, « Validé le … par … »). Refusée : barrée, grise (« Refusé le … par … »).
  */
-export type EtatAffiche = 'demande' | 'a_valider' | 'valide' | 'agence' | 'modifie' | 'refuse' | 'retire';
+export type EtatAffiche = 'demande' | 'a_valider' | 'valide' | 'agence' | 'modifie' | 'refuse' | 'retire' | 'non_demande';
 /** L'état d'une rubrique tel qu'affiché (pastille, couleur, icône). 🔴 (05/12/2026) une valeur du propriétaire modifiée par l'agence : « Modifié par l'agence ». PUR. */
-export function etatAffiche(c: { etat: string; origine: string | null; prisEnCompte: boolean; valeurProprietaire?: string | null }): EtatAffiche {
+export function etatAffiche(c: { etat: string; origine: string | null; prisEnCompte: boolean; valeurProprietaire?: string | null; rempliAgence?: 'agence' | 'demande' | 'non_demande' }): EtatAffiche {
   if (c.etat === 'rempli_agence' && (c.valeurProprietaire ?? null) !== null) return 'modifie';
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) « remplie par l'agence » sans saisie ni valeur sur la fiche : « Demandé » (encore demandée) ou « Non demandé »
+  if (c.etat === 'rempli_agence' && (c.rempliAgence === 'demande' || c.rempliAgence === 'non_demande')) return c.rempliAgence;
   if (c.etat === 'recu') return c.origine === 'proprietaire' && !c.prisEnCompte ? 'a_valider' : c.origine === 'proprietaire' ? 'valide' : 'agence';
   if (c.etat === 'propose') return 'a_valider';
   if (c.etat === 'rempli_agence') return 'agence';
@@ -306,6 +308,7 @@ export function etatAffiche(c: { etat: string; origine: string | null; prisEnCom
 export const PASTILLES: Record<EtatAffiche, { mot: string; icone: string }> = {
   demande: { mot: 'Demandé', icone: '○' }, a_valider: { mot: 'À valider', icone: '✉' }, valide: { mot: 'Validé', icone: '✓' },
   agence: { mot: 'Complété par l’agence', icone: '✓' }, modifie: { mot: 'Modifié par l’agence', icone: '✎' }, refuse: { mot: 'Refusé', icone: '✕' }, retire: { mot: 'Retiré', icone: '–' },
+  non_demande: { mot: 'Non demandé', icone: '–' },
 };
 /** 🔴🔴 (Arno, 05/12/2026) l'avertissement avant de modifier une valeur donnée par le propriétaire, exactement. PUR. */
 export function avertissementModifier(proprietaire: string, c: Pick<DemandeSuivi['champs'][number], 'propose' | 'valeur' | 'rempli_le'>): string {
@@ -661,7 +664,7 @@ function Detail({ d, onChange }: { d: DemandeSuivi; onChange: () => void }) {
                                 ) : <small className="cpls-ecart-decision" data-cpls-ecart-tranche>{phraseDecision(c.ecart)}</small>}
                               </span>
                             )}
-                            {(e === 'demande' || e === 'retire') && enSaisie !== c.cle && <span className="cpls-vide">—</span>}
+                            {(e === 'demande' || e === 'retire' || e === 'non_demande') && enSaisie !== c.cle && <span className="cpls-vide">—</span>}
                             <span className="cpls-gestes">
                               {e === 'a_valider' && <>
                                 {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Retirer « Valider » des lignes en écart » : une date d'AGO modifiée se tranche par
@@ -945,7 +948,7 @@ export const CSS_SUIVI_COMPLEMENTS = `
 .cpls-table thead th{border-top:0;font-size:.75rem;text-transform:uppercase;letter-spacing:.03em;color:var(--color-svv-muted);font-weight:800}
 .cpls-table tbody th{font-weight:700;width:30%}
 .cpls-etat{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:.8rem;font-weight:800;white-space:nowrap;border:1px solid}
-.cpls-etat--retire{background:var(--color-svv-field);border-color:var(--color-svv-line-strong);color:var(--color-svv-muted)}
+.cpls-etat--retire,.cpls-etat--non_demande{background:var(--color-svv-field);border-color:var(--color-svv-line-strong);color:var(--color-svv-muted)}
 /* 🔴 (Arno, 05/12/2026) « Demandé » en ROUGE : contour et texte rouges, fond rouge transparent (~10 %) ; son icône ○ le distingue de « À valider » (✉) */
 .cpls-etat--demande{background:color-mix(in srgb,var(--color-svv-red) 10%,transparent);border-color:var(--color-svv-red);color:var(--color-svv-red)}
 .cpls-etat--a_valider{background:var(--color-svv-red-soft);border-color:var(--color-svv-red);color:var(--color-svv-red)}

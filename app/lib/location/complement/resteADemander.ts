@@ -52,3 +52,21 @@ export function restantsDeLaDemande(champs: readonly string[], manques: Readonly
 export function resteADemander(restants: readonly string[], obtenues: ReadonlySet<string>, prochaineLaisseeVide: boolean): string[] {
   return restants.filter((c) => !obtenues.has(c) && !(c === 'agoProchaine' && prochaineLaisseeVide));
 }
+
+/**
+ * ══ 🔴🔴 « REMPLI PAR L'AGENCE » : SEULEMENT S'IL L'EST VRAIMENT (Arno, 15/12/2026, après-midi) ═════════════════════════════════════════════════════════════
+ * Arno : « Pourquoi j'ai des champs qui sont indiqués comme "remplis par l'agence" en cartouche vert alors qu'il n'y a aucune information en base et rien
+ * n'a été saisi ? » — LA CAUSE : la minuterie posait l'état « rempli par l'agence » sur toute rubrique que la fiche ne disait pas manquante ; or la fiche ne
+ * dit RIEN du décompte ni des AGO (`sansTemoinSurLaFiche`) : elles passaient « remplies » sans rien (production, demandes n° 1 et 2). La règle des relances
+ * tenait ensuite cet état pour une rubrique OBTENUE.
+ * Une rubrique « remplie par l'agence » ne compte (à l'écran, pour les relances, pour le classement) que si l'agence l'a VRAIMENT saisie (« Compléter » /
+ * « Modifier », journalisés) ou si la fiche la règle (elle n'est pas « restante ») ; sinon elle est « Demandé » (encore demandée) ou « Non demandé ».
+ * Aucune donnée n'est modifiée : l'état gardé en base est relu ainsi. PUR.
+ */
+export type EtatRempliAgence = 'agence' | 'demande' | 'non_demande';
+export function etatRempliAgence(o: { saisieParLAgence: boolean; restante: boolean; demandee: boolean }): EtatRempliAgence {
+  if (o.saisieParLAgence || !o.restante) return 'agence';
+  return o.demandee ? 'demande' : 'non_demande';
+}
+/** Les événements du journal d'une VRAIE saisie de l'agence (leur `detail.cle` est la rubrique). */
+export const EVENEMENTS_SAISIE_AGENCE = ['completer_agence', 'modifier_agence'] as const;

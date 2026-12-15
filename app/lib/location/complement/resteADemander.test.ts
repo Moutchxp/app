@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander, sansTemoinSurLaFiche } from './resteADemander';
+import { AUCUNE_AGO_REGLEE, restantsDeLaDemande, resteADemander, sansTemoinSurLaFiche, etatRempliAgence, EVENEMENTS_SAISIE_AGENCE } from './resteADemander';
 
 /**
  * 🔴🔴 (15/12/2026) LA PRODUCTION, demande n° 1 : le bloc « Demande de décompte de charges annuelle » seul, classé « complété par l'agence » par la minuterie
@@ -71,5 +71,19 @@ describe('🔴🔴 (Arno, 15/12/2026) l’« exercice concerné » est RETIRÉ',
   it('une demande d’avant qui le porte ne le demande plus : seule la date de l’AGO reste à demander', () => {
     expect(restantsDeLaDemande(['decompteExercice', 'decompteAgo'], rien, AUCUNE_AGO_REGLEE)).toEqual(['decompteAgo']);
     expect(resteADemander(restantsDeLaDemande(['decompteExercice', 'decompteAgo'], rien, AUCUNE_AGO_REGLEE), new Set(['decompteAgo']), false)).toEqual([]);
+  });
+});
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Pourquoi j'ai des champs qui sont indiqués comme "remplis par l'agence" en cartouche vert alors qu'il n'y a aucune
+   information en base et rien n'a été saisi ? » */
+describe('🔴🔴 « rempli par l’agence » : seulement s’il l’est vraiment', () => {
+  it('une vraie saisie de l’agence (journalisée), ou une rubrique que la fiche règle : « Complété par l’agence »', () => {
+    expect(etatRempliAgence({ saisieParLAgence: true, restante: true, demandee: true })).toBe('agence');
+    expect(etatRempliAgence({ saisieParLAgence: false, restante: false, demandee: true })).toBe('agence');
+  });
+  it('ni saisie ni valeur (le décompte, une AGO, posés par la minuterie) : « Demandé » s’il l’est encore, sinon « Non demandé »', () => {
+    expect(etatRempliAgence({ saisieParLAgence: false, restante: true, demandee: true })).toBe('demande');
+    expect(etatRempliAgence({ saisieParLAgence: false, restante: true, demandee: false })).toBe('non_demande');
+    expect(EVENEMENTS_SAISIE_AGENCE).toEqual(['completer_agence', 'modifier_agence']);
   });
 });

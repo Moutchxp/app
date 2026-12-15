@@ -15,7 +15,8 @@ import { DPE_NON_SOUMIS } from '../bienComplet';
 import { clesDemandables, descripteur, LIBELLE_AUCUN_EQUIPEMENT, LIBELLE_PAS_DE_DIGICODE, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerReponse, VALEUR_AUCUN,
   type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { completerIdentite, demandablesEnBase, identites, journaliser, lireLot, lireRythme } from './demandeRepo';
-import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes } from './traitementRepo';
+import { aDemanderEncore, COLONNES_BIEN, envoyerRelance, rappelsRefusesLe, reclasserDemandesOuvertes, restants, SQL_CLES_OBTENUES } from './traitementRepo';
+import { etatRempliAgence, EVENEMENTS_SAISIE_AGENCE, type EtatRempliAgence } from './resteADemander';
 import { ecrireAnnexe } from './annexesRepo';
 import { classerDemandesTerminees, confirmerEcartAgo, ecrireValeur, ignorerEcartAgo, refuserValeur, validerValeurs } from './validationRepo';
 import { ecartsDesDemandes, noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
@@ -36,7 +37,9 @@ export interface ChampSuivi { cle: string; libelle: string; etat: string; origin
   modifieLe?: string | null; modifiePar?: string | null; valeurProprietaire?: string | null; proprietaireLe?: string | null;
   /** 🔴 (05/12/2026) la valeur actuelle, telle qu'un champ de saisie la reçoit (le champ rouvert par « Modifier » en part) */ saisie?: Record<string, string>;
   /** 🔴🔴 (Arno, 15/12/2026) une date d'AGO que le propriétaire a MODIFIÉE (565) : la date enregistrée, la sienne, et la décision de l'agence (qui, quand) */
-  ecart?: EcartAgo | null }
+  ecart?: EcartAgo | null;
+  /** 🔴🔴 (Arno, 15/12/2026, après-midi) une rubrique « remplie par l'agence » : l'est-elle VRAIMENT ? (sinon : « Demandé » ou « Non demandé ») */
+  rempliAgence?: EtatRempliAgence }
 /** Un commentaire du PROPRIÉTAIRE : l'auteur est posé par le code (jamais lu dans le texte). */
 export interface CommentaireProprietaire { auteur: 'proprietaire'; texte: string; recuLe: string }
 export interface EvenementSuivi { le: string; evenement: string; resultat: string | null; auteur: string | null; ip: string | null; detail: Record<string, unknown> | null }
@@ -239,6 +242,20 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO MODIFIÉES par le propriétaire (565) : l'écart et la décision, sur leur rubrique
   const ecarts = await ecartsDesDemandes(ids).catch(() => []);
   for (const d of demandes) for (const c of d.champs) c.ecart = ecarts.find((e) => e.demandeId === d.id && e.cle === c.cle) ?? null;
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) « Complété par l'agence » : seulement une VRAIE saisie de l'agence (journalisée), ou une rubrique que la fiche règle ;
+  //    sinon « Demandé » / « Non demandé » (l'état gardé en base n'est pas modifié : il est relu)
+  await Promise.all(demandes.map(async (d) => {
+    const suspects = d.champs.filter((c) => c.etat === 'rempli_agence' && (c.valeurProprietaire ?? null) === null);
+    if (suspects.length === 0) return;
+    const saisies = new Set(jo.filter((x) => Number(x.d) === d.id && (EVENEMENTS_SAISIE_AGENCE as readonly string[]).includes(String(x.evenement)))
+      .map((x) => String((x.detail as Record<string, unknown> | null)?.cle ?? '')));
+    const aVerifier = suspects.filter((c) => !saisies.has(c.cle)).map((c) => c.cle);
+    const reste = aVerifier.length === 0 ? new Set<string>()
+      : new Set(await restants({ id: d.id, lot_id: d.lotId, proprietaire_id: d.proprietaireId, champs: aVerifier }).catch(() => [] as string[]));
+    for (const c of suspects) {
+      c.rempliAgence = etatRempliAgence({ saisieParLAgence: saisies.has(c.cle), restante: reste.has(c.cle), demandee: d.champsDemandes.includes(c.cle) });
+    }
+  }));
   for (const d of demandes) {
     d.pieces = pieces.filter((p) => p.demandeId === d.id).map(({ cleStockage: _cle, ...p }) => p);
     d.nouvelleReponseLe = nv.find((x) => Number(x.d) === d.id)?.le ?? null;
@@ -506,7 +523,8 @@ export async function continuerDemande(demandeId: number, o: { champs: readonly 
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
   // 🔴🔴 (15/12/2026) les manques ET les proposables (le décompte, les AGO) : le calcul de la création — le décompte se redemande
   const demandables = await demandablesEnBase(lot, d.proprietaire_id);
-  const { rows: recus } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat IN ('recu', 'propose', 'rempli_agence')`, [d.id]);
+  // 🔴🔴 (Arno, 15/12/2026, après-midi) une rubrique « remplie par l'agence » sans saisie (le décompte, les AGO, par la minuterie) se redemande
+  const { rows: recus } = await query<{ cle: string }>(SQL_CLES_OBTENUES, [d.id]);
   const deja = new Set(recus.map((x) => x.cle));
   const champs = clesDemandables(o.champs).filter((c) => demandables.has(c) && !deja.has(c));
   if (champs.length === 0) return { etat: 'refus', motif: 'Plus rien à demander : les informations choisies sont déjà reçues ou remplies.' };

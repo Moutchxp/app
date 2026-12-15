@@ -170,12 +170,21 @@ export async function notifierLaReponse(d: DemandeLue, n: Omit<DonneesNotificati
   await recapitulatif();
 }
 
+/**
+ * 🔴🔴 (Arno, 15/12/2026, après-midi) les rubriques OBTENUES d'une demande ($1) : reçues ou proposées par le propriétaire, ou VRAIMENT complétées par l'agence
+ * (« Compléter » / « Modifier », journalisés) — jamais l'état « rempli par l'agence » que la minuterie posait quand la fiche ne disait rien (le décompte, les
+ * AGO). Une rubrique que la fiche règle n'est pas « restante » : elle ne se demande pas, quel que soit son état ici (`resteADemander.ts`).
+ */
+export const SQL_CLES_OBTENUES = `SELECT c.cle FROM location_complement_champ c WHERE c.demande_id = $1 AND (c.etat IN ('recu', 'propose')
+  OR (c.etat = 'rempli_agence' AND EXISTS (SELECT 1 FROM location_complement_journal j WHERE j.demande_id = c.demande_id
+    AND j.evenement IN ('completer_agence', 'modifier_agence') AND j.detail ->> 'cle' = c.cle)))`;
+
 /** Les clés de la demande encore vides en base (dans l'ordre de la demande). */
 /**
  * Les rubriques demandées que la FICHE ne règle pas (`resteADemander.ts`). 🔴🔴 (15/12/2026) CE QU'IL Y AVAIT : les seuls manques de la fiche — le décompte
  * et les AGO, qui n'y manquent jamais, passaient pour obtenus ; la minuterie a ainsi clos la demande n° 1 (production, 14/12 à 22h11:07) avant la réponse.
  */
-async function restants(d: DemandeLue): Promise<string[]> {
+export async function restants(d: Pick<DemandeLue, 'id' | 'lot_id' | 'proprietaire_id' | 'champs'>): Promise<string[]> {
   const lot = d.lot_id === null ? null : await lireLot(d.lot_id);
   const m = await manquesEnBase(lot, d.proprietaire_id);
   const avecAgo = d.champs.includes('agoDerniere') || d.champs.includes('agoProchaine');
@@ -193,7 +202,7 @@ async function restants(d: DemandeLue): Promise<string[]> {
  */
 export async function aDemanderEncore(d: Pick<DemandeLue, 'id' | 'lot_id' | 'proprietaire_id' | 'champs'>): Promise<string[]> {
   const reste = await restants(d as DemandeLue);
-  const { rows } = await query<{ cle: string }>(`SELECT cle FROM location_complement_champ WHERE demande_id = $1 AND etat IN ('recu', 'propose', 'rempli_agence')`, [d.id]);
+  const { rows } = await query<{ cle: string }>(SQL_CLES_OBTENUES, [d.id]);
   const deja = new Set(rows.map((r) => r.cle));
   // la prochaine AGO, facultative : laissée vide dans une réponse du propriétaire (toujours « demandée », jamais refusée), elle ne se demande plus
   const laisseeVide = reste.includes('agoProchaine') && !deja.has('agoProchaine') ? (await query<{ ok: boolean }>(`SELECT

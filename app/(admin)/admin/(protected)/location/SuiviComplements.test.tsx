@@ -542,3 +542,26 @@ describe('🔴🔴 (Arno, 15/12/2026, après-midi) la recherche : le champ garde
     expect(compteurs()).toEqual(['en_attente:2', 'retour_partiel:1', 'completee:0', 'classees:0', 'annulees:0']);
   });
 });
+
+/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Pourquoi j'ai des champs qui sont indiqués comme "remplis par l'agence" en cartouche vert alors qu'il n'y a aucune
+   information en base et rien n'a été saisi ? » — l'état gardé en base est relu (`rempliAgence`, calculé par le serveur) */
+describe('🔴🔴 (Arno, 15/12/2026, après-midi) « Complété par l’agence » seulement s’il l’est vraiment', () => {
+  const ligne = (cle: string, libelle: string, rempliAgence: 'agence' | 'demande' | 'non_demande') => ({ cle, libelle, etat: 'rempli_agence', origine: 'agence',
+    rempli_le: '2026-12-14T21:11:07Z', rempli_par: 'Relances automatiques', propose: null, valeur: null, prisEnCompte: false, prisLe: null, prisPar: null, rempliAgence });
+  it('« Demandé » (avec « Compléter »), « Non demandé », « Complété par l’agence » : chacun selon ce qui a VRAIMENT eu lieu', async () => {
+    global.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body)) as Record<string, unknown>); return ok(null); }
+      gets.push(String(url));
+      return ok({ disponible: true, compteurs: { total: 1, en_attente: 0, retour_partiel: 1, completee: 0, arretee: 0, classee: 0, a_valider: 0, a_traiter: 1 },
+        demandes: [demande(2, 'retour_partiel', { champsDemandes: ['decompteAgo', 'etage'], aDemander: ['decompteAgo'], champs: [
+          ligne('decompteAgo', 'Décompte : date de l’AGO qui l’a validé', 'demande'), ligne('agoProchaine', 'Prochaine AGO (si elle est connue)', 'non_demande'),
+          { ...ligne('etage', 'Étage', 'agence'), valeur: '3' }] })] });
+    }) as unknown as typeof fetch;
+    await act(async () => { root.render(createElement(SuiviComplements)); }); await calmer();
+    await clic($('[data-cpls-demande="2"] [data-vgp-deplier]'));
+    const etat = (cle: string) => $(`[data-cpls-detail="2"] [data-cpls-champ="${cle}"] [data-cpls-etat]`).textContent?.trim();
+    expect([etat('decompteAgo'), etat('agoProchaine'), etat('etage')]).toEqual(['○ Demandé', '– Non demandé', '✓ Complété par l’agence']);
+    expect($('[data-cpls-detail="2"] [data-cpls-ouvrir-completer="decompteAgo"]')).not.toBeNull();
+    expect($('[data-cpls-detail="2"] [data-cpls-ouvrir-completer="agoProchaine"]')).toBeNull();
+  });
+});
