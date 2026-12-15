@@ -1694,10 +1694,11 @@ actuellement en place s'il y en a un (uniquement les informations dont nous disp
   rappels », mail à Addoc (où le locataire en attente est désormais nommé en entier) ; l'objet des mails garde l'adresse seule. La page lit le détail
   relevé quand le lien part (`public_bien`, `complement_public_bien`) : une demande d'avant montre l'adresse seule. `81c3a45b` : espaces insécables
   (après « n° » et « porte », avant « ; » et « : »), vus à l'écran à 390 px.
-- **À soumettre à Arno (rien n'est changé sans son accord)** : ① « Refuser » et « Modifier » restent sur une ligne en écart — les retirer aussi ?
-  ② le découpage du récapitulatif à 17 Mo par mail (et non 20) ; ③ l'objet des mails garde l'adresse seule (le détail est dans le corps) ; ④ dans la
-  fenêtre des pièces manquantes, le bouton plein (rouge) est « Envoyer sans ces pièces » (le style de la confirmation existante ; le focus est sur
-  « Revenir compléter ») — l'inverse ?
+- **Les quatre questions, RÉPONDUES par Arno (15/12, soir)** : ① « Refuser » et « Modifier » GARDÉS sur une ligne en écart ; ② le découpage du
+  récapitulatif à 17 Mo par mail : OK ; ③ l'objet des mails avec l'adresse seule, le détail dans le corps : OK ; ④ fenêtre des pièces manquantes :
+  styles INVERSÉS — **`bca5d530`** : « Revenir compléter » = bouton principal (rouge plein, focus d'office, à la place du principal de la
+  confirmation existante : à droite ; en tête sous 480 px), « Envoyer sans ces pièces » = secondaire (contour) ; libellés, ordre dans la page, script
+  et clavier inchangés ; la confirmation existante inchangée. Captures `p4-fenetre-*` (après) et `p4-avant-inversion-*` (avant).
 - Épreuves en base, seules : `ecartAgo`, `rempliAgence`, `addoc`, `identificationBien` (`.itest.ts`) **18/18** (recette, transaction annulée). À l'écran
   (`.captures/complements-dec15/`) : `2-modale.sortie.txt` **7 OK** (vrai Chrome, page réelle) ; `3-ecran-agence.sortie.txt` **28 OK** et
   `4-ecran-parametres.sortie.txt` **4 OK** (serveur JETABLE 3100, effacé ensuite ; lectures du suivi remplacées par les demandes FICTIVES 999501 à
@@ -2066,7 +2067,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (15/12/2026, après-midi)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`81c3a45b`** (la typographie du bien identifié), **`475698a5`**
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`bca5d530`** (« Revenir compléter » en avant), `5dc7b5df`
+  (passation), **`81c3a45b`** (la typographie du bien identifié), **`475698a5`**
   (le bien identifié après l'adresse, 567), **`b3597df9`** (le décompte reçu envoyé à Addoc, 566), **`9035d63b`** (chaque mail du complément classé
   sur le bien, pièces jointes réelles), **`df8ff572`** (le cartouche retiré de la page du propriétaire), **`64d1ab4f`** (les pièces non jointes),
   **`78cc199f`** (le vrai « Complété par l'agence »), **`c6d726ec`** (la recherche sur place), **`ea6c36d6`** (« Sollicité en cours »), **`a00377ad`**
@@ -2078,9 +2080,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - `origin/main` = **`90b35fcc`** (la passation de la mise en production du 14/12, documentation seule, poussée par Arno le 14/12) : Arno avait poussé
   le même jour les **76 commits** de `a9031490` à `5f96cfc8` (13/12 après-midi → nuit du 14/12, détaillés au § 3), puis les avait mis en production
   le soir (§ 6, « Production » : `5f96cfc8` en service).
-- Soit **26 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
+- Soit **28 commits en avance** sur `origin/main` : `07ecca39`, `668bf3cc`, `ddf0e626`, `9613f468`, `29f5f786`, `ec7fa648`, `4fc4412b`, `9d085023`,
   `9a49c1f2`, `f38da083`, `c49bfc52`, `a219510f`, `b430960e`, `e76ec770`, `085f755c`, `a00377ad`, `ea6c36d6`, `c6d726ec`, `78cc199f`, `64d1ab4f`,
-  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la
+  `df8ff572`, `9035d63b`, `b3597df9`, `475698a5`, `81c3a45b`, `5dc7b5df`, `bca5d530` et ce fichier. **Rien n'est poussé ; rien de tout cela n'est en production** — seule la
   recette l'a, migrations **561 à 567** comprises (la production est à la 560). `07ecca39` n'a rien à mettre en production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
   `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
@@ -2474,6 +2476,14 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   `.captures/verif-build/2026-12-15-1322-*`) ; `/admin/login` **200** sur la recette (3000) et sur le serveur jetable (3100), ni « Build Error » ni
   « Module not found ». `tsconfig.json` et `next-env.d.ts` identiques à HEAD. Aucune écriture en production, aucune commande ssh, aucun mail réel.
 
+### Contrôles du 15/12, soir (`bca5d530` : « Revenir compléter » en avant)
+
+- `npm test` vert : **2 200 fichiers, 32 151 réussis**, 21 ignorés (`piecesManquantes.test.ts` +1 : les styles échangés, la place du principal, le
+  focus d'office ; la confirmation existante inchangée). À l'écran, vrai Chrome sur la page réelle, 1 280 et 390 px, clair et sombre :
+  `2-modale.sortie.txt` **11 OK** (couleurs, places, focus, « Revenir compléter », « Envoyer sans ces pièces », aucune fenêtre sans manque).
+- `npm run verif:build` **VERT** (Turbopack 53 s, webpack 78 s ; migrations sur base vide en 10 s — `.captures/verif-build/2026-12-15-1336-*`) ;
+  `/admin/login` **200**, ni « Build Error » ni « Module not found ». `tsconfig.json` et `next-env.d.ts` identiques à HEAD. Aucune migration.
+
 ### Prochaine action immédiate
 
 Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
@@ -2482,8 +2492,8 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
 - **Une mise en production à décider par Arno** : `668bf3cc` (veille à une connexion), `9613f468` (complément, migration **561**), `29f5f786` (rythme de
   nuit, migration **562**), `4fc4412b` (la cause, sans migration), `9d085023` (le lien fermé, migration **563**), `f38da083` (les deux comptes
   obligatoires, migration **564**), `c49bfc52` (la ventilation, sans migration), `b430960e` (la date de clôture au lieu de l'exercice, sans
-  migration), `e76ec770` (les dates d'AGO pré-remplies et l'écart, migration **565**), `a00377ad` à `81c3a45b` (les compléments du 15/12 après-midi,
-  migrations **566** — Addoc — et **567** — le bien identifié) — migrations additives, aucun réglage serveur ; après elle, l'adresse d'Addoc se règle
+  migration), `e76ec770` (les dates d'AGO pré-remplies et l'écart, migration **565**), `a00377ad` à `bca5d530` (les compléments du 15/12 après-midi
+  et soir, migrations **566** — Addoc — et **567** — le bien identifié) — migrations additives, aucun réglage serveur ; après elle, l'adresse d'Addoc se règle
   dans Location › Paramètres « Complément propriétaire » (vide : gestion.criterimmo@gmail.com). Après elle : régler le téléphone de la gestion (Location › Paramètres › « Complément propriétaire ») ; la demande n° 1 : une NOUVELLE demande
   (le décompte) depuis la fiche du bien (lot 27) — rien à remettre en état (§ 3, A3).
 - **Suivi de la relève** : fait le 14/12 à 21h57 (lancé par Arno). Le jour est propre (34 ouvertures de session en 35 h, au lieu de ~1 982) ; la
@@ -2526,9 +2536,8 @@ Après la mise en production du 14/12 (21h46) et la nuit du 14 au 15/12 :
   du suivi des compléments s'appelle « Redemander » ; les pièces du propriétaire se rangent dans le Drive à la VALIDATION (un bien sans dossier
   Drive le dit, « Ranger de nouveau » le reprend) ; après chaque réponse, le récapitulatif part de gestion@ vers gestion@ (jeton Google de gestion@
   requis pour sa capture) ; « Demander toutes les informations » ne coche plus la prochaine AGO (facultative : à cocher à la main).
-- **Compléments du 15/12 après-midi — quatre questions à soumettre à Arno** (§ 3, « 15/12/2026, après-midi ») : « Refuser » et « Modifier » sur une
-  ligne en écart ; le découpage du récapitulatif à 17 Mo par mail ; l'objet des mails sans le détail du bien ; le bouton plein de la fenêtre des pièces
-  manquantes (« Envoyer sans ces pièces »). Les quatre questions du midi (écart d'AGO) sont répondues et appliquées (`a00377ad`).
+- **Compléments du 15/12** : les quatre questions de l'après-midi sont RÉPONDUES par Arno (15/12, soir ; § 3, « 15/12/2026, après-midi ») — seule la
+  ④ changeait le code (`bca5d530`, « Revenir compléter » en avant) ; celles du midi aussi (écart d'AGO, `a00377ad`). Rien n'attend Arno sur ce lot.
 - Répondus : la pile de pastilles du suivi des préavis — **garder** (11/12) ; après « Rouvrir », la fiche se pose sur l'événement rouvert (`a5e85b67`).
 
 ---
