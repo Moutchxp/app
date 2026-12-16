@@ -17,7 +17,7 @@ import {
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
 import { BANDEAU_SANS_COPRO, exerciceEnLignes, exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, MOT_A_RENSEIGNER, phraseModificationCopro, type ChampDateVingt } from '../../../../lib/location/vingtDates';
-import { BadgeEnregistre, CSS_RETOUR_ENREGISTRE, useRetourEnregistre, type RetourEnregistre } from './RetourEnregistre';
+import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre, type RetourEnregistre } from './RetourEnregistre';
 import { createPortal } from 'react-dom';
 import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
   sousCategoriesOuvertesPourRecherche, type BlocSousCategorie, type SousCategorieManquantes } from '../../../../lib/location/vingtSousCategories';
@@ -52,10 +52,17 @@ export const API_GESTES_VINGT = '/api/admin/location';
 export const LIBELLE_FAIRE_RESTITUTION = 'Faire restitution';
 /** 🔴 (Arno, 25/11/2026, 22h51) « Restitution validée le » : la date de la restitution, dans « Restitutions faites » (avant : « Restituée le »). */
 export const LIBELLE_RESTITUTION_VALIDEE_LE = 'Restitution validée le';
-type Geste = (corps: Record<string, unknown>) => Promise<string | null>;
-const geste: Geste = async (corps) => {
+/**
+ * 🔴🔴 (Arno, 16/12/2026, 17h18, réponse 3) « Remplacer la fenêtre « ✓ Modification enregistrée » qui suit chaque date ET le montant des 20 % (côté Location) par
+ * le « ✓ Enregistré » discret (non bloquant, qui disparaît seul, annoncé aux lecteurs d'écran), comme dans les Compléments » : `propre` dit à l'hôte des
+ * confirmations « je confirme moi-même » — l'écran pose « ✓ Enregistré » sur la case, l'annonce (`role="status"`) et dit un échec sous le champ (`role="alert"`).
+ * Les autres gestes (« Annuler » une restitution…) gardent la fenêtre de l'hôte.
+ */
+type Geste = (corps: Record<string, unknown>, o?: { propre?: boolean }) => Promise<string | null>;
+const geste: Geste = async (corps, o = {}) => {
   try {
-    const r = await fetch(API_GESTES_VINGT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    const r = await fetch(API_GESTES_VINGT, { method: 'POST', headers: o.propre === true ? { ...ENTETES_CONFIRMATION_PROPRE } : { 'Content-Type': 'application/json' },
+      body: JSON.stringify(corps) });
     const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
     return d.etat === 'ok' ? null : d.motif ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.');
   } catch { return 'Enregistrement impossible : le serveur n’a pas répondu.'; }
@@ -102,7 +109,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   // 🔴🔴 (Arno, 16/12/2026, 17h18) le cadre des dates : UNE seule saisie ouverte dans tout l'écran ; le « ✓ Enregistré » de la case qui vient d'enregistrer
   //    (gardé ici : la ligne relue peut changer de catégorie, la case renaît ailleurs et le dit encore)
   const [champOuvert, setChampOuvert] = useState<string | null>(null);
-  const { retour: retourEnregistre, signaler } = useRetourEnregistre();
+  const { retour: retourEnregistre, annonce, signaler } = useRetourEnregistre();
   const active = rechercheActive(recherche);
   // 🔴🔴 Arno (25/11/2026) — « par défaut toutes les lignes de chaque catégorie sont fermées » : tout replié à l'ouverture ; une recherche ouvre les
   //    catégories qui ont des résultats ; effacée, tout se replie (catégories ET lignes : `replis` les remonte fermées)
@@ -182,6 +189,9 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   return (
     <div className="loc-page vgp" data-ecran-vingt-pourcent>
       <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_FENETRE_RESTITUTION + CSS_ENVELOPPE + CSS_RETOUR_ENREGISTRE}</style>
+      {/* 🔴 (Arno, 16/12/2026, 17h18, réponse 3) l'annonce de « ✓ Enregistré » aux lecteurs d'écran : TOUJOURS présente (une zone qui apparaît avec son texte
+          n'est pas toujours lue) */}
+      <AnnonceEnregistre texte={annonce} />
       {retour}
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite */}
@@ -647,7 +657,7 @@ function CaseMontant({ l }: { l: LigneVingtPourcent }) {
   }
   const enregistrer = async (): Promise<void> => {
     setEnvoi(true); setRefus(null);
-    const motif = await geste({ action: 'montant-20-saisi', sortieId: l.sortieId, montant: saisie });
+    const motif = await geste({ action: 'montant-20-saisi', sortieId: l.sortieId, montant: saisie }, { propre: true });
     setEnvoi(false);
     if (motif !== null) { setRefus(motif); return; }
     ouvrir(null);
@@ -694,7 +704,7 @@ function CaseDate({ l, champ, titre, donnees }: { l: LigneVingtPourcent; champ: 
   const sansCopro = l.copropriete === null || l.copropriete.id === null;
   const envoyer = async (confirme: boolean): Promise<void> => {
     setEnvoi(true); setRefus(null);
-    const motif = await geste({ action: 'vingt-date', coproprieteId: l.copropriete?.id ?? null, champ, valeur: saisie.trim(), ...(confirme ? { confirme: true } : {}) });
+    const motif = await geste({ action: 'vingt-date', coproprieteId: l.copropriete?.id ?? null, champ, valeur: saisie.trim(), ...(confirme ? { confirme: true } : {}) }, { propre: true });
     setEnvoi(false);
     setConfirmer(false);
     if (motif !== null) { setRefus(motif); return; }

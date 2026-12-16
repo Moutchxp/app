@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import type { DecompteRecu, SuiviVingtLu } from '../../../../lib/location/vingtPourcent';
 import { nombreAPreparer, nombreRetards, nombreSansDate, nombreUrgences } from '../../../../lib/location/vingtPourcent';
 import { API_MODULES_SUIVI } from '../../../../lib/suivis/modulesSuivis';
+import { ENTETE_CONFIRMATION, requeteAConfirmer } from '../../../../lib/location/confirmationEnregistrement';
 
 /* 🔴 (Arno, 05/12/2026, audit de la lenteur) les raccourcis lisent `?pastillesVingt=1` : les COMPTEURS calculés par le serveur sur la même lecture (`pastillesVingt`,
    sans les non-lus Gmail). Chaque simulation de ce fichier rend la lecture entière (`?vingtPourcent=1`) : la route légère y est traduite, avec les MÊMES fonctions
@@ -313,6 +314,10 @@ describe('🔴🔴 Arno (24/11/2026) — « Restitution faite » et « Restituti
     await act(async () => { (d.querySelector('[data-vgp-annuler-oui="9"]') as HTMLButtonElement).click(); }); await calmer();
     expect(posts).toEqual([{ action: 'restitution-20-annuler', restitutionId: 9 }]);
     expect(lectures).toHaveLength(2);
+    // 🔴 (Arno, 16/12/2026, 17h18, réponse 3 : seules les dates et le montant changent) « Annuler » une restitution garde la fenêtre de l'hôte des confirmations
+    const appel = (global.fetch as unknown as { mock: { calls: [string, RequestInit | undefined][] } }).mock.calls.find(([, i]) => i?.method === 'POST')!;
+    expect(new Headers(appel[1]!.headers).get(ENTETE_CONFIRMATION)).toBeNull();
+    expect(requeteAConfirmer(appel[0], 'POST', appel[1]!.body, new Headers(appel[1]!.headers))).not.toBeNull();
   });
 });
 
@@ -3012,5 +3017,102 @@ describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la coproprié
       expect(cadre().querySelector('[data-vgp-case="exercice"] .vgp-case-action')).toBeNull();
       await act(async () => { root.render(createElement('div')); });
     }
+  });
+});
+
+/**
+ * 🔴🔴 Arno (16/12/2026, 17h18) — RÉPONSE 3 : « Remplacer la fenêtre « ✓ Modification enregistrée » qui suit chaque date ET le montant des 20 % (côté Location) par
+ * le « ✓ Enregistré » discret (non bloquant, disparaît seul, annoncé aux lecteurs d'écran), comme dans les Compléments. »
+ */
+describe('🔴🔴 réponse 3 — après une date ou le montant : « ✓ Enregistré » discret, plus de fenêtre « Modification enregistrée »', () => {
+  const envois: { url: string; init: RequestInit }[] = [];
+  let reponse: Record<string, unknown> = { etat: 'ok', data: {} };
+  const saisir = async (el: Element, v: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  beforeEach(() => {
+    envois.length = 0; reponse = { etat: 'ok', data: {} };
+    donnees = { ...LU, lignes: [{ ...LU.lignes[0], derniereAgo: '2026-05-12', prochaineAgo: null, montantVingt: null }] };
+    global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'POST') { envois.push({ url: String(u), init: init! }); return { status: 200, json: async () => reponse } as Response; }
+      noter(u);
+      return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
+    }) as unknown as typeof fetch;
+  });
+  const cadre = () => container.querySelector('[data-vgp-sortie="5"] [data-vgp-encadre-sortie]')!;
+  const ouvrirCase = async (c: string) => { await act(async () => { (cadre().querySelector(`[data-vgp-case-ouvrir="${c}"]`) as HTMLButtonElement).click(); }); await calmer(); };
+  const enregistrer = async (c: string) => { await act(async () => { (cadre().querySelector(`[data-vgp-case-enregistrer="${c}"]`) as HTMLButtonElement).click(); }); await calmer(); };
+  const annonce = () => container.querySelector('[data-annonce-enregistre]');
+  /** ce que l'hôte des confirmations (monté sur toute la Location) ferait de cette requête : `null` = AUCUNE fenêtre */
+  const hote = (e: { url: string; init: RequestInit }, enTetes: Headers | null = new Headers(e.init.headers)) => requeteAConfirmer(e.url, 'POST', e.init.body, enTetes);
+
+  it('🔴 une date : la requête dit « je confirme moi-même » — AUCUNE fenêtre de l’hôte ; la case dit « ✓ Enregistré », la zone d’annonce (toujours là) le dit aux lecteurs d’écran', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    // la zone d'annonce est là AVANT tout enregistrement (une zone qui apparaît avec son texte n'est pas toujours lue)
+    expect([annonce()?.getAttribute('role'), annonce()?.getAttribute('aria-live'), annonce()?.textContent]).toEqual(['status', 'polite', '']);
+    await ouvrirCase('prochaine');
+    await saisir(cadre().querySelector('[data-vgp-date-champ="prochaine"]')!, '2027-05-11');
+    await enregistrer('prochaine');
+    expect(envois).toHaveLength(1);
+    expect(envois[0].url).toBe('/api/admin/location');
+    expect(new Headers(envois[0].init.headers).get(ENTETE_CONFIRMATION)).toBe('propre');
+    expect(hote(envois[0])).toBeNull();
+    // la contre-épreuve : la même requête SANS l'en-tête ouvrait la fenêtre « Modification enregistrée »
+    expect(hote(envois[0], null)).not.toBeNull();
+    expect(cadre().querySelector('[data-vgp-case="prochaine"] [data-retour-enregistre]')?.textContent).toBe('✓ Enregistré');
+    expect(cadre().querySelector('[data-vgp-case="prochaine"] [data-retour-enregistre]')?.getAttribute('aria-hidden')).toBe('true'); // l'annonce le dit déjà
+    expect(annonce()?.textContent).toBe('Prochaine AGO enregistrée');
+    expect(container.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull(); // rien de bloquant
+  });
+  it('🔴 une date déjà enregistrée : la fenêtre de confirmation d’Arno reste (« Valider ») ; la requête confirmée dit aussi « je confirme moi-même »', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('derniere');
+    await saisir(cadre().querySelector('[data-vgp-date-champ="derniere"]')!, '2026-05-19');
+    await enregistrer('derniere');
+    expect(envois).toHaveLength(0);
+    await act(async () => { (document.querySelector('[data-vgp-date-valider]') as HTMLButtonElement).click(); }); await calmer();
+    expect(envois).toHaveLength(1);
+    expect(JSON.parse(String(envois[0].init.body))).toMatchObject({ action: 'vingt-date', champ: 'derniere', confirme: true });
+    expect(hote(envois[0])).toBeNull();
+    expect(annonce()?.textContent).toBe('Dernière AGO enregistrée');
+  });
+  it('🔴 le montant des 20 % : même chose — aucune fenêtre de l’hôte, « ✓ Enregistré » sur la case, « Montant des 20 % enregistré » annoncé', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('montant');
+    await saisir(cadre().querySelector('[data-vgp-montant-champ]')!, '400,00');
+    await enregistrer('montant');
+    expect(envois).toHaveLength(1);
+    expect(JSON.parse(String(envois[0].init.body))).toEqual({ action: 'montant-20-saisi', sortieId: 5, montant: '400,00' });
+    expect(hote(envois[0])).toBeNull();
+    expect(hote(envois[0], null)).not.toBeNull();
+    expect(cadre().querySelector('[data-vgp-case="montant"] [data-retour-enregistre]')?.textContent).toBe('✓ Enregistré');
+    expect(annonce()?.textContent).toBe('Montant des 20 % enregistré');
+  });
+  it('🔴 un échec n’est jamais tu : l’hôte ne l’affiche plus, l’ÉCRAN le dit sous le champ (role="alert") ; rien n’est annoncé comme enregistré', async () => {
+    reponse = { etat: 'refus', motif: 'Enregistrement impossible.' };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('prochaine');
+    await saisir(cadre().querySelector('[data-vgp-date-champ="prochaine"]')!, '2027-05-11');
+    await enregistrer('prochaine');
+    expect(hote(envois[0])).toBeNull();
+    const refus = cadre().querySelector('[data-vgp-date-refus="prochaine"]');
+    expect([refus?.textContent, refus?.getAttribute('role')]).toEqual(['Enregistrement impossible.', 'alert']);
+    expect(cadre().querySelector('[data-vgp-date-champ="prochaine"]')).not.toBeNull(); // la saisie reste ouverte, rien n'est perdu
+    expect(cadre().querySelector('[data-retour-enregistre]')).toBeNull();
+    expect(annonce()?.textContent).toBe('');
+  });
+  it('« ✓ Enregistré » disparaît seul (non bloquant) : rien à fermer', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('prochaine');
+    await saisir(cadre().querySelector('[data-vgp-date-champ="prochaine"]')!, '2027-05-11');
+    vi.useFakeTimers();
+    try {
+      await enregistrer('prochaine');
+      expect(cadre().querySelector('[data-retour-enregistre]')).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(3999); });
+      expect(cadre().querySelector('[data-retour-enregistre]')).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(cadre().querySelector('[data-retour-enregistre]')).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });
