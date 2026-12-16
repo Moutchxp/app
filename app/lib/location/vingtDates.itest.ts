@@ -97,7 +97,7 @@ describe('les trois dates, écrites sur la copropriété (base de recette, trans
   });
 
   /**
-   * 🔴🔴 Arno (16/12/2026, 17h18), réponse 4 : « Prochaine AGO : une seule règle partout — la plus proche AGO future de l'historique de la copropriété. Aligner
+   * 🔴🔴 Arno (16/12/2026, 17h18), réponse 4 : « Prochaine AGO : une seule règle partout — la plus proche AGO future de l'historique de la copropriété. Aligne
    * la fiche du bien (qui prend la plus récemment saisie) sur le 20 % et la fiche copropriété. Test : deux AGO futures saisies dans le désordre → même date
    * sur les trois écrans. »
    */

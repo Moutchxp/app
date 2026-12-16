@@ -2008,7 +2008,8 @@ describe('🔴 Arno (25/11/2026, 22h06) — la ligne de détail encadrée', () =
     const src = readFileSync('app/(admin)/admin/(protected)/location/VingtPourcent.tsx', 'utf8');
     expect(src).toContain('.vgp-cadre{container-type:inline-size;display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--color-svv-line);');
     expect(src).toContain('.vgp-grille{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:10px;margin:0}');
-    expect(src).toContain('@container (max-width:780px){.vgp-grille{grid-template-columns:minmax(0,1fr)}}');
+    // une colonne dès que trois cellules ne laissent plus à un champ date sa date entière (mesuré à l'écran : la grille fait 878 px à 1 280)
+    expect(src).toContain('@container (max-width:860px){.vgp-grille{grid-template-columns:minmax(0,1fr)}}');
     expect(src).toContain('background:color-mix(in srgb,var(--color-svv-ink) 4%,transparent)}');
     // l'encadré de « Restitutions faites » garde le sien
     expect(src).toContain('.vgp-dl-sortie{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));padding:10px 14px;border-radius:12px;border:1px solid var(--color-svv-line);');
@@ -3011,18 +3012,31 @@ describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la coproprié
       for (const cas of cadre().querySelectorAll('[data-vgp-case]')) {
         expect(cas.querySelectorAll(':scope > dt')).toHaveLength(1);
         expect(cas.querySelectorAll('[data-vgp-case-valeur]')).toHaveLength(1);
-        expect(cas.querySelectorAll('.vgp-case-action').length).toBeLessThanOrEqual(1);
+        expect(cas.querySelectorAll('.vgp-cellule-action').length).toBeLessThanOrEqual(1);
       }
-      expect(cadre().querySelector('[data-vgp-case="sortie"] .vgp-case-action')).toBeNull();
-      expect(cadre().querySelector('[data-vgp-case="exercice"] .vgp-case-action')).toBeNull();
+      expect(cadre().querySelector('[data-vgp-case="sortie"] .vgp-cellule-action')).toBeNull();
+      expect(cadre().querySelector('[data-vgp-case="exercice"] .vgp-cellule-action')).toBeNull();
       await act(async () => { root.render(createElement('div')); });
     }
+  });
+  it('🔴 aucun nom de classe partagé avec la fenêtre « Faire restitution » (même balise <style>) : ses cases à cocher `.vgp-case` gardent leur allure', async () => {
+    // constaté à l'écran le 16/12/2026 : les cellules du cadre s'appelaient d'abord `.vgp-case`, le nom des cases à cocher de la fenêtre — chacune prenait le
+    // style de l'autre (cellules rétrécies, cases à cocher encadrées). Les cellules s'appellent `.vgp-cellule`.
+    const { CSS_FENETRE_RESTITUTION } = await import('./FenetreRestitutionVingt');
+    const classes = (css: string) => new Set([...css.matchAll(/\.([a-z][a-z0-9-]*)\s*\{/g)].map((m) => m[1]));
+    const communes = [...classes(CSS_VINGT_POURCENT)].filter((x) => classes(CSS_FENETRE_RESTITUTION).has(x));
+    expect(communes).toEqual([]);
+    expect(classes(CSS_FENETRE_RESTITUTION).has('vgp-case')).toBe(true);
+    expect(CSS_VINGT_POURCENT).toContain('.vgp-cellule{display:flex;flex-direction:column;');
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    expect(cadre().querySelectorAll('.vgp-cellule')).toHaveLength(6);
+    expect(container.querySelectorAll('[data-vgp-encadre-sortie] .vgp-case')).toHaveLength(0);
   });
 });
 
 /**
  * 🔴🔴 Arno (16/12/2026, 17h18) — RÉPONSE 3 : « Remplacer la fenêtre « ✓ Modification enregistrée » qui suit chaque date ET le montant des 20 % (côté Location) par
- * le « ✓ Enregistré » discret (non bloquant, disparaît seul, annoncé aux lecteurs d'écran), comme dans les Compléments. »
+ * le retour discret « ✓ Enregistré » (non bloquant, disparaît seul, annoncé aux lecteurs d'écran), comme dans les Compléments. »
  */
 describe('🔴🔴 réponse 3 — après une date ou le montant : « ✓ Enregistré » discret, plus de fenêtre « Modification enregistrée »', () => {
   const envois: { url: string; init: RequestInit }[] = [];
@@ -3087,6 +3101,39 @@ describe('🔴🔴 réponse 3 — après une date ou le montant : « ✓ Enregis
     expect(hote(envois[0], null)).not.toBeNull();
     expect(cadre().querySelector('[data-vgp-case="montant"] [data-retour-enregistre]')?.textContent).toBe('✓ Enregistré');
     expect(annonce()?.textContent).toBe('Montant des 20 % enregistré');
+    // la relecture rend encore « aucun montant » : la case montre DÉJÀ le montant enregistré, « saisi à la main »
+    expect(valeurCase(cadre(), 'montant')).toBe('400,00 €');
+    expect(cadre().querySelector('[data-vgp-montant-origine]')?.getAttribute('data-vgp-montant-origine')).toBe('saisi');
+  });
+  it('🔴 la case montre TOUT DE SUITE la valeur enregistrée ; une relecture LENTE n’efface pas « ✓ Enregistré » avant (il reprend ses 4 s quand elle arrive)', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('prochaine');
+    await saisir(cadre().querySelector('[data-vgp-date-champ="prochaine"]')!, '2027-05-11');
+    const badge = () => cadre().querySelector('[data-vgp-case="prochaine"] [data-retour-enregistre]');
+    vi.useFakeTimers();
+    try {
+      // la relecture qui suit l'enregistrement met 3 s à venir (constaté sur le serveur de recette), puis rend la nouvelle date
+      let enregistre = false;
+      global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'POST') { enregistre = true; envois.push({ url: String(u), init: init! }); return { status: 200, json: async () => ({ etat: 'ok', data: {} }) } as Response; }
+        noter(u);
+        if (enregistre) {
+          await new Promise((r) => setTimeout(r, 3000));
+          donnees = { ...donnees, lignes: donnees.lignes.map((x) => ({ ...x, prochaineAgo: '2027-05-11' })) };
+        }
+        return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
+      }) as unknown as typeof fetch;
+      await enregistrer('prochaine');
+      expect(valeurCase(cadre(), 'prochaine')).toBe('11/05/2027'); // tout de suite, la relecture n'est pas là
+      expect(badge()?.textContent).toBe('✓ Enregistré');
+      await act(async () => { vi.advanceTimersByTime(3000); }); await calmer(); // la relecture arrive
+      expect(valeurCase(cadre(), 'prochaine')).toBe('11/05/2027');
+      await act(async () => { vi.advanceTimersByTime(3999); });
+      expect(badge()).not.toBeNull(); // 4 s après la NOUVELLE valeur relue, pas après l'enregistrement
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(badge()).toBeNull();
+      expect(annonce()?.textContent).toBe('Prochaine AGO enregistrée'); // une seule annonce (le même texte n'est pas relu)
+    } finally { vi.useRealTimers(); }
   });
   it('🔴 un échec n’est jamais tu : l’hôte ne l’affiche plus, l’ÉCRAN le dit sous le champ (role="alert") ; rien n’est annoncé comme enregistré', async () => {
     reponse = { etat: 'refus', motif: 'Enregistrement impossible.' };

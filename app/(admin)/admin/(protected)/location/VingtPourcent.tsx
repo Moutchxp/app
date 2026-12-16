@@ -14,9 +14,10 @@ import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import {
   agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, nombreDeMailsEchanges, type EchangesVingt, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
+  montantEuros, type MontantVingt,
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
-import { BANDEAU_SANS_COPRO, exerciceEnLignes, exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, MOT_A_RENSEIGNER, phraseModificationCopro, type ChampDateVingt } from '../../../../lib/location/vingtDates';
+import { BANDEAU_SANS_COPRO, exerciceEnLignes, exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, lireJourMois, MOT_A_RENSEIGNER, phraseModificationCopro, type ChampDateVingt } from '../../../../lib/location/vingtDates';
 import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre, type RetourEnregistre } from './RetourEnregistre';
 import { createPortal } from 'react-dom';
 import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
@@ -54,7 +55,7 @@ export const LIBELLE_FAIRE_RESTITUTION = 'Faire restitution';
 export const LIBELLE_RESTITUTION_VALIDEE_LE = 'Restitution validée le';
 /**
  * 🔴🔴 (Arno, 16/12/2026, 17h18, réponse 3) « Remplacer la fenêtre « ✓ Modification enregistrée » qui suit chaque date ET le montant des 20 % (côté Location) par
- * le « ✓ Enregistré » discret (non bloquant, qui disparaît seul, annoncé aux lecteurs d'écran), comme dans les Compléments » : `propre` dit à l'hôte des
+ * le retour discret « ✓ Enregistré » (non bloquant, disparaît seul, annoncé aux lecteurs d'écran), comme dans les Compléments. » : `propre` dit à l'hôte des
  * confirmations « je confirme moi-même » — l'écran pose « ✓ Enregistré » sur la case, l'annonce (`role="status"`) et dit un échec sous le champ (`role="alert"`).
  * Les autres gestes (« Annuler » une restitution…) gardent la fenêtre de l'hôte.
  */
@@ -110,6 +111,14 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   //    (gardé ici : la ligne relue peut changer de catégorie, la case renaît ailleurs et le dit encore)
   const [champOuvert, setChampOuvert] = useState<string | null>(null);
   const { retour: retourEnregistre, annonce, signaler } = useRetourEnregistre();
+  // « ✓ Enregistré » se voit AVEC la nouvelle valeur : quand la relecture qui suit l'enregistrement arrive (la ligne a pu changer de catégorie), il reprend
+  // ses quelques secondes — une relecture lente ne l'efface pas avant (constaté à l'écran le 16/12/2026). Une lecture partie AVANT l'enregistrement n'y touche pas.
+  const derniereLecture = useRef(0);
+  const aRedire = useRef<{ cle: string; phrase: string; apres: number } | null>(null);
+  const signalerEnregistre = useCallback((cle: string, phrase: string): void => {
+    aRedire.current = { cle, phrase, apres: derniereLecture.current };
+    signaler(cle, phrase);
+  }, [signaler]);
   const active = rechercheActive(recherche);
   // 🔴🔴 Arno (25/11/2026) — « par défaut toutes les lignes de chaque catégorie sont fermées » : tout replié à l'ouverture ; une recherche ouvre les
   //    catégories qui ont des résultats ; effacée, tout se replie (catégories ET lignes : `replis` les remonte fermées)
@@ -151,16 +160,20 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   }, [lu]);
   useEffect(() => {
     let vivant = true;
+    derniereLecture.current = version;
     fetch(`${api}?vingtPourcent=1&v=${version}`, { cache: 'no-store' })
       .then(async (r) => ({ statut: r.status, d: await r.json() as { etat?: string; data?: SuiviVingtLu; message?: string } }))
       .then(({ statut, d }) => {
         if (!vivant) return;
-        if (d.etat === 'ok' && d.data) setLu({ etat: 'ok', data: d.data });
-        else setLu({ etat: 'erreur', message: statut === 403 ? 'Accès refusé.' : d.message ?? 'Lecture impossible.' });
+        if (d.etat === 'ok' && d.data) {
+          setLu({ etat: 'ok', data: d.data });
+          const r = aRedire.current;
+          if (r !== null && version > r.apres) { aRedire.current = null; signaler(r.cle, r.phrase); }
+        } else setLu({ etat: 'erreur', message: statut === 403 ? 'Accès refusé.' : d.message ?? 'Lecture impossible.' });
       })
       .catch(() => { if (vivant) setLu({ etat: 'erreur', message: 'Lecture impossible : le serveur n’a pas répondu.' }); });
     return () => { vivant = false; };
-  }, [api, version]);
+  }, [api, version, signaler]);
   /* 🔴 Arno (30/11/2026, 21h08) — « en revenant sur « 20 % à restituer », l'enveloppe a disparu sans rechargement manuel » : l'écran se relit quand on y
      revient (onglet ou fenêtre de nouveau au premier plan) — au plus une fois toutes les 5 s ; les lignes ouvertes restent ouvertes. */
   useEffect(() => {
@@ -200,7 +213,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
       </header>
       <BandeauModuleInactif module="vingt_pourcent" />
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
-        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <SaisieCadre.Provider value={{ ouvert: champOuvert, ouvrir: setChampOuvert, retour: retourEnregistre, signaler }}><GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1), onMailParti }}>
+        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <SaisieCadre.Provider value={{ ouvert: champOuvert, ouvrir: setChampOuvert, retour: retourEnregistre, signaler: signalerEnregistre }}><GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1), onMailParti }}>
           {/* 🔴🔴 Arno (24/11/2026, 23h53) — la recherche, sous le titre et au-dessus du listing : filtrage instantané, sur toutes les catégories */}
           <div className="vgp-recherche" role="search">
             <input type="search" value={recherche} onChange={(e) => chercher(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_VINGT}
@@ -603,15 +616,15 @@ const SaisieCadre = createContext<{ ouvert: string | null; ouvrir: (cle: string 
 function CaseCadre({ cle, titre, donnees, valeur, manque = false, note = null, action = null, enregistree = false, deuxLignes = false }: {
   cle: string; titre: string; donnees: Record<string, string>; valeur: ReactNode; manque?: boolean; note?: ReactNode; action?: ReactNode; enregistree?: boolean; deuxLignes?: boolean }) {
   return (
-    <div className="vgp-case" data-vgp-case={cle}>
-      <dt className="vgp-case-titre">{titre}</dt>
-      <dd className="vgp-case-corps" {...donnees}>
-        <span className="vgp-case-ligne">
-          <span className={`${deuxLignes ? 'vgp-case-lignes' : 'vgp-case-valeur'}${manque ? ' vgp-a-renseigner' : ''}`} data-vgp-case-valeur={cle}>{valeur}</span>
+    <div className="vgp-cellule" data-vgp-case={cle}>
+      <dt className="vgp-cellule-titre">{titre}</dt>
+      <dd className="vgp-cellule-corps" {...donnees}>
+        <span className="vgp-cellule-ligne">
+          <span className={`${deuxLignes ? 'vgp-cellule-lignes' : 'vgp-cellule-valeur'}${manque ? ' vgp-a-renseigner' : ''}`} data-vgp-case-valeur={cle}>{valeur}</span>
           {enregistree && <BadgeEnregistre cle={cle} />}
         </span>
         {note}
-        {action !== null && <span className="vgp-case-action">{action}</span>}
+        {action !== null && <span className="vgp-cellule-action">{action}</span>}
       </dd>
     </div>);
 }
@@ -621,18 +634,18 @@ function CaseCadre({ cle, titre, donnees, valeur, manque = false, note = null, a
  */
 function SaisieEnLigne({ champ, enregistrer, annuler, envoi, pret, cle }: { champ: ReactNode; enregistrer: () => void; annuler: () => void; envoi: boolean; pret: boolean; cle: string }) {
   return (
-    <span className="vgp-case-saisie" data-vgp-case-saisie={cle}
+    <span className="vgp-cellule-saisie" data-vgp-case-saisie={cle}
       onKeyDown={(e) => { if (e.key === 'Escape' && !envoi) { e.preventDefault(); e.stopPropagation(); annuler(); } }}>
       {champ}
-      <button type="button" className="svv-btn svv-btn-primary vgp-case-enregistrer" onClick={enregistrer} disabled={envoi || !pret} data-vgp-case-enregistrer={cle}>
+      <button type="button" className="svv-btn svv-btn-primary vgp-cellule-enregistrer" onClick={enregistrer} disabled={envoi || !pret} data-vgp-case-enregistrer={cle}>
         {envoi ? 'Envoi…' : 'Enregistrer'}</button>
-      <button type="button" className="vgp-case-annuler" onClick={annuler} disabled={envoi} data-vgp-case-annuler={cle}>Annuler</button>
+      <button type="button" className="vgp-cellule-annuler" onClick={annuler} disabled={envoi} data-vgp-case-annuler={cle}>Annuler</button>
     </span>);
 }
 
 /** Le bouton discret d'une case repliée : « Saisir » (valeur vide) ou « Modifier » (valeur connue). */
 const BoutonSaisir = ({ connue, onClick, cle }: { connue: boolean; onClick: () => void; cle: string }) => (
-  <button type="button" className="vgp-case-bouton" onClick={onClick} data-vgp-case-ouvrir={cle}>{connue ? 'Modifier' : 'Saisir'}</button>);
+  <button type="button" className="vgp-cellule-bouton" onClick={onClick} data-vgp-case-ouvrir={cle}>{connue ? 'Modifier' : 'Saisir'}</button>);
 
 /**
  * ⑥ LE MONTANT DES 20 % RETENUS (🔴🔴 Arno, 25/11/2026, 22h06) : « 400,00 € » et son origine (calculé sur le dépôt / saisi à la main), en note ; sans montant :
@@ -646,20 +659,26 @@ function CaseMontant({ l }: { l: LigneVingtPourcent }) {
   const [saisie, setSaisie] = useState('');
   const [refus, setRefus] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [enregistre, setEnregistre] = useState<number | null>(null);
   // la case s'ouvre toujours vierge : la saisie abandonnée (Annuler, Échap, une autre case ouverte) est oubliée
   const ouvrirVierge = (): void => { setSaisie(''); setRefus(null); ouvrir(cle); };
   const donnees = { 'data-vgp-montant-vingt': '' };
   const enregistree = retour?.cle === cle;
-  if (l.montantVingt === undefined) return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur="—" />;
-  if (l.montantVingt !== null) {
-    return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur={montantFr(l.montantVingt.montant)} enregistree={enregistree}
-      note={<span className="vgp-case-note vgp-montant-origine" data-vgp-montant-origine={l.montantVingt.origine}>{origineDite(l.montantVingt)}</span>} />;
+  // 🔴 (Arno, 16/12/2026, 17h18) « la case se referme et affiche la nouvelle valeur » : enregistré, le montant se montre TOUT DE SUITE (saisi à la main) —
+  // la relecture le remplace dès qu'elle arrive
+  const montant: MontantVingt | null | undefined = l.montantVingt === null && enregistre !== null ? { montant: enregistre, origine: 'saisi', depot: null } : l.montantVingt;
+  if (montant === undefined) return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur="—" />;
+  if (montant !== null) {
+    return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur={montantFr(montant.montant)} enregistree={enregistree}
+      note={<span className="vgp-cellule-note vgp-montant-origine" data-vgp-montant-origine={montant.origine}>{origineDite(montant)}</span>} />;
   }
   const enregistrer = async (): Promise<void> => {
     setEnvoi(true); setRefus(null);
     const motif = await geste({ action: 'montant-20-saisi', sortieId: l.sortieId, montant: saisie }, { propre: true });
     setEnvoi(false);
     if (motif !== null) { setRefus(motif); return; }
+    const lu = montantEuros(saisie);
+    if (typeof lu === 'number') setEnregistre(lu);
     ouvrir(null);
     signaler(cle, 'Montant des 20 % enregistré');
     onRelire?.();
@@ -684,7 +703,11 @@ function CaseDate({ l, champ, titre, donnees }: { l: LigneVingtPourcent; champ: 
   const { ouvert, ouvrir, retour, signaler } = useContext(SaisieCadre);
   const cle = `${l.sortieId}:${champ}`;
   const estOuvert = ouvert === cle;
-  const actuelle = champ === 'cloture' ? (l.arrete === null ? '' : jourMoisFr(l.arrete)) : champ === 'derniere' ? (l.derniereAgo ?? '') : (l.prochaineAgo ?? '');
+  const actuelleLue = champ === 'cloture' ? (l.arrete === null ? '' : jourMoisFr(l.arrete)) : champ === 'derniere' ? (l.derniereAgo ?? '') : (l.prochaineAgo ?? '');
+  // 🔴 (Arno, 16/12/2026, 17h18) « la case se referme et affiche la nouvelle valeur » : TOUT DE SUITE, sans attendre la relecture — qui la remplace dès
+  // qu'elle apporte autre chose que l'ancienne valeur (la règle du serveur fait foi)
+  const [enregistree, setEnregistree] = useState<{ valeur: string; avant: string } | null>(null);
+  const actuelle = enregistree !== null && enregistree.avant === actuelleLue ? enregistree.valeur : actuelleLue;
   const [saisie, setSaisie] = useState(actuelle);
   const [refus, setRefus] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -709,6 +732,8 @@ function CaseDate({ l, champ, titre, donnees }: { l: LigneVingtPourcent; champ: 
     setConfirmer(false);
     if (motif !== null) { setRefus(motif); return; }
     // la case se referme sur la nouvelle valeur, « ✓ Enregistré » ; l'écran se relit (la ligne change de catégorie, les compteurs suivent, sans recharger)
+    const jm = champ === 'cloture' ? lireJourMois(saisie) : null;
+    setEnregistree({ valeur: jm !== null ? jourMoisFr(jm) : saisie.trim(), avant: actuelleLue });
     ouvrir(null);
     signaler(cle, `${libelle} enregistrée`);
     onRelire?.();
@@ -772,8 +797,8 @@ function CadreDates({ l, dansUnBloc }: { l: LigneVingtPourcent; dansUnBloc: bool
         <CaseCadre cle="sortie" titre="Date de sortie" donnees={{ 'data-vgp-date-sortie': '' }} valeur={dateFr(l.dateSortie)} />
         <CaseDate l={l} champ="cloture" titre="Date de clôture d’exercice" donnees={{ 'data-vgp-cloture': '' }} />
         <CaseCadre cle="exercice" titre="Exercice concerné" donnees={{ 'data-vgp-exercice': '' }} manque={ex === null} deuxLignes={ex !== null}
-          valeur={ex === null ? MOT_A_RENSEIGNER : <><span>{ex.cloture}</span>{' '}<span>{ex.ago}{ex.estimee && <>{' '}<small className="vgp-case-estimee" data-vgp-estimee>estimée</small></>}</span></>}
-          note={ex === null ? <span className="vgp-case-note" data-vgp-note-cloture>date de clôture manquante</span> : null} />
+          valeur={ex === null ? MOT_A_RENSEIGNER : <><span>{ex.cloture}</span>{' '}<span>{ex.ago}{ex.estimee && <>{' '}<small className="vgp-cellule-estimee" data-vgp-estimee>estimée</small></>}</span></>}
+          note={ex === null ? <span className="vgp-cellule-note" data-vgp-note-cloture>date de clôture manquante</span> : null} />
         <CaseDate l={l} champ="derniere" titre="Dernière AGO" donnees={{ 'data-vgp-derniere-ago': '' }} />
         <CaseDate l={l} champ="prochaine" titre="Prochaine AGO" donnees={{ 'data-vgp-prochaine-ago': '' }} />
         <CaseMontant l={l} />
@@ -1180,30 +1205,33 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-cadre-bandeau{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;border-radius:10px;
   border:1px solid var(--color-svv-orange);background:var(--color-svv-orange-soft);color:var(--color-svv-ink);font-weight:600}
 .vgp-grille{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:10px;margin:0}
-@container (max-width:780px){.vgp-grille{grid-template-columns:minmax(0,1fr)}}
-.vgp-case{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px;box-sizing:border-box;border-radius:10px;border:1px solid var(--color-svv-line);
+@container (max-width:860px){.vgp-grille{grid-template-columns:minmax(0,1fr)}}
+.vgp-cellule{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;box-sizing:border-box;border-radius:10px;border:1px solid var(--color-svv-line);
   background:var(--color-svv-surface)}
-.vgp-case-titre{margin:0;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--color-svv-muted)}
-.vgp-case-corps{margin:0;flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
-.vgp-case-ligne{display:flex;align-items:center;gap:8px;min-width:0}
-.vgp-case-valeur{min-width:0;font-weight:700;color:var(--color-svv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vgp-case-lignes{display:flex;flex-direction:column;min-width:0;font-weight:700;color:var(--color-svv-ink)}
-.vgp-case-lignes > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vgp-case-valeur.vgp-a-renseigner,.vgp-case-lignes.vgp-a-renseigner{color:var(--color-svv-orange)}
-.vgp-case-estimee{font-size:.75rem;font-weight:600;color:var(--color-svv-muted)}
-.vgp-case-note{font-size:.78rem;color:var(--color-svv-muted)}
-.vgp-case-action{margin-top:auto;display:flex;align-items:center;min-width:0;padding-top:2px}
-.vgp-case-bouton{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:transparent;color:var(--color-svv-ink);
+/* au téléphone, la place d'une date entière à côté de « Enregistrer » et « Annuler » (après les règles qu'elle resserre) */
+@media (max-width:480px){.vgp-cadre{padding:8px}.vgp-cellule{padding:10px 8px}}
+.vgp-cellule-titre{margin:0;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--color-svv-muted)}
+.vgp-cellule-corps{margin:0;flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.vgp-cellule-ligne{display:flex;align-items:center;gap:8px;min-width:0}
+.vgp-cellule-valeur{min-width:0;font-weight:700;color:var(--color-svv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vgp-cellule-lignes{display:flex;flex-direction:column;min-width:0;font-weight:700;color:var(--color-svv-ink)}
+.vgp-cellule-lignes > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vgp-cellule-valeur.vgp-a-renseigner,.vgp-cellule-lignes.vgp-a-renseigner{color:var(--color-svv-orange)}
+.vgp-cellule-estimee{font-size:.75rem;font-weight:600;color:var(--color-svv-muted)}
+.vgp-cellule-note{font-size:.78rem;color:var(--color-svv-muted)}
+.vgp-cellule-action{margin-top:auto;display:flex;align-items:center;min-width:0;padding-top:2px}
+.vgp-cellule-bouton{min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:transparent;color:var(--color-svv-ink);
   font:inherit;font-size:.85rem;font-weight:600;cursor:pointer}
-.vgp-case-bouton:hover{border-color:var(--color-svv-line-strong-hover)}
-.vgp-case-bouton:focus-visible,.vgp-case-annuler:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
-.vgp-case-saisie{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;width:100%;min-width:0}
-.vgp-case-saisie input{flex:1 1 auto;width:100%;min-width:0;min-height:36px;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;
-  padding:2px 6px;background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:.85rem}
-.vgp-case-saisie .vgp-case-enregistrer{flex:none;width:auto;min-height:36px;padding:0 10px;font-size:.82rem;white-space:nowrap}
-.vgp-case-annuler{flex:none;width:auto;min-height:36px;padding:0 4px;border:0;background:transparent;color:var(--color-svv-muted);font:inherit;font-size:.82rem;font-weight:600;
+.vgp-cellule-bouton:hover{border-color:var(--color-svv-line-strong-hover)}
+.vgp-cellule-bouton:focus-visible,.vgp-cellule-annuler:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
+.vgp-cellule-saisie{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;width:100%;min-width:0}
+.vgp-cellule-saisie input{flex:1 1 auto;width:100%;min-width:0;min-height:44px;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;
+  padding:2px 4px;background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:.82rem}
+.vgp-cellule-saisie input::-webkit-calendar-picker-indicator{margin-left:2px;padding:0}
+.vgp-cellule-saisie .vgp-cellule-enregistrer{flex:none;width:auto;min-height:44px;padding:0 8px;font-size:.8rem;white-space:nowrap}
+.vgp-cellule-annuler{flex:none;width:auto;min-height:44px;padding:0 2px;border:0;background:transparent;color:var(--color-svv-muted);font:inherit;font-size:.8rem;font-weight:600;
   text-decoration:underline;cursor:pointer;white-space:nowrap}
-.vgp-case-bouton{width:auto}
+.vgp-cellule-bouton{width:auto}
 .vgp-orange{color:var(--color-svv-orange);font-weight:700}
 .vgp-concerne-echanges{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:8px}
 .vgp-ligne-boutons .gst-btn{margin:0;width:auto;min-height:44px;white-space:nowrap}
