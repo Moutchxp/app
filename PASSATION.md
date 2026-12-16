@@ -2246,6 +2246,23 @@ puis relève), sans attendre la sortie des journaux ».
   - **Contrôles de la 2e vague (17/12, 00h50)** : `npm test` ENTIER vert (2 231 fichiers, 32 476 tests, 21 ignorés — `suite-4`) ; `npm run verif:build`
     vert (Turbopack 53 s, webpack 78 s, migrations rejouées sur base vide 11 s, `.captures/verif-build/2026-12-16-2328-*.log`) ; golden **11/11** sur la
     base du `.env`. Aucune migration de plus que 570 et 571 (`.captures/migrations-570-571/` inchangé).
+- **RAPPORT REMPLI (17/12, à partir de la sortie du script, 1 198 lignes, lancé par Arno le 16/12 à 23h34)** — `.captures/audit-releve-2026-12-16/RAPPORT.md` :
+  - **Les 11 trous ont la même cause**, citée par le journal : refus de Gmail à l'ouverture de session IMAP de a.jorel@ (`NO [ALERT] Account exceeded
+    command or bandwidth limits`, 410 fois du 05 au 16/12 ; 179 « Command failed » sans raison du 02 au 04/12, même signature), amplifié par l'attente
+    30…900 s (6 refus = 31,9 min, 7 = 46,9, 8 = 62). Les correctifs couvrent l'AMPLIFICATION (trous plus courts de 5 à 15 min, plus de débordement du
+    matin, cause dite à 10 min, service jamais endormi), **pas le refus lui-même** : des trous de jour de 15 à 45 min restent possibles tant que le quota de
+    la boîte est consommé par un autre lecteur.
+  - **Le serveur n'est pas ce lecteur** : 12/12 (samedi) 0 erreur avec l'ANCIENNE relève (1 440 sessions/jour) ; depuis la connexion gardée (13/12) 23-28
+    sessions/jour et toujours 59/31/27 erreurs ; nuit du 15-16/12 : une session par demi-heure, refusée 7 fois sur 19.
+  - **Week-end** : faux ami — sa 05 et di 06/12 = 33 et 107 erreurs (les pires), ma 08 et me 09/12 = 2 et 1, sa 12 et di 13/12 = 0 et 3. Côté serveur
+    rien n'a changé du 02 au 13/12 : la variable est ce qui lisait la boîte ces jours-là (Mail du Mac : à confirmer par Arno — allumé les 5-6, éteint les
+    8-9 et 12-13 ?). Refus concentrés 00h-09h (53 séries sur 107), fin chaque matin entre 08h45 et 10h51 = minuit en Californie (compteurs journaliers de
+    Google). Test qui tranche : 24 h un jour de semaine, Mail fermé (ou compte décoché), puis relancer le script et lire B1.
+  - **Envois : 722 mails par la file en 14 jours, 722 partis en 1-11 s, 0 échec, 0 attente, 0 reprise.** Le symptôme de la collègue n'est pas dans la
+    fenêtre : avant le 02/12 (script `2-envois-historique-lecture-seule.sh`, à lancer par Arno, depuis l'origine), ou hors serveur : requête qui n'arrive pas
+    pendant un redémarrage (11 redémarrages de svav-next en 14 jours, dont 02/12 09:20 et 14:32, 13/12 10:50 — le composeur garde alors le brouillon,
+    `Redaction.tsx:2255`), ou **pièce jointe au-delà de la limite de corps de la route d'ajout** (6 × `Request body exceeded N MB … /brouillons/N/pieces`
+    entre le 02 et le 10/12 ; `request.formData()` sans limite réglée, plafond métier 25 Mo) — à vérifier avec elle et à corriger dans un lot à part.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
