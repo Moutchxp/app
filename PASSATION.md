@@ -2216,6 +2216,36 @@ puis relève), sans attendre la sortie des journaux ».
   - **RESTE (C, après la sortie des journaux)** : `RAPPORT.md` (chaque trou et chaque échec d'envoi par cause prouvée) ; IMAP persistant / IDLE (ou
     UIDNEXT seul) sans réouverture de session après un échec ; chien de garde (6 min le jour → relance journalisée, puis alerte) ; priorité du quota
     (envoi avant relève) ; plan API Gmail (relève `history.list` + envoi `users.messages.send`, compte de service + délégation ; ÉTUDE seule).
+- **RÉPONSES D'ARNO (16/12, 23h20) ET 2e VAGUE (17/12, 00h-01h, recette, rien de poussé) :** (1) alerte au premier contrôle à 10 min, « Résolu » à
+  chaque reprise : OK ; (2) nuit : seuil **65 min** ; (3) l'alerte par gestion@ : gardée ; (4) les mails de service AVEC pièces ou images passent aussi
+  par la file (MinIO, référencés, jamais en base).
+  - **`6c8f4610`** — surveillance de nuit : 65 min (un seul créneau refusé = trou de 60 min, pas de mail ; deux créneaux, si).
+  - **`5c06f93e`** — mails de service à pièces : à l'échec de l'envoi direct, pièces et images DÉPOSÉES dans le stockage de fichiers
+    (`gestion/file-envoi/<empreinte sha256 du Message-ID>/<uuid>.<ext>`, `deposerPieceFileEnvoi`), la file ne garde que la référence
+    (`transport.pieces` / `transport.images` dans la colonne jsonb de la 571 : **aucune migration de plus**) ; le travailleur les relit par leur clé
+    (`piecesTransport` / `imagesTransport` de `depsEnvoiReel`, via `recuperer`) ; pièce illisible = tentative reportée, jamais un envoi amputé ; dépôt
+    impossible = l'échec d'origine rendu au service ; déjà en file = ligne rendue, rien déposé deux fois. ⚠️ Les objets déposés ne sont PAS effacés après
+    l'envoi (comme les pièces de brouillon) : à décider avec Arno si l'on veut une purge.
+  - **`63f6b9a9`** — chien de garde (`chienDeGarde.ts`, pur ; câblé dans `relever-gestion-continu.ts`) : le jour, 6 min sans passe réussie → arrêt
+    propre journalisé (grâce 15 s, puis `process.exit(3)` → OnFailure), systemd relance ; la nuit il dort ; absent en `--un-tour`. L'en-tête annonce aussi
+    « les envois d'abord » (la file passe AVANT chaque relève ; épreuve dans `relever-gestion-continu.test.ts`) : c'est la « priorité du quota » — deux
+    comptes, deux quotas (IMAP a.jorel@ / API gestion@), l'ordre dans le processus est ce qui reste à garantir.
+  - **`8fb8cd1c`** — `docs/PLAN_API_GMAIL_RELEVE.md` : l'étude (chemin A = la même autorisation OAuth que gestion@ pour a.jorel@, lecture seule, 10 min
+    côté Arno ; chemin B = compte de service + délégation ; 5 lots de code, 3-4 jours ; risques et parades). Rien d'installé.
+  - **`c974cc98`** — IMAP persistant : après une passe en erreur, la connexion n'est fermée QUE si elle est tombée (`SessionImap.abandonnerSiTombee` ;
+    `relever()` la préfère à l'abandon systématique du 07/12) ; saine, elle est gardée et dite au journal (« connexion IMAP gardée malgré l'échec de la
+    passe »). IDLE / UIDNEXT seul : non faits — documentés dans le plan (l'API rend la question sans objet).
+  - **`RAPPORT.md`** (`.captures/audit-releve-2026-12-16/`) : la trame est écrite (mécanismes prouvés par le code, correctifs, chemin des envois, comment
+    le journal distinguera les causes) ; **les tableaux par trou et par envoi en échec (⏳) attendent la sortie du script**, qui n'était PAS sur le Mac le
+    17/12 à 00h30 (le fichier `1-journaux-prod-lecture-seule.sortie.txt` n'existe pas : le script le crée dès qu'il démarre, même si ssh échoue — il n'a
+    donc pas tourné ici). Ligne à relancer par Arno :
+    `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh`.
+  - ⚠️ Piège rencontré (17/12, 00h45) : un `git add` laissé par un commit REFUSÉ (sujet trop long) est parti dans le commit SUIVANT (`docs:`) ; corrigé
+    par `git update-index --cacheinfo` (les 3 fichiers remis à la version d'avant dans l'index) + `git commit --amend`, puis le commit IMAP à part.
+    Règle : toujours vérifier `git diff --cached --stat` AVANT un commit, et ne jamais laisser un index garni après un refus.
+  - **Contrôles de la 2e vague (17/12, 00h50)** : `npm test` ENTIER vert (2 231 fichiers, 32 476 tests, 21 ignorés — `suite-4`) ; `npm run verif:build`
+    vert (Turbopack 53 s, webpack 78 s, migrations rejouées sur base vide 11 s, `.captures/verif-build/2026-12-16-2328-*.log`) ; golden **11/11** sur la
+    base du `.env`. Aucune migration de plus que 570 et 571 (`.captures/migrations-570-571/` inchangé).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3250,12 +3280,13 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 - **Le 20 % à restituer — les dates dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`), puis le cadre en six cases et les réponses d'Arno (17h18,
   `a5a9391d` → `0d4da821`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno le décidera. Les cinq questions de
   15h48 sont répondues (§ 3, « 16/12/2026, 17h18 »), et les points (a) à (f) de 17h18 aussi (soir : gardés, sauf (f) — corrigé par `67f363fd`).
-- **🔴 EN COURS — l'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). **A et B sont FAITS en
-  recette** (commits `f247b429` → `cf3c606f`, migrations 570 et 571 appliquées en recette, suite entière et verif:build verts) ; **rien n'est poussé ni en
-  production**. Arno doit lancer `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh`
-  (lecture seule) ; sa sortie n'est pas encore rendue. Ensuite C : `RAPPORT.md`, IMAP persistant / IDLE, chien de garde, plan API Gmail. Trois choix à
-  faire valider (marge de confirmation retirée, 45 min la nuit = un créneau refusé alerte, alerte gestion@ gardée) et une limite (mails de service avec
-  pièces hors file) : voir § 3.
+- **🔴 EN COURS — l'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). **A, B et C sont FAITS en
+  recette** (commits `f247b429` → `c974cc98` : file à son minuteur, tentatives sans retour en brouillon, écran, attente du jour bornée, reprise à 7h00,
+  alerte sur les envois, cause des trous, mails de service en file — pièces comprises —, nuit 65 min, chien de garde, IMAP persistant, plan API Gmail ;
+  migrations 570 et 571 appliquées en recette) ; **rien n'est poussé ni en production**. ⏳ **La sortie du script de lecture des journaux n'est pas sur
+  le Mac** (le fichier n'existe pas) : Arno doit (re)lancer
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` ; ensuite, remplir les tableaux ⏳
+  de `.captures/audit-releve-2026-12-16/RAPPORT.md` (chaque trou, chaque envoi en échec, cause prouvée par extrait de journal).
 - **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en recette seulement**, aucune migration ; à mettre en production avec
   le reste quand Arno le décidera. À lui dire : les points (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai
   sur un vrai iPhone reste à faire (toucher un champ du cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
