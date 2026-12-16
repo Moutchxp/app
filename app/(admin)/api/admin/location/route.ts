@@ -1,6 +1,7 @@
 import { depsNonLusCibles } from '../../../../lib/gestion/lectureGmailReel';
 import { lireDestinatairesDefaut } from '../../../../lib/location/mailNouvelleLocationRepo';
 import { depotsDesOccupations, saisirMontantVingt } from '../../../../lib/location/montantVingtRepo';
+import { enregistrerDateVingt } from '../../../../lib/location/vingtDatesRepo';
 import { dansLePerimetreDuTest } from '../../../../lib/location/perimetreRequete';
 import { propositionsRattachement, rattacherAdresse, refuserRattachement } from '../../../../lib/gestion/rattachementParcelleRepo';
 import { messageEcritureImpossible } from '../../../../lib/location/erreurEcriture';
@@ -630,6 +631,8 @@ async function postLocation(request: Request): Promise<Response> {
     if (action === 'restitution-20-annuler') return repondre(await annulerRestitution(corps, auteur));
     // 🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % d'une sortie existante, saisi depuis sa ligne (ajout seul, 516)
     if (action === 'montant-20-saisi') return repondre(await saisirMontantVingt(corps, auteur));
+    // 🔴🔴 (Arno, 16/12/2026, 15h48) la clôture, la dernière ou la prochaine AGO saisie dans le cadre d'une ligne : écrite sur la COPROPRIÉTÉ, journalisée
+    if (action === 'vingt-date') return repondre(await enregistrerDateVingt(corps, auteur));
     if (action === 'pv-ag') {
       const r = await enregistrerPv(corps, auteur);
       return Response.json(r.ok ? { etat: 'ok', data: { entrees: r.entrees } } : r.aConfirmer !== undefined ? { etat: 'a_confirmer', motif: r.motif, changements: r.aConfirmer } /* 🔴 (15h31, point 2) */ : { etat: 'refus', motif: r.motif }, { headers: ENTETES });

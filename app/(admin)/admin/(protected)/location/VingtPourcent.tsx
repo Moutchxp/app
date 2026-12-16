@@ -16,6 +16,7 @@ import {
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
+import { jourMoisFr, LIBELLE_CHAMP_DATE, type ChampDateVingt } from '../../../../lib/location/vingtDates';
 import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
   sousCategoriesOuvertesPourRecherche, type BlocSousCategorie, type SousCategorieManquantes } from '../../../../lib/location/vingtSousCategories';
 
@@ -602,6 +603,43 @@ function MontantVingtLigne({ l }: { l: LigneVingtPourcent }) {
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 15h48) UNE DATE DE LA COPROPRIÉTÉ, AFFICHÉE ET SAISISSABLE DANS LE CADRE ══════════════════════════════════════════════════════
+ * « en dessous on doit pouvoir saisir ou modifier cette date, qui vient directement instruire la fiche copropriété » : la valeur, puis le champ et
+ * « Enregistrer » (le même geste pour les trois dates : `vingt-date`, écrit sur la COPROPRIÉTÉ, journalisé — jamais sur la ligne). Enregistrée, l'écran se
+ * relit : la ligne change de catégorie si son AGO a changé. Clôture « jj/mm » ; AGO : un champ date.
+ */
+function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ: ChampDateVingt; valeur: string; manque: boolean }) {
+  const { onRelire } = useContext(GestesLigne);
+  const actuelle = champ === 'cloture' ? (l.arrete === null ? '' : jourMoisFr(l.arrete)) : champ === 'derniere' ? (l.derniereAgo ?? '') : (l.prochaineAgo ?? '');
+  const [saisie, setSaisie] = useState(actuelle);
+  const [refus, setRefus] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  // la ligne relue (après un enregistrement ici ou sur une autre ligne de la même copropriété) : le champ reprend la valeur enregistrée
+  useEffect(() => { setSaisie(actuelle); setRefus(null); }, [actuelle]);
+  const libelle = LIBELLE_CHAMP_DATE[champ];
+  const enregistrer = async (): Promise<void> => {
+    setEnvoi(true); setRefus(null);
+    const motif = await geste({ action: 'vingt-date', coproprieteId: l.copropriete?.id ?? null, champ, valeur: saisie.trim() });
+    setEnvoi(false);
+    if (motif !== null) { setRefus(motif); return; }
+    onRelire?.();
+  };
+  return (
+    <span className="vgp-date-copro" data-vgp-date-copro={champ}>
+      <span className={manque ? 'vgp-orange' : undefined} data-vgp-date-valeur={champ}>{valeur}</span>
+      <span className="vgp-date-saisie">
+        {champ === 'cloture'
+          ? <input type="text" inputMode="numeric" placeholder="ex. 31/12" maxLength={5} value={saisie} disabled={envoi} aria-label={`${libelle} (jj/mm)`}
+              onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />
+          : <input type="date" value={saisie} disabled={envoi} aria-label={libelle} onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />}
+        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { void enregistrer(); }}
+          disabled={envoi || saisie.trim() === '' || saisie.trim() === actuelle} data-vgp-date-enregistrer={champ}>Enregistrer</button>
+      </span>
+      {refus !== null && <span className="cp-refus" role="alert" data-vgp-date-refus={champ}>{refus}</span>}
+    </span>);
+}
+
+/**
  * 🔴🔴 Arno (30/11/2026, 20h42) — « harmoniser les lignes de la catégorie "date/copropriété manquante" sur le modèle des autres catégories » : ce que la
  * colonne « Exercice concerné » et « Dernière AGO » disent quand la date MANQUE — le manque, en clair, sans inventer de date. Ailleurs : comme avant. PUR.
  */
@@ -636,11 +674,20 @@ function CorpsDeLaLigne({ l, deplie, ouvertInitial, dansUnBloc = false }: { l: L
       {!dansUnBloc && !(l.copropriete !== null && dejaDit(l.copropriete.libelle, adresse)) && (
         <div><dt>Copropriété</dt><dd data-vgp-copropriete>{l.copropriete === null ? 'Bien sans copropriété' : l.copropriete.libelle}{l.copropriete?.aRattacher ? ' (à rattacher à une copropriété)' : ''}</dd></div>)}
       <div><dt>Date de sortie</dt><dd data-vgp-date-sortie>{dateFr(l.dateSortie)}</dd></div>
+      {/* 🔴🔴 (Arno, 16/12/2026, 15h48) l'ordre du cadre : DATE DE SORTIE · DATE DE CLÔTURE EXERCICE (jj/mm) · DERNIÈRE AGO · PROCHAINE AGO · EXERCICE
+          CONCERNÉ · MONTANT RETENU (20 %) ; les trois dates de la copropriété, chacune avec sa saisie dessous. (Le 25/11, Arno avait retiré la rubrique
+          « Arrêté des comptes », doublon de « Exercice clos le … » : elle revient à sa demande, saisissable.) */}
+      <div><dt>Date de clôture exercice</dt><dd data-vgp-cloture>
+        <DateCopro l={l} champ="cloture" manque={l.arrete === null && dansUnBloc}
+          valeur={l.arrete !== null ? jourMoisFr(l.arrete) : l.copropriete === null ? MOT_SANS_COPROPRIETE : 'non renseignée'} /></dd></div>
+      <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago className={!l.derniereAgo && dansUnBloc ? 'vgp-orange' : undefined}>
+        <DateCopro l={l} champ="derniere" manque={false} valeur={derniereAgoDite(l)} /></dd></div>
+      {/* la prochaine AGO est FACULTATIVE (« si elle est connue ») : jamais un manque, jamais en orange */}
+      <div><dt>Prochaine AGO</dt><dd data-vgp-prochaine-ago>
+        <DateCopro l={l} champ="prochaine" manque={false}
+          valeur={l.prochaineAgo ? dateFr(l.prochaineAgo) : l.copropriete === null ? MOT_SANS_COPROPRIETE : 'non connue'} /></dd></div>
       {/* 🔴 (Arno, 30/11/2026, 20h42) le manque en clair (aucune copropriété / aucune AGO officielle), jamais une date inventée */}
       <div><dt>Exercice concerné</dt><dd data-vgp-exercice className={s.exercice === null && dansUnBloc ? 'vgp-orange' : undefined}>{exerciceDit(l)}</dd></div>
-      {/* 🔴 (Arno, 25/11/2026, retrait accordé) plus de rubrique « Arrêté des comptes » : doublon de « Exercice clos le … » (qui dit aussi « date
-          d'arrêté des comptes manquante » quand elle l'est) */}
-      <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago className={!l.derniereAgo && dansUnBloc ? 'vgp-orange' : undefined}>{derniereAgoDite(l)}</dd></div>
       {/* 🔴🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus suit la sortie jusqu'ici ; 🔴 (30/11/2026) saisissable ici aussi */}
       <div><dt>Montant retenu (20 %)</dt><dd data-vgp-montant-vingt><MontantVingtLigne l={l} /></dd></div>
     </dl>
@@ -1004,6 +1051,11 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-montant-rappel{margin:0;font-weight:700;color:var(--color-svv-ink)}
 .vgp-montant-a-saisir{display:flex;flex-direction:column;gap:4px;min-width:0}
 .vgp-montant-saisie{display:flex;gap:6px;flex-wrap:wrap}
+.vgp-date-copro{display:flex;flex-direction:column;gap:4px;min-width:0}
+.vgp-date-saisie{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.vgp-date-saisie input{min-height:40px;width:10em;max-width:100%;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;padding:4px 8px;
+  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit}
+.vgp-date-saisie input[data-vgp-date-champ="cloture"]{width:5.5em}
 .vgp-montant-saisie input{min-height:40px;width:8em;max-width:100%;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;padding:4px 8px;background:var(--color-svv-field);color:var(--color-svv-ink)}
 .vgp-orange{color:var(--color-svv-orange);font-weight:700}
 .vgp-concerne-echanges{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:8px}

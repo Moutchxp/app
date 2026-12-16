@@ -15,6 +15,7 @@ import { depsNonLusCibles } from '../gestion/lectureGmailReel';
 import { montantsDesSorties } from './montantVingtRepo';
 import { biensLies, decomptesValides } from './complement/decompteRepo';
 import { infosADemander, type InfosADemander } from './mailVingtPourcent';
+import { derniereEtProchaine } from './vingtDates';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
 
 /**
@@ -102,7 +103,11 @@ export async function lireSuiviVingtPourcent(o: {
         adresse: adressesCopro.get(p.copro.coproprieteId) ?? null },
       arrete, suivi: suiviVingtPourcent({ dateSortie: r.date_sortie, valideLe: r.valide_le, arrete, officielles: p.officielles, aujourdhui }),
       cleCopro: p.copro.cle, immeuble: p.copro.immeuble,
-      derniereAgo: [...p.officielles].filter((d) => d <= aujourdhui).pop() ?? null,
+      // 🔴🔴 (Arno, 16/12/2026, 15h48) dernière (la plus récente ≤ aujourd'hui) et prochaine (la plus proche > aujourd'hui) DÉDUITES de l'historique
+      ...((): { derniereAgo: string | null; prochaineAgo: string | null } => {
+        const d = derniereEtProchaine(p.officielles, aujourdhui);
+        return { derniereAgo: d.derniere, prochaineAgo: d.prochaine };
+      })(),
     };
   };
   const lignes: LigneVingtPourcent[] = rows.map(enLigne);

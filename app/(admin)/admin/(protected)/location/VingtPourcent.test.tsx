@@ -59,6 +59,8 @@ const { CSS_VINGT_POURCENT, EcranVingtPourcent } = await import('./VingtPourcent
 const { texteConfirmationRestitution } = await import('../../../../lib/location/vingtPourcent');
 const { BoutonVingtPourcent } = await import('./BoutonVingtPourcent');
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+/** 🔴🔴 (Arno, 16/12/2026, 15h48) le cadre d'une ligne : DATE DE SORTIE · DATE DE CLÔTURE EXERCICE · DERNIÈRE AGO · PROCHAINE AGO · EXERCICE CONCERNÉ · MONTANT RETENU */
+const CADRE_16_12 = ['Date de sortie', 'Date de clôture exercice', 'Dernière AGO', 'Prochaine AGO', 'Exercice concerné', 'Montant retenu (20 %)'];
 
 const LU: SuiviVingtLu = {
   aujourdhui: '2026-11-23',
@@ -155,7 +157,8 @@ describe('point 3 — l’écran « 20 % à restituer »', () => {
     // sans date : la sortie 6 n'a de ligne que dans le détail du bloc de sa copropriété (« Dates / copropriétés manquantes »)
     expect(container.querySelector('[data-vgp-sortie="6"]')).toBeNull();
     // 🔴 (Arno, 30/11/2026, 20h42) seul de son bloc : l'encadré des autres catégories dit le manque (« Aucune AGO officielle »)
-    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-derniere-ago]')?.textContent).toBe('Aucune AGO officielle');
+    // 🔴 (Arno, 16/12/2026, 15h48) la valeur, puis sa saisie dessous : la valeur se lit seule
+    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-derniere-ago] [data-vgp-date-valeur]')?.textContent).toBe('Aucune AGO officielle');
   });
 });
 
@@ -380,7 +383,8 @@ describe('🔴🔴 Arno (24/11/2026, 23h16) — deux lignes qui se déploient', 
     const detail = a.querySelector('[data-vgp-detail]')!.textContent ?? '';
     for (const deja of ['1 rue A, 92800 Puteaux', 'DUPONT Alice', 'AGO vers mars 2027']) expect(detail).not.toContain(deja);
     // 🔴 (Arno, 24/11/2026, 23h40) ni la date limite ni les jours restants : ils sont sur la ligne
-    expect([...a.querySelectorAll('[data-vgp-detail] dt')].map((x) => x.textContent)).toEqual(['Copropriété', 'Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']); // 🔴 (22h06) + le montant des 20 %
+    // 🔴 (22h06) + le montant des 20 % ; 🔴🔴 (Arno, 16/12/2026, 15h48) + la clôture et la prochaine AGO, dans l'ordre demandé
+    expect([...a.querySelectorAll('[data-vgp-detail] dt')].map((x) => x.textContent)).toEqual(['Copropriété', ...CADRE_16_12]);
     expect(detail).not.toContain('25/04/2027');
     await act(async () => { (a.querySelector('[data-vgp-adresse]') as HTMLElement).click(); });
     expect((a.querySelector('[data-vgp-detail]') as HTMLElement).hidden).toBe(true);
@@ -445,7 +449,7 @@ describe('🔴🔴 Arno (24/11/2026, 23h40) — « Dates / copropriétés manqua
     const sansEchanges = (el: Element | null): string | null => { if (el === null) return null; const x = el.cloneNode(true) as HTMLElement; x.querySelectorAll('[data-vgp-concerne-echanges]').forEach((n) => n.remove()); return x.textContent; };
     // 🔴 (Arno, 30/11/2026, 20h42) la tête du locataire (nom, logement s'il diffère, état, « Faire restitution »), puis l'encadré des autres catégories
     expect(c.querySelector('[data-vgp-concerne="6"] .vgp-concerne-tete')?.textContent).toBe('MARTIN Paul — 2 rue B — Sans dateFaire restitution');
-    expect([...c.querySelectorAll('[data-vgp-concerne="6"] [data-vgp-encadre-sortie] dt')].map((x) => x.textContent)).toEqual(['Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']);
+    expect([...c.querySelectorAll('[data-vgp-concerne="6"] [data-vgp-encadre-sortie] dt')].map((x) => x.textContent)).toEqual(CADRE_16_12);
     expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-date-sortie]')?.textContent).toBe('01/10/2026');
     expect(sansEchanges(c.querySelector('[data-vgp-concerne="6"] .vgp-coords-ligne'))).toContain('Envoyer un mail');
     expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-echanges="0"]')).not.toBeNull();
@@ -1978,7 +1982,7 @@ describe('🔴 Arno (25/11/2026, 22h06) — la ligne de détail encadrée', () =
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const dl = container.querySelector('[data-vgp-sortie="5"] [data-vgp-detail] dl[data-vgp-encadre-sortie]')!;
     expect(dl.className).toBe('vgp-dl vgp-dl-sortie');
-    expect([...dl.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(['Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']);
+    expect([...dl.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(CADRE_16_12);
     const src = readFileSync('app/(admin)/admin/(protected)/location/VingtPourcent.tsx', 'utf8');
     expect(src).toContain('.vgp-dl-sortie{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));padding:10px 14px;border-radius:12px;border:1px solid var(--color-svv-line);');
     expect(src).toContain('background:color-mix(in srgb,var(--color-svv-ink) 4%,transparent)}');
@@ -2679,9 +2683,11 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
     expect(b.querySelector('[data-vgp-bien-sans-copro]')?.textContent).toBe('Bien sans copropriété');
     expect([...b.querySelectorAll('.vgp-ligne-tete .vgp-ligne-boutons button')].map((x) => x.textContent)).toEqual(['Créer la copropriété', 'Faire restitution']);
     const r = b.querySelector('[data-vgp-concerne="9"]')!;
-    expect([...r.querySelectorAll('[data-vgp-encadre-sortie] > div')].map((d) => [d.querySelector('dt')?.textContent, d.querySelector('dd')?.textContent?.replace(/Enregistrer$/, '')]))
-      .toEqual([['Date de sortie', '01/10/2026'], ['Exercice concerné', 'À renseigner — aucune copropriété'], ['Dernière AGO', 'À renseigner — aucune copropriété'],
-        ['Montant retenu (20 %)', '—']]);
+    // 🔴🔴 (Arno, 16/12/2026, 15h48) les trois dates de la copropriété : leur valeur (le manque en clair), puis leur saisie dessous
+    expect([...r.querySelectorAll('[data-vgp-encadre-sortie] > div')].map((d) => [d.querySelector('dt')?.textContent,
+      (d.querySelector('[data-vgp-date-valeur]') ?? d.querySelector('dd'))?.textContent?.replace(/Enregistrer$/, '')]))
+      .toEqual([['Date de sortie', '01/10/2026'], ['Date de clôture exercice', 'À renseigner — aucune copropriété'], ['Dernière AGO', 'À renseigner — aucune copropriété'],
+        ['Prochaine AGO', 'À renseigner — aucune copropriété'], ['Exercice concerné', 'À renseigner — aucune copropriété'], ['Montant retenu (20 %)', '—']]);
     expect([...r.querySelectorAll('[data-vgp-coordonnees]')].map((x) => x.getAttribute('data-vgp-coordonnees'))).toEqual(['locataires', 'proprietaires']);
     expect(r.querySelector('.vgp-coords-ligne [data-vgp-envoyer-mail="9"]')).not.toBeNull();
     expect(r.querySelector('[data-vgp-echanges="0"]')).not.toBeNull();
@@ -2725,7 +2731,7 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
       const l = container.querySelector(`[data-vgp-sortie="${id}"]`)!;
       expect([...l.querySelectorAll('.vgp-ligne-boutons button')].map((x) => x.textContent)).toEqual(['Fiche copropriété', 'Faire restitution']);
       expect(l.querySelector('[data-vgp-detail] [data-vgp-envoyer-mail]')?.textContent).toBe('Envoyer un mail');
-      expect([...l.querySelectorAll('[data-vgp-encadre-sortie] dt')].map((x) => x.textContent).slice(-4)).toEqual(['Date de sortie', 'Exercice concerné', 'Dernière AGO', 'Montant retenu (20 %)']);
+      expect([...l.querySelectorAll('[data-vgp-encadre-sortie] dt')].map((x) => x.textContent).slice(-CADRE_16_12.length)).toEqual(CADRE_16_12);
     }
   });
 });
@@ -2755,5 +2761,69 @@ describe('🔴🔴 (Arno, 14/12/2026) le décompte de charges reçu et validé, 
     const f = container.querySelector('[data-fenetre-restitution="21"] [data-restitution-decompte="305"]')!;
     expect(f.querySelector('[data-vgp-decompte-texte]')?.textContent).toBe('Décompte de charges : exercice 2025, AGO du 12/06/2026');
     expect(f.querySelector('[data-vgp-decompte-document]')?.getAttribute('href')).toBe('https://drive.google.com/file/d/_TEST/view');
+  });
+});
+
+/**
+ * 🔴🔴 Arno (16/12/2026, 15h48) — POINTS 1-2 : « en dessous on doit pouvoir saisir ou modifier cette date, qui vient directement instruire la fiche
+ * copropriété » — la clôture, la dernière et la prochaine AGO dans le cadre de la ligne (Gestion = Location : le même composant), chacune avec sa valeur,
+ * son champ et « Enregistrer » ; le geste part vers la COPROPRIÉTÉ de la ligne, puis l'écran se relit. Route simulée : rien n'est écrit.
+ */
+describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la copropriété, affichées et saisissables dans le cadre', () => {
+  const posts: Record<string, unknown>[] = [];
+  let reponse: Record<string, unknown> = { etat: 'ok' };
+  const saisir = async (el: Element, v: string) => {
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); });
+  };
+  beforeEach(() => {
+    posts.length = 0; reponse = { etat: 'ok', data: {} };
+    donnees = { ...LU, lignes: [{ ...LU.lignes[0], derniereAgo: '2026-05-12', prochaineAgo: null }] };
+    global.fetch = vi.fn(async (u: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'POST') {
+        const corps = JSON.parse(String(init!.body)) as Record<string, unknown>;
+        posts.push(corps);
+        // le serveur écrit sur la copropriété : la relecture rend la ligne avec sa prochaine AGO
+        if (reponse.etat === 'ok' && corps.champ === 'prochaine') donnees = { ...donnees, lignes: donnees.lignes.map((x) => ({ ...x, prochaineAgo: String(corps.valeur) })) };
+        return { status: 200, json: async () => reponse } as Response;
+      }
+      noter(u);
+      return { status: 200, json: async () => ({ etat: 'ok', data: donnees }) } as Response;
+    }) as unknown as typeof fetch;
+  });
+  const cadre = () => container.querySelector('[data-vgp-sortie="5"] [data-vgp-encadre-sortie]')!;
+  const valeur = (champ: string) => cadre().querySelector(`[data-vgp-date-valeur="${champ}"]`)?.textContent;
+  const champ = (c: string) => cadre().querySelector(`[data-vgp-date-champ="${c}"]`) as HTMLInputElement;
+  const bouton = (c: string) => cadre().querySelector(`[data-vgp-date-enregistrer="${c}"]`) as HTMLButtonElement;
+
+  it('chaque date : sa valeur, puis son champ et « Enregistrer » (inactif tant que rien n’a changé) ; la clôture en « jj/mm », les AGO en champ date', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    expect([valeur('cloture'), valeur('derniere'), valeur('prochaine')]).toEqual(['31/12', '12/05/2026', 'non connue']);
+    // l'exemple commence par « ex. » (règle de la tuile Location) ; le format est dit à l'intitulé accessible
+    expect([champ('cloture').type, champ('cloture').value, champ('cloture').placeholder, champ('cloture').getAttribute('aria-label')])
+      .toEqual(['text', '31/12', 'ex. 31/12', 'Date de clôture exercice (jj/mm)']);
+    expect([champ('derniere').type, champ('derniere').value, champ('prochaine').type, champ('prochaine').value]).toEqual(['date', '2026-05-12', 'date', '']);
+    expect(['cloture', 'derniere', 'prochaine'].map((c) => [bouton(c).textContent, bouton(c).disabled])).toEqual([['Enregistrer', true], ['Enregistrer', true], ['Enregistrer', true]]);
+    // la prochaine AGO est facultative : jamais un manque (ni orange)
+    expect(cadre().querySelector('[data-vgp-date-valeur="prochaine"]')?.className).toBe('');
+  });
+  it('saisir la prochaine AGO : le geste `vingt-date` part vers la COPROPRIÉTÉ de la ligne (jamais la ligne), puis l’écran se relit et l’affiche', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis' }));
+    const avant = lectures.length;
+    await saisir(champ('prochaine'), '2027-05-11');
+    expect(bouton('prochaine').disabled).toBe(false);
+    await act(async () => { bouton('prochaine').click(); }); await calmer();
+    expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-11' }]);
+    expect(lectures.length).toBeGreaterThan(avant);
+    expect(valeur('prochaine')).toBe('11/05/2027');
+    expect(champ('prochaine').value).toBe('2027-05-11');
+  });
+  it('la clôture « 30/06 » part telle quelle ; un refus du serveur est dit sous le champ, la saisie reste', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    reponse = { etat: 'refus', motif: 'Date de clôture illisible : le jour et le mois, par exemple 31/12.' };
+    await saisir(champ('cloture'), '30/06');
+    await act(async () => { bouton('cloture').click(); }); await calmer();
+    expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 10, champ: 'cloture', valeur: '30/06' }]);
+    expect(cadre().querySelector('[data-vgp-date-refus="cloture"]')?.textContent).toBe('Date de clôture illisible : le jour et le mois, par exemple 31/12.');
+    expect(champ('cloture').value).toBe('30/06');
   });
 });

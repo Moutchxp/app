@@ -1,0 +1,77 @@
+import type { ArreteComptes } from './arreteComptes';
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 15h48) LES TROIS DATES DE LA COPROPRIÉTÉ, SAISIES DANS LE CADRE D'UNE LIGNE DU 20 % ══════════════════════════════════════
+ *
+ * « il faut créer 2 nouvelles catégories : 1/ "date clôture exercice" […] (donc en dessous on doit pouvoir saisir ou modifier cette date, qui vient
+ * directement instruire la fiche copropriété) ; 2/ "prochaine AGO" : en dessous on doit pouvoir saisir et/ou modifier cette date qui, une fois enregistrée,
+ * vient automatiquement remonter dans la fiche de copropriété. Pour la catégorie "dernière AGO", il faut aussi faire en dessous un système de saisie ou de
+ * modification de cette date […]. ATTENTION : dès que la date de la prochaine AGO saisie est dépassée par la date du jour, cette date passe immédiatement
+ * en statut "dernière AGO", et la date qui avait avant le statut "dernière AGO" passe dans l'historique des AGO. »
+ *
+ * LA RÈGLE (point 2) : la dernière et la prochaine AGO ne sont pas STOCKÉES comme telles, elles se DÉDUISENT de l'historique des AGO officielles de la
+ * copropriété (`gestion_copropriete_ag`, en ajout seul) — dernière = la plus récente ≤ aujourd'hui, prochaine = la plus proche > aujourd'hui. Le jour où
+ * la date du jour dépasse la prochaine, elle DEVIENT la dernière, et l'ancienne dernière reste dans l'historique : sans traitement de nuit.
+ * Saisir une date : AJOUTER une AGO à l'historique, ou CORRIGER celle qu'on remplace (une ligne qui désigne la corrigée, 481) — jamais d'effacement.
+ * PUR : l'écran et le serveur l'importent.
+ */
+
+export type ChampDateVingt = 'cloture' | 'derniere' | 'prochaine';
+export const CHAMPS_DATE_VINGT: readonly ChampDateVingt[] = ['cloture', 'derniere', 'prochaine'];
+export const LIBELLE_CHAMP_DATE: Record<ChampDateVingt, string> = {
+  cloture: 'Date de clôture exercice', derniere: 'Dernière AGO', prochaine: 'Prochaine AGO',
+};
+
+/** La dernière AGO (la plus récente ≤ aujourd'hui) et la prochaine (la plus proche > aujourd'hui) d'une liste de dates officielles AAAA-MM-JJ. PUR. */
+export function derniereEtProchaine(officielles: readonly string[], aujourdhui: string): { derniere: string | null; prochaine: string | null } {
+  const tri = [...new Set(officielles)].sort();
+  const passees = tri.filter((d) => d <= aujourdhui);
+  return { derniere: passees.length === 0 ? null : passees[passees.length - 1], prochaine: tri.find((d) => d > aujourdhui) ?? null };
+}
+
+/** « 31/12 » (la date de clôture, jour et mois). PUR. */
+export const jourMoisFr = (a: ArreteComptes | null): string => (a === null ? '' : `${String(a.jour).padStart(2, '0')}/${String(a.mois).padStart(2, '0')}`);
+
+/** La saisie « jj/mm » de la clôture (« 31/12 », « 31.12 », « 31-12 », « 3 1 » non) : jour et mois, `null` si illisible. Le contrôle du jour réel est au serveur. PUR. */
+export function lireJourMois(brut: unknown): { jour: number; mois: number } | null {
+  const m = /^\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*$/.exec(typeof brut === 'string' ? brut : '');
+  if (m === null) return null;
+  const jour = Number(m[1]); const mois = Number(m[2]);
+  return jour >= 1 && jour <= 31 && mois >= 1 && mois <= 12 ? { jour, mois } : null;
+}
+
+const dateValide = (d: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = new Date(`${d}T12:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+};
+const fr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+
+/**
+ * Une date d'AGO saisie (champ date, AAAA-MM-JJ) : la DERNIÈRE est tenue (≤ aujourd'hui), la PROCHAINE est à venir (> aujourd'hui) — sinon on dit
+ * où la saisir. PUR.
+ */
+export function verifierDateAgo(champ: 'derniere' | 'prochaine', brut: unknown, aujourdhui: string): { ok: true; date: string } | { ok: false; motif: string } {
+  const d = typeof brut === 'string' ? brut.trim() : '';
+  if (!dateValide(d)) return { ok: false, motif: 'Date illisible : choisissez le jour, le mois et l’année.' };
+  if (d < '1990-01-01' || d > '2100-12-31') return { ok: false, motif: 'Date hors des limites : vérifiez l’année.' };
+  if (champ === 'derniere' && d > aujourdhui) return { ok: false, motif: `Le ${fr(d)} n’est pas encore passé : une AGO à venir se saisit en « Prochaine AGO ».` };
+  if (champ === 'prochaine' && d <= aujourdhui) return { ok: false, motif: `Le ${fr(d)} est passé (ou aujourd’hui) : une AGO tenue se saisit en « Dernière AGO ».` };
+  return { ok: true, date: d };
+}
+
+/**
+ * AJOUTER ou CORRIGER (Arno : « saisir « prochaine AGO » = ajouter une AGO future à l'historique ; saisir/modifier « dernière AGO » = ajouter/corriger
+ * l'AGO passée correspondante ») :
+ *   · rien d'enregistré → ajout ;
+ *   · la même date → rien à faire ;
+ *   · une PROCHAINE AGO déjà connue → correction (elle a été déplacée : il n'y en a jamais deux à venir par erreur) ;
+ *   · une DERNIÈRE AGO d'une année POSTÉRIEURE → ajout (une AGO de plus s'est tenue : l'ancienne dernière reste dans l'historique) ; de la même année ou
+ *     plus ancienne → correction de la dernière enregistrée. PUR.
+ */
+export function modeEcritureAgo(champ: 'derniere' | 'prochaine', nouvelle: string, actuelle: string | null): 'ajout' | 'correction' | 'identique' {
+  if (actuelle === null) return 'ajout';
+  if (nouvelle === actuelle) return 'identique';
+  if (champ === 'prochaine') return 'correction';
+  return Number(nouvelle.slice(0, 4)) > Number(actuelle.slice(0, 4)) ? 'ajout' : 'correction';
+}

@@ -137,6 +137,11 @@ export interface LigneVingtPourcent {
   /** 🔴 (Arno, 24/11/2026, 23h16) l'immeuble par lequel la fiche Copropriété s'ouvre (`null` : par le bien, `lotId`) ; et la dernière AGO tenue */
   immeuble?: string | null;
   derniereAgo?: string | null;
+  /**
+   * 🔴🔴 (Arno, 16/12/2026, 15h48) la PROCHAINE AGO de la copropriété, DÉRIVÉE de son historique comme la dernière (`vingtDates.ts`) : la plus proche
+   * strictement après aujourd'hui ; `null` : aucune connue (facultative : jamais un manque) ; absente : non lue
+   */
+  prochaineAgo?: string | null;
   /** 🔴 (Arno, 24/11/2026, 23h53) les coordonnées réduites au strict minimum (écran interne) ; absentes : non lues */
   contacts?: ContactsSortie;
   /** 🔴 (Arno, 25/11/2026) les mails RÉELLEMENT partis du module « Envoyer un mail » de cette ligne, du plus ancien au plus récent ; absents : aucun */
