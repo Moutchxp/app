@@ -1511,7 +1511,17 @@ export async function rechercher(t: TermeRecherche): Promise<IssueLecture<Result
   };
 }
 
-const contactsDe = async (sujet: 'proprietaire' | 'locataire', sujetId: number): Promise<ContactAffiche[]> => {
+/** Une ligne de `gestion_annuaire_contact` telle que les lectures des coordonnées la rendent. */
+type LigneContactLue = {
+  id: string; sorte: string; valeur: string; valeur_brute: string; absent_le: string | null;
+  libelle: string | null;
+};
+
+/**
+ * La colonne du libellé et le filtre des coordonnées archivées, selon les migrations présentes : LES MÊMES pour la fiche
+ * (`contactsDe`) et pour une lecture groupée (`contactsDesPersonnes`, 16/12/2026). Sorti de `contactsDe`, mot pour mot.
+ */
+async function lectureContacts(): Promise<{ colonneLibelle: string; modifiable: boolean }> {
   /**
    * ⚠️ LA SONDE VOYAGE AVEC LA COLONNE : sans la migration 268, `libelle_source` n'existe pas, et la NOMMER
    * ferait échouer toute la fiche. C'est la règle du module depuis le premier lot.
@@ -1536,10 +1546,38 @@ const contactsDe = async (sujet: 'proprietaire' | 'locataire', sujetId: number):
   const colonneLibelle = modifiable && avecLibelle ? 'coalesce(libelle, libelle_source)'
     : modifiable ? 'libelle'
       : avecLibelle ? 'libelle_source' : 'NULL::text';
-  const { rows } = await query<{
-    id: string; sorte: string; valeur: string; valeur_brute: string; absent_le: string | null;
-    libelle: string | null;
-  }>(
+  return { colonneLibelle, modifiable };
+}
+
+/** Une coordonnée lue, mise en forme pour l'écran : la même pour la fiche et pour une lecture groupée. Sortie de `contactsDe`, mot pour mot. PUR. */
+const versContactAffiche = (r: LigneContactLue): ContactAffiche => ({
+  id: Number(r.id),
+  sorte: r.sorte as 'telephone' | 'email',
+  valeur: r.valeur,
+  /**
+   * ══ 🔴 LOT FICHES-RETOUCHES — UN NUMÉRO LISIBLE, GROUPÉ PAR DEUX ════════════════════════════════════════
+   *
+   * L'INVARIANT D'AVANT DISAIT : « On affiche CE QUI ÉTAIT ÉCRIT : un numéro reformaté n'est plus reconnu par
+   * celui qui l'a saisi. » Il est RÉÉCRIT, et non abandonné — Arno a tranché l'autre sens : « Tout numéro
+   * affiché PAR L'APP est groupé par deux chiffres ». La crainte d'origine était qu'un reformatage rende le
+   * numéro méconnaissable ; `formaterTelephone` fait l'inverse, puisqu'il RESPECTE l'écriture d'origine
+   * (national ou international) et laisse un numéro étranger tel quel. Ce qui est reformaté, ce sont les
+   * 0659088256 collés de l'export — précisément ceux qu'on ne sait pas lire à voix haute.
+   *
+   * ⚠️ UN E-MAIL N'EST PAS TOUCHÉ : `formaterTelephone` ne s'applique qu'aux téléphones.
+   */
+  affichage: r.sorte === 'telephone'
+    ? formaterTelephone(r.valeur, r.valeur_brute)
+    : (r.valeur_brute.trim() === '' ? r.valeur : r.valeur_brute),
+  note: r.sorte === 'telephone' ? decortiquerNumero(r.valeur_brute).note : null,
+  typeAnnotation: r.sorte === 'telephone' ? decortiquerNumero(r.valeur_brute).type : null,
+  absent: r.absent_le !== null,
+  libelle: r.libelle === null || r.libelle.trim() === '' ? null : r.libelle.trim(),
+});
+
+const contactsDe = async (sujet: 'proprietaire' | 'locataire', sujetId: number): Promise<ContactAffiche[]> => {
+  const { colonneLibelle, modifiable } = await lectureContacts();
+  const { rows } = await query<LigneContactLue>(
     `SELECT id::text, sorte, valeur, valeur_brute, absent_le::text,
             ${colonneLibelle} AS libelle
        FROM gestion_annuaire_contact
@@ -1553,31 +1591,36 @@ const contactsDe = async (sujet: 'proprietaire' | 'locataire', sujetId: number):
          AUCUN ACCENT GRAVE DANS CE COMMENTAIRE : il vit DANS un litteral gabarit, qu'un seul accent grave
          terminerait — piege consigne DOUZE fois dans ce depot, et douze fois dans un commentaire. */
       ORDER BY ${modifiable ? '' : 'sorte, '}absent_le NULLS FIRST, rang, id`, [sujet, sujetId]);
-  return rows.map((r) => ({
-    id: Number(r.id),
-    sorte: r.sorte as 'telephone' | 'email',
-    valeur: r.valeur,
-    /**
-     * ══ 🔴 LOT FICHES-RETOUCHES — UN NUMÉRO LISIBLE, GROUPÉ PAR DEUX ════════════════════════════════════════
-     *
-     * L'INVARIANT D'AVANT DISAIT : « On affiche CE QUI ÉTAIT ÉCRIT : un numéro reformaté n'est plus reconnu par
-     * celui qui l'a saisi. » Il est RÉÉCRIT, et non abandonné — Arno a tranché l'autre sens : « Tout numéro
-     * affiché PAR L'APP est groupé par deux chiffres ». La crainte d'origine était qu'un reformatage rende le
-     * numéro méconnaissable ; `formaterTelephone` fait l'inverse, puisqu'il RESPECTE l'écriture d'origine
-     * (national ou international) et laisse un numéro étranger tel quel. Ce qui est reformaté, ce sont les
-     * 0659088256 collés de l'export — précisément ceux qu'on ne sait pas lire à voix haute.
-     *
-     * ⚠️ UN E-MAIL N'EST PAS TOUCHÉ : `formaterTelephone` ne s'applique qu'aux téléphones.
-     */
-    affichage: r.sorte === 'telephone'
-      ? formaterTelephone(r.valeur, r.valeur_brute)
-      : (r.valeur_brute.trim() === '' ? r.valeur : r.valeur_brute),
-    note: r.sorte === 'telephone' ? decortiquerNumero(r.valeur_brute).note : null,
-    typeAnnotation: r.sorte === 'telephone' ? decortiquerNumero(r.valeur_brute).type : null,
-    absent: r.absent_le !== null,
-    libelle: r.libelle === null || r.libelle.trim() === '' ? null : r.libelle.trim(),
-  }));
+  return rows.map(versContactAffiche);
 };
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 10h21) LES COORDONNÉES DE PLUSIEURS PERSONNES, EN UNE LECTURE ══════════════════════════════════════════════════
+ *
+ * Pour la colonne « Propriétaire » de la ligne dépliée des Compléments (« on puisse aussi y voir les coordonnées du propriétaire : téléphone et
+ * mail ») : la liste lit TOUTES ses demandes à la fois, une lecture par personne se verrait. Ce sont les coordonnées de la fiche (`contactsDe`) :
+ * mêmes colonnes et même filtre (`lectureContacts`), même ordre pour chaque personne, même mise en forme (`versContactAffiche`).
+ * 🔒 Lecture seule ; aucune requête pour une liste vide. Rend, par personne, ses coordonnées ; une personne sans coordonnée n'a pas d'entrée.
+ */
+export async function contactsDesPersonnes(
+  sujet: 'proprietaire' | 'locataire', ids: readonly number[],
+): Promise<Map<number, ContactAffiche[]>> {
+  const uniques = [...new Set(ids.filter((n) => Number.isSafeInteger(n) && n > 0))];
+  const parPersonne = new Map<number, ContactAffiche[]>();
+  if (uniques.length === 0) return parPersonne;
+  const { colonneLibelle, modifiable } = await lectureContacts();
+  const { rows } = await query<LigneContactLue & { sujet_id: string }>(
+    `SELECT id::text, sujet_id::text, sorte, valeur, valeur_brute, absent_le::text,
+            ${colonneLibelle} AS libelle
+       FROM gestion_annuaire_contact
+      WHERE sujet = $1 AND sujet_id = ANY($2::bigint[])${modifiable ? ' AND archive_le IS NULL' : ''}
+      ORDER BY sujet_id, ${modifiable ? '' : 'sorte, '}absent_le NULLS FIRST, rang, id`, [sujet, uniques]);
+  for (const r of rows) {
+    const k = Number(r.sujet_id);
+    parPersonne.set(k, [...(parPersonne.get(k) ?? []), versContactAffiche(r)]);
+  }
+  return parPersonne;
+}
 
 /**
  * ══ 🔴🔴 LES PERSONNES D'UNE CARTE, DANS L'ORDRE, AVEC LEURS COORDONNÉES ══════════════════════════════════════
@@ -1693,15 +1736,30 @@ async function personnesDe(
  * propriétaire n'a pas d'entrée.
  */
 export async function nomsProprietairesDesBiens(lotIds: readonly number[]): Promise<Map<number, string[]>> {
-  const ids = [...new Set(lotIds.filter((n) => Number.isSafeInteger(n) && n > 0))];
   const parBien = new Map<number, string[]>();
+  for (const [k, personnes] of await proprietairesDesBiens(lotIds)) {
+    const noms = personnes.map((p) => p.nom).filter((nom) => nom !== '');
+    if (noms.length > 0) parBien.set(k, noms);
+  }
+  return parBien;
+}
+
+/**
+ * 🔴🔴 (Arno, 16/12/2026, 10h21) LA LECTURE DE `nomsProprietairesDesBiens`, AVEC L'IDENTIFIANT DE CHAQUE PERSONNE : la colonne « Propriétaire » de
+ * la ligne dépliée des Compléments y lit les mêmes personnes que la fiche du bien, dans le même ordre, pour montrer leurs coordonnées. Une seule
+ * requête (rien pour une liste vide) ; par bien, les personnes dans l'ordre, nom rogné (vide s'il manque) ; un bien sans propriétaire n'a pas
+ * d'entrée. Les noms seuls (tableau des préavis) passent par `nomsProprietairesDesBiens`, qui écarte les noms vides comme avant.
+ */
+export async function proprietairesDesBiens(lotIds: readonly number[]): Promise<Map<number, { id: number; nom: string }[]>> {
+  const ids = [...new Set(lotIds.filter((n) => Number.isSafeInteger(n) && n > 0))];
+  const parBien = new Map<number, { id: number; nom: string }[]>();
   if (ids.length === 0) return parBien;
   const modifiable = await annuaireModifiableDisponible();
   /* Le rang des personnes n'existe qu'avec la migration 278, comme dans personnesDe (0::int sinon : un entier nu serait lu comme une
      position de colonne dans le ORDER BY). */
   const rangTri = modifiable ? 'pe.rang' : '0::int';
-  const { rows } = await query<{ lot_id: string; nom: string | null }>(
-    `SELECT x.lot_id::text, pe.nom_complet AS nom
+  const { rows } = await query<{ lot_id: string; id: string; nom: string | null }>(
+    `SELECT x.lot_id::text, pe.id::text AS id, pe.nom_complet AS nom
        FROM (SELECT lo.id AS lot_id, lo.proprietaire_id FROM gestion_annuaire_lot lo
               WHERE lo.id = ANY($1::bigint[]) AND lo.proprietaire_id IS NOT NULL
              ${modifiable ? `UNION
@@ -1716,10 +1774,8 @@ export async function nomsProprietairesDesBiens(lotIds: readonly number[]): Prom
                pe.nom, pe.id`,
     [ids]);
   for (const r of rows) {
-    const nom = (r.nom ?? '').trim();
-    if (nom === '') continue;
     const k = Number(r.lot_id);
-    parBien.set(k, [...(parBien.get(k) ?? []), nom]);
+    parBien.set(k, [...(parBien.get(k) ?? []), { id: Number(r.id), nom: (r.nom ?? '').trim() }]);
   }
   return parBien;
 }

@@ -25,6 +25,7 @@ import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDeci
 import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
 import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre } from './RetourEnregistre';
 import { raisonNonVidable, texteSaisie } from '../../../../lib/location/complement/vider';
+import { AvecEcritureGestion, ColonneProprietaires, CSS_PROPRIETAIRES_DEMANDE } from './ProprietairesDemande';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
@@ -115,7 +116,17 @@ async function geste(corps: Record<string, unknown>, propre = false): Promise<st
   } catch { return 'Le serveur n’a pas répondu : rien n’a été modifié.'; }
 }
 
-export function SuiviComplements() {
+/**
+ * `droitGestion` (Arno, 16/12/2026, 10h21) : le compte a AUSSI le droit Gestion — l'e-mail du propriétaire (colonne « Propriétaire » de la ligne
+ * dépliée) ouvre alors la rédaction d'un mail depuis gestion@, le module de la fiche du bien. Sans lui (défaut), le contexte d'écriture n'est pas lu
+ * (sa route le refuserait) et l'e-mail est un lien mailto: simple ; le reste de l'écran est identique.
+ */
+export function SuiviComplements({ droitGestion = false }: { droitGestion?: boolean }) {
+  const ecran = <EcranSuiviComplements />;
+  return droitGestion ? <AvecEcritureGestion>{ecran}</AvecEcritureGestion> : ecran;
+}
+
+function EcranSuiviComplements() {
   // 🔴🔴 (Arno, 15/12/2026, après-midi) « dès que je tape une lettre, je dois recliquer dans le champ de saisie et aucun filtre ne s'applique » — CE QU'IL Y
   //    AVAIT : chaque lettre relisait la liste au serveur ; pendant la lecture, la liste ET le champ disparaissaient (le focus perdu). Désormais la liste est
   //    lue UNE fois et filtrée sur place, à chaque lettre : le champ ne quitte jamais l'écran.
@@ -183,7 +194,7 @@ export function SuiviComplements() {
     ?? ((filtre !== '' && lignes.length > 0) || (demandeDuLien !== null && lignes.some((d) => d.id === demandeDuLien)));
   return (
     <div className="loc-page loc-ample" data-suivi-complements>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE + CSS_RETOUR_ENREGISTRE}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_CHAMPS_COMPLEMENT + CSS_CHAMP_ADRESSE + CSS_SUIVI_COMPLEMENTS + CSS_COMMENTAIRES_PROPRIETAIRE + CSS_CONFIRMATION_SAISIE + CSS_RETOUR_ENREGISTRE + CSS_PROPRIETAIRES_DEMANDE}</style>
       <EnTeteLocation titre="Compléments propriétaires"
         sous="Les demandes de compléments envoyées aux propriétaires : ce qui a été demandé, reçu, relancé ; compléter, relancer, arrêter ou classer." />
       {/* 🔴🔴 (Arno, 15/12/2026, après-midi) « Sollicité en cours » : les demandes EN COURS seulement (En attente, Retour partiel, Retour complet) — ni les
@@ -843,7 +854,7 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
   </>);
   return (
     <div className="cpls-detail" data-cpls-detail={d.id} data-cpls-ordre={repondu ? 'reponse' : 'sans_reponse'}>
-      <dl className="cpls-entete">
+      <dl className={`cpls-entete${(d.proprietaires ?? []).length > 0 ? ' cpls-entete--proprietaires' : ''}`}>
         <div><dt>État</dt><dd>{LIBELLE_STATUT[d.statut]}{d.statut === 'arretee' && d.motifArret !== null ? ` (${LIBELLE_ARRET[d.motifArret] ?? d.motifArret})` : ''}
           {(d.statut === 'classee' || d.statut === 'arretee') && d.classementMotif !== null ? ` — ${d.classementMotif}` : ''}</dd></div>
         <div><dt>Demandée</dt><dd>le {quand(d.creeLe)} par {d.creePar}</dd></div>
@@ -852,6 +863,8 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
         <div><dt>Relances</dt><dd data-cpls-detail-relances>{d.relancesFaites} envoyée{d.relancesFaites > 1 ? 's' : ''} / {d.relancesMax ?? 'sans limite'} · {RYTHMES_LIBELLES.find(([v]) => v === d.rythmeJours)?.[1].toLowerCase()}
           {' · '}<PastilleRelances d={d} lieu="detail" />{etatRelances.actives && etatRelances.prochaine !== null ? ` prochaine le ${quand(etatRelances.prochaine)}` : ''}</dd></div>
         {d.lotId !== null && <div><dt>Bien</dt><dd><a href={`/admin/location/bien/${d.lotId}`}>Ouvrir la fiche du bien</a></dd></div>}
+        {/* 🔴🔴 (Arno, 16/12/2026, 10h21) « on puisse aussi y voir les coordonnées du propriétaire : téléphone et mail » — en dernière colonne du cadre */}
+        <ColonneProprietaires proprietaires={d.proprietaires ?? []} />
       </dl>
 
       {/* 🔴🔴 (Arno, 05/12/2026) ÉTAPE 1 — VALIDER LES INFORMATIONS REÇUES */}

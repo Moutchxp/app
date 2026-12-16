@@ -28,6 +28,8 @@ import { estRetiree, motifClassementValide } from './catalogue';
 import { colonneExisteMemo } from '../sondeLocation';
 import type { DepsTraitement } from './traitementRepo';
 import { piecesDesDemandes, type PieceLue } from './piecesRepo';
+import { proprietairesDesDemandes } from './proprietairesDemandeRepo';
+import type { ProprietaireSuivi } from './proprietairesDemande';
 
 export type StatutDemande = 'en_attente' | 'retour_partiel' | 'completee' | 'arretee' | 'classee';
 export interface ChampSuivi { cle: string; libelle: string; etat: string; origine: string | null; rempli_le: string | null; rempli_par: string | null;
@@ -68,6 +70,9 @@ export interface DemandeSuivi {
   nouvelleReponseLe?: string | null;
   /** 🔴🔴 (Arno, 14/12/2026) les pièces jointes du propriétaire (PV d'AG, avis de taxe foncière, attestations PNO et d'entretien) et leur rangement */
   pieces?: PieceSuivi[];
+  /** 🔴🔴 (Arno, 16/12/2026, 10h21) la colonne « Propriétaire » de la ligne dépliée : les propriétaires du bien (ceux de sa fiche) et le destinataire,
+   *  avec leurs coordonnées connues en base ; absent d'une lecture d'avant, ou si elle a échoué (la colonne ne s'affiche pas) */
+  proprietaires?: ProprietaireSuivi[];
 }
 /** Une pièce jointe telle que l'écran la montre (sa clé de stockage reste sur le serveur). */
 export type PieceSuivi = Omit<PieceLue, 'cleStockage'>;
@@ -247,6 +252,11 @@ export async function lireSuivi(recherche: string | null): Promise<{ disponible:
   // 🔴🔴 (Arno, 15/12/2026) les dates d'AGO MODIFIÉES par le propriétaire (565) : l'écart et la décision, sur leur rubrique
   const ecarts = await ecartsDesDemandes(ids).catch(() => []);
   for (const d of demandes) for (const c of d.champs) c.ecart = ecarts.find((e) => e.demandeId === d.id && e.cle === c.cle) ?? null;
+  // 🔴🔴 (Arno, 16/12/2026, 10h21) « les coordonnées du propriétaire : téléphone et mail » dans la ligne dépliée — en lectures groupées ; un échec de
+  //    cette lecture ne prive pas l'écran du reste : la colonne ne s'affiche pas
+  const proprietaires = await proprietairesDesDemandes(demandes.map((d) => ({ id: d.id, lotId: d.lotId, proprietaireId: d.proprietaireId })))
+    .catch(() => new Map<number, ProprietaireSuivi[]>());
+  for (const d of demandes) { const p = proprietaires.get(d.id); if (p !== undefined) d.proprietaires = p; }
   // 🔴🔴 (Arno, 15/12/2026, après-midi) « Complété par l'agence » : seulement une VRAIE saisie de l'agence (journalisée), ou une rubrique que la fiche règle ;
   //    sinon « Demandé » / « Non demandé » (l'état gardé en base n'est pas modifié : il est relu)
   await Promise.all(demandes.map(async (d) => {
