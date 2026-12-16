@@ -4,6 +4,39 @@ import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
 import { enregistrerArrete } from './arreteComptesRepo';
 import { entreesAg, nomAuteurAg, pvAgDisponible } from './agCoproprieteRepo';
 import { CHAMPS_DATE_VINGT, derniereEtProchaine, jourMoisFr, LIBELLE_CHAMP_DATE, lireJourMois, modeEcritureAgo, verifierDateAgo, type ChampDateVingt } from './vingtDates';
+import { colonneExisteMemo } from './sondeLocation';
+import { immeubleDeLAg } from './immeubleAg';
+import { familleDeCategorie } from './bienComplet';
+import { sqlBienDuPortefeuille } from './portefeuilleRepo';
+
+/**
+ * 🔴 (Arno, 16/12/2026, 15h48, point 4) « modifier une date ici la modifiera aussi pour l'ensemble des biens de la copropriété gérés » : pour la fenêtre,
+ * le nombre de BIENS du portefeuille (en gestion ou en location seule, présents, non sortis — `sqlBienDuPortefeuille`) de chaque copropriété, rattachés
+ * par la règle de l'AG (`immeubleDeLAg` → la clé de la copropriété ou d'une de ses adresses en cours ; une adresse secondaire l'emporte, comme
+ * `coproprieteDeCle`). Une annexe RATTACHÉE (non détachée) ne compte pas à part : elle est dans son bien. LECTURE SEULE.
+ */
+export async function biensGeresDesCoproprietes(ids: readonly number[]): Promise<Map<number, number>> {
+  const m = new Map<number, number>();
+  if (ids.length === 0) return m;
+  const { rows: cles } = await query<{ copro: string; cle: string; rang: number }>(
+    `SELECT id::text AS copro, cle_immeuble AS cle, 0 AS rang FROM gestion_copropriete WHERE id = ANY($1::bigint[])
+     UNION ALL SELECT copropriete_id::text, cle_immeuble, 1 FROM gestion_copropriete_adresse WHERE copropriete_id = ANY($1::bigint[]) AND retire_le IS NULL
+     ORDER BY 3`, [[...ids]]);
+  const coproDeCle = new Map<string, number>();
+  for (const c of cles) if ((c.cle ?? '') !== '') coproDeCle.set(c.cle, Number(c.copro));
+  const avecLien = await colonneExisteMemo('gestion_lot_annexe', 'annexe_id');
+  const avecDetache = avecLien && await colonneExisteMemo('gestion_annuaire_lot', 'annexe_detachee_le');
+  const rangee = avecLien ? `EXISTS (SELECT 1 FROM gestion_lot_annexe ax WHERE ax.annexe_id = lo.id)${avecDetache ? ' AND lo.annexe_detachee_le IS NULL' : ''}` : 'false';
+  const { rows: lots } = await query<{ immeuble: string | null; adresse: string | null; categorie: string | null; rangee: boolean }>(
+    `SELECT lo.immeuble, lo.adresse, lo.categorie, (${rangee}) AS rangee FROM gestion_annuaire_lot lo WHERE ${await sqlBienDuPortefeuille('lo')}`);
+  for (const l of lots) {
+    if (l.rangee) continue;
+    const i = immeubleDeLAg({ immeuble: l.immeuble, adresse: l.adresse, parking: familleDeCategorie(l.categorie ?? '') === 'parking' || l.categorie === 'box' });
+    const copro = i === null ? undefined : coproDeCle.get(i.cle);
+    if (copro !== undefined) m.set(copro, (m.get(copro) ?? 0) + 1);
+  }
+  return m;
+}
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026, 15h48) ENREGISTRER UNE DES TROIS DATES DEPUIS LE CADRE D'UNE LIGNE DU 20 % — SUR LA COPROPRIÉTÉ, JAMAIS SUR LA LIGNE ═══════

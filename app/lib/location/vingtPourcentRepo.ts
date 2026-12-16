@@ -16,6 +16,7 @@ import { montantsDesSorties } from './montantVingtRepo';
 import { biensLies, decomptesValides } from './complement/decompteRepo';
 import { infosADemander, type InfosADemander } from './mailVingtPourcent';
 import { derniereEtProchaine } from './vingtDates';
+import { biensGeresDesCoproprietes } from './vingtDatesRepo';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
 
 /**
@@ -111,6 +112,9 @@ export async function lireSuiviVingtPourcent(o: {
     };
   };
   const lignes: LigneVingtPourcent[] = rows.map(enLigne);
+  // 🔴 (Arno, 16/12/2026, 15h48, point 4) le nombre de biens gérés de chaque copropriété, pour la fenêtre de modification d'une date ; lecture en échec : non dit
+  const biens = await biensGeresDesCoproprietes(ids).catch(() => null);
+  if (biens !== null) for (const l of lignes) if (l.copropriete?.id != null) l.biensGeres = biens.get(l.copropriete.id) ?? 0;
   const lignesFaites = new Map(rowsFaites.map((r) => [Number(r.id), enLigne(r)]));
   // 🔴 (Arno, 24/11/2026, 23h53) les coordonnées des locataires et des propriétaires, au strict minimum (écran interne, rien n'est envoyé)
   const contacts = await contactsDesSorties([...rows, ...rowsFaites].map((r) => ({ sortieId: Number(r.id), lotId: Number(r.lot_id) }))).catch(() => new Map<number, ContactsSortie>());

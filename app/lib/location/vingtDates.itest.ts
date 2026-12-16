@@ -4,7 +4,9 @@ import { ouvrirEssaiAnnule, type EssaiAnnule } from '../db/essaiAnnule';
 import { entreesAg } from './agCoproprieteRepo';
 import { lireArrete } from './arreteComptesRepo';
 import { derniereEtProchaine } from './vingtDates';
-import { enregistrerDateVingt } from './vingtDatesRepo';
+import { biensGeresDesCoproprietes, enregistrerDateVingt } from './vingtDatesRepo';
+import { creerBienComplet, creerProprietaires } from './creationBienRepo';
+import { cleImmeuble } from '../gestion/syndics';
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026, 15h48) LES TROIS DATES DU CADRE D'UNE LIGNE DU 20 %, SUR LE VRAI SCHÉMA — TRANSACTION ANNULÉE ═══════════════════════════════
@@ -73,5 +75,21 @@ describe('les trois dates, écrites sur la copropriété (base de recette, trans
       { action: 'copropriete_ago_prochaine', avant: null, apres: fr(prochaine) },
       { action: 'copropriete_ago_prochaine', avant: fr(prochaine), apres: fr(deplacee) },
     ]);
+  });
+
+  it('🔴 point 4 — « ses N biens gérés » : un vrai « Nouveau bien » à l’adresse de la copropriété (un logement et sa cave) compte pour UN bien', async () => {
+    const S = Date.now().toString(36);
+    const adresse = `12 rue _TEST VINGT DATES ${S}`;
+    const { rows: [c] } = await query<{ id: string }>(
+      'INSERT INTO gestion_copropriete (cle_immeuble, libelle, cree_par_libelle) VALUES ($1, $2, $3) RETURNING id::text', [cleImmeuble(adresse), adresse, AUTEUR.libelle]);
+    const id = Number(c.id);
+    expect((await biensGeresDesCoproprietes([id])).get(id) ?? 0).toBe(0);
+    const p = await creerProprietaires({ enGestion: false, numeroMandatTransaction: 'MT itest', origine: { origine: 'inconnue' }, cartes: [{ nom: `_TEST VINGT DATES Proprio ${S}`, civilite: 'M.',
+      coordonnees: [{ sorte: 'telephone' as const, valeur: '06 51 51 51 51', libelle: 'Mobile' }, { sorte: 'email' as const, valeur: `vingt.dates.${S}@exemple.test`, libelle: 'E-mail' }] }] }, AUTEUR);
+    if (p.etat !== 'ok') throw new Error(JSON.stringify(p));
+    const b = await creerBienComplet({ proprietaireIds: [p.data.ids[0]!], logement: { adresse, codePostal: '92400', commune: 'Courbevoie', famille: 'logement',
+      typeLogement: 'studio', adresseSaisie: { nature: 'hors_liste', horsListeConfirme: true } }, annexes: [{ categorie: 'cave', porte: '7' }] }, AUTEUR);
+    if (b.etat !== 'ok') throw new Error(JSON.stringify(b));
+    expect((await biensGeresDesCoproprietes([id])).get(id)).toBe(1);
   });
 });

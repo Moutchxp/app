@@ -16,7 +16,8 @@ import {
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
-import { exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, type ChampDateVingt } from '../../../../lib/location/vingtDates';
+import { exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, MOT_CREER_COPRO_DABORD, phraseModificationCopro, type ChampDateVingt } from '../../../../lib/location/vingtDates';
+import { createPortal } from 'react-dom';
 import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
   sousCategoriesOuvertesPourRecherche, type BlocSousCategorie, type SousCategorieManquantes } from '../../../../lib/location/vingtSousCategories';
 
@@ -614,30 +615,64 @@ function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ:
   const [saisie, setSaisie] = useState(actuelle);
   const [refus, setRefus] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [confirmer, setConfirmer] = useState(false);
+  const titreId = useId();
   // la ligne relue (après un enregistrement ici ou sur une autre ligne de la même copropriété) : le champ reprend la valeur enregistrée
   useEffect(() => { setSaisie(actuelle); setRefus(null); }, [actuelle]);
+  // la fenêtre se ferme à Échap comme « Revenir » (la saisie reste)
+  useEffect(() => {
+    if (!confirmer) return undefined;
+    const clavier = (e: KeyboardEvent): void => { if (e.key === 'Escape' && !envoi) { e.stopPropagation(); setConfirmer(false); } };
+    window.addEventListener('keydown', clavier);
+    return () => window.removeEventListener('keydown', clavier);
+  }, [confirmer, envoi]);
   const libelle = LIBELLE_CHAMP_DATE[champ];
-  const enregistrer = async (): Promise<void> => {
+  // 🔴 (Arno, 16/12/2026, point 5) un bien SANS copropriété : les champs restent visibles, INACTIFS, et disent quoi faire d'abord (« Créer la copropriété »,
+  //    sur la ligne, reste le chemin ; aucune copropriété n'est créée d'office)
+  const sansCopro = l.copropriete === null || l.copropriete.id === null;
+  const envoyer = async (confirme: boolean): Promise<void> => {
     setEnvoi(true); setRefus(null);
-    const motif = await geste({ action: 'vingt-date', coproprieteId: l.copropriete?.id ?? null, champ, valeur: saisie.trim() });
+    const motif = await geste({ action: 'vingt-date', coproprieteId: l.copropriete?.id ?? null, champ, valeur: saisie.trim(), ...(confirme ? { confirme: true } : {}) });
     setEnvoi(false);
+    setConfirmer(false);
     if (motif !== null) { setRefus(motif); return; }
+    // 🔴 (Arno, 16/12/2026, point 6) l'écran se relit : la ligne change de catégorie, les compteurs suivent, sans recharger la page
     onRelire?.();
   };
+  // 🔴🔴 (Arno, 16/12/2026, point 4) une date DÉJÀ enregistrée : la fenêtre d'abord ; une première saisie (date vide) part sans fenêtre
+  const enregistrer = (): void => { if (actuelle !== '') setConfirmer(true); else void envoyer(false); };
+  const dite = (x: string): string => (x === '' ? '' : champ === 'cloture' ? x : dateFr(x));
+  const fenetre = confirmer && createPortal(
+    <div className="vgp-voile vgp-voile--confirmation" data-vgp-date-fenetre={champ}>
+      <div className="vgp-boite vgp-boite--confirmation" role="alertdialog" aria-modal="true" aria-labelledby={titreId}>
+        <h2 id={titreId} className="vgp-titre">Modifier la date de la copropriété ?</h2>
+        <p className="vgp-aide" data-vgp-date-fenetre-texte>{phraseModificationCopro(l.copropriete?.nom ?? l.copropriete?.libelle ?? '', l.biensGeres)}</p>
+        <p className="vgp-aide" data-vgp-date-fenetre-recap>{libelle} : {dite(actuelle)} → {dite(saisie.trim())}</p>
+        <div className="vgp-actions">
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => setConfirmer(false)} disabled={envoi} data-vgp-date-revenir autoFocus>Revenir</button>
+          <button type="button" className="svv-btn svv-btn-primary gst-btn" onClick={() => { void envoyer(true); }} disabled={envoi} data-vgp-date-valider>
+            {envoi ? 'Enregistrement…' : 'Valider'}</button>
+        </div>
+      </div>
+    </div>, hoteDeLaFenetre());
   return (
-    <span className="vgp-date-copro" data-vgp-date-copro={champ}>
+    <div className="vgp-date-copro" data-vgp-date-copro={champ}>
       <span className={manque ? 'vgp-orange' : undefined} data-vgp-date-valeur={champ}>{valeur}</span>
       <span className="vgp-date-saisie">
         {champ === 'cloture'
-          ? <input type="text" inputMode="numeric" placeholder="ex. 31/12" maxLength={5} value={saisie} disabled={envoi} aria-label={`${libelle} (jj/mm)`}
+          ? <input type="text" inputMode="numeric" placeholder="ex. 31/12" maxLength={5} value={saisie} disabled={envoi || sansCopro} aria-label={`${libelle} (jj/mm)`}
               onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />
-          : <input type="date" value={saisie} disabled={envoi} aria-label={libelle} onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />}
-        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { void enregistrer(); }}
-          disabled={envoi || saisie.trim() === '' || saisie.trim() === actuelle} data-vgp-date-enregistrer={champ}>Enregistrer</button>
+          : <input type="date" value={saisie} disabled={envoi || sansCopro} aria-label={libelle} onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />}
+        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={enregistrer}
+          disabled={envoi || sansCopro || saisie.trim() === '' || saisie.trim() === actuelle} data-vgp-date-enregistrer={champ}>Enregistrer</button>
       </span>
+      {sansCopro && <span className="loc-muet" data-vgp-date-sans-copro={champ}>{MOT_CREER_COPRO_DABORD}</span>}
       {refus !== null && <span className="cp-refus" role="alert" data-vgp-date-refus={champ}>{refus}</span>}
-    </span>);
+      {fenetre}
+    </div>);
 }
+/** La fenêtre de confirmation s'ouvre au niveau de l'écran (elle couvre tout, et garde le thème clair / sombre de l'administration). */
+const hoteDeLaFenetre = (): HTMLElement => document.querySelector<HTMLElement>('.svv-adm-root') ?? document.body;
 
 /**
  * 🔴🔴 Arno (30/11/2026, 20h42) — « harmoniser les lignes de la catégorie "date/copropriété manquante" sur le modèle des autres catégories » : ce que la
@@ -682,8 +717,9 @@ function CorpsDeLaLigne({ l, deplie, ouvertInitial, dansUnBloc = false }: { l: L
       <div><dt>Date de clôture exercice</dt><dd data-vgp-cloture>
         <DateCopro l={l} champ="cloture" manque={l.arrete === null && dansUnBloc}
           valeur={l.arrete !== null ? jourMoisFr(l.arrete) : l.copropriete === null ? MOT_SANS_COPROPRIETE : 'non renseignée'} /></dd></div>
-      <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago className={!l.derniereAgo && dansUnBloc ? 'vgp-orange' : undefined}>
-        <DateCopro l={l} champ="derniere" manque={false} valeur={derniereAgoDite(l)} /></dd></div>
+      {/* le manque en orange sur la VALEUR seule (avant : toute la cellule, qui ne portait que le texte — elle porte maintenant sa saisie) */}
+      <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago>
+        <DateCopro l={l} champ="derniere" manque={!l.derniereAgo && dansUnBloc} valeur={derniereAgoDite(l)} /></dd></div>
       {/* la prochaine AGO est FACULTATIVE (« si elle est connue ») : jamais un manque, jamais en orange */}
       <div><dt>Prochaine AGO</dt><dd data-vgp-prochaine-ago>
         <DateCopro l={l} champ="prochaine" manque={false}

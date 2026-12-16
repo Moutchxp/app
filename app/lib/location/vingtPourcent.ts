@@ -142,6 +142,8 @@ export interface LigneVingtPourcent {
    * strictement après aujourd'hui ; `null` : aucune connue (facultative : jamais un manque) ; absente : non lue
    */
   prochaineAgo?: string | null;
+  /** 🔴 (Arno, 16/12/2026, 15h48, point 4) les biens gérés de la copropriété (« la modifier ici la modifie aussi pour ses N biens gérés ») ; absent : non lu */
+  biensGeres?: number | null;
   /** 🔴 (Arno, 24/11/2026, 23h53) les coordonnées réduites au strict minimum (écran interne) ; absentes : non lues */
   contacts?: ContactsSortie;
   /** 🔴 (Arno, 25/11/2026) les mails RÉELLEMENT partis du module « Envoyer un mail » de cette ligne, du plus ancien au plus récent ; absents : aucun */

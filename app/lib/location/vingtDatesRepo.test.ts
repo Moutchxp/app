@@ -14,10 +14,16 @@ const q = vi.fn(async (sql: string, params: unknown[] = []) => {
   if (s.startsWith('INSERT')) { ecrits.push({ sql: s, params }); return { rows: [] }; }
   return { rows: [] };
 });
+let clesLues: { copro: string; cle: string; rang: number }[] = [];
+let lotsLus: { immeuble: string | null; adresse: string | null; categorie: string | null; rangee: boolean }[] = [];
 vi.mock('../db/client', () => ({
-  query: vi.fn(async (sql: string) => (sql.includes('AS j') ? { rows: [{ j: '2026-12-16' }] } : { rows: [] })),
+  query: vi.fn(async (sql: string) => (sql.includes('AS j') ? { rows: [{ j: '2026-12-16' }] }
+    : sql.includes('FROM gestion_copropriete WHERE id = ANY') ? { rows: clesLues }
+      : sql.includes('FROM gestion_annuaire_lot lo WHERE') ? { rows: lotsLus } : { rows: [] })),
   withTransaction: vi.fn(async (f: (x: typeof q) => Promise<unknown>) => f(q)),
 }));
+vi.mock('./portefeuilleRepo', () => ({ sqlBienDuPortefeuille: async () => 'TRUE' }));
+vi.mock('./sondeLocation', () => ({ colonneExisteMemo: async () => true }));
 vi.mock('./agCoproprieteRepo', () => ({
   entreesAg: vi.fn(async () => entrees),
   nomAuteurAg: vi.fn(async () => 'Arnaud JOREL'),
@@ -26,7 +32,7 @@ vi.mock('./agCoproprieteRepo', () => ({
 const arrete = vi.fn();
 vi.mock('./arreteComptesRepo', () => ({ enregistrerArrete: (...a: unknown[]) => arrete(...a) }));
 
-import { enregistrerDateVingt } from './vingtDatesRepo';
+import { biensGeresDesCoproprietes, enregistrerDateVingt } from './vingtDatesRepo';
 
 const AUTEUR = { id: 2, libelle: 'a.jorel' } as never;
 const E = (id: number, date: string, o: Partial<(typeof entrees)[number]> = {}) => ({ id, statut: 'officielle', date, nature: 'ago', type: date <= '2026-12-16' ? 'derniere' : 'prochaine', ...o });
@@ -94,5 +100,22 @@ describe('la dernière et la prochaine AGO : l’historique de la copropriété'
     ecrits.length = 0; copro = null;
     expect(await enregistrerDateVingt({ coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-11' }, AUTEUR)).toEqual({ etat: 'refus', motif: 'Cette copropriété n’existe plus : rechargez la page.' });
     expect(ecrits).toEqual([]);
+  });
+});
+
+/** 🔴 (Arno, 16/12/2026, point 4) « ses N biens gérés » : les biens du portefeuille de chaque copropriété, par la règle de l'AG. */
+describe('les biens gérés de chaque copropriété', () => {
+  it('un bien par lot rattaché à une clé de la copropriété (principale ou adresse en cours, la secondaire l’emporte) ; l’annexe rattachée ne compte pas à part', async () => {
+    clesLues = [{ copro: '10', cle: '1 rue a', rang: 0 }, { copro: '20', cle: '2 rue b', rang: 0 }, { copro: '10', cle: '2 bis rue b', rang: 1 }, { copro: '20', cle: '1 rue a', rang: 1 }];
+    lotsLus = [
+      { immeuble: null, adresse: '1 rue A', categorie: 'logement', rangee: false }, // « 1 rue a » : adresse SECONDAIRE de 20 → 20
+      { immeuble: null, adresse: '1 rue A', categorie: 'cave', rangee: true }, // l'annexe rattachée : dans son bien
+      { immeuble: '2 bis rue B', adresse: 'ailleurs', categorie: 'logement', rangee: false }, // l'immeuble d'abord : 10
+      { immeuble: null, adresse: '2 rue B', categorie: 'parking', rangee: false }, // un parking sans immeuble n'a pas d'immeuble d'AG
+      { immeuble: null, adresse: '9 rue Z', categorie: 'logement', rangee: false }, // une autre copropriété : ignoré
+    ];
+    const m = await biensGeresDesCoproprietes([10, 20]);
+    expect([...m.entries()].sort()).toEqual([[10, 1], [20, 1]]);
+    expect(await biensGeresDesCoproprietes([])).toEqual(new Map());
   });
 });

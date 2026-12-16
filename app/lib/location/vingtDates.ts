@@ -78,6 +78,19 @@ export function modeEcritureAgo(champ: 'derniere' | 'prochaine', nouvelle: strin
 }
 
 /**
+ * 🔴🔴 (Arno, 16/12/2026, 15h48, point 4) « Si une date déjà saisie est modifiée, il faut afficher une modale expliquant que modifier une date ici la modifiera
+ * aussi pour l'ensemble des biens de la copropriété gérés, demander une nouvelle validation, ou permettre de revenir en arrière. » La phrase de la fenêtre :
+ * « Cette date est celle de la copropriété « X » : la modifier ici la modifie aussi pour ses 4 biens gérés. » (un seul : « pour son bien géré » ; le nombre
+ * non lu : « pour tous ses biens gérés »). PUR.
+ */
+export function phraseModificationCopro(nom: string, biens: number | null | undefined): string {
+  const pour = biens === null || biens === undefined || biens < 1 ? 'pour tous ses biens gérés' : biens === 1 ? 'pour son bien géré' : `pour ses ${biens} biens gérés`;
+  return `Cette date est celle de la copropriété « ${nom} » : la modifier ici la modifie aussi ${pour}.`;
+}
+/** 🔴 (Arno, 16/12/2026, point 5) un bien sans copropriété : les champs sont là, inactifs, et disent quoi faire d'abord. */
+export const MOT_CREER_COPRO_DABORD = 'Créez d’abord la copropriété';
+
+/**
  * ══ 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) EXERCICE CONCERNÉ — calculé, jamais saisi ═══════════════════════════════════════════════════════════════════
  * « La catégorie "exercice concerné" affiche la date de la future AGO qui concernera la restitution des 20 % […] L'AGO concernée par la restitution des
  * 20 % est la dernière qui inclut le dernier jour de présence du locataire dans son exercice. » Fin d'exercice E = la première date de clôture ≥ la date de

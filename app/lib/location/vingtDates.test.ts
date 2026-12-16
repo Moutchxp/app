@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { derniereEtProchaine, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, verifierDateAgo } from './vingtDates';
+import { derniereEtProchaine, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, phraseModificationCopro, verifierDateAgo } from './vingtDates';
 import { categorieVingt, suiviVingtPourcent } from './vingtPourcent';
 import type { ArreteComptes } from './arreteComptes';
 
@@ -42,6 +42,15 @@ describe('les saisies', () => {
     expect(verifierDateAgo('prochaine', '2027-02-30', '2026-12-16').ok).toBe(false);
     expect(verifierDateAgo('derniere', '', '2026-12-16').ok).toBe(false);
     expect(verifierDateAgo('derniere', '1890-01-01', '2026-12-16').ok).toBe(false);
+  });
+});
+
+describe('🔴 point 4 — la phrase de la fenêtre', () => {
+  it('« la modifier ici la modifie aussi pour ses N biens gérés » ; un seul : « son bien géré » ; non lu : « tous ses biens gérés »', () => {
+    expect(phraseModificationCopro('Résidence Les Acacias', 4)).toBe('Cette date est celle de la copropriété « Résidence Les Acacias » : la modifier ici la modifie aussi pour ses 4 biens gérés.');
+    expect(phraseModificationCopro('Copro A', 1)).toBe('Cette date est celle de la copropriété « Copro A » : la modifier ici la modifie aussi pour son bien géré.');
+    expect(phraseModificationCopro('Copro A', null)).toBe('Cette date est celle de la copropriété « Copro A » : la modifier ici la modifie aussi pour tous ses biens gérés.');
+    expect(phraseModificationCopro('Copro A', 0)).toBe('Cette date est celle de la copropriété « Copro A » : la modifier ici la modifie aussi pour tous ses biens gérés.');
   });
 });
 
