@@ -143,7 +143,8 @@ describe('point 3 — l’écran « 20 % à restituer »', () => {
     const a = container.querySelector('[data-vgp-sortie="5"]')!;
     expect(a.textContent).toContain('1 rue A, 92800 Puteaux');
     // 🔴 (Arno, 24/11/2026, 23h16) deux lignes + détail : l'arrêté a sa rubrique dans le détail ; l'AGO est sur la ligne, en court
-    expect(a.querySelector('[data-vgp-exercice]')?.textContent).toBe('Exercice clos le 31/12/2026');
+    // 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) l'exercice ET l'AGO qui concerne la restitution (projetée : « estimée »)
+    expect(a.querySelector('[data-vgp-exercice]')?.textContent).toBe('Exercice clos le 31/12/2026 → AGO du 25/03/2027 (estimée)');
     expect(a.querySelector('[data-vgp-arrete]')).toBeNull(); // 🔴 (25/11/2026) rubrique retirée : doublon de « Exercice clos le … »
     expect(a.querySelector('[data-vgp-ago]')?.textContent).toBe('AGO vers mars 2027 (projetée)');
     // 🔴 (Arno, 24/11/2026, 23h40) la date limite et son compte à rebours sur la 3e ligne ; le détail ne les répète plus
@@ -1399,8 +1400,9 @@ describe('🔴 Arno (25/11/2026) — « Arrêté des comptes » retiré du déta
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const a = container.querySelector('[data-vgp-sortie="5"] [data-vgp-detail]')!;
     expect([...a.querySelectorAll('dt')].map((x) => x.textContent)).not.toContain('Arrêté des comptes');
-    expect(a.querySelector('[data-vgp-exercice]')?.textContent).toBe('Exercice clos le 31/12/2026');
-    expect(container.querySelector('[data-vgp-sortie="7"] [data-vgp-exercice]')?.textContent).toBe('Exercice inconnu (date d’arrêté des comptes manquante)');
+    // 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) « Exercice clos le 31/12/2026 → AGO du … » ; la clôture inconnue : « (date de clôture manquante) »
+    expect(a.querySelector('[data-vgp-exercice]')?.textContent).toBe('Exercice clos le 31/12/2026 → AGO du 25/03/2027 (estimée)');
+    expect(container.querySelector('[data-vgp-sortie="7"] [data-vgp-exercice]')?.textContent).toBe('Exercice inconnu (date de clôture manquante)');
     expect(container.querySelectorAll('[data-vgp-arrete]')).toHaveLength(0);
   });
 });

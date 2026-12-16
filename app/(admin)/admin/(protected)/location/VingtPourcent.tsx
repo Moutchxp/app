@@ -16,7 +16,7 @@ import {
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
-import { jourMoisFr, LIBELLE_CHAMP_DATE, type ChampDateVingt } from '../../../../lib/location/vingtDates';
+import { exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, type ChampDateVingt } from '../../../../lib/location/vingtDates';
 import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
   sousCategoriesOuvertesPourRecherche, type BlocSousCategorie, type SousCategorieManquantes } from '../../../../lib/location/vingtSousCategories';
 
@@ -646,7 +646,9 @@ function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ:
 export const MOT_SANS_COPROPRIETE = 'À renseigner — aucune copropriété';
 export const MOT_SANS_AGO_OFFICIELLE = 'Aucune AGO officielle';
 export function exerciceDit(l: Pick<LigneVingtPourcent, 'copropriete' | 'suivi'>): string {
-  return l.copropriete === null && l.suivi.exercice === null ? MOT_SANS_COPROPRIETE : libelleExercice(l.suivi.exercice);
+  // 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) « Exercice clos le 31/12/2026 → AGO du 12/05/2027 » : l'exercice ET l'AGO qui concerne la restitution (celle qui
+  //    range la ligne dans sa catégorie) ; avant : « Exercice clos le 31/12/2026 » seul
+  return l.copropriete === null && l.suivi.exercice === null ? MOT_SANS_COPROPRIETE : exerciceEtAgo(l.suivi);
 }
 export function derniereAgoDite(l: Pick<LigneVingtPourcent, 'copropriete' | 'suivi' | 'derniereAgo'>): string {
   if (l.derniereAgo) return dateFr(l.derniereAgo);

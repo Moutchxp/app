@@ -1,4 +1,5 @@
 import type { ArreteComptes } from './arreteComptes';
+import type { SuiviVingt } from './vingtPourcent';
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026, 15h48) LES TROIS DATES DE LA COPROPRIÉTÉ, SAISIES DANS LE CADRE D'UNE LIGNE DU 20 % ══════════════════════════════════════
@@ -74,4 +75,20 @@ export function modeEcritureAgo(champ: 'derniere' | 'prochaine', nouvelle: strin
   if (nouvelle === actuelle) return 'identique';
   if (champ === 'prochaine') return 'correction';
   return Number(nouvelle.slice(0, 4)) > Number(actuelle.slice(0, 4)) ? 'ajout' : 'correction';
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) EXERCICE CONCERNÉ — calculé, jamais saisi ═══════════════════════════════════════════════════════════════════
+ * « La catégorie "exercice concerné" affiche la date de la future AGO qui concernera la restitution des 20 % […] L'AGO concernée par la restitution des
+ * 20 % est la dernière qui inclut le dernier jour de présence du locataire dans son exercice. » Fin d'exercice E = la première date de clôture ≥ la date de
+ * sortie (`clotureExercice`) ; AGO concernée = la première AGO de l'historique après E, sinon la date projetée existante (`agoApres`) — celle-là même qui
+ * range la ligne dans sa catégorie (`suiviVingtPourcent` → `categorieVingt`). Le cadre l'écrit :
+ *   « Exercice clos le 31/12/2026 → AGO du 12/05/2027 » ; projetée : « … (estimée) » ; aucune AGO connue : « … → AGO inconnue » ;
+ *   clôture inconnue : « Exercice inconnu (date de clôture manquante) ». PUR.
+ */
+export function exerciceEtAgo(s: SuiviVingt): string {
+  if (s.exercice === null) return 'Exercice inconnu (date de clôture manquante)';
+  const e = `Exercice clos le ${fr(s.exercice)}`;
+  if (s.etat !== 'ok') return `${e} → AGO inconnue`;
+  return `${e} → AGO du ${fr(s.ago.date)}${s.ago.statut === 'projetee' ? ' (estimée)' : ''}`;
 }

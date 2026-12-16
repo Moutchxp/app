@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { derniereEtProchaine, jourMoisFr, lireJourMois, modeEcritureAgo, verifierDateAgo } from './vingtDates';
+import { derniereEtProchaine, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, verifierDateAgo } from './vingtDates';
+import { categorieVingt, suiviVingtPourcent } from './vingtPourcent';
+import type { ArreteComptes } from './arreteComptes';
 
 /**
  * 🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la copropriété dans le cadre d'une ligne du 20 % ; la dernière et la prochaine AGO DÉDUITES de
@@ -55,5 +57,60 @@ describe('ajouter ou corriger (« jamais d’effacement »)', () => {
     expect(modeEcritureAgo('derniere', '2026-05-12', '2025-05-13')).toBe('ajout');
     expect(modeEcritureAgo('derniere', '2026-05-19', '2026-05-12')).toBe('correction');
     expect(modeEcritureAgo('derniere', '2024-05-14', '2026-05-12')).toBe('correction');
+  });
+});
+
+/**
+ * 🔴🔴 Arno (16/12/2026, 15h48) — POINT 3, EXERCICE CONCERNÉ : « un locataire qui quitte l'appartement le 10 décembre avec des comptes de copropriété clos au
+ * 31 décembre se verra restituer ses 20 % à la prochaine AGO ; si ce même locataire quitte le 10 janvier pour la même date de clôture, l'AGO qui comptera ne
+ * sera pas la prochaine mais celle d'après. » E = la première clôture ≥ la sortie ; AGO concernée = la première AGO après E — celle qui range la ligne.
+ */
+describe('point 3 — l’exercice concerné et l’AGO qui compte pour la restitution', () => {
+  const DEC: ArreteComptes = { jour: 31, mois: 12 };
+  const HISTO = ['2025-05-13', '2026-05-12', '2027-05-11']; // la prochaine AGO : 11/05/2027
+  const suivi = (dateSortie: string, aujourdhui: string, o: { arrete?: ArreteComptes | null; officielles?: string[] } = {}) => suiviVingtPourcent({
+    dateSortie, valideLe: dateSortie, arrete: o.arrete === undefined ? DEC : o.arrete, officielles: o.officielles ?? HISTO, aujourdhui });
+  const ligne = (s: ReturnType<typeof suiviVingtPourcent>) => ({ suivi: s, arrete: DEC, copropriete: { id: 10, libelle: 'Copro', aRattacher: false } });
+
+  it('🔴 Arno : sortie le 10/12 (clôture 31/12) → la PROCHAINE AGO ; sortie le 10/01 → celle D’APRÈS (estimée tant qu’elle n’est pas connue)', () => {
+    const s1 = suivi('2026-12-10', '2026-12-16');
+    expect(exerciceEtAgo(s1)).toBe('Exercice clos le 31/12/2026 → AGO du 11/05/2027');
+    const s2 = suivi('2027-01-10', '2027-01-20');
+    expect(exerciceEtAgo(s2)).toBe('Exercice clos le 31/12/2027 → AGO du 11/05/2028 (estimée)');
+    // connue plus tard, l'AGO de 2028 n'est plus estimée
+    expect(exerciceEtAgo(suivi('2027-01-10', '2027-01-20', { officielles: [...HISTO, '2028-05-16'] }))).toBe('Exercice clos le 31/12/2027 → AGO du 16/05/2028');
+  });
+  it('sortie le JOUR de la clôture : cet exercice-là (le dernier jour de présence est dans l’exercice clos ce jour)', () => {
+    expect(exerciceEtAgo(suivi('2026-12-31', '2027-01-05'))).toBe('Exercice clos le 31/12/2026 → AGO du 11/05/2027');
+    expect(exerciceEtAgo(suivi('2027-01-01', '2027-01-05'))).toBe('Exercice clos le 31/12/2027 → AGO du 11/05/2028 (estimée)');
+  });
+  it('clôture au 30/06 : l’AGO de décembre qui suit la clôture ; sortie après le 30/06 → l’exercice suivant', () => {
+    const JUIN: ArreteComptes = { jour: 30, mois: 6 };
+    const AGO_DEC = ['2025-12-10', '2026-12-09'];
+    expect(exerciceEtAgo(suivi('2026-03-10', '2026-03-20', { arrete: JUIN, officielles: AGO_DEC }))).toBe('Exercice clos le 30/06/2026 → AGO du 09/12/2026');
+    expect(exerciceEtAgo(suivi('2026-08-10', '2026-08-20', { arrete: JUIN, officielles: AGO_DEC }))).toBe('Exercice clos le 30/06/2027 → AGO du 09/12/2027 (estimée)');
+  });
+  it('l’AGO concernée DÉJÀ PASSÉE : elle reste celle de l’exercice (jamais la suivante) — passé la date limite, « Alerte restitution en retard »', () => {
+    const s = suivi('2025-12-10', '2026-12-16');
+    expect(exerciceEtAgo(s)).toBe('Exercice clos le 31/12/2025 → AGO du 12/05/2026');
+    expect(categorieVingt(ligne(s), '2026-12-16')).toBe('retard');
+  });
+  it('les catégories suivent CETTE AGO : > 1 mois, < 1 mois, AGO passée, urgence, retard', () => {
+    const s = suivi('2026-12-10', '2026-12-16'); // AGO concernée : 11/05/2027, date limite 11/06/2027
+    expect(categorieVingt(ligne(s), '2026-12-16')).toBe('en_attente');
+    expect(categorieVingt(ligne(suivi('2026-12-10', '2027-04-20')), '2027-04-20')).toBe('a_preparer');
+    expect(categorieVingt(ligne(suivi('2026-12-10', '2027-05-20')), '2027-05-20')).toBe('ag_passee');
+    expect(categorieVingt(ligne(suivi('2026-12-10', '2027-06-01')), '2027-06-01')).toBe('urgence');
+    expect(categorieVingt(ligne(suivi('2026-12-10', '2027-06-12')), '2027-06-12')).toBe('retard');
+  });
+  it('sans AGO connue : « → AGO inconnue », « Dates / copropriétés manquantes » ; clôture inconnue : « Exercice inconnu (date de clôture manquante) »', () => {
+    const s = suivi('2026-12-10', '2026-12-16', { officielles: [] });
+    expect(exerciceEtAgo(s)).toBe('Exercice clos le 31/12/2026 → AGO inconnue');
+    expect(categorieVingt(ligne(s), '2026-12-16')).toBe('manquantes');
+    // 🔴 (Arno, 26/11/2026, gardé) sans clôture, la ligne garde sa catégorie sur une date PROVISOIRE (« date provisoire — arrêté manquant ») : seul le
+    //    cadre dit ce qui manque
+    const sans = suivi('2026-12-10', '2026-12-16', { arrete: null });
+    expect(exerciceEtAgo(sans)).toBe('Exercice inconnu (date de clôture manquante)');
+    expect(sans.etat === 'ok' && sans.incertaine).toBe(true);
   });
 });
