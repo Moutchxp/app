@@ -124,6 +124,46 @@ export function totalJoint(pieces: readonly { taille: number }[]): number {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   🔴🔴 (Arno, 17/12/2026) LA LIMITE DE 25 Mo, EXPLICITE SUR LA ROUTE — « fini le corps tronqué en silence »
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   CE QUI SE PASSAIT EN PRODUCTION (journal de svav-next, 6 fois du 02 au 10/12/2026) : « Request body exceeded 10 MB for
+   /api/admin/gestion/brouillons/N/pieces. Only the first 10 MB will be available unless configured ». Le proxy fait recopier chaque
+   corps de requête par Next, qui le COUPE à 10 Mo par défaut SANS refuser la requête : une pièce de 10 à 25 Mo — admise par notre règle
+   — arrivait tronquée, le formulaire ne se lisait plus, et la personne voyait « La pièce n'a pas pu être jointe », sans la cause. De son
+   côté : « parfois les mails ne partent pas ».
+   DÉSORMAIS : la limite de Next est portée à 26 Mo (`next.config.ts`, `proxyClientMaxBodySize`) — Gmail (25 Mo) plus la marge du
+   multipart — et la route tranche ELLE-MÊME, sur la taille annoncée (`Content-Length`), AVANT de lire un octet : au-delà, un refus
+   propre qui dit la taille et la limite. Un corps qui n'arrive pas en entier est dit aussi, au lieu d'un « erreur » muet. */
+
+/** La marge du `multipart/form-data` (frontières, en-têtes de partie) au-dessus des octets de la pièce : 64 Ko suffisent largement. */
+export const MARGE_MULTIPART_OCTETS = 64 * 1024;
+/** Le corps de requête le plus lourd que la route des pièces accepte de LIRE : la limite de Gmail plus la marge du multipart. */
+export const CORPS_MAX_ROUTE_PIECES = TAILLE_MAX_TOTALE + MARGE_MULTIPART_OCTETS;
+/** Ce que Next doit accepter de recopier pour que la route voie ce corps entier (la valeur de `proxyClientMaxBodySize`). */
+export const CORPS_MAX_NEXT = '26mb';
+/** Un corps coupé en route (connexion rompue, recopie tronquée) : on le dit, on ne devine pas. */
+export const MOTIF_CORPS_INCOMPLET = 'Le fichier n’est pas arrivé en entier : réessayez, ou partagez-le par lien Drive.';
+
+/** Le refus d'une pièce trop lourde, avec la taille en cause — les mots d'Arno (« 31 Mo : au-delà de 25 Mo, Gmail refuse — partagez par lien Drive »). PUR. */
+export function motifTropLourd(octets: number): string {
+  return `${taillePourHumain(octets)} : au-delà de ${taillePourHumain(TAILLE_MAX_TOTALE)}, Gmail refuse — partagez par lien Drive.`;
+}
+
+export type VerdictTailleAnnoncee = { ok: true; annoncee: number | null } | { ok: false; annoncee: number; message: string };
+
+/**
+ * LA TAILLE ANNONCÉE PAR LE NAVIGATEUR (`Content-Length`), tranchée avant de lire le corps. Absente ou illisible : on ne refuse pas sur
+ * une absence — c'est le formulaire, puis `verifierPiece`, qui trancheront. PUR.
+ */
+export function verifierTailleAnnoncee(contentLength: string | null | undefined): VerdictTailleAnnoncee {
+  const brut = (contentLength ?? '').trim();
+  if (!/^\d{1,18}$/.test(brut)) return { ok: true, annoncee: null };
+  const n = Number(brut);
+  if (n > CORPS_MAX_ROUTE_PIECES) return { ok: false, annoncee: n, message: motifTropLourd(n) };
+  return { ok: true, annoncee: n };
+}
+
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
    🔴🔴 LOT TRANSFERT-AVEC-PIECES — LES MOTS DES CASES
    ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 

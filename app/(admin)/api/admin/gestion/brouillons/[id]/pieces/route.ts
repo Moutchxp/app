@@ -9,7 +9,9 @@ import { jetonPourRequete } from '../../../../../../../lib/gestion/jetonCollabor
 import { verdictJoindre } from '../../../../../../../lib/gestion/driveVerdict';
 import { placePourLaPiece } from '../../../../../../../lib/gestion/fileEnvoi';
 import { lancerPasseEnFond } from '../../../../../../../lib/gestion/travailleurEnvoiReel';
-import { TAILLE_MAX_TOTALE, totalJoint, verifierPiece } from '../../../../../../../lib/gestion/piecesEnvoi';
+import {
+  MOTIF_CORPS_INCOMPLET, TAILLE_MAX_TOTALE, totalJoint, verifierPiece, verifierTailleAnnoncee,
+} from '../../../../../../../lib/gestion/piecesEnvoi';
 import { piecesEnvoiDisponibles } from '../../../../../../../lib/gestion/schema';
 import { deposerPieceBrouillon, recuperer } from '../../../../../../../lib/stockage';
 // LOT EDITEUR-PJ — l'historique « Récents ». Il vit dans NOTRE base ; rien n'est écrit dans le Drive pour lui.
@@ -74,8 +76,23 @@ export async function POST(request: Request, ctx: Contexte): Promise<Response> {
     return json({ etat: 'sans_schema', message: 'Bientôt disponible — une mise à jour de la base est nécessaire.' }, 409);
   }
 
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) LA TAILLE EST TRANCHÉE AVANT DE LIRE UN OCTET — « fini le corps tronqué en silence » ════════════════════════
+   * Next recopie le corps (proxy) et le coupait à 10 Mo sans rien dire (6 fois en production du 02 au 10/12) : le formulaire devenait
+   * illisible et la pièce était refusée « sans raison ». La limite de Next est maintenant 26 Mo (`next.config.ts`), et ICI, sur la taille que le
+   * navigateur annonce, tout corps au-delà de 25 Mo + la marge du multipart est refusé AVANT lecture, avec la taille en cause — 413. Un corps
+   * qui n'arrive pas en entier malgré tout (connexion rompue) est dit tel quel (400), plus jamais « La pièce n'a pas pu être jointe » sans cause.
+   */
+  const annonce = verifierTailleAnnoncee(request.headers.get('content-length'));
+  if (!annonce.ok) return json({ etat: 'refuse', message: annonce.message, taille: annonce.annoncee }, 413);
+  let formulaire: FormData;
   try {
-    const formulaire = await request.formData();
+    formulaire = await request.formData();
+  } catch (e) {
+    console.error('[gestion/brouillon/pieces] corps illisible ou incomplet (taille annoncée : %s)', annonce.annoncee ?? '?', e);
+    return json({ etat: 'invalide', message: MOTIF_CORPS_INCOMPLET }, 400);
+  }
+  try {
     const auteur = await auteurDeLaRequete(request);
     const champ = (n: string): string => {
       const v = formulaire.get(n);

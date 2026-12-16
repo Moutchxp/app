@@ -23,6 +23,13 @@ const nextConfig: NextConfig = {
   //   logiciel du serveur, sans rien apporter à personne.
   poweredByHeader: false,
   devIndicators: false,
+  // 🔴🔴 (Arno, 17/12/2026) LA LIMITE DE CORPS DES ROUTES, EXPLICITE. Le proxy (`proxy.ts`) fait recopier chaque corps de requête en mémoire par
+  //   Next, qui le TRONQUE EN SILENCE au-delà de 10 Mo par défaut — constaté en production : 6 × « Request body exceeded … /brouillons/N/pieces »
+  //   du 02 au 10/12/2026 ; une pièce jointe de 10 à 25 Mo arrivait coupée et l'ajout échouait sans dire pourquoi. 26 Mo = la limite de Gmail
+  //   (25 Mo, `TAILLE_MAX_TOTALE`) + la marge du multipart ; la route des pièces refuse elle-même, AVANT de lire, tout corps annoncé au-delà
+  //   (`verifierTailleAnnoncee`, `app/lib/gestion/piecesEnvoi.ts`). La valeur est celle de `CORPS_MAX_NEXT`, écrite ici en clair parce que ce
+  //   fichier ne peut rien importer de l'application ; le garde `piecesTailleAnnoncee.test.ts` vérifie que les deux disent la même chose.
+  experimental: { proxyClientMaxBodySize: '26mb' },
   // 🔴 (05/12/2026) mesure en VERSION COMPILÉE à côté du serveur de recette (qui garde `.next`) : `SVAV_DIST_DIR=.next-mesure next build && next start -p …`.
   //    Absent : `.next`, comme toujours.
   //    Le contrôle de types de la construction reste ENTIER (c'est lui que `npm run verif:build` vérifie).

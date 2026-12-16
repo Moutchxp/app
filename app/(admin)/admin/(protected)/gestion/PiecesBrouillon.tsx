@@ -4,7 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'r
 import { motDoublon, sansDoublons } from '../../../../lib/gestion/depotPieces';
 import {
   AIDE_PIECE_INDISPONIBLE, MENTION_NON_ENVOYEE, MENTION_PIECE_INDISPONIBLE, motCasesPieces, motToutCocher,
-  piecesCochees, tailleQuiPartira, TAILLE_MAX_TOTALE, taillePourHumain, verifierPiece,
+  piecesCochees, tailleQuiPartira, TAILLE_MAX_TOTALE, taillePourHumain, verifierPiece, motifTropLourd,
   HAUTEUR_VIGNETTE,
   type PieceBrouillonAffichee,
 } from '../../../../lib/gestion/piecesEnvoi';
@@ -192,7 +192,8 @@ export function PiecesBrouillon({
       corps.append('fichier', f);
       try {
         const res = await fetch(`/api/admin/gestion/brouillons/${id}/pieces`, { method: 'POST', body: corps });
-        const d = (await res.json()) as { etat?: string; message?: string };
+        // 🔴 (Arno, 17/12/2026) un 413 rendu AVANT notre route (serveur frontal) n'a pas de JSON : il dit quand même la taille et la limite.
+        const d = (await res.json().catch(() => ({ etat: 'erreur', message: res.status === 413 ? motifTropLourd(f.size) : undefined }))) as { etat?: string; message?: string };
         if (d.etat !== 'ok') { motifs.push(d.message ?? 'Cette pièce n’a pas pu être jointe.'); continue; }
         courant += f.size;
       } catch {
