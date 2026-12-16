@@ -2033,6 +2033,57 @@ afficher « N logements et M annexes » (annexes jamais comptées comme logement
   plus récemment SAISIE, le 20 % et la fiche copropriété la plus PROCHE : écart possible, non touché ; ⑤ les digicodes : une annexe RATTACHÉE (même
   détachée) n'est pas dans la liste des destinataires (comportement d'avant, non touché).
 - Contrôles : § 6 (« Contrôles du 16/12, 15h48 »).
+- **Réponses d'Arno (17h18)** : ① gardé (date provisoire + « Exercice inconnu ») ; ② OK ; ③ remplacé par « ✓ Enregistré » (`f70f5216`) ; ④ une seule règle
+  (`089d2124`) ; ⑤ aucun changement. Voir l'entrée suivante.
+
+### 16/12/2026, 17h18 — 20 % à restituer : le cadre des dates « propre et structuré » ; les réponses d'Arno aux cinq questions de 15h48 (recette)
+
+Arno, mot pour mot (17h18) : « refais-moi en intégrant de bien structurer le nouveau bloc de saisie, car là c'est vraiment le bazar, ça doit être propre et
+structuré. Et dans l'ordre d'affichage, je veux : 1. date de sortie, 2. date de clôture d'exercice, 3. date d'exercice concerné, 4. dernière AGO, 5. prochaine
+AGO, 6. montant retenu. Refais-moi quelque chose de propre. » Son point 1 : six cases de même largeur et même hauteur (① ② ③ / ④ ⑤ ⑥), « À 390 px : une
+colonne, même ordre. Rien ne déborde, aucun bouton ne passe à la ligne de travers. », la saisie repliée (« Saisir » / « Modifier »), « Après enregistrement,
+la case se referme et affiche la nouvelle valeur avec « ✓ Enregistré » discret. » ; ses réponses : ③ « Remplacer la fenêtre « ✓ Modification enregistrée »
+qui suit chaque date ET le montant des 20 % (côté Location) par le retour discret « ✓ Enregistré » (non bloquant, disparaît seul, annoncé aux lecteurs
+d'écran), comme dans les Compléments. » ; ④ « Prochaine AGO : une seule règle partout — la plus proche AGO future de l'historique de la copropriété. Aligne la
+fiche du bien (qui prend la plus récemment saisie) sur le 20 % et la fiche copropriété. » ; ①, ②, ⑤ : aucun changement.
+
+- **`a5a9391d`** (point 1) — le cadre d'une ligne (Gestion = Location, un composant) : une GRILLE de six cases (`CadreDates`, `CaseCadre`) — ① date de
+  sortie (lecture) · ② date de clôture d'exercice · ③ exercice concerné (calculé, deux lignes « Clos le 31/12/2026 » / « → AGO du 12/05/2027 », « estimée »
+  en petit ; sans clôture : « À renseigner » + « date de clôture manquante ») / ④ dernière AGO · ⑤ prochaine AGO · ⑥ montant retenu ; chaque case :
+  titre, valeur en gras, UNE action dessous ; une valeur manquante : « À renseigner » en orange. Saisie REPLIÉE : « Saisir » / « Modifier » ; ouverte, le
+  champ (focus), « Enregistrer » (principal) et « Annuler » sur une ligne, Échap = Annuler, UNE seule saisie ouverte dans tout l'écran
+  (`SaisieCadre`). Bien sans copropriété : UN bandeau « Créez d'abord la copropriété pour saisir ces dates » + « Créer la copropriété » (le même geste que
+  celui de la ligne, qui reste) ; ② ④ ⑤ sans bouton ; ⑥ saisissable. La fenêtre de confirmation d'une date déjà enregistrée : inchangée. Rien de retiré
+  (« Fiche copropriété », « Faire restitution », « Envoyer un mail », sous-catégories, compteurs). Deux constantes devenues inutiles retirées
+  (`MOT_CREER_COPRO_DABORD`, `MONTANT_VINGT_A_SAISIR`) ; le libellé ② devient « Date de clôture d’exercice » (fenêtre comprise).
+- **`f70f5216`** (réponse 3) — les deux gestes du cadre (`vingt-date`, `montant-20-saisi`) envoient `ENTETES_CONFIRMATION_PROPRE` : l'hôte des
+  confirmations de la Location n'ouvre plus de fenêtre (ni succès ni échec) ; l'écran pose « ✓ Enregistré » sur la case, l'annonce (`AnnonceEnregistre`,
+  `role="status"`, toujours présente) et dit un échec sous le champ (`role="alert"`, saisie gardée). Les autres gestes (« Annuler » une restitution…)
+  gardent la fenêtre de l'hôte. Avant : la fenêtre s'ouvrait côté Location (4 configurations sur 4, `.captures/vingt-pourcent-dates/D2-ecran-*.sortie.txt`).
+- **`089d2124`** (réponse 4) — UNE fonction, `prochaineAgoLaPlusProche` (`agCopropriete.ts`) : l'AGO officielle à venir la plus PROCHE, le jour même
+  compris ; à date égale, la plus récemment saisie. La lisent la fiche copropriété (`resumeAgCopropriete`, règle du 29/11), « Valider la sortie »
+  (`propositionAg`), la fiche du bien (`lireProchaineAg`, bloc « Assemblée générale (AGO) » — elle prenait la plus récemment SAISIE ;
+  `prochaineAgOfficielle` retirée) et le cadre du 20 % : ④ et ⑤ par `datesAgoDuCadre` (= `resumeAgCopropriete`), lu par `agoDuBienVingt`
+  (`vingtPourcentRepo.ts`) ; l'écriture du cadre (`enregistrerDateVingt`) remplace la date AFFICHÉE. Le suivi (AGO concernée, catégories, dates limites,
+  compteurs) garde TOUTES les AGO officielles datées : inchangé (garde `resumeAgCopropriete.test.ts`). Épreuve d'Arno : deux AGO futures saisies dans le
+  désordre → la même date sur la fiche copropriété, la fiche du bien, le 20 % (et « Valider la sortie ») — test pur et essai sur la recette en transaction
+  annulée. Mesuré sur la recette (`R4-impact.ts`, lecture) : AUCUNE date affichée ne change aujourd'hui (40 biens du 20 %, 5 copropriétés à AGO à venir).
+- **`0d4da821`** (corrections trouvées à l'écran, point 1) — ① les cellules s'appelaient `.vgp-case`, le nom des CASES À COCHER de « Faire restitution »
+  (même `<style>`) : chacune prenait le style de l'autre (le champ ouvert réduit à 20 px ; les cases à cocher encadrées comme des cellules, de
+  `a5a9391d` à ce commit, en recette seulement, jamais poussé) → `.vgp-cellule`, et une garde contre toute classe définie des deux côtés ; ② un champ date
+  ouvert coupait l'année → ligne resserrée, une colonne sous 860 px de cadre (780 avant), marges réduites au téléphone ; ③ cibles 44 px (la règle de
+  l'écran) ; ④ la case montre TOUT DE SUITE la valeur enregistrée, et « ✓ Enregistré » reprend ses 4 s à l'arrivée de la relecture (une relecture lente
+  l'effaçait avant la nouvelle valeur) ; trois commentaires recopiés mot pour mot.
+- **Migration : aucune.**
+- ⚠️ À DIRE À ARNO : (a) ⑤ « Prochaine AGO » absente dit « À renseigner » en orange (avant : « non connue », sans couleur — elle est facultative depuis
+  le 14/12) : sa règle générale du 17h18 appliquée telle quelle ; (b) le JOUR d'une AGO, elle reste « Prochaine » jusqu'au lendemain, partout (« dépassée
+  par la date du jour », la règle de la fiche copropriété depuis le 29/11) — le cadre de 15h48 la passait en « Dernière » le jour même ; (c) ④ « Dernière
+  AGO » du cadre suit aussi la règle de la fiche copropriété (comme la fiche du bien et « Valider la sortie »), pour qu'une même AGO ne soit jamais à la
+  fois ④ et ⑤ ; aucune différence mesurée sur la recette ; (d) cinq commits au lieu de quatre : `0d4da821` corrige `a5a9391d` (régression ci-dessus) plutôt
+  que de réécrire l'historique ; (e) le message de `089d2124` cite « Aligner » au lieu de « Aligne » (le code est corrigé, le message non) ; (f) au
+  téléphone, les champs du cadre sont en .82 rem (< 16 px : un iPhone zoome à la saisie, comme pour les autres champs de l'administration en .9 rem) —
+  non essayé sur un vrai iPhone.
+- Contrôles : § 6 (« Contrôles du 16/12, 17h18 »).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -2398,7 +2449,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (16/12/2026, matin)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 15h48 consigné), qui suit **`2a6ba07f`**, **`8ecec6b2`**, **`f809a477`**
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 17h18 consigné), qui suit **`0d4da821`** (les corrections du cadre
+  trouvées à l'écran), **`089d2124`** (une seule règle pour la prochaine AGO : fiche copropriété, fiche du bien, 20 %), **`f70f5216`** (« ✓ Enregistré »
+  sans fenêtre après une date ou le montant), **`a5a9391d`** (le cadre du 20 % en six cases, saisie repliée — recette seulement), `a737ed21` (le lot de
+  15h48 consigné), **`2a6ba07f`**, **`8ecec6b2`**, **`f809a477`**
   (20 % à restituer : la clôture, la dernière et la prochaine AGO saisies dans le cadre, l'AGO concernée, la fenêtre de modification — recette seulement),
   **`6f183e06`** (« N logements et M annexes » de la fiche syndic et des digicodes), `386c7e3a` (les réponses d'Arno au lot de 11h50 consignées),
   **`7bd1a8f1`** (une annexe n'est jamais présentée ni comptée comme un logement : carte « Annexe · <type> » de la fiche propriétaire, comptes de
@@ -2412,9 +2466,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **23 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  mis en production. Soit **28 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
   `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef`, `61114669`, `ecd5b9f2`, `2333875a`, `7bd1a8f1`, `386c7e3a`, `6f183e06`,
-  `f809a477`, `8ecec6b2`, `2a6ba07f` et ce fichier ; aucun n'est en production, aucune migration.
+  `f809a477`, `8ecec6b2`, `2a6ba07f`, `a737ed21`, `a5a9391d`, `f70f5216`, `089d2124`, `0d4da821` et ce fichier ; aucun n'est en production, aucune
+  migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -3002,6 +3057,38 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   sortie 4 sans copropriété, la sortie 2 qui passe de « Dates manquantes » à « AGO > 1 mois » sans rechargement : **130 vérifications, aucun écart, aucune
   erreur de console** (`D2-ecran-*.sortie.txt`). Captures `A-*`, `B-*`, `C-*`, `D-*`, `C1-syndic-56-*` : `.captures/vingt-pourcent-dates/`.
 
+### Contrôles du 16/12, 17h18 (`a5a9391d`, `f70f5216`, `089d2124`, `0d4da821` : le cadre du 20 % en six cases, « ✓ Enregistré », la prochaine AGO)
+
+- `npm test` sur l'arbre final : **2 225 fichiers, 32 390 réussis, 21 ignorés, aucune erreur** (127 s ; `.captures/vingt-pourcent-cadre/F-suite-entiere.sortie.txt`,
+  charge au lancement 2,5). Au commit du point 1, une première suite entière (machine très chargée : 60 Mo de mémoire libre, charge 94) avait fini sans
+  test en échec mais avec « 7 errors » : 7 fichiers dont le processus n'avait pas démarré à temps (« Failed to start forks worker … Timeout waiting for
+  worker to respond ») ; relancés seuls, verts (66 tests — `C1-suite-entiere.sortie.txt`, `C1-sept-fichiers.sortie.txt`). À inscrire au registre des flakes
+  si cela revient. `tsc` vert à chaque commit.
+- Épreuves neuves : `VingtPourcent.test.tsx` (l'ordre des six cases en Gestion et en Location, la saisie repliée, « Saisir » / « Modifier », un seul champ
+  ouvert, « Annuler » et Échap, les valeurs manquantes, le bandeau sans copropriété ; réponse 3 : l'en-tête « je confirme moi-même », AUCUNE fenêtre de
+  l'hôte et sa contre-épreuve, l'annonce `role="status"`, l'échec dit sous le champ, le badge qui s'efface seul, « Annuler » une restitution qui garde la
+  fenêtre ; la valeur montrée tout de suite et le badge gardé pendant une relecture lente ; aucune classe partagée avec « Faire restitution »),
+  `vingtDates.test.ts` (l'exercice en deux lignes ; `datesAgoDuCadre` : le jour même, le lendemain, deux AGO futures dans le désordre, AGE et projetée
+  écartées), `vingtDatesRepo.test.ts` (la date remplacée est la plus proche ; une AGO tenue non officielle corrigée), `resumeAgCopropriete.test.ts` (les
+  trois écrans + « Valider la sortie » donnent la même date ; gardes : une seule fonction, le suivi du 20 % n'en dépend pas).
+- Sur la base de recette, en transaction ANNULÉE, seul : `vingtDates.itest.ts` **3/3** (dont la réponse 4 : un vrai « Nouveau bien » à l'adresse d'une
+  copropriété d'essai, deux AGO futures saisies depuis la fiche du bien, la plus proche d'abord → la même date pour la fiche copropriété, `lireProchaineAg`
+  et `agoDuBienVingt`) ; aucun reste (copropriété, lot, propriétaire, AG, journal : 0 — `R4-aucun-reste.sortie.txt`). Mesure en lecture `R4-impact.ts` :
+  0 date affichée changée sur la recette. Golden `pipeline.itest.ts` seul : **11/11**.
+- `npm run verif:build` VERT (Turbopack 54 s, webpack 80 s, migrations sur base vide 10 s — `.captures/verif-build/2026-12-16-1922-*`) ; `/admin/login`
+  200 (recette 3000, 19 634 octets) ; `tsconfig.json` identique à HEAD, `next-env.d.ts` remis. ESLint : il ne reste dans `VingtPourcent.tsx` que l'erreur
+  `set-state-in-effect` déjà dans HEAD (effet de `consommerMailInitial`) ; les deux effets que la refonte en avait ajoutés sont remplacés par la remise à
+  zéro au clic.
+- À l'écran : **« avant »** — 24 captures du cadre des sorties 10 (trois dates), 2 (aucune date) et 4 (sans copropriété), Location et Gestion, 1 280 et
+  390 px, clair et sombre, prises sur la recette 3000 EN LECTURE avant de toucher au code (`avant-*.png`) ; **« après »** — les mêmes 24 sur le serveur
+  JETABLE 3100 (base de recette, effacé ensuite ; `apres-<Location|Gestion>-sortie<N>-<config>.png`), plus : `I2-ecran.mjs` **202 vérifications** (six
+  cases, saisie ouverte sur une ligne, champ date entier, cibles 44 px, un seul champ, Échap, la fenêtre de la sortie 5 inchangée, « Annuler », le bandeau,
+  la dernière AGO et le montant ENREGISTRÉS EN SIMULATION — jamais partis — sans fenêtre de l'hôte, « ✓ Enregistré » annoncé puis effacé seul),
+  `I1-mise-en-page.mjs` **90** (mêmes largeurs et hauteurs, 3 + 3 ou une colonne, rien ne déborde), `I4-restitution.mjs` **6** (les cases à cocher de
+  « Faire restitution » ont retrouvé leur seule règle) : **0 écart, 0 erreur de console, 0 envoi parti**. La première passe avait trouvé les défauts
+  corrigés par `0d4da821` (diagnostic : `I3-diagnostic.mjs` ; les captures du champ coupé ont été remplacées par celles d'après la correction). Tout est
+  dans `.captures/vingt-pourcent-cadre/`.
+
 ### Prochaine action immédiate
 
 - **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
@@ -3010,8 +3097,10 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   (`--essai` / `--appliquer`, journalisé avec l'ancienne valeur), à lancer après l'accord d'Arno. La correction de l'affichage (`ecd5b9f2`, puis
   `7bd1a8f1` après les réponses d'Arno aux points ① à ③) : en recette seulement, aucune migration. Les deux comptes « logements » de copropriété : faits
   à sa demande (`6f183e06`, 15h48).
-- **Les dates du 20 % dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`) : en recette seulement**, aucune migration. Les cinq points ① à ⑤ du § 3
-  (« 16/12/2026, 15h48 ») sont à dire à Arno — d'abord ① : sans date de clôture, la ligne garde sa date provisoire (26/11) ou passe en « Dates manquantes » ?
+- **Le 20 % à restituer — les dates dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`), puis le cadre en six cases et les réponses d'Arno (17h18,
+  `a5a9391d` → `0d4da821`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno le décidera. Les cinq questions de
+  15h48 sont répondues (§ 3, « 16/12/2026, 17h18 ») ; restent à lui dire les points (a) à (f) de cette entrée — d'abord (b) : le jour d'une AGO, elle reste
+  « Prochaine » jusqu'au lendemain, partout.
 - **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno
   le décidera. À savoir pour l'essayer en recette : un envoi y est SIMULÉ (« recette-… ») et ne compte donc pas — la ligne reste dans « Aucune demande en
   cours » ; le passage se voit en production (et dans `D-1280-clair-apres-envoi.png`). § 3, « 16/12/2026, 11h08 ».
