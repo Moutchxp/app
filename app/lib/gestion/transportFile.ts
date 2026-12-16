@@ -12,8 +12,9 @@ import type { MessageAEnvoyer } from './envoiGmail';
  * l'écran le montre « En attente d'envoi », la surveillance alerte au-delà de 30 min. Le service reçoit `{ ok: true, id: null, differe: true }` : rien
  * n'est perdu, rien à refaire.
  *
- * ⚠️ UN MESSAGE AVEC PIÈCES OU IMAGES n'entre pas en file (`enFile` rend `null` : les octets ne vont pas en base, règle du projet § 7) : il garde le
- * comportement d'avant, l'échec est rendu au service, qui le dit. De même sans la file (271) ou sans la colonne (571), et si la mise en file échoue.
+ * 🔴🔴 (Arno, 23h20) LES PIÈCES ET LES IMAGES ENTRENT AUSSI : `enFile` dépose leurs octets dans le stockage de fichiers (MinIO) et la file n'en garde
+ * que la référence — jamais en base (§ 7). Quand `enFile` rend `null` (file absente, colonne 571 absente, dépôt impossible), le message garde le
+ * comportement d'avant : l'échec est rendu au service, qui le dit. De même si la mise en file elle-même échoue.
  */
 export type IssueTransport = { ok: true; id: string | null; factice: boolean; differe?: true } | { ok: false; motif: string };
 export interface TransportDemande { envoyer(m: MessageAEnvoyer): Promise<IssueTransport> }

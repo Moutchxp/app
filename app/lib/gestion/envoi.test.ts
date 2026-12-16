@@ -142,6 +142,69 @@ describe('🔴🔴 ②ter un mail de SERVICE repris par la file : son expéditeu
     expect(avec.trace.envois).toHaveLength(1);
   });
 
+  /**
+   * 🔴🔴 Arno (16/12/2026, 23h20) : « les mails de service avec pièces ou images […] passent AUSSI par la file d'envoi — fichiers stockés dans le stockage de
+   * fichiers existant (MinIO), référencés par la file, jamais en base ; mêmes garanties (pas de retour en brouillon, pas de double envoi, tests
+   * coupure/redémarrage) ».
+   */
+  const REFS = {
+    pieces: [{ nom: 'preavis.pdf', typeMime: 'application/pdf', cle: 'gestion/file-envoi/abc/1.pdf', taille: 4 }],
+    images: [{ cid: 'logo-sortie', nom: 'logo.png', typeMime: 'image/png', cle: 'gestion/file-envoi/abc/2.png' }],
+  };
+  const stockage = (m: ReturnType<typeof monde>) => {
+    const lus: string[] = [];
+    m.deps.piecesTransport = async (refs) => refs.map((r) => { lus.push(r.cle); return { nom: r.nom, typeMime: r.typeMime, octets: Buffer.from('%PDF') }; });
+    m.deps.imagesTransport = async (refs) => refs.map((r) => { lus.push(r.cle); return { cid: r.cid, nom: r.nom, typeMime: r.typeMime, octets: Buffer.from('png') }; });
+    return lus;
+  };
+
+  it('🔴🔴 les pièces et les images sont RELUES dans le stockage par leur clé et partent dans le message (pièce jointe nommée, image en `cid:`)', async () => {
+    const m = monde(); const lus = stockage(m);
+    // une image incorporée n'a de sens qu'avec un corps HTML qui l'appelle par `cid:` (c'est ainsi que les services construisent leurs messages)
+    const r = await envoyerMessage({ ...SERVICE, corpsHtml: '<p>Bonjour <img src="cid:logo-sortie" alt=""></p>', transport: { ...TRANSPORT, ...REFS } }, AUTEUR, m.deps);
+    expect(r).toMatchObject({ ok: true, deja: false });
+    expect(lus).toEqual(['gestion/file-envoi/abc/1.pdf', 'gestion/file-envoi/abc/2.png']);
+    const rfc822 = (m.trace.envois[0] as { rfc822: string }).rfc822;
+    expect(rfc822).toContain('preavis.pdf');
+    expect(rfc822).toContain('Content-ID: <logo-sortie>');
+  });
+
+  it('🔴 une pièce ILLISIBLE dans le stockage : le mail ne part PAS (refus clair, ligne finalisée en échec) — jamais amputé', async () => {
+    const m = monde();
+    m.deps.piecesTransport = async () => { throw new Error('objet introuvable ou vide : gestion/file-envoi/abc/1.pdf'); };
+    m.deps.imagesTransport = async () => [];
+    const r = await envoyerMessage({ ...SERVICE, transport: { ...TRANSPORT, ...REFS } }, AUTEUR, m.deps);
+    expect(r).toMatchObject({ ok: false, code: 'invalide' });
+    expect((r as { motif: string }).motif).toContain('gestion/file-envoi/abc/1.pdf');
+    expect(m.trace.envois).toEqual([]);
+    expect(m.trace.finalisations[0]).toMatchObject({ id: 55, etat: 'echec' });
+  });
+
+  it('🔴 un appelant qui ne sait pas relire le stockage (sans ces dépendances) refuse le mail plutôt que de l’envoyer sans ses pièces', async () => {
+    const m = monde();
+    const r = await envoyerMessage({ ...SERVICE, transport: { ...TRANSPORT, ...REFS } }, AUTEUR, m.deps);
+    expect(r).toMatchObject({ ok: false, code: 'invalide' });
+    expect(m.trace.envois).toEqual([]);
+  });
+
+  it('🔴🔴 REDÉMARRAGE pendant l’envoi d’un mail de service avec pièces : Gmail l’a déjà → rien n’est renvoyé ni relu ; Gmail ne l’a pas → rejoué, pièces relues', async () => {
+    const ancienne = (gmail: string | null) => {
+      const m = monde({ deja: true }); const lus = stockage(m); const rouvertures: number[] = [];
+      m.deps.ouvrirEnvoi = async (e) => { m.trace.ordre.push('ligne'); m.trace.ouvertures.push(e); return { ...LIGNE, etat: 'en_cours', demandeLe: '2026-09-24T11:40:00Z', deja: true }; };
+      m.deps.rouvrirEnvoi = async (id) => { rouvertures.push(id); };
+      m.deps.dejaAccepte = async () => gmail;
+      return { ...m, lus, rouvertures };
+    };
+    const parti = ancienne('g-9');
+    expect(await envoyerMessage({ ...SERVICE, transport: { ...TRANSPORT, ...REFS } }, AUTEUR, parti.deps)).toMatchObject({ ok: true, deja: true });
+    expect(parti.trace.envois).toEqual([]); expect(parti.lus).toEqual([]); expect(parti.rouvertures).toEqual([]);
+    const perdu = ancienne(null);
+    expect(await envoyerMessage({ ...SERVICE, transport: { ...TRANSPORT, ...REFS } }, AUTEUR, perdu.deps)).toMatchObject({ ok: true, deja: false });
+    expect(perdu.rouvertures).toEqual([55]); expect(perdu.lus).toHaveLength(2);
+    // le Message-ID est celui de la LIGNE rouverte (fixé à la première tentative — pour un vrai mail de service, c'est celui du service) : jamais un neuf
+    expect((perdu.trace.envois[0] as { rfc822: string }).rfc822).toContain('Message-ID: <x@criterimmo.fr>');
+  });
+
   it('🔴 le Message-ID est CELUI DU SERVICE (celui qu’il a journalisé), dans la ligne d’envoi comme dans le message ; l’expéditeur aussi', async () => {
     const { deps, trace } = monde();
     await envoyerMessage({ ...SERVICE, transport: TRANSPORT }, AUTEUR, deps);

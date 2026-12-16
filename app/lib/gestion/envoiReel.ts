@@ -9,6 +9,7 @@ import {
 import { enregistrerClassementEnvoi } from './envoiClassementRepo';
 import { envoyerViaGmail } from './envoiGmail';
 import { depsPiecesEnvoi, piecesDeLEnvoi } from './piecesEnvoiCablage';
+import { recuperer } from '../stockage';
 import { chercherParMessageId, COMPTE_GESTION, lireIdentifiants, rafraichirJeton } from './google';
 import { lireJeton } from './googleJeton';
 import { actionJournalEnvoi, cibleJournalEnvoi, commentaireJournalEnvoi } from './journalEnvoi';
@@ -107,6 +108,10 @@ export function depsEnvoiReel(c: CablageEnvoi): DepsEnvoiComplet {
      * renvoyé. Voir `envoi.ts`, `decisionRejeu`.
      */
     rouvrirEnvoi,
+    // 🔴🔴 (Arno, 16/12/2026, 23h20) les pièces et les images d'un mail de service repris par la file : relues dans le stockage de fichiers par leur clé
+    //   (`recuperer` lève si l'objet manque : le mail ne part pas amputé, la tentative est reportée)
+    piecesTransport: async (refs) => Promise.all(refs.map(async (r) => ({ nom: r.nom, typeMime: r.typeMime, octets: await recuperer(r.cle) }))),
+    imagesTransport: async (refs) => Promise.all(refs.map(async (r) => ({ cid: r.cid, nom: r.nom, typeMime: r.typeMime, octets: await recuperer(r.cle) }))),
     dejaAccepte: async (accessToken, messageIdRfc) => {
       try {
         const r = await chercherParMessageId(accessToken, messageIdRfc, { fetch });

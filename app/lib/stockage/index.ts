@@ -456,6 +456,37 @@ export async function deposerPieceBrouillon(
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 23h20) LES PIÈCES D'UN MAIL DE SERVICE MIS EN FILE ═══════════════════════════════════════════════════════════════════
+ * « Les mails de service avec pièces ou images (préavis de sortie, etc.) passent AUSSI par la file d'envoi — fichiers stockés dans le stockage de fichiers
+ * existant (MinIO), référencés par la file, jamais en base ». Le préfixe est l'EMPREINTE du Message-ID du mail (le service le fabrique une fois pour toutes) :
+ * tout ce qui appartient au même mail est sous le même préfixe ; le nom d'origine n'entre jamais dans la clé (il reste dans la file, pour l'en-tête).
+ */
+export function construireCleFileEnvoi(empreinteMessage: string, ext: string): string {
+  return `gestion/file-envoi/${empreinteMessage}/${randomUUID()}.${ext}`;
+}
+
+/**
+ * DÉPOSE une pièce (ou une image incorporée) d'un mail de service que la file renverra : même règle que `deposerPieceBrouillon` — pas de liste blanche de
+ * types (c'est NOTRE mail, déjà construit par le service), la taille seule est bornée, aucun parsing du contenu.
+ */
+export async function deposerPieceFileEnvoi(
+  contenu: Buffer | Uint8Array, typeMime: string | null, opts: { empreinteMessage: string; tailleMaxOctets: number },
+): Promise<ResultatDepotEntrant> {
+  if (contenu.byteLength > opts.tailleMaxOctets) {
+    const mo = (n: number) => (n / (1024 * 1024)).toFixed(1);
+    return { depose: false, motif: `pièce trop volumineuse : ${mo(contenu.byteLength)} Mo (maximum ${mo(opts.tailleMaxOctets)} Mo)` };
+  }
+  const infra = obtenir();
+  if (!infra) return { depose: false, motif: 'stockage non configuré' };
+  const type = typeMimeNormalise(typeMime) || 'application/octet-stream';
+  const cle = construireCleFileEnvoi(opts.empreinteMessage, extensionGestion(type));
+  await infra.client.send(
+    new PutObjectCommand({ Bucket: infra.config.bucket, Key: cle, Body: contenu, ContentType: type }),
+  );
+  return { depose: true, cle, taille: contenu.byteLength, empreinte: empreinteSha256(contenu) };
+}
+
+/**
  * 🔴 Arno (11/11/2026, 468) — DÉPOSE une pièce jointe au compte rendu de l'état des lieux de sortie (Location) : `location/sorties/<occupation>/<uuid>.<ext>`.
  * Le nom d'origine n'entre jamais dans la clé (il reste en base pour l'affichage). Le type est contrôlé en amont (`refusPiece`).
  */

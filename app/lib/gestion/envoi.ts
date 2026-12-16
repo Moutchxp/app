@@ -31,13 +31,13 @@
 import type { Auteur, EnvoiEnBase } from './redactionRepo';
 import {
   chainerReferences, construireRfc822, domaineDe, fabriquerMessageId,
-  type PieceAEnvoyer, type ResultatEnvoi,
+  type ImageIntegree, type PieceAEnvoyer, type ResultatEnvoi,
 } from './envoiGmail';
 import { pretAEnvoyer } from './redaction';
 import { rattachementVide, type RattachementBrouillon } from './rattachementBrouillon';
 // 🔴 LOT CLASSER-AVANT-ENVOI — le garde « ce mail est-il classé ? », MODULE PUR partagé avec l'écran et la route.
 import { refusSiNonClasse } from './classementAvantEnvoi';
-import type { TransportEnFile } from './fileEnvoi';
+import type { ImageEnStockage, PieceEnStockage, TransportEnFile } from './fileEnvoi';
 // LOT ETOILE-ET-SIGNATURE — reconnaître NOS adresses d'images de signature dans le corps, et les remplacer par des `cid:`.
 import { corpsPourEnvoi, rangSignature, type ImageSignature } from './signatureImages';
 // 🔴 LOT MODALE-SUIVI-ET-DEFILEMENT (point 0) — les images du corps CITÉ partent avec leurs octets, elles aussi.
@@ -133,6 +133,13 @@ export interface DepsEnvoiComplet {
    * Injectée : `envoi.ts` ne sait ni lire le stockage, ni parler à Gmail. Absente ⇒ aucune pièce, comme avant.
    */
   pieces?(d: DemandeEnvoi): Promise<PieceAEnvoyer[]>;
+  /**
+   * 🔴🔴 (Arno, 16/12/2026, 23h20) LES PIÈCES ET LES IMAGES D'UN MAIL DE SERVICE repris par la file (`transport.pieces` / `transport.images`), relues dans
+   * le stockage de fichiers par leur clé. Lèvent si une manque : le mail ne part pas amputé, la tentative est reportée. Absentes ⇒ un tel mail est refusé
+   * (jamais envoyé sans ses pièces).
+   */
+  piecesTransport?(refs: readonly PieceEnStockage[]): Promise<PieceAEnvoyer[]>;
+  imagesTransport?(refs: readonly ImageEnStockage[]): Promise<ImageIntegree[]>;
   /**
    * ══ 🔴 LOT ETOILE-ET-SIGNATURE — LES IMAGES DE LA SIGNATURE, INCORPORÉES AU MESSAGE ═══════════════════════════
    *
@@ -379,9 +386,22 @@ export async function envoyerMessage(d: DemandeEnvoi, auteur: Auteur, deps: Deps
   //   ⚠️ UNE LECTURE QUI ÉCHOUE N'ENVOIE PAS UN MESSAGE AMPUTÉ : mieux vaut un refus clair qu'un transfert dont la
   //   pièce manque sans que personne ne s'en aperçoive avant le correspondant.
   let pieces: PieceAEnvoyer[] = [];
-  if (deps.pieces) {
+  // 🔴🔴 (Arno, 16/12/2026, 23h20) un mail de SERVICE repris par la file : ses pièces et ses images incorporées sont relues dans le stockage de fichiers —
+  //   même règle que les pièces d'un brouillon : illisibles, le mail ne part PAS (la tentative est reportée), jamais amputé
+  let imagesDeService: readonly ImageIntegree[] = [];
+  const refsPieces = d.transport?.pieces ?? [];
+  const refsImages = d.transport?.images ?? [];
+  if (deps.pieces || refsPieces.length > 0 || refsImages.length > 0) {
     try {
-      pieces = await deps.pieces(d);
+      if (deps.pieces) pieces = await deps.pieces(d);
+      if (refsPieces.length > 0) {
+        if (!deps.piecesTransport) throw new Error('les pièces d’un mail de service ne peuvent pas être relues par cet appelant');
+        pieces = [...pieces, ...await deps.piecesTransport(refsPieces)];
+      }
+      if (refsImages.length > 0) {
+        if (!deps.imagesTransport) throw new Error('les images d’un mail de service ne peuvent pas être relues par cet appelant');
+        imagesDeService = await deps.imagesTransport(refsImages);
+      }
     } catch (e) {
       const motif = `Les pièces jointes n’ont pas pu être lues : ${e instanceof Error ? e.message : String(e)}`;
       await auMieux('finaliser', () => deps.finaliser(envoi.id, { etat: 'echec', erreur: motif }));
@@ -467,7 +487,7 @@ export async function envoyerMessage(d: DemandeEnvoi, auteur: Auteur, deps: Deps
     inReplyTo: ancrage.messageIdRfc, references, pieces,
     // ⚠️ LES DEUX LISTES PARTENT ENSEMBLE dans le même `multipart/related`. Leurs `cid` ne peuvent pas se
     //   heurter : la signature préfixe « sig », les images citées « cit » (voir `cidCite`).
-    imagesIntegrees: [...imagesIntegrees, ...imagesDuCorps],
+    imagesIntegrees: [...imagesIntegrees, ...imagesDuCorps, ...imagesDeService],
   }, deps.alea());
   const issue = await deps.envoyer({ accessToken: jeton, rfc822, cci: d.cci, threadId: ancrage.threadId });
 

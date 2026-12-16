@@ -35,14 +35,45 @@ export interface TransportEnFile {
   deNom: string;
   messageId: string;
   origine?: string | null;
+  /**
+   * 🔴🔴 (Arno, 16/12/2026, 23h20) LES PIÈCES ET LES IMAGES INCORPORÉES du mail de service : leurs octets sont dans le STOCKAGE DE FICHIERS (MinIO,
+   * `gestion/file-envoi/<empreinte du Message-ID>/…`), jamais en base ; la file n'en garde que la référence (clé), le nom et le type. Le travailleur les
+   * relit au moment d'envoyer — une pièce illisible fait REPORTER la tentative (jamais un envoi amputé).
+   */
+  pieces?: PieceEnStockage[];
+  images?: ImageEnStockage[];
 }
+export interface PieceEnStockage { nom: string; typeMime: string | null; cle: string; taille: number }
+export interface ImageEnStockage { cid: string; nom: string; typeMime: string; cle: string }
 
-/** Lit un transport depuis une colonne jsonb : la forme exacte, ou `null`. PUR. */
+/** Lit un transport depuis une colonne jsonb : la forme exacte, ou `null`. Une pièce ou une image mal formée invalide le transport entier. PUR. */
 export function transportRecu(brut: unknown): TransportEnFile | null {
   if (typeof brut !== 'object' || brut === null) return null;
   const o = brut as Record<string, unknown>;
   if (typeof o.de !== 'string' || typeof o.deNom !== 'string' || typeof o.messageId !== 'string' || o.messageId.trim() === '') return null;
-  return { de: o.de, deNom: o.deNom, messageId: o.messageId, origine: typeof o.origine === 'string' ? o.origine : null };
+  const t: TransportEnFile = { de: o.de, deNom: o.deNom, messageId: o.messageId, origine: typeof o.origine === 'string' ? o.origine : null };
+  if (o.pieces !== undefined) {
+    if (!Array.isArray(o.pieces)) return null;
+    const pieces: PieceEnStockage[] = [];
+    for (const p of o.pieces as unknown[]) {
+      const q = p as Record<string, unknown>;
+      if (typeof q !== 'object' || q === null || typeof q.nom !== 'string' || typeof q.cle !== 'string' || q.cle === '' || typeof q.taille !== 'number') return null;
+      pieces.push({ nom: q.nom, typeMime: typeof q.typeMime === 'string' ? q.typeMime : null, cle: q.cle, taille: q.taille });
+    }
+    t.pieces = pieces;
+  }
+  if (o.images !== undefined) {
+    if (!Array.isArray(o.images)) return null;
+    const images: ImageEnStockage[] = [];
+    for (const i of o.images as unknown[]) {
+      const q = i as Record<string, unknown>;
+      if (typeof q !== 'object' || q === null || typeof q.cid !== 'string' || q.cid === '' || typeof q.nom !== 'string' || typeof q.typeMime !== 'string'
+        || typeof q.cle !== 'string' || q.cle === '') return null;
+      images.push({ cid: q.cid, nom: q.nom, typeMime: q.typeMime, cle: q.cle });
+    }
+    t.images = images;
+  }
+  return t;
 }
 
 /** L'état d'une ligne de la file. */

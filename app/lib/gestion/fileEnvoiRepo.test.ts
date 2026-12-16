@@ -16,11 +16,14 @@ const LIGNE_7: Record<string, unknown> = {
 /** ce que la base simulée rend aux SELECT, et le nombre de lignes touchées par les UPDATE — chaque test règle ce qu'il éprouve */
 let lignesSelect: Record<string, unknown>[] = [LIGNE_7];
 let lignesTouchees = 1;
-const q = vi.fn(async (sql: string, params: unknown[] = []) => {
+const baseSimulee = async (sql: string, params: unknown[] = []) => {
   requetes.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
   if (/^SELECT/i.test(sql.trim()) || /RETURNING/i.test(sql)) return { rows: lignesSelect, rowCount: lignesSelect.length };
   return { rows: [] as Record<string, unknown>[], rowCount: lignesTouchees };
-});
+};
+const q = vi.fn(baseSimulee);
+// le stockage de fichiers n'est jamais touché ici : les épreuves qui déposent injectent leur propre dépôt
+vi.mock('../stockage', () => ({ deposerPieceFileEnvoi: async () => ({ depose: false, motif: 'stockage simulé : non configuré' }) }));
 vi.mock('../db/client', () => ({
   query: (sql: string, params?: unknown[]) => q(sql, params),
   withTransaction: async (f: (x: typeof q) => Promise<unknown>) => f(q),
@@ -40,7 +43,7 @@ import {
   remettreEnBrouillon, reporterTentative,
 } from './fileEnvoiRepo';
 
-beforeEach(() => { requetes.length = 0; colonne570 = true; colonne571 = true; lignesSelect = [LIGNE_7]; lignesTouchees = 1; q.mockClear(); });
+beforeEach(() => { requetes.length = 0; colonne570 = true; colonne571 = true; lignesSelect = [LIGNE_7]; lignesTouchees = 1; q.mockClear(); q.mockImplementation(baseSimulee); });
 
 /**
  * 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. »
@@ -49,9 +52,15 @@ describe('🔴🔴 un mail de service entre en file après un envoi direct refus
   const m = { de: 'gestion@criterimmo.fr', deNom: 'Gestion', a: ['proprietaire@exemple.test'], cc: ['copie@exemple.test'], cci: [], objet: 'Décompte', corps: 'Bonjour', corpsHtml: '<p>Bonjour</p>', messageId: '<m-1@criterimmo.fr>' };
 
   it('la ligne porte le transport (expéditeur, Message-ID, origine), la clé = le Message-ID, la voie « service », l’auteur « service », aucun brouillon, aucun classement', async () => {
-    lignesSelect = [{ id: '9' }];
+    // le SELECT d'existence rend « pas encore en file », l'INSERT … RETURNING rend l'identifiant
+    q.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      requetes.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      if (/RETURNING/i.test(sql)) return { rows: [{ id: '9' }], rowCount: 1 };
+      if (/^SELECT/i.test(sql.trim())) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    });
     expect(await mettreEnFileTransport(m, 'complément propriétaire')).toBe(9);
-    const r = requetes[0];
+    const r = requetes.find((x) => x.sql.startsWith('INSERT INTO gestion_envoi_file'))!;
     expect(r.sql).toContain('INSERT INTO gestion_envoi_file');
     expect(r.sql).toContain('auteur_libelle, transport)');
     expect(r.sql).toContain('ON CONFLICT (cle_idempotence) DO NOTHING');
@@ -64,16 +73,74 @@ describe('🔴🔴 un mail de service entre en file après un envoi direct refus
     expect(JSON.parse(r.params[14] as string)).toEqual({ de: 'gestion@criterimmo.fr', deNom: 'Gestion', messageId: '<m-1@criterimmo.fr>', origine: 'complément propriétaire' });
   });
 
-  it('🔴 avec des pièces ou des images : PAS de mise en file (les octets ne vont pas en base) — `null`, aucune requête', async () => {
-    expect(await mettreEnFileTransport({ ...m, pieces: [{ nom: 'x.pdf', typeMime: 'application/pdf', octets: Buffer.from('x') }] })).toBeNull();
-    expect(await mettreEnFileTransport({ ...m, imagesIntegrees: [{ cid: 'c', nom: 'l.png', typeMime: 'image/png', octets: Buffer.from('x') }] })).toBeNull();
-    expect(requetes).toHaveLength(0);
+  /**
+   * 🔴🔴 Arno (16/12/2026, 23h20) : « Les mails de service avec pièces ou images (préavis de sortie, etc.) passent AUSSI par la file d'envoi — fichiers
+   * stockés dans le stockage de fichiers existant (MinIO), référencés par la file, jamais en base ».
+   */
+  it('🔴🔴 avec des pièces et des images : les octets sont DÉPOSÉS dans le stockage (sous l’empreinte du Message-ID), la file ne garde que les références', async () => {
+    const depots: { taille: number; typeMime: string | null; empreinte: string }[] = [];
+    const deposer = async (contenu: Buffer, typeMime: string | null, o: { empreinteMessage: string }) => {
+      depots.push({ taille: contenu.byteLength, typeMime, empreinte: o.empreinteMessage });
+      return { depose: true as const, cle: `gestion/file-envoi/${o.empreinteMessage}/${depots.length}.bin`, taille: contenu.byteLength, empreinte: 'e' };
+    };
+    lignesSelect = []; // pas encore en file
+    const q2 = q; // la base simulée : le SELECT d'existence rend [] puis l'INSERT … RETURNING doit rendre un id
+    q2.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      requetes.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      if (/RETURNING/i.test(sql)) return { rows: [{ id: '11' }], rowCount: 1 };
+      if (/^SELECT/i.test(sql.trim())) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    });
+    const id = await mettreEnFileTransport({ ...m,
+      pieces: [{ nom: 'préavis.pdf', typeMime: 'application/pdf', octets: Buffer.from('%PDF') }, { nom: 'bail.pdf', typeMime: null, octets: Buffer.from('xx') }],
+      imagesIntegrees: [{ cid: 'logo', nom: 'logo.png', typeMime: 'image/png', octets: Buffer.from('png') }],
+    }, 'préavis de sortie', { deposer });
+    expect(id).toBe(11);
+    expect(depots).toHaveLength(3);
+    expect(new Set(depots.map((d) => d.empreinte)).size).toBe(1);        // tout sous le MÊME préfixe (l'empreinte du Message-ID)
+    expect(depots[0].empreinte).toMatch(/^[0-9a-f]{32}$/);
+    const insertion = requetes.find((r) => r.sql.startsWith('INSERT INTO gestion_envoi_file'))!;
+    const transport = JSON.parse(insertion.params[14] as string);
+    expect(transport.pieces).toEqual([
+      { nom: 'préavis.pdf', typeMime: 'application/pdf', cle: `gestion/file-envoi/${depots[0].empreinte}/1.bin`, taille: 4 },
+      { nom: 'bail.pdf', typeMime: null, cle: `gestion/file-envoi/${depots[0].empreinte}/2.bin`, taille: 2 },
+    ]);
+    expect(transport.images).toEqual([{ cid: 'logo', nom: 'logo.png', typeMime: 'image/png', cle: `gestion/file-envoi/${depots[0].empreinte}/3.bin` }]);
+    expect(JSON.stringify(transport)).not.toContain('PDF');            // jamais un octet en base
+    expect(insertion.params[13]).toBe('service (préavis de sortie)');
+  });
+
+  it('🔴 un dépôt qui échoue (stockage non configuré, pièce trop lourde) : `null`, rien n’est mis en file — le service garde le comportement d’avant', async () => {
+    lignesSelect = [];
+    const deposer = async () => ({ depose: false as const, motif: 'stockage non configuré' });
+    expect(await mettreEnFileTransport({ ...m, pieces: [{ nom: 'x.pdf', typeMime: 'application/pdf', octets: Buffer.from('x') }] }, null, { deposer })).toBeNull();
+    expect(requetes.some((r) => r.sql.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('🔴 déjà en file (le service réessaie le même message) : la ligne existante est rendue, rien n’est déposé ni inséré deux fois', async () => {
+    lignesSelect = [{ id: '5' }];
+    let depots = 0;
+    const id = await mettreEnFileTransport({ ...m, pieces: [{ nom: 'x.pdf', typeMime: 'application/pdf', octets: Buffer.from('x') }] }, null,
+      { deposer: async () => { depots += 1; return { depose: true as const, cle: 'k', taille: 1, empreinte: 'e' }; } });
+    expect(id).toBe(5);
+    expect(depots).toBe(0);
+    expect(requetes).toHaveLength(1);
+    expect(requetes[0].sql).toContain('SELECT id::text FROM gestion_envoi_file WHERE cle_idempotence = $1');
   });
 
   it('🔴 sans la colonne 571 : `null`, aucune requête (le service garde le comportement d’avant)', async () => {
     colonne571 = false;
     expect(await mettreEnFileTransport(m)).toBeNull();
     expect(requetes).toHaveLength(0);
+  });
+
+  it('le transport relu porte les pièces et les images ; une référence mal formée invalide le transport entier', async () => {
+    const { transportRecu } = await import('./fileEnvoi');
+    const t = transportRecu({ de: 'a@b.fr', deNom: 'A', messageId: '<m@b.fr>', pieces: [{ nom: 'x.pdf', typeMime: 'application/pdf', cle: 'k1', taille: 4 }], images: [{ cid: 'c', nom: 'l.png', typeMime: 'image/png', cle: 'k2' }] });
+    expect(t?.pieces).toEqual([{ nom: 'x.pdf', typeMime: 'application/pdf', cle: 'k1', taille: 4 }]);
+    expect(t?.images).toEqual([{ cid: 'c', nom: 'l.png', typeMime: 'image/png', cle: 'k2' }]);
+    expect(transportRecu({ de: 'a@b.fr', deNom: 'A', messageId: '<m@b.fr>', pieces: [{ nom: 'x.pdf' }] })).toBeNull();
+    expect(transportRecu({ de: 'a@b.fr', deNom: 'A', messageId: '<m@b.fr>', images: 'non' })).toBeNull();
   });
 
   it('le travailleur relit le transport de la ligne (571) ; sans la colonne : NULL, comme pour les autres colonnes facultatives', async () => {

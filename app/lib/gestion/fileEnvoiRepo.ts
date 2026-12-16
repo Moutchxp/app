@@ -6,8 +6,10 @@ import {
 } from './schema';
 import type { LigneFile, PieceAFond } from './travailleurEnvoi';
 import { rattachementRecu, type RattachementBrouillon } from './rattachementBrouillon';
-import { transportRecu, type EtatPiece, type MentionNonEnvoye, type TransportEnFile } from './fileEnvoi';
+import { transportRecu, type EtatPiece, type ImageEnStockage, type MentionNonEnvoye, type PieceEnStockage, type TransportEnFile } from './fileEnvoi';
 import type { MessageAEnvoyer } from './envoiGmail';
+import { createHash } from 'node:crypto';
+import { deposerPieceFileEnvoi, type ResultatDepotEntrant } from '../stockage';
 
 /**
  * MODULE « GESTION » — LOT ENVOI-ARRIERE-PLAN : LA FILE D'ENVOI EN BASE. Accès base, lecture et écriture.
@@ -246,22 +248,56 @@ export async function mettreEnFile(
   return rows[0] ? Number(rows[0].id) : null;
 }
 
+/** Ce qu'il faut à la mise en file d'un mail de service pour ranger ses pièces : le dépôt dans le stockage de fichiers (injecté : les épreuves n'y touchent pas). */
+export interface DepsMiseEnFileTransport {
+  deposer(contenu: Buffer, typeMime: string | null, opts: { empreinteMessage: string; tailleMaxOctets: number }): Promise<ResultatDepotEntrant>;
+}
+
+/** 25 Mo : la limite de Gmail pour un message entier ; une pièce d'un mail de service ne la dépasse jamais. */
+const TAILLE_MAX_PIECE_FILE_ENVOI = 25 * 1024 * 1024;
+
+/** L'empreinte (sans caractère de chemin) d'un Message-ID : le préfixe de stockage des pièces d'un mail de service. PUR. */
+export function empreinteMessageId(messageId: string): string {
+  return createHash('sha256').update(messageId).digest('hex').slice(0, 32);
+}
+
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026) UN MAIL DE SERVICE ENTRE EN FILE après un envoi direct refusé ════════════════════════════════════════════════════════════
  * « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Le message est celui
  * que le service a construit (destinataires, objet, corps, HTML) ; son expéditeur et son Message-ID voyagent dans `transport` (571) pour repartir tels
- * quels. Clé d'idempotence = le Message-ID : un service qui réessaie le même message n'en met pas deux en file.
+ * quels. Clé d'idempotence = le Message-ID : un service qui réessaie le même message n'en met pas deux en file (il reçoit la ligne déjà en file).
  *
- * ⚠️ UN MESSAGE AVEC PIÈCES OU IMAGES N'ENTRE PAS EN FILE (`null`) : les octets ne vont pas en base (règle du projet, § 7), et la file ne sait reprendre que
- * les pièces d'un brouillon. L'appelant garde alors le comportement d'avant : l'échec est rendu au service, qui le dit. `null` aussi sans la file (271) ou
- * sans la colonne (571).
+ * 🔴🔴 (Arno, 23h20) LES PIÈCES ET LES IMAGES INCORPORÉES ENTRENT AUSSI : leurs octets sont DÉPOSÉS dans le stockage de fichiers (MinIO,
+ * `gestion/file-envoi/<empreinte du Message-ID>/…`), jamais en base ; la file garde la référence (clé), le nom et le type. Un dépôt qui échoue (stockage
+ * non configuré, pièce trop lourde) rend `null` : rien n'est mis en file, l'appelant garde le comportement d'avant (l'échec est rendu au service, qui le
+ * dit). `null` aussi sans la file (271) ou sans la colonne (571).
  */
-export async function mettreEnFileTransport(m: MessageAEnvoyer, origine: string | null = null): Promise<number | null> {
-  if ((m.pieces ?? []).length > 0 || (m.imagesIntegrees ?? []).length > 0) return null;
+export async function mettreEnFileTransport(
+  m: MessageAEnvoyer, origine: string | null = null, deps: DepsMiseEnFileTransport = { deposer: deposerPieceFileEnvoi },
+): Promise<number | null> {
+  if (!(await fileEnvoiDisponible()) || !(await envoiFileTransportDisponible())) return null;
+  const cleIdempotence = `transport:${m.messageId}`;
+  // déjà en file (le service a réessayé le même message) : on rend la ligne existante, et l'on ne dépose rien deux fois
+  const { rows: deja } = await query<{ id: string }>(`SELECT id::text FROM gestion_envoi_file WHERE cle_idempotence = $1`, [cleIdempotence]);
+  if (deja[0]) return Number(deja[0].id);
+
+  const empreinte = empreinteMessageId(m.messageId);
+  const pieces: PieceEnStockage[] = [];
+  for (const p of m.pieces ?? []) {
+    const r = await deps.deposer(p.octets, p.typeMime, { empreinteMessage: empreinte, tailleMaxOctets: TAILLE_MAX_PIECE_FILE_ENVOI });
+    if (!r.depose) return null;
+    pieces.push({ nom: p.nom, typeMime: p.typeMime, cle: r.cle, taille: r.taille });
+  }
+  const images: ImageEnStockage[] = [];
+  for (const i of m.imagesIntegrees ?? []) {
+    const r = await deps.deposer(i.octets, i.typeMime, { empreinteMessage: empreinte, tailleMaxOctets: TAILLE_MAX_PIECE_FILE_ENVOI });
+    if (!r.depose) return null;
+    images.push({ cid: i.cid, nom: i.nom, typeMime: i.typeMime, cle: r.cle });
+  }
   return mettreEnFile({
-    cleIdempotence: `transport:${m.messageId}`, brouillonId: null, filId: null, repondAMessageId: null, voie: 'service',
+    cleIdempotence, brouillonId: null, filId: null, repondAMessageId: null, voie: 'service',
     a: [...m.a], cc: [...m.cc], cci: [...m.cci], objet: m.objet, corps: m.corps, corpsHtml: m.corpsHtml ?? null, cibles: [],
-    transport: { de: m.de, deNom: m.deNom, messageId: m.messageId, origine },
+    transport: { de: m.de, deNom: m.deNom, messageId: m.messageId, origine, ...(pieces.length > 0 ? { pieces } : {}), ...(images.length > 0 ? { images } : {}) },
   }, { id: null, libelle: origine === null ? 'service' : `service (${origine})` });
 }
 
