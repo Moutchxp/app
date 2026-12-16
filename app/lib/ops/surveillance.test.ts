@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   cleUnite, controler, ETAT_VIDE, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, REGLAGES_DEFAUT,
-  rendreEssai, SEUILS, type Controles, type Etat, type EtatUnite, type Mail, type Sondes,
+  rendreEssai, SEUILS, type Controles, type EnvoisEnAttente, type Etat, type EtatUnite, type Mail, type Sondes,
 } from './surveillance';
 
 // Horloge simulée : 14/10/2026 10:00 heure de Paris (UTC+2) — la même quel que soit le fuseau du processus.
@@ -422,5 +422,74 @@ describe('🔴🔴 (Arno, 15/12/2026) « La surveillance tient compte du rythme 
     const jour = new Date('2026-12-15T13:00:00Z');   // 14h00
     expect((await ligne(jour, 12)).ligne?.ok).toBe(false);
     expect((await ligne(NUIT_T, 12, null)).ligne?.ok).toBe(false);
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 21h36) LES ENVOIS DE LA BOÎTE GESTION ═══════════════════════════════════════════════════════════════════════════════════════
+ * « Ma collègue […] me dit que parfois les mails qu'elle écrit ne partent pas. » Puis : « si un mail est en attente depuis plus de 30 min, mail d'alerte à
+ * a.jorel@sansvisavis.com avec la cause ». L'attente fait l'alerte, pas l'échec ; « Résolu » dès que tout est parti.
+ */
+describe('🔴🔴 (Arno, 16/12/2026) les envois de la boîte Gestion : alerte au-delà de 30 min d’attente, avec la cause ; résolu dès que tout est parti', () => {
+  const attente = (t: Date, e: EnvoisEnAttente | null) => controler(sondesSaines(t, { envoisEnAttente: async () => e }), SANS_RECAP, t);
+  const ligne = (c: Controles) => c.lignes.find((l) => l.quoi === 'Envois Gestion');
+  const RIEN: EnvoisEnAttente = { n: 0, plusAncienLe: null, cause: null, prochaineLe: null };
+
+  it('sans la sonde : rien de plus (les contrôles d’avant, à l’identique) ; file absente : « pas surveillée » ; rien en attente : OK', async () => {
+    expect((await controler(sondesSaines(T0), SANS_RECAP, T0)).lignes.some((l) => l.quoi === 'Envois Gestion')).toBe(false);
+    expect(ligne(await attente(T0, null))).toMatchObject({ ok: null, detail: 'file d’envoi absente (migration 271) — pas surveillée' });
+    expect(ligne(await attente(T0, RIEN))).toMatchObject({ ok: true, detail: 'aucun mail en attente' });
+  });
+
+  it('en attente depuis 29 min : affiché, pas de mail ; depuis 31 min : l’alerte dit le nombre, la cause, la prochaine tentative et le geste', async () => {
+    const e: EnvoisEnAttente = { n: 2, plusAncienLe: plus(T0, -29), cause: 'Gmail a refusé l’envoi : HTTP 429.', prochaineLe: plus(T0, 1) };
+    const c1 = await attente(T0, e);
+    expect(ligne(c1)?.ok).toBeNull();
+    expect(ligne(c1)?.detail).toContain('alerte au-delà de 30 min');
+    expect(cles(c1)).not.toContain('envois-attente');
+    const c2 = await attente(T0, { ...e, plusAncienLe: plus(T0, -31) });
+    const p = c2.problemes.find((x) => x.cle === 'envois-attente')!;
+    expect(p.titre).toBe('Envois Gestion : 2 mails en attente depuis 31 min');
+    expect(p.detail).toContain('cause : Gmail a refusé l’envoi : HTTP 429.');
+    expect(p.detail).toContain('prochaine tentative à 10h01'); // T0 = 10h00 à Paris
+    expect(p.detail).toContain('ils repartiront automatiquement');
+    expect(p.detail).toContain('« Réessayer maintenant » dans la boîte');
+    expect(p.titreResolu).toBe('Envois Gestion : tout est parti');
+    expect(p.resolutionMinutes).toBeUndefined(); // résolu DÈS que tout est parti
+    // une prochaine tentative déjà passée (ou inconnue) : « imminente » ; un seul mail : singulier
+    const c3 = await attente(T0, { n: 1, plusAncienLe: plus(T0, -40), cause: null, prochaineLe: plus(T0, -1) });
+    const p3 = c3.problemes.find((x) => x.cle === 'envois-attente')!;
+    expect(p3.titre).toBe('Envois Gestion : 1 mail en attente depuis 40 min');
+    expect(p3.detail).toContain('nouvelle tentative imminente');
+    expect(p3.detail).toContain('cause : aucune tentative n’a encore échoué');
+  });
+
+  it('de bout en bout : ⚠ au premier contrôle qui voit 30 min d’attente, puis ✅ dès que tout est parti — sans attente de stabilité', async () => {
+    let etat = lireEtat(null); const mails: string[] = [];
+    const suites: EnvoisEnAttente[] = [
+      { n: 1, plusAncienLe: plus(T0, -31), cause: 'x', prochaineLe: null },
+      { n: 1, plusAncienLe: plus(T0, -36), cause: 'x', prochaineLe: null },
+      RIEN,
+    ];
+    for (const [i, e] of suites.entries()) {
+      const t = plus(T0, i * 5);
+      const c = await attente(t, e);
+      const base = noterEnAttente(etat, c, t);
+      const envois = planifier(base, c, t, SANS_RECAP, 'svav-prod');
+      mails.push(...envois.map((x) => x.mail.sujet));
+      etat = await executer(base, envois, async () => undefined, t, () => undefined);
+    }
+    expect(mails).toEqual(['[SVAV serveur] ⚠ Envois Gestion : 1 mail en attente depuis 31 min', '[SVAV serveur] ✅ Résolu : Envois Gestion : tout est parti']);
+    expect(etat.problemes).toEqual({});
+  });
+
+  it('la sonde réelle lit la file en LECTURE SEULE et ne nomme la colonne de la 570 que si elle existe', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('app/lib/ops/surveillanceSysteme.ts', 'utf8').replace(/\s+/g, ' ');
+    expect(src).toContain("to_regclass('public.gestion_envoi_file')");
+    expect(src).toContain("column_name = 'prochaine_tentative_le'");
+    expect(src).toContain("FROM gestion_envoi_file WHERE etat IN ('attente', 'en_cours')");
+    expect(src).toContain('connecterLectureSeule(databaseUrl)');
+    expect(/gestion_envoi_file[^;]*\b(UPDATE|INSERT|DELETE)\b/i.test(src)).toBe(false);
   });
 });

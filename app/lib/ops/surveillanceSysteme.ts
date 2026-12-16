@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
 import { Client } from 'pg';
-import { MOTIF_SQL_SOURCE_INDISPONIBLE, type EtatUnite, type HistoriqueDido, type Sondes } from './surveillance';
+import { MOTIF_SQL_SOURCE_INDISPONIBLE, type EnvoisEnAttente, type EtatUnite, type HistoriqueDido, type Sondes } from './surveillance';
 import { reglageValide } from '../gestion/rythmeNuit';
 
 const DELAI_COMMANDE_MS = 20_000;
@@ -141,6 +141,28 @@ export function sondesSysteme(databaseUrl: string | undefined): Sondes {
         const n = await client.query<{ debut: string; fin: string; minutes: number }>(
           `SELECT releve_nuit_debut AS debut, releve_nuit_fin AS fin, releve_nuit_minutes AS minutes FROM config_veille WHERE id = 1`).catch(() => null);
         return { derniereReleveOk: rows[0]?.fin ?? null, rythmeNuit: reglageValide(n?.rows[0] ?? null) };
+      } finally {
+        await client.end().catch(() => undefined);
+      }
+    },
+
+    // 🔴🔴 (Arno, 16/12/2026) les mails de la boîte Gestion pas encore partis : la file d'envoi (271) ; la prochaine tentative (570) seulement si la
+    //   colonne existe — nommer une colonne absente ferait échouer tout le contrôle. Lecture seule.
+    async envoisEnAttente(): Promise<EnvoisEnAttente | null> {
+      const client = await connecterLectureSeule(databaseUrl);
+      try {
+        const existe = await client.query<{ t: string | null }>(`SELECT to_regclass('public.gestion_envoi_file')::text AS t`);
+        if (!existe.rows[0]?.t) return null;
+        const colonne = await client.query(
+          `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'gestion_envoi_file' AND column_name = 'prochaine_tentative_le'`);
+        const avecAttente = (colonne.rowCount ?? 0) > 0;
+        const { rows } = await client.query<{ n: number; plus_ancien: Date | null; cause: string | null; prochaine: Date | null }>(
+          `SELECT count(*)::int AS n, min(demande_le) AS plus_ancien,
+                  (array_agg(derniere_erreur ORDER BY demande_le) FILTER (WHERE derniere_erreur IS NOT NULL))[1] AS cause,
+                  ${avecAttente ? 'min(prochaine_tentative_le) FILTER (WHERE prochaine_tentative_le > now())' : 'NULL::timestamptz'} AS prochaine
+             FROM gestion_envoi_file WHERE etat IN ('attente', 'en_cours')`);
+        const r = rows[0];
+        return { n: r?.n ?? 0, plusAncienLe: r?.plus_ancien ?? null, cause: r?.cause ?? null, prochaineLe: r?.prochaine ?? null };
       } finally {
         await client.end().catch(() => undefined);
       }

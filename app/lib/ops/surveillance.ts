@@ -28,7 +28,7 @@
  */
 
 import { MARQUE_SOURCE_INDISPONIBLE } from '../sitadel/sourceExterieure';
-import { estDeNuit, type ReglageNuit } from '../gestion/rythmeNuit';
+import { estDeNuit, heureLisible, type ReglageNuit } from '../gestion/rythmeNuit';
 
 // ── Réglages et seuils ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -61,10 +61,18 @@ export const SEUILS = {
    * joignable » au retour ; aucun rappel entre les deux. Compté sur `veille_run` (passes marquées `MARQUE_SOURCE_INDISPONIBLE`).
    */
   didoIndisponibleHeures: 24,
+  /**
+   * 🔴🔴 (Arno, 16/12/2026, 21h36) LES ENVOIS DE LA BOÎTE GESTION : « si un mail est en attente depuis plus de 30 min, mail d'alerte à a.jorel@sansvisavis.com
+   * avec la cause ». Un envoi dont une tentative a échoué n'est plus remis en brouillon : il reste en file et repart tout seul (5 s, 20 s, 60 s, puis 2 min) —
+   * c'est l'ATTENTE qui fait l'alerte, pas l'échec. Par la surveillance (SMTP, toutes les 5 min), donc par un AUTRE canal que celui qui est en panne.
+   */
+  envoisAttenteMinutes: 30,
 } as const;
 
 /** Clé d'état de l'indisponibilité prolongée de DiDo. */
 export const CLE_DIDO = 'source-dido';
+/** (16/12/2026) Clé d'état des mails de la boîte Gestion en attente d'envoi. */
+export const CLE_ENVOIS = 'envois-attente';
 
 /** Toujours actifs sur le serveur. Un service arrêté est une alerte. */
 export const SERVICES_ESSENTIELS = ['svav-next.service', 'svav-minio.service', 'caddy.service', 'postgresql.service'] as const;
@@ -157,6 +165,20 @@ export interface HistoriqueDido {
   dernierJoignable: Date | null;
 }
 
+/**
+ * 🔴🔴 (Arno, 16/12/2026) LES MAILS DE LA BOÎTE GESTION PAS ENCORE PARTIS — la file d'envoi (`gestion_envoi_file`, 271), en lecture seule.
+ * `null` : la file n'existe pas (migration absente) — pas surveillée.
+ */
+export interface EnvoisEnAttente {
+  n: number;
+  /** Le clic le plus ancien parmi les mails en attente. */
+  plusAncienLe: Date | null;
+  /** La cause, en français (écrite par le travailleur), du plus ancien mail dont une tentative a échoué. */
+  cause: string | null;
+  /** La prochaine tentative programmée la plus proche (570), si elle est encore à venir. */
+  prochaineLe: Date | null;
+}
+
 export interface Sondes {
   etatUnite(unite: string): Promise<EtatUnite>;
   unitesSvavEnEchec(): Promise<string[]>;
@@ -174,6 +196,8 @@ export interface Sondes {
   base(releve: boolean): Promise<{ derniereReleveOk: Date | null; rythmeNuit?: ReglageNuit | null }>;
   /** (05/12/2026) Indisponibilité de DiDo lue dans `veille_run` (lecture seule). Absente : contrôle non fait. */
   sourceDido?(): Promise<HistoriqueDido>;
+  /** 🔴🔴 (16/12/2026) Les mails de la boîte Gestion en attente d'envoi (lecture seule). Absente : contrôle non fait. */
+  envoisEnAttente?(): Promise<EnvoisEnAttente | null>;
 }
 
 // ── Contrôles ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -414,6 +438,30 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
       }
       ko(quoi, { cle: CLE_DIDO, titre: `DiDo (Sitadel) injoignable depuis plus de ${SEUILS.didoIndisponibleHeures} h`, detail,
         titreResolu: 'DiDo de nouveau joignable', resolutionConstatee: true, sansRappel: true });
+    });
+  }
+
+  /**
+   * ══ 7. 🔴🔴 (Arno, 16/12/2026, 21h36) LES ENVOIS DE LA BOÎTE GESTION ════════════════════════════════════════════════════════════════════════════════
+   * « Ma collègue […] me dit que parfois les mails qu'elle écrit ne partent pas. » Un mail en attente d'envoi depuis plus de 30 min : UN mail d'alerte, avec
+   * le nombre, la cause (en français, celle que l'écran montre), la prochaine tentative et le geste possible ; « Résolu » DÈS que tout est parti (pas de délai
+   * de stabilité : un mail parti est parti). Rappel toutes les 6 h tant que ça dure, comme tout problème. Sous 30 min : affiché, sans mail (les tentatives
+   * s'enchaînent toutes seules). Par SMTP, vers Arno : l'autre canal que l'API Gmail de gestion@, celui qui marche quand elle ne marche pas.
+   */
+  if (sondes.envoisEnAttente) {
+    const quoi = 'Envois Gestion';
+    await essayer(quoi, CLE_ENVOIS, async () => {
+      const e = await sondes.envoisEnAttente!();
+      if (e === null) return sansObjet(quoi, 'file d’envoi absente (migration 271) — pas surveillée');
+      if (e.n === 0 || e.plusAncienLe === null) return ok(quoi, 'aucun mail en attente');
+      const minutes = Math.floor((maintenant.getTime() - e.plusAncienLe.getTime()) / 60_000);
+      const mails = `${e.n} mail${e.n > 1 ? 's' : ''} en attente`;
+      const prochaine = e.prochaineLe !== null && e.prochaineLe.getTime() > maintenant.getTime()
+        ? `prochaine tentative à ${heureLisible(e.prochaineLe)}` : 'nouvelle tentative imminente';
+      const detail = `${mails} ; le plus ancien demandé le ${dateLisible(e.plusAncienLe)} (il y a ${minutes} min) ; cause : ${e.cause ?? 'aucune tentative n’a encore échoué'}`
+        + ` ; ${prochaine} ; ils repartiront automatiquement (toutes les 2 min), rien à refaire — « Réessayer maintenant » dans la boîte`;
+      if (minutes < SEUILS.envoisAttenteMinutes) return sansObjet(quoi, `${detail} — alerte au-delà de ${SEUILS.envoisAttenteMinutes} min`);
+      ko(quoi, { cle: CLE_ENVOIS, titre: `Envois Gestion : ${mails} depuis ${minutes} min`, detail, titreResolu: 'Envois Gestion : tout est parti' });
     });
   }
 
