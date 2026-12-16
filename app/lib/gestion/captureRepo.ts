@@ -8,7 +8,7 @@
  * (y poser une ligne ferait avancer le curseur de la relève des permis, qui sauterait alors des messages en silence).
  */
 import type { PoolClient } from 'pg';
-import { pool, query, withTransaction } from '../db/client';
+import { pool, query, surveillerClientPrete, withTransaction } from '../db/client';
 import { createHash } from 'node:crypto';
 import {
   corbeilleGmailDisponible, deplacementsDeMailsDisponibles, destinatairesSeparesDisponibles, spamDisponible,
@@ -632,20 +632,34 @@ export async function noterArretBoucle(runId: number, motif: string): Promise<vo
 
 // ── Verrou consultatif PROPRE au module (jamais celui de la veille) ──────────────────────────────────────────────────
 
-/** Verrou SESSION-scoped : pris ET rendu sur la MÊME connexion, tenue le temps de la passe (même schéma que la veille). */
+/**
+ * Verrou SESSION-scoped : pris ET rendu sur la MÊME connexion, tenue le temps de la passe (même schéma que la veille).
+ *
+ * 🔴🔴 (Arno, 17/12/2026) CETTE CONNEXION EST CELLE QUI A FAIT TOMBER LE SERVICE LE 03/12/2026 À 07h00 : PostgreSQL redémarré par la mise à jour
+ * automatique du système pendant une passe, « terminating connection due to administrator command » reçu HORS requête sur ce client prêté, aucun
+ * écouteur 'error' → « Unhandled 'error' event », sortie 1, relance par systemd 60 s plus tard (le seul plantage des 14 jours). Le client est
+ * désormais surveillé le temps du prêt (`surveillerClientPrete`) : l'erreur est journalisée, la connexion rendue détruite au pool, la passe
+ * échoue par sa propre requête — et le service reste debout. Le verrou de session tombe avec la connexion : le rendre après coup ne peut
+ * qu'échouer, et cet échec est dit sans être relancé.
+ */
 export function verrouGestion() {
   let client: PoolClient | null = null;
+  let garde: { casse: () => boolean; fin: () => void } | null = null;
   return {
     acquerir: async (): Promise<boolean> => {
       client = await pool.connect();
+      garde = surveillerClientPrete(client, 'verrou de la relève');
       const { rows } = await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [CLE_VERROU_GESTION]);
-      if (!rows[0]?.ok) { client.release(); client = null; return false; }
+      if (!rows[0]?.ok) { garde.fin(); garde = null; client = null; return false; }
       return true;
     },
     liberer: async (): Promise<void> => {
       if (client === null) return;
-      try { await client.query('SELECT pg_advisory_unlock($1)', [CLE_VERROU_GESTION]); }
-      finally { client.release(); client = null; }
+      try {
+        if (garde?.casse() !== true) await client.query('SELECT pg_advisory_unlock($1)', [CLE_VERROU_GESTION]);
+      } catch (e) {
+        console.warn('[gestion] verrou non rendu (connexion perdue ?) — il tombe avec la connexion :', (e as Error)?.message ?? e);
+      } finally { garde?.fin(); garde = null; client = null; }
     },
   };
 }

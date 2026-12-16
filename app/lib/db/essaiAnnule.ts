@@ -1,5 +1,5 @@
 import type { QueryResult, QueryResultRow } from 'pg';
-import { pool } from './client';
+import { pool, surveillerClientPrete } from './client';
 
 /**
  * ══ 🔴🔴 L'ESSAI DANS UNE TRANSACTION ANNULÉE (Arno, 20/10/2026, option B de la migration 393) — POUR LES ITESTS SEULEMENT ══
@@ -26,6 +26,8 @@ type Requete = <R extends QueryResultRow = QueryResultRow>(text: string, params?
 
 export async function ouvrirEssaiAnnule(): Promise<EssaiAnnule> {
   const client = await pool.connect();
+  // 🔴 (17/12/2026) le client de l'essai, tenu longtemps, écoute ses erreurs comme tout client prêté (une base d'essai redémarrée ne tue pas le processus).
+  const garde = surveillerClientPrete(client, 'essai annulé');
   await client.query('BEGIN');
   const origine = { query: pool.query, connect: pool.connect };
   let file: Promise<unknown> = Promise.resolve();
@@ -68,7 +70,7 @@ export async function ouvrirEssaiAnnule(): Promise<EssaiAnnule> {
       await enFile(() => client.query('ROLLBACK'));
       (pool as unknown as { query: unknown }).query = origine.query;
       (pool as unknown as { connect: unknown }).connect = origine.connect;
-      client.release();
+      garde.fin();
     },
   };
 }

@@ -18,7 +18,7 @@
  * constantes, fonctions sans I/O) dans un module sans aucun import, et n'atteindre le SQL que par une route API.
  * Exemple en place : `app/lib/gestion/rechercheTermes.ts` (pur) face à `rechercheBoite.ts` (SQL).
  */
-import { Pool, QueryResult, QueryResultRow } from "pg";
+import { Pool, type PoolClient, QueryResult, QueryResultRow } from "pg";
 import "dotenv/config";
 import { poolContextuel } from "./plafondAnalyse";
 import "./typesDate"; // dates sans fuseau lues à l'heure de Paris, quelle que soit la machine (lot PRÉPARATION-PORTABILITÉ)
@@ -61,12 +61,56 @@ export type RequeteTx = <R extends QueryResultRow = QueryResultRow>(
 ) => Promise<QueryResult<R>>;
 
 /**
+ * ══ 🔴🔴 (Arno, 17/12/2026) UN CLIENT PRÊTÉ PAR LE POOL ÉCOUTE SES PROPRES ERREURS ═══════════════════════════════════════════════════
+ *
+ * LE PLANTAGE, LE SEUL DES 14 JOURS LUS (journal de svav-gestion-continu, 03/12/2026 à 07h00:33) : PostgreSQL a été redémarré par la mise
+ * à jour automatique du système pendant une passe de la relève. Le client que la passe TENAIT (le verrou consultatif de session, pris sur
+ * une connexion gardée toute la passe) a reçu « terminating connection due to administrator command » HORS requête. Le filet `pool.on('error')`
+ * ci-dessus ne couvre que les clients INACTIFS du pool : pour un client prêté, `pg` émet 'error' sur le CLIENT lui-même — et sans écouteur,
+ * Node arrête le processus (« Unhandled 'error' event … Emitted 'error' event on Client instance », code de sortie 1 ; systemd l'a relancé 60 s
+ * plus tard). Le 09/12 à 06h19, la même coupure est tombée sur un client inactif : absorbée par le filet du pool. La différence tenait à
+ * l'instant de la coupure, pas au code.
+ *
+ * ICI : tout client prêté reçoit un écouteur le temps du prêt. L'erreur est journalisée, le client marqué cassé et rendu DÉTRUIT au pool
+ * (`release(true)` : `pg` ne le réutilise pas) ; la requête en cours, elle, échoue comme avant par sa propre promesse, et l'appelant voit la
+ * même erreur qu'aujourd'hui. Rien d'autre ne change.
+ *
+ * ⚠️ UN CLIENT SANS `on` (le client factice de l'essai annulé, `essaiAnnule.ts`, qui remplace `pool.connect` pour les itests) est rendu tel
+ * quel : rien à écouter, rien à casser.
+ */
+export function surveillerClientPrete(client: PoolClient, usage: string): { casse: () => boolean; fin: () => void } {
+  let rendu = false;
+  if (typeof (client as unknown as { on?: unknown }).on !== 'function') {
+    return { casse: () => false, fin: () => { if (!rendu) { rendu = true; client.release(); } } };
+  }
+  let casse = false;
+  const surErreur = (e: Error) => {
+    casse = true;
+    console.error(`[db/client] erreur sur un client prêté (${usage}) — la connexion sera rendue détruite au pool`, e);
+  };
+  client.on('error', surErreur);
+  return {
+    casse: () => casse,
+    fin: () => {
+      if (rendu) return;
+      rendu = true;
+      client.off('error', surErreur);
+      client.release(casse ? true : undefined);
+    },
+  };
+}
+
+/**
  * Exécute `fn` dans UNE transaction (BEGIN → COMMIT ; ROLLBACK complet si `fn` throw). Le client dédié
  * est toujours libéré (`finally`). Sert aux opérations multi-requêtes atomiques (ex. rollback d'édition
  * de curation) que le pool `query()` (auto-commit par appel) ne peut pas garantir seul.
+ *
+ * 🔴 (17/12/2026) le client écoute ses erreurs le temps de la transaction (`surveillerClientPrete`), et un ROLLBACK qui échoue parce que la
+ * connexion est déjà perdue ne remplace plus l'erreur d'origine : c'est elle que l'appelant doit voir.
  */
 export async function withTransaction<T>(fn: (q: RequeteTx) => Promise<T>): Promise<T> {
   const client = await pool.connect();
+  const garde = surveillerClientPrete(client, 'transaction');
   try {
     await client.query('BEGIN');
     const q: RequeteTx = (text, params) => client.query(text, params as never);
@@ -74,9 +118,10 @@ export async function withTransaction<T>(fn: (q: RequeteTx) => Promise<T>): Prom
     await client.query('COMMIT');
     return resultat;
   } catch (e) {
-    await client.query('ROLLBACK');
+    try { await client.query('ROLLBACK'); }
+    catch (r) { console.error('[db/client] ROLLBACK impossible (connexion perdue ?) — l’erreur d’origine est rendue', r); }
     throw e;
   } finally {
-    client.release();
+    garde.fin();
   }
 }
