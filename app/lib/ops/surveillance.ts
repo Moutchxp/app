@@ -28,7 +28,8 @@
  */
 
 import { MARQUE_SOURCE_INDISPONIBLE } from '../sitadel/sourceExterieure';
-import { estDeNuit, heureLisible, type ReglageNuit } from '../gestion/rythmeNuit';
+import { estDeNuit, heureLisible, prochaineReleveDeNuit, type ReglageNuit } from '../gestion/rythmeNuit';
+import { attenteApresEchecS } from '../gestion/releveContinue';
 
 // ── Réglages et seuils ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -36,18 +37,24 @@ export const SEUILS = {
   siteDelaiMs: 10_000,
   sauvegardeHeuresMax: 26,
   disqueMax: 0.85,
+  /** LE JOUR : 10 min sans passe réussie. La relève réessaie au plus toutes les 5 min (16/12/2026) : dix minutes, c'est au moins deux échecs d'affilée. */
   releveMinutesMax: 10,
   /**
-   * 🔴🔴 (Arno, 04/12/2026) LA MARGE DE CONFIRMATION de la relève : le retard doit DURER — vu au-delà de 10 min, puis encore là 10 min plus tard (soit au moins
-   * 20 min sans passe réussie) — avant le mail. Une passe lente isolée (10-12 min) ne fait plus « ⚠ » puis « ✅ » ; une vraie panne est toujours signalée.
+   * 🔴🔴 (Arno, 16/12/2026) LA NUIT (rythme de nuit, 562 : une relève toutes les 30 min) : 45 min — un créneau manqué, et un quart d'heure. « Surveillance :
+   * seuil 10 min le jour, 45 min la nuit ». Remplace la tolérance du 15/12 (10 + 2 × 30 = 70 min).
    */
-  releveConfirmationMinutes: 10,
+  releveNuitMinutesMax: 45,
   /**
-   * 🔴🔴 (Arno, 04/12/2026 — mesuré sur svav-prod : la relève reprend ~14 min puis retombe ~46 min, chaque heure) LA STABILITÉ AVANT « RÉSOLU » : la relève
-   * doit être revenue et TENIR 30 min avant le mail « ✅ Résolu ». Une reprise de quelques minutes entre deux pannes n'est pas une fin d'incident : UN
-   * seul « ⚠ » tant que ça dure (rappel toutes les 6 h), UN « ✅ » quand c'est vraiment fini.
+   * 🔴🔴 (Arno, 16/12/2026) « seuil 10 min le jour » : le mail part au PREMIER contrôle qui voit le retard. La marge de confirmation du 04/12 (10 min de plus,
+   * contre les passes lentes isolées) est retirée : avec des tentatives toutes les 5 min au plus, dix minutes sans passe réussie ne sont plus une passe lente,
+   * c'est une panne qui commence. 0 = sans marge.
    */
-  releveResolutionMinutes: 30,
+  releveConfirmationMinutes: 0,
+  /**
+   * 🔴🔴 (Arno, 16/12/2026) « “Résolu” envoyé dès la première passe réussie (plus 30 min d'attente) ». Les 30 min de stabilité du 04/12 sont retirées : une
+   * panne qui revient fait un nouveau « ⚠ » puis un nouveau « ✅ » — c'est ce qui est demandé. 0 = aussitôt.
+   */
+  releveResolutionMinutes: 0,
   rappelHeures: 6,
   echecEnvoiAttenteMinutes: 30,
   /**
@@ -179,6 +186,16 @@ export interface EnvoisEnAttente {
   prochaineLe: Date | null;
 }
 
+/** 🔴🔴 (16/12/2026) Le dernier échec de la relève depuis sa dernière passe réussie (journal `gestion_releve_run`, lecture seule). */
+export interface ErreurReleve {
+  /** La fin (ou le début) de la dernière passe en erreur. */
+  le: Date;
+  /** La raison écrite par la relève (la réponse du serveur IMAP comprise). */
+  texte: string | null;
+  /** Les passes en erreur d'affilée depuis la dernière réussie. */
+  consecutifs: number;
+}
+
 export interface Sondes {
   etatUnite(unite: string): Promise<EtatUnite>;
   unitesSvavEnEchec(): Promise<string[]>;
@@ -193,7 +210,11 @@ export interface Sondes {
    * Ping de la base (lecture seule) ; avec `releve`, la fin de la dernière passe de relève réussie — et 🔴🔴 (15/12/2026) le RYTHME DE NUIT de la boîte
    * (Permis › Réglages, migration 562 ; absent : aucune tolérance de nuit, comme avant).
    */
-  base(releve: boolean): Promise<{ derniereReleveOk: Date | null; rythmeNuit?: ReglageNuit | null }>;
+  base(releve: boolean): Promise<{
+    derniereReleveOk: Date | null; rythmeNuit?: ReglageNuit | null;
+    /** 🔴🔴 (16/12/2026) le dernier échec depuis la dernière passe réussie — pour dire la CAUSE et la prochaine tentative. Absent : cause non lue. */
+    derniereErreur?: ErreurReleve | null;
+  }>;
   /** (05/12/2026) Indisponibilité de DiDo lue dans `veille_run` (lecture seule). Absente : contrôle non fait. */
   sourceDido?(): Promise<HistoriqueDido>;
   /** 🔴🔴 (16/12/2026) Les mails de la boîte Gestion en attente d'envoi (lecture seule). Absente : contrôle non fait. */
@@ -285,12 +306,13 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
   // 1 bis. Automatismes, seulement installés ET activés.
   let releveActive = false;
   let veilleActive = false;
+  let etatReleve: EtatUnite | null = null;
   for (const a of AUTOMATISMES) {
     await essayer(a.nom, cleUnite(a.unite), async () => {
       const e = await sondes.etatUnite(a.unite);
       if (e.charge !== 'loaded') return sansObjet(a.nom, `${a.unite} non installé — pas surveillé`);
       if (e.fichier !== 'enabled' && e.fichier !== 'enabled-runtime') return sansObjet(a.nom, `${a.unite} installé, non activé (${e.fichier || 'inconnu'}) — pas surveillé`);
-      if (a.unite === UNITE_RELEVE) releveActive = true;
+      if (a.unite === UNITE_RELEVE) { releveActive = true; etatReleve = e; }
       if (a.unite === 'svav-veille.timer') veilleActive = true;
       if (e.actif === 'active') ok(a.nom, `${a.unite} actif (${e.sousEtat})`);
       else ko(a.nom, { cle: cleUnite(a.unite), titre: `${a.nom} arrêtée (${a.unite} : ${e.actif})`, detail: `${a.unite} activé mais ${e.actif}/${e.sousEtat}` });
@@ -391,30 +413,42 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
   // 5. Base et relève.
   let releve: Date | null = null;
   let rythme: ReglageNuit | null = null;
+  let erreur: ErreurReleve | null = null;
   let baseOk = false;
   try {
     const b = await sondes.base(releveActive);
     releve = b.derniereReleveOk;
     rythme = b.rythmeNuit ?? null;
+    erreur = b.derniereErreur ?? null;
     baseOk = true;
     ok('PostgreSQL', 'répond');
   } catch (e) {
     ko('PostgreSQL', { cle: 'base', titre: 'PostgreSQL ne répond pas', detail: motif(e) });
   }
-  if (!releveActive) sansObjet('Relève Gestion (fraîcheur)', 'relève non activée — pas surveillée');
-  else if (!baseOk) sansObjet('Relève Gestion (fraîcheur)', 'non vérifiable : base injoignable');
-  else if (!releve) ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: 'Relève Gestion : aucune passe réussie', detail: 'aucune passe « ok » dans gestion_releve_run', confirmerMinutes: SEUILS.releveConfirmationMinutes,
-    resolutionMinutes: SEUILS.releveResolutionMinutes });
+  /**
+   * ══ 🔴🔴 (Arno, 16/12/2026) LA RELÈVE : 10 MIN LE JOUR, 45 LA NUIT ; « RÉSOLU » AUSSITÔT ; LE MAIL DIT LA CAUSE ════════════════════════════════════
+   * « Je veux un arrêt définitif de ces erreurs de relève à répétition ! » Le mail d'alerte dit la CAUSE (refus Gmail / délai / connexion / plantage,
+   * d'après la raison écrite par la relève) et l'HEURE DE LA PROCHAINE TENTATIVE (le jour : la règle 1, 2, 4 puis 5 min ; la nuit : le créneau suivant).
+   */
+  const quoiReleve = 'Relève Gestion (fraîcheur)';
+  const problemeReleve = (titre: string, detail: string): Probleme => {
+    const diag = diagnosticReleve(erreur, etatReleve, rythme, maintenant);
+    return {
+      cle: 'releve', titre: `${titre} — ${diag.cause}`, detail: `${detail} ; ${diag.detail}`, titreResolu: 'Relève Gestion : de nouveau des passes réussies',
+      confirmerMinutes: SEUILS.releveConfirmationMinutes, resolutionMinutes: SEUILS.releveResolutionMinutes,
+    };
+  };
+  if (!releveActive) sansObjet(quoiReleve, 'relève non activée — pas surveillée');
+  else if (!baseOk) sansObjet(quoiReleve, 'non vérifiable : base injoignable');
+  else if (!releve) ko(quoiReleve, problemeReleve('Relève Gestion : aucune passe réussie', 'aucune passe « ok » dans gestion_releve_run'));
   else {
     const minutes = Math.floor((maintenant.getTime() - releve.getTime()) / 60_000);
-    // 🔴🔴 (Arno, 15/12/2026) « La surveillance tient compte du rythme de nuit (pas de fausse alerte) » : la nuit (ou au matin, quand la dernière passe réussie
-    //   est de la nuit), une relève toutes les N minutes — tolérées : N de plus, et UN créneau manqué (un refus de Gmail se réessaie au créneau suivant).
+    // (Arno, 15/12/2026) la nuit — ou au matin, quand la dernière passe réussie est de la nuit — une relève toutes les N minutes : le seuil de nuit s'applique
     const deNuit = rythme !== null && (estDeNuit(maintenant, rythme) || estDeNuit(releve, rythme));
-    const seuil = SEUILS.releveMinutesMax + (deNuit && rythme !== null ? 2 * rythme.minutes : 0);
-    const note = deNuit && rythme !== null ? ` (rythme de nuit : une relève toutes les ${rythme.minutes} min, de ${rythme.debut} à ${rythme.fin})` : '';
-    if (minutes < seuil) ok('Relève Gestion (fraîcheur)', `dernière passe réussie il y a ${minutes} min${note}`);
-    else ko('Relève Gestion (fraîcheur)', { cle: 'releve', titre: `Relève Gestion : aucune passe réussie depuis ${minutes} min`, detail: `dernière passe réussie le ${dateLisible(releve)}${note}`,
-      confirmerMinutes: SEUILS.releveConfirmationMinutes, resolutionMinutes: SEUILS.releveResolutionMinutes });
+    const seuil = deNuit ? SEUILS.releveNuitMinutesMax : SEUILS.releveMinutesMax;
+    const note = deNuit && rythme !== null ? ` (rythme de nuit : une relève toutes les ${rythme.minutes} min, de ${rythme.debut} à ${rythme.fin} ; seuil ${seuil} min)` : '';
+    if (minutes < seuil) ok(quoiReleve, `dernière passe réussie il y a ${minutes} min${note}`);
+    else ko(quoiReleve, problemeReleve(`Relève Gestion : aucune passe réussie depuis ${minutes} min`, `dernière passe réussie le ${dateLisible(releve)}${note}`));
   }
 
   // 6. 🔴🔴 (05/12/2026) Source DiDo (Sitadel), si la veille est activée : un mail au-delà de 24 h d'indisponibilité continue, un au retour.
@@ -466,6 +500,52 @@ export async function controler(sondes: Sondes, reglages: Reglages, maintenant: 
   }
 
   return { lignes, problemes, ...(minutees.length ? { minutees } : {}), ...(retablis.length ? { retablis } : {}) };
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) LA CAUSE D'UN ÉCHEC DE RELÈVE, EN UN MOT — « refus Gmail / délai / connexion / plantage » ═══════════════════════════════════
+ * D'après la raison que la relève écrit (la réponse du serveur IMAP comprise, `IssuePasse.raison`). Lue dans cet ordre : un refus de Gmail d'abord (c'est
+ * la cause des trous mesurés : « NO [ALERT] Account exceeded command or bandwidth limits », « [THROTTLED] »), puis un délai dépassé, puis une connexion
+ * impossible ou coupée (DNS, socket) ; le reste est « inconnue », et le texte est donné à côté. `serviceActif = false` : le service lui-même est tombé. PUR.
+ */
+export type CauseReleve = 'refus Gmail' | 'délai' | 'connexion' | 'plantage' | 'inconnue';
+export function causeReleve(texte: string | null, serviceActif = true): CauseReleve {
+  if (!serviceActif) return 'plantage';
+  const t = (texte ?? '').toLowerCase();
+  if (t.trim() === '') return 'inconnue';
+  if (/exceeded|bandwidth|too many|throttl|\[alert\]|\[auth|authenticat|invalid credentials|\bno \[|\(failure\)/.test(t)) return 'refus Gmail';
+  if (/timeout|timed out|délai|etimedout/.test(t)) return 'délai';
+  if (/enotfound|eai_again|econnreset|econnrefused|ehostunreach|enetunreach|epipe|socket|closed|connection|connexion|network|réseau|tls|certificate/.test(t)) return 'connexion';
+  return 'inconnue';
+}
+
+/**
+ * L'HEURE DE LA PROCHAINE TENTATIVE de la relève après son dernier échec : la nuit, le créneau suivant (rythme de nuit, 562) ; le jour, l'attente de la
+ * relève continue après N échecs d'affilée (1, 2, 4 puis 5 min au plus — `attenteApresEchecS`, la même fonction que la relève). PUR.
+ */
+export function prochaineTentativeReleve(e: ErreurReleve, rythme: ReglageNuit | null): Date {
+  const nuit = rythme === null ? null : prochaineReleveDeNuit(e.le, rythme);
+  if (nuit !== null) return nuit.a;
+  return new Date(e.le.getTime() + attenteApresEchecS(e.consecutifs) * 1000);
+}
+
+/** Ce que le mail d'alerte dit de la panne : la cause en un mot (pour le titre) et le détail (raison, nombre d'échecs, prochaine tentative). PUR. */
+export function diagnosticReleve(e: ErreurReleve | null, unite: EtatUnite | null, rythme: ReglageNuit | null, maintenant: Date): { cause: CauseReleve; detail: string } {
+  if (unite !== null && unite.actif !== 'active') {
+    return { cause: 'plantage', detail: `cause : plantage — le service de la relève n'est pas actif (${unite.actif}/${unite.sousEtat}) ; systemd le relance dans la minute` };
+  }
+  if (e === null) {
+    return { cause: 'plantage', detail: 'cause : plantage ou blocage — aucune passe en erreur depuis la dernière réussie, et aucune réussie depuis : la relève ne termine plus ses passes' };
+  }
+  const cause = causeReleve(e.texte, true);
+  const prochaine = prochaineTentativeReleve(e, rythme);
+  const quand = prochaine.getTime() > maintenant.getTime()
+    ? `prochaine tentative à ${heureLisible(prochaine)}` : `prochaine tentative imminente (prévue à ${heureLisible(prochaine)})`;
+  const texte = (e.texte ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return {
+    cause,
+    detail: `cause : ${cause}${texte !== '' ? ` (${texte})` : ''} ; ${e.consecutifs} échec${e.consecutifs > 1 ? 's' : ''} d'affilée, le dernier le ${dateLisible(e.le)} ; ${quand}`,
+  };
 }
 
 /** Code HTTP et rid lus dans le motif écrit par la veille (`SourceIndisponibleError`). PUR. */

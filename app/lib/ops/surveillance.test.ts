@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  cleUnite, controler, ETAT_VIDE, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, REGLAGES_DEFAUT,
-  rendreEssai, SEUILS, type Controles, type EnvoisEnAttente, type Etat, type EtatUnite, type Mail, type Sondes,
+  causeReleve, cleUnite, controler, ETAT_VIDE, executer, lireEtat, lireReglages, noterEnAttente, planifier, planifierEchecUnite, prochaineTentativeReleve,
+  REGLAGES_DEFAUT, rendreEssai, SEUILS, type Controles, type EnvoisEnAttente, type ErreurReleve, type Etat, type EtatUnite, type Mail, type Sondes,
 } from './surveillance';
 
 // Horloge simulée : 14/10/2026 10:00 heure de Paris (UTC+2) — la même quel que soit le fuseau du processus.
@@ -52,7 +52,8 @@ describe('controler', () => {
     }), REGLAGES_DEFAUT, T0);
     expect(base).toHaveBeenCalledWith(true);
     expect(cles(c)).toEqual(['releve', 'unite:svav-veille.timer']);
-    expect(c.problemes.find((p) => p.cle === 'releve')?.titre).toBe('Relève Gestion : aucune passe réussie depuis 23 min');
+    // (16/12/2026) le titre dit la cause ; une sonde qui ne rapporte aucun échec : « plantage » (la relève ne termine plus ses passes)
+    expect(c.problemes.find((p) => p.cle === 'releve')?.titre).toBe('Relève Gestion : aucune passe réussie depuis 23 min — plantage');
   });
 
   it('relève non activée : la base est sondée sans lire le journal de relève', async () => {
@@ -320,7 +321,12 @@ describe('réglages, état, essai', () => {
  * ══ 🔴🔴 (Arno, 04/12/2026) « ⚠ Relève Gestion : aucune passe réussie depuis 10-12 min » puis « ✅ Résolu », en boucle toute la nuit : LA MARGE DE CONFIRMATION.
  * On rejoue la vraie passe de la surveillance (contrôles → première vue notée → mails → état), toutes les 5 min, avec l'âge de la dernière passe réussie.
  */
-describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalée', () => {
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) LA RELÈVE : 10 MIN LE JOUR, « RÉSOLU » DÈS LA PREMIÈRE PASSE RÉUSSIE ══════════════════════════════════════════════════════════
+ * « Surveillance : seuil 10 min le jour, 45 min la nuit ; « Résolu » envoyé dès la première passe réussie (plus 30 min d'attente) ; le mail dit la cause. »
+ * Les marges du 04/12 (10 min de confirmation, 30 min de stabilité) sont retirées ; les tests d'alors sont réécrits pour la règle d'aujourd'hui.
+ */
+describe('🔴🔴 relève : alerte au premier contrôle qui voit 10 min, « Résolu » aussitôt, chaque incident dit', () => {
   /** Une suite de passes de la surveillance, toutes les 5 min ; `ages` : l'âge (min) de la dernière passe réussie à chaque contrôle. */
   async function rejouer(ages: (number | null)[], depart = T0, etat0 = lireEtat(null)) {
     let etat = etat0; const mails: string[][] = []; const lignesReleve: (boolean | null)[] = [];
@@ -335,50 +341,38 @@ describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalé
     }
     return { etat, mails: mails.flat(), lignesReleve };
   }
-  it('la nuit du 04/12 : des passes lentes isolées (11 ou 12 min) → AUCUN mail, ni « ⚠ » ni « ✅ »', async () => {
-    const { etat, mails, lignesReleve } = await rejouer([1, 6, 11, 1, 1, 1, 1, 12, 2, 1, 1, 11, 1]);
-    // le contrôle VOIT bien les retards (la ligne de l'état des contrôles le dit) — seul le mail attend la confirmation
-    expect(lignesReleve).toEqual([true, true, false, true, true, true, true, false, true, true, true, false, true]);
-    expect(mails).toEqual([]);
+  const ALERTE = (min: number) => `[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis ${min} min — plantage`; // sonde sans échec rapporté : « plantage »
+  const RESOLU = '[SVAV serveur] ✅ Résolu : Relève Gestion : de nouveau des passes réussies';
+  it('les seuils : 10 min le jour, 45 la nuit ; ni marge de confirmation ni attente de stabilité (les 10 et 30 min du 04/12 sont retirés)', () => {
+    expect([SEUILS.releveMinutesMax, SEUILS.releveNuitMinutesMax, SEUILS.releveConfirmationMinutes, SEUILS.releveResolutionMinutes]).toEqual([10, 45, 0, 0]);
+  });
+  it('🔴 un retard de 11 min : le mail part au PREMIER contrôle qui le voit ; la passe réussie suivante : « Résolu » aussitôt, sans attente', async () => {
+    const { etat, mails, lignesReleve } = await rejouer([1, 6, 11, 1]);
+    expect(lignesReleve).toEqual([true, true, false, true]);
+    expect(mails).toEqual([ALERTE(11), RESOLU]);
     expect(etat.enAttente).toBeUndefined();
     expect(etat.problemes).toEqual({});
   });
-  it('🔴 une vraie panne (plus aucune passe réussie) : UN mail dès que le retard a duré 10 min de plus (≥ 20 min) ; UN « Résolu » quand la relève a TENU 30 min', async () => {
-    const { etat, mails } = await rejouer([1, 6, 11, 16, 21, 26, 31, 36, 1, 1, 1, 1, 1, 1]);
-    // pas encore 30 min de stabilité (6 contrôles après le retour = 25 min) : le « ⚠ » seul
-    expect(mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 21 min']);
-    expect(etat.problemes.releve.absentDepuis).toBeDefined();
-    const fin = await rejouer([1, 6, 11, 16, 21, 26, 31, 36, 1, 1, 1, 1, 1, 1, 1]);
-    expect(fin.mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 21 min', '[SVAV serveur] ✅ Résolu : Relève Gestion : aucune passe réussie depuis 21 min']);
-    expect(fin.etat.problemes).toEqual({});
-  });
-  it('🔴🔴 LA NUIT DU 04/12 MESURÉE SUR svav-prod (≈ 14 min de reprise, ≈ 46 min de panne, chaque heure) : UN seul « ⚠ » pour toute la nuit, pas de « ✅ » à chaque reprise ; UN « ✅ » au matin quand la relève tient', async () => {
-    const heure = [1, 1, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45];       // un cycle de 60 min, contrôle toutes les 5 min
-    const nuit = [...heure, ...heure, ...heure, ...heure, ...heure, ...heure];
-    const { mails, etat } = await rejouer(nuit);
-    expect(mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 20 min']);
-    expect(etat.problemes.releve).toBeDefined();
-    const matin = await rejouer([...nuit, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(matin.mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 20 min', '[SVAV serveur] ✅ Résolu : Relève Gestion : aucune passe réussie depuis 20 min']);
+  it('🔴 une panne qui revient est dite à CHAQUE fois, et chaque retour aussi — plus de « ⚠ » unique pour toute la nuit', async () => {
+    const { mails } = await rejouer([1, 6, 11, 16, 1, 1, 11, 16, 21, 1]);
+    expect(mails).toEqual([ALERTE(11), RESOLU, ALERTE(11), RESOLU]);
   });
   it('une panne qui dure plus de 6 h : le rappel « Toujours en cours » part, comme pour tout problème (rien n’est masqué)', async () => {
-    const heure = [1, 1, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45];
-    const { mails } = await rejouer(Array.from({ length: 8 }, () => heure).flat());
-    expect(mails[0]).toBe('[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis 20 min');
+    const { mails } = await rejouer(Array.from({ length: 80 }, (_, i) => 11 + i * 5)); // 6 h 40 sans passe réussie
+    expect(mails[0]).toBe(ALERTE(11));
     expect(mails.slice(1).every((m) => m.startsWith('[SVAV serveur] ⚠ Toujours en cours : Relève Gestion'))).toBe(true);
     expect(mails).toHaveLength(2);
   });
-  it('« depuis » = la PREMIÈRE vue du retard (pas l’heure du mail) ; la première vue ne s’efface pas tant que le retard dure', async () => {
+  it('« depuis » = le premier contrôle qui a vu le retard (c’est aussi l’heure du mail) ; plus rien n’attend une confirmation', async () => {
     const { etat } = await rejouer([11, 16, 21]);
     expect(etat.problemes.releve.depuis).toBe(T0.toISOString());
     expect(etat.enAttente).toBeUndefined();
-    const e2 = await rejouer([11, 16]);
-    expect(e2.etat.enAttente).toEqual({ releve: T0.toISOString() });
-    expect(e2.mails).toEqual([]);
+    expect(etat.problemes.releve.absentDepuis).toBeUndefined();
+    expect(etat.problemes.releve.resolutionMinutes).toBeUndefined();
   });
-  it('un retard qui revient juste après une passe réussie repart de zéro (la marge recommence) ; aucune passe « ok » du tout : même règle', async () => {
-    expect((await rejouer([11, 16, 1, 11, 16])).mails).toEqual([]);
-    expect((await rejouer([null, null, null])).mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie']);
+  it('un retard, une passe réussie, un retard : trois mails (⚠, ✅, ⚠) ; aucune passe « ok » du tout : le mail au premier contrôle, cause comprise', async () => {
+    expect((await rejouer([11, 16, 1, 11, 16])).mails).toEqual([ALERTE(11), RESOLU, ALERTE(11)]);
+    expect((await rejouer([null, null, null])).mails).toEqual(['[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie — plantage']);
   });
   it('les AUTRES contrôles ne changent pas : un problème sans marge (disque plein) part dès la première passe', async () => {
     const t = T0;
@@ -392,7 +386,6 @@ describe('🔴🔴 relève : pas de battement, une vraie panne toujours signalé
     const c = await controler(sondesSaines(t), SANS_RECAP, t);
     const e = lireEtat(null);
     expect(noterEnAttente(e, c, t)).toBe(e);
-    expect([SEUILS.releveConfirmationMinutes, SEUILS.releveResolutionMinutes]).toEqual([10, 30]);
   });
 });
 
@@ -403,25 +396,80 @@ describe('🔴🔴 (Arno, 15/12/2026) « La surveillance tient compte du rythme 
     return { ligne: c.lignes.find((l) => l.quoi === 'Relève Gestion (fraîcheur)'), cles: cles(c) };
   };
   const NUIT_T = new Date('2026-12-14T22:45:00Z'); // 23h45 à Paris (hiver)
-  it('la nuit : une relève toutes les 30 min — 35 min sans passe réussie, ni même un créneau manqué (65 min) : pas d’alerte ; la ligne dit le rythme', async () => {
-    for (const age of [35, 65]) {
+  /** 🔴🔴 (Arno, 16/12/2026) « 45 min la nuit » : un créneau manqué et un quart d'heure — remplace la tolérance 10 + 2 × 30 = 70 min du 15/12. */
+  it('la nuit : une relève toutes les 30 min — 35 ou 44 min sans passe réussie : pas d’alerte ; la ligne dit le rythme et le seuil', async () => {
+    for (const age of [35, 44]) {
       const r = await ligne(NUIT_T, age);
       expect(r.ligne?.ok).toBe(true);
-      expect(r.ligne?.detail).toContain('(rythme de nuit : une relève toutes les 30 min, de 21:30 à 07:00)');
+      expect(r.ligne?.detail).toContain('(rythme de nuit : une relève toutes les 30 min, de 21:30 à 07:00 ; seuil 45 min)');
       expect(r.cles).not.toContain('releve');
     }
   });
-  it('la nuit : deux créneaux manqués (75 min) — l’alerte, comme avant, avec le rythme dans son détail', async () => {
-    const r = await ligne(NUIT_T, 75);
+  it('la nuit : 46 min sans passe réussie (un créneau manqué, et un quart d’heure) — l’alerte, avec le rythme dans son détail', async () => {
+    const r = await ligne(NUIT_T, 46);
     expect(r.ligne?.ok).toBe(false);
     expect(r.cles).toContain('releve');
+    expect((await ligne(NUIT_T, 75)).ligne?.ok).toBe(false);
   });
-  it('au matin (7h20), la dernière passe réussie est de la nuit (6h30) : pas d’alerte ; le jour, la règle d’avant (10 min) ; sans réglage : comme avant', async () => {
+  it('au matin (7h20), la dernière passe réussie est de la nuit : 40 min → pas d’alerte (seuil de nuit), 50 min → alerte ; le jour, 10 min ; sans réglage : le jour', async () => {
     const matin = new Date('2026-12-15T06:20:00Z'); // 7h20 à Paris
-    expect((await ligne(matin, 50)).ligne?.ok).toBe(true);
+    expect((await ligne(matin, 40)).ligne?.ok).toBe(true);
+    expect((await ligne(matin, 50)).ligne?.ok).toBe(false);
     const jour = new Date('2026-12-15T13:00:00Z');   // 14h00
     expect((await ligne(jour, 12)).ligne?.ok).toBe(false);
     expect((await ligne(NUIT_T, 12, null)).ligne?.ok).toBe(false);
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) « le mail dit la CAUSE (refus Gmail / délai / connexion / plantage) et l'heure de la prochaine tentative » ═════════════════════
+ */
+describe('🔴🔴 la cause de la panne et l’heure de la prochaine tentative, dans le mail', () => {
+  const NUIT = { debut: '21:30', fin: '07:00', minutes: 30 };
+  const JOUR = new Date('2026-12-16T13:00:00Z'); // 14h00 à Paris (hiver)
+  const probleme = async (t: Date, erreur: ErreurReleve | null, unite: EtatUnite = ACTIF, ageMin = 12) => {
+    const c = await controler(sondesSaines(t, { base: async () => ({ derniereReleveOk: plus(t, -ageMin), rythmeNuit: NUIT, derniereErreur: erreur }) },
+      { 'svav-gestion-continu.service': unite }), SANS_RECAP, t);
+    return c.problemes.find((p) => p.cle === 'releve')!;
+  };
+  it('refus de Gmail : la cause est dans le TITRE ; la réponse du serveur, le nombre d’échecs et la prochaine tentative (règle du jour : 3 échecs → 4 min après le dernier) dans le détail', async () => {
+    const p = await probleme(JOUR, { le: plus(JOUR, -2), texte: 'Command failed: NO [ALERT] Account exceeded command or bandwidth limits. (Failure)', consecutifs: 3 });
+    expect(p.titre).toBe('Relève Gestion : aucune passe réussie depuis 12 min — refus Gmail');
+    expect(p.detail).toContain('dernière passe réussie le ');
+    expect(p.detail).toContain('cause : refus Gmail (Command failed: NO [ALERT] Account exceeded command or bandwidth limits. (Failure))');
+    expect(p.detail).toContain('3 échecs d\'affilée');
+    expect(p.detail).toContain('prochaine tentative à 14h02'); // 13h58 + 4 min
+    expect(p.titreResolu).toBe('Relève Gestion : de nouveau des passes réussies');
+  });
+  it('la cause en un mot, d’après la raison écrite par la relève', () => {
+    expect(causeReleve('getaddrinfo ENOTFOUND imap.gmail.com')).toBe('connexion');
+    expect(causeReleve('Connection not available')).toBe('connexion');
+    expect(causeReleve('Command failed (réponse du serveur : NO [THROTTLED] ; commande LOGIN)')).toBe('refus Gmail');
+    expect(causeReleve('Socket timeout')).toBe('délai');
+    expect(causeReleve('connect ETIMEDOUT 142.250.74.109:993')).toBe('délai');
+    expect(causeReleve('quelque chose d’inattendu')).toBe('inconnue');
+    expect(causeReleve(null)).toBe('inconnue');
+    expect(causeReleve('Command failed', false)).toBe('plantage');
+  });
+  it('la nuit : la prochaine tentative est le CRÉNEAU suivant du rythme de nuit', async () => {
+    const nuit = new Date('2026-12-14T22:45:00Z'); // 23h45 à Paris
+    const p = await probleme(nuit, { le: plus(nuit, -14), texte: 'getaddrinfo ENOTFOUND imap.gmail.com', consecutifs: 1 }, ACTIF, 50);
+    expect(p.titre).toBe('Relève Gestion : aucune passe réussie depuis 50 min — connexion');
+    expect(p.detail).toContain('prochaine tentative à 00h00');
+    expect(prochaineTentativeReleve({ le: plus(nuit, -14), texte: null, consecutifs: 1 }, NUIT).toISOString()).toBe('2026-12-14T23:00:00.000Z');
+    expect(prochaineTentativeReleve({ le: plus(JOUR, -2), texte: null, consecutifs: 5 }, NUIT).toISOString()).toBe(plus(JOUR, 3).toISOString()); // le jour : + 5 min (plafond)
+  });
+  it('le service de la relève n’est pas actif : « plantage », systemd le relance ; aucun échec rapporté : « plantage ou blocage »', async () => {
+    const tombe: EtatUnite = { charge: 'loaded', actif: 'failed', sousEtat: 'failed', fichier: 'enabled' };
+    const p = await probleme(JOUR, { le: plus(JOUR, -2), texte: 'x', consecutifs: 1 }, tombe);
+    expect(p.titre).toContain('— plantage');
+    expect(p.detail).toContain('le service de la relève n\'est pas actif (failed/failed) ; systemd le relance dans la minute');
+    const p2 = await probleme(JOUR, null);
+    expect(p2.detail).toContain('plantage ou blocage — aucune passe en erreur depuis la dernière réussie');
+  });
+  it('une tentative déjà due (la relève est en retard sur sa propre règle) : « imminente », avec l’heure prévue', async () => {
+    const p = await probleme(JOUR, { le: plus(JOUR, -10), texte: 'Connection not available', consecutifs: 10 });
+    expect(p.detail).toContain('prochaine tentative imminente (prévue à 13h55)'); // 13h50 + 5 min, déjà passé
   });
 });
 

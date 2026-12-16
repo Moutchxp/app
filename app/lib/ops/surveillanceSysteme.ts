@@ -140,7 +140,15 @@ export function sondesSysteme(databaseUrl: string | undefined): Sondes {
         // 🔴🔴 (15/12/2026) le rythme de nuit de la boîte (562) ; illisible (migration absente) : ses défauts — ceux que la relève applique alors elle-même
         const n = await client.query<{ debut: string; fin: string; minutes: number }>(
           `SELECT releve_nuit_debut AS debut, releve_nuit_fin AS fin, releve_nuit_minutes AS minutes FROM config_veille WHERE id = 1`).catch(() => null);
-        return { derniereReleveOk: rows[0]?.fin ?? null, rythmeNuit: reglageValide(n?.rows[0] ?? null) };
+        // 🔴🔴 (16/12/2026) le dernier échec depuis la dernière passe réussie — la cause et le nombre d'échecs d'affilée, pour le mail d'alerte. Lecture seule.
+        const err = await client.query<{ n: number; le: Date | null; texte: string | null }>(
+          `SELECT count(*)::int AS n, max(coalesce(termine_le, demarre_le)) AS le, (array_agg(erreur ORDER BY demarre_le DESC))[1] AS texte
+             FROM gestion_releve_run
+            WHERE resultat = 'erreur'
+              AND demarre_le > coalesce((SELECT max(termine_le) FROM gestion_releve_run WHERE resultat = 'ok'), '-infinity'::timestamptz)`).catch(() => null);
+        const r = err?.rows[0];
+        const derniereErreur = r && r.n > 0 && r.le ? { le: r.le, texte: r.texte, consecutifs: r.n } : null;
+        return { derniereReleveOk: rows[0]?.fin ?? null, rythmeNuit: reglageValide(n?.rows[0] ?? null), derniereErreur };
       } finally {
         await client.end().catch(() => undefined);
       }
