@@ -2700,7 +2700,7 @@ ${CSS_BOUTON_PILULE}
 .gst-champs{display:flex;flex-direction:column;gap:10px}
 .gst-champ{display:flex;flex-direction:column;gap:4px}
 /* 16px minimum : en dessous, les navigateurs mobiles zooment à la mise au point du champ. */
-.gst-saisie{min-height:44px;width:100%;box-sizing:border-box;padding:.5rem .7rem;font-size:16px;border:1px solid var(--color-svv-line-strong);border-radius:.6rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
+.gst-saisie{min-height:44px;width:100%;box-sizing:border-box;padding:.5rem .7rem;font-size:16px;--svv-champ-taille:16px;border:1px solid var(--color-svv-line-strong);border-radius:.6rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
 .gst-note{margin:0;font-size:.78rem;line-height:1.4;color:var(--color-svv-muted)}
 /* ── LOT 4c : LA CARTE VIVANTE ─────────────────────────────────────────────────────────────────────────────────── */
 /* La ligne de titre d'un bloc repliable est un vrai bouton : on la laisse occuper toute la largeur et respirer. */

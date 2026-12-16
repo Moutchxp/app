@@ -1263,7 +1263,7 @@ export const CSS_COMPTE_RENDU_SAISIE = `
 .pvv-bloc-titre.pvv-titre-encart{font-size:1.45rem;font-weight:900;line-height:1.2;letter-spacing:0;color:var(--color-svv-ink)}
 .pvv-titre-encart .loc-muet{font-size:1rem;font-weight:700}
 .pvv-requis{color:var(--color-svv-red)}
-.pvv-texte{width:100%;box-sizing:border-box;min-height:9.5em;resize:vertical;font:inherit;font-size:16px;line-height:1.5;padding:10px 12px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);overflow:hidden}
+.pvv-texte{width:100%;box-sizing:border-box;min-height:9.5em;resize:vertical;font:inherit;font-size:16px;--svv-champ-taille:16px;line-height:1.5;padding:10px 12px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);overflow:hidden}
 .pvv-boite-cr .pvv-texte{min-height:9.5em}
 .pvv-texte-boutons,.pvv-boutons-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
 .pvv-photos-boutons.pvv-boutons-2{display:grid}
@@ -1271,7 +1271,7 @@ export const CSS_COMPTE_RENDU_SAISIE = `
 .pvv-plein.svv-btn,.pvv-plein{background:var(--color-svv-ink);color:var(--color-svv-surface);border:0}
 .pvv-a-droite > :only-child{grid-column:2}
 .pvv-note-presence{flex:1 1 100%;margin:0 0 0 30px}
-.pvv-note-presence input{width:100%;box-sizing:border-box;min-height:40px;font:inherit;font-size:16px;padding:0 10px;border-radius:10px;border:1px solid var(--color-svv-line);background:var(--color-svv-surface);color:var(--color-svv-ink)}
+.pvv-note-presence input{width:100%;box-sizing:border-box;min-height:40px;font:inherit;font-size:16px;--svv-champ-taille:16px;padding:0 10px;border-radius:10px;border:1px solid var(--color-svv-line);background:var(--color-svv-surface);color:var(--color-svv-ink)}
 .pvv-gros--danger{color:var(--color-svv-red);border-color:var(--color-svv-red)}
 /* les boutons du bas du formulaire : la meme forme, hauteur, typographie et largeur que ceux des blocs */
 .pvv-boite-cr .mis-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1303,7 +1303,7 @@ export const CSS_COMPTE_RENDU_SAISIE = `
 /* le champ de legende : le lisere d'un champ de saisie (visible au repos, accentue au focus), le micro DANS le champ, a droite */
 .pvv-legende-bloc{display:flex;flex-direction:column;gap:4px}
 .pvv-legende-cadre{position:relative;display:block}
-.pvv-legende-champ{width:100%;box-sizing:border-box;min-height:52px;margin:0;padding:0 60px 0 12px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink)}
+.pvv-legende-champ{width:100%;box-sizing:border-box;min-height:52px;margin:0;padding:0 60px 0 12px;font:inherit;font-size:16px;--svv-champ-taille:16px;border-radius:12px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink)}
 .pvv-legende-champ:focus{outline:none;border-color:var(--color-svv-ink);box-shadow:0 0 0 1px var(--color-svv-ink)}
 .pvv-legende-champ[aria-invalid=true]{border-color:var(--color-svv-red);box-shadow:0 0 0 1px var(--color-svv-red)}
 .pvv-micro-legende{position:absolute;top:50%;right:4px;transform:translateY(-50%);width:44px;height:44px;border-radius:999px;border:0;padding:0;display:flex;align-items:center;justify-content:center;background:var(--color-svv-ink);color:var(--color-svv-surface)}
@@ -1383,9 +1383,9 @@ export const CSS_COMPTE_RENDU_SAISIE = `
 .pvv-mini-voile{position:fixed;top:0;right:0;bottom:0;left:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb, var(--color-svv-ink) 45%, transparent)}
 .pvv-mini-modale{width:min(420px,100%);box-sizing:border-box;padding:16px;border-radius:16px;background:var(--color-svv-surface);color:var(--color-svv-ink);display:flex;flex-direction:column;gap:12px;box-shadow:0 18px 40px color-mix(in srgb, var(--color-svv-ink) 30%, transparent)}
 .pvv-civilite{border:0;margin:0;padding:0;display:flex;gap:16px;flex-wrap:wrap}
-.pvv-mini-modale input[type=text]{width:100%;box-sizing:border-box;min-height:48px;font-size:16px}
+.pvv-mini-modale input[type=text]{width:100%;box-sizing:border-box;min-height:48px;font-size:16px;--svv-champ-taille:16px}
 /* Arno (15/11/2026, 7e retour) : les champs de la fenetre « Ajouter une personne » ont le lisere standard ; Madame / Monsieur lisibles */
-.pvv-mini-modale input[type=text]{padding:0 12px;border-radius:12px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:16px}
+.pvv-mini-modale input[type=text]{padding:0 12px;border-radius:12px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:16px;--svv-champ-taille:16px}
 .pvv-mini-modale input[type=text]:focus{outline:none;border-color:var(--color-svv-ink);box-shadow:0 0 0 1px var(--color-svv-ink)}
 .pvv-civilite .pvv-case{min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font-weight:800}
 .pvv-civilite .pvv-case:has(input:checked){border-color:var(--color-svv-red);box-shadow:0 0 0 1px var(--color-svv-red);background:color-mix(in srgb, var(--color-svv-red) 8%, var(--color-svv-surface))}

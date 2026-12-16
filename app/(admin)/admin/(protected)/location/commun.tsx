@@ -236,7 +236,7 @@ export const CSS_LOCATION_ECRANS = `
 .loc-onglets button{border:0;background:transparent;padding:10px 14px;min-height:44px;font:inherit;font-weight:700;color:var(--color-svv-muted);cursor:pointer}
 .loc-onglets button[aria-selected="true"]{color:var(--color-svv-red);border-bottom:3px solid var(--color-svv-red)}
 .loc-recherche{display:flex;gap:8px;align-items:center;border:2px solid var(--color-svv-ink);border-radius:12px;padding:4px 6px 4px 14px;background:var(--color-svv-surface)}
-.loc-recherche input{flex:1;border:0;min-height:44px;font:inherit;font-size:1rem;background:transparent;color:var(--color-svv-ink);outline:none}
+.loc-recherche input{flex:1;border:0;min-height:44px;font:inherit;font-size:1rem;--svv-champ-taille:1rem;background:transparent;color:var(--color-svv-ink);outline:none}
 .loc-alerte{border-radius:10px;padding:10px 12px;background:var(--color-svv-blue-soft);color:var(--color-svv-blue);font-size:.92rem}
 .loc-alerte a{color:inherit}
 .loc-alerte--orange{background:var(--color-svv-amber-soft);color:var(--color-svv-amber)}
@@ -246,7 +246,7 @@ export const CSS_LOCATION_ECRANS = `
 /* La carte commune de la Gestion se cale sur la largeur de l'ÉCRAN ; dans un bloc de la Location, sur celle de sa colonne. */
 .loc-cartes .cp-carte{width:auto;max-width:100%;min-width:0}
 .loc-recherche--large{border-width:2px;padding:6px 8px 6px 16px}
-.loc-recherche--large input{font-size:1.08rem;min-height:48px}
+.loc-recherche--large input{font-size:1.08rem;--svv-champ-taille:1.08rem;min-height:48px}
 .loc-groupes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px 20px}
 .loc-groupe h3{margin:0 0 4px;font-size:.95rem}
 /* Les 3 grosses cases : le style des tuiles de l'accueil admin (GrilleModules : fond champ, bordure ligne, radius 14), en plus grand. */
@@ -372,7 +372,7 @@ export const CSS_LOCATION_CREATION = `
 .loc-sous-section > h4.loc-sous-titre-acces{font-size:.95rem;font-weight:700;color:var(--color-svv-muted);margin-bottom:-6px}
 .loc-ample .loc-grille{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:18px 22px}
 .loc-ample .loc-champ{font-size:1rem;gap:8px;color:var(--color-svv-ink);font-weight:600}
-.loc-ample .loc-champ input,.loc-ample .loc-champ select,.loc-ample .loc-champ textarea{min-height:58px;font-size:1.1rem;font-weight:400;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px;background:var(--color-svv-surface);color:var(--color-svv-ink);font-family:inherit;box-sizing:border-box;width:100%}
+.loc-ample .loc-champ input,.loc-ample .loc-champ select,.loc-ample .loc-champ textarea{min-height:58px;font-size:1.1rem;--svv-champ-taille:1.1rem;font-weight:400;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px;background:var(--color-svv-surface);color:var(--color-svv-ink);font-family:inherit;box-sizing:border-box;width:100%}
 .loc-ample .loc-champ textarea{padding:14px 16px;min-height:9rem;resize:vertical;line-height:1.5}
 .loc-ample .loc-champ input:focus,.loc-ample .loc-champ select:focus,.loc-ample .loc-champ textarea:focus{border-color:var(--color-svv-ink);outline:none}
 /* Arno (24/10/2026) — la liste verte (ListeChoix) a l'allure des grands champs des écrans « amples ». */
@@ -391,7 +391,7 @@ ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wr
 .loc-puce small{font-weight:500;font-size:.9rem}
 .loc-puce button{width:40px;height:40px;border-radius:999px;border:0;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.1rem;font-weight:800;cursor:pointer}
 .loc-ample .loc-recherche{border-radius:18px;padding:6px 10px 6px 18px}
-.loc-ample .loc-recherche input{min-height:54px;font-size:1.1rem}
+.loc-ample .loc-recherche input{min-height:54px;font-size:1.1rem;--svv-champ-taille:1.1rem}
 .loc-ample .loc-choix{border-radius:16px}
 .loc-ample .loc-choix button{min-height:58px;font-size:1.05rem;padding:12px 18px}
 .loc-annexes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
@@ -418,7 +418,7 @@ ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wr
 .loc-cartes-creation>*{flex:0 0 calc(100cqw * .9);min-width:0;box-sizing:border-box}
 @container (min-width:780px){ .loc-cartes-creation>*{flex-basis:calc((100cqw - 20px) / 2 * .9)} }
 .loc-cartes-creation .cp-carte{width:auto;max-width:100%;min-width:0;border-radius:22px;padding:20px}
-.loc-ample .cp-saisie{min-height:52px;font-size:1.05rem;border-radius:12px}
+.loc-ample .cp-saisie{min-height:52px;font-size:1.05rem;--svv-champ-taille:1.05rem;border-radius:12px}
 .loc-ample .cp-form-titre{font-size:1.15rem}
 /* Arno (17/10/2026) — les champs d'une même ligne ALIGNÉS au même niveau : libellés courts, et si l'un passe sur deux
    lignes, les champs restent alignés EN BAS ; l'aide (« balcon, terrasse, jardin ») se pose SOUS le champ sans le décaler. */
@@ -518,7 +518,7 @@ ${CSS_PILULES}.loc-puces{list-style:none;margin:0;padding:0;display:flex;flex-wr
 .loc-ajouter-contact-syndic{align-self:flex-start;border:2px dashed var(--color-svv-line-strong);border-radius:14px;background:transparent;color:var(--color-svv-ink);font:inherit;font-weight:800;padding:10px 16px;min-height:46px;cursor:pointer}
 .loc-syndic-ajout{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--color-svv-line);padding-top:12px}
 .loc-code-digicode{display:inline-flex;align-items:center;gap:10px;font-weight:700;color:var(--color-svv-ink)}
-.loc-code-digicode input{width:9rem;min-height:54px;font-size:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 14px;background:var(--color-svv-surface);color:var(--color-svv-ink);font-family:inherit;box-sizing:border-box}
+.loc-code-digicode input{width:9rem;min-height:54px;font-size:1.1rem;--svv-champ-taille:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 14px;background:var(--color-svv-surface);color:var(--color-svv-ink);font-family:inherit;box-sizing:border-box}
 .loc-code-digicode input:disabled{background:var(--color-svv-field);color:var(--color-svv-muted);cursor:not-allowed}
 .loc-recap{display:flex;flex-direction:column;gap:6px;border:2px solid var(--color-svv-green-ink);border-radius:22px;padding:20px;background:var(--color-svv-green-soft);color:var(--color-svv-green-ink)}
 .loc-recap strong{font-size:1.15rem}

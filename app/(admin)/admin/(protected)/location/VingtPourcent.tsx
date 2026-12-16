@@ -1232,6 +1232,10 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-cellule-annuler{flex:none;width:auto;min-height:44px;padding:0 2px;border:0;background:transparent;color:var(--color-svv-muted);font:inherit;font-size:.8rem;font-weight:600;
   text-decoration:underline;cursor:pointer;white-space:nowrap}
 .vgp-cellule-bouton{width:auto}
+/* 🔴 (Arno, 16/12/2026 : au téléphone, les champs passent à 16 px — Safari iPhone ne zoome plus, globals.css) la ligne ouverte se resserre d'autant pour
+   qu'une date entière tienne encore à côté de « Enregistrer » et « Annuler », sur la même ligne (après les règles qu'elle resserre) */
+@media (max-width:480px){.vgp-cellule-saisie{gap:2px}.vgp-cellule-saisie input{padding:2px}.vgp-cellule-saisie input::-webkit-calendar-picker-indicator{margin-left:0}
+  .vgp-cellule-annuler{padding:0}}
 .vgp-orange{color:var(--color-svv-orange);font-weight:700}
 .vgp-concerne-echanges{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:8px}
 .vgp-ligne-boutons .gst-btn{margin:0;width:auto;min-height:44px;white-space:nowrap}

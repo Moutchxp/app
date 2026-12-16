@@ -628,7 +628,7 @@ export const CSS_SORTIE = `
 .sor-qui li{min-width:0;overflow-wrap:anywhere}
 .sor-date-forte{display:flex;flex-direction:column;gap:4px;max-width:100%}
 .sor-date-libelle{font-weight:800;color:var(--color-svv-ink)}
-.sor-date-forte input{box-sizing:border-box;width:100%;max-width:22rem;min-height:52px;padding:10px 14px;border:2px solid var(--color-svv-ink);border-radius:12px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.15rem;font-weight:700}
+.sor-date-forte input{box-sizing:border-box;width:100%;max-width:22rem;min-height:52px;padding:10px 14px;border:2px solid var(--color-svv-ink);border-radius:12px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.15rem;--svv-champ-taille:1.15rem;font-weight:700}
 .sor-date-forte input:focus-visible{outline:3px solid var(--color-svv-line-strong-hover);outline-offset:2px}
 .sor-date-forte input[aria-invalid="true"]{border-color:var(--color-svv-red)}
 .sor-restants{padding:10px 12px;border-radius:10px;border:1px solid var(--color-svv-green);background:color-mix(in srgb, var(--color-svv-green) 12%, transparent);color:var(--color-svv-green-ink)}

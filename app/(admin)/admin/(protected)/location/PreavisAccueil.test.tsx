@@ -1766,7 +1766,8 @@ describe('🔴🔴 Arno (13/11/2026) — lot A : le lien de l’invitation ouvre
     expect(css).toContain('.pvv-cr-etat--echec{color:var(--color-svv-red)}');
     expect(css).toContain('.pvv-cr-etat--envoye{color:var(--color-svv-green-ink)}');
     expect(css).toContain('.pvv-voile .mis-boite{max-height:100%}');
-    expect(css).toContain('font-size:16px;width:100%');
+    // 🔴 (Arno, 16/12/2026) la taille d'un champ de 16 px ou plus est aussi DITE au plancher du téléphone (globals.css) : il ne la change jamais
+    expect(css).toContain('font-size:16px;--svv-champ-taille:16px;width:100%');
   });
 });
 
@@ -2690,7 +2691,8 @@ describe('🔴🔴 Arno (15/11/2026, 5e retour iPhone) — Carrousel / Liste en 
     expect(dictees).toHaveLength(2);
     expect(document.querySelector('[data-photo="1"] [data-legende-message]')!.textContent).toContain('Appui trop bref');
     const css = (await import('./CompteRenduSaisie')).CSS_COMPTE_RENDU_SAISIE.replace(/\s+/g, ' ');
-    expect(css).toContain('padding:0 60px 0 12px;font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--color-svv-line-strong)');
+    // 🔴 (Arno, 16/12/2026) sa taille est aussi DITE au plancher des 16 px du téléphone (globals.css), qui ne la change donc jamais
+    expect(css).toContain('padding:0 60px 0 12px;font:inherit;font-size:16px;--svv-champ-taille:16px;border-radius:12px;border:1px solid var(--color-svv-line-strong)');
     expect(css).toContain('.pvv-legende-champ:focus{outline:none;border-color:var(--color-svv-ink);box-shadow:0 0 0 1px var(--color-svv-ink)}');
     expect(css).toContain('.pvv-micro-legende{position:absolute;top:50%;right:4px;transform:translateY(-50%);width:44px;height:44px;border-radius:999px');
   });

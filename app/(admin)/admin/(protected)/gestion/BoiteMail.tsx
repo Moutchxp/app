@@ -2353,7 +2353,7 @@ ${CSS_BOUTON_ROND}
 .bte-recherche{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .bte-champ-ligne{display:flex;flex-wrap:wrap;gap:8px}
 /* 16 px MINIMUM : en dessous, iOS zoome à chaque fois qu'on clique dans le champ, et l'écran part de travers. */
-.bte-champ{flex:1 1 12rem;min-width:0;min-height:44px;padding:.5rem .7rem;font-size:16px;
+.bte-champ{flex:1 1 12rem;min-width:0;min-height:44px;padding:.5rem .7rem;font-size:16px;--svv-champ-taille:16px;
   border:1px solid var(--color-svv-line);border-radius:.6rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
 .bte-champ:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
 .bte-outils{display:flex;flex-wrap:wrap;gap:6px 14px}

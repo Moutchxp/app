@@ -423,7 +423,7 @@ const CSS_BARRE_ANNUAIRE = `
 .gst-annuaire-mot{display:flex;align-items:center;flex:0 0 auto;padding:0 14px;
   font-size:15px;font-weight:700;color:var(--color-svv-ink);
   border-right:1px solid var(--color-svv-line);cursor:text}
-.gst-annuaire-champ{flex:1 1 auto;min-width:0;padding:0 14px;font-size:16px;
+.gst-annuaire-champ{flex:1 1 auto;min-width:0;padding:0 14px;font-size:16px;--svv-champ-taille:16px;
   border:0;background:transparent;color:var(--color-svv-ink)}
 .gst-annuaire-champ:focus-visible{outline:none}
 .gst-annuaire-liste,.gst-annuaire-vide{position:absolute;top:56px;left:0;right:0;z-index:30;

@@ -6705,7 +6705,7 @@ export const CSS_SELECTEUR_FICHIER = `
    Le bloc prend donc sa hauteur complete, et une bordure le separe franchement de la liste. */
 .sfd-champ{display:flex;flex-direction:column;gap:3px;padding:8px 12px 10px;flex:0 0 auto;
   background:var(--color-svv-surface);border-bottom:1px solid var(--color-svv-line)}
-.sfd-saisie{width:100%;min-height:38px;padding:.4rem .6rem;font-size:16px;color:var(--color-svv-ink);
+.sfd-saisie{width:100%;min-height:38px;padding:.4rem .6rem;font-size:16px;--svv-champ-taille:16px;color:var(--color-svv-ink);
   background:var(--color-svv-surface);border:1px solid var(--color-svv-line-strong);border-radius:.4rem}
 .sfd-saisie:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:1px}
 .sfd-retour{align-self:flex-start;margin:6px 12px 0;flex:0 0 auto}

@@ -105,7 +105,7 @@ export const CSS_ECRAN_SYNDICS = `
 .esy-titre{margin:0;font-size:1.1rem;font-weight:700;color:var(--color-svv-ink);flex:1 1 auto}
 .esy-alerte{padding:8px 10px;border-radius:8px;background:var(--color-svv-amber-soft);color:var(--color-svv-amber);font-size:.85rem}
 .esy-recherche input{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--color-svv-line-strong);
-  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:16px}
+  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:16px;--svv-champ-taille:16px}
 .esy-sr{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .esy-discret{color:var(--color-svv-muted);font-size:.85rem}
 .esy-liste{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem}

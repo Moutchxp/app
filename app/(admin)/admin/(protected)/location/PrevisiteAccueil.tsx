@@ -1125,7 +1125,7 @@ export const CSS_PREVISITE = `
    gros boutons ; le bouton d'envoi reste colle en bas, au-dessus du clavier */
 .pvv-voile .mis-boite{max-height:100%}
 @media (max-width:640px){
-  .pss-boite textarea,.pss-boite input[type=text],.pss-boite input[type=date],.pss-boite input[type=time]{font-size:16px;width:100%;max-width:none;min-height:48px}
+  .pss-boite textarea,.pss-boite input[type=text],.pss-boite input[type=date],.pss-boite input[type=time]{font-size:16px;--svv-champ-taille:16px;width:100%;max-width:none;min-height:48px}
   .pss-boite textarea{min-height:40vh}
   .pss-boite .mis-actions .mis-action{min-height:52px;font-size:1.02rem}
 }

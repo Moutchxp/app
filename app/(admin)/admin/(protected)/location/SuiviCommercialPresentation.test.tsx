@@ -281,7 +281,8 @@ describe('🔴 Arno (24/10/2026, après e60149af) — date, aide « à rattacher
   it('la date de signature a l’allure de la liste maison (hauteur, bordure, rayon, police, marge ; icône à droite)', () => {
     const css = readFileSync('app/(admin)/admin/(protected)/location/SuiviCommercial.tsx', 'utf8');
     expect(css).toContain('.loc-ample .loc-suivi .lch-champ{min-height:58px;font-size:1.1rem;border:2px solid var(--color-svv-line);border-radius:16px;padding:0 16px}');
-    expect(css).toContain('.loc-ample .loc-suivi .loc-champ input[type=date]{height:58px;min-height:58px;border:2px solid var(--color-svv-line);border-radius:16px;padding:0 16px;font-size:1.1rem;font-weight:400}');
+    // 🔴 (Arno, 16/12/2026) sa taille est aussi DITE au plancher des 16 px du téléphone (globals.css), qui ne la change donc jamais
+    expect(css).toContain('.loc-ample .loc-suivi .loc-champ input[type=date]{height:58px;min-height:58px;border:2px solid var(--color-svv-line);border-radius:16px;padding:0 16px;font-size:1.1rem;--svv-champ-taille:1.1rem;font-weight:400}');
     expect(css).toContain('.loc-suivi input[type=date]::-webkit-calendar-picker-indicator{position:absolute;top:50%;right:10px;transform:translateY(-50%);margin:0;padding:0;width:16px;height:16px;');
     expect(css).toContain('.loc-ample .loc-suivi input[type=date]::-webkit-calendar-picker-indicator{right:16px}');   // la marge du chevron
   });

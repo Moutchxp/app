@@ -262,7 +262,7 @@ export const CSS_ECRAN_COPROPRIETES = `
 .ecp-tete{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
 .ecp-titre{margin:0;font-size:1.1rem;font-weight:700;color:var(--color-svv-ink);flex:1 1 auto}
 .ecp-recherche input{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--color-svv-line-strong);box-sizing:border-box;
-  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:16px}
+  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:16px;--svv-champ-taille:16px}
 .ecp-sr{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ecp-discret{color:var(--color-svv-muted);font-size:.85rem}
 .ecp-sans-marge{margin:0}

@@ -79,7 +79,7 @@ export const CSS_RAPPROCHEMENT = `
 .rpd-decision[data-decide=oui]{color:var(--color-svv-green-ink);font-weight:600}
 .rpd-gestes{display:flex;flex-wrap:wrap;gap:.45rem}
 .rpd-recherche{display:flex;flex-direction:column;gap:.4rem;padding:.5rem;border-radius:.6rem;background:var(--color-svv-field)}
-.rpd-recherche input{min-height:44px;border:1px solid var(--color-svv-line-strong);border-radius:.6rem;padding:0 .7rem;font-size:1rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
+.rpd-recherche input{min-height:44px;border:1px solid var(--color-svv-line-strong);border-radius:.6rem;padding:0 .7rem;font-size:1rem;--svv-champ-taille:1rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
 .rpd-resultat{text-align:left;width:100%}
 .rpd-motif{color:var(--color-svv-red-dark);font-size:.88rem}
 .rpd-plan ul{margin:.2rem 1rem .8rem 2rem;padding:0;color:var(--color-svv-ink);font-size:.9rem}

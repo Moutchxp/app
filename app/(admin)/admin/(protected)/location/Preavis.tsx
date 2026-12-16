@@ -246,7 +246,7 @@ export const CSS_PREAVIS = `
 .pvs-case input{width:22px;height:22px;flex:0 0 auto}
 .pvs-champ{display:flex;flex-direction:column;gap:4px}
 .pvs-libelle{font-weight:800;color:var(--color-svv-ink)}
-.pvs-champ input,.pvs-date-manuelle{box-sizing:border-box;width:100%;max-width:22rem;min-height:48px;padding:8px 12px;border:2px solid var(--color-svv-ink);border-radius:12px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.05rem}
+.pvs-champ input,.pvs-date-manuelle{box-sizing:border-box;width:100%;max-width:22rem;min-height:48px;padding:8px 12px;border:2px solid var(--color-svv-ink);border-radius:12px;background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:1.05rem;--svv-champ-taille:1.05rem}
 .pvs-champ textarea{box-sizing:border-box;width:100%;border:1px solid var(--color-svv-line-strong);border-radius:10px;padding:8px 10px;font:inherit;color:var(--color-svv-ink);background:var(--color-svv-surface)}
 .pvs-max{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:var(--color-svv-amber-soft);border:1px solid var(--color-svv-urgence-orange)}
 .pvs-max-valeur{font-size:1.5rem;font-weight:800;color:var(--color-svv-ink)}

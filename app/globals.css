@@ -666,6 +666,22 @@ body {
   html:has(.svv-adm-root [aria-modal="true"]) .svv-adm-root [aria-modal="true"] { visibility: visible; }
 }
 
+/* 🔴🔴 (Arno, 16/12/2026, réponse au point 5 du lot de 17h18) CHAMPS DE SAISIE SANS ZOOM SUR IPHONE — « sur téléphone (≤ 640 px), tous les champs de
+   saisie de l'administration […] ont une taille de police d'au moins 16 px, pour que Safari iPhone ne zoome plus à la saisie. Ne pas bloquer le zoom de
+   la page (pas de maximum-scale ni user-scalable=no). Sur ordinateur, rien ne change. »
+   Safari zoome la page sur tout champ dont la police CALCULÉE fait moins de 16 px. Au téléphone, chaque champ de SAISIE de l'admin (texte, date, nombre,
+   liste, zone de texte, zone éditable) prend 16 px AU MOINS, et jamais moins qu'avant : `max(16px, …)` garde la taille que le champ hérite de son
+   conteneur (`1em` : pour une police, celle du parent) ou celle que son écran a voulue plus grande — chaque règle qui donne à un champ 16 px ou plus le
+   DIT dans `--svv-champ-taille` (garde : app/lib/garde/champsSansZoomIphone.test.ts). `!important` : les styles des écrans, posés après cette feuille,
+   ne peuvent pas la contredire. Cases à cocher, boutons radio, curseurs, boutons : rien à saisir, pas concernés. Le zoom de la page reste libre (aucun
+   maximum-scale). Au-delà de 640 px, rien ne change. */
+@media (max-width: 640px) {
+  .svv-adm-root :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'],
+      [type='reset'], [type='image'], [type='hidden']), select, textarea, [contenteditable]:not([contenteditable='false'])) {
+    font-size: max(16px, var(--svv-champ-taille, 1em)) !important;
+  }
+}
+
 /* 🔴 (Arno, 29/11/2026, 10h53, point 4) ANIMATIONS DE BOUTONS PARTAGÉES — déplacées ici, une seule définition, pour être réutilisées sans copie :
    · ccl-rebond : le rebond léger des cases « Interne / Externe » (ChampClassement) ;
    · pvv-pulsation : la pulsation douce des boutons micro rouges du compte rendu (CompteRenduSaisie).

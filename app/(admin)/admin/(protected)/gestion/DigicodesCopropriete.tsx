@@ -1303,7 +1303,7 @@ export const CSS_DIGICODES_COPRO = CSS_CHAMP_CODE_DIGICODE + `
 .dcp--location .dcp-titre{font-size:1rem;font-weight:700}
 .dcp--location .dcp-ligne{gap:12px 14px}
 .dcp--location .dcp-champ{font-size:1rem;font-weight:600;gap:8px;flex:1 1 230px}
-.dcp--location .dcp-champ input{min-height:58px;font-size:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px}
+.dcp--location .dcp-champ input{min-height:58px;font-size:1.1rem;--svv-champ-taille:1.1rem;border-radius:16px;border:2px solid var(--color-svv-line);padding:0 16px}
 .dcp--location .dcp-champ input:focus{border-color:var(--color-svv-ink);outline:none}
 .dcp--location .dcp-aucun{min-height:54px;padding:0 20px;border-radius:999px;border:2px solid var(--color-svv-line-strong);background:var(--color-svv-surface);font-size:1rem;font-weight:700;cursor:pointer}
 .dcp--location .dcp-aucun input{width:1.1rem;height:1.1rem;accent-color:var(--color-svv-red)}

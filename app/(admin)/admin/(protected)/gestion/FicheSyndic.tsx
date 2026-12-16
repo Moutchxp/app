@@ -3029,10 +3029,10 @@ button.fsy-copros-ligne:hover,button.fsy-copros-ligne:focus-visible{
 @media (max-width:640px){
   .fsy-voile{padding:0}
   .fsy{width:100%;max-height:none;height:100%;border-radius:0}
-  .fsy-champ input,.fsy-champ select,.fsy-champ textarea{font-size:16px;min-height:44px}
+  .fsy-champ input,.fsy-champ select,.fsy-champ textarea{font-size:16px;--svv-champ-taille:16px;min-height:44px}
   .fsy-boutons .gst-btn{flex:1 1 auto;min-height:44px}
   .fsy-mini{min-width:44px;min-height:44px}
-  .fsy-catalogue-recherche{font-size:16px;min-height:44px}
+  .fsy-catalogue-recherche{font-size:16px;--svv-champ-taille:16px;min-height:44px}
 }
 /* (Arno, 28/11/2026, 15h03) LA FENETRE EPUREE (ouverte depuis la fiche syndic de la Location) : une grille reguliere et symetrique.
    Chaque telephone / e-mail sur UNE ligne : Libelle | Valeur | x, memes colonnes d'une ligne a l'autre, champs a la meme hauteur ;

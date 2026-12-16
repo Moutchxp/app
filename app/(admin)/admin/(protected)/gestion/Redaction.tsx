@@ -3288,7 +3288,7 @@ ${cssPleinEcranComposeur('.red.red--plein')}
 .red-retirer:hover{color:var(--color-svv-red)}
 .red-retirer:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px;border-radius:999px}
 /* 16 px MINIMUM : en dessous, iOS zoome à chaque mise au point et l'écran part de travers. */
-.red-saisie{flex:1 1 8rem;min-width:0;min-height:40px;padding:.35rem .4rem;font-size:16px;border:0;background:transparent;
+.red-saisie{flex:1 1 8rem;min-width:0;min-height:40px;padding:.35rem .4rem;font-size:16px;--svv-champ-taille:16px;border:0;background:transparent;
   color:var(--color-svv-ink)}
 .red-saisie:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px;border-radius:.3rem}
 /* 🔴 flex:0 0 auto OBLIGATOIRE. La classe red-saisie porte flex:1 1 8rem : dans la barre de destinataires (en LIGNE),

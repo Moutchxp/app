@@ -955,7 +955,7 @@ export default function ComptesPage() {
 const CSS = `
 .cpt-h2{font-size:1rem;font-weight:700;color:var(--color-svv-ink);margin:0 0 12px}
 .cpt-form{display:flex;flex-direction:column;gap:10px}
-.cpt-champ{min-height:44px;padding:.6rem;font-size:1rem;border:1px solid var(--color-svv-line);border-radius:.6rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
+.cpt-champ{min-height:44px;padding:.6rem;font-size:1rem;--svv-champ-taille:1rem;border:1px solid var(--color-svv-line);border-radius:.6rem;background:var(--color-svv-surface);color:var(--color-svv-ink)}
 .cpt-champ:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:1px}
 .cpt-err{color:var(--color-svv-red);font-size:.9rem;margin:0 0 12px}
 .cpt-liste{display:flex;flex-direction:column;gap:10px}

@@ -576,7 +576,7 @@ export const CSS_SUIVI_COMMERCIAL = `
 /* Arno (24/10/2026) — LA DATE DE SIGNATURE a EXACTEMENT l'allure de « Nature » et « Négociateur » (la liste maison .lch-champ) :
    meme hauteur, bordure, rayon, police, marge interieure ; l'icone calendrier a droite, a la place du chevron (16 px du bord). */
 .loc-suivi input[type=date]{-webkit-appearance:none;appearance:none;display:flex;align-items:center;width:100%;min-width:0;height:44px;min-height:44px;box-sizing:border-box;border:1px solid var(--color-svv-line);border-radius:9px;padding:0 10px;margin:0;font:inherit;font-weight:400;line-height:normal;color:var(--color-svv-ink);background:var(--color-svv-surface);text-align:left}
-.loc-ample .loc-suivi .loc-champ input[type=date]{height:58px;min-height:58px;border:2px solid var(--color-svv-line);border-radius:16px;padding:0 16px;font-size:1.1rem;font-weight:400}
+.loc-ample .loc-suivi .loc-champ input[type=date]{height:58px;min-height:58px;border:2px solid var(--color-svv-line);border-radius:16px;padding:0 16px;font-size:1.1rem;--svv-champ-taille:1.1rem;font-weight:400}
 .loc-suivi input[type=date]{position:relative}
 .loc-suivi input[type=date]::-webkit-datetime-edit{padding:0}
 .loc-suivi input[type=date]::-webkit-datetime-edit-fields-wrapper{padding:0}

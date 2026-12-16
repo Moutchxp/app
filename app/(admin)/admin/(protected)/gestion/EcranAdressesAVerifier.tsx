@@ -237,7 +237,7 @@ export const CSS_ECRAN_ADRESSES = `
 .eav-panneau{display:flex;flex-direction:column;gap:.5rem;margin:0;padding:10px;border-radius:10px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-field);min-width:0}
 .eav-panneau legend{font-weight:700;padding:0 4px}
 .eav-champ{display:flex;flex-direction:column;gap:4px;font-weight:700}
-.eav-champ textarea{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:16px}
+.eav-champ textarea{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:16px;--svv-champ-taille:16px}
 .eav-coche{display:flex;align-items:center;gap:.6rem;min-height:44px;cursor:pointer;overflow-wrap:anywhere}
 .eav-coche input{width:20px;height:20px;margin:0;flex:0 0 auto;accent-color:var(--color-svv-ink)}
 .eav-message{margin:0;padding:10px 12px;border-radius:10px;background:var(--color-svv-green-soft);color:var(--color-svv-green-ink);border:1px solid var(--color-svv-green);overflow-wrap:anywhere}
@@ -252,7 +252,7 @@ export const CSS_ECRAN_ADRESSES = `
 .eav-compte{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;padding:0 8px;margin-left:6px;border-radius:999px;background:var(--color-svv-orange-soft);color:var(--color-svv-orange);border:1px solid var(--color-svv-orange);font-size:.9rem;font-weight:800;vertical-align:middle}
 .eav-refus{margin:0;padding:10px 12px;border-radius:10px;background:var(--color-svv-red-soft);color:var(--color-svv-red);border:1px solid var(--color-svv-red);overflow-wrap:anywhere}
 .eav-panneau .cab-enveloppe{position:relative;width:100%}
-.eav-panneau .cp-saisie{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:16px}
+.eav-panneau .cp-saisie{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:16px;--svv-champ-taille:16px}
 .eav-voile{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:color-mix(in srgb,var(--color-svv-ink) 45%,transparent)}
 .eav-boite{width:min(560px,100%);max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;padding:16px;border-radius:14px;background:var(--color-svv-surface);color:var(--color-svv-ink);border:1px solid var(--color-svv-line-strong);display:flex;flex-direction:column;gap:.7rem}
 .eav-boite-corps{display:flex;flex-direction:column;gap:.5rem;overflow-wrap:anywhere}
