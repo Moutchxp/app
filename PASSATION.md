@@ -1862,6 +1862,34 @@ on doit pouvoir modifier l'info envoyée par le propriétaire et effacer l'infor
   colonne de la valeur ; il garde sa taille de pastille, comme « ✓ Validé ».
 - Contrôles : § 6 (« Contrôles du 16/12, nuit »).
 
+### 16/12/2026, 10h21 — Compléments : les coordonnées du propriétaire dans la ligne dépliée (Location, recette)
+
+Arno, mot pour mot : « Je veux que lorsque l'on déploie totalement une ligne propriétaire, on puisse aussi y voir les coordonnées du propriétaire :
+téléphone et mail. » Un commit, aucune migration, aucune donnée modifiée, recette seulement :
+
+- **`100b4a9d`** — Location › Compléments, demande dépliée : le cadre résumé (État / Demandée / Relances / Bien) a une colonne « Propriétaire »
+  (« Propriétaires » s'ils sont plusieurs) : le nom, les téléphones (lien `tel:`, construit comme sur la fiche : `lienAppel`), les e-mails — seulement ce que
+  la base connaît (une coordonnée absente, une personne sans nom ni coordonnée : rien). Les personnes sont CELLES DE LA FICHE DU BIEN, dans son ordre (le
+  propriétaire de l'import, puis les copropriétaires en cours ; vivants, non archivés) ; plusieurs : toutes, « destinataire de la demande » (pastille bleue)
+  sur celle qui l'a reçue — seule, pas de marque ; un destinataire qui n'est plus sur la fiche reste listé, en dernier. Les coordonnées sont celles de la
+  fiche (non archivées ; « retiré de l'export » et la note d'un numéro dits comme sur la fiche).
+- L'e-mail ouvre la rédaction d'un mail depuis gestion@ de la fiche du bien : le même module (`useEcrireFlottant`, mêmes fenêtres), un mail = un
+  destinataire. La page passe le droit Gestion du compte (`<SuiviComplements droitGestion={gestion} />`) : sans lui, le contexte d'écriture n'est pas lu
+  (`/api/admin/gestion/redaction` le refuserait : pas de 403) ; sans lui ou sans le droit d'envoi, un lien `mailto:` simple. En recette, les 4 comptes actifs
+  qui ont la Location ont aussi la Gestion et le droit d'envoi (`.captures/complements-coordonnees/0b-comptes.sortie.txt`).
+- Lecture : `lireSuivi` lit la colonne de TOUTES les demandes à la fois (`proprietairesDesDemandes`, `proprietairesDemandeRepo.ts` : 2 requêtes, une 3ᵉ
+  seulement si un destinataire n'est pas sur sa fiche), jamais une par ligne ; un échec ne prive pas l'écran du reste (la colonne ne s'affiche pas). Dans
+  `annuaireRepo.ts` : `proprietairesDesBiens` (la requête de `nomsProprietairesDesBiens`, avec l'identifiant ; les noms des préavis passent toujours par
+  `nomsProprietairesDesBiens`, inchangé) et `contactsDesPersonnes` (les coordonnées de la fiche pour plusieurs personnes) ; la fiche et la lecture groupée
+  PARTAGENT les colonnes, le filtre (`lectureContacts`) et la mise en forme (`versContactAffiche`), sortis de `contactsDe` mot pour mot. Règle pure de la
+  colonne : `app/lib/location/complement/proprietairesDemande.ts` ; composant : `location/ProprietairesDemande.tsx`.
+- Disposition (mesuré : le cadre fait la largeur de l'écran moins 384 px, soit 896 px à 1 280) : requête de conteneur sur la ligne dépliée
+  (`container: cpls-detail`). Cadre ≥ 1 000 px (écran ≥ ~1 384) : les quatre groupes sur leur ligne et « Propriétaire » en 5ᵉ colonne. De 640 à 1 000 px
+  (1 280 compris) : « Propriétaire » en colonne à droite sur deux lignes, État / Demandée puis Relances / Bien à gauche — CE QU'IL Y AVAIT à 1 280 :
+  État / Demandée / Relances, puis Bien dessous ; cinq colonnes sur une ligne les auraient réduites à 136 px (essayé, capturé, écarté). Plus étroit
+  (390 px) : la grille d'avant, « Propriétaire » sous les autres. Rien de retiré ni de masqué ; sans propriétaire connu, le cadre d'avant à l'identique.
+- Contrôles : § 6 (« Contrôles du 16/12, 10h21 »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2224,17 +2252,18 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
-### Dépôt (16/12/2026, nuit)
+### Dépôt (16/12/2026, matin)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 23h52 consigné), qui suit **`7028e914` à `57ba539b`** (les compléments :
-  validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » / « Redemander », faux « Complété » d'une rubrique
-  retirée, baux lus sans le droit Location — recette seulement), `544150b9` (le lot de 22h41 consigné), **`be097956`** (la fiche du bien : les compléments
-  du propriétaire dans le bloc « Caractéristiques », recette seulement) et `5ddaf29b` (la mise en production du 15/12 consignée), après **`1811a7c0`**
-  (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 10h21 consigné), qui suit **`100b4a9d`** (les coordonnées du
+  propriétaire dans la ligne dépliée des Compléments, recette seulement), `86745779` (le lot de 23h52 consigné), **`7028e914` à `57ba539b`** (les
+  compléments : validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » / « Redemander », faux « Complété »
+  d'une rubrique retirée, baux lus sans le droit Location — recette seulement), `544150b9` (le lot de 22h41 consigné), **`be097956`** (la fiche du bien :
+  les compléments du propriétaire dans le bloc « Caractéristiques », recette seulement) et `5ddaf29b` (la mise en production du 15/12 consignée), après
+  **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **10 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
-  `07286686`, `57ba539b` et ce fichier ; aucun n'est en production, aucune migration.
+  mis en production. Soit **12 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  `07286686`, `57ba539b`, `86745779`, `100b4a9d` et ce fichier ; aucun n'est en production, aucune migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -2710,8 +2739,33 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 - Trouvé en fin de lot : `next-env.d.ts` (non suivi, réécrit par `next dev`) pointait encore vers le dossier du serveur jetable du lot de 22h41, effacé ;
   remis à la forme que la recette écrit (`.next/dev/types/…`).
 
+### Contrôles du 16/12, 10h21 (`100b4a9d` : les coordonnées du propriétaire dans la ligne dépliée)
+
+- `npm test` (`tsc` compris), VERT du premier coup : **2 216 fichiers, 32 289 réussis**, 21 ignorés
+  (`.captures/complements-coordonnees/4-suite-entiere.sortie.txt`).
+- Épreuves neuves : `proprietairesDemande.test.ts` (la règle : téléphone et e-mail, sans téléphone, deux copropriétaires, destinataire hors fiche, rien
+  d'inventé), `proprietairesDemandeRepo.test.ts` (lectures groupées, lecture seule), `contactsDesPersonnes.test.ts` (mêmes lignes, ordre et mise en forme
+  que la fiche ; `nomsProprietairesDesBiens` inchangé), `CoordonneesProprietaireSuivi.test.tsx` (l'écran : colonne, `tel:`, `mailto:` sans le droit
+  Gestion et sans lecture du contexte d'écriture, rédaction depuis gestion@ à un destinataire, `mailto:` sans le droit d'envoi). Sur la base de recette,
+  en transaction ANNULÉE, seul : `coordonneesProprietaire.itest.ts` (la colonne = la fiche du bien — personnes, ordre, coordonnées — dans les trois cas ;
+  envoi des demandes simulé), vert ; aucun reste « _TEST COORDONNEES », relu ensuite (`1b-aucun-reste.sortie.txt`). Le golden sur base,
+  `pipeline.itest.ts` (aucune écriture), seul : **11/11**.
+- `npm run verif:build` VERT (Turbopack 51 s, webpack 78 s, migrations sur base vide 9 s — `.captures/verif-build/2026-12-16-1104-*`) ; `/admin/login`
+  200, ni « Build Error » ni « Module not found » (recette 3000 et serveur jetable 3100, `3-preuve-login.sortie.txt`) ; `tsconfig.json` identique à HEAD,
+  `next-env.d.ts` remis à la forme que la recette écrit.
+- À l'écran (serveur JETABLE 3100 sur la base de recette, effacé ensuite ; aucun envoi : le « vu » d'une ligne simulé dans le navigateur, tout autre envoi
+  arrêté — seule passe la route des propositions de classement de la fenêtre de rédaction, « lecture seule, malgré le verbe » ; 1 600, 1 280 et 390 px,
+  clair et sombre, compte 2) : demande 14 (téléphone et e-mail), demande 191 (sans téléphone), demande 14 avec un 2ᵉ propriétaire FICTIF ajouté à sa
+  lecture au vol (rien en base) ; « Écrire depuis gestion@ » ouvre « Nouveau message », « De : … gestion@ », « À » : l'e-mail cliqué, seul — fermé sans
+  rien envoyer. **110 vérifications, aucun écart, aucune erreur de console** (`2-ecran-ABCD-…sortie.txt`) ; la fiche du bien 453 montre toujours les
+  coordonnées de son propriétaire (`2c-fiche.sortie.txt`). Largeurs du cadre mesurées : `2b-largeurs.sortie.txt`. Captures `A-*` (cadre), `B-*` (sans
+  téléphone), `C-*` (deux copropriétaires), `D-1280-clair-ecrire-depuis-gestion.png` : `.captures/complements-coordonnees/`.
+
 ### Prochaine action immédiate
 
+- **Les coordonnées du propriétaire dans la ligne dépliée des Compléments (16/12, 10h21, `100b4a9d`) : en recette seulement**, aucune migration ; à mettre
+  en production avec le reste quand Arno le décidera. À regarder par Arno : la disposition à 1 280 px (« Propriétaire » en colonne à droite ; État /
+  Demandée, puis Relances / Bien — avant : État / Demandée / Relances, puis Bien), captures `A-1280-*` et `C-1280-*` (§ 3, « 16/12/2026, 10h21 »).
 - **Les compléments (nuit du 15 au 16/12, `7028e914` à `57ba539b`) et la fiche du bien (22h41, `be097956`) : en recette seulement**, aucune migration ;
   à mettre en production quand Arno le décidera. Les trois questions du lot de 22h41 sont tranchées (§ 3, « 23h52 »). À Arno de confirmer deux lectures
   de l'agent (§ 3, « 23h52 ») : au point 4, la fenêtre du motif du classement et le panneau « Redemander » restent après « Confirmer » ; au point 3,
