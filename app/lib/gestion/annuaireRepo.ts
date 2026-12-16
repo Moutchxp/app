@@ -1138,6 +1138,8 @@ export interface BienDuProprietaire {
    */
   detachee?: boolean;
   detacheeLe?: string | null;
+  /** 🔴 (Arno, 16/12/2026) le nom d'une annexe « Autre » (Cellier, Grenier…, migration 378) : le titre de sa carte, « Annexe · Cellier » */
+  nomAnnexe?: string | null;
   titulaireId?: number | null;
   /** Annexe détachée louée à un AUTRE locataire que son lot principal : la raison (« Rattacher » inactif). `null` : possible. */
   rattachementRefus?: string | null;
@@ -1343,6 +1345,8 @@ export interface LogementDuLocataire {
   categorie?: string | null;
   annexeDe?: number | null;
   detachee?: boolean;
+  /** 🔴 (Arno, 16/12/2026) le nom d'une annexe « Autre » (Cellier, Grenier…, 378) : « Annexe · Cellier » */
+  nomAnnexe?: string | null;
 }
 
 export interface FicheLocataire {
@@ -2039,6 +2043,7 @@ async function biensDuProprietaire(proprietaireId: number, vue: VueAnnuaire = {}
   const avecAnnexes = await colonneExisteMemo('gestion_lot_annexe', 'annexe_id');
   const avecLotCopro = await colonneExisteMemo('gestion_annuaire_lot', 'num_lot_copro');
   const avecDetachement = await colonneExisteMemo('gestion_annuaire_lot', 'annexe_detachee_le');
+  const avecNomAnnexe = await colonneExisteMemo('gestion_annuaire_lot', 'nom_annexe');
   /* Arno (20/10/2026, faille 6) : un bien en INDIVISION apparaît sur la fiche de CHAQUE copropriétaire — le titulaire
      (`proprietaire_id`) et les liens EN COURS de `gestion_annuaire_lot_proprietaire` (sans fin, ou fin à venir). Sondé.
      La MENTION « en indivision avec » ne cite que les autres copropriétaires ACTIFS de CE bien (`indivision.ts`). */
@@ -2055,8 +2060,10 @@ async function biensDuProprietaire(proprietaireId: number, vue: VueAnnuaire = {}
     categorie: string | null; nombre_pieces: number | null; etage_saisi: string | null; porte_saisie: string | null; num_lot_copro: string | null;
     detachee_le: string | null; titulaire_id: string | null;
     annexe_de: string | null; annexe_de_adresse: string | null; annexe_de_categorie: string | null; annexes: string[] | null;
+    nom_annexe: string | null;
   }>(
     `SELECT ${avecCategorie ? 'lo.categorie, lo.etage AS etage_saisi' : 'NULL::text AS categorie, NULL::text AS etage_saisi'},
+            ${avecNomAnnexe ? 'lo.nom_annexe' : 'NULL::text'} AS nom_annexe,
             ${avecPieces ? 'lo.nombre_pieces' : 'NULL::int AS nombre_pieces'},
             ${avecLotCopro ? 'lo.porte AS porte_saisie, lo.num_lot_copro' : 'NULL::text AS porte_saisie, NULL::text AS num_lot_copro'},
             ${avecDetachement ? 'lo.annexe_detachee_le::text AS detachee_le' : 'NULL::text AS detachee_le'}, lo.proprietaire_id::text AS titulaire_id,
@@ -2153,6 +2160,7 @@ async function biensDuProprietaire(proprietaireId: number, vue: VueAnnuaire = {}
     annexes: l.annexes ?? [],
     porte: l.porte_saisie, numLotCopro: l.num_lot_copro,
     detachee: l.detachee_le !== null, detacheeLe: l.detachee_le, titulaireId: l.titulaire_id === null ? null : Number(l.titulaire_id),
+    nomAnnexe: l.nom_annexe ?? null,
     statut: l.statut as StatutBien, finStatut: l.fin_statut, archiveLe: l.archive,
   }));
 }
@@ -2337,6 +2345,7 @@ export async function ficheLocataire(id: number, vue: VueAnnuaire = {}): Promise
   const avecCategorieLot = await colonneExisteMemo('gestion_annuaire_lot', 'categorie');
   const avecLienAnnexe = await colonneExisteMemo('gestion_lot_annexe', 'annexe_id');
   const avecDetachementAnnexe = await colonneExisteMemo('gestion_annuaire_lot', 'annexe_detachee_le');
+  const avecNomAnnexeLot = await colonneExisteMemo('gestion_annuaire_lot', 'nom_annexe');
   const { rows: occTous } = await query<{
     lot_id: string | null; numero: string; adresse: string | null; commune: string | null;
     code_postal: string | null; nature: string | null; type_bien: string | null; immeuble: string | null;
@@ -2344,9 +2353,10 @@ export async function ficheLocataire(id: number, vue: VueAnnuaire = {}): Promise
     proprietaire_id: string | null; proprietaire_nom: string | null;
     mails: number; dernier_echange: string | null; dossier_bien?: string | null; dossier_proprietaire?: string | null; statut: string | null;
     archive: string | null; fin_statut: string | null;
-    categorie: string | null; annexe_de: string | null; detachee: boolean | null;
+    categorie: string | null; annexe_de: string | null; detachee: boolean | null; nom_annexe: string | null;
   }>(
     `SELECT ${avecCategorieLot ? 'lo.categorie' : 'NULL::text'} AS categorie,
+            ${avecNomAnnexeLot ? 'lo.nom_annexe' : 'NULL::text'} AS nom_annexe,
             ${avecLienAnnexe ? '(SELECT ax.parent_id::text FROM gestion_lot_annexe ax WHERE ax.annexe_id = lo.id ORDER BY ax.parent_id LIMIT 1)' : 'NULL::text'} AS annexe_de,
             ${avecDetachementAnnexe ? '(lo.annexe_detachee_le IS NOT NULL)' : 'false'} AS detachee,
             o.lot_id::text, coalesce(lo.wippimmo_id, o.lot_wippimmo_id) AS numero, lo.adresse, lo.commune,
@@ -2422,6 +2432,7 @@ export async function ficheLocataire(id: number, vue: VueAnnuaire = {}): Promise
         mails: o.mails, dernierEchange: o.dernier_echange, ...champsDossierDuBien(o, racineLogements),
         // 🔴🔴 (Arno, 16/12/2026, 11h50) le type du lot et son lien d'annexe : une annexe n'est jamais un logement (`repartirLogementsDuLocataire`)
         categorie: o.categorie ?? null, annexeDe: o.annexe_de === null || o.annexe_de === undefined ? null : Number(o.annexe_de), detachee: o.detachee === true,
+        nomAnnexe: o.nom_annexe ?? null,
       })),
       personnes: await personnesDe('locataire', idsFoyer),
       preavis: await locatairesEnPreavis(idsFoyer),

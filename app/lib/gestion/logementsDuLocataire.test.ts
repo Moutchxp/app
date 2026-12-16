@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { estOccupationAnnexe, repartirLogementsDuLocataire, titreAnnexe, type LotOccupe } from './logementsDuLocataire';
+import {
+  accordOccupe, compterLogementsEtAnnexes, estOccupationAnnexe, motLogementsEtAnnexes, motLotsOccupes, repartirLogementsDuLocataire, titreAnnexe,
+  type LotOccupe,
+} from './logementsDuLocataire';
 
 /**
  * 🔴🔴 Arno (16/12/2026, 11h50) — « Il n'y a qu'un seul bien principal avec 2 annexes et le système affiche 3 cadres de logements alors qu'il n'y en a qu'un
@@ -52,5 +55,48 @@ describe('les cadres d’une liste d’occupations', () => {
   });
   it('aucune occupation : rien ; une liste vide ne plante pas', () => {
     expect(repartirLogementsDuLocataire([])).toEqual({ logements: [], annexes: [], rangees: [] });
+  });
+});
+
+/**
+ * 🔴🔴 Arno (16/12/2026) — réponse 1 : la carte d'une annexe « doit s'intituler « Annexe · <type> » (Cave, Parking, Box, Garage, Cellier) et ne
+ * jamais être présentée ni comptée comme un logement ». Le titre (une annexe « Autre » nommée : son nom) et les comptes de l'écran Historique.
+ */
+describe('le titre « Annexe · <type> » et les comptes qui ne rangent jamais une annexe parmi les logements', () => {
+  it('chaque type : Cave, Parking, Box, Garage (nature de l’import), Cellier (une annexe « Autre » nommée) ; sans nom, « Autre »', () => {
+    expect(titreAnnexe(lot(1, { categorie: 'cave' }))).toBe('Annexe · Cave');
+    expect(titreAnnexe(lot(2, { categorie: 'parking' }))).toBe('Annexe · Parking');
+    expect(titreAnnexe(lot(3, { categorie: 'box' }))).toBe('Annexe · Box');
+    expect(titreAnnexe(lot(4, { nature: 'Garage', typeBien: 'Garage' }))).toBe('Annexe · Garage');
+    expect(titreAnnexe(lot(5, { categorie: 'autre', nomAnnexe: 'Cellier' }))).toBe('Annexe · Cellier');
+    expect(titreAnnexe(lot(6, { categorie: 'autre', nomAnnexe: '   ' }))).toBe('Annexe · Autre');
+    // le nom ne vaut que pour une annexe « Autre » : une cave reste « Cave »
+    expect(titreAnnexe(lot(7, { categorie: 'cave', nomAnnexe: 'Cellier' }))).toBe('Annexe · Cave');
+    // rattaché comme annexe mais classé « logement » (donnée à reprendre) : « Annexe », jamais « Annexe · Logement »
+    expect(titreAnnexe(lot(8, { categorie: 'logement', annexeDe: 1 }))).toBe('Annexe');
+    expect(titreAnnexe(lot(9, { nature: 'Appartement', typeBien: 'Type 2', annexeDe: 1 }))).toBe('Annexe');
+  });
+  it('« 1 logement », « 2 logements et 1 annexe », « 2 annexes » ; l’accord de « occupé »', () => {
+    expect(motLogementsEtAnnexes(1, 0)).toBe('1 logement');
+    expect(motLogementsEtAnnexes(3, 0)).toBe('3 logements');
+    expect(motLogementsEtAnnexes(1, 2)).toBe('1 logement et 2 annexes');
+    expect(motLogementsEtAnnexes(2, 1)).toBe('2 logements et 1 annexe');
+    expect(motLogementsEtAnnexes(0, 1)).toBe('1 annexe');
+    expect(motLogementsEtAnnexes(0, 2)).toBe('2 annexes');
+    expect(motLogementsEtAnnexes(0, 0)).toBe('0 logement');
+    expect([accordOccupe(1, 0), accordOccupe(2, 0), accordOccupe(0, 1), accordOccupe(0, 2), accordOccupe(1, 2)])
+      .toEqual(['occupé', 'occupés', 'occupée', 'occupées', 'occupés']);
+  });
+  it('les lots DISTINCTS : deux baux du même logement = 1 logement ; le titre d’annexe fait l’annexe', () => {
+    expect(compterLogementsEtAnnexes([
+      { cle: 'L', annexe: null }, { cle: 'C', annexe: 'Annexe · Cave' }, { cle: 'P', annexe: 'Annexe · Parking' }, { cle: 'L', annexe: null },
+    ])).toEqual({ logements: 1, annexes: 2 });
+    expect(compterLogementsEtAnnexes([{ cle: 'A' }, { cle: 'B' }])).toEqual({ logements: 2, annexes: 0 });
+    expect(compterLogementsEtAnnexes([])).toEqual({ logements: 0, annexes: 0 });
+  });
+  it('le mot devant la liste des lots occupés suit la liste', () => {
+    expect(motLotsOccupes([{ annexe: null }, {}])).toBe('Logements occupés :');
+    expect(motLotsOccupes([{ annexe: null }, { annexe: 'Annexe · Cave' }])).toBe('Logements et annexes occupés :');
+    expect(motLotsOccupes([{ annexe: 'Annexe · Garage' }])).toBe('Annexes occupées :');
   });
 });

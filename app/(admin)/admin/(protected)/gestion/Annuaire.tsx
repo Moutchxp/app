@@ -33,7 +33,7 @@ import { EnvoiAdhocMonga, useBauxEnCoursDesBiens, type BailEnCoursDuBien } from 
 import { AnnexesDeLaFiche, CartoucheAnnexeDetachee, CasesAnnexes, RattacherABien } from './AnnexesDuBien';
 import { BandeauGestionTerminee, CSS_PASTILLE_STATUT, enGestionTerminee, PastilleStatut, StatutDuBien } from './StatutDuBien';
 import { estLotAnnexe, motCompteur, typeDuLot, type AnnexeAffichee, type CandidatRattachement } from '../../../../lib/gestion/annexesBien';
-import { repartirLogementsDuLocataire, titreAnnexe } from '../../../../lib/gestion/logementsDuLocataire';
+import { estOccupationAnnexe, repartirLogementsDuLocataire, titreAnnexe } from '../../../../lib/gestion/logementsDuLocataire';
 /* 🔴🔴 LOT PJ-STATUT-ENVOI-FAMILLES — la moitié « fiche » du calcul des PARTIES, descendue dans un module
    PUR pour que la fenêtre des pièces jointes lise exactement la même, et non une copie. */
 import { categoriesDeLaFiche } from '../../../../lib/gestion/familleDestinataire';
@@ -867,8 +867,17 @@ function CarteBien({ b, ouvrir, onHistoriqueDuBien, onEvenements, envoi, annexes
    */
   onHistoriqueDuBien: (lotId: number) => void;
 }) {
+  /* 🔴🔴 (Arno, 16/12/2026) « on garde la décision du 21/10 (une annexe détachée reste une carte de bien à part entière dans « Biens en gestion »),
+     MAIS sa carte doit s'intituler « Annexe · <type> » (Cave, Parking, Box, Garage, Cellier) et ne jamais être présentée ni comptée comme un logement » :
+     la carte d'un lot ANNEXE (détaché, rattaché à un bien qui n'est pas sur la fiche, ou de type annexe) a ce titre ; l'adresse passe dessous et le type
+     n'est pas redit en étiquette. CE QU'IL Y AVAIT : l'adresse en titre, comme un logement. */
+  const annexe = estOccupationAnnexe({ categorie: b.categorie ?? null, nature: b.nature, typeBien: b.typeBien, annexeDe: b.annexeDe?.id ?? null })
+    ? titreAnnexe({ categorie: b.categorie ?? null, nature: b.nature, typeBien: b.typeBien, nomAnnexe: b.nomAnnexe ?? null }) : null;
+  const typeDuTitre = annexe === null ? null : annexe.replace(/^Annexe(?: · )?/, '').trim().toLowerCase();
+  // ni le type redit, ni « Logement » sur une annexe (une donnée mal classée ne la présente pas en logement)
+  const pastilles = pastillesBien(b).filter((m) => typeDuTitre === null || ![typeDuTitre, 'logement'].includes(m.trim().toLowerCase()));
   return (
-    <li className={`ann-carte${b.fin !== null ? ' ann-carte--ancien' : ''}`}>
+    <li className={`ann-carte${b.fin !== null ? ' ann-carte--ancien' : ''}`} {...(annexe !== null ? { 'data-carte-bien-annexe': b.id } : {})}>
       {/* Arno (21/10/2026, 405) — « Gestion terminée » : le bandeau gris EN TÊTE de la carte. */}
       {enGestionTerminee(b) && <BandeauGestionTerminee fin={b.finStatut} />}
       {/* ══ 🔴🔴 RÉÉCRIT LE 30/09/2026 — LOT FICHES-RETOUCHES-2 ═══════════════════════════════════════════════
@@ -885,12 +894,13 @@ function CarteBien({ b, ouvrir, onHistoriqueDuBien, onEvenements, envoi, annexes
           d'interactif, et un garde le vérifie sur la source. */}
       <button type="button" className="ann-carte-corps" onClick={() => ouvrir('lot', b.id)}>
         <span className="ann-carte-tete">
-          <span className="ann-carte-titre">{titreLogement(b.adresse, b.commune)}</span>
+          <span className="ann-carte-titre" {...(annexe !== null ? { 'data-titre-annexe': annexe } : {})}>{annexe ?? titreLogement(b.adresse, b.commune)}</span>
           <span className="ann-carte-sous">
+            {annexe !== null && <span className="ann-carte-adresse-annexe" data-adresse-annexe>{titreLogement(b.adresse, b.commune)}</span>}
             {/* 🔴 LOT ANNUAIRE-SYNDICS-ET-ENTETE-BIEN — type, pièces, surface, étage : `pastillesBien`.
                 🔴 LOT FICHE-SYNDIC-COORDONNEES-ET-ENTETE — la pastille « lot N » a QUITTÉ l'en-tête (accord d'Arno) :
                 la référence est écrite en bas de la carte, petite et grise (« Réf. Wippimmo N »). */}
-            {pastillesBien(b).map((m, i) => <span key={`${i}-${m}`} className="ann-etiq">{m}</span>)}
+            {pastilles.map((m, i) => <span key={`${i}-${m}`} className="ann-etiq">{m}</span>)}
             {/* Arno (20/10/2026) : « Bien en gestion ? » = Non → « Hors gestion » (le mot + la couleur), rien d'autre.
                 Arno (21/10/2026, 403) : avec le STATUT du bien, sa pastille (bleu location seule, gris ancienne gestion) dit la même
                 chose, en mieux ; un bien en gestion n'en porte pas (sa section le dit). Sans statut : l'étiquette d'avant. */}
@@ -2529,7 +2539,8 @@ function CarteLogement({ o, ouvrir, onHistoriqueDuBien, annexe }: {
 }) {
   // le type, déjà dans le titre d'une annexe, n'est pas redit en étiquette (« Annexe · Garage » puis « Garage »)
   const typeDuTitre = annexe === undefined ? null : annexe.replace(/^Annexe(?: · )?/, '').trim().toLowerCase();
-  const pastilles = pastillesBien(o).filter((m) => typeDuTitre === null || m.trim().toLowerCase() !== typeDuTitre);
+  // ni le type redit, ni « Logement » sur une annexe (Arno, 16/12/2026 : « jamais […] présentée […] comme un logement »)
+  const pastilles = pastillesBien(o).filter((m) => typeDuTitre === null || ![typeDuTitre, 'logement'].includes(m.trim().toLowerCase()));
   const tete = (
     <>
       {/* Arno (21/10/2026, 405) — le logement d'un bien en « Gestion terminée » : le même bandeau gris. */}

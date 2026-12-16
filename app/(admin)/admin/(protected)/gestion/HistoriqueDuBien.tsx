@@ -195,6 +195,7 @@ import { createPortal } from 'react-dom';
 import { CSS_FENETRES, titreFenetre } from './FenetresRedaction';
 import { hoteDeLaBulle } from './InfoBien';
 import { oublierExpediteursSyndicaux } from './useExpediteurSyndical';
+import { motLotsOccupes } from '../../../../lib/gestion/logementsDuLocataire';
 
 /**
  * ══ 🔴🔴 LOT HISTORIQUE-BIEN-8 — UNE CARTE TELLE QUE LA ROUTE LA REND À CE BLOC ══════════════════════════════════
@@ -325,7 +326,8 @@ export interface PersonneHistorique {
   /** Les adresses e-mail actives de toutes les personnes de la fiche (pour les couleurs et « Nouveau message »). */
   adresses: readonly string[];
   /** LOCATAIRE : ses logements, avec ses dates — la ligne courte au-dessus de la barre OPTIONS. */
-  occupations?: readonly { cle: string; libelle: string; depuis: string | null; jusqua: string | null }[];
+  /** 🔴 (Arno, 16/12/2026) `annexe` : le titre « Annexe · Cave » d'un lot annexe, `null` (ou absent) pour un logement. */
+  occupations?: readonly { cle: string; libelle: string; depuis: string | null; jusqua: string | null; annexe?: string | null }[];
   onOuvrirLogement?: (cle: string) => void;
   /**
    * ══ 🔴🔴 LOT HISTORIQUE-ECHANGES-FICHE-LOCATAIRE (Arno, 14/10/2026) — LE PÉRIMÈTRE DES MAILS ══════════════════════
@@ -2623,10 +2625,15 @@ export function HistoriqueDuBien({
           nulle part ailleurs). */}
       {personne !== null && personne.sorte === 'locataire' && (personne.occupations ?? []).length > 0 && (
         <p className="hdb-occupant hdb-occupations" data-occupations="">
-          <span className="hdb-occupations-mot">Logements occupés :</span>
+          {/* 🔴 (Arno, 16/12/2026) « un parking et une cave sont des annexes et non un logement » : le mot suit la liste (« Logements et annexes
+              occupés : »), et une annexe se dit annexe (« Annexe · Cave, 12 Rue … »). Avant : « Logements occupés : », l'adresse seule. */}
+          <span className="hdb-occupations-mot">{motLotsOccupes(personne.occupations ?? [])}</span>
           {(personne.occupations ?? []).map((o, i) => (
             <span key={`${o.cle}-${i}`} className="hdb-occupation">
               {i > 0 && <span aria-hidden="true"> · </span>}
+              {/* d'un seul tenant : « Annexe · Garage, » ne se coupe pas en fin de ligne (vu à l'écran, 1 280 px) ; l'espace qui suit reste HORS du bloc
+                  insécable, sinon le lien d'après ne peut plus aller à la ligne et déborde (vu à l'écran, 390 px) */}
+              {(o.annexe ?? null) !== null && <><span data-occupation-annexe style={{ whiteSpace: 'nowrap' }}>{o.annexe},</span>{' '}</>}
               {personne.onOuvrirLogement !== undefined
                 ? <button type="button" className="gst-lien-bouton" onClick={() => personne.onOuvrirLogement?.(o.cle)}>{o.libelle}</button>
                 : <span>{o.libelle}</span>}

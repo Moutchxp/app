@@ -22,16 +22,60 @@ export interface LotOccupe {
   lotId: number | null;
   categorie?: string | null; nature: string | null; typeBien: string | null;
   annexeDe?: number | null; detachee?: boolean;
+  /** le nom d'une annexe « Autre » (Cellier, Grenier, Local vélo — 378) */
+  nomAnnexe?: string | null;
 }
 
 /** Le lot occupé est-il une annexe ? Rattaché à un logement (même détaché : c'est un parking, une cave…), ou de type annexe. PUR. */
-export const estOccupationAnnexe = (o: LotOccupe): boolean =>
+export const estOccupationAnnexe = (o: Pick<LotOccupe, 'categorie' | 'nature' | 'typeBien' | 'annexeDe'>): boolean =>
   (o.annexeDe !== null && o.annexeDe !== undefined) || estLotAnnexe({ categorie: o.categorie ?? null, nature: o.nature, typeBien: o.typeBien });
 
-/** Le titre du cadre d'une annexe : « Annexe · Cave », « Annexe · Garage » ; sans type connu, « Annexe ». PUR. */
-export function titreAnnexe(o: LotOccupe): string {
-  const t = typeDuLot({ categorie: o.categorie ?? null, nature: o.nature, typeBien: o.typeBien }, '');
+/**
+ * Le titre du cadre d'une annexe : « Annexe · Cave », « Annexe · Garage » ; une annexe « Autre » nommée : « Annexe · Cellier » ; sans type connu, « Annexe ».
+ * Le MÊME pour la fiche locataire (« Ses annexes ») et la fiche propriétaire (🔴 Arno, 16/12/2026 : la carte d'une annexe détachée « doit s'intituler
+ * « Annexe · <type> » […] et ne jamais être présentée ni comptée comme un logement »). PUR.
+ */
+export function titreAnnexe(o: Pick<LotOccupe, 'categorie' | 'nature' | 'typeBien' | 'nomAnnexe'>): string {
+  const lot = { categorie: o.categorie ?? null, nature: o.nature, typeBien: o.typeBien };
+  // un lot RATTACHÉ comme annexe mais d'un type qui n'en est pas un (donnée à reprendre, ex. catégorie « logement ») : « Annexe », jamais « Annexe · Logement »
+  if (!estLotAnnexe(lot)) return 'Annexe';
+  const nom = (o.nomAnnexe ?? '').trim();
+  const t = o.categorie === 'autre' && nom !== '' ? nom : typeDuLot(lot, '');
   return t === '' || t.toLowerCase() === 'annexe' ? 'Annexe' : `Annexe · ${t}`;
+}
+
+/**
+ * 🔴 (Arno, 16/12/2026) une annexe n'est « jamais […] comptée comme un logement » : « 1 logement », « 2 logements et 1 annexe », « 2 annexes ».
+ * CE QU'IL Y AVAIT (écran Historique) : « ses 3 logement(s) », « 3 logements en gestion », annexes comprises. PUR.
+ */
+export function motLogementsEtAnnexes(logements: number, annexes: number): string {
+  const l = `${logements} logement${logements > 1 ? 's' : ''}`;
+  const a = `${annexes} annexe${annexes > 1 ? 's' : ''}`;
+  if (annexes === 0) return l;
+  if (logements === 0) return a;
+  return `${l} et ${a}`;
+}
+
+/** L'accord de « occupé » avec ce compte : « 1 logement occupé », « 2 annexes occupées », « 1 logement et 2 annexes occupés ». PUR. */
+export function accordOccupe(logements: number, annexes: number): string {
+  if (annexes === 0) return logements > 1 ? 'occupés' : 'occupé';
+  if (logements === 0) return annexes > 1 ? 'occupées' : 'occupée';
+  return 'occupés';
+}
+
+/** Le mot devant la liste des lots occupés : « Logements occupés : » (comme avant), « Annexes occupées : », « Logements et annexes occupés : ». PUR. */
+export function motLotsOccupes(lots: readonly { annexe?: string | null }[]): string {
+  const annexes = lots.filter((l) => (l.annexe ?? null) !== null).length;
+  if (annexes === 0) return 'Logements occupés :';
+  return annexes === lots.length ? 'Annexes occupées :' : 'Logements et annexes occupés :';
+}
+
+/** Les lots DISTINCTS d'une liste (par clé ; deux baux du même lot = un lot), logements d'un côté, annexes (titre non nul) de l'autre. PUR. */
+export function compterLogementsEtAnnexes(lots: readonly { cle: string; annexe?: string | null }[]): { logements: number; annexes: number } {
+  const vus = new Map<string, boolean>();
+  for (const l of lots) if (!vus.has(l.cle)) vus.set(l.cle, (l.annexe ?? null) !== null);
+  const annexes = [...vus.values()].filter(Boolean).length;
+  return { logements: vus.size - annexes, annexes };
 }
 
 /** Les cadres d'une liste d'occupations : ses logements, ses annexes à part, et les annexes rangées dans le cadre de leur logement (sans cadre). PUR. */

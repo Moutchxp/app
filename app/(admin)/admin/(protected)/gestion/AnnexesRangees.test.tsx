@@ -135,7 +135,11 @@ describe('🔴 détacher, puis rattacher', () => {
     expect(compte()).toBe('3');
     expect(carte(436).querySelector('[data-case-annexe]')).toBeNull();
     const cave = carte(437);
-    expect([...cave.querySelectorAll('.ann-carte-sous .ann-etiq')].map((e) => e.textContent)).toEqual(['Cave', 'Étage -2']);
+    // 🔴🔴 (Arno, 16/12/2026) sa carte « doit s'intituler « Annexe · <type> » […] et ne jamais être présentée ni comptée comme un logement » : le type
+    //    est dans le TITRE (avant : l'adresse en titre, « Cave » en étiquette) ; l'adresse dessous ; le type n'est pas redit en étiquette
+    expect(cave.querySelector('.ann-carte-titre')?.textContent).toBe('Annexe · Cave');
+    expect(cave.querySelector('[data-adresse-annexe]')?.textContent).toBe('25 Rue Henri Barbusse, GENNEVILLIERS');
+    expect([...cave.querySelectorAll('.ann-carte-sous .ann-etiq')].map((e) => e.textContent)).toEqual(['Étage -2']);
     // Le cartouche ambre 🔗 (Arno, 21/10/2026) remplace la phrase discrète ; le lot principal est un lien vers sa fiche.
     expect(cave.querySelector('[data-lien-annexe]')).toBeNull();
     const cartouche = cave.querySelector('[data-cartouche-detachee]') as HTMLElement;

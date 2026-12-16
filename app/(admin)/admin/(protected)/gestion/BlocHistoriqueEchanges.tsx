@@ -40,7 +40,8 @@ export interface FichePersonneLue {
   titre: string;
   sousTitre: string | null;
   adresses: string[];
-  occupations: { cle: string; libelle: string; depuis: string | null; jusqua: string | null }[];
+  /** 🔴 (Arno, 16/12/2026) `annexe` : le titre « Annexe · Cave » d'un lot annexe, `null` (ou absent) pour un logement. */
+  occupations: { cle: string; libelle: string; depuis: string | null; jusqua: string | null; annexe?: string | null }[];
 }
 
 /** La clé d'écran d'une fiche de personne : `proprio-…` ou `locataire-…`. PUR. */
@@ -106,7 +107,7 @@ export function useFichePersonne(sorte: 'proprietaire' | 'locataire', cle: strin
         const d = (await res.json()) as {
           etat?: string; message?: string;
           data?: { titre?: string; sousTitre?: string | null; adresses?: string[];
-            occupations?: { cle: string; libelle: string; depuis: string | null; jusqua: string | null }[] };
+            occupations?: { cle: string; libelle: string; depuis: string | null; jusqua: string | null; annexe?: string | null }[] };
         };
         if (!vivant) return;
         if (d.etat !== 'ok' || d.data === undefined) {

@@ -16,6 +16,13 @@ import {
   type EnteteHistorique, type FiltresHistorique, type Interlocuteur, type LigneHistorique,
 } from '../../../../lib/gestion/historique';
 import type { Cible } from '../../../../lib/gestion/rattachement';
+import { compterLogementsEtAnnexes, motLogementsEtAnnexes } from '../../../../lib/gestion/logementsDuLocataire';
+
+/** « 1 logement et 2 annexes » : les lots distincts d'une liste, une annexe jamais comptée en logement (Arno, 16/12/2026). PUR. */
+const motDesLots = (lots: readonly { cle: string; annexe?: string | null }[]): string => {
+  const c = compterLogementsEtAnnexes(lots);
+  return motLogementsEtAnnexes(c.logements, c.annexes);
+};
 
 /**
  * LOT RATTACHEMENT-2 — TOUT L'HISTORIQUE D'UN LOGEMENT, D'UN PROPRIÉTAIRE OU D'UN ÉVÉNEMENT, D'UN CLIC.
@@ -58,13 +65,14 @@ interface Donnees {
   sousTitre: string | null;
   libelles: Record<string, string>;
   proprietaireDuLot: { cle: string; libelle: string } | null;
-  logementsDuProprietaire: { cle: string; libelle: string }[];
+  /** 🔴 (Arno, 16/12/2026) `annexe` : le titre « Annexe · Cave » d'un lot annexe, `null` (ou absent) pour un logement. */
+  logementsDuProprietaire: { cle: string; libelle: string; annexe?: string | null }[];
   /**
    * 🔴🔴 LOT HISTORIQUES-UNE-SEULE-REGLE, POINT 3 — SES BIENS, CHACUN AVEC SA TRANCHE. Vide pour toute autre
    * cible. L'écran les ÉCRIT : un historique borné qu'on ne dit pas borné se lit comme un historique incomplet,
    * et c'est alors l'outil qu'on soupçonne.
    */
-  occupations: { cle: string; libelle: string; depuis: string | null; jusqua: string | null }[];
+  occupations: { cle: string; libelle: string; depuis: string | null; jusqua: string | null; annexe?: string | null }[];
   lignes: LigneHistorique[];
   suite: boolean;
   entete: EnteteHistorique;
@@ -260,7 +268,8 @@ export function HistoriqueCible({ cible, maintenant, onRetour, onReception, onOu
                 <label className="hst-bascule">
                   <input type="checkbox" checked={f.avecLogements} disabled={occupe}
                     onChange={(e) => appliquer({ avecLogements: e.target.checked })} />
-                  <span>Inclure les mails de ses {d.logementsDuProprietaire.length} logement(s)</span>
+                  {/* 🔴 (Arno, 16/12/2026) une annexe n'est « jamais […] comptée comme un logement » — avant : « ses 3 logement(s) » */}
+                  <span data-compte-lots-proprietaire>Inclure les mails de ses {motDesLots(d.logementsDuProprietaire)}</span>
                 </label>
                 <label className="hst-bascule">
                   <input type="checkbox" checked={f.grouper} disabled={occupe}
@@ -285,13 +294,15 @@ export function HistoriqueCible({ cible, maintenant, onRetour, onReception, onOu
                 il y a le bouton de son historique, et il porte son nom. */}
             {cible.sorte === 'locataire' && d.occupations.length > 0 && (
               <div className="hst-tranches">
-                <p className="hst-tranches-titre">
-                  Ne sont montrés que les mails de ses {d.occupations.length} logement(s) PENDANT son occupation,
+                <p className="hst-tranches-titre" data-compte-lots-locataire>
+                  Ne sont montrés que les mails de ses {motDesLots(d.occupations)} PENDANT son occupation,
                   et ceux qu’il a écrits ou reçus.
                 </p>
                 <ul className="hst-tranches-liste">
                   {d.occupations.map((o) => (
                     <li key={`${o.cle}-${o.depuis ?? ''}`}>
+                      {/* 🔴 (Arno, 16/12/2026) une annexe se dit annexe : « Annexe · Cave, 12 Rue … » (avant : l'adresse seule, comme son logement) */}
+                      {(o.annexe ?? null) !== null && <><span className="hst-tranche-annexe" data-tranche-annexe style={{ whiteSpace: 'nowrap' }}>{o.annexe}</span>{', '}</>}
                       {o.libelle}{' — '}
                       <span className="hst-tranche-dates">
                         {o.depuis === null ? 'entrée inconnue' : `du ${dateFr(o.depuis)}`}
@@ -302,7 +313,7 @@ export function HistoriqueCible({ cible, maintenant, onRetour, onReception, onOu
                           {' '}
                           <button type="button" className="gst-lien-bouton" disabled={occupe}
                             onClick={() => onCible({ sorte: 'lot', cle: o.cle, id: null })}>
-                            tout l’historique de ce logement →
+                            {(o.annexe ?? null) !== null ? 'tout l’historique de cette annexe →' : 'tout l’historique de ce logement →'}
                           </button>
                         </>
                       )}

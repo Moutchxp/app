@@ -36,6 +36,9 @@ import { adressesDuTexte } from './rechercheAdresses';
 import { motsRecherches } from './historiqueBien';
 import { nomsCherchablesAvec } from './nomUsageSql';
 import { nomBien, nomProprietaire } from './driveArbre';
+// 🔴 (Arno, 16/12/2026) une annexe n'est « jamais […] présentée ni comptée comme un logement » : la règle des fiches, sur les lots de l'historique.
+import { accordOccupe, compterLogementsEtAnnexes, estOccupationAnnexe, motLogementsEtAnnexes, titreAnnexe } from './logementsDuLocataire';
+import { colonneExisteMemo } from '../location/sondeLocation';
 import {
   deplacementsDeMailsDisponibles, horsGestionDisponible, nomUsageDisponible, rattachementsDisponibles,
   /* 🔴 LOT HISTORIQUE-PERSONNE-CLASSEMENT — les marques « Interne » (par échange, par mail), pour « À classer ». */
@@ -97,8 +100,11 @@ export interface CibleEtendue {
   libelles: Map<string, string>;
   /** Le propriétaire du logement demandé, quand il y en a un — sert à proposer l'interrupteur. */
   proprietaireDuLot: { cle: string; libelle: string } | null;
-  /** Les logements du propriétaire demandé — sert à proposer l'interrupteur et le regroupement. */
-  logementsDuProprietaire: { cle: string; libelle: string }[];
+  /**
+   * Les logements du propriétaire demandé — sert à proposer l'interrupteur et le regroupement. 🔴 (Arno, 16/12/2026) `annexe` : le titre « Annexe · Cave »
+   * d'un lot annexe (rattaché, détaché ou de type annexe), `null` pour un logement — l'écran compte « 1 logement et 2 annexes ».
+   */
+  logementsDuProprietaire: { cle: string; libelle: string; annexe?: string | null }[];
   /**
    * ══ 🔴🔴 LOT HISTORIQUES-UNE-SEULE-REGLE, POINT 3 — L'OCCUPATION, AXE PROPRE AU LOCATAIRE ════════════════════
    *
@@ -116,7 +122,7 @@ export interface CibleEtendue {
    * l'axe court jusqu'au dernier mail. Un `depuis: null` est l'inverse — un bail dont l'export ne donne pas
    * l'entrée —, et il ouvre la tranche vers le passé plutôt que de la refermer à zéro mail.
    */
-  occupations: { cle: string; libelle: string; depuis: string | null; jusqua: string | null }[];
+  occupations: { cle: string; libelle: string; depuis: string | null; jusqua: string | null; annexe?: string | null }[];
   /**
    * 🔴 LES ADRESSES DE LA PERSONNE — le second axe d'Arno : « plus les mails dont il est lui-même l'expéditeur ou
    * le destinataire ». Sans bornes de date, et c'est voulu : un mail qu'il a écrit lui-même le concerne, qu'il
@@ -129,6 +135,29 @@ export interface CibleEtendue {
    * rien d'autre. Absent/faux ⇒ la sélection d'avant, à l'identique.
    */
   echanges?: boolean;
+}
+
+/**
+ * 🔴 (Arno, 16/12/2026) ce qui dit qu'un lot `a` est une annexe — sa catégorie, le nom d'une annexe « Autre » (378), son lien d'annexe (372) —,
+ * chaque colonne SONDÉE (une base plus ancienne que le code lit `NULL`). Trois colonnes de plus dans le SELECT : la sélection des mails ne change pas.
+ */
+async function colonnesAnnexeDuLot(a: string): Promise<string> {
+  const [categorie, nom, lien] = await Promise.all([
+    colonneExisteMemo('gestion_annuaire_lot', 'categorie'),
+    colonneExisteMemo('gestion_annuaire_lot', 'nom_annexe'),
+    colonneExisteMemo('gestion_lot_annexe', 'annexe_id'),
+  ]);
+  return `${categorie ? `${a}.categorie` : 'NULL::text'} AS categorie, ${nom ? `${a}.nom_annexe` : 'NULL::text'} AS nom_annexe, `
+    + `${lien ? `(SELECT ax.parent_id::text FROM gestion_lot_annexe ax WHERE ax.annexe_id = ${a}.id ORDER BY ax.parent_id LIMIT 1)` : 'NULL::text'} AS annexe_de`;
+}
+
+/** Le titre « Annexe · Cave » d'un lot annexe, `null` pour un logement : la règle des fiches (`logementsDuLocataire.ts`). PUR. */
+function titreSiAnnexe(l: { nature: string | null; type_bien: string | null; categorie?: string | null; nom_annexe?: string | null; annexe_de?: string | null }): string | null {
+  const o = {
+    categorie: l.categorie ?? null, nature: l.nature, typeBien: l.type_bien, nomAnnexe: l.nom_annexe ?? null,
+    annexeDe: l.annexe_de === null || l.annexe_de === undefined ? null : Number(l.annexe_de),
+  };
+  return estOccupationAnnexe(o) ? titreAnnexe(o) : null;
 }
 
 /**
@@ -227,9 +256,11 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
       cle: string; adresse: string | null; cp: string | null; commune: string | null;
       nature: string | null; type_bien: string | null; prop: string | null;
       depuis: string | null; jusqua: string | null;
+      categorie?: string | null; nom_annexe?: string | null; annexe_de?: string | null;
     }>(
       `SELECT lo.wippimmo_id AS cle, lo.adresse, lo.code_postal AS cp, lo.commune, lo.nature, lo.type_bien,
-              pr.wippimmo_id AS prop, o.entree::text AS depuis, o.sortie::text AS jusqua
+              pr.wippimmo_id AS prop, o.entree::text AS depuis, o.sortie::text AS jusqua,
+              ${await colonnesAnnexeDuLot('lo')}
          FROM gestion_annuaire_occupation o
          JOIN gestion_annuaire_lot lo ON lo.id = o.lot_id
          LEFT JOIN gestion_annuaire_proprietaire pr ON pr.id = lo.proprietaire_id
@@ -243,6 +274,7 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
         commune: o.commune, nature: o.nature, typeBien: o.type_bien,
       }),
       depuis: o.depuis, jusqua: o.jusqua,
+      annexe: titreSiAnnexe(o),
     }));
 
     /**
@@ -259,6 +291,7 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
     for (const o of occupations) libelles.set(texteCible(cibleLot(o.cle)), o.libelle);
 
     const nbLots = new Set(occupations.map((o) => o.cle)).size;
+    const compte = compterLogementsEtAnnexes(occupations);
     /**
      * ══ 🔴🔴 LOT HISTORIQUE-ECHANGES-ANCIEN-LOCATAIRE (Arno, 14/10/2026) — LES MAILS DES LOGEMENTS QU'IL A LOUÉS ══════════
      * Règle « mails du logement » : ni ses adresses (axe « correspondance » éteint par un tableau VIDE, qui ne rend aucune
@@ -276,7 +309,8 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
           ? 'ce locataire n’est plus dans l’export de gestion'
           : nbLots === 0
             ? 'aucun logement connu pour cette personne'
-            : `${nbLots} logement${nbLots > 1 ? 's' : ''} occupé${nbLots > 1 ? 's' : ''}`,
+            /* 🔴 (Arno, 16/12/2026) « 1 logement et 2 annexes occupés » — avant : « 3 logements occupés », la cave et le parking comptés en logements */
+            : `${motLogementsEtAnnexes(compte.logements, compte.annexes)} ${accordOccupe(compte.logements, compte.annexes)}`,
         /* 🔴 `lots` VIDE À DESSEIN — voir l'encadré ci-dessus. Tout passe par les tranches. */
         occupations,
         adresses: parLogements ? [] : ads.map((a) => a.valeur),
@@ -298,7 +332,9 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
   const { rows: lots } = await query<{
     cle: string; adresse: string | null; cp: string | null; commune: string | null;
     nature: string | null; type_bien: string | null;
-  }>(`SELECT lo.wippimmo_id AS cle, lo.adresse, lo.code_postal AS cp, lo.commune, lo.nature, lo.type_bien
+    categorie?: string | null; nom_annexe?: string | null; annexe_de?: string | null;
+  }>(`SELECT lo.wippimmo_id AS cle, lo.adresse, lo.code_postal AS cp, lo.commune, lo.nature, lo.type_bien,
+             ${await colonnesAnnexeDuLot('lo')}
         FROM gestion_annuaire_lot lo
         JOIN gestion_annuaire_proprietaire pr ON pr.id = lo.proprietaire_id
        WHERE pr.wippimmo_id = $1 ORDER BY lo.wippimmo_id`, [cible.cle ?? '']);
@@ -309,7 +345,11 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
       wippimmoId: l.cle, proprietaireWippimmoId: cible.cle, adresse: l.adresse, codePostal: l.cp,
       commune: l.commune, nature: l.nature, typeBien: l.type_bien,
     }),
+    annexe: titreSiAnnexe(l),
   }));
+  /* 🔴 (Arno, 16/12/2026) « 1 logement et 2 annexes en gestion » — avant : « 3 logements en gestion », la cave et le parking comptés en logements */
+  const compteLots = compterLogementsEtAnnexes(logements);
+  const motLots = motLogementsEtAnnexes(compteLots.logements, compteLots.annexes);
 
   const libelles = new Map([[texteCible(cible), titre]]);
   for (const l of logements) libelles.set(texteCible(cibleLot(l.cle)), l.libelle);
@@ -333,7 +373,7 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
         ...vide, titre,
         sousTitre: pr[0].absent
           ? 'ce propriétaire n’est plus dans l’export de gestion'
-          : `${logements.length} logement${logements.length > 1 ? 's' : ''} en gestion`,
+          : `${motLots} en gestion`,
         libelles, logementsDuProprietaire: logements,
         adresses: ads.map((a) => a.valeur), echanges: true,
       },
@@ -346,7 +386,7 @@ export async function etendreCible(cible: Cible, f: FiltresHistorique): Promise<
       ...vide, titre,
       sousTitre: pr[0].absent
         ? 'ce propriétaire n’est plus dans l’export de gestion'
-        : `${logements.length} logement${logements.length > 1 ? 's' : ''} en gestion`,
+        : `${motLots} en gestion`,
       proprietaires: [cible.cle ?? ''],
       lots: f.avecLogements ? logements.map((l) => l.cle) : [],
       libelles, logementsDuProprietaire: logements,
