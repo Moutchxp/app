@@ -2084,6 +2084,37 @@ fiche du bien (qui prend la plus récemment saisie) sur le 20 % et la fiche copr
   téléphone, les champs du cadre sont en .82 rem (< 16 px : un iPhone zoome à la saisie, comme pour les autres champs de l'administration en .9 rem) —
   non essayé sur un vrai iPhone.
 - Contrôles : § 6 (« Contrôles du 16/12, 17h18 »).
+- **Réponses d'Arno (16/12, soir)**, données dans la numérotation du compte rendu (1 = (b), 2 = (c), 3 = (a), 4 = (e), 5 = (f)) : « 1, 2, 3 OK tels
+  quels ; 4 rien à faire ; 5 à corriger » — (a), (b), (c) gardés ; (e) rien ; (f) corrigé, voir l'entrée suivante.
+
+### 16/12/2026, soir — les champs de saisie de l'admin sans zoom sur iPhone (recette)
+
+Arno, mot pour mot, son point 5 : « sur téléphone (≤ 640 px), tous les champs de saisie de l'administration (et au minimum ceux du cadre du 20 %, des
+Compléments et de la fiche du bien) ont une taille de police d'au moins 16 px, pour que Safari iPhone ne zoome plus à la saisie. Ne pas bloquer le zoom
+de la page (pas de maximum-scale ni user-scalable=no). Sur ordinateur, rien ne change. »
+
+- **`67f363fd`** — UNE règle dans `globals.css`, à côté de la règle téléphone du 15/11 : sous `.svv-adm-root` et `@media (max-width: 640px)`, tout
+  champ de SAISIE (input de texte, date, nombre… ; select ; textarea ; zone éditable — pas les cases à cocher, boutons radio, curseurs, boutons) prend
+  `font-size: max(16px, var(--svv-champ-taille, 1em)) !important` : jamais moins de 16 px, jamais moins qu'avant. `1em` (pour une police : celle du
+  parent) garde une taille héritée ; les règles d'écran qui donnent 16 px ou PLUS à un champ le DISENT dans `--svv-champ-taille` (29 règles, 18 fichiers :
+  mode « ample » de la Location à 1,1 rem, préavis, sortie, digicodes, et les écrans qui avaient déjà leur correctif iPhone à 16 px — pré-visite, compte
+  rendu, boîte mail, rédaction, fiche syndic…). `!important` : les styles des écrans, posés après cette feuille, ne la contredisent pas. Le zoom de la
+  page reste libre (ni `maximum-scale`, ni `user-scalable`, aucun export `viewport` : celui de Next par défaut). Cadre du 20 % (≤ 480 px) : la ligne
+  ouverte se resserre (écart, marges du champ et d'« Annuler ») pour qu'une date à 16 px tienne entière à côté de « Enregistrer » et « Annuler ».
+- **Garde** `app/lib/garde/champsSansZoomIphone.test.ts` : ① la règle telle quelle ; ② ni `maximum-scale` ni `user-scalable` dans `app/` ; ③ toute règle
+  d'un écran de l'admin qui donne 16 px ou plus à un champ — par `input` / `select` / `textarea`, OU par une classe posée sur un champ (`cp-saisie`…, lue
+  dans les `className` des champs) — dit sa taille dans `--svv-champ-taille`. C'est ce ③ qui a trouvé 13 des 29 règles ; la comparaison à l'écran a
+  trouvé `.loc-ample .cp-saisie` (1,05 rem, formulaires de création), d'où l'extension aux classes.
+- Ce que la mesure a appris (avant, 390 px, 19 pages) : 14 champs sous 16 px — les recherches (15,2 px), le champ date ouvert du cadre du 20 % et la
+  recherche des mails de la fiche du bien (13,1 px), les champs des Paramètres (15,2 px) ; les formulaires de création / modification étaient déjà à
+  16,8 ou 17,6 px.
+- **Migration : aucune.** Aucune donnée touchée (mesures en lecture, tout envoi arrêté).
+- ⚠️ À DIRE À ARNO : (a) téléphone en PAYSAGE (plus de 640 px de large) : la règle ne joue pas, Safari peut y zoomer encore sur les petits champs ;
+  (b) mesuré dans Chrome (émulation 390 px), pas sur un vrai iPhone — sur l'iPhone, le champ date est le contrôle natif d'iOS ; (c) cadre du 20 % à
+  390 px : la date tient en entier à côté des deux boutons, au plus juste (le calendrier touche l'année) ; (d) les captures « après » portent le bandeau
+  rouge « mode réel » du serveur jetable : il refuse toute écriture réelle (journal du serveur : « ÉCRITURES RÉELLES REFUSÉES »), et le navigateur arrêtait
+  tout envoi.
+- Contrôles : § 6 (« Contrôles du 16/12, soir : champs sans zoom »).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -2449,8 +2480,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (16/12/2026, matin)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 17h18 consigné), qui suit **`0d4da821`** (les corrections du cadre
-  trouvées à l'écran), **`089d2124`** (une seule règle pour la prochaine AGO : fiche copropriété, fiche du bien, 20 %), **`f70f5216`** (« ✓ Enregistré »
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot « champs sans zoom sur iPhone » consigné), qui suit **`67f363fd`** (au
+  téléphone, tout champ de saisie de l'admin à 16 px au moins — recette seulement), `afd7f334` (le lot de 17h18 consigné), **`0d4da821`** (les
+  corrections du cadre trouvées à l'écran), **`089d2124`** (une seule règle pour la prochaine AGO : fiche copropriété, fiche du bien, 20 %), **`f70f5216`** (« ✓ Enregistré »
   sans fenêtre après une date ou le montant), **`a5a9391d`** (le cadre du 20 % en six cases, saisie repliée — recette seulement), `a737ed21` (le lot de
   15h48 consigné), **`2a6ba07f`**, **`8ecec6b2`**, **`f809a477`**
   (20 % à restituer : la clôture, la dernière et la prochaine AGO saisies dans le cadre, l'AGO concernée, la fenêtre de modification — recette seulement),
@@ -2466,10 +2498,10 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **28 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  mis en production. Soit **30 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
   `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef`, `61114669`, `ecd5b9f2`, `2333875a`, `7bd1a8f1`, `386c7e3a`, `6f183e06`,
-  `f809a477`, `8ecec6b2`, `2a6ba07f`, `a737ed21`, `a5a9391d`, `f70f5216`, `089d2124`, `0d4da821` et ce fichier ; aucun n'est en production, aucune
-  migration.
+  `f809a477`, `8ecec6b2`, `2a6ba07f`, `a737ed21`, `a5a9391d`, `f70f5216`, `089d2124`, `0d4da821`, `afd7f334`, `67f363fd` et ce fichier ; aucun n'est en
+  production, aucune migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -3089,6 +3121,23 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   corrigés par `0d4da821` (diagnostic : `I3-diagnostic.mjs` ; les captures du champ coupé ont été remplacées par celles d'après la correction). Tout est
   dans `.captures/vingt-pourcent-cadre/`.
 
+### Contrôles du 16/12, soir : champs sans zoom (`67f363fd`)
+
+- `npm test` : **2 226 fichiers, 32 393 réussis, 21 ignorés, aucune erreur** (`.captures/champs-iphone/F-suite-entiere-2.sortie.txt`). La première suite
+  avait UN échec, attendu : `PreavisAccueil.test.tsx` fige au caractère près la règle de la légende du compte rendu, qui dit désormais sa taille — mis à
+  jour, comme deux autres assertions du même genre (`SuiviCommercialPresentation.test.tsx`, `PreavisAccueil.test.tsx`). `tsc` vert. Garde neuve
+  `champsSansZoomIphone.test.ts` (3 épreuves).
+- `npm run verif:build` VERT (Turbopack 54 s, webpack 80 s, migrations sur base vide 11 s — `.captures/verif-build/2026-12-16-2049-*`) ; `/admin/login`
+  200 (recette 3000) ; `tsconfig.json` identique à HEAD, `next-env.d.ts` remis.
+- À l'écran, champ par champ (`.captures/champs-iphone/mesure-champs.mjs`, `comparer.mjs`) : 19 pages de l'admin (le cadre du 20 % saisie de date
+  OUVERTE, Compléments, fiche du bien 469 et sa modification, créations de bien / locataire / propriétaire, préavis, entretiens, listes, copropriétés,
+  taxe foncière, Paramètres, Gestion et son 20 %, Transaction, Mon espace, Tâches) × 390 et 1 280 px × clair et sombre ; « avant » sur la recette 3000
+  EN LECTURE avant de toucher au code, « après » sur un serveur JETABLE 3100 (effacé ensuite) ; tout envoi arrêté. **398 champs comparés, 0 écart** :
+  à 390 px chacun vaut exactement max(16 px, sa taille d'avant) — 28 relevés (14 par thème), aucun rétréci ni grossi au-delà ; à 1 280 px tous gardent
+  leur taille au centième de pixel ; aucun débordement horizontal ; 0 erreur de console. Une première comparaison avait trouvé 48 écarts (24 champs des
+  formulaires de création à 1,05 rem ramenés à 16 px, × 2 thèmes) : la règle `.loc-ample .cp-saisie`, corrigée, et la garde étendue aux classes.
+  Captures « avant » / « après » des trois écrans nommés par Arno : `avant-<vingt-pourcent|complements|fiche-bien>-<config>.png`, `apres-…`.
+
 ### Prochaine action immédiate
 
 - **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
@@ -3099,8 +3148,10 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   à sa demande (`6f183e06`, 15h48).
 - **Le 20 % à restituer — les dates dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`), puis le cadre en six cases et les réponses d'Arno (17h18,
   `a5a9391d` → `0d4da821`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno le décidera. Les cinq questions de
-  15h48 sont répondues (§ 3, « 16/12/2026, 17h18 ») ; restent à lui dire les points (a) à (f) de cette entrée — d'abord (b) : le jour d'une AGO, elle reste
-  « Prochaine » jusqu'au lendemain, partout.
+  15h48 sont répondues (§ 3, « 16/12/2026, 17h18 »), et les points (a) à (f) de 17h18 aussi (soir : gardés, sauf (f) — corrigé par `67f363fd`).
+- **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en recette seulement**, aucune migration ; à mettre en production avec
+  le reste quand Arno le décidera. À lui dire : les points (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai
+  sur un vrai iPhone reste à faire (toucher un champ du cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
 - **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno
   le décidera. À savoir pour l'essayer en recette : un envoi y est SIMULÉ (« recette-… ») et ne compte donc pas — la ligne reste dans « Aucune demande en
   cours » ; le passage se voit en production (et dans `D-1280-clair-apres-envoi.png`). § 3, « 16/12/2026, 11h08 ».
