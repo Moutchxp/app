@@ -177,11 +177,15 @@ describe('garanties d’écran (statiques)', () => {
     // 🔴 LOT PJ-APRES-VIDAGE — `motGroupeEnvoi` remplace `motEtatFile` : il rend le MÊME mot pour une tentative,
     //   et « 2 tentatives non envoyées » pour deux. Le libellé reste écrit dans le module pur, pas ici.
     expect(src).toContain('motGroupeEnvoi');
-    expect(src).toContain('tonEtatFile');
+    // 🔴 (16/12/2026) `etatAffiche` (le mot ET le ton des quatre états, le module pur) remplace `tonEtatFile` ici
+    expect(src).toContain('etatAffiche');
     expect(src).toContain('grouperEnvois');
+    expect(src).toContain('motEnAttente');
     // Le libellé n'est écrit nulle part en dur dans cet écran.
     const code = src.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l.trim())).join('\n');
     expect(code).not.toContain("'Non envoyé'");
+    expect(code).not.toContain("'Envoi en attente'");
+    expect(code).not.toContain("'Envoi en cours'");
   });
 });
 
@@ -205,7 +209,9 @@ describe('🔴🔴 deux tentatives identiques ne font qu’UN bandeau, qui dit C
     expect(container.querySelectorAll('.bev-envoi')).toHaveLength(1);
     expect(container.textContent).toContain('2 tentatives non envoyées');
     // Le mot REMPLACE « Non envoyé » : le laisser à côté ferait lire deux états pour une seule chose.
-    expect(container.textContent).not.toContain('Non envoyé');
+    //   (16/12/2026 : on lit le texte VISIBLE — la feuille de style inline porte un commentaire qui cite le mot.)
+    const visible = [...container.querySelectorAll('.bev-envoi')].map((e) => e.textContent).join(' ');
+    expect(visible).not.toContain('Non envoyé');
   });
 
   it('🔴 le brouillon rouvert est celui de la tentative la PLUS RÉCENTE', async () => {

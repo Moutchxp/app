@@ -130,7 +130,8 @@ describe('services permanents : alerte immédiate inchangée', () => {
     const e = planifierEchecUnite(lireEtat(null), permanent, 'journal', T0, machine, { minutee: false });
     expect(e?.mail.sujet).toBe(`[SVAV serveur] ⚠ Échec de ${permanent}`);
     const p = await passe(lireEtat(null), sondes({ [permanent]: { charge: 'loaded', actif: 'failed', sousEtat: 'failed', fichier: 'enabled', declenchePar: '' } }, [permanent]), T0);
-    expect(p.sujets).toEqual([`[SVAV serveur] ⚠ Relève Gestion arrêtée (${permanent} : failed)`]);
+    // (16/12/2026) le service tombé ET la fraîcheur de la relève (« plantage », puisque le service n'est pas actif) partent dans le MÊME mail
+    expect(p.sujets).toEqual([`[SVAV serveur] ⚠ 2 problèmes : Relève Gestion arrêtée (${permanent} : failed) ; Relève Gestion : aucune passe réussie — plantage`]);
   });
 
   it('svav-next arrêté → mail immédiat (contrôle des services essentiels)', async () => {
