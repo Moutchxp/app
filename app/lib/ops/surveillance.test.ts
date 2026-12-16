@@ -343,8 +343,8 @@ describe('🔴🔴 relève : alerte au premier contrôle qui voit 10 min, « Ré
   }
   const ALERTE = (min: number) => `[SVAV serveur] ⚠ Relève Gestion : aucune passe réussie depuis ${min} min — plantage`; // sonde sans échec rapporté : « plantage »
   const RESOLU = '[SVAV serveur] ✅ Résolu : Relève Gestion : de nouveau des passes réussies';
-  it('les seuils : 10 min le jour, 45 la nuit ; ni marge de confirmation ni attente de stabilité (les 10 et 30 min du 04/12 sont retirés)', () => {
-    expect([SEUILS.releveMinutesMax, SEUILS.releveNuitMinutesMax, SEUILS.releveConfirmationMinutes, SEUILS.releveResolutionMinutes]).toEqual([10, 45, 0, 0]);
+  it('les seuils : 10 min le jour, 65 la nuit (Arno, 23h20 : deux créneaux) ; ni marge de confirmation ni attente de stabilité (les 10 et 30 min du 04/12 sont retirés)', () => {
+    expect([SEUILS.releveMinutesMax, SEUILS.releveNuitMinutesMax, SEUILS.releveConfirmationMinutes, SEUILS.releveResolutionMinutes]).toEqual([10, 65, 0, 0]);
   });
   it('🔴 un retard de 11 min : le mail part au PREMIER contrôle qui le voit ; la passe réussie suivante : « Résolu » aussitôt, sans attente', async () => {
     const { etat, mails, lignesReleve } = await rejouer([1, 6, 11, 1]);
@@ -396,25 +396,25 @@ describe('🔴🔴 (Arno, 15/12/2026) « La surveillance tient compte du rythme 
     return { ligne: c.lignes.find((l) => l.quoi === 'Relève Gestion (fraîcheur)'), cles: cles(c) };
   };
   const NUIT_T = new Date('2026-12-14T22:45:00Z'); // 23h45 à Paris (hiver)
-  /** 🔴🔴 (Arno, 16/12/2026) « 45 min la nuit » : un créneau manqué et un quart d'heure — remplace la tolérance 10 + 2 × 30 = 70 min du 15/12. */
-  it('la nuit : une relève toutes les 30 min — 35 ou 44 min sans passe réussie : pas d’alerte ; la ligne dit le rythme et le seuil', async () => {
-    for (const age of [35, 44]) {
+  /** 🔴🔴 (Arno, 16/12/2026, 23h20) « Nuit : seuil 65 min » : un seul créneau refusé (trou de 60 min) ne réveille personne ; deux, si — remplace 10 + 2 × 30 = 70 min du 15/12. */
+  it('la nuit : une relève toutes les 30 min — 35, 44 ou 64 min sans passe réussie (un créneau refusé) : pas d’alerte ; la ligne dit le rythme et le seuil', async () => {
+    for (const age of [35, 44, 64]) {
       const r = await ligne(NUIT_T, age);
       expect(r.ligne?.ok).toBe(true);
-      expect(r.ligne?.detail).toContain('(rythme de nuit : une relève toutes les 30 min, de 21:30 à 07:00 ; seuil 45 min)');
+      expect(r.ligne?.detail).toContain('(rythme de nuit : une relève toutes les 30 min, de 21:30 à 07:00 ; seuil 65 min)');
       expect(r.cles).not.toContain('releve');
     }
   });
-  it('la nuit : 46 min sans passe réussie (un créneau manqué, et un quart d’heure) — l’alerte, avec le rythme dans son détail', async () => {
-    const r = await ligne(NUIT_T, 46);
+  it('la nuit : 66 min sans passe réussie (deux créneaux) — l’alerte, avec le rythme dans son détail', async () => {
+    const r = await ligne(NUIT_T, 66);
     expect(r.ligne?.ok).toBe(false);
     expect(r.cles).toContain('releve');
     expect((await ligne(NUIT_T, 75)).ligne?.ok).toBe(false);
   });
-  it('au matin (7h20), la dernière passe réussie est de la nuit : 40 min → pas d’alerte (seuil de nuit), 50 min → alerte ; le jour, 10 min ; sans réglage : le jour', async () => {
+  it('au matin (7h20), la dernière passe réussie est de la nuit : 50 min → pas d’alerte (seuil de nuit), 70 min → alerte ; le jour, 10 min ; sans réglage : le jour', async () => {
     const matin = new Date('2026-12-15T06:20:00Z'); // 7h20 à Paris
-    expect((await ligne(matin, 40)).ligne?.ok).toBe(true);
-    expect((await ligne(matin, 50)).ligne?.ok).toBe(false);
+    expect((await ligne(matin, 50)).ligne?.ok).toBe(true);
+    expect((await ligne(matin, 70)).ligne?.ok).toBe(false);
     const jour = new Date('2026-12-15T13:00:00Z');   // 14h00
     expect((await ligne(jour, 12)).ligne?.ok).toBe(false);
     expect((await ligne(NUIT_T, 12, null)).ligne?.ok).toBe(false);
@@ -453,8 +453,8 @@ describe('🔴🔴 la cause de la panne et l’heure de la prochaine tentative, 
   });
   it('la nuit : la prochaine tentative est le CRÉNEAU suivant du rythme de nuit', async () => {
     const nuit = new Date('2026-12-14T22:45:00Z'); // 23h45 à Paris
-    const p = await probleme(nuit, { le: plus(nuit, -14), texte: 'getaddrinfo ENOTFOUND imap.gmail.com', consecutifs: 1 }, ACTIF, 50);
-    expect(p.titre).toBe('Relève Gestion : aucune passe réussie depuis 50 min — connexion');
+    const p = await probleme(nuit, { le: plus(nuit, -14), texte: 'getaddrinfo ENOTFOUND imap.gmail.com', consecutifs: 1 }, ACTIF, 70);
+    expect(p.titre).toBe('Relève Gestion : aucune passe réussie depuis 70 min — connexion');
     expect(p.detail).toContain('prochaine tentative à 00h00');
     expect(prochaineTentativeReleve({ le: plus(nuit, -14), texte: null, consecutifs: 1 }, NUIT).toISOString()).toBe('2026-12-14T23:00:00.000Z');
     expect(prochaineTentativeReleve({ le: plus(JOUR, -2), texte: null, consecutifs: 5 }, NUIT).toISOString()).toBe(plus(JOUR, 3).toISOString()); // le jour : + 5 min (plafond)

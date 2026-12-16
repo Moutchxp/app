@@ -40,10 +40,11 @@ export const SEUILS = {
   /** LE JOUR : 10 min sans passe réussie. La relève réessaie au plus toutes les 5 min (16/12/2026) : dix minutes, c'est au moins deux échecs d'affilée. */
   releveMinutesMax: 10,
   /**
-   * 🔴🔴 (Arno, 16/12/2026) LA NUIT (rythme de nuit, 562 : une relève toutes les 30 min) : 45 min — un créneau manqué, et un quart d'heure. « Surveillance :
-   * seuil 10 min le jour, 45 min la nuit ». Remplace la tolérance du 15/12 (10 + 2 × 30 = 70 min).
+   * 🔴🔴 (Arno, 16/12/2026) LA NUIT (rythme de nuit, 562 : une relève toutes les 30 min) : 65 min — DEUX créneaux manqués (un seul créneau refusé fait un
+   * trou de 60 min, et la nuit la relève ne réessaie qu'au créneau suivant : on ne réveille pas Arno pour un créneau). « Nuit : seuil 65 min » (réponse
+   * d'Arno du 16/12, 23h20, à la proposition 45 / 65). Remplace la tolérance du 15/12 (10 + 2 × 30 = 70 min).
    */
-  releveNuitMinutesMax: 45,
+  releveNuitMinutesMax: 65,
   /**
    * 🔴🔴 (Arno, 16/12/2026) « seuil 10 min le jour » : le mail part au PREMIER contrôle qui voit le retard. La marge de confirmation du 04/12 (10 min de plus,
    * contre les passes lentes isolées) est retirée : avec des tentatives toutes les 5 min au plus, dix minutes sans passe réussie ne sont plus une passe lente,
