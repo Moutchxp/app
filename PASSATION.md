@@ -2264,6 +2264,34 @@ puis relève), sans attendre la sortie des journaux ».
     `Redaction.tsx:2255`), ou **pièce jointe au-delà de la limite de corps de la route d'ajout** (6 × `Request body exceeded N MB … /brouillons/N/pieces`
     entre le 02 et le 10/12 ; `request.formData()` sans limite réglée, plafond métier 25 Mo) — à vérifier avec elle et à corriger dans un lot à part.
 
+### 17/12/2026 (nuit) — LOT « Envois : les mails qui n'atteignent pas le serveur » (recette uniquement, EN COURS)
+
+Arno (17/12, après lecture du RAPPORT) : « RAPPORT lu et accepté. Mail du Mac ET de l'iPhone d'Arno coupés sur a.jorel@ le 16/12 à 23h45 : c'est ton
+« test qui tranche » ; ligne avant/après à remplir demain soir. » Puis quatre points, un commit chacun, PASSATION à part, message citant « je préfère
+avoir des petits trous sur les relèves que sur les envois mails » :
+1. **Composeur** (Nouveau / Répondre / Transférer / « Envoyer un mail » du 20 % / tout écran qui envoie) : si la requête d'envoi n'atteint PAS le serveur
+   (pas de réponse, réseau coupé, serveur en redémarrage) → plus de « Envoi impossible » : réessai automatique côté écran (5 s, 15 s, 30 s, puis toutes les
+   30 s pendant 10 min), « Envoi en attente — il partira automatiquement » + « Réessayer maintenant », la MÊME clé unique à chaque tentative (jamais de
+   double envoi) ; après 10 min : message clair, brouillon conservé, alerte à a.jorel@ ; onglet fermé pendant l'attente → brouillon marqué « envoi non
+   abouti » en tête de la boîte.
+2. **Pièces jointes** : limite explicite de 25 Mo par mail sur la route d'ajout (fini le corps tronqué en silence) ; au-delà, refus propre avec la taille
+   (« 31 Mo : au-delà de 25 Mo, Gmail refuse — partagez par lien Drive ») avant l'envoi. Tests.
+3. **Les 11 redémarrages de svav-next** en 14 jours : mise en production (heures connues d'Arno : 06/12, 11/12, 13/12 18h46, 14/12 21h46, 15/12 20h39)
+   ou plantage (cause, journal) ; corriger les plantages ; ajouter au script de lecture une section « chaque redémarrage et sa cause ».
+4. Donner la ligne de `2-envois-historique-lecture-seule.sh` si elle doit encore être lancée (oui : la recette montre 4 échecs en 2026-09, la production
+   doit être lue depuis l'origine).
+- Règles : recette, aucun ssh par l'agent, aucun mail réel, aucune donnée modifiée, aucun secret, rien retiré sans accord ; suite entière, verif:build,
+  golden 11/11 ; écran 1 280 / 390 avec coupure SIMULÉE du serveur pendant un envoi (captures dans `.captures/audit-releve-2026-12-16/`) ; migration
+  éventuelle ≥ 572, additive, svav_recette après `current_database()`, scripts de répétition mis à jour.
+- **État au départ** : rien de fait sur ces 4 points. Ce qui est déjà connu (sortie du script du 16/12) : les 11 redémarrages de svav-next sont tous des
+  paires « Stopping/Stopped/Started » à la même seconde que svav-gestion-continu (arrêts PROPRES, aucun « Main process exited » pour svav-next) :
+  02/12 01:00:31, 09:20:11, 14:32:48 ; 04/12 21:20:42 ; 06/12 13:48:24 ; 07/12 09:07:53 ; 09/12 06:18:41 ; 13/12 06:44:19 et 10:50:40 ; 14/12 21:46:07 ;
+  15/12 20:39:26. Le SEUL plantage des 14 jours est svav-gestion-continu le 03/12 07:00:33 (exit 1, « Unhandled 'error' event » sur un `pg.Client` :
+  « terminating connection due to administrator command » = PostgreSQL redémarré par la mise à jour automatique du système ; relancé par systemd 60 s
+  après) — le 09/12 06:19:04 la même coupure a été absorbée par le pool (« [db/client] erreur pool pg (client inactif) »). À corriger : un écouteur
+  `error` sur les clients `pg` hors pool. Le composeur dit aujourd'hui « Envoi impossible : le serveur n'a pas répondu. Le brouillon est conservé. »
+  (`Redaction.tsx:2255`) ; la route d'ajout de pièces lit `request.formData()` sans limite réglée (6 × « Request body exceeded » entre le 02 et le 10/12).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
