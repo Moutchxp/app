@@ -60,6 +60,8 @@ vi.mock('./schema', () => ({
   // 🔴 LOT CLASSER-AVANT-ENVOI — idem pour la migration 289 : ce fichier éprouve la CORBEILLE.
   brouillonHorsGestionDisponible: async () => false,
   brouillonRattachementDisponible: async () => false,
+  // 🔴 (17/12/2026) idem pour la marque « envoi non abouti » (572) : ce fichier n'éprouve QUE la corbeille.
+  brouillonEnvoiNonAboutiDisponible: async () => false,
 }));
 
 import {

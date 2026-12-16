@@ -34,6 +34,8 @@ vi.mock('./schema', () => ({
   //   fichier éprouve la 285, et son SQL doit rester celui d'avant le lot suivant.
   brouillonHorsGestionDisponible: () => migration289(),
   brouillonRattachementDisponible: async () => false,
+  // 🔴 (17/12/2026) idem pour la marque « envoi non abouti » (572) : ce fichier n'éprouve QUE le classement.
+  brouillonEnvoiNonAboutiDisponible: async () => false,
   corbeilleBrouillonDisponible: async () => true,
 }));
 vi.mock('./htmlMail', () => ({ assainirHtml: (h: string) => h }));

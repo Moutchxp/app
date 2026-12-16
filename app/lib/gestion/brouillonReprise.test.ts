@@ -115,10 +115,13 @@ describe('🔴 la liste va du plus récemment modifié au plus ancien', () => {
     expect(source.map((x) => x.id)).toEqual([1, 2]);
   });
 
-  /** La base rend déjà cet ordre. On le dit ici aussi, pour que les deux ne divergent pas en silence. */
-  it('🔴 la base trie par date de dernière modification décroissante', () => {
+  /**
+   * La base rend déjà cet ordre. On le dit ici aussi, pour que les deux ne divergent pas en silence.
+   * 🔴🔴 (Arno, 17/12/2026) et, quand la colonne de la 572 existe, les brouillons « envoi non abouti » viennent EN TÊTE — des deux côtés.
+   */
+  it('🔴 la base trie par date de dernière modification décroissante — les « envoi non abouti » d’abord quand la 572 est là', () => {
     const sql = readFileSync('app/lib/gestion/redactionRepo.ts', 'utf8').replace(/\s+/g, ' ');
-    expect(sql).toContain('WHERE abandonne_le IS NULL AND envoye_le IS NULL ORDER BY maj_le DESC, id DESC');
+    expect(sql).toContain("WHERE abandonne_le IS NULL AND envoye_le IS NULL ORDER BY ${avecNonAbouti ? '(envoi_non_abouti_le IS NOT NULL) DESC, ' : ''}maj_le DESC, id DESC");
   });
 });
 
@@ -158,5 +161,47 @@ describe('🔴🔴 un clic sur un brouillon l’OUVRE dans l’éditeur', () => 
     const code = sansCommentaires(ecran);
     expect(code).toContain('if (b.filId !== null) { onOuvrir(b.filId, b.repondAMessageId, b.id); return; }');
     expect(code).toContain('ouvrirRedaction(cleFenetreBrouillon(b.id), reprendreBrouillon(b))');
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 17/12/2026) « Si l'onglet est fermé pendant l'attente, le brouillon reste marqué « envoi non abouti » en tête de la boîte. » ══
+ */
+describe('🔴🔴 la marque « envoi non abouti » : en tête de la liste, et rouverte avec le brouillon', () => {
+  const l = (id: number, majLe: string, envoiNonAboutiLe: string | null = null) => ({ id, majLe, envoiNonAboutiLe });
+
+  it('les brouillons marqués viennent EN TÊTE, puis l’ordre d’avant (du plus récent au plus ancien, l’identifiant départage)', () => {
+    const range = ordonnerBrouillons([
+      l(1, '2026-12-17T09:00:00Z'), l(2, '2026-12-16T09:00:00Z', '2026-12-16T09:10:00Z'), l(3, '2026-12-17T10:00:00Z'),
+      l(4, '2026-12-15T09:00:00Z', '2026-12-15T09:10:00Z'), l(5, '2026-12-15T09:00:00Z', '2026-12-15T09:11:00Z'),
+    ]);
+    expect(range.map((x) => x.id)).toEqual([2, 5, 4, 3, 1]);
+  });
+
+  it('sans marque nulle part (route plus ancienne, ou 572 absente) : EXACTEMENT l’ordre d’avant', () => {
+    const range = ordonnerBrouillons([l(7, '2026-09-28T21:55:00Z'), l(9, '2026-09-28T21:55:00Z'), { id: 8, majLe: '2026-09-29T08:00:00Z' }]);
+    expect(range.map((x) => x.id)).toEqual([8, 9, 7]);
+  });
+
+  it('reprendreBrouillon porte la marque et son motif dans l’éditeur ; sans marque, rien de plus qu’avant', () => {
+    const base: BrouillonEnregistre = {
+      id: 42, filId: null, repondAMessageId: null, voie: 'nouveau', a: ['locataire@exemple.test'], cc: [], cci: [], objet: 'Relance', corps: 'Bonjour',
+      corpsHtml: null, citation: null, majLe: '2026-12-17T09:00:00Z',
+    };
+    expect(reprendreBrouillon(base)).not.toHaveProperty('envoiNonAboutiLe');
+    const marque = reprendreBrouillon({ ...base, envoiNonAboutiLe: '2026-12-17T09:12:00Z', envoiNonAboutiMotif: 'onglet_ferme' });
+    expect(marque.envoiNonAboutiLe).toBe('2026-12-17T09:12:00Z');
+    expect(marque.envoiNonAboutiMotif).toBe('onglet_ferme');
+  });
+
+  it('la liste affiche la marque, avec sa cause et son heure en infobulle, et le composeur la dit avant qu’on renvoie', () => {
+    const liste = readFileSync('app/(admin)/admin/(protected)/gestion/Brouillons.tsx', 'utf8');
+    expect(liste).toContain('b.envoiNonAboutiLe != null && (');
+    expect(liste).toContain('className="bro-non-abouti"');
+    expect(liste).toContain('motifNonAboutiLisible(b.envoiNonAboutiMotif)');
+    expect(liste).toContain('.bro-non-abouti{');
+    const composeur = readFileSync('app/(admin)/admin/(protected)/gestion/Redaction.tsx', 'utf8');
+    expect(composeur).toContain('brouillon.envoiNonAboutiLe != null');
+    expect(composeur).toContain('data-red-marque-non-abouti');
   });
 });

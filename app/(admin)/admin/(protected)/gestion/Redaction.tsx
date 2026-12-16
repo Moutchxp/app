@@ -52,6 +52,14 @@ import { classementExigePour, classementFait, MOTIF_NON_CLASSE }
 import {
   MOTS_SUPPRIMER_BROUILLON, suiteSuppressionBrouillon, type SortGmailBrouillon,
 } from '../../../../lib/gestion/brouillonEnAttente';
+// 🔴🔴 (Arno, 17/12/2026) un envoi qui n'atteint pas le serveur REPREND tout seul (5 s, 15 s, 30 s, puis 30 s, pendant 10 min), même clé.
+import {
+  creerCommandeReprise, envoyerAvecReprise, reponseVientDuServeur, type CommandeReprise,
+} from '../../../../lib/gestion/repriseEnvoi';
+import {
+  CHEMIN_SIGNALER_NON_ABOUTI, motifNonAboutiLisible, noterEnvoiEnAttente, oublierEnvoiEnAttente, type EnvoiEnAttente, type MotifNonAbouti,
+} from '../../../../lib/gestion/envoiNonAbouti';
+import { heureCourteFr } from '../../../../lib/gestion/fileEnvoi';
 // Le contexte rendu par le moteur de classement — type seul : rien de ce module ne vient dans le navigateur.
 import type { ContexteRedaction } from '../../../../lib/gestion/classementBien';
 // LOT BROUILLONS-GMAIL — quand enregistrer, et comment savoir que quelque chose a VRAIMENT changé. Module PUR.
@@ -164,6 +172,10 @@ type Etat =
   | { v: 'envoi' }
   | { v: 'parti' }
   | { v: 'echec'; motif: string }
+  /** 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court — « Envoi en attente — il partira automatiquement ». */
+  | { v: 'attente_reseau'; cle: string; essais: number; prochaineLe: Date; depuisLe: Date }
+  /** 🔴🔴 (17/12/2026) dix minutes sans l'atteindre : le brouillon est conservé et marqué, l'administrateur prévenu. */
+  | { v: 'non_abouti'; cle: string; essais: number }
   /**
    * 🔴 LOT LECTURE-HTML-FIL-TROMBONE — LE BROUILLON VIENT D'ALLER À LA CORBEILLE, et l'éditeur tient la promesse
    * des 10 secondes AVANT de se fermer. Le geste se défait LÀ OÙ IL A ÉTÉ FAIT — c'est la règle du module depuis
@@ -180,8 +192,37 @@ type Etat =
  * l'écart avec « ce que l'éditeur a pré-rempli » est nul, et la règle, prise au mot, l'abandonnerait pour l'avoir
  * seulement REGARDÉ. Absent ou faux ⇒ comportement d'avant, mot pour mot.
  */
+/** Le `localStorage` du navigateur, ou `null` s'il est refusé (navigation privée stricte) : l'envoi reste alors en mémoire seulement. */
+function stockageLocal(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 17/12/2026) SIGNALER AU SERVEUR QU'UN ENVOI N'A PAS ABOUTI ═════════════════════════════════════════════════════════════════
+ * À la limite des 10 minutes (`fetch`, `keepalive`), ou quand on part (`beacon`, qui survit à la page). L'entrée retenue dans le navigateur porte
+ * désormais son motif ; elle n'est oubliée que si le serveur a répondu — sinon `RepriseEnvoisNonAboutis` la signalera au prochain chargement.
+ */
+async function signalerEnvoiNonAbouti(
+  s: { cle: string; brouillonId: number | null; motif: MotifNonAbouti; essais: number; depuis: string; objet: string | null }, voie: 'fetch' | 'beacon',
+): Promise<void> {
+  const stockage = stockageLocal();
+  noterEnvoiEnAttente(stockage, { cle: s.cle, brouillonId: s.brouillonId, depuis: s.depuis, essais: s.essais, objet: s.objet, motif: s.motif });
+  const corps = JSON.stringify(s);
+  if (voie === 'beacon') {
+    try {
+      if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(CHEMIN_SIGNALER_NON_ABOUTI, new Blob([corps], { type: 'application/json' }))) return;
+    } catch { /* on retombe sur fetch keepalive */ }
+  }
+  try {
+    const res = await fetch(CHEMIN_SIGNALER_NON_ABOUTI, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: corps });
+    if (res.ok) oublierEnvoiEnAttente(stockage, s.cle);
+  } catch { /* le serveur ne répond toujours pas : l'entrée reste, signalée au prochain chargement */ }
+}
+
 export interface BrouillonEcran extends Brouillon {
   id: number | null; repris?: boolean;
+  /** 🔴🔴 (17/12/2026) la marque « envoi non abouti » d'un brouillon rouvert (572) : l'éditeur la dit avant qu'on renvoie. */
+  envoiNonAboutiLe?: string | null; envoiNonAboutiMotif?: string | null;
   /**
    * 🔴 LOT MAIL-PREREMPLI-TEXTE-B-ET-NOM-DANS-OBJET — la plage de l'OBJET SURLIGNÉE en rouge : le nom du compte connecté
    * (« Arnaud JOREL / Cabinet Criterimmo / … »). Ce n'est PAS une sélection : taper ne l'efface pas. Elle suit la frappe
@@ -729,6 +770,18 @@ export function Redaction({
    */
   const motsJeter = motsJeterBrouillon(contexte.corbeilleBrouillon === true);
   const [etat, setEtat] = useState<Etat>({ v: 'ecriture' });
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) LA REPRISE D'UN ENVOI QUI N'ATTEINT PAS LE SERVEUR ═══════════════════════════════════════════════════════════
+   * « Je préfère avoir des petits trous sur les relèves que sur les envois mails. » Plus de « Envoi impossible : le serveur n'a pas répondu » :
+   * l'envoi REPREND tout seul (5 s, 15 s, 30 s, puis toutes les 30 s, pendant 10 min), avec la MÊME clé — le serveur ne met jamais deux fois le
+   * même message en file —, et l'écran le dit (« Envoi en attente — il partira automatiquement », « Réessayer maintenant »). Au bout de 10 min :
+   * le brouillon est conservé et marqué « envoi non abouti » (572), l'administrateur est prévenu. Fenêtre ou onglet fermé pendant l'attente :
+   * la marque est signalée par `sendBeacon`, et retenue dans le navigateur (`localStorage`) pour l'être au prochain chargement si besoin.
+   *
+   * `commandeReprise` : ce que les boutons tiennent (réessayer, arrêter). `attenteEnCours` : ce qu'il faudra signaler si l'on part.
+   */
+  const commandeReprise = useRef<CommandeReprise | null>(null);
+  const attenteEnCours = useRef<EnvoiEnAttente | null>(null);
   /**
    * LE MINUTEUR DES 10 SECONDES du bandeau « Annuler » d'un brouillon jeté. En RÉFÉRENCE, pas en état : le
    * modifier ne doit pas provoquer de rendu, et « Annuler » doit pouvoir l'arrêter depuis un gestionnaire.
@@ -2147,14 +2200,15 @@ export function Redaction({
     })();
   }, []);
 
-  /** L'ENVOI RÉEL. Appelé UNIQUEMENT quand la fenêtre d'annulation est écoulée — jamais directement par un clic. */
+  /**
+   * L'ENVOI RÉEL. Appelé UNIQUEMENT quand la fenêtre d'annulation est écoulée — jamais directement par un clic (ou par « Réessayer maintenant »
+   * après dix minutes sans serveur, avec la MÊME clé).
+   */
   const envoyerVraiment = useCallback(async (cle: string) => {
     setEtat({ v: 'envoi' });
     const b = aEnregistrer.current;
-    try {
-      const res = await fetch('/api/admin/gestion/envois', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+    // 🔴🔴 (17/12/2026) LE CORPS EST FABRIQUÉ UNE FOIS, AVEC SA CLÉ : chaque tentative de la reprise renvoie exactement le même.
+    const corpsRequete = JSON.stringify({
           cleIdempotence: cle, brouillonId: b.id, filId: b.filId, repondAMessageId: b.repondALeMessageId,
           a: b.a, cc: b.cc, cci: b.cci, objet: b.objet,
           // La citation part À LA SUITE du message : ce qu'on a écrit d'abord, ce qu'on cite ensuite.
@@ -2205,9 +2259,52 @@ export function Redaction({
            * le rattachement » après l'envoi, à la position par défaut de la fenêtre si personne n'a touché la glissière.
            */
           rattachement: b.rattachement ?? { position: null, retires: [] },
-        }),
-      });
-      const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erreur?: string };
+        });
+    /**
+     * ══ 🔴🔴 (Arno, 17/12/2026) LA REPRISE : TANT QUE LE SERVEUR N'EST PAS ATTEINT, ON RENVOIE LE MÊME CORPS ═══════════════════════════════
+     * Une réponse du serveur, même un refus, sort de la boucle et est dite comme avant. Ce qui n'atteint pas notre route (`fetch` qui jette, ou un
+     * 502 / 503 / 504 d'un serveur frontal pendant un redémarrage) fait attendre 5 s, 15 s, 30 s, puis 30 s — l'écran dit « Envoi en attente — il
+     * partira automatiquement », retient l'envoi dans le navigateur, et offre « Réessayer maintenant » et « Garder en brouillon ».
+     */
+    const commande = creerCommandeReprise();
+    commandeReprise.current = commande;
+    const depuis = new Date();
+    const issue = await envoyerAvecReprise<{ res: Response; d: { ok?: boolean; erreur?: string } }>({
+      requete: async () => {
+        const res = await fetch('/api/admin/gestion/envois', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: corpsRequete });
+        const d = (await res.json().catch(() => ({}))) as { ok?: boolean; erreur?: string };
+        if (!reponseVientDuServeur(res.status, d)) throw new Error(`serveur non atteint (${res.status})`);
+        return { res, d };
+      },
+      attendre: commande.attendre,
+      maintenant: () => Date.now(),
+      surAttente: (a) => {
+        const entree: EnvoiEnAttente = { cle, brouillonId: b.id, depuis: depuis.toISOString(), essais: a.essais, objet: b.objet };
+        attenteEnCours.current = entree;
+        noterEnvoiEnAttente(stockageLocal(), entree);
+        setEtat({ v: 'attente_reseau', cle, essais: a.essais, prochaineLe: new Date(Date.now() + a.prochaineDansS * 1000), depuisLe: depuis });
+      },
+    });
+    commandeReprise.current = null;
+    if (issue.issue === 'arret') {
+      attenteEnCours.current = null;
+      if (issue.motif === 'garder') {
+        oublierEnvoiEnAttente(stockageLocal(), cle);
+        setEtat({ v: 'ecriture' });
+        onGeste('Envoi arrêté : votre message est resté en brouillon. Si le serveur avait déjà reçu une tentative, il partira quand même (même clé, jamais deux fois).');
+      }
+      return; // fermeture : la fenêtre n'est plus là ; le signal « envoi non abouti » est parti de la fermeture
+    }
+    if (issue.issue === 'limite') {
+      attenteEnCours.current = null;
+      setEtat({ v: 'non_abouti', cle, essais: issue.essais });
+      void signalerEnvoiNonAbouti({ cle, brouillonId: b.id, motif: 'limite', essais: issue.essais, depuis: depuis.toISOString(), objet: b.objet }, 'fetch');
+      return;
+    }
+    attenteEnCours.current = null;
+    oublierEnvoiEnAttente(stockageLocal(), cle);
+    const { res, d } = issue.reponse;
+    try {
       if (!res.ok || !d.ok) { setEtat({ v: 'echec', motif: d.erreur ?? 'Envoi impossible.' }); return; }
       setEtat({ v: 'parti' });
       /**
@@ -2251,8 +2348,10 @@ export function Redaction({
         onGeste('Message envoyé.', { compteurs: DELTA_ENVOI });
       }
       onEnvoye();
-    } catch {
-      setEtat({ v: 'echec', motif: 'Envoi impossible : le serveur n’a pas répondu. Le brouillon est conservé.' });
+    } catch (e) {
+      // 🔴 LE MESSAGE EST PARTI (la réponse l'a dit) : ce qui échoue ici est l'après. On ne dit jamais « envoi impossible » d'un mail parti.
+      console.error('[gestion/redaction] après l’envoi', e);
+      onGeste('Message envoyé. La suite (marque, compteurs) n’a pas pu être faite : rechargez la boîte.', { compteurs: DELTA_ENVOI });
     }
     // ⚠️ `interneVoulu` ENTRE DANS LES DÉPENDANCES : sans lui, la fermeture capturerait la valeur du premier
     //   rendu, et cocher « Interne » juste avant d'envoyer n'aurait aucun effet — le genre de défaut qu'on ne
@@ -2275,6 +2374,37 @@ export function Redaction({
     minuteur.current = setInterval(tic, 250);
     return () => { if (minuteur.current) clearInterval(minuteur.current); };
   }, [etat, contexte.delaiAnnulationS, envoyerVraiment]);
+
+  // 🔴🔴 (17/12/2026) PENDANT L'ATTENTE DU SERVEUR : le compte à rebours de la prochaine tentative, à la seconde.
+  useEffect(() => {
+    if (etat.v !== 'attente_reseau') return;
+    const { prochaineLe } = etat;
+    const tic = () => setReste(Math.max(0, Math.ceil((prochaineLe.getTime() - Date.now()) / 1000)));
+    tic();
+    const t = setInterval(tic, 250);
+    return () => clearInterval(t);
+  }, [etat]);
+
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) « Si l'onglet est fermé pendant l'attente, le brouillon reste marqué « envoi non abouti » » ═══════════════════
+   * On part (onglet fermé, page quittée) ou la fenêtre de rédaction se démonte pendant que la reprise court : le signal part par `sendBeacon`
+   * (il survit à la page) — et l'envoi reste retenu dans le navigateur, pour être signalé au prochain chargement si le serveur ne répondait
+   * toujours pas. La reprise elle-même est arrêtée (motif « fermeture » : rien n'est oublié, rien n'est dit à un écran qui n'existe plus).
+   */
+  useEffect(() => {
+    const signaler = () => {
+      const a = attenteEnCours.current;
+      if (a === null) return;
+      attenteEnCours.current = null;
+      void signalerEnvoiNonAbouti({ cle: a.cle, brouillonId: a.brouillonId, motif: 'onglet_ferme', essais: a.essais, depuis: a.depuis, objet: a.objet }, 'beacon');
+    };
+    window.addEventListener('pagehide', signaler);
+    return () => {
+      window.removeEventListener('pagehide', signaler);
+      signaler();
+      commandeReprise.current?.arreter('fermeture');
+    };
+  }, []);
 
   const pret = pretAEnvoyer(brouillon);
   /**
@@ -2370,6 +2500,46 @@ export function Redaction({
       </section>
     );
   }
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) « Envoi en attente — il partira automatiquement » ═══════════════════════════════════════════════════════════
+   * Le serveur n'a pas été atteint ; la reprise court (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) avec la même clé. « Réessayer maintenant »
+   * raccourcit l'attente ; « Garder en brouillon » arrête la reprise — en disant qu'une tentative déjà reçue par le serveur partira quand même.
+   */
+  if (etat.v === 'attente_reseau') {
+    return (
+      <section className="red red-apres" aria-live="polite" data-red-attente={etat.essais}>
+        <style>{CSS_REDACTION}</style>
+        <p className="red-etat" role="status">
+          <strong>Envoi en attente — il partira automatiquement.</strong> Le serveur n’a pas répondu (essai {etat.essais}, depuis {heureCourteFr(etat.depuisLe)}) ;
+          nouvelle tentative dans {reste} s. Rien n’est perdu : le même message, avec la même clé, repart tel quel — jamais deux fois.
+        </p>
+        <div className="gst-actions">
+          <button type="button" className="svv-btn svv-btn-primary gst-btn" data-red-reessayer
+            onClick={() => commandeReprise.current?.reessayer()}>Réessayer maintenant</button>
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" data-red-garder
+            onClick={() => commandeReprise.current?.arreter('garder')}>Garder en brouillon</button>
+        </div>
+      </section>
+    );
+  }
+  /** 🔴🔴 (17/12/2026) dix minutes sans serveur : message clair, brouillon conservé et marqué, administrateur prévenu ; on peut réessayer (même clé). */
+  if (etat.v === 'non_abouti') {
+    return (
+      <section className="red red-apres" aria-live="assertive" data-red-non-abouti={etat.essais}>
+        <style>{CSS_REDACTION}</style>
+        <p className="red-etat gst-ton-erreur" role="alert">
+          <strong>Le message n’est pas parti</strong> : le serveur n’a pas répondu pendant 10 minutes ({etat.essais} essais). Votre brouillon est conservé
+          et marqué « envoi non abouti » en tête de la boîte ; l’administrateur est prévenu.
+        </p>
+        <div className="gst-actions">
+          <button type="button" className="svv-btn svv-btn-primary gst-btn" data-red-reessayer
+            onClick={() => void envoyerVraiment(etat.cle)}>Réessayer maintenant</button>
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" data-red-garder
+            onClick={() => setEtat({ v: 'ecriture' })}>Garder en brouillon</button>
+        </div>
+      </section>
+    );
+  }
   if (etat.v === 'parti') {
     return (
       <section className="red red-apres" aria-live="polite">
@@ -2452,6 +2622,13 @@ export function Redaction({
         </p>
       )}
       {etat.v === 'echec' && <p className="gst-compte-rendu gst-ton-erreur" role="status">{etat.motif}</p>}
+      {/* 🔴🔴 (17/12/2026) un brouillon rouvert dont l'envoi N'AVAIT PAS ABOUTI (572) : on le dit avant qu'on renvoie — et l'envoi réussi efface la marque. */}
+      {brouillon.envoiNonAboutiLe != null && (
+        <p className="gst-compte-rendu gst-ton-erreur" role="status" data-red-marque-non-abouti={brouillon.envoiNonAboutiMotif ?? 'inconnu'}>
+          Cet envoi n’avait pas abouti ({motifNonAboutiLisible(brouillon.envoiNonAboutiMotif)}, le {heureCourteFr(brouillon.envoiNonAboutiLe)}) :
+          vérifiez le message, puis renvoyez-le. Si une tentative avait atteint le serveur, il est déjà parti.
+        </p>
+      )}
 
       {/* ⚠️ LOT REPONSE-VISIBLE — PLUS D'AUTOFOCUS SUR UNE RÉPONSE. Le champ « À » d'une réponse est DÉJÀ rempli :
           y poser le curseur obligeait à en sortir avant d'écrire. Il le garde là où il est vide et où il faut

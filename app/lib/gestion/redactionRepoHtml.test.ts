@@ -37,6 +37,8 @@ vi.mock('./schema', () => ({
   // 🔴 LOT CLASSER-AVANT-ENVOI — idem pour la migration 289 : ce fichier n'éprouve QUE le HTML.
   brouillonHorsGestionDisponible: async () => false,
   brouillonRattachementDisponible: async () => false,
+  // 🔴 (17/12/2026) idem pour la marque « envoi non abouti » (572) : ce fichier n'éprouve QUE le HTML.
+  brouillonEnvoiNonAboutiDisponible: async () => false,
   corbeilleBrouillonDisponible: async () => true,
 }));
 

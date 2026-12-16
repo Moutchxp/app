@@ -2,7 +2,7 @@
 
 import { PastilleInactive, useModulesSuivis } from '../location/InterrupteurModule';
 import type { ModuleSuivi } from '../../../../lib/suivis/modulesSuivis';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 /* 🔴🔴 LOT COMPTEURS-CORBEILLE-RECEPTION — ce qu'un geste de ligne déplace dans la colonne. Module PUR. */
 import {
   DELTA_BROUILLON_JETE, DELTA_ENVOI, DELTA_FIL_CORBEILLE, DELTA_FIL_RESTAURE,
@@ -11,6 +11,8 @@ import { BoiteMail } from './BoiteMail';
 import { PanneauAffecter } from './PanneauAffecter';
 import { ColonneMode, type PanneauMobile } from './ColonneMode';
 import { Brouillons } from './Brouillons';
+// 🔴🔴 (Arno, 17/12/2026) un envoi qui n'a pas abouti et que l'onglet fermé n'a pas pu signaler : signalé au chargement suivant de la boîte.
+import { RepriseEnvoisNonAboutis } from './RepriseEnvoisNonAboutis';
 import { Redaction, type BrouillonEcran, type ContexteRedactionEcran } from './Redaction';
 // LOT REDACTION-GMAIL — les fenêtres flottantes qui encadrent CE MÊME éditeur (jamais un second).
 import { FenetresRedaction, useFenetresRedaction } from './FenetresRedaction';
@@ -393,6 +395,8 @@ export function PleinEcranBoite({
    * ⚠️ `0` = rien ne s'est passé : la liste se comporte exactement comme avant ce lot.
    */
   const [versionStatuts, setVersionStatuts] = useState(0);
+  /** 🔴🔴 (17/12/2026) un brouillon vient d'être marqué « envoi non abouti » par le signal différé : la liste des brouillons se relit (il passe en tête). */
+  const surSignalNonAbouti = useCallback(() => setVersionStatuts((v) => v + 1), []);
   /**
    * ══ 🔴 LOT BOITE-INTERNE-CORBEILLE — LA SÉLECTION DE LA CORBEILLE ═════════════════════════════════════════════
    * Elle vit ICI, au-dessus de la liste, et pas dans la liste : le bandeau, les deux boutons et la confirmation en
@@ -836,6 +840,9 @@ export function PleinEcranBoite({
 
   return (
     <div className="pe">
+      {/* 🔴🔴 (Arno, 17/12/2026) ce que le navigateur n'a pas pu dire en partant (envoi non abouti, serveur injoignable), il le dit ici, au
+          chargement — et la liste des brouillons se relit pour montrer la marque en tête. Ne rend rien. */}
+      <RepriseEnvoisNonAboutis onSignale={surSignalNonAbouti} />
       {/* ══ 🔴 LOT REDACTION-GMAIL — LES FENÊTRES DE RÉDACTION ════════════════════════════════════════════════
           Ancrées en bas à droite, au-dessus de tout le reste. Deux au plus, côte à côte ; la troisième demande
           rend un message qui dit quoi faire. Elles vivent ICI, au niveau de l'écran, et non dans la liste : une

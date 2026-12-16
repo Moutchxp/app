@@ -10,6 +10,9 @@ import { differenceRestitution, donneesRestitutionDeLaLigne, mailAdresseLibre, m
 import type { CleRestitutionVingt } from '../../../../lib/location/mailVingtPourcent';
 import { montantEuros, montantFr, origineDite, texteConfirmationRestitution, TITRE_CONFIRMER_RESTITUTION, TITRE_RESTITUTIONS_FAITES, verifierRestitution, type LigneVingtPourcent } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
+// 🔴🔴 (Arno, 17/12/2026) un envoi qui n'atteint pas le serveur REPREND tout seul (5 s, 15 s, 30 s, puis 30 s, pendant 10 min), même clé.
+import { creerCommandeReprise, envoyerAvecReprise, reponseVientDuServeur, type CommandeReprise } from '../../../../lib/gestion/repriseEnvoi';
+import { CHEMIN_SIGNALER_NON_ABOUTI } from '../../../../lib/gestion/envoiNonAbouti';
 
 /**
  * ══ 🔴🔴 LA FENÊTRE « FAIRE RESTITUTION », RETRAVAILLÉE (Arno, 25/11/2026, 22h06) ═══════════════════════════════════════════════════════════════════
@@ -38,7 +41,11 @@ const dateFr = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.sl
 const cleDEnvoi = (sortieId: number, cle: string): string => `vingt-restitution-${sortieId}-${cle}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 interface MailPrevu { cle: string; libelle: string; a: string; objet: string; texte: string; html: string | null; modele: CleRestitutionVingt }
-interface Resultat { cle: string; libelle: string; etat: 'ok' | 'echec'; motif?: string }
+/**
+ * 🔴🔴 (17/12/2026) `envoi` = la requête est en vol ; `attente` = le serveur n'a pas été atteint, la reprise court (`essais`, `prochaineDansS`) ;
+ * `ok` et `echec` comme avant.
+ */
+interface Resultat { cle: string; libelle: string; etat: 'ok' | 'echec' | 'envoi' | 'attente'; motif?: string; essais?: number; prochaineDansS?: number }
 /** 🔴 (Arno, 27/11/2026, 22h17) une adresse libre de la fenêtre : `touche` = le refus de format / doublon peut s'afficher (après saisie). */
 interface AdresseLibre { cle: string; adresse: string; nom: string; coche: boolean; modele: ModeleAdresseLibre; touche: boolean }
 
@@ -69,6 +76,8 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
   const [etape, setEtape] = useState<'saisie' | 'confirmer' | 'resultats'>('saisie');
   const [resultats, setResultats] = useState<Resultat[]>([]);
   const enCours = useRef(false);
+  /** 🔴🔴 (17/12/2026) la commande de la reprise de chaque mail en attente du serveur : « Réessayer maintenant ». */
+  const commandes = useRef(new Map<string, CommandeReprise>());
   const ecrire = mail != null;
   // les partenaires de la liste « Restitution des 20 % » (Paramètres Location), décochés
   const [partenaires, setPartenaires] = useState<{ adresse: string; libelle?: string | null }[] | null>(null);
@@ -146,17 +155,46 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
     setRefus(null);
     setEtape('confirmer');
   };
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) UN MAIL, ET SA REPRISE SI LE SERVEUR N'EST PAS ATTEINT ═══════════════════════════════════════════════════════
+   * « Envoyer un mail du 20 % » fait partie des écrans qui envoient : plus de « Envoi impossible : le serveur n'a pas répondu ». La clé est fabriquée
+   * UNE fois, le corps aussi ; tant que le serveur n'est pas atteint, le même corps repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min), la ligne
+   * dit « en attente — il partira automatiquement » avec « Réessayer maintenant ». Une réponse du serveur — succès ou refus — est dite comme avant.
+   * Au bout de 10 minutes : échec dit, « Renvoyer » reste, l'administrateur est prévenu (pas de brouillon ici : le signal porte le libellé).
+   */
   const envoyerUn = async (m: MailPrevu): Promise<Resultat> => {
     const c = corpsDuMail(m, texteDe(m), { texte: mail?.contexte.signature, html: mail?.contexte.signatureHtml });
+    const cleIdempotence = cleDEnvoi(l.sortieId, m.cle);
+    const corps = JSON.stringify({
+      cleIdempotence,
+      voie: 'nouveau', a: [m.a], cc: [], cci: [], objet: m.objet, corps: c.corps, corpsHtml: c.corpsHtml,
+      cibles: [{ sorte: 'lot', cle: l.lotCle ?? null, id: l.lotId, libelle: l.logement ?? `Bien ${l.lotId}` }], interne: false, horsGestion: false,
+      vingtPourcent: { sortieId: l.sortieId, modele: m.modele } });
+    const commande = creerCommandeReprise();
+    commandes.current.set(m.cle, commande);
+    const depuis = new Date().toISOString();
     try {
-      const r = await fetch(API_ENVOIS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        cleIdempotence: cleDEnvoi(l.sortieId, m.cle),
-        voie: 'nouveau', a: [m.a], cc: [], cci: [], objet: m.objet, corps: c.corps, corpsHtml: c.corpsHtml,
-        cibles: [{ sorte: 'lot', cle: l.lotCle ?? null, id: l.lotId, libelle: l.logement ?? `Bien ${l.lotId}` }], interne: false, horsGestion: false,
-        vingtPourcent: { sortieId: l.sortieId, modele: m.modele } }) });
-      const d = await r.json().catch(() => ({})) as { ok?: boolean; erreur?: string };
+      const issue = await envoyerAvecReprise<{ r: Response; d: { ok?: boolean; erreur?: string } }>({
+        requete: async () => {
+          const r = await fetch(API_ENVOIS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: corps });
+          const d = await r.json().catch(() => ({})) as { ok?: boolean; erreur?: string };
+          if (!reponseVientDuServeur(r.status, d)) throw new Error(`serveur non atteint (${r.status})`);
+          return { r, d };
+        },
+        attendre: commande.attendre,
+        maintenant: () => Date.now(),
+        surAttente: (a) => setResultats((rs) => rs.map((x) => (x.cle === m.cle
+          ? { cle: m.cle, libelle: m.libelle, etat: 'attente', essais: a.essais, prochaineDansS: a.prochaineDansS } : x))),
+      });
+      if (issue.issue === 'limite') {
+        void fetch(CHEMIN_SIGNALER_NON_ABOUTI, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cle: cleIdempotence, brouillonId: null, motif: 'limite', essais: issue.essais, depuis, objet: m.objet, libelle: m.libelle }) }).catch(() => undefined);
+        return { cle: m.cle, libelle: m.libelle, etat: 'echec', motif: `le serveur n’a pas répondu pendant 10 minutes (${issue.essais} essais) : le mail n’est pas parti. L’administrateur est prévenu.` };
+      }
+      if (issue.issue === 'arret') return { cle: m.cle, libelle: m.libelle, etat: 'echec', motif: 'envoi arrêté.' };
+      const { r, d } = issue.reponse;
       return r.ok && d.ok === true ? { cle: m.cle, libelle: m.libelle, etat: 'ok' } : { cle: m.cle, libelle: m.libelle, etat: 'echec', motif: d.erreur ?? `Envoi refusé (${r.status}).` };
-    } catch { return { cle: m.cle, libelle: m.libelle, etat: 'echec', motif: 'Envoi impossible : le serveur n’a pas répondu.' }; }
+    } finally { commandes.current.delete(m.cle); }
   };
   const confirmer = async (): Promise<void> => {
     if (enCours.current) return;
@@ -167,12 +205,15 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
       const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string };
       if (d.etat !== 'ok') { setRefus(d.motif ?? (r.status === 403 ? 'Accès refusé : droit « Location » nécessaire.' : 'Enregistrement impossible.')); setEtape('saisie'); return; }
       // la restitution est enregistrée : chaque mail part ensuite, un par un ; un échec n'annule rien
-      const res: Resultat[] = [];
       // aucun mail à envoyer : la fenêtre se ferme et la liste se relit, comme avant
       if (aEnvoyer.length === 0) { onFermer(true); return; }
-      for (const m of aEnvoyer) res.push(await envoyerUn(m));
-      setResultats(res);
+      // 🔴🔴 (17/12/2026) les résultats s'affichent AU FUR ET À MESURE : un mail en attente du serveur se voit pendant qu'il attend, pas après.
+      setResultats(aEnvoyer.map((m) => ({ cle: m.cle, libelle: m.libelle, etat: 'envoi' as const })));
       setEtape('resultats');
+      for (const m of aEnvoyer) {
+        const r = await envoyerUn(m);
+        setResultats((rs) => rs.map((x) => (x.cle === m.cle ? r : x)));
+      }
     } catch { setRefus('Enregistrement impossible : le serveur n’a pas répondu.'); setEtape('saisie'); }
     finally { setEnvoi(false); enCours.current = false; }
   };
@@ -180,6 +221,7 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
     const m = aEnvoyer.find((x) => x.cle === cle);
     if (m === undefined) return;
     setEnvoi(true);
+    setResultats((rs) => rs.map((x) => (x.cle === cle ? { cle: m.cle, libelle: m.libelle, etat: 'envoi' as const } : x)));
     const r = await envoyerUn(m);
     setResultats((rs) => rs.map((x) => (x.cle === cle ? r : x)));
     setEnvoi(false);
@@ -295,8 +337,13 @@ export function FenetreRestitutionVingt({ l, aujourdhui, mail, onFermer }: {
           <div data-restitution-resultats>
             <p className="vgp-confirmation-ok" role="status">Restitution enregistrée : {montantFr(rN as number)}.</p>
             {resultats.length === 0 ? <p className="loc-muet">Aucun mail envoyé.</p> : resultats.map((x) => (
-              <p key={x.cle} className={x.etat === 'ok' ? 'vgp-envoi-ok' : 'cp-refus'} data-restitution-envoi={x.etat}>
-                {x.etat === 'ok' ? `✓ Mail envoyé à ${x.libelle}.` : `Échec de l’envoi à ${x.libelle} : ${x.motif ?? 'raison inconnue'}`}
+              <p key={x.cle} className={x.etat === 'ok' ? 'vgp-envoi-ok' : x.etat === 'echec' ? 'cp-refus' : 'loc-muet'} data-restitution-envoi={x.etat} role={x.etat === 'attente' ? 'status' : undefined}>
+                {x.etat === 'ok' ? `✓ Mail envoyé à ${x.libelle}.`
+                  : x.etat === 'envoi' ? `Envoi à ${x.libelle} en cours…`
+                    /* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court, même clé, et on le dit */
+                    : x.etat === 'attente' ? `Envoi à ${x.libelle} en attente — il partira automatiquement (le serveur n’a pas répondu, essai ${x.essais ?? 1} ; nouvelle tentative dans ${x.prochaineDansS ?? 30} s).`
+                      : `Échec de l’envoi à ${x.libelle} : ${x.motif ?? 'raison inconnue'}`}
+                {x.etat === 'attente' && <> <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => commandes.current.get(x.cle)?.reessayer()} data-restitution-reessayer={x.cle}>Réessayer maintenant</button></>}
                 {x.etat === 'echec' && <> <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { void renvoyer(x.cle); }} disabled={envoi} data-restitution-renvoyer={x.cle}>Renvoyer</button></>}
               </p>))}
             <div className="vgp-actions">

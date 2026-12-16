@@ -48,10 +48,16 @@ export interface BrouillonEnregistre {
   horsGestion?: boolean;
   /** 🔴 LOT COMPOSEUR-FENETRE-COMPLETE — la portée et les biens du suivi de fond décochés (migration 351). */
   rattachement?: RattachementBrouillon | null;
+  /**
+   * 🔴🔴 (Arno, 17/12/2026) « ENVOI NON ABOUTI » (migration 572) : l'écran n'a pas pu joindre le serveur pendant 10 minutes, ou la fenêtre a été
+   * fermée pendant l'attente. Absents ou `null` : brouillon ordinaire. Dans la liste, ces brouillons viennent EN TÊTE, avec leur marque.
+   */
+  envoiNonAboutiLe?: string | null;
+  envoiNonAboutiMotif?: string | null;
 }
 
 /** Le brouillon prêt pour l'éditeur : la forme de l'écran, plus son identifiant et la marque « repris ». */
-export type BrouillonRepris = Brouillon & { id: number; repris: true };
+export type BrouillonRepris = Brouillon & { id: number; repris: true; envoiNonAboutiLe?: string | null; envoiNonAboutiMotif?: string | null };
 
 /**
  * ══ LA TRADUCTION ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -93,6 +99,8 @@ export function reprendreBrouillon(b: BrouillonEnregistre): BrouillonRepris {
     horsGestion: b.horsGestion === true,
     // 🔴 LOT COMPOSEUR-FENETRE-COMPLETE — la portée et les biens du fond décochés reviennent tels qu'ils ont été laissés.
     ...(b.rattachement ? { rattachement: { position: b.rattachement.position, retires: [...b.rattachement.retires] } } : {}),
+    // 🔴🔴 (17/12/2026) la marque « envoi non abouti » voyage avec le brouillon rouvert : l'éditeur la dit avant qu'on renvoie.
+    ...(b.envoiNonAboutiLe ? { envoiNonAboutiLe: b.envoiNonAboutiLe, envoiNonAboutiMotif: b.envoiNonAboutiMotif ?? null } : {}),
   };
 }
 
@@ -115,6 +123,8 @@ export function cleFenetreBrouillon(id: number): string {
  * ⚠️ L'IDENTIFIANT DÉPARTAGE les dates égales — deux brouillons enregistrés dans la même seconde ne doivent pas
  * changer de place d'un affichage à l'autre. Un tri instable fait « sauter » des lignes sous le doigt.
  */
-export function ordonnerBrouillons<T extends { id: number; majLe: string }>(liste: readonly T[]): T[] {
-  return [...liste].sort((x, y) => (x.majLe === y.majLe ? y.id - x.id : (x.majLe < y.majLe ? 1 : -1)));
+export function ordonnerBrouillons<T extends { id: number; majLe: string; envoiNonAboutiLe?: string | null }>(liste: readonly T[]): T[] {
+  // 🔴🔴 (Arno, 17/12/2026) « le brouillon reste marqué « envoi non abouti » EN TÊTE de la boîte » : les marqués d'abord, puis l'ordre d'avant.
+  const marque = (b: T): number => (b.envoiNonAboutiLe ? 1 : 0);
+  return [...liste].sort((x, y) => (marque(y) - marque(x)) || (x.majLe === y.majLe ? y.id - x.id : (x.majLe < y.majLe ? 1 : -1)));
 }

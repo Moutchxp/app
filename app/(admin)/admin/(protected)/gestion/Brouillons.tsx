@@ -7,6 +7,8 @@ import { PAR_PAGE, trancheDePage } from '../../../../lib/gestion/pagination';
 import { dateHeureComplete, dateHeureCourte } from '../../../../lib/gestion/ecran';
 import { motsJeterBrouillon, type VoieRedaction } from '../../../../lib/gestion/redaction';
 import { ordonnerBrouillons, type BrouillonEnregistre } from '../../../../lib/gestion/brouillonReprise';
+// 🔴🔴 (Arno, 17/12/2026) la marque « envoi non abouti » : ses mots viennent du module pur partagé avec le composeur et l'alerte.
+import { motifNonAboutiLisible } from '../../../../lib/gestion/envoiNonAbouti';
 // 🔴 LOT BANDEAU-ET-BROUILLONS — le titre et l'extrait sont DÉCIDÉS dans le module pur, jamais ici.
 import { extraitSaisi, titreBrouillon } from '../../../../lib/gestion/brouillonEnregistrement';
 
@@ -198,6 +200,16 @@ export function Brouillons({
                   return t.sansObjet ? <span className="bro-sans-objet">{t.texte}</span> : t.texte;
                 })()}
               </button>
+              {/* ══ 🔴🔴 (Arno, 17/12/2026) « le brouillon reste marqué « envoi non abouti » en tête de la boîte » ═══════════════════════
+                  La marque est posée par le serveur (migration 572) quand l'écran n'a pas pu le joindre pendant 10 minutes, ou quand la
+                  fenêtre a été fermée pendant l'attente. La liste la met en tête (`ordonnerBrouillons`) ; ici elle se LIT, avec sa cause et
+                  son heure en infobulle. Rouvrir le brouillon (le clic sur l'objet) et renvoyer : l'envoi réussi efface la marque. */}
+              {b.envoiNonAboutiLe != null && (
+                <span className="bro-non-abouti" role="status" data-bro-non-abouti={b.envoiNonAboutiMotif ?? 'inconnu'}
+                  title={`${dateHeureComplete(b.envoiNonAboutiLe)} — ${motifNonAboutiLisible(b.envoiNonAboutiMotif)}`}>
+                  Envoi non abouti
+                </span>
+              )}
             </div>
             {/* ⚠️ RIEN DU TOUT QUAND RIEN N'A ÉTÉ SAISI, et c'est la vérité exacte : une ligne vide vaut mieux
                 qu'un extrait de signature, qui faisait passer notre adresse pour le message de quelqu'un. */}
@@ -254,6 +266,9 @@ export function Brouillons({
 export const CSS_BROUILLONS = `
 /* Le mot de l'absence se lit COMME une absence : gris, italique. Il ne doit pas passer pour un nom de message. */
 .bro-sans-objet{color:var(--color-svv-muted);font-style:italic;font-weight:400}
+/* (17/12/2026) la marque « envoi non abouti » : la pastille rouge de la charte, lisible en clair comme en sombre, jamais la couleur seule (le mot est la). */
+.bro-non-abouti{display:inline-block;margin-left:.5rem;padding:1px 9px;border-radius:999px;font-size:.78rem;font-weight:600;line-height:1.5;
+  color:#fff;background:var(--color-svv-red);white-space:nowrap;vertical-align:middle}
 /* L'extrait de ce qui a ete saisi : une seule ligne, discrete, coupee proprement si elle deborde. */
 .bro-extrait{margin:2px 0 0;font-size:.82rem;color:var(--color-svv-muted);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}

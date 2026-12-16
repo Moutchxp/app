@@ -23,9 +23,10 @@ import type { CibleBrouillon, VoieRedaction } from './redaction';
 import { rattachementRecu, type RattachementBrouillon } from './rattachementBrouillon';
 // LOT EDITEUR-PJ — le brouillon garde enfin sa mise en forme. Sondé, et réassaini côté serveur.
 import {
-  brouillonClassementDisponible, brouillonHorsGestionDisponible, brouillonHtmlDisponible, brouillonRattachementDisponible,
-  corbeilleBrouillonDisponible,
+  brouillonClassementDisponible, brouillonEnvoiNonAboutiDisponible, brouillonHorsGestionDisponible, brouillonHtmlDisponible,
+  brouillonRattachementDisponible, corbeilleBrouillonDisponible,
 } from './schema';
+import type { MotifNonAbouti } from './envoiNonAbouti';
 import { assainirHtml } from './htmlMail';
 
 export interface Auteur { id: number | null; libelle: string }
@@ -77,6 +78,12 @@ export interface BrouillonEnBase {
    * fenêtre « Bien(s) rattaché(s) à ce mail ». `null` sans la migration 351, ou tant que rien n'a été choisi.
    */
   rattachement: RattachementBrouillon | null;
+  /**
+   * 🔴🔴 (Arno, 17/12/2026) « ENVOI NON ABOUTI » : l'écran n'a pas pu joindre le serveur pendant 10 minutes, ou la fenêtre a été fermée pendant
+   * l'attente (migration 572). `null` = brouillon ordinaire, ou colonne absente. La liste met ces brouillons EN TÊTE ; l'envoi réussi efface la marque.
+   */
+  envoiNonAboutiLe: string | null;
+  envoiNonAboutiMotif: string | null;
 }
 
 const INSTANT = (c: string) => `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
@@ -109,11 +116,19 @@ function champHorsGestion(avec: boolean): string {
  * ⚠️ LA COLONNE N'EST NOMMÉE QUE SI ELLE EXISTE. La sonder puis choisir le SQL est la règle de tout le module :
  * nommer une colonne absente ferait échouer la lecture des brouillons ENTIÈRE, pas seulement la mise en forme.
  */
-function champs(avecHtml: boolean, avecClassement = false, avecHorsGestion = false, avecRattachement = false): string {
+/** 🔴🔴 (17/12/2026) la marque « envoi non abouti » (572) : nommée SEULEMENT si la colonne existe, comme toutes les autres. */
+function champsNonAbouti(avec: boolean): string {
+  return avec
+    ? `, ${INSTANT('envoi_non_abouti_le')} AS envoi_non_abouti_le, envoi_non_abouti_motif`
+    : ', NULL::text AS envoi_non_abouti_le, NULL::text AS envoi_non_abouti_motif';
+}
+
+function champs(avecHtml: boolean, avecClassement = false, avecHorsGestion = false, avecRattachement = false, avecNonAbouti = false): string {
   /* 🔴 LOT COMPOSEUR-FENETRE-COMPLETE — la colonne de la 351 vient EN TÊTE : les colonnes d'avant gardent leur forme. */
   return (avecRattachement ? 'rattachement, ' : 'NULL::jsonb AS rattachement, ')
     + (avecHtml ? `${CHAMPS_BROUILLON}, corps_html` : `${CHAMPS_BROUILLON}, NULL::text AS corps_html`)
-    + champsClassement(avecClassement) + champHorsGestion(avecHorsGestion);
+    /* (17/12/2026) la marque de la 572 AVANT « hors gestion » : `hors_gestion` reste la dernière colonne nommée, comme les épreuves le lisent. */
+    + champsClassement(avecClassement) + champsNonAbouti(avecNonAbouti) + champHorsGestion(avecHorsGestion);
 }
 
 interface LigneBrouillon {
@@ -121,6 +136,7 @@ interface LigneBrouillon {
   dest_a: unknown; dest_cc: unknown; dest_cci: unknown; objet: string; corps: string;
   citation: string | null; auteur_libelle: string; maj_le: string; corps_html: string | null;
   cibles: unknown; interne: boolean | null; hors_gestion: boolean | null; rattachement?: unknown;
+  envoi_non_abouti_le?: string | null; envoi_non_abouti_motif?: string | null;
 }
 
 /**
@@ -169,6 +185,8 @@ function versBrouillon(r: LigneBrouillon): BrouillonEnBase {
     auteurLibelle: r.auteur_libelle, majLe: r.maj_le,
     cibles: ciblesDe(r.cibles), interne: r.interne === true, horsGestion: r.hors_gestion === true,
     rattachement: rattachementRecu(r.rattachement ?? null),
+    envoiNonAboutiLe: typeof r.envoi_non_abouti_le === 'string' ? r.envoi_non_abouti_le : null,
+    envoiNonAboutiMotif: typeof r.envoi_non_abouti_motif === 'string' ? r.envoi_non_abouti_motif : null,
   };
 }
 
@@ -285,7 +303,7 @@ export async function enregistrerBrouillon(
 export async function lireBrouillonDuFil(filId: number): Promise<BrouillonEnBase | null> {
   const { rows } = await query<LigneBrouillon>(
     `SELECT ${champs(await brouillonHtmlDisponible(), await brouillonClassementDisponible(),
-      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible())}
+      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible(), await brouillonEnvoiNonAboutiDisponible())}
        FROM gestion_brouillon
       WHERE fil_id = $1 AND abandonne_le IS NULL AND envoye_le IS NULL
       ORDER BY maj_le DESC, id DESC LIMIT 1`, [filId]);
@@ -305,7 +323,7 @@ export async function lireBrouillonDuFil(filId: number): Promise<BrouillonEnBase
 export async function lireBrouillon(id: number): Promise<BrouillonEnBase | null> {
   const { rows } = await query<LigneBrouillon>(
     `SELECT ${champs(await brouillonHtmlDisponible(), await brouillonClassementDisponible(),
-      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible())}
+      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible(), await brouillonEnvoiNonAboutiDisponible())}
        FROM gestion_brouillon
       WHERE id = $1 AND abandonne_le IS NULL AND envoye_le IS NULL`, [id]);
   return rows[0] ? versBrouillon(rows[0]) : null;
@@ -319,22 +337,52 @@ export async function lireBrouillon(id: number): Promise<BrouillonEnBase | null>
 export async function listerBrouillonsDuFil(filId: number): Promise<BrouillonEnBase[]> {
   const { rows } = await query<LigneBrouillon>(
     `SELECT ${champs(await brouillonHtmlDisponible(), await brouillonClassementDisponible(),
-      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible())}
+      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible(), await brouillonEnvoiNonAboutiDisponible())}
        FROM gestion_brouillon
       WHERE fil_id = $1 AND abandonne_le IS NULL AND envoye_le IS NULL
       ORDER BY maj_le DESC, id DESC LIMIT 20`, [filId]);
   return rows.map(versBrouillon);
 }
 
-/** Tous les brouillons vivants — ce que montre le libellé « Brouillons ». Borné : une liste se lit, elle ne défile pas. */
+/**
+ * Tous les brouillons vivants — ce que montre le libellé « Brouillons ». Borné : une liste se lit, elle ne défile pas.
+ * 🔴🔴 (Arno, 17/12/2026) les brouillons dont l'envoi N'A PAS ABOUTI viennent EN TÊTE (572) : « le brouillon reste marqué « envoi non abouti » en
+ * tête de la boîte ». Sans la colonne : l'ordre d'avant, du plus récemment modifié au plus ancien.
+ */
 export async function listerBrouillons(limite = 50): Promise<BrouillonEnBase[]> {
+  const avecNonAbouti = await brouillonEnvoiNonAboutiDisponible();
   const { rows } = await query<LigneBrouillon>(
     `SELECT ${champs(await brouillonHtmlDisponible(), await brouillonClassementDisponible(),
-      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible())}
+      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible(), avecNonAbouti)}
        FROM gestion_brouillon
       WHERE abandonne_le IS NULL AND envoye_le IS NULL
-      ORDER BY maj_le DESC, id DESC LIMIT $1`, [Math.min(Math.max(1, limite), 200)]);
+      ORDER BY ${avecNonAbouti ? '(envoi_non_abouti_le IS NOT NULL) DESC, ' : ''}maj_le DESC, id DESC LIMIT $1`, [Math.min(Math.max(1, limite), 200)]);
   return rows.map(versBrouillon);
+}
+
+export type ResultatMarqueNonAbouti = 'marque' | 'deja' | 'envoye' | 'absent' | 'sans_schema';
+
+/**
+ * ══ 🔴🔴 (Arno, 17/12/2026) MARQUER UN BROUILLON « ENVOI NON ABOUTI » ═══════════════════════════════════════════════════════════════════════════
+ * L'écran l'appelle quand le serveur n'a pas répondu pendant 10 minutes, quand la fenêtre se ferme pendant l'attente, ou au chargement suivant
+ * de la boîte s'il n'a pas pu le dire plus tôt. La marque ne se pose qu'UNE fois (`deja` ensuite : pas de seconde alerte), jamais sur un brouillon
+ * déjà PARTI (une tentative avait atteint le serveur : `envoye`, rien à signaler) ni abandonné (`absent`). Sans la 572 : `sans_schema`, rien n'est écrit.
+ */
+export async function marquerEnvoiNonAbouti(brouillonId: number, motif: MotifNonAbouti): Promise<ResultatMarqueNonAbouti> {
+  if (!await brouillonEnvoiNonAboutiDisponible()) return 'sans_schema';
+  const { rows } = await query<{ id: number }>(
+    `UPDATE gestion_brouillon SET envoi_non_abouti_le = now(), envoi_non_abouti_motif = $2
+      WHERE id = $1 AND envoye_le IS NULL AND abandonne_le IS NULL AND envoi_non_abouti_le IS NULL
+      RETURNING id::int AS id`, [brouillonId, motif]);
+  if (rows[0]) return 'marque';
+  const { rows: etat } = await query<{ envoye: boolean; abandonne: boolean; marque: boolean }>(
+    `SELECT envoye_le IS NOT NULL AS envoye, abandonne_le IS NOT NULL AS abandonne, envoi_non_abouti_le IS NOT NULL AS marque
+       FROM gestion_brouillon WHERE id = $1`, [brouillonId]);
+  const e = etat[0];
+  if (!e) return 'absent';
+  if (e.envoye) return 'envoye';
+  if (e.abandonne) return 'absent';
+  return e.marque ? 'deja' : 'absent';
 }
 
 /** Combien de brouillons vivants — le nombre porté par le libellé. */
@@ -435,7 +483,7 @@ export async function brouillonsALaCorbeille(limite = 50): Promise<BrouillonEnBa
   if (!await corbeilleBrouillonDisponible()) return [];
   const { rows } = await query<LigneBrouillon>(
     `SELECT ${champs(await brouillonHtmlDisponible(), await brouillonClassementDisponible(),
-      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible())}
+      await brouillonHorsGestionDisponible(), await brouillonRattachementDisponible(), await brouillonEnvoiNonAboutiDisponible())}
        FROM gestion_brouillon
       WHERE corbeille_le IS NOT NULL AND envoye_le IS NULL
       ORDER BY corbeille_le DESC, id DESC LIMIT $1`, [Math.min(Math.max(1, limite), 200)]);
@@ -561,12 +609,15 @@ export async function lireEnvoisDuFil(filId: number, limite = 20): Promise<Envoi
  * rendu après un UPDATE aurait quand même écrit (piège connu du dépôt).
  */
 export async function marquerBrouillonEnvoye(brouillonId: number): Promise<void> {
+  // 🔴 (17/12/2026) un envoi qui aboutit EFFACE la marque « envoi non abouti » (572) : le brouillon part, la marque n'a plus d'objet.
+  const avecNonAbouti = await brouillonEnvoiNonAboutiDisponible();
   await withTransaction(async (q) => {
     const { rows } = await q<{ id: number }>(
       `SELECT id::int AS id FROM gestion_brouillon
         WHERE id = $1 AND envoye_le IS NULL FOR UPDATE`, [brouillonId]);
     if (!rows[0]) return; // déjà marqué : rien à faire, et surtout rien à écrire
-    await q(`UPDATE gestion_brouillon SET envoye_le = now() WHERE id = $1`, [brouillonId]);
+    await q(`UPDATE gestion_brouillon SET envoye_le = now()${avecNonAbouti ? ', envoi_non_abouti_le = NULL, envoi_non_abouti_motif = NULL' : ''} WHERE id = $1`,
+      [brouillonId]);
   });
 }
 

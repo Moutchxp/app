@@ -1367,6 +1367,13 @@ export function brouillonRattachementDisponible(): Promise<boolean> {
 export function envoiFileRattachementDisponible(): Promise<boolean> {
   return memoiser('envoi_file.rattachement', () => colonneExiste('gestion_envoi_file', 'rattachement'));
 }
+/**
+ * 🔴🔴 (Arno, 17/12/2026) LA MARQUE « ENVOI NON ABOUTI » D'UN BROUILLON (migration 572) : l'écran n'a pas pu joindre le serveur pendant 10 minutes, ou
+ * la fenêtre a été fermée pendant l'attente. Sans la colonne : aucune marque n'est écrite ni lue, la liste garde son ordre d'avant.
+ */
+export function brouillonEnvoiNonAboutiDisponible(): Promise<boolean> {
+  return memoiser('brouillon.envoi_non_abouti_le', () => colonneExiste('gestion_brouillon', 'envoi_non_abouti_le'));
+}
 export function envoiClassementDisponible(): Promise<boolean> {
   return memoiser('table.gestion_envoi_classement', () => tableExiste('gestion_envoi_classement'));
 }
