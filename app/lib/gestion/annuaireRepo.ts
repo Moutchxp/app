@@ -49,6 +49,8 @@ import { colonneExisteMemo } from '../location/sondeLocation';
 import { dossierDuBien, type SourceDossierBien } from './racinesProprietaires';
 // LOT FICHES-RETOUCHES — un numero affiche par l'app est groupe par deux chiffres.
 import { decortiquerNumero, formaterTelephone } from './telephoneAffichage';
+import { MOTS_ANNEXE } from './pastillesBien';
+import { CATEGORIES_ANNEXE } from '../location/locationBien';
 import type { ContactAnnuaire } from './annuaire';
 import type { PlanImport } from './annuaireImport';
 import type { TermeRecherche } from './annuaireRecherche';
@@ -1333,6 +1335,14 @@ export interface LogementDuLocataire {
   driveDossierId: string | null;
   driveDossierSource?: SourceDossierBien | null;
   racineDriveId?: string | null;
+  /**
+   * 🔴🔴 (Arno, 16/12/2026, 11h50) « un parking et une cave sont des annexes et non un logement » : la catégorie saisie (372 ; `null` : un lot de l'import,
+   * sa nature dit le type), le logement dont le lot est l'annexe (`gestion_lot_annexe`, 372 ; `null` : aucun) et si elle en est détachée (379). Absents :
+   * une lecture d'avant, ou une base sans ces migrations — le lot est alors un logement, comme avant.
+   */
+  categorie?: string | null;
+  annexeDe?: number | null;
+  detachee?: boolean;
 }
 
 export interface FicheLocataire {
@@ -2322,6 +2332,11 @@ export async function ficheLocataire(id: number, vue: VueAnnuaire = {}): Promise
    * `biensDuProprietaire`, et pour la même raison : un locataire a une à trois occupations, et trois
    * allers-retours de plus se verraient à l'écran.
    */
+  /* 🔴🔴 (Arno, 16/12/2026, 11h50) le type du lot et son lien d'annexe — sondés comme sur la fiche propriétaire (`biensDuProprietaire`) : sans les
+     migrations 372 / 379, le lot est un logement, comme avant. */
+  const avecCategorieLot = await colonneExisteMemo('gestion_annuaire_lot', 'categorie');
+  const avecLienAnnexe = await colonneExisteMemo('gestion_lot_annexe', 'annexe_id');
+  const avecDetachementAnnexe = await colonneExisteMemo('gestion_annuaire_lot', 'annexe_detachee_le');
   const { rows: occTous } = await query<{
     lot_id: string | null; numero: string; adresse: string | null; commune: string | null;
     code_postal: string | null; nature: string | null; type_bien: string | null; immeuble: string | null;
@@ -2329,8 +2344,12 @@ export async function ficheLocataire(id: number, vue: VueAnnuaire = {}): Promise
     proprietaire_id: string | null; proprietaire_nom: string | null;
     mails: number; dernier_echange: string | null; dossier_bien?: string | null; dossier_proprietaire?: string | null; statut: string | null;
     archive: string | null; fin_statut: string | null;
+    categorie: string | null; annexe_de: string | null; detachee: boolean | null;
   }>(
-    `SELECT o.lot_id::text, coalesce(lo.wippimmo_id, o.lot_wippimmo_id) AS numero, lo.adresse, lo.commune,
+    `SELECT ${avecCategorieLot ? 'lo.categorie' : 'NULL::text'} AS categorie,
+            ${avecLienAnnexe ? '(SELECT ax.parent_id::text FROM gestion_lot_annexe ax WHERE ax.annexe_id = lo.id ORDER BY ax.parent_id LIMIT 1)' : 'NULL::text'} AS annexe_de,
+            ${avecDetachementAnnexe ? '(lo.annexe_detachee_le IS NOT NULL)' : 'false'} AS detachee,
+            o.lot_id::text, coalesce(lo.wippimmo_id, o.lot_wippimmo_id) AS numero, lo.adresse, lo.commune,
             CASE WHEN lo.id IS NULL THEN NULL ELSE ${await sqlStatutBien('lo')} END AS statut,
             (${await sqlArchiveBien('lo')})::text AS archive,
             ${(await statutBienDisponible()) ? 'lo.statut_bien_depuis::text' : 'NULL::text'} AS fin_statut,
@@ -2401,6 +2420,8 @@ export async function ficheLocataire(id: number, vue: VueAnnuaire = {}): Promise
         proprietaireId: o.proprietaire_id === null ? null : Number(o.proprietaire_id),
         proprietaireNom: o.proprietaire_nom,
         mails: o.mails, dernierEchange: o.dernier_echange, ...champsDossierDuBien(o, racineLogements),
+        // 🔴🔴 (Arno, 16/12/2026, 11h50) le type du lot et son lien d'annexe : une annexe n'est jamais un logement (`repartirLogementsDuLocataire`)
+        categorie: o.categorie ?? null, annexeDe: o.annexe_de === null || o.annexe_de === undefined ? null : Number(o.annexe_de), detachee: o.detachee === true,
       })),
       personnes: await personnesDe('locataire', idsFoyer),
       preavis: await locatairesEnPreavis(idsFoyer),
@@ -2837,6 +2858,27 @@ export interface IndiceAnnuaire {
 }
 
 /**
+ * 🔴🔴 (Arno, 16/12/2026, 11h50) « un parking et une cave sont des annexes et non un logement » : la règle de l'écran (`estOccupationAnnexe`,
+ * `logementsDuLocataire.ts`) en SQL, sur le lot `a` — rattaché comme annexe (372, si `lien`), ou de TYPE annexe (`estLotAnnexe` : la catégorie saisie si
+ * elle existe, sinon la nature / le type WIPPIMMO, `MOTS_ANNEXE`). Un lot absent (jointure vide) n'est pas une annexe. Les sondes voyagent avec leurs colonnes.
+ */
+async function sqlLotAnnexe(a: string, o: { lien: boolean }): Promise<string> {
+  const avecCategorie = await colonneExisteMemo('gestion_annuaire_lot', 'categorie');
+  const avecLien = o.lien && await colonneExisteMemo('gestion_lot_annexe', 'annexe_id');
+  const mots = `(coalesce(${a}.nature, '') ~* '${MOTS_ANNEXE}' OR coalesce(${a}.type_bien, '') ~* '${MOTS_ANNEXE}')`;
+  const parType = avecCategorie
+    ? `CASE WHEN ${a}.categorie IS NOT NULL THEN ${a}.categorie IN (${CATEGORIES_ANNEXE.map((c) => `'${c}'`).join(', ')}) ELSE ${mots} END` : mots;
+  return `(${a}.id IS NOT NULL AND (${avecLien ? `EXISTS (SELECT 1 FROM gestion_lot_annexe ax WHERE ax.annexe_id = ${a}.id) OR ` : ''}${parType}))`;
+}
+
+/** Une annexe RATTACHÉE (non détachée) : celle que la fiche propriétaire range dans la carte de son bien, sans la compter (372 / 379, sondés). */
+async function sqlAnnexeRattachee(a: string): Promise<string> {
+  if (!(await colonneExisteMemo('gestion_lot_annexe', 'annexe_id'))) return 'false';
+  const detachement = await colonneExisteMemo('gestion_annuaire_lot', 'annexe_detachee_le');
+  return `(EXISTS (SELECT 1 FROM gestion_lot_annexe ax WHERE ax.annexe_id = ${a}.id)${detachement ? ` AND ${a}.annexe_detachee_le IS NULL` : ''})`;
+}
+
+/**
  * QUI EST CET EXPÉDITEUR ? Rendu par ADRESSE E-MAIL EXACTE, jamais par nom.
  *
  * 🔴 PAR L'ADRESSE, ET RIEN QUE PAR ELLE. Rapprocher un expéditeur par son nom afficherait « Propriétaire de
@@ -2874,6 +2916,11 @@ export async function indicesParEmail(emails: readonly string[]): Promise<IssueL
    */
   const propres = adressesRapprochables(emails);
   if (propres.length === 0) return { etat: 'ok', data: [] };
+  /* 🔴🔴 (Arno, 16/12/2026, 11h50) « Compteur = nombre de logements (annexes non comptées) » : un locataire compte ses LOGEMENTS (pas ses caves ni
+     parkings) ; un propriétaire ne compte plus les annexes RATTACHÉES à un de ses biens (comme sa fiche) ; le lieu cité est d'abord un logement.
+     CE QU'IL Y AVAIT : toutes les occupations, tous les lots (« Locataire de … et 2 autres » pour un logement et ses deux annexes). */
+  const annexeOccupee = await sqlLotAnnexe('lo', { lien: true });
+  const annexeRattachee = await sqlAnnexeRattachee('lo');
 
   const { rows } = await query<{
     role: string; id: string; nom: string; logement: string | null; nb: string;
@@ -2885,16 +2932,17 @@ export async function indicesParEmail(emails: readonly string[]): Promise<IssueL
      )
      SELECT 'proprietaire' AS role, pr.id::text, pr.nom_complet AS nom,
             (SELECT concat_ws(', ', lo.adresse, lo.commune) FROM gestion_annuaire_lot lo
-              WHERE lo.proprietaire_id = pr.id ORDER BY lo.wippimmo_id LIMIT 1) AS logement,
-            (SELECT count(*)::text FROM gestion_annuaire_lot lo WHERE lo.proprietaire_id = pr.id) AS nb
+              WHERE lo.proprietaire_id = pr.id ORDER BY ${annexeRattachee} ASC, lo.wippimmo_id LIMIT 1) AS logement,
+            (SELECT count(*)::text FROM gestion_annuaire_lot lo WHERE lo.proprietaire_id = pr.id AND NOT ${annexeRattachee}) AS nb
        FROM gestion_annuaire_proprietaire pr
       WHERE ${vivante('pr')} AND pr.id IN (SELECT sujet_id FROM vises WHERE sujet = 'proprietaire')
      UNION ALL
      SELECT 'locataire', lc.id::text, lc.nom,
             (SELECT concat_ws(', ', lo.adresse, lo.commune)
                FROM gestion_annuaire_occupation o LEFT JOIN gestion_annuaire_lot lo ON lo.id = o.lot_id
-              WHERE o.locataire_id = lc.id ORDER BY (o.sortie IS NULL) DESC, o.entree DESC NULLS LAST LIMIT 1),
-            (SELECT count(*)::text FROM gestion_annuaire_occupation o WHERE o.locataire_id = lc.id)
+              WHERE o.locataire_id = lc.id ORDER BY (o.sortie IS NULL) DESC, ${annexeOccupee} ASC, o.entree DESC NULLS LAST LIMIT 1),
+            (SELECT count(*)::text FROM gestion_annuaire_occupation o LEFT JOIN gestion_annuaire_lot lo ON lo.id = o.lot_id
+              WHERE o.locataire_id = lc.id AND NOT ${annexeOccupee})
        FROM gestion_annuaire_locataire lc
       WHERE ${vivante('lc')} AND lc.id IN (SELECT sujet_id FROM vises WHERE sujet = 'locataire')`, [propres]);
 

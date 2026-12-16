@@ -54,9 +54,12 @@ export function piecesDeType(typeBien: string | null | undefined): number | null
   return n >= 1 ? n : null;
 }
 
+/** Les mots d'une nature / d'un type WIPPIMMO d'annexe — partagés avec la base (🔴 16/12/2026 : le compte des logements de l'encart, `annuaireRepo`). */
+export const MOTS_ANNEXE = 'parking|cave|box|garage|cellier|annexe|stationnement';
+
 /** Une annexe ne compte pas de pièces : parking, cave, box, garage, cellier, annexe. PUR. */
 export function estAnnexe(d: Pick<DonneesPastilles, 'nature' | 'typeBien'>): boolean {
-  const re = /parking|cave|box|garage|cellier|annexe|stationnement/i;
+  const re = new RegExp(MOTS_ANNEXE, 'i');
   return re.test(d.nature ?? '') || re.test(d.typeBien ?? '');
 }
 

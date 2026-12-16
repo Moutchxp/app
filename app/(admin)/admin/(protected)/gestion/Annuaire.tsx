@@ -33,6 +33,7 @@ import { EnvoiAdhocMonga, useBauxEnCoursDesBiens, type BailEnCoursDuBien } from 
 import { AnnexesDeLaFiche, CartoucheAnnexeDetachee, CasesAnnexes, RattacherABien } from './AnnexesDuBien';
 import { BandeauGestionTerminee, CSS_PASTILLE_STATUT, enGestionTerminee, PastilleStatut, StatutDuBien } from './StatutDuBien';
 import { estLotAnnexe, motCompteur, typeDuLot, type AnnexeAffichee, type CandidatRattachement } from '../../../../lib/gestion/annexesBien';
+import { repartirLogementsDuLocataire, titreAnnexe } from '../../../../lib/gestion/logementsDuLocataire';
 /* 🔴🔴 LOT PJ-STATUT-ENVOI-FAMILLES — la moitié « fiche » du calcul des PARTIES, descendue dans un module
    PUR pour que la fenêtre des pièces jointes lise exactement la même, et non une copie. */
 import { categoriesDeLaFiche } from '../../../../lib/gestion/familleDestinataire';
@@ -2274,8 +2275,16 @@ function VueLocataire({
   // Arno (20/10/2026) : ses baux du plus récent au plus ancien, selon la date d'entrée.
   const enCours = f.logements.filter(estLocataireEnPlace).sort(parEntreeLaPlusRecente);
   const passes = f.logements.filter(estAncienLocataire).sort(parEntreeLaPlusRecente);
-  /** Le logement dont on montre les échanges : celui qu'il occupe. Le plus récent s'il en occupe plusieurs. */
-  const logementDesMails = enCours[0] ?? null;
+  /* 🔴🔴 (Arno, 16/12/2026, 11h50) « Il n'y a qu'un seul bien principal avec 2 annexes et le système affiche 3 cadres de logements » : un logement et ses
+     annexes RATTACHÉES = UN cadre (les annexes dans le sien) ; une annexe à part (détachée, louée seule, de type annexe) dans « Ses annexes » ; les
+     compteurs ne comptent que les logements. CE QU'IL Y AVAIT : un cadre « logement » par occupation, annexes comprises. */
+  const enCoursR = repartirLogementsDuLocataire(enCours);
+  const passesR = repartirLogementsDuLocataire(passes);
+  /** Le logement dont on montre les échanges : celui qu'il occupe (🔴 16/12/2026 : son LOGEMENT, jamais une de ses annexes s'il en a un). Le plus récent
+   *  s'il en occupe plusieurs. */
+  const logementDesMails = enCoursR.logements[0] ?? enCours[0] ?? null;
+  /** 🔴 (Arno, 16/12/2026, 11h50) le lot où « Ajouter un occupant » rattache la personne : le logement (jamais une annexe s'il en a un). */
+  const lotDuFoyer = enCoursR.logements[0] ?? enCours[0] ?? null;
   /* 🔴 Arno (18/11/2026) — les trois états de la capsule : LA fonction partagée avec les recherches et les listes. */
   const statut = statutLocataire(f.logements, f.preavis?.[String(f.id)] !== undefined);
   return (
@@ -2331,10 +2340,10 @@ function VueLocataire({
         creation={{
           /* ⚠️ ON RATTACHE AU LOGEMENT EN COURS. Sans logement en cours, la personne est créée sans lien : il n'y
              a rien à quoi la rattacher, et inventer un bail serait écrire un fait faux — la phrase le dit. */
-          rappel: enCours.length === 0
+          rappel: lotDuFoyer === null
             ? 'Cette personne n’occupe aucun logement : le nouvel occupant sera créé sans rattachement.'
-            : `Sera ajouté comme occupant du lot ${enCours[0].numero}, avec ${f.nom}.`,
-          onCreer: (champs) => onCreer('locataire', enCours.map((o) => o.lotId)
+            : `Sera ajouté comme occupant du lot ${lotDuFoyer.numero}, avec ${f.nom}.`,
+          onCreer: (champs) => onCreer('locataire', [lotDuFoyer?.lotId ?? null]
             .filter((x): x is number => x !== null).slice(0, 1), champs),
         }} />
       {f.personnes.length > 1 && (
@@ -2345,26 +2354,55 @@ function VueLocataire({
       )}
 
       {/* ══ 🔴 LE LOGEMENT EN CARTE, VERS LA FICHE DU BIEN, avec les dates et le propriétaire ════════════════════ */}
-      <section className="ann-bloc" aria-labelledby="ann-log">
+      <section className="ann-bloc" aria-labelledby="ann-log" data-logements-locataire={enCoursR.logements.length}>
         <h4 className="ann-bloc-titre" id="ann-log">
-          {enCours.length > 1 ? 'Ses logements' : 'Son logement'} <span className="gst-compte">{enCours.length}</span>
+          {enCoursR.logements.length > 1 ? 'Ses logements' : 'Son logement'} <span className="gst-compte">{enCoursR.logements.length}</span>
         </h4>
-        {enCours.length === 0
-          ? <p className="ann-gris">Aucun logement en cours — cette personne a quitté son ou ses logements.</p>
-          : <ul className="ann-cartes">{enCours.map((o) => (
+        {enCoursR.logements.length === 0
+          ? <p className="ann-gris">{enCoursR.annexes.length > 0
+            ? 'Aucun logement en cours : cette personne loue seulement une ou des annexes (ci-dessous).'
+            : 'Aucun logement en cours — cette personne a quitté son ou ses logements.'}</p>
+          : <ul className="ann-cartes">{enCoursR.logements.map((o) => (
             <CarteLogement key={`e-${o.lotId ?? o.numero}-${o.entree ?? ''}`} o={o} ouvrir={ouvrir}
               onHistoriqueDuBien={onHistoriqueDuBien} />
           ))}</ul>}
       </section>
 
-      {passes.length > 0 && (
+      {/* 🔴🔴 (Arno, 16/12/2026, 11h50) « un parking et une cave sont des annexes et non un logement » : l'annexe détachée, louée seule ou de type annexe,
+          dans sa rubrique, cadre « Annexe · Cave » (la même carte : fiche du bien, syndic, copropriété, Historique, propriétaire, dossier Drive) */}
+      {enCoursR.annexes.length > 0 && (
+        <section className="ann-bloc" aria-labelledby="ann-ann" data-annexes-locataire={enCoursR.annexes.length}>
+          <h4 className="ann-bloc-titre" id="ann-ann">
+            {enCoursR.annexes.length > 1 ? 'Ses annexes' : 'Son annexe'} <span className="gst-compte">{enCoursR.annexes.length}</span>
+          </h4>
+          <ul className="ann-cartes">{enCoursR.annexes.map((o) => (
+            <CarteLogement key={`ea-${o.lotId ?? o.numero}-${o.entree ?? ''}`} o={o} ouvrir={ouvrir}
+              onHistoriqueDuBien={onHistoriqueDuBien} annexe={titreAnnexe(o)} />
+          ))}</ul>
+        </section>
+      )}
+
+      {passesR.logements.length > 0 && (
         <section className="ann-bloc" aria-labelledby="ann-log-p">
           <h4 className="ann-bloc-titre" id="ann-log-p">
-            Logements précédents <span className="gst-compte">{passes.length}</span>
+            Logements précédents <span className="gst-compte">{passesR.logements.length}</span>
           </h4>
-          <ul className="ann-cartes">{passes.map((o) => (
+          <ul className="ann-cartes">{passesR.logements.map((o) => (
             <CarteLogement key={`p-${o.lotId ?? o.numero}-${o.entree ?? ''}-${o.sortie ?? ''}`} o={o}
               ouvrir={ouvrir} onHistoriqueDuBien={onHistoriqueDuBien} />
+          ))}</ul>
+        </section>
+      )}
+
+      {/* 🔴 (Arno, 16/12/2026, 11h50) les annexes d'un bail passé, à part, comme celles d'un bail en cours */}
+      {passesR.annexes.length > 0 && (
+        <section className="ann-bloc" aria-labelledby="ann-ann-p" data-annexes-precedentes={passesR.annexes.length}>
+          <h4 className="ann-bloc-titre" id="ann-ann-p">
+            Annexes précédentes <span className="gst-compte">{passesR.annexes.length}</span>
+          </h4>
+          <ul className="ann-cartes">{passesR.annexes.map((o) => (
+            <CarteLogement key={`pa-${o.lotId ?? o.numero}-${o.entree ?? ''}-${o.sortie ?? ''}`} o={o}
+              ouvrir={ouvrir} onHistoriqueDuBien={onHistoriqueDuBien} annexe={titreAnnexe(o)} />
           ))}</ul>
         </section>
       )}
@@ -2482,20 +2520,27 @@ function EchangesDuLocataire({ f, lotCle, maintenant, redaction, onGesteMail, on
  * ⚠️ UN LOT « HORS GESTION » N'EST PAS CLIQUABLE, et le DIT : l'occupation le nomme par une clé que l'annuaire des
  * lots ne porte pas. Un lien vers une fiche inexistante est pire qu'une absence de lien.
  */
-function CarteLogement({ o, ouvrir, onHistoriqueDuBien }: {
+function CarteLogement({ o, ouvrir, onHistoriqueDuBien, annexe }: {
   o: LogementDuLocataire; ouvrir: (s: FicheUrl['sorte'], id: number) => void;
   onHistoriqueDuBien: (lotId: number) => void;
+  /** 🔴🔴 (Arno, 16/12/2026, 11h50) une annexe à part (« Ses annexes ») : le titre de son cadre, « Annexe · Cave » — l'adresse passe dessous ; absent : un
+   *  logement, comme avant */
+  annexe?: string;
 }) {
+  // le type, déjà dans le titre d'une annexe, n'est pas redit en étiquette (« Annexe · Garage » puis « Garage »)
+  const typeDuTitre = annexe === undefined ? null : annexe.replace(/^Annexe(?: · )?/, '').trim().toLowerCase();
+  const pastilles = pastillesBien(o).filter((m) => typeDuTitre === null || m.trim().toLowerCase() !== typeDuTitre);
   const tete = (
     <>
       {/* Arno (21/10/2026, 405) — le logement d'un bien en « Gestion terminée » : le même bandeau gris. */}
       {enGestionTerminee(o) && <><style>{CSS_PASTILLE_STATUT}</style><BandeauGestionTerminee fin={o.finStatut} /></>}
       <span className="ann-carte-tete">
-        <span className="ann-carte-titre">
-          {o.lotId === null ? `Lot n° ${o.numero}` : titreLogement(o.adresse, o.commune)}
+        <span className="ann-carte-titre" {...(annexe !== undefined ? { 'data-titre-annexe': annexe } : {})}>
+          {annexe !== undefined ? annexe : o.lotId === null ? `Lot n° ${o.numero}` : titreLogement(o.adresse, o.commune)}
         </span>
         <span className="ann-carte-sous">
-          {pastillesBien(o).map((m, i) => <span key={`${i}-${m}`} className="ann-etiq">{m}</span>)}
+          {annexe !== undefined && o.lotId !== null && <span className="ann-carte-adresse-annexe" data-adresse-annexe>{titreLogement(o.adresse, o.commune)}</span>}
+          {pastilles.map((m, i) => <span key={`${i}-${m}`} className="ann-etiq">{m}</span>)}
           {o.horsGestion && <span className="ann-etiq ann-etiq--absent">hors gestion</span>}
         </span>
       </span>
@@ -2528,7 +2573,7 @@ function CarteLogement({ o, ouvrir, onHistoriqueDuBien }: {
     </>
   );
   return (
-    <li className={`ann-carte${o.encours ? '' : ' ann-carte--ancien'}`}>
+    <li className={`ann-carte${o.encours ? '' : ' ann-carte--ancien'}`} {...(annexe !== undefined ? { 'data-carte-annexe': o.lotId ?? '' } : { 'data-carte-logement': o.lotId ?? '' })}>
       {o.lotId === null
         ? <span className="ann-carte-corps">{tete}{faits}</span>
         : (
